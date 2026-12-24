@@ -21,9 +21,17 @@ struct FreefallApp: App {
         switch link.host() {
         case "talk": Task { try? await Assistant.shared.listen() }
         case "pair":
-            let fields = URLComponents(url: link, resolvingAgainstBaseURL: false)?.queryItems
-            if let key = fields?.first(where: { $0.name == "key" })?.value.flatMap(Key.init(hex:)) { Assistant.shared.meet(key) }
+            if let key = field("key", of: link).flatMap(Key.init(hex:)) { Assistant.shared.meet(key) }
+        #if DEBUG
+        case "rehearse":
+            guard let key = field("key", of: link).flatMap(Key.init(hex:)), let words = field("words", of: link) else { return }
+            Assistant.shared.rehearse(words, for: key)
+        #endif
         default: break
         }
+    }
+
+    private func field(_ name: String, of link: URL) -> String? {
+        URLComponents(url: link, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == name }?.value
     }
 }

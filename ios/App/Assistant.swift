@@ -17,8 +17,8 @@ struct Turn: Identifiable, Codable, Equatable {
 final class Assistant {
     static let shared = Assistant()
 
-    private(set) var phase: Phase = .idle
-    private(set) var heard = ""
+    fileprivate(set) var phase: Phase = .idle
+    fileprivate(set) var heard = ""
     private(set) var status = ""
     /// Steps taken for the request at hand.
     private(set) var steps = 0
@@ -27,14 +27,14 @@ final class Assistant {
     private(set) var newcomer: Key?
     private(set) var past: [Turn] = []
 
-    @ObservationIgnored private let link = Link()
+    @ObservationIgnored fileprivate let link = Link()
     @ObservationIgnored private let ear = Ear()
     @ObservationIgnored private let mouth = Mouth()
-    @ObservationIgnored private let island = Island()
-    @ObservationIgnored private var hearing: Task<Void, Never>?
+    @ObservationIgnored fileprivate let island = Island()
+    @ObservationIgnored fileprivate var hearing: Task<Void, Never>?
 
     /// A sentence is over when nothing new was understood for this long and it is quiet.
-    private static let pause = Duration.milliseconds(1_000)
+    fileprivate static let pause = Duration.milliseconds(1_000)
     private static let mostSilence = Duration.seconds(8)
 
     var level: Float { ear.level }
@@ -134,7 +134,7 @@ final class Assistant {
         }
     }
 
-    private func handOver() async {
+    fileprivate func handOver() async {
         guard !heard.isEmpty else {
             show(.idle, status)
             return island.end(after: .zero)
@@ -195,7 +195,7 @@ final class Assistant {
         }
     }
 
-    private func show(_ phase: Phase, _ text: String) {
+    fileprivate func show(_ phase: Phase, _ text: String) {
         self.phase = phase
         status = text
         if phase != .idle, let problem = island.show(phase, text) { link.send(.note("no island: \(problem)")) }
@@ -212,3 +212,25 @@ final class Assistant {
 
     private static let file = URL.applicationSupportDirectory.appending(path: "past.json")
 }
+
+#if DEBUG
+extension Assistant {
+    /// Hears a sentence that nobody says, word by word at the speed of speech. For tests, and only for our own Mac.
+    func rehearse(_ sentence: String, for key: Key) {
+        guard link.isPaired(with: key), !phase.isBusy else { return }
+        wake()
+        heard = ""
+        show(.listening, "")
+        hearing = Task {
+            for word in sentence.split(separator: " ") {
+                try? await Task.sleep(for: .milliseconds(220))
+                heard += heard.isEmpty ? word : " " + word
+                link.send(.hearing(heard))
+                island.show(.listening, heard)
+            }
+            try? await Task.sleep(for: Self.pause + .milliseconds(150))
+            await handOver()
+        }
+    }
+}
+#endif

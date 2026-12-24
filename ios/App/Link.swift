@@ -79,6 +79,8 @@ final class Link {
 
     var isPaired: Bool { key != nil }
 
+    func isPaired(with other: Key) -> Bool { key == other }
+
     /// Safe to call again: iOS closes the listener of an app that slept.
     func open() {
         if let listener, case .ready = listener.state { return }

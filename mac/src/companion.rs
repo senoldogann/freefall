@@ -131,6 +131,12 @@ pub fn pairing_link(key: &[u8]) -> String {
     format!("freefall://pair?key={}", hex(key))
 }
 
+/// For tests: has a debug build of the app hear these words.
+pub fn rehearsal_link(key: &[u8], words: &str) -> String {
+    let words: String = url::form_urlencoded::byte_serialize(words.as_bytes()).collect();
+    format!("freefall://rehearse?key={}&words={}", hex(key), words.replace('+', "%20"))
+}
+
 pub fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|byte| format!("{byte:02x}")).collect()
 }

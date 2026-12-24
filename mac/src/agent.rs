@@ -136,35 +136,45 @@ pub async fn read(phone: &Phone) -> Result<Screen, AxError> {
     Ok(Screen { bundle_id: bundle_id?, ..screen::encode(&name, &elements) })
 }
 
+/// What the model is told first.
+pub fn first_message(request: &str, is_following: bool, catalog: &Catalog, plans: &Plans, screen: &Screen) -> String {
+    let (shown, now) = (screen::render(screen), now().strftime("%A %Y-%m-%d %H:%M").to_string());
+    let around = prompt::Surroundings { now: &now, plans: plans.all(), screen: &shown };
+    if is_following { prompt::following(request, &around) } else { prompt::opening(request, "Turkish", &catalog.names(), &around) }
+}
+
 impl<'a> Agent<'a> {
+    /// `asked_early` is the screen that went with the first message, if the model was asked already while the owner
+    /// was still speaking.
     pub async fn run(
         phone: &'a mut Phone,
         brain: &mut Brain,
         catalog: &'a Catalog,
         task: Task<'a>,
+        asked_early: Option<Screen>,
         notify: &'a (dyn Fn(Event) + Sync),
     ) -> Result<Outcome, AgentError> {
-        let now = read(phone).await?;
+        let is_asked = asked_early.is_some();
+        let now = match asked_early {
+            Some(screen) => screen,
+            None => read(phone).await?,
+        };
         let mut agent =
             Self { phone, catalog, task, record: Record::default(), now, is_unseen: false, is_just_opened: false, unmoved: None, written: Vec::new(), trail: Vec::new(), notify };
-        agent.solve(brain).await
+        agent.solve(brain, is_asked).await
     }
 
-    async fn solve(&mut self, brain: &mut Brain) -> Result<Outcome, AgentError> {
-        let (shown, now) = (screen::render(&self.now), now().strftime("%A %Y-%m-%d %H:%M").to_string());
-        let around = prompt::Surroundings { now: &now, plans: self.task.plans.all(), screen: &shown };
-        let mut message = if self.task.is_following {
-            prompt::following(self.task.request, &around)
-        } else {
-            prompt::opening(self.task.request, "Turkish", &self.catalog.names(), &around)
-        };
+    async fn solve(&mut self, brain: &mut Brain, is_asked: bool) -> Result<Outcome, AgentError> {
+        let mut message = (!is_asked).then(|| first_message(self.task.request, self.task.is_following, self.catalog, self.task.plans, &self.now));
         let mut picture = None;
         for _ in 0..MOST_CALLS {
             let seen = self.now.clone();
             (self.notify)(Event::Shown { screen: screen::render(&self.now) });
             self.is_unseen = false;
             let mut asked = Some(Instant::now());
-            brain.ask(&message, picture.take().as_deref()).await?;
+            if let Some(message) = message.take() {
+                brain.ask(&message, picture.take().as_deref()).await?;
+            }
             let mut results = Vec::new();
             loop {
                 let line = tokio::select! {
@@ -204,7 +214,7 @@ impl<'a> Agent<'a> {
             if results.is_empty() {
                 results.push("Answer with action lines.".into());
             }
-            message = format!("{}\n{}", results.join("\n"), prompt::shown(&screen::render(&self.now)));
+            message = Some(format!("{}\n{}", results.join("\n"), prompt::shown(&screen::render(&self.now))));
         }
         Ok(Outcome::Failed(format!("{MOST_CALLS} kez baktım, tamamlayamadım")))
     }
@@ -236,7 +246,10 @@ impl<'a> Agent<'a> {
             Action::Open { app, link } => self.open(&app, link.as_deref()).await?,
             Action::Tap(aim) => {
                 let item = self.locate(&aim, seen, was_just_opened).await?;
-                self.press(&item).await?;
+                // the heading of a page: the way leads through a page that is open already
+                if item.role != Role::Title {
+                    self.press(&item).await?;
+                }
             }
             Action::Hold(aim) => {
                 let item = self.locate(&aim, seen, was_just_opened).await?;

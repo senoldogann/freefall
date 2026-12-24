@@ -3,7 +3,7 @@
 use std::future::Future;
 use std::time::Duration;
 
-use idevice::core_device::hid::{ButtonState, IndigoHidClient, KeyboardUsage, MainKeyboardService, UniversalHidServiceClient};
+use idevice::core_device::hid::{KeyboardUsage, MainKeyboardService, UniversalHidServiceClient};
 use idevice::core_device::{AppServiceClient, CoreDeviceServiceClient, ImageFormat, ScreenCaptureServiceClient};
 use idevice::core_device_proxy::CoreDeviceProxy;
 use idevice::rsd::RsdHandshake;
@@ -41,6 +41,18 @@ fn from(service: &'static str) -> impl Fn(IdeviceError) -> PhoneError {
     move |source| PhoneError::Service { service, source }
 }
 
+/// iOS shows the keypad only a while after the keyboard has gone.
+const KEYPAD_ARRIVES: Duration = Duration::from_secs(6);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Unlocking {
+    Open,
+    /// The passcode was typed and the phone stayed locked.
+    Refused,
+    /// The phone never asked for it, so nothing was typed.
+    NoKeypad,
+}
+
 /// Until iOS has noticed a new keyboard, its keys go nowhere.
 const KEYBOARD_ARRIVES: Duration = Duration::from_millis(250);
 const KEY_TIME: Duration = Duration::from_millis(15);
@@ -49,14 +61,12 @@ const KEY_TIME: Duration = Duration::from_millis(15);
 pub mod key {
     pub const A: u16 = 0x04;
     pub const V: u16 = 0x19;
+    pub const Q: u16 = 0x14;
     pub const RETURN: u16 = 0x28;
+    pub const SPACE: u16 = 0x2c;
+    pub const CONTROL: u16 = 0xe0;
     pub const COMMAND: u16 = 0xe3;
 }
-
-/// Buttons on the phone's case, by their numbers in the USB standard.
-const CONSUMER: u64 = 0x0c;
-const HOME: u64 = 0x40;
-const SIDE_BUTTON: u64 = 0x30;
 
 /// A place on the screen, each axis from 0 to 1.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -272,59 +282,52 @@ impl Phone {
         Ok(state.as_boolean().unwrap_or(true))
     }
 
-    /// Wakes the phone and types the passcode, once: a wrong one must not lock the owner out. Returns whether it is open.
-    pub async fn unlock(&mut self, passcode: &str) -> Result<bool, PhoneError> {
+    /// Wakes the phone and types the passcode, once: a wrong one must not lock the owner out.
+    pub async fn unlock(&mut self, passcode: &str) -> Result<Unlocking, PhoneError> {
         if !self.is_locked().await? {
-            return Ok(true);
+            return Ok(Unlocking::Open);
         }
-        self.press_button(HOME).await?;
-        tokio::time::sleep(Duration::from_millis(700)).await;
-        for _ in 0..3 {
-            self.drag(Spot { x: 0.5, y: 1.0 }, Spot { x: 0.5, y: 0.35 }, Duration::from_millis(160)).await?;
-            if let Some(keys) = self.wait_for_keypad(passcode).await? {
-                for key in keys {
-                    ax::act(&self.eyes, key, Act::Press).await?;
-                }
-                for _ in 0..12 {
-                    tokio::time::sleep(Duration::from_millis(250)).await;
-                    if !self.is_locked().await? {
-                        return Ok(true);
-                    }
-                }
-                return Ok(false);
+        // one key wakes the phone, the next one asks for the passcode
+        self.press_keys(&[&[key::SPACE]]).await?;
+        tokio::time::sleep(Duration::from_millis(600)).await;
+        self.press_keys(&[&[key::SPACE]]).await?;
+        let Some(keys) = self.wait_for_keypad(passcode).await? else {
+            // Face ID may have been faster
+            return Ok(if self.is_locked().await? { Unlocking::NoKeypad } else { Unlocking::Open });
+        };
+        for key in keys {
+            ax::act(&self.eyes, key, Act::Press).await?;
+        }
+        for _ in 0..12 {
+            tokio::time::sleep(Duration::from_millis(250)).await;
+            if !self.is_locked().await? {
+                return Ok(Unlocking::Open);
             }
         }
-        Ok(false)
+        Ok(Unlocking::Refused)
     }
 
     /// The keys to press for `passcode`, once the keypad is on the screen.
     async fn wait_for_keypad(&self, passcode: &str) -> Result<Option<Vec<ObjectRef>>, PhoneError> {
         let start = std::time::Instant::now();
-        while start.elapsed() < Duration::from_millis(1500) {
-            let root = ax::front_app(&self.eyes).await?;
-            let elements = ax::walk(&self.eyes, root).await?;
+        while start.elapsed() < KEYPAD_ARRIVES {
+            tokio::time::sleep(Duration::from_millis(150)).await;
+            let Ok(root) = ax::front_app(&self.eyes).await else { continue };
+            let Ok(elements) = ax::walk(&self.eyes, root).await else { continue };
             let key = |digit: char| elements.iter().find(|element| element.label == digit.to_string() && element.children.is_empty()).map(|element| element.object);
+            // The field says "0 / 6 değer girildi". Digits somebody left there would make a wrong passcode of the right one.
+            let is_empty = !elements.iter().any(|element| element.value.starts_with(|first: char| ('1'..='9').contains(&first)));
             // all ten have to be there, or it is something else with numbers on it
-            if ('0'..='9').all(|digit| key(digit).is_some()) {
+            if is_empty && ('0'..='9').all(|digit| key(digit).is_some()) {
                 return Ok(passcode.chars().map(key).collect());
             }
         }
         Ok(None)
     }
 
-    /// Puts the phone to sleep, as its side button does.
+    /// Puts the phone to sleep.
     pub async fn lock(&mut self) -> Result<(), PhoneError> {
-        self.press_button(SIDE_BUTTON).await
-    }
-
-    async fn press_button(&mut self, usage: u64) -> Result<(), PhoneError> {
-        let mut buttons = IndigoHidClient::connect_rsd(&mut self.tunnel, &mut self.services).await.map_err(from("buttons"))?;
-        buttons.send_button(CONSUMER, usage, ButtonState::Down).await.map_err(from("buttons"))?;
-        tokio::time::sleep(Duration::from_millis(80)).await;
-        buttons.send_button(CONSUMER, usage, ButtonState::Up).await.map_err(from("buttons"))?;
-        // closing the connection right away would lose the button
-        tokio::time::sleep(Duration::from_millis(80)).await;
-        Ok(())
+        self.press_keys(&[&[key::COMMAND, key::CONTROL, key::Q]]).await
     }
 
     pub async fn apps(&mut self) -> Result<Vec<App>, PhoneError> {

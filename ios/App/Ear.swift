@@ -53,10 +53,11 @@ final class Ear {
             await finish()
             throw Failure.closed("\(error)")
         }
-        let converter = try await AnalyzerInputConverter.converter(compatibleWith: [transcriber])
-        converting = Task {
+        converting = Task.detached(priority: .userInitiated) { [weak self] in
+            guard let converter = try? await AnalyzerInputConverter.converter(compatibleWith: [transcriber]) else { return input.finish() }
             for await buffer in sounds {
-                level = Self.loudness(of: buffer)
+                let loudness = Self.loudness(of: buffer)
+                Task { @MainActor in self?.level = loudness }
                 for piece in (try? converter.convert(AVAudioPCMBuffer(copying: buffer), at: nil)) ?? [] { input.yield(piece) }
             }
         }
@@ -98,7 +99,7 @@ final class Ear {
         try session.setActive(true)
     }
 
-    private static func loudness(of buffer: AVReadOnlyAudioPCMBuffer) -> Float {
+    private nonisolated static func loudness(of buffer: AVReadOnlyAudioPCMBuffer) -> Float {
         guard buffer.frameLength > 0, case let .float(samples) = buffer.channelData(0) else { return 0 }
         var sum: Float = 0
         for index in samples.indices { sum += samples[index] * samples[index] }

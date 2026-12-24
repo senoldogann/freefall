@@ -151,6 +151,37 @@ async fn run(phone: &mut Phone, what: &str, rest: &str, opened: &mut Vec<i64>) -
             freefall::phone::allow_wifi(rest).await?;
             "allowed".into()
         }
+        "lock" => {
+            phone.lock().await?;
+            tokio::time::sleep(Duration::from_millis(1500)).await;
+            format!("locked: {}", phone.is_locked().await?)
+        }
+        // keys:66 or keys:e3+04: one combination, in hexadecimal
+        "keys" => {
+            let keys: Vec<u16> = rest.split('+').map(|key| u16::from_str_radix(key, 16)).collect::<Result<_, _>>()?;
+            phone.press_keys(&[&keys]).await?;
+            "pressed".into()
+        }
+        // how many of the ten digits can be pressed, and what kind of page this is
+        "keypad" => {
+            let elements = page(phone, None).await?;
+            let digits = ('0'..='9').filter(|digit| elements.iter().any(|e| e.label == digit.to_string())).count();
+            let fields = elements.iter().filter(|e| [49, 50].contains(&e.kind)).count();
+            format!("{digits} digits, {fields} fields, {} elements", elements.len())
+        }
+        // burst:12345: these keys as fast as `unlock` presses them; never six of them on a passcode page
+        "burst" => {
+            if rest.chars().count() > 5 {
+                return Err("that could count as a try".into());
+            }
+            let elements = page(phone, None).await?;
+            let start = Instant::now();
+            for digit in rest.chars() {
+                ax::act(phone.eyes(), find(&elements, &digit.to_string())?.object, Act::Press).await?;
+            }
+            format!("in {:.0} ms", ms(start))
+        }
+        "locked" => format!("{} in {:.0} ms", phone.is_locked().await?, ms(start)),
         // the page as the model reads it
         "show" => freefall::core::screen::render(&freefall::agent::read(phone).await?),
         // the kinds on the page and how often each occurs, without any text

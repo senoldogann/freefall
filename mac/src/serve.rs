@@ -6,7 +6,7 @@ use jiff::Zoned;
 use jiff::civil::DateTime;
 use tokio::sync::{mpsc, oneshot, watch};
 
-use crate::agent::{Agent, AgentError, Event, Outcome, Task};
+use crate::agent::{self, Agent, AgentError, Event, Outcome, Task};
 use crate::brain::{Brain, BrainError};
 use crate::companion::{self, Companion, FromApp, Missing, ToApp};
 use crate::consent::{self, Consent};
@@ -14,15 +14,20 @@ use crate::core::catalog::Catalog;
 use crate::core::guard::Limits;
 use crate::core::prompt;
 use crate::core::schedule::{self, Plan};
-use crate::phone::{Phone, PhoneError};
+use crate::core::screen::Screen;
+use crate::core::words::fold;
+use crate::phone::{Phone, PhoneError, Unlocking};
 use crate::store::{self, Plans, StoreError};
 
 const TICK: Duration = Duration::from_millis(250);
+/// Shorter than the pause after which the app takes a sentence for finished.
+const SHORT_PAUSE: Duration = Duration::from_millis(300);
 const BETWEEN_SEARCHES: Duration = Duration::from_secs(2);
 /// After this long a new request starts a new conversation.
 const MEMORY: Duration = Duration::from_secs(180);
 /// Long enough for the app to say what came of a plan before the phone goes back to sleep.
 const TIME_TO_SAY_IT: Duration = Duration::from_secs(12);
+const TIME_TO_APPEAR: Duration = Duration::from_secs(6);
 const APP: &str = "dev.freefall.app";
 
 #[derive(Debug, thiserror::Error)]
@@ -119,6 +124,13 @@ struct Service {
     is_paired: bool,
 }
 
+/// A question that was put to the model before the owner had finished speaking.
+struct Guess {
+    words: String,
+    screen: Screen,
+    is_following: bool,
+}
+
 /// What the owner said, or what was planned.
 struct Wish<'a> {
     request: &'a str,
@@ -133,11 +145,25 @@ impl Service {
         let catalog = Catalog::new(phone.apps().await?);
         let mut app: Option<Companion> = None;
         let mut opened_early = None;
+        let mut hearing: Option<(String, Instant)> = None;
+        let mut guess: Option<Guess> = None;
         let mut ticks = tokio::time::interval(TICK);
         ticks.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         loop {
+            let is_pause = async {
+                match &hearing {
+                    Some((_, last)) => tokio::time::sleep_until((*last + SHORT_PAUSE).into()).await,
+                    None => std::future::pending().await,
+                }
+            };
             let message = tokio::select! {
                 message = next(&mut app) => Some(message),
+                () = is_pause => {
+                    if let Some((words, _)) = hearing.take() {
+                        guess = self.think_ahead(words, guess.take(), &phone, &catalog).await?;
+                    }
+                    continue;
+                }
                 _ = ticks.tick() => None,
             };
             match message {
@@ -149,6 +175,7 @@ impl Service {
                 Some(Some(FromApp::Note { text })) => println!("app: {text}"),
                 // the app somebody talks about can open before the sentence is over
                 Some(Some(FromApp::Hearing { text })) => {
+                    hearing = Some((text.clone(), Instant::now()));
                     if let Some(named) = catalog.mentioned(&text)
                         && opened_early.as_ref() != Some(&named.bundle_id)
                     {
@@ -159,8 +186,9 @@ impl Service {
                 }
                 Some(Some(FromApp::Task { text })) => {
                     opened_early = None;
+                    hearing = None;
                     let wish = Wish { request: &text, words: &text, is_new_talk: false };
-                    let result = self.fulfil(wish, &mut phone, &catalog, app.as_mut()).await?;
+                    let result = self.fulfil(wish, guess.take(), &mut phone, &catalog, app.as_mut()).await?;
                     if let Some(app) = &app {
                         app.send(result);
                     }
@@ -179,6 +207,27 @@ impl Service {
                 }
             }
         }
+    }
+
+    /// The owner paused. If that was all, the answer is on its way before anybody knows; if not, it is thrown away.
+    async fn think_ahead(&mut self, words: String, last: Option<Guess>, phone: &Phone, catalog: &Catalog) -> Result<Option<Guess>, ServeError> {
+        if words.split_whitespace().count() < 2 || last.as_ref().is_some_and(|last| fold(&last.words) == fold(&words)) {
+            return Ok(last);
+        }
+        let Ok(screen) = agent::read(phone).await else { return Ok(last) };
+        if let Some(last) = last {
+            self.forget(&last)?;
+        }
+        let is_following = self.talk.goes_on()?;
+        let message = agent::first_message(&words, is_following, catalog, &self.plans, &screen);
+        self.talk.current.ask(&message, None).await?;
+        println!("thinking ahead");
+        Ok(Some(Guess { words, screen, is_following }))
+    }
+
+    /// A wrong guess must not become part of a new talk. In one that goes on it is just one more thing that was said.
+    fn forget(&mut self, guess: &Guess) -> Result<(), BrainError> {
+        if guess.is_following { Ok(()) } else { self.talk.start_over() }
     }
 
     /// The app on the phone, if it is running and is what it says it is.
@@ -205,15 +254,15 @@ impl Service {
         println!("a plan is due");
         let was_locked = phone.is_locked().await?;
         let wish = Wish { request: &plan.task, words: &plan.words, is_new_talk: true };
-        let result = self.fulfil(wish, phone, catalog, None).await?;
-        // the owner hears of it from the app, which has to be in front to speak
-        phone.open(APP, None).await?;
-        for _ in 0..20 {
-            if app.is_some() {
-                break;
+        let result = self.fulfil(wish, None, phone, catalog, None).await?;
+        // the owner hears of it from the app, which has to be in front to speak; a locked phone shows it to nobody
+        if !phone.is_locked().await? {
+            phone.open(APP, None).await?;
+            let start = Instant::now();
+            while app.is_none() && start.elapsed() < TIME_TO_APPEAR {
+                tokio::time::sleep(TICK).await;
+                *app = self.find_app(phone).await?;
             }
-            tokio::time::sleep(TICK).await;
-            *app = self.find_app(phone).await?;
         }
         if let Some(app) = app {
             let (text, has_worked) = match result {
@@ -223,7 +272,7 @@ impl Service {
             };
             app.send(ToApp::Report { request: plan.task.clone(), text, has_worked });
         }
-        if was_locked {
+        if was_locked && !phone.is_locked().await? {
             tokio::time::sleep(TIME_TO_SAY_IT).await;
             phone.lock().await?;
         }
@@ -238,14 +287,19 @@ impl Service {
         if self.is_passcode_wrong {
             return Ok(Err("Telefon kilitliydi, bildiğim şifre yanlış."));
         }
-        if phone.unlock(&passcode).await? {
-            return Ok(Ok(()));
+        let result = phone.unlock(&passcode).await?;
+        println!("unlocking: {result:?}");
+        match result {
+            Unlocking::Open => Ok(Ok(())),
+            Unlocking::NoKeypad => Ok(Err("Telefon kilitliydi ve şifre ekranını açamadım.")),
+            Unlocking::Refused => {
+                self.is_passcode_wrong = true;
+                Ok(Err("Telefon şifreyi kabul etmedi. Yanlış olabilir, bir daha denemeyeceğim."))
+            }
         }
-        self.is_passcode_wrong = true;
-        Ok(Err("Telefonun kilidini açamadım. Şifre yanlış olabilir, bir daha denemeyeceğim."))
     }
 
-    async fn fulfil(&mut self, wish: Wish<'_>, phone: &mut Phone, catalog: &Catalog, mut app: Option<&mut Companion>) -> Result<ToApp, ServeError> {
+    async fn fulfil(&mut self, wish: Wish<'_>, guess: Option<Guess>, phone: &mut Phone, catalog: &Catalog, mut app: Option<&mut Companion>) -> Result<ToApp, ServeError> {
         // another program that reads the screen ends our reading of it
         if !phone.eyes().is_open() {
             *phone = Phone::connect(&self.udid).await?;
@@ -256,7 +310,19 @@ impl Service {
         if wish.is_new_talk && self.talk.last_used.is_some() {
             self.talk.start_over()?;
         }
-        let is_following = self.talk.goes_on()?;
+        let guess = match guess {
+            Some(guess) if fold(&guess.words) == fold(wish.words) => Some(guess),
+            Some(wrong) => {
+                self.forget(&wrong)?;
+                None
+            }
+            None => None,
+        };
+        let is_ahead = guess.is_some();
+        let is_following = match &guess {
+            Some(guess) => guess.is_following,
+            None => self.talk.goes_on()?,
+        };
         let (stop, stopped) = watch::channel(false);
         let (steps, mut news) = mpsc::unbounded_channel();
         // what the owner wrote or read stays out of the log unless it is asked for
@@ -277,7 +343,7 @@ impl Service {
         let task = Task { request: wish.request, words: wish.words, plans: &mut self.plans, is_following, limits, consent, stopped };
         let mut open_question: Option<oneshot::Sender<bool>> = None;
         let outcome = {
-            let work = Agent::run(phone, &mut self.talk.current, catalog, task, &notify);
+            let work = Agent::run(phone, &mut self.talk.current, catalog, task, guess.map(|guess| guess.screen), &notify);
             tokio::pin!(work);
             loop {
                 tokio::select! {
@@ -298,7 +364,7 @@ impl Service {
                 }
             }
         };
-        println!("finished in {:.1} s", start.elapsed().as_secs_f64());
+        println!("finished in {:.1} s{}", start.elapsed().as_secs_f64(), if is_ahead { ", asked ahead" } else { "" });
         self.talk.last_used = Some(Instant::now());
         Ok(match outcome {
             Ok(Outcome::Done(text)) => ToApp::Done { text },
