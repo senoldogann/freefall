@@ -3,6 +3,7 @@ import SwiftUI
 @main
 struct FreefallApp: App {
     @Environment(\.scenePhase) private var scenePhase
+    @State private var isShowingMemory = false
     #if DEBUG
     @State private var rehearsedColors: ColorScheme?
     #endif
@@ -17,6 +18,7 @@ struct FreefallApp: App {
                 #endif
                 .task { await Assistant.shared.prepare() }
                 .onOpenURL(perform: open)
+                .sheet(isPresented: $isShowingMemory) { MemorySheet(memory: Assistant.shared.memory, isMacThere: Assistant.shared.isMacThere) }
         }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { Assistant.shared.wake() }
@@ -26,6 +28,7 @@ struct FreefallApp: App {
     private func open(_ link: URL) {
         switch link.host() {
         case "talk": Task { try? await Assistant.shared.listen() }
+        case "memory": isShowingMemory = true
         case "pair":
             if let key = field("key", of: link).flatMap(Key.init(hex:)) { Assistant.shared.meet(key) }
         #if DEBUG

@@ -35,6 +35,11 @@ struct SettingsView: View {
                     .onDelete { offsets in offsets.map { assistant.plans[$0] }.forEach(assistant.cancel) }
                 }
                 Section {
+                    NavigationLink("Hafıza") { MemoryView(memory: assistant.memory, isMacThere: assistant.isMacThere) }
+                } footer: {
+                    Text("Hakkında ne biliyorsam burada. Düzeltebilir ve silebilirsin.")
+                }
+                Section {
                     Toggle("Sonucu sesli söyle", isOn: $isLoud)
                 }
                 Section {

@@ -22,7 +22,7 @@ pub struct Fact {
     /// What can have only one value at a time, such as "music app". `None` where there can be several.
     pub slot: Option<String>,
     pub name: Option<Name>,
-    /// The owner's own words it rests on, or what was counted.
+    /// The owner's own words it was learned from, or what was counted.
     pub quote: String,
     pub source: Source,
     pub since: Date,
@@ -171,7 +171,6 @@ pub fn forgotten(memory: &Memory, ids: &[u32], today: Date) -> Memory {
 pub fn changed(memory: &Memory, id: u32, text: &str, today: Date) -> Memory {
     let rewritten = |fact: &Fact| Fact {
         text: text.to_owned(),
-        quote: text.to_owned(),
         name: fact.name.clone().filter(|name| says(text, &name.means)),
         source: Source::Written,
         since: today,

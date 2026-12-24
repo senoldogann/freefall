@@ -160,7 +160,8 @@ impl Keeper {
     /// By which the traces of these facts are found on the phone.
     fn words_of(&self, ids: &[u32]) -> Forgotten {
         let gone: Vec<&Fact> = self.facts.now().facts.iter().filter(|fact| ids.contains(&fact.id)).collect();
-        let words = fact::traces(&gone).names.into_iter().chain(gone.iter().map(|fact| fact.quote.clone())).filter(|words| !words.is_empty()).collect();
+        let sentences = gone.iter().flat_map(|fact| [fact.quote.clone(), fact.text.clone()]);
+        let words = fact::traces(&gone).names.into_iter().chain(sentences).filter(|words| !words.is_empty()).collect();
         Forgotten { words, is_everything: false }
     }
 
@@ -295,8 +296,13 @@ impl Keeper {
         });
     }
 
+    /// Forgets these facts and the conversation at hand.
     pub fn forget(&mut self, ids: &[u32], habits: &mut Habits, today: Date) -> Result<Forgotten, StoreError> {
-        let forgotten = self.words_of(ids);
+        let mut forgotten = self.words_of(ids);
+        if ids.is_empty() {
+            // nothing was learned from it yet, but the phone has written down what he said
+            forgotten.words.extend(self.talk.last().map(|turn| turn.said.clone()));
+        }
         self.change(fact::forgotten(self.facts.now(), ids, today), habits, today)?;
         self.drop_talk();
         Ok(forgotten)
@@ -406,6 +412,19 @@ mod tests {
         let late = home.keeper.found.0.clone();
         home.keeper.forget(&[1], &mut home.habits, NOW.date()).expect("written");
         assert!(late.send(lesson(&[MOTHER])).is_err());
+    }
+
+    #[tokio::test]
+    async fn what_he_has_just_said_can_be_taken_back() {
+        let mut home = home();
+        home.keeper.hear(Turn { said: "yarın yediye alarm kur".into(), ..Turn::default() }, NOW.date());
+        let forgotten = home.keeper.forget(&home.keeper.fresh(), &mut home.habits, NOW.date()).expect("written");
+        assert_eq!(forgotten.words, ["yarın yediye alarm kur"]);
+        // and what was learned from this conversation, but nothing from before
+        home.keeper.learn(&lesson(&[MUSIC]), &mut home.habits, NOW.date()).expect("written");
+        home.keeper.hear(Turn { said: "annem kim".into(), ..Turn::default() }, NOW.date());
+        home.keeper.learn(&lesson(&[MOTHER]), &mut home.habits, NOW.date()).expect("written");
+        assert_eq!(home.keeper.fresh(), [2]);
     }
 
     #[test]

@@ -13,6 +13,8 @@ final class Ear {
 
     /// How loud it is right now, from 0 to 1.
     private(set) var level: Float = 0
+    /// People, places and apps the owner speaks of, at most 100. Expected words are understood better.
+    var names: [String] = []
 
     private let engine = AVAudioEngine()
     private var analyzer: SpeechAnalyzer?
@@ -40,6 +42,12 @@ final class Ear {
         let format = engine.inputNode.outputFormat(forBus: 0)
         guard format.sampleRate > 0 else { throw Failure.closed("no input") }
         let analyzer = SpeechAnalyzer(modules: [transcriber])
+        if !names.isEmpty {
+            let context = AnalysisContext()
+            context.contextualStrings = [.general: names]
+            // without them he is understood, too
+            try? await analyzer.setContext(context)
+        }
         let (stream, input) = AsyncStream<AnalyzerInput>.makeStream()
         try await analyzer.start(inputSequence: stream)
         self.analyzer = analyzer

@@ -73,6 +73,15 @@ impl Service {
         Ok(())
     }
 
+    /// Lets go of something he wanted forgotten out loud. He hears the answer first: the app writes his request and the
+    /// answer into its list, and both speak of it once more.
+    fn answer_and_let_go(&mut self, text: &str, forgotten: Forgotten, id: &str, app: &Companion) -> Result<ToApp, ServeError> {
+        let answer = ToApp::Done { text: text.to_owned() };
+        app.send_about(id, answer.clone());
+        self.let_go(Some(forgotten), &mut None, Some(app))?;
+        Ok(answer)
+    }
+
     /// Answers the owner who speaks of the memory itself. No model has a part in it.
     pub(super) async fn obey(&mut self, command: Command, id: &str, phone: &mut Phone, app: Option<&mut Companion>) -> Result<ToApp, ServeError> {
         let done = |text: &str| Ok(ToApp::Done { text: text.to_owned() });
@@ -89,8 +98,7 @@ impl Service {
                     return done("Peki, unutmadım.");
                 }
                 let forgotten = self.keeper.forget_everything(&mut self.habits, now().date())?;
-                self.let_go(Some(forgotten), &mut None, Some(app))?;
-                return done("Her şeyi unuttum.");
+                return self.answer_and_let_go("Her şeyi unuttum.", forgotten, id, app);
             }
             Command::ForgetThis => self.keeper.fresh(),
             Command::Forget(ids) if ids.is_empty() => return done("Bununla ilgili bir şey bilmiyorum."),
@@ -106,9 +114,9 @@ impl Service {
             return done("Peki, unutmadım.");
         }
         let forgotten = self.keeper.forget(&facts.iter().map(|fact| fact.id).collect::<Vec<_>>(), &mut self.habits, now().date())?;
-        self.let_go(Some(forgotten), &mut None, Some(app))?;
         // even if nothing was learned yet, what he said is not kept
-        if texts.is_empty() { done("Tamam, bunu aklımda tutmuyorum.") } else { done(&format!("Unuttum: {}", texts.join(" "))) }
+        let answer = if texts.is_empty() { "Tamam, bunu aklımda tutmuyorum.".to_owned() } else { format!("Unuttum: {}", texts.join(" ")) };
+        self.answer_and_let_go(&answer, forgotten, id, app)
     }
 
     /// Puts a question on the phone. Who does not answer has not agreed.

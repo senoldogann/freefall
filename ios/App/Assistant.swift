@@ -44,6 +44,8 @@ final class Assistant {
     /// What the phone understands and does by itself. Everything else is for the Mac.
     @ObservationIgnored private let reflex = Reflex(calendar: .current)
     @ObservationIgnored let hands = Hands()
+    /// What the Mac remembers about the owner.
+    @ObservationIgnored let memory = Memory()
     @ObservationIgnored fileprivate let mouth = Mouth()
     @ObservationIgnored fileprivate let island = Island()
     @ObservationIgnored fileprivate var hearing: Task<Void, Never>?
@@ -70,6 +72,7 @@ final class Assistant {
         past = (try? JSONDecoder().decode([Turn].self, from: Data(contentsOf: Self.file))) ?? []
         link.onMessage = { [weak self] in self?.take($0) }
         link.onChange = { [weak self] in self?.macCame($0) }
+        memory.onCorrection = { [weak self] in self?.link.send(.memory($0)) }
     }
 
     /// Lets the Mac in. Call whenever the app comes to life.
@@ -240,6 +243,10 @@ final class Assistant {
         case .known:
             if phase == .listening, text == heard { patience = Self.shortPause }
         case .plans: plans = message.plans ?? []
+        case .memory:
+            memory.show(message.rows ?? [])
+            ear.names = message.names ?? []
+            if let forgotten = message.forgotten { forget(forgotten) }
         case .working:
             guard phase == .working else { return }
             steps += 1
@@ -308,7 +315,18 @@ final class Assistant {
 
     private func remember(_ request: String, _ result: String, _ hasWorked: Bool) {
         past = Array(([Turn(id: UUID(), request: request, result: result, hasWorked: hasWorked, date: .now)] + past).prefix(50))
-        let turns = past
+        keepPast()
+    }
+
+    /// What the Mac has forgotten is not to be read here either.
+    private func forget(_ forgotten: Forgotten) {
+        past.removeAll { forgotten.concerns($0.request) || forgotten.concerns($0.result) }
+        keepPast()
+    }
+
+    private func keepPast() {
+        // an answer may be somebody's message or a page of a bank: that there was one is all that goes to the disk
+        let turns = past.map { Turn(id: $0.id, request: $0.request, result: $0.hasWorked ? "Yapıldı." : "Olmadı.", hasWorked: $0.hasWorked, date: $0.date) }
         saving = Task { [saving] in
             // one after another, and never while somebody waits for an answer
             await saving?.value
@@ -323,6 +341,10 @@ final class Assistant {
             // iOS does not make this folder by itself
             try FileManager.default.createDirectory(at: .applicationSupportDirectory, withIntermediateDirectories: true)
             try JSONEncoder().encode(turns).write(to: file, options: [.atomic, .completeFileProtectionUnlessOpen])
+            // what is deleted here must not live on in a backup; every writing makes a new file
+            var (file, values) = (file, URLResourceValues())
+            values.isExcludedFromBackup = true
+            try file.setResourceValues(values)
             return nil
         } catch {
             return "\(error)"
