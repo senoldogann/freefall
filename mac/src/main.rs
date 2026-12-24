@@ -51,11 +51,7 @@ enum Command {
     },
     /// Has the app hear a sentence, as if it had been said. Works only with a debug build of the app
     #[command(hide = true)]
-    Rehearse {
-        #[arg(long)]
-        phone: String,
-        words: String,
-    },
+    Rehearse { words: String },
     /// Does tasks, one after another
     Run {
         #[arg(long)]
@@ -89,11 +85,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             println!("{:?}", Phone::connect(&mut Way::new(&phone)).await?.unlock(&passcode).await?);
             return Ok(());
         }
-        Command::Rehearse { phone, words } => {
-            let link = freefall::companion::rehearsal_link(&store::shared_key()?, &words);
-            Phone::connect(&mut Way::new(&phone)).await?.open("dev.freefall.app", Some(&link)).await?;
-            return Ok(());
-        }
+        Command::Rehearse { words } => return Ok(freefall::control::rehearse(&words).await?),
         Command::Uninstall => return Ok(freefall::setup::uninstall()?),
         Command::Passcode { phone, forget: true } => return Ok(store::forget_passcode(&phone)?),
         Command::Passcode { phone, forget: false } => {
@@ -124,7 +116,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             Event::Step { line, ms, problem } => println!("    {line}  {ms:.0} ms{}", problem.map(|why| format!("  -> {why}")).unwrap_or_default()),
         };
         let (_stop, stopped) = tokio::sync::watch::channel(false);
-        let task = Task { request: task, words: task, plans: &mut plans, is_following: false, limits: limits.clone(), consent: Consent { judge: &mut judge, owner: None }, stopped };
+        let task = Task { request: task, words: task, plans: &mut plans, is_following: false, limits: limits.clone(), consent: Consent { judge: &mut judge, owner: None }, hands: None, stopped };
         let outcome = Agent::run(&mut phone, &mut brain, &catalog, task, None, &notify).await;
         // the next task gets a fresh conversation
         brain = Brain::start(&model, prompt::SYSTEM)?;

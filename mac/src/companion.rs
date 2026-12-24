@@ -12,6 +12,7 @@ use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::sync::mpsc;
 
 use crate::consent::Inquiry;
+use crate::core::order::Order;
 use crate::phone::Phone;
 
 const PORT: u16 = 47811;
@@ -31,6 +32,8 @@ pub enum FromApp {
     Task { id: String, text: String },
     /// The owner's answer to `ToApp::Ask`.
     Consent { is_given: bool },
+    /// What came of `ToApp::Order`: what to tell the owner, or why it did not work.
+    Did { is_done: bool, text: String },
     Stop,
     /// Forgets a plan.
     Unplan { id: u32 },
@@ -52,6 +55,8 @@ pub enum ToApp {
         #[serde(flatten)]
         inquiry: Inquiry,
     },
+    /// Something the app does by itself.
+    Order { order: Order },
     Done { text: String },
     Answer { text: String },
     Failed { text: String },

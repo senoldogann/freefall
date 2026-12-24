@@ -1,21 +1,23 @@
 //! The iPhone, through the developer services iOS itself offers to a paired Mac.
 
+use std::collections::HashMap;
 use std::future::Future;
 use std::time::Duration;
 
 use idevice::core_device::hid::{KeyboardUsage, MainKeyboardService, UniversalHidServiceClient};
 use idevice::core_device::{AppServiceClient, CoreDeviceServiceClient, ImageFormat, ScreenCaptureServiceClient};
+use idevice::installation_proxy::InstallationProxyClient;
 use idevice::rsd::RsdHandshake;
 use idevice::notification_proxy::NotificationProxyClient;
 use idevice::tcp::handle::AdapterHandle;
-use idevice::{IdeviceError, ReadWrite, RsdService};
+use idevice::{IdeviceError, ReadWrite, RemoteXpcClient, RsdService};
 use plist::Value;
 use tokio::sync::mpsc;
-use tokio::task::AbortHandle;
+use tokio::task::{AbortHandle, JoinHandle};
 
 use crate::ax::session::{SERVICE, Session};
 use crate::ax::{self, Act, AxError, ObjectRef};
-use crate::clipboard::{self, Clipboard};
+use crate::clipboard::{self, Clipboard, Contents};
 use crate::core::catalog::App;
 use crate::way::{self, Door, Pulse, Route, Way, WayError};
 
@@ -82,14 +84,73 @@ impl Spot {
     }
 }
 
-/// What typing needs, opened ahead of time.
+/// What typing needs, opened ahead of time, because that takes longer than typing.
+struct Tools {
+    clipboard: Clipboard,
+    keys: UniversalHidServiceClient<Stream>,
+}
+
+/// A text on its way into a field: the keyboard is attached, and the clipboard holds the text instead of what the owner
+/// had there. It has to end in `paste` or `take_back`.
 pub struct Typing {
     clipboard: Clipboard,
-    keyboard: UniversalHidServiceClient<Stream>,
+    keyboard: Keyboard,
+    kept: Option<Contents>,
+}
+
+impl Typing {
+    /// Gives the owner's clipboard back. One that iOS did not let us read cannot come back, so our text at least does
+    /// not stay there.
+    pub async fn take_back(mut self) -> Result<Keyboard, PhoneError> {
+        match self.kept {
+            Some(contents) => self.clipboard.restore(contents).await,
+            None => self.clipboard.write_text("").await,
+        }
+        .map_err(from("clipboard"))?;
+        Ok(self.keyboard)
+    }
+}
+
+const KEYS_SERVICE: &str = "com.apple.coredevice.hid.universalhidservice";
+
+async fn open_tools(tunnel: AdapterHandle, services: RsdHandshake) -> Result<Tools, PhoneError> {
+    let open = async |name: &'static str| {
+        let port = services.services.get(name).ok_or(PhoneError::Missing(name))?.port;
+        let stream = tunnel.clone().connect(port).await.map_err(|error| from(name)(error.into()))?;
+        Ok::<Stream, PhoneError>(Box::new(stream))
+    };
+    let clipboard = async { Clipboard::open(open(clipboard::SERVICE).await?).await.map_err(from("clipboard")) };
+    let keys = async {
+        let mut service = RemoteXpcClient::new(open(KEYS_SERVICE).await?).await.map_err(from("keyboard"))?;
+        service.do_handshake().await.map_err(from("keyboard"))?;
+        Ok(UniversalHidServiceClient::new(service))
+    };
+    let (clipboard, keys) = tokio::try_join!(clipboard, keys)?;
+    Ok(Tools { clipboard, keys })
+}
+
+/// The clipboard is read and filled while iOS gets used to the new keyboard.
+async fn take_up(tools: Tools, text: &str) -> Result<Typing, PhoneError> {
+    let Tools { mut clipboard, keys } = tools;
+    let fill = async {
+        let kept = clipboard.read().await;
+        (clipboard.write_text(text).await.map_err(from("clipboard")), kept)
+    };
+    let ((filled, kept), keyboard) = tokio::join!(fill, plug_in(keys));
+    match (filled, keyboard) {
+        (Ok(()), Ok(keyboard)) => Ok(Typing { clipboard, keyboard, kept }),
+        (filled, keyboard) => {
+            // the owner's clipboard goes back whatever happened
+            if let Some(contents) = kept {
+                clipboard.restore(contents).await.map_err(from("clipboard"))?;
+            }
+            Err(filled.err().or(keyboard.err()).unwrap_or(PhoneError::NotTyped))
+        }
+    }
 }
 
 /// A keyboard that exists only as long as this value, because iOS hides its own while another one is attached.
-struct Keyboard {
+pub struct Keyboard {
     service: UniversalHidServiceClient<Stream>,
     board: MainKeyboardService,
 }
@@ -155,6 +216,10 @@ pub struct Phone {
     eyes: Session,
     fingers: UniversalHidServiceClient<Stream>,
     apps: CoreDeviceServiceClient<Stream>,
+    /// For the next time something is typed.
+    tools: Option<JoinHandle<Result<Tools, PhoneError>>>,
+    /// Still attached after a search was typed, in case Return comes next.
+    keyboard: Option<Keyboard>,
 }
 
 impl Phone {
@@ -167,7 +232,8 @@ impl Phone {
         let eyes = open_eyes(&mut tunnel, &mut services).await?;
         let fingers = UniversalHidServiceClient::connect_rsd(&mut tunnel, &mut services).await.map_err(from("touch service"))?;
         let apps = open_service(&mut tunnel, &services, "com.apple.coredevice.appservice").await?;
-        Ok(Self { door, pulse, tunnel, services, eyes, fingers, apps })
+        let tools = Some(tokio::spawn(open_tools(tunnel.clone(), services.clone())));
+        Ok(Self { door, pulse, tunnel, services, eyes, fingers, apps, tools, keyboard: None })
     }
 
     pub fn is_on_cable(&self) -> bool {
@@ -220,49 +286,49 @@ impl Phone {
         self.fingers.drag(x1, y1, x2, y2, steps, 8).await.map_err(from("touch service"))
     }
 
-    /// Opens what typing needs. It can go on while the field is being focused, which takes as long.
-    pub fn prepare_typing(&self) -> impl Future<Output = Result<Typing, PhoneError>> + use<> {
-        let (mut tunnel, mut services) = (self.tunnel.clone(), self.services.clone());
-        let (mut keys_tunnel, mut keys_services) = (self.tunnel.clone(), self.services.clone());
+    /// Attaches a keyboard and puts `text` on the clipboard. It can go on while the field is being focused, which takes as
+    /// long.
+    pub fn prepare_typing(&mut self, text: &str) -> impl Future<Output = Result<Typing, PhoneError>> + use<> {
+        let (ready, tunnel, services, text) = (self.tools.take(), self.tunnel.clone(), self.services.clone(), text.to_owned());
+        self.keyboard = None;
         async move {
-            let clipboard = async {
-                let port = services.services.get_mut(clipboard::SERVICE).ok_or(PhoneError::Missing(clipboard::SERVICE))?.port;
-                let stream = tunnel.connect(port).await.map_err(|error| from("clipboard")(error.into()))?;
-                Clipboard::open(Box::new(stream)).await.map_err(from("clipboard"))
-            };
-            let keyboard = async { UniversalHidServiceClient::connect_rsd(&mut keys_tunnel, &mut keys_services).await.map_err(from("keyboard")) };
-            let (clipboard, keyboard) = tokio::try_join!(clipboard, keyboard)?;
-            Ok(Typing { clipboard, keyboard })
+            if let Some(ready) = ready
+                && let Ok(Ok(tools)) = ready.await
+                && let Ok(typing) = take_up(tools, &text).await
+            {
+                return Ok(typing);
+            }
+            // connections that waited for hours may have died in the meantime
+            take_up(open_tools(tunnel, services).await?, &text).await
         }
     }
 
-    /// Replaces the text of the focused `field` with `text`, in any language, by pasting it.
-    pub async fn paste(&mut self, typing: Typing, field: ObjectRef, text: &str) -> Result<(), PhoneError> {
-        let Typing { mut clipboard, keyboard } = typing;
-        // the clipboard is read and filled while iOS gets used to the new keyboard
-        let fill = async {
-            let kept = clipboard.read().await;
-            (clipboard.write_text(text).await.map_err(from("clipboard")), kept)
-        };
-        let ((filled, kept), keyboard) = tokio::join!(fill, plug_in(keyboard));
-        let typed = match (filled, keyboard) {
-            (Ok(()), Ok(keyboard)) => self.paste_with(keyboard, field, text).await,
-            (Err(error), _) | (_, Err(error)) => Err(error),
-        };
-        // whatever happened, the owner's clipboard goes back; one that iOS did not let us read cannot, so our text at
-        // least does not stay there
-        let restored = match kept {
-            Some(contents) => clipboard.restore(contents).await,
-            None => clipboard.write_text("").await,
-        };
-        typed.and(restored.map_err(from("clipboard")))
+    /// Replaces the text of the focused `field` with `text`, in any language, by pasting it. The keyboard stays until
+    /// `let_go`.
+    pub async fn paste(&mut self, mut typing: Typing, field: ObjectRef, text: &str) -> Result<(), PhoneError> {
+        let typed = self.paste_with(&mut typing.keyboard, field, text).await;
+        self.keyboard = Some(typing.take_back().await?);
+        self.tools = Some(tokio::spawn(open_tools(self.tunnel.clone(), self.services.clone())));
+        typed
     }
 
-    async fn paste_with(&self, mut keyboard: Keyboard, field: ObjectRef, text: &str) -> Result<(), PhoneError> {
+    async fn paste_with(&self, keyboard: &mut Keyboard, field: ObjectRef, text: &str) -> Result<(), PhoneError> {
         let before = ax::look_at(&self.eyes, field).await?.value;
         keyboard.press(&[&[key::COMMAND, key::A], &[key::COMMAND, key::V]]).await?;
         // the owner's own clipboard must not come back before the paste went through, or it would be pasted instead
         if self.wait_for_text(field, &before, text).await? { Ok(()) } else { Err(PhoneError::NotTyped) }
+    }
+
+    /// Takes the keyboard away, so that iOS shows its own again, whose Return key says what it does.
+    pub fn let_go(&mut self) {
+        self.keyboard = None;
+    }
+
+    pub async fn press_return(&mut self) -> Result<(), PhoneError> {
+        match &mut self.keyboard {
+            Some(keyboard) => keyboard.press(&[&[key::RETURN]]).await,
+            None => self.press_keys(&[&[key::RETURN]]).await,
+        }
     }
 
     async fn wait_for_text(&self, field: ObjectRef, before: &str, text: &str) -> Result<bool, PhoneError> {
@@ -361,7 +427,34 @@ impl Phone {
     pub async fn apps(&mut self) -> Result<Vec<App>, PhoneError> {
         let mut service = AppServiceClient::connect_rsd(&mut self.tunnel, &mut self.services).await.map_err(from("app service"))?;
         let apps = service.list_apps(false, true, false, false, true).await.map_err(from("app service"))?;
-        Ok(apps.into_iter().filter(|app| !app.is_hidden).map(|app| App { bundle_id: app.bundle_identifier, name: app.name }).collect())
+        let mut schemes = self.schemes().await.map_err(from("list of links"))?;
+        let app = |bundle_id: String, name| App { schemes: schemes.remove(&bundle_id).unwrap_or_default(), bundle_id, name };
+        Ok(apps.into_iter().filter(|app| !app.is_hidden).map({
+            let mut app = app;
+            move |found| app(found.bundle_identifier, found.name)
+        }).collect())
+    }
+
+    /// How the links begin that each app takes as its own, by bundle id.
+    async fn schemes(&mut self) -> Result<HashMap<String, Vec<String>>, IdeviceError> {
+        let mut service = InstallationProxyClient::connect_rsd(&mut self.tunnel, &mut self.services).await?;
+        // asked for everything, the phone sends megabytes
+        let attributes = ["CFBundleIdentifier", "CFBundleURLTypes"].map(Value::from).to_vec();
+        let options = dictionary(vec![("ApplicationType", "Any".into()), ("ReturnAttributes", Value::Array(attributes))]);
+        let mut request = Vec::new();
+        dictionary(vec![("Command", "Lookup".into()), ("ClientOptions", options)]).to_writer_xml(&mut request)?;
+        let length = u32::try_from(request.len()).unwrap_or_default().to_be_bytes();
+        service.idevice.send_raw(&[&length[..], &request].concat()).await?;
+        let length = service.idevice.read_raw(4).await?;
+        let length = <[u8; 4]>::try_from(length).map(u32::from_be_bytes).unwrap_or_default();
+        let answer: Value = plist::from_bytes(&service.idevice.read_raw(length as usize).await?)?;
+        let apps = answer.as_dictionary().and_then(|answer| answer.get("LookupResult")).and_then(Value::as_dictionary);
+        let own = |app: &Value| -> Vec<String> {
+            let types = app.as_dictionary().and_then(|app| app.get("CFBundleURLTypes")).and_then(Value::as_array);
+            let lists = types.into_iter().flatten().filter_map(|kind| kind.as_dictionary()?.get("CFBundleURLSchemes")?.as_array());
+            lists.flatten().filter_map(|scheme| scheme.as_string().map(str::to_owned)).collect()
+        };
+        Ok(apps.into_iter().flatten().map(|(bundle_id, app)| (bundle_id.clone(), own(app))).collect())
     }
 
     /// A PNG of the screen.

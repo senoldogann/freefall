@@ -1,5 +1,6 @@
 import Foundation
 import Network
+import Reflex
 
 enum ToMac: Encodable {
     case hello(nonce: String, isPaired: Bool)
@@ -8,6 +9,8 @@ enum ToMac: Encodable {
     case hearing(String)
     case task(Errand)
     case consent(Bool)
+    /// What came of an order: what to tell the owner, or why it did not work.
+    case did(Bool, String)
     case stop
     case unplan(Int)
     /// Something for whoever looks after Freefall, never what the owner said.
@@ -18,6 +21,7 @@ enum ToMac: Encodable {
         case type, text, nonce, proof, id
         case isPaired = "is_paired"
         case isGiven = "is_given"
+        case isDone = "is_done"
     }
 
     func encode(to encoder: any Encoder) throws {
@@ -37,6 +41,9 @@ enum ToMac: Encodable {
         case let .consent(isGiven):
             try fields.encode("consent", forKey: .type)
             try fields.encode(isGiven, forKey: .isGiven)
+        case let .did(isDone, text):
+            try fields.encode(isDone, forKey: .isDone)
+            try write("did", text)
         case .stop: try fields.encode("stop", forKey: .type)
         case let .unplan(id):
             try fields.encode("unplan", forKey: .type)
@@ -65,7 +72,7 @@ struct Plan: Decodable, Identifiable, Equatable {
 }
 
 struct FromMac: Decodable {
-    enum Kind: String, Decodable { case hello, ready, pong, working, ask, done, answer, failed, report, plans }
+    enum Kind: String, Decodable { case hello, ready, pong, working, ask, order, done, answer, failed, report, plans }
     let type: Kind
     let text: String?
     /// The errand this is about.
@@ -80,6 +87,7 @@ struct FromMac: Decodable {
     let place: String?
     let content: String?
     let yes: String?
+    let order: WireOrder?
 
     var inquiry: Inquiry? {
         guard let question, let place, let content, let yes else { return nil }
@@ -87,7 +95,7 @@ struct FromMac: Decodable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case type, text, task, nonce, proof, request, plans, question, place, content, yes
+        case type, text, task, nonce, proof, request, plans, question, place, content, yes, order
         case hasWorked = "has_worked"
     }
 }

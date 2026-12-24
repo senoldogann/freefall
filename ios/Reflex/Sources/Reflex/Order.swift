@@ -4,25 +4,29 @@ import Foundation
 public enum Order: Equatable, Sendable {
     case alarm(Alarm)
     case timer(seconds: Int)
-    case reminder(title: String, at: Date?)
-    case event(title: String, start: Date)
+    /// `days` of the week it comes back on, 1 for Sunday, as in `Alarm`.
+    case reminder(title: String, at: Date?, days: Set<Int>)
+    /// Without an end it takes an hour.
+    case event(title: String, start: Date, end: Date?, days: Set<Int>)
     case agenda(day: Date)
     case weather(day: Date, place: String?)
     case fact(Fact)
     case undo
 }
 
-public struct Alarm: Equatable, Sendable {
-    /// The first time it rings.
-    public let at: Date
-    /// Days of the week it comes back on, 1 for Sunday. Empty: it rings once.
-    public let days: Set<Int>
-    public let label: String
+extension Order {
+    public struct Alarm: Equatable, Sendable {
+        /// The first time it rings.
+        public let at: Date
+        /// Days of the week it comes back on, 1 for Sunday. Empty: it rings once.
+        public let days: Set<Int>
+        public let label: String
 
-    public init(at: Date, days: Set<Int>, label: String) {
-        self.at = at
-        self.days = days
-        self.label = label
+        public init(at: Date, days: Set<Int>, label: String) {
+            self.at = at
+            self.days = days
+            self.label = label
+        }
     }
 }
 

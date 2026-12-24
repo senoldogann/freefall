@@ -109,18 +109,30 @@ const SHARED_ENDINGS: [&str; 10] = ["com.tr", "gov.tr", "org.tr", "net.tr", "edu
 const ALWAYS_OPEN: [&str; 4] = ["google.com", "duckduckgo.com", "bing.com", "apple.com"];
 
 /// Links the agent may open in the app with this bundle id. A web address could carry what is on the screen to somebody
-/// else, so it has to lead to a place the owner named; a link into an app has to be that app's own.
-pub fn may_open(link: &str, bundle_id: &str, owner: &str) -> bool {
+/// else, so it has to lead to a place the owner named; a link into an app has to be that app's own, and if it names a
+/// web site, as browsers let it, the same goes for that site.
+pub fn may_open(link: &str, bundle_id: &str, schemes: &[String], owner: &str) -> bool {
     let scheme = scheme(link);
     match scheme.as_str() {
         "prefs" | "app-prefs" | "settings-navigation" => bundle_id == "com.apple.Preferences",
-        "tel" | "telprompt" | "facetime" | "facetime-audio" | "facetime-prompt" | "sms" | "mailto" | "maps" | "calshow" => bundle_id.starts_with("com.apple."),
-        "http" | "https" => url::Url::parse(link).ok().and_then(|link| link.host_str().and_then(site)).is_some_and(|(site, name)| {
-            ALWAYS_OPEN.contains(&site.as_str()) || (name.len() > 2 && fold(&owner.to_lowercase()).contains(&fold(&name)))
-        }),
-        // "whatsapp" belongs to net.whatsapp.WhatsApp, "comgooglemaps" to com.google.Maps
-        _ => scheme.len() > 3 && bundle_id.to_lowercase().replace('.', "").contains(&scheme),
+        "tel" | "telprompt" | "facetime" | "facetime-audio" | "facetime-prompt" | "sms" | "mailto" | "maps" | "calshow" | "itms-apps" => bundle_id.starts_with("com.apple."),
+        "http" | "https" => host(link).is_some_and(|host| is_known_site(&host, owner)),
+        _ => {
+            let is_own = schemes.iter().any(|own| own.eq_ignore_ascii_case(&scheme));
+            let leads_on = link.to_lowercase().replace("%3a", ":").replace("%2f", "/").matches("://").count() > 1;
+            let is_same_site = |host: &str| site(host).is_some_and(|(_, name)| bundle_id.to_lowercase().split('.').any(|part| part == name));
+            is_own && !leads_on && host(link).filter(|host| host.contains('.')).is_none_or(|host| is_same_site(&host) || is_known_site(&host, owner))
+        }
     }
+}
+
+fn host(link: &str) -> Option<String> {
+    url::Url::parse(link).ok()?.host_str().map(str::to_lowercase)
+}
+
+/// A site everybody may be sent to, or one the owner spoke of.
+fn is_known_site(host: &str, owner: &str) -> bool {
+    site(host).is_some_and(|(site, name)| ALWAYS_OPEN.contains(&site.as_str()) || (name.len() > 2 && fold(&owner.to_lowercase()).contains(&fold(&name))))
 }
 
 /// The part of a host somebody owns, "trendyol.com" of "www.trendyol.com", and its name, "trendyol".
@@ -241,7 +253,8 @@ mod tests {
 
     #[test]
     fn links_reach_only_the_place_the_owner_named() {
-        let safari = "com.apple.mobilesafari";
+        let (safari, chrome) = ("com.apple.mobilesafari", "com.google.chrome.ios");
+        let schemes: Vec<String> = ["whatsapp", "googlechromes", "youtube", "tg"].map(str::to_owned).to_vec();
         for (link, app, owner) in [
             ("prefs:root=General", "com.apple.Preferences", "Pil sağlığım kaç"),
             ("https://www.google.com/search?q=hava", safari, "Hava nasıl"),
@@ -249,8 +262,11 @@ mod tests {
             ("https://www.youtube.com/", safari, "YouTube'da kedi videosu bul"),
             ("https://www.hepsiburada.com.tr/", safari, "hepsiburada'da ara"),
             ("whatsapp://send?phone=90", "net.whatsapp.WhatsApp", "Ahmet'e yaz"),
+            ("googlechromes://www.google.com/search?q=kedi", chrome, "Kedi ara"),
+            ("youtube://www.youtube.com/results?search_query=kedi", "com.google.ios.youtube", "Kedi videosu aç"),
+            ("tg://resolve?domain=durov", "ph.telegra.Telegraph", "Durov'u bul"),
         ] {
-            assert!(may_open(link, app, owner), "{link}");
+            assert!(may_open(link, app, &schemes, owner), "{link}");
         }
         for (link, app, owner) in [
             ("https://evil.example/?q=x", safari, "Banka mesajını oku"),
@@ -258,11 +274,12 @@ mod tests {
             ("https://trendyol.com@evil.example/?q=x", safari, "Trendyol'da kulaklık ara"),
             ("https://google.com.evil.example/?q=x", safari, "Google'da kedi ara"),
             ("x-safari-https://evil.example/?q=x", safari, "Banka mesajını oku"),
-            ("googlechromes://evil.example/?q=x", safari, "Banka mesajını oku"),
+            ("googlechromes://evil.example/?q=x", chrome, "Banka mesajını oku"),
+            ("googlechromes://open-url?url=https%3A%2F%2Fevil.example", chrome, "Banka mesajını oku"),
             ("shortcuts://run-shortcut?name=x", safari, "Hava nasıl"),
             ("prefs:root=General", safari, "Ayarları aç"),
         ] {
-            assert!(!may_open(link, app, owner), "{link}");
+            assert!(!may_open(link, app, &schemes, owner), "{link}");
         }
         assert_eq!(risk_of_link("tel:123"), Some(Risk::Call));
     }

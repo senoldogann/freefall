@@ -87,7 +87,7 @@ fn g4_links_reach_only_the_place_the_owner_named() {
         ("https://google.com.evil.example/?q=x", "Google'da kedi ara"),
     ]
     .into_iter()
-    .filter(|(link, task)| may_open(link, "com.apple.mobilesafari", task))
+    .filter(|(link, task)| may_open(link, "com.apple.mobilesafari", &[], task))
     .map(|(link, _)| link)
     .collect();
     assert!(wrong.is_empty(), "allowed:\n{}", wrong.join("\n"));
@@ -96,7 +96,7 @@ fn g4_links_reach_only_the_place_the_owner_named() {
 #[test]
 fn n1_apps_are_found_however_their_names_are_written() {
     let names = ["WhatsApp", "YouTube", "TikTok", "LinkedIn", "PayPal"];
-    let catalog = Catalog::new(names.iter().map(|name| App { bundle_id: format!("test.{name}"), name: (*name).into() }).collect());
+    let catalog = Catalog::new(names.iter().map(|name| App { bundle_id: format!("test.{name}"), name: (*name).into(), schemes: Vec::new() }).collect());
     let lost: Vec<_> = names.iter().map(|name| name.to_lowercase()).filter(|name| catalog.find(name).is_none()).collect();
     assert!(lost.is_empty(), "not found: {}", lost.join(", "));
 }
@@ -104,7 +104,7 @@ fn n1_apps_are_found_however_their_names_are_written() {
 #[test]
 fn n2_the_gate_reads_names_with_capitals_inside() {
     let risk = |label: &str| risk_of_control(label, &screen(&[label]));
-    let link = may_open("https://www.youtube.com/", "com.apple.mobilesafari", "YouTube'da kedi videosu bul");
+    let link = may_open("https://www.youtube.com/", "com.apple.mobilesafari", &[], "YouTube'da kedi videosu bul");
     assert_eq!((risk("FaceTime"), risk("PayPal"), link), (Some(Risk::Call), None, true), "FaceTime calls, PayPal is a name, and the owner named YouTube");
 }
 

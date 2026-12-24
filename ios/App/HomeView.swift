@@ -16,6 +16,7 @@ struct HomeView: View {
                         Words(phase: assistant.phase, heard: assistant.heard, status: assistant.status)
                     }
                     if !assistant.phase.isBusy {
+                        Allowing(hands: assistant.hands)
                         Past(turns: assistant.past, ask: assistant.ask)
                             .transition(.opacity.combined(with: .offset(y: 24)))
                     }
@@ -62,7 +63,7 @@ struct HomeView: View {
     }
 }
 
-/// Shown only while it is true, because nothing works without the Mac.
+/// Shown only while it is true: without the Mac there is only what the phone does by itself.
 private struct NoMac: View {
     var body: some View {
         Label("Mac'ine bağlı değil", systemImage: "exclamationmark.triangle.fill")
@@ -71,6 +72,44 @@ private struct NoMac: View {
             .padding(.horizontal, 14)
             .padding(.vertical, 8)
             .glassEffect(.regular, in: .rect(cornerRadius: 14))
+    }
+}
+
+/// Shown until iOS has asked for everything the phone can do by itself, which it does only once and only in here.
+private struct Allowing: View {
+    let hands: Hands
+    @State private var missing: [Permission] = []
+    @Environment(\.scenePhase) private var scenePhase
+
+    var body: some View {
+        VStack {
+            if !missing.isEmpty {
+                VStack(alignment: .leading, spacing: 14) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Alarm, takvim ve hatırlatmaları anında yapayım").font(.headline)
+                        Text("Bir kere izin vermen yeterli. Mac'in kapalıyken de çalışır.").font(.subheadline).foregroundStyle(.soft)
+                    }
+                    Button(action: ask) {
+                        Text("İzinleri ver").font(.headline).foregroundStyle(.white).frame(maxWidth: .infinity, minHeight: 48).contentShape(.rect)
+                    }
+                    .buttonStyle(.plain)
+                    .glassEffect(.regular.tint(Color(.signalDeep)).interactive(), in: .rect(cornerRadius: 16))
+                }
+                .padding(16)
+                .glassEffect(.regular, in: .rect(cornerRadius: 24))
+            }
+        }
+        .animation(.smooth, value: missing)
+        .onChange(of: scenePhase, initial: true) { look() }
+    }
+
+    private func look() { missing = Permission.allCases.filter(\.canBeAsked) }
+
+    private func ask() {
+        Task {
+            for permission in missing { await hands.ask(for: permission) }
+            look()
+        }
     }
 }
 

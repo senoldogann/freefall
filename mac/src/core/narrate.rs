@@ -14,6 +14,7 @@ pub fn narrate(action: &Action, seen: &Screen) -> String {
     };
     match action {
         Action::Open { app, .. } => format!("{app} açılıyor"),
+        Action::Find { app, words } => format!("{app}: {} aranıyor", words.chars().take(40).collect::<String>()),
         Action::Tap(aim) | Action::Hold(aim) => with(aim, "seçiliyor", "Seçiliyor"),
         Action::Type(aim, _) => with(aim, "yazılıyor", "Yazılıyor"),
         Action::Set(aim, value) => with(aim, &format!("{value} yapılıyor"), "Ayarlanıyor"),
@@ -26,6 +27,15 @@ pub fn narrate(action: &Action, seen: &Screen) -> String {
         Action::Touch(..) => "Dokunuluyor".into(),
         Action::Expect(_) | Action::Look | Action::Picture | Action::AnswerValue(_) => "Kontrol ediliyor".into(),
         Action::Schedule { .. } | Action::Unschedule(_) => "Plan yapılıyor".into(),
+        Action::Order(name, _) => match name.as_str() {
+            "alarm" => "Alarm kuruluyor",
+            "timer" => "Sayaç başlatılıyor",
+            "remind" => "Listene ekleniyor",
+            "event" => "Takvime ekleniyor",
+            "agenda" => "Takvime bakılıyor",
+            _ => "Havaya bakılıyor",
+        }
+        .into(),
         Action::Answer(_) | Action::Done(_) | Action::Fail(_) => "Bitiriliyor".into(),
     }
 }

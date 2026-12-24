@@ -69,7 +69,7 @@ pub struct Item {
     pub frame: Rect,
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Default)]
 pub struct Screen {
     pub app: String,
     pub bundle_id: String,
@@ -262,10 +262,40 @@ pub enum Found<'a> {
 
 /// Finds something to press by the name the model expects it to have. A mere text counts only if it says exactly that.
 pub fn find_to_press<'a>(name: &str, screen: &'a Screen) -> Found<'a> {
-    best(screen, |item| {
+    let found = best(screen, |item| {
         let fit = fit(name, item);
         // of a heading and a row with the same words, the row is meant
         if item.role.is_passive() { if fit >= EXACT { 1 } else { 0 } } else { fit * 2 }
+    });
+    if found == Found::None { by_purpose(name, screen) } else { found }
+}
+
+/// Controls every app has and names in its own way or language.
+const PURPOSES: [&[&str]; 4] = [&["ara", "arama", "arayin", "search", "find"], &["kapat", "close", "dismiss"], &["bitti", "tamam", "done", "ok"], &["geri", "back"]];
+
+/// What closes a sheet without keeping or throwing away anything.
+pub fn closing(screen: &Screen) -> Option<ObjectRef> {
+    let is_on_top = |item: &Item| item.frame.center().1 < screen.frame.height / 4.0;
+    screen.items.iter().find(|item| item.role == Role::Button && item.is_enabled && is_on_top(item) && ["kapat", "close"].contains(&fold(&item.label).trim())).map(|item| item.object)
+}
+
+/// Finds the search field or the search tab whatever it is called, and "Kapat" where it says "Close".
+fn by_purpose<'a>(name: &str, screen: &'a Screen) -> Found<'a> {
+    let wanted = fold(name);
+    let Some(purpose) = PURPOSES.iter().find(|purpose| wanted.split_whitespace().any(|word| purpose.contains(&word))) else { return Found::None };
+    let is_search = purpose.contains(&"ara");
+    // "Kapat" alone means the control, "Mikrofonu Kapat" does not
+    if !is_search && wanted.split_whitespace().count() > 1 {
+        return Found::None;
+    }
+    best(screen, |item| {
+        let label = fold(&item.label);
+        match item.role {
+            Role::Search if is_search => 3,
+            role if role.is_passive() || role.takes_text() => 0,
+            _ if label.split_whitespace().count() == 1 && purpose.contains(&label.trim()) => 2,
+            _ => 0,
+        }
     })
 }
 
@@ -346,6 +376,13 @@ pub fn reads_the_same(a: &Screen, b: &Screen) -> bool {
     a.app == b.app && a.return_key.is_some() == b.return_key.is_some() && content(a) == content(b)
 }
 
+/// The same, but for a few things that never stop changing, such as the names on a map or a clock that runs.
+pub fn reads_much_the_same(a: &Screen, b: &Screen) -> bool {
+    let is_on = |item: &Item, screen: &Screen| screen.items.iter().any(|other| other.role == item.role && other.label == item.label);
+    let shared = a.items.iter().filter(|item| is_on(item, b)).count();
+    a.app == b.app && a.return_key.is_some() == b.return_key.is_some() && shared * 10 >= a.items.len().max(b.items.len()) * 9
+}
+
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
@@ -399,6 +436,21 @@ pub(crate) mod tests {
         assert_eq!(label("klavyeler"), "button Klavyeler");
         assert_eq!(label("Klavye"), "button Klavye Kısayolları");
         assert_eq!(label("Bluetooth"), "None");
+    }
+
+    #[test]
+    fn what_every_app_has_is_found_under_any_name() {
+        let label = |name: &str, screen: &Screen| match find_to_press(name, screen) {
+            Found::One(item) => item.label.clone(),
+            _ => String::new(),
+        };
+        let today = page(&[(9, 1, "Close", ""), (80, traits::TAB, "Bugün", ""), (80, traits::TAB, "Arayın", ""), (48, traits::TEXT, "Ara verin", "")]);
+        assert_eq!(label("Ara", &today), "Arayın");
+        assert_eq!(label("Kapat", &today), "Close");
+        assert_eq!(label("Mikrofonu Kapat", &today), "");
+        let map = page(&[(45, traits::SEARCH_FIELD, "Apple Haritalar", ""), (9, 1, "Rehberler", "")]);
+        assert_eq!(label("Haritalarda Ara", &map), "Apple Haritalar");
+        assert_eq!(label("Rehber", &map), "Rehberler");
     }
 
     #[test]

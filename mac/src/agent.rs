@@ -3,7 +3,7 @@
 
 use std::time::{Duration, Instant};
 
-use tokio::sync::watch;
+use tokio::sync::{mpsc, oneshot, watch};
 
 use crate::ax::{self, Act, AxError, ObjectRef};
 use crate::brain::{Brain, BrainError};
@@ -11,19 +11,27 @@ use crate::core::action::{self, Action, Aim, Direction};
 use crate::core::catalog::Catalog;
 use crate::consent::{Consent, Question};
 use crate::core::guard::{self, Limits, Record, Risk, Verdict};
+use crate::core::links;
 use crate::core::narrate::narrate;
+use crate::core::order::{self, Order};
 use crate::core::prompt;
 use crate::core::schedule;
 use crate::core::screen::{self, Found, Item, Role, Screen, has_reached};
 use crate::core::words::fold;
-use crate::phone::{Phone, PhoneError, Spot, key};
+use crate::phone::{Phone, PhoneError, Spot};
 use crate::store::{Plans, StoreError};
 
 /// A task that is not done after this many looks at the screen will not get done.
 const MOST_CALLS: usize = 25;
 const MOST_PAGES: usize = 12;
-/// How long something may take to appear by itself.
+/// How long something may take to appear by itself on a page that holds still.
 const PATIENCE: Duration = Duration::from_millis(900);
+/// The same where something else can be tried if it does not.
+const GLIMPSE: Duration = Duration::from_millis(300);
+/// The longest wait for a page that is still coming in. Some come from the internet.
+const ARRIVAL: Duration = Duration::from_millis(3000);
+/// Scrolling for a name ends after this long: a list of settings is through by then, and a feed has no end.
+const LONGEST_SEARCH: Duration = Duration::from_millis(2500);
 /// A press that shows nothing after this long did nothing.
 const QUIET: Duration = Duration::from_millis(650);
 /// The same for scrolling, which shows at once.
@@ -68,9 +76,16 @@ pub struct Task<'a> {
     pub is_following: bool,
     pub limits: Limits,
     pub consent: Consent<'a>,
+    /// Our app on the phone, if it is there. It answers with what to tell the owner, or with why it cannot do it.
+    pub hands: Option<Hands>,
     /// Turns true when the owner wants it to stop. A step that has begun is finished first, so nothing is left half done.
     pub stopped: watch::Receiver<bool>,
 }
+
+pub type Hands = mpsc::UnboundedSender<(Order, oneshot::Sender<Result<String, String>>)>;
+
+/// Taking longer than this, an order counts as failed. The weather comes from the internet.
+const HANDS_PATIENCE: Duration = Duration::from_secs(6);
 
 /// What happens, as it happens.
 #[derive(Debug, Clone)]
@@ -81,6 +96,12 @@ pub enum Event {
     Step { line: String, ms: f64, problem: Option<String> },
     /// The screen the model is about to be shown.
     Shown { screen: String },
+}
+
+struct Moving {
+    /// The page the step was taken on.
+    from: Screen,
+    since: Instant,
 }
 
 /// Why a step was not taken. The model reads it.
@@ -103,6 +124,8 @@ fn refuse<T>(why: impl Into<String>) -> Result<T, Stop> {
 
 enum Next {
     Line,
+    /// Our app did it, and this is what it says about it.
+    Said { text: String, is_question: bool },
     /// The model has to see the screen, with a picture or without.
     Show { picture: bool },
     End(Outcome),
@@ -117,6 +140,11 @@ pub struct Agent<'a> {
     now: Screen,
     /// The screen changed since the model saw it or since its result was checked.
     is_unseen: bool,
+    /// The last step still shows its effect. Whoever needs all of the page has to let it come to rest; whoever needs
+    /// one thing on it can go on as soon as that is there.
+    moving: Option<Moving>,
+    /// Something was written, set or done that cannot be undone, so that the result has to be checked.
+    has_changed_something: bool,
     /// An app was just opened and may show the page the owner left it at.
     is_just_opened: bool,
     /// What was pressed last without any effect on the screen.
@@ -140,7 +168,7 @@ pub async fn read(phone: &Phone) -> Result<Screen, AxError> {
 pub fn first_message(request: &str, is_following: bool, catalog: &Catalog, plans: &Plans, screen: &Screen) -> String {
     let (shown, now) = (screen::render(screen), now().strftime("%A %Y-%m-%d %H:%M").to_string());
     let around = prompt::Surroundings { now: &now, plans: plans.all(), screen: &shown };
-    if is_following { prompt::following(request, &around) } else { prompt::opening(request, "Turkish", &catalog.names(), &around) }
+    if is_following { prompt::following(request, &around) } else { prompt::opening(request, "Turkish", &catalog.names(), &catalog.links(), &around) }
 }
 
 impl<'a> Agent<'a> {
@@ -166,7 +194,7 @@ impl<'a> Agent<'a> {
             },
         };
         let mut agent =
-            Self { phone, catalog, task, record: Record::default(), now, is_unseen: false, is_just_opened: false, unmoved: None, written: Vec::new(), trail: Vec::new(), notify };
+            Self { phone, catalog, task, record: Record::default(), now, is_unseen: false, moving: None, has_changed_something: false, is_just_opened: false, unmoved: None, written: Vec::new(), trail: Vec::new(), notify };
         agent.solve(brain, is_asked).await
     }
 
@@ -182,12 +210,22 @@ impl<'a> Agent<'a> {
                 brain.ask(&message, picture.take().as_deref()).await?;
             }
             let mut results = Vec::new();
+            // what our app said, as long as nothing else came after it
+            let mut said: Vec<String> = Vec::new();
+            let mut is_question = false;
             loop {
                 let line = tokio::select! {
                     line = brain.next_line() => line?,
                     _ = self.task.stopped.wait_for(|stopped| *stopped) => return Ok(Outcome::Stopped),
                 };
-                let Some(line) = line else { break };
+                let Some(line) = line else {
+                    // the app has told everything there is to tell
+                    if !said.is_empty() {
+                        let text = said.join(" ");
+                        return Ok(if is_question { Outcome::Answer(text) } else { Outcome::Done(text) });
+                    }
+                    break;
+                };
                 if let Some(asked) = asked.take() {
                     (self.notify)(Event::Thought { ms: ms(asked) });
                 }
@@ -204,9 +242,17 @@ impl<'a> Agent<'a> {
                     _ => None,
                 };
                 (self.notify)(Event::Step { line: line.clone(), ms: ms(start), problem: problem.clone() });
-                results.push(format!("{line}: {}", problem.as_deref().unwrap_or("ok")));
+                let result = match &next {
+                    Ok(Next::Said { text, .. }) => text,
+                    _ => problem.as_deref().unwrap_or("ok"),
+                };
+                results.push(format!("{line}: {result}"));
                 match next {
-                    Ok(Next::Line) => {}
+                    Ok(Next::Line) => said.clear(),
+                    Ok(Next::Said { text, is_question: asked }) => {
+                        said.push(text);
+                        is_question = asked;
+                    }
                     Ok(Next::End(outcome)) => return Ok(outcome),
                     Ok(Next::Show { picture: wanted }) => {
                         picture = if wanted { Some(shrink(&self.phone.picture().await?)?) } else { None };
@@ -216,7 +262,7 @@ impl<'a> Agent<'a> {
                     Err(Stop::Broken(error)) => return Err(error),
                 }
             }
-            self.look().await?;
+            self.rest().await?;
             if results.is_empty() {
                 results.push("Answer with action lines.".into());
             }
@@ -225,31 +271,18 @@ impl<'a> Agent<'a> {
         Ok(Outcome::Failed(format!("{MOST_CALLS} kez baktım, tamamlayamadım")))
     }
 
-    /// Reads the screen anew. A phone that is busy for a moment is asked again.
-    async fn look(&mut self) -> Result<(), AgentError> {
-        for _ in 0..2 {
-            match read(self.phone).await {
-                Ok(screen) => {
-                    self.now = screen;
-                    return Ok(());
-                }
-                Err(AxError::Closed | AxError::Timeout(_)) => self.phone.reopen_eyes().await?,
-                Err(AxError::Refused { .. }) => tokio::time::sleep(Duration::from_millis(200)).await,
-                Err(error) => return Err(error.into()),
-            }
-        }
-        self.now = read(self.phone).await?;
-        Ok(())
-    }
-
     async fn take(&mut self, action: Action, seen: &Screen) -> Result<Next, Stop> {
-        let is_way_out = matches!(action, Action::Open { .. } | Action::Home | Action::Fail(_) | Action::Done(_) | Action::Answer(_));
+        let is_way_out = matches!(action, Action::Open { .. } | Action::Find { .. } | Action::Home | Action::Fail(_) | Action::Done(_) | Action::Answer(_));
         if !is_way_out && !self.task.limits.allow_app(&self.now.bundle_id) {
             return refuse(format!("the owner closed {} to you; go to another app", self.now.app));
+        }
+        if action != Action::Enter {
+            self.phone.let_go();
         }
         let was_just_opened = std::mem::take(&mut self.is_just_opened);
         match action {
             Action::Open { app, link } => self.open(&app, link.as_deref()).await?,
+            Action::Find { app, words } => self.find(&app, &words).await?,
             Action::Tap(aim) => {
                 let item = self.locate(&aim, seen, was_just_opened).await?;
                 // the heading of a page: the way leads through a page that is open already
@@ -285,9 +318,11 @@ impl<'a> Agent<'a> {
             }
             Action::Home => {
                 self.phone.open(HOME_SCREEN, None).await?;
-                self.settle(QUIET).await?;
+                self.stir(QUIET).await?;
             }
-            Action::Wait => tokio::time::sleep(PATIENCE).await,
+            Action::Wait => {
+                self.stir(PATIENCE).await?;
+            }
             Action::Expect(text) => {
                 self.expect(&text).await?;
                 self.is_unseen = false;
@@ -307,12 +342,17 @@ impl<'a> Agent<'a> {
                     return refuse(format!("there is no scheduled task {id}"));
                 }
             }
+            Action::Order(name, words) => {
+                let order = order::parse(&name, &words, now()).or_else(refuse)?;
+                return self.hand_over(order).await;
+            }
             Action::Look => return Ok(Next::Show { picture: false }),
             Action::Picture => return Ok(Next::Show { picture: true }),
             Action::Touch(x, y) => self.touch(x, y).await?,
             Action::AnswerValue(name) => return self.answer_value(&name).await,
-            // what was written before the screen was seen is a guess
-            Action::Answer(_) | Action::Done(_) if self.is_unseen => return Ok(Next::Show { picture: false }),
+            // what was written before the screen was seen is a guess; where nothing was changed the owner sees the result
+            Action::Answer(_) if self.is_unseen => return Ok(Next::Show { picture: false }),
+            Action::Done(_) if self.is_unseen && self.has_changed_something => return Ok(Next::Show { picture: false }),
             Action::Answer(text) => return Ok(Next::End(Outcome::Answer(text))),
             Action::Done(text) => return Ok(Next::End(Outcome::Done(text))),
             Action::Fail(why) => return Ok(Next::End(Outcome::Failed(why))),
@@ -328,14 +368,15 @@ impl<'a> Agent<'a> {
                 let Some(wanted) = number.checked_sub(1).and_then(|index| seen.items.get(index)) else {
                     return refuse(format!("there is no item {number}"));
                 };
-                self.look().await?;
+                // a number is from the page the model saw, which must not be mistaken for one that is just leaving
+                self.rest().await?;
                 match screen::relocate(wanted, &self.now) {
                     Some(item) => Ok(item.clone()),
                     None => refuse(format!("item {number} is gone")),
                 }
             }
             Aim::Name(name) => {
-                if let Some(item) = self.appears(name, if may_go_back { Duration::ZERO } else { PATIENCE }).await? {
+                if let Some(item) = self.appears(name, if may_go_back { GLIMPSE } else { PATIENCE }).await? {
                     return Ok(item);
                 }
                 // an app opens where it was left, so its first page may be a few steps back
@@ -343,7 +384,7 @@ impl<'a> Agent<'a> {
                     if !self.back().await? {
                         break;
                     }
-                    if let Some(item) = self.appears(name, Duration::ZERO).await? {
+                    if let Some(item) = self.appears(name, GLIMPSE).await? {
                         return Ok(item);
                     }
                 }
@@ -364,30 +405,43 @@ impl<'a> Agent<'a> {
         }
     }
 
-    /// Looks for a name on the screen, again and again until `patience` runs out.
-    async fn appears(&mut self, name: &str, patience: Duration) -> Result<Option<Item>, Stop> {
+    /// Looks for a name on the screen until the page has held still for `hold`.
+    async fn appears(&mut self, name: &str, hold: Duration) -> Result<Option<Item>, Stop> {
         let start = Instant::now();
+        let mut still_since = start;
         loop {
+            // while one page slides over the other, both can be read
+            let is_sliding = self.moving.as_ref().is_some_and(|moving| moving.since.elapsed() < QUIET);
+            let is_leaving = |item: &Item| is_sliding && self.moving.as_ref().is_some_and(|moving| moving.from.items.iter().any(|old| old.object == item.object));
+            let is_over = (still_since.elapsed() >= hold && !self.now.is_loading) || start.elapsed() >= ARRIVAL;
             match screen::find_to_press(name, &self.now) {
+                Found::One(item) if is_leaving(item) => {}
                 // "Sil" is not "Sil: Helsinki": what cannot be undone is pressed only under its own name
                 Found::One(item) if !screen::is_named(item, name) && guard::risk_of_control(&item.label, &self.now).is_some() => {
                     return refuse(format!("there is no \"{name}\", only \"{}\"; use its number or its full name if you mean that", item.label));
                 }
                 Found::One(item) => return Ok(Some(item.clone())),
+                Found::Several(_) if is_sliding => {}
                 Found::Several(items) => {
                     let names: Vec<String> = items.iter().take(6).map(|item| format!("\"{}\"", item.label)).collect();
                     return refuse(format!("several things fit: {}", names.join(", ")));
                 }
-                Found::None if start.elapsed() >= patience => return Ok(None),
-                Found::None => self.now = read(self.phone).await?,
+                Found::None if is_over => return Ok(None),
+                Found::None => {}
+            }
+            let next = self.glance().await?;
+            let last = std::mem::replace(&mut self.now, next);
+            if !screen::reads_the_same(&self.now, &last) {
+                still_since = Instant::now();
             }
         }
     }
 
     /// Scrolls down for a name, and back to the top if it is nowhere.
     async fn search(&mut self, name: &str) -> Result<Option<Item>, Stop> {
+        let start = Instant::now();
         let mut pages = 0;
-        while pages < MOST_PAGES && self.scroll(Direction::Down, pages == 0).await? {
+        while pages < MOST_PAGES && start.elapsed() < LONGEST_SEARCH && self.scroll(Direction::Down, pages == 0).await? {
             pages += 1;
             if let Some(item) = self.appears(name, Duration::ZERO).await? {
                 return Ok(Some(item));
@@ -396,7 +450,7 @@ impl<'a> Agent<'a> {
         if pages > 0 {
             // iOS scrolls to the top when the status bar is touched
             self.phone.touch(Spot { x: 0.25, y: 0.012 }, Duration::ZERO).await?;
-            self.settle(QUIET_SCROLL).await?;
+            self.stir(QUIET_SCROLL).await?;
         }
         Ok(None)
     }
@@ -408,46 +462,63 @@ impl<'a> Agent<'a> {
 
     // Doing things
 
-    /// Reads until the page is another one than `self.now` and holds still. Returns whether it changed, which it has
-    /// `quiet` to do.
-    async fn settle(&mut self, quiet: Duration) -> Result<bool, Stop> {
-        let (before, start) = (self.now.clone(), Instant::now());
-        let mut last: Option<Screen> = None;
+    /// One reading of the screen, however long the phone needs to have something to show.
+    async fn glance(&mut self) -> Result<Screen, AgentError> {
+        let start = Instant::now();
         loop {
-            let screen = match read(self.phone).await {
-                Ok(screen) => screen,
+            match read(self.phone).await {
+                Ok(screen) => return Ok(screen),
                 // an app that is just starting has nothing to show yet
-                Err(AxError::Refused { .. }) if start.elapsed() < LONGEST_SETTLE => continue,
-                Err(AxError::Closed | AxError::Timeout(_)) => {
-                    self.phone.reopen_eyes().await?;
-                    self.look().await?;
-                    self.is_unseen = true;
-                    return Ok(!screen::reads_the_same(&self.now, &before));
-                }
+                Err(AxError::Refused { .. }) if start.elapsed() < ARRIVAL => tokio::time::sleep(Duration::from_millis(30)).await,
+                Err(AxError::Closed | AxError::Timeout(_)) if start.elapsed() < ARRIVAL => self.phone.reopen_eyes().await?,
                 Err(error) => return Err(error.into()),
-            };
-            let changed = !screen::reads_the_same(&screen, &before);
-            let holds_still = last.as_ref().is_some_and(|last| last == &screen);
-            // while one page slides over the other, both can be read
-            let is_sliding = changed && start.elapsed() < quiet && contains_page(&screen, &before);
-            if (changed && holds_still && !is_sliding && !screen.is_loading) || (!changed && start.elapsed() > quiet) || start.elapsed() > LONGEST_SETTLE {
-                self.now = screen;
-                self.is_unseen |= changed;
-                return Ok(changed);
             }
-            last = Some(screen);
+        }
+    }
+
+    /// Waits for the first sign that the last step did something, which it has `quiet` to give.
+    async fn stir(&mut self, quiet: Duration) -> Result<bool, AgentError> {
+        let since = Instant::now();
+        loop {
+            let screen = self.glance().await?;
+            if !screen::reads_the_same(&screen, &self.now) {
+                self.moving = Some(Moving { from: std::mem::replace(&mut self.now, screen), since });
+                self.is_unseen = true;
+                return Ok(true);
+            }
+            if since.elapsed() > quiet {
+                return Ok(false);
+            }
+        }
+    }
+
+    /// Lets the page come to rest, for whoever has to read all of it.
+    async fn rest(&mut self) -> Result<(), AgentError> {
+        let Some(Moving { from, since }) = self.moving.take() else {
+            self.now = self.glance().await?;
+            return Ok(());
+        };
+        let start = Instant::now();
+        loop {
+            let next = self.glance().await?;
+            let last = std::mem::replace(&mut self.now, next);
+            let is_sliding = since.elapsed() < QUIET && contains_page(&self.now, &from);
+            let is_there = !self.now.is_loading && !self.now.items.is_empty();
+            if (is_there && !is_sliding && screen::reads_much_the_same(&self.now, &last)) || start.elapsed() > LONGEST_SETTLE {
+                return Ok(());
+            }
         }
     }
 
     async fn open(&mut self, name: &str, link: Option<&str>) -> Result<(), Stop> {
         let Some(app) = self.catalog.find(name) else { return refuse(format!("there is no app called {name}")) };
-        let bundle_id = app.bundle_id.clone();
+        let (bundle_id, schemes) = (app.bundle_id.clone(), app.schemes.clone());
         if !self.task.limits.allow_app(&bundle_id) {
             return refuse(format!("the owner closed {name} to you"));
         }
         let risk = link.and_then(guard::risk_of_link);
         if let Some(link) = link {
-            if !guard::may_open(link, &bundle_id, self.task.words) {
+            if !guard::may_open(link, &bundle_id, &schemes, self.task.words) {
                 return refuse("the phone does not open such links; go there by pressing");
             }
             self.consent(risk, link).await?;
@@ -455,16 +526,52 @@ impl<'a> Agent<'a> {
         let process = self.phone.open(&bundle_id, link).await?;
         let start = Instant::now();
         while ax::front_app(self.phone.eyes()).await.ok().map(|app| app.pid) != Some(process) && start.elapsed() < Duration::from_secs(5) {
-            tokio::time::sleep(Duration::from_millis(40)).await;
+            tokio::time::sleep(Duration::from_millis(20)).await;
         }
         let is_there_already = self.now.bundle_id == bundle_id;
         if !is_there_already || link.is_some() {
-            self.settle(QUIET).await?;
+            self.stir(QUIET).await?;
         }
         self.remember(risk);
         self.is_just_opened = link.is_none();
         self.is_unseen = true;
         Ok(())
+    }
+
+    /// Searches inside an app: by a link where the app has one, else the way everybody does it.
+    async fn find(&mut self, name: &str, words: &str) -> Result<(), Stop> {
+        let Some(app) = self.catalog.find(name) else { return refuse(format!("there is no app called {name}")) };
+        if let Some(link) = links::search(&app.bundle_id, words) {
+            return self.open(name, Some(&link)).await;
+        }
+        self.open(name, None).await?;
+        let mut item = self.locate(&Aim::Name(SEARCH.into()), &Screen::default(), true).await?;
+        if !item.role.takes_text() {
+            // a tab or a magnifying glass that leads to the field
+            self.press(&item).await?;
+            item = self.field().await?;
+        }
+        self.put(&item, words).await?;
+        // nothing is sent or ordered by searching, whatever the field calls itself
+        self.phone.press_return().await?;
+        self.moving = Some(Moving { from: self.now.clone(), since: Instant::now() });
+        self.is_unseen = true;
+        Ok(())
+    }
+
+    /// The field to write into, once there is one.
+    async fn field(&mut self) -> Result<Item, Stop> {
+        let start = Instant::now();
+        loop {
+            let fields = || self.now.items.iter().filter(|item| item.role.takes_text());
+            if let Some(item) = fields().find(|item| item.is_focused).or_else(|| fields().find(|item| item.role == Role::Search)).or_else(|| fields().next()) {
+                return Ok(item.clone());
+            }
+            if start.elapsed() > ARRIVAL {
+                return refuse("there is no field to write into");
+            }
+            self.now = self.glance().await?;
+        }
     }
 
     /// Presses without a finger, which cannot miss. A few controls only listen to real touches; those get one when the
@@ -484,7 +591,7 @@ impl<'a> Agent<'a> {
         }
         self.remember(risk);
         self.leave_trail(item);
-        if self.settle(QUIET).await? || item.role.takes_value() || item.role.takes_text() || item.is_selected {
+        if self.stir(QUIET).await? || item.role.takes_value() || item.role.takes_text() || item.is_selected {
             return Ok(());
         }
         self.unmoved = Some((item.role, item.label.clone()));
@@ -499,8 +606,25 @@ impl<'a> Agent<'a> {
         self.phone.touch(self.spot(item), Duration::from_millis(700)).await?;
         self.remember(risk);
         self.leave_trail(item);
-        self.settle(QUIET).await?;
+        self.stir(QUIET).await?;
         Ok(())
+    }
+
+    /// Has our app do something without the screen.
+    async fn hand_over(&self, order: Order) -> Result<Next, Stop> {
+        let is_question = order.is_question();
+        if !is_question {
+            self.may_change()?;
+        }
+        let Some(hands) = &self.task.hands else { return refuse("the phone cannot do this by itself now; do it on the screen") };
+        let (reply, answer) = oneshot::channel();
+        // an app that has gone does not answer
+        let _ = hands.send((order, reply));
+        match tokio::time::timeout(HANDS_PATIENCE, answer).await {
+            Ok(Ok(Ok(text))) => Ok(Next::Said { text, is_question }),
+            Ok(Ok(Err(why))) => refuse(format!("the phone cannot do this by itself ({why}); do it on the screen")),
+            _ => refuse("the phone did not answer; do it on the screen"),
+        }
     }
 
     fn may_change(&self) -> Result<(), Stop> {
@@ -518,6 +642,7 @@ impl<'a> Agent<'a> {
     }
 
     fn remember(&mut self, risk: Option<Risk>) {
+        self.has_changed_something |= risk.is_some();
         self.record = std::mem::take(&mut self.record).after(risk);
         if risk.is_some() {
             self.written.clear();
@@ -565,17 +690,35 @@ impl<'a> Agent<'a> {
         if !item.role.takes_text() {
             return refuse(format!("a {} takes no text", item.role.name()));
         }
-        let (typing, field) = tokio::join!(self.phone.prepare_typing(), self.focus(item));
-        let (typing, field) = (typing?, field?);
-        match self.phone.paste(typing, field, text).await {
-            Ok(()) => {}
-            Err(PhoneError::NotTyped) => return refuse("the text did not arrive in the field"),
-            Err(error) => return Err(error.into()),
+        self.put(item, text).await?;
+        if item.role != Role::Search {
+            // what Return does here has to be read off iOS's own keyboard
+            self.phone.let_go();
         }
         self.remember(None);
+        self.has_changed_something |= item.role != Role::Search;
         self.written.push(text.to_owned());
-        self.settle(QUIET_SCROLL).await?;
+        // what a search suggests comes in by itself
+        self.now = self.glance().await?;
+        self.is_unseen = true;
         Ok(())
+    }
+
+    async fn put(&mut self, item: &Item, text: &str) -> Result<(), Stop> {
+        let typing = self.phone.prepare_typing(text);
+        let (typing, field) = tokio::join!(typing, self.focus(item));
+        let typing = typing?;
+        let field = match field {
+            Ok(field) => field,
+            Err(problem) => {
+                typing.take_back().await?;
+                return Err(problem);
+            }
+        };
+        match self.phone.paste(typing, field, text).await {
+            Err(PhoneError::NotTyped) => refuse("the text did not arrive in the field"),
+            result => Ok(result?),
+        }
     }
 
     /// Puts the cursor into a field and returns the field that has it: a search field often moves when it is used.
@@ -584,8 +727,16 @@ impl<'a> Agent<'a> {
             return Ok(item.object);
         }
         self.act(item.object, Act::Press).await?;
-        self.settle(QUIET).await?;
-        Ok(self.now.items.iter().find(|item| item.is_focused && item.role.takes_text()).map_or(item.object, |focused| focused.object))
+        let start = Instant::now();
+        loop {
+            self.now = self.glance().await?;
+            if let Some(focused) = self.now.items.iter().find(|item| item.is_focused && item.role.takes_text()) {
+                return Ok(focused.object);
+            }
+            if start.elapsed() > QUIET {
+                return Ok(item.object);
+            }
+        }
     }
 
     async fn set(&mut self, item: &Item, value: &str) -> Result<(), Stop> {
@@ -596,6 +747,7 @@ impl<'a> Agent<'a> {
         if has_reached(&item.value, value) {
             return Ok(());
         }
+        self.has_changed_something = true;
         if item.role == Role::Switch {
             return self.press(item).await;
         }
@@ -616,7 +768,7 @@ impl<'a> Agent<'a> {
             let now = ax::look_at(self.phone.eyes(), item.object).await?.value;
             if has_reached(&now, value) {
                 self.is_unseen = true;
-                self.settle(QUIET).await?;
+                self.now = self.glance().await?;
                 return Ok(());
             }
             if now == last {
@@ -628,13 +780,13 @@ impl<'a> Agent<'a> {
             }
             last = now;
         }
-        self.settle(QUIET).await?;
         refuse(format!("it stopped at {last}"))
     }
 
     /// Return sends, orders or searches, depending on what the key says.
     async fn enter(&mut self) -> Result<(), Stop> {
         self.may_change()?;
+        self.now = self.glance().await?;
         // in a search field Return searches, whatever stands on the key
         let is_search = self.now.items.iter().any(|item| item.is_focused && item.role == Role::Search);
         let label = self.now.return_key.clone().unwrap_or_default();
@@ -644,10 +796,10 @@ impl<'a> Agent<'a> {
             Some(key) => {
                 self.act(key, Act::Press).await?;
             }
-            None => self.phone.press_keys(&[&[key::RETURN]]).await?,
+            None => self.phone.press_return().await?,
         }
         self.remember(risk);
-        self.settle(QUIET).await?;
+        self.stir(QUIET).await?;
         Ok(())
     }
 
@@ -661,7 +813,7 @@ impl<'a> Agent<'a> {
         let anchor = self.now.items.iter().min_by(|a, b| from_middle(a).total_cmp(&from_middle(b))).map(|item| item.object);
         if let Some(anchor) = anchor
             && self.act(anchor, act).await?
-            && self.settle(QUIET_SCROLL).await?
+            && self.stir(QUIET_SCROLL).await?
         {
             return Ok(true);
         }
@@ -670,29 +822,34 @@ impl<'a> Agent<'a> {
         }
         let (from, to) = if direction == Direction::Down { (0.72, 0.30) } else { (0.30, 0.72) };
         self.phone.drag(Spot { x: 0.5, y: from }, Spot { x: 0.5, y: to }, Duration::from_millis(220)).await?;
-        self.settle(QUIET_SCROLL).await
+        Ok(self.stir(QUIET_SCROLL).await?)
     }
 
     async fn back(&mut self) -> Result<bool, Stop> {
-        if let Some(button) = self.now.back {
+        if self.moving.is_some() {
+            self.rest().await?;
+        }
+        // a sheet has no way back, but something to close it with
+        if let Some(button) = self.now.back.or_else(|| screen::closing(&self.now)) {
             self.act(button, Act::Press).await?;
         } else {
             self.phone.drag(Spot { x: 0.0, y: 0.5 }, Spot { x: 0.8, y: 0.5 }, Duration::from_millis(200)).await?;
         }
-        self.settle(QUIET).await
+        Ok(self.stir(QUIET).await?)
     }
 
     async fn expect(&mut self, text: &str) -> Result<(), Stop> {
         let (wanted, start) = (fold(text), Instant::now());
+        let patience = if self.moving.is_some() { ARRIVAL } else { PATIENCE };
         loop {
             let items = self.now.items.iter().map(|item| format!("{} {}", item.label, item.value));
             if fold(&items.collect::<Vec<_>>().join(" . ")).contains(&wanted) {
                 return Ok(());
             }
-            if start.elapsed() > PATIENCE {
+            if start.elapsed() > patience {
                 return refuse(format!("\"{text}\" is not on the screen"));
             }
-            self.look().await?;
+            self.now = self.glance().await?;
         }
     }
 
@@ -710,7 +867,7 @@ impl<'a> Agent<'a> {
             if start.elapsed() > PATIENCE && !(start.elapsed() < PATIENCE * 6 && self.scroll(Direction::Down, false).await?) {
                 return Ok(Next::Show { picture: false });
             }
-            self.look().await?;
+            self.now = self.glance().await?;
         }
     }
 
@@ -725,7 +882,7 @@ impl<'a> Agent<'a> {
         self.phone.touch(spot, Duration::ZERO).await?;
         self.remember(risk);
         // pages that need a picture often show no change to those who only read
-        self.settle(QUIET_PICTURE).await?;
+        self.stir(QUIET_PICTURE).await?;
         Ok(())
     }
 }
@@ -735,6 +892,9 @@ fn now() -> jiff::civil::DateTime {
 }
 
 const HOME_SCREEN: &str = "com.apple.springboard";
+
+/// What the search of an app is asked for by; every other name for it is found, too.
+const SEARCH: &str = "Ara";
 
 /// Whether everything of `old` can still be read on `new`, next to more.
 fn contains_page(new: &Screen, old: &Screen) -> bool {

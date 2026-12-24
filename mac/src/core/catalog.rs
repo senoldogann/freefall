@@ -1,6 +1,6 @@
 //! Which apps there are and what people call them.
 
-use super::words;
+use super::{links, words};
 
 /// App names are written with capitals inside, such as WhatsApp, but are one word.
 fn fold(name: &str) -> String {
@@ -11,6 +11,8 @@ fn fold(name: &str) -> String {
 pub struct App {
     pub bundle_id: String,
     pub name: String,
+    /// How the links begin that are this app's own, such as "whatsapp".
+    pub schemes: Vec<String>,
 }
 
 /// Apple's apps are listed by their English names, whatever language the phone speaks. Those that are not here are
@@ -85,6 +87,11 @@ impl Catalog {
         self.apps.iter().map(|(app, own)| own.map_or_else(|| app.name.clone(), str::to_owned)).collect()
     }
 
+    /// Links the model can use, one line for each app.
+    pub fn links(&self) -> Vec<String> {
+        links::known(self.apps.iter().map(|(app, own)| (own.unwrap_or(&app.name), app)))
+    }
+
     /// The app somebody is talking about: "WhatsApp'tan Ahmet'e...". Names that are also everyday words do not count.
     pub fn mentioned(&self, text: &str) -> Option<&App> {
         let text = fold(text);
@@ -120,7 +127,7 @@ mod tests {
 
     #[test]
     fn apps_are_found_by_either_name() {
-        let app = |bundle_id: &str, name: &str| App { bundle_id: bundle_id.into(), name: name.into() };
+        let app = |bundle_id: &str, name: &str| App { bundle_id: bundle_id.into(), name: name.into(), schemes: Vec::new() };
         let catalog = Catalog::new(vec![app("com.apple.Preferences", "Settings"), app("net.whatsapp.WhatsApp", "WhatsApp"), app("com.apple.HangHUD", "HangHUD")]);
         assert_eq!(catalog.names(), ["Ayarlar", "WhatsApp"]);
         for name in ["ayarlar", "Settings"] {

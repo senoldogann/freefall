@@ -17,6 +17,8 @@ pub enum Direction {
 #[derive(Debug, Clone, PartialEq)]
 pub enum Action {
     Open { app: String, link: Option<String> },
+    /// Goes to what an app finds for some words.
+    Find { app: String, words: String },
     Tap(Aim),
     Hold(Aim),
     Type(Aim, String),
@@ -37,6 +39,8 @@ pub enum Action {
     /// Does a task later or again and again.
     Schedule { when: String, task: String },
     Unschedule(u32),
+    /// Something the phone does without its screen: its name and what stood in quotes.
+    Order(String, Vec<String>),
     Answer(String),
     /// The answer is whatever the screen shows for this name.
     AnswerValue(String),
@@ -59,6 +63,10 @@ pub fn parse(line: &str) -> Result<Action, Unreadable> {
             let (app, after) = quoted(rest).ok_or_else(unreadable)?;
             let link = after.trim().strip_prefix("at").and_then(|link| quoted(link)).map(|(link, _)| link);
             Action::Open { app, link }
+        }
+        "find" => {
+            let (app, after) = quoted(rest).ok_or_else(unreadable)?;
+            Action::Find { app, words: quoted(after).ok_or_else(unreadable)?.0 }
         }
         "tap" => Action::Tap(aim(rest).ok_or_else(unreadable)?.0),
         "hold" => Action::Hold(aim(rest).ok_or_else(unreadable)?.0),
@@ -93,6 +101,19 @@ pub fn parse(line: &str) -> Result<Action, Unreadable> {
             Action::Schedule { when, task: quoted(after).ok_or_else(unreadable)?.0 }
         }
         "unschedule" => Action::Unschedule(rest.parse().map_err(|_| unreadable())?),
+        "alarm" | "timer" | "remind" | "event" | "agenda" | "weather" => {
+            let mut words = Vec::new();
+            let mut left = rest;
+            while let Some((word, after)) = quoted(left) {
+                words.push(word);
+                left = after;
+            }
+            // numbers are often written without quotes
+            if words.is_empty() && !rest.is_empty() {
+                words.push(rest.to_owned());
+            }
+            Action::Order(verb.to_lowercase(), words)
+        }
         "expect" => Action::Expect(quoted(rest).ok_or_else(unreadable)?.0),
         "answer" => match rest.strip_prefix("value of").or_else(|| rest.strip_prefix('=')) {
             Some(name) => Action::AnswerValue(quoted(name).ok_or_else(unreadable)?.0),
@@ -145,11 +166,14 @@ mod tests {
             ("type \"Ara\" \"pil\"", Action::Type(name("Ara"), "pil".into())),
             ("open \"Ayarlar\" at \"prefs:root=General\"", Action::Open { app: "Ayarlar".into(), link: Some("prefs:root=General".into()) }),
             ("open \"Saat\"", Action::Open { app: "Saat".into(), link: None }),
+            ("find \"App Store\" \"Duolingo\"", Action::Find { app: "App Store".into(), words: "Duolingo".into() }),
             ("answer value of \"iOS Sürümü\"", Action::AnswerValue("iOS Sürümü".into())),
             ("answer \"27.2\"", Action::Answer("27.2".into())),
             ("touch 500, 120", Action::Touch(500, 120)),
             ("schedule \"daily 08:00\" \"Hava nasıl?\"", Action::Schedule { when: "daily 08:00".into(), task: "Hava nasıl?".into() }),
             ("unschedule 2", Action::Unschedule(2)),
+            ("timer 600", Action::Order("timer".into(), vec!["600".into()])),
+            ("event \"Dişçi\" \"2026-12-25 15:00\"", Action::Order("event".into(), vec!["Dişçi".into(), "2026-12-25 15:00".into()])),
             ("scroll down", Action::Scroll(Direction::Down)),
             ("done tamam", Action::Done("tamam".into())),
         ] {

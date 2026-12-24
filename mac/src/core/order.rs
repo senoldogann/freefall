@@ -1,0 +1,98 @@
+//! What the phone does by itself, at once and without its screen: our app has the alarms, the calendar, the reminders
+//! and the weather at hand.
+
+use jiff::civil::{Date, DateTime};
+use serde::Serialize;
+
+use super::schedule::{self, When};
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum Order {
+    Alarm { at: DateTime, days: Vec<i8>, text: String },
+    Timer { seconds: u32 },
+    Remind { text: String, at: Option<DateTime>, days: Vec<i8> },
+    Event { text: String, at: DateTime, end: Option<DateTime>, days: Vec<i8> },
+    Agenda { day: Date },
+    Weather { day: Date, place: Option<String> },
+}
+
+impl Order {
+    /// Whether it only tells the owner something.
+    pub fn is_question(&self) -> bool {
+        matches!(self, Self::Agenda { .. } | Self::Weather { .. })
+    }
+}
+
+/// Reads an order from its name and what stands in quotes after it. `Err` tells the model what is wrong with it.
+pub fn parse(name: &str, words: &[String], now: DateTime) -> Result<Order, String> {
+    let word = |at: usize| words.get(at).filter(|word| !word.trim().is_empty());
+    let text = || word(0).cloned().ok_or("write what it is about in quotes".to_owned());
+    match name {
+        "alarm" => {
+            let (at, days) = time(word(0).ok_or("write the time in quotes")?, now)?;
+            Ok(Order::Alarm { at, days, text: word(1).cloned().unwrap_or_default() })
+        }
+        "timer" => match word(0).and_then(|seconds| seconds.trim().parse().ok()) {
+            Some(seconds) if seconds > 0 => Ok(Order::Timer { seconds }),
+            _ => Err("write the seconds in quotes".into()),
+        },
+        "remind" => {
+            let when = word(1).map(|when| time(when, now)).transpose()?;
+            let (at, days) = when.map_or((None, Vec::new()), |(at, days)| (Some(at), days));
+            Ok(Order::Remind { text: text()?, at, days })
+        }
+        "event" => {
+            let (at, days) = time(word(1).ok_or("write the time it begins in quotes")?, now)?;
+            let end = word(2).map(|end| end.trim().parse::<DateTime>().map_err(|_| format!("\"{end}\" is no time like 2026-12-25 16:00"))).transpose()?;
+            Ok(Order::Event { text: text()?, at, end: end.filter(|end| *end > at), days })
+        }
+        "agenda" => Ok(Order::Agenda { day: day(word(0), now)? }),
+        "weather" => Ok(Order::Weather { day: day(word(0), now)?, place: word(1).cloned() }),
+        _ => Err(format!("there is no order {name}")),
+    }
+}
+
+/// The first time and the days of the week it comes back on, 1 for Monday.
+fn time(text: &str, now: DateTime) -> Result<(DateTime, Vec<i8>), String> {
+    let when = schedule::parse(text).ok_or("write the time like \"2026-12-25 08:00\", \"daily 08:00\" or \"mon wed 18:30\"")?;
+    let at = when.next(now).ok_or_else(|| format!("that time is over, it is {} now", now.strftime("%Y-%m-%d %H:%M")))?;
+    let days = match when {
+        When::Once { .. } => Vec::new(),
+        When::Weekly { days, .. } => days,
+    };
+    Ok((at, days))
+}
+
+fn day(text: Option<&String>, now: DateTime) -> Result<Date, String> {
+    text.map_or(Ok(now.date()), |text| text.trim().parse().map_err(|_| format!("\"{text}\" is no day like 2026-12-25")))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn orders_are_read_and_sent_as_the_app_expects_them() {
+        let now: DateTime = "2026-12-24 23:40".parse().unwrap_or_default();
+        let sent = |name: &str, words: &[&str]| {
+            let words: Vec<String> = words.iter().map(|word| (*word).to_owned()).collect();
+            parse(name, &words, now).map(|order| serde_json::to_string(&order).unwrap_or_default())
+        };
+        for (name, words, expected) in [
+            ("alarm", vec!["2026-12-25 07:00"], r#"{"kind":"alarm","at":"2026-12-25T07:00:00","days":[],"text":""}"#),
+            ("alarm", vec!["weekdays 06:45", "İş"], r#"{"kind":"alarm","at":"2026-12-25T06:45:00","days":[1,2,3,4,5],"text":"İş"}"#),
+            ("timer", vec!["600"], r#"{"kind":"timer","seconds":600}"#),
+            ("remind", vec!["Süt al"], r#"{"kind":"remind","text":"Süt al","at":null,"days":[]}"#),
+            ("remind", vec!["Çöpü çıkar", "tue 20:00"], r#"{"kind":"remind","text":"Çöpü çıkar","at":"2026-12-29T20:00:00","days":[2]}"#),
+            ("event", vec!["Dişçi", "2026-12-25 15:00", "2026-12-25 15:30"], r#"{"kind":"event","text":"Dişçi","at":"2026-12-25T15:00:00","end":"2026-12-25T15:30:00","days":[]}"#),
+            ("agenda", vec!["2026-12-25"], r#"{"kind":"agenda","day":"2026-12-25"}"#),
+            ("weather", vec![], r#"{"kind":"weather","day":"2026-12-24","place":null}"#),
+        ] {
+            assert_eq!(sent(name, &words).as_deref(), Ok(expected));
+        }
+        for (name, words) in [("alarm", vec![]), ("alarm", vec!["2026-12-24 07:00"]), ("alarm", vec!["yarın"]), ("timer", vec!["0"]), ("remind", vec!["", "daily 08:00"]), ("event", vec!["Dişçi"])] {
+            assert!(sent(name, &words).is_err(), "{name} {words:?}");
+        }
+    }
+}

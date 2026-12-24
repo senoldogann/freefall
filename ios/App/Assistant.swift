@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import Reflex
 import UIKit
 
 /// What the owner asked for and what came of it.
@@ -32,15 +33,23 @@ final class Assistant {
 
     @ObservationIgnored fileprivate let link = Link()
     @ObservationIgnored private let ear = Ear()
+    /// What the phone understands and does by itself. Everything else is for the Mac.
+    @ObservationIgnored private let reflex = Reflex(calendar: .current)
+    @ObservationIgnored let hands = Hands()
     @ObservationIgnored fileprivate let mouth = Mouth()
     @ObservationIgnored fileprivate let island = Island()
     @ObservationIgnored fileprivate var hearing: Task<Void, Never>?
     /// What the Mac was told to do and has not reported on.
     @ObservationIgnored private var errand: Errand?
     @ObservationIgnored private var waiting: Task<Void, Never>?
+    @ObservationIgnored private var saving: Task<Void, Never>?
+    /// How long it has to be quiet before the sentence at hand counts as finished.
+    @ObservationIgnored fileprivate var patience = Assistant.pause
 
     /// A sentence is over when nothing new was understood for this long and it is quiet.
     fileprivate static let pause = Duration.milliseconds(1_000)
+    /// A request that makes sense in every word is complete; nobody has to wait whether more comes.
+    private static let shortPause = Duration.milliseconds(400)
     private static let mostSilence = Duration.seconds(8)
     /// A phone that slept needs a moment until its Mac is back.
     private static let timeToReachMac = Duration.seconds(8)
@@ -126,19 +135,18 @@ final class Assistant {
         hearing = Task {
             let clock = ContinuousClock()
             var lastNews = clock.now
+            patience = Self.pause
             let watch = Task {
                 while !Task.isCancelled {
                     try await Task.sleep(for: .milliseconds(100))
                     let silence = clock.now - lastNews
-                    if heard.isEmpty ? silence > Self.mostSilence : (silence > Self.pause && ear.level < 0.4) { return await ear.finish() }
+                    if heard.isEmpty ? silence > Self.mostSilence : (silence > patience && ear.level < 0.4) { return await ear.finish() }
                 }
             }
             do {
                 for try await text in words where text != heard {
-                    heard = text
                     lastNews = clock.now
-                    link.send(.hearing(text))
-                    island.show(.init(phase: .listening, text: text, altitude: altitude))
+                    hear(text)
                 }
             } catch {
                 status = "Seni duyamadım."
@@ -149,12 +157,43 @@ final class Assistant {
         }
     }
 
+    /// Everything that happens with every new word.
+    fileprivate func hear(_ text: String) {
+        heard = text
+        let isClear = reflex.order(for: text, now: .now) != nil
+        patience = isClear ? Self.shortPause : Self.pause
+        // what the phone does by itself the Mac need not think about
+        if !isClear { link.send(.hearing(text)) }
+        island.show(.init(phase: .listening, text: text, altitude: altitude))
+    }
+
     fileprivate func handOver() {
         guard !heard.isEmpty else {
             show(.idle, status)
             return island.end(after: .zero)
         }
         steps = 0
+        guard let order = reflex.order(for: heard, now: .now) else { return passOn() }
+        hearing = Task {
+            let clock = ContinuousClock()
+            let start = clock.now
+            do {
+                let result = try await hands.carryOut(order)
+                guard !Task.isCancelled else { return }
+                phase = .working
+                finish(.landed, result)
+                link.send(.note("done by itself in \((clock.now - start) / .milliseconds(1)) ms"))
+            } catch {
+                guard !Task.isCancelled else { return }
+                // what is not allowed or does not work here can still be done on the screen
+                link.send(.note("not done by itself: \(error)"))
+                passOn()
+            }
+        }
+    }
+
+    /// Has the Mac do it.
+    private func passOn() {
         mouth.holdBreath()
         let errand = Errand(text: heard)
         self.errand = errand
@@ -196,6 +235,9 @@ final class Assistant {
             guard phase == .working else { return }
             guard let asked = message.inquiry else { return link.send(.consent(false)) }
             put(asked)
+        case .order:
+            guard phase == .working else { return }
+            carryOut(message.order)
         case .done, .answer: finish(.landed, text)
         case .failed: finish(.failed, text)
         case .report:
@@ -207,6 +249,18 @@ final class Assistant {
         }
     }
 
+    /// The Mac has understood what the phone can do by itself.
+    private func carryOut(_ order: WireOrder?) {
+        Task {
+            do {
+                guard let order = order?.order(in: .current) else { return link.send(.did(false, "unreadable")) }
+                link.send(.did(true, try await hands.carryOut(order)))
+            } catch {
+                link.send(.did(false, "\(error)"))
+            }
+        }
+    }
+
     private func finish(_ result: Phase, _ text: String) {
         guard phase == .working || phase == .asking else { return }
         errand = nil
@@ -214,7 +268,7 @@ final class Assistant {
         show(result, text)
         remember(heard, text, result == .landed)
         hearing = Task {
-            await mouth.say(text)
+            await mouth.say(Turkish.spoken(text))
             mouth.breatheOut()
             island.end(after: .seconds(5))
         }
@@ -222,12 +276,24 @@ final class Assistant {
 
     private func remember(_ request: String, _ result: String, _ hasWorked: Bool) {
         past = Array(([Turn(id: UUID(), request: request, result: result, hasWorked: hasWorked, date: .now)] + past).prefix(50))
+        let turns = past
+        saving = Task { [saving] in
+            // one after another, and never while somebody waits for an answer
+            await saving?.value
+            if let problem = await Self.save(turns) { link.send(.note("the past was not saved: \(problem)")) }
+        }
+    }
+
+    /// Returns what went wrong.
+    @concurrent
+    private nonisolated static func save(_ turns: [Turn]) async -> String? {
         do {
             // iOS does not make this folder by itself
             try FileManager.default.createDirectory(at: .applicationSupportDirectory, withIntermediateDirectories: true)
-            try JSONEncoder().encode(past).write(to: Self.file, options: [.atomic, .completeFileProtectionUnlessOpen])
+            try JSONEncoder().encode(turns).write(to: file, options: [.atomic, .completeFileProtectionUnlessOpen])
+            return nil
         } catch {
-            link.send(.note("the past was not saved: \(error)"))
+            return "\(error)"
         }
     }
 
@@ -253,7 +319,7 @@ final class Assistant {
         }
     }
 
-    private static let file = URL.applicationSupportDirectory.appending(path: "past.json")
+    private nonisolated static let file = URL.applicationSupportDirectory.appending(path: "past.json")
 }
 
 #if DEBUG
@@ -290,11 +356,9 @@ extension Assistant {
         hearing = Task {
             for word in sentence.split(separator: " ") {
                 try? await Task.sleep(for: .milliseconds(220))
-                heard += heard.isEmpty ? word : " " + word
-                link.send(.hearing(heard))
-                island.show(.init(phase: .listening, text: heard, altitude: altitude))
+                hear(heard + (heard.isEmpty ? "" : " ") + word)
             }
-            try? await Task.sleep(for: Self.pause + .milliseconds(150))
+            try? await Task.sleep(for: patience + .milliseconds(150))
             handOver()
         }
     }

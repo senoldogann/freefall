@@ -26,8 +26,8 @@ private func short(_ order: Order?) -> String {
     case nil: "-"
     case let .alarm(alarm): "alarm \(format.string(from: alarm.at))\(alarm.days.isEmpty ? "" : " days \(alarm.days.sorted())")\(alarm.label.isEmpty ? "" : " \(alarm.label)")"
     case let .timer(seconds): "timer \(seconds)"
-    case let .reminder(title, at): "remind \(title)\(at.map { " \(format.string(from: $0))" } ?? "")"
-    case let .event(title, start): "event \(title) \(format.string(from: start))"
+    case let .reminder(title, at, _): "remind \(title)\(at.map { " \(format.string(from: $0))" } ?? "")"
+    case let .event(title, start, _, _): "event \(title) \(format.string(from: start))"
     case let .agenda(day): "agenda \(format.string(from: day).prefix(10))"
     case let .weather(day, place): "weather \(format.string(from: day).prefix(10))\(place.map { " \($0)" } ?? "")"
     case let .fact(fact): "fact \(fact.rawValue)"
@@ -120,6 +120,21 @@ func knowsWhatIsStillToCome(sentence: String, expected: String) {
 ])
 func leavesAloneWhatItDoesNotKnow(sentence: String) {
     #expect(short(Reflex(calendar: calendar).order(for: sentence, now: night)) == "-")
+}
+
+/// The same lines as in the Mac's tests.
+@Test(arguments: [
+    (#"{"kind":"alarm","at":"2026-12-25T07:00:00","days":[],"text":""}"#, "alarm 2026-12-25 07:00"),
+    (#"{"kind":"alarm","at":"2026-12-25T06:45:00","days":[1,2,3,4,5],"text":"İş"}"#, "alarm 2026-12-25 06:45 days [2, 3, 4, 5, 6] İş"),
+    (#"{"kind":"timer","seconds":600}"#, "timer 600"),
+    (#"{"kind":"remind","text":"Süt al","at":null,"days":[]}"#, "remind Süt al"),
+    (#"{"kind":"event","text":"Dişçi","at":"2026-12-25T15:00:00","end":"2026-12-25T15:30:00","days":[]}"#, "event Dişçi 2026-12-25 15:00"),
+    (#"{"kind":"agenda","day":"2026-12-25"}"#, "agenda 2026-12-25"),
+    (#"{"kind":"weather","day":"2026-12-24","place":"Ankara"}"#, "weather 2026-12-24 Ankara"),
+    (#"{"kind":"alarm","days":[],"text":""}"#, "-"),
+])
+func readsWhatTheMacWrites(line: String, expected: String) throws {
+    #expect(short(try JSONDecoder().decode(WireOrder.self, from: Data(line.utf8)).order(in: calendar)) == expected)
 }
 
 /// It runs on every word somebody says, on the main thread.

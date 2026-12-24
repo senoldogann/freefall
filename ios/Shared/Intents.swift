@@ -1,3 +1,4 @@
+import AlarmKit
 import AppIntents
 
 /// Starts listening. Runs behind whatever is open; only if iOS keeps the microphone shut does Freefall come forward.
@@ -53,6 +54,42 @@ struct ConsentIntent: LiveActivityIntent {
         #if FREEFALL_APP
         Assistant.shared.answer(isGiven)
         #endif
+        return .result()
+    }
+}
+
+/// The buttons of a running timer.
+struct TimerIntent: LiveActivityIntent {
+    enum Action: String, AppEnum {
+        case pause, resume, stop
+
+        static let typeDisplayRepresentation: TypeDisplayRepresentation = "Sayaç"
+        static let caseDisplayRepresentations: [Self: DisplayRepresentation] = [.pause: "Duraklat", .resume: "Devam et", .stop: "Durdur"]
+    }
+
+    static let title: LocalizedStringResource = "Sayacı yönet"
+    static let isDiscoverable = false
+
+    @Parameter(title: "Sayaç")
+    var timer: String
+
+    @Parameter(title: "Ne yapılsın")
+    var action: Action
+
+    init() {}
+
+    init(timer: UUID, action: Action) {
+        self.timer = timer.uuidString
+        self.action = action
+    }
+
+    func perform() async throws -> some IntentResult {
+        guard let id = UUID(uuidString: timer) else { return .result() }
+        switch action {
+        case .pause: try AlarmManager.shared.pause(id: id)
+        case .resume: try AlarmManager.shared.resume(id: id)
+        case .stop: try AlarmManager.shared.cancel(id: id)
+        }
         return .result()
     }
 }

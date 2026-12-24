@@ -91,7 +91,7 @@ private struct Request {
         // "okul için alarm kur" names it; other words mean something else
         if left.last?.plain == "icin" { left.removeLast() } else if !left.isEmpty { return nil }
         guard left.count <= 3, Self.isPlain(left), let date = moment.date(after: now, calendar: calendar, for: wake == nil ? .alarm : .waking) else { return nil }
-        return .alarm(Alarm(at: date, days: moment.days, label: title(left)))
+        return .alarm(Order.Alarm(at: date, days: moment.days, label: title(left)))
     }
 
     var reminder: Order? {
@@ -103,10 +103,10 @@ private struct Request {
         if left.last?.plain == "var" { left.removeLast() }
         guard let last = left.popLast(), let thing = Self.asOrder(last), Self.isPlain(left + [thing]) else { return nil }
         let title = title(left + [thing])
-        if moment.isEmpty { return .reminder(title: title, at: nil) }
+        if moment.isEmpty { return .reminder(title: title, at: nil, days: []) }
         var full = moment
         if full.clock == nil, full.exact == nil { full.clock = Self.usual[full.part ?? .morning] }
-        return full.date(after: now, calendar: calendar, for: .appointment).map { .reminder(title: title, at: $0) }
+        return full.date(after: now, calendar: calendar, for: .appointment).map { .reminder(title: title, at: $0, days: []) }
     }
 
     var event: Order? {
@@ -118,7 +118,7 @@ private struct Request {
         let isAppointment = left.contains { word in Self.appointments.contains { word.plain.hasPrefix($0) } }
         guard let last = left.popLast(), isCalendar || isAppointment, Self.isPlain(left + [last]) else { return nil }
         let title = title(left + [Self.asOrder(last) ?? last])
-        return moment.date(after: now, calendar: calendar, for: .appointment).map { .event(title: title, start: $0) }
+        return moment.date(after: now, calendar: calendar, for: .appointment).map { .event(title: title, start: $0, end: nil, days: []) }
     }
 
     var agenda: Order? {

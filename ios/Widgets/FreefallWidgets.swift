@@ -7,6 +7,7 @@ import WidgetKit
 struct FreefallWidgets: WidgetBundle {
     var body: some Widget {
         FlightActivity()
+        AlarmActivity()
         TalkControl()
     }
 }

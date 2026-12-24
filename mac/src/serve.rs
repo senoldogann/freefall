@@ -11,6 +11,7 @@ use crate::agent::{self, Agent, AgentError, Event, Outcome, Task};
 use crate::brain::{Brain, BrainError};
 use crate::companion::{self, Companion, FromApp, Missing, PlanLine, ToApp};
 use crate::consent::{self, Consent};
+use crate::control;
 use crate::core::catalog::Catalog;
 use crate::core::guard::Limits;
 use crate::core::prompt;
@@ -43,6 +44,8 @@ pub enum ServeError {
     Store(#[from] StoreError),
     #[error(transparent)]
     Phone(#[from] PhoneError),
+    #[error("cannot listen to commands on this Mac: {0}")]
+    Control(#[from] std::io::Error),
 }
 
 pub async fn serve(udid: &str, model: &str) -> Result<(), ServeError> {
@@ -56,6 +59,7 @@ pub async fn serve(udid: &str, model: &str) -> Result<(), ServeError> {
         is_passcode_wrong: false,
         is_paired: false,
         last: None,
+        rehearsals: control::listen()?,
     };
     let mut was_missing = false;
     loop {
@@ -132,6 +136,7 @@ struct Service {
     is_paired: bool,
     /// The app asks again for a task whose result it did not get. The task is not done again for that.
     last: Option<Begun>,
+    rehearsals: mpsc::UnboundedReceiver<String>,
 }
 
 /// A task that is not begun a second time, and what the app is to hear if it asks for it once more.
@@ -190,6 +195,10 @@ impl Service {
                     app = self.find_app(&mut phone).await?;
                     continue;
                 }
+                Some(words) = self.rehearsals.recv() => {
+                    phone.open(APP, Some(&companion::rehearsal_link(&self.key, &words))).await?;
+                    continue;
+                }
                 _ = ticks.tick() => None,
             };
             match message {
@@ -197,7 +206,7 @@ impl Service {
                     info!("app gone");
                     app = None;
                 }
-                Some(Some(FromApp::Hello { .. } | FromApp::Proof { .. } | FromApp::Consent { .. } | FromApp::Stop | FromApp::Ping)) => {}
+                Some(Some(FromApp::Hello { .. } | FromApp::Proof { .. } | FromApp::Consent { .. } | FromApp::Did { .. } | FromApp::Stop | FromApp::Ping)) => {}
                 Some(Some(FromApp::Note { text })) => info!(text, "app note"),
                 Some(Some(FromApp::Unplan { id })) => {
                     self.plans.remove(id)?;
@@ -299,7 +308,7 @@ impl Service {
         info!(plan = plan.id, "plan due");
         let was_locked = phone.is_locked().await?;
         let wish = Wish { id: None, request: &plan.task, words: &plan.words, is_new_talk: true };
-        let result = self.fulfil(wish, None, phone, catalog, None).await?;
+        let result = self.fulfil(wish, None, phone, catalog, app.as_mut()).await?;
         // the owner hears of it from the app, which has to be in front to speak; a locked phone shows it to nobody
         if !phone.is_locked().await? {
             phone.open(APP, None).await?;
@@ -390,10 +399,13 @@ impl Service {
         let start = Instant::now();
         // nobody watches planned work, so there is nobody to ask
         let (ask, mut questions) = mpsc::unbounded_channel();
-        let consent = Consent { judge: &mut self.judge, owner: app.is_some().then_some(ask) };
+        let consent = Consent { judge: &mut self.judge, owner: (app.is_some() && wish.id.is_some()).then_some(ask) };
+        let (hands, mut orders) = mpsc::unbounded_channel();
+        let hands = app.is_some().then_some(hands);
         let limits = Limits { may_change: true, apps: None };
-        let task = Task { request: wish.request, words: wish.words, plans: &mut self.plans, is_following, limits, consent, stopped };
+        let task = Task { request: wish.request, words: wish.words, plans: &mut self.plans, is_following, limits, consent, hands, stopped };
         let mut open_question: Option<oneshot::Sender<bool>> = None;
+        let mut open_order: Option<oneshot::Sender<Result<String, String>>> = None;
         let outcome = {
             let work = Agent::run(phone, &mut self.talk.current, catalog, task, guess.map(|guess| guess.screen), &notify);
             tokio::pin!(work);
@@ -405,7 +417,12 @@ impl Service {
                         open_question = Some(reply);
                         if let Some(app) = &app { tell(app, ToApp::Ask { inquiry }) }
                     }
+                    Some((order, reply)) = orders.recv() => {
+                        open_order = Some(reply);
+                        if let Some(app) = &app { tell(app, ToApp::Order { order }) }
+                    }
                     message = heard(&mut app) => match message {
+                        Some(FromApp::Did { is_done, text }) => if let Some(reply) = open_order.take() { let _ = reply.send(if is_done { Ok(text) } else { Err(text) }); },
                         Some(FromApp::Stop) => {
                             open_question = None;
                             let _ = stop.send(true);

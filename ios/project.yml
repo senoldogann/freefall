@@ -11,6 +11,9 @@ settings:
     CURRENT_PROJECT_VERSION: 1
     MARKETING_VERSION: "1.0"
     TARGETED_DEVICE_FAMILY: 1
+packages:
+  Reflex:
+    path: Reflex
 targets:
   Freefall:
     type: application
@@ -18,6 +21,11 @@ targets:
     sources: [App, Shared]
     dependencies:
       - target: FreefallWidgets
+      - package: Reflex
+    entitlements:
+      path: App/Freefall.entitlements
+      properties:
+        com.apple.developer.weatherkit: true
     info:
       path: App/Info.plist
       properties:
@@ -35,6 +43,10 @@ targets:
         NSSupportsLiveActivities: true
         NSMicrophoneUsageDescription: Ne yapmasını istediğini duymak için. Ses telefonda yazıya çevrilir, kaydedilmez.
         NSSpeechRecognitionUsageDescription: Söylediğini telefonda yazıya çevirmek için.
+        NSAlarmKitUsageDescription: "\"Yarın yediye alarm kur\" dediğinde alarmı hemen kurmak için."
+        NSCalendarsFullAccessUsageDescription: Randevularını hemen eklemek ve sorduğunda okumak için. Takvimin telefonda kalır.
+        NSRemindersFullAccessUsageDescription: Hatırlatmanı istediklerini hemen listene yazmak için.
+        NSLocationWhenInUseUsageDescription: Hava durumunu sorduğunda bulunduğun yerin havasını söylemek için.
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: dev.freefall.app

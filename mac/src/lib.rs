@@ -6,6 +6,7 @@ pub mod brain;
 pub mod clipboard;
 pub mod companion;
 pub mod consent;
+pub mod control;
 pub mod core;
 pub mod log;
 pub mod phone;

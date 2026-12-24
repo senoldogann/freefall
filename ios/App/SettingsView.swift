@@ -15,6 +15,13 @@ struct SettingsView: View {
                 } footer: {
                     Text("Freefall, Mac'indeki Claude ile düşünür. Mac'in açık olmalı ve telefonunla aynı Wi-Fi'ye ya da kabloya bağlı olmalı.")
                 }
+                Section {
+                    ForEach(Permission.allCases) { PermissionRow(permission: $0, hands: assistant.hands) }
+                } header: {
+                    Text("Anında yaptıklarım")
+                } footer: {
+                    Text("İzin verirsen bunları ekranda gezinmeden, Mac'in kapalıyken bile hemen yaparım.")
+                }
                 Section("Planlananlar") {
                     if assistant.plans.isEmpty {
                         Text("Henüz yok. Örneğin \"her sabah 8'de hava durumunu söyle\" de.").foregroundStyle(.secondary)
@@ -46,5 +53,38 @@ struct SettingsView: View {
             }
         }
         .presentationDetents([.large])
+    }
+}
+
+private struct PermissionRow: View {
+    let permission: Permission
+    let hands: Hands
+    @State private var isGiven = false
+    @Environment(\.openURL) private var openURL
+    @Environment(\.scenePhase) private var scenePhase
+
+    var body: some View {
+        LabeledContent {
+            if isGiven {
+                Image(systemName: "checkmark").foregroundStyle(Color(.signalText)).accessibilityLabel("İzin verildi")
+            } else {
+                Button("İzin ver", action: allow)
+            }
+        } label: {
+            Label { Text(permission.title) } icon: { Image(systemName: permission.symbol).foregroundStyle(.secondary) }
+        }
+        .onChange(of: scenePhase, initial: true) { isGiven = permission.isGiven }
+    }
+
+    private func allow() {
+        // iOS asks only once; after a no the switch is in Settings
+        guard permission.canBeAsked else {
+            if let settings = URL(string: UIApplication.openSettingsURLString) { openURL(settings) }
+            return
+        }
+        Task {
+            await hands.ask(for: permission)
+            isGiven = permission.isGiven
+        }
     }
 }

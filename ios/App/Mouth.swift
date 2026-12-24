@@ -56,10 +56,8 @@ final class Mouth: NSObject, AVSpeechSynthesizerDelegate {
         waiting = nil
     }
 
-    /// The best Turkish voice on the phone; better ones can be downloaded in Settings.
-    private static var voice: AVSpeechSynthesisVoice? {
-        AVSpeechSynthesisVoice.speechVoices().filter { $0.language == "tr-TR" }.max { $0.quality.rawValue < $1.quality.rawValue }
-    }
+    /// The best Turkish voice on the phone; better ones can be downloaded in Settings. Looking for it takes a while.
+    private static let voice = AVSpeechSynthesisVoice.speechVoices().filter { $0.language == "tr-TR" }.max { $0.quality.rawValue < $1.quality.rawValue }
 
     /// A WAV file: 8000 samples of nothing, one second.
     private static let oneSecondOfSilence: Data = {
