@@ -30,7 +30,7 @@ pub enum StoreError {
     Keychain(#[from] security_framework::base::Error),
 }
 
-fn folder() -> PathBuf {
+pub(crate) fn folder() -> PathBuf {
     PathBuf::from(std::env::var("HOME").unwrap_or_default()).join("Library/Application Support/Freefall")
 }
 
@@ -175,7 +175,11 @@ pub struct Habits(Shelf<Vec<Habit>>);
 
 impl Habits {
     pub fn load(seal: &Seal) -> Result<Self, StoreError> {
-        Shelf::unseal(&folder(), "habits", seal).map(Self)
+        Self::at(&folder(), seal)
+    }
+
+    pub(crate) fn at(folder: &Path, seal: &Seal) -> Result<Self, StoreError> {
+        Shelf::unseal(folder, "habits", seal).map(Self)
     }
 
     pub fn all(&self) -> &[Habit] {
@@ -204,8 +208,8 @@ impl Habits {
 pub struct Facts(Shelf<Memory>);
 
 impl Facts {
-    pub fn load(seal: &Seal) -> Result<Self, StoreError> {
-        Shelf::unseal(&folder(), "facts", seal).map(Self)
+    pub(crate) fn at(folder: &Path, seal: &Seal) -> Result<Self, StoreError> {
+        Shelf::unseal(folder, "facts", seal).map(Self)
     }
 
     pub fn now(&self) -> &Memory {
@@ -221,8 +225,8 @@ impl Facts {
 pub struct Usage(Shelf<Diary>);
 
 impl Usage {
-    pub fn load(seal: &Seal) -> Result<Self, StoreError> {
-        Shelf::unseal(&folder(), "usage", seal).map(Self)
+    pub(crate) fn at(folder: &Path, seal: &Seal) -> Result<Self, StoreError> {
+        Shelf::unseal(folder, "usage", seal).map(Self)
     }
 
     pub fn now(&self) -> &Diary {
@@ -299,14 +303,14 @@ pub fn forget_passcode(udid: &str) -> Result<(), StoreError> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     /// A folder of its own for a test, gone afterwards.
-    struct Folder(PathBuf);
+    pub struct Folder(pub PathBuf);
 
     impl Folder {
-        fn new() -> Self {
+        pub fn new() -> Self {
             let path = std::env::temp_dir().join(format!("freefall-test-{:016x}", rand::random::<u64>()));
             std::fs::create_dir_all(&path).expect("a folder");
             Self(path)

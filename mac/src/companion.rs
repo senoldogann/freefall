@@ -13,6 +13,7 @@ use tokio::sync::mpsc;
 
 use crate::consent::Inquiry;
 use crate::core::order::Order;
+use crate::core::page::{Correction, Forgotten, Page};
 use crate::core::settings::Settings;
 use crate::phone::Phone;
 
@@ -40,6 +41,8 @@ pub enum FromApp {
     Stop,
     /// Forgets a plan.
     Unplan { id: u32 },
+    /// The owner forgets, changes or locks something on the page "Hafıza".
+    Memory { correction: Correction },
     /// How the app itself is doing.
     Note { text: String },
     /// A network can go without a word, so an app that wakes up asks whether this Mac is still there.
@@ -69,6 +72,13 @@ pub enum ToApp {
     Report { request: String, text: String, has_worked: bool },
     /// Everything that is planned, whenever that changes.
     Plans { plans: Vec<PlanLine> },
+    /// Everything that is remembered, whenever that changes, and what was forgotten just now.
+    Memory {
+        #[serde(flatten)]
+        page: Page,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        forgotten: Option<Forgotten>,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -204,6 +214,7 @@ fn is_proof(key: &[u8], who: &str, nonce: &str, proof: &str) -> bool {
 mod tests {
     use super::*;
     use crate::core::guard::Mode;
+    use crate::core::page::{Kind, Row};
 
     #[test]
     fn both_sides_speak_the_same_lines() {
@@ -213,6 +224,13 @@ mod tests {
         assert_eq!(read(r#"{"type":"stop"}"#), Some(FromApp::Stop));
         let settings = Settings { mode: Mode::Full, until: "2026-12-25T10:30:00".parse().ok() };
         assert_eq!(read(r#"{"type":"settings","settings":{"mode":"full","until":"2026-12-25T10:30:00"}}"#), Some(FromApp::Settings { settings }));
+        let forget = Correction::Forget { id: "fact:12".into() };
+        assert_eq!(read(r#"{"type":"memory","correction":{"do":"forget","id":"fact:12"}}"#), Some(FromApp::Memory { correction: forget }));
+        assert_eq!(read(r#"{"type":"memory","correction":{"do":"forget_everything"}}"#), Some(FromApp::Memory { correction: Correction::ForgetEverything }));
+        let row = Row { id: "fact:12".into(), kind: Kind::Wish, text: "Kahveyi sütlü içiyorsun.".into(), reason: "Öyle dedin.".into(), is_locked: Some(false) };
+        let page = ToApp::Memory { page: Page { rows: vec![row], names: vec!["Spotify".into()] }, forgotten: None };
+        let line = r#"{"type":"memory","rows":[{"id":"fact:12","kind":"wish","text":"Kahveyi sütlü içiyorsun.","reason":"Öyle dedin.","is_locked":false}],"names":["Spotify"]}"#;
+        assert_eq!(serde_json::to_string(&Line { message: page, task: None }).ok().as_deref(), Some(line));
         let write = |task: Option<&str>| serde_json::to_string(&Line { message: ToApp::Answer { text: "27.2".into() }, task: task.map(str::to_owned) }).ok();
         assert_eq!(write(Some("a1")).as_deref(), Some(r#"{"type":"answer","text":"27.2","task":"a1"}"#));
         assert_eq!(write(None).as_deref(), Some(r#"{"type":"answer","text":"27.2"}"#));

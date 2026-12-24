@@ -87,6 +87,11 @@ impl Catalog {
         self.apps.iter().map(|(app, own)| own.map_or_else(|| app.name.clone(), str::to_owned)).collect()
     }
 
+    /// What the owner calls the app with this id.
+    pub fn name(&self, bundle_id: &str) -> Option<&str> {
+        self.apps.iter().find(|(app, _)| app.bundle_id == bundle_id).map(|(app, own)| own.unwrap_or(&app.name))
+    }
+
     /// Links the model can use, one line for each app.
     pub fn links(&self) -> Vec<String> {
         links::known(self.apps.iter().map(|(app, own)| (own.unwrap_or(&app.name), app)))

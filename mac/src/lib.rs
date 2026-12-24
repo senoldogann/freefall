@@ -8,6 +8,8 @@ pub mod companion;
 pub mod consent;
 pub mod control;
 pub mod core;
+pub mod front;
+pub mod keeper;
 pub mod log;
 pub mod memory;
 pub mod phone;

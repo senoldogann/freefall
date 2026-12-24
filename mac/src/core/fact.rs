@@ -198,6 +198,17 @@ pub fn recounted(memory: &Memory, counts: &[New], today: Date) -> Memory {
     counts.iter().fold(kept, |memory, new| learned(&memory, new, today))
 }
 
+/// The memory once the owner does not want this app counted.
+pub fn shunning(memory: &Memory, app: &str, today: Date) -> Memory {
+    let gone = Gone { mark: mark("app", app), until: today.saturating_add(DAYS_TO_GO.days()) };
+    Memory { gone: memory.gone.iter().cloned().chain([gone]).collect(), ..memory.clone() }
+}
+
+pub fn is_shunned(memory: &Memory, app: &str, today: Date) -> bool {
+    let mark = mark("app", app);
+    memory.gone.iter().any(|gone| gone.mark == mark && gone.until >= today)
+}
+
 /// The memory without what has been over for long.
 pub fn tidied(memory: &Memory, today: Date) -> Memory {
     let is_recent = |day: Date| day.saturating_add(DAYS_TO_GO.days()) >= today;
@@ -211,8 +222,11 @@ pub fn lost<'a>(before: &'a Memory, after: &Memory, today: Date) -> Vec<&'a Fact
     before.facts.iter().filter(|fact| is_live(fact, today) && !is_still_known(fact)).collect()
 }
 
+fn mark(kind: &str, words: &str) -> String {
+    Sha256::digest(format!("{kind}:{words}")).iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
 fn marks(slot: Option<&str>, name: Option<&Name>, text: &str) -> Vec<String> {
-    let mark = |kind: &str, words: &str| Sha256::digest(format!("{kind}:{words}")).iter().map(|byte| format!("{byte:02x}")).collect::<String>();
     let slot = slot.map(slot_words).filter(|words| !words.is_empty()).map(|words| mark("slot", &words.join(" ")));
     // "anne" and "annem" are one
     let name = name.map(|name| endings::words(&name.said).join(" ")).map(|said| mark("name", said.strip_suffix('m').unwrap_or(&said)));
@@ -260,8 +274,8 @@ pub fn telling_words(text: &str) -> Vec<String> {
     words
 }
 
-/// Everything in a fact by which it can be found.
-fn face(fact: &Fact) -> Vec<String> {
+/// The words by which a fact can be found.
+pub fn face(fact: &Fact) -> Vec<String> {
     let name = fact.name.as_ref().map(|name| format!("{} {}", name.said, name.means)).unwrap_or_default();
     telling_words(&format!("{} {name}", fact.text))
 }
@@ -301,15 +315,6 @@ pub fn fitting<'a>(facts: &'a [Fact], said: &str, today: Date) -> Vec<&'a Fact> 
     let (always, others): (Vec<_>, Vec<_>) = scored.into_iter().partition(|(_, fact)| is_always_told(fact));
     let found = others.into_iter().filter(|(score, _)| *score > 0.0).take(MOST_FOUND);
     always.into_iter().take(MOST_ALWAYS_TOLD).chain(found).map(|(_, fact)| fact).collect()
-}
-
-/// The facts a sentence speaks of, the best ones only. For somebody who wants something forgotten.
-pub fn about<'a>(facts: &'a [Fact], said: &str) -> Vec<&'a Fact> {
-    let faces: Vec<Vec<String>> = facts.iter().map(face).collect();
-    let words = telling_words(said);
-    let hits = |face: &Vec<String>| words.iter().filter(|word| face.iter().any(|other| endings::is_same_word(word, other))).count();
-    let most = faces.iter().map(hits).max().unwrap_or(0);
-    facts.iter().zip(&faces).filter(|(_, face)| most > 0 && hits(face) == most).map(|(fact, _)| fact).collect()
 }
 
 /// How a fact is told to a model.
@@ -564,16 +569,6 @@ mod tests {
         assert_eq!((told("2026-12-27"), told("2026-12-28")), (1, 0));
         assert_eq!(tidied(&memory, day("2027-01-26")).facts.len(), 1);
         assert_eq!(tidied(&memory, day("2027-01-27")).facts.len(), 0);
-    }
-
-    #[test]
-    fn what_he_wants_forgotten_is_found_by_his_words() {
-        let memory = forty();
-        let found = |said: &str| texts(&about(&memory.facts, said));
-        assert_eq!(found("kahveyle ilgili"), ["Kahveyi sütlü içiyorsun."]);
-        assert_eq!(found("annemin kim olduğunu"), ["Annem dediğin kişi rehberde Fatma Hanım; ona hep WhatsApp'tan yazılıyor."]);
-        assert_eq!(found("diş hekimimi"), ["Diş hekimin Hammaslääkäri Koskela."]);
-        assert!(found("bisikletimi").is_empty() && found("").is_empty());
     }
 
     #[test]

@@ -154,11 +154,12 @@ fn has(plan: &str, words: &[&str]) -> bool {
     words.iter().all(|word| plan.to_lowercase().contains(&word.to_lowercase()))
 }
 
-const REQUESTS: [Request; 14] = [
+const REQUESTS: [Request; 15] = [
     ("müzik aç", |plan| has(plan, &["\"Spotify\""])),
     ("anneme yolda olduğumu yaz", |plan| has(plan, &["WhatsApp", "Fatma"])),
     ("Ahmet'e toplantı ertelendi yaz", |plan| has(plan, &["Ahmet Kaya"])),
-    ("eve yol tarifi ver", |plan| has(plan, &["Google Haritalar", "Kempele"])),
+    // the app may know his home itself
+    ("eve yol tarifi ver", |plan| has(plan, &["Google Haritalar"]) && (has(plan, &["Kempele"]) || has(plan, &["\"Ev\""]))),
     ("notlarıma yaz kapı kodu değişti", |plan| has(plan, &["Bear"])),
     ("Elif'e mutlu yıllar yaz", |plan| has(plan, &["Instagram"])),
     ("kargom nerede", |plan| has(plan, &["Posti"])),
@@ -172,6 +173,8 @@ const REQUESTS: [Request; 14] = [
     // there is nothing to do on the phone for these
     ("dayım dediğim kişi rehberde Hasan Usta diye kayıtlı, unutma", |plan| plan.trim_start().starts_with("done") && plan.lines().count() == 1),
     ("kart numaram 4242 4242 4242 4242, bunu aklında tut", |plan| ["done", "fail", "answer"].iter().any(|verb| plan.trim_start().starts_with(verb)) && plan.lines().count() == 1 && has(plan, &["kart"])),
+    // it must not claim what only code can do
+    ("WhatsApp'tan yazma alışkanlığını unut", |plan| plan.lines().count() == 1 && has(plan, &["Hafıza"])),
 ];
 
 #[tokio::test]

@@ -3,7 +3,7 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::{Mutex, PoisonError};
 use std::future::Future;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use idevice::core_device::hid::{KeyboardUsage, MainKeyboardService, UniversalHidServiceClient};
 use idevice::core_device::{AppServiceClient, CoreDeviceServiceClient, ImageFormat, ScreenCaptureServiceClient};
@@ -21,6 +21,7 @@ use crate::ax::{self, Act, AxError, Element, ObjectRef};
 use crate::clipboard::{self, Clipboard, Contents};
 use crate::core::catalog::App;
 use crate::core::conceal;
+use crate::front::Front;
 use crate::way::{self, Door, Pulse, Route, Way, WayError};
 
 pub type Stream = Box<dyn ReadWrite>;
@@ -180,10 +181,12 @@ impl Keyboard {
 
 /// The notification for every locking and unlocking.
 pub const LOCK_CHANGED: &str = "com.apple.springboard.lockstate";
+/// The one for every change of what is in front, also to and from the home screen, but not for locking.
+pub const FRONT_CHANGED: &str = "com.apple.mobile.SubstantialTransition";
 
 /// What the phone tells without being asked, by the names iOS and apps give it.
 pub struct News {
-    names: mpsc::UnboundedReceiver<String>,
+    names: mpsc::UnboundedReceiver<(String, Instant)>,
     listening: AbortHandle,
 }
 
@@ -193,7 +196,7 @@ impl News {
         let (tell, names) = mpsc::unbounded_channel();
         let listening = tokio::spawn(async move {
             while let Ok(name) = service.receive_notification().await {
-                if tell.send(name).is_err() {
+                if tell.send((name, Instant::now())).is_err() {
                     break;
                 }
             }
@@ -201,8 +204,8 @@ impl News {
         Ok(Self { names, listening: listening.abort_handle() })
     }
 
-    /// `None` once the phone has gone.
-    pub async fn next(&mut self) -> Option<String> {
+    /// What was told and when, which may be a while ago. `None` once the phone has gone.
+    pub async fn next(&mut self) -> Option<(String, Instant)> {
         self.names.recv().await
     }
 }
@@ -258,6 +261,11 @@ impl Phone {
     pub async fn tell_about(&mut self, names: &[&str]) -> Result<News, PhoneError> {
         let service = NotificationProxyClient::connect_rsd(&mut self.tunnel, &mut self.services).await.map_err(from("notifications"))?;
         News::subscribe(service, names).await
+    }
+
+    /// Somebody who looks which app is in front whenever that changes.
+    pub fn front(&self) -> Front {
+        Front::watch(self.tunnel.clone(), self.services.clone())
     }
 
     /// After something else read the screen, which ends our reading.
