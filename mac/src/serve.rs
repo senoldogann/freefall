@@ -4,13 +4,15 @@ use std::time::{Duration, Instant};
 
 use jiff::Zoned;
 use jiff::civil::DateTime;
-use tokio::sync::{mpsc, watch};
+use tokio::sync::{mpsc, oneshot, watch};
 
 use crate::agent::{Agent, AgentError, Event, Outcome, Task};
 use crate::brain::{Brain, BrainError};
-use crate::companion::{Companion, FromApp, Kind, ToApp};
+use crate::companion::{self, Companion, FromApp, Missing, ToApp};
+use crate::consent::{self, Consent};
 use crate::core::catalog::Catalog;
-use crate::core::guard::Reach;
+use crate::core::guard::Limits;
+use crate::core::prompt;
 use crate::core::schedule::{self, Plan};
 use crate::phone::{Phone, PhoneError};
 use crate::store::{self, Plans, StoreError};
@@ -36,10 +38,12 @@ pub enum ServeError {
 pub async fn serve(udid: &str, model: &str) -> Result<(), ServeError> {
     let mut service = Service {
         udid: udid.to_owned(),
+        key: store::shared_key()?,
         talk: Conversation::new(model)?,
+        judge: judge()?,
         plans: Plans::load()?,
-        last_check: now(),
         is_passcode_wrong: false,
+        is_paired: false,
     };
     let mut was_missing = false;
     loop {
@@ -63,6 +67,10 @@ pub async fn serve(udid: &str, model: &str) -> Result<(), ServeError> {
     }
 }
 
+fn judge() -> Result<Brain, BrainError> {
+    Brain::start(consent::JUDGE_MODEL, consent::JUDGE)
+}
+
 fn now() -> DateTime {
     Zoned::now().datetime()
 }
@@ -77,7 +85,7 @@ struct Conversation {
 
 impl Conversation {
     fn new(model: &str) -> Result<Self, BrainError> {
-        Ok(Self { model: model.to_owned(), current: Brain::start(model)?, spare: Brain::start(model)?, last_used: None })
+        Ok(Self { model: model.to_owned(), current: Brain::start(model, prompt::SYSTEM)?, spare: Brain::start(model, prompt::SYSTEM)?, last_used: None })
     }
 
     /// Whether the next request belongs to what was just talked about. If not, a new conversation begins.
@@ -91,7 +99,7 @@ impl Conversation {
     }
 
     fn start_over(&mut self) -> Result<(), BrainError> {
-        self.current = std::mem::replace(&mut self.spare, Brain::start(&self.model)?);
+        self.current = std::mem::replace(&mut self.spare, Brain::start(&self.model, prompt::SYSTEM)?);
         self.last_used = None;
         Ok(())
     }
@@ -99,11 +107,16 @@ impl Conversation {
 
 struct Service {
     udid: String,
+    /// Known to the app on the phone and to nobody else.
+    key: Vec<u8>,
     talk: Conversation,
+    /// The second opinion on steps that cannot be undone.
+    judge: Brain,
     plans: Plans,
-    last_check: DateTime,
     /// The phone refused the passcode; trying it again could lock the owner out.
     is_passcode_wrong: bool,
+    /// The app was told the key. It is told once; an app that forgets it asks the owner.
+    is_paired: bool,
 }
 
 /// What the owner said, or what was planned.
@@ -132,7 +145,7 @@ impl Service {
                     println!("the app is gone");
                     app = None;
                 }
-                Some(Some(FromApp::Hello | FromApp::Stop)) => {}
+                Some(Some(FromApp::Hello { .. } | FromApp::Proof { .. } | FromApp::Consent { .. } | FromApp::Stop)) => {}
                 Some(Some(FromApp::Note { text })) => println!("app: {text}"),
                 // the app somebody talks about can open before the sentence is over
                 Some(Some(FromApp::Hearing { text })) => {
@@ -154,25 +167,38 @@ impl Service {
                 }
                 None => {
                     if app.is_none() {
-                        app = Companion::connect(&self.udid).await;
-                        match &app {
-                            Some(app) => {
-                                println!("the app is here");
-                                app.send(ToApp::ready());
-                            }
-                            None if !phone.eyes().is_open() => return Ok(()),
-                            None => {}
+                        app = self.find_app(&mut phone).await?;
+                        if app.is_none() && !phone.eyes().is_open() {
+                            phone.reopen_eyes().await?;
                         }
                     }
-                    let now = now();
-                    for plan in schedule::due(self.plans.all(), self.last_check, now) {
+                    while let Some(plan) = schedule::due(self.plans.all(), now()) {
+                        self.plans.begin(plan.id, now())?;
                         self.keep_appointment(&plan, &mut phone, &catalog, &mut app).await?;
                     }
-                    self.last_check = now;
-                    self.plans.forget_past(now)?;
                 }
             }
         }
+    }
+
+    /// The app on the phone, if it is running and is what it says it is.
+    async fn find_app(&mut self, phone: &mut Phone) -> Result<Option<Companion>, PhoneError> {
+        match Companion::connect(&self.udid, &self.key).await {
+            Ok(app) => {
+                println!("the app is here");
+                self.is_paired = true;
+                return Ok(Some(app));
+            }
+            Err(Missing::Absent) => {}
+            Err(Missing::Unpaired) if self.is_paired => {}
+            Err(Missing::Unpaired) => {
+                println!("introducing this Mac to the app");
+                self.is_paired = true;
+                phone.open(APP, Some(&companion::pairing_link(&self.key))).await?;
+            }
+            Err(Missing::Stranger) => println!("something on the phone answers in the app's place"),
+        }
+        Ok(None)
     }
 
     async fn keep_appointment(&mut self, plan: &Plan, phone: &mut Phone, catalog: &Catalog, app: &mut Option<Companion>) -> Result<(), ServeError> {
@@ -187,10 +213,15 @@ impl Service {
                 break;
             }
             tokio::time::sleep(TICK).await;
-            *app = Companion::connect(&self.udid).await;
+            *app = self.find_app(phone).await?;
         }
         if let Some(app) = app {
-            app.send(ToApp { request: Some(plan.task.clone()), ..result });
+            let (text, has_worked) = match result {
+                ToApp::Done { text } | ToApp::Answer { text } => (text, true),
+                ToApp::Failed { text } => (text, false),
+                _ => (String::new(), false),
+            };
+            app.send(ToApp::Report { request: plan.task.clone(), text, has_worked });
         }
         if was_locked {
             tokio::time::sleep(TIME_TO_SAY_IT).await;
@@ -220,7 +251,7 @@ impl Service {
             *phone = Phone::connect(&self.udid).await?;
         }
         if let Err(why) = self.open_up(phone).await? {
-            return Ok(ToApp::result(Kind::Failed, why));
+            return Ok(ToApp::Failed { text: why.to_owned() });
         }
         if wish.is_new_talk && self.talk.last_used.is_some() {
             self.talk.start_over()?;
@@ -239,33 +270,50 @@ impl Service {
             Event::Step { .. } | Event::Shown { .. } => {}
         };
         let start = Instant::now();
-        let task = Task { request: wish.request, words: wish.words, plans: &mut self.plans, is_following, reach: Reach::Everything, stopped };
+        // nobody watches planned work, so there is nobody to ask
+        let (ask, mut questions) = mpsc::unbounded_channel();
+        let consent = Consent { judge: &mut self.judge, owner: app.is_some().then_some(ask) };
+        let limits = Limits { may_change: true, apps: None };
+        let task = Task { request: wish.request, words: wish.words, plans: &mut self.plans, is_following, limits, consent, stopped };
+        let mut open_question: Option<oneshot::Sender<bool>> = None;
         let outcome = {
             let work = Agent::run(phone, &mut self.talk.current, catalog, task, &notify);
             tokio::pin!(work);
             loop {
                 tokio::select! {
                     outcome = &mut work => break outcome,
-                    Some(what) = news.recv() => if let Some(app) = &app { app.send(ToApp::result(Kind::Working, &what)) },
-                    message = heard(&mut app) => if message == Some(FromApp::Stop) { let _ = stop.send(true); },
+                    Some(text) = news.recv() => if let Some(app) = &app { app.send(ToApp::Working { text }) },
+                    Some((text, reply)) = questions.recv() => {
+                        open_question = Some(reply);
+                        if let Some(app) = &app { app.send(ToApp::Ask { text }) }
+                    }
+                    message = heard(&mut app) => match message {
+                        Some(FromApp::Stop) => {
+                            open_question = None;
+                            let _ = stop.send(true);
+                        }
+                        Some(FromApp::Consent { is_given }) => if let Some(reply) = open_question.take() { let _ = reply.send(is_given); },
+                        _ => {}
+                    },
                 }
             }
         };
         println!("finished in {:.1} s", start.elapsed().as_secs_f64());
         self.talk.last_used = Some(Instant::now());
         Ok(match outcome {
-            Ok(Outcome::Done(text)) => ToApp::result(Kind::Done, &text),
-            Ok(Outcome::Answer(text)) => ToApp::result(Kind::Answer, &text),
-            Ok(Outcome::Failed(text)) => ToApp::result(Kind::Failed, &text),
-            Ok(Outcome::Stopped) => ToApp::result(Kind::Failed, "Durdurdum."),
+            Ok(Outcome::Done(text)) => ToApp::Done { text },
+            Ok(Outcome::Answer(text)) => ToApp::Answer { text },
+            Ok(Outcome::Failed(text)) => ToApp::Failed { text },
+            Ok(Outcome::Stopped) => ToApp::Failed { text: "Durdurdum.".into() },
             Err(AgentError::Brain(error)) => {
                 println!("claude failed: {error}");
                 self.talk.start_over()?;
-                ToApp::result(Kind::Failed, "Claude'a ulaşamadım. Mac'te oturum açık mı?")
+                self.judge = judge()?;
+                ToApp::Failed { text: "Claude'a ulaşamadım. Mac'te oturum açık mı?".into() }
             }
             Err(error) => {
                 println!("the task broke off: {error}");
-                ToApp::result(Kind::Failed, "Telefonla bağlantım koptu.")
+                ToApp::Failed { text: "Telefonla bağlantım koptu.".into() }
             }
         })
     }

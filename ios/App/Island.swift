@@ -12,7 +12,9 @@ final class Island {
     func show(_ phase: Phase, _ text: String) -> String? {
         let content = ActivityContent(state: FlightAttributes.ContentState(phase: phase, text: text), staleDate: nil)
         if let current {
-            Task { await Self.update(current, to: content) }
+            // a question has to be seen, whatever is on the screen
+            let alert = phase == .asking ? AlertConfiguration(title: "Freefall soruyor", body: "\(text)", sound: .default) : nil
+            Task { await Self.update(current, to: content, alert: alert) }
         } else if ActivityAuthorizationInfo().areActivitiesEnabled {
             do {
                 current = try Flight.request(attributes: FlightAttributes(), content: content).id
@@ -36,8 +38,8 @@ final class Island {
         }
     }
 
-    private nonisolated static func update(_ id: Flight.ID, to content: ActivityContent<FlightAttributes.ContentState>) async {
-        for flight in Flight.activities where flight.id == id { await flight.update(content) }
+    private nonisolated static func update(_ id: Flight.ID, to content: ActivityContent<FlightAttributes.ContentState>, alert: AlertConfiguration?) async {
+        for flight in Flight.activities where flight.id == id { await flight.update(content, alertConfiguration: alert) }
     }
 
     private nonisolated static func end(allBut kept: Flight.ID?) async {

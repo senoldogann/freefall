@@ -66,6 +66,13 @@ private struct Row: View {
     let state: FlightAttributes.ContentState
 
     var body: some View {
+        VStack(spacing: 12) {
+            line
+            if state.phase == .asking { YesOrNo() }
+        }
+    }
+
+    private var line: some View {
         HStack(spacing: 14) {
             Badge(phase: state.phase)
             VStack(alignment: .leading, spacing: 2) {
@@ -75,10 +82,10 @@ private struct Row: View {
                 Text(state.text.isEmpty ? "Söyle, yapayım" : state.text)
                     .font(.headline)
                     .foregroundStyle(.white)
-                    .lineLimit(2)
+                    .lineLimit(state.phase == .asking ? 4 : 2)
             }
             Spacer(minLength: 0)
-            if state.phase.isBusy {
+            if state.phase == .listening || state.phase == .working {
                 Button(intent: StopIntent()) {
                     Image(systemName: "stop.fill").font(.headline)
                 }
@@ -89,5 +96,24 @@ private struct Row: View {
                 .accessibilityLabel("Durdur")
             }
         }
+    }
+}
+
+private struct YesOrNo: View {
+    var body: some View {
+        HStack(spacing: 10) {
+            Button(intent: ConsentIntent(isGiven: false)) {
+                Text("Hayır").frame(maxWidth: .infinity, minHeight: 44)
+            }
+            .background(.white.opacity(0.16), in: .rect(cornerRadius: 12))
+            Button(intent: ConsentIntent(isGiven: true)) {
+                Text("Evet").frame(maxWidth: .infinity, minHeight: 44)
+            }
+            .foregroundStyle(.black)
+            .background(Color(.signal), in: .rect(cornerRadius: 12))
+        }
+        .font(.headline)
+        .buttonStyle(.plain)
+        .foregroundStyle(.white)
     }
 }

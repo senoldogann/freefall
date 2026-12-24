@@ -18,14 +18,25 @@ struct HomeView: View {
                 .animation(.snappy, value: assistant.phase)
             }
             .scrollBounceBehavior(.basedOnSize)
-            Composer(phase: assistant.phase, ask: assistant.ask, stop: assistant.stop)
+            if assistant.phase == .asking {
+                YesOrNo(answer: assistant.answer)
+            } else {
+                Composer(phase: assistant.phase, ask: assistant.ask, stop: assistant.stop)
+            }
         }
         .background(Color(.ground))
+        .alert("Yeni bir Mac", isPresented: .constant(assistant.newcomer != nil)) {
+            Button("İzin ver") { assistant.decide(onNewcomer: true) }
+            Button("Reddet", role: .cancel) { assistant.decide(onNewcomer: false) }
+        } message: {
+            Text("Başka bir Mac bu iPhone'u yönetmek istiyor. Bunu sen başlatmadıysan reddet.")
+        }
         .sensoryFeedback(trigger: assistant.phase) { _, phase in
             switch phase {
             case .listening: .start
             case .landed: .success
             case .failed: .error
+            case .asking: .warning
             case .idle, .working: nil
             }
         }
@@ -102,6 +113,8 @@ private struct Words: View {
             case .working:
                 Text(heard).font(.title2.weight(.semibold))
                 Text(status == heard ? "Başlıyorum" : status).foregroundStyle(.secondary)
+            case .asking:
+                Text(status).font(.title2.weight(.semibold))
             case .landed, .failed:
                 Text(status).font(.title2.weight(.semibold))
                 Text(heard).foregroundStyle(.secondary)
@@ -169,6 +182,27 @@ private struct PastRow: View {
         .buttonStyle(.plain)
         .accessibilityHint(result == nil ? "Yapar" : "Yeniden yapar")
         .overlay(alignment: .bottom) { Divider() }
+    }
+}
+
+/// For steps that cannot be undone.
+private struct YesOrNo: View {
+    let answer: (Bool) -> Void
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Button("Hayır") { answer(false) }
+                .frame(maxWidth: .infinity, minHeight: 54)
+                .background(Color(.field), in: .rect(cornerRadius: 14))
+            Button("Evet") { answer(true) }
+                .frame(maxWidth: .infinity, minHeight: 54)
+                .foregroundStyle(.white)
+                .background(Color(.signalDeep), in: .rect(cornerRadius: 14))
+        }
+        .font(.headline)
+        .buttonStyle(.plain)
+        .padding(.horizontal, 20)
+        .padding(.vertical, 12)
     }
 }
 

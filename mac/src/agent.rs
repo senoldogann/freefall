@@ -9,11 +9,12 @@ use crate::ax::{self, Act, AxError, ObjectRef};
 use crate::brain::{Brain, BrainError};
 use crate::core::action::{self, Action, Aim, Direction};
 use crate::core::catalog::Catalog;
-use crate::core::guard::{self, Reach, Record, Risk, Verdict};
+use crate::consent::{Consent, Question};
+use crate::core::guard::{self, Limits, Record, Risk, Verdict};
 use crate::core::narrate::narrate;
 use crate::core::prompt;
 use crate::core::schedule;
-use crate::core::screen::{self, Found, Item, Role, Screen};
+use crate::core::screen::{self, Found, Item, Role, Screen, has_reached};
 use crate::core::words::fold;
 use crate::phone::{Phone, PhoneError, Spot, key};
 use crate::store::{Plans, StoreError};
@@ -64,7 +65,8 @@ pub struct Task<'a> {
     pub plans: &'a mut Plans,
     /// It goes on from what this conversation was about.
     pub is_following: bool,
-    pub reach: Reach,
+    pub limits: Limits,
+    pub consent: Consent<'a>,
     /// Turns true when the owner wants it to stop. A step that has begun is finished first, so nothing is left half done.
     pub stopped: watch::Receiver<bool>,
 }
@@ -116,14 +118,19 @@ pub struct Agent<'a> {
     is_unseen: bool,
     /// An app was just opened and may show the page the owner left it at.
     is_just_opened: bool,
+    /// What was pressed last without any effect on the screen.
+    unmoved: Option<(Role, String)>,
+    /// What was written since the last step that could not be undone.
+    written: Vec<String>,
     notify: &'a (dyn Fn(Event) + Sync),
 }
 
 pub async fn read(phone: &Phone) -> Result<Screen, AxError> {
     let root = ax::front_app(phone.eyes()).await?;
-    let elements = ax::walk(phone.eyes(), root).await?;
+    let (elements, bundle_id) = tokio::join!(ax::walk(phone.eyes(), root), ax::bundle_id(phone.eyes(), root));
+    let elements = elements?;
     let name = elements.first().map(|root| root.label.clone()).unwrap_or_default();
-    Ok(screen::encode(&name, &elements))
+    Ok(Screen { bundle_id: bundle_id?, ..screen::encode(&name, &elements) })
 }
 
 impl<'a> Agent<'a> {
@@ -136,7 +143,7 @@ impl<'a> Agent<'a> {
     ) -> Result<Outcome, AgentError> {
         let now = read(phone).await?;
         let mut agent =
-            Self { phone, catalog, task, record: Record::default(), now, is_unseen: false, is_just_opened: false, notify };
+            Self { phone, catalog, task, record: Record::default(), now, is_unseen: false, is_just_opened: false, unmoved: None, written: Vec::new(), notify };
         agent.solve(brain).await
     }
 
@@ -190,7 +197,7 @@ impl<'a> Agent<'a> {
                     Err(Stop::Broken(error)) => return Err(error),
                 }
             }
-            self.now = read(self.phone).await?;
+            self.look().await?;
             if results.is_empty() {
                 results.push("Answer with action lines.".into());
             }
@@ -199,7 +206,28 @@ impl<'a> Agent<'a> {
         Ok(Outcome::Failed(format!("{MOST_CALLS} kez baktım, tamamlayamadım")))
     }
 
+    /// Reads the screen anew. A phone that is busy for a moment is asked again.
+    async fn look(&mut self) -> Result<(), AgentError> {
+        for _ in 0..2 {
+            match read(self.phone).await {
+                Ok(screen) => {
+                    self.now = screen;
+                    return Ok(());
+                }
+                Err(AxError::Closed) => self.phone.reopen_eyes().await?,
+                Err(AxError::Timeout(_) | AxError::Refused { .. }) => tokio::time::sleep(Duration::from_millis(200)).await,
+                Err(error) => return Err(error.into()),
+            }
+        }
+        self.now = read(self.phone).await?;
+        Ok(())
+    }
+
     async fn take(&mut self, action: Action, seen: &Screen) -> Result<Next, Stop> {
+        let is_way_out = matches!(action, Action::Open { .. } | Action::Home | Action::Fail(_) | Action::Done(_) | Action::Answer(_));
+        if !is_way_out && !self.task.limits.allow_app(&self.now.bundle_id) {
+            return refuse(format!("the owner closed {} to you; go to another app", self.now.app));
+        }
         let was_just_opened = std::mem::take(&mut self.is_just_opened);
         match action {
             Action::Open { app, link } => self.open(&app, link.as_deref()).await?,
@@ -209,8 +237,7 @@ impl<'a> Agent<'a> {
             }
             Action::Hold(aim) => {
                 let item = self.locate(&aim, seen, was_just_opened).await?;
-                self.phone.touch(self.spot(&item), Duration::from_millis(700)).await?;
-                self.settle(QUIET).await?;
+                self.hold(&item).await?;
             }
             Action::Type(aim, text) => {
                 let item = self.locate(&aim, seen, was_just_opened).await?;
@@ -241,13 +268,16 @@ impl<'a> Agent<'a> {
                 self.is_unseen = false;
             }
             Action::Schedule { when, task } => {
+                self.may_change()?;
                 let Some(when) = schedule::parse(&when) else { return refuse("write the time like \"2026-12-25 08:00\" or \"daily 08:00\"") };
                 if when.next(now()).is_none() {
                     return refuse(format!("that time is over, it is {} now", now().strftime("%Y-%m-%d %H:%M")));
                 }
-                self.task.plans.add(when, &task, self.task.words)?;
+                self.ask_consent(Risk::Plan, &format!("{}: {task}", when.describe())).await?;
+                self.task.plans.add(when, &task, self.task.words, now())?;
             }
             Action::Unschedule(id) => {
+                self.may_change()?;
                 if !self.task.plans.remove(id)? {
                     return refuse(format!("there is no scheduled task {id}"));
                 }
@@ -273,7 +303,7 @@ impl<'a> Agent<'a> {
                 let Some(wanted) = number.checked_sub(1).and_then(|index| seen.items.get(index)) else {
                     return refuse(format!("there is no item {number}"));
                 };
-                self.now = read(self.phone).await?;
+                self.look().await?;
                 match screen::relocate(wanted, &self.now) {
                     Some(item) => Ok(item.clone()),
                     None => refuse(format!("item {number} is gone")),
@@ -368,45 +398,100 @@ impl<'a> Agent<'a> {
     async fn open(&mut self, name: &str, link: Option<&str>) -> Result<(), Stop> {
         let Some(app) = self.catalog.find(name) else { return refuse(format!("there is no app called {name}")) };
         let bundle_id = app.bundle_id.clone();
+        if !self.task.limits.allow_app(&bundle_id) {
+            return refuse(format!("the owner closed {name} to you"));
+        }
+        let risk = link.and_then(guard::risk_of_link);
         if let Some(link) = link {
-            if !guard::may_open(link, self.task.words) {
+            if !guard::may_open(link, &bundle_id, self.task.words) {
                 return refuse("the phone does not open such links; go there by pressing");
             }
-            self.check(guard::risk_of_link(link))?;
+            self.consent(risk, link).await?;
         }
         let process = self.phone.open(&bundle_id, link).await?;
         let start = Instant::now();
         while ax::front_app(self.phone.eyes()).await.ok().map(|app| app.pid) != Some(process) && start.elapsed() < Duration::from_secs(5) {}
-        let is_there_already = self.now.items.first().is_some_and(|item| item.object.pid == process);
+        let is_there_already = self.now.bundle_id == bundle_id;
         if !is_there_already || link.is_some() {
             self.settle(QUIET).await?;
         }
-        self.record = std::mem::take(&mut self.record).after(link.and_then(guard::risk_of_link));
+        self.remember(risk);
         self.is_just_opened = link.is_none();
         self.is_unseen = true;
         Ok(())
     }
 
-    /// Presses without a finger, which cannot miss. A few controls only listen to real touches, so a press that shows
-    /// nothing is followed by a touch, unless it might have done something that must not happen twice.
+    /// Presses without a finger, which cannot miss. A few controls only listen to real touches; those get one when the
+    /// model insists after it was told that nothing happened. Nothing is ever pressed twice by itself.
     async fn press(&mut self, item: &Item) -> Result<(), Stop> {
-        if !self.task.reach.allows_pressing(item.role) {
+        self.may_press(item)?;
+        let risk = guard::risk_of_control(&item.label, &self.now);
+        let is_repeated = self.unmoved.take() == Some((item.role, item.label.clone()));
+        if is_repeated && risk.is_some() {
+            return refuse("it was pressed already; look what came of it");
+        }
+        self.consent(risk, &item.label).await?;
+        if is_repeated {
+            self.phone.touch(self.spot(item), Duration::ZERO).await?;
+        } else {
+            self.act(item.object, Act::Press).await?;
+        }
+        self.remember(risk);
+        if self.settle(QUIET).await? || item.role.takes_value() || item.role.takes_text() || item.is_selected {
+            return Ok(());
+        }
+        self.unmoved = Some((item.role, item.label.clone()));
+        refuse("nothing changed on the screen; tap it once more only if you are sure that it is the right thing")
+    }
+
+    /// The same rules as for pressing: many things happen on a long press, too.
+    async fn hold(&mut self, item: &Item) -> Result<(), Stop> {
+        self.may_press(item)?;
+        let risk = guard::risk_of_control(&item.label, &self.now);
+        self.consent(risk, &item.label).await?;
+        self.phone.touch(self.spot(item), Duration::from_millis(700)).await?;
+        self.remember(risk);
+        self.settle(QUIET).await?;
+        Ok(())
+    }
+
+    fn may_change(&self) -> Result<(), Stop> {
+        if self.task.limits.may_change { Ok(()) } else { refuse("refused by the phone: this session may only look") }
+    }
+
+    fn may_press(&self, item: &Item) -> Result<(), Stop> {
+        if !self.task.limits.allow_pressing(item.role) {
             return refuse("refused by the phone: this session may only look");
         }
         if !item.is_enabled {
             return refuse(format!("\"{}\" is disabled", item.label));
         }
-        let risk = guard::risk_of_control(&item.label, &self.now);
-        self.check(risk)?;
-        self.act(item.object, Act::Press).await?;
-        self.record = std::mem::take(&mut self.record).after(risk);
-        if !self.settle(QUIET).await? && risk.is_none() && !item.role.takes_value() {
-            self.phone.touch(self.spot(item), Duration::ZERO).await?;
-            if !self.settle(QUIET).await? && !item.role.takes_text() && !item.is_selected {
-                return refuse("nothing changed on the screen");
-            }
-        }
         Ok(())
+    }
+
+    fn remember(&mut self, risk: Option<Risk>) {
+        self.record = std::mem::take(&mut self.record).after(risk);
+        if risk.is_some() {
+            self.written.clear();
+        }
+    }
+
+    /// Passes if the step can be undone or the owner wants it.
+    async fn consent(&mut self, risk: Option<Risk>, control: &str) -> Result<(), Stop> {
+        match guard::judge(risk, &self.record) {
+            Verdict::Allowed => Ok(()),
+            Verdict::Ask(risk) => self.ask_consent(risk, control).await,
+            Verdict::AlreadyDone(risk) => refuse(format!("refused by the phone: {} was already done once in this task. Do not try again", risk.name())),
+        }
+    }
+
+    async fn ask_consent(&mut self, risk: Risk, control: &str) -> Result<(), Stop> {
+        let page = self.now.items.iter().find(|item| item.role == Role::Title).map(|item| item.label.clone()).unwrap_or_default();
+        let question = Question { risk, owner: self.task.words, app: &self.now.app, page: &page, control, written: &self.written };
+        if self.task.consent.is_given(&question).await? {
+            return Ok(());
+        }
+        refuse(format!("refused by the phone: the owner does not want {} here. Do not try again", risk.name()))
     }
 
     async fn act(&mut self, object: ObjectRef, act: Act) -> Result<bool, Stop> {
@@ -417,18 +502,8 @@ impl<'a> Agent<'a> {
         }
     }
 
-    fn check(&self, risk: Option<Risk>) -> Result<(), Stop> {
-        match guard::judge(risk, self.task.words, &self.record) {
-            Verdict::Allowed => Ok(()),
-            Verdict::NotAskedFor(risk) => refuse(format!("refused by the phone: the owner did not ask for {}. Do not try again", risk.name())),
-            Verdict::AlreadyDone(risk) => refuse(format!("refused by the phone: {} was already done once in this task. Do not try again", risk.name())),
-        }
-    }
-
     async fn write(&mut self, item: &Item, text: &str) -> Result<(), Stop> {
-        if !self.task.reach.allows_changing() {
-            return refuse("refused by the phone: this session may only look");
-        }
+        self.may_change()?;
         if !item.role.takes_text() {
             return refuse(format!("a {} takes no text", item.role.name()));
         }
@@ -446,19 +521,18 @@ impl<'a> Agent<'a> {
             Err(PhoneError::NotTyped) => return refuse("the text did not arrive in the field"),
             Err(error) => return Err(error.into()),
         }
-        self.record = std::mem::take(&mut self.record).after(None);
-        self.settle(QUIET).await?;
+        self.remember(None);
+        self.written.push(text.to_owned());
+        self.settle(QUIET_SCROLL).await?;
         Ok(())
     }
 
     async fn set(&mut self, item: &Item, value: &str) -> Result<(), Stop> {
-        if !self.task.reach.allows_changing() {
-            return refuse("refused by the phone: this session may only look");
-        }
+        self.may_change()?;
         if !item.role.takes_value() {
             return refuse(format!("a {} has no value to set; tap it instead", item.role.name()));
         }
-        if fold(&item.value) == fold(value) {
+        if has_reached(&item.value, value) {
             return Ok(());
         }
         if item.role == Role::Switch {
@@ -469,7 +543,6 @@ impl<'a> Agent<'a> {
 
     /// Turns a wheel, slider or stepper step by step until it shows the value.
     async fn turn(&mut self, item: &Item, value: &str) -> Result<(), Stop> {
-        let wanted = fold(value);
         let number = |text: &str| text.chars().skip_while(|c| !c.is_ascii_digit()).take_while(char::is_ascii_digit).collect::<String>().parse::<i64>().ok();
         let mut act = match (number(value), number(&item.value)) {
             (Some(wanted), Some(now)) if wanted < now => Act::Decrement,
@@ -480,7 +553,7 @@ impl<'a> Agent<'a> {
         for _ in 0..75 {
             self.act(item.object, act).await?;
             let now = ax::look_at(self.phone.eyes(), item.object).await?.value;
-            if fold(&now) == wanted || (number(value).is_some() && number(&now) == number(value)) {
+            if has_reached(&now, value) {
                 self.is_unseen = true;
                 self.settle(QUIET).await?;
                 return Ok(());
@@ -500,18 +573,19 @@ impl<'a> Agent<'a> {
 
     /// Return sends, orders or searches, depending on what the key says.
     async fn enter(&mut self) -> Result<(), Stop> {
-        if !self.task.reach.allows_changing() {
-            return refuse("refused by the phone: this session may only look");
-        }
-        let risk = self.now.return_key.as_deref().and_then(|key| guard::risk_of_control(key, &self.now));
-        self.check(risk)?;
+        self.may_change()?;
+        // in a search field Return searches, whatever stands on the key
+        let is_search = self.now.items.iter().any(|item| item.is_focused && item.role == Role::Search);
+        let label = self.now.return_key.clone().unwrap_or_default();
+        let risk = if is_search { None } else { guard::risk_of_control(&label, &self.now) };
+        self.consent(risk, &label).await?;
         match self.now.return_object {
             Some(key) => {
                 self.act(key, Act::Press).await?;
             }
             None => self.phone.press_keys(&[&[key::RETURN]]).await?,
         }
-        self.record = std::mem::take(&mut self.record).after(risk);
+        self.remember(risk);
         self.settle(QUIET).await?;
         Ok(())
     }
@@ -557,7 +631,7 @@ impl<'a> Agent<'a> {
             if start.elapsed() > PATIENCE {
                 return refuse(format!("\"{text}\" is not on the screen"));
             }
-            self.now = read(self.phone).await?;
+            self.look().await?;
         }
     }
 
@@ -575,22 +649,20 @@ impl<'a> Agent<'a> {
             if start.elapsed() > PATIENCE && !(start.elapsed() < PATIENCE * 6 && self.scroll(Direction::Down, false).await?) {
                 return Ok(Next::Show { picture: false });
             }
-            self.now = read(self.phone).await?;
+            self.look().await?;
         }
     }
 
     /// A place on the last picture. If the list knows what is there, its name decides whether that is allowed.
     async fn touch(&mut self, x: u32, y: u32) -> Result<(), Stop> {
-        if !self.task.reach.allows_changing() {
-            return refuse("refused by the phone: this session may only look");
-        }
+        self.may_change()?;
         let spot = Spot { x: f64::from(x) / 1000.0, y: f64::from(y) / 1000.0 };
         let point = (spot.x * self.now.frame.width, spot.y * self.now.frame.height);
         let label = self.now.items.iter().rfind(|item| item.frame.contains(point)).map(|item| item.label.clone()).unwrap_or_default();
         let risk = guard::risk_of_control(&label, &self.now);
-        self.check(risk)?;
+        self.consent(risk, &label).await?;
         self.phone.touch(spot, Duration::ZERO).await?;
-        self.record = std::mem::take(&mut self.record).after(risk);
+        self.remember(risk);
         self.settle(QUIET).await?;
         Ok(())
     }

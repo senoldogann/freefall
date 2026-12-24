@@ -23,6 +23,8 @@ final class Assistant {
     /// Steps taken for the request at hand.
     private(set) var steps = 0
     private(set) var isMacThere = false
+    /// A Mac that wants to take the place of the one this phone knows.
+    private(set) var newcomer: Key?
     private(set) var past: [Turn] = []
 
     @ObservationIgnored private let link = Link()
@@ -52,7 +54,7 @@ final class Assistant {
     /// Returns as soon as the microphone is open; the rest happens by itself. Asked again, it stops waiting for more.
     func listen() async throws {
         if phase == .listening { return await ear.finish() }
-        if phase == .working { stop() }
+        if phase == .working || phase == .asking { stop() }
         wake()
         mouth.hush()
         heard = ""
@@ -76,10 +78,28 @@ final class Assistant {
         hearing = Task { await handOver() }
     }
 
+    /// The owner's yes or no to what was asked.
+    func answer(_ isGiven: Bool) {
+        guard phase == .asking else { return }
+        mouth.hush()
+        link.send(.consent(isGiven))
+        show(.working, isGiven ? "Tamam, yapıyorum" : "Peki, yapmıyorum")
+    }
+
+    /// Comes from the Mac itself, which can open the app at a link.
+    func meet(_ key: Key) {
+        if !link.pair(with: key) { newcomer = key }
+    }
+
+    func decide(onNewcomer isWelcome: Bool) {
+        if isWelcome, let newcomer { link.replace(with: newcomer) }
+        newcomer = nil
+    }
+
     func stop() {
         hearing?.cancel()
         hearing = nil
-        if phase == .working { link.send(.stop) }
+        if phase == .working || phase == .asking { link.send(.stop) }
         Task { await ear.finish() }
         mouth.hush()
         mouth.breatheOut()
@@ -124,35 +144,54 @@ final class Assistant {
         show(.working, heard)
         for _ in 0..<50 where !link.isConnected { try? await Task.sleep(for: .milliseconds(100)) }
         guard !Task.isCancelled else { return }
-        guard link.isConnected else { return finish(.failed, "Mac'ine ulaşamıyorum. Açık ve bağlı mı?") }
+        guard link.isConnected else {
+            return finish(.failed, link.isPaired ? "Mac'ine ulaşamıyorum. Açık ve bağlı mı?" : "Önce Mac'inde Freefall'ı başlat, telefonu tanısın.")
+        }
         link.send(.task(heard))
     }
 
     private func take(_ message: FromMac) {
-        if let request = message.request {
-            heard = request
-            phase = .working
-        }
+        let text = message.text ?? ""
         switch message.type {
-        case .ready: break
+        case .hello, .ready: break
         case .working:
             guard phase == .working else { return }
             steps += 1
-            show(.working, message.text)
-        case .done, .answer: finish(.landed, message.text)
-        case .failed: finish(.failed, message.text)
+            show(.working, text)
+        case .ask:
+            guard phase == .working else { return }
+            show(.asking, text)
+            Task { await mouth.say(text) }
+        case .done, .answer: finish(.landed, text)
+        case .failed: finish(.failed, text)
+        case .report:
+            // something that was planned; if the owner is talking to us right now, it waits in the list
+            guard !phase.isBusy else { return remember(message.request ?? "", text, message.hasWorked ?? false) }
+            heard = message.request ?? ""
+            phase = .working
+            finish(message.hasWorked == true ? .landed : .failed, text)
         }
     }
 
     private func finish(_ result: Phase, _ text: String) {
-        guard phase == .working else { return }
+        guard phase == .working || phase == .asking else { return }
         show(result, text)
-        past = Array(([Turn(id: UUID(), request: heard, result: text, hasWorked: result == .landed, date: .now)] + past).prefix(50))
-        try? JSONEncoder().encode(past).write(to: Self.file, options: [.atomic, .completeFileProtectionUnlessOpen])
+        remember(heard, text, result == .landed)
         hearing = Task {
             await mouth.say(text)
             mouth.breatheOut()
             island.end(after: .seconds(5))
+        }
+    }
+
+    private func remember(_ request: String, _ result: String, _ hasWorked: Bool) {
+        past = Array(([Turn(id: UUID(), request: request, result: result, hasWorked: hasWorked, date: .now)] + past).prefix(50))
+        do {
+            // iOS does not make this folder by itself
+            try FileManager.default.createDirectory(at: .applicationSupportDirectory, withIntermediateDirectories: true)
+            try JSONEncoder().encode(past).write(to: Self.file, options: [.atomic, .completeFileProtectionUnlessOpen])
+        } catch {
+            link.send(.note("the past was not saved: \(error)"))
         }
     }
 

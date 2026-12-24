@@ -3,6 +3,8 @@
 
 use std::path::PathBuf;
 use std::process::Stdio;
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::Duration;
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD as BASE64;
@@ -11,7 +13,6 @@ use serde_json::json;
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader, Lines};
 use tokio::process::{Child, ChildStderr, ChildStdin, ChildStdout, Command};
 
-use crate::core::prompt;
 
 #[derive(Debug, thiserror::Error)]
 pub enum BrainError {
@@ -19,9 +20,15 @@ pub enum BrainError {
     Start(std::io::Error),
     #[error("claude stopped before answering: {0}")]
     Stopped(String),
+    #[error("claude said nothing for {} s", SILENCE.as_secs())]
+    Silent,
     #[error("claude reported an error: {0}")]
     Refused(String),
 }
+
+/// A model that thinks still sends signs of life; without any for this long it will not answer any more.
+const SILENCE: Duration = Duration::from_secs(25);
+const LONGEST_COMPLAINT: usize = 2000;
 
 #[derive(Deserialize)]
 struct Event {
@@ -53,21 +60,22 @@ pub struct Brain {
     _process: Child,
     input: ChildStdin,
     output: Lines<BufReader<ChildStdout>>,
-    errors: ChildStderr,
+    /// The end of what it complained about.
+    complaints: Arc<Mutex<String>>,
     /// Text that has arrived but is not a whole line yet.
     pending: String,
     is_answering: bool,
 }
 
 impl Brain {
-    /// Starts the process; it is ready for the first question a second or two later, so start it ahead of time.
-    pub fn start(model: &str) -> Result<Self, BrainError> {
+    /// Starts the process with what it is to be told once; it is ready for the first question a second or two later, so start it ahead of time.
+    pub fn start(model: &str, instructions: &str) -> Result<Self, BrainError> {
         let folder = PathBuf::from(std::env::var("HOME").unwrap_or_default()).join("Library/Caches/freefall/brain");
         std::fs::create_dir_all(&folder).map_err(BrainError::Start)?;
         let keep = ["HOME", "PATH", "USER", "LOGNAME", "SHELL", "LANG", "TMPDIR"];
         let mut process = Command::new("claude")
             .args(["-p", "--verbose", "--input-format", "stream-json", "--output-format", "stream-json", "--include-partial-messages"])
-            .args(["--model", model, "--effort", "low", "--system-prompt", prompt::SYSTEM])
+            .args(["--model", model, "--effort", "low", "--system-prompt", instructions])
             // The owner's settings stay loaded, and with them their hooks.
             .args(["--tools", "", "--strict-mcp-config", "--no-session-persistence"])
             .current_dir(folder)
@@ -89,7 +97,9 @@ impl Brain {
             return Err(BrainError::Stopped("no pipes".into()));
         };
         let output = BufReader::with_capacity(1 << 16, output).lines();
-        Ok(Self { _process: process, input, output, errors, pending: String::new(), is_answering: false })
+        let complaints = Arc::new(Mutex::new(String::new()));
+        tokio::spawn(listen(errors, complaints.clone()));
+        Ok(Self { _process: process, input, output, complaints, pending: String::new(), is_answering: false })
     }
 
     /// Sends a message, with a JPEG if there is one. The answer comes line by line from `next_line`.
@@ -121,10 +131,9 @@ impl Brain {
                 let last = std::mem::take(&mut self.pending);
                 return Ok(Some(last.trim().to_owned()).filter(|line| !line.is_empty()));
             }
-            let Some(raw) = self.output.next_line().await.map_err(|error| BrainError::Stopped(error.to_string()))? else {
-                let mut why = String::new();
-                let _ = self.errors.read_to_string(&mut why).await;
-                return Err(BrainError::Stopped(why.chars().take(400).collect()));
+            let raw = tokio::time::timeout(SILENCE, self.output.next_line()).await.map_err(|_| BrainError::Silent)?;
+            let Some(raw) = raw.map_err(|error| BrainError::Stopped(error.to_string()))? else {
+                return Err(BrainError::Stopped(self.complaints.lock().unwrap_or_else(PoisonError::into_inner).clone()));
             };
             let Ok(event) = serde_json::from_str::<Event>(&raw) else { continue };
             match event.kind.as_str() {
@@ -134,5 +143,16 @@ impl Brain {
                 _ => {}
             }
         }
+    }
+}
+
+/// Reads the error channel all the time: once it is full the process would stop and wait for a reader.
+async fn listen(mut errors: ChildStderr, complaints: Arc<Mutex<String>>) {
+    let mut bytes = [0; 1024];
+    while let Ok(count @ 1..) = errors.read(&mut bytes).await {
+        let mut text = complaints.lock().unwrap_or_else(PoisonError::into_inner);
+        text.push_str(&String::from_utf8_lossy(&bytes[..count]));
+        let surplus = text.chars().count().saturating_sub(LONGEST_COMPLAINT);
+        *text = text.chars().skip(surplus).collect();
     }
 }

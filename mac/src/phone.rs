@@ -121,6 +121,12 @@ impl Phone {
         Ok(Self { udid: udid.to_owned(), tunnel, services, eyes, fingers, apps })
     }
 
+    /// After something else read the screen, which ends our reading.
+    pub async fn reopen_eyes(&mut self) -> Result<(), PhoneError> {
+        self.eyes = open_eyes(&mut self.tunnel, &self.services).await?;
+        Ok(())
+    }
+
     /// What the screen shows, and hands that need no finger.
     pub fn eyes(&self) -> &Session {
         &self.eyes

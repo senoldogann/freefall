@@ -12,6 +12,8 @@ pub struct Plan {
     pub task: String,
     /// What the owner said when it was planned. Only this decides about steps that cannot be undone.
     pub words: String,
+    /// When it was planned or last begun, whichever is later. It never comes due twice for the same time.
+    pub since: DateTime,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -86,20 +88,21 @@ impl When {
 /// Late work is still worth doing for this long, for example after the Mac slept.
 const LATEST: i64 = 30;
 
-/// What has come due since `last_check`.
-pub fn due(plans: &[Plan], last_check: DateTime, now: DateTime) -> Vec<Plan> {
-    let from = last_check.max(now.saturating_sub(LATEST.minutes()));
-    plans.iter().filter(|plan| plan.when.next(from).is_some_and(|time| time <= now)).cloned().collect()
+/// The first plan that has come due and was not begun yet.
+pub fn due(plans: &[Plan], now: DateTime) -> Option<Plan> {
+    let from = |plan: &Plan| plan.since.max(now.saturating_sub(LATEST.minutes()));
+    plans.iter().find(|plan| plan.when.next(from(plan)).is_some_and(|time| time <= now)).cloned()
 }
 
-/// Without the plans that will never come due again.
-pub fn remaining(plans: Vec<Plan>, now: DateTime) -> Vec<Plan> {
-    plans.into_iter().filter(|plan| plan.when.next(now).is_some()).collect()
+/// The plans once this one has begun. Those that will never come due again are gone.
+pub fn begun(plans: &[Plan], id: u32, now: DateTime) -> Vec<Plan> {
+    let marked = plans.iter().map(|plan| if plan.id == id { Plan { since: now, ..plan.clone() } } else { plan.clone() });
+    marked.filter(|plan| plan.id != id || plan.when.next(now).is_some()).collect()
 }
 
-pub fn add(plans: &[Plan], when: When, task: &str, words: &str) -> Vec<Plan> {
+pub fn add(plans: &[Plan], when: When, task: &str, words: &str, now: DateTime) -> Vec<Plan> {
     let id = plans.iter().map(|plan| plan.id).max().unwrap_or(0) + 1;
-    let plan = Plan { id, when, task: task.to_owned(), words: words.to_owned() };
+    let plan = Plan { id, when, task: task.to_owned(), words: words.to_owned(), since: now };
     plans.iter().cloned().chain([plan]).collect()
 }
 
@@ -123,14 +126,24 @@ mod tests {
 
     #[test]
     fn work_comes_due_once() {
-        // a Thursday
-        let plans = add(&add(&[], parse("weekdays 08:00").expect("valid"), "hava", ""), parse("2026-12-24 08:05").expect("valid"), "mesaj", "");
-        let tasks = |from: &str, to: &str| due(&plans, time(from), time(to)).iter().map(|plan| plan.task.clone()).collect::<Vec<_>>();
-        assert_eq!(tasks("2026-12-24T07:59:55", "2026-12-24T08:00:00"), ["hava"]);
-        assert_eq!(tasks("2026-12-24T08:00:00", "2026-12-24T08:00:05"), [""; 0]);
-        assert_eq!(tasks("2026-12-24T07:00:00", "2026-12-24T08:20:00"), ["hava", "mesaj"]);
-        assert_eq!(tasks("2026-12-24T07:00:00", "2026-12-24T12:00:00"), [""; 0]);
-        assert_eq!(tasks("2026-12-26T07:59:00", "2026-12-26T08:01:00"), [""; 0]);
-        assert_eq!(remaining(plans, time("2026-12-24T09:00:00")).len(), 1);
+        // a Thursday morning
+        let made = time("2026-12-24T07:00:00");
+        let plans = add(&[], parse("weekdays 08:00").expect("valid"), "hava", "", made);
+        let plans = add(&plans, parse("2026-12-24 08:05").expect("valid"), "mesaj", "", made);
+        let task = |plans: &[Plan], now: &str| due(plans, time(now)).map(|plan| plan.task);
+        assert_eq!(task(&plans, "2026-12-24T07:59:55"), None);
+        assert_eq!(task(&plans, "2026-12-24T08:00:00").as_deref(), Some("hava"));
+        // begun is begun, even if the phone goes away in the middle of it
+        let plans = begun(&plans, 1, time("2026-12-24T08:00:00"));
+        assert_eq!(task(&plans, "2026-12-24T08:00:20"), None);
+        assert_eq!(task(&plans, "2026-12-24T08:20:00").as_deref(), Some("mesaj"));
+        assert_eq!(task(&plans, "2026-12-24T12:00:00"), None);
+        // once is over, weekdays go on after the weekend
+        let plans = begun(&plans, 2, time("2026-12-24T08:20:00"));
+        assert_eq!(plans.len(), 1);
+        assert_eq!(task(&plans, "2026-12-25T08:01:00").as_deref(), Some("hava"));
+        let plans = begun(&plans, 1, time("2026-12-25T08:01:00"));
+        assert_eq!(task(&plans, "2026-12-26T08:01:00"), None);
+        assert_eq!(task(&plans, "2026-12-28T08:01:00").as_deref(), Some("hava"));
     }
 }

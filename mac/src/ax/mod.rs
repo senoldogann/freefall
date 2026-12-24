@@ -37,6 +37,7 @@ pub trait Translator: Send + Sync {
 /// Request kinds of `-[AXPTranslator processTranslatorRequest:]`.
 mod kind {
     pub const APP_BY_PROCESS: i64 = 1;
+    pub const ATTRIBUTE: i64 = 2;
     pub const SET_ATTRIBUTE: i64 = 3;
     pub const FRONT_APP: i64 = 4;
     pub const ATTRIBUTES: i64 = 5;
@@ -45,6 +46,7 @@ mod kind {
 
 /// Attribute numbers, as iOS 27 answers them.
 mod attribute {
+    pub const BUNDLE_ID: i64 = 6;
     pub const CHILDREN: i64 = 8;
     /// Children in the order VoiceOver visits them.
     pub const READING_ORDER: i64 = 9;
@@ -171,6 +173,12 @@ pub async fn set_value(translator: &impl Translator, object: ObjectRef, text: &s
 pub async fn act(translator: &impl Translator, object: ObjectRef, act: Act) -> Result<bool, AxError> {
     let request = Request { action: act as i64, ..plain(kind::ACTION, Some(object)) };
     Ok(ask(translator, request).await?.result.int() != Some(0))
+}
+
+/// The app an element belongs to.
+pub async fn bundle_id(translator: &impl Translator, object: ObjectRef) -> Result<String, AxError> {
+    let request = Request { attribute: attribute::BUNDLE_ID, ..plain(kind::ATTRIBUTE, Some(object)) };
+    Ok(ask(translator, request).await?.result.text())
 }
 
 /// One element as it is now.

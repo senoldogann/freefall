@@ -4,7 +4,9 @@ use clap::{Parser, Subcommand};
 use freefall::agent::{Agent, Event, Outcome, Task};
 use freefall::brain::Brain;
 use freefall::core::catalog::Catalog;
-use freefall::core::guard::Reach;
+use freefall::consent::{self, Consent};
+use freefall::core::guard::Limits;
+use freefall::core::prompt;
 use freefall::phone::Phone;
 use freefall::store::{self, Plans};
 
@@ -50,6 +52,9 @@ enum Command {
         /// Open and read pages, but change nothing
         #[arg(long)]
         look_only: bool,
+        /// Stay in these apps, by bundle id
+        #[arg(long, value_delimiter = ',')]
+        only: Option<Vec<String>>,
         /// Print every screen the model is shown
         #[arg(long)]
         trace: bool,
@@ -60,7 +65,7 @@ enum Command {
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let (phone, model, look_only, trace, tasks) = match Cli::parse().command {
+    let (phone, model, limits, trace, tasks) = match Cli::parse().command {
         Command::Serve { phone, model } => return Ok(freefall::serve::serve(&phone, &model).await?),
         Command::Install { phone, model } => return Ok(freefall::setup::install(&phone, &model).await?),
         Command::Uninstall => return Ok(freefall::setup::uninstall()?),
@@ -70,15 +75,19 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             std::io::stdin().read_line(&mut passcode)?;
             return Ok(store::keep_passcode(&phone, passcode.trim_end_matches(['\r', '\n']))?);
         }
-        Command::Run { phone, model, look_only, trace, tasks } => (phone, model, look_only, trace, tasks),
+        Command::Run { phone, model, look_only, only, trace, tasks } => {
+            // the home screen and Freefall itself are always fine
+            let apps = only.map(|apps| apps.into_iter().chain(["com.apple.springboard".into(), "dev.freefall.app".into()]).collect());
+            (phone, model, Limits { may_change: !look_only, apps }, trace, tasks)
+        }
     };
-    let mut brain = Brain::start(&model)?;
+    let mut brain = Brain::start(&model, prompt::SYSTEM)?;
+    let mut judge = Brain::start(consent::JUDGE_MODEL, consent::JUDGE)?;
     let start = Instant::now();
     let mut phone = Phone::connect(&phone).await?;
     let catalog = Catalog::new(phone.apps().await?);
     println!("ready in {} ms", start.elapsed().as_millis());
     let mut plans = Plans::load()?;
-    let reach = if look_only { Reach::LookOnly } else { Reach::Everything };
     for task in &tasks {
         println!("\n> {task}");
         let start = Instant::now();
@@ -89,10 +98,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             Event::Step { line, ms, problem } => println!("    {line}  {ms:.0} ms{}", problem.map(|why| format!("  -> {why}")).unwrap_or_default()),
         };
         let (_stop, stopped) = tokio::sync::watch::channel(false);
-        let task = Task { request: task, words: task, plans: &mut plans, is_following: false, reach, stopped };
+        let task = Task { request: task, words: task, plans: &mut plans, is_following: false, limits: limits.clone(), consent: Consent { judge: &mut judge, owner: None }, stopped };
         let outcome = Agent::run(&mut phone, &mut brain, &catalog, task, &notify).await;
         // the next task gets a fresh conversation
-        brain = Brain::start(&model)?;
+        brain = Brain::start(&model, prompt::SYSTEM)?;
         let text = match outcome {
             Ok(Outcome::Done(text)) => format!("done: {text}"),
             Ok(Outcome::Answer(text)) => format!("answer: {text}"),

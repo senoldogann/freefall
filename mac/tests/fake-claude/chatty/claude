@@ -1,0 +1,5 @@
+#!/usr/bin/python3
+import sys
+for line in sys.stdin:
+    sys.stderr.write("x" * 300000); sys.stderr.flush()
+    print('{"type":"stream_event","event":{"delta":{"type":"text_delta","text":"home\\n"}}}'); print('{"type":"result","result":"home"}', flush=True)

@@ -4,6 +4,8 @@ use std::io::Write;
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::PathBuf;
 
+use jiff::civil::DateTime;
+
 use crate::core::schedule::{self, Plan, When};
 
 #[derive(Debug, thiserror::Error)]
@@ -40,8 +42,13 @@ impl Plans {
         &self.plans
     }
 
-    pub fn add(&mut self, when: When, task: &str, words: &str) -> Result<(), StoreError> {
-        self.replace(schedule::add(&self.plans, when, task, words))
+    pub fn add(&mut self, when: When, task: &str, words: &str, now: DateTime) -> Result<(), StoreError> {
+        self.replace(schedule::add(&self.plans, when, task, words, now))
+    }
+
+    /// Call before a plan is carried out: what is not on the disk would be done again after a crash.
+    pub fn begin(&mut self, id: u32, now: DateTime) -> Result<(), StoreError> {
+        self.replace(schedule::begun(&self.plans, id, now))
     }
 
     /// Returns whether there was such a plan.
@@ -50,11 +57,6 @@ impl Plans {
         let was_there = kept.len() < self.plans.len();
         self.replace(kept)?;
         Ok(was_there)
-    }
-
-    pub fn forget_past(&mut self, now: jiff::civil::DateTime) -> Result<(), StoreError> {
-        let kept = schedule::remaining(self.plans.clone(), now);
-        if kept.len() == self.plans.len() { Ok(()) } else { self.replace(kept) }
     }
 
     fn replace(&mut self, plans: Vec<Plan>) -> Result<(), StoreError> {
@@ -68,6 +70,17 @@ impl Plans {
         self.plans = plans;
         Ok(())
     }
+}
+
+/// What this Mac and the app on the phone know and nobody else: 32 bytes, made up the first time.
+pub fn shared_key() -> Result<Vec<u8>, StoreError> {
+    const SERVICE: &str = "dev.freefall.key";
+    if let Ok(key) = security_framework::passwords::get_generic_password(SERVICE, "app") {
+        return Ok(key);
+    }
+    let key: [u8; 32] = rand::random();
+    security_framework::passwords::set_generic_password(SERVICE, "app", &key)?;
+    Ok(key.to_vec())
 }
 
 const KEYCHAIN_SERVICE: &str = "dev.freefall.passcode";

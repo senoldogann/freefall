@@ -35,3 +35,24 @@ struct StopIntent: LiveActivityIntent {
         return .result()
     }
 }
+
+/// Yes or no to a step that cannot be undone, from the Dynamic Island or the lock screen.
+struct ConsentIntent: LiveActivityIntent {
+    static let title: LocalizedStringResource = "Freefall'a cevap ver"
+    static let isDiscoverable = false
+
+    @Parameter(title: "İzin ver")
+    var isGiven: Bool
+
+    init() {}
+
+    init(isGiven: Bool) { self.isGiven = isGiven }
+
+    @MainActor
+    func perform() async throws -> some IntentResult {
+        #if FREEFALL_APP
+        Assistant.shared.answer(isGiven)
+        #endif
+        return .result()
+    }
+}

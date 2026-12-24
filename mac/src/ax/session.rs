@@ -115,11 +115,7 @@ impl Translator for Session {
         match tokio::time::timeout(PATIENCE, answer).await {
             Ok(Ok(response)) => Ok(response),
             Ok(Err(_)) => Err(AxError::Closed),
-            Err(_) => {
-                // a late answer would be taken for the next one, so this session is over
-                self.tasks.iter().for_each(JoinHandle::abort);
-                Err(AxError::Timeout(kind))
-            }
+            Err(_) => Err(AxError::Timeout(kind)),
         }
     }
 }
@@ -145,13 +141,15 @@ fn response(message: &Message) -> Option<Response> {
     archive::decode_response(&inner).ok().filter(|response| response.notification == 0)
 }
 
-/// Answers carry no number, only what was asked about which element.
+/// Answers carry no number, only what was asked about which element. One that names no element belongs to a question
+/// about one only if no other question of its kind is open.
 fn deliver(waiters: &Waiters, response: Response) {
     let object = response.object.map(|object| (object.pid, object.id));
     let mut waiters = lock(waiters);
-    let position = waiters
-        .iter()
-        .position(|waiter| waiter.kind == response.kind && (waiter.object.is_none() || object.is_none() || waiter.object == object));
+    waiters.retain(|waiter| !waiter.reply.is_closed());
+    let open = waiters.iter().filter(|waiter| waiter.kind == response.kind).count();
+    let is_answered = |waiter: &Waiter| waiter.object.is_none() || waiter.object == object || (object.is_none() && open == 1);
+    let position = waiters.iter().position(|waiter| waiter.kind == response.kind && is_answered(waiter));
     if let Some(waiter) = position.and_then(|position| waiters.remove(position)) {
         let _ = waiter.reply.send(response);
     }

@@ -5,6 +5,7 @@ pub mod ax;
 pub mod brain;
 pub mod clipboard;
 pub mod companion;
+pub mod consent;
 pub mod core;
 pub mod phone;
 pub mod serve;

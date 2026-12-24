@@ -11,7 +11,7 @@ struct Altimeter: View {
         TimelineView(.animation(minimumInterval: 1 / 30, paused: phase != .listening)) { _ in
             Face()
                 .overlay { Needle(altitude: altitude).fill(Color(.signal)) }
-                .overlay { Hub(symbol: phase.symbol, isBusy: phase == .working) }
+                .overlay { Hub(symbol: phase.symbol, isBusy: phase == .working || phase == .asking) }
                 .animation(phase == .listening ? .linear(duration: 0.09) : .spring(duration: 0.7, bounce: 0.25), value: altitude)
         }
         .aspectRatio(1, contentMode: .fit)
@@ -23,7 +23,7 @@ struct Altimeter: View {
         case .idle, .landed: 0
         case .listening: 0.08 + Double(level()) * 0.8
         // the way down is never known, so every step takes a third of what is left
-        case .working: 0.92 * pow(0.68, Double(steps))
+        case .working, .asking: 0.92 * pow(0.68, Double(steps))
         case .failed: 0.5
         }
     }

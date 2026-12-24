@@ -72,6 +72,7 @@ pub struct Item {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Screen {
     pub app: String,
+    pub bundle_id: String,
     pub frame: Rect,
     /// What the keyboard's Return key says, while a keyboard is up.
     pub return_key: Option<String>,
@@ -159,6 +160,7 @@ pub fn encode(app: &str, elements: &[Element]) -> Screen {
     }
     Screen {
         app: app.to_owned(),
+        bundle_id: String::new(),
         frame,
         return_key: keyboard.map(|_| return_key.map(|key| key.label.clone()).unwrap_or_default()),
         return_object: return_key.map(|key| key.object),
@@ -319,6 +321,18 @@ fn best(screen: &Screen, score: impl Fn(&Item) -> i32) -> Found<'_> {
     }
 }
 
+/// Whether a wheel that shows `now` has reached `wanted`: "7 saat" is 7, but "25 Oca" is not "25 Ara".
+pub fn has_reached(now: &str, wanted: &str) -> bool {
+    let (now, wanted) = (fold(now), fold(wanted));
+    let is_same = |a: &str, b: &str| match (a.parse::<i64>(), b.parse::<i64>()) {
+        (Ok(a), Ok(b)) => a == b,
+        (Err(_), Err(_)) => a.starts_with(b) || b.starts_with(a),
+        _ => false,
+    };
+    let mut parts = now.split_whitespace();
+    now == wanted || (!wanted.trim().is_empty() && wanted.split_whitespace().all(|word| parts.any(|part| is_same(part, word))))
+}
+
 /// Whether two readings show the same content, wherever it moved.
 pub fn reads_the_same(a: &Screen, b: &Screen) -> bool {
     let content = |screen: &Screen| -> Vec<(Role, String, String, bool)> {
@@ -388,6 +402,16 @@ pub(crate) mod tests {
         assert!(matches!(find_to_press("Arkaya Dokunma", &screen), Found::One(item) if item.label == "Arkaya Dokun"));
         assert!(matches!(find_to_read("Arkaya Dokunma", &screen), Found::One(item) if item.role == Role::Text));
         assert_eq!(find_to_press("Bluetooth", &screen), Found::None);
+    }
+
+    #[test]
+    fn a_wheel_has_arrived_only_at_the_whole_value() {
+        for (now, wanted) in [("7 saat", "7"), ("07", "7"), ("25 Aralık Cuma", "25 Ara"), ("15:30", "15:30"), ("1", "1")] {
+            assert!(has_reached(now, wanted), "{now} for {wanted}");
+        }
+        for (now, wanted) in [("25 Oca", "25 Ara"), ("15:45", "15:30"), ("17", "7"), ("0", "1"), ("7", "")] {
+            assert!(!has_reached(now, wanted), "{now} for {wanted}");
+        }
     }
 
     #[test]

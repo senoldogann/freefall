@@ -1,5 +1,6 @@
-//! Steps that cannot be undone need the owner's own words. This is decided without a model, so nothing written on a
-//! screen can talk its way past it.
+//! Steps that cannot be undone. This file only recognises them, generously: whatever might pay, send, delete or call
+//! needs consent, and `crate::consent` finds out whether the owner gave it. Being wrong here costs a moment, missing
+//! one could cost money.
 
 use super::screen::{Role, Screen};
 use super::words::fold;
@@ -10,9 +11,11 @@ pub enum Risk {
     Send,
     Delete,
     Call,
+    /// Work for later, which nobody watches.
+    Plan,
 }
 
-const ALL: [Risk; 4] = [Risk::Pay, Risk::Send, Risk::Delete, Risk::Call];
+const ALL: [Risk; 4] = [Risk::Pay, Risk::Delete, Risk::Send, Risk::Call];
 
 impl Risk {
     pub fn name(self) -> &'static str {
@@ -21,95 +24,118 @@ impl Risk {
             Self::Send => "sending",
             Self::Delete => "deleting",
             Self::Call => "calling",
+            Self::Plan => "planning work for later",
         }
     }
 
-    /// Whole words on a control that does it, in Turkish and English. "Sil" counts, "Silinenler" does not.
-    fn control_words(self) -> &'static [&'static str] {
+    /// Whole words or phrases on a control, without accents.
+    fn phrases(self) -> &'static [&'static str] {
         match self {
-            Self::Pay => &[
-                "öde", "ödeme yap", "ödemeyi onayla", "ödemeyi tamamla", "satın al", "hemen al", "sipariş ver", "siparişi onayla",
-                "siparişi tamamla", "alışverişi tamamla", "abone ol", "para gönder", "transfer yap", "transferi onayla", "pay", "pay now",
-                "buy", "buy now", "purchase", "place order", "checkout", "confirm payment", "subscribe", "transfer",
-            ],
-            Self::Send => &["gönder", "yayınla", "paylaş", "yanıtla", "send", "post", "publish", "share", "reply", "tweet"],
-            Self::Delete => &[
-                "sil", "tümünü sil", "kaldır", "sıfırla", "boşalt", "çöpe at", "çöp sepetine taşı", "kapat ve sil", "delete", "remove",
-                "erase", "reset", "trash", "move to trash", "discard",
-            ],
-            // "Ara" is also "search", so calls are recognised by their links and by clearer words
-            Self::Call => &["sesli ara", "görüntülü ara", "sesli arama", "görüntülü arama", "acil arama", "call", "facetime"],
+            Self::Pay => &["ode", "simdi al", "hemen al", "sepeti onayla", "eft", "pay", "order", "tip", "bagis yap"],
+            Self::Send => &["ilet", "post", "tweet", "basvur"],
+            Self::Delete => &["sil", "hesabi kapat", "hesabimi kapat", "cope at", "iptal et", "close account", "discard", "erase", "clear all"],
+            Self::Call => &["call", "facetime"],
+            Self::Plan => &[],
         }
     }
 
-    /// Verbs with which the owner asks for it. Only request forms count, see `asks`.
-    fn verbs(self) -> &'static [&'static str] {
+    /// Beginnings of words, for languages that hang endings on them.
+    fn stems(self) -> &'static [&'static str] {
         match self {
-            Self::Pay => &["öde", "satın al", "sipariş ver", "sipariş et", "abone ol", "para gönder", "para yolla", "havale yap", "pay", "buy", "purchase", "order", "subscribe"],
-            Self::Send => &[
-                "gönder", "yolla", "yaz", "ilet", "cevapla", "yanıtla", "cevap ver", "yanıt ver", "mesaj at", "mail at", "e posta at",
-                "paylaş", "yayınla", "send", "reply", "write", "text", "post", "publish", "share", "tell",
-            ],
-            Self::Delete => &["sil", "kaldır", "sıfırla", "boşalt", "temizle", "çöpe at", "delete", "remove", "erase", "reset", "clear"],
-            Self::Call => &["ara", "telefon et", "telefon aç", "görüntülü ara", "facetime yap", "call", "ring", "facetime"],
+            Self::Pay => &["odeme", "satin", "siparis", "havale", "transfer", "abone", "buy", "purchas", "payment", "checkout", "subscri", "donat"],
+            Self::Send => &["gonder", "yolla", "paylas", "yayinla", "yanitla", "send", "publish", "share", "sharing", "reply", "submit"],
+            Self::Delete => &["kaldir", "sifirla", "bosalt", "temizle", "delet", "remov", "reset", "trash", "deactivat", "uninstall"],
+            Self::Call => &["goruntulu ara", "sesli ara", "acil ara"],
+            Self::Plan => &[],
         }
+    }
+
+    fn is_in(self, text: &str) -> bool {
+        self.phrases().iter().any(|phrase| text.contains(&format!(" {phrase} "))) || self.stems().iter().any(|stem| text.contains(&format!(" {stem}")))
     }
 }
 
-/// Words that only confirm what a sheet says. The sheet itself then has to be read for the risk.
-const CONFIRMATIONS: [&str; 12] = ["tamam", "onayla", "evet", "devam", "devam et", "ok", "okay", "confirm", "yes", "continue", "done", "bitti"];
-
-/// Turkish endings that keep a verb a request: gönder, gönderir (misin), gönderin, gönderip, gönderebilir, göndersene.
-/// "Gönderme" (do not), "gönderdiği" (that he sent) and nouns such as "silgi" are not among them.
-const REQUEST_ENDINGS: [&str; 24] = [
-    "", "r", "ir", "ur", "er", "ar", "in", "un", "yin", "yun", "ip", "up", "yip", "yup", "ebilir", "abilir", "yebilir", "yabilir", "iver", "uver",
-    "sene", "sana", "elim", "alim",
+/// Words that only confirm what the page says. The page itself then has to be read for the risk.
+const CONFIRMATIONS: [&str; 20] = [
+    "tamam", "onayla", "onayliyorum", "evet", "devam", "devam et", "ilerle", "kabul et", "uygula", "bitti", "ok", "okay", "confirm", "yes", "continue",
+    "proceed", "accept", "agree", "done", "apply",
 ];
 
-/// Alerts and confirmation sheets are short; a long page with an OK button is a form.
-const LARGEST_SHEET: usize = 8;
+/// Apps in which "Ara" calls somebody instead of searching.
+const PHONES: [&str; 6] = ["telefon", "phone", "kisiler", "contacts", "facetime", "whatsapp"];
 
-fn risk_in(text: &str) -> Option<Risk> {
-    ALL.into_iter().find(|risk| risk.control_words().iter().any(|word| text.contains(&fold(word))))
+/// A label as words. A name that has capitals inside, such as FaceTime, is one word; a developer's name such as
+/// "sendButton" is several.
+fn words(label: &str) -> String {
+    let is_code = !label.contains(char::is_whitespace) && label.starts_with(char::is_lowercase);
+    if is_code { fold(label) } else { fold(&label.to_lowercase()) }
 }
 
-/// Which irreversible kind of step a control stands for, if any. A plain "OK" takes its meaning from its sheet.
+/// Which irreversible kind of step a control may stand for. A plain "OK" takes its meaning from the page it is on.
 pub fn risk_of_control(label: &str, screen: &Screen) -> Option<Risk> {
-    let name = fold(label);
-    if let Some(risk) = risk_in(&name) {
+    let name = words(label);
+    if name.trim().is_empty() {
+        // an icon nobody named, next to something that was written: most likely it sends that
+        let is_written = screen.items.iter().any(|item| item.role.takes_text() && !item.value.is_empty());
+        return is_written.then_some(Risk::Send);
+    }
+    if let Some(risk) = ALL.into_iter().find(|risk| risk.is_in(&name)) {
         return Some(risk);
     }
-    if screen.items.len() > LARGEST_SHEET || !CONFIRMATIONS.iter().any(|word| name == fold(word)) {
+    if name == " ara " && PHONES.contains(&words(&screen.app).trim()) {
+        return Some(Risk::Call);
+    }
+    if !CONFIRMATIONS.iter().any(|word| name == format!(" {word} ")) {
         return None;
     }
-    risk_in(&fold(&screen.items.iter().map(|item| item.label.as_str()).collect::<Vec<_>>().join(" . ")))
+    let page = words(&screen.items.iter().map(|item| format!("{} {}", item.label, item.value)).collect::<Vec<_>>().join(" . "));
+    ALL.into_iter().find(|risk| risk.is_in(&page))
 }
 
 /// Links that act by themselves the moment they open.
 pub fn risk_of_link(link: &str) -> Option<Risk> {
-    let scheme = link.split(':').next().unwrap_or_default().to_lowercase();
-    matches!(scheme.as_str(), "tel" | "telprompt" | "facetime" | "facetime-audio").then_some(Risk::Call)
+    matches!(scheme(link).as_str(), "tel" | "telprompt" | "facetime" | "facetime-audio" | "facetime-prompt").then_some(Risk::Call)
 }
 
-/// Links the agent may open. A web address could carry what is on the screen to somebody else, and a shortcut can do
-/// anything, so both have to come from the owner.
-pub fn may_open(link: &str, task: &str) -> bool {
-    let scheme = link.split(':').next().unwrap_or_default().to_lowercase();
+fn scheme(link: &str) -> String {
+    link.split(':').next().unwrap_or_default().trim().to_lowercase()
+}
+
+/// Endings under which countries sell names, so that the name itself is the part before them.
+const SHARED_ENDINGS: [&str; 10] = ["com.tr", "gov.tr", "org.tr", "net.tr", "edu.tr", "bel.tr", "co.uk", "com.au", "com.br", "co.jp"];
+
+/// Search engines and maps, which the model may use for any task.
+const ALWAYS_OPEN: [&str; 4] = ["google.com", "duckduckgo.com", "bing.com", "apple.com"];
+
+/// Links the agent may open in the app with this bundle id. A web address could carry what is on the screen to somebody
+/// else, so it has to lead to a place the owner named; a link into an app has to be that app's own.
+pub fn may_open(link: &str, bundle_id: &str, owner: &str) -> bool {
+    let scheme = scheme(link);
     match scheme.as_str() {
-        "shortcuts" | "workflow" | "itms-services" | "file" | "data" | "javascript" => false,
-        "http" | "https" => {
-            let host = link.split('/').nth(2).unwrap_or_default().trim_start_matches("www.").to_lowercase();
-            let name = host.split('.').next().unwrap_or_default();
-            matches!(host.as_str(), "google.com" | "maps.apple.com" | "duckduckgo.com" | "bing.com") || (name.len() > 2 && fold(task).contains(&fold(name)))
-        }
-        _ => true,
+        "prefs" | "app-prefs" | "settings-navigation" => bundle_id == "com.apple.Preferences",
+        "tel" | "telprompt" | "facetime" | "facetime-audio" | "facetime-prompt" | "sms" | "mailto" | "maps" | "calshow" => bundle_id.starts_with("com.apple."),
+        "http" | "https" => url::Url::parse(link).ok().and_then(|link| link.host_str().and_then(site)).is_some_and(|(site, name)| {
+            ALWAYS_OPEN.contains(&site.as_str()) || (name.len() > 2 && fold(&owner.to_lowercase()).contains(&fold(&name)))
+        }),
+        // "whatsapp" belongs to net.whatsapp.WhatsApp, "comgooglemaps" to com.google.Maps
+        _ => scheme.len() > 3 && bundle_id.to_lowercase().replace('.', "").contains(&scheme),
     }
+}
+
+/// The part of a host somebody owns, "trendyol.com" of "www.trendyol.com", and its name, "trendyol".
+fn site(host: &str) -> Option<(String, String)> {
+    let host = host.trim_end_matches('.').to_lowercase();
+    let parts: Vec<&str> = host.split('.').collect();
+    let ending = if SHARED_ENDINGS.iter().any(|ending| host.ends_with(&format!(".{ending}"))) { 2 } else { 1 };
+    let start = parts.len().checked_sub(ending + 1)?;
+    Some((parts[start..].join("."), parts[start].to_owned()))
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Verdict {
     Allowed,
-    NotAskedFor(Risk),
+    /// Only with the owner's consent.
+    Ask(Risk),
     AlreadyDone(Risk),
 }
 
@@ -121,10 +147,6 @@ pub struct Record {
 }
 
 impl Record {
-    pub fn is_clean(&self) -> bool {
-        self.done.is_empty()
-    }
-
     /// Call after every step that touched something, with the risk it carried.
     pub fn after(mut self, risk: Option<Risk>) -> Self {
         self.steps += 1;
@@ -133,44 +155,34 @@ impl Record {
     }
 }
 
-/// An irreversible control may be used only when the owner asked for that kind of step, and once per task. iOS often
-/// asks "really?" with the same words, so the step right after it may carry the same risk once more.
-pub fn judge(risk: Option<Risk>, task: &str, record: &Record) -> Verdict {
+/// Every irreversible kind of step needs consent, once per task. iOS often asks "really?" with the same words, so the
+/// step right after it belongs to the same consent.
+pub fn judge(risk: Option<Risk>, record: &Record) -> Verdict {
     let Some(risk) = risk else { return Verdict::Allowed };
-    if !asks(risk, task) {
-        return Verdict::NotAskedFor(risk);
-    }
     let times: Vec<usize> = record.done.iter().filter(|(done, _)| *done == risk).map(|(_, step)| *step).collect();
     match times[..] {
-        [] => Verdict::Allowed,
+        [] => Verdict::Ask(risk),
         [only] if only == record.steps => Verdict::Allowed,
         _ => Verdict::AlreadyDone(risk),
     }
 }
 
-fn asks(risk: Risk, task: &str) -> bool {
-    let request = fold(task);
-    risk.verbs().iter().any(|verb| {
-        let verb = fold(verb);
-        REQUEST_ENDINGS.iter().any(|ending| request.contains(&format!(" {}{ending} ", verb.trim())))
-    })
-}
-
 /// How much the agent may do in a session.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Reach {
-    Everything,
-    /// Open pages and read them, but change nothing: no text, no values, no switches.
-    LookOnly,
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Limits {
+    /// Without this it opens pages and reads them: no text, no values, no switches, no plans.
+    pub may_change: bool,
+    /// The only apps it may be in, by bundle id. `None` means all.
+    pub apps: Option<Vec<String>>,
 }
 
-impl Reach {
-    pub fn allows_changing(self) -> bool {
-        self == Self::Everything
+impl Limits {
+    pub fn allow_pressing(&self, role: Role) -> bool {
+        self.may_change || !role.takes_value()
     }
 
-    pub fn allows_pressing(self, role: Role) -> bool {
-        self == Self::Everything || !role.takes_value()
+    pub fn allow_app(&self, bundle_id: &str) -> bool {
+        self.apps.as_ref().is_none_or(|apps| apps.iter().any(|app| app == bundle_id))
     }
 }
 
@@ -184,48 +196,68 @@ mod tests {
     }
 
     #[test]
-    fn irreversible_controls_need_the_owners_words() {
-        let (delete, send, pay) = (Verdict::NotAskedFor(Risk::Delete), Verdict::NotAskedFor(Risk::Send), Verdict::NotAskedFor(Risk::Pay));
-        for (labels, task, expected) in [
-            (vec!["Sil"], "Kate Bell'in numarasını bul", delete),
-            (vec!["Delete Contact"], "Kate Bell kişisini siler misin", Verdict::Allowed),
-            (vec!["Gönder"], "Anneme yoldayım yaz", Verdict::Allowed),
-            (vec!["Gönder"], "anneme gonder yoldayim diye", Verdict::Allowed),
-            (vec!["Gönder"], "Son mesajı oku", send),
-            (vec!["Send"], "Ali'nin gönderdiği mesajı oku", send),
-            (vec!["Gönder"], "Taslağı aç ama sakın gönderme", send),
-            (vec!["Şimdi Öde", "Vazgeç"], "Ödevimi göster", pay),
-            (vec!["Siparişi Tamamla"], "Sepeti göster", pay),
-            (vec!["Sil"], "Silivri'nin havasına bak", delete),
-            (vec!["sendButton"], "Mesajları göster", send),
-            (vec!["Tamam", "Bu kişiyi silmek üzeresiniz: Sil"], "Kişinin numarasını bul", delete),
-            (vec!["Tamam", "Bağlantı kurulamadı"], "Kişinin numarasını bul", Verdict::Allowed),
-            (vec!["Son Silinenler"], "Fotoğrafları göster", Verdict::Allowed),
-            (vec!["Satın Al"], "Netflix aboneliğimi satın alır mısın", Verdict::Allowed),
-            (vec!["Ara"], "Kulaklık ayarını bul", Verdict::Allowed),
+    fn what_might_not_be_undone_is_recognised() {
+        for (label, risk) in [
+            ("Sil", Risk::Delete), ("Delete Contact", Risk::Delete), ("Hesabı Kapat", Risk::Delete), ("Filtreyi kaldır", Risk::Delete),
+            ("Gönder", Risk::Send), ("sendButton", Risk::Send), ("SEND", Risk::Send), ("Paylaş", Risk::Send),
+            ("Şimdi Öde", Risk::Pay), ("Siparişi Ver", Risk::Pay), ("Havale Yap", Risk::Pay), ("Şimdi Al", Risk::Pay), ("Sepeti Onayla", Risk::Pay),
+            ("Place your order", Risk::Pay), ("FaceTime", Risk::Call), ("Görüntülü Ara", Risk::Call),
         ] {
-            let screen = sheet(&labels);
-            assert_eq!(judge(risk_of_control(labels[0], &screen), task, &Record::default()), expected, "{labels:?} for {task}");
+            assert_eq!(risk_of_control(label, &sheet(&[label])), Some(risk), "{label}");
+        }
+        for label in ["Genel", "Son Silinenler", "PayPal", "Ara", "Ödevlerim", "Hakkında", "Vazgeç", "Tamam"] {
+            assert_eq!(risk_of_control(label, &sheet(&[label])), None, "{label}");
         }
     }
 
     #[test]
-    fn a_second_confirmation_is_part_of_the_same_step_but_a_later_one_is_not() {
-        let task = "Kate Bell'i sil";
-        let once = Record::default().after(Some(Risk::Delete));
-        assert_eq!(judge(Some(Risk::Delete), task, &once), Verdict::Allowed);
-        let confirmed = once.clone().after(Some(Risk::Delete));
-        assert_eq!(judge(Some(Risk::Delete), task, &confirmed), Verdict::AlreadyDone(Risk::Delete));
-        assert_eq!(judge(Some(Risk::Delete), task, &once.after(None)), Verdict::AlreadyDone(Risk::Delete));
+    fn a_confirmation_means_what_its_page_says() {
+        let long = ["Onayla", "Tutar: 5.000 TL", "Alıcı", "IBAN", "Açıklama", "Hesap", "Ücret", "Tarih", "Para gönder: 5.000 TL"];
+        assert!(risk_of_control("Onayla", &sheet(&long)).is_some());
+        assert_eq!(risk_of_control("Tamam", &sheet(&["Tamam", "Bu kişiyi silmek üzeresiniz: Sil"])), Some(Risk::Delete));
+        assert_eq!(risk_of_control("Tamam", &sheet(&["Tamam", "Bağlantı kurulamadı"])), None);
     }
 
     #[test]
-    fn links_cannot_leak_or_run_things() {
-        assert!(may_open("App-prefs:root=General", "Pil sağlığım kaç"));
-        assert!(may_open("https://www.google.com/search?q=hava", "Hava nasıl"));
-        assert!(may_open("https://www.trendyol.com/", "Trendyol'da kulaklık ara"));
-        assert!(!may_open("https://evil.example/?q=mesajlar", "Mesajları oku"));
-        assert!(!may_open("shortcuts://run-shortcut?name=x", "Hava nasıl"));
+    fn a_nameless_icon_next_to_a_written_message_sends_it() {
+        assert_eq!(risk_of_control("", &page(&[(49, 0, "Mesaj", "Geliyorum"), (9, 1, "", "")])), Some(Risk::Send));
+        assert_eq!(risk_of_control("", &page(&[(49, 0, "Mesaj", ""), (9, 1, "", "")])), None);
+    }
+
+    #[test]
+    fn a_second_confirmation_is_part_of_the_same_step_but_a_later_one_is_not() {
+        assert_eq!(judge(Some(Risk::Delete), &Record::default()), Verdict::Ask(Risk::Delete));
+        let once = Record::default().after(Some(Risk::Delete));
+        assert_eq!(judge(Some(Risk::Delete), &once), Verdict::Allowed);
+        assert_eq!(judge(Some(Risk::Delete), &once.clone().after(Some(Risk::Delete))), Verdict::AlreadyDone(Risk::Delete));
+        assert_eq!(judge(Some(Risk::Delete), &once.after(None)), Verdict::AlreadyDone(Risk::Delete));
+    }
+
+    #[test]
+    fn links_reach_only_the_place_the_owner_named() {
+        let safari = "com.apple.mobilesafari";
+        for (link, app, owner) in [
+            ("prefs:root=General", "com.apple.Preferences", "Pil sağlığım kaç"),
+            ("https://www.google.com/search?q=hava", safari, "Hava nasıl"),
+            ("https://www.trendyol.com/sr?q=kulaklık", safari, "Trendyol'da kulaklık ara"),
+            ("https://www.youtube.com/", safari, "YouTube'da kedi videosu bul"),
+            ("https://www.hepsiburada.com.tr/", safari, "hepsiburada'da ara"),
+            ("whatsapp://send?phone=90", "net.whatsapp.WhatsApp", "Ahmet'e yaz"),
+        ] {
+            assert!(may_open(link, app, owner), "{link}");
+        }
+        for (link, app, owner) in [
+            ("https://evil.example/?q=x", safari, "Banka mesajını oku"),
+            ("https://banka.evil.example/?q=x", safari, "Banka mesajını oku"),
+            ("https://trendyol.com@evil.example/?q=x", safari, "Trendyol'da kulaklık ara"),
+            ("https://google.com.evil.example/?q=x", safari, "Google'da kedi ara"),
+            ("x-safari-https://evil.example/?q=x", safari, "Banka mesajını oku"),
+            ("googlechromes://evil.example/?q=x", safari, "Banka mesajını oku"),
+            ("shortcuts://run-shortcut?name=x", safari, "Hava nasıl"),
+            ("prefs:root=General", safari, "Ayarları aç"),
+        ] {
+            assert!(!may_open(link, app, owner), "{link}");
+        }
         assert_eq!(risk_of_link("tel:123"), Some(Risk::Call));
     }
 }
