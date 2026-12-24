@@ -31,7 +31,7 @@ async fn habits_are_what_a_person_would_learn() {
     for part in CASES.chunks(4) {
         let ask = |case: &'static Case| async move {
             let way: Vec<String> = case.way.iter().map(|line| (*line).to_owned()).collect();
-            (case, learn(&Finished { said: case.said, way: &way, result: case.result, page: "app \"X\"\n1 title \"X\"" }).await)
+            (case, learn(&Finished { said: case.said, way: &way, result: case.result, page: "app \"X\"\n1 title \"X\"", names: &[] }).await)
         };
         for (case, learned) in futures_util::future::join_all(part.iter().map(ask)).await {
             let learned = learned.expect("the teacher answers");

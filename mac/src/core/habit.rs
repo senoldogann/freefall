@@ -2,10 +2,12 @@
 //!
 //! A habit is what the owner says with a star for each part that changes, "App Store'da * sayfasını aç", and the lines
 //! to carry out, where `*1` stands for what the first star was. Its steps pass the same rules as any other step.
+//! Somebody the owner calls "annem" is looked up under the name the phone has for her.
 
 use jiff::civil::DateTime;
 use serde::{Deserialize, Serialize};
 
+use super::fact::{self, Name, Traces};
 use super::links;
 use super::words::fold;
 
@@ -111,6 +113,8 @@ struct Star {
     text: String,
     /// "Ali'nin önerdiği oyun" is a part of a sentence and nothing one could look up under that name.
     is_name: bool,
+    /// The pattern says what happens to it, as in "*'ye yaz". Without that it is a title or something to search for.
+    has_case: bool,
 }
 
 /// What the stars of `pattern` stand for in `said`, if it is the same request.
@@ -130,7 +134,7 @@ fn matches(pattern: &[Word], said: &[Word]) -> Option<Vec<Star>> {
             }
             let mut stars = matches(rest, left)?;
             let text = before.iter().map(|word| word.whole.as_str()).chain([end.as_str()]).collect::<Vec<_>>().join(" ");
-            stars.insert(0, Star { text, is_name: length <= LONGEST_NAME && before.iter().all(|word| word.case.is_none()) });
+            stars.insert(0, Star { text, is_name: length <= LONGEST_NAME && before.iter().all(|word| word.case.is_none()), has_case: first.case.is_some() });
             Some(stars)
         })
     };
@@ -173,15 +177,35 @@ fn fill(line: &str, stars: &[Star]) -> String {
     start + &in_link(link.to_owned())
 }
 
-/// The pattern that fits what the owner said, and its lines with his words in them.
-pub fn recall(habits: &[Habit], said: &str) -> Option<(String, Vec<String>)> {
+/// Whoever wants something played means a song of that name and not his mother.
+const WORKS: [&str; 6] = ["cal", "oynat", "izle", "dinle", "indir", "yukle"];
+
+/// The stars as the phone calls them, where a line looks for them and does not only say or write them.
+fn on_the_phone(pattern: &[Word], lines: &[String], stars: &[Star], names: &[Name]) -> Vec<Star> {
+    let is_work = pattern.iter().any(|word| WORKS.contains(&word.plain.as_str()));
+    let is_looked_up = |index: usize| lines.iter().any(|line| line.contains(&format!("*{}", index + 1)) && !is_text(line));
+    let renamed = |(index, star): (usize, &Star)| match fact::meant(names, &star.text) {
+        Some(means) if star.has_case && !is_work && is_looked_up(index) => Star { text: means.to_owned(), ..star.clone() },
+        _ => star.clone(),
+    };
+    stars.iter().enumerate().map(renamed).collect()
+}
+
+/// Text for somebody says what the owner said; only a name on its own is typed to look it up.
+fn is_dictated(line: &str) -> bool {
+    line.starts_with("type ") && !line.rsplit('"').nth(1).is_some_and(|text| text.strip_prefix('*').is_some_and(|number| number.chars().all(|c| c.is_ascii_digit())))
+}
+
+/// The pattern that fits what the owner said, and its lines with his words in them. `names` are those he uses for
+/// somebody or something that is called otherwise on the phone.
+pub fn recall(habits: &[Habit], said: &str, names: &[Name]) -> Option<(String, Vec<String>)> {
     let said = words(said);
     let fits = habits.iter().filter_map(|habit| {
         let pattern = words(&habit.pattern);
-        matches(&pattern, &said).filter(|stars| makes_sense(&habit.lines, stars)).map(|stars| (weight(&pattern), habit, stars))
+        matches(&pattern, &said).filter(|stars| makes_sense(&habit.lines, stars)).map(|stars| (weight(&pattern), habit, on_the_phone(&pattern, &habit.lines, &stars, names), stars))
     });
-    let (_, habit, stars) = fits.max_by_key(|(weight, habit, _)| (*weight, habit.last))?;
-    Some((habit.pattern.clone(), habit.lines.iter().map(|line| fill(line, &stars)).collect()))
+    let (_, habit, known, stars) = fits.max_by_key(|(weight, habit, ..)| (*weight, habit.last))?;
+    Some((habit.pattern.clone(), habit.lines.iter().map(|line| fill(line, if is_dictated(line) { &stars } else { &known })).collect()))
 }
 
 /// The app somebody wants open if he says nothing else: "Spotify'ı aç", "Spotify uygulamasını aç".
@@ -219,6 +243,17 @@ pub fn forgotten(habits: &[Habit], pattern: &str) -> Vec<Habit> {
     habits.iter().filter(|habit| habit.pattern != pattern).cloned().collect()
 }
 
+/// The habits that know nothing of what is gone. One that goes to Spotify for "müzik aç" has that from a fact; one for
+/// "Spotify'da * çal" has it from the owner's own words.
+pub fn untouched(habits: &[Habit], traces: &Traces) -> Vec<Habit> {
+    let does = |habit: &Habit, word: &str| habit.lines.iter().any(|line| fact::says(&links::readable(line), word));
+    let knows = |habit: &Habit| {
+        traces.names.iter().any(|name| fact::says(&habit.pattern, name) || does(habit, name))
+            || traces.things.iter().any(|thing| !fact::says(&habit.pattern, thing) && does(habit, thing))
+    };
+    habits.iter().filter(|habit| !knows(habit)).cloned().collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -239,7 +274,7 @@ mod tests {
 
     #[test]
     fn the_same_request_is_known_with_other_names_in_it() {
-        let first = |said: &str| recall(&book(), said).map(|(_, lines)| lines[0].clone());
+        let first = |said: &str| recall(&book(), said, &[]).map(|(_, lines)| lines[0].clone());
         assert_eq!(first("app store'da Duolingo sayfasını aç").as_deref(), Some("find \"App Store\" \"Duolingo\""));
         assert_eq!(first("Lütfen App Store'da Google Haritalar sayfasını aç.").as_deref(), Some("find \"App Store\" \"Google Haritalar\""));
         assert_eq!(first("ekran kaç dakikada kilitleniyor?").as_deref(), Some("open \"Ayarlar\" at \"prefs:root=DISPLAY\""));
@@ -247,7 +282,7 @@ mod tests {
         assert_eq!(first("YouTube'u aç").as_deref(), Some("open \"YouTube\""));
         assert_eq!(first("Trendyol'u aç").as_deref(), Some("open \"Trendyol\""));
         // the pattern that knows more of the words is meant
-        assert_eq!(recall(&book(), "Spotify'ı aç").map(|(_, lines)| lines.len()), Some(2));
+        assert_eq!(recall(&book(), "Spotify'ı aç", &[]).map(|(_, lines)| lines.len()), Some(2));
     }
 
     #[test]
@@ -260,14 +295,14 @@ mod tests {
 
     #[test]
     fn two_stars_are_kept_apart_by_their_endings() {
-        let lines = recall(&book(), "WhatsApp'tan Ali'ye geç kalacağım yaz").map(|(_, lines)| lines).unwrap_or_default();
+        let lines = recall(&book(), "WhatsApp'tan Ali'ye geç kalacağım yaz", &[]).map(|(_, lines)| lines).unwrap_or_default();
         assert_eq!(lines, ["find \"WhatsApp\" \"Ali\"", "tap \"Ali\"", "type \"Mesaj\" \"geç kalacağım\"", "tap \"Gönder\""]);
-        let lines = recall(&book(), "WhatsApp'tan Ayşe Teyze'ye \"tamam\" yaz").map(|(_, lines)| lines).unwrap_or_default();
+        let lines = recall(&book(), "WhatsApp'tan Ayşe Teyze'ye \"tamam\" yaz", &[]).map(|(_, lines)| lines).unwrap_or_default();
         assert_eq!(lines[0], "find \"WhatsApp\" \"Ayşe Teyze\"");
         // endings inside a message belong to it, endings inside a name mean that it is none
-        let lines = recall(&book(), "WhatsApp'tan Ali'ye Ayşe'yi aradım birazdan Ankara'dan çıkıyoruz yaz").map(|(_, lines)| lines).unwrap_or_default();
+        let lines = recall(&book(), "WhatsApp'tan Ali'ye Ayşe'yi aradım birazdan Ankara'dan çıkıyoruz yaz", &[]).map(|(_, lines)| lines).unwrap_or_default();
         assert_eq!(lines[2], "type \"Mesaj\" \"Ayşe'yi aradım birazdan Ankara'dan çıkıyoruz\"");
-        assert_eq!(recall(&book(), "App Store'da Ali'nin önerdiği oyunun sayfasını aç"), None);
+        assert_eq!(recall(&book(), "App Store'da Ali'nin önerdiği oyunun sayfasını aç", &[]), None);
     }
 
     #[test]
@@ -287,11 +322,11 @@ mod tests {
             assert_eq!(without(word, &case).as_deref(), Some(bare), "{word}");
         }
         let book = [habit("Haritalar'da *'yi göster", &["find \"Harita\" \"*1\""])];
-        let line = |said: &str| recall(&book, said).map(|(_, lines)| lines[0].clone());
+        let line = |said: &str| recall(&book, said, &[]).map(|(_, lines)| lines[0].clone());
         assert_eq!(line("Haritalar'da Helsinki havalimanını göster").as_deref(), Some("find \"Harita\" \"Helsinki havalimanı\""));
         assert_eq!(line("Haritalar'da Kız Kulesi'ni göster").as_deref(), Some("find \"Harita\" \"Kız Kulesi\""));
         let link = [habit("Haritalar'da *'yi göster", &["open \"Harita\" at \"maps://?q=*1\""])];
-        assert_eq!(recall(&link, "Haritalar'da Kız Kulesi'ni göster").map(|(_, lines)| lines[0].clone()).as_deref(), Some("open \"Harita\" at \"maps://?q=K%C4%B1z%20Kulesi\""));
+        assert_eq!(recall(&link, "Haritalar'da Kız Kulesi'ni göster", &[]).map(|(_, lines)| lines[0].clone()).as_deref(), Some("open \"Harita\" at \"maps://?q=K%C4%B1z%20Kulesi\""));
         assert_eq!(line("Haritalar'da en yakın eczaneyi göster").as_deref(), Some("find \"Harita\" \"en yakın eczane\""));
     }
 
@@ -306,14 +341,50 @@ mod tests {
             "App Store'da Duolingo yok Spotify sayfasını aç",
             "",
         ] {
-            assert_eq!(recall(&book(), said), None, "{said}");
+            assert_eq!(recall(&book(), said, &[]), None, "{said}");
         }
     }
 
     #[test]
     fn what_the_owner_says_cannot_end_a_line_early() {
-        let lines = recall(&[habit("* ara", &["find \"Safari\" \"*1\""])], "a\"b\\ ara").map(|(_, lines)| lines).unwrap_or_default();
+        let lines = recall(&[habit("* ara", &["find \"Safari\" \"*1\""])], "a\"b\\ ara", &[]).map(|(_, lines)| lines).unwrap_or_default();
         assert_eq!(lines, ["find \"Safari\" \"a\\\"b\\\\\""]);
+    }
+
+    #[test]
+    fn somebody_is_looked_up_under_the_name_the_phone_has() {
+        let names = [("annem", "Fatma Hanım"), ("Ahmet", "Ahmet Kaya")].map(|(said, means)| Name { said: said.into(), means: means.into() });
+        let mut book = book();
+        book.push(habit("Spotify'da *'yi çal", &["find \"Spotify\" \"*1\"", "tap \"Oynat\""]));
+        book.push(habit("YouTube'da * ara", &["find \"YouTube\" \"*1\""]));
+        book.push(habit("Telefon'dan *'yi ara", &["type \"Ara\" \"*1\"", "tap \"*1\"", "done \"*1 aranıyor.\""]));
+        let lines = |said: &str| recall(&book, said, &names).map(|(_, lines)| lines).unwrap_or_default();
+        let written = lines("WhatsApp'tan anneme annem gibi oldum yaz");
+        assert_eq!(written, ["find \"WhatsApp\" \"Fatma Hanım\"", "tap \"Fatma Hanım\"", "type \"Mesaj\" \"annem gibi oldum\"", "tap \"Gönder\""]);
+        assert_eq!(lines("WhatsApp'tan Ahmet'e geliyorum yaz")[1], "tap \"Ahmet Kaya\"");
+        assert_eq!(lines("WhatsApp'tan Ahmet Usta'ya geliyorum yaz")[1], "tap \"Ahmet Usta\"");
+        assert_eq!(lines("Telefon'dan annemi ara"), ["type \"Ara\" \"Fatma Hanım\"", "tap \"Fatma Hanım\"", "done \"Fatma Hanım aranıyor.\""]);
+        // a song and something to search for are what they are called
+        assert_eq!(lines("Spotify'da Annem'i çal")[0], "find \"Spotify\" \"Annem\"");
+        assert_eq!(lines("YouTube'da annem ara")[0], "find \"YouTube\" \"annem\"");
+    }
+
+    #[test]
+    fn habits_go_with_what_they_were_made_of() {
+        let traces = |names: &[&str], things: &[&str]| Traces { names: names.iter().map(|name| (*name).to_owned()).collect(), things: things.iter().map(|thing| (*thing).to_owned()).collect() };
+        let habits = [
+            habit("WhatsApp'tan *'ye * yaz", &["find \"WhatsApp\" \"*1\""]),
+            habit("WhatsApp'tan anneme * yaz", &["find \"WhatsApp\" \"Fatma Hanım\""]),
+            habit("Eve yol tarifi ver", &["open \"Harita\" at \"maps://?daddr=Kempele%20Oulu\""]),
+            habit("Müzik aç", &["open \"Spotify\"", "tap \"Oynat\""]),
+            habit("Spotify'da * çal", &["find \"Spotify\" \"*1\""]),
+        ];
+        let left = |traces: &Traces| untouched(&habits, traces).into_iter().map(|habit| habit.pattern).collect::<Vec<_>>();
+        assert_eq!(left(&traces(&["annem", "Fatma Hanım"], &[])), ["WhatsApp'tan *'ye * yaz", "Eve yol tarifi ver", "Müzik aç", "Spotify'da * çal"]);
+        assert_eq!(left(&traces(&["ev", "Kempele"], &[])).len(), 4);
+        // he names Spotify himself in the last one
+        assert_eq!(left(&traces(&[], &["Spotify"])), ["WhatsApp'tan *'ye * yaz", "WhatsApp'tan anneme * yaz", "Eve yol tarifi ver", "Spotify'da * çal"]);
+        assert_eq!(left(&Traces::default()).len(), habits.len());
     }
 
     #[test]

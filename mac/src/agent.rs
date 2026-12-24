@@ -74,6 +74,8 @@ pub struct Task<'a> {
     /// What the owner said. Only this decides about steps that cannot be undone.
     pub words: &'a str,
     pub plans: &'a mut Plans,
+    /// What is remembered about the owner and fits this.
+    pub facts: Vec<String>,
     /// It goes on from what this conversation was about.
     pub is_following: bool,
     /// What worked for such a request before. The model is asked only from where this ends or does not fit.
@@ -222,9 +224,9 @@ pub async fn read(phone: &Phone, owner: &str) -> Result<Screen, AxError> {
 }
 
 /// What the model is told first.
-pub fn first_message(request: &str, is_following: bool, catalog: &Catalog, plans: &Plans, screen: &Screen) -> String {
+pub fn first_message(request: &str, is_following: bool, catalog: &Catalog, plans: &Plans, facts: &[String], screen: &Screen) -> String {
     let (shown, now) = (screen::render(screen), now().strftime("%A %Y-%m-%d %H:%M").to_string());
-    let around = prompt::Surroundings { now: &now, plans: plans.all(), screen: &shown };
+    let around = prompt::Surroundings { now: &now, plans: plans.all(), facts, screen: &shown };
     if is_following { prompt::following(request, &around) } else { prompt::opening(request, "Turkish", &catalog.names(), &catalog.links(), &around) }
 }
 
@@ -269,7 +271,7 @@ impl<'a> Agent<'a> {
             self.rest().await?;
             before = format!("\nThese lines were carried out already:\n{}", walk.results.join("\n"));
         }
-        let mut message = (!is_asked || has_habit).then(|| first_message(self.task.request, self.task.is_following, self.catalog, self.task.plans, &self.now) + &before);
+        let mut message = (!is_asked || has_habit).then(|| first_message(self.task.request, self.task.is_following, self.catalog, self.task.plans, &self.task.facts, &self.now) + &before);
         let mut picture = None;
         for thoughts in 1..=MOST_CALLS {
             if let Some(message) = message.take() {

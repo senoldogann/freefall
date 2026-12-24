@@ -64,12 +64,26 @@ pub struct Brain {
     complaints: Arc<Mutex<String>>,
     /// Text that has arrived but is not a whole line yet.
     pending: String,
+    /// The last answer as a whole, once it is over.
+    result: String,
     is_answering: bool,
 }
 
 impl Brain {
     /// Starts the process with what it is to be told once; it is ready for the first question a second or two later, so start it ahead of time.
     pub fn start(model: &str, instructions: &str) -> Result<Self, BrainError> {
+        Self::launch(model, instructions, &[])
+    }
+
+    /// Asks one question whose answer is a form: JSON as `schema` describes it.
+    pub async fn fill_in(model: &str, instructions: &str, schema: &str, message: &str) -> Result<String, BrainError> {
+        let mut brain = Self::launch(model, instructions, &["--json-schema", schema])?;
+        brain.ask(message, None).await?;
+        while brain.next_line().await?.is_some() {}
+        Ok(std::mem::take(&mut brain.result))
+    }
+
+    fn launch(model: &str, instructions: &str, more: &[&str]) -> Result<Self, BrainError> {
         let folder = PathBuf::from(std::env::var("HOME").unwrap_or_default()).join("Library/Caches/freefall/brain");
         std::fs::create_dir_all(&folder).map_err(BrainError::Start)?;
         let keep = ["HOME", "PATH", "USER", "LOGNAME", "SHELL", "LANG", "TMPDIR"];
@@ -78,6 +92,7 @@ impl Brain {
             .args(["--model", model, "--effort", "low", "--system-prompt", instructions])
             // The owner's settings stay loaded, and with them their hooks.
             .args(["--tools", "", "--strict-mcp-config", "--no-session-persistence"])
+            .args(more)
             .current_dir(folder)
             // An API key in the shell would silently move the bill away from the subscription.
             .env_clear()
@@ -99,7 +114,7 @@ impl Brain {
         let output = BufReader::with_capacity(1 << 16, output).lines();
         let complaints = Arc::new(Mutex::new(String::new()));
         tokio::spawn(listen(errors, complaints.clone()));
-        Ok(Self { _process: process, input, output, complaints, pending: String::new(), is_answering: false })
+        Ok(Self { _process: process, input, output, complaints, pending: String::new(), result: String::new(), is_answering: false })
     }
 
     /// Sends a message, with a JPEG if there is one. The answer comes line by line from `next_line`.
@@ -139,7 +154,10 @@ impl Brain {
             match event.kind.as_str() {
                 "stream_event" if event.event.delta.kind == "text_delta" => self.pending += &event.event.delta.text,
                 "result" if event.is_error => return Err(BrainError::Refused(event.result.chars().take(400).collect())),
-                "result" => self.is_answering = false,
+                "result" => {
+                    self.is_answering = false;
+                    self.result = event.result;
+                }
                 _ => {}
             }
         }

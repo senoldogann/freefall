@@ -53,18 +53,19 @@ pub enum ServeError {
 }
 
 pub async fn serve(udid: &str, model: &str) -> Result<(), ServeError> {
+    let seal = store::seal()?;
     let mut service = Service {
         udid: udid.to_owned(),
         way: Way::new(udid),
         key: store::shared_key()?,
         talk: Conversation::new(model)?,
         judge: judge()?,
-        plans: Plans::load()?,
+        plans: Plans::load(&seal)?,
         is_passcode_wrong: false,
         is_paired: false,
         last: None,
         rehearsals: control::listen()?,
-        habits: Habits::load()?,
+        habits: Habits::load(&seal)?,
         choices: Choices::load()?,
         lessons: mpsc::unbounded_channel(),
         last_habit: None,
@@ -316,7 +317,7 @@ impl Service {
 
     /// What to do for a request that was carried out before, or that anybody can understand.
     fn known(&self, words: &str, catalog: &Catalog) -> Option<Known> {
-        if let Some((pattern, lines)) = habit::recall(self.habits.all(), words) {
+        if let Some((pattern, lines)) = habit::recall(self.habits.all(), words, &[]) {
             return Some(Known { pattern: Some(pattern), lines });
         }
         let name = habit::app_to_open(words)?;
@@ -338,7 +339,7 @@ impl Service {
         }
         let (said, way, page, tell) = (said.to_owned(), report.way.clone(), report.page.clone(), self.lessons.0.clone());
         tokio::spawn(async move {
-            match teacher::learn(&teacher::Finished { said: &said, way: &way, result: &result, page: &page }).await {
+            match teacher::learn(&teacher::Finished { said: &said, way: &way, result: &result, page: &page, names: &[] }).await {
                 Ok(Some(lesson)) => drop(tell.send(lesson)),
                 Ok(None) => info!("nothing to learn from that"),
                 Err(error) => warn!(%error, "the teacher failed"),
@@ -356,7 +357,7 @@ impl Service {
             self.forget(&last)?;
         }
         let is_following = self.talk.goes_on()?;
-        let message = agent::first_message(&words, is_following, catalog, &self.plans, &screen);
+        let message = agent::first_message(&words, is_following, catalog, &self.plans, &[], &screen);
         self.talk.current.ask(&message, None).await?;
         info!("thinking ahead");
         Ok(Some(Guess { words, screen, is_following }))
@@ -506,7 +507,7 @@ impl Service {
         let (hands, mut orders) = mpsc::unbounded_channel();
         let hands = app.is_some().then_some(hands);
         let limits = Limits { may_change: true, apps: None };
-        let task = Task { request: wish.request, words: wish.words, plans: &mut self.plans, is_following, known: lines, limits, consent, hands, stopped };
+        let task = Task { request: wish.request, words: wish.words, plans: &mut self.plans, facts: Vec::new(), is_following, known: lines, limits, consent, hands, stopped };
         let mut open_question: Option<oneshot::Sender<bool>> = None;
         let mut open_order: Option<(String, oneshot::Sender<Result<String, String>>)> = None;
         let outcome = {
