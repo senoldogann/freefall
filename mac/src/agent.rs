@@ -9,6 +9,7 @@ use crate::ax::{self, Act, AxError, ObjectRef};
 use crate::brain::{Brain, BrainError};
 use crate::core::action::{self, Action, Aim, Direction};
 use crate::core::catalog::Catalog;
+use crate::core::conceal;
 use crate::consent::{Consent, Question, Step};
 use crate::core::guard::{self, Limits, Record, Risk, Verdict};
 use crate::core::links;
@@ -210,12 +211,14 @@ pub struct Agent<'a> {
     notify: &'a (dyn Fn(Event) + Sync),
 }
 
-pub async fn read(phone: &Phone) -> Result<Screen, AxError> {
+/// Reads the screen without its secrets, so that nobody after this can pass one on. `owner` is what the owner said: only
+/// if he asks for a code himself codes stay readable.
+pub async fn read(phone: &Phone, owner: &str) -> Result<Screen, AxError> {
     let root = ax::front_app(phone.eyes()).await?;
     let (elements, bundle_id) = tokio::join!(ax::walk(phone.eyes(), root), ax::bundle_id(phone.eyes(), root));
-    let elements = elements?;
+    let (elements, has_secret) = phone.conceal(elements?, conceal::asks_for_code(owner));
     let name = elements.first().map(|root| root.label.clone()).unwrap_or_default();
-    Ok(Screen { bundle_id: bundle_id?, ..screen::encode(&name, &elements) })
+    Ok(Screen { bundle_id: bundle_id?, has_secret, ..screen::encode(&name, &elements) })
 }
 
 /// What the model is told first.
@@ -239,10 +242,10 @@ impl<'a> Agent<'a> {
         let is_asked = asked_early.is_some();
         let now = match asked_early {
             Some(screen) => screen,
-            None => match read(phone).await {
+            None => match read(phone, task.words).await {
                 Err(AxError::Closed | AxError::Timeout(_)) => {
                     phone.reopen_eyes().await?;
-                    read(phone).await?
+                    read(phone, task.words).await?
                 }
                 screen => screen?,
             },
@@ -449,6 +452,7 @@ impl<'a> Agent<'a> {
                 return self.hand_over(order).await;
             }
             Action::Look => return Ok(Next::Show { picture: false }),
+            Action::Picture | Action::Touch(..) if self.now.has_secret => return refuse("there is a password on this page, so it cannot be looked at; use the names of the list"),
             Action::Picture => return Ok(Next::Show { picture: true }),
             Action::Touch(x, y) => self.touch(x, y).await?,
             Action::AnswerValue(name) => return self.answer_value(&name).await,
@@ -568,7 +572,7 @@ impl<'a> Agent<'a> {
     async fn glance(&mut self) -> Result<Screen, AgentError> {
         let start = Instant::now();
         loop {
-            match read(self.phone).await {
+            match read(self.phone, self.task.words).await {
                 Ok(screen) => return Ok(screen),
                 // an app that is just starting has nothing to show yet
                 Err(AxError::Refused { .. }) if start.elapsed() < ARRIVAL => tokio::time::sleep(Duration::from_millis(30)).await,
@@ -834,6 +838,9 @@ impl<'a> Agent<'a> {
         self.may_change()?;
         if !item.role.takes_text() {
             return refuse(format!("a {} takes no text", item.role.name()));
+        }
+        if item.role == Role::Password || self.phone.is_secret(item.object) {
+            return refuse("only iOS or the owner fills in passwords and codes; leave the page open and end with fail, saying that he has to sign in");
         }
         self.put(item, text).await?;
         if item.role != Role::Search {

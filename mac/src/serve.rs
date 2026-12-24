@@ -351,7 +351,7 @@ impl Service {
         if words.split_whitespace().count() < 2 || last.as_ref().is_some_and(|last| fold(&last.words) == fold(&words)) {
             return Ok(last);
         }
-        let Ok(screen) = agent::read(phone).await else { return Ok(last) };
+        let Ok(screen) = agent::read(phone, &words).await else { return Ok(last) };
         if let Some(last) = last {
             self.forget(&last)?;
         }

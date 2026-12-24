@@ -2,6 +2,7 @@
 
 pub mod action;
 pub mod catalog;
+pub mod conceal;
 pub mod guard;
 pub mod habit;
 pub mod links;

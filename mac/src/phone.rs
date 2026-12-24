@@ -1,6 +1,7 @@
 //! The iPhone, through the developer services iOS itself offers to a paired Mac.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
+use std::sync::{Mutex, PoisonError};
 use std::future::Future;
 use std::time::Duration;
 
@@ -16,9 +17,10 @@ use tokio::sync::mpsc;
 use tokio::task::{AbortHandle, JoinHandle};
 
 use crate::ax::session::{SERVICE, Session};
-use crate::ax::{self, Act, AxError, ObjectRef};
+use crate::ax::{self, Act, AxError, Element, ObjectRef};
 use crate::clipboard::{self, Clipboard, Contents};
 use crate::core::catalog::App;
+use crate::core::conceal;
 use crate::way::{self, Door, Pulse, Route, Way, WayError};
 
 pub type Stream = Box<dyn ReadWrite>;
@@ -225,6 +227,8 @@ pub struct Phone {
     keyboard: Option<Keyboard>,
     /// Whether it is locked, until it says that this changed.
     lock: Option<bool>,
+    /// Fields that held a password or code once.
+    secrets: Mutex<HashSet<ObjectRef>>,
 }
 
 impl Phone {
@@ -238,7 +242,7 @@ impl Phone {
         let fingers = UniversalHidServiceClient::connect_rsd(&mut tunnel, &mut services).await.map_err(from("touch service"))?;
         let apps = open_service(&mut tunnel, &services, "com.apple.coredevice.appservice").await?;
         let tools = Some(tokio::spawn(open_tools(tunnel.clone(), services.clone())));
-        Ok(Self { door, pulse, tunnel, services, eyes, fingers, apps, tools, keyboard: None, lock: None })
+        Ok(Self { door, pulse, tunnel, services, eyes, fingers, apps, tools, keyboard: None, lock: None, secrets: Mutex::default() })
     }
 
     pub fn is_on_cable(&self) -> bool {
@@ -268,6 +272,18 @@ impl Phone {
         // nobody there is an answer, too, but some phones keep silent instead
         let stream = tokio::time::timeout(Duration::from_secs(2), tunnel.connect(port)).await.ok()?.ok()?;
         Some(Box::new(stream))
+    }
+
+    /// The page without its secrets, and whether it has any.
+    pub fn conceal(&self, elements: Vec<Element>, may_show_codes: bool) -> (Vec<Element>, bool) {
+        let mut secrets = self.secrets.lock().unwrap_or_else(PoisonError::into_inner);
+        let elements = conceal::conceal(elements, &mut secrets, may_show_codes);
+        let has_secret = elements.iter().any(|element| secrets.contains(&element.object));
+        (elements, has_secret)
+    }
+
+    pub fn is_secret(&self, field: ObjectRef) -> bool {
+        self.secrets.lock().unwrap_or_else(PoisonError::into_inner).contains(&field)
     }
 
     /// What the screen shows, and hands that need no finger.
