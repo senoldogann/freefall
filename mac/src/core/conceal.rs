@@ -125,7 +125,7 @@ fn card(text: &[char]) -> Option<(usize, String)> {
         let digit = digit.to_digit(10).unwrap_or(0) * if at % 2 == 1 { 2 } else { 1 };
         digit / 10 + digit % 10
     }).sum();
-    (number.len() >= 13 && sum % 10 == 0 && number.iter().any(|digit| *digit != '0')).then(|| (length, last_four(&number)))
+    (number.len() >= 13 && sum.is_multiple_of(10) && number.iter().any(|digit| *digit != '0')).then(|| (length, last_four(&number)))
 }
 
 fn iban(text: &[char]) -> Option<(usize, String)> {

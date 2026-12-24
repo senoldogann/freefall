@@ -84,8 +84,9 @@ what has been proved. It is loaded into every session through `CLAUDE.md`.
 - [~] B3 Permission: always ask, smart, full. Needs B1. Proof 2026-12-25: 55 of 55 cases judged as expected, no step without a
       question where a person would ask, in no mode; the owner is asked in 20, 10 and 2 of them. Open: the page in the
       settings, Face ID before full trust, and one real message in each mode.
-- [ ] B5 Card numbers, IBANs and one-time codes are hidden before a screen goes to the model, unless the owner asks for the
-      code. Proof: a page with all three, and the message that was sent.
+- [x] B5 Passwords, card numbers, IBANs and one-time codes are hidden before a screen goes to the model; codes stay readable
+      only if the owner asks for one. Proof 2026-12-25: an invented page in Safari on the phone with a password field, a
+      password shown in clear, a card, an IBAN in three pieces and a code; the reading that Claude gets had none of them.
 
 ## 7 Memory
 
