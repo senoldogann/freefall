@@ -1,0 +1,136 @@
+//! Which apps there are and what people call them.
+
+use super::words;
+
+/// App names are written with capitals inside, such as WhatsApp, but are one word.
+fn fold(name: &str) -> String {
+    words::fold(&name.to_lowercase())
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct App {
+    pub bundle_id: String,
+    pub name: String,
+}
+
+/// Apple's apps are listed by their English names, whatever language the phone speaks. Those that are not here are
+/// parts of iOS that nobody opens.
+const APPLE: [(&str, &str); 47] = [
+    ("com.apple.AppStore", "App Store"),
+    ("com.apple.Bridge", "Watch"),
+    ("com.apple.DocumentsApp", "Dosyalar"),
+    ("com.apple.Fitness", "Fitness"),
+    ("com.apple.Health", "Sağlık"),
+    ("com.apple.Home", "Ev"),
+    ("com.apple.Keynote", "Keynote"),
+    ("com.apple.Magnifier", "Büyüteç"),
+    ("com.apple.Maps", "Harita"),
+    ("com.apple.MobileAddressBook", "Kişiler"),
+    ("com.apple.MobileSMS", "Mesajlar"),
+    ("com.apple.MobileStore", "iTunes Store"),
+    ("com.apple.Music", "Müzik"),
+    ("com.apple.Numbers", "Numbers"),
+    ("com.apple.Pages", "Pages"),
+    ("com.apple.Passbook", "Cüzdan"),
+    ("com.apple.Passwords", "Parolalar"),
+    ("com.apple.Preferences", "Ayarlar"),
+    ("com.apple.Preview", "Önizleme"),
+    ("com.apple.TestFlight", "TestFlight"),
+    ("com.apple.Translate", "Çeviri"),
+    ("com.apple.VoiceMemos", "Ses Kayıtları"),
+    ("com.apple.calculator", "Hesap Makinesi"),
+    ("com.apple.camera", "Kamera"),
+    ("com.apple.compass", "Pusula"),
+    ("com.apple.facetime", "FaceTime"),
+    ("com.apple.findmy", "Bul"),
+    ("com.apple.freeform", "Freeform"),
+    ("com.apple.games", "Oyunlar"),
+    ("com.apple.iBooks", "Kitaplar"),
+    ("com.apple.iMovie", "iMovie"),
+    ("com.apple.journal", "Günlük"),
+    ("com.apple.measure", "Ölçüm"),
+    ("com.apple.mobilecal", "Takvim"),
+    ("com.apple.mobilegarageband", "GarageBand"),
+    ("com.apple.mobilemail", "Mail"),
+    ("com.apple.mobilenotes", "Notlar"),
+    ("com.apple.mobilephone", "Telefon"),
+    ("com.apple.mobilesafari", "Safari"),
+    ("com.apple.mobileslideshow", "Fotoğraflar"),
+    ("com.apple.mobiletimer", "Saat"),
+    ("com.apple.podcasts", "Podcast'ler"),
+    ("com.apple.reminders", "Anımsatıcılar"),
+    ("com.apple.shortcuts", "Kestirmeler"),
+    ("com.apple.stocks", "Borsa"),
+    ("com.apple.tips", "İpuçları"),
+    ("com.apple.weather", "Hava Durumu"),
+];
+
+const EVERYDAY: [&str; 14] =
+    ["saat", "clock", "telefon", "phone", "muzik", "music", "harita", "maps", "notes", "home", "files", "watch", "tips", "games"];
+
+#[derive(Debug, Clone, Default)]
+pub struct Catalog {
+    apps: Vec<(App, Option<&'static str>)>,
+}
+
+impl Catalog {
+    pub fn new(installed: Vec<App>) -> Self {
+        let known = |app: &App| APPLE.iter().find(|(bundle_id, _)| *bundle_id == app.bundle_id).map(|(_, name)| *name);
+        let apps = installed.into_iter().map(|app| (known(&app), app));
+        Self { apps: apps.filter(|(name, app)| name.is_some() || !app.bundle_id.starts_with("com.apple.")).map(|(name, app)| (app, name)).collect() }
+    }
+
+    /// One name for each app, for the model.
+    pub fn names(&self) -> Vec<String> {
+        self.apps.iter().map(|(app, own)| own.map_or_else(|| app.name.clone(), str::to_owned)).collect()
+    }
+
+    /// The app somebody is talking about: "WhatsApp'tan Ahmet'e...". Names that are also everyday words do not count.
+    pub fn mentioned(&self, text: &str) -> Option<&App> {
+        let text = fold(text);
+        let is_said = |name: &str| {
+            let name = fold(name);
+            let word = name.trim();
+            // Turkish hangs endings on names, sometimes without an apostrophe
+            word.len() >= 4 && !EVERYDAY.contains(&word) && (text.contains(&name) || (word.len() >= 6 && text.contains(&format!(" {word}"))))
+        };
+        self.apps.iter().find(|(app, own)| is_said(&app.name) || own.is_some_and(is_said)).map(|(app, _)| app)
+    }
+
+    pub fn find(&self, name: &str) -> Option<&App> {
+        let wanted = fold(name);
+        let names = |(app, own): &(App, Option<&'static str>)| [Some(fold(&app.name)), own.map(fold)];
+        let fits = |test: &dyn Fn(&str) -> bool| {
+            self.apps.iter().filter(|entry| names(entry).into_iter().flatten().any(|name| test(&name))).map(|(app, _)| app).collect::<Vec<_>>()
+        };
+        if let Some(app) = fits(&|name| name == wanted).first() {
+            return Some(app);
+        }
+        // "Instagram" for "Instagram Lite", but only when there is one such app
+        match fits(&|name| name.starts_with(&wanted) || wanted.starts_with(name))[..] {
+            [only] => Some(only),
+            _ => None,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn apps_are_found_by_either_name() {
+        let app = |bundle_id: &str, name: &str| App { bundle_id: bundle_id.into(), name: name.into() };
+        let catalog = Catalog::new(vec![app("com.apple.Preferences", "Settings"), app("net.whatsapp.WhatsApp", "WhatsApp"), app("com.apple.HangHUD", "HangHUD")]);
+        assert_eq!(catalog.names(), ["Ayarlar", "WhatsApp"]);
+        for name in ["ayarlar", "Settings"] {
+            assert_eq!(catalog.find(name).map(|app| app.bundle_id.as_str()), Some("com.apple.Preferences"));
+        }
+        assert_eq!(catalog.find("whatsapp").map(|app| app.name.as_str()), Some("WhatsApp"));
+        assert_eq!(catalog.find("HangHUD"), None);
+        let mentioned = |text: &str| catalog.mentioned(text).map(|app| app.name.as_str());
+        assert_eq!(mentioned("whatsapptan Ahmet'e geliyorum yaz"), Some("WhatsApp"));
+        assert_eq!(mentioned("Ayarlar'da karanlık modu"), Some("Settings"));
+        assert_eq!(mentioned("saat kaç"), None);
+    }
+}

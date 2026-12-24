@@ -1,0 +1,3 @@
+# The project may sit in a folder that syncs to iCloud, so build output goes to the user's cache folder.
+[build]
+target-dir = "../../../Library/Caches/freefall/target"

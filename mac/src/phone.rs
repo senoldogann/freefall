@@ -1,0 +1,307 @@
+//! The iPhone on the other end of the cable, through the developer services iOS itself offers to a paired Mac.
+
+use std::time::Duration;
+
+use idevice::core_device::hid::{ButtonState, IndigoHidClient, KeyboardUsage, UniversalHidServiceClient};
+use idevice::core_device::{AppServiceClient, CoreDeviceServiceClient, ImageFormat, ScreenCaptureServiceClient};
+use idevice::core_device_proxy::CoreDeviceProxy;
+use idevice::rsd::RsdHandshake;
+use idevice::tcp::handle::AdapterHandle;
+use idevice::lockdown::LockdownClient;
+use idevice::provider::{IdeviceProvider, UsbmuxdProvider};
+use idevice::usbmuxd::{Connection, UsbmuxdAddr, UsbmuxdConnection, UsbmuxdDevice};
+use idevice::{IdeviceError, IdeviceService, ReadWrite, RsdService};
+use plist::Value;
+
+use crate::ax::session::{SERVICE, Session};
+use crate::ax::{self, Act, AxError, ObjectRef};
+use crate::clipboard::{self, Clipboard};
+use crate::core::catalog::App;
+
+type Stream = Box<dyn ReadWrite>;
+
+#[derive(Debug, thiserror::Error)]
+pub enum PhoneError {
+    #[error("the phone's {service} does not answer: {source}")]
+    Service { service: &'static str, source: IdeviceError },
+    #[error("the iPhone {0} is neither on a cable nor on this Wi-Fi")]
+    NotConnected(String),
+    #[error("the phone offers no {0}; is Developer Mode on and Xcode's device support installed?")]
+    Missing(&'static str),
+    #[error("the virtual keyboard failed: {0}")]
+    Keyboard(String),
+    #[error("the text did not arrive in the field")]
+    NotTyped,
+    #[error(transparent)]
+    Ax(#[from] AxError),
+}
+
+fn from(service: &'static str) -> impl Fn(IdeviceError) -> PhoneError {
+    move |source| PhoneError::Service { service, source }
+}
+
+/// Until iOS has noticed a new keyboard, its keys go nowhere.
+const KEYBOARD_ARRIVES: Duration = Duration::from_millis(250);
+const KEY_TIME: Duration = Duration::from_millis(15);
+
+/// Keys by their place on a keyboard.
+pub mod key {
+    pub const A: u16 = 0x04;
+    pub const V: u16 = 0x19;
+    pub const RETURN: u16 = 0x28;
+    pub const COMMAND: u16 = 0xe3;
+}
+
+/// Buttons on the phone's case, by their numbers in the USB standard.
+const CONSUMER: u64 = 0x0c;
+const HOME: u64 = 0x40;
+const SIDE_BUTTON: u64 = 0x30;
+
+/// A place on the screen, each axis from 0 to 1.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Spot {
+    pub x: f64,
+    pub y: f64,
+}
+
+impl Spot {
+    fn panel(self) -> (u16, u16) {
+        let scaled = |value: f64| (value.clamp(0.0, 1.0) * 65535.0).round() as u16;
+        (scaled(self.x), scaled(self.y))
+    }
+}
+
+/// The phone as the Mac sees it, over the cable if there is one, else over Wi-Fi.
+pub async fn find(udid: &str) -> Result<UsbmuxdDevice, PhoneError> {
+    let mut usb = UsbmuxdConnection::default().await.map_err(from("cable"))?;
+    let all = usb.get_devices().await.map_err(from("cable"))?;
+    let mut ours: Vec<UsbmuxdDevice> = all.into_iter().filter(|device| device.udid == udid).collect();
+    ours.sort_by_key(|device| device.connection_type != Connection::Usb);
+    ours.into_iter().next().ok_or_else(|| PhoneError::NotConnected(udid.to_owned()))
+}
+
+async fn provider(udid: &str) -> Result<UsbmuxdProvider, PhoneError> {
+    Ok(find(udid).await?.to_provider(UsbmuxdAddr::default(), "freefall"))
+}
+
+async fn lockdown(udid: &str) -> Result<LockdownClient, PhoneError> {
+    let provider = provider(udid).await?;
+    let mut lockdown = LockdownClient::connect(&provider).await.map_err(from("settings service"))?;
+    let pairing = provider.get_pairing_file().await.map_err(from("settings service"))?;
+    lockdown.start_session(&pairing).await.map_err(from("settings service"))?;
+    Ok(lockdown)
+}
+
+/// Lets this Mac reach the phone without a cable while both are on the same Wi-Fi. The same as "Show this iPhone when
+/// on Wi-Fi" in the Finder.
+pub async fn allow_wifi(udid: &str) -> Result<(), PhoneError> {
+    let mut lockdown = lockdown(udid).await?;
+    lockdown.set_value("EnableWifiConnections", true.into(), Some("com.apple.mobile.wireless_lockdown")).await.map_err(from("settings service"))
+}
+
+pub struct Phone {
+    udid: String,
+    tunnel: AdapterHandle,
+    services: RsdHandshake,
+    eyes: Session,
+    fingers: UniversalHidServiceClient<Stream>,
+    apps: CoreDeviceServiceClient<Stream>,
+}
+
+impl Phone {
+    pub async fn connect(udid: &str) -> Result<Self, PhoneError> {
+        let proxy = CoreDeviceProxy::connect(&provider(udid).await?).await.map_err(from("tunnel"))?;
+        let directory = proxy.tunnel_info().server_rsd_port;
+        let mut tunnel = proxy.create_software_tunnel().map_err(from("tunnel"))?.to_async_handle();
+        let stream = tunnel.connect(directory).await.map_err(|error| from("service list")(error.into()))?;
+        let mut services = RsdHandshake::new(stream).await.map_err(from("service list"))?;
+        let eyes = open_eyes(&mut tunnel, &services).await?;
+        let fingers = UniversalHidServiceClient::connect_rsd(&mut tunnel, &mut services).await.map_err(from("touch service"))?;
+        let apps = open_service(&mut tunnel, &services, "com.apple.coredevice.appservice").await?;
+        Ok(Self { udid: udid.to_owned(), tunnel, services, eyes, fingers, apps })
+    }
+
+    /// What the screen shows, and hands that need no finger.
+    pub fn eyes(&self) -> &Session {
+        &self.eyes
+    }
+
+    pub async fn touch(&mut self, spot: Spot, hold: Duration) -> Result<(), PhoneError> {
+        let (x, y) = spot.panel();
+        if hold <= Duration::from_millis(50) {
+            return self.fingers.tap(x, y).await.map_err(from("touch service"));
+        }
+        // a long press is a drag that goes nowhere
+        let steps = (hold.as_millis() / 25) as u32;
+        self.fingers.drag(x, y, x, y, steps, 25).await.map_err(from("touch service"))
+    }
+
+    pub async fn drag(&mut self, start: Spot, end: Spot, time: Duration) -> Result<(), PhoneError> {
+        let ((x1, y1), (x2, y2)) = (start.panel(), end.panel());
+        let steps = (time.as_millis() / 8).max(2) as u32;
+        self.fingers.drag(x1, y1, x2, y2, steps, 8).await.map_err(from("touch service"))
+    }
+
+    /// Replaces the text of the focused `field` with `text`, in any language, by pasting it.
+    pub async fn paste(&mut self, field: ObjectRef, text: &str) -> Result<(), PhoneError> {
+        let port = self.services.services.get(clipboard::SERVICE).ok_or(PhoneError::Missing(clipboard::SERVICE))?.port;
+        let stream = self.tunnel.connect(port).await.map_err(|error| from("clipboard")(error.into()))?;
+        let mut clipboard = Clipboard::open(Box::new(stream)).await.map_err(from("clipboard"))?;
+        let kept = clipboard.read().await;
+        clipboard.write_text(text).await.map_err(from("clipboard"))?;
+        let before = ax::look_at(&self.eyes, field).await?.value;
+        let pasted = self.press_keys(&[&[key::COMMAND, key::A], &[key::COMMAND, key::V]]).await;
+        // the owner's own clipboard must not come back before the paste went through, or it would be pasted instead
+        let arrived = self.wait_for_text(field, &before, text).await;
+        match kept {
+            Some(contents) => clipboard.restore(contents).await,
+            None => clipboard.write_text("").await,
+        }
+        .map_err(from("clipboard"))?;
+        pasted?;
+        if arrived? { Ok(()) } else { Err(PhoneError::NotTyped) }
+    }
+
+    async fn wait_for_text(&self, field: ObjectRef, before: &str, text: &str) -> Result<bool, PhoneError> {
+        for _ in 0..40 {
+            let now = ax::look_at(&self.eyes, field).await?.value;
+            // a password field only shows dots, and an unchanged text needs no change
+            if now != before || now == text {
+                return Ok(true);
+            }
+            tokio::time::sleep(Duration::from_millis(30)).await;
+        }
+        Ok(false)
+    }
+
+    /// Presses key combinations on a keyboard that exists only for this moment, because iOS hides its own keyboard
+    /// as long as another one is attached.
+    pub async fn press_keys(&mut self, combinations: &[&[u16]]) -> Result<(), PhoneError> {
+        let broken = |error: &dyn std::fmt::Display| PhoneError::Keyboard(error.to_string());
+        let mut hid = UniversalHidServiceClient::connect_rsd(&mut self.tunnel, &mut self.services).await.map_err(from("keyboard"))?;
+        let mut keyboard = hid.create_main_keyboard().await.map_err(|error| broken(&error))?;
+        tokio::time::sleep(KEYBOARD_ARRIVES).await;
+        for combination in combinations {
+            let keys = combination.iter().map(|key| KeyboardUsage::new(*key)).collect::<Result<Vec<_>, _>>().map_err(|error| broken(&error))?;
+            // down one after another and up in reverse, as fingers do: Command counts only if it was there first
+            for held in (1..=keys.len()).chain((0..keys.len()).rev()) {
+                hid.set_main_keyboard_usages(&mut keyboard, keys[..held].iter().copied()).await.map_err(|error| broken(&error))?;
+                tokio::time::sleep(KEY_TIME).await;
+            }
+        }
+        Ok(())
+    }
+
+    /// Brings an app to the front, at a link inside it if one is given. Returns its process.
+    pub async fn open(&mut self, bundle_id: &str, link: Option<&str>) -> Result<i64, PhoneError> {
+        let mut options = vec![
+            ("arguments", Value::Array(Vec::new())),
+            ("environmentVariables", dictionary(Vec::new())),
+            ("standardIOUsesPseudoterminals", true.into()),
+            ("startStopped", false.into()),
+            ("terminateExisting", false.into()),
+            ("user", dictionary(vec![("active", true.into())])),
+            ("platformSpecificOptions", Value::Data(NO_OPTIONS.to_vec())),
+        ];
+        options.extend(link.map(|link| ("payloadURL", dictionary(vec![("relative", link.into())]))));
+        let name = dictionary(vec![("bundleIdentifier", dictionary(vec![("_0", bundle_id.into())]))]);
+        let request = [("applicationSpecifier", name), ("options", dictionary(options)), ("standardIOIdentifiers", dictionary(Vec::new()))];
+        let request = request.into_iter().map(|(key, value)| (key.to_owned(), value)).collect();
+        let answer = self.apps.invoke_with_plist("com.apple.coredevice.feature.launchapplication", request).await.map_err(from("app service"))?;
+        let process = answer.as_dictionary().and_then(|answer| answer.get("processToken")).and_then(|token| token.as_dictionary());
+        let pid = process.and_then(|token| token.get("processIdentifier")).and_then(|pid| pid.as_signed_integer());
+        pid.ok_or_else(|| from("app service")(IdeviceError::UnexpectedResponse("no process in the launch answer".into())))
+    }
+
+    /// Whether iOS wants the passcode before it lets anyone in.
+    pub async fn is_locked(&self) -> Result<bool, PhoneError> {
+        let state = lockdown(&self.udid).await?.get_value(Some("PasswordProtected"), None).await.map_err(from("lock state"))?;
+        Ok(state.as_boolean().unwrap_or(true))
+    }
+
+    /// Wakes the phone and types the passcode, once: a wrong one must not lock the owner out. Returns whether it is open.
+    pub async fn unlock(&mut self, passcode: &str) -> Result<bool, PhoneError> {
+        if !self.is_locked().await? {
+            return Ok(true);
+        }
+        self.press_button(HOME).await?;
+        tokio::time::sleep(Duration::from_millis(700)).await;
+        for _ in 0..3 {
+            self.drag(Spot { x: 0.5, y: 1.0 }, Spot { x: 0.5, y: 0.35 }, Duration::from_millis(160)).await?;
+            if let Some(keys) = self.wait_for_keypad(passcode).await? {
+                for key in keys {
+                    ax::act(&self.eyes, key, Act::Press).await?;
+                }
+                for _ in 0..12 {
+                    tokio::time::sleep(Duration::from_millis(250)).await;
+                    if !self.is_locked().await? {
+                        return Ok(true);
+                    }
+                }
+                return Ok(false);
+            }
+        }
+        Ok(false)
+    }
+
+    /// The keys to press for `passcode`, once the keypad is on the screen.
+    async fn wait_for_keypad(&self, passcode: &str) -> Result<Option<Vec<ObjectRef>>, PhoneError> {
+        let start = std::time::Instant::now();
+        while start.elapsed() < Duration::from_millis(1500) {
+            let root = ax::front_app(&self.eyes).await?;
+            let elements = ax::walk(&self.eyes, root).await?;
+            let key = |digit: char| elements.iter().find(|element| element.label == digit.to_string() && element.children.is_empty()).map(|element| element.object);
+            // all ten have to be there, or it is something else with numbers on it
+            if ('0'..='9').all(|digit| key(digit).is_some()) {
+                return Ok(passcode.chars().map(key).collect());
+            }
+        }
+        Ok(None)
+    }
+
+    /// Puts the phone to sleep, as its side button does.
+    pub async fn lock(&mut self) -> Result<(), PhoneError> {
+        self.press_button(SIDE_BUTTON).await
+    }
+
+    async fn press_button(&mut self, usage: u64) -> Result<(), PhoneError> {
+        let mut buttons = IndigoHidClient::connect_rsd(&mut self.tunnel, &mut self.services).await.map_err(from("buttons"))?;
+        buttons.send_button(CONSUMER, usage, ButtonState::Down).await.map_err(from("buttons"))?;
+        tokio::time::sleep(Duration::from_millis(80)).await;
+        buttons.send_button(CONSUMER, usage, ButtonState::Up).await.map_err(from("buttons"))?;
+        // closing the connection right away would lose the button
+        tokio::time::sleep(Duration::from_millis(80)).await;
+        Ok(())
+    }
+
+    pub async fn apps(&mut self) -> Result<Vec<App>, PhoneError> {
+        let mut service = AppServiceClient::connect_rsd(&mut self.tunnel, &mut self.services).await.map_err(from("app service"))?;
+        let apps = service.list_apps(false, true, false, false, true).await.map_err(from("app service"))?;
+        Ok(apps.into_iter().filter(|app| !app.is_hidden).map(|app| App { bundle_id: app.bundle_identifier, name: app.name }).collect())
+    }
+
+    /// A PNG of the screen.
+    pub async fn picture(&mut self) -> Result<Vec<u8>, PhoneError> {
+        let mut camera = ScreenCaptureServiceClient::connect_rsd(&mut self.tunnel, &mut self.services).await.map_err(from("screen capture"))?;
+        camera.take_screenshot(None, ImageFormat::Png).await.map_err(from("screen capture"))
+    }
+}
+
+fn dictionary(entries: Vec<(&str, Value)>) -> Value {
+    Value::Dictionary(entries.into_iter().map(|(key, value)| (key.to_owned(), value)).collect())
+}
+
+/// An empty property list, for launches without special options.
+const NO_OPTIONS: &[u8] = b"<?xml version=\"1.0\" encoding=\"UTF-8\"?><plist version=\"1.0\"><dict/></plist>";
+
+async fn open_eyes(tunnel: &mut AdapterHandle, services: &RsdHandshake) -> Result<Session, PhoneError> {
+    let port = services.services.get(SERVICE).ok_or(PhoneError::Missing(SERVICE))?.port;
+    let stream = tunnel.connect(port).await.map_err(|error| from(SERVICE)(error.into()))?;
+    Ok(Session::open(stream).await?)
+}
+
+async fn open_service(tunnel: &mut AdapterHandle, services: &RsdHandshake, name: &'static str) -> Result<CoreDeviceServiceClient<Stream>, PhoneError> {
+    let port = services.services.get(name).ok_or(PhoneError::Missing(name))?.port;
+    let stream = tunnel.connect(port).await.map_err(|error| from(name)(error.into()))?;
+    CoreDeviceServiceClient::new(Box::new(stream) as Stream).await.map_err(from(name))
+}

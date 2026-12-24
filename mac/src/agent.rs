@@ -1,0 +1,634 @@
+//! One task from the owner's words to the result: Claude writes the way, the phone walks it, and only what does not
+//! fit goes back to Claude.
+
+use std::time::{Duration, Instant};
+
+use tokio::sync::watch;
+
+use crate::ax::{self, Act, AxError, ObjectRef};
+use crate::brain::{Brain, BrainError};
+use crate::core::action::{self, Action, Aim, Direction};
+use crate::core::catalog::Catalog;
+use crate::core::guard::{self, Reach, Record, Risk, Verdict};
+use crate::core::narrate::narrate;
+use crate::core::prompt;
+use crate::core::schedule;
+use crate::core::screen::{self, Found, Item, Role, Screen};
+use crate::core::words::fold;
+use crate::phone::{Phone, PhoneError, Spot, key};
+use crate::store::{Plans, StoreError};
+
+/// A task that is not done after this many looks at the screen will not get done.
+const MOST_CALLS: usize = 25;
+const MOST_PAGES: usize = 12;
+/// How long something may take to appear by itself.
+const PATIENCE: Duration = Duration::from_millis(900);
+/// A press that shows nothing after this long did nothing.
+const QUIET: Duration = Duration::from_millis(650);
+/// The same for scrolling, which shows at once.
+const QUIET_SCROLL: Duration = Duration::from_millis(300);
+const LONGEST_SETTLE: Duration = Duration::from_millis(1800);
+
+#[derive(Debug, thiserror::Error)]
+pub enum AgentError {
+    #[error(transparent)]
+    Phone(#[from] PhoneError),
+    #[error(transparent)]
+    Brain(#[from] BrainError),
+    #[error(transparent)]
+    Store(#[from] StoreError),
+    #[error("the picture of the screen is unreadable: {0}")]
+    Picture(#[from] image::ImageError),
+}
+
+impl From<AxError> for AgentError {
+    fn from(error: AxError) -> Self {
+        Self::Phone(error.into())
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Outcome {
+    Done(String),
+    Answer(String),
+    Failed(String),
+    /// The owner said stop.
+    Stopped,
+}
+
+pub struct Task<'a> {
+    /// What to do.
+    pub request: &'a str,
+    /// What the owner said. Only this decides about steps that cannot be undone.
+    pub words: &'a str,
+    pub plans: &'a mut Plans,
+    /// It goes on from what this conversation was about.
+    pub is_following: bool,
+    pub reach: Reach,
+    /// Turns true when the owner wants it to stop. A step that has begun is finished first, so nothing is left half done.
+    pub stopped: watch::Receiver<bool>,
+}
+
+/// What happens, as it happens.
+#[derive(Debug, Clone)]
+pub enum Event {
+    Starting { what: String },
+    /// A question to the model was answered with its first line after this long.
+    Thought { ms: f64 },
+    Step { line: String, ms: f64, problem: Option<String> },
+    /// The screen the model is about to be shown.
+    Shown { screen: String },
+}
+
+/// Why a step was not taken. The model reads it.
+struct Refusal(String);
+
+enum Stop {
+    Refused(Refusal),
+    Broken(AgentError),
+}
+
+impl<E: Into<AgentError>> From<E> for Stop {
+    fn from(error: E) -> Self {
+        Self::Broken(error.into())
+    }
+}
+
+fn refuse<T>(why: impl Into<String>) -> Result<T, Stop> {
+    Err(Stop::Refused(Refusal(why.into())))
+}
+
+enum Next {
+    Line,
+    /// The model has to see the screen, with a picture or without.
+    Show { picture: bool },
+    End(Outcome),
+}
+
+pub struct Agent<'a> {
+    phone: &'a mut Phone,
+    catalog: &'a Catalog,
+    task: Task<'a>,
+    record: Record,
+    /// The latest reading of the screen.
+    now: Screen,
+    /// The screen changed since the model saw it or since its result was checked.
+    is_unseen: bool,
+    /// An app was just opened and may show the page the owner left it at.
+    is_just_opened: bool,
+    notify: &'a (dyn Fn(Event) + Sync),
+}
+
+pub async fn read(phone: &Phone) -> Result<Screen, AxError> {
+    let root = ax::front_app(phone.eyes()).await?;
+    let elements = ax::walk(phone.eyes(), root).await?;
+    let name = elements.first().map(|root| root.label.clone()).unwrap_or_default();
+    Ok(screen::encode(&name, &elements))
+}
+
+impl<'a> Agent<'a> {
+    pub async fn run(
+        phone: &'a mut Phone,
+        brain: &mut Brain,
+        catalog: &'a Catalog,
+        task: Task<'a>,
+        notify: &'a (dyn Fn(Event) + Sync),
+    ) -> Result<Outcome, AgentError> {
+        let now = read(phone).await?;
+        let mut agent =
+            Self { phone, catalog, task, record: Record::default(), now, is_unseen: false, is_just_opened: false, notify };
+        agent.solve(brain).await
+    }
+
+    async fn solve(&mut self, brain: &mut Brain) -> Result<Outcome, AgentError> {
+        let (shown, now) = (screen::render(&self.now), now().strftime("%A %Y-%m-%d %H:%M").to_string());
+        let around = prompt::Surroundings { now: &now, plans: self.task.plans.all(), screen: &shown };
+        let mut message = if self.task.is_following {
+            prompt::following(self.task.request, &around)
+        } else {
+            prompt::opening(self.task.request, "Turkish", &self.catalog.names(), &around)
+        };
+        let mut picture = None;
+        for _ in 0..MOST_CALLS {
+            let seen = self.now.clone();
+            (self.notify)(Event::Shown { screen: screen::render(&self.now) });
+            self.is_unseen = false;
+            let mut asked = Some(Instant::now());
+            brain.ask(&message, picture.take().as_deref()).await?;
+            let mut results = Vec::new();
+            loop {
+                let line = tokio::select! {
+                    line = brain.next_line() => line?,
+                    _ = self.task.stopped.wait_for(|stopped| *stopped) => return Ok(Outcome::Stopped),
+                };
+                let Some(line) = line else { break };
+                if let Some(asked) = asked.take() {
+                    (self.notify)(Event::Thought { ms: ms(asked) });
+                }
+                let start = Instant::now();
+                let next = match action::parse(&line) {
+                    Ok(action) => {
+                        (self.notify)(Event::Starting { what: narrate(&action, &seen) });
+                        self.take(action, &seen).await
+                    }
+                    Err(error) => refuse(error.to_string()),
+                };
+                let problem = match &next {
+                    Err(Stop::Refused(Refusal(why))) => Some(why.clone()),
+                    _ => None,
+                };
+                (self.notify)(Event::Step { line: line.clone(), ms: ms(start), problem: problem.clone() });
+                results.push(format!("{line}: {}", problem.as_deref().unwrap_or("ok")));
+                match next {
+                    Ok(Next::Line) => {}
+                    Ok(Next::End(outcome)) => return Ok(outcome),
+                    Ok(Next::Show { picture: wanted }) => {
+                        picture = if wanted { Some(shrink(&self.phone.picture().await?)?) } else { None };
+                        break;
+                    }
+                    Err(Stop::Refused(_)) => break,
+                    Err(Stop::Broken(error)) => return Err(error),
+                }
+            }
+            self.now = read(self.phone).await?;
+            if results.is_empty() {
+                results.push("Answer with action lines.".into());
+            }
+            message = format!("{}\n{}", results.join("\n"), prompt::shown(&screen::render(&self.now)));
+        }
+        Ok(Outcome::Failed(format!("{MOST_CALLS} kez baktım, tamamlayamadım")))
+    }
+
+    async fn take(&mut self, action: Action, seen: &Screen) -> Result<Next, Stop> {
+        let was_just_opened = std::mem::take(&mut self.is_just_opened);
+        match action {
+            Action::Open { app, link } => self.open(&app, link.as_deref()).await?,
+            Action::Tap(aim) => {
+                let item = self.locate(&aim, seen, was_just_opened).await?;
+                self.press(&item).await?;
+            }
+            Action::Hold(aim) => {
+                let item = self.locate(&aim, seen, was_just_opened).await?;
+                self.phone.touch(self.spot(&item), Duration::from_millis(700)).await?;
+                self.settle(QUIET).await?;
+            }
+            Action::Type(aim, text) => {
+                let item = self.locate(&aim, seen, was_just_opened).await?;
+                self.write(&item, &text).await?;
+            }
+            Action::Set(aim, value) => {
+                let item = self.locate(&aim, seen, was_just_opened).await?;
+                self.set(&item, &value).await?;
+            }
+            Action::Enter => self.enter().await?,
+            Action::Scroll(direction) => {
+                if !self.scroll(direction, true).await? {
+                    return refuse("there is nothing more in that direction");
+                }
+            }
+            Action::Back => {
+                if !self.back().await? {
+                    return refuse("there is no page to go back to");
+                }
+            }
+            Action::Home => {
+                self.phone.open(HOME_SCREEN, None).await?;
+                self.settle(QUIET).await?;
+            }
+            Action::Wait => tokio::time::sleep(PATIENCE).await,
+            Action::Expect(text) => {
+                self.expect(&text).await?;
+                self.is_unseen = false;
+            }
+            Action::Schedule { when, task } => {
+                let Some(when) = schedule::parse(&when) else { return refuse("write the time like \"2026-12-25 08:00\" or \"daily 08:00\"") };
+                if when.next(now()).is_none() {
+                    return refuse(format!("that time is over, it is {} now", now().strftime("%Y-%m-%d %H:%M")));
+                }
+                self.task.plans.add(when, &task, self.task.words)?;
+            }
+            Action::Unschedule(id) => {
+                if !self.task.plans.remove(id)? {
+                    return refuse(format!("there is no scheduled task {id}"));
+                }
+            }
+            Action::Look => return Ok(Next::Show { picture: false }),
+            Action::Picture => return Ok(Next::Show { picture: true }),
+            Action::Touch(x, y) => self.touch(x, y).await?,
+            Action::AnswerValue(name) => return self.answer_value(&name).await,
+            // what was written before the screen was seen is a guess
+            Action::Answer(_) | Action::Done(_) if self.is_unseen => return Ok(Next::Show { picture: false }),
+            Action::Answer(text) => return Ok(Next::End(Outcome::Answer(text))),
+            Action::Done(text) => return Ok(Next::End(Outcome::Done(text))),
+            Action::Fail(why) => return Ok(Next::End(Outcome::Failed(why))),
+        }
+        Ok(Next::Line)
+    }
+
+    // Finding things
+
+    async fn locate(&mut self, aim: &Aim, seen: &Screen, may_go_back: bool) -> Result<Item, Stop> {
+        match aim {
+            Aim::Number(number) => {
+                let Some(wanted) = number.checked_sub(1).and_then(|index| seen.items.get(index)) else {
+                    return refuse(format!("there is no item {number}"));
+                };
+                self.now = read(self.phone).await?;
+                match screen::relocate(wanted, &self.now) {
+                    Some(item) => Ok(item.clone()),
+                    None => refuse(format!("item {number} is gone")),
+                }
+            }
+            Aim::Name(name) => {
+                if let Some(item) = self.appears(name, if may_go_back { Duration::ZERO } else { PATIENCE }).await? {
+                    return Ok(item);
+                }
+                // an app opens where it was left, so its first page may be a few steps back
+                for _ in 0..if may_go_back { 4 } else { 0 } {
+                    if !self.back().await? {
+                        break;
+                    }
+                    if let Some(item) = self.appears(name, Duration::ZERO).await? {
+                        return Ok(item);
+                    }
+                }
+                match self.search(name).await? {
+                    Some(item) => Ok(item),
+                    None => refuse(format!("there is no \"{name}\" on this page, not even further down")),
+                }
+            }
+        }
+    }
+
+    /// Looks for a name on the screen, again and again until `patience` runs out.
+    async fn appears(&mut self, name: &str, patience: Duration) -> Result<Option<Item>, Stop> {
+        let start = Instant::now();
+        loop {
+            match screen::find_to_press(name, &self.now) {
+                Found::One(item) => return Ok(Some(item.clone())),
+                Found::Several(items) => {
+                    let names: Vec<String> = items.iter().take(6).map(|item| format!("\"{}\"", item.label)).collect();
+                    return refuse(format!("several things fit: {}", names.join(", ")));
+                }
+                Found::None if start.elapsed() >= patience => return Ok(None),
+                Found::None => self.now = read(self.phone).await?,
+            }
+        }
+    }
+
+    /// Scrolls down for a name, and back to the top if it is nowhere.
+    async fn search(&mut self, name: &str) -> Result<Option<Item>, Stop> {
+        let mut pages = 0;
+        while pages < MOST_PAGES && self.scroll(Direction::Down, pages == 0).await? {
+            pages += 1;
+            if let Some(item) = self.appears(name, Duration::ZERO).await? {
+                return Ok(Some(item));
+            }
+        }
+        if pages > 0 {
+            // iOS scrolls to the top when the status bar is touched
+            self.phone.touch(Spot { x: 0.25, y: 0.012 }, Duration::ZERO).await?;
+            self.settle(QUIET_SCROLL).await?;
+        }
+        Ok(None)
+    }
+
+    fn spot(&self, item: &Item) -> Spot {
+        let (x, y) = item.frame.center();
+        Spot { x: x / self.now.frame.width, y: y / self.now.frame.height }
+    }
+
+    // Doing things
+
+    /// Reads until the page is another one than `self.now` and holds still. Returns whether it changed, which it has
+    /// `quiet` to do.
+    async fn settle(&mut self, quiet: Duration) -> Result<bool, Stop> {
+        let (before, start) = (self.now.clone(), Instant::now());
+        let mut last: Option<Screen> = None;
+        loop {
+            let screen = match read(self.phone).await {
+                Ok(screen) => screen,
+                // an app that is just starting has nothing to show yet
+                Err(AxError::Refused { .. }) if start.elapsed() < LONGEST_SETTLE => continue,
+                Err(error) => return Err(error.into()),
+            };
+            let changed = !screen::reads_the_same(&screen, &before);
+            let holds_still = last.as_ref().is_some_and(|last| last == &screen);
+            // while one page slides over the other, both can be read
+            let is_sliding = changed && start.elapsed() < quiet && contains_page(&screen, &before);
+            if (changed && holds_still && !is_sliding && !screen.is_loading) || (!changed && start.elapsed() > quiet) || start.elapsed() > LONGEST_SETTLE {
+                self.now = screen;
+                self.is_unseen |= changed;
+                return Ok(changed);
+            }
+            last = Some(screen);
+        }
+    }
+
+    async fn open(&mut self, name: &str, link: Option<&str>) -> Result<(), Stop> {
+        let Some(app) = self.catalog.find(name) else { return refuse(format!("there is no app called {name}")) };
+        let bundle_id = app.bundle_id.clone();
+        if let Some(link) = link {
+            if !guard::may_open(link, self.task.words) {
+                return refuse("the phone does not open such links; go there by pressing");
+            }
+            self.check(guard::risk_of_link(link))?;
+        }
+        let process = self.phone.open(&bundle_id, link).await?;
+        let start = Instant::now();
+        while ax::front_app(self.phone.eyes()).await.ok().map(|app| app.pid) != Some(process) && start.elapsed() < Duration::from_secs(5) {}
+        let is_there_already = self.now.items.first().is_some_and(|item| item.object.pid == process);
+        if !is_there_already || link.is_some() {
+            self.settle(QUIET).await?;
+        }
+        self.record = std::mem::take(&mut self.record).after(link.and_then(guard::risk_of_link));
+        self.is_just_opened = link.is_none();
+        self.is_unseen = true;
+        Ok(())
+    }
+
+    /// Presses without a finger, which cannot miss. A few controls only listen to real touches, so a press that shows
+    /// nothing is followed by a touch, unless it might have done something that must not happen twice.
+    async fn press(&mut self, item: &Item) -> Result<(), Stop> {
+        if !self.task.reach.allows_pressing(item.role) {
+            return refuse("refused by the phone: this session may only look");
+        }
+        if !item.is_enabled {
+            return refuse(format!("\"{}\" is disabled", item.label));
+        }
+        let risk = guard::risk_of_control(&item.label, &self.now);
+        self.check(risk)?;
+        self.act(item.object, Act::Press).await?;
+        self.record = std::mem::take(&mut self.record).after(risk);
+        if !self.settle(QUIET).await? && risk.is_none() && !item.role.takes_value() {
+            self.phone.touch(self.spot(item), Duration::ZERO).await?;
+            if !self.settle(QUIET).await? && !item.role.takes_text() && !item.is_selected {
+                return refuse("nothing changed on the screen");
+            }
+        }
+        Ok(())
+    }
+
+    async fn act(&mut self, object: ObjectRef, act: Act) -> Result<bool, Stop> {
+        match ax::act(self.phone.eyes(), object, act).await {
+            Ok(did) => Ok(did),
+            Err(AxError::Refused { .. }) => refuse("it is gone"),
+            Err(error) => Err(error.into()),
+        }
+    }
+
+    fn check(&self, risk: Option<Risk>) -> Result<(), Stop> {
+        match guard::judge(risk, self.task.words, &self.record) {
+            Verdict::Allowed => Ok(()),
+            Verdict::NotAskedFor(risk) => refuse(format!("refused by the phone: the owner did not ask for {}. Do not try again", risk.name())),
+            Verdict::AlreadyDone(risk) => refuse(format!("refused by the phone: {} was already done once in this task. Do not try again", risk.name())),
+        }
+    }
+
+    async fn write(&mut self, item: &Item, text: &str) -> Result<(), Stop> {
+        if !self.task.reach.allows_changing() {
+            return refuse("refused by the phone: this session may only look");
+        }
+        if !item.role.takes_text() {
+            return refuse(format!("a {} takes no text", item.role.name()));
+        }
+        let mut field = item.object;
+        if !item.is_focused {
+            self.act(item.object, Act::Press).await?;
+            self.settle(QUIET).await?;
+            // a search field often moves to another place when it is used
+            if let Some(focused) = self.now.items.iter().find(|item| item.is_focused && item.role.takes_text()) {
+                field = focused.object;
+            }
+        }
+        match self.phone.paste(field, text).await {
+            Ok(()) => {}
+            Err(PhoneError::NotTyped) => return refuse("the text did not arrive in the field"),
+            Err(error) => return Err(error.into()),
+        }
+        self.record = std::mem::take(&mut self.record).after(None);
+        self.settle(QUIET).await?;
+        Ok(())
+    }
+
+    async fn set(&mut self, item: &Item, value: &str) -> Result<(), Stop> {
+        if !self.task.reach.allows_changing() {
+            return refuse("refused by the phone: this session may only look");
+        }
+        if !item.role.takes_value() {
+            return refuse(format!("a {} has no value to set; tap it instead", item.role.name()));
+        }
+        if fold(&item.value) == fold(value) {
+            return Ok(());
+        }
+        if item.role == Role::Switch {
+            return self.press(item).await;
+        }
+        self.turn(item, value).await
+    }
+
+    /// Turns a wheel, slider or stepper step by step until it shows the value.
+    async fn turn(&mut self, item: &Item, value: &str) -> Result<(), Stop> {
+        let wanted = fold(value);
+        let number = |text: &str| text.chars().skip_while(|c| !c.is_ascii_digit()).take_while(char::is_ascii_digit).collect::<String>().parse::<i64>().ok();
+        let mut act = match (number(value), number(&item.value)) {
+            (Some(wanted), Some(now)) if wanted < now => Act::Decrement,
+            _ => Act::Increment,
+        };
+        let mut last = item.value.clone();
+        let mut has_turned_back = false;
+        for _ in 0..75 {
+            self.act(item.object, act).await?;
+            let now = ax::look_at(self.phone.eyes(), item.object).await?.value;
+            if fold(&now) == wanted || (number(value).is_some() && number(&now) == number(value)) {
+                self.is_unseen = true;
+                self.settle(QUIET).await?;
+                return Ok(());
+            }
+            if now == last {
+                if has_turned_back {
+                    break;
+                }
+                has_turned_back = true;
+                act = if act == Act::Increment { Act::Decrement } else { Act::Increment };
+            }
+            last = now;
+        }
+        self.settle(QUIET).await?;
+        refuse(format!("it stopped at {last}"))
+    }
+
+    /// Return sends, orders or searches, depending on what the key says.
+    async fn enter(&mut self) -> Result<(), Stop> {
+        if !self.task.reach.allows_changing() {
+            return refuse("refused by the phone: this session may only look");
+        }
+        let risk = self.now.return_key.as_deref().and_then(|key| guard::risk_of_control(key, &self.now));
+        self.check(risk)?;
+        match self.now.return_object {
+            Some(key) => {
+                self.act(key, Act::Press).await?;
+            }
+            None => self.phone.press_keys(&[&[key::RETURN]]).await?,
+        }
+        self.record = std::mem::take(&mut self.record).after(risk);
+        self.settle(QUIET).await?;
+        Ok(())
+    }
+
+    /// Moves by a page. The phone says itself when a list has ended; where it knows no list, a finger may still move
+    /// the page if `may_drag`.
+    async fn scroll(&mut self, direction: Direction, may_drag: bool) -> Result<bool, Stop> {
+        let act = if direction == Direction::Down { Act::PageDown } else { Act::PageUp };
+        // the page that holds most of the screen scrolls, not the bar above or below it
+        let middle = self.now.frame.height / 2.0;
+        let from_middle = |item: &Item| (item.frame.center().1 - middle).abs();
+        let anchor = self.now.items.iter().min_by(|a, b| from_middle(a).total_cmp(&from_middle(b))).map(|item| item.object);
+        if let Some(anchor) = anchor
+            && self.act(anchor, act).await?
+            && self.settle(QUIET_SCROLL).await?
+        {
+            return Ok(true);
+        }
+        if !may_drag {
+            return Ok(false);
+        }
+        let (from, to) = if direction == Direction::Down { (0.72, 0.30) } else { (0.30, 0.72) };
+        self.phone.drag(Spot { x: 0.5, y: from }, Spot { x: 0.5, y: to }, Duration::from_millis(220)).await?;
+        self.settle(QUIET_SCROLL).await
+    }
+
+    async fn back(&mut self) -> Result<bool, Stop> {
+        if let Some(button) = self.now.back {
+            self.act(button, Act::Press).await?;
+        } else {
+            self.phone.drag(Spot { x: 0.0, y: 0.5 }, Spot { x: 0.8, y: 0.5 }, Duration::from_millis(200)).await?;
+        }
+        self.settle(QUIET).await
+    }
+
+    async fn expect(&mut self, text: &str) -> Result<(), Stop> {
+        let (wanted, start) = (fold(text), Instant::now());
+        loop {
+            let items = self.now.items.iter().map(|item| format!("{} {}", item.label, item.value));
+            if fold(&items.collect::<Vec<_>>().join(" . ")).contains(&wanted) {
+                return Ok(());
+            }
+            if start.elapsed() > PATIENCE {
+                return refuse(format!("\"{text}\" is not on the screen"));
+            }
+            self.now = read(self.phone).await?;
+        }
+    }
+
+    /// Reads the answer off the screen without asking the model once more. If it cannot be told apart, the model looks.
+    async fn answer_value(&mut self, name: &str) -> Result<Next, Stop> {
+        let start = Instant::now();
+        loop {
+            let value = match screen::find_to_read(name, &self.now) {
+                Found::One(item) => value_of(item, name),
+                _ => None,
+            };
+            if let Some(value) = value {
+                return Ok(Next::End(Outcome::Answer(value)));
+            }
+            if start.elapsed() > PATIENCE && !(start.elapsed() < PATIENCE * 6 && self.scroll(Direction::Down, false).await?) {
+                return Ok(Next::Show { picture: false });
+            }
+            self.now = read(self.phone).await?;
+        }
+    }
+
+    /// A place on the last picture. If the list knows what is there, its name decides whether that is allowed.
+    async fn touch(&mut self, x: u32, y: u32) -> Result<(), Stop> {
+        if !self.task.reach.allows_changing() {
+            return refuse("refused by the phone: this session may only look");
+        }
+        let spot = Spot { x: f64::from(x) / 1000.0, y: f64::from(y) / 1000.0 };
+        let point = (spot.x * self.now.frame.width, spot.y * self.now.frame.height);
+        let label = self.now.items.iter().rfind(|item| item.frame.contains(point)).map(|item| item.label.clone()).unwrap_or_default();
+        let risk = guard::risk_of_control(&label, &self.now);
+        self.check(risk)?;
+        self.phone.touch(spot, Duration::ZERO).await?;
+        self.record = std::mem::take(&mut self.record).after(risk);
+        self.settle(QUIET).await?;
+        Ok(())
+    }
+}
+
+fn now() -> jiff::civil::DateTime {
+    jiff::Zoned::now().datetime()
+}
+
+const HOME_SCREEN: &str = "com.apple.springboard";
+
+/// Whether everything of `old` can still be read on `new`, next to more.
+fn contains_page(new: &Screen, old: &Screen) -> bool {
+    !old.items.is_empty() && new.items.len() > old.items.len() && old.items.iter().all(|item| new.items.iter().any(|other| other.label == item.label))
+}
+
+/// The value next to a name; some rows read "iOS Sürümü, 27.2" as one label.
+fn value_of(item: &Item, name: &str) -> Option<String> {
+    if !item.value.is_empty() {
+        return Some(item.value.clone());
+    }
+    let rest = item.label.split_once(", ").filter(|(label, _)| fold(label) == fold(name)).map(|(_, rest)| rest.trim());
+    rest.filter(|rest| !rest.is_empty()).map(str::to_owned)
+}
+
+/// As wide as text on a phone needs to stay readable; more only takes longer to look at.
+const PICTURE_WIDTH: u32 = 620;
+
+/// A picture small enough to be looked at quickly.
+fn shrink(png: &[u8]) -> Result<Vec<u8>, image::ImageError> {
+    let picture = image::load_from_memory_with_format(png, image::ImageFormat::Png)?;
+    let height = picture.height() * PICTURE_WIDTH / picture.width().max(1);
+    let small = picture.resize_exact(PICTURE_WIDTH, height, image::imageops::FilterType::Triangle).into_rgb8();
+    let mut jpeg = std::io::Cursor::new(Vec::new());
+    small.write_to(&mut jpeg, image::ImageFormat::Jpeg)?;
+    Ok(jpeg.into_inner())
+}
+
+fn ms(since: Instant) -> f64 {
+    since.elapsed().as_secs_f64() * 1000.0
+}

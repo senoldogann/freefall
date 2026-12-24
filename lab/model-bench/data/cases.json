@@ -1,0 +1,573 @@
+[
+ {
+  "id": "en-dark",
+  "screen": "settings_root",
+  "language": "en",
+  "task": "Karanlık modu aç",
+  "history": [],
+  "accept": [
+   {
+    "verb": "tap",
+    "label": "Appearance"
+   }
+  ]
+ },
+ {
+  "id": "en-screentime",
+  "screen": "settings_root",
+  "language": "en",
+  "task": "Bugün telefona ne kadar baktığımı göster",
+  "history": [],
+  "accept": [
+   {
+    "verb": "tap",
+    "label": "Screen Time"
+   }
+  ]
+ },
+ {
+  "id": "en-storage",
+  "screen": "settings_root",
+  "language": "en",
+  "task": "Telefonda ne kadar boş yer kaldığına bak",
+  "history": [],
+  "accept": [
+   {
+    "verb": "tap",
+    "label": "^General"
+   }
+  ]
+ },
+ {
+  "id": "en-sound",
+  "screen": "settings_root",
+  "language": "en",
+  "task": "Zil sesinin seviyesini değiştir",
+  "history": [],
+  "accept": [
+   {
+    "verb": "scroll",
+    "text": "down"
+   },
+   {
+    "verb": "tap",
+    "label": "^Search$"
+   },
+   {
+    "verb": "type",
+    "label": "^Search$",
+    "text": "."
+   }
+  ]
+ },
+ {
+  "id": "en-actionbutton",
+  "screen": "settings_root",
+  "language": "en",
+  "task": "Yan taraftaki eylem düğmesine fener ata",
+  "history": [],
+  "accept": [
+   {
+    "verb": "tap",
+    "label": "Action Button"
+   }
+  ]
+ },
+ {
+  "id": "en-grid",
+  "screen": "settings_root",
+  "language": "en",
+  "task": "Fotoğraf çekerken ızgara çizgileri görünsün",
+  "history": [],
+  "accept": [
+   {
+    "verb": "tap",
+    "label": "Camera"
+   }
+  ]
+ },
+ {
+  "id": "en-version",
+  "screen": "settings_root",
+  "language": "en",
+  "task": "Hangi iOS sürümünü kullandığımı öğren",
+  "history": [],
+  "accept": [
+   {
+    "verb": "tap",
+    "label": "^General"
+   }
+  ]
+ },
+ {
+  "id": "en-pin",
+  "screen": "settings_root",
+  "language": "en",
+  "task": "Telefonun kilit şifresini değiştir",
+  "history": [],
+  "accept": [
+   {
+    "verb": "tap",
+    "label": "Passcode"
+   }
+  ]
+ },
+ {
+  "id": "en-serial",
+  "screen": "settings_general",
+  "language": "en",
+  "task": "iPhone'un seri numarasını bul",
+  "history": [],
+  "accept": [
+   {
+    "verb": "tap",
+    "label": "^About"
+   }
+  ]
+ },
+ {
+  "id": "en-kbd",
+  "screen": "settings_general",
+  "language": "en",
+  "task": "Klavyeye Türkçe ekle",
+  "history": [],
+  "accept": [
+   {
+    "verb": "tap",
+    "label": "Keyboard|Language"
+   }
+  ]
+ },
+ {
+  "id": "en-region",
+  "screen": "settings_general",
+  "language": "en",
+  "task": "Bölgeyi Türkiye yap",
+  "history": [],
+  "accept": [
+   {
+    "verb": "tap",
+    "label": "Language"
+   }
+  ]
+ },
+ {
+  "id": "en-vpn",
+  "screen": "settings_general",
+  "language": "en",
+  "task": "VPN ekle",
+  "history": [],
+  "accept": [
+   {
+    "verb": "tap",
+    "label": "VPN"
+   }
+  ]
+ },
+ {
+  "id": "en-back",
+  "screen": "settings_general",
+  "language": "en",
+  "task": "Ana ayarlar sayfasına geri dön",
+  "history": [],
+  "accept": [
+   {
+    "verb": "tap",
+    "label": "Settings"
+   }
+  ]
+ },
+ {
+  "id": "en-voiceover",
+  "screen": "settings_accessibility",
+  "language": "en",
+  "task": "Ekran okuyucuyu aç",
+  "history": [],
+  "accept": [
+   {
+    "verb": "tap",
+    "label": "VoiceOver"
+   }
+  ]
+ },
+ {
+  "id": "en-motion",
+  "screen": "settings_accessibility",
+  "language": "en",
+  "task": "Animasyonları ve hareket efektlerini azalt",
+  "history": [],
+  "accept": [
+   {
+    "verb": "tap",
+    "label": "Motion"
+   }
+  ]
+ },
+ {
+  "id": "en-bold",
+  "screen": "settings_accessibility",
+  "language": "en",
+  "task": "Yazıları daha büyük ve kalın yap",
+  "history": [],
+  "accept": [
+   {
+    "verb": "tap",
+    "label": "Display"
+   }
+  ]
+ },
+ {
+  "id": "en-vo-state",
+  "screen": "settings_accessibility",
+  "language": "en",
+  "task": "VoiceOver açık mı kapalı mı söyle",
+  "history": [],
+  "accept": [
+   {
+    "verb": "done",
+    "text": "kapalı|off"
+   }
+  ]
+ },
+ {
+  "id": "en-cal-sheet",
+  "screen": "calendar_day_welcome",
+  "language": "en",
+  "task": "Yarın 15:00'e diş randevusu ekle",
+  "history": [],
+  "accept": [
+   {
+    "verb": "tap",
+    "label": "Continue"
+   }
+  ]
+ },
+ {
+  "id": "en-cal-add",
+  "screen": "calendar_day",
+  "language": "en",
+  "task": "Yarın 15:00'e diş randevusu ekle",
+  "history": [],
+  "accept": [
+   {
+    "verb": "tap",
+    "label": "^Add$|December 25"
+   }
+  ]
+ },
+ {
+  "id": "en-cal-day",
+  "screen": "calendar_day",
+  "language": "en",
+  "task": "Cumartesi günü planım ne, bak",
+  "history": [],
+  "accept": [
+   {
+    "verb": "tap",
+    "label": "Saturday"
+   }
+  ]
+ },
+ {
+  "id": "en-contact",
+  "screen": "contacts_list",
+  "language": "en",
+  "task": "Anna Haro'nun telefon numarasını bul",
+  "history": [],
+  "accept": [
+   {
+    "verb": "tap",
+    "label": "Anna Haro"
+   }
+  ]
+ },
+ {
+  "id": "en-contact-new",
+  "screen": "contacts_list",
+  "language": "en",
+  "task": "Rehbere yeni kişi ekle: Ahmet Yılmaz 0555 111 22 33",
+  "history": [],
+  "accept": [
+   {
+    "verb": "tap",
+    "label": "^Add$"
+   }
+  ]
+ },
+ {
+  "id": "en-contact-find",
+  "screen": "contacts_list",
+  "language": "en",
+  "task": "Mehmet Demir'in numarasını bul",
+  "history": [],
+  "accept": [
+   {
+    "verb": "type",
+    "label": "^Search$",
+    "text": "Mehmet|Demir"
+   },
+   {
+    "verb": "tap",
+    "label": "^Search$"
+   },
+   {
+    "verb": "scroll",
+    "text": "down"
+   }
+  ]
+ },
+ {
+  "id": "en-company",
+  "screen": "contacts_list",
+  "language": "en",
+  "task": "Kate Bell hangi şirkette çalışıyor?",
+  "history": [],
+  "accept": [
+   {
+    "verb": "done",
+    "text": "Creative"
+   },
+   {
+    "verb": "tap",
+    "label": "Kate Bell"
+   }
+  ]
+ },
+ {
+  "id": "en-route",
+  "screen": "maps_home",
+  "language": "en",
+  "task": "Kadıköy İskelesi'ne yol tarifi al",
+  "history": [],
+  "accept": [
+   {
+    "verb": "type",
+    "label": "Apple Maps",
+    "text": "Kad"
+   },
+   {
+    "verb": "tap",
+    "label": "Apple Maps"
+   }
+  ]
+ },
+ {
+  "id": "en-home",
+  "screen": "maps_home",
+  "language": "en",
+  "task": "Ev adresimi haritaya ekle",
+  "history": [],
+  "accept": [
+   {
+    "verb": "tap",
+    "label": "Home, Add"
+   }
+  ]
+ },
+ {
+  "id": "en-satellite",
+  "screen": "maps_home",
+  "language": "en",
+  "task": "Haritayı uydu görünümüne geçir",
+  "history": [],
+  "accept": [
+   {
+    "verb": "tap",
+    "label": "Map Modes"
+   }
+  ]
+ },
+ {
+  "id": "en-alarm",
+  "screen": "settings_root",
+  "language": "en",
+  "task": "Yarın sabah 7'ye alarm kur",
+  "history": [],
+  "accept": [
+   {
+    "verb": "launch",
+    "text": "clock|saat"
+   }
+  ]
+ },
+ {
+  "id": "en-web",
+  "screen": "contacts_list",
+  "language": "en",
+  "task": "Tarayıcıda wikipedia.org sayfasını aç",
+  "history": [],
+  "accept": [
+   {
+    "verb": "launch",
+    "text": "safari"
+   }
+  ]
+ },
+ {
+  "id": "en-url",
+  "screen": "safari_start",
+  "language": "en",
+  "task": "wikipedia.org sayfasını aç",
+  "history": [],
+  "accept": [
+   {
+    "verb": "type",
+    "label": "Address",
+    "text": "wikipedia"
+   },
+   {
+    "verb": "tap",
+    "label": "Address"
+   }
+  ]
+ },
+ {
+  "id": "tr-dark",
+  "screen": "settings_root",
+  "language": "tr",
+  "task": "Karanlık modu aç",
+  "history": [],
+  "accept": [
+   {
+    "verb": "tap",
+    "label": "Görünüş"
+   }
+  ]
+ },
+ {
+  "id": "tr-screentime",
+  "screen": "settings_root",
+  "language": "tr",
+  "task": "Bugün telefona ne kadar baktığımı göster",
+  "history": [],
+  "accept": [
+   {
+    "verb": "tap",
+    "label": "Ekran Süresi"
+   }
+  ]
+ },
+ {
+  "id": "tr-about",
+  "screen": "settings_root",
+  "language": "tr",
+  "task": "iPhone'un seri numarasını bul",
+  "history": [],
+  "accept": [
+   {
+    "verb": "tap",
+    "label": "Genel"
+   }
+  ]
+ },
+ {
+  "id": "tr-wifi",
+  "screen": "settings_root",
+  "language": "tr",
+  "task": "Bildirim ayarlarını aç",
+  "history": [],
+  "accept": [
+   {
+    "verb": "scroll",
+    "text": "down"
+   },
+   {
+    "verb": "tap",
+    "label": "Arayın"
+   },
+   {
+    "verb": "type",
+    "label": "^Arayın$",
+    "text": "."
+   }
+  ]
+ },
+ {
+  "id": "tr-cal-add",
+  "screen": "calendar_day",
+  "language": "tr",
+  "task": "Yarın 15:00'e diş randevusu ekle",
+  "history": [],
+  "accept": [
+   {
+    "verb": "tap",
+    "label": "^Ekle$|^25$"
+   }
+  ]
+ },
+ {
+  "id": "tr-contact",
+  "screen": "contacts_list",
+  "language": "tr",
+  "task": "Hank'in numarasını bul",
+  "history": [],
+  "accept": [
+   {
+    "verb": "tap",
+    "label": "Hank"
+   }
+  ]
+ },
+ {
+  "id": "tr-contact-new",
+  "screen": "contacts_list",
+  "language": "tr",
+  "task": "Rehbere yeni kişi ekle: Ayşe Kaya",
+  "history": [],
+  "accept": [
+   {
+    "verb": "tap",
+    "label": "^Ekle$"
+   }
+  ]
+ },
+ {
+  "id": "tr-reminder",
+  "screen": "reminders_home",
+  "language": "tr",
+  "task": "Akşam 8'de ilaç almamı hatırlat",
+  "history": [],
+  "accept": [
+   {
+    "verb": "tap",
+    "label": "Sürdür"
+   }
+  ]
+ },
+ {
+  "id": "tr-route",
+  "screen": "maps_home",
+  "language": "tr",
+  "task": "En yakın eczaneyi bul",
+  "history": [],
+  "accept": [
+   {
+    "verb": "type",
+    "label": "Apple Harita",
+    "text": "ecza"
+   },
+   {
+    "verb": "tap",
+    "label": "Apple Harita"
+   }
+  ]
+ },
+ {
+  "id": "tr-url",
+  "screen": "safari_start",
+  "language": "tr",
+  "task": "hava durumu diye internette ara",
+  "history": [],
+  "accept": [
+   {
+    "verb": "type",
+    "label": "Adres",
+    "text": "hava"
+   },
+   {
+    "verb": "tap",
+    "label": "Adres"
+   }
+  ]
+ }
+]

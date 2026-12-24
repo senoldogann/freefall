@@ -1,0 +1,398 @@
+//! A screen as the model reads it: a short numbered list.
+
+use crate::ax::{Element, ObjectRef, Rect, traits};
+
+use super::words::fold;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Role {
+    Button,
+    Text,
+    Title,
+    Field,
+    Password,
+    Search,
+    Switch,
+    Slider,
+    Wheel,
+    Stepper,
+    Link,
+    Tab,
+    Image,
+    Icon,
+}
+
+impl Role {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Button => "button",
+            Self::Text => "text",
+            Self::Title => "title",
+            Self::Field => "field",
+            Self::Password => "password",
+            Self::Search => "search",
+            Self::Switch => "switch",
+            Self::Slider => "slider",
+            Self::Wheel => "wheel",
+            Self::Stepper => "stepper",
+            Self::Link => "link",
+            Self::Tab => "tab",
+            Self::Image => "image",
+            Self::Icon => "icon",
+        }
+    }
+
+    /// Nothing happens when it is pressed.
+    pub fn is_passive(self) -> bool {
+        matches!(self, Self::Text | Self::Title | Self::Image)
+    }
+
+    pub fn takes_text(self) -> bool {
+        matches!(self, Self::Field | Self::Password | Self::Search)
+    }
+
+    pub fn takes_value(self) -> bool {
+        matches!(self, Self::Switch | Self::Slider | Self::Wheel | Self::Stepper)
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Item {
+    pub object: ObjectRef,
+    pub role: Role,
+    pub label: String,
+    pub value: String,
+    pub is_selected: bool,
+    pub is_enabled: bool,
+    pub is_focused: bool,
+    pub frame: Rect,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Screen {
+    pub app: String,
+    pub frame: Rect,
+    /// What the keyboard's Return key says, while a keyboard is up.
+    pub return_key: Option<String>,
+    /// The return key itself, to press it.
+    pub return_object: Option<ObjectRef>,
+    pub is_loading: bool,
+    pub back: Option<ObjectRef>,
+    pub items: Vec<Item>,
+}
+
+/// `XCUIElementType` numbers.
+mod kind {
+    pub const BUTTON: i64 = 9;
+    pub const KEYBOARD: i64 = 19;
+    pub const KEY: i64 = 20;
+    pub const SLIDER: i64 = 33;
+    pub const SPINNER: i64 = 36;
+    pub const WHEEL: i64 = 39;
+    pub const SWITCH: i64 = 40;
+    pub const TOGGLE: i64 = 41;
+    pub const LINK: i64 = 42;
+    pub const IMAGE: i64 = 43;
+    pub const ICON: i64 = 44;
+    pub const SEARCH: i64 = 45;
+    pub const TEXT: i64 = 48;
+    pub const FIELD: i64 = 49;
+    pub const PASSWORD: i64 = 50;
+    pub const TEXT_VIEW: i64 = 52;
+    pub const STEPPER: i64 = 79;
+    pub const TAB: i64 = 80;
+}
+
+fn role(element: &Element) -> Option<Role> {
+    Some(match element.kind {
+        kind::FIELD | kind::TEXT_VIEW => Role::Field,
+        kind::PASSWORD => Role::Password,
+        kind::SEARCH => Role::Search,
+        kind::SWITCH | kind::TOGGLE => Role::Switch,
+        kind::SLIDER => Role::Slider,
+        kind::WHEEL => Role::Wheel,
+        kind::STEPPER => Role::Stepper,
+        kind::TAB => Role::Tab,
+        kind::ICON => Role::Icon,
+        _ if element.has(traits::SWITCH) => Role::Switch,
+        _ if element.has(traits::SEARCH_FIELD) => Role::Search,
+        _ if element.has(traits::TEXT_FIELD) => Role::Field,
+        _ if element.has(traits::TAB) => Role::Tab,
+        _ if element.has(traits::HEADER) => Role::Title,
+        kind::LINK => Role::Link,
+        _ if element.has(traits::LINK) => Role::Link,
+        kind::BUTTON => Role::Button,
+        _ if element.has(traits::ADJUSTABLE) => Role::Wheel,
+        _ if element.has(traits::BUTTON) => Role::Button,
+        kind::TEXT => Role::Text,
+        kind::IMAGE => Role::Image,
+        _ if element.has(traits::TEXT) => Role::Text,
+        _ if element.has(traits::IMAGE) => Role::Image,
+        // a cell or custom view that VoiceOver reads out
+        _ if !element.label.is_empty() || !element.value.is_empty() => Role::Button,
+        _ => return None,
+    })
+}
+
+const LONGEST_LABEL: usize = 90;
+const LONGEST_VALUE: usize = 80;
+
+/// Turns the elements of the app in front, its root first, into the list. `app` is its name.
+pub fn encode(app: &str, elements: &[Element]) -> Screen {
+    let frame = elements.first().map(|root| root.frame).unwrap_or_default();
+    let keyboard = keyboard_top(elements);
+    let is_key = |element: &Element| keyboard.is_some_and(|top| element.frame.center().1 >= top);
+    let is_visible = |element: &Element| element.frame.width > 1.0 && element.frame.height > 1.0 && frame.contains(element.frame.center());
+    let return_key = elements.iter().find(|element| is_key(element) && is_return_key(element));
+    let mut items: Vec<Item> = Vec::new();
+    for element in elements.iter().skip(1).filter(|element| element.children.is_empty() && is_visible(element) && !is_key(element)) {
+        let Some(role) = role(element) else { continue };
+        let item = item(element, role);
+        let is_nameless = item.label.is_empty() && item.value.is_empty();
+        let is_repeat = items.iter().any(|known| known.label == item.label && known.role == item.role && known.frame == item.frame);
+        // a picture without a name says nothing, a button without one may still be the way on
+        if is_repeat || (is_nameless && item.role.is_passive()) {
+            continue;
+        }
+        items.push(item);
+    }
+    Screen {
+        app: app.to_owned(),
+        frame,
+        return_key: keyboard.map(|_| return_key.map(|key| key.label.clone()).unwrap_or_default()),
+        return_object: return_key.map(|key| key.object),
+        is_loading: elements.iter().any(|element| element.kind == kind::SPINNER && is_visible(element)),
+        back: elements.iter().find(|element| element.has(traits::BACK_BUTTON) && is_visible(element)).map(|element| element.object),
+        items,
+    }
+}
+
+fn item(element: &Element, role: Role) -> Item {
+    let value = if element.value == element.placeholder { "" } else { &element.value };
+    let label = [&element.label, &element.placeholder].into_iter().find(|name| !name.trim().is_empty());
+    // an empty field shows its hint as its value
+    let (label, value) = match label {
+        Some(label) => (label.as_str(), value),
+        None if role.takes_text() && !element.is_focused => (value, ""),
+        None => ("", value),
+    };
+    Item {
+        object: element.object,
+        role,
+        label: one_line(label, LONGEST_LABEL),
+        value: if value == label { String::new() } else { one_line(value, LONGEST_VALUE) },
+        is_selected: element.has(traits::SELECTED),
+        is_enabled: !element.has(traits::DISABLED),
+        is_focused: element.is_focused,
+        frame: element.frame,
+    }
+}
+
+/// Everything from the top of the keys down belongs to the keyboard.
+fn keyboard_top(elements: &[Element]) -> Option<f64> {
+    let keys = elements.iter().filter(|element| element.kind == kind::KEY && element.frame.height > 1.0);
+    let tops: Vec<f64> = keys.map(|key| key.frame.y).collect();
+    let whole = elements.iter().find(|element| element.kind == kind::KEYBOARD && element.frame.height > 1.0).map(|board| board.frame.y);
+    // a lone "key" is a widget that calls itself one
+    if tops.len() < 8 { whole } else { tops.into_iter().reduce(f64::min) }
+}
+
+fn is_return_key(element: &Element) -> bool {
+    matches!(element.identifier.to_lowercase().as_str(), "return" | "go" | "search" | "send" | "done" | "next" | "join" | "continue" | "route")
+}
+
+fn one_line(text: &str, limit: usize) -> String {
+    text.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(limit).collect()
+}
+
+/// The exact text the model reads.
+pub fn render(screen: &Screen) -> String {
+    let mut text = format!("app \"{}\"", screen.app);
+    if let Some(key) = &screen.return_key {
+        text += &format!(", keyboard up, enter means \"{key}\"");
+    }
+    if screen.is_loading {
+        text += ", still loading";
+    }
+    if screen.items.is_empty() {
+        text += ", nothing readable";
+    }
+    for (index, item) in screen.items.iter().enumerate() {
+        text += &format!("\n{} {}", index + 1, item.role.name());
+        text += &if item.label.is_empty() { format!(" without a name ({})", place(item, screen)) } else { format!(" \"{}\"", item.label) };
+        if !item.value.is_empty() {
+            text += &format!(" = {}", item.value);
+        }
+        if item.is_selected {
+            text += ", selected";
+        }
+        if !item.is_enabled {
+            text += ", disabled";
+        }
+    }
+    text
+}
+
+fn place(item: &Item, screen: &Screen) -> String {
+    let (x, y) = item.frame.center();
+    let part = |at: f64, size: f64, names: [&'static str; 3]| names[((at / size.max(1.0) * 3.0) as usize).min(2)];
+    format!("{} {}", part(y, screen.frame.height, ["top", "middle", "bottom"]), part(x, screen.frame.width, ["left", "center", "right"]))
+}
+
+/// The same thing on a newer reading of the screen, because pages move while the model thinks.
+pub fn relocate<'a>(wanted: &Item, screen: &'a Screen) -> Option<&'a Item> {
+    let distance = |item: &Item| {
+        let ((x1, y1), (x2, y2)) = (item.frame.center(), wanted.frame.center());
+        (x1 - x2).hypot(y1 - y2)
+    };
+    let alike = screen.items.iter().filter(|item| item.role == wanted.role && item.label == wanted.label);
+    alike.min_by(|a, b| distance(a).total_cmp(&distance(b)))
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum Found<'a> {
+    One(&'a Item),
+    None,
+    /// Different things fit equally well.
+    Several(Vec<&'a Item>),
+}
+
+/// Finds something to press by the name the model expects it to have. A mere text counts only if it says exactly that.
+pub fn find_to_press<'a>(name: &str, screen: &'a Screen) -> Found<'a> {
+    best(screen, |item| {
+        let fit = fit(name, item);
+        // of a heading and a row with the same words, the row is meant
+        if item.role.is_passive() { if fit >= EXACT { 1 } else { 0 } } else { fit * 2 }
+    })
+}
+
+/// Finds something to read by its name.
+pub fn find_to_read<'a>(name: &str, screen: &'a Screen) -> Found<'a> {
+    best(screen, |item| fit(name, item) * 2 + i32::from(fit(name, item) > 0 && !item.value.is_empty()))
+}
+
+const EXACT: i32 = 5;
+
+/// How well a name fits an item: 0 is not at all.
+fn fit(name: &str, item: &Item) -> i32 {
+    let (wanted, label) = (fold(name), fold(&item.label));
+    if wanted.trim().is_empty() || label.trim().is_empty() {
+        0
+    } else if label == wanted {
+        EXACT + 1
+    } else if fold(&format!("{} {}", item.label, item.value)) == wanted {
+        EXACT
+    } else if label.starts_with(&wanted) {
+        4
+    } else if label.contains(&wanted) {
+        3
+    } else if words_alike(&wanted, &label) {
+        2
+    } else if label.trim().len() >= 4 && wanted.contains(&label) {
+        1
+    } else {
+        0
+    }
+}
+
+/// Whether every wanted word begins like a word of the label, in the same order. Turkish says most things with
+/// endings: "Arkaya Dokunma" means "Arkaya Dokun".
+fn words_alike(wanted: &str, label: &str) -> bool {
+    let alike = |a: &str, b: &str| {
+        let common = a.chars().zip(b.chars()).take_while(|(a, b)| a == b).count();
+        common >= 4 && common * 5 >= a.chars().count().max(b.chars().count()) * 3 || a == b
+    };
+    let mut words = label.split_whitespace();
+    wanted.split_whitespace().all(|word| words.any(|other| alike(word, other)))
+}
+
+fn best(screen: &Screen, score: impl Fn(&Item) -> i32) -> Found<'_> {
+    let top = screen.items.iter().map(&score).max().unwrap_or(0);
+    let hits: Vec<&Item> = screen.items.iter().filter(|item| top > 0 && score(item) == top).collect();
+    match hits[..] {
+        [] => Found::None,
+        [only] => Found::One(only),
+        // things with the same name are the same to the model: the first one is meant
+        [first, ..] if hits.iter().all(|item| fold(&item.label) == fold(&first.label)) => Found::One(first),
+        _ => Found::Several(hits),
+    }
+}
+
+/// Whether two readings show the same content, wherever it moved.
+pub fn reads_the_same(a: &Screen, b: &Screen) -> bool {
+    let content = |screen: &Screen| -> Vec<(Role, String, String, bool)> {
+        screen.items.iter().map(|item| (item.role, item.label.clone(), item.value.clone(), item.is_selected)).collect()
+    };
+    a.app == b.app && a.return_key.is_some() == b.return_key.is_some() && content(a) == content(b)
+}
+
+#[cfg(test)]
+pub(crate) mod tests {
+    use super::*;
+
+    pub fn element(kind: i64, bits: u64, label: &str, value: &str, y: f64) -> Element {
+        Element {
+            object: ObjectRef { pid: 1, id: y as u64, is_app: false },
+            parent: Some(0),
+            depth: 1,
+            label: label.into(),
+            value: value.into(),
+            placeholder: String::new(),
+            identifier: String::new(),
+            frame: Rect { x: 20.0, y, width: 400.0, height: 50.0 },
+            kind,
+            traits: bits,
+            is_focused: false,
+            children: Vec::new(),
+        }
+    }
+
+    pub fn page(rows: &[(i64, u64, &str, &str)]) -> Screen {
+        let mut root = element(1, 0, "Ayarlar", "", 0.0);
+        root.frame = Rect { x: 0.0, y: 0.0, width: 440.0, height: 956.0 };
+        let rows = rows.iter().enumerate().map(|(i, (kind, bits, label, value))| element(*kind, *bits, label, value, 100.0 + 60.0 * i as f64));
+        encode("Ayarlar", &std::iter::once(root).chain(rows).collect::<Vec<_>>())
+    }
+
+    #[test]
+    fn a_page_becomes_a_short_list() {
+        let screen = page(&[
+            (48, traits::HEADER, "Genel", ""),
+            (9, traits::BUTTON, "Hakkında", ""),
+            (40, traits::SWITCH, "Wi-Fi", "1"),
+            (9, traits::BUTTON | traits::SELECTED, "Koyu", ""),
+            (9, traits::BUTTON, "", ""),
+            (43, traits::IMAGE, "", ""),
+        ]);
+        let expected = "app \"Ayarlar\"\n1 title \"Genel\"\n2 button \"Hakkında\"\n3 switch \"Wi-Fi\" = 1\n4 button \"Koyu\", selected\n5 button without a name (middle center)";
+        assert_eq!(render(&screen), expected);
+    }
+
+    #[test]
+    fn things_are_found_by_the_name_the_model_expects() {
+        let screen = page(&[(48, traits::HEADER, "Genel", ""), (9, 1, "Genel", ""), (9, 1, "Klavye Kısayolları", ""), (9, 1, "Klavyeler", "3")]);
+        let label = |name: &str| match find_to_press(name, &screen) {
+            Found::One(item) => format!("{} {}", item.role.name(), item.label),
+            other => format!("{other:?}").chars().take(7).collect(),
+        };
+        assert_eq!(label("GENEL"), "button Genel");
+        assert_eq!(label("klavyeler"), "button Klavyeler");
+        assert_eq!(label("Klavye"), "button Klavye Kısayolları");
+        assert_eq!(label("Bluetooth"), "None");
+    }
+
+    #[test]
+    fn turkish_endings_do_not_matter() {
+        let screen = page(&[(48, traits::TEXT, "Arkaya Dokunma ile iPhone'un arkasına dokunun", ""), (9, 1, "Arkaya Dokun", ""), (9, 1, "Dokunma Uyarlamaları", "")]);
+        assert!(matches!(find_to_press("Arkaya Dokunma", &screen), Found::One(item) if item.label == "Arkaya Dokun"));
+        assert!(matches!(find_to_read("Arkaya Dokunma", &screen), Found::One(item) if item.role == Role::Text));
+        assert_eq!(find_to_press("Bluetooth", &screen), Found::None);
+    }
+
+    #[test]
+    fn an_empty_search_field_is_named_after_its_hint() {
+        let screen = page(&[(45, traits::SEARCH_FIELD, "", "Arayın")]);
+        assert_eq!(render(&screen), "app \"Ayarlar\"\n1 search \"Arayın\"");
+    }
+}

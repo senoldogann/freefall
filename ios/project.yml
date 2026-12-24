@@ -1,0 +1,63 @@
+name: Freefall
+options:
+  bundleIdPrefix: dev.freefall
+  deploymentTarget:
+    iOS: "27.0"
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    SWIFT_STRICT_CONCURRENCY: complete
+    CODE_SIGN_STYLE: Automatic
+    CURRENT_PROJECT_VERSION: 1
+    MARKETING_VERSION: "1.0"
+    TARGETED_DEVICE_FAMILY: 1
+targets:
+  Freefall:
+    type: application
+    platform: iOS
+    sources: [App, Shared]
+    dependencies:
+      - target: FreefallWidgets
+    info:
+      path: App/Info.plist
+      properties:
+        CFBundleDisplayName: Freefall
+        CFBundleDevelopmentRegion: tr
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        CFBundleURLTypes:
+          - CFBundleURLName: dev.freefall.app
+            CFBundleURLSchemes: [freefall]
+        UILaunchScreen:
+          UIColorName: Ground
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationPortraitUpsideDown, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
+        UIBackgroundModes: [audio]
+        NSSupportsLiveActivities: true
+        NSMicrophoneUsageDescription: Ne yapmasını istediğini duymak için. Ses telefonda yazıya çevrilir, kaydedilmez.
+        NSSpeechRecognitionUsageDescription: Söylediğini telefonda yazıya çevirmek için.
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.freefall.app
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: $(inherited) FREEFALL_APP
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: Signal
+  FreefallWidgets:
+    type: app-extension
+    platform: iOS
+    sources: [Widgets, Shared]
+    info:
+      path: Widgets/Info.plist
+      properties:
+        CFBundleDisplayName: Freefall
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.freefall.app.widgets
+schemes:
+  Freefall:
+    build:
+      targets:
+        Freefall: all

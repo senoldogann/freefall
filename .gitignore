@@ -1,0 +1,10 @@
+.DS_Store
+target/
+.build/
+.venv/
+__pycache__/
+DerivedData/
+# made by xcodegen from project.yml
+*.xcodeproj/
+ios/App/Info.plist
+ios/Widgets/Info.plist

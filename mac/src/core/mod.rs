@@ -1,0 +1,10 @@
+//! Everything that needs no phone and no network: what a screen says, what an answer means, what is allowed.
+
+pub mod action;
+pub mod catalog;
+pub mod guard;
+pub mod narrate;
+pub mod prompt;
+pub mod schedule;
+pub mod screen;
+pub mod words;

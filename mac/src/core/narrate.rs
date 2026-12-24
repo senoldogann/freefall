@@ -1,0 +1,31 @@
+//! What a step is, in a few words for the owner.
+
+use super::action::{Action, Aim, Direction};
+use super::screen::Screen;
+
+pub fn narrate(action: &Action, seen: &Screen) -> String {
+    let name = |aim: &Aim| match aim {
+        Aim::Name(name) => Some(name.clone()),
+        Aim::Number(number) => number.checked_sub(1).and_then(|index| seen.items.get(index)).map(|item| item.label.clone()),
+    };
+    let with = |aim: &Aim, what: &str, alone: &str| match name(aim).filter(|name| !name.is_empty()) {
+        Some(name) => format!("{}: {what}", name.chars().take(40).collect::<String>()),
+        None => alone.to_owned(),
+    };
+    match action {
+        Action::Open { app, .. } => format!("{app} açılıyor"),
+        Action::Tap(aim) | Action::Hold(aim) => with(aim, "seçiliyor", "Seçiliyor"),
+        Action::Type(aim, _) => with(aim, "yazılıyor", "Yazılıyor"),
+        Action::Set(aim, value) => with(aim, &format!("{value} yapılıyor"), "Ayarlanıyor"),
+        Action::Enter => "Onaylanıyor".into(),
+        Action::Scroll(Direction::Down) => "Aşağıya bakılıyor".into(),
+        Action::Scroll(Direction::Up) => "Yukarıya bakılıyor".into(),
+        Action::Back => "Geri dönülüyor".into(),
+        Action::Home => "Ana ekrana dönülüyor".into(),
+        Action::Wait => "Bekleniyor".into(),
+        Action::Touch(..) => "Dokunuluyor".into(),
+        Action::Expect(_) | Action::Look | Action::Picture | Action::AnswerValue(_) => "Kontrol ediliyor".into(),
+        Action::Schedule { .. } | Action::Unschedule(_) => "Plan yapılıyor".into(),
+        Action::Answer(_) | Action::Done(_) | Action::Fail(_) => "Bitiriliyor".into(),
+    }
+}

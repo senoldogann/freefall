@@ -1,0 +1,187 @@
+//! Experiments on the owner's iPhone. Not part of the product. Everything here stays inside Settings and our own app,
+//! and prints names only when asked to by `names`.
+
+use std::time::{Duration, Instant};
+
+use freefall::ax::{self, Act, Element, ObjectRef};
+use freefall::phone::{Phone, Spot};
+
+type Outcome<T> = Result<T, Box<dyn std::error::Error>>;
+
+fn ms(since: Instant) -> f64 {
+    since.elapsed().as_secs_f64() * 1000.0
+}
+
+async fn page(phone: &Phone, pid: Option<i64>) -> Outcome<Vec<Element>> {
+    let root: ObjectRef = match pid {
+        Some(pid) => ax::app_by_process(phone.eyes(), pid).await?,
+        None => ax::front_app(phone.eyes()).await?,
+    };
+    Ok(ax::walk(phone.eyes(), root).await?)
+}
+
+fn labels(elements: &[Element]) -> Vec<&str> {
+    elements.iter().map(|e| e.label.as_str()).collect()
+}
+
+fn find(elements: &[Element], names: &str) -> Outcome<Element> {
+    let wanted: Vec<&str> = names.split('|').collect();
+    // "#45" is anything of kind 45, a search field
+    let kind = names.strip_prefix('#').and_then(|kind| kind.parse().ok());
+    let hit = elements.iter().skip(1).find(|e| Some(e.kind) == kind || wanted.contains(&e.label.as_str()) || wanted.contains(&e.identifier.as_str()));
+    hit.cloned().ok_or_else(|| format!("no {names:?} among {} elements", elements.len()).into())
+}
+
+/// Reads until the page differs from `before` and two readings agree.
+async fn settled(phone: &Phone, before: &[Element], start: Instant) -> Outcome<String> {
+    let mut changed = None;
+    let mut last: Vec<Element> = before.to_vec();
+    while ms(start) < 2500.0 {
+        let Ok(now) = page(phone, None).await else { continue };
+        if labels(&now) != labels(before) {
+            let first = *changed.get_or_insert(ms(start));
+            if labels(&now) == labels(&last) {
+                return Ok(format!("changed after {first:.0} ms, ready after {:.0} ms, {} elements", ms(start), now.len()));
+            }
+        }
+        last = now;
+    }
+    Ok("nothing changed in 2500 ms".into())
+}
+
+#[tokio::main]
+async fn main() -> Outcome<()> {
+    let arguments: Vec<String> = std::env::args().skip(1).collect();
+    let (udid, steps) = arguments.split_first().ok_or("usage: lab <UDID> step...")?;
+    let start = Instant::now();
+    let mut phone = Phone::connect(udid).await?;
+    println!("connected in {:.0} ms", ms(start));
+    let mut opened = Vec::new();
+    for step in steps {
+        let (what, rest) = step.split_once(':').unwrap_or((step, ""));
+        let result = run(&mut phone, what, rest, &mut opened).await;
+        println!("{step}: {}", result.unwrap_or_else(|error| format!("FAILED {error}")));
+    }
+    Ok(())
+}
+
+async fn run(phone: &mut Phone, what: &str, rest: &str, opened: &mut Vec<i64>) -> Outcome<String> {
+    let start = Instant::now();
+    Ok(match what {
+        "open" => {
+            let (bundle, link) = rest.split_once(' ').map_or((rest, None), |(bundle, link)| (bundle, Some(link)));
+            let before = page(phone, None).await.unwrap_or_default();
+            let start = Instant::now();
+            let pid = phone.open(bundle, link).await?;
+            opened.push(pid);
+            format!("asked in {:.0} ms, {}", ms(start), settled(phone, &before, start).await?)
+        }
+        // type:<name>=<text>: focus and paste
+        "type" => {
+            let (name, text) = rest.split_once('=').ok_or("type:name=text")?;
+            let target = find(&page(phone, None).await?, name)?;
+            if !target.is_focused {
+                ax::act(phone.eyes(), target.object, Act::Press).await?;
+                while !ax::look_at(phone.eyes(), target.object).await?.is_focused && ms(start) < 2000.0 {}
+            }
+            let focused = ms(start);
+            phone.paste(target.object, text).await?;
+            format!("focused in {focused:.0} ms, typed in {:.0} ms, field reads {:?}", ms(start) - focused, ax::look_at(phone.eyes(), target.object).await?.value)
+        }
+        "sleep" => {
+            tokio::time::sleep(Duration::from_millis(rest.parse()?)).await;
+            "ok".into()
+        }
+        "read" => {
+            let elements = page(phone, None).await?;
+            format!("{} elements in {:.0} ms", elements.len(), ms(start))
+        }
+        // Apple's own apps by name; of the others only how many there are
+        "apps" => {
+            let apps = phone.apps().await?;
+            let (apple, others): (Vec<_>, Vec<_>) = apps.iter().partition(|app| app.bundle_id.starts_with("com.apple."));
+            let names: Vec<String> = apple.iter().map(|app| format!("{}={}", app.name, app.bundle_id.trim_start_matches("com.apple."))).collect();
+            format!("{:.0} ms, {} others, Apple: {}", ms(start), others.len(), names.join(", "))
+        }
+        // to the top, by touching the status bar
+        "top" => {
+            let before = page(phone, None).await?;
+            let start = Instant::now();
+            phone.touch(Spot { x: 0.25, y: 0.012 }, Duration::ZERO).await?;
+            format!("done in {:.0} ms, {}", ms(start), settled(phone, &before, start).await?)
+        }
+        "pagedown" | "pageup" => {
+            let before = page(phone, None).await?;
+            // without a name: whatever is in the middle of the page
+            let target = if rest.is_empty() { before[before.len() / 2].clone() } else { find(&before, rest)? };
+            let start = Instant::now();
+            let did = ax::act(phone.eyes(), target.object, if what == "pagedown" { Act::PageDown } else { Act::PageUp }).await?;
+            format!("did {did} in {:.0} ms, {}", ms(start), settled(phone, &before, start).await?)
+        }
+        // picture:<file>: only for our own app and Settings
+        "picture" => {
+            let png = phone.picture().await?;
+            std::fs::write(rest, &png)?;
+            format!("{} KB in {:.0} ms", png.len() / 1024, ms(start))
+        }
+        // only the headings of the page and how much is on it
+        "title" => {
+            let screen = freefall::agent::read(phone).await?;
+            let titles: Vec<&str> = screen.items.iter().filter(|item| item.role.name() == "title").map(|item| item.label.as_str()).take(2).collect();
+            format!("{titles:?}, {} items", screen.items.len())
+        }
+        // the page as the model reads it
+        "show" => freefall::core::screen::render(&freefall::agent::read(phone).await?),
+        // the kinds on the page and how often each occurs, without any text
+        "kinds" => {
+            let elements = page(phone, None).await?;
+            let mut kinds = std::collections::BTreeMap::new();
+            elements.iter().for_each(|e| *kinds.entry(e.kind).or_insert(0) += 1);
+            format!("{kinds:?}")
+        }
+        // the value of one thing
+        "value" => {
+            let target = find(&page(phone, None).await?, rest)?;
+            format!("value {:?}, focused {}, traits {:x}", target.value, target.is_focused, target.traits)
+        }
+        "names" => {
+            let elements = page(phone, None).await?;
+            elements.iter().map(|e| format!("\n   {}{:?} = {:?} [{}] kind {} traits {:x}", "  ".repeat(e.depth), e.label, e.value, e.identifier, e.kind, e.traits)).collect()
+        }
+        "press" | "touch" => {
+            let before = page(phone, None).await?;
+            let target = find(&before, rest)?;
+            let start = Instant::now();
+            if what == "press" {
+                ax::act(phone.eyes(), target.object, Act::Press).await?;
+            } else {
+                let (x, y) = target.frame.center();
+                phone.touch(Spot { x: x / before[0].frame.width, y: y / before[0].frame.height }, Duration::ZERO).await?;
+            }
+            format!("done in {:.0} ms, {}", ms(start), settled(phone, &before, start).await?)
+        }
+        "set" => {
+            let (name, text) = rest.split_once('=').ok_or("set:name=text")?;
+            let before = page(phone, None).await?;
+            let target = find(&before, name)?;
+            let start = Instant::now();
+            ax::set_value(phone.eyes(), target.object, text).await?;
+            format!("done in {:.0} ms, {}", ms(start), settled(phone, &before, start).await?)
+        }
+        // behind:<n>[:press:<name>]: the nth app opened here, while another one is in front
+        "behind" => {
+            let (n, press) = rest.split_once(':').map_or((rest, None), |(n, press)| (n, Some(press)));
+            let pid = *opened.get(n.parse::<usize>()?).ok_or("not opened")?;
+            let elements = tokio::time::timeout(Duration::from_secs(3), page(phone, Some(pid))).await.map_err(|_| "no answer in 3 s")??;
+            let read = ms(start);
+            let Some(name) = press else { return Ok(format!("{} elements in {read:.0} ms", elements.len())) };
+            let target = find(&elements, name)?;
+            let start = Instant::now();
+            let did = ax::act(phone.eyes(), target.object, Act::Press).await?;
+            tokio::time::sleep(Duration::from_millis(700)).await;
+            let after = page(phone, Some(pid)).await?;
+            format!("read in {read:.0} ms, pressed ({did}) in {:.0} ms, page changed: {}", ms(start) - 700.0, labels(&after) != labels(&elements))
+        }
+        other => return Err(format!("unknown step {other}").into()),
+    })
+}

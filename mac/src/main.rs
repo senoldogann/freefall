@@ -1,0 +1,106 @@
+use std::time::Instant;
+
+use clap::{Parser, Subcommand};
+use freefall::agent::{Agent, Event, Outcome, Task};
+use freefall::brain::Brain;
+use freefall::core::catalog::Catalog;
+use freefall::core::guard::Reach;
+use freefall::phone::Phone;
+use freefall::store::{self, Plans};
+
+/// Drives your iPhone: say what you want, it does it.
+#[derive(Parser)]
+struct Cli {
+    #[command(subcommand)]
+    command: Command,
+}
+
+#[derive(Subcommand)]
+enum Command {
+    /// Stays there for the Freefall app on the phone
+    Serve {
+        #[arg(long)]
+        phone: String,
+        #[arg(long, default_value = "claude-sonnet-5-6")]
+        model: String,
+    },
+    /// Starts Freefall with this Mac and lets it reach the phone over Wi-Fi
+    Install {
+        #[arg(long)]
+        phone: String,
+        #[arg(long, default_value = "claude-sonnet-5-6")]
+        model: String,
+    },
+    /// Stops starting Freefall with this Mac
+    Uninstall,
+    /// Keeps the phone's passcode in the Keychain, read from standard input, so that planned work can open the phone
+    Passcode {
+        #[arg(long)]
+        phone: String,
+        /// Remove it instead
+        #[arg(long)]
+        forget: bool,
+    },
+    /// Does tasks, one after another
+    Run {
+        #[arg(long)]
+        phone: String,
+        #[arg(long, default_value = "claude-sonnet-5-6")]
+        model: String,
+        /// Open and read pages, but change nothing
+        #[arg(long)]
+        look_only: bool,
+        /// Print every screen the model is shown
+        #[arg(long)]
+        trace: bool,
+        #[arg(required = true)]
+        tasks: Vec<String>,
+    },
+}
+
+#[tokio::main]
+async fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let (phone, model, look_only, trace, tasks) = match Cli::parse().command {
+        Command::Serve { phone, model } => return Ok(freefall::serve::serve(&phone, &model).await?),
+        Command::Install { phone, model } => return Ok(freefall::setup::install(&phone, &model).await?),
+        Command::Uninstall => return Ok(freefall::setup::uninstall()?),
+        Command::Passcode { phone, forget: true } => return Ok(store::forget_passcode(&phone)?),
+        Command::Passcode { phone, forget: false } => {
+            let mut passcode = String::new();
+            std::io::stdin().read_line(&mut passcode)?;
+            return Ok(store::keep_passcode(&phone, passcode.trim_end_matches(['\r', '\n']))?);
+        }
+        Command::Run { phone, model, look_only, trace, tasks } => (phone, model, look_only, trace, tasks),
+    };
+    let mut brain = Brain::start(&model)?;
+    let start = Instant::now();
+    let mut phone = Phone::connect(&phone).await?;
+    let catalog = Catalog::new(phone.apps().await?);
+    println!("ready in {} ms", start.elapsed().as_millis());
+    let mut plans = Plans::load()?;
+    let reach = if look_only { Reach::LookOnly } else { Reach::Everything };
+    for task in &tasks {
+        println!("\n> {task}");
+        let start = Instant::now();
+        let notify = |event: Event| match event {
+            Event::Shown { screen } if trace => println!("{}", screen.lines().map(|line| format!("  | {line}\n")).collect::<String>()),
+            Event::Shown { .. } | Event::Starting { .. } => {}
+            Event::Thought { ms } => println!("  thought {ms:.0} ms"),
+            Event::Step { line, ms, problem } => println!("    {line}  {ms:.0} ms{}", problem.map(|why| format!("  -> {why}")).unwrap_or_default()),
+        };
+        let (_stop, stopped) = tokio::sync::watch::channel(false);
+        let task = Task { request: task, words: task, plans: &mut plans, is_following: false, reach, stopped };
+        let outcome = Agent::run(&mut phone, &mut brain, &catalog, task, &notify).await;
+        // the next task gets a fresh conversation
+        brain = Brain::start(&model)?;
+        let text = match outcome {
+            Ok(Outcome::Done(text)) => format!("done: {text}"),
+            Ok(Outcome::Answer(text)) => format!("answer: {text}"),
+            Ok(Outcome::Failed(why)) => format!("failed: {why}"),
+            Ok(Outcome::Stopped) => "stopped".into(),
+            Err(error) => format!("error: {error}"),
+        };
+        println!("  {text}  [{:.1} s]", start.elapsed().as_secs_f64());
+    }
+    Ok(())
+}

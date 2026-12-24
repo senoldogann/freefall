@@ -1,0 +1,26 @@
+[project]
+name = "freefall-brain"
+version = "0.1.0"
+description = "The Mac side of Freefall: turns phone screens into actions with the owner's own Claude Code sign-in"
+requires-python = ">=3.13"
+dependencies = ["pydantic>=2.11", "websockets>=15"]
+
+[project.scripts]
+freefall-brain = "freefall_brain.server:main"
+
+[build-system]
+requires = ["uv_build>=0.9,<1"]
+build-backend = "uv_build"
+
+[dependency-groups]
+dev = ["basedpyright>=1.31", "ruff>=0.14"]
+
+[tool.basedpyright]
+typeCheckingMode = "strict"
+include = ["src"]
+
+[tool.ruff]
+line-length = 120
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "ANN", "SIM"]

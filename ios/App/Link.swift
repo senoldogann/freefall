@@ -1,0 +1,118 @@
+import Foundation
+import Network
+
+enum ToMac: Encodable {
+    case hello
+    /// What has been understood so far, so that the Mac can get ready before the sentence ends.
+    case hearing(String)
+    case task(String)
+    case stop
+    /// Something for whoever looks after Freefall, never what the owner said.
+    case note(String)
+
+    private enum Key: CodingKey { case type, text }
+
+    func encode(to encoder: any Encoder) throws {
+        var fields = encoder.container(keyedBy: Key.self)
+        switch self {
+        case .hello: try fields.encode("hello", forKey: .type)
+        case .stop: try fields.encode("stop", forKey: .type)
+        case let .hearing(text):
+            try fields.encode("hearing", forKey: .type)
+            try fields.encode(text, forKey: .text)
+        case let .note(text):
+            try fields.encode("note", forKey: .type)
+            try fields.encode(text, forKey: .text)
+        case let .task(text):
+            try fields.encode("task", forKey: .type)
+            try fields.encode(text, forKey: .text)
+        }
+    }
+}
+
+struct FromMac: Decodable {
+    enum Kind: String, Decodable { case ready, working, done, answer, failed }
+    let type: Kind
+    let text: String
+    /// What this is the result of, when the app did not ask for it: something that was planned.
+    let request: String?
+}
+
+/// The Mac's way in. The app listens inside the phone only, so nobody on the network can reach it; a paired Mac comes
+/// in through the cable's own channel.
+@MainActor
+final class Link {
+    private static let port: NWEndpoint.Port = 47811
+
+    var onMessage: (FromMac) -> Void = { _ in }
+    var onChange: (Bool) -> Void = { _ in }
+
+    private var listener: NWListener?
+    private var mac: NWConnection?
+    private var received = Data()
+    private(set) var isConnected = false {
+        didSet { if isConnected != oldValue { onChange(isConnected) } }
+    }
+
+    /// Safe to call again: iOS closes the listener of an app that slept.
+    func open() {
+        if let listener, case .ready = listener.state { return }
+        listener?.cancel()
+        let parameters = NWParameters.tcp
+        parameters.requiredLocalEndpoint = .hostPort(host: .ipv4(.loopback), port: Self.port)
+        parameters.allowLocalEndpointReuse = true
+        guard let listener = try? NWListener(using: parameters) else { return }
+        listener.newConnectionHandler = { [weak self] connection in
+            MainActor.assumeIsolated { self?.accept(connection) }
+        }
+        listener.start(queue: .main)
+        self.listener = listener
+    }
+
+    func send(_ message: ToMac) {
+        guard let mac, var line = try? JSONEncoder().encode(message) else { return }
+        line.append(0x0A)
+        mac.send(content: line, completion: .contentProcessed { _ in })
+    }
+
+    private func accept(_ connection: NWConnection) {
+        mac?.cancel()
+        mac = connection
+        received = Data()
+        connection.stateUpdateHandler = { [weak self, weak connection] state in
+            MainActor.assumeIsolated {
+                guard let self, let connection, self.mac === connection else { return }
+                switch state {
+                case .ready:
+                    self.isConnected = true
+                    self.send(.hello)
+                case .failed, .cancelled:
+                    self.isConnected = false
+                    self.mac = nil
+                default: break
+                }
+            }
+        }
+        connection.start(queue: .main)
+        receive(from: connection)
+    }
+
+    private func receive(from connection: NWConnection) {
+        connection.receive(minimumIncompleteLength: 1, maximumLength: 65_536) { [weak self, weak connection] data, _, isOver, error in
+            MainActor.assumeIsolated {
+                guard let self, let connection, self.mac === connection else { return }
+                if let data { self.take(data) }
+                if isOver || error != nil { connection.cancel() } else { self.receive(from: connection) }
+            }
+        }
+    }
+
+    private func take(_ data: Data) {
+        received.append(data)
+        while let end = received.firstIndex(of: 0x0A) {
+            let line = received[received.startIndex..<end]
+            received = Data(received[received.index(after: end)...])
+            if let message = try? JSONDecoder().decode(FromMac.self, from: line) { onMessage(message) }
+        }
+    }
+}
