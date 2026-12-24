@@ -88,8 +88,9 @@ pub fn risk_of_control(label: &str, screen: &Screen) -> Option<Risk> {
     if !CONFIRMATIONS.iter().any(|word| name == format!(" {word} ")) {
         return None;
     }
+    // no page asks "OK?" before it calls somebody, but many forms offer a call among other things
     let page = words(&screen.items.iter().map(|item| format!("{} {}", item.label, item.value)).collect::<Vec<_>>().join(" . "));
-    ALL.into_iter().find(|risk| risk.is_in(&page))
+    ALL.into_iter().filter(|risk| *risk != Risk::Call).find(|risk| risk.is_in(&page))
 }
 
 /// Links that act by themselves the moment they open.
@@ -216,6 +217,7 @@ mod tests {
         assert!(risk_of_control("Onayla", &sheet(&long)).is_some());
         assert_eq!(risk_of_control("Tamam", &sheet(&["Tamam", "Bu kişiyi silmek üzeresiniz: Sil"])), Some(Risk::Delete));
         assert_eq!(risk_of_control("Tamam", &sheet(&["Tamam", "Bağlantı kurulamadı"])), None);
+        assert_eq!(risk_of_control("Bitti", &sheet(&["Bitti", "Başlık", "FaceTime"])), None);
     }
 
     #[test]

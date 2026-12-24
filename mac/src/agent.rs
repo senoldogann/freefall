@@ -28,6 +28,7 @@ const PATIENCE: Duration = Duration::from_millis(900);
 const QUIET: Duration = Duration::from_millis(650);
 /// The same for scrolling, which shows at once.
 const QUIET_SCROLL: Duration = Duration::from_millis(300);
+const QUIET_PICTURE: Duration = Duration::from_millis(120);
 const LONGEST_SETTLE: Duration = Duration::from_millis(1800);
 
 #[derive(Debug, thiserror::Error)]
@@ -122,6 +123,8 @@ pub struct Agent<'a> {
     unmoved: Option<(Role, String)>,
     /// What was written since the last step that could not be undone.
     written: Vec<String>,
+    /// The last few things that were pressed.
+    trail: Vec<String>,
     notify: &'a (dyn Fn(Event) + Sync),
 }
 
@@ -143,7 +146,7 @@ impl<'a> Agent<'a> {
     ) -> Result<Outcome, AgentError> {
         let now = read(phone).await?;
         let mut agent =
-            Self { phone, catalog, task, record: Record::default(), now, is_unseen: false, is_just_opened: false, unmoved: None, written: Vec::new(), notify };
+            Self { phone, catalog, task, record: Record::default(), now, is_unseen: false, is_just_opened: false, unmoved: None, written: Vec::new(), trail: Vec::new(), notify };
         agent.solve(brain).await
     }
 
@@ -214,8 +217,8 @@ impl<'a> Agent<'a> {
                     self.now = screen;
                     return Ok(());
                 }
-                Err(AxError::Closed) => self.phone.reopen_eyes().await?,
-                Err(AxError::Timeout(_) | AxError::Refused { .. }) => tokio::time::sleep(Duration::from_millis(200)).await,
+                Err(AxError::Closed | AxError::Timeout(_)) => self.phone.reopen_eyes().await?,
+                Err(AxError::Refused { .. }) => tokio::time::sleep(Duration::from_millis(200)).await,
                 Err(error) => return Err(error.into()),
             }
         }
@@ -240,7 +243,10 @@ impl<'a> Agent<'a> {
                 self.hold(&item).await?;
             }
             Action::Type(aim, text) => {
-                let item = self.locate(&aim, seen, was_just_opened).await?;
+                let item = match self.only_field(&aim) {
+                    Some(item) => item,
+                    None => self.locate(&aim, seen, was_just_opened).await?,
+                };
                 self.write(&item, &text).await?;
             }
             Action::Set(aim, value) => {
@@ -330,6 +336,15 @@ impl<'a> Agent<'a> {
         }
     }
 
+    /// Where there is one place to write, that is the one the model means, however it calls it.
+    fn only_field(&self, aim: &Aim) -> Option<Item> {
+        let mut fields = self.now.items.iter().filter(|item| item.role.takes_text());
+        match (aim, fields.next(), fields.next()) {
+            (Aim::Name(_), Some(only), None) => Some(only.clone()),
+            _ => None,
+        }
+    }
+
     /// Looks for a name on the screen, again and again until `patience` runs out.
     async fn appears(&mut self, name: &str, patience: Duration) -> Result<Option<Item>, Stop> {
         let start = Instant::now();
@@ -380,6 +395,12 @@ impl<'a> Agent<'a> {
                 Ok(screen) => screen,
                 // an app that is just starting has nothing to show yet
                 Err(AxError::Refused { .. }) if start.elapsed() < LONGEST_SETTLE => continue,
+                Err(AxError::Closed | AxError::Timeout(_)) => {
+                    self.phone.reopen_eyes().await?;
+                    self.look().await?;
+                    self.is_unseen = true;
+                    return Ok(!screen::reads_the_same(&self.now, &before));
+                }
                 Err(error) => return Err(error.into()),
             };
             let changed = !screen::reads_the_same(&screen, &before);
@@ -410,7 +431,9 @@ impl<'a> Agent<'a> {
         }
         let process = self.phone.open(&bundle_id, link).await?;
         let start = Instant::now();
-        while ax::front_app(self.phone.eyes()).await.ok().map(|app| app.pid) != Some(process) && start.elapsed() < Duration::from_secs(5) {}
+        while ax::front_app(self.phone.eyes()).await.ok().map(|app| app.pid) != Some(process) && start.elapsed() < Duration::from_secs(5) {
+            tokio::time::sleep(Duration::from_millis(40)).await;
+        }
         let is_there_already = self.now.bundle_id == bundle_id;
         if !is_there_already || link.is_some() {
             self.settle(QUIET).await?;
@@ -437,6 +460,7 @@ impl<'a> Agent<'a> {
             self.act(item.object, Act::Press).await?;
         }
         self.remember(risk);
+        self.leave_trail(item);
         if self.settle(QUIET).await? || item.role.takes_value() || item.role.takes_text() || item.is_selected {
             return Ok(());
         }
@@ -451,6 +475,7 @@ impl<'a> Agent<'a> {
         self.consent(risk, &item.label).await?;
         self.phone.touch(self.spot(item), Duration::from_millis(700)).await?;
         self.remember(risk);
+        self.leave_trail(item);
         self.settle(QUIET).await?;
         Ok(())
     }
@@ -476,6 +501,13 @@ impl<'a> Agent<'a> {
         }
     }
 
+    fn leave_trail(&mut self, item: &Item) {
+        let what = if item.label.is_empty() { &item.value } else { &item.label };
+        self.trail.push(what.clone());
+        let surplus = self.trail.len().saturating_sub(4);
+        self.trail.drain(..surplus);
+    }
+
     /// Passes if the step can be undone or the owner wants it.
     async fn consent(&mut self, risk: Option<Risk>, control: &str) -> Result<(), Stop> {
         match guard::judge(risk, &self.record) {
@@ -487,7 +519,7 @@ impl<'a> Agent<'a> {
 
     async fn ask_consent(&mut self, risk: Risk, control: &str) -> Result<(), Stop> {
         let page = self.now.items.iter().find(|item| item.role == Role::Title).map(|item| item.label.clone()).unwrap_or_default();
-        let question = Question { risk, owner: self.task.words, app: &self.now.app, page: &page, control, written: &self.written };
+        let question = Question { risk, owner: self.task.words, app: &self.now.app, page: &page, control, written: &self.written, trail: &self.trail };
         if self.task.consent.is_given(&question).await? {
             return Ok(());
         }
@@ -498,6 +530,10 @@ impl<'a> Agent<'a> {
         match ax::act(self.phone.eyes(), object, act).await {
             Ok(did) => Ok(did),
             Err(AxError::Refused { .. }) => refuse("it is gone"),
+            Err(AxError::Closed | AxError::Timeout(_)) => {
+                self.phone.reopen_eyes().await?;
+                refuse("the phone did not say whether it worked; look what came of it")
+            }
             Err(error) => Err(error.into()),
         }
     }
@@ -663,7 +699,8 @@ impl<'a> Agent<'a> {
         self.consent(risk, &label).await?;
         self.phone.touch(spot, Duration::ZERO).await?;
         self.remember(risk);
-        self.settle(QUIET).await?;
+        // pages that need a picture often show no change to those who only read
+        self.settle(QUIET_PICTURE).await?;
         Ok(())
     }
 }

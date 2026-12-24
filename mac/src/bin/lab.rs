@@ -130,6 +130,21 @@ async fn run(phone: &mut Phone, what: &str, rest: &str, opened: &mut Vec<i64>) -
             let titles: Vec<&str> = screen.items.iter().filter(|item| item.role.name() == "title").map(|item| item.label.as_str()).take(2).collect();
             format!("{titles:?}, {} items", screen.items.len())
         }
+        // how long each part of one reading takes, without waiting for anything first
+        "race" => {
+            let now = || std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() % 1_000_000);
+            println!("   asked at {:?}", now());
+            phone.open(rest, None).await?;
+            for _ in 0..12 {
+                tokio::time::sleep(Duration::from_millis(400)).await;
+                let start = Instant::now();
+                let root = ax::front_app(phone.eyes()).await?;
+                let front = ms(start);
+                let elements = ax::walk(phone.eyes(), root).await.map(|e| e.len());
+                println!("   pid {} front {front:.0} ms, walk {:.0} ms, {elements:?} at {:?}", root.pid, ms(start) - front, now());
+            }
+            "ok".into()
+        }
         // the page as the model reads it
         "show" => freefall::core::screen::render(&freefall::agent::read(phone).await?),
         // the kinds on the page and how often each occurs, without any text

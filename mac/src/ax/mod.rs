@@ -5,7 +5,7 @@ pub mod archive;
 pub mod session;
 pub mod wire;
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::future::Future;
 
 use futures_util::StreamExt;
@@ -19,6 +19,8 @@ pub enum AxError {
     Archive(String),
     #[error("the accessibility connection closed")]
     Closed,
+    #[error("the phone's accessibility service is stuck")]
+    Stuck,
     #[error("no answer to accessibility request {0} in time")]
     Timeout(i64),
     #[error("accessibility request {kind} failed with error {error}")]
@@ -190,6 +192,9 @@ pub async fn look_at(translator: &impl Translator, object: ObjectRef) -> Result<
 /// More elements than any screen has; a page that lists more is cut there.
 const MOST_ELEMENTS: usize = 1500;
 
+/// A phone that is asked about hundreds of things at once while an app is loading can choke on them.
+const MOST_AT_ONCE: usize = 48;
+
 /// `root` and everything under it in reading order. An element's children are asked for the moment its answer is in,
 /// so a page costs about as many round trips as it has levels, not as many as it has elements.
 pub async fn walk(translator: &impl Translator, root: ObjectRef) -> Result<Vec<Element>, AxError> {
@@ -200,6 +205,7 @@ pub async fn walk(translator: &impl Translator, root: ObjectRef) -> Result<Vec<E
     let mut found: HashMap<(i64, u64), Element> = HashMap::new();
     let mut asked = HashSet::from([(root.pid, root.id)]);
     let mut pending = FuturesUnordered::from_iter([read(root)]);
+    let mut waiting = VecDeque::new();
     while let Some((object, response)) = pending.next().await {
         let element = match response {
             Ok(response) => element(object, &response.result),
@@ -209,10 +215,15 @@ pub async fn walk(translator: &impl Translator, root: ObjectRef) -> Result<Vec<E
         };
         for child in &element.children {
             if asked.len() < MOST_ELEMENTS && asked.insert((child.pid, child.id)) {
-                pending.push(read(*child));
+                waiting.push_back(*child);
             }
         }
         found.insert((object.pid, object.id), element);
+        while pending.len() < MOST_AT_ONCE
+            && let Some(child) = waiting.pop_front()
+        {
+            pending.push(read(child));
+        }
     }
     Ok(in_reading_order(root, found))
 }

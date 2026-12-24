@@ -18,12 +18,13 @@ use super::{AxError, Translator};
 pub const SERVICE: &str = "com.apple.accessibility.axAuditDaemon.remoteAXService";
 /// What Xcode 27 answers when the phone asks for the host's version.
 const HOST_VERSION: i64 = 7;
-/// Answers take 5 to 60 ms over a cable; a phone that is busy with a heavy page needs longer.
-const PATIENCE: Duration = Duration::from_secs(4);
+/// Answers take 5 to 60 ms over a cable. An app that is just loading a page full of pictures needs seconds, and giving
+/// up too early is worse than waiting: the phone's service can get stuck when a client leaves in the middle of that.
+const PATIENCE: Duration = Duration::from_secs(10);
+const TIME_TO_GREET: Duration = Duration::from_secs(3);
 
 struct Waiter {
     kind: i64,
-    object: Option<(i64, u64)>,
     reply: oneshot::Sender<Response>,
 }
 
@@ -46,7 +47,7 @@ impl Session {
         writer.write_all(&wire::call(2, "deviceAPIVersion", &[], true)).await?;
         writer.flush().await?;
         loop {
-            let message = tokio::time::timeout(PATIENCE, wire::read(&mut reader)).await.map_err(|_| AxError::Timeout(0))??;
+            let message = tokio::time::timeout(TIME_TO_GREET, wire::read(&mut reader)).await.map_err(|_| AxError::Stuck)??;
             if let Some(reply) = courtesy(&message) {
                 writer.write_all(&reply).await?;
                 writer.flush().await?;
@@ -95,8 +96,11 @@ impl Session {
 }
 
 impl Drop for Session {
+    /// Says goodbye. The writing task ends by itself once the goodbye is on its way.
     fn drop(&mut self) {
-        self.tasks.iter().for_each(JoinHandle::abort);
+        let goodbye = wire::call(self.next_id.fetch_add(1, Ordering::Relaxed), "clientNeedsAccessibility:", &[archive::encode(Value::Boolean(false))], false);
+        let _ = self.outgoing.send(goodbye);
+        self.tasks[1].abort();
     }
 }
 
@@ -104,18 +108,27 @@ impl Translator for Session {
     async fn ask(&self, request: Request) -> Result<Response, AxError> {
         let (reply, answer) = oneshot::channel();
         let kind = request.kind;
-        let object = request.object.map(|object| (object.pid, object.id));
-        lock(&self.waiters).push_back(Waiter { kind, object, reply });
         if !self.is_open() {
             return Err(AxError::Closed);
         }
         let id = self.next_id.fetch_add(1, Ordering::Relaxed);
         let argument = archive::encode(Value::Data(archive::encode_request(&request)));
-        self.outgoing.send(wire::call(id, "processDataFromHost:", &[argument], false)).map_err(|_| AxError::Closed)?;
+        let call = wire::call(id, "processDataFromHost:", &[argument], false);
+        {
+            // the order of the questions and the order of those who wait must be the same
+            let mut waiters = lock(&self.waiters);
+            waiters.push_back(Waiter { kind, reply });
+            self.outgoing.send(call).map_err(|_| AxError::Closed)?;
+        }
         match tokio::time::timeout(PATIENCE, answer).await {
             Ok(Ok(response)) => Ok(response),
             Ok(Err(_)) => Err(AxError::Closed),
-            Err(_) => Err(AxError::Timeout(kind)),
+            Err(_) => {
+                // Without its answer the order of all later ones is in doubt, so this session is over. Whoever needs
+                // one opens a new one, which takes less time than waiting did.
+                self.tasks.iter().for_each(JoinHandle::abort);
+                Err(AxError::Timeout(kind))
+            }
         }
     }
 }
@@ -141,15 +154,12 @@ fn response(message: &Message) -> Option<Response> {
     archive::decode_response(&inner).ok().filter(|response| response.notification == 0)
 }
 
-/// Answers carry no number, only what was asked about which element. One that names no element belongs to a question
-/// about one only if no other question of its kind is open.
+/// An iPhone's answers say what kind of question they answer, but not about which element; they come in the order of
+/// the questions (iOS 27.2, 2026-12-24). So the oldest question of a kind gets the answer, even if whoever asked it
+/// has given up: passing the answer on to the next question would give an element the name of another one.
 fn deliver(waiters: &Waiters, response: Response) {
-    let object = response.object.map(|object| (object.pid, object.id));
     let mut waiters = lock(waiters);
-    waiters.retain(|waiter| !waiter.reply.is_closed());
-    let open = waiters.iter().filter(|waiter| waiter.kind == response.kind).count();
-    let is_answered = |waiter: &Waiter| waiter.object.is_none() || waiter.object == object || (object.is_none() && open == 1);
-    let position = waiters.iter().position(|waiter| waiter.kind == response.kind && is_answered(waiter));
+    let position = waiters.iter().position(|waiter| waiter.kind == response.kind);
     if let Some(waiter) = position.and_then(|position| waiters.remove(position)) {
         let _ = waiter.reply.send(response);
     }

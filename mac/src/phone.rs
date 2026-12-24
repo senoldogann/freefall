@@ -115,7 +115,7 @@ impl Phone {
         let mut tunnel = proxy.create_software_tunnel().map_err(from("tunnel"))?.to_async_handle();
         let stream = tunnel.connect(directory).await.map_err(|error| from("service list")(error.into()))?;
         let mut services = RsdHandshake::new(stream).await.map_err(from("service list"))?;
-        let eyes = open_eyes(&mut tunnel, &services).await?;
+        let eyes = open_eyes(&mut tunnel, &mut services).await?;
         let fingers = UniversalHidServiceClient::connect_rsd(&mut tunnel, &mut services).await.map_err(from("touch service"))?;
         let apps = open_service(&mut tunnel, &services, "com.apple.coredevice.appservice").await?;
         Ok(Self { udid: udid.to_owned(), tunnel, services, eyes, fingers, apps })
@@ -123,7 +123,7 @@ impl Phone {
 
     /// After something else read the screen, which ends our reading.
     pub async fn reopen_eyes(&mut self) -> Result<(), PhoneError> {
-        self.eyes = open_eyes(&mut self.tunnel, &self.services).await?;
+        self.eyes = open_eyes(&mut self.tunnel, &mut self.services).await?;
         Ok(())
     }
 
@@ -300,7 +300,28 @@ fn dictionary(entries: Vec<(&str, Value)>) -> Value {
 /// An empty property list, for launches without special options.
 const NO_OPTIONS: &[u8] = b"<?xml version=\"1.0\" encoding=\"UTF-8\"?><plist version=\"1.0\"><dict/></plist>";
 
-async fn open_eyes(tunnel: &mut AdapterHandle, services: &RsdHandshake) -> Result<Session, PhoneError> {
+/// iOS's screen reading service can get stuck for good. It exists only for clients like this one, and iOS starts a new
+/// one as soon as somebody asks for it, so a stuck one is ended.
+const READER: &str = "/AccessibilityAudit.framework/Support/axauditd";
+const KILL: u32 = 9;
+
+async fn open_eyes(tunnel: &mut AdapterHandle, services: &mut RsdHandshake) -> Result<Session, PhoneError> {
+    match greet_eyes(tunnel, services).await {
+        Err(PhoneError::Ax(AxError::Stuck)) => {
+            let mut service = AppServiceClient::connect_rsd(tunnel, services).await.map_err(from("app service"))?;
+            let running = service.list_processes().await.map_err(from("app service"))?;
+            let stuck = running.iter().filter(|process| process.executable_url.as_ref().is_some_and(|path| path.relative.ends_with(READER)));
+            for process in stuck {
+                service.send_signal(process.pid, KILL).await.map_err(from("app service"))?;
+            }
+            tokio::time::sleep(Duration::from_millis(600)).await;
+            greet_eyes(tunnel, services).await
+        }
+        other => other,
+    }
+}
+
+async fn greet_eyes(tunnel: &mut AdapterHandle, services: &RsdHandshake) -> Result<Session, PhoneError> {
     let port = services.services.get(SERVICE).ok_or(PhoneError::Missing(SERVICE))?.port;
     let stream = tunnel.connect(port).await.map_err(|error| from(SERVICE)(error.into()))?;
     Ok(Session::open(stream).await?)
