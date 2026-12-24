@@ -12,6 +12,7 @@ use sha2::Sha256;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::sync::mpsc;
 
+use crate::consent::Inquiry;
 use crate::phone;
 
 const PORT: u16 = 47811;
@@ -42,7 +43,10 @@ pub enum ToApp {
     Ready,
     Working { text: String },
     /// A question the owner answers with yes or no.
-    Ask { text: String },
+    Ask {
+        #[serde(flatten)]
+        inquiry: Inquiry,
+    },
     Done { text: String },
     Answer { text: String },
     Failed { text: String },

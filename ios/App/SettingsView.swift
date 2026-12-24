@@ -10,10 +10,10 @@ struct SettingsView: View {
             Form {
                 Section {
                     LabeledContent("Mac") {
-                        Text(assistant.isMacThere ? "Bağlı" : assistant.isPaired ? "Bekleniyor" : "Tanışılmadı")
+                        Text(assistant.isMacThere ? "Bağlı" : "Bağlı değil")
                     }
                 } footer: {
-                    Text("Freefall, Mac'indeki Claude ile düşünür. Mac'inde açık, telefonunla aynı Wi-Fi'de ya da kabloda olmalı.")
+                    Text("Freefall, Mac'indeki Claude ile düşünür. Mac'in açık olmalı ve telefonunla aynı Wi-Fi'ye ya da kabloya bağlı olmalı.")
                 }
                 Section("Planlananlar") {
                     if assistant.plans.isEmpty {
@@ -31,13 +31,13 @@ struct SettingsView: View {
                     Toggle("Sonucu sesli söyle", isOn: $isLoud)
                 }
                 Section {
-                    Text("Ayarlar, Erişilebilirlik, Dokunma, Arkaya Dokun sayfasında Çift Dokunma için Freefall kestirmesini seç. Yapmamı istersen \"arkaya dokunmayı ayarla\" de.")
+                    Text("Ayarlar › Erişilebilirlik › Dokunma › Arkaya Dokun sayfasında Çift Dokunma için Freefall kestirmesini seç. İstersen bana \"arkaya dokunmayı ayarla\" de, ben yaparım.")
                         .foregroundStyle(.secondary)
                 } header: {
                     Text("Arkaya iki kez vurunca açılsın")
                 }
             }
-            .navigationTitle("Freefall")
+            .navigationTitle("Ayarlar")
             .toolbarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
@@ -45,6 +45,6 @@ struct SettingsView: View {
                 }
             }
         }
-        .presentationDetents([.medium, .large])
+        .presentationDetents([.large])
     }
 }

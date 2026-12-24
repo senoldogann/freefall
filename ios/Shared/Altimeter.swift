@@ -46,6 +46,24 @@ private struct Ticks: View {
     }
 }
 
+/// The dial where there is room for one sign only. A question turns it orange, because it waits for the owner.
+struct AltimeterBadge: View {
+    let phase: Phase
+    let altitude: Double
+
+    var body: some View {
+        if phase == .asking {
+            Image(systemName: "questionmark")
+                .font(.footnote.weight(.heavy))
+                .foregroundStyle(.black)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(Color(.signal), in: .circle)
+        } else {
+            AltimeterFace(altitude: altitude, isDetailed: false)
+        }
+    }
+}
+
 /// Points at an altitude, clockwise from zero at the top.
 struct Needle: Shape {
     var altitude: Double

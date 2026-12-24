@@ -9,7 +9,20 @@ struct FlightAttributes: ActivityAttributes {
         var text: String
         /// 1 is the top of the jump, 0 the ground.
         var altitude: Double
+        /// What the owner has to decide, in the phase `asking`.
+        var inquiry: Inquiry?
     }
+}
+
+/// A question about a step that cannot be undone.
+struct Inquiry: Codable, Hashable, Sendable {
+    let question: String
+    /// Whom or what it is about and in which app, for example "Ali, WhatsApp".
+    let place: String
+    /// The text to send, or the name of the control.
+    let content: String
+    /// What the button for yes says.
+    let yes: String
 }
 
 enum Phase: String, Codable, Hashable, Sendable {

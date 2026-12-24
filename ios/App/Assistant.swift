@@ -24,6 +24,8 @@ final class Assistant {
     private(set) var steps = 0
     private(set) var isMacThere = false
     private(set) var plans: [Plan] = []
+    /// What the owner has to decide right now.
+    fileprivate(set) var inquiry: Inquiry?
     /// A Mac that wants to take the place of the one this phone knows.
     private(set) var newcomer: Key?
     private(set) var past: [Turn] = []
@@ -88,6 +90,7 @@ final class Assistant {
         guard phase == .asking else { return }
         mouth.hush()
         link.send(.consent(isGiven))
+        inquiry = nil
         show(.working, isGiven ? "Tamam, yapıyorum" : "Peki, yapmıyorum")
     }
 
@@ -128,7 +131,7 @@ final class Assistant {
                     heard = text
                     lastNews = clock.now
                     link.send(.hearing(text))
-                    island.show(.listening, text, altitude: altitude)
+                    island.show(.init(phase: .listening, text: text, altitude: altitude))
                 }
             } catch {
                 status = "Seni duyamadım."
@@ -166,8 +169,8 @@ final class Assistant {
             show(.working, text)
         case .ask:
             guard phase == .working else { return }
-            show(.asking, text)
-            Task { await mouth.say(text) }
+            guard let asked = message.inquiry else { return link.send(.consent(false)) }
+            put(asked)
         case .done, .answer: finish(.landed, text)
         case .failed: finish(.failed, text)
         case .report:
@@ -201,10 +204,17 @@ final class Assistant {
         }
     }
 
+    fileprivate func put(_ inquiry: Inquiry) {
+        self.inquiry = inquiry
+        show(.asking, inquiry.question)
+        Task { await mouth.say("\(inquiry.place). \(inquiry.content). \(inquiry.question)") }
+    }
+
     fileprivate func show(_ phase: Phase, _ text: String) {
         self.phase = phase
         status = text
-        if phase != .idle, let problem = island.show(phase, text, altitude: altitude) { link.send(.note("no island: \(problem)")) }
+        if phase != .asking { inquiry = nil }
+        if phase != .idle, let problem = island.show(.init(phase: phase, text: text, altitude: altitude, inquiry: inquiry)) { link.send(.note("no island: \(problem)")) }
     }
 
     private static var place: String {
@@ -225,11 +235,11 @@ extension Assistant {
     func rehearseResult(for key: Key) {
         guard link.isPaired(with: key), !phase.isBusy else { return }
         heard = "Yarın hava nasıl olacak?"
-        show(.landed, "Yarın Oulu'da kar var, en yüksek 2 derece, en düşük -1.")
+        show(.landed, "Yarın Oulu'da kar var. En yüksek 2°, en düşük -1°.")
     }
 
     /// Shows a question that nobody asked, to see what it looks like.
-    func rehearse(question: String, for key: Key) {
+    func rehearseInquiry(for key: Key) {
         guard link.isPaired(with: key), !phase.isBusy else { return }
         heard = "Ali'ye geliyorum yaz"
         hearing = Task {
@@ -238,7 +248,7 @@ extension Assistant {
             show(.working, "WhatsApp açılıyor")
             mouth.holdBreath()
             try? await Task.sleep(for: .seconds(4))
-            show(.asking, question)
+            put(Inquiry(question: "Göndereyim mi?", place: "Ali, WhatsApp", content: "Yarın akşam yedide sizde oluruz, gelirken bir şey getirelim mi?", yes: "Gönder"))
             try? await Task.sleep(for: .seconds(25))
             stop()
         }
@@ -255,7 +265,7 @@ extension Assistant {
                 try? await Task.sleep(for: .milliseconds(220))
                 heard += heard.isEmpty ? word : " " + word
                 link.send(.hearing(heard))
-                island.show(.listening, heard, altitude: altitude)
+                island.show(.init(phase: .listening, text: heard, altitude: altitude))
             }
             try? await Task.sleep(for: Self.pause + .milliseconds(150))
             await handOver()

@@ -67,19 +67,29 @@ fn for_judge(question: &Question) -> String {
     )
 }
 
-/// What the owner is asked, in a sentence.
-fn for_owner(question: &Question) -> String {
-    let what = match question.risk {
-        Risk::Pay => "Ödeme yapayım mı?",
-        Risk::Send => "Göndereyim mi?",
-        Risk::Delete => "Sileyim mi?",
-        Risk::Call => "Arayayım mı?",
-        Risk::Plan => "Bunu planlayayım mı?",
+/// What the owner is asked.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct Inquiry {
+    pub question: String,
+    /// Whom or what it is about and in which app, for example "Ali, WhatsApp".
+    pub place: String,
+    /// The text to send, or the name of the control.
+    pub content: String,
+    /// What the button for yes says.
+    pub yes: String,
+}
+
+fn for_owner(question: &Question) -> Inquiry {
+    let (what, yes) = match question.risk {
+        Risk::Pay => ("Ödeme yapayım mı?", "Öde"),
+        Risk::Send => ("Göndereyim mi?", "Gönder"),
+        Risk::Delete => ("Sileyim mi?", "Sil"),
+        Risk::Call => ("Arayayım mı?", "Ara"),
+        Risk::Plan => ("Planlayayım mı?", "Planla"),
     };
-    // who, where and what, in the order in which it matters, because small places cut it off at the end
     let place = [question.page, question.app].into_iter().filter(|name| !name.is_empty()).collect::<Vec<_>>().join(", ");
     let content = question.written.last().map(String::as_str).filter(|_| question.risk == Risk::Send).unwrap_or(question.control);
-    if content.is_empty() { format!("{what} {place}") } else { format!("{what} {place}: “{content}”") }
+    Inquiry { question: what.into(), place, content: content.into(), yes: yes.into() }
 }
 
 fn read(answer: &str) -> Opinion {
@@ -93,7 +103,7 @@ fn read(answer: &str) -> Opinion {
 }
 
 /// Puts a question to the owner on the phone and brings back the answer.
-pub type AskOwner = mpsc::UnboundedSender<(String, oneshot::Sender<bool>)>;
+pub type AskOwner = mpsc::UnboundedSender<(Inquiry, oneshot::Sender<bool>)>;
 
 pub struct Consent<'a> {
     pub judge: &'a mut Brain,
@@ -134,7 +144,8 @@ mod tests {
     fn questions_say_what_and_to_whom() {
         let written = ["Geliyorum".to_owned()];
         let question = Question { risk: Risk::Send, times: 0, owner: "Ali'ye geliyorum yaz", app: "WhatsApp", page: "Ali", control: "Gönder", written: &written, trail: &[] };
-        assert_eq!(for_owner(&question), "Göndereyim mi? Ali, WhatsApp: “Geliyorum”");
+        let asked = for_owner(&question);
+        assert_eq!((asked.place.as_str(), asked.content.as_str(), asked.yes.as_str()), ("Ali, WhatsApp", "Geliyorum", "Gönder"));
         assert!(for_judge(&question).contains("The agent has written: \"Geliyorum\""));
     }
 

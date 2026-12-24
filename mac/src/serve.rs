@@ -362,9 +362,9 @@ impl Service {
                 tokio::select! {
                     outcome = &mut work => break outcome,
                     Some(text) = news.recv() => if let Some(app) = &app { app.send(ToApp::Working { text }) },
-                    Some((text, reply)) = questions.recv() => {
+                    Some((inquiry, reply)) = questions.recv() => {
                         open_question = Some(reply);
-                        if let Some(app) = &app { app.send(ToApp::Ask { text }) }
+                        if let Some(app) = &app { app.send(ToApp::Ask { inquiry }) }
                     }
                     message = heard(&mut app) => match message {
                         Some(FromApp::Stop) => {

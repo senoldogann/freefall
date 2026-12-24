@@ -9,11 +9,11 @@ final class Island {
 
     /// Returns why it cannot be seen, if it cannot.
     @discardableResult
-    func show(_ phase: Phase, _ text: String, altitude: Double) -> String? {
-        let content = ActivityContent(state: FlightAttributes.ContentState(phase: phase, text: text, altitude: altitude), staleDate: nil)
+    func show(_ state: FlightAttributes.ContentState) -> String? {
+        let content = ActivityContent(state: state, staleDate: nil)
         if let current {
             // a question has to be seen, whatever is on the screen
-            let alert = phase == .asking ? AlertConfiguration(title: "Freefall soruyor", body: "\(text)", sound: .default) : nil
+            let alert = state.inquiry.map { AlertConfiguration(title: "\($0.question)", body: "\($0.place): \($0.content)", sound: .default) }
             Task { await Self.update(current, to: content, alert: alert) }
         } else if ActivityAuthorizationInfo().areActivitiesEnabled {
             do {

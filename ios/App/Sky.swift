@@ -20,7 +20,7 @@ struct Sky: View {
 
     private func points(_ time: Double) -> [SIMD2<Float>] {
         // the line where the earth begins, a little lower at the sides because the earth is round
-        let horizon = Float(0.80 + 0.16 * altitude)
+        let horizon = Float(0.88 + 0.08 * altitude)
         let sway = isMoving && !isStill ? Float(sin(time * 0.8)) * 0.035 : 0
         return [
             [0, 0], [0.5, 0], [1, 0],

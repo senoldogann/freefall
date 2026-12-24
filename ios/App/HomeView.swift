@@ -7,9 +7,14 @@ struct HomeView: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(spacing: 26) {
+                VStack(spacing: 24) {
+                    if !assistant.isMacThere, !assistant.phase.isBusy { NoMac() }
                     TalkButton(assistant: assistant)
-                    Words(phase: assistant.phase, heard: assistant.heard, status: assistant.status)
+                    if let inquiry = assistant.inquiry {
+                        Question(inquiry: inquiry)
+                    } else {
+                        Words(phase: assistant.phase, heard: assistant.heard, status: assistant.status)
+                    }
                     if !assistant.phase.isBusy {
                         Past(turns: assistant.past, ask: assistant.ask)
                             .transition(.opacity.combined(with: .offset(y: 24)))
@@ -33,9 +38,7 @@ struct HomeView: View {
                 }
                 .sharedBackgroundVisibility(.hidden)
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button(assistant.isMacThere ? "Mac bağlı" : "Mac bekleniyor", systemImage: assistant.isMacThere ? "laptopcomputer" : "laptopcomputer.slash") {
-                        isShowingSettings = true
-                    }
+                    Button("Ayarlar", systemImage: "gearshape") { isShowingSettings = true }
                 }
             }
             .toolbarTitleDisplayMode(.inline)
@@ -56,6 +59,41 @@ struct HomeView: View {
             case .idle, .working: nil
             }
         }
+    }
+}
+
+/// Shown only while it is true, because nothing works without the Mac.
+private struct NoMac: View {
+    var body: some View {
+        Label("Mac'ine bağlı değil", systemImage: "exclamationmark.triangle.fill")
+            .font(.subheadline.weight(.medium))
+            .foregroundStyle(Color(.signalText))
+            .padding(.horizontal, 14)
+            .padding(.vertical, 8)
+            .glassEffect(.regular, in: .rect(cornerRadius: 14))
+    }
+}
+
+/// What is asked, whom it concerns and, on its own, the very text that would go out.
+private struct Question: View {
+    let inquiry: Inquiry
+
+    var body: some View {
+        VStack(spacing: 14) {
+            VStack(spacing: 4) {
+                Text(inquiry.question).font(.title.weight(.semibold))
+                Text(inquiry.place).font(.title3).foregroundStyle(.soft)
+            }
+            if !inquiry.content.isEmpty {
+                Text(inquiry.content)
+                    .font(.body)
+                    .multilineTextAlignment(.leading)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(16)
+                    .glassEffect(.regular, in: .rect(cornerRadius: 20))
+            }
+        }
+        .accessibilityElement(children: .combine)
     }
 }
 
@@ -112,14 +150,14 @@ private struct Dial: View {
                 .animation(assistant.phase == .listening ? .linear(duration: 0.09) : .spring(duration: 0.7, bounce: 0.25), value: needle)
         }
         .padding(10)
-        .overlay(alignment: .center) {
+        .overlay {
             Image(systemName: assistant.phase.symbol)
-                .font(.title3.weight(.bold))
-                .foregroundStyle(.primary)
+                .font(.title2.weight(.bold))
+                .foregroundStyle(assistant.phase == .idle ? Color.primary : Color(.signal))
                 .contentTransition(.symbolEffect(.replace))
-                .symbolEffect(.variableColor.iterative, isActive: assistant.phase == .listening)
                 .offset(y: 50)
         }
+        .overlay { Rim(assistant: assistant) }
         .contentShape(.circle)
         .glassEffect(.regular.interactive(), in: .circle)
     }
@@ -127,6 +165,42 @@ private struct Dial: View {
     private var needle: Double {
         assistant.phase == .listening ? 0.04 + Double(assistant.level) * 0.86 : assistant.altitude
     }
+}
+
+/// The edge of the dial tells from afar what is going on: it swells with the voice, circles while something is being
+/// done, and stands still in full orange when the owner has to decide.
+private struct Rim: View {
+    let assistant: Assistant
+    @Environment(\.accessibilityReduceMotion) private var isStill
+
+    var body: some View {
+        TimelineView(.animation(minimumInterval: 1 / 30, paused: !assistant.phase.isBusy || isStill)) { timeline in
+            let turn = timeline.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 1.6) / 1.6
+            switch assistant.phase {
+            case .listening:
+                let level = Double(assistant.level)
+                Circle()
+                    .strokeBorder(Color(.signal).opacity(0.55 + level * 0.45), lineWidth: 3 + level * 9)
+                    .animation(.linear(duration: 0.09), value: level)
+            case .working:
+                Circle()
+                    .inset(by: 2)
+                    .trim(from: 0, to: 0.28)
+                    .stroke(AngularGradient(colors: [Color(.signal).opacity(0), Color(.signal)], center: .center, startAngle: .zero, endAngle: .degrees(101)), style: StrokeStyle(lineWidth: 4, lineCap: .round))
+                    .rotationEffect(.degrees(turn * 360 - 90))
+            case .asking:
+                Circle().strokeBorder(Color(.signal), lineWidth: 6)
+            case .idle, .landed, .failed:
+                EmptyView()
+            }
+        }
+        .accessibilityHidden(true)
+    }
+}
+
+/// For what matters less but still has to be read, on any part of the sky.
+private extension ShapeStyle where Self == Color {
+    static var soft: Color { .primary.opacity(0.68) }
 }
 
 private struct Words: View {
@@ -139,17 +213,16 @@ private struct Words: View {
             switch phase {
             case .idle:
                 Text("Dokun ve söyle").font(.title2.weight(.semibold))
-                Text(status.isEmpty ? "Ya da telefonun arkasına iki kez vur" : status).foregroundStyle(.secondary)
+                Text(status.isEmpty ? "Ya da telefonun arkasına iki kez vur" : status).foregroundStyle(.soft)
             case .listening:
-                Text(heard.isEmpty ? "Dinliyorum" : heard).font(.title2.weight(.semibold))
-            case .working:
+                Text("Dinliyorum").font(.headline).foregroundStyle(Color(.signalText))
+                Text(heard.isEmpty ? "…" : heard).font(.title2.weight(.semibold))
+            case .working, .asking:
+                Text(status == heard ? "Başlıyorum" : status).font(.headline).foregroundStyle(Color(.signalText))
                 Text(heard).font(.title2.weight(.semibold))
-                Text(status == heard ? "Başlıyorum" : status).foregroundStyle(.secondary)
-            case .asking:
-                Text(status).font(.title2.weight(.semibold))
             case .landed, .failed:
                 Text(status).font(.title2.weight(.semibold))
-                Text(heard).foregroundStyle(.secondary)
+                Text(heard).foregroundStyle(.soft)
             }
         }
         .multilineTextAlignment(.center)
@@ -169,14 +242,14 @@ private struct Past: View {
         VStack(alignment: .leading, spacing: 0) {
             Text(turns.isEmpty ? "Şunları deneyebilirsin" : "Son yapılanlar")
                 .font(.subheadline.weight(.semibold))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.soft)
                 .padding(.bottom, 4)
             if turns.isEmpty {
                 ForEach(Self.ideas, id: \.self) { idea in
                     PastRow(request: idea, result: nil, hasWorked: true) { ask(idea) }
                 }
             } else {
-                ForEach(turns.prefix(6)) { turn in
+                ForEach(turns.prefix(4)) { turn in
                     PastRow(request: turn.request, result: turn.result, hasWorked: turn.hasWorked) { ask(turn.request) }
                 }
             }
@@ -199,14 +272,14 @@ private struct PastRow: View {
                         Label(result, systemImage: hasWorked ? "checkmark" : "exclamationmark.triangle")
                             .labelStyle(.titleAndIcon)
                             .font(.subheadline)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(hasWorked ? .soft : Color(.signalText))
                             .lineLimit(2)
                     }
                 }
                 Spacer(minLength: 0)
                 Image(systemName: result == nil ? "arrow.up.right" : "arrow.clockwise")
                     .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.soft)
                     .accessibilityHidden(true)
             }
             .padding(.vertical, 12)
@@ -232,16 +305,16 @@ private struct ControlBar: View {
             HStack(spacing: 10) {
                 switch assistant.phase {
                 case .asking:
-                    wide("Hayır", nil, .regular) { assistant.answer(false) }
+                    wide("Vazgeç", nil, .regular) { assistant.answer(false) }
                         .glassEffectID("first", in: glass)
-                    wide("Evet", nil, .regular.tint(Color(.signalDeep))) { assistant.answer(true) }
+                    wide("\(assistant.inquiry?.yes ?? "Evet")", nil, .regular.tint(Color(.signalDeep))) { assistant.answer(true) }
                         .foregroundStyle(.white)
                         .glassEffectID("second", in: glass)
                 case .listening, .working:
                     wide("Durdur", "stop.fill", .regular, action: assistant.stop)
                         .glassEffectID("first", in: glass)
                 case .idle, .landed, .failed:
-                    TextField("Yazarak söyle", text: $text, prompt: Text("Yazarak söyle").foregroundStyle(Color.primary.opacity(0.7)))
+                    TextField("Ne yapayım?", text: $text, prompt: Text("Ya da yaz").foregroundStyle(Color.primary.opacity(0.7)))
                         .submitLabel(.send)
                         .onSubmit(send)
                         .padding(.horizontal, 18)

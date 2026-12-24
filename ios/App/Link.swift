@@ -64,9 +64,18 @@ struct FromMac: Decodable {
     let request: String?
     let hasWorked: Bool?
     let plans: [Plan]?
+    let question: String?
+    let place: String?
+    let content: String?
+    let yes: String?
+
+    var inquiry: Inquiry? {
+        guard let question, let place, let content, let yes else { return nil }
+        return Inquiry(question: question, place: place, content: content, yes: yes)
+    }
 
     private enum CodingKeys: String, CodingKey {
-        case type, text, nonce, proof, request, plans
+        case type, text, nonce, proof, request, plans, question, place, content, yes
         case hasWorked = "has_worked"
     }
 }

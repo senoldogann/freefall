@@ -34,10 +34,10 @@ struct FlightActivity: Widget {
             DynamicIsland {
                 DynamicIslandExpandedRegion(.leading) {
                     // iOS cuts the island off at 160 points, so a question leaves less room for the dial
-                    let size: CGFloat = context.state.phase == .asking ? 28 : 46
-                    AltimeterFace(altitude: context.state.altitude, isDetailed: false)
+                    let size: CGFloat = context.state.phase == .asking ? 24 : 46
+                    AltimeterBadge(phase: context.state.phase, altitude: context.state.altitude)
                         .frame(width: size, height: size)
-                        .padding(.leading, 2)
+                        .padding(context.state.phase == .asking ? [.leading, .top] : .leading, context.state.phase == .asking ? 6 : 2)
                 }
                 DynamicIslandExpandedRegion(.center) {
                     // a question gets all the room below, because it has to be read to the end
@@ -49,25 +49,22 @@ struct FlightActivity: Widget {
                     if context.state.phase == .listening || context.state.phase == .working { StopButton() }
                 }
                 DynamicIslandExpandedRegion(.bottom) {
-                    if context.state.phase == .asking {
-                        VStack(alignment: .leading, spacing: 8) {
-                            Text(context.state.text)
-                                .font(.subheadline)
-                                .lineLimit(3)
-                                .fixedSize(horizontal: false, vertical: true)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                            YesOrNo()
+                    if let inquiry = context.state.inquiry {
+                        VStack(alignment: .leading, spacing: 9) {
+                            Inquiring(inquiry: inquiry)
+                            Decision(yes: inquiry.yes)
                         }
                         .padding(.horizontal, 2)
                     }
                 }
             } compactLeading: {
-                AltimeterFace(altitude: context.state.altitude, isDetailed: false).frame(width: 24, height: 24)
+                AltimeterBadge(phase: context.state.phase, altitude: context.state.altitude).frame(width: 24, height: 24)
             } compactTrailing: {
                 Mark(phase: context.state.phase)
             } minimal: {
-                AltimeterFace(altitude: context.state.altitude, isDetailed: false).frame(width: 22, height: 22)
+                AltimeterBadge(phase: context.state.phase, altitude: context.state.altitude).frame(width: 23, height: 23)
             }
+            .contentMargins([.top, .bottom], 13, for: .expanded)
             .keylineTint(Color(.signal))
         }
     }
@@ -97,7 +94,7 @@ private struct Report: View {
                 .foregroundStyle(.secondary)
             Text(state.text.isEmpty ? "Söyle, yapayım" : state.text)
                 .font(.headline)
-                .lineLimit(state.phase == .asking ? 4 : 3)
+                .lineLimit(3)
                 .contentTransition(.opacity)
         }
         .accessibilityElement(children: .combine)
@@ -110,12 +107,12 @@ private struct Card: View {
     var body: some View {
         VStack(spacing: 12) {
             HStack(spacing: 14) {
-                AltimeterFace(altitude: state.altitude, isDetailed: false).frame(width: 48, height: 48)
-                Report(state: state)
+                AltimeterBadge(phase: state.phase, altitude: state.altitude).frame(width: 48, height: 48)
+                if let inquiry = state.inquiry { Inquiring(inquiry: inquiry) } else { Report(state: state) }
                 Spacer(minLength: 0)
                 if state.phase == .listening || state.phase == .working { StopButton() }
             }
-            if state.phase == .asking { YesOrNo() }
+            if let inquiry = state.inquiry { Decision(yes: inquiry.yes) }
         }
     }
 }
@@ -134,15 +131,35 @@ private struct StopButton: View {
     }
 }
 
-private struct YesOrNo: View {
+private struct Inquiring: View {
+    let inquiry: Inquiry
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text("\(inquiry.question) \(Text(inquiry.place).fontWeight(.regular).foregroundStyle(.secondary))")
+                .font(.headline)
+                .lineLimit(1)
+            Text(inquiry.content)
+                .font(.subheadline)
+                .lineLimit(2)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .combine)
+    }
+}
+
+private struct Decision: View {
+    let yes: String
+
     var body: some View {
         HStack(spacing: 10) {
             Button(intent: ConsentIntent(isGiven: false)) {
-                Text("Hayır").frame(maxWidth: .infinity, minHeight: 42).contentShape(.rect)
+                Text("Vazgeç").frame(maxWidth: .infinity, minHeight: 38).contentShape(.rect)
             }
             .background(.fill.secondary, in: .rect(cornerRadius: 15))
             Button(intent: ConsentIntent(isGiven: true)) {
-                Text("Evet").frame(maxWidth: .infinity, minHeight: 42).contentShape(.rect)
+                Text(yes).frame(maxWidth: .infinity, minHeight: 38).contentShape(.rect)
             }
             .foregroundStyle(.black)
             .background(Color(.signal), in: .rect(cornerRadius: 15))

@@ -34,7 +34,7 @@ struct FreefallApp: App {
             guard Key.load() == key else { return }
             if words == "result" { return Assistant.shared.rehearseResult(for: key) }
             if ["light", "dark"].contains(words) { rehearsedColors = words == "light" ? .light : .dark; return }
-            if words.hasSuffix("mi?") { Assistant.shared.rehearse(question: words, for: key) } else { Assistant.shared.rehearse(words, for: key) }
+            if words == "question" { Assistant.shared.rehearseInquiry(for: key) } else { Assistant.shared.rehearse(words, for: key) }
         #endif
         default: break
         }
