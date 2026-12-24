@@ -3,6 +3,7 @@ import SwiftUI
 struct SettingsView: View {
     let assistant: Assistant
     @AppStorage(Mouth.isLoudKey) private var isLoud = true
+    @AppStorage(Voice.key) private var voice = Voice.chosen
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
@@ -36,6 +37,9 @@ struct SettingsView: View {
                 }
                 Section {
                     Toggle("Sonucu sesli söyle", isOn: $isLoud)
+                    if isLoud {
+                        NavigationLink { VoicePage(assistant: assistant) } label: { LabeledContent("Ses", value: voice.name) }
+                    }
                 }
                 Section {
                     Text("Ayarlar › Erişilebilirlik › Dokunma › Arkaya Dokun sayfasında Çift Dokunma için Freefall kestirmesini seç. İstersen bana \"arkaya dokunmayı ayarla\" de, ben yaparım.")

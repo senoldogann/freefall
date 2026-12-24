@@ -70,6 +70,7 @@ final class Assistant {
         past = (try? JSONDecoder().decode([Turn].self, from: Data(contentsOf: Self.file))) ?? []
         link.onMessage = { [weak self] in self?.take($0) }
         link.onChange = { [weak self] in self?.macCame($0) }
+        mouth.onNote = { [link] in link.send(.note($0)) }
     }
 
     /// Lets the Mac in. Call whenever the app comes to life.
@@ -82,12 +83,9 @@ final class Assistant {
     func listen() async throws {
         if phase == .listening { return await ear.finish() }
         if phase == .working || phase == .asking { stop() }
-        wake()
-        mouth.hush()
-        heard = ""
-        show(.listening, "")
+        turnToOwner()
         do {
-            follow(try await ear.listen())
+            follow(try await openMicrophone())
             link.send(.note("listening, app is \(Self.place)"))
         } catch {
             link.send(.note("not listening, app is \(Self.place): \(error)"))
@@ -97,6 +95,22 @@ final class Assistant {
         }
     }
 
+    /// Whoever speaks again does not want to hear the rest of the last answer.
+    fileprivate func turnToOwner() {
+        wake()
+        hearing?.cancel()
+        mouth.hush()
+        heard = ""
+        show(.listening, "")
+    }
+
+    fileprivate func openMicrophone() async throws -> AsyncThrowingStream<String, any Error> {
+        await mouth.finishClosing()
+        let words = try await ear.listen()
+        mouth.getReady()
+        return words
+    }
+
     var isPaired: Bool { link.isPaired }
 
     func cancel(_ plan: Plan) { link.send(.unplan(plan.id)) }
@@ -104,9 +118,21 @@ final class Assistant {
     func ask(_ request: String) {
         let request = request.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !request.isEmpty, !phase.isBusy else { return }
-        wake()
+        turnToOwner()
+        mouth.holdBreath()
         heard = request
         hearing = Task { handOver() }
+    }
+
+    /// Lets a voice say who it is, for whoever is choosing one.
+    func introduce(_ voice: Voice) {
+        guard !phase.isBusy else { return }
+        hearing?.cancel()
+        hearing = Task {
+            await mouth.say("Merhaba, ben \(voice.name). Söyle, hemen yapayım.", as: voice)
+            guard !Task.isCancelled else { return }
+            mouth.breatheOut()
+        }
     }
 
     /// The owner's yes or no to what was asked.
@@ -179,6 +205,7 @@ final class Assistant {
 
     fileprivate func handOver() {
         guard !heard.isEmpty else {
+            mouth.breatheOut()
             show(.idle, status)
             return island.end(after: .zero)
         }
@@ -204,11 +231,11 @@ final class Assistant {
 
     /// Has the Mac do it.
     private func passOn() {
-        mouth.holdBreath()
         let errand = Errand(text: heard)
         self.errand = errand
-        show(.working, heard)
         if link.isConnected { link.send(.task(errand)) } else { waitForMac() }
+        mouth.holdBreath()
+        show(.working, heard)
     }
 
     private func macCame(_ isThere: Bool) {
@@ -300,7 +327,8 @@ final class Assistant {
         show(result, text)
         remember(heard, text, result == .landed)
         hearing = Task {
-            await mouth.say(Turkish.spoken(text))
+            await mouth.say(text)
+            guard !Task.isCancelled else { return }
             mouth.breatheOut()
             island.end(after: .seconds(5))
         }
@@ -382,10 +410,15 @@ extension Assistant {
     /// Hears a sentence that nobody says, word by word at the speed of speech. For tests, and only for our own Mac.
     func rehearse(_ sentence: String, for key: Key) {
         guard link.isPaired(with: key), !phase.isBusy else { return }
-        wake()
-        heard = ""
-        show(.listening, "")
+        let isMicrophoneOpen = sentence.hasPrefix("mic:")
+        let sentence = sentence.replacing("mic:", with: "")
+        turnToOwner()
+        if !isMicrophoneOpen { mouth.holdBreath() }
         hearing = Task {
+            if isMicrophoneOpen {
+                _ = try? await openMicrophone()
+                link.send(.note("pieces before \(ear.pieces)"))
+            }
             for word in sentence.split(separator: " ") {
                 try? await Task.sleep(for: .milliseconds(220))
                 hear(heard + (heard.isEmpty ? "" : " ") + word)
@@ -394,6 +427,10 @@ extension Assistant {
             let clock = ContinuousClock()
             let lastWord = clock.now
             while clock.now - lastWord < patience { try? await Task.sleep(for: .milliseconds(100)) }
+            if isMicrophoneOpen {
+                link.send(.note("pieces after \(ear.pieces)"))
+                await ear.finish()
+            }
             handOver()
         }
     }

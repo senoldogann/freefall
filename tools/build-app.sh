@@ -3,6 +3,7 @@
 source ${0:A:h}/env.sh
 trap - EXIT INT TERM
 kind=${1:-Debug} log=$CACHE/ios_build.log
+build_voice --release --lib --target aarch64-apple-ios || exit 1
 cd $ROOT/ios && xcodegen generate --quiet || exit 1
 xcodebuild build -project Freefall.xcodeproj -scheme Freefall -configuration $kind -destination "platform=iOS,id=$FREEFALL_PHONE" \
   -derivedDataPath $CACHE/ios -allowProvisioningUpdates DEVELOPMENT_TEAM=$FREEFALL_TEAM -quiet > $log 2>&1
