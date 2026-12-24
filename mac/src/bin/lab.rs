@@ -54,7 +54,7 @@ async fn main() -> Outcome<()> {
     let arguments: Vec<String> = std::env::args().skip(1).collect();
     let (udid, steps) = arguments.split_first().ok_or("usage: lab <UDID> step...")?;
     let start = Instant::now();
-    let mut phone = Phone::connect(udid).await?;
+    let mut phone = Phone::connect(&mut freefall::way::Way::new(udid)).await?;
     println!("connected in {:.0} ms", ms(start));
     let mut opened = Vec::new();
     for step in steps {
@@ -145,11 +145,6 @@ async fn run(phone: &mut Phone, what: &str, rest: &str, opened: &mut Vec<i64>) -
                 println!("   pid {} front {front:.0} ms, walk {:.0} ms, {elements:?} at {:?}", root.pid, ms(start) - front, now());
             }
             "ok".into()
-        }
-        // lets this Mac reach the phone without a cable
-        "wifi" => {
-            freefall::phone::allow_wifi(rest).await?;
-            "allowed".into()
         }
         "lock" => {
             phone.lock().await?;

@@ -1,0 +1,249 @@
+import Foundation
+
+/// The time a sentence speaks of, as far as it says one.
+struct Moment: Equatable {
+    enum Part { case morning, noon, afternoon, evening, night }
+    struct Clock: Equatable {
+        let hour: Int
+        let minute: Int
+        /// Said as 06.45, which can only be the morning.
+        var isCertain = false
+    }
+
+    var day: Date?
+    var part: Part?
+    var clock: Clock?
+    /// A point in time such as "in ten minutes", which leaves nothing open.
+    var exact: Date?
+    /// Days of the week it comes back on, 1 for Sunday.
+    var days: Set<Int> = []
+
+    var isEmpty: Bool { self == Moment() }
+}
+
+/// Finds everything in a sentence that speaks of a time.
+struct TimeReader {
+    let now: Date
+    let calendar: Calendar
+
+    private static let weekdays = ["pazar": 1, "pazartesi": 2, "sali": 3, "carsamba": 4, "persembe": 5, "cuma": 6, "cumartesi": 7]
+    private static let months = ["ocak": 1, "subat": 2, "mart": 3, "nisan": 4, "mayis": 5, "haziran": 6, "temmuz": 7, "agustos": 8, "eylul": 9, "ekim": 10, "kasim": 11, "aralik": 12]
+    private static let parts: [String: Moment.Part] = [
+        "sabah": .morning, "sabahi": .morning, "sabahleyin": .morning, "ogle": .noon, "oglen": .noon, "ogleyin": .noon,
+        "aksam": .evening, "aksami": .evening, "aksamleyin": .evening, "gece": .night, "gecesi": .night,
+    ]
+    /// Endings that make a number a time: at, to.
+    private static let atOrTo: Set<String> = ["de", "da", "te", "ta", "ye", "ya", "e", "a"]
+
+    /// The time, and the words that are not about it. Nil if the sentence says more than one, as somebody does who corrects himself.
+    func read(_ all: [Word]) -> (moment: Moment, rest: [Word])? {
+        var moment = Moment()
+        var rest: [Word] = []
+        var at = 0
+        while at < all.count {
+            if let (exact, length) = relative(at, in: all) {
+                guard moment.exact == nil else { return nil }
+                moment.exact = exact
+                at += length
+            } else if let (days, part, length) = repeated(at, in: all) {
+                guard moment.days.isEmpty else { return nil }
+                moment.days = days
+                moment.part = part ?? moment.part
+                at += length
+            } else if let (day, length) = day(at, in: all) {
+                guard moment.day == nil else { return nil }
+                moment.day = day
+                at += length
+            } else if let (part, length) = part(at, in: all) {
+                guard moment.part == nil else { return nil }
+                moment.part = part
+                at += length
+            } else if let (clock, length) = clock(at, in: all, hasPart: moment.part != nil) {
+                guard moment.clock == nil else { return nil }
+                moment.clock = clock
+                at += length
+            } else {
+                rest.append(all[at])
+                at += 1
+            }
+        }
+        if moment.exact != nil, moment != Moment(exact: moment.exact) { return nil }
+        return (moment, rest)
+    }
+
+    // MARK: the pieces
+
+    /// "on dakika sonra", "yarım saat sonra", "bir buçuk saat sonra", "iki gün sonra"
+    private func relative(_ start: Int, in all: [Word]) -> (Date, Int)? {
+        guard let (seconds, length) = duration(start, in: all, unitEnding: ""), ["sonra", "sonraya"].contains(plainWord(start + length, all)) else { return nil }
+        return (now.addingTimeInterval(TimeInterval(seconds)), length + 1)
+    }
+
+    /// A length of time such as "on dakika". `unitEnding` is what the unit has to end with, "lik" in "on dakikalık".
+    func duration(_ start: Int, in all: [Word], unitEnding: String) -> (seconds: Int, length: Int)? {
+        var at = start
+        var amount: Double
+        if plainWord(at, all) == "yarim" {
+            amount = 0.5
+            at += 1
+        } else {
+            guard let number = Number.at(at, in: all), number.ending == nil else { return nil }
+            amount = Double(number.value)
+            at += number.length
+            if plainWord(at, all) == "bucuk" {
+                amount += 0.5
+                at += 1
+            }
+        }
+        let units = ["saniye": 1, "sn": 1, "dakika": 60, "dakka": 60, "dk": 60, "saat": 3600, "gun": 86400]
+        guard var unit = plainWord(at, all) else { return nil }
+        if !unitEnding.isEmpty {
+            let ending = all[at].ending ?? ""
+            if ending != unitEnding {
+                guard unit.hasSuffix(unitEnding) else { return nil }
+                unit = String(unit.dropLast(unitEnding.count))
+            }
+        }
+        guard let size = units[unit] else { return nil }
+        return (Int(amount * Double(size)), at + 1 - start)
+    }
+
+    /// "her gün", "her sabah", "hafta içi", "hafta sonları", "her cuma", "salı günleri"
+    private func repeated(_ start: Int, in all: [Word]) -> (Set<Int>, Moment.Part?, Int)? {
+        let first = plainWord(start, all), second = plainWord(start + 1, all), third = plainWord(start + 2, all)
+        if let first, let weekday = Self.weekdays[first], second == "gunleri" { return ([weekday], nil, 2) }
+        if first == "hafta", let second, ["ici", "sonu", "sonlari"].contains(second) {
+            let days: Set<Int> = second == "ici" ? [2, 3, 4, 5, 6] : [1, 7]
+            return (days, nil, third == "her" && plainWord(start + 3, all) == "gun" ? 4 : 2)
+        }
+        guard first == "her", let second else { return nil }
+        if second == "gun" { return (Set(1...7), nil, 2) }
+        if let part = Self.parts[second] { return (Set(1...7), part, 2) }
+        if let day = Self.weekdays[second] { return ([day], nil, third == "gunu" ? 3 : 2) }
+        return nil
+    }
+
+    /// "bugün", "yarın", "öbür gün", "cuma günü", "haftaya salı", "15 Ocak"
+    private func day(_ start: Int, in all: [Word]) -> (Date, Int)? {
+        let today = calendar.startOfDay(for: now)
+        func after(_ days: Int) -> Date? { calendar.date(byAdding: .day, value: days, to: today) }
+        guard let first = plainWord(start, all) else { return nil }
+        let second = plainWord(start + 1, all)
+        switch first {
+        case "bugun": return after(0).map { ($0, 1) }
+        case "yarin": return after(1).map { ($0, 1) }
+        case "obur" where second == "gun": return after(2).map { ($0, 2) }
+        case "haftaya":
+            if second == "bugun" { return after(7).map { ($0, 2) } }
+            guard let second, let weekday = Self.weekdays[second] else { return nil }
+            // the day in the week after this one, which begins on Monday
+            let current = (calendar.component(.weekday, from: today) + 5) % 7
+            let length = plainWord(start + 2, all) == "gunu" ? 3 : 2
+            return after(7 - current + (weekday + 5) % 7).map { ($0, length) }
+        default: break
+        }
+        if let weekday = Self.weekdays[first] {
+            let current = calendar.component(.weekday, from: today)
+            // on a Friday "cuma" is a week away only if its time has passed; that is for somebody who understands more
+            guard weekday != current else { return nil }
+            return after((weekday - current + 7) % 7).map { ($0, second == "gunu" ? 2 : 1) }
+        }
+        if let number = Number.at(start, in: all), number.ending == nil, (1...31).contains(number.value), let name = plainWord(start + number.length, all) {
+            let month = Self.months[name] ?? ["ta", "te", "da", "de"].lazy.compactMap { name.hasSuffix($0) ? Self.months[String(name.dropLast($0.count))] : nil }.first
+            guard let month else { return nil }
+            var date = DateComponents(year: calendar.component(.year, from: today), month: month, day: number.value)
+            guard let thisYear = calendar.date(from: date), calendar.component(.day, from: thisYear) == number.value else { return nil }
+            if thisYear < today { date.year = calendar.component(.year, from: today) + 1 }
+            return calendar.date(from: date).map { ($0, number.length + 1) }
+        }
+        return nil
+    }
+
+    private func part(_ start: Int, in all: [Word]) -> (Moment.Part, Int)? {
+        if plainWord(start, all) == "ogleden", plainWord(start + 1, all) == "sonra" { return (.afternoon, 2) }
+        // "bu akşam" is today's; the day follows from the clock
+        if plainWord(start, all) == "bu", let part = plainWord(start + 1, all).flatMap({ Self.parts[$0] }) { return (part, 2) }
+        return plainWord(start, all).flatMap { Self.parts[$0] }.map { ($0, 1) }
+    }
+
+    /// "yediye", "saat 15.30'da", "sekiz buçukta", "dokuza çeyrek kala", "yediyi yirmi geçe"
+    private func clock(_ start: Int, in all: [Word], hasPart: Bool) -> (Moment.Clock, Int)? {
+        let isNamed = plainWord(start, all) == "saat"
+        let at = isNamed ? start + 1 : start
+        guard at < all.count else { return nil }
+        let digits = all[at].plain.split(whereSeparator: { ".:".contains($0) })
+        if digits.count == 2, digits[1].count == 2, let hour = Int(digits[0]), let minute = Int(digits[1]) {
+            return clock(hour, minute).map { (Moment.Clock(hour: $0.hour, minute: $0.minute, isCertain: digits[0].hasPrefix("0")), at + 1 - start) }
+        }
+        guard let number = Number.at(at, in: all) else { return nil }
+        let next = at + number.length
+        if let bucuk = plainWord(next, all), ["bucuk", "bucukta", "bucuga", "bucugu"].contains(bucuk), number.ending == nil {
+            // "bir buçuk saat" is a length, not a time
+            guard bucuk != "bucuk" || isNamed || hasPart else { return nil }
+            return clock(number.value, 30).map { ($0, next + 1 - start) }
+        }
+        if let ending = number.ending {
+            let quarter = plainWord(next, all) == "ceyrek"
+            let minutes = quarter ? Number.Match(value: 15, ending: nil, length: 1) : Number.at(next, in: all)
+            if let minutes, minutes.ending == nil, let word = plainWord(next + minutes.length, all), (1...59).contains(minutes.value) {
+                let length = next + minutes.length + 1 - start
+                if ["gece", "geciyor"].contains(word) { return clock(number.value, minutes.value).map { ($0, length) } }
+                if word == "kala" { return clock((number.value + 23) % 24, 60 - minutes.value).map { ($0, length) } }
+            }
+            if Self.atOrTo.contains(ending) { return clock(number.value, 0).map { ($0, next - start) } }
+        }
+        return isNamed || hasPart ? clock(number.value, 0).map { ($0, next - start) } : nil
+    }
+
+    private func clock(_ hour: Int, _ minute: Int) -> Moment.Clock? {
+        (0...23).contains(hour) && (0...59).contains(minute) ? .init(hour: hour, minute: minute) : nil
+    }
+
+    private func plainWord(_ at: Int, _ all: [Word]) -> String? { all.indices.contains(at) ? all[at].plain : nil }
+}
+
+extension Moment {
+    /// What an hour such as "yedi" is said for, which decides between morning and evening when nothing else does.
+    enum Purpose { case alarm, waking, appointment }
+
+    /// The next point in time this can mean.
+    func date(after now: Date, calendar: Calendar, for purpose: Purpose) -> Date? {
+        if let exact { return exact }
+        guard let clock else { return nil }
+        let hours: [Int]
+        switch (part, clock.hour) {
+        case _ where clock.isCertain: hours = [clock.hour]
+        case (_, 13...23), (_, 0): hours = [clock.hour]
+        case (.morning, _): hours = [clock.hour]
+        case (.noon, 11), (.noon, 12): hours = [clock.hour]
+        case (.noon, _), (.afternoon, _), (.evening, 1...11): hours = [clock.hour % 12 + 12]
+        case (.night, 7...11): hours = [clock.hour + 12]
+        case (.night, 12): hours = [0]
+        case (.night, _): hours = [clock.hour]
+        case (.evening, _): hours = [clock.hour]
+        case (nil, 12): hours = [12]
+        case (nil, let hour):
+            switch purpose {
+            // a meeting at seven may be before work or after it
+            case .appointment where hour == 7 || hour == 8: return nil
+            case .appointment: hours = [hour < 7 ? hour + 12 : hour]
+            case .waking where hour >= 5: hours = [hour]
+            // the next one, as a clock on the wall would show it
+            case .alarm, .waking: hours = day == nil && days.isEmpty ? [hour, hour + 12] : [hour]
+            }
+        }
+        let first = day ?? calendar.startOfDay(for: now)
+        // a night that begins today ends tomorrow
+        let nightShift = part == .night && (hours.first ?? 0) < 6 && day != nil ? 1 : 0
+        let candidates = (day == nil ? [0, 1] : [nightShift]).flatMap { offset in
+            hours.compactMap { hour in
+                calendar.date(byAdding: .day, value: offset, to: first).flatMap { calendar.date(bySettingHour: hour, minute: clock.minute, second: 0, of: $0) }
+            }
+        }
+        return candidates.filter { $0 > now && (days.isEmpty || days.contains(calendar.component(.weekday, from: $0))) }.min() ?? (days.isEmpty ? nil : next(hours[0], clock.minute, after: now, calendar: calendar))
+    }
+
+    private func next(_ hour: Int, _ minute: Int, after now: Date, calendar: Calendar) -> Date? {
+        days.compactMap { calendar.nextDate(after: now, matching: DateComponents(hour: hour, minute: minute, weekday: $0), matchingPolicy: .nextTime) }.min()
+    }
+}

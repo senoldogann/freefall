@@ -10,7 +10,7 @@ base64 = "0.22"
 clap = { version = "4", features = ["derive"] }
 futures-util = "0.3"
 hmac = "0.12"
-idevice = { git = "https://github.com/jkcoxson/idevice", rev = "49e95846aede47a819177fcd51fcfbf92f1087a1", features = ["core_device", "core_device_proxy", "display_stream", "dvt", "rsd", "tunnel_tcp_stack", "usbmuxd"] }
+idevice = { git = "https://github.com/jkcoxson/idevice", rev = "49e95846aede47a819177fcd51fcfbf92f1087a1", features = ["core_device", "core_device_proxy", "display_stream", "dvt", "heartbeat", "notification_proxy", "rsd", "tcp", "tunnel_tcp_stack", "usbmuxd"] }
 image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
 jiff = { version = "0.2", features = ["serde"] }
 plist = "1"
@@ -22,6 +22,9 @@ sha2 = "0.10"
 thiserror = "2"
 url = "2"
 tokio = { version = "1", features = ["fs", "io-util", "macros", "net", "process", "rt-multi-thread", "signal", "sync", "time"] }
+astro-dnssd = "0.3.12"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt", "std"] }
 
 [lints.rust]
 unsafe_code = "forbid"

@@ -6,12 +6,13 @@ enum ToMac: Encodable {
     case proof(String)
     /// What has been understood so far, so that the Mac can get ready before the sentence ends.
     case hearing(String)
-    case task(String)
+    case task(Errand)
     case consent(Bool)
     case stop
     case unplan(Int)
     /// Something for whoever looks after Freefall, never what the owner said.
     case note(String)
+    case ping
 
     private enum Key: String, CodingKey {
         case type, text, nonce, proof, id
@@ -40,11 +41,20 @@ enum ToMac: Encodable {
         case let .unplan(id):
             try fields.encode("unplan", forKey: .type)
             try fields.encode(id, forKey: .id)
+        case .ping: try fields.encode("ping", forKey: .type)
+        case let .task(errand):
+            try fields.encode(errand.id.uuidString, forKey: .id)
+            try write("task", errand.text)
         case let .hearing(text): try write("hearing", text)
-        case let .task(text): try write("task", text)
         case let .note(text): try write("note", text)
         }
     }
+}
+
+/// One thing to do. The Mac does it once, however often it is told, so it can be told again after a broken connection.
+struct Errand: Equatable {
+    let id = UUID()
+    let text: String
 }
 
 /// Work for later, as the Mac keeps it.
@@ -55,9 +65,11 @@ struct Plan: Decodable, Identifiable, Equatable {
 }
 
 struct FromMac: Decodable {
-    enum Kind: String, Decodable { case hello, ready, working, ask, done, answer, failed, report, plans }
+    enum Kind: String, Decodable { case hello, ready, pong, working, ask, done, answer, failed, report, plans }
     let type: Kind
     let text: String?
+    /// The errand this is about.
+    let task: String?
     let nonce: String?
     let proof: String?
     /// What a report is about: something that was planned.
@@ -75,43 +87,50 @@ struct FromMac: Decodable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case type, text, nonce, proof, request, plans, question, place, content, yes
+        case type, text, task, nonce, proof, request, plans, question, place, content, yes
         case hasWorked = "has_worked"
     }
 }
 
-/// The Mac's way in. The app listens inside the phone only, so nobody on the network can reach it; a paired Mac comes
-/// in through the cable's own channel and has to prove that it knows the key.
+/// The Mac's way in. A paired Mac comes through the encrypted tunnel iOS opens for it, whose addresses begin with fd;
+/// everybody else is turned away at the door, and even the Mac has to prove that it knows the key.
 @MainActor
 final class Link {
     private static let port: NWEndpoint.Port = 47811
+    /// Rings at the Mac when the door is open. iOS passes it on at once, so that nobody has to keep asking.
+    private static let bell = "dev.freefall.app.awake"
+    private static let timeToAnswer = Duration.milliseconds(700)
 
     var onMessage: (FromMac) -> Void = { _ in }
+    /// Called whenever a Mac has come in and when it has gone.
     var onChange: (Bool) -> Void = { _ in }
 
     private var key = Key.load()
     private var listener: NWListener?
-    private var mac: NWConnection?
-    private var received = Data()
-    private var nonce = ""
-    private(set) var isConnected = false {
-        didSet { if isConnected != oldValue { onChange(isConnected) } }
-    }
+    /// Whoever proved to know the key last.
+    private var mac: Caller?
+    /// Have not proved anything yet and cannot push the Mac out.
+    private var strangers: [Caller] = []
+    private var check: Task<Void, Never>?
 
     var isPaired: Bool { key != nil }
+    var isConnected: Bool { mac != nil }
 
     func isPaired(with other: Key) -> Bool { key == other }
 
-    /// Safe to call again: iOS closes the listener of an app that slept.
+    /// Call whenever the app comes to life: iOS closes the door of an app that slept, and a network can go without a word.
     func open() {
-        if let listener, case .ready = listener.state { return }
+        if let mac { return ask(mac) }
+        if let listener, case .ready = listener.state { return ring() }
         listener?.cancel()
         let parameters = NWParameters.tcp
-        parameters.requiredLocalEndpoint = .hostPort(host: .ipv4(.loopback), port: Self.port)
         parameters.allowLocalEndpointReuse = true
-        guard let listener = try? NWListener(using: parameters) else { return }
+        guard let listener = try? NWListener(using: parameters, on: Self.port) else { return }
         listener.newConnectionHandler = { [weak self] connection in
             MainActor.assumeIsolated { self?.accept(connection) }
+        }
+        listener.stateUpdateHandler = { [weak self] state in
+            MainActor.assumeIsolated { if case .ready = state { self?.ring() } }
         }
         listener.start(queue: .main)
         self.listener = listener
@@ -127,71 +146,127 @@ final class Link {
     func replace(with new: Key) {
         guard new.save() else { return }
         key = new
-        mac?.cancel()
+        mac?.hangUp()
+        ring()
     }
 
-    func send(_ message: ToMac) {
-        guard isConnected else { return }
-        write(message)
+    func send(_ message: ToMac) { mac?.send(message) }
+
+    private func ring() {
+        CFNotificationCenterPostNotification(CFNotificationCenterGetDarwinNotifyCenter(), CFNotificationName(Self.bell as CFString), nil, nil, true)
     }
 
-    private func write(_ message: ToMac) {
-        guard let mac, var line = try? JSONEncoder().encode(message) else { return }
-        line.append(0x0A)
-        mac.send(content: line, completion: .contentProcessed { _ in })
+    /// A Mac that does not answer has gone; another one, or the same one again, may come in its place.
+    private func ask(_ mac: Caller) {
+        guard check == nil else { return }
+        mac.send(.ping)
+        check = Task {
+            try? await Task.sleep(for: Self.timeToAnswer)
+            guard !Task.isCancelled else { return }
+            check = nil
+            mac.hangUp()
+            open()
+        }
     }
 
     private func accept(_ connection: NWConnection) {
-        // whoever is in and has proved it stays; a stranger must not be able to push the Mac out
-        guard !isConnected else { return connection.cancel() }
-        mac?.cancel()
-        mac = connection
-        received = Data()
-        connection.stateUpdateHandler = { [weak self, weak connection] state in
+        guard Self.isTunnel(connection.endpoint), strangers.count < 4 else { return connection.cancel() }
+        let caller = Caller(connection)
+        caller.onLine = { [weak self, weak caller] in if let caller { self?.take($0, from: caller) } }
+        caller.onEnd = { [weak self, weak caller] in if let caller { self?.leave(caller) } }
+        strangers.append(caller)
+        caller.start(greeting: .hello(nonce: caller.nonce, isPaired: isPaired))
+    }
+
+    private static func isTunnel(_ endpoint: NWEndpoint) -> Bool {
+        guard case let .hostPort(.ipv6(address), _) = endpoint else { return false }
+        return address.rawValue.first == 0xFD
+    }
+
+    private func take(_ line: Data, from caller: Caller) {
+        guard let message = try? JSONDecoder().decode(FromMac.self, from: line) else { return }
+        guard caller === mac else { return greet(message, from: caller) }
+        check?.cancel()
+        check = nil
+        if message.type != .pong { onMessage(message) }
+    }
+
+    /// Nothing is said or believed before the other side has proved itself.
+    private func greet(_ message: FromMac, from caller: Caller) {
+        guard let key, message.type == .hello, let theirs = message.nonce, let proof = message.proof, key.accepts(proof, of: "mac", for: caller.nonce) else {
+            return caller.hangUp()
+        }
+        caller.send(.proof(key.proof(of: "app", for: theirs)))
+        strangers.removeAll { $0 === caller }
+        let last = mac
+        mac = caller
+        last?.hangUp()
+        onChange(true)
+    }
+
+    private func leave(_ caller: Caller) {
+        strangers.removeAll { $0 === caller }
+        guard caller === mac else { return }
+        mac = nil
+        check?.cancel()
+        check = nil
+        onChange(false)
+        // if this app still runs, it was only the connection that broke
+        open()
+    }
+}
+
+/// One connection, with a JSON object per line in both directions.
+@MainActor
+private final class Caller {
+    /// What the other side has to prove itself with.
+    let nonce = Key.nonce()
+    var onLine: (Data) -> Void = { _ in }
+    var onEnd: () -> Void = {}
+
+    private let connection: NWConnection
+    private var received = Data()
+
+    init(_ connection: NWConnection) { self.connection = connection }
+
+    func start(greeting: ToMac) {
+        connection.stateUpdateHandler = { [weak self] state in
             MainActor.assumeIsolated {
-                guard let self, let connection, self.mac === connection else { return }
                 switch state {
-                case .ready:
-                    self.nonce = Key.nonce()
-                    self.write(.hello(nonce: self.nonce, isPaired: self.isPaired))
-                case .failed, .cancelled:
-                    self.isConnected = false
-                    self.mac = nil
+                case .ready: self?.send(greeting)
+                case .failed, .cancelled: self?.onEnd()
                 default: break
                 }
             }
         }
         connection.start(queue: .main)
-        receive(from: connection)
+        receive()
     }
 
-    private func receive(from connection: NWConnection) {
-        connection.receive(minimumIncompleteLength: 1, maximumLength: 65_536) { [weak self, weak connection] data, _, isOver, error in
+    func send(_ message: ToMac) {
+        guard var line = try? JSONEncoder().encode(message) else { return }
+        line.append(0x0A)
+        connection.send(content: line, completion: .contentProcessed { _ in })
+    }
+
+    func hangUp() { connection.cancel() }
+
+    private func receive() {
+        connection.receive(minimumIncompleteLength: 1, maximumLength: 65_536) { [weak self] data, _, isOver, error in
             MainActor.assumeIsolated {
-                guard let self, let connection, self.mac === connection else { return }
-                if let data { self.take(data) }
-                if isOver || error != nil { connection.cancel() } else { self.receive(from: connection) }
+                guard let self else { return }
+                if let data { self.split(data) }
+                if isOver || error != nil { self.hangUp() } else { self.receive() }
             }
         }
     }
 
-    private func take(_ data: Data) {
+    private func split(_ data: Data) {
         received.append(data)
         while let end = received.firstIndex(of: 0x0A) {
-            let line = received[received.startIndex..<end]
+            let line = Data(received[received.startIndex..<end])
             received = Data(received[received.index(after: end)...])
-            guard let message = try? JSONDecoder().decode(FromMac.self, from: line) else { continue }
-            if isConnected { onMessage(message) } else { greet(message) }
+            onLine(line)
         }
-    }
-
-    /// Nothing is said or believed before the other side has proved itself.
-    private func greet(_ message: FromMac) {
-        guard let key, message.type == .hello, let theirs = message.nonce, let proof = message.proof, key.accepts(proof, of: "mac", for: nonce) else {
-            mac?.cancel()
-            return
-        }
-        write(.proof(key.proof(of: "app", for: theirs)))
-        isConnected = true
     }
 }

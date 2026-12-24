@@ -5,7 +5,7 @@ use std::process::Command;
 
 use plist::{Dictionary, Value};
 
-use crate::phone::{self, PhoneError};
+use crate::way::{self, Route, Way, WayError};
 
 const LABEL: &str = "dev.freefall.service";
 
@@ -18,12 +18,15 @@ pub enum SetupError {
     #[error("launchctl {0} failed")]
     Launch(&'static str),
     #[error(transparent)]
-    Phone(#[from] PhoneError),
+    Way(#[from] WayError),
 }
 
 /// Copies this program to a place where rebuilding does not disturb it and has macOS keep it running.
 pub async fn install(udid: &str, model: &str) -> Result<(), SetupError> {
-    phone::allow_wifi(udid).await?;
+    // a phone that answers over the network allows it already
+    if let Route { door, pulse: None, .. } = Way::new(udid).open().await? {
+        way::allow_network(&door).await?;
+    }
     let home = PathBuf::from(std::env::var("HOME").unwrap_or_default());
     let folder = home.join("Library/Application Support/Freefall");
     let program = folder.join("freefall");

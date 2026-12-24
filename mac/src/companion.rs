@@ -1,21 +1,22 @@
-//! The Freefall app on the phone: the owner's words come from it, and what happens goes back to it. The app listens
-//! inside the phone only; the Mac reaches it through the channel iOS opens to a paired computer. Any other app on the
-//! phone could knock there or pretend to be Freefall, so both sides first prove that they know the same key.
+//! The Freefall app on the phone: the owner's words come from it, and what happens goes back to it. The Mac
+//! reaches it through the encrypted tunnel iOS opens to a paired computer. Any other app on the phone could knock there
+//! or pretend to be Freefall, so both sides first prove that they know the same key.
 
 use std::time::Duration;
 
 use hmac::{Hmac, Mac};
 use idevice::ReadWrite;
-use idevice::usbmuxd::UsbmuxdConnection;
 use serde::{Deserialize, Serialize};
 use sha2::Sha256;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::sync::mpsc;
 
 use crate::consent::Inquiry;
-use crate::phone;
+use crate::phone::Phone;
 
 const PORT: u16 = 47811;
+/// The notification the app posts when its door is open.
+pub const AWAKE: &str = "dev.freefall.app.awake";
 const TIME_TO_GREET: Duration = Duration::from_secs(3);
 
 #[derive(Debug, Clone, PartialEq, Deserialize)]
@@ -26,7 +27,8 @@ pub enum FromApp {
     Proof { proof: String },
     /// What was understood so far of a sentence that is still being said.
     Hearing { text: String },
-    Task { text: String },
+    /// Sent again with the same `id` if the connection broke before anything came of it.
+    Task { id: String, text: String },
     /// The owner's answer to `ToApp::Ask`.
     Consent { is_given: bool },
     Stop,
@@ -34,6 +36,8 @@ pub enum FromApp {
     Unplan { id: u32 },
     /// How the app itself is doing.
     Note { text: String },
+    /// A network can go without a word, so an app that wakes up asks whether this Mac is still there.
+    Ping,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -41,6 +45,7 @@ pub enum FromApp {
 pub enum ToApp {
     Hello { nonce: String, proof: String },
     Ready,
+    Pong,
     Working { text: String },
     /// A question the owner answers with yes or no.
     Ask {
@@ -73,14 +78,23 @@ pub enum Missing {
     Stranger,
 }
 
+/// A message as it goes to the app, with the task it is about.
+#[derive(Debug, Serialize)]
+struct Line {
+    #[serde(flatten)]
+    message: ToApp,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    task: Option<String>,
+}
+
 pub struct Companion {
     pub incoming: mpsc::UnboundedReceiver<FromApp>,
-    outgoing: mpsc::UnboundedSender<ToApp>,
+    outgoing: mpsc::UnboundedSender<Line>,
 }
 
 impl Companion {
-    pub async fn connect(udid: &str, key: &[u8]) -> Result<Self, Missing> {
-        let stream = knock(udid).await.ok_or(Missing::Absent)?;
+    pub async fn connect(phone: &Phone, key: &[u8]) -> Result<Self, Missing> {
+        let stream = phone.knock(PORT).await.ok_or(Missing::Absent)?;
         let mut app = Self::over(stream);
         tokio::time::timeout(TIME_TO_GREET, app.greet(key)).await.map_err(|_| Missing::Absent)??;
         Ok(app)
@@ -108,19 +122,25 @@ impl Companion {
     fn over(stream: Box<dyn ReadWrite>) -> Self {
         let (reader, mut writer) = tokio::io::split(stream);
         let (heard, incoming) = mpsc::unbounded_channel();
+        let (outgoing, mut queue) = mpsc::unbounded_channel::<Line>();
+        let answers = outgoing.clone();
         tokio::spawn(async move {
             let mut lines = BufReader::new(reader).lines();
             while let Ok(Some(line)) = lines.next_line().await {
-                let Ok(message) = serde_json::from_str(&line) else { continue };
-                if heard.send(message).is_err() {
+                let is_over = match serde_json::from_str(&line) {
+                    // answered here, because whoever reads the rest may be busy
+                    Ok(FromApp::Ping) => answers.send(Line { message: ToApp::Pong, task: None }).is_err(),
+                    Ok(message) => heard.send(message).is_err(),
+                    Err(_) => false,
+                };
+                if is_over {
                     break;
                 }
             }
         });
-        let (outgoing, mut queue) = mpsc::unbounded_channel::<ToApp>();
         tokio::spawn(async move {
-            while let Some(message) = queue.recv().await {
-                let Ok(line) = serde_json::to_string(&message) else { continue };
+            while let Some(line) = queue.recv().await {
+                let Ok(line) = serde_json::to_string(&line) else { continue };
                 if writer.write_all(format!("{line}\n").as_bytes()).await.is_err() || writer.flush().await.is_err() {
                     break;
                 }
@@ -131,14 +151,13 @@ impl Companion {
 
     pub fn send(&self, message: ToApp) {
         // an app that has gone away hears nothing; the task goes on
-        let _ = self.outgoing.send(message);
+        let _ = self.outgoing.send(Line { message, task: None });
     }
-}
 
-async fn knock(udid: &str) -> Option<Box<dyn ReadWrite>> {
-    let device = phone::find(udid).await.ok()?;
-    let stream = UsbmuxdConnection::default().await.ok()?.connect_to_device(device.device_id, PORT, "freefall").await.ok()?;
-    stream.get_socket()
+    /// The same about one task, so that the app does not take it for news of the next one.
+    pub fn send_about(&self, task: &str, message: ToApp) {
+        let _ = self.outgoing.send(Line { message, task: Some(task.to_owned()) });
+    }
 }
 
 /// The link that tells the app the key, once. Only a paired Mac can open an app at a link from outside.
@@ -178,10 +197,12 @@ mod tests {
     #[test]
     fn both_sides_speak_the_same_lines() {
         let read = |line: &str| serde_json::from_str::<FromApp>(line).ok();
-        assert_eq!(read(r#"{"type":"task","text":"saat kaç"}"#), Some(FromApp::Task { text: "saat kaç".into() }));
+        assert_eq!(read(r#"{"type":"task","id":"a1","text":"saat kaç"}"#), Some(FromApp::Task { id: "a1".into(), text: "saat kaç".into() }));
         assert_eq!(read(r#"{"type":"consent","is_given":true}"#), Some(FromApp::Consent { is_given: true }));
         assert_eq!(read(r#"{"type":"stop"}"#), Some(FromApp::Stop));
-        assert_eq!(serde_json::to_string(&ToApp::Answer { text: "27.2".into() }).ok().as_deref(), Some(r#"{"type":"answer","text":"27.2"}"#));
+        let write = |task: Option<&str>| serde_json::to_string(&Line { message: ToApp::Answer { text: "27.2".into() }, task: task.map(str::to_owned) }).ok();
+        assert_eq!(write(Some("a1")).as_deref(), Some(r#"{"type":"answer","text":"27.2","task":"a1"}"#));
+        assert_eq!(write(None).as_deref(), Some(r#"{"type":"answer","text":"27.2"}"#));
     }
 
     /// The same words and key give this proof in the app's tests, too.

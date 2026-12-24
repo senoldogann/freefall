@@ -5,6 +5,7 @@ use std::time::{Duration, Instant};
 use jiff::Zoned;
 use jiff::civil::DateTime;
 use tokio::sync::{mpsc, oneshot, watch};
+use tracing::{info, warn};
 
 use crate::agent::{self, Agent, AgentError, Event, Outcome, Task};
 use crate::brain::{Brain, BrainError};
@@ -18,8 +19,11 @@ use crate::core::screen::Screen;
 use crate::core::words::fold;
 use crate::phone::{Phone, PhoneError, Unlocking};
 use crate::store::{self, Plans, StoreError};
+use crate::way::Way;
 
-const TICK: Duration = Duration::from_millis(250);
+const TICK: Duration = Duration::from_secs(1);
+/// How often to look for an app that was just opened.
+const GLANCE: Duration = Duration::from_millis(250);
 /// Shorter than the pause after which the app takes a sentence for finished.
 const SHORT_PAUSE: Duration = Duration::from_millis(300);
 const BETWEEN_SEARCHES: Duration = Duration::from_secs(2);
@@ -28,6 +32,7 @@ const MEMORY: Duration = Duration::from_secs(180);
 /// Long enough for the app to say what came of a plan before the phone goes back to sleep.
 const TIME_TO_SAY_IT: Duration = Duration::from_secs(12);
 const TIME_TO_APPEAR: Duration = Duration::from_secs(6);
+const BROKE_OFF: &str = "Telefonla bağlantım koptu, iş yarım kalmış olabilir.";
 const APP: &str = "dev.freefall.app";
 
 #[derive(Debug, thiserror::Error)]
@@ -43,28 +48,30 @@ pub enum ServeError {
 pub async fn serve(udid: &str, model: &str) -> Result<(), ServeError> {
     let mut service = Service {
         udid: udid.to_owned(),
+        way: Way::new(udid),
         key: store::shared_key()?,
         talk: Conversation::new(model)?,
         judge: judge()?,
         plans: Plans::load()?,
         is_passcode_wrong: false,
         is_paired: false,
+        last: None,
     };
     let mut was_missing = false;
     loop {
-        match Phone::connect(udid).await {
+        match Phone::connect(&mut service.way).await {
             Ok(phone) => {
                 was_missing = false;
-                println!("the phone is here");
+                info!(way = if phone.is_on_cable() { "cable" } else { "network" }, "phone connected");
                 match service.attend(phone).await {
-                    Err(ServeError::Phone(error)) => println!("the phone is gone: {error}"),
+                    Err(ServeError::Phone(error)) => info!(%error, "phone lost"),
                     Err(error) => return Err(error),
-                    Ok(()) => {}
+                    Ok(()) => info!("phone gone or asleep"),
                 }
             }
             Err(error) if !was_missing => {
                 was_missing = true;
-                println!("waiting for the phone: {error}");
+                info!(%error, "waiting for the phone");
             }
             Err(_) => {}
         }
@@ -112,6 +119,7 @@ impl Conversation {
 
 struct Service {
     udid: String,
+    way: Way,
     /// Known to the app on the phone and to nobody else.
     key: Vec<u8>,
     talk: Conversation,
@@ -122,6 +130,14 @@ struct Service {
     is_passcode_wrong: bool,
     /// The app was told the key. It is told once; an app that forgets it asks the owner.
     is_paired: bool,
+    /// The app asks again for a task whose result it did not get. The task is not done again for that.
+    last: Option<Begun>,
+}
+
+/// A task that is not begun a second time, and what the app is to hear if it asks for it once more.
+struct Begun {
+    id: String,
+    result: ToApp,
 }
 
 /// A question that was put to the model before the owner had finished speaking.
@@ -133,6 +149,8 @@ struct Guess {
 
 /// What the owner said, or what was planned.
 struct Wish<'a> {
+    /// Only what comes from the app has one.
+    id: Option<&'a str>,
     request: &'a str,
     words: &'a str,
     /// Plans have nothing to do with what was just talked about.
@@ -143,7 +161,8 @@ impl Service {
     /// Returns when the phone has gone.
     async fn attend(&mut self, mut phone: Phone) -> Result<(), ServeError> {
         let catalog = Catalog::new(phone.apps().await?);
-        let mut app: Option<Companion> = None;
+        let mut news = phone.tell_about(&[companion::AWAKE]).await?;
+        let mut app = self.find_app(&mut phone).await?;
         let mut opened_early = None;
         let mut hearing: Option<(String, Instant)> = None;
         let mut guess: Option<Guess> = None;
@@ -164,15 +183,22 @@ impl Service {
                     }
                     continue;
                 }
+                name = news.next() => {
+                    if name.is_none() {
+                        return Ok(());
+                    }
+                    app = self.find_app(&mut phone).await?;
+                    continue;
+                }
                 _ = ticks.tick() => None,
             };
             match message {
                 Some(None) => {
-                    println!("the app is gone");
+                    info!("app gone");
                     app = None;
                 }
-                Some(Some(FromApp::Hello { .. } | FromApp::Proof { .. } | FromApp::Consent { .. } | FromApp::Stop)) => {}
-                Some(Some(FromApp::Note { text })) => println!("app: {text}"),
+                Some(Some(FromApp::Hello { .. } | FromApp::Proof { .. } | FromApp::Consent { .. } | FromApp::Stop | FromApp::Ping)) => {}
+                Some(Some(FromApp::Note { text })) => info!(text, "app note"),
                 Some(Some(FromApp::Unplan { id })) => {
                     self.plans.remove(id)?;
                     self.show_plans(app.as_ref());
@@ -184,26 +210,32 @@ impl Service {
                         && opened_early.as_ref() != Some(&named.bundle_id)
                     {
                         opened_early = Some(named.bundle_id.clone());
-                        println!("opening early");
+                        info!("opening early");
                         phone.open(&named.bundle_id, None).await?;
                     }
                 }
-                Some(Some(FromApp::Task { text })) => {
+                Some(Some(FromApp::Task { id, text })) => {
                     opened_early = None;
                     hearing = None;
-                    let wish = Wish { request: &text, words: &text, is_new_talk: false };
-                    let result = self.fulfil(wish, guess.take(), &mut phone, &catalog, app.as_mut()).await?;
+                    let result = match &self.last {
+                        Some(last) if last.id == id => last.result.clone(),
+                        _ => {
+                            let wish = Wish { id: Some(&id), request: &text, words: &text, is_new_talk: false };
+                            self.fulfil(wish, guess.take(), &mut phone, &catalog, app.as_mut()).await?
+                        }
+                    };
                     if let Some(app) = &app {
-                        app.send(result);
+                        app.send_about(&id, result.clone());
                     }
+                    self.last = Some(Begun { id, result });
                     self.show_plans(app.as_ref());
                 }
                 None => {
-                    if app.is_none() {
-                        app = self.find_app(&mut phone).await?;
-                        if app.is_none() && !phone.eyes().is_open() {
-                            phone.reopen_eyes().await?;
-                        }
+                    if !phone.is_there() {
+                        return Ok(());
+                    }
+                    if app.is_none() && !phone.eyes().is_open() {
+                        phone.reopen_eyes().await?;
                     }
                     while let Some(plan) = schedule::due(self.plans.all(), now()) {
                         self.plans.begin(plan.id, now())?;
@@ -226,7 +258,7 @@ impl Service {
         let is_following = self.talk.goes_on()?;
         let message = agent::first_message(&words, is_following, catalog, &self.plans, &screen);
         self.talk.current.ask(&message, None).await?;
-        println!("thinking ahead");
+        info!("thinking ahead");
         Ok(Some(Guess { words, screen, is_following }))
     }
 
@@ -237,9 +269,9 @@ impl Service {
 
     /// The app on the phone, if it is running and is what it says it is.
     async fn find_app(&mut self, phone: &mut Phone) -> Result<Option<Companion>, PhoneError> {
-        match Companion::connect(&self.udid, &self.key).await {
+        match Companion::connect(phone, &self.key).await {
             Ok(app) => {
-                println!("the app is here");
+                info!("app connected");
                 self.is_paired = true;
                 self.show_plans(Some(&app));
                 return Ok(Some(app));
@@ -247,11 +279,11 @@ impl Service {
             Err(Missing::Absent) => {}
             Err(Missing::Unpaired) if self.is_paired => {}
             Err(Missing::Unpaired) => {
-                println!("introducing this Mac to the app");
+                info!("introducing this Mac to the app");
                 self.is_paired = true;
                 phone.open(APP, Some(&companion::pairing_link(&self.key))).await?;
             }
-            Err(Missing::Stranger) => println!("something on the phone answers in the app's place"),
+            Err(Missing::Stranger) => warn!("something on the phone answers in the app's place"),
         }
         Ok(None)
     }
@@ -264,16 +296,16 @@ impl Service {
     }
 
     async fn keep_appointment(&mut self, plan: &Plan, phone: &mut Phone, catalog: &Catalog, app: &mut Option<Companion>) -> Result<(), ServeError> {
-        println!("a plan is due");
+        info!(plan = plan.id, "plan due");
         let was_locked = phone.is_locked().await?;
-        let wish = Wish { request: &plan.task, words: &plan.words, is_new_talk: true };
+        let wish = Wish { id: None, request: &plan.task, words: &plan.words, is_new_talk: true };
         let result = self.fulfil(wish, None, phone, catalog, None).await?;
         // the owner hears of it from the app, which has to be in front to speak; a locked phone shows it to nobody
         if !phone.is_locked().await? {
             phone.open(APP, None).await?;
             let start = Instant::now();
             while app.is_none() && start.elapsed() < TIME_TO_APPEAR {
-                tokio::time::sleep(TICK).await;
+                tokio::time::sleep(GLANCE).await;
                 *app = self.find_app(phone).await?;
             }
         }
@@ -301,7 +333,7 @@ impl Service {
             return Ok(Err("Telefon kilitliydi, bildiğim şifre yanlış."));
         }
         let result = phone.unlock(&passcode).await?;
-        println!("unlocking: {result:?}");
+        info!(?result, "unlocking");
         match result {
             Unlocking::Open => Ok(Ok(())),
             Unlocking::NoKeypad => Ok(Err("Telefon kilitliydi ve şifre ekranını açamadım.")),
@@ -315,7 +347,7 @@ impl Service {
     async fn fulfil(&mut self, wish: Wish<'_>, guess: Option<Guess>, phone: &mut Phone, catalog: &Catalog, mut app: Option<&mut Companion>) -> Result<ToApp, ServeError> {
         // another program that reads the screen ends our reading of it
         if !phone.eyes().is_open() {
-            *phone = Phone::connect(&self.udid).await?;
+            *phone = Phone::connect(&mut self.way).await?;
         }
         if let Err(why) = self.open_up(phone).await? {
             return Ok(ToApp::Failed { text: why.to_owned() });
@@ -344,10 +376,17 @@ impl Service {
             Event::Starting { what } => {
                 let _ = steps.send(what);
             }
-            Event::Step { line, ms, problem } if is_traced => println!("  {line}  {ms:.0} ms  {}", problem.unwrap_or_default()),
-            Event::Thought { ms } => println!("thought {ms:.0} ms"),
+            Event::Step { line, ms, problem } if is_traced => info!(line, ms = ms.round(), problem, "step"),
+            Event::Thought { ms } => info!(ms = ms.round(), "thought"),
             Event::Step { .. } | Event::Shown { .. } => {}
         };
+        let tell = |app: &Companion, message: ToApp| match wish.id {
+            Some(id) => app.send_about(id, message),
+            None => app.send(message),
+        };
+        if let Some(id) = wish.id {
+            self.last = Some(Begun { id: id.to_owned(), result: ToApp::Failed { text: BROKE_OFF.to_owned() } });
+        }
         let start = Instant::now();
         // nobody watches planned work, so there is nobody to ask
         let (ask, mut questions) = mpsc::unbounded_channel();
@@ -361,10 +400,10 @@ impl Service {
             loop {
                 tokio::select! {
                     outcome = &mut work => break outcome,
-                    Some(text) = news.recv() => if let Some(app) = &app { app.send(ToApp::Working { text }) },
+                    Some(text) = news.recv() => if let Some(app) = &app { tell(app, ToApp::Working { text }) },
                     Some((inquiry, reply)) = questions.recv() => {
                         open_question = Some(reply);
-                        if let Some(app) = &app { app.send(ToApp::Ask { inquiry }) }
+                        if let Some(app) = &app { tell(app, ToApp::Ask { inquiry }) }
                     }
                     message = heard(&mut app) => match message {
                         Some(FromApp::Stop) => {
@@ -377,7 +416,7 @@ impl Service {
                 }
             }
         };
-        println!("finished in {:.1} s{}", start.elapsed().as_secs_f64(), if is_ahead { ", asked ahead" } else { "" });
+        info!(ms = start.elapsed().as_millis(), is_ahead, "finished");
         self.talk.last_used = Some(Instant::now());
         Ok(match outcome {
             Ok(Outcome::Done(text)) => ToApp::Done { text },
@@ -385,14 +424,14 @@ impl Service {
             Ok(Outcome::Failed(text)) => ToApp::Failed { text },
             Ok(Outcome::Stopped) => ToApp::Failed { text: "Durdurdum.".into() },
             Err(AgentError::Brain(error)) => {
-                println!("claude failed: {error}");
+                warn!(%error, "claude failed");
                 self.talk.start_over()?;
                 self.judge = judge()?;
                 ToApp::Failed { text: "Claude'a ulaşamadım. Mac'te oturum açık mı?".into() }
             }
             Err(error) => {
-                println!("the task broke off: {error}");
-                ToApp::Failed { text: "Telefonla bağlantım koptu.".into() }
+                warn!(%error, "task broke off");
+                ToApp::Failed { text: BROKE_OFF.to_owned() }
             }
         })
     }

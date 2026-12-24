@@ -1,32 +1,32 @@
-//! The iPhone on the other end of the cable, through the developer services iOS itself offers to a paired Mac.
+//! The iPhone, through the developer services iOS itself offers to a paired Mac.
 
 use std::future::Future;
 use std::time::Duration;
 
 use idevice::core_device::hid::{KeyboardUsage, MainKeyboardService, UniversalHidServiceClient};
 use idevice::core_device::{AppServiceClient, CoreDeviceServiceClient, ImageFormat, ScreenCaptureServiceClient};
-use idevice::core_device_proxy::CoreDeviceProxy;
 use idevice::rsd::RsdHandshake;
+use idevice::notification_proxy::NotificationProxyClient;
 use idevice::tcp::handle::AdapterHandle;
-use idevice::lockdown::LockdownClient;
-use idevice::provider::{IdeviceProvider, UsbmuxdProvider};
-use idevice::usbmuxd::{Connection, UsbmuxdAddr, UsbmuxdConnection, UsbmuxdDevice};
-use idevice::{IdeviceError, IdeviceService, ReadWrite, RsdService};
+use idevice::{IdeviceError, ReadWrite, RsdService};
 use plist::Value;
+use tokio::sync::mpsc;
+use tokio::task::AbortHandle;
 
 use crate::ax::session::{SERVICE, Session};
 use crate::ax::{self, Act, AxError, ObjectRef};
 use crate::clipboard::{self, Clipboard};
 use crate::core::catalog::App;
+use crate::way::{self, Door, Pulse, Route, Way, WayError};
 
-type Stream = Box<dyn ReadWrite>;
+pub type Stream = Box<dyn ReadWrite>;
 
 #[derive(Debug, thiserror::Error)]
 pub enum PhoneError {
     #[error("the phone's {service} does not answer: {source}")]
     Service { service: &'static str, source: IdeviceError },
-    #[error("the iPhone {0} is neither on a cable nor on this Wi-Fi")]
-    NotConnected(String),
+    #[error(transparent)]
+    Way(#[from] WayError),
     #[error("the phone offers no {0}; is Developer Mode on and Xcode's device support installed?")]
     Missing(&'static str),
     #[error("the virtual keyboard failed: {0}")]
@@ -82,34 +82,6 @@ impl Spot {
     }
 }
 
-/// The phone as the Mac sees it, over the cable if there is one, else over Wi-Fi.
-pub async fn find(udid: &str) -> Result<UsbmuxdDevice, PhoneError> {
-    let mut usb = UsbmuxdConnection::default().await.map_err(from("cable"))?;
-    let all = usb.get_devices().await.map_err(from("cable"))?;
-    let mut ours: Vec<UsbmuxdDevice> = all.into_iter().filter(|device| device.udid == udid).collect();
-    ours.sort_by_key(|device| device.connection_type != Connection::Usb);
-    ours.into_iter().next().ok_or_else(|| PhoneError::NotConnected(udid.to_owned()))
-}
-
-async fn provider(udid: &str) -> Result<UsbmuxdProvider, PhoneError> {
-    Ok(find(udid).await?.to_provider(UsbmuxdAddr::default(), "freefall"))
-}
-
-async fn lockdown(udid: &str) -> Result<LockdownClient, PhoneError> {
-    let provider = provider(udid).await?;
-    let mut lockdown = LockdownClient::connect(&provider).await.map_err(from("settings service"))?;
-    let pairing = provider.get_pairing_file().await.map_err(from("settings service"))?;
-    lockdown.start_session(&pairing).await.map_err(from("settings service"))?;
-    Ok(lockdown)
-}
-
-/// Lets this Mac reach the phone without a cable while both are on the same Wi-Fi. The same as "Show this iPhone when
-/// on Wi-Fi" in the Finder.
-pub async fn allow_wifi(udid: &str) -> Result<(), PhoneError> {
-    let mut lockdown = lockdown(udid).await?;
-    lockdown.set_value("EnableWifiConnections", true.into(), Some("com.apple.mobile.wireless_lockdown")).await.map_err(from("settings service"))
-}
-
 /// What typing needs, opened ahead of time.
 pub struct Typing {
     clipboard: Clipboard,
@@ -143,8 +115,41 @@ impl Keyboard {
     }
 }
 
+/// What the phone tells without being asked, by the names iOS and apps give it.
+pub struct News {
+    names: mpsc::UnboundedReceiver<String>,
+    listening: AbortHandle,
+}
+
+impl News {
+    async fn subscribe(mut service: NotificationProxyClient, names: &[&str]) -> Result<Self, PhoneError> {
+        service.observe_notifications(names).await.map_err(from("notifications"))?;
+        let (tell, names) = mpsc::unbounded_channel();
+        let listening = tokio::spawn(async move {
+            while let Ok(name) = service.receive_notification().await {
+                if tell.send(name).is_err() {
+                    break;
+                }
+            }
+        });
+        Ok(Self { names, listening: listening.abort_handle() })
+    }
+
+    /// `None` once the phone has gone.
+    pub async fn next(&mut self) -> Option<String> {
+        self.names.recv().await
+    }
+}
+
+impl Drop for News {
+    fn drop(&mut self) {
+        self.listening.abort();
+    }
+}
+
 pub struct Phone {
-    udid: String,
+    door: Door,
+    pulse: Option<Pulse>,
     tunnel: AdapterHandle,
     services: RsdHandshake,
     eyes: Session,
@@ -153,8 +158,8 @@ pub struct Phone {
 }
 
 impl Phone {
-    pub async fn connect(udid: &str) -> Result<Self, PhoneError> {
-        let proxy = CoreDeviceProxy::connect(&provider(udid).await?).await.map_err(from("tunnel"))?;
+    pub async fn connect(way: &mut Way) -> Result<Self, PhoneError> {
+        let Route { tunnel: proxy, door, pulse } = way.open().await?;
         let directory = proxy.tunnel_info().server_rsd_port;
         let mut tunnel = proxy.create_software_tunnel().map_err(from("tunnel"))?.to_async_handle();
         let stream = tunnel.connect(directory).await.map_err(|error| from("service list")(error.into()))?;
@@ -162,13 +167,36 @@ impl Phone {
         let eyes = open_eyes(&mut tunnel, &mut services).await?;
         let fingers = UniversalHidServiceClient::connect_rsd(&mut tunnel, &mut services).await.map_err(from("touch service"))?;
         let apps = open_service(&mut tunnel, &services, "com.apple.coredevice.appservice").await?;
-        Ok(Self { udid: udid.to_owned(), tunnel, services, eyes, fingers, apps })
+        Ok(Self { door, pulse, tunnel, services, eyes, fingers, apps })
+    }
+
+    pub fn is_on_cable(&self) -> bool {
+        self.pulse.is_none()
+    }
+
+    /// Whether the phone still answers. On a cable every service says so itself.
+    pub fn is_there(&self) -> bool {
+        self.pulse.as_ref().is_none_or(Pulse::is_beating)
+    }
+
+    /// Has the phone tell whenever one of these notifications is posted on it.
+    pub async fn tell_about(&mut self, names: &[&str]) -> Result<News, PhoneError> {
+        let service = NotificationProxyClient::connect_rsd(&mut self.tunnel, &mut self.services).await.map_err(from("notifications"))?;
+        News::subscribe(service, names).await
     }
 
     /// After something else read the screen, which ends our reading.
     pub async fn reopen_eyes(&mut self) -> Result<(), PhoneError> {
         self.eyes = open_eyes(&mut self.tunnel, &mut self.services).await?;
         Ok(())
+    }
+
+    /// Connects to an app on the phone that listens on `port`, inside the tunnel. `None` if none does.
+    pub async fn knock(&self, port: u16) -> Option<Stream> {
+        let mut tunnel = self.tunnel.clone();
+        // nobody there is an answer, too, but some phones keep silent instead
+        let stream = tokio::time::timeout(Duration::from_secs(2), tunnel.connect(port)).await.ok()?.ok()?;
+        Some(Box::new(stream))
     }
 
     /// What the screen shows, and hands that need no finger.
@@ -278,7 +306,7 @@ impl Phone {
 
     /// Whether iOS wants the passcode before it lets anyone in.
     pub async fn is_locked(&self) -> Result<bool, PhoneError> {
-        let state = lockdown(&self.udid).await?.get_value(Some("PasswordProtected"), None).await.map_err(from("lock state"))?;
+        let state = way::settings(&self.door).await?.get_value(Some("PasswordProtected"), None).await.map_err(from("lock state"))?;
         Ok(state.as_boolean().unwrap_or(true))
     }
 

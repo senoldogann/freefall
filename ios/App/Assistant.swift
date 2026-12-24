@@ -35,17 +35,22 @@ final class Assistant {
     @ObservationIgnored fileprivate let mouth = Mouth()
     @ObservationIgnored fileprivate let island = Island()
     @ObservationIgnored fileprivate var hearing: Task<Void, Never>?
+    /// What the Mac was told to do and has not reported on.
+    @ObservationIgnored private var errand: Errand?
+    @ObservationIgnored private var waiting: Task<Void, Never>?
 
     /// A sentence is over when nothing new was understood for this long and it is quiet.
     fileprivate static let pause = Duration.milliseconds(1_000)
     private static let mostSilence = Duration.seconds(8)
+    /// A phone that slept needs a moment until its Mac is back.
+    private static let timeToReachMac = Duration.seconds(8)
 
     var level: Float { ear.level }
 
     private init() {
         past = (try? JSONDecoder().decode([Turn].self, from: Data(contentsOf: Self.file))) ?? []
         link.onMessage = { [weak self] in self?.take($0) }
-        link.onChange = { [weak self] in self?.isMacThere = $0 }
+        link.onChange = { [weak self] in self?.macCame($0) }
     }
 
     /// Lets the Mac in. Call whenever the app comes to life.
@@ -82,7 +87,7 @@ final class Assistant {
         guard !request.isEmpty, !phase.isBusy else { return }
         wake()
         heard = request
-        hearing = Task { await handOver() }
+        hearing = Task { handOver() }
     }
 
     /// The owner's yes or no to what was asked.
@@ -107,6 +112,8 @@ final class Assistant {
     func stop() {
         hearing?.cancel()
         hearing = nil
+        errand = nil
+        waiting?.cancel()
         if phase == .working || phase == .asking { link.send(.stop) }
         Task { await ear.finish() }
         mouth.hush()
@@ -138,30 +145,48 @@ final class Assistant {
             }
             watch.cancel()
             guard !Task.isCancelled else { return }
-            await handOver()
+            handOver()
         }
     }
 
-    fileprivate func handOver() async {
+    fileprivate func handOver() {
         guard !heard.isEmpty else {
             show(.idle, status)
             return island.end(after: .zero)
         }
         steps = 0
         mouth.holdBreath()
+        let errand = Errand(text: heard)
+        self.errand = errand
         show(.working, heard)
-        for _ in 0..<50 where !link.isConnected { try? await Task.sleep(for: .milliseconds(100)) }
-        guard !Task.isCancelled else { return }
-        guard link.isConnected else {
-            return finish(.failed, link.isPaired ? "Mac'ine ulaşamıyorum. Açık ve bağlı mı?" : "Önce Mac'inde Freefall'ı başlat, telefonu tanısın.")
+        if link.isConnected { link.send(.task(errand)) } else { waitForMac() }
+    }
+
+    private func macCame(_ isThere: Bool) {
+        isMacThere = isThere
+        guard let errand, phase == .working || phase == .asking else { return }
+        waiting?.cancel()
+        // told again if the connection broke; the Mac knows whether it has done it
+        if isThere { link.send(.task(errand)) } else { waitForMac() }
+    }
+
+    private func waitForMac() {
+        waiting = Task {
+            try? await Task.sleep(for: .seconds(1))
+            guard !Task.isCancelled else { return }
+            show(.working, "Mac'ine bağlanıyorum")
+            try? await Task.sleep(for: Self.timeToReachMac)
+            guard !Task.isCancelled else { return }
+            finish(.failed, link.isPaired ? "Mac'ine ulaşamıyorum. Uyuyor ya da başka bir ağda olabilir." : "Önce Mac'inde Freefall'ı başlat, telefonu tanısın.")
         }
-        link.send(.task(heard))
     }
 
     private func take(_ message: FromMac) {
         let text = message.text ?? ""
+        // late news of something that was stopped
+        if let task = message.task, task != errand?.id.uuidString { return }
         switch message.type {
-        case .hello, .ready: break
+        case .hello, .ready, .pong: break
         case .plans: plans = message.plans ?? []
         case .working:
             guard phase == .working else { return }
@@ -184,6 +209,8 @@ final class Assistant {
 
     private func finish(_ result: Phase, _ text: String) {
         guard phase == .working || phase == .asking else { return }
+        errand = nil
+        waiting?.cancel()
         show(result, text)
         remember(heard, text, result == .landed)
         hearing = Task {
@@ -268,7 +295,7 @@ extension Assistant {
                 island.show(.init(phase: .listening, text: heard, altitude: altitude))
             }
             try? await Task.sleep(for: Self.pause + .milliseconds(150))
-            await handOver()
+            handOver()
         }
     }
 }

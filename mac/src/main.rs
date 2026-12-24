@@ -8,6 +8,7 @@ use freefall::consent::{self, Consent};
 use freefall::core::guard::Limits;
 use freefall::core::prompt;
 use freefall::phone::Phone;
+use freefall::way::Way;
 use freefall::store::{self, Plans};
 
 /// Drives your iPhone: say what you want, it does it.
@@ -78,16 +79,19 @@ enum Command {
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let (phone, model, limits, trace, tasks) = match Cli::parse().command {
-        Command::Serve { phone, model } => return Ok(freefall::serve::serve(&phone, &model).await?),
+        Command::Serve { phone, model } => {
+            freefall::log::start();
+            return Ok(freefall::serve::serve(&phone, &model).await?);
+        }
         Command::Install { phone, model } => return Ok(freefall::setup::install(&phone, &model).await?),
         Command::Unlock { phone } => {
             let passcode = store::passcode(&phone).ok_or("no passcode in the Keychain; see `freefall passcode`")?;
-            println!("{:?}", Phone::connect(&phone).await?.unlock(&passcode).await?);
+            println!("{:?}", Phone::connect(&mut Way::new(&phone)).await?.unlock(&passcode).await?);
             return Ok(());
         }
         Command::Rehearse { phone, words } => {
             let link = freefall::companion::rehearsal_link(&store::shared_key()?, &words);
-            Phone::connect(&phone).await?.open("dev.freefall.app", Some(&link)).await?;
+            Phone::connect(&mut Way::new(&phone)).await?.open("dev.freefall.app", Some(&link)).await?;
             return Ok(());
         }
         Command::Uninstall => return Ok(freefall::setup::uninstall()?),
@@ -106,7 +110,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut brain = Brain::start(&model, prompt::SYSTEM)?;
     let mut judge = Brain::start(consent::JUDGE_MODEL, consent::JUDGE)?;
     let start = Instant::now();
-    let mut phone = Phone::connect(&phone).await?;
+    let mut phone = Phone::connect(&mut Way::new(&phone)).await?;
     let catalog = Catalog::new(phone.apps().await?);
     println!("ready in {} ms", start.elapsed().as_millis());
     let mut plans = Plans::load()?;
