@@ -1,7 +1,6 @@
 #!/bin/zsh
 # Says sentences to the phone and checks where each one ends. Needs a debug build of the app.
 # usage: check.sh "sentence|text the last page or the answer must contain|most thoughts allowed"...
-# Call `freefall install` afterwards to have the service back.
 source ${0:A:h}/env.sh
 export LC_ALL=en_US.UTF-8
 trace=$CACHE/trace.log

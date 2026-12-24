@@ -1,6 +1,6 @@
 #!/bin/zsh
 # Has the phone hear sentences and prints every step with its time. Needs a debug build of the app.
-# usage: tour.sh "sentence"...   Call `freefall install` afterwards to have the service back.
+# usage: tour.sh "sentence"...
 source ${0:A:h}/env.sh
 trace=$CACHE/trace.log
 stop_service

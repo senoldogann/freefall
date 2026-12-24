@@ -40,8 +40,10 @@ what has been proved. It is loaded into every session through `CLAUDE.md`.
       handed over to Claude, was learned anew and took 0.25 s the next time; the teacher 9 of 10 right (tests/teacher.rs).
 - [ ] S8 A guess that turned out wrong costs nothing: the model is interrupted instead of heard to the end, and the speech
       model is ready before the first word (`prepareToAnalyze(in:)`, `ModelRetention`). Proof: both measured before and after.
-- [ ] S7 The pause after the last word is short whenever the request is already understood (0.4 instead of 1.0 s), for habits
-      too. Needs S6. Proof: measured from the last word to the first effect.
+- [x] S7 The pause after the last word is short whenever the request is already understood, for habits too. Proof 2026-12-25:
+      0.44 to 0.52 s instead of 1.1 to 1.2 s, three requests on the phone.
+- [~] S9 Nothing is asked of the phone while the owner waits that could be known before, such as whether it is locked. Open:
+      the lock notification has not been seen yet; the time of a known Settings page is still 1.3 s instead of 0.4 s.
 
 ## 3 Buttons
 
@@ -67,8 +69,15 @@ what has been proved. It is loaded into every session through `CLAUDE.md`.
 
 ## 6 Brain and permission
 
+- [ ] B0 Nothing irreversible happens twice, and the agent cannot answer its own questions. The risk is recorded before the
+      press; an order to the app has a number and is done once however often it is sent; nothing is pressed inside Freefall
+      or on its page in Settings; a touch on a place and a control without a name count as a risk. Proof: tests, and an
+      order repeated on the phone after a lost answer.
+
 - [ ] B1 Settings live in the app and reach the Mac at once. Proof: change one, the next request follows it.
 - [ ] B2 Provider: Claude subscription (default), others behind the same interface. Needs B1. Proof: same ten tasks each.
+- [ ] B4 Says in time that the sign-in on the Mac is about to end (this one ends on 2027-01-01) or that a limit is reached,
+      and until when. Proof: shown for a sign-in with a week left.
 - [ ] B3 Permission: always ask, smart, full. Needs B1. Proof: the 33 consent cases in each mode, and one real message.
 
 ## 7 Memory
@@ -114,6 +123,6 @@ what has been proved. It is loaded into every session through `CLAUDE.md`.
   aç|Pil|0" "Hesap Makinesi'ni aç|Hesap Makinesi|0"` once these are learned.
 - `cd mac && cargo test --test consent -- --ignored --nocapture` after any change to consent, prompts of the judge or modes.
 - `tools/tour.sh "App Store'da Spotify sayfasını aç" "Yazı tipi boyutu ayarını aç" "saat kaç" "ayın 29'unda saat 2'de deneme
-  toplantım var takvime kaydet" "geri al"`, then `freefall install`. Times must not grow.
+  toplantım var takvime kaydet" "geri al"`. Times must not grow.
 - Test entries carry the word "deneme" and are taken back. Apps allowed for tests: Clock, Weather, Calculator, Maps, Calendar,
   Reminders, Notes, Safari, App Store, WhatsApp, Messages, Settings, Freefall. No message is sent without the owner.

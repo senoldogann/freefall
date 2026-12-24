@@ -23,7 +23,8 @@ passed on the phone.
 
 ## What is easy to get wrong
 
-- One program talks to the phone at a time. A second connection ends the first one's heartbeat, so tools stop the service.
+- One program talks to the phone at a time. A second connection ends the first one's heartbeat, so the tools stop the service
+  and start it again when they are done.
 - Build output lives in `~/Library/Caches/freefall`, never in the project.
 - An unsigned rebuild loses the Keychain items and the local network permission of the service.
 - Never start `claude` with settings or hooks switched off.

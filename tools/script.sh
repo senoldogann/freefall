@@ -1,6 +1,6 @@
 #!/bin/zsh
 # Runs action lines on the phone without asking Claude, to time or debug single steps. Blocks for separate answers are
-# divided by a line "---". usage: script.sh [--trace] < lines   Call `freefall install` afterwards.
+# divided by a line "---". usage: script.sh [--trace] < lines
 source ${0:A:h}/env.sh
 cat > $CACHE/fake-lines
 stop_service

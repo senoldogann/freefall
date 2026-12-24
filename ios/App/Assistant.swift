@@ -360,7 +360,10 @@ extension Assistant {
                 try? await Task.sleep(for: .milliseconds(220))
                 hear(heard + (heard.isEmpty ? "" : " ") + word)
             }
-            try? await Task.sleep(for: patience + .milliseconds(150))
+            // as in `follow`: the Mac may say meanwhile that it knows this
+            let clock = ContinuousClock()
+            let lastWord = clock.now
+            while clock.now - lastWord < patience { try? await Task.sleep(for: .milliseconds(100)) }
             handOver()
         }
     }

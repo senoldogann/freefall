@@ -1,6 +1,7 @@
 #!/bin/zsh
 # Builds the app and puts it on the phone. usage: build-app.sh [Debug|Release]
 source ${0:A:h}/env.sh
+trap - EXIT INT TERM
 kind=${1:-Debug} log=$CACHE/ios_build.log
 cd $ROOT/ios && xcodegen generate --quiet || exit 1
 xcodebuild build -project Freefall.xcodeproj -scheme Freefall -configuration $kind -destination "platform=iOS,id=$FREEFALL_PHONE" \

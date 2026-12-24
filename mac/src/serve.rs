@@ -19,7 +19,7 @@ use crate::core::prompt;
 use crate::core::schedule::{self, Plan};
 use crate::core::screen::Screen;
 use crate::core::words::fold;
-use crate::phone::{Phone, PhoneError, Unlocking};
+use crate::phone::{self, Phone, PhoneError, Unlocking};
 use crate::store::{self, Habits, Plans, StoreError};
 use crate::teacher;
 use crate::way::Way;
@@ -188,8 +188,9 @@ impl Service {
     /// Returns when the phone has gone.
     async fn attend(&mut self, mut phone: Phone) -> Result<(), ServeError> {
         let catalog = Catalog::new(phone.apps().await?);
-        let mut news = phone.tell_about(&[companion::AWAKE]).await?;
+        let mut news = phone.tell_about(&[companion::AWAKE, phone::LOCK_CHANGED]).await?;
         let mut app = self.find_app(&mut phone).await?;
+        phone.is_locked().await?;
         let mut opened_early = None;
         let mut hearing: Option<(String, Instant)> = None;
         let mut last_word: Option<Instant> = None;
@@ -220,10 +221,15 @@ impl Service {
                     continue;
                 }
                 name = news.next() => {
-                    if name.is_none() {
-                        return Ok(());
+                    match name.as_deref() {
+                        None => return Ok(()),
+                        Some(phone::LOCK_CHANGED) => {
+                            phone.forget_lock();
+                            // asked now, so that nobody has to wait for it later
+                            info!(is_locked = phone.is_locked().await?, "lock changed");
+                        }
+                        Some(_) => app = self.find_app(&mut phone).await?,
                     }
-                    app = self.find_app(&mut phone).await?;
                     continue;
                 }
                 Some((pattern, lines)) = self.lessons.1.recv() => {
@@ -385,6 +391,8 @@ impl Service {
 
     async fn keep_appointment(&mut self, plan: &Plan, phone: &mut Phone, catalog: &Catalog, app: &mut Option<Companion>) -> Result<(), ServeError> {
         info!(plan = plan.id, "plan due");
+        // for planned work nobody may be there to notice a mistake, so the phone is always asked
+        phone.forget_lock();
         let was_locked = phone.is_locked().await?;
         let wish = Wish { id: None, request: &plan.task, words: &plan.words, is_new_talk: true };
         let result = self.fulfil(wish, None, phone, catalog, app.as_mut()).await?;
@@ -405,7 +413,7 @@ impl Service {
             };
             app.send(ToApp::Report { request: plan.task.clone(), text, has_worked });
         }
-        if was_locked && !phone.is_locked().await? {
+        if was_locked && !phone.ask_whether_locked().await? {
             tokio::time::sleep(TIME_TO_SAY_IT).await;
             phone.lock().await?;
         }

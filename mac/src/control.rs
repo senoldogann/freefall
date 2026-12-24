@@ -11,9 +11,13 @@ fn path() -> PathBuf {
     PathBuf::from(std::env::var("HOME").unwrap_or_default()).join("Library/Application Support/Freefall/service.sock")
 }
 
-/// The sentences the app is to hear as if they had been said.
+/// The sentences the app is to hear as if they had been said. Fails if another service runs already: two of them would
+/// take the phone from each other again and again.
 pub fn listen() -> std::io::Result<mpsc::UnboundedReceiver<String>> {
     let path = path();
+    if std::os::unix::net::UnixStream::connect(&path).is_ok() {
+        return Err(std::io::Error::new(std::io::ErrorKind::AddrInUse, "another Freefall service is running"));
+    }
     // left over from a service that was killed
     let _ = std::fs::remove_file(&path);
     let listener = UnixListener::bind(&path)?;

@@ -176,6 +176,9 @@ impl Keyboard {
     }
 }
 
+/// The notification for every locking and unlocking.
+pub const LOCK_CHANGED: &str = "com.apple.springboard.lockstate";
+
 /// What the phone tells without being asked, by the names iOS and apps give it.
 pub struct News {
     names: mpsc::UnboundedReceiver<String>,
@@ -220,6 +223,8 @@ pub struct Phone {
     tools: Option<JoinHandle<Result<Tools, PhoneError>>>,
     /// Still attached after a search was typed, in case Return comes next.
     keyboard: Option<Keyboard>,
+    /// Whether it is locked, until it says that this changed.
+    lock: Option<bool>,
 }
 
 impl Phone {
@@ -233,7 +238,7 @@ impl Phone {
         let fingers = UniversalHidServiceClient::connect_rsd(&mut tunnel, &mut services).await.map_err(from("touch service"))?;
         let apps = open_service(&mut tunnel, &services, "com.apple.coredevice.appservice").await?;
         let tools = Some(tokio::spawn(open_tools(tunnel.clone(), services.clone())));
-        Ok(Self { door, pulse, tunnel, services, eyes, fingers, apps, tools, keyboard: None })
+        Ok(Self { door, pulse, tunnel, services, eyes, fingers, apps, tools, keyboard: None, lock: None })
     }
 
     pub fn is_on_cable(&self) -> bool {
@@ -371,14 +376,29 @@ impl Phone {
     }
 
     /// Whether iOS wants the passcode before it lets anyone in.
-    pub async fn is_locked(&self) -> Result<bool, PhoneError> {
+    pub async fn ask_whether_locked(&mut self) -> Result<bool, PhoneError> {
         let state = way::settings(&self.door).await?.get_value(Some("PasswordProtected"), None).await.map_err(from("lock state"))?;
-        Ok(state.as_boolean().unwrap_or(true))
+        let is_locked = state.as_boolean().unwrap_or(true);
+        self.lock = Some(is_locked);
+        Ok(is_locked)
+    }
+
+    /// The same without asking again, as long as the phone has not said that it changed. For somebody who is waiting.
+    pub async fn is_locked(&mut self) -> Result<bool, PhoneError> {
+        match self.lock {
+            Some(is_locked) => Ok(is_locked),
+            None => self.ask_whether_locked().await,
+        }
+    }
+
+    /// Call when the phone tells `LOCK_CHANGED`.
+    pub fn forget_lock(&mut self) {
+        self.lock = None;
     }
 
     /// Wakes the phone and types the passcode, once: a wrong one must not lock the owner out.
     pub async fn unlock(&mut self, passcode: &str) -> Result<Unlocking, PhoneError> {
-        if !self.is_locked().await? {
+        if !self.ask_whether_locked().await? {
             return Ok(Unlocking::Open);
         }
         // one key wakes the phone, the next one asks for the passcode
@@ -387,14 +407,14 @@ impl Phone {
         self.press_keys(&[&[key::SPACE]]).await?;
         let Some(keys) = self.wait_for_keypad(passcode).await? else {
             // Face ID may have been faster
-            return Ok(if self.is_locked().await? { Unlocking::NoKeypad } else { Unlocking::Open });
+            return Ok(if self.ask_whether_locked().await? { Unlocking::NoKeypad } else { Unlocking::Open });
         };
         for key in keys {
             ax::act(&self.eyes, key, Act::Press).await?;
         }
         for _ in 0..12 {
             tokio::time::sleep(Duration::from_millis(250)).await;
-            if !self.is_locked().await? {
+            if !self.ask_whether_locked().await? {
                 return Ok(Unlocking::Open);
             }
         }
@@ -421,6 +441,7 @@ impl Phone {
 
     /// Puts the phone to sleep.
     pub async fn lock(&mut self) -> Result<(), PhoneError> {
+        self.lock = None;
         self.press_keys(&[&[key::COMMAND, key::CONTROL, key::Q]]).await
     }
 
