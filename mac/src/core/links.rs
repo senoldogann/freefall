@@ -44,8 +44,18 @@ pub fn known<'a>(apps: impl Iterator<Item = (&'a str, &'a App)>) -> Vec<String> 
 /// The link to what this app finds for `words`, if it has one.
 pub fn search(bundle_id: &str, words: &str) -> Option<String> {
     let (_, start) = SEARCHES.iter().find(|(id, _)| *id == bundle_id)?;
-    let words: String = url::form_urlencoded::byte_serialize(words.trim().as_bytes()).collect();
-    Some(format!("{start}{}", words.replace('+', "%20")))
+    Some(format!("{start}{}", encoded(words.trim())))
+}
+
+/// Words as they stand in a link.
+pub fn encoded(words: &str) -> String {
+    url::form_urlencoded::byte_serialize(words.as_bytes()).collect::<String>().replace('+', "%20")
+}
+
+/// A link with the words in it as people write them.
+pub fn readable(link: &str) -> String {
+    let as_form = link.replace('+', "%2B").replace('&', "%26").replace('=', "%3D");
+    url::form_urlencoded::parse(as_form.as_bytes()).map(|(text, _)| text.into_owned()).collect()
 }
 
 #[cfg(test)]
@@ -56,5 +66,6 @@ mod tests {
     fn words_become_part_of_the_link() {
         assert_eq!(search("com.apple.Maps", " en yakın eczane ").as_deref(), Some("maps://?q=en%20yak%C4%B1n%20eczane"));
         assert_eq!(search("com.example", "kedi"), None);
+        assert_eq!(readable("maps://?q=en%20yak%C4%B1n%20eczane&a=1+1"), "maps://?q=en yakın eczane&a=1+1");
     }
 }

@@ -116,11 +116,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             Event::Step { line, ms, problem } => println!("    {line}  {ms:.0} ms{}", problem.map(|why| format!("  -> {why}")).unwrap_or_default()),
         };
         let (_stop, stopped) = tokio::sync::watch::channel(false);
-        let task = Task { request: task, words: task, plans: &mut plans, is_following: false, limits: limits.clone(), consent: Consent { judge: &mut judge, owner: None }, hands: None, stopped };
+        let task = Task { request: task, words: task, plans: &mut plans, is_following: false, known: Vec::new(), limits: limits.clone(), consent: Consent { judge: &mut judge, owner: None }, hands: None, stopped };
         let outcome = Agent::run(&mut phone, &mut brain, &catalog, task, None, &notify).await;
         // the next task gets a fresh conversation
         brain = Brain::start(&model, prompt::SYSTEM)?;
-        let text = match outcome {
+        let text = match outcome.map(|report| report.outcome) {
             Ok(Outcome::Done(text)) => format!("done: {text}"),
             Ok(Outcome::Answer(text)) => format!("answer: {text}"),
             Ok(Outcome::Failed(why)) => format!("failed: {why}"),

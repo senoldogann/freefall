@@ -92,16 +92,31 @@ impl Catalog {
         links::known(self.apps.iter().map(|(app, own)| (own.unwrap_or(&app.name), app)))
     }
 
-    /// The app somebody is talking about: "WhatsApp'tan Ahmet'e...". Names that are also everyday words do not count.
+    /// The app somebody is talking about: "WhatsApp'tan Ahmet'e...". Names that are also everyday words count only with
+    /// an ending that hangs on names, as in "Haritalar'da". Of several the last is meant: "Ayarlar değil Takvim".
     pub fn mentioned(&self, text: &str) -> Option<&App> {
+        let names: Vec<String> = text.split_whitespace().filter_map(|word| word.split_once(['\'', '’'])).map(|(name, _)| fold(name).trim().to_owned()).collect();
         let text = fold(text);
-        let is_said = |name: &str| {
+        let place = |name: &str| {
             let name = fold(name);
             let word = name.trim();
+            if EVERYDAY.contains(&word) {
+                let is_name = |said: &String| *said == word || *said == format!("{word}lar") || *said == format!("{word}ler");
+                return names.iter().any(is_name).then(|| text.rfind(&format!(" {word}"))).flatten();
+            }
             // Turkish hangs endings on names, sometimes without an apostrophe
-            word.len() >= 4 && !EVERYDAY.contains(&word) && (text.contains(&name) || (word.len() >= 6 && text.contains(&format!(" {word}"))))
+            if word.len() < 4 { None } else { text.rfind(&name).or_else(|| if word.len() >= 6 { text.rfind(&format!(" {word}")) } else { None }) }
         };
-        self.apps.iter().find(|(app, own)| is_said(&app.name) || own.is_some_and(is_said)).map(|(app, _)| app)
+        let places = self.apps.iter().filter_map(|(app, own)| place(&app.name).max(own.and_then(place)).map(|at| (at, app)));
+        places.max_by_key(|(at, _)| *at).map(|(_, app)| app)
+    }
+
+    /// The app to open when nothing but its name was said, and only by its whole name. "Müzik aç" asks for music, not for
+    /// an app.
+    pub fn to_open(&self, name: &str) -> Option<&App> {
+        let wanted = fold(name);
+        let is_it = |(app, own): &&(App, Option<&'static str>)| fold(&app.name) == wanted || own.is_some_and(|own| fold(own) == wanted);
+        if EVERYDAY.contains(&wanted.trim()) { None } else { self.apps.iter().find(is_it).map(|(app, _)| app) }
     }
 
     pub fn find(&self, name: &str) -> Option<&App> {
@@ -139,5 +154,7 @@ mod tests {
         assert_eq!(mentioned("whatsapptan Ahmet'e geliyorum yaz"), Some("WhatsApp"));
         assert_eq!(mentioned("Ayarlar'da karanlık modu"), Some("Settings"));
         assert_eq!(mentioned("saat kaç"), None);
+        assert_eq!(mentioned("Ayarlar değil WhatsApp'ı aç"), Some("WhatsApp"));
+        assert_eq!(mentioned("WhatsApp değil Ayarlar'ı aç"), Some("Settings"));
     }
 }

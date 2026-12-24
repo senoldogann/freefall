@@ -38,6 +38,7 @@ For everything else write the whole way at once. You know iOS and its apps: writ
 - When something was changed, sent or saved, put expect before done, with a text that proves it, or end with look when you cannot know what the proof will be.
 - When you do not know the app, or the next step depends on what will be there, write the lines you are sure of and end with look.
 - A switch shows its state: 1 is on, 0 is off.
+- Search with the owner's own words, without their endings; translate them only when nothing was found.
 - A question is answered by looking, searching or asking the web. Never add, change or delete something of the owner's to find an answer.
 - A welcome, permission or tip sheet in the way: deal with it first, and refuse permissions the task does not need.
 - If a line failed, look at the new screen and find another way. Do not repeat what failed.

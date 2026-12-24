@@ -7,19 +7,21 @@ use jiff::civil::DateTime;
 use tokio::sync::{mpsc, oneshot, watch};
 use tracing::{info, warn};
 
-use crate::agent::{self, Agent, AgentError, Event, Outcome, Task};
+use crate::agent::{self, Agent, AgentError, Event, Outcome, Report, Task};
 use crate::brain::{Brain, BrainError};
 use crate::companion::{self, Companion, FromApp, Missing, PlanLine, ToApp};
 use crate::consent::{self, Consent};
 use crate::control;
 use crate::core::catalog::Catalog;
 use crate::core::guard::Limits;
+use crate::core::habit;
 use crate::core::prompt;
 use crate::core::schedule::{self, Plan};
 use crate::core::screen::Screen;
 use crate::core::words::fold;
 use crate::phone::{Phone, PhoneError, Unlocking};
-use crate::store::{self, Plans, StoreError};
+use crate::store::{self, Habits, Plans, StoreError};
+use crate::teacher;
 use crate::way::Way;
 
 const TICK: Duration = Duration::from_secs(1);
@@ -30,6 +32,8 @@ const SHORT_PAUSE: Duration = Duration::from_millis(300);
 const BETWEEN_SEARCHES: Duration = Duration::from_secs(2);
 /// After this long a new request starts a new conversation.
 const MEMORY: Duration = Duration::from_secs(180);
+/// "Hayır, o değil" is about something that happened no longer ago than this.
+const REGRET: Duration = Duration::from_secs(90);
 /// Long enough for the app to say what came of a plan before the phone goes back to sleep.
 const TIME_TO_SAY_IT: Duration = Duration::from_secs(12);
 const TIME_TO_APPEAR: Duration = Duration::from_secs(6);
@@ -60,6 +64,9 @@ pub async fn serve(udid: &str, model: &str) -> Result<(), ServeError> {
         is_paired: false,
         last: None,
         rehearsals: control::listen()?,
+        habits: Habits::load()?,
+        lessons: mpsc::unbounded_channel(),
+        last_habit: None,
     };
     let mut was_missing = false;
     loop {
@@ -137,6 +144,21 @@ struct Service {
     /// The app asks again for a task whose result it did not get. The task is not done again for that.
     last: Option<Begun>,
     rehearsals: mpsc::UnboundedReceiver<String>,
+    habits: Habits,
+    /// Habits come in from here when they are ready; nobody waits for them.
+    lessons: (mpsc::UnboundedSender<Lesson>, mpsc::UnboundedReceiver<Lesson>),
+    /// The habit that was used or learned last, in case it was the wrong one.
+    last_habit: Option<(String, Instant)>,
+}
+
+/// A pattern and its lines.
+type Lesson = (String, Vec<String>);
+
+/// A request that needs no thinking.
+struct Known {
+    /// Nil for what needs no habit, such as opening an app.
+    pattern: Option<String>,
+    lines: Vec<String>,
 }
 
 /// A task that is not begun a second time, and what the app is to hear if it asks for it once more.
@@ -170,6 +192,7 @@ impl Service {
         let mut app = self.find_app(&mut phone).await?;
         let mut opened_early = None;
         let mut hearing: Option<(String, Instant)> = None;
+        let mut last_word: Option<Instant> = None;
         let mut guess: Option<Guess> = None;
         let mut ticks = tokio::time::interval(TICK);
         ticks.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
@@ -184,7 +207,15 @@ impl Service {
                 message = next(&mut app) => Some(message),
                 () = is_pause => {
                     if let Some((words, _)) = hearing.take() {
-                        guess = self.think_ahead(words, guess.take(), &phone, &catalog).await?;
+                        guess = match self.think_ahead(words, guess.take(), &phone, &catalog).await {
+                            // it was only a guess: the sentence itself gets a fresh conversation
+                            Err(ServeError::Brain(error)) => {
+                                warn!(%error, "thinking ahead failed");
+                                self.talk.start_over()?;
+                                None
+                            }
+                            guess => guess?,
+                        };
                     }
                     continue;
                 }
@@ -193,6 +224,12 @@ impl Service {
                         return Ok(());
                     }
                     app = self.find_app(&mut phone).await?;
+                    continue;
+                }
+                Some((pattern, lines)) = self.lessons.1.recv() => {
+                    info!(lines = lines.len(), "habit learned");
+                    self.habits.learn(&pattern, lines, now())?;
+                    self.last_habit = Some((pattern, Instant::now()));
                     continue;
                 }
                 Some(words) = self.rehearsals.recv() => {
@@ -214,7 +251,14 @@ impl Service {
                 }
                 // the app somebody talks about can open before the sentence is over
                 Some(Some(FromApp::Hearing { text })) => {
+                    last_word = Some(Instant::now());
                     hearing = Some((text.clone(), Instant::now()));
+                    if self.known(&text, &catalog).is_some() {
+                        hearing = None;
+                        if let Some(app) = &app {
+                            app.send(ToApp::Known { text: text.clone() });
+                        }
+                    }
                     if let Some(named) = catalog.mentioned(&text)
                         && opened_early.as_ref() != Some(&named.bundle_id)
                     {
@@ -224,6 +268,9 @@ impl Service {
                     }
                 }
                 Some(Some(FromApp::Task { id, text })) => {
+                    if let Some(last_word) = last_word.take() {
+                        info!(quiet_ms = last_word.elapsed().as_millis(), "sentence complete");
+                    }
                     opened_early = None;
                     hearing = None;
                     let result = match &self.last {
@@ -253,6 +300,38 @@ impl Service {
                 }
             }
         }
+    }
+
+    /// What to do for a request that was carried out before, or that anybody can understand.
+    fn known(&self, words: &str, catalog: &Catalog) -> Option<Known> {
+        if let Some((pattern, lines)) = habit::recall(self.habits.all(), words) {
+            return Some(Known { pattern: Some(pattern), lines });
+        }
+        let name = habit::app_to_open(words)?;
+        let app = catalog.to_open(&name)?;
+        Some(Known { pattern: None, lines: vec![format!("open \"{}\"", app.name), format!("done \"{name} açık.\"")] })
+    }
+
+    /// Has a habit made of what just worked, while nobody waits for it.
+    fn teach(&self, said: &str, report: &Report) {
+        let result = match &report.outcome {
+            Outcome::Done(text) | Outcome::Answer(text) => text.clone(),
+            _ => return,
+        };
+        // what the app did by itself carries a date that will be over next time
+        // and opening an app needs no lesson
+        let is_only_open = report.way.iter().filter(|line| !line.starts_with("done")).all(|line| line.starts_with("open ") && !line.contains("\" at \""));
+        if report.thoughts == 0 || is_only_open || report.way.iter().any(|line| ["alarm ", "timer ", "remind ", "event ", "agenda ", "weather ", "schedule "].iter().any(|order| line.starts_with(order))) {
+            return;
+        }
+        let (said, way, page, tell) = (said.to_owned(), report.way.clone(), report.page.clone(), self.lessons.0.clone());
+        tokio::spawn(async move {
+            match teacher::learn(&teacher::Finished { said: &said, way: &way, result: &result, page: &page }).await {
+                Ok(Some(lesson)) => drop(tell.send(lesson)),
+                Ok(None) => info!("nothing to learn from that"),
+                Err(error) => warn!(%error, "the teacher failed"),
+            }
+        });
     }
 
     /// The owner paused. If that was all, the answer is on its way before anybody knows; if not, it is thrown away.
@@ -372,6 +451,15 @@ impl Service {
             }
             None => None,
         };
+        // whoever says "hayır, o değil" does not want the same again
+        if let Some((pattern, _)) = self.last_habit.take_if(|(_, since)| habit::is_correction(wish.words) || since.elapsed() > REGRET)
+            && habit::is_correction(wish.words)
+        {
+            info!("habit forgotten");
+            self.habits.forget(&pattern)?;
+        }
+        let known = if guess.is_none() { self.known(wish.request, catalog) } else { None };
+        let (pattern, lines) = known.map_or((None, Vec::new()), |known| (known.pattern, known.lines));
         let is_ahead = guess.is_some();
         let is_following = match &guess {
             Some(guess) => guess.is_following,
@@ -403,7 +491,7 @@ impl Service {
         let (hands, mut orders) = mpsc::unbounded_channel();
         let hands = app.is_some().then_some(hands);
         let limits = Limits { may_change: true, apps: None };
-        let task = Task { request: wish.request, words: wish.words, plans: &mut self.plans, is_following, limits, consent, hands, stopped };
+        let task = Task { request: wish.request, words: wish.words, plans: &mut self.plans, is_following, known: lines, limits, consent, hands, stopped };
         let mut open_question: Option<oneshot::Sender<bool>> = None;
         let mut open_order: Option<oneshot::Sender<Result<String, String>>> = None;
         let outcome = {
@@ -435,7 +523,19 @@ impl Service {
         };
         info!(ms = start.elapsed().as_millis(), is_ahead, "finished");
         self.talk.last_used = Some(Instant::now());
-        Ok(match outcome {
+        if let Ok(report) = &outcome {
+            if is_traced {
+                let page: String = report.page.lines().take(6).collect::<Vec<_>>().join(" / ").chars().take(260).collect();
+                info!(outcome = ?report.outcome, page, "result");
+            }
+            info!(thoughts = report.thoughts, habit = pattern.is_some(), is_out_of_date = report.is_out_of_date, "way");
+            if let Some(pattern) = pattern {
+                self.habits.use_one(&pattern, !report.is_out_of_date, now())?;
+                self.last_habit = Some((pattern, Instant::now()));
+            }
+            self.teach(wish.request, report);
+        }
+        Ok(match outcome.map(|report| report.outcome) {
             Ok(Outcome::Done(text)) => ToApp::Done { text },
             Ok(Outcome::Answer(text)) => ToApp::Answer { text },
             Ok(Outcome::Failed(text)) => ToApp::Failed { text },

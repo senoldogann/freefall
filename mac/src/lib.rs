@@ -13,4 +13,5 @@ pub mod phone;
 pub mod serve;
 pub mod setup;
 pub mod store;
+pub mod teacher;
 pub mod way;

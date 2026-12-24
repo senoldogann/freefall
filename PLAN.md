@@ -35,8 +35,11 @@ what has been proved. It is loaded into every session through `CLAUDE.md`.
       one thought, 0.5 and 1.1 s.
 - [x] S5 No waiting for silence, search inside any app in one line, links. Proof 2026-12-25: App Store page 25.7 to 1.3 s,
       nearest pharmacy 18.4 to 3.8 s, a city in Weather 13.6 to 3.4 s.
-- [~] S6 Habits: what was done once runs without a model the next time, also with other names in it. Proof: 12 requests, each
-      said twice with a variation; the second run has no thought; a habit that no longer fits hands over to Claude.
+- [x] S6 Habits: what was done once runs without a model the next time, also with other names in it. Proof 2026-12-25: twelve
+      known requests with other names in them, no thought, 0.25 to 3.4 s, all in the right place; a habit broken on purpose
+      handed over to Claude, was learned anew and took 0.25 s the next time; the teacher 9 of 10 right (tests/teacher.rs).
+- [ ] S8 A guess that turned out wrong costs nothing: the model is interrupted instead of heard to the end, and the speech
+      model is ready before the first word (`prepareToAnalyze(in:)`, `ModelRetention`). Proof: both measured before and after.
 - [ ] S7 The pause after the last word is short whenever the request is already understood (0.4 instead of 1.0 s), for habits
       too. Needs S6. Proof: measured from the last word to the first effect.
 
@@ -97,7 +100,9 @@ what has been proved. It is loaded into every session through `CLAUDE.md`.
 ## 11 Finish
 
 - [ ] R1 `docs/architecture.md` describes what is there now, a notice names whose work is used.
-- [ ] R2 Every finding of the review of 2026-12-24 answered with evidence.
+- [ ] R2 Every finding of the reviews of 2026-12-24 and 2026-12-25 answered with evidence. From the second one, checked in
+      the code: an error while thinking ahead ended the service (true, fixed), the first app named was opened early, not the
+      last (true, fixed), a wrong guess is heard to the end (true, S8), the speech model is not prepared (true, S8).
 - [ ] R3 Clean up: test models, simulator, old runner app on the phone, prototype.
 - [ ] R4 A private backup of the repository, if the owner wants it.
 - [ ] R5 Release build of the app without the rehearsal door.
@@ -105,6 +110,8 @@ what has been proved. It is loaded into every session through `CLAUDE.md`.
 ## Regression set
 
 - `cd mac && cargo test`, `cargo clippy --all-targets`; `cd ios/Reflex && swift test`.
+- `tools/check.sh "App Store'da Netflix sayfasını aç|Netflix|0" "Safari'de Ayasofya'yı ara|Ayasofya|0" "Ayarlar'da pil sayfasını
+  aç|Pil|0" "Hesap Makinesi'ni aç|Hesap Makinesi|0"` once these are learned.
 - `cd mac && cargo test --test consent -- --ignored --nocapture` after any change to consent, prompts of the judge or modes.
 - `tools/tour.sh "App Store'da Spotify sayfasını aç" "Yazı tipi boyutu ayarını aç" "saat kaç" "ayın 29'unda saat 2'de deneme
   toplantım var takvime kaydet" "geri al"`, then `freefall install`. Times must not grow.

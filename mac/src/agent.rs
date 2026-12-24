@@ -74,6 +74,8 @@ pub struct Task<'a> {
     pub plans: &'a mut Plans,
     /// It goes on from what this conversation was about.
     pub is_following: bool,
+    /// What worked for such a request before. The model is asked only from where this ends or does not fit.
+    pub known: Vec<String>,
     pub limits: Limits,
     pub consent: Consent<'a>,
     /// Our app on the phone, if it is there. It answers with what to tell the owner, or with why it cannot do it.
@@ -86,6 +88,43 @@ pub type Hands = mpsc::UnboundedSender<(Order, oneshot::Sender<Result<String, St
 
 /// Taking longer than this, an order counts as failed. The weather comes from the internet.
 const HANDS_PATIENCE: Duration = Duration::from_secs(6);
+
+/// How a task went.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Report {
+    pub outcome: Outcome,
+    /// The lines that worked, with names instead of numbers.
+    pub way: Vec<String>,
+    /// The page it ended on, as the model reads it.
+    pub page: String,
+    /// How often the model was asked.
+    pub thoughts: usize,
+    /// The known lines did not fit any more.
+    pub is_out_of_date: bool,
+}
+
+/// Where the next line comes from.
+enum Lines<'a> {
+    Known(std::vec::IntoIter<String>),
+    Model(&'a mut Brain),
+}
+
+impl Lines<'_> {
+    async fn next(&mut self) -> Result<Option<String>, BrainError> {
+        match self {
+            Self::Known(lines) => Ok(lines.next()),
+            Self::Model(brain) => brain.next_line().await,
+        }
+    }
+}
+
+/// Lines carried out one after another, until they ended, did not fit or wanted the model to look.
+struct Walk {
+    results: Vec<String>,
+    end: Option<Outcome>,
+    wants_picture: bool,
+    is_refused: bool,
+}
 
 /// What happens, as it happens.
 #[derive(Debug, Clone)]
@@ -102,6 +141,8 @@ struct Moving {
     /// The page the step was taken on.
     from: Screen,
     since: Instant,
+    /// What was searched for. Results come from the internet, long after the page around them.
+    awaited: Option<String>,
 }
 
 /// Why a step was not taken. The model reads it.
@@ -153,6 +194,8 @@ pub struct Agent<'a> {
     written: Vec<String>,
     /// The last few things that were pressed.
     trail: Vec<String>,
+    /// The lines that worked.
+    way: Vec<String>,
     notify: &'a (dyn Fn(Event) + Sync),
 }
 
@@ -181,7 +224,7 @@ impl<'a> Agent<'a> {
         task: Task<'a>,
         asked_early: Option<Screen>,
         notify: &'a (dyn Fn(Event) + Sync),
-    ) -> Result<Outcome, AgentError> {
+    ) -> Result<Report, AgentError> {
         let is_asked = asked_early.is_some();
         let now = match asked_early {
             Some(screen) => screen,
@@ -194,81 +237,121 @@ impl<'a> Agent<'a> {
             },
         };
         let mut agent =
-            Self { phone, catalog, task, record: Record::default(), now, is_unseen: false, moving: None, has_changed_something: false, is_just_opened: false, unmoved: None, written: Vec::new(), trail: Vec::new(), notify };
+            Self { phone, catalog, task, record: Record::default(), now, is_unseen: false, moving: None, has_changed_something: false, is_just_opened: false, unmoved: None, written: Vec::new(), trail: Vec::new(), way: Vec::new(), notify };
         agent.solve(brain, is_asked).await
     }
 
-    async fn solve(&mut self, brain: &mut Brain, is_asked: bool) -> Result<Outcome, AgentError> {
-        let mut message = (!is_asked).then(|| first_message(self.task.request, self.task.is_following, self.catalog, self.task.plans, &self.now));
+    async fn solve(&mut self, brain: &mut Brain, is_asked: bool) -> Result<Report, AgentError> {
+        let known = std::mem::take(&mut self.task.known);
+        let has_habit = !known.is_empty();
+        let mut before = String::new();
+        let mut is_out_of_date = false;
+        if has_habit {
+            let walk = self.walk(Lines::Known(known.into_iter())).await?;
+            if let Some(outcome) = walk.end {
+                return Ok(self.report(outcome, 0, false));
+            }
+            is_out_of_date = walk.is_refused;
+            self.rest().await?;
+            before = format!("\nThese lines were carried out already:\n{}", walk.results.join("\n"));
+        }
+        let mut message = (!is_asked || has_habit).then(|| first_message(self.task.request, self.task.is_following, self.catalog, self.task.plans, &self.now) + &before);
         let mut picture = None;
-        for _ in 0..MOST_CALLS {
-            let seen = self.now.clone();
-            (self.notify)(Event::Shown { screen: screen::render(&self.now) });
-            self.is_unseen = false;
-            let mut asked = Some(Instant::now());
+        for thoughts in 1..=MOST_CALLS {
             if let Some(message) = message.take() {
                 brain.ask(&message, picture.take().as_deref()).await?;
             }
-            let mut results = Vec::new();
-            // what our app said, as long as nothing else came after it
-            let mut said: Vec<String> = Vec::new();
-            let mut is_question = false;
-            loop {
-                let line = tokio::select! {
-                    line = brain.next_line() => line?,
-                    _ = self.task.stopped.wait_for(|stopped| *stopped) => return Ok(Outcome::Stopped),
-                };
-                let Some(line) = line else {
-                    // the app has told everything there is to tell
-                    if !said.is_empty() {
-                        let text = said.join(" ");
-                        return Ok(if is_question { Outcome::Answer(text) } else { Outcome::Done(text) });
-                    }
-                    break;
-                };
-                if let Some(asked) = asked.take() {
-                    (self.notify)(Event::Thought { ms: ms(asked) });
-                }
-                let start = Instant::now();
-                let next = match action::parse(&line) {
-                    Ok(action) => {
-                        (self.notify)(Event::Starting { what: narrate(&action, &seen) });
-                        self.take(action, &seen).await
-                    }
-                    Err(error) => refuse(error.to_string()),
-                };
-                let problem = match &next {
-                    Err(Stop::Refused(Refusal(why))) => Some(why.clone()),
-                    _ => None,
-                };
-                (self.notify)(Event::Step { line: line.clone(), ms: ms(start), problem: problem.clone() });
-                let result = match &next {
-                    Ok(Next::Said { text, .. }) => text,
-                    _ => problem.as_deref().unwrap_or("ok"),
-                };
-                results.push(format!("{line}: {result}"));
-                match next {
-                    Ok(Next::Line) => said.clear(),
-                    Ok(Next::Said { text, is_question: asked }) => {
-                        said.push(text);
-                        is_question = asked;
-                    }
-                    Ok(Next::End(outcome)) => return Ok(outcome),
-                    Ok(Next::Show { picture: wanted }) => {
-                        picture = if wanted { Some(shrink(&self.phone.picture().await?)?) } else { None };
-                        break;
-                    }
-                    Err(Stop::Refused(_)) => break,
-                    Err(Stop::Broken(error)) => return Err(error),
-                }
+            let mut walk = self.walk(Lines::Model(brain)).await?;
+            if let Some(outcome) = walk.end {
+                return Ok(self.report(outcome, thoughts, is_out_of_date));
             }
+            picture = if walk.wants_picture { Some(shrink(&self.phone.picture().await?)?) } else { None };
             self.rest().await?;
-            if results.is_empty() {
-                results.push("Answer with action lines.".into());
+            if walk.results.is_empty() {
+                walk.results.push("Answer with action lines.".into());
             }
-            message = Some(format!("{}\n{}", results.join("\n"), prompt::shown(&screen::render(&self.now))));
+            message = Some(format!("{}\n{}", walk.results.join("\n"), prompt::shown(&screen::render(&self.now))));
         }
-        Ok(Outcome::Failed(format!("{MOST_CALLS} kez baktım, tamamlayamadım")))
+        Ok(self.report(Outcome::Failed(format!("{MOST_CALLS} kez baktım, tamamlayamadım")), MOST_CALLS, is_out_of_date))
+    }
+
+    fn report(&mut self, outcome: Outcome, thoughts: usize, is_out_of_date: bool) -> Report {
+        Report { outcome, way: std::mem::take(&mut self.way), page: screen::render(&self.now), thoughts, is_out_of_date }
+    }
+
+    /// Carries out line after line as they come.
+    async fn walk(&mut self, mut lines: Lines<'_>) -> Result<Walk, AgentError> {
+        let seen = self.now.clone();
+        (self.notify)(Event::Shown { screen: screen::render(&self.now) });
+        self.is_unseen = false;
+        let mut asked = matches!(lines, Lines::Model(_)).then(Instant::now);
+        let mut walk = Walk { results: Vec::new(), end: None, wants_picture: false, is_refused: false };
+        // what our app said, as long as nothing else came after it
+        let mut said: Vec<String> = Vec::new();
+        let mut is_question = false;
+        loop {
+            let line = tokio::select! {
+                line = lines.next() => line?,
+                _ = self.task.stopped.wait_for(|stopped| *stopped) => {
+                    walk.end = Some(Outcome::Stopped);
+                    return Ok(walk);
+                }
+            };
+            let Some(line) = line else {
+                // the app has told everything there is to tell
+                if !said.is_empty() {
+                    let text = said.join(" ");
+                    walk.end = Some(if is_question { Outcome::Answer(text) } else { Outcome::Done(text) });
+                }
+                return Ok(walk);
+            };
+            if let Some(asked) = asked.take() {
+                (self.notify)(Event::Thought { ms: ms(asked) });
+            }
+            let start = Instant::now();
+            let mut named = line.clone();
+            let next = match action::parse(&line) {
+                Ok(action) => {
+                    (self.notify)(Event::Starting { what: narrate(&action, &seen) });
+                    named = by_name(&line, &action, &seen);
+                    self.take(action, &seen).await
+                }
+                Err(error) => refuse(error.to_string()),
+            };
+            let problem = match &next {
+                Err(Stop::Refused(Refusal(why))) => Some(why.clone()),
+                _ => None,
+            };
+            (self.notify)(Event::Step { line: line.clone(), ms: ms(start), problem: problem.clone() });
+            let result = match &next {
+                Ok(Next::Said { text, .. }) => text,
+                _ => problem.as_deref().unwrap_or("ok"),
+            };
+            walk.results.push(format!("{line}: {result}"));
+            if next.is_ok() {
+                self.way.push(named);
+            }
+            match next {
+                Ok(Next::Line) => said.clear(),
+                Ok(Next::Said { text, is_question: asked }) => {
+                    said.push(text);
+                    is_question = asked;
+                }
+                Ok(Next::End(outcome)) => {
+                    walk.end = Some(outcome);
+                    return Ok(walk);
+                }
+                Ok(Next::Show { picture }) => {
+                    walk.wants_picture = picture;
+                    return Ok(walk);
+                }
+                Err(Stop::Refused(_)) => {
+                    walk.is_refused = true;
+                    return Ok(walk);
+                }
+                Err(Stop::Broken(error)) => return Err(error),
+            }
+        }
     }
 
     async fn take(&mut self, action: Action, seen: &Screen) -> Result<Next, Stop> {
@@ -482,7 +565,7 @@ impl<'a> Agent<'a> {
         loop {
             let screen = self.glance().await?;
             if !screen::reads_the_same(&screen, &self.now) {
-                self.moving = Some(Moving { from: std::mem::replace(&mut self.now, screen), since });
+                self.moving = Some(Moving { from: std::mem::replace(&mut self.now, screen), since, awaited: None });
                 self.is_unseen = true;
                 return Ok(true);
             }
@@ -494,7 +577,7 @@ impl<'a> Agent<'a> {
 
     /// Lets the page come to rest, for whoever has to read all of it.
     async fn rest(&mut self) -> Result<(), AgentError> {
-        let Some(Moving { from, since }) = self.moving.take() else {
+        let Some(Moving { from, since, awaited }) = self.moving.take() else {
             self.now = self.glance().await?;
             return Ok(());
         };
@@ -504,7 +587,8 @@ impl<'a> Agent<'a> {
             let last = std::mem::replace(&mut self.now, next);
             let is_sliding = since.elapsed() < QUIET && contains_page(&self.now, &from);
             let is_there = !self.now.is_loading && !self.now.items.is_empty();
-            if (is_there && !is_sliding && screen::reads_much_the_same(&self.now, &last)) || start.elapsed() > LONGEST_SETTLE {
+            let is_awaited = awaited.as_ref().is_some_and(|words| since.elapsed() < ARRIVAL && !screen::mentions(&self.now, words));
+            if (is_there && !is_sliding && !is_awaited && screen::reads_much_the_same(&self.now, &last)) || start.elapsed() > if is_awaited { ARRIVAL } else { LONGEST_SETTLE } {
                 return Ok(());
             }
         }
@@ -530,7 +614,9 @@ impl<'a> Agent<'a> {
         }
         let is_there_already = self.now.bundle_id == bundle_id;
         if !is_there_already || link.is_some() {
-            self.stir(QUIET).await?;
+            // the page is read when somebody needs it: it may take long to load, and often this was all there was to do
+            let blank = Screen { app: name.to_owned(), bundle_id, frame: self.now.frame, ..Screen::default() };
+            self.moving = Some(Moving { from: std::mem::replace(&mut self.now, blank), since: Instant::now(), awaited: None });
         }
         self.remember(risk);
         self.is_just_opened = link.is_none();
@@ -542,7 +628,9 @@ impl<'a> Agent<'a> {
     async fn find(&mut self, name: &str, words: &str) -> Result<(), Stop> {
         let Some(app) = self.catalog.find(name) else { return refuse(format!("there is no app called {name}")) };
         if let Some(link) = links::search(&app.bundle_id, words) {
-            return self.open(name, Some(&link)).await;
+            self.open(name, Some(&link)).await?;
+            self.await_results(words);
+            return Ok(());
         }
         self.open(name, None).await?;
         let mut item = self.locate(&Aim::Name(SEARCH.into()), &Screen::default(), true).await?;
@@ -554,9 +642,14 @@ impl<'a> Agent<'a> {
         self.put(&item, words).await?;
         // nothing is sent or ordered by searching, whatever the field calls itself
         self.phone.press_return().await?;
-        self.moving = Some(Moving { from: self.now.clone(), since: Instant::now() });
-        self.is_unseen = true;
+        self.await_results(words);
         Ok(())
+    }
+
+    fn await_results(&mut self, words: &str) {
+        let from = self.moving.take().map_or_else(|| self.now.clone(), |moving| moving.from);
+        self.moving = Some(Moving { from, since: Instant::now(), awaited: Some(words.to_owned()) });
+        self.is_unseen = true;
     }
 
     /// The field to write into, once there is one.
@@ -889,6 +982,15 @@ impl<'a> Agent<'a> {
 
 fn now() -> jiff::civil::DateTime {
     jiff::Zoned::now().datetime()
+}
+
+/// A line that speaks of an item by its number, with the name the item had.
+fn by_name(line: &str, action: &Action, seen: &Screen) -> String {
+    let (Action::Tap(Aim::Number(number)) | Action::Hold(Aim::Number(number)) | Action::Type(Aim::Number(number), _) | Action::Set(Aim::Number(number), _)) = action else {
+        return line.to_owned();
+    };
+    let label = number.checked_sub(1).and_then(|index| seen.items.get(index)).map(|item| item.label.as_str()).unwrap_or_default();
+    format!("{} (chosen after looking at the page)", line.replacen(&number.to_string(), &format!("\"{label}\""), 1))
 }
 
 const HOME_SCREEN: &str = "com.apple.springboard";

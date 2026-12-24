@@ -226,6 +226,8 @@ final class Assistant {
         if let task = message.task, task != errand?.id.uuidString { return }
         switch message.type {
         case .hello, .ready, .pong: break
+        case .known:
+            if phase == .listening, text == heard { patience = Self.shortPause }
         case .plans: plans = message.plans ?? []
         case .working:
             guard phase == .working else { return }

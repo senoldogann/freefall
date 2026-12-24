@@ -55,6 +55,8 @@ pub enum ToApp {
         #[serde(flatten)]
         inquiry: Inquiry,
     },
+    /// This much of a sentence is a request that needs no thinking, so nobody has to wait whether more comes.
+    Known { text: String },
     /// Something the app does by itself.
     Order { order: Order },
     Done { text: String },

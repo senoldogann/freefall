@@ -376,6 +376,16 @@ pub fn reads_the_same(a: &Screen, b: &Screen) -> bool {
     a.app == b.app && a.return_key.is_some() == b.return_key.is_some() && content(a) == content(b)
 }
 
+/// Whether something other than a field speaks of one of these words.
+pub fn mentions(screen: &Screen, words: &str) -> bool {
+    let words = fold(words);
+    let wanted: Vec<&str> = words.split_whitespace().filter(|word| word.len() >= 3).collect();
+    wanted.is_empty() || screen.items.iter().filter(|item| !item.role.takes_text()).any(|item| {
+        let label = fold(&item.label);
+        wanted.iter().any(|word| label.contains(&format!(" {word}")))
+    })
+}
+
 /// The same, but for a few things that never stop changing, such as the names on a map or a clock that runs.
 pub fn reads_much_the_same(a: &Screen, b: &Screen) -> bool {
     let is_on = |item: &Item, screen: &Screen| screen.items.iter().any(|other| other.role == item.role && other.label == item.label);

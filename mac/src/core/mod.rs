@@ -3,6 +3,7 @@
 pub mod action;
 pub mod catalog;
 pub mod guard;
+pub mod habit;
 pub mod links;
 pub mod narrate;
 pub mod order;
