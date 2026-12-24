@@ -9,3 +9,4 @@ DerivedData/
 ios/App/Info.plist
 ios/Widgets/Info.plist
 ios/App/Freefall.entitlements
+tools/local.env

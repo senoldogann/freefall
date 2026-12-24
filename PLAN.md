@@ -1,0 +1,112 @@
+# Plan
+
+Freefall operates its owner's iPhone: say it, and it is done. This file says what is being built, in which order, and
+what has been proved. It is loaded into every session through `CLAUDE.md`.
+
+## How to work with this file
+
+1. Read it before every task, and take the next open task whose needs are all done.
+2. Do not trust what you think you know. Before building, look it up: Apple's documentation and the SDK interfaces first,
+   then source code on GitHub, developer sites, Reddit and X. Findings and their sources go into `research_notes/`.
+3. Build it, then run its proof on the owner's phone, not in a simulator and not in the head.
+4. Mark a task `[x]` only after its proof passed, and write the result and the date next to it. `[~]` is being worked on
+   or not proved completely, `[ ]` is open, `[-]` was dropped, with the reason.
+5. After every task run the regression set at the end. A task that breaks another one is not done.
+6. Two measures decide everything: time from the last word to the effect, and whether it was the right thing.
+
+## 1 Foundation
+
+- [x] F1 Read and press on the phone with nothing to see on its screen. Proof 2026-12-24: owner saw nothing.
+- [x] F2 Work without a cable. Proof 2026-12-24: request over Wi-Fi finished in 1.9 s with the cable out.
+- [~] F3 Come back by itself after sleep, leaving home and a Mac restart. Proof: phone asleep for 30 min, then Back Tap; the
+      app is connected within 2 s of the first word. Open: never measured.
+- [x] F4 Nothing irreversible without consent: rule plus second isolated Claude. Proof 2026-12-24: 33 of 33 cases right.
+- [x] F5 Schedules, also on a locked phone. Proof 2026-12-24: woke, unlocked, did it, spoke, locked again.
+- [x] F6 Double Back Tap starts listening behind any app. Proof 2026-12-24: confirmed by the owner.
+
+## 2 Speed
+
+- [x] S1 Reflex: plain Turkish requests are understood on the phone without a model. Proof 2026-12-24: 900 unseen sentences,
+      1 misunderstanding, fixed; under 1 ms.
+- [x] S2 Hands: alarm, timer, reminder, appointment, agenda and facts without the screen. Proof 2026-12-24: 10 to 70 ms each
+      instead of 10 to 15 s; every test entry taken back.
+- [~] S3 Weather without the screen (WeatherKit). Open: Apple still refuses the token (WDSJWTAuthenticator error 2).
+- [x] S4 Claude hands such work to the phone as orders. Proof 2026-12-25: two sentences the reflex left alone, right after
+      one thought, 0.5 and 1.1 s.
+- [x] S5 No waiting for silence, search inside any app in one line, links. Proof 2026-12-25: App Store page 25.7 to 1.3 s,
+      nearest pharmacy 18.4 to 3.8 s, a city in Weather 13.6 to 3.4 s.
+- [~] S6 Habits: what was done once runs without a model the next time, also with other names in it. Proof: 12 requests, each
+      said twice with a variation; the second run has no thought; a habit that no longer fits hands over to Claude.
+- [ ] S7 The pause after the last word is short whenever the request is already understood (0.4 instead of 1.0 s), for habits
+      too. Needs S6. Proof: measured from the last word to the first effect.
+
+## 3 Buttons
+
+- [ ] T1 Camera Control makes Freefall listen. Proof: press on the owner's phone, unlocked and locked.
+- [ ] T2 Action button, Control Center and lock screen control make it listen. Proof: each pressed once.
+- [ ] T3 Side button instead of Siri, if Apple allows it for this account and region. Proof: documentation, then a press.
+
+## 4 Look
+
+- [ ] L1 Theme engine: colour, type, shape, motion and layout of the app come from one theme value, shared with the widgets.
+      Proof: switching live, dark and light, largest text size, Reduce Motion, no clipped text on screenshots.
+- [ ] L2 At least six themes that differ in layout and motion, not only in colour, each with its own app icon. Needs L1.
+      Proof: screenshots of every state of every theme; icon changes on the home screen.
+- [ ] L3 One bold icon set of our own (SVG) used everywhere. Needs L1. Proof: no icon left from another set.
+- [ ] L4 Font family and size can be chosen. Needs L1. Proof: Turkish letters complete in every family, all sizes readable.
+- [ ] L5 A Dynamic Island that looks expensive, following the theme. Needs L1. Proof: pictures of every state on the phone.
+- [ ] L6 Fresh eyes on all of it, two rounds at most. Needs L2 to L5.
+
+## 5 Voice
+
+- [~] V1 Compare free Turkish voices with the same sentences and let the owner choose. Proof: samples heard by the owner.
+- [ ] V2 The chosen voice speaks on the phone, first sound within 150 ms, also behind other apps. Needs V1.
+
+## 6 Brain and permission
+
+- [ ] B1 Settings live in the app and reach the Mac at once. Proof: change one, the next request follows it.
+- [ ] B2 Provider: Claude subscription (default), others behind the same interface. Needs B1. Proof: same ten tasks each.
+- [ ] B3 Permission: always ask, smart, full. Needs B1. Proof: the 33 consent cases in each mode, and one real message.
+
+## 7 Memory
+
+- [ ] M1 Remembers facts and wishes of the owner and uses them. Proof: told once, used in another conversation days later in
+      a test with 40 facts, with contradictions and outdated ones.
+- [ ] M2 Learns how the phone is used, on the owner's devices only. Proof: a week's summary the owner recognises.
+- [ ] M3 The owner sees, corrects and deletes everything that is remembered. Needs M1. Proof: deleted means gone from disk.
+
+## 8 Long and dependent jobs
+
+- [ ] J1 A job is split into parts with needs and a proof each; a part starts only when what it needs is proved. Proof: ten
+      jobs across several apps, all parts right.
+- [ ] J2 A job survives a broken connection, a restart and an hour of work, and does nothing twice. Needs J1.
+- [ ] J3 Hands over to the owner where only he can go on, and continues afterwards. Needs J1.
+
+## 9 Passwords and accounts
+
+- [ ] P1 Logs in with the iPhone's own Passwords; no password reaches Claude, a log or the Mac. Proof: a login on a test site
+      with the complete traffic searched for the password.
+- [ ] P2 Opens an account at the owner's request with a strong password that iOS makes and keeps. CAPTCHAs, terms and
+      identity checks stay with the owner. Needs P1, J3.
+
+## 10 Without the Mac
+
+- [ ] N1 The app reaches the phone's own services by itself. Proof: a task with the Mac switched off.
+- [ ] N2 A brain that needs no Mac. Needs N1, B2.
+
+## 11 Finish
+
+- [ ] R1 `docs/architecture.md` describes what is there now, a notice names whose work is used.
+- [ ] R2 Every finding of the review of 2026-12-24 answered with evidence.
+- [ ] R3 Clean up: test models, simulator, old runner app on the phone, prototype.
+- [ ] R4 A private backup of the repository, if the owner wants it.
+- [ ] R5 Release build of the app without the rehearsal door.
+
+## Regression set
+
+- `cd mac && cargo test`, `cargo clippy --all-targets`; `cd ios/Reflex && swift test`.
+- `cd mac && cargo test --test consent -- --ignored --nocapture` after any change to consent, prompts of the judge or modes.
+- `tools/tour.sh "App Store'da Spotify sayfasını aç" "Yazı tipi boyutu ayarını aç" "saat kaç" "ayın 29'unda saat 2'de deneme
+  toplantım var takvime kaydet" "geri al"`, then `freefall install`. Times must not grow.
+- Test entries carry the word "deneme" and are taken back. Apps allowed for tests: Clock, Weather, Calculator, Maps, Calendar,
+  Reminders, Notes, Safari, App Store, WhatsApp, Messages, Settings, Freefall. No message is sent without the owner.
