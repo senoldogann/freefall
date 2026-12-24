@@ -10,6 +10,7 @@ use serde::de::DeserializeOwned;
 
 use crate::core::habit::{self, Habit};
 use crate::core::schedule::{self, Plan, When};
+use crate::core::settings::Settings;
 
 #[derive(Debug, thiserror::Error)]
 pub enum StoreError {
@@ -25,37 +26,57 @@ fn folder() -> PathBuf {
     PathBuf::from(std::env::var("HOME").unwrap_or_default()).join("Library/Application Support/Freefall")
 }
 
-/// A list in a file only the owner can read. It is replaced as a whole, so that a crash leaves the old one or the new one.
+/// Something in a file only the owner can read. It is replaced as a whole, so that a crash leaves the old one or the new
+/// one.
 struct Shelf<T> {
     path: PathBuf,
-    items: Vec<T>,
+    content: T,
 }
 
-impl<T: Serialize + DeserializeOwned> Shelf<T> {
+impl<T: Serialize + DeserializeOwned + Default> Shelf<T> {
     fn load(name: &str) -> Result<Self, StoreError> {
         let path = folder().join(name);
-        let items = match std::fs::read(&path) {
+        let content = match std::fs::read(&path) {
             Ok(bytes) => serde_json::from_slice(&bytes).map_err(|source| StoreError::Damaged { path: path.clone(), source })?,
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Vec::new(),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => T::default(),
             Err(source) => return Err(StoreError::File { path, source }),
         };
-        Ok(Self { path, items })
+        Ok(Self { path, content })
     }
 
-    fn replace(&mut self, items: Vec<T>) -> Result<(), StoreError> {
+    fn replace(&mut self, content: T) -> Result<(), StoreError> {
         let failed = |source| StoreError::File { path: self.path.clone(), source };
         std::fs::create_dir_all(folder()).map_err(failed)?;
         let fresh = self.path.with_extension("new");
-        let bytes = serde_json::to_vec_pretty(&items).map_err(|source| StoreError::Damaged { path: self.path.clone(), source })?;
+        let bytes = serde_json::to_vec_pretty(&content).map_err(|source| StoreError::Damaged { path: self.path.clone(), source })?;
         let mut file = std::fs::OpenOptions::new().write(true).create(true).truncate(true).mode(0o600).open(&fresh).map_err(failed)?;
         file.write_all(&bytes).map_err(failed)?;
+        // what counts as done must be on the disk before it is done
+        file.sync_all().map_err(failed)?;
         std::fs::rename(&fresh, &self.path).map_err(failed)?;
-        self.items = items;
+        self.content = content;
         Ok(())
     }
 }
 
-pub struct Plans(Shelf<Plan>);
+/// What the owner chose in the app last.
+pub struct Choices(Shelf<Settings>);
+
+impl Choices {
+    pub fn load() -> Result<Self, StoreError> {
+        Shelf::load("settings.json").map(Self)
+    }
+
+    pub fn now(&self) -> Settings {
+        self.0.content
+    }
+
+    pub fn change(&mut self, settings: Settings) -> Result<(), StoreError> {
+        if settings == self.0.content { Ok(()) } else { self.0.replace(settings) }
+    }
+}
+
+pub struct Plans(Shelf<Vec<Plan>>);
 
 impl Plans {
     pub fn load() -> Result<Self, StoreError> {
@@ -63,7 +84,7 @@ impl Plans {
     }
 
     pub fn all(&self) -> &[Plan] {
-        &self.0.items
+        &self.0.content
     }
 
     pub fn add(&mut self, when: When, task: &str, words: &str, now: DateTime) -> Result<(), StoreError> {
@@ -84,7 +105,7 @@ impl Plans {
     }
 }
 
-pub struct Habits(Shelf<Habit>);
+pub struct Habits(Shelf<Vec<Habit>>);
 
 impl Habits {
     pub fn load() -> Result<Self, StoreError> {
@@ -92,7 +113,7 @@ impl Habits {
     }
 
     pub fn all(&self) -> &[Habit] {
-        &self.0.items
+        &self.0.content
     }
 
     pub fn learn(&mut self, pattern: &str, lines: Vec<String>, now: DateTime) -> Result<(), StoreError> {

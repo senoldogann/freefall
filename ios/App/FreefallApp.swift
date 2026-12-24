@@ -32,6 +32,8 @@ struct FreefallApp: App {
         case "rehearse":
             guard let key = field("key", of: link).flatMap(Key.init(hex:)), let words = field("words", of: link) else { return }
             guard Key.load() == key else { return }
+            if let mode = Trust.Mode(rawValue: words.replacing("mode:", with: "")) { Assistant.shared.trust = Trust(mode: mode, until: nil); return }
+            if words == "lose" { Assistant.shared.losesNextAnswer = true; return }
             if words == "result" { return Assistant.shared.rehearseResult(for: key) }
             if ["light", "dark"].contains(words) { rehearsedColors = words == "light" ? .light : .dark; return }
             if words == "question" { Assistant.shared.rehearseInquiry(for: key) } else { Assistant.shared.rehearse(words, for: key) }

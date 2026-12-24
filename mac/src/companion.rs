@@ -13,6 +13,7 @@ use tokio::sync::mpsc;
 
 use crate::consent::Inquiry;
 use crate::core::order::Order;
+use crate::core::settings::Settings;
 use crate::phone::Phone;
 
 const PORT: u16 = 47811;
@@ -33,7 +34,9 @@ pub enum FromApp {
     /// The owner's answer to `ToApp::Ask`.
     Consent { is_given: bool },
     /// What came of `ToApp::Order`: what to tell the owner, or why it did not work.
-    Did { is_done: bool, text: String },
+    Did { id: String, is_done: bool, text: String },
+    /// Sent after every greeting and whenever the owner changes something.
+    Settings { settings: Settings },
     Stop,
     /// Forgets a plan.
     Unplan { id: u32 },
@@ -57,8 +60,8 @@ pub enum ToApp {
     },
     /// This much of a sentence is a request that needs no thinking, so nobody has to wait whether more comes.
     Known { text: String },
-    /// Something the app does by itself.
-    Order { order: Order },
+    /// Something the app does by itself, once for each `id`.
+    Order { id: String, order: Order },
     Done { text: String },
     Answer { text: String },
     Failed { text: String },
@@ -200,6 +203,7 @@ fn is_proof(key: &[u8], who: &str, nonce: &str, proof: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::core::guard::Mode;
 
     #[test]
     fn both_sides_speak_the_same_lines() {
@@ -207,6 +211,8 @@ mod tests {
         assert_eq!(read(r#"{"type":"task","id":"a1","text":"saat kaç"}"#), Some(FromApp::Task { id: "a1".into(), text: "saat kaç".into() }));
         assert_eq!(read(r#"{"type":"consent","is_given":true}"#), Some(FromApp::Consent { is_given: true }));
         assert_eq!(read(r#"{"type":"stop"}"#), Some(FromApp::Stop));
+        let settings = Settings { mode: Mode::Full, until: "2026-12-25T10:30:00".parse().ok() };
+        assert_eq!(read(r#"{"type":"settings","settings":{"mode":"full","until":"2026-12-25T10:30:00"}}"#), Some(FromApp::Settings { settings }));
         let write = |task: Option<&str>| serde_json::to_string(&Line { message: ToApp::Answer { text: "27.2".into() }, task: task.map(str::to_owned) }).ok();
         assert_eq!(write(Some("a1")).as_deref(), Some(r#"{"type":"answer","text":"27.2","task":"a1"}"#));
         assert_eq!(write(None).as_deref(), Some(r#"{"type":"answer","text":"27.2"}"#));

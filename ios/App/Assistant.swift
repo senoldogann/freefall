@@ -30,6 +30,14 @@ final class Assistant {
     /// A Mac that wants to take the place of the one this phone knows.
     private(set) var newcomer: Key?
     private(set) var past: [Turn] = []
+    /// How much it may do without asking.
+    var trust = Trust.load() {
+        didSet {
+            guard trust != oldValue else { return }
+            trust.save()
+            link.send(.settings(WireSettings(trust)))
+        }
+    }
 
     @ObservationIgnored fileprivate let link = Link()
     @ObservationIgnored private let ear = Ear()
@@ -41,6 +49,8 @@ final class Assistant {
     @ObservationIgnored fileprivate var hearing: Task<Void, Never>?
     /// What the Mac was told to do and has not reported on.
     @ObservationIgnored private var errand: Errand?
+    /// What the Mac had the phone do by itself, by number.
+    @ObservationIgnored private var orders: [String: Task<ToMac.Outcome, Never>] = [:]
     @ObservationIgnored private var waiting: Task<Void, Never>?
     @ObservationIgnored private var saving: Task<Void, Never>?
     /// How long it has to be quiet before the sentence at hand counts as finished.
@@ -203,6 +213,7 @@ final class Assistant {
 
     private func macCame(_ isThere: Bool) {
         isMacThere = isThere
+        if isThere { link.send(.settings(WireSettings(trust.current(at: .now)))) }
         guard let errand, phase == .working || phase == .asking else { return }
         waiting?.cancel()
         // told again if the connection broke; the Mac knows whether it has done it
@@ -239,7 +250,7 @@ final class Assistant {
             put(asked)
         case .order:
             guard phase == .working else { return }
-            carryOut(message.order)
+            if let id = message.id { carryOut(message.order, id: id) }
         case .done, .answer: finish(.landed, text)
         case .failed: finish(.failed, text)
         case .report:
@@ -252,16 +263,35 @@ final class Assistant {
     }
 
     /// The Mac has understood what the phone can do by itself.
-    private func carryOut(_ order: WireOrder?) {
-        Task {
+    private func carryOut(_ order: WireOrder?, id: String) {
+        // an answer can get lost on the way; whoever asks again gets the same one, and nothing is done twice
+        if let task = orders[id] { return tell(id, task) }
+        let task = Task { () -> ToMac.Outcome in
+            guard let order = order?.order(in: .current) else { return .init(isDone: false, text: "unreadable") }
             do {
-                guard let order = order?.order(in: .current) else { return link.send(.did(false, "unreadable")) }
-                link.send(.did(true, try await hands.carryOut(order)))
+                return .init(isDone: true, text: try await hands.carryOut(order))
             } catch {
-                link.send(.did(false, "\(error)"))
+                return .init(isDone: false, text: "\(error)")
             }
         }
+        orders[id] = task
+        tell(id, task)
     }
+
+    private func tell(_ id: String, _ task: Task<ToMac.Outcome, Never>) {
+        #if DEBUG
+        if losesNextAnswer {
+            losesNextAnswer = false
+            return
+        }
+        #endif
+        Task { link.send(.did(id, await task.value)) }
+    }
+
+    #if DEBUG
+    /// For tests: the next answer to the Mac gets lost, as it can on a bad network.
+    @ObservationIgnored var losesNextAnswer = false
+    #endif
 
     private func finish(_ result: Phase, _ text: String) {
         guard phase == .working || phase == .asking else { return }

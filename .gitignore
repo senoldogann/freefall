@@ -10,3 +10,5 @@ ios/App/Info.plist
 ios/Widgets/Info.plist
 ios/App/Freefall.entitlements
 tools/local.env
+# working copies of helper agents
+.claude/worktrees/

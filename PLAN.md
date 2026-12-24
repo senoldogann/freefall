@@ -47,9 +47,13 @@ what has been proved. It is loaded into every session through `CLAUDE.md`.
 
 ## 3 Buttons
 
-- [ ] T1 Camera Control makes Freefall listen. Proof: press on the owner's phone, unlocked and locked.
-- [ ] T2 Action button, Control Center and lock screen control make it listen. Proof: each pressed once.
-- [ ] T3 Side button instead of Siri, if Apple allows it for this account and region. Proof: documentation, then a press.
+- [ ] T1 Camera Control makes Freefall listen. iOS brings the app to the front for it and ends it after 10 s without a camera
+      picture, so it starts listening and the Mac brings the app from before back at once. Proof: press on the owner's phone
+      in another app, unlocked and locked; the other app is back within a second and the sentence was heard to the end.
+- [ ] T2 Action button, Control Center and lock screen control make it listen, also locked. Proof: each pressed once.
+- [ ] T3 Side button instead of Siri. Apple allows it in Japan only and closed the request for the EU in November 2026
+      (research_notes/2026-12-25-triggers.md). Proof: one development build with the capability, to see whether the switch
+      appears here; if not, dropped.
 
 ## 4 Look
 
@@ -69,16 +73,19 @@ what has been proved. It is loaded into every session through `CLAUDE.md`.
 
 ## 6 Brain and permission
 
-- [ ] B0 Nothing irreversible happens twice, and the agent cannot answer its own questions. The risk is recorded before the
+- [x] B0 Nothing irreversible happens twice, and the agent cannot answer its own questions. The risk is recorded before the
       press; an order to the app has a number and is done once however often it is sent; nothing is pressed inside Freefall
-      or on its page in Settings; a touch on a place and a control without a name count as a risk. Proof: tests, and an
-      order repeated on the phone after a lost answer.
-
-- [ ] B1 Settings live in the app and reach the Mac at once. Proof: change one, the next request follows it.
+      or on its page in Settings; a control without a name means what its page is about. Proof 2026-12-25: unit tests; on the
+      phone an answer was lost on purpose, the Mac asked again, the appointment was there once.
+- [~] B1 Settings live in the app and reach the Mac at once. Proof: change one, the next request follows it.
 - [ ] B2 Provider: Claude subscription (default), others behind the same interface. Needs B1. Proof: same ten tasks each.
 - [ ] B4 Says in time that the sign-in on the Mac is about to end (this one ends on 2027-01-01) or that a limit is reached,
       and until when. Proof: shown for a sign-in with a week left.
-- [ ] B3 Permission: always ask, smart, full. Needs B1. Proof: the 33 consent cases in each mode, and one real message.
+- [~] B3 Permission: always ask, smart, full. Needs B1. Proof 2026-12-25: 55 of 55 cases judged as expected, no step without a
+      question where a person would ask, in no mode; the owner is asked in 20, 10 and 2 of them. Open: the page in the
+      settings, Face ID before full trust, and one real message in each mode.
+- [ ] B5 Card numbers, IBANs and one-time codes are hidden before a screen goes to the model, unless the owner asks for the
+      code. Proof: a page with all three, and the message that was sent.
 
 ## 7 Memory
 

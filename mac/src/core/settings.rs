@@ -1,0 +1,40 @@
+//! What the owner has chosen in the app. The Mac keeps the last word, for planned work while the app is asleep.
+
+use jiff::civil::DateTime;
+use serde::{Deserialize, Serialize};
+
+use super::guard::Mode;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct Settings {
+    pub mode: Mode,
+    /// When `Mode::Full` ends. `None`: when the owner ends it.
+    pub until: Option<DateTime>,
+}
+
+impl Settings {
+    pub fn mode(&self, now: DateTime) -> Mode {
+        if self.mode == Mode::Full && self.until.is_some_and(|until| until <= now) { Mode::Smart } else { self.mode }
+    }
+
+    /// While nobody watches, nobody can stop a mistake.
+    pub fn mode_for_plans(&self, now: DateTime) -> Mode {
+        if self.mode(now) == Mode::Full { Mode::Smart } else { self.mode(now) }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn full_permission_ends_by_itself() {
+        let at = |text: &str| text.parse::<DateTime>().unwrap_or_default();
+        let half_an_hour = Settings { mode: Mode::Full, until: Some(at("2026-12-25 10:30")) };
+        assert_eq!(half_an_hour.mode(at("2026-12-25 10:29")), Mode::Full);
+        assert_eq!(half_an_hour.mode(at("2026-12-25 10:30")), Mode::Smart);
+        assert_eq!(half_an_hour.mode_for_plans(at("2026-12-25 10:00")), Mode::Smart);
+        assert_eq!(Settings { mode: Mode::Full, until: None }.mode(at("2027-12-25 10:30")), Mode::Full);
+        assert_eq!(serde_json::from_str::<Settings>(r#"{"mode":"ask","until":null}"#).ok(), Some(Settings { mode: Mode::Ask, until: None }));
+    }
+}
