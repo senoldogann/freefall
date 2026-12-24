@@ -543,16 +543,9 @@ impl<'a> Agent<'a> {
         if !item.role.takes_text() {
             return refuse(format!("a {} takes no text", item.role.name()));
         }
-        let mut field = item.object;
-        if !item.is_focused {
-            self.act(item.object, Act::Press).await?;
-            self.settle(QUIET).await?;
-            // a search field often moves to another place when it is used
-            if let Some(focused) = self.now.items.iter().find(|item| item.is_focused && item.role.takes_text()) {
-                field = focused.object;
-            }
-        }
-        match self.phone.paste(field, text).await {
+        let (typing, field) = tokio::join!(self.phone.prepare_typing(), self.focus(item));
+        let (typing, field) = (typing?, field?);
+        match self.phone.paste(typing, field, text).await {
             Ok(()) => {}
             Err(PhoneError::NotTyped) => return refuse("the text did not arrive in the field"),
             Err(error) => return Err(error.into()),
@@ -561,6 +554,16 @@ impl<'a> Agent<'a> {
         self.written.push(text.to_owned());
         self.settle(QUIET_SCROLL).await?;
         Ok(())
+    }
+
+    /// Puts the cursor into a field and returns the field that has it: a search field often moves when it is used.
+    async fn focus(&mut self, item: &Item) -> Result<ObjectRef, Stop> {
+        if item.is_focused {
+            return Ok(item.object);
+        }
+        self.act(item.object, Act::Press).await?;
+        self.settle(QUIET).await?;
+        Ok(self.now.items.iter().find(|item| item.is_focused && item.role.takes_text()).map_or(item.object, |focused| focused.object))
     }
 
     async fn set(&mut self, item: &Item, value: &str) -> Result<(), Stop> {

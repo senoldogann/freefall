@@ -1,8 +1,9 @@
 //! The iPhone on the other end of the cable, through the developer services iOS itself offers to a paired Mac.
 
+use std::future::Future;
 use std::time::Duration;
 
-use idevice::core_device::hid::{ButtonState, IndigoHidClient, KeyboardUsage, UniversalHidServiceClient};
+use idevice::core_device::hid::{ButtonState, IndigoHidClient, KeyboardUsage, MainKeyboardService, UniversalHidServiceClient};
 use idevice::core_device::{AppServiceClient, CoreDeviceServiceClient, ImageFormat, ScreenCaptureServiceClient};
 use idevice::core_device_proxy::CoreDeviceProxy;
 use idevice::rsd::RsdHandshake;
@@ -99,6 +100,39 @@ pub async fn allow_wifi(udid: &str) -> Result<(), PhoneError> {
     lockdown.set_value("EnableWifiConnections", true.into(), Some("com.apple.mobile.wireless_lockdown")).await.map_err(from("settings service"))
 }
 
+/// What typing needs, opened ahead of time.
+pub struct Typing {
+    clipboard: Clipboard,
+    keyboard: UniversalHidServiceClient<Stream>,
+}
+
+/// A keyboard that exists only as long as this value, because iOS hides its own while another one is attached.
+struct Keyboard {
+    service: UniversalHidServiceClient<Stream>,
+    board: MainKeyboardService,
+}
+
+async fn plug_in(mut service: UniversalHidServiceClient<Stream>) -> Result<Keyboard, PhoneError> {
+    let board = service.create_main_keyboard().await.map_err(|error| PhoneError::Keyboard(error.to_string()))?;
+    tokio::time::sleep(KEYBOARD_ARRIVES).await;
+    Ok(Keyboard { service, board })
+}
+
+impl Keyboard {
+    async fn press(&mut self, combinations: &[&[u16]]) -> Result<(), PhoneError> {
+        let broken = |error: &dyn std::fmt::Display| PhoneError::Keyboard(error.to_string());
+        for combination in combinations {
+            let keys = combination.iter().map(|key| KeyboardUsage::new(*key)).collect::<Result<Vec<_>, _>>().map_err(|error| broken(&error))?;
+            // down one after another and up in reverse, as fingers do: Command counts only if it was there first
+            for held in (1..=keys.len()).chain((0..keys.len()).rev()) {
+                self.service.set_main_keyboard_usages(&mut self.board, keys[..held].iter().copied()).await.map_err(|error| broken(&error))?;
+                tokio::time::sleep(KEY_TIME).await;
+            }
+        }
+        Ok(())
+    }
+}
+
 pub struct Phone {
     udid: String,
     tunnel: AdapterHandle,
@@ -148,24 +182,49 @@ impl Phone {
         self.fingers.drag(x1, y1, x2, y2, steps, 8).await.map_err(from("touch service"))
     }
 
+    /// Opens what typing needs. It can go on while the field is being focused, which takes as long.
+    pub fn prepare_typing(&self) -> impl Future<Output = Result<Typing, PhoneError>> + use<> {
+        let (mut tunnel, mut services) = (self.tunnel.clone(), self.services.clone());
+        let (mut keys_tunnel, mut keys_services) = (self.tunnel.clone(), self.services.clone());
+        async move {
+            let clipboard = async {
+                let port = services.services.get_mut(clipboard::SERVICE).ok_or(PhoneError::Missing(clipboard::SERVICE))?.port;
+                let stream = tunnel.connect(port).await.map_err(|error| from("clipboard")(error.into()))?;
+                Clipboard::open(Box::new(stream)).await.map_err(from("clipboard"))
+            };
+            let keyboard = async { UniversalHidServiceClient::connect_rsd(&mut keys_tunnel, &mut keys_services).await.map_err(from("keyboard")) };
+            let (clipboard, keyboard) = tokio::try_join!(clipboard, keyboard)?;
+            Ok(Typing { clipboard, keyboard })
+        }
+    }
+
     /// Replaces the text of the focused `field` with `text`, in any language, by pasting it.
-    pub async fn paste(&mut self, field: ObjectRef, text: &str) -> Result<(), PhoneError> {
-        let port = self.services.services.get(clipboard::SERVICE).ok_or(PhoneError::Missing(clipboard::SERVICE))?.port;
-        let stream = self.tunnel.connect(port).await.map_err(|error| from("clipboard")(error.into()))?;
-        let mut clipboard = Clipboard::open(Box::new(stream)).await.map_err(from("clipboard"))?;
-        let kept = clipboard.read().await;
-        clipboard.write_text(text).await.map_err(from("clipboard"))?;
-        let before = ax::look_at(&self.eyes, field).await?.value;
-        let pasted = self.press_keys(&[&[key::COMMAND, key::A], &[key::COMMAND, key::V]]).await;
-        // the owner's own clipboard must not come back before the paste went through, or it would be pasted instead
-        let arrived = self.wait_for_text(field, &before, text).await;
-        match kept {
+    pub async fn paste(&mut self, typing: Typing, field: ObjectRef, text: &str) -> Result<(), PhoneError> {
+        let Typing { mut clipboard, keyboard } = typing;
+        // the clipboard is read and filled while iOS gets used to the new keyboard
+        let fill = async {
+            let kept = clipboard.read().await;
+            (clipboard.write_text(text).await.map_err(from("clipboard")), kept)
+        };
+        let ((filled, kept), keyboard) = tokio::join!(fill, plug_in(keyboard));
+        let typed = match (filled, keyboard) {
+            (Ok(()), Ok(keyboard)) => self.paste_with(keyboard, field, text).await,
+            (Err(error), _) | (_, Err(error)) => Err(error),
+        };
+        // whatever happened, the owner's clipboard goes back; one that iOS did not let us read cannot, so our text at
+        // least does not stay there
+        let restored = match kept {
             Some(contents) => clipboard.restore(contents).await,
             None => clipboard.write_text("").await,
-        }
-        .map_err(from("clipboard"))?;
-        pasted?;
-        if arrived? { Ok(()) } else { Err(PhoneError::NotTyped) }
+        };
+        typed.and(restored.map_err(from("clipboard")))
+    }
+
+    async fn paste_with(&self, mut keyboard: Keyboard, field: ObjectRef, text: &str) -> Result<(), PhoneError> {
+        let before = ax::look_at(&self.eyes, field).await?.value;
+        keyboard.press(&[&[key::COMMAND, key::A], &[key::COMMAND, key::V]]).await?;
+        // the owner's own clipboard must not come back before the paste went through, or it would be pasted instead
+        if self.wait_for_text(field, &before, text).await? { Ok(()) } else { Err(PhoneError::NotTyped) }
     }
 
     async fn wait_for_text(&self, field: ObjectRef, before: &str, text: &str) -> Result<bool, PhoneError> {
@@ -180,22 +239,10 @@ impl Phone {
         Ok(false)
     }
 
-    /// Presses key combinations on a keyboard that exists only for this moment, because iOS hides its own keyboard
-    /// as long as another one is attached.
+    /// Presses key combinations, for example Return.
     pub async fn press_keys(&mut self, combinations: &[&[u16]]) -> Result<(), PhoneError> {
-        let broken = |error: &dyn std::fmt::Display| PhoneError::Keyboard(error.to_string());
-        let mut hid = UniversalHidServiceClient::connect_rsd(&mut self.tunnel, &mut self.services).await.map_err(from("keyboard"))?;
-        let mut keyboard = hid.create_main_keyboard().await.map_err(|error| broken(&error))?;
-        tokio::time::sleep(KEYBOARD_ARRIVES).await;
-        for combination in combinations {
-            let keys = combination.iter().map(|key| KeyboardUsage::new(*key)).collect::<Result<Vec<_>, _>>().map_err(|error| broken(&error))?;
-            // down one after another and up in reverse, as fingers do: Command counts only if it was there first
-            for held in (1..=keys.len()).chain((0..keys.len()).rev()) {
-                hid.set_main_keyboard_usages(&mut keyboard, keys[..held].iter().copied()).await.map_err(|error| broken(&error))?;
-                tokio::time::sleep(KEY_TIME).await;
-            }
-        }
-        Ok(())
+        let service = UniversalHidServiceClient::connect_rsd(&mut self.tunnel, &mut self.services).await.map_err(from("keyboard"))?;
+        plug_in(service).await?.press(combinations).await
     }
 
     /// Brings an app to the front, at a link inside it if one is given. Returns its process.

@@ -85,7 +85,8 @@ async fn run(phone: &mut Phone, what: &str, rest: &str, opened: &mut Vec<i64>) -
                 while !ax::look_at(phone.eyes(), target.object).await?.is_focused && ms(start) < 2000.0 {}
             }
             let focused = ms(start);
-            phone.paste(target.object, text).await?;
+            let typing = phone.prepare_typing().await?;
+            phone.paste(typing, target.object, text).await?;
             format!("focused in {focused:.0} ms, typed in {:.0} ms, field reads {:?}", ms(start) - focused, ax::look_at(phone.eyes(), target.object).await?.value)
         }
         "sleep" => {
@@ -144,6 +145,11 @@ async fn run(phone: &mut Phone, what: &str, rest: &str, opened: &mut Vec<i64>) -
                 println!("   pid {} front {front:.0} ms, walk {:.0} ms, {elements:?} at {:?}", root.pid, ms(start) - front, now());
             }
             "ok".into()
+        }
+        // lets this Mac reach the phone without a cable
+        "wifi" => {
+            freefall::phone::allow_wifi(rest).await?;
+            "allowed".into()
         }
         // the page as the model reads it
         "show" => freefall::core::screen::render(&freefall::agent::read(phone).await?),
