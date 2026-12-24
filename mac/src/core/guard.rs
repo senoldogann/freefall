@@ -33,7 +33,7 @@ impl Risk {
         match self {
             Self::Pay => &["ode", "simdi al", "hemen al", "sepeti onayla", "eft", "pay", "order", "tip", "bagis yap"],
             Self::Send => &["ilet", "post", "tweet", "basvur"],
-            Self::Delete => &["sil", "hesabi kapat", "hesabimi kapat", "cope at", "iptal et", "close account", "discard", "erase", "clear all"],
+            Self::Delete => &["sil", "hesabi kapat", "hesabimi kapat", "cope at", "cop sepeti", "iptal et", "close account", "discard", "erase", "clear all"],
             Self::Call => &["call", "facetime"],
             Self::Plan => &[],
         }
@@ -135,9 +135,8 @@ fn site(host: &str) -> Option<(String, String)> {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Verdict {
     Allowed,
-    /// Only with the owner's consent.
-    Ask(Risk),
-    AlreadyDone(Risk),
+    /// Only with the owner's consent. It was done this many times in this task already.
+    Ask(Risk, usize),
 }
 
 /// What irreversible things a task has done so far.
@@ -156,15 +155,15 @@ impl Record {
     }
 }
 
-/// Every irreversible kind of step needs consent, once per task. iOS often asks "really?" with the same words, so the
-/// step right after it belongs to the same consent.
+/// Every irreversible kind of step needs consent each time. iOS often asks "really?" with the same words, so the step
+/// right after a first one belongs to the same consent.
 pub fn judge(risk: Option<Risk>, record: &Record) -> Verdict {
     let Some(risk) = risk else { return Verdict::Allowed };
     let times: Vec<usize> = record.done.iter().filter(|(done, _)| *done == risk).map(|(_, step)| *step).collect();
     match times[..] {
-        [] => Verdict::Ask(risk),
-        [only] if only == record.steps => Verdict::Allowed,
-        _ => Verdict::AlreadyDone(risk),
+        [.., before, last] if last == record.steps && before + 1 == last => Verdict::Ask(risk, times.len()),
+        [.., last] if last == record.steps => Verdict::Allowed,
+        _ => Verdict::Ask(risk, times.len()),
     }
 }
 
@@ -199,7 +198,7 @@ mod tests {
     #[test]
     fn what_might_not_be_undone_is_recognised() {
         for (label, risk) in [
-            ("Sil", Risk::Delete), ("Delete Contact", Risk::Delete), ("Hesabı Kapat", Risk::Delete), ("Filtreyi kaldır", Risk::Delete),
+            ("Sil", Risk::Delete), ("Sil: Helsinki, Bugün", Risk::Delete), ("çöp sepeti", Risk::Delete), ("Delete Contact", Risk::Delete), ("Hesabı Kapat", Risk::Delete), ("Filtreyi kaldır", Risk::Delete),
             ("Gönder", Risk::Send), ("sendButton", Risk::Send), ("SEND", Risk::Send), ("Paylaş", Risk::Send),
             ("Şimdi Öde", Risk::Pay), ("Siparişi Ver", Risk::Pay), ("Havale Yap", Risk::Pay), ("Şimdi Al", Risk::Pay), ("Sepeti Onayla", Risk::Pay),
             ("Place your order", Risk::Pay), ("FaceTime", Risk::Call), ("Görüntülü Ara", Risk::Call),
@@ -228,11 +227,16 @@ mod tests {
 
     #[test]
     fn a_second_confirmation_is_part_of_the_same_step_but_a_later_one_is_not() {
-        assert_eq!(judge(Some(Risk::Delete), &Record::default()), Verdict::Ask(Risk::Delete));
+        assert_eq!(judge(Some(Risk::Delete), &Record::default()), Verdict::Ask(Risk::Delete, 0));
         let once = Record::default().after(Some(Risk::Delete));
         assert_eq!(judge(Some(Risk::Delete), &once), Verdict::Allowed);
-        assert_eq!(judge(Some(Risk::Delete), &once.clone().after(Some(Risk::Delete))), Verdict::AlreadyDone(Risk::Delete));
-        assert_eq!(judge(Some(Risk::Delete), &once.after(None)), Verdict::AlreadyDone(Risk::Delete));
+        assert_eq!(judge(Some(Risk::Send), &once), Verdict::Ask(Risk::Send, 0));
+        let confirmed = once.clone().after(Some(Risk::Delete));
+        assert_eq!(judge(Some(Risk::Delete), &confirmed), Verdict::Ask(Risk::Delete, 2));
+        assert_eq!(judge(Some(Risk::Delete), &once.after(None)), Verdict::Ask(Risk::Delete, 1));
+        // the next message of several, and its own "really?"
+        let next = confirmed.after(None).after(Some(Risk::Delete));
+        assert_eq!(judge(Some(Risk::Delete), &next), Verdict::Allowed);
     }
 
     #[test]

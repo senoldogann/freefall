@@ -85,6 +85,25 @@ impl When {
     }
 }
 
+const TURKISH_DAYS: [&str; 7] = ["Pzt", "Sal", "Çar", "Per", "Cum", "Cmt", "Paz"];
+const TURKISH_MONTHS: [&str; 12] = ["Ocak", "Şubat", "Mart", "Nisan", "Mayıs", "Haziran", "Temmuz", "Ağustos", "Eylül", "Ekim", "Kasım", "Aralık"];
+
+/// The same for the owner.
+pub fn in_turkish(when: &When) -> String {
+    match when {
+        When::Once { at } => format!("{} {} {}", at.day(), TURKISH_MONTHS[at.month() as usize - 1], at.strftime("%H:%M")),
+        When::Weekly { days, at } => {
+            let days = match days[..] {
+                [1, 2, 3, 4, 5, 6, 7] => "Her gün".to_owned(),
+                [1, 2, 3, 4, 5] => "Hafta içi".to_owned(),
+                [6, 7] => "Hafta sonu".to_owned(),
+                _ => days.iter().filter_map(|day| TURKISH_DAYS.get(*day as usize - 1).copied()).collect::<Vec<_>>().join(", "),
+            };
+            format!("{days} {}", at.strftime("%H:%M"))
+        }
+    }
+}
+
 /// Late work is still worth doing for this long, for example after the Mac slept.
 const LATEST: i64 = 30;
 
@@ -119,6 +138,9 @@ mod tests {
         for text in ["2026-12-25 08:00", "daily 08:00", "weekdays 07:30", "weekends 10:00", "mon wed fri 18:30"] {
             assert_eq!(parse(text).map(|when| when.describe()).as_deref(), Some(text));
         }
+        let turkish = |text: &str| parse(text).map(|when| in_turkish(&when)).unwrap_or_default();
+        assert_eq!(turkish("2026-12-25 08:00"), "25 Aralık 08:00");
+        assert_eq!(turkish("mon wed fri 18:30"), "Pzt, Çar, Cum 18:30");
         for text in ["tomorrow 08:00", "daily", "08:00", "daily 25:00", "someday 08:00"] {
             assert_eq!(parse(text), None, "{text}");
         }

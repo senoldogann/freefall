@@ -23,13 +23,14 @@ final class Assistant {
     /// Steps taken for the request at hand.
     private(set) var steps = 0
     private(set) var isMacThere = false
+    private(set) var plans: [Plan] = []
     /// A Mac that wants to take the place of the one this phone knows.
     private(set) var newcomer: Key?
     private(set) var past: [Turn] = []
 
     @ObservationIgnored fileprivate let link = Link()
     @ObservationIgnored private let ear = Ear()
-    @ObservationIgnored private let mouth = Mouth()
+    @ObservationIgnored fileprivate let mouth = Mouth()
     @ObservationIgnored fileprivate let island = Island()
     @ObservationIgnored fileprivate var hearing: Task<Void, Never>?
 
@@ -69,6 +70,10 @@ final class Assistant {
             throw error
         }
     }
+
+    var isPaired: Bool { link.isPaired }
+
+    func cancel(_ plan: Plan) { link.send(.unplan(plan.id)) }
 
     func ask(_ request: String) {
         let request = request.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -123,7 +128,7 @@ final class Assistant {
                     heard = text
                     lastNews = clock.now
                     link.send(.hearing(text))
-                    island.show(.listening, text)
+                    island.show(.listening, text, altitude: altitude)
                 }
             } catch {
                 status = "Seni duyamadım."
@@ -154,6 +159,7 @@ final class Assistant {
         let text = message.text ?? ""
         switch message.type {
         case .hello, .ready: break
+        case .plans: plans = message.plans ?? []
         case .working:
             guard phase == .working else { return }
             steps += 1
@@ -198,7 +204,7 @@ final class Assistant {
     fileprivate func show(_ phase: Phase, _ text: String) {
         self.phase = phase
         status = text
-        if phase != .idle, let problem = island.show(phase, text) { link.send(.note("no island: \(problem)")) }
+        if phase != .idle, let problem = island.show(phase, text, altitude: altitude) { link.send(.note("no island: \(problem)")) }
     }
 
     private static var place: String {
@@ -215,6 +221,29 @@ final class Assistant {
 
 #if DEBUG
 extension Assistant {
+    /// Shows a result of nothing.
+    func rehearseResult(for key: Key) {
+        guard link.isPaired(with: key), !phase.isBusy else { return }
+        heard = "Yarın hava nasıl olacak?"
+        show(.landed, "Yarın Oulu'da kar var, en yüksek 2 derece, en düşük -1.")
+    }
+
+    /// Shows a question that nobody asked, to see what it looks like.
+    func rehearse(question: String, for key: Key) {
+        guard link.isPaired(with: key), !phase.isBusy else { return }
+        heard = "Ali'ye geliyorum yaz"
+        hearing = Task {
+            // a Live Activity can only begin once the app is really in front
+            try? await Task.sleep(for: .seconds(1))
+            show(.working, "WhatsApp açılıyor")
+            mouth.holdBreath()
+            try? await Task.sleep(for: .seconds(4))
+            show(.asking, question)
+            try? await Task.sleep(for: .seconds(25))
+            stop()
+        }
+    }
+
     /// Hears a sentence that nobody says, word by word at the speed of speech. For tests, and only for our own Mac.
     func rehearse(_ sentence: String, for key: Key) {
         guard link.isPaired(with: key), !phase.isBusy else { return }
@@ -226,7 +255,7 @@ extension Assistant {
                 try? await Task.sleep(for: .milliseconds(220))
                 heard += heard.isEmpty ? word : " " + word
                 link.send(.hearing(heard))
-                island.show(.listening, heard)
+                island.show(.listening, heard, altitude: altitude)
             }
             try? await Task.sleep(for: Self.pause + .milliseconds(150))
             await handOver()

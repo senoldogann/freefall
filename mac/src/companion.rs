@@ -29,6 +29,8 @@ pub enum FromApp {
     /// The owner's answer to `ToApp::Ask`.
     Consent { is_given: bool },
     Stop,
+    /// Forgets a plan.
+    Unplan { id: u32 },
     /// How the app itself is doing.
     Note { text: String },
 }
@@ -46,6 +48,15 @@ pub enum ToApp {
     Failed { text: String },
     /// What came of something planned, which the app did not ask for itself.
     Report { request: String, text: String, has_worked: bool },
+    /// Everything that is planned, whenever that changes.
+    Plans { plans: Vec<PlanLine> },
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct PlanLine {
+    pub id: u32,
+    pub when: String,
+    pub task: String,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

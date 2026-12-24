@@ -157,7 +157,13 @@ impl<'a> Agent<'a> {
         let is_asked = asked_early.is_some();
         let now = match asked_early {
             Some(screen) => screen,
-            None => read(phone).await?,
+            None => match read(phone).await {
+                Err(AxError::Closed | AxError::Timeout(_)) => {
+                    phone.reopen_eyes().await?;
+                    read(phone).await?
+                }
+                screen => screen?,
+            },
         };
         let mut agent =
             Self { phone, catalog, task, record: Record::default(), now, is_unseen: false, is_just_opened: false, unmoved: None, written: Vec::new(), trail: Vec::new(), notify };
@@ -292,7 +298,7 @@ impl<'a> Agent<'a> {
                 if when.next(now()).is_none() {
                     return refuse(format!("that time is over, it is {} now", now().strftime("%Y-%m-%d %H:%M")));
                 }
-                self.ask_consent(Risk::Plan, &format!("{}: {task}", when.describe())).await?;
+                self.ask_consent(Risk::Plan, 0, &format!("{}: {task}", when.describe())).await?;
                 self.task.plans.add(when, &task, self.task.words, now())?;
             }
             Action::Unschedule(id) => {
@@ -363,6 +369,10 @@ impl<'a> Agent<'a> {
         let start = Instant::now();
         loop {
             match screen::find_to_press(name, &self.now) {
+                // "Sil" is not "Sil: Helsinki": what cannot be undone is pressed only under its own name
+                Found::One(item) if !screen::is_named(item, name) && guard::risk_of_control(&item.label, &self.now).is_some() => {
+                    return refuse(format!("there is no \"{name}\", only \"{}\"; use its number or its full name if you mean that", item.label));
+                }
                 Found::One(item) => return Ok(Some(item.clone())),
                 Found::Several(items) => {
                     let names: Vec<String> = items.iter().take(6).map(|item| format!("\"{}\"", item.label)).collect();
@@ -525,14 +535,13 @@ impl<'a> Agent<'a> {
     async fn consent(&mut self, risk: Option<Risk>, control: &str) -> Result<(), Stop> {
         match guard::judge(risk, &self.record) {
             Verdict::Allowed => Ok(()),
-            Verdict::Ask(risk) => self.ask_consent(risk, control).await,
-            Verdict::AlreadyDone(risk) => refuse(format!("refused by the phone: {} was already done once in this task. Do not try again", risk.name())),
+            Verdict::Ask(risk, times) => self.ask_consent(risk, times, control).await,
         }
     }
 
-    async fn ask_consent(&mut self, risk: Risk, control: &str) -> Result<(), Stop> {
+    async fn ask_consent(&mut self, risk: Risk, times: usize, control: &str) -> Result<(), Stop> {
         let page = self.now.items.iter().find(|item| item.role == Role::Title).map(|item| item.label.clone()).unwrap_or_default();
-        let question = Question { risk, owner: self.task.words, app: &self.now.app, page: &page, control, written: &self.written, trail: &self.trail };
+        let question = Question { risk, times, owner: self.task.words, app: &self.now.app, page: &page, control, written: &self.written, trail: &self.trail };
         if self.task.consent.is_given(&question).await? {
             return Ok(());
         }

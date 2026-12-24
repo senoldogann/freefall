@@ -274,6 +274,11 @@ pub fn find_to_read<'a>(name: &str, screen: &'a Screen) -> Found<'a> {
     best(screen, |item| fit(name, item) * 2 + i32::from(fit(name, item) > 0 && !item.value.is_empty()))
 }
 
+/// Whether a name says exactly what stands on an item, and not only something like it.
+pub fn is_named(item: &Item, name: &str) -> bool {
+    fit(name, item) >= EXACT
+}
+
 const EXACT: i32 = 5;
 
 /// How well a name fits an item: 0 is not at all.
@@ -394,6 +399,13 @@ pub(crate) mod tests {
         assert_eq!(label("klavyeler"), "button Klavyeler");
         assert_eq!(label("Klavye"), "button Klavye Kısayolları");
         assert_eq!(label("Bluetooth"), "None");
+    }
+
+    #[test]
+    fn something_like_the_name_is_not_the_name() {
+        let screen = page(&[(9, 1, "Sil: Helsinki, Bugün", ""), (9, 1, "çöp sepeti", "")]);
+        assert!(matches!(find_to_press("Sil", &screen), Found::One(item) if !is_named(item, "Sil")));
+        assert!(matches!(find_to_press("Çöp Sepeti", &screen), Found::One(item) if is_named(item, "Çöp Sepeti")));
     }
 
     #[test]

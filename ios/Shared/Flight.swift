@@ -7,6 +7,8 @@ struct FlightAttributes: ActivityAttributes {
         var phase: Phase
         /// What was heard, what is being done or what came out, depending on the phase.
         var text: String
+        /// 1 is the top of the jump, 0 the ground.
+        var altitude: Double
     }
 }
 
@@ -26,7 +28,7 @@ enum Phase: String, Codable, Hashable, Sendable {
 
     var symbol: String {
         switch self {
-        case .idle: "arrow.down"
+        case .idle: "mic.fill"
         case .listening: "waveform"
         case .working: "arrow.down"
         case .asking: "questionmark"

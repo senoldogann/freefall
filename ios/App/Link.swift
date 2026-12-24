@@ -9,11 +9,12 @@ enum ToMac: Encodable {
     case task(String)
     case consent(Bool)
     case stop
+    case unplan(Int)
     /// Something for whoever looks after Freefall, never what the owner said.
     case note(String)
 
     private enum Key: String, CodingKey {
-        case type, text, nonce, proof
+        case type, text, nonce, proof, id
         case isPaired = "is_paired"
         case isGiven = "is_given"
     }
@@ -36,6 +37,9 @@ enum ToMac: Encodable {
             try fields.encode("consent", forKey: .type)
             try fields.encode(isGiven, forKey: .isGiven)
         case .stop: try fields.encode("stop", forKey: .type)
+        case let .unplan(id):
+            try fields.encode("unplan", forKey: .type)
+            try fields.encode(id, forKey: .id)
         case let .hearing(text): try write("hearing", text)
         case let .task(text): try write("task", text)
         case let .note(text): try write("note", text)
@@ -43,8 +47,15 @@ enum ToMac: Encodable {
     }
 }
 
+/// Work for later, as the Mac keeps it.
+struct Plan: Decodable, Identifiable, Equatable {
+    let id: Int
+    let when: String
+    let task: String
+}
+
 struct FromMac: Decodable {
-    enum Kind: String, Decodable { case hello, ready, working, ask, done, answer, failed, report }
+    enum Kind: String, Decodable { case hello, ready, working, ask, done, answer, failed, report, plans }
     let type: Kind
     let text: String?
     let nonce: String?
@@ -52,9 +63,10 @@ struct FromMac: Decodable {
     /// What a report is about: something that was planned.
     let request: String?
     let hasWorked: Bool?
+    let plans: [Plan]?
 
     private enum CodingKeys: String, CodingKey {
-        case type, text, nonce, proof, request
+        case type, text, nonce, proof, request, plans
         case hasWorked = "has_worked"
     }
 }

@@ -9,8 +9,8 @@ final class Island {
 
     /// Returns why it cannot be seen, if it cannot.
     @discardableResult
-    func show(_ phase: Phase, _ text: String) -> String? {
-        let content = ActivityContent(state: FlightAttributes.ContentState(phase: phase, text: text), staleDate: nil)
+    func show(_ phase: Phase, _ text: String, altitude: Double) -> String? {
+        let content = ActivityContent(state: FlightAttributes.ContentState(phase: phase, text: text, altitude: altitude), staleDate: nil)
         if let current {
             // a question has to be seen, whatever is on the screen
             let alert = phase == .asking ? AlertConfiguration(title: "Freefall soruyor", body: "\(text)", sound: .default) : nil

@@ -3,12 +3,18 @@ import SwiftUI
 @main
 struct FreefallApp: App {
     @Environment(\.scenePhase) private var scenePhase
+    #if DEBUG
+    @State private var rehearsedColors: ColorScheme?
+    #endif
 
     init() { Assistant.shared.wake() }
 
     var body: some Scene {
         WindowGroup {
             HomeView(assistant: .shared)
+                #if DEBUG
+                .preferredColorScheme(rehearsedColors)
+                #endif
                 .task { await Assistant.shared.prepare() }
                 .onOpenURL(perform: open)
         }
@@ -25,7 +31,10 @@ struct FreefallApp: App {
         #if DEBUG
         case "rehearse":
             guard let key = field("key", of: link).flatMap(Key.init(hex:)), let words = field("words", of: link) else { return }
-            Assistant.shared.rehearse(words, for: key)
+            guard Key.load() == key else { return }
+            if words == "result" { return Assistant.shared.rehearseResult(for: key) }
+            if ["light", "dark"].contains(words) { rehearsedColors = words == "light" ? .light : .dark; return }
+            if words.hasSuffix("mi?") { Assistant.shared.rehearse(question: words, for: key) } else { Assistant.shared.rehearse(words, for: key) }
         #endif
         default: break
         }

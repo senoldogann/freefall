@@ -12,7 +12,10 @@ final class Mouth: NSObject, AVSpeechSynthesizerDelegate {
         synthesizer.delegate = self
     }
 
+    static let isLoudKey = "isLoud"
+
     func say(_ text: String) async {
+        guard UserDefaults.standard.object(forKey: Self.isLoudKey) as? Bool ?? true else { return }
         let utterance = AVSpeechUtterance(string: text)
         utterance.voice = Self.voice
         await withCheckedContinuation { continuation in

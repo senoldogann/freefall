@@ -2,34 +2,50 @@ import SwiftUI
 
 struct HomeView: View {
     let assistant: Assistant
+    @State private var isShowingSettings = false
 
     var body: some View {
-        VStack(spacing: 0) {
-            ConnectionLine(isMacThere: assistant.isMacThere)
+        NavigationStack {
             ScrollView {
-                VStack(spacing: 28) {
+                VStack(spacing: 26) {
                     TalkButton(assistant: assistant)
                     Words(phase: assistant.phase, heard: assistant.heard, status: assistant.status)
-                    if !assistant.phase.isBusy { Past(turns: assistant.past, ask: assistant.ask) }
+                    if !assistant.phase.isBusy {
+                        Past(turns: assistant.past, ask: assistant.ask)
+                            .transition(.opacity.combined(with: .offset(y: 24)))
+                    }
                 }
                 .padding(.horizontal, 20)
-                .padding(.top, 12)
-                .padding(.bottom, 24)
-                .animation(.snappy, value: assistant.phase)
+                .padding(.vertical, 16)
+                .animation(.smooth, value: assistant.phase)
             }
             .scrollBounceBehavior(.basedOnSize)
-            if assistant.phase == .asking {
-                YesOrNo(answer: assistant.answer)
-            } else {
-                Composer(phase: assistant.phase, ask: assistant.ask, stop: assistant.stop)
+            .scrollIndicators(.hidden)
+            .mask { Fade().ignoresSafeArea(edges: .top) }
+            .background { Sky(altitude: assistant.altitude, isMoving: assistant.phase.isBusy) }
+            .safeAreaBar(edge: .bottom) { ControlBar(assistant: assistant) }
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Text("Freefall")
+                        .font(.headline)
+                        .fontWidth(.expanded)
+                        .fixedSize()
+                }
+                .sharedBackgroundVisibility(.hidden)
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button(assistant.isMacThere ? "Mac bağlı" : "Mac bekleniyor", systemImage: assistant.isMacThere ? "laptopcomputer" : "laptopcomputer.slash") {
+                        isShowingSettings = true
+                    }
+                }
             }
-        }
-        .background(Color(.ground))
-        .alert("Yeni bir Mac", isPresented: .constant(assistant.newcomer != nil)) {
-            Button("İzin ver") { assistant.decide(onNewcomer: true) }
-            Button("Reddet", role: .cancel) { assistant.decide(onNewcomer: false) }
-        } message: {
-            Text("Başka bir Mac bu iPhone'u yönetmek istiyor. Bunu sen başlatmadıysan reddet.")
+            .toolbarTitleDisplayMode(.inline)
+            .sheet(isPresented: $isShowingSettings) { SettingsView(assistant: assistant) }
+            .alert("Yeni bir Mac", isPresented: .constant(assistant.newcomer != nil)) {
+                Button("İzin ver") { assistant.decide(onNewcomer: true) }
+                Button("Reddet", role: .cancel) { assistant.decide(onNewcomer: false) }
+            } message: {
+                Text("Başka bir Mac bu iPhone'u yönetmek istiyor. Bunu sen başlatmadıysan reddet.")
+            }
         }
         .sensoryFeedback(trigger: assistant.phase) { _, phase in
             switch phase {
@@ -43,21 +59,13 @@ struct HomeView: View {
     }
 }
 
-private struct ConnectionLine: View {
-    let isMacThere: Bool
-
+/// Lets the list vanish before it reaches the glass below it, where two texts would lie on top of each other.
+private struct Fade: View {
     var body: some View {
-        HStack {
-            Text("Freefall")
-                .font(.headline)
-                .fontWidth(.expanded)
-            Spacer()
-            Label(isMacThere ? "Mac bağlı" : "Mac bekleniyor", systemImage: isMacThere ? "laptopcomputer" : "laptopcomputer.slash")
-                .font(.subheadline)
-                .foregroundStyle(isMacThere ? .primary : .secondary)
+        VStack(spacing: 0) {
+            Color.black
+            LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom).frame(height: 56)
         }
-        .padding(.horizontal, 20)
-        .padding(.vertical, 12)
     }
 }
 
@@ -70,8 +78,8 @@ private struct TalkButton: View {
         Button {
             Task { await talk() }
         } label: {
-            Altimeter(phase: assistant.phase, steps: assistant.steps, level: { assistant.level })
-                .frame(maxWidth: 300)
+            Dial(assistant: assistant)
+                .frame(maxWidth: 290)
         }
         .buttonStyle(.plain)
         .accessibilityLabel(assistant.phase == .listening ? "Dinlemeyi bitir" : "Konuş")
@@ -85,12 +93,39 @@ private struct TalkButton: View {
         do {
             try await assistant.listen()
         } catch Ear.Failure.notAllowed {
-            problem = "Mikrofona izin vermen gerekiyor: Ayarlar, Freefall, Mikrofon."
+            problem = "Mikrofona izin vermen gerekiyor: Ayarlar, Uygulamalar, Freefall, Mikrofon."
         } catch Ear.Failure.noTurkish {
             problem = "Bu iPhone'da Türkçe dikte bulunamadı."
         } catch {
             problem = "Mikrofon şu an başka bir uygulamada olabilir."
         }
+    }
+}
+
+/// A glass instrument in front of the sky. Only this part is drawn again while the voice moves the needle.
+private struct Dial: View {
+    let assistant: Assistant
+
+    var body: some View {
+        TimelineView(.animation(minimumInterval: 1 / 30, paused: assistant.phase != .listening)) { _ in
+            AltimeterFace(altitude: needle, isDetailed: true)
+                .animation(assistant.phase == .listening ? .linear(duration: 0.09) : .spring(duration: 0.7, bounce: 0.25), value: needle)
+        }
+        .padding(10)
+        .overlay(alignment: .center) {
+            Image(systemName: assistant.phase.symbol)
+                .font(.title3.weight(.bold))
+                .foregroundStyle(.primary)
+                .contentTransition(.symbolEffect(.replace))
+                .symbolEffect(.variableColor.iterative, isActive: assistant.phase == .listening)
+                .offset(y: 50)
+        }
+        .contentShape(.circle)
+        .glassEffect(.regular.interactive(), in: .circle)
+    }
+
+    private var needle: Double {
+        assistant.phase == .listening ? 0.04 + Double(assistant.level) * 0.86 : assistant.altitude
     }
 }
 
@@ -100,16 +135,13 @@ private struct Words: View {
     let status: String
 
     var body: some View {
-        VStack(spacing: 10) {
+        VStack(spacing: 8) {
             switch phase {
             case .idle:
-                Text("Dokun ve söyle")
-                    .font(.title2.weight(.semibold))
-                if !status.isEmpty { Text(status).foregroundStyle(.secondary) }
+                Text("Dokun ve söyle").font(.title2.weight(.semibold))
+                Text(status.isEmpty ? "Ya da telefonun arkasına iki kez vur" : status).foregroundStyle(.secondary)
             case .listening:
-                Text(heard.isEmpty ? "Dinliyorum" : heard)
-                    .font(.title2.weight(.semibold))
-                    .foregroundStyle(heard.isEmpty ? .secondary : .primary)
+                Text(heard.isEmpty ? "Dinliyorum" : heard).font(.title2.weight(.semibold))
             case .working:
                 Text(heard).font(.title2.weight(.semibold))
                 Text(status == heard ? "Başlıyorum" : status).foregroundStyle(.secondary)
@@ -121,7 +153,7 @@ private struct Words: View {
             }
         }
         .multilineTextAlignment(.center)
-        .frame(maxWidth: .infinity, minHeight: 72, alignment: .top)
+        .frame(maxWidth: .infinity, minHeight: 76, alignment: .top)
         .contentTransition(.opacity)
         .accessibilityElement(children: .combine)
     }
@@ -131,20 +163,20 @@ private struct Past: View {
     let turns: [Turn]
     let ask: (String) -> Void
 
-    private static let ideas = ["Karanlık modu aç", "Yarın sabah 7'ye alarm kur", "Pil sağlığım yüzde kaç?"]
+    private static let ideas = ["Karanlık modu aç", "Yarın sabah 7'ye alarm kur", "Her sabah 8'de hava durumunu söyle"]
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             Text(turns.isEmpty ? "Şunları deneyebilirsin" : "Son yapılanlar")
                 .font(.subheadline.weight(.semibold))
                 .foregroundStyle(.secondary)
-                .padding(.bottom, 6)
+                .padding(.bottom, 4)
             if turns.isEmpty {
                 ForEach(Self.ideas, id: \.self) { idea in
                     PastRow(request: idea, result: nil, hasWorked: true) { ask(idea) }
                 }
             } else {
-                ForEach(turns.prefix(8)) { turn in
+                ForEach(turns.prefix(6)) { turn in
                     PastRow(request: turn.request, result: turn.result, hasWorked: turn.hasWorked) { ask(turn.request) }
                 }
             }
@@ -162,11 +194,12 @@ private struct PastRow: View {
         Button(action: again) {
             HStack(alignment: .firstTextBaseline, spacing: 12) {
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(request).foregroundStyle(.primary)
+                    Text(request)
                     if let result {
-                        Text(result)
+                        Label(result, systemImage: hasWorked ? "checkmark" : "exclamationmark.triangle")
+                            .labelStyle(.titleAndIcon)
                             .font(.subheadline)
-                            .foregroundStyle(hasWorked ? AnyShapeStyle(.secondary) : AnyShapeStyle(Color(.signalText)))
+                            .foregroundStyle(.secondary)
                             .lineLimit(2)
                     }
                 }
@@ -185,66 +218,74 @@ private struct PastRow: View {
     }
 }
 
-/// For steps that cannot be undone.
-private struct YesOrNo: View {
-    let answer: (Bool) -> Void
-
-    var body: some View {
-        HStack(spacing: 12) {
-            Button("Hayır") { answer(false) }
-                .frame(maxWidth: .infinity, minHeight: 54)
-                .background(Color(.field), in: .rect(cornerRadius: 14))
-            Button("Evet") { answer(true) }
-                .frame(maxWidth: .infinity, minHeight: 54)
-                .foregroundStyle(.white)
-                .background(Color(.signalDeep), in: .rect(cornerRadius: 14))
-        }
-        .font(.headline)
-        .buttonStyle(.plain)
-        .padding(.horizontal, 20)
-        .padding(.vertical, 12)
-    }
-}
-
-private struct Composer: View {
-    let phase: Phase
-    let ask: (String) -> Void
-    let stop: () -> Void
+/// Everything one can do right now, in glass that flows from one shape into the next.
+private struct ControlBar: View {
+    let assistant: Assistant
+    @Namespace private var glass
     @State private var text = ""
 
+    private static let height: CGFloat = 54
+    private static let shape = RoundedRectangle(cornerRadius: 20, style: .continuous)
+
     var body: some View {
-        HStack(spacing: 10) {
-            if phase.isBusy {
-                Button("Durdur", systemImage: "stop.fill", action: stop)
-                    .font(.headline)
-                    .frame(maxWidth: .infinity, minHeight: 50)
-                    .foregroundStyle(.white)
-                    .background(Color(.signalDeep), in: .rect(cornerRadius: 14))
-            } else {
-                TextField("Yazarak söyle", text: $text)
-                    .submitLabel(.send)
-                    .onSubmit(send)
-                    .padding(.horizontal, 16)
-                    .frame(minHeight: 50)
-                    .background(Color(.field), in: .rect(cornerRadius: 14))
-                Button("Gönder", systemImage: "arrow.up", action: send)
-                    .labelStyle(.iconOnly)
-                    .font(.headline)
-                    .frame(width: 50, height: 50)
-                    .foregroundStyle(.white)
-                    .background(Color(.signalDeep), in: .rect(cornerRadius: 14))
-                    .opacity(text.isEmpty ? 0.45 : 1)
-                    .disabled(text.isEmpty)
+        GlassEffectContainer(spacing: 10) {
+            HStack(spacing: 10) {
+                switch assistant.phase {
+                case .asking:
+                    wide("Hayır", nil, .regular) { assistant.answer(false) }
+                        .glassEffectID("first", in: glass)
+                    wide("Evet", nil, .regular.tint(Color(.signalDeep))) { assistant.answer(true) }
+                        .foregroundStyle(.white)
+                        .glassEffectID("second", in: glass)
+                case .listening, .working:
+                    wide("Durdur", "stop.fill", .regular, action: assistant.stop)
+                        .glassEffectID("first", in: glass)
+                case .idle, .landed, .failed:
+                    TextField("Yazarak söyle", text: $text, prompt: Text("Yazarak söyle").foregroundStyle(Color.primary.opacity(0.7)))
+                        .submitLabel(.send)
+                        .onSubmit(send)
+                        .padding(.horizontal, 18)
+                        .frame(minHeight: Self.height)
+                        .glassEffect(.regular.tint(Color(.ground).opacity(0.35)).interactive(), in: Self.shape)
+                        .glassEffectID("first", in: glass)
+                    if !text.isEmpty {
+                        Button("Gönder", systemImage: "arrow.up", action: send)
+                            .labelStyle(.iconOnly)
+                            .font(.headline)
+                            .foregroundStyle(.white)
+                            .frame(width: Self.height, height: Self.height)
+                            .contentShape(.rect)
+                            .glassEffect(.regular.tint(Color(.signalDeep)).interactive(), in: Self.shape)
+                            .glassEffectID("second", in: glass)
+                            .buttonStyle(.plain)
+                    }
+                }
             }
         }
+        .animation(.smooth(duration: 0.35), value: assistant.phase)
+        .animation(.smooth(duration: 0.25), value: text.isEmpty)
         .padding(.horizontal, 20)
-        .padding(.vertical, 12)
+        .padding(.vertical, 10)
+    }
+
+    private func wide(_ title: LocalizedStringKey, _ symbol: String?, _ kind: Glass, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 8) {
+                if let symbol { Image(systemName: symbol) }
+                Text(title)
+            }
+            .font(.headline)
+            .frame(maxWidth: .infinity, minHeight: Self.height)
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .glassEffect(kind.interactive(), in: Self.shape)
     }
 
     private func send() {
-        ask(text)
+        assistant.ask(text)
         text = ""
     }
 }
 
-#Preview("Boş") { HomeView(assistant: .shared) }
+#Preview { HomeView(assistant: .shared) }

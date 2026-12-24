@@ -8,7 +8,7 @@ use tokio::sync::{mpsc, oneshot, watch};
 
 use crate::agent::{self, Agent, AgentError, Event, Outcome, Task};
 use crate::brain::{Brain, BrainError};
-use crate::companion::{self, Companion, FromApp, Missing, ToApp};
+use crate::companion::{self, Companion, FromApp, Missing, PlanLine, ToApp};
 use crate::consent::{self, Consent};
 use crate::core::catalog::Catalog;
 use crate::core::guard::Limits;
@@ -173,6 +173,10 @@ impl Service {
                 }
                 Some(Some(FromApp::Hello { .. } | FromApp::Proof { .. } | FromApp::Consent { .. } | FromApp::Stop)) => {}
                 Some(Some(FromApp::Note { text })) => println!("app: {text}"),
+                Some(Some(FromApp::Unplan { id })) => {
+                    self.plans.remove(id)?;
+                    self.show_plans(app.as_ref());
+                }
                 // the app somebody talks about can open before the sentence is over
                 Some(Some(FromApp::Hearing { text })) => {
                     hearing = Some((text.clone(), Instant::now()));
@@ -192,6 +196,7 @@ impl Service {
                     if let Some(app) = &app {
                         app.send(result);
                     }
+                    self.show_plans(app.as_ref());
                 }
                 None => {
                     if app.is_none() {
@@ -236,6 +241,7 @@ impl Service {
             Ok(app) => {
                 println!("the app is here");
                 self.is_paired = true;
+                self.show_plans(Some(&app));
                 return Ok(Some(app));
             }
             Err(Missing::Absent) => {}
@@ -248,6 +254,13 @@ impl Service {
             Err(Missing::Stranger) => println!("something on the phone answers in the app's place"),
         }
         Ok(None)
+    }
+
+    fn show_plans(&self, app: Option<&Companion>) {
+        let line = |plan: &Plan| PlanLine { id: plan.id, when: schedule::in_turkish(&plan.when), task: plan.task.clone() };
+        if let Some(app) = app {
+            app.send(ToApp::Plans { plans: self.plans.all().iter().map(line).collect() });
+        }
     }
 
     async fn keep_appointment(&mut self, plan: &Plan, phone: &mut Phone, catalog: &Catalog, app: &mut Option<Companion>) -> Result<(), ServeError> {
