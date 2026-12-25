@@ -133,7 +133,7 @@ impl Brain {
             }
             Thinker::Other(endpoint) => {
                 let mut chat = chat::Chat::new(endpoint.clone(), instructions, Some(schema))?;
-                chat.ask(message, None).await?;
+                chat.ask(message, None);
                 chat.whole().await
             }
         }
@@ -144,7 +144,10 @@ impl Brain {
     pub async fn ask(&mut self, message: &str, picture: Option<&[u8]>) -> Result<(), BrainError> {
         match self {
             Self::Claude(claude) => claude.ask(message, picture).await,
-            Self::Other(chat) => chat.ask(message, picture).await,
+            Self::Other(chat) => {
+                chat.ask(message, picture);
+                Ok(())
+            }
             Self::Nobody { kind, why } => Err(Self::nobody(*kind, why)),
         }
     }
