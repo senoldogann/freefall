@@ -38,12 +38,14 @@ struct HomeView: View {
     }
 
     private func state(at date: Date) -> HomeState {
-        HomeState(
+        var state = HomeState(
             flight: Flight(phase: assistant.phase, altitude: assistant.altitude, heard: assistant.heard, status: assistant.status, inquiry: assistant.inquiry),
             notices: notices(at: date),
             needsPermission: !missing.isEmpty,
             past: assistant.past.prefix(8).map { PastRequest(id: $0.id, request: $0.request, result: $0.result, hasWorked: $0.hasWorked) }
         )
+        state.steps = assistant.shownJob?.steps ?? []
+        return state
     }
 
     private func notices(at date: Date) -> [Notice] {

@@ -9,7 +9,7 @@ import SwiftUI
 //
 // Writes into ~/Library/Caches/freefall/looks-work/shots/<look>: every phase in light and dark, at the usual and at the
 // largest text size, `all.png` with all of them, `first-start.png`, `crowded.png` with everything at once and a long answer,
-// `motion-*.png` with the stage from loud to quiet and step by step, `island.png`, and the page "Görünüm" as `page-*.png`.
+// `job.png` and `job-asking.png` with the steps of a longer request, `motion-*.png` with the stage from loud to quiet and step by step, `island.png`, and the page "Görünüm" as `page-*.png`.
 
 private let started = ContinuousClock.now
 private let wanted = CommandLine.arguments.dropFirst()
@@ -72,7 +72,7 @@ private func photograph(_ look: Look, with camera: Camera) throws -> Album {
         }
     }
     if let sheet = contactSheet(of: rows) { album.add(sheet, folder.appending(path: "all.png")) }
-    for (state, name) in [(Samples.firstStart, "first-start"), (Samples.crowded, "crowded")] {
+    for (state, name) in [(Samples.firstStart, "first-start"), (Samples.crowded, "crowded"), (Samples.job(.working), "job"), (Samples.job(.asking), "job-asking")] {
         album.add(try screen(state, taste, .large, schemes[0], camera), folder.appending(path: "\(name).png"))
     }
     for scheme in schemes {

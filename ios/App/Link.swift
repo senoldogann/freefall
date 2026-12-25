@@ -4,7 +4,7 @@ import Network
 import Reflex
 
 enum ToMac: Encodable {
-    struct Outcome: Equatable {
+    struct Outcome: Equatable, Codable {
         let isDone: Bool
         let text: String
     }
@@ -18,7 +18,8 @@ enum ToMac: Encodable {
     /// What came of the order with this number: what to tell the owner, or why it did not work.
     case did(String, Outcome)
     case settings(WireSettings)
-    case stop
+    /// The task or job with this number.
+    case stop(String)
     case unplan(Int)
     /// This phone's address in a private network.
     case place(String)
@@ -57,7 +58,9 @@ enum ToMac: Encodable {
         case let .settings(settings):
             try fields.encode("settings", forKey: .type)
             try fields.encode(settings, forKey: .settings)
-        case .stop: try fields.encode("stop", forKey: .type)
+        case let .stop(id):
+            try fields.encode("stop", forKey: .type)
+            try fields.encode(id, forKey: .id)
         case let .unplan(id):
             try fields.encode("unplan", forKey: .type)
             try fields.encode(id, forKey: .id)
@@ -88,7 +91,7 @@ struct Plan: Decodable, Identifiable, Equatable {
 }
 
 struct FromMac: Decodable {
-    enum Kind: String, Decodable { case hello, ready, pong, known, working, ask, order, done, answer, failed, report, plans, notices }
+    enum Kind: String, Decodable { case hello, ready, pong, known, working, ask, order, done, answer, failed, report, plans, notices, job }
     let type: Kind
     let text: String?
     /// The errand this is about.
@@ -107,6 +110,7 @@ struct FromMac: Decodable {
     /// The number of an order.
     let id: String?
     let order: WireOrder?
+    let job: Job?
 
     var inquiry: Inquiry? {
         guard let question, let place, let content, let yes else { return nil }
@@ -114,7 +118,7 @@ struct FromMac: Decodable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case type, text, task, nonce, proof, request, plans, notices, question, place, content, yes, id, order
+        case type, text, task, nonce, proof, request, plans, notices, question, place, content, yes, id, order, job
         case hasWorked = "has_worked"
     }
 }

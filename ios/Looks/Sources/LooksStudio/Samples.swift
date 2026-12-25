@@ -29,6 +29,25 @@ public enum Samples {
         notices: [.warning(ending), .fullTrust(end: "sen bitirene kadar")], needsPermission: true, past: past
     )
 
+    /// A request of several steps that waits for the owner, with every state a step can have.
+    public static func job(_ phase: Phase) -> HomeState {
+        var state = home(phase)
+        state.notices = []
+        state.flight.heard = "Yarınki yemeğe gelen herkese iptal yaz ve rezervasyonu sil"
+        state.flight.altitude = 0.5
+        if phase == .working { state.flight.status = "3/7 · WhatsApp" }
+        state.steps = [
+            JobStep(title: "Takvimdeki yemeğe kimler geliyor", state: .done),
+            JobStep(title: "Ali'ye yarınki yemeğin iptal olduğunu, başka bir gün haber vereceğimi yaz", state: .running),
+            JobStep(title: "Ayşe'ye yemeğin iptal olduğunu yaz", state: .parked),
+            JobStep(title: "Mehmet'e yemeğin iptal olduğunu yaz", state: .waiting),
+            JobStep(title: "Restorandaki rezervasyonu sil", state: .failed),
+            JobStep(title: "Yemeği takvimden sil", state: .unsure),
+            JobStep(title: "İptal olduğunu not et", state: .skipped),
+        ]
+        return state
+    }
+
     /// As the Mac says it (mac/src/core/account.rs).
     public static let ending = "Mac'indeki Claude oturumunun son günü 1 Ocak. Yenilemek için Mac'te Terminal'i açıp claude auth login yaz."
 

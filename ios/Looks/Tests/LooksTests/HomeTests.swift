@@ -17,6 +17,17 @@ struct HomeTests {
         for (part, frames) in found { #expect(frames.count == 1, "\(part) is there \(frames.count) times") }
     }
 
+    @Test("the steps of a job are there in every look, below the words or the question", arguments: Look.all, [Phase.working, .asking])
+    func steps(look: Look, phase: Phase) throws {
+        try Fonts.register()
+        for textSize in [DynamicTypeSize.large, .accessibility5] {
+            let found = Survey.parts(of: Samples.job(phase), wearing: Taste(look: look.id, family: nil, size: .system), at: textSize)
+            let steps = try #require(found[.steps]), above = try #require(found[phase == .asking ? .question : .words]?.first)
+            #expect(steps.count == 1 && steps[0].minX >= -0.5 && steps[0].maxX <= 440.5 && steps[0].height > 100, "\(steps)")
+            #expect(above.maxY <= steps[0].minY, "\(above) is not above \(steps[0])")
+        }
+    }
+
     @Test("nothing sticks out, the stage can be hit with a thumb and does not lie under the bar", arguments: Look.all, [DynamicTypeSize.large, .accessibility5])
     func places(look: Look, textSize: DynamicTypeSize) throws {
         for phase in Phase.allCases {
