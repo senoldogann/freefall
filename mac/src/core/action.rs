@@ -1,6 +1,7 @@
 //! The lines the model answers with.
 
 use super::job::Need;
+use crate::abilities::{self, Deed};
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Aim {
@@ -41,8 +42,10 @@ pub enum Action {
     /// Does a task later or again and again.
     Schedule { when: String, task: String },
     Unschedule(u32),
-    /// Something the phone does without its screen: its name and what stood in quotes.
+    /// Something our app does without the screen: its name and what stood in quotes.
     Order(String, Vec<String>),
+    /// Something the phone does at once when it is told.
+    Deed(Deed),
     /// One part of a job, as it was written. `job::read` makes sense of all of them together.
     Part(String),
     /// Hands on to later parts of a job what stands on the screen: under which name, and which texts.
@@ -157,7 +160,10 @@ pub fn parse(line: &str) -> Result<Action, Unreadable> {
         },
         "done" => Action::Done(words()),
         "fail" => Action::Fail(words()),
-        _ => return Err(Unreadable::Talk(line.to_owned())),
+        verb => match abilities::read(verb, rest) {
+            Some(deed) => Action::Deed(deed.ok_or_else(unreadable)?),
+            None => return Err(Unreadable::Talk(line.to_owned())),
+        },
     })
 }
 
@@ -170,7 +176,7 @@ fn aim(text: &str) -> Option<(Aim, &str)> {
     Some((Aim::Number(text[..digits].parse().ok()?), &text[digits..]))
 }
 
-fn all_quoted(text: &str) -> Vec<String> {
+pub fn all_quoted(text: &str) -> Vec<String> {
     let mut found = Vec::new();
     let mut left = text;
     while let Some((text, after)) = quoted(left) {
@@ -181,7 +187,7 @@ fn all_quoted(text: &str) -> Vec<String> {
 }
 
 /// The first quoted text and what follows it. A quote inside it is written \".
-pub(super) fn quoted(text: &str) -> Option<(String, &str)> {
+pub fn quoted(text: &str) -> Option<(String, &str)> {
     let start = text.find('"')? + 1;
     let mut found = String::new();
     let mut characters = text[start..].char_indices().peekable();

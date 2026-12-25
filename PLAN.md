@@ -19,15 +19,19 @@ what has been proved. It is loaded into every session through `CLAUDE.md`.
 - [x] F1 Read and press on the phone with nothing to see on its screen. Proof 2026-12-24: owner saw nothing.
 - [x] F2 Work without a cable. Proof 2026-12-24: request over Wi-Fi finished in 1.9 s with the cable out.
 - [~] F3 Come back by itself after sleep, leaving home and a Mac restart. Proof: phone asleep for 30 min, then Back Tap; the
-      app is connected within 2 s of the first word. Open: never measured.
+      app is connected within 2 s of the first word. Found 2026-12-25 on the phone, after 28 and after 3.5 min of a locked screen:
+      the app rang and nobody could come in, because iOS had taken its listening socket away and it did not notice (#19). Open:
+      that fix on the phone, then the proof.
 - [x] F4 Nothing irreversible without consent: rule plus second isolated Claude. Proof 2026-12-24: 33 of 33 cases right.
 - [x] F5 Schedules, also on a locked phone. Proof 2026-12-24: woke, unlocked, did it, spoke, locked again.
 - [x] F6 Double Back Tap starts listening behind any app. Proof 2026-12-24: confirmed by the owner.
-- [~] F7 Work away from home. Lockdown refuses whoever comes through a VPN, RemotePairing does not: the Mac was introduced to
+- [x] F7 Work away from home. Lockdown refuses whoever comes through a VPN, RemotePairing does not: the Mac was introduced to
       the phone once (`freefall install`, nothing to see on the phone) and comes through the owner's Tailscale network, at home,
       too, so that the tunnel is open when he leaves. Proof 2026-12-25: connected in 0.7 s, the regression set 4 of 4 right in
-      0.16 to 1.34 s, not slower than in the home network. Open: he leaves home (Wi-Fi to mobile data) and it goes on; iOS
-      opens this door only while the phone is on some Wi-Fi.
+      0.16 to 1.34 s, not slower than in the home network. Proof 2026-12-25, in the owner's own use: the tunnel opened at home at
+      15:28 went along to mobile data and was still open 84 min later; seven requests over it, 0.3 to 9.5 s, one of 26 s because
+      of a hang that #2 ends. iOS opens this door only while the phone is on some Wi-Fi, so a tunnel that is lost outside stays
+      lost until then.
 
 - [ ] F8 iOS 27.3.1. The phone runs 27.2 beta 4 (24B5110a), which expires on 2027-01-19 and lacks 137 and more security fixes.
       The owner updates it before 12 January, with beta updates off and a backup made; every proof above is from the beta. Then
@@ -82,17 +86,23 @@ what has been proved. It is loaded into every session through `CLAUDE.md`.
       `research_notes/2026-12-25-10x-hunt.md`, the rank of the wins is issue #7. Every win is a pull request of its own that waits for
       the owner. Proof on the phone, all of them together against the version before, 12 requests each: no request hung instead of
       two (17.5 and 10.1 s), median 0.28 instead of 0.75 s; the first real sound after a press 0.61 instead of 1.16 s; processor time
-      of the waiting app 34 instead of 1,264 ms in 8 s. Open: merged, then the regression set.
+      of the waiting app 34 instead of 1,264 ms in 8 s. Merged: #1, #5, #6, #8 to #15, #18, #20 and #24. Open: #2, #3, #16, #19 and
+      #21 to #23 on the phone, then the regression set.
 - [ ] S18 The phone comes to rest while nobody needs Freefall. Today iOS's services test our open connections every 1.1 s, day and
       night. Proof: the phone's mean power with a dark screen and off the charger, with and without the service, five minutes each in
       turns; if there is a difference, the same again after the change, and a request after an hour of rest as fast as before.
+      Measured 2026-12-25: 245 and 225 mW without the service, 389 and 450 mW with it, 1.8 times as much. Over
+      mobile data 4 MB an hour with nobody touching the phone, and up to 2.5 MB a minute while apps change, because every change
+      asks for the list of all that runs (80 KB). Open: a locked phone is let go and rings (#21), and a smaller question for the
+      app in front.
 
 ## 3 Buttons
 
 - [~] T1 Camera Control makes Freefall listen. iOS brings the app to the front for it and ends it after 10 s without a camera
       picture, so it starts listening and the Mac brings the app from before back at once. Proof: press on the owner's phone
       in another app, unlocked and locked; the other app is back within a second and the sentence was heard to the end.
-      Open: built and tried in the simulator, not pressed yet.
+      Pressed by the owner on 2026-12-25, over mobile data: the app from before was back 0.98 s after Freefall, 1.86 s after the
+      press, and the sentence was carried out. Open: the same on a locked phone.
 - [~] T2 Action button, Control Center and lock screen control make it listen, also locked. Proof: each pressed once. Open:
       built and tried in the simulator, not pressed yet. What a locked phone does for whoever presses is B6.
 - [~] T3 Side button instead of Siri. Apple allows it in Japan only and closed the request for the EU in November 2026
@@ -140,7 +150,8 @@ what has been proved. It is loaded into every session through `CLAUDE.md`.
 - [~] B2 Provider: Claude subscription (default), others behind the same interface: Claude, OpenAI, Gemini, OpenRouter and xAI
       with a key, Ollama on the Mac. Needs B1. Proof 2026-12-25, from the page "Beyin" on the phone: Sonnet examined, 7 of 7 right,
       first line after 1.06 s; a small model of Ollama's examined (1 of 7), let think and sent back again; a wrong key refused with
-      the reason. Open: a paid provider with a key of the owner's, the same ten tasks with it.
+      the reason. Open: a paid provider with a key of the owner's, the same ten tasks with it. The first try on 2026-12-25 stayed
+      silent for 25 s; since then a key for Claude is tried before it is kept, and the reason comes after seconds (#24).
 - [x] B4 Says in time that the sign-in on the Mac is about to end (this one ends on 2027-01-03) or that a limit is reached,
       and until when; if Claude were to be paid for beyond the plan, nothing is asked any more. Proof 2026-12-25: shown on the
       phone for an invented sign-in with five days left; limits by unit tests with what Claude Code 2.1.358 sends.
@@ -193,8 +204,12 @@ what has been proved. It is loaded into every session through `CLAUDE.md`.
 
 ## 10 Without the Mac
 
-- [ ] N1 The app reaches the phone's own services by itself. Proof: a task with the Mac switched off.
-- [ ] N2 A brain that needs no Mac. Needs N1, B2.
+- [~] N1 The app reaches the phone's own services by itself. Proof: a task with the Mac switched off. Built 2026-12-25 on
+      `feat/standalone`, not tried: a packet tunnel of the app that sends 10.7.0.1 back to the phone, and the service of the Mac as a
+      library inside the app (research_notes/2026-12-25-without-mac.md). Limits known from others: another VPN such as Tailscale's
+      is off meanwhile, and on mobile data alone iOS lets nobody in. Open: whether this phone lets itself in at all.
+- [~] N2 A brain that needs no Mac. Needs N1, B2. Built 2026-12-25 on the same branch: Claude asked directly with a key, through
+      Anthropic's own library; tried against a made-up server, and with a key that does not exist (refused after 0.4 s).
 
 ## 11 Finish
 
@@ -206,14 +221,28 @@ what has been proved. It is loaded into every session through `CLAUDE.md`.
 - [ ] R4 A private backup of the repository, if the owner wants it.
 - [ ] R5 Release build of the app without the rehearsal door.
 
+## 12 Everything the phone can do
+
+Every ability is one file in `mac/src/abilities`, so one is added or taken out without touching anything else.
+
+- [~] A1 Closing apps, all, some or all but some, in the app switcher as the owner would; locking, screenshots, sound,
+      brightness, music, dark appearance, Control Center, notifications, copying, removing an app, starting the phone anew. 65
+      sentences need no thought, and Claude chose the right one for 14 of 14 others in 0.65 to 1.1 s (tests/planner.rs). iOS 27.2's
+      own code closes a card for whoever scrolls it down (SpringBoard.axbundle), and others opened the app switcher with one key
+      (github.com/ipbtools/ipb). Proof, on the phone: each of them once; all apps closed within 4 s. Open: none tried yet.
+- [~] A2 The home screen is sorted into folders by category, and can be as it was. On the Mac 2026-12-25: Claude put 57 apps into 8
+      folders in one line, none forgotten, 2.9 s. Proof, on the phone, with the owner's word: sorted, looked at, undone. Open: gaps
+      between icons and hidden pages are not told by iOS, so they do not come back.
+
 ## Regression set
 
-- `cd mac && cargo test`, `cargo clippy --all-targets`; `cd ios/Reflex && swift test`; `cd ios/Looks && swift test`.
+- `cd mac && cargo test`, `cargo clippy --all-targets`; `cd mac/vendor/jktcp && cargo test`; `cd ios/Reflex && swift test`;
+  `cd ios/Looks && swift test`.
 - `tools/check.sh "App Store'da Netflix sayfasını aç|Netflix|0" "Safari'de Ayasofya'yı ara|Ayasofya|0" "Ayarlar'da pil sayfasını
   aç|Pil|0" "Hesap Makinesi'ni aç|Hesap Makinesi|0"` once these are learned.
 - `cd mac && cargo test --test consent -- --ignored --nocapture` after any change to consent, prompts of the judge or modes.
 - `cd mac && cargo test --test memory -- --ignored --nocapture` after any change to the memory, its prompt or the agent's.
-- `cd mac && cargo test --test planner -- --ignored --nocapture` after any change to the prompt, and the same with `--test jobs`
+- `cd mac && cargo test --test planner -- --ignored --nocapture` after any change to the prompt or an ability, and the same with `--test jobs`
   after any change to jobs.
 - `tools/tour.sh "App Store'da Spotify sayfasını aç" "Yazı tipi boyutu ayarını aç" "saat kaç" "ayın 29'unda saat 2'de deneme
   toplantım var takvime kaydet" "geri al"`. Times must not grow.

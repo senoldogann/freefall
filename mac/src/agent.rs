@@ -1,6 +1,7 @@
 //! One task from the owner's words to the result: Claude writes the way, the phone walks it, and only what does not
 //! fit goes back to Claude.
 
+mod deeds;
 mod parts;
 mod proof;
 
@@ -29,7 +30,7 @@ use crate::core::words::fold;
 use crate::jobs::Book;
 use crate::phone::{PhoneError, Spot};
 use crate::ports::{Device, Mind};
-use crate::store::{Plans, StoreError};
+use crate::store::{Layouts, Plans, StoreError};
 pub use proof::Proof;
 
 /// A task that is not done after this many looks at the screen will not get done.
@@ -93,6 +94,8 @@ pub struct Task<'a, M> {
     /// What the owner said. Only this decides about steps that cannot be undone.
     pub words: &'a str,
     pub plans: &'a mut Plans,
+    /// How the home screen was before it was changed.
+    pub layouts: &'a mut Layouts,
     /// What is remembered about the owner and fits this.
     pub facts: Vec<String>,
     /// It goes on from what this conversation was about.
@@ -134,6 +137,9 @@ pub struct Report {
     pub thoughts: usize,
     /// The known lines did not fit any more.
     pub is_out_of_date: bool,
+    /// Something was pressed, written or set that may have worked although it is not among the lines that did. Walked again
+    /// they would only look as if they did it.
+    pub has_gap: bool,
 }
 
 /// Where the next line comes from.
@@ -192,7 +198,11 @@ struct Moving {
 }
 
 /// Why a step was not taken. The model reads it.
-struct Refusal(String);
+struct Refusal {
+    why: String,
+    /// The phone was told to do something, and nobody knows whether anything came of it.
+    may_have_worked: bool,
+}
 
 enum Stop {
     Refused(Refusal),
@@ -208,13 +218,20 @@ impl<E: Into<AgentError>> From<E> for Stop {
 }
 
 fn refuse<T>(why: impl Into<String>) -> Result<T, Stop> {
-    Err(Stop::Refused(Refusal(why.into())))
+    Err(Stop::Refused(Refusal { why: why.into(), may_have_worked: false }))
+}
+
+/// The same after the phone was told to do it.
+fn doubt<T>(why: impl Into<String>) -> Result<T, Stop> {
+    Err(Stop::Refused(Refusal { why: why.into(), may_have_worked: true }))
 }
 
 enum Next {
     Line,
-    /// Our app did it, and this is what it says about it.
+    /// It was done without the screen, and this is what the owner is told about it.
     Said { text: String, is_question: bool },
+    /// The model has to read this before it goes on.
+    Read(String),
     /// The model has to see the screen, with a picture or without.
     Show { picture: bool },
     End(Outcome),
@@ -240,6 +257,10 @@ pub struct Agent<'a, D, M> {
     is_just_opened: bool,
     /// What was pressed last without any effect on the screen.
     unmoved: Option<(Role, String)>,
+    /// The switches that were pressed, and what each of them was to show then.
+    switched: Vec<(String, String)>,
+    /// Something is missing among the lines that worked although it may have worked, too.
+    has_gap: bool,
     /// What was written since the last step that could not be undone.
     written: Vec<String>,
     /// The last few things that were pressed.
@@ -294,8 +315,8 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
         notify: &'a (dyn Fn(Event) + Sync),
     ) -> Result<Report, AgentError> {
         let is_asked = asked_early.is_some();
-        // where the phone is now does not matter to a known way that begins by going somewhere else
-        let goes_elsewhere = task.known.first().is_some_and(|line| matches!(action::parse(line), Ok(Action::Open { .. } | Action::Find { .. })));
+        // where the phone is now does not matter to a known way that begins by going somewhere else, or needs no page at all
+        let goes_elsewhere = task.known.first().is_some_and(|line| matches!(action::parse(line), Ok(Action::Open { .. } | Action::Find { .. } | Action::Deed(_))));
         let now = match asked_early {
             Some(screen) => screen,
             None if goes_elsewhere => Screen::default(),
@@ -312,7 +333,7 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
 
     fn new(phone: &'a mut D, catalog: &'a Catalog, task: Task<'a, M>, now: Screen, notify: &'a (dyn Fn(Event) + Sync)) -> Self {
         Self {
-            phone, catalog, task, record: Record::default(), now, is_unseen: false, moving: None, left_writing: None, has_changed_something: false, is_just_opened: false, unmoved: None, written: Vec::new(),
+            phone, catalog, task, record: Record::default(), now, is_unseen: false, moving: None, left_writing: None, has_changed_something: false, is_just_opened: false, unmoved: None, switched: Vec::new(), has_gap: false, written: Vec::new(),
             trail: Vec::new(), way: Vec::new(), was_harmless: false, denials: 0, calls: MOST_CALLS, parts: Vec::new(), misfits: 0, told: Vec::new(), notify,
         }
     }
@@ -352,7 +373,7 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
     }
 
     fn report(&mut self, outcome: Outcome, thoughts: usize, is_out_of_date: bool) -> Report {
-        Report { outcome, way: std::mem::take(&mut self.way), page: screen::render(&self.now), thoughts, is_out_of_date }
+        Report { outcome, way: std::mem::take(&mut self.way), page: screen::render(&self.now), thoughts, is_out_of_date, has_gap: self.has_gap }
     }
 
     /// Carries out line after line as they come.
@@ -401,12 +422,15 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
                 Err(error) => refuse(error.to_string()),
             };
             let problem = match &next {
-                Err(Stop::Refused(Refusal(why))) => Some(why.clone()),
+                Err(Stop::Refused(Refusal { why, may_have_worked })) => {
+                    self.has_gap |= *may_have_worked;
+                    Some(why.clone())
+                }
                 _ => None,
             };
             (self.notify)(Event::Step { line: line.clone(), ms: ms(start), problem: problem.clone() });
             let result = match &next {
-                Ok(Next::Said { text, .. }) => text,
+                Ok(Next::Said { text, .. } | Next::Read(text)) => text,
                 _ => problem.as_deref().unwrap_or("ok"),
             };
             walk.results.push(format!("{line}: {result}"));
@@ -427,6 +451,7 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
                     walk.end = Some(*outcome);
                     return Ok(walk);
                 }
+                Ok(Next::Read(_)) => return Ok(walk),
                 Ok(Next::Show { picture }) => {
                     walk.wants_picture = picture;
                     return Ok(walk);
@@ -441,7 +466,7 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
     }
 
     async fn take(&mut self, action: Action, seen: &Screen) -> Result<Next, Stop> {
-        let is_way_out = matches!(action, Action::Open { .. } | Action::Find { .. } | Action::Home | Action::Fail(_) | Action::Done(_) | Action::Answer(_));
+        let is_way_out = matches!(action, Action::Open { .. } | Action::Find { .. } | Action::Deed(_) | Action::Home | Action::Fail(_) | Action::Done(_) | Action::Answer(_));
         if !is_way_out && !self.task.limits.allow_app(&self.now.bundle_id) {
             return refuse(format!("the owner closed {} to you; go to another app", self.now.app));
         }
@@ -511,7 +536,7 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
             }
             Action::Expect(text) => {
                 self.expect(&text).await?;
-                self.is_unseen = false;
+                self.is_unseen &= !self.is_evident(&text);
             }
             Action::Schedule { when, task } => {
                 self.may_change()?;
@@ -533,6 +558,7 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
                 let order = order::parse(&name, &words, now()).or_else(refuse)?;
                 return self.hand_over(order).await;
             }
+            Action::Deed(deed) => return self.perform(deed).await,
             Action::Look => return Ok(Next::Show { picture: false }),
             Action::Picture | Action::Touch(..) if self.now.has_secret => return refuse("there is a password on this page, so it cannot be looked at; use the names of the list"),
             Action::Picture => return Ok(Next::Show { picture: true }),
@@ -835,7 +861,7 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
             return Ok(());
         }
         self.unmoved = Some((item.role, item.label.clone()));
-        refuse("nothing changed on the screen; tap it once more only if you are sure that it is the right thing")
+        doubt("nothing changed on the screen; tap it once more only if you are sure that it is the right thing")
     }
 
     /// What iOS would sign in with if this were pressed. A page can write the words of iOS itself, so whatever may pay, send or
@@ -877,7 +903,7 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
             }
             tokio::time::sleep(Duration::from_millis(200)).await;
         }
-        refuse("the owner did not look at the phone, so iOS has not signed in. Leave the page open and end with need login")
+        doubt("the owner did not look at the phone, so iOS has not signed in. Leave the page open and end with need login")
     }
 
     /// The same rules as for pressing: many things happen on a long press, too.
@@ -929,7 +955,7 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
             return refuse("the phone did not answer; look it up on the screen");
         }
         self.task.book.settle(State::Unknown)?;
-        refuse("the phone did not say whether it did this. Do not do it another way, or it may be there twice; end with fail and say that it is not certain")
+        doubt("the phone did not say whether it did this. Do not do it another way, or it may be there twice; end with fail and say that it is not certain")
     }
 
     fn may_change(&self) -> Result<(), Stop> {
@@ -1023,7 +1049,7 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
             Err(AxError::Closed | AxError::Timeout(_)) => {
                 self.settle(risk, State::Unknown)?;
                 self.phone.reopen_eyes().await?;
-                refuse("the phone did not say whether it worked; look what came of it and do not press it again before you know")
+                doubt("the phone did not say whether it worked; look what came of it and do not press it again before you know")
             }
             Err(error) => Err(error.into()),
         }
@@ -1035,7 +1061,7 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
             Err(AxError::Refused { .. }) => refuse("it is gone"),
             Err(AxError::Closed | AxError::Timeout(_)) => {
                 self.phone.reopen_eyes().await?;
-                refuse("the phone did not say whether it worked; look what came of it")
+                doubt("the phone did not say whether it worked; look what came of it")
             }
             Err(error) => Err(error.into()),
         }
@@ -1085,7 +1111,7 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
         self.phone.touch(self.spot(&field), Duration::ZERO).await?;
         self.stir(QUIET).await?;
         let field = self.now.items.iter().find(|item| item.is_focused && item.role.takes_text()).cloned().unwrap_or(field);
-        if self.put_once(&field, text).await? { Ok(()) } else { refuse("the text did not arrive in the field") }
+        if self.put_once(&field, text).await? { Ok(()) } else { doubt("the text did not arrive in the field") }
     }
 
     /// Returns whether the text arrived.
@@ -1135,6 +1161,7 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
         }
         self.has_changed_something = true;
         if item.role == Role::Switch {
+            self.switched.push((item.label.clone(), value.to_owned()));
             return self.press(item).await;
         }
         self.turn(item, value).await
@@ -1166,7 +1193,7 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
             }
             last = now;
         }
-        refuse(format!("it stopped at {last}"))
+        doubt(format!("it stopped at {last}"))
     }
 
     /// Return sends, orders or searches, depending on what the key says.
@@ -1240,6 +1267,15 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
         }
     }
 
+    /// Whether a text on the screen shows that what was done has worked. One that stands only in the field it was written into may
+    /// still wait to be sent or saved, except in a note, which has nothing to press for that. And the name of a switch stands there
+    /// whether it has moved or not.
+    fn is_evident(&self, text: &str) -> bool {
+        let is_open = || self.now.items.iter().any(|item| guard::may_finish(item, &self.now));
+        let has_stayed = |(label, value): &(String, String)| self.now.items.iter().any(|item| item.role == Role::Switch && item.label == *label && !has_reached(&item.value, value));
+        (crate::core::proof::shows(&self.now, text) || self.now.bundle_id == NOTES || !is_open()) && !self.switched.iter().any(has_stayed)
+    }
+
     /// Reads the answer off the screen without asking the model once more. If it cannot be told apart, the model looks.
     async fn answer_value(&mut self, name: &str) -> Result<Next, Stop> {
         let start = Instant::now();
@@ -1293,6 +1329,8 @@ fn by_name(line: &str, action: &Action, seen: &Screen) -> String {
 
 /// What the search of an app is asked for by; every other name for it is found, too.
 const SEARCH: &str = "Ara";
+/// Keeps every letter as it is written.
+const NOTES: &str = "com.apple.mobilenotes";
 
 /// Whether everything of `old` can still be read on `new`, next to more.
 fn contains_page(new: &Screen, old: &Screen) -> bool {

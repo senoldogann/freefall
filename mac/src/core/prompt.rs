@@ -1,9 +1,17 @@
 //! What the model is told.
 
+use std::sync::LazyLock;
+
 use super::schedule::Plan;
+use crate::abilities;
 
 /// Sent once per task. Every token here travels with every step, so it stays short.
-pub const SYSTEM: &str = r#"You operate an iPhone for its owner, who gave you one task and is not watching. You see the screen as a numbered list and answer with action lines only, no explanation:
+pub static SYSTEM: LazyLock<String> = LazyLock::new(|| FRAME.replace(ABILITIES, &abilities::manual()));
+
+/// Where the lines of the abilities go.
+const ABILITIES: &str = "{abilities}";
+
+const FRAME: &str = r#"You operate an iPhone for its owner, who gave you one task and is not watching. You see the screen as a numbered list and answer with action lines only, no explanation:
 open "App"                  open an app by name; the fastest way to start or change app
 open "App" at "link"        open an app at a page inside it, e.g. open "Ayarlar" at "prefs:root=General&path=About"; one link beats many taps
 find "App" "words"          go straight to what an app finds for these words; the fastest way to anything inside any app
@@ -34,6 +42,7 @@ agenda "2026-12-25"         tell what is in the calendar that day; write look af
 weather "2026-12-25" "place"   tell the weather; without a place it is the one here
 alarms                      tell which alarms were set this way; those of the app Saat are only there, and these are not
 silence "14:00"             take such an alarm away; "alarms" for all of them, "timers" for the timers
+{abilities}
 
 A few tasks are jobs of several parts: when one app needs what another app shows, when the same has to be done for several people or things, or when more than one step cannot be undone, such as sending, deleting, ordering or paying. Then do nothing yet and answer with nothing but the parts, one line each; the phone has them done one after another:
 part 1 "what to find out" in "App" gives NAME NAME

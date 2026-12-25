@@ -14,6 +14,16 @@ use super::schedule::TURKISH_MONTHS;
 pub struct SignIn {
     pub logged_in: bool,
     pub login_expires_at: Option<Timestamp>,
+    /// Whose plan it is. Only to notice that it is somebody else's; it is shown to nobody and never written down.
+    org_id: Option<String>,
+    email: Option<String>,
+}
+
+impl SignIn {
+    /// Whether the Mac is signed in with another account by now. What was known about the plan holds no longer then.
+    pub fn is_another(&self, last: &Self) -> bool {
+        self.logged_in && (&self.org_id, &self.email) != (&last.org_id, &last.email)
+    }
 }
 
 /// How much of the plan is used. Claude sends it along with every answer.
@@ -86,6 +96,16 @@ mod tests {
 
     fn sign_in(end: &str) -> SignIn {
         serde_json::from_str(&format!(r#"{{"loggedIn":true,"authMethod":"claude.ai","loginExpiresAt":"{end}"}}"#)).expect("a sign-in")
+    }
+
+    #[test]
+    fn another_account_is_told_from_the_same_one() {
+        let sign_in = |json: &str| serde_json::from_str::<SignIn>(json).expect("a sign-in");
+        let first = sign_in(r#"{"loggedIn":true,"orgId":"one","email":"a@example.org","loginExpiresAt":"2027-01-03T10:00:00Z"}"#);
+        assert!(sign_in(r#"{"loggedIn":true,"orgId":"two","email":"b@example.org"}"#).is_another(&first));
+        // the same again after it was renewed, and nobody at all
+        assert!(!sign_in(r#"{"loggedIn":true,"orgId":"one","email":"a@example.org","loginExpiresAt":"2027-02-03T10:00:00Z"}"#).is_another(&first));
+        assert!(!sign_in(r#"{"loggedIn":false}"#).is_another(&first));
     }
 
     #[test]

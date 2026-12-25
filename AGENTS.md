@@ -25,6 +25,8 @@ passed on the phone.
 - Signs, fonts and app icons: `uv run tools/looks/glyphs.py`, `fonts.py`, `icons.py`. Never edit by hand what they write.
 - Voices: `tools/voice.sh` makes them small and puts them on the phone; needed again when the app was deleted. Engine in
   `voice/` (Rust, its own crate), tried on the Mac with its `try` program.
+- What the phone does at once (closing apps, sound, sorting the home screen) is one file for each ability in
+  `mac/src/abilities`; how one is added is written there on `mod.rs`. `cargo test --test abilities` tries all of them.
 - Service: `freefall install --phone <UDID>` replaces and starts it, log in `~/Library/Logs/Freefall.log`.
 - Buttons: `freefall rehearse button` acts as if Camera Control had opened the app; `"page:buttons"` shows where iOS lets the
   owner choose Freefall for each of them.
