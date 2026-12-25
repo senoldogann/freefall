@@ -1,6 +1,7 @@
 import AlarmKit
 import CoreLocation
 import EventKit
+import Looks
 import Reflex
 import SwiftUI
 import WeatherKit
@@ -46,10 +47,11 @@ final class Hands {
             ? .fixed(alarm.at)
             : .relative(.init(time: .init(hour: time.hour ?? 0, minute: time.minute ?? 0), repeats: .weekly(weekdays)))
         let name = alarm.label.isEmpty ? "Alarm" : alarm.label
-        let snooze = AlarmButton(text: "Ertele", textColor: .black, systemImageName: "zzz")
+        let outfit = Wardrobe.outfit
+        let snooze = AlarmButton(text: "Ertele", textColor: outfit.onKeyline, systemImageName: "zzz")
         let alert = AlarmPresentation.Alert(title: "\(name)", secondaryButton: snooze, secondaryButtonBehavior: .countdown)
         let waiting = AlarmPresentation.Countdown(title: "\(name)")
-        let attributes = AlarmAttributes(presentation: AlarmPresentation(alert: alert, countdown: waiting), metadata: AlarmNote(isTimer: false), tintColor: Color(.signal))
+        let attributes = AlarmAttributes(presentation: AlarmPresentation(alert: alert, countdown: waiting), metadata: AlarmNote(isTimer: false, outfit: outfit), tintColor: outfit.keyline)
         let nineMinutes = AlarmKit.Alarm.CountdownDuration(preAlert: nil, postAlert: 9 * 60)
         let id = UUID()
         _ = try await AlarmManager.shared.schedule(id: id, configuration: .init(countdownDuration: nineMinutes, schedule: schedule, attributes: attributes))
@@ -61,10 +63,11 @@ final class Hands {
     private func count(_ seconds: Int) async throws -> String {
         try require(.alarms)
         let length = Turkish.duration(seconds)
+        let outfit = Wardrobe.outfit
         let alert = AlarmPresentation.Alert(title: "\(length) doldu")
-        let countdown = AlarmPresentation.Countdown(title: "\(length)", pauseButton: AlarmButton(text: "Duraklat", textColor: .black, systemImageName: "pause.fill"))
-        let paused = AlarmPresentation.Paused(title: "Duraklatıldı", resumeButton: AlarmButton(text: "Devam", textColor: .black, systemImageName: "play.fill"))
-        let attributes = AlarmAttributes(presentation: AlarmPresentation(alert: alert, countdown: countdown, paused: paused), metadata: AlarmNote(isTimer: true), tintColor: Color(.signal))
+        let countdown = AlarmPresentation.Countdown(title: "\(length)", pauseButton: AlarmButton(text: "Duraklat", textColor: outfit.onKeyline, systemImageName: "pause.fill"))
+        let paused = AlarmPresentation.Paused(title: "Duraklatıldı", resumeButton: AlarmButton(text: "Devam", textColor: outfit.onKeyline, systemImageName: "play.fill"))
+        let attributes = AlarmAttributes(presentation: AlarmPresentation(alert: alert, countdown: countdown, paused: paused), metadata: AlarmNote(isTimer: true, outfit: outfit), tintColor: outfit.keyline)
         let id = UUID()
         _ = try await AlarmManager.shared.schedule(id: id, configuration: .timer(duration: TimeInterval(seconds), attributes: attributes))
         last = ("sayaç", { try AlarmManager.shared.cancel(id: id) })
@@ -195,12 +198,12 @@ enum Permission: CaseIterable, Identifiable {
         }
     }
 
-    var symbol: String {
+    var glyph: Glyph {
         switch self {
-        case .alarms: "alarm"
-        case .calendar: "calendar"
-        case .reminders: "checklist"
-        case .place: "cloud.sun"
+        case .alarms: .alarm
+        case .calendar: .calendar
+        case .reminders: .list
+        case .place: .weather
         }
     }
 

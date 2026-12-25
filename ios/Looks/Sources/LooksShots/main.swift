@@ -1,0 +1,94 @@
+import Foundation
+import Looks
+import LooksStudio
+import SwiftUI
+
+// Takes pictures of looks as an iPhone 17 Pro Max would show them.
+//
+// usage: swift run LooksShots [look...]
+//
+// Writes into ~/Library/Caches/freefall/looks-work/shots/<look>: every phase in light and dark, at the usual and at the
+// largest text size, `all.png` with all of them, `island.png`, `motion.png` and the page "Görünüm".
+
+private let started = ContinuousClock.now
+private let wanted = CommandLine.arguments.dropFirst()
+private let looks = wanted.isEmpty ? Look.all : Look.all.filter { wanted.contains($0.id.rawValue) }
+guard !looks.isEmpty else {
+    print("no such look; there are: \(Look.all.map(\.id.rawValue).joined(separator: ", "))")
+    exit(1)
+}
+
+if let look = looks.first, looks.count == 1 {
+    try Fonts.register()
+    let album = try photograph(look, with: Camera())
+    try await album.write()
+} else {
+    try await photographEach(of: looks, atOnce: 4)
+}
+print("\(looks.map(\.id.rawValue).joined(separator: ", ")) in \((ContinuousClock.now - started).formatted(.units(allowed: [.seconds])))")
+
+/// Core Animation draws for one thread only, so several looks are left to several processes.
+private func photographEach(of looks: [Look], atOnce most: Int) async throws {
+    struct Failed: Error { let look: Look.ID }
+    var waiting = looks[...]
+    try await withThrowingTaskGroup(of: Void.self) { group in
+        func startNext() {
+            guard let look = waiting.popFirst() else { return }
+            group.addTask {
+                let process = Process()
+                process.executableURL = URL(filePath: CommandLine.arguments[0])
+                process.arguments = [look.id.rawValue]
+                try await withCheckedThrowingContinuation { (done: CheckedContinuation<Void, any Error>) in
+                    process.terminationHandler = { $0.terminationStatus == 0 ? done.resume() : done.resume(throwing: Failed(look: look.id)) }
+                    do { try process.run() } catch { done.resume(throwing: error) }
+                }
+            }
+        }
+        for _ in 0..<most { startNext() }
+        while try await group.next() != nil { startNext() }
+    }
+}
+
+@MainActor
+private func photograph(_ look: Look, with camera: Camera) throws -> Album {
+    var album = Album()
+    let folder = URL.homeDirectory.appending(path: "Library/Caches/freefall/looks-work/shots/\(look.id.rawValue)")
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    let taste = Taste(look: look.id, family: nil, size: .system)
+    var rows: [[CGImage]] = []
+    for (textSize, ending) in [(DynamicTypeSize.large, ""), (.accessibility5, "-largest")] {
+        for (isDark, scheme) in [(false, "light"), (true, "dark")] {
+            rows.append(try Phase.allCases.map { phase in
+                let image = try screen(Samples.home(phase), taste, textSize, look.isDark(or: isDark), camera)
+                album.add(image, folder.appending(path: "\(phase.rawValue)-\(scheme)\(ending).png"))
+                return image
+            })
+        }
+    }
+    if let sheet = contactSheet(of: rows) { album.add(sheet, folder.appending(path: "all.png")) }
+    album.add(try screen(Samples.firstStart, taste, .large, look.isDark(or: false), camera), folder.appending(path: "first-start.png"))
+    for (isDark, scheme) in [(false, "light"), (true, "dark")] {
+        let isDark = look.isDark(or: isDark)
+        album.add(try camera.photograph(MotionSheet(taste: taste), size: MotionSheet.size, scale: 1.5, isDark: isDark), folder.appending(path: "motion-\(scheme).png"))
+        let page = AppearancePage(taste: .constant(taste), icon: IconChoice(current: look.id) { _ in }).wearing(taste).environment(\.locale, Locale(identifier: "tr_TR"))
+        // as long as it is with two looks in a row
+        let height = 880 + 590 * CGFloat((Look.all.count + 1) / 2)
+        album.add(try camera.photograph(page, size: CGSize(width: 440, height: height), scale: 1.5, isDark: isDark), folder.appending(path: "page-\(scheme).png"))
+    }
+    let island = IslandSheet(outfit: Outfit(look: look.id, family: nil, isDark: true))
+    album.add(try camera.photograph(island, size: IslandSheet.size, scale: 1.5, isDark: true), folder.appending(path: "island.png"))
+    return album
+}
+
+private extension Look {
+    /// Some looks exist only in light or only in dark.
+    func isDark(or wished: Bool) -> Bool { scheme.map { $0 == .dark } ?? wished }
+}
+
+@MainActor
+private func screen(_ state: HomeState, _ taste: Taste, _ textSize: DynamicTypeSize, _ isDark: Bool, _ camera: Camera) throws -> CGImage {
+    let view = Phone { HomeScreen(state: state, level: { Samples.level }, actions: .none).wearing(taste) }
+        .environment(\.frozenTime, Samples.time)
+        .dynamicTypeSize(textSize)
+    return try camera.photograph(view, size: Phone<EmptyView>.size, scale: 2, isDark: isDark)
+}

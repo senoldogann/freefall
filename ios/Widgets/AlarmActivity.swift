@@ -1,47 +1,41 @@
 import ActivityKit
 import AlarmKit
+import Looks
 import SwiftUI
 import WidgetKit
 
-/// A running timer, or an alarm that was put off.
+/// A running timer, or an alarm that was put off. It keeps the look it was set in: iOS lets nobody change it later.
 struct AlarmActivity: Widget {
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: AlarmAttributes<AlarmNote>.self) { context in
-            HStack(spacing: 14) {
-                Sign(isTimer: context.attributes.metadata?.isTimer ?? false).font(.title2)
-                Countdown(mode: context.state.mode).font(.system(.largeTitle, design: .rounded, weight: .semibold))
-                Spacer(minLength: 0)
-                Controls(state: context.state)
-            }
-            .padding(16)
+            let note = Self.note(of: context)
+            AlarmCard(isTimer: note.isTimer) { Countdown(mode: context.state.mode) } buttons: { Controls(state: context.state) }
+                .modifier(OnLockScreen(outfit: note.outfit))
         } dynamicIsland: { context in
-            let sign = Sign(isTimer: context.attributes.metadata?.isTimer ?? false)
+            let note = Self.note(of: context)
             return DynamicIsland {
-                DynamicIslandExpandedRegion(.leading) { sign.font(.title2).padding(.leading, 6) }
-                DynamicIslandExpandedRegion(.center) {
-                    Countdown(mode: context.state.mode).font(.system(.largeTitle, design: .rounded, weight: .semibold))
+                DynamicIslandExpandedRegion(.leading) {
+                    AlarmSign(isTimer: note.isTimer).typeset(\.sentence).padding(.leading, 6).onIsland(wearing: note.outfit)
                 }
-                DynamicIslandExpandedRegion(.trailing) { Controls(state: context.state) }
+                DynamicIslandExpandedRegion(.center) {
+                    Countdown(mode: context.state.mode).typeset(\.number).onIsland(wearing: note.outfit)
+                }
+                DynamicIslandExpandedRegion(.trailing) {
+                    HStack(spacing: 8) { Controls(state: context.state) }.onIsland(wearing: note.outfit)
+                }
             } compactLeading: {
-                sign
+                AlarmSign(isTimer: note.isTimer).typeset(\.heading).onIsland(wearing: note.outfit)
             } compactTrailing: {
-                Countdown(mode: context.state.mode).frame(maxWidth: 52)
+                Countdown(mode: context.state.mode).typeset(\.detail).frame(maxWidth: 52).onIsland(wearing: note.outfit)
             } minimal: {
-                sign
+                AlarmSign(isTimer: note.isTimer).typeset(\.heading).onIsland(wearing: note.outfit)
             }
-            .keylineTint(Color(.signal))
+            .keylineTint(note.outfit.keyline)
         }
     }
-}
 
-private struct Sign: View {
-    let isTimer: Bool
-
-    var body: some View {
-        Image(systemName: isTimer ? "timer" : "zzz")
-            .fontWeight(.bold)
-            .foregroundStyle(Color(.signal))
-            .accessibilityLabel(isTimer ? "Sayaç" : "Ertelenen alarm")
+    private static func note(of context: ActivityViewContext<AlarmAttributes<AlarmNote>>) -> AlarmNote {
+        context.attributes.metadata ?? AlarmNote(isTimer: false, outfit: .first)
     }
 }
 
@@ -57,7 +51,7 @@ private struct Countdown: View {
         case let .paused(paused):
             Text(Duration.seconds(paused.totalCountdownDuration - paused.previouslyElapsedDuration), format: .time(pattern: .minuteSecond))
                 .monospacedDigit()
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.soft)
         case .alert: Text("Doldu")
         @unknown default: EmptyView()
         }
@@ -68,22 +62,17 @@ private struct Controls: View {
     let state: AlarmPresentationState
 
     var body: some View {
-        HStack(spacing: 8) {
-            if case .paused = state.mode {
-                button("play.fill", "Devam et", .resume)
-            } else if case .countdown = state.mode {
-                button("pause.fill", "Duraklat", .pause)
-            }
-            button("xmark", "Durdur", .stop)
+        if case .paused = state.mode {
+            button(.play, "Devam et", .resume)
+        } else if case .countdown = state.mode {
+            button(.pause, "Duraklat", .pause)
         }
+        button(.close, "Durdur", .stop)
     }
 
-    private func button(_ symbol: String, _ label: LocalizedStringKey, _ action: TimerIntent.Action) -> some View {
-        Button(intent: TimerIntent(timer: state.alarmID, action: action)) {
-            Image(systemName: symbol).font(.headline).frame(width: 44, height: 44).contentShape(.rect)
-        }
-        .buttonStyle(.plain)
-        .background(.fill.secondary, in: .rect(cornerRadius: 14))
-        .accessibilityLabel(label)
+    private func button(_ glyph: Glyph, _ label: LocalizedStringKey, _ action: TimerIntent.Action) -> some View {
+        Button(intent: TimerIntent(timer: state.alarmID, action: action)) { IslandButtonLabel(glyph) }
+            .buttonStyle(.plain)
+            .accessibilityLabel(label)
     }
 }

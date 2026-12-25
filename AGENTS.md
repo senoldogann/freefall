@@ -1,7 +1,8 @@
 # Freefall
 
 A voice agent for one iPhone. `ios/` is the app (SwiftUI, Swift 6), `mac/` the service that reaches the phone and thinks with
-Claude (Rust), `ios/Reflex/` the parser that understands plain Turkish requests without a model.
+Claude (Rust), `ios/Reflex/` the parser that understands plain Turkish requests without a model, `ios/Looks/` everything the
+app, the Dynamic Island and the lock screen look like.
 
 ## Before anything else
 
@@ -17,6 +18,9 @@ passed on the phone.
 - First time on a Mac: `tools/local.env` with `FREEFALL_PHONE=<UDID>` and `FREEFALL_TEAM=<team id>`.
 - Mac: `tools/build-mac.sh` builds and signs; `cd mac && cargo test`, `cargo clippy --all-targets`.
 - App: `tools/build-app.sh` builds and installs a debug build; `cd ios/Reflex && swift test`.
+- Looks: `cd ios/Looks && swift test`; `swift run LooksShots [look]` draws every screen on the Mac, without a phone. How a look
+  is added is written on `Look`. On the phone: `freefall rehearse "look:altimeter"`.
+- Signs, fonts and app icons: `uv run tools/looks/glyphs.py`, `fonts.py`, `icons.py`. Never edit by hand what they write.
 - Service: `freefall install --phone <UDID>` replaces and starts it, log in `~/Library/Logs/Freefall.log`.
 - Try sentences on the phone: `tools/tour.sh "..."`. Try single steps without Claude: `tools/script.sh < lines`.
 - Apple's documentation as text: `python3 -I tools/appledoc.py alarmkit/alarmmanager`.
@@ -28,6 +32,8 @@ passed on the phone.
 - Build output lives in `~/Library/Caches/freefall`, never in the project.
 - An unsigned rebuild loses the Keychain items and the local network permission of the service.
 - Never start `claude` with settings or hooks switched off.
+- Views take colours, letters, signs and corners from the look (`.foregroundStyle(.signal)`, `.typeset(\.body)`,
+  `Sign(.gear)`), never from SwiftUI. Only AlarmKit, controls and shortcuts need Apple's symbols by name.
 - Never scan accessibility attributes blindly: it crashes SpringBoard and wedges `axauditd`.
 - What the owner says, reads or writes never goes into a log. `FREEFALL_TRACE=1` is for tests only.
 - The passcode is only in the Keychain. It is typed once; after a refusal it is not tried again.

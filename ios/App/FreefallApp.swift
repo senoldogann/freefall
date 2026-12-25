@@ -1,20 +1,19 @@
+import Looks
 import SwiftUI
 
 @main
 struct FreefallApp: App {
     @Environment(\.scenePhase) private var scenePhase
-    #if DEBUG
+    /// Light or dark whatever the phone is, only from a rehearsal.
     @State private var rehearsedColors: ColorScheme?
-    #endif
 
     init() { Assistant.shared.wake() }
 
     var body: some Scene {
         WindowGroup {
             HomeView(assistant: .shared)
-                #if DEBUG
-                .preferredColorScheme(rehearsedColors)
-                #endif
+                .modifier(Dressed())
+                .modifier(InStep(scheme: rehearsedColors))
                 .task { await Assistant.shared.prepare() }
                 .onOpenURL(perform: open)
         }
@@ -34,6 +33,7 @@ struct FreefallApp: App {
             guard Key.load() == key else { return }
             if words == "result" { return Assistant.shared.rehearseResult(for: key) }
             if ["light", "dark"].contains(words) { rehearsedColors = words == "light" ? .light : .dark; return }
+            if words.hasPrefix("look:") { return UserDefaults.standard.set(String(words.dropFirst("look:".count)), forKey: Taste.lookKey) }
             if words == "question" { Assistant.shared.rehearseInquiry(for: key) } else { Assistant.shared.rehearse(words, for: key) }
         #endif
         default: break

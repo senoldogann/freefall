@@ -14,14 +14,17 @@ settings:
 packages:
   Reflex:
     path: Reflex
+  Looks:
+    path: Looks
 targets:
   Freefall:
     type: application
     platform: iOS
-    sources: [App, Shared]
+    sources: [App, Shared, Looks/Fonts]
     dependencies:
       - target: FreefallWidgets
       - package: Reflex
+      - package: Looks
     entitlements:
       path: App/Freefall.entitlements
       properties:
@@ -37,7 +40,7 @@ targets:
           - CFBundleURLName: dev.freefall.app
             CFBundleURLSchemes: [freefall]
         UILaunchScreen:
-          UIColorName: Ground
+          UIColorName: LaunchGround
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationPortraitUpsideDown, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
         UIBackgroundModes: [audio]
         NSSupportsLiveActivities: true
@@ -50,19 +53,53 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: dev.freefall.app
+        # App/Icons is written by tools/looks/icons.py; every icon in it besides AppIcon becomes an alternate one
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_INCLUDE_ALL_APPICON_ASSETS: YES
         SWIFT_ACTIVE_COMPILATION_CONDITIONS: $(inherited) FREEFALL_APP
-        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: Signal
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
   FreefallWidgets:
     type: app-extension
     platform: iOS
-    sources: [Widgets, Shared]
+    sources: [Widgets, Shared, Looks/Fonts]
+    dependencies:
+      - package: Looks
     info:
       path: Widgets/Info.plist
       properties:
         CFBundleDisplayName: Freefall
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        # the files of tools/looks/fonts.py; the app registers them itself, when a family is first worn
+        UIAppFonts:
+          - FreefallSoft-Regular.ttf
+          - FreefallSoft-SemiBold.ttf
+          - FreefallSoft-Bold.ttf
+          - FreefallSoft-Heavy.ttf
+          - FreefallWide-Regular.ttf
+          - FreefallWide-SemiBold.ttf
+          - FreefallWide-Bold.ttf
+          - FreefallWide-Heavy.ttf
+          - FreefallPoster-Regular.ttf
+          - FreefallPoster-SemiBold.ttf
+          - FreefallPoster-Bold.ttf
+          - FreefallPoster-Heavy.ttf
+          - FreefallCockpit-Regular.ttf
+          - FreefallCockpit-SemiBold.ttf
+          - FreefallCockpit-Bold.ttf
+          - FreefallCockpit-Heavy.ttf
+          - FreefallPaper-Regular.ttf
+          - FreefallPaper-SemiBold.ttf
+          - FreefallPaper-Bold.ttf
+          - FreefallPaper-Heavy.ttf
+          - FreefallDots-Regular.ttf
+          - FreefallDots-SemiBold.ttf
+          - FreefallDots-Bold.ttf
+          - FreefallDots-Heavy.ttf
+          - FreefallGrotesk-Regular.ttf
+          - FreefallGrotesk-SemiBold.ttf
+          - FreefallGrotesk-Bold.ttf
+          - FreefallGrotesk-Heavy.ttf
         NSExtension:
           NSExtensionPointIdentifier: com.apple.widgetkit-extension
     settings:
