@@ -33,6 +33,10 @@ reqwest = { version = "0.13.5", default-features = false, features = ["rustls", 
 # tests of whole jobs run on a clock of their own
 tokio = { version = "1", features = ["test-util"] }
 
+# the user space TCP stack of the tunnel, changed so that a port that keeps silent holds up nobody else
+[patch.crates-io]
+jktcp = { path = "vendor/jktcp" }
+
 [lints.rust]
 unsafe_code = "forbid"
 
