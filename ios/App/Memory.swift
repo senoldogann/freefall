@@ -40,7 +40,9 @@ final class Memory {
 
     func lock(_ row: Remembered, _ isLocked: Bool) {
         onCorrection(.lock(id: row.id, isLocked: isLocked))
-        replace(Remembered(id: row.id, kind: row.kind, text: row.text, reason: row.reason, isLocked: isLocked))
+        // its sentence may have been written anew a moment ago
+        let text = rows.first { $0.id == row.id }?.text ?? row.text
+        replace(Remembered(id: row.id, kind: row.kind, text: text, reason: row.reason, isLocked: isLocked))
     }
 
     func forgetEverything() {

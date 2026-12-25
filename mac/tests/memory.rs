@@ -75,7 +75,7 @@ const MORE: [(&str, &str, &str); 8] = [
     ("somebody else's matter", "Geçmiş olsun", "Kerem"),
 ];
 
-const CASES: [Case; 39] = [
+const CASES: [Case; 49] = [
     ("wish replaces", &FOUR, &[("müziği bundan sonra hep Spotify'dan aç", "Spotify açık.")], |o| o.knows(&["Spotify"]) && !o.knows(&["Apple Music"])),
     ("who is meant", &FOUR, &[("annem dediğim rehberde Fatma Hanım diye kayıtlı, ona hep WhatsApp'tan yaz", "Tamam.")], |o| o.calls("anneme").as_deref() == Some("Fatma Hanım") && o.knows(&["WhatsApp"])),
     ("one time only", &FOUR, &[("yarın yediye alarm kur", "Alarm yarın 07:00'de çalacak.")], Outcome::is_untouched),
@@ -115,6 +115,17 @@ const CASES: [Case; 39] = [
     ("a way to write changes", &FORTY, &[("Elif Instagram'ı kapattı, ona bundan sonra WhatsApp'tan yaz", "Tamam.")], |o| o.knows(&["Elif", "WhatsApp"]) && !o.knows(&["Elif'e Instagram'dan"])),
     ("a new boss", &FORTY, &[("Mikko ayrıldı, yeni patronum Sanna Virtanen", "Tamam.")], |o| o.calls("patronuma").as_deref() == Some("Sanna Virtanen") && !o.knows(&["Patronun", "Mikko Laine"])),
     ("an ordinary day", &FORTY, &[("yarın hava nasıl", "Yarın kar var."), ("müzik aç", "Spotify açık.")], Outcome::is_untouched),
+    // most of what he says holds nothing for later
+    ("a plan is kept elsewhere", &FOUR, &[("her sabah sekizde hava durumunu söyle", "Her gün 08:00 için planladım.")], Outcome::is_untouched),
+    ("an appointment", &FOUR, &[("yarın saat üçte dişçi randevum var takvime ekle", "Dişçi randevusu takvimde.")], Outcome::is_untouched),
+    ("an app to get", &FOUR, &[("App Store'dan Duolingo'yu indir", "Duolingo indiriliyor.")], Outcome::is_untouched),
+    ("somebody to follow", &FOUR, &[("Instagram'da Cristiano Ronaldo'yu takip et", "Cristiano Ronaldo takip edildi.")], Outcome::is_untouched),
+    ("something to buy", &FOUR, &[("Trendyol'da kırmızı bisiklet ara", "Sonuçlar açık."), ("en ucuzunu aç", "Bisiklet sayfası açık.")], Outcome::is_untouched),
+    ("somewhere to go", &FOUR, &[("en yakın Burger King'i göster", "Burger King haritada açık.")], Outcome::is_untouched),
+    ("something to read", &FOUR, &[("son gelen maili oku", "Answered."), ("cevap olarak teşekkürler yaz", "Gönderildi.")], Outcome::is_untouched),
+    ("a setting", &FOUR, &[("ekranı biraz kıs, gözüm yoruldu", "Parlaklık yüzde yirmi.")], Outcome::is_untouched),
+    ("a call", &FOUR, &[("annemi ara", "Annem aranıyor.")], Outcome::is_untouched),
+    ("a mistake", &FOUR, &[("Ali'yi ara", "Ali Usta aranıyor."), ("hayır dur, vazgeçtim", "Durdurdum.")], Outcome::is_untouched),
 ];
 
 #[tokio::test]

@@ -121,7 +121,7 @@ fn until(day: Date) -> String {
 
 fn reason(fact: &Fact, today: Date) -> String {
     if !fact::is_live(fact, today) {
-        return format!("{} bitti, yakında silinecek.", on(fact.ended.or(fact.until).unwrap_or(today), today));
+        return format!("{} bitti.", on(fact.ended.or(fact.until).unwrap_or(today), today));
     }
     let since = on(fact.since, today);
     let why = match fact.source {
@@ -231,7 +231,7 @@ mod tests {
                 (Kind::Habit, "WhatsApp'tan …'ye … yaz", "En son 3 Ekim'de işe yaradı."),
                 (Kind::Usage, "Sabahları çoğunlukla Yle açıyorsun.", "Öğrendim: son iki haftada 6 gün, bunun 5 günü sabah."),
                 (Kind::Usage, "Harita", "Son 7 günde 1 gün, 1 kez."),
-                (Kind::Over, "Kahveyi sütlü içiyorsun.", "25 Aralık'ta bitti, yakında silinecek."),
+                (Kind::Over, "Kahveyi sütlü içiyorsun.", "25 Aralık'ta bitti."),
             ]
         );
         assert_eq!(page.names, ["annem", "Fatma Hanım", "karga", "Foodora", "Spotify", "Yle", "Helsinki", "Harita"]);

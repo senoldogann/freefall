@@ -5,7 +5,6 @@ import SwiftUI
 struct MemoryView: View {
     let memory: Memory
     let isMacThere: Bool
-    @State private var edited: Remembered?
 
     var body: some View {
         List {
@@ -16,7 +15,7 @@ struct MemoryView: View {
             ForEach(memory.chapters) { chapter in
                 Section {
                     ForEach(chapter.rows) { row in
-                        MemoryRow(row: row, memory: memory, edit: { edited = row }).disabled(!isMacThere)
+                        MemoryRow(row: row, memory: memory).disabled(!isMacThere)
                     }
                 } header: {
                     Text(chapter.kind.title)
@@ -39,7 +38,6 @@ struct MemoryView: View {
         }
         .navigationTitle("Hafıza")
         .toolbarTitleDisplayMode(.inline)
-        .sheet(item: $edited) { Rewriting(row: $0, memory: memory) }
     }
 }
 
@@ -64,38 +62,84 @@ struct MemorySheet: View {
 private struct MemoryRow: View {
     let row: Remembered
     let memory: Memory
-    let edit: () -> Void
 
     var body: some View {
-        HStack(alignment: .firstTextBaseline) {
+        NavigationLink {
+            MemoryDetail(row: row, memory: memory)
+        } label: {
             VStack(alignment: .leading, spacing: 3) {
                 Text(row.text)
-                Text(row.reason).font(.subheadline).foregroundStyle(.secondary)
-            }
-            Spacer(minLength: 0)
-            if row.isLocked == true {
-                Image(systemName: "lock.fill").foregroundStyle(.secondary).accessibilityLabel("Kilitli")
+                reason.font(.subheadline).foregroundStyle(.secondary)
             }
         }
-        .accessibilityElement(children: .combine)
         .swipeActions {
             Button("Unut", systemImage: "trash", role: .destructive) { memory.forget(row) }
             if let isLocked = row.isLocked {
-                lock(isLocked)
-                Button("Düzelt", systemImage: "pencil", action: edit)
+                Button(isLocked ? "Kilidi aç" : "Kilitle", systemImage: isLocked ? "lock.open" : "lock") { memory.lock(row, !isLocked) }
             }
-        }
-        .contextMenu {
-            if let isLocked = row.isLocked {
-                Button("Düzelt", systemImage: "pencil", action: edit)
-                lock(isLocked)
-            }
-            Button("Unut", systemImage: "trash", role: .destructive) { memory.forget(row) }
         }
     }
 
-    private func lock(_ isLocked: Bool) -> some View {
-        Button(isLocked ? "Kilidi aç" : "Kilitle", systemImage: isLocked ? "lock.open" : "lock") { memory.lock(row, !isLocked) }
+    /// The lock stands in the line, where it takes no width from large text.
+    private var reason: Text {
+        guard row.isLocked == true else { return Text(row.reason) }
+        return Text("\(Image(systemName: "lock.fill")) \(row.reason)").accessibilityLabel(Text("Kilitli. \(row.reason)"))
+    }
+}
+
+/// One thing that is remembered, and all he can do about it.
+private struct MemoryDetail: View {
+    let row: Remembered
+    let memory: Memory
+    @State private var text: String
+    @State private var isLocked: Bool
+    @Environment(\.dismiss) private var dismiss
+
+    init(row: Remembered, memory: Memory) {
+        self.row = row
+        self.memory = memory
+        text = row.text
+        isLocked = row.isLocked == true
+    }
+
+    var body: some View {
+        Form {
+            Section {
+                if row.isLocked == nil { Text(row.text) } else { TextField("Bilgi", text: $text, axis: .vertical) }
+            } footer: {
+                Text(row.reason)
+            }
+            if row.isLocked != nil {
+                Section {
+                    Toggle("Kilitli", isOn: $isLocked)
+                } footer: {
+                    Text("Kilitliyken konuşurken söylediklerinle değişmez, yalnızca burada değişir.")
+                }
+            }
+            Section {
+                Button("Unut", role: .destructive) {
+                    memory.forget(row)
+                    dismiss()
+                }
+            }
+        }
+        .navigationTitle(row.kind.title)
+        .toolbarTitleDisplayMode(.inline)
+        .toolbar {
+            if row.isLocked != nil {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Kaydet", systemImage: "checkmark", action: save).disabled(new.isEmpty || (new == row.text && isLocked == row.isLocked))
+                }
+            }
+        }
+    }
+
+    private var new: String { text.trimmingCharacters(in: .whitespacesAndNewlines) }
+
+    private func save() {
+        if new != row.text { memory.change(row, to: new) }
+        if isLocked != row.isLocked { memory.lock(row, isLocked) }
+        dismiss()
     }
 }
 
@@ -117,58 +161,12 @@ private struct ForgetEverything: View {
     }
 }
 
-/// One sentence, in his own words.
-private struct Rewriting: View {
-    let row: Remembered
-    let memory: Memory
-    @State private var text: String
-    @Environment(\.dismiss) private var dismiss
-    @FocusState private var isWriting: Bool
-
-    init(row: Remembered, memory: Memory) {
-        self.row = row
-        self.memory = memory
-        text = row.text
-    }
-
-    var body: some View {
-        NavigationStack {
-            Form {
-                Section {
-                    TextField("Bilgi", text: $text, axis: .vertical).focused($isWriting)
-                } footer: {
-                    Text(row.reason)
-                }
-            }
-            .navigationTitle("Düzelt")
-            .toolbarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Vazgeç", systemImage: "xmark") { dismiss() }
-                }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Kaydet", systemImage: "checkmark", action: save).disabled(new.isEmpty || new == row.text)
-                }
-            }
-            .onAppear { isWriting = true }
-        }
-        .presentationDetents([.medium, .large])
-    }
-
-    private var new: String { text.trimmingCharacters(in: .whitespacesAndNewlines) }
-
-    private func save() {
-        memory.change(row, to: new)
-        dismiss()
-    }
-}
-
 private extension Remembered.Kind {
     var title: LocalizedStringResource {
         switch self {
         case .person: "Kişiler ve yerler"
         case .app: "Uygulamalar"
-        case .wish: "İsteklerin ve sana dair"
+        case .wish: "Sana dair"
         case .habit: "Düşünmeden yaptıklarım"
         case .usage: "Telefonu kullanışın"
         case .over: "Artık geçerli değil"
@@ -182,7 +180,7 @@ private extension Remembered.Kind {
         case .wish: "Bir işi yaparken bunları göz önünde tutarım."
         case .habit: "Bir kez yaptığım işler. Benzerini söylediğinde hemen yaparım."
         case .usage: "Yalnızca hangi uygulamayı ne zaman açtığını sayarım, dört hafta boyunca. Banka, sağlık ve parola uygulamalarını saymam."
-        case .over: "Kısa süre sonra kendiliğinden silinir."
+        case .over: "30 gün sonra kendiliğinden silinir."
         }
     }
 }

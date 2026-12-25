@@ -495,6 +495,14 @@ impl Service {
     }
 
     async fn fulfil(&mut self, wish: Wish<'_>, guess: Option<Guess>, phone: &mut Phone, catalog: &Catalog, mut app: Option<&mut Companion>) -> Result<ToApp, ServeError> {
+        if let Some(id) = wish.id
+            && let Some(command) = self.keeper.command(wish.words, now().date())
+        {
+            if let Some(wrong) = guess {
+                self.forget(&wrong)?;
+            }
+            return self.obey(command, id, phone, app).await;
+        }
         // another program that reads the screen ends our reading of it
         if !phone.eyes().is_open() {
             *phone = Phone::connect(&mut self.way).await?;
@@ -513,11 +521,6 @@ impl Service {
             }
             None => None,
         };
-        if let Some(id) = wish.id
-            && let Some(command) = self.keeper.command(wish.words, now().date())
-        {
-            return self.obey(command, id, phone, app).await;
-        }
         // whoever says "hayır, o değil" does not want the same again
         if let Some((pattern, _)) = self.last_habit.take_if(|(_, since)| habit::is_correction(wish.words) || since.elapsed() > REGRET)
             && habit::is_correction(wish.words)
