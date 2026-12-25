@@ -41,11 +41,21 @@ pub struct Job {
     pub since: DateTime,
     /// It was planned for this time, so nobody may be there.
     pub is_planned: bool,
-    /// Empty for a plain request, which is here only for what stands in its ledger.
+    /// Empty for a plain request, which is here only for what stands in its ledger, and for whatever is over.
     pub parts: Vec<Part>,
     /// What the parts found out.
     pub values: BTreeMap<String, Vec<String>>,
     pub ledger: Vec<Entry>,
+    /// How it ended. That is kept for a while: an app that has not heard it asks again, and nothing is done twice for that.
+    #[serde(default)]
+    pub end: Option<End>,
+}
+
+/// What the owner was told in the end.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct End {
+    pub text: String,
+    pub has_worked: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -412,7 +422,12 @@ impl Gate {
 
 impl Job {
     pub fn new(id: &str, words: &str, is_planned: bool, parts: Vec<Part>, now: DateTime) -> Self {
-        Self { id: id.to_owned(), words: words.to_owned(), since: now, is_planned, parts, values: BTreeMap::new(), ledger: Vec::new() }.tidy()
+        Self { id: id.to_owned(), words: words.to_owned(), since: now, is_planned, parts, values: BTreeMap::new(), ledger: Vec::new(), end: None }.tidy()
+    }
+
+    /// Nothing is left of it but how it ended.
+    pub fn ended(&self, text: &str, has_worked: bool) -> Self {
+        Self { parts: Vec::new(), values: BTreeMap::new(), ledger: Vec::new(), end: Some(End { text: text.to_owned(), has_worked }), ..self.clone() }
     }
 
     /// A plain request that only the owner can go on with, and what it has done until then.

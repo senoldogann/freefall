@@ -18,16 +18,28 @@ use crate::core::screen::{Role, Screen};
 use crate::core::words::fold;
 use crate::store::{Keep, StoreError};
 
+/// So many of those that are over are kept. An app asks again within seconds, or when somebody opens it the next time.
+const MOST_ENDED: usize = 20;
+
 /// Puts a job back after something happened to it. Of plain requests only the last one is worth keeping.
 pub fn save(jobs: &mut dyn Keep, job: Job) -> Result<(), StoreError> {
-    let is_kept = |other: &&Job| other.id == job.id || !(other.parts.is_empty() && job.parts.is_empty());
+    let is_plain = |job: &Job| job.parts.is_empty() && job.end.is_none();
+    let is_kept = |other: &&Job| other.id == job.id || !(is_plain(other) && is_plain(&job));
     let mut all: Vec<Job> = jobs.all().iter().filter(is_kept).cloned().collect();
     match all.iter_mut().find(|other| other.id == job.id) {
         Some(place) if *place == job => return Ok(()),
         Some(place) => *place = job,
         None => all.push(job),
     }
+    let mut surplus = all.iter().filter(|job| job.end.is_some()).count().saturating_sub(MOST_ENDED);
+    all.retain(|job| job.end.is_none() || surplus == 0 || { surplus -= 1; false });
     jobs.replace(all)
+}
+
+/// Keeps nothing of a request but how it ended.
+pub fn end(jobs: &mut dyn Keep, id: &str, text: &str, has_worked: bool) -> Result<(), StoreError> {
+    let ended = find(jobs, id).map(|job| job.ended(text, has_worked));
+    ended.map_or(Ok(()), |job| save(jobs, job))
 }
 
 pub fn remove(jobs: &mut dyn Keep, id: &str) -> Result<(), StoreError> {
@@ -353,8 +365,10 @@ impl Runner {
         let result = match next {
             Next::Over => {
                 let (text, has_worked) = job.result();
+                // on the disk before anybody hears it, or it would be done again for an app that has not
+                end(crew.jobs(), &job.id, &text, has_worked)?;
                 crew.conclude(&job, &text, has_worked);
-                remove(crew.jobs(), &job.id).map_err(Broken::Store)
+                Ok(())
             }
             _ if job.is_old(now) => {
                 crew.show(&job, Some(&job.renewal()));
@@ -516,7 +530,8 @@ async fn try_part(crew: &mut impl Crew, mut job: Job, number: usize) -> Result<J
         save(crew.jobs(), job.clone())?;
     }
     if !job.traces(number).is_empty() {
-        if is_done(crew, &job, number).await? {
+        // a note that was only overlooked would be there twice, so before it is written anew it is looked for once more
+        if is_done(crew, &job, number).await? || (job.open(number).is_empty() && is_done(crew, &job, number).await?) {
             return Ok(match job.missing(number) {
                 Some(name) if !job.open(number).is_empty() => job.half_done(number, name),
                 Some(_) => return again(crew, job, number).await,

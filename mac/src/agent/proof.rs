@@ -166,7 +166,11 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
         let Some(row) = self.now.items.iter().filter(leads_on).find(|item| proof::shows(&one(item), name)).cloned() else { return Ok(false) };
         self.act(row.object, Act::Press).await?;
         if !self.stir(QUIET).await? {
-            return Ok(false);
+            // iOS misses a press now and then, and opening something twice does no harm
+            self.act(row.object, Act::Press).await?;
+            if !self.stir(QUIET).await? {
+                return Ok(false);
+            }
         }
         self.rest().await?;
         if proof.is_seen(&self.now, true) {

@@ -563,6 +563,9 @@ async fn live(scenario: &'static Scenario, world: &World, bytes: &Arc<Mutex<Vec<
         }
         // the app asks again for what it has got no result for. If that has done something already, the service only says so
         let begun = jobs::find(&team.disk, "a1");
+        if let Some(end) = begun.and_then(|job| job.end.clone()) {
+            return (end.text, end.has_worked, team.cards);
+        }
         if begun.is_some_and(|job| job.parts.is_empty()) {
             return ("Emin değilim, yarıda kaldı.".into(), false, team.cards);
         }
@@ -579,9 +582,6 @@ async fn live(scenario: &'static Scenario, world: &World, bytes: &Arc<Mutex<Vec<
             continue;
         }
         let called = runner.open_call(&team.disk).map(|(job, card)| (job.clone(), card));
-        if std::env::var_os("DEBUG").is_some() {
-            println!("now {} moments {} work {} called {:?} next {:?} runner {:?}", team.now(), fate.moments().len(), runner.has_work(&team.disk, &team.app(), team.is_heard(), team.now()), called.as_ref().map(|(_, card)| &card.question), team.disk.jobs.first().map(|job| job.next("", team.now())), runner);
-        }
         if runner.has_work(&team.disk, &team.app(), team.is_heard(), team.now()) {
             runner.go_on(&mut team).await.expect("the disk works");
         } else if let Some((job, card)) = called {
@@ -830,12 +830,6 @@ async fn the_real_claude_does_them_too() {
         }
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
-}
-
-#[tokio::test(start_paused = true)]
-async fn debug_pair() {
-    let end = run(&SCENARIOS[16], &[Fault::Ignore(32), Fault::Interrupt(20), Fault::Interrupt(9)], 0, std::env::var_os("ACCENT").is_some()).await;
-    println!("{} {:?}", end.text, end.world.facts());
 }
 
 macro_rules! jobs {
