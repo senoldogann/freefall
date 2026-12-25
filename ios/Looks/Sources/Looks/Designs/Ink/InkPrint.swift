@@ -1,42 +1,66 @@
 import Accelerate
 import SwiftUI
 
-/// The two tones ink has on paper, each as red, green and blue: dense, and thinned with water.
-struct InkTones: Equatable {
-    let dense: [Double]
-    let pale: [Double]
-
-    init(dense: [Double], pale: [Double]) {
-        self.dense = dense
-        self.pale = pale
-    }
-
-    init(_ colors: Colors) {
-        let shade = { (role: KeyPath<Palette, Swatch>) in colors.palette[keyPath: role].shade(colors.scheme, colors.contrast).parts }
-        dense = shade(\.ink)
-        pale = shade(\.signalText)
-    }
-}
-
-/// Pigment on a wash. The numbers say how much of the paper each covers, 0...1.
-struct InkPrint {
-    let pigment: InkPlane
-    let wash: InkPlane
-
-    /// A picture that is clear wherever there is no ink.
-    func picture(in tones: InkTones) -> CGImage? {
-        let side = pigment.side, count = vDSP_Length(side * side)
-        let below = wash - wash * pigment
-        let colors = zip(tones.dense, tones.pale).map { dense, pale in Float(255 * pale) * below + Float(255 * dense) * pigment }
-        var bytes = [UInt8](repeating: 0, count: side * side * 4)
-        bytes.withUnsafeMutableBufferPointer { bytes in
-            guard let first = bytes.baseAddress else { return }
-            for (channel, plane) in (colors + [255 * (below + pigment)]).enumerated() { vDSP_vfixru8(plane.values, 1, first + channel, 4, count) }
+extension InkPlane {
+    /// A picture in one colour: clear where a number is 0, covered where it is 1.
+    func picture(in shade: Shade) -> CGImage? {
+        // one colour has only 256 strengths, which a table turns into pixels faster than any arithmetic
+        let strengths = (0...255).map { level in
+            let parts = shade.parts.map { UInt32(($0 * Double(level)).rounded()) }
+            return Float(bitPattern: parts[0] | parts[1] << 8 | parts[2] << 16 | UInt32(level) << 24)
         }
-        guard let provider = CGDataProvider(data: Data(bytes) as CFData), let space = CGColorSpace(name: CGColorSpace.sRGB) else { return nil }
+        var levels = [UInt8](repeating: 0, count: values.count)
+        var pixels = Data(count: values.count * 4)
+        values.withUnsafeBytes { values in
+            levels.withUnsafeMutableBytes { levels in
+                pixels.withUnsafeMutableBytes { pixels in
+                    // the call only reads this one, though its type does not say so
+                    var source = buffer(UnsafeMutableRawPointer(mutating: values.baseAddress), 4)
+                    var middle = buffer(levels.baseAddress, 1), target = buffer(pixels.baseAddress, 4)
+                    vImageConvert_PlanarFtoPlanar8(&source, &middle, 1, 0, vImage_Flags(kvImageNoFlags))
+                    vImageLookupTable_Planar8toPlanarF(&middle, &target, strengths, vImage_Flags(kvImageNoFlags))
+                }
+            }
+        }
+        guard let provider = CGDataProvider(data: pixels as CFData), let space = CGColorSpace(name: CGColorSpace.sRGB) else { return nil }
         return CGImage(
             width: side, height: side, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: side * 4, space: space,
             bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue), provider: provider, decode: nil, shouldInterpolate: true, intent: .defaultIntent
         )
+    }
+
+    private func buffer(_ data: UnsafeMutableRawPointer?, _ bytes: Int) -> vImage_Buffer {
+        vImage_Buffer(data: data, height: vImagePixelCount(side), width: vImagePixelCount(side), rowBytes: side * bytes)
+    }
+}
+
+/// Ink on paper: thinned with water, and over it the pigment.
+struct InkLayers {
+    let wash: InkPlane
+    let pigment: InkPlane
+}
+
+struct InkPrint: View {
+    let layers: InkLayers
+    @Environment(\.colors) private var colors
+
+    var body: some View {
+        ZStack {
+            // washed ink has the colour that the look has for text of this kind
+            InkSheet(plane: layers.wash, shade: shade(\.signalText))
+            InkSheet(plane: layers.pigment, shade: shade(\.ink))
+        }
+    }
+
+    private func shade(_ role: KeyPath<Palette, Swatch>) -> Shade { colors.palette[keyPath: role].shade(colors.scheme, colors.contrast) }
+}
+
+/// A plane in one colour, as large as its place.
+struct InkSheet: View {
+    let plane: InkPlane
+    let shade: Shade
+
+    var body: some View {
+        if let picture = plane.picture(in: shade) { Image(decorative: picture, scale: 1).resizable().interpolation(.high).aspectRatio(1, contentMode: .fit) }
     }
 }

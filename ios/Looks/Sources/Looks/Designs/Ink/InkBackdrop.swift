@@ -14,7 +14,7 @@ struct InkBackdrop: View {
                     ZStack {
                         LinearGradient(colors: [colors.card.opacity(scheme == .dark ? 0.55 : 0.8), colors.card.opacity(0), colors.ink.opacity(scheme == .dark ? 0 : 0.022)], startPoint: .topLeading, endPoint: .bottomTrailing)
                         if let grain = Self.grain { Image(decorative: grain, scale: 3).resizable(resizingMode: .tile).opacity(scheme == .dark ? 0.55 : 1) }
-                        InkSheet(ink: colors.signalText, light: colors.card, strength: scheme == .dark ? 0.75 : 1)
+                        InkFibres(ink: colors.signalText, light: colors.card, strength: scheme == .dark ? 0.75 : 1)
                     }
                 }
             }
@@ -23,13 +23,12 @@ struct InkBackdrop: View {
     private static let grain: CGImage? = {
         let side = 384
         let tooth = 0.6 * InkPlane.grain(side: side) + 0.4 * InkPlane.hills(side: side, count: 128, seed: 41)
-        return InkPrint(pigment: InkPlane(side: side, all: 0), wash: tooth.through(InkCurve(over: 0...1) { height in 0.05 * height }))
-            .picture(in: InkTones(dense: [0.35, 0.42, 0.52], pale: [0.35, 0.42, 0.52]))
+        return (0.05 * tooth).picture(in: 0x596B85)
     }()
 }
 
 /// The fibres, dark ones and bright ones.
-private struct InkSheet: View {
+private struct InkFibres: View {
     let ink: Color
     let light: Color
     let strength: Double
@@ -47,8 +46,8 @@ private struct InkSheet: View {
                     control1: CGPoint(x: start.x + cos(angle + bow) * length * 0.4, y: start.y + sin(angle + bow) * length * 0.4),
                     control2: CGPoint(x: start.x + cos(angle - bow * 0.6) * length * 0.7, y: start.y + sin(angle - bow * 0.6) * length * 0.7)
                 )
-                let isDark = fibre.isMultiple(of: 3)
-                let shade = (isDark ? ink : light).opacity((isDark ? 0.05 + 0.07 * Double(dice.roll()) : 0.35 + 0.4 * Double(dice.roll())) * strength)
+                let isDark = fibre.isMultiple(of: 4)
+                let shade = (isDark ? ink : light).opacity((isDark ? 0.025 + 0.045 * Double(dice.roll()) : 0.30 + 0.40 * Double(dice.roll())) * strength)
                 context.stroke(path, with: .color(shade), style: StrokeStyle(lineWidth: 0.5 + 0.5 * CGFloat(dice.roll()), lineCap: .round))
             }
         }

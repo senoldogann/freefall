@@ -21,6 +21,8 @@ struct InkPaper: Sendable {
     let splashes: InkPlane
     /// Where dried ink is darker, around 1.
     let mottle: InkPlane
+    /// How much light the middle of the drop lets through, because its pigment has moved to the edge.
+    let pool: InkPlane
     /// The ways that ink takes when it runs down the page.
     let runs: InkRuns
 
@@ -43,6 +45,7 @@ struct InkPaper: Sendable {
         turn = place.turn
         splashes = InkPlane.splashes(side: side, count: 11, from: Self.radius, seed: 17) + 5 * (-0.5 + slopes) + 2 * tooth
         mottle = 0.70 + 0.35 * bumps + 0.35 * slopes + 0.22 * grain
+        pool = beyond.through(InkCurve(over: 0...160) { depth in 0.11 * InkCurve.rise(10, 130, depth) }, times: -1, plus: 0) * mottle
         runs = InkRuns(side: side, unevenness: 2.2 * (-0.5 + slopes) + 0.8 * tooth)
     }
 }
@@ -80,9 +83,12 @@ struct InkRuns: Sendable {
 extension InkPlane {
     /// Each point's way to the right and downwards from the middle, 1 at the edges.
     static func ways(side: Int) -> (x: InkPlane, y: InkPlane) {
-        let axis = vDSP.ramp(withInitialValue: 1 / Float(side) - 1, increment: 2 / Float(side), count: side)
-        let x = InkPlane(side: side, Array(repeatElement(axis, count: side).joined()))
-        return (x, x.turned)
+        let axis = vDSP.ramp(withInitialValue: 1 / Float(side) - 1, increment: 2 / Float(side), count: side), ones = [Float](repeating: 1, count: side)
+        var x = [Float](repeating: 0, count: side * side)
+        // the same row again and again
+        vDSP_mmul(ones, 1, axis, 1, &x, 1, vDSP_Length(side), vDSP_Length(side), 1)
+        let plane = InkPlane(side: side, x)
+        return (plane, plane.turned)
     }
 
     /// How far each point is from the middle, 1 at the edges, and in which direction, in turns clockwise from the top.

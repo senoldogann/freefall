@@ -32,7 +32,7 @@ extension View {
     /// The more there is to read, the smaller it is set. Very large letters are all of one size, or long words would break.
     func set(for text: String, in size: DynamicTypeSize) -> some View {
         let cut = switch text.count {
-        case _ where size.isAccessibilitySize: Cut(.paper, .headline, .semibold)
+        case _ where size.isAccessibilitySize: Cut(.paper, .headline, .semibold).tracked(-0.6)
         case ...64: Cut(.paper, .largeTitle, .semibold)
         case ...130: Cut(.paper, .title, .semibold)
         default: Cut(.paper, .title2, .regular)

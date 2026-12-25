@@ -30,13 +30,19 @@ struct InkPlane: Sendable {
     var fraction: InkPlane { InkPlane(side: side, vDSP.subtract(values, vForce.floor(values))) }
 
     func clipped(to range: ClosedRange<Float>) -> InkPlane { InkPlane(side: side, vDSP.clip(values, to: range)) }
+    /// The larger of two numbers at each point: where either ink lies, there is ink.
     func or(_ other: InkPlane) -> InkPlane { InkPlane(side: side, vDSP.maximum(values, other.values)) }
 
-    /// Sends every number through a curve.
-    func through(_ curve: InkCurve) -> InkPlane {
-        var (scale, offset) = (curve.scale, curve.offset)
-        var result = [Float](repeating: 0, count: values.count)
-        vDSP_vtabi(values, 1, &scale, &offset, curve.table, vDSP_Length(curve.table.count), &result, 1, vDSP_Length(values.count))
+    func through(_ curve: InkCurve) -> InkPlane { through(curve, times: 1, plus: 0) }
+
+    /// Sends every number through a curve, after it was multiplied and moved.
+    func through(_ curve: InkCurve, times factor: Float, plus offset: Float) -> InkPlane {
+        var (scale, start) = (curve.scale * factor, curve.scale * offset + curve.offset)
+        let result = [Float](unsafeUninitializedCapacity: values.count) { result, count in
+            guard let first = result.baseAddress else { return }
+            vDSP_vtabi(values, 1, &scale, &start, curve.table, vDSP_Length(curve.table.count), first, 1, vDSP_Length(values.count))
+            count = values.count
+        }
         return InkPlane(side: side, result)
     }
 
@@ -55,7 +61,7 @@ struct InkCurve: Sendable {
     let offset: Float
 
     init(over range: ClosedRange<Float>, _ height: (Float) -> Float) {
-        let steps = 512, step = (range.upperBound - range.lowerBound) / Float(steps)
+        let steps = 256, step = (range.upperBound - range.lowerBound) / Float(steps)
         table = (0...steps).map { height(range.lowerBound + Float($0) * step) }
         scale = 1 / step
         offset = -range.lowerBound / step

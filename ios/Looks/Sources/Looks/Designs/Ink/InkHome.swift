@@ -8,29 +8,40 @@ struct InkHome: View {
 
     var body: some View {
         GeometryReader { area in
-            if textSize.isAccessibilitySize {
-                Scrolling(fade: 40) { column(margin: 20) { small } below: { EmptyView() } }
+            let size = area.size
+            if size.width > size.height {
+                // turned on its side it is an open book: words on the left page, the drop on the right one
+                HStack(spacing: 0) {
+                    Scrolling(fade: Self.fade) { column { EmptyView() } drop: { EmptyView() } }
+                    parts.stage.frame(width: size.height, height: size.height)
+                }
+            } else if textSize.isAccessibilitySize {
+                // very large words need the page for themselves, so the drop is a small one above them
+                Scrolling(fade: Self.fade) { column { drop(132, beyondMargin: 0) } drop: { EmptyView() } }
             } else {
-                Scrolling(fade: 40) { column(margin: Self.margin) { EmptyView() } below: { large(in: area.size) }.frame(minHeight: area.size.height, alignment: .top) }
+                Scrolling(fade: Self.fade) {
+                    column { EmptyView() } drop: {
+                        Spacer(minLength: 0)
+                        drop(side(in: size), beyondMargin: margin - 6)
+                    }
+                    .frame(minHeight: size.height, alignment: .top)
+                }
             }
         }
-        .safeAreaInset(edge: .top, spacing: 0) { InkHead(parts: parts, margin: textSize.isAccessibilitySize ? 20 : Self.margin) }
+        .safeAreaInset(edge: .top, spacing: 0) { InkHead(parts: parts, margin: margin) }
         .safeAreaInset(edge: .bottom, spacing: 0) { InkFoot(parts: parts) }
         .textRenderer(InkLetters())
     }
 
-    /// The text field sets its text this far from the edge, and everything else stands under it.
-    static let margin: CGFloat = 38
-
-    private func column(margin: CGFloat, @ViewBuilder above: () -> some View, @ViewBuilder below: () -> some View) -> some View {
-        VStack(alignment: .leading, spacing: 20) {
+    private func column(@ViewBuilder above: () -> some View, @ViewBuilder drop: () -> some View) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
             above()
-            parts.notices.dressed(.marked)
+            parts.notices.dressed(.marked).padding(.bottom, 20)
             parts.words.set(for: said, in: textSize)
             parts.question.set(for: said, in: textSize)
-            below()
-            parts.permission.dressed(.sealed)
-            parts.past(.lines)
+            drop()
+            parts.permission.dressed(.sealed).padding(.top, 20)
+            parts.past(.lines).padding(.top, 20)
         }
         .multilineTextAlignment(.leading)
         .padding(.horizontal, margin)
@@ -38,64 +49,32 @@ struct InkHome: View {
         .padding(.bottom, 18)
     }
 
-    private func large(in area: CGSize) -> some View {
-        let side: CGFloat = parts.flight.phase.isBusy ? min(340, area.width - 90) : parts.flight.phase == .idle ? 296 : 250
-        return VStack(spacing: 0) {
-            Spacer(minLength: 0)
-            parts.stage
-                .frame(width: side, height: side)
-                .frame(maxWidth: .infinity, alignment: .trailing)
-                .padding(.trailing, -Self.margin + 6)
+    /// Where it stands nothing else does, so it may reach over the margin of the words.
+    private func drop(_ side: CGFloat, beyondMargin: CGFloat) -> some View {
+        parts.stage
+            .frame(width: side, height: side)
+            .frame(maxWidth: .infinity, alignment: .trailing)
+            .padding(.trailing, -beyondMargin)
+    }
+
+    /// Without the index below it there is room for a large one.
+    private func side(in size: CGSize) -> CGFloat {
+        switch parts.flight.phase {
+        case .listening, .working, .asking: min(340, size.width - 90)
+        case .idle: min(296, size.width - 90)
+        case .landed, .failed: 250
         }
     }
 
-    private var small: some View { parts.stage.frame(width: 132, height: 132).frame(maxWidth: .infinity, alignment: .trailing) }
+    /// The text field sets its text 38 points from the edge, and everything else stands under it.
+    private var margin: CGFloat { textSize.isAccessibilitySize ? 16 : 38 }
 
     private var said: String {
         switch parts.flight.phase {
         case .landed, .failed: parts.flight.status
-        default: parts.flight.heard
+        case .idle, .listening, .working, .asking: parts.flight.heard
         }
     }
-}
 
-/// The name of the book and the way to the settings.
-private struct InkHead: View {
-    let parts: HomeParts
-    let margin: CGFloat
-
-    var body: some View {
-        HStack {
-            parts.wordmark.dynamicTypeSize(.large)
-            Spacer(minLength: 0)
-            // the sign has 12 points of air on each side
-            parts.settings.padding(.trailing, -12)
-        }
-        .dressed(.bare)
-        .padding(.horizontal, margin)
-        .frame(height: 48)
-    }
-}
-
-/// The line at the foot of the page. What can be done stands on it, and next to it the seal if the owner has to decide.
-private struct InkFoot: View {
-    let parts: HomeParts
-    @Environment(\.dynamicTypeSize) private var textSize
-
-    var body: some View {
-        parts.controls
-            .dressed(parts.flight.phase == .asking ? .answering : .bare)
-            .background { strokes.padding(.horizontal, isWriting ? 18 : 20).padding(.vertical, 10) }
-            .padding(.horizontal, isWriting ? 0 : 18)
-    }
-
-    private var isWriting: Bool { !parts.flight.phase.isBusy }
-
-    private var strokes: some View {
-        let row = textSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 10)) : AnyLayout(HStackLayout(spacing: 10))
-        return row {
-            InkLine().fill(.ink).frame(height: 5).frame(maxHeight: .infinity, alignment: .bottom).padding(.horizontal, isWriting ? 20 : 0).padding(.bottom, 5)
-            if parts.flight.phase == .asking { InkCut(corner: 5).fill(.signal) }
-        }
-    }
+    private static let fade: CGFloat = 40
 }

@@ -9,6 +9,8 @@ struct InkRing: Sendable {
     let cover: InkPlane
     /// When the brush comes by: 0 at the beginning of the stroke, 1 at its end.
     let when: InkPlane
+    /// The same way in clear water.
+    let track: InkPlane
 
     init() {
         let side = Self.side
@@ -24,6 +26,7 @@ struct InkRing: Sendable {
         let paper = 0.75 * (-0.5 + tooth) + 0.25 * (-0.5 + InkPlane.grain(side: side))
         cover = along.through(Self.load) + 1.55 * thirst * (-0.5 + hairs) + 0.36 * thirst * paper - aside.magnitude.through(Self.edge)
         // the hairs of a brush do not end in one line
+        track = cover.through(InkCurve(over: -0.15...1.6) { ink in InkCurve.rise(-0.15, 0.15, ink) * (0.17 + 0.17 * InkCurve.rise(0.4, 1.5, ink)) })
         when = along + 0.065 * (-0.5 + across.through(Self.ends)) + 0.012 * across.through(Self.bow)
     }
 
