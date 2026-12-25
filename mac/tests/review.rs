@@ -204,7 +204,7 @@ async fn s2_a_late_answer_to_a_question_that_was_given_up_is_not_given_to_the_ne
 // PATH=$PWD/tests/fake-claude/mute:$PATH cargo test --test review -- --ignored
 
 async fn first_line() -> String {
-    let mut brain = Brain::start(&Thinker::plan("claude-sonnet-5-6"), "").expect("started");
+    let mut brain = Brain::start(&Thinker::plan("claude-sonnet-5-6"), "");
     tokio::time::sleep(Duration::from_millis(300)).await;
     let answer = async {
         brain.ask("hi", None).await?;

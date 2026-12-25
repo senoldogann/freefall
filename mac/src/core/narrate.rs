@@ -30,6 +30,7 @@ pub fn narrate(action: &Action, seen: &Screen) -> String {
         Action::Need(..) => "Seni bekliyor".into(),
         Action::Expect(_) | Action::Look | Action::Picture | Action::AnswerValue(_) => "Kontrol ediliyor".into(),
         Action::Schedule { .. } | Action::Unschedule(_) => "Plan yapılıyor".into(),
+        Action::Deed(deed) => deed.doing.clone(),
         Action::Order(name, _) => match name.as_str() {
             "alarm" => "Alarm kuruluyor",
             "timer" => "Sayaç başlatılıyor",

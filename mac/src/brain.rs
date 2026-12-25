@@ -6,6 +6,8 @@ mod claude;
 
 use std::time::Duration;
 
+use tracing::warn;
+
 use crate::core::account::Allowance;
 use crate::core::provider::{Choice, Secret, Trouble};
 
@@ -14,6 +16,8 @@ pub use claude::sign_in;
 
 /// A model that thinks still sends signs of life; without any for this long it will not answer any more.
 const SILENCE: Duration = Duration::from_secs(25);
+/// The Claude that a key is tried with.
+const CHEAPEST: &str = "claude-haiku-5-5";
 
 #[derive(Debug, thiserror::Error)]
 pub enum BrainError {
@@ -36,7 +40,8 @@ impl BrainError {
         match self {
             Self::Status { status, .. } => Trouble::Status(*status),
             Self::Costs(_) => Trouble::Costs,
-            Self::Start(_) | Self::Stopped(_) | Self::Silent | Self::Refused(_) => Trouble::Unreachable,
+            Self::Start(_) => Trouble::Absent,
+            Self::Stopped(_) | Self::Silent | Self::Refused(_) => Trouble::Unreachable,
         }
     }
 }
@@ -80,15 +85,26 @@ impl Thinker {
 pub enum Brain {
     Claude(claude::ClaudeCode),
     Other(chat::Chat),
+    /// Nobody, because it could not be started. Everything that needs no thinking goes on, and whoever asks hears why.
+    Nobody { kind: std::io::ErrorKind, why: String },
 }
 
 impl Brain {
     /// Claude is ready for the first question a second or two later, so start it ahead of time.
-    pub fn start(thinker: &Thinker, instructions: &str) -> Result<Self, BrainError> {
-        Ok(match thinker {
-            Thinker::Claude { model, key } => Self::Claude(claude::ClaudeCode::start(model, key.as_ref(), instructions, &[])?),
-            Thinker::Other(endpoint) => Self::Other(chat::Chat::new(endpoint.clone(), instructions, None)?),
+    pub fn start(thinker: &Thinker, instructions: &str) -> Self {
+        let started = match thinker {
+            Thinker::Claude { model, key } => claude::ClaudeCode::start(model, key.as_ref(), instructions, &[]).map(Self::Claude),
+            Thinker::Other(endpoint) => chat::Chat::new(endpoint.clone(), instructions, None).map(Self::Other),
+        };
+        started.unwrap_or_else(|error| {
+            warn!(%error, "nobody can think");
+            let kind = if let BrainError::Start(error) = &error { error.kind() } else { std::io::ErrorKind::Other };
+            Self::Nobody { kind, why: error.to_string() }
         })
+    }
+
+    fn nobody(kind: std::io::ErrorKind, why: &str) -> BrainError {
+        BrainError::Start(std::io::Error::new(kind, why))
     }
 
     /// Whether anybody is there to be asked.
@@ -96,7 +112,15 @@ impl Brain {
         match self {
             Self::Claude(claude) => claude.is_running(),
             Self::Other(_) => true,
+            Self::Nobody { .. } => false,
         }
+    }
+
+    /// Whether Claude takes a key, for a few thousandths of a cent. Nothing but a question shows that it is paid for, too.
+    pub async fn check_key(key: &Secret) -> Result<(), BrainError> {
+        let mut claude = claude::ClaudeCode::start(CHEAPEST, Some(key), "Answer with ok.", &[])?;
+        claude.ask("ok?", None).await?;
+        claude.whole().await.map(drop)
     }
 
     /// Asks one question whose answer is a form: JSON as `schema` describes it.
@@ -121,6 +145,7 @@ impl Brain {
         match self {
             Self::Claude(claude) => claude.ask(message, picture).await,
             Self::Other(chat) => chat.ask(message, picture).await,
+            Self::Nobody { kind, why } => Err(Self::nobody(*kind, why)),
         }
     }
 
@@ -129,6 +154,7 @@ impl Brain {
         match self {
             Self::Claude(claude) => claude.next_line().await,
             Self::Other(chat) => chat.next_line().await,
+            Self::Nobody { kind, why } => Err(Self::nobody(*kind, why)),
         }
     }
 
@@ -143,7 +169,7 @@ impl Brain {
     pub fn allowance(&self) -> Allowance {
         match self {
             Self::Claude(claude) => claude.allowance.clone(),
-            Self::Other(_) => Allowance::default(),
+            Self::Other(_) | Self::Nobody { .. } => Allowance::default(),
         }
     }
 }
@@ -163,4 +189,18 @@ fn take_line(pending: &mut String) -> Option<String> {
 /// What is left when nothing more comes.
 fn take_rest(pending: &mut String) -> Option<String> {
     Some(std::mem::take(pending).trim().to_owned()).filter(|line| !line.is_empty())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn without_claude_whoever_asks_hears_why() {
+        let mut brain = Brain::Nobody { kind: std::io::ErrorKind::NotFound, why: "no claude".into() };
+        assert!(!brain.is_there());
+        let error = brain.ask("saat kaç", None).await.expect_err("nobody is there");
+        assert_eq!((error.trouble(), error.to_string().contains("no claude")), (Trouble::Absent, true));
+        assert!(brain.next_line().await.is_err());
+    }
 }

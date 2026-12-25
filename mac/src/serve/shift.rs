@@ -62,7 +62,7 @@ impl Service {
         };
         if answer.is_some() {
             if let Some(guess) = guess {
-                self.forget(&guess)?;
+                self.forget(&guess);
             }
             return Ok(answer);
         }
@@ -71,7 +71,7 @@ impl Service {
             && let Some(command) = self.keeper.command(wish.words, now().date())
         {
             if let Some(guess) = guess {
-                self.forget(&guess)?;
+                self.forget(&guess);
             }
             return match self.open_up(phone).await? {
                 Ok(()) => self.obey(command, wish.id, phone, app).await.map(Some),
@@ -94,7 +94,7 @@ impl Service {
         self.last = None;
         self.runner.wake();
         // the next request is not about its parts
-        self.talk.start_over()?;
+        self.talk.start_over();
         Ok(None)
     }
 
@@ -112,10 +112,9 @@ impl Service {
     }
 
     /// Claude did not answer, so nobody asks the same process again.
-    pub(super) fn ask_anew(&mut self) -> Result<(), BrainError> {
-        self.talk.renew()?;
-        self.judge = judge(&self.talk.thinker)?;
-        Ok(())
+    pub(super) fn ask_anew(&mut self) {
+        self.talk.renew();
+        self.judge = judge(&self.talk.thinker);
     }
 
     pub(super) fn has_work(&self, is_heard: bool) -> bool {
@@ -234,18 +233,18 @@ impl Shift<'_> {
         };
         match result {
             Ok(Report { outcome: Outcome::Stopped, .. }) => {
-                self.service.talk.start_over().map_err(not_now)?;
+                self.service.talk.start_over();
                 Err(Broken::PutOff)
             }
             Ok(report) => {
                 // the next part gets a Claude that knows nothing of this one, warmed up while this part is being proven
-                if report.thoughts > 0 { self.service.talk.start_over().map_err(not_now)? } else { self.service.talk.last_used = None }
+                if report.thoughts > 0 { self.service.talk.start_over() } else { self.service.talk.last_used = None }
                 Ok(report.outcome)
             }
             Err(AgentError::Store(error)) => Err(error.into()),
             Err(AgentError::Brain(error)) => {
                 self.explain(wish.id, &format!("{} Sonra devam ederim.", self.service.why_silent(&error)));
-                self.service.ask_anew().map_err(not_now)?;
+                self.service.ask_anew();
                 Err(not_now(error))
             }
             Err(error) => {
