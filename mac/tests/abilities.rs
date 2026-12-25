@@ -124,7 +124,7 @@ async fn done(world: &World, said: &str) -> (Outcome, usize) {
     let mut team = Team::new(&["fail \"nobody asked\""], &["asked"]);
     let report = carry_out(world, said, lines(said), &mut team).await;
     assert_eq!(report.thoughts, 0, "{said}: {report:?}");
-    (report.outcome, team.judge.asked.len())
+    (report.outcome, team.judge.mind.asked.len())
 }
 
 fn told(text: &str) -> Outcome {
