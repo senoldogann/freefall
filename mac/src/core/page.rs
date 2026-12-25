@@ -37,7 +37,7 @@ pub struct Row {
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Page {
     pub rows: Vec<Row>,
-    /// What speech recognition has to expect: people, places and apps the owner speaks of.
+    /// What speech recognition has to expect: people and places the owner speaks of, and the apps on his phone.
     pub names: Vec<String>,
 }
 
@@ -169,15 +169,19 @@ pub fn page(memory: &Memory, habits: &[Habit], diary: &Diary, catalog: &Catalog,
     Page { rows, names: spoken(memory, diary, catalog, today) }
 }
 
-/// More would attract wrong words, says Apple, and longer ones are not recognised.
+/// Apple asks for no more than so many, of one or two words each.
 const MOST_NAMES: usize = 100;
 const LONGEST_NAME: usize = 2;
 
+/// First what he speaks of, then the apps on his phone, those he used last before the others.
 fn spoken(memory: &Memory, diary: &Diary, catalog: &Catalog, today: Date) -> Vec<String> {
     let live: Vec<&Fact> = memory.facts.iter().filter(|fact| fact::is_live(fact, today)).collect();
     let named = live.iter().filter_map(|fact| fact.name.as_ref()).flat_map(|name| [name.said.clone(), name.means.clone()]);
     let things = live.iter().flat_map(|fact| fact::proper_names(&fact.text));
-    let apps = usage::week(diary, today, &|app| catalog.name(app).map(str::to_owned)).into_iter().map(|(_, name, _)| name);
+    let used: Vec<String> = usage::week(diary, today, &|app| catalog.name(app).map(str::to_owned)).into_iter().map(|(_, name, _)| name).collect();
+    // iOS understands the names of its own apps anyway
+    let mut apps = catalog.others();
+    apps.sort_by_key(|name| used.iter().position(|used| used == name).unwrap_or(used.len()));
     let short = |name: String| {
         let words: Vec<&str> = name.split([' ', ',']).filter(|word| !word.is_empty()).collect();
         // of a long name each word that is a name itself
@@ -240,7 +244,7 @@ mod tests {
                 (Kind::Over, "Kahveyi sütlü içiyorsun.", "25 Aralık'ta bitti."),
             ]
         );
-        assert_eq!(page.names, ["annem", "Fatma Hanım", "karga", "Foodora", "Spotify", "Yle", "Helsinki", "Harita"]);
+        assert_eq!(page.names, ["annem", "Fatma Hanım", "karga", "Foodora", "Spotify", "Yle", "Helsinki"]);
         assert_eq!(on(date(2025, 9, 5), TODAY), "5 Eylül 2025 günü");
     }
 
@@ -257,6 +261,18 @@ mod tests {
     #[test]
     fn long_names_are_expected_word_by_word() {
         let memory = memory(&[new("İş yerin Oulu Teknoloji Parkı'nda.", "work", Some(("iş yeri", "Oulu Teknoloji Parkı, B kapısı")), Source::Said)], TODAY);
-        assert_eq!(spoken(&memory, &Diary::default(), &catalog(), TODAY), ["iş yeri", "Oulu", "Teknoloji", "Parkı"]);
+        assert_eq!(spoken(&memory, &Diary::default(), &Catalog::default(), TODAY), ["iş yeri", "Oulu", "Teknoloji", "Parkı"]);
+    }
+
+    #[test]
+    fn the_apps_on_the_phone_come_after_what_he_speaks_of() {
+        let memory = memory(&[new("Annem dediğin kişi Fatma Hanım.", "mother contact", Some(("annem", "Fatma Hanım")), Source::Said)], TODAY);
+        let used = |app: &str| Use { at: TODAY.at(10, 0, 0, 0), app: app.into() };
+        let diary = Diary { uses: vec![used("fi.foodora"), used("com.apple.Maps")], counted: None };
+        assert_eq!(spoken(&memory, &diary, &catalog(), TODAY), ["annem", "Fatma Hanım", "Foodora", "Spotify"]);
+        // a phone full of apps does not push out whom he speaks of
+        let many = (0..200).map(|n| App { bundle_id: format!("test.app{n}"), name: format!("App{n}"), schemes: Vec::new() }).collect();
+        let names = spoken(&memory, &Diary::default(), &Catalog::new(many), TODAY);
+        assert_eq!((names.len(), names[1].as_str()), (100, "Fatma Hanım"));
     }
 }
