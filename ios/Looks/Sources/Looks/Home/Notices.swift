@@ -24,6 +24,8 @@ struct Notices: View {
                 ForEach(notices, id: \.self) { notice in
                     switch notice {
                     case .noMac: chip("Mac'ine bağlı değil", .warning).foregroundStyle(.alert).surface(.card, in: shape)
+                    // what fits into one line takes no more room than that
+                    case let .warning(text) where text.count <= 44: chip(text, .warning).foregroundStyle(.alert).surface(.card, in: shape)
                     case let .warning(text):
                         chip(text, .warning).foregroundStyle(.alert).multilineTextAlignment(.leading).padding(.vertical, 6).frame(maxWidth: .infinity, alignment: .leading).surface(.card, in: shape)
                     case let .fullTrust(end):
