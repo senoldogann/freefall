@@ -109,7 +109,7 @@ impl Risk {
             Self::Publish => &["post", "tweet", "gonderi olustur"],
             Self::Call => &["call", "facetime"],
             Self::React => &["takip et", "takipten cik", "takibi birak", "katil", "follow", "unfollow", "like", "join"],
-            Self::SignIn => &["giris yap", "oturum ac", "ile devam et", "ile surdur", "sign in", "log in", "login", "continue with"],
+            Self::SignIn => &["giris yap", "oturum ac", "ile devam et", "ile surdur", "parolayi doldur", "kullanici adini doldur", "sign in", "log in", "login", "continue with", "fill password"],
             Self::Grant => &["izin ver", "allow"],
             Self::Install | Self::Connection | Self::Setting | Self::Plan => &[],
         }
@@ -406,6 +406,7 @@ mod tests {
         assert_eq!(risk("Continue with Apple", &["Welcome"]), Some(Risk::SignIn));
         assert_eq!(risk("Sürdür", &["Siparişi onayla", "Toplam 250 TL"]), Some(Risk::Pay));
         assert_eq!(risk("Sürdür", &["Hoş geldin", "Kısa bir tur"]), None);
+        assert_eq!(risk("Parolayı Doldur", &["“ornek.fi” web sitesine “ali” parolanızla giriş yapılsın mı?"]), Some(Risk::SignIn));
     }
 
     #[test]

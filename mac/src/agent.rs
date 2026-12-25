@@ -24,6 +24,7 @@ use crate::core::order::{self, Order};
 use crate::core::prompt;
 use crate::core::schedule;
 use crate::core::screen::{self, Found, HOME_SCREEN, Item, Role, Screen, has_reached};
+use crate::core::signin;
 use crate::core::words::fold;
 use crate::jobs::Book;
 use crate::phone::{PhoneError, Spot};
@@ -52,6 +53,8 @@ const WRITTEN_PAGE_LEAVES: Duration = Duration::from_millis(750);
 const QUIET_SCROLL: Duration = Duration::from_millis(300);
 const QUIET_PICTURE: Duration = Duration::from_millis(120);
 const LONGEST_SETTLE: Duration = Duration::from_millis(1800);
+/// So long iOS may wait for the owner's face.
+const TIME_FOR_A_FACE: Duration = Duration::from_secs(30);
 
 #[derive(Debug, thiserror::Error)]
 pub enum AgentError {
@@ -176,6 +179,8 @@ pub enum Event {
     Step { line: String, ms: f64, problem: Option<String> },
     /// The screen the model is about to be shown.
     Shown { screen: String },
+    /// iOS waits for the owner's face to sign in to this site or app.
+    Look { place: String },
 }
 
 struct Moving {
@@ -794,6 +799,11 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
     /// model insists after it was told that nothing happened. Nothing is ever pressed twice by itself.
     async fn press(&mut self, item: &Item) -> Result<(), Stop> {
         self.may_press(item)?;
+        if signin::takes_up(item, &self.now)
+            && let Some(offer) = signin::offer(&self.now)
+        {
+            return self.sign_in(item, &offer).await;
+        }
         self.let_written_page_leave().await;
         self.task.book.passes(&self.now);
         let risk = guard::risk_of_item(item, &self.now);
@@ -814,6 +824,34 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
         }
         self.unmoved = Some((item.role, item.label.clone()));
         refuse("nothing changed on the screen; tap it once more only if you are sure that it is the right thing")
+    }
+
+    /// iOS signs in with what it keeps itself as soon as the owner has looked at the phone. Nothing of it is ever read here,
+    /// and only he can let it happen.
+    async fn sign_in(&mut self, button: &Item, offer: &signin::Offer) -> Result<(), Stop> {
+        self.may_change()?;
+        if offer.is_foreign {
+            return refuse("what iOS offers here was kept for another site or is for another device. Close it and end with need login");
+        }
+        let risk = Some(Risk::SignIn);
+        self.consent(risk, &format!("{} ({})", button.label, offer.title())).await?;
+        (self.notify)(Event::Look { place: offer.place.clone() });
+        self.act_once(button.object, risk).await?;
+        self.leave_trail(button);
+        let start = Instant::now();
+        while start.elapsed() < TIME_FOR_A_FACE {
+            if *self.task.stopped.borrow() {
+                return Err(Stop::Ended(Box::new(Outcome::Stopped)));
+            }
+            let screen = self.glance().await?;
+            if signin::offer(&screen).is_none() {
+                self.moving = Some(Moving { from: std::mem::replace(&mut self.now, screen), since: Instant::now(), awaited: None });
+                self.is_unseen = true;
+                return Ok(());
+            }
+            tokio::time::sleep(Duration::from_millis(200)).await;
+        }
+        refuse("the owner did not look at the phone, so iOS has not signed in. Leave the page open and end with need login")
     }
 
     /// The same rules as for pressing: many things happen on a long press, too.

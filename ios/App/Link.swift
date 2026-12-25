@@ -104,7 +104,7 @@ struct Plan: Decodable, Identifiable, Equatable {
 }
 
 struct FromMac: Decodable {
-    enum Kind: String, Decodable { case hello, ready, pong, known, working, ask, order, done, answer, failed, report, plans, memory, brains, notices, job }
+    enum Kind: String, Decodable { case hello, ready, pong, known, working, look, ask, order, done, answer, failed, report, plans, memory, brains, notices, job }
     let type: Kind
     let text: String?
     /// The errand this is about.

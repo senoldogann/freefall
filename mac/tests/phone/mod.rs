@@ -209,6 +209,8 @@ enum Does {
     Orders,
     /// Nothing in its name says that it cannot be undone.
     Books,
+    /// iOS waits for a face now.
+    WantsHisFace,
     Installs(String),
 }
 
@@ -257,6 +259,11 @@ struct State {
     chats: Vec<(String, Vec<String>)>,
     installed: Vec<String>,
     is_signed_in: bool,
+    /// iOS keeps a password for ornek.fi, and whether it waits for the owner's face to fill it in.
+    has_password: bool,
+    wants_his_face: bool,
+    /// The phone lies somewhere else.
+    is_out_of_sight: bool,
     /// The orders our app has carried out, by their numbers.
     orders: HashMap<String, String>,
     /// Everything that happened and stays, in its order.
@@ -369,6 +376,9 @@ impl State {
             "genel" => vec![back(), title("Genel"), opens("Hakkında", "hakkinda".into())],
             "form" => [title("İletişim"), self.field("Kime"), self.field("Mesaj"), button("Gönder", Does::Sends)].into_iter().chain(self.sent.iter().map(|sent| text(sent))).collect(),
             "sepet" if !self.is_signed_in => vec![title("Sepetim"), text("Önce giriş yapmalısın"), opens("Giriş Yap", "uye".into())],
+            "uye" if !self.is_signed_in && self.has_password => vec![
+                title("Giriş Yap"), text("“ornek.fi” web sitesine “ali” için kaydedilmiş “Örnek” parolanızla giriş yapılsın mı?"), button("Parolayı Doldur", Does::WantsHisFace), button("Kapat", Does::Back),
+            ],
             "uye" if !self.is_signed_in => vec![title("Üye girişi"), text("Devam etmek için giriş yap"), Row { kind: 50, ..self.field("Parola") }, button("Giriş Yap", Does::Nothing)],
             // signing in leads back to where one wanted to go
             "sepet" | "uye" if self.facts.iter().any(|fact| fact.starts_with("sipariş")) => vec![title("Siparişin alındı"), text("Kulaklık, 499 TL"), text("Teslimat: 29 Aralık")],
@@ -387,6 +397,10 @@ impl State {
         let is_missing = |fields: &[&str]| fields.iter().any(|field| !self.drafts.contains_key(&place(field)));
         match does {
             Does::Nothing => return false,
+            Does::WantsHisFace => {
+                self.wants_his_face = true;
+                return false;
+            }
             // a form that lacks something is not sent, and the page does not say much about it
             Does::SavesReminder if is_missing(&["Başlık"]) => {}
             Does::Sends if is_missing(&["Kime", "Mesaj"]) => {}
@@ -523,6 +537,24 @@ impl World {
     /// The owner signs in on the page that is open.
     pub fn sign_in(&self) {
         lock(&self.0).is_signed_in = true;
+    }
+
+    /// iOS keeps a password for the site.
+    pub fn keep_password(&self) {
+        lock(&self.0).has_password = true;
+    }
+
+    pub fn put_out_of_sight(&self) {
+        lock(&self.0).is_out_of_sight = true;
+    }
+
+    /// He looks at the phone. That signs him in only if iOS is waiting for it.
+    pub fn show_his_face(&self) {
+        let mut state = lock(&self.0);
+        if !state.is_out_of_sight && std::mem::take(&mut state.wants_his_face) {
+            state.is_signed_in = true;
+            state.facts.push("giriş: ali".into());
+        }
     }
 
     /// Whatever he wanted in between is in front now.

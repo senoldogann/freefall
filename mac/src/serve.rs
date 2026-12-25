@@ -743,7 +743,11 @@ impl Service {
         let is_traced = std::env::var_os("FREEFALL_TRACE").is_some();
         let notify = move |event: Event| match event {
             Event::Starting { what } => {
-                let _ = steps.send(what);
+                let _ = steps.send(ToApp::Working { text: what });
+            }
+            Event::Look { place } => {
+                info!("iOS waits for the owner's face");
+                let _ = steps.send(ToApp::Look { text: format!("Telefona bakar mısın? {place} için yüzün gerekiyor.") });
             }
             Event::Step { line, ms, problem } if is_traced => info!(line, ms = ms.round(), problem, "step"),
             Event::Thought { ms } => info!(ms = ms.round(), "thought"),
@@ -784,7 +788,7 @@ impl Service {
                 tokio::select! {
                     outcome = &mut work => break outcome,
                     // of a job only the parts are shown
-                    Some(text) = news.recv() => if let Some(app) = &app && wish.share.is_none() { tell(app, ToApp::Working { text }) },
+                    Some(message) = news.recv() => if let Some(app) = &app && (wish.share.is_none() || matches!(message, ToApp::Look { .. })) { tell(app, message) },
                     Some((inquiry, reply)) = questions.recv() => {
                         info!("the owner is asked");
                         open_question = Some((remember::person(&inquiry), reply));

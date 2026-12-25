@@ -431,6 +431,11 @@ final class Assistant {
             guard phase == .working else { return }
             steps += 1
             show(.working, text)
+        case .look:
+            // iOS waits for his face, and he may have put the phone down
+            guard phase == .working || job != nil else { return }
+            if phase == .working { show(.working, text) }
+            Task { await mouth.say(text) }
         case .ask:
             guard phase == .working else { return }
             guard let asked = message.inquiry else { return link.send(.consent(false)) }

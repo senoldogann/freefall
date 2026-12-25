@@ -24,4 +24,5 @@ pub mod screen;
 pub mod settings;
 pub mod trial;
 pub mod usage;
+pub mod signin;
 pub mod words;

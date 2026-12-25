@@ -257,6 +257,10 @@ impl Mind for Script {
         let last = self.at.saturating_sub(1);
         if self.is_judge || message.starts_with("Task: ") {
             (self.lines, self.at, self.failed) = (self.lines_for(message), 0, HashMap::new());
+        } else if message.contains("did not look at the phone") {
+            (self.lines, self.at) = (vec!["need login \"ornek.fi'ye giriş yap\"".into()], 0);
+        } else if message.contains("button \"Parolayı Doldur\"") {
+            self.lines.splice(self.at..self.at, ["tap \"Parolayı Doldur\"".to_owned(), "look".to_owned()]);
         } else if message.contains("title \"Üye girişi\"") {
             (self.lines, self.at) = (vec!["need login \"ornek.fi'ye giriş yap\"".into()], 0);
         } else if self.lines.get(last).is_some_and(|line| line != "look") {
@@ -414,8 +418,17 @@ impl<'a> Team<'a> {
             }
             std::future::pending::<()>().await
         };
-        let tell = |event: Event| if (is_real || std::env::var_os("DEBUG").is_some()) && let Event::Step { line, problem, .. } = event {
-            println!("        {line}{}", problem.map(|why| format!("  -> {why}")).unwrap_or_default());
+        let tell = |event: Event| match event {
+            Event::Step { line, problem, .. } if is_real || std::env::var_os("DEBUG").is_some() => println!("        {line}{}", problem.map(|why| format!("  -> {why}")).unwrap_or_default()),
+            // it takes him a moment to look up
+            Event::Look { .. } => {
+                let world = world.clone();
+                tokio::spawn(async move {
+                    tokio::time::sleep(Duration::from_secs(4)).await;
+                    world.show_his_face();
+                });
+            }
+            _ => {}
         };
         let owner = async {
             while let Some((_, mut reply)) = questions.recv().await {
@@ -805,6 +818,22 @@ async fn the_owner_has_time_from_when_he_is_called() {
     assert_eq!(runner.hear(&mut team.disk, "Giriş yaptım", now).expect("the disk works"), Some("Tamam."));
     runner.go_on(&mut team).await.expect("the disk works");
     assert_eq!((world.facts(), runner.open_call(&team.disk)), (vec!["sipariş: Kulaklık".to_owned()], None));
+}
+
+/// iOS signs in by itself with what it keeps, once he has looked at the phone. If he does not, he does it by hand.
+#[tokio::test(start_paused = true)]
+async fn ios_signs_in_when_he_looks_at_the_phone() {
+    for is_there in [true, false] {
+        let (scenario, world, fate) = (&SCENARIOS[7], World::new(), Fate::new(&[]));
+        world.keep_password();
+        if !is_there {
+            world.put_out_of_sight();
+        }
+        let (text, has_worked, cards) = live(scenario, &world, &Arc::default(), &fate, 0, false, Claude::new(scenario, true, false, 0)).await;
+        assert!(has_worked, "{text}");
+        let (signed_in, by_hand) = (world.count("giriş: ali"), cards.iter().filter(|card| card.question.contains("Giriş")).count());
+        assert_eq!((signed_in, by_hand, world.count("sipariş")), if is_there { (1, 0, 1) } else { (0, 1, 1) }, "{:?} {cards:?}", world.facts());
+    }
 }
 
 #[test]

@@ -67,6 +67,8 @@ pub enum ToApp {
     Ready,
     Pong,
     Working { text: String },
+    /// The owner has to look at the phone, which he may not have in his hand: said out loud as well.
+    Look { text: String },
     /// A question the owner answers with yes or no.
     Ask {
         #[serde(flatten)]

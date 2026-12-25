@@ -115,6 +115,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         let notify = |event: Event| match event {
             Event::Shown { screen } if trace => println!("{}", screen.lines().map(|line| format!("  | {line}\n")).collect::<String>()),
             Event::Shown { .. } | Event::Starting { .. } => {}
+            Event::Look { .. } => println!("    the owner has to look at the phone"),
             Event::Thought { ms } => println!("  thought {ms:.0} ms"),
             Event::Step { line, ms, problem } => println!("    {line}  {ms:.0} ms{}", problem.map(|why| format!("  -> {why}")).unwrap_or_default()),
         };
