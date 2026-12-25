@@ -1,36 +1,21 @@
 import SwiftUI
 
+/// The moon in front of the sun. The louder the owner speaks, the farther its light reaches.
 struct EclipseStage: View {
     let flight: Flight
-    @Environment(\.colors) private var colors
 
     var body: some View {
-        Fitted { side in
-            let energy = KitDraw.energy(flight)
-            ZStack {
-                Canvas { context, size in
-                    let center = CGPoint(x: size.width / 2, y: size.height / 2)
-                    let radius = min(size.width, size.height) * 0.28
-                    let spin = KitDraw.spin(flight, period: 18) * .pi * 2
-                    for index in 0..<56 {
-                        let angle = Double(index) / 56 * .pi * 2 + spin
-                        let reach = radius * (0.16 + energy * 0.28) * (0.72 + 0.28 * sin(Double(index) * 1.7))
-                        var ray = Path()
-                        ray.move(to: CGPoint(x: center.x + cos(angle) * radius, y: center.y + sin(angle) * radius))
-                        ray.addLine(to: CGPoint(x: center.x + cos(angle) * (radius + reach), y: center.y + sin(angle) * (radius + reach)))
-                        context.stroke(ray, with: .color(colors.signal.opacity(0.45 + energy * 0.35)), lineWidth: 1.3)
-                    }
-                }
-                Circle()
-                    .fill(colors.ground)
-                    .frame(width: side * 0.52, height: side * 0.52)
-                Circle()
-                    .strokeBorder(colors.signal, lineWidth: 5 + energy * 4)
-                    .frame(width: side * 0.56, height: side * 0.56)
-                    .shadow(color: colors.signal.opacity(0.8), radius: 18)
-                KitPhaseSign(flight: flight, scale: 0.14)
-            }
+        GeometryReader { area in
+            Rectangle()
+                .fill(ShaderLibrary.bundle(.module).corona(
+                    .boundingRect, .float(min(area.size.width * 0.27, area.size.height * 0.33)), .float(flight.time), .float(flight.level),
+                    .color(Shade(0xFFF6E3, opacity: 1).color), .color(Shade(0xE8A85C, opacity: 1).color)
+                ))
+                .frame(width: area.size.width + 60, height: area.size.height + 190)
+                .overlay { KitPhaseSign(flight: flight, scale: 0.15) }
+                .frame(width: area.size.width, height: area.size.height)
         }
         .contentShape(.circle)
+        .scaleEffect(flight.isPressed ? 0.975 : 1)
     }
 }

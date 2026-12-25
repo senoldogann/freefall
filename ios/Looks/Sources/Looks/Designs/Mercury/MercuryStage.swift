@@ -1,20 +1,22 @@
 import SwiftUI
 
+/// Quicksilver that mirrors the studio. Drops leave it and fall back, and the voice runs over it as a wave.
 struct MercuryStage: View {
     let flight: Flight
     @Environment(\.colors) private var colors
+
     var body: some View {
-        ZStack {
-            KitOrb(flight: flight, fill: colors.signal.opacity(0.85), rim: colors.ink, edge: colors.signal.opacity(0.5))
-                .padding(28)
-            ForEach(0..<5, id: \.self) { index in
-                Circle().fill(colors.signal.opacity(0.7))
-                    .frame(width: 14, height: 14)
-                    .offset(x: cos(KitDraw.spin(flight, period: 6) * .pi * 2 + Double(index)) * 110,
-                            y: sin(KitDraw.spin(flight, period: 6) * .pi * 2 + Double(index) * 1.3) * 70)
-            }
-            KitPhaseSign(flight: flight, scale: 0.16, ink: .onSignal)
+        GeometryReader { area in
+            Rectangle()
+                .fill(ShaderLibrary.bundle(.module).liquidMetal(
+                    .boundingRect, .float(min(area.size.width * 0.37, area.size.height * 0.44)), .float(flight.time), .float(flight.level), .color(colors.ground), .color(colors.card)
+                ))
+                .frame(width: area.size.width + 40, height: area.size.height + 150)
+                // where the metal mirrors the ceiling
+                .overlay { KitPhaseSign(flight: flight, scale: 0.15, ink: .onSignal).offset(y: -area.size.height * 0.05) }
+                .frame(width: area.size.width, height: area.size.height)
         }
         .contentShape(.circle)
+        .scaleEffect(flight.isPressed ? 0.975 : 1)
     }
 }

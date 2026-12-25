@@ -1,6 +1,12 @@
 import SwiftUI
 
-/// The ground of the look. It follows light and dark, and stays even enough for the words that lie on it.
+/// A studio of graphite.
 struct MercuryBackdrop: View {
-    var body: some View { Rectangle().fill(.ground) }
+    @Environment(\.colors) private var colors
+
+    var body: some View {
+        Rectangle().fill(ShaderLibrary.bundle(.module).studioAir(
+            .boundingRect, .color(colors.ground), .color(Shade(0x4A515C, opacity: 0.75).color), .color(Shade(0x050608, opacity: 0.85).color), .float(0.6)
+        ))
+    }
 }

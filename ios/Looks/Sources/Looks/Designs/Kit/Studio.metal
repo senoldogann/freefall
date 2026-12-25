@@ -124,3 +124,132 @@ static float veil(float2 position, float4 box, float width) {
     half4 glass = half4(min(color + half(grain(position) / 200), half3(1)), 1);
     return mix(behind, glass, half(smoothstep(1 + pixel, 1 - pixel, distance)));
 }
+
+// "Sıvı Cıva"
+
+static float join(float one, float other, float width) {
+    float near = max(width - fabs(one - other), 0.0) / width;
+    return min(one, other) - near * near * width * 0.25;
+}
+
+/// How far a place is from the metal, below nought inside it. Drops leave the big one and fall back into it.
+static float quicksilver(float2 at, float time, float level) {
+    float angle = atan2(at.y, at.x);
+    float wave = 0.012 * sin(angle * 3 + time * 0.9) + level * (0.026 * sin(angle * 5 - time * 5.5) + 0.010 * sin(angle * 9 + time * 8));
+    float field = length(at) - 0.80 - wave;
+    for (int index = 0; index < 5; index++) {
+        float own = float(index);
+        float turn = own * 2.4 + 0.55 + time * (0.30 + 0.05 * own);
+        float away = 0.90 + 0.26 * sin(time * 0.75 + own * 1.9 + 0.8) + 0.12 * level;
+        float size = 0.085 + 0.045 * fract(own * 0.62);
+        field = join(field, length(at - away * float2(cos(turn), sin(turn))) - size, 0.24);
+    }
+    return field;
+}
+
+/// What a mirror sees in this studio: a bright ceiling, a dark line where the walls meet the floor, and the lamps. The line lies below
+/// the middle, so that a sign in the middle stands on something bright.
+static half3 mirrored(float3 ray, half3 floorColor, half3 wall) {
+    float up = ray.y + 0.42;
+    half3 color = mix(wall * 0.55h, half3(0.93, 0.95, 0.98), half(smoothstep(-0.02, 0.75, up)));
+    color = mix(color, floorColor, half(smoothstep(0.03, -0.10, up)));
+    color = mix(color, wall * 1.6h, half(smoothstep(-0.25, -0.95, up) * 0.75));
+    color *= half(1 - 0.72 * exp(-pow((up + 0.04) / 0.10, 2.0)));
+    return color + half3(studio(ray) * 0.85);
+}
+
+[[ stitchable ]] half4 liquidMetal(float2 position, float4 box, float radius, float time, float level, half4 ground, half4 wall) {
+    float2 middle = box.xy + box.zw * 0.5;
+    float2 at = (position - middle) / radius * float2(1, -1);
+    float pixel = 1.3 / radius;
+    float field = quicksilver(at, time, level);
+    // it hangs above a floor as dark and smooth as itself
+    float2 fall = at - float2(0.03, -1.12);
+    float shade = exp(-dot(fall * float2(0.95, 4.6), fall * float2(0.95, 4.6)) * 1.3) * 0.75;
+    float2 below = float2(at.x, -2.28 - at.y);
+    float image = smoothstep(0.10, -0.25, quicksilver(below * float2(1, 1.7) + float2(0, 0.82), time, level)) * 0.16;
+    half4 behind = half4(half3(image) * half3(0.75, 0.8, 0.9), half(max(shade, image))) * half(veil(position, box, 46));
+    if (field > pixel) { return behind; }
+
+    // its height rises quickly from the edge and is flat in the middle, like every drop
+    float2 step = float2(0.006, 0);
+    float3 heights;
+    for (int index = 0; index < 3; index++) {
+        float2 there = at + (index == 1 ? step.xy : index == 2 ? step.yx : float2(0));
+        float depth = clamp(-quicksilver(there, time, level) / 0.62, 0.0, 1.0);
+        float ripple = level * 0.0085 * sin(length(there) * 21 - time * 10) * smoothstep(0.1, 0.5, depth);
+        heights[index] = 0.62 * sqrt(1 - (1 - depth) * (1 - depth)) + ripple;
+    }
+    float3 normal = normalize(float3((heights.x - heights.yz) / step.x, 1));
+    float3 ray = reflect(float3(0, 0, -1), normal);
+    half3 color = mirrored(ray, ground.rgb * 0.6h, wall.rgb);
+    // at its very edge everything is mirrored, a little colder
+    color = mix(color, half3(0.86, 0.91, 1.0), half(0.35 * pow(1 - normal.z, 5.0)));
+    half4 drop = half4(clamp(color + half(grain(position) / 200), half3(0), half3(1)), 1);
+    return mix(behind, drop, half(smoothstep(pixel, -pixel, field)));
+}
+
+// "Güneş Tutulması"
+
+static float hash(float2 at) { return fract(sin(dot(at, float2(127.1, 311.7))) * 43758.5453); }
+
+static float noise(float2 at) {
+    float2 cell = floor(at), part = fract(at);
+    part = part * part * (3 - 2 * part);
+    return mix(mix(hash(cell), hash(cell + float2(1, 0)), part.x), mix(hash(cell + float2(0, 1)), hash(cell + float2(1, 1)), part.x), part.y);
+}
+
+static float clouds(float2 at) {
+    float sum = 0, share = 0.5;
+    for (int index = 0; index < 5; index++) {
+        sum += noise(at) * share;
+        at = float2x2(1.6, 1.2, -1.2, 1.6) * at;
+        share *= 0.5;
+    }
+    return sum;
+}
+
+/// The moon in front of the sun. What shines around it grows with the voice.
+[[ stitchable ]] half4 corona(float2 position, float4 box, float radius, float time, float level, half4 light, half4 warm) {
+    float2 middle = box.xy + box.zw * 0.5;
+    float2 at = (position - middle) / radius * float2(1, -1);
+    float distance = length(at);
+    float angle = atan2(at.y, at.x);
+    float pixel = 1.2 / radius;
+    // the streamers stand still at the moon and drift farther out. Two samples hide where the angle begins anew
+    float2 round = float2(cos(angle), sin(angle));
+    float drift = time * 0.05;
+    float ray = clouds(round * 2.1 + float2(0, distance * 0.55 - drift));
+    float fine = clouds(round * 7.5 + float2(distance * 0.9 - drift * 2, 3.7));
+    float reach = 0.30 + 0.34 * level + 0.42 * smoothstep(0.42, 0.75, ray) + 0.10 * (0.5 + 0.5 * cos(angle * 2));
+    float out = max(distance - 1, 0.0);
+    float streamer = exp(-out / (reach * 0.52)) * (0.42 + 1.05 * pow(fine, 1.6)) * smoothstep(0.25, 0.62, ray + 0.16);
+    float glow = exp(-out / 0.075) * 0.95 + exp(-out / 0.42) * 0.22 * (1 + level);
+    // light that finds its way through a valley of the moon
+    float2 bead = at - float2(cos(0.86), sin(0.86));
+    float diamond = exp(-dot(bead, bead) / (0.0016 + 0.0014 * level)) * 1.5 + exp(-dot(bead, bead) / 0.045) * 0.5;
+    float flare = exp(-fabs(bead.x * 0.64 + bead.y * 0.77) * 46) * exp(-length(bead) * 2.6) * 0.5;
+    float edge = smoothstep(0.03, 0.0, fabs(distance - 1)) * 0.95;
+    float sum = (streamer + glow) * smoothstep(1 - pixel, 1 + pixel, distance) + edge;
+    half3 color = mix(warm.rgb, light.rgb, half(clamp(sum * 0.9, 0.0, 1.0))) * half(sum) + light.rgb * half(diamond + flare);
+    // the night side is not quite black: the earth shines on it
+    float inside = smoothstep(1 + pixel, 1 - pixel, distance);
+    float seas = clouds(at * 2.3 + 4.2);
+    half3 moon = half3(0.030, 0.031, 0.037) + half3(0.030, 0.033, 0.042) * half(smoothstep(0.35, 0.7, seas)) * half(0.4 + 0.6 * smoothstep(1.0, -0.6, dot(at, normalize(float2(0.65, 0.76)))));
+    moon += warm.rgb * half(0.20 * exp(-(1 - min(distance, 1.0)) / 0.035));
+    color = mix(color, moon + light.rgb * half(diamond), half(inside));
+    float strength = clamp(max(max(color.r, color.g), color.b), 0.0h, 1.0h);
+    float alpha = max(float(strength), inside);
+    return half4(min(color, half3(1)), half(alpha)) * half(veil(position, box, 60));
+}
+
+/// A night sky: nearly black, with stars that are only seen on the second look.
+[[ stitchable ]] half4 nightSky(float2 position, float4 box, half4 ground, half4 haze) {
+    float2 at = (position - box.xy) / box.z;
+    half3 color = mix(ground.rgb, haze.rgb, half(haze.a * exp(-pow(length(at - float2(0.5, 0.62)) * 1.35, 2.0))));
+    float2 cell = floor(position / 26);
+    float2 star = (cell + 0.15 + 0.7 * float2(hash(cell), hash(cell + 17.3))) * 26;
+    float size = hash(cell + 5.1);
+    float shine = step(0.62, size) * pow(hash(cell + 9.7), 3.0) * exp(-dot(position - star, position - star) / (0.25 + 0.5 * size));
+    return half4(color + half3(shine * 0.75) + half(grain(position) / 200), 1);
+}
