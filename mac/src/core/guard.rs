@@ -93,6 +93,11 @@ impl Risk {
         }
     }
 
+    /// Doing it once more does no harm: a setting can be set back, and nobody is signed in twice.
+    pub fn may_be_repeated(self) -> bool {
+        matches!(self, Self::Setting | Self::SignIn | Self::Grant)
+    }
+
     /// Whole words or phrases on a control, without accents.
     fn phrases(self) -> &'static [&'static str] {
         match self {
@@ -104,7 +109,7 @@ impl Risk {
             Self::Publish => &["post", "tweet", "gonderi olustur"],
             Self::Call => &["call", "facetime"],
             Self::React => &["takip et", "takipten cik", "takibi birak", "katil", "follow", "unfollow", "like", "join"],
-            Self::SignIn => &["giris yap", "oturum ac", "sign in", "log in", "login"],
+            Self::SignIn => &["giris yap", "oturum ac", "ile devam et", "ile surdur", "sign in", "log in", "login", "continue with"],
             Self::Grant => &["izin ver", "allow"],
             Self::Install | Self::Connection | Self::Setting | Self::Plan => &[],
         }
@@ -124,14 +129,19 @@ impl Risk {
         }
     }
 
+    /// Whether somebody who says this speaks of such a step.
+    pub fn is_named_in(self, text: &str) -> bool {
+        self.is_in(&words(text))
+    }
+
     fn is_in(self, text: &str) -> bool {
         self.phrases().iter().any(|phrase| text.contains(&format!(" {phrase} "))) || self.stems().iter().any(|stem| text.contains(&format!(" {stem}")))
     }
 }
 
 /// Words that only confirm what the page says. The page itself then has to be read for the risk.
-const CONFIRMATIONS: [&str; 20] = [
-    "tamam", "onayla", "onayliyorum", "evet", "devam", "devam et", "ilerle", "kabul et", "uygula", "bitti", "ok", "okay", "confirm", "yes", "continue",
+const CONFIRMATIONS: [&str; 21] = [
+    "tamam", "onayla", "onayliyorum", "evet", "devam", "devam et", "surdur", "ilerle", "kabul et", "uygula", "bitti", "ok", "okay", "confirm", "yes", "continue",
     "proceed", "accept", "agree", "done", "apply",
 ];
 
@@ -140,7 +150,9 @@ const PHONES: [&str; 6] = ["telefon", "phone", "kisiler", "contacts", "facetime"
 
 const SETTINGS: &str = "com.apple.Preferences";
 const STORES: [&str; 2] = ["com.apple.AppStore", "com.apple.TestFlight"];
-const OWN: &str = "dev.freefall.app";
+pub const OWN: &str = "dev.freefall.app";
+/// Where the owner's passwords are. Nothing of it is read, and only he presses there.
+pub const VAULT: &str = "com.apple.Passwords";
 
 /// What the phone needs to stay in reach of this Mac.
 const CONNECTIONS: [&str; 9] = ["wi fi", "wifi", "ucak modu", "airplane mode", "hucresel veri", "mobil veri", "cellular data", "vpn", "gelistirici modu"];
@@ -155,11 +167,20 @@ fn words(label: &str) -> String {
     if is_code { fold(label) } else { fold(&label.to_lowercase()) }
 }
 
-/// Freefall itself and its page in Settings: whoever presses there could answer the questions that are meant for the
-/// owner.
-pub fn is_own(screen: &Screen) -> bool {
+/// The owner's passwords, and Freefall itself with its page in Settings: whoever presses there could answer the questions
+/// that are meant for the owner.
+pub fn is_closed(screen: &Screen) -> bool {
     let is_titled = screen.items.iter().any(|item| item.role == Role::Title && words(&item.label) == " freefall ");
-    screen.bundle_id == OWN || (screen.bundle_id == SETTINGS && is_titled)
+    [OWN, VAULT].contains(&screen.bundle_id.as_str()) || (screen.bundle_id == SETTINGS && is_titled)
+}
+
+/// Apps in which touching a row does something with it instead of opening it: it calls, plays, runs, ticks off or switches.
+const ACTING: [&str; 6] = ["com.apple.mobilephone", "com.apple.facetime", "com.apple.Home", "com.apple.shortcuts", "com.apple.reminders", "com.apple.Music"];
+
+/// Whether nobody may touch a row here only to look inside. Every app that calls has a list of calls.
+pub fn acts_at_a_touch(screen: &Screen) -> bool {
+    let is_list_of_calls = |item: &Item| item.role == Role::Title && [" aramalar ", " son aramalar ", " calls ", " recents "].contains(&words(&item.label).as_str());
+    ACTING.contains(&screen.bundle_id.as_str()) || screen.items.iter().any(is_list_of_calls)
 }
 
 /// Which kind of step pressing an item may be.
@@ -211,7 +232,10 @@ pub fn risk_of_control(label: &str, screen: &Screen) -> Option<Risk> {
     }
     // no page asks "OK?" before it calls or follows somebody, but many offer that among other things
     let page = words(&screen.items.iter().map(|item| format!("{} {}", item.label, item.value)).collect::<Vec<_>>().join(" . "));
-    ALL.into_iter().filter(|risk| !matches!(risk, Risk::Call | Risk::React | Risk::SignIn | Risk::Grant | Risk::Publish)).find(|risk| risk.is_in(&page))
+    let is_offer = |risk: &Risk| matches!(risk, Risk::Call | Risk::React | Risk::SignIn | Risk::Grant | Risk::Publish);
+    // the sheets with which iOS signs in have a button of this name
+    let signs_in = [" surdur ", " continue "].contains(&name.as_str()) && Risk::SignIn.is_in(&page);
+    ALL.into_iter().filter(|risk| !is_offer(risk)).find(|risk| risk.is_in(&page)).or(signs_in.then_some(Risk::SignIn))
 }
 
 /// Links that act by themselves the moment they open.
@@ -375,12 +399,30 @@ mod tests {
     }
 
     #[test]
+    fn the_sheets_that_sign_in_are_known() {
+        let risk = |label: &str, page: &[&str]| risk_of_control(label, &sheet(page));
+        assert_eq!(risk("Sürdür", &["Apple ile Giriş Yap", "Trendyol için hesap", "Sürdür"]), Some(Risk::SignIn));
+        assert_eq!(risk("Google ile devam et", &["Hoş geldin"]), Some(Risk::SignIn));
+        assert_eq!(risk("Continue with Apple", &["Welcome"]), Some(Risk::SignIn));
+        assert_eq!(risk("Sürdür", &["Siparişi onayla", "Toplam 250 TL"]), Some(Risk::Pay));
+        assert_eq!(risk("Sürdür", &["Hoş geldin", "Kısa bir tur"]), None);
+    }
+
+    #[test]
     fn the_agent_cannot_answer_its_own_questions() {
         let own = Screen { bundle_id: OWN.into(), ..sheet(&["Gönder"]) };
         let page_in_settings = Screen { bundle_id: SETTINGS.into(), ..page(&[(48, 1 << 16, "Freefall", ""), (40, 0, "Mikrofon", "1")]) };
-        assert!(is_own(&own));
-        assert_eq!(is_own(&page_in_settings), page_in_settings.items[0].role == Role::Title);
-        assert!(!is_own(&Screen { bundle_id: SETTINGS.into(), ..sheet(&["Freefall"]) }));
+        assert!(is_closed(&own));
+        assert!(is_closed(&Screen { bundle_id: VAULT.into(), ..sheet(&["Parolalar"]) }));
+        assert_eq!(is_closed(&page_in_settings), page_in_settings.items[0].role == Role::Title);
+        assert!(!is_closed(&Screen { bundle_id: SETTINGS.into(), ..sheet(&["Freefall"]) }));
+    }
+
+    #[test]
+    fn nobody_looks_inside_where_a_touch_calls_somebody() {
+        let there = |bundle_id: &str, heading: &str| Screen { bundle_id: bundle_id.into(), ..page(&[(48, 1 << 16, heading, ""), (9, 1, "Ali, dün", "")]) };
+        assert!(acts_at_a_touch(&there("com.apple.mobilephone", "Kişiler")) && acts_at_a_touch(&there("net.whatsapp.WhatsApp", "Aramalar")));
+        assert!(!acts_at_a_touch(&there("net.whatsapp.WhatsApp", "Sohbetler")));
     }
 
     #[test]

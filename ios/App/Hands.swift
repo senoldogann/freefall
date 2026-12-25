@@ -1,6 +1,7 @@
 import AlarmKit
 import CoreLocation
 import EventKit
+import Looks
 import Reflex
 import SwiftUI
 import WeatherKit
@@ -13,14 +14,23 @@ final class Hands {
         case notAllowed(Permission)
         case nothingToUndo
         case noPlace
+        /// Apple does not give its weather to this app.
+        case noWeather
     }
 
     private let events = EKEventStore()
     private let places = Places()
     private let calendar = Calendar.current
     private var turkish: Turkish { Turkish(calendar: calendar) }
-    /// How to take back the last thing, and what it was.
-    private var last: (name: String, undo: () throws -> Void)?
+    /// How to take back what was done for the last request, and what it was.
+    private var last: [(name: String, undo: () throws -> Void)] = []
+    /// The owner has asked for something new since.
+    private var isOver = false
+
+    /// What it cannot do today is work for the Mac from the first word on.
+    func can(_ order: Order) -> Bool {
+        if case .weather = order { !isWeatherRefused } else { true }
+    }
 
     /// Returns what to tell the owner.
     func carryOut(_ order: Order) async throws -> String {
@@ -41,19 +51,21 @@ final class Hands {
     private func set(_ alarm: Order.Alarm) async throws -> String {
         try require(.alarms)
         let time = calendar.dateComponents([.hour, .minute], from: alarm.at)
-        let weekdays = alarm.days.sorted().map { [Locale.Weekday.sunday, .monday, .tuesday, .wednesday, .thursday, .friday, .saturday][$0 - 1] }
+        let week = [Locale.Weekday.sunday, .monday, .tuesday, .wednesday, .thursday, .friday, .saturday]
+        let weekdays = week.enumerated().filter { alarm.days.contains($0.offset + 1) }.map(\.element)
         let schedule: AlarmKit.Alarm.Schedule = weekdays.isEmpty
             ? .fixed(alarm.at)
             : .relative(.init(time: .init(hour: time.hour ?? 0, minute: time.minute ?? 0), repeats: .weekly(weekdays)))
         let name = alarm.label.isEmpty ? "Alarm" : alarm.label
-        let snooze = AlarmButton(text: "Ertele", textColor: .black, systemImageName: "zzz")
+        let outfit = Wardrobe.outfit
+        let snooze = AlarmButton(text: "Ertele", textColor: outfit.onKeyline, systemImageName: "zzz")
         let alert = AlarmPresentation.Alert(title: "\(name)", secondaryButton: snooze, secondaryButtonBehavior: .countdown)
         let waiting = AlarmPresentation.Countdown(title: "\(name)")
-        let attributes = AlarmAttributes(presentation: AlarmPresentation(alert: alert, countdown: waiting), metadata: AlarmNote(isTimer: false), tintColor: Color(.signal))
+        let attributes = AlarmAttributes(presentation: AlarmPresentation(alert: alert, countdown: waiting), metadata: AlarmNote(isTimer: false, outfit: outfit), tintColor: outfit.keyline)
         let nineMinutes = AlarmKit.Alarm.CountdownDuration(preAlert: nil, postAlert: 9 * 60)
         let id = UUID()
         _ = try await AlarmManager.shared.schedule(id: id, configuration: .init(countdownDuration: nineMinutes, schedule: schedule, attributes: attributes))
-        last = ("alarm", { try AlarmManager.shared.cancel(id: id) })
+        remember("alarm") { try AlarmManager.shared.cancel(id: id) }
         let subject = alarm.label.isEmpty ? "Alarm" : "\(alarm.label) alarmı"
         return "\(subject) \(alarm.days.isEmpty ? turkish.day(alarm.at, now: .now) : turkish.days(alarm.days)) \(turkish.at(alarm.at)) çalacak."
     }
@@ -61,13 +73,14 @@ final class Hands {
     private func count(_ seconds: Int) async throws -> String {
         try require(.alarms)
         let length = Turkish.duration(seconds)
+        let outfit = Wardrobe.outfit
         let alert = AlarmPresentation.Alert(title: "\(length) doldu")
-        let countdown = AlarmPresentation.Countdown(title: "\(length)", pauseButton: AlarmButton(text: "Duraklat", textColor: .black, systemImageName: "pause.fill"))
-        let paused = AlarmPresentation.Paused(title: "Duraklatıldı", resumeButton: AlarmButton(text: "Devam", textColor: .black, systemImageName: "play.fill"))
-        let attributes = AlarmAttributes(presentation: AlarmPresentation(alert: alert, countdown: countdown, paused: paused), metadata: AlarmNote(isTimer: true), tintColor: Color(.signal))
+        let countdown = AlarmPresentation.Countdown(title: "\(length)", pauseButton: AlarmButton(text: "Duraklat", textColor: outfit.onKeyline, systemImageName: "pause.fill"))
+        let paused = AlarmPresentation.Paused(title: "Duraklatıldı", resumeButton: AlarmButton(text: "Devam", textColor: outfit.onKeyline, systemImageName: "play.fill"))
+        let attributes = AlarmAttributes(presentation: AlarmPresentation(alert: alert, countdown: countdown, paused: paused), metadata: AlarmNote(isTimer: true, outfit: outfit), tintColor: outfit.keyline)
         let id = UUID()
         _ = try await AlarmManager.shared.schedule(id: id, configuration: .timer(duration: TimeInterval(seconds), attributes: attributes))
-        last = ("sayaç", { try AlarmManager.shared.cancel(id: id) })
+        remember("sayaç") { try AlarmManager.shared.cancel(id: id) }
         return "\(length) başladı."
     }
 
@@ -84,7 +97,7 @@ final class Hands {
             reminder.recurrenceRules = Self.weekly(days)
         }
         try events.save(reminder, commit: true)
-        last = ("\"\(title)\"", { [events] in try events.remove(reminder, commit: true) })
+        remember("\"\(title)\"") { [events] in try events.remove(reminder, commit: true) }
         guard let date else { return "\"\(title)\" listene eklendi." }
         return "\"\(title)\", \(days.isEmpty ? turkish.day(date, now: .now) : turkish.days(days)) \(turkish.at(date)) hatırlatacağım."
     }
@@ -98,7 +111,7 @@ final class Hands {
         event.endDate = end ?? start.addingTimeInterval(60 * 60)
         event.recurrenceRules = Self.weekly(days)
         try events.save(event, span: .thisEvent, commit: true)
-        last = ("\"\(title)\"", { [events] in try events.remove(event, span: .futureEvents, commit: true) })
+        remember("\"\(title)\"") { [events] in try events.remove(event, span: .futureEvents, commit: true) }
         return "\(title) takvimde: \(days.isEmpty ? turkish.day(start, now: .now) : turkish.days(days)) \(turkish.time(start))."
     }
 
@@ -125,9 +138,22 @@ final class Hands {
 
     // MARK: weather
 
+    private static let refusedKey = "weatherRefused"
+
+    /// Apple gives its weather only to apps that are signed up for it, and takes up to ten seconds to say no. Once it has, the
+    /// weather is looked up in Apple's own app for the rest of the day.
+    private var isWeatherRefused: Bool { (UserDefaults.standard.object(forKey: Self.refusedKey) as? Date).map(calendar.isDateInToday) ?? false }
+
     private func weather(_ day: Date, _ name: String?) async throws -> String {
+        guard !isWeatherRefused else { throw Failure.noWeather }
         let place = try await places.find(name)
-        let (now, days) = try await WeatherService.shared.weather(for: place.location, including: .current, .daily)
+        let now: CurrentWeather, days: Forecast<DayWeather>
+        do {
+            (now, days) = try await WeatherService.shared.weather(for: place.location, including: .current, .daily)
+        } catch let error as NSError where error.domain.contains("WDSJWTAuthenticator") {
+            UserDefaults.standard.set(Date.now, forKey: Self.refusedKey)
+            throw error
+        }
         guard let forecast = days.forecast.first(where: { calendar.isDate($0.date, inSameDayAs: day) }) else { throw Failure.noPlace }
         let degrees = { (temperature: Measurement<UnitTemperature>) in "\(Int(temperature.converted(to: .celsius).value.rounded()))°" }
         let when = turkish.day(day, now: .now)
@@ -156,11 +182,23 @@ final class Hands {
         }
     }
 
+    /// Call with every new request. One request can be for many things, and they are taken back together.
+    func beginRequest() { isOver = true }
+
+    private func remember(_ name: String, undo: @escaping () throws -> Void) {
+        if isOver { last = [] }
+        isOver = false
+        last.append((name, undo))
+    }
+
     private func undo() throws -> String {
-        guard let last else { throw Failure.nothingToUndo }
-        try last.undo()
-        self.last = nil
-        return "Geri aldım: \(last.name)."
+        guard !last.isEmpty else { throw Failure.nothingToUndo }
+        let names = last.map(\.name)
+        while let step = last.last {
+            try step.undo()
+            last.removeLast()
+        }
+        return "Geri aldım: \(names.formatted(.list(type: .and).locale(Locale(identifier: "tr_TR"))))."
     }
 
     // MARK: permissions
@@ -195,12 +233,12 @@ enum Permission: CaseIterable, Identifiable {
         }
     }
 
-    var symbol: String {
+    var glyph: Glyph {
         switch self {
-        case .alarms: "alarm"
-        case .calendar: "calendar"
-        case .reminders: "checklist"
-        case .place: "cloud.sun"
+        case .alarms: .alarm
+        case .calendar: .calendar
+        case .reminders: .list
+        case .place: .weather
         }
     }
 

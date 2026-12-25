@@ -5,7 +5,7 @@ use std::time::Duration;
 use freefall::ax::archive::{self, ObjectRef, Request};
 use freefall::ax::session::Session;
 use freefall::ax::{Element, Rect, Translator, traits, wire};
-use freefall::brain::Brain;
+use freefall::brain::{Brain, Thinker};
 use freefall::core::catalog::{App, Catalog};
 use freefall::core::guard::{Record, Risk, Verdict, judge, may_open, risk_of_control};
 use freefall::core::screen::{Screen, encode};
@@ -204,7 +204,7 @@ async fn s2_a_late_answer_to_a_question_that_was_given_up_is_not_given_to_the_ne
 // PATH=$PWD/tests/fake-claude/mute:$PATH cargo test --test review -- --ignored
 
 async fn first_line() -> String {
-    let mut brain = Brain::start("claude-sonnet-5-6", "").expect("started");
+    let mut brain = Brain::start(&Thinker::plan("claude-sonnet-5-6"), "").expect("started");
     tokio::time::sleep(Duration::from_millis(300)).await;
     let answer = async {
         brain.ask("hi", None).await?;

@@ -1,0 +1,11 @@
+# One build to see whether iOS offers the side button here (PLAN.md, T3): tools/build-app.sh Debug side-button.yml
+# Apple allows it in Japan only. The capability is "Side Button Access"; a paid account may switch it on by itself.
+include: [project.yml]
+targets:
+  Freefall:
+    entitlements:
+      properties:
+        com.apple.developer.side-button-access.allow: true
+    settings:
+      base:
+        FREEFALL_SIDE_BUTTON: SIDE_BUTTON

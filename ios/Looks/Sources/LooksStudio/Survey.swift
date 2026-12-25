@@ -1,0 +1,75 @@
+#if os(macOS)
+import AppKit
+import Looks
+import SwiftUI
+
+/// Lays views out without drawing them, to find out where things end up and how large they are.
+@MainActor
+public enum Survey {
+    /// Where each part of the main screen lies, in points of the phone. A part that was placed twice is there twice.
+    public static func parts(of state: HomeState, wearing taste: Taste, at textSize: DynamicTypeSize) -> [HomePart: [CGRect]] {
+        let found = Found()
+        let screen = Phone { HomeScreen(state: state, level: { Samples.level }, actions: .none).wearing(taste) }
+            .environment(\.frozenTime, Samples.time)
+            .dynamicTypeSize(textSize)
+            .overlayPreferenceValue(PlacedParts.self) { parts in
+                GeometryReader { screen in
+                    let _ = found.parts = parts.mapValues { $0.map { screen[$0] } }
+                    // with nothing inside, the reader would not be asked for its content
+                    Color.clear
+                }
+            }
+        lay(out: screen, in: Phone<EmptyView>.size)
+        return found.parts
+    }
+
+    /// How high a view becomes in this width.
+    public static func height(of view: some View, width: CGFloat) -> CGFloat {
+        let host = NSHostingView(rootView: view.frame(width: width).fixedSize(horizontal: false, vertical: true))
+        return host.fittingSize.height
+    }
+
+    /// How wide a view would like to be.
+    public static func width(of view: some View) -> CGFloat { NSHostingView(rootView: view.fixedSize()).fittingSize.width }
+
+    private static func lay(out view: some View, in size: CGSize) {
+        let host = NSHostingView(rootView: view)
+        host.frame = CGRect(origin: .zero, size: size)
+        let window = NSWindow(contentRect: host.frame, styleMask: [.borderless], backing: .buffered, defer: true)
+        window.isReleasedWhenClosed = false
+        window.contentView = host
+        host.layoutSubtreeIfNeeded()
+    }
+
+    private final class Found { var parts: [HomePart: [CGRect]] = [:] }
+}
+
+/// The colours of a picture, to be asked point by point.
+public struct Pixels {
+    private let bytes: [UInt8]
+    private let width: Int
+    private let height: Int
+    private let scale: CGFloat
+
+    public init?(_ image: CGImage, scale: CGFloat) {
+        guard let data = image.dataProvider?.data as Data? else { return nil }
+        bytes = [UInt8](data)
+        width = image.width
+        height = image.height
+        self.scale = scale
+    }
+
+    /// Red, green and blue of a sample every few points, each 0...1.
+    public func samples(in area: CGRect, every step: CGFloat) -> [[Double]] {
+        stride(from: area.minY, to: area.maxY, by: step).flatMap { y in stride(from: area.minX, to: area.maxX, by: step).compactMap { x in color(x, y) } }
+    }
+
+    private func color(_ x: CGFloat, _ y: CGFloat) -> [Double]? {
+        let column = Int(x * scale), row = Int(y * scale)
+        guard (0..<width).contains(column), (0..<height).contains(row) else { return nil }
+        // the camera writes blue, green, red
+        let start = (row * width + column) * 4
+        return [2, 1, 0].map { Double(bytes[start + $0]) / 255 }
+    }
+}
+#endif

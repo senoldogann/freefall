@@ -1,0 +1,597 @@
+//! Carries out jobs: one part after another, each by a Claude that knows nothing but what it needs, and only what was seen
+//! on the phone counts as done. Everything that happens is on the disk before the next thing begins, so a job goes on
+//! after anything that can break: the phone, the app, this Mac.
+
+use std::future::Future;
+
+use jiff::ToSpan;
+use jiff::civil::DateTime;
+
+use crate::agent::Outcome;
+use crate::core::guard::Risk;
+use crate::core::inquiry::Inquiry;
+use crate::core::job::{Gate, Job, Need, Next, Part};
+use crate::core::ledger::{self, Entry, Step};
+use crate::core::order::Order;
+use crate::core::proof;
+use crate::core::screen::{Role, Screen};
+use crate::core::words::fold;
+use crate::store::{Keep, StoreError};
+
+/// So many of those that are over are kept. An app asks again within seconds, or when somebody opens it the next time.
+const MOST_ENDED: usize = 20;
+
+/// Puts a job back after something happened to it. Of plain requests only the last one is worth keeping.
+pub fn save(jobs: &mut dyn Keep, job: Job) -> Result<(), StoreError> {
+    let is_plain = |job: &Job| job.parts.is_empty() && job.end.is_none();
+    let is_kept = |other: &&Job| other.id == job.id || !(is_plain(other) && is_plain(&job));
+    let mut all: Vec<Job> = jobs.all().iter().filter(is_kept).cloned().collect();
+    match all.iter_mut().find(|other| other.id == job.id) {
+        Some(place) if *place == job => return Ok(()),
+        Some(place) => *place = job,
+        None => all.push(job),
+    }
+    let mut surplus = all.iter().filter(|job| job.end.is_some()).count().saturating_sub(MOST_ENDED);
+    all.retain(|job| job.end.is_none() || surplus == 0 || { surplus -= 1; false });
+    jobs.replace(all)
+}
+
+/// Keeps nothing of a request but how it ended.
+pub fn end(jobs: &mut dyn Keep, id: &str, text: &str, has_worked: bool) -> Result<(), StoreError> {
+    let ended = find(jobs, id).map(|job| job.ended(text, has_worked));
+    ended.map_or(Ok(()), |job| save(jobs, job))
+}
+
+pub fn remove(jobs: &mut dyn Keep, id: &str) -> Result<(), StoreError> {
+    if jobs.all().iter().all(|job| job.id != id) {
+        return Ok(());
+    }
+    let left = jobs.all().iter().filter(|job| job.id != id).cloned().collect();
+    jobs.replace(left)
+}
+
+pub fn find<'a>(jobs: &'a dyn Keep, id: &str) -> Option<&'a Job> {
+    jobs.all().iter().find(|job| job.id == id)
+}
+
+/// The job that began with the same words and is not done yet.
+pub fn unfinished<'a>(jobs: &'a dyn Keep, words: &str, is_planned: bool) -> Option<&'a Job> {
+    jobs.all().iter().find(|job| !job.parts.is_empty() && job.is_planned == is_planned && fold(&job.words) == fold(words))
+}
+
+/// The job that a request becomes if it takes several parts or the owner's own hand.
+pub fn made_of(jobs: &dyn Keep, id: &str, words: &str, is_planned: bool, outcome: &Outcome, now: DateTime) -> Option<Job> {
+    match outcome {
+        Outcome::Parts(parts) => Some(Job::new(id, words, is_planned, parts.clone(), now)),
+        Outcome::Needs(gate) => {
+            let ledger = find(jobs, id).map(|job| job.ledger.as_slice()).unwrap_or_default();
+            Some(Job::of_one(id, words, is_planned, gate.clone(), ledger, now))
+        }
+        _ => None,
+    }
+}
+
+/// Where whoever does something on the phone writes down what cannot be undone, before he does it. A plain request has a
+/// book, too: if this Mac stops in the middle of it and the app asks again, it must not be done twice.
+pub struct Book<'a> {
+    jobs: &'a mut dyn Keep,
+    id: &'a str,
+    words: &'a str,
+    part: Option<usize>,
+    /// Somebody only looks whether something is done, so nothing may be written.
+    is_shut: bool,
+    /// The step that is being taken.
+    at_hand: Option<String>,
+    /// The heading of the page that shows what is to be deleted, before it is opened.
+    listed_on: Option<String>,
+    /// The numbers of what our own app was told to do in this try.
+    told: Vec<String>,
+}
+
+impl<'a> Book<'a> {
+    pub fn new(jobs: &'a mut dyn Keep, id: &'a str, words: &'a str, part: Option<usize>) -> Self {
+        Self { jobs, id, words, part, is_shut: false, at_hand: None, listed_on: None, told: Vec::new() }
+    }
+
+    /// For somebody who only looks.
+    pub fn shut(jobs: &'a mut dyn Keep, id: &'a str, words: &'a str, part: usize) -> Self {
+        Self { is_shut: true, ..Self::new(jobs, id, words, Some(part)) }
+    }
+
+    fn job(&self) -> Option<&Job> {
+        find(self.jobs, self.id)
+    }
+
+    /// The part of the job that is being done, if this belongs to one.
+    fn page(&self) -> Option<(&Job, &Part)> {
+        let job = self.job()?;
+        Some((job, job.part(self.part?)?))
+    }
+
+    pub fn is_of_job(&self) -> bool {
+        self.part.is_some()
+    }
+
+    /// What the owner was asked for the part at hand, and what he said.
+    pub fn answer(&self) -> Option<&(Inquiry, bool)> {
+        self.page()?.1.answer.as_ref()
+    }
+
+    /// He said no.
+    pub fn decline(&mut self, card: Inquiry) -> Result<(), StoreError> {
+        match self.page().map(|(job, part)| job.declined(part.number, &card)) {
+            Some(job) => save(self.jobs, job),
+            None => Ok(()),
+        }
+    }
+
+    /// What the part at hand is about, for whoever judges its steps.
+    pub fn goal(&self) -> String {
+        self.page().map(|(job, part)| job.fill(&part.goal)).unwrap_or_default()
+    }
+
+    pub fn app(&self) -> Option<&str> {
+        self.page().map(|(_, part)| part.app.as_str())
+    }
+
+    /// How often the part at hand has taken a step of this kind before, in an earlier try as well.
+    pub fn times(&self, risk: Risk) -> usize {
+        let is_one = |entry: &&Entry| entry.step.part == self.part && entry.step.kind == risk.name() && entry.state == ledger::State::Confirmed;
+        self.job().map_or(0, |job| job.ledger.iter().filter(is_one).count())
+    }
+
+    /// What has to be handed on and was not yet.
+    pub fn missing(&self) -> Option<&str> {
+        if self.is_shut { None } else { self.page().and_then(|(job, part)| job.missing(part.number)) }
+    }
+
+    pub fn keep(&mut self, name: &str, texts: &[String]) -> Result<(), StoreError> {
+        match self.page().map(|(job, part)| job.kept(part.number, name, texts)) {
+            Some(job) => save(self.jobs, job),
+            None => Ok(()),
+        }
+    }
+
+    /// Somebody presses something on this page. If it lists what is to be deleted, this is where it will be missed.
+    pub fn passes(&mut self, screen: &Screen) {
+        let gone = self.page().map(|(job, part)| job.proof(part.number).1).unwrap_or_default();
+        if self.listed_on.is_none() && !gone.is_empty() && gone.iter().all(|text| proof::shows(screen, text)) {
+            self.listed_on = screen.items.iter().find(|item| item.role == Role::Title).map(|item| item.label.clone());
+        }
+    }
+
+    /// Why nothing that cannot be undone may be done just now.
+    pub fn doubt(&self) -> Option<String> {
+        self.job().and_then(|job| ledger::doubt(&job.ledger, self.part))
+    }
+
+    /// Writes down a step that cannot be undone and is about to be taken. `Err` says why it must not be.
+    pub fn intend(&mut self, risk: Risk, screen: &Screen, about: &str, content: &str, now: DateTime) -> Result<Result<(), String>, StoreError> {
+        let step = Step { part: self.part, kind: risk.name().into(), app: screen.app.clone(), about: about.into(), content: content.into(), is_final: true, order: None };
+        self.write(step, Some(screen), 0, now).map(|result| result.map(drop))
+    }
+
+    /// The same for something our own app does. Returns the number it knows it by and what to tell it. What an earlier try had
+    /// it do is told once more just as it was, whatever words this one has for it: under its number the app does it once.
+    pub fn intend_order(&mut self, order: &Order, now: DateTime) -> Result<Result<(String, Order), String>, StoreError> {
+        // for one thing of a list one of a kind is enough
+        let is_single = self.page().is_some_and(|(_, part)| part.item.is_some());
+        let is_same = |old: &Order| old.is_like(order) || (is_single && std::mem::discriminant(old) == std::mem::discriminant(order));
+        let ledger = self.job().map(|job| job.ledger.as_slice()).unwrap_or_default();
+        let mine = || ledger.iter().filter(|entry| entry.step.part == self.part && entry.state != ledger::State::Absent).filter_map(|entry| Some((&entry.key, entry.step.order.as_ref()?)));
+        let known = mine().find(|(key, old)| !self.told.contains(key) && is_same(old)).map(|(key, old)| (key.clone(), old.clone()));
+        let before = mine().filter(|(key, old)| self.told.contains(key) && *old == order).count();
+        let (key, order) = match known {
+            Some(known) => known,
+            None => {
+                let step = Step { part: self.part, kind: "order".into(), app: "Freefall".into(), about: String::new(), content: order.title(), is_final: true, order: Some(order.clone()) };
+                match self.write(step, None, before, now)? {
+                    Ok(key) => (key, order.clone()),
+                    Err(why) => return Ok(Err(why)),
+                }
+            }
+        };
+        self.told.push(key.clone());
+        self.at_hand = Some(key.clone());
+        Ok(Ok((key, order)))
+    }
+
+    /// A text goes into a form.
+    pub fn wrote(&mut self, screen: &Screen, text: &str, now: DateTime) -> Result<(), StoreError> {
+        self.trace("writing", screen, text, now)
+    }
+
+    /// Something is pressed. Not every button that does something for good says so. In a part that has such a step it may be
+    /// any of them, until there was one that did.
+    pub fn pressed(&mut self, screen: &Screen, control: &str, now: DateTime) -> Result<(), StoreError> {
+        let is_awaited = self.page().is_some_and(|(job, part)| part.is_final && !job.traces(part.number).iter().any(|entry| entry.step.is_final));
+        if is_awaited { self.trace(ledger::PRESSING, screen, control, now) } else { Ok(()) }
+    }
+
+    /// It can be undone, as far as anybody can tell, but whoever does the part again has to know that something may be there.
+    fn trace(&mut self, kind: &str, screen: &Screen, content: &str, now: DateTime) -> Result<(), StoreError> {
+        if self.part.is_some() && !self.is_shut {
+            let step = Step { part: self.part, kind: kind.into(), app: screen.app.clone(), about: String::new(), content: content.into(), is_final: false, order: None };
+            self.write(step, Some(screen), 0, now)?.ok();
+            self.at_hand = None;
+        }
+        Ok(())
+    }
+
+    fn write(&mut self, step: Step, screen: Option<&Screen>, before: usize, now: DateTime) -> Result<Result<String, String>, StoreError> {
+        self.at_hand = None;
+        if self.is_shut {
+            return Ok(Err("only look, change nothing".into()));
+        }
+        let plain = || Job::new(self.id, self.words, false, Vec::new(), now);
+        let job = self.job().cloned().unwrap_or_else(plain);
+        if step.is_final && let Some(why) = self.doubt().or_else(|| ledger::objection(&job.ledger, &step)) {
+            return Ok(Err(why));
+        }
+        let (there, gone) = self.part.map(|part| job.proof(part)).unwrap_or_default();
+        let key = ledger::key(self.id, &step, before);
+        // pressed once more, what it did the first time was not there before
+        let was_there = screen.is_some_and(|screen| proof::is_shown(screen, &there, &gone)) && job.ledger.iter().all(|entry| entry.key != key || entry.was_there || entry.state == ledger::State::Absent);
+        let state = if step.is_final { ledger::State::Intended } else { ledger::State::Pressed };
+        let entry = Entry { key: key.clone(), step, state, at: now, was_there, listed_on: self.listed_on.clone().unwrap_or_default() };
+        self.at_hand = Some(key.clone());
+        save(self.jobs, job.intended(entry))?;
+        Ok(Ok(key))
+    }
+
+    /// What came of the step at hand. A control that was gone was not pressed, but the one before it may have been: iOS
+    /// asks "really?", and both belong to one step.
+    pub fn settle(&mut self, state: ledger::State) -> Result<(), StoreError> {
+        let Some((job, key)) = self.job().cloned().zip(self.at_hand.clone()) else { return Ok(()) };
+        let Some(entry) = job.ledger.iter().find(|entry| entry.key == key) else { return Ok(()) };
+        if entry.state == state || (state == ledger::State::Absent && entry.state != ledger::State::Intended) {
+            return Ok(());
+        }
+        save(self.jobs, Job { ledger: ledger::settled(&job.ledger, &key, state), ..job })
+    }
+
+    /// The next step has nothing to do with the last one.
+    pub fn turn_page(&mut self) {
+        self.at_hand = None;
+    }
+}
+
+/// Why something ended without a result.
+#[derive(Debug)]
+pub enum Broken {
+    /// The phone went away in the middle of it.
+    Off,
+    /// Claude or our app cannot be asked or the phone cannot be opened now, which may last for hours.
+    NotNow,
+    /// The owner has said something, and that comes first.
+    PutOff,
+    Store(StoreError),
+}
+
+impl From<StoreError> for Broken {
+    fn from(error: StoreError) -> Self {
+        Self::Store(error)
+    }
+}
+
+/// Whoever does the work: the service with the owner's phone, or a test with a simulated one.
+pub trait Crew {
+    fn jobs(&mut self) -> &mut dyn Keep;
+    fn now(&self) -> DateTime;
+    /// The app that was used last, by its name.
+    fn app(&self) -> String;
+    /// Whether the owner's app is there to tell him something.
+    fn is_heard(&self) -> bool;
+    /// Has a fresh Claude do a part, with everything it writes down in the job's book.
+    fn act(&mut self, job: &Job, number: usize) -> impl Future<Output = Result<Outcome, Broken>>;
+    /// Whether a part's proof can be read on a freshly opened page.
+    fn check(&mut self, job: &Job, number: usize) -> impl Future<Output = Result<bool, Broken>>;
+    /// Tells our app once more, under the number it knows, what it was told before. `None` if it does not answer.
+    fn repeat(&mut self, key: &str, order: &Order) -> impl Future<Output = Option<Result<String, String>>>;
+    /// Brings the page to the front on which the owner has something to do.
+    fn lead_to(&mut self, gate: &Gate) -> impl Future<Output = Result<(), Broken>>;
+    /// What the screen shows, for whoever waits for the owner.
+    fn look(&mut self) -> impl Future<Output = Option<Screen>>;
+    /// Shows the owner how far a job is, and what he has to do for it to go on.
+    fn show(&mut self, job: &Job, card: Option<&Inquiry>);
+    /// Tells him how it ended.
+    fn conclude(&mut self, job: &Job, text: &str, has_worked: bool);
+}
+
+/// The owner was called and is not done yet.
+#[derive(Debug, Clone, PartialEq)]
+struct Call {
+    job: String,
+    /// The part for which he has something to do. `None`: he is asked whether he still wants the job.
+    part: Option<usize>,
+    since: DateTime,
+    /// He has wanted something else since, so the page he was led to is not in front any more.
+    is_left: bool,
+}
+
+/// Does jobs. Between two parts it comes back, so that whoever calls it can listen to the owner.
+#[derive(Debug, Default)]
+pub struct Runner {
+    waiting: Option<Call>,
+    /// The screen the owner may have gone on to, and since when it has not changed.
+    still: Option<(Screen, DateTime)>,
+    /// How often in a row it could not go on, and until when it does not try again.
+    pause: Option<(u32, DateTime)>,
+}
+
+/// Seconds until the next try after something went away. Each one in a row is twice as long, up to a few minutes.
+const FIRST_PAUSE: i64 = 2;
+const LONGEST_PAUSE: i64 = 300;
+
+/// Seconds without a change after which the owner is not busy any more on a page.
+const STILL: i64 = 4;
+/// Minutes after which nobody watches any more whether the owner has done something. He can still say so.
+const WATCH: i64 = 10;
+/// Seconds he has to look at something he asked for in between, before a job takes the screen again.
+const GLANCE: i64 = 10;
+
+impl Runner {
+    /// The job that can go on, and what comes next in it. What the owner asked for last comes first. Nobody is at it, so
+    /// whatever was running was broken off. How a job ended is told when somebody is there to hear it.
+    fn at_hand(&self, jobs: &dyn Keep, app: &str, is_heard: bool, now: DateTime) -> Option<(Job, Next)> {
+        if self.pause.is_some_and(|(_, until)| now < until) {
+            return None;
+        }
+        for job in jobs.all().iter().rev().filter(|job| !job.parts.is_empty()).map(Job::picked_up) {
+            let next = job.next(app, now);
+            // the screen is his until he is done, or until there is something else to do in this job
+            let has_page = |number: usize| job.gate(number).is_some_and(|gate| gate.need.is_by_hand());
+            let is_his = |call: &Call| call.part.is_none_or(|number| next == Next::Owner(number) && !(call.is_left && has_page(number)));
+            if self.waiting.as_ref().is_some_and(|call| call.job == job.id && is_his(call)) {
+                return None;
+            }
+            if next != Next::Later && (next != Next::Over || is_heard) {
+                return Some((job, next));
+            }
+        }
+        None
+    }
+
+    pub fn has_work(&self, jobs: &dyn Keep, app: &str, is_heard: bool, now: DateTime) -> bool {
+        self.at_hand(jobs, app, is_heard, now).is_some()
+    }
+
+    /// Does one thing for the first job that can go on.
+    pub async fn go_on(&mut self, crew: &mut impl Crew) -> Result<(), StoreError> {
+        let (app, is_heard, now) = (crew.app(), crew.is_heard(), crew.now());
+        let Some((job, next)) = self.at_hand(crew.jobs(), &app, is_heard, now) else { return Ok(()) };
+        (self.waiting, self.still) = (None, None);
+        save(crew.jobs(), job.clone())?;
+        let result = match next {
+            Next::Over => {
+                let (text, has_worked) = job.result();
+                // on the disk before anybody hears it, or it would be done again for an app that has not
+                end(crew.jobs(), &job.id, &text, has_worked)?;
+                crew.conclude(&job, &text, has_worked);
+                Ok(())
+            }
+            _ if job.is_old(now) => {
+                crew.show(&job, Some(&job.renewal()));
+                self.waiting = Some(Call { job: job.id.clone(), part: None, since: now, is_left: false });
+                Ok(())
+            }
+            Next::Part(number) => do_part(crew, job, number).await,
+            Next::Owner(number) => self.call_owner(crew, job, number).await,
+            Next::Later => Ok(()),
+        };
+        let times = self.pause.take().map_or(0, |(times, _)| times);
+        match result {
+            Ok(()) | Err(Broken::PutOff) => Ok(()),
+            Err(Broken::Off | Broken::NotNow) => {
+                let pause = (FIRST_PAUSE << times.min(10)).min(LONGEST_PAUSE);
+                self.pause = Some((times + 1, crew.now().saturating_add(pause.seconds())));
+                Ok(())
+            }
+            Err(Broken::Store(error)) => Err(error),
+        }
+    }
+
+    /// Only the owner can go on. Something that may have worked is looked for once more before he is bothered with it.
+    async fn call_owner(&mut self, crew: &mut impl Crew, job: Job, number: usize) -> Result<(), Broken> {
+        let Some(gate) = job.gate(number) else { return Ok(()) };
+        if gate.need == Need::Doubt && is_done(crew, &job, number).await? {
+            save(crew.jobs(), job.proven(number))?;
+            return Ok(());
+        }
+        if gate.need.is_by_hand() {
+            crew.lead_to(gate).await?;
+        }
+        crew.show(&job, Some(&gate.card));
+        self.waiting = Some(Call { job: job.id.clone(), part: Some(number), since: crew.now(), is_left: false });
+        Ok(())
+    }
+
+    /// The job the owner was called for, and what he sees of it.
+    pub fn open_call<'a>(&self, jobs: &'a dyn Keep) -> Option<(&'a Job, Inquiry)> {
+        let call = self.waiting.as_ref()?;
+        let job = find(jobs, &call.job)?;
+        let card = match call.part {
+            Some(number) => job.gate(number)?.card.clone(),
+            None => job.renewal(),
+        };
+        Some((job, card))
+    }
+
+    /// Something has changed that may have been in the way.
+    pub fn wake(&mut self) {
+        self.pause = None;
+    }
+
+    /// The owner has just got something else that he wanted.
+    pub fn step_aside(&mut self, now: DateTime) {
+        self.pause = Some((0, now.saturating_add(GLANCE.seconds())));
+        self.waiting = self.waiting.take().map(|call| Call { is_left: true, ..call });
+    }
+
+    /// The owner pressed yes or no on what he was asked.
+    pub fn answer(&mut self, jobs: &mut dyn Keep, is_yes: bool, now: DateTime) -> Result<(), StoreError> {
+        let Some(call) = self.waiting.take() else { return Ok(()) };
+        self.wake();
+        let Some(job) = find(jobs, &call.job).cloned() else { return Ok(()) };
+        match (call.part, is_yes) {
+            (Some(number), true) => save(jobs, job.answered(number, true).renewed(now)),
+            (Some(number), false) => save(jobs, job.answered(number, false)),
+            (None, true) => save(jobs, job.renewed(now)),
+            (None, false) => remove(jobs, &call.job),
+        }
+    }
+
+    /// What the owner was called for.
+    fn need(&self, jobs: &dyn Keep) -> Option<Need> {
+        let call = self.waiting.as_ref()?;
+        call.part.map_or(Some(Need::Hand), |number| Some(find(jobs, &call.job)?.gate(number)?.need))
+    }
+
+    /// If what the owner says is only about a job, this is what he hears: it goes on, it stops, or it is on its way already.
+    pub fn hear(&mut self, jobs: &mut dyn Keep, said: &str, now: DateTime) -> Result<Option<&'static str>, StoreError> {
+        if let Some(is_yes) = self.need(jobs).and_then(|need| need.answer(said)) {
+            self.answer(jobs, is_yes, now)?;
+            return Ok(Some("Tamam."));
+        }
+        // done a second time it would be there twice
+        if unfinished(jobs, said, false).is_some() {
+            self.wake();
+            return Ok(Some("Bunu zaten yapıyorum."));
+        }
+        let last = jobs.all().iter().rfind(|job| !job.parts.is_empty()).map(|job| job.id.clone());
+        match last.filter(|_| Need::Hand.answer(said) == Some(false)) {
+            Some(id) => self.stop(jobs, &id).map(|()| Some("Durdurdum.")),
+            None => Ok(None),
+        }
+    }
+
+    /// He does not want this any more. What was done stays done.
+    pub fn stop(&mut self, jobs: &mut dyn Keep, id: &str) -> Result<(), StoreError> {
+        self.waiting.take_if(|call| call.job == id);
+        remove(jobs, id)
+    }
+
+    /// Notices by itself when the owner has done what only he can do: the page has changed and holds still.
+    pub async fn watch(&mut self, crew: &mut impl Crew) -> Result<(), StoreError> {
+        let now = crew.now();
+        let Some(Call { job: id, part: Some(number), since, .. }) = self.waiting.clone() else { return Ok(()) };
+        let Some(job) = find(crew.jobs(), &id).cloned() else { return Ok(()) };
+        if now >= since.saturating_add(WATCH.minutes()) || !job.gate(number).is_some_and(|gate| gate.need.is_by_hand()) {
+            return Ok(());
+        }
+        let Some(screen) = crew.look().await.filter(|screen| job.is_past(number, screen)) else {
+            self.still = None;
+            return Ok(());
+        };
+        match &self.still {
+            Some((last, since)) if crate::core::screen::reads_much_the_same(last, &screen) => {
+                if *since <= now.saturating_sub(STILL.seconds()) {
+                    self.answer(crew.jobs(), true, now)?;
+                }
+            }
+            _ => self.still = Some((screen, now)),
+        }
+        Ok(())
+    }
+}
+
+/// Whether what a part did can be seen. What could be read before it was done shows nothing.
+async fn is_done(crew: &mut impl Crew, job: &Job, number: usize) -> Result<bool, Broken> {
+    let (there, gone) = job.proof(number);
+    if (there.is_empty() && gone.is_empty()) || !job.can_be_shown(number) { Ok(false) } else { crew.check(job, number).await }
+}
+
+/// One try at a part. If it breaks off, what was written down until then decides how it goes on.
+async fn do_part(crew: &mut impl Crew, job: Job, number: usize) -> Result<(), Broken> {
+    let result = try_part(crew, job.clone(), number).await;
+    let now = find(crew.jobs(), &job.id).cloned().unwrap_or(job);
+    let (job, end) = match result {
+        Ok(job) => (job, Ok(())),
+        Err(Broken::Off) => (now.broken_off(number), Err(Broken::Off)),
+        Err(broken @ (Broken::NotNow | Broken::PutOff)) => (now.put_off(number), Err(broken)),
+        Err(broken) => return Err(broken),
+    };
+    save(crew.jobs(), job)?;
+    end
+}
+
+async fn try_part(crew: &mut impl Crew, mut job: Job, number: usize) -> Result<Job, Broken> {
+    // our own app does a thing once, however often it is told
+    let orders: Vec<(String, Order)> = job.open(number).into_iter().filter_map(|entry| Some((entry.key.clone(), entry.step.order.clone()?))).collect();
+    if !orders.is_empty() && !crew.is_heard() {
+        return Err(Broken::NotNow);
+    }
+    for (key, order) in orders {
+        job = match crew.repeat(&key, &order).await {
+            Some(Ok(_)) => job.confirmed(&key),
+            Some(Err(_)) => job.withdrawn(&key),
+            None => return Err(Broken::Off),
+        };
+        save(crew.jobs(), job.clone())?;
+    }
+    if !job.traces(number).is_empty() {
+        // a note that was only overlooked would be there twice, so before it is written anew it is looked for once more
+        if is_done(crew, &job, number).await? || (job.open(number).is_empty() && is_done(crew, &job, number).await?) {
+            return Ok(match job.missing(number) {
+                Some(name) if !job.open(number).is_empty() => job.half_done(number, name),
+                Some(_) => return again(crew, job, number).await,
+                None => job.proven(number),
+            });
+        }
+        if !job.open(number).is_empty() {
+            return Ok(job.doubted(number, crew.now()));
+        }
+    }
+    again(crew, job, number).await
+}
+
+/// Has it done, from its beginning. What stands in the ledger is not done again.
+async fn again(crew: &mut impl Crew, job: Job, number: usize) -> Result<Job, Broken> {
+    let job = job.begun(number);
+    save(crew.jobs(), job.clone())?;
+    crew.show(&job, None);
+    let outcome = crew.act(&job, number).await?;
+    // with what was found out and written down meanwhile
+    let job = find(crew.jobs(), &job.id).cloned().unwrap_or(job);
+    match outcome {
+        Outcome::Done(said) | Outcome::Answer(said) => conclude(crew, job, number, Ok(said)).await,
+        Outcome::Failed(why) => conclude(crew, job, number, Err(why)).await,
+        Outcome::Parts(_) => conclude(crew, job, number, Err("adımlar tutmadı".into())).await,
+        Outcome::Needs(gate) => Ok(job.parked(number, gate)),
+        Outcome::Stopped => Err(Broken::PutOff),
+    }
+}
+
+/// What a try has come to. That a model says "done" proves nothing, and that it gives up does not mean that nothing
+/// happened.
+async fn conclude(crew: &mut impl Crew, job: Job, number: usize, end: Result<String, String>) -> Result<Job, Broken> {
+    let job = end.as_ref().map_or_else(|_| job.clone(), |said| job.told(number, said));
+    save(crew.jobs(), job.clone())?;
+    let (there, gone) = job.proof(number);
+    let open = job.open(number);
+    let missing = job.missing(number).map(str::to_owned);
+    if end.is_ok() && missing.is_none() {
+        // it was seen before or our own app says so, or there is nothing to look for and the phone took every press
+        let is_receipt = open.is_empty() && job.traces(number).iter().any(|entry| entry.step.is_final && entry.state == ledger::State::Confirmed);
+        let is_plain = there.is_empty() && gone.is_empty() && open.iter().all(|entry| entry.state == ledger::State::Pressed);
+        if is_receipt || is_plain {
+            return Ok(job.proven(number));
+        }
+    }
+    // whether our own app did something it tells itself as soon as it is back
+    if open.iter().any(|entry| entry.step.order.is_some()) {
+        return Err(Broken::Off);
+    }
+    let may_have_worked = !open.is_empty() || (end.is_ok() && job.has_acted(number));
+    // an app may be installed already: whoever finds it so and says so has only pressed his way there
+    let is_so_already = end.is_ok() && job.has_only_pressed(number);
+    let is_seen = (may_have_worked || (end.is_ok() && missing.is_none())) && if is_so_already { crew.check(&job, number).await? } else { is_done(crew, &job, number).await? };
+    Ok(match (end, missing) {
+        (_, Some(name)) if is_seen => job.half_done(number, &name),
+        (_, None) if is_seen => job.proven(number),
+        _ if may_have_worked => job.doubted(number, crew.now()),
+        (Err(why), _) => job.failed(number, &why),
+        (Ok(_), Some(name)) => job.failed(number, &format!("{name} bulunamadı")),
+        (Ok(_), None) => job.failed(number, "sonucu telefonda göremedim"),
+    })
+}

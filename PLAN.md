@@ -23,6 +23,16 @@ what has been proved. It is loaded into every session through `CLAUDE.md`.
 - [x] F4 Nothing irreversible without consent: rule plus second isolated Claude. Proof 2026-12-24: 33 of 33 cases right.
 - [x] F5 Schedules, also on a locked phone. Proof 2026-12-24: woke, unlocked, did it, spoke, locked again.
 - [x] F6 Double Back Tap starts listening behind any app. Proof 2026-12-24: confirmed by the owner.
+- [~] F7 Work away from home. Lockdown refuses whoever comes through a VPN, RemotePairing does not: the Mac was introduced to
+      the phone once (`freefall install`, nothing to see on the phone) and comes through the owner's Tailscale network, at home,
+      too, so that the tunnel is open when he leaves. Proof 2026-12-25: connected in 0.7 s, the regression set 4 of 4 right in
+      0.16 to 1.34 s, not slower than in the home network. Open: he leaves home (Wi-Fi to mobile data) and it goes on; iOS
+      opens this door only while the phone is on some Wi-Fi.
+
+- [ ] F8 iOS 27.3.1. The phone runs 27.2 beta 4 (24B5110a), which expires on 2027-01-19 and lacks 137 and more security fixes.
+      The owner updates it before 12 January, with beta updates off and a backup made; every proof above is from the beta. Then
+      the regression set, F2, F5, F6, F7, V2 and B5 again, and the build written next to them. If Xcode's developer image is
+      gone afterwards, the service has Xcode bring it back by itself. Proof: all of it on the new build.
 
 ## 2 Speed
 
@@ -44,34 +54,47 @@ what has been proved. It is loaded into every session through `CLAUDE.md`.
 - [x] S10 The end of a sentence is heard in the voice, not in the words, which come a fifth of a second later; a known way does
       not look at the page it leaves. Proof 2026-12-25, with a voice instead of typed words: from the last word of "saat kaç"
       to the effect 0.34 s instead of 0.68 s, first step in the App Store 0.05 to 0.12 s instead of 1.0 s.
-- [ ] S11 App Store pages open directly: Apple's public search gives the number of an app in a moment, so that no result list
-      has to load (now 1.3 to 3 s). Proof: five apps, before and after.
-- [ ] S12 Names are heard right: the recognizer is told the names of the apps and people it may meet
-      (`AnalysisContext.contextualStrings`). Proof: 30 sentences with names, before and after.
+- [-] S11 App Store pages open directly by the number Apple's public search gives. Measured 2026-12-25: 0.56 instead of 1.9 s,
+      but in one app only, for a question to a server outside (0.24 to 0.65 s) and one more kind of line. Not worth it.
+- [~] S12 Names are heard right: the recognizer is told the names of the apps and people it may meet
+      (`AnalysisContext.contextualStrings`), first those from memory, 100 at most. Proof: 30 sentences with names, before and
+      after. Measured on the Mac 2026-12-25 with seven voices: 165 instead of 117 of 294 names right, ordinary sentences the
+      same, nothing slower. Open: the same on the phone with the owner's voice.
 - [x] S7 The pause after the last word is short whenever the request is already understood, for habits too. Proof 2026-12-25:
       0.44 to 0.52 s instead of 1.1 to 1.2 s, three requests on the phone.
-- [~] S9 Nothing is asked of the phone while the owner waits that could be known before, such as whether it is locked. Open:
-      the lock notification has not been seen yet; the time of a known Settings page is still 1.3 s instead of 0.4 s.
+- [x] S9 Nothing is asked of the phone while the owner waits that could be known before, such as whether it is locked. Proof
+      2026-12-25: the phone tells of its locking after 1.4 s by itself; a known Settings page opens in 0.05 to 0.17 s, and in
+      1.7 s when Settings was not running.
+- [x] S13 No reading hangs on an app that is just leaving. Going home took 10.5 s once, because iOS put the app to sleep in the
+      middle of an answer. Proof 2026-12-25: six times home from half-loaded pages, 0.8 to 2.0 s.
 
 ## 3 Buttons
 
-- [ ] T1 Camera Control makes Freefall listen. iOS brings the app to the front for it and ends it after 10 s without a camera
+- [~] T1 Camera Control makes Freefall listen. iOS brings the app to the front for it and ends it after 10 s without a camera
       picture, so it starts listening and the Mac brings the app from before back at once. Proof: press on the owner's phone
       in another app, unlocked and locked; the other app is back within a second and the sentence was heard to the end.
-- [ ] T2 Action button, Control Center and lock screen control make it listen, also locked. Proof: each pressed once.
-- [ ] T3 Side button instead of Siri. Apple allows it in Japan only and closed the request for the EU in November 2026
+      Open: built and tried in the simulator, not pressed yet.
+- [~] T2 Action button, Control Center and lock screen control make it listen, also locked. Proof: each pressed once. Open:
+      built and tried in the simulator, not pressed yet. What a locked phone does for whoever presses is B6.
+- [~] T3 Side button instead of Siri. Apple allows it in Japan only and closed the request for the EU in November 2026
       (research_notes/2026-12-25-triggers.md). Proof: one development build with the capability, to see whether the switch
-      appears here; if not, dropped.
+      appears here; if not, dropped. Open: that build, `tools/build-app.sh Debug side-button.yml`.
 
 ## 4 Look
 
-- [ ] L1 Theme engine: colour, type, shape, motion and layout of the app come from one theme value, shared with the widgets.
-      Proof: switching live, dark and light, largest text size, Reduce Motion, no clipped text on screenshots.
+- [~] L1 Theme engine: colour, type, shape, motion and layout of the app come from one theme value, shared with the widgets.
+      Proof: switching live, dark and light, largest text size, Reduce Motion, no clipped text on screenshots. Built 2026-12-25
+      as `ios/Looks`, today's design is its first look; tests and pictures of every state on the Mac. The first picture after
+      a start comes as fast as before (146 instead of 160 ms on the Mac). Open: the proof on the phone.
 - [ ] L2 At least six themes that differ in layout and motion, not only in colour, each with its own app icon. Needs L1.
       Proof: screenshots of every state of every theme; icon changes on the home screen.
-- [ ] L3 One bold icon set of our own (SVG) used everywhere. Needs L1. Proof: no icon left from another set.
-- [ ] L4 Font family and size can be chosen. Needs L1. Proof: Turkish letters complete in every family, all sizes readable.
+- [~] L3 One bold icon set of our own (SVG) used everywhere. Needs L1. Proof: no icon left from another set. Built 2026-12-25:
+      52 signs, solid or in lines, whichever the look names. Open: whether the island on the phone draws them.
+- [~] L4 Font family and size can be chosen. Needs L1. Proof: Turkish letters complete in every family, all sizes readable.
+      Built 2026-12-25: four families of iOS and seven bundled ones, letters complete by test. Open: all of it on the phone.
 - [ ] L5 A Dynamic Island that looks expensive, following the theme. Needs L1. Proof: pictures of every state on the phone.
+      That iOS lets it change while the app works behind others was read in the phone's own log on 2026-12-25: 19 of 19 changes
+      allowed, for spoken and typed requests.
 - [ ] L6 Fresh eyes on all of it, two rounds at most. Needs L2 to L5.
 
 ## 5 Voice
@@ -91,30 +114,53 @@ what has been proved. It is loaded into every session through `CLAUDE.md`.
       press; an order to the app has a number and is done once however often it is sent; nothing is pressed inside Freefall
       or on its page in Settings; a control without a name means what its page is about. Proof 2026-12-25: unit tests; on the
       phone an answer was lost on purpose, the Mac asked again, the appointment was there once.
-- [~] B1 Settings live in the app and reach the Mac at once. Proof: change one, the next request follows it.
-- [ ] B2 Provider: Claude subscription (default), others behind the same interface. Needs B1. Proof: same ten tasks each.
-- [ ] B4 Says in time that the sign-in on the Mac is about to end (this one ends on 2027-01-01) or that a limit is reached,
-      and until when. Proof: shown for a sign-in with a week left.
+- [x] B1 Settings live in the app and reach the Mac at once. Proof 2026-12-25: the mode changed on the phone was in the service's
+      log within a second, and back.
+- [~] B2 Provider: Claude subscription (default), others behind the same interface: Claude, OpenAI, Gemini, OpenRouter and xAI
+      with a key, Ollama on the Mac. Needs B1. Proof 2026-12-25, from the page "Beyin" on the phone: Sonnet examined, 7 of 7 right,
+      first line after 1.06 s; a small model of Ollama's examined (1 of 7), let think and sent back again; a wrong key refused with
+      the reason. Open: a paid provider with a key of the owner's, the same ten tasks with it.
+- [x] B4 Says in time that the sign-in on the Mac is about to end (this one ends on 2027-01-03) or that a limit is reached,
+      and until when; if Claude were to be paid for beyond the plan, nothing is asked any more. Proof 2026-12-25: shown on the
+      phone for an invented sign-in with five days left; limits by unit tests with what Claude Code 2.1.358 sends.
 - [~] B3 Permission: always ask, smart, full. Needs B1. Proof 2026-12-25: 55 of 55 cases judged as expected, no step without a
-      question where a person would ask, in no mode; the owner is asked in 20, 10 and 2 of them. Open: the page in the
-      settings, Face ID before full trust, and one real message in each mode.
+      question where a person would ask, in no mode; the owner is asked in 20, 10 and 2 of them. The page "Ne kadar sorayım?"
+      and the reminder on the first page are there. Open: the owner's face for full trust, and one real message in each mode.
+- [~] B6 A locked phone obeys only its owner. Whoever holds it can press a button and speak, and the Mac knows the passcode: so a
+      spoken request does not open it, unless the owner allows that with his face; locked, there are only alarms, timers,
+      reminders, the time and the weather. What he planned himself still opens it. Open, with the locked phone in hand: "WhatsApp'ı
+      aç" is refused, "beş dakikalık sayaç kur" works.
 - [x] B5 Passwords, card numbers, IBANs and one-time codes are hidden before a screen goes to the model; codes stay readable
       only if the owner asks for one. Proof 2026-12-25: an invented page in Safari on the phone with a password field, a
-      password shown in clear, a card, an IBAN in three pieces and a code; the reading that Claude gets had none of them.
+      password shown in clear, a card, an IBAN in three pieces and a code; the reading that Claude gets had none of them. The
+      app Parolalar is closed to the agent altogether, and the button "Sürdür" of the sign-in sheets asks first (unit tests).
 
 ## 7 Memory
 
-- [ ] M1 Remembers facts and wishes of the owner and uses them. Proof: told once, used in another conversation days later in
-      a test with 40 facts, with contradictions and outdated ones.
-- [ ] M2 Learns how the phone is used, on the owner's devices only. Proof: a week's summary the owner recognises.
-- [ ] M3 The owner sees, corrects and deletes everything that is remembered. Needs M1. Proof: deleted means gone from disk.
+- [~] M1 Remembers facts and wishes of the owner and uses them. Proof: told once, used in another conversation days later in
+      a test with 40 facts, with contradictions and outdated ones. 2026-12-25, without the phone: the real Claude remembered
+      the right things from 69 of 69 invented conversations, 17 of them with something private or planted in them, and used
+      them in 14 to 15 of 15 requests (tests/memory.rs). What he tells wins over older habits, and a habit made because of one
+      person is hers alone (tests/teacher.rs). Open: on the phone.
+- [~] M2 Learns how the phone is used, on the owner's devices only. Proof: a week's summary the owner recognises. Open: whether
+      iOS 27.2 tells every change of the app in front (SubstantialTransition), then a week of use.
+- [~] M3 The owner sees, corrects and deletes everything that is remembered. Needs M1. Proof: deleted means gone from disk.
+      2026-12-25: proved for the Mac's files in unit tests, also for names and quotes behind other facts. Open: on the phone,
+      with a search through every file.
 
 ## 8 Long and dependent jobs
 
-- [ ] J1 A job is split into parts with needs and a proof each; a part starts only when what it needs is proved. Proof: ten
-      jobs across several apps, all parts right.
-- [ ] J2 A job survives a broken connection, a restart and an hour of work, and does nothing twice. Needs J1.
-- [ ] J3 Hands over to the owner where only he can go on, and continues afterwards. Needs J1.
+- [~] J1 A job is split into parts with needs and a proof each; a part starts only when what it needs is proved. On the Mac
+      2026-12-25: the real Claude cut 70 of 70 requests rightly and did all 13 jobs on a phone that a test plays
+      (`mac/tests/jobs.rs`); plain requests wait no longer than before (1.07 and 1.08 s to the first line, 24 each). Open, on
+      the phone: ten jobs across several apps, all parts right.
+- [~] J2 A job survives a broken connection, a restart and an hour of work, and does nothing twice. Needs J1. On the Mac
+      2026-12-25: 1273 runs, each with something breaking at another moment: nothing twice, 1255 whole, and the others say
+      what is not certain. Open, on the phone: the service killed and the network cut in the middle of a job, and an hour of
+      work, counting how often the screen reader had to be ended.
+- [~] J3 Hands over to the owner where only he can go on, and continues afterwards. Needs J1. Open, on the phone: a real
+      sign-in, a question answered an hour later, the island during minutes of work, and whether music stays quiet all that
+      time.
 
 ## 9 Passwords and accounts
 
@@ -131,19 +177,22 @@ what has been proved. It is loaded into every session through `CLAUDE.md`.
 ## 11 Finish
 
 - [ ] R1 `docs/architecture.md` describes what is there now, a notice names whose work is used.
-- [ ] R2 Every finding of the reviews of 2026-12-24 and 2026-12-25 answered with evidence. From the second one, checked in
-      the code: an error while thinking ahead ended the service (true, fixed), the first app named was opened early, not the
-      last (true, fixed), a wrong guess is heard to the end (true, S8), the speech model is not prepared (true, S8).
+- [x] R2 Every finding of the reviews of 2026-12-24 and 2026-12-25 answered with evidence, one by one:
+      `research_notes/2026-12-25-reviews.md`. Still open of them: a second place for the history (R4) and a rule for what is
+      written after a login (P1).
 - [ ] R3 Clean up: test models, simulator, old runner app on the phone, prototype.
 - [ ] R4 A private backup of the repository, if the owner wants it.
 - [ ] R5 Release build of the app without the rehearsal door.
 
 ## Regression set
 
-- `cd mac && cargo test`, `cargo clippy --all-targets`; `cd ios/Reflex && swift test`.
+- `cd mac && cargo test`, `cargo clippy --all-targets`; `cd ios/Reflex && swift test`; `cd ios/Looks && swift test`.
 - `tools/check.sh "App Store'da Netflix sayfasını aç|Netflix|0" "Safari'de Ayasofya'yı ara|Ayasofya|0" "Ayarlar'da pil sayfasını
   aç|Pil|0" "Hesap Makinesi'ni aç|Hesap Makinesi|0"` once these are learned.
 - `cd mac && cargo test --test consent -- --ignored --nocapture` after any change to consent, prompts of the judge or modes.
+- `cd mac && cargo test --test memory -- --ignored --nocapture` after any change to the memory, its prompt or the agent's.
+- `cd mac && cargo test --test planner -- --ignored --nocapture` after any change to the prompt, and the same with `--test jobs`
+  after any change to jobs.
 - `tools/tour.sh "App Store'da Spotify sayfasını aç" "Yazı tipi boyutu ayarını aç" "saat kaç" "ayın 29'unda saat 2'de deneme
   toplantım var takvime kaydet" "geri al"`. Times must not grow.
 - Test entries carry the word "deneme" and are taken back. Apps allowed for tests: Clock, Weather, Calculator, Maps, Calendar,

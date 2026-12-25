@@ -12,6 +12,14 @@ public enum Order: Equatable, Sendable {
     case weather(day: Date, place: String?)
     case fact(Fact)
     case undo
+
+    /// Whether it may be done for whoever holds a locked phone: it shows nothing of the owner and takes nothing away.
+    public var isHarmless: Bool {
+        switch self {
+        case .alarm, .timer, .reminder, .event, .weather, .fact: true
+        case .agenda, .undo: false
+        }
+    }
 }
 
 extension Order {

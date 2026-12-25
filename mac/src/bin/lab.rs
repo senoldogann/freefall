@@ -54,7 +54,7 @@ async fn main() -> Outcome<()> {
     let arguments: Vec<String> = std::env::args().skip(1).collect();
     let (udid, steps) = arguments.split_first().ok_or("usage: lab <UDID> step...")?;
     let start = Instant::now();
-    let mut phone = Phone::connect(&mut freefall::way::Way::new(udid)).await?;
+    let mut phone = Phone::connect(&mut freefall::way::Way::new(udid, None)).await?;
     println!("connected in {:.0} ms", ms(start));
     let mut opened = Vec::new();
     for step in steps {
@@ -206,6 +206,13 @@ async fn run(phone: &mut Phone, what: &str, rest: &str, opened: &mut Vec<i64>) -
                 phone.touch(Spot { x: x / before[0].frame.width, y: y / before[0].frame.height }, Duration::ZERO).await?;
             }
             format!("done in {:.0} ms, {}", ms(start), settled(phone, &before, start).await?)
+        }
+        // hold:<x>,<y>,<ms>: a finger that stays, in thousandths of the screen
+        "hold" => {
+            let numbers: Vec<u32> = rest.split(',').map(str::parse).collect::<Result<_, _>>()?;
+            let &[x, y, time] = numbers.as_slice() else { return Err("hold:x,y,ms".into()) };
+            phone.touch(Spot { x: f64::from(x) / 1000.0, y: f64::from(y) / 1000.0 }, Duration::from_millis(time.into())).await?;
+            "held".into()
         }
         "set" => {
             let (name, text) = rest.split_once('=').ok_or("set:name=text")?;

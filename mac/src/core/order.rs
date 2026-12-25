@@ -2,11 +2,12 @@
 //! and the weather at hand.
 
 use jiff::civil::{Date, DateTime};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use super::schedule::{self, When};
+use super::words::fold;
 
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum Order {
     Alarm { at: DateTime, days: Vec<i8>, text: String },
@@ -21,6 +22,28 @@ impl Order {
     /// Whether it only tells the owner something.
     pub fn is_question(&self) -> bool {
         matches!(self, Self::Agenda { .. } | Self::Weather { .. })
+    }
+
+    /// Whether this is most likely the same thing, only said in other words: no model names an alarm the same way twice.
+    pub fn is_like(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Self::Alarm { at, days, .. }, Self::Alarm { at: other, days: others, .. }) | (Self::Event { at, days, .. }, Self::Event { at: other, days: others, .. }) => at == other && days == others,
+            (Self::Remind { text, at, days }, Self::Remind { text: said, at: other, days: others }) => at == other && days == others && (at.is_some() || fold(text) == fold(said)),
+            _ => self == other,
+        }
+    }
+
+    /// For the owner.
+    pub fn title(&self) -> String {
+        match self {
+            Self::Alarm { at, .. } => format!("{} alarmı", at.strftime("%H:%M")),
+            Self::Timer { seconds } if seconds % 60 == 0 => format!("{} dakikalık sayaç", seconds / 60),
+            Self::Timer { seconds } => format!("{seconds} saniyelik sayaç"),
+            Self::Remind { text, .. } => format!("{text} anımsatıcısı"),
+            Self::Event { text, .. } => format!("{text} etkinliği"),
+            Self::Agenda { .. } => "takvim".into(),
+            Self::Weather { .. } => "hava".into(),
+        }
     }
 }
 
@@ -91,6 +114,10 @@ mod tests {
         ] {
             assert_eq!(sent(name, &words).as_deref(), Ok(expected));
         }
+        let order = |name: &str, words: &[&str]| parse(name, &words.iter().map(|word| (*word).to_owned()).collect::<Vec<_>>(), now).ok();
+        let is_like = |name: &str, a: &[&str], b: &[&str]| order(name, a).zip(order(name, b)).is_some_and(|(a, b)| a.is_like(&b));
+        assert!(is_like("alarm", &["2026-12-25 07:00"], &["2026-12-25 07:00", "Uyan"]) && is_like("event", &["Dişçi", "2026-12-25 15:00"], &["Dişçi randevusu", "2026-12-25 15:00", "2026-12-25 16:00"]));
+        assert!(is_like("remind", &["süt"], &["Süt!"]) && !is_like("remind", &["süt"], &["ekmek"]) && !is_like("alarm", &["2026-12-25 07:00"], &["2026-12-25 07:30"]) && !is_like("timer", &["600"], &["60"]));
         for (name, words) in [("alarm", vec![]), ("alarm", vec!["2026-12-24 07:00"]), ("alarm", vec!["yarın"]), ("timer", vec!["0"]), ("remind", vec!["", "daily 08:00"]), ("event", vec!["Dişçi"])] {
             assert!(sent(name, &words).is_err(), "{name} {words:?}");
         }

@@ -25,6 +25,9 @@ pub fn narrate(action: &Action, seen: &Screen) -> String {
         Action::Home => "Ana ekrana dönülüyor".into(),
         Action::Wait => "Bekleniyor".into(),
         Action::Touch(..) => "Dokunuluyor".into(),
+        Action::Part(_) => "Adımlara bölünüyor".into(),
+        Action::Keep(..) | Action::KeepValue(..) => "Not alınıyor".into(),
+        Action::Need(..) => "Seni bekliyor".into(),
         Action::Expect(_) | Action::Look | Action::Picture | Action::AnswerValue(_) => "Kontrol ediliyor".into(),
         Action::Schedule { .. } | Action::Unschedule(_) => "Plan yapılıyor".into(),
         Action::Order(name, _) => match name.as_str() {

@@ -2,6 +2,7 @@
 //! reaches it through the encrypted tunnel iOS opens to a paired computer. Any other app on the phone could knock there
 //! or pretend to be Freefall, so both sides first prove that they know the same key.
 
+use std::net::Ipv4Addr;
 use std::time::Duration;
 
 use hmac::{Hmac, Mac};
@@ -11,8 +12,11 @@ use sha2::Sha256;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::sync::mpsc;
 
+use crate::brains;
 use crate::consent::Inquiry;
+use crate::core::job;
 use crate::core::order::Order;
+use crate::core::page::{Correction, Forgotten, Page};
 use crate::core::settings::Settings;
 use crate::phone::Phone;
 
@@ -37,9 +41,19 @@ pub enum FromApp {
     Did { id: String, is_done: bool, text: String },
     /// Sent after every greeting and whenever the owner changes something.
     Settings { settings: Settings },
-    Stop,
+    /// The owner does not want the task or job with this number any more.
+    Stop { id: String },
     /// Forgets a plan.
     Unplan { id: u32 },
+    /// The owner forgets, changes or locks something on the page "Hafıza".
+    Memory { correction: Correction },
+    /// The owner gives a key, examines a model or lets somebody else think on the page "Beyin".
+    Brain { wish: brains::Wish },
+    /// The phone's address in a private network, through which it can be reached from anywhere.
+    Place { address: Ipv4Addr },
+    /// A button of the phone brought the app to the front, where it has nothing to show. Said again until the app from
+    /// before is back.
+    StepAside,
     /// How the app itself is doing.
     Note { text: String },
     /// A network can go without a word, so an app that wakes up asks whether this Mac is still there.
@@ -67,8 +81,24 @@ pub enum ToApp {
     Failed { text: String },
     /// What came of something planned, which the app did not ask for itself.
     Report { request: String, text: String, has_worked: bool },
+    /// The job at hand, whenever something about it changes. `None` once there is none any more.
+    Job { job: Option<JobLine> },
     /// Everything that is planned, whenever that changes.
     Plans { plans: Vec<PlanLine> },
+    /// Everything that is remembered, whenever that changes, and what was forgotten just now.
+    Memory {
+        #[serde(flatten)]
+        page: Page,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        forgotten: Option<Forgotten>,
+    },
+    /// Who can think and who does, whenever that changes.
+    Brains {
+        #[serde(flatten)]
+        page: brains::Page,
+    },
+    /// What the owner has to know about his Claude, whenever that changes.
+    Notices { notices: Vec<String> },
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -76,6 +106,16 @@ pub struct PlanLine {
     pub id: u32,
     pub when: String,
     pub task: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct JobLine {
+    pub id: String,
+    pub request: String,
+    pub steps: Vec<job::Line>,
+    pub progress: Option<String>,
+    /// It goes on only when the owner says yes or has done what this says.
+    pub need: Option<Inquiry>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -204,18 +244,33 @@ fn is_proof(key: &[u8], who: &str, nonce: &str, proof: &str) -> bool {
 mod tests {
     use super::*;
     use crate::core::guard::Mode;
+    use crate::core::page::{Kind, Row};
 
     #[test]
     fn both_sides_speak_the_same_lines() {
         let read = |line: &str| serde_json::from_str::<FromApp>(line).ok();
         assert_eq!(read(r#"{"type":"task","id":"a1","text":"saat kaç"}"#), Some(FromApp::Task { id: "a1".into(), text: "saat kaç".into() }));
         assert_eq!(read(r#"{"type":"consent","is_given":true}"#), Some(FromApp::Consent { is_given: true }));
-        assert_eq!(read(r#"{"type":"stop"}"#), Some(FromApp::Stop));
-        let settings = Settings { mode: Mode::Full, until: "2026-12-25T10:30:00".parse().ok() };
-        assert_eq!(read(r#"{"type":"settings","settings":{"mode":"full","until":"2026-12-25T10:30:00"}}"#), Some(FromApp::Settings { settings }));
+        assert_eq!(read(r#"{"type":"stop","id":"a1"}"#), Some(FromApp::Stop { id: "a1".into() }));
+        assert_eq!(read(r#"{"type":"step_aside"}"#), Some(FromApp::StepAside));
+        let settings = Settings { mode: Mode::Full, until: "2026-12-25T10:30:00".parse().ok(), opens_when_asked: true };
+        assert_eq!(read(r#"{"type":"settings","settings":{"mode":"full","until":"2026-12-25T10:30:00","opens_when_asked":true}}"#), Some(FromApp::Settings { settings }));
+        let forget = Correction::Forget { id: "fact:12".into() };
+        assert_eq!(read(r#"{"type":"memory","correction":{"do":"forget","id":"fact:12"}}"#), Some(FromApp::Memory { correction: forget }));
+        assert_eq!(read(r#"{"type":"memory","correction":{"do":"forget_everything"}}"#), Some(FromApp::Memory { correction: Correction::ForgetEverything }));
+        let row = Row { id: "fact:12".into(), kind: Kind::Wish, text: "Kahveyi sütlü içiyorsun.".into(), reason: "Öyle dedin.".into(), is_locked: Some(false) };
+        let page = ToApp::Memory { page: Page { rows: vec![row], names: vec!["Spotify".into()] }, forgotten: None };
+        let line = r#"{"type":"memory","rows":[{"id":"fact:12","kind":"wish","text":"Kahveyi sütlü içiyorsun.","reason":"Öyle dedin.","is_locked":false}],"names":["Spotify"]}"#;
+        assert_eq!(serde_json::to_string(&Line { message: page, task: None }).ok().as_deref(), Some(line));
         let write = |task: Option<&str>| serde_json::to_string(&Line { message: ToApp::Answer { text: "27.2".into() }, task: task.map(str::to_owned) }).ok();
         assert_eq!(write(Some("a1")).as_deref(), Some(r#"{"type":"answer","text":"27.2","task":"a1"}"#));
         assert_eq!(write(None).as_deref(), Some(r#"{"type":"answer","text":"27.2"}"#));
+        let need = Inquiry { question: "Giriş yapman gerekiyor".into(), place: "Trendyol".into(), content: "Bitince devam ederim.".into(), yes: "Devam".into() };
+        let line = |need| JobLine { id: "a1".into(), request: "Siparişimi bul".into(), steps: vec![job::Line { title: "Siparişi bul".into(), state: "parked" }], progress: None, need };
+        let job = |job| serde_json::to_string(&ToApp::Job { job }).unwrap_or_default();
+        assert_eq!(job(None), r#"{"type":"job","job":null}"#);
+        assert_eq!(job(Some(line(None))), r#"{"type":"job","job":{"id":"a1","request":"Siparişimi bul","steps":[{"title":"Siparişi bul","state":"parked"}],"progress":null,"need":null}}"#);
+        assert!(job(Some(line(Some(need)))).ends_with(r#""need":{"question":"Giriş yapman gerekiyor","place":"Trendyol","content":"Bitince devam ederim.","yes":"Devam"}}}"#));
     }
 
     /// The same words and key give this proof in the app's tests, too.

@@ -1,0 +1,22 @@
+{
+ "images": [
+  {
+   "idiom": "universal",
+   "filename": "poster-default.png"
+  },
+  {
+   "idiom": "universal",
+   "filename": "poster-dark.png",
+   "appearances": [
+    {
+     "appearance": "luminosity",
+     "value": "dark"
+    }
+   ]
+  }
+ ],
+ "info": {
+  "author": "xcode",
+  "version": 1
+ }
+}

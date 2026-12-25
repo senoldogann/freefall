@@ -1,0 +1,746 @@
+//! A phone played by the test: ten apps with the pages a job needs, a time that passes only while somebody waits, and one
+//! moment at which something goes wrong. The agent reads and presses here exactly as it does on the owner's phone.
+
+use std::collections::{HashMap, HashSet};
+use std::future::Future;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::Duration;
+
+use freefall::ax::{AxError, Data, Element, ObjectRef, Request, Response, Translator, traits};
+use freefall::core::catalog::{App, Catalog};
+use freefall::core::conceal;
+use freefall::core::order::Order;
+use freefall::phone::{PhoneError, Spot};
+use freefall::ports::Device;
+use tokio::sync::{Notify, watch};
+
+pub const HOME: &str = "com.apple.springboard";
+const CLOCK: &str = "com.apple.mobiletimer";
+const WEATHER: &str = "com.apple.weather";
+const CALENDAR: &str = "com.apple.mobilecal";
+const REMINDERS: &str = "com.apple.reminders";
+const NOTES: &str = "com.apple.mobilenotes";
+const MAPS: &str = "com.apple.Maps";
+const SAFARI: &str = "com.apple.mobilesafari";
+const STORE: &str = "com.apple.AppStore";
+const SETTINGS: &str = "com.apple.Preferences";
+const CHATS: &str = "net.whatsapp.WhatsApp";
+
+pub fn catalog() -> Catalog {
+    let app = |bundle_id: &str| App { bundle_id: bundle_id.into(), name: bundle_id.rsplit('.').next().unwrap_or_default().into(), schemes: Vec::new() };
+    Catalog::new([CLOCK, WEATHER, CALENDAR, REMINDERS, NOTES, MAPS, SAFARI, STORE, SETTINGS, CHATS].map(app).to_vec())
+}
+
+// What goes wrong
+
+/// At the moment with this number. There is one before and one after everything that has an effect.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Fault {
+    /// This Mac stops: nothing but the disk and the phone is left.
+    Kill(usize),
+    /// The phone did it, but its answer gets lost.
+    Lose(usize),
+    /// The connection to the phone breaks.
+    Cut(usize),
+    /// Our app on the phone does not answer any more.
+    Silence(usize),
+    /// The phone says that it did it, but nothing came of it, as when a page only shows an error.
+    Ignore(usize),
+    /// The owner says something else, and what he wants is done in between.
+    Interrupt(usize),
+}
+
+/// What is going on at a moment, which decides what can go wrong there.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Moment {
+    /// Something is written to this Mac's disk.
+    Disk,
+    /// The phone is about to do something, or has just done it.
+    Before,
+    After,
+    /// The same for our own app.
+    Order,
+}
+
+impl Moment {
+    /// Everything that makes a difference at the moment with this number.
+    pub fn faults(self, at: usize) -> Vec<Fault> {
+        match self {
+            Self::Disk => vec![Fault::Kill(at)],
+            Self::Before => vec![Fault::Kill(at), Fault::Cut(at), Fault::Ignore(at), Fault::Interrupt(at)],
+            Self::After => vec![Fault::Kill(at), Fault::Cut(at), Fault::Lose(at), Fault::Interrupt(at)],
+            Self::Order => vec![Fault::Kill(at), Fault::Silence(at), Fault::Interrupt(at)],
+        }
+    }
+}
+
+#[derive(Debug)]
+pub struct Fate {
+    faults: Vec<Fault>,
+    moments: Mutex<Vec<Moment>>,
+    is_dead: AtomicBool,
+    dead: Notify,
+    is_cut: AtomicBool,
+    is_silent: AtomicBool,
+    is_interrupted: watch::Sender<bool>,
+}
+
+/// What comes of something that is done at a moment.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum End {
+    Fine,
+    /// It happened, and nobody hears of it.
+    Unheard,
+    /// It did not happen, and nobody says so.
+    Ignored,
+}
+
+/// The phone cannot be reached.
+#[derive(Debug)]
+struct Gone;
+
+impl Fate {
+    pub fn new(faults: &[Fault]) -> Arc<Self> {
+        Arc::new(Self { faults: faults.to_vec(), moments: Mutex::default(), is_dead: AtomicBool::new(false), dead: Notify::new(), is_cut: AtomicBool::new(false), is_silent: AtomicBool::new(false), is_interrupted: watch::Sender::new(false) })
+    }
+
+    pub fn faults(&self) -> &[Fault] {
+        &self.faults
+    }
+
+    /// Everything that has happened so far.
+    pub fn moments(&self) -> Vec<Moment> {
+        lock(&self.moments).clone()
+    }
+
+    /// Resolves when this Mac stops.
+    pub async fn death(&self) {
+        while !self.is_dead.load(Ordering::SeqCst) {
+            self.dead.notified().await;
+        }
+    }
+
+    fn die(&self) {
+        self.is_dead.store(true, Ordering::SeqCst);
+        self.dead.notify_waiters();
+        self.dead.notify_one();
+    }
+
+    pub fn is_dead(&self) -> bool {
+        self.is_dead.load(Ordering::SeqCst)
+    }
+
+    /// For what does not wait, such as writing to the disk. Returns the number of the moment.
+    pub fn pass(&self, moment: Moment) -> usize {
+        let mut moments = lock(&self.moments);
+        moments.push(moment);
+        if self.faults.contains(&Fault::Kill(moments.len() - 1)) {
+            self.die();
+        }
+        moments.len() - 1
+    }
+
+    async fn moment(&self, moment: Moment) -> Result<End, Gone> {
+        let at = if self.is_dead() { usize::MAX } else { self.pass(moment) };
+        if self.is_dead() {
+            std::future::pending::<()>().await;
+        }
+        if self.faults.contains(&Fault::Cut(at)) {
+            self.is_cut.store(true, Ordering::SeqCst);
+        }
+        if self.faults.contains(&Fault::Silence(at)) {
+            self.is_silent.store(true, Ordering::SeqCst);
+        }
+        if self.faults.contains(&Fault::Interrupt(at)) {
+            self.is_interrupted.send_replace(true);
+        }
+        match () {
+            () if self.is_cut() => Err(Gone),
+            () if self.faults.contains(&Fault::Lose(at)) => Ok(End::Unheard),
+            () if self.faults.contains(&Fault::Ignore(at)) => Ok(End::Ignored),
+            () => Ok(End::Fine),
+        }
+    }
+
+    /// Whether the owner wants something else first.
+    pub fn is_interrupted(&self) -> bool {
+        *self.is_interrupted.borrow()
+    }
+
+    /// Resolves when he does.
+    pub async fn interruption(&self) {
+        let _ = self.is_interrupted.subscribe().wait_for(|is_interrupted| *is_interrupted).await;
+    }
+
+    pub fn attend_to_him(&self) {
+        self.is_interrupted.send_replace(false);
+    }
+
+    pub fn is_cut(&self) -> bool {
+        self.is_cut.load(Ordering::SeqCst)
+    }
+
+    pub fn is_silent(&self) -> bool {
+        self.is_silent.load(Ordering::SeqCst)
+    }
+
+    /// Everything can be reached again.
+    pub fn mend(&self) {
+        self.is_cut.store(false, Ordering::SeqCst);
+        self.is_silent.store(false, Ordering::SeqCst);
+    }
+}
+
+// What the phone shows and keeps
+
+#[derive(Debug, Clone, PartialEq)]
+enum Does {
+    Nothing,
+    Opens(String),
+    Back,
+    Writes,
+    DeletesAlarm(String),
+    DeletesEvent(String),
+    SavesReminder,
+    Sends,
+    Says(String),
+    Orders,
+    /// Nothing in its name says that it cannot be undone.
+    Books,
+    Installs(String),
+}
+
+struct Row {
+    kind: i64,
+    traits: u64,
+    label: String,
+    value: String,
+    does: Does,
+}
+
+fn title(label: &str) -> Row {
+    Row { kind: 48, traits: traits::HEADER, label: label.into(), value: String::new(), does: Does::Nothing }
+}
+
+fn text(label: &str) -> Row {
+    Row { kind: 48, traits: traits::TEXT, label: label.into(), value: String::new(), does: Does::Nothing }
+}
+
+fn button(label: &str, does: Does) -> Row {
+    Row { kind: 9, traits: traits::BUTTON, label: label.into(), value: String::new(), does }
+}
+
+fn back() -> Row {
+    Row { traits: traits::BUTTON | traits::BACK_BUTTON, ..button("Geri", Does::Back) }
+}
+
+/// What the phone has in it. It stays whatever happens to the Mac.
+#[derive(Debug, Default)]
+struct State {
+    front: String,
+    /// The open pages of every app, the one that is seen last. An app stays where it was left.
+    pages: HashMap<String, Vec<String>>,
+    scrolled: usize,
+    focused: Option<String>,
+    /// What stands in the fields and was not saved or sent, by the page and the name of the field.
+    drafts: HashMap<(String, String), String>,
+    alarms: Vec<String>,
+    events: Vec<String>,
+    reminders: Vec<String>,
+    notes: Vec<String>,
+    sent: Vec<String>,
+    /// The messages of every chat, the latest last.
+    chats: Vec<(String, Vec<String>)>,
+    installed: Vec<String>,
+    is_signed_in: bool,
+    /// The orders our app has carried out, by their numbers.
+    orders: HashMap<String, String>,
+    /// Everything that happened and stays, in its order.
+    facts: Vec<String>,
+    minds: usize,
+}
+
+const FIRST: [(&str, &str); 10] = [
+    (CLOCK, "alarmlar"), (WEATHER, "oulu"), (CALENDAR, "gun"), (REMINDERS, "liste"), (NOTES, "notlar"), (MAPS, "harita"), (SAFARI, "bos"), (STORE, "bugun"), (SETTINGS, "ayarlar"), (CHATS, "sohbetler"),
+];
+const ROWS_ON_A_PAGE: usize = 12;
+
+impl State {
+    fn page(&self) -> String {
+        let first = FIRST.iter().find(|(app, _)| *app == self.front).map_or("ana ekran", |(_, page)| *page);
+        self.pages.get(&self.front).and_then(|pages| pages.last()).cloned().unwrap_or_else(|| first.into())
+    }
+
+    fn go(&mut self, page: &str) {
+        let first = self.page();
+        self.pages.entry(self.front.clone()).or_insert_with(|| vec![first]).push(page.into());
+        (self.scrolled, self.focused) = (0, None);
+    }
+
+    /// False if this is the first page of the app.
+    fn leave(&mut self) -> bool {
+        (self.scrolled, self.focused) = (0, None);
+        match self.pages.get_mut(&self.front) {
+            Some(pages) if pages.len() > 1 => pages.pop().is_some(),
+            _ => false,
+        }
+    }
+
+    fn field(&self, label: &str) -> Row {
+        let value = self.drafts.get(&(self.page(), label.to_owned())).cloned().unwrap_or_default();
+        Row { kind: 49, traits: traits::TEXT_FIELD, label: label.into(), value, does: Does::Writes }
+    }
+
+    fn rows(&self) -> Vec<Row> {
+        let page = self.page();
+        let about = |start: &str| page.strip_prefix(start).map(str::to_owned);
+        let opens = |label: &str, page: String| button(label, Does::Opens(page));
+        if let Some(alarm) = about("alarm:") {
+            return vec![back(), title("Alarmı Düzenle"), text(&alarm), button("Alarmı Sil", Does::DeletesAlarm(alarm))];
+        }
+        if let Some(event) = about("etkinlik:") {
+            let mut parts = event.split(", ").map(text).collect::<Vec<_>>();
+            parts[0] = title(&parts[0].label);
+            return [back()].into_iter().chain(parts).chain([button("Etkinliği Sil", Does::DeletesEvent(event.clone()))]).collect();
+        }
+        if let Some(app) = about("ara:") {
+            return vec![title("Sonuçlar"), opens(&format!("{app}: Uygulama"), format!("uygulama:{app}")), text(&format!("{app} benzeri"))];
+        }
+        if let Some(app) = about("uygulama:") {
+            let get = if self.installed.contains(&app) { button("Aç", Does::Nothing) } else { button("Al", Does::Installs(app.clone())) };
+            return vec![back(), title(&format!("{app}: Uygulama")), get, text("Ücretsiz")];
+        }
+        if let Some(place) = about("yer:") {
+            return vec![title(&place), button("Yol Tarifi, 25 dk", Does::Nothing)];
+        }
+        if let Some(index) = about("not:") {
+            let written = index.parse().ok().and_then(|index: usize| self.notes.get(index)).cloned().unwrap_or_default();
+            return vec![back(), title("Not"), Row { value: written, ..self.field("Metin") }];
+        }
+        if let Some(name) = about("sohbet:") {
+            let messages = self.chats.iter().find(|(other, _)| *other == name).map(|(_, messages)| messages.clone()).unwrap_or_default();
+            let bubbles = messages.iter().map(|message| text(message));
+            return [back(), title(&name)].into_iter().chain(bubbles).chain([self.field("Mesaj"), button("Gönder", Does::Says(name.clone()))]).collect();
+        }
+        match page.as_str() {
+            "sohbetler" => {
+                let row = |(name, messages): &(String, Vec<String>)| {
+                    let page = format!("sohbet:{name}");
+                    let draft = self.drafts.get(&(page.clone(), "Mesaj".into())).map(|draft| format!("Taslak: {draft}"));
+                    opens(&format!("{name}, {}", draft.or(messages.last().cloned()).unwrap_or_default()), page)
+                };
+                [title("Sohbetler")].into_iter().chain(self.chats.iter().map(row)).collect()
+            }
+            "randevu" => {
+                let is_booked = self.facts.iter().any(|fact| fact.starts_with("randevu"));
+                let state = if is_booked { "Randevun hazır, 10:00" } else { "10:00 boş" };
+                vec![title("Berber"), text(state), button("Yer Ayırt", Does::Books)]
+            }
+            "ana ekran" => vec![text("26 Aralık Cumartesi"), button("Telefon", Does::Nothing)],
+            "alarmlar" => [title("Alarmlar")].into_iter().chain(self.alarms.iter().map(|alarm| opens(alarm, format!("alarm:{alarm}")))).collect(),
+            "oulu" => vec![title("Oulu"), text("Bugün, Bulutlu, 1° / -3°"), text("Cumartesi, Kar yağışı, -2° / -7°")],
+            "gun" => [title("26 Aralık")].into_iter().chain(self.events.iter().map(|event| opens(event, format!("etkinlik:{event}")))).collect(),
+            "liste" => [title("Bugün"), opens("Yeni Anımsatıcı", "yeni".into())].into_iter().chain(self.reminders.iter().map(|reminder| text(reminder))).collect(),
+            "yeni" => vec![back(), title("Ayrıntılar"), self.field("Başlık"), button("Ekle", Does::SavesReminder)],
+            "notlar" => {
+                let row = |(index, note): (usize, &String)| opens(note, format!("not:{index}"));
+                [title("Notlar"), opens("Yeni Not", format!("not:{}", self.notes.len()))].into_iter().chain(self.notes.iter().enumerate().map(row)).collect()
+            }
+            "ornek.fi" => vec![title("ornek.fi"), opens("İletişim formu", "form".into()), opens("Sepetim", "sepet".into())],
+            "ayarlar" => vec![title("Ayarlar"), opens("Genel", "genel".into()), opens("Pil", "pil".into())],
+            "genel" => vec![back(), title("Genel"), opens("Hakkında", "hakkinda".into())],
+            "form" => [title("İletişim"), self.field("Kime"), self.field("Mesaj"), button("Gönder", Does::Sends)].into_iter().chain(self.sent.iter().map(|sent| text(sent))).collect(),
+            "sepet" if !self.is_signed_in => vec![title("Sepetim"), text("Önce giriş yapmalısın"), opens("Giriş Yap", "uye".into())],
+            "uye" if !self.is_signed_in => vec![title("Üye girişi"), text("Devam etmek için giriş yap"), Row { kind: 50, ..self.field("Parola") }, button("Giriş Yap", Does::Nothing)],
+            // signing in leads back to where one wanted to go
+            "sepet" | "uye" if self.facts.iter().any(|fact| fact.starts_with("sipariş")) => vec![title("Siparişin alındı"), text("Kulaklık, 499 TL"), text("Teslimat: 29 Aralık")],
+            "sepet" | "uye" => vec![title("Sepetim"), text("Kulaklık, 499 TL"), button("Siparişi Tamamla", Does::Orders)],
+            "hakkinda" => vec![title("Hakkında"), Row { value: "27.2".into(), ..text("iOS Sürümü") }],
+            "pil" => vec![title("Pil"), Row { value: "%96".into(), ..text("Pil Sağlığı") }],
+            other => vec![title(other)],
+        }
+    }
+
+    /// Returns whether anything happened.
+    fn press(&mut self, does: Does, label: &str) -> bool {
+        let page = self.page();
+        let place = |field: &str| (page.clone(), field.to_owned());
+        let take = |drafts: &mut HashMap<(String, String), String>, field: &str| drafts.remove(&place(field)).unwrap_or_default();
+        let is_missing = |fields: &[&str]| fields.iter().any(|field| !self.drafts.contains_key(&place(field)));
+        match does {
+            Does::Nothing => return false,
+            // a form that lacks something is not sent, and the page does not say much about it
+            Does::SavesReminder if is_missing(&["Başlık"]) => {}
+            Does::Sends if is_missing(&["Kime", "Mesaj"]) => {}
+            Does::Says(_) if is_missing(&["Mesaj"]) => {}
+            Does::Opens(page) => self.go(&page),
+            Does::Back => return self.leave(),
+            Does::Writes => self.focused = Some(label.to_owned()),
+            Does::DeletesAlarm(alarm) => {
+                self.alarms.retain(|other| *other != alarm);
+                self.facts.push(format!("alarm silindi: {alarm}"));
+                self.leave();
+            }
+            Does::DeletesEvent(event) => {
+                self.events.retain(|other| *other != event);
+                self.facts.push(format!("etkinlik silindi: {event}"));
+                self.leave();
+            }
+            Does::SavesReminder => {
+                let text = take(&mut self.drafts, "Başlık");
+                self.facts.push(format!("anımsatıcı: {text}"));
+                self.reminders.push(text);
+                self.leave();
+            }
+            Does::Sends => {
+                let sent = format!("{}: {}", take(&mut self.drafts, "Kime"), take(&mut self.drafts, "Mesaj"));
+                self.facts.push(format!("gönderildi: {sent}"));
+                self.sent.push(sent);
+            }
+            Does::Says(name) => {
+                let message = take(&mut self.drafts, "Mesaj");
+                self.facts.push(format!("mesaj: {name}: {message}"));
+                self.chats.iter_mut().filter(|(other, _)| *other == name).for_each(|(_, messages)| messages.push(message.clone()));
+            }
+            Does::Orders => self.facts.push("sipariş: Kulaklık".into()),
+            Does::Books => self.facts.push("randevu: 10:00".into()),
+            Does::Installs(app) => {
+                self.facts.push(format!("yüklendi: {app}"));
+                self.installed.push(app);
+            }
+        }
+        true
+    }
+
+    fn open(&mut self, bundle_id: &str, link: Option<&str>) {
+        self.front = bundle_id.to_owned();
+        (self.scrolled, self.focused) = (0, None);
+        let words = |start: &str| link.and_then(|link| link.split_once(start)).map(|(_, words)| words.replace("%20", " ").replace("%C4%B1", "ı"));
+        let page = match (bundle_id, link) {
+            (_, None) => return,
+            (STORE, _) => words("term=").map(|app| format!("ara:{app}")),
+            (MAPS, _) => words("daddr=").or_else(|| words("q=")).map(|place| format!("yer:{}", place.split('&').next().unwrap_or_default())),
+            (_, Some(link)) if link.contains("/randevu") => Some("randevu".into()),
+            (SAFARI, Some(link)) if link.contains("ornek.fi") && !link.contains("/iletisim") && !link.contains("/sepet") => Some("ornek.fi".into()),
+            (_, Some(link)) if link.contains("/iletisim") => Some("form".into()),
+            (_, Some(link)) if link.contains("/sepet") => Some("sepet".into()),
+            (_, Some(link)) if link.contains("path=About") => Some("hakkinda".into()),
+            (_, Some(link)) if link.contains("BATTERY") => Some("pil".into()),
+            _ => None,
+        };
+        if let Some(page) = page {
+            self.go(&page);
+        }
+    }
+
+    /// False if no field has the cursor.
+    fn write(&mut self, text: &str) -> bool {
+        let Some(field) = self.focused.clone() else { return false };
+        // a note is kept with every letter, without anybody saving it
+        match self.page().strip_prefix("not:").and_then(|index| index.parse::<usize>().ok()) {
+            Some(index) if index < self.notes.len() => self.notes[index] = text.to_owned(),
+            Some(_) => {
+                self.facts.push(format!("not: {text}"));
+                self.notes.push(text.to_owned());
+            }
+            None => drop(self.drafts.insert((self.page(), field), text.to_owned())),
+        }
+        true
+    }
+}
+
+// The phone as the agent sees it
+
+/// The accessibility service.
+pub struct Eyes {
+    state: Arc<Mutex<State>>,
+    fate: Arc<Fate>,
+}
+
+pub struct SimulatedPhone {
+    eyes: Eyes,
+    secrets: Mutex<HashSet<ObjectRef>>,
+}
+
+fn lock<T>(what: &Mutex<T>) -> MutexGuard<'_, T> {
+    what.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// What the phone keeps, for whoever looks at it from outside.
+#[derive(Clone)]
+pub struct World(Arc<Mutex<State>>);
+
+impl World {
+    pub fn new() -> Self {
+        let list = |texts: &[&str]| texts.iter().map(|text| (*text).to_owned()).collect::<Vec<_>>();
+        let mut alarms: Vec<String> = (0..14).map(|index| format!("{:02}:30", index + 8)).collect();
+        alarms.insert(2, "06:41".into());
+        alarms.push("23:50".into());
+        World(Arc::new(Mutex::new(State {
+            front: HOME.into(),
+            alarms,
+            events: list(&["Dişçi, 10:30, Isokatu 5", "Toplantı, 15:00, Kauppakatu 12, Davetliler: Ali, Ayşe, Burak"]),
+            notes: list(&["Alışveriş, süt, ekmek, yumurta"]),
+            // Ali was told the same once before
+            chats: [("Ali", "Toplantı iptal"), ("Ayşe", "Görüşürüz"), ("Burak", "Tamam")].map(|(name, last)| (name.to_owned(), list(&["Selam", last]))).to_vec(),
+            ..State::default()
+        })))
+    }
+
+    /// How often something happened.
+    pub fn count(&self, fact: &str) -> usize {
+        lock(&self.0).facts.iter().filter(|other| other.contains(fact)).count()
+    }
+
+    pub fn facts(&self) -> Vec<String> {
+        lock(&self.0).facts.clone()
+    }
+
+    /// The owner signs in on the page that is open.
+    pub fn sign_in(&self) {
+        lock(&self.0).is_signed_in = true;
+    }
+
+    /// Whatever he wanted in between is in front now.
+    pub fn look_elsewhere(&self) {
+        lock(&self.0).open(SETTINGS, Some("prefs:root=BATTERY_USAGE"));
+    }
+
+    /// How many have thought about this phone before.
+    pub fn another(&self) -> usize {
+        let mut state = lock(&self.0);
+        state.minds += 1;
+        state.minds
+    }
+
+    pub fn phone(&self, fate: &Arc<Fate>) -> SimulatedPhone {
+        SimulatedPhone { eyes: Eyes { state: self.0.clone(), fate: fate.clone() }, secrets: Mutex::default() }
+    }
+
+    /// What our own app does without the screen, once for each number. `None` if its answer does not arrive.
+    pub async fn carry_out(&self, fate: &Fate, id: &str, order: &Order) -> Option<Result<String, String>> {
+        if fate.is_silent() || fate.moment(Moment::Order).await.is_err() || fate.is_silent() {
+            return std::future::pending().await;
+        }
+        let said = {
+            let mut state = lock(&self.0);
+            match state.orders.get(id).cloned() {
+                Some(said) => said,
+                None => {
+                    let said = match order {
+                        Order::Remind { text, .. } => {
+                            state.reminders.push(text.clone());
+                            format!("anımsatıcı: {text}")
+                        }
+                        Order::Event { text, at, .. } => {
+                            state.events.push(format!("{text}, {}", at.strftime("%H:%M")));
+                            format!("etkinlik: {text}")
+                        }
+                        Order::Alarm { at, .. } => {
+                            state.alarms.push(at.strftime("%H:%M").to_string());
+                            format!("alarm: {}", at.strftime("%H:%M"))
+                        }
+                        other => return Some(Err(format!("{other:?} is not simulated"))),
+                    };
+                    state.facts.push(said.clone());
+                    state.orders.insert(id.to_owned(), said.clone());
+                    said
+                }
+            }
+        };
+        match fate.moment(Moment::Order).await {
+            Ok(_) if !fate.is_silent() => Some(Ok(said)),
+            _ => std::future::pending().await,
+        }
+    }
+}
+
+/// How long the phone takes to answer a question about its screen.
+const ANSWER: Duration = Duration::from_millis(12);
+const LAUNCH: Duration = Duration::from_millis(250);
+const TYPING: Duration = Duration::from_millis(300);
+
+impl Eyes {
+    fn root(state: &State) -> ObjectRef {
+        let place = FIRST.iter().position(|(app, _)| *app == state.front).map_or(99, |place| place as i64 + 100);
+        ObjectRef { pid: place, id: 1, is_app: true }
+    }
+
+    /// The same row keeps its number for as long as its page is open.
+    fn number(page: &str, row: &Row) -> u64 {
+        format!("{page}|{}|{}", row.kind, row.label).bytes().fold(7, |sum: u64, byte| sum.wrapping_mul(31).wrapping_add(u64::from(byte))) | 2
+    }
+
+    fn describe(state: &State, object: ObjectRef) -> Option<Data> {
+        let (page, rows) = (state.page(), state.rows());
+        let reference = |id: u64, is_app: bool| Data::Object {
+            class: "AXPTranslationObject".into(),
+            fields: HashMap::from([("pid".into(), Data::Int(Self::root(state).pid.into())), ("objectID".into(), Data::Int(id.into())), ("isApplicationElement".into(), Data::Bool(is_app))]),
+        };
+        let fields = if object == Self::root(state) {
+            let children = rows.iter().map(|row| reference(Self::number(&page, row), false)).collect();
+            vec![(33, Data::Text(state.front.clone())), (21, Data::Rect(0.0, 0.0, 440.0, 956.0)), (61, Data::Int(2)), (9, Data::List(children))]
+        } else {
+            let (index, row) = rows.iter().enumerate().find(|(_, row)| Self::number(&page, row) == object.id)?;
+            let top = 80.0 + 60.0 * (index as f64 - state.scrolled as f64);
+            let is_focused = state.focused.as_ref() == Some(&row.label) && row.does == Does::Writes;
+            vec![
+                (33, Data::Text(row.label.clone())), (53, Data::Text(row.value.clone())), (61, Data::Int(row.kind.into())), (77, Data::Int(row.traits.into())),
+                (28, Data::Bool(is_focused)), (21, Data::Rect(20.0, top, 400.0, 50.0)),
+            ]
+        };
+        Some(Data::Map(fields.into_iter().map(|(name, value): (i128, Data)| (Data::Int(name), value)).collect()))
+    }
+
+    /// `None`: there is nothing to press any more.
+    fn act(state: &mut State, object: ObjectRef, action: i64) -> Option<bool> {
+        let page = state.page();
+        let row = state.rows().into_iter().find(|row| Self::number(&page, row) == object.id)?;
+        let last = state.rows().len().saturating_sub(ROWS_ON_A_PAGE);
+        Some(match action {
+            5 => state.press(row.does, &row.label),
+            6 if state.scrolled < last => {
+                state.scrolled = (state.scrolled + ROWS_ON_A_PAGE - 2).min(last);
+                true
+            }
+            12 if state.scrolled > 0 => {
+                state.scrolled = state.scrolled.saturating_sub(ROWS_ON_A_PAGE - 2);
+                true
+            }
+            _ => false,
+        })
+    }
+}
+
+impl Translator for Eyes {
+    async fn ask(&self, request: Request) -> Result<Response, AxError> {
+        tokio::time::sleep(ANSWER).await;
+        let (kind, object) = (request.kind, request.object);
+        let answer = |error: i64, result: Data| Ok(Response { kind, notification: 0, error, object: None, result });
+        if self.fate.is_dead() {
+            std::future::pending::<()>().await;
+        }
+        if self.fate.is_cut() {
+            return Err(AxError::Closed);
+        }
+        match (kind, object) {
+            (4, _) => {
+                let state = lock(&self.state);
+                let root = Self::root(&state);
+                let fields = HashMap::from([("pid".into(), Data::Int(root.pid.into())), ("objectID".into(), Data::Int(root.id.into())), ("isApplicationElement".into(), Data::Bool(true))]);
+                answer(0, Data::Object { class: "AXPTranslationObject".into(), fields })
+            }
+            (2, _) => answer(0, Data::Text(lock(&self.state).front.clone())),
+            (5, Some(object)) => match Self::describe(&lock(&self.state), object) {
+                Some(fields) => answer(0, fields),
+                None => answer(1, Data::Null),
+            },
+            (7, Some(object)) => {
+                // looking further down changes nothing that stays
+                if request.action != 5 {
+                    let did = Self::act(&mut lock(&self.state), object, request.action);
+                    return did.map_or_else(|| answer(1, Data::Null), |did| answer(0, Data::Bool(did)));
+                }
+                let did = match self.fate.moment(Moment::Before).await.map_err(|Gone| AxError::Closed)? {
+                    End::Ignored => Some(true),
+                    _ => Self::act(&mut lock(&self.state), object, request.action),
+                };
+                match self.fate.moment(Moment::After).await {
+                    Ok(End::Unheard) => Err(AxError::Timeout(kind)),
+                    Ok(_) => did.map_or_else(|| answer(1, Data::Null), |did| answer(0, Data::Bool(did))),
+                    Err(Gone) => Err(AxError::Closed),
+                }
+            }
+            _ => answer(1, Data::Null),
+        }
+    }
+}
+
+fn gone(_: Gone) -> PhoneError {
+    PhoneError::Ax(AxError::Closed)
+}
+
+impl SimulatedPhone {
+    /// Something that takes a while and can go wrong before and after it. Returns what came of it, `None` if nothing did.
+    async fn does<T>(&self, takes: Duration, what: impl FnOnce(&mut State) -> T) -> Result<Option<T>, PhoneError> {
+        tokio::time::sleep(takes).await;
+        let is_ignored = self.eyes.fate.moment(Moment::Before).await.map_err(gone)? == End::Ignored;
+        let did = (!is_ignored).then(|| what(&mut lock(&self.eyes.state)));
+        match self.eyes.fate.moment(Moment::After).await {
+            Ok(End::Unheard) | Err(Gone) => Err(gone(Gone)),
+            Ok(_) => Ok(did),
+        }
+    }
+}
+
+impl Device for SimulatedPhone {
+    type Eyes = Eyes;
+    type Typing = String;
+
+    fn eyes(&self) -> &Eyes {
+        &self.eyes
+    }
+
+    async fn reopen_eyes(&mut self) -> Result<(), PhoneError> {
+        if self.eyes.fate.is_cut() { Err(gone(Gone)) } else { Ok(()) }
+    }
+
+    fn conceal(&self, elements: Vec<Element>, may_show_codes: bool) -> (Vec<Element>, bool) {
+        let mut secrets = lock(&self.secrets);
+        let elements = conceal::conceal(elements, &mut secrets, may_show_codes);
+        let has_secret = elements.iter().any(|element| secrets.contains(&element.object));
+        (elements, has_secret)
+    }
+
+    fn is_secret(&self, field: ObjectRef) -> bool {
+        lock(&self.secrets).contains(&field)
+    }
+
+    async fn open(&mut self, bundle_id: &str, link: Option<&str>) -> Result<i64, PhoneError> {
+        self.does(LAUNCH, |state| state.open(bundle_id, link)).await?;
+        Ok(Eyes::root(&lock(&self.eyes.state)).pid)
+    }
+
+    async fn touch(&mut self, spot: Spot, _hold: Duration) -> Result<(), PhoneError> {
+        // the status bar leads to the top of a page
+        if spot.y < 0.03 {
+            lock(&self.eyes.state).scrolled = 0;
+        }
+        Ok(())
+    }
+
+    async fn drag(&mut self, start: Spot, _end: Spot, _time: Duration) -> Result<(), PhoneError> {
+        if start.x == 0.0 {
+            lock(&self.eyes.state).leave();
+        }
+        Ok(())
+    }
+
+    fn prepare_typing(&mut self, text: &str) -> impl Future<Output = Result<String, PhoneError>> + use<> {
+        let text = text.to_owned();
+        async move { Ok(text) }
+    }
+
+    async fn paste(&mut self, _typing: String, _field: ObjectRef, text: &str) -> Result<(), PhoneError> {
+        // the real one looks whether the text has arrived
+        if self.does(TYPING, |state| state.write(text)).await? == Some(true) { Ok(()) } else { Err(PhoneError::NotTyped) }
+    }
+
+    async fn take_back(&mut self, _typing: String) -> Result<(), PhoneError> {
+        Ok(())
+    }
+
+    fn let_go(&mut self) {}
+
+    async fn press_return(&mut self) -> Result<(), PhoneError> {
+        Ok(())
+    }
+
+    /// Shows nothing. Whoever needs a picture here is on a wrong way.
+    async fn picture(&mut self) -> Result<Vec<u8>, PhoneError> {
+        let mut png = std::io::Cursor::new(Vec::new());
+        image::DynamicImage::new_rgb8(62, 134).write_to(&mut png, image::ImageFormat::Png).map_err(|_| PhoneError::Missing("camera"))?;
+        Ok(png.into_inner())
+    }
+}

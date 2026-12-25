@@ -1,3 +1,4 @@
+import Looks
 import SwiftUI
 
 /// The voices on this phone. A tap chooses one and lets it introduce itself.
@@ -6,15 +7,15 @@ struct VoicePage: View {
     @AppStorage(Voice.key) private var chosen = Voice.chosen
 
     var body: some View {
-        Form {
+        Page {
             Section {
                 ForEach(Voice.all) { voice in
                     Button { choose(voice) } label: {
                         LabeledContent {
-                            Image(systemName: "checkmark").foregroundStyle(Color(.signalText)).opacity(voice == chosen ? 1 : 0)
+                            Sign(.check).foregroundStyle(.signalText).opacity(voice == chosen ? 1 : 0)
                         } label: {
                             Text(voice.name)
-                            Text(voice.character)
+                            Text(voice.character).typeset(\.detail).foregroundStyle(.soft)
                         }
                         .contentShape(.rect)
                     }
@@ -22,11 +23,10 @@ struct VoicePage: View {
                     .accessibilityAddTraits(voice == chosen ? .isSelected : [])
                 }
             } footer: {
-                Text("Sesler telefonun içinde üretilir; söylediklerim hiçbir yere gönderilmez. Dinlemek için birine dokun.")
+                Footer("Sesler telefonun içinde üretilir; söylediklerim hiçbir yere gönderilmez. Dinlemek için birine dokun.")
             }
         }
         .navigationTitle("Ses")
-        .toolbarTitleDisplayMode(.inline)
     }
 
     private func choose(_ voice: Voice) {

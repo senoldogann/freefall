@@ -2,14 +2,15 @@ use std::time::Instant;
 
 use clap::{Parser, Subcommand};
 use freefall::agent::{Agent, Event, Outcome, Task};
-use freefall::brain::Brain;
+use freefall::brain::{Brain, Thinker};
 use freefall::core::catalog::Catalog;
 use freefall::consent::{self, Consent};
 use freefall::core::guard::{Limits, Mode};
 use freefall::core::prompt;
+use freefall::jobs::Book;
 use freefall::phone::Phone;
 use freefall::way::Way;
-use freefall::store::{self, Plans};
+use freefall::store::{self, Passing, Plans};
 
 /// Drives your iPhone: say what you want, it does it.
 #[derive(Parser)]
@@ -24,18 +25,17 @@ enum Command {
     Serve {
         #[arg(long)]
         phone: String,
-        #[arg(long, default_value = "claude-sonnet-5-6")]
-        model: String,
     },
-    /// Starts Freefall with this Mac and lets it reach the phone over Wi-Fi
+    /// Starts Freefall with this Mac and lets it reach the phone without a cable
     Install {
         #[arg(long)]
         phone: String,
-        #[arg(long, default_value = "claude-sonnet-5-6")]
-        model: String,
     },
     /// Stops starting Freefall with this Mac
     Uninstall,
+    /// Stops Freefall and puts plans and habits back into plain files, for a version that knows no sealed ones. Install that
+    /// one next
+    Unseal,
     /// Keeps the phone's passcode in the Keychain, read from standard input, so that planned work can open the phone
     Passcode {
         #[arg(long)]
@@ -75,18 +75,19 @@ enum Command {
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let (phone, model, limits, trace, tasks) = match Cli::parse().command {
-        Command::Serve { phone, model } => {
+        Command::Serve { phone } => {
             freefall::log::start();
-            return Ok(freefall::serve::serve(&phone, &model).await?);
+            return Ok(freefall::serve::serve(&phone).await?);
         }
-        Command::Install { phone, model } => return Ok(freefall::setup::install(&phone, &model).await?),
+        Command::Install { phone } => return Ok(freefall::setup::install(&phone).await?),
         Command::Unlock { phone } => {
             let passcode = store::passcode(&phone).ok_or("no passcode in the Keychain; see `freefall passcode`")?;
-            println!("{:?}", Phone::connect(&mut Way::new(&phone)).await?.unlock(&passcode).await?);
+            println!("{:?}", Phone::connect(&mut Way::new(&phone, store::anywhere(&phone)?)).await?.unlock(&passcode).await?);
             return Ok(());
         }
         Command::Rehearse { words } => return Ok(freefall::control::rehearse(&words).await?),
         Command::Uninstall => return Ok(freefall::setup::uninstall()?),
+        Command::Unseal => return Ok(freefall::setup::go_back()?),
         Command::Passcode { phone, forget: true } => return Ok(store::forget_passcode(&phone)?),
         Command::Passcode { phone, forget: false } => {
             let mut passcode = String::new();
@@ -99,13 +100,15 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             (phone, model, Limits { may_change: !look_only, apps }, trace, tasks)
         }
     };
-    let mut brain = Brain::start(&model, prompt::SYSTEM)?;
-    let mut judge = Brain::start(consent::JUDGE_MODEL, consent::JUDGE)?;
+    let thinker = Thinker::plan(&model);
+    let mut brain = Brain::start(&thinker, prompt::SYSTEM)?;
+    let mut judge = Brain::start(&thinker.with_claude(consent::JUDGE_MODEL), consent::JUDGE)?;
     let start = Instant::now();
-    let mut phone = Phone::connect(&mut Way::new(&phone)).await?;
+    let mut phone = Phone::connect(&mut Way::new(&phone, store::anywhere(&phone)?)).await?;
     let catalog = Catalog::new(phone.apps().await?);
     println!("ready in {} ms", start.elapsed().as_millis());
-    let mut plans = Plans::load()?;
+    let mut plans = Plans::load(&store::seal()?)?;
+    let mut jobs = Passing::default();
     for task in &tasks {
         println!("\n> {task}");
         let start = Instant::now();
@@ -116,15 +119,18 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             Event::Step { line, ms, problem } => println!("    {line}  {ms:.0} ms{}", problem.map(|why| format!("  -> {why}")).unwrap_or_default()),
         };
         let (_stop, stopped) = tokio::sync::watch::channel(false);
-        let task = Task { request: task, words: task, plans: &mut plans, is_following: false, known: Vec::new(), limits: limits.clone(), consent: Consent { mode: Mode::Smart, judge: &mut judge, owner: None }, hands: None, stopped };
+        let task = Task { request: task, words: task, plans: &mut plans, facts: Vec::new(), is_following: false, known: Vec::new(), limits: limits.clone(), consent: Consent { mode: Mode::Smart, judge: Some(&mut judge), owner: None }, book: Book::new(&mut jobs, task, task, None), hands: None, stopped };
         let outcome = Agent::run(&mut phone, &mut brain, &catalog, task, None, &notify).await;
         // the next task gets a fresh conversation
-        brain = Brain::start(&model, prompt::SYSTEM)?;
+        brain = Brain::start(&thinker, prompt::SYSTEM)?;
         let text = match outcome.map(|report| report.outcome) {
             Ok(Outcome::Done(text)) => format!("done: {text}"),
             Ok(Outcome::Answer(text)) => format!("answer: {text}"),
             Ok(Outcome::Failed(why)) => format!("failed: {why}"),
             Ok(Outcome::Stopped) => "stopped".into(),
+            // only the service does jobs
+            Ok(Outcome::Parts(parts)) => format!("a job of {} parts:\n{}", parts.len(), parts.iter().map(|part| format!("    {} ({})\n", part.goal, part.app)).collect::<String>()),
+            Ok(Outcome::Needs(gate)) => format!("needs the owner: {}", gate.card.content),
             Err(error) => format!("error: {error}"),
         };
         println!("  {text}  [{:.1} s]", start.elapsed().as_secs_f64());

@@ -1,8 +1,8 @@
 # Freefall
 
 A voice agent for one iPhone. `ios/` is the app (SwiftUI, Swift 6), `mac/` the service that reaches the phone and thinks with
-Claude (Rust), `ios/Reflex/` the parser that understands plain Turkish requests without a model, `voice/` the voice that speaks on the
-phone.
+Claude (Rust), `ios/Reflex/` the parser that understands plain Turkish requests without a model, `ios/Looks/` everything the
+app, the Dynamic Island and the lock screen look like, `voice/` the voice that speaks on the phone.
 
 ## Before anything else
 
@@ -18,9 +18,16 @@ passed on the phone.
 - First time on a Mac: `tools/local.env` with `FREEFALL_PHONE=<UDID>` and `FREEFALL_TEAM=<team id>`.
 - Mac: `tools/build-mac.sh` builds and signs; `cd mac && cargo test`, `cargo clippy --all-targets`.
 - App: `tools/build-app.sh` builds and installs a debug build; `cd ios/Reflex && swift test`.
+- Looks: `cd ios/Looks && swift test`; `swift run LooksShots [look]` draws every screen on the Mac, without a phone;
+  `xcodebuild build -scheme Looks -destination generic/platform=iOS -derivedDataPath ~/Library/Caches/freefall/dd-looks -quiet`
+  compiles it for the phone. How a look is added is written on `Look`. On the phone: `freefall rehearse "look:altimeter"`,
+  and `"page:look"` for the page to choose from.
+- Signs, fonts and app icons: `uv run tools/looks/glyphs.py`, `fonts.py`, `icons.py`. Never edit by hand what they write.
 - Voices: `tools/voice.sh` makes them small and puts them on the phone; needed again when the app was deleted. Engine in
   `voice/` (Rust, its own crate), tried on the Mac with its `try` program.
 - Service: `freefall install --phone <UDID>` replaces and starts it, log in `~/Library/Logs/Freefall.log`.
+- Buttons: `freefall rehearse button` acts as if Camera Control had opened the app; `"page:buttons"` shows where iOS lets the
+  owner choose Freefall for each of them.
 - Try sentences on the phone: `tools/tour.sh "..."`. Try single steps without Claude: `tools/script.sh < lines`.
 - Apple's documentation as text: `python3 -I tools/appledoc.py alarmkit/alarmmanager`.
 
@@ -28,9 +35,19 @@ passed on the phone.
 
 - One program talks to the phone at a time. A second connection ends the first one's heartbeat, so the tools stop the service
   and start it again when they are done.
+- The library does not check who answers at the phone's end of RemotePairing, so it is used only at addresses Tailscale vouches
+  for (`mac/src/remote.rs`).
 - Build output lives in `~/Library/Caches/freefall`, never in the project.
 - An unsigned rebuild loses the Keychain items and the local network permission of the service.
+- Plans, habits, facts and usage are sealed with a key from the Keychain. If it is refused, sign the program; a new key in its
+  place would cost the owner everything that is remembered.
+- Plans and habits were plain files until 2026-12-25. A build that is only tried leaves them so, `freefall install` seals them.
+  Before an older version is installed again: `freefall unseal`, or it starts without them.
 - Never start `claude` with settings or hooks switched off.
+- Views take colours, letters, signs and corners from the look (`.foregroundStyle(.signal)`, `.typeset(\.body)`,
+  `Sign(.gear)`), never from SwiftUI. Only AlarmKit, controls and shortcuts need Apple's symbols by name.
+- What cannot be undone is written into the book of its job before the phone is told (`mac/src/jobs.rs`), or it can happen
+  twice. `mac/tests/jobs.rs` breaks every moment of a job; it belongs to every change of agent, runner and ledger.
 - Never scan accessibility attributes blindly: it crashes SpringBoard and wedges `axauditd`.
 - Tests at night: `freefall rehearse silent` mutes test builds and writes what would have been heard to a file; `aloud` ends it.
 - What the owner says, reads or writes never goes into a log. `FREEFALL_TRACE=1` is for tests only.
