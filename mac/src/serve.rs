@@ -21,9 +21,10 @@ use crate::core::schedule::{self, Plan};
 use crate::core::screen::Screen;
 use crate::core::words::fold;
 use crate::phone::{self, Phone, PhoneError, Unlocking};
+use crate::remote;
 use crate::store::{self, Choices, Habits, Plans, StoreError};
 use crate::teacher;
-use crate::way::Way;
+use crate::way::{Kind, Way};
 
 const TICK: Duration = Duration::from_secs(1);
 const BETWEEN_LOOKS_AT_SIGN_IN: Duration = Duration::from_secs(6 * 60 * 60);
@@ -57,7 +58,7 @@ pub enum ServeError {
 pub async fn serve(udid: &str, model: &str) -> Result<(), ServeError> {
     let mut service = Service {
         udid: udid.to_owned(),
-        way: Way::new(udid),
+        way: Way::new(udid, store::anywhere(udid)?),
         key: store::shared_key()?,
         talk: Conversation::new(model)?,
         judge: judge()?,
@@ -78,7 +79,7 @@ pub async fn serve(udid: &str, model: &str) -> Result<(), ServeError> {
         match Phone::connect(&mut service.way).await {
             Ok(phone) => {
                 was_missing = false;
-                info!(way = if phone.is_on_cable() { "cable" } else { "network" }, "phone connected");
+                info!(way = ?phone.way(), "phone connected");
                 match service.attend(phone).await {
                     Err(ServeError::Phone(error)) => info!(%error, "phone lost"),
                     Err(error) => return Err(error),
@@ -303,6 +304,17 @@ impl Service {
                 Some(Some(FromApp::Settings { settings })) => {
                     info!(mode = ?settings.mode, "settings");
                     self.choices.change(settings)?;
+                }
+                Some(Some(FromApp::Place { address })) => {
+                    if store::anywhere(&self.udid)?.is_none_or(|known| known.address != address) && remote::is_private(address) {
+                        info!("the phone can be reached from anywhere");
+                        store::keep_place(address)?;
+                        self.way = Way::new(&self.udid, store::anywhere(&self.udid)?);
+                        // the way home would end at the door
+                        if phone.way() == Kind::Network {
+                            return Ok(());
+                        }
+                    }
                 }
                 Some(Some(FromApp::Unplan { id })) => {
                     self.plans.remove(id)?;

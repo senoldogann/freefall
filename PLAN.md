@@ -23,6 +23,11 @@ what has been proved. It is loaded into every session through `CLAUDE.md`.
 - [x] F4 Nothing irreversible without consent: rule plus second isolated Claude. Proof 2026-12-24: 33 of 33 cases right.
 - [x] F5 Schedules, also on a locked phone. Proof 2026-12-24: woke, unlocked, did it, spoke, locked again.
 - [x] F6 Double Back Tap starts listening behind any app. Proof 2026-12-24: confirmed by the owner.
+- [~] F7 Work away from home. Lockdown refuses whoever comes through a VPN, RemotePairing does not: the Mac was introduced to
+      the phone once (`freefall install`, nothing to see on the phone) and comes through the owner's Tailscale network, at home,
+      too, so that the tunnel is open when he leaves. Proof 2026-12-25: connected in 0.7 s, the regression set 4 of 4 right in
+      0.16 to 1.34 s, not slower than in the home network. Open: he leaves home (Wi-Fi to mobile data) and it goes on; iOS
+      opens this door only while the phone is on some Wi-Fi.
 
 ## 2 Speed
 

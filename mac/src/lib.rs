@@ -10,6 +10,7 @@ pub mod control;
 pub mod core;
 pub mod log;
 pub mod phone;
+pub mod remote;
 pub mod serve;
 pub mod setup;
 pub mod store;

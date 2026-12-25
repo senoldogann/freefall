@@ -264,7 +264,10 @@ final class Assistant {
 
     private func macCame(_ isThere: Bool) {
         isMacThere = isThere
-        if isThere { link.send(.settings(WireSettings(trust.current(at: .now)))) }
+        if isThere {
+            link.send(.settings(WireSettings(trust.current(at: .now))))
+            if let address = PrivateNetwork.address { link.send(.place(address)) }
+        }
         guard let errand, phase == .working || phase == .asking else { return }
         waiting?.cancel()
         // told again if the connection broke; the Mac knows whether it has done it
