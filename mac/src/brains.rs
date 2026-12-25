@@ -124,7 +124,10 @@ impl Brains {
     pub fn obey(&mut self, wish: Wish) -> Result<bool, StoreError> {
         match wish {
             Wish::Key { provider, key } => self.ask(provider, async move {
-                let Some(base) = provider.base() else { return Ok(News::Accepted(provider, key, provider.models().iter().map(|model| (*model).to_owned()).collect())) };
+                let Some(base) = provider.base() else {
+                    Brain::check_key(&key).await?;
+                    return Ok(News::Accepted(provider, key, provider.models().iter().map(|model| (*model).to_owned()).collect()));
+                };
                 let models = brain::models(base, Some(&key)).await?;
                 Ok(News::Accepted(provider, key, models))
             }),

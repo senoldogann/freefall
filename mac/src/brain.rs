@@ -14,6 +14,8 @@ pub use claude::sign_in;
 
 /// A model that thinks still sends signs of life; without any for this long it will not answer any more.
 const SILENCE: Duration = Duration::from_secs(25);
+/// The Claude that a key is tried with.
+const CHEAPEST: &str = "claude-haiku-5-5";
 
 #[derive(Debug, thiserror::Error)]
 pub enum BrainError {
@@ -97,6 +99,13 @@ impl Brain {
             Self::Claude(claude) => claude.is_running(),
             Self::Other(_) => true,
         }
+    }
+
+    /// Whether Claude takes a key, for a few thousandths of a cent. Nothing but a question shows that it is paid for, too.
+    pub async fn check_key(key: &Secret) -> Result<(), BrainError> {
+        let mut claude = claude::ClaudeCode::start(CHEAPEST, Some(key), "Answer with ok.", &[])?;
+        claude.ask("ok?", None).await?;
+        claude.whole().await.map(drop)
     }
 
     /// Asks one question whose answer is a form: JSON as `schema` describes it.

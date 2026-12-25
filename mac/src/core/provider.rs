@@ -94,6 +94,7 @@ pub fn explain(provider: Provider, trouble: Trouble) -> String {
         Trouble::Status(402) => format!("{name} hesabında bakiye kalmamış."),
         Trouble::Status(404) => format!("{name} bu modeli tanımıyor. Ayarlar'da Beyin sayfasından başka bir model seç."),
         Trouble::Status(429) => format!("{name} şu an çok istek aldığımı söylüyor. Biraz sonra yeniden dene."),
+        Trouble::Status(529) => format!("{name} şu an çok yoğun. Biraz sonra yeniden dene."),
         Trouble::Status(status) => format!("{name} hata verdi ({status}). Biraz sonra yeniden dene."),
         Trouble::Unreachable if provider == Provider::Ollama => "Ollama Mac'inde çalışmıyor. Aç ve yeniden dene.".into(),
         Trouble::Unreachable => format!("{to} ulaşamadım. Mac'in internete bağlı mı?"),
