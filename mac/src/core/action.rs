@@ -135,7 +135,7 @@ fn aim(text: &str) -> Option<(Aim, &str)> {
 }
 
 /// The first quoted text and what follows it. A quote inside it is written \".
-fn quoted(text: &str) -> Option<(String, &str)> {
+pub(super) fn quoted(text: &str) -> Option<(String, &str)> {
     let start = text.find('"')? + 1;
     let mut found = String::new();
     let mut characters = text[start..].char_indices().peekable();
