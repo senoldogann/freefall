@@ -281,11 +281,11 @@ impl Crew for Shift<'_> {
 
     async fn check(&mut self, job: &Job, number: usize) -> Result<bool, Broken> {
         let Some(proof) = Proof::of(job, number) else { return Ok(false) };
-        let request = proof.request();
+        let (request, start) = (proof.request(), Instant::now());
         // there is nothing to ask the owner when somebody only looks
         let outcome = self.work(&Wish { id: &job.id, is_watched: false, request: &request, words: &job.words, is_new_talk: true, share: Some(Share { part: number, proof: Some(&proof) }) }).await?;
         let is_seen = matches!(outcome, Outcome::Done(_));
-        info!(part = number, is_seen, "looked for its proof");
+        info!(part = number, is_seen, ms = start.elapsed().as_secs_f64() * 1000.0, "looked for its proof");
         Ok(is_seen)
     }
 

@@ -45,6 +45,9 @@ const ARRIVAL: Duration = Duration::from_millis(3000);
 const LONGEST_SEARCH: Duration = Duration::from_millis(2500);
 /// A press that shows nothing after this long did nothing.
 const QUIET: Duration = Duration::from_millis(650);
+/// So long after somebody was led away from a page he wrote on, that page is still leaving. iOS lets no finger press anything
+/// meanwhile, but we can: a new note that was opened after 450 ms took no text any more, after 700 ms it did (2026-12-25).
+const WRITTEN_PAGE_LEAVES: Duration = Duration::from_millis(750);
 /// The same for scrolling, which shows at once.
 const QUIET_SCROLL: Duration = Duration::from_millis(300);
 const QUIET_PICTURE: Duration = Duration::from_millis(120);
@@ -213,6 +216,8 @@ pub struct Agent<'a, D, M> {
     /// The last step still shows its effect. Whoever needs all of the page has to let it come to rest; whoever needs
     /// one thing on it can go on as soon as that is there.
     moving: Option<Moving>,
+    /// Since when a page with the cursor in a text is leaving.
+    left_writing: Option<Instant>,
     /// Something was written, set or done that cannot be undone, so that the result has to be checked.
     has_changed_something: bool,
     /// An app was just opened and may show the page the owner left it at.
@@ -289,7 +294,7 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
 
     fn new(phone: &'a mut D, catalog: &'a Catalog, task: Task<'a, M>, now: Screen, notify: &'a (dyn Fn(Event) + Sync)) -> Self {
         Self {
-            phone, catalog, task, record: Record::default(), now, is_unseen: false, moving: None, has_changed_something: false, is_just_opened: false, unmoved: None, written: Vec::new(),
+            phone, catalog, task, record: Record::default(), now, is_unseen: false, moving: None, left_writing: None, has_changed_something: false, is_just_opened: false, unmoved: None, written: Vec::new(),
             trail: Vec::new(), way: Vec::new(), denials: 0, calls: MOST_CALLS, parts: Vec::new(), misfits: 0, told: Vec::new(), notify,
         }
     }
@@ -647,6 +652,10 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
         loop {
             let screen = self.glance().await?;
             if !screen::reads_the_same(&screen, &self.now) {
+                let is_writing = |screen: &Screen| screen.items.iter().any(|item| item.is_focused && item.role.takes_text() && item.role != Role::Search);
+                if is_writing(&self.now) && !is_writing(&screen) {
+                    self.left_writing = Some(since);
+                }
                 self.moving = Some(Moving { from: std::mem::replace(&mut self.now, screen), since, awaited: None });
                 self.is_unseen = true;
                 return Ok(true);
@@ -762,6 +771,9 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
     /// model insists after it was told that nothing happened. Nothing is ever pressed twice by itself.
     async fn press(&mut self, item: &Item) -> Result<(), Stop> {
         self.may_press(item)?;
+        if let Some(since) = self.left_writing.take() {
+            tokio::time::sleep(WRITTEN_PAGE_LEAVES.saturating_sub(since.elapsed())).await;
+        }
         self.task.book.passes(&self.now);
         let risk = guard::risk_of_item(item, &self.now);
         let is_repeated = self.unmoved.take() == Some((item.role, item.label.clone()));
@@ -786,6 +798,7 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
     /// The same rules as for pressing: many things happen on a long press, too.
     async fn hold(&mut self, item: &Item) -> Result<(), Stop> {
         self.may_press(item)?;
+        self.task.book.passes(&self.now);
         let risk = guard::risk_of_item(item, &self.now);
         self.consent(risk, &item.label).await?;
         self.remember(risk);

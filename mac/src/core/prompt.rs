@@ -42,7 +42,7 @@ part 3 "what to do for {it}" each {NAME} in "App" after 1 sends proof "text"
 - after: what has to be done before. each: once for every thing of a list, {NAME} or "Ali" "Ayşe"; the part then speaks of {it} only.
 - sends: it has a step that cannot be undone, one at most, and then it needs a proof.
 - proof: texts that the app itself shows once it is done, first the name of the person or thing, then what was written; never the name of a site or an app. For something that is deleted: gone "its name".
-- Everything else is no job, however many steps it has: write its lines at once, as below. Several alarms, reminders or appointments are no job either, the phone does them by itself.
+- Everything else is no job, however many steps it has: write its lines at once, as below. Several alarms, reminders or appointments are no job either, the phone does them by itself. Nor are several things of one list, such as notes to delete or move, where the app can select them together: select them all and do it once.
 For example, "Yarın Oulu'da hava nasılsa Ali'ye ve Ayşe'ye yaz" is
 part 1 "Oulu'nun yarınki hava tahmini" in "Hava Durumu" gives tahmin
 part 2 "{it} kişisine Oulu'da yarın havanın {tahmin} olduğunu yaz" each "Ali" "Ayşe" in "WhatsApp" after 1 sends proof "{it}" "{tahmin}"

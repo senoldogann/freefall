@@ -396,11 +396,18 @@ final class Assistant {
 
     private func waitForMac() {
         waiting = Task {
-            try? await Task.sleep(for: .seconds(1))
-            guard !Task.isCancelled else { return }
-            show(.working, "Mac'ine bağlanıyorum")
-            try? await Task.sleep(for: Self.timeToReachMac)
-            guard !Task.isCancelled else { return }
+            let start = ContinuousClock.now
+            var isTold = false
+            while ContinuousClock.now - start < Self.timeToReachMac {
+                // a bell can get lost, and a Mac that was busy when it rang does not come by itself
+                link.open()
+                try? await Task.sleep(for: .milliseconds(700))
+                guard !Task.isCancelled else { return }
+                if !isTold, ContinuousClock.now - start > .seconds(1) {
+                    isTold = true
+                    show(.working, "Mac'ine bağlanıyorum")
+                }
+            }
             finish(.failed, job != nil ? "Mac'ine ulaşamıyorum. Geri gelince kaldığım yerden devam ederim." : link.isPaired ? "Mac'ine ulaşamıyorum. Uyuyor ya da başka bir ağda olabilir." : "Önce Mac'inde Freefall'ı başlat, telefonu tanısın.")
         }
     }

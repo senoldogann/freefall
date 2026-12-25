@@ -354,6 +354,9 @@ impl Service {
                         phone::FRONT_CHANGED => {}
                         _ => {
                             app = self.find_app(&mut phone).await?;
+                            if app.is_none() {
+                                info!("the app rang, but nobody opened");
+                            }
                             continue;
                         }
                     }

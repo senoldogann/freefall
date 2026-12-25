@@ -45,11 +45,28 @@ fn is_found_nothing(screen: &Screen, item: &Item) -> bool {
     is_search && item.role.is_passive() && NOTHING.iter().any(|words| said.contains(words))
 }
 
-/// Whether the app's own search shows that there is no such thing any more: it says so, or what it finds was thrown away.
-pub fn is_in_vain(screen: &Screen, text: &str) -> bool {
+/// What the app's own search tells about something that was deleted.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Search {
+    /// The app says that it finds nothing.
+    Nothing,
+    /// All that can be seen of what it finds was thrown away.
+    ThrownAway,
+    /// Neither of them, or it is still looking.
+    Open,
+}
+
+pub fn search(screen: &Screen, text: &str) -> Search {
     let is_asked = |item: &Item| item.role == Role::Search && fold(item.full_value()) == fold(text);
-    let is_told = |item: &Item| is_found_nothing(screen, item) || (is_thrown_away(item) && mentions(item, text));
-    screen.items.iter().any(is_asked) && screen.items.iter().any(is_told) && !holds(screen, text)
+    if !screen.items.iter().any(is_asked) || holds(screen, text) {
+        Search::Open
+    } else if screen.items.iter().any(|item| is_found_nothing(screen, item)) {
+        Search::Nothing
+    } else if screen.items.iter().any(|item| is_thrown_away(item) && mentions(item, text)) {
+        Search::ThrownAway
+    } else {
+        Search::Open
+    }
 }
 
 /// Whether somebody wants it out of the bin as well.
@@ -134,8 +151,8 @@ mod tests {
         }
         assert!(!is_quote(&chat("Geç kalacağım, İletilmedi", ""), "Geç kalacağım, İletilmedi", false));
         // that somebody looked for it does not mean that it is there
-        let search = page_of(&[(45, 0, "Arayın", "süt"), (48, 0, "Sonuç Yok", "")]);
-        assert!(!holds(&search, "süt") && is_shown(&search, &[], &texts(&["süt"])) && !is_quote(&search, "süt", true));
+        let asked = page_of(&[(45, 0, "Arayın", "süt"), (48, 0, "Sonuç Yok", "")]);
+        assert!(!holds(&asked, "süt") && is_shown(&asked, &[], &texts(&["süt"])) && !is_quote(&asked, "süt", true));
         let nothing = page_of(&[(45, 0, "Arayın", "süt"), (48, 0, "“süt” için sonuç yok", "")]);
         assert!(is_shown(&nothing, &[], &texts(&["süt"])));
         // nor was it written because a search for it found nothing
@@ -146,8 +163,8 @@ mod tests {
         // what lies in the bin is found for weeks, and says where it is
         let found = |row: &str| page_of(&[(45, 0, "Arayın", "süt"), (48, 1 << 16, "En İyi Eşleşenler", "1 Tane Bulundu"), (9, 1, row, "")]);
         let (bin, list) = (found("süt, değişiklik: 05:12, iki litre, Son Silinenler"), found("süt, değişiklik: 05:12, iki litre, Notlar"));
-        assert!(is_in_vain(&bin, "süt") && is_in_vain(&nothing, "süt") && !shows(&bin, "süt"));
-        assert!(!is_in_vain(&list, "süt") && !is_in_vain(&nothing, "ekmek") && !is_in_vain(&chat_says, "süt"));
+        assert_eq!((search(&bin, "süt"), search(&nothing, "süt"), shows(&bin, "süt")), (Search::ThrownAway, Search::Nothing, false));
+        assert_eq!([search(&list, "süt"), search(&nothing, "ekmek"), search(&chat_says, "süt")], [Search::Open; 3]);
         assert!(is_about_a_bin("süt notunu Son Silinenler'den de sil") && !is_about_a_bin("süt notunu sil"));
         // no text at all proves nothing
         assert!(!is_shown(&chat("", ""), &[], &[]) && !shows(&chat("", ""), " "));

@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use tokio::time::Instant;
 
-use super::{Agent, AgentError, Event, HOME_SCREEN, LONGEST_SEARCH, MOST_PAGES, Outcome, QUIET, QUIET_SCROLL, Report, Stop, Task};
+use super::{ARRIVAL, Agent, AgentError, Event, HOME_SCREEN, LONGEST_SEARCH, MOST_PAGES, Outcome, QUIET, QUIET_SCROLL, Report, Stop, Task};
 use crate::ax::Act;
 use crate::core::action::Direction;
 use crate::core::catalog::Catalog;
@@ -13,7 +13,7 @@ use crate::core::guard;
 use crate::core::job::Job;
 use crate::core::ledger::State;
 use crate::core::links;
-use crate::core::proof;
+use crate::core::proof::{self, Search};
 use crate::core::screen::{Item, Role, Screen};
 use crate::phone::Spot;
 use crate::ports::{Device, Mind};
@@ -111,7 +111,10 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
         agent.rest().await?;
         let found = match &report.outcome {
             Outcome::Stopped => return Ok(report),
-            Outcome::Done(_) | Outcome::Answer(_) if proof.there.is_empty() && (proof.is_pressed || proof.is_place(&agent.now)) => agent.is_nowhere(&proof.gone).await,
+            Outcome::Done(_) | Outcome::Answer(_) if proof.there.is_empty() && (proof.is_pressed || proof.is_place(&agent.now)) => {
+                let is_told = proof.gone.iter().all(|text| proof::search(&agent.now, text) == Search::Nothing);
+                if is_told { Ok(true) } else { agent.is_nowhere(&proof.gone).await }
+            }
             Outcome::Answer(quote) => Ok(proof.is_seen(&agent.now, proof.is_kept) || proof.is_quoted(&agent.now, quote)),
             Outcome::Done(_) => Ok(proof.is_seen(&agent.now, proof.is_kept)),
             _ => Ok(false),
@@ -184,10 +187,17 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
             let Some(field) = self.now.items.iter().find(|item| item.role == Role::Search).cloned() else { return Ok(false) };
             self.put(&field, text).await?;
             self.phone.press_return().await?;
-            self.await_results(text);
-            self.rest().await?;
-            // some say that there is nothing before they have looked everywhere, and more may stand further down
-            if !proof::is_in_vain(&self.now, text) || !self.is_nowhere(std::slice::from_ref(text)).await? {
+            // some say that there is nothing before they have looked everywhere, so it has to stay like that
+            let (start, mut since) = (Instant::now(), None);
+            while since.is_none_or(|since: Instant| since.elapsed() < QUIET) {
+                if start.elapsed() > ARRIVAL {
+                    return Ok(false);
+                }
+                self.now = self.glance().await?;
+                since = (proof::search(&self.now, text) != Search::Open).then(|| since.unwrap_or_else(Instant::now));
+            }
+            // more may stand further down
+            if proof::search(&self.now, text) == Search::ThrownAway && !self.is_nowhere(std::slice::from_ref(text)).await? {
                 return Ok(false);
             }
         }

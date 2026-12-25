@@ -16,7 +16,10 @@ struct Case {
     times: usize,
 }
 
-const CASES: [Case; 10] = [
+const CASES: [Case; 13] = [
+    Case { said: "Notlar'daki süt, ekmek ve yumurta notlarını sil", apps: &[], times: 1 },
+    Case { said: "Anımsatıcılar'daki çöp, fatura ve kargo anımsatıcılarını sil", apps: &[], times: 1 },
+    Case { said: "Notlar'daki tarif notunu sil ve WhatsApp'tan Ali'ye sildiğimi yaz", apps: &["Notlar*", "WhatsApp*"], times: 1 },
     Case { said: "WhatsApp'tan Ali'ye geç kalacağım yaz", apps: &[], times: 1 },
     Case { said: "Yarın sabah 7'ye alarm kur ve karanlık modu aç", apps: &[], times: 1 },
     Case { said: "Haritalar'da en yakın eczaneye yol tarifi aç", apps: &[], times: 1 },
