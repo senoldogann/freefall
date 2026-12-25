@@ -24,8 +24,7 @@ use crate::ax::session::{Companion, Session};
 use crate::ax::{AxError, Element, ObjectRef};
 use crate::core::conceal::{self, Secrets};
 use crate::front::Front;
-use crate::remote::Control;
-use crate::way::{Kind, Pulse, Route, Way, WayError};
+use crate::way::{Route, Way, WayError};
 use keys::{Tools, open_tools};
 use reader::{Guard, end_reader, open_eyes};
 
@@ -77,11 +76,7 @@ async fn open_stream(tunnel: &AdapterHandle, services: &RsdHandshake, name: &'st
 }
 
 pub struct Phone {
-    kind: Kind,
-    pulse: Option<Pulse>,
-    _control: Option<Control>,
-    tunnel: AdapterHandle,
-    services: RsdHandshake,
+    route: Route,
     /// Shared with whoever looks which app is in front, for as long as that takes.
     eyes: Arc<Session>,
     /// Keeps iOS from building trees for the eyes.
@@ -107,7 +102,13 @@ pub struct Phone {
 
 impl Phone {
     pub async fn connect(way: &mut Way) -> Result<Self, PhoneError> {
-        let Route { mut tunnel, mut services, kind, pulse, control } = way.open().await?;
+        let route = way.open().await?;
+        Self::over(route, way).await
+    }
+
+    /// Goes to work over a way that is open.
+    pub async fn over(route: Route, way: &mut Way) -> Result<Self, PhoneError> {
+        let Route { mut tunnel, mut services, .. } = route.clone();
         // A connection that broke could not say goodbye, and iOS goes on building trees for whoever has not. Nobody hears of
         // them, but every question waits behind them. Without this everything works, only not as fast.
         if way.may_renew_reader()
@@ -124,21 +125,21 @@ impl Phone {
         let fingers = UniversalHidServiceClient::connect_rsd(&mut tunnel, &mut services).await.map_err(from("touch service"))?;
         let apps = open_service(&mut tunnel, &services, APPS_SERVICE).await?;
         let tools = Some(tokio::spawn(open_tools(tunnel.clone(), services.clone())));
-        Ok(Self { kind, pulse, _control: control, tunnel, services, eyes, companion, calm: None, guard, fingers, apps, tools, opened: None, keyboard: None, lock: None, secrets: Mutex::default() })
+        Ok(Self { route, eyes, companion, calm: None, guard, fingers, apps, tools, opened: None, keyboard: None, lock: None, secrets: Mutex::default() })
     }
 
-    pub fn way(&self) -> Kind {
-        self.kind
+    pub fn way(&self) -> &Route {
+        &self.route
     }
 
     /// Whether the phone still answers. On a cable every service says so itself.
     pub fn is_there(&self) -> bool {
-        self.pulse.as_ref().is_none_or(Pulse::is_beating)
+        self.route.pulse.as_ref().is_none_or(|pulse| pulse.is_beating())
     }
 
     /// Somebody who finds out which app is in front.
     pub fn front(&self) -> Front {
-        Front::watch(self.tunnel.clone(), self.services.clone())
+        Front::watch(self.route.tunnel.clone(), self.route.services.clone())
     }
 
     /// Has him look now, because something else is there since `at`.
@@ -148,7 +149,7 @@ impl Phone {
 
     /// Connects to an app on the phone that listens on `port`, inside the tunnel. `None` if none does.
     pub async fn knock(&self, port: u16) -> Option<Stream> {
-        let mut tunnel = self.tunnel.clone();
+        let mut tunnel = self.route.tunnel.clone();
         // nobody there is an answer, too, but some phones keep silent instead
         let stream = tokio::time::timeout(Duration::from_secs(2), tunnel.connect(port)).await.ok()?.ok()?;
         Some(Box::new(stream))
@@ -189,7 +190,7 @@ impl Phone {
 
     /// A PNG of the screen.
     pub async fn picture(&mut self) -> Result<Vec<u8>, PhoneError> {
-        let mut camera = ScreenCaptureServiceClient::connect_rsd(&mut self.tunnel, &mut self.services).await.map_err(from("screen capture"))?;
+        let mut camera = ScreenCaptureServiceClient::connect_rsd(&mut self.route.tunnel, &mut self.route.services).await.map_err(from("screen capture"))?;
         camera.take_screenshot(None, ImageFormat::Png).await.map_err(from("screen capture"))
     }
 }

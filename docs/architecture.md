@@ -95,6 +95,11 @@ There are three ways in, tried in this order (`mac/src/way.rs`, `mac/src/remote.
   only while the phone is on some Wi-Fi, but a tunnel that is open survives the way out of the house, so it is opened at home;
 - **the network at home**, for a phone that has no private network.
 
+The way from anywhere is kept until it has gone by itself: when a service on the phone breaks off, it is opened anew over the
+same way. A phone that has been locked for a minute and has nothing to do is let go (`mac/src/serve/asleep.rs`): every service is
+closed, so that it can sleep, and only the way stays. The app rings with a single packet when it is opened (`mac/src/bell.rs`);
+then, or shortly before something is due, everything is opened again.
+
 The app and the Mac speak through the same tunnel, one line of JSON per message, after both have proved that they know the same
 key. Tasks and orders have numbers and are done once, however often they are sent.
 

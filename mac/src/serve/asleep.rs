@@ -1,0 +1,123 @@
+//! A locked phone that has nothing to do is let go, so that it can sleep, and is taken up again when it rings or when something is
+//! due. Each open service knocks at this Mac every second and keeps it awake (2026-12-25: 420 mW with its screen off instead of
+//! 235). Only the way to it stays open, because iOS lets nobody in anew while the phone is on mobile data.
+
+use std::time::{Duration, Instant};
+
+use tracing::info;
+
+use super::{ServeError, Service, TICK, now};
+use crate::aside::Behind;
+use crate::bell::Bell;
+use crate::phone::{Phone, PhoneError};
+use crate::way::{Route, Way};
+
+/// A phone that was locked for so long and has nothing to do is let go.
+const BEFORE_REST: Duration = Duration::from_secs(60);
+
+/// It is not worth it for less.
+const SHORTEST_REST: Duration = Duration::from_secs(120);
+
+/// So much earlier than something is due the phone is taken up again.
+const HEAD_START: Duration = Duration::from_secs(8);
+
+/// Everything is opened again within half a second at home. Over a slow network it takes a good deal longer, and a phone that is in
+/// a lift says nothing for a while.
+const TIME_TO_OPEN: Duration = Duration::from_secs(10);
+
+/// The phone, over the way that is open already if there is one. That one is given up only when it has gone: whatever else broke
+/// is opened anew over it, but a new way may not be had until the phone is on some Wi-Fi again.
+pub(super) async fn reach(open: Option<&Route>, way: &mut Way) -> Result<Phone, PhoneError> {
+    if let Some(route) = open.filter(|route| !route.is_gone()) {
+        match tokio::time::timeout(TIME_TO_OPEN, Phone::over(route.clone(), way)).await {
+            Ok(Ok(phone)) => return Ok(phone),
+            Ok(Err(error)) => info!(%error, "nothing opens over the way that was there"),
+            Err(_) => info!("nobody answers over the way that was there"),
+        }
+    }
+    Phone::connect(way).await
+}
+
+/// Whether nobody needs the phone for a while: how long it has been locked, and how long it is until something is to be done.
+pub(super) fn may_rest(locked: Option<Duration>, until_next: Option<Duration>) -> bool {
+    locked.is_some_and(|locked| locked >= BEFORE_REST) && until_next.is_none_or(|left| left >= SHORTEST_REST)
+}
+
+impl Service {
+    /// Where the phone can ring, if it is reached from anywhere.
+    pub(super) async fn hang_bell(&self) -> Bell {
+        Bell::hang(self.way.address()).await
+    }
+
+    /// How long it is until something planned is due.
+    pub(super) fn until_next(&self) -> Option<Duration> {
+        let moment = now();
+        let next = self.plans.all().iter().filter_map(|plan| plan.when.next(moment)).min()?;
+        Some(next.duration_since(moment).unsigned_abs())
+    }
+
+    /// Whether the phone may be let go now, if nobody needs it. A way that closed during a rest shows that resting costs the way.
+    pub(super) fn can_let_go(&self, route: &Route, locked: Option<Duration>) -> bool {
+        !self.has_lost_way_at_rest && route.lasts() && may_rest(locked, self.until_next())
+    }
+
+    /// Lets the phone sleep, with nothing going over the way to it, until it rings, something is due, or somebody on this Mac wants
+    /// it.
+    pub(super) async fn rest(&mut self, route: &Route) -> Result<(), ServeError> {
+        let bell = self.hang_bell().await;
+        if let Err(error) = route.fall_silent() {
+            info!(%error, "the way cannot fall silent");
+        }
+        let (start, until_next) = (Instant::now(), self.until_next());
+        info!(until_next = ?until_next.map(|left| left.as_secs()), "the phone may rest");
+        let mut ticks = tokio::time::interval(TICK);
+        ticks.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        let why = loop {
+            tokio::select! {
+                () = bell.rings() => break "it rings",
+                Some(words) = self.rehearsals.recv() => {
+                    self.rehearsed = Some(words);
+                    break "somebody wants to try something";
+                }
+                // what was begun before goes on without the phone
+                Some(found) = self.keeper.found() => self.learn(&found, &mut None, None)?,
+                Some((pattern, lines)) = self.lessons.1.recv() => {
+                    self.habits.learn(&pattern, lines, now())?;
+                    self.last_habit = Some((pattern, Instant::now()));
+                }
+                Some(news) = self.brains.news() => self.brains.take(news)?,
+                Some(sign_in) = self.sign_ins.1.recv() => drop(self.meet(sign_in)),
+                _ = ticks.tick() => {
+                    if route.is_gone() {
+                        self.has_lost_way_at_rest = true;
+                        break "the way has closed";
+                    }
+                    if until_next.is_some_and(|left| start.elapsed() + HEAD_START >= left) {
+                        break "something is due";
+                    }
+                    self.keeper.tick(&mut self.habits, now())?;
+                }
+            }
+        };
+        info!(why, rested = start.elapsed().as_secs(), "the phone is taken up again");
+        if let Err(error) = route.wake() {
+            info!(%error, "nobody knocks at the way");
+        }
+        // whatever the owner did meanwhile, nobody saw it
+        self.behind = Behind::unknown();
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_phone_rests_when_it_is_locked_and_nothing_is_to_be_done_soon() {
+        let minutes = |count: u64| Some(Duration::from_secs(count * 60));
+        assert!(may_rest(minutes(1), None) && may_rest(minutes(1), minutes(2)));
+        // in use, just locked, or not worth it before an alarm in a minute
+        assert!(!may_rest(None, None) && !may_rest(Some(Duration::from_secs(59)), None) && !may_rest(minutes(30), minutes(1)));
+    }
+}

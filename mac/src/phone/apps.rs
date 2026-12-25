@@ -62,7 +62,7 @@ impl Phone {
     }
 
     pub async fn apps(&mut self) -> Result<Vec<App>, PhoneError> {
-        let mut service = AppServiceClient::connect_rsd(&mut self.tunnel, &mut self.services).await.map_err(from("app service"))?;
+        let mut service = AppServiceClient::connect_rsd(&mut self.route.tunnel, &mut self.route.services).await.map_err(from("app service"))?;
         let apps = service.list_apps(false, true, false, false, true).await.map_err(from("app service"))?;
         let mut schemes = self.schemes().await.map_err(from("list of links"))?;
         let app = |bundle_id: String, name| App { schemes: schemes.remove(&bundle_id).unwrap_or_default(), bundle_id, name };
@@ -85,7 +85,7 @@ impl Phone {
     /// What iOS knows about every app that is installed, also about those whose program it has put away for now. Asked for
     /// everything, it sends megabytes.
     pub(super) async fn look_up(&mut self, attributes: &[&str]) -> Result<Dictionary, IdeviceError> {
-        let mut service = InstallationProxyClient::connect_rsd(&mut self.tunnel, &mut self.services).await?;
+        let mut service = InstallationProxyClient::connect_rsd(&mut self.route.tunnel, &mut self.route.services).await?;
         let attributes = attributes.iter().map(|name| Value::from(*name)).collect();
         let options = dictionary(vec![("ApplicationType", "Any".into()), ("ShowPlaceholders", true.into()), ("ReturnAttributes", Value::Array(attributes))]);
         let mut request = Vec::new();

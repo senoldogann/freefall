@@ -5,6 +5,7 @@ pub mod agent;
 pub mod aside;
 pub mod awake;
 pub mod ax;
+pub mod bell;
 pub mod brain;
 pub mod brains;
 pub mod clipboard;

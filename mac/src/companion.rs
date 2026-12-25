@@ -101,6 +101,8 @@ pub enum ToApp {
     },
     /// What the owner has to know about his Claude, whenever that changes.
     Notices { notices: Vec<String> },
+    /// Where this Mac hears the app ring (`crate::bell`) when it has let go of the phone.
+    Bell { address: Ipv4Addr },
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]

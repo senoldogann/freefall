@@ -476,6 +476,11 @@ impl Runner {
         remove(jobs, id)
     }
 
+    /// Whether `watch` has something to look for.
+    pub fn is_watching(&self, now: DateTime) -> bool {
+        self.waiting.as_ref().is_some_and(|call| call.part.is_some() && now < call.since.saturating_add(WATCH.minutes()))
+    }
+
     /// Notices by itself when the owner has done what only he can do: the page has changed and holds still.
     pub async fn watch(&mut self, crew: &mut impl Crew) -> Result<(), StoreError> {
         let now = crew.now();

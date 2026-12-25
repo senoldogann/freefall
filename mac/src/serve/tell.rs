@@ -4,6 +4,7 @@ use tracing::{info, warn};
 
 use super::{APP, BROKE_OFF, ServeError, Service};
 use crate::agent::{AgentError, Outcome, Report};
+use crate::bell;
 use crate::companion::{self, Companion, Missing, PlanLine, ToApp};
 use crate::core::schedule::{self, Plan};
 use crate::phone::{Phone, PhoneError};
@@ -22,6 +23,7 @@ impl Service {
                 self.show_notices(Some(&app));
                 self.show_brains(Some(&app));
                 self.show_memory(Some(&app));
+                self.show_bell(Some(&app)).await;
                 self.runner.wake();
                 return Ok(Some(app));
             }
@@ -35,6 +37,15 @@ impl Service {
             Err(Missing::Stranger) => warn!("something on the phone answers in the app's place"),
         }
         Ok(None)
+    }
+
+    /// Tells the app where to ring.
+    pub(super) async fn show_bell(&self, app: Option<&Companion>) {
+        if let (Some(app), Some(phone)) = (app, self.way.address())
+            && let Some(address) = bell::own_address(phone).await
+        {
+            app.send(ToApp::Bell { address });
+        }
     }
 
     pub(super) fn show_plans(&self, app: Option<&Companion>) {

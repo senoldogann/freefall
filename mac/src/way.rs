@@ -8,6 +8,7 @@
 use std::collections::BTreeSet;
 use std::fmt::Debug;
 use std::net::{IpAddr, Ipv4Addr};
+use std::sync::Arc;
 use std::time::Duration;
 
 use astro_dnssd::{ServiceBrowserBuilder, ServiceEventType};
@@ -23,7 +24,7 @@ use tokio::task::JoinHandle;
 use tokio::time::Instant;
 use tracing::info;
 
-use crate::remote::{self, Answer, Calls, Control};
+use crate::remote::{self, Answer, Calls, Control, Lines};
 
 const LABEL: &str = "freefall";
 const ANNOUNCED: &str = "_apple-mobdev2._tcp";
@@ -41,6 +42,9 @@ const EAGER: Duration = Duration::from_secs(60);
 /// A phone that dozes may say no, or let the Mac in and drop it, every few minutes all night. A reason to call it that
 /// often counts only if the last one that counted is so long ago. The time this Mac sleeps does not count.
 const BETWEEN_MINUTES: Duration = Duration::from_secs(600);
+/// A phone that is away for longer is called from anywhere only so often: each call wakes its radio, and Tailscale goes on for
+/// most of a minute after it. Its owner rings when he wants something, and at home it is found without a call.
+const BETWEEN_VAIN_CALLS: Duration = Duration::from_secs(300);
 /// Nobody's address (RFC 5737). What this Mac would write there from changes with its network.
 const OUTSIDE: Ipv4Addr = Ipv4Addr::new(192, 0, 2, 1);
 
@@ -64,16 +68,38 @@ pub enum Kind {
     Anywhere,
 }
 
-/// An open way to the phone.
+/// An open way to the phone. All copies of it lead there over the same connections, which stay open as long as one of them is left.
+#[derive(Clone)]
 pub struct Route {
     /// Leads to all of the phone's developer services.
     pub tunnel: AdapterHandle,
     pub services: RsdHandshake,
     pub kind: Kind,
     /// Beats in the network at home only; the others show by themselves that the phone has gone.
-    pub pulse: Option<Pulse>,
-    /// Only held.
-    pub control: Option<Control>,
+    pub pulse: Option<Arc<Pulse>>,
+    /// Of the way from anywhere.
+    pub held: Option<Arc<(Control, Lines)>>,
+}
+
+impl Route {
+    /// Whether it stays open when nothing goes over it. At home iOS closes it to a Mac that does not answer its heartbeat, and
+    /// over a cable the phone is being charged.
+    pub fn lasts(&self) -> bool {
+        self.held.is_some()
+    }
+
+    pub fn is_gone(&self) -> bool {
+        self.tunnel.is_closed()
+    }
+
+    /// From now on nothing goes over it by itself.
+    pub fn fall_silent(&self) -> std::io::Result<()> {
+        self.held.as_ref().map_or(Ok(()), |held| held.1.fall_silent())
+    }
+
+    pub fn wake(&self) -> std::io::Result<()> {
+        self.held.as_ref().map_or(Ok(()), |held| held.1.wake())
+    }
 }
 
 /// Over a network iOS closes everything it opened for a Mac that does not answer its heartbeat. In return the beat tells
@@ -143,10 +169,12 @@ struct Hope {
     began: Option<Instant>,
     /// When the phone said no last.
     refused: Option<Instant>,
+    /// When it was called from anywhere last.
+    called: Option<Instant>,
 }
 
 impl Hope {
-    const NONE: Self = Self { is_missing: false, place: [None, None], began: None, refused: None };
+    const NONE: Self = Self { is_missing: false, place: [None, None], began: None, refused: None, called: None };
 
     fn is_fresh(self, now: Instant) -> bool {
         self.began.is_some_and(|began| now.duration_since(began) < EAGER)
@@ -160,6 +188,15 @@ impl Hope {
     /// A phone on mobile data says no for hours. Only the first no is news.
     fn refused(self, now: Instant) -> Self {
         Self { refused: Some(now), ..if is_long_ago(self.refused, now) { self.with_reason(now) } else { self } }
+    }
+
+    fn may_call(self, now: Instant) -> bool {
+        !self.is_missing || self.is_fresh(now) || self.called.is_none_or(|last| now.duration_since(last) >= BETWEEN_VAIN_CALLS)
+    }
+
+    /// Its owner has the phone in the hand and waits, which is a reason every time.
+    fn rung(self, now: Instant) -> Self {
+        Self { began: Some(now), ..self }
     }
 
     /// Before a search: whoever was not missing was lost just now, and a Mac that is somewhere else may meet the phone there.
@@ -218,6 +255,16 @@ impl Way {
         self.anywhere = anywhere;
     }
 
+    /// The phone rang.
+    pub fn hurry(&mut self) {
+        self.hope = self.hope.rung(Instant::now());
+    }
+
+    /// Where the phone is reached from anywhere.
+    pub fn address(&self) -> Option<Ipv4Addr> {
+        self.anywhere.as_ref().map(|anywhere| anywhere.address)
+    }
+
     /// Whether the last search was in vain, but the next may not be.
     pub fn is_hopeful(&self) -> bool {
         self.hope.is_missing && self.hope.is_fresh(Instant::now())
@@ -260,7 +307,7 @@ impl Way {
         };
         let entered = tokio::time::timeout(TIME_TO_ANSWER, enter(&door)).await.map_err(|_| IdeviceError::Timeout);
         let (proxy, pulse) = entered.and_then(|entered| entered).map_err(on_phone("tunnel"))?;
-        through(proxy, Kind::Network, Some(pulse)).await.map_err(on_phone("tunnel"))
+        through(proxy, Kind::Network, Some(Arc::new(pulse))).await.map_err(on_phone("tunnel"))
     }
 
     /// The phone on a cable or in this network, as lockdown knows it.
@@ -316,7 +363,10 @@ async fn answer<S: Debug, D, E, F: Future<Output = Answer<S>>>(
     home: impl Future<Output = Result<D, E>>,
 ) -> (Hope, Result<Found<S, D>, E>) {
     let mut calls = Calls::new(&call);
-    let first = if hope.is_fresh(Instant::now()) { calls.next().await } else { call().await };
+    let now = Instant::now();
+    let may_call = hope.may_call(now);
+    let hope = if may_call { Hope { called: Some(now), ..hope } } else { hope };
+    let first = if hope.is_fresh(now) { calls.next().await } else if may_call { call().await } else { Answer::Spared };
     let hope = if matches!(first, Answer::Refused) { hope.refused(Instant::now()) } else { hope };
     if let Answer::Open(stream) = first {
         return (hope, Ok(Found::Anywhere(stream)));
@@ -349,11 +399,11 @@ async fn first_of<S, D, E, F: Future<Output = Answer<S>>>(
     }
 }
 
-async fn through(proxy: CoreDeviceProxy, kind: Kind, pulse: Option<Pulse>) -> Result<Route, IdeviceError> {
+async fn through(proxy: CoreDeviceProxy, kind: Kind, pulse: Option<Arc<Pulse>>) -> Result<Route, IdeviceError> {
     let directory = proxy.tunnel_info().server_rsd_port;
     let mut tunnel = proxy.create_software_tunnel()?.to_async_handle();
     let services = RsdHandshake::new(tunnel.connect(directory).await?).await?;
-    Ok(Route { tunnel, services, kind, pulse, control: None })
+    Ok(Route { tunnel, services, kind, pulse, held: None })
 }
 
 fn on_mac(service: &'static str) -> impl Fn(IdeviceError) -> WayError {
@@ -454,6 +504,37 @@ mod tests {
         let refusing = (60..=180).step_by(3).fold(missing, |hope, minute| hope.refused(after(minute)));
         assert_eq!(refusing.began, Some(after(60)));
         assert!(elsewhere(refusing, after(181)).is_fresh(after(181)) && lost(refusing, after(181)).is_fresh(after(181)));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_phone_that_stays_away_is_called_every_five_minutes_until_it_rings() {
+        let (start, calls) = (Instant::now(), Cell::new(0));
+        let call = async || {
+            calls.set(calls.get() + 1);
+            Answer::<()>::Refused
+        };
+        let search = async |hope: Hope| {
+            let home = async {
+                tokio::time::sleep(TIME_TO_LOOK).await;
+                Err::<(), _>("nobody")
+            };
+            let (hope, _) = answer(hope.searching(PLACE, Instant::now()), true, call, home).await;
+            tokio::time::sleep(Duration::from_secs(2)).await;
+            Hope { is_missing: true, ..hope }
+        };
+        let mut hope = Hope::NONE;
+        while start.elapsed() < MINUTE {
+            hope = search(hope).await;
+        }
+        // eager for a minute, then once in five of them although the network at home is searched all the time
+        calls.set(0);
+        while start.elapsed() < 61 * MINUTE {
+            hope = search(hope).await;
+        }
+        assert!((11..=13).contains(&calls.get()), "{}", calls.get());
+        // it rang: its owner waits, whatever was tried before
+        let rung = hope.rung(Instant::now());
+        assert!(rung.is_fresh(Instant::now()) && rung.may_call(Instant::now()));
     }
 
     #[tokio::test(start_paused = true)]
