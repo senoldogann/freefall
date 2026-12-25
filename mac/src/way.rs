@@ -183,14 +183,17 @@ pub struct Way {
     hope: Hope,
     /// When the phone's screen reader was started anew for us.
     reader_began: Option<Instant>,
+    /// How often iOS built trees of the screen although nothing should have made it.
+    disturbances: usize,
 }
 
 /// iOS starts a service that was ended again at once, but not twice within ten seconds.
 const BETWEEN_READERS: Duration = Duration::from_secs(11);
+const MOST_DISTURBANCES: usize = 3;
 
 impl Way {
     pub fn new(udid: &str, anywhere: Option<Anywhere>) -> Self {
-        Self { udid: udid.to_owned(), last: None, anywhere, came_by: None, hope: Hope::NONE, reader_began: None }
+        Self { udid: udid.to_owned(), last: None, anywhere, came_by: None, hope: Hope::NONE, reader_began: None, disturbances: 0 }
     }
 
     /// Whether the phone's screen reader may be ended now without having to wait for the next one. It counts as done.
@@ -200,6 +203,19 @@ impl Way {
             self.reader_began = Some(Instant::now());
         }
         is_rested
+    }
+
+    /// The same where that is to keep iOS from building trees of the screen. A later iOS may not mind the two sessions any more,
+    /// so this gives up soon.
+    pub fn may_quieten(&mut self) -> bool {
+        let may = self.disturbances < MOST_DISTURBANCES && self.may_renew_reader();
+        self.disturbances += usize::from(may);
+        may
+    }
+
+    /// The phone told a new address, or the first one, by which it is reached from anywhere.
+    pub fn moves(&mut self, anywhere: Option<Anywhere>) {
+        self.anywhere = anywhere;
     }
 
     /// Whether the last search was in vain, but the next may not be.

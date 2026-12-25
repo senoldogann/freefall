@@ -1,10 +1,12 @@
 //! What the review of 2026-12-24 asked for. No phone and no real Claude is needed.
 
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
 use freefall::ax::archive::{self, ObjectRef, Request};
-use freefall::ax::session::{Companion, Session};
-use freefall::ax::{Element, Rect, Translator, traits, wire};
+use freefall::ax::session::{self, Companion, Session};
+use freefall::ax::{AxError, Element, Rect, Translator, traits, wire};
 use freefall::brain::{Brain, Thinker};
 use freefall::core::catalog::{App, Catalog};
 use freefall::core::guard::{Record, Risk, Verdict, judge, may_open, risk_of_control};
@@ -266,6 +268,30 @@ async fn s4_whoever_gets_the_tree_leaves_and_the_other_one_stays() {
         assert_eq!(answer.expect("answered").result.text(), "this is A");
         assert_eq!(eyes.trees(), 1);
     }
+}
+
+/// The second session only saves time, and a later iOS may not let it in.
+#[tokio::test(start_paused = true)]
+async fn s5_one_session_is_enough_to_go_on() {
+    for is_silent in [false, true] {
+        let (mine, turn) = (Mutex::new(None), AtomicUsize::new(0));
+        let greeting = async || match turn.fetch_add(1, Ordering::Relaxed) {
+            0 => {
+                let (session, phone) = greet().await;
+                *mine.lock().expect("nobody panicked") = Some(phone);
+                Ok(session)
+            }
+            _ if is_silent => std::future::pending().await,
+            _ => Err(AxError::Closed),
+        };
+        let start = tokio::time::Instant::now();
+        let (eyes, mut companion) = session::pair(greeting).await.expect("one was let in");
+        assert!(eyes.is_open() && companion.is_refused() && !companion.is_here() && start.elapsed() < Duration::from_secs(1));
+        assert!(tokio::time::timeout(Duration::from_secs(1), companion.successor()).await.is_err());
+        let mut phone = mine.lock().expect("nobody panicked").take().expect("somebody was let in");
+        assert_eq!(need(&mut phone).await, Some(true));
+    }
+    assert!(session::pair(async || Err::<Session, _>(AxError::Closed)).await.is_err());
 }
 
 // Claude, played by a script in front of the real one on PATH:

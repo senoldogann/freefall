@@ -663,13 +663,17 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
 
     /// One reading of the screen, however long the phone needs to have something to show.
     async fn glance(&mut self) -> Result<Screen, AgentError> {
-        let start = Instant::now();
+        let (start, mut has_reopened) = (Instant::now(), false);
         loop {
             match read(self.phone, self.task.words).await {
                 Ok(screen) => return Ok(screen),
                 // an app that is just starting has nothing to show yet
                 Err(AxError::Refused { .. }) if start.elapsed() < ARRIVAL => tokio::time::sleep(Duration::from_millis(30)).await,
-                Err(AxError::Closed | AxError::Timeout(_)) if start.elapsed() < ARRIVAL => self.phone.reopen_eyes().await?,
+                // a reader that is stuck is ended only after a while, and one new reader is always worth a try
+                Err(AxError::Closed | AxError::Timeout(_)) if !has_reopened || start.elapsed() < ARRIVAL => {
+                    has_reopened = true;
+                    self.phone.reopen_eyes().await?;
+                }
                 Err(error) => return Err(error.into()),
             }
         }

@@ -417,7 +417,12 @@ impl Service {
                     continue;
                 }
                 _ = ticks.tick() => {
-                    phone.quieten(&mut self.way).await?;
+                    // this only saves time, so it may neither come between his words nor cost the connection
+                    if !is_speaking && hearing.is_none() && guess.is_none()
+                        && let Err(error) = phone.quieten(&mut self.way).await
+                    {
+                        warn!(%error, "the trees could not be stopped");
+                    }
                     None
                 }
                 () = std::future::ready(()), if !is_speaking && self.has_work(app.is_some()) => {
@@ -451,7 +456,7 @@ impl Service {
                     if store::anywhere(&self.udid)?.is_none_or(|known| known.address != address) && remote::is_private(address) {
                         info!("the phone can be reached from anywhere");
                         store::keep_place(address)?;
-                        self.way = Way::new(&self.udid, store::anywhere(&self.udid)?);
+                        self.way.moves(store::anywhere(&self.udid)?);
                         // the way home would end at the door
                         if phone.way() == Kind::Network {
                             return Ok(());
