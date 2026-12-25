@@ -146,7 +146,13 @@ fn kind(fact: &Fact, today: Date, catalog: &Catalog) -> Kind {
 
 /// Everything there is, the newest of each kind first.
 pub fn page(memory: &Memory, habits: &[Habit], diary: &Diary, catalog: &Catalog, today: Date) -> Page {
-    let of_fact = |fact: &Fact| Row { id: Thing::Fact(fact.id).id(), kind: kind(fact, today, catalog), text: fact.text.clone(), reason: reason(fact, today), is_locked: Some(fact.is_locked) };
+    let of_fact = |fact: &Fact| Row {
+        id: Thing::Fact(fact.id).id(),
+        kind: kind(fact, today, catalog),
+        text: fact.text.clone(),
+        reason: reason(fact, today),
+        is_locked: fact::is_live(fact, today).then_some(fact.is_locked),
+    };
     let of_habit = |habit: &Habit| Row {
         id: Thing::Habit(habit.pattern.clone()).id(),
         kind: Kind::Habit,

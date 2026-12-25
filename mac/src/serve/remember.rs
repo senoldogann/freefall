@@ -134,6 +134,7 @@ impl Service {
                     Some(FromApp::Consent { is_given }) => return Ok(is_given),
                     Some(FromApp::Stop) | None => return Ok(false),
                     Some(FromApp::Settings { settings }) => self.choices.change(settings)?,
+                    Some(FromApp::Memory { correction }) => self.keeper.postponed.push(correction),
                     Some(_) => {}
                 }
             }

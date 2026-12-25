@@ -96,10 +96,14 @@ what has been proved. It is loaded into every session through `CLAUDE.md`.
 
 ## 7 Memory
 
-- [ ] M1 Remembers facts and wishes of the owner and uses them. Proof: told once, used in another conversation days later in
-      a test with 40 facts, with contradictions and outdated ones.
-- [ ] M2 Learns how the phone is used, on the owner's devices only. Proof: a week's summary the owner recognises.
-- [ ] M3 The owner sees, corrects and deletes everything that is remembered. Needs M1. Proof: deleted means gone from disk.
+- [~] M1 Remembers facts and wishes of the owner and uses them. Proof: told once, used in another conversation days later in
+      a test with 40 facts, with contradictions and outdated ones. 2026-12-25, without the phone: the real Claude remembered
+      the right things from 51 of 51 invented conversations and used them in 15 of 15 requests (tests/memory.rs). Open: on
+      the phone, and whether the names in it help Turkish speech recognition.
+- [~] M2 Learns how the phone is used, on the owner's devices only. Proof: a week's summary the owner recognises. Open: whether
+      iOS 27.2 tells every change of the app in front (SubstantialTransition), then a week of use.
+- [~] M3 The owner sees, corrects and deletes everything that is remembered. Needs M1. Proof: deleted means gone from disk.
+      2026-12-25: proved for the Mac's files in unit tests. Open: on the phone, with a search through every file.
 
 ## 8 Long and dependent jobs
 
@@ -136,6 +140,7 @@ what has been proved. It is loaded into every session through `CLAUDE.md`.
 - `tools/check.sh "App Store'da Netflix sayfasını aç|Netflix|0" "Safari'de Ayasofya'yı ara|Ayasofya|0" "Ayarlar'da pil sayfasını
   aç|Pil|0" "Hesap Makinesi'ni aç|Hesap Makinesi|0"` once these are learned.
 - `cd mac && cargo test --test consent -- --ignored --nocapture` after any change to consent, prompts of the judge or modes.
+- `cd mac && cargo test --test memory -- --ignored --nocapture` after any change to the memory, its prompt or the agent's.
 - `tools/tour.sh "App Store'da Spotify sayfasını aç" "Yazı tipi boyutu ayarını aç" "saat kaç" "ayın 29'unda saat 2'de deneme
   toplantım var takvime kaydet" "geri al"`. Times must not grow.
 - Test entries carry the word "deneme" and are taken back. Apps allowed for tests: Clock, Weather, Calculator, Maps, Calendar,

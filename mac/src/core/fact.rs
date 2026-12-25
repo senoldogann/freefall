@@ -53,6 +53,17 @@ pub enum Source {
     Counted,
 }
 
+impl Source {
+    /// What he says himself counts more than what he only agreed to, and that more than a guess.
+    fn weight(self) -> u8 {
+        match self {
+            Self::Counted => 0,
+            Self::Confirmed => 1,
+            Self::Said | Self::Written => 2,
+        }
+    }
+}
+
 /// Something to remember that has passed every check.
 #[derive(Debug, Clone, PartialEq)]
 pub struct New {
@@ -129,8 +140,7 @@ fn says_the_same(fact: &Fact, new: &New) -> bool {
 /// The memory with something new in it. What was known about the same thing is over from today.
 pub fn learned(memory: &Memory, new: &New, today: Date) -> Memory {
     let rivals: Vec<&Fact> = memory.facts.iter().filter(|fact| is_live(fact, today) && is_about_the_same(fact, new.slot.as_deref(), new.name.as_ref())).collect();
-    // what he said counts more than what was counted, and what he locked more than what he says in passing
-    let is_settled = rivals.iter().any(|fact| fact.is_locked || (new.source == Source::Counted && fact.source != Source::Counted));
+    let is_settled = rivals.iter().any(|fact| fact.is_locked || new.source.weight() < fact.source.weight());
     let is_known = memory.facts.iter().any(|fact| is_live(fact, today) && says_the_same(fact, new));
     let marks = marks(new.slot.as_deref(), new.name.as_ref(), &new.text);
     let is_gone = !new.is_on_purpose && memory.gone.iter().any(|gone| gone.until >= today && marks.contains(&gone.mark));
@@ -156,8 +166,9 @@ pub fn ended(memory: &Memory, ids: &[u32], today: Date) -> Memory {
 
 /// The memory without these and without what they replaced. Nothing of their words stays in it.
 pub fn forgotten(memory: &Memory, ids: &[u32], today: Date) -> Memory {
-    let chosen: Vec<&Fact> = memory.facts.iter().filter(|fact| ids.contains(&fact.id)).collect();
-    let is_history = |fact: &Fact| fact.ended.is_some() && chosen.iter().any(|gone| is_about_the_same(gone, fact.slot.as_deref(), fact.name.as_ref()));
+    // who throws away what is over anyway has nothing against what is true now
+    let chosen: Vec<&Fact> = memory.facts.iter().filter(|fact| ids.contains(&fact.id) && is_live(fact, today)).collect();
+    let is_history = |fact: &Fact| !is_live(fact, today) && chosen.iter().any(|gone| is_about_the_same(gone, fact.slot.as_deref(), fact.name.as_ref()));
     let until = today.saturating_add(DAYS_TO_GO.days());
     let marks = chosen.iter().flat_map(|fact| marks(fact.slot.as_deref(), fact.name.as_ref(), &fact.text)).map(|mark| Gone { mark, until });
     Memory {
@@ -175,15 +186,17 @@ pub fn changed(memory: &Memory, id: u32, text: &str, today: Date) -> Memory {
         source: Source::Written,
         since: today,
         until: None,
-        ended: None,
         ..fact.clone()
     };
     Memory { facts: memory.facts.iter().map(|fact| if fact.id == id { rewritten(fact) } else { fact.clone() }).collect(), ..memory.clone() }
 }
 
-/// The memory with the name that a sentence of the owner's gives somebody.
-pub fn named(memory: &Memory, id: u32, name: &Name) -> Memory {
-    Memory { facts: memory.facts.iter().map(|fact| if fact.id == id { Fact { name: Some(name.clone()), ..fact.clone() } } else { fact.clone() }).collect(), ..memory.clone() }
+/// The memory once it is known what a sentence is about that the owner wrote anew. What was known about that is over.
+pub fn understood(memory: &Memory, id: u32, slot: Option<&str>, name: Option<&Name>, today: Date) -> Memory {
+    let meaning = |fact: &Fact| Fact { slot: slot.map(str::to_owned).or(fact.slot.clone()), name: name.cloned().or(fact.name.clone()), ..fact.clone() };
+    let rivals: Vec<u32> = memory.facts.iter().filter(|fact| fact.id != id && is_live(fact, today) && is_about_the_same(fact, slot, name)).map(|fact| fact.id).collect();
+    let Memory { facts, gone, last_id } = ended(memory, &rivals, today);
+    Memory { facts: facts.iter().map(|fact| if fact.id == id { meaning(fact) } else { fact.clone() }).collect(), gone, last_id }
 }
 
 pub fn locked(memory: &Memory, id: u32, is_locked: bool) -> Memory {
@@ -192,8 +205,13 @@ pub fn locked(memory: &Memory, id: u32, is_locked: bool) -> Memory {
 
 /// The memory with what was counted today instead of what was counted before.
 pub fn recounted(memory: &Memory, counts: &[New], today: Date) -> Memory {
-    let still_holds = |fact: &Fact| fact.source != Source::Counted || fact.is_locked || counts.iter().any(|new| says_the_same(fact, new));
-    let kept = Memory { facts: memory.facts.iter().filter(|fact| still_holds(fact)).cloned().collect(), ..memory.clone() };
+    let after = |fact: &Fact| match counts.iter().find(|new| says_the_same(fact, new)) {
+        _ if fact.source != Source::Counted => Some(fact.clone()),
+        // it still holds, for today's reason
+        Some(new) => Some(Fact { quote: new.quote.clone(), ..fact.clone() }),
+        None => fact.is_locked.then(|| fact.clone()),
+    };
+    let kept = Memory { facts: memory.facts.iter().filter_map(after).collect(), ..memory.clone() };
     counts.iter().fold(kept, |memory, new| learned(&memory, new, today))
 }
 
@@ -444,8 +462,29 @@ mod tests {
         assert_eq!(live(&other), ["Müzik için çoğunlukla Müzik açıyorsun."]);
         assert_eq!(live(&recounted(&guessed, &[], day(TODAY))).len(), 0);
         assert_eq!(live(&recounted(&locked(&guessed, 1, true), &[], day(TODAY))).len(), 1);
+        // what still holds is there for today's reason
+        let evidence = New { quote: "son 7 günde 6 gün, 20 kez".into(), ..counted("Müzik için çoğunlukla Spotify açıyorsun.") };
+        assert_eq!(recounted(&guessed, &[evidence], day(TODAY)).facts.iter().map(|fact| (fact.id, fact.quote.as_str())).collect::<Vec<_>>(), [(1, "son 7 günde 6 gün, 20 kez")]);
         // a guess says that it is one, and names nobody
         assert!(as_told(&guessed.facts[0]).contains("only counted"));
+    }
+
+    #[test]
+    fn agreeing_to_one_step_does_not_change_what_he_said() {
+        let said = new("Annem dediğin kişi Fatma Hanım.", "mother", Some(("annem", "Fatma Hanım")));
+        let agreed = New { source: Source::Confirmed, is_on_purpose: false, ..new("Annem dediğin kişi Anne Teyze.", "mother", Some(("annem", "Anne Teyze"))) };
+        assert_eq!(names(&memory(&[said.clone(), agreed.clone()]).facts, day(TODAY))[0].means, "Fatma Hanım");
+        assert_eq!(names(&memory(&[agreed, said]).facts, day(TODAY))[0].means, "Fatma Hanım");
+    }
+
+    #[test]
+    fn throwing_away_what_is_over_says_nothing_about_what_is_true() {
+        let coffee = |text: &str| new(text, "coffee", None);
+        let changed = memory(&[coffee("Kahveyi sütsüz içiyorsun."), coffee("Kahveyi sütlü içiyorsun.")]);
+        let tidy = forgotten(&changed, &[1], day(TODAY));
+        assert_eq!(live(&tidy), ["Kahveyi sütlü içiyorsun."]);
+        let in_passing = New { is_on_purpose: false, ..coffee("Kahveyi şekerli içiyorsun.") };
+        assert_eq!(live(&learned(&tidy, &in_passing, day(TODAY))), ["Kahveyi şekerli içiyorsun."]);
     }
 
     #[test]
@@ -483,7 +522,11 @@ mod tests {
         assert_eq!(names(&other.facts, day(TODAY)), []);
         assert_eq!(lost(&before, &other, day(TODAY)).len(), 1);
         let name = Name { said: "annem".into(), means: "Fatma Yılmaz".into() };
-        assert_eq!(names(&named(&other, 1, &name).facts, day(TODAY)), [name]);
+        assert_eq!(names(&understood(&other, 1, None, Some(&name), day(TODAY)).facts, day(TODAY)), [name]);
+        // a sentence that speaks of something else now takes the place of what was known about that
+        let both = memory(&[new("Müzik için Spotify kullanıyorsun.", "music app", None), new("Podcast için Overcast kullanıyorsun.", "podcast app", None)]);
+        let moved = understood(&changed(&both, 1, "Podcast için Pocket Casts kullanıyorsun.", day(TODAY)), 1, Some("podcast app"), None, day(TODAY));
+        assert_eq!(live(&moved), ["Podcast için Pocket Casts kullanıyorsun."]);
     }
 
     #[test]

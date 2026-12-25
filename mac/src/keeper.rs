@@ -10,7 +10,7 @@ use tokio::sync::mpsc;
 use tracing::{info, warn};
 
 use crate::core::catalog::Catalog;
-use crate::core::fact::{self, Fact, Memory, Name};
+use crate::core::fact::{self, Fact, Memory, New};
 use crate::core::forget::{self, Command};
 use crate::core::habit;
 use crate::core::page::{self, Correction, Forgotten, Page, Thing};
@@ -27,8 +27,8 @@ const SILENCE: Duration = Duration::from_secs(180);
 #[derive(Debug)]
 pub enum Found {
     Lesson(Lesson),
-    /// Whom a sentence names that the owner wrote anew.
-    Name(u32, Name),
+    /// What a sentence is about that the owner wrote anew.
+    Meaning(u32, New),
 }
 
 pub struct Keeper {
@@ -83,7 +83,7 @@ impl Keeper {
 
     // Telling
 
-    pub fn names(&self, today: Date) -> Vec<Name> {
+    pub fn names(&self, today: Date) -> Vec<fact::Name> {
         fact::names(&self.facts.now().facts, today)
     }
 
@@ -147,10 +147,10 @@ impl Keeper {
     pub fn learn(&mut self, found: &Found, habits: &mut Habits, today: Date) -> Result<Option<Forgotten>, StoreError> {
         let lesson = match found {
             Found::Lesson(lesson) => lesson,
-            Found::Name(id, name) => return self.change(fact::named(self.facts.now(), *id, name), habits, today).map(|()| None),
+            Found::Meaning(id, new) => return self.change(fact::understood(self.facts.now(), *id, new.slot.as_deref(), new.name.as_ref(), today), habits, today).map(|()| None),
         };
         info!(new = lesson.new.len(), over = lesson.over.len(), unwanted = lesson.unwanted.len(), refused = ?lesson.refused, "conversation looked through");
-        let (before, forgotten) = (self.facts.now().last_id, self.words_of(&lesson.unwanted));
+        let (before, forgotten) = (self.facts.now().last_id, self.words_of(&lesson.unwanted, today));
         let memory = memory::after(self.facts.now(), lesson, today);
         self.fresh.extend(memory.facts.iter().map(|fact| fact.id).filter(|id| *id > before));
         self.change(memory, habits, today)?;
@@ -158,11 +158,15 @@ impl Keeper {
     }
 
     /// By which the traces of these facts are found on the phone.
-    fn words_of(&self, ids: &[u32]) -> Forgotten {
-        let gone: Vec<&Fact> = self.facts.now().facts.iter().filter(|fact| ids.contains(&fact.id)).collect();
-        let sentences = gone.iter().flat_map(|fact| [fact.quote.clone(), fact.text.clone()]);
-        let words = fact::traces(&gone).names.into_iter().chain(sentences).filter(|words| !words.is_empty()).collect();
-        Forgotten { words, is_everything: false }
+    fn words_of(&self, ids: &[u32], today: Date) -> Forgotten {
+        let gone = self.facts.now().facts.iter().filter(|fact| ids.contains(&fact.id));
+        let words = |fact: &Fact| {
+            let name = fact.name.clone().map(|name| (name.said, name.means)).unzip();
+            // of somebody who is called otherwise now he may still speak
+            let said = name.0.filter(|_| fact::is_live(fact, today));
+            [said, name.1, Some(fact.quote.clone()), Some(fact.text.clone())].into_iter().flatten()
+        };
+        Forgotten { words: gone.flat_map(words).filter(|words| !words.is_empty()).collect(), is_everything: false }
     }
 
     /// Takes over the memory as it is now. Habits that rest on what is not known any more go with it.
@@ -272,33 +276,35 @@ impl Keeper {
 
     /// The owner puts a sentence differently. What may not be kept stays as it was.
     fn rewrite(&mut self, id: u32, text: &str, habits: &mut Habits, today: Date) -> Result<Option<Forgotten>, StoreError> {
-        let Some(old) = self.facts.now().facts.iter().find(|fact| fact.id == id).cloned() else { return Ok(None) };
-        if text.is_empty() || text == old.text || fact::is_secret(text) {
+        let is_new = self.facts.now().facts.iter().any(|fact| fact.id == id && fact::is_live(fact, today) && fact.text != text);
+        if !is_new || text.is_empty() || fact::is_secret(text) {
             return Ok(None);
         }
-        let memory = fact::changed(self.facts.now(), id, text, today);
-        let has_lost_name = old.name.is_some() && memory.facts.iter().any(|fact| fact.id == id && fact.name.is_none());
-        self.change(memory, habits, today)?;
-        if has_lost_name {
-            self.look_for_name(id, text.to_owned(), today);
-        }
+        self.change(fact::changed(self.facts.now(), id, text, today), habits, today)?;
+        // the conversation at hand may still say the old thing
+        self.drop_talk();
+        self.look_for_meaning(id, text, today);
         Ok(Some(Forgotten::default()))
     }
 
-    /// Whom the new sentence means the model finds out, by the same rules as in a conversation.
-    fn look_for_name(&self, id: u32, text: String, today: Date) {
-        let tell = self.found.0.clone();
+    /// What a new sentence is about, and whom it means, is found out by the same rules as in a conversation.
+    fn look_for_meaning(&self, id: u32, text: &str, today: Date) {
+        let (turn, tell) = (Turn { said: format!("Bunu hatırla: {text}"), ..Turn::default() }, self.found.0.clone());
         tokio::spawn(async move {
-            match memory::learn(&[Turn { said: text, ..Turn::default() }], &[], today).await {
-                Ok(lesson) => drop(lesson.new.into_iter().find_map(|new| new.name).map(|name| tell.send(Found::Name(id, name)))),
-                Err(error) => warn!(%error, "nobody was found in a rewritten sentence"),
+            match memory::learn(&[turn], &[], today).await {
+                Ok(lesson) => {
+                    if let Some(new) = lesson.new.into_iter().next() {
+                        let _ = tell.send(Found::Meaning(id, new));
+                    }
+                }
+                Err(error) => warn!(%error, "a rewritten sentence was not understood"),
             }
         });
     }
 
     /// Forgets these facts and the conversation at hand.
     pub fn forget(&mut self, ids: &[u32], habits: &mut Habits, today: Date) -> Result<Forgotten, StoreError> {
-        let mut forgotten = self.words_of(ids);
+        let mut forgotten = self.words_of(ids, today);
         if ids.is_empty() {
             // nothing was learned from it yet, but the phone has written down what he said
             forgotten.words.extend(self.talk.last().map(|turn| turn.said.clone()));
@@ -331,7 +337,7 @@ impl Keeper {
 mod tests {
     use super::*;
     use crate::core::catalog::App;
-    use crate::core::fact::{New, Source};
+    use crate::core::fact::{Name, Source};
     use crate::store::tests::Folder;
 
     const NOW: DateTime = jiff::civil::datetime(2026, 12, 25, 14, 0, 0, 0);
@@ -440,8 +446,9 @@ mod tests {
         assert_eq!(home.keeper.tell("kahve söyle", true, NOW.date()).len(), 3);
     }
 
-    #[test]
-    fn he_corrects_what_is_wrong() {
+    /// What is sent off to think about the new sentence is never asked here, so no Claude is started.
+    #[tokio::test]
+    async fn he_corrects_what_is_wrong() {
         let mut home = home();
         home.keeper.learn(&lesson(&[MUSIC]), &mut home.habits, NOW.date()).expect("written");
         home.habits.learn("müzik aç", vec!["open \"Spotify\"".into()], NOW).expect("written");

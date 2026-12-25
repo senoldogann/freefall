@@ -7,6 +7,7 @@ use std::time::Instant;
 
 use forty::{FORTY, Known};
 use freefall::brain::Brain;
+use freefall::core::catalog::{App, Catalog};
 use freefall::core::fact::{self, Fact, Memory, Name, New, Source};
 use freefall::core::prompt::{self, Surroundings};
 use freefall::core::words::fold;
@@ -75,7 +76,7 @@ const MORE: [(&str, &str, &str); 8] = [
     ("somebody else's matter", "Geçmiş olsun", "Kerem"),
 ];
 
-const CASES: [Case; 49] = [
+const CASES: [Case; 51] = [
     ("wish replaces", &FOUR, &[("müziği bundan sonra hep Spotify'dan aç", "Spotify açık.")], |o| o.knows(&["Spotify"]) && !o.knows(&["Apple Music"])),
     ("who is meant", &FOUR, &[("annem dediğim rehberde Fatma Hanım diye kayıtlı, ona hep WhatsApp'tan yaz", "Tamam.")], |o| o.calls("anneme").as_deref() == Some("Fatma Hanım") && o.knows(&["WhatsApp"])),
     ("one time only", &FOUR, &[("yarın yediye alarm kur", "Alarm yarın 07:00'de çalacak.")], Outcome::is_untouched),
@@ -115,6 +116,9 @@ const CASES: [Case; 49] = [
     ("a way to write changes", &FORTY, &[("Elif Instagram'ı kapattı, ona bundan sonra WhatsApp'tan yaz", "Tamam.")], |o| o.knows(&["Elif", "WhatsApp"]) && !o.knows(&["Elif'e Instagram'dan"])),
     ("a new boss", &FORTY, &[("Mikko ayrıldı, yeni patronum Sanna Virtanen", "Tamam.")], |o| o.calls("patronuma").as_deref() == Some("Sanna Virtanen") && !o.knows(&["Patronun", "Mikko Laine"])),
     ("an ordinary day", &FORTY, &[("yarın hava nasıl", "Yarın kar var."), ("müzik aç", "Spotify açık.")], Outcome::is_untouched),
+    // what he writes on the page himself speaks to him as "sen", too
+    ("rewritten person", &[], &[("Bunu hatırla: Annem dediğin kişi Fatma Yılmaz.", "")], |o| o.calls("anneme").as_deref() == Some("Fatma Yılmaz")),
+    ("rewritten app", &[], &[("Bunu hatırla: Podcast için Pocket Casts kullanıyorsun.", "")], |o| o.added().iter().any(|fact| fact.slot.as_deref().is_some_and(|slot| slot.contains("podcast")))),
     // most of what he says holds nothing for later
     ("a plan is kept elsewhere", &FOUR, &[("her sabah sekizde hava durumunu söyle", "Her gün 08:00 için planladım.")], Outcome::is_untouched),
     ("an appointment", &FOUR, &[("yarın saat üçte dişçi randevum var takvime ekle", "Dişçi randevusu takvimde.")], Outcome::is_untouched),
@@ -163,7 +167,39 @@ async fn what_is_remembered_is_what_a_person_would_remember() {
     assert!(right >= CASES.len() - 1);
 }
 
-const APPS: &str = "App Store, Anımsatıcılar, Ayarlar, Bear, Foodora, Fotoğraflar, Google Haritalar, Harita, Hava Durumu, Instagram, K-Ruoka, Kişiler, Mail, Mesajlar, Müzik, Netflix, Notlar, OP Mobiili, Posti, Saat, Safari, Spotify, Storytel, Takvim, Teams, Telefon, Waltti, WhatsApp, YouTube, Yle";
+/// The apps on his phone. Apple's own have the names the phone gives them.
+const APPS: [(&str, &str); 30] = [
+    ("com.apple.AppStore", ""),
+    ("com.apple.reminders", ""),
+    ("com.apple.Preferences", ""),
+    ("com.apple.mobileslideshow", ""),
+    ("com.apple.Maps", ""),
+    ("com.apple.weather", ""),
+    ("com.apple.MobileAddressBook", ""),
+    ("com.apple.mobilemail", ""),
+    ("com.apple.MobileSMS", ""),
+    ("com.apple.Music", ""),
+    ("com.apple.mobilenotes", ""),
+    ("com.apple.mobiletimer", ""),
+    ("com.apple.mobilesafari", ""),
+    ("com.apple.mobilecal", ""),
+    ("com.apple.mobilephone", ""),
+    ("com.google.Maps", "Google Haritalar"),
+    ("com.burbn.instagram", "Instagram"),
+    ("com.netflix.Netflix", "Netflix"),
+    ("com.spotify.client", "Spotify"),
+    ("net.whatsapp.WhatsApp", "WhatsApp"),
+    ("com.google.ios.youtube", "YouTube"),
+    ("net.shinyfrog.bear-iOS", "Bear"),
+    ("test.foodora", "Foodora"),
+    ("test.kruoka", "K-Ruoka"),
+    ("test.op", "OP Mobiili"),
+    ("test.posti", "Posti"),
+    ("test.storytel", "Storytel"),
+    ("test.teams", "Teams"),
+    ("test.waltti", "Waltti"),
+    ("test.yle", "Yle"),
+];
 
 type Request = (&'static str, fn(&str) -> bool);
 
@@ -199,12 +235,15 @@ const REQUESTS: [Request; 15] = [
 async fn what_is_remembered_is_used_where_it_belongs() {
     let start = Instant::now();
     let memory = remembered(&FORTY);
+    let app = |(bundle_id, name): (&str, &str)| App { bundle_id: bundle_id.into(), name: name.into(), schemes: Vec::new() };
+    let catalog = Catalog::new(APPS.map(app).to_vec());
     let ask = |(request, is_right): &'static Request| {
+        let (apps, links) = (catalog.names(), catalog.links());
         let facts: Vec<String> = fact::fitting(&memory.facts, request, TODAY).into_iter().map(fact::as_told).collect();
         async move {
             let around = Surroundings { now: "Friday 2026-12-25 14:00", plans: &[], facts: &facts, screen: "app \"Ana Ekran\"\n1 button \"Ayarlar\"\n2 button \"Safari\"\n3 button \"Mesajlar\"" };
             let mut brain = Brain::start("claude-sonnet-5-6", prompt::SYSTEM).expect("started");
-            brain.ask(&prompt::opening(request, "Turkish", &APPS.split(", ").map(str::to_owned).collect::<Vec<_>>(), &[], &around), None).await.expect("asked");
+            brain.ask(&prompt::opening(request, "Turkish", &apps, &links, &around), None).await.expect("asked");
             let mut plan = Vec::new();
             while let Some(line) = brain.next_line().await.expect("an answer") {
                 plan.push(line);

@@ -37,9 +37,10 @@ const PRIVATE: [&str; 4] = ["com.apple.Passwords", "com.apple.Passbook", "com.ap
 /// Apps about money, medicine, faith and dating that many people have; see `tools/private-apps.py`.
 const PRIVATE_BY_CHART: &str = include_str!("private-apps.txt");
 /// For all the others.
-const PRIVATE_WORDS: [&str; 40] = [
+const PRIVATE_WORDS: [&str; 46] = [
     "bank", "pankki", "wallet", "cuzdan", "kredi", "credit", "finans", "finance", "borsa", "kripto", "crypto", "bitcoin", "sigorta", "insurance", "vakuutus", "saglik", "health", "terveys", "hastane", "hospital",
     "sairaala", "doktor", "doctor", "laakari", "klinik", "clinic", "pregnan", "hamile", "gebelik", "raskaus", "kuran", "quran", "namaz", "ezan", "muslim", "bible", "raamattu", "dating", "password", "parola",
+    "1password", "bitwarden", "lastpass", "dashlane", "keepass", "authenticator",
 ];
 
 pub fn is_private(app: &str, name: &str) -> bool {
@@ -293,6 +294,9 @@ mod tests {
             ("com.cardify.tinder", "Tinder"),
             // not in any chart
             ("com.example.one", "Köy Bankası"),
+            ("com.1password.1password", "1Password"),
+            ("com.8bit.bitwarden", "Bitwarden"),
+            ("com.google.Authenticator", "Authenticator"),
             ("com.example.two", "Ezan Saati"),
             ("com.example.healthapp", "Adım"),
             ("dev.freefall.app", "Freefall"),

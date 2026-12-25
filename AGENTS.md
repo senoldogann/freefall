@@ -30,6 +30,8 @@ passed on the phone.
   and start it again when they are done.
 - Build output lives in `~/Library/Caches/freefall`, never in the project.
 - An unsigned rebuild loses the Keychain items and the local network permission of the service.
+- Plans, habits, facts and usage are sealed with a key from the Keychain. If it is refused, sign the program; a new key in its
+  place would cost the owner everything that is remembered.
 - Never start `claude` with settings or hooks switched off.
 - Never scan accessibility attributes blindly: it crashes SpringBoard and wedges `axauditd`.
 - Tests at night: `freefall rehearse silent` mutes test builds and writes what would have been heard to a file; `aloud` ends it.
