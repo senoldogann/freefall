@@ -43,7 +43,7 @@ pub struct Finished<'a> {
 
 /// Asks for a habit. `None` if there is none to be had.
 pub async fn learn(thinker: &Thinker, task: &Finished<'_>) -> Result<Option<(String, Vec<String>)>, BrainError> {
-    let mut teacher = Brain::start(&thinker.with_claude(MODEL), TEACHER)?;
+    let mut teacher = Brain::start(&thinker.with_claude(MODEL), TEACHER);
     let way = straight(task.way).join("\n");
     let names: String = task.names.iter().filter(|name| fact::says(task.said, &name.said)).map(|name| format!("\nBy \"{}\" he means \"{}\"; a star stands for that name in the lines.", name.said, name.means)).collect();
     // only what can have been the reason, or he becomes too careful
