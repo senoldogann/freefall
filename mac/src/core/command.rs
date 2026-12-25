@@ -13,9 +13,10 @@ pub enum Button {
     Previous,
 }
 
-/// What iOS lays over whatever is open.
+/// What iOS shows in the place of whatever is open, or lays over it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Place {
+    Home,
     Controls,
     Notifications,
     /// The app switcher.

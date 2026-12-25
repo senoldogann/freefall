@@ -9,6 +9,7 @@ use idevice::{IdeviceError, RsdService};
 use super::keys::open_clipboard;
 use super::{Phone, PhoneError, from, key};
 use crate::core::command::{Button, Command, Look, Place, TextSize};
+use crate::core::screen::HOME_SCREEN;
 
 /// A button by its page and its number in the tables for keyboards and remote controls.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -55,6 +56,7 @@ impl Phone {
     async fn obey(&mut self, command: &Command) -> Result<(), PhoneError> {
         match command {
             Command::Press(presses) => self.press_buttons(&presses.iter().map(|(button, times)| (usage(*button), *times)).collect::<Vec<_>>()).await,
+            Command::Show(Place::Home) => self.open(HOME_SCREEN, None).await.map(drop),
             Command::Show(Place::Apps) => self.pull_up().await,
             // from the right corner comes Control Center, from anywhere else the notifications
             Command::Show(Place::Controls) => self.pull_down(0.92).await,

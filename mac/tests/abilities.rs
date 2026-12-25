@@ -23,7 +23,7 @@ fn installed() -> Catalog {
     Catalog::new(vec![app(CHATS, "WhatsApp"), app("com.spotify.client", "Spotify"), app(NOTES, "Notes"), app("com.apple.mobiletimer", "Clock"), app("com.apple.mobilephone", "Phone"), app("com.apple.Music", "Music"), app(MAPS, "Maps"), app("com.apple.mobileslideshow", "Photos"), app("com.apple.camera", "Camera"), app("com.apple.AppStore", "App Store"), app("com.apple.Health", "Health"), app("com.apple.Fitness", "Fitness")])
 }
 
-const ASKED: [(&str, &[&str]); 131] = [
+const ASKED: [(&str, &[&str]); 134] = [
     ("Telefondaki uygulamaları kapat", &["close all"]),
     ("telefondaki tüm uygulamaları kapat", &["close all"]),
     ("Açık olan bütün uygulamaları kapatır mısın", &["close all"]),
@@ -143,6 +143,9 @@ const ASKED: [(&str, &[&str]); 131] = [
     ("Yeni not aç", &["page \"Yeni not\""]),
     ("Rehberi aç", &["page \"Rehber\""]),
     ("Silinen fotoğrafları göster", &["page \"Silinen fotoğraflar\""]),
+    ("Ana ekrana dön", &["show home", "done \"Ana ekrandasın.\""]),
+    ("Ana ekrana döner misin", &["show home", "done \"Ana ekrandasın.\""]),
+    ("Telefonun ana ekranını aç", &["show home", "done \"Ana ekrandasın.\""]),
     ("Yazıları büyüt", &["text bigger"]),
     ("Telefondaki yazıları biraz büyütür müsün", &["text bigger"]),
     ("Yazılar çok küçük", &["text bigger"]),

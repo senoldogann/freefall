@@ -377,6 +377,7 @@ impl State {
     /// Does what the phone only has to be told.
     fn obey(&mut self, command: &Command) {
         match command {
+            Command::Show(Place::Home) => self.open(HOME, None),
             Command::Show(place) => {
                 self.front = HOME.to_owned();
                 // the app that was in front lies to the right, and the one from before it in the middle
