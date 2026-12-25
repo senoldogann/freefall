@@ -1,5 +1,5 @@
-//! The phone's accessibility tree: reading it, setting values in it and pressing things in it. The same requests work
-//! on an iPhone (`session`) and on a simulator (`crate::simulator`); only the way they travel differs.
+//! The phone's accessibility tree: reading it, setting values in it and pressing things in it. The requests travel to an
+//! iPhone in `session`; tests answer them themselves.
 
 pub mod archive;
 pub mod session;
