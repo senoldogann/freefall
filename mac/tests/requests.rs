@@ -4,7 +4,7 @@
 #[allow(dead_code, reason = "jobs.rs needs the rest of it")]
 mod phone;
 
-use freefall::agent::{Agent, Report, Task};
+use freefall::agent::{Agent, Outcome, Report, Task};
 use freefall::brain::BrainError;
 use freefall::consent::Consent;
 use freefall::core::fact::Name;
@@ -371,4 +371,27 @@ async fn a_known_message_needs_the_same_consent_every_time() {
     let (mut claude, mut judge, world) = (Voice::new(&["fail \"olmadı\""]), Voice::new(&["unasked"]), World::new());
     carry_out(&world, said, known(), &mut claude, &mut judge).await;
     assert_eq!((world.facts(), judge.asked.len()), (Vec::new(), 1));
+}
+
+/// Ways like these are learned when a press worked but the phone did not say so, and then it is not among the lines that did.
+#[tokio::test(start_paused = true)]
+async fn what_was_only_written_is_not_called_done() {
+    let world = World::new();
+    let known = ["open \"WhatsApp\"", "tap \"Ali\"", "type \"Mesaj\" \"toplantı uzadı\"", "expect \"toplantı uzadı\"", "done \"Yazdım.\""].map(str::to_owned);
+    let (mut claude, mut judge) = (Voice::new(&["tap \"Gönder\"", "expect \"toplantı uzadı\"", "done \"Yazdım.\""]), Voice::new(&["asked"]));
+    let report = carry_out(&world, "WhatsApp'tan Ali'ye toplantı uzadı yaz", known.to_vec(), &mut claude, &mut judge).await;
+    assert_eq!((report.thoughts, world.count("mesaj: Ali: toplantı uzadı")), (1, 1));
+
+    let world = World::new();
+    let known = ["open \"Anımsatıcılar\"", "tap \"Yeni Anımsatıcı\"", "type \"Başlık\" \"süt al\"", "expect \"süt al\"", "done \"Ekledim.\""].map(str::to_owned);
+    let (mut claude, mut judge) = (Voice::new(&["tap \"Ekle\"", "expect \"süt al\"", "done \"Ekledim.\""]), Voice::new(&["asked"]));
+    let report = carry_out(&world, "Anımsatıcılar'a süt al ekle", known.to_vec(), &mut claude, &mut judge).await;
+    assert_eq!((report.thoughts, world.count("süt al")), (1, 1));
+
+    // a note keeps every letter, so nobody has to look
+    let world = World::new();
+    let known = ["open \"Notlar\"", "tap \"Yeni Not\"", "type \"Metin\" \"süt al\"", "expect \"süt al\"", "done \"Yazdım.\""].map(str::to_owned);
+    let (mut claude, mut judge) = (Voice::new(&["fail \"olmadı\""]), Voice::new(&["asked"]));
+    let report = carry_out(&world, "Notlar'a süt al yaz", known.to_vec(), &mut claude, &mut judge).await;
+    assert_eq!((report.thoughts, report.outcome), (0, Outcome::Done("Yazdım.".into())));
 }
