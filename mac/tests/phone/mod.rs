@@ -237,6 +237,7 @@ enum Does {
     Installs(String),
 }
 
+#[derive(Debug, Clone)]
 struct Row {
     kind: i64,
     traits: u64,
@@ -299,6 +300,19 @@ struct State {
     pace: Pace,
     /// Since when the app in front is there.
     opened: Option<Instant>,
+    /// So long the page from before can still be read, above the one that takes its place.
+    slides: Duration,
+    leaving: Option<Leaving>,
+    /// The button that sends comes only with the text.
+    is_shy: bool,
+}
+
+/// A page that makes way for another one.
+#[derive(Debug)]
+struct Leaving {
+    page: String,
+    rows: Vec<Row>,
+    since: Instant,
 }
 
 const FIRST: [(&str, &str); 10] = [
@@ -327,6 +341,13 @@ impl State {
             Some(pages) if pages.len() > 1 => pages.pop().is_some(),
             _ => false,
         }
+    }
+
+    /// Everything that can be read just now, with the page it stands on.
+    fn readable(&self) -> Vec<(String, Row)> {
+        let on = |page: &str, rows: Vec<Row>| rows.into_iter().map(|row| (page.to_owned(), row)).collect::<Vec<_>>();
+        let old = self.leaving.as_ref().filter(|old| old.since.elapsed() < self.slides).map(|old| on(&old.page, old.rows.clone())).unwrap_or_default();
+        [old, on(&self.page(), self.shown())].concat()
     }
 
     fn field(&self, label: &str) -> Row {
@@ -387,7 +408,9 @@ impl State {
         if let Some(name) = about("sohbet:") {
             let messages = self.chats.iter().find(|(other, _)| *other == name).map(|(_, messages)| messages.clone()).unwrap_or_default();
             let bubbles = messages.iter().map(|message| text(message));
-            return [back(), title(&name)].into_iter().chain(bubbles).chain([self.field("Mesaj"), button("Gönder", Does::Says(name.clone()))]).collect();
+            let field = self.field("Mesaj");
+            let send = (!self.is_shy || !field.value.is_empty()).then(|| button("Gönder", Does::Says(name.clone())));
+            return [back(), title(&name)].into_iter().chain(bubbles).chain([field]).chain(send).collect();
         }
         match page.as_str() {
             "sohbetler" => {
@@ -602,6 +625,20 @@ impl World {
         })))
     }
 
+    /// The same phone, on which one page slides over the other for so long.
+    pub fn sliding(slides: Duration) -> Self {
+        let world = Self::new();
+        lock(&world.0).slides = slides;
+        world
+    }
+
+    /// The same phone, on which the button that sends comes only with the text.
+    pub fn shy() -> Self {
+        let world = Self::new();
+        lock(&world.0).is_shy = true;
+        world
+    }
+
     /// How often something happened.
     pub fn count(&self, fact: &str) -> usize {
         lock(&self.0).facts.iter().filter(|other| other.contains(fact)).count()
@@ -720,16 +757,19 @@ impl Eyes {
     }
 
     fn describe(state: &State, object: ObjectRef) -> Option<Data> {
-        let (page, rows) = (state.page(), state.shown());
+        let rows = state.readable();
         let reference = |id: u64, is_app: bool| Data::Object {
             class: "AXPTranslationObject".into(),
             fields: HashMap::from([("pid".into(), Data::Int(Self::root(state).pid.into())), ("objectID".into(), Data::Int(id.into())), ("isApplicationElement".into(), Data::Bool(is_app))]),
         };
         let fields = if object == Self::root(state) {
-            let children = rows.iter().map(|row| reference(Self::number(&page, row), false)).collect();
+            let children = rows.iter().map(|(page, row)| reference(Self::number(page, row), false)).collect();
             vec![(33, Data::Text(state.front.clone())), (21, Data::Rect(0.0, 0.0, 440.0, 956.0)), (61, Data::Int(2)), (9, Data::List(children))]
         } else {
-            let (index, row) = rows.iter().enumerate().find(|(_, row)| Self::number(&page, row) == object.id)?;
+            let at = rows.iter().position(|(page, row)| Self::number(page, row) == object.id)?;
+            let (page, row) = &rows[at];
+            // two pages lie on top of each other
+            let index = at - rows.iter().position(|(other, _)| other == page).unwrap_or_default();
             let top = 80.0 + 60.0 * (index as f64 - state.scrolled as f64);
             let is_focused = state.focused.as_ref() == Some(&row.label) && row.does == Does::Writes;
             // cards lie next to each other, and only the first ones can be seen
@@ -748,7 +788,14 @@ impl Eyes {
         let row = state.shown().into_iter().find(|row| Self::number(&page, row) == object.id)?;
         let last = state.rows().len().saturating_sub(ROWS_ON_A_PAGE);
         Some(match action {
-            5 => state.press(row.does, &row.label),
+            5 => {
+                let rows = state.rows();
+                let did = state.press(row.does, &row.label);
+                if page != state.page() {
+                    state.leaving = Some(Leaving { page, rows, since: Instant::now() });
+                }
+                did
+            }
             6 if page == SWITCHER => {
                 state.close(&row.label);
                 true

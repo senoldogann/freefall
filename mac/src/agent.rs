@@ -156,6 +156,14 @@ impl<M: Mind> Lines<'_, M> {
         }
     }
 
+    /// The lines after this one, as far as they are known. What the model is about to write nobody knows.
+    fn coming(&self) -> &[String] {
+        match self {
+            Self::Known(lines) => lines.as_slice(),
+            Self::Model(_) => &[],
+        }
+    }
+
     /// A text of several lines, such as a list that goes into a note, is written as it is, over several lines.
     async fn next_whole(&mut self) -> Result<Option<String>, BrainError> {
         let Some(mut line) = self.next().await? else { return Ok(None) };
@@ -415,7 +423,7 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
                 Ok(action) => {
                     (self.notify)(Event::Starting { what: narrate(&action, &seen) });
                     named = by_name(&line, &action, &seen);
-                    self.take(action, &seen).await
+                    self.take(action, &seen, lines.coming()).await
                 }
                 // whoever does otherwise than what is remembered sometimes explains that first; his way follows all the same
                 Err(Unreadable::Talk(_)) if walk.results.is_empty() => continue,
@@ -465,7 +473,8 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
         }
     }
 
-    async fn take(&mut self, action: Action, seen: &Screen) -> Result<Next, Stop> {
+    /// `coming` are the lines after this one, as far as they are known.
+    async fn take(&mut self, action: Action, seen: &Screen, coming: &[String]) -> Result<Next, Stop> {
         let is_way_out = matches!(action, Action::Open { .. } | Action::Find { .. } | Action::Deed(_) | Action::Home | Action::Fail(_) | Action::Done(_) | Action::Answer(_));
         if !is_way_out && !self.task.limits.allow_app(&self.now.bundle_id) {
             return refuse(format!("the owner closed {} to you; go to another app", self.now.app));
@@ -509,7 +518,7 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
                     Some(item) => item,
                     None => self.locate(&aim, seen, was_just_opened).await?,
                 };
-                self.write(&item, &text).await?;
+                self.write(&item, &text, coming).await?;
             }
             Action::Set(aim, value) => {
                 let item = self.locate(&aim, seen, was_just_opened).await?;
@@ -689,13 +698,17 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
 
     /// One reading of the screen, however long the phone needs to have something to show.
     async fn glance(&mut self) -> Result<Screen, AgentError> {
-        let start = Instant::now();
+        let (start, mut has_reopened) = (Instant::now(), false);
         loop {
             match read(self.phone, self.task.words).await {
                 Ok(screen) => return Ok(screen),
                 // an app that is just starting has nothing to show yet
                 Err(AxError::Refused { .. }) if start.elapsed() < ARRIVAL => tokio::time::sleep(Duration::from_millis(30)).await,
-                Err(AxError::Closed | AxError::Timeout(_)) if start.elapsed() < ARRIVAL => self.phone.reopen_eyes().await?,
+                // a reader that is stuck is ended only after a while, and one new reader is always worth a try
+                Err(AxError::Closed | AxError::Timeout(_)) if !has_reopened || start.elapsed() < ARRIVAL => {
+                    has_reopened = true;
+                    self.phone.reopen_eyes().await?;
+                }
                 Err(error) => return Err(error.into()),
             }
         }
@@ -1002,8 +1015,35 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
         Ok(self.task.book.pressed(&self.now, control, now())?)
     }
 
+    /// The heading of the page, often the person or thing it is about.
+    /// Of two pages that can be read at once, because one slides over the other, the new one is meant.
+    fn heading(&self) -> String {
+        let titles = || self.now.items.iter().filter(|item| item.role == Role::Title);
+        let is_new = |item: &&Item| self.moving.as_ref().is_none_or(|moving| !moving.from.items.iter().any(|old| old.object == item.object));
+        titles().find(is_new).or_else(|| titles().next()).map(|item| item.label.clone()).unwrap_or_default()
+    }
+
+    /// Asks for the second opinion while a text is still being typed, if a known way presses something right after it that
+    /// needs one. The button may come only with the text; then the judge is told the name by which the way knows it.
+    async fn ask_early(&mut self, text: &str, coming: &[String]) {
+        let Some(Ok(Action::Tap(Aim::Name(name)))) = coming.first().map(|line| action::parse(line)) else { return };
+        let control = match screen::find_to_press(&name, &self.now) {
+            Found::One(item) if screen::is_named(item, &name) => item.label.clone(),
+            _ => name,
+        };
+        let Verdict::Ask(risk, times) = guard::judge(guard::risk_of_control(&control, &self.now), &self.record.clone().after(None)) else { return };
+        // it will be refused without a question
+        if self.task.book.doubt().is_some() {
+            return;
+        }
+        let (page, goal, times) = (self.heading(), self.task.book.goal(), times + self.task.book.times(risk));
+        let written = [self.written.as_slice(), &[text.to_owned()]].concat();
+        let question = Question { risk, times, owner: self.task.words, part: &goal, app: &self.now.app, page: &page, control: &control, written: &written, trail: &self.trail };
+        self.task.consent.ask_early(&question).await;
+    }
+
     async fn ask_consent(&mut self, risk: Risk, times: usize, control: &str) -> Result<(), Stop> {
-        let page = self.now.items.iter().find(|item| item.role == Role::Title).map(|item| item.label.clone()).unwrap_or_default();
+        let page = self.heading();
         let goal = self.task.book.goal();
         let question = Question { risk, times, owner: self.task.words, part: &goal, app: &self.now.app, page: &page, control, written: &self.written, trail: &self.trail };
         match self.task.consent.find(&question, self.task.book.answer()).await? {
@@ -1063,7 +1103,7 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
         }
     }
 
-    async fn write(&mut self, item: &Item, text: &str) -> Result<(), Stop> {
+    async fn write(&mut self, item: &Item, text: &str, coming: &[String]) -> Result<(), Stop> {
         self.may_change()?;
         if !item.role.takes_text() {
             return refuse(format!("a {} takes no text", item.role.name()));
@@ -1077,6 +1117,7 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
         if item.role != Role::Search {
             self.task.book.wrote(&self.now, text, now())?;
         }
+        self.ask_early(text, coming).await;
         self.put(item, text).await?;
         if item.role != Role::Search {
             // what Return does here has to be read off iOS's own keyboard
