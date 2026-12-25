@@ -522,7 +522,11 @@ const READER: &str = "/AccessibilityAudit.framework/Support/axauditd";
 const KILL: u32 = 9;
 
 async fn open_eyes(tunnel: &mut AdapterHandle, services: &mut RsdHandshake) -> Result<Session, PhoneError> {
-    match greet_eyes(tunnel, services).await {
+    // it also keeps silent while the app in front is busy, as one that is just starting; ending it then only makes things
+    // worse (github.com/Derrors/iphone-control/issues/416)
+    let first = greet_eyes(tunnel, services).await;
+    let second = if let Err(PhoneError::Ax(AxError::Stuck)) = first { greet_eyes(tunnel, services).await } else { first };
+    match second {
         Err(PhoneError::Ax(AxError::Stuck)) => {
             let mut service = AppServiceClient::connect_rsd(tunnel, services).await.map_err(from("app service"))?;
             let running = service.list_processes().await.map_err(from("app service"))?;

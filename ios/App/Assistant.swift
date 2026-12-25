@@ -33,6 +33,8 @@ final class Assistant {
     /// A Mac that wants to take the place of the one this phone knows.
     private(set) var newcomer: Key?
     private(set) var past: [Turn] = []
+    /// What was not read must not be written over.
+    @ObservationIgnored private var isPastUnread = true
     /// How much it may do without asking.
     var trust = Trust.load() {
         didSet {
@@ -74,7 +76,7 @@ final class Assistant {
     var level: Float { ear.level }
 
     private init() {
-        past = (try? JSONDecoder().decode([Turn].self, from: Data(contentsOf: Self.file))) ?? []
+        readPast()
         link.onMessage = { [weak self] in self?.take($0) }
         link.onChange = { [weak self] in self?.macCame($0) }
         memory.onCorrection = { [weak self] in self?.link.send(.memory($0)) }
@@ -370,17 +372,34 @@ final class Assistant {
     }
 
     private func remember(_ request: String, _ result: String, _ hasWorked: Bool) {
+        readPast()
         past = Array(([Turn(id: UUID(), request: request, result: result, hasWorked: hasWorked, date: .now)] + past).prefix(50))
         keepPast()
     }
 
     /// What the Mac has forgotten is not to be read here either.
     private func forget(_ forgotten: Forgotten) {
+        readPast()
         past.removeAll { forgotten.concerns($0.request) || forgotten.concerns($0.result) }
         keepPast()
     }
 
+    /// On a phone that nobody has unlocked since it started it is there and cannot be read. The next time it can.
+    private func readPast() {
+        guard isPastUnread else { return }
+        do {
+            let file = try Data(contentsOf: Self.file)
+            past += (try? JSONDecoder().decode([Turn].self, from: file)) ?? []
+        } catch CocoaError.fileReadNoSuchFile {
+            // nothing was done yet
+        } catch {
+            return
+        }
+        isPastUnread = false
+    }
+
     private func keepPast() {
+        guard !isPastUnread else { return }
         // an answer may be somebody's message or a page of a bank: that there was one is all that goes to the disk
         let turns = past.map { Turn(id: $0.id, request: $0.request, result: $0.hasWorked ? "Yapıldı." : "Olmadı.", hasWorked: $0.hasWorked, date: $0.date) }
         saving = Task { [saving] in
@@ -396,7 +415,7 @@ final class Assistant {
         do {
             // iOS does not make this folder by itself
             try FileManager.default.createDirectory(at: .applicationSupportDirectory, withIntermediateDirectories: true)
-            try JSONEncoder().encode(turns).write(to: file, options: [.atomic, .completeFileProtectionUnlessOpen])
+            try JSONEncoder().encode(turns).write(to: file, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
             // what is deleted here must not live on in a backup; every writing makes a new file
             var (file, values) = (file, URLResourceValues())
             values.isExcludedFromBackup = true

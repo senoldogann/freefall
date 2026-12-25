@@ -89,10 +89,6 @@ impl Service {
         let Some(app) = app else { return Ok(ToApp::Failed { text: "Bunun için Freefall'ın açık olması gerekiyor.".into() }) };
         let ids = match command {
             Command::Show => {
-                // only this one needs the screen
-                if let Err(why) = self.open_up(phone).await? {
-                    return Ok(ToApp::Failed { text: why.to_owned() });
-                }
                 self.show_memory(Some(app), None);
                 phone.open(APP, Some(PAGE)).await?;
                 return done("Hakkında bildiklerim burada.");

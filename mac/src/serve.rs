@@ -26,11 +26,13 @@ use crate::core::words::fold;
 use crate::keeper::Keeper;
 use crate::phone::{self, Phone, PhoneError, Unlocking};
 use crate::remote;
+use crate::setup;
 use crate::store::{self, Choices, Habits, Plans, StoreError};
 use crate::teacher;
 use crate::way::{Kind, Way};
 
 const TICK: Duration = Duration::from_secs(1);
+const BETWEEN_REPAIRS: Duration = Duration::from_secs(60);
 const BETWEEN_LOOKS_AT_SIGN_IN: Duration = Duration::from_secs(6 * 60 * 60);
 /// How often to look for an app that was just opened.
 const GLANCE: Duration = Duration::from_millis(250);
@@ -81,6 +83,7 @@ pub async fn serve(udid: &str, model: &str) -> Result<(), ServeError> {
         sign_ins: watch_sign_in(),
     };
     let mut was_missing = false;
+    let mut brought_back: Option<Instant> = None;
     loop {
         match Phone::connect(&mut service.way).await {
             Ok(phone) => {
@@ -91,6 +94,11 @@ pub async fn serve(udid: &str, model: &str) -> Result<(), ServeError> {
                     Err(error) => return Err(error),
                     Ok(()) => info!("phone gone or asleep"),
                 }
+            }
+            // after an update of iOS, or on a phone Xcode has not seen yet
+            Err(PhoneError::Missing(what)) if brought_back.is_none_or(|last| last.elapsed() > BETWEEN_REPAIRS) => {
+                brought_back = Some(Instant::now());
+                info!(what, is_back = setup::bring_tools_back(udid).await, "the phone had lost Xcode's tools");
             }
             Err(error) if !was_missing => {
                 was_missing = true;
@@ -562,14 +570,6 @@ impl Service {
     }
 
     async fn fulfil(&mut self, wish: Wish<'_>, guess: Option<Guess>, phone: &mut Phone, catalog: &Catalog, mut app: Option<&mut Companion>) -> Result<ToApp, ServeError> {
-        if let Some(id) = wish.id
-            && let Some(command) = self.keeper.command(wish.words, now().date())
-        {
-            if let Some(wrong) = guess {
-                self.forget(&wrong)?;
-            }
-            return self.obey(command, id, phone, app).await;
-        }
         // another program that reads the screen ends our reading of it
         if !phone.eyes().is_open() {
             *phone = Phone::connect(&mut self.way).await?;
@@ -588,6 +588,11 @@ impl Service {
             }
             None => None,
         };
+        if let Some(id) = wish.id
+            && let Some(command) = self.keeper.command(wish.words, now().date())
+        {
+            return self.obey(command, id, phone, app).await;
+        }
         // whoever says "hayır, o değil" does not want the same again
         if let Some((pattern, _)) = self.last_habit.take_if(|(_, since)| habit::is_correction(wish.words) || since.elapsed() > REGRET)
             && habit::is_correction(wish.words)

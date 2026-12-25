@@ -60,6 +60,13 @@ pub async fn install(udid: &str, model: &str) -> Result<(), SetupError> {
     Ok(())
 }
 
+/// Opening apps, the keyboard, the clipboard and pictures come from an image that Xcode puts on the phone, not from iOS.
+/// Asking what is in it puts it there again, if the phone is unlocked.
+pub async fn bring_tools_back(udid: &str) -> bool {
+    let asked = tokio::process::Command::new("xcrun").args(["devicectl", "device", "info", "ddiServices", "--device", udid]).output().await;
+    asked.is_ok_and(|asked| asked.status.success())
+}
+
 pub fn uninstall() -> Result<(), SetupError> {
     let agent = PathBuf::from(std::env::var("HOME").unwrap_or_default()).join("Library/LaunchAgents").join(format!("{LABEL}.plist"));
     let _ = launchctl("bootout", &agent);

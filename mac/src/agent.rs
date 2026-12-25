@@ -220,7 +220,11 @@ pub async fn read(phone: &Phone, owner: &str) -> Result<Screen, AxError> {
     let (elements, bundle_id) = tokio::join!(ax::walk(phone.eyes(), root), ax::bundle_id(phone.eyes(), root));
     let (elements, has_secret) = phone.conceal(elements?, conceal::asks_for_code(owner));
     let name = elements.first().map(|root| root.label.clone()).unwrap_or_default();
-    Ok(Screen { bundle_id: bundle_id?, has_secret, ..screen::encode(&name, &elements) })
+    let bundle_id = bundle_id?;
+    if bundle_id == guard::VAULT {
+        return Ok(Screen { app: name, bundle_id, has_secret: true, ..Screen::default() });
+    }
+    Ok(Screen { bundle_id, has_secret, ..screen::encode(&name, &elements) })
 }
 
 /// What the model is told first.
@@ -386,8 +390,8 @@ impl<'a> Agent<'a> {
             return Ok(Next::End(Outcome::Failed("İzin vermediğin bir adıma gelip durdum.".into())));
         }
         let touches = matches!(action, Action::Tap(_) | Action::Hold(_) | Action::Type(..) | Action::Set(..) | Action::Enter | Action::Touch(..));
-        if touches && guard::is_own(&self.now) {
-            return refuse("this is Freefall itself; only the owner presses here");
+        if touches && guard::is_closed(&self.now) {
+            return refuse("this is Freefall itself or the owner's passwords; only he presses here");
         }
         let was_just_opened = std::mem::take(&mut self.is_just_opened);
         match action {

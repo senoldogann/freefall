@@ -29,6 +29,11 @@ what has been proved. It is loaded into every session through `CLAUDE.md`.
       0.16 to 1.34 s, not slower than in the home network. Open: he leaves home (Wi-Fi to mobile data) and it goes on; iOS
       opens this door only while the phone is on some Wi-Fi.
 
+- [ ] F8 iOS 27.3.1. The phone runs 27.2 beta 4 (24B5110a), which expires on 2027-01-19 and lacks 137 and more security fixes.
+      The owner updates it before 12 January, with beta updates off and a backup made; every proof above is from the beta. Then
+      the regression set, F2, F5, F6, F7, V2 and B5 again, and the build written next to them. If Xcode's developer image is
+      gone afterwards, the service has Xcode bring it back by itself. Proof: all of it on the new build.
+
 ## 2 Speed
 
 - [x] S1 Reflex: plain Turkish requests are understood on the phone without a model. Proof 2026-12-24: 900 unseen sentences,
@@ -82,6 +87,8 @@ what has been proved. It is loaded into every session through `CLAUDE.md`.
 - [ ] L3 One bold icon set of our own (SVG) used everywhere. Needs L1. Proof: no icon left from another set.
 - [ ] L4 Font family and size can be chosen. Needs L1. Proof: Turkish letters complete in every family, all sizes readable.
 - [ ] L5 A Dynamic Island that looks expensive, following the theme. Needs L1. Proof: pictures of every state on the phone.
+      That iOS lets it change while the app works behind others was read in the phone's own log on 2026-12-25: 19 of 19 changes
+      allowed, for spoken and typed requests.
 - [ ] L6 Fresh eyes on all of it, two rounds at most. Needs L2 to L5.
 
 ## 5 Voice
@@ -112,7 +119,8 @@ what has been proved. It is loaded into every session through `CLAUDE.md`.
       and the reminder on the first page are there. Open: the owner's face for full trust, and one real message in each mode.
 - [x] B5 Passwords, card numbers, IBANs and one-time codes are hidden before a screen goes to the model; codes stay readable
       only if the owner asks for one. Proof 2026-12-25: an invented page in Safari on the phone with a password field, a
-      password shown in clear, a card, an IBAN in three pieces and a code; the reading that Claude gets had none of them.
+      password shown in clear, a card, an IBAN in three pieces and a code; the reading that Claude gets had none of them. The
+      app Parolalar is closed to the agent altogether, and the button "Sürdür" of the sign-in sheets asks first (unit tests).
 
 ## 7 Memory
 
