@@ -6,7 +6,7 @@ struct MercuryBackdrop: View {
 
     var body: some View {
         Rectangle().fill(ShaderLibrary.bundle(.module).studioAir(
-            .boundingRect, .color(colors.ground), .color(Shade(0x4A515C, opacity: 0.75).color), .color(Shade(0x050608, opacity: 0.85).color), .float(0.6)
+            .boundingRect, .color(colors.ground), .color(Shade(0x3A414B, opacity: 0.70).color), .color(Shade(0x050608, opacity: 0.85).color), .float(0.6)
         ))
     }
 }

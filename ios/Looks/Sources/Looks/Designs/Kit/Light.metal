@@ -24,6 +24,9 @@ static float studio(float3 ray) {
     return key + back + floorLight;
 }
 
+/// The colour alone. SwiftUI hands a colour over already weighed with its opacity.
+static half3 plain(half4 color) { return color.rgb / max(color.a, 0.001h); }
+
 /// Grain that is too fine to be seen, and keeps wide gradients from showing steps.
 static float grain(float2 position) {
     return fract(sin(dot(position, float2(12.9898, 78.233))) * 43758.5453) - 0.5;

@@ -37,7 +37,7 @@
 /// A night sky: nearly black, with stars that are only seen on the second look.
 [[ stitchable ]] half4 nightSky(float2 position, float4 box, half4 ground, half4 haze) {
     float2 at = (position - box.xy) / box.z;
-    half3 color = mix(ground.rgb, haze.rgb, half(haze.a * exp(-pow(length(at - float2(0.5, 0.62)) * 1.35, 2.0))));
+    half3 color = mix(ground.rgb, plain(haze), half(haze.a * exp(-pow(length(at - float2(0.5, 0.62)) * 1.35, 2.0))));
     float2 cell = floor(position / 26);
     float2 star = (cell + 0.15 + 0.7 * float2(hash(cell), hash(cell + 17.3))) * 26;
     float size = hash(cell + 5.1);

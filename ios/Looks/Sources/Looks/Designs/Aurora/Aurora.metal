@@ -33,7 +33,7 @@ static float curtain(float2 at, float seed, float time, float level) {
     float2 at = (position - box.xy) / box.z;
     float line = shore * box.w / box.z;
     float high = clamp(1 - at.y / line, 0.0, 1.0);
-    half3 color = mix(half3(0.045, 0.150, 0.190), half3(0.010, 0.026, 0.060), half(smoothstep(0.0, 0.8, high)));
+    half3 color = mix(half3(0.030, 0.105, 0.138), half3(0.010, 0.026, 0.060), half(smoothstep(0.0, 0.8, high)));
     float2 cell = floor(position / 21);
     float2 star = (cell + 0.15 + 0.7 * float2(hash(cell), hash(cell + 17.3))) * 21;
     color += half3(step(0.55, hash(cell + 5.1)) * pow(hash(cell + 9.7), 4.0) * exp(-dot(position - star, position - star) / 0.55) * 0.85 * smoothstep(0.08, 0.4, high));
@@ -43,10 +43,10 @@ static float curtain(float2 at, float seed, float time, float level) {
     if (at.y > line) {
         float depth = at.y - line;
         float ripple = noise(float2(at.x * 5.0 + 3, depth * 60)) * 0.6 + noise(float2(at.x * 13, depth * 130)) * 0.4;
-        half3 ice = mix(half3(0.050, 0.235, 0.220), ground.rgb * 0.55h, half(smoothstep(0.0, 0.42, depth)));
+        half3 ice = mix(half3(0.030, 0.150, 0.145), ground.rgb * 0.55h, half(smoothstep(0.0, 0.42, depth)));
         color = ice * half(0.55 + 0.75 * ripple * exp(-depth * 4.0));
         color = mix(color, ground.rgb * 0.55h, half(smoothstep(0.10, 0.60, depth)));
     }
-    color += half3(0.16, 0.52, 0.44) * half(beam(at.y - line, 0.0035) * 0.55);
+    color += half3(0.10, 0.34, 0.29) * half(beam(at.y - line, 0.0035) * 0.45);
     return half4(color + half(grain(position) / 150), 1);
 }

@@ -4,5 +4,5 @@ import SwiftUI
 struct AuroraBackdrop: View {
     @Environment(\.colors) private var colors
 
-    var body: some View { Rectangle().fill(ShaderLibrary.bundle(.module).polarNight(.boundingRect, .float(0.60), .color(colors.ground))) }
+    var body: some View { Rectangle().fill(ShaderLibrary.bundle(.module).polarNight(.boundingRect, .float(0.665), .color(colors.ground))) }
 }
