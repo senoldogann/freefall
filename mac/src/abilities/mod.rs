@@ -29,7 +29,7 @@ pub use apps::Which;
 use crate::ax::AxError;
 use crate::core::action::{self, Action};
 use crate::core::catalog::Catalog;
-use crate::core::command::Command;
+use crate::core::command::{Command, Place};
 use crate::core::fact::Name;
 use crate::core::guard::Risk;
 use crate::core::habit::{self, Habit};
@@ -92,6 +92,14 @@ pub enum Work {
 }
 
 impl Work {
+    /// What iOS lays over the app for it, which is read in another way than an app.
+    pub fn panel(&self) -> Option<Place> {
+        match self {
+            Self::Tell(Command::Show(place @ (Place::Controls | Place::Notifications))) => Some(*place),
+            _ => None,
+        }
+    }
+
     /// Something else is on the screen afterwards, or may be if nothing came of it.
     pub fn moves_the_screen(&self) -> bool {
         matches!(self, Self::Tell(Command::Show(_)) | Self::Close(_) | Self::Icons(_) | Self::Page(_) | Self::Switch(..) | Self::Notifications(..))

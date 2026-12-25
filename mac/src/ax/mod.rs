@@ -168,6 +168,21 @@ pub async fn at(translator: &impl Translator, (x, y): (f64, f64)) -> Result<Opti
     }
 }
 
+/// What can be seen of something that is in no list, such as Control Center: whoever is at the points of a grid, each of them once and
+/// from the top to the bottom.
+pub async fn scan(translator: &impl Translator, frame: Rect, columns: u32, rows: u32) -> Result<Vec<Element>, AxError> {
+    let middle = |index: u32, count: u32, size: f64| (f64::from(index) + 0.5) * size / f64::from(count);
+    let points = (0..rows).flat_map(|row| (0..columns).map(move |column| (frame.x + middle(column, columns, frame.width), frame.y + middle(row, rows, frame.height))));
+    let hits: Vec<Result<Option<ObjectRef>, AxError>> = futures_util::stream::iter(points.map(|point| at(translator, point))).buffered(MOST_AT_ONCE / 2).collect().await;
+    let mut known = HashSet::new();
+    let mut objects = Vec::new();
+    for hit in hits {
+        objects.extend(hit?.filter(|object| known.insert((object.pid, object.id))));
+    }
+    let looks: Vec<Result<Element, AxError>> = futures_util::stream::iter(objects.into_iter().map(|object| look_at(translator, object))).buffered(MOST_AT_ONCE / 2).collect().await;
+    looks.into_iter().filter(|look| !matches!(look, Err(AxError::Refused { .. }))).collect()
+}
+
 /// The app running as `pid`, in front or not.
 pub async fn app_by_process(translator: &impl Translator, pid: i64) -> Result<ObjectRef, AxError> {
     let request = Request { params: vec![("pid", Param::Int(pid))], ..plain(kind::APP_BY_PROCESS, None) };

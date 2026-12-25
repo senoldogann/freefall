@@ -10,6 +10,7 @@ use super::{Ability, Deed, Saying, Trouble, Work};
 use crate::ax::{self, Act, AxError};
 use crate::core::action::all_quoted;
 use crate::core::catalog::Catalog;
+use crate::core::command::{self, Command};
 use crate::core::guard::{Risk, SETTINGS};
 use crate::core::screen::{self, Item, Role, has_reached};
 use crate::ports::Device;
@@ -18,7 +19,7 @@ pub const SWITCH: Ability = Ability {
     verb: "switch",
     manual: &[(
         "switch \"Düşük Güç Modu\" on",
-        "turn a setting, also off, and come back; it knows Wi-Fi, Bluetooth, Uçak Modu, Hücresel Veri, Kişisel Erişim Noktası, Düşük Güç Modu, Konum Servisleri, Sessiz Mod, True Tone, Night Shift, Otomatik Parlaklık, Hep Açık Ekran, Kalın Metin",
+        "turn a setting, also off, and come back; it knows Wi-Fi, Bluetooth, Uçak Modu, Hücresel Veri, Kişisel Erişim Noktası, Düşük Güç Modu, Konum Servisleri, Sessiz Mod, True Tone, Night Shift, Otomatik Parlaklık, Hep Açık Ekran, Kalın Metin, El Feneri, Yönü Kilitle",
     )],
     read: |rest| {
         let (name, is_on) = name_and_state(rest)?;
@@ -31,6 +32,10 @@ pub const SWITCH: Ability = Ability {
     sayings: &[
         Saying { said: &["* aç", "*'i aç", "* etkinleştir", "*'i etkinleştir", "*'i çalıştır", "*'e geç", "*'e al", "Telefonu *'e al"], lines: &["switch \"*1\" on"] },
         Saying { said: &["* kapat", "*'i kapat", "* devre dışı bırak", "*'i devre dışı bırak", "*'i etkisizleştir", "*'den çık", "Telefonu *'den çıkar"], lines: &["switch \"*1\" off"] },
+        Saying { said: &["Feneri yak", "El fenerini yak", "Fener yak"], lines: &["switch \"El Feneri\" on"] },
+        Saying { said: &["Feneri söndür", "El fenerini söndür"], lines: &["switch \"El Feneri\" off"] },
+        Saying { said: &["Ekranı döndürmeyi kilitle", "Ekranın dönmesini kapat", "Ekran dönmesin"], lines: &["switch \"Yönü Kilitle\" on"] },
+        Saying { said: &["Ekranın dönmesini aç", "Ekran dönsün"], lines: &["switch \"Yönü Kilitle\" off"] },
         Saying { said: &["Telefonu sessize al", "Sessize al"], lines: &["switch \"Sessiz Mod\" on"] },
         Saying { said: &["Telefonu sessizden çıkar", "Sessizden çıkar", "Sessizden çık"], lines: &["switch \"Sessiz Mod\" off"] },
     ],
@@ -53,16 +58,26 @@ pub const NOTIFICATIONS: Ability = Ability {
 };
 
 pub struct Switch {
-    pub names: &'static [&'static str],
-    /// What stands next to it on its page.
-    pub label: &'static str,
-    pub link: &'static str,
+    names: &'static [&'static str],
+    place: Place,
     /// Turned this way it may cut the phone off from this Mac.
-    pub cuts: Option<bool>,
+    cuts: Option<bool>,
+}
+
+/// Where a switch is to be found.
+enum Place {
+    /// On the page behind a link, next to this label.
+    Page { label: &'static str, link: &'static str },
+    /// In Control Center, under the name that iOS uses for it itself.
+    Controls { identifier: &'static str },
 }
 
 const fn switch_at(names: &'static [&'static str], label: &'static str, link: &'static str) -> Switch {
-    Switch { names, label, link, cuts: None }
+    Switch { names, place: Place::Page { label, link }, cuts: None }
+}
+
+const fn control(names: &'static [&'static str], identifier: &'static str) -> Switch {
+    Switch { names, place: Place::Controls { identifier }, cuts: None }
 }
 
 /// Where the links and names come from is written on the pages of the settings.
@@ -87,6 +102,8 @@ const SWITCHES: &[Switch] = &[
     switch_at(&["Hareketi Azalt"], "Hareketi Azalt", "prefs:root=ACCESSIBILITY&path=MOTION_TITLE#REDUCE_MOTION"),
     switch_at(&["AssistiveTouch"], "AssistiveTouch", "prefs:root=ACCESSIBILITY&path=TOUCH_REACHABILITY_TITLE/AIR_TOUCH_TITLE"),
     switch_at(&["Klavye Sesi", "Klavye Sesleri", "Tuş Sesleri", "Tuş Sesi"], "Ses", "settings-navigation://com.apple.Settings.Sounds/KEYBOARD_FEEDBACK"),
+    control(&["El Feneri", "Fener", "El Feneri Işığı", "Flaş Işığı"], "flashlight"),
+    control(&["Yönü Kilitle", "Yön Kilidi", "Ekran Döndürme Kilidi", "Döndürme Kilidi", "Dönme Kilidi", "Ekran Yönü Kilidi", "Dikey Kilit"], "orientation-lock"),
     switch_at(&["Klavye Titreşimi", "Tuş Titreşimi"], "Dokunuş", "settings-navigation://com.apple.Settings.Sounds/KEYBOARD_FEEDBACK"),
 ];
 
@@ -118,7 +135,10 @@ pub async fn turn<D: Device>(name: &str, is_on: bool, phone: &mut D) -> Result<(
     let Some(switch) = switch(name) else {
         return Err(Trouble::Refused(format!("no switch is known by the name {name}; go to its page and use set")));
     };
-    bring_to(switch.link, switch.label, is_on, phone).await
+    match switch.place {
+        Place::Page { label, link } => bring_to(link, label, is_on, phone).await,
+        Place::Controls { identifier } => flip(identifier, is_on, phone).await,
+    }
 }
 
 pub async fn let_notify<D: Device>(app: &str, is_on: bool, phone: &mut D, catalog: &Catalog) -> Result<(), Trouble> {
@@ -144,6 +164,41 @@ async fn bring_to<D: Device>(link: &str, label: &str, is_on: bool, phone: &mut D
         }
     }
     phone.open(&before, None).await?;
+    Ok(())
+}
+
+/// Turns a switch in Control Center, which lies over the app where the owner is and leaves him there.
+async fn flip<D: Device>(identifier: &str, is_on: bool, phone: &mut D) -> Result<(), Trouble> {
+    let root = ax::front_app(phone.eyes()).await?;
+    let frame = ax::look_at(phone.eyes(), root).await?.frame;
+    phone.perform(&Command::Show(command::Place::Controls)).await?;
+    let start = Instant::now();
+    let control = loop {
+        let controls = ax::scan(phone.eyes(), frame, 4, 11).await?;
+        if let Some(control) = controls.into_iter().find(|control| control.identifier == identifier) {
+            break control;
+        }
+        if start.elapsed() > TIME_TO_APPEAR {
+            return Err(Trouble::Refused("Control Center shows no such switch; look".into()));
+        }
+        tokio::time::sleep(BETWEEN_LOOKS).await;
+    };
+    if control.value.is_empty() {
+        return Err(Trouble::Refused("Control Center does not say whether it is on; look".into()));
+    }
+    // of a torch that is on it says how bright it is, "Soluk", so whatever is not off is on
+    let is_so = |value: &str| !["0", "Kapalı", "Off"].iter().any(|off| has_reached(value, off));
+    if is_so(&control.value) != is_on {
+        ax::act(phone.eyes(), control.object, Act::Press).await?;
+        let start = Instant::now();
+        while is_so(&ax::look_at(phone.eyes(), control.object).await?.value) != is_on {
+            if start.elapsed() > TIME_TO_TURN {
+                return Err(Trouble::Refused("it was pressed in Control Center and still shows what it did before".into()));
+            }
+            tokio::time::sleep(BETWEEN_LOOKS).await;
+        }
+    }
+    phone.perform(&Command::Show(command::Place::Home)).await?;
     Ok(())
 }
 

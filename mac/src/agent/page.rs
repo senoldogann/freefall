@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use tokio::time::Instant;
 
-use super::{ARRIVAL, Agent, AgentError, Moving, Next, Outcome, PATIENCE, QUIET, Stop, read, refuse};
+use super::{ARRIVAL, Agent, AgentError, Moving, Next, Outcome, PATIENCE, QUIET, Stop, read, read_panel, refuse};
 use crate::ax::{self, AxError};
 use crate::core::action::Direction;
 use crate::core::guard;
@@ -40,7 +40,19 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
     pub(super) async fn glance(&mut self) -> Result<Screen, AgentError> {
         let (start, mut has_reopened) = (Instant::now(), false);
         loop {
-            match read(self.phone, self.task.words, &self.now).await {
+            let screen = match self.panel {
+                Some(panel) => match read_panel(self.phone, self.task.words, panel).await {
+                    // it has not come yet, or has gone by itself
+                    Ok(None) if start.elapsed() < PATIENCE => continue,
+                    Ok(None) => {
+                        self.panel = None;
+                        continue;
+                    }
+                    panel => panel.map(Option::unwrap_or_default),
+                },
+                None => read(self.phone, self.task.words, &self.now).await,
+            };
+            match screen {
                 Ok(screen) => return Ok(screen),
                 // an app that is just starting has nothing to show yet
                 Err(AxError::Refused { .. }) if start.elapsed() < ARRIVAL => tokio::time::sleep(Duration::from_millis(30)).await,

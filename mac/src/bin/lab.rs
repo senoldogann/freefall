@@ -4,6 +4,9 @@
 use std::time::{Duration, Instant};
 
 use freefall::ax::{self, Act, Element, ObjectRef};
+use freefall::core::command::{Command, Place};
+use freefall::core::layout::Layout;
+use freefall::core::screen::Screen;
 use freefall::phone::{Phone, Spot};
 
 type Outcome<T> = Result<T, Box<dyn std::error::Error>>;
@@ -54,7 +57,7 @@ async fn main() -> Outcome<()> {
     let arguments: Vec<String> = std::env::args().skip(1).collect();
     let (udid, steps) = arguments.split_first().ok_or("usage: lab <UDID> step...")?;
     let start = Instant::now();
-    let mut phone = Phone::connect(&mut freefall::way::Way::new(udid, None)).await?;
+    let mut phone = Phone::connect(&mut freefall::way::Way::new(udid, freefall::store::anywhere(udid)?)).await?;
     println!("connected in {:.0} ms", ms(start));
     let mut opened = Vec::new();
     for step in steps {
@@ -63,6 +66,19 @@ async fn main() -> Outcome<()> {
         println!("{step}: {}", result.unwrap_or_else(|error| format!("FAILED {error}")));
     }
     Ok(())
+}
+
+/// What iOS calls an element, without the names of apps in it.
+fn masked(identifier: &str) -> String {
+    identifier.split(':').map(|part| if part.contains('.') { "<app>" } else if part.len() > 30 { "<long>" } else { part }).collect::<Vec<_>>().join(":")
+}
+
+/// What an element is, without any text of it.
+fn built(element: &Element) -> String {
+    let Element { kind, traits, frame, .. } = element;
+    // the icons of the home screen are called like their apps
+    let identifier = if *kind == 44 { "<icon>".to_owned() } else { masked(&element.identifier) };
+    format!("kind {kind} traits {traits:x} id {identifier:?} label of {} at {:.0},{:.0} {:.0}x{:.0}, {} children", element.label.chars().count(), frame.x, frame.y, frame.width, frame.height, element.children.len())
 }
 
 async fn run(phone: &mut Phone, what: &str, rest: &str, opened: &mut Vec<i64>) -> Outcome<String> {
@@ -127,7 +143,7 @@ async fn run(phone: &mut Phone, what: &str, rest: &str, opened: &mut Vec<i64>) -
         }
         // only the headings of the page and how much is on it
         "title" => {
-            let screen = freefall::agent::read(phone, "", &freefall::core::screen::Screen::default()).await?;
+            let screen = freefall::agent::read(phone, "", &Screen::default()).await?;
             let titles: Vec<&str> = screen.items.iter().filter(|item| item.role.name() == "title").map(|item| item.label.as_str()).take(2).collect();
             format!("{titles:?}, {} items", screen.items.len())
         }
@@ -178,7 +194,7 @@ async fn run(phone: &mut Phone, what: &str, rest: &str, opened: &mut Vec<i64>) -
         }
         "locked" => format!("{} in {:.0} ms", phone.is_locked().await?, ms(start)),
         // the page as the model reads it
-        "show" => freefall::core::screen::render(&freefall::agent::read(phone, "", &freefall::core::screen::Screen::default()).await?),
+        "show" => freefall::core::screen::render(&freefall::agent::read(phone, "", &Screen::default()).await?),
         // the kinds on the page and how often each occurs, without any text
         "kinds" => {
             let elements = page(phone, None).await?;
@@ -235,6 +251,78 @@ async fn run(phone: &mut Phone, what: &str, rest: &str, opened: &mut Vec<i64>) -
             tokio::time::sleep(Duration::from_millis(700)).await;
             let after = page(phone, Some(pid)).await?;
             format!("read in {read:.0} ms, pressed ({did}) in {:.0} ms, page changed: {}", ms(start) - 700.0, labels(&after) != labels(&elements))
+        }
+        // panel:<home|controls|notifications|apps>: what iOS lays over whatever is open, and how much of it can be read
+        "panel" => {
+            let place = match rest { "home" => Place::Home, "controls" => Place::Controls, "notifications" => Place::Notifications, "apps" => Place::Apps, _ => return Err("which one?".into()) };
+            phone.perform(&Command::Show(place)).await?;
+            let shown = ms(start);
+            tokio::time::sleep(Duration::from_millis(700)).await;
+            let root = ax::front_app(phone.eyes()).await?;
+            let is_ios = ax::bundle_id(phone.eyes(), root).await? == "com.apple.springboard";
+            let elements = ax::walk(phone.eyes(), root).await.unwrap_or_default();
+            let rows: String = elements.iter().take(40).map(|element| format!("\n     {}", built(element))).collect();
+            format!("asked in {shown:.0} ms, in front is {}, {} elements{rows}", if is_ios { "iOS itself" } else { "an app" }, elements.len())
+        }
+        // scan:<columns>,<rows>,<from y>,<to y>: the controls in Control Center, with their names
+        "scan" => {
+            let n: Vec<f64> = rest.split(',').map(str::parse).collect::<Result<_, _>>()?;
+            let &[columns, rows, from, to] = n.as_slice() else { return Err("scan:columns,rows,from,to".into()) };
+            let elements = ax::scan(phone.eyes(), ax::Rect { x: 40.0, y: from, width: 360.0, height: to - from }, columns as u32, rows as u32).await?;
+            let took = ms(start);
+            let is_control = elements.iter().any(|element| ["flashlight", "focus-module"].contains(&element.identifier.as_str()));
+            let rows: String = elements.iter().map(|e| if is_control { format!("\n     {:?} = {:?} [{}] kind {} at {:.0},{:.0} {:.0}x{:.0}", e.label, e.value, e.identifier, e.kind, e.frame.x, e.frame.y, e.frame.width, e.frame.height) } else { format!("\n     {}", built(e)) }).collect();
+            format!("{} in {took:.0} ms{rows}", elements.len())
+        }
+        // hit:<x>,<y>: what is at this place, in points
+        "hit" => {
+            let (x, y) = rest.split_once(',').ok_or("hit:x,y")?;
+            match ax::at(phone.eyes(), (x.parse()?, y.parse()?)).await? {
+                Some(object) => format!("{} in {:.0} ms", built(&ax::look_at(phone.eyes(), object).await?), ms(start)),
+                None => "nothing".into(),
+            }
+        }
+        // blur:<file>: how the screen is laid out, too small for anybody to read anything on it
+        "blur" => {
+            let small = image::load_from_memory(&phone.picture().await?)?.resize_exact(44, 96, image::imageops::FilterType::Triangle);
+            small.resize_exact(264, 576, image::imageops::FilterType::Nearest).save(rest)?;
+            format!("in {:.0} ms", ms(start))
+        }
+        // how the home screen is told, and whether it would come back the same. Nothing is changed
+        "icons" => {
+            let (told, installed) = phone.home_screen().await?;
+            let layout = Layout::read(&told).ok_or("nobody can read this")?;
+            let library: Vec<&str> = layout.library(&installed).iter().map(|app| app.id.as_str()).collect();
+            // it is taken in another form than it is told
+            let written = layout.written(&library);
+            let part = |name: &str| written.as_dictionary().and_then(|fields| fields.get(name)).cloned().unwrap_or_else(|| plist::Value::Array(Vec::new()));
+            let lists: Vec<plist::Value> = std::iter::once(part("buttonBar")).chain(part("iconLists").as_array().cloned().unwrap_or_default()).collect();
+            let again = Layout::read(&plist::Value::Array(lists));
+            let text = layout.described(&installed);
+            format!("in {:.0} ms: {} lines, {} letters, {} apps on it, {} only in the library, the same again: {}", ms(start), text.lines().count(), text.len(), layout.ids().len(), library.len(), again.is_some_and(|again| again.holds_the_same(&layout)))
+        }
+        // titles:<file>: opens the links of Ayarlar in a file, a name, a tab and a link on each line, and tells the heading of each
+        "titles" => {
+            for line in std::fs::read_to_string(rest)?.lines() {
+                let Some((name, link)) = line.split_once('\t') else { continue };
+                let start = Instant::now();
+                phone.open("com.apple.Preferences", Some(link)).await?;
+                let (mut last, mut times) = (String::new(), 0);
+                while ms(start) < 2600.0 && times < 2 {
+                    tokio::time::sleep(Duration::from_millis(90)).await;
+                    let nothing = Screen::default();
+                    let reading = freefall::agent::read(phone, "", &nothing);
+                    let Ok(Ok(screen)) = tokio::time::timeout(Duration::from_millis(1500), reading).await else {
+                        phone.reopen_eyes().await?;
+                        continue;
+                    };
+                    let title = screen.items.iter().find(|item| item.role.name() == "title").map(|item| item.label.clone()).unwrap_or_default();
+                    times = if title == last && ms(start) > 700.0 { times + 1 } else { 0 };
+                    last = title;
+                }
+                println!("   {name}: {last} [{:.0} ms]", ms(start));
+            }
+            "done".into()
         }
         other => return Err(format!("unknown step {other}").into()),
     })

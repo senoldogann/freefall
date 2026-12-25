@@ -23,7 +23,7 @@ fn installed() -> Catalog {
     Catalog::new(vec![app(CHATS, "WhatsApp"), app("com.spotify.client", "Spotify"), app(NOTES, "Notes"), app("com.apple.mobiletimer", "Clock"), app("com.apple.mobilephone", "Phone"), app("com.apple.Music", "Music"), app(MAPS, "Maps"), app("com.apple.mobileslideshow", "Photos"), app("com.apple.camera", "Camera"), app("com.apple.AppStore", "App Store"), app("com.apple.Health", "Health"), app("com.apple.Fitness", "Fitness")])
 }
 
-const ASKED: [(&str, &[&str]); 131] = [
+const ASKED: [(&str, &[&str]); 141] = [
     ("Telefondaki uygulamaları kapat", &["close all"]),
     ("telefondaki tüm uygulamaları kapat", &["close all"]),
     ("Açık olan bütün uygulamaları kapatır mısın", &["close all"]),
@@ -143,6 +143,16 @@ const ASKED: [(&str, &[&str]); 131] = [
     ("Yeni not aç", &["page \"Yeni not\""]),
     ("Rehberi aç", &["page \"Rehber\""]),
     ("Silinen fotoğrafları göster", &["page \"Silinen fotoğraflar\""]),
+    ("Feneri aç", &["switch \"Fener\" on"]),
+    ("El fenerini açar mısın", &["switch \"El feneri\" on"]),
+    ("Feneri yak", &["switch \"El Feneri\" on"]),
+    ("Fenerimi kapat", &["switch \"Fenerim\" off"]),
+    ("Yön kilidini aç", &["switch \"Yön kilidi\" on"]),
+    ("Ekran döndürme kilidini kapat", &["switch \"Ekran döndürme kilidi\" off"]),
+    ("Ekran dönmesin", &["switch \"Yönü Kilitle\" on"]),
+    ("Ana ekrana dön", &["show home", "done \"Ana ekrandasın.\""]),
+    ("Ana ekrana döner misin", &["show home", "done \"Ana ekrandasın.\""]),
+    ("Telefonun ana ekranını aç", &["show home", "done \"Ana ekrandasın.\""]),
     ("Yazıları büyüt", &["text bigger"]),
     ("Telefondaki yazıları biraz büyütür müsün", &["text bigger"]),
     ("Yazılar çok küçük", &["text bigger"]),
@@ -309,6 +319,25 @@ async fn the_wifi_goes_off_only_if_the_owner_agrees() {
         carry_out(&world, "Wi-Fi'ı kapat", lines("Wi-Fi'ı kapat"), &mut team).await;
         assert_eq!((answering.await.expect("no panic").as_str(), world.is_on("Wi-Fi")), ("Wi-Fi: kapat", !is_given));
     }
+}
+
+/// What lies over an app is told by nobody but who asks what is at a place.
+#[tokio::test(start_paused = true)]
+async fn control_center_is_used_over_the_app_he_is_in() {
+    let world = World::new();
+    world.open(&[MAPS]);
+    assert_eq!(done(&world, "Feneri aç").await, (told("El Feneri açık."), 0));
+    assert_eq!((world.is_on("El Feneri"), world.apps().0.as_str()), (true, MAPS));
+    assert_eq!(done(&world, "Feneri kapatır mısın").await.0, told("El Feneri kapalı."));
+    assert!(!world.is_on("El Feneri"));
+    // the model sees the panel and not the app below it, and is back there afterwards
+    let mut team = Team::new(&["show notifications", "look"], &["asked"]);
+    team.claude.then(&["answer \"Ali yemeğin hazır olduğunu yazmış.\""]);
+    let report = carry_out(&world, "Bildirimlerimi oku", Vec::new(), &mut team).await;
+    assert!(team.claude.asked[1].contains("app \"Bildirimler\"") && team.claude.asked[1].contains("Ali, Yemek hazır") && !team.claude.asked[1].contains("yer:"), "{}", team.claude.asked[1]);
+    assert_eq!(report.outcome, Outcome::Answer("Ali yemeğin hazır olduğunu yazmış.".into()));
+    let mut team = Team::new(&["show controls", "back", "done \"Kapattım.\""], &["asked"]);
+    assert_eq!((carry_out(&world, "Bakıp kapat", Vec::new(), &mut team).await.outcome, world.apps().0.as_str()), (told("Kapattım."), MAPS));
 }
 
 /// Where a switch does not turn by itself, whoever thinks sees the page as it is then.

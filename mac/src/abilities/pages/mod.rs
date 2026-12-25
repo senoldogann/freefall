@@ -52,7 +52,7 @@ pub const PAGE: Ability = Ability {
         _ => None,
     },
     sayings: &[
-        Saying { said: &["* aç", "*'i aç", "* göster", "*'i göster", "*'e git", "*'e gir", "*'e bak", "Ayarlar'da *'i aç", "Ayarlar'dan *'i aç", "Ayarlarda * aç", "Ayarlardan * aç", "Ayarlarda *'i göster"], lines: &["page \"*1\""] },
+        Saying { said: &["* aç", "*'i aç", "* göster", "*'i göster", "*'e git", "*'e gir", "*'e bak", "Ayarlarda * aç", "Ayarlardan * aç", "Ayarlar'da *'i aç", "Ayarlar'dan *'i aç", "Ayarlarda *'i göster"], lines: &["page \"*1\""] },
         // "son" points at something, so a star does not stand for it
         Saying { said: &["Son fotoğrafı aç", "Son fotoğrafı göster", "Son çektiğim fotoğrafı aç", "Son çektiğim fotoğrafı göster", "En son fotoğrafı göster"], lines: &["page \"Son Fotoğraf\""] },
         Saying { said: &["Son aramaları aç", "Son aramaları göster", "Son aramalarımı göster", "Son aramalarıma bak", "Son arananları göster"], lines: &["page \"Son Aramalar\""] },
@@ -78,8 +78,7 @@ pub(super) fn parts(name: &str) -> (Vec<String>, bool) {
 /// Sağlığı". What is his he may call so: "pil sağlığım".
 pub(super) fn is_meant(name: &str, said: &str) -> bool {
     let ((name, needs_word), (said, has_word)) = (parts(name), parts(said));
-    let is_mine = |said: &[String]| matches!((said.split_last(), name.split_last()), (Some((his, start)), Some((last, before))) if start == before && his.strip_suffix('m') == Some(last));
-    (has_word || !needs_word) && (said == name || is_mine(&said))
+    (has_word || !needs_word) && endings::is_form_of(&said, &name, false)
 }
 
 /// The page that is called so, and the app it belongs to.

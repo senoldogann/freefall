@@ -17,10 +17,11 @@ use std::time::Duration;
 use tokio::sync::{mpsc, oneshot, watch};
 use tokio::time::Instant;
 
-use crate::ax::{self, AxError};
+use crate::ax::{self, AxError, Element};
 use crate::brain::BrainError;
 use crate::core::action::{self, Action, Aim, Unreadable};
 use crate::core::catalog::Catalog;
+use crate::core::command::Place;
 use crate::core::conceal;
 use crate::consent::Consent;
 use crate::core::guard::{self, Limits, Record, Risk};
@@ -241,6 +242,8 @@ pub struct Agent<'a, D, M> {
     record: Record,
     /// The latest reading of the screen.
     now: Screen,
+    /// What iOS has laid over the app since then, and nobody has left yet.
+    panel: Option<Place>,
     /// The screen changed since the model saw it or since its result was checked.
     is_unseen: bool,
     /// The last step still shows its effect. Whoever needs all of the page has to let it come to rest; whoever needs
@@ -294,6 +297,30 @@ pub async fn read(phone: &impl Device, owner: &str, last: &Screen) -> Result<Scr
     Ok(Screen { bundle_id, has_secret, ..screen::encode(&name, &elements) })
 }
 
+/// How many places are asked about in Control Center, which has four columns, and in a list.
+const CONTROLS: (u32, u32) = (4, 11);
+const LIST: (u32, u32) = (2, 18);
+
+/// Reads what iOS has laid over an app. It stands in no list; only who asks what is at a place finds it. `None` if nothing lies there.
+/// Over the home screen it is a part of that page.
+async fn read_panel(phone: &impl Device, owner: &str, panel: Place) -> Result<Option<Screen>, AxError> {
+    let root = ax::front_app(phone.eyes()).await?;
+    let (below, app) = tokio::join!(ax::look_at(phone.eyes(), root), ax::bundle_id(phone.eyes(), root));
+    let below = below?;
+    if app? == HOME_SCREEN {
+        return read(phone, owner, &Screen::default()).await.map(Some);
+    }
+    let (name, (columns, rows)) = if panel == Place::Controls { ("Denetim Merkezi", CONTROLS) } else { ("Bildirimler", LIST) };
+    let elements = ax::scan(phone.eyes(), below.frame, columns, rows).await?;
+    let is_of_ios = |element: &&Element| element.object.pid != root.pid;
+    if !elements.iter().any(|element| is_of_ios(&element)) {
+        return Ok(None);
+    }
+    let elements = std::iter::once(below).chain(elements.iter().filter(is_of_ios).cloned()).collect();
+    let (elements, has_secret) = phone.conceal(elements, conceal::asks_for_code(owner));
+    Ok(Some(Screen { bundle_id: HOME_SCREEN.into(), has_secret, ..screen::encode(name, &elements) }))
+}
+
 /// What the model is told first.
 pub fn first_message(request: &str, is_following: bool, catalog: &Catalog, plans: &Plans, facts: &[String], screen: &Screen) -> String {
     let (shown, now) = (screen::render(screen), now().strftime("%A %Y-%m-%d %H:%M").to_string());
@@ -331,7 +358,7 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
 
     fn new(phone: &'a mut D, catalog: &'a Catalog, task: Task<'a, M>, now: Screen, notify: &'a (dyn Fn(Event) + Sync)) -> Self {
         Self {
-            phone, catalog, task, record: Record::default(), now, is_unseen: false, moving: None, left_writing: None, has_changed_something: false, is_just_opened: false, unmoved: None, switched: Vec::new(), has_gap: false, written: Vec::new(),
+            phone, catalog, task, record: Record::default(), now, panel: None, is_unseen: false, moving: None, left_writing: None, has_changed_something: false, is_just_opened: false, unmoved: None, switched: Vec::new(), has_gap: false, written: Vec::new(),
             trail: Vec::new(), way: Vec::new(), was_harmless: false, denials: 0, calls: MOST_CALLS, parts: Vec::new(), misfits: 0, told: Vec::new(), notify,
         }
     }
@@ -527,6 +554,7 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
                 }
             }
             Action::Home => {
+                self.panel = None;
                 let process = self.phone.open(HOME_SCREEN, None).await?;
                 self.arrive(process).await;
                 self.stir(QUIET).await?;

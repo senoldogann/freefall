@@ -9,6 +9,7 @@ use idevice::{IdeviceError, RsdService};
 use super::keys::open_clipboard;
 use super::{Phone, PhoneError, from, key};
 use crate::core::command::{Button, Command, Look, Place, TextSize};
+use crate::core::screen::HOME_SCREEN;
 
 /// A button by its page and its number in the tables for keyboards and remote controls.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -55,10 +56,11 @@ impl Phone {
     async fn obey(&mut self, command: &Command) -> Result<(), PhoneError> {
         match command {
             Command::Press(presses) => self.press_buttons(&presses.iter().map(|(button, times)| (usage(*button), *times)).collect::<Vec<_>>()).await,
+            Command::Show(Place::Home) => self.open(HOME_SCREEN, None).await.map(drop),
             Command::Show(Place::Apps) => self.pull_up().await,
             // from the right corner comes Control Center, from anywhere else the notifications
-            Command::Show(Place::Controls) => self.pull_down(0.92).await,
-            Command::Show(Place::Notifications) => self.pull_down(0.25).await,
+            Command::Show(Place::Controls) => self.pull_down(0.85, 0.35).await,
+            Command::Show(Place::Notifications) => self.pull_down(0.25, 0.5).await,
             Command::Lock => self.lock().await,
             Command::Screenshot => self.press_keys(&[&[key::COMMAND, key::SHIFT, key::THREE]]).await,
             Command::Look(look, is_on) => self.set_look(*look, *is_on).await,
@@ -86,36 +88,33 @@ impl Phone {
     }
 
     /// Brings down what hangs over the upper edge. Only a finger that is said to come from there can do that: one that is
-    /// just seen at the edge belongs to the app (github.com/danielpaulus/go-ios).
-    async fn pull_down(&mut self, x: f64) -> Result<(), PhoneError> {
-        let failed = from("touch service");
-        let mut finger = IndigoHidClient::connect_rsd(&mut self.route.tunnel, &mut self.route.services).await.map_err(&failed)?;
-        for move_ in 0..=MOVES {
-            let phase = if move_ == 0 { DigitizerEventType::Start } else { DigitizerEventType::Position };
-            finger.send_digitizer((x, 0.6 * f64::from(move_) / f64::from(MOVES)), None, phase, DigitizerEdge::Top, DigitizerTarget::MainScreen).await.map_err(&failed)?;
-            tokio::time::sleep(MOVE).await;
-        }
-        finger.send_digitizer((x, 0.6), None, DigitizerEventType::End, DigitizerEdge::Top, DigitizerTarget::MainScreen).await.map_err(&failed)?;
-        close_later(finger);
-        Ok(())
+    /// just seen at the edge belongs to the app (github.com/danielpaulus/go-ios). It has to stay at the end, too, or nothing opens
+    /// (2026-12-25, iOS 27.2).
+    async fn pull_down(&mut self, x: f64, down_to: f64) -> Result<(), PhoneError> {
+        self.pull(DigitizerEdge::Top, x, 0.0005, down_to, STAY / 2).await
     }
 
     /// Opens the app switcher as a finger does.
     async fn pull_up(&mut self) -> Result<(), PhoneError> {
+        self.pull(DigitizerEdge::Bottom, 0.5, 0.999, HALF_WAY, STAY).await
+    }
+
+    /// A finger that comes from an edge, goes to a place and stays there for a while.
+    async fn pull(&mut self, edge: DigitizerEdge, x: f64, start: f64, end: f64, stay: Duration) -> Result<(), PhoneError> {
         let failed = from("touch service");
         let mut finger = IndigoHidClient::connect_rsd(&mut self.route.tunnel, &mut self.route.services).await.map_err(&failed)?;
-        let mut send = async |y: f64, phase: DigitizerEventType| finger.send_digitizer((0.5, y), None, phase, DigitizerEdge::Bottom, DigitizerTarget::MainScreen).await.map_err(&failed);
+        let mut send = async |y: f64, phase: DigitizerEventType| finger.send_digitizer((x, y), None, phase, edge, DigitizerTarget::MainScreen).await.map_err(&failed);
         for move_ in 0..=MOVES {
-            let y = 0.999 - (0.999 - HALF_WAY) * f64::from(move_) / f64::from(MOVES);
+            let y = start + (end - start) * f64::from(move_) / f64::from(MOVES);
             send(y, if move_ == 0 { DigitizerEventType::Start } else { DigitizerEventType::Position }).await?;
             tokio::time::sleep(MOVE).await;
         }
         let since = tokio::time::Instant::now();
-        while since.elapsed() < STAY {
-            send(HALF_WAY, DigitizerEventType::Position).await?;
+        while since.elapsed() < stay {
+            send(end, DigitizerEventType::Position).await?;
             tokio::time::sleep(MOVE * 2).await;
         }
-        send(HALF_WAY, DigitizerEventType::End).await?;
+        send(end, DigitizerEventType::End).await?;
         close_later(finger);
         Ok(())
     }

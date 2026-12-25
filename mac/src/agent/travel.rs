@@ -8,7 +8,7 @@ use super::{Agent, Moving, QUIET, QUIET_SCROLL, Stop, refuse};
 use crate::ax::Act;
 use crate::core::action::{Aim, Direction};
 use crate::core::ledger::State;
-use crate::core::screen::{self, Item, Role, Screen};
+use crate::core::screen::{self, HOME_SCREEN, Item, Role, Screen};
 use crate::core::{guard, links};
 use crate::phone::Spot;
 use crate::ports::{Device, Mind};
@@ -36,6 +36,7 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
             }
         }
         self.remember(risk);
+        self.panel = None;
         let process = self.phone.open(&bundle_id, link).await?;
         self.settle(risk, State::Pressed)?;
         self.arrive(process).await;
@@ -125,6 +126,11 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
     pub(super) async fn back(&mut self) -> Result<bool, Stop> {
         if self.moving.is_some() {
             self.rest().await?;
+        }
+        if self.panel.take().is_some() {
+            // the way home ends below the panel, in the app where the owner was
+            self.phone.open(HOME_SCREEN, None).await?;
+            return Ok(self.stir(QUIET).await?);
         }
         // a sheet has no way back, but something to close it with
         if let Some(button) = self.now.back.or_else(|| screen::closing(&self.now)) {
