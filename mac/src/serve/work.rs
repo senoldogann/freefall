@@ -11,6 +11,7 @@ use crate::agent::{Agent, AgentError, Errand, Event, Outcome, Proof, Report, Tas
 use crate::brain::{self, BrainError};
 use crate::companion::{Companion, FromApp, ToApp};
 use crate::consent::Consent;
+use crate::core::action;
 use crate::core::catalog::Catalog;
 use crate::core::guard::Limits;
 use crate::core::habit;
@@ -148,7 +149,9 @@ impl Service {
             }
             Event::Step { line, ms, problem } if is_traced => info!(line, ms = ms.round(), problem, "step"),
             Event::Thought { ms } => info!(ms = ms.round(), "thought"),
-            Event::Step { .. } | Event::Shown { .. } => {}
+            // where the time goes may be read there, but not what was done
+            Event::Step { line, ms, problem } => info!(kind = action::kind(&line), ms = ms.round(), fits = problem.is_none(), "step"),
+            Event::Shown { screen } => info!(lines = screen.lines().count(), "page"),
         };
         let tell = |app: &Companion, message: ToApp| if wish.is_watched { app.send_about(wish.id, message) } else { app.send(message) };
         if wish.is_watched && wish.share.is_none() {
