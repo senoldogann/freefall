@@ -64,12 +64,6 @@ private struct HudWindow: View {
     @AnimatableIgnored let colors: Colors
     @AnimatableIgnored let lettering: Lettering
 
-    init(metres: Double, colors: Colors, lettering: Lettering) {
-        self.metres = metres
-        self.colors = colors
-        self.lettering = lettering
-    }
-
     private static let digits = Cut(.cockpit, .headline, .semibold)
 
     var body: some View {
@@ -89,38 +83,12 @@ private struct HudWindow: View {
             context.clip(to: Path(box.insetBy(dx: 0, dy: 2)))
             for drum in HudDrum.all(showing: metres) {
                 // both sizes stand on one line
-                let size = drum.isLarge ? 19.0 : 15, rise = drum.isLarge ? -1.4 : 0, line = 21.0
-                for (digit, shift) in [(drum.digit, drum.turned), ((drum.digit + 1) % 10, drum.turned - 1)] where !(drum.isBlank && digit == 0) {
+                let size = drum.isLarge ? 19.0 : 15, rise = drum.isLarge ? -1.4 : 0
+                for (digit, shift) in drum.seen {
                     let text = Text(verbatim: "\(digit)").font(lettering.font(Self.digits, points: size)).foregroundStyle(colors.ink)
-                    context.draw(text, at: CGPoint(x: box.maxX - 3 - drum.place, y: y + rise + shift * line), anchor: .center)
+                    context.draw(text, at: CGPoint(x: box.maxX - 3 - drum.place, y: y + rise + shift * 21), anchor: .center)
                 }
             }
         }
-    }
-}
-
-/// One digit of a counter, and how far it has turned to the next one.
-struct HudDrum: Equatable {
-    let digit: Int
-    /// 0 shows the digit, 1 the next one.
-    let turned: Double
-    /// From the right edge of the window to the middle of the digit.
-    let place: Double
-    /// The thousands are larger, as in a real one.
-    let isLarge: Bool
-    /// A zero that no digit stands in front of is left out.
-    let isBlank: Bool
-
-    /// As in every mechanical counter a digit turns only while the one behind it goes from 9 to 0.
-    static func all(showing metres: Double) -> [HudDrum] {
-        let value = max(metres, 0) / 10, tens = value.rounded(.down), rest = value - tens
-        let (ten, hundred, thousand) = (Int(tens) % 10, Int(tens) / 10 % 10, Int(tens) / 100)
-        let turnsHundred = ten == 9 ? rest : 0, turnsThousand = hundred == 9 ? turnsHundred : 0
-        return [
-            HudDrum(digit: 0, turned: 0, place: 4.5, isLarge: false, isBlank: false),
-            HudDrum(digit: ten, turned: rest, place: 14, isLarge: false, isBlank: tens < 10),
-            HudDrum(digit: hundred, turned: turnsHundred, place: 23.5, isLarge: false, isBlank: tens < 100),
-            HudDrum(digit: thousand, turned: turnsThousand, place: 34.6, isLarge: true, isBlank: true),
-        ]
     }
 }

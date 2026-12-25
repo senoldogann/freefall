@@ -11,23 +11,23 @@ struct HudStage: View {
 
     /// How far the marker is from the upper edge. It never moves; below it there is as much world as there is room.
     static let above: CGFloat = 150
-    /// Everything is drawn for a stage 300 high. A lower one is smaller, a higher one shows more.
+    /// Everything is drawn for a stage 300 high. On a lower one it is smaller, but its lines are not thinner; a higher one shows
+    /// more.
     static func unit(_ size: CGSize) -> CGFloat { min(size.height / 300, 1) }
-
-    private static let digits = Cut(.cockpit, .footnote, .semibold)
 
     var body: some View {
         GeometryReader { area in
             let unit = Self.unit(area.size), middle = CGPoint(x: area.size.width / 2, y: Self.above * unit)
             ZStack {
-                HudWorld(pose: HudPose(flight, reach: area.size.height / unit - Self.above), time: flight.time, color: colors.signal, font: lettering.font(Self.digits, points: 12))
-                    .animation(flight.phase == .listening ? .linear(duration: 0.2) : look.motion.settle, value: flight.level)
-                    .animation(look.motion.settle, value: flight.phase)
+                HudWorld(attitude: HudAttitude(flight, reach: area.size.height / unit - Self.above), flight: flight)
+                    // a horizon that trembles with every syllable would make one sick
+                    .animation(flight.phase == .listening ? .linear(duration: 0.6) : look.motion.settle, value: flight.level)
                     .animation(look.motion.settle, value: flight.altitude)
                     .overlay { HudShadow(marker: marker, width: isInAir ? 17 : 3, unit: unit).position(middle).blendMode(.destinationOut) }
                     .compositingGroup()
                 sight(unit).position(middle)
             }
+            .animation(look.motion.settle, value: flight.phase)
             // light on glass is a little wider than its line
             .shadow(color: colors.signal.opacity(contrast == .increased ? 0 : 0.5), radius: 7)
         }
@@ -39,14 +39,14 @@ struct HudStage: View {
 
     private var marker: HudMarker {
         let hasFailed = flight.phase == .failed
-        return HudMarker(ring: HudPose.ring / 300, wing: hasFailed ? 0 : 1.55, fin: hasFailed ? 0 : 0.74, sweep: flight.phase == .working ? 1 : 0)
+        return HudMarker(ring: HudAttitude.ring / 300, wing: hasFailed ? 0 : 1.55, fin: hasFailed ? 0 : 0.74, sweep: flight.phase == .working ? 1 : 0)
     }
 
     private func sight(_ unit: CGFloat) -> some View {
         ZStack {
-            marker.stroke(.signal, lineWidth: 3 * unit)
+            marker.stroke(.signal, lineWidth: 3)
             HudCross(inner: 0.37, grown: flight.phase == .failed ? 1 : 0)
-                .stroke(.signal, lineWidth: 3 * unit)
+                .stroke(.signal, lineWidth: 3)
                 .padding(33 * unit)
                 .opacity(flight.phase == .failed ? 1 : 0)
             HudGrip(flight: flight, unit: unit)
@@ -56,7 +56,6 @@ struct HudStage: View {
                 .contentTransition(.opacity)
         }
         .frame(width: 300 * unit, height: 300 * unit)
-        .animation(look.motion.settle, value: flight.phase)
     }
 }
 
@@ -69,7 +68,7 @@ private struct HudShadow: View {
     var body: some View {
         ZStack {
             marker.stroke(style: StrokeStyle(lineWidth: width * unit, lineCap: .square))
-            Circle().frame(width: 2 * HudPose.ring * unit, height: 2 * HudPose.ring * unit)
+            Circle().frame(width: 2 * HudAttitude.ring * unit, height: 2 * HudAttitude.ring * unit)
         }
         .frame(width: 300 * unit, height: 300 * unit)
     }
@@ -85,8 +84,8 @@ private struct HudGrip: View {
         let isAsking = flight.phase == .asking, isShown = isAsking || flight.isPressed
         let open: CGFloat = isShown ? 0 : 36
         HudCorners(arm: 26 * unit, cut: 7 * unit, closed: 0)
-            .stroke(.signal, lineWidth: 3 * unit)
-            .frame(width: ((isAsking ? 268 : 124) + open) * unit, height: ((isAsking ? 168 : 124) + open) * unit)
+            .stroke(.signal, lineWidth: 3)
+            .frame(width: ((isAsking ? 268 : 116) + open) * unit, height: ((isAsking ? 168 : 116) + open) * unit)
             .offset(y: isAsking ? -16 * unit : 0)
             .opacity(isShown ? (isAsking && isDark ? 0.25 : 1) : 0)
             .animation(look.motion.quick, value: flight.isPressed)

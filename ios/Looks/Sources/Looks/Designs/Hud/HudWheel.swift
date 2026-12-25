@@ -3,20 +3,21 @@ import SwiftUI
 /// Strokes that go by without end. In the Dynamic Island nothing goes on by itself but turning, so they sit on the rim of a wheel
 /// that is far larger than what is seen of it. It takes no room and is seen where it is put.
 struct HudWheel: View {
+    /// A wheel turns clockwise: its upper edge goes to the right, the right one down.
+    enum Way { case right, down }
+
     /// A few strokes that follow each other round the whole rim, each as it lies while it is seen.
     let strokes: [HudStroke]
+    let way: Way
     /// From one to the next, in points and in seconds.
     let step: CGFloat
     let beat: Double
     let pen: CGFloat
-    /// The left edge of a wheel goes up, the upper one to the right.
-    let isUpper: Bool
 
     private static let radius: CGFloat = 120
 
     var body: some View {
         let rounds = Int((2 * .pi * Self.radius / step / CGFloat(strokes.count)).rounded()), count = rounds * strokes.count
-        let hub = isUpper ? CGSize(width: 0, height: Self.radius) : CGSize(width: Self.radius, height: 0)
         HudRim(strokes: strokes, count: count, hub: hub)
             .stroke(.signal, lineWidth: pen)
             .frame(width: Self.radius * 2, height: Self.radius * 2)
@@ -24,37 +25,40 @@ struct HudWheel: View {
             .offset(hub)
             .frame(width: 0, height: 0)
     }
+
+    /// The way from where the strokes are seen to the middle of the wheel.
+    private var hub: CGSize {
+        switch way {
+        case .right: CGSize(width: 0, height: Self.radius)
+        case .down: CGSize(width: -Self.radius, height: 0)
+        }
+    }
 }
 
 struct HudStroke {
-    let from: CGPoint
-    let to: CGPoint
+    let points: [CGPoint]
 }
 
 private struct HudRim: Shape {
     let strokes: [HudStroke]
     let count: Int
-    /// The way from where the strokes are seen to the middle of the wheel.
     let hub: CGSize
 
     func path(in rect: CGRect) -> Path {
         Path { path in
             for spoke in 0..<count {
                 let turn = CGAffineTransform(translationX: rect.midX, y: rect.midY).rotated(by: CGFloat(spoke) / CGFloat(count) * 2 * .pi).translatedBy(x: -hub.width, y: -hub.height)
-                let stroke = strokes[spoke % strokes.count]
-                path.addLines([stroke.from.applying(turn), stroke.to.applying(turn)])
+                path.addLines(strokes[spoke % strokes.count].points.map { $0.applying(turn) })
             }
         }
     }
 }
 
-/// A ladder whose rungs rise on both sides of the middle, out of the dark and into it.
-struct HudRising: View {
-    let lengths: [CGFloat]
-    /// By how much the outer ends are higher, in points for each point of length.
-    let slope: CGFloat
-    /// From the middle to where the rungs begin.
-    let gap: CGFloat
+/// Angles that point down and fall.
+struct HudFalling: View {
+    /// Half as wide as an angle, and how high it is.
+    let half: CGFloat
+    let height: CGFloat
     let step: CGFloat
     let beat: Double
     let pen: CGFloat
@@ -62,15 +66,9 @@ struct HudRising: View {
     var body: some View {
         Color.clear
             .overlay {
-                side(-1)
-                side(1)
+                HudWheel(strokes: [HudStroke(points: [CGPoint(x: -half, y: -height / 2), CGPoint(x: 0, y: height / 2), CGPoint(x: half, y: -height / 2)])], way: .down, step: step, beat: beat, pen: pen)
             }
-            .mask { LinearGradient(stops: HudFade.stops, startPoint: .top, endPoint: .bottom) }
-    }
-
-    private func side(_ side: CGFloat) -> some View {
-        HudWheel(strokes: lengths.map { HudStroke(from: .zero, to: CGPoint(x: side * $0, y: -$0 * slope)) }, step: step, beat: beat, pen: pen, isUpper: false)
-            .offset(x: side * gap)
+            .mask { HudFade(axis: .vertical) }
     }
 }
 
@@ -84,14 +82,22 @@ struct HudPassing: View {
     var body: some View {
         Color.clear
             .overlay(alignment: .bottom) {
-                HudWheel(strokes: heights.map { HudStroke(from: .zero, to: CGPoint(x: 0, y: -$0)) }, step: step, beat: beat, pen: pen, isUpper: true)
+                HudWheel(strokes: heights.map { HudStroke(points: [.zero, CGPoint(x: 0, y: -$0)]) }, way: .right, step: step, beat: beat, pen: pen)
             }
-            .mask { LinearGradient(stops: HudFade.stops, startPoint: .leading, endPoint: .trailing) }
+            .mask { HudFade(axis: .horizontal) }
     }
 }
 
-private enum HudFade {
-    static let stops: [Gradient.Stop] = [.init(color: .clear, location: 0.02), .init(color: .black, location: 0.24), .init(color: .black, location: 0.76), .init(color: .clear, location: 0.98)]
+/// What goes by comes out of the dark and goes into it.
+private struct HudFade: View {
+    let axis: Axis
+
+    var body: some View {
+        LinearGradient(
+            stops: [.init(color: .clear, location: 0.02), .init(color: .black, location: 0.24), .init(color: .black, location: 0.76), .init(color: .clear, location: 0.98)],
+            startPoint: axis == .vertical ? .top : .leading, endPoint: axis == .vertical ? .bottom : .trailing
+        )
+    }
 }
 
 /// How long the strokes are while somebody speaks, as parts of the longest. Any row will do that looks like speech.

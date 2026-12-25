@@ -13,7 +13,14 @@ struct HudHome: View {
             if height == .compact { wide } else { tall }
         }
         .overlay(alignment: .trailing) {
-            if hasScale { HudAltitude(flight: parts.flight).hudAmber(during: parts.flight.phase).frame(width: 84).padding(.top, 68) }
+            if hasScale {
+                HudAltitude(flight: parts.flight)
+                    .hudAmber(during: parts.flight.phase)
+                    .frame(width: 84)
+                    .padding(.top, 68)
+                    // the keyboard covers it and does not squeeze it
+                    .ignoresSafeArea(.keyboard, edges: .bottom)
+            }
         }
         .safeAreaInset(edge: .bottom, spacing: 0) { parts.controls }
     }
@@ -79,7 +86,7 @@ struct HudHome: View {
         case .accessibility1, .accessibility2: 250
         default:
             switch parts.flight.phase {
-            case .listening, .working: parts.flight.spoken.count > (textSize > .xLarge ? 70 : 140) ? 300 : 460
+            case .listening, .working: parts.flight.spoken.count > (textSize > .xLarge ? 60 : 120) ? 300 : 460
             case .idle, .asking, .landed, .failed: 300
             }
         }

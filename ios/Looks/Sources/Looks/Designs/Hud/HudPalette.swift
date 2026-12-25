@@ -14,12 +14,12 @@ extension Palette {
     private static let amber = Swatch(night: 0xFFB000, contrast: 0xFFC84A)
 
     private init(phosphor: Swatch, pale: Swatch, warning: Swatch, card: Shade) {
-        let dark = Swatch(night: 0x03130A, contrast: 0x000000)
+        let night = Swatch(night: 0x040706, contrast: 0x000000), dark = Swatch(night: 0x03130A, contrast: 0x000000)
         self.init(
-            ground: Swatch(night: 0x040706, contrast: 0x000000),
-            page: Swatch(night: 0x040706, contrast: 0x000000),
+            ground: night,
+            page: night,
             card: Swatch(night: card, contrast: 0x000000),
-            lock: Swatch(night: 0x040706, contrast: 0x000000),
+            lock: night,
             quiet: phosphor.faded(0.17, contrast: 0.26),
             line: phosphor.faded(0.38, contrast: 0.85),
             ink: Swatch(night: 0xDDFFEB, contrast: 0xFFFFFF),

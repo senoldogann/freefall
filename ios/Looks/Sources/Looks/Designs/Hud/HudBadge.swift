@@ -32,8 +32,7 @@ private struct HudSign: View {
                 HudMarker(ring: 0.15, wing: 1.5, fin: 0.95, sweep: 0).stroke(.signal, lineWidth: pen).offset(y: -4.4 * unit)
                 HudPassing(heights: HudSpeech.strokes(7.2 * unit), step: 3.7 * unit, beat: 0.2, pen: pen).frame(width: 25 * unit, height: 8 * unit).rotationEffect(.degrees(-12)).offset(y: 5.8 * unit)
             case .working:
-                HudRising(lengths: [5.6 * unit], slope: 0.36, gap: 6.4 * unit, step: 5.4 * unit, beat: 0.4, pen: pen)
-                Circle().inset(by: 7.8 * unit).stroke(.signal, lineWidth: pen)
+                HudFalling(half: 10.6 * unit, height: 6.4 * unit, step: 7.4 * unit, beat: 0.45, pen: 1.16 * pen)
             case .asking:
                 HudCorners(arm: 6.8 * unit, cut: 2.8 * unit, closed: 0).stroke(.signal, lineWidth: pen).padding(pen / 2 + 0.4 * unit)
                 Sign(.question).font(lettering.font(Cut(.sanFrancisco, .footnote, .heavy), points: 13 * unit))
@@ -70,12 +69,19 @@ private struct HudSight: View {
             case .idle:
                 HudMarker(ring: 0.14, wing: 1.35, fin: 1, sweep: 0).stroke(.signal, lineWidth: pen).offset(y: 1.4 * unit)
             case .listening:
-                HudRising(lengths: HudSpeech.strokes(11 * unit), slope: 0, gap: 9.6 * unit, step: 4.3 * unit, beat: 0.2, pen: 1.8 * unit)
-                    .frame(width: 44 * unit, height: 42 * unit)
-                    .rotationEffect(.degrees(-14))
-                Circle().inset(by: 17.6 * unit).stroke(.signal, lineWidth: pen)
+                HudMarker(ring: 0.125, wing: 1.5, fin: 1, sweep: 0).stroke(.signal, lineWidth: pen).offset(y: -5.4 * unit)
+                HudPassing(heights: HudSpeech.strokes(11 * unit), step: 4.4 * unit, beat: 0.2, pen: 2 * unit)
+                    .frame(width: 35 * unit, height: 12 * unit)
+                    .rotationEffect(.degrees(-10))
+                    .offset(y: 10 * unit)
             case .working:
-                fall(ground: (8.4 + 10 * flight.altitude) * unit, pen: pen)
+                // the ground comes closer with every step
+                let ground = (9.4 + 9 * flight.altitude) * unit
+                HudFalling(half: 12 * unit, height: 7.4 * unit, step: 8 * unit, beat: 0.45, pen: 2.6 * unit)
+                    .frame(width: 30 * unit, height: 34 * unit)
+                    .mask(alignment: .top) { Rectangle().frame(height: 14.5 * unit + ground) }
+                    .offset(y: -2 * unit)
+                Rectangle().frame(width: 38 * unit, height: 2 * unit).offset(y: ground)
             case .asking:
                 Sign(.question).font(lettering.font(Cut(.sanFrancisco, .footnote, .heavy), points: 24 * unit))
             case .landed:
@@ -90,16 +96,6 @@ private struct HudSight: View {
         }
         .foregroundStyle(.signal)
         .frame(width: 48 * unit, height: 48 * unit)
-    }
-
-    /// The rungs come up from the ground, which itself comes closer with every step.
-    @ViewBuilder
-    private func fall(ground: CGFloat, pen: CGFloat) -> some View {
-        HudRising(lengths: [7.4 * unit], slope: HudMarker.slope, gap: 11.6 * unit, step: 6.2 * unit, beat: 0.4, pen: 1.8 * unit)
-            .frame(width: 44 * unit, height: 36 * unit)
-            .mask(alignment: .top) { Rectangle().frame(height: 18 * unit + ground) }
-        HudMarker(ring: 0.13, wing: 0.55, fin: 0.8, sweep: 1).stroke(.signal, lineWidth: pen)
-        Rectangle().frame(width: 38 * unit, height: 2 * unit).offset(y: ground)
     }
 }
 
