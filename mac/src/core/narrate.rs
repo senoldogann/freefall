@@ -21,6 +21,7 @@ pub fn narrate(action: &Action, seen: &Screen) -> String {
         Action::Enter => "Onaylanıyor".into(),
         Action::Scroll(Direction::Down) => "Aşağıya bakılıyor".into(),
         Action::Scroll(Direction::Up) => "Yukarıya bakılıyor".into(),
+        Action::ReadOn(..) => "Sayfa okunuyor".into(),
         Action::Back => "Geri dönülüyor".into(),
         Action::Home => "Ana ekrana dönülüyor".into(),
         Action::Wait => "Bekleniyor".into(),

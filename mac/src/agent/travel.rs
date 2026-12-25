@@ -16,6 +16,9 @@ use crate::ports::{Device, Mind};
 /// What the search of an app is asked for by; every other name for it is found, too.
 const SEARCH: &str = "Ara";
 
+/// The model gets no more letters than this at once, or it would read for seconds.
+const MOST_READ: usize = 12_000;
+
 impl<D: Device, M: Mind> Agent<'_, D, M> {
     pub(super) async fn open(&mut self, name: &str, link: Option<&str>) -> Result<(), Stop> {
         let Some(app) = self.catalog.find(name) else { return refuse(format!("there is no app called {name}")) };
@@ -93,6 +96,30 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         let (from, to) = if direction == Direction::Down { (0.72, 0.30) } else { (0.30, 0.72) };
         self.phone.drag(Spot { x: 0.5, y: from }, Spot { x: 0.5, y: to }, Duration::from_millis(220)).await?;
         Ok(self.stir(QUIET_SCROLL).await?)
+    }
+
+    /// Goes on page by page and returns all that stands there and was not seen yet, without anybody thinking in between.
+    pub(super) async fn read_on(&mut self, direction: Direction, pages: usize) -> Result<String, Stop> {
+        let is_seen = !self.is_unseen;
+        self.rest().await?;
+        let mut found = if is_seen { Vec::new() } else { screen::lines(&self.now) };
+        let mut is_all = false;
+        for _ in 0..pages {
+            let before = self.now.clone();
+            is_all = !self.scroll(direction, true).await?;
+            self.rest().await?;
+            let came = screen::came(&before, &self.now);
+            is_all |= came.is_empty();
+            found = if direction == Direction::Down { [found, came].concat() } else { [came, found].concat() };
+            if is_all || found.iter().map(String::len).sum::<usize>() > MOST_READ {
+                break;
+            }
+        }
+        if found.is_empty() {
+            return refuse("there is nothing more in that direction");
+        }
+        let (what, rest) = (if is_seen { ", without what you saw before" } else { "" }, if is_all { "That is all there is." } else { "There may be more." });
+        Ok(format!("this stands there, from top to bottom{what}:\n{}\n{rest}", found.join("\n")))
     }
 
     pub(super) async fn back(&mut self) -> Result<bool, Stop> {

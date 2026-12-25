@@ -28,6 +28,8 @@ pub enum Action {
     Set(Aim, String),
     Enter,
     Scroll(Direction),
+    /// Goes on for so many pages and tells all that stands on them.
+    ReadOn(Direction, usize),
     Back,
     Home,
     Wait,
@@ -118,11 +120,11 @@ pub fn parse(line: &str) -> Result<Action, Unreadable> {
             Action::Set(aim, quoted(after).ok_or_else(unreadable)?.0)
         }
         "enter" => Action::Enter,
-        "scroll" => Action::Scroll(match rest.to_lowercase().as_str() {
-            "down" => Direction::Down,
-            "up" => Direction::Up,
-            _ => return Err(unreadable()),
-        }),
+        "scroll" => Action::Scroll(direction(rest).ok_or_else(unreadable)?),
+        "read" => {
+            let (way, pages) = rest.split_once(char::is_whitespace).unwrap_or((rest, "5"));
+            Action::ReadOn(direction(way).ok_or_else(unreadable)?, pages.trim().parse::<usize>().map_err(|_| unreadable())?.clamp(1, MOST_PAGES))
+        }
         "back" => Action::Back,
         "home" => Action::Home,
         "wait" => Action::Wait,
@@ -173,6 +175,17 @@ pub fn parse(line: &str) -> Result<Action, Unreadable> {
             None => return Err(Unreadable::Talk(line.to_owned())),
         },
     })
+}
+
+/// Nobody waits longer than it takes to read so many pages at once.
+const MOST_PAGES: usize = 10;
+
+fn direction(word: &str) -> Option<Direction> {
+    match word.to_lowercase().as_str() {
+        "down" => Some(Direction::Down),
+        "up" => Some(Direction::Up),
+        _ => None,
+    }
 }
 
 fn aim(text: &str) -> Option<(Aim, &str)> {
@@ -255,6 +268,9 @@ mod tests {
             ("need login \"Trendyol'a giriş yap\"", Action::Need(Need::Login, "Trendyol'a giriş yap".into())),
             ("need code", Action::Need(Need::Code, String::new())),
             ("scroll down", Action::Scroll(Direction::Down)),
+            ("read down 3", Action::ReadOn(Direction::Down, 3)),
+            ("read up", Action::ReadOn(Direction::Up, 5)),
+            ("read down 400", Action::ReadOn(Direction::Down, 10)),
             ("done tamam", Action::Done("tamam".into())),
         ] {
             assert_eq!(parse(line), Ok(expected), "{line}");

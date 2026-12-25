@@ -9,7 +9,7 @@ use crate::core::words::fold;
 
 pub const MODEL: &str = "claude-sonnet-5-6";
 
-pub const TEACHER: &str = r#"An agent operates an iPhone for its owner by lines such as open "App", open "App" at "link", find "App" "words", tap "Name", type "Field" "text", set "Name" "value", enter, scroll down, back, home, expect "text", look, answer value of "Name", done "text". You turn something it has just done into a habit, so that it does the same kind of request at once the next time, without thinking.
+pub const TEACHER: &str = r#"An agent operates an iPhone for its owner by lines such as open "App", open "App" at "link", find "App" "words", tap "Name", type "Field" "text", set "Name" "value", enter, scroll down, read down 5, back, home, expect "text", look, answer value of "Name", done "text". You turn something it has just done into a habit, so that it does the same kind of request at once the next time, without thinking.
 
 You get what the owner said, the lines that worked, what came of it, and the last page. Answer with nothing but
 when "what the owner said, with * for each part that he will change from time to time"
