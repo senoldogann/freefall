@@ -9,7 +9,7 @@ struct AltimeterStage: View {
         AltimeterFace(altitude: needle, detail: .full)
             .animation(flight.phase == .listening ? Motion.voice : look.motion.settle, value: needle)
             .padding(10)
-            .overlay { PhaseSign(glyph: flight.phase.glyph, isCalm: flight.phase == .idle) }
+            .overlay { PhaseSign(flight: flight) }
             .overlay { Rim(flight: flight) }
             .contentShape(.circle)
             .surface(.control, in: .circle)
@@ -19,19 +19,18 @@ struct AltimeterStage: View {
     private var needle: Double { flight.phase == .listening ? 0.04 + flight.level * 0.86 : flight.altitude }
 }
 
-/// The sign between the hub and the six.
+/// The sign between the hub and the six, or above the hub when the needle has come to rest there.
 private struct PhaseSign: View {
-    let glyph: Glyph
-    let isCalm: Bool
+    let flight: Flight
     @Environment(\.lettering) private var lettering
 
     var body: some View {
         Fitted { side in
-            Sign(glyph)
+            Sign(flight.phase.glyph)
                 .font(lettering.font(Cut(.sanFrancisco, .title2, .bold), points: side * 0.076))
-                .foregroundStyle(isCalm ? .ink : .signal)
+                .foregroundStyle(flight.phase == .idle ? .ink : .signal)
                 .contentTransition(.symbolEffect(.replace))
-                .offset(y: side * 0.172)
+                .offset(y: side * (flight.phase == .failed ? -0.172 : 0.172))
         }
         .accessibilityHidden(true)
     }

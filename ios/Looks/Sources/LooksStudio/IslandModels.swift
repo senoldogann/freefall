@@ -61,7 +61,7 @@ private struct CompactIsland: View {
         HStack {
             IslandBadge(state: state, size: 24)
             Spacer()
-            IslandMark(phase: state.phase)
+            IslandMark(state: state)
         }
         .onIsland(wearing: state.outfit)
         .padding(.horizontal, 7)

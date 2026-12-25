@@ -44,7 +44,7 @@ struct FlightActivity: Widget {
             } compactLeading: {
                 IslandBadge(state: state, size: 24).onIsland(wearing: state.outfit)
             } compactTrailing: {
-                IslandMark(phase: state.phase).onIsland(wearing: state.outfit)
+                IslandMark(state: state).onIsland(wearing: state.outfit)
             } minimal: {
                 IslandMinimal(state: state).onIsland(wearing: state.outfit)
             }
