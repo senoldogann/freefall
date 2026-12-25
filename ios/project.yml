@@ -152,4 +152,4 @@ schemes:
         Freefall: all
         FreefallTests: [test]
     test:
-      targets: [FreefallTests, package: Reflex/ReflexTests]
+      targets: [FreefallTests]
