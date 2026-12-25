@@ -92,7 +92,7 @@ impl Keeper {
         fact::names(&self.facts.now().facts, today)
     }
 
-    /// What is known about whoever or whatever he names.
+    /// What he has told about whoever or whatever he speaks of.
     pub fn about(&self, said: &str, today: Date) -> Vec<Fact> {
         fact::about(&self.facts.now().facts, said, today).into_iter().cloned().collect()
     }
@@ -191,9 +191,13 @@ impl Keeper {
         Forgotten { words: gone.flat_map(words).filter(|words| !words.is_empty()).collect(), is_everything: false }
     }
 
-    /// Takes over the memory as it is now. Habits that rest on what is not known any more go with it.
+    /// Takes over the memory as it is now. Habits that rest on what is not known any more go with it, and so do those that
+    /// do not go by what is new.
     fn change(&mut self, memory: Memory, habits: &mut Habits, today: Date) -> Result<(), StoreError> {
-        habits.keep(habit::untouched(habits.all(), &fact::lost(self.facts.now(), &memory, today)))?;
+        let before = self.facts.now();
+        let is_new = |fact: &&Fact| fact::is_live(fact, today) && !before.facts.iter().any(|old| old.id == fact.id && old.text == fact.text);
+        let left = habit::untouched(habits.all(), &fact::lost(before, &memory, today));
+        habits.keep(memory.facts.iter().filter(is_new).fold(left, |habits, new| habit::up_to_date(&habits, new)))?;
         self.facts.change(memory)
     }
 

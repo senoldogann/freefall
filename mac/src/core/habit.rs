@@ -2,12 +2,14 @@
 //!
 //! A habit is what the owner says with a star for each part that changes, "App Store'da * sayfasını aç", and the lines
 //! to carry out, where `*1` stands for what the first star was. Its steps pass the same rules as any other step.
-//! Somebody the owner calls "annem" is looked up under the name the phone has for her.
+//! Somebody the owner calls "annem" is looked up under the name the phone has for her. What he has told wins over a habit.
 
 use jiff::civil::DateTime;
 use serde::{Deserialize, Serialize};
 
-use super::fact::{self, Name, Traces};
+use super::action::{self, Action};
+use super::endings;
+use super::fact::{self, Fact, Name, Traces};
 use super::links;
 use super::words::fold;
 
@@ -254,6 +256,38 @@ pub fn untouched(habits: &[Habit], traces: &Traces) -> Vec<Habit> {
     habits.iter().filter(|habit| !knows(habit)).cloned().collect()
 }
 
+/// All that these lines do, as people write it.
+fn readable(lines: &[String]) -> String {
+    lines.iter().map(|line| links::readable(line)).collect::<Vec<_>>().join(" ")
+}
+
+/// The habits without those that something new has overtaken. "Müzik aç" opened Apple's app until he said that it is
+/// Spotify.
+pub fn up_to_date(habits: &[Habit], new: &Fact) -> Vec<Habit> {
+    let is_overtaken = |habit: &Habit| fact::is_about(new, &endings::words(&habit.pattern)) && !fact::is_heeded(new, &habit.pattern, &readable(&habit.lines));
+    habits.iter().filter(|habit| !is_overtaken(habit)).cloned().collect()
+}
+
+/// Whether he says himself in which app it is to be done. Then it does not matter what is known.
+fn is_told_where(said: &str, lines: &[String]) -> bool {
+    lines.iter().any(|line| matches!(action::parse(line), Ok(Action::Open { app, .. } | Action::Find { app, .. }) if fact::says(said, &app)))
+}
+
+/// Whether a habit does for somebody what is only right for others: "*'ye * yaz" goes to WhatsApp, and Elif is written to
+/// in Instagram.
+pub fn is_wrong_for(facts: &[Fact], said: &str, pattern: &str, lines: &[String]) -> bool {
+    let done = readable(lines);
+    let is_ignored = |fact: &Fact| fact::is_same_deed(fact, said) && fact::unsaid(fact, said, pattern).is_some_and(|unsaid| !unsaid.iter().any(|word| fact::says(&done, word)));
+    !is_told_where(said, lines) && facts.iter().any(is_ignored)
+}
+
+/// Whether a habit would do for everybody what is right for somebody he named.
+pub fn is_for_one(facts: &[Fact], said: &str, pattern: &str, lines: &[String]) -> bool {
+    let done = readable(lines);
+    let is_reason = |fact: &Fact| fact::unsaid(fact, said, pattern).is_some_and(|unsaid| fact::is_same_deed(fact, said) || unsaid.iter().any(|word| fact::says(&done, word)));
+    !is_told_where(said, lines) && facts.iter().any(is_reason)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -385,6 +419,66 @@ mod tests {
         // he names Spotify himself in the last one
         assert_eq!(left(&traces(&[], &["Spotify"])), ["WhatsApp'tan *'ye * yaz", "WhatsApp'tan anneme * yaz", "Eve yol tarifi ver", "Spotify'da * çal"]);
         assert_eq!(left(&Traces::default()).len(), habits.len());
+    }
+
+    fn facts(texts: &[(&str, Option<(&str, &str)>)]) -> Vec<Fact> {
+        let new = |(text, name): &(&str, Option<(&str, &str)>)| fact::New { text: (*text).into(), slot: None, name: name.map(|(said, means)| Name { said: said.into(), means: means.into() }), quote: String::new(), source: fact::Source::Said, until: None, is_on_purpose: true };
+        texts.iter().fold(fact::Memory::default(), |memory, known| fact::learned(&memory, &new(known), jiff::civil::Date::default())).facts
+    }
+
+    #[test]
+    fn what_he_tells_overtakes_what_was_done_before() {
+        let habits = [
+            habit("müzik aç", &["open \"Müzik\"", "tap \"Oynat\""]),
+            habit("Spotify'da * çal", &["find \"Spotify\" \"*1\""]),
+            habit("App Store'da * sayfasını aç", &["find \"App Store\" \"*1\""]),
+            habit("anneme * yaz", &["find \"WhatsApp\" \"Fatma Hanım\"", "type \"Mesaj\" \"*1\""]),
+            habit("annemi ara", &["open \"Telefon\"", "tap \"Annem\""]),
+            habit("bana kahve söyle", &["open \"Foodora\"", "tap \"Kahve\""]),
+        ];
+        let left = |text: &str, name: Option<(&str, &str)>| up_to_date(&habits, &facts(&[(text, name)])[0]).into_iter().map(|habit| habit.pattern).collect::<Vec<_>>();
+        let all_but = |gone: &[&str]| habits.iter().map(|habit| habit.pattern.clone()).filter(|pattern| !gone.contains(&pattern.as_str())).collect::<Vec<_>>();
+        assert_eq!(left("Müzik için Spotify kullanıyorsun.", None), all_but(&["müzik aç"]));
+        assert_eq!(left("Kahveyi sütlü içiyorsun.", None), all_but(&["bana kahve söyle"]));
+        // the one that knows her name already goes by it
+        assert_eq!(left("Annem dediğin kişi Fatma Hanım.", Some(("annem", "Fatma Hanım"))), all_but(&["annemi ara"]));
+        assert_eq!(left("Arabanı P3'e bıraktın.", None), all_but(&[]));
+    }
+
+    #[test]
+    fn somebody_who_is_written_to_elsewhere_is_no_star() {
+        let known = facts(&[
+            ("Kardeşin Elif'e Instagram'dan yazılıyor.", None),
+            ("Annem dediğin kişi rehberde Fatma Hanım; ona hep WhatsApp'tan yazılıyor.", Some(("annem", "Fatma Hanım"))),
+            ("Patronun Mikko Laine, ona e-posta yazılıyor.", Some(("patronum", "Mikko Laine"))),
+            ("Babanı her zaman görüntülü aramak istiyorsun.", None),
+            ("Müzik için Spotify kullanıyorsun.", None),
+        ]);
+        let lines = |app: &str| [format!("find \"{app}\" \"*1\""), "tap \"*1\"".to_owned()];
+        for (said, pattern, app, is_wrong) in [
+            ("Elif'e yoldayım yaz", "*'ye * yaz", "WhatsApp", true),
+            ("kardeşime yoldayım yaz", "*'ye * yaz", "WhatsApp", true),
+            ("Elif'e yoldayım yaz", "Elif'e * yaz", "Instagram", false),
+            ("WhatsApp'tan Elif'e yoldayım yaz", "WhatsApp'tan *'ye * yaz", "WhatsApp", false),
+            ("Instagram'dan Elif'e yoldayım yaz", "Instagram'dan *'ye * yaz", "Instagram", false),
+            ("Ali'ye yoldayım yaz", "*'ye * yaz", "WhatsApp", false),
+            ("anneme yoldayım yaz", "*'ye * yaz", "WhatsApp", false),
+            ("annemi ara", "*'yi ara", "Telefon", false),
+            ("babamı ara", "*'yi ara", "Telefon", true),
+            ("patronuma yoldayım yaz", "*'ye * yaz", "WhatsApp", true),
+            ("App Store'da Spotify sayfasını aç", "App Store'da * sayfasını aç", "App Store", false),
+        ] {
+            assert_eq!(is_wrong_for(&known, said, pattern, &lines(app)), is_wrong, "{said}");
+        }
+        for (said, pattern, app, is_for_her) in [
+            ("Elif'e yoldayım yaz", "*'ye * yaz", "Instagram", true),
+            ("Elif'e yoldayım yaz", "Elif'e * yaz", "Instagram", false),
+            ("Instagram'dan Elif'e yoldayım yaz", "Instagram'dan *'ye * yaz", "Instagram", false),
+            ("patronuma yoldayım yaz", "*'ye * yaz", "Mail", true),
+            ("App Store'da Spotify sayfasını aç", "App Store'da * sayfasını aç", "App Store", false),
+        ] {
+            assert_eq!(is_for_one(&known, said, pattern, &lines(app)), is_for_her, "{said}");
+        }
     }
 
     #[test]

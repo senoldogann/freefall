@@ -433,7 +433,9 @@ impl Service {
             return Some(Known { pattern: None, lines: Vec::new() });
         }
         let names = self.keeper.names(now().date());
-        if let Some((pattern, lines)) = habit::recall(self.habits.all(), words, &names) {
+        if let Some((pattern, lines)) = habit::recall(self.habits.all(), words, &names)
+            && !habit::is_wrong_for(&self.keeper.about(words, now().date()), words, &pattern, &lines)
+        {
             return Some(Known { pattern: Some(pattern), lines });
         }
         let name = habit::app_to_open(words)?;

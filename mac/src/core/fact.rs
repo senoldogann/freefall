@@ -298,16 +298,64 @@ pub fn meant<'a>(names: &'a [Name], said: &str) -> Option<&'a str> {
     names.iter().filter(is_it).max_by_key(|name| name.said.len()).map(|name| name.means.as_str())
 }
 
-/// What a fact names, as he says it: "annem" and WhatsApp in "Annem dediğin kişi Fatma Hanım; ona WhatsApp'tan yazılıyor."
-pub fn mentions(fact: &Fact) -> Vec<String> {
-    let name = fact.name.as_ref();
-    let others = proper_names(&fact.text).into_iter().filter(|word| name.is_none_or(|name| fold(&name.means) != fold(word)));
-    name.map(|name| name.said.clone()).into_iter().chain(others).collect()
+// What a fact has to say about a request
+
+/// The names in a fact besides the one the phone has for somebody he calls otherwise.
+fn other_names(fact: &Fact) -> Vec<String> {
+    proper_names(&fact.text).into_iter().filter(|word| fact.name.as_ref().is_none_or(|name| fold(&name.means) != fold(word))).collect()
 }
 
-/// What he has said about somebody or something that a sentence names.
+/// The words by which he speaks of it himself: "annem", but not "Fatma Hanım".
+fn own_words(fact: &Fact) -> Vec<String> {
+    let means = fact.name.as_ref().map(|name| endings::words(&name.means)).unwrap_or_default();
+    face(fact).into_iter().filter(|word| !means.iter().any(|other| endings::is_same_word(word, other))).collect()
+}
+
+fn has_word(words: &[String], word: &str) -> bool {
+    words.iter().any(|other| endings::is_same_word(word, other))
+}
+
+/// Whether one of these words, as `endings::words` gives them, speaks of it.
+pub fn is_about(fact: &Fact, words: &[String]) -> bool {
+    own_words(fact).iter().any(|word| has_word(words, word))
+}
+
+/// What he has said himself about somebody or something that a sentence speaks of.
 pub fn about<'a>(facts: &'a [Fact], said: &str, today: Date) -> Vec<&'a Fact> {
-    facts.iter().filter(|fact| is_live(fact, today) && fact.source != Source::Counted && mentions(fact).iter().any(|word| says(said, word))).collect()
+    let words = endings::words(said);
+    facts.iter().filter(|fact| is_live(fact, today) && fact.source != Source::Counted && is_about(fact, &words)).collect()
+}
+
+/// What a fact adds to a request that speaks of it: Instagram to "Elif'e yoldayım yaz". `None` if it adds nothing, and if
+/// the pattern of a habit speaks of it, too, because then the habit is for her alone.
+pub fn unsaid(fact: &Fact, said: &str, pattern: &str) -> Option<Vec<String>> {
+    let (words, literal) = (endings::words(said), endings::words(pattern));
+    let (named, others): (Vec<String>, Vec<String>) = own_words(fact).into_iter().partition(|word| has_word(&words, word));
+    let names = other_names(fact);
+    let unsaid = if names.is_empty() { others } else { names.into_iter().filter(|name| !says(said, name)).collect() };
+    (!unsaid.is_empty() && named.iter().any(|word| !has_word(&literal, word))).then_some(unsaid)
+}
+
+/// Writing to somebody and calling him, by the words that a fact begins them with and those of a request.
+static DEEDS: LazyLock<[(Vec<String>, Vec<String>); 2]> = LazyLock::new(|| {
+    [("yaz gönder ilet mesaj", "yaz gönder ilet yolla mesaj at"), ("aran aram arıyor telefon görüntülü", "ara telefon")].map(|(told, asked)| (endings::words(told), endings::words(asked)))
+});
+
+/// Whether a fact says how to do what is asked for: both are about writing to somebody, or both about calling.
+pub fn is_same_deed(fact: &Fact, said: &str) -> bool {
+    let known = endings::words(&fact.text);
+    let is_told = |verbs: &[String]| known.iter().any(|word| verbs.iter().any(|verb| word.starts_with(verb.as_str())));
+    DEEDS.iter().any(|(told, asked)| is_told(told) && endings::words(said).iter().any(|word| asked.contains(word)))
+}
+
+/// Whether a habit goes by this fact: it says or does all names in it, or if there are none, one of its words.
+pub fn is_heeded(fact: &Fact, pattern: &str, lines: &str) -> bool {
+    let names: Vec<String> = proper_names(&fact.text).into_iter().chain(fact.name.as_ref().map(|name| name.means.clone())).collect();
+    if !names.is_empty() {
+        return names.iter().all(|name| says(pattern, name) || says(lines, name));
+    }
+    let (said, done) = (endings::words(pattern), endings::words(lines));
+    own_words(fact).iter().any(|word| !has_word(&said, word) && has_word(&done, word))
 }
 
 /// Whether a sentence says this name, as in "Foodora'yı aç" or "Foodorayı aç".

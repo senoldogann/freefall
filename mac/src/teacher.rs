@@ -38,7 +38,7 @@ pub struct Finished<'a> {
     pub page: &'a str,
     /// Whom and what he calls otherwise than the phone does.
     pub names: &'a [Name],
-    /// What is known about whoever or whatever he named.
+    /// What is known about whoever or whatever he speaks of.
     pub facts: &'a [Fact],
 }
 
@@ -47,7 +47,7 @@ pub async fn learn(task: &Finished<'_>) -> Result<Option<(String, Vec<String>)>,
     let mut teacher = Brain::start(MODEL, TEACHER)?;
     let way = straight(task.way).join("\n");
     let names: String = task.names.iter().filter(|name| fact::says(task.said, &name.said)).map(|name| format!("\nBy \"{}\" he means \"{}\"; a star stands for that name in the lines.", name.said, name.means)).collect();
-    let known: String = task.facts.iter().map(|fact| format!("\nRemembered: {}", fact.text)).collect();
+    let known: String = task.facts.iter().filter(|fact| fact::unsaid(fact, task.said, "").is_some()).map(|fact| format!("\nRemembered: {}", fact.text)).collect();
     let message = format!("The owner said: {}{names}{known}\nThese lines worked:\n{way}\nIt ended with: {}\nThe last page:\n<screen>\n{}\n</screen>", task.said, task.result, task.page);
     teacher.ask(&message, None).await?;
     let mut lines = Vec::new();
@@ -77,17 +77,7 @@ fn read(answer: &[String], task: &Finished) -> Option<(String, Vec<String>)> {
     // the ending of a star is easily forgotten; the right one is the one that leads to what was done
     let with_endings = ["'yi", "'ye", "'de", "'den"].map(|ending| pattern.replacen("* ", &format!("*{ending} "), 1));
     let pattern = std::iter::once(pattern).chain(with_endings).find(|pattern| does_the_same(pattern, &lines, task))?;
-    (!is_for_all(&pattern, &lines, task)).then_some((pattern, lines))
-}
-
-/// Whether it would do for everybody what is right for somebody he named: go to Instagram, because that is where Elif is
-/// written to, although he did not say so.
-fn is_for_all(pattern: &str, lines: &[String], task: &Finished) -> bool {
-    task.facts.iter().any(|fact| {
-        let (said, unsaid): (Vec<String>, Vec<String>) = fact::mentions(fact).into_iter().partition(|word| fact::says(task.said, word));
-        let is_why = unsaid.iter().any(|word| lines.iter().any(|line| fact::says(&links::readable(line), word)));
-        is_why && said.iter().any(|word| !fact::says(pattern, word))
-    })
+    (!habit::is_for_one(task.facts, task.said, &pattern, &lines)).then_some((pattern, lines))
 }
 
 fn is_sound(line: &str) -> bool {

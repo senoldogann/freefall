@@ -42,7 +42,8 @@ What was done on the third level is handed to a second Claude, the teacher, that
 - **Use** (`mac/src/core/usage.rs`): which app came to the front when, for four weeks, without banks, health, faith, dating and
   passwords. What is counted from that is a guess and allows nothing.
 - With a request Claude is told whom he means, which apps he uses and at most eight other facts that fit. A habit looks for
-  "annem" under the name the phone has for her.
+  "annem" under the name the phone has for her, and gives way to what he has told: after "Elif'e hep Instagram'dan yaz" she
+  gets a habit of her own, and everybody else is written to as before.
 - The page "Hafıza" shows everything with its reason. There, and out loud ("bunu unut", "benim hakkımda ne biliyorsun"), he
   corrects and forgets. Code does that and no model: the files are written anew, habits made of it go with it, the app clears
   it out of its list of requests, and the Claude processes that have heard of it are replaced. For 30 days it does not come
