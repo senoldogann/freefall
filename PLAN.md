@@ -40,7 +40,8 @@ what has been proved. It is loaded into every session through `CLAUDE.md`.
       1 misunderstanding, fixed; under 1 ms.
 - [x] S2 Hands: alarm, timer, reminder, appointment, agenda and facts without the screen. Proof 2026-12-24: 10 to 70 ms each
       instead of 10 to 15 s; every test entry taken back.
-- [~] S3 Weather without the screen (WeatherKit). Open: Apple still refuses the token (WDSJWTAuthenticator error 2).
+- [~] S3 Weather without the screen (WeatherKit). Open: Apple still refuses the token (WDSJWTAuthenticator error 2). Until it
+      does not, the refusal is remembered for the day and the weather comes from Apple's app, 2.4 s after the last word.
 - [x] S4 Claude hands such work to the phone as orders. Proof 2026-12-25: two sentences the reflex left alone, right after
       one thought, 0.5 and 1.1 s.
 - [x] S5 No waiting for silence, search inside any app in one line, links. Proof 2026-12-25: App Store page 25.7 to 1.3 s,
@@ -68,6 +69,16 @@ what has been proved. It is loaded into every session through `CLAUDE.md`.
 - [x] S13 No reading hangs on an app that is just leaving. Going home took 10.5 s once, because iOS put the app to sleep in the
       middle of an answer. Proof 2026-12-25: six times home from half-loaded pages, 0.8 to 2.0 s.
 
+- [x] S14 Alarms and timers that Freefall set can be asked for, taken away by time or by name, and brought back; the app Saat
+      does not show them. Proof 2026-12-25: thirteen sentences on the phone without a model, 0.5 to 19 ms each.
+- [x] S15 Freefall is not faster than iOS allows. A page somebody wrote on is given 750 ms to leave, or the next note takes no
+      text; a screen reader that waits for an app iOS has put to sleep is replaced. Proof 2026-12-25: eight notes in a row, 2.1 s
+      each, before every second one failed after 8 s; the forced hang took 1.7 instead of 17 s
+      (research_notes/2026-12-25-too-fast.md).
+- [x] S16 Whether something was written or deleted is looked for with the app's own search. Proof 2026-12-25: 2 to 5 s without a
+      thought, before 9 to 12 s with one. Several things of one list are chosen and deleted together: four notes in 11 instead
+      of 68 s.
+
 ## 3 Buttons
 
 - [~] T1 Camera Control makes Freefall listen. iOS brings the app to the front for it and ends it after 10 s without a camera
@@ -86,8 +97,10 @@ what has been proved. It is loaded into every session through `CLAUDE.md`.
       Proof: switching live, dark and light, largest text size, Reduce Motion, no clipped text on screenshots. Built 2026-12-25
       as `ios/Looks`, today's design is its first look; tests and pictures of every state on the Mac. The first picture after
       a start comes as fast as before (146 instead of 160 ms on the Mac). Open: the proof on the phone.
-- [ ] L2 At least six themes that differ in layout and motion, not only in colour, each with its own app icon. Needs L1.
-      Proof: screenshots of every state of every theme; icon changes on the home screen.
+- [~] L2 At least six themes that differ in layout and motion, not only in colour, each with its own app icon. Needs L1.
+      Proof: screenshots of every state of every theme; icon changes on the home screen. Built 2026-12-25: Altimetre, Gece Uçuşu,
+      Nokta, Afiş, Mürekkep and Damla, all of them drawn in every state, light, dark and with the largest text on the Mac; five
+      seen on the phone. Open: Damla on the phone, and the icon on the home screen.
 - [~] L3 One bold icon set of our own (SVG) used everywhere. Needs L1. Proof: no icon left from another set. Built 2026-12-25:
       52 signs, solid or in lines, whichever the look names. Open: whether the island on the phone draws them.
 - [~] L4 Font family and size can be chosen. Needs L1. Proof: Turkish letters complete in every family, all sizes readable.
@@ -150,10 +163,11 @@ what has been proved. It is loaded into every session through `CLAUDE.md`.
 
 ## 8 Long and dependent jobs
 
-- [~] J1 A job is split into parts with needs and a proof each; a part starts only when what it needs is proved. On the Mac
-      2026-12-25: the real Claude cut 70 of 70 requests rightly and did all 13 jobs on a phone that a test plays
-      (`mac/tests/jobs.rs`); plain requests wait no longer than before (1.07 and 1.08 s to the first line, 24 each). Open, on
-      the phone: ten jobs across several apps, all parts right.
+- [x] J1 A job is split into parts with needs and a proof each; a part starts only when what it needs is proved. On the Mac
+      2026-12-25: the real Claude cut 83 of 83 requests rightly and did all 13 jobs on a phone that a test plays
+      (`mac/tests/jobs.rs`); plain requests wait no longer than before (1.07 and 1.08 s to the first line, 24 each). Proof on the
+      phone 2026-12-25: ten jobs across two or three apps each, such as calendar, alarm and note or a note that becomes four
+      reminders, all parts right, 6 to 26 s; one of them took 90 s, for a reason that is gone (S15).
 - [~] J2 A job survives a broken connection, a restart and an hour of work, and does nothing twice. Needs J1. On the Mac
       2026-12-25: 1273 runs, each with something breaking at another moment: nothing twice, 1255 whole, and the others say
       what is not certain. Open, on the phone: the service killed and the network cut in the middle of a job, and an hour of
