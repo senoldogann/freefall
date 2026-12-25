@@ -11,8 +11,9 @@ constant ushort signs[4][13] = {
 /// "Mekanik Şerit": slots milled into titanium, with a lamp in each of their steps.
 [[ stitchable ]] half4 ledger(float2 position, float4 box, float time, float level, float sign, half4 hot) {
     float2 at = position - box.xy;
-    float count = 27, rows = 15;
-    float pitch = box.z / count, high = box.w / rows;
+    // always fifteen rows, and as many columns as keep the slots square. Their number is odd, so that one is the middle
+    float rows = 15, high = box.w / rows;
+    float count = max(2 * floor((box.z / high - 1) / 2) + 1, 13.0), pitch = box.z / count;
     float2 cell = floor(float2(at.x / pitch, at.y / high));
     float2 place = float2(fract(at.x / pitch) - 0.5, fract(at.y / high) - 0.5) * float2(pitch, high);
     float2 size = float2(pitch * 0.33, high * 0.31);
