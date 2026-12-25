@@ -5,5 +5,6 @@ public extension Look {
         .hud,
         .dots,
         .poster,
+        .ink,
     ]
 }

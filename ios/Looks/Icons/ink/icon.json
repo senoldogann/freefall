@@ -1,0 +1,7 @@
+{
+  "background": ["FFFFFF", "E3E9EF"],
+  "dark": ["1B222C", "0A0D12"],
+  "layers": [
+    {"file": "ring.svg", "color": "0C1524", "dark": "F1F5F9", "tinted": 1.0}
+  ]
+}
