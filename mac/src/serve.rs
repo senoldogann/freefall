@@ -191,17 +191,28 @@ impl Conversation {
         Ok(Self { thinker: thinker.clone(), current: Brain::start(thinker, prompt::SYSTEM)?, spare: Brain::start(thinker, prompt::SYSTEM)?, last_used: None })
     }
 
-    /// Whether the next request belongs to what was just talked about. If not, a new conversation begins.
+    /// Whether the next request belongs to what was just talked about. If not, or if nobody is left who heard it, a new
+    /// conversation begins.
     fn goes_on(&mut self) -> Result<bool, BrainError> {
+        let is_there = self.current.is_there();
         match self.last_used {
-            Some(last) if last.elapsed() < MEMORY => return Ok(true),
-            Some(_) => self.start_over()?,
-            None => {}
+            Some(last) if is_there && last.elapsed() < MEMORY => return Ok(true),
+            None if is_there => {}
+            _ => self.start_over()?,
         }
         Ok(false)
     }
 
+    /// With nobody who was there until now: the owner may have signed in with another account since they were started.
+    fn renew(&mut self) -> Result<(), BrainError> {
+        self.spare = Brain::start(&self.thinker, prompt::SYSTEM)?;
+        self.start_over()
+    }
+
     fn start_over(&mut self) -> Result<(), BrainError> {
+        if !self.spare.is_there() {
+            self.spare = Brain::start(&self.thinker, prompt::SYSTEM)?;
+        }
         let allowance = self.current.allowance();
         self.current = std::mem::replace(&mut self.spare, Brain::start(&self.thinker, prompt::SYSTEM)?);
         self.current.keep_allowance(allowance);
@@ -735,6 +746,9 @@ impl Service {
         }
         if wish.is_new_talk && self.talk.last_used.is_some() {
             self.talk.start_over()?;
+        }
+        if self.judge.as_mut().is_some_and(|judge| !judge.is_there()) {
+            self.judge = judge(&self.talk.thinker)?;
         }
         let guess = match guess {
             Some(guess) if fold(&guess.words) == fold(wish.words) => Some(guess),
