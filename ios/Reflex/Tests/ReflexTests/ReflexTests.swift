@@ -31,6 +31,9 @@ private func short(_ order: Order?) -> String {
     case let .agenda(day): "agenda \(format.string(from: day).prefix(10))"
     case let .weather(day, place): "weather \(format.string(from: day).prefix(10))\(place.map { " \($0)" } ?? "")"
     case let .fact(fact): "fact \(fact.rawValue)"
+    case .loudness(.up): "louder"
+    case .loudness(.down): "less loud"
+    case let .loudness(.percent(percent)): "loud \(percent)"
     case .undo: "undo"
     case .alarms: "alarms"
     case .silence(.everyAlarm): "silence all"
@@ -88,6 +91,27 @@ private let noon = format.date(from: "2026-12-24 13:10")!
     ("Yarın yağmur yağacak mı", "weather 2026-12-25"),
     ("Saat kaç", "fact time"),
     ("Pilim yüzde kaç", "fact battery"),
+    ("Sesi aç", "louder"),
+    ("Telefonun sesini biraz açar mısın", "louder"),
+    ("Sesi biraz kıs", "less loud"),
+    ("Sesi kapat", "loud 0"),
+    ("Sesi sonuna kadar aç", "loud 100"),
+    ("Sesi yarıya indir", "loud 50"),
+    ("Sesi yüzde 40 yap", "loud 40"),
+    ("Sesi %40 yap", "loud 40"),
+    ("Sesi yüzde kırk beşe getir", "loud 45"),
+    ("Sesi yüzde yetmişe çıkar", "loud 70"),
+    ("Sesi yüzde yüz yap", "loud 100"),
+    ("Ses yüzde kaç", "fact loudness"),
+    ("Sesi yüzde yüz elli yap", "-"),
+    ("Sesi yüzde 140 yap", "-"),
+    ("Sesi açma", "-"),
+    ("Sesi aç mı", "-"),
+    ("Sesi aç ve müziği durdur", "-"),
+    ("Televizyonun sesini kıs", "-"),
+    ("Sesli mesaj aç", "-"),
+    ("Alarmın sesini kıs", "-"),
+    ("Sesi kısık mı", "-"),
     ("iOS sürümünü söyle", "fact version"),
     ("Telefonda ne kadar boş yer kaldı", "fact storage"),
     ("Bugün günlerden ne", "fact date"),
