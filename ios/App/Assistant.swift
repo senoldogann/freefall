@@ -52,6 +52,7 @@ final class Assistant {
     @ObservationIgnored let hands = Hands()
     /// What the Mac remembers about the owner.
     @ObservationIgnored let memory = Memory()
+    @ObservationIgnored let brains = Brains()
     @ObservationIgnored fileprivate let mouth = Mouth()
     @ObservationIgnored fileprivate let island = Island()
     @ObservationIgnored fileprivate var hearing: Task<Void, Never>?
@@ -91,6 +92,7 @@ final class Assistant {
         link.onMessage = { [weak self] in self?.take($0) }
         link.onChange = { [weak self] in self?.macCame($0) }
         memory.onCorrection = { [weak self] in self?.link.send(.memory($0)) }
+        brains.onWish = { [weak self] in self?.link.send(.brain($0)) }
         mouth.onNote = { [link] in link.send(.note($0)) }
     }
 
@@ -323,6 +325,7 @@ final class Assistant {
             memory.show(message.rows ?? [])
             ear.names = message.names ?? []
             if let forgotten = message.forgotten { forget(forgotten) }
+        case .brains: brains.show(message.used, message.providers ?? [])
         case .notices: notices = message.notices ?? []
         case .working:
             guard phase == .working else { return }

@@ -77,6 +77,7 @@ pub enum News {
 
 pub struct Brains {
     kept: Thinkers,
+    keys: BTreeMap<Provider, Secret>,
     models: BTreeMap<Provider, Vec<String>>,
     busy: BTreeSet<Provider>,
     troubles: BTreeMap<Provider, String>,
@@ -87,13 +88,14 @@ pub struct Brains {
 
 impl Brains {
     pub fn load() -> Result<Self, StoreError> {
-        Ok(Self { kept: Thinkers::load()?, models: BTreeMap::new(), busy: BTreeSet::new(), troubles: BTreeMap::new(), news: mpsc::unbounded_channel(), postponed: Vec::new() })
+        let keys = Provider::ALL.into_iter().filter(|provider| provider.needs_key()).filter_map(|provider| Some((provider, store::brain_key(provider)?))).collect();
+        Ok(Self { kept: Thinkers::load()?, keys, models: BTreeMap::new(), busy: BTreeSet::new(), troubles: BTreeMap::new(), news: mpsc::unbounded_channel(), postponed: Vec::new() })
     }
 
     /// Who thinks now.
     pub fn mind(&self) -> Mind {
         let used = &self.kept.now().used;
-        Mind::new(used, store::brain_key(used.provider))
+        Mind::new(used, self.keys.get(&used.provider).cloned())
     }
 
     pub fn provider(&self) -> Provider {
@@ -103,7 +105,7 @@ impl Brains {
     pub fn page(&self) -> Page {
         let kept = self.kept.now();
         let row = |provider: Provider| {
-            let key = store::brain_key(provider);
+            let key = self.keys.get(&provider);
             let known: Vec<String> = provider.models().iter().map(|model| (*model).to_owned()).collect();
             Row {
                 provider,
@@ -128,6 +130,7 @@ impl Brains {
             }),
             Wish::DropKey { provider } => {
                 store::drop_brain_key(provider)?;
+                self.keys.remove(&provider);
                 self.models.remove(&provider);
                 self.troubles.remove(&provider);
                 if self.provider() == provider {
@@ -140,14 +143,14 @@ impl Brains {
                 if let Some(base) = provider.base()
                     && !self.models.contains_key(&provider)
                 {
-                    let key = store::brain_key(provider);
+                    let key = self.keys.get(&provider).cloned();
                     if key.is_some() || !provider.needs_key() {
                         self.ask(provider, async move { Ok(News::Models(provider, brain::models(base, key.as_ref()).await?)) });
                     }
                 }
             }
             Wish::Try { provider, model } => {
-                let key = store::brain_key(provider);
+                let key = self.keys.get(&provider).cloned();
                 self.ask(provider, async move { Ok(News::Tried(examine(Choice { provider, model, takes_effort: true }, key).await?)) });
             }
             Wish::Use { provider, model } => {
@@ -179,6 +182,7 @@ impl Brains {
             News::Accepted(provider, key, models) => {
                 self.busy.remove(&provider);
                 store::keep_brain_key(provider, &key)?;
+                self.keys.insert(provider, key);
                 self.models.insert(provider, models);
             }
             News::Tried(trial) => {

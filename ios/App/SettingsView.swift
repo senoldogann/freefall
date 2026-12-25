@@ -6,6 +6,7 @@ struct SettingsView: View {
     @AppStorage(Mouth.isLoudKey) private var isLoud = true
     @AppStorage(Voice.key) private var voice = Voice.chosen
     @AppStorage(Taste.lookKey) private var look = Look.altimeter.id
+    @State private var isReachedAnywhere = PrivateNetwork.address != nil
     @Environment(\.dismiss) private var dismiss
     @Environment(\.colors) private var colors
 
@@ -16,8 +17,11 @@ struct SettingsView: View {
                     LabeledContent("Mac") {
                         Text(assistant.isMacThere ? "Bağlı" : "Bağlı değil").foregroundStyle(.soft)
                     }
+                    NavigationLink { BrainPage(brains: assistant.brains, isMacThere: assistant.isMacThere) } label: {
+                        LabeledContent("Beyin") { Text(assistant.brains.used?.provider.name ?? "").foregroundStyle(.soft) }
+                    }
                 } footer: {
-                    Footer("Freefall, Mac'indeki Claude ile düşünür. Mac'in açık olmalı ve telefonunla aynı Wi-Fi'ye ya da kabloya bağlı olmalı.")
+                    Footer(isReachedAnywhere ? "Mac'inin açık olması yeter. Dışarıdayken ona Tailscale üzerinden ulaşırım." : "Mac'inin açık ve telefonunla aynı Wi-Fi'de olması yeter. Dışarıda da çalışsın istersen ikisine de Tailscale kur.")
                 }
                 Section {
                     NavigationLink { AppearanceView() } label: {
@@ -96,7 +100,7 @@ private struct PermissionRow: View {
             if isGiven {
                 Sign(.check).foregroundStyle(.signalText).accessibilityElement().accessibilityLabel("İzin verildi")
             } else {
-                Button("İzin ver", action: allow)
+                PageButton("İzin ver", action: allow)
             }
         } label: {
             Label { Text(permission.title) } icon: { Sign(permission.glyph).foregroundStyle(.soft) }

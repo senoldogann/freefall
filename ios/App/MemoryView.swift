@@ -118,7 +118,7 @@ private struct MemoryDetail: View {
                 }
             }
             Section {
-                Button("Unut", role: .destructive) {
+                PageButton("Unut", role: .destructive) {
                     memory.forget(row)
                     dismiss()
                 }
@@ -151,7 +151,7 @@ private struct ForgetEverything: View {
 
     var body: some View {
         Section {
-            Button("Hepsini unut", role: .destructive) { isAsking = true }
+            PageButton("Hepsini unut", role: .destructive) { isAsking = true }
                 .confirmationDialog("Her şeyi unutayım mı?", isPresented: $isAsking, titleVisibility: .visible) {
                     Button("Hepsini unut", role: .destructive) { memory.forgetEverything() }
                 } message: {

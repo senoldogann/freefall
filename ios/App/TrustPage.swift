@@ -22,7 +22,7 @@ struct TrustPage: View {
                 Section {
                     if trust.mode == .full {
                         LabeledContent("Biter") { Text(trust.end).foregroundStyle(.soft) }
-                        Button("Şimdi bitir") { assistant.trust = assistant.trust.with(.smart, until: nil) }
+                        PageButton("Şimdi bitir") { assistant.trust = assistant.trust.with(.smart, until: nil) }
                     } else {
                         Picker("Süre", selection: $span) {
                             ForEach(Trust.Span.allCases) { Text($0.name).tag($0) }

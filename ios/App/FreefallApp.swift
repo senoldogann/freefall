@@ -23,6 +23,9 @@ struct FreefallApp: App {
                     case "page:settings": SettingsView(assistant: .shared)
                     case "page:memory": NavigationStack { MemoryView(memory: Assistant.shared.memory, isMacThere: Assistant.shared.isMacThere) }
                     case "page:trust": NavigationStack { TrustPage(assistant: .shared) }
+                    case "page:brain": NavigationStack { BrainPage(brains: Assistant.shared.brains, isMacThere: Assistant.shared.isMacThere) }
+                    case let page where page.hasPrefix("page:brain:"):
+                        if let provider = Provider(rawValue: page.replacing("page:brain:", with: "")) { NavigationStack { ProviderPage(provider: provider, brains: Assistant.shared.brains) }.id(provider) }
                     case "page:look": NavigationStack { AppearanceView() }
                     default: EmptyView()
                     }
@@ -53,6 +56,13 @@ struct FreefallApp: App {
             guard Key.load() == key else { return }
             if let mode = Trust.Mode(rawValue: words.replacing("mode:", with: "")) { Assistant.shared.trust = Assistant.shared.trust.with(mode, until: nil); return }
             if words == "lose" { Assistant.shared.losesNextAnswer = true; return }
+            // try:<provider>:<model>, use:<provider>:<model>, key:<provider>:<an invented key>
+            let parts = words.split(separator: ":", maxSplits: 2).map(String.init)
+            if parts.count == 3, let provider = Provider(rawValue: parts[1]) {
+                if parts[0] == "try" { return Assistant.shared.brains.examine(parts[2], of: provider) }
+                if parts[0] == "use" { return Assistant.shared.brains.use(parts[2], of: provider) }
+                if parts[0] == "key" { return Assistant.shared.brains.keep(parts[2], for: provider) }
+            }
             if words.hasPrefix("page:") { rehearsedPage = words; return }
             for (word, key) in [("look:", Taste.lookKey), ("family:", Taste.familyKey), ("size:", Taste.sizeKey)] where words.hasPrefix(word) {
                 // nothing after the colon is the choice of the look, or of iOS

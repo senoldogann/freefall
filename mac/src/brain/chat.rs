@@ -208,7 +208,8 @@ fn stopped(error: reqwest::Error) -> BrainError {
 
 async fn refusal(response: Response) -> BrainError {
     let status = response.status().as_u16();
-    let body = response.text().await.unwrap_or_default();
+    // whoever refuses a key likes to repeat it, and this ends up in the log
+    let body = if [401, 403].contains(&status) { String::new() } else { response.text().await.unwrap_or_default() };
     BrainError::Status { status, body: body.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(400).collect() }
 }
 

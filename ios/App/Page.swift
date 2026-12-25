@@ -24,3 +24,18 @@ struct Footer: View {
     init(_ text: LocalizedStringKey) { self.text = text }
     var body: some View { Text(text).typeset(\.detail).foregroundStyle(.soft) }
 }
+
+/// Something to do on a page. It has the colour of what can be tapped, because a row by itself does not look it.
+struct PageButton: View {
+    let text: LocalizedStringKey
+    let role: ButtonRole?
+    let action: () -> Void
+
+    init(_ text: LocalizedStringKey, role: ButtonRole? = nil, action: @escaping () -> Void) {
+        self.text = text
+        self.role = role
+        self.action = action
+    }
+
+    var body: some View { Button(role: role, action: action) { Text(text).foregroundStyle(.signalText) } }
+}

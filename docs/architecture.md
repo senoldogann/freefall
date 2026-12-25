@@ -32,6 +32,19 @@ What was done on the third level is handed to a second Claude, the teacher, that
 5. The voice begins about 0.05 s after the answer is there. It is made on the phone (`voice/`), sentence by sentence while it
    is already being heard.
 
+## Who thinks
+
+Claude Sonnet, through Claude Code and the owner's own plan (`mac/src/brain/claude.rs`). On the page "Beyin" he can let somebody
+else think: Claude, OpenAI, Gemini, OpenRouter or xAI with a key of his own, or a model on his Mac through Ollama. All but
+Claude are asked through one interface, OpenAI's chat completions (`mac/src/brain/chat.rs`).
+
+- A model is examined before it may do anything: seven requests on invented screens, with the instructions the agent works with
+  (`mac/src/core/trial.rs`). Sonnet does seven of seven, its first line in about one second; a model with 0.6 billion
+  parameters does none or one.
+- Nobody is ever asked in the place of whom he chose. If that one gives no answer he is told why.
+- Only Claude has shown in our cases that it can judge risky steps. With anybody else he is asked himself.
+- A key goes from the phone through the tunnel into the Mac's Keychain and is shown nowhere but its last four characters.
+
 ## What is remembered
 
 - **Facts** (`mac/src/core/fact.rs`): whom and which app he means by a word, and how he wants things done. One thing has one
@@ -73,7 +86,8 @@ key. Tasks and orders have numbers and are done once, however often they are sen
 - **Secrets never reach a model** (`mac/src/core/conceal.rs`): passwords, codes, cards and account numbers are cut out before a
   page is read by anybody. The app Parolalar and Freefall itself are closed to the agent.
 - **A locked phone** is opened for what he planned, not for whoever speaks to it.
-- **Nothing that costs money is used.** If Claude would bill anything beyond the plan, Freefall stops and says so.
+- **Nothing that costs money is used** unless he gave a key for it. If Claude would bill anything beyond the plan, Freefall
+  stops and says so.
 
 ## What it looks like
 
@@ -89,12 +103,12 @@ travels with every message to the lock screen and with every alarm, because thos
 |---|---|
 | facts, use, habits, plans | sealed files in `~/Library/Application Support/Freefall` on the Mac, kept out of backups |
 | settings, the phone's address | files only the owner can read, in the same folder |
-| the passcode, the key of the sealed files, the key of the app, the key the phone knows this Mac by | the Mac's Keychain |
+| the passcode, his keys of other providers, the key of the sealed files, the key of the app, the key the phone knows this Mac by | the Mac's Keychain |
 | the last fifty requests, without the answers | the app's own folder on the phone, kept out of backups |
 | the voices | the app's own folder on the phone, put there by `tools/voice.sh` |
 
 What leaves the two devices: what he says and what came of it, the facts that fit it, and the visible text of the pages the
-agent works on, without secrets, to Anthropic through the owner's own sign-in. Speech is written down and spoken on the phone.
+agent works on, without secrets, to Anthropic through the owner's own sign-in, or to the provider he chose in its place. Speech is written down and spoken on the phone.
 
 ## What was tried and given up
 

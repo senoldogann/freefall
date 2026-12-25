@@ -114,7 +114,10 @@ what has been proved. It is loaded into every session through `CLAUDE.md`.
       phone an answer was lost on purpose, the Mac asked again, the appointment was there once.
 - [x] B1 Settings live in the app and reach the Mac at once. Proof 2026-12-25: the mode changed on the phone was in the service's
       log within a second, and back.
-- [ ] B2 Provider: Claude subscription (default), others behind the same interface. Needs B1. Proof: same ten tasks each.
+- [~] B2 Provider: Claude subscription (default), others behind the same interface: Claude, OpenAI, Gemini, OpenRouter and xAI
+      with a key, Ollama on the Mac. Needs B1. Proof 2026-12-25, from the page "Beyin" on the phone: Sonnet examined, 7 of 7 right,
+      first line after 1.06 s; a small model of Ollama's examined (1 of 7), let think and sent back again; a wrong key refused with
+      the reason. Open: a paid provider with a key of the owner's, the same ten tasks with it.
 - [x] B4 Says in time that the sign-in on the Mac is about to end (this one ends on 2027-01-03) or that a limit is reached,
       and until when; if Claude were to be paid for beyond the plan, nothing is asked any more. Proof 2026-12-25: shown on the
       phone for an invented sign-in with five days left; limits by unit tests with what Claude Code 2.1.358 sends.
