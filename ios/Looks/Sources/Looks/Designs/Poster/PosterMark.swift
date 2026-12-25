@@ -5,10 +5,7 @@ struct PosterMark: View {
     let flight: Flight
 
     var body: some View {
-        if flight.phase == .asking {
-            PosterStamp(phase: .asking).fill(.ink).padding(2).printed(.alarm)
-        } else {
-            PosterStamp(phase: flight.phase).fill(.signal).padding(1)
-        }
+        PosterStamp(phase: flight.phase).fill(.signal).padding(1)
+            .printed(flight.phase == .asking ? .alarm : .sheet)
     }
 }

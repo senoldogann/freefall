@@ -29,7 +29,7 @@ struct PosterType: Sendable {
             place: Cut(.poster, .title2, .semibold),
             heading: heading,
             body: Cut(.poster, .body, .semibold),
-            detail: Cut(.poster, .subheadline, .semibold),
+            detail: Cut(.poster, .subheadline, .regular),
             label: Cut(.poster, .subheadline, .heavy),
             number: Cut(.poster, .largeTitle, .heavy)
         )

@@ -22,8 +22,8 @@ struct PosterFall: View {
 private struct PosterWheel: View {
     let side: CGFloat
 
-    /// The more there are, the larger the wheel and the straighter they fall.
-    private static let arrows = 24
+    /// The more there are, the straighter they fall, but the larger is the wheel that iOS has to turn.
+    private static let arrows = 18
     /// How many fall in a second.
     private static let pace = 1.4
 
