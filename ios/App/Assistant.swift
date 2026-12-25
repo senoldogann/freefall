@@ -33,6 +33,8 @@ final class Assistant {
     /// A Mac that wants to take the place of the one this phone knows.
     private(set) var newcomer: Key?
     private(set) var past: [Turn] = []
+    /// What was not read must not be written over.
+    @ObservationIgnored private var isPastUnread = false
     /// How much it may do without asking.
     var trust = Trust.load() {
         didSet {
@@ -72,7 +74,14 @@ final class Assistant {
     var level: Float { ear.level }
 
     private init() {
-        past = (try? JSONDecoder().decode([Turn].self, from: Data(contentsOf: Self.file))) ?? []
+        do {
+            past = try JSONDecoder().decode([Turn].self, from: Data(contentsOf: Self.file))
+        } catch CocoaError.fileReadNoSuchFile {
+            past = []
+        } catch {
+            // it is there and cannot be read now, as on a phone that nobody has unlocked since it started
+            isPastUnread = true
+        }
         link.onMessage = { [weak self] in self?.take($0) }
         link.onChange = { [weak self] in self?.macCame($0) }
         mouth.onNote = { [link] in link.send(.note($0)) }
@@ -364,6 +373,7 @@ final class Assistant {
 
     private func remember(_ request: String, _ result: String, _ hasWorked: Bool) {
         past = Array(([Turn(id: UUID(), request: request, result: result, hasWorked: hasWorked, date: .now)] + past).prefix(50))
+        guard !isPastUnread else { return }
         let turns = past
         saving = Task { [saving] in
             // one after another, and never while somebody waits for an answer
@@ -378,7 +388,7 @@ final class Assistant {
         do {
             // iOS does not make this folder by itself
             try FileManager.default.createDirectory(at: .applicationSupportDirectory, withIntermediateDirectories: true)
-            try JSONEncoder().encode(turns).write(to: file, options: [.atomic, .completeFileProtectionUnlessOpen])
+            try JSONEncoder().encode(turns).write(to: file, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
             return nil
         } catch {
             return "\(error)"
