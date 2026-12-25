@@ -22,7 +22,16 @@ pub fn shows(screen: &Screen, text: &str) -> bool {
 /// The same where the thing itself was opened: what stands in the fields of a saved note is the note. A search field only
 /// repeats what somebody looked for.
 pub fn holds(screen: &Screen, text: &str) -> bool {
-    screen.items.iter().any(|item| item.role != Role::Search && says(item, text))
+    screen.items.iter().any(|item| item.role != Role::Search && !is_found_nothing(screen, item) && says(item, text))
+}
+
+/// With which a search says that there is nothing: "“süt” için sonuç yok" names what is not there.
+const NOTHING: [&str; 6] = [" sonuc yok ", " bulunamadi ", " sonuc bulunamadi ", " no results ", " nothing found ", " ei tuloksia "];
+
+fn is_found_nothing(screen: &Screen, item: &Item) -> bool {
+    let is_search = screen.items.iter().any(|field| field.role == Role::Search && !field.value.is_empty());
+    let said = fold(&item.text());
+    is_search && item.role.is_passive() && NOTHING.iter().any(|words| said.contains(words))
 }
 
 /// Whether all of this is said about the same thing: in one row, or on a page with its name as the heading. In a list of
@@ -101,6 +110,11 @@ mod tests {
         // that somebody looked for it does not mean that it is there
         let search = page_of(&[(45, 0, "Arayın", "süt"), (48, 0, "Sonuç Yok", "")]);
         assert!(!holds(&search, "süt") && is_shown(&search, &[], &texts(&["süt"])) && !is_quote(&search, "süt", true));
+        let nothing = page_of(&[(45, 0, "Arayın", "süt"), (48, 0, "“süt” için sonuç yok", "")]);
+        assert!(is_shown(&nothing, &[], &texts(&["süt"])));
+        // but somebody may have written the same words
+        let chat_says = page_of(&[(48, 0, "Ali", ""), (48, 0, "Süt için sonuç yok", "")]);
+        assert!(holds(&chat_says, "süt"));
         // no text at all proves nothing
         assert!(!is_shown(&chat("", ""), &[], &[]) && !shows(&chat("", ""), " "));
     }
