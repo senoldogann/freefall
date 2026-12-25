@@ -1299,7 +1299,7 @@ mod tests {
         let hp = handshake(&mut adapter, &mut test_rx, &mut test_tx).await;
 
         let data = TcpFlags { psh: true, ack: true, ..Default::default() };
-        let together: Vec<u8> = (0..10).flat_map(|n| peer_ipv6_pkt(hp, PEER_ISN + 1 + n * 100, 0, data.clone(), &[n as u8; 100])).collect();
+        let together: Vec<u8> = (0..10).flat_map(|n| peer_ipv6_pkt(hp, PEER_ISN + 1 + n * 100, 0, data, &[n as u8; 100])).collect();
         test_tx.write_all(&together).await.unwrap();
         for _ in 0..10 {
             adapter.process_tcp_packet().await.unwrap();
