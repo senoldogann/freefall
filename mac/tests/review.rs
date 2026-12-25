@@ -1,10 +1,12 @@
 //! What the review of 2026-12-24 asked for. No phone and no real Claude is needed.
 
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
 use freefall::ax::archive::{self, ObjectRef, Request};
-use freefall::ax::session::{Companion, Session};
-use freefall::ax::{Element, Rect, Translator, traits, wire};
+use freefall::ax::session::{self, Companion, Session};
+use freefall::ax::{AxError, Element, Rect, Translator, traits, wire};
 use freefall::brain::{Brain, Thinker};
 use freefall::core::catalog::{App, Catalog};
 use freefall::core::guard::{Record, Risk, Verdict, judge, may_open, risk_of_control};
@@ -243,16 +245,15 @@ async fn s4_whoever_gets_the_tree_leaves_and_the_other_one_stays() {
         let ((first, mut one), (second, mut two)) = (greet().await, greet().await);
         let mut companion = Companion::of(&first, second);
         assert_eq!((need(&mut one).await, need(&mut two).await), (Some(true), Some(true)));
-        assert!(tokio::time::timeout(Duration::from_secs(30), wire::read(&mut two)).await.is_err() && companion.successor().is_none() && companion.is_here());
+        assert!(tokio::time::timeout(Duration::from_secs(30), async { tokio::join!(wire::read(&mut two), companion.successor()) }).await.is_err() && companion.is_here());
         let (leaves, stays) = if is_first { (&mut one, &mut two) } else { (&mut two, &mut one) };
         // a single element whose text has changed is no tree
         leaves.write_all(&tree("AXPTreeDumpTypeAdditionalData")).await.expect("written");
-        tokio::time::sleep(Duration::from_secs(1)).await;
-        assert!(companion.successor().is_none() && companion.is_here());
+        assert!(tokio::time::timeout(Duration::from_secs(1), companion.successor()).await.is_err() && companion.is_here());
         leaves.write_all(&tree("AXPTreeDumpTypeInitialDump")).await.expect("written");
-        tokio::time::sleep(Duration::from_secs(1)).await;
-        let successor = companion.successor();
+        let successor = tokio::time::timeout(Duration::from_secs(1), companion.successor()).await.expect("one of them leaves");
         assert!(successor.is_some() == is_first && !companion.is_here());
+        assert!(tokio::time::timeout(Duration::from_secs(1), companion.successor()).await.is_err());
         let eyes = successor.unwrap_or(first);
         assert_eq!(need(leaves).await, Some(false));
         // answers still go to their questions, and trees that come all the same are noticed
@@ -267,6 +268,30 @@ async fn s4_whoever_gets_the_tree_leaves_and_the_other_one_stays() {
         assert_eq!(answer.expect("answered").result.text(), "this is A");
         assert_eq!(eyes.trees(), 1);
     }
+}
+
+/// The second session only saves time, and a later iOS may not let it in.
+#[tokio::test(start_paused = true)]
+async fn s5_one_session_is_enough_to_go_on() {
+    for is_silent in [false, true] {
+        let (mine, turn) = (Mutex::new(None), AtomicUsize::new(0));
+        let greeting = async || match turn.fetch_add(1, Ordering::Relaxed) {
+            0 => {
+                let (session, phone) = greet().await;
+                *mine.lock().expect("nobody panicked") = Some(phone);
+                Ok(session)
+            }
+            _ if is_silent => std::future::pending().await,
+            _ => Err(AxError::Closed),
+        };
+        let start = tokio::time::Instant::now();
+        let (eyes, mut companion) = session::pair(greeting).await.expect("one was let in");
+        assert!(eyes.is_open() && companion.is_refused() && !companion.is_here() && start.elapsed() < Duration::from_secs(1));
+        assert!(tokio::time::timeout(Duration::from_secs(1), companion.successor()).await.is_err());
+        let mut phone = mine.lock().expect("nobody panicked").take().expect("somebody was let in");
+        assert_eq!(need(&mut phone).await, Some(true));
+    }
+    assert!(session::pair(async || Err::<Session, _>(AxError::Closed)).await.is_err());
 }
 
 // Claude, played by a script in front of the real one on PATH:

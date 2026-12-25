@@ -17,8 +17,7 @@ public extension Look {
             drift: .spring(duration: 2.4, bounce: 0),
             entrance: .focus(7),
             wording: .focus(9),
-            stageRate: 30,
-            backdropRate: 1
+            stageRate: StageRate(listening: 30, working: 30, asking: nil)
         ),
         glyphs: .phosphor,
         surface: .solid,

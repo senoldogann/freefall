@@ -6,8 +6,9 @@
 //! was never paired with this Mac refuses it.
 
 use std::collections::BTreeSet;
+use std::fmt::Debug;
 use std::net::{IpAddr, Ipv4Addr};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use astro_dnssd::{ServiceBrowserBuilder, ServiceEventType};
 use idevice::core_device_proxy::CoreDeviceProxy;
@@ -19,9 +20,10 @@ use idevice::tcp::handle::AdapterHandle;
 use idevice::usbmuxd::{Connection, UsbmuxdAddr, UsbmuxdConnection};
 use idevice::{IdeviceError, IdeviceService};
 use tokio::task::JoinHandle;
+use tokio::time::Instant;
 use tracing::info;
 
-use crate::remote::{self, Control};
+use crate::remote::{self, Answer, Calls, Control};
 
 const LABEL: &str = "freefall";
 const ANNOUNCED: &str = "_apple-mobdev2._tcp";
@@ -31,6 +33,16 @@ const TIME_FOR_MORE: Duration = Duration::from_millis(100);
 const TIME_TO_RESOLVE: Duration = Duration::from_secs(1);
 /// A phone that has gone does not refuse, it keeps silent.
 const TIME_TO_ANSWER: Duration = Duration::from_secs(3);
+/// How long the way from anywhere is waited for when the phone is just back at home.
+const TIME_TO_FOLLOW: Duration = Duration::from_millis(500);
+/// How long the phone is called every half second once there is a reason to. A minute of that costs its radio little,
+/// hours of it would not.
+const EAGER: Duration = Duration::from_secs(60);
+/// A phone that dozes may say no, or let the Mac in and drop it, every few minutes all night. A reason to call it that
+/// often counts only if the last one that counted is so long ago. The time this Mac sleeps does not count.
+const BETWEEN_MINUTES: Duration = Duration::from_secs(600);
+/// Nobody's address (RFC 5737). What this Mac would write there from changes with its network.
+const OUTSIDE: Ipv4Addr = Ipv4Addr::new(192, 0, 2, 1);
 
 #[derive(Debug, thiserror::Error)]
 pub enum WayError {
@@ -112,21 +124,76 @@ pub struct Anywhere {
     pub record: Vec<u8>,
 }
 
+/// This Mac's addresses, towards the phone and towards everything else.
+type Place = [Option<IpAddr>; 2];
+
+/// Whether the phone may be back at any moment. Three things speak for it: that its loss was just noticed, that this Mac
+/// is somewhere else, and that a phone that was silent says no.
+///
+/// It begins when the Mac notices, not when the phone goes. Through Tailscale a phone nobody talks to counts as lost only
+/// after the patience of `crate::remote`, about ten minutes, unless it closes the way itself or, when it is back, says at
+/// the next knock that it has forgotten it. Whoever stays away for longer than a minute after that is found no sooner for
+/// this.
+#[derive(Debug, Clone, Copy)]
+struct Hope {
+    /// Whether the last search was in vain.
+    is_missing: bool,
+    place: Place,
+    /// When a reason counted last.
+    began: Option<Instant>,
+    /// When the phone said no last.
+    refused: Option<Instant>,
+}
+
+impl Hope {
+    const NONE: Self = Self { is_missing: false, place: [None, None], began: None, refused: None };
+
+    fn is_fresh(self, now: Instant) -> bool {
+        self.began.is_some_and(|began| now.duration_since(began) < EAGER)
+    }
+
+    /// The one brake on all reasons.
+    fn with_reason(self, now: Instant) -> Self {
+        Self { began: if is_long_ago(self.began, now) { Some(now) } else { self.began }, ..self }
+    }
+
+    /// A phone on mobile data says no for hours. Only the first no is news.
+    fn refused(self, now: Instant) -> Self {
+        Self { refused: Some(now), ..if is_long_ago(self.refused, now) { self.with_reason(now) } else { self } }
+    }
+
+    /// Before a search: whoever was not missing was lost just now, and a Mac that is somewhere else may meet the phone there.
+    fn searching(self, place: Place, now: Instant) -> Self {
+        let has_reason = !self.is_missing || place != self.place;
+        Self { place, ..if has_reason { self.with_reason(now) } else { self } }
+    }
+}
+
+fn is_long_ago(last: Option<Instant>, now: Instant) -> bool {
+    last.is_none_or(|last| now.duration_since(last) >= BETWEEN_MINUTES)
+}
+
 /// Remembers where the phone was, because asking there first is the quickest way back to it.
 pub struct Way {
     udid: String,
     last: Option<IpAddr>,
     anywhere: Option<Anywhere>,
+    /// How it was reached the last time.
+    came_by: Option<Kind>,
+    hope: Hope,
     /// When the phone's screen reader was started anew for us.
     reader_began: Option<Instant>,
+    /// How often iOS built trees of the screen although nothing should have made it.
+    disturbances: usize,
 }
 
 /// iOS starts a service that was ended again at once, but not twice within ten seconds.
 const BETWEEN_READERS: Duration = Duration::from_secs(11);
+const MOST_DISTURBANCES: usize = 3;
 
 impl Way {
     pub fn new(udid: &str, anywhere: Option<Anywhere>) -> Self {
-        Self { udid: udid.to_owned(), last: None, anywhere, reader_began: None }
+        Self { udid: udid.to_owned(), last: None, anywhere, came_by: None, hope: Hope::NONE, reader_began: None, disturbances: 0 }
     }
 
     /// Whether the phone's screen reader may be ended now without having to wait for the next one. It counts as done.
@@ -138,21 +205,59 @@ impl Way {
         is_rested
     }
 
+    /// The same where that is to keep iOS from building trees of the screen. A later iOS may not mind the two sessions any more,
+    /// so this gives up soon.
+    pub fn may_quieten(&mut self) -> bool {
+        let may = self.disturbances < MOST_DISTURBANCES && self.may_renew_reader();
+        self.disturbances += usize::from(may);
+        may
+    }
+
+    /// The phone told a new address, or the first one, by which it is reached from anywhere.
+    pub fn moves(&mut self, anywhere: Option<Anywhere>) {
+        self.anywhere = anywhere;
+    }
+
+    /// Whether the last search was in vain, but the next may not be.
+    pub fn is_hopeful(&self) -> bool {
+        self.hope.is_missing && self.hope.is_fresh(Instant::now())
+    }
+
+    /// Looks for the phone once, everywhere.
     pub async fn open(&mut self) -> Result<Route, WayError> {
+        let towards = self.anywhere.as_ref().map_or(OUTSIDE, |anywhere| anywhere.address);
+        let place = [remote::own_address(towards).await, remote::own_address(OUTSIDE).await];
+        self.hope = self.hope.searching(place, Instant::now());
+        let route = self.search().await;
+        self.hope.is_missing = route.is_err();
+        self.came_by = route.as_ref().map_or(self.came_by, |route| Some(route.kind));
+        route
+    }
+
+    async fn search(&mut self) -> Result<Route, WayError> {
         let mut usb = UsbmuxdConnection::default().await.map_err(on_mac("cable service"))?;
         if let Some(cable) = cable(&mut usb, &self.udid).await? {
             let proxy = CoreDeviceProxy::connect(&cable).await.map_err(on_phone("tunnel"))?;
             return through(proxy, Kind::Cable, None).await.map_err(on_phone("tunnel"));
         }
-        // before the network at home, because it goes on where that one ends
-        if let Some(Anywhere { address, record }) = &self.anywhere {
-            match remote::open(*address, record).await {
-                Ok(Some(route)) => return Ok(route),
-                Ok(None) => {}
-                Err(error) => info!(%error, "no way from anywhere"),
+        let door = match self.anywhere.clone() {
+            None => self.neighbour(&mut usb).await?,
+            Some(Anywhere { address, record }) => {
+                let goes_on = self.came_by == Some(Kind::Anywhere);
+                let (hope, found) = answer(self.hope, goes_on, || remote::call(address), self.neighbour(&mut usb)).await;
+                self.hope = hope;
+                match found? {
+                    Found::AtHome(door) => door,
+                    Found::Anywhere(stream) => match remote::enter(stream, address, &record).await {
+                        Ok(route) => return Ok(route),
+                        Err(error) => {
+                            info!(%error, "not let in from anywhere");
+                            self.neighbour(&mut usb).await?
+                        }
+                    },
+                }
             }
-        }
-        let door = self.neighbour(&mut usb).await?;
+        };
         let entered = tokio::time::timeout(TIME_TO_ANSWER, enter(&door)).await.map_err(|_| IdeviceError::Timeout);
         let (proxy, pulse) = entered.and_then(|entered| entered).map_err(on_phone("tunnel"))?;
         through(proxy, Kind::Network, Some(pulse)).await.map_err(on_phone("tunnel"))
@@ -192,6 +297,55 @@ impl Way {
             }
         }
         Err(WayError::NotFound { others })
+    }
+}
+
+/// Where the phone answered.
+#[derive(Debug, PartialEq, Eq)]
+enum Found<S, D> {
+    Anywhere(S),
+    AtHome(D),
+}
+
+/// Asks from anywhere before the network at home, because that way goes on where the network ends. Whoever called in vain
+/// has hung up when this returns. `goes_on` tells that the phone was reached from anywhere the last time.
+async fn answer<S: Debug, D, E, F: Future<Output = Answer<S>>>(
+    hope: Hope,
+    goes_on: bool,
+    call: impl Fn() -> F,
+    home: impl Future<Output = Result<D, E>>,
+) -> (Hope, Result<Found<S, D>, E>) {
+    let mut calls = Calls::new(&call);
+    let first = if hope.is_fresh(Instant::now()) { calls.next().await } else { call().await };
+    let hope = if matches!(first, Answer::Refused) { hope.refused(Instant::now()) } else { hope };
+    if let Answer::Open(stream) = first {
+        return (hope, Ok(Found::Anywhere(stream)));
+    }
+    if !hope.is_missing {
+        info!(answer = ?first, "no way from anywhere");
+    }
+    let found = if hope.is_fresh(Instant::now()) { first_of(&mut calls, home).await } else { home.await.map(Found::AtHome) };
+    // whoever has just come home can be reached from anywhere a moment later, and that way does not end at the door
+    let is_followed = hope.is_missing && goes_on && !matches!(first, Answer::NoWay(_));
+    match found {
+        Ok(Found::AtHome(door)) if is_followed => {
+            let followed = tokio::time::timeout(TIME_TO_FOLLOW, calls.until_open()).await;
+            (hope, Ok(followed.map_or(Found::AtHome(door), Found::Anywhere)))
+        }
+        found => (hope, found),
+    }
+}
+
+/// Goes on calling from anywhere while the network at home is searched, so that a phone that comes back does not wait for
+/// the end of the search.
+async fn first_of<S, D, E, F: Future<Output = Answer<S>>>(
+    calls: &mut Calls<impl FnMut() -> F, F>,
+    home: impl Future<Output = Result<D, E>>,
+) -> Result<Found<S, D>, E> {
+    tokio::select! {
+        biased;
+        stream = calls.until_open() => Ok(Found::Anywhere(stream)),
+        door = home => door.map(Found::AtHome),
     }
 }
 
@@ -265,4 +419,89 @@ pub async fn allow_network(door: &Door) -> Result<(), WayError> {
         settings.set_value(permission, true.into(), Some("com.apple.mobile.wireless_lockdown")).await.map_err(on_phone("settings service"))?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use std::cell::Cell;
+
+    use super::*;
+
+    const PLACE: Place = [None, None];
+    const MINUTE: Duration = Duration::from_secs(60);
+
+    #[tokio::test(start_paused = true)]
+    async fn a_reason_to_hurry_counts_once_in_ten_minutes() {
+        let start = Instant::now();
+        let after = |minutes: u32| start + minutes * MINUTE;
+        let missing = Hope { is_missing: true, ..Hope::NONE.searching(PLACE, start) };
+        assert!(missing.is_fresh(start + MINUTE / 2) && !missing.is_fresh(after(1)));
+        assert!(!missing.searching(PLACE, after(60)).is_fresh(after(60)));
+
+        let lost = |hope: Hope, now| Hope { is_missing: false, ..hope }.searching(hope.place, now);
+        let elsewhere = |hope: Hope, now| hope.searching(hope.place.map(|own| own.xor(Some(OUTSIDE.into()))), now);
+        let reasons: [fn(Hope, Instant) -> Hope; 3] = [lost, elsewhere, Hope::refused];
+        for first in reasons {
+            assert!(!first(missing, after(9)).is_fresh(after(9)));
+            let hope = first(missing, after(60));
+            assert!(hope.is_fresh(after(60)));
+            for second in reasons {
+                assert!(!second(hope, after(69)).is_fresh(after(69)) && second(hope, after(70)).is_fresh(after(70)));
+            }
+        }
+
+        // hours of no are one reason, and none against the next
+        let refusing = (60..=180).step_by(3).fold(missing, |hope, minute| hope.refused(after(minute)));
+        assert_eq!(refusing.began, Some(after(60)));
+        assert!(elsewhere(refusing, after(181)).is_fresh(after(181)) && lost(refusing, after(181)).is_fresh(after(181)));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_phone_that_lets_in_and_drops_all_night_is_hurried_one_minute_in_twelve() {
+        let (start, calls, mut hope) = (Instant::now(), Cell::new(0), Hope::NONE);
+        let is_open = || start.elapsed().as_secs() % 180 < 10;
+        let call = async || {
+            calls.set(calls.get() + 1);
+            if is_open() {
+                return Answer::Open(());
+            }
+            tokio::time::sleep(TIME_TO_LOOK).await;
+            Answer::Silent
+        };
+        while start.elapsed() < 120 * MINUTE {
+            let home = async {
+                tokio::time::sleep(TIME_TO_LOOK).await;
+                Err::<(), _>("nobody")
+            };
+            let (after, found) = answer(hope.searching(PLACE, Instant::now()), true, call, home).await;
+            hope = Hope { is_missing: found.is_err(), ..after };
+            while found.is_ok() && is_open() {
+                tokio::time::sleep(MINUTE / 60).await;
+            }
+            tokio::time::sleep(MINUTE / 30).await;
+        }
+        // once in five seconds, and ten minutes of twice a second
+        assert!(calls.get() < 120 * 12 + 10 * 120, "{} calls in two hours", calls.get());
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_phone_that_comes_back_during_the_search_at_home_is_let_in_at_once() {
+        for late in (0..3000).step_by(130).map(Duration::from_millis) {
+            let back = Instant::now() + late;
+            let mut calls = Calls::new(async || match Instant::now() >= back {
+                true => Answer::Open(()),
+                false => {
+                    tokio::time::sleep(TIME_TO_LOOK).await;
+                    Answer::Silent
+                }
+            });
+            // at home it is not found in vain before three seconds are over
+            let home = async {
+                tokio::time::sleep(TIME_TO_ANSWER).await;
+                Err::<(), _>("nobody")
+            };
+            assert_eq!(first_of(&mut calls, home).await, Ok(Found::Anywhere(())));
+            assert!(back.elapsed() <= Duration::from_millis(500), "back after {late:?}, let in {:?} later", back.elapsed());
+        }
+    }
 }

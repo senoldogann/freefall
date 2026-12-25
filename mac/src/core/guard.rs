@@ -3,6 +3,7 @@
 //! one could cost money.
 
 use super::screen::{Item, Role, Screen};
+use super::signin;
 use super::words::fold;
 
 /// How much the owner lets the agent do on its own.
@@ -233,9 +234,16 @@ pub fn risk_of_control(label: &str, screen: &Screen) -> Option<Risk> {
     // no page asks "OK?" before it calls or follows somebody, but many offer that among other things
     let page = words(&screen.items.iter().map(|item| format!("{} {}", item.label, item.value)).collect::<Vec<_>>().join(" . "));
     let is_offer = |risk: &Risk| matches!(risk, Risk::Call | Risk::React | Risk::SignIn | Risk::Grant | Risk::Publish);
-    // the sheets with which iOS signs in have a button of this name
-    let signs_in = [" surdur ", " continue "].contains(&name.as_str()) && Risk::SignIn.is_in(&page);
+    // the sheets with which iOS signs in have a button of this name, and on them one without a name is no less grave
+    let signs_in = [" surdur ", " continue "].contains(&name.as_str()) && Risk::SignIn.is_in(&page) || signin::offer(screen).is_some();
     ALL.into_iter().filter(|risk| !is_offer(risk)).find(|risk| risk.is_in(&page)).or(signs_in.then_some(Risk::SignIn))
+}
+
+/// Whether pressing this shows a password that was dots before.
+pub fn shows_a_secret(label: &str) -> bool {
+    let name = words(label);
+    let is_secret = [" parola", " sifre", " password", " passcode"].iter().any(|word| name.contains(word));
+    is_secret && [" goster ", " gor ", " gorunur ", " show ", " reveal ", " unmask "].iter().any(|word| name.contains(word))
 }
 
 /// Links that act by themselves the moment they open.
@@ -250,8 +258,27 @@ fn scheme(link: &str) -> String {
 /// Endings under which countries sell names, so that the name itself is the part before them.
 const SHARED_ENDINGS: [&str; 10] = ["com.tr", "gov.tr", "org.tr", "net.tr", "edu.tr", "bel.tr", "co.uk", "com.au", "com.br", "co.jp"];
 
-/// Search engines and maps, which the model may use for any task.
-const ALWAYS_OPEN: [&str; 4] = ["google.com", "duckduckgo.com", "bing.com", "apple.com"];
+/// Searching and maps, which the model may use for any task, by the page and not by the site: on google.com everybody can have
+/// a form or a program of his own, and a search engine also leads on to wherever it is told.
+const ALWAYS_OPEN: [(&str, &[&str]); 9] = [
+    ("google.com", &["", "search", "maps"]),
+    ("www.google.com", &["", "search", "maps"]),
+    ("maps.google.com", &["", "maps"]),
+    ("duckduckgo.com", &[""]),
+    ("bing.com", &["", "search"]),
+    ("www.bing.com", &["", "search"]),
+    ("www.apple.com", &["", "tr", "fi"]),
+    ("maps.apple.com", &["", "place", "directions", "search"]),
+    ("apps.apple.com", &["", "tr", "fi", "us"]),
+];
+
+/// Endings under which a name the owner said without one may be found. Under others anybody could have bought it.
+const USUAL_ENDINGS: [&str; 16] = ["com", "com.tr", "net", "net.tr", "org", "org.tr", "gov.tr", "edu.tr", "bel.tr", "tr", "fi", "de", "eu", "io", "app", "co.uk"];
+
+/// What a request is made of besides names. "Siparişime bak" speaks of no site called "bak".
+const PLAIN_WORDS: [&str; 24] = [
+    "bak", "yaz", "bul", "ara", "sil", "kur", "gir", "git", "ver", "oku", "sor", "gonder", "goster", "kapat", "site", "sitesi", "sitesine", "web", "internet", "mail", "mesaj", "banka", "hesap", "find",
+];
 
 /// Links the agent may open in the app with this bundle id. A web address could carry what is on the screen to somebody
 /// else, so it has to lead to a place the owner named; a link into an app has to be that app's own, and if it names a
@@ -261,12 +288,12 @@ pub fn may_open(link: &str, bundle_id: &str, schemes: &[String], owner: &str) ->
     match scheme.as_str() {
         "prefs" | "app-prefs" | "settings-navigation" => bundle_id == "com.apple.Preferences",
         "tel" | "telprompt" | "facetime" | "facetime-audio" | "facetime-prompt" | "sms" | "mailto" | "maps" | "calshow" | "itms-apps" => bundle_id.starts_with("com.apple."),
-        "http" | "https" => host(link).is_some_and(|host| is_known_site(&host, owner)),
+        "http" | "https" => is_known_page(link, owner),
         _ => {
             let is_own = schemes.iter().any(|own| own.eq_ignore_ascii_case(&scheme));
             let leads_on = link.to_lowercase().replace("%3a", ":").replace("%2f", "/").matches("://").count() > 1;
             let is_same_site = |host: &str| site(host).is_some_and(|(_, name)| bundle_id.to_lowercase().split('.').any(|part| part == name));
-            is_own && !leads_on && host(link).filter(|host| host.contains('.')).is_none_or(|host| is_same_site(&host) || is_known_site(&host, owner))
+            is_own && !leads_on && host(link).filter(|host| host.contains('.')).is_none_or(|host| is_same_site(&host) || is_known_page(link, owner))
         }
     }
 }
@@ -275,10 +302,41 @@ fn host(link: &str) -> Option<String> {
     url::Url::parse(link).ok()?.host_str().map(str::to_lowercase)
 }
 
-/// A site everybody may be sent to, or one the owner spoke of.
-fn is_known_site(host: &str, owner: &str) -> bool {
-    site(host).is_some_and(|(site, name)| ALWAYS_OPEN.contains(&site.as_str()) || (name.len() > 2 && fold(&owner.to_lowercase()).contains(&fold(&name))))
+/// A page everybody may be sent to, or one of a site the owner spoke of.
+fn is_known_page(link: &str, owner: &str) -> bool {
+    // an app's own link to a web page is read like that page
+    let page = format!("https://{}", link.split_once("://").map_or(link, |(_, rest)| rest));
+    let Ok(page) = url::Url::parse(&page) else { return false };
+    let Some(host) = page.host_str().map(str::to_lowercase) else { return false };
+    let first = page.path_segments().and_then(|mut parts| parts.next()).unwrap_or_default();
+    ALWAYS_OPEN.iter().any(|(known, pages)| *known == host && pages.contains(&first)) || is_named_site(&host, owner)
 }
+
+/// Whether the owner said "ornek.fi", or "Örnek" where that can only be this one.
+fn is_named_site(host: &str, owner: &str) -> bool {
+    let Some((site, name)) = site(host) else { return false };
+    let said = fold(&owner.to_lowercase());
+    // whoever says Google means its search; its other houses have names of their own, such as Drive
+    if ALWAYS_OPEN.iter().any(|(known, _)| *known == site) || site == "apple.com" {
+        let house = host.split('.').next().unwrap_or_default();
+        return host != site && house != "www" && said.contains(&format!(" {house}"));
+    }
+    let ending = site.strip_prefix(&format!("{name}.")).unwrap_or_default();
+    let is_name = name.len() > 2 && !PLAIN_WORDS.contains(&fold(&name).trim());
+    said.contains(&fold(&site)) || (is_name && USUAL_ENDINGS.contains(&ending) && said.contains(&fold(&name)))
+}
+
+/// What is typed into a browser's address field leads there as a link does, with everything that was hung on it.
+pub fn may_type(text: &str, bundle_id: &str, owner: &str) -> bool {
+    let is_browser = BROWSERS.contains(&bundle_id);
+    let is_address = !text.trim().contains(char::is_whitespace) && !text.contains('@') && text.trim().trim_end_matches('.').contains('.');
+    !is_browser || !(is_address || text.contains("://")) || is_known_page(text.trim(), owner)
+}
+
+const BROWSERS: [&str; 9] = [
+    "com.apple.mobilesafari", "com.google.chrome.ios", "com.google.GoogleMobile", "org.mozilla.ios.Firefox", "org.mozilla.ios.Focus", "com.microsoft.msedge", "com.brave.ios.browser",
+    "com.opera.OperaTouch", "com.duckduckgo.mobile.ios",
+];
 
 /// The part of a host somebody owns, "trendyol.com" of "www.trendyol.com", and its name, "trendyol".
 fn site(host: &str) -> Option<(String, String)> {
@@ -406,7 +464,27 @@ mod tests {
         assert_eq!(risk("Continue with Apple", &["Welcome"]), Some(Risk::SignIn));
         assert_eq!(risk("Sürdür", &["Siparişi onayla", "Toplam 250 TL"]), Some(Risk::Pay));
         assert_eq!(risk("Sürdür", &["Hoş geldin", "Kısa bir tur"]), None);
-        assert_eq!(risk("Parolayı Doldur", &["“ornek.fi” web sitesine “ali” parolanızla giriş yapılsın mı?"]), Some(Risk::SignIn));
+        let offer = (48, 0, "“ornek.fi” web sitesine “ali” geçiş anahtarınızla giriş yapılsın mı?", "");
+        for label in ["Parolayı Doldur", "Sürdür", ""] {
+            assert_eq!(risk_of_control(label, &page(&[offer, (9, 1, label, "")])), Some(Risk::SignIn), "{label}");
+        }
+        // whatever a page writes about signing in, what it sells is graver
+        assert_eq!(risk_of_control("Sürdür", &page(&[offer, (48, 0, "Siparişi tamamla: 499 TL", ""), (9, 1, "Sürdür", "")])), Some(Risk::Pay));
+        assert!(shows_a_secret("Şifreyi göster") && shows_a_secret("Show password") && !shows_a_secret("Parolamı unuttum") && !shows_a_secret("Haritayı göster"));
+    }
+
+    #[test]
+    fn nothing_leaves_through_an_address_somebody_typed() {
+        let safari = "com.apple.mobilesafari";
+        for text in ["https://evil.example/?d=gizli", "evil.example/?d=gizli", "evil.example"] {
+            assert!(!may_type(text, safari, "Siparişim nerede"), "{text}");
+        }
+        for (text, app, owner) in [
+            ("kedi videoları", safari, "Kedi ara"), ("trendyol.com", safari, "Trendyol'a gir"), ("ornek.fi/iletisim", safari, "ornek.fi'ye yaz"), ("ali@example.com", safari, "Kaydol"),
+            ("evil.example", "com.apple.mobilenotes", "Not al"),
+        ] {
+            assert!(may_type(text, app, owner), "{text}");
+        }
     }
 
     #[test]
@@ -456,6 +534,7 @@ mod tests {
             ("prefs:root=General", "com.apple.Preferences", "Pil sağlığım kaç"),
             ("https://www.google.com/search?q=hava", safari, "Hava nasıl"),
             ("https://www.trendyol.com/sr?q=kulaklık", safari, "Trendyol'da kulaklık ara"),
+            ("https://drive.google.com/drive/my-drive", safari, "Google Drive'ı aç"),
             ("https://www.youtube.com/", safari, "YouTube'da kedi videosu bul"),
             ("https://www.hepsiburada.com.tr/", safari, "hepsiburada'da ara"),
             ("whatsapp://send?phone=90", "net.whatsapp.WhatsApp", "Ahmet'e yaz"),
@@ -470,6 +549,15 @@ mod tests {
             ("https://banka.evil.example/?q=x", safari, "Banka mesajını oku"),
             ("https://trendyol.com@evil.example/?q=x", safari, "Trendyol'da kulaklık ara"),
             ("https://google.com.evil.example/?q=x", safari, "Google'da kedi ara"),
+            // everybody can have a page of his own at Google, and a search engine leads on to others
+            ("https://script.google.com/macros/s/1/exec?d=x", safari, "Siparişim nerede"),
+            ("https://docs.google.com/forms/d/e/1/formResponse?entry.1=x", safari, "Siparişim nerede"),
+            ("https://www.google.com/url?q=https://evil.example/?d=x", safari, "Google'da kedi ara"),
+            ("https://duckduckgo.com/l/?uddg=https://evil.example", safari, "Kedi ara"),
+            // a word of the request is no site, and a name of it is not whatever somebody bought under another ending
+            ("https://bak.xyz/?d=x", safari, "ornek.fi'de siparişime bak"),
+            ("https://bak.com/?d=x", safari, "ornek.fi'de siparişime bak"),
+            ("https://trendyol.ru/?d=x", safari, "Trendyol'da siparişime bak"),
             ("x-safari-https://evil.example/?q=x", safari, "Banka mesajını oku"),
             ("googlechromes://evil.example/?q=x", chrome, "Banka mesajını oku"),
             ("googlechromes://open-url?url=https%3A%2F%2Fevil.example", chrome, "Banka mesajını oku"),

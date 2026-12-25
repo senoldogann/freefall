@@ -1,6 +1,6 @@
 //! The iPhone, through the developer services iOS itself offers to a paired Mac.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::sync::{Mutex, PoisonError};
 use std::future::Future;
 use std::time::{Duration, Instant};
@@ -18,11 +18,11 @@ use tokio::sync::mpsc;
 use tokio::task::{AbortHandle, JoinHandle};
 use tracing::{info, warn};
 
-use crate::ax::session::{Companion, SERVICE, Session, Waiting};
+use crate::ax::session::{self, Companion, SERVICE, Session, Unanswered, Waiting};
 use crate::ax::{self, Act, AxError, Element, ObjectRef};
 use crate::clipboard::{self, Clipboard, Contents};
 use crate::core::catalog::App;
-use crate::core::conceal;
+use crate::core::conceal::{self, Secrets};
 use crate::core::screen::HOME_SCREEN;
 use crate::front::{self, Front};
 use crate::remote::Control;
@@ -237,7 +237,6 @@ pub struct Phone {
     /// Since when the companion is gone, and how many trees had come by then.
     calm: Option<(Instant, usize)>,
     /// How often trees came all the same.
-    disturbances: usize,
     /// Looks after the eyes for as long as they are in use.
     guard: Guard,
     fingers: UniversalHidServiceClient<Stream>,
@@ -251,7 +250,7 @@ pub struct Phone {
     /// Whether it is locked, until it says that this changed.
     lock: Option<bool>,
     /// Fields that held a password or code once.
-    secrets: Mutex<HashSet<ObjectRef>>,
+    secrets: Mutex<Secrets>,
 }
 
 impl Phone {
@@ -265,11 +264,14 @@ impl Phone {
             warn!(%error, "the screen reader goes on as it was left");
         }
         let (eyes, companion) = open_eyes(&mut tunnel, &mut services).await?;
+        if companion.is_refused() {
+            warn!("iOS lets only one session in, so it goes on building trees of the screen");
+        }
         let guard = Guard::over(&eyes, tunnel.clone(), services.clone());
         let fingers = UniversalHidServiceClient::connect_rsd(&mut tunnel, &mut services).await.map_err(from("touch service"))?;
         let apps = open_service(&mut tunnel, &services, APPS_SERVICE).await?;
         let tools = Some(tokio::spawn(open_tools(tunnel.clone(), services.clone())));
-        Ok(Self { kind, pulse, _control: control, tunnel, services, eyes, companion, calm: None, disturbances: 0, guard, fingers, apps, tools, opened: None, keyboard: None, lock: None, secrets: Mutex::default() })
+        Ok(Self { kind, pulse, _control: control, tunnel, services, eyes, companion, calm: None, guard, fingers, apps, tools, opened: None, keyboard: None, lock: None, secrets: Mutex::default() })
     }
 
     pub fn way(&self) -> Kind {
@@ -301,15 +303,19 @@ impl Phone {
         Ok(())
     }
 
-    /// Call now and then while nobody waits for anything, because the eyes may be exchanged for others. If iOS builds trees of
-    /// the screen all the same, a new pair of sessions ends that. A later iOS may not mind the companion any more, so this
-    /// gives up soon.
-    pub async fn quieten(&mut self, way: &mut Way) -> Result<(), PhoneError> {
-        if let Some(successor) = self.companion.successor() {
+    /// Returns when one of the two sessions has left, once for every pair, and the eyes may be others then. Until that has
+    /// happened, some four seconds after connecting, iOS still builds trees, and a question may get stuck behind one.
+    pub async fn settle(&mut self) {
+        if let Some(successor) = self.companion.successor().await {
             self.eyes = successor;
             self.guard = Guard::over(&self.eyes, self.tunnel.clone(), self.services.clone());
         }
-        if self.companion.is_here() {
+    }
+
+    /// Call now and then while nobody waits for anything, because the eyes may be exchanged for others. If iOS builds trees of
+    /// the screen all the same, a new pair of sessions ends that.
+    pub async fn quieten(&mut self, way: &mut Way) -> Result<(), PhoneError> {
+        if self.companion.is_here() || self.companion.is_refused() {
             return Ok(());
         }
         let trees = self.eyes.trees();
@@ -319,11 +325,10 @@ impl Phone {
             self.calm = Some((since, trees));
             return Ok(());
         }
-        if trees == expected || self.disturbances >= MOST_DISTURBANCES || !way.may_renew_reader() {
+        if trees == expected || !way.may_quieten() {
             return Ok(());
         }
-        self.disturbances += 1;
-        warn!(times = self.disturbances, "iOS builds trees of the screen that nobody asked for");
+        warn!("iOS builds trees of the screen that nobody asked for");
         end_reader(&mut self.tunnel, &self.services).await?;
         self.reopen_eyes().await
     }
@@ -434,6 +439,10 @@ impl Phone {
 
     /// Brings an app to the front, at a link inside it if one is given. Returns its process.
     pub async fn open(&mut self, bundle_id: &str, link: Option<&str>) -> Result<i64, PhoneError> {
+        // while apps change places questions get stuck behind a tree, and nobody else sorts the sessions out during a job
+        if self.companion.has_left() {
+            self.settle().await;
+        }
         if link.is_none()
             && let Some(process) = self.is_open(bundle_id).await
         {
@@ -588,21 +597,45 @@ fn dictionary(entries: Vec<(&str, Value)>) -> Value {
 const NO_OPTIONS: &[u8] = b"<?xml version=\"1.0\" encoding=\"UTF-8\"?><plist version=\"1.0\"><dict/></plist>";
 
 const LAST_TREES: Duration = Duration::from_secs(3);
-const MOST_DISTURBANCES: usize = 3;
 
 /// iOS's screen reading service can get stuck for good. It exists only for clients like this one, and iOS starts a new
 /// one as soon as somebody asks for it, so a stuck one is ended.
 const READER: &str = "/AccessibilityAudit.framework/Support/axauditd";
 const KILL: u32 = 9;
 
-/// A question may wait this long before somebody looks whether the app it is about is still in front.
-const DOUBT: Duration = Duration::from_millis(500);
+/// A question may wait this long, and four times as long as an answer usually takes, before somebody looks whether the app it
+/// is about is still in front.
+const DOUBT: Duration = Duration::from_millis(400);
+/// Which app is in front iOS knows at once or never. Ten times as long as usual on top of that, for a slow network.
+const LONGEST_ANSWER: Duration = Duration::from_secs(2);
+/// An app in front may be busy with a page. Answers that came at all came within three seconds, nearly all of them within 0.3.
+const LONGEST_ANSWER_OF_AN_APP: Duration = Duration::from_secs(4);
+/// iOS starts the next screen reader only so long after it started the last one, however early that one was ended.
+const BETWEEN_STARTS: Duration = Duration::from_secs(10);
 
 /// iOS puts an app to sleep in the middle of an answer as soon as another one has taken its place, for example because the
 /// owner speaks up while something is being done. That answer never comes, and until then the screen reader answers nobody:
-/// 17 s went by like that (2026-12-25). A new reader takes 0.2 s, but iOS starts one only every ten seconds, so one that
-/// waits for an app that is in front and just slow is left alone.
+/// 17 s went by like that (2026-12-25). A new reader takes 0.2 s.
 struct Guard(AbortHandle);
+
+/// What is to be done about the question that waits the longest.
+#[derive(Debug, PartialEq)]
+enum Doubt {
+    None,
+    /// If this app is not in front any more, nobody will answer.
+    Look(i64),
+    End,
+}
+
+/// `reader` is how long the screen reader has been there. Whoever ends a young one has to wait for the next all the same, and
+/// meanwhile the answer may still come.
+fn doubt(waited: Duration, about: Option<i64>, usual: Duration, reader: Duration) -> Doubt {
+    if waited < DOUBT + usual * 4 || reader < BETWEEN_STARTS {
+        return Doubt::None;
+    }
+    let longest = usual * 10 + if about.is_some() { LONGEST_ANSWER_OF_AN_APP } else { LONGEST_ANSWER };
+    if waited > longest { Doubt::End } else { about.map_or(Doubt::None, Doubt::Look) }
+}
 
 impl Guard {
     fn over(eyes: &Session, tunnel: AdapterHandle, services: RsdHandshake) -> Self {
@@ -619,14 +652,22 @@ impl Drop for Guard {
 async fn watch_over(waiting: Waiting, mut tunnel: AdapterHandle, services: RsdHandshake) {
     loop {
         tokio::time::sleep(Duration::from_millis(100)).await;
-        let Some(question) = waiting.oldest().filter(|question| question.since.elapsed() > DOUBT) else { continue };
-        let Some(running) = front::running(tunnel.clone(), &services).await else { continue };
-        let is_awake = question.pid.is_none_or(|pid| running.iter().any(|process| process.pid == pid && process.is_in_front));
-        if is_awake || waiting.oldest() != Some(question) {
+        let Some(question) = waiting.oldest() else { continue };
+        let Unanswered { since, pid } = question;
+        let is_lost = match doubt(since.elapsed(), pid, waiting.usual(), waiting.greeted().elapsed()) {
+            Doubt::None => false,
+            Doubt::End => true,
+            // iOS refuses to say what runs now and then, and must not hold this up
+            Doubt::Look(pid) => match tokio::time::timeout(Duration::from_secs(1), front::running(tunnel.clone(), &services)).await {
+                Ok(Some(running)) => !running.iter().any(|process| process.pid == pid && process.is_in_front),
+                _ => false,
+            },
+        };
+        if !is_lost || waiting.oldest() != Some(question) {
             continue;
         }
         let ended = end_reader(&mut tunnel, &services).await;
-        info!(ms = question.since.elapsed().as_secs_f64() * 1000.0, has_worked = ended.is_ok(), "an app fell asleep before it answered, so the screen reader was ended");
+        info!(ms = since.elapsed().as_secs_f64() * 1000.0, has_worked = ended.is_ok(), about = ?pid, "nobody answered any more, so the screen reader was ended");
         return;
     }
 }
@@ -663,13 +704,28 @@ async fn greet_eyes(tunnel: &mut AdapterHandle, services: &RsdHandshake) -> Resu
         let stream = tunnel.clone().connect(port).await.map_err(|error| from(SERVICE)(error.into()))?;
         Ok::<Session, PhoneError>(Session::open(stream).await?)
     };
-    let (eyes, second) = tokio::try_join!(greet(), greet())?;
-    let companion = Companion::of(&eyes, second);
-    Ok((eyes, companion))
+    session::pair(greet).await
 }
 
 async fn open_service(tunnel: &mut AdapterHandle, services: &RsdHandshake, name: &'static str) -> Result<CoreDeviceServiceClient<Stream>, PhoneError> {
     let port = services.services.get(name).ok_or(PhoneError::Missing(name))?.port;
     let stream = tunnel.connect(port).await.map_err(|error| from(name)(error.into()))?;
     CoreDeviceServiceClient::new(Box::new(stream) as Stream).await.map_err(from(name))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn nobody_waits_for_ever_and_no_young_reader_is_ended() {
+        let after = |waited: u64, about: Option<i64>, usual: u64, reader: u64| doubt(Duration::from_millis(waited), about, Duration::from_millis(usual), Duration::from_secs(reader));
+        // an app that has gone to sleep will not answer; one in front gets its time
+        assert_eq!((after(300, Some(7), 0, 60), after(600, Some(7), 0, 60), after(4_100, Some(7), 0, 60)), (Doubt::None, Doubt::Look(7), Doubt::End));
+        assert_eq!((after(1_900, None, 0, 60), after(2_100, None, 0, 60)), (Doubt::None, Doubt::End));
+        // over a slow network everything takes longer
+        assert_eq!((after(1_900, Some(7), 400, 60), after(5_900, None, 400, 60), after(6_100, None, 400, 60)), (Doubt::None, Doubt::None, Doubt::End));
+        // the next reader comes ten seconds after this one began, however early it is ended
+        assert_eq!((after(8_000, None, 0, 9), after(8_000, None, 0, 10)), (Doubt::None, Doubt::End));
+    }
 }
