@@ -1,0 +1,197 @@
+//! Pressing, holding, touching and setting things. Whatever cannot be undone is pressed once.
+
+use std::time::Duration;
+
+use super::{Agent, QUIET, Stop, doubt, refuse};
+use crate::ax::{self, Act, AxError, ObjectRef};
+use crate::core::guard::{self, Risk};
+use crate::core::ledger::State;
+use crate::core::screen::{Item, Role, has_reached};
+use crate::core::signin;
+use crate::phone::Spot;
+use crate::ports::{Device, Mind};
+
+const QUIET_PICTURE: Duration = Duration::from_millis(120);
+
+impl<D: Device, M: Mind> Agent<'_, D, M> {
+    /// Presses without a finger, which cannot miss. A few controls only listen to real touches; those get one when the
+    /// model insists after it was told that nothing happened. Nothing is ever pressed twice by itself.
+    pub(super) async fn press(&mut self, item: &Item) -> Result<(), Stop> {
+        self.may_press(item)?;
+        self.let_written_page_leave().await;
+        self.task.book.passes(&self.now);
+        let risk = guard::risk_of_item(item, &self.now);
+        let is_repeated = self.unmoved.take() == Some((item.role, item.label.clone()));
+        if is_repeated && risk.is_some() {
+            return refuse("it was pressed already; look what came of it");
+        }
+        self.consent(risk, &item.label).await?;
+        if is_repeated {
+            self.remember(risk);
+            self.phone.touch(self.spot(item), Duration::ZERO).await?;
+        } else {
+            self.act_once(item.object, risk).await?;
+        }
+        self.leave_trail(item);
+        if self.stir(QUIET).await? || item.role.takes_value() || item.role.takes_text() || item.is_selected {
+            return Ok(());
+        }
+        self.unmoved = Some((item.role, item.label.clone()));
+        doubt("nothing changed on the screen; tap it once more only if you are sure that it is the right thing")
+    }
+
+    /// The same rules as for pressing: many things happen on a long press, too.
+    pub(super) async fn hold(&mut self, item: &Item) -> Result<(), Stop> {
+        self.may_press(item)?;
+        if self.offer_behind(item).is_some() {
+            return refuse("iOS signs in with this; tap it");
+        }
+        self.task.book.passes(&self.now);
+        let risk = guard::risk_of_item(item, &self.now);
+        self.consent(risk, &item.label).await?;
+        self.remember(risk);
+        self.phone.touch(self.spot(item), Duration::from_millis(700)).await?;
+        self.settle(risk, State::Pressed)?;
+        self.leave_trail(item);
+        self.stir(QUIET).await?;
+        Ok(())
+    }
+
+    pub(super) fn may_press(&self, item: &Item) -> Result<(), Stop> {
+        if !self.task.limits.allow_pressing(item.role) {
+            return refuse("refused by the phone: this session may only look");
+        }
+        if !item.is_enabled {
+            return refuse(format!("\"{}\" is disabled", item.label));
+        }
+        if self.now.has_secret && guard::shows_a_secret(&item.label) {
+            return refuse("what is hidden there stays hidden");
+        }
+        Ok(())
+    }
+
+    pub(super) fn leave_trail(&mut self, item: &Item) {
+        let what = if item.label.is_empty() { &item.value } else { &item.label };
+        self.trail.push(what.clone());
+        let surplus = self.trail.len().saturating_sub(4);
+        self.trail.drain(..surplus);
+    }
+
+    /// Presses something that may not be pressed twice. It counts as pressed from before the phone was told, because an
+    /// answer can get lost; only if the thing was gone nothing happened for sure.
+    pub(super) async fn act_once(&mut self, object: ObjectRef, risk: Option<Risk>) -> Result<(), Stop> {
+        let before = self.record.clone();
+        self.remember(risk);
+        match ax::act(self.phone.eyes(), object, Act::Press).await {
+            Ok(_) => self.settle(risk, State::Pressed),
+            Err(AxError::Refused { .. }) => {
+                self.record = before;
+                self.settle(risk, State::Absent)?;
+                refuse("it is gone")
+            }
+            Err(AxError::Closed | AxError::Timeout(_)) => {
+                self.settle(risk, State::Unknown)?;
+                self.phone.reopen_eyes().await?;
+                doubt("the phone did not say whether it worked; look what came of it and do not press it again before you know")
+            }
+            Err(error) => Err(error.into()),
+        }
+    }
+
+    pub(super) async fn act(&mut self, object: ObjectRef, act: Act) -> Result<bool, Stop> {
+        match ax::act(self.phone.eyes(), object, act).await {
+            Ok(did) => Ok(did),
+            Err(AxError::Refused { .. }) => refuse("it is gone"),
+            Err(AxError::Closed | AxError::Timeout(_)) => {
+                self.phone.reopen_eyes().await?;
+                doubt("the phone did not say whether it worked; look what came of it")
+            }
+            Err(error) => Err(error.into()),
+        }
+    }
+
+    pub(super) async fn set(&mut self, item: &Item, value: &str) -> Result<(), Stop> {
+        self.may_change()?;
+        if !item.role.takes_value() {
+            return refuse(format!("a {} has no value to set; tap it instead", item.role.name()));
+        }
+        if has_reached(&item.value, value) {
+            return Ok(());
+        }
+        self.has_changed_something = true;
+        if item.role == Role::Switch {
+            self.switched.push((item.label.clone(), value.to_owned()));
+            return self.press(item).await;
+        }
+        self.turn(item, value).await
+    }
+
+    /// Turns a wheel, slider or stepper step by step until it shows the value.
+    async fn turn(&mut self, item: &Item, value: &str) -> Result<(), Stop> {
+        let number = |text: &str| text.chars().skip_while(|c| !c.is_ascii_digit()).take_while(char::is_ascii_digit).collect::<String>().parse::<i64>().ok();
+        let mut act = match (number(value), number(&item.value)) {
+            (Some(wanted), Some(now)) if wanted < now => Act::Decrement,
+            _ => Act::Increment,
+        };
+        let mut last = item.value.clone();
+        let mut has_turned_back = false;
+        for _ in 0..75 {
+            self.act(item.object, act).await?;
+            let now = ax::look_at(self.phone.eyes(), item.object).await?.value;
+            if has_reached(&now, value) {
+                self.is_unseen = true;
+                self.now = self.glance().await?;
+                return Ok(());
+            }
+            if now == last {
+                if has_turned_back {
+                    break;
+                }
+                has_turned_back = true;
+                act = if act == Act::Increment { Act::Decrement } else { Act::Increment };
+            }
+            last = now;
+        }
+        doubt(format!("it stopped at {last}"))
+    }
+
+    /// Return sends, orders or searches, depending on what the key says.
+    pub(super) async fn enter(&mut self) -> Result<(), Stop> {
+        self.may_change()?;
+        self.now = self.glance().await?;
+        // in a search field Return searches, whatever stands on the key
+        let is_search = self.now.items.iter().any(|item| item.is_focused && item.role == Role::Search);
+        let label = self.now.return_key.clone().unwrap_or_default();
+        let risk = if is_search { None } else { guard::risk_of_control(&label, &self.now) };
+        self.consent(risk, &label).await?;
+        match self.now.return_object {
+            Some(key) => self.act_once(key, risk).await?,
+            None => {
+                self.remember(risk);
+                self.phone.press_return().await?;
+                self.settle(risk, State::Pressed)?;
+            }
+        }
+        self.stir(QUIET).await?;
+        Ok(())
+    }
+
+    /// A place on the last picture. If the list knows what is there, its name decides whether that is allowed.
+    pub(super) async fn touch(&mut self, x: u32, y: u32) -> Result<(), Stop> {
+        self.may_change()?;
+        if signin::offer(&self.now).is_some() {
+            return refuse("iOS offers to sign in here; tap its button by its name");
+        }
+        let spot = Spot { x: f64::from(x) / 1000.0, y: f64::from(y) / 1000.0 };
+        let point = (spot.x * self.now.frame.width, spot.y * self.now.frame.height);
+        let label = self.now.items.iter().rfind(|item| item.frame.contains(point)).map(|item| item.label.clone()).unwrap_or_default();
+        let risk = guard::risk_of_control(&label, &self.now);
+        self.consent(risk, &label).await?;
+        self.remember(risk);
+        self.phone.touch(spot, Duration::ZERO).await?;
+        self.settle(risk, State::Pressed)?;
+        // pages that need a picture often show no change to those who only read
+        self.stir(QUIET_PICTURE).await?;
+        Ok(())
+    }
+}

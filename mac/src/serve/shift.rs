@@ -7,7 +7,10 @@ use jiff::civil::DateTime;
 use tracing::{info, warn};
 
 use super::remember;
-use super::{BROKE_OFF, Begun, Guess, ServeError, Service, Share, TIME_TO_SAY_IT, Wish, judge, now};
+use super::appointment::TIME_TO_SAY_IT;
+use super::talk::{Guess, judge};
+use super::work::{Begun, Share, Wish};
+use super::{BROKE_OFF, ServeError, Service, now};
 use crate::agent::{self, AgentError, Outcome, Proof, Report};
 use crate::brain::BrainError;
 use crate::companion::{Companion, FromApp, JobLine, ToApp};

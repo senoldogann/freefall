@@ -1,0 +1,100 @@
+//! Writing into fields.
+
+use std::time::Duration;
+
+use tokio::time::Instant;
+
+use super::{Agent, QUIET, Stop, doubt, now, refuse};
+use crate::ax::{Act, ObjectRef};
+use crate::core::guard;
+use crate::core::screen::{self, Item, Role};
+use crate::core::words::fold;
+use crate::phone::PhoneError;
+use crate::ports::{Device, Mind};
+
+impl<D: Device, M: Mind> Agent<'_, D, M> {
+    pub(super) async fn write(&mut self, item: &Item, text: &str, coming: &[String]) -> Result<(), Stop> {
+        self.may_change()?;
+        if !item.role.takes_text() {
+            return refuse(format!("a {} takes no text", item.role.name()));
+        }
+        if !guard::may_type(text, &self.now.bundle_id, self.task.words) {
+            return refuse("the phone does not open such addresses; search for it, or go there by pressing");
+        }
+        if item.role == Role::Password || self.phone.is_secret(item.object) {
+            return refuse("only iOS or the owner fills in passwords and codes; leave the page open and end with need login or need code");
+        }
+        if item.role != Role::Search {
+            self.task.book.wrote(&self.now, text, now())?;
+        }
+        self.ask_early(text, coming).await;
+        self.put(item, text).await?;
+        if item.role != Role::Search {
+            // what Return does here has to be read off iOS's own keyboard
+            self.phone.let_go();
+        }
+        self.remember(None);
+        self.has_changed_something |= item.role != Role::Search;
+        self.written.push(text.to_owned());
+        // what a search suggests comes in by itself
+        self.now = self.glance().await?;
+        self.is_unseen = true;
+        Ok(())
+    }
+
+    /// Now and then a field does not take the text, in Notes four times in a row (2026-12-25): the cursor was not there any
+    /// more, or it is another field by now. A finger puts it back.
+    pub(super) async fn put(&mut self, item: &Item, text: &str) -> Result<(), Stop> {
+        if self.put_once(item, text).await? {
+            return Ok(());
+        }
+        self.phone.let_go();
+        self.now = self.glance().await?;
+        let is_there = |item: &Item| item.role.takes_text() && fold(&item.text()).contains(fold(text).trim_end());
+        if self.now.items.iter().any(is_there) {
+            return Ok(());
+        }
+        let Some(field) = screen::relocate(item, &self.now).cloned() else { return refuse("the field is gone") };
+        self.phone.touch(self.spot(&field), Duration::ZERO).await?;
+        self.stir(QUIET).await?;
+        let field = self.now.items.iter().find(|item| item.is_focused && item.role.takes_text()).cloned().unwrap_or(field);
+        if self.put_once(&field, text).await? { Ok(()) } else { doubt("the text did not arrive in the field") }
+    }
+
+    /// Returns whether the text arrived.
+    async fn put_once(&mut self, item: &Item, text: &str) -> Result<bool, Stop> {
+        let typing = self.phone.prepare_typing(text);
+        let (typing, field) = tokio::join!(typing, self.focus(item));
+        let typing = typing?;
+        let field = match field {
+            Ok(field) => field,
+            Err(problem) => {
+                self.phone.take_back(typing).await?;
+                return Err(problem);
+            }
+        };
+        match self.phone.paste(typing, field, text).await {
+            Err(PhoneError::NotTyped) => Ok(false),
+            result => Ok(result.map(|()| true)?),
+        }
+    }
+
+    /// Puts the cursor into a field and returns the field that has it: a search field often moves when it is used.
+    async fn focus(&mut self, item: &Item) -> Result<ObjectRef, Stop> {
+        if item.is_focused {
+            return Ok(item.object);
+        }
+        self.let_written_page_leave().await;
+        self.act(item.object, Act::Press).await?;
+        let start = Instant::now();
+        loop {
+            self.now = self.glance().await?;
+            if let Some(focused) = self.now.items.iter().find(|item| item.is_focused && item.role.takes_text()) {
+                return Ok(focused.object);
+            }
+            if start.elapsed() > QUIET {
+                return Ok(item.object);
+            }
+        }
+    }
+}

@@ -1,0 +1,80 @@
+//! The app on the phone: finding it, and telling it what the owner is to see.
+
+use tracing::{info, warn};
+
+use super::{APP, BROKE_OFF, ServeError, Service};
+use crate::agent::{AgentError, Outcome, Report};
+use crate::companion::{self, Companion, Missing, PlanLine, ToApp};
+use crate::core::schedule::{self, Plan};
+use crate::phone::{Phone, PhoneError};
+
+impl Service {
+    /// The app on the phone, if it is running and is what it says it is.
+    pub(super) async fn find_app(&mut self, phone: &mut Phone) -> Result<Option<Companion>, PhoneError> {
+        match Companion::connect(phone, &self.key).await {
+            Ok(app) => {
+                info!("app connected");
+                self.is_paired = true;
+                // first what he may be waiting for: what is remembered is long, and the way may be slow
+                self.tell_last(Some(&app));
+                self.show_job(Some(&app));
+                self.show_plans(Some(&app));
+                self.show_notices(Some(&app));
+                self.show_brains(Some(&app));
+                self.show_memory(Some(&app));
+                self.runner.wake();
+                return Ok(Some(app));
+            }
+            Err(Missing::Absent) => {}
+            Err(Missing::Unpaired) if self.is_paired => {}
+            Err(Missing::Unpaired) => {
+                info!("introducing this Mac to the app");
+                self.is_paired = true;
+                phone.open(APP, Some(&companion::pairing_link(&self.key))).await?;
+            }
+            Err(Missing::Stranger) => warn!("something on the phone answers in the app's place"),
+        }
+        Ok(None)
+    }
+
+    pub(super) fn show_plans(&self, app: Option<&Companion>) {
+        let line = |plan: &Plan| PlanLine { id: plan.id, when: schedule::in_turkish(&plan.when), task: plan.task.clone() };
+        if let Some(app) = app {
+            app.send(ToApp::Plans { plans: self.plans.all().iter().map(line).collect() });
+        }
+    }
+
+    pub(super) fn show_notices(&self, app: Option<&Companion>) {
+        if let Some(app) = app {
+            app.send(ToApp::Notices { notices: self.notices() });
+        }
+    }
+
+    pub(super) fn show_brains(&self, app: Option<&Companion>) {
+        if let Some(app) = app {
+            app.send(ToApp::Brains { page: self.brains.page() });
+        }
+    }
+
+    /// What the app is told about how it went.
+    pub(super) fn told(&mut self, outcome: Result<Report, AgentError>) -> Result<ToApp, ServeError> {
+        Ok(match outcome.map(|report| report.outcome) {
+            Ok(Outcome::Done(text)) => ToApp::Done { text },
+            Ok(Outcome::Answer(text)) => ToApp::Answer { text },
+            Ok(Outcome::Failed(text)) => ToApp::Failed { text },
+            Ok(Outcome::Stopped) => ToApp::Failed { text: "Durdurdum.".into() },
+            // these have become jobs
+            Ok(Outcome::Parts(_) | Outcome::Needs(_)) => ToApp::Failed { text: BROKE_OFF.to_owned() },
+            Err(AgentError::Brain(error)) => {
+                warn!(%error, "whoever thinks failed");
+                let text = self.why_silent(&error);
+                self.ask_anew();
+                ToApp::Failed { text }
+            }
+            Err(error) => {
+                warn!(%error, "task broke off");
+                ToApp::Failed { text: BROKE_OFF.to_owned() }
+            }
+        })
+    }
+}

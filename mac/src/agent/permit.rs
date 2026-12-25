@@ -1,0 +1,136 @@
+//! Whether a step may be taken: what the owner has asked for, what he is asked, and what only he can do.
+
+use std::time::Duration;
+
+use tokio::time::Instant;
+
+use super::{Agent, Event, Moving, Outcome, Stop, doubt, now, refuse};
+use crate::consent::{self, Question, Step};
+use crate::core::action::{self, Action, Aim};
+use crate::core::guard::{self, Risk, Verdict};
+use crate::core::job::Gate;
+use crate::core::screen::{self, Found, Item};
+use crate::core::signin;
+use crate::ports::{Device, Mind};
+
+/// So long iOS may wait for the owner's face.
+const TIME_FOR_A_FACE: Duration = Duration::from_secs(30);
+
+impl<D: Device, M: Mind> Agent<'_, D, M> {
+    /// What iOS would sign in with if this were pressed. A page can write the words of iOS itself, so whatever may pay, send or
+    /// delete something stays that, however its page speaks of signing in.
+    pub(super) fn offer_behind(&self, item: &Item) -> Option<signin::Offer> {
+        let is_graver = guard::risk_of_item(item, &self.now).is_some_and(|risk| risk != Risk::SignIn);
+        if is_graver || !signin::takes_up(item, &self.now) { None } else { signin::offer(&self.now) }
+    }
+
+    /// iOS signs in with what it keeps itself as soon as the owner has looked at the phone. Nothing of it is ever read here,
+    /// and only he can let it happen.
+    pub(super) async fn sign_in(&mut self, button: &Item, offer: &signin::Offer) -> Result<(), Stop> {
+        self.may_change()?;
+        self.may_press(button)?;
+        if offer.is_foreign {
+            return refuse("what iOS offers here was kept for another site or is for another device. Close it and end with need login");
+        }
+        if self.task.consent.owner.is_none() {
+            return refuse("nobody is at the phone now to show iOS his face. Leave the page open and end with need login");
+        }
+        let risk = Some(Risk::SignIn);
+        // asked each time, with the place: that a page to sign in was opened before says nothing about where this one signs in
+        let title = format!("{} ({})", button.label, offer.title());
+        self.ask_consent(Risk::SignIn, self.task.book.times(Risk::SignIn), &title).await?;
+        self.task.book.pressed(&self.now, &title, now())?;
+        (self.notify)(Event::Look { place: offer.place.clone() });
+        self.act_once(button.object, risk).await?;
+        self.leave_trail(button);
+        let start = Instant::now();
+        while start.elapsed() < TIME_FOR_A_FACE {
+            if *self.task.stopped.borrow() {
+                return Err(Stop::Ended(Box::new(Outcome::Stopped)));
+            }
+            let screen = self.glance().await?;
+            if signin::offer(&screen).is_none() {
+                self.moving = Some(Moving { from: std::mem::replace(&mut self.now, screen), since: Instant::now(), awaited: None });
+                self.is_unseen = true;
+                return Ok(());
+            }
+            tokio::time::sleep(Duration::from_millis(200)).await;
+        }
+        doubt("the owner did not look at the phone, so iOS has not signed in. Leave the page open and end with need login")
+    }
+
+    pub(super) fn may_change(&self) -> Result<(), Stop> {
+        if self.task.limits.may_change { Ok(()) } else { refuse("refused by the phone: this session may only look") }
+    }
+
+    pub(super) fn remember(&mut self, risk: Option<Risk>) {
+        self.has_changed_something |= risk.is_some();
+        let counts = risk.filter(|_| !std::mem::take(&mut self.was_harmless));
+        self.record = std::mem::take(&mut self.record).after(counts);
+        if risk.is_some() {
+            self.written.clear();
+        }
+    }
+
+    /// Passes if the step can be undone or the owner wants it.
+    pub(super) async fn consent(&mut self, risk: Option<Risk>, control: &str) -> Result<(), Stop> {
+        self.was_harmless = false;
+        // a second press after a lost answer must not pass for the "really?" of iOS
+        if risk.is_some_and(|risk| !risk.may_be_repeated())
+            && let Some(why) = self.task.book.doubt()
+        {
+            return refuse(why);
+        }
+        if let Verdict::Ask(risk, times) = guard::judge(risk, &self.record) {
+            self.ask_consent(risk, times + self.task.book.times(risk), control).await?;
+        }
+        Ok(self.task.book.pressed(&self.now, control, now())?)
+    }
+
+    /// Asks for the second opinion while a text is still being typed, if a known way presses something right after it that
+    /// needs one. The button may come only with the text; then the judge is told the name by which the way knows it.
+    pub(super) async fn ask_early(&mut self, text: &str, coming: &[String]) {
+        let Some(Ok(Action::Tap(Aim::Name(name)))) = coming.first().map(|line| action::parse(line)) else { return };
+        let control = match screen::find_to_press(&name, &self.now) {
+            Found::One(item) if screen::is_named(item, &name) => item.label.clone(),
+            _ => name,
+        };
+        let Verdict::Ask(risk, times) = guard::judge(guard::risk_of_control(&control, &self.now), &self.record.clone().after(None)) else { return };
+        // it will be refused without a question
+        if self.task.book.doubt().is_some() {
+            return;
+        }
+        let (page, goal, times) = (self.heading(), self.task.book.goal(), times + self.task.book.times(risk));
+        let written = [self.written.as_slice(), &[text.to_owned()]].concat();
+        let question = Question { risk, times, owner: self.task.words, part: &goal, app: &self.now.app, page: &page, control: &control, written: &written, trail: &self.trail };
+        self.task.consent.ask_early(&question).await;
+    }
+
+    pub(super) async fn ask_consent(&mut self, risk: Risk, times: usize, control: &str) -> Result<(), Stop> {
+        let page = self.heading();
+        let goal = self.task.book.goal();
+        let question = Question { risk, times, owner: self.task.words, part: &goal, app: &self.now.app, page: &page, control, written: &self.written, trail: &self.trail };
+        match self.task.consent.find(&question, self.task.book.answer()).await? {
+            Step::Free => {
+                self.was_harmless = true;
+                self.denials = 0;
+                self.task.book.turn_page();
+                Ok(())
+            }
+            Step::Go => {
+                self.denials = 0;
+                self.write_down(risk, &page, control)
+            }
+            Step::ByHand => refuse(format!("{} is only for the owner's own hand. Leave the page open and end with need hand \"what he has to do\"", risk.name())),
+            // no answer is no "no", and a job can wait for it
+            Step::AskOwner if self.task.book.is_of_job() => Err(Stop::Ended(Box::new(Outcome::Needs(Gate::answer(consent::for_owner(&question), now()))))),
+            step @ (Step::Refuse | Step::Declined | Step::AskOwner) => {
+                if step == Step::Declined {
+                    self.task.book.decline(consent::for_owner(&question))?;
+                }
+                self.denials += 1;
+                refuse(format!("refused by the phone: the owner does not want {} here. Do not try again", risk.name()))
+            }
+        }
+    }
+}
