@@ -1,5 +1,8 @@
 //! What Freefall keeps on this Mac: plans, habits, what it remembers of the owner and how he uses the phone in sealed
 //! files, and the keys and the passcode in the Keychain.
+//!
+//! Plans and habits were in plain files before there were sealed ones. They stay there, where the version before finds
+//! them, until this one is installed in its place (`seal_up`), and go back there for a version before it (`unseal`).
 
 use std::io::Write;
 use std::os::unix::fs::OpenOptionsExt;
@@ -40,75 +43,93 @@ pub(crate) fn folder() -> PathBuf {
 /// one.
 struct Shelf<T> {
     path: PathBuf,
-    /// `None` for what is no secret.
+    /// `None` for what is no secret, and for plans and habits that are not sealed yet.
     seal: Option<Seal>,
     content: T,
 }
 
 impl<T: Serialize + DeserializeOwned + Default> Shelf<T> {
     fn load(name: &str) -> Result<Self, StoreError> {
-        let path = folder().join(name);
-        let content = match std::fs::read(&path) {
-            Ok(bytes) => serde_json::from_slice(&bytes).map_err(|source| StoreError::Damaged { path: path.clone(), source })?,
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => T::default(),
-            Err(source) => return Err(StoreError::File { path, source }),
-        };
-        Ok(Self { path, seal: None, content })
+        Self::open(folder().join(name), None)
     }
 
-    /// The same in a sealed file. One from before there were any is taken over, once, and does not stay beside it.
-    fn unseal(folder: &Path, name: &str, seal: &Seal) -> Result<Self, StoreError> {
-        let (path, plain) = (folder.join(name).with_extension("sealed"), folder.join(name).with_extension("json"));
-        let mut shelf = Self { path, seal: Some(seal.clone()), content: T::default() };
-        match read(&shelf.path)? {
-            Some(sealed) => shelf.content = shelf.opened(&sealed)?,
-            None => {
-                if let Some(bytes) = read(&plain)? {
-                    shelf.replace(serde_json::from_slice(&bytes).map_err(|source| StoreError::Damaged { path: plain.clone(), source })?)?;
-                    // the old one goes only when the new one can be read
-                    shelf.content = shelf.opened(&read(&shelf.path)?.unwrap_or_default())?;
-                }
-            }
-        }
-        // a crash may have left the old one here, or one that was being written
-        for left in [plain.with_extension("new"), plain] {
-            remove(&left)?;
+    fn open(path: PathBuf, seal: Option<Seal>) -> Result<Self, StoreError> {
+        let mut shelf = Self { path, seal, content: T::default() };
+        if let Some(bytes) = read(&shelf.path)? {
+            let bytes = if let Some(seal) = &shelf.seal { opened(&shelf.path, &bytes, seal)? } else { bytes };
+            shelf.content = serde_json::from_slice(&bytes).map_err(|source| StoreError::Damaged { path: shelf.path.clone(), source })?;
         }
         Ok(shelf)
     }
 
-    /// The name a file is sealed under.
-    fn name(&self) -> String {
-        self.path.file_stem().unwrap_or_default().to_string_lossy().into_owned()
+    fn sealed(folder: &Path, name: &str, seal: &Seal) -> Result<Self, StoreError> {
+        Self::open(places(folder, name).1, Some(seal.clone()))
     }
 
-    fn opened(&self, sealed: &[u8]) -> Result<T, StoreError> {
-        let Some(seal) = &self.seal else { return self.parsed(sealed) };
-        let bytes = seal.open(&self.name(), sealed).map_err(|source| StoreError::Sealed { path: self.path.clone(), source })?;
-        self.parsed(&bytes)
-    }
-
-    fn parsed(&self, bytes: &[u8]) -> Result<T, StoreError> {
-        serde_json::from_slice(bytes).map_err(|source| StoreError::Damaged { path: self.path.clone(), source })
+    /// The same for what may still be in a plain file.
+    fn sealed_or_plain(folder: &Path, name: &str, seal: &Seal) -> Result<Self, StoreError> {
+        let (plain, sealed) = places(folder, name);
+        if read(&sealed)?.is_none() && read(&plain)?.is_some() {
+            return Self::open(plain, None);
+        }
+        // left by a crash or by an older version that was only tried; nobody would forget what is in it
+        remove(&plain)?;
+        Self::sealed(folder, name, seal)
     }
 
     fn replace(&mut self, content: T) -> Result<(), StoreError> {
-        let failed = |source| StoreError::File { path: self.path.clone(), source };
-        std::fs::create_dir_all(self.path.parent().unwrap_or(Path::new("."))).map_err(failed)?;
-        let fresh = self.path.with_extension("new");
         let bytes = serde_json::to_vec_pretty(&content).map_err(|source| StoreError::Damaged { path: self.path.clone(), source })?;
-        let bytes = match &self.seal {
-            Some(seal) => seal.close(&self.name(), &bytes).map_err(|source| StoreError::Sealed { path: self.path.clone(), source })?,
-            None => bytes,
-        };
-        let mut file = std::fs::OpenOptions::new().write(true).create(true).truncate(true).mode(0o600).open(&fresh).map_err(failed)?;
-        file.write_all(&bytes).map_err(failed)?;
-        // what counts as done must be on the disk before it is done
-        file.sync_all().map_err(failed)?;
-        std::fs::rename(&fresh, &self.path).map_err(failed)?;
+        let bytes = if let Some(seal) = &self.seal { closed(&self.path, &bytes, seal)? } else { bytes };
+        write(&self.path, &bytes)?;
         self.content = content;
         Ok(())
     }
+}
+
+/// The plain and the sealed file of this name.
+fn places(folder: &Path, name: &str) -> (PathBuf, PathBuf) {
+    (folder.join(name).with_extension("json"), folder.join(name).with_extension("sealed"))
+}
+
+const ONCE_PLAIN: [&str; 2] = ["plans", "habits"];
+
+/// Seals plans and habits. Nobody else may use them meanwhile. After a crash in the middle of it the next call goes on.
+pub(crate) fn seal_up(folder: &Path, seal: &Seal) -> Result<(), StoreError> {
+    for name in ONCE_PLAIN {
+        let (plain, sealed) = places(folder, name);
+        if let (None, Some(content)) = (read(&sealed)?, read(&plain)?) {
+            write(&sealed, &closed(&sealed, &content, seal)?)?;
+            // the plain one goes only when the new one can be read
+            opened(&sealed, &read(&sealed)?.unwrap_or_default(), seal)?;
+        }
+        remove(&plain)?;
+    }
+    Ok(())
+}
+
+/// Puts plans and habits back where a version that knows no sealed files looks for them.
+pub(crate) fn unseal(folder: &Path, seal: &Seal) -> Result<(), StoreError> {
+    for name in ONCE_PLAIN {
+        let (plain, sealed) = places(folder, name);
+        if let Some(content) = read(&sealed)? {
+            write(&plain, &opened(&sealed, &content, seal)?)?;
+            remove(&sealed)?;
+        }
+    }
+    Ok(())
+}
+
+/// The name a file is sealed under.
+fn name(path: &Path) -> String {
+    path.file_stem().unwrap_or_default().to_string_lossy().into_owned()
+}
+
+fn opened(path: &Path, bytes: &[u8], seal: &Seal) -> Result<Vec<u8>, StoreError> {
+    seal.open(&name(path), bytes).map_err(|source| StoreError::Sealed { path: path.to_owned(), source })
+}
+
+fn closed(path: &Path, bytes: &[u8], seal: &Seal) -> Result<Vec<u8>, StoreError> {
+    seal.close(&name(path), bytes).map_err(|source| StoreError::Sealed { path: path.to_owned(), source })
 }
 
 /// `None` if there is no such file.
@@ -118,6 +139,17 @@ fn read(path: &Path) -> Result<Option<Vec<u8>>, StoreError> {
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
         Err(source) => Err(StoreError::File { path: path.to_owned(), source }),
     }
+}
+
+fn write(path: &Path, bytes: &[u8]) -> Result<(), StoreError> {
+    let failed = |source| StoreError::File { path: path.to_owned(), source };
+    std::fs::create_dir_all(path.parent().unwrap_or(Path::new("."))).map_err(failed)?;
+    let fresh = path.with_extension("new");
+    let mut file = std::fs::OpenOptions::new().write(true).create(true).truncate(true).mode(0o600).open(&fresh).map_err(failed)?;
+    file.write_all(bytes).map_err(failed)?;
+    // what counts as done must be on the disk before it is done
+    file.sync_all().map_err(failed)?;
+    std::fs::rename(&fresh, path).map_err(failed)
 }
 
 fn remove(path: &Path) -> Result<(), StoreError> {
@@ -148,7 +180,7 @@ pub struct Plans(Shelf<Vec<Plan>>);
 
 impl Plans {
     pub fn load(seal: &Seal) -> Result<Self, StoreError> {
-        Shelf::unseal(&folder(), "plans", seal).map(Self)
+        Shelf::sealed_or_plain(&folder(), "plans", seal).map(Self)
     }
 
     pub fn all(&self) -> &[Plan] {
@@ -181,7 +213,7 @@ impl Habits {
     }
 
     pub(crate) fn at(folder: &Path, seal: &Seal) -> Result<Self, StoreError> {
-        Shelf::unseal(folder, "habits", seal).map(Self)
+        Shelf::sealed_or_plain(folder, "habits", seal).map(Self)
     }
 
     pub fn all(&self) -> &[Habit] {
@@ -211,7 +243,7 @@ pub struct Facts(Shelf<Memory>);
 
 impl Facts {
     pub(crate) fn at(folder: &Path, seal: &Seal) -> Result<Self, StoreError> {
-        Shelf::unseal(folder, "facts", seal).map(Self)
+        Shelf::sealed(folder, "facts", seal).map(Self)
     }
 
     pub fn now(&self) -> &Memory {
@@ -228,7 +260,7 @@ pub struct Usage(Shelf<Diary>);
 
 impl Usage {
     pub(crate) fn at(folder: &Path, seal: &Seal) -> Result<Self, StoreError> {
-        Shelf::unseal(folder, "usage", seal).map(Self)
+        Shelf::sealed(folder, "usage", seal).map(Self)
     }
 
     pub fn now(&self) -> &Diary {
@@ -362,52 +394,98 @@ pub(crate) mod tests {
         habit::learned(&[], "WhatsApp'tan anneme * yaz", vec!["find \"WhatsApp\" \"Fatma Hanım\"".into()], DateTime::default())
     }
 
-    #[test]
-    fn a_plain_file_is_taken_over_once_and_does_not_stay() {
+    const PLAIN: [&str; 2] = ["habits.json", "plans.json"];
+    const SEALED: [&str; 2] = ["habits.sealed", "plans.sealed"];
+
+    fn seal() -> Seal {
+        Seal::new(&[7; 32])
+    }
+
+    /// The folder as the version before left it.
+    fn before() -> Folder {
         let folder = Folder::new();
-        let seal = Seal::new(&[7; 32]);
         std::fs::write(folder.0.join("habits.json"), serde_json::to_vec_pretty(&habits()).expect("written")).expect("written");
+        std::fs::write(folder.0.join("plans.json"), "[]").expect("written");
+        folder
+    }
+
+    fn known(folder: &Folder) -> Vec<Habit> {
+        Habits::at(&folder.0, &seal()).expect("opened").all().to_vec()
+    }
+
+    fn file(folder: &Folder, name: &str) -> Vec<u8> {
+        std::fs::read(folder.0.join(name)).expect("there")
+    }
+
+    #[test]
+    fn a_version_that_is_only_tried_leaves_the_files_to_the_one_before() {
+        let folder = before();
+        let mut tried = Habits::at(&folder.0, &seal()).expect("opened");
+        assert_eq!(tried.all(), habits());
+        tried.learn("müzik aç", vec!["open \"Spotify\"".into()], DateTime::default()).expect("written");
+        assert_eq!(folder.files(), PLAIN);
+        assert_eq!(serde_json::from_slice::<Vec<Habit>>(&file(&folder, "habits.json")).expect("plain").len(), 2);
+    }
+
+    #[test]
+    fn plans_and_habits_are_sealed_and_go_back_as_they_were() {
+        let folder = before();
+        let plain = file(&folder, "habits.json");
         // what a crash left behind while the plain file was written
         std::fs::write(folder.0.join("habits.new"), "[{\"pattern\": \"anneme").expect("written");
-        let taken: Shelf<Vec<Habit>> = Shelf::unseal(&folder.0, "habits", &seal).expect("taken over");
-        assert_eq!(taken.content, habits());
-        assert_eq!(folder.files(), ["habits.sealed"]);
-        let file = std::fs::read(folder.0.join("habits.sealed")).expect("there");
-        assert!(!String::from_utf8_lossy(&file).contains("Fatma"));
-        // from then on the sealed one counts, also next to one that a crash left there
+        seal_up(&folder.0, &seal()).expect("sealed");
+        assert_eq!((known(&folder), folder.files()), (habits(), SEALED.map(str::to_owned).to_vec()));
+        assert!(!String::from_utf8_lossy(&file(&folder, "habits.sealed")).contains("Fatma"));
+        for _ in 0..2 {
+            unseal(&folder.0, &seal()).expect("opened");
+            assert_eq!((file(&folder, "habits.json"), folder.files()), (plain.clone(), PLAIN.map(str::to_owned).to_vec()));
+        }
+    }
+
+    #[test]
+    fn a_crash_while_sealing_loses_nothing() {
+        let sealed = seal().close("habits", &serde_json::to_vec(&habits()).expect("written")).expect("sealed");
+        for (name, left) in [("habits.new", &sealed[..40]), ("habits.new", &sealed[..]), ("habits.sealed", &sealed[..])] {
+            let folder = before();
+            std::fs::write(folder.0.join(name), left).expect("written");
+            assert_eq!(known(&folder), habits(), "{name}");
+            seal_up(&folder.0, &seal()).expect("sealed");
+            assert_eq!((known(&folder), folder.files()), (habits(), SEALED.map(str::to_owned).to_vec()), "{name}");
+        }
+    }
+
+    #[test]
+    fn what_an_older_version_leaves_beside_a_sealed_file_does_not_count() {
+        let folder = before();
+        seal_up(&folder.0, &seal()).expect("sealed");
         std::fs::write(folder.0.join("habits.json"), "[]").expect("written");
-        let again: Shelf<Vec<Habit>> = Shelf::unseal(&folder.0, "habits", &seal).expect("opened");
-        assert_eq!((again.content, folder.files()), (habits(), vec!["habits.sealed".to_owned()]));
+        assert_eq!((known(&folder), folder.files()), (habits(), SEALED.map(str::to_owned).to_vec()));
     }
 
     #[test]
     fn what_is_replaced_is_gone_from_the_file() {
         let folder = Folder::new();
-        let seal = Seal::new(&[7; 32]);
-        let mut shelf: Shelf<Vec<Habit>> = Shelf::unseal(&folder.0, "habits", &seal).expect("empty");
-        assert!(shelf.content.is_empty() && folder.files().is_empty());
-        shelf.replace(habits()).expect("written");
-        shelf.replace(Vec::new()).expect("written");
+        let mut kept = Habits::at(&folder.0, &seal()).expect("empty");
+        assert!(kept.all().is_empty() && folder.files().is_empty());
+        kept.keep(habits()).expect("written");
+        kept.keep(Vec::new()).expect("written");
         assert_eq!(folder.files(), ["habits.sealed"]);
-        let file = std::fs::read(folder.0.join("habits.sealed")).expect("there");
-        assert_eq!(seal.open("habits", &file).as_deref(), Ok(&b"[]"[..]));
+        assert_eq!(seal().open("habits", &file(&folder, "habits.sealed")).as_deref(), Ok(&b"[]"[..]));
     }
 
     #[test]
     fn a_file_that_cannot_be_opened_is_not_touched() {
-        let folder = Folder::new();
-        let mut shelf: Shelf<Vec<Habit>> = Shelf::unseal(&folder.0, "habits", &Seal::new(&[7; 32])).expect("empty");
-        shelf.replace(habits()).expect("written");
-        let before = std::fs::read(folder.0.join("habits.sealed")).expect("there");
-        let other: Result<Shelf<Vec<Habit>>, StoreError> = Shelf::unseal(&folder.0, "habits", &Seal::new(&[8; 32]));
-        assert!(matches!(other, Err(StoreError::Sealed { .. })));
-        assert_eq!(std::fs::read(folder.0.join("habits.sealed")).expect("there"), before);
-        // a damaged plain file is no reason to begin anew either
-        std::fs::write(folder.0.join("plans.json"), "[{").expect("written");
-        let damaged: Result<Shelf<Vec<Plan>>, StoreError> = Shelf::unseal(&folder.0, "plans", &Seal::new(&[7; 32]));
-        assert!(matches!(damaged, Err(StoreError::Damaged { .. })) && folder.files().contains(&"plans.json".to_owned()));
+        let (folder, other) = (before(), Seal::new(&[8; 32]));
+        seal_up(&folder.0, &seal()).expect("sealed");
+        let sealed = file(&folder, "habits.sealed");
+        assert!(matches!(Habits::at(&folder.0, &other), Err(StoreError::Sealed { .. })));
+        assert!(matches!(unseal(&folder.0, &other), Err(StoreError::Sealed { .. })));
+        assert_eq!((file(&folder, "habits.sealed"), folder.files()), (sealed, SEALED.map(str::to_owned).to_vec()));
         // only when the key is lost for good they step aside
         set_aside(&folder.0).expect("moved");
-        assert_eq!(folder.files(), ["habits.lost", "plans.json"]);
+        assert_eq!(folder.files(), ["habits.lost", "plans.lost"]);
+        // a damaged plain file is no reason to begin anew either
+        std::fs::write(folder.0.join("habits.json"), "[{").expect("written");
+        assert!(matches!(Habits::at(&folder.0, &seal()), Err(StoreError::Damaged { .. })) && folder.files().contains(&"habits.json".to_owned()));
     }
 }
