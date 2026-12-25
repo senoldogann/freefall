@@ -64,7 +64,7 @@ struct FontTests {
         for file in files { #expect(try #require(file.resourceValues(forKeys: [.fileSizeKey]).fileSize) < 50_000, "\(file.lastPathComponent)") }
         let project = try String(contentsOf: Fonts.folder.appending(path: "../../project.yml"), encoding: .utf8)
         for file in files { #expect(project.contains("- \(file.lastPathComponent)\n"), "\(file.lastPathComponent) is not in UIAppFonts") }
-        #expect(project.contains("sources: [App, Shared, Looks/Fonts]") && project.contains("sources: [Widgets, Shared, Looks/Fonts]"))
+        #expect(["App", "Widgets"].allSatisfy { name in project.split(separator: "\n").contains { $0.contains("sources: [\(name),") && $0.contains("Looks/Fonts") } })
     }
 
     @Test("follow Bold Text by one step")
