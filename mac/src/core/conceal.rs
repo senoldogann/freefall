@@ -1,12 +1,13 @@
 //! Hides what no model may see before anybody reads a screen: passwords, codes, numbers of cards and accounts.
 //!
 //! iOS shows most passwords as dots, but not one it has just made up, nor one behind "show password". So a field that
-//! was secret once stays secret, and while a page holds a secret no field on it shows what the owner wrote.
+//! was secret once stays secret, and so does whatever a page puts in its place; and while a page holds a secret no field on
+//! it shows what the owner wrote.
 
 use std::collections::HashSet;
 
 use super::words::fold;
-use crate::ax::{Element, ObjectRef, traits};
+use crate::ax::{Element, ObjectRef, Rect, traits};
 
 /// `XCUIElementType` numbers of what takes text.
 const PASSWORD: i64 = 50;
@@ -27,13 +28,36 @@ pub fn asks_for_code(owner: &str) -> bool {
     [" kod", " code", " sifre"].iter().any(|word| owner.contains(word))
 }
 
+/// The fields that held a secret once.
+#[derive(Debug, Default)]
+pub struct Secrets {
+    fields: HashSet<ObjectRef>,
+    /// Where they stood on the page that was read last. Many pages show a password by putting another field in its place.
+    places: Vec<Rect>,
+}
+
+impl Secrets {
+    pub fn contains(&self, field: &ObjectRef) -> bool {
+        self.fields.contains(field)
+    }
+
+    fn stood_at(&self, frame: &Rect) -> bool {
+        const ROUGHLY: f64 = 12.0;
+        let is_near = |place: &Rect| (place.x - frame.x).abs() < ROUGHLY && (place.y - frame.y).abs() < ROUGHLY && (place.height - frame.height).abs() < ROUGHLY;
+        self.places.iter().any(is_near)
+    }
+}
+
 /// The page without its secrets. `known` are fields that were secret before; the new ones are added to it.
-pub fn conceal(elements: Vec<Element>, known: &mut HashSet<ObjectRef>, may_show_codes: bool) -> Vec<Element> {
+pub fn conceal(elements: Vec<Element>, known: &mut Secrets, may_show_codes: bool) -> Vec<Element> {
     let is_input = |element: &Element| INPUTS.contains(&element.kind) || element.has(traits::TEXT_FIELD) || element.has(traits::SEARCH_FIELD);
-    known.extend(elements.iter().filter(|element| element.kind == PASSWORD || (is_input(element) && speaks_of_secret(element))).map(|element| element.object));
-    let has_secret = elements.iter().any(|element| known.contains(&element.object));
+    let is_secret = |element: &&Element| element.kind == PASSWORD || known.contains(&element.object) || (is_input(element) && (speaks_of_secret(element) || known.stood_at(&element.frame)));
+    let secrets: Vec<(ObjectRef, Rect)> = elements.iter().filter(is_secret).map(|element| (element.object, element.frame)).collect();
+    let has_secret = !secrets.is_empty();
+    known.places = secrets.iter().map(|(_, frame)| *frame).collect();
+    known.fields.extend(secrets.into_iter().map(|(field, _)| field));
     let hide = |element: Element| {
-        let is_hidden = known.contains(&element.object) || (has_secret && is_input(&element) && !is_site(&element.value));
+        let is_hidden = known.contains(&element.object) || (has_secret && is_input(&element) && !(is_address(&element) && is_site(&element.value)));
         let value = match (is_hidden, element.value.is_empty()) {
             (true, false) => FILLED.to_owned(),
             (true, true) => String::new(),
@@ -44,6 +68,12 @@ pub fn conceal(elements: Vec<Element>, known: &mut HashSet<ObjectRef>, may_show_
         Element { label: without_numbers(&label, may_show_codes), value, ..element }
     };
     joined(elements.into_iter().map(hide).collect())
+}
+
+/// Where a browser shows the address of the page.
+fn is_address(element: &Element) -> bool {
+    let name = fold(&format!("{} {}", element.label, element.identifier));
+    element.kind == 45 || element.has(traits::SEARCH_FIELD) || [" adres", " address", " url"].iter().any(|word| name.contains(word))
 }
 
 /// What a browser's address field shows, "trendyol.com". It is no secret, and whoever signs in has to know it.
@@ -185,22 +215,27 @@ mod tests {
 
     #[test]
     fn a_password_stays_hidden_when_the_page_shows_it() {
-        let mut known = HashSet::new();
+        let mut known = Secrets::default();
         let field = |kind: i64, label: &str, value: &str, y: f64| element(kind, 0, label, value, y);
         let page = conceal(vec![field(49, "E-posta", "a@b.c", 1.0), field(50, "Parola", "••••••", 2.0), field(9, "Giriş Yap", "", 3.0)], &mut known, false);
         assert_eq!(page.iter().map(|element| element.value.as_str()).collect::<Vec<_>>(), [FILLED, FILLED, ""]);
         // the same field after "show password" is an ordinary one with the text in it
         let page = conceal(vec![field(49, "", "gizli-Parola1", 2.0)], &mut known, false);
         assert_eq!(page[0].value, FILLED);
+        // so is another one in its place, whatever it is called, but not one elsewhere on the next page
+        let shown = |kind: i64, id: u64, y: f64| Element { object: ObjectRef { pid: 9, id, is_app: false }, ..field(kind, "", "kedi.kopek.99", y) };
+        conceal(vec![shown(50, 70, 300.0)], &mut known, false);
+        assert_eq!(conceal(vec![shown(49, 71, 300.0)], &mut known, false)[0].value, FILLED);
+        assert_eq!(conceal(vec![shown(49, 72, 500.0)], &mut known, false)[0].value, "kedi.kopek.99");
         // and one that iOS filled calls itself a password
-        let page = conceal(vec![field(49, "Yeni şifre", "hyfGo2-xevmap", 9.0)], &mut HashSet::new(), false);
+        let page = conceal(vec![field(49, "Yeni şifre", "hyfGo2-xevmap", 9.0)], &mut Secrets::default(), false);
         assert_eq!(page[0].value, FILLED);
         // the site is no secret, and an account number in pieces still is one
-        let page = conceal(vec![field(50, "Parola", "••", 1.0), field(49, "Adres", "trendyol.com", 2.0), field(48, "IBAN TR33", "", 3.0), field(42, "0006 1005 1978 6457", "", 4.0), field(48, "8413 26", "", 5.0), field(48, "3 gün", "", 6.0)], &mut HashSet::new(), false);
+        let page = conceal(vec![field(50, "Parola", "••", 1.0), field(49, "Adres", "trendyol.com", 2.0), field(48, "IBAN TR33", "", 3.0), field(42, "0006 1005 1978 6457", "", 4.0), field(48, "8413 26", "", 5.0), field(48, "3 gün", "", 6.0)], &mut Secrets::default(), false);
         assert_eq!(page[1].value, "trendyol.com");
         assert_eq!(page[2..].iter().map(|element| element.label.as_str()).collect::<Vec<_>>(), ["IBAN TR33", "••••", "••••", "3 gün"]);
         // where there is no secret, nothing is hidden
-        let page = conceal(vec![field(49, "Mesaj", "Geliyorum", 1.0)], &mut HashSet::new(), false);
+        let page = conceal(vec![field(49, "Mesaj", "Geliyorum", 1.0)], &mut Secrets::default(), false);
         assert_eq!(page[0].value, "Geliyorum");
     }
 }

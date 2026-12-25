@@ -103,7 +103,8 @@ impl Catalog {
     }
 
     /// The app somebody is talking about: "WhatsApp'tan Ahmet'e...". Names that are also everyday words count only with
-    /// an ending that hangs on names, as in "Haritalar'da". Of several the last is meant: "Ayarlar değil Takvim".
+    /// an ending that hangs on names, as in "Haritalar'da". One that something is done in or with comes before what is
+    /// looked for there: "App Store'da Netflix sayfasını aç". Else of several the last is meant: "Ayarlar değil Takvim".
     pub fn mentioned(&self, text: &str) -> Option<&App> {
         let names: Vec<String> = text.split_whitespace().filter_map(|word| word.split_once(['\'', '’'])).map(|(name, _)| fold(name).trim().to_owned()).collect();
         let text = fold(text);
@@ -117,7 +118,15 @@ impl Catalog {
             // Turkish hangs endings on names, sometimes without an apostrophe
             if word.len() < 4 { None } else { text.rfind(&name).or_else(|| if word.len() >= 6 { text.rfind(&format!(" {word}")) } else { None }) }
         };
-        let places = self.apps.iter().filter_map(|(app, own)| place(&app.name).max(own.and_then(place)).map(|at| (at, app)));
+        // "in" or "from" hangs on the name, with or without the apostrophe. "Safari'den Notlar'a geç" is about leaving it
+        let is_where = |at: usize, name: &str| {
+            let rest = text[at + fold(name).trim_end().len()..].trim_start();
+            let rest = rest.strip_prefix("lar").or_else(|| rest.strip_prefix("ler")).unwrap_or(rest).trim_start();
+            let has = |endings: &[&str]| endings.iter().any(|ending| rest.strip_prefix(ending).is_some_and(|after| after.starts_with(' ')));
+            has(&["de", "da", "te", "ta", "deki", "daki", "teki", "taki"]) || (has(&["den", "dan", "ten", "tan"]) && ![" cik", " gec "].iter().any(|word| rest.contains(word)))
+        };
+        let found = |name: &str| place(name).map(|at| (is_where(at, name), at));
+        let places = self.apps.iter().filter_map(|(app, own)| found(&app.name).max(own.and_then(found)).map(|at| (at, app)));
         places.max_by_key(|(at, _)| *at).map(|(_, app)| app)
     }
 
@@ -166,5 +175,13 @@ mod tests {
         assert_eq!(mentioned("saat kaç"), None);
         assert_eq!(mentioned("Ayarlar değil WhatsApp'ı aç"), Some("WhatsApp"));
         assert_eq!(mentioned("WhatsApp değil Ayarlar'ı aç"), Some("Settings"));
+        assert_eq!(mentioned("Ayarlar'da WhatsApp sayfasını aç"), Some("Settings"));
+        assert_eq!(mentioned("Ayarlarda WhatsApp'ı bul"), Some("Settings"));
+        assert_eq!(mentioned("Ayarlar'daki WhatsApp sayfasını aç"), Some("Settings"));
+        assert_eq!(mentioned("Ayarlar'dan çık WhatsApp'ı aç"), Some("WhatsApp"));
+        assert_eq!(mentioned("Ayarlar'dan WhatsApp'a geç "), Some("WhatsApp"));
+
+        let maps = Catalog::new(vec![app("com.apple.Maps", "Maps"), app("net.whatsapp.WhatsApp", "WhatsApp")]);
+        assert_eq!(maps.mentioned("Haritalar'da WhatsApp'ı ara").map(|app| app.name.as_str()), Some("Maps"));
     }
 }

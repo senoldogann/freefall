@@ -5,9 +5,12 @@
 //! mobile data (an hour and more, github.com/mh-mobile/RoamRun/pull/40). So it is opened at home already, before it is
 //! needed, and much patience is shown to it.
 
+use std::future::Future;
+use std::io::ErrorKind;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::time::Duration;
 
+use futures_util::stream::{FuturesUnordered, StreamExt};
 use idevice::provider::IdeviceProvider;
 use idevice::remote_pairing::{RemotePairingClient, RemotePairingLockdownService, RpPairingFile, RpPairingSocket, connect_tls_psk_tunnel_native};
 use idevice::rsd::RsdHandshake;
@@ -15,6 +18,7 @@ use idevice::tcp::adapter::Adapter;
 use idevice::{IdeviceError, IdeviceService};
 use socket2::{SockRef, TcpKeepalive};
 use tokio::net::{TcpStream, UdpSocket};
+use tokio::time::{Interval, MissedTickBehavior};
 
 use crate::way::{Kind, Route};
 
@@ -26,6 +30,8 @@ const NAME: &str = "freefall-mac";
 /// Where iOS opens this door after a start of the phone.
 const PORT: u16 = 49152;
 const TIME_TO_REACH: Duration = Duration::from_millis(1500);
+/// A call that came too early is lost, and the system repeats it only once a second.
+const BETWEEN_CALLS: Duration = Duration::from_millis(500);
 const TIME_TO_ENTER: Duration = Duration::from_secs(6);
 /// How long the phone may be without a network, in a tunnel or a lift, before the way counts as lost.
 const PATIENCE: Duration = Duration::from_secs(600);
@@ -46,14 +52,19 @@ pub fn is_private(address: Ipv4Addr) -> bool {
     a == 100 && (64..128).contains(&b)
 }
 
-/// Whether this Mac is in such a network, too, and would go through it.
-async fn is_reachable(address: Ipv4Addr) -> bool {
+/// The address this Mac would write to another one from, if it can. Nothing is sent.
+pub async fn own_address(towards: Ipv4Addr) -> Option<IpAddr> {
     let route = async {
         let socket = UdpSocket::bind((Ipv4Addr::UNSPECIFIED, 0)).await?;
-        socket.connect((address, PORT)).await?;
+        socket.connect((towards, PORT)).await?;
         socket.local_addr()
     };
-    is_private(address) && matches!(route.await, Ok(SocketAddr::V4(own)) if is_private(*own.ip()))
+    route.await.ok().map(|own: SocketAddr| own.ip())
+}
+
+/// Whether this Mac is in such a network, too, and would go through it.
+async fn is_reachable(address: Ipv4Addr) -> bool {
+    is_private(address) && matches!(own_address(address).await, Some(IpAddr::V4(own)) if is_private(own))
 }
 
 async fn dial(address: SocketAddr) -> Result<TcpStream, IdeviceError> {
@@ -65,17 +76,71 @@ async fn dial(address: SocketAddr) -> Result<TcpStream, IdeviceError> {
     Ok(stream)
 }
 
-/// Nothing if this Mac cannot get there, so that another way is tried without a delay.
-pub async fn open(address: Ipv4Addr, record: &[u8]) -> Result<Option<Route>, IdeviceError> {
-    if !is_reachable(address).await {
-        return Ok(None);
-    }
-    tokio::time::timeout(TIME_TO_ENTER, enter(address.into(), record)).await.map_err(|_| IdeviceError::Timeout)?.map(Some)
+/// What comes of calling at the phone's door.
+#[derive(Debug)]
+pub enum Answer<S> {
+    Open(S),
+    /// The phone is there, but keeps this door shut.
+    Refused,
+    Silent,
+    /// This Mac cannot get there, or not now.
+    NoWay(IdeviceError),
 }
 
-async fn enter(address: IpAddr, record: &[u8]) -> Result<Route, IdeviceError> {
+pub async fn call(address: Ipv4Addr) -> Answer<TcpStream> {
+    if !is_reachable(address).await {
+        return Answer::NoWay(IdeviceError::NoEstablishedConnection);
+    }
+    match dial(SocketAddr::new(address.into(), PORT)).await {
+        Ok(stream) => Answer::Open(stream),
+        Err(IdeviceError::Timeout) => Answer::Silent,
+        Err(IdeviceError::Socket(error)) if error.kind() == ErrorKind::ConnectionRefused => Answer::Refused,
+        Err(error) => Answer::NoWay(error),
+    }
+}
+
+/// Calls again and again, while those who called before may still be answered. Whoever is not needed any more hangs up.
+pub struct Calls<A, F> {
+    call: A,
+    open: FuturesUnordered<F>,
+    beat: Interval,
+}
+
+impl<S, F: Future<Output = Answer<S>>, A: FnMut() -> F> Calls<A, F> {
+    pub fn new(call: A) -> Self {
+        let mut beat = tokio::time::interval(BETWEEN_CALLS);
+        beat.set_missed_tick_behavior(MissedTickBehavior::Delay);
+        Self { call, open: FuturesUnordered::new(), beat }
+    }
+
+    pub async fn next(&mut self) -> Answer<S> {
+        loop {
+            tokio::select! {
+                biased;
+                Some(answer) = self.open.next() => return answer,
+                _ = self.beat.tick() => self.open.push((self.call)()),
+            }
+        }
+    }
+
+    /// Goes on until the door is open.
+    pub async fn until_open(&mut self) -> S {
+        loop {
+            if let Answer::Open(stream) = self.next().await {
+                return stream;
+            }
+        }
+    }
+}
+
+/// Goes in where a call was answered.
+pub async fn enter(door: TcpStream, address: Ipv4Addr, record: &[u8]) -> Result<Route, IdeviceError> {
+    tokio::time::timeout(TIME_TO_ENTER, shake_hands(door, address.into(), record)).await.map_err(|_| IdeviceError::Timeout)?
+}
+
+async fn shake_hands(door: TcpStream, address: IpAddr, record: &[u8]) -> Result<Route, IdeviceError> {
     let mut record = RpPairingFile::from_bytes(record)?;
-    let mut control: Control = RemotePairingClient::new(RpPairingSocket::new(dial(SocketAddr::new(address, PORT)).await?), NAME);
+    let mut control: Control = RemotePairingClient::new(RpPairingSocket::new(door), NAME);
     control.attempt_pair_verify().await?;
     control.validate_pairing(&mut record).await?;
     let port = control.create_tcp_listener().await?;

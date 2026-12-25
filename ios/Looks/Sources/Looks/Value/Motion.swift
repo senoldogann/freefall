@@ -14,9 +14,8 @@ public struct Motion: Hashable, Sendable {
     public let entrance: Entrance
     /// How the words and the question take each other's place.
     public let wording: Entrance
-    /// How often in a second the stage and the backdrop are drawn while something is going on.
-    public let stageRate: Double
-    public let backdropRate: Double
+    /// How often the stage is drawn while something is going on.
+    public let stageRate: StageRate
 
     /// Follows the voice from one frame to the next.
     public static let voice = Animation.linear(duration: 0.09)
@@ -24,7 +23,24 @@ public struct Motion: Hashable, Sendable {
     /// What every look becomes with Reduce Motion: a short fade.
     var calmed: Motion {
         let fade = Animation.easeInOut(duration: 0.2)
-        return Motion(settle: fade, flow: fade, quick: fade, drift: fade, entrance: .fade, wording: .fade, stageRate: stageRate, backdropRate: backdropRate)
+        return Motion(settle: fade, flow: fade, quick: fade, drift: fade, entrance: .fade, wording: .fade, stageRate: stageRate)
+    }
+}
+
+/// How often in a second the stage is drawn in each phase that goes on until something happens. Nil where nothing of it uses the
+/// clock: it is drawn when the flight changes and costs nothing in between, however long the owner takes for his answer.
+public struct StageRate: Hashable, Sendable {
+    public let listening: Double?
+    public let working: Double?
+    public let asking: Double?
+
+    func inPhase(_ phase: Phase) -> Double? {
+        switch phase {
+        case .listening: listening
+        case .working: working
+        case .asking: asking
+        case .idle, .landed, .failed: nil
+        }
     }
 }
 

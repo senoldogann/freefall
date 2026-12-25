@@ -32,8 +32,7 @@ struct BackdropTests {
     }
 
     private func backdrop(of look: Look, _ phase: Phase, _ variant: Variant, _ camera: Camera) throws -> CGImage {
-        let flight = Samples.flight(phase).with { $0.time = Samples.time; $0.level = phase == .listening ? Samples.level : 0 }
-        let view = look.drawing.anyBackdrop(flight)
+        let view = look.drawing.anyBackdrop(Samples.flight(phase))
             .wearing(Taste(look: look.id, family: nil, size: .system))
             .environment(\._colorSchemeContrast, variant.contrast)
         return try camera.photograph(view, size: Phone<EmptyView>.size, scale: 1, isDark: variant.scheme == .dark)

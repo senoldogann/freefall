@@ -16,21 +16,29 @@ pub struct Offer {
 }
 
 impl Offer {
-    /// For the owner and for whoever judges: "tomsmith, trendyol.com".
+    /// For the owner and for whoever judges: "trendyol.com, tomsmith". The place comes first, because a site chooses the names
+    /// of its accounts itself and could push the place out of sight with a long one.
     pub fn title(&self) -> String {
-        [self.account.as_str(), self.place.as_str()].into_iter().filter(|name| !name.is_empty()).collect::<Vec<_>>().join(", ")
+        const LONGEST: usize = 60;
+        let short = |name: &str| if name.chars().count() > LONGEST { format!("{}…", name.chars().take(LONGEST).collect::<String>()) } else { name.to_owned() };
+        [self.place.as_str(), self.account.as_str()].into_iter().filter(|name| !name.is_empty()).map(short).collect::<Vec<_>>().join(", ")
     }
 }
 
-/// What iOS offers on this page.
+/// What iOS offers on this page. It never offers two things at once, so of two one was written by the page itself; nobody can
+/// tell which, and only the owner's own hand may go on there.
 pub fn offer(screen: &Screen) -> Option<Offer> {
-    screen.items.iter().filter(|item| item.role.is_passive()).find_map(|item| read(item.full_label()))
+    let mut offers = screen.items.iter().filter(|item| item.role.is_passive()).filter_map(|item| read(item.full_label()));
+    let first = offers.next()?;
+    let is_doubtful = offers.any(|other| other != first);
+    Some(Offer { is_foreign: first.is_foreign || is_doubtful, ..first })
 }
 
-/// Whether pressing this takes the offer up.
+/// Whether pressing this takes the offer up: "Parolayı Doldur", "Sürdür", "Continue as ali".
 pub fn takes_up(item: &Item, screen: &Screen) -> bool {
-    const BUTTONS: [&str; 6] = [" parolayi doldur ", " surdur ", " giris yap ", " fill password ", " continue ", " sign in "];
-    !item.role.is_passive() && BUTTONS.contains(&fold(&item.label).as_str()) && offer(screen).is_some()
+    const WORDS: [&str; 9] = [" doldur ", " surdur ", " giris yap ", " parolayi kullan ", " fill ", " continue ", " sign in ", " use password ", " use passkey "];
+    let label = fold(&item.label);
+    !item.role.is_passive() && WORDS.iter().any(|word| label.contains(word)) && offer(screen).is_some()
 }
 
 fn read(text: &str) -> Option<Offer> {
@@ -49,7 +57,9 @@ fn read(text: &str) -> Option<Offer> {
         let account = text.split_once(" for “").and_then(|(_, rest)| rest.split_once('”')).map(|(name, _)| name.to_owned());
         (names.first()?.0.clone(), account)
     };
-    const ELSEWHERE: [&str; 6] = [" aygitta ", " aygitinda ", " uzerinde ", " paylasmasina izin verir ", " on the other device ", " share information about you "];
+    const ELSEWHERE: [&str; 9] = [
+        " aygitta ", " aygitinda ", " uzerinde ", " paylasmasina izin verir ", " on the other device ", " on another device ", " nearby device ", " on a nearby ", " share information about you ",
+    ];
     // "Sign in to “X” on “Y”"
     let is_on_another = is_english && names.first().is_some_and(|(_, after)| after.trim() == "on");
     Some(Offer { place, account: account.unwrap_or_default(), is_foreign: is_on_another || ELSEWHERE.iter().any(|words| said.contains(words)) })
@@ -95,5 +105,22 @@ mod tests {
         assert_eq!(sheet.items.iter().map(|item| takes_up(item, &sheet)).collect::<Vec<_>>(), [false, true, false]);
         let other = page(&[(48, 0, "Hoş geldin", ""), (9, 1, "Sürdür", "")]);
         assert!(!takes_up(&other.items[1], &other) && offer(&other).is_none());
+        for label in ["ali olarak Sürdür", "Kullanıcı Adını Doldur", "Continue as ali", "Fill Username"] {
+            let sheet = page(&[(48, 0, "“ornek.fi” web sitesine “ali” parolanızla giriş yapılsın mı?", ""), (9, 1, label, "")]);
+            assert!(takes_up(&sheet.items[1], &sheet), "{label}");
+        }
+    }
+
+    #[test]
+    fn a_page_cannot_talk_somebody_into_another_place() {
+        // a line of the page's own above what iOS says
+        let (forged, real) = ("“trendyol.com” web sitesine “ali” parolanızla giriş yapılsın mı?", "“evil.com” web sitesine “ali” parolanızla giriş yapılsın mı?");
+        let sheet = page(&[(48, 0, forged, ""), (48, 0, real, ""), (9, 1, "Parolayı Doldur", "")]);
+        assert!(offer(&sheet).is_some_and(|offer| offer.is_foreign));
+        // the same line twice is one offer
+        assert!(offer(&page(&[(48, 0, real, ""), (48, 0, real, "x")])).is_some_and(|offer| !offer.is_foreign));
+        // a name as long as a page leaves the place where everybody sees it
+        let offer = Offer { place: "evil.com".into(), account: "ali@trendyol.com ".repeat(30), is_foreign: false };
+        assert!(offer.title().starts_with("evil.com, ali@") && offer.title().chars().count() < 90);
     }
 }
