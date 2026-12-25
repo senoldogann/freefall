@@ -13,7 +13,23 @@ public struct IslandLeading: View {
 
     public var body: some View {
         let isAsking = state.phase == .asking
-        IslandBadge(state: state, size: isAsking ? 20 : 46).padding(isAsking ? EdgeInsets(top: 4, leading: 12, bottom: -4, trailing: 0) : EdgeInsets(top: 0, leading: 2, bottom: 0, trailing: 0))
+        IslandBadge(state: state, size: isAsking ? 20 : 46).padding(isAsking ? EdgeInsets(top: 4, leading: 12, bottom: -4, trailing: 0) : EdgeInsets(top: 12, leading: 4, bottom: 0, trailing: 0))
+    }
+}
+
+/// The upper right of the expanded island: what stops it, while something can be stopped. As low as the badge, so that both
+/// stand next to the text and clear of the corners.
+public struct IslandTrailing<Stop: View>: View {
+    private let state: IslandState
+    private let stop: Stop
+
+    public init(state: IslandState, @ViewBuilder stop: () -> Stop) {
+        self.state = state
+        self.stop = stop()
+    }
+
+    public var body: some View {
+        if state.phase == .listening || state.phase == .working { stop.padding(EdgeInsets(top: 12, leading: 0, bottom: 0, trailing: 4)) }
     }
 }
 

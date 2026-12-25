@@ -451,9 +451,10 @@ extension Assistant {
         show(.landed, "Yarın Oulu'da kar var. En yüksek 2°, en düşük -1°.")
     }
 
-    /// Stays in one state for a while, to see what it looks like behind other apps, too.
+    /// Stays in one state for a while, to see what it looks like behind other apps, too. With a "+" after its name the island
+    /// opens after some seconds.
     func rehearseState(_ name: String, for key: Key) {
-        guard link.isPaired(with: key), let state = Phase(rawValue: name) else { return }
+        guard link.isPaired(with: key), let state = Phase(rawValue: name.replacing("+", with: "")) else { return }
         hearing?.cancel()
         heard = "App Store'da Spotify sayfasını aç"
         mouth.holdBreath()
@@ -461,7 +462,11 @@ extension Assistant {
             // a Live Activity can only begin once the app is really in front
             try? await Task.sleep(for: .seconds(1))
             guard !Task.isCancelled else { return }
-            show(state, state == .listening ? heard : "App Store açılıyor")
+            show(state, state == .listening ? heard : state == .working ? "App Store açılıyor" : "Yarın Oulu'da kar var. En yüksek 2°, en düşük -1°. Öğleden sonra rüzgâr artıyor, akşama doğru diniyor ve gece hava açıyor.")
+            if name.hasSuffix("+") {
+                try? await Task.sleep(for: .seconds(3))
+                island.open()
+            }
             try? await Task.sleep(for: .seconds(40))
             guard !Task.isCancelled else { return }
             stop()

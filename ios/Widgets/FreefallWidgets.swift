@@ -37,9 +37,7 @@ struct FlightActivity: Widget {
             return DynamicIsland {
                 DynamicIslandExpandedRegion(.leading) { IslandLeading(state: state).onIsland(wearing: state.outfit) }
                 DynamicIslandExpandedRegion(.center) { IslandCenter(state: state).onIsland(wearing: state.outfit) }
-                DynamicIslandExpandedRegion(.trailing) {
-                    if state.phase == .listening || state.phase == .working { StopButton().onIsland(wearing: state.outfit) }
-                }
+                DynamicIslandExpandedRegion(.trailing) { IslandTrailing(state: state) { StopButton() }.onIsland(wearing: state.outfit) }
                 DynamicIslandExpandedRegion(.bottom) {
                     IslandBottom(state: state) { Answers(yes: state.inquiry?.yes ?? "Evet") }.onIsland(wearing: state.outfit)
                 }

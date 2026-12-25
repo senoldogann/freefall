@@ -16,7 +16,7 @@ final class Island {
         let content = ActivityContent(state: state, staleDate: nil)
         if let current {
             // a question has to be seen, whatever is on the screen
-            let alert = state.inquiry.map { AlertConfiguration(title: "\($0.question)", body: "\($0.place): \($0.content)", sound: .default) }
+            let alert = state.inquiry.map { AlertConfiguration(title: "\($0.question)", body: "\($0.place): \($0.content)", sound: Self.sound) }
             Task { await Self.update(current, to: content, alert: alert) }
         } else if ActivityAuthorizationInfo().areActivitiesEnabled {
             do {
@@ -39,6 +39,17 @@ final class Island {
         shown = state
         Task { [state] in await Self.update(current, to: ActivityContent(state: state, staleDate: nil), alert: nil) }
     }
+
+    #if DEBUG
+    /// Opens the island as a question does, to see its large form.
+    func open() {
+        guard let current, let shown else { return }
+        Task { await Self.update(current, to: ActivityContent(state: shown, staleDate: nil), alert: AlertConfiguration(title: "Freefall", body: "deneme", sound: Self.sound)) }
+    }
+    #endif
+
+    /// Tests at night make no sound.
+    private static var sound: AlertConfiguration.AlertSound { Loudspeaker.isSilent ? .named("silence.caf") : .default }
 
     func end(after delay: Duration) {
         guard current != nil else { return }

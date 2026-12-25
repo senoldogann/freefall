@@ -81,7 +81,7 @@ struct ExpandedIsland: View {
                 // the camera is above the middle
                 IslandCenter(state: state).padding(.top, state.phase == .asking ? 0 : 24)
                 Spacer(minLength: 0)
-                if state.phase == .listening || state.phase == .working { IslandButtonLabel(.stop) }
+                IslandTrailing(state: state) { IslandButtonLabel(.stop) }
             }
             .frame(minHeight: 20, alignment: .top)
             .padding(.bottom, state.phase == .asking ? 8 : 0)
