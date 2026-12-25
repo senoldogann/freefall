@@ -3,6 +3,7 @@
 pub mod account;
 pub mod action;
 pub mod catalog;
+pub mod command;
 pub mod conceal;
 pub mod endings;
 pub mod fact;
@@ -11,6 +12,7 @@ pub mod guard;
 pub mod habit;
 pub mod inquiry;
 pub mod job;
+pub mod layout;
 pub mod ledger;
 pub mod links;
 pub mod narrate;
