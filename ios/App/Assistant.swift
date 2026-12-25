@@ -241,7 +241,7 @@ final class Assistant {
         #if DEBUG
         if ear.rehearsal != nil { link.send(.note("heard \(text)")) }
         #endif
-        let isKnown = reflex.order(for: text, now: .now) != nil
+        let isKnown = reflex.order(for: text, now: .now).map(hands.can) ?? false
         patience = isKnown ? Self.shortPause : Self.pause
         // what the phone does by itself the Mac need not think about
         if !isKnown { link.send(.hearing(text)) }
@@ -261,7 +261,7 @@ final class Assistant {
             phase = .working
             return finish(.failed, "Telefon kilitli. Kilidini açıp yeniden söyle.")
         }
-        guard let order else { return passOn() }
+        guard let order, hands.can(order) else { return passOn() }
         hearing = Task {
             let clock = ContinuousClock()
             let start = clock.now

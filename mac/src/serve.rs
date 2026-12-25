@@ -26,6 +26,7 @@ use crate::core::schedule::{self, Plan};
 use crate::core::screen::Screen;
 use crate::core::words::fold;
 use crate::keeper::Keeper;
+use crate::memory;
 use crate::phone::{self, Phone, PhoneError, Unlocking};
 use crate::remote;
 use crate::setup;
@@ -467,7 +468,8 @@ impl Service {
         // what the app did by itself carries a date that will be over next time
         // and opening an app needs no lesson
         let is_only_open = report.way.iter().filter(|line| !line.starts_with("done")).all(|line| line.starts_with("open ") && !line.contains("\" at \""));
-        if report.thoughts == 0 || is_only_open || report.way.iter().any(|line| ["alarm ", "timer ", "remind ", "event ", "agenda ", "weather ", "schedule "].iter().any(|order| line.starts_with(order))) {
+        // and what he only wants known is no work to do again
+        if report.thoughts == 0 || is_only_open || memory::is_telling(said) || report.way.iter().any(|line| ["alarm ", "timer ", "remind ", "event ", "agenda ", "weather ", "schedule "].iter().any(|order| line.starts_with(order))) {
             return;
         }
         let (said, way, page, tell) = (said.to_owned(), report.way.clone(), report.page.clone(), self.lessons.0.clone());

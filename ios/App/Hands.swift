@@ -14,6 +14,8 @@ final class Hands {
         case notAllowed(Permission)
         case nothingToUndo
         case noPlace
+        /// Apple does not give its weather to this app.
+        case noWeather
     }
 
     private let events = EKEventStore()
@@ -22,6 +24,11 @@ final class Hands {
     private var turkish: Turkish { Turkish(calendar: calendar) }
     /// How to take back the last thing, and what it was.
     private var last: (name: String, undo: () throws -> Void)?
+
+    /// What it cannot do today is work for the Mac from the first word on.
+    func can(_ order: Order) -> Bool {
+        if case .weather = order { !isWeatherRefused } else { true }
+    }
 
     /// Returns what to tell the owner.
     func carryOut(_ order: Order) async throws -> String {
@@ -128,9 +135,22 @@ final class Hands {
 
     // MARK: weather
 
+    private static let refusedKey = "weatherRefused"
+
+    /// Apple gives its weather only to apps that are signed up for it, and takes up to ten seconds to say no. Once it has, the
+    /// weather is looked up in Apple's own app for the rest of the day.
+    private var isWeatherRefused: Bool { (UserDefaults.standard.object(forKey: Self.refusedKey) as? Date).map(calendar.isDateInToday) ?? false }
+
     private func weather(_ day: Date, _ name: String?) async throws -> String {
+        guard !isWeatherRefused else { throw Failure.noWeather }
         let place = try await places.find(name)
-        let (now, days) = try await WeatherService.shared.weather(for: place.location, including: .current, .daily)
+        let now: CurrentWeather, days: Forecast<DayWeather>
+        do {
+            (now, days) = try await WeatherService.shared.weather(for: place.location, including: .current, .daily)
+        } catch let error as NSError where error.domain.contains("WDSJWTAuthenticator") {
+            UserDefaults.standard.set(Date.now, forKey: Self.refusedKey)
+            throw error
+        }
         guard let forecast = days.forecast.first(where: { calendar.isDate($0.date, inSameDayAs: day) }) else { throw Failure.noPlace }
         let degrees = { (temperature: Measurement<UnitTemperature>) in "\(Int(temperature.converted(to: .celsius).value.rounded()))°" }
         let when = turkish.day(day, now: .now)
