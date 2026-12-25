@@ -243,7 +243,13 @@ final class Assistant {
             return island.end(after: .zero)
         }
         steps = 0
-        guard let order = reflex.order(for: heard, now: .now) else { return passOn() }
+        let order = reflex.order(for: heard, now: .now)
+        // whoever speaks to a locked phone may be somebody else
+        if !UIApplication.shared.isProtectedDataAvailable, trust.opensWhenAsked != true, order?.isHarmless != true {
+            phase = .working
+            return finish(.failed, "Telefon kilitli. Kilidini açıp yeniden söyle.")
+        }
+        guard let order else { return passOn() }
         hearing = Task {
             let clock = ContinuousClock()
             let start = clock.now

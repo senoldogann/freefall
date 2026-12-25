@@ -216,8 +216,8 @@ mod tests {
         assert_eq!(read(r#"{"type":"task","id":"a1","text":"saat kaç"}"#), Some(FromApp::Task { id: "a1".into(), text: "saat kaç".into() }));
         assert_eq!(read(r#"{"type":"consent","is_given":true}"#), Some(FromApp::Consent { is_given: true }));
         assert_eq!(read(r#"{"type":"stop"}"#), Some(FromApp::Stop));
-        let settings = Settings { mode: Mode::Full, until: "2026-12-25T10:30:00".parse().ok() };
-        assert_eq!(read(r#"{"type":"settings","settings":{"mode":"full","until":"2026-12-25T10:30:00"}}"#), Some(FromApp::Settings { settings }));
+        let settings = Settings { mode: Mode::Full, until: "2026-12-25T10:30:00".parse().ok(), opens_when_asked: true };
+        assert_eq!(read(r#"{"type":"settings","settings":{"mode":"full","until":"2026-12-25T10:30:00","opens_when_asked":true}}"#), Some(FromApp::Settings { settings }));
         let write = |task: Option<&str>| serde_json::to_string(&Line { message: ToApp::Answer { text: "27.2".into() }, task: task.map(str::to_owned) }).ok();
         assert_eq!(write(Some("a1")).as_deref(), Some(r#"{"type":"answer","text":"27.2","task":"a1"}"#));
         assert_eq!(write(None).as_deref(), Some(r#"{"type":"answer","text":"27.2"}"#));

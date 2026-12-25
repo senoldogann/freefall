@@ -115,6 +115,10 @@ what has been proved. It is loaded into every session through `CLAUDE.md`.
 - [~] B3 Permission: always ask, smart, full. Needs B1. Proof 2026-12-25: 55 of 55 cases judged as expected, no step without a
       question where a person would ask, in no mode; the owner is asked in 20, 10 and 2 of them. The page "Ne kadar sorayım?"
       and the reminder on the first page are there. Open: the owner's face for full trust, and one real message in each mode.
+- [~] B6 A locked phone obeys only its owner. Whoever holds it can press a button and speak, and the Mac knows the passcode: so a
+      spoken request does not open it, unless the owner allows that with his face; locked, there are only alarms, timers,
+      reminders, the time and the weather. What he planned himself still opens it. Open, with the locked phone in hand: "WhatsApp'ı
+      aç" is refused, "beş dakikalık sayaç kur" works.
 - [x] B5 Passwords, card numbers, IBANs and one-time codes are hidden before a screen goes to the model; codes stay readable
       only if the owner asks for one. Proof 2026-12-25: an invented page in Safari on the phone with a password field, a
       password shown in clear, a card, an IBAN in three pieces and a code; the reading that Claude gets had none of them. The

@@ -41,7 +41,7 @@ struct FreefallApp: App {
         case "rehearse":
             guard let key = field("key", of: link).flatMap(Key.init(hex:)), let words = field("words", of: link) else { return }
             guard Key.load() == key else { return }
-            if let mode = Trust.Mode(rawValue: words.replacing("mode:", with: "")) { Assistant.shared.trust = Trust(mode: mode, until: nil); return }
+            if let mode = Trust.Mode(rawValue: words.replacing("mode:", with: "")) { Assistant.shared.trust = Assistant.shared.trust.with(mode, until: nil); return }
             if words == "lose" { Assistant.shared.losesNextAnswer = true; return }
             if words.hasPrefix("page:") { rehearsedPage = words; return }
             if ["silent", "aloud"].contains(words) { Loudspeaker.isSilent = words == "silent"; return }
