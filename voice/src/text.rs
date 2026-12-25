@@ -12,7 +12,24 @@ const LONGEST: usize = 180;
 
 /// For Pocket TTS, which learned from single sentences.
 pub fn sentences(text: &str, pieces: &Pieces) -> Vec<String> {
-    split(text).iter().map(|sentence| readable(sentence, pieces)).filter(|sentence| sentence.chars().any(char::is_alphanumeric)).collect()
+    // of a sentence that is longer than what it learned from the network skips words, and in the end it says nothing at all
+    let mut found: Vec<String> = split(text).iter().flat_map(|sentence| if sentence.chars().count() > LONGEST { breaths(sentence) } else { vec![sentence.clone()] }).collect();
+    if let Some(first) = found.iter().position(|sentence| sentence.chars().any(char::is_alphanumeric))
+        && let Some((opening, rest)) = opened(&found[first])
+    {
+        found.splice(first..=first, [opening, rest]);
+    }
+    found.iter().map(|sentence| readable(sentence, pieces)).filter(|sentence| sentence.chars().any(char::is_alphanumeric)).collect()
+}
+
+/// The first words of a long sentence, which do not wait for the rest of it: cut at the first comma, colon or semicolon that
+/// leaves enough on both sides. Two seconds of sound cover the time in which the rest is begun.
+fn opened(sentence: &str) -> Option<(String, String)> {
+    let count = |text: &str| text.trim().chars().count();
+    sentence.char_indices().filter(|(_, letter)| ",;:".contains(*letter)).map(|(at, _)| sentence.split_at(at + 1)).find_map(|(opening, rest)| {
+        // "3,5" and "14:00" have no space after their mark
+        (rest.starts_with(char::is_whitespace) && count(opening) >= SHORT && count(rest) >= SHORT).then(|| (opening.to_owned(), rest.to_owned()))
+    })
 }
 
 /// For EMA, which learned from everything one can say in a breath or two.
@@ -145,6 +162,20 @@ mod tests {
         assert_eq!(sentences("Tamam. Alarmı kurdum", &pieces()), ["tamam.", "alarmı kurdum."]);
         assert_eq!(sentences("İyi mi? Işık açık:", &pieces()), ["iyi mi?", "ışık açık."]);
         assert_eq!(sentences("TRT açıldı.", &pieces()), ["TRT açıldı."]);
+    }
+
+    #[test]
+    fn the_first_words_of_a_long_sentence_stand_alone() {
+        assert_eq!(sentences("Bugün: on ekip toplantısı, on dört diş doktoru, on sekiz spor salonu.", &pieces()), [
+            "bugün: on ekip toplantısı.",
+            "on dört diş doktoru, on sekiz spor salonu.",
+        ]);
+        assert_eq!(sentences("Tamam, kurdum.", &pieces()), ["tamam, kurdum."]);
+        assert_eq!(sentences("Dolar bugün tam 41,5 lira oldu ve bu hafta hiç düşmedi.", &pieces()).len(), 1);
+        for long in ["süt, yumurta, ekmek, ".repeat(30), "süt yumurta ekmek ".repeat(30)] {
+            let cut = sentences(&long, &pieces());
+            assert!(cut.len() > 2 && cut.iter().all(|sentence| sentence.chars().count() <= LONGEST + 1), "{cut:?}");
+        }
     }
 
     #[test]
