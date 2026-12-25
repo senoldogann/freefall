@@ -34,12 +34,13 @@ const ONE_USE: i64 = 30;
 const OURS: &str = "dev.freefall.app";
 /// Passwords, cards, health and the diary, all by Apple.
 const PRIVATE: [&str; 4] = ["com.apple.Passwords", "com.apple.Passbook", "com.apple.Health", "com.apple.journal"];
-/// Apps about money, medicine, faith and dating that many people have; see `tools/private-apps.py`.
+/// Apps about money, health, faith and dating that many people have; see `tools/private-apps.py`.
 const PRIVATE_BY_CHART: &str = include_str!("private-apps.txt");
 /// For all the others.
-const PRIVATE_WORDS: [&str; 46] = [
+const PRIVATE_WORDS: [&str; 61] = [
     "bank", "pankki", "wallet", "cuzdan", "kredi", "credit", "finans", "finance", "borsa", "kripto", "crypto", "bitcoin", "sigorta", "insurance", "vakuutus", "saglik", "health", "terveys", "hastane", "hospital",
     "sairaala", "doktor", "doctor", "laakari", "klinik", "clinic", "pregnan", "hamile", "gebelik", "raskaus", "kuran", "quran", "namaz", "ezan", "muslim", "bible", "raamattu", "dating", "password", "parola",
+    "tinder", "bumble", "hinge", "grindr", "badoo", "okcupid", "happn", "sober", "casino", "bahis", "iddaa", "veikkaus", "devlet", "uyap", "suomi fi",
     "1password", "bitwarden", "lastpass", "dashlane", "keepass", "authenticator",
 ];
 
@@ -299,6 +300,10 @@ mod tests {
             ("com.google.Authenticator", "Authenticator"),
             ("com.example.two", "Ezan Saati"),
             ("com.example.healthapp", "Adım"),
+            ("fi.mehilainen.mobileapp.prod", "OmaMehiläinen"),
+            ("com.okcupid.app", "OkCupid"),
+            ("tr.gov.turkiye.eDevKapisi", "e-Devlet"),
+            ("fi.suomi.viestit.prod", "Suomi.fi"),
             ("dev.freefall.app", "Freefall"),
         ] {
             assert!(is_private(app, name), "{name}");
