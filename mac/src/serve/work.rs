@@ -85,11 +85,13 @@ impl Service {
     /// If whoever thinks does not answer, somebody else is asked once: a program may have ended, and the Mac may be signed in with
     /// another account by now. What was done until then is in the book, so nothing of it is done twice.
     pub(super) async fn work(&mut self, wish: &Wish<'_>, guess: Option<Guess>, phone: &mut Phone, catalog: &Catalog, mut app: Option<&mut Companion>) -> Result<Result<Report, AgentError>, ServeError> {
+        // somebody other than Claude may have been out of reach only while the owner was still speaking
+        let was_guess = guess.is_some() && !self.talk.thinker.is_claude();
         let first = self.try_to_work(wish, guess, phone, catalog, app.as_deref_mut()).await?;
         let Err(AgentError::Brain(error)) = &first else { return Ok(first) };
         let is_plan = self.brains.provider() == Provider::ClaudePlan;
         let is_another = is_plan && brain::sign_in().await.is_ok_and(|sign_in| self.meet(sign_in));
-        if !is_another && !matches!(error, BrainError::Stopped(_)) {
+        if !is_another && !was_guess && !matches!(error, BrainError::Stopped(_)) {
             return Ok(first);
         }
         warn!(%error, is_another, "somebody else is asked");

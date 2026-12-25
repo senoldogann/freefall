@@ -1,6 +1,7 @@
 //! Models other than the owner's Claude plan, through the one interface nearly all of them speak: OpenAI's chat completions
 //! with a streamed answer. They remember nothing, so the whole talk goes along with every question.
 
+use std::sync::OnceLock;
 use std::time::Duration;
 
 use base64::Engine;
@@ -8,6 +9,7 @@ use base64::engine::general_purpose::STANDARD as BASE64;
 use reqwest::{Client, RequestBuilder, Response, StatusCode};
 use serde::Deserialize;
 use serde_json::{Value, json};
+use tokio::task::JoinHandle;
 use tracing::warn;
 
 use super::{BrainError, SILENCE, take_line, take_rest};
@@ -66,9 +68,21 @@ pub struct Chat {
     answer: Option<Answer>,
 }
 
+/// A question on its way. It goes on while nobody waits for it, and whoever drops it hangs up.
+struct Asked(JoinHandle<Result<Response, BrainError>>);
+
+impl Drop for Asked {
+    fn drop(&mut self) {
+        self.0.abort();
+    }
+}
+
 /// An answer that is still coming in.
 struct Answer {
-    response: Response,
+    /// Until the server begins to answer.
+    asked: Option<Asked>,
+    /// From then on.
+    response: Option<Response>,
     /// What has arrived but is not a whole event yet.
     raw: Vec<u8>,
     /// Text that is not a whole line yet.
@@ -85,7 +99,9 @@ impl Chat {
         Ok(Self { client: client()?, endpoint, messages: vec![json!({ "role": "system", "content": instructions })], form, answer: None })
     }
 
-    pub async fn ask(&mut self, message: &str, picture: Option<&[u8]>) -> Result<(), BrainError> {
+    /// Only sends the question off. Whoever waited here until the server began to answer would not hear meanwhile that the owner goes
+    /// on speaking. What went wrong is told by `next_line`.
+    pub fn ask(&mut self, message: &str, picture: Option<&[u8]>) {
         self.keep_answer();
         let content = match picture {
             None => json!(message),
@@ -102,9 +118,8 @@ impl Chat {
         if let Some(form) = &self.form {
             body["response_format"] = form.clone();
         }
-        let response = send(&self.client, &self.endpoint, &body).await?;
-        self.answer = Some(Answer { response, raw: Vec::new(), pending: String::new(), all: String::new(), is_over: false });
-        Ok(())
+        let asked = Asked(tokio::spawn(send(self.client.clone(), self.endpoint.clone(), body)));
+        self.answer = Some(Answer { asked: Some(asked), response: None, raw: Vec::new(), pending: String::new(), all: String::new(), is_over: false });
     }
 
     pub async fn next_line(&mut self) -> Result<Option<String>, BrainError> {
@@ -142,7 +157,11 @@ impl Answer {
             if self.is_over {
                 return Ok(take_rest(&mut self.pending));
             }
-            match tokio::time::timeout(SILENCE, self.response.chunk()).await.map_err(|_| BrainError::Silent)?.map_err(stopped)? {
+            let Some(response) = &mut self.response else {
+                self.begin().await?;
+                continue;
+            };
+            match tokio::time::timeout(SILENCE, response.chunk()).await.map_err(|_| BrainError::Silent)?.map_err(stopped)? {
                 Some(bytes) => self.raw.extend(bytes),
                 None => self.is_over = true,
             }
@@ -151,6 +170,18 @@ impl Answer {
                 self.take(String::from_utf8_lossy(&line).trim())?;
             }
         }
+    }
+
+    /// Waits until the server begins to answer.
+    async fn begin(&mut self) -> Result<(), BrainError> {
+        let begun = match &mut self.asked {
+            Some(Asked(asked)) => asked.await.unwrap_or_else(|error| Err(BrainError::Stopped(error.to_string()))),
+            None => Err(BrainError::Stopped("nothing was asked".into())),
+        };
+        self.asked = None;
+        self.is_over = begun.is_err();
+        self.response = Some(begun?);
+        Ok(())
     }
 
     /// One line of the stream: "data: {…}", "data: [DONE]", or a sign of life.
@@ -172,10 +203,10 @@ impl Answer {
     }
 }
 
-async fn send(client: &Client, endpoint: &Endpoint, body: &Value) -> Result<Response, BrainError> {
+async fn send(client: Client, endpoint: Endpoint, body: Value) -> Result<Response, BrainError> {
     let mut pauses = PAUSES.iter();
     loop {
-        let request = client.post(format!("{}/chat/completions", endpoint.base)).json(body);
+        let request = client.post(format!("{}/chat/completions", endpoint.base)).json(&body);
         let (error, may_pass) = match signed(request, endpoint.key.as_ref()).send().await {
             Ok(response) if response.status().is_success() => return Ok(response),
             Ok(response) => {
@@ -194,8 +225,14 @@ async fn send(client: &Client, endpoint: &Endpoint, body: &Value) -> Result<Resp
     }
 }
 
+/// One for all talks, so that a new one goes on over the line that is open already.
 fn client() -> Result<Client, BrainError> {
-    Client::builder().connect_timeout(TIME_TO_CONNECT).build().map_err(stopped)
+    static SHARED: OnceLock<Client> = OnceLock::new();
+    if let Some(client) = SHARED.get() {
+        return Ok(client.clone());
+    }
+    let client = Client::builder().connect_timeout(TIME_TO_CONNECT).build().map_err(stopped)?;
+    Ok(SHARED.get_or_init(|| client).clone())
 }
 
 fn signed(request: RequestBuilder, key: Option<&Secret>) -> RequestBuilder {
@@ -232,8 +269,10 @@ pub async fn models(base: &str, key: Option<&Secret>) -> Result<Vec<String>, Bra
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::Arc;
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     use tokio::net::TcpListener;
+    use tokio::sync::Notify;
 
     /// Answers one request after the other with these texts and hands over what was asked.
     async fn server(answers: Vec<String>) -> (String, tokio::task::JoinHandle<Vec<String>>) {
@@ -279,9 +318,9 @@ mod tests {
     async fn lines_come_whole_and_the_talk_is_remembered() {
         let (base, asked) = server(vec![streamed(&["open \"Say", "at\"\nta", "p \"Alarm\"\n", "done"]), streamed(&["done \"ş\""])]).await;
         let mut chat = Chat::new(Endpoint { base, key: Some(Secret::new("secret")), model: "some".into(), takes_effort: true }, "rules", None).expect("a chat");
-        chat.ask("alarm", None).await.expect("sent");
+        chat.ask("alarm", None);
         assert_eq!(lines(&mut chat).await, ["open \"Sayat\"", "tap \"Alarm\"", "done"]);
-        chat.ask("again", Some(b"jpeg")).await.expect("sent");
+        chat.ask("again", Some(b"jpeg"));
         assert_eq!(lines(&mut chat).await, ["done \"ş\""]);
         let asked = asked.await.expect("both were asked");
         assert!(asked[0].contains("authorization: Bearer secret") && asked[0].contains("rules") && asked[0].contains("reasoning_effort"));
@@ -293,11 +332,37 @@ mod tests {
         let refused = |status: &str| format!("HTTP/1.1 {status}\r\nContent-Length: 4\r\nConnection: close\r\n\r\nnope");
         let (base, asked) = server(vec![refused("503 Service Unavailable"), streamed(&["done"])]).await;
         let mut chat = Chat::new(Endpoint { base, key: None, model: "some".into(), takes_effort: false }, "rules", None).expect("a chat");
-        chat.ask("hi", None).await.expect("sent the second time");
+        chat.ask("hi", None);
+        assert_eq!(lines(&mut chat).await, ["done"], "the second time");
         assert_eq!(asked.await.expect("asked").len(), 2);
         let (base, asked) = server(vec![refused("401 Unauthorized")]).await;
         let mut chat = Chat::new(Endpoint { base, key: Some(Secret::new("wrong")), model: "some".into(), takes_effort: true }, "rules", None).expect("a chat");
-        assert!(matches!(chat.ask("hi", None).await, Err(BrainError::Status { status: 401, .. })));
+        chat.ask("hi", None);
+        assert!(matches!(chat.next_line().await, Err(BrainError::Status { status: 401, .. })));
+        assert!(matches!(chat.next_line().await, Ok(None)), "it is told once");
         assert_eq!(asked.await.expect("asked").len(), 1);
+    }
+
+    #[tokio::test]
+    async fn nobody_waits_for_a_slow_server_and_a_question_that_is_dropped_hangs_up() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.expect("a port");
+        let base = format!("http://{}/v1", listener.local_addr().expect("an address"));
+        let (came, hung_up) = (Arc::new(Notify::new()), Arc::new(Notify::new()));
+        let told = (came.clone(), hung_up.clone());
+        tokio::spawn(async move {
+            // it never answers
+            let (mut stream, _) = listener.accept().await.expect("a caller");
+            let mut buffer = [0; 4096];
+            while stream.read(&mut buffer).await.is_ok_and(|count| count > 0) {
+                told.0.notify_one();
+            }
+            told.1.notify_one();
+        });
+        let mut chat = Chat::new(Endpoint { base, key: None, model: "some".into(), takes_effort: false }, "rules", None).expect("a chat");
+        // returns at once, and the question goes out all the same
+        chat.ask("hi", None);
+        came.notified().await;
+        drop(chat);
+        tokio::time::timeout(Duration::from_secs(5), hung_up.notified()).await.expect("nobody is left on the line");
     }
 }
