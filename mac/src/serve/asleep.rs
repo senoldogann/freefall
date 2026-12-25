@@ -1,6 +1,7 @@
 //! A locked phone that has nothing to do is let go, so that it can sleep, and is taken up again when it rings or when something is
 //! due. Each open service knocks at this Mac every second and keeps it awake (2026-12-25: 420 mW with its screen off instead of
-//! 235). Only the way to it stays open, because iOS lets nobody in anew while the phone is on mobile data.
+//! 235). Only the way to it stays open, because iOS lets nobody in anew while the phone is on mobile data. iOS has no rule that
+//! closes it for being idle (research_notes/2026-12-25-tunnel-life.md).
 
 use std::time::{Duration, Instant};
 
