@@ -104,7 +104,7 @@ struct Plan: Codable, Identifiable, Equatable, Sendable {
 }
 
 struct FromMac: Decodable {
-    enum Kind: String, Decodable { case hello, ready, pong, known, working, look, ask, order, done, answer, failed, report, plans, memory, brains, notices, job }
+    enum Kind: String, Decodable { case hello, ready, pong, known, working, look, ask, order, done, answer, failed, report, plans, memory, brains, notices, job, bell }
     let type: Kind
     let text: String?
     /// The errand this is about.
@@ -132,6 +132,8 @@ struct FromMac: Decodable {
     let used: Brains.Choice?
     let providers: [Brains.Row]?
     let job: Job?
+    /// Where the Mac hears this app ring when it has let go of the phone.
+    let address: String?
 
     var inquiry: Inquiry? {
         guard let question, let place, let content, let yes else { return nil }
@@ -139,7 +141,7 @@ struct FromMac: Decodable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case type, text, task, nonce, proof, request, plans, notices, question, place, content, yes, id, order, rows, names, forgotten, used, providers, job
+        case type, text, task, nonce, proof, request, plans, notices, question, place, content, yes, id, order, rows, names, forgotten, used, providers, job, address
         case hasWorked = "has_worked"
     }
 }
@@ -155,6 +157,7 @@ final class Link {
     /// While an app sleeps, iOS takes its door away and lets it go on saying that it is open. So it is not believed for longer
     /// than a Mac far away needs to come in.
     private static let timeToBelieve = Duration.seconds(3)
+    private static let addressKey = "macAddress"
 
     var onMessage: (FromMac) -> Void = { _ in }
     /// Called whenever a Mac has come in and when it has gone.
@@ -216,7 +219,9 @@ final class Link {
         if case .note = message { unsaid = Array(unsaid.suffix(9)) + [message] }
     }
 
+    /// A Mac that is connected to the phone hears the first, one that lets it sleep only the second.
     private func ring() {
+        if let address = UserDefaults.standard.string(forKey: Self.addressKey) { PrivateNetwork.ring(at: address) }
         CFNotificationCenterPostNotification(CFNotificationCenterGetDarwinNotifyCenter(), CFNotificationName(Self.bell as CFString), nil, nil, true)
     }
 
@@ -252,7 +257,11 @@ final class Link {
         guard caller === mac else { return greet(message, from: caller) }
         check?.cancel()
         check = nil
-        if message.type != .pong { onMessage(message) }
+        switch message.type {
+        case .pong: break
+        case .bell: UserDefaults.standard.set(message.address, forKey: Self.addressKey)
+        default: onMessage(message)
+        }
     }
 
     /// Nothing is said or believed before the other side has proved itself.

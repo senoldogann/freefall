@@ -125,7 +125,7 @@ impl Phone {
     /// Attaches a keyboard and puts `text` on the clipboard. It can go on while the field is being focused, which takes as
     /// long.
     pub fn prepare_typing(&mut self, text: &str) -> impl Future<Output = Result<Typing, PhoneError>> + use<> {
-        let (ready, tunnel, services, text) = (self.tools.take(), self.tunnel.clone(), self.services.clone(), text.to_owned());
+        let (ready, tunnel, services, text) = (self.tools.take(), self.route.tunnel.clone(), self.route.services.clone(), text.to_owned());
         self.keyboard = None;
         async move {
             if let Some(ready) = ready
@@ -144,7 +144,7 @@ impl Phone {
     pub async fn paste(&mut self, mut typing: Typing, field: ObjectRef, text: &str) -> Result<(), PhoneError> {
         let typed = self.paste_with(&mut typing.keyboard, field, text).await;
         self.keyboard = Some(typing.take_back().await?);
-        self.tools = Some(tokio::spawn(open_tools(self.tunnel.clone(), self.services.clone())));
+        self.tools = Some(tokio::spawn(open_tools(self.route.tunnel.clone(), self.route.services.clone())));
         typed
     }
 
@@ -181,7 +181,7 @@ impl Phone {
 
     /// Presses key combinations, for example Return.
     pub async fn press_keys(&mut self, combinations: &[&[u16]]) -> Result<(), PhoneError> {
-        let service = UniversalHidServiceClient::connect_rsd(&mut self.tunnel, &mut self.services).await.map_err(from("keyboard"))?;
+        let service = UniversalHidServiceClient::connect_rsd(&mut self.route.tunnel, &mut self.route.services).await.map_err(from("keyboard"))?;
         plug_in(service).await?.press(combinations).await
     }
 }

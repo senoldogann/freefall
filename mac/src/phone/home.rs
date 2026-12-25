@@ -14,7 +14,7 @@ impl Phone {
     /// What lies where, as iOS tells it, and everything that is installed.
     pub async fn home_screen(&mut self) -> Result<(Value, Vec<Installed>), PhoneError> {
         let failed = from("home screen");
-        let mut springboard = SpringBoardServicesClient::connect_rsd(&mut self.tunnel, &mut self.services).await.map_err(&failed)?;
+        let mut springboard = SpringBoardServicesClient::connect_rsd(&mut self.route.tunnel, &mut self.route.services).await.map_err(&failed)?;
         let told = springboard.get_icon_state(Some(FORMAT)).await.map_err(&failed)?;
         let apps = self.look_up(&["CFBundleIdentifier", "CFBundleDisplayName", "CFBundleName", "SBAppTags"]).await.map_err(from("list of apps"))?;
         Ok((told, apps.iter().map(|(id, app)| installed(id, app)).collect()))
@@ -22,7 +22,7 @@ impl Phone {
 
     pub async fn arrange(&mut self, layout: Value) -> Result<(), PhoneError> {
         let failed = from("home screen");
-        let mut springboard = SpringBoardServicesClient::connect_rsd(&mut self.tunnel, &mut self.services).await.map_err(&failed)?;
+        let mut springboard = SpringBoardServicesClient::connect_rsd(&mut self.route.tunnel, &mut self.route.services).await.map_err(&failed)?;
         springboard.set_icon_state(layout).await.map_err(&failed)?;
         // it answers when it is done, without saying what came of it, and whoever has gone by then may not be served
         let length = springboard.idevice.read_raw(4).await.map_err(&failed)?;

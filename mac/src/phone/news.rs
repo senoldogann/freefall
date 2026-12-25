@@ -51,7 +51,7 @@ impl Drop for News {
 impl Phone {
     /// Has the phone tell whenever one of these notifications is posted on it.
     pub async fn tell_about(&mut self, names: &[&str]) -> Result<News, PhoneError> {
-        let service = NotificationProxyClient::connect_rsd(&mut self.tunnel, &mut self.services).await.map_err(from("notifications"))?;
+        let service = NotificationProxyClient::connect_rsd(&mut self.route.tunnel, &mut self.route.services).await.map_err(from("notifications"))?;
         News::subscribe(service, names).await
     }
 }

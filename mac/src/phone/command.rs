@@ -61,7 +61,7 @@ impl Phone {
 
     async fn press_buttons(&mut self, presses: &[(Usage, u32)]) -> Result<(), PhoneError> {
         let failed = from("buttons");
-        let mut buttons = IndigoHidClient::connect_rsd(&mut self.tunnel, &mut self.services).await.map_err(&failed)?;
+        let mut buttons = IndigoHidClient::connect_rsd(&mut self.route.tunnel, &mut self.route.services).await.map_err(&failed)?;
         for (Usage(page, number), times) in presses {
             for _ in 0..*times {
                 for state in [ButtonState::Down, ButtonState::Up] {
@@ -78,7 +78,7 @@ impl Phone {
     /// just seen at the edge belongs to the app (github.com/danielpaulus/go-ios).
     async fn pull_down(&mut self, x: f64) -> Result<(), PhoneError> {
         let failed = from("touch service");
-        let mut finger = IndigoHidClient::connect_rsd(&mut self.tunnel, &mut self.services).await.map_err(&failed)?;
+        let mut finger = IndigoHidClient::connect_rsd(&mut self.route.tunnel, &mut self.route.services).await.map_err(&failed)?;
         for move_ in 0..=MOVES {
             let phase = if move_ == 0 { DigitizerEventType::Start } else { DigitizerEventType::Position };
             finger.send_digitizer((x, 0.6 * f64::from(move_) / f64::from(MOVES)), None, phase, DigitizerEdge::Top, DigitizerTarget::MainScreen).await.map_err(&failed)?;
@@ -91,25 +91,25 @@ impl Phone {
 
     async fn set_dark(&mut self, is_dark: bool) -> Result<(), PhoneError> {
         let failed = from("appearance");
-        let mut settings = ConfigurationServiceClient::connect_rsd(&mut self.tunnel, &mut self.services).await.map_err(&failed)?;
+        let mut settings = ConfigurationServiceClient::connect_rsd(&mut self.route.tunnel, &mut self.route.services).await.map_err(&failed)?;
         let style = if is_dark { UserInterfaceStyle::Dark } else { UserInterfaceStyle::Light };
         settings.set_user_interface_style(style).await.map_err(&failed)
     }
 
     async fn with_power(&mut self, act: impl AsyncFnOnce(&mut DiagnosticsRelayClient) -> Result<(), IdeviceError>) -> Result<(), PhoneError> {
         let failed = from("power");
-        let mut power = DiagnosticsRelayClient::connect_rsd(&mut self.tunnel, &mut self.services).await.map_err(&failed)?;
+        let mut power = DiagnosticsRelayClient::connect_rsd(&mut self.route.tunnel, &mut self.route.services).await.map_err(&failed)?;
         act(&mut power).await.map_err(&failed)
     }
 
     async fn copy(&mut self, text: &str) -> Result<(), PhoneError> {
-        let mut clipboard = open_clipboard(&self.tunnel, &self.services).await?;
+        let mut clipboard = open_clipboard(&self.route.tunnel, &self.route.services).await?;
         clipboard.write_text(text).await.map_err(from("clipboard"))
     }
 
     async fn uninstall(&mut self, bundle_id: &str) -> Result<(), PhoneError> {
         let failed = from("app service");
-        let mut apps = AppServiceClient::connect_rsd(&mut self.tunnel, &mut self.services).await.map_err(&failed)?;
+        let mut apps = AppServiceClient::connect_rsd(&mut self.route.tunnel, &mut self.route.services).await.map_err(&failed)?;
         apps.uninstall_app(bundle_id).await.map_err(&failed)
     }
 }

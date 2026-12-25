@@ -1,6 +1,7 @@
 //! The part that runs all the time: waits for the phone, listens to the owner, keeps appointments.
 
 mod appointment;
+mod asleep;
 mod known;
 mod membership;
 mod remember;
@@ -36,7 +37,8 @@ use crate::phone::{self, Phone, PhoneError};
 use crate::remote;
 use crate::setup;
 use crate::store::{self, Choices, Habits, Jobs, Layouts, Plans, StoreError};
-use crate::way::{Kind, Way};
+use crate::way::{Kind, Route, Way};
+use asleep::reach;
 use known::Lesson;
 use membership::{SignIns, watch_sign_in};
 use talk::{Conversation, Guess, judge};
@@ -102,23 +104,37 @@ pub async fn serve(udid: &str) -> Result<(), ServeError> {
         opened: None,
         approved: Vec::new(),
         behind: Behind::unknown(),
+        rehearsed: None,
+        has_lost_way_at_rest: false,
     };
+    let mut open: Option<Route> = None;
     let mut was_missing = false;
     let mut brought_back: Option<Instant> = None;
     loop {
         let started = Instant::now();
         let mut was_attended = false;
-        match Phone::connect(&mut service.way).await {
+        // it may ring while it is searched for
+        let bell = service.hang_bell().await;
+        match reach(open.as_ref(), &mut service.way).await {
             Ok(phone) => {
+                drop(bell);
                 was_missing = false;
-                info!(way = ?phone.way(), "phone connected");
+                let route = phone.way().clone();
+                info!(way = ?route.kind, "phone connected");
+                open = route.lasts().then(|| route.clone());
                 let connected = Instant::now();
                 match service.attend(phone).await {
                     Err(ServeError::Phone(error)) => info!(%error, "phone lost"),
                     Err(error) => return Err(error),
-                    Ok(()) => info!("phone gone or asleep"),
+                    Ok(End::Gone) => info!("phone gone or asleep"),
+                    Ok(End::AtRest) => {
+                        service.rest(&route).await?;
+                        continue;
+                    }
                 }
                 was_attended = connected.elapsed() >= ATTENDED;
+                tokio::time::sleep(rest(was_attended, service.way.is_hopeful(), started.elapsed())).await;
+                continue;
             }
             // after an update of iOS, or on a phone Xcode has not seen yet
             Err(PhoneError::Missing(what)) if brought_back.is_none_or(|last| last.elapsed() > BETWEEN_REPAIRS) => {
@@ -131,7 +147,13 @@ pub async fn serve(udid: &str) -> Result<(), ServeError> {
             }
             Err(_) => {}
         }
-        tokio::time::sleep(rest(was_attended, service.way.is_hopeful(), started.elapsed())).await;
+        tokio::select! {
+            () = tokio::time::sleep(rest(was_attended, service.way.is_hopeful(), started.elapsed())) => {}
+            () = bell.rings() => {
+                info!("the phone rings");
+                service.way.hurry();
+            }
+        }
     }
 }
 
@@ -194,11 +216,21 @@ struct Service {
     approved: Vec<String>,
     /// Kept while the phone is away: whoever presses the button of a phone that slept wants the app from before, too.
     behind: Behind,
+    /// What is to be tried on the phone as soon as it is taken up again.
+    rehearsed: Option<String>,
+    /// The phone is not let go again after that.
+    has_lost_way_at_rest: bool,
+}
+
+/// How it ends that a phone is attended to.
+enum End {
+    Gone,
+    /// Nobody needs it.
+    AtRest,
 }
 
 impl Service {
-    /// Returns when the phone has gone.
-    async fn attend(&mut self, mut phone: Phone) -> Result<(), ServeError> {
+    async fn attend(&mut self, mut phone: Phone) -> Result<End, ServeError> {
         let catalog = Catalog::new(phone.apps().await?);
         self.keeper.meet(&catalog);
         let mut news = phone.tell_about(&[companion::AWAKE, phone::LOCK_CHANGED, phone::FRONT_CHANGED]).await?;
@@ -206,8 +238,14 @@ impl Service {
         let mut app = self.find_app(&mut phone).await?;
         let mut came_in = Instant::now();
         self.runner.wake();
-        if !phone.is_locked().await? {
+        let mut locked = None;
+        if phone.is_locked().await? {
+            locked = Some(Instant::now());
+        } else {
             phone.look_who_is_in_front(&front, Instant::now());
+        }
+        if let Some(words) = self.rehearsed.take() {
+            phone.open(APP, Some(&companion::rehearsal_link(&self.key, &words))).await?;
         }
         let mut opened_early = None;
         let mut hearing: Option<(String, Instant)> = None;
@@ -265,13 +303,15 @@ impl Service {
                     continue;
                 }
                 told = news.next() => {
-                    let Some((name, at)) = told else { return Ok(()) };
+                    let Some((name, at)) = told else { return Ok(End::Gone) };
                     match name.as_str() {
                         phone::LOCK_CHANGED => {
                             phone.forget_lock();
                             self.runner.wake();
                             // asked now, so that nobody has to wait for it later
-                            info!(is_locked = phone.is_locked().await?, "lock changed");
+                            let is_locked = phone.is_locked().await?;
+                            locked = is_locked.then(|| locked.unwrap_or_else(Instant::now));
+                            info!(is_locked, "lock changed");
                         }
                         phone::FRONT_CHANGED => {}
                         // an app that opens rings more than once, and only while no Mac is with it. This one it has let in since
@@ -364,9 +404,10 @@ impl Service {
                         store::keep_place(address)?;
                         self.way.moves(store::anywhere(&self.udid)?);
                         // the way home would end at the door
-                        if phone.way() == Kind::Network {
-                            return Ok(());
+                        if phone.way().kind == Kind::Network {
+                            return Ok(End::Gone);
                         }
+                        self.show_bell(app.as_ref()).await;
                     }
                 }
                 Some(Some(FromApp::Unplan { id })) => {
@@ -424,7 +465,7 @@ impl Service {
                 }
                 None => {
                     if !phone.is_there() {
-                        return Ok(());
+                        return Ok(End::Gone);
                     }
                     self.look_at_limit();
                     if app.is_none() && !phone.eyes().is_open() {
@@ -446,6 +487,10 @@ impl Service {
                     }
                     if self.keeper.tick(&mut self.habits, now())? {
                         self.show_memory(app.as_ref());
+                    }
+                    let is_needed = app.is_some() || is_speaking || guess.is_some() || self.opened.is_some() || self.has_work(false) || self.runner.is_watching(now());
+                    if !is_needed && self.can_let_go(phone.way(), locked.map(|since| since.elapsed())) {
+                        return Ok(End::AtRest);
                     }
                 }
             }

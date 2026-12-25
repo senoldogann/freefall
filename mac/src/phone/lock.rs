@@ -24,7 +24,7 @@ pub enum Unlocking {
 impl Phone {
     /// Whether iOS wants the passcode before it lets anyone in.
     pub async fn ask_whether_locked(&mut self) -> Result<bool, PhoneError> {
-        let mut settings = LockdownClient::connect_rsd(&mut self.tunnel, &mut self.services).await.map_err(from("lock state"))?;
+        let mut settings = LockdownClient::connect_rsd(&mut self.route.tunnel, &mut self.route.services).await.map_err(from("lock state"))?;
         let state = settings.get_value(Some("PasswordProtected"), None).await.map_err(from("lock state"))?;
         let is_locked = state.as_boolean().unwrap_or(true);
         self.lock = Some(is_locked);

@@ -134,10 +134,10 @@ async fn greet_eyes(tunnel: &mut AdapterHandle, services: &RsdHandshake) -> Resu
 impl Phone {
     /// After something else read the screen, which ends our reading.
     pub async fn reopen_eyes(&mut self) -> Result<(), PhoneError> {
-        let (eyes, companion) = open_eyes(&mut self.tunnel, &mut self.services).await?;
+        let (eyes, companion) = open_eyes(&mut self.route.tunnel, &mut self.route.services).await?;
         (self.eyes, self.companion) = (Arc::new(eyes), companion);
         self.calm = None;
-        self.guard = Guard::over(&self.eyes, self.tunnel.clone(), self.services.clone());
+        self.guard = Guard::over(&self.eyes, self.route.tunnel.clone(), self.route.services.clone());
         info!("the screen reader is a new one");
         Ok(())
     }
@@ -147,7 +147,7 @@ impl Phone {
     pub async fn settle(&mut self) {
         if let Some(successor) = self.companion.successor().await {
             self.eyes = Arc::new(successor);
-            self.guard = Guard::over(&self.eyes, self.tunnel.clone(), self.services.clone());
+            self.guard = Guard::over(&self.eyes, self.route.tunnel.clone(), self.route.services.clone());
         }
     }
 
@@ -168,7 +168,7 @@ impl Phone {
             return Ok(());
         }
         warn!("iOS builds trees of the screen that nobody asked for");
-        end_reader(&mut self.tunnel, &self.services).await?;
+        end_reader(&mut self.route.tunnel, &self.route.services).await?;
         self.reopen_eyes().await
     }
 }

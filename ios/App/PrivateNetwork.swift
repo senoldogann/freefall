@@ -11,10 +11,32 @@ enum PrivateNetwork {
         return sequence(first: first, next: { $0?.pointee.ifa_next }).lazy.compactMap { $0?.pointee }.compactMap(address).first
     }
 
+    /// Rings at the Mac with a single packet. Its network brings the packet there from wherever this phone is, and nobody has to
+    /// keep a connection open for it.
+    static func ring(at address: String) {
+        var there = sockaddr_in()
+        (there.sin_len, there.sin_family, there.sin_port) = (UInt8(MemoryLayout<sockaddr_in>.size), sa_family_t(AF_INET), bell.bigEndian)
+        guard inet_pton(AF_INET, address, &there.sin_addr) == 1, isPrivate(there.sin_addr) else { return }
+        let door = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP)
+        guard door >= 0 else { return }
+        defer { close(door) }
+        let word = Array("ring".utf8)
+        _ = withUnsafePointer(to: &there) { $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { sendto(door, word, word.count, MSG_DONTWAIT, $0, socklen_t(MemoryLayout<sockaddr_in>.size)) } }
+    }
+
+    /// The Mac listens here (`mac/src/bell.rs`).
+    private static let bell: in_port_t = 47812
+
     private static func address(of interface: ifaddrs) -> String? {
         guard String(cString: interface.ifa_name).hasPrefix("utun"), let socket = interface.ifa_addr, socket.pointee.sa_family == sa_family_t(AF_INET) else { return nil }
-        let bytes = socket.withMemoryRebound(to: sockaddr_in.self, capacity: 1) { withUnsafeBytes(of: $0.pointee.sin_addr.s_addr, Array.init) }
-        guard bytes[0] == 100, (64..<128).contains(bytes[1]) else { return nil }
-        return bytes.map(String.init).joined(separator: ".")
+        let address = socket.withMemoryRebound(to: sockaddr_in.self, capacity: 1) { $0.pointee.sin_addr }
+        return isPrivate(address) ? bytes(of: address).map(String.init).joined(separator: ".") : nil
     }
+
+    private static func isPrivate(_ address: in_addr) -> Bool {
+        let bytes = bytes(of: address)
+        return bytes[0] == 100 && (64..<128).contains(bytes[1])
+    }
+
+    private static func bytes(of address: in_addr) -> [UInt8] { withUnsafeBytes(of: address.s_addr, Array.init) }
 }
