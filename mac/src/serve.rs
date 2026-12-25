@@ -316,6 +316,7 @@ impl Service {
         let mut news = phone.tell_about(&[companion::AWAKE, phone::LOCK_CHANGED, phone::FRONT_CHANGED]).await?;
         let mut front = phone.front();
         let mut app = self.find_app(&mut phone).await?;
+        let mut came_in = Instant::now();
         self.runner.wake();
         if !phone.is_locked().await? {
             front.look(Instant::now());
@@ -383,8 +384,11 @@ impl Service {
                             info!(is_locked = phone.is_locked().await?, "lock changed");
                         }
                         phone::FRONT_CHANGED => {}
+                        // an app that opens rings more than once, and only while no Mac is with it. This one it has let in since
+                        _ if app.is_some() && at < came_in => continue,
                         _ => {
                             app = self.find_app(&mut phone).await?;
+                            came_in = Instant::now();
                             if app.is_none() {
                                 info!("the app rang, but nobody opened");
                             }
