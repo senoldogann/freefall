@@ -4,6 +4,7 @@ import SwiftUI
 @main
 struct FreefallApp: App {
     @Environment(\.scenePhase) private var scenePhase
+    @State private var isShowingMemory = false
     /// Light or dark whatever the phone is, only from a rehearsal.
     @State private var rehearsedColors: ColorScheme?
     #if DEBUG
@@ -20,6 +21,7 @@ struct FreefallApp: App {
                     switch rehearsedPage {
                     case "page:voice": NavigationStack { VoicePage(assistant: .shared) }
                     case "page:settings": SettingsView(assistant: .shared)
+                    case "page:memory": NavigationStack { MemoryView(memory: Assistant.shared.memory, isMacThere: Assistant.shared.isMacThere) }
                     case "page:trust": NavigationStack { TrustPage(assistant: .shared) }
                     case "page:look": NavigationStack { AppearanceView() }
                     default: EmptyView()
@@ -30,6 +32,9 @@ struct FreefallApp: App {
                 .modifier(InStep(scheme: rehearsedColors))
                 .task { await Assistant.shared.prepare() }
                 .onOpenURL(perform: open)
+                .sheet(isPresented: $isShowingMemory) {
+                    MemorySheet(memory: Assistant.shared.memory, isMacThere: Assistant.shared.isMacThere).modifier(Dressed())
+                }
         }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { Assistant.shared.wake() }
@@ -39,6 +44,7 @@ struct FreefallApp: App {
     private func open(_ link: URL) {
         switch link.host() {
         case "talk": Task { try? await Assistant.shared.listen() }
+        case "memory": isShowingMemory = true
         case "pair":
             if let key = field("key", of: link).flatMap(Key.init(hex:)) { Assistant.shared.meet(key) }
         #if DEBUG

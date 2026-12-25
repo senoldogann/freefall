@@ -16,6 +16,8 @@ final class Ear {
     /// When somebody was last heard speaking. The words come a fifth of a second later than this.
     private(set) var lastVoice = ContinuousClock.now
     static let voice: Float = 0.4
+    /// People, places and apps the owner speaks of, at most 100. Expected words are understood better.
+    var names: [String] = []
     #if DEBUG
     /// Pieces of sound that came from the microphone, to see in a test that it is alive.
     private(set) var pieces = 0
@@ -62,6 +64,12 @@ final class Ear {
             transcriber = try await Self.transcriber()
             // the model stays with iOS, so that the next request finds it ready
             let analyzer = SpeechAnalyzer(modules: [transcriber], options: .init(priority: .userInitiated, modelRetention: .processLifetime))
+            if !names.isEmpty {
+                let context = AnalysisContext()
+                context.contextualStrings = [.general: names]
+                // without them he is understood, too
+                try? await analyzer.setContext(context)
+            }
             try await analyzer.start(inputSequence: stream)
             self.analyzer = analyzer
         } catch {

@@ -56,8 +56,10 @@ what has been proved. It is loaded into every session through `CLAUDE.md`.
       to the effect 0.34 s instead of 0.68 s, first step in the App Store 0.05 to 0.12 s instead of 1.0 s.
 - [-] S11 App Store pages open directly by the number Apple's public search gives. Measured 2026-12-25: 0.56 instead of 1.9 s,
       but in one app only, for a question to a server outside (0.24 to 0.65 s) and one more kind of line. Not worth it.
-- [ ] S12 Names are heard right: the recognizer is told the names of the apps and people it may meet
-      (`AnalysisContext.contextualStrings`). Proof: 30 sentences with names, before and after.
+- [~] S12 Names are heard right: the recognizer is told the names of the apps and people it may meet
+      (`AnalysisContext.contextualStrings`), first those from memory, 100 at most. Proof: 30 sentences with names, before and
+      after. Measured on the Mac 2026-12-25 with seven voices: 165 instead of 117 of 294 names right, ordinary sentences the
+      same, nothing slower. Open: the same on the phone with the owner's voice.
 - [x] S7 The pause after the last word is short whenever the request is already understood, for habits too. Proof 2026-12-25:
       0.44 to 0.52 s instead of 1.1 to 1.2 s, three requests on the phone.
 - [x] S9 Nothing is asked of the phone while the owner waits that could be known before, such as whether it is locked. Proof
@@ -130,10 +132,14 @@ what has been proved. It is loaded into every session through `CLAUDE.md`.
 
 ## 7 Memory
 
-- [ ] M1 Remembers facts and wishes of the owner and uses them. Proof: told once, used in another conversation days later in
-      a test with 40 facts, with contradictions and outdated ones.
-- [ ] M2 Learns how the phone is used, on the owner's devices only. Proof: a week's summary the owner recognises.
-- [ ] M3 The owner sees, corrects and deletes everything that is remembered. Needs M1. Proof: deleted means gone from disk.
+- [~] M1 Remembers facts and wishes of the owner and uses them. Proof: told once, used in another conversation days later in
+      a test with 40 facts, with contradictions and outdated ones. 2026-12-25, without the phone: the real Claude remembered
+      the right things from 51 of 51 invented conversations and used them in 15 of 15 requests (tests/memory.rs). Open: on
+      the phone.
+- [~] M2 Learns how the phone is used, on the owner's devices only. Proof: a week's summary the owner recognises. Open: whether
+      iOS 27.2 tells every change of the app in front (SubstantialTransition), then a week of use.
+- [~] M3 The owner sees, corrects and deletes everything that is remembered. Needs M1. Proof: deleted means gone from disk.
+      2026-12-25: proved for the Mac's files in unit tests. Open: on the phone, with a search through every file.
 
 ## 8 Long and dependent jobs
 
@@ -170,6 +176,7 @@ what has been proved. It is loaded into every session through `CLAUDE.md`.
 - `tools/check.sh "App Store'da Netflix sayfasını aç|Netflix|0" "Safari'de Ayasofya'yı ara|Ayasofya|0" "Ayarlar'da pil sayfasını
   aç|Pil|0" "Hesap Makinesi'ni aç|Hesap Makinesi|0"` once these are learned.
 - `cd mac && cargo test --test consent -- --ignored --nocapture` after any change to consent, prompts of the judge or modes.
+- `cd mac && cargo test --test memory -- --ignored --nocapture` after any change to the memory, its prompt or the agent's.
 - `tools/tour.sh "App Store'da Spotify sayfasını aç" "Yazı tipi boyutu ayarını aç" "saat kaç" "ayın 29'unda saat 2'de deneme
   toplantım var takvime kaydet" "geri al"`. Times must not grow.
 - Test entries carry the word "deneme" and are taken back. Apps allowed for tests: Clock, Weather, Calculator, Maps, Calendar,

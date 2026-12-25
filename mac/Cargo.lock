@@ -663,6 +663,7 @@ version = "0.1.0"
 dependencies = [
  "astro-dnssd",
  "base64 0.22.1",
+ "chacha20poly1305",
  "clap",
  "futures-util",
  "hmac",

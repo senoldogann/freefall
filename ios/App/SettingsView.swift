@@ -53,6 +53,11 @@ struct SettingsView: View {
                     Header("Planlananlar")
                 }
                 Section {
+                    NavigationLink("Hafıza") { MemoryView(memory: assistant.memory, isMacThere: assistant.isMacThere) }
+                } footer: {
+                    Footer("Hakkında ne biliyorsam burada. Düzeltebilir ve silebilirsin.")
+                }
+                Section {
                     Toggle("Sonucu sesli söyle", isOn: $isLoud).tint(colors.deep)
                     if isLoud {
                         NavigationLink { VoicePage(assistant: assistant) } label: {

@@ -1,5 +1,7 @@
 //! The part that runs all the time: waits for the phone, listens to the owner, keeps appointments.
 
+mod remember;
+
 use std::time::{Duration, Instant};
 
 use jiff::Zoned;
@@ -14,12 +16,14 @@ use crate::consent::{self, Consent};
 use crate::control;
 use crate::core::account::{self, SignIn};
 use crate::core::catalog::Catalog;
+use crate::core::fact;
 use crate::core::guard::Limits;
 use crate::core::habit;
 use crate::core::prompt;
 use crate::core::schedule::{self, Plan};
 use crate::core::screen::Screen;
 use crate::core::words::fold;
+use crate::keeper::Keeper;
 use crate::phone::{self, Phone, PhoneError, Unlocking};
 use crate::remote;
 use crate::setup;
@@ -58,18 +62,20 @@ pub enum ServeError {
 }
 
 pub async fn serve(udid: &str, model: &str) -> Result<(), ServeError> {
+    let seal = store::seal()?;
     let mut service = Service {
         udid: udid.to_owned(),
         way: Way::new(udid, store::anywhere(udid)?),
         key: store::shared_key()?,
         talk: Conversation::new(model)?,
         judge: judge()?,
-        plans: Plans::load()?,
+        plans: Plans::load(&seal)?,
         is_passcode_wrong: false,
         is_paired: false,
         last: None,
         rehearsals: control::listen()?,
-        habits: Habits::load()?,
+        habits: Habits::load(&seal)?,
+        keeper: Keeper::load(&seal)?,
         choices: Choices::load()?,
         lessons: mpsc::unbounded_channel(),
         last_habit: None,
@@ -178,6 +184,8 @@ struct Service {
     last: Option<Begun>,
     rehearsals: mpsc::UnboundedReceiver<String>,
     habits: Habits,
+    /// What is known about the owner.
+    keeper: Keeper,
     choices: Choices,
     /// Habits come in from here when they are ready; nobody waits for them.
     lessons: (mpsc::UnboundedSender<Lesson>, mpsc::UnboundedReceiver<Lesson>),
@@ -225,7 +233,9 @@ impl Service {
     /// Returns when the phone has gone.
     async fn attend(&mut self, mut phone: Phone) -> Result<(), ServeError> {
         let catalog = Catalog::new(phone.apps().await?);
-        let mut news = phone.tell_about(&[companion::AWAKE, phone::LOCK_CHANGED]).await?;
+        self.keeper.meet(&catalog);
+        let mut news = phone.tell_about(&[companion::AWAKE, phone::LOCK_CHANGED, phone::FRONT_CHANGED]).await?;
+        let mut front = phone.front();
         let mut app = self.find_app(&mut phone).await?;
         phone.is_locked().await?;
         let mut opened_early = None;
@@ -276,22 +286,38 @@ impl Service {
                     };
                     continue;
                 }
-                name = news.next() => {
-                    match name.as_deref() {
-                        None => return Ok(()),
-                        Some(phone::LOCK_CHANGED) => {
+                told = news.next() => {
+                    let Some((name, at)) = told else { return Ok(()) };
+                    match name.as_str() {
+                        phone::LOCK_CHANGED => {
                             phone.forget_lock();
                             // asked now, so that nobody has to wait for it later
                             info!(is_locked = phone.is_locked().await?, "lock changed");
                         }
-                        Some(_) => app = self.find_app(&mut phone).await?,
+                        phone::FRONT_CHANGED => {}
+                        _ => {
+                            app = self.find_app(&mut phone).await?;
+                            continue;
+                        }
                     }
+                    if !phone.is_locked().await? {
+                        front.look(at);
+                    }
+                    continue;
+                }
+                shown = front.next() => {
+                    self.keeper.saw(&shown, now())?;
+                    continue;
+                }
+                Some(found) = self.keeper.found() => {
+                    self.learn(&found, &mut guess, app.as_ref())?;
                     continue;
                 }
                 Some((pattern, lines)) = self.lessons.1.recv() => {
                     info!(lines = lines.len(), "habit learned");
                     self.habits.learn(&pattern, lines, now())?;
                     self.last_habit = Some((pattern, Instant::now()));
+                    self.show_memory(app.as_ref(), None);
                     continue;
                 }
                 Some(sign_in) = self.sign_ins.recv() => {
@@ -331,6 +357,7 @@ impl Service {
                     self.plans.remove(id)?;
                     self.show_plans(app.as_ref());
                 }
+                Some(Some(FromApp::Memory { correction })) => self.correct(&correction, &mut guess, app.as_ref())?,
                 // the app somebody talks about can open before the sentence is over
                 Some(Some(FromApp::Hearing { text })) => {
                     last_word = Some(Instant::now());
@@ -348,6 +375,7 @@ impl Service {
                         opened_early = Some(named.bundle_id.clone());
                         info!("opening early");
                         phone.open(&named.bundle_id, None).await?;
+                        self.keeper.opened(&named.bundle_id);
                     }
                 }
                 Some(Some(FromApp::Task { id, text })) => {
@@ -360,7 +388,10 @@ impl Service {
                         Some(last) if last.id == id => last.result.clone(),
                         _ => {
                             let wish = Wish { id: Some(&id), request: &text, words: &text, is_new_talk: false };
-                            self.fulfil(wish, guess.take(), &mut phone, &catalog, app.as_mut()).await?
+                            let begun = Instant::now();
+                            let result = self.fulfil(wish, guess.take(), &mut phone, &catalog, app.as_mut()).await?;
+                            self.keeper.worked(begun);
+                            result
                         }
                     };
                     if let Some(app) = &app {
@@ -368,6 +399,7 @@ impl Service {
                     }
                     self.last = Some(Begun { id, result });
                     self.show_plans(app.as_ref());
+                    self.show_memory(app.as_ref(), None);
                     self.show_notices(app.as_ref());
                 }
                 None => {
@@ -379,7 +411,15 @@ impl Service {
                     }
                     while let Some(plan) = schedule::due(self.plans.all(), now()) {
                         self.plans.begin(plan.id, now())?;
+                        let begun = Instant::now();
                         self.keep_appointment(&plan, &mut phone, &catalog, &mut app).await?;
+                        self.keeper.worked(begun);
+                    }
+                    for correction in std::mem::take(&mut self.keeper.postponed) {
+                        self.correct(&correction, &mut guess, app.as_ref())?;
+                    }
+                    if self.keeper.tick(&mut self.habits, now())? {
+                        self.show_memory(app.as_ref(), None);
                     }
                 }
             }
@@ -388,11 +428,16 @@ impl Service {
 
     /// What to do for a request that was carried out before, or that anybody can understand.
     fn known(&self, words: &str, catalog: &Catalog) -> Option<Known> {
-        if let Some((pattern, lines)) = habit::recall(self.habits.all(), words) {
+        // nobody has to think about what `obey` answers
+        if self.keeper.command(words, now().date()).is_some() {
+            return Some(Known { pattern: None, lines: Vec::new() });
+        }
+        let names = self.keeper.names(now().date());
+        if let Some((pattern, lines)) = habit::recall(self.habits.all(), words, &names) {
             return Some(Known { pattern: Some(pattern), lines });
         }
         let name = habit::app_to_open(words)?;
-        let app = catalog.to_open(&name)?;
+        let app = catalog.to_open(fact::meant(&names, &name).unwrap_or(&name))?;
         Some(Known { pattern: None, lines: vec![format!("open \"{}\"", app.name), format!("done \"{name} açık.\"")] })
     }
 
@@ -409,8 +454,9 @@ impl Service {
             return;
         }
         let (said, way, page, tell) = (said.to_owned(), report.way.clone(), report.page.clone(), self.lessons.0.clone());
+        let names = self.keeper.names(now().date());
         tokio::spawn(async move {
-            match teacher::learn(&teacher::Finished { said: &said, way: &way, result: &result, page: &page }).await {
+            match teacher::learn(&teacher::Finished { said: &said, way: &way, result: &result, page: &page, names: &names }).await {
                 Ok(Some(lesson)) => drop(tell.send(lesson)),
                 Ok(None) => info!("nothing to learn from that"),
                 Err(error) => warn!(%error, "the teacher failed"),
@@ -424,7 +470,8 @@ impl Service {
             self.forget(&last)?;
         }
         let is_following = self.talk.goes_on()?;
-        let message = agent::first_message(&words, is_following, catalog, &self.plans, &screen);
+        let facts = self.keeper.tell(&words, is_following, now().date());
+        let message = agent::first_message(&words, is_following, catalog, &self.plans, &facts, &screen);
         self.talk.current.ask(&message, None).await?;
         info!("thinking ahead");
         Ok(Guess { words, screen, is_following })
@@ -442,6 +489,7 @@ impl Service {
                 info!("app connected");
                 self.is_paired = true;
                 self.show_plans(Some(&app));
+                self.show_memory(Some(&app), None);
                 self.show_notices(Some(&app));
                 return Ok(Some(app));
             }
@@ -549,6 +597,11 @@ impl Service {
             }
             None => None,
         };
+        if let Some(id) = wish.id
+            && let Some(command) = self.keeper.command(wish.words, now().date())
+        {
+            return self.obey(command, id, phone, app).await;
+        }
         // whoever says "hayır, o değil" does not want the same again
         if let Some((pattern, _)) = self.last_habit.take_if(|(_, since)| habit::is_correction(wish.words) || since.elapsed() > REGRET)
             && habit::is_correction(wish.words)
@@ -590,8 +643,11 @@ impl Service {
         let (hands, mut orders) = mpsc::unbounded_channel();
         let hands = app.is_some().then_some(hands);
         let limits = Limits { may_change: true, apps: None };
-        let task = Task { request: wish.request, words: wish.words, plans: &mut self.plans, is_following, known: lines, limits, consent, hands, stopped };
-        let mut open_question: Option<oneshot::Sender<bool>> = None;
+        // with a guess they were told already
+        let facts = if is_ahead { Vec::new() } else { self.keeper.tell(wish.request, is_following, now().date()) };
+        let task = Task { request: wish.request, words: wish.words, plans: &mut self.plans, facts, is_following, known: lines, limits, consent, hands, stopped };
+        let mut open_question: Option<(String, oneshot::Sender<bool>)> = None;
+        let mut approved: Vec<String> = Vec::new();
         let mut open_order: Option<(String, oneshot::Sender<Result<String, String>>)> = None;
         let outcome = {
             let work = Agent::run(phone, &mut self.talk.current, catalog, task, guess.map(|guess| guess.screen), &notify);
@@ -601,7 +657,7 @@ impl Service {
                     outcome = &mut work => break outcome,
                     Some(text) = news.recv() => if let Some(app) = &app { tell(app, ToApp::Working { text }) },
                     Some((inquiry, reply)) = questions.recv() => {
-                        open_question = Some(reply);
+                        open_question = Some((inquiry.place.clone(), reply));
                         if let Some(app) = &app { tell(app, ToApp::Ask { inquiry }) }
                     }
                     Some(Errand { id, order, reply }) = orders.recv() => {
@@ -615,7 +671,11 @@ impl Service {
                             open_question = None;
                             let _ = stop.send(true);
                         }
-                        Some(FromApp::Consent { is_given }) => if let Some(reply) = open_question.take() { let _ = reply.send(is_given); },
+                        Some(FromApp::Consent { is_given }) => if let Some((place, reply)) = open_question.take() {
+                            approved.extend(remember::person(&place).filter(|_| is_given));
+                            let _ = reply.send(is_given);
+                        },
+                        Some(FromApp::Memory { correction }) => self.keeper.postponed.push(correction),
                         _ => {}
                     },
                 }
@@ -634,8 +694,12 @@ impl Service {
                 self.last_habit = Some((pattern, Instant::now()));
             }
             self.teach(wish.request, report);
+            if report.thoughts == 0 && !is_ahead {
+                self.keeper.untell();
+            }
         }
-        Ok(match outcome.map(|report| report.outcome) {
+        let way = outcome.as_ref().map(|report| report.way.clone()).unwrap_or_default();
+        let result = match outcome.map(|report| report.outcome) {
             Ok(Outcome::Done(text)) => ToApp::Done { text },
             Ok(Outcome::Answer(text)) => ToApp::Answer { text },
             Ok(Outcome::Failed(text)) => ToApp::Failed { text },
@@ -655,7 +719,12 @@ impl Service {
                 warn!(%error, "task broke off");
                 ToApp::Failed { text: BROKE_OFF.to_owned() }
             }
-        })
+        };
+        // what was planned he said long ago
+        if wish.id.is_some() {
+            self.keeper.hear(remember::turn(wish.words, &result, &way, approved), now().date());
+        }
+        Ok(result)
     }
 }
 

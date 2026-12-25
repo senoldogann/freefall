@@ -20,6 +20,8 @@ enum ToMac: Encodable {
     case settings(WireSettings)
     case stop
     case unplan(Int)
+    /// What the owner does about something that is remembered.
+    case memory(Correction)
     /// This phone's address in a private network.
     case place(String)
     /// Something for whoever looks after Freefall, never what the owner said.
@@ -27,7 +29,7 @@ enum ToMac: Encodable {
     case ping
 
     private enum Key: String, CodingKey {
-        case type, text, nonce, proof, id, settings, address
+        case type, text, nonce, proof, id, settings, correction, address
         case isPaired = "is_paired"
         case isGiven = "is_given"
         case isDone = "is_done"
@@ -61,6 +63,9 @@ enum ToMac: Encodable {
         case let .unplan(id):
             try fields.encode("unplan", forKey: .type)
             try fields.encode(id, forKey: .id)
+        case let .memory(correction):
+            try fields.encode("memory", forKey: .type)
+            try fields.encode(correction, forKey: .correction)
         case let .place(address):
             try fields.encode("place", forKey: .type)
             try fields.encode(address, forKey: .address)
@@ -88,7 +93,7 @@ struct Plan: Decodable, Identifiable, Equatable {
 }
 
 struct FromMac: Decodable {
-    enum Kind: String, Decodable { case hello, ready, pong, known, working, ask, order, done, answer, failed, report, plans, notices }
+    enum Kind: String, Decodable { case hello, ready, pong, known, working, ask, order, done, answer, failed, report, plans, memory, notices }
     let type: Kind
     let text: String?
     /// The errand this is about.
@@ -107,6 +112,11 @@ struct FromMac: Decodable {
     /// The number of an order.
     let id: String?
     let order: WireOrder?
+    /// Everything that is remembered.
+    let rows: [Remembered]?
+    /// People, places and apps the owner speaks of.
+    let names: [String]?
+    let forgotten: Forgotten?
 
     var inquiry: Inquiry? {
         guard let question, let place, let content, let yes else { return nil }
@@ -114,7 +124,7 @@ struct FromMac: Decodable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case type, text, task, nonce, proof, request, plans, notices, question, place, content, yes, id, order
+        case type, text, task, nonce, proof, request, plans, notices, question, place, content, yes, id, order, rows, names, forgotten
         case hasWorked = "has_worked"
     }
 }

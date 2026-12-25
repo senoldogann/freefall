@@ -37,6 +37,8 @@ passed on the phone.
   for (`mac/src/remote.rs`).
 - Build output lives in `~/Library/Caches/freefall`, never in the project.
 - An unsigned rebuild loses the Keychain items and the local network permission of the service.
+- Plans, habits, facts and usage are sealed with a key from the Keychain. If it is refused, sign the program; a new key in its
+  place would cost the owner everything that is remembered.
 - Never start `claude` with settings or hooks switched off.
 - Views take colours, letters, signs and corners from the look (`.foregroundStyle(.signal)`, `.typeset(\.body)`,
   `Sign(.gear)`), never from SwiftUI. Only AlarmKit, controls and shortcuts need Apple's symbols by name.

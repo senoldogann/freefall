@@ -22,14 +22,29 @@ What was done on the third level is handed to a second Claude, the teacher, that
 
 1. Two taps on the back of the phone start an App Intent. The app shows the island and opens the microphone, also behind other
    apps, on a thread of its own.
-2. iOS writes down what he says on the phone. With every word the app checks whether the reflex understands it already. If it
-   does not, the words go to the Mac, which opens the app he names, looks for a habit, and after a pause of 0.3 s asks Claude
-   although the sentence may not be over. A wrong guess is interrupted and forgotten.
+2. iOS writes down what he says on the phone. It is told the names of the people, places and apps he may speak of. With every
+   word the app checks whether the reflex understands it already. If it does not, the words go to the Mac, which opens the app
+   he names, looks for a habit, and after a pause of 0.3 s asks Claude although the sentence may not be over. A wrong guess is
+   interrupted and forgotten.
 3. The sentence is over when his voice has been quiet for 0.4 s and every word makes sense, else after 1 s.
 4. The way is walked. Names are looked up on the page as it is now, never by position. A step that shows nothing is reported
    to Claude, never repeated.
 5. The voice begins about 0.05 s after the answer is there. It is made on the phone (`voice/`), sentence by sentence while it
    is already being heard.
+
+## What is remembered
+
+- **Facts** (`mac/src/core/fact.rs`): whom and which app he means by a word, and how he wants things done. One thing has one
+  value, and a new one takes its place. After a conversation, or at once when he says "unutma" or "bundan sonra", a Claude of
+  its own (`mac/src/memory.rs`) gets what he said and what came of it, never what a screen showed. Code believes only what is
+  found in his own words or in a step he agreed to.
+- **Use** (`mac/src/core/usage.rs`): which app came to the front when, for four weeks, without banks, health, faith, dating and
+  passwords. What is counted from that is a guess and allows nothing.
+- With a request Claude is told whom he means, which apps he uses and at most eight other facts that fit. A habit looks for
+  "annem" under the name the phone has for her.
+- The page "Hafıza" shows everything with its reason. There, and out loud ("bunu unut", "benim hakkımda ne biliyorsun"), he
+  corrects and forgets. Code does that and no model: the files are written anew, habits made of it go with it, and the Claude
+  processes that have heard of it are replaced. For 30 days it does not come back by itself.
 
 ## The way to the phone
 
@@ -72,13 +87,14 @@ travels with every message to the lock screen and with every alarm, because thos
 
 | What | Where |
 |---|---|
-| habits, plans, settings, the phone's address | files only the owner can read, in `~/Library/Application Support/Freefall` on the Mac |
-| the passcode, the key of the app, the key the phone knows this Mac by | the Mac's Keychain |
-| the last fifty requests | the app's own folder on the phone |
+| facts, use, habits, plans | sealed files in `~/Library/Application Support/Freefall` on the Mac, kept out of backups |
+| settings, the phone's address | files only the owner can read, in the same folder |
+| the passcode, the key of the sealed files, the key of the app, the key the phone knows this Mac by | the Mac's Keychain |
+| the last fifty requests, without the answers | the app's own folder on the phone, kept out of backups |
 | the voices | the app's own folder on the phone, put there by `tools/voice.sh` |
 
-What leaves the two devices: the visible text of the pages the agent works on, without secrets, to Anthropic through the owner's
-own sign-in. Speech is written down and spoken on the phone.
+What leaves the two devices: what he says and what came of it, the facts that fit it, and the visible text of the pages the
+agent works on, without secrets, to Anthropic through the owner's own sign-in. Speech is written down and spoken on the phone.
 
 ## What was tried and given up
 

@@ -2,6 +2,7 @@
 
 use crate::brain::{Brain, BrainError};
 use crate::core::action::{self, Action, Aim};
+use crate::core::fact::{self, Name};
 use crate::core::habit;
 use crate::core::links;
 use crate::core::words::fold;
@@ -34,19 +35,22 @@ pub struct Finished<'a> {
     pub way: &'a [String],
     pub result: &'a str,
     pub page: &'a str,
+    /// Whom and what he calls otherwise than the phone does.
+    pub names: &'a [Name],
 }
 
 /// Asks for a habit. `None` if there is none to be had.
 pub async fn learn(task: &Finished<'_>) -> Result<Option<(String, Vec<String>)>, BrainError> {
     let mut teacher = Brain::start(MODEL, TEACHER)?;
     let way = straight(task.way).join("\n");
-    let message = format!("The owner said: {}\nThese lines worked:\n{way}\nIt ended with: {}\nThe last page:\n<screen>\n{}\n</screen>", task.said, task.result, task.page);
+    let names: String = task.names.iter().filter(|name| fact::says(task.said, &name.said)).map(|name| format!("\nBy \"{}\" he means \"{}\"; a star stands for that name in the lines.", name.said, name.means)).collect();
+    let message = format!("The owner said: {}{names}\nThese lines worked:\n{way}\nIt ended with: {}\nThe last page:\n<screen>\n{}\n</screen>", task.said, task.result, task.page);
     teacher.ask(&message, None).await?;
     let mut lines = Vec::new();
     while let Some(line) = teacher.next_line().await? {
         lines.push(line);
     }
-    Ok(read(&lines, task.said, task.way))
+    Ok(read(&lines, task))
 }
 
 /// A look that led to nothing but "done" only made sure, which the next time nobody has to do.
@@ -57,7 +61,7 @@ fn straight(way: &[String]) -> Vec<String> {
 
 /// A habit is taken only if it fits the very request it came from, leads to the very steps that worked, and every line of
 /// it can be carried out.
-fn read(answer: &[String], said: &str, way: &[String]) -> Option<(String, Vec<String>)> {
+fn read(answer: &[String], task: &Finished) -> Option<(String, Vec<String>)> {
     let (first, lines) = answer.split_first()?;
     let pattern = first.trim().strip_prefix("when")?.trim().trim_matches('"').to_owned();
     // after a look somebody else decides
@@ -68,7 +72,7 @@ fn read(answer: &[String], said: &str, way: &[String]) -> Option<(String, Vec<St
     }
     // the ending of a star is easily forgotten; the right one is the one that leads to what was done
     let with_endings = ["'yi", "'ye", "'de", "'den"].map(|ending| pattern.replacen("* ", &format!("*{ending} "), 1));
-    let pattern = std::iter::once(pattern).chain(with_endings).find(|pattern| does_the_same(pattern, &lines, said, way))?;
+    let pattern = std::iter::once(pattern).chain(with_endings).find(|pattern| does_the_same(pattern, &lines, task))?;
     Some((pattern, lines))
 }
 
@@ -80,17 +84,42 @@ fn is_sound(line: &str) -> bool {
     }
 }
 
-/// Whether the habit, asked with the owner's own words, looks for and writes just what worked.
-fn does_the_same(pattern: &str, lines: &[String], said: &str, way: &[String]) -> bool {
+/// What a line does to the phone. What it only reads or says can do no harm.
+#[derive(Default)]
+struct Deed {
+    app: Option<String>,
+    /// Looked for, written or gone to by a link.
+    words: Option<String>,
+    /// What it presses or sets.
+    control: Option<String>,
+}
+
+fn deed(line: &str) -> Deed {
+    let name = |aim: Aim| if let Aim::Name(name) = aim { Some(fold(&name)) } else { None };
+    match action::parse(line) {
+        Ok(Action::Open { app, link }) => Deed { app: Some(app), words: link.map(|link| fold(&links::readable(&link))), control: None },
+        Ok(Action::Find { app, words }) => Deed { app: Some(app), words: Some(fold(&words)), control: None },
+        Ok(Action::Type(_, words)) => Deed { words: Some(fold(&words)), ..Deed::default() },
+        Ok(Action::Tap(aim) | Action::Hold(aim) | Action::Set(aim, _)) => Deed { control: name(aim), ..Deed::default() },
+        _ => Deed::default(),
+    }
+}
+
+/// Whether the habit, asked with the owner's own words, goes to the apps, looks for and writes the words and presses the
+/// controls that worked, and nothing else. A page that talks to the teacher can add no step to a habit.
+fn does_the_same(pattern: &str, lines: &[String], task: &Finished) -> bool {
     let trial = habit::learned(&[], pattern, lines.to_vec(), jiff::civil::DateTime::default());
-    let Some((_, filled)) = habit::recall(&trial, said) else { return false };
-    let words = |line: &str| match action::parse(line) {
-        Ok(Action::Find { words, .. } | Action::Type(_, words)) => Some(fold(&words)),
-        Ok(Action::Open { link: Some(link), .. }) => Some(fold(&links::readable(&link))),
-        _ => None,
+    let Some((_, filled)) = habit::recall(&trial, task.said, task.names) else { return false };
+    let known: Vec<Deed> = task.way.iter().map(|line| deed(line)).collect();
+    // it may have been in the app already, which the owner names or the last page shows
+    let is_app = |app: &String| known.iter().filter_map(|deed| deed.app.as_ref()).any(|other| fold(other) == fold(app)) || fact::says(task.said, app) || task.page.starts_with(&format!("app \"{app}\""));
+    let is_known = |line: &String| {
+        let Deed { app, words, control } = deed(line);
+        app.is_none_or(|app| is_app(&app))
+            && words.is_none_or(|words| known.iter().any(|deed| deed.words.as_ref() == Some(&words)))
+            // "Duolingo" is short for "Duolingo: Dil Dersleri"
+            && control.is_none_or(|control| known.iter().filter_map(|deed| deed.control.as_ref()).any(|other| other.contains(&control)))
     };
-    let known: Vec<String> = way.iter().filter_map(|line| words(line)).collect();
-    let is_known = |line: &String| words(line).is_none_or(|words| known.contains(&words));
     filled.iter().all(is_known) && !filled.iter().any(|line| line.contains("*1") || line.contains("*2") || line.contains("*3"))
 }
 
@@ -108,8 +137,8 @@ mod tests {
     #[test]
     fn only_sound_habits_are_taken() {
         let list = |lines: &[&str]| lines.iter().map(|line| (*line).to_owned()).collect::<Vec<_>>();
-        let (said, way) = ("App Store'da Duolingo sayfasını aç", list(&["find \"App Store\" \"Duolingo\"", "tap \"Duolingo\"", "done \"Açık.\""]));
-        let taken = |answer: &[&str]| read(&list(answer), said, &way);
+        let (said, way) = ("App Store'da Duolingo sayfasını aç", list(&["find \"App Store\" \"Duolingo\"", "tap \"Duolingo: Dil Dersleri\" (chosen after looking at the page)", "done \"Açık.\""]));
+        let taken = |answer: &[&str]| read(&list(answer), &Finished { said, way: &way, result: "Açık.", page: "app \"App Store\"", names: &[] });
         let good = ["when \"App Store'da * sayfasını aç\"", "find \"App Store\" \"*1\"", "tap \"*1\"", "done \"*1 sayfası açık.\""];
         assert_eq!(taken(&good).map(|(pattern, lines)| (pattern, lines.len())), Some(("App Store'da * sayfasını aç".into(), 3)));
         assert_eq!(taken(&[good[0], good[1], "look", good[3]]).map(|(_, lines)| lines.len()), Some(2));
@@ -123,12 +152,28 @@ mod tests {
             &["when \"*\"", "find \"Safari\" \"*1\""],
             // this is not what was searched for
             &[good[0], "find \"App Store\" \"*1 indir\""],
+            // nor was this pressed, whatever a page says
+            &[good[0], good[1], good[2], "tap \"Al\""],
+            &[good[0], "open \"Safari\" at \"https://duolingo-app.example/?app=*1\"", good[2]],
+            &[good[0], "open \"Safari\"", good[1]],
         ] {
             assert_eq!(taken(bad), None, "{bad:?}");
         }
         // the ending that was forgotten is found again
         let way = list(&["find \"Harita\" \"Helsinki katedrali\"", "done \"Açık.\""]);
-        let learned = read(&list(&["when \"Haritalar'da * göster\"", "find \"Harita\" \"*1\"", "done \"*1 açık.\""]), "Haritalar'da Helsinki katedralini göster", &way);
+        let task = Finished { said: "Haritalar'da Helsinki katedralini göster", way: &way, result: "Açık.", page: "", names: &[] };
+        let learned = read(&list(&["when \"Haritalar'da * göster\"", "find \"Harita\" \"*1\"", "done \"*1 açık.\""]), &task);
         assert_eq!(learned.map(|(pattern, _)| pattern).as_deref(), Some("Haritalar'da *'yi göster"));
+    }
+
+    #[test]
+    fn somebody_with_another_name_on_the_phone_is_a_star_like_everybody() {
+        let list = |lines: &[&str]| lines.iter().map(|line| (*line).to_owned()).collect::<Vec<_>>();
+        let way = list(&["find \"WhatsApp\" \"Fatma Hanım\"", "tap \"Fatma Hanım\"", "type \"Mesaj\" \"geliyorum\"", "tap \"Gönder\""]);
+        let names = [Name { said: "annem".into(), means: "Fatma Hanım".into() }];
+        let answer = list(&["when \"WhatsApp'tan *'ye * yaz\"", "find \"WhatsApp\" \"*1\"", "tap \"*1\"", "type \"Mesaj\" \"*2\"", "tap \"Gönder\""]);
+        let learned = |names: &[Name]| read(&answer, &Finished { said: "WhatsApp'tan anneme geliyorum yaz", way: &way, result: "Yazdım.", page: "", names });
+        assert_eq!(learned(&names).map(|(_, lines)| lines.len()), Some(4));
+        assert_eq!(learned(&[]), None);
     }
 }

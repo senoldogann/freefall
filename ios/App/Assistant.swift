@@ -35,7 +35,7 @@ final class Assistant {
     private(set) var newcomer: Key?
     private(set) var past: [Turn] = []
     /// What was not read must not be written over.
-    @ObservationIgnored private var isPastUnread = false
+    @ObservationIgnored private var isPastUnread = true
     /// How much it may do without asking.
     var trust = Trust.load() {
         didSet {
@@ -50,6 +50,8 @@ final class Assistant {
     /// What the phone understands and does by itself. Everything else is for the Mac.
     @ObservationIgnored private let reflex = Reflex(calendar: .current)
     @ObservationIgnored let hands = Hands()
+    /// What the Mac remembers about the owner.
+    @ObservationIgnored let memory = Memory()
     @ObservationIgnored fileprivate let mouth = Mouth()
     @ObservationIgnored fileprivate let island = Island()
     @ObservationIgnored fileprivate var hearing: Task<Void, Never>?
@@ -85,16 +87,10 @@ final class Assistant {
     }
 
     private init() {
-        do {
-            past = try JSONDecoder().decode([Turn].self, from: Data(contentsOf: Self.file))
-        } catch CocoaError.fileReadNoSuchFile {
-            past = []
-        } catch {
-            // it is there and cannot be read now, as on a phone that nobody has unlocked since it started
-            isPastUnread = true
-        }
+        readPast()
         link.onMessage = { [weak self] in self?.take($0) }
         link.onChange = { [weak self] in self?.macCame($0) }
+        memory.onCorrection = { [weak self] in self?.link.send(.memory($0)) }
         mouth.onNote = { [link] in link.send(.note($0)) }
     }
 
@@ -323,6 +319,10 @@ final class Assistant {
         case .known:
             if phase == .listening, text == heard { patience = Self.shortPause }
         case .plans: plans = message.plans ?? []
+        case .memory:
+            memory.show(message.rows ?? [])
+            ear.names = message.names ?? []
+            if let forgotten = message.forgotten { forget(forgotten) }
         case .notices: notices = message.notices ?? []
         case .working:
             guard phase == .working else { return }
@@ -392,9 +392,36 @@ final class Assistant {
     }
 
     private func remember(_ request: String, _ result: String, _ hasWorked: Bool) {
+        readPast()
         past = Array(([Turn(id: UUID(), request: request, result: result, hasWorked: hasWorked, date: .now)] + past).prefix(50))
+        keepPast()
+    }
+
+    /// What the Mac has forgotten is not to be read here either.
+    private func forget(_ forgotten: Forgotten) {
+        readPast()
+        past.removeAll { forgotten.concerns($0.request) || forgotten.concerns($0.result) }
+        keepPast()
+    }
+
+    /// On a phone that nobody has unlocked since it started it is there and cannot be read. The next time it can.
+    private func readPast() {
+        guard isPastUnread else { return }
+        do {
+            let file = try Data(contentsOf: Self.file)
+            past += (try? JSONDecoder().decode([Turn].self, from: file)) ?? []
+        } catch CocoaError.fileReadNoSuchFile {
+            // nothing was done yet
+        } catch {
+            return
+        }
+        isPastUnread = false
+    }
+
+    private func keepPast() {
         guard !isPastUnread else { return }
-        let turns = past
+        // an answer may be somebody's message or a page of a bank: that there was one is all that goes to the disk
+        let turns = past.map { Turn(id: $0.id, request: $0.request, result: $0.hasWorked ? "Yapıldı." : "Olmadı.", hasWorked: $0.hasWorked, date: $0.date) }
         saving = Task { [saving] in
             // one after another, and never while somebody waits for an answer
             await saving?.value
@@ -409,6 +436,10 @@ final class Assistant {
             // iOS does not make this folder by itself
             try FileManager.default.createDirectory(at: .applicationSupportDirectory, withIntermediateDirectories: true)
             try JSONEncoder().encode(turns).write(to: file, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+            // what is deleted here must not live on in a backup; every writing makes a new file
+            var (file, values) = (file, URLResourceValues())
+            values.isExcludedFromBackup = true
+            try file.setResourceValues(values)
             return nil
         } catch {
             return "\(error)"
