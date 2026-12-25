@@ -6,7 +6,7 @@ export LC_ALL=en_US.UTF-8
 trace=$CACHE/trace.log
 stop_service
 : > $trace; (FREEFALL_TRACE=1 $FREEFALL serve --phone $FREEFALL_PHONE > $trace 2>&1 &)
-for i in {1..40}; do sleep 0.5; grep -q "phone connected" $trace && break; done; sleep 1.5
+for i in {1..40}; do sleep 0.5; grep -q "phone connected" $trace && break; done; sleep 1.5; be_quiet
 passed=0
 for case in "$@"; do
   words=${case%%|*} rest=${case#*|}; wanted=${rest%%|*} most=${rest##*|}

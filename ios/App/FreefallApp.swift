@@ -6,6 +6,7 @@ struct FreefallApp: App {
     @State private var isShowingMemory = false
     #if DEBUG
     @State private var rehearsedColors: ColorScheme?
+    @State private var rehearsedPage = ""
     #endif
 
     init() { Assistant.shared.wake() }
@@ -14,6 +15,14 @@ struct FreefallApp: App {
         WindowGroup {
             HomeView(assistant: .shared)
                 #if DEBUG
+                .overlay {
+                    switch rehearsedPage {
+                    case "page:voice": NavigationStack { VoicePage(assistant: .shared) }
+                    case "page:settings": SettingsView(assistant: .shared)
+                    case "page:memory": NavigationStack { MemoryView(memory: Assistant.shared.memory, isMacThere: Assistant.shared.isMacThere) }
+                    default: EmptyView()
+                    }
+                }
                 .preferredColorScheme(rehearsedColors)
                 #endif
                 .task { await Assistant.shared.prepare() }
@@ -37,6 +46,9 @@ struct FreefallApp: App {
             guard Key.load() == key else { return }
             if let mode = Trust.Mode(rawValue: words.replacing("mode:", with: "")) { Assistant.shared.trust = Trust(mode: mode, until: nil); return }
             if words == "lose" { Assistant.shared.losesNextAnswer = true; return }
+            if words.hasPrefix("page:") { rehearsedPage = words; return }
+            if ["silent", "aloud"].contains(words) { Loudspeaker.isSilent = words == "silent"; return }
+            if let voice = Voice.allCases.first(where: { "voice:\($0)" == words }) { UserDefaults.standard.set(voice.rawValue, forKey: Voice.key); return }
             if words == "result" { return Assistant.shared.rehearseResult(for: key) }
             if ["light", "dark"].contains(words) { rehearsedColors = words == "light" ? .light : .dark; return }
             if words == "question" { Assistant.shared.rehearseInquiry(for: key) } else { Assistant.shared.rehearse(words, for: key) }

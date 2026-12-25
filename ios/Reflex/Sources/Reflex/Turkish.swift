@@ -91,7 +91,13 @@ public struct Turkish: Sendable {
     /// A text as it is to be read out: numbers, times, percentages and degrees in words. Voices that learned from books
     /// stumble over digits.
     public static func spoken(_ text: String) -> String {
-        var text = text.replacing(/%\s?(\d+)/) { "yüzde \($0.1)" }
+        // a date: 29.12.2026
+        var text = text.replacing(/\b(0?[1-9]|[12]\d|3[01])\.(0?[1-9]|1[0-2])\.((?:19|20)\d\d)\b/) { "\(Int($0.1) ?? 0) \(months[(Int($0.2) ?? 1) - 1]) \($0.3)" }
+        // the points of 1.250.000 are only there for the eye
+        text = text.replacing(/\b\d{1,3}(?:\.\d{3})+\b/) { $0.0.replacing(".", with: "") }
+        text = text.replacing(/([₺€$£])\s?(\d+(?:,\d+)?)/) { "\($0.2) \($0.1)" }
+        text = text.replacing(/(\d)\s?(₺|TL\b|€|\$|£|km\/s\b|km\b|m²|m\b|cm\b|kg\b|g\b|dk\b|sn\b|GB\b|MB\b)/) { "\($0.1) \(units[String($0.2)] ?? String($0.2))" }
+        text = text.replacing(/%\s?(\d+)/) { "yüzde \($0.1)" }
         text = text.replacing(/(\d+)\s?%/) { "yüzde \($0.1)" }
         text = text.replacing(/[-−–](\d)/) { match in
             // "-2" is a temperature, "9-10" is not
@@ -110,13 +116,36 @@ public struct Turkish: Sendable {
         // a version: 27.2
         text = text.replacing(/(\d+)\.(\d+)(?!\d)/) { "\(Int($0.1).map(words) ?? String($0.1)) nokta \(Int($0.2).map(words) ?? String($0.2))" }
         text = text.replacing(/(\d+)(['’])(\p{L}+)/) { "\(Int($0.1).map(words) ?? String($0.1))\($0.3)" }
-        // digits one by one where a number would mean nothing, as in a telephone number
+        // telephone numbers in the groups people say them in
+        text = text.replacing(/\b(0\d{3})(\d{3})(\d{2})(\d{2})\b/) { "\($0.1), \($0.2), \($0.3), \($0.4)" }
+        text = text.replacing(/\b0([1-9]\d{2})\b/) { "sıfır \($0.1)" }
+        // digits one by one where a number would mean nothing
         text = text.replacing(/\d+/) { match in
             guard match.0.count <= 9, !match.0.hasPrefix("0") || match.0.count == 1, let number = Int(match.0) else {
                 return match.0.compactMap { $0.wholeNumberValue.map(words) }.joined(separator: " ")
             }
             return words(number)
         }
-        return text.replacing("GB", with: "gigabayt").replacing("km/s", with: "kilometre saatte").replacing("iOS", with: "ayoes")
+        return text
     }
+
+    private static let units = [
+        "₺": "lira", "TL": "lira", "€": "avro", "$": "dolar", "£": "sterlin", "km/s": "kilometre saatte", "km": "kilometre", "m²": "metrekare", "m": "metre",
+        "cm": "santimetre", "kg": "kilo", "g": "gram", "dk": "dakika", "sn": "saniye", "GB": "gigabayt", "MB": "megabayt",
+    ]
+
+    /// Foreign names spelled the way a Turk says them, for a voice that has only ever read Turkish.
+    public static func sounded(_ text: String) -> String {
+        names.reduce(text) { text, name in text.replacing(name.0) { "\($0.1)\(name.1)" } }
+    }
+
+    /// Found by letting the voices say each spelling and choosing one that dictation wrote down as the name.
+    private nonisolated(unsafe) static let names: [(Regex<(Substring, Substring)>, String)] = [
+        ("WhatsApp", "vatsap"), ("App Store", "ep stor"), ("Apple", "epıl"), ("iPhone", "ayfon"), ("iPad", "aypet"), ("iCloud", "ayklaud"),
+        ("iOS", "ayoes"), ("MacBook", "mekbuk"), ("Mac", "mek"), ("AirPods", "eyrpods"), ("FaceTime", "feystaym"), ("Face ID", "feys aydi"),
+        ("YouTube", "yutub"), ("Spotify", "spotifay"), ("Netflix", "netfliks"), ("Google", "gugıl"), ("Gmail", "cimeyl"), ("Chrome", "krom"),
+        ("Facebook", "feysbuk"), ("Twitter", "tvitır"), ("LinkedIn", "linkdin"), ("Discord", "diskord"), ("Microsoft", "maykrosoft"),
+        ("Zoom", "zuum"), ("Bluetooth", "blutuut"), ("Wi-?Fi", "vayfay"), ("ChatGPT", "çet ci pi ti"), ("Claude", "klod"), ("Freefall", "frifol"),
+        ("PDF", "pe de fe"), ("SMS", "es em es"), ("GPS", "ci pi es"),
+    ].compactMap { name, sound in (try? Regex("(^|[^\\p{L}])\(name)(?!\\p{L})", as: (Substring, Substring).self).ignoresCase()).map { ($0, sound) } }
 }

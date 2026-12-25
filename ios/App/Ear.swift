@@ -15,6 +15,10 @@ final class Ear {
     private(set) var level: Float = 0
     /// People, places and apps the owner speaks of, at most 100. Expected words are understood better.
     var names: [String] = []
+    #if DEBUG
+    /// Pieces of sound that came from the microphone, to see in a test that it is alive.
+    private(set) var pieces = 0
+    #endif
 
     private let engine = AVAudioEngine()
     private var analyzer: SpeechAnalyzer?
@@ -65,7 +69,12 @@ final class Ear {
             guard let converter = try? await AnalyzerInputConverter.converter(compatibleWith: [transcriber]) else { return input.finish() }
             for await buffer in sounds {
                 let loudness = Self.loudness(of: buffer)
-                Task { @MainActor in self?.level = loudness }
+                Task { @MainActor in
+                    self?.level = loudness
+                    #if DEBUG
+                    self?.pieces += 1
+                    #endif
+                }
                 for piece in (try? converter.convert(AVAudioPCMBuffer(copying: buffer), at: nil)) ?? [] { input.yield(piece) }
             }
         }
@@ -97,8 +106,10 @@ final class Ear {
         level = 0
         input?.finish()
         input = nil
-        try? await analyzer?.finalizeAndFinishThroughEndOfInput()
+        // the next one may begin while this one is still ending
+        let ending = analyzer
         analyzer = nil
+        try? await ending?.finalizeAndFinishThroughEndOfInput()
     }
 
     private func openMicrophone() throws {
