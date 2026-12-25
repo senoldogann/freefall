@@ -76,7 +76,9 @@ fn masked(identifier: &str) -> String {
 /// What an element is, without any text of it.
 fn built(element: &Element) -> String {
     let Element { kind, traits, frame, .. } = element;
-    format!("kind {kind} traits {traits:x} id {:?} label of {} at {:.0},{:.0} {:.0}x{:.0}, {} children", masked(&element.identifier), element.label.chars().count(), frame.x, frame.y, frame.width, frame.height, element.children.len())
+    // the icons of the home screen are called like their apps
+    let identifier = if *kind == 44 { "<icon>".to_owned() } else { masked(&element.identifier) };
+    format!("kind {kind} traits {traits:x} id {identifier:?} label of {} at {:.0},{:.0} {:.0}x{:.0}, {} children", element.label.chars().count(), frame.x, frame.y, frame.width, frame.height, element.children.len())
 }
 
 async fn run(phone: &mut Phone, what: &str, rest: &str, opened: &mut Vec<i64>) -> Outcome<String> {
@@ -262,6 +264,16 @@ async fn run(phone: &mut Phone, what: &str, rest: &str, opened: &mut Vec<i64>) -
             let rows: String = elements.iter().take(40).map(|element| format!("\n     {}", built(element))).collect();
             format!("asked in {shown:.0} ms, in front is {}, {} elements{rows}", if is_ios { "iOS itself" } else { "an app" }, elements.len())
         }
+        // scan:<columns>,<rows>,<from y>,<to y>: the controls in Control Center, with their names
+        "scan" => {
+            let n: Vec<f64> = rest.split(',').map(str::parse).collect::<Result<_, _>>()?;
+            let &[columns, rows, from, to] = n.as_slice() else { return Err("scan:columns,rows,from,to".into()) };
+            let elements = ax::scan(phone.eyes(), ax::Rect { x: 40.0, y: from, width: 360.0, height: to - from }, columns as u32, rows as u32).await?;
+            let took = ms(start);
+            let is_control = elements.iter().any(|element| ["flashlight", "focus-module"].contains(&element.identifier.as_str()));
+            let rows: String = elements.iter().map(|e| if is_control { format!("\n     {:?} = {:?} [{}] kind {} at {:.0},{:.0} {:.0}x{:.0}", e.label, e.value, e.identifier, e.kind, e.frame.x, e.frame.y, e.frame.width, e.frame.height) } else { format!("\n     {}", built(e)) }).collect();
+            format!("{} in {took:.0} ms{rows}", elements.len())
+        }
         // hit:<x>,<y>: what is at this place, in points
         "hit" => {
             let (x, y) = rest.split_once(',').ok_or("hit:x,y")?;
@@ -281,7 +293,11 @@ async fn run(phone: &mut Phone, what: &str, rest: &str, opened: &mut Vec<i64>) -
             let (told, installed) = phone.home_screen().await?;
             let layout = Layout::read(&told).ok_or("nobody can read this")?;
             let library: Vec<&str> = layout.library(&installed).iter().map(|app| app.id.as_str()).collect();
-            let again = Layout::read(&layout.written(&library));
+            // it is taken in another form than it is told
+            let written = layout.written(&library);
+            let part = |name: &str| written.as_dictionary().and_then(|fields| fields.get(name)).cloned().unwrap_or_else(|| plist::Value::Array(Vec::new()));
+            let lists: Vec<plist::Value> = std::iter::once(part("buttonBar")).chain(part("iconLists").as_array().cloned().unwrap_or_default()).collect();
+            let again = Layout::read(&plist::Value::Array(lists));
             let text = layout.described(&installed);
             format!("in {:.0} ms: {} lines, {} letters, {} apps on it, {} only in the library, the same again: {}", ms(start), text.lines().count(), text.len(), layout.ids().len(), library.len(), again.is_some_and(|again| again.holds_the_same(&layout)))
         }

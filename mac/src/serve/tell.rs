@@ -15,6 +15,7 @@ impl Service {
         match Companion::connect(phone, &self.key).await {
             Ok(app) => {
                 info!("app connected");
+                self.rang = None;
                 self.is_paired = true;
                 // first what he may be waiting for: what is remembered is long, and the way may be slow
                 self.tell_last(Some(&app));

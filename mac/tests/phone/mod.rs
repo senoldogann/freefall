@@ -322,6 +322,8 @@ struct State {
     on: HashSet<String>,
     /// Which of the cards in the app switcher is in the middle.
     middle: usize,
+    /// What lies over the app in front. iOS goes on telling of the app only.
+    panel: Option<Place>,
     /// What stands on the page ornek.fi/kosullar.
     article: Vec<String>,
 }
@@ -378,6 +380,7 @@ impl State {
     fn obey(&mut self, command: &Command) {
         match command {
             Command::Show(Place::Home) => self.open(HOME, None),
+            Command::Show(panel @ (Place::Controls | Place::Notifications)) => self.panel = Some(*panel),
             Command::Show(place) => {
                 self.front = HOME.to_owned();
                 // the app that was in front lies to the right, and the one from before it in the middle
@@ -572,7 +575,21 @@ impl State {
         if self.opened.is_some_and(|since| since.elapsed() < self.pace.blank) { Vec::new() } else { self.rows() }
     }
 
+    /// What stands on the panel that lies over the app: how iOS calls each thing itself, and the row.
+    fn on_panel(&self) -> Vec<(&'static str, Row)> {
+        let switch = |label: &str| Row { kind: 40, traits: traits::SWITCH, value: if self.on.contains(label) { "Açık" } else { "Kapalı" }.into(), ..button(label, Does::Turns) };
+        match self.panel {
+            Some(Place::Controls) => vec![("cc-brightness-slider", Row { value: "%45".into(), ..text("Parlaklık") }), ("flashlight", switch("El Feneri")), ("orientation-lock", switch("Yönü Kilitle")), ("Ekran Kaydı", button("Ekran Kaydı", Does::Orders))],
+            Some(_) => vec![("ListCell", button("WhatsApp, Ali, Yemek hazır", Does::Nothing)), ("ListCell", button("Takvim, Dişçi, 15:00", Does::Nothing))],
+            None => Vec::new(),
+        }
+    }
+
     fn open(&mut self, bundle_id: &str, link: Option<&str>) {
+        // the way home ends below the panel
+        if self.panel.take().is_some() && bundle_id == HOME {
+            return;
+        }
         if self.front != bundle_id {
             self.opened = Some(Instant::now());
         }
@@ -827,6 +844,14 @@ impl Eyes {
     }
 
     fn describe(state: &State, object: ObjectRef) -> Option<Data> {
+        if object.pid == Self::IOS {
+            let (index, (identifier, row)) = state.on_panel().into_iter().enumerate().find(|(_, (identifier, row))| Self::number(identifier, row) == object.id)?;
+            let fields: Vec<(i128, Data)> = vec![
+                (33, Data::Text(row.label.clone())), (53, Data::Text(row.value.clone())), (61, Data::Int(row.kind.into())), (77, Data::Int(row.traits.into())),
+                (25, Data::Text(identifier.into())), (21, Data::Rect(20.0, 85.0 + 100.0 * index as f64, 400.0, 90.0)),
+            ];
+            return Some(Data::Map(fields.into_iter().map(|(name, value)| (Data::Int(name), value)).collect()));
+        }
         let rows = state.readable();
         let reference = |id: u64, is_app: bool| Data::Object {
             class: "AXPTranslationObject".into(),
@@ -852,8 +877,14 @@ impl Eyes {
         Some(Data::Map(fields.into_iter().map(|(name, value): (i128, Data)| (Data::Int(name), value)).collect()))
     }
 
-    /// The card at a place of the app switcher, as they lay on the owner's phone.
-    fn at(state: &State, x: f64) -> Option<u64> {
+    /// iOS's own process, which draws the panels.
+    const IOS: i64 = 37;
+
+    /// What is at a place: a row of the panel that lies over the app, or a card of the app switcher, as they lay on the owner's phone.
+    fn at(state: &State, x: f64, y: f64) -> Option<u64> {
+        if state.panel.is_some() {
+            return state.on_panel().get(((y - 80.0) / 100.0).max(0.0) as usize).map(|(identifier, row)| Self::number(identifier, row));
+        }
         let page = state.page();
         if page != SWITCHER {
             return None;
@@ -869,6 +900,10 @@ impl Eyes {
 
     /// `None`: there is nothing to press any more.
     fn act(state: &mut State, object: ObjectRef, action: i64) -> Option<bool> {
+        if object.pid == Self::IOS {
+            let (_, row) = state.on_panel().into_iter().find(|(identifier, row)| Self::number(identifier, row) == object.id)?;
+            return Some(action == 5 && state.press(row.does, &row.label));
+        }
         let page = state.page();
         let row = state.shown().into_iter().find(|row| Self::number(&page, row) == object.id)?;
         let last = state.rows().len().saturating_sub(ROWS_ON_A_PAGE);
@@ -929,11 +964,12 @@ impl Translator for Eyes {
             (2, _) => answer(0, Data::Text(lock(&self.state).front.clone())),
             (6, _) => {
                 let state = lock(&self.state);
-                let x = request.params.iter().find_map(|(_, value)| if let Param::Point(x, _) = value { Some(*x) } else { None });
-                match x.and_then(|x| Self::at(&state, x)) {
+                let point = request.params.iter().find_map(|(_, value)| if let Param::Point(x, y) = value { Some((*x, *y)) } else { None });
+                let pid = if state.panel.is_some() { Self::IOS } else { Self::root(&state).pid };
+                match point.and_then(|(x, y)| Self::at(&state, x, y)) {
                     Some(id) => answer(0, Data::Object {
                         class: "AXPTranslationObject".into(),
-                        fields: HashMap::from([("pid".into(), Data::Int(Self::root(&state).pid.into())), ("objectID".into(), Data::Int(id.into())), ("isApplicationElement".into(), Data::Bool(false))]),
+                        fields: HashMap::from([("pid".into(), Data::Int(pid.into())), ("objectID".into(), Data::Int(id.into())), ("isApplicationElement".into(), Data::Bool(false))]),
                     }),
                     None => answer(8, Data::Null),
                 }

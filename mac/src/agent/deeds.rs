@@ -20,6 +20,7 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         let mut tools = Tools { catalog: self.catalog, layouts: self.task.layouts };
         let told = abilities::carry_out(&deed.work, self.phone, &mut tools).await;
         if deed.work.moves_the_screen() {
+            self.panel = deed.work.panel();
             self.turn_away();
         }
         let told = match told {

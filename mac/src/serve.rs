@@ -51,6 +51,8 @@ const SHORT_PAUSE: Duration = Duration::from_millis(300);
 const BETWEEN_SEARCHES: Duration = Duration::from_secs(2);
 /// A phone that goes sooner than this may only have let the Mac in, and its services failed.
 const ATTENDED: Duration = Duration::from_secs(60);
+/// So long after it rang the app is looked for once a second.
+const TIME_TO_FIND: Duration = Duration::from_secs(10);
 /// A sentence that nobody finishes for this long is not waited for any more.
 const SENTENCE: Duration = Duration::from_secs(10);
 const BROKE_OFF: &str = "Telefonla bağlantım koptu, iş yarım kalmış olabilir.";
@@ -106,6 +108,7 @@ pub async fn serve(udid: &str) -> Result<(), ServeError> {
         behind: Behind::unknown(),
         rehearsed: None,
         has_lost_way_at_rest: false,
+        rang: None,
     };
     let mut open: Option<Route> = None;
     let mut was_missing = false;
@@ -151,6 +154,7 @@ pub async fn serve(udid: &str) -> Result<(), ServeError> {
             () = tokio::time::sleep(rest(was_attended, service.way.is_hopeful(), started.elapsed())) => {}
             () = bell.rings() => {
                 info!("the phone rings");
+                service.rang = Some(Instant::now());
                 service.way.hurry();
             }
         }
@@ -220,6 +224,8 @@ struct Service {
     rehearsed: Option<String>,
     /// The phone is not let go again after that.
     has_lost_way_at_rest: bool,
+    /// When the app rang last. It is looked for until it is found, for a while: a phone that is just waking up may not open at once.
+    rang: Option<Instant>,
 }
 
 /// How it ends that a phone is attended to.
@@ -317,6 +323,7 @@ impl Service {
                         // an app that opens rings more than once, and only while no Mac is with it. This one it has let in since
                         _ if app.is_some() && at < came_in => continue,
                         _ => {
+                            self.rang = Some(at);
                             app = self.find_app(&mut phone).await?;
                             came_in = Instant::now();
                             if app.is_none() {
@@ -468,6 +475,10 @@ impl Service {
                         return Ok(End::Gone);
                     }
                     self.look_at_limit();
+                    if app.is_none() && self.rang.is_some_and(|at| at.elapsed() < TIME_TO_FIND) {
+                        app = self.find_app(&mut phone).await?;
+                        came_in = Instant::now();
+                    }
                     if app.is_none() && !phone.eyes().is_open() {
                         phone.reopen_eyes().await?;
                     }

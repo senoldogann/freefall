@@ -7,7 +7,7 @@ use crate::core::command::{Command, Place};
 pub const SHOW: Ability = Ability {
     verb: "show",
     manual: &[
-        ("show controls", "open Control Center, for what no line here does: flashlight, hotspot, screen recording, silent mode. Go on as on any page, and end with home"),
+        ("show controls", "open Control Center, for what no line here does, such as a focus, screen recording or screen mirroring. Go on as on any page, and end with back"),
         ("show notifications", "open the list of notifications; look after it to read them. Also: show home, and show apps for the app switcher"),
     ],
     read,

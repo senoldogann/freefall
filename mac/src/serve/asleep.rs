@@ -75,7 +75,10 @@ impl Service {
         ticks.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         let why = loop {
             tokio::select! {
-                () = bell.rings() => break "it rings",
+                () = bell.rings() => {
+                    self.rang = Some(Instant::now());
+                    break "it rings";
+                }
                 Some(words) = self.rehearsals.recv() => {
                     self.rehearsed = Some(words);
                     break "somebody wants to try something";
