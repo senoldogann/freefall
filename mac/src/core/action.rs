@@ -70,6 +70,14 @@ pub enum Unreadable {
     Talk(String),
 }
 
+/// What kind of line this is, for the log: nothing that was said, read or written is in it.
+pub fn kind(line: &str) -> &str {
+    match parse(line) {
+        Err(Unreadable::Talk(_)) => "talk",
+        _ => line.split_whitespace().next().unwrap_or_default(),
+    }
+}
+
 /// Whether a text begins in this line that does not end in it, as when a note of several lines is written. Of other lines the
 /// end was only forgotten.
 pub fn is_unfinished(line: &str) -> bool {
@@ -207,6 +215,13 @@ pub fn quoted(text: &str) -> Option<(String, &str)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_log_hears_the_kind_of_a_line_and_nothing_of_it() {
+        for (line, expected) in [("type 6 \"süt al\"", "type"), ("  tap \"Ali\"", "tap"), ("scroll sideways", "scroll"), ("close all", "close"), ("Ali şunu yazdı: gel", "talk"), ("", "talk")] {
+            assert_eq!(kind(line), expected, "{line}");
+        }
+    }
 
     #[test]
     fn a_text_may_go_over_several_lines() {
