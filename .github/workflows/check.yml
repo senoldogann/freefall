@@ -1,0 +1,83 @@
+# Everything that can be checked without the owner's phone. It is started by hand, because a minute on one of GitHub's Macs
+# counts ten times and the plan has 2,000 a month: gh workflow run check.yml --ref <branch>
+name: check
+on:
+  workflow_dispatch:
+    inputs:
+      part:
+        description: What to check
+        type: choice
+        options: [all, mac, packages, app]
+        default: all
+concurrency:
+  group: check-${{ github.ref }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+env:
+  CARGO_TERM_COLOR: never
+  # the one the app is built with here
+  DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+
+jobs:
+  mac:
+    if: inputs.part == 'all' || inputs.part == 'mac'
+    runs-on: xcode-27
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: mac
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            ~/Library/Caches/freefall/target
+          key: mac-${{ hashFiles('mac/Cargo.lock') }}
+      - run: echo "CARGO_TARGET_DIR=$HOME/Library/Caches/freefall/target" >> "$GITHUB_ENV"
+      - run: cargo clippy --all-targets -- -D warnings
+      - run: cargo test
+
+  packages:
+    if: inputs.part == 'all' || inputs.part == 'packages'
+    runs-on: xcode-27
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - run: swift test --package-path ios/Reflex
+      - run: swift test --package-path ios/Looks
+
+  app:
+    if: inputs.part == 'all' || inputs.part == 'app'
+    runs-on: xcode-27
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            ~/Library/Caches/freefall/target-voice
+          key: voice-${{ hashFiles('voice/Cargo.lock') }}
+      - run: |
+          rustup target add aarch64-apple-ios-sim
+          command -v xcodegen || brew install --quiet xcodegen
+      - name: Build the voice for a simulator
+        working-directory: voice
+        run: IPHONEOS_DEPLOYMENT_TARGET=27.0 CARGO_TARGET_DIR=$HOME/Library/Caches/freefall/target-voice cargo build --release --lib --target aarch64-apple-ios-sim
+      - name: Test the app in a simulator
+        working-directory: ios
+        run: |
+          xcodegen generate --quiet
+          phone=$(xcrun simctl list devices available -j | python3 -c "import json,sys; d=json.load(sys.stdin)['devices']; print(next(p['udid'] for r in sorted(d, reverse=True) if 'iOS-27' in r for p in d[r] if p['name'].startswith('iPhone')))")
+          xcodebuild test -project Freefall.xcodeproj -scheme Freefall -destination "platform=iOS Simulator,id=$phone" -derivedDataPath "$RUNNER_TEMP/dd" -resultBundlePath "$RUNNER_TEMP/result.xcresult" CODE_SIGNING_ALLOWED=NO 2>&1 | grep -E "error|warning: |✔|✘|Test |crash|\*\*" | tail -80
+          test "${PIPESTATUS[0]}" = 0
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: result
+          path: ${{ runner.temp }}/result.xcresult
+          retention-days: 3
