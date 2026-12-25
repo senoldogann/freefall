@@ -599,12 +599,13 @@ impl Service {
             Ok(app) => {
                 info!("app connected");
                 self.is_paired = true;
-                self.show_plans(Some(&app));
-                self.show_memory(Some(&app));
-                self.show_brains(Some(&app));
-                self.show_notices(Some(&app));
+                // first what he may be waiting for: what is remembered is long, and the way may be slow
                 self.tell_last(Some(&app));
                 self.show_job(Some(&app));
+                self.show_plans(Some(&app));
+                self.show_notices(Some(&app));
+                self.show_brains(Some(&app));
+                self.show_memory(Some(&app));
                 self.runner.wake();
                 return Ok(Some(app));
             }
