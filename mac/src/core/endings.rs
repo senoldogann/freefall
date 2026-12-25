@@ -1,5 +1,5 @@
 //! What Turkish hangs on a noun: "annem", "anneme" and "annemle" speak of one mother, "kargom" and "kargoların" of the
-//! same parcels.
+//! same parcels. And on a verb that is asked for politely.
 
 use super::words::fold;
 
@@ -53,6 +53,16 @@ pub fn is_form_of(said: &[String], name: &[String], is_proper: bool) -> bool {
     let is_it = |base: &str, ending: &str| is_case(base, ending) || is_its(ending) || (!is_proper && is_case_of_mine(base, ending));
     let is_short = |base: String| last.strip_prefix(base.as_str()).is_some_and(|ending| !ending.is_empty() && is_it(&base, ending));
     before == start && (last.strip_prefix(base.as_str()).is_some_and(|ending| is_it(base, ending)) || (!is_proper && shortened(base).is_some_and(is_short)))
+}
+
+/// Whether somebody is asked for just that order: "açar mısın" and "açabilir misin" for "aç", but not "açmaz mısın".
+pub fn is_asking_for(asked: &str, order: &str) -> bool {
+    let stem = match order {
+        "et" => "ed",
+        "git" => "gid",
+        other => other,
+    };
+    asked.strip_prefix(stem).is_some_and(|ending| ["r", "ar", "er", "ir", "ur", "abilir", "ebilir", "yabilir", "yebilir"].contains(&ending))
 }
 
 const KINDS: [&str; 9] = ["", "li", "lu", "siz", "suz", "ci", "cu", "lig", "lug"];
