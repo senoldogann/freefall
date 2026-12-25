@@ -8,6 +8,7 @@ struct TrustPage: View {
     let assistant: Assistant
     @State private var span = Trust.Span.halfHour
     @State private var problem: String?
+    @Environment(\.colors) private var colors
 
     var body: some View {
         TimelineView(.everyMinute) { timeline in
@@ -21,7 +22,7 @@ struct TrustPage: View {
                 Section {
                     if trust.mode == .full {
                         LabeledContent("Biter") { Text(trust.end).foregroundStyle(.soft) }
-                        Button("Şimdi bitir") { assistant.trust = .usual }
+                        Button("Şimdi bitir") { assistant.trust = assistant.trust.with(.smart, until: nil) }
                     } else {
                         Picker("Süre", selection: $span) {
                             ForEach(Trust.Span.allCases) { Text($0.name).tag($0) }
@@ -32,10 +33,17 @@ struct TrustPage: View {
                 } footer: {
                     Footer("Açmak için Face ID gerekir. Süre dolunca kendiliğinden Akıllı'ya dönerim. Planlanmış işlerde tam yetkiyi hiç kullanmam.")
                 }
+                Section {
+                    Toggle("Sesli istekte kilidi aç", isOn: Binding { trust.opensWhenAsked == true } set: { letOpen($0) }).tint(colors.deep)
+                } header: {
+                    Header("Kilitli telefon")
+                } footer: {
+                    Footer("Kapalıyken kilitli telefonda yalnızca alarm, sayaç, hatırlatma, saat ve hava işlerini yaparım. Açarsan telefonunu eline alan herkes konuşarak iş yaptırabilir. Planladığın işler için kilidi zaten ben açarım.")
+                }
             }
         }
         .navigationTitle("Ne kadar sorayım?")
-        .alert("Tam yetki açılmadı", isPresented: .constant(problem != nil), presenting: problem) { _ in
+        .alert("Bu izin verilmedi", isPresented: .constant(problem != nil), presenting: problem) { _ in
             Button("Tamam") { problem = nil }
         } message: { Text($0) }
     }
@@ -57,19 +65,31 @@ struct TrustPage: View {
     }
 
     private func choose(_ mode: Trust.Mode) {
-        guard mode == .full else { return assistant.trust = Trust(mode: mode, until: nil) }
+        guard mode == .full else { return assistant.trust = assistant.trust.with(mode, until: nil) }
         Task {
-            // the passcode is not enough, because the Mac knows it
-            let face = LAContext()
-            face.localizedFallbackTitle = ""
-            do {
-                guard try await face.evaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, localizedReason: "Sormadan iş yapmama izin vermek için") else { return }
-                assistant.trust = Trust(mode: .full, until: span.end(from: .now, in: .current))
-            } catch LAError.userCancel, LAError.appCancel, LAError.systemCancel {
-                return
-            } catch {
-                problem = "Seni Face ID ile tanıyamadım."
-            }
+            guard await isOwner(why: "Sormadan iş yapmama izin vermek için") else { return }
+            assistant.trust = assistant.trust.with(.full, until: span.end(from: .now, in: .current))
+        }
+    }
+
+    private func letOpen(_ mayOpen: Bool) {
+        Task {
+            if mayOpen { guard await isOwner(why: "Kilitli telefonu açmama izin vermek için") else { return } }
+            assistant.trust.opensWhenAsked = mayOpen
+        }
+    }
+
+    /// The passcode is not enough, because the Mac knows it.
+    private func isOwner(why: String) async -> Bool {
+        let face = LAContext()
+        face.localizedFallbackTitle = ""
+        do {
+            return try await face.evaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, localizedReason: why)
+        } catch LAError.userCancel, LAError.appCancel, LAError.systemCancel {
+            return false
+        } catch {
+            problem = "Seni Face ID ile tanıyamadım."
+            return false
         }
     }
 }

@@ -5,7 +5,11 @@ use std::process::Command;
 
 use plist::{Dictionary, Value};
 
-use crate::way::{self, Route, Way, WayError};
+use idevice::IdeviceError;
+
+use crate::remote;
+use crate::store::{self, StoreError};
+use crate::way::{self, Kind, Way, WayError};
 
 const LABEL: &str = "dev.freefall.service";
 
@@ -19,13 +23,21 @@ pub enum SetupError {
     Launch(&'static str),
     #[error(transparent)]
     Way(#[from] WayError),
+    #[error("the phone does not let this Mac be introduced: {0}")]
+    Introduce(#[from] IdeviceError),
+    #[error(transparent)]
+    Store(#[from] StoreError),
 }
 
 /// Copies this program to a place where rebuilding does not disturb it and has macOS keep it running.
 pub async fn install(udid: &str, model: &str) -> Result<(), SetupError> {
+    let (door, kind) = Way::new(udid, None).door().await?;
     // a phone that answers over the network allows it already
-    if let Route { door, pulse: None, .. } = Way::new(udid).open().await? {
+    if kind == Kind::Cable {
         way::allow_network(&door).await?;
+    }
+    if store::introduction(udid).is_none() {
+        store::keep_introduction(udid, &remote::introduce(door.as_ref()).await?)?;
     }
     let home = PathBuf::from(std::env::var("HOME").unwrap_or_default());
     let folder = home.join("Library/Application Support/Freefall");
@@ -43,6 +55,13 @@ pub async fn install(udid: &str, model: &str) -> Result<(), SetupError> {
         return Err(SetupError::Launch("bootstrap"));
     }
     Ok(())
+}
+
+/// Opening apps, the keyboard, the clipboard and pictures come from an image that Xcode puts on the phone, not from iOS.
+/// Asking what is in it puts it there again, if the phone is unlocked.
+pub async fn bring_tools_back(udid: &str) -> bool {
+    let asked = tokio::process::Command::new("xcrun").args(["devicectl", "device", "info", "ddiServices", "--device", udid]).output().await;
+    asked.is_ok_and(|asked| asked.status.success())
 }
 
 pub fn uninstall() -> Result<(), SetupError> {

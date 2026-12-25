@@ -27,11 +27,15 @@ final class Assistant {
     private(set) var steps = 0
     private(set) var isMacThere = false
     private(set) var plans: [Plan] = []
+    /// What the owner has to know about the Claude on his Mac, such as that its sign-in ends.
+    private(set) var notices: [String] = []
     /// What the owner has to decide right now.
     fileprivate(set) var inquiry: Inquiry?
     /// A Mac that wants to take the place of the one this phone knows.
     private(set) var newcomer: Key?
     private(set) var past: [Turn] = []
+    /// What was not read must not be written over.
+    @ObservationIgnored private var isPastUnread = false
     /// How much it may do without asking.
     var trust = Trust.load() {
         didSet {
@@ -81,7 +85,14 @@ final class Assistant {
     }
 
     private init() {
-        past = (try? JSONDecoder().decode([Turn].self, from: Data(contentsOf: Self.file))) ?? []
+        do {
+            past = try JSONDecoder().decode([Turn].self, from: Data(contentsOf: Self.file))
+        } catch CocoaError.fileReadNoSuchFile {
+            past = []
+        } catch {
+            // it is there and cannot be read now, as on a phone that nobody has unlocked since it started
+            isPastUnread = true
+        }
         link.onMessage = { [weak self] in self?.take($0) }
         link.onChange = { [weak self] in self?.macCame($0) }
         mouth.onNote = { [link] in link.send(.note($0)) }
@@ -246,7 +257,13 @@ final class Assistant {
             return island.end(after: .zero)
         }
         steps = 0
-        guard let order = reflex.order(for: heard, now: .now) else { return passOn() }
+        let order = reflex.order(for: heard, now: .now)
+        // whoever speaks to a locked phone may be somebody else
+        if !UIApplication.shared.isProtectedDataAvailable, trust.opensWhenAsked != true, order?.isHarmless != true {
+            phase = .working
+            return finish(.failed, "Telefon kilitli. Kilidini açıp yeniden söyle.")
+        }
+        guard let order else { return passOn() }
         hearing = Task {
             let clock = ContinuousClock()
             let start = clock.now
@@ -276,7 +293,10 @@ final class Assistant {
 
     private func macCame(_ isThere: Bool) {
         isMacThere = isThere
-        if isThere { link.send(.settings(WireSettings(trust.current(at: .now)))) }
+        if isThere {
+            link.send(.settings(WireSettings(trust.current(at: .now))))
+            if let address = PrivateNetwork.address { link.send(.place(address)) }
+        }
         guard let errand, phase == .working || phase == .asking else { return }
         waiting?.cancel()
         // told again if the connection broke; the Mac knows whether it has done it
@@ -303,6 +323,7 @@ final class Assistant {
         case .known:
             if phase == .listening, text == heard { patience = Self.shortPause }
         case .plans: plans = message.plans ?? []
+        case .notices: notices = message.notices ?? []
         case .working:
             guard phase == .working else { return }
             steps += 1
@@ -372,6 +393,7 @@ final class Assistant {
 
     private func remember(_ request: String, _ result: String, _ hasWorked: Bool) {
         past = Array(([Turn(id: UUID(), request: request, result: result, hasWorked: hasWorked, date: .now)] + past).prefix(50))
+        guard !isPastUnread else { return }
         let turns = past
         saving = Task { [saving] in
             // one after another, and never while somebody waits for an answer
@@ -386,7 +408,7 @@ final class Assistant {
         do {
             // iOS does not make this folder by itself
             try FileManager.default.createDirectory(at: .applicationSupportDirectory, withIntermediateDirectories: true)
-            try JSONEncoder().encode(turns).write(to: file, options: [.atomic, .completeFileProtectionUnlessOpen])
+            try JSONEncoder().encode(turns).write(to: file, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
             return nil
         } catch {
             return "\(error)"

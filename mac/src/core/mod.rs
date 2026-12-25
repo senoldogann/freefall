@@ -1,5 +1,6 @@
 //! Everything that needs no phone and no network: what a screen says, what an answer means, what is allowed.
 
+pub mod account;
 pub mod action;
 pub mod catalog;
 pub mod conceal;

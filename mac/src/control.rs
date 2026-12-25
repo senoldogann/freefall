@@ -18,6 +18,9 @@ pub fn listen() -> std::io::Result<mpsc::UnboundedReceiver<String>> {
     if std::os::unix::net::UnixStream::connect(&path).is_ok() {
         return Err(std::io::Error::new(std::io::ErrorKind::AddrInUse, "another Freefall service is running"));
     }
+    if let Some(folder) = path.parent() {
+        std::fs::create_dir_all(folder)?;
+    }
     // left over from a service that was killed
     let _ = std::fs::remove_file(&path);
     let listener = UnixListener::bind(&path)?;

@@ -13,6 +13,7 @@ use serde_json::json;
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader, Lines};
 use tokio::process::{Child, ChildStderr, ChildStdin, ChildStdout, Command};
 
+use crate::core::account::{Allowance, SignIn};
 
 #[derive(Debug, thiserror::Error)]
 pub enum BrainError {
@@ -24,6 +25,8 @@ pub enum BrainError {
     Silent,
     #[error("claude reported an error: {0}")]
     Refused(String),
+    #[error("claude would have to be paid for ({0}), so it is not used")]
+    Costs(String),
 }
 
 /// A model that thinks still sends signs of life; without any for this long it will not answer any more.
@@ -40,6 +43,10 @@ struct Event {
     result: String,
     #[serde(default)]
     is_error: bool,
+    /// Where the bill goes: "none" is the owner's plan.
+    #[serde(rename = "apiKeySource")]
+    key: Option<String>,
+    rate_limit_info: Option<Allowance>,
 }
 
 #[derive(Deserialize, Default)]
@@ -66,6 +73,8 @@ pub struct Brain {
     pending: String,
     is_answering: bool,
     is_interrupted: bool,
+    /// How much of the owner's plan was used when it last answered.
+    pub allowance: Allowance,
 }
 
 impl Brain {
@@ -73,16 +82,12 @@ impl Brain {
     pub fn start(model: &str, instructions: &str) -> Result<Self, BrainError> {
         let folder = PathBuf::from(std::env::var("HOME").unwrap_or_default()).join("Library/Caches/freefall/brain");
         std::fs::create_dir_all(&folder).map_err(BrainError::Start)?;
-        let keep = ["HOME", "PATH", "USER", "LOGNAME", "SHELL", "LANG", "TMPDIR"];
-        let mut process = Command::new("claude")
+        let mut process = claude()
             .args(["-p", "--verbose", "--input-format", "stream-json", "--output-format", "stream-json", "--include-partial-messages"])
             .args(["--model", model, "--effort", "low", "--system-prompt", instructions])
             // The owner's settings stay loaded, and with them their hooks.
             .args(["--tools", "", "--strict-mcp-config", "--no-session-persistence"])
             .current_dir(folder)
-            // An API key in the shell would silently move the bill away from the subscription.
-            .env_clear()
-            .envs(keep.iter().filter_map(|name| Some((name, std::env::var(name).ok()?))))
             .env("CLAUDE_CODE_DISABLE_CLAUDE_MDS", "1")
             .env("CLAUDE_CODE_DISABLE_AUTO_MEMORY", "1")
             .env("ENABLE_CLAUDEAI_MCP_SERVERS", "false")
@@ -100,7 +105,7 @@ impl Brain {
         let output = BufReader::with_capacity(1 << 16, output).lines();
         let complaints = Arc::new(Mutex::new(String::new()));
         tokio::spawn(listen(errors, complaints.clone()));
-        Ok(Self { _process: process, input, output, complaints, pending: String::new(), is_answering: false, is_interrupted: false })
+        Ok(Self { _process: process, input, output, complaints, pending: String::new(), is_answering: false, is_interrupted: false, allowance: Allowance::default() })
     }
 
     /// Sends a message, with a JPEG if there is one. The answer comes line by line from `next_line`.
@@ -152,6 +157,15 @@ impl Brain {
                 return Err(BrainError::Stopped(self.complaints.lock().unwrap_or_else(PoisonError::into_inner).clone()));
             };
             let Ok(event) = serde_json::from_str::<Event>(&raw) else { continue };
+            if let Some(key) = event.key.filter(|key| key != "none") {
+                return Err(BrainError::Costs(key));
+            }
+            if let Some(allowance) = event.rate_limit_info {
+                self.allowance = allowance;
+                if self.allowance.is_using_overage {
+                    return Err(BrainError::Costs("beyond the plan".into()));
+                }
+            }
             match event.kind.as_str() {
                 "stream_event" if event.event.delta.kind == "text_delta" => self.pending += &event.event.delta.text,
                 "result" if std::mem::take(&mut self.is_interrupted) => self.is_answering = false,
@@ -161,6 +175,22 @@ impl Brain {
             }
         }
     }
+}
+
+/// An API key in the shell would silently move the bill away from the subscription, so little of the shell gets through.
+fn claude() -> Command {
+    let keep = ["HOME", "PATH", "USER", "LOGNAME", "SHELL", "LANG", "TMPDIR"];
+    let mut claude = Command::new("claude");
+    claude.env_clear().envs(keep.iter().filter_map(|name| Some((name, std::env::var(name).ok()?))));
+    claude
+}
+
+/// Asks Claude Code how it is signed in.
+pub async fn sign_in() -> Result<SignIn, BrainError> {
+    // it says so with an exit code of 1 when nobody is signed in, and still tells
+    let output = claude().args(["auth", "status", "--json"]).stdin(Stdio::null()).kill_on_drop(true).output();
+    let output = tokio::time::timeout(SILENCE, output).await.map_err(|_| BrainError::Silent)?.map_err(BrainError::Start)?;
+    serde_json::from_slice(&output.stdout).map_err(|error| BrainError::Stopped(format!("claude auth status said something else: {error}")))
 }
 
 /// Reads the error channel all the time: once it is full the process would stop and wait for a reader.

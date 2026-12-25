@@ -8,6 +8,7 @@ use std::time::Duration;
 use idevice::core_device::hid::{KeyboardUsage, MainKeyboardService, UniversalHidServiceClient};
 use idevice::core_device::{AppServiceClient, CoreDeviceServiceClient, ImageFormat, ScreenCaptureServiceClient};
 use idevice::installation_proxy::InstallationProxyClient;
+use idevice::lockdown::LockdownClient;
 use idevice::rsd::RsdHandshake;
 use idevice::notification_proxy::NotificationProxyClient;
 use idevice::tcp::handle::AdapterHandle;
@@ -21,7 +22,8 @@ use crate::ax::{self, Act, AxError, Element, ObjectRef};
 use crate::clipboard::{self, Clipboard, Contents};
 use crate::core::catalog::App;
 use crate::core::conceal;
-use crate::way::{self, Door, Pulse, Route, Way, WayError};
+use crate::remote::Control;
+use crate::way::{Kind, Pulse, Route, Way, WayError};
 
 pub type Stream = Box<dyn ReadWrite>;
 
@@ -214,8 +216,9 @@ impl Drop for News {
 }
 
 pub struct Phone {
-    door: Door,
+    kind: Kind,
     pulse: Option<Pulse>,
+    _control: Option<Control>,
     tunnel: AdapterHandle,
     services: RsdHandshake,
     eyes: Session,
@@ -233,20 +236,16 @@ pub struct Phone {
 
 impl Phone {
     pub async fn connect(way: &mut Way) -> Result<Self, PhoneError> {
-        let Route { tunnel: proxy, door, pulse } = way.open().await?;
-        let directory = proxy.tunnel_info().server_rsd_port;
-        let mut tunnel = proxy.create_software_tunnel().map_err(from("tunnel"))?.to_async_handle();
-        let stream = tunnel.connect(directory).await.map_err(|error| from("service list")(error.into()))?;
-        let mut services = RsdHandshake::new(stream).await.map_err(from("service list"))?;
+        let Route { mut tunnel, mut services, kind, pulse, control } = way.open().await?;
         let eyes = open_eyes(&mut tunnel, &mut services).await?;
         let fingers = UniversalHidServiceClient::connect_rsd(&mut tunnel, &mut services).await.map_err(from("touch service"))?;
         let apps = open_service(&mut tunnel, &services, "com.apple.coredevice.appservice").await?;
         let tools = Some(tokio::spawn(open_tools(tunnel.clone(), services.clone())));
-        Ok(Self { door, pulse, tunnel, services, eyes, fingers, apps, tools, keyboard: None, lock: None, secrets: Mutex::default() })
+        Ok(Self { kind, pulse, _control: control, tunnel, services, eyes, fingers, apps, tools, keyboard: None, lock: None, secrets: Mutex::default() })
     }
 
-    pub fn is_on_cable(&self) -> bool {
-        self.pulse.is_none()
+    pub fn way(&self) -> Kind {
+        self.kind
     }
 
     /// Whether the phone still answers. On a cable every service says so itself.
@@ -393,7 +392,8 @@ impl Phone {
 
     /// Whether iOS wants the passcode before it lets anyone in.
     pub async fn ask_whether_locked(&mut self) -> Result<bool, PhoneError> {
-        let state = way::settings(&self.door).await?.get_value(Some("PasswordProtected"), None).await.map_err(from("lock state"))?;
+        let mut settings = LockdownClient::connect_rsd(&mut self.tunnel, &mut self.services).await.map_err(from("lock state"))?;
+        let state = settings.get_value(Some("PasswordProtected"), None).await.map_err(from("lock state"))?;
         let is_locked = state.as_boolean().unwrap_or(true);
         self.lock = Some(is_locked);
         Ok(is_locked)
@@ -514,7 +514,11 @@ const READER: &str = "/AccessibilityAudit.framework/Support/axauditd";
 const KILL: u32 = 9;
 
 async fn open_eyes(tunnel: &mut AdapterHandle, services: &mut RsdHandshake) -> Result<Session, PhoneError> {
-    match greet_eyes(tunnel, services).await {
+    // it also keeps silent while the app in front is busy, as one that is just starting; ending it then only makes things
+    // worse (github.com/Derrors/iphone-control/issues/416)
+    let first = greet_eyes(tunnel, services).await;
+    let second = if let Err(PhoneError::Ax(AxError::Stuck)) = first { greet_eyes(tunnel, services).await } else { first };
+    match second {
         Err(PhoneError::Ax(AxError::Stuck)) => {
             let mut service = AppServiceClient::connect_rsd(tunnel, services).await.map_err(from("app service"))?;
             let running = service.list_processes().await.map_err(from("app service"))?;

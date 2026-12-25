@@ -23,6 +23,16 @@ what has been proved. It is loaded into every session through `CLAUDE.md`.
 - [x] F4 Nothing irreversible without consent: rule plus second isolated Claude. Proof 2026-12-24: 33 of 33 cases right.
 - [x] F5 Schedules, also on a locked phone. Proof 2026-12-24: woke, unlocked, did it, spoke, locked again.
 - [x] F6 Double Back Tap starts listening behind any app. Proof 2026-12-24: confirmed by the owner.
+- [~] F7 Work away from home. Lockdown refuses whoever comes through a VPN, RemotePairing does not: the Mac was introduced to
+      the phone once (`freefall install`, nothing to see on the phone) and comes through the owner's Tailscale network, at home,
+      too, so that the tunnel is open when he leaves. Proof 2026-12-25: connected in 0.7 s, the regression set 4 of 4 right in
+      0.16 to 1.34 s, not slower than in the home network. Open: he leaves home (Wi-Fi to mobile data) and it goes on; iOS
+      opens this door only while the phone is on some Wi-Fi.
+
+- [ ] F8 iOS 27.3.1. The phone runs 27.2 beta 4 (24B5110a), which expires on 2027-01-19 and lacks 137 and more security fixes.
+      The owner updates it before 12 January, with beta updates off and a backup made; every proof above is from the beta. Then
+      the regression set, F2, F5, F6, F7, V2 and B5 again, and the build written next to them. If Xcode's developer image is
+      gone afterwards, the service has Xcode bring it back by itself. Proof: all of it on the new build.
 
 ## 2 Speed
 
@@ -79,6 +89,8 @@ what has been proved. It is loaded into every session through `CLAUDE.md`.
 - [~] L4 Font family and size can be chosen. Needs L1. Proof: Turkish letters complete in every family, all sizes readable.
       Built 2026-12-25: four families of iOS and seven bundled ones, letters complete by test. Open: all of it on the phone.
 - [ ] L5 A Dynamic Island that looks expensive, following the theme. Needs L1. Proof: pictures of every state on the phone.
+      That iOS lets it change while the app works behind others was read in the phone's own log on 2026-12-25: 19 of 19 changes
+      allowed, for spoken and typed requests.
 - [ ] L6 Fresh eyes on all of it, two rounds at most. Needs L2 to L5.
 
 ## 5 Voice
@@ -101,14 +113,20 @@ what has been proved. It is loaded into every session through `CLAUDE.md`.
 - [x] B1 Settings live in the app and reach the Mac at once. Proof 2026-12-25: the mode changed on the phone was in the service's
       log within a second, and back.
 - [ ] B2 Provider: Claude subscription (default), others behind the same interface. Needs B1. Proof: same ten tasks each.
-- [ ] B4 Says in time that the sign-in on the Mac is about to end (this one ends on 2027-01-01) or that a limit is reached,
-      and until when. Proof: shown for a sign-in with a week left.
+- [x] B4 Says in time that the sign-in on the Mac is about to end (this one ends on 2027-01-03) or that a limit is reached,
+      and until when; if Claude were to be paid for beyond the plan, nothing is asked any more. Proof 2026-12-25: shown on the
+      phone for an invented sign-in with five days left; limits by unit tests with what Claude Code 2.1.358 sends.
 - [~] B3 Permission: always ask, smart, full. Needs B1. Proof 2026-12-25: 55 of 55 cases judged as expected, no step without a
       question where a person would ask, in no mode; the owner is asked in 20, 10 and 2 of them. The page "Ne kadar sorayım?"
       and the reminder on the first page are there. Open: the owner's face for full trust, and one real message in each mode.
+- [~] B6 A locked phone obeys only its owner. Whoever holds it can press a button and speak, and the Mac knows the passcode: so a
+      spoken request does not open it, unless the owner allows that with his face; locked, there are only alarms, timers,
+      reminders, the time and the weather. What he planned himself still opens it. Open, with the locked phone in hand: "WhatsApp'ı
+      aç" is refused, "beş dakikalık sayaç kur" works.
 - [x] B5 Passwords, card numbers, IBANs and one-time codes are hidden before a screen goes to the model; codes stay readable
       only if the owner asks for one. Proof 2026-12-25: an invented page in Safari on the phone with a password field, a
-      password shown in clear, a card, an IBAN in three pieces and a code; the reading that Claude gets had none of them.
+      password shown in clear, a card, an IBAN in three pieces and a code; the reading that Claude gets had none of them. The
+      app Parolalar is closed to the agent altogether, and the button "Sürdür" of the sign-in sheets asks first (unit tests).
 
 ## 7 Memory
 

@@ -20,12 +20,14 @@ enum ToMac: Encodable {
     case settings(WireSettings)
     case stop
     case unplan(Int)
+    /// This phone's address in a private network.
+    case place(String)
     /// Something for whoever looks after Freefall, never what the owner said.
     case note(String)
     case ping
 
     private enum Key: String, CodingKey {
-        case type, text, nonce, proof, id, settings
+        case type, text, nonce, proof, id, settings, address
         case isPaired = "is_paired"
         case isGiven = "is_given"
         case isDone = "is_done"
@@ -59,6 +61,9 @@ enum ToMac: Encodable {
         case let .unplan(id):
             try fields.encode("unplan", forKey: .type)
             try fields.encode(id, forKey: .id)
+        case let .place(address):
+            try fields.encode("place", forKey: .type)
+            try fields.encode(address, forKey: .address)
         case .ping: try fields.encode("ping", forKey: .type)
         case let .task(errand):
             try fields.encode(errand.id.uuidString, forKey: .id)
@@ -83,7 +88,7 @@ struct Plan: Decodable, Identifiable, Equatable {
 }
 
 struct FromMac: Decodable {
-    enum Kind: String, Decodable { case hello, ready, pong, known, working, ask, order, done, answer, failed, report, plans }
+    enum Kind: String, Decodable { case hello, ready, pong, known, working, ask, order, done, answer, failed, report, plans, notices }
     let type: Kind
     let text: String?
     /// The errand this is about.
@@ -94,6 +99,7 @@ struct FromMac: Decodable {
     let request: String?
     let hasWorked: Bool?
     let plans: [Plan]?
+    let notices: [String]?
     let question: String?
     let place: String?
     let content: String?
@@ -108,7 +114,7 @@ struct FromMac: Decodable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case type, text, task, nonce, proof, request, plans, question, place, content, yes, id, order
+        case type, text, task, nonce, proof, request, plans, notices, question, place, content, yes, id, order
         case hasWorked = "has_worked"
     }
 }

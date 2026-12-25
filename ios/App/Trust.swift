@@ -11,13 +11,18 @@ struct Trust: Codable, Equatable {
     var mode: Mode
     /// When full trust ends by itself. Nil: when the owner ends it.
     var until: Date?
+    /// Whether a request said to the locked phone may open it. Nil, as before there was a choice, is no.
+    var opensWhenAsked: Bool?
 
-    static let usual = Trust(mode: .smart, until: nil)
+    static let usual = Trust(mode: .smart, until: nil, opensWhenAsked: false)
+
+    /// The same with another mode.
+    func with(_ mode: Mode, until end: Date?) -> Trust { Trust(mode: mode, until: end, opensWhenAsked: opensWhenAsked) }
 
     /// What counts right now: full trust that has run out is the usual one again.
     func current(at date: Date) -> Trust {
         guard mode == .full, let until, until <= date else { return self }
-        return .usual
+        return with(.smart, until: nil)
     }
 
     // MARK: keeping it
@@ -39,9 +44,16 @@ struct Trust: Codable, Equatable {
 struct WireSettings: Encodable {
     let mode: Trust.Mode
     let until: String?
+    let opensWhenAsked: Bool
+
+    private enum CodingKeys: String, CodingKey {
+        case mode, until
+        case opensWhenAsked = "opens_when_asked"
+    }
 
     init(_ trust: Trust) {
         mode = trust.mode
+        opensWhenAsked = trust.opensWhenAsked ?? false
         until = trust.until?.formatted(.verbatim("\(year: .padded(4))-\(month: .twoDigits)-\(day: .twoDigits)T\(hour: .twoDigits(clock: .twentyFourHour, hourCycle: .zeroBased)):\(minute: .twoDigits):\(second: .twoDigits)", timeZone: .current, calendar: Calendar(identifier: .gregorian)))
     }
 }

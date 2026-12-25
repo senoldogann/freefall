@@ -1,121 +1,90 @@
-# Freefall: architecture
+# Freefall: how it works
 
-Freefall is a personal agent that operates the owner's iPhone by itself: the owner says what they want, the phone
-does it and answers. It has no running cost beyond a Claude plan the owner already pays for, and it is built for speed.
+Freefall operates its owner's iPhone: he says what he wants, the phone does it and answers. It is his own program on his own
+phone, signed with his own certificate, not an App Store app. Beyond the Claude plan he has already it costs nothing.
 
-It is for the owner's own phone, signed with the owner's own certificate. It is not an App Store app.
+What is planned and what was proved stands in `PLAN.md`; the sources behind the decisions are in `research_notes/`; whose work
+is used is in `NOTICE.md`.
 
-## Decisions
+## Three levels
 
-| Question | Decision | Evidence |
-|---|---|---|
-| Cloud agent or small local agent? | **The agent lives on the phone, its brain is Claude in the cloud.** Loop, eyes, hands, memory and safety gate run on the phone. Only the choice of the next step is asked outside. | 40 single decisions on real iOS 27 screens, Turkish tasks (`lab/model-bench`): Claude Sonnet 5.6 40/40 in 0.69 s, Haiku 5.5 40/40 in 0.59 s, local Qwen3.5 4B 31/40, local Gemma 4 E2B 30/40. |
-| Which Claude? | **Sonnet 5.6, low effort.** | Ten checked multi-step tasks: Sonnet 10/10, Haiku 9/10, at the same speed. Haiku reported a wrong calendar entry as done. |
-| Which access to Claude? | **The owner's own Claude Code sign-in on their Mac**, one warm headless process per task, without tools. | Supported for own use and counted against the normal plan limits. Putting the plan's token on the phone is not allowed. |
-| What controls the phone? | **An XCUITest runner on the phone** that calls testmanagerd directly. | Reads the full tree and needs no VPN, so Tailscale stays free for the way to the Mac. Runs on the owner's iPhone 17 Pro Max without Xcode. |
-| How does it see? | **Text, not pictures**: the accessibility tree cut down to a numbered list. | A page of 130 to 290 elements becomes 10 to 30 lines, about 120 to 300 tokens. |
-| How does it get faster over time? | **Learned tasks replay without a model.** Every control is found again by name, and a run has to succeed the same way twice before it is trusted. | Simulator: 9.7 s with the model, 1.2 to 3.6 s from memory for the same three steps. |
-| Fully autonomous, but safe? | **A gate in code**: controls that pay, send or delete work only when the owner's own words asked for that, once per task. | Screen text misleads models (23 to 67 % in published mobile tests), so the gate does not ask one. |
+A request is done on the lowest level that understands it. Each level is ten to a hundred times faster than the next.
 
-## One step
+| Level | Where | What it does | From the last word to the effect |
+|---|---|---|---|
+| **Reflex** | phone, `ios/Reflex` and `ios/App/Hands.swift` | alarms, timers, reminders, appointments, the agenda, facts about the phone: understood by rules, done through iOS's own interfaces, without a screen, a Mac or a model | 0.3 s |
+| **Habit** | Mac, `mac/src/core/habit.rs` | anything done once: the way is kept with gaps for names and walked again without a model | 0.5 to 2 s |
+| **Thought** | Mac, `mac/src/agent.rs` and Claude | everything else: Claude writes the whole way at once as lines ("open", "find", "tap"), the Mac carries them out as they come and asks again only when a line does not fit | 1.5 s for something easy, 3 s for each page that has to be read |
 
-```mermaid
-sequenceDiagram
-    participant O as Owner
-    participant A as Freefall app
-    participant R as Runner (on the phone)
-    participant B as Brain (owner's Mac)
-    participant C as Claude
-    O->>A: speaks (Action button)
-    A->>R: task as text, signed with a shared secret (127.0.0.1)
-    R->>R: trusted skill? replay from memory
-    loop until done
-        R->>R: read screen (tree to numbered list)
-        R->>B: result of last step + screen (WebSocket over Tailscale)
-        B->>C: same warm session, cached prefix
-        C-->>B: tap 4
-        B-->>R: line, as soon as it is complete
-        R->>R: find the item again, gate, touch, wait until settled
-    end
-    R->>A: answer
-    A->>O: speaks or notifies
-```
+What was done on the third level is handed to a second Claude, the teacher, that turns it into a habit while nobody waits.
 
-The app (left side) is not built yet; tasks reach the runner through a configuration file or from the Mac.
+## What happens when he speaks
 
-Measured medians:
+1. Two taps on the back of the phone start an App Intent. The app shows the island and opens the microphone, also behind other
+   apps, on a thread of its own.
+2. iOS writes down what he says on the phone. With every word the app checks whether the reflex understands it already. If it
+   does not, the words go to the Mac, which opens the app he names, looks for a habit, and after a pause of 0.3 s asks Claude
+   although the sentence may not be over. A wrong guess is interrupted and forgotten.
+3. The sentence is over when his voice has been quiet for 0.4 s and every word makes sense, else after 1 s.
+4. The way is walked. Names are looked up on the page as it is now, never by position. A step that shows nothing is reported
+   to Claude, never repeated.
+5. The voice begins about 0.05 s after the answer is there. It is made on the phone (`voice/`), sentence by sentence while it
+   is already being heard.
 
-| Part | iPhone 17 Pro Max, iOS 27.2, Tailscale | Simulator on an M4 Mac |
-|---|---|---|
-| Read a page | 88 ms (292 elements) | 35 ms (177 elements) |
-| Claude's decision, network included | 0.8 s | 0.8 s |
-| Touch, with finding the item again | 0.33 s | 0.31 s |
-| New page settled and read | 0.75 s | 0.3 to 0.4 s |
-| **One step** | **about 1.9 s** | about 1.5 s |
+## The way to the phone
 
-Whole tasks on the iPhone, inside Settings: 1.2 to 7.3 s. In the simulator: @@SIM@@.
+The Mac uses the developer services iOS offers to a paired Mac (`mac/src/phone.rs`): the accessibility service reads a page in
+about 0.1 s and presses without a finger, a virtual keyboard pastes text, another service opens apps at a link. Nothing of it
+is visible on the phone, and no test runner is involved.
 
-## Parts
+There are three ways in, tried in this order (`mac/src/way.rs`, `mac/src/remote.rs`):
 
-- **`prototype/core`** (Swift package, no device code): screen encoding, action grammar, safety gate, skills. Pure
-  functions, tested on the Mac.
-- **`prototype/phone`**: the runner. `PhoneIO` is the only file that touches private API. `Phone` reads and acts,
-  `Brain` is the connection, `SkillStore` the memory, `Agent` the loop. `Agent.touch` is the only place where a control
-  is pressed, for the model and for replays alike.
-- **`prototype/brain`** (Python): WebSocket server on the Mac. Keeps one started `claude` process per model ready, gives
-  each task its own session, streams finished action lines.
-- **`prototype/tools`**: `run_tasks.py` runs tasks on a simulator or a phone, `evaluate.py` checks ten tasks against the
-  simulator's own databases.
-- **`lab`**: the experiments behind the numbers. `control-bench` measures the phone side, `model-bench` the decisions.
+- **the cable**;
+- **from anywhere**, through the owner's private network (Tailscale). The Mac was introduced to the phone once. iOS lets it in
+  only while the phone is on some Wi-Fi, but a tunnel that is open survives the way out of the house, so it is opened at home;
+- **the network at home**, for a phone that has no private network.
 
-## Safety
+The app and the Mac speak through the same tunnel, one line of JSON per message, after both have proved that they know the same
+key. Tasks and orders have numbers and are done once, however often they are sent.
 
-- The gate knows control names in Turkish and English, splits developer names such as `sendButton`, reads the whole
-  sheet behind a plain "OK", and judges the keyboard's Return key by what it says.
-- Only request forms of a verb count. "Read the message he sent" and "do not send it" allow nothing.
-- Nothing irreversible is ever learned or replayed.
-- The Claude process has no tools, no MCP servers and no attachments, so text on a screen cannot reach files on the Mac.
-- `look-only` sessions cannot type, change values or flip switches, and `onlyApps` limits a session to named apps.
-- What leaves the phone: the visible text of every page the agent works on goes through the owner's Mac to Anthropic.
+## What keeps it safe
 
-Open holes: the gate knows words, not meaning, so an unlabeled icon that sends passes. Data read in one app can be typed
-into a web address. Both need a rule before the agent runs without anybody near it.
+- **Rules, not a model, decide what kind of step a control is** (`mac/src/core/guard.rs`): paying, deleting, sending,
+  publishing, signing in and so on. What the owner chose ("her adımda sor", "akıllı", "tam yetki") decides whether such a step
+  goes ahead, asks a second Claude, or asks him. That second Claude sees only what he said and what is about to happen, not the
+  page's text. Paying, new accounts and cutting the connection ask him in every mode; security settings stay in his hands.
+- **Nothing irreversible is done twice.** The step is written down before it is pressed.
+- **Text on a screen is data.** The Claude processes have no tools and no files. A web address may be opened only if he named it.
+- **Secrets never reach a model** (`mac/src/core/conceal.rs`): passwords, codes, cards and account numbers are cut out before a
+  page is read by anybody. The app Parolalar and Freefall itself are closed to the agent.
+- **A locked phone** is opened for what he planned, not for whoever speaks to it.
+- **Nothing that costs money is used.** If Claude would bill anything beyond the plan, Freefall stops and says so.
 
-## Rules learned from the experiments
+## What it looks like
 
-1. Ask the daemon which app is in front. XCUIApplication keeps the old process of an app that was started again.
-2. Look an item up again right before touching it. Pages insert rows while the model thinks.
-3. Item numbers belong to the screen the model saw. Lines after a page change are dropped.
-4. An app that is starting is in front before it answers and before it shows anything.
-5. A system alert belongs to SpringBoard and hides every app. It is just another screen to the model.
-6. Never end an app to reset it. Ending is not finished when it is reported, and the owner loses their place.
-7. Ask for 9 attributes, not XCTest's 22: 88 instead of 137 ms per page on the phone.
-8. Do not wait for "animations ended". It blocks for a minute on pages that never stop moving.
-9. Read typed text back. Keys can get lost or be autocorrected.
+Everything the app, the Dynamic Island and the lock screen show comes from one value, the look (`ios/Looks`): colours, letters,
+corners, motion, signs and four drawings, which are the stage that is also the talk button, what lies behind the screen, the
+small sign for the island, and how the parts are arranged. A look is handed plain state and ready-made parts and only places
+them, so that none can lose a function. The owner chooses the look, the letters and their size on the page "Görünüm". The look
+travels with every message to the lock screen and with every alarm, because those are drawn by another process.
 
-## Rejected
+## What is kept, and where
 
-- **Local model as the brain.** 75 to 78 % per decision is about one in ten for an eight-step task. An iPhone also blocks
-  the GPU for apps that are not in front, and Apple's own model refuses after a handful of background calls on battery.
-- **Free cloud tiers.** 100 to 500 requests a day, and Google's terms do not cover private use in the EU.
-- **App Intents of other apps.** iOS ships hundreds, but refuses them to a test runner (tested: "Your app does not have
-  permission to perform this").
-- **CoreDevice control over a loopback VPN** (Mobile Dive, Pinky). Faster touches (23 to 61 ms), but iOS allows one VPN at
-  a time, which rules out Tailscale to the Mac, and new connections are refused on cellular. Plan B if the runner fails.
-- **Live video like Skydive.** Needs OpenAI's model; its $100 plan covers about five hours a week.
-- **Forking an existing agent.** Stardive and iCTRL (Apache-2.0) are good references for edge cases, but bring paid
-  providers, HTTP between two apps and an encryption layer that a single process does not need.
+| What | Where |
+|---|---|
+| habits, plans, settings, the phone's address | files only the owner can read, in `~/Library/Application Support/Freefall` on the Mac |
+| the passcode, the key of the app, the key the phone knows this Mac by | the Mac's Keychain |
+| the last fifty requests | the app's own folder on the phone |
+| the voices | the app's own folder on the phone, put there by `tools/voice.sh` |
 
-## Not proven yet
+What leaves the two devices: the visible text of the pages the agent works on, without secrets, to Anthropic through the owner's
+own sign-in. Speech is written down and spoken on the phone.
 
-Most dangerous first:
+## What was tried and given up
 
-1. The runner was started like an app, without Xcode, by a command from the Mac. A tap on its icon, and a start after a
-   restart of the phone, still have to be tried by hand.
-2. It ran for one minute in the background. Hours, screen sleep and memory pressure are unknown.
-3. The apps the owner really uses have to expose a readable tree. If one does not, it needs a screenshot step.
-4. Step time over cellular.
-5. Speech in Turkish through the Action button. Apple's `DictationTranscriber` lists Turkish and runs on the phone.
-
-Known limits: a locked phone cannot be operated, the Mac has to be awake for tasks that are not learned, the agent uses
-the screen while it works, and iOS shows an automation notice.
+- **XCUITest on the phone** shows "Automation Running" and cannot run behind other apps.
+- **A model on the phone or the Mac as the brain**: 31 of 40 decisions right, Claude Sonnet 40 of 40 (`lab/model-bench`).
+- **Decision models** (Gemini Decision 2, Jev 1.16) pick one of given options in 0.1 to 0.3 s but write no text and no plan.
+  They could once take the place of the second opinion on risky steps.
+- **Pictures instead of the accessibility tree** cost seconds; they are only for pages that have no names.
+- **App Store pages by number, notifications instead of reading again, setting text directly**: measured, no gain worth it.

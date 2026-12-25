@@ -2,6 +2,7 @@
 //! reaches it through the encrypted tunnel iOS opens to a paired computer. Any other app on the phone could knock there
 //! or pretend to be Freefall, so both sides first prove that they know the same key.
 
+use std::net::Ipv4Addr;
 use std::time::Duration;
 
 use hmac::{Hmac, Mac};
@@ -40,6 +41,8 @@ pub enum FromApp {
     Stop,
     /// Forgets a plan.
     Unplan { id: u32 },
+    /// The phone's address in a private network, through which it can be reached from anywhere.
+    Place { address: Ipv4Addr },
     /// How the app itself is doing.
     Note { text: String },
     /// A network can go without a word, so an app that wakes up asks whether this Mac is still there.
@@ -69,6 +72,8 @@ pub enum ToApp {
     Report { request: String, text: String, has_worked: bool },
     /// Everything that is planned, whenever that changes.
     Plans { plans: Vec<PlanLine> },
+    /// What the owner has to know about his Claude, whenever that changes.
+    Notices { notices: Vec<String> },
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -211,8 +216,8 @@ mod tests {
         assert_eq!(read(r#"{"type":"task","id":"a1","text":"saat kaç"}"#), Some(FromApp::Task { id: "a1".into(), text: "saat kaç".into() }));
         assert_eq!(read(r#"{"type":"consent","is_given":true}"#), Some(FromApp::Consent { is_given: true }));
         assert_eq!(read(r#"{"type":"stop"}"#), Some(FromApp::Stop));
-        let settings = Settings { mode: Mode::Full, until: "2026-12-25T10:30:00".parse().ok() };
-        assert_eq!(read(r#"{"type":"settings","settings":{"mode":"full","until":"2026-12-25T10:30:00"}}"#), Some(FromApp::Settings { settings }));
+        let settings = Settings { mode: Mode::Full, until: "2026-12-25T10:30:00".parse().ok(), opens_when_asked: true };
+        assert_eq!(read(r#"{"type":"settings","settings":{"mode":"full","until":"2026-12-25T10:30:00","opens_when_asked":true}}"#), Some(FromApp::Settings { settings }));
         let write = |task: Option<&str>| serde_json::to_string(&Line { message: ToApp::Answer { text: "27.2".into() }, task: task.map(str::to_owned) }).ok();
         assert_eq!(write(Some("a1")).as_deref(), Some(r#"{"type":"answer","text":"27.2","task":"a1"}"#));
         assert_eq!(write(None).as_deref(), Some(r#"{"type":"answer","text":"27.2"}"#));

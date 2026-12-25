@@ -21,8 +21,8 @@ public struct HomeParts {
     /// Takes the place of the words while the owner has to decide. Follows `multilineTextAlignment`.
     public var question: some View { QuestionCard(inquiry: flight.inquiry) }
 
-    /// Chips for what the owner should know right now: that the Mac is missing, that nothing is asked for a while. There may be
-    /// several, at any moment, or none. Follows `multilineTextAlignment`.
+    /// What the owner should know right now: that the Mac is missing, that its sign-in ends, that nothing is asked for a while.
+    /// There may be several, at any moment, or none. Follows `multilineTextAlignment`.
     public var notices: some View { Notices(notices: state.notices, endFullTrust: actions.endFullTrust) }
 
     /// Asks once for what iOS wants to be asked.

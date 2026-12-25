@@ -8,7 +8,8 @@ import SwiftUI
 // usage: swift run LooksShots [look...]
 //
 // Writes into ~/Library/Caches/freefall/looks-work/shots/<look>: every phase in light and dark, at the usual and at the
-// largest text size, `all.png` with all of them, `island.png`, `motion.png` and the page "Görünüm".
+// largest text size, `all.png` with all of them, `first-start.png`, `crowded.png` with everything at once and a long answer,
+// `motion-*.png` with the stage from loud to quiet and step by step, `island.png`, and the page "Görünüm" as `page-*.png`.
 
 private let started = ContinuousClock.now
 private let wanted = CommandLine.arguments.dropFirst()

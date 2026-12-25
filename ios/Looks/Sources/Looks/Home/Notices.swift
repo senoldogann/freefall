@@ -4,11 +4,13 @@ import SwiftUI
 public enum Notice: Hashable, Sendable {
     /// Without the Mac there is only what the phone does by itself.
     case noMac
+    /// Something that will stop everything if nobody sees to it, in the words of the Mac.
+    case warning(String)
     /// Nothing is asked at the moment, and until when, in words. A touch ends it.
     case fullTrust(end: String)
 }
 
-/// A chip for each notice.
+/// A chip for each notice, or a card if it takes whole sentences.
 struct Notices: View {
     let notices: [Notice]
     let endFullTrust: () -> Void
@@ -22,6 +24,8 @@ struct Notices: View {
                 ForEach(notices, id: \.self) { notice in
                     switch notice {
                     case .noMac: chip("Mac'ine bağlı değil", .warning).surface(.card, in: shape)
+                    case let .warning(text):
+                        chip(text, .warning).multilineTextAlignment(.leading).padding(.vertical, 6).frame(maxWidth: .infinity, alignment: .leading).surface(.card, in: shape)
                     case let .fullTrust(end):
                         Button(action: endFullTrust) { chip("Tam yetki · \(end)", .unlock).frame(minHeight: 44).contentShape(.rect) }
                             .buttonStyle(.plain)

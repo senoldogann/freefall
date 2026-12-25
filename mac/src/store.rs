@@ -2,15 +2,17 @@
 
 use std::io::Write;
 use std::os::unix::fs::OpenOptionsExt;
+use std::net::Ipv4Addr;
 use std::path::PathBuf;
 
 use jiff::civil::DateTime;
-use serde::Serialize;
 use serde::de::DeserializeOwned;
+use serde::{Deserialize, Serialize};
 
 use crate::core::habit::{self, Habit};
 use crate::core::schedule::{self, Plan, When};
 use crate::core::settings::Settings;
+use crate::way::Anywhere;
 
 #[derive(Debug, thiserror::Error)]
 pub enum StoreError {
@@ -138,6 +140,33 @@ pub fn shared_key() -> Result<Vec<u8>, StoreError> {
     let key: [u8; 32] = rand::random();
     security_framework::passwords::set_generic_password(SERVICE, "app", &key)?;
     Ok(key.to_vec())
+}
+
+const INTRODUCTION: &str = "dev.freefall.introduction";
+
+/// The key the phone knows this Mac by when it comes from anywhere. Whoever has it can use the phone's developer services.
+pub fn introduction(udid: &str) -> Option<Vec<u8>> {
+    security_framework::passwords::get_generic_password(INTRODUCTION, udid).ok()
+}
+
+pub fn keep_introduction(udid: &str, record: &[u8]) -> Result<(), StoreError> {
+    Ok(security_framework::passwords::set_generic_password(INTRODUCTION, udid, record)?)
+}
+
+/// Where the phone was in a private network when its app last told.
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize)]
+struct Place {
+    address: Option<Ipv4Addr>,
+}
+
+/// Nothing until the Mac was introduced and the app has told the address.
+pub fn anywhere(udid: &str) -> Result<Option<Anywhere>, StoreError> {
+    let place = Shelf::<Place>::load("place.json")?.content;
+    Ok(place.address.and_then(|address| Some(Anywhere { address, record: introduction(udid)? })))
+}
+
+pub fn keep_place(address: Ipv4Addr) -> Result<(), StoreError> {
+    Shelf::<Place>::load("place.json")?.replace(Place { address: Some(address) })
 }
 
 const KEYCHAIN_SERVICE: &str = "dev.freefall.passcode";

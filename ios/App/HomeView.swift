@@ -48,7 +48,10 @@ struct HomeView: View {
 
     private func notices(at date: Date) -> [Notice] {
         var notices: [Notice] = []
-        if !assistant.isMacThere, !assistant.phase.isBusy { notices.append(.noMac) }
+        if !assistant.phase.isBusy {
+            if !assistant.isMacThere { notices.append(.noMac) }
+            notices += assistant.notices.map(Notice.warning)
+        }
         let trust = assistant.trust.current(at: date)
         if trust.mode == .full { notices.append(.fullTrust(end: trust.end)) }
         return notices
@@ -61,7 +64,7 @@ struct HomeView: View {
             answer: assistant.answer,
             ask: assistant.ask,
             allow: { Task { await allow() } },
-            endFullTrust: { assistant.trust = .usual },
+            endFullTrust: { assistant.trust = assistant.trust.with(.smart, until: nil) },
             openSettings: { isShowingSettings = true }
         )
     }

@@ -26,8 +26,11 @@ public enum Samples {
             status: "Üç randevun var: 09.30'da diş hekimi, 13.00'te Elif'le öğle yemeği, 17.45'te veli toplantısı. Akşam yağmur bekleniyor, eve dönerken trafik yoğun olabilir. Yarın sabah için alarmın 07.00'ye kurulu.",
             inquiry: nil
         ),
-        notices: [.noMac, .fullTrust(end: "sen bitirene kadar")], needsPermission: true, past: past
+        notices: [.warning(ending), .fullTrust(end: "sen bitirene kadar")], needsPermission: true, past: past
     )
+
+    /// As the Mac says it (mac/src/core/account.rs).
+    public static let ending = "Mac'indeki Claude oturumunun son günü 1 Ocak. Yenilemek için Mac'te Terminal'i açıp claude auth login yaz."
 
     public static func flight(_ phase: Phase) -> Flight {
         switch phase {
