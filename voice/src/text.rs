@@ -9,6 +9,9 @@ use crate::pieces::Pieces;
 const SHORT: usize = 25;
 /// Ten seconds, the most it learned from.
 const LONGEST: usize = 180;
+/// From here on the first words are said before the rest is made. Whoever waits for less does not notice it, and hears no pause
+/// at a comma.
+const LONG: usize = 120;
 
 /// For Pocket TTS, which learned from single sentences.
 pub fn sentences(text: &str, pieces: &Pieces) -> Vec<String> {
@@ -26,6 +29,9 @@ pub fn sentences(text: &str, pieces: &Pieces) -> Vec<String> {
 /// leaves enough on both sides. Two seconds of sound cover the time in which the rest is begun.
 fn opened(sentence: &str) -> Option<(String, String)> {
     let count = |text: &str| text.trim().chars().count();
+    if count(sentence) < LONG {
+        return None;
+    }
     sentence.char_indices().filter(|(_, letter)| ",;:".contains(*letter)).map(|(at, _)| sentence.split_at(at + 1)).find_map(|(opening, rest)| {
         // "3,5" and "14:00" have no space after their mark
         (rest.starts_with(char::is_whitespace) && count(opening) >= SHORT && count(rest) >= SHORT).then(|| (opening.to_owned(), rest.to_owned()))
@@ -166,11 +172,15 @@ mod tests {
 
     #[test]
     fn the_first_words_of_a_long_sentence_stand_alone() {
-        assert_eq!(sentences("Bugün: on ekip toplantısı, on dört diş doktoru, on sekiz spor salonu.", &pieces()), [
+        let day = "Bugün: on ekip toplantısı, on dört diş doktoru, on beş müşteri görüşmesi, on sekiz spor salonu, on dokuz otuz akşam yemeği annemle.";
+        assert_eq!(sentences(day, &pieces()), [
             "bugün: on ekip toplantısı.",
-            "on dört diş doktoru, on sekiz spor salonu.",
+            "on dört diş doktoru, on beş müşteri görüşmesi, on sekiz spor salonu, on dokuz otuz akşam yemeği annemle.",
         ]);
-        assert_eq!(sentences("Tamam, kurdum.", &pieces()), ["tamam, kurdum."]);
+        // nobody waits long for this, and a pause would only be in the way
+        for short in ["Tamam, kurdum.", "Ali yarın gelemiyorum, özür dilerim, öbür gün uğrarım yazmış."] {
+            assert_eq!(sentences(short, &pieces()).len(), 1, "{short}");
+        }
         assert_eq!(sentences("Dolar bugün tam 41,5 lira oldu ve bu hafta hiç düşmedi.", &pieces()).len(), 1);
         for long in ["süt, yumurta, ekmek, ".repeat(30), "süt yumurta ekmek ".repeat(30)] {
             let cut = sentences(&long, &pieces());
