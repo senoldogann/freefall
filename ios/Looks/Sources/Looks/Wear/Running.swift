@@ -9,6 +9,7 @@ struct Running<Content: View>: View {
     @ViewBuilder let content: (Flight) -> Content
     @Environment(\.accessibilityReduceMotion) private var isStill
     @Environment(\.frozenTime) private var frozenTime
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
         if let frozenTime {
@@ -20,8 +21,9 @@ struct Running<Content: View>: View {
         }
     }
 
-    /// With Reduce Motion nothing goes round, but the voice is still seen.
-    private var isResting: Bool { isStill ? flight.phase != .listening : !flight.phase.isBusy }
+    /// With Reduce Motion nothing goes round, but the voice is still seen. Behind another app nothing is seen at all, and iOS
+    /// draws as fast as it can there: a whole core was busy with it, and after 48 s of that iOS ended the app (2026-12-25).
+    private var isResting: Bool { scenePhase == .background || (isStill ? flight.phase != .listening : !flight.phase.isBusy) }
 
     private func moment(at time: Double) -> Flight {
         flight.with {

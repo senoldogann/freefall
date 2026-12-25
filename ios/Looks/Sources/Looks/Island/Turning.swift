@@ -12,6 +12,7 @@ private struct Turning: ViewModifier {
     @Environment(\.accessibilityReduceMotion) private var isStill
     @Environment(\.isDrawnByIOS) private var isDrawnByIOS
     @Environment(\.frozenTime) private var frozenTime
+    @Environment(\.scenePhase) private var scenePhase
 
     func body(content: Content) -> some View {
         if !isOn || isStill {
@@ -22,7 +23,7 @@ private struct Turning: ViewModifier {
             // the hand of a clock is the only thing that moves there by itself
             if let hand = ClockHand.turning(every: period) { AnyView(content.turned(by: hand)) } else { content }
         } else {
-            TimelineView(.animation(minimumInterval: 1 / 60)) { timeline in
+            TimelineView(.animation(minimumInterval: 1 / 60, paused: scenePhase == .background)) { timeline in
                 content.rotationEffect(angle(at: timeline.date.timeIntervalSinceReferenceDate))
             }
         }
