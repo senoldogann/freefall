@@ -5,7 +5,7 @@
 use jiff::civil::Date;
 use serde::Deserialize;
 
-use crate::brain::{Brain, BrainError, Mind};
+use crate::brain::{Brain, BrainError, Thinker};
 use crate::core::conceal;
 use crate::core::endings;
 use crate::core::fact::{self, Fact, Memory, Name, New, Source};
@@ -106,8 +106,8 @@ pub fn is_forgetting(said: &str) -> bool {
 const LONGEST_RESULT: usize = 200;
 
 /// Asks what a conversation has to say. `known` is what is told about, not all there is.
-pub async fn learn(mind: &Mind, talk: &[Turn], known: &[&Fact], today: Date) -> Result<Lesson, MemoryError> {
-    let answer = Brain::fill_in(&mind.with_claude(MODEL), KEEPER, FORM, &question(talk, known, today)).await?;
+pub async fn learn(thinker: &Thinker, talk: &[Turn], known: &[&Fact], today: Date) -> Result<Lesson, MemoryError> {
+    let answer = Brain::fill_in(&thinker.with_claude(MODEL), KEEPER, FORM, &question(talk, known, today)).await?;
     read(&answer, talk, known, today)
 }
 

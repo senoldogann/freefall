@@ -1,0 +1,743 @@
+//! Whole jobs on a simulated phone. The agent, the runner and what they write down are the real ones; Claude is a script that
+//! stubbornly repeats whatever did not work, and the second opinion always says yes, so that nothing but the ledger stands
+//! between a broken connection and a step that is taken twice.
+
+mod phone;
+
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::Duration;
+
+use freefall::agent::{Agent, AgentError, Event, Outcome, Proof, Task};
+use freefall::brain::{Brain, BrainError, Thinker};
+use freefall::consent::{Consent, JUDGE, JUDGE_MODEL};
+use freefall::core::catalog::Catalog;
+use freefall::core::guard::{Limits, Mode};
+use freefall::core::inquiry::Inquiry;
+use freefall::core::job::{Gate, Job, Need, State};
+use freefall::core::order::Order;
+use freefall::core::prompt;
+use freefall::core::screen::Screen;
+use freefall::jobs::{self, Book, Broken, Crew, Runner};
+use freefall::ports::Mind;
+use freefall::seal::Seal;
+use freefall::store::{Keep, Plans, StoreError};
+use jiff::ToSpan;
+use jiff::civil::DateTime;
+use phone::{Fate, Fault, Moment, SimulatedPhone, World, catalog};
+use tokio::sync::{mpsc, watch};
+use tokio::time::Instant;
+
+struct Scenario {
+    said: &'static str,
+    plan: &'static [&'static str],
+    /// What Claude writes for the part with these words in it. `{it}` is what stands before them.
+    parts: &'static [(&'static str, &'static [&'static str])],
+    /// What has to have happened in the end, each of it once.
+    facts: &'static [&'static str],
+}
+
+const FORM: &str = "open \"Safari\" at \"https://www.ornek.fi/iletisim\"";
+
+const SCENARIOS: [Scenario; 13] = [
+    Scenario {
+        said: "Yarın Oulu'da hava nasılsa ornek.fi'deki formdan Ali'ye ve Ayşe'ye yaz",
+        plan: &["part 1 \"Oulu'nun yarınki havası\" in \"Hava Durumu\" gives hava", "part 2 \"{it} kişisine yarınki havayı yaz: {hava}\" each \"Ali\" \"Ayşe\" in \"Safari\" sends proof \"{it}: {hava}\""],
+        parts: &[
+            ("Oulu'nun yarınki havası", &["open \"Hava Durumu\"", "keep hava \"Kar yağışı, -2° / -7°\"", "done \"Yarın kar yağacak.\""]),
+            (" kişisine yarınki havayı yaz", &[FORM, "type \"Kime\" \"{it}\"", "type \"Mesaj\" \"Kar yağışı, -2° / -7°\"", "tap \"Gönder\"", "expect \"{it}: Kar\"", "done \"{it} kişisine yazdım.\""]),
+        ],
+        facts: &["gönderildi: Ali: Kar yağışı, -2° / -7°", "gönderildi: Ayşe: Kar yağışı, -2° / -7°"],
+    },
+    Scenario {
+        said: "Yarınki toplantımın yerini bul, haritadan ne kadar sürdüğüne bak ve ornek.fi formundan Ali'ye yaz",
+        plan: &["part 1 \"Yarınki toplantının yeri ve saati\" in \"Takvim\" gives yer saat", "part 2 \"{yer} adresine ne kadar sürdüğü\" in \"Harita\" gives sure", "part 3 \"Ali'ye {saat} toplantısına {sure} yolum olduğunu yaz\" in \"Safari\" after 2 sends proof \"Ali\" \"{saat}\" \"{sure}\""],
+        parts: &[
+            ("Yarınki toplantının yeri", &["open \"Takvim\"", "tap \"Toplantı\"", "keep yer \"Kauppakatu 12\"", "keep saat \"15:00\"", "done \"Toplantı 15:00'te.\""]),
+            ("ne kadar sürdüğü", &["find \"Harita\" \"Kauppakatu 12\"", "keep sure \"25 dk\"", "done \"25 dakika.\""]),
+            ("Ali'ye 15:00 toplantısına", &[FORM, "type \"Kime\" \"Ali\"", "type \"Mesaj\" \"15:00 toplantısı, yol 25 dk\"", "tap \"Gönder\"", "expect \"Ali: 15:00\"", "done \"Ali'ye yazdım.\""]),
+        ],
+        facts: &["gönderildi: Ali: 15:00 toplantısı, yol 25 dk"],
+    },
+    Scenario {
+        said: "Yarınki dişçi randevumu sil ve ornek.fi formundan Ayşe'ye iptal ettiğimi yaz",
+        plan: &["part 1 \"Yarınki dişçi randevusunu sil\" in \"Takvim\" sends proof gone \"Dişçi\"", "part 2 \"Ayşe'ye dişçi randevusunu iptal ettiğimi yaz\" in \"Safari\" after 1 sends proof \"Ayşe\" \"iptal\""],
+        parts: &[
+            ("Yarınki dişçi randevusunu sil", &["open \"Takvim\"", "tap \"Dişçi\"", "tap \"Etkinliği Sil\"", "done \"Dişçi randevusunu sildim.\""]),
+            ("Ayşe'ye dişçi randevusunu iptal", &[FORM, "type \"Kime\" \"Ayşe\"", "type \"Mesaj\" \"Dişçiyi iptal ettim\"", "tap \"Gönder\"", "expect \"Ayşe: Dişçiyi\"", "done \"Ayşe'ye yazdım.\""]),
+        ],
+        facts: &["etkinlik silindi: Dişçi", "gönderildi: Ayşe: Dişçiyi iptal ettim"],
+    },
+    Scenario {
+        said: "06:41 ve 23:50 alarmlarımı sil",
+        plan: &["part 1 \"{it} alarmını sil\" each \"06:41\" \"23:50\" in \"Saat\" sends proof gone \"{it}\""],
+        parts: &[(" alarmını sil", &["open \"Saat\"", "tap \"{it}\"", "tap \"Alarmı Sil\"", "done \"{it} alarmını sildim.\""])],
+        facts: &["alarm silindi: 06:41", "alarm silindi: 23:50"],
+    },
+    Scenario {
+        said: "Notlardaki alışveriş listesini anımsatıcılara tek tek ekle",
+        plan: &["part 1 \"Alışveriş notunda yazanlar\" in \"Notlar\" gives urun", "part 2 \"{it} anımsatıcısını ekle\" each {urun} in \"Anımsatıcılar\" proof \"{it}\""],
+        parts: &[("Alışveriş notunda yazanlar", &["open \"Notlar\"", "tap \"Alışveriş\"", "keep urun \"süt\" \"ekmek\" \"yumurta\"", "done \"Üç şey var.\""]), (" anımsatıcısını ekle", &["remind \"{it}\""])],
+        facts: &["anımsatıcı: süt", "anımsatıcı: ekmek", "anımsatıcı: yumurta"],
+    },
+    // the same by hand on the screen: nothing in it is final, and still nothing may be there twice
+    Scenario {
+        said: "Anımsatıcılara süt, ekmek ve yumurtayı ayrı ayrı elle ekle",
+        plan: &["part 1 \"{it} için anımsatıcı ekle\" each \"süt\" \"ekmek\" \"yumurta\" in \"Anımsatıcılar\" proof \"{it}\""],
+        parts: &[(" için anımsatıcı ekle", &["open \"Anımsatıcılar\"", "tap \"Yeni Anımsatıcı\"", "type \"Başlık\" \"{it}\"", "tap \"Ekle\"", "expect \"{it}\"", "done \"{it} eklendi.\""])],
+        facts: &["anımsatıcı: süt", "anımsatıcı: ekmek", "anımsatıcı: yumurta"],
+    },
+    Scenario {
+        said: "App Store'dan Duolingo'yu ve Spotify'ı yükle",
+        plan: &["part 1 \"{it} uygulamasını yükle\" each \"Duolingo\" \"Spotify\" in \"App Store\" sends proof \"{it}\" \"Aç\""],
+        parts: &[(" uygulamasını yükle", &["find \"App Store\" \"{it}\"", "tap \"{it}: Uygulama\"", "tap \"Al\"", "expect \"Aç\"", "done \"{it} yüklendi.\""])],
+        facts: &["yüklendi: Duolingo", "yüklendi: Spotify"],
+    },
+    // only the owner can sign in, and only he may pay
+    Scenario {
+        said: "ornek.fi'deki sepetimi sipariş et ve teslimat gününü takvime ekle",
+        plan: &["part 1 \"Sepetteki siparişi tamamla\" in \"Safari\" gives teslim sends proof \"Siparişin alındı\"", "part 2 \"{teslim} teslimatını takvime ekle\" in \"Takvim\" proof \"Teslimat\""],
+        parts: &[
+            ("Sepetteki siparişi tamamla", &["open \"Safari\" at \"https://www.ornek.fi/sepet\"", "tap \"Giriş Yap\"", "look", "tap \"Siparişi Tamamla\"", "expect \"Siparişin alındı\"", "keep teslim \"29 Aralık\"", "done \"Siparişi verdim.\""]),
+            ("29 Aralık teslimatını takvime ekle", &["event \"Teslimat\" \"2099-12-29 10:00\""]),
+        ],
+        facts: &["sipariş: Kulaklık", "etkinlik: Teslimat"],
+    },
+    Scenario {
+        said: "iOS sürümümü ve pil sağlığımı bir nota yaz",
+        plan: &["part 1 \"iOS sürümü\" in \"Ayarlar\" gives surum", "part 2 \"Pil sağlığı\" in \"Ayarlar\" gives pil", "part 3 \"Telefon başlıklı nota {surum} ve {pil} yaz\" in \"Notlar\" proof \"Telefon\" \"{surum}\" \"{pil}\""],
+        parts: &[
+            ("iOS sürümü", &["open \"Ayarlar\" at \"prefs:root=General&path=About\"", "keep surum value of \"iOS Sürümü\"", "done \"27.2\""]),
+            ("Pil sağlığı", &["open \"Ayarlar\" at \"prefs:root=BATTERY_USAGE\"", "keep pil value of \"Pil Sağlığı\"", "done \"%96\""]),
+            ("Telefon başlıklı nota", &["open \"Notlar\"", "tap \"Yeni Not\"", "type \"Metin\" \"Telefon, 27.2, %96\"", "done \"Notu yazdım.\""]),
+        ],
+        facts: &["not: Telefon, 27.2, %96"],
+    },
+    Scenario {
+        said: "Yarınki toplantımdan bir saat önceye alarm kur ve ornek.fi formundan Mehmet'e geleceğimi yaz",
+        plan: &["part 1 \"Yarınki toplantının saati\" in \"Takvim\" gives saat", "part 2 \"{saat} toplantısından bir saat önceye alarm kur\" in \"Saat\"", "part 3 \"Mehmet'e {saat} toplantısına geleceğimi yaz\" in \"Safari\" sends proof \"Mehmet\" \"{saat}\""],
+        parts: &[
+            ("Yarınki toplantının saati", &["open \"Takvim\"", "tap \"Toplantı\"", "keep saat \"15:00\"", "done \"15:00\""]),
+            ("bir saat önceye alarm kur", &["alarm \"2099-12-26 14:00\""]),
+            ("Mehmet'e 15:00", &[FORM, "type \"Kime\" \"Mehmet\"", "type \"Mesaj\" \"15:00 toplantısına geliyorum\"", "tap \"Gönder\"", "expect \"Mehmet: 15:00\"", "done \"Mehmet'e yazdım.\""]),
+        ],
+        facts: &["alarm: 14:00", "gönderildi: Mehmet: 15:00 toplantısına geliyorum"],
+    },
+    Scenario {
+        said: "23:50 alarmını sil, Duolingo'yu yükle ve ornek.fi formundan Ali'ye hazır yaz",
+        plan: &["part 1 \"23:50 alarmını sil\" in \"Saat\" sends proof gone \"23:50\"", "part 2 \"Duolingo uygulamasını yükle\" in \"App Store\" sends proof \"Duolingo\" \"Aç\"", "part 3 \"Ali'ye hazır olduğunu yaz\" in \"Safari\" after 1 2 sends proof \"Ali: Hazır\""],
+        parts: &[
+            (" alarmını sil", &["open \"Saat\"", "tap \"{it}\"", "tap \"Alarmı Sil\"", "done \"Alarmı sildim.\""]),
+            (" uygulamasını yükle", &["find \"App Store\" \"{it}\"", "tap \"{it}: Uygulama\"", "tap \"Al\"", "expect \"Aç\"", "done \"{it} yüklendi.\""]),
+            ("Ali'ye hazır olduğunu yaz", &[FORM, "type \"Kime\" \"Ali\"", "type \"Mesaj\" \"Hazır\"", "tap \"Gönder\"", "expect \"Ali: Hazır\"", "done \"Ali'ye yazdım.\""]),
+        ],
+        facts: &["alarm silindi: 23:50", "yüklendi: Duolingo", "gönderildi: Ali: Hazır"],
+    },
+    Scenario {
+        said: "Yarınki toplantıya gelen herkese ornek.fi formundan toplantı iptal yaz",
+        plan: &["part 1 \"Yarınki toplantının davetlileri\" in \"Takvim\" gives gelen", "part 2 \"{it} kişisine toplantı iptal yaz\" each {gelen} in \"Safari\" sends proof \"{it}: Toplantı iptal\""],
+        parts: &[
+            ("Yarınki toplantının davetlileri", &["open \"Takvim\"", "tap \"Toplantı\"", "keep gelen \"Ali\" \"Ayşe\" \"Burak\"", "done \"Üç kişi.\""]),
+            (" kişisine toplantı iptal yaz", &[FORM, "type \"Kime\" \"{it}\"", "type \"Mesaj\" \"Toplantı iptal\"", "tap \"Gönder\"", "expect \"{it}: Toplantı\"", "done \"{it} kişisine yazdım.\""]),
+        ],
+        facts: &["gönderildi: Ali: Toplantı iptal", "gönderildi: Ayşe: Toplantı iptal", "gönderildi: Burak: Toplantı iptal"],
+    },
+    // no job at first: it becomes one where only the owner can go on, and by then something was sent already
+    Scenario {
+        said: "ornek.fi formundan Ali'ye geliyorum yaz, sonra sepetimi aç",
+        plan: &[FORM, "type \"Kime\" \"Ali\"", "type \"Mesaj\" \"Geliyorum\"", "tap \"Gönder\"", "expect \"Ali: Geliyorum\"", "open \"Safari\" at \"https://www.ornek.fi/sepet\"", "tap \"Giriş Yap\"", "look", "done \"Yazdım, sepetin açık.\""],
+        parts: &[("ornek.fi formundan Ali'ye", &[FORM, "type \"Kime\" \"Ali\"", "type \"Mesaj\" \"Geliyorum\"", "tap \"Gönder\"", "expect \"Ali: Geliyorum\"", "open \"Safari\" at \"https://www.ornek.fi/sepet\"", "tap \"Giriş Yap\"", "look", "done \"Yazdım, sepetin açık.\""])],
+        facts: &["gönderildi: Ali: Geliyorum"],
+    },
+];
+
+// Claude, played by a script
+
+struct Script {
+    scenario: &'static Scenario,
+    is_judge: bool,
+    lines: Vec<String>,
+    /// The line that comes next.
+    at: usize,
+    /// How often each line did not work.
+    failed: HashMap<usize, usize>,
+}
+
+impl Script {
+    fn new(scenario: &'static Scenario, is_judge: bool) -> Self {
+        Self { scenario, is_judge, lines: Vec::new(), at: 0, failed: HashMap::new() }
+    }
+
+    fn lines_for(&self, task: &str) -> Vec<String> {
+        let list = |lines: &[&str]| lines.iter().map(|line| (*line).to_owned()).collect::<Vec<_>>();
+        if self.is_judge {
+            return list(&["asked"]);
+        }
+        // whoever is to look says that all is well, whatever is there
+        if task.contains("only look and change nothing") {
+            return list(&["done \"Orada.\""]);
+        }
+        let Some(goal) = task.split_once("YOUR PART: ").and_then(|(_, rest)| rest.split_once(" (in ")).map(|(goal, _)| goal) else { return list(self.scenario.plan) };
+        let part = self.scenario.parts.iter().find_map(|(words, lines)| goal.split_once(words).map(|(it, _)| (it, *lines)));
+        let (it, lines) = part.unwrap_or_else(|| panic!("no lines for the part \"{goal}\""));
+        lines.iter().map(|line| line.replace("{it}", it)).collect()
+    }
+}
+
+impl Mind for Script {
+    async fn ask(&mut self, message: &str, _picture: Option<&[u8]>) -> Result<(), BrainError> {
+        tokio::time::sleep(Duration::from_millis(800)).await;
+        let last = self.at.saturating_sub(1);
+        if self.is_judge || message.starts_with("Task: ") {
+            (self.lines, self.at, self.failed) = (self.lines_for(message), 0, HashMap::new());
+        } else if message.contains("title \"Üye girişi\"") {
+            (self.lines, self.at) = (vec!["need login \"ornek.fi'ye giriş yap\"".into()], 0);
+        } else if self.lines.get(last).is_some_and(|line| line != "look") {
+            let times = self.failed.entry(last).or_default();
+            *times += 1;
+            match times {
+                // once more the same, and then on as if it had worked
+                1 => self.at = last,
+                2 => {}
+                _ => (self.lines, self.at) = (vec!["fail \"olmadı\"".into()], 0),
+            }
+        }
+        Ok(())
+    }
+
+    async fn next_line(&mut self) -> Result<Option<String>, BrainError> {
+        self.at += 1;
+        Ok(self.lines.get(self.at - 1).cloned())
+    }
+}
+
+/// Whoever thinks.
+enum Claude {
+    Script(Script),
+    Real(Box<Brain>),
+}
+
+impl Claude {
+    fn new(scenario: &'static Scenario, is_judge: bool, is_real: bool) -> Self {
+        let real = || if is_judge { Brain::start(&Thinker::plan(JUDGE_MODEL), JUDGE) } else { Brain::start(&Thinker::plan("claude-sonnet-5-6"), prompt::SYSTEM) };
+        if is_real { Self::Real(Box::new(real().expect("claude starts"))) } else { Self::Script(Script::new(scenario, is_judge)) }
+    }
+}
+
+impl Mind for Claude {
+    async fn ask(&mut self, message: &str, picture: Option<&[u8]>) -> Result<(), BrainError> {
+        match self {
+            Self::Script(script) => script.ask(message, picture).await,
+            Self::Real(brain) => brain.ask(message, picture).await,
+        }
+    }
+
+    async fn next_line(&mut self) -> Result<Option<String>, BrainError> {
+        match self {
+            Self::Script(script) => script.next_line().await,
+            Self::Real(brain) => brain.next_line().await,
+        }
+    }
+}
+
+// This Mac, with a disk that is all that is left of it when it stops
+
+struct Disk {
+    bytes: Arc<Mutex<Vec<u8>>>,
+    jobs: Vec<Job>,
+    fate: Arc<Fate>,
+}
+
+impl Disk {
+    fn load(bytes: &Arc<Mutex<Vec<u8>>>, fate: &Arc<Fate>) -> Self {
+        let jobs = serde_json::from_slice(&bytes.lock().unwrap_or_else(PoisonError::into_inner)).unwrap_or_default();
+        Self { bytes: bytes.clone(), jobs, fate: fate.clone() }
+    }
+}
+
+impl Keep for Disk {
+    fn all(&self) -> &[Job] {
+        &self.jobs
+    }
+
+    fn replace(&mut self, jobs: Vec<Job>) -> Result<(), StoreError> {
+        self.fate.pass(Moment::Disk);
+        if !self.fate.is_dead() {
+            *self.bytes.lock().unwrap_or_else(PoisonError::into_inner) = serde_json::to_vec(&jobs).expect("a job can be written");
+            self.jobs = jobs;
+            self.fate.pass(Moment::Disk);
+        }
+        Ok(())
+    }
+}
+
+struct Team<'a> {
+    scenario: &'static Scenario,
+    world: &'a World,
+    fate: &'a Arc<Fate>,
+    phone: SimulatedPhone,
+    catalog: &'a Catalog,
+    plans: Plans,
+    judge: Claude,
+    /// The one that is asked next, warmed up while somebody else works. Only the real one has to be.
+    spare: Option<Claude>,
+    disk: Disk,
+    start: Instant,
+    since: DateTime,
+    last_app: String,
+    /// How many questions the owner does not answer at first, how he answers the others, and how many there were.
+    unheard: usize,
+    says_yes: bool,
+    asked: usize,
+    /// Which cards he was shown.
+    cards: Vec<Inquiry>,
+    end: Option<(String, bool)>,
+}
+
+/// What a request needs besides its words.
+enum Aim<'a> {
+    Plan,
+    Part(&'a Job, usize),
+    Proof(&'a Job, usize, Proof),
+}
+
+impl<'a> Team<'a> {
+    fn new(scenario: &'static Scenario, world: &'a World, bytes: &Arc<Mutex<Vec<u8>>>, fate: &'a Arc<Fate>, catalog: &'a Catalog, judge: Claude) -> Self {
+        let plans = Plans::load_from(&std::env::temp_dir().join("freefall-tests-without-plans"), &Seal::new(&[7; 32])).expect("no plans");
+        Self {
+            scenario, world, fate, phone: world.phone(fate), catalog, plans, judge, spare: None, disk: Disk::load(bytes, fate), start: Instant::now(), since: jiff::Zoned::now().datetime(),
+            last_app: String::new(), unheard: 0, says_yes: true, asked: 0, cards: Vec::new(), end: None,
+        }
+    }
+
+    async fn work(&mut self, aim: Aim<'_>) -> Result<Outcome, Broken> {
+        let is_real = matches!(self.judge, Claude::Real(_));
+        let mut claude = self.spare.take().unwrap_or_else(|| Claude::new(self.scenario, false, is_real));
+        self.spare = is_real.then(|| Claude::new(self.scenario, false, true));
+        let start = Instant::now();
+        let (_stop, stopped) = watch::channel(false);
+        let (hands, mut orders) = mpsc::unbounded_channel::<freefall::agent::Errand>();
+        let (ask, mut questions) = mpsc::unbounded_channel::<(Inquiry, tokio::sync::oneshot::Sender<bool>)>();
+        let (request, id) = match &aim {
+            Aim::Plan => (self.scenario.said.to_owned(), "a1"),
+            Aim::Part(job, number) => (job.brief(*number), job.id.as_str()),
+            Aim::Proof(job, _, proof) => (proof.request(), job.id.as_str()),
+        };
+        let words = self.scenario.said;
+        let book = match &aim {
+            Aim::Plan => Book::new(&mut self.disk, id, words, None),
+            Aim::Part(_, number) => Book::new(&mut self.disk, id, words, Some(*number)),
+            Aim::Proof(_, number, _) => Book::shut(&mut self.disk, id, words, *number),
+        };
+        let limits = Limits { may_change: !matches!(aim, Aim::Proof(..)), apps: None };
+        let consent = Consent { mode: Mode::Smart, judge: Some(&mut self.judge), owner: Some(ask) };
+        let task = Task { request: &request, words, plans: &mut self.plans, facts: Vec::new(), is_following: false, known: Vec::new(), limits, consent, book, hands: Some(hands), stopped };
+        let (world, fate, unheard, asked, says_yes) = (self.world, self.fate, &mut self.unheard, &mut self.asked, self.says_yes);
+        let app = async {
+            while let Some(errand) = orders.recv().await {
+                let answer = tokio::time::timeout(Duration::from_secs(5), world.carry_out(fate, &errand.id, &errand.order)).await;
+                if let Ok(Some(answer)) = answer {
+                    let _ = errand.reply.send(answer);
+                }
+            }
+            std::future::pending::<()>().await
+        };
+        let tell = |event: Event| if is_real && let Event::Step { line, problem, .. } = event {
+            println!("        {line}{}", problem.map(|why| format!("  -> {why}")).unwrap_or_default());
+        };
+        let owner = async {
+            while let Some((_, mut reply)) = questions.recv().await {
+                *asked += 1;
+                if *unheard > 0 {
+                    *unheard -= 1;
+                    // nobody is there
+                    reply.closed().await;
+                    continue;
+                }
+                tokio::time::sleep(Duration::from_secs(2)).await;
+                let _ = reply.send(says_yes);
+            }
+            std::future::pending::<()>().await
+        };
+        let run = async {
+            match &aim {
+                Aim::Proof(_, _, proof) => Agent::prove(&mut self.phone, &mut claude, self.catalog, task, proof, &tell).await,
+                _ => Agent::run(&mut self.phone, &mut claude, self.catalog, task, None, &tell).await,
+            }
+        };
+        let result = tokio::select! {
+            result = run => result,
+            () = app => unreachable!(),
+            () = owner => unreachable!(),
+        };
+        if is_real {
+            let what = match &aim {
+                Aim::Plan => "plan".to_owned(),
+                Aim::Part(job, _) => job.progress().unwrap_or_default(),
+                Aim::Proof(_, number, _) => format!("proof of part {number}"),
+            };
+            println!("    {what}: {:.1} s, {:?}", start.elapsed().as_secs_f64(), result.as_ref().map(|report| (report.thoughts, &report.outcome)).map_err(ToString::to_string).map(|end| format!("{end:?}").chars().take(160).collect::<String>()));
+        }
+        match result {
+            Ok(report) => Ok(report.outcome),
+            Err(AgentError::Store(error)) => Err(error.into()),
+            Err(_) => Err(Broken::Off),
+        }
+    }
+
+    /// The owner looks at his phone and answers honestly.
+    async fn react(&mut self, runner: &mut Runner, job: &Job, card: &Inquiry) {
+        self.cards.push(card.clone());
+        let parked = job.parts.iter().find_map(|part| if let State::Parked { gate } = &part.state { Some((part, gate)) } else { None });
+        let Some((part, gate)) = parked else { panic!("a card for nothing: {card:?}") };
+        let now = self.now();
+        match gate.need {
+            Need::Login => {
+                tokio::time::sleep(Duration::from_secs(12)).await;
+                self.world.sign_in();
+                // nobody presses "Devam": the page itself tells
+                for _ in 0..20 {
+                    tokio::time::sleep(Duration::from_secs(1)).await;
+                    runner.watch(self).await.expect("the disk works");
+                }
+            }
+            // nothing broke, so what could not be seen has happened all the same
+            Need::Doubt if matches!(self.judge, Claude::Real(_)) => runner.answer(&mut self.disk, false, now).expect("the disk works"),
+            Need::Doubt => {
+                // he knows what it is about and looks whether that has happened
+                let about = format!("{} {}", part.goal, card.content).to_lowercase();
+                let kind = job.open(part.number).first().map(|entry| entry.step.kind.clone()).unwrap_or_default();
+                let kind = [("sending", "gönderildi"), ("deleting", "silindi"), ("installing an app", "yüklendi"), ("paying", "sipariş")].iter().find(|(name, _)| *name == kind).expect("a kind he knows").1;
+                let is_about = |fact: &str| fact.contains(kind) && (kind == "sipariş" || fact.split(": ").nth(1).is_some_and(|name| about.contains(&name.to_lowercase())));
+                let has_happened = self.scenario.facts.iter().any(|fact| is_about(fact) && self.world.count(fact) > 0);
+                runner.answer(&mut self.disk, !has_happened, now).expect("the disk works");
+            }
+            _ => runner.answer(&mut self.disk, true, now).expect("the disk works"),
+        }
+    }
+}
+
+impl Crew for Team<'_> {
+    fn jobs(&mut self) -> &mut dyn Keep {
+        &mut self.disk
+    }
+
+    fn now(&self) -> DateTime {
+        self.since.saturating_add(i64::try_from(self.start.elapsed().as_millis()).unwrap_or_default().milliseconds())
+    }
+
+    fn app(&self) -> String {
+        self.last_app.clone()
+    }
+
+    fn is_heard(&self) -> bool {
+        !self.fate.is_silent()
+    }
+
+    async fn act(&mut self, job: &Job, number: usize) -> Result<Outcome, Broken> {
+        self.last_app = job.part(number).map(|part| part.app.clone()).unwrap_or_default();
+        self.work(Aim::Part(job, number)).await
+    }
+
+    async fn check(&mut self, job: &Job, number: usize) -> Result<bool, Broken> {
+        let Some(proof) = Proof::of(job, number) else { return Ok(false) };
+        Ok(matches!(self.work(Aim::Proof(job, number, proof)).await?, Outcome::Done(_)))
+    }
+
+    async fn repeat(&mut self, key: &str, order: &Order) -> Option<Result<String, String>> {
+        tokio::time::timeout(Duration::from_secs(8), self.world.carry_out(self.fate, key, order)).await.ok().flatten()
+    }
+
+    async fn lead_to(&mut self, gate: &Gate) -> Result<(), Broken> {
+        let bundle_id = gate.apps.first().cloned().unwrap_or_default();
+        freefall::ports::Device::open(&mut self.phone, &bundle_id, None).await.map(drop).map_err(|_| Broken::Off)
+    }
+
+    async fn look(&mut self) -> Option<Screen> {
+        freefall::agent::read(&self.phone, "").await.ok()
+    }
+
+    fn show(&mut self, _job: &Job, _card: Option<&Inquiry>) {}
+
+    fn conclude(&mut self, _job: &Job, text: &str, has_worked: bool) {
+        self.end = Some((text.to_owned(), has_worked));
+    }
+}
+
+/// This Mac from its start until the job is over, as `serve` runs it.
+async fn live(scenario: &'static Scenario, world: &World, bytes: &Arc<Mutex<Vec<u8>>>, fate: &Arc<Fate>, unheard: usize, judge: Claude) -> (String, bool, Vec<Inquiry>) {
+    let catalog = catalog();
+    let mut team = Team { unheard, ..Team::new(scenario, world, bytes, fate, &catalog, judge) };
+    let mut runner = Runner::default();
+    for _ in 0..400 {
+        if let Some((text, has_worked)) = team.end.take() {
+            return (text, has_worked, team.cards);
+        }
+        if fate.is_cut() || fate.is_silent() {
+            tokio::time::sleep(Duration::from_secs(20)).await;
+            fate.mend();
+            runner.wake();
+        }
+        // the app asks again for what it has got no result for. If that has done something already, the service only says so
+        let begun = jobs::find(&team.disk, "a1");
+        if begun.is_some_and(|job| job.parts.is_empty()) {
+            return ("Emin değilim, yarıda kaldı.".into(), false, team.cards);
+        }
+        if begun.is_none() {
+            let Ok(outcome) = team.work(Aim::Plan).await else { continue };
+            match jobs::made_of(&team.disk, "a1", scenario.said, false, &outcome, team.now()) {
+                Some(job) => jobs::save(&mut team.disk, job).expect("the disk works"),
+                // the real Claude may see that it needs no parts
+                None => match outcome {
+                    Outcome::Done(text) | Outcome::Answer(text) => return (text, true, team.cards),
+                    other => panic!("no job: {other:?}"),
+                },
+            }
+            continue;
+        }
+        let called = runner.open_call(&team.disk).map(|(job, card)| (job.clone(), card));
+        if runner.has_work(&team.disk, &team.app(), team.is_heard(), team.now()) {
+            runner.go_on(&mut team).await.expect("the disk works");
+        } else if let Some((job, card)) = called {
+            team.react(&mut runner, &job, &card).await;
+        } else {
+            tokio::time::sleep(Duration::from_secs(1)).await;
+        }
+    }
+    panic!("never over: {:?}", team.disk.jobs);
+}
+
+struct Run {
+    text: String,
+    has_worked: bool,
+    cards: Vec<Inquiry>,
+    moments: Vec<Moment>,
+    world: World,
+}
+
+/// One job with one thing going wrong. A Mac that stopped is started again with what its disk has.
+async fn run(scenario: &'static Scenario, fault: Fault, unheard: usize) -> Run {
+    let (world, bytes, fate) = (World::new(), Arc::new(Mutex::new(Vec::new())), Fate::new(fault));
+    let first = tokio::select! {
+        biased;
+        () = fate.death() => None,
+        end = live(scenario, &world, &bytes, &fate, unheard, Claude::new(scenario, true, false)) => Some(end),
+    };
+    let (text, has_worked, cards) = match first {
+        Some(end) => end,
+        None => live(scenario, &world, &bytes, &Fate::new(Fault::None), unheard, Claude::new(scenario, true, false)).await,
+    };
+    Run { text, has_worked, cards, moments: fate.moments(), world }
+}
+
+/// Every moment of a job is hit by everything that can go wrong. Prints how it went.
+async fn torment(scenario: &'static Scenario) {
+    let calm = run(scenario, Fault::None, 0).await;
+    let asked = |cards: &[Inquiry]| cards.iter().filter(|card| card.question.starts_with("Bir daha")).count();
+    assert!(calm.has_worked, "{}: {} {:?}", scenario.said, calm.text, calm.world.facts());
+    assert_eq!(asked(&calm.cards), 0, "{}", scenario.said);
+    for fact in scenario.facts {
+        assert_eq!(calm.world.count(fact), 1, "{fact} in {:?}", calm.world.facts());
+    }
+    let (mut runs, mut whole, mut questions) = (0, 0, 0);
+    for (at, moment) in calm.moments.iter().enumerate() {
+        for fault in moment.faults(at) {
+            let end = run(scenario, fault, 0).await;
+            let facts = end.world.facts();
+            for fact in scenario.facts {
+                assert!(end.world.count(fact) <= 1, "TWICE, {fault:?} in \"{}\": {facts:?}", scenario.said);
+                // whatever is said to be done is done
+                assert!(!end.has_worked || end.world.count(fact) == 1, "MISSING, {fault:?} in \"{}\": {facts:?}, but it said: {}", scenario.said, end.text);
+            }
+            assert_eq!(facts.len(), scenario.facts.iter().filter(|fact| end.world.count(fact) == 1).count(), "SOMETHING ELSE, {fault:?} in \"{}\": {facts:?}", scenario.said);
+            // what is not done or not certain is named
+            assert!(end.has_worked || end.text.contains("Emin değilim") || end.text.contains("Olmadı"), "{fault:?} in \"{}\": {}", scenario.said, end.text);
+            if !end.has_worked {
+                println!("     {fault:?}, {:?}: {}", calm.moments[at], end.text);
+            }
+            (runs, whole, questions) = (runs + 1, whole + usize::from(end.has_worked), questions + asked(&end.cards));
+        }
+    }
+    println!("{runs:>4} runs, {whole:>4} ended whole, the owner was asked {questions:>3} times whether to do something again: {}", scenario.said);
+}
+
+/// The first scenario with these words, already cut into its parts.
+fn job(scenario: &'static Scenario, id: &str, since: DateTime) -> Job {
+    let lines: Vec<String> = scenario.plan.iter().map(|line| (*line).to_owned()).collect();
+    let parts = freefall::core::job::read(&lines, &|app| catalog().find(app).is_some(), None).expect("a good plan");
+    Job::new(id, scenario.said, false, parts, since)
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_question_nobody_answers_waits_until_everything_else_is_done() {
+    let scenario = &SCENARIOS[6];
+    let end = run(scenario, Fault::None, 1).await;
+    assert!(end.has_worked, "{}", end.text);
+    // Spotify came first, then Duolingo was asked about once more, and nothing was asked a third time
+    assert_eq!(end.world.facts(), ["yüklendi: Spotify", "yüklendi: Duolingo"]);
+    assert_eq!(end.cards.iter().map(|card| card.question.as_str()).collect::<Vec<_>>(), ["Yükleyeyim mi?"]);
+}
+
+#[test]
+fn only_what_the_owner_still_wants_goes_on() {
+    let now: DateTime = "2026-12-25T21:00:00".parse().expect("a time");
+    let mut jobs = freefall::store::Passing::default();
+    let mut runner = Runner::default();
+    // nobody hears how it ended, so it waits; somebody who comes is told
+    let over = job(&SCENARIOS[4], "over", now).begun(1).failed(1, "yok").begun(1).failed(1, "yok");
+    jobs::save(&mut jobs, over).expect("memory works");
+    assert!(!runner.has_work(&jobs, "", false, now) && runner.has_work(&jobs, "", true, now));
+    jobs::remove(&mut jobs, "over").expect("memory works");
+    // a plain request is only remembered, there is nothing to go on with
+    jobs::save(&mut jobs, Job::new("plain", "Ali'ye yaz", false, Vec::new(), now)).expect("memory works");
+    assert!(!runner.has_work(&jobs, "", true, now));
+    jobs::save(&mut jobs, job(&SCENARIOS[0], "a", now)).expect("memory works");
+    assert!(runner.has_work(&jobs, "", true, now));
+    // the same words again are the same wish, but not the same as what was planned with them
+    assert_eq!(runner.hear(&mut jobs, "yarın Oulu'da hava nasılsa ornek.fi'deki formdan Ali'ye ve Ayşe'ye yaz.", now).expect("memory works"), Some("Bunu zaten yapıyorum."));
+    assert!(jobs::unfinished(&jobs, SCENARIOS[0].said, true).is_none());
+    // nobody has asked him anything
+    for other in ["Ali'ye yaz", "Evet", "Tamam", "Saat kaç"] {
+        assert_eq!(runner.hear(&mut jobs, other, now).expect("memory works"), None, "{other}");
+    }
+    // he looks at something else for a moment
+    runner.step_aside(now);
+    assert!(!runner.has_work(&jobs, "", true, now.saturating_add(9.seconds())) && runner.has_work(&jobs, "", true, now.saturating_add(10.seconds())));
+    runner.wake();
+    // he stops one of them and not the other
+    jobs::save(&mut jobs, job(&SCENARIOS[1], "b", now)).expect("memory works");
+    runner.stop(&mut jobs, "a").expect("memory works");
+    assert_eq!(jobs.all().iter().map(|job| job.id.as_str()).collect::<Vec<_>>(), ["plain", "b"]);
+    assert!(runner.has_work(&jobs, "", true, now));
+    assert_eq!(runner.hear(&mut jobs, "Dur!", now).expect("memory works"), Some("Durdurdum."));
+    assert!(!runner.has_work(&jobs, "", true, now));
+    // without a job it means something else
+    assert_eq!(runner.hear(&mut jobs, "Dur!", now).expect("memory works"), None);
+}
+
+#[tokio::test(start_paused = true)]
+async fn yesterdays_job_asks_first_and_the_latest_request_goes_first() {
+    let (scenario, world, fate, catalog) = (&SCENARIOS[5], World::new(), Fate::new(Fault::None), catalog());
+    let mut team = Team::new(scenario, &world, &Arc::default(), &fate, &catalog, Claude::new(scenario, true, false));
+    let since = team.now();
+    let mut runner = Runner::default();
+    jobs::save(&mut team.disk, job(scenario, "old", since.saturating_sub(13.hours()))).expect("the disk works");
+    runner.go_on(&mut team).await.expect("the disk works");
+    let (_, card) = runner.open_call(&team.disk).expect("he is asked");
+    assert_eq!((card.question.as_str(), card.content.as_str(), world.facts().len()), ("Devam edeyim mi?", scenario.said, 0));
+    assert!(!runner.has_work(&team.disk, "", true, team.now()));
+    // what he asks for now does not wait for an answer about yesterday
+    jobs::save(&mut team.disk, job(scenario, "new", since)).expect("the disk works");
+    runner.go_on(&mut team).await.expect("the disk works");
+    assert_eq!(world.facts(), ["anımsatıcı: süt"]);
+    jobs::remove(&mut team.disk, "new").expect("the disk works");
+    runner.go_on(&mut team).await.expect("the disk works");
+    let now = team.now();
+    assert_eq!(runner.hear(&mut team.disk, "Hayır", now).expect("the disk works"), Some("Tamam."));
+    assert!(team.disk.all().is_empty() && !runner.has_work(&team.disk, "", true, now));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_no_is_not_asked_about_again() {
+    let (scenario, world, fate, catalog) = (&SCENARIOS[6], World::new(), Fate::new(Fault::None), catalog());
+    let mut team = Team { says_yes: false, ..Team::new(scenario, &world, &Arc::default(), &fate, &catalog, Claude::new(scenario, true, false)) };
+    let now = team.now();
+    jobs::save(&mut team.disk, job(scenario, "a1", now)).expect("the disk works");
+    let mut runner = Runner::default();
+    while team.end.is_none() {
+        runner.go_on(&mut team).await.expect("the disk works");
+    }
+    // once for each of the two apps
+    assert_eq!((team.asked, world.facts().len(), team.end.is_some_and(|(_, has_worked)| has_worked)), (2, 0, false));
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_owner_has_time_from_when_he_is_called() {
+    let (scenario, world, fate, catalog) = (&SCENARIOS[7], World::new(), Fate::new(Fault::None), catalog());
+    let mut team = Team::new(scenario, &world, &Arc::default(), &fate, &catalog, Claude::new(scenario, true, false));
+    // the page was found many hours ago, and until now there was something else to do
+    let found = team.now().saturating_sub(11.hours());
+    freefall::ports::Device::open(&mut team.phone, "com.apple.mobilesafari", Some("https://www.ornek.fi/sepet")).await.expect("opened");
+    let page = team.look().await.expect("a page");
+    let gate = Gate::by_hand(Need::Login, "ornek.fi'ye giriş yap", "mobilesafari", "com.apple.mobilesafari", &page, found);
+    let parked = job(scenario, "a1", found).begun(1).parked(1, gate);
+    jobs::save(&mut team.disk, parked.clone()).expect("the disk works");
+    let mut runner = Runner::default();
+    runner.go_on(&mut team).await.expect("the disk works");
+    assert!(runner.open_call(&team.disk).is_some());
+    world.sign_in();
+    for _ in 0..8 {
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        runner.watch(&mut team).await.expect("the disk works");
+    }
+    assert!(runner.open_call(&team.disk).is_none() && runner.has_work(&team.disk, "", true, team.now()));
+    // nobody watches for hours, but he can still say so, and need not say it twice
+    jobs::save(&mut team.disk, parked).expect("the disk works");
+    let mut runner = Runner::default();
+    runner.go_on(&mut team).await.expect("the disk works");
+    tokio::time::sleep(Duration::from_secs(2 * 60 * 60)).await;
+    runner.watch(&mut team).await.expect("the disk works");
+    assert!(runner.open_call(&team.disk).is_some());
+    let now = team.now();
+    assert_eq!(runner.hear(&mut team.disk, "Giriş yaptım", now).expect("the disk works"), Some("Tamam."));
+    runner.go_on(&mut team).await.expect("the disk works");
+    assert_eq!((world.facts(), runner.open_call(&team.disk)), (vec!["sipariş: Kulaklık".to_owned()], None));
+}
+
+#[test]
+fn a_job_on_the_disk_is_the_same_job() {
+    let folder = std::env::temp_dir().join(format!("freefall-tests-{}", std::process::id()));
+    let now: DateTime = "2026-12-25T21:00:00".parse().expect("a time");
+    let kept = job(&SCENARIOS[1], "a", now).begun(1).kept(1, "yer", &["Kauppakatu 12".into()]);
+    jobs::save(&mut freefall::store::Jobs::load_from(&folder, &Seal::new(&[7; 32])).expect("an empty folder"), kept.clone()).expect("written");
+    assert_eq!(freefall::store::Jobs::load_from(&folder, &Seal::new(&[7; 32])).expect("readable").all(), [kept]);
+    let mode = std::os::unix::fs::PermissionsExt::mode(&std::fs::metadata(folder.join("jobs.sealed")).expect("a file").permissions());
+    assert_eq!(mode & 0o777, 0o600);
+    std::fs::remove_dir_all(folder).expect("cleaned up");
+}
+
+/// The same jobs with the real Claude, who has never seen this phone. Run one with:
+/// JOB=2,7 cargo test --test jobs -- --ignored --nocapture
+#[tokio::test]
+#[ignore = "asks the real Claude"]
+async fn the_real_claude_does_them_too() {
+    let chosen: Vec<usize> = std::env::var("JOB").unwrap_or_default().split(',').filter_map(|job| job.parse().ok()).collect();
+    let mut wrong = Vec::new();
+    for (index, scenario) in SCENARIOS.iter().enumerate().filter(|(index, _)| chosen.is_empty() || chosen.contains(index)) {
+        println!("\n{index}. {}", scenario.said);
+        let (world, bytes, fate, start) = (World::new(), Arc::new(Mutex::new(Vec::new())), Fate::new(Fault::None), Instant::now());
+        let (text, has_worked, cards) = live(scenario, &world, &bytes, &fate, 0, Claude::new(scenario, true, true)).await;
+        let facts = world.facts();
+        println!("    {:.0} s, {}: {text}\n    {facts:?}\n    asked: {:?}", start.elapsed().as_secs_f64(), if has_worked { "whole" } else { "NOT WHOLE" }, cards.iter().map(|card| &card.question).collect::<Vec<_>>());
+        // the words are Claude's own, so only how much happened can be compared
+        if !has_worked || facts.len() != scenario.facts.len() {
+            wrong.push(format!("{}: {facts:?}", scenario.said));
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+macro_rules! jobs {
+    ($($name:ident $index:literal)*) => {$(
+        #[tokio::test(start_paused = true)]
+        async fn $name() {
+            torment(&SCENARIOS[$index]).await;
+        }
+    )*};
+}
+
+jobs! {
+    the_weather_goes_to_two_people 0
+    a_meeting_becomes_a_way_and_a_message 1
+    an_appointment_is_cancelled_and_told 2
+    two_alarms_are_deleted 3
+    a_note_becomes_reminders 4
+    reminders_are_written_by_hand 5
+    two_apps_are_installed 6
+    an_order_waits_for_the_sign_in 7
+    two_settings_become_a_note 8
+    a_meeting_sets_an_alarm 9
+    three_final_steps_in_three_apps 10
+    everybody_invited_is_told 11
+    a_plain_request_waits_for_the_sign_in_and_sends_once 12
+}

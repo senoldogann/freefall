@@ -1,0 +1,14 @@
+//! What the owner is shown when only he can decide something or go on.
+
+use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Inquiry {
+    pub question: String,
+    /// Whom or what it is about and in which app, for example "Ali, WhatsApp".
+    pub place: String,
+    /// The text to send, or the name of the control.
+    pub content: String,
+    /// What the button for yes says.
+    pub yes: String,
+}

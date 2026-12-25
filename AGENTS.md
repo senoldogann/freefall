@@ -42,6 +42,8 @@ passed on the phone.
 - Never start `claude` with settings or hooks switched off.
 - Views take colours, letters, signs and corners from the look (`.foregroundStyle(.signal)`, `.typeset(\.body)`,
   `Sign(.gear)`), never from SwiftUI. Only AlarmKit, controls and shortcuts need Apple's symbols by name.
+- What cannot be undone is written into the book of its job before the phone is told (`mac/src/jobs.rs`), or it can happen
+  twice. `mac/tests/jobs.rs` breaks every moment of a job; it belongs to every change of agent, runner and ledger.
 - Never scan accessibility attributes blindly: it crashes SpringBoard and wedges `axauditd`.
 - Tests at night: `freefall rehearse silent` mutes test builds and writes what would have been heard to a file; `aloud` ends it.
 - What the owner says, reads or writes never goes into a log. `FREEFALL_TRACE=1` is for tests only.

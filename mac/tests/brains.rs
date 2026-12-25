@@ -1,6 +1,6 @@
 //! Examines models the way the page "Beyin" does. cargo test --test brains -- --ignored --nocapture
 
-use freefall::brain::Mind;
+use freefall::brain::Thinker;
 use freefall::brains::examine;
 use freefall::core::provider::{Choice, Provider, SONNET};
 
@@ -11,7 +11,7 @@ async fn the_usual_claude_passes() {
     let trial = examine(Choice::default(), None).await.expect("an examination");
     println!("{trial:?}");
     assert_eq!((trial.right, trial.choice.provider, trial.choice.model.as_str()), (trial.of, Provider::ClaudePlan, SONNET));
-    assert!(Mind::new(&trial.choice, None).is_claude());
+    assert!(Thinker::new(&trial.choice, None).is_claude());
 }
 
 /// FREEFALL_TRY="ollama some-model", with the model on this Mac.

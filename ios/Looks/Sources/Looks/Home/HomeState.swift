@@ -8,8 +8,11 @@ public struct HomeState: Equatable, Sendable {
     public var needsPermission: Bool
     /// The latest first.
     public var past: [PastRequest]
+    /// Of a request that takes several.
+    public var steps: [JobStep]
 
     public init(flight: Flight, notices: [Notice], needsPermission: Bool, past: [PastRequest]) {
+        steps = []
         self.flight = flight
         self.notices = notices
         self.needsPermission = needsPermission

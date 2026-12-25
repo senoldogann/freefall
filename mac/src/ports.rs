@@ -1,0 +1,105 @@
+//! What the agent needs around it: a phone, and somebody who thinks. `Phone` and `Brain` are the real ones. A test brings a
+//! simulated phone and a script, and everything between them is the same.
+
+use std::future::Future;
+use std::time::Duration;
+
+use crate::ax::session::Session;
+use crate::ax::{Element, ObjectRef, Translator};
+use crate::brain::{Brain, BrainError};
+use crate::phone::{Phone, PhoneError, Spot, Typing};
+
+/// Each of these does what the method of the same name does on `Phone`.
+pub trait Device {
+    type Eyes: Translator;
+    /// A text on its way into a field. It has to end in `paste` or `take_back`.
+    type Typing;
+
+    fn eyes(&self) -> &Self::Eyes;
+    fn reopen_eyes(&mut self) -> impl Future<Output = Result<(), PhoneError>>;
+    fn conceal(&self, elements: Vec<Element>, may_show_codes: bool) -> (Vec<Element>, bool);
+    fn is_secret(&self, field: ObjectRef) -> bool;
+    fn open(&mut self, bundle_id: &str, link: Option<&str>) -> impl Future<Output = Result<i64, PhoneError>>;
+    fn touch(&mut self, spot: Spot, hold: Duration) -> impl Future<Output = Result<(), PhoneError>>;
+    fn drag(&mut self, start: Spot, end: Spot, time: Duration) -> impl Future<Output = Result<(), PhoneError>>;
+    fn prepare_typing(&mut self, text: &str) -> impl Future<Output = Result<Self::Typing, PhoneError>> + use<Self>;
+    fn paste(&mut self, typing: Self::Typing, field: ObjectRef, text: &str) -> impl Future<Output = Result<(), PhoneError>>;
+    fn take_back(&mut self, typing: Self::Typing) -> impl Future<Output = Result<(), PhoneError>>;
+    fn let_go(&mut self);
+    fn press_return(&mut self) -> impl Future<Output = Result<(), PhoneError>>;
+    fn picture(&mut self) -> impl Future<Output = Result<Vec<u8>, PhoneError>>;
+}
+
+impl Device for Phone {
+    type Eyes = Session;
+    type Typing = Typing;
+
+    fn eyes(&self) -> &Session {
+        self.eyes()
+    }
+
+    async fn reopen_eyes(&mut self) -> Result<(), PhoneError> {
+        self.reopen_eyes().await
+    }
+
+    fn conceal(&self, elements: Vec<Element>, may_show_codes: bool) -> (Vec<Element>, bool) {
+        self.conceal(elements, may_show_codes)
+    }
+
+    fn is_secret(&self, field: ObjectRef) -> bool {
+        self.is_secret(field)
+    }
+
+    async fn open(&mut self, bundle_id: &str, link: Option<&str>) -> Result<i64, PhoneError> {
+        self.open(bundle_id, link).await
+    }
+
+    async fn touch(&mut self, spot: Spot, hold: Duration) -> Result<(), PhoneError> {
+        self.touch(spot, hold).await
+    }
+
+    async fn drag(&mut self, start: Spot, end: Spot, time: Duration) -> Result<(), PhoneError> {
+        self.drag(start, end, time).await
+    }
+
+    fn prepare_typing(&mut self, text: &str) -> impl Future<Output = Result<Typing, PhoneError>> + use<> {
+        self.prepare_typing(text)
+    }
+
+    async fn paste(&mut self, typing: Typing, field: ObjectRef, text: &str) -> Result<(), PhoneError> {
+        self.paste(typing, field, text).await
+    }
+
+    async fn take_back(&mut self, typing: Typing) -> Result<(), PhoneError> {
+        typing.take_back().await.map(drop)
+    }
+
+    fn let_go(&mut self) {
+        self.let_go();
+    }
+
+    async fn press_return(&mut self) -> Result<(), PhoneError> {
+        self.press_return().await
+    }
+
+    async fn picture(&mut self) -> Result<Vec<u8>, PhoneError> {
+        self.picture().await
+    }
+}
+
+/// Answers a message line by line.
+pub trait Mind {
+    fn ask(&mut self, message: &str, picture: Option<&[u8]>) -> impl Future<Output = Result<(), BrainError>>;
+    /// `None` when the answer is over.
+    fn next_line(&mut self) -> impl Future<Output = Result<Option<String>, BrainError>>;
+}
+
+impl Mind for Brain {
+    async fn ask(&mut self, message: &str, picture: Option<&[u8]>) -> Result<(), BrainError> {
+        self.ask(message, picture).await
+    }
+
+    async fn next_line(&mut self) -> Result<Option<String>, BrainError> {
+        self.next_line().await
+    }
+}

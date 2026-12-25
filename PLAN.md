@@ -146,10 +146,17 @@ what has been proved. It is loaded into every session through `CLAUDE.md`.
 
 ## 8 Long and dependent jobs
 
-- [ ] J1 A job is split into parts with needs and a proof each; a part starts only when what it needs is proved. Proof: ten
-      jobs across several apps, all parts right.
-- [ ] J2 A job survives a broken connection, a restart and an hour of work, and does nothing twice. Needs J1.
-- [ ] J3 Hands over to the owner where only he can go on, and continues afterwards. Needs J1.
+- [~] J1 A job is split into parts with needs and a proof each; a part starts only when what it needs is proved. On the Mac
+      2026-12-25: the real Claude cut 70 of 70 requests rightly and did all 13 jobs on a phone that a test plays
+      (`mac/tests/jobs.rs`); plain requests wait no longer than before (1.07 and 1.08 s to the first line, 24 each). Open, on
+      the phone: ten jobs across several apps, all parts right.
+- [~] J2 A job survives a broken connection, a restart and an hour of work, and does nothing twice. Needs J1. On the Mac
+      2026-12-25: 1273 runs, each with something breaking at another moment: nothing twice, 1255 whole, and the others say
+      what is not certain. Open, on the phone: the service killed and the network cut in the middle of a job, and an hour of
+      work, counting how often the screen reader had to be ended.
+- [~] J3 Hands over to the owner where only he can go on, and continues afterwards. Needs J1. Open, on the phone: a real
+      sign-in, a question answered an hour later, the island during minutes of work, and whether music stays quiet all that
+      time.
 
 ## 9 Passwords and accounts
 
@@ -180,6 +187,8 @@ what has been proved. It is loaded into every session through `CLAUDE.md`.
   aç|Pil|0" "Hesap Makinesi'ni aç|Hesap Makinesi|0"` once these are learned.
 - `cd mac && cargo test --test consent -- --ignored --nocapture` after any change to consent, prompts of the judge or modes.
 - `cd mac && cargo test --test memory -- --ignored --nocapture` after any change to the memory, its prompt or the agent's.
+- `cd mac && cargo test --test planner -- --ignored --nocapture` after any change to the prompt, and the same with `--test jobs`
+  after any change to jobs.
 - `tools/tour.sh "App Store'da Spotify sayfasını aç" "Yazı tipi boyutu ayarını aç" "saat kaç" "ayın 29'unda saat 2'de deneme
   toplantım var takvime kaydet" "geri al"`. Times must not grow.
 - Test entries carry the word "deneme" and are taken back. Apps allowed for tests: Clock, Weather, Calculator, Maps, Calendar,

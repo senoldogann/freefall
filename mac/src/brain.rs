@@ -43,13 +43,13 @@ impl BrainError {
 
 /// Who is asked.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Mind {
+pub enum Thinker {
     /// Without a key on the owner's plan.
     Claude { model: String, key: Option<Secret> },
     Other(Endpoint),
 }
 
-impl Mind {
+impl Thinker {
     /// The owner's plan with this Claude.
     pub fn plan(model: &str) -> Self {
         Self::Claude { model: model.to_owned(), key: None }
@@ -84,22 +84,22 @@ pub enum Brain {
 
 impl Brain {
     /// Claude is ready for the first question a second or two later, so start it ahead of time.
-    pub fn start(mind: &Mind, instructions: &str) -> Result<Self, BrainError> {
-        Ok(match mind {
-            Mind::Claude { model, key } => Self::Claude(claude::ClaudeCode::start(model, key.as_ref(), instructions, &[])?),
-            Mind::Other(endpoint) => Self::Other(chat::Chat::new(endpoint.clone(), instructions, None)?),
+    pub fn start(thinker: &Thinker, instructions: &str) -> Result<Self, BrainError> {
+        Ok(match thinker {
+            Thinker::Claude { model, key } => Self::Claude(claude::ClaudeCode::start(model, key.as_ref(), instructions, &[])?),
+            Thinker::Other(endpoint) => Self::Other(chat::Chat::new(endpoint.clone(), instructions, None)?),
         })
     }
 
     /// Asks one question whose answer is a form: JSON as `schema` describes it.
-    pub async fn fill_in(mind: &Mind, instructions: &str, schema: &str, message: &str) -> Result<String, BrainError> {
-        match mind {
-            Mind::Claude { model, key } => {
+    pub async fn fill_in(thinker: &Thinker, instructions: &str, schema: &str, message: &str) -> Result<String, BrainError> {
+        match thinker {
+            Thinker::Claude { model, key } => {
                 let mut brain = claude::ClaudeCode::start(model, key.as_ref(), instructions, &["--json-schema", schema])?;
                 brain.ask(message, None).await?;
                 brain.whole().await
             }
-            Mind::Other(endpoint) => {
+            Thinker::Other(endpoint) => {
                 let mut chat = chat::Chat::new(endpoint.clone(), instructions, Some(schema))?;
                 chat.ask(message, None).await?;
                 chat.whole().await
@@ -121,6 +121,13 @@ impl Brain {
         match self {
             Self::Claude(claude) => claude.next_line().await,
             Self::Other(chat) => chat.next_line().await,
+        }
+    }
+
+    /// A fresh one does not know how much of the plan is used until it has answered.
+    pub fn keep_allowance(&mut self, allowance: Allowance) {
+        if let Self::Claude(claude) = self {
+            claude.allowance = allowance;
         }
     }
 

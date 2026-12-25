@@ -1,17 +1,23 @@
 //! One task from the owner's words to the result: Claude writes the way, the phone walks it, and only what does not
 //! fit goes back to Claude.
 
-use std::time::{Duration, Instant};
+mod parts;
+mod proof;
+
+use std::time::Duration;
 
 use tokio::sync::{mpsc, oneshot, watch};
+use tokio::time::Instant;
 
 use crate::ax::{self, Act, AxError, ObjectRef};
-use crate::brain::{Brain, BrainError};
+use crate::brain::BrainError;
 use crate::core::action::{self, Action, Aim, Direction};
 use crate::core::catalog::Catalog;
 use crate::core::conceal;
-use crate::consent::{Consent, Question, Step};
+use crate::consent::{self, Consent, Question, Step};
 use crate::core::guard::{self, Limits, Record, Risk, Verdict};
+use crate::core::job::{Gate, Part};
+use crate::core::ledger::State;
 use crate::core::links;
 use crate::core::narrate::narrate;
 use crate::core::order::{self, Order};
@@ -19,8 +25,11 @@ use crate::core::prompt;
 use crate::core::schedule;
 use crate::core::screen::{self, Found, Item, Role, Screen, has_reached};
 use crate::core::words::fold;
-use crate::phone::{Phone, PhoneError, Spot};
+use crate::jobs::Book;
+use crate::phone::{PhoneError, Spot};
+use crate::ports::{Device, Mind};
 use crate::store::{Plans, StoreError};
+pub use proof::Proof;
 
 /// A task that is not done after this many looks at the screen will not get done.
 const MOST_CALLS: usize = 25;
@@ -66,9 +75,13 @@ pub enum Outcome {
     Failed(String),
     /// The owner said stop.
     Stopped,
+    /// This takes several parts. Nothing has been done yet.
+    Parts(Vec<Part>),
+    /// Only the owner can go on.
+    Needs(Gate),
 }
 
-pub struct Task<'a> {
+pub struct Task<'a, M> {
     /// What to do.
     pub request: &'a str,
     /// What the owner said. Only this decides about steps that cannot be undone.
@@ -81,7 +94,9 @@ pub struct Task<'a> {
     /// What worked for such a request before. The model is asked only from where this ends or does not fit.
     pub known: Vec<String>,
     pub limits: Limits,
-    pub consent: Consent<'a>,
+    pub consent: Consent<'a, M>,
+    /// Where it writes down what cannot be undone, before it does it.
+    pub book: Book<'a>,
     /// Our app on the phone, if it is there. It answers with what to tell the owner, or with why it cannot do it.
     pub hands: Option<Hands>,
     /// Turns true when the owner wants it to stop. A step that has begun is finished first, so nothing is left half done.
@@ -116,12 +131,12 @@ pub struct Report {
 }
 
 /// Where the next line comes from.
-enum Lines<'a> {
+enum Lines<'a, M> {
     Known(std::vec::IntoIter<String>),
-    Model(&'a mut Brain),
+    Model(&'a mut M),
 }
 
-impl Lines<'_> {
+impl<M: Mind> Lines<'_, M> {
     async fn next(&mut self) -> Result<Option<String>, BrainError> {
         match self {
             Self::Known(lines) => Ok(lines.next()),
@@ -162,6 +177,8 @@ struct Refusal(String);
 
 enum Stop {
     Refused(Refusal),
+    /// Nothing more can be done here now.
+    Ended(Box<Outcome>),
     Broken(AgentError),
 }
 
@@ -184,10 +201,10 @@ enum Next {
     End(Outcome),
 }
 
-pub struct Agent<'a> {
-    phone: &'a mut Phone,
+pub struct Agent<'a, D, M> {
+    phone: &'a mut D,
     catalog: &'a Catalog,
-    task: Task<'a>,
+    task: Task<'a, M>,
     record: Record,
     /// The latest reading of the screen.
     now: Screen,
@@ -210,12 +227,20 @@ pub struct Agent<'a> {
     way: Vec<String>,
     /// How often in a row a step was refused because the owner does not want it.
     denials: usize,
+    /// How often the model may be asked.
+    calls: usize,
+    /// The parts of a job, as they were written.
+    parts: Vec<String>,
+    /// How often they did not fit together.
+    misfits: usize,
+    /// What our app said. It counts like something that was read.
+    told: Vec<String>,
     notify: &'a (dyn Fn(Event) + Sync),
 }
 
 /// Reads the screen without its secrets, so that nobody after this can pass one on. `owner` is what the owner said: only
 /// if he asks for a code himself codes stay readable.
-pub async fn read(phone: &Phone, owner: &str) -> Result<Screen, AxError> {
+pub async fn read(phone: &impl Device, owner: &str) -> Result<Screen, AxError> {
     let root = ax::front_app(phone.eyes()).await?;
     let (elements, bundle_id) = tokio::join!(ax::walk(phone.eyes(), root), ax::bundle_id(phone.eyes(), root));
     let (elements, has_secret) = phone.conceal(elements?, conceal::asks_for_code(owner));
@@ -234,14 +259,14 @@ pub fn first_message(request: &str, is_following: bool, catalog: &Catalog, plans
     if is_following { prompt::following(request, &around) } else { prompt::opening(request, "Turkish", &catalog.names(), &catalog.links(), &around) }
 }
 
-impl<'a> Agent<'a> {
+impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
     /// `asked_early` is the screen that went with the first message, if the model was asked already while the owner
     /// was still speaking.
     pub async fn run(
-        phone: &'a mut Phone,
-        brain: &mut Brain,
+        phone: &'a mut D,
+        brain: &mut M,
         catalog: &'a Catalog,
-        task: Task<'a>,
+        task: Task<'a, M>,
         asked_early: Option<Screen>,
         notify: &'a (dyn Fn(Event) + Sync),
     ) -> Result<Report, AgentError> {
@@ -259,12 +284,17 @@ impl<'a> Agent<'a> {
                 screen => screen?,
             },
         };
-        let mut agent =
-            Self { phone, catalog, task, record: Record::default(), now, is_unseen: false, moving: None, has_changed_something: false, is_just_opened: false, unmoved: None, written: Vec::new(), trail: Vec::new(), way: Vec::new(), denials: 0, notify };
-        agent.solve(brain, is_asked).await
+        Self::new(phone, catalog, task, now, notify).solve(brain, is_asked).await
     }
 
-    async fn solve(&mut self, brain: &mut Brain, is_asked: bool) -> Result<Report, AgentError> {
+    fn new(phone: &'a mut D, catalog: &'a Catalog, task: Task<'a, M>, now: Screen, notify: &'a (dyn Fn(Event) + Sync)) -> Self {
+        Self {
+            phone, catalog, task, record: Record::default(), now, is_unseen: false, moving: None, has_changed_something: false, is_just_opened: false, unmoved: None, written: Vec::new(),
+            trail: Vec::new(), way: Vec::new(), denials: 0, calls: MOST_CALLS, parts: Vec::new(), misfits: 0, told: Vec::new(), notify,
+        }
+    }
+
+    async fn solve(&mut self, brain: &mut M, is_asked: bool) -> Result<Report, AgentError> {
         let known = std::mem::take(&mut self.task.known);
         let has_habit = !known.is_empty();
         let mut before = String::new();
@@ -280,7 +310,7 @@ impl<'a> Agent<'a> {
         }
         let mut message = (!is_asked || has_habit).then(|| first_message(self.task.request, self.task.is_following, self.catalog, self.task.plans, &self.task.facts, &self.now) + &before);
         let mut picture = None;
-        for thoughts in 1..=MOST_CALLS {
+        for thoughts in 1..=self.calls {
             if let Some(message) = message.take() {
                 brain.ask(&message, picture.take().as_deref()).await?;
             }
@@ -295,7 +325,7 @@ impl<'a> Agent<'a> {
             }
             message = Some(format!("{}\n{}", walk.results.join("\n"), prompt::shown(&screen::render(&self.now))));
         }
-        Ok(self.report(Outcome::Failed(format!("{MOST_CALLS} kez baktım, tamamlayamadım")), MOST_CALLS, is_out_of_date))
+        Ok(self.report(Outcome::Failed(format!("{} kez baktım, tamamlayamadım", self.calls)), self.calls, is_out_of_date))
     }
 
     fn report(&mut self, outcome: Outcome, thoughts: usize, is_out_of_date: bool) -> Report {
@@ -303,7 +333,7 @@ impl<'a> Agent<'a> {
     }
 
     /// Carries out line after line as they come.
-    async fn walk(&mut self, mut lines: Lines<'_>) -> Result<Walk, AgentError> {
+    async fn walk(&mut self, mut lines: Lines<'_, M>) -> Result<Walk, AgentError> {
         let seen = self.now.clone();
         (self.notify)(Event::Shown { screen: screen::render(&self.now) });
         self.is_unseen = false;
@@ -321,8 +351,12 @@ impl<'a> Agent<'a> {
                 }
             };
             let Some(line) = line else {
+                if !self.parts.is_empty() {
+                    self.plan(&mut walk);
+                    return Ok(walk);
+                }
                 // the app has told everything there is to tell
-                if !said.is_empty() {
+                if !said.is_empty() && self.task.book.missing().is_none() {
                     let text = said.join(" ");
                     walk.end = Some(if is_question { Outcome::Answer(text) } else { Outcome::Done(text) });
                 }
@@ -364,6 +398,10 @@ impl<'a> Agent<'a> {
                     walk.end = Some(outcome);
                     return Ok(walk);
                 }
+                Err(Stop::Ended(outcome)) => {
+                    walk.end = Some(*outcome);
+                    return Ok(walk);
+                }
                 Ok(Next::Show { picture }) => {
                     walk.wants_picture = picture;
                     return Ok(walk);
@@ -388,6 +426,9 @@ impl<'a> Agent<'a> {
         // somebody who was told no twice is on a wrong way, or on a page that wants something of him
         if self.denials >= MOST_DENIALS {
             return Ok(Next::End(Outcome::Failed("İzin vermediğin bir adıma gelip durdum.".into())));
+        }
+        if let Some(next) = self.job_line(&action).await? {
+            return Ok(next);
         }
         let touches = matches!(action, Action::Tap(_) | Action::Hold(_) | Action::Type(..) | Action::Set(..) | Action::Enter | Action::Touch(..));
         if touches && guard::is_closed(&self.now) {
@@ -450,6 +491,7 @@ impl<'a> Agent<'a> {
                 }
                 self.ask_consent(Risk::Plan, 0, &format!("{}: {task}", when.describe())).await?;
                 self.task.plans.add(when, &task, self.task.words, now())?;
+                self.task.book.settle(State::Pressed)?;
             }
             Action::Unschedule(id) => {
                 self.may_change()?;
@@ -472,6 +514,8 @@ impl<'a> Agent<'a> {
             Action::Answer(text) => return Ok(Next::End(Outcome::Answer(text))),
             Action::Done(text) => return Ok(Next::End(Outcome::Done(text))),
             Action::Fail(why) => return Ok(Next::End(Outcome::Failed(why))),
+            // `job_line` has seen to these
+            Action::Part(_) | Action::Keep(..) | Action::KeepValue(..) | Action::Need(..) => {}
         }
         Ok(Next::Line)
     }
@@ -642,6 +686,7 @@ impl<'a> Agent<'a> {
         }
         self.remember(risk);
         let process = self.phone.open(&bundle_id, link).await?;
+        self.settle(risk, State::Pressed)?;
         self.arrive(process).await;
         let is_there_already = self.now.bundle_id == bundle_id;
         if !is_there_already || link.is_some() {
@@ -710,6 +755,7 @@ impl<'a> Agent<'a> {
     /// model insists after it was told that nothing happened. Nothing is ever pressed twice by itself.
     async fn press(&mut self, item: &Item) -> Result<(), Stop> {
         self.may_press(item)?;
+        self.task.book.passes(&self.now);
         let risk = guard::risk_of_item(item, &self.now);
         let is_repeated = self.unmoved.take() == Some((item.role, item.label.clone()));
         if is_repeated && risk.is_some() {
@@ -737,32 +783,41 @@ impl<'a> Agent<'a> {
         self.consent(risk, &item.label).await?;
         self.remember(risk);
         self.phone.touch(self.spot(item), Duration::from_millis(700)).await?;
+        self.settle(risk, State::Pressed)?;
         self.leave_trail(item);
         self.stir(QUIET).await?;
         Ok(())
     }
 
     /// Has our app do something without the screen.
-    async fn hand_over(&self, order: Order) -> Result<Next, Stop> {
+    async fn hand_over(&mut self, order: Order) -> Result<Next, Stop> {
         let is_question = order.is_question();
         if !is_question {
             self.may_change()?;
         }
-        let Some(hands) = &self.task.hands else { return refuse("the phone cannot do this by itself now; do it on the screen") };
-        let id = format!("{:016x}", rand::random::<u64>());
+        let Some(hands) = self.task.hands.clone() else { return refuse("the phone cannot do this by itself now; do it on the screen") };
+        let id = if is_question { format!("{:016x}", rand::random::<u64>()) } else { self.task.book.intend_order(&order, now())?.or_else(refuse)? };
         for _ in 0..2 {
             let (reply, answer) = oneshot::channel();
             // an app that has gone does not answer
             let _ = hands.send(Errand { id: id.clone(), order: order.clone(), reply });
             match tokio::time::timeout(HANDS_PATIENCE, answer).await {
-                Ok(Ok(Ok(text))) => return Ok(Next::Said { text, is_question }),
-                Ok(Ok(Err(why))) => return refuse(format!("the phone cannot do this by itself ({why}); do it on the screen")),
+                Ok(Ok(Ok(text))) => {
+                    self.task.book.settle(State::Confirmed)?;
+                    self.told.push(text.clone());
+                    return Ok(Next::Said { text, is_question });
+                }
+                Ok(Ok(Err(why))) => {
+                    self.task.book.settle(State::Absent)?;
+                    return refuse(format!("the phone cannot do this by itself ({why}); do it on the screen"));
+                }
                 _ => {}
             }
         }
         if is_question {
             return refuse("the phone did not answer; look it up on the screen");
         }
+        self.task.book.settle(State::Unknown)?;
         refuse("the phone did not say whether it did this. Do not do it another way, or it may be there twice; end with fail and say that it is not certain")
     }
 
@@ -797,22 +852,39 @@ impl<'a> Agent<'a> {
 
     /// Passes if the step can be undone or the owner wants it.
     async fn consent(&mut self, risk: Option<Risk>, control: &str) -> Result<(), Stop> {
+        // a second press after a lost answer must not pass for the "really?" of iOS
+        if risk.is_some_and(|risk| !risk.may_be_repeated())
+            && let Some(why) = self.task.book.doubt()
+        {
+            return refuse(why);
+        }
         match guard::judge(risk, &self.record) {
             Verdict::Allowed => Ok(()),
-            Verdict::Ask(risk, times) => self.ask_consent(risk, times, control).await,
+            Verdict::Ask(risk, times) => self.ask_consent(risk, times + self.task.book.times(risk), control).await,
         }
     }
 
     async fn ask_consent(&mut self, risk: Risk, times: usize, control: &str) -> Result<(), Stop> {
         let page = self.now.items.iter().find(|item| item.role == Role::Title).map(|item| item.label.clone()).unwrap_or_default();
-        let question = Question { risk, times, owner: self.task.words, app: &self.now.app, page: &page, control, written: &self.written, trail: &self.trail };
-        match self.task.consent.find(&question).await? {
-            Step::Go => {
+        let goal = self.task.book.goal();
+        let question = Question { risk, times, owner: self.task.words, part: &goal, app: &self.now.app, page: &page, control, written: &self.written, trail: &self.trail };
+        match self.task.consent.find(&question, self.task.book.answer()).await? {
+            Step::Free => {
                 self.denials = 0;
+                self.task.book.turn_page();
                 Ok(())
             }
-            Step::ByHand => refuse(format!("{} is only for the owner's own hand. Leave the page open and end with fail, saying what he has to do", risk.name())),
-            Step::Refuse | Step::AskOwner => {
+            Step::Go => {
+                self.denials = 0;
+                self.write_down(risk, &page, control)
+            }
+            Step::ByHand => refuse(format!("{} is only for the owner's own hand. Leave the page open and end with need hand \"what he has to do\"", risk.name())),
+            // no answer is no "no", and a job can wait for it
+            Step::AskOwner if self.task.book.is_of_job() => Err(Stop::Ended(Box::new(Outcome::Needs(Gate::answer(consent::for_owner(&question), now()))))),
+            step @ (Step::Refuse | Step::Declined | Step::AskOwner) => {
+                if step == Step::Declined {
+                    self.task.book.decline(consent::for_owner(&question))?;
+                }
                 self.denials += 1;
                 refuse(format!("refused by the phone: the owner does not want {} here. Do not try again", risk.name()))
             }
@@ -825,12 +897,14 @@ impl<'a> Agent<'a> {
         let before = self.record.clone();
         self.remember(risk);
         match ax::act(self.phone.eyes(), object, Act::Press).await {
-            Ok(_) => Ok(()),
+            Ok(_) => self.settle(risk, State::Pressed),
             Err(AxError::Refused { .. }) => {
                 self.record = before;
+                self.settle(risk, State::Absent)?;
                 refuse("it is gone")
             }
             Err(AxError::Closed | AxError::Timeout(_)) => {
+                self.settle(risk, State::Unknown)?;
                 self.phone.reopen_eyes().await?;
                 refuse("the phone did not say whether it worked; look what came of it and do not press it again before you know")
             }
@@ -856,7 +930,10 @@ impl<'a> Agent<'a> {
             return refuse(format!("a {} takes no text", item.role.name()));
         }
         if item.role == Role::Password || self.phone.is_secret(item.object) {
-            return refuse("only iOS or the owner fills in passwords and codes; leave the page open and end with fail, saying that he has to sign in");
+            return refuse("only iOS or the owner fills in passwords and codes; leave the page open and end with need login or need code");
+        }
+        if item.role != Role::Search {
+            self.task.book.wrote(&self.now, text, now())?;
         }
         self.put(item, text).await?;
         if item.role != Role::Search {
@@ -879,7 +956,7 @@ impl<'a> Agent<'a> {
         let field = match field {
             Ok(field) => field,
             Err(problem) => {
-                typing.take_back().await?;
+                self.phone.take_back(typing).await?;
                 return Err(problem);
             }
         };
@@ -965,6 +1042,7 @@ impl<'a> Agent<'a> {
             None => {
                 self.remember(risk);
                 self.phone.press_return().await?;
+                self.settle(risk, State::Pressed)?;
             }
         }
         self.stir(QUIET).await?;
@@ -1049,6 +1127,7 @@ impl<'a> Agent<'a> {
         self.consent(risk, &label).await?;
         self.remember(risk);
         self.phone.touch(spot, Duration::ZERO).await?;
+        self.settle(risk, State::Pressed)?;
         // pages that need a picture often show no change to those who only read
         self.stir(QUIET_PICTURE).await?;
         Ok(())

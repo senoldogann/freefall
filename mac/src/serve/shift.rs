@@ -1,0 +1,323 @@
+//! The service at work on a job: what the runner needs of the phone, of Claude and of the app. Between two parts it goes
+//! back to listening, so the owner can say something else at any time.
+
+use std::time::{Duration, Instant};
+
+use jiff::civil::DateTime;
+use tracing::{info, warn};
+
+use super::remember;
+use super::{BROKE_OFF, Begun, Guess, ServeError, Service, Share, TIME_TO_SAY_IT, Wish, judge, now};
+use crate::agent::{self, AgentError, Outcome, Proof, Report};
+use crate::brain::BrainError;
+use crate::companion::{Companion, FromApp, JobLine, ToApp};
+use crate::core::catalog::Catalog;
+use crate::core::inquiry::Inquiry;
+use crate::core::job::{Gate, Job};
+use crate::core::order::Order;
+use crate::core::screen::Screen;
+use crate::jobs::{self, Broken, Crew};
+use crate::phone::{Phone, PhoneError};
+use crate::store::{Jobs, Keep, StoreError};
+
+/// Our app answers an order it knows at once, and one it has to carry out soon.
+const TIME_TO_REPEAT: Duration = Duration::from_secs(8);
+
+pub fn fresh_id() -> String {
+    format!("{:016x}", rand::random::<u64>())
+}
+
+/// What the app is told if it asks again for something this Mac was doing when it stopped, and that cannot be undone.
+pub fn left_over(jobs: &Jobs) -> Option<Begun> {
+    let job = jobs.all().iter().find(|job| job.parts.is_empty())?;
+    let entry = job.ledger.iter().rfind(|entry| entry.is_open());
+    let text = entry.map_or_else(|| BROKE_OFF.to_owned(), |entry| format!("Mac'in yarıda durdu. Bunu yapmış olabilirim, bir daha yapmadım: {} \"{}\".", entry.place(), entry.step.content));
+    Some(Begun { id: job.id.clone(), result: ToApp::Failed { text } })
+}
+
+/// Whether something the owner says while the service is busy counts afterwards as well. Everything else was about something
+/// that is over by then.
+pub fn comes_next(message: &FromApp) -> bool {
+    matches!(message, FromApp::Task { .. } | FromApp::Stop { .. } | FromApp::Unplan { .. } | FromApp::Settings { .. })
+}
+
+fn line(job: &Job, need: Option<Inquiry>) -> JobLine {
+    JobLine { id: job.id.clone(), request: job.words.clone(), steps: job.lines(), progress: job.progress(), need }
+}
+
+impl Service {
+    /// Does what the owner wants and returns what to tell him. `None`: it takes several parts, or his own hand, and goes on
+    /// as a job, which tells by itself.
+    pub(super) async fn fulfil(&mut self, wish: Wish<'_>, guess: Option<Guess>, phone: &mut Phone, catalog: &Catalog, app: Option<&mut Companion>) -> Result<Option<ToApp>, ServeError> {
+        if wish.is_watched {
+            // he has it in his hand
+            self.opened = None;
+        }
+        // the owner planned what is planned; whoever speaks to a locked phone may be somebody else
+        let is_refused = wish.is_watched && !self.choices.now().opens_when_asked && phone.is_locked().await?;
+        let answer = match is_refused {
+            true => Some(ToApp::Failed { text: "Telefon kilitli. Kilidini açıp yeniden söyle.".into() }),
+            false if wish.is_watched => self.runner.hear(&mut self.jobs, wish.words, now())?.map(|text| ToApp::Done { text: text.into() }),
+            false => None,
+        };
+        if answer.is_some() {
+            if let Some(guess) = guess {
+                self.forget(&guess)?;
+            }
+            return Ok(answer);
+        }
+        // what he says about the memory itself no model has a part in
+        if wish.is_watched
+            && let Some(command) = self.keeper.command(wish.words, now().date())
+        {
+            if let Some(guess) = guess {
+                self.forget(&guess)?;
+            }
+            return match self.open_up(phone).await? {
+                Ok(()) => self.obey(command, wish.id, phone, app).await.map(Some),
+                Err(why) => Ok(Some(ToApp::Failed { text: why.to_owned() })),
+            };
+        }
+        self.approved.clear();
+        let outcome = self.work(&wish, guess, phone, catalog, app).await?;
+        let (way, approved) = (outcome.as_ref().map(|report| report.way.clone()).unwrap_or_default(), std::mem::take(&mut self.approved));
+        let made = |report: &Report| jobs::made_of(&self.jobs, wish.id, wish.words, !wish.is_watched, &report.outcome, now());
+        let Some(job) = outcome.as_ref().ok().and_then(made) else {
+            self.runner.step_aside(now());
+            let result = self.told(outcome)?;
+            self.hear(&wish, &result, &way, approved);
+            return Ok(Some(result));
+        };
+        self.hear(&wish, &ToApp::Done { text: String::new() }, &way, approved);
+        info!(parts = job.parts.len(), "a job");
+        jobs::save(&mut self.jobs, job)?;
+        self.last = None;
+        self.runner.wake();
+        // the next request is not about its parts
+        self.talk.start_over()?;
+        Ok(None)
+    }
+
+    /// What he said is for the memory. What was planned he said long ago.
+    fn hear(&mut self, wish: &Wish<'_>, result: &ToApp, way: &[String], approved: Vec<String>) {
+        if wish.is_watched {
+            self.keeper.hear(remember::turn(wish.words, result, way, approved), now().date());
+        }
+    }
+
+    /// Whether this is being done, was done last, or is not wanted any more.
+    pub(super) fn is_begun(&self, id: &str) -> bool {
+        let is_job = jobs::find(&self.jobs, id).is_some_and(|job| !job.parts.is_empty());
+        is_job || self.last.as_ref().is_some_and(|last| last.id == id) || self.put_off.contains(&FromApp::Stop { id: id.to_owned() })
+    }
+
+    /// Claude did not answer, so nobody asks the same process again.
+    pub(super) fn ask_anew(&mut self) -> Result<(), BrainError> {
+        self.talk.start_over()?;
+        self.judge = judge(&self.talk.thinker)?;
+        Ok(())
+    }
+
+    pub(super) fn has_work(&self, is_heard: bool) -> bool {
+        self.runner.has_work(&self.jobs, &self.last_app, is_heard, now())
+    }
+
+    /// Does the next part of a job.
+    pub(super) async fn go_on(&mut self, phone: &mut Phone, catalog: &Catalog, app: Option<&mut Companion>) -> Result<(), ServeError> {
+        let mut runner = std::mem::take(&mut self.runner);
+        let result = runner.go_on(&mut Shift { service: self, phone, catalog, app }).await;
+        self.runner = runner;
+        self.opened = self.opened.map(|_| Instant::now());
+        Ok(result?)
+    }
+
+    /// Everything that can be done now, for planned work, before the phone goes back to sleep. How it ended is told only if
+    /// that `is_heard`.
+    pub(super) async fn carry_on(&mut self, is_heard: bool, phone: &mut Phone, catalog: &Catalog, mut app: Option<&mut Companion>) -> Result<(), ServeError> {
+        while self.put_off.is_empty() && self.has_work(is_heard) {
+            self.go_on(phone, catalog, app.as_deref_mut()).await?;
+        }
+        Ok(())
+    }
+
+    /// A phone that was opened for a job is locked again when nothing more can be done for a while.
+    pub(super) async fn lock_again(&mut self, phone: &mut Phone, is_heard: bool) -> Result<(), PhoneError> {
+        if self.opened.is_none_or(|last| last.elapsed() < TIME_TO_SAY_IT) || self.has_work(is_heard) {
+            return Ok(());
+        }
+        self.opened = None;
+        if phone.is_locked().await? { Ok(()) } else { phone.lock().await }
+    }
+
+    /// Looks whether the owner has done what a job waits for.
+    pub(super) async fn watch(&mut self, phone: &mut Phone, catalog: &Catalog, app: Option<&mut Companion>) -> Result<(), ServeError> {
+        let mut runner = std::mem::take(&mut self.runner);
+        let result = runner.watch(&mut Shift { service: self, phone, catalog, app }).await;
+        self.runner = runner;
+        Ok(result?)
+    }
+
+    /// The app has the result, so it will not ask again for a plain request.
+    pub(super) fn put_away(&mut self, id: &str) -> Result<(), StoreError> {
+        if jobs::find(&self.jobs, id).is_some_and(|job| job.parts.is_empty()) { jobs::remove(&mut self.jobs, id) } else { Ok(()) }
+    }
+
+    /// Tells what came of the last request, again as well: an app that has heard it already does not listen.
+    pub(super) fn tell_last(&self, app: Option<&Companion>) {
+        if let (Some(app), Some(last)) = (app, &self.last) {
+            app.send_about(&last.id, last.result.clone());
+        }
+    }
+
+    /// Shows the app what there is to do, also that there is nothing any more.
+    pub(super) fn show_job(&self, app: Option<&Companion>) {
+        let Some(app) = app else { return };
+        let job = match self.runner.open_call(&self.jobs) {
+            Some((job, card)) => Some(line(job, Some(card))),
+            None => self.jobs.all().iter().rfind(|job| !job.parts.is_empty()).map(|job| line(job, None)),
+        };
+        app.send(ToApp::Job { job });
+    }
+}
+
+struct Shift<'a> {
+    service: &'a mut Service,
+    phone: &'a mut Phone,
+    catalog: &'a Catalog,
+    app: Option<&'a mut Companion>,
+}
+
+impl Shift<'_> {
+    /// Why it does not go on, for an owner who is looking at the steps.
+    fn explain(&self, job: &str, why: &str) {
+        if let Some(app) = &self.app {
+            app.send_about(job, ToApp::Working { text: why.to_owned() });
+        }
+    }
+
+    async fn work(&mut self, wish: &Wish<'_>) -> Result<Outcome, Broken> {
+        // he asked for this on an open phone or planned it, so it may be opened for the rest of it, too
+        let was_locked = self.phone.is_locked().await.map_err(|_| Broken::Off)?;
+        if self.service.open_up(self.phone).await.map_err(|_| Broken::Off)?.is_err() {
+            self.explain(wish.id, "Telefonun kilidini açınca devam ederim");
+            return Err(Broken::NotNow);
+        }
+        if was_locked {
+            self.service.opened = Some(Instant::now());
+        }
+        let result = match self.service.work(wish, None, self.phone, self.catalog, self.app.as_deref_mut()).await {
+            Ok(result) => result,
+            Err(ServeError::Store(error)) => return Err(error.into()),
+            Err(ServeError::Brain(error)) => Err(error.into()),
+            Err(error) => {
+                warn!(%error, "a part broke off");
+                return Err(Broken::Off);
+            }
+        };
+        let not_now = |error: BrainError| {
+            warn!(%error, "claude failed");
+            Broken::NotNow
+        };
+        match result {
+            Ok(Report { outcome: Outcome::Stopped, .. }) => {
+                self.service.talk.start_over().map_err(not_now)?;
+                Err(Broken::PutOff)
+            }
+            Ok(report) => {
+                // the next part gets a Claude that knows nothing of this one, warmed up while this part is being proven
+                if report.thoughts > 0 { self.service.talk.start_over().map_err(not_now)? } else { self.service.talk.last_used = None }
+                Ok(report.outcome)
+            }
+            Err(AgentError::Store(error)) => Err(error.into()),
+            Err(AgentError::Brain(error)) => {
+                self.explain(wish.id, &format!("{} Sonra devam ederim.", self.service.why_silent(&error)));
+                self.service.ask_anew().map_err(not_now)?;
+                Err(not_now(error))
+            }
+            Err(error) => {
+                warn!(%error, "a part broke off");
+                Err(Broken::Off)
+            }
+        }
+    }
+}
+
+impl Crew for Shift<'_> {
+    fn jobs(&mut self) -> &mut dyn Keep {
+        &mut self.service.jobs
+    }
+
+    fn now(&self) -> DateTime {
+        now()
+    }
+
+    fn app(&self) -> String {
+        self.service.last_app.clone()
+    }
+
+    fn is_heard(&self) -> bool {
+        self.app.is_some()
+    }
+
+    async fn act(&mut self, job: &Job, number: usize) -> Result<Outcome, Broken> {
+        self.service.last_app = job.part(number).map(|part| part.app.clone()).unwrap_or_default();
+        let request = job.brief(number);
+        self.work(&Wish { id: &job.id, is_watched: !job.is_planned, request: &request, words: &job.words, is_new_talk: true, share: Some(Share { part: number, proof: None }) }).await
+    }
+
+    async fn check(&mut self, job: &Job, number: usize) -> Result<bool, Broken> {
+        let Some(proof) = Proof::of(job, number) else { return Ok(false) };
+        let request = proof.request();
+        // there is nothing to ask the owner when somebody only looks
+        let outcome = self.work(&Wish { id: &job.id, is_watched: false, request: &request, words: &job.words, is_new_talk: true, share: Some(Share { part: number, proof: Some(&proof) }) }).await?;
+        let is_seen = matches!(outcome, Outcome::Done(_));
+        info!(part = number, is_seen, "looked for its proof");
+        Ok(is_seen)
+    }
+
+    async fn repeat(&mut self, key: &str, order: &Order) -> Option<Result<String, String>> {
+        let app = self.app.as_deref_mut()?;
+        app.send(ToApp::Order { id: key.to_owned(), order: order.clone() });
+        let answer = async {
+            loop {
+                match app.incoming.recv().await? {
+                    FromApp::Did { id, is_done, text } if id == key => return Some(if is_done { Ok(text) } else { Err(text) }),
+                    message if comes_next(&message) => self.service.put_off.push_back(message),
+                    _ => {}
+                }
+            }
+        };
+        tokio::time::timeout(TIME_TO_REPEAT, answer).await.ok().flatten()
+    }
+
+    async fn lead_to(&mut self, gate: &Gate) -> Result<(), Broken> {
+        self.phone.let_go();
+        match gate.apps.first() {
+            // on a locked phone he finds it when he comes
+            Some(bundle_id) if !self.phone.is_locked().await.unwrap_or(true) => self.phone.open(bundle_id, None).await.map(drop).map_err(|_| Broken::Off),
+            _ => Ok(()),
+        }
+    }
+
+    async fn look(&mut self) -> Option<Screen> {
+        if !self.phone.eyes().is_open() {
+            self.phone.reopen_eyes().await.ok()?;
+        }
+        agent::read(self.phone, "").await.ok()
+    }
+
+    fn show(&mut self, job: &Job, card: Option<&Inquiry>) {
+        if let Some(app) = &self.app {
+            app.send(ToApp::Job { job: Some(line(job, card.cloned())) });
+        }
+    }
+
+    fn conclude(&mut self, job: &Job, text: &str, has_worked: bool) {
+        info!(parts = job.parts.len(), has_worked, "a job is over");
+        let text = text.to_owned();
+        self.service.last = Some(Begun { id: job.id.clone(), result: if has_worked { ToApp::Done { text } } else { ToApp::Failed { text } } });
+        // an app that has not seen this one yet would not know what it is about
+        self.show(job, None);
+        self.service.tell_last(self.app.as_deref());
+    }
+}

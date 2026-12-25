@@ -101,7 +101,7 @@ travels with every message to the lock screen and with every alarm, because thos
 
 | What | Where |
 |---|---|
-| facts, use, habits, plans | sealed files in `~/Library/Application Support/Freefall` on the Mac, kept out of backups |
+| facts, use, habits, plans, unfinished jobs | sealed files in `~/Library/Application Support/Freefall` on the Mac, kept out of backups |
 | settings, the phone's address | files only the owner can read, in the same folder |
 | the passcode, his keys of other providers, the key of the sealed files, the key of the app, the key the phone knows this Mac by | the Mac's Keychain |
 | the last fifty requests, without the answers | the app's own folder on the phone, kept out of backups |

@@ -14,6 +14,7 @@ use crate::brains::Kept;
 use crate::core::fact::Memory;
 use crate::core::habit::{self, Habit};
 use crate::core::provider::{Provider, Secret};
+use crate::core::job::Job;
 use crate::core::schedule::{self, Plan, When};
 use crate::core::settings::Settings;
 use crate::core::usage::Diary;
@@ -49,7 +50,11 @@ struct Shelf<T> {
 
 impl<T: Serialize + DeserializeOwned + Default> Shelf<T> {
     fn load(name: &str) -> Result<Self, StoreError> {
-        let path = folder().join(name);
+        Self::load_from(&folder(), name)
+    }
+
+    fn load_from(folder: &Path, name: &str) -> Result<Self, StoreError> {
+        let path = folder.join(name);
         let content = match std::fs::read(&path) {
             Ok(bytes) => serde_json::from_slice(&bytes).map_err(|source| StoreError::Damaged { path: path.clone(), source })?,
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => T::default(),
@@ -147,9 +152,9 @@ impl Choices {
 }
 
 /// Whom he lets think.
-pub struct Thinkers(Shelf<Kept>);
+pub struct Thoughts(Shelf<Kept>);
 
-impl Thinkers {
+impl Thoughts {
     pub fn load() -> Result<Self, StoreError> {
         Shelf::load("brain.json").map(Self)
     }
@@ -167,7 +172,11 @@ pub struct Plans(Shelf<Vec<Plan>>);
 
 impl Plans {
     pub fn load(seal: &Seal) -> Result<Self, StoreError> {
-        Shelf::unseal(&folder(), "plans", seal).map(Self)
+        Self::load_from(&folder(), seal)
+    }
+
+    pub fn load_from(folder: &Path, seal: &Seal) -> Result<Self, StoreError> {
+        Shelf::unseal(folder, "plans", seal).map(Self)
     }
 
     pub fn all(&self) -> &[Plan] {
@@ -189,6 +198,50 @@ impl Plans {
         let was_there = kept.len() < self.all().len();
         self.0.replace(kept)?;
         Ok(was_there)
+    }
+}
+
+/// Where jobs are kept. What it has taken is there after a crash.
+pub trait Keep {
+    fn all(&self) -> &[Job];
+    fn replace(&mut self, jobs: Vec<Job>) -> Result<(), StoreError>;
+}
+
+/// What is not finished, on the disk.
+pub struct Jobs(Shelf<Vec<Job>>);
+
+impl Jobs {
+    pub fn load(seal: &Seal) -> Result<Self, StoreError> {
+        Self::load_from(&folder(), seal)
+    }
+
+    pub fn load_from(folder: &Path, seal: &Seal) -> Result<Self, StoreError> {
+        Shelf::unseal(folder, "jobs", seal).map(Self)
+    }
+}
+
+impl Keep for Jobs {
+    fn all(&self) -> &[Job] {
+        &self.0.content
+    }
+
+    fn replace(&mut self, jobs: Vec<Job>) -> Result<(), StoreError> {
+        self.0.replace(jobs)
+    }
+}
+
+/// The same for as long as this program runs, for whoever does single tasks and is not started again.
+#[derive(Default)]
+pub struct Passing(Vec<Job>);
+
+impl Keep for Passing {
+    fn all(&self) -> &[Job] {
+        &self.0
+    }
+
+    fn replace(&mut self, jobs: Vec<Job>) -> Result<(), StoreError> {
+        self.0 = jobs;
+        Ok(())
     }
 }
 

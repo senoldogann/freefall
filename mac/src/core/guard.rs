@@ -93,6 +93,11 @@ impl Risk {
         }
     }
 
+    /// Doing it once more does no harm: a setting can be set back, and nobody is signed in twice.
+    pub fn may_be_repeated(self) -> bool {
+        matches!(self, Self::Setting | Self::SignIn | Self::Grant)
+    }
+
     /// Whole words or phrases on a control, without accents.
     fn phrases(self) -> &'static [&'static str] {
         match self {
@@ -122,6 +127,11 @@ impl Risk {
             Self::React => &["begen"],
             Self::Security | Self::Install | Self::SignIn | Self::Grant | Self::Connection | Self::Setting | Self::Plan => &[],
         }
+    }
+
+    /// Whether somebody who says this speaks of such a step.
+    pub fn is_named_in(self, text: &str) -> bool {
+        self.is_in(&words(text))
     }
 
     fn is_in(self, text: &str) -> bool {

@@ -14,12 +14,12 @@ public struct HomeParts {
     /// The talk button. It takes the size it is given.
     public var stage: some View { StageButton(flight: flight, level: level, talk: actions.talk).placed(.stage) }
 
-    /// What is going on and what was said, while nothing is asked. An answer can take ten lines. Follows
-    /// `multilineTextAlignment`.
-    public var words: some View { Words(flight: flight) }
+    /// What is going on and what was said, while nothing is asked, with the steps of a longer job below. An answer can take
+    /// ten lines. Follows `multilineTextAlignment`.
+    public var words: some View { AboveSteps(steps: state.steps, isShown: flight.inquiry == nil) { Words(flight: flight) } }
 
     /// Takes the place of the words while the owner has to decide. Follows `multilineTextAlignment`.
-    public var question: some View { QuestionCard(inquiry: flight.inquiry) }
+    public var question: some View { AboveSteps(steps: state.steps, isShown: flight.inquiry != nil) { QuestionCard(inquiry: flight.inquiry) } }
 
     /// What the owner should know right now: that the Mac is missing, that its sign-in ends, that nothing is asked for a while.
     /// There may be several, at any moment, or none. Follows `multilineTextAlignment`.
@@ -53,7 +53,7 @@ public enum PastStyle: Hashable, Sendable {
 
 /// The parts by name, so that a test can see whether a look has forgotten one.
 public enum HomePart: Hashable, Sendable {
-    case stage, words, question, notices, permission, past, controls, wordmark, settings
+    case stage, words, steps, question, notices, permission, past, controls, wordmark, settings
 }
 
 /// Where the parts are that a look has placed.

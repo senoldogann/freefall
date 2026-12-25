@@ -3,6 +3,7 @@
 
 use tokio::sync::mpsc;
 
+use super::shift::comes_next;
 use super::{APP, Guess, ServeError, Service, judge, now};
 use crate::brain::BrainError;
 use crate::companion::{Companion, FromApp, ToApp};
@@ -68,7 +69,7 @@ impl Service {
         if is_thinking || self.talk.last_used.is_some() {
             self.talk.start_over()?;
         }
-        self.judge = judge(&self.talk.mind)?;
+        self.judge = judge(&self.talk.thinker)?;
         self.lessons = mpsc::unbounded_channel();
         self.last_habit = None;
         Ok(())
@@ -128,9 +129,10 @@ impl Service {
             loop {
                 match app.incoming.recv().await {
                     Some(FromApp::Consent { is_given }) => return Ok(is_given),
-                    Some(FromApp::Stop) | None => return Ok(false),
+                    Some(FromApp::Stop { .. }) | None => return Ok(false),
                     Some(FromApp::Settings { settings }) => self.choices.change(settings)?,
                     Some(FromApp::Memory { correction }) => self.keeper.postponed.push(correction),
+                    Some(message) if comes_next(&message) => self.put_off.push_back(message),
                     Some(_) => {}
                 }
             }

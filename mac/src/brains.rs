@@ -7,11 +7,11 @@ use serde::{Deserialize, Serialize};
 use tokio::sync::mpsc;
 use tracing::{info, warn};
 
-use crate::brain::{self, Brain, BrainError, Mind};
+use crate::brain::{self, Brain, BrainError, Thinker};
 use crate::core::prompt;
 use crate::core::provider::{Choice, Provider, Secret, explain};
 use crate::core::trial;
-use crate::store::{self, StoreError, Thinkers};
+use crate::store::{self, StoreError, Thoughts};
 
 /// What the owner does on the page.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
@@ -76,7 +76,7 @@ pub enum News {
 }
 
 pub struct Brains {
-    kept: Thinkers,
+    kept: Thoughts,
     keys: BTreeMap<Provider, Secret>,
     models: BTreeMap<Provider, Vec<String>>,
     busy: BTreeSet<Provider>,
@@ -89,13 +89,13 @@ pub struct Brains {
 impl Brains {
     pub fn load() -> Result<Self, StoreError> {
         let keys = Provider::ALL.into_iter().filter(|provider| provider.needs_key()).filter_map(|provider| Some((provider, store::brain_key(provider)?))).collect();
-        Ok(Self { kept: Thinkers::load()?, keys, models: BTreeMap::new(), busy: BTreeSet::new(), troubles: BTreeMap::new(), news: mpsc::unbounded_channel(), postponed: Vec::new() })
+        Ok(Self { kept: Thoughts::load()?, keys, models: BTreeMap::new(), busy: BTreeSet::new(), troubles: BTreeMap::new(), news: mpsc::unbounded_channel(), postponed: Vec::new() })
     }
 
     /// Who thinks now.
-    pub fn mind(&self) -> Mind {
+    pub fn thinker(&self) -> Thinker {
         let used = &self.kept.now().used;
-        Mind::new(used, self.keys.get(&used.provider).cloned())
+        Thinker::new(used, self.keys.get(&used.provider).cloned())
     }
 
     pub fn provider(&self) -> Provider {
@@ -219,11 +219,11 @@ impl Brains {
 
 /// Lets a model answer some requests on invented screens.
 pub async fn examine(choice: Choice, key: Option<Secret>) -> Result<Trial, BrainError> {
-    match answer_all(&Mind::new(&choice, key.clone())).await {
+    match answer_all(&Thinker::new(&choice, key.clone())).await {
         // a model that cannot think does not like to be told to think less
         Err(BrainError::Status { status: 400, body }) if body.contains("reasoning") => {
             let choice = Choice { takes_effort: false, ..choice };
-            let (right, ms) = answer_all(&Mind::new(&choice, key)).await?;
+            let (right, ms) = answer_all(&Thinker::new(&choice, key)).await?;
             Ok(Trial { choice, right, of: trial::QUESTIONS.len(), ms })
         }
         result => {
@@ -234,8 +234,8 @@ pub async fn examine(choice: Choice, key: Option<Secret>) -> Result<Trial, Brain
 }
 
 /// How many answers were right, and how long the first line took in the middle.
-async fn answer_all(mind: &Mind) -> Result<(usize, u64), BrainError> {
-    let mut brain = Brain::start(mind, prompt::SYSTEM)?;
+async fn answer_all(thinker: &Thinker) -> Result<(usize, u64), BrainError> {
+    let mut brain = Brain::start(thinker, prompt::SYSTEM)?;
     let (mut right, mut times) = (0, Vec::new());
     for question in &trial::QUESTIONS {
         let start = Instant::now();

@@ -1,0 +1,114 @@
+//! Which requests the real Claude cuts into parts, and whether the parts are right:
+//! cargo test --test planner -- --ignored --nocapture
+
+use std::time::Instant;
+
+use freefall::brain::{Brain, Thinker};
+use freefall::core::catalog::{App, Catalog};
+use freefall::core::job::{self, Part};
+use freefall::core::prompt::{self, Surroundings};
+
+struct Case {
+    said: &'static str,
+    /// The app of every part, in their order, with a star where a step cannot be undone. Empty: this is no job.
+    apps: &'static [&'static str],
+    /// How often the last part is done, if that was said. 0: as often as an earlier part finds something.
+    times: usize,
+}
+
+const CASES: [Case; 10] = [
+    Case { said: "WhatsApp'tan Ali'ye geç kalacağım yaz", apps: &[], times: 1 },
+    Case { said: "Yarın sabah 7'ye alarm kur ve karanlık modu aç", apps: &[], times: 1 },
+    Case { said: "Haritalar'da en yakın eczaneye yol tarifi aç", apps: &[], times: 1 },
+    Case { said: "Yarın 7'ye, 8'e ve 9'a alarm kur", apps: &[], times: 1 },
+    Case { said: "Takvime yarın 15:00'e dişçi, cumartesi 10:00'a toplantı ekle", apps: &[], times: 1 },
+    Case { said: "Yarın Helsinki'de hava nasılsa WhatsApp'tan anneme yaz", apps: &["Hava Durumu", "WhatsApp*"], times: 1 },
+    Case { said: "Takvimde yarınki ilk toplantımın yerini bul, haritadan ne kadar sürdüğüne bak ve WhatsApp'tan Ali'ye kaçta çıkacağımı yaz", apps: &["Takvim", "Harita", "WhatsApp*"], times: 1 },
+    Case { said: "Cuma günkü dişçi randevusunu takvimden sil ve WhatsApp'tan Ayşe'ye iptal ettiğimi yaz", apps: &["Takvim*", "WhatsApp*"], times: 1 },
+    Case { said: "Notlardaki misafir listesindeki herkese WhatsApp'tan yarınki yemek iptal yaz", apps: &["Notlar", "WhatsApp*"], times: 0 },
+    Case { said: "WhatsApp'tan Ali, Ayşe ve Mehmet'e yarınki yemek iptal yaz", apps: &["WhatsApp*"], times: 3 },
+];
+
+fn catalog() -> Catalog {
+    let ids = ["AppStore", "DocumentsApp", "Health", "Maps", "MobileAddressBook", "MobileSMS", "Music", "Passbook", "Preferences", "calculator", "camera", "mobilecal", "mobilemail", "mobilenotes", "mobilephone", "mobilesafari", "mobileslideshow", "mobiletimer", "reminders", "stocks", "weather"];
+    let apple = ids.iter().map(|id| App { bundle_id: format!("com.apple.{id}"), name: (*id).into(), schemes: Vec::new() });
+    let others = [("net.whatsapp.WhatsApp", "WhatsApp"), ("com.burbn.instagram", "Instagram"), ("com.spotify.client", "Spotify"), ("com.google.ios.youtube", "YouTube"), ("com.trendyol", "Trendyol"), ("com.duolingo", "Duolingo")];
+    Catalog::new(apple.chain(others.map(|(id, name)| App { bundle_id: id.into(), name: name.into(), schemes: Vec::new() })).collect())
+}
+
+const HOME: &str = "app \"SpringBoard\"\n1 icon \"Telefon\"\n2 icon \"Safari\"\n3 icon \"WhatsApp\"\n4 icon \"Takvim\"\n5 icon \"Notlar\"\n6 icon \"Harita\"";
+
+async fn answer(case: &Case) -> (Vec<String>, u128, u128) {
+    let catalog = catalog();
+    let around = Surroundings { now: "Friday 2026-12-25 10:12", plans: &[], facts: &[], screen: HOME };
+    let mut claude = Brain::start(&Thinker::plan("claude-sonnet-5-6"), prompt::SYSTEM).expect("started");
+    // as in the service, where it was started long before anybody speaks
+    tokio::time::sleep(std::time::Duration::from_secs(3)).await;
+    let start = Instant::now();
+    claude.ask(&prompt::opening(case.said, "Turkish", &catalog.names(), &catalog.links(), &around), None).await.expect("asked");
+    let (mut lines, mut first) = (Vec::new(), 0);
+    while let Some(line) = claude.next_line().await.expect("an answer") {
+        if lines.is_empty() {
+            first = start.elapsed().as_millis();
+        }
+        lines.push(line);
+    }
+    // as in the agent, a plan that does not fit goes back once
+    if lines.iter().any(|line| line.starts_with("part "))
+        && let Err(why) = job::read(&lines, &|name| catalog.find(name).is_some(), None)
+    {
+        println!("     sent back: {why}");
+        claude.ask(&format!("These parts do not fit together:\n{why}\nWrite all part lines again."), None).await.expect("asked");
+        lines.clear();
+        while let Some(line) = claude.next_line().await.expect("an answer") {
+            lines.push(line);
+        }
+    }
+    (lines, first, start.elapsed().as_millis())
+}
+
+/// What is wrong with an answer, if anything.
+fn flaw(case: &Case, lines: &[String]) -> Option<String> {
+    let is_job = lines.iter().any(|line| line.starts_with("part "));
+    if case.apps.is_empty() {
+        return is_job.then(|| "this is no job".into());
+    }
+    if !is_job {
+        return Some("this is a job".into());
+    }
+    if let Some(line) = lines.iter().find(|line| !line.starts_with("part ")) {
+        return Some(format!("something else among the parts: {line}"));
+    }
+    let catalog = catalog();
+    let parts = match job::read(lines, &|name| catalog.find(name).is_some(), None) {
+        Ok(parts) => parts,
+        Err(why) => return Some(why),
+    };
+    let is_final = |app: &str| parts.iter().any(|part| part.app == app && part.is_final);
+    let name = |part: &Part| format!("{}{}", part.app, if is_final(&part.app) { "*" } else { "" });
+    let mut apps: Vec<String> = parts.iter().map(name).collect();
+    // three parts for three people are as good as one that is done for each, and looking something up before it is deleted
+    // is no mistake
+    apps.dedup();
+    let last = parts.last()?;
+    let times = parts.iter().filter(|part| part.app == last.app).map(|part| part.each.len().max(1)).sum::<usize>();
+    let is_enough = if case.times == 0 { last.each.len() == 1 && last.each[0].starts_with('{') } else { times == case.times };
+    let waits = parts.len() == 1 || case.apps.len() == 1 || !last.after.is_empty();
+    (apps != case.apps || !is_enough || !waits).then(|| format!("{apps:?}, {times} times, after {:?}", last.after))
+}
+
+#[tokio::test]
+#[ignore = "asks the real Claude"]
+async fn only_jobs_become_parts_and_the_parts_are_right() {
+    let start = Instant::now();
+    let mut wrong = Vec::new();
+    for some in CASES.chunks(5) {
+        for (case, (lines, first, all)) in some.iter().zip(futures_util::future::join_all(some.iter().map(answer)).await) {
+            let flaw = flaw(case, &lines);
+            println!("{} {} [{first} ms to the first line, {all} ms]\n     {}", flaw.as_ref().map_or("ok   ".to_owned(), |flaw| format!("WRONG ({flaw})")), case.said, lines.join("\n     "));
+            wrong.extend(flaw.map(|flaw| format!("{}: {flaw}", case.said)));
+        }
+    }
+    println!("{} of {} right in {} s", CASES.len() - wrong.len(), CASES.len(), start.elapsed().as_secs());
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}

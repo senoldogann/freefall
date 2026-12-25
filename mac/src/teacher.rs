@@ -1,6 +1,6 @@
 //! Turns a task that worked into a habit, while nobody waits for it.
 
-use crate::brain::{Brain, BrainError, Mind};
+use crate::brain::{Brain, BrainError, Thinker};
 use crate::core::action::{self, Action, Aim};
 use crate::core::fact::{self, Name};
 use crate::core::habit;
@@ -40,8 +40,8 @@ pub struct Finished<'a> {
 }
 
 /// Asks for a habit. `None` if there is none to be had.
-pub async fn learn(mind: &Mind, task: &Finished<'_>) -> Result<Option<(String, Vec<String>)>, BrainError> {
-    let mut teacher = Brain::start(&mind.with_claude(MODEL), TEACHER)?;
+pub async fn learn(thinker: &Thinker, task: &Finished<'_>) -> Result<Option<(String, Vec<String>)>, BrainError> {
+    let mut teacher = Brain::start(&thinker.with_claude(MODEL), TEACHER)?;
     let way = straight(task.way).join("\n");
     let names: String = task.names.iter().filter(|name| fact::says(task.said, &name.said)).map(|name| format!("\nBy \"{}\" he means \"{}\"; a star stands for that name in the lines.", name.said, name.means)).collect();
     let message = format!("The owner said: {}{names}\nThese lines worked:\n{way}\nIt ended with: {}\nThe last page:\n<screen>\n{}\n</screen>", task.said, task.result, task.page);
@@ -80,6 +80,8 @@ fn is_sound(line: &str) -> bool {
     match action::parse(line) {
         Ok(Action::Tap(Aim::Number(_)) | Action::Hold(Aim::Number(_)) | Action::Type(Aim::Number(_), _) | Action::Set(Aim::Number(_), _)) => false,
         Ok(Action::Touch(..) | Action::Fail(_) | Action::Schedule { .. } | Action::Unschedule(_)) | Err(_) => false,
+        // a job is never the same twice
+        Ok(Action::Part(_) | Action::Keep(..) | Action::KeepValue(..) | Action::Need(..)) => false,
         Ok(_) => true,
     }
 }
