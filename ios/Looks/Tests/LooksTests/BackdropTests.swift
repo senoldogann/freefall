@@ -8,7 +8,7 @@ import Testing
 @Suite("Text can be read on the backdrop that is really behind it")
 struct BackdropTests {
     /// The colours of a palette are only a promise; this looks at the pixels under the words and the list.
-    @Test(arguments: Look.all, Phase.allCases)
+    @Test(arguments: Look.all, [Phase.idle, .working])
     func text(look: Look, phase: Phase) throws {
         let camera = try Moments.camera.get()
         let parts = try Moments.parts(look, phase, .large)

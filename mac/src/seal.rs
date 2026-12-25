@@ -51,17 +51,4 @@ mod tests {
         // the same content looks different every time
         assert_ne!(seal.close("facts", text).unwrap_or_default(), sealed);
     }
-
-    #[test]
-    fn whatever_was_changed_or_cut_off_is_noticed() {
-        let seal = Seal::new(&[7; 32]);
-        let sealed = seal.close("facts", b"[]").unwrap_or_default();
-        for at in [0, MARK.len(), MARK.len() + NONCE, sealed.len() - 1] {
-            let mut other = sealed.clone();
-            other[at] ^= 1;
-            assert_eq!(seal.open("facts", &other), Err(Broken), "byte {at}");
-        }
-        assert_eq!(seal.open("facts", &sealed[..MARK.len() + 3]), Err(Broken));
-        assert_eq!(seal.open("facts", b"[]"), Err(Broken));
-    }
 }

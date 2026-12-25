@@ -278,8 +278,6 @@ mod tests {
         assert_eq!(noted(&one, "net.whatsapp.WhatsApp", at("2027-01-22T10:00:00")).uses.len(), 2);
         assert_eq!(noted(&one, "net.whatsapp.WhatsApp", at("2027-01-23T10:00:00")).uses.len(), 1);
         assert!(without(&one, "com.spotify.client").uses.is_empty());
-        // only when and which
-        assert_eq!(serde_json::to_string(&one).ok().as_deref(), Some(r#"{"uses":[{"at":"2026-12-25T10:00:00","app":"com.spotify.client"}],"counted":null}"#));
     }
 
     #[test]

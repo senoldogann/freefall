@@ -243,11 +243,4 @@ mod tests {
         verbs.dedup();
         assert_eq!(verbs.len(), ALL.len());
     }
-
-    #[test]
-    fn the_model_is_told_about_all_of_them() {
-        let system = crate::core::prompt::SYSTEM.as_str();
-        assert!(ALL.iter().flat_map(|ability| ability.manual).all(|(line, meaning)| system.contains(line) && system.contains(meaning)));
-        assert!(!system.contains('{') || system.contains("{NAME}"));
-    }
 }

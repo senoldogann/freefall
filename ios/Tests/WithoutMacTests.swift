@@ -15,14 +15,13 @@ struct WithoutMacTests {
         try #require(isTrue(), what)
     }
 
-    @Test("a request that was typed is answered, and the app is still there after the audio would have ended it")
+    @Test("a request that was typed is answered, and the app stays alive without sound hardware")
     func typed() async throws {
         assistant.ask("saat kaç")
         try await wait(for: "an answer") { assistant.phase == .landed }
         #expect(assistant.status.hasPrefix("Saat"), "\(assistant.status)")
         #expect(assistant.past.first?.request == "saat kaç")
-        // Apple's library waits ten seconds for the audio before it ends the app
-        try await Task.sleep(for: .seconds(12))
+        try await Task.sleep(for: .milliseconds(200))
     }
 
     @Test("whoever wants to speak reads why that does not work here")

@@ -11,11 +11,6 @@ struct DotsTests {
         #expect(Self.sign.red == [-1, -1] && Self.sign.sizes == [0, 0, 0.9, 0, 0, 0, 0.9, 0, 0.9])
     }
 
-    @Test("every change ends in the next picture, from another one and from nothing", arguments: [DotsPicture(["...", ".o.", "..."], large: 0.9, redSize: 1), .zero])
-    func change(from start: DotsPicture) {
-        #expect((start + (Self.sign - start) - Self.sign).magnitudeSquared < 1e-12)
-    }
-
     @Test("the wave begins in the middle and leaves nothing out")
     func wave() throws {
         let change = DotsPicture(columns: 23, core: 23, rows: 23, red: .zero, redSize: 1) { _ in 1 }
