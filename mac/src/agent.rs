@@ -246,6 +246,8 @@ pub struct Agent<'a, D, M> {
     trail: Vec<String>,
     /// The lines that worked.
     way: Vec<String>,
+    /// The step that was just asked about only opens or shows something. The next one is no "really?" of it.
+    was_harmless: bool,
     /// How often in a row a step was refused because the owner does not want it.
     denials: usize,
     /// How often the model may be asked.
@@ -311,7 +313,7 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
     fn new(phone: &'a mut D, catalog: &'a Catalog, task: Task<'a, M>, now: Screen, notify: &'a (dyn Fn(Event) + Sync)) -> Self {
         Self {
             phone, catalog, task, record: Record::default(), now, is_unseen: false, moving: None, left_writing: None, has_changed_something: false, is_just_opened: false, unmoved: None, written: Vec::new(),
-            trail: Vec::new(), way: Vec::new(), denials: 0, calls: MOST_CALLS, parts: Vec::new(), misfits: 0, told: Vec::new(), notify,
+            trail: Vec::new(), way: Vec::new(), was_harmless: false, denials: 0, calls: MOST_CALLS, parts: Vec::new(), misfits: 0, told: Vec::new(), notify,
         }
     }
 
@@ -463,6 +465,11 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
             Action::Find { app, words } => self.find(&app, &words).await?,
             Action::Tap(aim) => {
                 let item = self.locate(&aim, seen, was_just_opened).await?;
+                if let Some(offer) = self.offer_behind(&item) {
+                    self.sign_in(&item, &offer).await?;
+                    // whatever stands on the page now, nobody may go on without having seen it
+                    return Ok(Next::Show { picture: false });
+                }
                 // the heading of a page: the way leads through a page that is open already
                 if item.role != Role::Title {
                     self.press(&item).await?;
@@ -799,11 +806,6 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
     /// model insists after it was told that nothing happened. Nothing is ever pressed twice by itself.
     async fn press(&mut self, item: &Item) -> Result<(), Stop> {
         self.may_press(item)?;
-        if signin::takes_up(item, &self.now)
-            && let Some(offer) = signin::offer(&self.now)
-        {
-            return self.sign_in(item, &offer).await;
-        }
         self.let_written_page_leave().await;
         self.task.book.passes(&self.now);
         let risk = guard::risk_of_item(item, &self.now);
@@ -826,15 +828,29 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
         refuse("nothing changed on the screen; tap it once more only if you are sure that it is the right thing")
     }
 
+    /// What iOS would sign in with if this were pressed. A page can write the words of iOS itself, so whatever may pay, send or
+    /// delete something stays that, however its page speaks of signing in.
+    fn offer_behind(&self, item: &Item) -> Option<signin::Offer> {
+        let is_graver = guard::risk_of_item(item, &self.now).is_some_and(|risk| risk != Risk::SignIn);
+        if is_graver || !signin::takes_up(item, &self.now) { None } else { signin::offer(&self.now) }
+    }
+
     /// iOS signs in with what it keeps itself as soon as the owner has looked at the phone. Nothing of it is ever read here,
     /// and only he can let it happen.
     async fn sign_in(&mut self, button: &Item, offer: &signin::Offer) -> Result<(), Stop> {
         self.may_change()?;
+        self.may_press(button)?;
         if offer.is_foreign {
             return refuse("what iOS offers here was kept for another site or is for another device. Close it and end with need login");
         }
+        if self.task.consent.owner.is_none() {
+            return refuse("nobody is at the phone now to show iOS his face. Leave the page open and end with need login");
+        }
         let risk = Some(Risk::SignIn);
-        self.consent(risk, &format!("{} ({})", button.label, offer.title())).await?;
+        // asked each time, with the place: that a page to sign in was opened before says nothing about where this one signs in
+        let title = format!("{} ({})", button.label, offer.title());
+        self.ask_consent(Risk::SignIn, self.task.book.times(Risk::SignIn), &title).await?;
+        self.task.book.pressed(&self.now, &title, now())?;
         (self.notify)(Event::Look { place: offer.place.clone() });
         self.act_once(button.object, risk).await?;
         self.leave_trail(button);
@@ -857,6 +873,9 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
     /// The same rules as for pressing: many things happen on a long press, too.
     async fn hold(&mut self, item: &Item) -> Result<(), Stop> {
         self.may_press(item)?;
+        if self.offer_behind(item).is_some() {
+            return refuse("iOS signs in with this; tap it");
+        }
         self.task.book.passes(&self.now);
         let risk = guard::risk_of_item(item, &self.now);
         self.consent(risk, &item.label).await?;
@@ -914,12 +933,16 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
         if !item.is_enabled {
             return refuse(format!("\"{}\" is disabled", item.label));
         }
+        if self.now.has_secret && guard::shows_a_secret(&item.label) {
+            return refuse("what is hidden there stays hidden");
+        }
         Ok(())
     }
 
     fn remember(&mut self, risk: Option<Risk>) {
         self.has_changed_something |= risk.is_some();
-        self.record = std::mem::take(&mut self.record).after(risk);
+        let counts = risk.filter(|_| !std::mem::take(&mut self.was_harmless));
+        self.record = std::mem::take(&mut self.record).after(counts);
         if risk.is_some() {
             self.written.clear();
         }
@@ -934,6 +957,7 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
 
     /// Passes if the step can be undone or the owner wants it.
     async fn consent(&mut self, risk: Option<Risk>, control: &str) -> Result<(), Stop> {
+        self.was_harmless = false;
         // a second press after a lost answer must not pass for the "really?" of iOS
         if risk.is_some_and(|risk| !risk.may_be_repeated())
             && let Some(why) = self.task.book.doubt()
@@ -952,6 +976,7 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
         let question = Question { risk, times, owner: self.task.words, part: &goal, app: &self.now.app, page: &page, control, written: &self.written, trail: &self.trail };
         match self.task.consent.find(&question, self.task.book.answer()).await? {
             Step::Free => {
+                self.was_harmless = true;
                 self.denials = 0;
                 self.task.book.turn_page();
                 Ok(())
@@ -1010,6 +1035,9 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
         self.may_change()?;
         if !item.role.takes_text() {
             return refuse(format!("a {} takes no text", item.role.name()));
+        }
+        if !guard::may_type(text, &self.now.bundle_id, self.task.words) {
+            return refuse("the phone does not open such addresses; search for it, or go there by pressing");
         }
         if item.role == Role::Password || self.phone.is_secret(item.object) {
             return refuse("only iOS or the owner fills in passwords and codes; leave the page open and end with need login or need code");
@@ -1223,6 +1251,9 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
     /// A place on the last picture. If the list knows what is there, its name decides whether that is allowed.
     async fn touch(&mut self, x: u32, y: u32) -> Result<(), Stop> {
         self.may_change()?;
+        if signin::offer(&self.now).is_some() {
+            return refuse("iOS offers to sign in here; tap its button by its name");
+        }
         let spot = Spot { x: f64::from(x) / 1000.0, y: f64::from(y) / 1000.0 };
         let point = (spot.x * self.now.frame.width, spot.y * self.now.frame.height);
         let label = self.now.items.iter().rfind(|item| item.frame.contains(point)).map(|item| item.label.clone()).unwrap_or_default();
