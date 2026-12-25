@@ -815,6 +815,9 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
         if !is_question {
             self.may_change()?;
         }
+        if matches!(order, Order::Silence { .. }) && !order::speaks_of_alarms(self.task.words) {
+            return refuse("only the owner himself has an alarm taken away, and he did not speak of one");
+        }
         let Some(hands) = self.task.hands.clone() else { return refuse("the phone cannot do this by itself now; do it on the screen") };
         let (id, order) = if is_question { (format!("{:016x}", rand::random::<u64>()), order) } else { self.task.book.intend_order(&order, now())?.or_else(refuse)? };
         for _ in 0..2 {

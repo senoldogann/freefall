@@ -36,6 +36,8 @@ pub fn narrate(action: &Action, seen: &Screen) -> String {
             "remind" => "Listene ekleniyor",
             "event" => "Takvime ekleniyor",
             "agenda" => "Takvime bakılıyor",
+            "alarms" => "Alarmlara bakılıyor",
+            "silence" => "Alarm siliniyor",
             _ => "Havaya bakılıyor",
         }
         .into(),

@@ -13,6 +13,8 @@ final class Hands {
         /// The owner has not been asked yet, or said no.
         case notAllowed(Permission)
         case nothingToUndo
+        /// None of the alarms that were set here is meant. It may be one of the app Saat, which no other app can read.
+        case notOurs
         case noPlace
         /// Apple does not give its weather to this app.
         case noWeather
@@ -23,13 +25,19 @@ final class Hands {
     private let calendar = Calendar.current
     private var turkish: Turkish { Turkish(calendar: calendar) }
     /// How to take back what was done for the last request, and what it was.
-    private var last: [(name: String, undo: () throws -> Void)] = []
+    private var last: [(name: String, undo: () async throws -> Void)] = []
     /// The owner has asked for something new since.
     private var isOver = false
 
-    /// What it cannot do today is work for the Mac from the first word on.
+    /// What it cannot do is work for the Mac from the first word on.
     func can(_ order: Order) -> Bool {
-        if case .weather = order { !isWeatherRefused } else { true }
+        switch order {
+        case .weather: !isWeatherRefused
+        case .silence(.timers): (try? AlarmManager.shared.alarms.contains(where: isTimer)) ?? false
+        case let .silence(which): (try? !meant(by: which).isEmpty) ?? false
+        case .alarms: (try? !alarms().isEmpty) ?? false
+        default: true
+        }
     }
 
     /// Returns what to tell the owner.
@@ -42,7 +50,9 @@ final class Hands {
         case let .agenda(day): try agenda(day)
         case let .weather(day, place): try await weather(day, place)
         case let .fact(fact): tell(fact)
-        case .undo: try undo()
+        case .alarms: try listAlarms()
+        case let .silence(which): try silence(which)
+        case .undo: try await undo()
         }
     }
 
@@ -65,6 +75,7 @@ final class Hands {
         let nineMinutes = AlarmKit.Alarm.CountdownDuration(preAlert: nil, postAlert: 9 * 60)
         let id = UUID()
         _ = try await AlarmManager.shared.schedule(id: id, configuration: .init(countdownDuration: nineMinutes, schedule: schedule, attributes: attributes))
+        names[id.uuidString] = alarm.label
         remember("alarm") { try AlarmManager.shared.cancel(id: id) }
         let subject = alarm.label.isEmpty ? "Alarm" : "\(alarm.label) alarmı"
         return "\(subject) \(alarm.days.isEmpty ? turkish.day(alarm.at, now: .now) : turkish.days(alarm.days)) \(turkish.at(alarm.at)) çalacak."
@@ -82,6 +93,72 @@ final class Hands {
         _ = try await AlarmManager.shared.schedule(id: id, configuration: .timer(duration: TimeInterval(seconds), attributes: attributes))
         remember("sayaç") { try AlarmManager.shared.cancel(id: id) }
         return "\(length) başladı."
+    }
+
+    /// What the alarms are called, which iOS does not tell again.
+    private var names: [String: String] {
+        get { UserDefaults.standard.dictionary(forKey: "alarmNames") as? [String: String] ?? [:] }
+        set { UserDefaults.standard.set(newValue, forKey: "alarmNames") }
+    }
+
+    /// Those that were set here and have not rung yet, the next one first. The ones of the app Saat no other app can read.
+    func alarms() throws -> [SetAlarm] {
+        let known = names
+        let week: [Locale.Weekday] = [.sunday, .monday, .tuesday, .wednesday, .thursday, .friday, .saturday]
+        let set = try AlarmManager.shared.alarms.compactMap { alarm -> SetAlarm? in
+            let name = known[alarm.id.uuidString] ?? ""
+            switch alarm.schedule {
+            case let .fixed(date): return SetAlarm(id: alarm.id, alarm: .init(at: date, days: [], label: name))
+            case let .relative(relative):
+                guard case let .weekly(weekdays) = relative.repeats else { return nil }
+                let days = Set(weekdays.compactMap { week.firstIndex(of: $0) }.map { $0 + 1 })
+                let next = days.compactMap { calendar.nextDate(after: .now, matching: DateComponents(hour: relative.time.hour, minute: relative.time.minute, weekday: $0), matchingPolicy: .nextTime) }.min()
+                return next.map { SetAlarm(id: alarm.id, alarm: .init(at: $0, days: days, label: name)) }
+            case nil: return nil
+            @unknown default: return nil
+            }
+        }
+        return set.sorted { $0.alarm.at < $1.alarm.at }
+    }
+
+    private func isTimer(_ alarm: AlarmKit.Alarm) -> Bool { alarm.schedule == nil }
+
+    /// "yarın 07.00", "hafta içi her gün 08.30"
+    func when(_ alarm: Order.Alarm) -> String { "\(alarm.days.isEmpty ? turkish.day(alarm.at, now: .now) : turkish.days(alarm.days)) \(turkish.time(alarm.at))" }
+
+    private func listAlarms() throws -> String {
+        let list = try alarms().map { when($0.alarm) + ($0.alarm.label.isEmpty ? "" : " \($0.alarm.label)") }
+        guard !list.isEmpty else { throw Failure.notOurs }
+        return "Kurduğum \(list.count == 1 ? "alarm" : "\(list.count) alarm"): \(list.joined(separator: ", ")). Saat uygulamasındakileri göremiyorum."
+    }
+
+    private func silence(_ which: Silenced) throws -> String {
+        if which == .timers {
+            let timers = try AlarmManager.shared.alarms.filter(isTimer)
+            guard !timers.isEmpty else { throw Failure.notOurs }
+            for timer in timers { try AlarmManager.shared.cancel(id: timer.id) }
+            return timers.count == 1 ? "Sayacı durdurdum." : "\(timers.count) sayacı durdurdum."
+        }
+        let chosen = try meant(by: which)
+        guard let first = chosen.first else { throw Failure.notOurs }
+        for one in chosen { try silence(one) }
+        return chosen.count == 1 ? "\(when(first.alarm).capitalizedFirst) alarmını sildim." : "\(chosen.count) alarmı sildim."
+    }
+
+    private func meant(by which: Silenced) throws -> [SetAlarm] {
+        let all = try alarms()
+        let waiting = all.map { one in
+            WaitingAlarm(id: one.id, name: one.alarm.label, hour: calendar.component(.hour, from: one.alarm.at), minute: calendar.component(.minute, from: one.alarm.at), day: one.alarm.days.isEmpty ? calendar.startOfDay(for: one.alarm.at) : nil)
+        }
+        let meant = Set(which.choose(from: waiting).map(\.id))
+        return all.filter { meant.contains($0.id) }
+    }
+
+    /// Taken back, it is set again.
+    func silence(_ one: SetAlarm) throws {
+        try AlarmManager.shared.cancel(id: one.id)
+        names[one.id.uuidString] = nil
+        remember("silinen alarm") { [weak self] in _ = try await self?.set(one.alarm) }
     }
 
     // MARK: calendar and reminders
@@ -128,8 +205,7 @@ final class Hands {
         let found = events.events(matching: events.predicateForEvents(withStart: start, end: end, calendars: nil)).sorted { $0.startDate < $1.startDate }
         // today only what is still to come
         let coming = found.filter { $0.isAllDay || $0.endDate > .now }
-        let name = turkish.day(day, now: .now)
-        let capital = name.prefix(1).uppercased(with: Locale(identifier: "tr_TR")) + name.dropFirst()
+        let capital = turkish.day(day, now: .now).capitalizedFirst
         guard !coming.isEmpty else { return found.isEmpty ? "\(capital) takvimin boş." : "\(capital) başka bir şey kalmadı." }
         let list = coming.prefix(6).map { $0.isAllDay ? "tüm gün \($0.title ?? "")" : "\(turkish.time($0.startDate)) \($0.title ?? "")" }
         let more = coming.count > list.count ? " ve \(coming.count - list.count) şey daha" : ""
@@ -185,18 +261,23 @@ final class Hands {
     /// Call with every new request. One request can be for many things, and they are taken back together.
     func beginRequest() { isOver = true }
 
-    private func remember(_ name: String, undo: @escaping () throws -> Void) {
+    private func remember(_ name: String, undo: @escaping () async throws -> Void) {
         if isOver { last = [] }
         isOver = false
         last.append((name, undo))
     }
 
-    private func undo() throws -> String {
+    private func undo() async throws -> String {
         guard !last.isEmpty else { throw Failure.nothingToUndo }
         let names = last.map(\.name)
-        while let step = last.last {
-            try step.undo()
-            last.removeLast()
+        // setting a silenced alarm again is remembered, too: whoever says it twice has it silenced once more
+        var steps = last
+        last = []
+        while let step = steps.popLast() {
+            do { try await step.undo() } catch {
+                last = steps + [step]
+                throw error
+            }
         }
         return "Geri aldım: \(names.formatted(.list(type: .and).locale(Locale(identifier: "tr_TR"))))."
     }
@@ -216,6 +297,16 @@ final class Hands {
         case .place: await places.ask()
         }
     }
+}
+
+/// An alarm that was set here, under the number iOS knows it by.
+struct SetAlarm: Identifiable {
+    let id: UUID
+    let alarm: Order.Alarm
+}
+
+extension String {
+    var capitalizedFirst: String { prefix(1).uppercased(with: Locale(identifier: "tr_TR")) + dropFirst() }
 }
 
 /// What the owner can allow Freefall to do by itself.

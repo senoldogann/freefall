@@ -32,6 +32,13 @@ private func short(_ order: Order?) -> String {
     case let .weather(day, place): "weather \(format.string(from: day).prefix(10))\(place.map { " \($0)" } ?? "")"
     case let .fact(fact): "fact \(fact.rawValue)"
     case .undo: "undo"
+    case .alarms: "alarms"
+    case .silence(.everyAlarm): "silence all"
+    case .silence(.timers): "silence timers"
+    case .silence(.alarm(nil)): "silence the only one"
+    case let .silence(.named(name)): "silence \(name)"
+    case let .silence(.alarm(time?)):
+        String(format: "silence %02d:%02d", time.hour, time.minute) + (time.isOpen ? "?" : "") + (time.day.map { " \(format.string(from: $0).prefix(10))" } ?? "")
     }
 }
 
@@ -86,6 +93,27 @@ private let noon = format.date(from: "2026-12-24 13:10")!
     ("Bugün günlerden ne", "fact date"),
     ("Bugün ayın kaçı", "fact date"),
     ("Geri al", "undo"),
+    ("14:00 alarmını sil", "silence 14:00"),
+    ("Yarın 14.00 alarmını iptal et", "silence 14:00 2026-12-25"),
+    ("7 alarmını kapat", "silence 07:00?"),
+    ("Yedideki alarmı sil", "silence 07:00?"),
+    ("Saat 7'deki alarmı kaldır", "silence 07:00?"),
+    ("Yedi buçuktaki alarmı siler misin", "silence 07:30?"),
+    ("Akşam yedideki alarmı iptal eder misin", "silence 19:00"),
+    ("Yarınki 7 alarmını sil", "silence 07:00? 2026-12-25"),
+    ("Alarmı sil", "silence the only one"),
+    ("Okul alarmını sil", "silence Okul"),
+    ("Deneme toplantısı alarmını iptal et", "silence Deneme toplantısı"),
+    ("Bütün alarmları sil", "silence all"),
+    ("Tüm alarmlarımı iptal et", "silence all"),
+    ("Alarmları kapat", "silence all"),
+    ("Sayacı durdur", "silence timers"),
+    ("Zamanlayıcıyı iptal et", "silence timers"),
+    ("sayacı kapatsana", "silence timers"),
+    ("Hangi alarmlar kurulu", "alarms"),
+    ("Alarmlarım neler", "alarms"),
+    ("Kurulu alarmlarımı göster", "alarms"),
+    ("Alarmım var mı", "alarms"),
 ])
 func understands(sentence: String, expected: String) {
     #expect(short(Reflex(calendar: calendar).order(for: sentence, now: night)) == expected)
@@ -108,7 +136,8 @@ func knowsWhatIsStillToCome(sentence: String, expected: String) {
 
 /// Whoever is not sure of every word has to leave it to somebody who is.
 @Test(arguments: [
-    "Yediye, yok sekize alarm kur", "Alarmı kurma", "Yarın yediye alarm kur ve Ali'ye yaz", "Yarın yediye alarm kur ve yaz", "Alarm kur", "Yedideki alarmı sil",
+    "Yediye, yok sekize alarm kur", "Alarmı kurma", "Yarın yediye alarm kur ve Ali'ye yaz", "Yarın yediye alarm kur ve yaz", "Alarm kur",
+    "Saat uygulamasındaki alarmı sil", "Alarm sesini kapat", "Yediye alarm kur ve sekizdekini sil", "Alarmı 8'e al", "Pazartesi günleri yedideki alarmı sil",
     "Ali'ye geç kalacağım yaz", "Annemi ara", "WhatsApp'ı aç", "Wi-Fi'ı kapat", "Saat kaçta kalkmam lazım", "Listeye süt ekle",
     "Hava durumunu Ali'ye yaz", "Bana bir hikaye anlat", "Yarın dokuzda bankaya gitmem gerektiğini hatırlat", "Pilimi neden bu kadar çabuk bitiyor",
     "Takvimimdeki toplantıyı sil", "Yarın saat üçte ne yapıyorum", "İki saat sonra hava nasıl olacak", "Saat 25'e alarm kur", "",
@@ -132,9 +161,31 @@ func leavesAloneWhatItDoesNotKnow(sentence: String) {
     (#"{"kind":"agenda","day":"2026-12-25"}"#, "agenda 2026-12-25"),
     (#"{"kind":"weather","day":"2026-12-24","place":"Ankara"}"#, "weather 2026-12-24 Ankara"),
     (#"{"kind":"alarm","days":[],"text":""}"#, "-"),
+    (#"{"kind":"alarms"}"#, "alarms"),
+    (#"{"kind":"silence","text":"14:00"}"#, "silence 14:00"),
+    (#"{"kind":"silence","text":"alarms"}"#, "silence all"),
+    (#"{"kind":"silence","text":"timers"}"#, "silence timers"),
+    (#"{"kind":"silence","text":"okul"}"#, "-"),
 ])
 func readsWhatTheMacWrites(line: String, expected: String) throws {
     #expect(short(try JSONDecoder().decode(WireOrder.self, from: Data(line.utf8)).order(in: calendar)) == expected)
+}
+
+/// The wrong alarm would be missed in the morning, so nobody is chosen when it is not clear.
+@Test func choosesTheAlarmThatIsMeant() {
+    let friday = format.date(from: "2026-12-25 00:00")!
+    let alarm = { (hour: Int, name: String, day: Date?) in WaitingAlarm(id: UUID(), name: name, hour: hour, minute: 0, day: day) }
+    let morning = alarm(7, "Okul", friday), evening = alarm(19, "", nil), noon = alarm(14, "Deneme toplantısı", friday)
+    let at = { (hour: Int, isOpen: Bool, day: Date?) in Silenced.alarm(.init(hour: hour, minute: 0, isOpen: isOpen, day: day)) }
+    #expect(at(7, true, nil).choose(from: [morning, evening, noon]) == [morning])
+    #expect(at(7, true, nil).choose(from: [evening, noon]) == [evening])
+    #expect(at(7, false, nil).choose(from: [evening]).isEmpty)
+    #expect(at(14, false, friday).choose(from: [morning, noon]) == [noon])
+    #expect(at(14, false, friday.addingTimeInterval(86400)).choose(from: [noon]).isEmpty)
+    #expect(Silenced.alarm(nil).choose(from: [noon]) == [noon] && Silenced.alarm(nil).choose(from: [noon, evening]).isEmpty)
+    #expect(Silenced.named("okul").choose(from: [morning, evening, noon]) == [morning] && Silenced.named("Toplantı").choose(from: [morning, evening, noon]) == [noon])
+    #expect(Silenced.named("spor").choose(from: [morning, evening, noon]).isEmpty && Silenced.named("okul").choose(from: [morning, alarm(8, "Okul", friday)]).isEmpty)
+    #expect(Silenced.everyAlarm.choose(from: [morning, evening]).count == 2 && Silenced.timers.choose(from: [morning]).isEmpty)
 }
 
 /// It runs on every word somebody says, on the main thread.

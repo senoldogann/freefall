@@ -1,7 +1,7 @@
 //! What the phone does by itself, at once and without its screen: our app has the alarms, the calendar, the reminders
 //! and the weather at hand.
 
-use jiff::civil::{Date, DateTime};
+use jiff::civil::{Date, DateTime, Time};
 use serde::{Deserialize, Serialize};
 
 use super::schedule::{self, When};
@@ -16,12 +16,16 @@ pub enum Order {
     Event { text: String, at: DateTime, end: Option<DateTime>, days: Vec<i8> },
     Agenda { day: Date },
     Weather { day: Date, place: Option<String> },
+    /// Which alarms our app has set.
+    Alarms,
+    /// Takes those away again: "14:00", "alarms" for all of them or "timers".
+    Silence { text: String },
 }
 
 impl Order {
     /// Whether it only tells the owner something.
     pub fn is_question(&self) -> bool {
-        matches!(self, Self::Agenda { .. } | Self::Weather { .. })
+        matches!(self, Self::Agenda { .. } | Self::Weather { .. } | Self::Alarms)
     }
 
     /// Whether this is most likely the same thing, only said in other words: no model names an alarm the same way twice.
@@ -43,8 +47,19 @@ impl Order {
             Self::Event { text, .. } => format!("{text} etkinliği"),
             Self::Agenda { .. } => "takvim".into(),
             Self::Weather { .. } => "hava".into(),
+            Self::Alarms => "alarmlar".into(),
+            Self::Silence { text } => match text.as_str() {
+                "alarms" => "bütün alarmları silmek".into(),
+                "timers" => "sayacı durdurmak".into(),
+                time => format!("{time} alarmını silmek"),
+            },
         }
     }
+}
+
+/// Whether the owner himself speaks of alarms or timers. A text on the screen must not be able to have one taken away.
+pub fn speaks_of_alarms(words: &str) -> bool {
+    [" alarm", " sayac", " zamanlayici", " timer", " uyandir"].iter().any(|start| fold(words).contains(start))
 }
 
 /// Reads an order from its name and what stands in quotes after it. `Err` tells the model what is wrong with it.
@@ -72,6 +87,12 @@ pub fn parse(name: &str, words: &[String], now: DateTime) -> Result<Order, Strin
         }
         "agenda" => Ok(Order::Agenda { day: day(word(0), now)? }),
         "weather" => Ok(Order::Weather { day: day(word(0), now)?, place: word(1).cloned() }),
+        "alarms" => Ok(Order::Alarms),
+        "silence" => match word(0).map(|word| word.trim()) {
+            Some(which @ ("alarms" | "timers")) => Ok(Order::Silence { text: which.to_owned() }),
+            Some(time) => clock(time).map(|time| Order::Silence { text: time.strftime("%H:%M").to_string() }).ok_or_else(|| format!("\"{time}\" is no time like 14:00, \"alarms\" or \"timers\"")),
+            None => Err("write the time in quotes".into()),
+        },
         _ => Err(format!("there is no order {name}")),
     }
 }
@@ -85,6 +106,11 @@ fn time(text: &str, now: DateTime) -> Result<(DateTime, Vec<i8>), String> {
         When::Weekly { days, .. } => days,
     };
     Ok((at, days))
+}
+
+fn clock(text: &str) -> Option<Time> {
+    let (hour, minute) = text.split_once([':', '.'])?;
+    Time::new(hour.parse().ok()?, minute.parse().ok()?, 0, 0).ok()
 }
 
 fn day(text: Option<&String>, now: DateTime) -> Result<Date, String> {
@@ -111,6 +137,9 @@ mod tests {
             ("event", vec!["Dişçi", "2026-12-25 15:00", "2026-12-25 15:30"], r#"{"kind":"event","text":"Dişçi","at":"2026-12-25T15:00:00","end":"2026-12-25T15:30:00","days":[]}"#),
             ("agenda", vec!["2026-12-25"], r#"{"kind":"agenda","day":"2026-12-25"}"#),
             ("weather", vec![], r#"{"kind":"weather","day":"2026-12-24","place":null}"#),
+            ("alarms", vec![], r#"{"kind":"alarms"}"#),
+            ("silence", vec!["7:00"], r#"{"kind":"silence","text":"07:00"}"#),
+            ("silence", vec!["alarms"], r#"{"kind":"silence","text":"alarms"}"#),
         ] {
             assert_eq!(sent(name, &words).as_deref(), Ok(expected));
         }
@@ -118,7 +147,7 @@ mod tests {
         let is_like = |name: &str, a: &[&str], b: &[&str]| order(name, a).zip(order(name, b)).is_some_and(|(a, b)| a.is_like(&b));
         assert!(is_like("alarm", &["2026-12-25 07:00"], &["2026-12-25 07:00", "Uyan"]) && is_like("event", &["Dişçi", "2026-12-25 15:00"], &["Dişçi randevusu", "2026-12-25 15:00", "2026-12-25 16:00"]));
         assert!(is_like("remind", &["süt"], &["Süt!"]) && !is_like("remind", &["süt"], &["ekmek"]) && !is_like("alarm", &["2026-12-25 07:00"], &["2026-12-25 07:30"]) && !is_like("timer", &["600"], &["60"]));
-        for (name, words) in [("alarm", vec![]), ("alarm", vec!["2026-12-24 07:00"]), ("alarm", vec!["yarın"]), ("timer", vec!["0"]), ("remind", vec!["", "daily 08:00"]), ("event", vec!["Dişçi"])] {
+        for (name, words) in [("alarm", vec![]), ("alarm", vec!["2026-12-24 07:00"]), ("alarm", vec!["yarın"]), ("timer", vec!["0"]), ("remind", vec!["", "daily 08:00"]), ("event", vec!["Dişçi"]), ("silence", vec!["okul"]), ("silence", vec![])] {
             assert!(sent(name, &words).is_err(), "{name} {words:?}");
         }
     }

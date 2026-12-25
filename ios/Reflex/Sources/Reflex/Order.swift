@@ -11,13 +11,17 @@ public enum Order: Equatable, Sendable {
     case agenda(day: Date)
     case weather(day: Date, place: String?)
     case fact(Fact)
+    /// Which alarms were set here.
+    case alarms
+    /// They are not to ring any more.
+    case silence(Silenced)
     case undo
 
     /// Whether it may be done for whoever holds a locked phone: it shows nothing of the owner and takes nothing away.
     public var isHarmless: Bool {
         switch self {
         case .alarm, .timer, .reminder, .event, .weather, .fact: true
-        case .agenda, .undo: false
+        case .agenda, .alarms, .silence, .undo: false
         }
     }
 }
@@ -34,6 +38,71 @@ extension Order {
             self.at = at
             self.days = days
             self.label = label
+        }
+    }
+}
+
+/// Which alarms or timers are meant.
+public enum Silenced: Equatable, Sendable {
+    /// Nil: the only one there is.
+    case alarm(Time?)
+    /// "okul alarmı"
+    case named(String)
+    case everyAlarm, timers
+
+    public struct Time: Equatable, Sendable {
+        public let hour: Int
+        public let minute: Int
+        /// Seven was said, which can be in the evening, too.
+        public let isOpen: Bool
+        /// Midnight of the day, if one was said.
+        public let day: Date?
+
+        public init(hour: Int, minute: Int, isOpen: Bool, day: Date?) {
+            self.hour = hour
+            self.minute = minute
+            self.isOpen = isOpen
+            self.day = day
+        }
+    }
+}
+
+/// An alarm that waits, as far as it matters for who is meant.
+public struct WaitingAlarm: Equatable, Sendable {
+    public let id: UUID
+    public let hour: Int
+    public let minute: Int
+    /// Midnight of the day it rings on. Nil if it comes back every week.
+    public let day: Date?
+    public let name: String
+
+    public init(id: UUID, name: String, hour: Int, minute: Int, day: Date?) {
+        self.id = id
+        self.name = name
+        self.hour = hour
+        self.minute = minute
+        self.day = day
+    }
+}
+
+extension Silenced {
+    /// Whom the owner means. Nobody if that is not clear: the wrong alarm would be missed in the morning.
+    public func choose(from alarms: [WaitingAlarm]) -> [WaitingAlarm] {
+        switch self {
+        case .timers: return []
+        case .everyAlarm: return alarms
+        case .alarm(nil): return alarms.count == 1 ? alarms : []
+        case let .named(name):
+            let wanted = words(in: name).map(\.plain)
+            let found = alarms.filter { alarm in
+                let called = words(in: alarm.name).map(\.plain)
+                return !called.isEmpty && wanted.allSatisfy { word in called.contains { $0.hasPrefix(word) || word.hasPrefix($0) } }
+            }
+            return found.count == 1 ? found : []
+        case let .alarm(time?):
+            let fitting = { (hour: Int) in alarms.filter { $0.hour == hour && $0.minute == time.minute && (time.day == nil || time.day == $0.day) } }
+            let found = fitting(time.hour)
+            return found.isEmpty && time.isOpen ? fitting((time.hour + 12) % 24) : found
         }
     }
 }

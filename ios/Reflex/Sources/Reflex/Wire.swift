@@ -2,7 +2,7 @@ import Foundation
 
 /// An order as the Mac writes it. Times are the clock on the wall, days of the week begin with 1 for Monday.
 public struct WireOrder: Decodable, Equatable, Sendable {
-    enum Kind: String, Decodable { case alarm, timer, remind, event, agenda, weather }
+    enum Kind: String, Decodable { case alarm, timer, remind, event, agenda, weather, alarms, silence }
 
     let kind: Kind
     let at: String?
@@ -26,7 +26,21 @@ public struct WireOrder: Decodable, Equatable, Sendable {
             guard let text, let time else { return nil }
             return .event(title: text, start: time, end: end.flatMap { Self.date($0, "yyyy-MM-dd'T'HH:mm:ss", calendar) }, days: weekdays)
         case .agenda: return day.flatMap { Self.date($0, "yyyy-MM-dd", calendar) }.map { .agenda(day: $0) }
+        case .alarms: return .alarms
+        case .silence: return silenced(in: calendar).map { .silence($0) }
         case .weather: return day.flatMap { Self.date($0, "yyyy-MM-dd", calendar) }.map { .weather(day: $0, place: place) }
+        }
+    }
+
+    /// "alarms", "timers", or a time of the day.
+    private func silenced(in calendar: Calendar) -> Silenced? {
+        switch text {
+        case "alarms": return .everyAlarm
+        case "timers": return .timers
+        case let time?:
+            guard let date = Self.date(time, "HH:mm", calendar) else { return nil }
+            return .alarm(.init(hour: calendar.component(.hour, from: date), minute: calendar.component(.minute, from: date), isOpen: false, day: nil))
+        case nil: return nil
         }
     }
 

@@ -1,3 +1,4 @@
+import AlarmKit
 import Looks
 import SwiftUI
 
@@ -7,6 +8,7 @@ struct SettingsView: View {
     @AppStorage(Voice.key) private var voice = Voice.chosen
     @AppStorage(Taste.lookKey) private var look = Look.altimeter.id
     @State private var isReachedAnywhere = PrivateNetwork.address != nil
+    @State private var alarms: [SetAlarm] = []
     @Environment(\.dismiss) private var dismiss
     @Environment(\.colors) private var colors
 
@@ -40,6 +42,24 @@ struct SettingsView: View {
                 Section {
                     NavigationLink { TrustPage(assistant: assistant) } label: {
                         LabeledContent("Ne kadar sorayım?") { Text(assistant.trust.current(at: .now).mode.name).foregroundStyle(.soft) }
+                    }
+                }
+                if !alarms.isEmpty {
+                    Section {
+                        ForEach(alarms) { one in
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text(assistant.hands.when(one.alarm).capitalizedFirst)
+                                if !one.alarm.label.isEmpty { Text(one.alarm.label).typeset(\.detail).foregroundStyle(.soft) }
+                            }
+                        }
+                        .onDelete { offsets in
+                            for one in offsets.map({ alarms[$0] }) { try? assistant.hands.silence(one) }
+                            findAlarms()
+                        }
+                    } header: {
+                        Header("Alarmlar")
+                    } footer: {
+                        Footer("Bunları ben kurdum, Saat uygulaması göstermez. \"14.00 alarmını sil\" demen de yeter.")
                     }
                 }
                 Section {
@@ -84,7 +104,15 @@ struct SettingsView: View {
             }
         }
         .presentationDetents([.large])
+        .task {
+            findAlarms()
+            for await _ in AlarmManager.shared.alarmUpdates { findAlarms() }
+        }
     }
+}
+
+extension SettingsView {
+    private func findAlarms() { alarms = (try? assistant.hands.alarms()) ?? [] }
 }
 
 private struct PermissionRow: View {

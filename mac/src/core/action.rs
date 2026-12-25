@@ -129,7 +129,7 @@ pub fn parse(line: &str) -> Result<Action, Unreadable> {
             let (kind, after) = rest.split_once(char::is_whitespace).unwrap_or((rest, ""));
             Action::Need(Need::read(kind), quoted(after).map(|(what, _)| what).unwrap_or_default())
         }
-        "alarm" | "timer" | "remind" | "event" | "agenda" | "weather" => {
+        "alarm" | "timer" | "remind" | "event" | "agenda" | "weather" | "alarms" | "silence" => {
             let mut words = all_quoted(rest);
             // numbers are often written without quotes
             if words.is_empty() && !rest.is_empty() {

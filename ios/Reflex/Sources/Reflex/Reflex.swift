@@ -13,9 +13,25 @@ public struct Reflex: Sendable {
         let all = said.filter { !Self.courtesies.contains($0.plain) }
         guard !all.isEmpty else { return nil }
         if let timer = timer(all, isQuestion: isQuestion, now: now) { return timer }
+        if let silence = silence(all, isQuestion: isQuestion, now: now) { return silence }
         guard let (moment, rest) = TimeReader(now: now, calendar: calendar).read(all) else { return nil }
         let request = Request(moment: moment, rest: rest.filter { !["bir", "bi"].contains($0.plain) }, isQuestion: isQuestion, now: now, calendar: calendar)
-        return request.alarm ?? request.reminder ?? request.event ?? request.agenda ?? request.weather ?? request.fact ?? request.undo
+        return request.alarms ?? request.alarm ?? request.reminder ?? request.event ?? request.agenda ?? request.weather ?? request.fact ?? request.undo
+    }
+
+    /// "Yedideki alarmı sil", "yarınki 7 alarmını iptal et": the one at seven is the one that rings at seven.
+    private func silence(_ all: [Word], isQuestion: Bool, now: Date) -> Order? {
+        guard all.contains(where: { $0.plain.hasPrefix("alarm") || $0.plain.hasPrefix("sayac") || $0.plain.hasPrefix("zamanlayici") || $0.plain == "timer" }) else { return nil }
+        let days = ["yarinki": "yarin", "bugunku": "bugun", "sabahki": "sabah", "aksamki": "aksam", "geceki": "gece"]
+        let bare = all.map { word in
+            if let day = days[word.plain] { return Word(said: word.said, plain: day, ending: nil) }
+            // 7'deki, yedideki
+            if let ending = word.ending, ["deki", "daki", "teki", "taki"].contains(ending) { return Word(said: word.said, plain: word.plain, ending: String(ending.dropLast(2))) }
+            let isAt = word.ending == nil && ["deki", "daki", "teki", "taki"].contains { word.plain.hasSuffix($0) }
+            return isAt ? Word(said: word.said, plain: String(word.plain.dropLast(2)), ending: nil) : word
+        }
+        guard let (moment, rest) = TimeReader(now: now, calendar: calendar).read(bare) else { return nil }
+        return Request(moment: moment, rest: rest.filter { !["bir", "bi"].contains($0.plain) }, isQuestion: isQuestion, now: now, calendar: calendar).silence
     }
 
     /// Say nothing about what is wanted.
@@ -92,6 +108,46 @@ private struct Request {
         if left.last?.plain == "icin" { left.removeLast() } else if !left.isEmpty { return nil }
         guard left.count <= 3, Self.isPlain(left), let date = moment.date(after: now, calendar: calendar, for: wake == nil ? .alarm : .waking) else { return nil }
         return .alarm(Order.Alarm(at: date, days: moment.days, label: title(left)))
+    }
+
+    /// "14:00 alarmını sil", "bütün alarmları kapat", "sayacı iptal et"
+    var silence: Order? {
+        var left = rest
+        guard let verb = left.lastIndex(where: { isVerb($0, ["sil", "kaldir", "kapat", "durdur", "sustur", "et", "ed"]) }) else { return nil }
+        // "iptal et", "iptal eder misin"
+        let isHalf = isVerb(left.remove(at: verb), ["et", "ed"])
+        if isHalf {
+            guard let cancel = left.lastIndex(where: { $0.plain == "iptal" }) else { return nil }
+            left.remove(at: cancel)
+        }
+        let isEvery = left.contains { ["butun", "tum", "hepsini", "tumunu"].contains($0.plain) }
+        left.removeAll { ["butun", "tum", "hepsini", "tumunu", "kurulu", "kurdugun"].contains($0.plain) }
+        let timers: Set<String> = ["sayac", "sayaci", "sayacimi", "sayaclari", "sayaclarimi", "zamanlayici", "zamanlayiciyi", "zamanlayicimi", "zamanlayicilari", "timer"]
+        if left.count == 1, timers.contains(left[0].plain), moment.isEmpty { return .silence(.timers) }
+        guard let noun = left.firstIndex(where: { ["alarm", "alarmi", "alarmini", "alarmimi", "alarmlari", "alarmlarimi", "alarmlarini"].contains($0.plain) }) else { return nil }
+        let said = isEvery ? "" : left.remove(at: noun).plain
+        let isMany = isEvery || said.hasPrefix("alarmlar")
+        if isMany { return left.allSatisfy({ $0.plain.hasPrefix("alarm") }) && moment.isEmpty ? .silence(.everyAlarm) : nil }
+        // "7 alarmını": a bare number is no time anywhere else
+        var moment = moment
+        if moment.clock == nil, let number = Number.at(0, in: left), number.length == left.count, number.ending == nil, number.value < 24 {
+            moment.clock = .init(hour: number.value, minute: 0)
+            left = []
+        }
+        // "okul alarmını": whether there is one the hands know
+        if moment.isEmpty, said == "alarmini", noun == left.count, (1...3).contains(left.count), Self.isPlain(left) { return .silence(.named(left.map(\.said).joined(separator: " "))) }
+        guard left.isEmpty, moment.exact == nil, moment.days.isEmpty else { return nil }
+        if moment.isEmpty { return .silence(.alarm(nil)) }
+        guard let clock = moment.clock, let date = moment.date(after: now, calendar: calendar, for: .alarm) else { return nil }
+        let isOpen = moment.part == nil && !clock.isCertain && clock.hour <= 12
+        let hour = isOpen ? clock.hour : calendar.component(.hour, from: date)
+        return .silence(.alarm(.init(hour: hour, minute: clock.minute, isOpen: isOpen, day: moment.day)))
+    }
+
+    /// "Hangi alarmlar kurulu", "alarmlarım neler"
+    var alarms: Order? {
+        let asking: Set<String> = ["ne", "neler", "nedir", "hangi", "kac", "tane", "kurulu", "var", "mi", "goster", "soyle", "oku", "su", "an", "kacta", "olan"]
+        return moment.isEmpty && isOnly(["alarmlar", "alarmlarim", "alarmlarimi", "alarmim"], with: asking) && plain.count > 1 ? .alarms : nil
     }
 
     var reminder: Order? {
