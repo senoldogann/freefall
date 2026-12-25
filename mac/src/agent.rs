@@ -558,11 +558,14 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
         }
     }
 
-    /// Where there is one place to write, that is the one the model means, however it calls it.
+    /// Where there is one place to write, that is the one the model means, however it calls it. A list with a search field is
+    /// no such place: what was to go into a new note would only be looked for.
     fn only_field(&self, aim: &Aim) -> Option<Item> {
+        let Aim::Name(name) = aim else { return None };
+        let is_search = ["ara", "bul", "search"].iter().any(|word| fold(name).contains(&format!(" {word}")));
         let mut fields = self.now.items.iter().filter(|item| item.role.takes_text());
-        match (aim, fields.next(), fields.next()) {
-            (Aim::Name(_), Some(only), None) => Some(only.clone()),
+        match (fields.next(), fields.next()) {
+            (Some(only), None) if only.role != Role::Search || is_search => Some(only.clone()),
             _ => None,
         }
     }

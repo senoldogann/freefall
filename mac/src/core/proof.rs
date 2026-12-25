@@ -6,17 +6,28 @@ use super::words::fold;
 /// Words with which a message says about itself that it did not get through.
 const UNSENT: [&str; 6] = [" taslak ", " draft ", " gonderilemedi ", " iletilmedi ", " gonderilmedi ", " not delivered "];
 
-fn says(item: &Item, text: &str) -> bool {
+/// Where things are kept for a while after somebody has thrown them away. A search finds them there, too.
+const BINS: [&str; 5] = [" son silinenler ", " son silinen ", " cop kutusu ", " recently deleted ", " trash "];
+
+fn is_thrown_away(item: &Item) -> bool {
+    item.text().split(',').any(|part| BINS.contains(&fold(part).as_str()))
+}
+
+fn mentions(item: &Item, text: &str) -> bool {
     let (wanted, said) = (fold(text), fold(&item.text()));
     // "Anne" is "Annem" in the list of chats, but 15 is not 150
     let has_ending = wanted.trim_end().ends_with(char::is_alphabetic);
-    let is_said = said.contains(if has_ending { wanted.trim_end() } else { &wanted });
-    !wanted.trim().is_empty() && is_said && !UNSENT.iter().any(|word| said.contains(word))
+    !wanted.trim().is_empty() && said.contains(if has_ending { wanted.trim_end() } else { &wanted })
+}
+
+fn says(item: &Item, text: &str) -> bool {
+    let said = fold(&item.text());
+    mentions(item, text) && !UNSENT.iter().any(|word| said.contains(word)) && !is_thrown_away(item)
 }
 
 /// Whether a text can be read on the page. What stands in a field may not be saved or sent yet, so it does not count.
 pub fn shows(screen: &Screen, text: &str) -> bool {
-    screen.items.iter().any(|item| !item.role.takes_text() && says(item, text))
+    screen.items.iter().any(|item| !item.role.takes_text() && !is_found_nothing(screen, item) && says(item, text))
 }
 
 /// The same where the thing itself was opened: what stands in the fields of a saved note is the note. A search field only
@@ -34,11 +45,25 @@ fn is_found_nothing(screen: &Screen, item: &Item) -> bool {
     is_search && item.role.is_passive() && NOTHING.iter().any(|words| said.contains(words))
 }
 
+/// Whether the app's own search shows that there is no such thing any more: it says so, or what it finds was thrown away.
+pub fn is_in_vain(screen: &Screen, text: &str) -> bool {
+    let is_asked = |item: &Item| item.role == Role::Search && fold(item.full_value()) == fold(text);
+    let is_told = |item: &Item| is_found_nothing(screen, item) || (is_thrown_away(item) && mentions(item, text));
+    screen.items.iter().any(is_asked) && screen.items.iter().any(is_told) && !holds(screen, text)
+}
+
+/// Whether somebody wants it out of the bin as well.
+pub fn is_about_a_bin(goal: &str) -> bool {
+    let goal = fold(goal);
+    BINS.iter().any(|bin| goal.contains(bin.trim_end())) || goal.contains(" kalici")
+}
+
 /// Whether all of this is said about the same thing: in one row, or on a page with its name as the heading. In a list of
 /// chats the name of one and the message to another prove nothing.
 fn is_together(screen: &Screen, texts: &[String]) -> bool {
     let is_heading = |name: &String| screen.items.iter().any(|item| item.role == Role::Title && says(item, name));
-    texts.len() < 2 || screen.items.iter().any(|item| texts.iter().all(|text| says(item, text))) || texts.first().is_some_and(is_heading)
+    let is_said_in = |item: &Item| !is_found_nothing(screen, item) && texts.iter().all(|text| says(item, text));
+    texts.len() < 2 || screen.items.iter().any(is_said_in) || texts.first().is_some_and(is_heading)
 }
 
 /// Whether what was to be sent still stands in the field it was written into. The name of the person or thing, which comes
@@ -49,7 +74,8 @@ pub fn is_left(screen: &Screen, texts: &[String]) -> bool {
 
 /// Whether somebody who says that something can be seen here has really read it: every word of his has to stand on the page.
 pub fn is_quote(screen: &Screen, quote: &str, may_be_in_field: bool) -> bool {
-    let readable = screen.items.iter().filter(|item| item.role != Role::Search && (may_be_in_field || !item.role.takes_text()));
+    let is_readable = |item: &&Item| item.role != Role::Search && !is_found_nothing(screen, item) && (may_be_in_field || !item.role.takes_text());
+    let readable = screen.items.iter().filter(is_readable);
     let page = fold(&readable.map(Item::text).collect::<Vec<_>>().join(" . "));
     let quote = fold(quote);
     let says_something = quote.split_whitespace().any(|word| word.chars().count() > 2);
@@ -112,9 +138,17 @@ mod tests {
         assert!(!holds(&search, "süt") && is_shown(&search, &[], &texts(&["süt"])) && !is_quote(&search, "süt", true));
         let nothing = page_of(&[(45, 0, "Arayın", "süt"), (48, 0, "“süt” için sonuç yok", "")]);
         assert!(is_shown(&nothing, &[], &texts(&["süt"])));
+        // nor was it written because a search for it found nothing
+        assert!(!is_shown(&nothing, &texts(&["süt"]), &[]) && !shows(&nothing, "süt") && !is_quote(&nothing, "süt", true));
         // but somebody may have written the same words
         let chat_says = page_of(&[(48, 0, "Ali", ""), (48, 0, "Süt için sonuç yok", "")]);
         assert!(holds(&chat_says, "süt"));
+        // what lies in the bin is found for weeks, and says where it is
+        let found = |row: &str| page_of(&[(45, 0, "Arayın", "süt"), (48, 1 << 16, "En İyi Eşleşenler", "1 Tane Bulundu"), (9, 1, row, "")]);
+        let (bin, list) = (found("süt, değişiklik: 05:12, iki litre, Son Silinenler"), found("süt, değişiklik: 05:12, iki litre, Notlar"));
+        assert!(is_in_vain(&bin, "süt") && is_in_vain(&nothing, "süt") && !shows(&bin, "süt"));
+        assert!(!is_in_vain(&list, "süt") && !is_in_vain(&nothing, "ekmek") && !is_in_vain(&chat_says, "süt"));
+        assert!(is_about_a_bin("süt notunu Son Silinenler'den de sil") && !is_about_a_bin("süt notunu sil"));
         // no text at all proves nothing
         assert!(!is_shown(&chat("", ""), &[], &[]) && !shows(&chat("", ""), " "));
     }

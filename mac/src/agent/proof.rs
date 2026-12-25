@@ -12,6 +12,7 @@ use crate::core::catalog::Catalog;
 use crate::core::guard;
 use crate::core::job::Job;
 use crate::core::ledger::State;
+use crate::core::links;
 use crate::core::proof;
 use crate::core::screen::{Item, Role, Screen};
 use crate::phone::Spot;
@@ -32,6 +33,9 @@ pub struct Proof {
     is_kept: bool,
     /// The phone took the press. If not, it takes more to show that something came of it.
     is_pressed: bool,
+    /// What the app's search does not find is gone: the thing stood there under this name before anything was pressed, or
+    /// nothing was pressed at all.
+    is_searched_for: bool,
 }
 
 /// How many pages an app may be away from its list.
@@ -48,7 +52,9 @@ impl Proof {
         let is_pressed = last.is_some_and(|entry| matches!(entry.state, State::Pressed | State::Confirmed));
         // the page of the last press is no more than a guess
         let place = last.map(|entry| if entry.listed_on.is_empty() && is_pressed { entry.step.about.clone() } else { entry.listed_on.clone() }).unwrap_or_default();
-        Some(Self { app: part.app.clone(), goal: job.fill(&part.goal), there, gone, place, is_kept: !part.is_final && last.is_none(), is_pressed })
+        let (goal, traces) = (job.fill(&part.goal), job.traces(number));
+        let is_searched_for = (traces.is_empty() || traces.iter().any(|entry| !entry.listed_on.is_empty())) && !proof::is_about_a_bin(&goal);
+        Some(Self { app: part.app.clone(), goal, there, gone, place, is_kept: !part.is_final && last.is_none(), is_pressed, is_searched_for })
     }
 
     /// What Claude is asked if code does not find the place.
@@ -126,10 +132,7 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
         self.now = self.glance().await?;
         self.open(&proof.app, None).await?;
         self.rest().await?;
-        let Some(name) = proof.there.first() else {
-            // hours after a break the app may have opened another list under the same heading
-            return Ok(proof.is_pressed && proof.is_place(&self.now) && self.is_nowhere(&proof.gone).await?);
-        };
+        let Some(name) = proof.there.first() else { return self.misses(proof).await };
         for _ in 0..=MOST_BACK {
             self.make_way()?;
             if proof.is_seen(&self.now, false) || self.opens_to(name, proof).await? {
@@ -151,6 +154,44 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
             }
         }
         Ok(false)
+    }
+
+    /// Whether something that was deleted is gone. The app's own search tells it in a second, however long the list is, and
+    /// wherever the thing was deleted from.
+    async fn misses(&mut self, proof: &Proof) -> Result<bool, Stop> {
+        // where words go out to the internet nobody types them only to be sure
+        let has_search = |screen: &Screen| links::search(&screen.bundle_id, "").is_none() && screen.items.iter().any(|item| item.role == Role::Search);
+        // hours after a break the app may have opened another list under the same heading
+        let is_place = proof.is_pressed && proof.is_place(&self.now);
+        if is_place && !(proof.is_searched_for && has_search(&self.now)) {
+            return self.is_nowhere(&proof.gone).await;
+        }
+        for _ in 0..if proof.is_searched_for { MOST_BACK } else { 0 } {
+            self.make_way()?;
+            if has_search(&self.now) {
+                return self.is_searched_in_vain(&proof.gone).await;
+            }
+            if !self.back().await? {
+                break;
+            }
+            self.rest().await?;
+        }
+        Ok(false)
+    }
+
+    async fn is_searched_in_vain(&mut self, texts: &[String]) -> Result<bool, Stop> {
+        for text in texts {
+            let Some(field) = self.now.items.iter().find(|item| item.role == Role::Search).cloned() else { return Ok(false) };
+            self.put(&field, text).await?;
+            self.phone.press_return().await?;
+            self.await_results(text);
+            self.rest().await?;
+            // some say that there is nothing before they have looked everywhere, and more may stand further down
+            if !proof::is_in_vain(&self.now, text) || !self.is_nowhere(std::slice::from_ref(text)).await? {
+                return Ok(false);
+            }
+        }
+        Ok(true)
     }
 
     /// Opens the thing by its name, where there is a row for it, and reads the rest inside.

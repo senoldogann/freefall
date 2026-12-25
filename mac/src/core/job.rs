@@ -399,8 +399,8 @@ impl Gate {
         Self { need: Need::Answer, card, apps: Vec::new(), page: Vec::new(), since: now }
     }
 
-    fn doubt(entry: &Entry, now: DateTime) -> Self {
-        let content = format!("\"{}\" adımını yapmış olabilirim ama sonucunu göremedim.", entry.step.content);
+    fn doubt(title: &str, entry: &Entry, now: DateTime) -> Self {
+        let content = format!("Bunu yapmış olabilirim ama sonucunu göremedim: {}", sentence(title));
         Self { need: Need::Doubt, card: Inquiry { question: "Bir daha yapayım mı?".into(), place: entry.step.place(), content, yes: "Bir daha yap".into() }, apps: Vec::new(), page: Vec::new(), since: now }
     }
 
@@ -665,7 +665,8 @@ impl Job {
     /// It was looked for what a part did, and it could not be seen.
     pub fn doubted(&self, number: usize, now: DateTime) -> Self {
         let step = self.open(number).first().copied().or(self.traces(number).into_iter().rfind(|entry| entry.is_open()));
-        let Some(gate) = step.map(|entry| Gate::doubt(entry, now)) else { return self.clone() };
+        let title = self.part(number).map(|part| self.title(part)).unwrap_or_default();
+        let Some(gate) = step.map(|entry| Gate::doubt(&title, entry, now)) else { return self.clone() };
         Self { ledger: ledger::closed(&self.ledger, Some(number), ledger::State::Unknown), ..self.clone() }.parked(number, gate)
     }
 
@@ -816,8 +817,13 @@ impl Job {
         self.parts.iter().map(|part| Line { title: self.title(part), state: part.state.name() }).collect()
     }
 
+    /// What is done in a part, for the owner. For each of several: with their names, or "…" as long as nobody knows them.
     fn title(&self, part: &Part) -> String {
-        self.fill(&part.goal).chars().take(LONGEST_TITLE).collect()
+        let things: Vec<String> = self.fill_each(&part.each).into_iter().filter(|thing| named(thing).is_empty()).collect();
+        let about = |goal: &String| part.stand_ins().iter().fold(goal.clone(), |goal, name| goal.replace(name, &things.join(", ")));
+        let title = self.fill(&if things.is_empty() { part.goal.clone() } else { about(&part.goal) });
+        let title = named(&title).into_iter().fold(title.clone(), |title, name| title.replace(&format!("{{{name}}}"), "…"));
+        if title.chars().count() <= LONGEST_TITLE { title } else { title.chars().take(LONGEST_TITLE - 1).chain(['…']).collect() }
     }
 
     /// What the owner hears at the end, and whether everything worked. What is not certain is always named.
@@ -965,7 +971,7 @@ mod tests {
         // after the second try the ones that need it cannot be done either
         let lost = failed.begun(1).failed(1, "yok");
         assert_eq!((lost.next("", now), states(&lost)), (Next::Over, vec!["failed", "skipped", "skipped", "skipped"]));
-        assert_eq!(lost.result().0, "Olmadı: Yarınki ilk toplantının yeri ve saati (yok). Bu yüzden yapmadım: {yer} adresine arabayla ne kadar sürdüğü. Bu yüzden yapmadım: Ali'ye toplantının {saat}, yolun {sure} olduğunu yaz. Bu yüzden yapmadım: Notlar'a 'Toplantı' başlığıyla {yer} yaz.");
+        assert_eq!(lost.result().0, "Olmadı: Yarınki ilk toplantının yeri ve saati (yok). Bu yüzden yapmadım: … adresine arabayla ne kadar sürdüğü. Bu yüzden yapmadım: Ali'ye toplantının …, yolun … olduğunu yaz. Bu yüzden yapmadım: Notlar'a 'Toplantı' başlığıyla … yaz.");
         // what cannot be undone comes last, and staying in an app comes before the order
         assert_eq!(informed().next("", now), Next::Part(4));
         let two = super::Job::new("b", "", false, parts(&["part 1 \"a\" in \"Notlar\"", "part 2 \"b\" in \"Takvim\""]).unwrap_or_default(), now);
@@ -986,6 +992,10 @@ mod tests {
         let one = known.begun(numbers[1]).told(numbers[1], "Ali'ye yazdım").proven(numbers[1]);
         assert_eq!(one.next("WhatsApp", at("10:01:00")), Next::Part(numbers[2]));
         assert_eq!(one.begun(numbers[2]).proven(numbers[2]).next("WhatsApp", at("10:01:00")), Next::Part(3));
+        // no name stands before the owner that only this program knows
+        assert_eq!(start.lines()[1].title, "… kişisine iptal yaz");
+        let later = job(&["part 1 \"Hava\" in \"Hava Durumu\" gives hava", "part 2 \"{it} kişisine {hava} yaz\" each \"Ali\" \"Ayşe\" in \"WhatsApp\" sends proof \"{it}\""]);
+        assert_eq!(later.lines()[1].title, "Ali, Ayşe kişisine … yaz");
         // nobody to write to is no failure, a hundred are too many
         assert_eq!(states(&start.begun(1).kept(1, "gelen", &[]).proven(1)), ["done", "done", "waiting"]);
         assert_eq!(states(&start.begun(1).kept(1, "gelen", &(0..13).map(|name| name.to_string()).collect::<Vec<_>>()).proven(1)), ["done", "failed", "skipped"]);

@@ -6,6 +6,7 @@ use std::future::Future;
 
 use jiff::ToSpan;
 use jiff::civil::DateTime;
+use tracing::info;
 
 use crate::agent::Outcome;
 use crate::core::guard::Risk;
@@ -156,7 +157,7 @@ impl<'a> Book<'a> {
     pub fn passes(&mut self, screen: &Screen) {
         let gone = self.page().map(|(job, part)| job.proof(part.number).1).unwrap_or_default();
         if self.listed_on.is_none() && !gone.is_empty() && gone.iter().all(|text| proof::shows(screen, text)) {
-            self.listed_on = screen.items.iter().find(|item| item.role == Role::Title).map(|item| item.label.clone());
+            self.listed_on = screen.items.iter().find(|item| item.role == Role::Title).map(|item| item.label.clone()).or(Some(screen.app.clone()));
         }
     }
 
@@ -231,7 +232,9 @@ impl<'a> Book<'a> {
         let (there, gone) = self.part.map(|part| job.proof(part)).unwrap_or_default();
         let key = ledger::key(self.id, &step, before);
         // pressed once more, what it did the first time was not there before
-        let was_there = screen.is_some_and(|screen| proof::is_shown(screen, &there, &gone)) && job.ledger.iter().all(|entry| entry.key != key || entry.was_there || entry.state == ledger::State::Absent);
+        // a sheet that asks "really?" does not show the thing either, but it stood in the list before
+        let was_seen = there.is_empty() && self.listed_on.is_some();
+        let was_there = !was_seen && screen.is_some_and(|screen| proof::is_shown(screen, &there, &gone)) && job.ledger.iter().all(|entry| entry.key != key || entry.was_there || entry.state == ledger::State::Absent);
         let state = if step.is_final { ledger::State::Intended } else { ledger::State::Pressed };
         let entry = Entry { key: key.clone(), step, state, at: now, was_there, listed_on: self.listed_on.clone().unwrap_or_default() };
         self.at_hand = Some(key.clone());
@@ -394,6 +397,8 @@ impl Runner {
     /// Only the owner can go on. Something that may have worked is looked for once more before he is bothered with it.
     async fn call_owner(&mut self, crew: &mut impl Crew, job: Job, number: usize) -> Result<(), Broken> {
         let Some(gate) = job.gate(number) else { return Ok(()) };
+        let steps: Vec<_> = job.traces(number).iter().map(|entry| (entry.step.kind.clone(), entry.step.is_final, entry.state, entry.was_there)).collect();
+        info!(part = number, need = ?gate.need, ?steps, "the owner is needed");
         if gate.need == Need::Doubt && is_done(crew, &job, number).await? {
             save(crew.jobs(), job.proven(number))?;
             return Ok(());

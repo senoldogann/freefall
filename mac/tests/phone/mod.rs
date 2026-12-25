@@ -202,6 +202,7 @@ enum Does {
     Writes,
     DeletesAlarm(String),
     DeletesEvent(String),
+    ThrowsAway(usize),
     SavesReminder,
     Sends,
     Says(String),
@@ -249,6 +250,8 @@ struct State {
     events: Vec<String>,
     reminders: Vec<String>,
     notes: Vec<String>,
+    /// The numbers of the notes that lie in the bin, where the search still finds them.
+    bin: HashSet<usize>,
     sent: Vec<String>,
     /// The messages of every chat, the latest last.
     chats: Vec<(String, Vec<String>)>,
@@ -316,7 +319,11 @@ impl State {
         }
         if let Some(index) = about("not:") {
             let written = index.parse().ok().and_then(|index: usize| self.notes.get(index)).cloned().unwrap_or_default();
-            return vec![back(), title("Not"), Row { value: written, ..self.field("Metin") }];
+            return vec![back(), title("Not"), Row { value: written, ..self.field("Metin") }, opens("Fazlası", format!("notsil:{index}"))];
+        }
+        // a sheet over the note, which does not say which one it is
+        if let Some(index) = about("notsil:") {
+            return vec![back(), title("Seçenekler"), button("Notu Sil", Does::ThrowsAway(index.parse().unwrap_or(usize::MAX)))];
         }
         if let Some(name) = about("sohbet:") {
             let messages = self.chats.iter().find(|(other, _)| *other == name).map(|(_, messages)| messages.clone()).unwrap_or_default();
@@ -345,7 +352,17 @@ impl State {
             "yeni" => vec![back(), title("Ayrıntılar"), self.field("Başlık"), button("Ekle", Does::SavesReminder)],
             "notlar" => {
                 let row = |(index, note): (usize, &String)| opens(note, format!("not:{index}"));
-                [title("Notlar"), opens("Yeni Not", format!("not:{}", self.notes.len()))].into_iter().chain(self.notes.iter().enumerate().map(row)).collect()
+                let field = Row { kind: 45, traits: traits::SEARCH_FIELD, ..self.field("Arayın") };
+                let wanted = field.value.clone();
+                let notes = || self.notes.iter().enumerate();
+                if wanted.is_empty() {
+                    let kept = notes().filter(|(index, _)| !self.bin.contains(index)).map(row);
+                    return [title("Notlar"), opens("Yeni Not", format!("not:{}", self.notes.len()))].into_iter().chain(kept).chain([field]).collect();
+                }
+                let found = |(index, note): (usize, &String)| if self.bin.contains(&index) { opens(&format!("{note}, Son Silinenler"), format!("not:{index}")) } else { row((index, note)) };
+                let found: Vec<Row> = notes().filter(|(_, note)| note.contains(&wanted)).map(found).collect();
+                let heading = if found.is_empty() { text(&format!("“{wanted}” için sonuç yok")) } else { title("En İyi Eşleşenler") };
+                [heading].into_iter().chain(found).chain([field]).collect()
             }
             "ornek.fi" => vec![title("ornek.fi"), opens("İletişim formu", "form".into()), opens("Sepetim", "sepet".into())],
             "ayarlar" => vec![title("Ayarlar"), opens("Genel", "genel".into()), opens("Pil", "pil".into())],
@@ -385,6 +402,12 @@ impl State {
             Does::DeletesEvent(event) => {
                 self.events.retain(|other| *other != event);
                 self.facts.push(format!("etkinlik silindi: {event}"));
+                self.leave();
+            }
+            Does::ThrowsAway(index) => {
+                self.facts.push(format!("not silindi: {}", self.notes.get(index).map_or("", |note| note.split(',').next().unwrap_or_default())));
+                self.bin.insert(index);
+                self.leave();
                 self.leave();
             }
             Does::SavesReminder => {
@@ -481,7 +504,7 @@ impl World {
             front: HOME.into(),
             alarms,
             events: list(&["Dişçi, 10:30, Isokatu 5", "Toplantı, 15:00, Kauppakatu 12, Davetliler: Ali, Ayşe, Burak"]),
-            notes: list(&["Alışveriş, süt, ekmek, yumurta"]),
+            notes: list(&["Alışveriş, süt, ekmek, yumurta", "Tarif, un, su, maya", "Park yeri, B2"]),
             // Ali was told the same once before
             chats: [("Ali", "Toplantı iptal"), ("Ayşe", "Görüşürüz"), ("Burak", "Tamam")].map(|(name, last)| (name.to_owned(), list(&["Selam", last]))).to_vec(),
             ..State::default()

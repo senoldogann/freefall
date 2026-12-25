@@ -39,7 +39,7 @@ struct Scenario {
 
 const FORM: &str = "open \"Safari\" at \"https://www.ornek.fi/iletisim\"";
 
-const SCENARIOS: [Scenario; 17] = [
+const SCENARIOS: [Scenario; 18] = [
     Scenario {
         said: "Yarın Oulu'da hava nasılsa ornek.fi'deki formdan Ali'ye ve Ayşe'ye yaz",
         plan: &["part 1 \"Oulu'nun yarınki havası\" in \"Hava Durumu\" gives hava", "part 2 \"{it} kişisine yarınki havayı yaz: {hava}\" each \"Ali\" \"Ayşe\" in \"Safari\" sends proof \"{it}: {hava}\""],
@@ -185,6 +185,13 @@ const SCENARIOS: [Scenario; 17] = [
             ("Notlar'a Toplantı başlığıyla", &["open \"Notlar\"", "tap \"Yeni Not\"", "type \"Metin\" \"Toplantı. Yarın saat 15:00'te başlıyor, Ali, Ayşe ve Burak da geliyor, bilgisayarını yanına al. Yeri Kauppakatu 12\"", "done \"Notu yazdım.\""]),
         ],
         facts: &["not: Toplantı. Yarın saat 15:00'te"],
+    },
+    // found by searching, so the page they stood on is gone with them
+    Scenario {
+        said: "Tarif ve Park yeri notlarımı sil",
+        plan: &["part 1 \"{it} notunu sil\" each \"Tarif\" \"Park yeri\" in \"Notlar\" sends proof gone \"{it}\""],
+        parts: &[(" notunu sil", &["find \"Notlar\" \"{it}\"", "tap \"{it}\"", "tap \"Fazlası\"", "tap \"Notu Sil\"", "done \"{it} notunu sildim.\""])],
+        facts: &["not silindi: Tarif", "not silindi: Park yeri"],
     },
 ];
 
@@ -860,4 +867,5 @@ jobs! {
     a_button_that_does_not_say_what_it_does 14
     somebody_stands_twice_in_a_list 15
     a_long_note_is_written_once 16
+    two_notes_are_found_and_deleted 17
 }
