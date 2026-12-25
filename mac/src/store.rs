@@ -34,6 +34,8 @@ pub enum StoreError {
     Sealed { path: PathBuf, source: Broken },
     #[error("the key of our files in the Keychain has {0} bytes instead of 32")]
     Key(usize),
+    #[error("cannot write down how the home screen was: {0}")]
+    Layout(#[from] plist::Error),
     #[error("the Keychain refused: {0}")]
     Keychain(#[from] security_framework::base::Error),
 }
@@ -303,6 +305,55 @@ impl Habits {
     /// Leaves only these.
     pub fn keep(&mut self, habits: Vec<Habit>) -> Result<(), StoreError> {
         if habits.len() == self.all().len() { Ok(()) } else { self.0.replace(habits) }
+    }
+}
+
+/// How the home screen was: as iOS told it, and which apps were only in the App Library.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Before {
+    layout: String,
+    pub library: Vec<String>,
+}
+
+impl Before {
+    pub fn new(layout: &plist::Value, library: Vec<String>) -> Result<Self, StoreError> {
+        let mut text = Vec::new();
+        layout.to_writer_xml(&mut text)?;
+        Ok(Self { layout: String::from_utf8_lossy(&text).into_owned(), library })
+    }
+
+    pub fn layout(&self) -> Result<plist::Value, StoreError> {
+        Ok(plist::from_bytes(self.layout.as_bytes())?)
+    }
+}
+
+/// So many changes of the home screen can be undone, one after another.
+const MOST_LAYOUTS: usize = 5;
+
+/// How the home screen was before it was changed, the latest last.
+pub struct Layouts(Shelf<Vec<Before>>);
+
+impl Layouts {
+    pub fn load(seal: &Seal) -> Result<Self, StoreError> {
+        Self::load_from(&folder(), seal)
+    }
+
+    pub fn load_from(folder: &Path, seal: &Seal) -> Result<Self, StoreError> {
+        Shelf::sealed(folder, "layouts", seal).map(Self)
+    }
+
+    pub fn last(&self) -> Option<&Before> {
+        self.0.content.last()
+    }
+
+    pub fn keep(&mut self, before: Before) -> Result<(), StoreError> {
+        let surplus = (self.0.content.len() + 1).saturating_sub(MOST_LAYOUTS);
+        self.0.replace(self.0.content.iter().skip(surplus).cloned().chain([before]).collect())
+    }
+
+    pub fn drop_last(&mut self) -> Result<(), StoreError> {
+        let left = self.0.content.len().saturating_sub(1);
+        self.0.replace(self.0.content[..left].to_vec())
     }
 }
 

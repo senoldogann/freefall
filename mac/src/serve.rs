@@ -11,6 +11,7 @@ use jiff::civil::DateTime;
 use tokio::sync::{mpsc, oneshot, watch};
 use tracing::{info, warn};
 
+use crate::abilities;
 use crate::agent::{self, Agent, AgentError, Errand, Event, Outcome, Proof, Report, Task};
 use crate::aside::Behind;
 use crate::awake;
@@ -20,6 +21,7 @@ use crate::companion::{self, Companion, FromApp, Missing, PlanLine, ToApp};
 use crate::consent::{self, Consent};
 use crate::control;
 use crate::core::account::{self, SignIn};
+use crate::core::action::{self, Action};
 use crate::core::catalog::Catalog;
 use crate::core::fact;
 use crate::core::guard::Limits;
@@ -35,13 +37,15 @@ use crate::memory;
 use crate::phone::{self, Phone, PhoneError, Unlocking};
 use crate::remote;
 use crate::setup;
-use crate::store::{self, Choices, Habits, Jobs, Plans, StoreError};
+use crate::store::{self, Choices, Habits, Jobs, Layouts, Plans, StoreError};
 use crate::teacher;
 use crate::way::{Kind, Way};
 
 const TICK: Duration = Duration::from_secs(1);
 const BETWEEN_REPAIRS: Duration = Duration::from_secs(60);
 const BETWEEN_LOOKS_AT_SIGN_IN: Duration = Duration::from_secs(6 * 60 * 60);
+/// The same once a plan is used up: many owners go on with another account then. A look takes a tenth of a second.
+const BETWEEN_LOOKS_AT_LIMIT: Duration = Duration::from_secs(60);
 /// How often to look for an app that was just opened.
 const GLANCE: Duration = Duration::from_millis(250);
 /// Shorter than the pause after which the app takes a sentence for finished.
@@ -85,10 +89,11 @@ pub async fn serve(udid: &str) -> Result<(), ServeError> {
         udid: udid.to_owned(),
         way: Way::new(udid, store::anywhere(udid)?),
         key: store::shared_key()?,
-        talk: Conversation::new(&thinker)?,
-        judge: judge(&thinker)?,
+        talk: Conversation::new(&thinker),
+        judge: judge(&thinker),
         brains,
         plans: Plans::load(&seal)?,
+        layouts: Layouts::load(&seal)?,
         is_passcode_wrong: false,
         is_paired: false,
         last: shift::left_over(&jobs),
@@ -100,6 +105,7 @@ pub async fn serve(udid: &str) -> Result<(), ServeError> {
         last_habit: None,
         sign_in: None,
         sign_ins: watch_sign_in(),
+        looked_at_limit: Instant::now(),
         jobs,
         runner: Runner::default(),
         put_off: VecDeque::new(),
@@ -150,28 +156,34 @@ fn rest(was_attended: bool, is_hopeful: bool, searched: Duration) -> Duration {
     }
 }
 
+type SignIns = (mpsc::UnboundedSender<SignIn>, mpsc::UnboundedReceiver<SignIn>);
+
 /// Looks at the sign-in now and then. It ends after some weeks, and then nothing works any more.
-fn watch_sign_in() -> mpsc::UnboundedReceiver<SignIn> {
+fn watch_sign_in() -> SignIns {
     let (tell, sign_ins) = mpsc::unbounded_channel();
+    let teller = tell.clone();
     tokio::spawn(async move {
-        loop {
-            match brain::sign_in().await {
-                Ok(sign_in) => {
-                    if tell.send(sign_in).is_err() {
-                        return;
-                    }
-                }
-                Err(error) => warn!(%error, "cannot tell how claude is signed in"),
-            }
+        while look_at_sign_in(&teller).await {
             tokio::time::sleep(BETWEEN_LOOKS_AT_SIGN_IN).await;
         }
     });
-    sign_ins
+    (tell, sign_ins)
+}
+
+/// Returns whether anybody still wants to know.
+async fn look_at_sign_in(tell: &mpsc::UnboundedSender<SignIn>) -> bool {
+    match brain::sign_in().await {
+        Ok(sign_in) => tell.send(sign_in).is_ok(),
+        Err(error) => {
+            warn!(%error, "cannot tell how claude is signed in");
+            !tell.is_closed()
+        }
+    }
 }
 
 /// Nobody but Claude judges.
-fn judge(thinker: &Thinker) -> Result<Option<Brain>, BrainError> {
-    thinker.is_claude().then(|| Brain::start(&thinker.with_claude(consent::JUDGE_MODEL), consent::JUDGE)).transpose()
+fn judge(thinker: &Thinker) -> Option<Brain> {
+    thinker.is_claude().then(|| Brain::start(&thinker.with_claude(consent::JUDGE_MODEL), consent::JUDGE))
 }
 
 fn now() -> DateTime {
@@ -187,26 +199,36 @@ struct Conversation {
 }
 
 impl Conversation {
-    fn new(thinker: &Thinker) -> Result<Self, BrainError> {
-        Ok(Self { thinker: thinker.clone(), current: Brain::start(thinker, prompt::SYSTEM)?, spare: Brain::start(thinker, prompt::SYSTEM)?, last_used: None })
+    fn new(thinker: &Thinker) -> Self {
+        Self { thinker: thinker.clone(), current: Brain::start(thinker, &prompt::SYSTEM), spare: Brain::start(thinker, &prompt::SYSTEM), last_used: None }
     }
 
-    /// Whether the next request belongs to what was just talked about. If not, a new conversation begins.
-    fn goes_on(&mut self) -> Result<bool, BrainError> {
+    /// Whether the next request belongs to what was just talked about. If not, or if nobody is left who heard it, a new
+    /// conversation begins.
+    fn goes_on(&mut self) -> bool {
+        let is_there = self.current.is_there();
         match self.last_used {
-            Some(last) if last.elapsed() < MEMORY => return Ok(true),
-            Some(_) => self.start_over()?,
-            None => {}
+            Some(last) if is_there && last.elapsed() < MEMORY => return true,
+            None if is_there => {}
+            _ => self.start_over(),
         }
-        Ok(false)
+        false
     }
 
-    fn start_over(&mut self) -> Result<(), BrainError> {
+    /// With nobody who was there until now: the owner may have signed in with another account since they were started.
+    fn renew(&mut self) {
+        self.spare = Brain::start(&self.thinker, &prompt::SYSTEM);
+        self.start_over();
+    }
+
+    fn start_over(&mut self) {
+        if !self.spare.is_there() {
+            self.spare = Brain::start(&self.thinker, &prompt::SYSTEM);
+        }
         let allowance = self.current.allowance();
-        self.current = std::mem::replace(&mut self.spare, Brain::start(&self.thinker, prompt::SYSTEM)?);
+        self.current = std::mem::replace(&mut self.spare, Brain::start(&self.thinker, &prompt::SYSTEM));
         self.current.keep_allowance(allowance);
         self.last_used = None;
-        Ok(())
     }
 }
 
@@ -221,6 +243,7 @@ struct Service {
     /// Whom the owner lets think.
     brains: Brains,
     plans: Plans,
+    layouts: Layouts,
     /// The phone refused the passcode; trying it again could lock the owner out.
     is_passcode_wrong: bool,
     /// The app was told the key. It is told once; an app that forgets it asks the owner.
@@ -238,7 +261,9 @@ struct Service {
     last_habit: Option<(String, Instant)>,
     /// Nil until Claude Code has told.
     sign_in: Option<SignIn>,
-    sign_ins: mpsc::UnboundedReceiver<SignIn>,
+    sign_ins: SignIns,
+    /// When it was looked last whether a plan that is used up is still the one that counts.
+    looked_at_limit: Instant,
     /// What takes several parts, and how far it is.
     jobs: Jobs,
     runner: Runner,
@@ -262,6 +287,13 @@ struct Known {
     /// Nil for what needs no habit, such as opening an app.
     pattern: Option<String>,
     lines: Vec<String>,
+}
+
+impl Known {
+    /// The phone only has to be told, and an app that he wants closed does not have to come to the front first.
+    fn needs_no_page(&self) -> bool {
+        self.lines.first().is_some_and(|line| matches!(action::parse(line), Ok(Action::Deed(_))))
+    }
 }
 
 /// A task that is not begun a second time, and what the app is to hear if it asks for it once more.
@@ -305,6 +337,7 @@ impl Service {
         let mut news = phone.tell_about(&[companion::AWAKE, phone::LOCK_CHANGED, phone::FRONT_CHANGED]).await?;
         let mut front = phone.front();
         let mut app = self.find_app(&mut phone).await?;
+        let mut came_in = Instant::now();
         self.runner.wake();
         if !phone.is_locked().await? {
             front.look(Instant::now());
@@ -355,7 +388,7 @@ impl Service {
                         // it was only a guess: the sentence itself gets a fresh conversation
                         Err(error) => {
                             warn!(%error, "thinking ahead failed");
-                            self.talk.start_over()?;
+                            self.talk.start_over();
                             None
                         }
                         Ok(guess) => Some(guess),
@@ -372,8 +405,11 @@ impl Service {
                             info!(is_locked = phone.is_locked().await?, "lock changed");
                         }
                         phone::FRONT_CHANGED => {}
+                        // an app that opens rings more than once, and only while no Mac is with it. This one it has let in since
+                        _ if app.is_some() && at < came_in => continue,
                         _ => {
                             app = self.find_app(&mut phone).await?;
+                            came_in = Instant::now();
                             if app.is_none() {
                                 info!("the app rang, but nobody opened");
                             }
@@ -406,8 +442,10 @@ impl Service {
                     self.show_brains(app.as_ref());
                     continue;
                 }
-                Some(sign_in) = self.sign_ins.recv() => {
-                    self.sign_in = Some(sign_in);
+                Some(sign_in) = self.sign_ins.1.recv() => {
+                    if self.meet(sign_in) {
+                        guess.take();
+                    }
                     self.show_notices(app.as_ref());
                     continue;
                 }
@@ -419,7 +457,7 @@ impl Service {
                 () = std::future::ready(()), if !is_speaking && self.has_work(app.is_some()) => {
                     // whoever does the part takes the place of the Claude that was asked too early
                     if let Some(guess) = guess.take() {
-                        self.forget(&guess)?;
+                        self.forget(&guess);
                     }
                     self.go_on(&mut phone, &catalog, app.as_mut()).await?;
                     continue;
@@ -464,13 +502,15 @@ impl Service {
                 Some(Some(FromApp::Hearing { text })) => {
                     last_word = Some(Instant::now());
                     hearing = Some((text.clone(), Instant::now()));
-                    if self.known(&text, &catalog).is_some() {
+                    let known = self.known(&text, &catalog);
+                    if known.is_some() {
                         hearing = None;
                         if let Some(app) = &app {
                             app.send(ToApp::Known { text: text.clone() });
                         }
                     }
-                    if let Some(named) = catalog.mentioned(&text)
+                    if !known.is_some_and(|known| known.needs_no_page())
+                        && let Some(named) = catalog.mentioned(&text)
                         && opened_early.as_ref() != Some(&named.bundle_id)
                         && !phone.is_locked().await?
                     {
@@ -509,6 +549,7 @@ impl Service {
                     if !phone.is_there() {
                         return Ok(());
                     }
+                    self.look_at_limit();
                     if app.is_none() && !phone.eyes().is_open() {
                         phone.reopen_eyes().await?;
                     }
@@ -541,6 +582,10 @@ impl Service {
             return Some(Known { pattern: None, lines: Vec::new() });
         }
         let names = self.keeper.names(now().date());
+        // no way that was learned is faster than what the phone does at once
+        if let Some(lines) = abilities::known(words, &names, catalog) {
+            return Some(Known { pattern: None, lines });
+        }
         if let Some((pattern, lines)) = habit::recall(self.habits.all(), words, &names)
             && !habit::is_wrong_for(&self.keeper.about(words, now().date()), words, &pattern, &lines)
         {
@@ -561,7 +606,7 @@ impl Service {
         // and opening an app needs no lesson
         let is_only_open = report.way.iter().filter(|line| !line.starts_with("done")).all(|line| line.starts_with("open ") && !line.contains("\" at \""));
         // and what he only wants known is no work to do again
-        if report.thoughts == 0 || is_only_open || memory::is_telling(said) || report.way.iter().any(|line| ["alarm ", "timer ", "remind ", "event ", "agenda ", "weather ", "schedule "].iter().any(|order| line.starts_with(order))) {
+        if report.thoughts == 0 || report.has_gap || is_only_open || memory::is_telling(said) || report.way.iter().any(|line| ["alarm ", "timer ", "remind ", "event ", "agenda ", "weather ", "schedule "].iter().any(|order| line.starts_with(order))) {
             return;
         }
         let (said, way, page, tell) = (said.to_owned(), report.way.clone(), report.page.clone(), self.lessons.0.clone());
@@ -578,9 +623,9 @@ impl Service {
     /// The owner paused. If that was all, the answer is on its way before anybody knows; if not, it is thrown away.
     async fn think_ahead(&mut self, words: String, screen: Screen, last: Option<Guess>, catalog: &Catalog) -> Result<Guess, BrainError> {
         if let Some(last) = last {
-            self.forget(&last)?;
+            self.forget(&last);
         }
-        let is_following = self.talk.goes_on()?;
+        let is_following = self.talk.goes_on();
         let facts = self.keeper.tell(&words, is_following, now().date());
         let message = agent::first_message(&words, is_following, catalog, &self.plans, &facts, &screen);
         self.talk.current.ask(&message, None).await?;
@@ -589,8 +634,10 @@ impl Service {
     }
 
     /// A wrong guess must not become part of a new talk. In one that goes on it is just one more thing that was said.
-    fn forget(&mut self, guess: &Guess) -> Result<(), BrainError> {
-        if guess.is_following { Ok(()) } else { self.talk.start_over() }
+    fn forget(&mut self, guess: &Guess) {
+        if !guess.is_following {
+            self.talk.start_over();
+        }
     }
 
     /// The app on the phone, if it is running and is what it says it is.
@@ -651,8 +698,8 @@ impl Service {
         if self.brains.obey(wish)? {
             let thinker = self.brains.thinker();
             guess.take();
-            self.talk = Conversation::new(&thinker)?;
-            self.judge = judge(&thinker)?;
+            self.talk = Conversation::new(&thinker);
+            self.judge = judge(&thinker);
             self.keeper.thinker = thinker;
             self.show_notices(app);
         }
@@ -725,21 +772,63 @@ impl Service {
         }
     }
 
+    /// Takes in how the Mac is signed in. With another account nobody is asked any more who still knows the last one, and what
+    /// was known about its plan is forgotten. Returns whether it is another one.
+    fn meet(&mut self, sign_in: SignIn) -> bool {
+        let is_another = self.sign_in.as_ref().is_some_and(|last| sign_in.is_another(last));
+        self.sign_in = Some(sign_in);
+        if is_another && self.brains.provider() == Provider::ClaudePlan {
+            info!("the Mac is signed in with another account");
+            self.talk = Conversation::new(&self.brains.thinker());
+            self.judge = judge(&self.talk.thinker);
+        }
+        is_another
+    }
+
+    /// Whoever has used up his plan may sign in with another account at any moment, and nobody tells.
+    fn look_at_limit(&mut self) {
+        if self.talk.current.allowance().is_used_up() && self.looked_at_limit.elapsed() >= BETWEEN_LOOKS_AT_LIMIT {
+            self.looked_at_limit = Instant::now();
+            let tell = self.sign_ins.0.clone();
+            tokio::spawn(async move { look_at_sign_in(&tell).await });
+        }
+    }
+
+    /// If whoever thinks does not answer, somebody else is asked once: a program may have ended, and the Mac may be signed in with
+    /// another account by now. What was done until then is in the book, so nothing of it is done twice.
     async fn work(&mut self, wish: &Wish<'_>, guess: Option<Guess>, phone: &mut Phone, catalog: &Catalog, mut app: Option<&mut Companion>) -> Result<Result<Report, AgentError>, ServeError> {
+        let first = self.try_to_work(wish, guess, phone, catalog, app.as_deref_mut()).await?;
+        let Err(AgentError::Brain(error)) = &first else { return Ok(first) };
+        let is_plan = self.brains.provider() == Provider::ClaudePlan;
+        let is_another = is_plan && brain::sign_in().await.is_ok_and(|sign_in| self.meet(sign_in));
+        if !is_another && !matches!(error, BrainError::Stopped(_)) {
+            return Ok(first);
+        }
+        warn!(%error, is_another, "somebody else is asked");
+        if !is_another {
+            self.ask_anew();
+        }
+        self.try_to_work(wish, None, phone, catalog, app).await
+    }
+
+    async fn try_to_work(&mut self, wish: &Wish<'_>, guess: Option<Guess>, phone: &mut Phone, catalog: &Catalog, mut app: Option<&mut Companion>) -> Result<Result<Report, AgentError>, ServeError> {
         // another program that reads the screen ends our reading of it
         if !phone.eyes().is_open() {
             *phone = Phone::connect(&mut self.way).await?;
         }
         if let Err(why) = self.open_up(phone).await? {
-            return Ok(Ok(Report { outcome: Outcome::Failed(why.to_owned()), way: Vec::new(), page: String::new(), thoughts: 0, is_out_of_date: false }));
+            return Ok(Ok(Report { outcome: Outcome::Failed(why.to_owned()), way: Vec::new(), page: String::new(), thoughts: 0, is_out_of_date: false, has_gap: false }));
         }
         if wish.is_new_talk && self.talk.last_used.is_some() {
-            self.talk.start_over()?;
+            self.talk.start_over();
+        }
+        if self.judge.as_mut().is_some_and(|judge| !judge.is_there()) {
+            self.judge = judge(&self.talk.thinker);
         }
         let guess = match guess {
             Some(guess) if fold(&guess.words) == fold(wish.words) => Some(guess),
             Some(wrong) => {
-                self.forget(&wrong)?;
+                self.forget(&wrong);
                 None
             }
             None => None,
@@ -756,7 +845,7 @@ impl Service {
         let is_ahead = guess.is_some();
         let is_following = match &guess {
             Some(guess) => guess.is_following,
-            None => self.talk.goes_on()?,
+            None => self.talk.goes_on(),
         };
         let (stop, stopped) = watch::channel(false);
         let (steps, mut news) = mpsc::unbounded_channel();
@@ -794,7 +883,7 @@ impl Service {
         };
         // with a guess they were told already
         let facts = if is_ahead { Vec::new() } else { self.keeper.tell(wish.request, is_following, now().date()) };
-        let task = Task { request: wish.request, words: wish.words, plans: &mut self.plans, facts, is_following, known: lines, limits, consent, book, hands, stopped };
+        let task = Task { request: wish.request, words: wish.words, plans: &mut self.plans, layouts: &mut self.layouts, facts, is_following, known: lines, limits, consent, book, hands, stopped };
         let mut open_question: Option<(Option<String>, oneshot::Sender<bool>)> = None;
         let mut open_order: Option<(String, oneshot::Sender<Result<String, String>>)> = None;
         let outcome = {
@@ -881,7 +970,7 @@ impl Service {
             Err(AgentError::Brain(error)) => {
                 warn!(%error, "whoever thinks failed");
                 let text = self.why_silent(&error);
-                self.ask_anew()?;
+                self.ask_anew();
                 ToApp::Failed { text }
             }
             Err(error) => {

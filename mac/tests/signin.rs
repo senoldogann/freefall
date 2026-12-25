@@ -16,7 +16,7 @@ use freefall::core::job::Job;
 use freefall::jobs::Book;
 use freefall::ports::Mind;
 use freefall::seal::Seal;
-use freefall::store::{Keep, Plans, StoreError};
+use freefall::store::{Keep, Layouts, Plans, StoreError};
 use phone::{Fate, World};
 use tokio::sync::{mpsc, oneshot, watch};
 
@@ -59,12 +59,13 @@ struct Case {
 /// How it ended and what the owner was asked. He says no to everything, but shows his face when he is told to.
 async fn run(case: Case, world: &World) -> (Outcome, Vec<Inquiry>) {
     let (fate, catalog, mut shelf) = (Fate::new(&[]), phone::catalog(), Shelf::default());
-    let mut plans = Plans::load_from(&std::env::temp_dir().join("freefall-tests-without-plans"), &Seal::new(&[7; 32])).expect("no plans");
+    let seal = Seal::new(&[7; 32]);
+    let (mut plans, mut layouts) = (Plans::load_from(&phone::nowhere(), &seal).expect("no plans"), Layouts::load_from(&phone::nowhere(), &seal).expect("nothing kept"));
     let (mut brain, mut judge) = (Script(case.lines.iter().copied().collect()), Script(case.opinions.iter().copied().collect()));
     let (ask, mut questions) = mpsc::unbounded_channel::<(Inquiry, oneshot::Sender<bool>)>();
     let (_stop, stopped) = watch::channel(false);
     let task = Task {
-        request: case.said, words: case.said, plans: &mut plans, facts: Vec::new(), is_following: false, known: Vec::new(), limits: Limits { may_change: true, apps: None },
+        request: case.said, words: case.said, plans: &mut plans, layouts: &mut layouts, facts: Vec::new(), is_following: false, known: Vec::new(), limits: Limits { may_change: true, apps: None },
         consent: Consent { mode: case.mode, judge: Some(&mut judge), owner: case.is_somebody_there.then_some(ask) }, book: Book::new(&mut shelf, "a1", case.said, None), hands: None, stopped,
     };
     let watching = world.clone();

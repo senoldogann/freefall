@@ -16,3 +16,8 @@ Freefall is its owner's own program. These parts come from others.
 - **The letters**: Google Sans Flex, Unbounded, Big Shoulders, Oxanium, Fraunces, Doto and Bricolage Grotesque from
   [Google Fonts](https://github.com/google/fonts), all under the SIL Open Font License, cut and renamed by
   `tools/looks/fonts.py`. Their licences lie next to them in `ios/Looks/Fonts`.
+- **What others found out about iOS**: in which form it takes a home screen, by
+  [homescreen-mcp](https://github.com/Justin1491/homescreen-mcp), MIT; which key opens the app switcher, by
+  [ipb](https://github.com/ipbtools/ipb); how a finger comes in from the edge of the screen, by
+  [go-ios](https://github.com/danielpaulus/go-ios), MIT, and [pymobiledevice3](https://github.com/doronz88/pymobiledevice3).
+  None of their code is in here.

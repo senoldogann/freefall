@@ -1,5 +1,8 @@
 //! The iPhone, through the developer services iOS itself offers to a paired Mac.
 
+mod command;
+mod home;
+
 use std::collections::HashMap;
 use std::sync::{Mutex, PoisonError};
 use std::future::Future;
@@ -13,7 +16,7 @@ use idevice::rsd::RsdHandshake;
 use idevice::notification_proxy::NotificationProxyClient;
 use idevice::tcp::handle::AdapterHandle;
 use idevice::{IdeviceError, ReadWrite, RemoteXpcClient, RsdService};
-use plist::Value;
+use plist::{Dictionary, Value};
 use tokio::sync::mpsc;
 use tokio::task::{AbortHandle, JoinHandle};
 use tracing::info;
@@ -70,9 +73,11 @@ pub mod key {
     pub const A: u16 = 0x04;
     pub const V: u16 = 0x19;
     pub const Q: u16 = 0x14;
+    pub const THREE: u16 = 0x20;
     pub const RETURN: u16 = 0x28;
     pub const SPACE: u16 = 0x2c;
     pub const CONTROL: u16 = 0xe0;
+    pub const SHIFT: u16 = 0xe1;
     pub const COMMAND: u16 = 0xe3;
 }
 
@@ -120,19 +125,22 @@ impl Typing {
 const APPS_SERVICE: &str = "com.apple.coredevice.appservice";
 const KEYS_SERVICE: &str = "com.apple.coredevice.hid.universalhidservice";
 
+async fn open_stream(tunnel: &AdapterHandle, services: &RsdHandshake, name: &'static str) -> Result<Stream, PhoneError> {
+    let port = services.services.get(name).ok_or(PhoneError::Missing(name))?.port;
+    Ok(Box::new(tunnel.clone().connect(port).await.map_err(|error| from(name)(error.into()))?))
+}
+
+async fn open_clipboard(tunnel: &AdapterHandle, services: &RsdHandshake) -> Result<Clipboard, PhoneError> {
+    Clipboard::open(open_stream(tunnel, services, clipboard::SERVICE).await?).await.map_err(from("clipboard"))
+}
+
 async fn open_tools(tunnel: AdapterHandle, services: RsdHandshake) -> Result<Tools, PhoneError> {
-    let open = async |name: &'static str| {
-        let port = services.services.get(name).ok_or(PhoneError::Missing(name))?.port;
-        let stream = tunnel.clone().connect(port).await.map_err(|error| from(name)(error.into()))?;
-        Ok::<Stream, PhoneError>(Box::new(stream))
-    };
-    let clipboard = async { Clipboard::open(open(clipboard::SERVICE).await?).await.map_err(from("clipboard")) };
     let keys = async {
-        let mut service = RemoteXpcClient::new(open(KEYS_SERVICE).await?).await.map_err(from("keyboard"))?;
+        let mut service = RemoteXpcClient::new(open_stream(&tunnel, &services, KEYS_SERVICE).await?).await.map_err(from("keyboard"))?;
         service.do_handshake().await.map_err(from("keyboard"))?;
         Ok(UniversalHidServiceClient::new(service))
     };
-    let (clipboard, keys) = tokio::try_join!(clipboard, keys)?;
+    let (clipboard, keys) = tokio::try_join!(open_clipboard(&tunnel, &services), keys)?;
     Ok(Tools { clipboard, keys })
 }
 
@@ -490,10 +498,20 @@ impl Phone {
 
     /// How the links begin that each app takes as its own, by bundle id.
     async fn schemes(&mut self) -> Result<HashMap<String, Vec<String>>, IdeviceError> {
+        let own = |app: &Value| -> Vec<String> {
+            let types = app.as_dictionary().and_then(|app| app.get("CFBundleURLTypes")).and_then(Value::as_array);
+            let lists = types.into_iter().flatten().filter_map(|kind| kind.as_dictionary()?.get("CFBundleURLSchemes")?.as_array());
+            lists.flatten().filter_map(|scheme| scheme.as_string().map(str::to_owned)).collect()
+        };
+        Ok(self.look_up(&["CFBundleIdentifier", "CFBundleURLTypes"]).await?.iter().map(|(bundle_id, app)| (bundle_id.clone(), own(app))).collect())
+    }
+
+    /// What iOS knows about every app that is installed, also about those whose program it has put away for now. Asked for
+    /// everything, it sends megabytes.
+    async fn look_up(&mut self, attributes: &[&str]) -> Result<Dictionary, IdeviceError> {
         let mut service = InstallationProxyClient::connect_rsd(&mut self.tunnel, &mut self.services).await?;
-        // asked for everything, the phone sends megabytes
-        let attributes = ["CFBundleIdentifier", "CFBundleURLTypes"].map(Value::from).to_vec();
-        let options = dictionary(vec![("ApplicationType", "Any".into()), ("ReturnAttributes", Value::Array(attributes))]);
+        let attributes = attributes.iter().map(|name| Value::from(*name)).collect();
+        let options = dictionary(vec![("ApplicationType", "Any".into()), ("ShowPlaceholders", true.into()), ("ReturnAttributes", Value::Array(attributes))]);
         let mut request = Vec::new();
         dictionary(vec![("Command", "Lookup".into()), ("ClientOptions", options)]).to_writer_xml(&mut request)?;
         let length = u32::try_from(request.len()).unwrap_or_default().to_be_bytes();
@@ -501,13 +519,8 @@ impl Phone {
         let length = service.idevice.read_raw(4).await?;
         let length = <[u8; 4]>::try_from(length).map(u32::from_be_bytes).unwrap_or_default();
         let answer: Value = plist::from_bytes(&service.idevice.read_raw(length as usize).await?)?;
-        let apps = answer.as_dictionary().and_then(|answer| answer.get("LookupResult")).and_then(Value::as_dictionary);
-        let own = |app: &Value| -> Vec<String> {
-            let types = app.as_dictionary().and_then(|app| app.get("CFBundleURLTypes")).and_then(Value::as_array);
-            let lists = types.into_iter().flatten().filter_map(|kind| kind.as_dictionary()?.get("CFBundleURLSchemes")?.as_array());
-            lists.flatten().filter_map(|scheme| scheme.as_string().map(str::to_owned)).collect()
-        };
-        Ok(apps.into_iter().flatten().map(|(bundle_id, app)| (bundle_id.clone(), own(app))).collect())
+        let apps = answer.into_dictionary().and_then(|mut answer| answer.remove("LookupResult")).and_then(Value::into_dictionary);
+        apps.ok_or_else(|| IdeviceError::UnexpectedResponse("no list of apps in the answer".into()))
     }
 
     /// A PNG of the screen.
