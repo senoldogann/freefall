@@ -39,6 +39,8 @@ private func short(_ order: Order?) -> String {
     case .loudness(.up): "louder"
     case .loudness(.down): "less loud"
     case let .loudness(.percent(percent)): "loud \(percent)"
+    case let .visit(links, app): "visit \(app) \(links.joined(separator: " "))"
+    case let .copy(text): "copy \(text)"
     case .undo: "undo"
     case .alarms: "alarms"
     case .silence(.everyAlarm): "silence all"
@@ -96,6 +98,8 @@ private let noon = format.date(from: "2026-12-24 13:10")!
     ("Yarın yağmur yağacak mı", "weather 2026-12-25"),
     ("Saat kaç", "fact time"),
     ("Pilim yüzde kaç", "fact battery"),
+    ("Kral şu anda telefonun şarjı yüzde kaç", "fact battery"),
+    ("Şarjım kaç dostum", "fact battery"),
     ("Sesi aç", "louder"),
     ("Telefonun sesini biraz açar mısın", "louder"),
     ("Sesi biraz kıs", "less loud"),

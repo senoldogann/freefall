@@ -60,11 +60,11 @@ impl Service {
             Outcome::Done(text) | Outcome::Answer(text) => text.clone(),
             _ => return,
         };
-        // what the app did by itself carries a date that will be over next time
+        // what the app did by itself carries a date that will be over next time, and so does a question for the internet
         // and opening an app needs no lesson
         let is_only_open = report.way.iter().filter(|line| !line.starts_with("done")).all(|line| line.starts_with("open ") && !line.contains("\" at \""));
         // and what he only wants known is no work to do again
-        if report.thoughts == 0 || report.has_gap || is_only_open || memory::is_telling(said) || report.way.iter().any(|line| ["alarm ", "timer ", "remind ", "event ", "agenda ", "weather ", "schedule "].iter().any(|order| line.starts_with(order))) {
+        if report.thoughts == 0 || report.has_gap || is_only_open || memory::is_telling(said) || report.way.iter().any(|line| ["alarm ", "timer ", "remind ", "event ", "agenda ", "weather ", "schedule ", "web "].iter().any(|order| line.starts_with(order))) {
             return;
         }
         let (said, way, page, tell) = (said.to_owned(), report.way.clone(), report.page.clone(), self.lessons.0.clone());

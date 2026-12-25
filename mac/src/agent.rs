@@ -4,6 +4,7 @@
 mod deeds;
 mod errand;
 mod locate;
+mod lookup;
 mod page;
 mod parts;
 mod permit;
@@ -17,13 +18,13 @@ use std::time::Duration;
 use tokio::sync::{mpsc, oneshot, watch};
 use tokio::time::Instant;
 
-use crate::abilities;
+use crate::abilities::{self, Deed, Work};
 use crate::afar;
 use crate::ax::{self, AxError, Element};
 use crate::brain::BrainError;
 use crate::core::action::{self, Action, Aim, Unreadable};
 use crate::core::catalog::Catalog;
-use crate::core::command::Place;
+use crate::core::command::{Command, Place};
 use crate::core::conceal;
 use crate::consent::Consent;
 use crate::core::guard::{self, Limits, Record, Risk};
@@ -38,6 +39,7 @@ use crate::jobs::Book;
 use crate::phone::PhoneError;
 use crate::ports::{Device, Mind};
 use crate::store::{Layouts, Plans, StoreError};
+use crate::web::Web;
 pub use proof::Proof;
 
 /// A task that is not done after this many looks at the screen will not get done.
@@ -103,6 +105,8 @@ pub struct Task<'a, M> {
     pub book: Book<'a>,
     /// Our app on the phone, if it is there. It answers with what to tell the owner, or with why it cannot do it.
     pub hands: Option<Hands>,
+    /// Who looks something up on the internet, if anybody does.
+    pub web: Option<Web>,
     /// Turns true when the owner wants it to stop. A step that has begun is finished first, so nothing is left half done.
     pub stopped: watch::Receiver<bool>,
 }
@@ -478,6 +482,7 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
             };
             (self.notify)(Event::Step { line: line.clone(), ms: ms(start), problem: problem.clone() });
             let result = match &next {
+                Ok(Next::Said { text, .. }) if line.starts_with("web ") => &format!("<web>{text}</web>"),
                 Ok(Next::Said { text, .. } | Next::Read(text)) => text,
                 _ => problem.as_deref().unwrap_or("ok"),
             };
@@ -538,6 +543,10 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
         }
         let was_just_opened = std::mem::take(&mut self.is_just_opened);
         match action {
+            Action::Deed(Deed { work: Work::Tell(Command::Copy(text)), .. }) if !self.phone.is_in_reach() => return self.hand_over(Order::Copy { text }).await,
+            Action::Open { app, link } if !self.phone.is_in_reach() => return self.visit(&app, link.as_deref()).await,
+            Action::Find { app, words } if !self.phone.is_in_reach() => return self.visit_results(&app, &words).await,
+            Action::Web(question) => return self.look_up(&question).await,
             Action::Open { app, link } => self.open(&app, link.as_deref()).await?,
             Action::Find { app, words } => self.find(&app, &words).await?,
             Action::Tap(aim) => {

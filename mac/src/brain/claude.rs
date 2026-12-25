@@ -1,5 +1,5 @@
 //! Claude, through one running Claude Code process per talk. It uses the owner's own sign-in, or a key he gave, and has no
-//! tools.
+//! tools, except for the one that only searches the internet (`crate::web`).
 
 use std::path::PathBuf;
 use std::process::Stdio;
@@ -74,6 +74,11 @@ pub struct ClaudeCode {
 impl ClaudeCode {
     /// Starts the process with what it is to be told once.
     pub fn start(model: &str, key: Option<&Secret>, instructions: &str, more: &[&str]) -> Result<Self, BrainError> {
+        Self::start_with("", model, key, instructions, more)
+    }
+
+    /// The same with tools of Claude Code, by their names.
+    pub fn start_with(tools: &str, model: &str, key: Option<&Secret>, instructions: &str, more: &[&str]) -> Result<Self, BrainError> {
         let folder = PathBuf::from(std::env::var("HOME").unwrap_or_default()).join("Library/Caches/freefall/brain");
         std::fs::create_dir_all(&folder).map_err(BrainError::Start)?;
         let mut command = claude();
@@ -81,7 +86,7 @@ impl ClaudeCode {
             .args(["-p", "--verbose", "--input-format", "stream-json", "--output-format", "stream-json", "--include-partial-messages"])
             .args(["--model", model, "--effort", "low", "--system-prompt", instructions])
             // The owner's settings stay loaded, and with them their hooks.
-            .args(["--tools", "", "--strict-mcp-config", "--no-session-persistence"])
+            .args(["--tools", tools, "--allowedTools", tools, "--strict-mcp-config", "--no-session-persistence"])
             .args(more)
             .current_dir(folder)
             .env("CLAUDE_CODE_DISABLE_CLAUDE_MDS", "1")

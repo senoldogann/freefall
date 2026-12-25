@@ -104,7 +104,7 @@ async fn walk(case: &Case, faults: &[Fault], thinker: &'static [&'static str], j
     let (stop, stopped) = watch::channel(false);
     let task = Task {
         request: case.said, words: case.said, plans: &mut plans, layouts: &mut layouts, facts: Vec::new(), is_following: false, known: case.way.iter().map(|line| (*line).to_owned()).collect(), limits: Limits { may_change: true, apps: None },
-        consent: Consent { mode: Mode::Smart, judge: Some(judge), owner: None }, book: Book::new(&mut jobs, "a1", case.said, None), hands: None, stopped,
+        consent: Consent { mode: Mode::Smart, judge: Some(judge), owner: None }, book: Book::new(&mut jobs, "a1", case.said, None), hands: None, web: None, stopped,
     };
     let start = Instant::now();
     let work = async {

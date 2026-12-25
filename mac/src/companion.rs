@@ -34,7 +34,8 @@ const KNOCKS: TcpKeepalive = TcpKeepalive::new().with_time(Duration::from_secs(2
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum FromApp {
     /// `nonce` is for the Mac to prove itself with.
-    Hello { nonce: String, is_paired: bool },
+    /// `orders` are the kinds of `core::order::Order` it knows. An older app says nothing about them.
+    Hello { nonce: String, is_paired: bool, #[serde(default)] orders: Vec<String> },
     Proof { proof: String },
     /// The owner may speak now, about whatever he looks at.
     Listening,
@@ -155,7 +156,12 @@ struct Line {
 pub struct Companion {
     pub incoming: mpsc::UnboundedReceiver<FromApp>,
     outgoing: mpsc::UnboundedSender<Line>,
+    /// The orders this app carries out, by their kinds.
+    orders: Vec<String>,
 }
+
+/// What every app knew before it said so.
+const FIRST_ORDERS: [&str; 8] = ["alarm", "timer", "remind", "event", "agenda", "weather", "alarms", "silence"];
 
 impl Companion {
     pub async fn connect(phone: &Phone, key: &[u8]) -> Result<Self, Missing> {
@@ -177,7 +183,8 @@ impl Companion {
     }
 
     async fn greet(&mut self, key: &[u8]) -> Result<(), Missing> {
-        let Some(FromApp::Hello { nonce, is_paired }) = self.incoming.recv().await else { return Err(Missing::Absent) };
+        let Some(FromApp::Hello { nonce, is_paired, orders }) = self.incoming.recv().await else { return Err(Missing::Absent) };
+        self.orders = if orders.is_empty() { FIRST_ORDERS.map(str::to_owned).to_vec() } else { orders };
         if !is_paired {
             return Err(Missing::Unpaired);
         }
@@ -224,7 +231,12 @@ impl Companion {
             // whoever is not talked to any more is told so, or he would go on waiting
             let _ = writer.shutdown().await;
         });
-        Self { incoming, outgoing }
+        Self { incoming, outgoing, orders: Vec::new() }
+    }
+
+    /// Whether the app on the phone is new enough for this.
+    pub fn knows(&self, order: &Order) -> bool {
+        self.orders.iter().any(|kind| kind == order.kind())
     }
 
     pub fn send(&self, message: ToApp) {

@@ -1,6 +1,7 @@
 //! Links that lead straight to a place inside an app. One link beats any way through the pages.
 
 use super::catalog::App;
+use super::words::fold;
 
 /// What a link does and how it is written, with what the model puts in in capitals. Only links that are documented or
 /// were tried.
@@ -39,6 +40,83 @@ const SEARCHES: [(&str, &str); 13] = [
     ("com.apple.Health", "x-apple-health://browse?query="),
 ];
 
+/// What opens an app: the names people use, its bundle id, and how the links begin that are its own, to be tried one after another.
+/// For a phone that nobody can ask. Those of Apple's apps up to Safari were read in the apps themselves (iOS 26.5), the others are what their makers
+/// or other developers name; our app says so if none of them opens anything.
+const HOMES: [(&[&str], &str, &[&str]); 56] = [
+    (&["Harita", "Haritalar", "Maps"], "com.apple.Maps", &["maps"]),
+    (&["Mesajlar", "Messages"], "com.apple.MobileSMS", &["messages", "sms"]),
+    (&["Takvim", "Calendar"], "com.apple.mobilecal", &["calshow"]),
+    (&["Anımsatıcılar", "Hatırlatıcılar", "Reminders"], "com.apple.reminders", &["x-apple-reminderkit"]),
+    (&["Fotoğraflar", "Photos"], "com.apple.mobileslideshow", &["photos-redirect", "photos"]),
+    (&["Ayarlar", "Settings"], "com.apple.Preferences", &["app-prefs", "prefs"]),
+    (&["Sağlık", "Health"], "com.apple.Health", &["x-apple-health"]),
+    (&["Fitness"], "com.apple.Fitness", &["fitnessapp"]),
+    (&["Kestirmeler", "Shortcuts"], "com.apple.shortcuts", &["shortcuts"]),
+    (&["Dosyalar", "Files"], "com.apple.DocumentsApp", &["shareddocuments"]),
+    (&["Kişiler", "Rehber", "Contacts"], "com.apple.MobileAddressBook", &["contact"]),
+    (&["Cüzdan", "Wallet"], "com.apple.Passbook", &["wallet", "shoebox"]),
+    (&["Safari"], "com.apple.mobilesafari", &["x-web-search"]),
+    (&["Telefon", "Phone"], "com.apple.mobilephone", &["mobilephone-recents"]),
+    (&["FaceTime"], "com.apple.facetime", &["facetime"]),
+    (&["Notlar", "Notes"], "com.apple.mobilenotes", &["mobilenotes"]),
+    (&["Mail"], "com.apple.mobilemail", &["message"]),
+    (&["Müzik", "Apple Music", "Music"], "com.apple.Music", &["music"]),
+    (&["App Store"], "com.apple.AppStore", &["itms-apps"]),
+    (&["Hava Durumu", "Weather"], "com.apple.weather", &["weather"]),
+    (&["Saat", "Clock"], "com.apple.mobiletimer", &["clock-alarm", "clock"]),
+    (&["Podcast'ler", "Podcasts"], "com.apple.podcasts", &["podcasts"]),
+    (&["Kitaplar", "Books"], "com.apple.iBooks", &["ibooks"]),
+    (&["Ses Kayıtları", "Sesli Notlar", "Voice Memos"], "com.apple.VoiceMemos", &["voicememos"]),
+    (&["Borsa", "Stocks"], "com.apple.stocks", &["stocks"]),
+    (&["Bul", "Find My"], "com.apple.findmy", &["findmy", "fmf1"]),
+    (&["Hesap Makinesi", "Calculator"], "com.apple.calculator", &["calc"]),
+    (&["Kamera", "Camera"], "com.apple.camera", &["camera"]),
+    (&["WhatsApp"], "net.whatsapp.WhatsApp", &["whatsapp"]),
+    (&["Instagram"], "com.burbn.instagram", &["instagram"]),
+    (&["YouTube"], "com.google.ios.youtube", &["youtube"]),
+    (&["YouTube Music"], "com.google.ios.youtubemusic", &["youtubemusic"]),
+    (&["Spotify"], "com.spotify.client", &["spotify"]),
+    (&["X", "Twitter"], "com.atebits.Tweetie2", &["twitter"]),
+    (&["Telegram"], "ph.telegra.Telegraph", &["tg"]),
+    (&["Facebook"], "com.facebook.Facebook", &["fb"]),
+    (&["Messenger"], "com.facebook.Messenger", &["fb-messenger"]),
+    (&["TikTok"], "com.zhiliaoapp.musically", &["snssdk1233"]),
+    (&["Snapchat"], "com.toyopagroup.picaboo", &["snapchat"]),
+    (&["LinkedIn"], "com.linkedin.LinkedIn", &["linkedin"]),
+    (&["Netflix"], "com.netflix.Netflix", &["nflx"]),
+    (&["Reddit"], "com.reddit.Reddit", &["reddit"]),
+    (&["Discord"], "com.hammerandchisel.discord", &["discord"]),
+    (&["Google Haritalar", "Google Maps"], "com.google.Maps", &["comgooglemaps"]),
+    (&["Waze"], "com.waze.iphone", &["waze"]),
+    (&["Uber"], "com.ubercab.UberClient", &["uber"]),
+    (&["Gmail"], "com.google.Gmail", &["googlegmail"]),
+    (&["Chrome"], "com.google.chrome.ios", &["googlechrome"]),
+    (&["Google"], "com.google.GoogleMobile", &["google"]),
+    (&["Outlook"], "com.microsoft.Office.Outlook", &["ms-outlook"]),
+    (&["Teams"], "com.microsoft.skype.teams", &["msteams"]),
+    (&["Zoom"], "us.zoom.videomeetings", &["zoomus"]),
+    (&["Slack"], "com.tinyspeck.chatlyio", &["slack"]),
+    (&["Signal"], "org.whispersystems.signal", &["sgnl"]),
+    (&["Shazam"], "com.shazam.Shazam", &["shazam"]),
+    (&["Twitch"], "tv.twitch", &["twitch"]),
+];
+
+/// The app that people call this, whether the phone has it or not.
+pub fn app_called(name: &str) -> Option<App> {
+    let wanted = fold(&name.to_lowercase());
+    let (names, bundle_id, schemes) = HOMES.iter().find(|(names, ..)| names.iter().any(|name| fold(&name.to_lowercase()) == wanted))?;
+    Some(App { bundle_id: (*bundle_id).to_owned(), name: names[0].to_owned(), schemes: schemes.iter().map(|scheme| (*scheme).to_owned()).collect() })
+}
+
+/// The links that open this app at its first page, the best one first.
+pub fn homes(app: &App) -> Vec<String> {
+    let known = HOMES.iter().find(|(_, bundle_id, _)| *bundle_id == app.bundle_id).map(|(.., schemes)| schemes.iter().map(|scheme| (*scheme).to_owned()).collect::<Vec<_>>());
+    // what other companies have an app answer to for their own sign-in opens it, too, but at that page
+    let is_own = |scheme: &&String| !["fb", "com.", "msal", "msauth", "db-", "tw", "vk", "line", "amzn"].iter().any(|start| scheme.to_lowercase().starts_with(start));
+    known.unwrap_or_else(|| app.schemes.iter().filter(is_own).take(3).cloned().collect()).into_iter().map(|scheme| format!("{scheme}://")).collect()
+}
+
 /// One line for each of these apps that takes such links.
 pub fn known<'a>(apps: impl Iterator<Item = (&'a str, &'a App)>) -> Vec<String> {
     apps.filter_map(|(name, app)| KNOWN.iter().find(|(bundle_id, _)| *bundle_id == app.bundle_id).map(|(_, links)| format!("{name}: {links}"))).collect()
@@ -70,5 +148,15 @@ mod tests {
         assert_eq!(search("com.apple.Maps", " en yakın eczane ").as_deref(), Some("maps://?q=en%20yak%C4%B1n%20eczane"));
         assert_eq!(search("com.example", "kedi"), None);
         assert_eq!(readable("maps://?q=en%20yak%C4%B1n%20eczane&a=1+1"), "maps://?q=en yakın eczane&a=1+1");
+    }
+
+    #[test]
+    fn apps_can_be_opened_that_nobody_has_seen() {
+        let links = |name: &str| app_called(name).map(|app| homes(&app));
+        assert_eq!(links("haritalar"), Some(vec!["maps://".to_owned()]));
+        assert_eq!(links("Mesajlar"), Some(vec!["messages://".to_owned(), "sms://".to_owned()]));
+        assert_eq!(links("Kur Takip"), None);
+        let bank = App { bundle_id: "com.example.shop".into(), name: "Shop".into(), schemes: ["fb123", "com.googleusercontent.apps.1", "shop"].map(str::to_owned).to_vec() };
+        assert_eq!(homes(&bank), ["shop://"]);
     }
 }

@@ -20,12 +20,41 @@ pub enum Order {
     Alarms,
     /// Takes those away again: "14:00", "alarms" for all of them or "timers".
     Silence { text: String },
+    /// What the phone knows about itself: "battery", "storage", "version" or "loudness".
+    Fact { text: String },
+    /// Puts a text on the clipboard.
+    Copy { text: String },
+    /// Opens another app by the first of these links that opens anything, while nobody can enter the phone. A name in braces stands for the
+    /// number the phone has for that person. `text` is what the owner calls the app.
+    Visit { links: Vec<String>, text: String },
 }
 
 impl Order {
+    /// What it is called on the way to the app.
+    pub fn kind(&self) -> &'static str {
+        match self {
+            Self::Alarm { .. } => "alarm",
+            Self::Timer { .. } => "timer",
+            Self::Remind { .. } => "remind",
+            Self::Event { .. } => "event",
+            Self::Agenda { .. } => "agenda",
+            Self::Weather { .. } => "weather",
+            Self::Alarms => "alarms",
+            Self::Silence { .. } => "silence",
+            Self::Fact { .. } => "fact",
+            Self::Copy { .. } => "copy",
+            Self::Visit { .. } => "visit",
+        }
+    }
+
     /// Whether it only tells the owner something.
     pub fn is_question(&self) -> bool {
-        matches!(self, Self::Agenda { .. } | Self::Weather { .. } | Self::Alarms)
+        matches!(self, Self::Agenda { .. } | Self::Weather { .. } | Self::Alarms | Self::Fact { .. })
+    }
+
+    /// Whether nothing is there afterwards that could be there twice.
+    pub fn leaves_nothing(&self) -> bool {
+        self.is_question() || matches!(self, Self::Visit { .. } | Self::Copy { .. })
     }
 
     /// Whether this is most likely the same thing, only said in other words: no model names an alarm the same way twice.
@@ -48,6 +77,9 @@ impl Order {
             Self::Agenda { .. } => "takvim".into(),
             Self::Weather { .. } => "hava".into(),
             Self::Alarms => "alarmlar".into(),
+            Self::Fact { .. } => "telefonun durumu".into(),
+            Self::Copy { .. } => "kopyalamak".into(),
+            Self::Visit { text, .. } => format!("{text} uygulamasını açmak"),
             Self::Silence { text } => match text.as_str() {
                 "alarms" => "bütün alarmları silmek".into(),
                 "timers" => "sayacı durdurmak".into(),
@@ -88,6 +120,11 @@ pub fn parse(name: &str, words: &[String], now: DateTime) -> Result<Order, Strin
         "agenda" => Ok(Order::Agenda { day: day(word(0), now)? }),
         "weather" => Ok(Order::Weather { day: day(word(0), now)?, place: word(1).cloned() }),
         "alarms" => Ok(Order::Alarms),
+        "phone" => match word(0).map(|word| word.trim()) {
+            Some(which @ ("battery" | "storage" | "version")) => Ok(Order::Fact { text: which.to_owned() }),
+            Some("volume") => Ok(Order::Fact { text: "loudness".into() }),
+            _ => Err("write battery, storage, version or volume in quotes".into()),
+        },
         "silence" => match word(0).map(|word| word.trim()) {
             Some(which @ ("alarms" | "timers")) => Ok(Order::Silence { text: which.to_owned() }),
             Some(time) => clock(time).map(|time| Order::Silence { text: time.strftime("%H:%M").to_string() }).ok_or_else(|| format!("\"{time}\" is no time like 14:00, \"alarms\" or \"timers\"")),
@@ -140,8 +177,11 @@ mod tests {
             ("alarms", vec![], r#"{"kind":"alarms"}"#),
             ("silence", vec!["7:00"], r#"{"kind":"silence","text":"07:00"}"#),
             ("silence", vec!["alarms"], r#"{"kind":"silence","text":"alarms"}"#),
+            ("phone", vec!["battery"], r#"{"kind":"fact","text":"battery"}"#),
         ] {
             assert_eq!(sent(name, &words).as_deref(), Ok(expected));
+            let order = parse(name, &words.iter().map(|word| (*word).to_owned()).collect::<Vec<_>>(), now).expect("an order");
+            assert!(expected.starts_with(&format!(r#"{{"kind":"{}""#, order.kind())), "{expected}");
         }
         let order = |name: &str, words: &[&str]| parse(name, &words.iter().map(|word| (*word).to_owned()).collect::<Vec<_>>(), now).ok();
         let is_like = |name: &str, a: &[&str], b: &[&str]| order(name, a).zip(order(name, b)).is_some_and(|(a, b)| a.is_like(&b));

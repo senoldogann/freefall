@@ -107,6 +107,12 @@ final class Assistant {
     /// Lets the Mac in. Call whenever the app comes to life.
     func wake() { link.open() }
 
+    /// Call when the app has come to the front.
+    func cameToFront() {
+        wake()
+        hands.visits.goOn()
+    }
+
     /// Call when the owner chose another look, or when the app turned light or dark.
     func changeOutfit() { island.change(into: Wardrobe.outfit) }
 

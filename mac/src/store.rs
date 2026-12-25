@@ -14,6 +14,7 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
 use crate::brains::Kept;
+use crate::core::catalog::App;
 use crate::core::fact::Memory;
 use crate::core::habit::{self, Habit};
 use crate::core::provider::{Provider, Secret};
@@ -354,6 +355,23 @@ impl Layouts {
     pub fn drop_last(&mut self) -> Result<(), StoreError> {
         let left = self.0.content.len().saturating_sub(1);
         self.0.replace(self.0.content[..left].to_vec())
+    }
+}
+
+/// The apps that were on the phone when it was last here, for whoever is asked to open one while nobody can enter it.
+pub struct Apps(Shelf<Vec<App>>);
+
+impl Apps {
+    pub fn load(seal: &Seal) -> Result<Self, StoreError> {
+        Shelf::sealed(&folder(), "apps", seal).map(Self)
+    }
+
+    pub fn all(&self) -> &[App] {
+        &self.0.content
+    }
+
+    pub fn replace(&mut self, apps: Vec<App>) -> Result<(), StoreError> {
+        if apps == self.0.content { Ok(()) } else { self.0.replace(apps) }
     }
 }
 

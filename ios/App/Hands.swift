@@ -24,6 +24,7 @@ final class Hands {
     private let places = Places()
     private let volume = Volume()
     private let rates = Rates()
+    let visits = Visits()
     private let calendar = Calendar.current
     private var turkish: Turkish { Turkish(calendar: calendar) }
     /// How to take back what was done for the last request, and what it was.
@@ -58,8 +59,15 @@ final class Hands {
         case let .loudness(loudness): try await set(loudness)
         case .alarms: try listAlarms()
         case let .silence(which): try silence(which)
+        case let .visit(links, app): try await visits.go(to: links, in: app)
+        case let .copy(text): copy(text)
         case .undo: try await undo()
         }
+    }
+
+    private func copy(_ text: String) -> String {
+        UIPasteboard.general.string = text
+        return "Kopyaladım."
     }
 
     // MARK: alarms

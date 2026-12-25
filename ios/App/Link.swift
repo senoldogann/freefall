@@ -36,7 +36,7 @@ enum ToMac: Encodable {
     case ping
 
     private enum Key: String, CodingKey {
-        case type, text, nonce, proof, id, settings, correction, wish, address
+        case type, text, nonce, proof, id, settings, correction, wish, address, orders
         case isPaired = "is_paired"
         case isGiven = "is_given"
         case isDone = "is_done"
@@ -53,6 +53,8 @@ enum ToMac: Encodable {
             try fields.encode("hello", forKey: .type)
             try fields.encode(nonce, forKey: .nonce)
             try fields.encode(isPaired, forKey: .isPaired)
+            // the Mac may be newer than this app
+            try fields.encode(WireOrder.kinds, forKey: .orders)
         case let .proof(proof):
             try fields.encode("proof", forKey: .type)
             try fields.encode(proof, forKey: .proof)

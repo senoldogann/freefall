@@ -8,7 +8,7 @@ public struct Reflex: Sendable {
     public init(calendar: Calendar) { self.calendar = calendar }
 
     public func order(for sentence: String, now: Date) -> Order? {
-        let said = words(in: sentence)
+        let said = Self.withoutAddress(words(in: sentence))
         let isQuestion = said.contains { ["misin", "misiniz", "musun", "musunuz"].contains($0.plain) }
         let all = said.filter { !Self.courtesies.contains($0.plain) }
         guard !all.isEmpty else { return nil }
@@ -37,6 +37,19 @@ public struct Reflex: Sendable {
         }
         guard let (moment, rest) = TimeReader(now: now, calendar: calendar).read(bare) else { return nil }
         return Request(moment: moment, rest: rest.filter { !["bir", "bi"].contains($0.plain) }, isQuestion: isQuestion, now: now, calendar: calendar).silence
+    }
+
+    /// What people call somebody they ask for something. In the middle of a sentence it may be what it is about.
+    private static let addresses: Set<String> = [
+        "kral", "kralim", "reis", "patron", "sef", "usta", "kardes", "kardesim", "dostum", "arkadasim", "moruk", "aga", "birader", "bro", "lan", "ulan", "be", "baba", "haci", "guzelim", "askim", "hayatim", "robot", "asistan",
+    ]
+
+    private static func withoutAddress(_ words: [Word]) -> [Word] {
+        let isAddress = { (word: Word) in word.ending == nil && addresses.contains(word.plain) }
+        let rest = words.drop(while: isAddress)
+        let end = rest.lastIndex { !isAddress($0) }
+        // whoever says nothing else means it
+        return end.map { Array(rest[rest.startIndex...$0]) } ?? words
     }
 
     /// Say nothing about what is wanted.
@@ -222,14 +235,14 @@ private struct Request {
     }
 
     var fact: Order? {
-        let asking: Set<String> = ["ne", "kac", "nedir", "soyle", "goster", "kadar", "yuzde", "telefonun", "telefonumun", "telefonda", "durumu", "su", "an", "hangi", "kaldi", "var", "seviyesi", "kacta"]
+        let asking: Set<String> = ["ne", "kac", "nedir", "soyle", "goster", "kadar", "yuzde", "telefonun", "telefonumun", "telefonda", "durumu", "su", "an", "anda", "hangi", "kaldi", "var", "seviyesi", "kacta"]
         let today = calendar.startOfDay(for: now)
         if moment.isEmpty || moment == Moment(day: today) {
             if isOnly(["gunlerden", "kaci", "tarih"], with: asking.union(["ayin"])) { return .fact(.date) }
         }
         guard moment.isEmpty else { return nil }
         if plain.contains("kac"), isOnly(["saat"], with: asking) { return .fact(.time) }
-        if isOnly(["pil", "pilim", "pilin", "sarj", "sarjim", "sarjin", "batarya", "bataryam"], with: asking) { return .fact(.battery) }
+        if isOnly(["pil", "pilim", "pilin", "pili", "sarj", "sarjim", "sarjin", "sarji", "batarya", "bataryam", "bataryasi"], with: asking) { return .fact(.battery) }
         if isOnly(["ses", "sesi", "sesim"], with: asking.union(["seviyesi", "acik"])) { return .fact(.loudness) }
         if isOnly(["ios", "surum", "surumu", "surumum", "surumunu", "surumumu", "versiyon", "versiyonu", "versiyonum", "versiyonunu"], with: asking) { return .fact(.version) }
         if isOnly(["alan", "yer", "depolama", "depolamada", "hafiza", "hafizada", "hafizam"], with: asking.union(["bos", "gb"])), plain.contains("bos") || plain.contains("kaldi") { return .fact(.storage) }

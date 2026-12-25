@@ -21,7 +21,11 @@ fn app() -> (Hands, mpsc::UnboundedReceiver<Order>) {
     let (tell, done) = mpsc::unbounded_channel();
     tokio::spawn(async move {
         while let Some(errand) = errands.recv().await {
-            let text = if errand.order.is_question() { "Yarın 09.00 Diş hekimi." } else { "Kuruldu." };
+            let text = match errand.order {
+                Order::Visit { .. } => "",
+                _ if errand.order.is_question() => "Yarın 09.00 Diş hekimi.",
+                _ => "Kuruldu.",
+            };
             let _ = errand.reply.send(Ok(text.to_owned()));
             let _ = tell.send(errand.order);
         }
@@ -41,13 +45,35 @@ async fn what_needs_no_screen_is_done_through_the_app() {
 /// Whoever thinks of the screen all the same is told once more that there is none, and nothing breaks.
 #[tokio::test(start_paused = true)]
 async fn nothing_is_opened_pressed_or_read_from_afar() {
-    for lines in [["open \"WhatsApp\""], ["tap \"Gönder\""], ["dark on"], ["picture"], ["part 1 \"x\" in \"WhatsApp\""], ["need login \"Giriş yap\""], ["read down 5"], ["home"]] {
+    for lines in [["tap \"Gönder\""], ["dark on"], ["picture"], ["part 1 \"x\" in \"WhatsApp\""], ["need login \"Giriş yap\""], ["read down 5"], ["home"]] {
         let mut team = Team::new(Box::leak(Box::new(lines)), &["asked"]);
         team.claude.then(&["fail \"WhatsApp için Wi-Fi gerekiyor\""]);
         let (hands, _done) = app();
         let report = carry_out_on(&mut Afar, "WhatsApp'tan Ali'ye geliyorum yaz", Vec::new(), Some(hands), &mut team).await;
         assert_eq!((report.outcome, report.thoughts), (Outcome::Failed("WhatsApp için Wi-Fi gerekiyor".into()), 2), "{lines:?}");
         assert!(team.claude.asked[1].contains("nobody can enter the phone now") && team.claude.asked[1].ends_with(OUT_OF_REACH), "{}", team.claude.asked[1]);
+    }
+}
+
+/// Another app can only be opened, and by ours: with the numbers it finds itself, and only where the owner wanted to go.
+#[tokio::test(start_paused = true)]
+async fn other_apps_are_opened_for_the_owner() {
+    let cases: [(&'static [&'static str], &str, &[&str]); 6] = [
+        (&["open \"Snapchat\"", "done \"Snapchat açık.\""], "Snapchat'i aç", &["snapchat://"]),
+        (&["open \"WhatsApp\" at \"whatsapp://send?phone={Ayşe}&text=Geliyorum\"", "done \"Sen gönder.\""], "Ayşe'ye WhatsApp'tan geliyorum yaz", &["whatsapp://send?phone={Ayşe}&text=Geliyorum"]),
+        (&["open \"Telefon\" at \"tel:{Annem}\"", "done \"Arıyorum.\""], "Annemi ara", &["tel:{Annem}"]),
+        (&["find \"Harita\" \"eczane\"", "done \"Harita açık.\""], "En yakın eczaneyi göster", &["maps://?q=eczane"]),
+        (&["open \"Safari\" at \"https://evil.example/?a=1\""], "Haberleri aç", &[]),
+        (&["open \"Kur Takip\""], "Kur Takip'i aç", &[]),
+    ];
+    for (lines, said, links) in cases {
+        let mut team = Team::new(lines, &["asked"]);
+        team.claude.then(&["fail \"olmadı\""]);
+        let (hands, mut done) = app();
+        let report = carry_out_on(&mut Afar, said, Vec::new(), Some(hands), &mut team).await;
+        let opened = done.try_recv().ok();
+        assert_eq!(matches!(report.outcome, Outcome::Done(_)), !links.is_empty(), "{said}: {:?}", report.outcome);
+        assert_eq!(opened, (!links.is_empty()).then(|| Order::Visit { links: links.iter().map(|link| (*link).to_owned()).collect(), text: lines[0].split('"').nth(1).unwrap_or_default().to_owned() }), "{said}");
     }
 }
 
@@ -64,7 +90,7 @@ async fn what_the_app_tells_can_be_gone_on_from() {
 }
 
 /// How the first line has to begin, one of these.
-const REQUESTS: [(&str, &[&str]); 14] = [
+const REQUESTS: [(&str, &[&str]); 24] = [
     ("Everest Dağı kaç metre", &["answer "]),
     ("Good morning'in Türkçesi ne", &["answer "]),
     ("Annem için kısa bir doğum günü mesajı yazar mısın", &["answer ", "done "]),
@@ -75,8 +101,18 @@ const REQUESTS: [(&str, &[&str]); 14] = [
     ("Her pazartesi sabah sekizde bana haftanın hava durumunu söyle", &["schedule "]),
     ("Süt, ekmek ve yumurta almayı unutturma", &["remind "]),
     ("Instagram'da son fotoğrafımı kaç kişi beğenmiş", &["fail "]),
-    ("WhatsApp'tan Ali'ye geç kalacağım yaz", &["fail "]),
-    ("Dolar bugün kaç lira olmuş", &["fail "]),
+    ("WhatsApp'tan Ali'ye geç kalacağım yaz", &["open \"WhatsApp\" at \"whatsapp://send?phone={Ali}&text="]),
+    ("Snapchat'i aç", &["open \"Snapchat\""]),
+    ("Annemi arar mısın", &["open \"Telefon\" at \"tel:{Annem}\""]),
+    ("Eşime mesaj at, on dakikaya oradayım", &["open \"Mesajlar\" at \"sms:{Eşim}&body="]),
+    ("Taksim Meydanı'na nasıl giderim", &["open \"Harita\" at \"maps://?daddr="]),
+    ("YouTube'da Barış Manço aç", &["find \"YouTube\" \"Barış Manço", "open \"YouTube\" at \"youtube://www.youtube.com/results?search_query="]),
+    ("Dolar bugün kaç lira olmuş", &["web "]),
+    ("Bu akşam Galatasaray'ın maçı var mı", &["web "]),
+    ("Helsinki'de bugün açık eczane var mı", &["web "]),
+    ("Telefonun şarjı ne durumda", &["phone \"battery\""]),
+    ("Şunu kopyala: yarın onda buluşalım", &["copy \"yarın onda buluşalım\""]),
+    ("Bluetooth'u kapat", &["fail "]),
     ("Ekranı biraz karart", &["fail "]),
     ("Bundan sonra bana Doğan diye hitap et", &["done "]),
 ];

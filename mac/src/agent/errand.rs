@@ -16,7 +16,8 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
     /// Has our app do something without the screen.
     pub(super) async fn hand_over(&mut self, order: Order) -> Result<Next, Stop> {
         let is_question = order.is_question();
-        if !is_question {
+        let leaves_nothing = order.leaves_nothing();
+        if !leaves_nothing {
             self.may_change()?;
         }
         if matches!(order, Order::Silence { .. }) && !order::speaks_of_alarms(self.task.words) {
@@ -24,7 +25,7 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         }
         let other_way = if self.phone.is_in_reach() { "do it on the screen" } else { "end with fail" };
         let Some(hands) = self.task.hands.clone() else { return refuse(format!("the phone cannot do this by itself now; {other_way}")) };
-        let (id, order) = if is_question { (format!("{:016x}", rand::random::<u64>()), order) } else { self.task.book.intend_order(&order, now())?.or_else(refuse)? };
+        let (id, order) = if leaves_nothing { (format!("{:016x}", rand::random::<u64>()), order) } else { self.task.book.intend_order(&order, now())?.or_else(refuse)? };
         for _ in 0..2 {
             let (reply, answer) = oneshot::channel();
             // an app that has gone does not answer
@@ -42,7 +43,7 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
                 _ => {}
             }
         }
-        if is_question {
+        if leaves_nothing {
             return refuse(format!("the phone did not answer; {other_way}"));
         }
         self.task.book.settle(State::Unknown)?;

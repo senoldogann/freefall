@@ -8,7 +8,6 @@ use tracing::{info, warn};
 
 use super::Service;
 use super::talk::{Conversation, judge};
-use crate::afar;
 use crate::brain::{self, BrainError};
 use crate::core::account::{self, SignIn};
 use crate::core::provider::{Provider, Trouble, explain};
@@ -44,11 +43,10 @@ async fn look_at_sign_in(tell: &mpsc::UnboundedSender<SignIn>) -> bool {
 }
 
 impl Service {
-    /// Why the screen stays as it is, and what is to be known about the owner's plan, which matters only while it is used.
+    /// They are about the owner's plan, which matters only while it is used.
     pub(super) fn notices(&self) -> Vec<String> {
         let sign_in = self.sign_in.as_ref().filter(|_| self.brains.provider() == Provider::ClaudePlan);
-        let about_plan = sign_in.map(|sign_in| account::notices(sign_in, &self.talk.current.allowance(), &Zoned::now())).unwrap_or_default();
-        self.is_afar.then(|| afar::NOTICE.to_owned()).into_iter().chain(about_plan).collect()
+        sign_in.map(|sign_in| account::notices(sign_in, &self.talk.current.allowance(), &Zoned::now())).unwrap_or_default()
     }
 
     /// Takes in how the Mac is signed in. With another account nobody is asked any more who still knows the last one, and what

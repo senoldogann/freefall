@@ -28,3 +28,4 @@ pub mod setup;
 pub mod store;
 pub mod teacher;
 pub mod way;
+pub mod web;

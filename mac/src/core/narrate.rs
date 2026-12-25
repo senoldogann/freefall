@@ -19,6 +19,7 @@ pub fn narrate(action: &Action, seen: &Screen) -> String {
         Action::Type(aim, _) => with(aim, "yazılıyor", "Yazılıyor"),
         Action::Set(aim, value) => with(aim, &format!("{value} yapılıyor"), "Ayarlanıyor"),
         Action::Enter => "Onaylanıyor".into(),
+        Action::Web(_) => "İnternete bakılıyor".into(),
         Action::Scroll(Direction::Down) => "Aşağıya bakılıyor".into(),
         Action::Scroll(Direction::Up) | Action::Top => "Yukarıya bakılıyor".into(),
         Action::ReadOn(..) => "Sayfa okunuyor".into(),
@@ -40,6 +41,7 @@ pub fn narrate(action: &Action, seen: &Screen) -> String {
             "agenda" => "Takvime bakılıyor",
             "alarms" => "Alarmlara bakılıyor",
             "silence" => "Alarm siliniyor",
+            "phone" => "Telefona bakılıyor",
             _ => "Havaya bakılıyor",
         }
         .into(),

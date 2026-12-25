@@ -1,5 +1,5 @@
-//! Who thinks for Freefall: Claude, through Claude Code, or whomever the owner chose in its place. Nobody of them has any
-//! tools here: whatever a screen says, they can only answer with text.
+//! Who thinks for Freefall: Claude, through Claude Code, or whomever the owner chose in its place. Nobody who sees a screen has any
+//! tools: whatever it says, they can only answer with text.
 
 mod chat;
 mod claude;
@@ -79,6 +79,14 @@ impl Thinker {
     pub fn is_claude(&self) -> bool {
         matches!(self, Self::Claude { .. })
     }
+}
+
+/// Has a Claude that can search the internet, and nothing else, answer one question.
+pub async fn search(thinker: &Thinker, instructions: &str, question: &str) -> Result<String, BrainError> {
+    let Thinker::Claude { model, key } = thinker else { return Err(BrainError::Refused("only Claude can search the internet here".into())) };
+    let mut claude = claude::ClaudeCode::start_with("WebSearch", model, key.as_ref(), instructions, &[])?;
+    claude.ask(question, None).await?;
+    claude.whole().await
 }
 
 /// One talk with whoever thinks.

@@ -4,6 +4,7 @@
 
 use std::time::Duration;
 
+use crate::abilities::{Deed, Work};
 use crate::ax::{AxError, Element, ObjectRef, Request, Response, Translator};
 use crate::core::action::Action;
 use crate::core::command::Command;
@@ -13,8 +14,6 @@ use crate::ports::Device;
 
 /// What the owner is told about anything that needs the screen.
 pub const FOR_OWNER: &str = "Bunun için ekrana dokunmam gerekiyor. iOS beni içeri ancak telefon bir Wi-Fi'a bağlıyken alıyor; bağlanınca yeniden söyle.";
-/// What he reads on the first page meanwhile.
-pub const NOTICE: &str = "Telefon mobil veride: sorulara, alarmlara, anımsatıcılara ve takvime bakabilirim. Ekrana dokunmam için Wi-Fi gerekiyor.";
 
 /// The phone, or nobody in its place.
 pub enum Reach<'a> {
@@ -32,9 +31,18 @@ impl Reach<'_> {
     }
 }
 
-/// Whether this line needs nothing but the app and this Mac. To look is to read what the lines before it came to.
+/// Whether this line needs nothing but the app and this Mac. Another app is opened by ours, and to look is to read what the lines before
+/// came to.
 pub fn works_without_screen(action: &Action) -> bool {
-    matches!(action, Action::Order(..) | Action::Schedule { .. } | Action::Unschedule(_) | Action::Look | Action::Answer(_) | Action::Done(_) | Action::Fail(_))
+    copied(action).is_some() || matches!(action, Action::Open { .. } | Action::Find { .. } | Action::Order(..) | Action::Web(_) | Action::Schedule { .. } | Action::Unschedule(_) | Action::Look | Action::Answer(_) | Action::Done(_) | Action::Fail(_))
+}
+
+/// The text that is to go on the clipboard, which our app can do as well.
+pub fn copied(action: &Action) -> Option<&str> {
+    match action {
+        Action::Deed(Deed { work: Work::Tell(Command::Copy(text)), .. }) => Some(text),
+        _ => None,
+    }
 }
 
 /// Stands in for a phone that is out of reach.

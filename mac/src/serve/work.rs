@@ -25,6 +25,7 @@ use crate::jobs::Book;
 use crate::phone::{Phone, PhoneError, Unlocking};
 use crate::ports::Device;
 use crate::store;
+use crate::web::{self, Question};
 
 /// "Hayır, o değil" is about something that happened no longer ago than this.
 const REGRET: Duration = Duration::from_secs(90);
@@ -197,6 +198,8 @@ impl Service {
         let mode = if wish.is_watched { self.choices.now().mode(now()) } else { self.choices.now().mode_for_plans(now()) };
         let consent = Consent { mode, judge: self.judge.as_mut(), owner: (app.is_some() && wish.is_watched).then_some(ask) };
         let (hands, mut orders) = mpsc::unbounded_channel();
+        let (web, mut lookups) = mpsc::unbounded_channel();
+        let web = self.talk.thinker.is_claude().then_some(web);
         let hands = app.is_some().then_some(hands);
         let proof = wish.share.as_ref().and_then(|share| share.proof);
         let limits = Limits { may_change: proof.is_none(), apps: None };
@@ -207,7 +210,7 @@ impl Service {
         };
         // with a guess they were told already
         let facts = if is_ahead { Vec::new() } else { self.keeper.tell(wish.request, is_following, now().date()) };
-        let task = Task { request: wish.request, words: wish.words, plans: &mut self.plans, layouts: &mut self.layouts, facts, is_following, known: lines, limits, consent, book, hands, stopped };
+        let task = Task { request: wish.request, words: wish.words, plans: &mut self.plans, layouts: &mut self.layouts, facts, is_following, known: lines, limits, consent, book, hands, web, stopped };
         let mut open_question: Option<(Option<String>, oneshot::Sender<bool>)> = None;
         let mut open_order: Option<(String, oneshot::Sender<Result<String, String>>)> = None;
         let outcome = {
@@ -228,9 +231,16 @@ impl Service {
                         open_question = Some((remember::person(&inquiry), reply));
                         if let Some(app) = &app { tell(app, ToApp::Ask { inquiry }) }
                     }
-                    Some(Errand { id, order, reply }) = orders.recv() => {
-                        open_order = Some((id.clone(), reply));
-                        if let Some(app) = &app { tell(app, ToApp::Order { id, order }) }
+                    Some(Errand { id, order, reply }) = orders.recv() => match &app {
+                        Some(app) if !app.knows(&order) => drop(reply.send(Err("the app on the phone is too old for that; its owner can update it".into()))),
+                        app => {
+                            open_order = Some((id.clone(), reply));
+                            if let Some(app) = app { tell(app, ToApp::Order { id, order }) }
+                        }
+                    },
+                    Some(Question { text, reply }) = lookups.recv() => {
+                        let thinker = self.talk.thinker.clone();
+                        tokio::spawn(async move { reply.send(web::look_up(&thinker, &text).await.map_err(|error| error.to_string())) });
                     }
                     message = heard(&mut app) => match message {
                         Some(FromApp::Did { id, is_done, text }) => if let Some((_, reply)) = open_order.take_if(|(open, _)| *open == id) { let _ = reply.send(if is_done { Ok(text) } else { Err(text) }); },

@@ -43,7 +43,7 @@ use crate::keeper::Keeper;
 use crate::phone::{self, Phone, PhoneError};
 use crate::remote;
 use crate::setup;
-use crate::store::{self, Choices, Habits, Jobs, Layouts, Plans, StoreError};
+use crate::store::{self, Apps, Choices, Habits, Jobs, Layouts, Plans, StoreError};
 use crate::way::{Kind, Route, Way};
 use ahead::Ahead;
 use asleep::reach;
@@ -89,6 +89,7 @@ pub async fn serve(udid: &str) -> Result<(), ServeError> {
     let jobs = Jobs::load(&seal)?;
     let brains = Brains::load()?;
     let thinker = brains.thinker();
+    let apps = Apps::load(&seal)?;
     let mut service = Service {
         udid: udid.to_owned(),
         way: Way::new(udid, store::anywhere(udid)?),
@@ -113,7 +114,8 @@ pub async fn serve(udid: &str) -> Result<(), ServeError> {
         jobs,
         runner: Runner::default(),
         put_off: VecDeque::new(),
-        catalog: Catalog::default(),
+        catalog: Catalog::new(apps.all().to_vec()),
+        apps,
         is_afar: false,
         bell: Bell::silent(),
         called: None,
@@ -244,7 +246,8 @@ struct Service {
     runner: Runner,
     /// What the owner wanted while something was being done. It comes next.
     put_off: VecDeque<FromApp>,
-    /// The apps that were on the phone when it was last here.
+    /// The apps that were on the phone when it was last here, as they are kept and as they are looked for.
+    apps: Apps,
     catalog: Catalog,
     /// Nobody can enter the phone now, and the app is on the line all the same.
     is_afar: bool,
@@ -277,7 +280,9 @@ enum End {
 
 impl Service {
     async fn attend(&mut self, mut phone: Phone) -> Result<End, ServeError> {
-        let catalog = Catalog::new(phone.apps().await?);
+        let apps = phone.apps().await?;
+        let catalog = Catalog::new(apps.clone());
+        self.apps.replace(apps)?;
         self.catalog = catalog.clone();
         self.keeper.meet(&catalog);
         let mut news = phone.tell_about(&[companion::AWAKE, phone::LOCK_CHANGED, phone::FRONT_CHANGED]).await?;

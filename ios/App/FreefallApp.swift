@@ -43,7 +43,7 @@ struct FreefallApp: App {
                 }
         }
         .onChange(of: scenePhase) { _, phase in
-            if phase == .active { Assistant.shared.wake() }
+            if phase == .active { Assistant.shared.cameToFront() }
         }
     }
 

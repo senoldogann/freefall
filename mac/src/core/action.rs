@@ -48,6 +48,8 @@ pub enum Action {
     Unschedule(u32),
     /// Something our app does without the screen: its name and what stood in quotes.
     Order(String, Vec<String>),
+    /// A question that is looked up on the internet, without the phone.
+    Web(String),
     /// Something the phone does at once when it is told.
     Deed(Deed),
     /// One part of a job, as it was written. `job::read` makes sense of all of them together.
@@ -122,6 +124,7 @@ pub fn parse(line: &str) -> Result<Action, Unreadable> {
             Action::Set(aim, quoted(after).ok_or_else(unreadable)?.0)
         }
         "enter" => Action::Enter,
+        "web" => Action::Web(quoted(rest).ok_or_else(unreadable)?.0),
         "scroll" if rest == "top" => Action::Top,
         "scroll" => Action::Scroll(direction(rest).ok_or_else(unreadable)?),
         "read" => {
@@ -158,7 +161,7 @@ pub fn parse(line: &str) -> Result<Action, Unreadable> {
             let (kind, after) = rest.split_once(char::is_whitespace).unwrap_or((rest, ""));
             Action::Need(Need::read(kind), quoted(after).map(|(what, _)| what).unwrap_or_default())
         }
-        "alarm" | "timer" | "remind" | "event" | "agenda" | "weather" | "alarms" | "silence" => {
+        "alarm" | "timer" | "remind" | "event" | "agenda" | "weather" | "alarms" | "silence" | "phone" => {
             let mut words = all_quoted(rest);
             // numbers are often written without quotes
             if words.is_empty() && !rest.is_empty() {
