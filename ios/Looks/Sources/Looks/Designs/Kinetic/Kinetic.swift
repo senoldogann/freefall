@@ -22,5 +22,5 @@ enum KineticDrawing: Drawing {
     static func stage(_ flight: Flight) -> some View { KineticStage(flight: flight) }
     static func backdrop(_ flight: Flight) -> some View { KineticBackdrop() }
     static func badge(_ flight: Flight) -> some View { KineticBadge(flight: flight) }
-    static func home(_ parts: HomeParts) -> some View { KitHome(parts: parts, plan: KitPlan(order: [.stage, .words, .keys, .past], alignment: .leading, share: 0.48, keys: .dock, past: .history, margin: 20)) }
+    static func home(_ parts: HomeParts) -> some View { KitHome(parts: parts, plan: KitPlan(order: [.stage, .words, .keys, .past], alignment: .leading, share: 0.48, keys: .dock, past: .history, margin: 20)) { KineticMap(flight: $0, stage: $1) } }
 }

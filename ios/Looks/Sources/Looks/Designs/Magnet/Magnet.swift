@@ -22,5 +22,5 @@ enum MagnetDrawing: Drawing {
     static func stage(_ flight: Flight) -> some View { MagnetStage(flight: flight) }
     static func backdrop(_ flight: Flight) -> some View { MagnetBackdrop() }
     static func badge(_ flight: Flight) -> some View { MagnetBadge(flight: flight) }
-    static func home(_ parts: HomeParts) -> some View { KitHome(parts: parts, plan: KitPlan(order: [.stage, .words, .keys, .past], alignment: .leading, share: 0.46, keys: .wall, past: .history, margin: 16)) }
+    static func home(_ parts: HomeParts) -> some View { KitHome(parts: parts, plan: KitPlan(order: [.stage, .words, .keys, .past], alignment: .leading, share: 0.46, keys: .wall, past: .history, margin: 16)) { MagnetWall(flight: $0, stage: $1) } }
 }
