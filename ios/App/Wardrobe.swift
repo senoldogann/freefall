@@ -23,7 +23,8 @@ struct Dressed: ViewModifier {
     func body(content: Content) -> some View { content.wearing(Taste(look: look, family: family, size: size)) }
 }
 
-/// Keeps the Dynamic Island and the bar at the top of the phone in step with what the app wears.
+/// Keeps what iOS draws in step with what the app wears: the Dynamic Island, and the clock, alerts and keyboard in light or
+/// dark.
 struct InStep: ViewModifier {
     /// Overrules light and dark, for tests.
     let scheme: ColorScheme?
@@ -34,13 +35,27 @@ struct InStep: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .preferredColorScheme(scheme ?? Look.named(look).scheme)
+            // asked again when the app comes forward, because at first there may be no window yet
+            .onChange(of: Wish(scheme: scheme ?? Look.named(look).scheme, scenePhase: scenePhase), initial: true) { _, wish in Self.turn(wish.scheme) }
             .onChange(of: Seen(look: look, family: family, isDark: shown == .dark, isVisible: scenePhase != .background), initial: true) { _, seen in
                 // on its way to the background iOS shows the app once in light and once in dark, to take pictures of it
                 guard seen.isVisible else { return }
                 Wardrobe.remember(isDark: seen.isDark)
                 Assistant.shared.changeOutfit()
             }
+    }
+
+    /// Nil leaves it to the phone. SwiftUI's `preferredColorScheme` does not find back from dark to that before the next start
+    /// of the app (gist.github.com/chockenberry/a2a23a12604e333b1c2a8b71e7a24155), so the windows are told directly.
+    private static func turn(_ scheme: ColorScheme?) {
+        for case let scene as UIWindowScene in UIApplication.shared.connectedScenes {
+            for window in scene.windows { window.overrideUserInterfaceStyle = UIUserInterfaceStyle(scheme) }
+        }
+    }
+
+    private struct Wish: Equatable {
+        let scheme: ColorScheme?
+        let scenePhase: ScenePhase
     }
 
     private struct Seen: Equatable {

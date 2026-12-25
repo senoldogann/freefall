@@ -70,11 +70,12 @@ what has been proved. It is loaded into every session through `CLAUDE.md`.
 
 - [~] L1 Theme engine: colour, type, shape, motion and layout of the app come from one theme value, shared with the widgets.
       Proof: switching live, dark and light, largest text size, Reduce Motion, no clipped text on screenshots. Built 2026-12-25
-      as `ios/Looks`, today's design is its first look; 26 tests and pictures on the Mac. Open: the proof on the phone.
+      as `ios/Looks`, today's design is its first look; tests and pictures of every state on the Mac. The first picture after
+      a start comes as fast as before (146 instead of 160 ms on the Mac). Open: the proof on the phone.
 - [ ] L2 At least six themes that differ in layout and motion, not only in colour, each with its own app icon. Needs L1.
       Proof: screenshots of every state of every theme; icon changes on the home screen.
 - [~] L3 One bold icon set of our own (SVG) used everywhere. Needs L1. Proof: no icon left from another set. Built 2026-12-25:
-      48 signs, solid or in lines, whichever the look names. Open: whether the island on the phone draws them.
+      52 signs, solid or in lines, whichever the look names. Open: whether the island on the phone draws them.
 - [~] L4 Font family and size can be chosen. Needs L1. Proof: Turkish letters complete in every family, all sizes readable.
       Built 2026-12-25: four families of iOS and seven bundled ones, letters complete by test. Open: all of it on the phone.
 - [ ] L5 A Dynamic Island that looks expensive, following the theme. Needs L1. Proof: pictures of every state on the phone.

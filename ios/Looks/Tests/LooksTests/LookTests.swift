@@ -36,6 +36,15 @@ struct LookTests {
         #expect(Set(shapes).count == shapes.count)
     }
 
+    /// Such things follow neither the look nor what the owner chose, and a clock of its own never rests.
+    @Test("no drawing brings letters, signs or clocks of its own", arguments: ["systemName:", ".font(.", ".primary", ".secondary", "TimelineView", "Timer"])
+    func borrowed(word: String) throws {
+        let designs = Fonts.folder.appending(path: "../Sources/Looks/Designs").standardized
+        for file in try FileManager.default.subpathsOfDirectory(atPath: designs.path()) where file.hasSuffix(".swift") {
+            #expect(!(try String(contentsOf: designs.appending(path: file), encoding: .utf8)).contains(word), "\(file) has \(word)")
+        }
+    }
+
     @Test("with Reduce Motion everything only fades", arguments: Look.all)
     func calm(look: Look) {
         #expect(look.motion.calmed.entrance == .fade && look.motion.calmed.wording == .fade)
