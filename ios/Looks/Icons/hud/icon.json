@@ -1,0 +1,9 @@
+{
+  "background": ["0A120E", "030504"],
+  "dark": ["0A120E", "030504"],
+  "layers": [
+    {"file": "marker.svg", "color": "3DF58C", "tinted": 1.0},
+    {"file": "horizon.svg", "color": "3DF58C", "tinted": 0.72},
+    {"file": "earth.svg", "color": "0B2216", "tinted": 0.16}
+  ]
+}
