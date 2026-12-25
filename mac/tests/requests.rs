@@ -27,7 +27,7 @@ struct Lesson {
     others: &'static [&'static str],
 }
 
-const LESSONS: [Lesson; 49] = [
+const LESSONS: [Lesson; 53] = [
     Lesson {
         pattern: "Karanlık modu aç",
         lines: &["tap \"Tamam\""],
@@ -96,6 +96,8 @@ const LESSONS: [Lesson; 49] = [
             "YouTube'da Barış Manço ara ve annemi ara", "YouTube'da videoyu durdur ve Barış Manço ara", "YouTube'da Tarkan ara ilk videoyu aç sonra Sezen Aksu ara",
             "Ali'ye YouTube'da Tarkan ara yaz", "YouTube'da ara", "YouTube'da abone ol ve Tarkan ara", "YouTube'da Tarkan ara ilk videoyu aç Sezen Aksu ara",
             "YouTube'da geçen hafta izlediğim videoyu bul Tarkan şarkısı ara", "YouTube'da yeni liste hazırla içine birkaç Tarkan şarkısı ara",
+            "youtubeda sesi düşür yeni çıkan tarkan şarkısı ara", "youtubeda geri sar videoyu büyüt başka tarkan şarkısı ara", "youtubeda videoyu yavaşlat yeni çıkan tarkan şarkısı ara",
+            "youtubeda az önce açtığın videonun devamını ara", "YouTube'da Tarkan yanlış oldu Sezen Aksu şarkıları ara", "YouTube'da bu videoyu ara",
             "YouTube'da reklam bitince yeni çıkan Tarkan şarkısı ara", "YouTube'da en son hangi şarkıyı aradım bir daha ara mısın", "YouTube'da videoyu tam ekran izlerken yorum ara",
         ],
     },
@@ -123,15 +125,28 @@ const LESSONS: [Lesson; 49] = [
         pattern: "Spotify'da * çal",
         lines: &["find \"Spotify\" \"*1\"", "tap \"Oynat\""],
         known: &[("Spotify'da Sezen Aksu çalar mısın", &["Sezen Aksu"]), ("Spotifyda Sezen Aksu çal", &["Sezen Aksu"])],
-        others: &["Spotify'da çalar mısın", "Spotify'da ne çalıyor"],
+        others: &["Spotify'da çalar mısın", "Spotify'da ne çalıyor", "Spotify'da bir şey çal", "Spotify'da sevdiğim şarkıları çal"],
     },
     Lesson {
         pattern: "WhatsApp'tan *'ye * yaz",
         lines: &["open \"WhatsApp\"", "tap \"*1\"", "type \"Mesaj\" \"*2\"", "tap \"Gönder\""],
         known: &[
-            ("WhatsApp'tan Ali'ye geç kalacağım yazar mısın", &["Ali", "geç kalacağım"]), ("Whatsapptan Ali'ye geç kalacağım yaz", &["Ali", "geç kalacağım"]),
-            ("WhatsApp'tan Ali'ye yoldayım on dakikaya oradayım yaz", &["Ali", "yoldayım on dakikaya oradayım"]), ("WhatsApp'tan Ali'ye gelir misin yaz", &["Ali", "gelir misin"]),
-            ("WhatsApp'tan Ali'ye geliyor musun yazar mısın", &["Ali", "geliyor musun"]),
+            ("Whatsapptan Ali'ye geç kalacağım yaz", &["Ali", "geç kalacağım"]), ("WhatsApp'tan Ali'ye yoldayım on dakikaya oradayım yaz", &["Ali", "yoldayım on dakikaya oradayım"]),
+            ("WhatsApp'tan Ali'ye gelir misin yaz", &["Ali", "gelir misin"]),
+            // what is dictated stays as it was said
+            ("WhatsApp'tan anneme şimdi çıktım canım yaz", &["Fatma Hanım", "şimdi çıktım canım"]), ("Lütfen WhatsApp'tan Ali'ye bana dön yaz", &["Ali", "bana dön"]),
+            ("WhatsApp'tan Ali'ye bir şey soracağım yaz lütfen", &["Ali", "bir şey soracağım"]),
+            // names without an apostrophe
+            ("whatsapptan aliye geldim yaz", &["ali", "geldim"]), ("whatsapptan cana maç kaçta yaz", &["can", "maç kaçta"]), ("whatsapptan hasana geldim yaz", &["hasan", "geldim"]),
+            ("whatsapptan aliye hanıma teşekkürler yaz", &["aliye hanım", "teşekkürler"]),
+            ("whatsapptan fatma teyzeye geliyorum yaz", &["fatma teyze", "geliyorum"]), ("whatsapptan mustafa abiye tamam yaz", &["mustafa abi", "tamam"]),
+            ("whatsapptan suna ablaya günaydın yaz", &["suna abla", "günaydın"]), ("whatsapptan seda hocaya tamam yaz", &["seda hoca", "tamam"]),
+            ("whatsapptan emine yengeye geldik yaz", &["emine yenge", "geldik"]), ("whatsapptan aile grubuna iyi bayramlar yaz", &["aile grubu", "iyi bayramlar"]),
+            ("whatsapptan ayşe teyzeme geliyorum yaz", &["ayşe teyzem", "geliyorum"]), ("whatsapptan hasan ustaya geldim yaz", &["hasan usta", "geldim"]),
+            ("WhatsApp'tan Ayşe Teyze'ye tamam yaz", &["Ayşe Teyze", "tamam"]), ("whatsapptan ali rızaya geldim yaz", &["ali rıza", "geldim"]),
+            // "anneme" ends where it ends, whatever comes then
+            ("WhatsApp'tan anneme akşama geliyorum yaz", &["Fatma Hanım", "akşama geliyorum"]), ("WhatsApp'tan kardeşime Ankara'ya gidiyorum yaz", &["kardeşim", "Ankara'ya gidiyorum"]),
+            ("WhatsApp'tan aşkıma eve geliyorum yaz", &["aşkım", "eve geliyorum"]),
         ],
         others: &[
             "WhatsApp'tan Ali'ye geliyorum yaz ve Ayşe'ye de gelmiyorum yaz", "WhatsApp'tan Ali'ye geliyorum yaz sonra Ayşe'yi ara", "WhatsApp'tan çık ve Notlar'a süt yaz",
@@ -143,12 +158,54 @@ const LESSONS: [Lesson; 49] = [
             "WhatsApp'tan Ali'ye bekle ve geliyorum yaz", "WhatsApp'tan Ali'ye son mesajını beğen ve teşekkürler yaz", "WhatsApp'tan Ali'ye geliyorum ve Ayşe'ye gidiyorum yaz",
             "WhatsApp'tan Ali'ye geliyorum yazar mısın ve Ayşe'ye de yaz", "Telegramdan Ali'ye geliyorum yaz", "WhatsApp'ta Ali'ye geliyorum yazıyor mu", "WhatsApp'tan gruba katıl ve merhaba yaz",
             "WhatsApp'tan Ali'ye fotoğraf çek ve bak yaz", "WhatsApp'tan Ali'ye geliyorum ve Ayşeye gelmiyorum yaz", "WhatsApp'tan Ali'ye fotoğraf attım ve altına güzel yaz",
+            // asks for a text, or says what it is about
+            "WhatsApp'tan Ali'ye geç kalacağım yazar mısın", "WhatsApp'tan Ali'ye geç kalacağımı yazar mısın", "WhatsApp'tan Ali'ye geç kalacağımı yaz", "WhatsApp'tan Ali'ye yarın gelemeyeceğimi yaz",
+            "WhatsApp'tan Ali'ye güzel bir doğum günü mesajı yazar mısın", "WhatsApp'tan Ali'ye güzel bir doğum günü mesajı yaz", "WhatsApp'tan Ali'ye özür dileyen kısa bir mesaj yaz",
+            "WhatsApp'tan Ali'ye bir şey yazar mısın", "WhatsApp'tan Ali'ye bir şeyler yaz", "WhatsApp'tan Ali'ye mesaj yaz", "WhatsApp'tan Ali'ye müsait mi diye yaz", "WhatsApp'tan Ali'ye bunu yaz",
+            "WhatsApp'tan Ali'ye evin adresini yaz", "WhatsApp'tan Ali'ye saat kaçta buluşacağımızı yaz", "WhatsApp'tan Ali'ye iyi olduğumu yaz", "WhatsApp'tan Ali'ye bana yarın sekizde yazar mısın",
+            "WhatsApp'tan Ali'ye yarın sabah günaydın yazar mısın", "WhatsApp'tan Ali'ye geliyorum Burak'a gelmiyorum yazar mısın", "WhatsApp'tan Ali'ye eve gidince vardım yazar mısın", "WhatsApp'tan Ali'ye lütfen yaz",
+            // whom does he mean?
+            "whatsapptan annemle babama geliyorum yaz", "WhatsApp'tan anneme babama geliyorum yaz", "whatsapptan buse kayaya geliyorum yaz", "WhatsApp'tan ahmete Selin'e geldim yaz", "whatsapptan aliye Ankara'ya gidiyorum yaz",
+            // takes it back
+            "WhatsApp'tan Ali'ye geliyorum yo gelmiyorum yaz", "WhatsApp'tan Ali'ye geliyorum vazgeçtim gelmiyorum yaz", "WhatsApp'tan aliye yani veliye geldim yaz", "WhatsApp'tan aliye dur veliye geldim yaz",
         ],
+    },
+    Lesson {
+        pattern: "*'ye selam gönder",
+        lines: &["open \"WhatsApp\"", "tap \"*1\"", "type \"Mesaj\" \"selam\"", "tap \"Gönder\""],
+        known: &[("Mehmet'e selam gönderir misin", &["Mehmet"]), ("Anneme selam gönder", &["Fatma Hanım"]), ("Kadir Bey'e selam gönder", &["Kadir Bey"]), ("Eyüp Usta'ya selam gönderebilir misin", &["Eyüp Usta"]), ("mehmete selam gönder", &["mehmet"])],
+        // done at once and for the last part only
+        others: &[
+            "Yarın Mehmet'e selam gönderir misin", "Eve varınca anneme selam gönderir misin", "Telefonu sessize al Mehmet'e selam gönderir misin", "Işığı söndür anneme selam gönderir misin", "Akşama Ayşe'ye selam gönder",
+            "Saat sekizde Ali'ye selam gönder", "Toplantıdan çıkınca Mehmet'e selam gönder", "Pazartesi Mehmet'e selam gönder", "Birazdan Mehmet'e selam gönder", "Aliye yaz veliye selam gönder",
+        ],
+    },
+    Lesson {
+        pattern: "*'yi ara",
+        lines: &["open \"Telefon\"", "tap \"*1\""],
+        known: &[("Annemi arar mısın", &["Fatma Hanım"]), ("Mehmet'i ara", &["Mehmet"]), ("fatma teyzeyi ara", &["fatma teyze"])],
+        others: &[
+            "Akşam Ali'yi arar mısın", "Yarın annemi arar mısın", "Eve gidince annemi arar mısın", "Yarın sabah Can'ı arar mısın", "Toplantıdan çıkınca Mehmet'i arar mısın", "Uyanınca annemi arar mısın", "aliyi yani veliyi ara",
+            "aliyi boşver veliyi ara", "Telefonu sessize al Ali'yi arar mısın", "Annemin doktorunu arar mısın", "Beni arar mısın", "Şunu ara", "Kimi arayabilir misin", "Onu geri ara", "Son arayanı ara",
+            "Az önce arayan numarayı arar mısın", "Aliye söyle beni arasın", "Aliye söyle beni ara",
+        ],
+    },
+    Lesson {
+        pattern: "Mail'de * ara sil",
+        lines: &["find \"Mail\" \"*1\"", "tap \"Düzenle\"", "tap \"Tümünü Seç\"", "tap \"Sil\""],
+        known: &[("Mailde fatura ara sil", &["fatura"])],
+        others: &["mailde patrondan gelenler hariç bütün eski mesajları ara sil", "mailde bu sabah gelen uzun ve gereksiz reklamları ara sil", "mailde şirketten gelen eski uzun reklam mesajları ara sil"],
+    },
+    Lesson {
+        pattern: "*'i aç",
+        lines: &["open \"*1\""],
+        known: &[("Kur Takip'i aç", &["Kur Takip"]), ("Al Jazeera'yı aç", &["Al Jazeera"]), ("Sabah'ı aç", &["Sabah"]), ("Google Haritalar'ı açar mısın", &["Google Haritalar"])],
+        others: &["Yarın Spotify'ı aç", "Sesi kıs Spotify'ı aç"],
     },
     Lesson {
         pattern: "Notlar'a * yaz",
         lines: &["open \"Notlar\"", "type \"Metin\" \"*1\""],
-        known: &[("Notlar'a süt yumurta peynir yazar mısın", &["süt yumurta peynir"]), ("Notlara süt yaz", &["süt"])],
+        known: &[("Notlar'a süt yumurta peynir yaz", &["süt yumurta peynir"]), ("Notlara süt yaz", &["süt"])],
         others: &[
             "Notlar'a süt yaz ama kaydetme", "Notlar'a gir ve alışveriş listesi yaz", "Notlar'a süt yazar mısın sonra bir de ekmek yaz", "Notlar'a süt yaz ve sonuna bugün yaz",
             "Notlar'a süt yaz ama başlık olarak liste yaz", "Notlar'a yeni klasör oluştur ve alışveriş yaz", "Notlar'a gir ilk notu aç ve süt yaz", "Notlar'a eski listeyi temizle ve süt yaz",
@@ -160,7 +217,7 @@ const LESSONS: [Lesson; 49] = [
         lines: &["find \"Notlar\" \"*1\"", "tap \"*1\"", "tap \"Notu Sil\""],
         known: &[("Notlar'dan alışveriş notunu siler misin", &["alışveriş"]), ("Notlardan alışveriş notunu sil", &["alışveriş"])],
         others: &[
-            "Notlar'dan alışveriş notunu silme", "Notlar'dan alışveriş notunu aç ve deneme notunu sil", "Notlar'dan alışveriş notunu sil deneme notunu silme",
+            "Notlar'dan bütün notunu sil", "Notlar'dan ikinci notunu sil", "Notlar'dan son yazdığım notunu sil", "Notlar'dan alışveriş notunu silme", "Notlar'dan alışveriş notunu aç ve deneme notunu sil", "Notlar'dan alışveriş notunu sil deneme notunu silme",
             "Notlardan alışveriş notunu silmeyi unutma", "Notlar'dan alışveriş ve deneme notunu sil",
         ],
     },
@@ -210,7 +267,7 @@ const LESSONS: [Lesson; 49] = [
         pattern: "Ali'ye mesaj at *",
         lines: &["type \"Mesaj\" \"*1\"", "tap \"Gönder\""],
         known: &[("Ali'ye mesaj at toplantı uzadı bekliyorum", &["toplantı uzadı bekliyorum"]), ("Ali'ye mesaj at gelir misin", &["gelir misin"])],
-        others: &["Ali'ye mesaj at geliyorum ve ekranı kapatır mısın", "Ali'ye mesaj at geliyorum ve anneme de"],
+        others: &["Ali'ye mesaj at yemeği yaktım yazar mısın", "Ali'ye mesaj at geliyorum ve ekranı kapatır mısın", "Ali'ye mesaj at geliyorum ve anneme de"],
     },
     Lesson { pattern: "Ekrana * getir", lines: &["open \"Ayarlar\"", "done \"*1 geldi.\""], known: &[], others: &["Ekrana saat ve pil getir"] },
 ];
@@ -298,7 +355,7 @@ const MESSAGE: [&str; 6] = ["open \"WhatsApp\"", "tap \"Ali\"", "type \"Mesaj\" 
 /// Whether Claude says what to do or a habit does, the judge gets the same question, each time anew.
 #[tokio::test(start_paused = true)]
 async fn a_known_message_needs_the_same_consent_every_time() {
-    let said = "WhatsApp'tan Ali'ye toplantı uzadı yoldayım yazar mısın";
+    let said = "Whatsapptan Ali'ye toplantı uzadı yoldayım yaz";
     let habit = learned("WhatsApp'tan *'ye * yaz", &["open \"WhatsApp\"", "tap \"*1\"", "type \"Mesaj\" \"*2\"", "tap \"Gönder\"", "expect \"*2\"", "done \"Yazdım.\""]);
     let known = || habit::recall(&habit, said, &[]).map(|(_, lines)| lines).expect("he said that before");
     let (mut claude, mut judge) = (Voice::new(&MESSAGE), Voice::new(&["asked"]));

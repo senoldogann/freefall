@@ -32,10 +32,20 @@ fn is_case(base: &str, ending: &str) -> bool {
     if ends_in_vowel(base) { AFTER_VOWEL.contains(&ending) } else { AFTER_CONSONANT.contains(&ending) }
 }
 
-/// "Annem" and "annemiz", but neither "annen" nor "annesi", who are the mothers of somebody else.
-fn is_case_of_mine(base: &str, ending: &str) -> bool {
+/// What stands behind "annem" and "annemiz" in "anneme" and "annemizi". Neither "annen" nor "annesi" is one of the owner's:
+/// they are the mothers of somebody else.
+fn case_of_mine<'a>(base: &str, ending: &'a str) -> Option<&'a str> {
     let mine: &[&str] = if ends_in_vowel(base) { &["miz", "muz", "m"] } else { &["imiz", "umuz", "im", "um"] };
-    mine.iter().any(|own| ending.strip_prefix(own).is_some_and(|case| is_case(own, case)))
+    mine.iter().find_map(|own| ending.strip_prefix(own).filter(|case| is_case(own, case)))
+}
+
+fn is_case_of_mine(base: &str, ending: &str) -> bool {
+    case_of_mine(base, ending).is_some()
+}
+
+/// The ending of a word that speaks of one of the owner's `people`: nothing for "annem", "e" for "anneme".
+pub fn of_mine<'a>(word: &'a str, people: &[&str]) -> Option<&'a str> {
+    people.iter().find_map(|person| case_of_mine(person, word.strip_prefix(person)?))
 }
 
 /// "Oğul" as it is before an ending, as in "oğlum". Of most words that end like this it is none, and nobody says it.
