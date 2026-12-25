@@ -124,7 +124,8 @@ pub async fn close<D: Device>(which: &Which, phone: &mut D, catalog: &Catalog) -
         }
     }
     phone.perform(&Command::Show(Place::Apps)).await?;
-    let swept = sweep(phone, &is_wanted).await;
+    let enough = if matches!(which, Which::Only(_)) { apps.len() } else { usize::MAX };
+    let swept = sweep(phone, &is_wanted, enough).await;
     // nobody wants to be left in the app switcher, whatever came of it
     let back = if matches!(which, Which::AllBut(_)) || is_wanted(&before) { HOME_SCREEN } else { &before };
     phone.open(back, None).await?;
@@ -147,8 +148,9 @@ struct Swept {
     left: usize,
 }
 
-/// Closes the cards until none that is wanted is left: two at a time where two can be reached, and then on to those further back.
-async fn sweep<D: Device>(phone: &mut D, is_wanted: &impl Fn(&str) -> bool) -> Result<Swept, Trouble> {
+/// Closes the cards until none that is wanted is left, or until so many apps are closed: two at a time where two can be reached, and
+/// then on to those further back.
+async fn sweep<D: Device>(phone: &mut D, is_wanted: &impl Fn(&str) -> bool, enough: usize) -> Result<Swept, Trouble> {
     let root = ax::front_app(phone.eyes()).await?;
     let frame = ax::look_at(phone.eyes(), root).await?.frame;
     let start = Instant::now();
@@ -173,6 +175,9 @@ async fn sweep<D: Device>(phone: &mut D, is_wanted: &impl Fn(&str) -> bool) -> R
         if !near.is_empty() {
             for (card, did) in near.iter().zip(futures_util::future::join_all(near.iter().map(|card| act(phone, card.object, Act::PageDown))).await) {
                 if did? { closed.insert(card.app.clone()) } else { missed.insert(card.app.clone()) };
+            }
+            if closed.len() >= enough {
+                break;
             }
         } else if let Some(front) = wanted.first() {
             act(phone, front.object, Act::ScrollToVisible).await?;

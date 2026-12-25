@@ -158,6 +158,7 @@ final class Link {
     /// than a Mac far away needs to come in.
     private static let timeToBelieve = Duration.seconds(3)
     private static let addressKey = "macAddress"
+    private static let mostStrangers = 4
 
     var onMessage: (FromMac) -> Void = { _ in }
     /// Called whenever a Mac has come in and when it has gone.
@@ -239,7 +240,10 @@ final class Link {
     }
 
     private func accept(_ connection: NWConnection) {
-        guard Self.isTunnel(connection.endpoint), strangers.count < 4 else { return connection.cancel() }
+        guard Self.isTunnel(connection.endpoint) else { return connection.cancel() }
+        // Whoever came while this app slept was let in by iOS and may be gone since, without anybody saying so. Four of them kept the
+        // door shut for ninety seconds (2026-12-25), so the one that waits the longest makes room.
+        if strangers.count >= Self.mostStrangers { strangers.removeFirst().hangUp() }
         let caller = Caller(connection)
         caller.onLine = { [weak self, weak caller] in if let caller { self?.take($0, from: caller) } }
         caller.onEnd = { [weak self, weak caller] in if let caller { self?.leave(caller) } }

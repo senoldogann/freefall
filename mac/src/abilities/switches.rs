@@ -7,7 +7,7 @@ use tokio::time::Instant;
 
 use super::pages::{PAGE, is_meant, parts};
 use super::{Ability, Deed, Saying, Trouble, Work};
-use crate::ax::{self, Act, AxError, ObjectRef};
+use crate::ax::{self, Act, AxError};
 use crate::core::action::all_quoted;
 use crate::core::catalog::Catalog;
 use crate::core::guard::{Risk, SETTINGS};
@@ -133,31 +133,22 @@ async fn bring_to<D: Device>(link: &str, label: &str, is_on: bool, phone: &mut D
     let before = ax::bundle_id(phone.eyes(), root).await?;
     let process = phone.open(SETTINGS, Some(link)).await?;
     let wanted = if is_on { "1" } else { "0" };
-    let item = find(label, process, phone).await?;
+    let Some(item) = find(process, phone, TIME_TO_APPEAR, |item| screen::is_named(item, label)).await? else {
+        return Err(Trouble::Refused(format!("the page shows no switch called {label}; look for it")));
+    };
     if !has_reached(&item.value, wanted) {
         ax::act(phone.eyes(), item.object, Act::Press).await?;
-        let start = Instant::now();
-        while !shows(wanted, item.object, phone).await? {
-            if start.elapsed() > TIME_TO_TURN {
-                return Err(Trouble::Refused(format!("{label} was pressed and still shows what it did before; iOS may be asking something")));
-            }
-            tokio::time::sleep(BETWEEN_LOOKS).await;
+        // iOS builds the row anew when it turns, so the switch from before tells nothing any more (seen on "Güç Modu", iOS 27.2)
+        if find(process, phone, TIME_TO_TURN, |item| screen::is_named(item, label) && has_reached(&item.value, wanted)).await?.is_none() {
+            return Err(Trouble::Refused(format!("{label} was pressed and still shows what it did before; iOS may be asking something")));
         }
     }
     phone.open(&before, None).await?;
     Ok(())
 }
 
-/// Whether a switch shows this now. One that lies behind a question shows nothing.
-async fn shows<D: Device>(wanted: &str, switch: ObjectRef, phone: &D) -> Result<bool, AxError> {
-    match ax::look_at(phone.eyes(), switch).await {
-        Err(AxError::Refused { .. }) => Ok(false),
-        element => Ok(has_reached(&element?.value, wanted)),
-    }
-}
-
-/// The switch with this name, as soon as its page shows it.
-async fn find<D: Device>(label: &str, process: i64, phone: &D) -> Result<Item, Trouble> {
+/// The first switch like this on the page of the process, as soon as there is one.
+async fn find<D: Device>(process: i64, phone: &D, patience: Duration, is_it: impl Fn(&Item) -> bool) -> Result<Option<Item>, Trouble> {
     let start = Instant::now();
     loop {
         let root = ax::front_app(phone.eyes()).await?;
@@ -166,12 +157,9 @@ async fn find<D: Device>(label: &str, process: i64, phone: &D) -> Result<Item, T
             Err(AxError::Refused { .. }) => Vec::new(),
             elements => elements?,
         };
-        let is_it = |item: &Item| item.role == Role::Switch && screen::is_named(item, label);
-        if let Some(item) = screen::encode("", &elements).items.into_iter().find(is_it).filter(|_| root.pid == process) {
-            return Ok(item);
-        }
-        if start.elapsed() > TIME_TO_APPEAR {
-            return Err(Trouble::Refused(format!("the page shows no switch called {label}; look for it")));
+        let found = screen::encode("", &elements).items.into_iter().find(|item| item.role == Role::Switch && is_it(item)).filter(|_| root.pid == process);
+        if found.is_some() || start.elapsed() > patience {
+            return Ok(found);
         }
         tokio::time::sleep(BETWEEN_LOOKS).await;
     }
