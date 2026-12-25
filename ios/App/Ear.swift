@@ -196,6 +196,8 @@ private actor Microphone {
     private var engine: AVAudioEngine?
 
     func open(_ take: @escaping @Sendable (AVReadOnlyAudioPCMBuffer) -> Void) throws(Ear.Failure) {
+        // one that is still open, because the owner changed their mind twice while it opened, ends first
+        close()
         do {
             let session = AVAudioSession.sharedInstance()
             try session.setCategory(.playAndRecord, mode: .spokenAudio, options: [.defaultToSpeaker, .allowBluetoothHFP, .duckOthers])
