@@ -1,0 +1,7 @@
+{
+  "background": ["24262B","17181B"],
+  "dark": ["24262B","17181B"],
+  "layers": [
+    {"file": "tiles.svg", "color": "E8ECF1", "tinted": 0.86}
+  ]
+}

@@ -3,7 +3,7 @@ public enum Glyph: String, CaseIterable, Hashable, Sendable {
     // what Freefall is doing
     case microphone, wave, down, question, check, exclamation, warning
     // what can be done
-    case stop, send, again, undo, open, close, plus, minus, forward, search, play, pause, trash, pencil
+    case stop, send, again, undo, open, close, plus, minus, forward, search, play, pause, trash, pencil, keyboard
     // time and places
     case alarm, timer, clock, snooze, bell, calendar, list, weather, place
     // trust

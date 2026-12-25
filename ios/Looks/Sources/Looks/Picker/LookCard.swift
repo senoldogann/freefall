@@ -15,9 +15,12 @@ struct LookCard: View {
             Button(action: choose) {
                 VStack(alignment: .leading, spacing: 10) {
                     HomePicture(look: look, family: family, state: state).modifier(Framed(isChosen: isChosen)).frame(maxWidth: 220)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(look.name).typeset(\.heading)
-                        Text(look.motto).typeset(\.detail).foregroundStyle(.soft).fixedSize(horizontal: false, vertical: true)
+                    HStack(alignment: .top, spacing: 8) {
+                        look.iconPicture.resizable().scaledToFit().frame(width: 28, height: 28).clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(look.name).typeset(\.heading)
+                            Text(look.motto).typeset(\.detail).foregroundStyle(.soft).fixedSize(horizontal: false, vertical: true)
+                        }
                     }
                 }
                 .multilineTextAlignment(.leading)

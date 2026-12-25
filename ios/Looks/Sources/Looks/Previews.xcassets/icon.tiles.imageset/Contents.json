@@ -1,0 +1,22 @@
+{
+ "images": [
+  {
+   "idiom": "universal",
+   "filename": "tiles-default.png"
+  },
+  {
+   "idiom": "universal",
+   "filename": "tiles-dark.png",
+   "appearances": [
+    {
+     "appearance": "luminosity",
+     "value": "dark"
+    }
+   ]
+  }
+ ],
+ "info": {
+  "author": "xcode",
+  "version": 1
+ }
+}

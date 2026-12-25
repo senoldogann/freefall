@@ -1,0 +1,7 @@
+{
+  "background": ["16202C","0E141C"],
+  "dark": ["16202C","0E141C"],
+  "layers": [
+    {"file": "orbit.svg", "color": "93C5FD", "tinted": 0.86}
+  ]
+}

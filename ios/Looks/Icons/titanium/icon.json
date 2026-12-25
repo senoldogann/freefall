@@ -1,0 +1,7 @@
+{
+  "background": ["2A2D33","1A1C1F"],
+  "dark": ["2A2D33","1A1C1F"],
+  "layers": [
+    {"file": "horizon.svg", "color": "F0B429", "tinted": 0.86}
+  ]
+}

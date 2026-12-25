@@ -106,7 +106,7 @@ def write_pictures(look: str, icon: Path) -> None:
         file = render(icon, appearance, 44, 3, folder / f"{look}-{appearance.lower()}.png")
         picture = Image.open(file)
         # Pillow keeps 8 of the 16 bits, a quarter of the size
-        picture.save(file, optimize=True, icc_profile=picture.info["icc_profile"])
+        picture.save(file, optimize=True, icc_profile=picture.info.get("icc_profile"))
         images.append({"idiom": "universal", "filename": file.name, **extra})
     contents = {"images": images, "info": {"author": "xcode", "version": 1}}
     (folder / "Contents.json").write_text(json.dumps(contents, indent=1) + "\n")
