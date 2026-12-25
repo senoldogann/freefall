@@ -49,7 +49,7 @@ struct Delta {
 }
 
 pub struct ClaudeCode {
-    _process: Child,
+    process: Child,
     input: ChildStdin,
     output: Lines<BufReader<ChildStdout>>,
     /// The end of what it complained about.
@@ -71,7 +71,8 @@ impl ClaudeCode {
     pub fn start(model: &str, key: Option<&Secret>, instructions: &str, more: &[&str]) -> Result<Self, BrainError> {
         let folder = PathBuf::from(std::env::var("HOME").unwrap_or_default()).join("Library/Caches/freefall/brain");
         std::fs::create_dir_all(&folder).map_err(BrainError::Start)?;
-        let mut process = claude()
+        let mut command = claude();
+        command
             .args(["-p", "--verbose", "--input-format", "stream-json", "--output-format", "stream-json", "--include-partial-messages"])
             .args(["--model", model, "--effort", "low", "--system-prompt", instructions])
             // The owner's settings stay loaded, and with them their hooks.
@@ -83,20 +84,24 @@ impl ClaudeCode {
             .env("ENABLE_CLAUDEAI_MCP_SERVERS", "false")
             // Without this, "@/some/path" on a screen would pull that file off this Mac.
             .env("CLAUDE_CODE_DISABLE_ATTACHMENTS", "1")
-            .envs(key.map(|key| ("ANTHROPIC_API_KEY", key.reveal())))
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .kill_on_drop(true)
-            .spawn()
-            .map_err(BrainError::Start)?;
+            .envs(key.map(|key| ("ANTHROPIC_API_KEY", key.reveal())));
+        Self::run(command, key.is_some())
+    }
+
+    fn run(mut command: Command, is_paid: bool) -> Result<Self, BrainError> {
+        let mut process = command.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).kill_on_drop(true).spawn().map_err(BrainError::Start)?;
         let (Some(input), Some(output), Some(errors)) = (process.stdin.take(), process.stdout.take(), process.stderr.take()) else {
             return Err(BrainError::Stopped("no pipes".into()));
         };
         let output = BufReader::with_capacity(1 << 16, output).lines();
         let complaints = Arc::new(Mutex::new(String::new()));
         tokio::spawn(listen(errors, complaints.clone()));
-        Ok(Self { _process: process, input, output, complaints, pending: String::new(), result: String::new(), is_paid: key.is_some(), is_answering: false, is_interrupted: false, allowance: Allowance::default() })
+        Ok(Self { process, input, output, complaints, pending: String::new(), result: String::new(), is_paid, is_answering: false, is_interrupted: false, allowance: Allowance::default() })
+    }
+
+    /// Claude Code ends by itself now and then, for example when the owner signs in with another account.
+    pub fn is_running(&mut self) -> bool {
+        matches!(self.process.try_wait(), Ok(None))
     }
 
     /// The whole answer, for whoever has no use for half of it.
@@ -193,5 +198,18 @@ async fn listen(mut errors: ChildStderr, complaints: Arc<Mutex<String>>) {
         text.push_str(&String::from_utf8_lossy(&bytes[..count]));
         let surplus = text.chars().count().saturating_sub(LONGEST_COMPLAINT);
         *text = text.chars().skip(surplus).collect();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn whoever_has_ended_is_not_there_any_more() {
+        let mut waiting = ClaudeCode::run(Command::new("cat"), false).expect("started");
+        let mut gone = ClaudeCode::run(Command::new("true"), false).expect("started");
+        gone.process.wait().await.expect("ended");
+        assert!(waiting.is_running() && !gone.is_running());
     }
 }

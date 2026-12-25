@@ -113,7 +113,7 @@ impl Service {
 
     /// Claude did not answer, so nobody asks the same process again.
     pub(super) fn ask_anew(&mut self) -> Result<(), BrainError> {
-        self.talk.start_over()?;
+        self.talk.renew()?;
         self.judge = judge(&self.talk.thinker)?;
         Ok(())
     }
