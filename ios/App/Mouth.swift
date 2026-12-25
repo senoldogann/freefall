@@ -12,13 +12,13 @@ final class Mouth: NSObject, AVSpeechSynthesizerDelegate {
     private let loudspeaker = Loudspeaker()
     private var speaking: Task<Void, Never>?
     private var closing: Task<Void, Never>?
-    private let synthesizer = AVSpeechSynthesizer()
-    private var waiting: CheckedContinuation<Void, Never>?
-
-    override init() {
-        super.init()
+    /// Only made for whoever chose this voice: that takes a quarter of a second, and the first word to it another one.
+    private lazy var synthesizer = {
+        let synthesizer = AVSpeechSynthesizer()
         synthesizer.delegate = self
-    }
+        return synthesizer
+    }()
+    private var waiting: CheckedContinuation<Void, Never>?
 
     static let isLoudKey = "isLoud"
 
@@ -83,7 +83,7 @@ final class Mouth: NSObject, AVSpeechSynthesizerDelegate {
         speaking?.cancel()
         speaking = nil
         loudspeaker?.hush()
-        synthesizer.stopSpeaking(at: .immediate)
+        if waiting != nil { synthesizer.stopSpeaking(at: .immediate) }
     }
 
     #if DEBUG
