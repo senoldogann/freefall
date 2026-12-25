@@ -6,6 +6,7 @@ import SwiftUI
 // Takes pictures of looks as an iPhone 17 Pro Max would show them, and two of them as an iPhone 17 Pro would.
 //
 // usage: swift run LooksShots [look...]
+//        swift run LooksShots emblems     the thing of every 2027 look alone, for tools/looks/icons.py
 //
 // Writes into ~/Library/Caches/freefall/looks-work/shots/<look>: every phase in light and dark, at the usual and at the
 // largest text size, `all.png` with all of them, `first-start.png`, `crowded.png` with everything at once and a long answer, both also
@@ -13,6 +14,10 @@ import SwiftUI
 // `job.png` and `job-asking.png` with the steps of a longer request, `motion-*.png` with the stage from loud to quiet and step by step, `island.png`, and the page "Görünüm" as `page-*.png`.
 
 private let started = ContinuousClock.now
+if CommandLine.arguments.dropFirst().first == "emblems" {
+    try drawEmblems()
+    exit(0)
+}
 private let wanted = CommandLine.arguments.dropFirst()
 private let looks = wanted.isEmpty ? Look.all : Look.all.filter { wanted.contains($0.id.rawValue) }
 guard !looks.isEmpty else {
@@ -48,6 +53,22 @@ private func photographEach(of looks: [Look], atOnce most: Int) async throws {
         }
         for _ in 0..<most { startNext() }
         while try await group.next() != nil { startNext() }
+    }
+}
+
+@MainActor
+private func drawEmblems() throws {
+    try Fonts.register()
+    let camera = try Camera()
+    let folder = URL.homeDirectory.appending(path: "Library/Caches/freefall/looks-work/emblems")
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    for look in Look.materials + Look.icons {
+        for (phase, level) in [(Phase.idle, 0.0), (.listening, 0.5)] {
+            let isDark = look.scheme == .dark
+            let picture = try camera.photograph(Emblem(look: look, phase: phase, level: level).environment(\.frozenTime, Samples.time), size: CGSize(width: 300, height: 300), scale: 4, isDark: isDark)
+            guard let data = NSBitmapImageRep(cgImage: picture).representation(using: .png, properties: [:]) else { throw NoStage(look: look.id) }
+            try data.write(to: folder.appending(path: "\(look.id.rawValue)-\(phase.rawValue).png"))
+        }
     }
 }
 

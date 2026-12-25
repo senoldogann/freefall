@@ -27,8 +27,21 @@ struct KitHome<Ground: View>: View {
     @Environment(\.look) private var look
     @Environment(\.dynamicTypeSize) private var textSize
     @Environment(\.isBare) private var isBare
+    @Environment(\.isEmblem) private var isEmblem
 
     var body: some View {
+        if isEmblem { emblem } else { screen }
+    }
+
+    /// The stage and what goes out from it, and nothing else: what icon and island are made of.
+    private var emblem: some View {
+        GeometryReader { area in
+            Running(flight: parts.flight, level: parts.level, rate: nil) { flight in ground(flight, CGRect(origin: .zero, size: area.size)) }
+            parts.stage.frame(width: area.size.width, height: area.size.height)
+        }
+    }
+
+    private var screen: some View {
         GeometryReader { area in
             Scrolling(fade: 36) {
                 KitColumn(room: area.size.height - foot, spacing: 14, stage: stageHeights(on: area.size.height)) {
@@ -152,6 +165,8 @@ private struct Calm: View {
 extension EnvironmentValues {
     /// Leaves out everything that lies on the ground and the stage, for whoever looks whether it can be read there.
     @Entry var isBare = false
+    /// Draws the thing itself without a sign on it.
+    @Entry var isEmblem = false
 }
 
 private struct IsStage: LayoutValueKey { static let defaultValue = false }

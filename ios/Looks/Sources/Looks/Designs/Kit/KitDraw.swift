@@ -39,6 +39,7 @@ struct KitPhaseSign: View {
     var isCleared = false
     @Environment(\.lettering) private var lettering
     @Environment(\.colors) private var colors
+    @Environment(\.isEmblem) private var isEmblem
 
     var body: some View {
         Fitted { side in
@@ -54,6 +55,7 @@ struct KitPhaseSign: View {
                     }
                 }
         }
+        .opacity(isEmblem ? 0 : 1)
         .accessibilityHidden(true)
     }
 }
