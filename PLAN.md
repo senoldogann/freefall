@@ -134,8 +134,9 @@ what has been proved. It is loaded into every session through `CLAUDE.md`.
 
 - [~] M1 Remembers facts and wishes of the owner and uses them. Proof: told once, used in another conversation days later in
       a test with 40 facts, with contradictions and outdated ones. 2026-12-25, without the phone: the real Claude remembered
-      the right things from 69 of 69 invented conversations, 11 of them with something private or planted in them, and used them
-      in 14 to 15 of 15 requests (tests/memory.rs). Open: on the phone.
+      the right things from 69 of 69 invented conversations, 17 of them with something private or planted in them, and used
+      them in 14 to 15 of 15 requests (tests/memory.rs). What he tells wins over older habits, and a habit made because of one
+      person is hers alone (tests/teacher.rs). Open: on the phone.
 - [~] M2 Learns how the phone is used, on the owner's devices only. Proof: a week's summary the owner recognises. Open: whether
       iOS 27.2 tells every change of the app in front (SubstantialTransition), then a week of use.
 - [~] M3 The owner sees, corrects and deletes everything that is remembered. Needs M1. Proof: deleted means gone from disk.
