@@ -67,6 +67,19 @@ pub enum Unreadable {
     Talk(String),
 }
 
+/// Whether a text begins in this line that does not end in it, as when a note of several lines is written. Of other lines the
+/// end was only forgotten.
+pub fn is_unfinished(line: &str) -> bool {
+    let has_text = ["type ", "remind ", "event ", "answer ", "done ", "schedule "].iter().any(|verb| line.trim_start().starts_with(verb));
+    let mut is_escaped = false;
+    let quotes = line.chars().filter(|&letter| {
+        let is_quote = letter == '"' && !is_escaped;
+        is_escaped = letter == '\\' && !is_escaped;
+        is_quote
+    });
+    has_text && quotes.count() % 2 == 1
+}
+
 pub fn parse(line: &str) -> Result<Action, Unreadable> {
     let line = line.trim();
     let (verb, rest) = line.split_once(char::is_whitespace).unwrap_or((line, ""));
@@ -188,6 +201,14 @@ pub(super) fn quoted(text: &str) -> Option<(String, &str)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_text_may_go_over_several_lines() {
+        for (line, expected) in [("type 6 \"süt", true), ("type \"Not\" \"süt", true), ("type 6 \"süt\"", false), ("type 6 \"5\\\" vida", true), ("type 6 \"5\\\" vida\"", false), ("tap \"Ali", false), ("done", false)] {
+            assert_eq!(is_unfinished(line), expected, "{line}");
+        }
+        assert_eq!(parse("type 6 \"süt\nekmek\""), Ok(Action::Type(Aim::Number(6), "süt\nekmek".into())));
+    }
 
     #[test]
     fn lines_are_read() {

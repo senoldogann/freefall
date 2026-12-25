@@ -241,8 +241,20 @@ fn whole(label: &str, value: &str) -> Option<(String, String)> {
     (label.chars().count() > LONGEST_LABEL || value.chars().count() > LONGEST_VALUE).then_some((label, value))
 }
 
+/// iOS reads "102,77 GB" out as "102, 77 GB", which nobody writes into a note like that.
+fn is_split_number(words: &[&str], at: usize) -> bool {
+    let is_number = |text: &str| !text.is_empty() && text.chars().all(|letter| letter.is_ascii_digit() || letter == '.');
+    let unit = words.get(at + 2).map(|word| word.trim_end_matches([',', '.']));
+    words[at].strip_suffix(',').is_some_and(is_number) && words.get(at + 1).is_some_and(|word| word.len() <= 2 && is_number(word)) && matches!(unit, Some("GB" | "MB" | "KB" | "TB"))
+}
+
 fn one_line(text: &str, limit: usize) -> String {
-    text.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(limit).collect()
+    let words: Vec<&str> = text.split_whitespace().collect();
+    let line = words.iter().enumerate().fold(String::new(), |line, (at, word)| {
+        let is_joined = at == 0 || is_split_number(&words, at - 1);
+        if is_joined { line + word } else { line + " " + word }
+    });
+    line.chars().take(limit).collect()
 }
 
 /// The exact text the model reads.
@@ -464,6 +476,13 @@ pub(crate) mod tests {
         root.frame = Rect { x: 0.0, y: 0.0, width: 440.0, height: 956.0 };
         let rows = rows.iter().enumerate().map(|(i, (kind, bits, label, value))| element(*kind, *bits, label, value, 100.0 + 60.0 * i as f64));
         encode("Ayarlar", &std::iter::once(root).chain(rows).collect::<Vec<_>>())
+    }
+
+    #[test]
+    fn a_number_is_not_taken_apart() {
+        let read = |text: &str| one_line(text, LONGEST_LABEL);
+        assert_eq!((read("Kullanılabilir, 102, 77 GB"), read("1.024,  5 MB, dün"), read(" saat 5, 6 kişi ")), ("Kullanılabilir, 102,77 GB".into(), "1.024,5 MB, dün".into(), "saat 5, 6 kişi".into()));
+        assert_eq!((read("Kapasite, 256 GB"), read("")), ("Kapasite, 256 GB".into(), String::new()));
     }
 
     #[test]

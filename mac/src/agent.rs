@@ -146,6 +146,17 @@ impl<M: Mind> Lines<'_, M> {
             Self::Model(brain) => brain.next_line().await,
         }
     }
+
+    /// A text of several lines, such as a list that goes into a note, is written as it is, over several lines.
+    async fn next_whole(&mut self) -> Result<Option<String>, BrainError> {
+        let Some(mut line) = self.next().await? else { return Ok(None) };
+        while action::is_unfinished(&line)
+            && let Some(more) = self.next().await?
+        {
+            line = format!("{line}\n{more}");
+        }
+        Ok(Some(line))
+    }
 }
 
 /// Lines carried out one after another, until they ended, did not fit or wanted the model to look.
@@ -349,7 +360,7 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
         let mut is_question = false;
         loop {
             let line = tokio::select! {
-                line = lines.next() => line?,
+                line = lines.next_whole() => line?,
                 _ = self.task.stopped.wait_for(|stopped| *stopped) => {
                     walk.end = Some(Outcome::Stopped);
                     return Ok(walk);
@@ -653,7 +664,9 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
             let screen = self.glance().await?;
             if !screen::reads_the_same(&screen, &self.now) {
                 let is_writing = |screen: &Screen| screen.items.iter().any(|item| item.is_focused && item.role.takes_text() && item.role != Role::Search);
-                if is_writing(&self.now) && !is_writing(&screen) {
+                let headings = |screen: &Screen| screen.items.iter().filter(|item| item.role == Role::Title).map(|item| item.label.clone()).collect::<Vec<_>>();
+                // for a moment both pages can be read
+                if is_writing(&self.now) && (!is_writing(&screen) || headings(&screen) != headings(&self.now)) {
                     self.left_writing = Some(since);
                 }
                 self.moving = Some(Moving { from: std::mem::replace(&mut self.now, screen), since, awaited: None });
@@ -733,7 +746,11 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
             return Ok(());
         }
         self.open(name, None).await?;
-        let mut item = self.locate(&Aim::Name(SEARCH.into()), &Screen::default(), true).await?;
+        let mut item = match self.locate(&Aim::Name(SEARCH.into()), &Screen::default(), true).await {
+            // it calls itself something else, or came only while the pages before it were being closed
+            Err(Stop::Refused(why)) => self.now.items.iter().find(|item| item.role == Role::Search).cloned().ok_or(Stop::Refused(why))?,
+            found => found?,
+        };
         if !item.role.takes_text() {
             // a tab or a magnifying glass that leads to the field
             self.press(&item).await?;
@@ -767,13 +784,17 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
         }
     }
 
+    async fn let_written_page_leave(&mut self) {
+        if let Some(since) = self.left_writing.take() {
+            tokio::time::sleep(WRITTEN_PAGE_LEAVES.saturating_sub(since.elapsed())).await;
+        }
+    }
+
     /// Presses without a finger, which cannot miss. A few controls only listen to real touches; those get one when the
     /// model insists after it was told that nothing happened. Nothing is ever pressed twice by itself.
     async fn press(&mut self, item: &Item) -> Result<(), Stop> {
         self.may_press(item)?;
-        if let Some(since) = self.left_writing.take() {
-            tokio::time::sleep(WRITTEN_PAGE_LEAVES.saturating_sub(since.elapsed())).await;
-        }
+        self.let_written_page_leave().await;
         self.task.book.passes(&self.now);
         let risk = guard::risk_of_item(item, &self.now);
         let is_repeated = self.unmoved.take() == Some((item.role, item.label.clone()));
@@ -1014,6 +1035,7 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
         if item.is_focused {
             return Ok(item.object);
         }
+        self.let_written_page_leave().await;
         self.act(item.object, Act::Press).await?;
         let start = Instant::now();
         loop {
