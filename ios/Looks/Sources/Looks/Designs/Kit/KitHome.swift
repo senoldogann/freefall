@@ -13,6 +13,8 @@ struct KitPlan {
     let keys: KitKeys.Form?
     let past: PastStyle
     let margin: CGFloat
+    /// How much of the drawing on the ground gives way under words: 0 where it is even anyway, 1 where nothing of it is left.
+    let calm: Double
 }
 
 /// Puts the parts where the plan has them. Each look still owns its stage, backdrop and badge, and what goes out from the stage over the
@@ -24,14 +26,15 @@ struct KitHome<Ground: View>: View {
     @ViewBuilder let ground: (Flight, CGRect) -> Ground
     @Environment(\.look) private var look
     @Environment(\.dynamicTypeSize) private var textSize
+    @Environment(\.isBare) private var isBare
 
     var body: some View {
         GeometryReader { area in
             Scrolling(fade: 36) {
                 KitColumn(room: area.size.height - foot, spacing: 14, stage: stageHeights(on: area.size.height)) {
-                    bar
-                    parts.notices.multilineTextAlignment(plan.alignment).frame(maxWidth: .infinity, alignment: Alignment(horizontal: plan.alignment.asHorizontal, vertical: .top))
-                    ForEach(plan.order, id: \.self) { place in part(place) }
+                    bar.opacity(isBare ? 0 : 1)
+                    parts.notices.opacity(isBare ? 0 : 1).multilineTextAlignment(plan.alignment).frame(maxWidth: .infinity, alignment: Alignment(horizontal: plan.alignment.asHorizontal, vertical: .top))
+                    ForEach(order, id: \.self) { place in part(place) }
                 }
                 .padding(.horizontal, plan.margin)
                 .padding(.bottom, foot)
@@ -43,6 +46,11 @@ struct KitHome<Ground: View>: View {
                 if let stage = placed[.stage]?.first {
                     Running(flight: parts.flight, level: parts.level, rate: look.motion.stageRate.inPhase(parts.flight.phase)) { flight in ground(flight, area[stage]) }
                 }
+                if plan.calm > 0 {
+                    ForEach([HomePart.words, .question, .steps, .past], id: \.self) { part in
+                        if let place = placed[part]?.first { Calm(strength: plan.calm, place: area[place]) }
+                    }
+                }
             }
             .ignoresSafeArea()
             .allowsHitTesting(false)
@@ -52,16 +60,23 @@ struct KitHome<Ground: View>: View {
 
     private var foot: CGFloat { 20 }
 
+    /// The order of the plan. Where there is much to read, a stage at the foot would be pushed off the screen, so it comes earlier.
+    private var order: [KitPlan.Place] {
+        let others = plan.order.filter { $0 != .stage }
+        if textSize.isAccessibilitySize { return [.stage] + others }
+        return parts.isAskingForPermission && plan.order.last == .stage ? others.flatMap { $0 == .words ? [.words, .stage] : [$0] } : plan.order
+    }
+
     @ViewBuilder
     private func part(_ place: KitPlan.Place) -> some View {
         switch place {
         // whatever it draws beyond its place lies under the words
-        case .stage: stage.zIndex(-1).layoutValue(key: IsStage.self, value: true).layoutValue(key: IsAtFoot.self, value: plan.order.last == .stage)
+        case .stage: stage.zIndex(-1).layoutValue(key: IsStage.self, value: true).layoutValue(key: IsAtFoot.self, value: order.last == .stage)
         case .words:
-            reading
-            parts.permission
-        case .keys: if let form = plan.keys, form.isInRow, showsKeys { KitKeys(parts: parts, form: form).layoutValue(key: IsAtFoot.self, value: true) }
-        case .past: parts.past(textSize.isAccessibilitySize && plan.past == .strip ? .cards : plan.past)
+            reading.opacity(isBare ? 0 : 1)
+            parts.permission.opacity(isBare ? 0 : 1)
+        case .keys: if let form = plan.keys, form.isInRow, showsKeys { KitKeys(parts: parts, form: form).opacity(isBare ? 0 : 1).layoutValue(key: IsAtFoot.self, value: true) }
+        case .past: parts.past(textSize.isAccessibilitySize && plan.past == .strip ? .cards : plan.past).opacity(isBare ? 0 : 1)
         }
     }
 
@@ -116,6 +131,27 @@ struct KitHome<Ground: View>: View {
 extension KitHome where Ground == EmptyView {
     /// For a look whose stage is a thing of its own.
     init(parts: HomeParts, plan: KitPlan) { self.init(parts: parts, plan: plan) { _, _ in EmptyView() } }
+}
+
+/// Quiets the ground where words stand.
+private struct Calm: View {
+    let strength: Double
+    let place: CGRect
+    @Environment(\.colors) private var colors
+    private static let soft: CGFloat = 44
+
+    var body: some View {
+        let area = place.insetBy(dx: -Self.soft, dy: -Self.soft * 0.8)
+        Rectangle()
+            .fill(ShaderLibrary.bundle(.module).calm(.boundingRect, .float(Self.soft), .float(strength), .color(colors.ground)))
+            .frame(width: area.width, height: area.height)
+            .position(x: area.midX, y: area.midY)
+    }
+}
+
+extension EnvironmentValues {
+    /// Leaves out everything that lies on the ground and the stage, for whoever looks whether it can be read there.
+    @Entry var isBare = false
 }
 
 private struct IsStage: LayoutValueKey { static let defaultValue = false }

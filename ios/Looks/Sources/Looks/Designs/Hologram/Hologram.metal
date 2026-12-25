@@ -22,7 +22,7 @@ static float layered(float3 at, float time, float level, thread float &layer) {
 [[ stitchable ]] half4 hologram(float2 position, float4 box, float radius, float time, float level, half4 ground, float isDark) {
     float2 at = (position - box.xy - box.zw * 0.5) / radius * float2(1, -1);
     // it throws a coloured shadow, as glass does
-    float2 fall = (at - float2(0.04, -1.16)) * float2(1.05, 5.4);
+    float2 fall = (at - float2(0.04, -0.98)) * float2(1.25, 6.4);
     float below = exp(-dot(fall, fall) * 1.2);
     half3 pool = mix(half3(0.42, 0.33, 0.70), film(0.60 + at.x * 0.34), 0.42h);
     float pooled = below * mix(0.42, 0.30, isDark) * (0.85 + 0.5 * level);

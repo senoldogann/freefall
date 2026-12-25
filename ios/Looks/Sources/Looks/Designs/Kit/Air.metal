@@ -12,3 +12,10 @@
     color = mix(color, plain(dusk), half(0.35 * dusk.a * floorLine));
     return half4(color + half(grain(position) / 180), 1);
 }
+
+/// The ground as it is without a drawing, laid under words. It has no edge anywhere: over the last `soft` points it fades out.
+[[ stitchable ]] half4 calm(float2 position, float4 box, float soft, float strength, half4 ground) {
+    float2 beyond = max(fabs(position - box.xy - box.zw * 0.5) - box.zw * 0.5 + soft, 0.0);
+    float strong = strength * (1 - smoothstep(0.0, soft, length(beyond)));
+    return half4(ground.rgb * half(strong), half(strong));
+}

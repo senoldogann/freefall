@@ -78,8 +78,11 @@ struct KitKeys: View {
         Fitted { side in
             let radius = (side - 60) / 2
             ZStack {
-                parts.stage.frame(width: side * 0.54, height: side * 0.54)
-                if isShown {
+                // where the ring is small the signs would lie on the stage
+                let hasRoom = isShown && side > 250
+                let inner = max(side * (hasRoom ? 0.54 : 0.86), 88)
+                parts.stage.frame(width: inner, height: inner)
+                if hasRoom {
                     Circle().strokeBorder(.line, lineWidth: 1).frame(width: radius * 2, height: radius * 2).accessibilityHidden(true)
                     ForEach(Array(QuickRequest.usual.enumerated()), id: \.element.id) { index, key in
                         let angle = Angle.degrees(Double(index) * 90 - 45).radians

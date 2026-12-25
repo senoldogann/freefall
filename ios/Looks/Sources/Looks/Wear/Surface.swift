@@ -59,8 +59,8 @@ private struct Surfacing<Outline: InsettableShape>: ViewModifier {
         /// Light along the edge, as glass has it. Pictures are drawn without the glass of iOS.
         var body: some View {
             let light = Shade(0xFFFFFF, opacity: 1).color
+            shape.strokeBorder(LinearGradient(colors: [light.opacity(0.55), light.opacity(0.10), light.opacity(0.30)], startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: 1.6)
             shape.strokeBorder(.line, lineWidth: 0.7)
-            shape.strokeBorder(LinearGradient(colors: [light.opacity(0.55), light.opacity(0.10), light.opacity(0.30)], startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: 1)
         }
     }
 

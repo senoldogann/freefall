@@ -22,5 +22,5 @@ enum GlacierDrawing: Drawing {
     static func stage(_ flight: Flight) -> some View { GlacierStage(flight: flight) }
     static func backdrop(_ flight: Flight) -> some View { GlacierBackdrop() }
     static func badge(_ flight: Flight) -> some View { GlacierBadge(flight: flight) }
-    static func home(_ parts: HomeParts) -> some View { KitHome(parts: parts, plan: KitPlan(order: [.stage, .words, .past], alignment: .center, share: 0.42, keys: .rail, past: .history, margin: 14)) }
+    static func home(_ parts: HomeParts) -> some View { KitHome(parts: parts, plan: KitPlan(order: [.stage, .words, .past], alignment: .center, share: 0.42, keys: .rail, past: .history, margin: 14, calm: 0.62)) { GlacierSlab(flight: $0, stage: $1) } }
 }

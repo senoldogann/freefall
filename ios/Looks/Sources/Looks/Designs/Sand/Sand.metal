@@ -20,8 +20,7 @@ static float mandala(float2 at, float time, float level) {
 }
 
 /// "Kum Saati": a mandala of golden sand on dark felt. Every grain is one, and has its own shine.
-[[ stitchable ]] half4 sand(float2 position, float4 box, float radius, float time, float level, float running, half4 gold) {
-    float2 middle = box.xy + box.zw * 0.5;
+[[ stitchable ]] half4 sand(float2 position, float4 box, float2 middle, float radius, float time, float level, float running, half4 gold) {
     half3 color = half3(0);
     float cover = 0;
     // two layers of grains of about one and a half points, each in a cell of its own

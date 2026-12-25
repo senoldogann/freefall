@@ -1,8 +1,6 @@
 import SwiftUI
 
-/// One sheet of brushed titanium.
+/// Under the metal that `TitaniumHorizon` draws.
 struct TitaniumBackdrop: View {
-    @Environment(\.colors) private var colors
-
-    var body: some View { Rectangle().fill(ShaderLibrary.bundle(.module).titanium(.boundingRect, .color(colors.card), .color(colors.signal), .float(0.355))) }
+    var body: some View { Rectangle().fill(.ground) }
 }

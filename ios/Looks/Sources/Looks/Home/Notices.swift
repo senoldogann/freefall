@@ -23,11 +23,11 @@ struct Notices: View {
             VStack(alignment: alignment.asHorizontal, spacing: 8) {
                 ForEach(notices, id: \.self) { notice in
                     switch notice {
-                    case .noMac: chip("Mac'ine bağlı değil", .warning).surface(.card, in: shape)
+                    case .noMac: chip("Mac'ine bağlı değil", .warning).foregroundStyle(.alert).surface(.card, in: shape)
                     case let .warning(text):
-                        chip(text, .warning).multilineTextAlignment(.leading).padding(.vertical, 6).frame(maxWidth: .infinity, alignment: .leading).surface(.card, in: shape)
+                        chip(text, .warning).foregroundStyle(.alert).multilineTextAlignment(.leading).padding(.vertical, 6).frame(maxWidth: .infinity, alignment: .leading).surface(.card, in: shape)
                     case let .fullTrust(end):
-                        Button(action: endFullTrust) { chip("Tam yetki · \(end)", .unlock).frame(minHeight: 44).contentShape(.rect) }
+                        Button(action: endFullTrust) { chip("Tam yetki · \(end)", .unlock).foregroundStyle(.signalText).frame(minHeight: 44).contentShape(.rect) }
                             .buttonStyle(.plain)
                             .surface(.control, in: shape)
                             .accessibilityHint("Bitirir")
@@ -43,7 +43,6 @@ struct Notices: View {
         Label { Text(text) } icon: { Sign(glyph) }
             .labelStyle(.titleAndIcon)
             .typeset(\.label)
-            .foregroundStyle(.alert)
             .padding(.horizontal, 14)
             .padding(.vertical, 8)
     }

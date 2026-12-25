@@ -22,5 +22,5 @@ enum HologramDrawing: Drawing {
     static func stage(_ flight: Flight) -> some View { HologramStage(flight: flight) }
     static func backdrop(_ flight: Flight) -> some View { HologramBackdrop() }
     static func badge(_ flight: Flight) -> some View { HologramBadge(flight: flight) }
-    static func home(_ parts: HomeParts) -> some View { KitHome(parts: parts, plan: KitPlan(order: [.stage, .words, .keys, .past], alignment: .center, share: 0.44, keys: .dock, past: .history, margin: 20)) }
+    static func home(_ parts: HomeParts) -> some View { KitHome(parts: parts, plan: KitPlan(order: [.stage, .words, .keys, .past], alignment: .center, share: 0.44, keys: .dock, past: .history, margin: 20, calm: 0.6)) }
 }
