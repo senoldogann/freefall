@@ -10,8 +10,8 @@ private let outfits = Look.all.flatMap { look in [nil, Family.sanFrancisco, .dot
 @MainActor
 @Suite("The Dynamic Island and the lock screen have 160 points")
 struct IslandTests {
-    /// Measured in the app of 2026-12-24, whose question just fits on the phone.
-    private static let mostBelow: CGFloat = 111
+    /// Measured on pictures of an iPhone 17 Pro Max, 2026-12-25.
+    private static let mostBelow: CGFloat = 103
     private static let mostInTheMiddle: CGFloat = 88
 
     @Test("the expanded island is not higher than the one that is known to fit", arguments: outfits)

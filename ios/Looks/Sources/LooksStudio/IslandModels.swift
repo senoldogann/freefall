@@ -49,7 +49,7 @@ private struct MinimalIsland: View {
     let state: IslandState
 
     var body: some View {
-        IslandBadge(state: state, size: 23).onIsland(wearing: state.outfit).frame(width: 37, height: 37).background(.black, in: .circle)
+        IslandMinimal(state: state).onIsland(wearing: state.outfit).frame(width: 37, height: 37).background(.black, in: .circle)
             .overlay { Circle().strokeBorder(state.outfit.keyline.opacity(0.5)) }
     }
 }
@@ -83,12 +83,14 @@ struct ExpandedIsland: View {
                 Spacer(minLength: 0)
                 if state.phase == .listening || state.phase == .working { IslandButtonLabel(.stop) }
             }
-            .frame(minHeight: 30, alignment: .top)
+            .frame(minHeight: 20, alignment: .top)
+            .padding(.bottom, state.phase == .asking ? 8 : 0)
             IslandBottom(state: state) { SampleAnswers(yes: state.inquiry?.yes ?? "") }
         }
         .onIsland(wearing: state.outfit)
         .padding(.horizontal, 18)
-        .padding(.vertical, 13)
+        .padding(.top, 13)
+        .padding(.bottom, 16)
         .frame(width: 408)
         .background(.black, in: .rect(cornerRadius: 44))
     }

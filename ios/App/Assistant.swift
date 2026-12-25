@@ -451,6 +451,23 @@ extension Assistant {
         show(.landed, "Yarın Oulu'da kar var. En yüksek 2°, en düşük -1°.")
     }
 
+    /// Stays in one state for a while, to see what it looks like behind other apps, too.
+    func rehearseState(_ name: String, for key: Key) {
+        guard link.isPaired(with: key), let state = Phase(rawValue: name) else { return }
+        hearing?.cancel()
+        heard = "App Store'da Spotify sayfasını aç"
+        mouth.holdBreath()
+        hearing = Task {
+            // a Live Activity can only begin once the app is really in front
+            try? await Task.sleep(for: .seconds(1))
+            guard !Task.isCancelled else { return }
+            show(state, state == .listening ? heard : "App Store açılıyor")
+            try? await Task.sleep(for: .seconds(40))
+            guard !Task.isCancelled else { return }
+            stop()
+        }
+    }
+
     /// Shows a question that nobody asked, to see what it looks like.
     func rehearseInquiry(for key: Key) {
         guard link.isPaired(with: key), !phase.isBusy else { return }

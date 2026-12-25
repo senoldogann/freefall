@@ -48,9 +48,10 @@ struct FlightActivity: Widget {
             } compactTrailing: {
                 IslandMark(phase: state.phase).onIsland(wearing: state.outfit)
             } minimal: {
-                IslandBadge(state: state, size: 23).onIsland(wearing: state.outfit)
+                IslandMinimal(state: state).onIsland(wearing: state.outfit)
             }
-            .contentMargins([.top, .bottom], 13, for: .expanded)
+            .contentMargins(.top, 13, for: .expanded)
+            .contentMargins(.bottom, 16, for: .expanded)
             .keylineTint(state.outfit.keyline)
         }
     }

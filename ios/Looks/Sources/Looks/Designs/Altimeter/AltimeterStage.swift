@@ -6,7 +6,7 @@ struct AltimeterStage: View {
     @Environment(\.look) private var look
 
     var body: some View {
-        AltimeterFace(altitude: needle, isDetailed: true)
+        AltimeterFace(altitude: needle, detail: .full)
             .animation(flight.phase == .listening ? Motion.voice : look.motion.settle, value: needle)
             .padding(10)
             .overlay { PhaseSign(glyph: flight.phase.glyph, isCalm: flight.phase == .idle) }

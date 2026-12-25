@@ -1,7 +1,9 @@
 import SwiftUI
 
 // The Dynamic Island and the card on the lock screen, without what their buttons do: that only the app and its widgets
-// know. Apple leaves 160 points of height for either.
+// know. Apple leaves 160 points of height for either. In the island iOS cuts off whatever comes closer than 14 points to its
+// edge or stands in its round corners, and a question begins 41 points below the top. With 16 below, that leaves 103 (measured
+// on pictures of an iPhone 17 Pro Max, 2026-12-25).
 
 /// The upper left of the expanded island. A question needs the room, so the badge steps back.
 public struct IslandLeading: View {
@@ -11,7 +13,7 @@ public struct IslandLeading: View {
 
     public var body: some View {
         let isAsking = state.phase == .asking
-        IslandBadge(state: state, size: isAsking ? 24 : 46).padding(isAsking ? [.leading, .top] : .leading, isAsking ? 6 : 2)
+        IslandBadge(state: state, size: isAsking ? 20 : 46).padding(isAsking ? EdgeInsets(top: 4, leading: 12, bottom: -4, trailing: 0) : EdgeInsets(top: 0, leading: 2, bottom: 0, trailing: 0))
     }
 }
 
@@ -38,11 +40,11 @@ public struct IslandBottom<Answers: View>: View {
 
     public var body: some View {
         if let inquiry = state.inquiry {
-            VStack(alignment: .leading, spacing: 9) {
-                IslandQuestion(inquiry: inquiry)
+            VStack(alignment: .leading, spacing: 8) {
+                IslandQuestion(inquiry: inquiry).padding(.horizontal, 2)
                 answers
             }
-            .padding(.horizontal, 2)
+            .padding(.horizontal, 10)
         }
     }
 }

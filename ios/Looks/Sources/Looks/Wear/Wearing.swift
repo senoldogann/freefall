@@ -11,14 +11,14 @@ public extension View {
     /// them at the usual text size, so text does not grow beyond that.
     func onIsland(wearing outfit: Outfit) -> some View {
         modifier(Wearing(look: Look.named(outfit.look), family: outfit.family, size: nil, scheme: .dark))
-            .environment(\.isInkAlive, false)
+            .environment(\.isDrawnByIOS, true)
             .dynamicTypeSize(...DynamicTypeSize.large)
     }
 
     /// For a card on the lock screen, in the fixed colours of the outfit. It has the same 160 points, but less to show.
     func onCard(wearing outfit: Outfit) -> some View {
         modifier(Wearing(look: Look.named(outfit.look), family: outfit.family, size: nil, scheme: outfit.scheme))
-            .environment(\.isInkAlive, false)
+            .environment(\.isDrawnByIOS, true)
             .dynamicTypeSize(...DynamicTypeSize.xxLarge)
     }
 }

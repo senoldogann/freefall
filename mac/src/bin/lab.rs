@@ -207,6 +207,13 @@ async fn run(phone: &mut Phone, what: &str, rest: &str, opened: &mut Vec<i64>) -
             }
             format!("done in {:.0} ms, {}", ms(start), settled(phone, &before, start).await?)
         }
+        // hold:<x>,<y>,<ms>: a finger that stays, in thousandths of the screen
+        "hold" => {
+            let numbers: Vec<u32> = rest.split(',').map(str::parse).collect::<Result<_, _>>()?;
+            let &[x, y, time] = numbers.as_slice() else { return Err("hold:x,y,ms".into()) };
+            phone.touch(Spot { x: f64::from(x) / 1000.0, y: f64::from(y) / 1000.0 }, Duration::from_millis(time.into())).await?;
+            "held".into()
+        }
         "set" => {
             let (name, text) = rest.split_once('=').ok_or("set:name=text")?;
             let before = page(phone, None).await?;

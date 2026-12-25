@@ -40,8 +40,9 @@ public struct Colors: Equatable, Sendable {
 }
 
 public extension EnvironmentValues {
-    var colors: Colors { Colors(palette: look.palette, scheme: colorScheme, contrast: colorSchemeContrast, isInkAlive: isInkAlive) }
+    var colors: Colors { Colors(palette: look.palette, scheme: colorScheme, contrast: colorSchemeContrast, isInkAlive: !isDrawnByIOS) }
 
-    /// Off on the lock screen: there an idle phone would draw text that follows iOS in the wrong colour.
-    @Entry internal(set) var isInkAlive = true
+    /// In the Dynamic Island and on the lock screen iOS draws our views by itself, long after we are asleep. An idle phone
+    /// would draw text that follows iOS in the wrong colour there.
+    @Entry internal(set) var isDrawnByIOS = false
 }
