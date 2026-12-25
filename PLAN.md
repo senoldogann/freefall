@@ -166,9 +166,9 @@ what has been proved. It is loaded into every session through `CLAUDE.md`.
 ## 11 Finish
 
 - [ ] R1 `docs/architecture.md` describes what is there now, a notice names whose work is used.
-- [ ] R2 Every finding of the reviews of 2026-12-24 and 2026-12-25 answered with evidence. From the second one, checked in
-      the code: an error while thinking ahead ended the service (true, fixed), the first app named was opened early, not the
-      last (true, fixed), a wrong guess is heard to the end (true, S8), the speech model is not prepared (true, S8).
+- [x] R2 Every finding of the reviews of 2026-12-24 and 2026-12-25 answered with evidence, one by one:
+      `research_notes/2026-12-25-reviews.md`. Still open of them: a second place for the history (R4) and a rule for what is
+      written after a login (P1).
 - [ ] R3 Clean up: test models, simulator, old runner app on the phone, prototype.
 - [ ] R4 A private backup of the repository, if the owner wants it.
 - [ ] R5 Release build of the app without the rehearsal door.

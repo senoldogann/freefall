@@ -49,7 +49,8 @@ final class Hands {
     private func set(_ alarm: Order.Alarm) async throws -> String {
         try require(.alarms)
         let time = calendar.dateComponents([.hour, .minute], from: alarm.at)
-        let weekdays = alarm.days.sorted().map { [Locale.Weekday.sunday, .monday, .tuesday, .wednesday, .thursday, .friday, .saturday][$0 - 1] }
+        let week = [Locale.Weekday.sunday, .monday, .tuesday, .wednesday, .thursday, .friday, .saturday]
+        let weekdays = week.enumerated().filter { alarm.days.contains($0.offset + 1) }.map(\.element)
         let schedule: AlarmKit.Alarm.Schedule = weekdays.isEmpty
             ? .fixed(alarm.at)
             : .relative(.init(time: .init(hour: time.hour ?? 0, minute: time.minute ?? 0), repeats: .weekly(weekdays)))
