@@ -124,10 +124,11 @@ travels with every message to the lock screen and with every alarm, because thos
 
 | What | Where |
 |---|---|
-| facts, use, habits, plans, unfinished jobs | sealed files in `~/Library/Application Support/Freefall` on the Mac, kept out of backups |
+| facts, use, habits, plans, unfinished jobs, and how the home screen was before it was sorted | sealed files in `~/Library/Application Support/Freefall` on the Mac, kept out of backups |
 | settings, the phone's address | files only the owner can read, in the same folder |
 | the passcode, his keys of other providers, the key of the sealed files, the key of the app, the key the phone knows this Mac by | the Mac's Keychain |
 | the last fifty requests and what came of them, without answers read off a page | the app's own folder on the phone, kept out of backups |
+| what the Mac told last: plans, memory, who thinks | the same, to be read while the Mac is away |
 | the voices | the app's own folder on the phone, put there by `tools/voice.sh` |
 
 What leaves the two devices: what he says and what came of it, the facts that fit it, and the visible text of the pages the
