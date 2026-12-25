@@ -295,14 +295,19 @@ impl Phone {
         Ok(())
     }
 
+    /// Returns when one of the two sessions has left, once for every pair, and the eyes may be others then. Until that has
+    /// happened, some four seconds after connecting, iOS still builds trees, and a question may get stuck behind one.
+    pub async fn settle(&mut self) {
+        if let Some(successor) = self.companion.successor().await {
+            self.eyes = successor;
+            self.guard = Guard::over(&self.eyes, self.tunnel.clone(), self.services.clone());
+        }
+    }
+
     /// Call now and then while nobody waits for anything, because the eyes may be exchanged for others. If iOS builds trees of
     /// the screen all the same, a new pair of sessions ends that. A later iOS may not mind the companion any more, so this
     /// gives up soon.
     pub async fn quieten(&mut self, way: &mut Way) -> Result<(), PhoneError> {
-        if let Some(successor) = self.companion.successor() {
-            self.eyes = successor;
-            self.guard = Guard::over(&self.eyes, self.tunnel.clone(), self.services.clone());
-        }
         if self.companion.is_here() {
             return Ok(());
         }
@@ -573,13 +578,17 @@ const MOST_DISTURBANCES: usize = 3;
 const READER: &str = "/AccessibilityAudit.framework/Support/axauditd";
 const KILL: u32 = 9;
 
-/// A question may wait this long before somebody looks whether the app it is about is still in front.
-const DOUBT: Duration = Duration::from_millis(500);
+/// A question may wait this long, and four times as long as an answer usually takes, before somebody looks whether the app it
+/// is about is still in front.
+const DOUBT: Duration = Duration::from_millis(400);
+/// One in front may be busy with a page, but answers that came at all came within three seconds, nearly all of them within 0.3.
+/// Ten times as long as usual on top of that, for a slow network.
+const LONGEST_ANSWER: Duration = Duration::from_secs(2);
 
 /// iOS puts an app to sleep in the middle of an answer as soon as another one has taken its place, for example because the
 /// owner speaks up while something is being done. That answer never comes, and until then the screen reader answers nobody:
-/// 17 s went by like that (2026-12-25). A new reader takes 0.2 s, but iOS starts one only every ten seconds, so one that
-/// waits for an app that is in front and just slow is left alone.
+/// 17 s went by like that (2026-12-25). A new reader takes 0.2 s, but iOS starts one only every ten seconds, so an app that is
+/// in front gets more time.
 struct Guard(AbortHandle);
 
 impl Guard {
@@ -597,14 +606,15 @@ impl Drop for Guard {
 async fn watch_over(waiting: Waiting, mut tunnel: AdapterHandle, services: RsdHandshake) {
     loop {
         tokio::time::sleep(Duration::from_millis(100)).await;
-        let Some(question) = waiting.oldest().filter(|question| question.since.elapsed() > DOUBT) else { continue };
+        let usual = waiting.usual();
+        let Some(question) = waiting.oldest().filter(|question| question.since.elapsed() > DOUBT + usual * 4) else { continue };
         let Some(running) = front::running(tunnel.clone(), &services).await else { continue };
-        let is_awake = question.pid.is_none_or(|pid| running.iter().any(|process| process.pid == pid && process.is_in_front));
+        let is_awake = question.since.elapsed() < LONGEST_ANSWER + usual * 10 && question.pid.is_none_or(|pid| running.iter().any(|process| process.pid == pid && process.is_in_front));
         if is_awake || waiting.oldest() != Some(question) {
             continue;
         }
         let ended = end_reader(&mut tunnel, &services).await;
-        info!(ms = question.since.elapsed().as_secs_f64() * 1000.0, has_worked = ended.is_ok(), "an app fell asleep before it answered, so the screen reader was ended");
+        info!(ms = question.since.elapsed().as_secs_f64() * 1000.0, has_worked = ended.is_ok(), about = ?question.pid, "nobody answered any more, so the screen reader was ended");
         return;
     }
 }

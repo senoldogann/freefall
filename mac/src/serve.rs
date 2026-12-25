@@ -311,6 +311,7 @@ impl Service {
             let message = tokio::select! {
                 // what the owner says comes before the next part of a job, which is the last of these
                 biased;
+                () = phone.settle() => None,
                 message = async { match came.take() { Some(message) => message, None => next(&mut app).await } } => Some(message),
                 () = is_pause => {
                     let Some((words, since)) = hearing.take() else { continue };

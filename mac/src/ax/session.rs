@@ -5,7 +5,6 @@ use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
-use futures_util::FutureExt;
 use plist::Value;
 use tokio::io::{AsyncRead, AsyncWrite, AsyncWriteExt, BufReader};
 use tokio::sync::{mpsc, oneshot, watch};
@@ -32,7 +31,20 @@ struct Waiter {
     reply: oneshot::Sender<Response>,
 }
 
-type Waiters = Arc<Mutex<VecDeque<Waiter>>>;
+/// Those who wait for an answer, and how long an answer takes at the moment.
+#[derive(Default)]
+struct Line {
+    waiters: VecDeque<Waiter>,
+    usual: Duration,
+}
+
+impl Line {
+    fn learn(&mut self, took: Duration) {
+        self.usual = if self.usual.is_zero() { took } else { (self.usual * 7 + took) / 8 };
+    }
+}
+
+type Waiters = Arc<Mutex<Line>>;
 
 /// A question the phone has not answered yet.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -47,7 +59,12 @@ pub struct Waiting(Waiters);
 
 impl Waiting {
     pub fn oldest(&self) -> Option<Unanswered> {
-        lock(&self.0).front().map(|waiter| waiter.asked)
+        lock(&self.0).waiters.front().map(|waiter| waiter.asked)
+    }
+
+    /// How long an answer takes at the moment. Over a slow network that is a multiple of what it is at home.
+    pub fn usual(&self) -> Duration {
+        lock(&self.0).usual
     }
 }
 
@@ -114,7 +131,7 @@ impl Session {
                     }
                 }
                 // dropping the waiters tells them that nothing will come
-                lock(&waiters).clear();
+                lock(&waiters).waiters.clear();
             }
         });
         Ok(Self { outgoing, waiters, trees, is_given_up: AtomicBool::new(false), next_id: AtomicU32::new(3), tasks: [write, read] })
@@ -180,9 +197,13 @@ impl Companion {
         })))
     }
 
-    /// The second session, if the tree came to the first one, whose place it has to take. Handed over once.
-    pub fn successor(&mut self) -> Option<Session> {
-        self.0.take_if(|leaving| leaving.is_finished())?.now_or_never()?.ok()?
+    /// Returns as soon as one of the two leaves, once and never again: the second session, if the tree came to the first one,
+    /// whose place it has to take. Whoever gives up waiting for this misses nothing.
+    pub async fn successor(&mut self) -> Option<Session> {
+        let Some(leaving) = &mut self.0 else { return std::future::pending().await };
+        let successor = leaving.await.ok().flatten();
+        self.0 = None;
+        successor
     }
 
     pub fn is_here(&self) -> bool {
@@ -212,8 +233,8 @@ impl Translator for Session {
         let call = wire::call(id, "processDataFromHost:", &[argument], false);
         {
             // the order of the questions and the order of those who wait must be the same
-            let mut waiters = lock(&self.waiters);
-            waiters.push_back(Waiter { kind, asked: Unanswered { since: Instant::now(), pid: request.about() }, reply });
+            let mut line = lock(&self.waiters);
+            line.waiters.push_back(Waiter { kind, asked: Unanswered { since: Instant::now(), pid: request.about() }, reply });
             self.outgoing.send(call).map_err(|_| AxError::Closed)?;
         }
         match tokio::time::timeout(PATIENCE, answer).await {
@@ -230,7 +251,7 @@ impl Translator for Session {
     }
 }
 
-fn lock(waiters: &Waiters) -> std::sync::MutexGuard<'_, VecDeque<Waiter>> {
+fn lock(waiters: &Waiters) -> std::sync::MutexGuard<'_, Line> {
     waiters.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
@@ -261,9 +282,10 @@ fn is_whole(tree: &Response) -> bool {
 /// the questions (iOS 27.2, 2026-12-24). So the oldest question of a kind gets the answer, even if whoever asked it
 /// has given up: passing the answer on to the next question would give an element the name of another one.
 fn deliver(waiters: &Waiters, response: Response) {
-    let mut waiters = lock(waiters);
-    let position = waiters.iter().position(|waiter| waiter.kind == response.kind);
-    if let Some(waiter) = position.and_then(|position| waiters.remove(position)) {
+    let mut line = lock(waiters);
+    let position = line.waiters.iter().position(|waiter| waiter.kind == response.kind);
+    if let Some(waiter) = position.and_then(|position| line.waiters.remove(position)) {
+        line.learn(waiter.asked.since.elapsed());
         let _ = waiter.reply.send(response);
     }
 }

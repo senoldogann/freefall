@@ -243,16 +243,15 @@ async fn s4_whoever_gets_the_tree_leaves_and_the_other_one_stays() {
         let ((first, mut one), (second, mut two)) = (greet().await, greet().await);
         let mut companion = Companion::of(&first, second);
         assert_eq!((need(&mut one).await, need(&mut two).await), (Some(true), Some(true)));
-        assert!(tokio::time::timeout(Duration::from_secs(30), wire::read(&mut two)).await.is_err() && companion.successor().is_none() && companion.is_here());
+        assert!(tokio::time::timeout(Duration::from_secs(30), async { tokio::join!(wire::read(&mut two), companion.successor()) }).await.is_err() && companion.is_here());
         let (leaves, stays) = if is_first { (&mut one, &mut two) } else { (&mut two, &mut one) };
         // a single element whose text has changed is no tree
         leaves.write_all(&tree("AXPTreeDumpTypeAdditionalData")).await.expect("written");
-        tokio::time::sleep(Duration::from_secs(1)).await;
-        assert!(companion.successor().is_none() && companion.is_here());
+        assert!(tokio::time::timeout(Duration::from_secs(1), companion.successor()).await.is_err() && companion.is_here());
         leaves.write_all(&tree("AXPTreeDumpTypeInitialDump")).await.expect("written");
-        tokio::time::sleep(Duration::from_secs(1)).await;
-        let successor = companion.successor();
+        let successor = tokio::time::timeout(Duration::from_secs(1), companion.successor()).await.expect("one of them leaves");
         assert!(successor.is_some() == is_first && !companion.is_here());
+        assert!(tokio::time::timeout(Duration::from_secs(1), companion.successor()).await.is_err());
         let eyes = successor.unwrap_or(first);
         assert_eq!(need(leaves).await, Some(false));
         // answers still go to their questions, and trees that come all the same are noticed
