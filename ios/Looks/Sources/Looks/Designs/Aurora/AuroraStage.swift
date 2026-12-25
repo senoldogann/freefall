@@ -1,14 +1,12 @@
 import SwiftUI
 
+/// The light of the north. It breathes by itself, and flares up while the owner speaks.
 struct AuroraStage: View {
     let flight: Flight
-    @Environment(\.colors) private var colors
+
     var body: some View {
-        ZStack {
-            KitBands(flight: flight, tint: colors.signal)
-            Circle().fill(colors.ground).strokeBorder(colors.signal.opacity(0.7), lineWidth: 2).padding(70)
-            KitPhaseSign(flight: flight, scale: 0.16)
-        }
-        .contentShape(.circle)
+        KitLight(shader: ShaderLibrary.bundle(.module).northernLight(.boundingRect, .float(flight.time), .float(flight.level)), beyond: EdgeInsets(top: 150, leading: 20, bottom: 20, trailing: 20))
+            .overlay(alignment: .bottom) { KitTalk(flight: flight).padding(.bottom, 6) }
+            .contentShape(.rect)
     }
 }

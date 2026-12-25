@@ -1,6 +1,8 @@
 import SwiftUI
 
-/// The ground of the look. It follows light and dark, and stays even enough for the words that lie on it.
+/// The polar night over a frozen lake.
 struct AuroraBackdrop: View {
-    var body: some View { Rectangle().fill(.ground) }
+    @Environment(\.colors) private var colors
+
+    var body: some View { Rectangle().fill(ShaderLibrary.bundle(.module).polarNight(.boundingRect, .float(0.60), .color(colors.ground))) }
 }

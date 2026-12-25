@@ -1,28 +1,15 @@
 import SwiftUI
 
+/// A prism on a white wall. What the owner says goes in white and comes out in colours.
 struct PrismStage: View {
     let flight: Flight
-    @Environment(\.colors) private var colors
+
     var body: some View {
-        ZStack {
-            KitRings(flight: flight, count: 3)
-            Triangle()
-                .fill(LinearGradient(colors: [colors.signal.opacity(0.15), colors.card, colors.signal.opacity(0.35)], startPoint: .top, endPoint: .bottom))
-                .overlay { Triangle().stroke(colors.line, lineWidth: 1) }
-                .padding(48)
-            KitPhaseSign(flight: flight, scale: 0.16).offset(y: 12)
+        GeometryReader { area in
+            KitLight(shader: ShaderLibrary.bundle(.module).prism(.boundingRect, .float(min(area.size.width * 0.44, area.size.height * 0.56)), .float(flight.time), .float(flight.level)))
+                .overlay { KitPhaseSign(flight: flight, scale: 0.15).offset(y: area.size.height * 0.10) }
         }
         .contentShape(.rect)
-    }
-}
-
-private struct Triangle: Shape {
-    func path(in rect: CGRect) -> Path {
-        Path { path in
-            path.move(to: CGPoint(x: rect.midX, y: rect.minY))
-            path.addLine(to: CGPoint(x: rect.maxX, y: rect.maxY))
-            path.addLine(to: CGPoint(x: rect.minX, y: rect.maxY))
-            path.closeSubpath()
-        }
+        .scaleEffect(flight.isPressed ? 0.98 : 1)
     }
 }

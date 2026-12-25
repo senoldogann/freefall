@@ -1,23 +1,15 @@
 import SwiftUI
 
+/// Ice in which rings of sound have frozen. The voice thaws them.
 struct GlacierStage: View {
     let flight: Flight
-    @Environment(\.colors) private var colors
 
     var body: some View {
-        Fitted { side in
-            ZStack {
-                ForEach(0..<8, id: \.self) { index in
-                    Capsule()
-                        .fill(colors.ink.opacity(0.12))
-                        .frame(width: 1.2, height: side * 0.18)
-                        .offset(y: -side * 0.38)
-                        .rotationEffect(.degrees(Double(index) / 8 * 360 + KitDraw.spin(flight, period: 20) * 20))
-                }
-                KitRings(flight: flight, count: 5)
-                KitPhaseSign(flight: flight, scale: 0.16)
-            }
+        GeometryReader { area in
+            KitLight(shader: ShaderLibrary.bundle(.module).glacier(.boundingRect, .float(min(area.size.width * 0.34, area.size.height * 0.47)), .float(flight.time), .float(flight.level)))
+                .overlay { KitPhaseSign(flight: flight, scale: 0.17) }
         }
-        .contentShape(.rect)
+        .contentShape(.circle)
+        .scaleEffect(flight.isPressed ? 0.98 : 1)
     }
 }

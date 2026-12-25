@@ -1,20 +1,19 @@
 import SwiftUI
 
+/// A wire that glows in smoked glass, and trembles with the voice.
 struct LampStage: View {
     let flight: Flight
     @Environment(\.colors) private var colors
 
     var body: some View {
-        let energy = KitDraw.energy(flight)
-        Canvas { context, size in
-            let filament = KitDraw.line(steps: 180) { t in
-                CGPoint(x: t * size.width, y: size.height * (0.38 + sin((t * 3.2 + KitDraw.spin(flight, period: 2.8)) * .pi * 2) * 0.28 * energy))
-            }
-            context.stroke(filament, with: KitDraw.fading(colors.signal.opacity(0.28), over: size.width), lineWidth: 14)
-            context.stroke(filament, with: KitDraw.fading(colors.signal, over: size.width), lineWidth: 3.2)
+        GeometryReader { area in
+            KitLight(
+                shader: ShaderLibrary.bundle(.module).lamp2(.boundingRect, .float(area.size.height * 0.40), .float(flight.time), .float(flight.level), .color(Shade(0xFF9E2C, opacity: 1).color)),
+                beyond: EdgeInsets(top: 110, leading: 30, bottom: 90, trailing: 30)
+            )
+            .overlay { KitPhaseSign(flight: flight, scale: 0.12).offset(y: area.size.height * 0.10) }
         }
-        .overlay(alignment: .bottom) { KitPhaseSign(flight: flight, scale: 0.6).frame(height: 84) }
         .contentShape(.rect)
-        .accessibilityHidden(true)
+        .scaleEffect(flight.isPressed ? 0.98 : 1)
     }
 }

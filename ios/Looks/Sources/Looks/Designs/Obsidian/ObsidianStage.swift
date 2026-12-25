@@ -1,10 +1,18 @@
 import SwiftUI
 
+/// A stone of black glass. What the owner says burns inside it.
 struct ObsidianStage: View {
     let flight: Flight
+
     var body: some View {
-        KitRibbon(flight: flight, colors: [Shade(0xC084FC, opacity: 1).color, Shade(0x22D3EE, opacity: 1).color, Shade(0xF472B6, opacity: 1).color])
-            .padding(.horizontal, 24)
-            .contentShape(.rect)
+        GeometryReader { area in
+            Rectangle()
+                .fill(ShaderLibrary.bundle(.module).obsidian(.boundingRect, .float(min(area.size.width * 0.35, area.size.height * 0.42)), .float(flight.time), .float(flight.level)))
+                .frame(width: area.size.width + 40, height: area.size.height + 150)
+                .overlay { KitPhaseSign(flight: flight, scale: 0.13).offset(y: area.size.height * 0.2) }
+                .frame(width: area.size.width, height: area.size.height)
+        }
+        .contentShape(.rect)
+        .scaleEffect(flight.isPressed ? 0.975 : 1)
     }
 }

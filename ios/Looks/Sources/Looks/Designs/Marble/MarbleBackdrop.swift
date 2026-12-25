@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// The ground of the look. It follows light and dark, and stays even enough for the words that lie on it.
+/// One slab from the ceiling to the floor.
 struct MarbleBackdrop: View {
-    var body: some View { Rectangle().fill(.ground) }
+    var body: some View { Rectangle().fill(ShaderLibrary.bundle(.module).slab(.boundingRect)) }
 }

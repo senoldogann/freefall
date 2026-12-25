@@ -1,6 +1,9 @@
 import SwiftUI
 
-/// The ground of the look. It follows light and dark, and stays even enough for the words that lie on it.
 struct OrbitBackdrop: View {
-    var body: some View { Rectangle().fill(.ground) }
+    @Environment(\.colors) private var colors
+
+    var body: some View {
+        Rectangle().fill(ShaderLibrary.bundle(.module).nightSky(.boundingRect, .color(Shade(0x05080E, opacity: 1).color), .color(Shade(0x142740, opacity: 0.75).color)))
+    }
 }

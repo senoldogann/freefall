@@ -1,23 +1,19 @@
 import SwiftUI
 
+/// A console of warm ceramic with one glazed button, which goes in under the finger.
 struct CeramicStage: View {
     let flight: Flight
     @Environment(\.colors) private var colors
+    @Environment(\.colorScheme) private var scheme
+
     var body: some View {
-        Fitted { side in
-            ZStack {
-                Circle().fill(colors.card).overlay { Circle().strokeBorder(colors.line, lineWidth: 10) }
-                ForEach(0..<36, id: \.self) { tick in
-                    Capsule().fill(colors.soft.opacity(0.45)).frame(width: 2, height: side * 0.06)
-                        .offset(y: -side * 0.42)
-                        .rotationEffect(.degrees(Double(tick) / 36 * 360))
-                }
-                Circle().fill(colors.signal).frame(width: side * 0.46, height: side * 0.46)
-                    .overlay { KitPhaseSign(flight: flight, scale: 0.42, ink: .onSignal) }
-                    .shadow(color: colors.signal.opacity(0.35), radius: 12, y: 6)
-            }
+        GeometryReader { area in
+            KitLight(shader: ShaderLibrary.bundle(.module).ceramic(
+                .boundingRect, .float(min(area.size.width * 0.38, area.size.height * 0.46)), .float(flight.time), .float(flight.level), .float(flight.isPressed ? 1 : 0),
+                .color(scheme == .dark ? Shade(0x6B5440, opacity: 1).color : Shade(0xF4E8D4, opacity: 1).color), .color(Shade(0xE0561A, opacity: 1).color), .float(scheme == .dark ? 1 : 0)
+            ))
+            .overlay { KitPhaseSign(flight: flight, scale: 0.17, ink: .onSignal) }
         }
         .contentShape(.circle)
-        .scaleEffect(flight.isPressed ? 0.97 : 1)
     }
 }
