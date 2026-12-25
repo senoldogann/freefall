@@ -66,6 +66,7 @@ targets:
         # voice/, built by tools/build-app.sh
         SWIFT_INCLUDE_PATHS: $(SRCROOT)/../voice/include
         LIBRARY_SEARCH_PATHS: $(HOME)/Library/Caches/freefall/target-voice/aarch64-apple-ios/release
+        LIBRARY_SEARCH_PATHS[sdk=iphonesimulator*]: $(HOME)/Library/Caches/freefall/target-voice/aarch64-apple-ios-sim/release
         OTHER_LDFLAGS: $(inherited) -lfreefall_voice -framework Accelerate
   FreefallWidgets:
     type: app-extension
@@ -132,8 +133,23 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: dev.freefall.app.capture
+  # what cannot be tried in a package; it runs in a simulator, on GitHub (.github/workflows/check.yml)
+  FreefallTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources: [Tests]
+    dependencies:
+      - target: Freefall
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.freefall.app.tests
+        GENERATE_INFOPLIST_FILE: YES
+        SWIFT_INCLUDE_PATHS: $(SRCROOT)/../voice/include
 schemes:
   Freefall:
     build:
       targets:
         Freefall: all
+        FreefallTests: [test]
+    test:
+      targets: [FreefallTests]

@@ -42,6 +42,7 @@ final class Assistant {
     private(set) var past: [Turn] = []
     /// What was not read must not be written over.
     @ObservationIgnored private var isPastUnread = true
+    @ObservationIgnored private var lastSeen = LastSeen() { didSet { if lastSeen != oldValue { keepLastSeen() } } }
     /// How much it may do without asking.
     var trust = Trust.load() {
         didSet {
@@ -95,6 +96,7 @@ final class Assistant {
 
     private init() {
         readPast()
+        showLastSeen()
         link.onMessage = { [weak self] in self?.take($0) }
         link.onChange = { [weak self] in self?.macCame($0) }
         memory.onCorrection = { [weak self] in self?.link.send(.memory($0)) }
@@ -408,12 +410,17 @@ final class Assistant {
         case .hello, .ready, .pong: break
         case .known:
             if phase == .listening, text == heard { isClear = true }
-        case .plans: plans = message.plans ?? []
+        case .plans:
+            plans = message.plans ?? []
+            lastSeen.plans = plans
         case .memory:
             memory.show(message.rows ?? [])
+            lastSeen.memory = message.rows ?? []
             ear.names = message.names ?? []
             if let forgotten = message.forgotten { forget(forgotten) }
-        case .brains: brains.show(message.used, message.providers ?? [])
+        case .brains:
+            brains.show(message.used, message.providers ?? [])
+            (lastSeen.brain, lastSeen.brains) = (message.used, message.providers ?? [])
         case .notices: notices = message.notices ?? []
         case .working:
             guard phase == .working else { return }
@@ -571,44 +578,38 @@ final class Assistant {
         keepPast()
     }
 
-    /// On a phone that nobody has unlocked since it started it is there and cannot be read. The next time it can.
+    /// If it cannot be read now, the next time it can.
     private func readPast() {
         guard isPastUnread else { return }
-        do {
-            let file = try Data(contentsOf: Self.file)
-            past += (try? JSONDecoder().decode([Turn].self, from: file)) ?? []
-        } catch CocoaError.fileReadNoSuchFile {
-            // nothing was done yet
-        } catch {
-            return
+        switch Self.file.read() {
+        case let .content(turns): past += turns
+        case .nothing: break
+        case .notNow: return
         }
         isPastUnread = false
     }
 
     private func keepPast() {
         guard !isPastUnread else { return }
-        let turns = past
-        saving = Task { [saving] in
-            // one after another, and never while somebody waits for an answer
-            await saving?.value
-            if let problem = await Self.save(turns) { link.send(.note("the past was not saved: \(problem)")) }
-        }
+        keep(past, in: Self.file)
     }
 
-    /// Returns what went wrong.
-    @concurrent
-    private nonisolated static func save(_ turns: [Turn]) async -> String? {
-        do {
-            // iOS does not make this folder by itself
-            try FileManager.default.createDirectory(at: .applicationSupportDirectory, withIntermediateDirectories: true)
-            try JSONEncoder().encode(turns).write(to: file, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
-            // what is deleted here must not live on in a backup; every writing makes a new file
-            var (file, values) = (file, URLResourceValues())
-            values.isExcludedFromBackup = true
-            try file.setResourceValues(values)
-            return nil
-        } catch {
-            return "\(error)"
+    /// Until the Mac tells it anew.
+    private func showLastSeen() {
+        guard case let .content(seen) = LastSeen.file.read() else { return }
+        lastSeen = seen
+        plans = seen.plans
+        memory.show(seen.memory)
+        brains.show(seen.brain, seen.brains)
+    }
+
+    private func keepLastSeen() { keep(lastSeen, in: LastSeen.file) }
+
+    /// One after another, and never while somebody waits for an answer.
+    private func keep<Content: Codable & Sendable>(_ content: Content, in file: KeptFile<Content>) {
+        saving = Task { [saving] in
+            await saving?.value
+            do { try await file.write(content) } catch { link.send(.note("not written down: \(error)")) }
         }
     }
 
@@ -637,7 +638,7 @@ final class Assistant {
         }
     }
 
-    private nonisolated static let file = URL.applicationSupportDirectory.appending(path: "past.json")
+    private nonisolated static let file = KeptFile<[Turn]>("past.json")
 }
 
 #if DEBUG

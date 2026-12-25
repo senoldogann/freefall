@@ -1,8 +1,8 @@
 import Foundation
 
 /// One thing the Mac remembers about the owner, said to him.
-public struct Remembered: Decodable, Identifiable, Equatable, Sendable {
-    public enum Kind: String, Decodable, CaseIterable, Sendable {
+public struct Remembered: Codable, Identifiable, Equatable, Sendable {
+    public enum Kind: String, Codable, CaseIterable, Sendable {
         /// People, groups and places he calls otherwise than the phone does.
         case person
         case app, wish

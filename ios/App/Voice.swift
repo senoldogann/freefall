@@ -112,6 +112,22 @@ actor Speaker {
     }
 }
 
+/// Whether this device has a microphone and a loudspeaker at all. It has to be asked before anything of `AVAudioEngine` is
+/// touched: where the audio of iOS does not answer within ten seconds, Apple's library ends the whole app
+/// (`AURemoteIO::Initialize`, `_ReportRPCTimeout`, `abort`), and nobody can catch that. A simulator on a Mac without a sound
+/// device always ends like this (audit of 2026-12-25; github.com/stablyai/orca/pull/11744 and others).
+enum Sound {
+    struct Missing: Error {}
+
+    #if targetEnvironment(simulator)
+    static func canBeHeard(by session: AVAudioSession) -> Bool { false }
+    static func canBeMade(by session: AVAudioSession) -> Bool { false }
+    #else
+    static func canBeHeard(by session: AVAudioSession) -> Bool { session.isInputAvailable }
+    static func canBeMade(by session: AVAudioSession) -> Bool { !session.currentRoute.outputs.isEmpty }
+    #endif
+}
+
 /// Plays speech while the rest of it is still being made. Opening it takes a fifth of a second, so it is opened before
 /// there is anything to say. While it is open iOS leaves the app awake, also in the background.
 actor Loudspeaker {
@@ -155,6 +171,7 @@ actor Loudspeaker {
 
     /// While the microphone is open.
     func open() throws {
+        guard Sound.canBeMade(by: .sharedInstance()) else { throw Sound.Missing() }
         isOpen = true
         // it stops by itself when the microphone comes or goes, or headphones do
         watching = watching ?? Task { [weak self, engine] in

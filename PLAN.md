@@ -115,6 +115,8 @@ what has been proved. It is loaded into every session through `CLAUDE.md`.
       Proof: switching live, dark and light, largest text size, Reduce Motion, no clipped text on screenshots. Built 2026-12-25
       as `ios/Looks`, today's design is its first look; tests and pictures of every state on the Mac. The first picture after
       a start comes as fast as before (146 instead of 160 ms on the Mac). Open: the proof on the phone.
+- [x] L7 The first page fits a smaller iPhone, too: on one 402 points wide the button for the permissions lay under the bar in three
+      looks, by 22 to 26 points. Proof 2026-12-25: tests lay every look out on both sizes, and pictures of all of them were looked at.
 - [~] L2 At least six themes that differ in layout and motion, not only in colour, each with its own app icon. Needs L1.
       Proof: screenshots of every state of every theme; icon changes on the home screen. Built 2026-12-25: Altimetre, Gece Uçuşu,
       Nokta, Afiş, Mürekkep and Damla, all of them drawn in every state, light, dark and with the largest text on the Mac; five
@@ -217,6 +219,8 @@ what has been proved. It is loaded into every session through `CLAUDE.md`.
 - [x] R2 Every finding of the reviews of 2026-12-24 and 2026-12-25 answered with evidence, one by one:
       `research_notes/2026-12-25-reviews.md`. Still open of them: a second place for the history (R4) and a rule for what is
       written after a login (P1).
+- [x] R6 Every point of the audit of 2026-12-25 checked and answered (`research_notes/2026-12-25-audit.md`): the app no longer ends
+      where there is no sound, the service no longer ends without Claude, and GitHub can check everything that needs no phone.
 - [ ] R3 Clean up: test models, simulator, old runner app on the phone, prototype.
 - [ ] R4 A private backup of the repository, if the owner wants it.
 - [ ] R5 Release build of the app without the rehearsal door.

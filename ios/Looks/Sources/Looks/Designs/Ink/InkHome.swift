@@ -61,7 +61,7 @@ struct InkHome: View {
     private func side(in size: CGSize) -> CGFloat {
         switch parts.flight.phase {
         case .listening, .working, .asking: min(340, size.width - 90)
-        case .idle: min(296, size.width - 90)
+        case .idle: min(parts.isAskingForPermission ? 240 : 296, size.width - 90)
         case .landed, .failed: 250
         }
     }

@@ -35,11 +35,11 @@ struct BackdropTests {
         let view = look.drawing.anyBackdrop(Samples.flight(phase))
             .wearing(Taste(look: look.id, family: nil, size: .system))
             .environment(\._colorSchemeContrast, variant.contrast)
-        return try camera.photograph(view, size: Phone<EmptyView>.size, scale: 1, isDark: variant.scheme == .dark)
+        return try camera.photograph(view, size: Model.large.size, scale: 1, isDark: variant.scheme == .dark)
     }
 
     /// Without what lies under the bar at the bottom, and the strip above it where a list may fade out.
     private func seen(_ frame: CGRect, above bar: CGRect) -> CGRect {
-        bar.minY > frame.maxY ? frame : frame.intersection(CGRect(x: 0, y: 0, width: Phone<EmptyView>.size.width, height: bar.minY - 56))
+        bar.minY > frame.maxY ? frame : frame.intersection(CGRect(x: 0, y: 0, width: Model.large.size.width, height: bar.minY - 56))
     }
 }

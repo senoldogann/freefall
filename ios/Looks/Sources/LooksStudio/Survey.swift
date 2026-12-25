@@ -7,9 +7,9 @@ import SwiftUI
 @MainActor
 public enum Survey {
     /// Where each part of the main screen lies, in points of the phone. A part that was placed twice is there twice.
-    public static func parts(of state: HomeState, wearing taste: Taste, at textSize: DynamicTypeSize) -> [HomePart: [CGRect]] {
+    public static func parts(of state: HomeState, wearing taste: Taste, at textSize: DynamicTypeSize, on model: Model) -> [HomePart: [CGRect]] {
         let found = Found()
-        let screen = Phone { HomeScreen(state: state, level: { Samples.level }, actions: .none).wearing(taste) }
+        let screen = Phone(model) { HomeScreen(state: state, level: { Samples.level }, actions: .none).wearing(taste) }
             .environment(\.frozenTime, Samples.time)
             .dynamicTypeSize(textSize)
             .overlayPreferenceValue(PlacedParts.self) { parts in
@@ -19,7 +19,7 @@ public enum Survey {
                     Color.clear
                 }
             }
-        lay(out: screen, in: Phone<EmptyView>.size)
+        lay(out: screen, in: model.size)
         return found.parts
     }
 

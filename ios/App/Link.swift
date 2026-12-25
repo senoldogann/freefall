@@ -97,7 +97,7 @@ struct Errand: Equatable {
 }
 
 /// Work for later, as the Mac keeps it.
-struct Plan: Decodable, Identifiable, Equatable {
+struct Plan: Codable, Identifiable, Equatable, Sendable {
     let id: Int
     let when: String
     let task: String

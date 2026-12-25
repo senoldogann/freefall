@@ -9,7 +9,8 @@ final class Mouth: NSObject, AVSpeechSynthesizerDelegate {
     var onNote: (String) -> Void = { _ in }
 
     private let speaker = Speaker()
-    private let loudspeaker = Loudspeaker()
+    /// Made anew when iOS had to start its audio again: what was made before that stays silent for good.
+    private var loudspeaker = Loudspeaker()
     private var speaking: Task<Void, Never>?
     private var closing: Task<Void, Never>?
     /// Only made for whoever chose this voice: that takes a quarter of a second, and the first word to it another one.
@@ -21,6 +22,16 @@ final class Mouth: NSObject, AVSpeechSynthesizerDelegate {
     private var waiting: CheckedContinuation<Void, Never>?
 
     static let isLoudKey = "isLoud"
+
+    override init() {
+        super.init()
+        Task { [weak self] in
+            for await _ in NotificationCenter.default.notifications(named: AVAudioSession.mediaServicesWereResetNotification) {
+                self?.loudspeaker = Loudspeaker()
+                self?.onNote("the audio of iOS began anew")
+            }
+        }
+    }
 
     /// The microphone is open: the voice and the loudspeaker are ready before the answer is.
     func getReady() {
@@ -125,6 +136,7 @@ final class Mouth: NSObject, AVSpeechSynthesizerDelegate {
     }
 
     private func sayLikeEveryIPhone(_ text: String) async {
+        guard Sound.canBeMade(by: .sharedInstance()) else { return }
         let utterance = AVSpeechUtterance(string: text)
         utterance.voice = Self.voice
         #if DEBUG

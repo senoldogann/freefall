@@ -21,7 +21,7 @@ struct HomeTests {
     func steps(look: Look, phase: Phase) throws {
         try Fonts.register()
         for textSize in [DynamicTypeSize.large, .accessibility5] {
-            let found = Survey.parts(of: Samples.job(phase), wearing: Taste(look: look.id, family: nil, size: .system), at: textSize)
+            let found = Survey.parts(of: Samples.job(phase), wearing: Taste(look: look.id, family: nil, size: .system), at: textSize, on: .large)
             let steps = try #require(found[.steps]), above = try #require(found[phase == .asking ? .question : .words]?.first)
             #expect(steps.count == 1 && steps[0].minX >= -0.5 && steps[0].maxX <= 440.5 && steps[0].height > 100, "\(steps)")
             #expect(above.maxY <= steps[0].minY, "\(above) is not above \(steps[0])")
@@ -30,15 +30,25 @@ struct HomeTests {
 
     @Test("nothing sticks out, the stage can be hit with a thumb and does not lie under the bar", arguments: Look.all, [DynamicTypeSize.large, .accessibility5])
     func places(look: Look, textSize: DynamicTypeSize) throws {
-        for phase in Phase.allCases {
-            let found = try Moments.parts(look, phase, textSize)
+        for (phase, model) in Phase.allCases.flatMap({ phase in Model.allCases.map { (phase, $0) } }) {
+            let found = try Moments.parts(look, phase, textSize, model)
             // a list may be pushed sideways
             for (part, frames) in found where part != .past {
-                for frame in frames { #expect(frame.minX >= -0.5 && frame.maxX <= 440.5, "\(part) while \(phase) reaches from \(frame.minX) to \(frame.maxX)") }
+                for frame in frames { #expect(frame.minX >= -0.5 && frame.maxX <= model.size.width + 0.5, "\(part) while \(phase) on the \(model) phone reaches from \(frame.minX) to \(frame.maxX)") }
             }
             let stage = try #require(found[.stage]?.first), bar = try #require(found[.controls]?.first)
-            #expect(stage.width >= 88 && stage.height >= 88, "the stage is \(stage.size) while \(phase)")
-            #expect(!stage.intersects(bar), "the stage lies under the bar while \(phase)")
+            #expect(stage.width >= 88 && stage.height >= 88, "the stage is \(stage.size) while \(phase) on the \(model) phone")
+            #expect(!stage.intersects(bar), "the stage lies under the bar while \(phase) on the \(model) phone")
         }
+    }
+
+    @Test("at the first start the button for what iOS has to be asked for is there without scrolling", arguments: Look.all, Model.allCases)
+    func permission(look: Look, model: Model) throws {
+        try Fonts.register()
+        let found = Survey.parts(of: Samples.firstStart, wearing: Taste(look: look.id, family: nil, size: .system), at: .large, on: model)
+        let card = try #require(found[.permission]?.first), bar = try #require(found[.controls]?.first)
+        // where something goes on below, it fades out above the bar
+        let goesOn = (found[.past] ?? []).contains { $0.maxY > bar.minY }
+        #expect(card.maxY <= bar.minY - (goesOn ? 56 : 0), "the card ends at \(card.maxY), and the bar begins at \(bar.minY)")
     }
 }
