@@ -3,8 +3,7 @@
 use tokio::time::Instant;
 
 use super::{Agent, Moving, Next, Stop, refuse};
-use crate::abilities::{self, Deed, Told, Tools, Trouble, Work};
-use crate::core::command::Command;
+use crate::abilities::{self, Deed, Told, Tools, Trouble};
 use crate::core::ledger::State;
 use crate::core::screen::Screen;
 use crate::ports::{Device, Mind};
@@ -19,7 +18,11 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         }
         self.remember(risk);
         let mut tools = Tools { catalog: self.catalog, layouts: self.task.layouts };
-        let told = match abilities::carry_out(&deed.work, self.phone, &mut tools).await {
+        let told = abilities::carry_out(&deed.work, self.phone, &mut tools).await;
+        if deed.work.moves_the_screen() {
+            self.turn_away();
+        }
+        let told = match told {
             Ok(told) => told,
             Err(Trouble::Phone(error)) => return Err(error.into()),
             Err(Trouble::Store(error)) => return Err(error.into()),
@@ -29,9 +32,6 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
             }
         };
         self.settle(risk, State::Pressed)?;
-        if matches!(deed.work, Work::Tell(Command::Show(_)) | Work::Close(_) | Work::Icons(_)) {
-            self.turn_away();
-        }
         let text = match told {
             Told::AsWritten => deed.done,
             Told::Owner(text) => text,

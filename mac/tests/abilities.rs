@@ -10,7 +10,8 @@ use freefall::core::catalog::{App, Catalog};
 use freefall::core::guard::OWN;
 use freefall::core::layout::Layout;
 use phone::request::{Team, carry_out};
-use phone::{HOME, World};
+use phone::{HOME, Pace, World};
+use std::time::Duration;
 use tokio::sync::mpsc;
 
 const NOTES: &str = "com.apple.mobilenotes";
@@ -22,7 +23,7 @@ fn installed() -> Catalog {
     Catalog::new(vec![app(CHATS, "WhatsApp"), app("com.spotify.client", "Spotify"), app(NOTES, "Notes"), app("com.apple.mobiletimer", "Clock"), app("com.apple.mobilephone", "Phone"), app("com.apple.Music", "Music"), app(MAPS, "Maps")])
 }
 
-const ASKED: [(&str, &[&str]); 65] = [
+const ASKED: [(&str, &[&str]); 103] = [
     ("Telefondaki uygulamaları kapat", &["close all"]),
     ("telefondaki tüm uygulamaları kapat", &["close all"]),
     ("Açık olan bütün uygulamaları kapatır mısın", &["close all"]),
@@ -88,15 +89,56 @@ const ASKED: [(&str, &[&str]); 65] = [
     ("Uygulamalarımı kategorilere ayırır mısın", &["icons"]),
     ("Ana ekranımı eski haline getir", &["icons back"]),
     ("Spotify'ı kapatır mısın", &["close \"Spotify\""]),
+    ("Wi-Fi'ı kapat", &["switch \"Wi-Fi\" off"]),
+    ("wifi'yi açar mısın", &["switch \"wifi\" on"]),
+    ("Bluetooth'u kapat", &["switch \"Bluetooth\" off"]),
+    ("bluetooth aç", &["switch \"bluetooth\" on"]),
+    ("Bluetoothu kapatır mısın", &["switch \"Bluetooth\" off"]),
+    ("Uçak modunu aç", &["switch \"Uçak modu\" on"]),
+    ("Telefonu uçak moduna al", &["switch \"uçak modu\" on"]),
+    ("Uçak modundan çık", &["switch \"Uçak modu\" off"]),
+    ("Mobil veriyi kapat", &["switch \"Mobil veri\" off"]),
+    ("Telefonun düşük güç modunu aç", &["switch \"düşük güç modu\" on"]),
+    ("Pil tasarrufunu aç", &["switch \"Pil tasarrufu\" on"]),
+    ("Pil tasarruf moduna geç", &["switch \"Pil tasarruf modu\" on"]),
+    ("Hotspot'u aç", &["switch \"Hotspot\" on"]),
+    ("Kişisel erişim noktasını kapat", &["switch \"Kişisel erişim noktası\" off"]),
+    ("Konumu kapat", &["switch \"Konum\" off"]),
+    ("Telefonu sessize al", &["switch \"Sessiz Mod\" on"]),
+    ("Sessiz modu kapat", &["switch \"Sessiz mod\" off"]),
+    ("Klavye seslerini kapat", &["switch \"Klavye sesleri\" off"]),
+    ("Otomatik parlaklığı kapat", &["switch \"Otomatik parlaklığ\" off"]),
+    ("WhatsApp bildirimlerini kapat", &["notifications \"WhatsApp\" off"]),
+    ("Spotify'ın bildirimlerini aç", &["notifications \"Spotify\" on"]),
+    ("Spotify'dan gelen bildirimleri kapat", &["notifications \"Spotify\" off"]),
+    ("Bluetooth ayarlarını aç", &["settings \"Bluetooth ayarları\""]),
+    ("Kamera ayarlarını açar mısın", &["settings \"Kamera ayarları\""]),
+    ("Erişilebilirlik ayarlarına git", &["settings \"Erişilebilirlik ayarları\""]),
+    ("Erişilebilirliği aç", &["settings \"Erişilebilirliğ\""]),
+    ("Pil sağlığını göster", &["settings \"Pil sağlığı\""]),
+    ("Pil sağlığımı gösterir misin", &["settings \"Pil sağlığım\""]),
+    ("Ekran süremi göster", &["settings \"Ekran sürem\""]),
+    ("Ayarlardan yazılım güncellemeyi aç", &["settings \"yazılım güncelleme\""]),
+    ("Telefon ayarlarını aç", &["settings \"Telefon ayarları\""]),
+    ("Bildirim ayarlarını aç", &["settings \"Bildirim ayarları\""]),
+    ("Yazı boyutu ayarını aç", &["settings \"Yazı boyutu ayarı\""]),
+    ("Depolamayı göster", &["settings \"Depolama\""]),
+    ("Duvar kağıdı ayarlarını aç", &["settings \"Duvar kağıdı ayarları\""]),
+    ("Pil sağlığım kaç", &["settings \"Pil Sağlığı\"", "answer value of \"Maksimum Kapasite\""]),
+    ("Pilim kaç kere şarj oldu", &["settings \"Pil Sağlığı\"", "answer value of \"Devir Sayısı\""]),
+    ("Gizlilik ayarlarına gir", &["settings \"Gizlilik ayarları\""]),
 ];
 
 /// Somebody has to think about these.
-const OTHERS: [&str; 41] = [
+const OTHERS: [&str; 61] = [
     "Uygulamaları kapatma", "Uygulamaları kapattın mı", "Uygulamaları kapatmadan önce sor", "Uygulamaları kapat ve telefonu kilitle", "Uygulamaları sil", "Uygulamaları güncelle",
-    "WhatsApp'ı kapatma", "WhatsApp'ı kapat ve Spotify'ı aç", "WhatsApp'ı ve Spotify'ı kapat", "WhatsApp'ı sil", "WhatsApp bildirimlerini kapat", "Saati kapat", "Telefonu kapat", "Kapıyı kapat", "Işıkları kapat", "Alarmı kapat",
-    "Ali'yi kapat", "Bluetooth'u kapat", "Sesi açma", "Sesi aç mı", "Sesi kısık mı", "Alarmın sesini kıs", "Sesi yüzde kaç", "Sesi yüzde yüz elli yap", "Sesli mesaj aç", "Sesi aç ve müziği durdur",
+    "WhatsApp'ı kapatma", "WhatsApp'ı kapat ve Spotify'ı aç", "WhatsApp'ı ve Spotify'ı kapat", "WhatsApp'ı sil", "Saati kapat", "Telefonu kapat", "Kapıyı kapat", "Işıkları kapat", "Alarmı kapat",
+    "Ali'yi kapat", "Sesi açma", "Sesi aç mı", "Sesi kısık mı", "Alarmın sesini kıs", "Sesi yüzde kaç", "Sesi yüzde yüz elli yap", "Sesli mesaj aç", "Sesi aç ve müziği durdur",
     "Parlaklık kaç", "Parlaklığı kim artırdı", "Müziği durdurma", "Müzik aç", "Müziği ne zaman durdurdun", "Karanlık mod açık mı", "Karanlık modu akşam 8'de aç", "Ekran görüntüsünü sil", "Ekran görüntüsünü Ali'ye gönder", "Ekran kaydı al",
     "Bildirimleri kapat", "Haritayı kapat", "Telefonu ne zaman yeniden başlattım", "Telefonu kilitleme", "Uygulamasını kapat",
+    "Kamerayı aç", "Safari'yi aç", "WhatsApp ayarlarını aç", "Wi-Fi açık mı", "Wi-Fi şifresini göster", "Bluetooth'u kapatma", "Bluetooth'u kapat ve müziği durdur", "Bluetooth kulaklığa bağlan", "Rahatsız etme modunu aç", "Odak modunu aç",
+    "Ali'nin bildirimlerini kapat", "Siri'yi aç", "VPN'i kapat", "Pil yüzde kaç", "Pili değiştir", "Ayarları kapat", "Konumu Ali'ye gönder", "Akşam 11'de uçak modunu aç", "Evden çıkınca Wi-Fi'ı kapat", "Uçak modu ne işe yarar", "Ses kaydını aç",
+    "Telefonun ayarlarını sıfırla",
 ];
 
 #[test]
@@ -203,6 +245,66 @@ async fn the_model_has_the_same_done() {
     let report = carry_out(&world, "Haritayı kapat, sesi de kıs", Vec::new(), &mut Team::new(&["close \"Maps\"", "sound down"], &["asked"])).await;
     assert_eq!((report.outcome, report.thoughts), (told("Maps kapandı. Sesi kıstım."), 1));
     assert_eq!(world.apps().1, [NOTES]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_switch_is_turned_and_he_is_back_where_he_was() {
+    let world = World::paced(Pace { answer: Duration::from_millis(12), blank: Duration::from_millis(700) });
+    world.open(&[MAPS]);
+    assert_eq!(done(&world, "Düşük güç modunu aç").await, (told("Düşük Güç Modu açık."), 0));
+    assert_eq!((world.is_on("Düşük Güç Modu"), world.is_on("Uyarlanabilir Güç"), world.apps().0.as_str()), (true, false, MAPS));
+    // it is on already, and stays so
+    assert_eq!(done(&world, "Pil tasarrufunu aç").await.0, told("Düşük Güç Modu açık."));
+    assert!(world.is_on("Düşük Güç Modu"));
+    world.switch_on(&["Bildirimlere İzin Ver"]);
+    assert_eq!(done(&world, "WhatsApp bildirimlerini kapat").await, (told("WhatsApp bildirimleri kapalı."), 0));
+    assert_eq!((world.is_on("Bildirimlere İzin Ver"), world.apps().0.as_str()), (false, MAPS));
+}
+
+/// Without the Wi-Fi this Mac may lose the phone, so he is asked, whatever the mode is.
+#[tokio::test(start_paused = true)]
+async fn the_wifi_goes_off_only_if_the_owner_agrees() {
+    for is_given in [true, false] {
+        let world = World::new();
+        world.switch_on(&["Wi-Fi"]);
+        let mut team = Team::new(&["fail \"olmadı\""], &["asked"]);
+        let (ask, mut questions) = mpsc::unbounded_channel();
+        let answering = tokio::spawn(async move {
+            let (card, reply): (freefall::consent::Inquiry, tokio::sync::oneshot::Sender<bool>) = questions.recv().await.expect("a question");
+            reply.send(is_given).expect("somebody waits");
+            card.content
+        });
+        team.owner = Some(ask);
+        carry_out(&world, "Wi-Fi'ı kapat", lines("Wi-Fi'ı kapat"), &mut team).await;
+        assert_eq!((answering.await.expect("no panic").as_str(), world.is_on("Wi-Fi")), ("Wi-Fi: kapat", !is_given));
+    }
+}
+
+/// Where a switch does not turn by itself, whoever thinks sees the page as it is then.
+#[tokio::test(start_paused = true)]
+async fn what_ios_asks_about_is_left_to_whoever_thinks() {
+    let world = World::new();
+    world.switch_on(&["Konum Servisleri"]);
+    let mut team = Team::new(&["tap \"Kapat\"", "expect \"Konum Servisleri\"", "done \"Konum kapalı.\""], &["asked"]);
+    let report = carry_out(&world, "Konumu kapat", lines("Konumu kapat"), &mut team).await;
+    assert!(team.claude.asked[0].contains("Konum Servisleri kapatılsın mı?") && team.claude.asked[0].contains("still shows what it did before"), "{}", team.claude.asked[0]);
+    assert_eq!((report.outcome, world.is_on("Konum Servisleri")), (told("Konum kapalı."), false));
+    // and where there is none
+    let mut team = Team::new(&["fail \"Bulamadım.\""], &["asked"]);
+    let report = carry_out(&world, "Bluetooth'u aç", lines("Bluetooth'u aç"), &mut team).await;
+    assert!(team.claude.asked[0].contains("shows no switch called Bluetooth"), "{}", team.claude.asked[0]);
+    assert_eq!(report.outcome, Outcome::Failed("Bulamadım.".into()));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_page_of_the_settings_opens_by_its_name() {
+    let world = World::new();
+    world.open(&[MAPS]);
+    assert_eq!(done(&world, "Pil sağlığını göster").await, (told("Pil Sağlığı açık."), 0));
+    assert_eq!(world.apps().0, "com.apple.Preferences");
+    // what stands on it can be asked for in one breath, also by the model
+    let mut team = Team::new(&["settings \"Hakkında\"", "answer value of \"iOS Sürümü\""], &["asked"]);
+    assert_eq!(carry_out(&world, "Hangi sürüm var", Vec::new(), &mut team).await.outcome, Outcome::Answer("27.2".into()));
 }
 
 /// What lies where, by the names below the icons.
