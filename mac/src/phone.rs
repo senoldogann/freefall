@@ -1,6 +1,7 @@
 //! The iPhone, through the developer services iOS itself offers to a paired Mac.
 
 mod command;
+mod home;
 
 use std::collections::HashMap;
 use std::sync::{Mutex, PoisonError};
@@ -15,7 +16,7 @@ use idevice::rsd::RsdHandshake;
 use idevice::notification_proxy::NotificationProxyClient;
 use idevice::tcp::handle::AdapterHandle;
 use idevice::{IdeviceError, ReadWrite, RemoteXpcClient, RsdService};
-use plist::Value;
+use plist::{Dictionary, Value};
 use tokio::sync::mpsc;
 use tokio::task::{AbortHandle, JoinHandle};
 use tracing::info;
@@ -497,10 +498,20 @@ impl Phone {
 
     /// How the links begin that each app takes as its own, by bundle id.
     async fn schemes(&mut self) -> Result<HashMap<String, Vec<String>>, IdeviceError> {
+        let own = |app: &Value| -> Vec<String> {
+            let types = app.as_dictionary().and_then(|app| app.get("CFBundleURLTypes")).and_then(Value::as_array);
+            let lists = types.into_iter().flatten().filter_map(|kind| kind.as_dictionary()?.get("CFBundleURLSchemes")?.as_array());
+            lists.flatten().filter_map(|scheme| scheme.as_string().map(str::to_owned)).collect()
+        };
+        Ok(self.look_up(&["CFBundleIdentifier", "CFBundleURLTypes"]).await?.iter().map(|(bundle_id, app)| (bundle_id.clone(), own(app))).collect())
+    }
+
+    /// What iOS knows about every app that is installed, also about those whose program it has put away for now. Asked for
+    /// everything, it sends megabytes.
+    async fn look_up(&mut self, attributes: &[&str]) -> Result<Dictionary, IdeviceError> {
         let mut service = InstallationProxyClient::connect_rsd(&mut self.tunnel, &mut self.services).await?;
-        // asked for everything, the phone sends megabytes
-        let attributes = ["CFBundleIdentifier", "CFBundleURLTypes"].map(Value::from).to_vec();
-        let options = dictionary(vec![("ApplicationType", "Any".into()), ("ReturnAttributes", Value::Array(attributes))]);
+        let attributes = attributes.iter().map(|name| Value::from(*name)).collect();
+        let options = dictionary(vec![("ApplicationType", "Any".into()), ("ShowPlaceholders", true.into()), ("ReturnAttributes", Value::Array(attributes))]);
         let mut request = Vec::new();
         dictionary(vec![("Command", "Lookup".into()), ("ClientOptions", options)]).to_writer_xml(&mut request)?;
         let length = u32::try_from(request.len()).unwrap_or_default().to_be_bytes();
@@ -508,13 +519,8 @@ impl Phone {
         let length = service.idevice.read_raw(4).await?;
         let length = <[u8; 4]>::try_from(length).map(u32::from_be_bytes).unwrap_or_default();
         let answer: Value = plist::from_bytes(&service.idevice.read_raw(length as usize).await?)?;
-        let apps = answer.as_dictionary().and_then(|answer| answer.get("LookupResult")).and_then(Value::as_dictionary);
-        let own = |app: &Value| -> Vec<String> {
-            let types = app.as_dictionary().and_then(|app| app.get("CFBundleURLTypes")).and_then(Value::as_array);
-            let lists = types.into_iter().flatten().filter_map(|kind| kind.as_dictionary()?.get("CFBundleURLSchemes")?.as_array());
-            lists.flatten().filter_map(|scheme| scheme.as_string().map(str::to_owned)).collect()
-        };
-        Ok(apps.into_iter().flatten().map(|(bundle_id, app)| (bundle_id.clone(), own(app))).collect())
+        let apps = answer.into_dictionary().and_then(|mut answer| answer.remove("LookupResult")).and_then(Value::into_dictionary);
+        apps.ok_or_else(|| IdeviceError::UnexpectedResponse("no list of apps in the answer".into()))
     }
 
     /// A PNG of the screen.

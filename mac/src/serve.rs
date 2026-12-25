@@ -37,7 +37,7 @@ use crate::memory;
 use crate::phone::{self, Phone, PhoneError, Unlocking};
 use crate::remote;
 use crate::setup;
-use crate::store::{self, Choices, Habits, Jobs, Plans, StoreError};
+use crate::store::{self, Choices, Habits, Jobs, Layouts, Plans, StoreError};
 use crate::teacher;
 use crate::way::{Kind, Way};
 
@@ -93,6 +93,7 @@ pub async fn serve(udid: &str) -> Result<(), ServeError> {
         judge: judge(&thinker),
         brains,
         plans: Plans::load(&seal)?,
+        layouts: Layouts::load(&seal)?,
         is_passcode_wrong: false,
         is_paired: false,
         last: shift::left_over(&jobs),
@@ -242,6 +243,7 @@ struct Service {
     /// Whom the owner lets think.
     brains: Brains,
     plans: Plans,
+    layouts: Layouts,
     /// The phone refused the passcode; trying it again could lock the owner out.
     is_passcode_wrong: bool,
     /// The app was told the key. It is told once; an app that forgets it asks the owner.
@@ -877,7 +879,7 @@ impl Service {
         };
         // with a guess they were told already
         let facts = if is_ahead { Vec::new() } else { self.keeper.tell(wish.request, is_following, now().date()) };
-        let task = Task { request: wish.request, words: wish.words, plans: &mut self.plans, facts, is_following, known: lines, limits, consent, book, hands, stopped };
+        let task = Task { request: wish.request, words: wish.words, plans: &mut self.plans, layouts: &mut self.layouts, facts, is_following, known: lines, limits, consent, book, hands, stopped };
         let mut open_question: Option<(Option<String>, oneshot::Sender<bool>)> = None;
         let mut open_order: Option<(String, oneshot::Sender<Result<String, String>>)> = None;
         let outcome = {

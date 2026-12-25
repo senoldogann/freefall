@@ -10,7 +10,7 @@ use freefall::core::prompt;
 use freefall::jobs::Book;
 use freefall::phone::Phone;
 use freefall::way::Way;
-use freefall::store::{self, Passing, Plans};
+use freefall::store::{self, Layouts, Passing, Plans};
 
 /// Drives your iPhone: say what you want, it does it.
 #[derive(Parser)]
@@ -107,7 +107,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut phone = Phone::connect(&mut Way::new(&phone, store::anywhere(&phone)?)).await?;
     let catalog = Catalog::new(phone.apps().await?);
     println!("ready in {} ms", start.elapsed().as_millis());
-    let mut plans = Plans::load(&store::seal()?)?;
+    let seal = store::seal()?;
+    let (mut plans, mut layouts) = (Plans::load(&seal)?, Layouts::load(&seal)?);
     let mut jobs = Passing::default();
     for task in &tasks {
         println!("\n> {task}");
@@ -120,7 +121,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             Event::Step { line, ms, problem } => println!("    {line}  {ms:.0} ms{}", problem.map(|why| format!("  -> {why}")).unwrap_or_default()),
         };
         let (_stop, stopped) = tokio::sync::watch::channel(false);
-        let task = Task { request: task, words: task, plans: &mut plans, facts: Vec::new(), is_following: false, known: Vec::new(), limits: limits.clone(), consent: Consent { mode: Mode::Smart, judge: Some(&mut judge), owner: None }, book: Book::new(&mut jobs, task, task, None), hands: None, stopped };
+        let task = Task { request: task, words: task, plans: &mut plans, layouts: &mut layouts, facts: Vec::new(), is_following: false, known: Vec::new(), limits: limits.clone(), consent: Consent { mode: Mode::Smart, judge: Some(&mut judge), owner: None }, book: Book::new(&mut jobs, task, task, None), hands: None, stopped };
         let outcome = Agent::run(&mut phone, &mut brain, &catalog, task, None, &notify).await;
         // the next task gets a fresh conversation
         brain = Brain::start(&thinker, &prompt::SYSTEM);

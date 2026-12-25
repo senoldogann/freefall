@@ -8,10 +8,10 @@ use freefall::core::job::Job;
 use freefall::jobs::Book;
 use freefall::ports::Mind;
 use freefall::seal::Seal;
-use freefall::store::{Keep, Plans, StoreError};
+use freefall::store::{Keep, Layouts, Plans, StoreError};
 use tokio::sync::watch;
 
-use super::{Fate, World, catalog};
+use super::{Fate, World, catalog, nowhere};
 
 /// Says the same to everything, and keeps what it was asked.
 pub struct Voice {
@@ -52,14 +52,29 @@ impl Keep for Nowhere {
     }
 }
 
-/// `owner` answers the questions to him. Without him nobody does.
-pub async fn carry_out(world: &World, said: &str, known: Vec<String>, claude: &mut Voice, judge: &mut Voice, owner: Option<AskOwner>) -> Report {
-    let (fate, mut nowhere) = (Fate::new(&[]), Nowhere);
-    let mut plans = Plans::load_from(&std::env::temp_dir().join("freefall-tests-without-plans"), &Seal::new(&[7; 32])).expect("no plans");
+/// Who works on a request, and what stays from one to the next.
+pub struct Team {
+    pub claude: Voice,
+    pub judge: Voice,
+    /// He answers the questions that are put to him. Without him nobody does.
+    pub owner: Option<AskOwner>,
+    pub layouts: Layouts,
+}
+
+impl Team {
+    pub fn new(claude: &'static [&'static str], judge: &'static [&'static str]) -> Self {
+        Self { claude: Voice::new(claude), judge: Voice::new(judge), owner: None, layouts: Layouts::load_from(&nowhere(), &Seal::new(&[7; 32])).expect("nothing kept") }
+    }
+}
+
+pub async fn carry_out(world: &World, said: &str, known: Vec<String>, team: &mut Team) -> Report {
+    let (fate, mut no_jobs) = (Fate::new(&[]), Nowhere);
+    let mut plans = Plans::load_from(&nowhere(), &Seal::new(&[7; 32])).expect("no plans");
     let (_stop, stopped) = watch::channel(false);
+    let Team { claude, judge, owner, layouts } = team;
     let task = Task {
-        request: said, words: said, plans: &mut plans, facts: Vec::new(), is_following: false, known, limits: Limits { may_change: true, apps: None },
-        consent: Consent { mode: Mode::Smart, judge: Some(judge), owner }, book: Book::new(&mut nowhere, "a1", said, None), hands: None, stopped,
+        request: said, words: said, plans: &mut plans, layouts, facts: Vec::new(), is_following: false, known, limits: Limits { may_change: true, apps: None },
+        consent: Consent { mode: Mode::Smart, judge: Some(judge), owner: owner.clone() }, book: Book::new(&mut no_jobs, "a1", said, None), hands: None, stopped,
     };
     Agent::run(&mut world.phone(&fate), claude, &catalog(), task, None, &|_| {}).await.expect("the phone is there")
 }

@@ -8,7 +8,8 @@ use freefall::abilities;
 use freefall::agent::Outcome;
 use freefall::core::catalog::{App, Catalog};
 use freefall::core::guard::OWN;
-use phone::request::{Voice, carry_out};
+use freefall::core::layout::Layout;
+use phone::request::{Team, carry_out};
 use phone::{HOME, World};
 use tokio::sync::mpsc;
 
@@ -21,7 +22,7 @@ fn installed() -> Catalog {
     Catalog::new(vec![app(CHATS, "WhatsApp"), app("com.spotify.client", "Spotify"), app(NOTES, "Notes"), app("com.apple.mobiletimer", "Clock"), app("com.apple.mobilephone", "Phone"), app("com.apple.Music", "Music"), app(MAPS, "Maps")])
 }
 
-const ASKED: [(&str, &[&str]); 62] = [
+const ASKED: [(&str, &[&str]); 65] = [
     ("Telefondaki uygulamaları kapat", &["close all"]),
     ("telefondaki tüm uygulamaları kapat", &["close all"]),
     ("Açık olan bütün uygulamaları kapatır mısın", &["close all"]),
@@ -83,6 +84,9 @@ const ASKED: [(&str, &[&str]); 62] = [
     ("Telefonumdaki açık uygulamaları kapat", &["close all"]),
     ("Arka plandaki uygulamaları kapat", &["close all"]),
     ("Kalan uygulamaları kapat", &["close all"]),
+    ("Ana ekranımdaki tüm uygulamaları kategorilere göre ayır ve paketle", &["icons"]),
+    ("Uygulamalarımı kategorilere ayırır mısın", &["icons"]),
+    ("Ana ekranımı eski haline getir", &["icons back"]),
     ("Spotify'ı kapatır mısın", &["close \"Spotify\""]),
 ];
 
@@ -117,10 +121,10 @@ fn lines(said: &str) -> Vec<String> {
 
 /// Does it without a thought, and tells what the owner hears and how often somebody was asked whether he wants it.
 async fn done(world: &World, said: &str) -> (Outcome, usize) {
-    let (mut claude, mut judge) = (Voice::new(&["fail \"nobody asked\""]), Voice::new(&["asked"]));
-    let report = carry_out(world, said, lines(said), &mut claude, &mut judge, None).await;
+    let mut team = Team::new(&["fail \"nobody asked\""], &["asked"]);
+    let report = carry_out(world, said, lines(said), &mut team).await;
     assert_eq!(report.thoughts, 0, "{said}: {report:?}");
-    (report.outcome, judge.asked.len())
+    (report.outcome, team.judge.asked.len())
 }
 
 fn told(text: &str) -> Outcome {
@@ -178,14 +182,15 @@ async fn the_phone_starts_anew_only_if_the_owner_agrees() {
     let said = "Telefonu yeniden başlat";
     for (is_given, expected) in [(true, vec!["komut: Restart".to_owned()]), (false, Vec::new())] {
         let world = World::new();
-        let (mut claude, mut judge) = (Voice::new(&["fail \"olmadı\""]), Voice::new(&["asked"]));
+        let mut team = Team::new(&["fail \"olmadı\""], &["asked"]);
         let (ask, mut questions) = mpsc::unbounded_channel();
         let answering = tokio::spawn(async move {
             let (card, reply): (freefall::consent::Inquiry, tokio::sync::oneshot::Sender<bool>) = questions.recv().await.expect("a question");
             reply.send(is_given).expect("somebody waits");
             card.content
         });
-        carry_out(&world, said, lines(said), &mut claude, &mut judge, Some(ask)).await;
+        team.owner = Some(ask);
+        carry_out(&world, said, lines(said), &mut team).await;
         assert_eq!((answering.await.expect("no panic").as_str(), world.facts()), ("Telefonu yeniden başlat", expected));
     }
 }
@@ -195,8 +200,33 @@ async fn the_phone_starts_anew_only_if_the_owner_agrees() {
 async fn the_model_has_the_same_done() {
     let world = World::new();
     world.open(&[NOTES, MAPS]);
-    let (mut claude, mut judge) = (Voice::new(&["close \"Maps\"", "sound down"]), Voice::new(&["asked"]));
-    let report = carry_out(&world, "Haritayı kapat, sesi de kıs", Vec::new(), &mut claude, &mut judge, None).await;
+    let report = carry_out(&world, "Haritayı kapat, sesi de kıs", Vec::new(), &mut Team::new(&["close \"Maps\"", "sound down"], &["asked"])).await;
     assert_eq!((report.outcome, report.thoughts), (told("Maps kapandı. Sesi kıstım."), 1));
     assert_eq!(world.apps().1, [NOTES]);
+}
+
+/// What lies where, by the names below the icons.
+fn home(world: &World) -> String {
+    Layout::read(&world.home()).expect("a home screen").described(&[])
+}
+
+const FIRST: &str = "dock: Telefon, Safari\npage 1: a widget, WhatsApp, Mesajlar, Spotify, YouTube, Netflix\npage 2: Notlar, Takvim, Banka, Harita";
+
+/// The model is told what lies where before it is asked for the first time, and has it all sorted with one line.
+#[tokio::test(start_paused = true)]
+async fn the_home_screen_is_sorted_and_can_be_as_it_was() {
+    let (world, said) = (World::new(), "Ana ekranımdaki tüm uygulamaları kategorilere göre ayır ve paketle");
+    assert_eq!((lines(said), home(&world).as_str()), (vec!["icons".to_owned()], FIRST));
+    let mut team = Team::new(&["icons \"İletişim\" (\"WhatsApp\" \"Mesajlar\") \"Eğlence\" (\"Spotify\" \"YouTube\" \"Netflix\") \"Günlük\" (\"Notlar\" \"Takvim\" \"Banka\" \"Harita\" \"Bilinmeyen\")"], &["asked"]);
+    let report = carry_out(&world, said, lines(said), &mut team).await;
+    assert_eq!((report.outcome, report.thoughts), (told("Ana ekranını 3 klasöre ayırdım. Beğenmezsen “ana ekranı geri al” de. Bulamadıklarım: Bilinmeyen."), 1));
+    assert!(team.claude.asked[0].contains(FIRST) && team.claude.asked[0].contains("only in the App Library: Kitap"), "{}", team.claude.asked[0]);
+    assert_eq!(home(&world), "dock: Telefon, Safari\npage 1: a widget, folder \"İletişim\" (WhatsApp, Mesajlar), folder \"Eğlence\" (Spotify, YouTube, Netflix), folder \"Günlük\" (Notlar, Takvim, Banka, Harita)");
+    assert_eq!(world.apps().0, HOME);
+
+    let back = carry_out(&world, "Ana ekranı geri al", lines("Ana ekranı geri al"), &mut team).await;
+    assert_eq!((back.outcome, back.thoughts, home(&world).as_str()), (told("Ana ekranın eski haline döndü."), 0, FIRST));
+    // there is nothing more to undo, which the model has to say
+    let mut team = Team { claude: Team::new(&["fail \"Geri alınacak bir şey yok.\""], &[]).claude, ..team };
+    assert_eq!(carry_out(&world, "Ana ekranı geri al", lines("Ana ekranı geri al"), &mut team).await.outcome, Outcome::Failed("Geri alınacak bir şey yok.".into()));
 }

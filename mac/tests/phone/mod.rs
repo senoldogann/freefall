@@ -11,12 +11,14 @@ use freefall::ax::{AxError, Data, Element, ObjectRef, Request, Response, Transla
 use freefall::core::catalog::{App, Catalog};
 use freefall::core::command::{Command, Place};
 use freefall::core::conceal;
+use freefall::core::layout::Installed;
 use freefall::core::order::Order;
 use freefall::phone::{PhoneError, Spot};
 use freefall::ports::Device;
 use tokio::sync::{Notify, watch};
 use tokio::time::Instant;
 
+mod home;
 pub mod request;
 
 pub const HOME: &str = "com.apple.springboard";
@@ -34,6 +36,11 @@ const CHATS: &str = "net.whatsapp.WhatsApp";
 pub fn catalog() -> Catalog {
     let app = |bundle_id: &str| App { bundle_id: bundle_id.into(), name: bundle_id.rsplit('.').next().unwrap_or_default().into(), schemes: Vec::new() };
     Catalog::new([CLOCK, WEATHER, CALENDAR, REMINDERS, NOTES, MAPS, SAFARI, STORE, SETTINGS, CHATS].map(app).to_vec())
+}
+
+/// A folder that is not there, and that nobody else uses.
+pub fn nowhere() -> std::path::PathBuf {
+    std::env::temp_dir().join(format!("freefall-test-{:016x}", rand::random::<u64>()))
 }
 
 /// How long the phone takes for what it does.
@@ -276,6 +283,8 @@ struct State {
     installed: Vec<String>,
     /// The apps that were opened and not closed again, the latest first.
     running: Vec<String>,
+    /// What lies on the home screen, as iOS tells it.
+    home: Option<plist::Value>,
     is_signed_in: bool,
     /// iOS keeps a password for ornek.fi, and whether it waits for the owner's face to fill it in.
     has_password: bool,
@@ -609,6 +618,11 @@ impl World {
         (state.front.clone(), state.running.clone())
     }
 
+    /// What lies on the home screen.
+    pub fn home(&self) -> plist::Value {
+        lock(&self.0).home.clone().unwrap_or_else(home::first)
+    }
+
     pub fn facts(&self) -> Vec<String> {
         lock(&self.0).facts.clone()
     }
@@ -890,5 +904,14 @@ impl Device for SimulatedPhone {
 
     async fn perform(&mut self, command: &Command) -> Result<(), PhoneError> {
         self.does(TOLD, |state| state.obey(command)).await.map(drop)
+    }
+
+    async fn home_screen(&mut self) -> Result<(plist::Value, Vec<Installed>), PhoneError> {
+        tokio::time::sleep(TOLD).await;
+        Ok((lock(&self.eyes.state).home.clone().unwrap_or_else(home::first), home::installed()))
+    }
+
+    async fn arrange(&mut self, layout: plist::Value) -> Result<(), PhoneError> {
+        self.does(TOLD, |state| state.home = Some(home::laid(&layout))).await.map(drop)
     }
 }

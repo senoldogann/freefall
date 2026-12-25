@@ -3,7 +3,7 @@
 use tokio::time::Instant;
 
 use super::{Agent, Moving, Next, Stop, refuse};
-use crate::abilities::{self, Deed, Trouble, Work};
+use crate::abilities::{self, Deed, Told, Tools, Trouble, Work};
 use crate::core::command::Command;
 use crate::core::ledger::State;
 use crate::core::screen::Screen;
@@ -18,19 +18,25 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
             self.consent(Some(*risk), what).await?;
         }
         self.remember(risk);
-        let told = match abilities::carry_out(&deed.work, self.phone, self.catalog).await {
+        let mut tools = Tools { catalog: self.catalog, layouts: self.task.layouts };
+        let told = match abilities::carry_out(&deed.work, self.phone, &mut tools).await {
             Ok(told) => told,
             Err(Trouble::Phone(error)) => return Err(error.into()),
+            Err(Trouble::Store(error)) => return Err(error.into()),
             Err(Trouble::Refused(why)) => {
                 self.settle(risk, State::Absent)?;
                 return refuse(why);
             }
         };
         self.settle(risk, State::Pressed)?;
-        if matches!(deed.work, Work::Tell(Command::Show(_)) | Work::Close(_)) {
+        if matches!(deed.work, Work::Tell(Command::Show(_)) | Work::Close(_) | Work::Icons(_)) {
             self.turn_away();
         }
-        let text = told.unwrap_or(deed.done);
+        let text = match told {
+            Told::AsWritten => deed.done,
+            Told::Owner(text) => text,
+            Told::Model(text) => return Ok(Next::Read(text)),
+        };
         if text.is_empty() {
             return Ok(Next::Line);
         }

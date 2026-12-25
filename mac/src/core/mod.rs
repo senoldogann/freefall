@@ -12,6 +12,7 @@ pub mod guard;
 pub mod habit;
 pub mod inquiry;
 pub mod job;
+pub mod layout;
 pub mod ledger;
 pub mod links;
 pub mod narrate;

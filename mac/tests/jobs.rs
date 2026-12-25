@@ -22,7 +22,7 @@ use freefall::core::screen::Screen;
 use freefall::jobs::{self, Book, Broken, Crew, Runner};
 use freefall::ports::Mind;
 use freefall::seal::Seal;
-use freefall::store::{Keep, Plans, StoreError};
+use freefall::store::{Keep, Layouts, Plans, StoreError};
 use jiff::ToSpan;
 use jiff::civil::DateTime;
 use phone::{Fate, Fault, Moment, Pace, SimulatedPhone, World, catalog};
@@ -352,6 +352,7 @@ struct Team<'a> {
     phone: SimulatedPhone,
     catalog: &'a Catalog,
     plans: Plans,
+    layouts: Layouts,
     judge: Claude,
     /// The one that is asked next, warmed up while somebody else works. Only the real one has to be.
     spare: Option<Claude>,
@@ -379,9 +380,10 @@ enum Aim<'a> {
 
 impl<'a> Team<'a> {
     fn new(scenario: &'static Scenario, world: &'a World, bytes: &Arc<Mutex<Vec<u8>>>, fate: &'a Arc<Fate>, catalog: &'a Catalog, judge: Claude) -> Self {
-        let plans = Plans::load_from(&std::env::temp_dir().join("freefall-tests-without-plans"), &Seal::new(&[7; 32])).expect("no plans");
+        let seal = Seal::new(&[7; 32]);
+        let (plans, layouts) = (Plans::load_from(&phone::nowhere(), &seal).expect("no plans"), Layouts::load_from(&phone::nowhere(), &seal).expect("nothing kept"));
         Self {
-            scenario, world, fate, phone: world.phone(fate), catalog, plans, judge, spare: None, disk: Disk::load(bytes, fate), has_accents: false, start: Instant::now(), since: jiff::Zoned::now().datetime(),
+            scenario, world, fate, phone: world.phone(fate), catalog, plans, layouts, judge, spare: None, disk: Disk::load(bytes, fate), has_accents: false, start: Instant::now(), since: jiff::Zoned::now().datetime(),
             last_app: String::new(), unheard: 0, says_yes: true, asked: 0, cards: Vec::new(), end: None,
         }
     }
@@ -408,7 +410,7 @@ impl<'a> Team<'a> {
         };
         let limits = Limits { may_change: !matches!(aim, Aim::Proof(..)), apps: None };
         let consent = Consent { mode: Mode::Smart, judge: Some(&mut self.judge), owner: Some(ask) };
-        let task = Task { request: &request, words, plans: &mut self.plans, facts: Vec::new(), is_following: false, known: Vec::new(), limits, consent, book, hands: Some(hands), stopped };
+        let task = Task { request: &request, words, plans: &mut self.plans, layouts: &mut self.layouts, facts: Vec::new(), is_following: false, known: Vec::new(), limits, consent, book, hands: Some(hands), stopped };
         let (world, fate, unheard, asked, says_yes) = (self.world, self.fate, &mut self.unheard, &mut self.asked, self.says_yes);
         let app = async {
             while let Some(errand) = orders.recv().await {
@@ -920,7 +922,7 @@ async fn walk(world: &World, lines: &[&str]) -> (Vec<Duration>, Option<String>) 
     let known = lines.iter().map(|line| (*line).to_owned()).chain(["done \"Oldu.\"".to_owned()]).collect();
     let consent = Consent { mode: Mode::Smart, judge: Some(&mut team.judge), owner: None };
     let book = Book::new(&mut team.disk, "a1", scenario.said, None);
-    let task = Task { request: scenario.said, words: scenario.said, plans: &mut team.plans, facts: Vec::new(), is_following: false, known, limits: Limits { may_change: true, apps: None }, consent, book, hands: None, stopped };
+    let task = Task { request: scenario.said, words: scenario.said, plans: &mut team.plans, layouts: &mut team.layouts, facts: Vec::new(), is_following: false, known, limits: Limits { may_change: true, apps: None }, consent, book, hands: None, stopped };
     let mut nobody = Claude::new(scenario, false, false, 0);
     let end = Agent::run(&mut phone, &mut nobody, &catalog, task, None, &tell).await;
     let (steps, problem) = steps.into_inner().unwrap_or_else(PoisonError::into_inner);

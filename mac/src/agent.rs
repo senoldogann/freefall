@@ -30,7 +30,7 @@ use crate::core::words::fold;
 use crate::jobs::Book;
 use crate::phone::{PhoneError, Spot};
 use crate::ports::{Device, Mind};
-use crate::store::{Plans, StoreError};
+use crate::store::{Layouts, Plans, StoreError};
 pub use proof::Proof;
 
 /// A task that is not done after this many looks at the screen will not get done.
@@ -94,6 +94,8 @@ pub struct Task<'a, M> {
     /// What the owner said. Only this decides about steps that cannot be undone.
     pub words: &'a str,
     pub plans: &'a mut Plans,
+    /// How the home screen was before it was changed.
+    pub layouts: &'a mut Layouts,
     /// What is remembered about the owner and fits this.
     pub facts: Vec<String>,
     /// It goes on from what this conversation was about.
@@ -216,6 +218,8 @@ enum Next {
     Line,
     /// It was done without the screen, and this is what the owner is told about it.
     Said { text: String, is_question: bool },
+    /// The model has to read this before it goes on.
+    Read(String),
     /// The model has to see the screen, with a picture or without.
     Show { picture: bool },
     End(Outcome),
@@ -407,7 +411,7 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
             };
             (self.notify)(Event::Step { line: line.clone(), ms: ms(start), problem: problem.clone() });
             let result = match &next {
-                Ok(Next::Said { text, .. }) => text,
+                Ok(Next::Said { text, .. } | Next::Read(text)) => text,
                 _ => problem.as_deref().unwrap_or("ok"),
             };
             walk.results.push(format!("{line}: {result}"));
@@ -428,6 +432,7 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
                     walk.end = Some(*outcome);
                     return Ok(walk);
                 }
+                Ok(Next::Read(_)) => return Ok(walk),
                 Ok(Next::Show { picture }) => {
                     walk.wants_picture = picture;
                     return Ok(walk);

@@ -9,6 +9,7 @@
 mod appearance;
 mod apps;
 mod clipboard;
+mod icons;
 mod level;
 mod light;
 mod media;
@@ -23,6 +24,7 @@ use jiff::civil::DateTime;
 
 pub use apps::Which;
 
+use crate::ax::AxError;
 use crate::core::action::{self, Action};
 use crate::core::catalog::Catalog;
 use crate::core::command::Command;
@@ -32,10 +34,11 @@ use crate::core::habit::{self, Habit};
 use crate::core::words::fold;
 use crate::phone::PhoneError;
 use crate::ports::Device;
+use crate::store::{Layouts, StoreError};
 
 /// In the order in which the model reads about them.
-const ALL: [&Ability; 11] = [
-    &apps::CLOSE, &places::SHOW, &power::LOCK, &screenshot::SCREENSHOT, &sound::SOUND, &light::LIGHT, &media::MEDIA, &appearance::DARK, &clipboard::COPY, &apps::UNINSTALL, &power::POWER,
+const ALL: [&Ability; 12] = [
+    &apps::CLOSE, &places::SHOW, &power::LOCK, &screenshot::SCREENSHOT, &sound::SOUND, &light::LIGHT, &media::MEDIA, &appearance::DARK, &clipboard::COPY, &icons::ICONS, &apps::UNINSTALL, &power::POWER,
 ];
 
 pub struct Ability {
@@ -63,7 +66,7 @@ pub struct Deed {
     pub work: Work,
     /// What the owner reads meanwhile.
     pub doing: String,
-    /// What he is told afterwards. Empty where that shows by itself, or where only `carry_out` knows it.
+    /// What he is told afterwards. Empty where it shows by itself, or where only `carry_out` knows it.
     pub done: String,
     /// What he may have to agree to, and the words in which he is asked.
     pub risk: Option<(Risk, String)>,
@@ -76,6 +79,25 @@ pub enum Work {
     Close(Which),
     /// By the name of the app.
     Uninstall(String),
+    Icons(icons::Wish),
+}
+
+/// What an ability may need besides the phone.
+pub struct Tools<'a> {
+    pub catalog: &'a Catalog,
+    /// How the home screen was before it was changed.
+    pub layouts: &'a mut Layouts,
+}
+
+/// What came of it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Told {
+    /// What stands in the deed.
+    AsWritten,
+    /// The owner hears this.
+    Owner(String),
+    /// The model has to read this before it goes on.
+    Model(String),
 }
 
 /// Why nothing came of it.
@@ -84,20 +106,34 @@ pub enum Trouble {
     /// For the model.
     Refused(String),
     Phone(PhoneError),
+    Store(StoreError),
 }
 
-impl<E: Into<PhoneError>> From<E> for Trouble {
-    fn from(error: E) -> Self {
+impl From<PhoneError> for Trouble {
+    fn from(error: PhoneError) -> Self {
+        Self::Phone(error)
+    }
+}
+
+impl From<AxError> for Trouble {
+    fn from(error: AxError) -> Self {
         Self::Phone(error.into())
     }
 }
 
-/// Does it. Returns what to tell the owner if that differs from what stands in the deed.
-pub async fn carry_out<D: Device>(work: &Work, phone: &mut D, catalog: &Catalog) -> Result<Option<String>, Trouble> {
+impl From<StoreError> for Trouble {
+    fn from(error: StoreError) -> Self {
+        Self::Store(error)
+    }
+}
+
+/// Does it.
+pub async fn carry_out<D: Device>(work: &Work, phone: &mut D, tools: &mut Tools<'_>) -> Result<Told, Trouble> {
     match work {
-        Work::Tell(command) => Ok(phone.perform(command).await.map(|()| None)?),
-        Work::Close(which) => apps::close(which, phone, catalog).await.map(Some),
-        Work::Uninstall(name) => apps::uninstall(name, phone, catalog).await.map(|()| None),
+        Work::Tell(command) => Ok(phone.perform(command).await.map(|()| Told::AsWritten)?),
+        Work::Close(which) => apps::close(which, phone, tools.catalog).await.map(Told::Owner),
+        Work::Uninstall(name) => apps::uninstall(name, phone, tools.catalog).await.map(|()| Told::AsWritten),
+        Work::Icons(wish) => icons::arrange(wish, phone, tools).await,
     }
 }
 
