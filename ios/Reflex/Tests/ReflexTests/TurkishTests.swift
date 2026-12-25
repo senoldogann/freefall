@@ -49,6 +49,7 @@ func readsOutLikeAPerson(text: String, expected: String) {
     ("WhatsApp'ta Ali'ye yazdım.", "vatsap'ta Ali'ye yazdım."),
     ("Bunu App Store açar, whatsapp değil.", "Bunu ep stor açar, vatsap değil."),
     ("MacBook'un Wi-Fi ve Bluetooth ayarı, iPhone'da Spotify", "mekbuk'un vayfay ve blutuut ayarı, ayfon'da spotifay"),
+    ("Outlook'u açtım, McDonald’s ve Coca-Cola yok", "aut luk'u açtım, mekdonılds ve koka kola yok"),
     ("Şapka, zoomlu macera", "Şapka, zoomlu macera"),
     ("TBMM'de oylama var, NATO'da yok.", "te be me me'de oylama var, NATO'da yok."),
 ])
