@@ -94,13 +94,14 @@ what has been proved. It is loaded into every session through `CLAUDE.md`.
       press; an order to the app has a number and is done once however often it is sent; nothing is pressed inside Freefall
       or on its page in Settings; a control without a name means what its page is about. Proof 2026-12-25: unit tests; on the
       phone an answer was lost on purpose, the Mac asked again, the appointment was there once.
-- [~] B1 Settings live in the app and reach the Mac at once. Proof: change one, the next request follows it.
+- [x] B1 Settings live in the app and reach the Mac at once. Proof 2026-12-25: the mode changed on the phone was in the service's
+      log within a second, and back.
 - [ ] B2 Provider: Claude subscription (default), others behind the same interface. Needs B1. Proof: same ten tasks each.
 - [ ] B4 Says in time that the sign-in on the Mac is about to end (this one ends on 2027-01-01) or that a limit is reached,
       and until when. Proof: shown for a sign-in with a week left.
 - [~] B3 Permission: always ask, smart, full. Needs B1. Proof 2026-12-25: 55 of 55 cases judged as expected, no step without a
-      question where a person would ask, in no mode; the owner is asked in 20, 10 and 2 of them. Open: the page in the
-      settings, Face ID before full trust, and one real message in each mode.
+      question where a person would ask, in no mode; the owner is asked in 20, 10 and 2 of them. The page "Ne kadar sorayım?"
+      and the reminder on the first page are there. Open: the owner's face for full trust, and one real message in each mode.
 - [x] B5 Passwords, card numbers, IBANs and one-time codes are hidden before a screen goes to the model; codes stay readable
       only if the owner asks for one. Proof 2026-12-25: an invented page in Safari on the phone with a password field, a
       password shown in clear, a card, an IBAN in three pieces and a code; the reading that Claude gets had none of them.

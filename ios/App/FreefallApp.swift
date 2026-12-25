@@ -18,6 +18,7 @@ struct FreefallApp: App {
                     switch rehearsedPage {
                     case "page:voice": NavigationStack { VoicePage(assistant: .shared) }
                     case "page:settings": SettingsView(assistant: .shared)
+                    case "page:trust": NavigationStack { TrustPage(assistant: .shared) }
                     default: EmptyView()
                     }
                 }

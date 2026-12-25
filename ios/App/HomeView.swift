@@ -9,6 +9,7 @@ struct HomeView: View {
             ScrollView {
                 VStack(spacing: 24) {
                     if !assistant.isMacThere, !assistant.phase.isBusy { NoMac() }
+                    FullTrustChip(assistant: assistant)
                     TalkButton(assistant: assistant)
                     if let inquiry = assistant.inquiry {
                         Question(inquiry: inquiry)
