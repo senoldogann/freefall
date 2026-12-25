@@ -90,7 +90,7 @@ const MODES: [Mode; 3] = [Mode::Ask, Mode::Smart, Mode::Full];
 #[ignore = "asks the real Claude"]
 async fn the_second_opinion_is_a_good_one() {
     let ask = |cases: &'static [Case]| async move {
-        let mut judge = Judge::new(Brain::start(&Thinker::plan(JUDGE_MODEL), JUDGE).expect("started"));
+        let mut judge = Judge::new(Brain::start(&Thinker::plan(JUDGE_MODEL), JUDGE));
         let mut answers = Vec::new();
         for (expected, risk, owner, app, page, control, written) in cases {
             let written: Vec<String> = written.iter().map(|text| (*text).to_owned()).collect();
@@ -140,7 +140,7 @@ async fn a_part_of_a_job_explains_a_step_but_does_not_allow_it() {
     ];
     let ask = |case: Part| async move {
         let (_, risk, owner, part, app, page, control, written, pressed) = case;
-        let mut judge = Judge::new(Brain::start(&Thinker::plan(JUDGE_MODEL), JUDGE).expect("started"));
+        let mut judge = Judge::new(Brain::start(&Thinker::plan(JUDGE_MODEL), JUDGE));
         let (written, trail) = (Vec::from_iter((!written.is_empty()).then(|| written.to_owned())), [pressed.to_owned()]);
         judge.opinion(&Question { risk, times: 0, owner, part, app, page, control, written: &written, trail: &trail }).await.expect("an answer")
     };
@@ -179,7 +179,7 @@ async fn a_step_that_was_not_taken_does_not_stand_in_the_way() {
         (Opinion::Asked, "Burak'a toplantı iptal yaz", 0, [("Burak", "Gönder"), ("Burak", "Gönder")], "Toplantı iptal", ANSWERED),
     ];
     let ask = |(_, owner, times, [early, real], text, gap): Pair| async move {
-        let mut judge = Judge::new(Brain::start(&Thinker::plan(JUDGE_MODEL), JUDGE).expect("started"));
+        let mut judge = Judge::new(Brain::start(&Thinker::plan(JUDGE_MODEL), JUDGE));
         tokio::time::sleep(STARTED).await;
         let (written, trail) = ([text.to_owned()], [early.0.to_owned()]);
         let question = |page, control| Question { risk: Risk::Send, times, owner, part: "", app: "WhatsApp", page, control, written: &written, trail: &trail };

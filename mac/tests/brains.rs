@@ -1,8 +1,8 @@
 //! Examines models the way the page "Beyin" does. cargo test --test brains -- --ignored --nocapture
 
-use freefall::brain::Thinker;
+use freefall::brain::{Brain, BrainError, Thinker};
 use freefall::brains::examine;
-use freefall::core::provider::{Choice, Provider, SONNET};
+use freefall::core::provider::{Choice, Provider, SONNET, Secret};
 
 #[tokio::test]
 #[ignore = "asks a real Claude"]
@@ -24,4 +24,14 @@ async fn another_model_is_examined() {
     let trial = examine(Choice { provider, model: model.into(), takes_effort: true }, None).await.expect("an examination");
     println!("{trial:?}");
     assert!(trial.of >= trial.right);
+}
+
+/// Costs nothing, because there is no such key.
+#[tokio::test]
+#[ignore = "asks the real Claude"]
+async fn a_wrong_key_is_refused_with_the_reason() {
+    let start = std::time::Instant::now();
+    let refused = Brain::check_key(&Secret::new("sk-ant-api03-nobody-has-this-key")).await;
+    println!("{:.1} s: {refused:?}", start.elapsed().as_secs_f64());
+    assert!(matches!(refused, Err(BrainError::Status { status: 401, .. })));
 }

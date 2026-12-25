@@ -5,7 +5,6 @@ use tokio::sync::mpsc;
 
 use super::shift::comes_next;
 use super::{APP, Guess, ServeError, Service, judge, now};
-use crate::brain::BrainError;
 use crate::companion::{Companion, FromApp, ToApp};
 use crate::consent::{Inquiry, TIME_TO_ANSWER, TO_SOMEBODY};
 use crate::core::action::{self, Action};
@@ -65,7 +64,7 @@ impl Service {
 
     fn let_go(&mut self, forgotten: Option<Forgotten>, guess: &mut Option<Guess>, app: Option<&Companion>) -> Result<(), ServeError> {
         if let Some(forgotten) = forgotten {
-            self.start_anew(guess.take().is_some())?;
+            self.start_anew(guess.take().is_some());
             self.keeper.owed = Some(self.keeper.owed.take().unwrap_or_default().and(forgotten));
         }
         self.show_memory(app);
@@ -74,14 +73,13 @@ impl Service {
 
     /// Whoever has heard of what is forgotten would still know it, so somebody else takes over: a fresh Claude that was
     /// told nothing yet, and a new judge. A habit that is still being made of it is not taken any more.
-    fn start_anew(&mut self, is_thinking: bool) -> Result<(), BrainError> {
+    fn start_anew(&mut self, is_thinking: bool) {
         if is_thinking || self.talk.last_used.is_some() {
-            self.talk.start_over()?;
+            self.talk.start_over();
         }
-        self.judge = judge(&self.talk.thinker)?;
+        self.judge = judge(&self.talk.thinker);
         self.lessons = mpsc::unbounded_channel();
         self.last_habit = None;
-        Ok(())
     }
 
     /// Lets go of something he wanted forgotten out loud. He hears the answer first: the app writes his request and the
