@@ -44,19 +44,22 @@ use tracing::trace;
 use crate::adapter::{ConnectionStatus, UdpDatagram};
 use crate::time::timeout;
 
+/// Tells whoever called `connect` the host port and where its data will arrive.
+type Connecting = oneshot::Sender<
+    Result<
+        (
+            u16,
+            mpsc::UnboundedReceiver<Result<Vec<u8>, std::io::Error>>,
+        ),
+        std::io::Error,
+    >,
+>;
+
 enum HandleMessage {
     /// Returns the host port
     ConnectToPort {
         target: u16,
-        res: oneshot::Sender<
-            Result<
-                (
-                    u16,
-                    mpsc::UnboundedReceiver<Result<Vec<u8>, std::io::Error>>,
-                ),
-                std::io::Error,
-            >,
-        >,
+        res: Connecting,
     },
     Close {
         host_port: u16,
@@ -85,6 +88,46 @@ enum HandleMessage {
         res: oneshot::Sender<Result<(), std::io::Error>>,
     },
     Die,
+}
+
+/// Hands over the connections that are open now, and forgets those that failed or that nobody waits for any more. A port
+/// that keeps silent must not hold up anybody else.
+async fn settle(
+    adapter: &mut crate::adapter::Adapter,
+    connecting: &mut HashMap<u16, Connecting>,
+    handles: &mut HashMap<u16, mpsc::UnboundedSender<Result<Vec<u8>, std::io::Error>>>,
+) {
+    let settled: Vec<(u16, Result<ConnectionStatus, std::io::Error>)> = connecting
+        .iter()
+        .map(|(&hp, res)| (hp, res.is_closed(), adapter.get_status(hp)))
+        .filter(|(_, is_given_up, status)| {
+            *is_given_up || !matches!(status, Ok(ConnectionStatus::WaitingForSyn))
+        })
+        .map(|(hp, _, status)| (hp, status))
+        .collect();
+    for (hp, status) in settled {
+        let Some(res) = connecting.remove(&hp) else {
+            continue;
+        };
+        match status {
+            Ok(ConnectionStatus::Connected) => {
+                let (ptx, prx) = mpsc::unbounded_channel();
+                if res.send(Ok((hp, prx))).is_ok() {
+                    handles.insert(hp, ptx);
+                } else {
+                    let _ = adapter.close(hp).await;
+                }
+            }
+            Ok(ConnectionStatus::Error(kind)) => {
+                adapter.abandon(hp);
+                let _ = res.send(Err(std::io::Error::new(kind, "failed to connect")));
+            }
+            Ok(ConnectionStatus::WaitingForSyn) => adapter.abandon(hp),
+            Err(e) => {
+                let _ = res.send(Err(e));
+            }
+        }
+    }
 }
 
 /// Push newly received bytes to each connection's channel, and close the ones
@@ -150,6 +193,7 @@ impl AdapterHandle {
         crate::spawn(async move {
             let mut handles: HashMap<u16, mpsc::UnboundedSender<Result<Vec<u8>, std::io::Error>>> =
                 HashMap::new();
+            let mut connecting: HashMap<u16, Connecting> = HashMap::new();
             let mut udp_handles: HashMap<u16, mpsc::UnboundedSender<UdpDatagram>> = HashMap::new();
 
             loop {
@@ -161,15 +205,14 @@ impl AdapterHandle {
                         match msg {
                             Some(m) => match m {
                                 HandleMessage::ConnectToPort { target, res } => {
-                                    let connect_response = match adapter.connect(target).await {
-                                        Ok(c) => {
-                                            let (ptx, prx) = mpsc::unbounded_channel();
-                                            handles.insert(c, ptx);
-                                            Ok((c, prx))
+                                    match adapter.begin_connect(target).await {
+                                        Ok(hp) => {
+                                            connecting.insert(hp, res);
                                         }
-                                        Err(e) => Err(e),
-                                    };
-                                    res.send(connect_response).ok();
+                                        Err(e) => {
+                                            res.send(Err(e)).ok();
+                                        }
+                                    }
                                 }
                                 HandleMessage::Close { host_port } => {
                                     handles.remove(&host_port);
@@ -254,6 +297,7 @@ impl AdapterHandle {
                     }
                 }
 
+                settle(&mut adapter, &mut connecting, &mut handles).await;
                 deliver(&mut adapter, &mut handles).await;
             }
         });
@@ -572,5 +616,108 @@ impl Drop for UdpSocketHandle {
         let _ = self.send_channel.send(HandleMessage::UnbindUdp {
             port: self.local_port,
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::adapter::Adapter;
+    use crate::packets::{IpParseError, Ipv6Packet, ProtocolNumber, TcpFlags, TcpPacket};
+    use std::net::Ipv6Addr;
+    use std::sync::{Arc, atomic::{AtomicU32, Ordering}};
+    use std::time::Duration;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    use tokio::time::Instant;
+
+    const HOST: Ipv6Addr = Ipv6Addr::new(0xfd00, 0, 0, 0, 0, 0, 0, 1);
+    const PEER: Ipv6Addr = Ipv6Addr::new(0xfd00, 0, 0, 0, 0, 0, 0, 2);
+    const ECHO: u16 = 80;
+    const SILENT: u16 = 81;
+    const CLOSED: u16 = 82;
+    /// Answers the third SYN.
+    const SLOW: u16 = 83;
+
+    /// A peer that echoes on some ports. Returns how many SYNs the silent port got, too.
+    fn peer() -> (AdapterHandle, Arc<AtomicU32>) {
+        let (ours, mut theirs) = tokio::io::duplex(1 << 20);
+        let silent = Arc::new(AtomicU32::new(0));
+        let count = silent.clone();
+        tokio::spawn(async move {
+            let (mut buf, mut slow) = (Vec::new(), 0);
+            loop {
+                while let IpParseError::Ok { packet, bytes_consumed } = Ipv6Packet::parse(&buf, &None) {
+                    buf.drain(..bytes_consumed);
+                    let tcp = TcpPacket::parse(&packet.payload).expect("tcp");
+                    let (port, end) = (tcp.destination_port, tcp.sequence_number.wrapping_add(tcp.payload.len() as u32));
+                    let ack = || TcpFlags { ack: true, ..Default::default() };
+                    let (seq, end, flags) = match (port, tcp.flags.syn) {
+                        (SILENT, true) => {
+                            count.fetch_add(1, Ordering::Relaxed);
+                            continue;
+                        }
+                        (CLOSED, true) => (0, end.wrapping_add(1), TcpFlags { rst: true, ..ack() }),
+                        (SLOW, true) if slow < 2 => {
+                            slow += 1;
+                            continue;
+                        }
+                        (_, true) => (5000, end.wrapping_add(1), TcpFlags { syn: true, ..ack() }),
+                        (_, false) if tcp.payload.is_empty() => continue,
+                        (_, false) => (tcp.acknowledgment_number, end, TcpFlags { psh: true, ..ack() }),
+                    };
+                    let answer = TcpPacket::create(PEER.into(), HOST.into(), port, tcp.source_port, seq, end, flags, 60000, &[], &tcp.payload);
+                    let answer = Ipv6Packet::create(PEER, HOST, ProtocolNumber::Tcp, 64, &answer);
+                    if theirs.write_all(&answer).await.is_err() {
+                        return;
+                    }
+                }
+                if theirs.read_buf(&mut buf).await.unwrap_or(0) == 0 {
+                    return;
+                }
+            }
+        });
+        (Adapter::new(Box::new(ours), HOST.into(), PEER.into()).to_async_handle(), silent)
+    }
+
+    async fn echo(stream: &mut StreamHandle) {
+        stream.write_all(b"hello").await.expect("written");
+        let mut answer = [0; 5];
+        stream.read_exact(&mut answer).await.expect("an answer");
+        assert_eq!(&answer, b"hello");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_silent_port_holds_up_nobody_else() {
+        let (mut handle, _) = peer();
+        let mut open = handle.connect(ECHO).await.expect("open");
+        let mut other = handle.clone();
+        let dial = tokio::spawn(async move { other.connect(SILENT).await.map(drop).map_err(|e| e.kind()) });
+        tokio::time::sleep(Duration::from_millis(20)).await;
+        let start = Instant::now();
+        echo(&mut open).await;
+        echo(&mut handle.connect(ECHO).await.expect("a second one")).await;
+        assert!(start.elapsed() < Duration::from_millis(50), "{:?}", start.elapsed());
+        assert_eq!(dial.await.expect("no panic"), Err(std::io::ErrorKind::TimedOut));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn nobody_dials_on_for_a_caller_that_gave_up() {
+        let (mut handle, silent) = peer();
+        assert!(timeout(Duration::from_millis(500), handle.connect(SILENT)).await.is_err());
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        let dialled = silent.load(Ordering::Relaxed);
+        tokio::time::sleep(Duration::from_secs(20)).await;
+        assert_eq!(silent.load(Ordering::Relaxed), dialled);
+        echo(&mut handle.connect(ECHO).await.expect("open")).await;
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_closed_port_refuses_at_once_and_a_lost_syn_is_repeated() {
+        let (mut handle, _) = peer();
+        let start = Instant::now();
+        assert_eq!(handle.connect(CLOSED).await.map(drop).map_err(|e| e.kind()), Err(std::io::ErrorKind::ConnectionReset));
+        assert!(start.elapsed() < Duration::from_millis(50));
+        echo(&mut handle.connect(SLOW).await.expect("the third try")).await;
+        assert!(start.elapsed() < Duration::from_secs(1), "{:?}", start.elapsed());
     }
 }

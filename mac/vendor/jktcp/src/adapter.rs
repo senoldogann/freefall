@@ -44,6 +44,9 @@ const MAX_RETRIES: u32 = 5;
 /// Initial retransmission timeout in milliseconds. Doubles on each retry.
 const INITIAL_RTO_MS: u64 = 200;
 
+/// How long a peer may leave a SYN unanswered.
+const SYN_PATIENCE: std::time::Duration = std::time::Duration::from_secs(10);
+
 const OUR_WSCALE: u8 = 8;
 
 /// Default cap on bytes in flight per connection, in bytes. Overridden via
@@ -93,6 +96,10 @@ struct ConnectionState {
     bytes_in_flight: usize,
     peer_window: u32,
     peer_wscale: Option<u8>,
+    /// When the first and the latest SYN were sent, and how many.
+    opened_at: Instant,
+    last_syn: Instant,
+    syns: u32,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
@@ -116,6 +123,9 @@ impl ConnectionState {
             bytes_in_flight: 0,
             peer_window: 0,
             peer_wscale: None,
+            opened_at: Instant::now(),
+            last_syn: Instant::now(),
+            syns: 1,
         }
     }
 }
@@ -234,45 +244,62 @@ impl Adapter {
     // Public API
     // -----------------------------------------------------------------------
 
-    pub(crate) async fn connect(&mut self, port: u16) -> Result<u16, std::io::Error> {
+    /// Sends the first SYN and returns at once. `check_syns` repeats it, and `get_status` tells what came of it.
+    pub(crate) async fn begin_connect(&mut self, port: u16) -> Result<u16, std::io::Error> {
         let host_port = loop {
             let p: u16 = rand::random();
-            if !self.states.contains_key(&p) {
+            if p != 0 && !self.states.contains_key(&p) {
                 break p;
             }
         };
-        let state = ConnectionState::new(host_port, port);
-        self.states.insert(host_port, state);
-
-        // Send initial SYN.
+        self.states.insert(host_port, ConnectionState::new(host_port, port));
         self.send_syn(host_port).await?;
+        Ok(host_port)
+    }
 
-        // Wait for SYN-ACK, retransmitting the SYN on timeout.
-        let start = Instant::now();
-        let mut last_syn = Instant::now();
+    /// Forgets a connection that was never established.
+    pub(crate) fn abandon(&mut self, host_port: u16) {
+        self.states.remove(&host_port);
+    }
+
+    /// Repeats SYNs that nobody answered, each time after twice as long, and gives up on a silent port. The other
+    /// connections go on meanwhile.
+    async fn check_syns(&mut self) -> Result<(), std::io::Error> {
+        let mut repeat = Vec::new();
+        for (hp, state) in &mut self.states {
+            if state.status != ConnectionStatus::WaitingForSyn {
+                continue;
+            }
+            if state.opened_at.elapsed() > SYN_PATIENCE {
+                state.status = ConnectionStatus::Error(ErrorKind::TimedOut);
+            } else if state.last_syn.elapsed()
+                >= std::time::Duration::from_millis(INITIAL_RTO_MS << (state.syns - 1).min(6))
+            {
+                state.last_syn = Instant::now();
+                state.syns += 1;
+                repeat.push(*hp);
+            }
+        }
+        for hp in repeat {
+            debug!("retransmitting SYN for port {hp}");
+            self.send_syn(hp).await?;
+        }
+        Ok(())
+    }
+
+    /// For the single-task use, which has nothing else to do meanwhile.
+    pub(crate) async fn connect(&mut self, port: u16) -> Result<u16, std::io::Error> {
+        let host_port = self.begin_connect(port).await?;
+
         loop {
             self.process_tcp_packet().await?;
-
-            if let Some(s) = self.states.get(&host_port) {
-                match s.status {
-                    ConnectionStatus::Connected => break,
-                    ConnectionStatus::Error(e) => {
-                        self.states.remove(&host_port);
-                        return Err(std::io::Error::new(e, "failed to connect"));
-                    }
-                    ConnectionStatus::WaitingForSyn => {
-                        if start.elapsed() > std::time::Duration::from_secs(10) {
-                            self.states.remove(&host_port);
-                            return Err(std::io::Error::new(ErrorKind::TimedOut, "SYN timed out"));
-                        }
-                        // Retransmit SYN every INITIAL_RTO_MS * 2^retry ms.
-                        if last_syn.elapsed() >= std::time::Duration::from_millis(INITIAL_RTO_MS) {
-                            debug!("retransmitting SYN for port {host_port}");
-                            self.send_syn(host_port).await?;
-                            last_syn = Instant::now();
-                        }
-                    }
+            match self.get_status(host_port)? {
+                ConnectionStatus::Connected => break,
+                ConnectionStatus::Error(e) => {
+                    self.abandon(host_port);
+                    return Err(std::io::Error::new(e, "failed to connect"));
                 }
+                ConnectionStatus::WaitingForSyn => self.check_syns().await?,
             }
         }
 
@@ -477,6 +504,7 @@ impl Adapter {
         // Check retransmissions first so a timed-out connection is marked before
         // we attempt to send new data on it.
         self.check_retransmissions().await?;
+        self.check_syns().await?;
 
         let host_ports: Vec<u16> = self.states.keys().cloned().collect();
         for hp in host_ports {
