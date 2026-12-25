@@ -46,6 +46,7 @@ targets:
         NSAlarmKitUsageDescription: "\"Yarın yediye alarm kur\" dediğinde alarmı hemen kurmak için."
         NSCalendarsFullAccessUsageDescription: Randevularını hemen eklemek ve sorduğunda okumak için. Takvimin telefonda kalır.
         NSRemindersFullAccessUsageDescription: Hatırlatmanı istediklerini hemen listene yazmak için.
+        NSFaceIDUsageDescription: Sormadan iş yapmama yalnızca sen izin verebil diye.
         NSLocationWhenInUseUsageDescription: Hava durumunu sorduğunda bulunduğun yerin havasını söylemek için.
     settings:
       base:

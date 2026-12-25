@@ -20,6 +20,7 @@ struct FreefallApp: App {
                     case "page:voice": NavigationStack { VoicePage(assistant: .shared) }
                     case "page:settings": SettingsView(assistant: .shared)
                     case "page:memory": NavigationStack { MemoryView(memory: Assistant.shared.memory, isMacThere: Assistant.shared.isMacThere) }
+                    case "page:trust": NavigationStack { TrustPage(assistant: .shared) }
                     default: EmptyView()
                     }
                 }

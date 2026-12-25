@@ -26,6 +26,8 @@ final class Assistant {
     private(set) var steps = 0
     private(set) var isMacThere = false
     private(set) var plans: [Plan] = []
+    /// What the owner has to know about the Claude on his Mac, such as that its sign-in ends.
+    private(set) var notices: [String] = []
     /// What the owner has to decide right now.
     fileprivate(set) var inquiry: Inquiry?
     /// A Mac that wants to take the place of the one this phone knows.
@@ -265,7 +267,10 @@ final class Assistant {
 
     private func macCame(_ isThere: Bool) {
         isMacThere = isThere
-        if isThere { link.send(.settings(WireSettings(trust.current(at: .now)))) }
+        if isThere {
+            link.send(.settings(WireSettings(trust.current(at: .now))))
+            if let address = PrivateNetwork.address { link.send(.place(address)) }
+        }
         guard let errand, phase == .working || phase == .asking else { return }
         waiting?.cancel()
         // told again if the connection broke; the Mac knows whether it has done it
@@ -296,6 +301,7 @@ final class Assistant {
             memory.show(message.rows ?? [])
             ear.names = message.names ?? []
             if let forgotten = message.forgotten { forget(forgotten) }
+        case .notices: notices = message.notices ?? []
         case .working:
             guard phase == .working else { return }
             steps += 1

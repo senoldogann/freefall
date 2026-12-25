@@ -54,7 +54,7 @@ async fn main() -> Outcome<()> {
     let arguments: Vec<String> = std::env::args().skip(1).collect();
     let (udid, steps) = arguments.split_first().ok_or("usage: lab <UDID> step...")?;
     let start = Instant::now();
-    let mut phone = Phone::connect(&mut freefall::way::Way::new(udid)).await?;
+    let mut phone = Phone::connect(&mut freefall::way::Way::new(udid, None)).await?;
     println!("connected in {:.0} ms", ms(start));
     let mut opened = Vec::new();
     for step in steps {

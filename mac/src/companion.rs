@@ -2,6 +2,7 @@
 //! reaches it through the encrypted tunnel iOS opens to a paired computer. Any other app on the phone could knock there
 //! or pretend to be Freefall, so both sides first prove that they know the same key.
 
+use std::net::Ipv4Addr;
 use std::time::Duration;
 
 use hmac::{Hmac, Mac};
@@ -43,6 +44,8 @@ pub enum FromApp {
     Unplan { id: u32 },
     /// The owner forgets, changes or locks something on the page "Hafıza".
     Memory { correction: Correction },
+    /// The phone's address in a private network, through which it can be reached from anywhere.
+    Place { address: Ipv4Addr },
     /// How the app itself is doing.
     Note { text: String },
     /// A network can go without a word, so an app that wakes up asks whether this Mac is still there.
@@ -79,6 +82,8 @@ pub enum ToApp {
         #[serde(skip_serializing_if = "Option::is_none")]
         forgotten: Option<Forgotten>,
     },
+    /// What the owner has to know about his Claude, whenever that changes.
+    Notices { notices: Vec<String> },
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]

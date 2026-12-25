@@ -21,12 +21,14 @@ enum ToMac: Encodable {
     case unplan(Int)
     /// What the owner does about something that is remembered.
     case memory(Correction)
+    /// This phone's address in a private network.
+    case place(String)
     /// Something for whoever looks after Freefall, never what the owner said.
     case note(String)
     case ping
 
     private enum Key: String, CodingKey {
-        case type, text, nonce, proof, id, settings, correction
+        case type, text, nonce, proof, id, settings, correction, address
         case isPaired = "is_paired"
         case isGiven = "is_given"
         case isDone = "is_done"
@@ -63,6 +65,9 @@ enum ToMac: Encodable {
         case let .memory(correction):
             try fields.encode("memory", forKey: .type)
             try fields.encode(correction, forKey: .correction)
+        case let .place(address):
+            try fields.encode("place", forKey: .type)
+            try fields.encode(address, forKey: .address)
         case .ping: try fields.encode("ping", forKey: .type)
         case let .task(errand):
             try fields.encode(errand.id.uuidString, forKey: .id)
@@ -87,7 +92,7 @@ struct Plan: Decodable, Identifiable, Equatable {
 }
 
 struct FromMac: Decodable {
-    enum Kind: String, Decodable { case hello, ready, pong, known, working, ask, order, done, answer, failed, report, plans, memory }
+    enum Kind: String, Decodable { case hello, ready, pong, known, working, ask, order, done, answer, failed, report, plans, memory, notices }
     let type: Kind
     let text: String?
     /// The errand this is about.
@@ -98,6 +103,7 @@ struct FromMac: Decodable {
     let request: String?
     let hasWorked: Bool?
     let plans: [Plan]?
+    let notices: [String]?
     let question: String?
     let place: String?
     let content: String?
@@ -117,7 +123,7 @@ struct FromMac: Decodable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case type, text, task, nonce, proof, request, plans, question, place, content, yes, id, order, rows, names, forgotten
+        case type, text, task, nonce, proof, request, plans, notices, question, place, content, yes, id, order, rows, names, forgotten
         case hasWorked = "has_worked"
     }
 }

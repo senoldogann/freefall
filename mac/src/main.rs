@@ -27,7 +27,7 @@ enum Command {
         #[arg(long, default_value = "claude-sonnet-5-6")]
         model: String,
     },
-    /// Starts Freefall with this Mac and lets it reach the phone over Wi-Fi
+    /// Starts Freefall with this Mac and lets it reach the phone without a cable
     Install {
         #[arg(long)]
         phone: String,
@@ -82,7 +82,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         Command::Install { phone, model } => return Ok(freefall::setup::install(&phone, &model).await?),
         Command::Unlock { phone } => {
             let passcode = store::passcode(&phone).ok_or("no passcode in the Keychain; see `freefall passcode`")?;
-            println!("{:?}", Phone::connect(&mut Way::new(&phone)).await?.unlock(&passcode).await?);
+            println!("{:?}", Phone::connect(&mut Way::new(&phone, store::anywhere(&phone)?)).await?.unlock(&passcode).await?);
             return Ok(());
         }
         Command::Rehearse { words } => return Ok(freefall::control::rehearse(&words).await?),
@@ -102,7 +102,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut brain = Brain::start(&model, prompt::SYSTEM)?;
     let mut judge = Brain::start(consent::JUDGE_MODEL, consent::JUDGE)?;
     let start = Instant::now();
-    let mut phone = Phone::connect(&mut Way::new(&phone)).await?;
+    let mut phone = Phone::connect(&mut Way::new(&phone, store::anywhere(&phone)?)).await?;
     let catalog = Catalog::new(phone.apps().await?);
     println!("ready in {} ms", start.elapsed().as_millis());
     let mut plans = Plans::load(&store::seal()?)?;

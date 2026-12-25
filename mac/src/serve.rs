@@ -10,10 +10,11 @@ use tokio::sync::{mpsc, oneshot, watch};
 use tracing::{info, warn};
 
 use crate::agent::{self, Agent, AgentError, Errand, Event, Outcome, Report, Task};
-use crate::brain::{Brain, BrainError};
+use crate::brain::{self, Brain, BrainError};
 use crate::companion::{self, Companion, FromApp, Missing, PlanLine, ToApp};
 use crate::consent::{self, Consent};
 use crate::control;
+use crate::core::account::{self, SignIn};
 use crate::core::catalog::Catalog;
 use crate::core::fact;
 use crate::core::guard::Limits;
@@ -24,11 +25,13 @@ use crate::core::screen::Screen;
 use crate::core::words::fold;
 use crate::keeper::Keeper;
 use crate::phone::{self, Phone, PhoneError, Unlocking};
+use crate::remote;
 use crate::store::{self, Choices, Habits, Plans, StoreError};
 use crate::teacher;
-use crate::way::Way;
+use crate::way::{Kind, Way};
 
 const TICK: Duration = Duration::from_secs(1);
+const BETWEEN_LOOKS_AT_SIGN_IN: Duration = Duration::from_secs(6 * 60 * 60);
 /// How often to look for an app that was just opened.
 const GLANCE: Duration = Duration::from_millis(250);
 /// Shorter than the pause after which the app takes a sentence for finished.
@@ -60,7 +63,7 @@ pub async fn serve(udid: &str, model: &str) -> Result<(), ServeError> {
     let seal = store::seal()?;
     let mut service = Service {
         udid: udid.to_owned(),
-        way: Way::new(udid),
+        way: Way::new(udid, store::anywhere(udid)?),
         key: store::shared_key()?,
         talk: Conversation::new(model)?,
         judge: judge()?,
@@ -74,13 +77,15 @@ pub async fn serve(udid: &str, model: &str) -> Result<(), ServeError> {
         choices: Choices::load()?,
         lessons: mpsc::unbounded_channel(),
         last_habit: None,
+        sign_in: None,
+        sign_ins: watch_sign_in(),
     };
     let mut was_missing = false;
     loop {
         match Phone::connect(&mut service.way).await {
             Ok(phone) => {
                 was_missing = false;
-                info!(way = if phone.is_on_cable() { "cable" } else { "network" }, "phone connected");
+                info!(way = ?phone.way(), "phone connected");
                 match service.attend(phone).await {
                     Err(ServeError::Phone(error)) => info!(%error, "phone lost"),
                     Err(error) => return Err(error),
@@ -95,6 +100,25 @@ pub async fn serve(udid: &str, model: &str) -> Result<(), ServeError> {
         }
         tokio::time::sleep(BETWEEN_SEARCHES).await;
     }
+}
+
+/// Looks at the sign-in now and then. It ends after some weeks, and then nothing works any more.
+fn watch_sign_in() -> mpsc::UnboundedReceiver<SignIn> {
+    let (tell, sign_ins) = mpsc::unbounded_channel();
+    tokio::spawn(async move {
+        loop {
+            match brain::sign_in().await {
+                Ok(sign_in) => {
+                    if tell.send(sign_in).is_err() {
+                        return;
+                    }
+                }
+                Err(error) => warn!(%error, "cannot tell how claude is signed in"),
+            }
+            tokio::time::sleep(BETWEEN_LOOKS_AT_SIGN_IN).await;
+        }
+    });
+    sign_ins
 }
 
 fn judge() -> Result<Brain, BrainError> {
@@ -159,6 +183,9 @@ struct Service {
     lessons: (mpsc::UnboundedSender<Lesson>, mpsc::UnboundedReceiver<Lesson>),
     /// The habit that was used or learned last, in case it was the wrong one.
     last_habit: Option<(String, Instant)>,
+    /// Nil until Claude Code has told.
+    sign_in: Option<SignIn>,
+    sign_ins: mpsc::UnboundedReceiver<SignIn>,
 }
 
 /// A pattern and its lines.
@@ -282,6 +309,11 @@ impl Service {
                     self.show_memory(app.as_ref(), None);
                     continue;
                 }
+                Some(sign_in) = self.sign_ins.recv() => {
+                    self.sign_in = Some(sign_in);
+                    self.show_notices(app.as_ref());
+                    continue;
+                }
                 Some(words) = self.rehearsals.recv() => {
                     phone.open(APP, Some(&companion::rehearsal_link(&self.key, &words))).await?;
                     continue;
@@ -298,6 +330,17 @@ impl Service {
                 Some(Some(FromApp::Settings { settings })) => {
                     info!(mode = ?settings.mode, "settings");
                     self.choices.change(settings)?;
+                }
+                Some(Some(FromApp::Place { address })) => {
+                    if store::anywhere(&self.udid)?.is_none_or(|known| known.address != address) && remote::is_private(address) {
+                        info!("the phone can be reached from anywhere");
+                        store::keep_place(address)?;
+                        self.way = Way::new(&self.udid, store::anywhere(&self.udid)?);
+                        // the way home would end at the door
+                        if phone.way() == Kind::Network {
+                            return Ok(());
+                        }
+                    }
                 }
                 Some(Some(FromApp::Unplan { id })) => {
                     self.plans.remove(id)?;
@@ -345,6 +388,7 @@ impl Service {
                     self.last = Some(Begun { id, result });
                     self.show_plans(app.as_ref());
                     self.show_memory(app.as_ref(), None);
+                    self.show_notices(app.as_ref());
                 }
                 None => {
                     if !phone.is_there() {
@@ -434,6 +478,7 @@ impl Service {
                 self.is_paired = true;
                 self.show_plans(Some(&app));
                 self.show_memory(Some(&app), None);
+                self.show_notices(Some(&app));
                 return Ok(Some(app));
             }
             Err(Missing::Absent) => {}
@@ -453,6 +498,16 @@ impl Service {
         if let Some(app) = app {
             app.send(ToApp::Plans { plans: self.plans.all().iter().map(line).collect() });
         }
+    }
+
+    fn show_notices(&self, app: Option<&Companion>) {
+        if let Some(app) = app {
+            app.send(ToApp::Notices { notices: self.notices() });
+        }
+    }
+
+    fn notices(&self) -> Vec<String> {
+        self.sign_in.as_ref().map(|sign_in| account::notices(sign_in, &self.talk.current.allowance, &Zoned::now())).unwrap_or_default()
     }
 
     async fn keep_appointment(&mut self, plan: &Plan, phone: &mut Phone, catalog: &Catalog, app: &mut Option<Companion>) -> Result<(), ServeError> {
@@ -637,9 +692,14 @@ impl Service {
             Ok(Outcome::Stopped) => ToApp::Failed { text: "Durdurdum.".into() },
             Err(AgentError::Brain(error)) => {
                 warn!(%error, "claude failed");
+                let text = match (&error, self.notices().into_iter().next()) {
+                    (BrainError::Costs(_), _) => "Mac'teki Claude artık aboneliğinle çalışmıyor, para harcamamak için durdum. Terminal'de claude auth login yaz.".into(),
+                    (_, Some(notice)) => notice,
+                    (_, None) => "Claude'a ulaşamadım. Mac'in internete bağlı mı?".into(),
+                };
                 self.talk.start_over()?;
                 self.judge = judge()?;
-                ToApp::Failed { text: "Claude'a ulaşamadım. Mac'te oturum açık mı?".into() }
+                ToApp::Failed { text }
             }
             Err(error) => {
                 warn!(%error, "task broke off");

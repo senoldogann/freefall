@@ -13,6 +13,7 @@ pub mod keeper;
 pub mod log;
 pub mod memory;
 pub mod phone;
+pub mod remote;
 pub mod seal;
 pub mod serve;
 pub mod setup;

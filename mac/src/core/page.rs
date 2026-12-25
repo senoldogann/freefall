@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 use super::catalog::Catalog;
 use super::fact::{self, Fact, Memory, Source};
 use super::habit::Habit;
+use super::schedule::TURKISH_MONTHS;
 use super::usage::{self, Diary};
 use super::words::fold;
 
@@ -87,36 +88,25 @@ impl Thing {
     }
 }
 
-/// The months with "in" and "until", whose endings follow the sound of the name.
-const MONTHS: [(&str, &str, &str); 12] = [
-    ("Ocak", "'ta", "'a"),
-    ("Şubat", "'ta", "'a"),
-    ("Mart", "'ta", "'a"),
-    ("Nisan", "'da", "'a"),
-    ("Mayıs", "'ta", "'a"),
-    ("Haziran", "'da", "'a"),
-    ("Temmuz", "'da", "'a"),
-    ("Ağustos", "'ta", "'a"),
-    ("Eylül", "'de", "'e"),
-    ("Ekim", "'de", "'e"),
-    ("Kasım", "'da", "'a"),
-    ("Aralık", "'ta", "'a"),
-];
+/// "In" and "until" for each month, which follow the sound of its name: "Aralık'ta", "Aralık'a".
+const ENDINGS: [(&str, &str); 12] =
+    [("ta", "a"), ("ta", "a"), ("ta", "a"), ("da", "a"), ("ta", "a"), ("da", "a"), ("da", "a"), ("ta", "a"), ("de", "e"), ("de", "e"), ("da", "a"), ("ta", "a")];
 
 fn month(day: Date) -> (&'static str, &'static str, &'static str) {
-    MONTHS[usize::try_from(day.month() - 1).unwrap_or_default()]
+    let at = usize::try_from(day.month() - 1).unwrap_or_default();
+    (TURKISH_MONTHS[at], ENDINGS[at].0, ENDINGS[at].1)
 }
 
 /// "25 Aralık'ta", and in another year "25 Aralık 2025 günü"
 fn on(day: Date, today: Date) -> String {
     let (name, at, _) = month(day);
-    if day.year() == today.year() { format!("{} {name}{at}", day.day()) } else { format!("{} {name} {} günü", day.day(), day.year()) }
+    if day.year() == today.year() { format!("{} {name}'{at}", day.day()) } else { format!("{} {name} {} günü", day.day(), day.year()) }
 }
 
 /// "27 Aralık'a kadar"
 fn until(day: Date) -> String {
     let (name, _, to) = month(day);
-    format!("{} {name}{to} kadar", day.day())
+    format!("{} {name}'{to} kadar", day.day())
 }
 
 fn reason(fact: &Fact, today: Date) -> String {
