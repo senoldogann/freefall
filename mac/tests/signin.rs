@@ -10,7 +10,7 @@ use std::time::Duration;
 
 use freefall::agent::{Agent, Event, Outcome, Task};
 use freefall::brain::BrainError;
-use freefall::consent::{Consent, Inquiry};
+use freefall::consent::{Consent, Inquiry, Judge};
 use freefall::core::guard::{Limits, Mode};
 use freefall::core::job::Job;
 use freefall::jobs::Book;
@@ -60,7 +60,7 @@ struct Case {
 async fn run(case: Case, world: &World) -> (Outcome, Vec<Inquiry>) {
     let (fate, catalog, mut shelf) = (Fate::new(&[]), phone::catalog(), Shelf::default());
     let mut plans = Plans::load_from(&std::env::temp_dir().join("freefall-tests-without-plans"), &Seal::new(&[7; 32])).expect("no plans");
-    let (mut brain, mut judge) = (Script(case.lines.iter().copied().collect()), Script(case.opinions.iter().copied().collect()));
+    let (mut brain, mut judge) = (Script(case.lines.iter().copied().collect()), Judge::new(Script(case.opinions.iter().copied().collect())));
     let (ask, mut questions) = mpsc::unbounded_channel::<(Inquiry, oneshot::Sender<bool>)>();
     let (_stop, stopped) = watch::channel(false);
     let task = Task {
