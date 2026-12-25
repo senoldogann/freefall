@@ -54,6 +54,8 @@ impl Allowance {
 
 /// The owner is reminded this long before the sign-in ends.
 const DAYS_AHEAD: i64 = 7;
+/// From here on he is told what to do as well.
+const DAYS_TO_ACT: i64 = 3;
 const NEARLY_USED_UP: f64 = 0.9;
 const RENEW: &str = "Mac'te Terminal'i açıp claude auth login yaz.";
 
@@ -63,7 +65,9 @@ pub fn notices(sign_in: &SignIn, allowance: &Allowance, now: &Zoned) -> Vec<Stri
     if !sign_in.logged_in {
         notices.push(format!("Mac'indeki Claude oturumu kapalı. {RENEW}"));
     } else if let Some(end) = sign_in.login_expires_at.filter(|end| *end <= now.timestamp() + (24 * DAYS_AHEAD).hours()) {
-        notices.push(format!("Mac'indeki Claude oturumunun son günü {}. Yenilemek için {RENEW}", day(end, now)));
+        // it stands on the first page every day, so it is short until there is something to be done
+        let is_soon = end <= now.timestamp() + (24 * DAYS_TO_ACT).hours();
+        notices.push(if is_soon { format!("Mac'indeki Claude oturumunun son günü {}. Yenilemek için {RENEW}", day(end, now)) } else { format!("Claude oturumunun son günü: {}", day(end, now)) });
     }
     if allowance.is_used_up() && allowance.resets_at > now.timestamp().as_second() {
         notices.push(format!("Claude hakkın doldu. Yenilenme: {}.", moment(allowance.resets_at, now)));
@@ -111,7 +115,8 @@ mod tests {
     #[test]
     fn a_sign_in_that_ends_soon_is_told_in_time() {
         let told = |end: &str| notices(&sign_in(end), &Allowance::default(), &now());
-        assert_eq!(told("2026-12-31T23:30:00.185Z"), ["Mac'indeki Claude oturumunun son günü 1 Ocak. Yenilemek için Mac'te Terminal'i açıp claude auth login yaz."]);
+        assert_eq!(told("2026-12-31T23:30:00.185Z"), ["Claude oturumunun son günü: 1 Ocak"]);
+        assert_eq!(told("2026-12-27T23:30:00.185Z"), ["Mac'indeki Claude oturumunun son günü 28 Aralık. Yenilemek için Mac'te Terminal'i açıp claude auth login yaz."]);
         assert!(told("2027-01-03T05:24:22.185Z").is_empty());
         assert_eq!(notices(&SignIn::default(), &Allowance::default(), &now()).len(), 1);
     }
