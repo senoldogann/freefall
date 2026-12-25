@@ -62,13 +62,13 @@ final class Ear {
             try await microphone.open { _ in }
             try rehearse(rehearsal.speech, into: sound, end: rehearsal.end)
         } else {
-            try await microphone.open {
+            try await openMicrophone {
                 sound.yield($0)
                 Timing.mark("first sound")
             }
         }
         #else
-        try await microphone.open { sound.yield($0) }
+        try await openMicrophone { sound.yield($0) }
         #endif
         let transcriber: DictationTranscriber
         let (stream, input) = AsyncStream<AnalyzerInput>.makeStream()
@@ -123,6 +123,21 @@ final class Ear {
             continuation.onTermination = { _ in reading.cancel() }
         }
     }
+
+    /// Behind other apps iOS refuses now and then although the island is there (2026-12-25, 18 s after the last answer). Asked once
+    /// more it may agree; otherwise the app has to come to the front for it, which takes a second and a half and is seen.
+    private func openMicrophone(_ take: @escaping @Sendable (AVReadOnlyAudioPCMBuffer) -> Void) async throws(Failure) {
+        do {
+            try await microphone.open(take)
+        } catch {
+            guard case .closed = error, UIApplication.shared.applicationState == .background else { throw error }
+            try? await Task.sleep(for: Self.beforeSecondTry)
+            try await microphone.open(take)
+            Timing.mark("microphone at the second try")
+        }
+    }
+
+    private static let beforeSecondTry = Duration.milliseconds(150)
 
     #if DEBUG
     /// Plays speech into the recognizer as fast as somebody would say it, and silence after it.

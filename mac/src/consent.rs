@@ -139,6 +139,47 @@ pub fn decide(rule: Rule, opinion: Opinion) -> Step {
     }
 }
 
+/// Whoever gives the second opinion, and what he was asked last about a step that had not come yet. He keeps one conversation
+/// over many tasks, so a question that came to nothing stays in it, and he must not take its step for one that was taken.
+pub struct Judge<M> {
+    pub mind: M,
+    /// With whether it reached him.
+    early: Option<(String, Result<(), BrainError>)>,
+}
+
+/// Stands over the question after one that came to nothing.
+const NOT_TAKEN: &str = "The step you were asked about just before was not taken. Nothing came of it, and this question takes its place.";
+
+impl<M: Mind> Judge<M> {
+    pub fn new(mind: M) -> Self {
+        Self { mind, early: None }
+    }
+
+    /// Asks about a step that is about to come, without waiting for the answer. If he cannot be asked, `opinion` says so.
+    pub async fn ask_early(&mut self, question: &Question<'_>) {
+        let text = for_judge(question);
+        let sent = self.ask(&text).await;
+        self.early = Some((text, sent));
+    }
+
+    /// What he was asked early counts only if it was the same to the letter.
+    pub async fn opinion(&mut self, question: &Question<'_>) -> Result<Opinion, BrainError> {
+        let text = for_judge(question);
+        match self.early.take_if(|(early, _)| *early == text) {
+            Some((_, sent)) => sent?,
+            None => self.ask(&text).await?,
+        }
+        Ok(read(&self.mind.next_line().await?.unwrap_or_default()))
+    }
+
+    async fn ask(&mut self, text: &str) -> Result<(), BrainError> {
+        match self.early.take() {
+            Some(_) => self.mind.ask(&format!("{NOT_TAKEN}\n{text}"), None).await,
+            None => self.mind.ask(text, None).await,
+        }
+    }
+}
+
 /// Puts a question to the owner on the phone and brings back the answer.
 pub type AskOwner = mpsc::UnboundedSender<(Inquiry, oneshot::Sender<bool>)>;
 
@@ -146,15 +187,19 @@ pub struct Consent<'a, M> {
     pub mode: Mode,
     /// `None` if somebody else than Claude thinks: only Claude has shown in our cases that it can judge. Then the owner
     /// decides whatever the judge would.
-    pub judge: Option<&'a mut M>,
+    pub judge: Option<&'a mut Judge<M>>,
     /// `None` when nobody is there to ask, for example at planned work.
     pub owner: Option<AskOwner>,
 }
 
 impl<M: Mind> Consent<'_, M> {
-    pub async fn opinion(judge: &mut M, question: &Question<'_>) -> Result<Opinion, BrainError> {
-        judge.ask(&for_judge(question), None).await?;
-        Ok(read(&judge.next_line().await?.unwrap_or_default()))
+    /// Has the judge think about a step that is about to come. Nothing is decided by that: `find` is asked when it is there.
+    pub async fn ask_early(&mut self, question: &Question<'_>) {
+        if guard::rule(self.mode, question.risk) != Rule::Free
+            && let Some(judge) = self.judge.as_deref_mut()
+        {
+            judge.ask_early(question).await;
+        }
     }
 
     /// The owner has been asked where he has to be, unless he has answered this very question before. `AskOwner`: he did not
@@ -166,7 +211,7 @@ impl<M: Mind> Consent<'_, M> {
         }
         let (step, is_harmless) = match self.judge.as_deref_mut() {
             Some(judge) => {
-                let opinion = Self::opinion(judge, question).await?;
+                let opinion = judge.opinion(question).await?;
                 (decide(rule, opinion), opinion == Opinion::Harmless)
             }
             None if rule == Rule::HandOver => (Step::ByHand, false),

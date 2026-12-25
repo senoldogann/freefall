@@ -18,7 +18,7 @@ use crate::awake;
 use crate::brain::{self, Brain, BrainError, Thinker};
 use crate::brains::{self, Brains};
 use crate::companion::{self, Companion, FromApp, Missing, PlanLine, ToApp};
-use crate::consent::{self, Consent};
+use crate::consent::{self, Consent, Judge};
 use crate::control;
 use crate::core::account::{self, SignIn};
 use crate::core::action::{self, Action};
@@ -182,8 +182,8 @@ async fn look_at_sign_in(tell: &mpsc::UnboundedSender<SignIn>) -> bool {
 }
 
 /// Nobody but Claude judges.
-fn judge(thinker: &Thinker) -> Option<Brain> {
-    thinker.is_claude().then(|| Brain::start(&thinker.with_claude(consent::JUDGE_MODEL), consent::JUDGE))
+fn judge(thinker: &Thinker) -> Option<Judge<Brain>> {
+    thinker.is_claude().then(|| Judge::new(Brain::start(&thinker.with_claude(consent::JUDGE_MODEL), consent::JUDGE)))
 }
 
 fn now() -> DateTime {
@@ -239,7 +239,7 @@ struct Service {
     key: Vec<u8>,
     talk: Conversation,
     /// The second opinion on steps that cannot be undone.
-    judge: Option<Brain>,
+    judge: Option<Judge<Brain>>,
     /// Whom the owner lets think.
     brains: Brains,
     plans: Plans,
@@ -831,7 +831,7 @@ impl Service {
         if wish.is_new_talk && self.talk.last_used.is_some() {
             self.talk.start_over();
         }
-        if self.judge.as_mut().is_some_and(|judge| !judge.is_there()) {
+        if self.judge.as_mut().is_some_and(|judge| !judge.mind.is_there()) {
             self.judge = judge(&self.talk.thinker);
         }
         let guess = match guess {

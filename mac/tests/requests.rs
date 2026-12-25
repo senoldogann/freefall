@@ -305,14 +305,14 @@ async fn a_known_message_needs_the_same_consent_every_time() {
     assert_eq!(carry_out(&thought, said, Vec::new(), &mut team).await.thoughts, 1);
     let world = World::new();
     assert_eq!(carry_out(&world, said, known(), &mut team).await.thoughts, 0);
-    assert_eq!((world.facts(), team.judge.asked.len()), (thought.facts(), 2));
-    assert_eq!(team.judge.asked[0], team.judge.asked[1]);
+    assert_eq!((world.facts(), team.judge.mind.asked.len()), (thought.facts(), 2));
+    assert_eq!(team.judge.mind.asked[0], team.judge.mind.asked[1]);
     carry_out(&world, said, known(), &mut team).await;
-    assert_eq!((world.count("mesaj: Ali: toplantı uzadı yoldayım"), team.judge.asked.len()), (2, 3));
+    assert_eq!((world.count("mesaj: Ali: toplantı uzadı yoldayım"), team.judge.mind.asked.len()), (2, 3));
 
     let (mut team, world) = (Team::new(&["fail \"olmadı\""], &["unasked"]), World::new());
     carry_out(&world, said, known(), &mut team).await;
-    assert_eq!((world.facts(), team.judge.asked.len()), (Vec::new(), 1));
+    assert_eq!((world.facts(), team.judge.mind.asked.len()), (Vec::new(), 1));
 }
 
 /// Ways like these are learned when a press worked but the phone did not say so, and then it is not among the lines that did.
