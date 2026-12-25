@@ -405,7 +405,7 @@ final class Assistant {
         // late news of something that was stopped
         if let task = message.task, task != errand?.id.uuidString, task != job?.id { return }
         switch message.type {
-        case .hello, .ready, .pong: break
+        case .hello, .ready, .pong, .bell: break
         case .known:
             if phase == .listening, text == heard { isClear = true }
         case .plans: plans = message.plans ?? []

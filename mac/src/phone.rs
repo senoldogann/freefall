@@ -24,7 +24,7 @@ use crate::clipboard::{self, Clipboard, Contents};
 use crate::core::catalog::App;
 use crate::core::conceal::{self, Secrets};
 use crate::front::{self, Front};
-use crate::remote::Control;
+use crate::remote::{Control, Lines};
 use crate::way::{Kind, Pulse, Route, Way, WayError};
 
 pub type Stream = Box<dyn ReadWrite>;
@@ -224,7 +224,7 @@ impl Drop for News {
 pub struct Phone {
     kind: Kind,
     pulse: Option<Pulse>,
-    _control: Option<Control>,
+    held: Option<(Control, Lines)>,
     tunnel: AdapterHandle,
     services: RsdHandshake,
     eyes: Session,
@@ -249,7 +249,26 @@ pub struct Phone {
 
 impl Phone {
     pub async fn connect(way: &mut Way) -> Result<Self, PhoneError> {
-        let Route { mut tunnel, mut services, kind, pulse, control } = way.open().await?;
+        let route = way.open().await?;
+        Self::over(route, way).await
+    }
+
+    /// Lets go of everything but the way itself. A phone nobody is connected to sleeps deeply; each open service would knock at
+    /// this Mac every second and keep it awake (2026-12-25: 420 mW with its screen off instead of 235).
+    pub fn leave_alone(self) -> Route {
+        let Self { tunnel, services, kind, pulse, held, .. } = self;
+        Route { tunnel, services, kind, pulse, held }
+    }
+
+    /// Whether the way stays open when nothing goes over it. At home iOS closes it to a Mac that does not answer its heartbeat,
+    /// and over a cable the phone is being charged.
+    pub fn can_rest(&self) -> bool {
+        self.held.is_some()
+    }
+
+    /// Goes to work over a way that is open.
+    pub async fn over(route: Route, way: &mut Way) -> Result<Self, PhoneError> {
+        let Route { mut tunnel, mut services, kind, pulse, held } = route;
         // A connection that broke could not say goodbye, and iOS goes on building trees for whoever has not. Nobody hears of
         // them, but every question waits behind them. Without this everything works, only not as fast.
         if way.may_renew_reader()
@@ -265,7 +284,7 @@ impl Phone {
         let fingers = UniversalHidServiceClient::connect_rsd(&mut tunnel, &mut services).await.map_err(from("touch service"))?;
         let apps = open_service(&mut tunnel, &services, APPS_SERVICE).await?;
         let tools = Some(tokio::spawn(open_tools(tunnel.clone(), services.clone())));
-        Ok(Self { kind, pulse, _control: control, tunnel, services, eyes, companion, calm: None, guard, fingers, apps, tools, keyboard: None, lock: None, secrets: Mutex::default() })
+        Ok(Self { kind, pulse, held, tunnel, services, eyes, companion, calm: None, guard, fingers, apps, tools, keyboard: None, lock: None, secrets: Mutex::default() })
     }
 
     pub fn way(&self) -> Kind {

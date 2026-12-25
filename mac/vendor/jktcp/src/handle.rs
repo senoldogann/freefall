@@ -309,6 +309,11 @@ impl AdapterHandle {
         }
     }
 
+    /// Whether the tunnel has ended, so that nothing can be reached through it any more.
+    pub fn is_closed(&self) -> bool {
+        self.sender.is_closed()
+    }
+
     /// The local (host) IP of the tunnel — use this as the RTP `receiverIP`.
     pub fn host_ip(&self) -> IpAddr {
         self.host_ip

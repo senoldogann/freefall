@@ -16,7 +16,7 @@ use idevice::remote_pairing::{RemotePairingClient, RemotePairingLockdownService,
 use idevice::rsd::RsdHandshake;
 use idevice::tcp::adapter::Adapter;
 use idevice::{IdeviceError, IdeviceService};
-use socket2::{SockRef, TcpKeepalive};
+use socket2::{SockRef, Socket, TcpKeepalive};
 use tokio::net::{TcpStream, UdpSocket};
 use tokio::time::{Interval, MissedTickBehavior};
 
@@ -36,6 +36,8 @@ const TIME_TO_ENTER: Duration = Duration::from_secs(6);
 /// How long the phone may be without a network, in a tunnel or a lift, before the way counts as lost.
 const PATIENCE: Duration = Duration::from_secs(600);
 const BETWEEN_KNOCKS: Duration = Duration::from_secs(10);
+/// The same while the phone rests. A knock wakes its radio, and Tailscale stays awake for most of a minute after it.
+const BETWEEN_KNOCKS_AT_REST: Duration = Duration::from_secs(900);
 
 /// Introduces this Mac over a way the phone trusts already, once. The phone shows nothing and asks nothing.
 pub async fn introduce(door: &dyn IdeviceProvider) -> Result<Vec<u8>, IdeviceError> {
@@ -70,10 +72,29 @@ async fn is_reachable(address: Ipv4Addr) -> bool {
 async fn dial(address: SocketAddr) -> Result<TcpStream, IdeviceError> {
     let stream = tokio::time::timeout(TIME_TO_REACH, TcpStream::connect(address)).await.map_err(|_| IdeviceError::Timeout)??;
     stream.set_nodelay(true)?;
-    // a phone that has forgotten the tunnel says so at the next knock; one without a network says nothing for a while
-    let knocks = (PATIENCE.as_secs() / BETWEEN_KNOCKS.as_secs()) as u32;
-    SockRef::from(&stream).set_tcp_keepalive(&TcpKeepalive::new().with_time(BETWEEN_KNOCKS).with_interval(BETWEEN_KNOCKS).with_retries(knocks))?;
+    knock(&SockRef::from(&stream), BETWEEN_KNOCKS)?;
     Ok(stream)
+}
+
+/// A phone that has forgotten the tunnel says so at the next knock; one without a network says nothing for a while.
+fn knock(line: &Socket, every: Duration) -> std::io::Result<()> {
+    let knocks = (PATIENCE.as_secs() / BETWEEN_KNOCKS.as_secs()) as u32;
+    line.set_tcp_keepalive(&TcpKeepalive::new().with_time(every).with_interval(BETWEEN_KNOCKS).with_retries(knocks))
+}
+
+/// The connections a tunnel consists of, to tell the system how often to knock at the other end. It closes them only when this
+/// is gone, too.
+pub struct Lines([Socket; 2]);
+
+impl Lines {
+    /// Nothing goes over them any more by itself.
+    pub fn fall_silent(&self) -> std::io::Result<()> {
+        self.0.iter().try_for_each(|line| knock(line, BETWEEN_KNOCKS_AT_REST))
+    }
+
+    pub fn wake(&self) -> std::io::Result<()> {
+        self.0.iter().try_for_each(|line| knock(line, BETWEEN_KNOCKS))
+    }
 }
 
 /// What comes of calling at the phone's door.
@@ -85,6 +106,8 @@ pub enum Answer<S> {
     Silent,
     /// This Mac cannot get there, or not now.
     NoWay(IdeviceError),
+    /// Nobody called, because it was in vain a short while ago.
+    Spared,
 }
 
 pub async fn call(address: Ipv4Addr) -> Answer<TcpStream> {
@@ -140,11 +163,14 @@ pub async fn enter(door: TcpStream, address: Ipv4Addr, record: &[u8]) -> Result<
 
 async fn shake_hands(door: TcpStream, address: IpAddr, record: &[u8]) -> Result<Route, IdeviceError> {
     let mut record = RpPairingFile::from_bytes(record)?;
+    let first = SockRef::from(&door).try_clone()?;
     let mut control: Control = RemotePairingClient::new(RpPairingSocket::new(door), NAME);
     control.attempt_pair_verify().await?;
     control.validate_pairing(&mut record).await?;
     let port = control.create_tcp_listener().await?;
-    let pipe = connect_tls_psk_tunnel_native(dial(SocketAddr::new(address, port)).await?, control.encryption_key()).await?;
+    let pipe = dial(SocketAddr::new(address, port)).await?;
+    let lines = Lines([first, SockRef::from(&pipe).try_clone()?]);
+    let pipe = connect_tls_psk_tunnel_native(pipe, control.encryption_key()).await?;
     let place = |text: &str| text.parse::<IpAddr>().map_err(|error| IdeviceError::UnexpectedResponse(format!("address in the tunnel: {error}")));
     let (ours, theirs) = (place(&pipe.info.client_address)?, place(&pipe.info.server_address)?);
     let (mtu, directory) = (usize::from(pipe.info.mtu), pipe.info.server_rsd_port);
@@ -153,7 +179,7 @@ async fn shake_hands(door: TcpStream, address: IpAddr, record: &[u8]) -> Result<
     let mut tunnel = adapter.to_async_handle();
     let services = RsdHandshake::new(tunnel.connect(directory).await?).await?;
     // there is no heartbeat here: iOS hangs up on it at once. The knocks of `dial` tell when the tunnel has gone.
-    Ok(Route { tunnel, services, kind: Kind::Anywhere, pulse: None, control: Some(control) })
+    Ok(Route { tunnel, services, kind: Kind::Anywhere, pulse: None, held: Some((control, lines)) })
 }
 
 #[cfg(test)]
