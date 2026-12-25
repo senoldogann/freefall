@@ -953,7 +953,27 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
         Ok(())
     }
 
+    /// Now and then a field does not take the text, in Notes four times in a row (2026-12-25): the cursor was not there any
+    /// more, or it is another field by now. A finger puts it back.
     async fn put(&mut self, item: &Item, text: &str) -> Result<(), Stop> {
+        if self.put_once(item, text).await? {
+            return Ok(());
+        }
+        self.phone.let_go();
+        self.now = self.glance().await?;
+        let is_there = |item: &Item| item.role.takes_text() && fold(&item.text()).contains(fold(text).trim_end());
+        if self.now.items.iter().any(is_there) {
+            return Ok(());
+        }
+        let Some(field) = screen::relocate(item, &self.now).cloned() else { return refuse("the field is gone") };
+        self.phone.touch(self.spot(&field), Duration::ZERO).await?;
+        self.stir(QUIET).await?;
+        let field = self.now.items.iter().find(|item| item.is_focused && item.role.takes_text()).cloned().unwrap_or(field);
+        if self.put_once(&field, text).await? { Ok(()) } else { refuse("the text did not arrive in the field") }
+    }
+
+    /// Returns whether the text arrived.
+    async fn put_once(&mut self, item: &Item, text: &str) -> Result<bool, Stop> {
         let typing = self.phone.prepare_typing(text);
         let (typing, field) = tokio::join!(typing, self.focus(item));
         let typing = typing?;
@@ -965,8 +985,8 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
             }
         };
         match self.phone.paste(typing, field, text).await {
-            Err(PhoneError::NotTyped) => refuse("the text did not arrive in the field"),
-            result => Ok(result?),
+            Err(PhoneError::NotTyped) => Ok(false),
+            result => Ok(result.map(|()| true)?),
         }
     }
 

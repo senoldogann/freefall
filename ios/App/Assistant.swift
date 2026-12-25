@@ -665,7 +665,7 @@ extension Assistant {
                 try? await Task.sleep(for: .seconds(3))
                 island.open()
             }
-            try? await Task.sleep(for: .seconds(40))
+            try? await Task.sleep(for: .seconds(240))
             guard !Task.isCancelled else { return }
             stop()
         }
