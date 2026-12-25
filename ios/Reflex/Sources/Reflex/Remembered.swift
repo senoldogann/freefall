@@ -91,9 +91,16 @@ public struct Forgotten: Decodable, Equatable, Sendable {
             let name = words(in: trace).map(\.plain)
             guard let last = name.last, said.count >= name.count else { return false }
             return (0...(said.count - name.count)).contains { start in
-                let end = said[start + name.count - 1]
-                return said[start...].starts(with: name.dropLast()) && end.hasPrefix(last) && end.count - last.count <= Self.longestEnding
+                said[start...].starts(with: name.dropLast()) && Self.isForm(said[start + name.count - 1], of: last)
             }
         }
+    }
+
+    private static func isForm(_ said: String, of name: String) -> Bool {
+        // before an ending "ortak" is "ortağ", and "oğul" is "oğl"
+        let soft: [Character: Character] = ["k": "g", "p": "b", "t": "d"]
+        var stems = [name, String(name.dropLast() + name.suffix(1).map { soft[$0] ?? $0 })]
+        if name.count > 3, "iu".contains(name.dropLast().suffix(1)) { stems.append(String(name.dropLast(2) + name.suffix(1))) }
+        return stems.contains { said.hasPrefix($0) && said.count - $0.count <= longestEnding }
     }
 }

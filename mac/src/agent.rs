@@ -11,7 +11,7 @@ use tokio::time::Instant;
 
 use crate::ax::{self, Act, AxError, ObjectRef};
 use crate::brain::BrainError;
-use crate::core::action::{self, Action, Aim, Direction};
+use crate::core::action::{self, Action, Aim, Direction, Unreadable};
 use crate::core::catalog::Catalog;
 use crate::core::conceal;
 use crate::consent::{self, Consent, Question, Step};
@@ -373,6 +373,8 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
                     named = by_name(&line, &action, &seen);
                     self.take(action, &seen).await
                 }
+                // whoever does otherwise than what is remembered sometimes explains that first; his way follows all the same
+                Err(Unreadable::Talk(_)) if walk.results.is_empty() => continue,
                 Err(error) => refuse(error.to_string()),
             };
             let problem = match &next {

@@ -59,6 +59,12 @@ pub struct Forgotten {
     pub is_everything: bool,
 }
 
+impl Forgotten {
+    pub fn and(self, more: Self) -> Self {
+        Self { words: self.words.into_iter().chain(more.words).collect(), is_everything: self.is_everything || more.is_everything }
+    }
+}
+
 /// What a row is about.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Thing {
@@ -110,17 +116,21 @@ fn until(day: Date) -> String {
 }
 
 fn reason(fact: &Fact, today: Date) -> String {
+    // he sees everything, also a name that the sentence leaves out
+    let whom = fact.name.as_ref().filter(|name| !fact::says(&fact.text, &name.means)).map(|name| format!("“{}”: {}. ", name.said, name.means)).unwrap_or_default();
     if !fact::is_live(fact, today) {
-        return format!("{} bitti.", on(fact.ended.or(fact.until).unwrap_or(today), today));
+        return format!("{whom}{} bitti.", on(fact.ended.or(fact.until).unwrap_or(today), today));
     }
     let since = on(fact.since, today);
+    let quote = if fact.quote.is_empty() { ".".to_owned() } else { format!(": “{}”", fact.quote) };
     let why = match fact.source {
-        Source::Said => format!("{since} dedin: “{}”", fact.quote),
+        Source::Said => format!("{since} dedin{quote}"),
         Source::Written => format!("{since} sen yazdın."),
-        Source::Confirmed => format!("{since} onayladın: “{}”", fact.quote),
+        Source::Confirmed => format!("{since} onayladın{quote}"),
         Source::Counted => format!("Öğrendim: {}.", fact.quote),
     };
-    fact.until.map_or(why.clone(), |day| format!("{why} {} geçerli.", until(day)))
+    let until = fact.until.map(|day| format!(" {} geçerli.", until(day))).unwrap_or_default();
+    format!("{whom}{why}{until}")
 }
 
 fn kind(fact: &Fact, today: Date, catalog: &Catalog) -> Kind {
@@ -215,6 +225,7 @@ mod tests {
             new("Kahveyi sütlü içiyorsun.", "coffee", None, Source::Said),
             New { quote: "son iki haftada 6 gün, bunun 5 günü sabah".into(), ..new("Sabahları çoğunlukla Yle açıyorsun.", "routine fi.yle.app", None, Source::Counted) },
             New { until: Some(date(2026, 12, 27)), ..new("Bu hafta Helsinki'desin.", "", None, Source::Said) },
+            New { quote: String::new(), ..new("Annene hep WhatsApp'tan yazılıyor.", "mother messaging", Some(("annem", "Fatma Hanım")), Source::Said) },
         ];
         let memory = fact::ended(&memory(&facts, date(2026, 12, 24)), &[4], TODAY);
         let habits = habit::learned(&[], "WhatsApp'tan *'ye * yaz", vec!["look".into()], "2026-10-03T10:00:00".parse::<DateTime>().unwrap_or_default());
@@ -224,6 +235,7 @@ mod tests {
         assert_eq!(
             rows,
             [
+                (Kind::Person, "Annene hep WhatsApp'tan yazılıyor.", "“annem”: Fatma Hanım. 24 Aralık'ta dedin."),
                 (Kind::Person, "Annem dediğin kişi Fatma Hanım.", "24 Aralık'ta dedin: “bundan sonra böyle”"),
                 (Kind::App, "Karga deyince Foodora'yı kastediyorsun.", "24 Aralık'ta onayladın: “bundan sonra böyle”"),
                 (Kind::App, "Müzik için Spotify kullanıyorsun.", "24 Aralık'ta sen yazdın."),
@@ -234,7 +246,7 @@ mod tests {
                 (Kind::Over, "Kahveyi sütlü içiyorsun.", "25 Aralık'ta bitti."),
             ]
         );
-        assert_eq!(page.names, ["annem", "Fatma Hanım", "karga", "Foodora", "Spotify", "Yle", "Helsinki"]);
+        assert_eq!(page.names, ["annem", "Fatma Hanım", "karga", "Foodora", "Spotify", "Yle", "Helsinki", "WhatsApp"]);
         assert_eq!(on(date(2025, 9, 5), TODAY), "5 Eylül 2025 günü");
     }
 

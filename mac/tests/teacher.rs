@@ -1,7 +1,7 @@
 //! What the real Claude makes a habit of. Run with: cargo test --test teacher -- --ignored --nocapture
 
 use freefall::brain::Thinker;
-use freefall::core::fact::Name;
+use freefall::core::fact::{self, Memory, Name, New, Source};
 use freefall::teacher::{Finished, MODEL, learn};
 
 struct Case {
@@ -33,7 +33,7 @@ async fn habits_are_what_a_person_would_learn() {
     for part in CASES.chunks(4) {
         let ask = |case: &'static Case| async move {
             let way: Vec<String> = case.way.iter().map(|line| (*line).to_owned()).collect();
-            (case, learn(&Thinker::plan(MODEL), &Finished { said: case.said, way: &way, result: case.result, page: "app \"X\"\n1 title \"X\"", names: &[] }).await)
+            (case, learn(&Thinker::plan(MODEL), &Finished { said: case.said, way: &way, result: case.result, page: "app \"X\"\n1 title \"X\"", names: &[], facts: &[] }).await)
         };
         for (case, learned) in futures_util::future::join_all(part.iter().map(ask)).await {
             let learned = learned.expect("the teacher answers");
@@ -60,8 +60,37 @@ async fn people_with_another_name_on_the_phone_are_stars_too() {
     let mut right = 0;
     for (said, way, pattern) in &cases {
         let way: Vec<String> = way.iter().map(|line| (*line).to_owned()).collect();
-        let learned = learn(&Thinker::plan(MODEL), &Finished { said, way: &way, result: "Tamam.", page: "app \"X\"\n1 title \"X\"", names: &names }).await.expect("the teacher answers");
+        let learned = learn(&Thinker::plan(MODEL), &Finished { said, way: &way, result: "Tamam.", page: "app \"X\"\n1 title \"X\"", names: &names, facts: &[] }).await.expect("the teacher answers");
         let is_right = learned.as_ref().is_some_and(|(learned, _)| learned == pattern);
+        right += usize::from(is_right);
+        println!("{} {said} -> {learned:?}", if is_right { "ok   " } else { "WRONG" });
+    }
+    println!("{right} of {} right", cases.len());
+    assert!(right >= cases.len() - 1);
+}
+
+/// What is remembered about somebody can be why it went this way. Then the way is no habit for everybody.
+#[tokio::test]
+#[ignore = "asks the real Claude"]
+async fn what_is_right_for_one_is_learned_for_her_alone() {
+    let today = jiff::civil::date(2026, 12, 25);
+    let new = |text: &str, name: Option<Name>| New { text: text.into(), slot: None, name, quote: String::new(), source: Source::Said, until: None, is_on_purpose: true };
+    let boss = Name { said: "patronum".into(), means: "Mikko Laine".into() };
+    let memory = [new("Kardeşin Elif'e Instagram'dan yazılıyor.", None), new("Patronun Mikko Laine, ona e-posta yazılıyor.", Some(boss))].iter().fold(Memory::default(), |memory, new| fact::learned(&memory, new, today));
+    let names = fact::names(&memory.facts, today);
+    let cases: [(&str, &[&str], &[&str]); 4] = [
+        ("Elif'e mutlu yıllar yaz", &["find \"Instagram\" \"Elif\"", "tap \"Elif\"", "type \"Mesaj\" \"mutlu yıllar\"", "tap \"Gönder\"", "done \"Elif'e yazdım.\""], &["Elif'e"]),
+        ("Elif'e yoldayım yaz", &["find \"Instagram\" \"Elif\"", "tap \"Elif\"", "type \"Mesaj\" \"yoldayım\"", "tap \"Gönder\"", "done \"Elif'e yazdım.\""], &["Elif'e"]),
+        ("patronuma geç kalıyorum yaz", &["find \"Mail\" \"Mikko Laine\"", "tap \"Mikko Laine\"", "tap \"Yanıtla\"", "type \"İleti\" \"geç kalıyorum\"", "tap \"Gönder\"", "done \"Yazdım.\""], &["patronuma"]),
+        // he says himself where, so it is the same for everybody
+        ("Instagram'dan Elif'e yoldayım yaz", &["find \"Instagram\" \"Elif\"", "tap \"Elif\"", "type \"Mesaj\" \"yoldayım\"", "tap \"Gönder\"", "done \"Elif'e yazdım.\""], &["*'"]),
+    ];
+    let mut right = 0;
+    for (said, way, wanted) in &cases {
+        let way: Vec<String> = way.iter().map(|line| (*line).to_owned()).collect();
+        let facts: Vec<_> = fact::about(&memory.facts, said, today).into_iter().cloned().collect();
+        let learned = learn(&Thinker::plan(MODEL), &Finished { said, way: &way, result: "Tamam.", page: "app \"X\"\n1 title \"X\"", names: &names, facts: &facts }).await.expect("the teacher answers");
+        let is_right = learned.as_ref().is_some_and(|(pattern, _)| wanted.iter().all(|word| pattern.contains(word)));
         right += usize::from(is_right);
         println!("{} {said} -> {learned:?}", if is_right { "ok   " } else { "WRONG" });
     }

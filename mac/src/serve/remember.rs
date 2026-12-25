@@ -7,9 +7,10 @@ use super::shift::comes_next;
 use super::{APP, Guess, ServeError, Service, judge, now};
 use crate::brain::BrainError;
 use crate::companion::{Companion, FromApp, ToApp};
-use crate::consent::{Inquiry, TIME_TO_ANSWER};
+use crate::consent::{Inquiry, TIME_TO_ANSWER, TO_SOMEBODY};
 use crate::core::action::{self, Action};
 use crate::core::forget::Command;
+use crate::core::links;
 use crate::core::page::{Correction, Forgotten};
 use crate::keeper::Found;
 use crate::memory::Turn;
@@ -26,20 +27,27 @@ pub fn turn(said: &str, result: &ToApp, way: &[String], approved: Vec<String>) -
         // an answer was read off the screen, and what stands there is not for the memory
         _ => "Answered.".to_owned(),
     };
-    let written = way.iter().filter_map(|line| if let Ok(Action::Type(_, text)) = action::parse(line) { Some(text) } else { None }).collect();
+    let written = |line: &String| match action::parse(line) {
+        Ok(Action::Type(_, text)) => Some(text),
+        // a link can carry the text of a message, too
+        Ok(Action::Open { link: Some(link), .. }) => Some(links::readable(&link)).filter(|link| link.contains("text=") || link.contains("body=")),
+        _ => None,
+    };
+    let written = way.iter().filter_map(written).collect();
     Turn { said: said.to_owned(), result, written, approved }
 }
 
-/// Whom a question on a card was about: "Fatma Hanım" of "Fatma Hanım, WhatsApp".
-pub fn person(place: &str) -> Option<String> {
-    place.rsplit_once(", ").map(|(person, _)| person.to_owned())
+/// Whom a question on a card was about: "Fatma Hanım" of "Fatma Hanım, WhatsApp". Only who is written to or called is
+/// somebody; a shop calls its pages what it likes.
+pub fn person(inquiry: &Inquiry) -> Option<String> {
+    inquiry.place.rsplit_once(", ").filter(|_| TO_SOMEBODY.contains(&inquiry.yes.as_str())).map(|(person, _)| person.to_owned())
 }
 
 impl Service {
-    /// Everything that is remembered, for the page and for the ear of the app.
-    pub(super) fn show_memory(&self, app: Option<&Companion>, forgotten: Option<Forgotten>) {
+    /// Everything that is remembered, for the page and for the ear of the app, and what it has to clear out itself.
+    pub(super) fn show_memory(&mut self, app: Option<&Companion>) {
         if let Some(app) = app {
-            app.send(ToApp::Memory { page: self.keeper.page(&self.habits, now().date()), forgotten });
+            app.send(ToApp::Memory { page: self.keeper.page(&self.habits, now().date()), forgotten: self.keeper.owed.take() });
         }
     }
 
@@ -56,10 +64,11 @@ impl Service {
     }
 
     fn let_go(&mut self, forgotten: Option<Forgotten>, guess: &mut Option<Guess>, app: Option<&Companion>) -> Result<(), ServeError> {
-        if forgotten.is_some() {
+        if let Some(forgotten) = forgotten {
             self.start_anew(guess.take().is_some())?;
+            self.keeper.owed = Some(self.keeper.owed.take().unwrap_or_default().and(forgotten));
         }
-        self.show_memory(app, forgotten);
+        self.show_memory(app);
         Ok(())
     }
 
@@ -76,12 +85,17 @@ impl Service {
     }
 
     /// Lets go of something he wanted forgotten out loud. He hears the answer first: the app writes his request and the
-    /// answer into its list, and both speak of it once more.
+    /// answer into its list, and both speak of it once more. Whoever asks for the answer again hears no more of it.
     fn answer_and_let_go(&mut self, text: &str, forgotten: Forgotten, id: &str, app: &Companion) -> Result<ToApp, ServeError> {
-        let answer = ToApp::Done { text: text.to_owned() };
-        app.send_about(id, answer.clone());
+        app.send_about(id, ToApp::Done { text: text.to_owned() });
         self.let_go(Some(forgotten), &mut None, Some(app))?;
-        Ok(answer)
+        Ok(ToApp::Done { text: "Unuttum.".into() })
+    }
+
+    async fn open_page(&mut self, text: &str, phone: &mut Phone, app: &Companion) -> Result<ToApp, ServeError> {
+        self.show_memory(Some(app));
+        phone.open(APP, Some(PAGE)).await?;
+        Ok(ToApp::Done { text: text.to_owned() })
     }
 
     /// Answers the owner who speaks of the memory itself. No model has a part in it.
@@ -89,11 +103,7 @@ impl Service {
         let done = |text: &str| Ok(ToApp::Done { text: text.to_owned() });
         let Some(app) = app else { return Ok(ToApp::Failed { text: "Bunun için Freefall'ın açık olması gerekiyor.".into() }) };
         let ids = match command {
-            Command::Show => {
-                self.show_memory(Some(app), None);
-                phone.open(APP, Some(PAGE)).await?;
-                return done("Hakkında bildiklerim burada.");
-            }
+            Command::Show => return self.open_page("Hakkında bildiklerim burada.", phone, app).await,
             Command::ForgetEverything => {
                 let content = "Hakkında bildiklerim, öğrendiğim işler ve hangi uygulamayı ne zaman kullandığın silinir. Geri alınamaz.";
                 if !self.agrees(app, id, "Her şeyi unutayım mı?", content, "Hepsini unut").await? {
@@ -103,7 +113,8 @@ impl Service {
                 return self.answer_and_let_go("Her şeyi unuttum.", forgotten, id, app);
             }
             Command::ForgetThis => self.keeper.fresh(),
-            Command::Forget(ids) if ids.is_empty() => return done("Bununla ilgili bir şey bilmiyorum."),
+            // not every word he can say for it is one of ours
+            Command::Forget(ids) if ids.is_empty() => return self.open_page("Bunu hafızamda bulamadım. Bildiklerim burada.", phone, app).await,
             Command::Forget(ids) => ids,
         };
         let facts = self.keeper.unlocked(&ids);
@@ -147,11 +158,14 @@ mod tests {
 
     #[test]
     fn a_turn_knows_what_was_meant_for_somebody_else() {
+        let asked = |place: &str, yes: &str| person(&Inquiry { question: String::new(), place: place.into(), content: String::new(), yes: yes.into() });
         let way = ["find \"WhatsApp\" \"Ali\"", "type \"Mesaj\" \"Bundan sonra Teams'ten yaz\"", "tap \"Gönder\""].map(str::to_owned);
-        let turn = turn("Ali'ye yaz", &ToApp::Done { text: "Yazdım.".into() }, &way, person("Ali Usta, WhatsApp").into_iter().collect());
+        let turn = turn("Ali'ye yaz", &ToApp::Done { text: "Yazdım.".into() }, &way, asked("Ali Usta, WhatsApp", "Gönder").into_iter().collect());
         assert_eq!((turn.result.as_str(), turn.written[0].as_str(), turn.approved[0].as_str()), ("Yazdım.", "Bundan sonra Teams'ten yaz", "Ali Usta"));
-        // a question about an app alone names nobody
-        assert_eq!(person("WhatsApp"), None);
+        let by_link = super::turn("Ali'ye SMS yaz", &ToApp::Done { text: "Yazdım.".into() }, &["open \"Mesajlar\" at \"sms:0532&body=Bundan%20sonra%20Teams'ten%20yaz\"".into(), "open \"Harita\" at \"maps://?q=ev\"".into()], Vec::new());
+        assert_eq!(by_link.written, ["sms:0532&body=Bundan sonra Teams'ten yaz"]);
+        // a question about an app alone names nobody, and neither does a page of a shop
+        assert_eq!((asked("WhatsApp", "Gönder"), asked("Fatma Hanım Çiçekçilik, Safari", "Öde")), (None, None));
         assert_eq!(super::turn("Son mesajı oku", &ToApp::Answer { text: "Bundan sonra bankan Örnek Banka.".into() }, &[], Vec::new()).result, "Answered.");
     }
 }

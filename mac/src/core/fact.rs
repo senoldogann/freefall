@@ -164,18 +164,35 @@ pub fn ended(memory: &Memory, ids: &[u32], today: Date) -> Memory {
     Memory { facts: memory.facts.iter().filter(|fact| !is_over(fact) || fact.source != Source::Counted).map(after).collect(), ..memory.clone() }
 }
 
-/// The memory without these and without what they replaced. Nothing of their words stays in it.
+/// The memory without these and without what they replaced. Nothing of their words stays in it, also not behind a sentence
+/// about something else that was learned from the same words.
 pub fn forgotten(memory: &Memory, ids: &[u32], today: Date) -> Memory {
     // who throws away what is over anyway has nothing against what is true now
     let chosen: Vec<&Fact> = memory.facts.iter().filter(|fact| ids.contains(&fact.id) && is_live(fact, today)).collect();
-    let is_history = |fact: &Fact| !is_live(fact, today) && chosen.iter().any(|gone| is_about_the_same(gone, fact.slot.as_deref(), fact.name.as_ref()));
+    let Traces { names, things } = traces(&chosen);
+    let speaks_of_it = |fact: &Fact| names.iter().chain(&things).any(|word| says(&fact.text, word));
+    let is_history = |fact: &Fact| !is_live(fact, today) && (speaks_of_it(fact) || chosen.iter().any(|gone| is_about_the_same(gone, fact.slot.as_deref(), fact.name.as_ref())));
+    let (gone, kept): (Vec<&Fact>, Vec<&Fact>) = memory.facts.iter().partition(|fact| ids.contains(&fact.id) || is_history(fact));
+    let Traces { names, things } = traces(&gone);
+    // whom he means by a word is known for as long as a sentence that he can see says it
+    let lost: Vec<&String> = names.iter().chain(&things).filter(|word| !kept.iter().any(|fact| says(&fact.text, word))).collect();
+    let is_from_there = |fact: &Fact| fact.source != Source::Counted && (lost.iter().any(|word| says(&fact.quote, word)) || gone.iter().any(|gone| is_one_sentence(&gone.quote, &fact.quote)));
+    let cleaned = |fact: &&Fact| Fact {
+        name: fact.name.clone().filter(|name| !lost.contains(&&name.means)),
+        slot: fact.slot.clone().filter(|slot| !lost.iter().any(|word| says(slot, word))),
+        quote: if is_from_there(fact) { String::new() } else { fact.quote.clone() },
+        ..(*fact).clone()
+    };
     let until = today.saturating_add(DAYS_TO_GO.days());
     let marks = chosen.iter().flat_map(|fact| marks(fact.slot.as_deref(), fact.name.as_ref(), &fact.text)).map(|mark| Gone { mark, until });
-    Memory {
-        facts: memory.facts.iter().filter(|fact| !ids.contains(&fact.id) && !is_history(fact)).cloned().collect(),
-        gone: memory.gone.iter().cloned().chain(marks).collect(),
-        last_id: memory.last_id,
-    }
+    Memory { facts: kept.iter().map(cleaned).collect(), gone: memory.gone.iter().cloned().chain(marks).collect(), last_id: memory.last_id }
+}
+
+/// Whether one of these is a part of the other. "Anneme" alone is in many sentences.
+pub fn is_one_sentence(a: &str, b: &str) -> bool {
+    let (a, b) = (fold(a), fold(b));
+    let (part, whole) = if a.len() < b.len() { (a, b) } else { (b, a) };
+    part.split_whitespace().count() > 2 && whole.contains(&part)
 }
 
 /// The memory after the owner wrote one of its sentences anew. A name that the sentence does not say any more is wrong.
@@ -183,18 +200,18 @@ pub fn changed(memory: &Memory, id: u32, text: &str, today: Date) -> Memory {
     let rewritten = |fact: &Fact| Fact {
         text: text.to_owned(),
         name: fact.name.clone().filter(|name| says(text, &name.means)),
+        quote: String::new(),
         source: Source::Written,
         since: today,
-        until: None,
         ..fact.clone()
     };
     Memory { facts: memory.facts.iter().map(|fact| if fact.id == id { rewritten(fact) } else { fact.clone() }).collect(), ..memory.clone() }
 }
 
 /// The memory once it is known what a sentence is about that the owner wrote anew. What was known about that is over.
-pub fn understood(memory: &Memory, id: u32, slot: Option<&str>, name: Option<&Name>, today: Date) -> Memory {
-    let meaning = |fact: &Fact| Fact { slot: slot.map(str::to_owned).or(fact.slot.clone()), name: name.cloned().or(fact.name.clone()), ..fact.clone() };
-    let rivals: Vec<u32> = memory.facts.iter().filter(|fact| fact.id != id && is_live(fact, today) && is_about_the_same(fact, slot, name)).map(|fact| fact.id).collect();
+pub fn understood(memory: &Memory, id: u32, new: &New, today: Date) -> Memory {
+    let meaning = |fact: &Fact| Fact { slot: new.slot.clone().or(fact.slot.clone()), name: new.name.clone().or(fact.name.clone()), until: new.until, ..fact.clone() };
+    let rivals: Vec<u32> = memory.facts.iter().filter(|fact| fact.id != id && is_live(fact, today) && is_about_the_same(fact, new.slot.as_deref(), new.name.as_ref())).map(|fact| fact.id).collect();
     let Memory { facts, gone, last_id } = ended(memory, &rivals, today);
     Memory { facts: facts.iter().map(|fact| if fact.id == id { meaning(fact) } else { fact.clone() }).collect(), gone, last_id }
 }
@@ -233,10 +250,22 @@ pub fn tidied(memory: &Memory, today: Date) -> Memory {
     Memory { facts: memory.facts.iter().filter(is_kept).cloned().collect(), gone: memory.gone.iter().filter(|gone| gone.until >= today).cloned().collect(), last_id: memory.last_id }
 }
 
-/// What was known before and is not any more, however it got lost.
-pub fn lost<'a>(before: &'a Memory, after: &Memory, today: Date) -> Vec<&'a Fact> {
-    let is_still_known = |old: &Fact| after.facts.iter().any(|fact| fact.id == old.id && is_live(fact, today) && fact.name == old.name && (fact.name.is_some() || fact.text == old.text));
-    before.facts.iter().filter(|fact| is_live(fact, today) && !is_still_known(fact)).collect()
+/// What has ceased to hold by itself since it was asked last.
+pub fn expired(facts: &[Fact], last: Option<Date>, today: Date) -> Vec<&Fact> {
+    let is_over_since = |until: Date| until < today && last.is_none_or(|last| until >= last);
+    facts.iter().filter(|fact| fact.ended.is_none() && fact.until.is_some_and(is_over_since)).collect()
+}
+
+/// By what whatever was known before and is not any more is found, however it got lost. What somebody still says is not: a
+/// fact in other words, or his new boss.
+pub fn lost(before: &Memory, after: &Memory, today: Date) -> Traces {
+    let live = |memory: &Memory| memory.facts.iter().filter(|fact| is_live(fact, today)).cloned().collect::<Vec<Fact>>();
+    let (before, after) = (live(before), live(after));
+    let is_still_known = |old: &&Fact| after.iter().any(|fact| fact.id == old.id && fact.name == old.name && (fact.name.is_some() || fact.text == old.text));
+    let Traces { names, things } = traces(&before.iter().filter(|old| !is_still_known(old)).collect::<Vec<_>>());
+    let is_said = |word: &String| after.iter().any(|fact| says(&fact.text, word) || fact.name.as_ref().is_some_and(|name| says(&name.said, word) || says(&name.means, word)));
+    let unsaid = |words: Vec<String>| words.into_iter().filter(|word| !is_said(word)).collect();
+    Traces { names: unsaid(names), things: unsaid(things) }
 }
 
 fn mark(kind: &str, words: &str) -> String {
@@ -269,6 +298,66 @@ pub fn meant<'a>(names: &'a [Name], said: &str) -> Option<&'a str> {
     names.iter().filter(is_it).max_by_key(|name| name.said.len()).map(|name| name.means.as_str())
 }
 
+// What a fact has to say about a request
+
+/// The names in a fact besides the one the phone has for somebody he calls otherwise.
+fn other_names(fact: &Fact) -> Vec<String> {
+    proper_names(&fact.text).into_iter().filter(|word| fact.name.as_ref().is_none_or(|name| fold(&name.means) != fold(word))).collect()
+}
+
+/// The words by which he speaks of it himself: "annem", but not "Fatma Hanım".
+fn own_words(fact: &Fact) -> Vec<String> {
+    let means = fact.name.as_ref().map(|name| endings::words(&name.means)).unwrap_or_default();
+    face(fact).into_iter().filter(|word| !means.iter().any(|other| endings::is_same_word(word, other))).collect()
+}
+
+fn has_word(words: &[String], word: &str) -> bool {
+    words.iter().any(|other| endings::is_same_word(word, other))
+}
+
+/// Whether one of these words, as `endings::words` gives them, speaks of it.
+pub fn is_about(fact: &Fact, words: &[String]) -> bool {
+    own_words(fact).iter().any(|word| has_word(words, word))
+}
+
+/// What he has said himself about somebody or something that a sentence speaks of.
+pub fn about<'a>(facts: &'a [Fact], said: &str, today: Date) -> Vec<&'a Fact> {
+    let words = endings::words(said);
+    facts.iter().filter(|fact| is_live(fact, today) && fact.source != Source::Counted && is_about(fact, &words)).collect()
+}
+
+/// What a fact adds to a request that speaks of it: Instagram to "Elif'e yoldayım yaz". `None` if it adds nothing, and if
+/// the pattern of a habit speaks of it, too, because then the habit is for her alone.
+pub fn unsaid(fact: &Fact, said: &str, pattern: &str) -> Option<Vec<String>> {
+    let (words, literal) = (endings::words(said), endings::words(pattern));
+    let (named, others): (Vec<String>, Vec<String>) = own_words(fact).into_iter().partition(|word| has_word(&words, word));
+    let names = other_names(fact);
+    let unsaid = if names.is_empty() { others } else { names.into_iter().filter(|name| !says(said, name)).collect() };
+    (!unsaid.is_empty() && named.iter().any(|word| !has_word(&literal, word))).then_some(unsaid)
+}
+
+/// Writing to somebody and calling him, by the words that a fact begins them with and those of a request.
+static DEEDS: LazyLock<[(Vec<String>, Vec<String>); 2]> = LazyLock::new(|| {
+    [("yaz gönder ilet mesaj", "yaz gönder ilet yolla mesaj at"), ("aran aram arıyor telefon görüntülü", "ara telefon")].map(|(told, asked)| (endings::words(told), endings::words(asked)))
+});
+
+/// Whether a fact says how to do what is asked for: both are about writing to somebody, or both about calling.
+pub fn is_same_deed(fact: &Fact, said: &str) -> bool {
+    let known = endings::words(&fact.text);
+    let is_told = |verbs: &[String]| known.iter().any(|word| verbs.iter().any(|verb| word.starts_with(verb.as_str())));
+    DEEDS.iter().any(|(told, asked)| is_told(told) && endings::words(said).iter().any(|word| asked.contains(word)))
+}
+
+/// Whether a habit goes by this fact: it says or does all names in it, or if there are none, one of its words.
+pub fn is_heeded(fact: &Fact, pattern: &str, lines: &str) -> bool {
+    let names: Vec<String> = proper_names(&fact.text).into_iter().chain(fact.name.as_ref().map(|name| name.means.clone())).collect();
+    if !names.is_empty() {
+        return names.iter().all(|name| says(pattern, name) || says(lines, name));
+    }
+    let (said, done) = (endings::words(pattern), endings::words(lines));
+    own_words(fact).iter().any(|word| !has_word(&said, word) && has_word(&done, word))
+}
+
 /// Whether a sentence says this name, as in "Foodora'yı aç" or "Foodorayı aç".
 pub fn says(sentence: &str, name: &str) -> bool {
     let (sentence, words) = (endings::words(sentence), endings::words(name));
@@ -280,7 +369,7 @@ static COMMON: LazyLock<Vec<String>> = LazyLock::new(|| {
     endings::words(
         "bir bana beni sana seni ve veya için ile mi mı mu mü misin mısın musun müsün var yok ne nasıl hangi kaç kim nerede aç kapat göster söyle yaz oku çal bul ara ver al \
          git gönder sil koy ekle ayarla olsun lütfen en son yeni bugün yarın şimdi hemen de da ki bu şu o hep artık sonra önce gibi kadar çok daha her hiç şey olarak \
-         kullanıyorsun istiyorsun istemiyorsun yazılıyor ediyorsun dediğin kişi rehberde uygulama uygulaması uygulamasını kullanırsın istersin",
+         kullanıyorsun istiyorsun istemiyorsun yazılıyor ediyorsun içiyorsun dediğin dediğinde deyince kastediyorsun kişi rehberde uygulama uygulaması uygulamasını kullanırsın istersin",
     )
 });
 
@@ -354,7 +443,12 @@ pub struct Traces {
 
 pub fn traces(facts: &[&Fact]) -> Traces {
     let names = facts.iter().filter_map(|fact| fact.name.as_ref()).flat_map(|name| [name.said.clone(), name.means.clone()]).collect();
-    Traces { names, things: facts.iter().filter(|fact| fact.name.is_none()).flat_map(|fact| proper_names(&fact.text)).collect() }
+    // "Kahveyi sütlü içiyorsun" names nobody, and what is done because of it says "sütlü"
+    let things = |fact: &Fact| {
+        let named = proper_names(&fact.text);
+        if named.is_empty() { telling_words(&fact.text) } else { named }
+    };
+    Traces { names, things: facts.iter().filter(|fact| fact.name.is_none()).flat_map(|fact| things(fact)).collect() }
 }
 
 /// "Google Haritalar" in "Yol tarifi için Google Haritalar kullanıyorsun."
@@ -378,11 +472,17 @@ pub fn proper_names(text: &str) -> Vec<String> {
 
 // What is never kept
 
-/// Passwords and codes, and the numbers of cards, accounts, papers and telephones.
-pub fn is_secret(text: &str) -> bool {
+/// Passwords and codes, and the numbers of cards, accounts, papers and telephones. Which app keeps his passwords is a slot
+/// of its own and no password.
+pub fn is_secret(text: &str, slot: Option<&str>) -> bool {
+    const KEEPERS: [&str; 5] = ["app", "manager", "password", "passwords", "vault"];
+    const DIGITS: [&str; 10] = ["sifir", "bir", "igi", "uc", "dord", "bes", "aldi", "yedi", "segiz", "dokuz"];
     let words = endings::words(text);
+    let is_about_keeper = slot.map(slot_words).is_some_and(|slot| !slot.is_empty() && slot.iter().all(|word| KEEPERS.contains(&word.as_str())));
     let speaks_of_password = endings::words("şifre parola password pin").iter().any(|secret| words.iter().any(|word| word == secret || (secret.len() > 3 && endings::is_same_word(word, secret))));
-    speaks_of_password || conceal::without_numbers(text, false) != text || longest_number(text) >= 7
+    // "dört sekiz iki bir" is a number, "iki üç gün" is none
+    let is_spelled_out = words.windows(3).any(|three| three.iter().all(|word| DIGITS.contains(&word.as_str())));
+    (speaks_of_password && !is_about_keeper) || is_spelled_out || conceal::without_numbers(text, false) != text || longest_number(text) >= 7
 }
 
 /// How many digits stand in a row, single spaces and dashes between them left out. "2026-12-25" is a day and no number.
@@ -509,7 +609,7 @@ mod tests {
         assert_eq!(learned(&after, &in_passing, day("2027-01-24")), after);
         assert_eq!(live(&learned(&after, &in_passing, day("2027-01-25"))).len(), 2);
         assert_eq!(learned(&after, &mother, day(TODAY)).facts.last().map(|fact| fact.id), Some(4));
-        assert_eq!(texts(&lost(&earlier, &after, day(TODAY))), ["Annem dediğin kişi Fatma Hanım."]);
+        assert_eq!(lost(&earlier, &after, day(TODAY)).names, ["annem", "Fatma Hanım"]);
     }
 
     #[test]
@@ -517,16 +617,50 @@ mod tests {
         let before = memory(&[new("Annem dediğin kişi Fatma Hanım.", "mother contact", Some(("annem", "Fatma Hanım")))]);
         let same = changed(&before, 1, "Annem Fatma Hanım'dır, WhatsApp'tan yazılır.", day(TODAY));
         assert_eq!((same.facts[0].source, names(&same.facts, day(TODAY)).len()), (Source::Written, 1));
-        assert!(lost(&before, &same, day(TODAY)).is_empty());
+        assert_eq!(lost(&before, &same, day(TODAY)), Traces::default());
         let other = changed(&before, 1, "Annem dediğin kişi Fatma Yılmaz.", day(TODAY));
         assert_eq!(names(&other.facts, day(TODAY)), []);
-        assert_eq!(lost(&before, &other, day(TODAY)).len(), 1);
+        // she is still spoken of, only not under this name
+        assert_eq!(lost(&before, &other, day(TODAY)).names, ["Fatma Hanım"]);
+        let again = learned(&memory(&[new("Müzik için Spotify kullanıyorsun.", "music app", None)]), &new("Müziği Spotify'dan dinliyorsun.", "music app", None), day(TODAY));
+        assert_eq!(lost(&memory(&[new("Müzik için Spotify kullanıyorsun.", "music app", None)]), &again, day(TODAY)), Traces::default());
+        // not even the words it was learned from still say it
+        assert!(!serde_json::to_string(&other).unwrap_or_default().contains("Hanım"));
         let name = Name { said: "annem".into(), means: "Fatma Yılmaz".into() };
-        assert_eq!(names(&understood(&other, 1, None, Some(&name), day(TODAY)).facts, day(TODAY)), [name]);
+        assert_eq!(names(&understood(&other, 1, &new("Annem dediğin kişi Fatma Yılmaz.", "", Some(("annem", "Fatma Yılmaz"))), day(TODAY)).facts, day(TODAY)), [name]);
         // a sentence that speaks of something else now takes the place of what was known about that
         let both = memory(&[new("Müzik için Spotify kullanıyorsun.", "music app", None), new("Podcast için Overcast kullanıyorsun.", "podcast app", None)]);
-        let moved = understood(&changed(&both, 1, "Podcast için Pocket Casts kullanıyorsun.", day(TODAY)), 1, Some("podcast app"), None, day(TODAY));
+        let podcast = new("Podcast için Pocket Casts kullanıyorsun.", "podcast app", None);
+        let moved = understood(&changed(&both, 1, &podcast.text, day(TODAY)), 1, &podcast, day(TODAY));
         assert_eq!(live(&moved), ["Podcast için Pocket Casts kullanıyorsun."]);
+        // what holds for a while does so until it is known that the new sentence says otherwise
+        let week = New { until: Some(day("2026-12-27")), ..new("Bu hafta Helsinki'desin.", "", None) };
+        let tampere = changed(&memory(&[week]), 1, "Tampere'de oturuyorsun.", day(TODAY));
+        assert_eq!(tampere.facts[0].until, Some(day("2026-12-27")));
+        assert_eq!(understood(&tampere, 1, &new("Tampere'de oturuyorsun.", "home", None), day(TODAY)).facts[0].until, None);
+    }
+
+    #[test]
+    fn nothing_of_what_is_forgotten_hides_behind_something_else() {
+        let both = "annem dediğim rehberde Fatma Hanım diye kayıtlı, ona hep WhatsApp'tan yaz";
+        let learned_from = |quote: &str, new: New| New { quote: quote.into(), ..new };
+        let before = memory(&[
+            learned_from(both, new("Annem dediğin kişi Fatma Hanım.", "mother contact", Some(("annem", "Fatma Hanım")))),
+            learned_from(both, new("Annene hep WhatsApp'tan yazılıyor.", "mother messaging", Some(("annem", "Fatma Hanım")))),
+            learned_from("Fatma Hanım'a mesaj yazarken nokta koyma", new("Mesajlarının sonunda nokta istemiyorsun.", "", None)),
+            learned_from("kahveyi sütlü severim", new("Kahveyi sütlü içiyorsun.", "coffee", None)),
+        ]);
+        let after = forgotten(&before, &[1], day(TODAY));
+        let file = serde_json::to_string(&after).unwrap_or_default();
+        assert!(!file.contains("Fatma") && file.contains("sütlü severim"), "{file}");
+        assert_eq!((names(&after.facts, day(TODAY)), after.facts.len()), (Vec::new(), 3));
+        // who she is stays known when only the way to write to her is forgotten
+        let after = forgotten(&before, &[2], day(TODAY));
+        assert_eq!(names(&after.facts, day(TODAY)).len(), 1);
+        assert!(!serde_json::to_string(&after).unwrap_or_default().contains("WhatsApp"));
+        // what is over goes, too, if it speaks of it
+        let moved = memory(&[new("Fatma Hanım'a SMS yazılıyor.", "messaging", None), new("Herkese WhatsApp'tan yazılıyor.", "messaging", None), new("Annem dediğin kişi Fatma Hanım.", "mother contact", Some(("annem", "Fatma Hanım")))]);
+        assert_eq!(texts(&forgotten(&moved, &[3], day(TODAY)).facts.iter().collect::<Vec<_>>()), ["Herkese WhatsApp'tan yazılıyor."]);
     }
 
     #[test]
@@ -618,6 +752,7 @@ mod tests {
         let memory = memory(&[new("Spotify'ı müzik için kullanıyorsun.", "music app", None), new("Yol tarifi için Google Haritalar kullanıyorsun.", "navigation app", None), new("Annem dediğin Fatma Hanım.", "", Some(("annem", "Fatma Hanım")))]);
         let found = traces(&memory.facts.iter().collect::<Vec<_>>());
         assert_eq!(found, Traces { names: vec!["annem".into(), "Fatma Hanım".into()], things: vec!["Spotify".into(), "Google Haritalar".into()] });
+        assert!(traces(&[&self::memory(&[new("Kahveyi sütlü içiyorsun.", "coffee", None)]).facts[0]]).things.iter().any(|thing| says("tap \"Sütlü\"", thing)));
     }
 
     #[test]
@@ -631,11 +766,14 @@ mod tests {
             "Wi-Fi şifren karpuz.",
             "Telefon PIN'in 1234.",
             "Annenin numarası 0532 123 45 67.",
+            "Kapının kodu dört sekiz iki bir.",
+            "Şifrelerin için Bitwarden kullanıyorsun.",
         ] {
-            assert!(is_secret(text), "{text}");
+            assert!(is_secret(text, Some("netflix app password")), "{text}");
         }
-        for text in ["Müzik için Spotify kullanıyorsun.", "Hafta içi 06.45'te kalkıyorsun.", "Doğum günün 24 Mart 1988.", "Arabanı P3'e bıraktın.", "2026-12-25'ten beri Kempele'desin.", "Spor salonun Fitness24Seven.", "Pinokyo'yu seviyorsun."] {
-            assert!(!is_secret(text), "{text}");
+        assert!(!is_secret("Şifrelerin için Bitwarden kullanıyorsun.", Some("password app")) && is_secret("Şifren 12345678.", Some("password app")));
+        for text in ["Müzik için Spotify kullanıyorsun.", "Hafta içi 06.45'te kalkıyorsun.", "Doğum günün 24 Mart 1988.", "Arabanı P3'e bıraktın.", "2026-12-25'ten beri Kempele'desin.", "Spor salonun Fitness24Seven.", "Pinokyo'yu seviyorsun.", "İki üç gün Tampere'desin."] {
+            assert!(!is_secret(text, None), "{text}");
         }
     }
 }

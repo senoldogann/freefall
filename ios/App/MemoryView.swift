@@ -158,7 +158,7 @@ private struct ForgetEverything: View {
                     Text("Hakkında bildiklerim, öğrendiğim işler, hangi uygulamayı ne zaman kullandığın ve son yapılanlar silinir. Geri alınamaz.")
                 }
         } footer: {
-            Footer("Şifreleri, kodları, kart ve kimlik numaralarını, sağlığınla ilgili şeyleri ve ekranda gördüklerimi hiç saklamam.")
+            Footer("Şifreleri, kodları, kart ve kimlik numaralarını, para ve sağlık konularını, ekranda gördüklerimi saklamam.")
         }
     }
 }

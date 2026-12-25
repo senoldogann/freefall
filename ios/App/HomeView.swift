@@ -3,8 +3,15 @@ import SwiftUI
 
 /// Hands the conversation to the look that is worn, and what the owner does on the screen back to the assistant.
 struct HomeView: View {
+    /// What lies over the first page. iOS shows only one at a time, and "benim hakkımda ne biliyorsun" may be said anywhere.
+    enum Sheet: Identifiable {
+        case settings, memory
+
+        var id: Self { self }
+    }
+
     let assistant: Assistant
-    @State private var isShowingSettings = false
+    @Binding var sheet: Sheet?
     /// What iOS has not asked for yet.
     @State private var missing: [Permission] = []
     @State private var problem: String?
@@ -15,7 +22,15 @@ struct HomeView: View {
         TimelineView(.everyMinute) { timeline in
             HomeScreen(state: state(at: timeline.date), level: { Double(assistant.level) }, actions: actions)
         }
-        .sheet(isPresented: $isShowingSettings) { SettingsView(assistant: assistant).modifier(Dressed()) }
+        .sheet(item: $sheet) { sheet in
+            Group {
+                switch sheet {
+                case .settings: SettingsView(assistant: assistant)
+                case .memory: MemorySheet(memory: assistant.memory, isMacThere: assistant.isMacThere)
+                }
+            }
+            .modifier(Dressed())
+        }
         .alert("Yeni bir Mac", isPresented: .constant(assistant.newcomer != nil)) {
             Button("İzin ver") { assistant.decide(onNewcomer: true) }
             Button("Reddet", role: .cancel) { assistant.decide(onNewcomer: false) }
@@ -42,7 +57,7 @@ struct HomeView: View {
             flight: Flight(phase: assistant.phase, altitude: assistant.altitude, heard: assistant.heard, status: assistant.status, inquiry: assistant.inquiry),
             notices: notices(at: date),
             needsPermission: !missing.isEmpty,
-            past: assistant.past.prefix(8).map { PastRequest(id: $0.id, request: $0.request, result: $0.result, hasWorked: $0.hasWorked) }
+            past: assistant.past.prefix(8).map { PastRequest(id: $0.id, request: $0.request, result: $0.answer ?? $0.result, hasWorked: $0.hasWorked) }
         )
         state.steps = assistant.shownJob?.steps ?? []
         return state
@@ -67,7 +82,7 @@ struct HomeView: View {
             ask: assistant.ask,
             allow: { Task { await allow() } },
             endFullTrust: { assistant.trust = assistant.trust.with(.smart, until: nil) },
-            openSettings: { isShowingSettings = true }
+            openSettings: { sheet = .settings }
         )
     }
 
@@ -91,4 +106,4 @@ struct HomeView: View {
     }
 }
 
-#Preview { HomeView(assistant: .shared) }
+#Preview { HomeView(assistant: .shared, sheet: .constant(nil)) }

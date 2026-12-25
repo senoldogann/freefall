@@ -22,22 +22,21 @@ pub enum Command {
 const COURTESIES: [&str; 14] = ["lutfen", "hadi", "hemen", "simdi", "bana", "acaba", "freefall", "hey", "tamam", "peki", "ya", "artik", "canim", "bakalim"];
 
 /// Only of the memory one speaks with these.
-const ABOUT_ME: [&str; 6] = ["hakkimda", "hafizanda", "hafizani", "hafizan", "hatirliyorsun", "taniyorsun"];
+const ABOUT_ME: [&str; 7] = ["hakkimda", "benimle", "hafizanda", "hafizani", "hafizan", "hatirliyorsun", "taniyorsun"];
 const TELL: [&str; 16] =
     ["biliyorsun", "ogrendin", "hatirliyorsun", "taniyorsun", "tutuyorsun", "bildigin", "bildigini", "bildiklerini", "var", "goster", "soyle", "anlat", "listele", "oku", "ac", "nedir"];
-const BESIDES: [&str; 15] = ["benim", "beni", "ne", "neler", "neyi", "neleri", "kadar", "her", "sey", "seyi", "seyleri", "bir", "sen", "simdiye", "misin"];
+const BESIDES: [&str; 16] = ["benim", "beni", "ilgili", "ne", "neler", "neyi", "neleri", "kadar", "her", "sey", "seyi", "seyleri", "bir", "sen", "simdiye", "misin"];
 
 /// What stands next to "unut" when it means what was just said.
 const THIS: [&str; 18] = [
     "bunu", "onu", "sunu", "bunlari", "onlari", "dedigimi", "dediklerimi", "soyledigimi", "soylediklerimi", "anlattigimi", "az", "once", "demin", "son", "gitsin", "sen", "bu", "konusmayi",
 ];
 /// What stands there when it means everything, as long as nothing else is named.
-const ALL: [&str; 7] = ["hepsini", "tumunu", "herseyi", "beni", "hakkimda", "seyi", "hafizani"];
+const ALL: [&str; 10] = ["hepsini", "tumunu", "herseyi", "beni", "benimle", "hakkimda", "hakkimdaki", "seyi", "hafizani", "ogrendiklerini"];
+/// Only what is remembered can be forgotten like this.
+const REMEMBERED: [&str; 10] = ["ilgili", "hakkinda", "hakkindaki", "bildigini", "bildigin", "bildiklerini", "bildiklerinin", "ogrendigini", "ogrendiklerini", "hatirladigini"];
 /// Words around the thing that is to be forgotten.
-const AROUND: [&str; 26] = [
-    "ilgili", "hakkinda", "hakkindaki", "bildigini", "bildigin", "bildiklerini", "bildiklerinin", "ogrendigini", "ogrendiklerini", "hatirladigini", "her", "sey", "seyi", "seyleri", "kim", "ne", "nerede", "nasil",
-    "oldugunu", "benim", "olan", "dair", "de", "da", "uygulamami", "bilgiyi",
-];
+const AROUND: [&str; 17] = ["ile", "her", "sey", "seyi", "seyleri", "kim", "ne", "nerede", "nasil", "oldugunu", "benim", "olan", "dair", "de", "da", "uygulamami", "bilgiyi"];
 
 fn is_verb(words: &[&str]) -> Option<usize> {
     match words {
@@ -62,7 +61,7 @@ pub fn command(said: &str, facts: &[Fact], today: Date) -> Option<Command> {
     if words.iter().any(|word| ABOUT_ME.contains(word)) && words.iter().any(|word| TELL.contains(word)) && is_only(&[&ABOUT_ME, &TELL, &BESIDES]) {
         return Some(Command::Show);
     }
-    if matches!(words[..], ["hafiza", "sayfasini", "ac" | "goster"]) {
+    if matches!(words[..], ["hafiza", "sayfasini", "ac" | "goster"] | ["hafizayi", "ac" | "goster"]) {
         return Some(Command::Show);
     }
     if matches!(words[..], ["hafizani", "sil" | "temizle" | "bosalt" | "sifirla"]) {
@@ -80,15 +79,15 @@ pub fn command(said: &str, facts: &[Fact], today: Date) -> Option<Command> {
     if rest.iter().all(|word| THIS.contains(word)) {
         return Some(Command::ForgetThis);
     }
-    let what: Vec<&str> = rest.iter().copied().filter(|word| !AROUND.contains(word) && !ALL.contains(word) && !THIS.contains(word)).collect();
+    let is_beside = |word: &&str| [&AROUND[..], &REMEMBERED, &ALL, &THIS].iter().any(|list| list.contains(word));
+    let what: Vec<&str> = rest.iter().copied().filter(|word| !is_beside(word)).collect();
     if what.is_empty() {
         return rest.iter().any(|word| ALL.contains(word)).then_some(Command::ForgetEverything);
     }
     // every word has to fit: "yarınki toplantıyı unut" is about the calendar, not about the app he meets in
     let what = what.join(" ");
     let found: Vec<u32> = facts.iter().filter(|fact| fact::is_live(fact, today) && speaks_of_all(fact, &what)).map(|fact| fact.id).collect();
-    let speaks_of_memory = rest.iter().any(|word| AROUND[..12].contains(word));
-    (speaks_of_memory || !found.is_empty()).then_some(Command::Forget(found))
+    (rest.iter().any(|word| REMEMBERED.contains(word)) || !found.is_empty()).then_some(Command::Forget(found))
 }
 
 fn speaks_of_all(fact: &Fact, what: &str) -> bool {
@@ -116,10 +115,10 @@ mod tests {
 
     #[test]
     fn he_can_ask_what_is_known_about_him() {
-        for said in ["Benim hakkımda ne biliyorsun?", "hakkımda neler biliyorsun", "Hakkımda bildiklerini göster lütfen", "Hafızanı göster", "hafızanda ne var", "Neler hatırlıyorsun", "beni ne kadar tanıyorsun", "Hakkımda her şeyi söyle", "Hafıza sayfasını aç"] {
+        for said in ["Benim hakkımda ne biliyorsun?", "hakkımda neler biliyorsun", "Hakkımda bildiklerini göster lütfen", "Hafızanı göster", "hafızanda ne var", "Neler hatırlıyorsun", "beni ne kadar tanıyorsun", "Hakkımda her şeyi söyle", "Benimle ilgili ne biliyorsun?", "Hafıza sayfasını aç", "Hafızayı göster"] {
             assert_eq!(heard(said), Some(Command::Show), "{said}");
         }
-        for said in ["Benim hakkımda", "Ali'ye benim hakkımda ne biliyorsun diye sor", "Atatürk hakkında ne biliyorsun", "hafızada ne kadar yer var", "ne var ne yok", "Hakkımda sayfasını aç", ""] {
+        for said in ["Benim hakkımda", "Ali'ye benim hakkımda ne biliyorsun diye sor", "Atatürk hakkında ne biliyorsun", "hafızada ne kadar yer var", "ne var ne yok", "Hakkımda sayfasını aç", "Benimle ilgili haberleri göster", ""] {
             assert_ne!(heard(said), Some(Command::Show), "{said}");
         }
     }
@@ -129,6 +128,7 @@ mod tests {
         for (said, ids) in [
             ("Kahveyi unut", vec![1]),
             ("kahveyle ilgili bildiğini unut", vec![1]),
+            ("kahve ile ilgili her şeyi unut", vec![1]),
             ("Annemin kim olduğunu unutur musun", vec![2]),
             ("Fatma Hanım'ı unut lütfen", vec![2]),
             ("Spotify'ı unut", vec![4, 5]),
@@ -140,7 +140,7 @@ mod tests {
         for said in ["Bunu unut", "unut bunu", "unut gitsin", "Az önce söylediğimi unut", "unut"] {
             assert_eq!(heard(said), Some(Command::ForgetThis), "{said}");
         }
-        for said in ["Her şeyi unut", "hepsini unut", "Hakkımda bildiğin her şeyi unut", "Beni unut", "Hafızanı sil", "benim hakkımda bildiklerini unut"] {
+        for said in ["Her şeyi unut", "hepsini unut", "Hakkımda bildiğin her şeyi unut", "Beni unut", "Hafızanı sil", "benim hakkımda bildiklerini unut", "Benimle ilgili her şeyi unut", "Hakkımdaki her şeyi unut", "Öğrendiklerini unut"] {
             assert_eq!(heard(said), Some(Command::ForgetEverything), "{said}");
         }
     }
@@ -157,6 +157,7 @@ mod tests {
             "Yarınki toplantıyı unut",
             "Unut beni şarkısını aç",
             "Bisikletimi unut",
+            "Her sabahki alarmı unut",
         ] {
             assert_eq!(heard(said), None, "{said}");
         }

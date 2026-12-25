@@ -50,14 +50,17 @@ Claude are asked through one interface, OpenAI's chat completions (`mac/src/brai
 - **Facts** (`mac/src/core/fact.rs`): whom and which app he means by a word, and how he wants things done. One thing has one
   value, and a new one takes its place. After a conversation, or at once when he says "unutma" or "bundan sonra", a Claude of
   its own (`mac/src/memory.rs`) gets what he said and what came of it, never what a screen showed. Code believes only what is
-  found in his own words or in a step he agreed to.
+  found in his own words, or a name on the card for a message or a call he agreed to. Passwords, codes, money and health are
+  left out.
 - **Use** (`mac/src/core/usage.rs`): which app came to the front when, for four weeks, without banks, health, faith, dating and
   passwords. What is counted from that is a guess and allows nothing.
 - With a request Claude is told whom he means, which apps he uses and at most eight other facts that fit. A habit looks for
-  "annem" under the name the phone has for her.
+  "annem" under the name the phone has for her, and gives way to what he has told: after "Elif'e hep Instagram'dan yaz" she
+  gets a habit of her own, and everybody else is written to as before.
 - The page "Hafıza" shows everything with its reason. There, and out loud ("bunu unut", "benim hakkımda ne biliyorsun"), he
-  corrects and forgets. Code does that and no model: the files are written anew, habits made of it go with it, and the Claude
-  processes that have heard of it are replaced. For 30 days it does not come back by itself.
+  corrects and forgets. Code does that and no model: the files are written anew, habits made of it go with it, the app clears
+  it out of its list of requests, and the Claude processes that have heard of it are replaced. For 30 days it does not come
+  back by itself.
 
 ## The way to the phone
 
@@ -104,7 +107,7 @@ travels with every message to the lock screen and with every alarm, because thos
 | facts, use, habits, plans, unfinished jobs | sealed files in `~/Library/Application Support/Freefall` on the Mac, kept out of backups |
 | settings, the phone's address | files only the owner can read, in the same folder |
 | the passcode, his keys of other providers, the key of the sealed files, the key of the app, the key the phone knows this Mac by | the Mac's Keychain |
-| the last fifty requests, without the answers | the app's own folder on the phone, kept out of backups |
+| the last fifty requests and what came of them, without answers read off a page | the app's own folder on the phone, kept out of backups |
 | the voices | the app's own folder on the phone, put there by `tools/voice.sh` |
 
 What leaves the two devices: what he says and what came of it, the facts that fit it, and the visible text of the pages the

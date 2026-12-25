@@ -59,14 +59,19 @@ pub enum Action {
 }
 
 #[derive(Debug, Clone, PartialEq, thiserror::Error)]
-#[error("not an action line: {0}")]
-pub struct Unreadable(pub String);
+pub enum Unreadable {
+    #[error("not an action line: {0}")]
+    Action(String),
+    /// It does not even begin like one.
+    #[error("not an action line: {0}")]
+    Talk(String),
+}
 
 pub fn parse(line: &str) -> Result<Action, Unreadable> {
     let line = line.trim();
     let (verb, rest) = line.split_once(char::is_whitespace).unwrap_or((line, ""));
     let rest = rest.trim();
-    let unreadable = || Unreadable(line.to_owned());
+    let unreadable = || Unreadable::Action(line.to_owned());
     let words = || quoted(rest).map(|(text, _)| text).unwrap_or_else(|| rest.to_owned());
     Ok(match verb.to_lowercase().as_str() {
         "open" | "launch" => {
@@ -139,7 +144,7 @@ pub fn parse(line: &str) -> Result<Action, Unreadable> {
         },
         "done" => Action::Done(words()),
         "fail" => Action::Fail(words()),
-        _ => return Err(unreadable()),
+        _ => return Err(Unreadable::Talk(line.to_owned())),
     })
 }
 
@@ -219,5 +224,7 @@ mod tests {
         for line in ["tap", "tap now", "scroll left", "I will tap 3", "type 3 no quotes", "touch 2000 1", "open Saat", "keep saat", "keep \"15:00\""] {
             assert!(parse(line).is_err(), "{line}");
         }
+        // who forgot the quotes meant to do something, who explains himself did not
+        assert!(matches!(parse("open Saat"), Err(Unreadable::Action(_))) && matches!(parse("The owner asked for Apple Music."), Err(Unreadable::Talk(_))));
     }
 }

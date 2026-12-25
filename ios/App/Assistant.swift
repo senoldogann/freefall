@@ -12,6 +12,10 @@ struct Turn: Identifiable, Codable, Equatable {
     let result: String
     let hasWorked: Bool
     let date: Date
+    /// What was read off a page for him may be somebody's message or an account. It is shown and never written down.
+    var answer: String?
+
+    private enum CodingKeys: CodingKey { case id, request, result, hasWorked, date }
 }
 
 /// One conversation at a time: listen, pass it to the Mac, say what came of it.
@@ -357,13 +361,16 @@ final class Assistant {
         case .job: look(at: message.job)
         case .done, .answer, .failed:
             let result: Phase = message.type == .failed ? .failed : .landed
-            if let job, message.task == job.id { close(job, result, text) } else { finish(result, text) }
+            // what was read off a page is told, but not kept
+            let kept = message.type == .answer ? "Cevapladım." : text
+            if let job, message.task == job.id { close(job, result, text) } else { finish(result, text, kept: kept) }
         case .report:
             // something that was planned; if the owner is talking to us right now, it waits in the list
-            guard !phase.isBusy else { return remember(message.request ?? "", text, message.hasWorked ?? false) }
+            let kept = message.hasWorked == true ? "Yapıldı." : text
+            guard !phase.isBusy else { return remember(message.request ?? "", text, kept: kept, message.hasWorked ?? false) }
             heard = message.request ?? ""
             phase = .working
-            finish(message.hasWorked == true ? .landed : .failed, text)
+            finish(message.hasWorked == true ? .landed : .failed, text, kept: kept)
         }
     }
 
@@ -400,12 +407,15 @@ final class Assistant {
     @ObservationIgnored var losesNextAnswer = false
     #endif
 
-    private func finish(_ result: Phase, _ text: String) {
+    private func finish(_ result: Phase, _ text: String) { finish(result, text, kept: text) }
+
+    /// `kept` is what the list of past requests says about it once the app has been gone.
+    private func finish(_ result: Phase, _ text: String, kept: String) {
         guard phase == .working || phase == .asking else { return }
         errand = nil
         waiting?.cancel()
         show(result, text)
-        remember(heard, text, result == .landed)
+        remember(heard, text, kept: kept, result == .landed)
         isTelling = true
         hearing = Task {
             await mouth.say(text)
@@ -468,22 +478,22 @@ final class Assistant {
     private func close(_ job: Job, _ result: Phase, _ text: String) {
         self.job = nil
         // if the owner is busy with something else, it waits in the list
-        guard !isBusy(besides: job) else { return remember(job.request, text, result == .landed) }
+        guard !isBusy(besides: job) else { return remember(job.request, text, kept: text, result == .landed) }
         heard = job.request
         phase = .working
         finish(result, text)
     }
 
-    private func remember(_ request: String, _ result: String, _ hasWorked: Bool) {
+    private func remember(_ request: String, _ text: String, kept: String, _ hasWorked: Bool) {
         readPast()
-        past = Array(([Turn(id: UUID(), request: request, result: result, hasWorked: hasWorked, date: .now)] + past).prefix(50))
+        past = Array(([Turn(id: UUID(), request: request, result: kept, hasWorked: hasWorked, date: .now, answer: text)] + past).prefix(50))
         keepPast()
     }
 
     /// What the Mac has forgotten is not to be read here either.
     private func forget(_ forgotten: Forgotten) {
         readPast()
-        past.removeAll { forgotten.concerns($0.request) || forgotten.concerns($0.result) }
+        past.removeAll { forgotten.concerns($0.request) || forgotten.concerns($0.answer ?? $0.result) }
         keepPast()
     }
 
@@ -503,8 +513,7 @@ final class Assistant {
 
     private func keepPast() {
         guard !isPastUnread else { return }
-        // an answer may be somebody's message or a page of a bank: that there was one is all that goes to the disk
-        let turns = past.map { Turn(id: $0.id, request: $0.request, result: $0.hasWorked ? "Yapıldı." : "Olmadı.", hasWorked: $0.hasWorked, date: $0.date) }
+        let turns = past
         saving = Task { [saving] in
             // one after another, and never while somebody waits for an answer
             await saving?.value

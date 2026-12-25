@@ -41,19 +41,20 @@ pub async fn install(udid: &str) -> Result<(), SetupError> {
     if store::introduction(udid).is_none() {
         store::keep_introduction(udid, &remote::introduce(door.as_ref()).await?)?;
     }
-    let home = PathBuf::from(std::env::var("HOME").unwrap_or_default());
-    let folder = home.join("Library/Application Support/Freefall");
+    let (folder, agent) = (store::folder(), agent());
     let program = folder.join("freefall");
-    let agent = home.join("Library/LaunchAgents").join(format!("{LABEL}.plist"));
-    // it cannot be replaced while it runs; not running yet is fine
-    let _ = launchctl("bootout", &agent);
+    // what can be refused comes first, so that it does not cost him the version that runs
     write(&folder, |folder| std::fs::create_dir_all(folder))?;
     keep_out_of_backups(&folder)?;
+    let seal = store::seal()?;
+    // it cannot be replaced while it runs; not running yet is fine
+    let _ = launchctl("bootout", &agent);
     let here = std::env::current_exe().map_err(|source| SetupError::File { path: program.clone(), source })?;
     if here != program {
         write(&program, |program| std::fs::copy(&here, program).map(drop))?;
     }
-    describe(&program, &home.join("Library/Logs/Freefall.log"), udid).to_file_xml(&agent)?;
+    store::seal_up(&folder, &seal)?;
+    describe(&program, &home().join("Library/Logs/Freefall.log"), udid).to_file_xml(&agent)?;
     if !launchctl("bootstrap", &agent) {
         return Err(SetupError::Launch("bootstrap"));
     }
@@ -68,9 +69,25 @@ pub async fn bring_tools_back(udid: &str) -> bool {
 }
 
 pub fn uninstall() -> Result<(), SetupError> {
-    let agent = PathBuf::from(std::env::var("HOME").unwrap_or_default()).join("Library/LaunchAgents").join(format!("{LABEL}.plist"));
+    let agent = agent();
     let _ = launchctl("bootout", &agent);
     write(&agent, |agent| std::fs::remove_file(agent))
+}
+
+/// Makes room for a version from before there were sealed files, which is to be installed next. It would start without plans
+/// and habits otherwise.
+pub fn go_back() -> Result<(), SetupError> {
+    let seal = store::seal()?;
+    let _ = launchctl("bootout", &agent());
+    Ok(store::unseal(&store::folder(), &seal)?)
+}
+
+fn home() -> PathBuf {
+    PathBuf::from(std::env::var("HOME").unwrap_or_default())
+}
+
+fn agent() -> PathBuf {
+    home().join("Library/LaunchAgents").join(format!("{LABEL}.plist"))
 }
 
 fn write(path: &Path, work: impl Fn(&Path) -> std::io::Result<()>) -> Result<(), SetupError> {

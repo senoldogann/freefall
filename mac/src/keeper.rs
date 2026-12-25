@@ -28,6 +28,8 @@ const SILENCE: Duration = Duration::from_secs(180);
 #[derive(Debug)]
 pub enum Found {
     Lesson(Lesson),
+    /// Whoever was sent did not come back with anything.
+    Nothing,
     /// What a sentence is about that the owner wrote anew.
     Meaning(u32, New),
 }
@@ -54,6 +56,8 @@ pub struct Keeper {
     pub postponed: Vec<Correction>,
     /// Who looks a conversation through.
     pub thinker: Thinker,
+    /// What was forgotten and the app has not heard yet, because it was away.
+    pub owed: Option<Forgotten>,
 }
 
 impl Keeper {
@@ -77,6 +81,7 @@ impl Keeper {
             in_front: Vec::new(),
             postponed: Vec::new(),
             thinker,
+            owed: None,
         })
     }
 
@@ -89,6 +94,11 @@ impl Keeper {
 
     pub fn names(&self, today: Date) -> Vec<fact::Name> {
         fact::names(&self.facts.now().facts, today)
+    }
+
+    /// What he has told about whoever or whatever he speaks of.
+    pub fn about(&self, said: &str, today: Date) -> Vec<Fact> {
+        fact::about(&self.facts.now().facts, said, today).into_iter().cloned().collect()
     }
 
     /// What to tell the model with a request. Within one conversation nothing is told twice.
@@ -113,15 +123,16 @@ impl Keeper {
 
     // Learning
 
-    /// One more request of the conversation. Somebody who wants something remembered need not fall silent first.
+    /// One more request of the conversation. Somebody who wants something remembered or forgotten need not fall silent
+    /// first.
     pub fn hear(&mut self, turn: Turn, today: Date) {
         if self.talk.is_empty() {
             self.fresh.clear();
         }
-        let is_telling = memory::is_telling(&turn.said);
+        let is_about_memory = memory::is_telling(&turn.said) || memory::is_forgetting(&turn.said);
         self.talk.push(turn);
         self.last_turn = Some(Instant::now());
-        if is_telling {
+        if is_about_memory {
             self.look_through(today);
         }
     }
@@ -137,7 +148,10 @@ impl Keeper {
         tokio::spawn(async move {
             match memory::learn(&thinker, &talk, &known.iter().collect::<Vec<_>>(), today).await {
                 Ok(lesson) => drop(tell.send(Found::Lesson(lesson))),
-                Err(error) => warn!(%error, "a conversation was not looked through"),
+                Err(error) => {
+                    warn!(%error, "a conversation was not looked through");
+                    let _ = tell.send(Found::Nothing);
+                }
             }
         });
     }
@@ -151,11 +165,19 @@ impl Keeper {
     pub fn learn(&mut self, found: &Found, habits: &mut Habits, today: Date) -> Result<Option<Forgotten>, StoreError> {
         let lesson = match found {
             Found::Lesson(lesson) => lesson,
-            Found::Meaning(id, new) => return self.change(fact::understood(self.facts.now(), *id, new.slot.as_deref(), new.name.as_ref(), today), habits, today).map(|()| None),
+            Found::Nothing => {
+                // he was told that it is remembered, so it is tried once more when the conversation is over
+                self.looked_through = 0;
+                return Ok(None);
+            }
+            Found::Meaning(id, new) => return self.change(fact::understood(self.facts.now(), *id, new, today), habits, today).map(|()| None),
         };
         info!(new = lesson.new.len(), over = lesson.over.len(), unwanted = lesson.unwanted.len(), refused = ?lesson.refused, "conversation looked through");
         let (before, forgotten) = (self.facts.now().last_id, self.words_of(&lesson.unwanted, today));
-        let memory = memory::after(self.facts.now(), lesson, today);
+        // two may have looked through the same words, each with a sentence of its own for them
+        let is_learned = |new: &&New| self.facts.now().facts.iter().any(|fact| self.fresh.contains(&fact.id) && fact::is_one_sentence(&fact.quote, &new.quote));
+        let lesson = Lesson { new: lesson.new.iter().filter(|new| !is_learned(new)).cloned().collect(), ..lesson.clone() };
+        let memory = memory::after(self.facts.now(), &lesson, today);
         self.fresh.extend(memory.facts.iter().map(|fact| fact.id).filter(|id| *id > before));
         self.change(memory, habits, today)?;
         Ok((!lesson.unwanted.is_empty()).then_some(forgotten))
@@ -173,10 +195,13 @@ impl Keeper {
         Forgotten { words: gone.flat_map(words).filter(|words| !words.is_empty()).collect(), is_everything: false }
     }
 
-    /// Takes over the memory as it is now. Habits that rest on what is not known any more go with it.
+    /// Takes over the memory as it is now. Habits that rest on what is not known any more go with it, and so do those that
+    /// do not go by what is new.
     fn change(&mut self, memory: Memory, habits: &mut Habits, today: Date) -> Result<(), StoreError> {
-        let traces = fact::traces(&fact::lost(self.facts.now(), &memory, today));
-        habits.keep(habit::untouched(habits.all(), &traces))?;
+        let before = self.facts.now();
+        let is_new = |fact: &&Fact| fact::is_live(fact, today) && !before.facts.iter().any(|old| old.id == fact.id && old.text == fact.text);
+        let left = habit::untouched(habits.all(), &fact::lost(before, &memory, today));
+        habits.keep(memory.facts.iter().filter(is_new).fold(left, |habits, new| habit::up_to_date(&habits, new)))?;
         self.facts.change(memory)
     }
 
@@ -188,11 +213,15 @@ impl Keeper {
             self.look_through(today);
             self.end_talk();
         }
-        if self.usage.now().counted == Some(today) {
+        let last = self.usage.now().counted;
+        if last == Some(today) {
             return Ok(false);
         }
+        // what held for a while is over, and so is what was done because of it
+        let over = fact::traces(&fact::expired(&self.facts.now().facts, last, today));
+        habits.keep(habit::untouched(habits.all(), &over))?;
         self.usage.change(Diary { counted: Some(today), ..usage::tidied(self.usage.now(), today) })?;
-        self.recount(habits, today)?;
+        self.recount(today)?;
         Ok(true)
     }
 
@@ -202,10 +231,10 @@ impl Keeper {
         self.last_turn = None;
     }
 
-    fn recount(&mut self, habits: &mut Habits, today: Date) -> Result<(), StoreError> {
+    /// Habits stay: that he used an app less this week says nothing about what he asked for.
+    fn recount(&mut self, today: Date) -> Result<(), StoreError> {
         let counts = usage::count(self.usage.now(), today, &|app| self.catalog.name(app).map(str::to_owned));
-        let memory = fact::recounted(&fact::tidied(self.facts.now(), today), &counts, today);
-        self.change(memory, habits, today)
+        self.facts.change(fact::recounted(&fact::tidied(self.facts.now(), today), &counts, today))
     }
 
     // Seeing which apps he uses
@@ -266,7 +295,7 @@ impl Keeper {
             (Correction::Forget { .. }, Some(Thing::Use(app))) => {
                 self.usage.change(usage::without(self.usage.now(), &app))?;
                 self.facts.change(fact::shunning(self.facts.now(), &app, today))?;
-                self.recount(habits, today)?;
+                self.recount(today)?;
                 Ok(None)
             }
             (Correction::Change { text, .. }, Some(Thing::Fact(id))) => self.rewrite(id, text.trim(), habits, today),
@@ -280,8 +309,8 @@ impl Keeper {
 
     /// The owner puts a sentence differently. What may not be kept stays as it was.
     fn rewrite(&mut self, id: u32, text: &str, habits: &mut Habits, today: Date) -> Result<Option<Forgotten>, StoreError> {
-        let is_new = self.facts.now().facts.iter().any(|fact| fact.id == id && fact::is_live(fact, today) && fact.text != text);
-        if !is_new || text.is_empty() || fact::is_secret(text) {
+        let Some(fact) = self.facts.now().facts.iter().find(|fact| fact.id == id && fact::is_live(fact, today) && fact.text != text) else { return Ok(None) };
+        if text.is_empty() || fact::is_secret(text, fact.slot.as_deref()) {
             return Ok(None);
         }
         self.change(fact::changed(self.facts.now(), id, text, today), habits, today)?;
@@ -309,9 +338,14 @@ impl Keeper {
     /// Forgets these facts and the conversation at hand.
     pub fn forget(&mut self, ids: &[u32], habits: &mut Habits, today: Date) -> Result<Forgotten, StoreError> {
         let mut forgotten = self.words_of(ids, today);
-        if ids.is_empty() {
-            // nothing was learned from it yet, but the phone has written down what he said
-            forgotten.words.extend(self.talk.last().map(|turn| turn.said.clone()));
+        if ids.is_empty()
+            && let Some(Turn { said, .. }) = self.talk.last()
+        {
+            // nothing was learned from it yet, but the phone has written down what he said, and so has a habit of just that
+            forgotten.words.push(said.clone());
+            if let Some((pattern, _)) = habit::recall(habits.all(), said, &[]).filter(|(pattern, _)| !pattern.contains('*')) {
+                habits.forget(&pattern)?;
+            }
         }
         self.change(fact::forgotten(self.facts.now(), ids, today), habits, today)?;
         self.drop_talk();
@@ -427,14 +461,55 @@ mod tests {
     #[tokio::test]
     async fn what_he_has_just_said_can_be_taken_back() {
         let mut home = home();
-        home.keeper.hear(Turn { said: "yarın yediye alarm kur".into(), ..Turn::default() }, NOW.date());
+        home.keeper.hear(Turn { said: "Ayşe'nin hediyesini ara".into(), ..Turn::default() }, NOW.date());
+        home.habits.learn("Ayşe'nin hediyesini ara", vec!["find \"Safari\" \"hediye\"".into()], NOW).expect("written");
+        home.habits.learn("* ara", vec!["find \"Safari\" \"*1\"".into()], NOW).expect("written");
         let forgotten = home.keeper.forget(&home.keeper.fresh(), &mut home.habits, NOW.date()).expect("written");
-        assert_eq!(forgotten.words, ["yarın yediye alarm kur"]);
+        assert_eq!(forgotten.words, ["Ayşe'nin hediyesini ara"]);
+        // a habit of just these words goes with them, one for everything stays
+        assert_eq!(home.habits.all().iter().map(|habit| habit.pattern.as_str()).collect::<Vec<_>>(), ["* ara"]);
         // and what was learned from this conversation, but nothing from before
         home.keeper.learn(&lesson(&[MUSIC]), &mut home.habits, NOW.date()).expect("written");
         home.keeper.hear(Turn { said: "annem kim".into(), ..Turn::default() }, NOW.date());
         home.keeper.learn(&lesson(&[MOTHER]), &mut home.habits, NOW.date()).expect("written");
         assert_eq!(home.keeper.fresh(), [2]);
+    }
+
+    #[test]
+    fn words_that_were_looked_through_twice_are_learned_once() {
+        let mut home = home();
+        home.keeper.learn(&lesson(&[MOTHER]), &mut home.habits, NOW.date()).expect("written");
+        let Found::Lesson(mut again) = lesson(&[MOTHER, MUSIC]) else { return };
+        again.new[0] = New { text: "Annen rehberde Fatma Hanım diye kayıtlı.".into(), slot: Some("mom".into()), ..again.new[0].clone() };
+        home.keeper.learn(&Found::Lesson(again), &mut home.habits, NOW.date()).expect("written");
+        assert_eq!(home.keeper.facts.now().facts.iter().map(|fact| fact.text.as_str()).collect::<Vec<_>>(), [MOTHER.0, MUSIC.0]);
+    }
+
+    #[test]
+    fn a_wish_that_is_forgotten_does_not_live_on_in_a_habit() {
+        let mut home = home();
+        home.keeper.learn(&lesson(&[("Kahveyi sütlü içiyorsun.", "coffee", None)]), &mut home.habits, NOW.date()).expect("written");
+        home.habits.learn("bana kahve söyle", vec!["open \"Foodora\"".into(), "tap \"Sütlü\"".into()], NOW).expect("written");
+        home.habits.learn("Foodora'yı göster", vec!["open \"Foodora\"".into()], NOW).expect("written");
+        home.keeper.forget(&[1], &mut home.habits, NOW.date()).expect("written");
+        assert_eq!(home.habits.all().len(), 1);
+    }
+
+    #[test]
+    fn what_held_for_a_while_takes_its_habits_along() {
+        let mut home = home();
+        let Found::Lesson(mut week) = lesson(&[("Bu hafta Helsinki'desin.", "current place", None)]) else { return };
+        week.new[0].until = Some(jiff::civil::date(2026, 12, 27));
+        home.keeper.learn(&Found::Lesson(week), &mut home.habits, NOW.date()).expect("written");
+        home.habits.learn("en yakın kafeyi göster", vec!["find \"Harita\" \"Helsinki kafe\"".into()], NOW).expect("written");
+        for (days, left) in [(0, 1), (2, 1), (3, 0)] {
+            home.keeper.tick(&mut home.habits, NOW.saturating_add(jiff::Span::new().days(days))).expect("written");
+            assert_eq!(home.habits.all().len(), left, "after {days} days");
+        }
+        // that is over once and for all
+        home.habits.learn("en yakın kafeyi göster", vec!["find \"Harita\" \"Helsinki kafe\"".into()], NOW).expect("written");
+        home.keeper.tick(&mut home.habits, NOW.saturating_add(jiff::Span::new().days(4))).expect("written");
+        assert_eq!(home.habits.all().len(), 1);
     }
 
     #[test]
@@ -504,5 +579,9 @@ mod tests {
         assert_eq!(texts, ["Müzik için çoğunlukla Spotify açıyorsun.", "Spotify"]);
         // a guess names nobody, so no habit and no message rests on it
         assert!(home.keeper.names(NOW.date()).is_empty());
+        // nor does it take a habit along when he uses the app less
+        home.habits.learn("müzik aç", vec!["open \"Spotify\"".into()], NOW).expect("written");
+        assert_eq!(home.keeper.tick(&mut home.habits, NOW.saturating_add(jiff::Span::new().days(20))).ok(), Some(true));
+        assert!(home.keeper.facts.now().facts.is_empty() && home.habits.all().len() == 1);
     }
 }

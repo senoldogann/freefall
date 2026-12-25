@@ -26,8 +26,8 @@ func writesWhatTheOwnerWants(correction: Correction, line: String) throws {
 }
 
 @Test func whatIsForgottenIsFoundInPastRequests() throws {
-    let forgotten = try JSONDecoder().decode(Forgotten.self, from: Data(#"{"words":["annem","Fatma Hanım","Ali"],"is_everything":false}"#.utf8))
-    for text in ["Anneme geliyorum yaz", "annemden gelen mesajı oku", "Fatma Hanım'a yazdım.", "Son mesaj Fatma Hanımdan", "Ali'yi ara", "aliye yaz"] {
+    let forgotten = try JSONDecoder().decode(Forgotten.self, from: Data(#"{"words":["annem","Fatma Hanım","Ali","ortak","oğul"],"is_everything":false}"#.utf8))
+    for text in ["Anneme geliyorum yaz", "annemden gelen mesajı oku", "Fatma Hanım'a yazdım.", "Son mesaj Fatma Hanımdan", "Ali'yi ara", "aliye yaz", "Ortağıma yaz", "Oğlumu ara"] {
         #expect(forgotten.concerns(text), "\(text)")
     }
     for text in ["Alışveriş listesini aç", "Fatma'yı ara", "Hanımeli çiçeği ara", "Müzik aç", ""] {

@@ -368,7 +368,7 @@ impl Service {
                     info!(lines = lines.len(), "habit learned");
                     self.habits.learn(&pattern, lines, now())?;
                     self.last_habit = Some((pattern, Instant::now()));
-                    self.show_memory(app.as_ref(), None);
+                    self.show_memory(app.as_ref());
                     continue;
                 }
                 Some(news) = self.brains.news() => {
@@ -469,7 +469,7 @@ impl Service {
                         self.put_away(&id)?;
                     }
                     self.show_plans(app.as_ref());
-                    self.show_memory(app.as_ref(), None);
+                    self.show_memory(app.as_ref());
                     self.show_notices(app.as_ref());
                     self.show_job(app.as_ref());
                 }
@@ -495,7 +495,7 @@ impl Service {
                         self.correct(&correction, &mut guess, app.as_ref())?;
                     }
                     if self.keeper.tick(&mut self.habits, now())? {
-                        self.show_memory(app.as_ref(), None);
+                        self.show_memory(app.as_ref());
                     }
                 }
             }
@@ -509,7 +509,9 @@ impl Service {
             return Some(Known { pattern: None, lines: Vec::new() });
         }
         let names = self.keeper.names(now().date());
-        if let Some((pattern, lines)) = habit::recall(self.habits.all(), words, &names) {
+        if let Some((pattern, lines)) = habit::recall(self.habits.all(), words, &names)
+            && !habit::is_wrong_for(&self.keeper.about(words, now().date()), words, &pattern, &lines)
+        {
             return Some(Known { pattern: Some(pattern), lines });
         }
         let name = habit::app_to_open(words)?;
@@ -531,9 +533,9 @@ impl Service {
             return;
         }
         let (said, way, page, tell) = (said.to_owned(), report.way.clone(), report.page.clone(), self.lessons.0.clone());
-        let (thinker, names) = (self.talk.thinker.clone(), self.keeper.names(now().date()));
+        let (thinker, names, facts) = (self.talk.thinker.clone(), self.keeper.names(now().date()), self.keeper.about(&said, now().date()));
         tokio::spawn(async move {
-            match teacher::learn(&thinker, &teacher::Finished { said: &said, way: &way, result: &result, page: &page, names: &names }).await {
+            match teacher::learn(&thinker, &teacher::Finished { said: &said, way: &way, result: &result, page: &page, names: &names, facts: &facts }).await {
                 Ok(Some(lesson)) => drop(tell.send(lesson)),
                 Ok(None) => info!("nothing to learn from that"),
                 Err(error) => warn!(%error, "the teacher failed"),
@@ -566,7 +568,7 @@ impl Service {
                 info!("app connected");
                 self.is_paired = true;
                 self.show_plans(Some(&app));
-                self.show_memory(Some(&app), None);
+                self.show_memory(Some(&app));
                 self.show_brains(Some(&app));
                 self.show_notices(Some(&app));
                 self.tell_last(Some(&app));
@@ -756,7 +758,7 @@ impl Service {
         // with a guess they were told already
         let facts = if is_ahead { Vec::new() } else { self.keeper.tell(wish.request, is_following, now().date()) };
         let task = Task { request: wish.request, words: wish.words, plans: &mut self.plans, facts, is_following, known: lines, limits, consent, book, hands, stopped };
-        let mut open_question: Option<(String, oneshot::Sender<bool>)> = None;
+        let mut open_question: Option<(Option<String>, oneshot::Sender<bool>)> = None;
         let mut open_order: Option<(String, oneshot::Sender<Result<String, String>>)> = None;
         let outcome = {
             let work = async {
@@ -773,7 +775,7 @@ impl Service {
                     Some(text) = news.recv() => if let Some(app) = &app && wish.share.is_none() { tell(app, ToApp::Working { text }) },
                     Some((inquiry, reply)) = questions.recv() => {
                         info!("the owner is asked");
-                        open_question = Some((inquiry.place.clone(), reply));
+                        open_question = Some((remember::person(&inquiry), reply));
                         if let Some(app) = &app { tell(app, ToApp::Ask { inquiry }) }
                     }
                     Some(Errand { id, order, reply }) = orders.recv() => {
@@ -783,8 +785,8 @@ impl Service {
                     message = heard(&mut app) => match message {
                         Some(FromApp::Did { id, is_done, text }) => if let Some((_, reply)) = open_order.take_if(|(open, _)| *open == id) { let _ = reply.send(if is_done { Ok(text) } else { Err(text) }); },
                         Some(FromApp::Settings { settings }) => self.choices.change(settings)?,
-                        Some(FromApp::Consent { is_given }) => if let Some((place, reply)) = open_question.take() {
-                            self.approved.extend(remember::person(&place).filter(|_| is_given));
+                        Some(FromApp::Consent { is_given }) => if let Some((person, reply)) = open_question.take() {
+                            self.approved.extend(person.filter(|_| is_given));
                             let _ = reply.send(is_given);
                         },
                         Some(FromApp::Memory { correction }) => self.keeper.postponed.push(correction),

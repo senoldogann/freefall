@@ -33,6 +33,9 @@ enum Command {
     },
     /// Stops starting Freefall with this Mac
     Uninstall,
+    /// Stops Freefall and puts plans and habits back into plain files, for a version that knows no sealed ones. Install that
+    /// one next
+    Unseal,
     /// Keeps the phone's passcode in the Keychain, read from standard input, so that planned work can open the phone
     Passcode {
         #[arg(long)]
@@ -84,6 +87,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
         Command::Rehearse { words } => return Ok(freefall::control::rehearse(&words).await?),
         Command::Uninstall => return Ok(freefall::setup::uninstall()?),
+        Command::Unseal => return Ok(freefall::setup::go_back()?),
         Command::Passcode { phone, forget: true } => return Ok(store::forget_passcode(&phone)?),
         Command::Passcode { phone, forget: false } => {
             let mut passcode = String::new();
