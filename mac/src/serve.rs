@@ -747,7 +747,7 @@ impl Service {
         if wish.is_new_talk && self.talk.last_used.is_some() {
             self.talk.start_over()?;
         }
-        if self.judge.as_mut().is_some_and(|judge| !judge.is_there()) {
+        if self.judge.as_mut().is_some_and(|judge| !judge.mind.is_there()) {
             self.judge = judge(&self.talk.thinker)?;
         }
         let guess = match guess {
