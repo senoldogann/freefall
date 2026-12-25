@@ -317,7 +317,7 @@ impl Service {
                     info!(lines = lines.len(), "habit learned");
                     self.habits.learn(&pattern, lines, now())?;
                     self.last_habit = Some((pattern, Instant::now()));
-                    self.show_memory(app.as_ref(), None);
+                    self.show_memory(app.as_ref());
                     continue;
                 }
                 Some(sign_in) = self.sign_ins.recv() => {
@@ -399,7 +399,7 @@ impl Service {
                     }
                     self.last = Some(Begun { id, result });
                     self.show_plans(app.as_ref());
-                    self.show_memory(app.as_ref(), None);
+                    self.show_memory(app.as_ref());
                     self.show_notices(app.as_ref());
                 }
                 None => {
@@ -418,8 +418,8 @@ impl Service {
                     for correction in std::mem::take(&mut self.keeper.postponed) {
                         self.correct(&correction, &mut guess, app.as_ref())?;
                     }
-                    if self.keeper.tick(&mut self.habits, now())? {
-                        self.show_memory(app.as_ref(), None);
+                    if self.keeper.tick(now())? {
+                        self.show_memory(app.as_ref());
                     }
                 }
             }
@@ -489,7 +489,7 @@ impl Service {
                 info!("app connected");
                 self.is_paired = true;
                 self.show_plans(Some(&app));
-                self.show_memory(Some(&app), None);
+                self.show_memory(Some(&app));
                 self.show_notices(Some(&app));
                 return Ok(Some(app));
             }
