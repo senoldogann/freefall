@@ -30,7 +30,7 @@ pub trait Device {
     fn let_go(&mut self);
     fn press_return(&mut self) -> impl Future<Output = Result<(), PhoneError>>;
     fn picture(&mut self) -> impl Future<Output = Result<Vec<u8>, PhoneError>>;
-    fn perform(&mut self, command: &Command) -> impl Future<Output = Result<(), PhoneError>>;
+    fn perform(&mut self, command: &Command) -> impl Future<Output = Result<bool, PhoneError>>;
     fn home_screen(&mut self) -> impl Future<Output = Result<(plist::Value, Vec<Installed>), PhoneError>>;
     fn arrange(&mut self, layout: plist::Value) -> impl Future<Output = Result<(), PhoneError>>;
 }
@@ -91,7 +91,7 @@ impl Device for Phone {
         self.picture().await
     }
 
-    async fn perform(&mut self, command: &Command) -> Result<(), PhoneError> {
+    async fn perform(&mut self, command: &Command) -> Result<bool, PhoneError> {
         self.perform(command).await
     }
 

@@ -23,7 +23,7 @@ fn installed() -> Catalog {
     Catalog::new(vec![app(CHATS, "WhatsApp"), app("com.spotify.client", "Spotify"), app(NOTES, "Notes"), app("com.apple.mobiletimer", "Clock"), app("com.apple.mobilephone", "Phone"), app("com.apple.Music", "Music"), app(MAPS, "Maps")])
 }
 
-const ASKED: [(&str, &[&str]); 103] = [
+const ASKED: [(&str, &[&str]); 115] = [
     ("Telefondaki uygulamaları kapat", &["close all"]),
     ("telefondaki tüm uygulamaları kapat", &["close all"]),
     ("Açık olan bütün uygulamaları kapatır mısın", &["close all"]),
@@ -127,10 +127,22 @@ const ASKED: [(&str, &[&str]); 103] = [
     ("Pil sağlığım kaç", &["settings \"Pil Sağlığı\"", "answer value of \"Maksimum Kapasite\""]),
     ("Pilim kaç kere şarj oldu", &["settings \"Pil Sağlığı\"", "answer value of \"Devir Sayısı\""]),
     ("Gizlilik ayarlarına gir", &["settings \"Gizlilik ayarları\""]),
+    ("Yazıları büyüt", &["text bigger"]),
+    ("Telefondaki yazıları biraz büyütür müsün", &["text bigger"]),
+    ("Yazılar çok küçük", &["text bigger"]),
+    ("Yazı boyutunu küçült", &["text smaller"]),
+    ("Yazı boyutunu normale döndür", &["text usual"]),
+    ("Ekranı siyah beyaz yap", &["display gray on"]),
+    ("Telefonu siyah beyaz moda geçir", &["display gray on"]),
+    ("Ekranı tekrar renkli yap", &["display gray off"]),
+    ("Animasyonları kapat", &["display calm on"]),
+    ("Saydamlığı azalt", &["display solid on"]),
+    ("Kontrastı artır", &["display contrast on"]),
+    ("Siyah beyaz moddan çık", &["display gray off"]),
 ];
 
 /// Somebody has to think about these.
-const OTHERS: [&str; 61] = [
+const OTHERS: [&str; 66] = [
     "Uygulamaları kapatma", "Uygulamaları kapattın mı", "Uygulamaları kapatmadan önce sor", "Uygulamaları kapat ve telefonu kilitle", "Uygulamaları sil", "Uygulamaları güncelle",
     "WhatsApp'ı kapatma", "WhatsApp'ı kapat ve Spotify'ı aç", "WhatsApp'ı ve Spotify'ı kapat", "WhatsApp'ı sil", "Saati kapat", "Telefonu kapat", "Kapıyı kapat", "Işıkları kapat", "Alarmı kapat",
     "Ali'yi kapat", "Sesi açma", "Sesi aç mı", "Sesi kısık mı", "Alarmın sesini kıs", "Sesi yüzde kaç", "Sesi yüzde yüz elli yap", "Sesli mesaj aç", "Sesi aç ve müziği durdur",
@@ -138,7 +150,7 @@ const OTHERS: [&str; 61] = [
     "Bildirimleri kapat", "Haritayı kapat", "Telefonu ne zaman yeniden başlattım", "Telefonu kilitleme", "Uygulamasını kapat",
     "Kamerayı aç", "Safari'yi aç", "WhatsApp ayarlarını aç", "Wi-Fi açık mı", "Wi-Fi şifresini göster", "Bluetooth'u kapatma", "Bluetooth'u kapat ve müziği durdur", "Bluetooth kulaklığa bağlan", "Rahatsız etme modunu aç", "Odak modunu aç",
     "Ali'nin bildirimlerini kapat", "Siri'yi aç", "VPN'i kapat", "Pil yüzde kaç", "Pili değiştir", "Ayarları kapat", "Konumu Ali'ye gönder", "Akşam 11'de uçak modunu aç", "Evden çıkınca Wi-Fi'ı kapat", "Uçak modu ne işe yarar", "Ses kaydını aç",
-    "Telefonun ayarlarını sıfırla",
+    "Telefonun ayarlarını sıfırla", "Fotoğrafı siyah beyaz yap", "Bu yazıyı büyüterek oku", "Yazıları kopyala", "Ekranı büyüt", "Notun yazısını küçült",
 ];
 
 #[test]
@@ -210,8 +222,11 @@ async fn the_phone_is_only_told_and_not_looked_at() {
         ("Sesi yüzde 50 yap", "Ses yüzde 50.", "komut: Press([(VolumeDown, 16), (VolumeUp, 8)])"),
         ("Telefonu kilitle", "Kilitledim.", "komut: Lock"),
         ("Ekran görüntüsü al", "Ekran görüntüsünü aldım.", "komut: Screenshot"),
-        ("Karanlık modu aç", "Karanlık görünüm açık.", "komut: Dark(true)"),
+        ("Karanlık modu aç", "Karanlık görünüm açık.", "komut: Look(Dark, true)"),
         ("Müziği durdur", "Durdurdum.", "komut: Press([(Pause, 1)])"),
+        ("Ekranı siyah beyaz yap", "Ekran siyah beyaz.", "komut: Look(Gray, true)"),
+        ("Yazıları küçült", "Yazılar küçüldü.", "komut: Text(Smaller)"),
+        ("Yazıları biraz daha büyüt", "Zaten öyle, daha fazlası yok.", "komut: Text(Bigger)"),
     ] {
         assert_eq!(done(&world, said).await, (told(text), 0), "{said}");
         assert_eq!(world.facts().last().map(String::as_str), Some(fact), "{said}");

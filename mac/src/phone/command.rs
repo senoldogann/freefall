@@ -8,7 +8,7 @@ use idevice::{IdeviceError, RsdService};
 
 use super::keys::open_clipboard;
 use super::{Phone, PhoneError, from, key};
-use crate::core::command::{Button, Command, Place};
+use crate::core::command::{Button, Command, Look, Place, TextSize};
 
 /// A button by its page and its number in the tables for keyboards and remote controls.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -42,7 +42,15 @@ const MOVE: Duration = Duration::from_millis(14);
 const LINGERING: Duration = Duration::from_millis(400);
 
 impl Phone {
-    pub async fn perform(&mut self, command: &Command) -> Result<(), PhoneError> {
+    /// Returns whether there was anything left to do.
+    pub async fn perform(&mut self, command: &Command) -> Result<bool, PhoneError> {
+        if let Command::Text(size) = command {
+            return self.set_text(*size).await;
+        }
+        self.obey(command).await.map(|()| true)
+    }
+
+    async fn obey(&mut self, command: &Command) -> Result<(), PhoneError> {
         match command {
             Command::Press(presses) => self.press_buttons(&presses.iter().map(|(button, times)| (usage(*button), *times)).collect::<Vec<_>>()).await,
             Command::Show(Place::Apps) => self.press_buttons(&[(ALL_WINDOWS, 1)]).await,
@@ -51,7 +59,8 @@ impl Phone {
             Command::Show(Place::Notifications) => self.pull_down(0.25).await,
             Command::Lock => self.lock().await,
             Command::Screenshot => self.press_keys(&[&[key::COMMAND, key::SHIFT, key::THREE]]).await,
-            Command::Dark(is_dark) => self.set_dark(*is_dark).await,
+            Command::Look(look, is_on) => self.set_look(*look, *is_on).await,
+            Command::Text(size) => self.set_text(*size).await.map(drop),
             Command::Restart => self.with_power(async |power| power.restart().await).await,
             Command::PowerOff => self.with_power(async |power| power.shutdown().await).await,
             Command::Copy(text) => self.copy(text).await,
@@ -89,11 +98,28 @@ impl Phone {
         Ok(())
     }
 
-    async fn set_dark(&mut self, is_dark: bool) -> Result<(), PhoneError> {
+    async fn set_look(&mut self, look: Look, is_on: bool) -> Result<(), PhoneError> {
         let failed = from("appearance");
         let mut settings = ConfigurationServiceClient::connect_rsd(&mut self.route.tunnel, &mut self.route.services).await.map_err(&failed)?;
-        let style = if is_dark { UserInterfaceStyle::Dark } else { UserInterfaceStyle::Light };
-        settings.set_user_interface_style(style).await.map_err(&failed)
+        let set = match look {
+            Look::Dark => settings.set_user_interface_style(if is_on { UserInterfaceStyle::Dark } else { UserInterfaceStyle::Light }).await,
+            // a filter that takes all colours away has no strength
+            Look::Gray => settings.set_color_filter(is_on, is_on.then_some("Grayscale"), None).await,
+            Look::LessMotion => settings.set_reduce_motion(is_on).await,
+            Look::LessTransparency => settings.set_reduce_transparency(is_on).await,
+            Look::MoreContrast => settings.set_increase_contrast(is_on).await,
+        };
+        set.map_err(&failed)
+    }
+
+    /// Returns whether there is a size beyond the one there was.
+    async fn set_text(&mut self, size: TextSize) -> Result<bool, PhoneError> {
+        let failed = from("appearance");
+        let mut settings = ConfigurationServiceClient::connect_rsd(&mut self.route.tunnel, &mut self.route.services).await.map_err(&failed)?;
+        let now = settings.get_device_text_size().await.map_err(&failed)?;
+        let Some(wanted) = size.after(&now) else { return Ok(false) };
+        settings.set_device_text_size(wanted).await.map_err(&failed)?;
+        Ok(true)
     }
 
     async fn with_power(&mut self, act: impl AsyncFnOnce(&mut DiagnosticsRelayClient) -> Result<(), IdeviceError>) -> Result<(), PhoneError> {

@@ -38,8 +38,8 @@ use crate::ports::Device;
 use crate::store::{Layouts, StoreError};
 
 /// In the order in which the model reads about them.
-const ALL: [&Ability; 15] = [
-    &settings::SWITCH, &settings::PAGE, &settings::NOTIFICATIONS, &apps::CLOSE, &places::SHOW, &power::LOCK, &screenshot::SCREENSHOT, &sound::SOUND, &light::LIGHT, &media::MEDIA, &appearance::DARK, &clipboard::COPY, &icons::ICONS, &apps::UNINSTALL,
+const ALL: [&Ability; 17] = [
+    &settings::SWITCH, &settings::PAGE, &settings::NOTIFICATIONS, &apps::CLOSE, &places::SHOW, &power::LOCK, &screenshot::SCREENSHOT, &sound::SOUND, &light::LIGHT, &media::MEDIA, &appearance::DARK, &appearance::TEXT, &appearance::DISPLAY, &clipboard::COPY, &icons::ICONS, &apps::UNINSTALL,
     &power::POWER,
 ];
 
@@ -145,7 +145,7 @@ impl From<StoreError> for Trouble {
 /// Does it.
 pub async fn carry_out<D: Device>(work: &Work, phone: &mut D, tools: &mut Tools<'_>) -> Result<Told, Trouble> {
     match work {
-        Work::Tell(command) => Ok(phone.perform(command).await.map(|()| Told::AsWritten)?),
+        Work::Tell(command) => Ok(if phone.perform(command).await? { Told::AsWritten } else { Told::Owner("Zaten öyle, daha fazlası yok.".into()) }),
         Work::Close(which) => apps::close(which, phone, tools.catalog).await.map(Told::Owner),
         Work::Uninstall(name) => apps::uninstall(name, phone, tools.catalog).await.map(|()| Told::AsWritten),
         Work::Icons(wish) => icons::arrange(wish, phone, tools).await,

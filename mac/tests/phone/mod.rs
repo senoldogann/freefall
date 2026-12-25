@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use freefall::ax::{AxError, Data, Element, ObjectRef, Request, Response, Translator, traits};
 use freefall::core::catalog::{App, Catalog};
-use freefall::core::command::{Command, Place};
+use freefall::core::command::{Command, Place, TextSize};
 use freefall::core::conceal;
 use freefall::core::layout::Installed;
 use freefall::core::order::Order;
@@ -990,8 +990,9 @@ impl Device for SimulatedPhone {
         Ok(png.into_inner())
     }
 
-    async fn perform(&mut self, command: &Command) -> Result<(), PhoneError> {
-        self.does(TOLD, |state| state.obey(command)).await.map(drop)
+    async fn perform(&mut self, command: &Command) -> Result<bool, PhoneError> {
+        // the letters are as large as they get
+        self.does(TOLD, |state| state.obey(command)).await.map(|_| *command != Command::Text(TextSize::Bigger))
     }
 
     async fn home_screen(&mut self) -> Result<(plist::Value, Vec<Installed>), PhoneError> {

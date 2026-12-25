@@ -176,7 +176,8 @@ pub async fn uninstall<D: Device>(name: &str, phone: &mut D, catalog: &Catalog) 
     if app.bundle_id == OWN {
         return Err(Trouble::Refused("Freefall does not remove itself".into()));
     }
-    Ok(phone.perform(&Command::Uninstall(app.bundle_id.clone())).await?)
+    phone.perform(&Command::Uninstall(app.bundle_id.clone())).await?;
+    Ok(())
 }
 
 #[cfg(test)]
