@@ -646,7 +646,7 @@ impl Service {
         // with a guess they were told already
         let facts = if is_ahead { Vec::new() } else { self.keeper.tell(wish.request, is_following, now().date()) };
         let task = Task { request: wish.request, words: wish.words, plans: &mut self.plans, facts, is_following, known: lines, limits, consent, hands, stopped };
-        let mut open_question: Option<(String, oneshot::Sender<bool>)> = None;
+        let mut open_question: Option<(Option<String>, oneshot::Sender<bool>)> = None;
         let mut approved: Vec<String> = Vec::new();
         let mut open_order: Option<(String, oneshot::Sender<Result<String, String>>)> = None;
         let outcome = {
@@ -657,7 +657,7 @@ impl Service {
                     outcome = &mut work => break outcome,
                     Some(text) = news.recv() => if let Some(app) = &app { tell(app, ToApp::Working { text }) },
                     Some((inquiry, reply)) = questions.recv() => {
-                        open_question = Some((inquiry.place.clone(), reply));
+                        open_question = Some((remember::person(&inquiry), reply));
                         if let Some(app) = &app { tell(app, ToApp::Ask { inquiry }) }
                     }
                     Some(Errand { id, order, reply }) = orders.recv() => {
@@ -671,8 +671,8 @@ impl Service {
                             open_question = None;
                             let _ = stop.send(true);
                         }
-                        Some(FromApp::Consent { is_given }) => if let Some((place, reply)) = open_question.take() {
-                            approved.extend(remember::person(&place).filter(|_| is_given));
+                        Some(FromApp::Consent { is_given }) => if let Some((person, reply)) = open_question.take() {
+                            approved.extend(person.filter(|_| is_given));
                             let _ = reply.send(is_given);
                         },
                         Some(FromApp::Memory { correction }) => self.keeper.postponed.push(correction),

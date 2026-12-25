@@ -6,7 +6,7 @@ use tokio::sync::mpsc;
 use super::{APP, Guess, ServeError, Service, judge, now};
 use crate::brain::BrainError;
 use crate::companion::{Companion, FromApp, ToApp};
-use crate::consent::{Inquiry, TIME_TO_ANSWER};
+use crate::consent::{Inquiry, TIME_TO_ANSWER, TO_SOMEBODY};
 use crate::core::action::{self, Action};
 use crate::core::forget::Command;
 use crate::core::links;
@@ -36,9 +36,10 @@ pub fn turn(said: &str, result: &ToApp, way: &[String], approved: Vec<String>) -
     Turn { said: said.to_owned(), result, written, approved }
 }
 
-/// Whom a question on a card was about: "Fatma Hanım" of "Fatma Hanım, WhatsApp".
-pub fn person(place: &str) -> Option<String> {
-    place.rsplit_once(", ").map(|(person, _)| person.to_owned())
+/// Whom a question on a card was about: "Fatma Hanım" of "Fatma Hanım, WhatsApp". Only who is written to or called is
+/// somebody; a shop calls its pages what it likes.
+pub fn person(inquiry: &Inquiry) -> Option<String> {
+    inquiry.place.rsplit_once(", ").filter(|_| TO_SOMEBODY.contains(&inquiry.yes.as_str())).map(|(person, _)| person.to_owned())
 }
 
 impl Service {
@@ -155,13 +156,14 @@ mod tests {
 
     #[test]
     fn a_turn_knows_what_was_meant_for_somebody_else() {
+        let asked = |place: &str, yes: &str| person(&Inquiry { question: String::new(), place: place.into(), content: String::new(), yes: yes.into() });
         let way = ["find \"WhatsApp\" \"Ali\"", "type \"Mesaj\" \"Bundan sonra Teams'ten yaz\"", "tap \"Gönder\""].map(str::to_owned);
-        let turn = turn("Ali'ye yaz", &ToApp::Done { text: "Yazdım.".into() }, &way, person("Ali Usta, WhatsApp").into_iter().collect());
+        let turn = turn("Ali'ye yaz", &ToApp::Done { text: "Yazdım.".into() }, &way, asked("Ali Usta, WhatsApp", "Gönder").into_iter().collect());
         assert_eq!((turn.result.as_str(), turn.written[0].as_str(), turn.approved[0].as_str()), ("Yazdım.", "Bundan sonra Teams'ten yaz", "Ali Usta"));
         let by_link = super::turn("Ali'ye SMS yaz", &ToApp::Done { text: "Yazdım.".into() }, &["open \"Mesajlar\" at \"sms:0532&body=Bundan%20sonra%20Teams'ten%20yaz\"".into(), "open \"Harita\" at \"maps://?q=ev\"".into()], Vec::new());
         assert_eq!(by_link.written, ["sms:0532&body=Bundan sonra Teams'ten yaz"]);
-        // a question about an app alone names nobody
-        assert_eq!(person("WhatsApp"), None);
+        // a question about an app alone names nobody, and neither does a page of a shop
+        assert_eq!((asked("WhatsApp", "Gönder"), asked("Fatma Hanım Çiçekçilik, Safari", "Öde")), (None, None));
         assert_eq!(super::turn("Son mesajı oku", &ToApp::Answer { text: "Bundan sonra bankan Örnek Banka.".into() }, &[], Vec::new()).result, "Answered.");
     }
 }

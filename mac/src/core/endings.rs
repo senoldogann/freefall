@@ -38,13 +38,21 @@ fn is_case_of_mine(base: &str, ending: &str) -> bool {
     mine.iter().any(|own| ending.strip_prefix(own).is_some_and(|case| is_case(own, case)))
 }
 
+/// "Oğul" as it is before an ending, as in "oğlum". Of most words that end like this it is none, and nobody says it.
+fn shortened(word: &str) -> Option<String> {
+    let letters: Vec<char> = word.chars().collect();
+    let [start @ .., 'i' | 'u', last] = &letters[..] else { return None };
+    (start.len() > 1 && !ends_in_vowel(word)).then(|| start.iter().chain([last]).collect())
+}
+
 /// Whether `said` is `name` with nothing but the ending of a case behind it. Of a word that is no proper name the owner's
 /// own is meant, too: "anneme" is to the one he calls "anne".
 pub fn is_form_of(said: &[String], name: &[String], is_proper: bool) -> bool {
     let (Some((last, before)), Some((base, start))) = (said.split_last(), name.split_last()) else { return false };
-    let Some(ending) = last.strip_prefix(base.as_str()) else { return false };
-    let is_its = name.len() > 1 && ends_in_vowel(base) && AFTER_ITS.contains(&ending);
-    before == start && (is_case(base, ending) || is_its || (!is_proper && is_case_of_mine(base, ending)))
+    let is_its = |ending: &str| name.len() > 1 && ends_in_vowel(base) && AFTER_ITS.contains(&ending);
+    let is_it = |base: &str, ending: &str| is_case(base, ending) || is_its(ending) || (!is_proper && is_case_of_mine(base, ending));
+    let is_short = |base: String| last.strip_prefix(base.as_str()).is_some_and(|ending| !ending.is_empty() && is_it(&base, ending));
+    before == start && (last.strip_prefix(base.as_str()).is_some_and(|ending| is_it(base, ending)) || (!is_proper && shortened(base).is_some_and(is_short)))
 }
 
 const KINDS: [&str; 9] = ["", "li", "lu", "siz", "suz", "ci", "cu", "lig", "lug"];
@@ -89,7 +97,7 @@ mod tests {
         for said in ["annem", "anneme", "annemle", "annemi"] {
             assert!(is_form(said, "annem"), "{said}");
         }
-        for (said, name) in [("Ahmet", "Ahmet"), ("Ahmete", "Ahmet"), ("ahmedi", "Ahmet"), ("Aliye", "Ali"), ("patronuma", "patronum"), ("patronuma", "patron"), ("eşimle", "eş"), ("müşteri grubuna", "müşteri grubu"), ("iş yerime", "iş yeri"), ("eve", "ev"), ("kitabımı", "kitap")] {
+        for (said, name) in [("Ahmet", "Ahmet"), ("Ahmete", "Ahmet"), ("ahmedi", "Ahmet"), ("Aliye", "Ali"), ("patronuma", "patronum"), ("patronuma", "patron"), ("eşimle", "eş"), ("müşteri grubuna", "müşteri grubu"), ("iş yerime", "iş yeri"), ("eve", "ev"), ("kitabımı", "kitap"), ("oğluma", "oğul"), ("oğlum", "oğul"), ("oğlumla", "oğlum"), ("şehrime", "şehir")] {
             assert!(is_form(said, name), "{said} is {name}");
         }
     }
@@ -111,6 +119,9 @@ mod tests {
             ("evli", "ev"),
             ("Ahmet Usta", "Ahmet"),
             ("Ahmet", "Ahmet Usta"),
+            ("oğlunu", "oğul"),
+            ("oğlan", "oğul"),
+            ("Nazmı", "Nazım"),
             ("", "Ali"),
         ] {
             assert!(!is_form(said, name), "{said} is not {name}");

@@ -153,7 +153,7 @@ fn checked(found: &Found, talk: &[Turn], known: &[&Fact], today: Date) -> Result
     if talk.iter().flat_map(|turn| &turn.written).any(|written| is_part_of(quote, written)) {
         return Err(Refusal::Dictated);
     }
-    let name = found.name.clone();
+    let name = found.name.as_ref().map(called);
     // "annem" for "Annem ❤️" says nothing, and "ona" is somebody else every time
     if name.as_ref().is_some_and(|name| fold(&name.said) == fold(&name.means) || is_pronoun(&name.said)) {
         return Err(Refusal::Empty);
@@ -191,6 +191,21 @@ fn is_mostly_from(text: &str, sources: &[&str]) -> bool {
     let words: Vec<String> = fact::telling_words(text).into_iter().filter(|word| !is_day(word) && !word.chars().all(|c| c.is_ascii_digit())).collect();
     let is_there = |word: &&String| from.iter().any(|other| begins_alike(word, other, 3) || endings::is_same_word(word, other));
     words.iter().filter(is_there).count() * 2 >= words.len()
+}
+
+/// The first word of a sentence has a capital, whatever it is. "Patron" is no name of Mikko Laine, "Ahmet" is one of Ahmet
+/// Kaya, and only names have no owner: "patronuma", but not "Ahmet'ime".
+fn called(name: &Name) -> Name {
+    if fold(&name.means).contains(&fold(&name.said)) {
+        return name.clone();
+    }
+    let mut letters = name.said.chars();
+    let first = letters.next().map(|first| match first {
+        'İ' => "i".to_owned(),
+        'I' => "ı".to_owned(),
+        other => other.to_lowercase().collect(),
+    });
+    Name { said: first.unwrap_or_default() + letters.as_str(), means: name.means.clone() }
 }
 
 fn is_pronoun(said: &str) -> bool {
@@ -279,6 +294,10 @@ mod tests {
         let him = Turn { approved: vec!["Ali Usta".into(), "Annem ❤️".into()], ..turn("ona geliyorum yaz, anneme de") };
         assert_eq!(check(&found("ona geliyorum yaz", "O dediğin kişi Ali Usta.", Some(("ona", "Ali Usta"))), std::slice::from_ref(&him)), Err(Refusal::Empty));
         assert_eq!(check(&found("anneme de", "Annem dediğin kişi Annem.", Some(("annem", "Annem ❤️"))), &[him]), Err(Refusal::Empty));
+        // a capital at the beginning of a sentence makes no name of it
+        let boss = |said: &str, means: &str| check(&found("Patronum Ahmet Kaya", "Patronun Ahmet Kaya.", Some((said, means))), &[turn("Patronum Ahmet Kaya.")]).ok().and_then(|new| new.name).map(|name| name.said);
+        assert_eq!((boss("Patron", "Ahmet Kaya").as_deref(), boss("Ahmet", "Ahmet Kaya").as_deref()), (Some("patron"), Some("Ahmet")));
+        assert_eq!(called(&Name { said: "İş yeri".into(), means: "Oulu".into() }).said, "iş yeri");
         // speech recognition leaves out apostrophes
         assert!(check(&found("karga dersem Foodorayı aç", "Karga deyince Foodora'yı kastediyorsun.", Some(("karga", "Foodora"))), &[turn("ben karga dersem Foodorayı aç")]).is_ok());
     }

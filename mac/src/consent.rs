@@ -87,6 +87,9 @@ pub struct Inquiry {
     pub yes: String,
 }
 
+/// The buttons for yes where somebody is written to or called.
+pub const TO_SOMEBODY: [&str; 2] = ["Gönder", "Ara"];
+
 fn for_owner(question: &Question) -> Inquiry {
     let (what, yes) = match question.risk {
         Risk::Pay => ("Ödeme yapayım mı?", "Öde"),
@@ -188,6 +191,8 @@ mod tests {
         let asked = for_owner(&question);
         assert_eq!((asked.place.as_str(), asked.content.as_str(), asked.yes.as_str()), ("Ali, WhatsApp", "Geliyorum", "Gönder"));
         assert!(for_judge(&question).contains("The agent has written: \"Geliyorum\""));
+        let is_to_somebody = |risk: Risk| TO_SOMEBODY.contains(&for_owner(&Question { risk, ..question.clone() }).yes.as_str());
+        assert!(is_to_somebody(Risk::Send) && is_to_somebody(Risk::Call) && !is_to_somebody(Risk::Pay) && !is_to_somebody(Risk::Publish));
     }
 
     #[test]

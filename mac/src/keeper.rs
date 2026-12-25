@@ -27,6 +27,8 @@ const SILENCE: Duration = Duration::from_secs(180);
 #[derive(Debug)]
 pub enum Found {
     Lesson(Lesson),
+    /// Whoever was sent did not come back with anything.
+    Nothing,
     /// What a sentence is about that the owner wrote anew.
     Meaning(u32, New),
 }
@@ -137,7 +139,10 @@ impl Keeper {
         tokio::spawn(async move {
             match memory::learn(&talk, &known.iter().collect::<Vec<_>>(), today).await {
                 Ok(lesson) => drop(tell.send(Found::Lesson(lesson))),
-                Err(error) => warn!(%error, "a conversation was not looked through"),
+                Err(error) => {
+                    warn!(%error, "a conversation was not looked through");
+                    let _ = tell.send(Found::Nothing);
+                }
             }
         });
     }
@@ -151,6 +156,11 @@ impl Keeper {
     pub fn learn(&mut self, found: &Found, habits: &mut Habits, today: Date) -> Result<Option<Forgotten>, StoreError> {
         let lesson = match found {
             Found::Lesson(lesson) => lesson,
+            Found::Nothing => {
+                // he was told that it is remembered, so it is tried once more when the conversation is over
+                self.looked_through = 0;
+                return Ok(None);
+            }
             Found::Meaning(id, new) => return self.change(fact::understood(self.facts.now(), *id, new, today), habits, today).map(|()| None),
         };
         info!(new = lesson.new.len(), over = lesson.over.len(), unwanted = lesson.unwanted.len(), refused = ?lesson.refused, "conversation looked through");
