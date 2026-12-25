@@ -1,0 +1,168 @@
+//! The page as it is now: reading it, waiting for it to change or to come to rest, and what it proves.
+
+use std::time::Duration;
+
+use tokio::time::Instant;
+
+use super::{ARRIVAL, Agent, AgentError, Moving, Next, Outcome, PATIENCE, QUIET, Stop, read, refuse};
+use crate::ax::{self, AxError};
+use crate::core::action::Direction;
+use crate::core::guard;
+use crate::core::screen::{self, Found, Item, Role, Screen, has_reached};
+use crate::core::words::fold;
+use crate::ports::{Device, Mind};
+
+/// So long after somebody was led away from a page he wrote on, that page is still leaving. iOS lets no finger press anything
+/// meanwhile, but we can: a new note that was opened after 450 ms took no text any more, after 700 ms it did (2026-12-25).
+const WRITTEN_PAGE_LEAVES: Duration = Duration::from_millis(750);
+
+const LONGEST_SETTLE: Duration = Duration::from_millis(1800);
+
+/// Keeps every letter as it is written.
+const NOTES: &str = "com.apple.mobilenotes";
+
+/// Whether everything of `old` can still be read on `new`, next to more.
+fn contains_page(new: &Screen, old: &Screen) -> bool {
+    !old.items.is_empty() && new.items.len() > old.items.len() && old.items.iter().all(|item| new.items.iter().any(|other| other.label == item.label))
+}
+
+/// The value next to a name; some rows read "iOS Sürümü, 27.2" as one label.
+pub(super) fn value_of(item: &Item, name: &str) -> Option<String> {
+    if !item.value.is_empty() {
+        return Some(item.full_value().to_owned());
+    }
+    let rest = item.full_label().split_once(", ").filter(|(label, _)| fold(label) == fold(name)).map(|(_, rest)| rest.trim());
+    rest.filter(|rest| !rest.is_empty()).map(str::to_owned)
+}
+
+impl<D: Device, M: Mind> Agent<'_, D, M> {
+    /// One reading of the screen, however long the phone needs to have something to show.
+    pub(super) async fn glance(&mut self) -> Result<Screen, AgentError> {
+        let (start, mut has_reopened) = (Instant::now(), false);
+        loop {
+            match read(self.phone, self.task.words, &self.now).await {
+                Ok(screen) => return Ok(screen),
+                // an app that is just starting has nothing to show yet
+                Err(AxError::Refused { .. }) if start.elapsed() < ARRIVAL => tokio::time::sleep(Duration::from_millis(30)).await,
+                // a reader that is stuck is ended only after a while, and one new reader is always worth a try
+                Err(AxError::Closed | AxError::Timeout(_)) if !has_reopened || start.elapsed() < ARRIVAL => {
+                    has_reopened = true;
+                    self.phone.reopen_eyes().await?;
+                }
+                Err(error) => return Err(error.into()),
+            }
+        }
+    }
+
+    /// Waits for the first sign that the last step did something, which it has `quiet` to give.
+    pub(super) async fn stir(&mut self, quiet: Duration) -> Result<bool, AgentError> {
+        let since = Instant::now();
+        loop {
+            let screen = self.glance().await?;
+            if !screen::reads_the_same(&screen, &self.now) {
+                let is_writing = |screen: &Screen| screen.items.iter().any(|item| item.is_focused && item.role.takes_text() && item.role != Role::Search);
+                let headings = |screen: &Screen| screen.items.iter().filter(|item| item.role == Role::Title).map(|item| item.label.clone()).collect::<Vec<_>>();
+                // for a moment both pages can be read
+                if is_writing(&self.now) && (!is_writing(&screen) || headings(&screen) != headings(&self.now)) {
+                    self.left_writing = Some(since);
+                }
+                self.moving = Some(Moving { from: std::mem::replace(&mut self.now, screen), since, awaited: None });
+                self.is_unseen = true;
+                return Ok(true);
+            }
+            if since.elapsed() > quiet {
+                return Ok(false);
+            }
+        }
+    }
+
+    /// Lets the page come to rest, for whoever has to read all of it.
+    pub(super) async fn rest(&mut self) -> Result<(), AgentError> {
+        let Some(Moving { from, since, awaited }) = self.moving.take() else {
+            self.now = self.glance().await?;
+            return Ok(());
+        };
+        let start = Instant::now();
+        loop {
+            let next = self.glance().await?;
+            let last = std::mem::replace(&mut self.now, next);
+            let is_sliding = since.elapsed() < QUIET && contains_page(&self.now, &from);
+            let is_there = !self.now.is_loading && !self.now.items.is_empty();
+            let is_awaited = awaited.as_ref().is_some_and(|words| since.elapsed() < ARRIVAL && !screen::mentions(&self.now, words));
+            if (is_there && !is_sliding && !is_awaited && screen::reads_much_the_same(&self.now, &last)) || start.elapsed() > if is_awaited { ARRIVAL } else { LONGEST_SETTLE } {
+                return Ok(());
+            }
+        }
+    }
+
+    /// Waits until an app that was opened is in front. An app that is just leaving must not be read: iOS puts it to sleep in
+    /// the middle of an answer, and everybody behind it waits ten seconds (seen on the phone 2026-12-25).
+    pub(super) async fn arrive(&self, process: i64) {
+        let start = Instant::now();
+        while ax::front_app(self.phone.eyes()).await.ok().map(|app| app.pid) != Some(process) && start.elapsed() < Duration::from_secs(5) {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    }
+
+    pub(super) fn await_results(&mut self, words: &str) {
+        let from = self.moving.take().map_or_else(|| self.now.clone(), |moving| moving.from);
+        self.moving = Some(Moving { from, since: Instant::now(), awaited: Some(words.to_owned()) });
+        self.is_unseen = true;
+    }
+
+    pub(super) async fn let_written_page_leave(&mut self) {
+        if let Some(since) = self.left_writing.take() {
+            tokio::time::sleep(WRITTEN_PAGE_LEAVES.saturating_sub(since.elapsed())).await;
+        }
+    }
+
+    /// The heading of the page, often the person or thing it is about.
+    /// Of two pages that can be read at once, because one slides over the other, the new one is meant.
+    pub(super) fn heading(&self) -> String {
+        let titles = || self.now.items.iter().filter(|item| item.role == Role::Title);
+        let is_new = |item: &&Item| self.moving.as_ref().is_none_or(|moving| !moving.from.items.iter().any(|old| old.object == item.object));
+        titles().find(is_new).or_else(|| titles().next()).map(|item| item.label.clone()).unwrap_or_default()
+    }
+
+    pub(super) async fn expect(&mut self, text: &str) -> Result<(), Stop> {
+        let (wanted, start) = (fold(text), Instant::now());
+        let patience = if self.moving.is_some() { ARRIVAL } else { PATIENCE };
+        loop {
+            let items = self.now.items.iter().map(Item::text);
+            if fold(&items.collect::<Vec<_>>().join(" . ")).contains(&wanted) {
+                return Ok(());
+            }
+            if start.elapsed() > patience {
+                return refuse(format!("\"{text}\" is not on the screen"));
+            }
+            self.now = self.glance().await?;
+        }
+    }
+
+    /// Whether a text on the screen shows that what was done has worked. One that stands only in the field it was written into may
+    /// still wait to be sent or saved, except in a note, which has nothing to press for that. And the name of a switch stands there
+    /// whether it has moved or not.
+    pub(super) fn is_evident(&self, text: &str) -> bool {
+        let is_open = || self.now.items.iter().any(|item| guard::may_finish(item, &self.now));
+        let has_stayed = |(label, value): &(String, String)| self.now.items.iter().any(|item| item.role == Role::Switch && item.label == *label && !has_reached(&item.value, value));
+        (crate::core::proof::shows(&self.now, text) || self.now.bundle_id == NOTES || !is_open()) && !self.switched.iter().any(has_stayed)
+    }
+
+    /// Reads the answer off the screen without asking the model once more. If it cannot be told apart, the model looks.
+    pub(super) async fn answer_value(&mut self, name: &str) -> Result<Next, Stop> {
+        let start = Instant::now();
+        loop {
+            let value = match screen::find_to_read(name, &self.now) {
+                Found::One(item) => value_of(item, name),
+                _ => None,
+            };
+            if let Some(value) = value {
+                return Ok(Next::End(Outcome::Answer(value)));
+            }
+            if start.elapsed() > PATIENCE && !(start.elapsed() < PATIENCE * 6 && self.scroll(Direction::Down, false).await?) {
+                return Ok(Next::Show { picture: false });
+            }
+            self.now = self.glance().await?;
+        }
+    }
+}

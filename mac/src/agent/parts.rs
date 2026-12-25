@@ -3,7 +3,8 @@
 
 use tokio::time::Instant;
 
-use super::{ARRIVAL, Agent, Next, Outcome, PATIENCE, Stop, Walk, now, refuse, value_of};
+use super::page::value_of;
+use super::{ARRIVAL, Agent, Next, Outcome, PATIENCE, Stop, Walk, now, refuse};
 use crate::core::action::Action;
 use crate::core::guard::Risk;
 use crate::core::job::{self, Gate, Need};

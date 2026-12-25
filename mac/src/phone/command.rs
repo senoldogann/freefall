@@ -6,7 +6,8 @@ use idevice::core_device::{AppServiceClient, ButtonState, ConfigurationServiceCl
 use idevice::diagnostics_relay::DiagnosticsRelayClient;
 use idevice::{IdeviceError, RsdService};
 
-use super::{Phone, PhoneError, from, key, open_clipboard};
+use super::keys::open_clipboard;
+use super::{Phone, PhoneError, from, key};
 use crate::core::command::{Button, Command, Place};
 
 /// A button by its page and its number in the tables for keyboards and remote controls.

@@ -6,17 +6,36 @@ phone, signed with his own certificate, not an App Store app. Beyond the Claude 
 What is planned and what was proved stands in `PLAN.md`; the sources behind the decisions are in `research_notes/`; whose work
 is used is in `NOTICE.md`.
 
-## Three levels
+## Four levels
 
-A request is done on the lowest level that understands it. Each level is ten to a hundred times faster than the next.
+A request is done on the lowest level that understands it. The lower the level, the faster it is.
 
 | Level | Where | What it does | From the last word to the effect |
 |---|---|---|---|
 | **Reflex** | phone, `ios/Reflex` and `ios/App/Hands.swift` | alarms, timers, reminders, appointments, the agenda, facts about the phone: understood by rules, done through iOS's own interfaces, without a screen, a Mac or a model | 0.3 s |
+| **At once** | Mac, `mac/src/abilities` | closing apps, locking, sound, brightness, music, dark appearance, sorting the home screen: known sentences, and the phone only has to be told | 0.1 to 0.5 s |
 | **Habit** | Mac, `mac/src/core/habit.rs` | anything done once: the way is kept with gaps for names and walked again without a model | 0.5 to 2 s |
 | **Thought** | Mac, `mac/src/agent.rs` and Claude | everything else: Claude writes the whole way at once as lines ("open", "find", "tap"), the Mac carries them out as they come and asks again only when a line does not fit | 1.5 s for something easy, 3 s for each page that has to be read |
 
-What was done on the third level is handed to a second Claude, the teacher, that turns it into a habit while nobody waits.
+What was done by thinking is handed to a second Claude, the teacher, that turns it into a habit while nobody waits.
+
+## Where what is
+
+The Mac part is one Rust program. What decides is kept apart from what talks to the outside, so that nearly everything can be
+tried without a phone and without Claude: `ports.rs` says what the agent needs of a phone and of somebody who thinks, and the
+tests bring their own (`mac/tests/phone`).
+
+| Folder | What belongs there |
+|---|---|
+| `abilities/` | One file for everything the phone can do at once: the line Claude writes for it, the sentences that need no thought, the question to the owner, what he is told, and what the phone has to be told. A new one is one file and one line in `ALL`; nothing else changes |
+| `agent/` | One request, step by step: `locate` finds a name on the page, `travel` goes to apps and pages, `press` and `write` do, `page` waits and reads, `permit` asks for consent, `deeds` and `errand` do without the screen, `parts` and `proof` belong to jobs |
+| `serve/` | The service around it: `known` what needs no thought, `talk` the conversation, `work` one request with the owner at hand, `tell` the app, `appointment` plans, `shift` jobs, `remember` the memory, `membership` the sign-in |
+| `phone/` | iOS's services: `reader` the screen reader, `keys` the keyboard, `apps`, `lock`, `news`, `home` the home screen, `command` everything that only has to be told |
+| `brain/` | Whoever thinks: Claude Code, or a provider with a key |
+| `core/` | Rules without a phone, a network or a disk: what a screen says, what a line means, what is allowed, what is remembered |
+
+On the phone `ios/App` is the app, `ios/Reflex` understands sentences, `ios/Looks` is everything one sees; the last two are
+packages with tests of their own. How a look is added is written on `Look`.
 
 ## What happens when he speaks
 

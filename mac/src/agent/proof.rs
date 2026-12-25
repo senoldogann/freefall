@@ -5,7 +5,8 @@ use std::time::Duration;
 
 use tokio::time::Instant;
 
-use super::{ARRIVAL, Agent, AgentError, Event, HOME_SCREEN, LONGEST_SEARCH, MOST_PAGES, Outcome, QUIET, QUIET_SCROLL, Report, Stop, Task};
+use super::locate::{LONGEST_SEARCH, MOST_PAGES};
+use super::{ARRIVAL, Agent, AgentError, Event, HOME_SCREEN, Outcome, QUIET, QUIET_SCROLL, Report, Stop, Task};
 use crate::ax::Act;
 use crate::core::action::Direction;
 use crate::core::catalog::Catalog;

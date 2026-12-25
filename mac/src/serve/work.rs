@@ -1,0 +1,241 @@
+//! One request from the owner's words to what came of it, with the app and the owner at hand while it is worked on.
+
+use std::time::{Duration, Instant};
+
+use tokio::sync::{mpsc, oneshot, watch};
+use tracing::{info, warn};
+
+use super::talk::{Guess, judge};
+use super::{BROKE_OFF, ServeError, Service, now, remember, shift};
+use crate::agent::{Agent, AgentError, Errand, Event, Outcome, Proof, Report, Task};
+use crate::brain::{self, BrainError};
+use crate::companion::{Companion, FromApp, ToApp};
+use crate::consent::Consent;
+use crate::core::catalog::Catalog;
+use crate::core::guard::Limits;
+use crate::core::habit;
+use crate::core::provider::Provider;
+use crate::core::words::fold;
+use crate::jobs::Book;
+use crate::phone::{Phone, PhoneError, Unlocking};
+use crate::store;
+
+/// "Hayır, o değil" is about something that happened no longer ago than this.
+const REGRET: Duration = Duration::from_secs(90);
+
+/// A task that is not begun a second time, and what the app is to hear if it asks for it once more.
+pub(super) struct Begun {
+    pub(super) id: String,
+    pub(super) result: ToApp,
+}
+
+/// What the owner said, or what was planned.
+pub(super) struct Wish<'a> {
+    /// What it is written down under.
+    pub(super) id: &'a str,
+    /// The owner waits for it in the app, which knows the number, and can be asked.
+    pub(super) is_watched: bool,
+    pub(super) request: &'a str,
+    pub(super) words: &'a str,
+    /// Plans have nothing to do with what was just talked about.
+    pub(super) is_new_talk: bool,
+    pub(super) share: Option<Share<'a>>,
+}
+
+/// The part of a job that a wish is about.
+pub(super) struct Share<'a> {
+    pub(super) part: usize,
+    /// If it is only to be looked whether it is done.
+    pub(super) proof: Option<&'a Proof>,
+}
+
+/// The same while a task runs; an app that has gone says nothing more.
+pub(super) async fn heard(app: &mut Option<&mut Companion>) -> Option<FromApp> {
+    match app {
+        Some(app) => match app.incoming.recv().await {
+            Some(message) => Some(message),
+            None => std::future::pending().await,
+        },
+        None => std::future::pending().await,
+    }
+}
+
+impl Service {
+    pub(super) async fn open_up(&mut self, phone: &mut Phone) -> Result<Result<(), &'static str>, PhoneError> {
+        if !phone.is_locked().await? {
+            return Ok(Ok(()));
+        }
+        let Some(passcode) = store::passcode(&self.udid) else { return Ok(Err("Telefon kilitliydi ve şifresini bilmiyorum.")) };
+        if self.is_passcode_wrong {
+            return Ok(Err("Telefon kilitliydi, bildiğim şifre yanlış."));
+        }
+        let result = phone.unlock(&passcode).await?;
+        info!(?result, "unlocking");
+        match result {
+            Unlocking::Open => Ok(Ok(())),
+            Unlocking::NoKeypad => Ok(Err("Telefon kilitliydi ve şifre ekranını açamadım.")),
+            Unlocking::Refused => {
+                self.is_passcode_wrong = true;
+                Ok(Err("Telefon şifreyi kabul etmedi. Yanlış olabilir, bir daha denemeyeceğim."))
+            }
+        }
+    }
+
+    /// If whoever thinks does not answer, somebody else is asked once: a program may have ended, and the Mac may be signed in with
+    /// another account by now. What was done until then is in the book, so nothing of it is done twice.
+    pub(super) async fn work(&mut self, wish: &Wish<'_>, guess: Option<Guess>, phone: &mut Phone, catalog: &Catalog, mut app: Option<&mut Companion>) -> Result<Result<Report, AgentError>, ServeError> {
+        let first = self.try_to_work(wish, guess, phone, catalog, app.as_deref_mut()).await?;
+        let Err(AgentError::Brain(error)) = &first else { return Ok(first) };
+        let is_plan = self.brains.provider() == Provider::ClaudePlan;
+        let is_another = is_plan && brain::sign_in().await.is_ok_and(|sign_in| self.meet(sign_in));
+        if !is_another && !matches!(error, BrainError::Stopped(_)) {
+            return Ok(first);
+        }
+        warn!(%error, is_another, "somebody else is asked");
+        if !is_another {
+            self.ask_anew();
+        }
+        self.try_to_work(wish, None, phone, catalog, app).await
+    }
+
+    async fn try_to_work(&mut self, wish: &Wish<'_>, guess: Option<Guess>, phone: &mut Phone, catalog: &Catalog, mut app: Option<&mut Companion>) -> Result<Result<Report, AgentError>, ServeError> {
+        // another program that reads the screen ends our reading of it
+        if !phone.eyes().is_open() {
+            *phone = Phone::connect(&mut self.way).await?;
+        }
+        if let Err(why) = self.open_up(phone).await? {
+            return Ok(Ok(Report { outcome: Outcome::Failed(why.to_owned()), way: Vec::new(), page: String::new(), thoughts: 0, is_out_of_date: false, has_gap: false }));
+        }
+        if wish.is_new_talk && self.talk.last_used.is_some() {
+            self.talk.start_over();
+        }
+        if self.judge.as_mut().is_some_and(|judge| !judge.mind.is_there()) {
+            self.judge = judge(&self.talk.thinker);
+        }
+        let guess = match guess {
+            Some(guess) if fold(&guess.words) == fold(wish.words) => Some(guess),
+            Some(wrong) => {
+                self.forget(&wrong);
+                None
+            }
+            None => None,
+        };
+        // whoever says "hayır, o değil" does not want the same again
+        if let Some((pattern, _)) = self.last_habit.take_if(|(_, since)| habit::is_correction(wish.words) || since.elapsed() > REGRET)
+            && habit::is_correction(wish.words)
+        {
+            info!("habit forgotten");
+            self.habits.forget(&pattern)?;
+        }
+        let known = if guess.is_none() { self.known(wish.request, catalog) } else { None };
+        let (pattern, lines) = known.map_or((None, Vec::new()), |known| (known.pattern, known.lines));
+        let is_ahead = guess.is_some();
+        let is_following = match &guess {
+            Some(guess) => guess.is_following,
+            None => self.talk.goes_on(),
+        };
+        let (stop, stopped) = watch::channel(false);
+        let (steps, mut news) = mpsc::unbounded_channel();
+        // what the owner wrote or read stays out of the log unless it is asked for
+        let is_traced = std::env::var_os("FREEFALL_TRACE").is_some();
+        let notify = move |event: Event| match event {
+            Event::Starting { what } => {
+                let _ = steps.send(ToApp::Working { text: what });
+            }
+            Event::Look { place } => {
+                info!("iOS waits for the owner's face");
+                let _ = steps.send(ToApp::Look { text: format!("Telefona bakar mısın? {place} için yüzün gerekiyor.") });
+            }
+            Event::Step { line, ms, problem } if is_traced => info!(line, ms = ms.round(), problem, "step"),
+            Event::Thought { ms } => info!(ms = ms.round(), "thought"),
+            Event::Step { .. } | Event::Shown { .. } => {}
+        };
+        let tell = |app: &Companion, message: ToApp| if wish.is_watched { app.send_about(wish.id, message) } else { app.send(message) };
+        if wish.is_watched && wish.share.is_none() {
+            self.last = Some(Begun { id: wish.id.to_owned(), result: ToApp::Failed { text: BROKE_OFF.to_owned() } });
+        }
+        let start = Instant::now();
+        // nobody watches planned work, so there is nobody to ask
+        let (ask, mut questions) = mpsc::unbounded_channel();
+        let mode = if wish.is_watched { self.choices.now().mode(now()) } else { self.choices.now().mode_for_plans(now()) };
+        let consent = Consent { mode, judge: self.judge.as_mut(), owner: (app.is_some() && wish.is_watched).then_some(ask) };
+        let (hands, mut orders) = mpsc::unbounded_channel();
+        let hands = app.is_some().then_some(hands);
+        let proof = wish.share.as_ref().and_then(|share| share.proof);
+        let limits = Limits { may_change: proof.is_none(), apps: None };
+        let book = match &wish.share {
+            None => Book::new(&mut self.jobs, wish.id, wish.words, None),
+            Some(Share { part, proof: None }) => Book::new(&mut self.jobs, wish.id, wish.words, Some(*part)),
+            Some(Share { part, proof: Some(_) }) => Book::shut(&mut self.jobs, wish.id, wish.words, *part),
+        };
+        // with a guess they were told already
+        let facts = if is_ahead { Vec::new() } else { self.keeper.tell(wish.request, is_following, now().date()) };
+        let task = Task { request: wish.request, words: wish.words, plans: &mut self.plans, layouts: &mut self.layouts, facts, is_following, known: lines, limits, consent, book, hands, stopped };
+        let mut open_question: Option<(Option<String>, oneshot::Sender<bool>)> = None;
+        let mut open_order: Option<(String, oneshot::Sender<Result<String, String>>)> = None;
+        let outcome = {
+            let work = async {
+                match proof {
+                    Some(proof) => Agent::prove(phone, &mut self.talk.current, catalog, task, proof, &notify).await,
+                    None => Agent::run(phone, &mut self.talk.current, catalog, task, guess.map(|guess| guess.screen), &notify).await,
+                }
+            };
+            tokio::pin!(work);
+            loop {
+                tokio::select! {
+                    outcome = &mut work => break outcome,
+                    // of a job only the parts are shown
+                    Some(message) = news.recv() => if let Some(app) = &app && (wish.share.is_none() || matches!(message, ToApp::Look { .. })) { tell(app, message) },
+                    Some((inquiry, reply)) = questions.recv() => {
+                        info!("the owner is asked");
+                        open_question = Some((remember::person(&inquiry), reply));
+                        if let Some(app) = &app { tell(app, ToApp::Ask { inquiry }) }
+                    }
+                    Some(Errand { id, order, reply }) = orders.recv() => {
+                        open_order = Some((id.clone(), reply));
+                        if let Some(app) = &app { tell(app, ToApp::Order { id, order }) }
+                    }
+                    message = heard(&mut app) => match message {
+                        Some(FromApp::Did { id, is_done, text }) => if let Some((_, reply)) = open_order.take_if(|(open, _)| *open == id) { let _ = reply.send(if is_done { Ok(text) } else { Err(text) }); },
+                        Some(FromApp::Settings { settings }) => self.choices.change(settings)?,
+                        Some(FromApp::Consent { is_given }) => if let Some((person, reply)) = open_question.take() {
+                            self.approved.extend(person.filter(|_| is_given));
+                            let _ = reply.send(is_given);
+                        },
+                        Some(FromApp::Memory { correction }) => self.keeper.postponed.push(correction),
+                        Some(FromApp::Brain { wish }) => self.brains.postponed.push(wish),
+                        Some(message) if shift::comes_next(&message) => {
+                            // makes way as soon as the step at hand is over; a job goes on later, and planned work is finished first
+                            if !matches!(message, FromApp::Unplan { .. }) && (wish.is_watched || wish.share.is_some()) {
+                                open_question = None;
+                                let _ = stop.send(true);
+                            }
+                            self.put_off.push_back(message);
+                        }
+                        _ => {}
+                    },
+                }
+            }
+        };
+        info!(ms = start.elapsed().as_millis(), is_ahead, "finished");
+        self.talk.last_used = Some(Instant::now());
+        if let Ok(report) = &outcome {
+            if is_traced {
+                let page: String = report.page.lines().take(6).collect::<Vec<_>>().join(" / ").chars().take(260).collect();
+                info!(outcome = ?report.outcome, page, "result");
+            }
+            info!(thoughts = report.thoughts, habit = pattern.is_some(), is_out_of_date = report.is_out_of_date, "way");
+            if let Some(pattern) = pattern {
+                self.habits.use_one(&pattern, !report.is_out_of_date, now())?;
+                self.last_habit = Some((pattern, Instant::now()));
+            }
+            if wish.share.is_none() {
+                self.teach(wish.request, report);
+            }
+            if report.thoughts == 0 && !is_ahead {
+                self.keeper.untell();
+            }
+        }
+        Ok(outcome)
+    }
+}
