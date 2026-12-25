@@ -88,7 +88,7 @@ struct HudHome: View {
         case .accessibility1, .accessibility2: return 250
         default:
             let isFalling = phase == .listening || phase == .working, isLong = parts.flight.spoken.count > (textSize > .xLarge ? 60 : 120)
-            return isFalling && !isLong ? 460 : 300
+            return isFalling && !isLong ? 460 : parts.isAskingForPermission ? 215 : 300
         }
     }
 }

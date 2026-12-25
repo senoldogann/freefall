@@ -2,19 +2,36 @@
 import Looks
 import SwiftUI
 
-/// A screen where an iPhone 17 Pro Max shows it: below the clock and the island, above the bar for going home.
+/// The iPhones that screens are tried on.
+public enum Model: String, CaseIterable, Sendable {
+    /// The owner's, iPhone 17 Pro Max.
+    case large
+    /// iPhone 17 Pro.
+    case usual
+
+    public var size: CGSize {
+        switch self {
+        case .large: CGSize(width: 440, height: 956)
+        case .usual: CGSize(width: 402, height: 874)
+        }
+    }
+}
+
+/// A screen where an iPhone shows it: below the clock and the island, above the bar for going home.
 public struct Phone<Screen: View>: View {
-    public static var size: CGSize { CGSize(width: 440, height: 956) }
+    private let model: Model
+    private let screen: Screen
 
-    @ViewBuilder let screen: Screen
-
-    public init(@ViewBuilder screen: () -> Screen) { self.screen = screen() }
+    public init(_ model: Model, @ViewBuilder screen: () -> Screen) {
+        self.model = model
+        self.screen = screen()
+    }
 
     public var body: some View {
         screen
             .safeAreaPadding(.top, 62)
             .safeAreaPadding(.bottom, 34)
-            .frame(width: Self.size.width, height: Self.size.height)
+            .frame(width: model.size.width, height: model.size.height)
             .overlay(alignment: .top) { StatusBar() }
             .overlay(alignment: .bottom) { Capsule().fill(.primary).frame(width: 150, height: 5).padding(.bottom, 8) }
             .environment(\.locale, Locale(identifier: "tr_TR"))

@@ -1,7 +1,7 @@
 import Observation
 import Reflex
 
-/// What the Mac remembers about the owner, as it told it last. The phone writes none of it down.
+/// What the Mac remembers about the owner, as it told it last.
 @MainActor
 @Observable
 final class Memory {

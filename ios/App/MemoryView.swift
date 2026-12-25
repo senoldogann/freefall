@@ -11,7 +11,7 @@ struct MemoryView: View {
         Page {
             if !isMacThere {
                 Section {
-                    Label { Text("Hafıza Mac'inde durur. Ona bağlanınca değiştirebilirsin.") } icon: { Sign(.warning) }.foregroundStyle(.soft)
+                    Label { Text(memory.chapters.isEmpty ? "Hafıza Mac'inde durur. Ona bağlanınca burada görürsün." : "Hafıza Mac'inde durur, bunlar son bildiklerim. Ona bağlanınca değiştirebilirsin.") } icon: { Sign(.warning) }.foregroundStyle(.soft)
                 }
             } else if memory.chapters.isEmpty {
                 Section {

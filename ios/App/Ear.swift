@@ -14,6 +14,8 @@ final class Ear {
         case locked
         /// Behind other apps nobody could see that it listens, because the island cannot be shown.
         case unseen
+        /// There is none here, as in a simulator.
+        case noMicrophone
     }
 
     /// How loud it is right now, from 0 to 1.
@@ -49,6 +51,7 @@ final class Ear {
 
     /// Everything understood so far, again and again as it grows. Ends when `finish` is called.
     func listen() async throws -> AsyncThrowingStream<String, any Error> {
+        guard Sound.canBeHeard(by: .sharedInstance()) else { throw Failure.noMicrophone }
         if AVAudioApplication.shared.recordPermission == .undetermined, UIApplication.shared.applicationState == .background {
             // iOS gives a button 30 seconds, and the owner may think about its question for longer
             throw Failure.closed("the owner was not asked yet")
@@ -197,6 +200,7 @@ extension Ear.Failure: CustomLocalizedStringResourceConvertible {
         case .notAllowed: "Mikrofona izin vermen gerekiyor: Ayarlar, Uygulamalar, Freefall, Mikrofon."
         case .noTurkish: "Bu iPhone'da Türkçe dikte bulunamadı."
         case .locked: "Telefonun kilidini açıp yeniden dene."
+        case .noMicrophone: "Burada mikrofon yok. İstediğini yazabilirsin."
         case .unseen: "Düğmeyle dinleyebilmem için Canlı Etkinlikler açık olmalı: Ayarlar, Uygulamalar, Freefall, Canlı Etkinlikler."
         }
     }

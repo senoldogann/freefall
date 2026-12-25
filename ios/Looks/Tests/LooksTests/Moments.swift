@@ -14,11 +14,14 @@ enum Moments {
         return state
     }
 
-    static func parts(_ look: Look, _ phase: Phase, _ textSize: DynamicTypeSize) throws -> [HomePart: [CGRect]] {
-        let key = Key(look: look.id, phase: phase, textSize: textSize)
+    /// On the owner's phone.
+    static func parts(_ look: Look, _ phase: Phase, _ textSize: DynamicTypeSize) throws -> [HomePart: [CGRect]] { try parts(look, phase, textSize, .large) }
+
+    static func parts(_ look: Look, _ phase: Phase, _ textSize: DynamicTypeSize, _ model: Model) throws -> [HomePart: [CGRect]] {
+        let key = Key(look: look.id, phase: phase, textSize: textSize, model: model)
         if let known = known[key] { return known }
         try Fonts.register()
-        let parts = Survey.parts(of: state(phase), wearing: Taste(look: look.id, family: nil, size: .system), at: textSize)
+        let parts = Survey.parts(of: state(phase), wearing: Taste(look: look.id, family: nil, size: .system), at: textSize, on: model)
         known[key] = parts
         return parts
     }
@@ -27,6 +30,7 @@ enum Moments {
         let look: Look.ID
         let phase: Phase
         let textSize: DynamicTypeSize
+        let model: Model
     }
 
     private static var known: [Key: [HomePart: [CGRect]]] = [:]

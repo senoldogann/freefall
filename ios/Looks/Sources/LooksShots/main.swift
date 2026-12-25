@@ -3,12 +3,13 @@ import Looks
 import LooksStudio
 import SwiftUI
 
-// Takes pictures of looks as an iPhone 17 Pro Max would show them.
+// Takes pictures of looks as an iPhone 17 Pro Max would show them, and two of them as an iPhone 17 Pro would.
 //
 // usage: swift run LooksShots [look...]
 //
 // Writes into ~/Library/Caches/freefall/looks-work/shots/<look>: every phase in light and dark, at the usual and at the
-// largest text size, `all.png` with all of them, `first-start.png`, `crowded.png` with everything at once and a long answer,
+// largest text size, `all.png` with all of them, `first-start.png`, `crowded.png` with everything at once and a long answer, both also
+// as `-usual.png` on the smaller phone,
 // `job.png` and `job-asking.png` with the steps of a longer request, `motion-*.png` with the stage from loud to quiet and step by step, `island.png`, and the page "Görünüm" as `page-*.png`.
 
 private let started = ContinuousClock.now
@@ -58,14 +59,14 @@ private func photograph(_ look: Look, with camera: Camera) throws -> Album {
     let folder = URL.homeDirectory.appending(path: "Library/Caches/freefall/looks-work/shots/\(look.id.rawValue)")
     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
     let taste = Taste(look: look.id, family: nil, size: .system)
-    guard let stage = Survey.parts(of: Samples.home(.working), wearing: taste, at: .large)[.stage]?.first?.size else { throw NoStage(look: look.id) }
+    guard let stage = Survey.parts(of: Samples.home(.working), wearing: taste, at: .large, on: .large)[.stage]?.first?.size else { throw NoStage(look: look.id) }
     // some looks exist only in light or only in dark
     let schemes: [ColorScheme] = look.scheme.map { [$0] } ?? [.light, .dark]
     var rows: [[CGImage]] = []
     for (textSize, ending) in [(DynamicTypeSize.large, ""), (.accessibility5, "-largest")] {
         for scheme in schemes {
             rows.append(try Phase.allCases.map { phase in
-                let image = try screen(Samples.home(phase), taste, textSize, scheme, camera)
+                let image = try screen(Samples.home(phase), taste, textSize, scheme, .large, camera)
                 album.add(image, folder.appending(path: "\(phase.rawValue)-\(scheme)\(ending).png"))
                 return image
             })
@@ -73,7 +74,10 @@ private func photograph(_ look: Look, with camera: Camera) throws -> Album {
     }
     if let sheet = contactSheet(of: rows) { album.add(sheet, folder.appending(path: "all.png")) }
     for (state, name) in [(Samples.firstStart, "first-start"), (Samples.crowded, "crowded"), (Samples.job(.working), "job"), (Samples.job(.asking), "job-asking")] {
-        album.add(try screen(state, taste, .large, schemes[0], camera), folder.appending(path: "\(name).png"))
+        album.add(try screen(state, taste, .large, schemes[0], .large, camera), folder.appending(path: "\(name).png"))
+    }
+    for (state, name) in [(Samples.firstStart, "first-start"), (Samples.crowded, "crowded")] {
+        album.add(try screen(state, taste, .large, schemes[0], .usual, camera), folder.appending(path: "\(name)-usual.png"))
     }
     for scheme in schemes {
         let motion = MotionSheet(taste: taste, stage: stage)
@@ -89,9 +93,9 @@ private func photograph(_ look: Look, with camera: Camera) throws -> Album {
 }
 
 @MainActor
-private func screen(_ state: HomeState, _ taste: Taste, _ textSize: DynamicTypeSize, _ scheme: ColorScheme, _ camera: Camera) throws -> CGImage {
-    let view = Phone { HomeScreen(state: state, level: { Samples.level }, actions: .none).wearing(taste) }
+private func screen(_ state: HomeState, _ taste: Taste, _ textSize: DynamicTypeSize, _ scheme: ColorScheme, _ model: Model, _ camera: Camera) throws -> CGImage {
+    let view = Phone(model) { HomeScreen(state: state, level: { Samples.level }, actions: .none).wearing(taste) }
         .environment(\.frozenTime, Samples.time)
         .dynamicTypeSize(textSize)
-    return try camera.photograph(view, size: Phone<EmptyView>.size, scale: 2, isDark: scheme == .dark)
+    return try camera.photograph(view, size: model.size, scale: 2, isDark: scheme == .dark)
 }

@@ -44,6 +44,7 @@ struct DropHome: View {
     /// How much of the screen the drop gets: the most while it falls, the least where there is much to read.
     private var share: Double {
         if textSize.isAccessibilitySize { return 0.3 }
+        if parts.isAskingForPermission { return 0.4 }
         return switch parts.flight.phase {
         case .working: parts.state.steps.isEmpty ? 0.64 : 0.46
         case .asking: 0.4

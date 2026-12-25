@@ -26,7 +26,10 @@ public struct HomeParts {
     public var notices: some View { Notices(notices: state.notices, endFullTrust: actions.endFullTrust) }
 
     /// Asks once for what iOS wants to be asked.
-    public var permission: some View { PermissionCard(isShown: state.needsPermission && !flight.phase.isBusy, allow: actions.allow) }
+    public var permission: some View { PermissionCard(isShown: isAskingForPermission, allow: actions.allow) }
+
+    /// Whether `permission` is there. Its button has to be seen without scrolling, also on a smaller iPhone.
+    public var isAskingForPermission: Bool { state.needsPermission && !flight.phase.isBusy }
 
     /// What was asked before, or what one could ask, to be asked with one tap.
     public func past(_ style: PastStyle) -> some View { PastList(requests: state.past, isShown: !flight.phase.isBusy, style: style, ask: actions.ask) }

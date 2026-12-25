@@ -9,8 +9,7 @@ struct AltimeterHome: View {
         Scrolling(fade: 56) {
             VStack(spacing: 24) {
                 parts.notices
-                // very large text needs the room more than the dial does
-                parts.stage.frame(maxWidth: textSize.isAccessibilitySize ? 190 : 290)
+                parts.stage.frame(maxWidth: dial)
                 parts.words
                 parts.question
                 parts.permission
@@ -22,4 +21,7 @@ struct AltimeterHome: View {
         }
         .safeAreaBar(edge: .bottom) { parts.controls }
     }
+
+    /// Very large text needs the room more than the dial does, and so does what iOS has to be asked for.
+    private var dial: CGFloat { textSize.isAccessibilitySize ? 160 : parts.isAskingForPermission ? 210 : 290 }
 }

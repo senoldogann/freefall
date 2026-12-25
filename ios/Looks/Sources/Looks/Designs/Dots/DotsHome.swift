@@ -75,6 +75,6 @@ struct DotsHome: View {
         let flight = parts.flight
         // the text that would go out is set smaller
         let letters = flight.inquiry.map { $0.content.count / 2 } ?? max(flight.heard.count, flight.status.count)
-        return textSize.isAccessibilitySize || letters > 130 || parts.state.needsPermission && !flight.phase.isBusy
+        return textSize.isAccessibilitySize || letters > 130 || parts.isAskingForPermission
     }
 }
