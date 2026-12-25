@@ -1,11 +1,19 @@
 import AVFoundation
+import Reflex
+import Synchronization
 
 /// Says the result out loud and, between hearing and answering, keeps the app awake with silence.
 @MainActor
 final class Mouth: NSObject, AVSpeechSynthesizerDelegate {
+    /// Told how fast it was and what went wrong.
+    var onNote: (String) -> Void = { _ in }
+
+    private let speaker = Speaker()
+    private let loudspeaker = Loudspeaker()
+    private var speaking: Task<Void, Never>?
+    private var closing: Task<Void, Never>?
     private let synthesizer = AVSpeechSynthesizer()
     private var waiting: CheckedContinuation<Void, Never>?
-    private var silence: AVAudioPlayer?
 
     override init() {
         super.init()
@@ -14,33 +22,118 @@ final class Mouth: NSObject, AVSpeechSynthesizerDelegate {
 
     static let isLoudKey = "isLoud"
 
+    /// The microphone is open: the voice and the loudspeaker are ready before the answer is.
+    func getReady() {
+        prepare { try await $0.open() }
+    }
+
+    /// There is no microphone and the answer will take a while. iOS puts an app in the background to sleep unless it plays
+    /// or records something.
+    func holdBreath() {
+        prepare { try await $0.openAlone() }
+    }
+
+    private func prepare(_ open: @escaping @Sendable (Loudspeaker) async throws -> Void) {
+        guard let loudspeaker else { return }
+        let isNeeded = Voice.chosen != .yelda
+        Task {
+            let clock = ContinuousClock()
+            let start = clock.now
+            do {
+                try await open(loudspeaker)
+                let isOpen = clock.now
+                if isNeeded { try await speaker.open() }
+                onNote("loudspeaker open in \((isOpen - start) / .milliseconds(1)) ms, voice ready in \((clock.now - isOpen) / .milliseconds(1)) ms")
+            } catch {
+                onNote("not ready to speak: \(error)")
+            }
+        }
+    }
+
+    /// The conversation is over; nothing of it stays in memory.
+    func breatheOut() {
+        closing = Task {
+            await loudspeaker?.close()
+            await speaker.close()
+        }
+    }
+
+    /// The microphone must not be opened while the last conversation is still being closed.
+    func finishClosing() async {
+        await closing?.value
+        closing = nil
+    }
+
     func say(_ text: String) async {
         guard UserDefaults.standard.object(forKey: Self.isLoudKey) as? Bool ?? true else { return }
+        await say(text, as: Voice.chosen)
+    }
+
+    /// Also lets the owner hear a voice before choosing it.
+    func say(_ text: String, as voice: Voice) async {
+        hush()
+        let task = Task {
+            if voice == .yelda { await sayLikeEveryIPhone(Turkish.readable(text)) } else { await sayMyself(Turkish.sounded(Turkish.spoken(text)), as: voice) }
+        }
+        speaking = task
+        await task.value
+    }
+
+    func hush() {
+        speaking?.cancel()
+        speaking = nil
+        loudspeaker?.hush()
+        synthesizer.stopSpeaking(at: .immediate)
+    }
+
+    #if DEBUG
+    /// Speech for a test, without letting anybody hear it.
+    func record(_ text: String, as voice: Voice) async throws -> [Float] {
+        let samples = Mutex<[Float]>([])
+        try await speaker.say(Turkish.sounded(Turkish.spoken(text)), as: voice.rawValue) { part in
+            samples.withLock { $0 += part }
+            return true
+        }
+        return samples.withLock { $0 }
+    }
+    #endif
+
+    private func sayMyself(_ text: String, as voice: Voice) async {
+        guard let loudspeaker else { return }
+        let clock = ContinuousClock()
+        let start = clock.now
+        do {
+            try await loudspeaker.begin()
+            let opened = clock.now
+            let (firsts, first) = AsyncStream<ContinuousClock.Instant>.makeStream(bufferingPolicy: .bufferingOldest(1))
+            try await speaker.say(text, as: voice.rawValue) { samples in
+                let isHeard = loudspeaker.play(samples)
+                first.yield(.now)
+                return isHeard
+            }
+            let made = clock.now
+            first.finish()
+            for await first in firsts {
+                onNote("speaking after \((first - start) / .milliseconds(1)) ms, \((opened - start) / .milliseconds(1)) of them for the loudspeaker; all made in \((made - start) / .milliseconds(1)) ms")
+            }
+            try await loudspeaker.drain()
+        } catch is CancellationError {
+            return
+        } catch {
+            onNote("cannot speak: \(error)")
+        }
+    }
+
+    private func sayLikeEveryIPhone(_ text: String) async {
         let utterance = AVSpeechUtterance(string: text)
         utterance.voice = Self.voice
+        #if DEBUG
+        if Loudspeaker.isSilent { utterance.volume = 0 }
+        #endif
         await withCheckedContinuation { continuation in
             waiting = continuation
             synthesizer.speak(utterance)
         }
-    }
-
-    func hush() {
-        synthesizer.stopSpeaking(at: .immediate)
-    }
-
-    /// iOS puts an app in the background to sleep unless it plays or records something.
-    func holdBreath() {
-        try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .spokenAudio, options: [.mixWithOthers])
-        try? AVAudioSession.sharedInstance().setActive(true)
-        silence = try? AVAudioPlayer(data: Self.oneSecondOfSilence)
-        silence?.numberOfLoops = -1
-        silence?.play()
-    }
-
-    func breatheOut() {
-        silence?.stop()
-        silence = nil
-        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
     }
 
     nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didFinish utterance: AVSpeechUtterance) {
@@ -58,25 +151,4 @@ final class Mouth: NSObject, AVSpeechSynthesizerDelegate {
 
     /// The best Turkish voice on the phone; better ones can be downloaded in Settings. Looking for it takes a while.
     private static let voice = AVSpeechSynthesisVoice.speechVoices().filter { $0.language == "tr-TR" }.max { $0.quality.rawValue < $1.quality.rawValue }
-
-    /// A WAV file: 8000 samples of nothing, one second.
-    private static let oneSecondOfSilence: Data = {
-        let bytes: UInt32 = 16_000
-        var file = Data("RIFF".utf8)
-        func append(_ number: UInt32) { withUnsafeBytes(of: number.littleEndian) { file.append(contentsOf: $0) } }
-        func append(_ number: UInt16) { withUnsafeBytes(of: number.littleEndian) { file.append(contentsOf: $0) } }
-        append(36 + bytes)
-        file.append(Data("WAVEfmt ".utf8))
-        append(UInt32(16)) // length of what follows
-        append(UInt16(1)) // plain samples
-        append(UInt16(1)) // one channel
-        append(UInt32(8_000)) // samples a second
-        append(bytes)
-        append(UInt16(2)) // bytes a sample
-        append(UInt16(16)) // bits a sample
-        file.append(Data("data".utf8))
-        append(bytes)
-        file.append(Data(count: Int(bytes)))
-        return file
-    }()
 }

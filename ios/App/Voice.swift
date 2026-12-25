@@ -1,0 +1,222 @@
+import AVFoundation
+import FreefallVoice
+import Synchronization
+
+/// Who speaks.
+enum Voice: String, CaseIterable, Identifiable, Sendable {
+    case ela = "female_2"
+    case defne = "female_1"
+    case lale = "female_3"
+    case mert = "male_2"
+    case kaan = "male_3"
+    /// The one that comes with every iPhone.
+    case yelda
+
+    static let key = "voice"
+
+    var id: Self { self }
+
+    /// The owner's choice, or the best one that is on this phone.
+    static var chosen: Self { UserDefaults.standard.string(forKey: key).flatMap(Self.init) ?? all[0] }
+
+    /// Those that are on this phone.
+    static var all: [Self] { Speaker.isHere ? allCases : [.yelda] }
+
+    var name: String {
+        switch self {
+        case .ela: "Ela"
+        case .defne: "Defne"
+        case .lale: "Lale"
+        case .mert: "Mert"
+        case .kaan: "Kaan"
+        case .yelda: "Yelda"
+        }
+    }
+
+    var character: String {
+        switch self {
+        case .ela: "Sıcak ve dostça"
+        case .defne: "Parlak ve enerjik"
+        case .lale: "Özgüvenli ve net"
+        case .mert: "Genç ve enerjik"
+        case .kaan: "Tok ve kararlı"
+        case .yelda: "iPhone'un kendi sesi"
+        }
+    }
+}
+
+/// Makes Turkish speech on the phone itself. Its weights take some 180 MB, so they are only in memory while somebody talks
+/// to Freefall.
+actor Speaker {
+    struct Failure: Error, CustomStringConvertible { let description: String }
+
+    /// Made by `voice/` on the Mac and copied here once; `tools/voice.sh` does both.
+    static let folder = URL.applicationSupportDirectory.appending(path: "Voice")
+    static var isHere: Bool { FileManager.default.fileExists(atPath: folder.appending(path: "model.gguf").path(percentEncoded: false)) }
+
+    // the work blocks its thread, so it gets one of its own
+    private let queue = DispatchSerialQueue(label: "dev.freefall.voice", qos: .userInitiated)
+    nonisolated var unownedExecutor: UnownedSerialExecutor { queue.asUnownedSerialExecutor() }
+    private var voice: OpaquePointer?
+
+    func open() throws {
+        guard voice == nil else { return }
+        voice = try Self.attempt { freefall_voice_open(Self.folder.path(percentEncoded: false), 1, &$0) }
+    }
+
+    func close() {
+        freefall_voice_close(voice)
+        voice = nil
+    }
+
+    /// Hands over 24 000 samples for every second of speech, as soon as they are made, until `take` has enough.
+    func say(_ text: String, as name: String, take: @escaping @Sendable (UnsafeBufferPointer<Float>) -> Bool) throws {
+        try open()
+        let voice = voice
+        try withUnsafePointer(to: take) { take in
+            try Self.attempt { why in
+                let isSaid = freefall_voice_say(voice, name, text, { samples, count, context in
+                    guard let take = context?.assumingMemoryBound(to: (@Sendable (UnsafeBufferPointer<Float>) -> Bool).self) else { return false }
+                    return take.pointee(UnsafeBufferPointer(start: samples, count: count))
+                }, UnsafeMutableRawPointer(mutating: take), &why)
+                return isSaid ? () : nil
+            }
+        }
+    }
+
+    /// Runs a call into the library, which says why when it has nothing to give back.
+    private static func attempt<Result>(_ call: (inout UnsafeMutablePointer<CChar>?) -> Result?) throws -> Result {
+        var why: UnsafeMutablePointer<CChar>?
+        defer { freefall_voice_forget(why) }
+        guard let result = call(&why) else { throw Failure(description: why.map { String(cString: $0) } ?? "no reason given") }
+        return result
+    }
+}
+
+/// Plays speech while the rest of it is still being made. Opening it takes a fifth of a second, so it is opened before
+/// there is anything to say. While it is open iOS leaves the app awake, also in the background.
+actor Loudspeaker {
+    private struct State {
+        var isWanted = false
+        /// When everything handed over so far will have been heard.
+        var end = ContinuousClock.now
+    }
+
+    private let queue = DispatchSerialQueue(label: "dev.freefall.loudspeaker", qos: .userInitiated)
+    nonisolated var unownedExecutor: UnownedSerialExecutor { queue.asUnownedSerialExecutor() }
+    private nonisolated let engine = AVAudioEngine()
+    private nonisolated let player = AVAudioPlayerNode()
+    private nonisolated let leveler = Loudspeaker.makeLeveler()
+    private nonisolated let format: AVAudioFormat
+    private nonisolated let state = Mutex(State())
+    private var isOpen = false
+    private var watching: Task<Void, Never>?
+
+    init?() {
+        guard let format = AVAudioFormat(standardFormatWithSampleRate: 24_000, channels: 1) else { return nil }
+        self.format = format
+        engine.attach(player)
+        engine.attach(leveler)
+    }
+
+    /// Short answers come out of the network up to 17 dB softer than long ones; after this it is 3 dB.
+    private static func makeLeveler() -> AVAudioUnitEffect {
+        let unit = AVAudioUnitEffect(audioComponentDescription: AudioComponentDescription(
+            componentType: kAudioUnitType_Effect, componentSubType: kAudioUnitSubType_DynamicsProcessor,
+            componentManufacturer: kAudioUnitManufacturer_Apple, componentFlags: 0, componentFlagsMask: 0))
+        let settings: [(AudioUnitParameterID, Float)] = [
+            (kDynamicsProcessorParam_Threshold, -32), (kDynamicsProcessorParam_HeadRoom, 4), (kDynamicsProcessorParam_ExpansionRatio, 1),
+            (kDynamicsProcessorParam_AttackTime, 0.004), (kDynamicsProcessorParam_ReleaseTime, 0.12), (kDynamicsProcessorParam_OverallGain, 17),
+        ]
+        unit.withAudioUnit { audioUnit in
+            for (parameter, value) in settings { AudioUnitSetParameter(audioUnit, parameter, kAudioUnitScope_Global, 0, value, 0) }
+        }
+        return unit
+    }
+
+    /// While the microphone is open.
+    func open() throws {
+        isOpen = true
+        // it stops by itself when the microphone comes or goes, or headphones do
+        watching = watching ?? Task { [weak self, engine] in
+            for await _ in NotificationCenter.default.notifications(named: .AVAudioEngineConfigurationChange, object: engine) { await self?.reopen() }
+        }
+        guard !engine.isRunning else { return }
+        try engine.connectNode(player, to: leveler, format: format)
+        try engine.connectNode(leveler, to: engine.mainMixerNode, format: format)
+        #if DEBUG
+        engine.mainMixerNode.outputVolume = Self.isSilent ? 0 : 1
+        #endif
+        try engine.start()
+    }
+
+    /// For a conversation without a microphone; the music of other apps goes on. One that began with a microphone keeps what
+    /// it has: behind another app iOS does not allow to change it.
+    func openAlone() throws {
+        if !isOpen {
+            let session = AVAudioSession.sharedInstance()
+            try session.setCategory(.playback, mode: .spokenAudio, options: [.mixWithOthers])
+            try session.setActive(true)
+        }
+        try open()
+    }
+
+    private func reopen() {
+        guard isOpen, !engine.isRunning else { return }
+        try? open()
+        if state.withLock({ $0.isWanted }) { try? player.playAudio() }
+    }
+
+    func close() {
+        isOpen = false
+        engine.stop()
+        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+    }
+
+    /// Something is about to be said.
+    func begin() throws {
+        if !engine.isRunning { try openAlone() }
+        #if DEBUG
+        Self.spoken.withLock { $0 = Data() }
+        #endif
+        state.withLock { $0 = State(isWanted: true, end: .now) }
+        try player.playAudio()
+    }
+
+    /// Takes the next samples. Returns false when nobody wants to hear them any more.
+    nonisolated func play(_ samples: UnsafeBufferPointer<Float>) -> Bool {
+        guard let start = samples.baseAddress, state.withLock({ $0.isWanted }),
+              let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(samples.count)), let channel = buffer.floatChannelData?[0]
+        else { return false }
+        channel.update(from: start, count: samples.count)
+        buffer.frameLength = AVAudioFrameCount(samples.count)
+        player.scheduleBuffer(buffer, completionHandler: nil)
+        #if DEBUG
+        Self.spoken.withLock { $0.append(UnsafeRawBufferPointer(samples).bindMemory(to: UInt8.self)) }
+        #endif
+        state.withLock { $0.end = max($0.end, .now) + .seconds(Double(samples.count) / format.sampleRate) }
+        return true
+    }
+
+    /// Returns when the last word has been heard.
+    nonisolated func drain() async throws {
+        #if DEBUG
+        if Self.isSilent { try Self.spoken.withLock { $0 }.write(to: .cachesDirectory.appending(path: "spoken.f32")) }
+        #endif
+        try await Task.sleep(until: state.withLock { $0.end } + .seconds(AVAudioSession.sharedInstance().outputLatency))
+    }
+
+    nonisolated func hush() {
+        state.withLock { $0.isWanted = false }
+        player.stop()
+    }
+
+    #if DEBUG
+    /// For tests at night: nothing is heard, and what would have been heard is in a file.
+    static var isSilent: Bool {
+        get { UserDefaults.standard.bool(forKey: "isSilent") }
+        set { UserDefaults.standard.set(newValue, forKey: "isSilent") }
+    }
+    private static let spoken = Mutex(Data())
+    #endif
+}

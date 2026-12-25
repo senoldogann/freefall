@@ -79,6 +79,8 @@ pub struct Screen {
     /// The return key itself, to press it.
     pub return_object: Option<ObjectRef>,
     pub is_loading: bool,
+    /// There is a field for a password or code on it.
+    pub has_secret: bool,
     pub back: Option<ObjectRef>,
     pub items: Vec<Item>,
 }
@@ -164,6 +166,7 @@ pub fn encode(app: &str, elements: &[Element]) -> Screen {
         frame,
         return_key: keyboard.map(|_| return_key.map(|key| key.label.clone()).unwrap_or_default()),
         return_object: return_key.map(|key| key.object),
+        has_secret: false,
         is_loading: elements.iter().any(|element| element.kind == kind::SPINNER && is_visible(element)),
         back: elements.iter().find(|element| element.has(traits::BACK_BUTTON) && is_visible(element)).map(|element| element.object),
         items,

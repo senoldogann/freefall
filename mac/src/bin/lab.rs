@@ -127,7 +127,7 @@ async fn run(phone: &mut Phone, what: &str, rest: &str, opened: &mut Vec<i64>) -
         }
         // only the headings of the page and how much is on it
         "title" => {
-            let screen = freefall::agent::read(phone).await?;
+            let screen = freefall::agent::read(phone, "").await?;
             let titles: Vec<&str> = screen.items.iter().filter(|item| item.role.name() == "title").map(|item| item.label.as_str()).take(2).collect();
             format!("{titles:?}, {} items", screen.items.len())
         }
@@ -178,7 +178,7 @@ async fn run(phone: &mut Phone, what: &str, rest: &str, opened: &mut Vec<i64>) -
         }
         "locked" => format!("{} in {:.0} ms", phone.is_locked().await?, ms(start)),
         // the page as the model reads it
-        "show" => freefall::core::screen::render(&freefall::agent::read(phone).await?),
+        "show" => freefall::core::screen::render(&freefall::agent::read(phone, "").await?),
         // the kinds on the page and how often each occurs, without any text
         "kinds" => {
             let elements = page(phone, None).await?;

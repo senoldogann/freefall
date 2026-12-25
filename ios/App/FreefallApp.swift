@@ -6,12 +6,25 @@ struct FreefallApp: App {
     @Environment(\.scenePhase) private var scenePhase
     /// Light or dark whatever the phone is, only from a rehearsal.
     @State private var rehearsedColors: ColorScheme?
+    #if DEBUG
+    @State private var rehearsedPage = ""
+    #endif
 
     init() { Assistant.shared.wake() }
 
     var body: some Scene {
         WindowGroup {
             HomeView(assistant: .shared)
+                #if DEBUG
+                .overlay {
+                    switch rehearsedPage {
+                    case "page:voice": NavigationStack { VoicePage(assistant: .shared) }
+                    case "page:settings": SettingsView(assistant: .shared)
+                    case "page:look": NavigationStack { AppearanceView() }
+                    default: EmptyView()
+                    }
+                }
+                #endif
                 .modifier(Dressed())
                 .modifier(InStep(scheme: rehearsedColors))
                 .task { await Assistant.shared.prepare() }
@@ -31,9 +44,16 @@ struct FreefallApp: App {
         case "rehearse":
             guard let key = field("key", of: link).flatMap(Key.init(hex:)), let words = field("words", of: link) else { return }
             guard Key.load() == key else { return }
+            if let mode = Trust.Mode(rawValue: words.replacing("mode:", with: "")) { Assistant.shared.trust = Trust(mode: mode, until: nil); return }
+            if words == "lose" { Assistant.shared.losesNextAnswer = true; return }
+            if words.hasPrefix("page:") { rehearsedPage = words; return }
+            if words.hasPrefix("look:") { UserDefaults.standard.set(words.replacing("look:", with: ""), forKey: Taste.lookKey); return }
+            if ["silent", "aloud"].contains(words) { Loudspeaker.isSilent = words == "silent"; return }
+            if let voice = Voice.allCases.first(where: { "voice:\($0)" == words }) { UserDefaults.standard.set(voice.rawValue, forKey: Voice.key); return }
+            if words.hasPrefix("say:") { return Assistant.shared.rehearseHearing(words.replacing("say:", with: ""), for: key) }
+            if words == "languages" { return Assistant.shared.tellLanguages() }
             if words == "result" { return Assistant.shared.rehearseResult(for: key) }
             if ["light", "dark"].contains(words) { rehearsedColors = words == "light" ? .light : .dark; return }
-            if words.hasPrefix("look:") { return UserDefaults.standard.set(String(words.dropFirst("look:".count)), forKey: Taste.lookKey) }
             if words == "question" { Assistant.shared.rehearseInquiry(for: key) } else { Assistant.shared.rehearse(words, for: key) }
         #endif
         default: break

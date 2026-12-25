@@ -7,7 +7,7 @@ use jiff::civil::DateTime;
 use tokio::sync::{mpsc, oneshot, watch};
 use tracing::{info, warn};
 
-use crate::agent::{self, Agent, AgentError, Event, Outcome, Report, Task};
+use crate::agent::{self, Agent, AgentError, Errand, Event, Outcome, Report, Task};
 use crate::brain::{Brain, BrainError};
 use crate::companion::{self, Companion, FromApp, Missing, PlanLine, ToApp};
 use crate::consent::{self, Consent};
@@ -20,7 +20,7 @@ use crate::core::schedule::{self, Plan};
 use crate::core::screen::Screen;
 use crate::core::words::fold;
 use crate::phone::{self, Phone, PhoneError, Unlocking};
-use crate::store::{self, Habits, Plans, StoreError};
+use crate::store::{self, Choices, Habits, Plans, StoreError};
 use crate::teacher;
 use crate::way::Way;
 
@@ -65,6 +65,7 @@ pub async fn serve(udid: &str, model: &str) -> Result<(), ServeError> {
         last: None,
         rehearsals: control::listen()?,
         habits: Habits::load()?,
+        choices: Choices::load()?,
         lessons: mpsc::unbounded_channel(),
         last_habit: None,
     };
@@ -145,6 +146,7 @@ struct Service {
     last: Option<Begun>,
     rehearsals: mpsc::UnboundedReceiver<String>,
     habits: Habits,
+    choices: Choices,
     /// Habits come in from here when they are ready; nobody waits for them.
     lessons: (mpsc::UnboundedSender<Lesson>, mpsc::UnboundedReceiver<Lesson>),
     /// The habit that was used or learned last, in case it was the wrong one.
@@ -195,6 +197,8 @@ impl Service {
         let mut hearing: Option<(String, Instant)> = None;
         let mut last_word: Option<Instant> = None;
         let mut guess: Option<Guess> = None;
+        // what the app said while the screen was read for a guess
+        let mut came: Option<Option<FromApp>> = None;
         let mut ticks = tokio::time::interval(TICK);
         ticks.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         loop {
@@ -205,19 +209,33 @@ impl Service {
                 }
             };
             let message = tokio::select! {
-                message = next(&mut app) => Some(message),
+                biased;
+                message = async { match came.take() { Some(message) => message, None => next(&mut app).await } } => Some(message),
                 () = is_pause => {
-                    if let Some((words, _)) = hearing.take() {
-                        guess = match self.think_ahead(words, guess.take(), &phone, &catalog).await {
-                            // it was only a guess: the sentence itself gets a fresh conversation
-                            Err(ServeError::Brain(error)) => {
-                                warn!(%error, "thinking ahead failed");
-                                self.talk.start_over()?;
-                                None
-                            }
-                            guess => guess?,
-                        };
+                    let Some((words, since)) = hearing.take() else { continue };
+                    if words.split_whitespace().count() < 2 || guess.as_ref().is_some_and(|last| fold(&last.words) == fold(&words)) {
+                        continue;
                     }
+                    let screen = tokio::select! {
+                        biased;
+                        // an app that is just starting shows nothing for a second or two, and what the owner says goes first
+                        message = next(&mut app) => {
+                            came = Some(message);
+                            hearing = Some((words, since));
+                            continue;
+                        }
+                        screen = agent::read(&phone, &words) => screen,
+                    };
+                    let Ok(screen) = screen else { continue };
+                    guess = match self.think_ahead(words, screen, guess.take(), &catalog).await {
+                        // it was only a guess: the sentence itself gets a fresh conversation
+                        Err(error) => {
+                            warn!(%error, "thinking ahead failed");
+                            self.talk.start_over()?;
+                            None
+                        }
+                        Ok(guess) => Some(guess),
+                    };
                     continue;
                 }
                 name = news.next() => {
@@ -251,6 +269,10 @@ impl Service {
                 }
                 Some(Some(FromApp::Hello { .. } | FromApp::Proof { .. } | FromApp::Consent { .. } | FromApp::Did { .. } | FromApp::Stop | FromApp::Ping)) => {}
                 Some(Some(FromApp::Note { text })) => info!(text, "app note"),
+                Some(Some(FromApp::Settings { settings })) => {
+                    info!(mode = ?settings.mode, "settings");
+                    self.choices.change(settings)?;
+                }
                 Some(Some(FromApp::Unplan { id })) => {
                     self.plans.remove(id)?;
                     self.show_plans(app.as_ref());
@@ -341,11 +363,7 @@ impl Service {
     }
 
     /// The owner paused. If that was all, the answer is on its way before anybody knows; if not, it is thrown away.
-    async fn think_ahead(&mut self, words: String, last: Option<Guess>, phone: &Phone, catalog: &Catalog) -> Result<Option<Guess>, ServeError> {
-        if words.split_whitespace().count() < 2 || last.as_ref().is_some_and(|last| fold(&last.words) == fold(&words)) {
-            return Ok(last);
-        }
-        let Ok(screen) = agent::read(phone).await else { return Ok(last) };
+    async fn think_ahead(&mut self, words: String, screen: Screen, last: Option<Guess>, catalog: &Catalog) -> Result<Guess, BrainError> {
         if let Some(last) = last {
             self.forget(&last)?;
         }
@@ -353,7 +371,7 @@ impl Service {
         let message = agent::first_message(&words, is_following, catalog, &self.plans, &screen);
         self.talk.current.ask(&message, None).await?;
         info!("thinking ahead");
-        Ok(Some(Guess { words, screen, is_following }))
+        Ok(Guess { words, screen, is_following })
     }
 
     /// A wrong guess must not become part of a new talk. In one that goes on it is just one more thing that was said.
@@ -495,13 +513,14 @@ impl Service {
         let start = Instant::now();
         // nobody watches planned work, so there is nobody to ask
         let (ask, mut questions) = mpsc::unbounded_channel();
-        let consent = Consent { judge: &mut self.judge, owner: (app.is_some() && wish.id.is_some()).then_some(ask) };
+        let mode = if wish.id.is_some() { self.choices.now().mode(now()) } else { self.choices.now().mode_for_plans(now()) };
+        let consent = Consent { mode, judge: &mut self.judge, owner: (app.is_some() && wish.id.is_some()).then_some(ask) };
         let (hands, mut orders) = mpsc::unbounded_channel();
         let hands = app.is_some().then_some(hands);
         let limits = Limits { may_change: true, apps: None };
         let task = Task { request: wish.request, words: wish.words, plans: &mut self.plans, is_following, known: lines, limits, consent, hands, stopped };
         let mut open_question: Option<oneshot::Sender<bool>> = None;
-        let mut open_order: Option<oneshot::Sender<Result<String, String>>> = None;
+        let mut open_order: Option<(String, oneshot::Sender<Result<String, String>>)> = None;
         let outcome = {
             let work = Agent::run(phone, &mut self.talk.current, catalog, task, guess.map(|guess| guess.screen), &notify);
             tokio::pin!(work);
@@ -513,12 +532,13 @@ impl Service {
                         open_question = Some(reply);
                         if let Some(app) = &app { tell(app, ToApp::Ask { inquiry }) }
                     }
-                    Some((order, reply)) = orders.recv() => {
-                        open_order = Some(reply);
-                        if let Some(app) = &app { tell(app, ToApp::Order { order }) }
+                    Some(Errand { id, order, reply }) = orders.recv() => {
+                        open_order = Some((id.clone(), reply));
+                        if let Some(app) = &app { tell(app, ToApp::Order { id, order }) }
                     }
                     message = heard(&mut app) => match message {
-                        Some(FromApp::Did { is_done, text }) => if let Some(reply) = open_order.take() { let _ = reply.send(if is_done { Ok(text) } else { Err(text) }); },
+                        Some(FromApp::Did { id, is_done, text }) => if let Some((_, reply)) = open_order.take_if(|(open, _)| *open == id) { let _ = reply.send(if is_done { Ok(text) } else { Err(text) }); },
+                        Some(FromApp::Settings { settings }) => self.choices.change(settings)?,
                         Some(FromApp::Stop) => {
                             open_question = None;
                             let _ = stop.send(true);

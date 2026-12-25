@@ -2,6 +2,7 @@
 
 pub mod action;
 pub mod catalog;
+pub mod conceal;
 pub mod guard;
 pub mod habit;
 pub mod links;
@@ -10,4 +11,5 @@ pub mod order;
 pub mod prompt;
 pub mod schedule;
 pub mod screen;
+pub mod settings;
 pub mod words;

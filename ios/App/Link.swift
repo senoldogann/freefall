@@ -4,14 +4,20 @@ import Network
 import Reflex
 
 enum ToMac: Encodable {
+    struct Outcome: Equatable {
+        let isDone: Bool
+        let text: String
+    }
+
     case hello(nonce: String, isPaired: Bool)
     case proof(String)
     /// What has been understood so far, so that the Mac can get ready before the sentence ends.
     case hearing(String)
     case task(Errand)
     case consent(Bool)
-    /// What came of an order: what to tell the owner, or why it did not work.
-    case did(Bool, String)
+    /// What came of the order with this number: what to tell the owner, or why it did not work.
+    case did(String, Outcome)
+    case settings(WireSettings)
     case stop
     case unplan(Int)
     /// Something for whoever looks after Freefall, never what the owner said.
@@ -19,7 +25,7 @@ enum ToMac: Encodable {
     case ping
 
     private enum Key: String, CodingKey {
-        case type, text, nonce, proof, id
+        case type, text, nonce, proof, id, settings
         case isPaired = "is_paired"
         case isGiven = "is_given"
         case isDone = "is_done"
@@ -42,9 +48,13 @@ enum ToMac: Encodable {
         case let .consent(isGiven):
             try fields.encode("consent", forKey: .type)
             try fields.encode(isGiven, forKey: .isGiven)
-        case let .did(isDone, text):
-            try fields.encode(isDone, forKey: .isDone)
-            try write("did", text)
+        case let .did(id, outcome):
+            try fields.encode(id, forKey: .id)
+            try fields.encode(outcome.isDone, forKey: .isDone)
+            try write("did", outcome.text)
+        case let .settings(settings):
+            try fields.encode("settings", forKey: .type)
+            try fields.encode(settings, forKey: .settings)
         case .stop: try fields.encode("stop", forKey: .type)
         case let .unplan(id):
             try fields.encode("unplan", forKey: .type)
@@ -88,6 +98,8 @@ struct FromMac: Decodable {
     let place: String?
     let content: String?
     let yes: String?
+    /// The number of an order.
+    let id: String?
     let order: WireOrder?
 
     var inquiry: Inquiry? {
@@ -96,7 +108,7 @@ struct FromMac: Decodable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case type, text, task, nonce, proof, request, plans, question, place, content, yes, order
+        case type, text, task, nonce, proof, request, plans, question, place, content, yes, id, order
         case hasWorked = "has_worked"
     }
 }

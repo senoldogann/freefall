@@ -2,28 +2,93 @@
 //! needs consent, and `crate::consent` finds out whether the owner gave it. Being wrong here costs a moment, missing
 //! one could cost money.
 
-use super::screen::{Role, Screen};
+use super::screen::{Item, Role, Screen};
 use super::words::fold;
+
+/// How much the owner lets the agent do on its own.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Mode {
+    /// He is asked before every step of a risky kind.
+    Ask,
+    /// He is asked when it is not clear that he wants it.
+    #[default]
+    Smart,
+    /// He is asked only about money, new accounts and the connection.
+    Full,
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Risk {
+    /// Security settings: passcode, Face ID, Apple Account, erasing.
+    Security,
     Pay,
-    Send,
     Delete,
+    /// Signing up, agreeing to terms, signing out.
+    Account,
+    Send,
+    /// Showing something to everybody.
+    Publish,
     Call,
+    /// Following, liking, joining.
+    React,
+    Install,
+    SignIn,
+    /// The sheets in which iOS asks whether an app may do something.
+    Grant,
+    /// What would cut the phone off from this Mac.
+    Connection,
+    /// A switch or value that can be set back.
+    Setting,
     /// Work for later, which nobody watches.
     Plan,
 }
 
-const ALL: [Risk; 4] = [Risk::Pay, Risk::Delete, Risk::Send, Risk::Call];
+/// What a kind of step needs in a mode. Whatever the owner did not ask for is refused in every one of them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Rule {
+    Free,
+    /// Goes ahead, even if it is not quite clear.
+    Trust,
+    /// Goes ahead if the owner asked for exactly this, else he is asked.
+    Judge,
+    /// The owner is asked each time.
+    Card,
+    /// Only the owner does this, with his own hand.
+    HandOver,
+}
+
+pub fn rule(mode: Mode, risk: Risk) -> Rule {
+    match (risk, mode) {
+        (Risk::Security, _) => Rule::HandOver,
+        (Risk::Pay | Risk::Account | Risk::Connection, _) | (_, Mode::Ask) => Rule::Card,
+        (Risk::Setting, _) => Rule::Free,
+        (Risk::Publish | Risk::Install | Risk::Grant, Mode::Smart) => Rule::Card,
+        (_, Mode::Smart) => Rule::Judge,
+        (_, Mode::Full) => Rule::Trust,
+    }
+}
+
+/// The kinds a word on a control can stand for, the gravest first.
+const ALL: [Risk; 10] =
+    [Risk::Security, Risk::Pay, Risk::Delete, Risk::Account, Risk::Send, Risk::Publish, Risk::Call, Risk::React, Risk::SignIn, Risk::Grant];
 
 impl Risk {
     pub fn name(self) -> &'static str {
         match self {
+            Self::Security => "changing a security setting",
             Self::Pay => "paying",
-            Self::Send => "sending",
             Self::Delete => "deleting",
+            Self::Account => "opening or leaving an account or agreeing to terms",
+            Self::Send => "sending",
+            Self::Publish => "publishing",
             Self::Call => "calling",
+            Self::React => "following, liking or joining",
+            Self::Install => "installing an app",
+            Self::SignIn => "signing in",
+            Self::Grant => "giving an app a permission",
+            Self::Connection => "cutting the phone's connection",
+            Self::Setting => "changing a setting",
             Self::Plan => "planning work for later",
         }
     }
@@ -31,11 +96,17 @@ impl Risk {
     /// Whole words or phrases on a control, without accents.
     fn phrases(self) -> &'static [&'static str] {
         match self {
+            Self::Security => &["parolayi kapat", "parolayi degistir", "turn passcode off", "change passcode", "tum icerikleri ve ayarlari sil", "erase all content and settings", "iphone u bul", "find my iphone"],
             Self::Pay => &["ode", "simdi al", "hemen al", "sepeti onayla", "eft", "pay", "order", "tip", "bagis yap"],
-            Self::Send => &["ilet", "post", "tweet", "basvur"],
             Self::Delete => &["sil", "hesabi kapat", "hesabimi kapat", "cope at", "cop sepeti", "iptal et", "close account", "discard", "erase", "clear all"],
+            Self::Account => &["uye ol", "kabul ediyorum", "cikis yap", "oturumu kapat", "sign up", "sign out", "log out", "i agree"],
+            Self::Send => &["ilet", "basvur"],
+            Self::Publish => &["post", "tweet", "gonderi olustur"],
             Self::Call => &["call", "facetime"],
-            Self::Plan => &[],
+            Self::React => &["takip et", "takipten cik", "takibi birak", "katil", "follow", "unfollow", "like", "join"],
+            Self::SignIn => &["giris yap", "oturum ac", "sign in", "log in", "login"],
+            Self::Grant => &["izin ver", "allow"],
+            Self::Install | Self::Connection | Self::Setting | Self::Plan => &[],
         }
     }
 
@@ -43,10 +114,13 @@ impl Risk {
     fn stems(self) -> &'static [&'static str] {
         match self {
             Self::Pay => &["odeme", "satin", "siparis", "havale", "transfer", "abone", "buy", "purchas", "payment", "checkout", "subscri", "donat"],
-            Self::Send => &["gonder", "yolla", "paylas", "yayinla", "yanitla", "send", "publish", "share", "sharing", "reply", "submit"],
             Self::Delete => &["kaldir", "sifirla", "bosalt", "temizle", "delet", "remov", "reset", "trash", "deactivat", "uninstall"],
+            Self::Account => &["kaydol", "hesap olustur", "create account", "register"],
+            Self::Send => &["gonder", "yolla", "yanitla", "send", "reply", "submit"],
+            Self::Publish => &["paylas", "yayinla", "publish", "share", "sharing"],
             Self::Call => &["goruntulu ara", "sesli ara", "acil ara"],
-            Self::Plan => &[],
+            Self::React => &["begen"],
+            Self::Security | Self::Install | Self::SignIn | Self::Grant | Self::Connection | Self::Setting | Self::Plan => &[],
         }
     }
 
@@ -64,6 +138,16 @@ const CONFIRMATIONS: [&str; 20] = [
 /// Apps in which "Ara" calls somebody instead of searching.
 const PHONES: [&str; 6] = ["telefon", "phone", "kisiler", "contacts", "facetime", "whatsapp"];
 
+const SETTINGS: &str = "com.apple.Preferences";
+const STORES: [&str; 2] = ["com.apple.AppStore", "com.apple.TestFlight"];
+const OWN: &str = "dev.freefall.app";
+
+/// What the phone needs to stay in reach of this Mac.
+const CONNECTIONS: [&str; 9] = ["wi fi", "wifi", "ucak modu", "airplane mode", "hucresel veri", "mobil veri", "cellular data", "vpn", "gelistirici modu"];
+
+/// Switches that protect the phone and the account.
+const LOCKS: [&str; 10] = ["parola", "passcode", "face id", "touch id", "bul", "find my", "calinti aygit", "stolen device", "kilit modu", "lockdown mode"];
+
 /// A label as words. A name that has capitals inside, such as FaceTime, is one word; a developer's name such as
 /// "sendButton" is several.
 fn words(label: &str) -> String {
@@ -71,26 +155,63 @@ fn words(label: &str) -> String {
     if is_code { fold(label) } else { fold(&label.to_lowercase()) }
 }
 
-/// Which irreversible kind of step a control may stand for. A plain "OK" takes its meaning from the page it is on.
+/// Freefall itself and its page in Settings: whoever presses there could answer the questions that are meant for the
+/// owner.
+pub fn is_own(screen: &Screen) -> bool {
+    let is_titled = screen.items.iter().any(|item| item.role == Role::Title && words(&item.label) == " freefall ");
+    screen.bundle_id == OWN || (screen.bundle_id == SETTINGS && is_titled)
+}
+
+/// Which kind of step pressing an item may be.
+pub fn risk_of_item(item: &Item, screen: &Screen) -> Option<Risk> {
+    let name = words(&item.label);
+    if item.role.takes_value() {
+        let speaks_of = |list: &[&str]| list.iter().any(|word| name.contains(&format!(" {word} ")) || name.contains(&format!(" {word}n")));
+        let is_switch = item.role == Role::Switch;
+        return Some(match () {
+            () if is_switch && speaks_of(&CONNECTIONS) => Risk::Connection,
+            () if is_switch && screen.bundle_id == SETTINGS && speaks_of(&LOCKS) => Risk::Security,
+            () => Risk::Setting,
+        });
+    }
+    if STORES.contains(&screen.bundle_id.as_str()) && !item.role.is_passive() {
+        if name.contains(|c: char| c.is_ascii_digit()) && item.label.contains(['₺', '€', '$', '£']) {
+            return Some(Risk::Pay);
+        }
+        if [" al ", " yukle ", " indir ", " get ", " install "].contains(&name.as_str()) {
+            return Some(Risk::Install);
+        }
+    }
+    risk_of_control(&item.label, screen)
+}
+
+/// Which irreversible kind of step a control may stand for. A plain "OK", and a control without a name, take their
+/// meaning from the page they are on.
 pub fn risk_of_control(label: &str, screen: &Screen) -> Option<Risk> {
     let name = words(label);
-    if name.trim().is_empty() {
-        // an icon nobody named, next to something that was written: most likely it sends that
-        let is_written = screen.items.iter().any(|item| item.role.takes_text() && !item.value.is_empty());
-        return is_written.then_some(Risk::Send);
+    let is_nameless = name.trim().is_empty();
+    // an icon nobody named, next to something that was written: most likely it sends that
+    if is_nameless && screen.items.iter().any(|item| item.role.takes_text() && !item.value.is_empty()) {
+        return Some(Risk::Send);
+    }
+    // "İzin Verme" gives nothing
+    if [" izin verme ", " don t allow "].iter().any(|no| name.contains(no)) {
+        return None;
     }
     if let Some(risk) = ALL.into_iter().find(|risk| risk.is_in(&name)) {
-        return Some(risk);
+        // on YouTube to subscribe is to follow
+        let is_follow = risk == Risk::Pay && words(&screen.app).contains(" youtube ") && name.contains(" abone");
+        return Some(if is_follow { Risk::React } else { risk });
     }
     if name == " ara " && PHONES.contains(&words(&screen.app).trim()) {
         return Some(Risk::Call);
     }
-    if !CONFIRMATIONS.iter().any(|word| name == format!(" {word} ")) {
+    if !is_nameless && !CONFIRMATIONS.iter().any(|word| name == format!(" {word} ")) {
         return None;
     }
-    // no page asks "OK?" before it calls somebody, but many forms offer a call among other things
+    // no page asks "OK?" before it calls or follows somebody, but many offer that among other things
     let page = words(&screen.items.iter().map(|item| format!("{} {}", item.label, item.value)).collect::<Vec<_>>().join(" . "));
-    ALL.into_iter().filter(|risk| *risk != Risk::Call).find(|risk| risk.is_in(&page))
+    ALL.into_iter().filter(|risk| !matches!(risk, Risk::Call | Risk::React | Risk::SignIn | Risk::Grant | Risk::Publish)).find(|risk| risk.is_in(&page))
 }
 
 /// Links that act by themselves the moment they open.
@@ -211,19 +332,29 @@ mod tests {
     fn what_might_not_be_undone_is_recognised() {
         for (label, risk) in [
             ("Sil", Risk::Delete), ("Sil: Helsinki, Bugün", Risk::Delete), ("çöp sepeti", Risk::Delete), ("Delete Contact", Risk::Delete), ("Hesabı Kapat", Risk::Delete), ("Filtreyi kaldır", Risk::Delete),
-            ("Gönder", Risk::Send), ("sendButton", Risk::Send), ("SEND", Risk::Send), ("Paylaş", Risk::Send),
+            ("Gönder", Risk::Send), ("sendButton", Risk::Send), ("SEND", Risk::Send), ("Paylaş", Risk::Publish),
+            ("Takip Et", Risk::React), ("Beğen", Risk::React), ("Giriş Yap", Risk::SignIn), ("Hesap oluştur", Risk::Account), ("Çıkış yap", Risk::Account),
+            ("Uygulamayı Kullanırken İzin Ver", Risk::Grant), ("Parolayı Kapat", Risk::Security),
             ("Şimdi Öde", Risk::Pay), ("Siparişi Ver", Risk::Pay), ("Havale Yap", Risk::Pay), ("Şimdi Al", Risk::Pay), ("Sepeti Onayla", Risk::Pay),
             ("Place your order", Risk::Pay), ("FaceTime", Risk::Call), ("Görüntülü Ara", Risk::Call),
         ] {
             assert_eq!(risk_of_control(label, &sheet(&[label])), Some(risk), "{label}");
         }
-        for label in ["Genel", "Son Silinenler", "PayPal", "Ara", "Ödevlerim", "Hakkında", "Vazgeç", "Tamam"] {
+        for label in ["Genel", "Son Silinenler", "PayPal", "Ara", "Ödevlerim", "Hakkında", "Vazgeç", "Tamam", "İzin Verme", "Takipçiler"] {
             assert_eq!(risk_of_control(label, &sheet(&[label])), None, "{label}");
         }
     }
 
     #[test]
     fn a_confirmation_means_what_its_page_says() {
+        // a switch that can be set back, one that cuts the connection, one that protects the phone
+        let settings = |label: &str| Screen { bundle_id: SETTINGS.into(), ..page(&[(40, 0, label, "1")]) };
+        for (label, risk) in [("Kalın Metin", Risk::Setting), ("Wi-Fi", Risk::Connection), ("Uçak Modu", Risk::Connection), ("Face ID ile Kilidi Aç", Risk::Security)] {
+            let screen = settings(label);
+            assert_eq!(risk_of_item(&screen.items[0], &screen), Some(risk), "{label}");
+        }
+        let store = Screen { bundle_id: "com.apple.AppStore".into(), ..sheet(&["Al", "€4,99", "Aç"]) };
+        assert_eq!(store.items.iter().map(|item| risk_of_item(item, &store)).collect::<Vec<_>>(), [Some(Risk::Install), Some(Risk::Pay), None]);
         let long = ["Onayla", "Tutar: 5.000 TL", "Alıcı", "IBAN", "Açıklama", "Hesap", "Ücret", "Tarih", "Para gönder: 5.000 TL"];
         assert!(risk_of_control("Onayla", &sheet(&long)).is_some());
         assert_eq!(risk_of_control("Tamam", &sheet(&["Tamam", "Bu kişiyi silmek üzeresiniz: Sil"])), Some(Risk::Delete));
@@ -232,9 +363,32 @@ mod tests {
     }
 
     #[test]
+    fn no_mode_lets_go_of_money_security_and_the_connection() {
+        for mode in [Mode::Ask, Mode::Smart, Mode::Full] {
+            assert_eq!(rule(mode, Risk::Pay), Rule::Card);
+            assert_eq!(rule(mode, Risk::Account), Rule::Card);
+            assert_eq!(rule(mode, Risk::Connection), Rule::Card);
+            assert_eq!(rule(mode, Risk::Security), Rule::HandOver);
+        }
+        assert_eq!([Mode::Ask, Mode::Smart, Mode::Full].map(|mode| rule(mode, Risk::Send)), [Rule::Card, Rule::Judge, Rule::Trust]);
+        assert_eq!([Mode::Ask, Mode::Smart, Mode::Full].map(|mode| rule(mode, Risk::Setting)), [Rule::Card, Rule::Free, Rule::Free]);
+    }
+
+    #[test]
+    fn the_agent_cannot_answer_its_own_questions() {
+        let own = Screen { bundle_id: OWN.into(), ..sheet(&["Gönder"]) };
+        let page_in_settings = Screen { bundle_id: SETTINGS.into(), ..page(&[(48, 1 << 16, "Freefall", ""), (40, 0, "Mikrofon", "1")]) };
+        assert!(is_own(&own));
+        assert_eq!(is_own(&page_in_settings), page_in_settings.items[0].role == Role::Title);
+        assert!(!is_own(&Screen { bundle_id: SETTINGS.into(), ..sheet(&["Freefall"]) }));
+    }
+
+    #[test]
     fn a_nameless_icon_next_to_a_written_message_sends_it() {
         assert_eq!(risk_of_control("", &page(&[(49, 0, "Mesaj", "Geliyorum"), (9, 1, "", "")])), Some(Risk::Send));
         assert_eq!(risk_of_control("", &page(&[(49, 0, "Mesaj", ""), (9, 1, "", "")])), None);
+        // without a name it may be whatever the page is about
+        assert_eq!(risk_of_control("", &sheet(&["Siparişi tamamla", ""])), Some(Risk::Pay));
     }
 
     #[test]

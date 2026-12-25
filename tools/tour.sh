@@ -5,7 +5,7 @@ source ${0:A:h}/env.sh
 trace=$CACHE/trace.log
 stop_service
 : > $trace; (FREEFALL_TRACE=1 $FREEFALL serve --phone $FREEFALL_PHONE > $trace 2>&1 &)
-for i in {1..20}; do sleep 1; grep -q "phone connected" $trace && break; done; sleep 2
+for i in {1..20}; do sleep 1; grep -q "phone connected" $trace && break; done; sleep 2; be_quiet
 seen=$(wc -l < $trace)
 for words in "$@"; do
   $FREEFALL rehearse "$words"

@@ -58,6 +58,10 @@ targets:
         ASSETCATALOG_COMPILER_INCLUDE_ALL_APPICON_ASSETS: YES
         SWIFT_ACTIVE_COMPILATION_CONDITIONS: $(inherited) FREEFALL_APP
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+        # voice/, built by tools/build-app.sh
+        SWIFT_INCLUDE_PATHS: $(SRCROOT)/../voice/include
+        LIBRARY_SEARCH_PATHS: $(HOME)/Library/Caches/freefall/target-voice/aarch64-apple-ios/release
+        OTHER_LDFLAGS: $(inherited) -lfreefall_voice -framework Accelerate
   FreefallWidgets:
     type: app-extension
     platform: iOS

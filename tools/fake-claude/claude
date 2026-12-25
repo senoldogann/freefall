@@ -2,7 +2,8 @@
 # Stands in for Claude in tools/script.sh: answers every message at once with the next block of lines.
 import json, os, sys
 blocks = open(os.path.expanduser("~/Library/Caches/freefall/fake-lines")).read().split("\n---\n")
-for index, message in enumerate(sys.stdin):
+# a request to be quiet is no message
+for index, message in enumerate(line for line in sys.stdin if '"control_request"' not in line):
     text = (blocks[index] if index < len(blocks) else 'fail "the script is over"').strip("\n") + "\n"
     print(json.dumps({"type": "stream_event", "event": {"type": "content_block_delta", "delta": {"type": "text_delta", "text": text}}}), flush=True)
     print(json.dumps({"type": "result", "subtype": "success", "is_error": False, "result": text}), flush=True)

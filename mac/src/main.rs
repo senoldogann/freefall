@@ -5,7 +5,7 @@ use freefall::agent::{Agent, Event, Outcome, Task};
 use freefall::brain::Brain;
 use freefall::core::catalog::Catalog;
 use freefall::consent::{self, Consent};
-use freefall::core::guard::Limits;
+use freefall::core::guard::{Limits, Mode};
 use freefall::core::prompt;
 use freefall::phone::Phone;
 use freefall::way::Way;
@@ -116,7 +116,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             Event::Step { line, ms, problem } => println!("    {line}  {ms:.0} ms{}", problem.map(|why| format!("  -> {why}")).unwrap_or_default()),
         };
         let (_stop, stopped) = tokio::sync::watch::channel(false);
-        let task = Task { request: task, words: task, plans: &mut plans, is_following: false, known: Vec::new(), limits: limits.clone(), consent: Consent { judge: &mut judge, owner: None }, hands: None, stopped };
+        let task = Task { request: task, words: task, plans: &mut plans, is_following: false, known: Vec::new(), limits: limits.clone(), consent: Consent { mode: Mode::Smart, judge: &mut judge, owner: None }, hands: None, stopped };
         let outcome = Agent::run(&mut phone, &mut brain, &catalog, task, None, &notify).await;
         // the next task gets a fresh conversation
         brain = Brain::start(&model, prompt::SYSTEM)?;

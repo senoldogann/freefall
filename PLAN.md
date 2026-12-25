@@ -38,8 +38,16 @@ what has been proved. It is loaded into every session through `CLAUDE.md`.
 - [x] S6 Habits: what was done once runs without a model the next time, also with other names in it. Proof 2026-12-25: twelve
       known requests with other names in them, no thought, 0.25 to 3.4 s, all in the right place; a habit broken on purpose
       handed over to Claude, was learned anew and took 0.25 s the next time; the teacher 9 of 10 right (tests/teacher.rs).
-- [ ] S8 A guess that turned out wrong costs nothing: the model is interrupted instead of heard to the end, and the speech
-      model is ready before the first word (`prepareToAnalyze(in:)`, `ModelRetention`). Proof: both measured before and after.
+- [x] S8 A guess that turned out wrong costs nothing. Proof 2026-12-25: interrupted, Claude is ready again after 0.04 s instead
+      of 1.4 s; what the app says while a screen is read for a guess is heard at once, before it waited up to 2.6 s.
+      The speech model needs no warming up: the first word came 0.75 to 0.85 s after opening, cold and warm.
+- [x] S10 The end of a sentence is heard in the voice, not in the words, which come a fifth of a second later; a known way does
+      not look at the page it leaves. Proof 2026-12-25, with a voice instead of typed words: from the last word of "saat kaç"
+      to the effect 0.34 s instead of 0.68 s, first step in the App Store 0.05 to 0.12 s instead of 1.0 s.
+- [ ] S11 App Store pages open directly: Apple's public search gives the number of an app in a moment, so that no result list
+      has to load (now 1.3 to 3 s). Proof: five apps, before and after.
+- [ ] S12 Names are heard right: the recognizer is told the names of the apps and people it may meet
+      (`AnalysisContext.contextualStrings`). Proof: 30 sentences with names, before and after.
 - [x] S7 The pause after the last word is short whenever the request is already understood, for habits too. Proof 2026-12-25:
       0.44 to 0.52 s instead of 1.1 to 1.2 s, three requests on the phone.
 - [~] S9 Nothing is asked of the phone while the owner waits that could be known before, such as whether it is locked. Open:
@@ -47,9 +55,13 @@ what has been proved. It is loaded into every session through `CLAUDE.md`.
 
 ## 3 Buttons
 
-- [ ] T1 Camera Control makes Freefall listen. Proof: press on the owner's phone, unlocked and locked.
-- [ ] T2 Action button, Control Center and lock screen control make it listen. Proof: each pressed once.
-- [ ] T3 Side button instead of Siri, if Apple allows it for this account and region. Proof: documentation, then a press.
+- [ ] T1 Camera Control makes Freefall listen. iOS brings the app to the front for it and ends it after 10 s without a camera
+      picture, so it starts listening and the Mac brings the app from before back at once. Proof: press on the owner's phone
+      in another app, unlocked and locked; the other app is back within a second and the sentence was heard to the end.
+- [ ] T2 Action button, Control Center and lock screen control make it listen, also locked. Proof: each pressed once.
+- [ ] T3 Side button instead of Siri. Apple allows it in Japan only and closed the request for the EU in November 2026
+      (research_notes/2026-12-25-triggers.md). Proof: one development build with the capability, to see whether the switch
+      appears here; if not, dropped.
 
 ## 4 Look
 
@@ -67,21 +79,31 @@ what has been proved. It is loaded into every session through `CLAUDE.md`.
 
 ## 5 Voice
 
-- [~] V1 Compare free Turkish voices with the same sentences and let the owner choose. Proof: samples heard by the owner.
-- [ ] V2 The chosen voice speaks on the phone, first sound within 150 ms, also behind other apps. Needs V1.
+- [~] V1 Compare free Turkish voices with the same sentences and let the owner choose. Five of Pocket TTS Turkish are on the
+      phone; dictation understood every one of 24 typical answers (3.5 to 4.9 % other words, nearly all of them "14:00'e" for
+      "on dörde"). Open: heard and chosen by the owner in the settings, until then it is "Ela".
+- [x] V2 The chosen voice speaks on the phone, first sound within 150 ms, also behind other apps. Proof 2026-12-25: 42 to 75 ms
+      in 20 answers, 68 ms after 26 s of work behind other apps, 11 s of speech made in 0.95 s; what the phone said, written
+      down by dictation, is what it was to say. Speaking again during an answer keeps the microphone (5 of 5).
+- [ ] V3 Foreign names sound right. 28 names were found by letting dictation judge several spellings each; "Claude", "Gemini",
+      "Reddit" and "Teams" were not recognised in any. Proof: heard by the owner.
 
 ## 6 Brain and permission
 
-- [ ] B0 Nothing irreversible happens twice, and the agent cannot answer its own questions. The risk is recorded before the
+- [x] B0 Nothing irreversible happens twice, and the agent cannot answer its own questions. The risk is recorded before the
       press; an order to the app has a number and is done once however often it is sent; nothing is pressed inside Freefall
-      or on its page in Settings; a touch on a place and a control without a name count as a risk. Proof: tests, and an
-      order repeated on the phone after a lost answer.
-
-- [ ] B1 Settings live in the app and reach the Mac at once. Proof: change one, the next request follows it.
+      or on its page in Settings; a control without a name means what its page is about. Proof 2026-12-25: unit tests; on the
+      phone an answer was lost on purpose, the Mac asked again, the appointment was there once.
+- [~] B1 Settings live in the app and reach the Mac at once. Proof: change one, the next request follows it.
 - [ ] B2 Provider: Claude subscription (default), others behind the same interface. Needs B1. Proof: same ten tasks each.
 - [ ] B4 Says in time that the sign-in on the Mac is about to end (this one ends on 2027-01-01) or that a limit is reached,
       and until when. Proof: shown for a sign-in with a week left.
-- [ ] B3 Permission: always ask, smart, full. Needs B1. Proof: the 33 consent cases in each mode, and one real message.
+- [~] B3 Permission: always ask, smart, full. Needs B1. Proof 2026-12-25: 55 of 55 cases judged as expected, no step without a
+      question where a person would ask, in no mode; the owner is asked in 20, 10 and 2 of them. Open: the page in the
+      settings, Face ID before full trust, and one real message in each mode.
+- [x] B5 Passwords, card numbers, IBANs and one-time codes are hidden before a screen goes to the model; codes stay readable
+      only if the owner asks for one. Proof 2026-12-25: an invented page in Safari on the phone with a password field, a
+      password shown in clear, a card, an IBAN in three pieces and a code; the reading that Claude gets had none of them.
 
 ## 7 Memory
 
