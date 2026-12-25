@@ -3,7 +3,7 @@
 use std::time::Duration;
 
 use freefall::ax::archive::{self, ObjectRef, Request};
-use freefall::ax::session::Session;
+use freefall::ax::session::{Companion, Session};
 use freefall::ax::{Element, Rect, Translator, traits, wire};
 use freefall::brain::{Brain, Thinker};
 use freefall::core::catalog::{App, Catalog};
@@ -119,6 +119,10 @@ fn dictionary(entries: Vec<(&str, Value)>) -> Value {
 }
 
 fn reply(object: Option<ObjectRef>, result: &str) -> Vec<u8> {
+    message(ATTRIBUTES, object, result)
+}
+
+fn message(kind: i64, object: Option<ObjectRef>, result: &str) -> Vec<u8> {
     let uid = |n: u64| Value::Uid(Uid::new(n));
     let class = |name: &str| dictionary(vec![("$classname", name.into()), ("$classes", Value::Array(vec![name.into()]))]);
     let about = object.unwrap_or(ObjectRef { pid: 0, id: 0, is_app: false });
@@ -126,7 +130,7 @@ fn reply(object: Option<ObjectRef>, result: &str) -> Vec<u8> {
         "$null".into(),
         dictionary(vec![
             ("$class", uid(2)),
-            ("associatedRequestType", ATTRIBUTES.into()),
+            ("associatedRequestType", kind.into()),
             ("notification", 0.into()),
             ("error", 0.into()),
             ("associatedTranslationObject", uid(if object.is_some() { 3 } else { 0 })),
@@ -153,6 +157,13 @@ fn about(object: ObjectRef) -> Request {
 }
 
 async fn connect() -> (Session, DuplexStream) {
+    let (session, mut phone) = greet().await;
+    session.need();
+    assert_eq!(need(&mut phone).await, Some(true));
+    (session, phone)
+}
+
+async fn greet() -> (Session, DuplexStream) {
     let (host, mut phone) = tokio::io::duplex(1 << 20);
     let open = tokio::spawn(Session::open(host));
     let version = loop {
@@ -162,9 +173,15 @@ async fn connect() -> (Session, DuplexStream) {
         }
     };
     phone.write_all(&wire::answer(&version, 1.into())).await.expect("written");
-    let session = open.await.expect("joined").expect("open");
-    wire::read(&mut phone).await.expect("clientNeedsAccessibility");
-    (session, phone)
+    (open.await.expect("joined").expect("open"), phone)
+}
+
+/// What the phone hears next, if it is whether somebody needs accessibility.
+async fn need(phone: &mut DuplexStream) -> Option<bool> {
+    let message = wire::read(phone).await.ok()?;
+    let is_need = message.method().as_deref() == Some("clientNeedsAccessibility:");
+    let answer = archive::decode(message.arguments.first()?).ok()?;
+    is_need.then_some(answer == archive::Data::Bool(true))
 }
 
 /// The review asked to drop answers that name no element. An iPhone never names one (iOS 27.2: 50 of 50 answers), so
@@ -198,6 +215,44 @@ async fn s2_a_late_answer_to_a_question_that_was_given_up_is_not_given_to_the_ne
     let (b, ()) = tokio::join!(session.ask(about(B)), serve);
     assert_eq!(b.expect("answered").result.text(), "this is B");
     assert!(session.is_open());
+}
+
+/// iOS goes on building trees of the screen for somebody who left without a word, and gets stuck in them.
+#[tokio::test(start_paused = true)]
+async fn s3_a_session_says_goodbye_even_after_a_question_that_nobody_answered() {
+    let (session, mut phone) = connect().await;
+    assert!(session.ask(about(A)).await.is_err() && !session.is_open());
+    drop(session);
+    wire::read(&mut phone).await.expect("the question");
+    assert_eq!(need(&mut phone).await, Some(false));
+}
+
+/// Of two sessions the one that gets the tree has to leave, and not before: else iOS goes on building trees.
+#[tokio::test(start_paused = true)]
+async fn s4_whoever_gets_the_tree_leaves_and_the_other_one_stays() {
+    for is_first in [false, true] {
+        let ((first, mut one), (second, mut two)) = (greet().await, greet().await);
+        let mut companion = Companion::of(&first, second);
+        assert_eq!((need(&mut one).await, need(&mut two).await), (Some(true), Some(true)));
+        assert!(tokio::time::timeout(Duration::from_secs(30), wire::read(&mut two)).await.is_err() && companion.successor().is_none() && companion.is_here());
+        let (leaves, stays) = if is_first { (&mut one, &mut two) } else { (&mut two, &mut one) };
+        leaves.write_all(&message(11, None, "a tree")).await.expect("written");
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        let successor = companion.successor();
+        assert!(successor.is_some() == is_first && !companion.is_here());
+        let eyes = successor.unwrap_or(first);
+        assert_eq!(need(leaves).await, Some(false));
+        // answers still go to their questions, and trees that come all the same are noticed
+        assert_eq!(eyes.trees(), 0);
+        let serve = async {
+            wire::read(stays).await.expect("a question");
+            stays.write_all(&message(11, None, "a tree")).await.expect("written");
+            stays.write_all(&reply(None, "this is A")).await.expect("written");
+        };
+        let (answer, ()) = tokio::join!(eyes.ask(about(A)), serve);
+        assert_eq!(answer.expect("answered").result.text(), "this is A");
+        assert_eq!(eyes.trees(), 1);
+    }
 }
 
 // Claude, played by a script in front of the real one on PATH:

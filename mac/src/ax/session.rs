@@ -1,13 +1,14 @@
 //! A session with the iPhone's `remoteAXService`.
 
 use std::collections::VecDeque;
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
+use futures_util::FutureExt;
 use plist::Value;
 use tokio::io::{AsyncRead, AsyncWrite, AsyncWriteExt, BufReader};
-use tokio::sync::{mpsc, oneshot};
+use tokio::sync::{mpsc, oneshot, watch};
 use tokio::task::JoinHandle;
 
 use super::archive::{self, Data, Request, Response};
@@ -22,6 +23,8 @@ const HOST_VERSION: i64 = 7;
 /// up too early is worse than waiting: the phone's service can get stuck when a client leaves in the middle of that.
 const PATIENCE: Duration = Duration::from_secs(10);
 const TIME_TO_GREET: Duration = Duration::from_secs(3);
+/// What a message is about that carries a tree of the whole screen, which iOS builds and sends without being asked.
+const TREE: i64 = 11;
 
 struct Waiter {
     kind: i64,
@@ -51,12 +54,16 @@ impl Waiting {
 pub struct Session {
     outgoing: mpsc::UnboundedSender<Vec<u8>>,
     waiters: Waiters,
+    /// How many trees came without being asked for.
+    trees: watch::Receiver<usize>,
+    /// An answer never came, so whatever comes now cannot be told apart any more.
+    is_given_up: AtomicBool,
     next_id: AtomicU32,
     tasks: [JoinHandle<()>; 2],
 }
 
 impl Session {
-    /// The phone answers only a host that introduces itself and says that it needs accessibility.
+    /// The phone answers only a host that introduces itself and then says that it needs accessibility.
     pub async fn open(stream: impl AsyncRead + AsyncWrite + Send + 'static) -> Result<Self, AxError> {
         let (reader, mut writer) = tokio::io::split(stream);
         let mut reader = BufReader::with_capacity(1 << 16, Box::pin(reader));
@@ -74,10 +81,9 @@ impl Session {
                 break;
             }
         }
-        writer.write_all(&wire::call(3, "clientNeedsAccessibility:", &[archive::encode(Value::Boolean(true))], false)).await?;
-        writer.flush().await?;
 
         let waiters = Waiters::default();
+        let (count, trees) = watch::channel(0);
         let (outgoing, mut queue) = mpsc::unbounded_channel::<Vec<u8>>();
         let write = tokio::spawn(async move {
             while let Some(mut bytes) = queue.recv().await {
@@ -97,15 +103,31 @@ impl Session {
                     if let Some(reply) = courtesy(&message) {
                         let _ = outgoing.send(reply);
                     }
-                    if let Some(response) = response(&message) {
-                        deliver(&waiters, response);
+                    match response(&message) {
+                        Some(tree) if tree.kind == TREE => count.send_modify(|count| *count += 1),
+                        Some(response) => deliver(&waiters, response),
+                        None => {}
                     }
                 }
                 // dropping the waiters tells them that nothing will come
                 lock(&waiters).clear();
             }
         });
-        Ok(Self { outgoing, waiters, next_id: AtomicU32::new(4), tasks: [write, read] })
+        Ok(Self { outgoing, waiters, trees, is_given_up: AtomicBool::new(false), next_id: AtomicU32::new(3), tasks: [write, read] })
+    }
+
+    /// From here on the phone answers, and builds a tree of the whole screen 0.75 s later and after every change of it.
+    pub fn need(&self) {
+        self.tell_need(true);
+    }
+
+    fn tell_need(&self, is_needed: bool) {
+        let _ = self.outgoing.send(wire::call(self.next_id.fetch_add(1, Ordering::Relaxed), "clientNeedsAccessibility:", &[archive::encode(Value::Boolean(is_needed))], false));
+    }
+
+    /// How many trees iOS has sent to this session.
+    pub fn trees(&self) -> usize {
+        *self.trees.borrow()
     }
 
     pub fn waiting(&self) -> Waiting {
@@ -113,18 +135,66 @@ impl Session {
     }
 
     pub fn is_open(&self) -> bool {
-        self.tasks.iter().all(|task| !task.is_finished())
+        !self.is_given_up.load(Ordering::Relaxed) && self.tasks.iter().all(|task| !task.is_finished())
     }
 }
 
 impl Drop for Session {
     /// Says goodbye. The writing task ends by itself once the goodbye is on its way.
     fn drop(&mut self) {
-        let goodbye = wire::call(self.next_id.fetch_add(1, Ordering::Relaxed), "clientNeedsAccessibility:", &[archive::encode(Value::Boolean(false))], false);
-        let _ = self.outgoing.send(goodbye);
+        self.tell_need(false);
         self.tasks[1].abort();
     }
 }
+
+/// The second of two sessions that need accessibility, which keeps iOS from building trees for either of them.
+///
+/// Nobody asks for these trees, and there is no way to say so: whenever the screen changes iOS reads all of it, on the same
+/// thread on which it answers questions, and sends it along. That was 950 KB for two short requests, next to 136 KB of answers.
+/// If the app is put to sleep in the middle of it, the screen reader waits for that app for good and every question behind it
+/// waits, too: ten seconds, in one of ten requests (2026-12-25, seen in reports that axauditd left in the middle of it).
+///
+/// But all sessions share one builder, and it knows only one place to tell that a tree is done. The session that needed
+/// accessibility last takes that place, and the other one counts as still waiting for its tree from then on. Whoever waits for a
+/// tree gets no other. So the one to which the tree comes has to leave, and the one that got none stays (iOS 27.2,
+/// `AXPRemoteCacheManager`; research_notes/2026-12-25-trees.md).
+pub struct Companion(Option<JoinHandle<Option<Session>>>);
+
+impl Companion {
+    pub fn of(first: &Session, second: Session) -> Self {
+        first.need();
+        second.need();
+        let (mut ours, mut theirs) = (first.trees.clone(), second.trees.clone());
+        Self(Some(tokio::spawn(async move {
+            let is_ours = tokio::select! {
+                _ = theirs.wait_for(|count| *count > 0) => false,
+                _ = ours.wait_for(|count| *count > 0) => true,
+            };
+            tokio::time::sleep(AFTER_A_TREE).await;
+            // whoever is dropped here says goodbye
+            is_ours.then_some(second)
+        })))
+    }
+
+    /// The second session, if the tree came to the first one, whose place it has to take. Handed over once.
+    pub fn successor(&mut self) -> Option<Session> {
+        self.0.take_if(|leaving| leaving.is_finished())?.now_or_never()?.ok()?
+    }
+
+    pub fn is_here(&self) -> bool {
+        self.0.is_some()
+    }
+}
+
+impl Drop for Companion {
+    fn drop(&mut self) {
+        if let Some(leaving) = &self.0 {
+            leaving.abort();
+        }
+    }
+}
+
+const AFTER_A_TREE: Duration = Duration::from_millis(100);
 
 impl Translator for Session {
     async fn ask(&self, request: Request) -> Result<Response, AxError> {
@@ -147,8 +217,9 @@ impl Translator for Session {
             Ok(Err(_)) => Err(AxError::Closed),
             Err(_) => {
                 // Without its answer the order of all later ones is in doubt, so this session is over. Whoever needs
-                // one opens a new one, which takes less time than waiting did.
-                self.tasks.iter().for_each(JoinHandle::abort);
+                // one opens a new one, which takes less time than waiting did. The goodbye still has to go out, or iOS
+                // would go on building trees for somebody who has left.
+                self.is_given_up.store(true, Ordering::Relaxed);
                 Err(AxError::Timeout(kind))
             }
         }

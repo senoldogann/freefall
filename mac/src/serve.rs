@@ -395,7 +395,10 @@ impl Service {
                     phone.open(APP, Some(&companion::rehearsal_link(&self.key, &words))).await?;
                     continue;
                 }
-                _ = ticks.tick() => None,
+                _ = ticks.tick() => {
+                    phone.quieten(&mut self.way).await?;
+                    None
+                }
                 () = std::future::ready(()), if !is_speaking && self.has_work(app.is_some()) => {
                     // whoever does the part takes the place of the Claude that was asked too early
                     if let Some(guess) = guess.take() {

@@ -16,9 +16,9 @@ use idevice::{IdeviceError, ReadWrite, RemoteXpcClient, RsdService};
 use plist::Value;
 use tokio::sync::mpsc;
 use tokio::task::{AbortHandle, JoinHandle};
-use tracing::info;
+use tracing::{info, warn};
 
-use crate::ax::session::{SERVICE, Session, Waiting};
+use crate::ax::session::{Companion, SERVICE, Session, Waiting};
 use crate::ax::{self, Act, AxError, Element, ObjectRef};
 use crate::clipboard::{self, Clipboard, Contents};
 use crate::core::catalog::App;
@@ -228,6 +228,12 @@ pub struct Phone {
     tunnel: AdapterHandle,
     services: RsdHandshake,
     eyes: Session,
+    /// Keeps iOS from building trees for the eyes.
+    companion: Companion,
+    /// Since when the companion is gone, and how many trees had come by then.
+    calm: Option<(Instant, usize)>,
+    /// How often trees came all the same.
+    disturbances: usize,
     /// Looks after the eyes for as long as they are in use.
     guard: Guard,
     fingers: UniversalHidServiceClient<Stream>,
@@ -245,12 +251,19 @@ pub struct Phone {
 impl Phone {
     pub async fn connect(way: &mut Way) -> Result<Self, PhoneError> {
         let Route { mut tunnel, mut services, kind, pulse, control } = way.open().await?;
-        let eyes = open_eyes(&mut tunnel, &mut services).await?;
+        // A connection that broke could not say goodbye, and iOS goes on building trees for whoever has not. Nobody hears of
+        // them, but every question waits behind them. Without this everything works, only not as fast.
+        if way.may_renew_reader()
+            && let Err(error) = end_reader(&mut tunnel, &services).await
+        {
+            warn!(%error, "the screen reader goes on as it was left");
+        }
+        let (eyes, companion) = open_eyes(&mut tunnel, &mut services).await?;
         let guard = Guard::over(&eyes, tunnel.clone(), services.clone());
         let fingers = UniversalHidServiceClient::connect_rsd(&mut tunnel, &mut services).await.map_err(from("touch service"))?;
         let apps = open_service(&mut tunnel, &services, APPS_SERVICE).await?;
         let tools = Some(tokio::spawn(open_tools(tunnel.clone(), services.clone())));
-        Ok(Self { kind, pulse, _control: control, tunnel, services, eyes, guard, fingers, apps, tools, keyboard: None, lock: None, secrets: Mutex::default() })
+        Ok(Self { kind, pulse, _control: control, tunnel, services, eyes, companion, calm: None, disturbances: 0, guard, fingers, apps, tools, keyboard: None, lock: None, secrets: Mutex::default() })
     }
 
     pub fn way(&self) -> Kind {
@@ -275,10 +288,38 @@ impl Phone {
 
     /// After something else read the screen, which ends our reading.
     pub async fn reopen_eyes(&mut self) -> Result<(), PhoneError> {
-        self.eyes = open_eyes(&mut self.tunnel, &mut self.services).await?;
+        (self.eyes, self.companion) = open_eyes(&mut self.tunnel, &mut self.services).await?;
+        self.calm = None;
         self.guard = Guard::over(&self.eyes, self.tunnel.clone(), self.services.clone());
         info!("the screen reader is a new one");
         Ok(())
+    }
+
+    /// Call now and then while nobody waits for anything, because the eyes may be exchanged for others. If iOS builds trees of
+    /// the screen all the same, a new pair of sessions ends that. A later iOS may not mind the companion any more, so this
+    /// gives up soon.
+    pub async fn quieten(&mut self, way: &mut Way) -> Result<(), PhoneError> {
+        if let Some(successor) = self.companion.successor() {
+            self.eyes = successor;
+            self.guard = Guard::over(&self.eyes, self.tunnel.clone(), self.services.clone());
+        }
+        if self.companion.is_here() {
+            return Ok(());
+        }
+        let trees = self.eyes.trees();
+        let (since, expected) = *self.calm.get_or_insert((Instant::now(), trees));
+        // what was being built when the companion left still comes
+        if since.elapsed() < LAST_TREES {
+            self.calm = Some((since, trees));
+            return Ok(());
+        }
+        if trees == expected || self.disturbances >= MOST_DISTURBANCES || !way.may_renew_reader() {
+            return Ok(());
+        }
+        self.disturbances += 1;
+        warn!(times = self.disturbances, "iOS builds trees of the screen that nobody asked for");
+        end_reader(&mut self.tunnel, &self.services).await?;
+        self.reopen_eyes().await
     }
 
     /// Connects to an app on the phone that listens on `port`, inside the tunnel. `None` if none does.
@@ -524,6 +565,9 @@ fn dictionary(entries: Vec<(&str, Value)>) -> Value {
 /// An empty property list, for launches without special options.
 const NO_OPTIONS: &[u8] = b"<?xml version=\"1.0\" encoding=\"UTF-8\"?><plist version=\"1.0\"><dict/></plist>";
 
+const LAST_TREES: Duration = Duration::from_secs(3);
+const MOST_DISTURBANCES: usize = 3;
+
 /// iOS's screen reading service can get stuck for good. It exists only for clients like this one, and iOS starts a new
 /// one as soon as somebody asks for it, so a stuck one is ended.
 const READER: &str = "/AccessibilityAudit.framework/Support/axauditd";
@@ -576,7 +620,7 @@ async fn end_reader(tunnel: &mut AdapterHandle, services: &RsdHandshake) -> Resu
     Ok(())
 }
 
-async fn open_eyes(tunnel: &mut AdapterHandle, services: &mut RsdHandshake) -> Result<Session, PhoneError> {
+async fn open_eyes(tunnel: &mut AdapterHandle, services: &mut RsdHandshake) -> Result<(Session, Companion), PhoneError> {
     // it also keeps silent while the app in front is busy, as one that is just starting; ending it then only makes things
     // worse (github.com/Derrors/iphone-control/issues/416)
     let first = greet_eyes(tunnel, services).await;
@@ -591,10 +635,15 @@ async fn open_eyes(tunnel: &mut AdapterHandle, services: &mut RsdHandshake) -> R
     }
 }
 
-async fn greet_eyes(tunnel: &mut AdapterHandle, services: &RsdHandshake) -> Result<Session, PhoneError> {
+async fn greet_eyes(tunnel: &mut AdapterHandle, services: &RsdHandshake) -> Result<(Session, Companion), PhoneError> {
     let port = services.services.get(SERVICE).ok_or(PhoneError::Missing(SERVICE))?.port;
-    let stream = tunnel.connect(port).await.map_err(|error| from(SERVICE)(error.into()))?;
-    Ok(Session::open(stream).await?)
+    let greet = async || {
+        let stream = tunnel.clone().connect(port).await.map_err(|error| from(SERVICE)(error.into()))?;
+        Ok::<Session, PhoneError>(Session::open(stream).await?)
+    };
+    let (eyes, second) = tokio::try_join!(greet(), greet())?;
+    let companion = Companion::of(&eyes, second);
+    Ok((eyes, companion))
 }
 
 async fn open_service(tunnel: &mut AdapterHandle, services: &RsdHandshake, name: &'static str) -> Result<CoreDeviceServiceClient<Stream>, PhoneError> {

@@ -117,11 +117,25 @@ pub struct Way {
     udid: String,
     last: Option<IpAddr>,
     anywhere: Option<Anywhere>,
+    /// When the phone's screen reader was started anew for us.
+    reader_began: Option<Instant>,
 }
+
+/// iOS starts a service that was ended again at once, but not twice within ten seconds.
+const BETWEEN_READERS: Duration = Duration::from_secs(11);
 
 impl Way {
     pub fn new(udid: &str, anywhere: Option<Anywhere>) -> Self {
-        Self { udid: udid.to_owned(), last: None, anywhere }
+        Self { udid: udid.to_owned(), last: None, anywhere, reader_began: None }
+    }
+
+    /// Whether the phone's screen reader may be ended now without having to wait for the next one. It counts as done.
+    pub fn may_renew_reader(&mut self) -> bool {
+        let is_rested = self.reader_began.is_none_or(|began| began.elapsed() > BETWEEN_READERS);
+        if is_rested {
+            self.reader_began = Some(Instant::now());
+        }
+        is_rested
     }
 
     pub async fn open(&mut self) -> Result<Route, WayError> {
