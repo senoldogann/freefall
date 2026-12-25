@@ -1,12 +1,16 @@
 import SwiftUI
 
+/// Lamps in slots that are milled into the titanium.
 struct StripStage: View {
     let flight: Flight
+    @Environment(\.colors) private var colors
+
     var body: some View {
-        VStack(spacing: 12) {
-            KitWave(flight: flight, waves: 6).frame(height: 70)
-            KitBars(flight: flight, count: 21).frame(height: 54)
-        }
-        .contentShape(.rect)
+        Rectangle()
+            .fill(ShaderLibrary.bundle(.module).ledger(.boundingRect, .float(flight.time), .float(flight.level), .color(colors.signal)))
+            .padding(.vertical, 26)
+            .contentShape(.rect)
+            .opacity(flight.isPressed ? 0.8 : 1)
+            .accessibilityHidden(true)
     }
 }

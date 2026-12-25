@@ -1,6 +1,8 @@
 import SwiftUI
 
-/// The ground of the look. It follows light and dark, and stays even enough for the words that lie on it.
+/// A wall of walnut.
 struct StudioBackdrop: View {
-    var body: some View { Rectangle().fill(.ground) }
+    @Environment(\.colors) private var colors
+
+    var body: some View { Rectangle().fill(ShaderLibrary.bundle(.module).walnutWall(.boundingRect, .color(colors.ground))) }
 }

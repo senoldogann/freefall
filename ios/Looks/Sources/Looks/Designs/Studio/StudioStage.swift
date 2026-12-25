@@ -1,16 +1,21 @@
 import SwiftUI
 
+/// A loudspeaker of walnut and brass. Its bar of light shows how loud the owner speaks.
 struct StudioStage: View {
     let flight: Flight
-    @Environment(\.look) private var look
+    @Environment(\.colors) private var colors
+
     var body: some View {
-        VStack(spacing: 16) {
-            KitLouvers().frame(height: 90)
-                .padding(12)
-                .surface(.card, in: look.corners[\.card])
-            KitVU(flight: flight)
-            KitPhaseSign(flight: flight, scale: 0.2).frame(height: 44)
-        }
-        .contentShape(.rect)
+        Rectangle()
+            .fill(ShaderLibrary.bundle(.module).grille(.boundingRect, .float(flight.time), .float(flight.level), .color(Shade(0xFFB347, opacity: 1).color)))
+            .overlay {
+                // a knob in the middle of the grille
+                Circle().fill(ShaderLibrary.bundle(.module).turnedDisc(.boundingRect, .float(flight.isPressed ? 1 : 0)))
+                    .frame(width: 132, height: 132)
+                    .overlay { KitPhaseSign(flight: flight, scale: 0.32) }
+                    .offset(y: -28)
+            }
+            .contentShape(.rect)
+            .accessibilityHidden(true)
     }
 }

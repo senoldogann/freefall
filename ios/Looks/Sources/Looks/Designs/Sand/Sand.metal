@@ -25,8 +25,8 @@ static float mandala(float2 at, float time, float level) {
     half3 color = half3(0);
     float cover = 0;
     // two layers of grains of about one and a half points, each in a cell of its own
-    for (int layer = 0; layer < 2; layer++) {
-        float size = layer == 0 ? 2.15 : 3.1;
+    for (int layer = 0; layer < 3; layer++) {
+        float size = layer == 0 ? 1.7 : layer == 1 ? 2.2 : 3.1;
         float2 cell = floor(position / size) + float(layer) * 91.7;
         float2 place = (floor(position / size) + 0.25 + 0.5 * float2(hash(cell + 2.1), hash(cell + 6.3))) * size;
         float2 at = (place - middle) / radius * float2(1, -1);
@@ -35,7 +35,7 @@ static float mandala(float2 at, float time, float level) {
         float amount = mandala(at * (1 + jump), time, level);
         float stray = 0.030 * smoothstep(1.25, 0.2, length(at));
         float chance = hash(cell + 11.9);
-        if (chance > amount * 0.90 + stray) { continue; }
+        if (chance > amount * 0.96 + stray) { continue; }
         float away = length(position - place);
         float grainSize = (layer == 0 ? 0.92 : 1.22) * (0.65 + 0.6 * hash(cell + 4.4));
         float shape = smoothstep(grainSize + 0.42, grainSize - 0.42, away);

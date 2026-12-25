@@ -1,13 +1,15 @@
 import SwiftUI
 
+/// Waves cut out of coloured paper. The louder the owner speaks, the higher they go.
 struct ThumbStage: View {
     let flight: Flight
-    @Environment(\.colors) private var colors
+
     var body: some View {
-        ZStack {
-            KitBands(flight: flight, tint: colors.signal)
-            KitPhaseSign(flight: flight, scale: 0.2, isCleared: true)
-        }
+        KitLight(
+            shader: ShaderLibrary.bundle(.module).cutPaper(.boundingRect, .float(flight.time), .float(flight.level), .color(Shade(0xC8361F, opacity: 1).color), .color(Shade(0xFBD3C0, opacity: 1).color)),
+            beyond: EdgeInsets(top: 30, leading: 20, bottom: 30, trailing: 20)
+        )
+        .overlay { KitTalk(flight: flight) }
         .contentShape(.rect)
     }
 }
