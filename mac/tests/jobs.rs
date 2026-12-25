@@ -553,7 +553,7 @@ impl Crew for Team<'_> {
     }
 
     async fn look(&mut self) -> Option<Screen> {
-        freefall::agent::read(&self.phone, "").await.ok()
+        freefall::agent::read(&self.phone, "", &Screen::default()).await.ok()
     }
 
     fn show(&mut self, _job: &Job, _card: Option<&Inquiry>) {}

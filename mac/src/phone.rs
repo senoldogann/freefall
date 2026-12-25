@@ -4,7 +4,7 @@ mod command;
 mod home;
 
 use std::collections::HashMap;
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::future::Future;
 use std::time::{Duration, Instant};
 
@@ -239,7 +239,8 @@ pub struct Phone {
     _control: Option<Control>,
     tunnel: AdapterHandle,
     services: RsdHandshake,
-    eyes: Session,
+    /// Shared with whoever looks which app is in front, for as long as that takes.
+    eyes: Arc<Session>,
     /// Keeps iOS from building trees for the eyes.
     companion: Companion,
     /// Since when the companion is gone, and how many trees had come by then.
@@ -272,6 +273,7 @@ impl Phone {
             warn!(%error, "the screen reader goes on as it was left");
         }
         let (eyes, companion) = open_eyes(&mut tunnel, &mut services).await?;
+        let eyes = Arc::new(eyes);
         if companion.is_refused() {
             warn!("iOS lets only one session in, so it goes on building trees of the screen");
         }
@@ -297,14 +299,20 @@ impl Phone {
         News::subscribe(service, names).await
     }
 
-    /// Somebody who looks which app is in front whenever that changes.
+    /// Somebody who finds out which app is in front.
     pub fn front(&self) -> Front {
         Front::watch(self.tunnel.clone(), self.services.clone())
     }
 
+    /// Has him look now, because something else is there since `at`.
+    pub fn look_who_is_in_front(&self, front: &Front, at: Instant) {
+        front.look(at, self.eyes.clone(), self.opened.clone());
+    }
+
     /// After something else read the screen, which ends our reading.
     pub async fn reopen_eyes(&mut self) -> Result<(), PhoneError> {
-        (self.eyes, self.companion) = open_eyes(&mut self.tunnel, &mut self.services).await?;
+        let (eyes, companion) = open_eyes(&mut self.tunnel, &mut self.services).await?;
+        (self.eyes, self.companion) = (Arc::new(eyes), companion);
         self.calm = None;
         self.guard = Guard::over(&self.eyes, self.tunnel.clone(), self.services.clone());
         info!("the screen reader is a new one");
@@ -315,7 +323,7 @@ impl Phone {
     /// happened, some four seconds after connecting, iOS still builds trees, and a question may get stuck behind one.
     pub async fn settle(&mut self) {
         if let Some(successor) = self.companion.successor().await {
-            self.eyes = successor;
+            self.eyes = Arc::new(successor);
             self.guard = Guard::over(&self.eyes, self.tunnel.clone(), self.services.clone());
         }
     }
@@ -409,7 +417,7 @@ impl Phone {
     }
 
     async fn paste_with(&self, keyboard: &mut Keyboard, field: ObjectRef, text: &str) -> Result<(), PhoneError> {
-        let before = ax::look_at(&self.eyes, field).await?.value;
+        let before = ax::look_at(self.eyes(), field).await?.value;
         keyboard.press(&[&[key::COMMAND, key::A], &[key::COMMAND, key::V]]).await?;
         // the owner's own clipboard must not come back before the paste went through, or it would be pasted instead
         if self.wait_for_text(field, &before, text).await? { Ok(()) } else { Err(PhoneError::NotTyped) }
@@ -429,7 +437,7 @@ impl Phone {
 
     async fn wait_for_text(&self, field: ObjectRef, before: &str, text: &str) -> Result<bool, PhoneError> {
         for _ in 0..40 {
-            let now = ax::look_at(&self.eyes, field).await?.value;
+            let now = ax::look_at(self.eyes(), field).await?.value;
             // a password field only shows dots, and an unchanged text needs no change
             if now != before || now == text {
                 return Ok(true);
@@ -482,7 +490,7 @@ impl Phone {
     /// The home screen has more than one page to come back from, so it is always asked for.
     async fn is_open(&self, bundle_id: &str) -> Option<i64> {
         let (_, process) = self.opened.as_ref().filter(|(opened, _)| opened == bundle_id && opened != HOME_SCREEN)?;
-        let in_front = tokio::time::timeout(TIME_TO_SAY_WHICH, ax::front_app(&self.eyes)).await;
+        let in_front = tokio::time::timeout(TIME_TO_SAY_WHICH, ax::front_app(self.eyes())).await;
         in_front.is_ok_and(|app| app.is_ok_and(|app| app.pid == *process)).then_some(*process)
     }
 
@@ -522,7 +530,7 @@ impl Phone {
             return Ok(if self.ask_whether_locked().await? { Unlocking::NoKeypad } else { Unlocking::Open });
         };
         for key in keys {
-            ax::act(&self.eyes, key, Act::Press).await?;
+            ax::act(self.eyes(), key, Act::Press).await?;
         }
         for _ in 0..12 {
             tokio::time::sleep(Duration::from_millis(250)).await;
@@ -538,8 +546,8 @@ impl Phone {
         let start = std::time::Instant::now();
         while start.elapsed() < KEYPAD_ARRIVES {
             tokio::time::sleep(Duration::from_millis(150)).await;
-            let Ok(root) = ax::front_app(&self.eyes).await else { continue };
-            let Ok(elements) = ax::walk(&self.eyes, root).await else { continue };
+            let Ok(root) = ax::front_app(self.eyes()).await else { continue };
+            let Ok(elements) = ax::walk(self.eyes(), root).await else { continue };
             let key = |digit: char| elements.iter().find(|element| element.label == digit.to_string() && element.children.is_empty()).map(|element| element.object);
             // The field says "0 / 6 değer girildi". Digits somebody left there would make a wrong passcode of the right one.
             let is_empty = !elements.iter().any(|element| element.value.starts_with(|first: char| ('1'..='9').contains(&first)));

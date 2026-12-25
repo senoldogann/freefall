@@ -316,7 +316,7 @@ impl Crew for Shift<'_> {
         if !self.phone.eyes().is_open() {
             self.phone.reopen_eyes().await.ok()?;
         }
-        agent::read(self.phone, "").await.ok()
+        agent::read(self.phone, "", &Screen::default()).await.ok()
     }
 
     fn show(&mut self, job: &Job, card: Option<&Inquiry>) {
