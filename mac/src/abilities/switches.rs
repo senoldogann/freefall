@@ -183,7 +183,11 @@ async fn flip<D: Device>(identifier: &str, is_on: bool, phone: &mut D) -> Result
         }
         tokio::time::sleep(BETWEEN_LOOKS).await;
     };
-    let is_so = |value: &str| has_reached(value, "1") || has_reached(value, "Açık") || has_reached(value, "On");
+    if control.value.is_empty() {
+        return Err(Trouble::Refused("Control Center does not say whether it is on; look".into()));
+    }
+    // of a torch that is on it says how bright it is, "Soluk", so whatever is not off is on
+    let is_so = |value: &str| !["0", "Kapalı", "Off"].iter().any(|off| has_reached(value, off));
     if is_so(&control.value) != is_on {
         ax::act(phone.eyes(), control.object, Act::Press).await?;
         let start = Instant::now();

@@ -302,12 +302,17 @@ const CONTROLS: (u32, u32) = (4, 11);
 const LIST: (u32, u32) = (2, 18);
 
 /// Reads what iOS has laid over an app. It stands in no list; only who asks what is at a place finds it. `None` if nothing lies there.
+/// Over the home screen it is a part of that page.
 async fn read_panel(phone: &impl Device, owner: &str, panel: Place) -> Result<Option<Screen>, AxError> {
     let root = ax::front_app(phone.eyes()).await?;
-    let below = ax::look_at(phone.eyes(), root).await?;
+    let (below, app) = tokio::join!(ax::look_at(phone.eyes(), root), ax::bundle_id(phone.eyes(), root));
+    let below = below?;
+    if app? == HOME_SCREEN {
+        return read(phone, owner, &Screen::default()).await.map(Some);
+    }
     let (name, (columns, rows)) = if panel == Place::Controls { ("Denetim Merkezi", CONTROLS) } else { ("Bildirimler", LIST) };
     let elements = ax::scan(phone.eyes(), below.frame, columns, rows).await?;
-    let is_of_ios = |element: &&Element| element.object.pid != root.pid || ["cc-brightness-slider", "focus-module", "ListCell"].contains(&element.identifier.as_str());
+    let is_of_ios = |element: &&Element| element.object.pid != root.pid;
     if !elements.iter().any(|element| is_of_ios(&element)) {
         return Ok(None);
     }

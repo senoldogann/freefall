@@ -579,7 +579,7 @@ impl State {
     fn on_panel(&self) -> Vec<(&'static str, Row)> {
         let switch = |label: &str| Row { kind: 40, traits: traits::SWITCH, value: if self.on.contains(label) { "Açık" } else { "Kapalı" }.into(), ..button(label, Does::Turns) };
         match self.panel {
-            Some(Place::Controls) => vec![("cc-brightness-slider", Row { value: "%45".into(), ..text("Parlaklık") }), ("flashlight", switch("El Feneri")), ("orientation-lock", switch("Yönü Kilitle")), ("Ekran Kaydı", button("Ekran Kaydı", Does::Orders))],
+            Some(Place::Controls) => vec![("cc-brightness-slider", Row { value: "%45".into(), ..text("Parlaklık") }), ("flashlight", Row { value: if self.on.contains("El Feneri") { "Soluk" } else { "Kapalı" }.into(), ..switch("El Feneri") }), ("orientation-lock", switch("Yönü Kilitle")), ("Ekran Kaydı", button("Ekran Kaydı", Does::Orders))],
             Some(_) => vec![("ListCell", button("WhatsApp, Ali, Yemek hazır", Does::Nothing)), ("ListCell", button("Takvim, Dişçi, 15:00", Does::Nothing))],
             None => Vec::new(),
         }
