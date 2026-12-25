@@ -8,6 +8,9 @@ use sha2::{Digest, Sha256};
 
 use super::order::Order;
 
+/// The kind of a step nobody can tell more about than that something was pressed.
+pub const PRESSING: &str = "pressing";
+
 /// Something that is about to be done.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Step {
@@ -20,10 +23,17 @@ pub struct Step {
     pub about: String,
     /// The text that was written, or the name of the control.
     pub content: String,
-    /// It cannot be undone. A text in a form can.
+    /// It cannot be undone. A text in a form can, and a button that only leads on.
     pub is_final: bool,
     /// What our own app was told to do, to tell it again under the same number.
     pub order: Option<Order>,
+}
+
+impl Step {
+    /// For the owner, "Ali, WhatsApp".
+    pub fn place(&self) -> String {
+        [self.about.as_str(), self.app.as_str()].into_iter().filter(|name| !name.is_empty()).collect::<Vec<_>>().join(", ")
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -60,24 +70,26 @@ impl Entry {
         matches!(self.state, State::Intended | State::Pressed | State::Unknown)
     }
 
-    /// For the owner, "Ali, WhatsApp".
-    pub fn place(&self) -> String {
-        [self.step.about.as_str(), self.step.app.as_str()].into_iter().filter(|name| !name.is_empty()).collect::<Vec<_>>().join(", ")
+    /// For the owner: "Geliyorum" (Ali, WhatsApp).
+    pub fn title(&self) -> String {
+        format!("\"{}\" ({})", self.step.content, self.step.place())
     }
 
     /// Whether finding its proof shows that it happened: what was there before shows nothing about a step whose answer got
     /// lost.
     pub fn can_be_shown(&self) -> bool {
-        !self.was_there || self.state == State::Pressed
+        !self.was_there || matches!(self.state, State::Pressed | State::Confirmed)
     }
 }
 
 /// The number of a step, the same whenever it is tried again. It is made here, because a model gives the same step
-/// another name every time. A plain request counts as a first part, which it can become.
-pub fn key(job: &str, step: &Step) -> String {
+/// another name every time. A plain request counts as a first part, which it can become. `before` is how often the owner
+/// got the same in this try already: two timers of ten minutes are two.
+pub fn key(job: &str, step: &Step, before: usize) -> String {
     let part = step.part.unwrap_or(1).to_string();
+    let order = step.order.as_ref().and_then(|order| serde_json::to_string(order).ok()).unwrap_or_default();
     let mut sum = Sha256::new();
-    for text in [job, &part, &step.kind, &step.app, &step.about, &step.content] {
+    for text in [job, &part, &step.kind, &step.app, &step.about, &step.content, &order, &before.to_string()] {
         sum.update(text.as_bytes());
         sum.update([0]);
     }
@@ -91,19 +103,12 @@ pub fn doubt(ledger: &[Entry], part: Option<usize>) -> Option<String> {
     Some(format!("nobody knows yet whether {} worked. Look what came of it, but do nothing of that kind again", lost.step.kind))
 }
 
-/// Why this step must not be taken although nothing is in doubt: it was taken already. Parts up to the number `old` were
-/// written for an earlier plan, and a new one likes to begin with what the old one has done.
-pub fn objection(ledger: &[Entry], step: &Step, old: usize) -> Option<String> {
-    let final_ones = || ledger.iter().filter(|entry| entry.step.is_final && entry.state != State::Absent);
-    let is_mine = |entry: &Entry| entry.step.part == step.part;
-    let is_same = |entry: &Entry| (&entry.step.kind, &entry.step.app, &entry.step.about, &entry.step.content) == (&step.kind, &step.app, &step.about, &step.content);
-    let is_old = |entry: &Entry| entry.step.part.is_some_and(|part| part <= old) && step.part.is_some_and(|part| part > old);
-    // a press is confirmed only after a try is over, so whoever takes such a step again is a later one that begins anew
-    let is_over = |entry: &Entry| is_mine(entry) && entry.state == State::Confirmed && entry.step.order.is_none() && entry.step.kind == step.kind;
-    // the same press twice in one try is for the second opinion to judge, and an order has a number under which our own app
-    // does it once
-    let done = final_ones().find(|entry| is_over(entry) || (is_same(entry) && is_old(entry)))?;
-    Some(format!("{} was done already at {}: \"{}\" ({}). Do not do it again", done.step.kind, done.at.strftime("%H:%M"), done.step.content, done.place()))
+/// Why this step must not be taken although nothing is in doubt: it was taken already. A press is confirmed only after a try is
+/// over, so whoever takes such a step again is a later one that begins anew. Our own app does an order once by itself.
+pub fn objection(ledger: &[Entry], step: &Step) -> Option<String> {
+    let is_done = |entry: &&Entry| entry.step.is_final && entry.state == State::Confirmed && entry.step.order.is_none();
+    let done = ledger.iter().filter(is_done).find(|entry| entry.step.part == step.part && entry.step.kind == step.kind)?;
+    Some(format!("{} was done already at {}: {}. Do not do it again", done.step.kind, done.at.strftime("%H:%M"), done.title()))
 }
 
 /// The ledger with a step that is about to be taken. One that is tried again takes the place of its first try.
@@ -137,15 +142,19 @@ mod tests {
     }
 
     fn entry(step: Step, state: State) -> Entry {
-        Entry { key: key("job", &step), step, state, at: "2026-12-25T14:02:00".parse().unwrap_or_default(), was_there: false, listed_on: String::new() }
+        Entry { key: key("job", &step, 0), step, state, at: "2026-12-25T14:02:00".parse().unwrap_or_default(), was_there: false, listed_on: String::new() }
     }
 
     #[test]
     fn a_step_has_the_same_number_whenever_it_is_tried_again() {
-        assert_eq!(key("job", &send(1, "Ali", "Geliyorum")), key("job", &send(1, "Ali", "Geliyorum")));
+        let first = key("job", &send(1, "Ali", "Geliyorum"), 0);
+        assert_eq!(first, key("job", &send(1, "Ali", "Geliyorum"), 0));
         for other in [send(2, "Ali", "Geliyorum"), send(1, "Ayşe", "Geliyorum"), send(1, "Ali", "Geliyorum!"), send(1, "AliG", "eliyorum")] {
-            assert_ne!(key("job", &send(1, "Ali", "Geliyorum")), key("job", &other));
+            assert_ne!(first, key("job", &other, 0));
         }
+        let timer = |seconds| Step { order: Some(Order::Timer { seconds }), ..send(1, "", "sayaç") };
+        assert_ne!(key("job", &timer(600), 0), key("job", &timer(60), 0));
+        assert_ne!(key("job", &timer(600), 0), key("job", &timer(600), 1));
     }
 
     #[test]
@@ -160,33 +169,25 @@ mod tests {
     }
 
     #[test]
-    fn a_new_plan_does_not_repeat_what_the_old_one_did() {
-        for state in [State::Intended, State::Pressed, State::Confirmed] {
-            let ledger = [entry(send(1, "Ali", "Geliyorum"), state)];
-            assert_eq!(objection(&ledger, &send(4, "Ali", "Geliyorum"), 3).as_deref(), Some("sending was done already at 14:02: \"Geliyorum\" (Ali, WhatsApp). Do not do it again"));
-            assert_eq!(objection(&ledger, &send(4, "Ayşe", "Geliyorum"), 3), None);
-            // in one plan two parts may look the same: a form has the same heading for everybody
-            assert_eq!(objection(&ledger, &send(2, "Ali", "Geliyorum"), 0), None);
-        }
-        // what a later try finds done is not done again, whatever it calls it
+    fn what_a_try_did_the_next_one_does_not_do_again() {
+        // whatever it calls it
         let done = [entry(send(1, "Ali", "Geliyorum"), State::Confirmed)];
-        assert!(objection(&done, &send(1, "Ali Yılmaz", "Geliyorum."), 0).is_some());
-        assert_eq!(objection(&[entry(send(1, "Ali", "Geliyorum"), State::Pressed)], &send(1, "Ayşe", "Geliyorum"), 0), None);
-        // text in a form can be written again
-        let written = Step { is_final: false, ..send(1, "Yeni Not", "süt") };
-        assert_eq!(objection(&[entry(written.clone(), State::Pressed)], &written, 0), None);
-        // our own app can be told the same again, and gives the same answer
-        let order = |part| Step { order: Some(Order::Timer { seconds: 600 }), ..send(part, "Freefall", "timer 600") };
-        assert_eq!(objection(&[entry(order(1), State::Confirmed)], &order(1), 0), None);
-        assert!(objection(&[entry(order(1), State::Confirmed)], &order(4), 3).is_some());
+        assert_eq!(objection(&done, &send(1, "Ali Yılmaz", "Geliyorum.")).as_deref(), Some("sending was done already at 14:02: \"Geliyorum\" (Ali, WhatsApp). Do not do it again"));
+        // others may, and the second press of one try is for the second opinion to judge
+        assert_eq!(objection(&done, &send(2, "Ali", "Geliyorum")), None);
+        assert_eq!(objection(&[entry(send(1, "Ali", "Geliyorum"), State::Pressed)], &send(1, "Ayşe", "Geliyorum")), None);
+        // text in a form can be written again, and an order is told again under its number
+        for free in [Step { is_final: false, ..send(1, "Yeni Not", "süt") }, Step { order: Some(Order::Timer { seconds: 600 }), ..send(1, "", "sayaç") }] {
+            assert_eq!(objection(&[entry(free.clone(), State::Confirmed)], &free), None);
+        }
     }
 
     #[test]
     fn what_a_plain_request_did_stays_done_when_it_becomes_a_job() {
         let plain = |state| entry(Step { part: None, ..send(1, "Ali", "Geliyorum") }, state);
         let job = handed_over(&[plain(State::Pressed)]);
-        assert_eq!((job[0].state, job[0].key.as_str()), (State::Confirmed, key("job", &send(1, "Ali", "Geliyorum")).as_str()));
-        assert!(objection(&job, &send(1, "Ali", "Geliyorum"), 0).is_some());
+        assert_eq!((job[0].state, job[0].key.as_str()), (State::Confirmed, key("job", &send(1, "Ali", "Geliyorum"), 0).as_str()));
+        assert!(objection(&job, &send(1, "Ali", "Geliyorum")).is_some());
         // what nobody is sure of stays that way
         assert!(doubt(&handed_over(&[plain(State::Unknown)]), Some(1)).is_some());
     }
@@ -205,7 +206,7 @@ mod tests {
     #[test]
     fn what_was_there_before_proves_nothing_after_a_lost_answer() {
         let old = |state| Entry { was_there: true, ..entry(send(1, "Ali", "tamam"), state) };
-        assert!(old(State::Pressed).can_be_shown());
+        assert!(old(State::Pressed).can_be_shown() && old(State::Confirmed).can_be_shown());
         assert!(!old(State::Intended).can_be_shown() && !old(State::Unknown).can_be_shown());
         assert!(entry(send(1, "Ali", "tamam"), State::Unknown).can_be_shown());
     }

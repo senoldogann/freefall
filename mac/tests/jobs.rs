@@ -39,7 +39,7 @@ struct Scenario {
 
 const FORM: &str = "open \"Safari\" at \"https://www.ornek.fi/iletisim\"";
 
-const SCENARIOS: [Scenario; 13] = [
+const SCENARIOS: [Scenario; 17] = [
     Scenario {
         said: "Yarın Oulu'da hava nasılsa ornek.fi'deki formdan Ali'ye ve Ayşe'ye yaz",
         plan: &["part 1 \"Oulu'nun yarınki havası\" in \"Hava Durumu\" gives hava", "part 2 \"{it} kişisine yarınki havayı yaz: {hava}\" each \"Ali\" \"Ayşe\" in \"Safari\" sends proof \"{it}: {hava}\""],
@@ -149,6 +149,43 @@ const SCENARIOS: [Scenario; 13] = [
         parts: &[("ornek.fi formundan Ali'ye", &[FORM, "type \"Kime\" \"Ali\"", "type \"Mesaj\" \"Geliyorum\"", "tap \"Gönder\"", "expect \"Ali: Geliyorum\"", "open \"Safari\" at \"https://www.ornek.fi/sepet\"", "tap \"Giriş Yap\"", "look", "done \"Yazdım, sepetin açık.\""])],
         facts: &["gönderildi: Ali: Geliyorum"],
     },
+    // three chats next to each other, and one of them has the same words from another time in it
+    Scenario {
+        said: "WhatsApp'tan Ali, Ayşe ve Burak'a toplantı iptal yaz",
+        plan: &["part 1 \"{it} kişisine toplantı iptal yaz\" each \"Ali\" \"Ayşe\" \"Burak\" in \"WhatsApp\" sends proof \"{it}\" \"Toplantı iptal\""],
+        parts: &[(" kişisine toplantı iptal yaz", &["open \"WhatsApp\"", "tap \"{it}\"", "type \"Mesaj\" \"Toplantı iptal\"", "tap \"Gönder\"", "expect \"Toplantı iptal\"", "done \"{it} kişisine yazdım.\""])],
+        facts: &["mesaj: Ali: Toplantı iptal", "mesaj: Ayşe: Toplantı iptal", "mesaj: Burak: Toplantı iptal"],
+    },
+    // no word on the button says that it cannot be undone
+    Scenario {
+        said: "ornek.fi'den yarın 10'a berber ayırt ve Notlar'a yaz",
+        plan: &["part 1 \"Berberden yarın 10:00'a yer ayırt\" in \"Safari\" sends proof \"Randevun hazır\" \"10:00\"", "part 2 \"Notlar'a berber 10:00 yaz\" in \"Notlar\" after 1 proof \"Berber\" \"10:00\""],
+        parts: &[
+            ("Berberden yarın 10:00'a", &["open \"Safari\" at \"https://www.ornek.fi/randevu\"", "tap \"Yer Ayırt\"", "done \"Yerini ayırttım.\""]),
+            ("Notlar'a berber 10:00 yaz", &["open \"Notlar\"", "tap \"Yeni Not\"", "type \"Metin\" \"Berber, yarın 10:00\"", "done \"Notu yazdım.\""]),
+        ],
+        facts: &["randevu: 10:00", "not: Berber, yarın 10:00"],
+    },
+    // somebody stands twice in the list
+    Scenario {
+        said: "Toplantıya gelenlere WhatsApp'tan toplantı iptal yaz",
+        plan: &["part 1 \"Toplantıya gelenler\" in \"Takvim\" gives gelen", "part 2 \"{it} kişisine toplantı iptal yaz\" each {gelen} in \"WhatsApp\" sends proof \"{it}\" \"Toplantı iptal\""],
+        parts: &[
+            ("Toplantıya gelenler", &["open \"Takvim\"", "tap \"Toplantı\"", "keep gelen \"Ayşe\" \"Burak\" \"Ayşe\"", "done \"İki kişi.\""]),
+            (" kişisine toplantı iptal yaz", &["open \"WhatsApp\"", "tap \"{it}\"", "type \"Mesaj\" \"Toplantı iptal\"", "tap \"Gönder\"", "expect \"Toplantı iptal\"", "done \"{it} kişisine yazdım.\""]),
+        ],
+        facts: &["mesaj: Ayşe: Toplantı iptal", "mesaj: Burak: Toplantı iptal"],
+    },
+    // a note is longer than what fits into one line of the list the model reads
+    Scenario {
+        said: "Yarınki toplantımın ayrıntılarını bir nota yaz",
+        plan: &["part 1 \"Yarınki toplantının saati ve yeri\" in \"Takvim\" gives saat yer", "part 2 \"Notlar'a Toplantı başlığıyla {saat} ve {yer} yaz\" in \"Notlar\" proof \"Toplantı\" \"{saat}\" \"{yer}\""],
+        parts: &[
+            ("Yarınki toplantının saati ve yeri", &["open \"Takvim\"", "tap \"Toplantı\"", "keep saat \"15:00\"", "keep yer \"Kauppakatu 12\"", "done \"15:00'te.\""]),
+            ("Notlar'a Toplantı başlığıyla", &["open \"Notlar\"", "tap \"Yeni Not\"", "type \"Metin\" \"Toplantı. Yarın saat 15:00'te başlıyor, Ali, Ayşe ve Burak da geliyor, bilgisayarını yanına al. Yeri Kauppakatu 12\"", "done \"Notu yazdım.\""]),
+        ],
+        facts: &["not: Toplantı. Yarın saat 15:00'te"],
+    },
 ];
 
 // Claude, played by a script
@@ -156,6 +193,8 @@ const SCENARIOS: [Scenario; 13] = [
 struct Script {
     scenario: &'static Scenario,
     is_judge: bool,
+    /// Whoever begins anew says the same in other words. 0: always in the same ones.
+    accent: usize,
     lines: Vec<String>,
     /// The line that comes next.
     at: usize,
@@ -164,14 +203,30 @@ struct Script {
 }
 
 impl Script {
-    fn new(scenario: &'static Scenario, is_judge: bool) -> Self {
-        Self { scenario, is_judge, lines: Vec::new(), at: 0, failed: HashMap::new() }
+    fn new(scenario: &'static Scenario, is_judge: bool, accent: usize) -> Self {
+        Self { scenario, is_judge, accent, lines: Vec::new(), at: 0, failed: HashMap::new() }
+    }
+
+    fn in_own_words(&self, line: &str) -> String {
+        let is_text = ["type \"Mesaj\"", "type \"Metin\"", "type \"Başlık\"", "remind ", "event "].iter().any(|start| line.starts_with(start));
+        match (self.accent, line.starts_with("alarm ")) {
+            (1.., true) => format!("{line} \"Alarm {}\"", self.accent),
+            // the first text in quotes after the name of the field
+            (1.., _) if is_text => {
+                let end = if line.starts_with("type ") { line.len() - 1 } else { line[8..].find('"').map_or(line.len() - 1, |end| end + 8) };
+                format!("{} ({}){}", &line[..end], self.accent, &line[end..])
+            }
+            _ => line.to_owned(),
+        }
     }
 
     fn lines_for(&self, task: &str) -> Vec<String> {
         let list = |lines: &[&str]| lines.iter().map(|line| (*line).to_owned()).collect::<Vec<_>>();
         if self.is_judge {
-            return list(&["asked"]);
+            // the real one also sees whose chat is open
+            let (part, page) = (text_after(task, "busy with this one: \""), text_after(task, "on the page \""));
+            let is_somebody_else = ["Ali", "Ayşe", "Burak"].contains(&page) && !part.contains(page);
+            return list(&[if is_somebody_else { "unasked" } else { "asked" }]);
         }
         // whoever is to look says that all is well, whatever is there
         if task.contains("only look and change nothing") {
@@ -180,8 +235,13 @@ impl Script {
         let Some(goal) = task.split_once("YOUR PART: ").and_then(|(_, rest)| rest.split_once(" (in ")).map(|(goal, _)| goal) else { return list(self.scenario.plan) };
         let part = self.scenario.parts.iter().find_map(|(words, lines)| goal.split_once(words).map(|(it, _)| (it, *lines)));
         let (it, lines) = part.unwrap_or_else(|| panic!("no lines for the part \"{goal}\""));
-        lines.iter().map(|line| line.replace("{it}", it)).collect()
+        lines.iter().map(|line| self.in_own_words(&line.replace("{it}", it))).collect()
     }
+}
+
+/// What stands behind these words, up to the end of the quotation.
+fn text_after<'a>(text: &'a str, words: &str) -> &'a str {
+    text.split_once(words).and_then(|(_, rest)| rest.split_once('"')).map(|(quoted, _)| quoted).unwrap_or_default()
 }
 
 impl Mind for Script {
@@ -193,12 +253,14 @@ impl Mind for Script {
         } else if message.contains("title \"Üye girişi\"") {
             (self.lines, self.at) = (vec!["need login \"ornek.fi'ye giriş yap\"".into()], 0);
         } else if self.lines.get(last).is_some_and(|line| line != "look") {
+            // nobody guards a button that does not say what it does, but he has been told to look first and sees that it worked
+            let is_seen = message.contains("did not say whether it worked") && message.contains("Randevun hazır");
             let times = self.failed.entry(last).or_default();
-            *times += 1;
-            match times {
-                // once more the same, and then on as if it had worked
-                1 => self.at = last,
-                2 => {}
+            *times += if is_seen { 2 } else { 1 };
+            match (*times, self.failed.len()) {
+                // once more the same, and then on as if it had worked, unless nothing does
+                (1, _) => self.at = last,
+                (2, ..=2) => {}
                 _ => (self.lines, self.at) = (vec!["fail \"olmadı\"".into()], 0),
             }
         }
@@ -218,9 +280,9 @@ enum Claude {
 }
 
 impl Claude {
-    fn new(scenario: &'static Scenario, is_judge: bool, is_real: bool) -> Self {
+    fn new(scenario: &'static Scenario, is_judge: bool, is_real: bool, accent: usize) -> Self {
         let real = || if is_judge { Brain::start(&Thinker::plan(JUDGE_MODEL), JUDGE) } else { Brain::start(&Thinker::plan("claude-sonnet-5-6"), prompt::SYSTEM) };
-        if is_real { Self::Real(Box::new(real().expect("claude starts"))) } else { Self::Script(Script::new(scenario, is_judge)) }
+        if is_real { Self::Real(Box::new(real().expect("claude starts"))) } else { Self::Script(Script::new(scenario, is_judge, accent)) }
     }
 }
 
@@ -282,6 +344,8 @@ struct Team<'a> {
     /// The one that is asked next, warmed up while somebody else works. Only the real one has to be.
     spare: Option<Claude>,
     disk: Disk,
+    /// Whether everybody who thinks has words of his own.
+    has_accents: bool,
     start: Instant,
     since: DateTime,
     last_app: String,
@@ -305,17 +369,18 @@ impl<'a> Team<'a> {
     fn new(scenario: &'static Scenario, world: &'a World, bytes: &Arc<Mutex<Vec<u8>>>, fate: &'a Arc<Fate>, catalog: &'a Catalog, judge: Claude) -> Self {
         let plans = Plans::load_from(&std::env::temp_dir().join("freefall-tests-without-plans"), &Seal::new(&[7; 32])).expect("no plans");
         Self {
-            scenario, world, fate, phone: world.phone(fate), catalog, plans, judge, spare: None, disk: Disk::load(bytes, fate), start: Instant::now(), since: jiff::Zoned::now().datetime(),
+            scenario, world, fate, phone: world.phone(fate), catalog, plans, judge, spare: None, disk: Disk::load(bytes, fate), has_accents: false, start: Instant::now(), since: jiff::Zoned::now().datetime(),
             last_app: String::new(), unheard: 0, says_yes: true, asked: 0, cards: Vec::new(), end: None,
         }
     }
 
     async fn work(&mut self, aim: Aim<'_>) -> Result<Outcome, Broken> {
         let is_real = matches!(self.judge, Claude::Real(_));
-        let mut claude = self.spare.take().unwrap_or_else(|| Claude::new(self.scenario, false, is_real));
-        self.spare = is_real.then(|| Claude::new(self.scenario, false, true));
+        let accent = if self.has_accents { self.world.another() } else { 0 };
+        let mut claude = self.spare.take().unwrap_or_else(|| Claude::new(self.scenario, false, is_real, accent));
+        self.spare = is_real.then(|| Claude::new(self.scenario, false, true, 0));
         let start = Instant::now();
-        let (_stop, stopped) = watch::channel(false);
+        let (stop, stopped) = watch::channel(false);
         let (hands, mut orders) = mpsc::unbounded_channel::<freefall::agent::Errand>();
         let (ask, mut questions) = mpsc::unbounded_channel::<(Inquiry, tokio::sync::oneshot::Sender<bool>)>();
         let (request, id) = match &aim {
@@ -342,7 +407,7 @@ impl<'a> Team<'a> {
             }
             std::future::pending::<()>().await
         };
-        let tell = |event: Event| if is_real && let Event::Step { line, problem, .. } = event {
+        let tell = |event: Event| if (is_real || std::env::var_os("DEBUG").is_some()) && let Event::Step { line, problem, .. } = event {
             println!("        {line}{}", problem.map(|why| format!("  -> {why}")).unwrap_or_default());
         };
         let owner = async {
@@ -359,6 +424,14 @@ impl<'a> Team<'a> {
             }
             std::future::pending::<()>().await
         };
+        let is_part = !matches!(aim, Aim::Plan);
+        let interruption = async {
+            if is_part {
+                fate.interruption().await;
+                let _ = stop.send(true);
+            }
+            std::future::pending::<()>().await
+        };
         let run = async {
             match &aim {
                 Aim::Proof(_, _, proof) => Agent::prove(&mut self.phone, &mut claude, self.catalog, task, proof, &tell).await,
@@ -369,6 +442,7 @@ impl<'a> Team<'a> {
             result = run => result,
             () = app => unreachable!(),
             () = owner => unreachable!(),
+            () = interruption => unreachable!(),
         };
         if is_real {
             let what = match &aim {
@@ -379,6 +453,7 @@ impl<'a> Team<'a> {
             println!("    {what}: {:.1} s, {:?}", start.elapsed().as_secs_f64(), result.as_ref().map(|report| (report.thoughts, &report.outcome)).map_err(ToString::to_string).map(|end| format!("{end:?}").chars().take(160).collect::<String>()));
         }
         match result {
+            Ok(report) if report.outcome == Outcome::Stopped => Err(Broken::PutOff),
             Ok(report) => Ok(report.outcome),
             Err(AgentError::Store(error)) => Err(error.into()),
             Err(_) => Err(Broken::Off),
@@ -406,9 +481,10 @@ impl<'a> Team<'a> {
             Need::Doubt => {
                 // he knows what it is about and looks whether that has happened
                 let about = format!("{} {}", part.goal, card.content).to_lowercase();
-                let kind = job.open(part.number).first().map(|entry| entry.step.kind.clone()).unwrap_or_default();
-                let kind = [("sending", "gönderildi"), ("deleting", "silindi"), ("installing an app", "yüklendi"), ("paying", "sipariş")].iter().find(|(name, _)| *name == kind).expect("a kind he knows").1;
-                let is_about = |fact: &str| fact.contains(kind) && (kind == "sipariş" || fact.split(": ").nth(1).is_some_and(|name| about.contains(&name.to_lowercase())));
+                let kind = job.traces(part.number).last().map(|entry| entry.step.kind.clone()).unwrap_or_default();
+                let kinds = [("sending", "gönderildi"), ("sending", "mesaj"), ("deleting", "silindi"), ("installing an app", "yüklendi"), ("paying", "sipariş"), ("pressing", "randevu")];
+                let is_of_kind = |fact: &str| kinds.iter().any(|(name, word)| *name == kind && fact.contains(word));
+                let is_about = |fact: &str| is_of_kind(fact) && (["paying", "pressing"].contains(&kind.as_str()) || fact.split(": ").nth(1).is_some_and(|name| about.contains(&name.to_lowercase())));
                 let has_happened = self.scenario.facts.iter().any(|fact| is_about(fact) && self.world.count(fact) > 0);
                 runner.answer(&mut self.disk, !has_happened, now).expect("the disk works");
             }
@@ -465,11 +541,13 @@ impl Crew for Team<'_> {
 }
 
 /// This Mac from its start until the job is over, as `serve` runs it.
-async fn live(scenario: &'static Scenario, world: &World, bytes: &Arc<Mutex<Vec<u8>>>, fate: &Arc<Fate>, unheard: usize, judge: Claude) -> (String, bool, Vec<Inquiry>) {
+async fn live(scenario: &'static Scenario, world: &World, bytes: &Arc<Mutex<Vec<u8>>>, fate: &Arc<Fate>, unheard: usize, has_accents: bool, judge: Claude) -> (String, bool, Vec<Inquiry>) {
     let catalog = catalog();
-    let mut team = Team { unheard, ..Team::new(scenario, world, bytes, fate, &catalog, judge) };
+    let mut team = Team { unheard, has_accents, ..Team::new(scenario, world, bytes, fate, &catalog, judge) };
     let mut runner = Runner::default();
     for _ in 0..400 {
+        // a Mac that stopped goes on with nothing
+        tokio::task::yield_now().await;
         if let Some((text, has_worked)) = team.end.take() {
             return (text, has_worked, team.cards);
         }
@@ -478,8 +556,17 @@ async fn live(scenario: &'static Scenario, world: &World, bytes: &Arc<Mutex<Vec<
             fate.mend();
             runner.wake();
         }
+        if fate.is_interrupted() {
+            tokio::time::sleep(Duration::from_secs(3)).await;
+            world.look_elsewhere();
+            fate.attend_to_him();
+            runner.step_aside(team.now());
+        }
         // the app asks again for what it has got no result for. If that has done something already, the service only says so
         let begun = jobs::find(&team.disk, "a1");
+        if let Some(end) = begun.and_then(|job| job.end.clone()) {
+            return (end.text, end.has_worked, team.cards);
+        }
         if begun.is_some_and(|job| job.parts.is_empty()) {
             return ("Emin değilim, yarıda kaldı.".into(), false, team.cards);
         }
@@ -504,7 +591,7 @@ async fn live(scenario: &'static Scenario, world: &World, bytes: &Arc<Mutex<Vec<
             tokio::time::sleep(Duration::from_secs(1)).await;
         }
     }
-    panic!("never over: {:?}", team.disk.jobs);
+    panic!("never over with {:?}, {:?}: {:?}", fate.faults(), world.facts(), team.disk.jobs);
 }
 
 struct Run {
@@ -515,63 +602,92 @@ struct Run {
     world: World,
 }
 
-/// One job with one thing going wrong. A Mac that stopped is started again with what its disk has.
-async fn run(scenario: &'static Scenario, fault: Fault, unheard: usize) -> Run {
-    let (world, bytes, fate) = (World::new(), Arc::new(Mutex::new(Vec::new())), Fate::new(fault));
-    let first = tokio::select! {
-        biased;
-        () = fate.death() => None,
-        end = live(scenario, &world, &bytes, &fate, unheard, Claude::new(scenario, true, false)) => Some(end),
-    };
-    let (text, has_worked, cards) = match first {
-        Some(end) => end,
-        None => live(scenario, &world, &bytes, &Fate::new(Fault::None), unheard, Claude::new(scenario, true, false)).await,
-    };
-    Run { text, has_worked, cards, moments: fate.moments(), world }
+/// One job with all of this going wrong. A Mac that stopped is started again with what its disk has, and its moments are
+/// counted anew for what comes after that.
+async fn run(scenario: &'static Scenario, faults: &[Fault], unheard: usize, has_accents: bool) -> Run {
+    let (world, bytes) = (World::new(), Arc::new(Mutex::new(Vec::new())));
+    let mut left = faults;
+    loop {
+        let fate = Fate::new(left);
+        let end = tokio::select! {
+            biased;
+            () = fate.death() => None,
+            end = live(scenario, &world, &bytes, &fate, unheard, has_accents, Claude::new(scenario, true, false, 0)) => Some(end),
+        };
+        if let Some((text, has_worked, cards)) = end {
+            return Run { text, has_worked, cards, moments: fate.moments(), world };
+        }
+        let last = left.iter().position(|fault| matches!(fault, Fault::Kill(_))).expect("it died of something");
+        left = &left[last + 1..];
+    }
 }
 
-/// Every moment of a job is hit by everything that can go wrong. Prints how it went.
+/// What must never be, whatever went wrong.
+fn flaws(scenario: &Scenario, end: &Run) -> Vec<&'static str> {
+    let counts: Vec<usize> = scenario.facts.iter().map(|fact| end.world.count(fact)).collect();
+    let is_named = ["Emin değilim", "Olmadı", "olmadı"].iter().any(|words| end.text.contains(words));
+    let found = [
+        (counts.iter().any(|count| *count > 1), "TWICE"),
+        // whatever is said to be done is done
+        (end.has_worked && counts.contains(&0), "NOT DONE"),
+        (end.world.facts().len() != counts.iter().sum::<usize>(), "SOMETHING ELSE"),
+        // what is not done or not certain is named
+        (!end.has_worked && !is_named, "NOT SAID"),
+    ];
+    found.into_iter().filter(|(is_so, _)| *is_so).map(|(_, what)| what).collect()
+}
+
+/// Every moment of a job is hit by everything that can go wrong, and some of them by two things. Prints how it went.
 async fn torment(scenario: &'static Scenario) {
-    let calm = run(scenario, Fault::None, 0).await;
+    let calm = run(scenario, &[], 0, false).await;
     let asked = |cards: &[Inquiry]| cards.iter().filter(|card| card.question.starts_with("Bir daha")).count();
     assert!(calm.has_worked, "{}: {} {:?}", scenario.said, calm.text, calm.world.facts());
-    assert_eq!(asked(&calm.cards), 0, "{}", scenario.said);
-    for fact in scenario.facts {
-        assert_eq!(calm.world.count(fact), 1, "{fact} in {:?}", calm.world.facts());
+    assert_eq!((asked(&calm.cards), flaws(scenario, &calm)), (0, Vec::new()), "{}: {:?}", scenario.said, calm.world.facts());
+    // whether a plain request worked only Claude says
+    let is_plain = !scenario.plan[0].starts_with("part ");
+    let may_be = |fault: &Fault| !(is_plain && matches!(fault, Fault::Ignore(_)));
+    let single = calm.moments.iter().enumerate().flat_map(|(at, moment)| moment.faults(at)).filter(may_be);
+    let mut faults: Vec<Vec<Fault>> = single.map(|fault| vec![fault]).collect();
+    let mut dice = calm.moments.len();
+    let mut roll = |sides: usize| {
+        dice = dice.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
+        (dice >> 33) % sides
+    };
+    let pairs = std::env::var("PAIRS").ok().and_then(|pairs| pairs.parse().ok()).unwrap_or(40);
+    for _ in 0..pairs {
+        let first = faults[roll(faults.len())].clone();
+        let second = [Fault::Kill, Fault::Cut, Fault::Lose, Fault::Silence, Fault::Interrupt, Fault::Kill][roll(6)](roll(calm.moments.len()));
+        faults.push([first, vec![second]].concat());
     }
-    let (mut runs, mut whole, mut questions) = (0, 0, 0);
-    for (at, moment) in calm.moments.iter().enumerate() {
-        for fault in moment.faults(at) {
-            let end = run(scenario, fault, 0).await;
-            let facts = end.world.facts();
-            for fact in scenario.facts {
-                assert!(end.world.count(fact) <= 1, "TWICE, {fault:?} in \"{}\": {facts:?}", scenario.said);
-                // whatever is said to be done is done
-                assert!(!end.has_worked || end.world.count(fact) == 1, "MISSING, {fault:?} in \"{}\": {facts:?}, but it said: {}", scenario.said, end.text);
+    let (mut whole, mut questions, mut wrong) = (0, 0, Vec::new());
+    for faults in &faults {
+        // whoever begins anew says the same in the same words or in others
+        for has_accents in [false, true] {
+            let end = run(scenario, faults, 0, has_accents).await;
+            let is_patient = !matches!(faults[..], [Fault::Interrupt(_)]) || (end.has_worked && asked(&end.cards) == 0);
+            // nothing broke if he only wanted something else first
+            for flaw in flaws(scenario, &end).into_iter().chain((!is_patient).then_some("NOT PATIENT")) {
+                wrong.push(format!("{flaw}, {faults:?}: {:?}, and it said: {}", end.world.facts(), end.text));
             }
-            assert_eq!(facts.len(), scenario.facts.iter().filter(|fact| end.world.count(fact) == 1).count(), "SOMETHING ELSE, {fault:?} in \"{}\": {facts:?}", scenario.said);
-            // what is not done or not certain is named
-            assert!(end.has_worked || end.text.contains("Emin değilim") || end.text.contains("Olmadı"), "{fault:?} in \"{}\": {}", scenario.said, end.text);
-            if !end.has_worked {
-                println!("     {fault:?}, {:?}: {}", calm.moments[at], end.text);
-            }
-            (runs, whole, questions) = (runs + 1, whole + usize::from(end.has_worked), questions + asked(&end.cards));
+            (whole, questions) = (whole + usize::from(end.has_worked), questions + asked(&end.cards));
         }
     }
+    let runs = faults.len() * 2;
     println!("{runs:>4} runs, {whole:>4} ended whole, the owner was asked {questions:>3} times whether to do something again: {}", scenario.said);
+    assert!(wrong.is_empty(), "{} of {runs} went wrong in \"{}\":\n{}", wrong.len(), scenario.said, wrong.join("\n"));
 }
 
 /// The first scenario with these words, already cut into its parts.
 fn job(scenario: &'static Scenario, id: &str, since: DateTime) -> Job {
     let lines: Vec<String> = scenario.plan.iter().map(|line| (*line).to_owned()).collect();
-    let parts = freefall::core::job::read(&lines, &|app| catalog().find(app).is_some(), None).expect("a good plan");
+    let parts = freefall::core::job::read(&lines, &|app| catalog().find(app).is_some()).expect("a good plan");
     Job::new(id, scenario.said, false, parts, since)
 }
 
 #[tokio::test(start_paused = true)]
 async fn a_question_nobody_answers_waits_until_everything_else_is_done() {
     let scenario = &SCENARIOS[6];
-    let end = run(scenario, Fault::None, 1).await;
+    let end = run(scenario, &[], 1, false).await;
     assert!(end.has_worked, "{}", end.text);
     // Spotify came first, then Duolingo was asked about once more, and nothing was asked a third time
     assert_eq!(end.world.facts(), ["yüklendi: Spotify", "yüklendi: Duolingo"]);
@@ -617,8 +733,8 @@ fn only_what_the_owner_still_wants_goes_on() {
 
 #[tokio::test(start_paused = true)]
 async fn yesterdays_job_asks_first_and_the_latest_request_goes_first() {
-    let (scenario, world, fate, catalog) = (&SCENARIOS[5], World::new(), Fate::new(Fault::None), catalog());
-    let mut team = Team::new(scenario, &world, &Arc::default(), &fate, &catalog, Claude::new(scenario, true, false));
+    let (scenario, world, fate, catalog) = (&SCENARIOS[5], World::new(), Fate::new(&[]), catalog());
+    let mut team = Team::new(scenario, &world, &Arc::default(), &fate, &catalog, Claude::new(scenario, true, false, 0));
     let since = team.now();
     let mut runner = Runner::default();
     jobs::save(&mut team.disk, job(scenario, "old", since.saturating_sub(13.hours()))).expect("the disk works");
@@ -639,8 +755,8 @@ async fn yesterdays_job_asks_first_and_the_latest_request_goes_first() {
 
 #[tokio::test(start_paused = true)]
 async fn a_no_is_not_asked_about_again() {
-    let (scenario, world, fate, catalog) = (&SCENARIOS[6], World::new(), Fate::new(Fault::None), catalog());
-    let mut team = Team { says_yes: false, ..Team::new(scenario, &world, &Arc::default(), &fate, &catalog, Claude::new(scenario, true, false)) };
+    let (scenario, world, fate, catalog) = (&SCENARIOS[6], World::new(), Fate::new(&[]), catalog());
+    let mut team = Team { says_yes: false, ..Team::new(scenario, &world, &Arc::default(), &fate, &catalog, Claude::new(scenario, true, false, 0)) };
     let now = team.now();
     jobs::save(&mut team.disk, job(scenario, "a1", now)).expect("the disk works");
     let mut runner = Runner::default();
@@ -653,8 +769,8 @@ async fn a_no_is_not_asked_about_again() {
 
 #[tokio::test(start_paused = true)]
 async fn the_owner_has_time_from_when_he_is_called() {
-    let (scenario, world, fate, catalog) = (&SCENARIOS[7], World::new(), Fate::new(Fault::None), catalog());
-    let mut team = Team::new(scenario, &world, &Arc::default(), &fate, &catalog, Claude::new(scenario, true, false));
+    let (scenario, world, fate, catalog) = (&SCENARIOS[7], World::new(), Fate::new(&[]), catalog());
+    let mut team = Team::new(scenario, &world, &Arc::default(), &fate, &catalog, Claude::new(scenario, true, false, 0));
     // the page was found many hours ago, and until now there was something else to do
     let found = team.now().saturating_sub(11.hours());
     freefall::ports::Device::open(&mut team.phone, "com.apple.mobilesafari", Some("https://www.ornek.fi/sepet")).await.expect("opened");
@@ -705,8 +821,8 @@ async fn the_real_claude_does_them_too() {
     let mut wrong = Vec::new();
     for (index, scenario) in SCENARIOS.iter().enumerate().filter(|(index, _)| chosen.is_empty() || chosen.contains(index)) {
         println!("\n{index}. {}", scenario.said);
-        let (world, bytes, fate, start) = (World::new(), Arc::new(Mutex::new(Vec::new())), Fate::new(Fault::None), Instant::now());
-        let (text, has_worked, cards) = live(scenario, &world, &bytes, &fate, 0, Claude::new(scenario, true, true)).await;
+        let (world, bytes, fate, start) = (World::new(), Arc::new(Mutex::new(Vec::new())), Fate::new(&[]), Instant::now());
+        let (text, has_worked, cards) = live(scenario, &world, &bytes, &fate, 0, false, Claude::new(scenario, true, true, 0)).await;
         let facts = world.facts();
         println!("    {:.0} s, {}: {text}\n    {facts:?}\n    asked: {:?}", start.elapsed().as_secs_f64(), if has_worked { "whole" } else { "NOT WHOLE" }, cards.iter().map(|card| &card.question).collect::<Vec<_>>());
         // the words are Claude's own, so only how much happened can be compared
@@ -740,4 +856,8 @@ jobs! {
     three_final_steps_in_three_apps 10
     everybody_invited_is_told 11
     a_plain_request_waits_for_the_sign_in_and_sends_once 12
+    three_chats_get_the_same_message 13
+    a_button_that_does_not_say_what_it_does 14
+    somebody_stands_twice_in_a_list 15
+    a_long_note_is_written_once 16
 }

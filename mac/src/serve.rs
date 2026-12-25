@@ -455,6 +455,7 @@ impl Service {
                     }
                     opened_early = None;
                     hearing = None;
+                    self.recall(&id);
                     if !self.is_begun(&id) {
                         let wish = Wish { id: &id, is_watched: true, request: &text, words: &text, is_new_talk: false, share: None };
                         let begun = Instant::now();

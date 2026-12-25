@@ -23,7 +23,7 @@ use crate::core::narrate::narrate;
 use crate::core::order::{self, Order};
 use crate::core::prompt;
 use crate::core::schedule;
-use crate::core::screen::{self, Found, Item, Role, Screen, has_reached};
+use crate::core::screen::{self, Found, HOME_SCREEN, Item, Role, Screen, has_reached};
 use crate::core::words::fold;
 use crate::jobs::Book;
 use crate::phone::{PhoneError, Spot};
@@ -684,7 +684,9 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
             if !guard::may_open(link, &bundle_id, &schemes, self.task.words) {
                 return refuse("the phone does not open such links; go there by pressing");
             }
-            self.consent(risk, link).await?;
+            if risk.is_some() {
+                self.consent(risk, link).await?;
+            }
         }
         self.remember(risk);
         let process = self.phone.open(&bundle_id, link).await?;
@@ -798,7 +800,7 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
             self.may_change()?;
         }
         let Some(hands) = self.task.hands.clone() else { return refuse("the phone cannot do this by itself now; do it on the screen") };
-        let id = if is_question { format!("{:016x}", rand::random::<u64>()) } else { self.task.book.intend_order(&order, now())?.or_else(refuse)? };
+        let (id, order) = if is_question { (format!("{:016x}", rand::random::<u64>()), order) } else { self.task.book.intend_order(&order, now())?.or_else(refuse)? };
         for _ in 0..2 {
             let (reply, answer) = oneshot::channel();
             // an app that has gone does not answer
@@ -860,10 +862,10 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
         {
             return refuse(why);
         }
-        match guard::judge(risk, &self.record) {
-            Verdict::Allowed => Ok(()),
-            Verdict::Ask(risk, times) => self.ask_consent(risk, times + self.task.book.times(risk), control).await,
+        if let Verdict::Ask(risk, times) = guard::judge(risk, &self.record) {
+            self.ask_consent(risk, times + self.task.book.times(risk), control).await?;
         }
+        Ok(self.task.book.pressed(&self.now, control, now())?)
     }
 
     async fn ask_consent(&mut self, risk: Risk, times: usize, control: &str) -> Result<(), Stop> {
@@ -1148,8 +1150,6 @@ fn by_name(line: &str, action: &Action, seen: &Screen) -> String {
     let label = number.checked_sub(1).and_then(|index| seen.items.get(index)).map(|item| item.label.as_str()).unwrap_or_default();
     format!("{} (chosen after looking at the page)", line.replacen(&number.to_string(), &format!("\"{label}\""), 1))
 }
-
-const HOME_SCREEN: &str = "com.apple.springboard";
 
 /// What the search of an app is asked for by; every other name for it is found, too.
 const SEARCH: &str = "Ara";

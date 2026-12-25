@@ -13,7 +13,7 @@ use crate::brain::BrainError;
 use crate::companion::{Companion, FromApp, JobLine, ToApp};
 use crate::core::catalog::Catalog;
 use crate::core::inquiry::Inquiry;
-use crate::core::job::{Gate, Job};
+use crate::core::job::{End, Gate, Job};
 use crate::core::order::Order;
 use crate::core::screen::Screen;
 use crate::jobs::{self, Broken, Crew};
@@ -29,9 +29,9 @@ pub fn fresh_id() -> String {
 
 /// What the app is told if it asks again for something this Mac was doing when it stopped, and that cannot be undone.
 pub fn left_over(jobs: &Jobs) -> Option<Begun> {
-    let job = jobs.all().iter().find(|job| job.parts.is_empty())?;
+    let job = jobs.all().iter().find(|job| job.parts.is_empty() && job.end.is_none())?;
     let entry = job.ledger.iter().rfind(|entry| entry.is_open());
-    let text = entry.map_or_else(|| BROKE_OFF.to_owned(), |entry| format!("Mac'in yarıda durdu. Bunu yapmış olabilirim, bir daha yapmadım: {} \"{}\".", entry.place(), entry.step.content));
+    let text = entry.map_or_else(|| BROKE_OFF.to_owned(), |entry| format!("Mac'in yarıda durdu. Bunu yapmış olabilirim, bir daha yapmadım: {}.", entry.title()));
     Some(Begun { id: job.id.clone(), result: ToApp::Failed { text } })
 }
 
@@ -107,7 +107,7 @@ impl Service {
 
     /// Whether this is being done, was done last, or is not wanted any more.
     pub(super) fn is_begun(&self, id: &str) -> bool {
-        let is_job = jobs::find(&self.jobs, id).is_some_and(|job| !job.parts.is_empty());
+        let is_job = jobs::find(&self.jobs, id).is_some_and(|job| !job.parts.is_empty() || job.end.is_some());
         is_job || self.last.as_ref().is_some_and(|last| last.id == id) || self.put_off.contains(&FromApp::Stop { id: id.to_owned() })
     }
 
@@ -159,7 +159,21 @@ impl Service {
 
     /// The app has the result, so it will not ask again for a plain request.
     pub(super) fn put_away(&mut self, id: &str) -> Result<(), StoreError> {
-        if jobs::find(&self.jobs, id).is_some_and(|job| job.parts.is_empty()) { jobs::remove(&mut self.jobs, id) } else { Ok(()) }
+        if jobs::find(&self.jobs, id).is_none_or(|job| !job.parts.is_empty() || job.end.is_some()) {
+            return Ok(());
+        }
+        match self.last.as_ref().filter(|last| last.id == id).map(|last| &last.result) {
+            Some(ToApp::Done { text } | ToApp::Answer { text }) => jobs::end(&mut self.jobs, id, text, true),
+            Some(ToApp::Failed { text }) => jobs::end(&mut self.jobs, id, text, false),
+            _ => jobs::remove(&mut self.jobs, id),
+        }
+    }
+
+    /// The app asks for something that is over: it has not heard how it ended, or has forgotten it.
+    pub(super) fn recall(&mut self, id: &str) {
+        if let Some(End { text, has_worked }) = jobs::find(&self.jobs, id).and_then(|job| job.end.clone()) {
+            self.last = Some(Begun { id: id.to_owned(), result: if has_worked { ToApp::Done { text } } else { ToApp::Failed { text } } });
+        }
     }
 
     /// Tells what came of the last request, again as well: an app that has heard it already does not listen.

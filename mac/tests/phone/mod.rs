@@ -1,4 +1,4 @@
-//! A phone played by the test: nine apps with the pages a job needs, a time that passes only while somebody waits, and one
+//! A phone played by the test: ten apps with the pages a job needs, a time that passes only while somebody waits, and one
 //! moment at which something goes wrong. The agent reads and presses here exactly as it does on the owner's phone.
 
 use std::collections::{HashMap, HashSet};
@@ -13,7 +13,7 @@ use freefall::core::conceal;
 use freefall::core::order::Order;
 use freefall::phone::{PhoneError, Spot};
 use freefall::ports::Device;
-use tokio::sync::Notify;
+use tokio::sync::{Notify, watch};
 
 pub const HOME: &str = "com.apple.springboard";
 const CLOCK: &str = "com.apple.mobiletimer";
@@ -25,10 +25,11 @@ const MAPS: &str = "com.apple.Maps";
 const SAFARI: &str = "com.apple.mobilesafari";
 const STORE: &str = "com.apple.AppStore";
 const SETTINGS: &str = "com.apple.Preferences";
+const CHATS: &str = "net.whatsapp.WhatsApp";
 
 pub fn catalog() -> Catalog {
     let app = |bundle_id: &str| App { bundle_id: bundle_id.into(), name: bundle_id.rsplit('.').next().unwrap_or_default().into(), schemes: Vec::new() };
-    Catalog::new([CLOCK, WEATHER, CALENDAR, REMINDERS, NOTES, MAPS, SAFARI, STORE, SETTINGS].map(app).to_vec())
+    Catalog::new([CLOCK, WEATHER, CALENDAR, REMINDERS, NOTES, MAPS, SAFARI, STORE, SETTINGS, CHATS].map(app).to_vec())
 }
 
 // What goes wrong
@@ -36,7 +37,6 @@ pub fn catalog() -> Catalog {
 /// At the moment with this number. There is one before and one after everything that has an effect.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Fault {
-    None,
     /// This Mac stops: nothing but the disk and the phone is left.
     Kill(usize),
     /// The phone did it, but its answer gets lost.
@@ -45,6 +45,10 @@ pub enum Fault {
     Cut(usize),
     /// Our app on the phone does not answer any more.
     Silence(usize),
+    /// The phone says that it did it, but nothing came of it, as when a page only shows an error.
+    Ignore(usize),
+    /// The owner says something else, and what he wants is done in between.
+    Interrupt(usize),
 }
 
 /// What is going on at a moment, which decides what can go wrong there.
@@ -64,21 +68,32 @@ impl Moment {
     pub fn faults(self, at: usize) -> Vec<Fault> {
         match self {
             Self::Disk => vec![Fault::Kill(at)],
-            Self::Before => vec![Fault::Kill(at), Fault::Cut(at)],
-            Self::After => vec![Fault::Kill(at), Fault::Cut(at), Fault::Lose(at)],
-            Self::Order => vec![Fault::Kill(at), Fault::Silence(at)],
+            Self::Before => vec![Fault::Kill(at), Fault::Cut(at), Fault::Ignore(at), Fault::Interrupt(at)],
+            Self::After => vec![Fault::Kill(at), Fault::Cut(at), Fault::Lose(at), Fault::Interrupt(at)],
+            Self::Order => vec![Fault::Kill(at), Fault::Silence(at), Fault::Interrupt(at)],
         }
     }
 }
 
 #[derive(Debug)]
 pub struct Fate {
-    fault: Fault,
+    faults: Vec<Fault>,
     moments: Mutex<Vec<Moment>>,
     is_dead: AtomicBool,
     dead: Notify,
     is_cut: AtomicBool,
     is_silent: AtomicBool,
+    is_interrupted: watch::Sender<bool>,
+}
+
+/// What comes of something that is done at a moment.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum End {
+    Fine,
+    /// It happened, and nobody hears of it.
+    Unheard,
+    /// It did not happen, and nobody says so.
+    Ignored,
 }
 
 /// The phone cannot be reached.
@@ -86,8 +101,12 @@ pub struct Fate {
 struct Gone;
 
 impl Fate {
-    pub fn new(fault: Fault) -> Arc<Self> {
-        Arc::new(Self { fault, moments: Mutex::default(), is_dead: AtomicBool::new(false), dead: Notify::new(), is_cut: AtomicBool::new(false), is_silent: AtomicBool::new(false) })
+    pub fn new(faults: &[Fault]) -> Arc<Self> {
+        Arc::new(Self { faults: faults.to_vec(), moments: Mutex::default(), is_dead: AtomicBool::new(false), dead: Notify::new(), is_cut: AtomicBool::new(false), is_silent: AtomicBool::new(false), is_interrupted: watch::Sender::new(false) })
+    }
+
+    pub fn faults(&self) -> &[Fault] {
+        &self.faults
     }
 
     /// Everything that has happened so far.
@@ -116,25 +135,46 @@ impl Fate {
     pub fn pass(&self, moment: Moment) -> usize {
         let mut moments = lock(&self.moments);
         moments.push(moment);
-        if self.fault == Fault::Kill(moments.len() - 1) {
+        if self.faults.contains(&Fault::Kill(moments.len() - 1)) {
             self.die();
         }
         moments.len() - 1
     }
 
-    /// Whether the answer to what was just done gets lost.
-    async fn moment(&self, moment: Moment) -> Result<bool, Gone> {
+    async fn moment(&self, moment: Moment) -> Result<End, Gone> {
         let at = if self.is_dead() { usize::MAX } else { self.pass(moment) };
         if self.is_dead() {
             std::future::pending::<()>().await;
         }
-        if self.fault == Fault::Cut(at) {
+        if self.faults.contains(&Fault::Cut(at)) {
             self.is_cut.store(true, Ordering::SeqCst);
         }
-        if self.fault == Fault::Silence(at) {
+        if self.faults.contains(&Fault::Silence(at)) {
             self.is_silent.store(true, Ordering::SeqCst);
         }
-        if self.is_cut() { Err(Gone) } else { Ok(self.fault == Fault::Lose(at)) }
+        if self.faults.contains(&Fault::Interrupt(at)) {
+            self.is_interrupted.send_replace(true);
+        }
+        match () {
+            () if self.is_cut() => Err(Gone),
+            () if self.faults.contains(&Fault::Lose(at)) => Ok(End::Unheard),
+            () if self.faults.contains(&Fault::Ignore(at)) => Ok(End::Ignored),
+            () => Ok(End::Fine),
+        }
+    }
+
+    /// Whether the owner wants something else first.
+    pub fn is_interrupted(&self) -> bool {
+        *self.is_interrupted.borrow()
+    }
+
+    /// Resolves when he does.
+    pub async fn interruption(&self) {
+        let _ = self.is_interrupted.subscribe().wait_for(|is_interrupted| *is_interrupted).await;
+    }
+
+    pub fn attend_to_him(&self) {
+        self.is_interrupted.send_replace(false);
     }
 
     pub fn is_cut(&self) -> bool {
@@ -164,7 +204,10 @@ enum Does {
     DeletesEvent(String),
     SavesReminder,
     Sends,
+    Says(String),
     Orders,
+    /// Nothing in its name says that it cannot be undone.
+    Books,
     Installs(String),
 }
 
@@ -200,23 +243,27 @@ struct State {
     pages: HashMap<String, Vec<String>>,
     scrolled: usize,
     focused: Option<String>,
-    /// What stands in the fields of a form and was not saved or sent.
-    drafts: HashMap<String, String>,
+    /// What stands in the fields and was not saved or sent, by the page and the name of the field.
+    drafts: HashMap<(String, String), String>,
     alarms: Vec<String>,
     events: Vec<String>,
     reminders: Vec<String>,
     notes: Vec<String>,
     sent: Vec<String>,
+    /// The messages of every chat, the latest last.
+    chats: Vec<(String, Vec<String>)>,
     installed: Vec<String>,
     is_signed_in: bool,
     /// The orders our app has carried out, by their numbers.
     orders: HashMap<String, String>,
     /// Everything that happened and stays, in its order.
     facts: Vec<String>,
+    minds: usize,
 }
 
-const FIRST: [(&str, &str); 9] =
-    [(CLOCK, "alarmlar"), (WEATHER, "oulu"), (CALENDAR, "gun"), (REMINDERS, "liste"), (NOTES, "notlar"), (MAPS, "harita"), (SAFARI, "bos"), (STORE, "bugun"), (SETTINGS, "ayarlar")];
+const FIRST: [(&str, &str); 10] = [
+    (CLOCK, "alarmlar"), (WEATHER, "oulu"), (CALENDAR, "gun"), (REMINDERS, "liste"), (NOTES, "notlar"), (MAPS, "harita"), (SAFARI, "bos"), (STORE, "bugun"), (SETTINGS, "ayarlar"), (CHATS, "sohbetler"),
+];
 const ROWS_ON_A_PAGE: usize = 12;
 
 impl State {
@@ -241,7 +288,8 @@ impl State {
     }
 
     fn field(&self, label: &str) -> Row {
-        Row { kind: 49, traits: traits::TEXT_FIELD, label: label.into(), value: self.drafts.get(label).cloned().unwrap_or_default(), does: Does::Writes }
+        let value = self.drafts.get(&(self.page(), label.to_owned())).cloned().unwrap_or_default();
+        Row { kind: 49, traits: traits::TEXT_FIELD, label: label.into(), value, does: Does::Writes }
     }
 
     fn rows(&self) -> Vec<Row> {
@@ -270,7 +318,25 @@ impl State {
             let written = index.parse().ok().and_then(|index: usize| self.notes.get(index)).cloned().unwrap_or_default();
             return vec![back(), title("Not"), Row { value: written, ..self.field("Metin") }];
         }
+        if let Some(name) = about("sohbet:") {
+            let messages = self.chats.iter().find(|(other, _)| *other == name).map(|(_, messages)| messages.clone()).unwrap_or_default();
+            let bubbles = messages.iter().map(|message| text(message));
+            return [back(), title(&name)].into_iter().chain(bubbles).chain([self.field("Mesaj"), button("Gönder", Does::Says(name.clone()))]).collect();
+        }
         match page.as_str() {
+            "sohbetler" => {
+                let row = |(name, messages): &(String, Vec<String>)| {
+                    let page = format!("sohbet:{name}");
+                    let draft = self.drafts.get(&(page.clone(), "Mesaj".into())).map(|draft| format!("Taslak: {draft}"));
+                    opens(&format!("{name}, {}", draft.or(messages.last().cloned()).unwrap_or_default()), page)
+                };
+                [title("Sohbetler")].into_iter().chain(self.chats.iter().map(row)).collect()
+            }
+            "randevu" => {
+                let is_booked = self.facts.iter().any(|fact| fact.starts_with("randevu"));
+                let state = if is_booked { "Randevun hazır, 10:00" } else { "10:00 boş" };
+                vec![title("Berber"), text(state), button("Yer Ayırt", Does::Books)]
+            }
             "ana ekran" => vec![text("26 Aralık Cumartesi"), button("Telefon", Does::Nothing)],
             "alarmlar" => [title("Alarmlar")].into_iter().chain(self.alarms.iter().map(|alarm| opens(alarm, format!("alarm:{alarm}")))).collect(),
             "oulu" => vec![title("Oulu"), text("Bugün, Bulutlu, 1° / -3°"), text("Cumartesi, Kar yağışı, -2° / -7°")],
@@ -298,9 +364,16 @@ impl State {
 
     /// Returns whether anything happened.
     fn press(&mut self, does: Does, label: &str) -> bool {
-        let take = |drafts: &mut HashMap<String, String>, field: &str| drafts.remove(field).unwrap_or_default();
+        let page = self.page();
+        let place = |field: &str| (page.clone(), field.to_owned());
+        let take = |drafts: &mut HashMap<(String, String), String>, field: &str| drafts.remove(&place(field)).unwrap_or_default();
+        let is_missing = |fields: &[&str]| fields.iter().any(|field| !self.drafts.contains_key(&place(field)));
         match does {
             Does::Nothing => return false,
+            // a form that lacks something is not sent, and the page does not say much about it
+            Does::SavesReminder if is_missing(&["Başlık"]) => {}
+            Does::Sends if is_missing(&["Kime", "Mesaj"]) => {}
+            Does::Says(_) if is_missing(&["Mesaj"]) => {}
             Does::Opens(page) => self.go(&page),
             Does::Back => return self.leave(),
             Does::Writes => self.focused = Some(label.to_owned()),
@@ -325,7 +398,13 @@ impl State {
                 self.facts.push(format!("gönderildi: {sent}"));
                 self.sent.push(sent);
             }
+            Does::Says(name) => {
+                let message = take(&mut self.drafts, "Mesaj");
+                self.facts.push(format!("mesaj: {name}: {message}"));
+                self.chats.iter_mut().filter(|(other, _)| *other == name).for_each(|(_, messages)| messages.push(message.clone()));
+            }
             Does::Orders => self.facts.push("sipariş: Kulaklık".into()),
+            Does::Books => self.facts.push("randevu: 10:00".into()),
             Does::Installs(app) => {
                 self.facts.push(format!("yüklendi: {app}"));
                 self.installed.push(app);
@@ -342,6 +421,7 @@ impl State {
             (_, None) => return,
             (STORE, _) => words("term=").map(|app| format!("ara:{app}")),
             (MAPS, _) => words("daddr=").or_else(|| words("q=")).map(|place| format!("yer:{}", place.split('&').next().unwrap_or_default())),
+            (_, Some(link)) if link.contains("/randevu") => Some("randevu".into()),
             (SAFARI, Some(link)) if link.contains("ornek.fi") && !link.contains("/iletisim") && !link.contains("/sepet") => Some("ornek.fi".into()),
             (_, Some(link)) if link.contains("/iletisim") => Some("form".into()),
             (_, Some(link)) if link.contains("/sepet") => Some("sepet".into()),
@@ -354,8 +434,9 @@ impl State {
         }
     }
 
-    fn write(&mut self, text: &str) {
-        let Some(field) = self.focused.clone() else { return };
+    /// False if no field has the cursor.
+    fn write(&mut self, text: &str) -> bool {
+        let Some(field) = self.focused.clone() else { return false };
         // a note is kept with every letter, without anybody saving it
         match self.page().strip_prefix("not:").and_then(|index| index.parse::<usize>().ok()) {
             Some(index) if index < self.notes.len() => self.notes[index] = text.to_owned(),
@@ -363,8 +444,9 @@ impl State {
                 self.facts.push(format!("not: {text}"));
                 self.notes.push(text.to_owned());
             }
-            None => drop(self.drafts.insert(field, text.to_owned())),
+            None => drop(self.drafts.insert((self.page(), field), text.to_owned())),
         }
+        true
     }
 }
 
@@ -400,6 +482,8 @@ impl World {
             alarms,
             events: list(&["Dişçi, 10:30, Isokatu 5", "Toplantı, 15:00, Kauppakatu 12, Davetliler: Ali, Ayşe, Burak"]),
             notes: list(&["Alışveriş, süt, ekmek, yumurta"]),
+            // Ali was told the same once before
+            chats: [("Ali", "Toplantı iptal"), ("Ayşe", "Görüşürüz"), ("Burak", "Tamam")].map(|(name, last)| (name.to_owned(), list(&["Selam", last]))).to_vec(),
             ..State::default()
         })))
     }
@@ -416,6 +500,18 @@ impl World {
     /// The owner signs in on the page that is open.
     pub fn sign_in(&self) {
         lock(&self.0).is_signed_in = true;
+    }
+
+    /// Whatever he wanted in between is in front now.
+    pub fn look_elsewhere(&self) {
+        lock(&self.0).open(SETTINGS, Some("prefs:root=BATTERY_USAGE"));
+    }
+
+    /// How many have thought about this phone before.
+    pub fn another(&self) -> usize {
+        let mut state = lock(&self.0);
+        state.minds += 1;
+        state.minds
     }
 
     pub fn phone(&self, fate: &Arc<Fate>) -> SimulatedPhone {
@@ -454,7 +550,7 @@ impl World {
             }
         };
         match fate.moment(Moment::Order).await {
-            Ok(false) if !fate.is_silent() => Some(Ok(said)),
+            Ok(_) if !fate.is_silent() => Some(Ok(said)),
             _ => std::future::pending().await,
         }
     }
@@ -546,11 +642,13 @@ impl Translator for Eyes {
                     let did = Self::act(&mut lock(&self.state), object, request.action);
                     return did.map_or_else(|| answer(1, Data::Null), |did| answer(0, Data::Bool(did)));
                 }
-                self.fate.moment(Moment::Before).await.map_err(|Gone| AxError::Closed)?;
-                let did = Self::act(&mut lock(&self.state), object, request.action);
+                let did = match self.fate.moment(Moment::Before).await.map_err(|Gone| AxError::Closed)? {
+                    End::Ignored => Some(true),
+                    _ => Self::act(&mut lock(&self.state), object, request.action),
+                };
                 match self.fate.moment(Moment::After).await {
-                    Ok(false) => did.map_or_else(|| answer(1, Data::Null), |did| answer(0, Data::Bool(did))),
-                    Ok(true) => Err(AxError::Timeout(kind)),
+                    Ok(End::Unheard) => Err(AxError::Timeout(kind)),
+                    Ok(_) => did.map_or_else(|| answer(1, Data::Null), |did| answer(0, Data::Bool(did))),
                     Err(Gone) => Err(AxError::Closed),
                 }
             }
@@ -564,14 +662,14 @@ fn gone(_: Gone) -> PhoneError {
 }
 
 impl SimulatedPhone {
-    /// Something that takes a while and can go wrong before and after it.
-    async fn does(&self, takes: Duration, what: impl FnOnce(&mut State)) -> Result<(), PhoneError> {
+    /// Something that takes a while and can go wrong before and after it. Returns what came of it, `None` if nothing did.
+    async fn does<T>(&self, takes: Duration, what: impl FnOnce(&mut State) -> T) -> Result<Option<T>, PhoneError> {
         tokio::time::sleep(takes).await;
-        self.eyes.fate.moment(Moment::Before).await.map_err(gone)?;
-        what(&mut lock(&self.eyes.state));
+        let is_ignored = self.eyes.fate.moment(Moment::Before).await.map_err(gone)? == End::Ignored;
+        let did = (!is_ignored).then(|| what(&mut lock(&self.eyes.state)));
         match self.eyes.fate.moment(Moment::After).await {
-            Ok(false) => Ok(()),
-            _ => Err(gone(Gone)),
+            Ok(End::Unheard) | Err(Gone) => Err(gone(Gone)),
+            Ok(_) => Ok(did),
         }
     }
 }
@@ -625,7 +723,8 @@ impl Device for SimulatedPhone {
     }
 
     async fn paste(&mut self, _typing: String, _field: ObjectRef, text: &str) -> Result<(), PhoneError> {
-        self.does(TYPING, |state| state.write(text)).await
+        // the real one looks whether the text has arrived
+        if self.does(TYPING, |state| state.write(text)).await? == Some(true) { Ok(()) } else { Err(PhoneError::NotTyped) }
     }
 
     async fn take_back(&mut self, _typing: String) -> Result<(), PhoneError> {

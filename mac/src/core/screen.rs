@@ -88,6 +88,9 @@ impl Item {
     }
 }
 
+/// What the phone calls its home screen, and what is in front while iOS itself asks something.
+pub const HOME_SCREEN: &str = "com.apple.springboard";
+
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Screen {
     pub app: String,
