@@ -118,10 +118,12 @@ impl Catalog {
             // Turkish hangs endings on names, sometimes without an apostrophe
             if word.len() < 4 { None } else { text.rfind(&name).or_else(|| if word.len() >= 6 { text.rfind(&format!(" {word}")) } else { None }) }
         };
-        // "in" or "from" hangs on the name, with or without the apostrophe
+        // "in" or "from" hangs on the name, with or without the apostrophe. "Safari'den Notlar'a geç" is about leaving it
         let is_where = |at: usize, name: &str| {
             let rest = text[at + fold(name).trim_end().len()..].trim_start();
-            ["de", "da", "te", "ta", "den", "dan", "ten", "tan"].iter().any(|ending| rest.strip_prefix(ending).is_some_and(|after| after.starts_with(' ')))
+            let rest = rest.strip_prefix("lar").or_else(|| rest.strip_prefix("ler")).unwrap_or(rest).trim_start();
+            let has = |endings: &[&str]| endings.iter().any(|ending| rest.strip_prefix(ending).is_some_and(|after| after.starts_with(' ')));
+            has(&["de", "da", "te", "ta", "deki", "daki", "teki", "taki"]) || (has(&["den", "dan", "ten", "tan"]) && ![" cik", " gec "].iter().any(|word| rest.contains(word)))
         };
         let found = |name: &str| place(name).map(|at| (is_where(at, name), at));
         let places = self.apps.iter().filter_map(|(app, own)| found(&app.name).max(own.and_then(found)).map(|at| (at, app)));
@@ -175,5 +177,11 @@ mod tests {
         assert_eq!(mentioned("WhatsApp değil Ayarlar'ı aç"), Some("Settings"));
         assert_eq!(mentioned("Ayarlar'da WhatsApp sayfasını aç"), Some("Settings"));
         assert_eq!(mentioned("Ayarlarda WhatsApp'ı bul"), Some("Settings"));
+        assert_eq!(mentioned("Ayarlar'daki WhatsApp sayfasını aç"), Some("Settings"));
+        assert_eq!(mentioned("Ayarlar'dan çık WhatsApp'ı aç"), Some("WhatsApp"));
+        assert_eq!(mentioned("Ayarlar'dan WhatsApp'a geç "), Some("WhatsApp"));
+
+        let maps = Catalog::new(vec![app("com.apple.Maps", "Maps"), app("net.whatsapp.WhatsApp", "WhatsApp")]);
+        assert_eq!(maps.mentioned("Haritalar'da WhatsApp'ı ara").map(|app| app.name.as_str()), Some("Maps"));
     }
 }
