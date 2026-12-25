@@ -1,0 +1,114 @@
+//! What is the same whether the phone is at hand or out of reach: what the app tells that needs no screen, and what comes from
+//! within this Mac while nobody waits for it.
+
+use std::time::Instant;
+
+use tokio::sync::mpsc;
+use tracing::info;
+
+use super::known::Lesson;
+use super::talk::Guess;
+use super::{ServeError, Service, now};
+use crate::brains::{self, Brains};
+use crate::companion::{Companion, FromApp};
+use crate::core::account::SignIn;
+use crate::keeper::{Found, Keeper};
+
+/// What comes from within this Mac.
+pub(super) enum Within {
+    /// The conversations had something to say about the owner.
+    Found(Found),
+    Lesson(Lesson),
+    Brains(brains::News),
+    SignIn(SignIn),
+}
+
+/// The next of it. Nothing is lost if somebody stops waiting.
+pub(super) async fn within(keeper: &mut Keeper, lessons: &mut mpsc::UnboundedReceiver<Lesson>, brains: &mut Brains, sign_ins: &mut mpsc::UnboundedReceiver<SignIn>) -> Within {
+    tokio::select! {
+        Some(found) = keeper.found() => Within::Found(found),
+        Some(lesson) = lessons.recv() => Within::Lesson(lesson),
+        Some(news) = brains.news() => Within::Brains(news),
+        Some(sign_in) = sign_ins.recv() => Within::SignIn(sign_in),
+        else => std::future::pending().await,
+    }
+}
+
+impl Service {
+    pub(super) fn take_in(&mut self, news: Within, guess: &mut Option<Guess>, app: Option<&Companion>) -> Result<(), ServeError> {
+        match news {
+            Within::Found(found) => self.learn(&found, guess, app)?,
+            Within::Lesson((pattern, lines)) => {
+                info!(lines = lines.len(), "habit learned");
+                self.habits.learn(&pattern, lines, now())?;
+                self.last_habit = Some((pattern, Instant::now()));
+                self.show_memory(app);
+            }
+            Within::Brains(news) => {
+                self.brains.take(news)?;
+                self.show_brains(app);
+            }
+            Within::SignIn(sign_in) => {
+                // whoever was asked before knows the last account only
+                if self.meet(sign_in) {
+                    guess.take();
+                }
+                self.show_notices(app);
+            }
+        }
+        Ok(())
+    }
+
+    /// Does what the app tells, or hands it back if that is about the screen or a request.
+    pub(super) fn heed(&mut self, message: FromApp, guess: &mut Option<Guess>, app: Option<&Companion>) -> Result<Option<FromApp>, ServeError> {
+        match message {
+            FromApp::Consent { is_given } => {
+                self.opened = None;
+                self.runner.answer(&mut self.jobs, is_given, now())?;
+                self.show_job(app);
+            }
+            FromApp::Stop { id } => self.runner.stop(&mut self.jobs, &id)?,
+            FromApp::Note { text } => info!(text, "app note"),
+            FromApp::Settings { settings } => {
+                info!(mode = ?settings.mode, "settings");
+                self.choices.change(settings)?;
+            }
+            FromApp::Unplan { id } => {
+                self.plans.remove(id)?;
+                self.show_plans(app);
+            }
+            FromApp::Memory { correction } => self.correct(&correction, guess, app)?,
+            FromApp::Brain { wish } => self.choose(wish, guess, app)?,
+            FromApp::Hello { .. } | FromApp::Proof { .. } | FromApp::Did { .. } | FromApp::Ping => {}
+            FromApp::Task { .. } | FromApp::Hearing { .. } | FromApp::Listening | FromApp::StepAside | FromApp::Place { .. } => return Ok(Some(message)),
+        }
+        Ok(None)
+    }
+
+    /// Tells what came of the request with this number, and everything that it may have changed.
+    pub(super) fn tell_all(&mut self, id: &str, app: Option<&Companion>) -> Result<(), ServeError> {
+        self.tell_last(app);
+        if app.is_some() {
+            self.put_away(id)?;
+        }
+        self.show_plans(app);
+        self.show_memory(app);
+        self.show_notices(app);
+        self.show_job(app);
+        Ok(())
+    }
+
+    /// What had to wait while something was being done.
+    pub(super) fn catch_up(&mut self, guess: &mut Option<Guess>, app: Option<&Companion>) -> Result<(), ServeError> {
+        for wish in std::mem::take(&mut self.brains.postponed) {
+            self.choose(wish, guess, app)?;
+        }
+        for correction in std::mem::take(&mut self.keeper.postponed) {
+            self.correct(&correction, guess, app)?;
+        }
+        if self.keeper.tick(&mut self.habits, now())? {
+            self.show_memory(app);
+        }
+        Ok(())
+    }
+}

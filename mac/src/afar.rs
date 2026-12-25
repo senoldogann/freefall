@@ -1,0 +1,122 @@
+//! A phone that nobody can enter now, because it is on mobile data and iOS opens its door on a Wi-Fi only. Its owner still speaks to
+//! the app, which calls this Mac by itself (`crate::bell`), so everything that needs no screen goes on: questions, alarms,
+//! reminders, the calendar, the weather and what is planned.
+
+use std::time::Duration;
+
+use crate::ax::{AxError, Element, ObjectRef, Request, Response, Translator};
+use crate::core::action::Action;
+use crate::core::command::Command;
+use crate::core::layout::Installed;
+use crate::phone::{Phone, PhoneError, Spot};
+use crate::ports::Device;
+
+/// What the owner is told about anything that needs the screen.
+pub const FOR_OWNER: &str = "Bunun için ekrana dokunmam gerekiyor. iOS beni içeri ancak telefon bir Wi-Fi'a bağlıyken alıyor; bağlanınca yeniden söyle.";
+/// What he reads on the first page meanwhile.
+pub const NOTICE: &str = "Telefon mobil veride: sorulara, alarmlara, anımsatıcılara ve takvime bakabilirim. Ekrana dokunmam için Wi-Fi gerekiyor.";
+
+/// The phone, or nobody in its place.
+pub enum Reach<'a> {
+    Here(&'a mut Phone),
+    Afar,
+}
+
+impl Reach<'_> {
+    /// From afar only the app can tell, and it passes nothing on that is said to a locked phone unless the owner allows that.
+    pub async fn is_locked(&mut self) -> Result<bool, PhoneError> {
+        match self {
+            Self::Here(phone) => phone.is_locked().await,
+            Self::Afar => Ok(false),
+        }
+    }
+}
+
+/// Whether this line needs nothing but the app and this Mac. To look is to read what the lines before it came to.
+pub fn works_without_screen(action: &Action) -> bool {
+    matches!(action, Action::Order(..) | Action::Schedule { .. } | Action::Unschedule(_) | Action::Look | Action::Answer(_) | Action::Done(_) | Action::Fail(_))
+}
+
+/// Stands in for a phone that is out of reach.
+pub struct Afar;
+
+/// Eyes that see nothing.
+pub struct Shut;
+
+impl Translator for Shut {
+    async fn ask(&self, _request: Request) -> Result<Response, AxError> {
+        Err(AxError::Closed)
+    }
+}
+
+/// The agent asks for none of these as long as nothing is in reach, so whoever gets this answer asked without looking.
+impl Device for Afar {
+    type Eyes = Shut;
+    type Typing = ();
+
+    fn is_in_reach(&self) -> bool {
+        false
+    }
+
+    fn eyes(&self) -> &Shut {
+        &Shut
+    }
+
+    async fn reopen_eyes(&mut self) -> Result<(), PhoneError> {
+        Err(PhoneError::OutOfReach)
+    }
+
+    fn conceal(&self, elements: Vec<Element>, _may_show_codes: bool) -> (Vec<Element>, bool) {
+        (elements, false)
+    }
+
+    fn is_secret(&self, _field: ObjectRef) -> bool {
+        true
+    }
+
+    async fn open(&mut self, _bundle_id: &str, _link: Option<&str>) -> Result<i64, PhoneError> {
+        Err(PhoneError::OutOfReach)
+    }
+
+    async fn touch(&mut self, _spot: Spot, _hold: Duration) -> Result<(), PhoneError> {
+        Err(PhoneError::OutOfReach)
+    }
+
+    async fn drag(&mut self, _start: Spot, _end: Spot, _time: Duration) -> Result<(), PhoneError> {
+        Err(PhoneError::OutOfReach)
+    }
+
+    fn prepare_typing(&mut self, _text: &str) -> impl Future<Output = Result<(), PhoneError>> + use<> {
+        std::future::ready(Err(PhoneError::OutOfReach))
+    }
+
+    async fn paste(&mut self, _typing: (), _field: ObjectRef, _text: &str) -> Result<(), PhoneError> {
+        Err(PhoneError::OutOfReach)
+    }
+
+    async fn take_back(&mut self, _typing: ()) -> Result<(), PhoneError> {
+        Ok(())
+    }
+
+    fn let_go(&mut self) {}
+
+    async fn press_return(&mut self) -> Result<(), PhoneError> {
+        Err(PhoneError::OutOfReach)
+    }
+
+    async fn picture(&mut self) -> Result<Vec<u8>, PhoneError> {
+        Err(PhoneError::OutOfReach)
+    }
+
+    async fn perform(&mut self, _command: &Command) -> Result<bool, PhoneError> {
+        Err(PhoneError::OutOfReach)
+    }
+
+    async fn home_screen(&mut self) -> Result<(plist::Value, Vec<Installed>), PhoneError> {
+        Err(PhoneError::OutOfReach)
+    }
+
+    async fn arrange(&mut self, _layout: plist::Value) -> Result<(), PhoneError> {
+        Err(PhoneError::OutOfReach)
+    }
+}

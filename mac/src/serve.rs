@@ -1,8 +1,10 @@
 //! The part that runs all the time: waits for the phone, listens to the owner, keeps appointments.
 
+mod afar;
 mod ahead;
 mod appointment;
 mod asleep;
+mod heed;
 mod known;
 mod membership;
 mod remember;
@@ -16,13 +18,16 @@ use std::time::{Duration, Instant};
 
 use jiff::Zoned;
 use jiff::civil::DateTime;
+use tokio::net::TcpStream;
 use tokio::sync::mpsc;
 use tracing::{info, warn};
 
 use crate::abilities;
+use crate::afar::Reach;
 use crate::agent::{self};
 use crate::aside::Behind;
 use crate::awake;
+use crate::bell::Bell;
 use crate::brain::{Brain, BrainError};
 use crate::brains::Brains;
 use crate::companion::{self, Companion, FromApp, ToApp};
@@ -42,6 +47,7 @@ use crate::store::{self, Choices, Habits, Jobs, Layouts, Plans, StoreError};
 use crate::way::{Kind, Route, Way};
 use ahead::Ahead;
 use asleep::reach;
+use heed::within;
 use known::Lesson;
 use membership::{SignIns, watch_sign_in};
 use talk::{Conversation, Guess, judge};
@@ -56,6 +62,8 @@ const BETWEEN_SEARCHES: Duration = Duration::from_secs(2);
 const ATTENDED: Duration = Duration::from_secs(60);
 /// So long after it rang the app is looked for once a second.
 const TIME_TO_FIND: Duration = Duration::from_secs(10);
+/// An app that has no Mac rings and calls at the same time, and may have been found by its ring when the call is heard.
+const SAME_MOMENT: Duration = Duration::from_secs(2);
 /// A sentence that nobody finishes for this long is not waited for any more.
 const SENTENCE: Duration = Duration::from_secs(10);
 const BROKE_OFF: &str = "Telefonla bağlantım koptu, iş yarım kalmış olabilir.";
@@ -105,6 +113,10 @@ pub async fn serve(udid: &str) -> Result<(), ServeError> {
         jobs,
         runner: Runner::default(),
         put_off: VecDeque::new(),
+        catalog: Catalog::default(),
+        is_afar: false,
+        bell: Bell::silent(),
+        called: None,
         last_app: String::new(),
         opened: None,
         approved: Vec::new(),
@@ -119,11 +131,24 @@ pub async fn serve(udid: &str) -> Result<(), ServeError> {
     loop {
         let started = Instant::now();
         let mut was_attended = false;
-        // it may ring while it is searched for
-        let bell = service.hang_bell().await;
-        match reach(open.as_ref(), &mut service.way).await {
+        // it may ring or call while it is searched for
+        service.hang_bell().await;
+        let is_shut_out = was_missing || open.as_ref().is_none_or(Route::is_gone);
+        let found = match service.called.take_if(|_| is_shut_out) {
+            Some(line) => match service.attend_from_afar(line).await? {
+                Some(phone) => Ok(phone),
+                None => continue,
+            },
+            None => tokio::select! {
+                found = reach(open.as_ref(), &mut service.way) => found,
+                line = service.bell.call(), if is_shut_out => {
+                    service.called = Some(line);
+                    continue;
+                }
+            },
+        };
+        match found {
             Ok(phone) => {
-                drop(bell);
                 was_missing = false;
                 let route = phone.way().clone();
                 info!(way = ?route.kind, "phone connected");
@@ -153,13 +178,17 @@ pub async fn serve(udid: &str) -> Result<(), ServeError> {
             }
             Err(_) => {}
         }
+        if service.called.is_some() {
+            continue;
+        }
         tokio::select! {
             () = tokio::time::sleep(rest(was_attended, service.way.is_hopeful(), started.elapsed())) => {}
-            () = bell.rings() => {
+            () = service.bell.rings() => {
                 info!("the phone rings");
                 service.rang = Some(Instant::now());
                 service.way.hurry();
             }
+            line = service.bell.call() => service.called = Some(line),
         }
     }
 }
@@ -215,6 +244,14 @@ struct Service {
     runner: Runner,
     /// What the owner wanted while something was being done. It comes next.
     put_off: VecDeque<FromApp>,
+    /// The apps that were on the phone when it was last here.
+    catalog: Catalog,
+    /// Nobody can enter the phone now, and the app is on the line all the same.
+    is_afar: bool,
+    /// Where the phone rings and calls.
+    bell: Bell,
+    /// The app called, and nobody has answered yet.
+    called: Option<TcpStream>,
     /// The app the last part of a job was about.
     last_app: String,
     /// When something was done last on a phone that was opened for a job.
@@ -241,6 +278,7 @@ enum End {
 impl Service {
     async fn attend(&mut self, mut phone: Phone) -> Result<End, ServeError> {
         let catalog = Catalog::new(phone.apps().await?);
+        self.catalog = catalog.clone();
         self.keeper.meet(&catalog);
         let mut news = phone.tell_about(&[companion::AWAKE, phone::LOCK_CHANGED, phone::FRONT_CHANGED]).await?;
         let mut front = phone.front();
@@ -313,7 +351,7 @@ impl Service {
                         app.send(ToApp::Known { text: words });
                         continue;
                     }
-                    guess = match self.think_ahead(words, screen, guess.take(), &catalog).await {
+                    guess = match self.think_ahead(words, Some(screen), guess.take(), &catalog).await {
                         // it was only a guess: the sentence itself gets a fresh conversation
                         Err(error) => {
                             warn!(%error, "thinking ahead failed");
@@ -358,27 +396,29 @@ impl Service {
                     self.behind.saw(self.keeper.in_front());
                     continue;
                 }
-                Some(found) = self.keeper.found() => {
-                    self.learn(&found, &mut guess, app.as_ref())?;
-                    continue;
-                }
-                Some((pattern, lines)) = self.lessons.1.recv() => {
-                    info!(lines = lines.len(), "habit learned");
-                    self.habits.learn(&pattern, lines, now())?;
-                    self.last_habit = Some((pattern, Instant::now()));
-                    self.show_memory(app.as_ref());
-                    continue;
-                }
-                Some(news) = self.brains.news() => {
-                    self.brains.take(news)?;
-                    self.show_brains(app.as_ref());
-                    continue;
-                }
-                Some(sign_in) = self.sign_ins.1.recv() => {
-                    if self.meet(sign_in) {
-                        guess.take();
+                () = self.bell.rings() => continue,
+                line = self.bell.call() => {
+                    if app.is_some() && came_in.elapsed() < SAME_MOMENT {
+                        continue;
                     }
-                    self.show_notices(app.as_ref());
+                    app = self.find_app(&mut phone).await?;
+                    came_in = Instant::now();
+                    if app.is_some() {
+                        continue;
+                    }
+                    info!("the app calls, and nobody finds it on the phone");
+                    if phone.way().is_gone() {
+                        self.called = Some(line);
+                        return Ok(End::Gone);
+                    }
+                    app = Companion::answer(line, &self.key).await.ok();
+                    if let Some(app) = &app {
+                        self.welcome(app).await;
+                    }
+                    continue;
+                }
+                news = within(&mut self.keeper, &mut self.lessons.1, &mut self.brains, &mut self.sign_ins.1) => {
+                    self.take_in(news, &mut guess, app.as_ref())?;
                     continue;
                 }
                 Some(words) = self.rehearsals.recv() => {
@@ -403,19 +443,18 @@ impl Service {
                     continue;
                 }
             };
+            let message = match message {
+                Some(Some(message)) => match self.heed(message, &mut guess, app.as_ref())? {
+                    Some(message) => Some(Some(message)),
+                    None => continue,
+                },
+                message => message,
+            };
             match message {
                 Some(None) => {
                     info!("app gone");
                     app = None;
                 }
-                Some(Some(FromApp::Consent { is_given })) => {
-                    self.opened = None;
-                    self.runner.answer(&mut self.jobs, is_given, now())?;
-                    self.show_job(app.as_ref());
-                }
-                Some(Some(FromApp::Stop { id })) => self.runner.stop(&mut self.jobs, &id)?,
-                Some(Some(FromApp::Hello { .. } | FromApp::Proof { .. } | FromApp::Did { .. } | FromApp::Ping)) => {}
-                Some(Some(FromApp::Note { text })) => info!(text, "app note"),
                 Some(Some(FromApp::StepAside)) => {
                     self.behind.bring_back(&mut phone).await;
                     ahead.forget();
@@ -426,10 +465,6 @@ impl Service {
                         ahead.look(|last| phone.look_ahead(last));
                     }
                 }
-                Some(Some(FromApp::Settings { settings })) => {
-                    info!(mode = ?settings.mode, "settings");
-                    self.choices.change(settings)?;
-                }
                 Some(Some(FromApp::Place { address })) => {
                     if store::anywhere(&self.udid)?.is_none_or(|known| known.address != address) && remote::is_private(address) {
                         info!("the phone can be reached from anywhere");
@@ -439,15 +474,10 @@ impl Service {
                         if phone.way().kind == Kind::Network {
                             return Ok(End::Gone);
                         }
+                        self.hang_bell().await;
                         self.show_bell(app.as_ref()).await;
                     }
                 }
-                Some(Some(FromApp::Unplan { id })) => {
-                    self.plans.remove(id)?;
-                    self.show_plans(app.as_ref());
-                }
-                Some(Some(FromApp::Memory { correction })) => self.correct(&correction, &mut guess, app.as_ref())?,
-                Some(Some(FromApp::Brain { wish })) => self.choose(wish, &mut guess, app.as_ref())?,
                 // the app somebody talks about can open before the sentence is over
                 Some(Some(FromApp::Hearing { text })) => {
                     last_word = Some(Instant::now());
@@ -485,21 +515,16 @@ impl Service {
                         ahead.forget();
                         let wish = Wish { id: &id, is_watched: true, request: &text, words: &text, is_new_talk: false, page: page.as_ref(), share: None };
                         let begun = Instant::now();
-                        let result = self.fulfil(wish, guess.take(), &mut phone, &catalog, app.as_mut()).await?;
+                        let result = self.fulfil(wish, guess.take(), Reach::Here(&mut phone), &catalog, app.as_mut()).await?;
                         self.keeper.worked(begun);
                         if let Some(result) = result {
                             self.last = Some(Begun { id: id.clone(), result });
                         }
                     }
-                    self.tell_last(app.as_ref());
-                    if app.is_some() {
-                        self.put_away(&id)?;
-                    }
-                    self.show_plans(app.as_ref());
-                    self.show_memory(app.as_ref());
-                    self.show_notices(app.as_ref());
-                    self.show_job(app.as_ref());
+                    self.tell_all(&id, app.as_ref())?;
                 }
+                // `heed` has seen to the rest
+                Some(Some(_)) => {}
                 None => {
                     if !phone.is_there() {
                         return Ok(End::Gone);
@@ -520,15 +545,7 @@ impl Service {
                         self.keep_appointment(&plan, &mut phone, &catalog, &mut app).await?;
                         self.keeper.worked(begun);
                     }
-                    for wish in std::mem::take(&mut self.brains.postponed) {
-                        self.choose(wish, &mut guess, app.as_ref())?;
-                    }
-                    for correction in std::mem::take(&mut self.keeper.postponed) {
-                        self.correct(&correction, &mut guess, app.as_ref())?;
-                    }
-                    if self.keeper.tick(&mut self.habits, now())? {
-                        self.show_memory(app.as_ref());
-                    }
+                    self.catch_up(&mut guess, app.as_ref())?;
                     let is_needed = app.is_some() || is_speaking || guess.is_some() || self.opened.is_some() || self.has_work(false) || self.runner.is_watching(now());
                     if !is_needed && self.can_let_go(phone.way(), locked.map(|since| since.elapsed())) {
                         return Ok(End::AtRest);

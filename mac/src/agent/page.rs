@@ -38,6 +38,9 @@ pub(super) fn value_of(item: &Item, name: &str) -> Option<String> {
 impl<D: Device, M: Mind> Agent<'_, D, M> {
     /// One reading of the screen, however long the phone needs to have something to show.
     pub(super) async fn glance(&mut self) -> Result<Screen, AgentError> {
+        if !self.phone.is_in_reach() {
+            return Ok(Screen::default());
+        }
         let (start, mut has_reopened) = (Instant::now(), false);
         loop {
             let screen = match self.panel {

@@ -190,6 +190,9 @@ final class Assistant {
 
     func explain(_ error: any Error) { status = Self.reason(for: error) }
 
+    /// Whether the Mac can bring another app to the front. Over a call it cannot.
+    var isScreenInReach: Bool { isMacThere && !link.isCall }
+
     /// The Mac knows which app was in front before this one.
     func stepAside() { link.send(.stepAside) }
 
@@ -382,7 +385,8 @@ final class Assistant {
         waiting?.cancel()
         guard isThere else { return waitForMac() }
         // told again if the connection broke; the Mac knows whether it has done it
-        if let errand { link.send(.task(errand)) }
+        if let errand { return link.send(.task(errand)) }
+        if link.isCall { finish(.failed, "Ekrana şu an ulaşamıyorum. Telefon bir Wi-Fi'a bağlanınca kaldığım yerden devam ederim.") }
     }
 
     private func waitForMac() {
@@ -409,6 +413,10 @@ final class Assistant {
         if let task = message.task, task != errand?.id.uuidString, task != job?.id { return }
         switch message.type {
         case .hello, .ready, .pong, .bell: break
+        #if DEBUG
+        case .rehearse:
+            if let link = message.link.flatMap(URL.init(string:)) { UIApplication.shared.open(link) }
+        #endif
         case .known:
             if phase == .listening, text == heard { isClear = true }
         case .plans:
@@ -560,9 +568,9 @@ final class Assistant {
         }
     }
 
-    /// Shows the job again once the owner wants nothing else. False if there is none.
+    /// Shows the job again once the owner wants nothing else. False if there is none, or if it stands still.
     private func returnToJob() -> Bool {
-        guard let job, link.isConnected else { return false }
+        guard let job, isScreenInReach else { return false }
         phase = .idle
         look(at: job)
         return true

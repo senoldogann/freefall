@@ -7,9 +7,10 @@ use std::time::{Duration, Instant};
 
 use tracing::info;
 
+use super::heed::within;
 use super::{ServeError, Service, TICK, now};
 use crate::aside::Behind;
-use crate::bell::Bell;
+use crate::bell::{Bell, Place};
 use crate::phone::{Phone, PhoneError};
 use crate::way::{Route, Way};
 
@@ -45,9 +46,19 @@ pub(super) fn may_rest(locked: Option<Duration>, until_next: Option<Duration>) -
 }
 
 impl Service {
-    /// Where the phone can ring, if it is reached from anywhere.
-    pub(super) async fn hang_bell(&self) -> Bell {
-        Bell::hang(self.way.address()).await
+    /// Has the phone ring and call where it finds this Mac now, if it is reached from anywhere.
+    pub(super) async fn hang_bell(&mut self) {
+        let place = match self.way.address() {
+            Some(phone) => Place::towards(phone).await,
+            None => None,
+        };
+        if place != self.bell.place() {
+            // the old one may hang where the new one is to be
+            self.bell = Bell::silent();
+            if let Some(place) = place {
+                self.bell = Bell::hang(place).await;
+            }
+        }
     }
 
     /// How long it is until something planned is due.
@@ -65,7 +76,7 @@ impl Service {
     /// Lets the phone sleep, with nothing going over the way to it, until it rings, something is due, or somebody on this Mac wants
     /// it.
     pub(super) async fn rest(&mut self, route: &Route) -> Result<(), ServeError> {
-        let bell = self.hang_bell().await;
+        self.hang_bell().await;
         if let Err(error) = route.fall_silent() {
             info!(%error, "the way cannot fall silent");
         }
@@ -75,22 +86,21 @@ impl Service {
         ticks.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         let why = loop {
             tokio::select! {
-                () = bell.rings() => {
+                () = self.bell.rings() => {
                     self.rang = Some(Instant::now());
                     break "it rings";
+                }
+                line = self.bell.call() => {
+                    self.called = Some(line);
+                    self.rang = Some(Instant::now());
+                    break "it calls";
                 }
                 Some(words) = self.rehearsals.recv() => {
                     self.rehearsed = Some(words);
                     break "somebody wants to try something";
                 }
                 // what was begun before goes on without the phone
-                Some(found) = self.keeper.found() => self.learn(&found, &mut None, None)?,
-                Some((pattern, lines)) = self.lessons.1.recv() => {
-                    self.habits.learn(&pattern, lines, now())?;
-                    self.last_habit = Some((pattern, Instant::now()));
-                }
-                Some(news) = self.brains.news() => self.brains.take(news)?,
-                Some(sign_in) = self.sign_ins.1.recv() => drop(self.meet(sign_in)),
+                news = within(&mut self.keeper, &mut self.lessons.1, &mut self.brains, &mut self.sign_ins.1) => self.take_in(news, &mut None, None)?,
                 _ = ticks.tick() => {
                     if route.is_gone() {
                         self.has_lost_way_at_rest = true;

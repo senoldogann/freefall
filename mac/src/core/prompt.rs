@@ -88,6 +88,25 @@ const KNOWN: &str = r#"What is known about the owner, as it is said to him: "sen
 /// costs him a second.
 const UNSAID: &str = "Never mention or explain any of this; your first line is an action, too.";
 
+/// What the model reads in place of the screen while nobody can enter the phone.
+pub const OUT_OF_REACH: &str = r#"You cannot see or touch the phone now: it is out on mobile data, and iOS lets you in only on a Wi-Fi. Nothing can be opened, found, tapped, read or switched. Only these lines work: alarm, timer, remind, event, agenda, weather, alarms, silence, schedule, unschedule, answer, done and fail, and look after agenda, weather or alarms to read what they told. What needs the screen or another app ends at once with fail and a few words on what cannot be done until the phone is on a Wi-Fi. A question you can answer from what you know, answer; if only the web would know, say so with fail."#;
+
+/// What there is to see.
+#[derive(Debug, Clone, Copy)]
+pub enum View<'a> {
+    Screen(&'a str),
+    Nothing,
+}
+
+impl View<'_> {
+    pub fn text(self) -> String {
+        match self {
+            Self::Screen(screen) => format!("<screen>\n{screen}\n</screen>"),
+            Self::Nothing => OUT_OF_REACH.to_owned(),
+        }
+    }
+}
+
 /// What the model is told with every task besides the task itself.
 pub struct Surroundings<'a> {
     /// Such as "Thursday 2026-12-24 21:45".
@@ -95,7 +114,7 @@ pub struct Surroundings<'a> {
     pub plans: &'a [Plan],
     /// What is remembered about the owner and was not told in this conversation yet.
     pub facts: &'a [String],
-    pub screen: &'a str,
+    pub view: View<'a>,
 }
 
 impl Surroundings<'_> {
@@ -103,23 +122,20 @@ impl Surroundings<'_> {
         let plans: Vec<String> = self.plans.iter().map(|plan| format!("{}. {}: {}", plan.id, plan.when.describe(), plan.task)).collect();
         let plans = if plans.is_empty() { String::new() } else { format!("Scheduled tasks: {}\n", plans.join("; ")) };
         let facts = if self.facts.is_empty() { String::new() } else { format!("{KNOWN}\n- {}\n{UNSAID}\n", self.facts.join("\n- ")) };
-        format!("{facts}Now: {}\n{plans}{}", self.now, shown(self.screen))
+        format!("{facts}Now: {}\n{plans}{}", self.now, self.view.text())
     }
 }
 
 /// The first message of a conversation.
 pub fn opening(task: &str, language: &str, apps: &[String], links: &[String], around: &Surroundings) -> String {
+    let apps = if apps.is_empty() { String::new() } else { format!("Installed apps: {}\n", apps.join(", ")) };
     let links = if links.is_empty() { String::new() } else { format!("Links, with %20 for a space:\n{}\n", links.join("\n")) };
-    format!("Task: {task}\nPhone language: {language}\nInstalled apps: {}\n{links}{}", apps.join(", "), around.text())
+    format!("Task: {task}\nPhone language: {language}\n{apps}{links}{}", around.text())
 }
 
 /// A task that follows an earlier one in the same conversation.
 pub fn following(task: &str, around: &Surroundings) -> String {
     format!("The owner says: {task}\n{}", around.text())
-}
-
-pub fn shown(screen: &str) -> String {
-    format!("<screen>\n{screen}\n</screen>")
 }
 
 #[cfg(test)]
@@ -129,10 +145,16 @@ mod tests {
     #[test]
     fn what_is_remembered_comes_before_the_screen_and_only_if_there_is_something() {
         let facts = ["Müzik için Spotify kullanıyorsun.".to_owned()];
-        let around = |facts| Surroundings { now: "Friday 2026-12-25 14:00", plans: &[], facts, screen: "app \"Ana Ekran\"" };
+        let around = |facts| Surroundings { now: "Friday 2026-12-25 14:00", plans: &[], facts, view: View::Screen("app \"Ana Ekran\"") };
         let (told, untold) = (opening("müzik aç", "Turkish", &[], &[], &around(&facts)), opening("müzik aç", "Turkish", &[], &[], &around(&[])));
         assert!(told.contains(&format!("{KNOWN}\n- Müzik için Spotify kullanıyorsun.\n{UNSAID}\nNow: Friday")), "{told}");
         assert!(!untold.contains("known about the owner"));
         assert!(following("kapat", &around(&facts)).contains("- Müzik için Spotify kullanıyorsun."));
+    }
+
+    #[test]
+    fn without_a_screen_nobody_is_told_of_apps() {
+        let around = Surroundings { now: "Friday 2026-12-25 14:00", plans: &[], facts: &[], view: View::Nothing };
+        assert_eq!(opening("saat kaç", "Turkish", &[], &[], &around), format!("Task: saat kaç\nPhone language: Turkish\nNow: Friday 2026-12-25 14:00\n{OUT_OF_REACH}"));
     }
 }

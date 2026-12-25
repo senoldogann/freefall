@@ -6,6 +6,7 @@ use tracing::info;
 
 use super::work::Wish;
 use super::{APP, ServeError, Service, shift};
+use crate::afar::Reach;
 use crate::companion::{Companion, ToApp};
 use crate::core::catalog::Catalog;
 use crate::core::schedule::Plan;
@@ -33,7 +34,7 @@ impl Service {
         }
         let id = shift::fresh_id();
         let wish = Wish { id: &id, is_watched: false, request: &plan.task, words: &plan.words, is_new_talk: true, page: None, share: None };
-        let result = self.fulfil(wish, None, phone, catalog, app.as_mut()).await?;
+        let result = self.fulfil(wish, None, Reach::Here(phone), catalog, app.as_mut()).await?;
         self.put_away(&id)?;
         if result.is_none() {
             self.carry_on(false, phone, catalog, app.as_mut()).await?;

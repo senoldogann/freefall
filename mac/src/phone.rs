@@ -46,6 +46,8 @@ pub enum PhoneError {
     Keyboard(String),
     #[error("the text did not arrive in the field")]
     NotTyped,
+    #[error("nobody can enter the phone now")]
+    OutOfReach,
     #[error(transparent)]
     Ax(#[from] AxError),
 }

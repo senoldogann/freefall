@@ -1,6 +1,7 @@
 //! The Freefall app on the phone: the owner's words come from it, and what happens goes back to it. The Mac
-//! reaches it through the encrypted tunnel iOS opens to a paired computer. Any other app on the phone could knock there
-//! or pretend to be Freefall, so both sides first prove that they know the same key.
+//! reaches it through the encrypted tunnel iOS opens to a paired computer, or the app calls through the owner's private network
+//! (`crate::bell`). Any other app on the phone could knock there or pretend to be Freefall, so both sides first prove that they
+//! know the same key.
 
 use std::net::Ipv4Addr;
 use std::time::Duration;
@@ -9,7 +10,9 @@ use hmac::{Hmac, Mac};
 use idevice::ReadWrite;
 use serde::{Deserialize, Serialize};
 use sha2::Sha256;
+use socket2::{SockRef, TcpKeepalive};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+use tokio::net::TcpStream;
 use tokio::sync::mpsc;
 
 use crate::brains;
@@ -24,6 +27,8 @@ const PORT: u16 = 47811;
 /// The notification the app posts when its door is open.
 pub const AWAKE: &str = "dev.freefall.app.awake";
 const TIME_TO_GREET: Duration = Duration::from_secs(3);
+/// A phone that has gone says nothing, so it is asked now and then while the app is on the line.
+const KNOCKS: TcpKeepalive = TcpKeepalive::new().with_time(Duration::from_secs(20)).with_interval(Duration::from_secs(5)).with_retries(4);
 
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
@@ -103,8 +108,10 @@ pub enum ToApp {
     },
     /// What the owner has to know about his Claude, whenever that changes.
     Notices { notices: Vec<String> },
-    /// Where this Mac hears the app ring (`crate::bell`) when it has let go of the phone.
+    /// Where this Mac hears the app ring and call (`crate::bell`) when it has let go of the phone or is not let in.
     Bell { address: Ipv4Addr },
+    /// For tests, where nobody can open a link on the phone: a debug build of the app opens this one of `rehearsal_link` itself.
+    Rehearse { link: String },
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -152,7 +159,18 @@ pub struct Companion {
 
 impl Companion {
     pub async fn connect(phone: &Phone, key: &[u8]) -> Result<Self, Missing> {
-        let stream = phone.knock(PORT).await.ok_or(Missing::Absent)?;
+        Self::meet(phone.knock(PORT).await.ok_or(Missing::Absent)?, key).await
+    }
+
+    /// The same where the app called.
+    pub async fn answer(line: TcpStream, key: &[u8]) -> Result<Self, Missing> {
+        // without this the phone waits a moment before every line; with it everything works, only not as fast
+        let _ = line.set_nodelay(true);
+        let _ = SockRef::from(&line).set_tcp_keepalive(&KNOCKS);
+        Self::meet(Box::new(line), key).await
+    }
+
+    async fn meet(stream: Box<dyn ReadWrite>, key: &[u8]) -> Result<Self, Missing> {
         let mut app = Self::over(stream);
         tokio::time::timeout(TIME_TO_GREET, app.greet(key)).await.map_err(|_| Missing::Absent)??;
         Ok(app)
@@ -180,13 +198,14 @@ impl Companion {
         let (reader, mut writer) = tokio::io::split(stream);
         let (heard, incoming) = mpsc::unbounded_channel();
         let (outgoing, mut queue) = mpsc::unbounded_channel::<Line>();
-        let answers = outgoing.clone();
+        // whoever only listens does not keep the connection open
+        let answers = outgoing.downgrade();
         tokio::spawn(async move {
             let mut lines = BufReader::new(reader).lines();
             while let Ok(Some(line)) = lines.next_line().await {
                 let is_over = match serde_json::from_str(&line) {
                     // answered here, because whoever reads the rest may be busy
-                    Ok(FromApp::Ping) => answers.send(Line { message: ToApp::Pong, task: None }).is_err(),
+                    Ok(FromApp::Ping) => answers.upgrade().is_none_or(|answers| answers.send(Line { message: ToApp::Pong, task: None }).is_err()),
                     Ok(message) => heard.send(message).is_err(),
                     Err(_) => false,
                 };
@@ -202,6 +221,8 @@ impl Companion {
                     break;
                 }
             }
+            // whoever is not talked to any more is told so, or he would go on waiting
+            let _ = writer.shutdown().await;
         });
         Self { incoming, outgoing }
     }
@@ -279,6 +300,30 @@ mod tests {
         assert_eq!(job(None), r#"{"type":"job","job":null}"#);
         assert_eq!(job(Some(line(None))), r#"{"type":"job","job":{"id":"a1","request":"Siparişimi bul","steps":[{"title":"Siparişi bul","state":"parked"}],"progress":null,"need":null}}"#);
         assert!(job(Some(line(Some(need)))).ends_with(r#""need":{"question":"Giriş yapman gerekiyor","place":"Trendyol","content":"Bitince devam ederim.","yes":"Devam"}}}"#));
+    }
+
+    /// The app's side of a call, up to the moment at which the Mac believes it.
+    async fn call(at: std::net::SocketAddr, key: &[u8]) -> tokio::io::Lines<BufReader<TcpStream>> {
+        let mut app = BufReader::new(TcpStream::connect(at).await.expect("called"));
+        app.write_all(b"{\"type\":\"hello\",\"nonce\":\"00ff\",\"is_paired\":true}\n").await.expect("said");
+        let mut lines = app.lines();
+        let hello: serde_json::Value = serde_json::from_str(&lines.next_line().await.expect("a line").expect("a greeting")).expect("json");
+        assert!(is_proof(key, "mac", "00ff", hello["proof"].as_str().expect("a proof")));
+        let own = proof(key, "app", hello["nonce"].as_str().expect("a nonce"));
+        lines.get_mut().write_all(format!("{{\"type\":\"proof\",\"proof\":\"{own}\"}}\n").as_bytes()).await.expect("said");
+        lines
+    }
+
+    #[tokio::test]
+    async fn an_app_that_calls_is_greeted_and_hears_when_nobody_needs_it_any_more() {
+        let key = [7; 32];
+        let bell = tokio::net::TcpListener::bind("127.0.0.1:0").await.expect("bound");
+        let at = bell.local_addr().expect("bound");
+        let mac = async { Companion::answer(bell.accept().await.expect("called").0, &key).await };
+        let (app, mut lines) = tokio::join!(mac, call(at, &key));
+        assert_eq!(lines.next_line().await.expect("a line").as_deref(), Some(r#"{"type":"ready"}"#));
+        drop(app.expect("our app"));
+        assert_eq!(lines.next_line().await.expect("an end"), None);
     }
 
     /// The same words and key give this proof in the app's tests, too.

@@ -1,12 +1,12 @@
 //! One request on the simulated phone, with whoever thinks and whoever judges played by the test.
 
-use freefall::agent::{Agent, Report, Start, Task};
+use freefall::agent::{Agent, Hands, Report, Start, Task};
 use freefall::brain::BrainError;
 use freefall::consent::{AskOwner, Consent, Judge};
 use freefall::core::guard::{Limits, Mode};
 use freefall::core::job::Job;
 use freefall::jobs::Book;
-use freefall::ports::Mind;
+use freefall::ports::{Device, Mind};
 use freefall::seal::Seal;
 use freefall::store::{Keep, Layouts, Plans, StoreError};
 use tokio::sync::watch;
@@ -75,13 +75,19 @@ impl Team {
 }
 
 pub async fn carry_out(world: &World, said: &str, known: Vec<String>, team: &mut Team) -> Report {
-    let (fate, mut no_jobs) = (Fate::new(&[]), Nowhere);
+    let fate = Fate::new(&[]);
+    carry_out_on(&mut world.phone(&fate), said, known, None, team).await
+}
+
+/// The same on whatever phone, with our app on it if there is one.
+pub async fn carry_out_on(phone: &mut impl Device, said: &str, known: Vec<String>, hands: Option<Hands>, team: &mut Team) -> Report {
+    let mut no_jobs = Nowhere;
     let mut plans = Plans::load_from(&nowhere(), &Seal::new(&[7; 32])).expect("no plans");
     let (_stop, stopped) = watch::channel(false);
     let Team { claude, judge, owner, layouts } = team;
     let task = Task {
         request: said, words: said, plans: &mut plans, layouts, facts: Vec::new(), is_following: false, known, limits: Limits { may_change: true, apps: None },
-        consent: Consent { mode: Mode::Smart, judge: Some(judge), owner: owner.clone() }, book: Book::new(&mut no_jobs, "a1", said, None), hands: None, stopped,
+        consent: Consent { mode: Mode::Smart, judge: Some(judge), owner: owner.clone() }, book: Book::new(&mut no_jobs, "a1", said, None), hands, stopped,
     };
-    Agent::run(&mut world.phone(&fate), claude, &catalog(), task, Start::Blank, &|_| {}).await.expect("the phone is there")
+    Agent::run(phone, claude, &catalog(), task, Start::Blank, &|_| {}).await.expect("the phone is there")
 }

@@ -1025,6 +1025,10 @@ impl Device for SimulatedPhone {
     type Eyes = Eyes;
     type Typing = String;
 
+    fn is_in_reach(&self) -> bool {
+        true
+    }
+
     fn eyes(&self) -> &Eyes {
         &self.eyes
     }

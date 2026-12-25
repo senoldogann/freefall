@@ -22,7 +22,8 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         if matches!(order, Order::Silence { .. }) && !order::speaks_of_alarms(self.task.words) {
             return refuse("only the owner himself has an alarm taken away, and he did not speak of one");
         }
-        let Some(hands) = self.task.hands.clone() else { return refuse("the phone cannot do this by itself now; do it on the screen") };
+        let other_way = if self.phone.is_in_reach() { "do it on the screen" } else { "end with fail" };
+        let Some(hands) = self.task.hands.clone() else { return refuse(format!("the phone cannot do this by itself now; {other_way}")) };
         let (id, order) = if is_question { (format!("{:016x}", rand::random::<u64>()), order) } else { self.task.book.intend_order(&order, now())?.or_else(refuse)? };
         for _ in 0..2 {
             let (reply, answer) = oneshot::channel();
@@ -36,13 +37,13 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
                 }
                 Ok(Ok(Err(why))) => {
                     self.task.book.settle(State::Absent)?;
-                    return refuse(format!("the phone cannot do this by itself ({why}); do it on the screen"));
+                    return refuse(format!("the phone cannot do this by itself ({why}); {other_way}"));
                 }
                 _ => {}
             }
         }
         if is_question {
-            return refuse("the phone did not answer; look it up on the screen");
+            return refuse(format!("the phone did not answer; {other_way}"));
         }
         self.task.book.settle(State::Unknown)?;
         doubt("the phone did not say whether it did this. Do not do it another way, or it may be there twice; end with fail and say that it is not certain")

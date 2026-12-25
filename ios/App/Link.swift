@@ -107,7 +107,12 @@ struct Plan: Codable, Identifiable, Equatable, Sendable {
 }
 
 struct FromMac: Decodable {
-    enum Kind: String, Decodable { case hello, ready, pong, known, working, look, ask, order, done, answer, failed, report, plans, memory, brains, notices, job, bell }
+    enum Kind: String, Decodable {
+        case hello, ready, pong, known, working, look, ask, order, done, answer, failed, report, plans, memory, brains, notices, job, bell
+        #if DEBUG
+        case rehearse
+        #endif
+    }
     let type: Kind
     let text: String?
     /// The errand this is about.
@@ -135,8 +140,10 @@ struct FromMac: Decodable {
     let used: Brains.Choice?
     let providers: [Brains.Row]?
     let job: Job?
-    /// Where the Mac hears this app ring when it has let go of the phone.
+    /// Where the Mac hears this app ring and call when it has let go of the phone or is not let in.
     let address: String?
+    /// What to do in a test, as a link to this app.
+    let link: String?
 
     var inquiry: Inquiry? {
         guard let question, let place, let content, let yes else { return nil }
@@ -144,16 +151,22 @@ struct FromMac: Decodable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case type, text, task, nonce, proof, request, plans, notices, question, place, content, yes, id, order, rows, names, forgotten, used, providers, job, address
+        case type, text, task, nonce, proof, request, plans, notices, question, place, content, yes, id, order, rows, names, forgotten, used, providers, job, address, link
         case hasWorked = "has_worked"
     }
 }
 
 /// The Mac's way in. A paired Mac comes through the encrypted tunnel iOS opens for it, whose addresses begin with fd;
 /// everybody else is turned away at the door, and even the Mac has to prove that it knows the key.
+///
+/// iOS opens that tunnel only while the phone is on some Wi-Fi. So the app also calls the Mac through the owner's private network. Over
+/// such a call the Mac thinks and has this app do things, but cannot touch the screen, and it takes the call only if there is no
+/// tunnel.
 @MainActor
 final class Link {
     private static let port: NWEndpoint.Port = 47811
+    /// Where the Mac takes calls (`mac/src/bell.rs`).
+    private static let callPort: NWEndpoint.Port = 47812
     /// Rings at the Mac when the door is open. iOS passes it on at once, so that nobody has to keep asking.
     private static let bell = "dev.freefall.app.awake"
     private static let timeToAnswer = Duration.milliseconds(700)
@@ -174,12 +187,16 @@ final class Link {
     private var mac: Caller?
     /// Have not proved anything yet and cannot push the Mac out.
     private var strangers: [Caller] = []
+    /// The Mac this app has called itself, whether it has answered or not.
+    private var called: Caller?
     private var check: Task<Void, Never>?
     /// Notes from before the Mac was there.
     private var unsaid: [ToMac] = []
 
     var isPaired: Bool { key != nil }
     var isConnected: Bool { mac != nil }
+    /// The Mac is on the line, but not in the phone.
+    var isCall: Bool { mac != nil && mac === called }
 
     func isPaired(with other: Key) -> Bool { key == other }
 
@@ -223,10 +240,19 @@ final class Link {
         if case .note = message { unsaid = Array(unsaid.suffix(9)) + [message] }
     }
 
-    /// A Mac that is connected to the phone hears the first, one that lets it sleep only the second.
+    /// A Mac that is connected to the phone hears the last, one that lets it sleep only the first two.
     private func ring() {
-        if let address = UserDefaults.standard.string(forKey: Self.addressKey) { PrivateNetwork.ring(at: address) }
+        if let address = UserDefaults.standard.string(forKey: Self.addressKey) {
+            PrivateNetwork.ring(at: address)
+            call(address)
+        }
         CFNotificationCenterPostNotification(CFNotificationCenterGetDarwinNotifyCenter(), CFNotificationName(Self.bell as CFString), nil, nil, true)
+    }
+
+    /// Without the private network the address may be somebody else's, who could not prove anything, but need not be asked either.
+    private func call(_ address: String) {
+        guard called == nil, isPaired, PrivateNetwork.address != nil else { return }
+        called = begin(NWConnection(host: NWEndpoint.Host(address), port: Self.callPort, using: .tcp))
     }
 
     /// A Mac that does not answer has gone; another one, or the same one again, may come in its place.
@@ -247,11 +273,16 @@ final class Link {
         // Whoever came while this app slept was let in by iOS and may be gone since, without anybody saying so. Four of them kept the
         // door shut for ninety seconds (2026-12-25), so the one that waits the longest makes room.
         if strangers.count >= Self.mostStrangers { strangers.removeFirst().hangUp() }
+        strangers.append(begin(connection))
+    }
+
+    /// Whoever called whom, this app says the first word.
+    private func begin(_ connection: NWConnection) -> Caller {
         let caller = Caller(connection)
         caller.onLine = { [weak self, weak caller] in if let caller { self?.take($0, from: caller) } }
         caller.onEnd = { [weak self, weak caller] in if let caller { self?.leave(caller) } }
-        strangers.append(caller)
         caller.start(greeting: .hello(nonce: caller.nonce, isPaired: isPaired))
+        return caller
     }
 
     private static func isTunnel(_ endpoint: NWEndpoint) -> Bool {
@@ -288,6 +319,7 @@ final class Link {
 
     private func leave(_ caller: Caller) {
         strangers.removeAll { $0 === caller }
+        if caller === called { called = nil }
         guard caller === mac else { return }
         mac = nil
         check?.cancel()
@@ -317,6 +349,8 @@ private final class Caller {
             MainActor.assumeIsolated {
                 switch state {
                 case .ready: self?.send(greeting)
+                // nobody answers there now; the next ring calls again
+                case .waiting: self?.hangUp()
                 case .failed, .cancelled: self?.onEnd()
                 default: break
                 }

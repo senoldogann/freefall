@@ -18,6 +18,7 @@ use tokio::sync::{mpsc, oneshot, watch};
 use tokio::time::Instant;
 
 use crate::abilities;
+use crate::afar;
 use crate::ax::{self, AxError, Element};
 use crate::brain::BrainError;
 use crate::core::action::{self, Action, Aim, Unreadable};
@@ -30,7 +31,7 @@ use crate::core::job::{Gate, Part};
 use crate::core::ledger::State;
 use crate::core::narrate::narrate;
 use crate::core::order::{self, Order};
-use crate::core::prompt;
+use crate::core::prompt::{self, View};
 use crate::core::schedule;
 use crate::core::screen::{self, HOME_SCREEN, Role, Screen};
 use crate::jobs::Book;
@@ -325,11 +326,13 @@ async fn read_panel(phone: &impl Device, owner: &str, panel: Place) -> Result<Op
     Ok(Some(Screen { bundle_id: HOME_SCREEN.into(), has_secret, ..screen::encode(name, &elements) }))
 }
 
-/// What the model is told first.
-pub fn first_message(request: &str, is_following: bool, catalog: &Catalog, plans: &Plans, facts: &[String], screen: &Screen) -> String {
-    let (shown, now) = (screen::render(screen), now().strftime("%A %Y-%m-%d %H:%M").to_string());
-    let around = prompt::Surroundings { now: &now, plans: plans.all(), facts, screen: &shown };
-    if is_following { prompt::following(request, &around) } else { prompt::opening(request, "Turkish", &catalog.names(), &catalog.links(), &around) }
+/// What the model is told first. Without a screen nobody can enter the phone, and then its apps do not matter either.
+pub fn first_message(request: &str, is_following: bool, catalog: &Catalog, plans: &Plans, facts: &[String], screen: Option<&Screen>) -> String {
+    let (shown, now) = (screen.map(screen::render), now().strftime("%A %Y-%m-%d %H:%M").to_string());
+    let view = shown.as_deref().map_or(View::Nothing, View::Screen);
+    let around = prompt::Surroundings { now: &now, plans: plans.all(), facts, view };
+    let (apps, links) = if shown.is_some() { (catalog.names(), catalog.links()) } else { (Vec::new(), Vec::new()) };
+    if is_following { prompt::following(request, &around) } else { prompt::opening(request, "Turkish", &apps, &links, &around) }
 }
 
 /// What was done while the owner was still speaking.
@@ -356,7 +359,7 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
         let goes_elsewhere = task.known.first().is_some_and(|line| matches!(action::parse(line), Ok(Action::Open { .. } | Action::Find { .. } | Action::Deed(_))));
         let now = match start {
             Start::Asked(screen) => screen,
-            Start::Blank | Start::Seen(_) if goes_elsewhere => Screen::default(),
+            Start::Blank | Start::Seen(_) if goes_elsewhere || !phone.is_in_reach() => Screen::default(),
             Start::Seen(screen) => screen,
             Start::Blank => match read(phone, task.words, &Screen::default()).await {
                 Err(AxError::Closed | AxError::Timeout(_)) => {
@@ -394,7 +397,8 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
             self.rest().await?;
             before = format!("\nThese lines were carried out already:\n{}", walk.results.join("\n"));
         }
-        let mut message = (!is_asked || has_habit).then(|| first_message(self.task.request, self.task.is_following, self.catalog, self.task.plans, &self.task.facts, &self.now) + &before);
+        let screen = self.phone.is_in_reach().then_some(&self.now);
+        let mut message = (!is_asked || has_habit).then(|| first_message(self.task.request, self.task.is_following, self.catalog, self.task.plans, &self.task.facts, screen) + &before);
         let mut picture = None;
         for thoughts in 1..=self.calls {
             if let Some(message) = message.take() {
@@ -409,7 +413,9 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
             if walk.results.is_empty() {
                 walk.results.push("Answer with action lines.".into());
             }
-            message = Some(format!("{}\n{}", walk.results.join("\n"), prompt::shown(&screen::render(&self.now))));
+            let shown = screen::render(&self.now);
+            let view = if self.phone.is_in_reach() { View::Screen(&shown) } else { View::Nothing };
+            message = Some(format!("{}\n{}", walk.results.join("\n"), view.text()));
         }
         Ok(self.report(Outcome::Failed(format!("{} kez baktım, tamamlayamadım", self.calls)), self.calls, is_out_of_date))
     }
@@ -509,6 +515,9 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
 
     /// `coming` are the lines after this one, as far as they are known.
     async fn take(&mut self, action: Action, seen: &Screen, coming: &[String]) -> Result<Next, Stop> {
+        if !self.phone.is_in_reach() && !afar::works_without_screen(&action) {
+            return refuse("nobody can enter the phone now, so this line does not work");
+        }
         let is_way_out = matches!(action, Action::Open { .. } | Action::Find { .. } | Action::Deed(_) | Action::Home | Action::Fail(_) | Action::Done(_) | Action::Answer(_));
         if !is_way_out && !self.task.limits.allow_app(&self.now.bundle_id) {
             return refuse(format!("the owner closed {} to you; go to another app", self.now.app));

@@ -8,7 +8,7 @@ use freefall::brain::{Brain, Thinker};
 use freefall::core::action::kind;
 use freefall::core::catalog::{App, Catalog};
 use freefall::core::job::{self, Part};
-use freefall::core::prompt::{self, Surroundings};
+use freefall::core::prompt::{self, Surroundings, View};
 
 struct Case {
     said: &'static str,
@@ -52,7 +52,7 @@ async fn claude() -> Brain {
 
 async fn answer(case: &Case) -> (Vec<String>, u128, u128) {
     let catalog = catalog();
-    let around = Surroundings { now: "Friday 2026-12-25 10:12", plans: &[], facts: &[], screen: HOME };
+    let around = Surroundings { now: "Friday 2026-12-25 10:12", plans: &[], facts: &[], view: View::Screen(HOME) };
     let mut claude = claude().await;
     let start = Instant::now();
     claude.ask(&prompt::opening(case.said, "Turkish", &catalog.names(), &catalog.links(), &around), None).await.expect("asked");
@@ -156,7 +156,7 @@ const AT_ONCE: [(&str, &str); 27] = [
 
 async fn lines(said: &str, before: &str) -> (Vec<String>, u128) {
     let catalog = catalog();
-    let around = Surroundings { now: "Friday 2026-12-25 10:12", plans: &[], facts: &[], screen: HOME };
+    let around = Surroundings { now: "Friday 2026-12-25 10:12", plans: &[], facts: &[], view: View::Screen(HOME) };
     let mut claude = claude().await;
     let start = Instant::now();
     claude.ask(&(prompt::opening(said, "Turkish", &catalog.names(), &catalog.links(), &around) + before), None).await.expect("asked");

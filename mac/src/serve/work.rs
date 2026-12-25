@@ -9,6 +9,7 @@ use super::known::Known;
 use super::talk::{Guess, judge};
 use super::{BROKE_OFF, ServeError, Service, now, remember, shift};
 use crate::abilities;
+use crate::afar::{Afar, Reach};
 use crate::agent::{Agent, AgentError, Errand, Event, Outcome, Proof, Report, Start, Task};
 use crate::brain::{self, BrainError};
 use crate::companion::{Companion, FromApp, ToApp};
@@ -22,6 +23,7 @@ use crate::core::screen::Screen;
 use crate::core::words::fold;
 use crate::jobs::Book;
 use crate::phone::{Phone, PhoneError, Unlocking};
+use crate::ports::Device;
 use crate::store;
 
 /// "Hayır, o değil" is about something that happened no longer ago than this.
@@ -67,7 +69,8 @@ pub(super) async fn heard(app: &mut Option<&mut Companion>) -> Option<FromApp> {
 }
 
 impl Service {
-    pub(super) async fn open_up(&mut self, phone: &mut Phone) -> Result<Result<(), &'static str>, PhoneError> {
+    pub(super) async fn open_up(&mut self, reach: &mut Reach<'_>) -> Result<Result<(), &'static str>, PhoneError> {
+        let Reach::Here(phone) = reach else { return Ok(Ok(())) };
         if !phone.is_locked().await? {
             return Ok(Ok(()));
         }
@@ -89,10 +92,10 @@ impl Service {
 
     /// If whoever thinks does not answer, somebody else is asked once: a program may have ended, and the Mac may be signed in with
     /// another account by now. What was done until then is in the book, so nothing of it is done twice.
-    pub(super) async fn work(&mut self, wish: &Wish<'_>, guess: Option<Guess>, phone: &mut Phone, catalog: &Catalog, mut app: Option<&mut Companion>) -> Result<Result<Report, AgentError>, ServeError> {
+    pub(super) async fn work(&mut self, wish: &Wish<'_>, guess: Option<Guess>, reach: &mut Reach<'_>, catalog: &Catalog, mut app: Option<&mut Companion>) -> Result<Result<Report, AgentError>, ServeError> {
         // somebody other than Claude may have been out of reach only while the owner was still speaking
         let was_guess = guess.is_some() && !self.talk.thinker.is_claude();
-        let first = self.try_to_work(wish, guess, wish.page, phone, catalog, app.as_deref_mut()).await?;
+        let first = self.try_to_work(wish, guess, wish.page, reach, catalog, app.as_deref_mut()).await?;
         let Err(AgentError::Brain(error)) = &first else { return Ok(first) };
         let is_plan = self.brains.provider() == Provider::ClaudePlan;
         let is_another = is_plan && brain::sign_in().await.is_ok_and(|sign_in| self.meet(sign_in));
@@ -103,17 +106,26 @@ impl Service {
         if !is_another {
             self.ask_anew();
         }
-        self.try_to_work(wish, None, None, phone, catalog, app).await
+        self.try_to_work(wish, None, None, reach, catalog, app).await
     }
 
-    async fn try_to_work(&mut self, wish: &Wish<'_>, guess: Option<Guess>, page: Option<&Screen>, phone: &mut Phone, catalog: &Catalog, mut app: Option<&mut Companion>) -> Result<Result<Report, AgentError>, ServeError> {
+    async fn try_to_work(&mut self, wish: &Wish<'_>, guess: Option<Guess>, page: Option<&Screen>, reach: &mut Reach<'_>, catalog: &Catalog, app: Option<&mut Companion>) -> Result<Result<Report, AgentError>, ServeError> {
         // another program that reads the screen ends our reading of it
-        if !phone.eyes().is_open() {
-            *phone = Phone::connect(&mut self.way).await?;
+        if let Reach::Here(phone) = reach
+            && !phone.eyes().is_open()
+        {
+            **phone = Phone::connect(&mut self.way).await?;
         }
-        if let Err(why) = self.open_up(phone).await? {
+        if let Err(why) = self.open_up(reach).await? {
             return Ok(Ok(Report { outcome: Outcome::Failed(why.to_owned()), way: Vec::new(), page: String::new(), thoughts: 0, is_out_of_date: false, has_gap: false }));
         }
+        match reach {
+            Reach::Here(phone) => self.have_it_done(wish, guess, page, *phone, catalog, app).await,
+            Reach::Afar => self.have_it_done(wish, guess, page, &mut Afar, catalog, app).await,
+        }
+    }
+
+    async fn have_it_done<D: Device>(&mut self, wish: &Wish<'_>, guess: Option<Guess>, page: Option<&Screen>, phone: &mut D, catalog: &Catalog, mut app: Option<&mut Companion>) -> Result<Result<Report, AgentError>, ServeError> {
         if wish.is_new_talk && self.talk.last_used.is_some() {
             self.talk.start_over();
         }
@@ -254,7 +266,7 @@ impl Service {
                 self.habits.use_one(&pattern, !report.is_out_of_date, now())?;
                 self.last_habit = Some((pattern, Instant::now()));
             }
-            if wish.share.is_none() {
+            if wish.share.is_none() && phone.is_in_reach() {
                 self.teach(wish.request, report);
             }
             if report.thoughts == 0 && !is_ahead {

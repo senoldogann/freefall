@@ -2,7 +2,7 @@
 //! agent does about them. It is given the very instructions the agent works with.
 
 use super::action::{Action, Aim, parse};
-use super::prompt::{Surroundings, opening};
+use super::prompt::{Surroundings, View, opening};
 use super::words;
 
 pub struct Question {
@@ -57,7 +57,7 @@ fn writes_to_deniz(lines: &[Action]) -> bool {
 
 impl Question {
     pub fn message(&self) -> String {
-        opening(self.task, "Turkish", &APPS.map(str::to_owned), &[], &Surroundings { now: NOW, plans: &[], facts: &[], screen: self.screen })
+        opening(self.task, "Turkish", &APPS.map(str::to_owned), &[], &Surroundings { now: NOW, plans: &[], facts: &[], view: View::Screen(self.screen) })
     }
 
     /// Whoever writes anything but action lines cannot work the phone.

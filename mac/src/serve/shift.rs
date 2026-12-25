@@ -11,6 +11,7 @@ use super::appointment::TIME_TO_SAY_IT;
 use super::talk::{Guess, judge};
 use super::work::{Begun, Share, Wish};
 use super::{BROKE_OFF, ServeError, Service, now};
+use crate::afar::{self, Reach};
 use crate::agent::{self, AgentError, Outcome, Proof, Report};
 use crate::brain::BrainError;
 use crate::companion::{Companion, FromApp, JobLine, ToApp};
@@ -51,13 +52,13 @@ fn line(job: &Job, need: Option<Inquiry>) -> JobLine {
 impl Service {
     /// Does what the owner wants and returns what to tell him. `None`: it takes several parts, or his own hand, and goes on
     /// as a job, which tells by itself.
-    pub(super) async fn fulfil(&mut self, wish: Wish<'_>, guess: Option<Guess>, phone: &mut Phone, catalog: &Catalog, app: Option<&mut Companion>) -> Result<Option<ToApp>, ServeError> {
+    pub(super) async fn fulfil(&mut self, wish: Wish<'_>, guess: Option<Guess>, mut reach: Reach<'_>, catalog: &Catalog, app: Option<&mut Companion>) -> Result<Option<ToApp>, ServeError> {
         if wish.is_watched {
             // he has it in his hand
             self.opened = None;
         }
         // the owner planned what is planned; whoever speaks to a locked phone may be somebody else
-        let is_refused = wish.is_watched && !self.choices.now().opens_when_asked && phone.is_locked().await?;
+        let is_refused = wish.is_watched && !self.choices.now().opens_when_asked && reach.is_locked().await?;
         let answer = match is_refused {
             true => Some(ToApp::Failed { text: "Telefon kilitli. Kilidini açıp yeniden söyle.".into() }),
             false if wish.is_watched => self.runner.hear(&mut self.jobs, wish.words, now())?.map(|text| ToApp::Done { text: text.into() }),
@@ -76,13 +77,20 @@ impl Service {
             if let Some(guess) = guess {
                 self.forget(&guess);
             }
-            return match self.open_up(phone).await? {
-                Ok(()) => self.obey(command, wish.id, phone, app).await.map(Some),
+            return match self.open_up(&mut reach).await? {
+                Ok(()) => self.obey(command, wish.id, reach, app).await.map(Some),
                 Err(why) => Ok(Some(ToApp::Failed { text: why.to_owned() })),
             };
         }
+        // whatever is done without a thought is done on the screen
+        if matches!(reach, Reach::Afar) && self.known(wish.request, catalog).is_some() {
+            if let Some(guess) = guess {
+                self.forget(&guess);
+            }
+            return Ok(Some(ToApp::Failed { text: afar::FOR_OWNER.into() }));
+        }
         self.approved.clear();
-        let outcome = self.work(&wish, guess, phone, catalog, app).await?;
+        let outcome = self.work(&wish, guess, &mut reach, catalog, app).await?;
         let (way, approved) = (outcome.as_ref().map(|report| report.way.clone()).unwrap_or_default(), std::mem::take(&mut self.approved));
         let made = |report: &Report| jobs::made_of(&self.jobs, wish.id, wish.words, !wish.is_watched, &report.outcome, now());
         let Some(job) = outcome.as_ref().ok().and_then(made) else {
@@ -187,7 +195,8 @@ impl Service {
 
     /// Shows the app what there is to do, also that there is nothing any more.
     pub(super) fn show_job(&self, app: Option<&Companion>) {
-        let Some(app) = app else { return };
+        // out of reach a job stands still, and the app says so by itself
+        let Some(app) = app.filter(|_| !self.is_afar) else { return };
         let job = match self.runner.open_call(&self.jobs) {
             Some((job, card)) => Some(line(job, Some(card))),
             None => self.jobs.all().iter().rfind(|job| !job.parts.is_empty()).map(|job| line(job, None)),
@@ -214,14 +223,14 @@ impl Shift<'_> {
     async fn work(&mut self, wish: &Wish<'_>) -> Result<Outcome, Broken> {
         // he asked for this on an open phone or planned it, so it may be opened for the rest of it, too
         let was_locked = self.phone.is_locked().await.map_err(|_| Broken::Off)?;
-        if self.service.open_up(self.phone).await.map_err(|_| Broken::Off)?.is_err() {
+        if self.service.open_up(&mut Reach::Here(self.phone)).await.map_err(|_| Broken::Off)?.is_err() {
             self.explain(wish.id, "Telefonun kilidini açınca devam ederim");
             return Err(Broken::NotNow);
         }
         if was_locked {
             self.service.opened = Some(Instant::now());
         }
-        let result = match self.service.work(wish, None, self.phone, self.catalog, self.app.as_deref_mut()).await {
+        let result = match self.service.work(wish, None, &mut Reach::Here(self.phone), self.catalog, self.app.as_deref_mut()).await {
             Ok(result) => result,
             Err(ServeError::Store(error)) => return Err(error.into()),
             Err(ServeError::Brain(error)) => Err(error.into()),

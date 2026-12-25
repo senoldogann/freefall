@@ -17,6 +17,8 @@ pub trait Device {
     /// A text on its way into a field. It has to end in `paste` or `take_back`.
     type Typing;
 
+    /// Whether anything can be seen or pressed. If not, only our own app hears what is to be done (`crate::afar`).
+    fn is_in_reach(&self) -> bool;
     fn eyes(&self) -> &Self::Eyes;
     fn reopen_eyes(&mut self) -> impl Future<Output = Result<(), PhoneError>>;
     fn conceal(&self, elements: Vec<Element>, may_show_codes: bool) -> (Vec<Element>, bool);
@@ -38,6 +40,10 @@ pub trait Device {
 impl Device for Phone {
     type Eyes = Session;
     type Typing = Typing;
+
+    fn is_in_reach(&self) -> bool {
+        true
+    }
 
     fn eyes(&self) -> &Session {
         self.eyes()
