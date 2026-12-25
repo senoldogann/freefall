@@ -47,6 +47,8 @@ const GLANCE: Duration = Duration::from_millis(250);
 /// Shorter than the pause after which the app takes a sentence for finished.
 const SHORT_PAUSE: Duration = Duration::from_millis(300);
 const BETWEEN_SEARCHES: Duration = Duration::from_secs(2);
+/// A phone that goes sooner than this may only have let the Mac in, and its services failed.
+const ATTENDED: Duration = Duration::from_secs(60);
 /// After this long a new request starts a new conversation.
 const MEMORY: Duration = Duration::from_secs(180);
 /// "Hayır, o değil" is about something that happened no longer ago than this.
@@ -109,15 +111,19 @@ pub async fn serve(udid: &str) -> Result<(), ServeError> {
     let mut was_missing = false;
     let mut brought_back: Option<Instant> = None;
     loop {
+        let started = Instant::now();
+        let mut was_attended = false;
         match Phone::connect(&mut service.way).await {
             Ok(phone) => {
                 was_missing = false;
                 info!(way = ?phone.way(), "phone connected");
+                let connected = Instant::now();
                 match service.attend(phone).await {
                     Err(ServeError::Phone(error)) => info!(%error, "phone lost"),
                     Err(error) => return Err(error),
                     Ok(()) => info!("phone gone or asleep"),
                 }
+                was_attended = connected.elapsed() >= ATTENDED;
             }
             // after an update of iOS, or on a phone Xcode has not seen yet
             Err(PhoneError::Missing(what)) if brought_back.is_none_or(|last| last.elapsed() > BETWEEN_REPAIRS) => {
@@ -130,7 +136,17 @@ pub async fn serve(udid: &str) -> Result<(), ServeError> {
             }
             Err(_) => {}
         }
-        tokio::time::sleep(BETWEEN_SEARCHES).await;
+        tokio::time::sleep(rest(was_attended, service.way.is_hopeful(), started.elapsed())).await;
+    }
+}
+
+/// How long the phone is left in peace before the next search. Whoever was here until now is looked for at once. While the
+/// phone may be back at any moment, the time counts from the start of the last search, which mostly takes longer.
+fn rest(was_attended: bool, is_hopeful: bool, searched: Duration) -> Duration {
+    match (was_attended, is_hopeful) {
+        (true, _) => Duration::ZERO,
+        (false, true) => BETWEEN_SEARCHES.saturating_sub(searched),
+        (false, false) => BETWEEN_SEARCHES,
     }
 }
 
@@ -891,5 +907,21 @@ async fn heard(app: &mut Option<&mut Companion>) -> Option<FromApp> {
             None => std::future::pending().await,
         },
         None => std::future::pending().await,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_a_phone_that_was_here_until_now_is_looked_for_without_a_rest() {
+        let searched = Duration::from_millis(1500);
+        assert_eq!(rest(true, false, searched), Duration::ZERO);
+        // somebody who may be back at any moment is looked for every two seconds, or as fast as the searches go
+        assert_eq!(rest(false, true, searched), BETWEEN_SEARCHES - searched);
+        assert_eq!(rest(false, true, Duration::from_secs(3)), Duration::ZERO);
+        // away for long, or reached and its services failed
+        assert_eq!(rest(false, false, searched), BETWEEN_SEARCHES);
     }
 }
