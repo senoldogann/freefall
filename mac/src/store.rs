@@ -67,7 +67,7 @@ impl<T: Serialize + DeserializeOwned + Default> Shelf<T> {
     }
 
     /// The same for what may still be in a plain file.
-    fn sealed_or_plain(folder: &Path, name: &str, seal: &Seal) -> Result<Self, StoreError> {
+    fn unseal(folder: &Path, name: &str, seal: &Seal) -> Result<Self, StoreError> {
         let (plain, sealed) = places(folder, name);
         if read(&sealed)?.is_none() && read(&plain)?.is_some() {
             return Self::open(plain, None);
@@ -180,7 +180,7 @@ pub struct Plans(Shelf<Vec<Plan>>);
 
 impl Plans {
     pub fn load(seal: &Seal) -> Result<Self, StoreError> {
-        Shelf::sealed_or_plain(&folder(), "plans", seal).map(Self)
+        Shelf::unseal(&folder(), "plans", seal).map(Self)
     }
 
     pub fn all(&self) -> &[Plan] {
@@ -213,7 +213,7 @@ impl Habits {
     }
 
     pub(crate) fn at(folder: &Path, seal: &Seal) -> Result<Self, StoreError> {
-        Shelf::sealed_or_plain(folder, "habits", seal).map(Self)
+        Shelf::unseal(folder, "habits", seal).map(Self)
     }
 
     pub fn all(&self) -> &[Habit] {
