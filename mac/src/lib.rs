@@ -3,6 +3,7 @@
 pub mod agent;
 pub mod ax;
 pub mod brain;
+pub mod chat;
 pub mod clipboard;
 pub mod companion;
 pub mod consent;
