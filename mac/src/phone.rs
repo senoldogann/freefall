@@ -1,6 +1,6 @@
 //! The iPhone, through the developer services iOS itself offers to a paired Mac.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::sync::{Mutex, PoisonError};
 use std::future::Future;
 use std::time::{Duration, Instant};
@@ -22,7 +22,7 @@ use crate::ax::session::{SERVICE, Session, Waiting};
 use crate::ax::{self, Act, AxError, Element, ObjectRef};
 use crate::clipboard::{self, Clipboard, Contents};
 use crate::core::catalog::App;
-use crate::core::conceal;
+use crate::core::conceal::{self, Secrets};
 use crate::front::{self, Front};
 use crate::remote::Control;
 use crate::way::{Kind, Pulse, Route, Way, WayError};
@@ -239,7 +239,7 @@ pub struct Phone {
     /// Whether it is locked, until it says that this changed.
     lock: Option<bool>,
     /// Fields that held a password or code once.
-    secrets: Mutex<HashSet<ObjectRef>>,
+    secrets: Mutex<Secrets>,
 }
 
 impl Phone {
