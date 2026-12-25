@@ -140,7 +140,7 @@ const PHONES: [&str; 6] = ["telefon", "phone", "kisiler", "contacts", "facetime"
 
 const SETTINGS: &str = "com.apple.Preferences";
 const STORES: [&str; 2] = ["com.apple.AppStore", "com.apple.TestFlight"];
-const OWN: &str = "dev.freefall.app";
+pub const OWN: &str = "dev.freefall.app";
 /// Where the owner's passwords are. Nothing of it is read, and only he presses there.
 pub const VAULT: &str = "com.apple.Passwords";
 

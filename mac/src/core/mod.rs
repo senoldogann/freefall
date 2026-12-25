@@ -4,6 +4,7 @@ pub mod account;
 pub mod action;
 pub mod catalog;
 pub mod conceal;
+pub mod front;
 pub mod guard;
 pub mod habit;
 pub mod links;

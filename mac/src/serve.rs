@@ -8,6 +8,7 @@ use tokio::sync::{mpsc, oneshot, watch};
 use tracing::{info, warn};
 
 use crate::agent::{self, Agent, AgentError, Errand, Event, Outcome, Report, Task};
+use crate::aside::Behind;
 use crate::brain::{self, Brain, BrainError};
 use crate::companion::{self, Companion, FromApp, Missing, PlanLine, ToApp};
 use crate::consent::{self, Consent};
@@ -225,9 +226,10 @@ impl Service {
     /// Returns when the phone has gone.
     async fn attend(&mut self, mut phone: Phone) -> Result<(), ServeError> {
         let catalog = Catalog::new(phone.apps().await?);
-        let mut news = phone.tell_about(&[companion::AWAKE, phone::LOCK_CHANGED]).await?;
+        let mut news = phone.tell_about(&[companion::AWAKE, phone::LOCK_CHANGED, phone::FRONT_CHANGED]).await?;
         let mut app = self.find_app(&mut phone).await?;
         phone.is_locked().await?;
+        let mut behind = Behind::unknown();
         let mut opened_early = None;
         let mut hearing: Option<(String, Instant)> = None;
         let mut last_word: Option<Instant> = None;
@@ -284,6 +286,10 @@ impl Service {
                             // asked now, so that nobody has to wait for it later
                             info!(is_locked = phone.is_locked().await?, "lock changed");
                         }
+                        Some(phone::FRONT_CHANGED) => {
+                            behind.forget();
+                            ticks.reset_immediately();
+                        }
                         Some(_) => app = self.find_app(&mut phone).await?,
                     }
                     continue;
@@ -312,6 +318,7 @@ impl Service {
                 }
                 Some(Some(FromApp::Hello { .. } | FromApp::Proof { .. } | FromApp::Consent { .. } | FromApp::Did { .. } | FromApp::Stop | FromApp::Ping)) => {}
                 Some(Some(FromApp::Note { text })) => info!(text, "app note"),
+                Some(Some(FromApp::StepAside)) => behind.bring_back(&mut phone).await,
                 Some(Some(FromApp::Settings { settings })) => {
                     info!(mode = ?settings.mode, "settings");
                     self.choices.change(settings)?;
@@ -377,6 +384,7 @@ impl Service {
                     if app.is_none() && !phone.eyes().is_open() {
                         phone.reopen_eyes().await?;
                     }
+                    behind.look(&mut phone).await;
                     while let Some(plan) = schedule::due(self.plans.all(), now()) {
                         self.plans.begin(plan.id, now())?;
                         self.keep_appointment(&plan, &mut phone, &catalog, &mut app).await?;

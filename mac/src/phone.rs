@@ -1,6 +1,7 @@
 //! The iPhone, through the developer services iOS itself offers to a paired Mac.
 
 use std::collections::{HashMap, HashSet};
+use std::path::PathBuf;
 use std::sync::{Mutex, PoisonError};
 use std::future::Future;
 use std::time::Duration;
@@ -22,6 +23,7 @@ use crate::ax::{self, Act, AxError, Element, ObjectRef};
 use crate::clipboard::{self, Clipboard, Contents};
 use crate::core::catalog::App;
 use crate::core::conceal;
+use crate::core::front::{self, HOME};
 use crate::remote::Control;
 use crate::way::{Kind, Pulse, Route, Way, WayError};
 
@@ -182,6 +184,8 @@ impl Keyboard {
 
 /// The notification for every locking and unlocking.
 pub const LOCK_CHANGED: &str = "com.apple.springboard.lockstate";
+/// The notification for every change of the app in front, once that app has arrived, also after unlocking.
+pub const FRONT_CHANGED: &str = "com.apple.mobile.SubstantialTransition";
 
 /// What the phone tells without being asked, by the names iOS and apps give it.
 pub struct News {
@@ -232,6 +236,10 @@ pub struct Phone {
     lock: Option<bool>,
     /// Fields that held a password or code once.
     secrets: Mutex<HashSet<ObjectRef>>,
+    /// Where each app lies on the phone.
+    folders: HashMap<PathBuf, String>,
+    /// The app of each program that ran when somebody last had to look it up.
+    running: HashMap<i64, String>,
 }
 
 impl Phone {
@@ -241,7 +249,7 @@ impl Phone {
         let fingers = UniversalHidServiceClient::connect_rsd(&mut tunnel, &mut services).await.map_err(from("touch service"))?;
         let apps = open_service(&mut tunnel, &services, "com.apple.coredevice.appservice").await?;
         let tools = Some(tokio::spawn(open_tools(tunnel.clone(), services.clone())));
-        Ok(Self { kind, pulse, _control: control, tunnel, services, eyes, fingers, apps, tools, keyboard: None, lock: None, secrets: Mutex::default() })
+        Ok(Self { kind, pulse, _control: control, tunnel, services, eyes, fingers, apps, tools, keyboard: None, lock: None, secrets: Mutex::default(), folders: HashMap::new(), running: HashMap::new() })
     }
 
     pub fn way(&self) -> Kind {
@@ -288,6 +296,18 @@ impl Phone {
     /// What the screen shows, and hands that need no finger.
     pub fn eyes(&self) -> &Session {
         &self.eyes
+    }
+
+    /// The app in front, one of those that `apps` has found.
+    pub async fn front(&mut self) -> Result<String, PhoneError> {
+        let process = ax::front_app(&self.eyes).await?.pid;
+        if !self.running.contains_key(&process) {
+            let mut service = AppServiceClient::connect_rsd(&mut self.tunnel, &mut self.services).await.map_err(from("app service"))?;
+            let programs = service.list_processes().await.map_err(from("app service"))?;
+            let app = |path: &str| front::app_of(path, &self.folders);
+            self.running = programs.into_iter().filter_map(|program| Some((program.pid.into(), app(&program.executable_url?.relative)))).collect();
+        }
+        Ok(self.running.get(&process).cloned().unwrap_or_else(|| HOME.to_owned()))
     }
 
     pub async fn touch(&mut self, spot: Spot, hold: Duration) -> Result<(), PhoneError> {
@@ -464,6 +484,7 @@ impl Phone {
     pub async fn apps(&mut self) -> Result<Vec<App>, PhoneError> {
         let mut service = AppServiceClient::connect_rsd(&mut self.tunnel, &mut self.services).await.map_err(from("app service"))?;
         let apps = service.list_apps(false, true, false, false, true).await.map_err(from("app service"))?;
+        self.folders = apps.iter().map(|app| (front::place(&app.path), app.bundle_identifier.clone())).collect();
         let mut schemes = self.schemes().await.map_err(from("list of links"))?;
         let app = |bundle_id: String, name| App { schemes: schemes.remove(&bundle_id).unwrap_or_default(), bundle_id, name };
         Ok(apps.into_iter().filter(|app| !app.is_hidden).map({
