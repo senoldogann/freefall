@@ -38,8 +38,9 @@ what has been proved. It is loaded into every session through `CLAUDE.md`.
       the regression set, F2, F5, F6, F7, V2 and B5 again, and the build written next to them. If Xcode's developer image is
       gone afterwards, the service has Xcode bring it back by itself. Proof: all of it on the new build.
 
-- [~] F9 A new version reaches phone and Mac while the phone is away: `tools/deliver.sh`, over Tailscale, as soon as the phone is on some
-      Wi-Fi (#31). Proof: done once, and Freefall answers afterwards. Open: the first time.
+- [x] F9 A new version reaches phone and Mac while the phone is away: `tools/deliver.sh`, over Tailscale, as soon as the phone is on some
+      Wi-Fi (#31). Proof 2026-12-25: seven times that evening into a Wi-Fi in another house, the app answered afterwards; both parts in 53 s
+      since the app is 47 instead of 62 MB (#48). If the phone leaves the Wi-Fi meanwhile, the Mac gets in again only at the next one.
 
 ## 2 Speed
 
@@ -98,11 +99,13 @@ what has been proved. It is loaded into every session through `CLAUDE.md`.
       mobile data 4 MB an hour with nobody touching the phone, and up to 2.5 MB a minute while apps change, because every change
       asks for the list of all that runs (80 KB). Built 2026-12-25: a phone that was locked for a minute is let go and rings when it is
       opened, and the way to it is kept until it has gone by itself (#34); iOS closes none for being idle
-      (research_notes/2026-12-25-tunnel-life.md). Open: the proof on the phone.
+      (research_notes/2026-12-25-tunnel-life.md). On the phone 2026-12-25: let go after 60 s of a locked screen, 9 KB a minute while it
+      rests instead of about 70, back 0.8 s after the ring. Open: the mean power, and a request after an hour of rest.
 - [~] S19 Away from home it is as fast as the network allows. In the owner's own use on 2026-12-25 one request over mobile data took 88 s:
       36 s for 25 thoughts, 52 s for reading pages, each in five to nine round trips. A page is read again in three now, and a change of
-      the app costs less than 1 KB instead of 80 (#30); the log tells the time of every step (#35). Proof: the same requests outside,
-      before and after. Open: the version with it on the phone.
+      the app costs less than 1 KB instead of 80 (#30); the log tells the time of every step (#35). The phone sends large pieces and gets
+      half as many packets (#44): large answers 15 % faster over a Wi-Fi in another house. Since #49 the page is read while he speaks.
+      Proof: the same requests outside, before and after. Open: over mobile data, and #49.
 - [~] S20 What is longer than a screen is read with one line instead of a thought for every screen. On the Mac 2026-12-25, the real Claude
       on a simulated phone: a chat of 60 messages 4 instead of 7 thoughts, a long web page 2 instead of 4 to 7 (#38). Open: on the phone.
 
@@ -135,6 +138,10 @@ what has been proved. It is loaded into every session through `CLAUDE.md`.
       52 signs, solid or in lines, whichever the look names. Open: whether the island on the phone draws them.
 - [~] L4 Font family and size can be chosen. Needs L1. Proof: Turkish letters complete in every family, all sizes readable.
       Built 2026-12-25: four families of iOS and seven bundled ones, letters complete by test. Open: all of it on the phone.
+- [~] L8 Twenty-five more looks after concepts that the owner has approved, each with its own arrangement, island and icon. The first round
+      was turned down, because all of them came from one template; it lies on `cursor/looks-2027-collection-2fb0`, and nothing of it goes to
+      `main` without the owner's word (#40 did by mistake, #48 took it out again). Proof: pictures next to the concepts, shown in the
+      conversation, and his yes.
 - [ ] L5 A Dynamic Island that looks expensive, following the theme. Needs L1. Proof: pictures of every state on the phone.
       That iOS lets it change while the app works behind others was read in the phone's own log on 2026-12-25: 19 of 19 changes
       allowed, for spoken and typed requests.
@@ -247,16 +254,24 @@ Every ability is one file in `mac/src/abilities`, so one is added or taken out w
       brightness, music, dark appearance, Control Center, notifications, copying, removing an app, starting the phone anew. 65
       sentences need no thought, and Claude chose the right one for 14 of 14 others in 0.65 to 1.1 s (tests/planner.rs). iOS 27.2's
       own code closes a card for whoever scrolls it down (SpringBoard.axbundle), and others opened the app switcher with one key
-      (github.com/ipbtools/ipb). Proof, on the phone: each of them once; all apps closed within 4 s. Open: none tried yet.
+      (github.com/ipbtools/ipb). Proof, on the phone: each of them once; all apps closed within 4 s. On the phone 2026-12-25: a named app
+      closed in 2.5 s, locked in 0.96, the torch 1.8 to 2.1, brightness and volume to the exact value (0.7 s and 23 ms), home 0.06 to 0.15,
+      Control Center and the notifications opened and read (#41, #42, #45). Open: all apps at once, screenshot, music, starting anew.
 - [~] A2 The home screen is sorted into folders by category, and can be as it was. On the Mac 2026-12-25: Claude put 57 apps into 8
       folders in one line, none forgotten, 2.9 s. Proof, on the phone, with the owner's word: sorted, looked at, undone. Open: gaps
       between icons and hidden pages are not told by iOS, so they do not come back.
 - [~] A3 Every page of the settings by its name, the usual switches and the notifications of any app, without a thought from the first
       time (#36). On the Mac 2026-12-25: 103 sentences known, 62 that only sound like it left to Claude, and Claude itself chose them in
       free sentences. The links are iOS 27.2's own. Proof, on the phone: every page opened and its title compared, every switch turned and
-      turned back, within 1.5 s.
-- [~] A4 The size of the letters, no colours, less motion, less transparency, more contrast, at once in every app (#37). Proof, on the
-      phone: each once, and back.
+      turned back, within 1.5 s. On the phone 2026-12-25: 95 pages opened and compared, those that led elsewhere mended or taken out, 0.18
+      to 0.26 s each; low power 1.4 s, automatic brightness 2.0 s. Open: the other switches, "Hücresel Veri", notifications of an app.
+- [x] A4 The size of the letters, no colours, less motion, less transparency, more contrast, at once in every app (#37). Proof
+      2026-12-25, on the phone: each once, and back; larger letters 0.58 s, smaller ones 0.29, dark appearance 0.23.
+- [~] A5 Sums, units, money and how many days are left are answered by the phone itself, in half a millisecond and without a Mac. On the
+      Mac 2026-12-25: 75 sentences right, 21 that only sound like one left alone (#49). Proof: ten of them on the phone, spoken.
+- [~] A6 Hands by voice: "geri dön", "aşağı kaydır", "en başa dön", and whatever stands on the page and is called by its name, pressed
+      without a thought and under the same rules as any other step (#49). Proof, on the phone: ten times in three apps, within 0.5 s of the
+      last word.
 
 ## Regression set
 

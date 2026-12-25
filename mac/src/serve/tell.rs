@@ -36,6 +36,7 @@ impl Service {
                 phone.open(APP, Some(&companion::pairing_link(&self.key))).await?;
             }
             Err(Missing::Stranger) => warn!("something on the phone answers in the app's place"),
+            Err(Missing::HungUp) => info!("the app hung up while they greeted each other"),
         }
         Ok(None)
     }

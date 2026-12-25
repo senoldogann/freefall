@@ -132,6 +132,8 @@ pub enum Missing {
     Unpaired,
     /// Whoever answered does not know the key.
     Stranger,
+    /// It hung up in the middle of the greeting: it was closed just then, or it does not believe this Mac.
+    HungUp,
 }
 
 /// A message as it goes to the app, with the task it is about.
@@ -170,8 +172,7 @@ impl Companion {
                 Ok(())
             }
             Some(_) => Err(Missing::Stranger),
-            // an app that got a wrong proof hangs up
-            None => Err(Missing::Stranger),
+            None => Err(Missing::HungUp),
         }
     }
 
