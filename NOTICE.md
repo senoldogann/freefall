@@ -10,7 +10,8 @@ Freefall is its owner's own program. These parts come from others.
   follows Kyutai's [pocket-tts](https://github.com/kyutai-labs/pocket-tts), MIT. The rules in `voice/src/text.rs` come from
   [pocket-tts-turkish](https://github.com/witetech/pocket-tts-turkish), Apache-2.0.
 - **The way to the phone**: [idevice](https://github.com/jkcoxson/idevice) and [jktcp](https://github.com/jkcoxson/jktcp) by
-  Jackson Coxson, MIT. jktcp lies in `mac/vendor/jktcp`, changed so that a port that keeps silent holds up nobody else.
+  Jackson Coxson, MIT. jktcp lies in `mac/vendor/jktcp`, changed so that a port that keeps silent holds up nobody
+  else, the phone may send large pieces, and a busy line sends nothing twice.
 - **The signs**: [Phosphor Icons](https://github.com/phosphor-icons/core), MIT, and [Lucide](https://github.com/lucide-icons/lucide),
   ISC, redrawn in nine weights by `tools/looks/glyphs.py`. Their licences are in `ios/Looks/Sources/Looks/NOTICE.md`.
 - **The letters**: Google Sans Flex, Unbounded, Big Shoulders, Oxanium, Fraunces, Doto and Bricolage Grotesque from

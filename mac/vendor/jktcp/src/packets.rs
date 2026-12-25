@@ -677,6 +677,14 @@ pub fn window_scale_option(shift: u8) -> [u8; 3] {
     [3, 3, shift.min(14)]
 }
 
+/// Tells the peer how much data one of its segments may carry. Without it a
+/// peer has to assume that only small ones arrive (RFC 9293, 3.7.1).
+pub fn mss_option(mss: u16) -> [u8; 4] {
+    // kind=2, length=4, size
+    let [high, low] = mss.to_be_bytes();
+    [2, 4, high, low]
+}
+
 /// Scan a TCP options blob for the Window Scale option. Returns the shift
 /// count if present and well-formed; otherwise None.
 pub fn parse_window_scale(options: &[u8]) -> Option<u8> {
