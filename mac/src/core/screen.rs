@@ -61,12 +61,31 @@ impl Role {
 pub struct Item {
     pub object: ObjectRef,
     pub role: Role,
+    /// Enough of its name and of its value to tell what it is.
     pub label: String,
     pub value: String,
+    /// Both in full, where they are longer than that.
+    pub whole: Option<(String, String)>,
     pub is_selected: bool,
     pub is_enabled: bool,
     pub is_focused: bool,
     pub frame: Rect,
+}
+
+impl Item {
+    /// Its name and its value in full, for whoever looks for words in them.
+    pub fn text(&self) -> String {
+        let (label, value) = self.whole.as_ref().map_or((&self.label, &self.value), |(label, value)| (label, value));
+        format!("{label} {value}")
+    }
+
+    pub fn full_value(&self) -> &str {
+        self.whole.as_ref().map_or(&self.value, |(_, value)| value)
+    }
+
+    pub fn full_label(&self) -> &str {
+        self.whole.as_ref().map_or(&self.label, |(label, _)| label)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -140,6 +159,12 @@ fn role(element: &Element) -> Option<Role> {
 
 const LONGEST_LABEL: usize = 90;
 const LONGEST_VALUE: usize = 80;
+/// A note or a message is kept to here, to be answered with or to be found again word by word.
+const LONGEST_TEXT: usize = 4000;
+/// So much of a long text the model sees. What is cut off ends with "…".
+const SHOWN: usize = 600;
+/// On a page with more than this of long texts it sees only their beginnings, or it would read for seconds.
+const MOST_SHOWN: usize = 6000;
 
 /// Turns the elements of the app in front, its root first, into the list. `app` is its name.
 pub fn encode(app: &str, elements: &[Element]) -> Screen {
@@ -185,6 +210,7 @@ fn item(element: &Element, role: Role) -> Item {
     Item {
         object: element.object,
         role,
+        whole: whole(label, if value == label { "" } else { value }),
         label: one_line(label, LONGEST_LABEL),
         value: if value == label { String::new() } else { one_line(value, LONGEST_VALUE) },
         is_selected: element.has(traits::SELECTED),
@@ -207,6 +233,11 @@ fn is_return_key(element: &Element) -> bool {
     matches!(element.identifier.to_lowercase().as_str(), "return" | "go" | "search" | "send" | "done" | "next" | "join" | "continue" | "route")
 }
 
+fn whole(label: &str, value: &str) -> Option<(String, String)> {
+    let (label, value) = (one_line(label, LONGEST_TEXT), one_line(value, LONGEST_TEXT));
+    (label.chars().count() > LONGEST_LABEL || value.chars().count() > LONGEST_VALUE).then_some((label, value))
+}
+
 fn one_line(text: &str, limit: usize) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(limit).collect()
 }
@@ -223,11 +254,17 @@ pub fn render(screen: &Screen) -> String {
     if screen.items.is_empty() {
         text += ", nothing readable";
     }
+    let long: usize = screen.items.iter().filter_map(|item| item.whole.as_ref()).map(|(label, value)| label.len().min(SHOWN) + value.len().min(SHOWN)).sum();
     for (index, item) in screen.items.iter().enumerate() {
+        let (label, value) = match &item.whole {
+            Some((label, value)) if long <= MOST_SHOWN => (shown(label, SHOWN), shown(value, SHOWN)),
+            Some((label, value)) => (shown(label, LONGEST_LABEL), shown(value, LONGEST_VALUE)),
+            None => (item.label.clone(), item.value.clone()),
+        };
         text += &format!("\n{} {}", index + 1, item.role.name());
-        text += &if item.label.is_empty() { format!(" without a name ({})", place(item, screen)) } else { format!(" \"{}\"", item.label) };
-        if !item.value.is_empty() {
-            text += &format!(" = {}", item.value);
+        text += &if label.is_empty() { format!(" without a name ({})", place(item, screen)) } else { format!(" \"{label}\"") };
+        if !value.is_empty() {
+            text += &format!(" = {value}");
         }
         if item.is_selected {
             text += ", selected";
@@ -237,6 +274,10 @@ pub fn render(screen: &Screen) -> String {
         }
     }
     text
+}
+
+fn shown(text: &str, limit: usize) -> String {
+    if text.chars().count() <= limit { text.to_owned() } else { format!("{}…", text.chars().take(limit).collect::<String>().trim_end()) }
 }
 
 fn place(item: &Item, screen: &Screen) -> String {
@@ -373,9 +414,7 @@ pub fn has_reached(now: &str, wanted: &str) -> bool {
 
 /// Whether two readings show the same content, wherever it moved.
 pub fn reads_the_same(a: &Screen, b: &Screen) -> bool {
-    let content = |screen: &Screen| -> Vec<(Role, String, String, bool)> {
-        screen.items.iter().map(|item| (item.role, item.label.clone(), item.value.clone(), item.is_selected)).collect()
-    };
+    let content = |screen: &Screen| -> Vec<(Role, String, bool)> { screen.items.iter().map(|item| (item.role, item.text(), item.is_selected)).collect() };
     a.app == b.app && a.return_key.is_some() == b.return_key.is_some() && content(a) == content(b)
 }
 
@@ -422,6 +461,20 @@ pub(crate) mod tests {
         root.frame = Rect { x: 0.0, y: 0.0, width: 440.0, height: 956.0 };
         let rows = rows.iter().enumerate().map(|(i, (kind, bits, label, value))| element(*kind, *bits, label, value, 100.0 + 60.0 * i as f64));
         encode("Ayarlar", &std::iter::once(root).chain(rows).collect::<Vec<_>>())
+    }
+
+    #[test]
+    fn a_long_note_is_shown_and_found_again_in_full() {
+        let note = format!("deneme {}en yüksek 1", "kar ve yağmur ".repeat(20));
+        let one = page(&[(52, 0, "Not", &note)]);
+        assert_eq!(one.items[0].value.chars().count(), 80);
+        assert!(render(&one).ends_with(&note), "{}", render(&one));
+        assert!(one.items[0].text().ends_with("en yüksek 1") && one.items[0].full_value() == note);
+        // of many long ones only the beginnings, and one can see that they go on
+        let longer = note.repeat(2);
+        let many = page(&[(48, 0, longer.as_str(), ""); 14]);
+        let lines = render(&many);
+        assert!(lines.lines().skip(1).all(|line| line.ends_with("…\"") && line.chars().count() < 110) && lines.lines().count() == 15, "{lines}");
     }
 
     #[test]

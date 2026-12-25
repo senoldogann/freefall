@@ -8,7 +8,7 @@ use crate::core::action::Action;
 use crate::core::guard::Risk;
 use crate::core::job::{Gate, Need};
 use crate::core::ledger::State;
-use crate::core::screen::{self, Found, Screen};
+use crate::core::screen::{self, Found, Item, Screen};
 use crate::core::words::fold;
 use crate::ports::{Device, Mind};
 
@@ -119,7 +119,7 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
 
 /// Whether every word of a text can be read, wherever it stands. Pages often show a time and a place in two labels.
 fn stands_on(text: &str, screen: &Screen, told: &str) -> bool {
-    let page = fold(&screen.items.iter().map(|item| format!("{} {}", item.label, item.value)).chain([told.to_owned()]).collect::<Vec<_>>().join(" . "));
+    let page = fold(&screen.items.iter().map(Item::text).chain([told.to_owned()]).collect::<Vec<_>>().join(" . "));
     let text = fold(text);
     !text.trim().is_empty() && text.split_whitespace().all(|word| page.contains(&format!(" {word} ")))
 }

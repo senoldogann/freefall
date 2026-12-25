@@ -1088,7 +1088,7 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
         let (wanted, start) = (fold(text), Instant::now());
         let patience = if self.moving.is_some() { ARRIVAL } else { PATIENCE };
         loop {
-            let items = self.now.items.iter().map(|item| format!("{} {}", item.label, item.value));
+            let items = self.now.items.iter().map(Item::text);
             if fold(&items.collect::<Vec<_>>().join(" . ")).contains(&wanted) {
                 return Ok(());
             }
@@ -1160,9 +1160,9 @@ fn contains_page(new: &Screen, old: &Screen) -> bool {
 /// The value next to a name; some rows read "iOS Sürümü, 27.2" as one label.
 fn value_of(item: &Item, name: &str) -> Option<String> {
     if !item.value.is_empty() {
-        return Some(item.value.clone());
+        return Some(item.full_value().to_owned());
     }
-    let rest = item.label.split_once(", ").filter(|(label, _)| fold(label) == fold(name)).map(|(_, rest)| rest.trim());
+    let rest = item.full_label().split_once(", ").filter(|(label, _)| fold(label) == fold(name)).map(|(_, rest)| rest.trim());
     rest.filter(|rest| !rest.is_empty()).map(str::to_owned)
 }
 

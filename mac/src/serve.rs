@@ -772,6 +772,7 @@ impl Service {
                     // of a job only the parts are shown
                     Some(text) = news.recv() => if let Some(app) = &app && wish.share.is_none() { tell(app, ToApp::Working { text }) },
                     Some((inquiry, reply)) = questions.recv() => {
+                        info!("the owner is asked");
                         open_question = Some((inquiry.place.clone(), reply));
                         if let Some(app) = &app { tell(app, ToApp::Ask { inquiry }) }
                     }

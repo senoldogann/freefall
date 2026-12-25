@@ -7,7 +7,7 @@ use super::words::fold;
 const UNSENT: [&str; 6] = [" taslak ", " draft ", " gonderilemedi ", " iletilmedi ", " gonderilmedi ", " not delivered "];
 
 fn says(item: &Item, text: &str) -> bool {
-    let (wanted, said) = (fold(text), fold(&format!("{} {}", item.label, item.value)));
+    let (wanted, said) = (fold(text), fold(&item.text()));
     // "Anne" is "Annem" in the list of chats, but 15 is not 150
     let has_ending = wanted.trim_end().ends_with(char::is_alphabetic);
     let is_said = said.contains(if has_ending { wanted.trim_end() } else { &wanted });
@@ -34,7 +34,7 @@ pub fn is_together(screen: &Screen, texts: &[String]) -> bool {
 /// Whether somebody who says that something can be seen here has really read it: every word of his has to stand on the page.
 pub fn is_quote(screen: &Screen, quote: &str, may_be_in_field: bool) -> bool {
     let readable = screen.items.iter().filter(|item| may_be_in_field || !item.role.takes_text());
-    let page = fold(&readable.map(|item| format!("{} {}", item.label, item.value)).collect::<Vec<_>>().join(" . "));
+    let page = fold(&readable.map(Item::text).collect::<Vec<_>>().join(" . "));
     let quote = fold(quote);
     let says_something = quote.split_whitespace().any(|word| word.chars().count() > 2);
     says_something && quote.split_whitespace().all(|word| page.contains(&format!(" {word} "))) && !UNSENT.iter().any(|word| quote.contains(word))

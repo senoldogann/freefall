@@ -73,6 +73,8 @@ struct FreefallApp: App {
             if let voice = Voice.allCases.first(where: { "voice:\($0)" == words }) { UserDefaults.standard.set(voice.rawValue, forKey: Voice.key); return }
             if words.hasPrefix("say:") { return Assistant.shared.rehearseHearing(words.replacing("say:", with: ""), for: key) }
             if words.hasPrefix("state:") { return Assistant.shared.rehearseState(words.replacing("state:", with: ""), for: key) }
+            // stands in for his finger on the card, for steps of a test that have to be asked for
+            if ["yes", "no"].contains(words) { return Assistant.shared.answer(words == "yes") }
             if words == "languages" { return Assistant.shared.tellLanguages() }
             if words == "result" { return Assistant.shared.rehearseResult(for: key) }
             if ["light", "dark"].contains(words) { rehearsedColors = words == "light" ? .light : .dark; return }
