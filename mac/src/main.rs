@@ -31,6 +31,13 @@ enum Command {
         #[arg(long)]
         phone: String,
     },
+    /// Puts an app that was built here on the phone, wherever that is. Stop the service first
+    #[command(hide = true)]
+    Put {
+        #[arg(long)]
+        phone: String,
+        app: std::path::PathBuf,
+    },
     /// Stops starting Freefall with this Mac
     Uninstall,
     /// Stops Freefall and puts plans and habits back into plain files, for a version that knows no sealed ones. Install that
@@ -80,6 +87,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             return Ok(freefall::serve::serve(&phone).await?);
         }
         Command::Install { phone } => return Ok(freefall::setup::install(&phone).await?),
+        Command::Put { phone, app } => return Ok(freefall::setup::put(&phone, &app).await?),
         Command::Unlock { phone } => {
             let passcode = store::passcode(&phone).ok_or("no passcode in the Keychain; see `freefall passcode`")?;
             println!("{:?}", Phone::connect(&mut Way::new(&phone, store::anywhere(&phone)?)).await?.unlock(&passcode).await?);
