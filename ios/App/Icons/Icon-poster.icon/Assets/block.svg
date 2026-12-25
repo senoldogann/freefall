@@ -1,0 +1,4 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <!-- a block with the arrow cut out of it, whose tip has already fallen through -->
+  <path fill-rule="evenodd" d="M0 0H1024V635H0ZM383 0H641V462H891L512 901L133 462H383Z"/>
+</svg>
