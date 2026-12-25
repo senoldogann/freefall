@@ -70,15 +70,7 @@ struct HomeView: View {
     }
 
     private func talk() async {
-        do {
-            try await assistant.listen()
-        } catch Ear.Failure.notAllowed {
-            problem = "Mikrofona izin vermen gerekiyor: Ayarlar, Uygulamalar, Freefall, Mikrofon."
-        } catch Ear.Failure.noTurkish {
-            problem = "Bu iPhone'da Türkçe dikte bulunamadı."
-        } catch {
-            problem = "Mikrofon şu an başka bir uygulamada olabilir."
-        }
+        do { try await assistant.listen() } catch { problem = Assistant.reason(for: error) }
     }
 
     private func findMissing() { missing = Permission.allCases.filter(\.canBeAsked) }

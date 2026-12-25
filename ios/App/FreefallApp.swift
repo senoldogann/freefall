@@ -1,3 +1,4 @@
+import LockedCameraCapture
 import Looks
 import SwiftUI
 
@@ -30,6 +31,10 @@ struct FreefallApp: App {
                 .modifier(InStep(scheme: rehearsedColors))
                 .task { await Assistant.shared.prepare() }
                 .onOpenURL(perform: open)
+                // Camera Control on a locked phone, after Face ID
+                .onContinueUserActivity(NSUserActivityTypeLockedCameraCapture) { _ in
+                    Task { await Assistant.shared.visitor.press(on: "Camera Control on the lock screen") }
+                }
         }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { Assistant.shared.wake() }
@@ -47,6 +52,8 @@ struct FreefallApp: App {
             guard Key.load() == key else { return }
             if let mode = Trust.Mode(rawValue: words.replacing("mode:", with: "")) { Assistant.shared.trust = Assistant.shared.trust.with(mode, until: nil); return }
             if words == "lose" { Assistant.shared.losesNextAnswer = true; return }
+            // as if Camera Control had opened the app
+            if words == "button" { Task { await Assistant.shared.visitor.press(on: "a rehearsed button") }; return }
             if words.hasPrefix("page:") { rehearsedPage = words; return }
             for (word, key) in [("look:", Taste.lookKey), ("family:", Taste.familyKey), ("size:", Taste.sizeKey)] where words.hasPrefix(word) {
                 // nothing after the colon is the choice of the look, or of iOS

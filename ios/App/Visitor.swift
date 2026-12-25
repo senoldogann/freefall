@@ -1,0 +1,110 @@
+import Reflex
+import UIKit
+
+/// Listens when a button of the phone brought the app to the front, and gives the front back to the app that was there.
+@MainActor
+final class Visitor {
+    private var inFrontSince: ContinuousClock.Instant?
+    /// Begins anew after something lay over the app, such as a question of iOS, which counts in the same way.
+    private var activeSince: ContinuousClock.Instant?
+    private var lastPress: ContinuousClock.Instant?
+    /// Looks again and again whether it is time to leave. Nil unless a button opened the app.
+    private var stay: Task<Void, Never>?
+    /// The microphone is open, or there is nothing left to listen to.
+    private var isReady = false
+    /// When the app last tried to leave, in whichever way.
+    private var tried: ContinuousClock.Instant?
+
+    init() {
+        let center = NotificationCenter.default
+        center.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.cameToFront() }
+        }
+        center.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.leftFront() }
+        }
+    }
+
+    /// Begins to listen, as the dial does, and like the dial ends the sentence if it listens already.
+    func press(on button: String) async {
+        let now = ContinuousClock.now
+        if let lastPress, Visit.isSamePress(after: now - lastPress) { return }
+        lastPress = now
+        let assistant = Assistant.shared
+        let isEnding = assistant.phase == .listening
+        if !isEnding { Timing.begin(button) }
+        let isVisit = Visit.isOpened(inFrontFor: inFrontSince.map { now - $0 })
+        // neither the microphone nor the island opens to an app that is still on its way
+        guard await UIApplication.shared.comesToFront(within: .seconds(3)) else { return }
+        Timing.mark("in front")
+        if isVisit { leaveSoon(isReady: isEnding) }
+        do {
+            try await assistant.listenBehindOthers()
+            isReady = true
+            leaveIfDue()
+        } catch {
+            // the owner reads why until the visit is over
+            assistant.explain(error)
+        }
+    }
+
+    /// Whatever the Mac was asked before was lost with the last connection.
+    func macCame() {
+        tried = nil
+        leaveIfDue()
+    }
+
+    private func cameToFront() {
+        inFrontSince = inFrontSince ?? .now
+        activeSince = .now
+    }
+
+    private func leftFront() {
+        if stay != nil { Timing.mark("made way") }
+        inFrontSince = nil
+        stay?.cancel()
+        stay = nil
+    }
+
+    private func leaveSoon(isReady: Bool) {
+        self.isReady = isReady
+        tried = nil
+        stay?.cancel()
+        stay = Task {
+            while !Task.isCancelled {
+                leaveIfDue()
+                try? await Task.sleep(for: .milliseconds(100))
+            }
+        }
+    }
+
+    private func leaveIfDue() {
+        guard stay != nil, let activeSince, UIApplication.shared.applicationState == .active else { return }
+        let now = ContinuousClock.now
+        switch Visit.step(after: now - activeSince, isReady: isReady, hasMac: Assistant.shared.isMacThere, sinceTried: tried.map { now - $0 }) {
+        case .stay: return
+        case .askMac: Assistant.shared.stepAside()
+        case .goHome: UIApplication.shared.goHome()
+        }
+        tried = now
+    }
+}
+
+extension UIApplication {
+    /// Whether the app is in front, or gets there in time. iOS agrees to bring an app forward before it has happened, and also
+    /// on a locked phone, where it does not happen.
+    func comesToFront(within time: Duration) async -> Bool {
+        let end = ContinuousClock.now + time
+        while applicationState != .active {
+            guard ContinuousClock.now < end, !Task.isCancelled else { return false }
+            try? await Task.sleep(for: .milliseconds(20))
+        }
+        return true
+    }
+
+    /// Does what a swipe up does. iOS has no official way for an app to leave the front.
+    fileprivate func goHome() {
+        let suspend = NSSelectorFromString("suspend")
+        if responds(to: suspend) { perform(suspend) }
+    }
+}

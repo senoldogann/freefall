@@ -20,9 +20,10 @@ targets:
   Freefall:
     type: application
     platform: iOS
-    sources: [App, Shared, Looks/Fonts]
+    sources: [App, Shared, Camera, Looks/Fonts]
     dependencies:
       - target: FreefallWidgets
+      - target: FreefallCapture
       - package: Reflex
       - package: Looks
     entitlements:
@@ -45,6 +46,7 @@ targets:
         UIBackgroundModes: [audio]
         NSSupportsLiveActivities: true
         NSMicrophoneUsageDescription: Ne yapmasını istediğini duymak için. Ses telefonda yazıya çevrilir, kaydedilmez.
+        NSCameraUsageDescription: &camera Kamera Denetimi düğmesiyle dinleyebilmem için iOS bu izni istiyor. Kamerayı hiç açmam.
         NSSpeechRecognitionUsageDescription: Söylediğini telefonda yazıya çevirmek için.
         NSAlarmKitUsageDescription: "\"Yarın yediye alarm kur\" dediğinde alarmı hemen kurmak için."
         NSCalendarsFullAccessUsageDescription: Randevularını hemen eklemek ve sorduğunda okumak için. Takvimin telefonda kalır.
@@ -110,6 +112,22 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: dev.freefall.app.widgets
+  FreefallCapture:
+    type: extensionkit-extension
+    platform: iOS
+    sources: [Capture, Camera]
+    info:
+      path: Capture/Info.plist
+      properties:
+        CFBundleDisplayName: Freefall
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSCameraUsageDescription: *camera
+        EXAppExtensionAttributes:
+          EXExtensionPointIdentifier: com.apple.securecapture
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.freefall.app.capture
 schemes:
   Freefall:
     build:

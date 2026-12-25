@@ -1,5 +1,6 @@
 import ActivityKit
 import Looks
+import UIKit
 
 /// Keeps the Dynamic Island in step with the conversation.
 @MainActor
@@ -8,6 +9,13 @@ final class Island {
 
     private var current: Live.ID?
     private var shown: IslandState?
+
+    var isShown: Bool { current != nil }
+
+    init() {
+        // what an earlier life of the app left behind is not true any more
+        Task { await Self.end(allBut: current) }
+    }
 
     /// Returns why it cannot be seen, if it cannot.
     @discardableResult
@@ -21,6 +29,7 @@ final class Island {
         } else if ActivityAuthorizationInfo().areActivitiesEnabled {
             do {
                 current = try Live.request(attributes: FlightAttributes(), content: content).id
+                Timing.mark("island")
             } catch {
                 return "\(error)"
             }
@@ -56,12 +65,16 @@ final class Island {
         return .default
     }
 
+    /// Asks iOS for the time it takes: an app that neither listens nor speaks falls asleep, and an island that is still there
+    /// then goes on telling the last thing.
     func end(after delay: Duration) {
         guard current != nil else { return }
         current = nil
+        let time = UIApplication.shared.beginBackgroundTask()
         Task {
             try? await Task.sleep(for: delay)
             await Self.end(allBut: current)
+            UIApplication.shared.endBackgroundTask(time)
         }
     }
 
