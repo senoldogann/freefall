@@ -15,9 +15,6 @@ use crate::core::command::{Button, Command, Look, Place, TextSize};
 struct Usage(u64, u64);
 
 const CONSUMER: u64 = 0x0c;
-/// The key of Apple's keyboards that shows all windows. It opens the app switcher at once, for which Xcode presses the home
-/// button twice (github.com/ipbtools/ipb, iOS 27.0).
-const ALL_WINDOWS: Usage = Usage(0xff01, 0x10);
 
 fn usage(button: Button) -> Usage {
     Usage(CONSUMER, match button {
@@ -37,6 +34,11 @@ const PRESS: Duration = Duration::from_millis(12);
 /// A finger that comes in from the edge of the screen: so many movements, each this long.
 const MOVES: u32 = 12;
 const MOVE: Duration = Duration::from_millis(14);
+/// One that comes from the lower edge up to here and stays for a moment opens the app switcher. After 240 ms it was the home screen,
+/// after 450 ms it was right every time (2026-12-25, iOS 27.2). A key opens it, too, but then iOS goes on calling the app in front the
+/// one from before, and nobody finds the cards.
+const HALF_WAY: f64 = 0.62;
+const STAY: Duration = Duration::from_millis(480);
 /// iOS works off what it was sent after it has arrived, and forgets what is left when the connection closes
 /// (github.com/doronz88/pymobiledevice3).
 const LINGERING: Duration = Duration::from_millis(400);
@@ -53,7 +55,7 @@ impl Phone {
     async fn obey(&mut self, command: &Command) -> Result<(), PhoneError> {
         match command {
             Command::Press(presses) => self.press_buttons(&presses.iter().map(|(button, times)| (usage(*button), *times)).collect::<Vec<_>>()).await,
-            Command::Show(Place::Apps) => self.press_buttons(&[(ALL_WINDOWS, 1)]).await,
+            Command::Show(Place::Apps) => self.pull_up().await,
             // from the right corner comes Control Center, from anywhere else the notifications
             Command::Show(Place::Controls) => self.pull_down(0.92).await,
             Command::Show(Place::Notifications) => self.pull_down(0.25).await,
@@ -94,6 +96,26 @@ impl Phone {
             tokio::time::sleep(MOVE).await;
         }
         finger.send_digitizer((x, 0.6), None, DigitizerEventType::End, DigitizerEdge::Top, DigitizerTarget::MainScreen).await.map_err(&failed)?;
+        close_later(finger);
+        Ok(())
+    }
+
+    /// Opens the app switcher as a finger does.
+    async fn pull_up(&mut self) -> Result<(), PhoneError> {
+        let failed = from("touch service");
+        let mut finger = IndigoHidClient::connect_rsd(&mut self.route.tunnel, &mut self.route.services).await.map_err(&failed)?;
+        let mut send = async |y: f64, phase: DigitizerEventType| finger.send_digitizer((0.5, y), None, phase, DigitizerEdge::Bottom, DigitizerTarget::MainScreen).await.map_err(&failed);
+        for move_ in 0..=MOVES {
+            let y = 0.999 - (0.999 - HALF_WAY) * f64::from(move_) / f64::from(MOVES);
+            send(y, if move_ == 0 { DigitizerEventType::Start } else { DigitizerEventType::Position }).await?;
+            tokio::time::sleep(MOVE).await;
+        }
+        let since = tokio::time::Instant::now();
+        while since.elapsed() < STAY {
+            send(HALF_WAY, DigitizerEventType::Position).await?;
+            tokio::time::sleep(MOVE * 2).await;
+        }
+        send(HALF_WAY, DigitizerEventType::End).await?;
         close_later(finger);
         Ok(())
     }

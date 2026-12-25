@@ -20,6 +20,8 @@ pub enum Param {
     Int(i64),
     Ints(Vec<i64>),
     Text(String),
+    /// A place on the screen, in points.
+    Point(f64, f64),
 }
 
 /// An `AXPTranslatorRequest`.
@@ -211,6 +213,10 @@ fn encode_param(writer: &mut Writer, param: &Param) -> Value {
     match param {
         Param::Int(value) => writer.add(Value::Integer((*value).into())),
         Param::Text(value) => writer.add(Value::String(value.clone())),
+        Param::Point(x, y) => {
+            let text = writer.add(Value::String(format!("{{{x}, {y}}}")));
+            writer.instance("NSValue", vec![("NS.pointval", text), ("NS.special", Value::Integer(1.into()))])
+        }
         Param::Ints(values) => {
             let items = values.iter().map(|value| writer.add(Value::Integer((*value).into()))).collect();
             writer.list(items)

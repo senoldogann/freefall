@@ -43,6 +43,8 @@ mod kind {
     pub const SET_ATTRIBUTE: i64 = 3;
     pub const FRONT_APP: i64 = 4;
     pub const ATTRIBUTES: i64 = 5;
+    /// What is at a point: `-[AXPTranslator processHitTest:]`.
+    pub const AT_POINT: i64 = 6;
     pub const ACTION: i64 = 7;
 }
 
@@ -153,6 +155,17 @@ fn plain(kind: i64, object: Option<ObjectRef>) -> Request {
 pub async fn front_app(translator: &impl Translator) -> Result<ObjectRef, AxError> {
     let response = ask(translator, plain(kind::FRONT_APP, None)).await?;
     response.result.object().ok_or_else(|| AxError::Archive("no app in front".into()))
+}
+
+/// What is at a place on the screen. This is the only way to what iOS lays over an app, such as the cards of the app switcher: they
+/// are in no list (seen on iOS 27.2).
+pub async fn at(translator: &impl Translator, (x, y): (f64, f64)) -> Result<Option<ObjectRef>, AxError> {
+    let request = Request { params: vec![("point", Param::Point(x, y)), ("displayId", Param::Int(0))], ..plain(kind::AT_POINT, None) };
+    match ask(translator, request).await {
+        // nothing is there, or it is just moving
+        Err(AxError::Refused { .. }) => Ok(None),
+        answer => Ok(answer?.result.object()),
+    }
 }
 
 /// The app running as `pid`, in front or not.

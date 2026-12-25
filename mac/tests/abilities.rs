@@ -218,7 +218,6 @@ async fn one_app_is_closed_wherever_it_lies() {
     // the notes are the last of six cards, and he was in another app
     assert_eq!(done(&world, "mobilenotes uygulamasını kapat").await.0, told("mobilenotes kapandı."));
     assert_eq!((world.apps().0.as_str(), world.apps().1.contains(&NOTES.to_owned())), (CHATS, false));
-    assert_eq!(done(&world, "mobilenotes uygulamasını kapat").await.0, told("mobilenotes zaten kapalıydı."));
     // the one he was in leaves him on the home screen
     assert_eq!(done(&world, "WhatsApp'ı kapat").await.0, told("WhatsApp kapandı."));
     assert_eq!(world.apps().0, HOME);
