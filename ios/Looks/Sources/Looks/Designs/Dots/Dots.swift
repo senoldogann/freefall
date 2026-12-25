@@ -22,6 +22,7 @@ public extension Look {
             signal: Swatch(light: 0xFF2D20, dark: 0xFF2D20, lightContrast: 0xC41507, darkContrast: 0xFF5145),
             onSignal: Swatch(light: 0x000000, dark: 0x000000, lightContrast: 0xFFFFFF, darkContrast: 0x000000),
             signalText: Swatch(light: 0xCC1C0E, dark: 0xFF4538, lightContrast: 0x920D02, darkContrast: 0xFF8A81),
+            alert: Swatch(light: 0xCC1C0E, dark: 0xFF4538, lightContrast: 0x920D02, darkContrast: 0xFF8A81),
             deep: Swatch(light: 0xFF2D20, dark: 0xFF2D20, lightContrast: 0xC41507, darkContrast: 0xFF5145),
             onDeep: Swatch(light: 0x000000, dark: 0x000000, lightContrast: 0xFFFFFF, darkContrast: 0x000000)
         ),

@@ -6,7 +6,7 @@ public extension Look {
         id: "lamp",
         name: "Kehribar Lamba",
         motto: "Dumanlı cam, kehribar bir vakum teli.",
-        palette: KitPalette.night(ground: 0x1A140E, page: 0x14100C, card: 0x2A2118, signal: 0xF0B429, signalText: 0xF6D48A, deep: 0xC9840A, onDeep: 0x1A140E, onSignal: 0x1A140E),
+        palette: KitPalette.night(ground: 0x1A140E, page: 0x14100C, card: 0x2A2118, signal: 0xF0B429, signalText: 0xF6D48A, alert: .red, deep: 0xC9840A, onDeep: 0x1A140E, onSignal: 0x1A140E),
         type: .kit(display: .paper),
         corners: Corners(style: .round, chip: 18, button: 24, control: 26, card: 28, island: 16),
         motion: .kit(),
@@ -22,5 +22,5 @@ enum LampDrawing: Drawing {
     static func stage(_ flight: Flight) -> some View { LampStage(flight: flight) }
     static func backdrop(_ flight: Flight) -> some View { LampBackdrop() }
     static func badge(_ flight: Flight) -> some View { LampBadge(flight: flight) }
-    static func home(_ parts: HomeParts) -> some View { KitHome(parts: parts, layout: .dock, past: .history) }
+    static func home(_ parts: HomeParts) -> some View { KitHome(parts: parts, plan: KitPlan(order: [.stage, .words, .keys, .past], alignment: .center, share: 0.46, keys: .dock, past: .history, margin: 20)) }
 }

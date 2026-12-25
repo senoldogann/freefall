@@ -27,6 +27,7 @@ extension Palette {
             signal: phosphor,
             onSignal: dark,
             signalText: warning,
+            alert: warning,
             deep: Self.green,
             onDeep: dark
         )

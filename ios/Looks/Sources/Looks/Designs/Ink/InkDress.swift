@@ -50,6 +50,6 @@ private extension Look {
 
 private extension Palette {
     func with(card: Swatch, line: Swatch, signalText: Swatch, deep: Swatch, onDeep: Swatch) -> Palette {
-        Palette(ground: ground, page: page, card: card, lock: lock, quiet: quiet, line: line, ink: ink, soft: soft, signal: signal, onSignal: onSignal, signalText: signalText, deep: deep, onDeep: onDeep)
+        Palette(ground: ground, page: page, card: card, lock: lock, quiet: quiet, line: line, ink: ink, soft: soft, signal: signal, onSignal: onSignal, signalText: signalText, alert: signalText, deep: deep, onDeep: onDeep)
     }
 }

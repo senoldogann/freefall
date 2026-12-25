@@ -43,7 +43,7 @@ struct Notices: View {
         Label { Text(text) } icon: { Sign(glyph) }
             .labelStyle(.titleAndIcon)
             .typeset(\.label)
-            .foregroundStyle(.signalText)
+            .foregroundStyle(.alert)
             .padding(.horizontal, 14)
             .padding(.vertical, 8)
     }

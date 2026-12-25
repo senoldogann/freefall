@@ -18,6 +18,7 @@ public extension ShapeStyle where Self == Ink {
     static var signal: Ink { Ink(role: \.signal) }
     static var onSignal: Ink { Ink(role: \.onSignal) }
     static var signalText: Ink { Ink(role: \.signalText) }
+    static var alert: Ink { Ink(role: \.alert) }
     static var deep: Ink { Ink(role: \.deep) }
     static var onDeep: Ink { Ink(role: \.onDeep) }
 }
@@ -32,6 +33,9 @@ public struct Colors: Equatable, Sendable {
     let isInkAlive: Bool
 
     public subscript(dynamicMember role: KeyPath<Palette, Swatch>) -> Color { self[role] }
+
+    /// What a thing shines in: the colour of the look, or that of a warning once something has gone wrong.
+    func light(in phase: Phase) -> Color { phase == .failed ? self[\.alert] : self[\.signal] }
 
     public subscript(role: KeyPath<Palette, Swatch>) -> Color {
         let shade = palette[keyPath: role].shade(scheme, contrast)

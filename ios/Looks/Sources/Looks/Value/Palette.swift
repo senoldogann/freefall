@@ -84,6 +84,8 @@ public struct Palette: Hashable, Sendable {
     public let onSignal: Swatch
     /// The strong colour as text.
     public let signalText: Swatch
+    /// What went wrong, and what the owner has to see to.
+    public let alert: Swatch
     /// The button that does the thing.
     public let deep: Swatch
     public let onDeep: Swatch

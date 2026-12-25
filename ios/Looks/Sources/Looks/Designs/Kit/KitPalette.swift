@@ -2,9 +2,20 @@ import SwiftUI
 
 /// Palettes of the 2027 looks. Ink and soft stay the proven reading colours; each look brings its own ground and signal.
 enum KitPalette {
+    /// What went wrong stands in a colour that the look uses for nothing else.
+    enum Alert {
+        case amber, red
+
+        fileprivate var atNight: Swatch { self == .amber ? Swatch(night: 0xFFC24B, contrast: 0xFFD98A) : Swatch(night: 0xFF9485, contrast: 0xFFB9AE) }
+        fileprivate var onPaper: Swatch {
+            self == .amber ? Swatch(light: 0x7A4B00, dark: 0xFFC24B, lightContrast: 0x5E3900, darkContrast: 0xFFD98A) : Swatch(light: 0xB3261E, dark: 0xFF9485, lightContrast: 0x8C1A13, darkContrast: 0xFFB9AE)
+        }
+    }
+
     private static func s(_ hex: UInt32) -> Shade { Shade(hex, opacity: 1) }
 
-    static func paper(ground: UInt32, page: UInt32, card: UInt32, signal: UInt32, signalText: UInt32, deep: UInt32, onDeep: UInt32 = 0xFFFFFF, onSignal: UInt32 = 0xFFFFFF) -> Palette {
+    /// `glow` is the signal where it is dark: in the Dynamic Island, and wherever the app is.
+    static func paper(ground: UInt32, page: UInt32, card: UInt32, signal: UInt32, signalText: UInt32, glow: UInt32, alert: Alert, deep: UInt32, onDeep: UInt32 = 0xFFFFFF, onSignal: UInt32 = 0xFFFFFF) -> Palette {
         Palette(
             ground: Swatch(light: s(ground), dark: 0x0C0E12, lightContrast: 0xFFFFFF, darkContrast: 0x000000),
             page: Swatch(light: s(page), dark: 0x14171C),
@@ -14,16 +25,17 @@ enum KitPalette {
             line: Swatch(light: Shade(0x12233A, opacity: 0.20), dark: Shade(0xDCE8F5, opacity: 0.22)),
             ink: Swatch(light: 0x0C1524, dark: 0xF1F5F9, lightContrast: 0x000000, darkContrast: 0xFFFFFF),
             soft: Swatch(light: 0x3F4C5C, dark: 0xA3AFBE, lightContrast: 0x2C3747, darkContrast: 0xD0D9E3),
-            signal: Swatch(light: s(signal), dark: 0xD6E4F0, lightContrast: s(signalText), darkContrast: 0xF1F5F9),
+            signal: Swatch(light: s(signal), dark: s(glow), lightContrast: s(signalText), darkContrast: s(glow)),
             onSignal: Swatch(light: s(onSignal), dark: 0x0C1524),
-            signalText: Swatch(light: s(signalText), dark: 0xE4EEF6, lightContrast: s(signalText), darkContrast: 0xF1F5F9),
+            signalText: Swatch(light: s(signalText), dark: s(glow), lightContrast: s(signalText), darkContrast: 0xF1F5F9),
+            alert: alert.onPaper,
             deep: Swatch(light: s(deep), dark: s(deep)),
             onDeep: Swatch(light: s(onDeep), dark: s(onDeep))
         )
     }
 
     /// For a look that exists only at night. The lock screen follows iOS and not the look, so by day it is as dark there as well.
-    static func night(ground: UInt32, page: UInt32, card: UInt32, signal: UInt32, signalText: UInt32, deep: UInt32, onDeep: UInt32 = 0xFFFFFF, onSignal: UInt32 = 0x0C1524) -> Palette {
+    static func night(ground: UInt32, page: UInt32, card: UInt32, signal: UInt32, signalText: UInt32, alert: Alert, deep: UInt32, onDeep: UInt32 = 0xFFFFFF, onSignal: UInt32 = 0x0C1524) -> Palette {
         Palette(
             ground: Swatch(night: s(ground), contrast: 0x000000),
             page: Swatch(night: s(page), contrast: s(page)),
@@ -36,14 +48,15 @@ enum KitPalette {
             signal: Swatch(night: s(signal), contrast: s(signal)),
             onSignal: Swatch(night: s(onSignal), contrast: s(onSignal)),
             signalText: Swatch(night: s(signalText), contrast: 0xF1F5F9),
+            alert: alert.atNight,
             deep: Swatch(night: s(deep), contrast: s(deep)),
             onDeep: Swatch(night: s(onDeep), contrast: s(onDeep))
         )
     }
 }
 
-private extension Swatch {
-    init(night: Shade, contrast: Shade) { self.init(light: night, dark: night, lightContrast: contrast, darkContrast: contrast) }
+extension Swatch {
+    fileprivate init(night: Shade, contrast: Shade) { self.init(light: night, dark: night, lightContrast: contrast, darkContrast: contrast) }
 }
 
 extension TypeStyle {

@@ -6,7 +6,7 @@ public extension Look {
         id: "liquid",
         name: "Sıvı Cam",
         motto: "Havada duran kalın bir cam mercek, ses halkalarıyla.",
-        palette: KitPalette.paper(ground: 0xE8EEF6, page: 0xF3F6FB, card: 0xFFFFFF, signal: 0x3D6F9C, signalText: 0x24557C, deep: 0x24557C),
+        palette: KitPalette.paper(ground: 0xE8EEF6, page: 0xF3F6FB, card: 0xFFFFFF, signal: 0x3D6F9C, signalText: 0x24557C, glow: 0x9CC9F5, alert: .red, deep: 0x24557C),
         type: .kit(display: .soft),
         corners: Corners(style: .smooth, chip: 18, button: 22, control: 24, card: 28, island: 16),
         motion: .kit(),
@@ -22,5 +22,5 @@ enum LiquidDrawing: Drawing {
     static func stage(_ flight: Flight) -> some View { LiquidStage(flight: flight) }
     static func backdrop(_ flight: Flight) -> some View { LiquidBackdrop() }
     static func badge(_ flight: Flight) -> some View { LiquidBadge(flight: flight) }
-    static func home(_ parts: HomeParts) -> some View { KitHome(parts: parts, layout: .column, past: .strip) }
+    static func home(_ parts: HomeParts) -> some View { KitHome(parts: parts, plan: KitPlan(order: [.stage, .words, .past], alignment: .center, share: 0.42, keys: nil, past: .strip, margin: 20)) }
 }

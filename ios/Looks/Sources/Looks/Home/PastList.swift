@@ -80,7 +80,7 @@ private struct Outcome: View {
         Label { Text(text) } icon: { Sign(hasWorked ? .check : .warning) }
             .labelStyle(.titleAndIcon)
             .typeset(\.detail)
-            .foregroundStyle(hasWorked ? .soft : .signalText)
+            .foregroundStyle(hasWorked ? .soft : .alert)
             .lineLimit(2)
     }
 }

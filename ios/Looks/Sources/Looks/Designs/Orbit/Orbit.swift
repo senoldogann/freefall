@@ -6,7 +6,7 @@ public extension Look {
         id: "orbit",
         name: "Yörünge",
         motto: "Gece boşluğunda yörüngede dört işaret.",
-        palette: KitPalette.night(ground: 0x0E141C, page: 0x121A24, card: 0x1A2430, signal: 0x93C5FD, signalText: 0xBFDBFE, deep: 0x1D4ED8, onDeep: 0xFFFFFF, onSignal: 0x0E141C),
+        palette: KitPalette.night(ground: 0x0E141C, page: 0x121A24, card: 0x1A2430, signal: 0x93C5FD, signalText: 0xBFDBFE, alert: .amber, deep: 0x1D4ED8, onDeep: 0xFFFFFF, onSignal: 0x0E141C),
         type: .kit(display: .sanFrancisco),
         corners: Corners(style: .round, chip: 16, button: 22, control: 24, card: 26, island: 16),
         motion: .kit(),
@@ -22,5 +22,5 @@ enum OrbitDrawing: Drawing {
     static func stage(_ flight: Flight) -> some View { OrbitStage(flight: flight) }
     static func backdrop(_ flight: Flight) -> some View { OrbitBackdrop() }
     static func badge(_ flight: Flight) -> some View { OrbitBadge(flight: flight) }
-    static func home(_ parts: HomeParts) -> some View { KitHome(parts: parts, layout: .orbit, past: .history) }
+    static func home(_ parts: HomeParts) -> some View { KitHome(parts: parts, plan: KitPlan(order: [.stage, .words, .past], alignment: .center, share: 0.46, keys: .orbit, past: .history, margin: 16)) }
 }
