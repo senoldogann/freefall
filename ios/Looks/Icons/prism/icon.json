@@ -1,7 +1,0 @@
-{
-  "background": ["FFFFFF","E8E8E4"],
-  "dark": ["2A2A28","141412"],
-  "layers": [
-    {"file": "prism.svg", "color": "5B4B8A", "tinted": 0.86}
-  ]
-}

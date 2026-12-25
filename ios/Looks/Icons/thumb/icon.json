@@ -1,7 +1,0 @@
-{
-  "background": ["FBF6EE","F0E2D2"],
-  "dark": ["3A2A24","1C1410"],
-  "layers": [
-    {"file": "arc.svg", "color": "E25B45", "tinted": 0.86}
-  ]
-}

@@ -14,25 +14,16 @@ public struct AppearancePage: View {
     public var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 32) {
-                gallery("Klasikler", Look.classics)
-                gallery("2027 Malzeme", Look.materials)
-                gallery("2027 İkon", Look.icons)
+                LazyVGrid(columns: columns, alignment: .leading, spacing: 28) {
+                    ForEach(Look.all) { look in
+                        LookCard(look: look, family: taste.family, isChosen: look.id == taste.look, icon: icon) { taste.look = look.id }
+                    }
+                }
                 Letters(taste: $taste)
             }
             .padding(20)
         }
         .background { Rectangle().fill(.page).ignoresSafeArea() }
-    }
-
-    private func gallery(_ title: String, _ looks: [Look]) -> some View {
-        VStack(alignment: .leading, spacing: 16) {
-            Text(title).typeset(\.heading).accessibilityAddTraits(.isHeader)
-            LazyVGrid(columns: columns, alignment: .leading, spacing: 24) {
-                ForEach(looks) { look in
-                    LookCard(look: look, family: taste.family, isChosen: look.id == taste.look, icon: icon) { taste.look = look.id }
-                }
-            }
-        }
     }
 
     /// Very large text needs the whole width, or its words break.

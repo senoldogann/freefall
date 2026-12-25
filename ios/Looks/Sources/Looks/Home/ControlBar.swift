@@ -4,12 +4,10 @@ import SwiftUI
 struct ControlBar: View {
     let flight: Flight
     let actions: HomeActions
-    let writing: WritingFocus
     @Environment(\.look) private var look
     @Environment(\.dynamicTypeSize) private var textSize
     @Namespace private var glass
     @State private var text = ""
-    @FocusState private var isWriting: Bool
 
     private static let height: CGFloat = 54
 
@@ -29,7 +27,7 @@ struct ControlBar: View {
                 case .listening, .working:
                     wide("Durdur", .stop, action: actions.stop).surface(.control, in: shape).glassEffectID("first", in: glass)
                 case .idle, .landed, .failed:
-                    WritingField(text: $text, send: send, isWriting: $isWriting)
+                    WritingField(text: $text, send: send)
                         .padding(.horizontal, 18)
                         .padding(.vertical, 6)
                         .frame(maxWidth: .infinity, minHeight: Self.height, alignment: .leading)
@@ -44,7 +42,6 @@ struct ControlBar: View {
         .animation(look.motion.quick, value: text.isEmpty)
         .padding(.horizontal, 20)
         .padding(.vertical, 10)
-        .onChange(of: writing.pulse) { _, _ in isWriting = true }
     }
 
     private func wide(_ title: String, _ glyph: Glyph?, action: @escaping () -> Void) -> some View {
@@ -82,7 +79,6 @@ struct ControlBar: View {
 private struct WritingField: View {
     @Binding var text: String
     let send: () -> Void
-    var isWriting: FocusState<Bool>.Binding
     @Environment(\.isPicture) private var isPicture
 
     var body: some View {
@@ -95,7 +91,6 @@ private struct WritingField: View {
                 .lineHeight(nil)
                 .multilineTextAlignment(.leading)
                 .submitLabel(.send)
-                .focused(isWriting)
                 .onSubmit(send)
         }
     }

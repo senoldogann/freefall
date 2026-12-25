@@ -1,7 +1,0 @@
-{
-  "background": ["F7F1E6","E8DCC8"],
-  "dark": ["2A241C","14110E"],
-  "layers": [
-    {"file": "bars.svg", "color": "1A1A1A", "tinted": 0.86}
-  ]
-}

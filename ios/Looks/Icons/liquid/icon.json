@@ -1,7 +1,0 @@
-{
-  "background": ["EAF3FB","C9DCEC"],
-  "dark": ["1A2A3A","0C141C"],
-  "layers": [
-    {"file": "lens.svg", "color": "3D6F9C", "tinted": 0.86}
-  ]
-}

@@ -1,7 +1,0 @@
-{
-  "background": ["F3E6D0","E2C9A4"],
-  "dark": ["3A2A1C","1C140E"],
-  "layers": [
-    {"file": "dial.svg", "color": "D35400", "tinted": 0.86}
-  ]
-}

@@ -19,7 +19,7 @@ public extension Look {
     internal var iconPicture: Image { Image(decorative: "icon.\(id.rawValue)", bundle: .module) }
 }
 
-/// Changes only the icon. Choosing a look changes it along, and iOS answers each time with an alert that no app can avoid.
+/// Changes the icon, too. On its own, because iOS answers with an alert that no app can avoid.
 struct IconButton: View {
     let look: Look
     let choice: IconChoice
@@ -29,7 +29,7 @@ struct IconButton: View {
         Button { choice.change(look) } label: {
             HStack(spacing: 10) {
                 look.iconPicture.resizable().scaledToFit().frame(width: 40, height: 40)
-                Text(isInUse ? "Seçili simge" : "Yalnız simgesini al").typeset(\.detail).multilineTextAlignment(.leading)
+                Text(isInUse ? "Seçili simge" : "Simgeyi de kullan").typeset(\.detail).multilineTextAlignment(.leading)
                 Spacer(minLength: 0)
                 if isInUse { Sign(.check).typeset(\.detail).foregroundStyle(.signalText) }
             }
