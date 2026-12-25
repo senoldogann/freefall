@@ -38,8 +38,16 @@ what has been proved. It is loaded into every session through `CLAUDE.md`.
 - [x] S6 Habits: what was done once runs without a model the next time, also with other names in it. Proof 2026-12-25: twelve
       known requests with other names in them, no thought, 0.25 to 3.4 s, all in the right place; a habit broken on purpose
       handed over to Claude, was learned anew and took 0.25 s the next time; the teacher 9 of 10 right (tests/teacher.rs).
-- [ ] S8 A guess that turned out wrong costs nothing: the model is interrupted instead of heard to the end, and the speech
-      model is ready before the first word (`prepareToAnalyze(in:)`, `ModelRetention`). Proof: both measured before and after.
+- [x] S8 A guess that turned out wrong costs nothing. Proof 2026-12-25: interrupted, Claude is ready again after 0.04 s instead
+      of 1.4 s; what the app says while a screen is read for a guess is heard at once, before it waited up to 2.6 s.
+      The speech model needs no warming up: the first word came 0.75 to 0.85 s after opening, cold and warm.
+- [x] S10 The end of a sentence is heard in the voice, not in the words, which come a fifth of a second later; a known way does
+      not look at the page it leaves. Proof 2026-12-25, with a voice instead of typed words: from the last word of "saat kaç"
+      to the effect 0.34 s instead of 0.68 s, first step in the App Store 0.05 to 0.12 s instead of 1.0 s.
+- [ ] S11 App Store pages open directly: Apple's public search gives the number of an app in a moment, so that no result list
+      has to load (now 1.3 to 3 s). Proof: five apps, before and after.
+- [ ] S12 Names are heard right: the recognizer is told the names of the apps and people it may meet
+      (`AnalysisContext.contextualStrings`). Proof: 30 sentences with names, before and after.
 - [x] S7 The pause after the last word is short whenever the request is already understood, for habits too. Proof 2026-12-25:
       0.44 to 0.52 s instead of 1.1 to 1.2 s, three requests on the phone.
 - [~] S9 Nothing is asked of the phone while the owner waits that could be known before, such as whether it is locked. Open:

@@ -67,6 +67,7 @@ pub struct Brain {
     /// The last answer as a whole, once it is over.
     result: String,
     is_answering: bool,
+    is_interrupted: bool,
 }
 
 impl Brain {
@@ -114,21 +115,36 @@ impl Brain {
         let output = BufReader::with_capacity(1 << 16, output).lines();
         let complaints = Arc::new(Mutex::new(String::new()));
         tokio::spawn(listen(errors, complaints.clone()));
-        Ok(Self { _process: process, input, output, complaints, pending: String::new(), result: String::new(), is_answering: false })
+        Ok(Self { _process: process, input, output, complaints, pending: String::new(), result: String::new(), is_answering: false, is_interrupted: false })
     }
 
     /// Sends a message, with a JPEG if there is one. The answer comes line by line from `next_line`.
     pub async fn ask(&mut self, message: &str, picture: Option<&[u8]>) -> Result<(), BrainError> {
-        while self.next_line().await?.is_some() {}
+        self.hush().await?;
         let mut content = vec![json!({ "type": "text", "text": message })];
         content.extend(picture.map(|jpeg| {
             json!({ "type": "image", "source": { "type": "base64", "media_type": "image/jpeg", "data": BASE64.encode(jpeg) } })
         }));
-        let line = format!("{}\n", json!({ "type": "user", "message": { "role": "user", "content": content } }));
-        self.input.write_all(line.as_bytes()).await.map_err(|error| BrainError::Stopped(error.to_string()))?;
-        self.input.flush().await.map_err(|error| BrainError::Stopped(error.to_string()))?;
+        self.write(&json!({ "type": "user", "message": { "role": "user", "content": content } })).await?;
         self.is_answering = true;
         Ok(())
+    }
+
+    /// Nobody wants the rest of the answer. Interrupted, the model is ready again after 0.04 s and remembers what it had
+    /// said; the same request is what Anthropic's own SDK sends (Claude Code 2.1.358, 2026-12-25).
+    async fn hush(&mut self) -> Result<(), BrainError> {
+        if self.is_answering {
+            self.is_interrupted = true;
+            self.write(&json!({ "type": "control_request", "request_id": "hush", "request": { "subtype": "interrupt" } })).await?;
+        }
+        while self.next_line().await?.is_some() {}
+        Ok(())
+    }
+
+    async fn write(&mut self, message: &serde_json::Value) -> Result<(), BrainError> {
+        let failed = |error: std::io::Error| BrainError::Stopped(error.to_string());
+        self.input.write_all(format!("{message}\n").as_bytes()).await.map_err(failed)?;
+        self.input.flush().await.map_err(failed)
     }
 
     /// The next whole line of the answer, as soon as it is written. `None` when the answer is over.
@@ -153,6 +169,7 @@ impl Brain {
             let Ok(event) = serde_json::from_str::<Event>(&raw) else { continue };
             match event.kind.as_str() {
                 "stream_event" if event.event.delta.kind == "text_delta" => self.pending += &event.event.delta.text,
+                "result" if std::mem::take(&mut self.is_interrupted) => self.is_answering = false,
                 "result" if event.is_error => return Err(BrainError::Refused(event.result.chars().take(400).collect())),
                 "result" => {
                     self.is_answering = false;

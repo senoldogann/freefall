@@ -1,6 +1,7 @@
 import Foundation
 import Observation
 import Reflex
+import Speech
 import UIKit
 
 /// What the owner asked for and what came of it.
@@ -62,6 +63,8 @@ final class Assistant {
     fileprivate static let pause = Duration.milliseconds(1_000)
     /// A request that makes sense in every word is complete; nobody has to wait whether more comes.
     private static let shortPause = Duration.milliseconds(400)
+    /// The words follow the voice, and the last ones sometimes change once more.
+    private static let timeToCorrect = Duration.milliseconds(120)
     private static let mostSilence = Duration.seconds(8)
     /// A phone that slept needs a moment until its Mac is back.
     private static let timeToReachMac = Duration.seconds(8)
@@ -172,37 +175,56 @@ final class Assistant {
 
     private func follow(_ words: AsyncThrowingStream<String, any Error>) {
         hearing = Task {
-            let clock = ContinuousClock()
-            var lastNews = clock.now
+            var lastNews = ContinuousClock.now
+            var hasEnded = false
             patience = Self.pause
-            let watch = Task {
-                while !Task.isCancelled {
-                    try await Task.sleep(for: .milliseconds(100))
-                    let silence = clock.now - lastNews
-                    if heard.isEmpty ? silence > Self.mostSilence : (silence > patience && ear.level < 0.4) { return await ear.finish() }
+            let reading = Task {
+                do {
+                    for try await text in words where text != heard {
+                        lastNews = .now
+                        hear(text)
+                    }
+                } catch {
+                    status = "Seni duyamadım."
                 }
+                hasEnded = true
             }
-            do {
-                for try await text in words where text != heard {
-                    lastNews = clock.now
-                    hear(text)
-                }
-            } catch {
-                status = "Seni duyamadım."
+            while !hasEnded, !Task.isCancelled, !isOver(since: lastNews) { try? await Task.sleep(for: .milliseconds(20)) }
+            if Task.isCancelled { return reading.cancel() }
+            if isClear {
+                // every word is understood; how the recognizer would still polish them does not matter
+                reading.cancel()
+                Task { await ear.finish() }
+            } else {
+                await ear.finish()
+                await reading.value
             }
-            watch.cancel()
             guard !Task.isCancelled else { return }
             handOver()
         }
     }
 
+    /// Whether the owner has said what he wanted to say. Silence shows it first, but not where it is loud.
+    private func isOver(since lastNews: ContinuousClock.Instant) -> Bool {
+        let now = ContinuousClock.now
+        if heard.isEmpty { return now - lastNews > Self.mostSilence }
+        if isClear, now - ear.lastVoice > patience, now - lastNews > Self.timeToCorrect { return true }
+        return now - lastNews > patience && ear.level < Ear.voice
+    }
+
+    /// The request makes sense in every word.
+    private var isClear: Bool { patience == Self.shortPause }
+
     /// Everything that happens with every new word.
     fileprivate func hear(_ text: String) {
         heard = text
-        let isClear = reflex.order(for: text, now: .now) != nil
-        patience = isClear ? Self.shortPause : Self.pause
+        #if DEBUG
+        if ear.rehearsal != nil { link.send(.note("heard \(text)")) }
+        #endif
+        let isKnown = reflex.order(for: text, now: .now) != nil
+        patience = isKnown ? Self.shortPause : Self.pause
         // what the phone does by itself the Mac need not think about
-        if !isClear { link.send(.hearing(text)) }
+        if !isKnown { link.send(.hearing(text)) }
         island.show(.init(phase: .listening, text: text, altitude: altitude))
     }
 
@@ -426,6 +448,51 @@ extension Assistant {
             put(Inquiry(question: "Göndereyim mi?", place: "Ali, WhatsApp", content: "Yarın akşam yedide sizde oluruz, gelirken bir şey getirelim mi?", yes: "Gönder"))
             try? await Task.sleep(for: .seconds(25))
             stop()
+        }
+    }
+
+    /// What the recognizers of this iOS know.
+    func tellLanguages() {
+        Task {
+            let new = await SpeechTranscriber.supportedLocales.map { $0.identifier(.bcp47) }.sorted().joined(separator: " ")
+            let old = await DictationTranscriber.supportedLocales.map { $0.identifier(.bcp47) }.sorted().joined(separator: " ")
+            link.send(.note("speech \(SpeechTranscriber.isAvailable): \(new)"))
+            link.send(.note("dictation: \(old)"))
+        }
+    }
+
+    /// Tells when the main thread did not answer for longer than anybody should notice.
+    private func watchForStalls(for time: Duration) {
+        Task.detached { [link] in
+            let clock = ContinuousClock()
+            let end = clock.now + time
+            while clock.now < end {
+                let asked = clock.now
+                await MainActor.run {
+                    let late = clock.now - asked
+                    if late > .milliseconds(100) { link.send(.note("the main thread was busy for \(late / .milliseconds(1)) ms")) }
+                }
+                try? await Task.sleep(for: .milliseconds(20))
+            }
+        }
+    }
+
+    /// Has one of the voices say a sentence and listens to it as if it came from the microphone: the whole way from the
+    /// first word to the answer. For tests, and only for our own Mac.
+    func rehearseHearing(_ sentence: String, for key: Key) {
+        guard link.isPaired(with: key), !phase.isBusy else { return }
+        watchForStalls(for: .seconds(12))
+        Task {
+            do {
+                let speech = try await mouth.record(sentence, as: .mert)
+                ear.rehearsal = (speech, { [link] in link.send(.note("last word said")) })
+                let clock = ContinuousClock()
+                let start = clock.now
+                try await listen()
+                link.send(.note("open after \((clock.now - start) / .milliseconds(1)) ms, \(Double(speech.count) / 24_000) s of speech"))
+            } catch {
+                link.send(.note("cannot rehearse hearing: \(error)"))
+            }
         }
     }
 
