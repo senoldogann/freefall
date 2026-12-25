@@ -61,7 +61,10 @@ final class Assistant {
     @ObservationIgnored let brains = Brains()
     @ObservationIgnored fileprivate let mouth = Mouth()
     @ObservationIgnored fileprivate let island = Island()
+    @ObservationIgnored let visitor = Visitor()
     @ObservationIgnored fileprivate var hearing: Task<Void, Never>?
+    /// When it last began or ceased to listen.
+    @ObservationIgnored private var lastTurn = ContinuousClock.now
     /// What the Mac was told to do and has not reported on.
     @ObservationIgnored private var errand: Errand?
     @ObservationIgnored private lazy var orders = Orders { [link] in link.send(.note($0)) }
@@ -117,24 +120,89 @@ final class Assistant {
 
     /// Returns as soon as the microphone is open; the rest happens by itself. Asked again, it stops waiting for more.
     func listen() async throws {
-        if phase == .listening { return await ear.finish() }
+        if phase == .listening { return await endSentence() }
         if phase == .working || phase == .asking, shownJob == nil { stop() }
         turnToOwner()
+        let turn = lastTurn
         do {
-            follow(try await openMicrophone())
+            guard island.isShown || UIApplication.shared.applicationState != .background else { throw Ear.Failure.unseen }
+            let words = try await openMicrophone()
+            // the owner can change his mind while it opens, and then change it back
+            guard turn == lastTurn else { return }
+            guard phase == .listening else { return await giveUp() }
+            follow(words)
+            Timing.mark("listening")
             link.send(.note("listening, app is \(Self.place)"))
         } catch {
             link.send(.note("not listening, app is \(Self.place): \(error)"))
-            show(.idle, "")
-            island.end(after: .zero)
+            await giveUp()
             throw error
         }
     }
 
+    /// Nothing more will be said.
+    func endSentence() async {
+        // a microphone that is closed while it opens leaves the app deaf
+        if hearing != nil { await ear.finish() }
+    }
+
+    /// What a press on a button of the phone means now.
+    var press: Press { Press.meaning(isListening: phase == .listening, hasWords: !heard.isEmpty, after: .now - lastTurn) }
+
+    /// A press on a button that leaves the app where it is.
+    func pressBehindOthers() async throws {
+        switch press {
+        case .begin:
+            Timing.begin("a button behind other apps")
+            try await listenBehindOthers()
+        case .end: await endSentence()
+        case .nothing: break
+        }
+    }
+
+    /// Listens after a press on a button of the phone. The app is behind others then or soon will be, and there the island has
+    /// to show that it listens.
+    func listenBehindOthers() async throws {
+        // a second button may have been quicker
+        if phase != .listening { try await listen() }
+        // that one may still be opening the microphone, and an app that has just come to the front may not show an island yet
+        for _ in 0..<10 where phase == .listening && (hearing == nil || !island.isShown) {
+            island.show(IslandState(phase: .listening, text: heard, altitude: altitude, inquiry: nil, outfit: Wardrobe.outfit))
+            try? await Task.sleep(for: .milliseconds(100))
+        }
+        guard phase != .listening || island.isShown else {
+            await giveUp()
+            throw Ear.Failure.unseen
+        }
+    }
+
+    /// iOS ends an app whose button returns while the audio is still open and no island is shown.
+    private func giveUp() async {
+        tellTimes()
+        stop()
+        await mouth.finishClosing()
+    }
+
+    private func tellTimes() {
+        if let times = Timing.end() { link.send(.note(times)) }
+    }
+
+    /// Why it does not listen, in words for the owner.
+    static func reason(for error: any Error) -> String {
+        (error as? Ear.Failure).map { String(localized: $0.localizedStringResource) } ?? "Seni duyamadım."
+    }
+
+    func explain(_ error: any Error) { status = Self.reason(for: error) }
+
+    /// The Mac knows which app was in front before this one.
+    func stepAside() { link.send(.stepAside) }
+
     /// Whoever speaks again does not want to hear the rest of the last answer.
     fileprivate func turnToOwner() {
         wake()
+        lastTurn = .now
         hearing?.cancel()
+        hearing = nil
         mouth.hush()
         heard = ""
         show(.listening, "")
@@ -227,8 +295,8 @@ final class Assistant {
             }
             while !hasEnded, !Task.isCancelled, !isOver(since: lastNews) { try? await Task.sleep(for: .milliseconds(20)) }
             if Task.isCancelled { return reading.cancel() }
-            if isClear {
-                // every word is understood; how the recognizer would still polish them does not matter
+            if isClear || heard.isEmpty {
+                // every word is understood, or there is none; how the recognizer would still polish them does not matter
                 reading.cancel()
                 Task { await ear.finish() }
             } else {
@@ -253,6 +321,8 @@ final class Assistant {
 
     /// Everything that happens with every new word.
     fileprivate func hear(_ text: String) {
+        // the last words of a sentence can come after its end, and would bring its island back
+        guard phase == .listening else { return }
         heard = text
         #if DEBUG
         if ear.rehearsal != nil { link.send(.note("heard \(text)")) }
@@ -265,11 +335,13 @@ final class Assistant {
     }
 
     fileprivate func handOver() {
+        tellTimes()
+        lastTurn = .now
         guard !heard.isEmpty else {
             if returnToJob() { return }
             mouth.breatheOut()
-            show(.idle, status)
-            return island.end(after: .zero)
+            show(.failed, status.isEmpty ? "Bir şey duymadım." : status)
+            return island.end(after: .seconds(2))
         }
         steps = 0
         hands.beginRequest()
@@ -310,6 +382,8 @@ final class Assistant {
     private func macCame(_ isThere: Bool) {
         isMacThere = isThere
         if isThere {
+            // before anything else, because the Mac works on the app that is in front
+            visitor.macCame()
             link.send(.settings(WireSettings(trust.current(at: .now))))
             if let address = PrivateNetwork.address { link.send(.place(address)) }
         }

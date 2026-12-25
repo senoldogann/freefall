@@ -51,6 +51,9 @@ pub enum FromApp {
     Brain { wish: brains::Wish },
     /// The phone's address in a private network, through which it can be reached from anywhere.
     Place { address: Ipv4Addr },
+    /// A button of the phone brought the app to the front, where it has nothing to show. Said again until the app from
+    /// before is back.
+    StepAside,
     /// How the app itself is doing.
     Note { text: String },
     /// A network can go without a word, so an app that wakes up asks whether this Mac is still there.
@@ -249,6 +252,7 @@ mod tests {
         assert_eq!(read(r#"{"type":"task","id":"a1","text":"saat kaç"}"#), Some(FromApp::Task { id: "a1".into(), text: "saat kaç".into() }));
         assert_eq!(read(r#"{"type":"consent","is_given":true}"#), Some(FromApp::Consent { is_given: true }));
         assert_eq!(read(r#"{"type":"stop","id":"a1"}"#), Some(FromApp::Stop { id: "a1".into() }));
+        assert_eq!(read(r#"{"type":"step_aside"}"#), Some(FromApp::StepAside));
         let settings = Settings { mode: Mode::Full, until: "2026-12-25T10:30:00".parse().ok(), opens_when_asked: true };
         assert_eq!(read(r#"{"type":"settings","settings":{"mode":"full","until":"2026-12-25T10:30:00","opens_when_asked":true}}"#), Some(FromApp::Settings { settings }));
         let forget = Correction::Forget { id: "fact:12".into() };

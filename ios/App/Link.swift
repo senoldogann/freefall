@@ -27,6 +27,8 @@ enum ToMac: Encodable {
     case brain(Brains.Wish)
     /// This phone's address in a private network.
     case place(String)
+    /// A button brought the app to the front, where it has nothing to show. The Mac knows which app was there before.
+    case stepAside
     /// Something for whoever looks after Freefall, never what the owner said.
     case note(String)
     case ping
@@ -77,6 +79,7 @@ enum ToMac: Encodable {
         case let .place(address):
             try fields.encode("place", forKey: .type)
             try fields.encode(address, forKey: .address)
+        case .stepAside: try fields.encode("step_aside", forKey: .type)
         case .ping: try fields.encode("ping", forKey: .type)
         case let .task(errand):
             try fields.encode(errand.id.uuidString, forKey: .id)
@@ -161,6 +164,8 @@ final class Link {
     /// Have not proved anything yet and cannot push the Mac out.
     private var strangers: [Caller] = []
     private var check: Task<Void, Never>?
+    /// Notes from before the Mac was there.
+    private var unsaid: [ToMac] = []
 
     var isPaired: Bool { key != nil }
     var isConnected: Bool { mac != nil }
@@ -199,7 +204,10 @@ final class Link {
         ring()
     }
 
-    func send(_ message: ToMac) { mac?.send(message) }
+    func send(_ message: ToMac) {
+        if let mac { return mac.send(message) }
+        if case .note = message { unsaid = Array(unsaid.suffix(9)) + [message] }
+    }
 
     private func ring() {
         CFNotificationCenterPostNotification(CFNotificationCenterGetDarwinNotifyCenter(), CFNotificationName(Self.bell as CFString), nil, nil, true)
@@ -251,6 +259,8 @@ final class Link {
         mac = caller
         last?.hangUp()
         onChange(true)
+        unsaid.forEach(caller.send)
+        unsaid = []
     }
 
     private func leave(_ caller: Caller) {

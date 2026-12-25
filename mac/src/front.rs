@@ -19,7 +19,7 @@ use tracing::warn;
 const HUB: &str = "com.apple.instruments.dtservicehub";
 const PROCESSES: &str = "com.apple.instruments.server.services.deviceinfo";
 /// An app that goes by faster was not used, and all that changes meanwhile is one question.
-const SETTLING: Duration = Duration::from_millis(800);
+const SETTLING: Duration = Duration::from_millis(400);
 const PATIENCE: Duration = Duration::from_secs(5);
 /// iOS refuses this service now and then. If it always does, it is left alone until the phone comes back.
 const MOST_FAILURES: u32 = 3;

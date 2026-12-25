@@ -70,10 +70,9 @@ struct SettingsView: View {
                     }
                 }
                 Section {
-                    Text("Ayarlar › Erişilebilirlik › Dokunma › Arkaya Dokun sayfasında Çift Dokunma için Freefall kestirmesini seç. İstersen bana \"arkaya dokunmayı ayarla\" de, ben yaparım.")
-                        .foregroundStyle(.soft)
-                } header: {
-                    Header("Arkaya iki kez vurunca açılsın")
+                    NavigationLink("Düğmelerle başlat") { ButtonsPage() }
+                } footer: {
+                    Footer("Telefonun bir düğmesine bas, dinleyeyim. Bir daha basarsan cümlen orada biter.")
                 }
             }
             .navigationTitle("Ayarlar")

@@ -1,5 +1,6 @@
 import AVFoundation
 import Speech
+import UIKit
 
 /// Turns what the owner says into text, on the phone. Nothing is recorded.
 @MainActor
@@ -9,6 +10,10 @@ final class Ear {
         case closed(String)
         case notAllowed
         case noTurkish
+        /// The app would have to come to the front for it, which iOS does not allow on a locked phone.
+        case locked
+        /// Behind other apps nobody could see that it listens, because the island cannot be shown.
+        case unseen
     }
 
     /// How loud it is right now, from 0 to 1.
@@ -44,6 +49,10 @@ final class Ear {
 
     /// Everything understood so far, again and again as it grows. Ends when `finish` is called.
     func listen() async throws -> AsyncThrowingStream<String, any Error> {
+        if AVAudioApplication.shared.recordPermission == .undetermined, UIApplication.shared.applicationState == .background {
+            // iOS gives a button 30 seconds, and the owner may think about its question for longer
+            throw Failure.closed("the owner was not asked yet")
+        }
         guard await AVAudioApplication.requestRecordPermission() else { throw Failure.notAllowed }
         let (sounds, sound) = AsyncStream<AVReadOnlyAudioPCMBuffer>.makeStream()
         lastVoice = .now
@@ -53,7 +62,10 @@ final class Ear {
             try await microphone.open { _ in }
             try rehearse(rehearsal.speech, into: sound, end: rehearsal.end)
         } else {
-            try await microphone.open { sound.yield($0) }
+            try await microphone.open {
+                sound.yield($0)
+                Timing.mark("first sound")
+            }
         }
         #else
         try await microphone.open { sound.yield($0) }
@@ -159,6 +171,19 @@ final class Ear {
         for index in samples.indices { sum += samples[index] * samples[index] }
         let decibels = 10 * log10(max(sum / Float(samples.count), 1e-9))
         return min(max((decibels + 50) / 40, 0), 1)
+    }
+}
+
+/// What the owner reads, in the app and from iOS after a press on a button.
+extension Ear.Failure: CustomLocalizedStringResourceConvertible {
+    var localizedStringResource: LocalizedStringResource {
+        switch self {
+        case .closed: "Mikrofon şu an başka bir uygulamada olabilir."
+        case .notAllowed: "Mikrofona izin vermen gerekiyor: Ayarlar, Uygulamalar, Freefall, Mikrofon."
+        case .noTurkish: "Bu iPhone'da Türkçe dikte bulunamadı."
+        case .locked: "Telefonun kilidini açıp yeniden dene."
+        case .unseen: "Düğmeyle dinleyebilmem için Canlı Etkinlikler açık olmalı: Ayarlar, Uygulamalar, Freefall, Canlı Etkinlikler."
+        }
     }
 }
 

@@ -70,13 +70,15 @@ what has been proved. It is loaded into every session through `CLAUDE.md`.
 
 ## 3 Buttons
 
-- [ ] T1 Camera Control makes Freefall listen. iOS brings the app to the front for it and ends it after 10 s without a camera
+- [~] T1 Camera Control makes Freefall listen. iOS brings the app to the front for it and ends it after 10 s without a camera
       picture, so it starts listening and the Mac brings the app from before back at once. Proof: press on the owner's phone
       in another app, unlocked and locked; the other app is back within a second and the sentence was heard to the end.
-- [ ] T2 Action button, Control Center and lock screen control make it listen, also locked. Proof: each pressed once.
-- [ ] T3 Side button instead of Siri. Apple allows it in Japan only and closed the request for the EU in November 2026
+      Open: built and tried in the simulator, not pressed yet.
+- [~] T2 Action button, Control Center and lock screen control make it listen, also locked. Proof: each pressed once. Open:
+      built and tried in the simulator, not pressed yet. What a locked phone does for whoever presses is B6.
+- [~] T3 Side button instead of Siri. Apple allows it in Japan only and closed the request for the EU in November 2026
       (research_notes/2026-12-25-triggers.md). Proof: one development build with the capability, to see whether the switch
-      appears here; if not, dropped.
+      appears here; if not, dropped. Open: that build, `tools/build-app.sh Debug side-button.yml`.
 
 ## 4 Look
 

@@ -1,3 +1,4 @@
+import LockedCameraCapture
 import Looks
 import SwiftUI
 
@@ -27,6 +28,7 @@ struct FreefallApp: App {
                     case let page where page.hasPrefix("page:brain:"):
                         if let provider = Provider(rawValue: page.replacing("page:brain:", with: "")) { NavigationStack { ProviderPage(provider: provider, brains: Assistant.shared.brains) }.id(provider) }
                     case "page:look": NavigationStack { AppearanceView() }
+                    case "page:buttons": NavigationStack { ButtonsPage() }
                     default: EmptyView()
                     }
                 }
@@ -35,6 +37,10 @@ struct FreefallApp: App {
                 .modifier(InStep(scheme: rehearsedColors))
                 .task { await Assistant.shared.prepare() }
                 .onOpenURL(perform: open)
+                // Camera Control on a locked phone, after Face ID
+                .onContinueUserActivity(NSUserActivityTypeLockedCameraCapture) { _ in
+                    Task { try? await Assistant.shared.visitor.press(on: "Camera Control on the lock screen") }
+                }
         }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { Assistant.shared.wake() }
@@ -60,6 +66,8 @@ struct FreefallApp: App {
                 if parts[0] == "use" { return Assistant.shared.brains.use(parts[2], of: provider) }
                 if parts[0] == "key" { return Assistant.shared.brains.keep(parts[2], for: provider) }
             }
+            // as if Camera Control had opened the app
+            if words == "button" { Task { try? await Assistant.shared.visitor.press(on: "a rehearsed button") }; return }
             if words.hasPrefix("page:") { rehearsedPage = words; return }
             for (word, key) in [("look:", Taste.lookKey), ("family:", Taste.familyKey), ("size:", Taste.sizeKey)] where words.hasPrefix(word) {
                 // nothing after the colon is the choice of the look, or of iOS

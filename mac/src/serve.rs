@@ -12,6 +12,7 @@ use tokio::sync::{mpsc, oneshot, watch};
 use tracing::{info, warn};
 
 use crate::agent::{self, Agent, AgentError, Errand, Event, Outcome, Proof, Report, Task};
+use crate::aside::Behind;
 use crate::brain::{self, Brain, BrainError, Thinker};
 use crate::brains::{self, Brains};
 use crate::companion::{self, Companion, FromApp, Missing, PlanLine, ToApp};
@@ -99,6 +100,7 @@ pub async fn serve(udid: &str) -> Result<(), ServeError> {
         last_app: String::new(),
         opened: None,
         approved: Vec::new(),
+        behind: Behind::unknown(),
     };
     let mut was_missing = false;
     let mut brought_back: Option<Instant> = None;
@@ -228,6 +230,8 @@ struct Service {
     opened: Option<Instant>,
     /// Whom the steps of the request at hand were about that he agreed to, such as "Fatma Hanım".
     approved: Vec<String>,
+    /// Kept while the phone is away: whoever presses the button of a phone that slept wants the app from before, too.
+    behind: Behind,
 }
 
 /// A pattern and its lines.
@@ -282,7 +286,9 @@ impl Service {
         let mut front = phone.front();
         let mut app = self.find_app(&mut phone).await?;
         self.runner.wake();
-        phone.is_locked().await?;
+        if !phone.is_locked().await? {
+            front.look(Instant::now());
+        }
         let mut opened_early = None;
         let mut hearing: Option<(String, Instant)> = None;
         let mut last_word: Option<Instant> = None;
@@ -358,6 +364,7 @@ impl Service {
                 }
                 shown = front.next() => {
                     self.keeper.saw(&shown, now())?;
+                    self.behind.saw(self.keeper.in_front());
                     continue;
                 }
                 Some(found) = self.keeper.found() => {
@@ -408,6 +415,7 @@ impl Service {
                 Some(Some(FromApp::Stop { id })) => self.runner.stop(&mut self.jobs, &id)?,
                 Some(Some(FromApp::Hello { .. } | FromApp::Proof { .. } | FromApp::Did { .. } | FromApp::Ping)) => {}
                 Some(Some(FromApp::Note { text })) => info!(text, "app note"),
+                Some(Some(FromApp::StepAside)) => self.behind.bring_back(&mut phone).await,
                 Some(Some(FromApp::Settings { settings })) => {
                     info!(mode = ?settings.mode, "settings");
                     self.choices.change(settings)?;

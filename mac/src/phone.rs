@@ -183,7 +183,8 @@ impl Keyboard {
 
 /// The notification for every locking and unlocking.
 pub const LOCK_CHANGED: &str = "com.apple.springboard.lockstate";
-/// The one for every change of what is in front, also to and from the home screen, but not for locking.
+/// The one for every change of what is in front, once that app has arrived, also to and from the home screen and after
+/// unlocking, but not for locking.
 pub const FRONT_CHANGED: &str = "com.apple.mobile.SubstantialTransition";
 
 /// What the phone tells without being asked, by the names iOS and apps give it.

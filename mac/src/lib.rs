@@ -1,6 +1,7 @@
 //! Freefall drives an iPhone for its owner: it reads the screen, lets Claude decide and acts.
 
 pub mod agent;
+pub mod aside;
 pub mod ax;
 pub mod brain;
 pub mod brains;

@@ -248,6 +248,11 @@ impl Keeper {
         self.own.opened(app, Instant::now());
     }
 
+    /// What was in front when the phone was asked last, without the parts of iOS that nobody opens.
+    pub fn in_front(&self) -> &[String] {
+        &self.in_front
+    }
+
     pub fn saw(&mut self, shown: &Shown, now: DateTime) -> Result<(), StoreError> {
         // what is in no catalog is a part of iOS that nobody opens
         let apps: Vec<String> = shown.apps.iter().filter(|app| self.catalog.name(app).is_some()).cloned().collect();
