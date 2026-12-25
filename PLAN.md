@@ -78,6 +78,14 @@ what has been proved. It is loaded into every session through `CLAUDE.md`.
 - [x] S16 Whether something was written or deleted is looked for with the app's own search. Proof 2026-12-25: 2 to 5 s without a
       thought, before 9 to 12 s with one. Several things of one list are chosen and deleted together: four notes in 11 instead
       of 68 s.
+- [~] S17 The 10x hunt of 2026-12-25: what was slow, what was no win and which traps there are is in
+      `research_notes/2026-12-25-10x-hunt.md`, the rank of the wins is issue #7. Every win is a pull request of its own that waits for
+      the owner. Proof on the phone, all of them together against the version before, 12 requests each: no request hung instead of
+      two (17.5 and 10.1 s), median 0.28 instead of 0.75 s; the first real sound after a press 0.61 instead of 1.16 s; processor time
+      of the waiting app 34 instead of 1,264 ms in 8 s. Open: merged, then the regression set.
+- [ ] S18 The phone comes to rest while nobody needs Freefall. Today iOS's services test our open connections every 1.1 s, day and
+      night. Proof: the phone's mean power with a dark screen and off the charger, with and without the service, five minutes each in
+      turns; if there is a difference, the same again after the change, and a request after an hour of rest as fast as before.
 
 ## 3 Buttons
 
