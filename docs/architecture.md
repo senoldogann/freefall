@@ -13,7 +13,7 @@ A request is done on the lowest level that understands it. The lower the level, 
 | Level | Where | What it does | From the last word to the effect |
 |---|---|---|---|
 | **Reflex** | phone, `ios/Reflex` and `ios/App/Hands.swift` | alarms, timers, reminders, appointments, the agenda, facts about the phone: understood by rules, done through iOS's own interfaces, without a screen, a Mac or a model | 0.3 s |
-| **At once** | Mac, `mac/src/abilities` | closing apps, locking, sound, brightness, music, dark appearance, the size of the letters, sorting the home screen, every page and the usual switches of the settings, an app's notifications: known sentences, and the phone only has to be told | 0.1 to 0.5 s |
+| **At once** | Mac, `mac/src/abilities` | closing apps, locking, sound, brightness, music, dark appearance, the size of the letters, sorting the home screen, pages of the settings and of Apple's apps by their names, the usual switches, an app's notifications: known sentences, and the phone only has to be told | 0.1 to 0.5 s |
 | **Habit** | Mac, `mac/src/core/habit.rs` | anything done once: the way is kept with gaps for names and walked again without a model | 0.5 to 2 s |
 | **Thought** | Mac, `mac/src/agent.rs` and Claude | everything else: Claude writes the whole way at once as lines ("open", "find", "tap"), the Mac carries them out as they come and asks again only when a line does not fit | 1.5 s for something easy, 3 s for each page that has to be read |
 

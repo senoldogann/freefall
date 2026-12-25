@@ -13,11 +13,12 @@ mod icons;
 mod level;
 mod light;
 mod media;
+mod pages;
 mod places;
 mod power;
 mod screenshot;
-mod settings;
 mod sound;
+mod switches;
 
 use std::sync::LazyLock;
 
@@ -39,7 +40,7 @@ use crate::store::{Layouts, StoreError};
 
 /// In the order in which the model reads about them.
 const ALL: [&Ability; 17] = [
-    &settings::SWITCH, &settings::PAGE, &settings::NOTIFICATIONS, &apps::CLOSE, &places::SHOW, &power::LOCK, &screenshot::SCREENSHOT, &sound::SOUND, &light::LIGHT, &media::MEDIA, &appearance::DARK, &appearance::TEXT, &appearance::DISPLAY, &clipboard::COPY, &icons::ICONS, &apps::UNINSTALL,
+    &switches::SWITCH, &pages::PAGE, &switches::NOTIFICATIONS, &apps::CLOSE, &places::SHOW, &power::LOCK, &screenshot::SCREENSHOT, &sound::SOUND, &light::LIGHT, &media::MEDIA, &appearance::DARK, &appearance::TEXT, &appearance::DISPLAY, &clipboard::COPY, &icons::ICONS, &apps::UNINSTALL,
     &power::POWER,
 ];
 
@@ -82,7 +83,7 @@ pub enum Work {
     /// By the name of the app.
     Uninstall(String),
     Icons(icons::Wish),
-    /// A page of the settings, by its name.
+    /// A page of an app, by its name.
     Page(String),
     /// A switch in the settings, and whether it is to be on.
     Switch(String, bool),
@@ -149,9 +150,9 @@ pub async fn carry_out<D: Device>(work: &Work, phone: &mut D, tools: &mut Tools<
         Work::Close(which) => apps::close(which, phone, tools.catalog).await.map(Told::Owner),
         Work::Uninstall(name) => apps::uninstall(name, phone, tools.catalog).await.map(|()| Told::AsWritten),
         Work::Icons(wish) => icons::arrange(wish, phone, tools).await,
-        Work::Page(name) => settings::show(name, phone, tools.catalog).await.map(|()| Told::AsWritten),
-        Work::Switch(name, is_on) => settings::turn(name, *is_on, phone).await.map(|()| Told::AsWritten),
-        Work::Notifications(app, is_on) => settings::let_notify(app, *is_on, phone, tools.catalog).await.map(|()| Told::AsWritten),
+        Work::Page(name) => pages::show(name, phone, tools.catalog).await.map(|()| Told::AsWritten),
+        Work::Switch(name, is_on) => switches::turn(name, *is_on, phone).await.map(|()| Told::AsWritten),
+        Work::Notifications(app, is_on) => switches::let_notify(app, *is_on, phone, tools.catalog).await.map(|()| Told::AsWritten),
     }
 }
 
@@ -196,8 +197,8 @@ fn is_certain(line: &str, catalog: &Catalog) -> bool {
     match action::parse(line) {
         Ok(Action::Deed(Deed { work: Work::Close(Which::Only(names) | Which::AllBut(names)), .. })) => names.iter().all(is_app),
         Ok(Action::Deed(Deed { work: Work::Uninstall(name) | Work::Notifications(name, _), .. })) => is_app(&name),
-        Ok(Action::Deed(Deed { work: Work::Page(name), .. })) => settings::page(&name).is_some(),
-        Ok(Action::Deed(Deed { work: Work::Switch(name, _), .. })) => settings::switch(&name).is_some(),
+        Ok(Action::Deed(Deed { work: Work::Page(name), .. })) => pages::is_there(&name, catalog),
+        Ok(Action::Deed(Deed { work: Work::Switch(name, _), .. })) => switches::switch(&name).is_some(),
         parsed => parsed.is_ok(),
     }
 }

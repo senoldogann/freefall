@@ -266,7 +266,7 @@ fn back() -> Row {
 /// The pages of the settings with switches on them: a part of their link, what they are called, and the switches.
 const SWITCHES: [(&str, &str, &[&str]); 5] = [
     ("root=WIFI", "Wi-Fi", &["Wi-Fi", "Özel Wi-Fi Adresi"]),
-    ("BATTERY_SAVER_MODE", "Pil", &["Uyarlanabilir Güç", "Düşük Güç Modu"]),
+    ("POWER_MODE_SPECIFIER_IDENTIFIER", "Güç Modu", &["Uyarlanabilir Güç", "Düşük Güç Modu"]),
     ("path=LOCATION", "Konum Servisleri", &["Konum Servisleri"]),
     ("NOTIFICATIONS_ID&path=net.whatsapp.WhatsApp", "WhatsApp", &["Bildirimlere İzin Ver"]),
     // this one has lost its switch

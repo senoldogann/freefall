@@ -1,38 +1,18 @@
-//! The app Ayarlar: every page of it opens by its name, and the switches people ask for are turned while they wait for nothing.
-
-mod pages;
+//! The switches of the app Ayarlar that people ask for, and whether an app may send notifications. The page opens, the switch is
+//! turned and looked at once more, and the owner is back where he was.
 
 use std::time::Duration;
 
 use tokio::time::Instant;
 
+use super::pages::{PAGE, is_meant, parts};
 use super::{Ability, Deed, Saying, Trouble, Work};
 use crate::ax::{self, Act, AxError, ObjectRef};
 use crate::core::action::all_quoted;
 use crate::core::catalog::Catalog;
-use crate::core::endings;
 use crate::core::guard::{Risk, SETTINGS};
 use crate::core::screen::{self, Item, Role, has_reached};
 use crate::ports::Device;
-use pages::{PAGES, Page, SWITCHES, Switch};
-
-pub const PAGE: Ability = Ability {
-    verb: "settings",
-    manual: &[("settings \"Pil Sağlığı\"", "open a page of Ayarlar by its name, or the one about an app: settings \"WhatsApp\"; surer than a link")],
-    read: |rest| match &all_quoted(rest)[..] {
-        [name] => {
-            let title = page(name).map_or(name.as_str(), |page| page.names[0]);
-            Some(Deed { work: Work::Page(name.clone()), doing: format!("{title} açılıyor"), done: format!("{title} açık."), risk: None })
-        }
-        _ => None,
-    },
-    sayings: &[
-        Saying { said: &["* aç", "*'i aç", "* göster", "*'i göster", "*'e git", "*'e gir", "*'e bak", "Ayarlar'da *'i aç", "Ayarlar'dan *'i aç", "Ayarlarda * aç", "Ayarlardan * aç", "Ayarlarda *'i göster"], lines: &["settings \"*1\""] },
-        Saying { said: &["Pil sağlığım kaç", "Pil sağlığım ne kadar", "Pil sağlığım nasıl", "Pil sağlığım yüzde kaç", "Batarya sağlığım kaç", "Pilimin sağlığı kaç", "Pilimin sağlığı nasıl"], lines: &["settings \"Pil Sağlığı\"", "answer value of \"Maksimum Kapasite\""] },
-        Saying { said: &["Pilim kaç kere şarj oldu", "Pilimin devir sayısı kaç", "Kaç şarj döngüm var"], lines: &["settings \"Pil Sağlığı\"", "answer value of \"Devir Sayısı\""] },
-    ],
-    fillers: &["telefonun", "telefonumun", "telefondaki", "telefonda", "telefonumda", "iphone'un"],
-};
 
 pub const SWITCH: Ability = Ability {
     verb: "switch",
@@ -72,6 +52,44 @@ pub const NOTIFICATIONS: Ability = Ability {
     fillers: PAGE.fillers,
 };
 
+pub struct Switch {
+    pub names: &'static [&'static str],
+    /// What stands next to it on its page.
+    pub label: &'static str,
+    pub link: &'static str,
+    /// Turned this way it may cut the phone off from this Mac.
+    pub cuts: Option<bool>,
+}
+
+const fn switch_at(names: &'static [&'static str], label: &'static str, link: &'static str) -> Switch {
+    Switch { names, label, link, cuts: None }
+}
+
+/// Where the links and names come from is written on the pages of the settings.
+const SWITCHES: &[Switch] = &[
+    Switch { cuts: Some(false), ..switch_at(&["Wi-Fi", "Wifi", "Kablosuz Ağ"], "Wi-Fi", "prefs:root=WIFI") },
+    switch_at(&["Bluetooth"], "Bluetooth", "prefs:root=Bluetooth"),
+    Switch { cuts: Some(true), ..switch_at(&["Uçak Modu"], "Uçak Modu", "prefs:root=ROOT#AIRPLANE_MODE") },
+    Switch { cuts: Some(false), ..switch_at(&["Hücresel Veri", "Mobil Veri", "Mobil İnternet"], "Hücresel Veri", "prefs:root=MOBILE_DATA_SETTINGS_ID") },
+    switch_at(&["Kişisel Erişim Noktası", "Hotspot", "İnternet Paylaşımı"], "Diğerleri Katılabilsin", "prefs:root=INTERNET_TETHERING"),
+    switch_at(&["Düşük Güç Modu", "Düşük Güç", "Pil Tasarrufu", "Pil Tasarruf Modu", "Pil Tasarrufu Modu", "Güç Tasarrufu", "Güç Tasarruf Modu", "Tasarruf Modu"], "Düşük Güç Modu", "settings-navigation://com.apple.Settings.Battery/POWER_MODE_SPECIFIER_IDENTIFIER"),
+    switch_at(&["Konum Servisleri", "Konum", "GPS"], "Konum Servisleri", "prefs:root=Privacy&path=LOCATION"),
+    switch_at(&["Sessiz Mod"], "Sessiz Mod", "prefs:root=Sounds"),
+    switch_at(&["True Tone"], "True Tone", "prefs:root=DISPLAY#WHITE_BALANCE"),
+    switch_at(&["Night Shift"], "Yarına Kadar Açık Bırak", "prefs:root=DISPLAY&path=BLUE_LIGHT_REDUCTION"),
+    switch_at(&["Hep Açık Ekran", "Her Zaman Açık Ekran"], "Hep Açık Ekran", "prefs:root=DISPLAY&path=ALWAYS_ON#ALWAYS_ON"),
+    switch_at(&["Otomatik Parlaklık"], "Otomatik Parlaklık", "settings-navigation://com.apple.Settings.Accessibility/DISPLAY_AND_TEXT#AUTO_BRIGHTNESS"),
+    switch_at(&["Kalın Metin", "Kalın Yazı"], "Kalın Metin", "prefs:root=ACCESSIBILITY&path=DISPLAY_AND_TEXT#ENHANCE_TEXT_LEGIBILITY"),
+    switch_at(&["Akıllı Tersine Çevir", "Ters Renkler"], "Akıllı Tersine Çevir", "prefs:root=ACCESSIBILITY&path=DISPLAY_AND_TEXT#SMART_INVERT"),
+    switch_at(&["Klasik Tersine Çevir"], "Klasik Tersine Çevir", "prefs:root=ACCESSIBILITY&path=DISPLAY_AND_TEXT#CLASSIC_INVERT"),
+    switch_at(&["Beyaz Noktayı Azalt"], "Beyaz Noktayı Azalt", "prefs:root=ACCESSIBILITY&path=DISPLAY_AND_TEXT#WHITE_POINT"),
+    switch_at(&["Saydamlığı Azalt"], "Saydamlığı Azalt", "prefs:root=ACCESSIBILITY&path=DISPLAY_AND_TEXT#REDUCE_TRANSPARENCY"),
+    switch_at(&["Hareketi Azalt"], "Hareketi Azalt", "prefs:root=ACCESSIBILITY&path=MOTION_TITLE#REDUCE_MOTION"),
+    switch_at(&["AssistiveTouch"], "AssistiveTouch", "prefs:root=ACCESSIBILITY&path=TOUCH_REACHABILITY_TITLE/AIR_TOUCH_TITLE"),
+    switch_at(&["Klavye Sesi", "Klavye Sesleri", "Tuş Sesleri", "Tuş Sesi"], "Ses", "settings-navigation://com.apple.Settings.Sounds/KEYBOARD_FEEDBACK"),
+    switch_at(&["Klavye Titreşimi", "Tuş Titreşimi"], "Dokunuş", "settings-navigation://com.apple.Settings.Sounds/KEYBOARD_FEEDBACK"),
+];
+
 fn name_and_state(rest: &str) -> Option<(String, bool)> {
     let is_on = match rest.rsplit('"').next()?.trim() {
         "on" => true,
@@ -82,29 +100,6 @@ fn name_and_state(rest: &str) -> Option<(String, bool)> {
         [name] => Some((name.clone(), is_on)),
         _ => None,
     }
-}
-
-/// Say that a page is meant and nothing about which one.
-const PAGE_WORDS: [&str; 5] = ["ayarlari", "ayari", "sayfasi", "bolumu", "menusu"];
-
-/// The words of a name without "ayarları", and whether that was there.
-fn parts(name: &str) -> (Vec<String>, bool) {
-    let mut words = endings::words(name);
-    let is_page = words.len() > 1 && words.last().is_some_and(|last| PAGE_WORDS.contains(&last.as_str()));
-    words.truncate(words.len() - usize::from(is_page));
-    (words, is_page)
-}
-
-/// Whether this is what somebody means. "Kamera" does not mean the page "Kamera ayarları", but "Pil Sağlığı ayarları" means "Pil
-/// Sağlığı". What is his he may call so: "pil sağlığım".
-fn is_meant(name: &str, said: &str) -> bool {
-    let ((name, needs_word), (said, has_word)) = (parts(name), parts(said));
-    let is_mine = |said: &[String]| matches!((said.split_last(), name.split_last()), (Some((his, start)), Some((last, before))) if start == before && his.strip_suffix('m') == Some(last));
-    (has_word || !needs_word) && (said == name || is_mine(&said))
-}
-
-pub fn page(said: &str) -> Option<&'static Page> {
-    PAGES.iter().find(|page| page.names.iter().any(|name| is_meant(name, said)))
 }
 
 /// Whoever says "Bluetooth ayarları" means the page and not the switch.
@@ -118,17 +113,6 @@ const TIME_TO_APPEAR: Duration = Duration::from_secs(3);
 /// A switch that was pressed shows it within this time, or something asks first.
 const TIME_TO_TURN: Duration = Duration::from_millis(1500);
 const BETWEEN_LOOKS: Duration = Duration::from_millis(60);
-
-/// Opens a page, or the one about an app.
-pub async fn show<D: Device>(name: &str, phone: &mut D, catalog: &Catalog) -> Result<(), Trouble> {
-    let link = match (page(name), catalog.find(name)) {
-        (Some(page), _) => page.link.to_owned(),
-        (None, Some(app)) => format!("settings-navigation://com.apple.Settings.Apps/{}", app.bundle_id),
-        (None, None) => return Err(Trouble::Refused(format!("no page is known by the name {name}; open \"Ayarlar\" and look for it"))),
-    };
-    phone.open(SETTINGS, Some(&link)).await?;
-    Ok(())
-}
 
 pub async fn turn<D: Device>(name: &str, is_on: bool, phone: &mut D) -> Result<(), Trouble> {
     let Some(switch) = switch(name) else {
@@ -197,40 +181,10 @@ async fn find<D: Device>(label: &str, process: i64, phone: &D) -> Result<Item, T
 mod tests {
     use super::*;
 
-    #[test]
-    fn a_page_is_found_by_all_that_people_call_it() {
-        let first = |said: &str| page(said).map(|page| page.names[0]);
-        for (said, expected) in [
-            ("pil sağlığı", Some("Pil Sağlığı")),
-            ("Pil Sağlığım", Some("Pil Sağlığı")),
-            ("Pil Sağlığı ayarları", Some("Pil Sağlığı")),
-            ("erişilebilirliğ", Some("Erişilebilirlik")),
-            ("otomatik kilid", Some("Otomatik Kilit")),
-            ("kamera ayarı", Some("Kamera ayarları")),
-            ("wifi", Some("Wi-Fi")),
-            ("duvar kağıdı", Some("Duvar Kâğıdı")),
-            // apps, and what is only like a page
-            ("Kamera", None),
-            ("Safari", None),
-            ("Pil Sağlık", None),
-            ("ayarları", None),
-            ("", None),
-        ] {
-            assert_eq!(first(said), expected, "{said}");
-        }
-    }
-
     /// Whoever adds one is told here what does not fit.
     #[test]
-    fn no_name_stands_for_two_things_and_every_link_leads_into_the_settings() {
-        for (at, one) in PAGES.iter().enumerate() {
-            assert!(one.names.iter().all(|name| page(name).is_some_and(|found| found.link == one.link)), "{:?} is somebody else, too", PAGES[at].names);
-        }
+    fn no_name_stands_for_two_switches() {
         assert!(SWITCHES.iter().all(|one| one.names.iter().all(|name| switch(name).is_some_and(|found| found.names == one.names))));
-        let links = PAGES.iter().map(|page| page.link).chain(SWITCHES.iter().map(|switch| switch.link));
-        for link in links {
-            assert!(link.starts_with("prefs:root=") || link.starts_with("settings-navigation://com.apple.Settings."), "{link}");
-        }
     }
 
     #[test]

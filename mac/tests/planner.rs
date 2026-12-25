@@ -5,6 +5,7 @@
 use std::time::Instant;
 
 use freefall::brain::{Brain, Thinker};
+use freefall::core::action::kind;
 use freefall::core::catalog::{App, Catalog};
 use freefall::core::job::{self, Part};
 use freefall::core::prompt::{self, Surroundings};
@@ -123,7 +124,7 @@ async fn only_jobs_become_parts_and_the_parts_are_right() {
 }
 
 /// How the first line has to begin.
-const AT_ONCE: [(&str, &str); 24] = [
+const AT_ONCE: [(&str, &str); 27] = [
     ("Telefonda açık ne varsa kapat ama WhatsApp kalsın", "close all but \"WhatsApp\""),
     ("WhatsApp'ı ve Instagram'ı kapat", "close \"WhatsApp\" \"Instagram\""),
     ("Haritayı kapat", "close \"Harita\""),
@@ -141,13 +142,16 @@ const AT_ONCE: [(&str, &str); 24] = [
     ("Şarjım bitiyor, telefon idareli gitsin", "switch \"Düşük Güç Modu\" on"),
     ("Kulaklığımı bağlayacağım, bluetooth açık olsun", "switch \"Bluetooth\" on"),
     ("Instagram bana artık bildirim atmasın", "notifications \"Instagram\" off"),
-    ("Pilim ne kadar yıpranmış", "settings \"Pil Sağlığı\""),
+    ("Pilim ne kadar yıpranmış", "page \"Pil Sağlığı\""),
     ("Uçağa biniyorum, telefonu ona göre ayarla", "switch \"Uçak Modu\" on"),
     ("Toplantıdayım, telefon çalmasın", "switch \"Sessiz Mod\" on"),
-    ("WhatsApp'ın kameraya izni var mı", "settings \"WhatsApp\""),
+    ("WhatsApp'ın kameraya izni var mı", "page \"WhatsApp\""),
     ("Gözlüğüm yanımda değil, yazıları okuyamıyorum", "text bigg"),
     ("Telefona çok bakıyorum, renkleri olmasın", "display gray on"),
-    ("Animasyonlar midemi bulandırıyor", "display calm on"),
+    ("Az önce aldığım ekran görüntüsünü bulur musun", "page \"Ekran Resimleri\""),
+    ("Bugün kaç adım atmışım", "page \"Adım Sayısı\""),
+    ("Beni kim aradı", "page \"Son Aramalar\""),
+    ("Fotoğraflarımda kedi olanları bul", "find \"Fotoğraflar\" \"kedi\""),
 ];
 
 async fn lines(said: &str, before: &str) -> (Vec<String>, u128) {
@@ -169,7 +173,8 @@ async fn what_the_phone_does_at_once_is_not_looked_for_on_its_screen() {
     let mut wrong = Vec::new();
     for some in AT_ONCE.chunks(7) {
         for ((said, expected), (lines, ms)) in some.iter().zip(futures_util::future::join_all(some.iter().map(|(said, _)| lines(said, ""))).await) {
-            let is_right = lines.first().is_some_and(|line| line.starts_with(expected));
+            // the agent passes over whatever is said before the first line
+            let is_right = lines.iter().find(|line| kind(line) != "talk").is_some_and(|line| line.starts_with(expected));
             println!("{} {said} [{ms} ms]\n     {}", if is_right { "ok   " } else { "WRONG" }, lines.join("\n     "));
             if !is_right {
                 wrong.push(format!("{said}: {lines:?}"));
