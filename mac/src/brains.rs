@@ -238,7 +238,7 @@ pub async fn examine(choice: Choice, key: Option<Secret>) -> Result<Trial, Brain
 
 /// How many answers were right, and how long the first line took in the middle.
 async fn answer_all(thinker: &Thinker) -> Result<(usize, u64), BrainError> {
-    let mut brain = Brain::start(thinker, prompt::SYSTEM)?;
+    let mut brain = Brain::start(thinker, prompt::SYSTEM);
     let (mut right, mut times) = (0, Vec::new());
     for question in &trial::QUESTIONS {
         let start = Instant::now();

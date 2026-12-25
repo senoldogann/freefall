@@ -101,8 +101,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
     };
     let thinker = Thinker::plan(&model);
-    let mut brain = Brain::start(&thinker, prompt::SYSTEM)?;
-    let mut judge = Brain::start(&thinker.with_claude(consent::JUDGE_MODEL), consent::JUDGE)?;
+    let mut brain = Brain::start(&thinker, prompt::SYSTEM);
+    let mut judge = Brain::start(&thinker.with_claude(consent::JUDGE_MODEL), consent::JUDGE);
     let start = Instant::now();
     let mut phone = Phone::connect(&mut Way::new(&phone, store::anywhere(&phone)?)).await?;
     let catalog = Catalog::new(phone.apps().await?);
@@ -123,7 +123,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         let task = Task { request: task, words: task, plans: &mut plans, facts: Vec::new(), is_following: false, known: Vec::new(), limits: limits.clone(), consent: Consent { mode: Mode::Smart, judge: Some(&mut judge), owner: None }, book: Book::new(&mut jobs, task, task, None), hands: None, stopped };
         let outcome = Agent::run(&mut phone, &mut brain, &catalog, task, None, &notify).await;
         // the next task gets a fresh conversation
-        brain = Brain::start(&thinker, prompt::SYSTEM)?;
+        brain = Brain::start(&thinker, prompt::SYSTEM);
         let text = match outcome.map(|report| report.outcome) {
             Ok(Outcome::Done(text)) => format!("done: {text}"),
             Ok(Outcome::Answer(text)) => format!("answer: {text}"),

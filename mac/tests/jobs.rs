@@ -293,7 +293,7 @@ enum Claude {
 impl Claude {
     fn new(scenario: &'static Scenario, is_judge: bool, is_real: bool, accent: usize) -> Self {
         let real = || if is_judge { Brain::start(&Thinker::plan(JUDGE_MODEL), JUDGE) } else { Brain::start(&Thinker::plan("claude-sonnet-5-6"), prompt::SYSTEM) };
-        if is_real { Self::Real(Box::new(real().expect("claude starts"))) } else { Self::Script(Script::new(scenario, is_judge, accent)) }
+        if is_real { Self::Real(Box::new(real())) } else { Self::Script(Script::new(scenario, is_judge, accent)) }
     }
 }
 

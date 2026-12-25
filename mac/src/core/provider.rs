@@ -81,6 +81,8 @@ pub enum Trouble {
     /// It answered with this status instead of an answer.
     Status(u16),
     Unreachable,
+    /// Its program is not on this Mac.
+    Absent,
     /// It would have to be paid for, although the owner chose his plan.
     Costs,
 }
@@ -90,6 +92,7 @@ pub fn explain(provider: Provider, trouble: Trouble) -> String {
     let (name, to) = (provider.name(), provider.dative());
     match trouble {
         Trouble::Costs => "Mac'teki Claude artık aboneliğinle çalışmıyor, para harcamamak için durdum. Terminal'de claude auth login yaz.".into(),
+        Trouble::Absent => "Mac'inde Claude Code açılmıyor. Terminal'de claude yazıp çalıştığına bak.".into(),
         Trouble::Status(401 | 403) => format!("{name} anahtarını kabul etmedi. Ayarlar'da Beyin sayfasından yenile."),
         Trouble::Status(402) => format!("{name} hesabında bakiye kalmamış."),
         Trouble::Status(404) => format!("{name} bu modeli tanımıyor. Ayarlar'da Beyin sayfasından başka bir model seç."),
