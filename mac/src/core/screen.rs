@@ -274,24 +274,41 @@ pub fn render(screen: &Screen) -> String {
     }
     let long: usize = screen.items.iter().filter_map(|item| item.whole.as_ref()).map(|(label, value)| label.len().min(SHOWN) + value.len().min(SHOWN)).sum();
     for (index, item) in screen.items.iter().enumerate() {
-        let (label, value) = match &item.whole {
-            Some((label, value)) if long <= MOST_SHOWN => (shown(label, SHOWN), shown(value, SHOWN)),
-            Some((label, value)) => (shown(label, LONGEST_LABEL), shown(value, LONGEST_VALUE)),
-            None => (item.label.clone(), item.value.clone()),
-        };
-        text += &format!("\n{} {}", index + 1, item.role.name());
-        text += &if label.is_empty() { format!(" without a name ({})", place(item, screen)) } else { format!(" \"{label}\"") };
-        if !value.is_empty() {
-            text += &format!(" = {value}");
-        }
-        if item.is_selected {
-            text += ", selected";
-        }
-        if !item.is_enabled {
-            text += ", disabled";
-        }
+        text += &format!("\n{} {}", index + 1, line(item, screen, long <= MOST_SHOWN));
     }
     text
+}
+
+/// One item as the model reads it. Of a long text it sees more if there is room.
+fn line(item: &Item, screen: &Screen, has_room: bool) -> String {
+    let (label, value) = match &item.whole {
+        Some((label, value)) if has_room => (shown(label, SHOWN), shown(value, SHOWN)),
+        Some((label, value)) => (shown(label, LONGEST_LABEL), shown(value, LONGEST_VALUE)),
+        None => (item.label.clone(), item.value.clone()),
+    };
+    let name = if label.is_empty() { format!("without a name ({})", place(item, screen)) } else { format!("\"{label}\"") };
+    let value = if value.is_empty() { value } else { format!(" = {value}") };
+    let state = [(item.is_selected, ", selected"), (!item.is_enabled, ", disabled")].into_iter().filter(|(is_so, _)| *is_so).map(|(_, word)| word).collect::<String>();
+    format!("{} {name}{value}{state}", item.role.name())
+}
+
+/// All that stands on a page, line by line, for whoever puts several together.
+pub fn lines(screen: &Screen) -> Vec<String> {
+    screen.items.iter().filter(|item| !(item.label.is_empty() && item.value.is_empty())).map(|item| line(item, screen, true)).collect()
+}
+
+/// What stands on a page now that it was moved and did not stand on it before, line by line. What is written twice was moved
+/// together with its neighbours or is something else, so the way they moved tells one from the other.
+pub fn came(before: &Screen, now: &Screen) -> Vec<String> {
+    const NEAR: f64 = 3.0;
+    let is_same = |a: &Item, b: &Item| a.role == b.role && a.label == b.label && a.value == b.value;
+    let moves = |item: &Item| before.items.iter().filter(|old| is_same(old, item)).map(|old| old.frame.y - item.frame.y).collect::<Vec<_>>();
+    // the bars above and below stay where they are
+    let moving: Vec<(&Item, Vec<f64>)> = now.items.iter().map(|item| (item, moves(item))).filter(|(_, moves)| !moves.iter().any(|by| by.abs() < NEAR)).collect();
+    let agree = |by: f64| moving.iter().filter(|(_, moves)| moves.iter().any(|other| (other - by).abs() < NEAR)).count();
+    let moved = moving.iter().flat_map(|(_, moves)| moves).copied().max_by_key(|by| agree(*by));
+    let is_new = |moves: &[f64]| moved.is_none_or(|by| !moves.iter().any(|other| (other - by).abs() < NEAR));
+    moving.iter().filter(|(item, moves)| is_new(moves) && !(item.label.is_empty() && item.value.is_empty())).map(|(item, _)| line(item, now, true)).collect()
 }
 
 fn shown(text: &str, limit: usize) -> String {
@@ -500,6 +517,25 @@ pub(crate) mod tests {
         let many = page(&[(48, 0, longer.as_str(), ""); 14]);
         let lines = render(&many);
         assert!(lines.lines().skip(1).all(|line| line.ends_with("…\"") && line.chars().count() < 110) && lines.lines().count() == 15, "{lines}");
+    }
+
+    #[test]
+    fn of_a_page_that_moved_only_what_came_is_told() {
+        let shown = |from: usize| {
+            let messages = ["Selam", "Tamam", "Yarın mı?", "Tamam", "Saat kaçta", "Yedide", "Tamam", "Görüşürüz"];
+            let mut rows = vec![(48, traits::HEADER, "Ali", "")];
+            rows.extend(messages[from..(from + 4).min(messages.len())].iter().map(|text| (48, 0, *text, "")));
+            // the field below the messages does not move
+            rows.push((49, 0, "Mesaj", ""));
+            page(&rows)
+        };
+        assert_eq!(came(&shown(0), &shown(2)), ["text \"Saat kaçta\"", "text \"Yedide\""]);
+        // the same word again is another message
+        assert_eq!(came(&shown(2), &shown(4)), ["text \"Tamam\"", "text \"Görüşürüz\""]);
+        assert_eq!(came(&shown(4), &shown(2)), ["text \"Yarın mı?\"", "text \"Tamam\""]);
+        assert_eq!(came(&shown(3), &shown(3)), [""; 0]);
+        // nothing of the page before is left
+        assert_eq!(came(&page(&[(48, 0, "Bir", "")]), &page(&[(48, 0, "İki", ""), (48, 0, "Üç", "")])).len(), 2);
     }
 
     #[test]

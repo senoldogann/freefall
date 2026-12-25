@@ -520,6 +520,7 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
                     return refuse("there is nothing more in that direction");
                 }
             }
+            Action::ReadOn(direction, pages) => return self.read_on(direction, pages).await.map(Next::Read),
             Action::Back => {
                 if !self.back().await? {
                     return refuse("there is no page to go back to");

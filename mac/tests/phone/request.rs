@@ -16,13 +16,19 @@ use super::{Fate, World, catalog, nowhere};
 /// Says the same to everything, and keeps what it was asked.
 pub struct Voice {
     lines: &'static [&'static str],
+    /// What it says from the second question on, if that is something else.
+    later: Option<&'static [&'static str]>,
     at: usize,
     pub asked: Vec<String>,
 }
 
 impl Voice {
     pub fn new(lines: &'static [&'static str]) -> Self {
-        Self { lines, at: 0, asked: Vec::new() }
+        Self { lines, later: None, at: 0, asked: Vec::new() }
+    }
+
+    pub fn then(&mut self, lines: &'static [&'static str]) {
+        self.later = Some(lines);
     }
 }
 
@@ -35,12 +41,13 @@ impl Mind for Voice {
 
     async fn next_line(&mut self) -> Result<Option<String>, BrainError> {
         self.at += 1;
-        Ok(self.lines.get(self.at - 1).map(|line| (*line).to_owned()))
+        let lines = self.later.filter(|_| self.asked.len() > 1).unwrap_or(self.lines);
+        Ok(lines.get(self.at - 1).map(|line| (*line).to_owned()))
     }
 }
 
 /// No job is kept here.
-struct Nowhere;
+pub struct Nowhere;
 
 impl Keep for Nowhere {
     fn all(&self) -> &[Job] {

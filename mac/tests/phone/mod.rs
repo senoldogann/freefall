@@ -320,6 +320,8 @@ struct State {
     is_shy: bool,
     /// The switches in the settings that are on.
     on: HashSet<String>,
+    /// What stands on the page ornek.fi/kosullar.
+    article: Vec<String>,
 }
 
 /// A page that makes way for another one.
@@ -432,6 +434,7 @@ impl State {
             return [back(), title(name)].into_iter().chain(switches.iter().map(switch)).collect();
         }
         match page.as_str() {
+            "kosullar" => [title("Koşullar")].into_iter().chain(self.article.iter().map(|line| text(line))).collect(),
             "emin misin" => vec![title("Konum Servisleri kapatılsın mı?"), button("Vazgeç", Does::Back), button("Kapat", Does::Turns)],
             "sohbetler" => {
                 let row = |(name, messages): &(String, Vec<String>)| {
@@ -583,6 +586,7 @@ impl State {
             (MAPS, _) => words("daddr=").or_else(|| words("q=")).map(|place| format!("yer:{}", place.split('&').next().unwrap_or_default())),
             (_, Some(link)) if link.contains("/randevu") => Some("randevu".into()),
             (_, Some(link)) if link.contains("/kasa") => Some("kasa".into()),
+            (SAFARI, Some(link)) if link.contains("/kosullar") => Some("kosullar".into()),
             (SAFARI, Some(link)) if link.contains("ornek.fi") && !link.contains("/iletisim") && !link.contains("/sepet") && !link.contains("/kasa") => Some("ornek.fi".into()),
             (_, Some(link)) if link.contains("/iletisim") => Some("form".into()),
             (_, Some(link)) if link.contains("/sepet") => Some("sepet".into()),
@@ -599,6 +603,8 @@ impl State {
     /// False if no field has the cursor.
     fn write(&mut self, text: &str) -> bool {
         let Some(field) = self.focused.clone() else { return false };
+        // what a search finds begins at the top
+        self.scrolled = 0;
         // a note is kept with every letter, without anybody saving it
         match self.page().strip_prefix("not:").and_then(|index| index.parse::<usize>().ok()) {
             Some(index) if index < self.notes.len() => self.notes[index] = text.to_owned(),
@@ -716,6 +722,23 @@ impl World {
             state.is_signed_in = true;
             state.facts.push("giriş: ali".into());
         }
+    }
+
+    /// These are the messages of a chat now, the latest last.
+    pub fn write_to_each_other(&self, name: &str, messages: Vec<String>) {
+        let mut state = lock(&self.0);
+        state.chats.retain(|(other, _)| other != name);
+        state.chats.push((name.to_owned(), messages));
+    }
+
+    /// This stands on the page ornek.fi/kosullar.
+    pub fn publish(&self, article: Vec<String>) {
+        lock(&self.0).article = article;
+    }
+
+    /// These are all notes there are.
+    pub fn keep_notes(&self, notes: Vec<String>) {
+        lock(&self.0).notes = notes;
     }
 
     /// Turns these switches of the settings on.
