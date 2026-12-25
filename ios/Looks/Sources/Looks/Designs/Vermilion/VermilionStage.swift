@@ -11,7 +11,7 @@ struct VermilionStage: View {
                 Circle()
                     .fill(colors.signal)
                     .frame(width: sun, height: sun)
-                    .overlay { KitPhaseSign(flight: flight, scale: 0.28) }
+                    .overlay { KitPhaseSign(flight: flight, scale: 0.28, ink: .onSignal) }
                 Rectangle().fill(colors.ink.opacity(0.35)).frame(width: 1, height: max(area.size.height - sun, 24))
             }
             .frame(width: area.size.width, height: area.size.height)

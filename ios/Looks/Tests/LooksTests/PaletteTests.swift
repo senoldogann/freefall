@@ -1,7 +1,8 @@
-import Looks
 import LooksStudio
 import SwiftUI
 import Testing
+
+@testable import Looks
 
 /// Light, dark, and both with Increase Contrast.
 enum Variant: CaseIterable {
@@ -37,6 +38,16 @@ struct PaletteTests {
         expect("onSignal", shade(\.onSignal), on: "signal", shade(\.signal), over: shade(\.ground), atLeast: forText)
     }
 
+    /// It is light or dark as iOS is, also for a look that exists only by day or only at night.
+    @Test("on a lock screen that does not follow the look", arguments: Look.all, Variant.allCases)
+    func lockScreen(look: Look, variant: Variant) {
+        let shade = { (role: KeyPath<Palette, Swatch>) in look.palette[keyPath: role].shade(variant.scheme, variant.contrast) }
+        let ground = shade(\.lock)
+        expect("ink", shade(\.ink), on: "lock", ground, over: ground, atLeast: forText)
+        expect("soft", shade(\.soft), on: "lock", ground, over: ground, atLeast: forText)
+        expect("onSignal", shade(\.onSignal), on: "signal", shade(\.signal), over: ground, atLeast: forText)
+    }
+
     @Test("on the black of the Dynamic Island", arguments: Look.all, [ColorSchemeContrast.standard, .increased])
     func island(look: Look, contrast: ColorSchemeContrast) {
         let shade = { (role: KeyPath<Palette, Swatch>) in look.palette[keyPath: role].shade(.dark, contrast) }
@@ -45,6 +56,14 @@ struct PaletteTests {
         expect("soft", shade(\.soft), on: "island", black, over: black, atLeast: forText)
         expect("signal", shade(\.signal), on: "island", black, over: black, atLeast: forSigns)
         expect("ink", shade(\.ink), on: "quiet on island", shade(\.quiet), over: black, atLeast: forText)
+    }
+
+    @Test("a sign on whatever colour lies under it")
+    func counterpart() {
+        for hex in stride(from: UInt32(0), through: 0xFFFFFF, by: 4099) {
+            let ground = Shade(hex, opacity: 1)
+            #expect(Contrast.ratio(ground.counterpart, on: ground, over: ground) >= forSigns, "on \(String(hex, radix: 16))")
+        }
     }
 
     private func expect(_ name: String, _ text: Shade, on place: String, _ ground: Shade, over below: Shade, atLeast least: Double) {

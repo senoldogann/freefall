@@ -6,7 +6,7 @@ struct AuroraStage: View {
     var body: some View {
         ZStack {
             KitBands(flight: flight, tint: colors.signal)
-            Circle().strokeBorder(colors.signal.opacity(0.7), lineWidth: 2).padding(70)
+            Circle().fill(colors.ground).strokeBorder(colors.signal.opacity(0.7), lineWidth: 2).padding(70)
             KitPhaseSign(flight: flight, scale: 0.16)
         }
         .contentShape(.circle)

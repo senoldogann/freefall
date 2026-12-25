@@ -6,7 +6,7 @@ struct ThumbStage: View {
     var body: some View {
         ZStack {
             KitBands(flight: flight, tint: colors.signal)
-            KitPhaseSign(flight: flight, scale: 0.2)
+            KitPhaseSign(flight: flight, scale: 0.2, isCleared: true)
         }
         .contentShape(.rect)
     }
