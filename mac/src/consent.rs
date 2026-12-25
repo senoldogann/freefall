@@ -143,15 +143,17 @@ pub type AskOwner = mpsc::UnboundedSender<(Inquiry, oneshot::Sender<bool>)>;
 
 pub struct Consent<'a> {
     pub mode: Mode,
-    pub judge: &'a mut Brain,
+    /// `None` if somebody else than Claude thinks: only Claude has shown in our cases that it can judge. Then the owner
+    /// decides whatever the judge would.
+    pub judge: Option<&'a mut Brain>,
     /// `None` when nobody is there to ask, for example at planned work.
     pub owner: Option<AskOwner>,
 }
 
 impl Consent<'_> {
-    pub async fn opinion(&mut self, question: &Question<'_>) -> Result<Opinion, BrainError> {
-        self.judge.ask(&for_judge(question), None).await?;
-        Ok(read(&self.judge.next_line().await?.unwrap_or_default()))
+    pub async fn opinion(judge: &mut Brain, question: &Question<'_>) -> Result<Opinion, BrainError> {
+        judge.ask(&for_judge(question), None).await?;
+        Ok(read(&judge.next_line().await?.unwrap_or_default()))
     }
 
     /// `Go`, `Refuse` or `ByHand`; the owner has been asked where he has to be.
@@ -160,7 +162,12 @@ impl Consent<'_> {
         if rule == Rule::Free {
             return Ok(Step::Go);
         }
-        Ok(match decide(rule, self.opinion(question).await?) {
+        let step = match self.judge.as_deref_mut() {
+            Some(judge) => decide(rule, Self::opinion(judge, question).await?),
+            None if rule == Rule::HandOver => Step::ByHand,
+            None => Step::AskOwner,
+        };
+        Ok(match step {
             Step::AskOwner if self.ask_owner(question).await => Step::Go,
             Step::AskOwner => Step::Refuse,
             step => step,

@@ -10,7 +10,8 @@ use tokio::sync::{mpsc, oneshot, watch};
 use tracing::{info, warn};
 
 use crate::agent::{self, Agent, AgentError, Errand, Event, Outcome, Report, Task};
-use crate::brain::{self, Brain, BrainError};
+use crate::brain::{self, Brain, BrainError, Mind};
+use crate::brains::{self, Brains};
 use crate::companion::{self, Companion, FromApp, Missing, PlanLine, ToApp};
 use crate::consent::{self, Consent};
 use crate::control;
@@ -20,6 +21,7 @@ use crate::core::fact;
 use crate::core::guard::Limits;
 use crate::core::habit;
 use crate::core::prompt;
+use crate::core::provider::{Provider, Trouble, explain};
 use crate::core::schedule::{self, Plan};
 use crate::core::screen::Screen;
 use crate::core::words::fold;
@@ -61,21 +63,24 @@ pub enum ServeError {
     Control(#[from] std::io::Error),
 }
 
-pub async fn serve(udid: &str, model: &str) -> Result<(), ServeError> {
+pub async fn serve(udid: &str) -> Result<(), ServeError> {
     let seal = store::seal()?;
+    let brains = Brains::load()?;
+    let mind = brains.mind();
     let mut service = Service {
         udid: udid.to_owned(),
         way: Way::new(udid, store::anywhere(udid)?),
         key: store::shared_key()?,
-        talk: Conversation::new(model)?,
-        judge: judge()?,
+        talk: Conversation::new(&mind)?,
+        judge: judge(&mind)?,
+        brains,
         plans: Plans::load(&seal)?,
         is_passcode_wrong: false,
         is_paired: false,
         last: None,
         rehearsals: control::listen()?,
         habits: Habits::load(&seal)?,
-        keeper: Keeper::load(&seal)?,
+        keeper: Keeper::load(&seal, mind)?,
         choices: Choices::load()?,
         lessons: mpsc::unbounded_channel(),
         last_habit: None,
@@ -129,25 +134,26 @@ fn watch_sign_in() -> mpsc::UnboundedReceiver<SignIn> {
     sign_ins
 }
 
-fn judge() -> Result<Brain, BrainError> {
-    Brain::start(consent::JUDGE_MODEL, consent::JUDGE)
+/// Nobody but Claude judges.
+fn judge(mind: &Mind) -> Result<Option<Brain>, BrainError> {
+    mind.is_claude().then(|| Brain::start(&mind.with_claude(consent::JUDGE_MODEL), consent::JUDGE)).transpose()
 }
 
 fn now() -> DateTime {
     Zoned::now().datetime()
 }
 
-/// A Claude process with the talk so far, and a fresh one that is already warm for the next talk.
+/// The talk so far, and a fresh one that is already warm for the next.
 struct Conversation {
-    model: String,
+    mind: Mind,
     current: Brain,
     spare: Brain,
     last_used: Option<Instant>,
 }
 
 impl Conversation {
-    fn new(model: &str) -> Result<Self, BrainError> {
-        Ok(Self { model: model.to_owned(), current: Brain::start(model, prompt::SYSTEM)?, spare: Brain::start(model, prompt::SYSTEM)?, last_used: None })
+    fn new(mind: &Mind) -> Result<Self, BrainError> {
+        Ok(Self { mind: mind.clone(), current: Brain::start(mind, prompt::SYSTEM)?, spare: Brain::start(mind, prompt::SYSTEM)?, last_used: None })
     }
 
     /// Whether the next request belongs to what was just talked about. If not, a new conversation begins.
@@ -161,7 +167,7 @@ impl Conversation {
     }
 
     fn start_over(&mut self) -> Result<(), BrainError> {
-        self.current = std::mem::replace(&mut self.spare, Brain::start(&self.model, prompt::SYSTEM)?);
+        self.current = std::mem::replace(&mut self.spare, Brain::start(&self.mind, prompt::SYSTEM)?);
         self.last_used = None;
         Ok(())
     }
@@ -174,7 +180,9 @@ struct Service {
     key: Vec<u8>,
     talk: Conversation,
     /// The second opinion on steps that cannot be undone.
-    judge: Brain,
+    judge: Option<Brain>,
+    /// Whom the owner lets think.
+    brains: Brains,
     plans: Plans,
     /// The phone refused the passcode; trying it again could lock the owner out.
     is_passcode_wrong: bool,
@@ -320,6 +328,11 @@ impl Service {
                     self.show_memory(app.as_ref(), None);
                     continue;
                 }
+                Some(news) = self.brains.news() => {
+                    self.brains.take(news)?;
+                    self.show_brains(app.as_ref());
+                    continue;
+                }
                 Some(sign_in) = self.sign_ins.recv() => {
                     self.sign_in = Some(sign_in);
                     self.show_notices(app.as_ref());
@@ -358,6 +371,7 @@ impl Service {
                     self.show_plans(app.as_ref());
                 }
                 Some(Some(FromApp::Memory { correction })) => self.correct(&correction, &mut guess, app.as_ref())?,
+                Some(Some(FromApp::Brain { wish })) => self.choose(wish, &mut guess, app.as_ref())?,
                 // the app somebody talks about can open before the sentence is over
                 Some(Some(FromApp::Hearing { text })) => {
                     last_word = Some(Instant::now());
@@ -415,6 +429,9 @@ impl Service {
                         self.keep_appointment(&plan, &mut phone, &catalog, &mut app).await?;
                         self.keeper.worked(begun);
                     }
+                    for wish in std::mem::take(&mut self.brains.postponed) {
+                        self.choose(wish, &mut guess, app.as_ref())?;
+                    }
                     for correction in std::mem::take(&mut self.keeper.postponed) {
                         self.correct(&correction, &mut guess, app.as_ref())?;
                     }
@@ -454,9 +471,9 @@ impl Service {
             return;
         }
         let (said, way, page, tell) = (said.to_owned(), report.way.clone(), report.page.clone(), self.lessons.0.clone());
-        let names = self.keeper.names(now().date());
+        let (mind, names) = (self.talk.mind.clone(), self.keeper.names(now().date()));
         tokio::spawn(async move {
-            match teacher::learn(&teacher::Finished { said: &said, way: &way, result: &result, page: &page, names: &names }).await {
+            match teacher::learn(&mind, &teacher::Finished { said: &said, way: &way, result: &result, page: &page, names: &names }).await {
                 Ok(Some(lesson)) => drop(tell.send(lesson)),
                 Ok(None) => info!("nothing to learn from that"),
                 Err(error) => warn!(%error, "the teacher failed"),
@@ -490,6 +507,7 @@ impl Service {
                 self.is_paired = true;
                 self.show_plans(Some(&app));
                 self.show_memory(Some(&app), None);
+                self.show_brains(Some(&app));
                 self.show_notices(Some(&app));
                 return Ok(Some(app));
             }
@@ -518,8 +536,30 @@ impl Service {
         }
     }
 
+    /// They are about the owner's plan, which matters only while it is used.
     fn notices(&self) -> Vec<String> {
-        self.sign_in.as_ref().map(|sign_in| account::notices(sign_in, &self.talk.current.allowance, &Zoned::now())).unwrap_or_default()
+        let sign_in = self.sign_in.as_ref().filter(|_| self.brains.provider() == Provider::ClaudePlan);
+        sign_in.map(|sign_in| account::notices(sign_in, &self.talk.current.allowance(), &Zoned::now())).unwrap_or_default()
+    }
+
+    fn show_brains(&self, app: Option<&Companion>) {
+        if let Some(app) = app {
+            app.send(ToApp::Brains { page: self.brains.page() });
+        }
+    }
+
+    /// Does what the owner wants on the page "Beyin". If somebody else thinks from now on, everything begins anew.
+    fn choose(&mut self, wish: brains::Wish, guess: &mut Option<Guess>, app: Option<&Companion>) -> Result<(), ServeError> {
+        if self.brains.obey(wish)? {
+            let mind = self.brains.mind();
+            guess.take();
+            self.talk = Conversation::new(&mind)?;
+            self.judge = judge(&mind)?;
+            self.keeper.mind = mind;
+            self.show_notices(app);
+        }
+        self.show_brains(app);
+        Ok(())
     }
 
     async fn keep_appointment(&mut self, plan: &Plan, phone: &mut Phone, catalog: &Catalog, app: &mut Option<Companion>) -> Result<(), ServeError> {
@@ -639,7 +679,7 @@ impl Service {
         // nobody watches planned work, so there is nobody to ask
         let (ask, mut questions) = mpsc::unbounded_channel();
         let mode = if wish.id.is_some() { self.choices.now().mode(now()) } else { self.choices.now().mode_for_plans(now()) };
-        let consent = Consent { mode, judge: &mut self.judge, owner: (app.is_some() && wish.id.is_some()).then_some(ask) };
+        let consent = Consent { mode, judge: self.judge.as_mut(), owner: (app.is_some() && wish.id.is_some()).then_some(ask) };
         let (hands, mut orders) = mpsc::unbounded_channel();
         let hands = app.is_some().then_some(hands);
         let limits = Limits { may_change: true, apps: None };
@@ -676,6 +716,7 @@ impl Service {
                             let _ = reply.send(is_given);
                         },
                         Some(FromApp::Memory { correction }) => self.keeper.postponed.push(correction),
+                        Some(FromApp::Brain { wish }) => self.brains.postponed.push(wish),
                         _ => {}
                     },
                 }
@@ -705,14 +746,11 @@ impl Service {
             Ok(Outcome::Failed(text)) => ToApp::Failed { text },
             Ok(Outcome::Stopped) => ToApp::Failed { text: "Durdurdum.".into() },
             Err(AgentError::Brain(error)) => {
-                warn!(%error, "claude failed");
-                let text = match (&error, self.notices().into_iter().next()) {
-                    (BrainError::Costs(_), _) => "Mac'teki Claude artık aboneliğinle çalışmıyor, para harcamamak için durdum. Terminal'de claude auth login yaz.".into(),
-                    (_, Some(notice)) => notice,
-                    (_, None) => "Claude'a ulaşamadım. Mac'in internete bağlı mı?".into(),
-                };
+                warn!(%error, "whoever thinks failed");
+                let notice = self.notices().into_iter().next().filter(|_| error.trouble() != Trouble::Costs);
+                let text = notice.unwrap_or_else(|| explain(self.brains.provider(), error.trouble()));
                 self.talk.start_over()?;
-                self.judge = judge()?;
+                self.judge = judge(&self.talk.mind)?;
                 ToApp::Failed { text }
             }
             Err(error) => {

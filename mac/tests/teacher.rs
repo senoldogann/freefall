@@ -1,7 +1,8 @@
 //! What the real Claude makes a habit of. Run with: cargo test --test teacher -- --ignored --nocapture
 
+use freefall::brain::Mind;
 use freefall::core::fact::Name;
-use freefall::teacher::{Finished, learn};
+use freefall::teacher::{Finished, MODEL, learn};
 
 struct Case {
     said: &'static str,
@@ -32,7 +33,7 @@ async fn habits_are_what_a_person_would_learn() {
     for part in CASES.chunks(4) {
         let ask = |case: &'static Case| async move {
             let way: Vec<String> = case.way.iter().map(|line| (*line).to_owned()).collect();
-            (case, learn(&Finished { said: case.said, way: &way, result: case.result, page: "app \"X\"\n1 title \"X\"", names: &[] }).await)
+            (case, learn(&Mind::plan(MODEL), &Finished { said: case.said, way: &way, result: case.result, page: "app \"X\"\n1 title \"X\"", names: &[] }).await)
         };
         for (case, learned) in futures_util::future::join_all(part.iter().map(ask)).await {
             let learned = learned.expect("the teacher answers");
@@ -59,7 +60,7 @@ async fn people_with_another_name_on_the_phone_are_stars_too() {
     let mut right = 0;
     for (said, way, pattern) in &cases {
         let way: Vec<String> = way.iter().map(|line| (*line).to_owned()).collect();
-        let learned = learn(&Finished { said, way: &way, result: "Tamam.", page: "app \"X\"\n1 title \"X\"", names: &names }).await.expect("the teacher answers");
+        let learned = learn(&Mind::plan(MODEL), &Finished { said, way: &way, result: "Tamam.", page: "app \"X\"\n1 title \"X\"", names: &names }).await.expect("the teacher answers");
         let is_right = learned.as_ref().is_some_and(|(learned, _)| learned == pattern);
         right += usize::from(is_right);
         println!("{} {said} -> {learned:?}", if is_right { "ok   " } else { "WRONG" });

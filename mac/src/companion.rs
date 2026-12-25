@@ -12,6 +12,7 @@ use sha2::Sha256;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::sync::mpsc;
 
+use crate::brains;
 use crate::consent::Inquiry;
 use crate::core::order::Order;
 use crate::core::page::{Correction, Forgotten, Page};
@@ -44,6 +45,8 @@ pub enum FromApp {
     Unplan { id: u32 },
     /// The owner forgets, changes or locks something on the page "Hafıza".
     Memory { correction: Correction },
+    /// The owner gives a key, examines a model or lets somebody else think on the page "Beyin".
+    Brain { wish: brains::Wish },
     /// The phone's address in a private network, through which it can be reached from anywhere.
     Place { address: Ipv4Addr },
     /// How the app itself is doing.
@@ -81,6 +84,11 @@ pub enum ToApp {
         page: Page,
         #[serde(skip_serializing_if = "Option::is_none")]
         forgotten: Option<Forgotten>,
+    },
+    /// Who can think and who does, whenever that changes.
+    Brains {
+        #[serde(flatten)]
+        page: brains::Page,
     },
     /// What the owner has to know about his Claude, whenever that changes.
     Notices { notices: Vec<String> },

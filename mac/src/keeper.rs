@@ -9,6 +9,7 @@ use jiff::civil::{Date, DateTime};
 use tokio::sync::mpsc;
 use tracing::{info, warn};
 
+use crate::brain::Mind;
 use crate::core::catalog::Catalog;
 use crate::core::fact::{self, Fact, Memory, New};
 use crate::core::forget::{self, Command};
@@ -51,14 +52,16 @@ pub struct Keeper {
     in_front: Vec<String>,
     /// What he did on the page while the phone was busy.
     pub postponed: Vec<Correction>,
+    /// Who looks a conversation through.
+    pub mind: Mind,
 }
 
 impl Keeper {
-    pub fn load(seal: &Seal) -> Result<Self, StoreError> {
-        Self::at(&store::folder(), seal)
+    pub fn load(seal: &Seal, mind: Mind) -> Result<Self, StoreError> {
+        Self::at(&store::folder(), seal, mind)
     }
 
-    fn at(folder: &Path, seal: &Seal) -> Result<Self, StoreError> {
+    fn at(folder: &Path, seal: &Seal, mind: Mind) -> Result<Self, StoreError> {
         Ok(Self {
             facts: Facts::at(folder, seal)?,
             usage: Usage::at(folder, seal)?,
@@ -73,6 +76,7 @@ impl Keeper {
             own: Own::default(),
             in_front: Vec::new(),
             postponed: Vec::new(),
+            mind,
         })
     }
 
@@ -127,11 +131,11 @@ impl Keeper {
             return;
         }
         self.looked_through = self.talk.len();
-        let (talk, tell) = (self.talk.clone(), self.found.0.clone());
+        let (mind, talk, tell) = (self.mind.clone(), self.talk.clone(), self.found.0.clone());
         let said: Vec<&str> = talk.iter().map(|turn| turn.said.as_str()).collect();
         let known: Vec<Fact> = fact::fitting(&self.facts.now().facts, &said.join(" "), today).into_iter().cloned().collect();
         tokio::spawn(async move {
-            match memory::learn(&talk, &known.iter().collect::<Vec<_>>(), today).await {
+            match memory::learn(&mind, &talk, &known.iter().collect::<Vec<_>>(), today).await {
                 Ok(lesson) => drop(tell.send(Found::Lesson(lesson))),
                 Err(error) => warn!(%error, "a conversation was not looked through"),
             }
@@ -289,9 +293,9 @@ impl Keeper {
 
     /// What a new sentence is about, and whom it means, is found out by the same rules as in a conversation.
     fn look_for_meaning(&self, id: u32, text: &str, today: Date) {
-        let (turn, tell) = (Turn { said: format!("Bunu hatırla: {text}"), ..Turn::default() }, self.found.0.clone());
+        let (mind, turn, tell) = (self.mind.clone(), Turn { said: format!("Bunu hatırla: {text}"), ..Turn::default() }, self.found.0.clone());
         tokio::spawn(async move {
-            match memory::learn(&[turn], &[], today).await {
+            match memory::learn(&mind, &[turn], &[], today).await {
                 Ok(lesson) => {
                     if let Some(new) = lesson.new.into_iter().next() {
                         let _ = tell.send(Found::Meaning(id, new));
@@ -354,7 +358,7 @@ mod tests {
 
     fn home() -> Home {
         let folder = Folder::new();
-        let mut keeper = Keeper::at(&folder.0, &seal()).expect("empty");
+        let mut keeper = Keeper::at(&folder.0, &seal(), Mind::plan("")).expect("empty");
         let app = |bundle_id: &str, name: &str| App { bundle_id: bundle_id.into(), name: name.into(), schemes: Vec::new() };
         keeper.meet(&Catalog::new(vec![app("com.spotify.client", "Spotify"), app("net.whatsapp.WhatsApp", "WhatsApp"), app("com.apple.Health", "Health"), app("fi.op.mobiili.universal", "OP")]));
         let habits = Habits::at(&folder.0, &seal()).expect("empty");
@@ -405,7 +409,7 @@ mod tests {
         assert_eq!(forgotten.words[..2], ["annem", "Fatma Hanım"]);
         assert!(!home.keeper.tell("anneme yaz", false, NOW.date()).iter().any(|told| told.contains("Fatma")));
         // a new start finds nothing either
-        let again = Keeper::at(&home.folder.0, &seal()).expect("opened");
+        let again = Keeper::at(&home.folder.0, &seal(), Mind::plan("")).expect("opened");
         assert_eq!(again.facts.now().facts.len(), 1);
         let everything = home.keeper.correct(&Correction::ForgetEverything, &mut home.habits, NOW.date()).expect("written").unwrap_or_default();
         assert!(everything.is_everything && home.habits.all().is_empty() && !on_disk(&home).contains("Spotify"));

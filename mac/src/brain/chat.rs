@@ -5,18 +5,15 @@ use std::time::Duration;
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD as BASE64;
-use futures_util::StreamExt;
-use futures_util::stream::BoxStream;
-use reqwest::{Client, Response, StatusCode};
+use reqwest::{Client, RequestBuilder, Response, StatusCode};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use tracing::warn;
 
-use crate::brain::BrainError;
+use super::{BrainError, SILENCE, take_line, take_rest};
+use crate::core::provider::Secret;
 
 const TIME_TO_CONNECT: Duration = Duration::from_secs(5);
-/// A model that thinks sends nothing for a while; without anything for this long it will not answer any more.
-const SILENCE: Duration = Duration::from_secs(25);
 /// Waiting longer helps nobody who is waiting for his phone.
 const PAUSES: [Duration; 2] = [Duration::from_millis(300), Duration::from_millis(1200)];
 
@@ -26,8 +23,10 @@ pub struct Endpoint {
     /// Up to and without "/chat/completions".
     pub base: String,
     /// None for one that runs on this Mac.
-    pub key: Option<String>,
+    pub key: Option<Secret>,
     pub model: String,
+    /// Whether it may be told to think only a little. Models that cannot think refuse such a question.
+    pub takes_effort: bool,
 }
 
 #[derive(Deserialize)]
@@ -62,12 +61,14 @@ pub struct Chat {
     client: Client,
     endpoint: Endpoint,
     messages: Vec<Value>,
+    /// The form the answers have to have, if any.
+    form: Option<Value>,
     answer: Option<Answer>,
 }
 
 /// An answer that is still coming in.
 struct Answer {
-    bytes: BoxStream<'static, reqwest::Result<Vec<u8>>>,
+    response: Response,
     /// What has arrived but is not a whole event yet.
     raw: Vec<u8>,
     /// Text that is not a whole line yet.
@@ -77,12 +78,13 @@ struct Answer {
 }
 
 impl Chat {
-    pub fn new(endpoint: Endpoint, instructions: &str) -> Result<Self, BrainError> {
-        let client = client()?;
-        Ok(Self { client, endpoint, messages: vec![json!({ "role": "system", "content": instructions })], answer: None })
+    /// With `schema` every answer is JSON as it describes it.
+    pub fn new(endpoint: Endpoint, instructions: &str, schema: Option<&str>) -> Result<Self, BrainError> {
+        let read = |schema: &str| serde_json::from_str::<Value>(schema).map_err(|error| BrainError::Refused(format!("no schema: {error}")));
+        let form = schema.map(read).transpose()?.map(|schema| json!({ "type": "json_schema", "json_schema": { "name": "form", "strict": true, "schema": schema } }));
+        Ok(Self { client: client()?, endpoint, messages: vec![json!({ "role": "system", "content": instructions })], form, answer: None })
     }
 
-    /// Sends a message, with a JPEG if there is one. What was still coming of the last answer is dropped.
     pub async fn ask(&mut self, message: &str, picture: Option<&[u8]>) -> Result<(), BrainError> {
         self.keep_answer();
         let content = match picture {
@@ -93,14 +95,18 @@ impl Chat {
             ]),
         };
         self.messages.push(json!({ "role": "user", "content": content }));
-        let body = json!({ "model": self.endpoint.model, "messages": self.messages, "stream": true, "reasoning_effort": "low" });
-        let response = self.send(&body).await?;
-        let bytes = response.bytes_stream().map(|part| part.map(|bytes| bytes.to_vec())).boxed();
-        self.answer = Some(Answer { bytes, raw: Vec::new(), pending: String::new(), all: String::new(), is_over: false });
+        let mut body = json!({ "model": self.endpoint.model, "messages": self.messages, "stream": true });
+        if self.endpoint.takes_effort {
+            body["reasoning_effort"] = json!("low");
+        }
+        if let Some(form) = &self.form {
+            body["response_format"] = form.clone();
+        }
+        let response = send(&self.client, &self.endpoint, &body).await?;
+        self.answer = Some(Answer { response, raw: Vec::new(), pending: String::new(), all: String::new(), is_over: false });
         Ok(())
     }
 
-    /// The next whole line of the answer, as soon as it is written. `None` when the answer is over.
     pub async fn next_line(&mut self) -> Result<Option<String>, BrainError> {
         let Some(answer) = &mut self.answer else { return Ok(None) };
         let line = answer.next_line().await?;
@@ -110,33 +116,19 @@ impl Chat {
         Ok(line)
     }
 
+    /// The whole answer, for whoever has no use for half of it.
+    pub async fn whole(&mut self) -> Result<String, BrainError> {
+        let mut lines = Vec::new();
+        while let Some(line) = self.next_line().await? {
+            lines.push(line);
+        }
+        Ok(lines.join("\n"))
+    }
+
     /// The model has to know what it has said, also if nobody heard it to the end.
     fn keep_answer(&mut self) {
         if let Some(answer) = self.answer.take().filter(|answer| !answer.all.is_empty()) {
             self.messages.push(json!({ "role": "assistant", "content": answer.all }));
-        }
-    }
-
-    async fn send(&self, body: &Value) -> Result<Response, BrainError> {
-        let mut pauses = PAUSES.iter();
-        loop {
-            let request = self.client.post(format!("{}/chat/completions", self.endpoint.base)).json(body);
-            let request = if let Some(key) = &self.endpoint.key { request.bearer_auth(key) } else { request };
-            let (error, may_pass) = match request.send().await {
-                Ok(response) if response.status().is_success() => return Ok(response),
-                Ok(response) => {
-                    let status = response.status();
-                    (refusal(status, &response.text().await.unwrap_or_default()), status == StatusCode::TOO_MANY_REQUESTS || status.is_server_error())
-                }
-                Err(error) => (BrainError::Stopped(error.without_url().to_string()), true),
-            };
-            match pauses.next().filter(|_| may_pass) {
-                Some(pause) => {
-                    warn!(%error, model = self.endpoint.model, "asking the model again");
-                    tokio::time::sleep(*pause).await;
-                }
-                None => return Err(error),
-            }
         }
     }
 }
@@ -144,21 +136,14 @@ impl Chat {
 impl Answer {
     async fn next_line(&mut self) -> Result<Option<String>, BrainError> {
         loop {
-            if let Some((line, rest)) = self.pending.split_once('\n') {
-                let (line, rest) = (line.trim().to_owned(), rest.to_owned());
-                self.pending = rest;
-                if line.is_empty() {
-                    continue;
-                }
+            if let Some(line) = take_line(&mut self.pending) {
                 return Ok(Some(line));
             }
             if self.is_over {
-                let last = std::mem::take(&mut self.pending);
-                return Ok(Some(last.trim().to_owned()).filter(|line| !line.is_empty()));
+                return Ok(take_rest(&mut self.pending));
             }
-            match tokio::time::timeout(SILENCE, self.bytes.next()).await.map_err(|_| BrainError::Silent)? {
-                Some(Ok(bytes)) => self.raw.extend(bytes),
-                Some(Err(error)) => return Err(BrainError::Stopped(error.without_url().to_string())),
+            match tokio::time::timeout(SILENCE, self.response.chunk()).await.map_err(|_| BrainError::Silent)?.map_err(stopped)? {
+                Some(bytes) => self.raw.extend(bytes),
                 None => self.is_over = true,
             }
             while let Some(end) = self.raw.iter().position(|byte| *byte == b'\n') {
@@ -187,25 +172,60 @@ impl Answer {
     }
 }
 
-fn client() -> Result<Client, BrainError> {
-    Client::builder().connect_timeout(TIME_TO_CONNECT).build().map_err(|error| BrainError::Stopped(error.to_string()))
+async fn send(client: &Client, endpoint: &Endpoint, body: &Value) -> Result<Response, BrainError> {
+    let mut pauses = PAUSES.iter();
+    loop {
+        let request = client.post(format!("{}/chat/completions", endpoint.base)).json(body);
+        let (error, may_pass) = match signed(request, endpoint.key.as_ref()).send().await {
+            Ok(response) if response.status().is_success() => return Ok(response),
+            Ok(response) => {
+                let may_pass = response.status() == StatusCode::TOO_MANY_REQUESTS || response.status().is_server_error();
+                (refusal(response).await, may_pass)
+            }
+            Err(error) => (stopped(error), true),
+        };
+        match pauses.next().filter(|_| may_pass) {
+            Some(pause) => {
+                warn!(%error, model = endpoint.model, "asking the model again");
+                tokio::time::sleep(*pause).await;
+            }
+            None => return Err(error),
+        }
+    }
 }
 
-fn refusal(status: StatusCode, body: &str) -> BrainError {
-    BrainError::Refused(format!("{status}: {}", body.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(400).collect::<String>()))
+fn client() -> Result<Client, BrainError> {
+    Client::builder().connect_timeout(TIME_TO_CONNECT).build().map_err(stopped)
+}
+
+fn signed(request: RequestBuilder, key: Option<&Secret>) -> RequestBuilder {
+    if let Some(key) = key { request.bearer_auth(key.reveal()) } else { request }
+}
+
+fn stopped(error: reqwest::Error) -> BrainError {
+    BrainError::Stopped(error.without_url().to_string())
+}
+
+async fn refusal(response: Response) -> BrainError {
+    let status = response.status().as_u16();
+    let body = response.text().await.unwrap_or_default();
+    BrainError::Status { status, body: body.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(400).collect() }
 }
 
 /// The names of the models a key may use, which also shows whether the key is right.
-pub async fn models(base: &str, key: Option<&str>) -> Result<Vec<String>, BrainError> {
-    let request = client()?.get(format!("{base}/models")).timeout(SILENCE);
-    let request = if let Some(key) = key { request.bearer_auth(key) } else { request };
-    let response = request.send().await.map_err(|error| BrainError::Stopped(error.without_url().to_string()))?;
-    if !response.status().is_success() {
-        let status = response.status();
-        return Err(refusal(status, &response.text().await.unwrap_or_default()));
+pub async fn models(base: &str, key: Option<&Secret>) -> Result<Vec<String>, BrainError> {
+    let client = client()?;
+    let get = async |path: &str| {
+        let response = signed(client.get(format!("{base}/{path}")).timeout(SILENCE), key).send().await.map_err(stopped)?;
+        if response.status().is_success() { Ok(response) } else { Err(refusal(response).await) }
+    };
+    // OpenRouter shows its models to everybody, so there the key is asked about itself
+    if base.contains("openrouter.ai") {
+        get("key").await?;
     }
-    let models: Models = response.json().await.map_err(|error| BrainError::Refused(format!("no list of models: {}", error.without_url())))?;
-    Ok(models.data.into_iter().map(|model| model.id).collect())
+    let models: Models = get("models").await?.json().await.map_err(|error| BrainError::Refused(format!("no list of models: {}", error.without_url())))?;
+    // Gemini lists "models/gemini-3" and calls it "gemini-3" everywhere else
+    Ok(models.data.into_iter().map(|model| model.id.trim_start_matches("models/").to_owned()).collect())
 }
 
 #[cfg(test)]
@@ -257,13 +277,13 @@ mod tests {
     #[tokio::test]
     async fn lines_come_whole_and_the_talk_is_remembered() {
         let (base, asked) = server(vec![streamed(&["open \"Say", "at\"\nta", "p \"Alarm\"\n", "done"]), streamed(&["done \"ş\""])]).await;
-        let mut chat = Chat::new(Endpoint { base, key: Some("secret".into()), model: "some".into() }, "rules").expect("a chat");
+        let mut chat = Chat::new(Endpoint { base, key: Some(Secret::new("secret")), model: "some".into(), takes_effort: true }, "rules", None).expect("a chat");
         chat.ask("alarm", None).await.expect("sent");
         assert_eq!(lines(&mut chat).await, ["open \"Sayat\"", "tap \"Alarm\"", "done"]);
         chat.ask("again", Some(b"jpeg")).await.expect("sent");
         assert_eq!(lines(&mut chat).await, ["done \"ş\""]);
         let asked = asked.await.expect("both were asked");
-        assert!(asked[0].contains("authorization: Bearer secret") && asked[0].contains("rules"));
+        assert!(asked[0].contains("authorization: Bearer secret") && asked[0].contains("rules") && asked[0].contains("reasoning_effort"));
         assert!(asked[1].contains("tap \\\"Alarm\\\"") && asked[1].contains("data:image/jpeg;base64,"));
     }
 
@@ -271,12 +291,12 @@ mod tests {
     async fn a_busy_server_is_asked_again_and_a_wrong_key_is_not() {
         let refused = |status: &str| format!("HTTP/1.1 {status}\r\nContent-Length: 4\r\nConnection: close\r\n\r\nnope");
         let (base, asked) = server(vec![refused("503 Service Unavailable"), streamed(&["done"])]).await;
-        let mut chat = Chat::new(Endpoint { base, key: None, model: "some".into() }, "rules").expect("a chat");
+        let mut chat = Chat::new(Endpoint { base, key: None, model: "some".into(), takes_effort: false }, "rules", None).expect("a chat");
         chat.ask("hi", None).await.expect("sent the second time");
         assert_eq!(asked.await.expect("asked").len(), 2);
         let (base, asked) = server(vec![refused("401 Unauthorized")]).await;
-        let mut chat = Chat::new(Endpoint { base, key: Some("wrong".into()), model: "some".into() }, "rules").expect("a chat");
-        assert!(matches!(chat.ask("hi", None).await, Err(BrainError::Refused(why)) if why.starts_with("401")));
+        let mut chat = Chat::new(Endpoint { base, key: Some(Secret::new("wrong")), model: "some".into(), takes_effort: true }, "rules", None).expect("a chat");
+        assert!(matches!(chat.ask("hi", None).await, Err(BrainError::Status { status: 401, .. })));
         assert_eq!(asked.await.expect("asked").len(), 1);
     }
 }

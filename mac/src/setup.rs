@@ -32,7 +32,7 @@ pub enum SetupError {
 }
 
 /// Copies this program to a place where rebuilding does not disturb it and has macOS keep it running.
-pub async fn install(udid: &str, model: &str) -> Result<(), SetupError> {
+pub async fn install(udid: &str) -> Result<(), SetupError> {
     let (door, kind) = Way::new(udid, None).door().await?;
     // a phone that answers over the network allows it already
     if kind == Kind::Cable {
@@ -53,7 +53,7 @@ pub async fn install(udid: &str, model: &str) -> Result<(), SetupError> {
     if here != program {
         write(&program, |program| std::fs::copy(&here, program).map(drop))?;
     }
-    describe(&program, &home.join("Library/Logs/Freefall.log"), udid, model).to_file_xml(&agent)?;
+    describe(&program, &home.join("Library/Logs/Freefall.log"), udid).to_file_xml(&agent)?;
     if !launchctl("bootstrap", &agent) {
         return Err(SetupError::Launch("bootstrap"));
     }
@@ -89,9 +89,9 @@ fn launchctl(verb: &str, agent: &Path) -> bool {
     Command::new("launchctl").arg(verb).arg(domain).arg(agent).output().is_ok_and(|output| output.status.success())
 }
 
-fn describe(program: &Path, log: &Path, udid: &str, model: &str) -> Value {
+fn describe(program: &Path, log: &Path, udid: &str) -> Value {
     let text = |path: &Path| Value::String(path.to_string_lossy().into_owned());
-    let arguments = [text(program), "serve".into(), "--phone".into(), udid.into(), "--model".into(), model.into()];
+    let arguments = [text(program), "serve".into(), "--phone".into(), udid.into()];
     // claude is found the way the owner's shell finds it
     let path = Dictionary::from_iter([("PATH".to_owned(), Value::String(std::env::var("PATH").unwrap_or_default()))]);
     Value::Dictionary(Dictionary::from_iter([

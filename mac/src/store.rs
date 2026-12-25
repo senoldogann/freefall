@@ -10,8 +10,10 @@ use jiff::civil::DateTime;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
+use crate::brains::Kept;
 use crate::core::fact::Memory;
 use crate::core::habit::{self, Habit};
+use crate::core::provider::{Provider, Secret};
 use crate::core::schedule::{self, Plan, When};
 use crate::core::settings::Settings;
 use crate::core::usage::Diary;
@@ -141,6 +143,23 @@ impl Choices {
 
     pub fn change(&mut self, settings: Settings) -> Result<(), StoreError> {
         if settings == self.0.content { Ok(()) } else { self.0.replace(settings) }
+    }
+}
+
+/// Whom he lets think.
+pub struct Thinkers(Shelf<Kept>);
+
+impl Thinkers {
+    pub fn load() -> Result<Self, StoreError> {
+        Shelf::load("brain.json").map(Self)
+    }
+
+    pub fn now(&self) -> &Kept {
+        &self.0.content
+    }
+
+    pub fn change(&mut self, kept: Kept) -> Result<(), StoreError> {
+        self.0.replace(kept)
     }
 }
 
@@ -313,6 +332,30 @@ pub fn anywhere(udid: &str) -> Result<Option<Anywhere>, StoreError> {
 
 pub fn keep_place(address: Ipv4Addr) -> Result<(), StoreError> {
     Shelf::<Place>::load("place.json")?.replace(Place { address: Some(address) })
+}
+
+const BRAIN: &str = "dev.freefall.brain";
+
+/// The name of a provider in the Keychain.
+fn account(provider: Provider) -> String {
+    format!("{provider:?}").to_lowercase()
+}
+
+/// The key he gave for a provider.
+pub fn brain_key(provider: Provider) -> Option<Secret> {
+    let bytes = security_framework::passwords::get_generic_password(BRAIN, &account(provider)).ok()?;
+    String::from_utf8(bytes).ok().map(|key| Secret::new(&key))
+}
+
+pub fn keep_brain_key(provider: Provider, key: &Secret) -> Result<(), StoreError> {
+    Ok(security_framework::passwords::set_generic_password(BRAIN, &account(provider), key.reveal().as_bytes())?)
+}
+
+pub fn drop_brain_key(provider: Provider) -> Result<(), StoreError> {
+    if brain_key(provider).is_none() {
+        return Ok(());
+    }
+    Ok(security_framework::passwords::delete_generic_password(BRAIN, &account(provider))?)
 }
 
 const KEYCHAIN_SERVICE: &str = "dev.freefall.passcode";

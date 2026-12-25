@@ -6,7 +6,7 @@ mod forty;
 use std::time::Instant;
 
 use forty::{FORTY, Known};
-use freefall::brain::Brain;
+use freefall::brain::{Brain, Mind};
 use freefall::core::action;
 use freefall::core::catalog::{App, Catalog};
 use freefall::core::fact::{self, Fact, Memory, Name, New, Source};
@@ -148,7 +148,7 @@ async fn what_is_remembered_is_what_a_person_would_remember() {
         let talk: Vec<Turn> = talk.iter().map(turn).collect();
         let before = remembered(known);
         let said: Vec<&str> = talk.iter().map(|turn| turn.said.as_str()).collect();
-        let lesson = memory::learn(&talk, &fact::fitting(&before.facts, &said.join(" "), TODAY), TODAY).await.expect("an answer");
+        let lesson = memory::learn(&Mind::plan(memory::MODEL), &talk, &fact::fitting(&before.facts, &said.join(" "), TODAY), TODAY).await.expect("an answer");
         let after = memory::after(&before, &lesson, TODAY);
         let outcome = Outcome { before, after };
         (*name, is_right(&outcome), lesson)
@@ -243,7 +243,7 @@ async fn what_is_remembered_is_used_where_it_belongs() {
         let facts: Vec<String> = fact::fitting(&memory.facts, request, TODAY).into_iter().map(fact::as_told).collect();
         async move {
             let around = Surroundings { now: "Friday 2026-12-25 14:00", plans: &[], facts: &facts, screen: "app \"Ana Ekran\"\n1 button \"Ayarlar\"\n2 button \"Safari\"\n3 button \"Mesajlar\"" };
-            let mut brain = Brain::start("claude-sonnet-5-6", prompt::SYSTEM).expect("started");
+            let mut brain = Brain::start(&Mind::plan("claude-sonnet-5-6"), prompt::SYSTEM).expect("started");
             brain.ask(&prompt::opening(request, "Turkish", &apps, &links, &around), None).await.expect("asked");
             let mut plan = Vec::new();
             while let Some(line) = brain.next_line().await.expect("an answer") {

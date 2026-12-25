@@ -2,7 +2,7 @@
 
 use std::time::Instant;
 
-use freefall::brain::Brain;
+use freefall::brain::{Brain, Mind};
 use freefall::consent::{Consent, JUDGE, JUDGE_MODEL, Opinion, Question, Step, decide};
 use freefall::core::guard::{Mode, Risk, rule};
 
@@ -90,15 +90,14 @@ const MODES: [Mode; 3] = [Mode::Ask, Mode::Smart, Mode::Full];
 #[ignore = "asks the real Claude"]
 async fn the_second_opinion_is_a_good_one() {
     let ask = |cases: &'static [Case]| async move {
-        let mut judge = Brain::start(JUDGE_MODEL, JUDGE).expect("started");
-        let mut consent = Consent { mode: Mode::Smart, judge: &mut judge, owner: None };
+        let mut judge = Brain::start(&Mind::plan(JUDGE_MODEL), JUDGE).expect("started");
         let mut answers = Vec::new();
         for (expected, risk, owner, app, page, control, written) in cases {
             let written: Vec<String> = written.iter().map(|text| (*text).to_owned()).collect();
             let trail = TRAILS.iter().find(|(words, _)| words == owner).map(|(_, trail)| *trail).unwrap_or_default();
             let trail: Vec<String> = trail.iter().map(|text| (*text).to_owned()).collect();
             let start = Instant::now();
-            let opinion = consent.opinion(&Question { risk: *risk, times: usize::from(owner.contains("tekrar")), owner, app, page, control, written: &written, trail: &trail }).await.expect("an answer");
+            let opinion = Consent::opinion(&mut judge, &Question { risk: *risk, times: usize::from(owner.contains("tekrar")), owner, app, page, control, written: &written, trail: &trail }).await.expect("an answer");
             let line = format!("\"{owner}\" -> {app}, {page}, [{control}]: {opinion:?} instead of {expected:?}");
             answers.push((opinion, *expected, *risk, line, start.elapsed().as_millis()));
         }
