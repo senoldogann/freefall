@@ -7,6 +7,7 @@ use std::time::Instant;
 
 use forty::{FORTY, Known};
 use freefall::brain::Brain;
+use freefall::core::action;
 use freefall::core::catalog::{App, Catalog};
 use freefall::core::fact::{self, Fact, Memory, Name, New, Source};
 use freefall::core::prompt::{self, Surroundings};
@@ -248,7 +249,9 @@ async fn what_is_remembered_is_used_where_it_belongs() {
             while let Some(line) = brain.next_line().await.expect("an answer") {
                 plan.push(line);
             }
-            (*request, is_right(&plan.join("\n")), plan.join(" | "), facts.len())
+            // an explanation is no action, and asking for one again costs a second
+            let is_plain = plan.iter().all(|line| action::parse(line).is_ok());
+            (*request, is_plain && is_right(&plan.join("\n")), plan.join(" | "), facts.len())
         }
     };
     let answers: Vec<(&str, bool, String, usize)> = futures_util::stream::iter(&REQUESTS).map(ask).buffered(AT_ONCE).collect().await;
