@@ -13,6 +13,7 @@ use tracing::{info, warn};
 
 use crate::agent::{self, Agent, AgentError, Errand, Event, Outcome, Proof, Report, Task};
 use crate::aside::Behind;
+use crate::awake;
 use crate::brain::{self, Brain, BrainError, Thinker};
 use crate::brains::{self, Brains};
 use crate::companion::{self, Companion, FromApp, Missing, PlanLine, ToApp};
@@ -68,9 +69,12 @@ pub enum ServeError {
     Phone(#[from] PhoneError),
     #[error("cannot listen to commands on this Mac: {0}")]
     Control(#[from] std::io::Error),
+    #[error("cannot keep this Mac awake: {0}")]
+    Awake(std::io::Error),
 }
 
 pub async fn serve(udid: &str) -> Result<(), ServeError> {
+    let _awake = awake::stay_awake().map_err(ServeError::Awake)?;
     let seal = store::seal()?;
     let jobs = Jobs::load(&seal)?;
     let brains = Brains::load()?;
