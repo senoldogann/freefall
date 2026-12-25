@@ -3,7 +3,7 @@
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use plist::Value;
 use tokio::io::{AsyncRead, AsyncWrite, AsyncWriteExt, BufReader};
@@ -25,10 +25,28 @@ const TIME_TO_GREET: Duration = Duration::from_secs(3);
 
 struct Waiter {
     kind: i64,
+    asked: Unanswered,
     reply: oneshot::Sender<Response>,
 }
 
 type Waiters = Arc<Mutex<VecDeque<Waiter>>>;
+
+/// A question the phone has not answered yet.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Unanswered {
+    pub since: Instant,
+    /// The app it is about.
+    pub pid: Option<i64>,
+}
+
+/// Tells how long a session has been waiting, to whoever watches over it.
+pub struct Waiting(Waiters);
+
+impl Waiting {
+    pub fn oldest(&self) -> Option<Unanswered> {
+        lock(&self.0).front().map(|waiter| waiter.asked)
+    }
+}
 
 pub struct Session {
     outgoing: mpsc::UnboundedSender<Vec<u8>>,
@@ -90,6 +108,10 @@ impl Session {
         Ok(Self { outgoing, waiters, next_id: AtomicU32::new(4), tasks: [write, read] })
     }
 
+    pub fn waiting(&self) -> Waiting {
+        Waiting(self.waiters.clone())
+    }
+
     pub fn is_open(&self) -> bool {
         self.tasks.iter().all(|task| !task.is_finished())
     }
@@ -117,7 +139,7 @@ impl Translator for Session {
         {
             // the order of the questions and the order of those who wait must be the same
             let mut waiters = lock(&self.waiters);
-            waiters.push_back(Waiter { kind, reply });
+            waiters.push_back(Waiter { kind, asked: Unanswered { since: Instant::now(), pid: request.about() }, reply });
             self.outgoing.send(call).map_err(|_| AxError::Closed)?;
         }
         match tokio::time::timeout(PATIENCE, answer).await {

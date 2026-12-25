@@ -18,12 +18,12 @@ use tokio::sync::mpsc;
 use tokio::task::{AbortHandle, JoinHandle};
 use tracing::info;
 
-use crate::ax::session::{SERVICE, Session};
+use crate::ax::session::{SERVICE, Session, Waiting};
 use crate::ax::{self, Act, AxError, Element, ObjectRef};
 use crate::clipboard::{self, Clipboard, Contents};
 use crate::core::catalog::App;
 use crate::core::conceal;
-use crate::front::Front;
+use crate::front::{self, Front};
 use crate::remote::Control;
 use crate::way::{Kind, Pulse, Route, Way, WayError};
 
@@ -117,6 +117,7 @@ impl Typing {
     }
 }
 
+const APPS_SERVICE: &str = "com.apple.coredevice.appservice";
 const KEYS_SERVICE: &str = "com.apple.coredevice.hid.universalhidservice";
 
 async fn open_tools(tunnel: AdapterHandle, services: RsdHandshake) -> Result<Tools, PhoneError> {
@@ -227,6 +228,8 @@ pub struct Phone {
     tunnel: AdapterHandle,
     services: RsdHandshake,
     eyes: Session,
+    /// Looks after the eyes for as long as they are in use.
+    guard: Guard,
     fingers: UniversalHidServiceClient<Stream>,
     apps: CoreDeviceServiceClient<Stream>,
     /// For the next time something is typed.
@@ -243,10 +246,11 @@ impl Phone {
     pub async fn connect(way: &mut Way) -> Result<Self, PhoneError> {
         let Route { mut tunnel, mut services, kind, pulse, control } = way.open().await?;
         let eyes = open_eyes(&mut tunnel, &mut services).await?;
+        let guard = Guard::over(&eyes, tunnel.clone(), services.clone());
         let fingers = UniversalHidServiceClient::connect_rsd(&mut tunnel, &mut services).await.map_err(from("touch service"))?;
-        let apps = open_service(&mut tunnel, &services, "com.apple.coredevice.appservice").await?;
+        let apps = open_service(&mut tunnel, &services, APPS_SERVICE).await?;
         let tools = Some(tokio::spawn(open_tools(tunnel.clone(), services.clone())));
-        Ok(Self { kind, pulse, _control: control, tunnel, services, eyes, fingers, apps, tools, keyboard: None, lock: None, secrets: Mutex::default() })
+        Ok(Self { kind, pulse, _control: control, tunnel, services, eyes, guard, fingers, apps, tools, keyboard: None, lock: None, secrets: Mutex::default() })
     }
 
     pub fn way(&self) -> Kind {
@@ -272,6 +276,7 @@ impl Phone {
     /// After something else read the screen, which ends our reading.
     pub async fn reopen_eyes(&mut self) -> Result<(), PhoneError> {
         self.eyes = open_eyes(&mut self.tunnel, &mut self.services).await?;
+        self.guard = Guard::over(&self.eyes, self.tunnel.clone(), self.services.clone());
         info!("the screen reader is a new one");
         Ok(())
     }
@@ -524,6 +529,53 @@ const NO_OPTIONS: &[u8] = b"<?xml version=\"1.0\" encoding=\"UTF-8\"?><plist ver
 const READER: &str = "/AccessibilityAudit.framework/Support/axauditd";
 const KILL: u32 = 9;
 
+/// A question may wait this long before somebody looks whether the app it is about is still in front.
+const DOUBT: Duration = Duration::from_millis(500);
+
+/// iOS puts an app to sleep in the middle of an answer as soon as another one has taken its place, for example because the
+/// owner speaks up while something is being done. That answer never comes, and until then the screen reader answers nobody:
+/// 17 s went by like that (2026-12-25). A new reader takes 0.2 s, but iOS starts one only every ten seconds, so one that
+/// waits for an app that is in front and just slow is left alone.
+struct Guard(AbortHandle);
+
+impl Guard {
+    fn over(eyes: &Session, tunnel: AdapterHandle, services: RsdHandshake) -> Self {
+        Self(tokio::spawn(watch_over(eyes.waiting(), tunnel, services)).abort_handle())
+    }
+}
+
+impl Drop for Guard {
+    fn drop(&mut self) {
+        self.0.abort();
+    }
+}
+
+async fn watch_over(waiting: Waiting, mut tunnel: AdapterHandle, services: RsdHandshake) {
+    loop {
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        let Some(question) = waiting.oldest().filter(|question| question.since.elapsed() > DOUBT) else { continue };
+        let Some(running) = front::running(tunnel.clone(), &services).await else { continue };
+        let is_awake = question.pid.is_none_or(|pid| running.iter().any(|process| process.pid == pid && process.is_in_front));
+        if is_awake || waiting.oldest() != Some(question) {
+            continue;
+        }
+        let ended = end_reader(&mut tunnel, &services).await;
+        info!(ms = question.since.elapsed().as_secs_f64() * 1000.0, has_worked = ended.is_ok(), "an app fell asleep before it answered, so the screen reader was ended");
+        return;
+    }
+}
+
+async fn end_reader(tunnel: &mut AdapterHandle, services: &RsdHandshake) -> Result<(), PhoneError> {
+    let port = services.services.get(APPS_SERVICE).ok_or(PhoneError::Missing(APPS_SERVICE))?.port;
+    let stream = tunnel.connect(port).await.map_err(|error| from("app service")(error.into()))?;
+    let mut service = AppServiceClient::new(Box::new(stream) as Stream).await.map_err(from("app service"))?;
+    let running = service.list_processes().await.map_err(from("app service"))?;
+    for process in running.iter().filter(|process| process.executable_url.as_ref().is_some_and(|path| path.relative.ends_with(READER))) {
+        service.send_signal(process.pid, KILL).await.map_err(from("app service"))?;
+    }
+    Ok(())
+}
+
 async fn open_eyes(tunnel: &mut AdapterHandle, services: &mut RsdHandshake) -> Result<Session, PhoneError> {
     // it also keeps silent while the app in front is busy, as one that is just starting; ending it then only makes things
     // worse (github.com/Derrors/iphone-control/issues/416)
@@ -531,12 +583,7 @@ async fn open_eyes(tunnel: &mut AdapterHandle, services: &mut RsdHandshake) -> R
     let second = if let Err(PhoneError::Ax(AxError::Stuck)) = first { greet_eyes(tunnel, services).await } else { first };
     match second {
         Err(PhoneError::Ax(AxError::Stuck)) => {
-            let mut service = AppServiceClient::connect_rsd(tunnel, services).await.map_err(from("app service"))?;
-            let running = service.list_processes().await.map_err(from("app service"))?;
-            let stuck = running.iter().filter(|process| process.executable_url.as_ref().is_some_and(|path| path.relative.ends_with(READER)));
-            for process in stuck {
-                service.send_signal(process.pid, KILL).await.map_err(from("app service"))?;
-            }
+            end_reader(tunnel, services).await?;
             tokio::time::sleep(Duration::from_millis(600)).await;
             greet_eyes(tunnel, services).await
         }

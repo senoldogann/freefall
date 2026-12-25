@@ -6,5 +6,6 @@ public extension Look {
         .dots,
         .poster,
         .ink,
+        .drop,
     ]
 }

@@ -34,6 +34,14 @@ pub struct Request {
     pub client: i64,
 }
 
+impl Request {
+    /// The process it is about, if it is about one.
+    pub fn about(&self) -> Option<i64> {
+        let named = || self.params.iter().find_map(|(name, value)| if let ("pid", Param::Int(pid)) = (*name, value) { Some(*pid) } else { None });
+        self.object.map(|object| object.pid).or_else(named)
+    }
+}
+
 /// An `AXPTranslatorResponse`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Response {

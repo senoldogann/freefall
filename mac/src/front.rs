@@ -7,7 +7,7 @@
 use std::future::Future;
 use std::time::{Duration, Instant};
 
-use idevice::dvt::remote_server::RemoteServerClient;
+use idevice::dvt::remote_server::{Channel, RemoteServerClient};
 use idevice::rsd::RsdHandshake;
 use idevice::tcp::handle::AdapterHandle;
 use idevice::{IdeviceError, ReadWrite};
@@ -41,6 +41,25 @@ enum FrontError {
 pub struct Shown {
     pub at: Instant,
     pub apps: Vec<String>,
+}
+
+/// A process on the phone.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Running {
+    pub pid: i64,
+    pub name: String,
+    pub is_in_front: bool,
+}
+
+/// What runs on the phone right now, over a connection of its own. `None` if iOS does not say.
+pub async fn running(tunnel: AdapterHandle, services: &RsdHandshake) -> Option<Vec<Running>> {
+    let look = async {
+        let mut hub = open(tunnel, services).await?;
+        let mut processes = patient(hub.make_channel(PROCESSES)).await?;
+        list(&mut processes).await
+    };
+    let found = look.await.inspect_err(|error| warn!(%error, "cannot tell what runs on the phone")).ok()?;
+    Some(found.iter().filter_map(process).collect())
 }
 
 pub struct Front {
@@ -109,9 +128,7 @@ async fn answer(mut hub: RemoteServerClient<Box<dyn ReadWrite>>, first: Instant,
         while let Ok(later) = asked.try_recv() {
             at = later;
         }
-        patient(processes.call_method(Some(Value::from("runningProcesses")), None, true)).await?;
-        let list = patient(processes.read_message()).await?.data;
-        let apps = in_front(list.as_ref().and_then(Value::as_array).ok_or(FrontError::Unreadable)?);
+        let apps = in_front(&list(&mut processes).await?);
         *failures = 0;
         if tell.send(Shown { at, apps }).is_err() {
             return Ok(());
@@ -123,18 +140,28 @@ async fn answer(mut hub: RemoteServerClient<Box<dyn ReadWrite>>, first: Instant,
     }
 }
 
+async fn list<R: ReadWrite>(processes: &mut Channel<'_, R>) -> Result<Vec<Value>, FrontError> {
+    patient(processes.call_method(Some(Value::from("runningProcesses")), None, true)).await?;
+    patient(processes.read_message()).await?.data.and_then(Value::into_array).ok_or(FrontError::Unreadable)
+}
+
 /// A phone that has gone does not say so, and one lost message must not end the watch for good.
 async fn patient<T>(work: impl Future<Output = Result<T, IdeviceError>>) -> Result<T, FrontError> {
     Ok(tokio::time::timeout(PATIENCE, work).await.map_err(|_| FrontError::Silent)??)
 }
 
 fn in_front(processes: &[Value]) -> Vec<String> {
-    let app = |process: &Value| {
-        let process = process.as_dictionary()?;
-        let is_in_front = process.get("foregroundRunning").and_then(Value::as_boolean).unwrap_or(false);
-        process.get("bundleIdentifier").and_then(Value::as_string).filter(|_| is_in_front).map(str::to_owned)
-    };
-    processes.iter().filter_map(app).collect()
+    let bundle_id = |process: &Value| process.as_dictionary()?.get("bundleIdentifier")?.as_string().map(str::to_owned);
+    processes.iter().filter(|value| process(value).is_some_and(|process| process.is_in_front)).filter_map(bundle_id).collect()
+}
+
+fn process(value: &Value) -> Option<Running> {
+    let fields = value.as_dictionary()?;
+    Some(Running {
+        pid: fields.get("pid")?.as_signed_integer()?,
+        name: fields.get("name").and_then(Value::as_string).unwrap_or_default().to_owned(),
+        is_in_front: fields.get("foregroundRunning").and_then(Value::as_boolean).unwrap_or(false),
+    })
 }
 
 #[cfg(test)]

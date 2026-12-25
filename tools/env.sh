@@ -11,4 +11,6 @@ start_service() { [ -n "$is_silent" ] && $FREEFALL rehearse aloud 2>/dev/null &&
 build_voice() { (cd $ROOT/voice && PATH=~/.cargo/bin:$PATH IPHONEOS_DEPLOYMENT_TARGET=27.0 CARGO_TARGET_DIR=$CACHE/target-voice cargo +stable build --quiet "$@") }
 # Between eleven at night and nine in the morning tests make no sound.
 be_quiet() { local hour=$(date +%-H); if [ $hour -ge 23 -o $hour -lt 9 ]; then $FREEFALL rehearse silent && is_silent=1 && sleep 1.5; fi }
-trap start_service EXIT INT TERM
+trap start_service EXIT
+# without an end of its own a script would go on after it was told to stop
+trap "exit 130" INT TERM

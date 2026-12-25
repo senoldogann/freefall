@@ -1,0 +1,8 @@
+{
+  "background": ["F2F8F7", "C6DFDB"],
+  "dark": ["12302D", "05110F"],
+  "layers": [
+    {"file": "light.svg", "color": "FFFFFF", "tinted": 1.0},
+    {"file": "water.svg", "color": "009C8F", "dark": "1FC4B3", "tinted": 0.72}
+  ]
+}

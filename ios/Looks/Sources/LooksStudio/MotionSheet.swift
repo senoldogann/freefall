@@ -30,7 +30,7 @@ public struct MotionSheet: View {
     private func moment(_ phase: Phase, altitude: Double, level: Double, time: Double) -> some View {
         var flight = Samples.flight(phase)
         flight.altitude = altitude
-        return StagePicture(flight: flight, level: level).environment(\.frozenTime, time).frame(width: stage.width, height: stage.height)
+        return StagePicture(flight: flight, level: level).environment(\.frozenTime, time).frame(width: stage.width, height: stage.height).clipped()
     }
 }
 #endif
