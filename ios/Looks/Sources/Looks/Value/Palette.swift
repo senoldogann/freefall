@@ -22,9 +22,6 @@ public struct Shade: Hashable, Sendable, ExpressibleByIntegerLiteral {
         let light = parts.map { $0 <= 0.04045 ? $0 / 12.92 : pow(($0 + 0.055) / 1.055, 2.4) }
         return 0.2126 * light[0] + 0.7152 * light[1] + 0.0722 * light[2]
     }
-
-    /// Nearly black or white, whichever can be read better on this colour. At 0.195 both are the same.
-    var counterpart: Shade { Shade.luminance(of: parts) > 0.195 ? 0x0C1524 : 0xFFFFFF }
 }
 
 /// One colour in the four variants that iOS asks for. A plain number is the same in all of them, for a look that exists only

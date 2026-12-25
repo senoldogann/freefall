@@ -1,7 +1,1 @@
-{
-  "background": ["F3E6D0","E2C9A4"],
-  "dark": ["3A2A1C","1C140E"],
-  "layers": [
-    {"file": "dial.svg", "color": "D35400", "tinted": 0.86}
-  ]
-}
+{"picture": "idle", "x": 0.5, "y": 0.5, "side": 0.9, "badge": {"x": 0.5, "y": 0.5, "side": 0.78}}

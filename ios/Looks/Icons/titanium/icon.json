@@ -1,7 +1,1 @@
-{
-  "background": ["2A2D33","1A1C1F"],
-  "dark": ["2A2D33","1A1C1F"],
-  "layers": [
-    {"file": "horizon.svg", "color": "F0B429", "tinted": 0.86}
-  ]
-}
+{"picture": "listening", "x": 0.5, "y": 0.5, "side": 0.84, "badge": {"x": 0.5, "y": 0.5, "side": 0.66}}

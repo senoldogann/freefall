@@ -1,7 +1,1 @@
-{
-  "background": ["2A2D33","1C1E22"],
-  "dark": ["2A2D33","1C1E22"],
-  "layers": [
-    {"file": "wave.svg", "color": "FF6A1A", "tinted": 0.86}
-  ]
-}
+{"picture": "idle", "x": 0.5, "y": 0.5, "side": 0.72, "badge": {"x": 0.5, "y": 0.5, "side": 0.56}}

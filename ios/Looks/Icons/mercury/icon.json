@@ -1,7 +1,1 @@
-{
-  "background": ["2A2E34","16181C"],
-  "dark": ["2A2E34","16181C"],
-  "layers": [
-    {"file": "blob.svg", "color": "D6DBE3", "tinted": 0.86}
-  ]
-}
+{"picture": "listening", "x": 0.5, "y": 0.5, "side": 0.82, "badge": {"x": 0.5, "y": 0.5, "side": 0.7}}

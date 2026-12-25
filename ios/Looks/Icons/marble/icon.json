@@ -1,7 +1,1 @@
-{
-  "background": ["F7F6F3","E4E1DB"],
-  "dark": ["2A2C30","141518"],
-  "layers": [
-    {"file": "mark.svg", "color": "5C6168", "tinted": 0.86}
-  ]
-}
+{"picture": "listening", "x": 0.5, "y": 0.5, "side": 0.84, "badge": {"x": 0.5, "y": 0.5, "side": 0.76}}

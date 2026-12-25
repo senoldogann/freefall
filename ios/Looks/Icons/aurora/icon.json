@@ -1,7 +1,1 @@
-{
-  "background": ["123044","0B1A24"],
-  "dark": ["123044","0B1A24"],
-  "layers": [
-    {"file": "arc.svg", "color": "5EEAD4", "tinted": 0.86}
-  ]
-}
+{"picture": "idle", "x": 0.5, "y": 0.5, "side": 0.96, "badge": {"x": 0.5, "y": 0.46, "side": 0.56}}

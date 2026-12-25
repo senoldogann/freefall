@@ -1,72 +1,29 @@
 {
-  "fill-specializations": [
-    {
-      "value": {
-        "linear-gradient": [
-          "extended-srgb:0.96863,0.96471,0.95294,1.00000",
-          "extended-srgb:0.89412,0.88235,0.85882,1.00000"
-        ],
-        "orientation": {
-          "start": {
-            "x": 0.5,
-            "y": 0
-          },
-          "stop": {
-            "x": 0.5,
-            "y": 1
-          }
-        }
-      }
-    },
-    {
-      "appearance": "dark",
-      "value": {
-        "linear-gradient": [
-          "extended-srgb:0.16471,0.17255,0.18824,1.00000",
-          "extended-srgb:0.07843,0.08235,0.09412,1.00000"
-        ],
-        "orientation": {
-          "start": {
-            "x": 0.5,
-            "y": 0
-          },
-          "stop": {
-            "x": 0.5,
-            "y": 1
-          }
-        }
-      }
-    }
-  ],
+  "fill": {
+    "solid": "extended-srgb:0.00000,0.00000,0.00000,1.00000"
+  },
   "groups": [
     {
-      "name": "mark",
+      "name": "picture",
       "layers": [
         {
-          "name": "mark",
-          "image-name": "mark.svg",
-          "glass": true,
-          "fill-specializations": [
-            {
-              "value": {
-                "solid": "extended-srgb:0.36078,0.38039,0.40784,1.00000"
-              }
-            },
-            {
-              "appearance": "tinted",
-              "value": {
-                "solid": "extended-gray:0.86000,1.00000"
-              }
-            }
-          ]
+          "name": "picture",
+          "image-name": "picture.png",
+          "glass": false,
+          "position": {
+            "scale": 2.0,
+            "translation-in-points": [
+              0,
+              0
+            ]
+          }
         }
       ],
-      "lighting": "individual",
-      "specular": true,
       "shadow": {
-        "kind": "neutral",
-        "opacity": 0.4
+        "kind": "none",
+        "opacity": 0
       },
+      "specular": false,
       "translucency": {
         "enabled": false,
         "value": 0.5

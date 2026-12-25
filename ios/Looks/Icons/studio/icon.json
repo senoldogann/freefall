@@ -1,7 +1,1 @@
-{
-  "background": ["3A281C","2A1C14"],
-  "dark": ["3A281C","2A1C14"],
-  "layers": [
-    {"file": "louver.svg", "color": "E0B15A", "tinted": 0.86}
-  ]
-}
+{"picture": "idle", "x": 0.5, "y": 0.42, "side": 0.72, "badge": {"x": 0.5, "y": 0.41, "side": 0.52}}

@@ -58,14 +58,6 @@ struct PaletteTests {
         expect("ink", shade(\.ink), on: "quiet on island", shade(\.quiet), over: black, atLeast: forText)
     }
 
-    @Test("a sign on whatever colour lies under it")
-    func counterpart() {
-        for hex in stride(from: UInt32(0), through: 0xFFFFFF, by: 4099) {
-            let ground = Shade(hex, opacity: 1)
-            #expect(Contrast.ratio(ground.counterpart, on: ground, over: ground) >= forSigns, "on \(String(hex, radix: 16))")
-        }
-    }
-
     private func expect(_ name: String, _ text: Shade, on place: String, _ ground: Shade, over below: Shade, atLeast least: Double) {
         let ratio = Contrast.ratio(text, on: ground, over: below)
         #expect(ratio >= least, "\(name) on \(place) is \(ratio.formatted(.number.precision(.fractionLength(2)))) to 1, needs \(least)")
