@@ -1,0 +1,8 @@
+{
+  "background": ["FFFFFF", "DFE1E4"],
+  "dark": ["26282B", "0D0E0F"],
+  "layers": [
+    {"file": "tip.svg", "color": "FF2A17", "dark": "FF2D20", "tinted": 1.0},
+    {"file": "dots.svg", "color": "141517", "dark": "FFFFFF", "tinted": 0.7}
+  ]
+}

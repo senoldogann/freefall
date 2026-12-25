@@ -3,5 +3,6 @@ public extension Look {
     static let all: [Look] = [
         .altimeter,
         .hud,
+        .dots,
     ]
 }
