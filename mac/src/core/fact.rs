@@ -345,7 +345,8 @@ static DEEDS: LazyLock<[(Vec<String>, Vec<String>); 2]> = LazyLock::new(|| {
 pub fn is_same_deed(fact: &Fact, said: &str) -> bool {
     let known = endings::words(&fact.text);
     let is_told = |verbs: &[String]| known.iter().any(|word| verbs.iter().any(|verb| word.starts_with(verb.as_str())));
-    DEEDS.iter().any(|(told, asked)| is_told(told) && endings::words(said).iter().any(|word| asked.contains(word)))
+    let is_asked = |orders: &[String]| endings::words(said).iter().any(|word| orders.iter().any(|order| word == order || endings::is_asking_for(word, order)));
+    DEEDS.iter().any(|(told, asked)| is_told(told) && is_asked(asked))
 }
 
 /// Whether a habit goes by this fact: it says or does all names in it, or if there are none, one of its words.
