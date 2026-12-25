@@ -18,8 +18,7 @@ public extension Look {
             entrance: .slide(32),
             wording: .slide(16),
             // a line falls in a sixth of a second, which 30 pictures a second would show as four jumps
-            stageRate: 60,
-            backdropRate: 1
+            stageRate: StageRate(listening: 60, working: 60, asking: nil)
         ),
         glyphs: .phosphor,
         surface: .solid,

@@ -45,8 +45,7 @@ public extension Look {
             drift: .smooth(duration: 0.9),
             entrance: .rise(24),
             wording: .fade,
-            stageRate: 30,
-            backdropRate: 24
+            stageRate: StageRate(listening: 30, working: nil, asking: nil)
         ),
         glyphs: .phosphor,
         surface: .glass,

@@ -4,6 +4,7 @@ import SwiftUI
 public struct HomeScreen: View {
     private let parts: HomeParts
     @Environment(\.look) private var look
+    @Environment(\.accessibilityReduceMotion) private var isStill
 
     /// `level` is how loud the owner speaks right now, 0...1. It is asked in every frame while listening.
     public init(state: HomeState, level: @escaping @MainActor () -> Double, actions: HomeActions) {
@@ -17,7 +18,7 @@ public struct HomeScreen: View {
             .animation(look.motion.flow, value: parts.state.needsPermission)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background {
-                Running(flight: parts.flight, level: parts.level, rate: look.motion.backdropRate) { look.drawing.anyBackdrop($0) }
+                look.drawing.anyBackdrop(parts.flight.with { $0.isStill = isStill })
                     .ignoresSafeArea()
                     .accessibilityHidden(true)
             }

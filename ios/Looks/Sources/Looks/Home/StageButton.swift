@@ -31,7 +31,7 @@ private struct Drawn: View {
     @Environment(\.look) private var look
 
     var body: some View {
-        Running(flight: flight, level: level, rate: look.motion.stageRate) { look.drawing.anyStage($0) }
+        Running(flight: flight, level: level, rate: look.motion.stageRate.inPhase(flight.phase)) { look.drawing.anyStage($0) }
     }
 }
 

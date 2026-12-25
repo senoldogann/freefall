@@ -49,11 +49,7 @@ private struct Rim: View {
                 .strokeBorder(colors.signal.opacity(0.55 + flight.level * 0.45), lineWidth: 3 + flight.level * 9)
                 .animation(Motion.voice, value: flight.level)
         case .working:
-            Circle()
-                .inset(by: 2)
-                .trim(from: 0, to: 0.28)
-                .stroke(AngularGradient(colors: [colors.signal.opacity(0), colors.signal], center: .center, startAngle: .zero, endAngle: .degrees(101)), style: StrokeStyle(lineWidth: 4, lineCap: .round))
-                .rotationEffect(.degrees(flight.time.truncatingRemainder(dividingBy: 1.6) / 1.6 * 360 - 90))
+            AltimeterArc(flight: flight)
         case .asking:
             Circle().strokeBorder(.signal, lineWidth: 6)
         case .idle, .landed, .failed:

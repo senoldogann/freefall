@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// What one sees on the way down: dark above, the horizon glowing below. The closer to the ground, the higher it
-/// stands. It moves only while something is going on.
+/// stands. Only progress moves it: between two steps, and while a question is open, it rests.
 struct AltimeterBackdrop: View {
     let flight: Flight
     @Environment(\.look) private var look
@@ -15,11 +15,10 @@ struct AltimeterBackdrop: View {
     private var points: [SIMD2<Float>] {
         // the line where the earth begins, a little lower at the sides because the earth is round
         let horizon = Float(0.88 + 0.08 * flight.altitude)
-        let sway = flight.phase.isBusy && !flight.isStill ? Float(sin(flight.time * 0.8)) * 0.035 : 0
         return [
             [0, 0], [0.5, 0], [1, 0],
-            [0, 0.38], [0.5 + sway, 0.34], [1, 0.40],
-            [0, horizon + 0.02], [0.5 - sway, horizon - 0.05], [1, horizon + 0.02],
+            [0, 0.38], [0.5, 0.34], [1, 0.40],
+            [0, horizon + 0.02], [0.5, horizon - 0.05], [1, horizon + 0.02],
             [0, 1], [0.5, 1], [1, 1],
         ]
     }
