@@ -1,15 +1,18 @@
 import ActivityKit
+import Looks
 
 /// Keeps the Dynamic Island in step with the conversation.
 @MainActor
 final class Island {
-    private typealias Flight = Activity<FlightAttributes>
+    private typealias Live = Activity<FlightAttributes>
 
-    private var current: Flight.ID?
+    private var current: Live.ID?
+    private var shown: IslandState?
 
     /// Returns why it cannot be seen, if it cannot.
     @discardableResult
-    func show(_ state: FlightAttributes.ContentState) -> String? {
+    func show(_ state: IslandState) -> String? {
+        shown = state
         let content = ActivityContent(state: state, staleDate: nil)
         if let current {
             // a question has to be seen, whatever is on the screen
@@ -17,7 +20,7 @@ final class Island {
             Task { await Self.update(current, to: content, alert: alert) }
         } else if ActivityAuthorizationInfo().areActivitiesEnabled {
             do {
-                current = try Flight.request(attributes: FlightAttributes(), content: content).id
+                current = try Live.request(attributes: FlightAttributes(), content: content).id
             } catch {
                 return "\(error)"
             }
@@ -29,6 +32,14 @@ final class Island {
         return nil
     }
 
+    /// Shows the same in other clothes. iOS draws it anew only when it is told something.
+    func change(into outfit: Outfit) {
+        guard let current, var state = shown, state.outfit != outfit else { return }
+        state.outfit = outfit
+        shown = state
+        Task { [state] in await Self.update(current, to: ActivityContent(state: state, staleDate: nil), alert: nil) }
+    }
+
     func end(after delay: Duration) {
         guard current != nil else { return }
         current = nil
@@ -38,11 +49,11 @@ final class Island {
         }
     }
 
-    private nonisolated static func update(_ id: Flight.ID, to content: ActivityContent<FlightAttributes.ContentState>, alert: AlertConfiguration?) async {
-        for flight in Flight.activities where flight.id == id { await flight.update(content, alertConfiguration: alert) }
+    private nonisolated static func update(_ id: Live.ID, to content: ActivityContent<IslandState>, alert: AlertConfiguration?) async {
+        for flight in Live.activities where flight.id == id { await flight.update(content, alertConfiguration: alert) }
     }
 
-    private nonisolated static func end(allBut kept: Flight.ID?) async {
-        for flight in Flight.activities where flight.id != kept { await flight.end(nil, dismissalPolicy: .immediate) }
+    private nonisolated static func end(allBut kept: Live.ID?) async {
+        for flight in Live.activities where flight.id != kept { await flight.end(nil, dismissalPolicy: .immediate) }
     }
 }

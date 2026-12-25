@@ -1,0 +1,75 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="600">
+<g id="Notes"><text id="template-version" x="10" y="590">Template v.3.0</text><text x="200" y="590">memory</text></g>
+<defs>
+<path id="Regular" d="M92 14.7Q95.9 14.7 98.6 17.4Q101.3 20.1 101.3 24L101.3 112Q101.3 115.1 98.6 116.6Q95.8 118.1 93.2 116.5L64 98.2L34.8 116.5Q32.2 118.1 29.4 116.6Q26.7 115.1 26.7 112L26.7 24Q26.7 20.1 29.4 17.4Q32.1 14.7 36 14.7ZM66.1 88.6L92 104.8L92 90.2L64 72.7L36 90.2L36 104.8L61.9 88.6C63.2 87.8 64.8 87.8 66.1 88.6Z"/>
+<path id="Medium" d="M92 14.4Q96 14.4 98.8 17.2Q101.6 20 101.6 24L101.6 112Q101.6 115.3 98.7 116.9Q95.8 118.5 93 116.7L64 98.6L35 116.7Q32.2 118.5 29.3 116.9Q26.4 115.3 26.4 112L26.4 24Q26.4 20 29.2 17.2Q32 14.4 36 14.4ZM66.1 88.6L92 104.8L92 90.2L64 72.7L36 90.2L36 104.8L61.9 88.6C63.2 87.8 64.8 87.8 66.1 88.6Z"/>
+<path id="Semibold" d="M92 14.1Q96.1 14.1 99 17Q101.9 19.9 101.9 24L101.9 112Q101.9 115.5 98.9 117.2Q95.8 118.8 92.9 117L64 99L35.1 117Q32.2 118.8 29.1 117.2Q26.1 115.5 26.1 112L26.1 24Q26.1 19.9 29 17Q31.9 14.1 36 14.1ZM66.1 88.6L92 104.8L92 90.2L64 72.7L36 90.2L36 104.8L61.9 88.6C63.2 87.8 64.8 87.8 66.1 88.6Z"/>
+<path id="Bold" d="M92 13.6Q96.3 13.6 99.4 16.6Q102.4 19.7 102.4 24L102.4 112Q102.4 115.8 99.1 117.6Q95.8 119.4 92.6 117.4L64 99.5L35.4 117.4Q32.2 119.4 28.9 117.6Q25.6 115.8 25.6 112L25.6 24Q25.6 19.7 28.6 16.6Q31.7 13.6 36 13.6ZM66.1 88.6L92 104.8L92 90.2L64 72.7L36 90.2L36 104.8L61.9 88.6C63.2 87.8 64.8 87.8 66.1 88.6Z"/>
+<path id="Heavy" d="M92 13.1Q96.5 13.1 99.7 16.3Q102.9 19.5 102.9 24L102.9 112Q102.9 116.1 99.3 118Q95.8 120 92.4 117.9L64 100.1L35.7 117.8Q32.2 120 28.7 118Q25.1 116.1 25.1 112L25.1 24Q25.1 19.5 28.3 16.3Q31.5 13.1 36 13.1ZM66.1 88.6L92 104.8L92 90.2L64 72.7L36 90.2L36 104.8L61.9 88.6C63.2 87.8 64.8 87.8 66.1 88.6Z"/>
+<path id="Black" d="M92 12.6Q96.7 12.6 100.1 15.9Q103.4 19.3 103.4 24L103.4 112Q103.4 116.4 99.6 118.5Q95.8 120.6 92.1 118.3L64 100.7L35.9 118.3Q32.2 120.6 28.4 118.5Q24.6 116.4 24.6 112L24.6 24Q24.6 19.3 27.9 15.9Q31.3 12.6 36 12.6ZM66.1 88.6L92 104.8L92 90.2L64 72.7L36 90.2L36 104.8L61.9 88.6C63.2 87.8 64.8 87.8 66.1 88.6Z"/>
+</defs>
+<g id="Guides" stroke="#27aae1" stroke-width="0.5">
+<path id="Baseline-S" d="M0 146l1200 0"/>
+<path id="Capline-S" d="M0 76l1200 0"/>
+<path id="Baseline-M" d="M0 346l1200 0"/>
+<path id="Capline-M" d="M0 276l1200 0"/>
+<path id="Baseline-L" d="M0 546l1200 0"/>
+<path id="Capline-L" d="M0 476l1200 0"/>
+<path id="left-margin-Regular-S" d="M68.03 56l0 110"/>
+<path id="right-margin-Regular-S" d="M131.98 56l0 110"/>
+<path id="left-margin-Regular-M" d="M60.16 256l0 110"/>
+<path id="right-margin-Regular-M" d="M139.84 256l0 110"/>
+<path id="left-margin-Regular-L" d="M50.25 456l0 110"/>
+<path id="right-margin-Regular-L" d="M149.75 456l0 110"/>
+<path id="left-margin-Medium-S" d="M267.80 56l0 110"/>
+<path id="right-margin-Medium-S" d="M332.20 56l0 110"/>
+<path id="left-margin-Medium-M" d="M259.87 256l0 110"/>
+<path id="right-margin-Medium-M" d="M340.13 256l0 110"/>
+<path id="left-margin-Medium-L" d="M249.88 456l0 110"/>
+<path id="right-margin-Medium-L" d="M350.12 456l0 110"/>
+<path id="left-margin-Semibold-S" d="M467.58 56l0 110"/>
+<path id="right-margin-Semibold-S" d="M532.43 56l0 110"/>
+<path id="left-margin-Semibold-M" d="M459.58 256l0 110"/>
+<path id="right-margin-Semibold-M" d="M540.42 256l0 110"/>
+<path id="left-margin-Semibold-L" d="M449.51 456l0 110"/>
+<path id="right-margin-Semibold-L" d="M550.49 456l0 110"/>
+<path id="left-margin-Bold-S" d="M667.20 56l0 110"/>
+<path id="right-margin-Bold-S" d="M732.80 56l0 110"/>
+<path id="left-margin-Bold-M" d="M659.10 256l0 110"/>
+<path id="right-margin-Bold-M" d="M740.90 256l0 110"/>
+<path id="left-margin-Bold-L" d="M648.90 456l0 110"/>
+<path id="right-margin-Bold-L" d="M751.10 456l0 110"/>
+<path id="left-margin-Heavy-S" d="M866.83 56l0 110"/>
+<path id="right-margin-Heavy-S" d="M933.18 56l0 110"/>
+<path id="left-margin-Heavy-M" d="M858.62 256l0 110"/>
+<path id="right-margin-Heavy-M" d="M941.38 256l0 110"/>
+<path id="left-margin-Heavy-L" d="M848.29 456l0 110"/>
+<path id="right-margin-Heavy-L" d="M951.71 456l0 110"/>
+<path id="left-margin-Black-S" d="M1066.45 56l0 110"/>
+<path id="right-margin-Black-S" d="M1133.55 56l0 110"/>
+<path id="left-margin-Black-M" d="M1058.14 256l0 110"/>
+<path id="right-margin-Black-M" d="M1141.86 256l0 110"/>
+<path id="left-margin-Black-L" d="M1047.67 456l0 110"/>
+<path id="right-margin-Black-L" d="M1152.33 456l0 110"/>
+</g>
+<g id="Symbols">
+<g id="Regular-S" transform="translate(52 63) scale(0.75)"><use href="#Regular"/></g>
+<g id="Regular-M" transform="translate(38.5 249.5) scale(0.9609)"><use href="#Regular"/></g>
+<g id="Regular-L" transform="translate(21.5 432.5) scale(1.227)"><use href="#Regular"/></g>
+<g id="Medium-S" transform="translate(252 63) scale(0.75)"><use href="#Medium"/></g>
+<g id="Medium-M" transform="translate(238.5 249.5) scale(0.9609)"><use href="#Medium"/></g>
+<g id="Medium-L" transform="translate(221.5 432.5) scale(1.227)"><use href="#Medium"/></g>
+<g id="Semibold-S" transform="translate(452 63) scale(0.75)"><use href="#Semibold"/></g>
+<g id="Semibold-M" transform="translate(438.5 249.5) scale(0.9609)"><use href="#Semibold"/></g>
+<g id="Semibold-L" transform="translate(421.5 432.5) scale(1.227)"><use href="#Semibold"/></g>
+<g id="Bold-S" transform="translate(652 63) scale(0.75)"><use href="#Bold"/></g>
+<g id="Bold-M" transform="translate(638.5 249.5) scale(0.9609)"><use href="#Bold"/></g>
+<g id="Bold-L" transform="translate(621.5 432.5) scale(1.227)"><use href="#Bold"/></g>
+<g id="Heavy-S" transform="translate(852 63) scale(0.75)"><use href="#Heavy"/></g>
+<g id="Heavy-M" transform="translate(838.5 249.5) scale(0.9609)"><use href="#Heavy"/></g>
+<g id="Heavy-L" transform="translate(821.5 432.5) scale(1.227)"><use href="#Heavy"/></g>
+<g id="Black-S" transform="translate(1052 63) scale(0.75)"><use href="#Black"/></g>
+<g id="Black-M" transform="translate(1038.5 249.5) scale(0.9609)"><use href="#Black"/></g>
+<g id="Black-L" transform="translate(1021.5 432.5) scale(1.227)"><use href="#Black"/></g>
+</g>
+</svg>

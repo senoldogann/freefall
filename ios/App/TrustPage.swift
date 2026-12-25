@@ -1,4 +1,5 @@
 import LocalAuthentication
+import Looks
 import SwiftUI
 
 /// How much Freefall may do without asking. Full trust needs the owner's face, and it ends by itself unless he says
@@ -7,19 +8,20 @@ struct TrustPage: View {
     let assistant: Assistant
     @State private var span = Trust.Span.halfHour
     @State private var problem: String?
+    @Environment(\.colors) private var colors
 
     var body: some View {
         TimelineView(.everyMinute) { timeline in
             let trust = assistant.trust.current(at: timeline.date)
-            Form {
+            Page {
                 Section {
                     ForEach(Trust.Mode.allCases) { mode in row(mode, isChosen: mode == trust.mode) }
                 } footer: {
-                    Text("Ödeme, yeni hesap ve telefonun bağlantısını kesecek adımlar için her zaman sorarım. Şifreni ve güvenlik ayarlarını yalnızca sen değiştirirsin.")
+                    Footer("Ödeme, yeni hesap ve telefonun bağlantısını kesecek adımlar için her zaman sorarım. Şifreni ve güvenlik ayarlarını yalnızca sen değiştirirsin.")
                 }
                 Section {
                     if trust.mode == .full {
-                        LabeledContent("Biter", value: trust.end)
+                        LabeledContent("Biter") { Text(trust.end).foregroundStyle(.soft) }
                         Button("Şimdi bitir") { assistant.trust = assistant.trust.with(.smart, until: nil) }
                     } else {
                         Picker("Süre", selection: $span) {
@@ -27,21 +29,20 @@ struct TrustPage: View {
                         }
                     }
                 } header: {
-                    Text("Tam yetki")
+                    Header("Tam yetki")
                 } footer: {
-                    Text("Açmak için Face ID gerekir. Süre dolunca kendiliğinden Akıllı'ya dönerim. Planlanmış işlerde tam yetkiyi hiç kullanmam.")
+                    Footer("Açmak için Face ID gerekir. Süre dolunca kendiliğinden Akıllı'ya dönerim. Planlanmış işlerde tam yetkiyi hiç kullanmam.")
                 }
                 Section {
-                    Toggle("Sesli istekte kilidi aç", isOn: Binding { trust.opensWhenAsked == true } set: { letOpen($0) })
+                    Toggle("Sesli istekte kilidi aç", isOn: Binding { trust.opensWhenAsked == true } set: { letOpen($0) }).tint(colors.deep)
                 } header: {
-                    Text("Kilitli telefon")
+                    Header("Kilitli telefon")
                 } footer: {
-                    Text("Kapalıyken kilitli telefonda yalnızca alarm, sayaç, hatırlatma, saat ve hava işlerini yaparım. Açarsan telefonunu eline alan herkes konuşarak iş yaptırabilir. Planladığın işler için kilidi zaten ben açarım.")
+                    Footer("Kapalıyken kilitli telefonda yalnızca alarm, sayaç, hatırlatma, saat ve hava işlerini yaparım. Açarsan telefonunu eline alan herkes konuşarak iş yaptırabilir. Planladığın işler için kilidi zaten ben açarım.")
                 }
             }
         }
         .navigationTitle("Ne kadar sorayım?")
-        .toolbarTitleDisplayMode(.inline)
         .alert("Bu izin verilmedi", isPresented: .constant(problem != nil), presenting: problem) { _ in
             Button("Tamam") { problem = nil }
         } message: { Text($0) }
@@ -52,10 +53,10 @@ struct TrustPage: View {
             HStack(spacing: 16) {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(mode.name)
-                    Text(mode.promise).font(.subheadline).foregroundStyle(.secondary)
+                    Text(mode.promise).typeset(\.detail).foregroundStyle(.soft)
                 }
                 Spacer(minLength: 0)
-                Image(systemName: "checkmark").foregroundStyle(Color(.signalText)).opacity(isChosen ? 1 : 0)
+                Sign(.check).foregroundStyle(.signalText).opacity(isChosen ? 1 : 0)
             }
             .contentShape(.rect)
         }
@@ -89,30 +90,6 @@ struct TrustPage: View {
         } catch {
             problem = "Seni Face ID ile tanıyamadım."
             return false
-        }
-    }
-}
-
-/// Reminds the owner on the first page that nothing is asked at the moment. A touch ends it.
-struct FullTrustChip: View {
-    let assistant: Assistant
-
-    var body: some View {
-        TimelineView(.everyMinute) { timeline in
-            let trust = assistant.trust.current(at: timeline.date)
-            if trust.mode == .full {
-                Button { assistant.trust = assistant.trust.with(.smart, until: nil) } label: {
-                    Label { Text("Tam yetki · \(trust.end)") } icon: { Image(systemName: "lock.open.fill") }
-                        .font(.subheadline.weight(.medium))
-                        .foregroundStyle(Color(.signalText))
-                        .padding(.horizontal, 14)
-                        .frame(minHeight: 44)
-                        .contentShape(.rect)
-                }
-                .buttonStyle(.plain)
-                .glassEffect(.regular.interactive(), in: .rect(cornerRadius: 14))
-                .accessibilityHint("Bitirir")
-            }
         }
     }
 }

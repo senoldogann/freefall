@@ -1,0 +1,8 @@
+{
+  "background": ["2B343B", "14171A"],
+  "layers": [
+    {"file": "needle.svg", "color": "FF5A1F", "tinted": 1.0},
+    {"file": "quarters.svg", "color": "FFFFFF", "tinted": 0.9},
+    {"file": "hours.svg", "color": "9A9DA0", "tinted": 0.5}
+  ]
+}

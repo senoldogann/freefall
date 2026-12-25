@@ -1,3 +1,4 @@
+import Looks
 import Reflex
 import SwiftUI
 
@@ -7,10 +8,15 @@ struct MemoryView: View {
     let isMacThere: Bool
 
     var body: some View {
-        List {
+        Page {
             if !isMacThere {
-                Label("Hafıza Mac'inde durur. Ona bağlanınca değiştirebilirsin.", systemImage: "exclamationmark.triangle")
-                    .foregroundStyle(.secondary)
+                Section {
+                    Label { Text("Hafıza Mac'inde durur. Ona bağlanınca değiştirebilirsin.") } icon: { Sign(.warning) }.foregroundStyle(.soft)
+                }
+            } else if memory.chapters.isEmpty {
+                Section {
+                    Text("Henüz bir şey bilmiyorum. Örneğin \"müziği bundan sonra hep Spotify'dan aç\" ya da \"annem dediğim Fatma Hanım\" de.").foregroundStyle(.soft)
+                }
             }
             ForEach(memory.chapters) { chapter in
                 Section {
@@ -18,26 +24,16 @@ struct MemoryView: View {
                         MemoryRow(row: row, memory: memory).disabled(!isMacThere)
                     }
                 } header: {
-                    Text(chapter.kind.title)
+                    Header(chapter.kind.title)
                 } footer: {
-                    Text(chapter.kind.explanation)
+                    Footer(chapter.kind.explanation)
                 }
             }
             if !memory.chapters.isEmpty {
                 ForgetEverything(memory: memory).disabled(!isMacThere)
             }
         }
-        .overlay {
-            if memory.chapters.isEmpty {
-                ContentUnavailableView {
-                    Label("Henüz bir şey bilmiyorum", systemImage: "brain")
-                } description: {
-                    Text("Örneğin \"müziği bundan sonra hep Spotify'dan aç\" ya da \"annem dediğim Fatma Hanım\" de.")
-                }
-            }
-        }
         .navigationTitle("Hafıza")
-        .toolbarTitleDisplayMode(.inline)
     }
 }
 
@@ -46,13 +42,14 @@ struct MemorySheet: View {
     let memory: Memory
     let isMacThere: Bool
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.colors) private var colors
 
     var body: some View {
         NavigationStack {
             MemoryView(memory: memory, isMacThere: isMacThere)
                 .toolbar {
                     ToolbarItem(placement: .confirmationAction) {
-                        Button("Bitti", systemImage: "checkmark") { dismiss() }
+                        Button { dismiss() } label: { Label { Text("Bitti") } icon: { Sign(.check) } }.tint(colors.deep)
                     }
                 }
         }
@@ -62,6 +59,7 @@ struct MemorySheet: View {
 private struct MemoryRow: View {
     let row: Remembered
     let memory: Memory
+    @Environment(\.colors) private var colors
 
     var body: some View {
         NavigationLink {
@@ -69,21 +67,23 @@ private struct MemoryRow: View {
         } label: {
             VStack(alignment: .leading, spacing: 3) {
                 Text(row.text)
-                reason.font(.subheadline).foregroundStyle(.secondary)
+                HStack(alignment: .firstTextBaseline, spacing: 5) {
+                    if row.isLocked == true { Sign(.lock).accessibilityElement().accessibilityLabel("Kilitli") }
+                    Text(row.reason)
+                }
+                .typeset(\.detail)
+                .foregroundStyle(.soft)
             }
         }
         .swipeActions {
-            Button("Unut", systemImage: "trash", role: .destructive) { memory.forget(row) }
+            Button(role: .destructive) { memory.forget(row) } label: { Label { Text("Unut") } icon: { Sign(.trash) } }
             if let isLocked = row.isLocked {
-                Button(isLocked ? "Kilidi aç" : "Kilitle", systemImage: isLocked ? "lock.open" : "lock") { memory.lock(row, !isLocked) }
+                Button { memory.lock(row, !isLocked) } label: {
+                    Label { Text(isLocked ? "Kilidi aç" : "Kilitle") } icon: { Sign(isLocked ? .unlock : .lock) }
+                }
+                .tint(colors.deep)
             }
         }
-    }
-
-    /// The lock stands in the line, where it takes no width from large text.
-    private var reason: Text {
-        guard row.isLocked == true else { return Text(row.reason) }
-        return Text("\(Image(systemName: "lock.fill")) \(row.reason)").accessibilityLabel(Text("Kilitli. \(row.reason)"))
     }
 }
 
@@ -94,6 +94,7 @@ private struct MemoryDetail: View {
     @State private var text: String
     @State private var isLocked: Bool
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.colors) private var colors
 
     init(row: Remembered, memory: Memory) {
         self.row = row
@@ -103,17 +104,17 @@ private struct MemoryDetail: View {
     }
 
     var body: some View {
-        Form {
+        Page {
             Section {
                 if row.isLocked == nil { Text(row.text) } else { TextField("Bilgi", text: $text, axis: .vertical) }
             } footer: {
-                Text(row.reason)
+                Text(row.reason).typeset(\.detail).foregroundStyle(.soft)
             }
             if row.isLocked != nil {
                 Section {
-                    Toggle("Kilitli", isOn: $isLocked)
+                    Toggle("Kilitli", isOn: $isLocked).tint(colors.deep)
                 } footer: {
-                    Text("Kilitliyken konuşurken söylediklerinle değişmez, yalnızca burada değişir.")
+                    Footer("Kilitliyken konuşurken söylediklerinle değişmez, yalnızca burada değişir.")
                 }
             }
             Section {
@@ -124,11 +125,12 @@ private struct MemoryDetail: View {
             }
         }
         .navigationTitle(row.kind.title)
-        .toolbarTitleDisplayMode(.inline)
         .toolbar {
             if row.isLocked != nil {
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Kaydet", systemImage: "checkmark", action: save).disabled(new.isEmpty || (new == row.text && isLocked == row.isLocked))
+                    Button(action: save) { Label { Text("Kaydet") } icon: { Sign(.check) } }
+                        .tint(colors.deep)
+                        .disabled(new.isEmpty || (new == row.text && isLocked == row.isLocked))
                 }
             }
         }
@@ -156,13 +158,13 @@ private struct ForgetEverything: View {
                     Text("Hakkında bildiklerim, öğrendiğim işler, hangi uygulamayı ne zaman kullandığın ve son yapılanlar silinir. Geri alınamaz.")
                 }
         } footer: {
-            Text("Şifreleri, kodları, kart ve kimlik numaralarını, sağlığınla ilgili şeyleri ve ekranda gördüklerimi hiç saklamam.")
+            Footer("Şifreleri, kodları, kart ve kimlik numaralarını, sağlığınla ilgili şeyleri ve ekranda gördüklerimi hiç saklamam.")
         }
     }
 }
 
 private extension Remembered.Kind {
-    var title: LocalizedStringResource {
+    var title: LocalizedStringKey {
         switch self {
         case .person: "Kişiler ve yerler"
         case .app: "Uygulamalar"
@@ -173,7 +175,7 @@ private extension Remembered.Kind {
         }
     }
 
-    var explanation: LocalizedStringResource {
+    var explanation: LocalizedStringKey {
         switch self {
         case .person: "Bir adı söylediğinde kimi ya da nereyi kastettiğin."
         case .app: "Başka bir şey demezsen bunları kullanırım."
@@ -195,6 +197,6 @@ private extension Remembered.Kind {
         Remembered(id: "habit:1", kind: .habit, text: "WhatsApp'tan …'ye … yaz", reason: "En son 25 Aralık'ta işe yaradı.", isLocked: nil),
         Remembered(id: "use:1", kind: .usage, text: "Spotify", reason: "Son 7 günde 5 gün, 12 kez.", isLocked: nil),
     ])
-    return MemorySheet(memory: memory, isMacThere: true)
+    return MemorySheet(memory: memory, isMacThere: true).modifier(Dressed())
 }
 #endif

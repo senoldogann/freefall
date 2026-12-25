@@ -1,4 +1,5 @@
 import Foundation
+import Looks
 import Observation
 import Reflex
 import Speech
@@ -75,6 +76,16 @@ final class Assistant {
 
     var level: Float { ear.level }
 
+    /// 1 is the top of the jump, 0 the ground. The way down is never known, so every step takes a third of what is left.
+    var altitude: Double {
+        switch phase {
+        case .idle, .landed: 0
+        case .listening: 1
+        case .working, .asking: 0.92 * pow(0.68, Double(steps))
+        case .failed: 0.5
+        }
+    }
+
     private init() {
         readPast()
         link.onMessage = { [weak self] in self?.take($0) }
@@ -85,6 +96,9 @@ final class Assistant {
 
     /// Lets the Mac in. Call whenever the app comes to life.
     func wake() { link.open() }
+
+    /// Call when the owner chose another look, or when the app turned light or dark.
+    func changeOutfit() { island.change(into: Wardrobe.outfit) }
 
     /// Call when the app is on the screen for the first time.
     func prepare() async { await ear.prepare() }
@@ -229,7 +243,7 @@ final class Assistant {
         patience = isKnown ? Self.shortPause : Self.pause
         // what the phone does by itself the Mac need not think about
         if !isKnown { link.send(.hearing(text)) }
-        island.show(.init(phase: .listening, text: text, altitude: altitude))
+        island.show(IslandState(phase: .listening, text: text, altitude: altitude, inquiry: nil, outfit: Wardrobe.outfit))
     }
 
     fileprivate func handOver() {
@@ -442,7 +456,9 @@ final class Assistant {
         self.phase = phase
         status = text
         if phase != .asking { inquiry = nil }
-        if phase != .idle, let problem = island.show(.init(phase: phase, text: text, altitude: altitude, inquiry: inquiry)) { link.send(.note("no island: \(problem)")) }
+        guard phase != .idle else { return }
+        let state = IslandState(phase: phase, text: text, altitude: altitude, inquiry: inquiry, outfit: Wardrobe.outfit)
+        if let problem = island.show(state) { link.send(.note("no island: \(problem)")) }
     }
 
     private static var place: String {

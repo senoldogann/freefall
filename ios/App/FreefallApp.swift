@@ -1,11 +1,13 @@
+import Looks
 import SwiftUI
 
 @main
 struct FreefallApp: App {
     @Environment(\.scenePhase) private var scenePhase
     @State private var isShowingMemory = false
-    #if DEBUG
+    /// Light or dark whatever the phone is, only from a rehearsal.
     @State private var rehearsedColors: ColorScheme?
+    #if DEBUG
     @State private var rehearsedPage = ""
     #endif
 
@@ -21,14 +23,18 @@ struct FreefallApp: App {
                     case "page:settings": SettingsView(assistant: .shared)
                     case "page:memory": NavigationStack { MemoryView(memory: Assistant.shared.memory, isMacThere: Assistant.shared.isMacThere) }
                     case "page:trust": NavigationStack { TrustPage(assistant: .shared) }
+                    case "page:look": NavigationStack { AppearanceView() }
                     default: EmptyView()
                     }
                 }
-                .preferredColorScheme(rehearsedColors)
                 #endif
+                .modifier(Dressed())
+                .modifier(InStep(scheme: rehearsedColors))
                 .task { await Assistant.shared.prepare() }
                 .onOpenURL(perform: open)
-                .sheet(isPresented: $isShowingMemory) { MemorySheet(memory: Assistant.shared.memory, isMacThere: Assistant.shared.isMacThere) }
+                .sheet(isPresented: $isShowingMemory) {
+                    MemorySheet(memory: Assistant.shared.memory, isMacThere: Assistant.shared.isMacThere).modifier(Dressed())
+                }
         }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { Assistant.shared.wake() }
@@ -48,6 +54,7 @@ struct FreefallApp: App {
             if let mode = Trust.Mode(rawValue: words.replacing("mode:", with: "")) { Assistant.shared.trust = Assistant.shared.trust.with(mode, until: nil); return }
             if words == "lose" { Assistant.shared.losesNextAnswer = true; return }
             if words.hasPrefix("page:") { rehearsedPage = words; return }
+            if words.hasPrefix("look:") { UserDefaults.standard.set(words.replacing("look:", with: ""), forKey: Taste.lookKey); return }
             if ["silent", "aloud"].contains(words) { Loudspeaker.isSilent = words == "silent"; return }
             if let voice = Voice.allCases.first(where: { "voice:\($0)" == words }) { UserDefaults.standard.set(voice.rawValue, forKey: Voice.key); return }
             if words.hasPrefix("say:") { return Assistant.shared.rehearseHearing(words.replacing("say:", with: ""), for: key) }

@@ -1,66 +1,82 @@
+import Looks
 import SwiftUI
 
 struct SettingsView: View {
     let assistant: Assistant
     @AppStorage(Mouth.isLoudKey) private var isLoud = true
     @AppStorage(Voice.key) private var voice = Voice.chosen
+    @AppStorage(Taste.lookKey) private var look = Look.altimeter.id
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.colors) private var colors
 
     var body: some View {
         NavigationStack {
-            Form {
+            Page {
                 Section {
                     LabeledContent("Mac") {
-                        Text(assistant.isMacThere ? "Bağlı" : "Bağlı değil")
+                        Text(assistant.isMacThere ? "Bağlı" : "Bağlı değil").foregroundStyle(.soft)
                     }
                 } footer: {
-                    Text("Freefall, Mac'indeki Claude ile düşünür. Mac'in açık olmalı ve telefonunla aynı Wi-Fi'ye ya da kabloya bağlı olmalı.")
+                    Footer("Freefall, Mac'indeki Claude ile düşünür. Mac'in açık olmalı ve telefonunla aynı Wi-Fi'ye ya da kabloya bağlı olmalı.")
+                }
+                Section {
+                    NavigationLink { AppearanceView() } label: {
+                        LabeledContent("Görünüm") { Text(Look.named(look).name).foregroundStyle(.soft) }
+                    }
+                } footer: {
+                    Footer("Renkler, düzen, hareket, yazı tipi ve boyutu, uygulama simgesi.")
                 }
                 Section {
                     ForEach(Permission.allCases) { PermissionRow(permission: $0, hands: assistant.hands) }
                 } header: {
-                    Text("Anında yaptıklarım")
+                    Header("Anında yaptıklarım")
                 } footer: {
-                    Text("İzin verirsen bunları ekranda gezinmeden, Mac'in kapalıyken bile hemen yaparım.")
+                    Footer("İzin verirsen bunları ekranda gezinmeden, Mac'in kapalıyken bile hemen yaparım.")
                 }
                 Section {
-                    NavigationLink { TrustPage(assistant: assistant) } label: { LabeledContent("Ne kadar sorayım?", value: assistant.trust.current(at: .now).mode.name) }
+                    NavigationLink { TrustPage(assistant: assistant) } label: {
+                        LabeledContent("Ne kadar sorayım?") { Text(assistant.trust.current(at: .now).mode.name).foregroundStyle(.soft) }
+                    }
                 }
-                Section("Planlananlar") {
+                Section {
                     if assistant.plans.isEmpty {
-                        Text("Henüz yok. Örneğin \"her sabah 8'de hava durumunu söyle\" de.").foregroundStyle(.secondary)
+                        Text("Henüz yok. Örneğin \"her sabah 8'de hava durumunu söyle\" de.").foregroundStyle(.soft)
                     }
                     ForEach(assistant.plans) { plan in
                         VStack(alignment: .leading, spacing: 3) {
                             Text(plan.task)
-                            Text(plan.when).font(.subheadline).foregroundStyle(.secondary)
+                            Text(plan.when).typeset(\.detail).foregroundStyle(.soft)
                         }
                     }
                     .onDelete { offsets in offsets.map { assistant.plans[$0] }.forEach(assistant.cancel) }
+                } header: {
+                    Header("Planlananlar")
                 }
                 Section {
                     NavigationLink("Hafıza") { MemoryView(memory: assistant.memory, isMacThere: assistant.isMacThere) }
                 } footer: {
-                    Text("Hakkında ne biliyorsam burada. Düzeltebilir ve silebilirsin.")
+                    Footer("Hakkında ne biliyorsam burada. Düzeltebilir ve silebilirsin.")
                 }
                 Section {
-                    Toggle("Sonucu sesli söyle", isOn: $isLoud)
+                    Toggle("Sonucu sesli söyle", isOn: $isLoud).tint(colors.deep)
                     if isLoud {
-                        NavigationLink { VoicePage(assistant: assistant) } label: { LabeledContent("Ses", value: voice.name) }
+                        NavigationLink { VoicePage(assistant: assistant) } label: {
+                            LabeledContent("Ses") { Text(voice.name).foregroundStyle(.soft) }
+                        }
                     }
                 }
                 Section {
                     Text("Ayarlar › Erişilebilirlik › Dokunma › Arkaya Dokun sayfasında Çift Dokunma için Freefall kestirmesini seç. İstersen bana \"arkaya dokunmayı ayarla\" de, ben yaparım.")
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.soft)
                 } header: {
-                    Text("Arkaya iki kez vurunca açılsın")
+                    Header("Arkaya iki kez vurunca açılsın")
                 }
             }
             .navigationTitle("Ayarlar")
-            .toolbarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Bitti", systemImage: "checkmark") { dismiss() }
+                    // iOS fills this button with the tint and writes on it in white
+                    Button { dismiss() } label: { Label { Text("Bitti") } icon: { Sign(.check) } }.tint(colors.deep)
                 }
             }
         }
@@ -78,12 +94,12 @@ private struct PermissionRow: View {
     var body: some View {
         LabeledContent {
             if isGiven {
-                Image(systemName: "checkmark").foregroundStyle(Color(.signalText)).accessibilityLabel("İzin verildi")
+                Sign(.check).foregroundStyle(.signalText).accessibilityElement().accessibilityLabel("İzin verildi")
             } else {
                 Button("İzin ver", action: allow)
             }
         } label: {
-            Label { Text(permission.title) } icon: { Image(systemName: permission.symbol).foregroundStyle(.secondary) }
+            Label { Text(permission.title) } icon: { Sign(permission.glyph).foregroundStyle(.soft) }
         }
         .onChange(of: scenePhase, initial: true) { isGiven = permission.isGiven }
     }

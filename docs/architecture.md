@@ -75,6 +75,14 @@ key. Tasks and orders have numbers and are done once, however often they are sen
 - **A locked phone** is opened for what he planned, not for whoever speaks to it.
 - **Nothing that costs money is used.** If Claude would bill anything beyond the plan, Freefall stops and says so.
 
+## What it looks like
+
+Everything the app, the Dynamic Island and the lock screen show comes from one value, the look (`ios/Looks`): colours, letters,
+corners, motion, signs and four drawings, which are the stage that is also the talk button, what lies behind the screen, the
+small sign for the island, and how the parts are arranged. A look is handed plain state and ready-made parts and only places
+them, so that none can lose a function. The owner chooses the look, the letters and their size on the page "Görünüm". The look
+travels with every message to the lock screen and with every alarm, because those are drawn by another process.
+
 ## What is kept, and where
 
 | What | Where |

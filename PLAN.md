@@ -80,12 +80,16 @@ what has been proved. It is loaded into every session through `CLAUDE.md`.
 
 ## 4 Look
 
-- [ ] L1 Theme engine: colour, type, shape, motion and layout of the app come from one theme value, shared with the widgets.
-      Proof: switching live, dark and light, largest text size, Reduce Motion, no clipped text on screenshots.
+- [~] L1 Theme engine: colour, type, shape, motion and layout of the app come from one theme value, shared with the widgets.
+      Proof: switching live, dark and light, largest text size, Reduce Motion, no clipped text on screenshots. Built 2026-12-25
+      as `ios/Looks`, today's design is its first look; tests and pictures of every state on the Mac. The first picture after
+      a start comes as fast as before (146 instead of 160 ms on the Mac). Open: the proof on the phone.
 - [ ] L2 At least six themes that differ in layout and motion, not only in colour, each with its own app icon. Needs L1.
       Proof: screenshots of every state of every theme; icon changes on the home screen.
-- [ ] L3 One bold icon set of our own (SVG) used everywhere. Needs L1. Proof: no icon left from another set.
-- [ ] L4 Font family and size can be chosen. Needs L1. Proof: Turkish letters complete in every family, all sizes readable.
+- [~] L3 One bold icon set of our own (SVG) used everywhere. Needs L1. Proof: no icon left from another set. Built 2026-12-25:
+      52 signs, solid or in lines, whichever the look names. Open: whether the island on the phone draws them.
+- [~] L4 Font family and size can be chosen. Needs L1. Proof: Turkish letters complete in every family, all sizes readable.
+      Built 2026-12-25: four families of iOS and seven bundled ones, letters complete by test. Open: all of it on the phone.
 - [ ] L5 A Dynamic Island that looks expensive, following the theme. Needs L1. Proof: pictures of every state on the phone.
       That iOS lets it change while the app works behind others was read in the phone's own log on 2026-12-25: 19 of 19 changes
       allowed, for spoken and typed requests.
@@ -168,7 +172,7 @@ what has been proved. It is loaded into every session through `CLAUDE.md`.
 
 ## Regression set
 
-- `cd mac && cargo test`, `cargo clippy --all-targets`; `cd ios/Reflex && swift test`.
+- `cd mac && cargo test`, `cargo clippy --all-targets`; `cd ios/Reflex && swift test`; `cd ios/Looks && swift test`.
 - `tools/check.sh "App Store'da Netflix sayfasını aç|Netflix|0" "Safari'de Ayasofya'yı ara|Ayasofya|0" "Ayarlar'da pil sayfasını
   aç|Pil|0" "Hesap Makinesi'ni aç|Hesap Makinesi|0"` once these are learned.
 - `cd mac && cargo test --test consent -- --ignored --nocapture` after any change to consent, prompts of the judge or modes.
