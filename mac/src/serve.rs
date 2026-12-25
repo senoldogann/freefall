@@ -258,6 +258,9 @@ impl Service {
                 message = async { match came.take() { Some(message) => message, None => next(&mut app).await } } => Some(message),
                 () = is_pause => {
                     let Some((words, since)) = hearing.take() else { continue };
+                    if !self.choices.now().opens_when_asked && phone.is_locked().await? {
+                        continue;
+                    }
                     if words.split_whitespace().count() < 2 || guess.as_ref().is_some_and(|last| fold(&last.words) == fold(&words)) {
                         continue;
                     }
@@ -367,6 +370,7 @@ impl Service {
                     }
                     if let Some(named) = catalog.mentioned(&text)
                         && opened_early.as_ref() != Some(&named.bundle_id)
+                        && !phone.is_locked().await?
                     {
                         opened_early = Some(named.bundle_id.clone());
                         info!("opening early");
@@ -573,6 +577,11 @@ impl Service {
         // another program that reads the screen ends our reading of it
         if !phone.eyes().is_open() {
             *phone = Phone::connect(&mut self.way).await?;
+        }
+        // the owner planned what is planned; whoever speaks to a locked phone may be somebody else
+        let may_open = wish.id.is_none() || self.choices.now().opens_when_asked;
+        if !may_open && phone.is_locked().await? {
+            return Ok(ToApp::Failed { text: "Telefon kilitli. Kilidini açıp yeniden söyle.".into() });
         }
         if let Err(why) = self.open_up(phone).await? {
             return Ok(ToApp::Failed { text: why.to_owned() });
