@@ -54,6 +54,8 @@ final class Assistant {
     @ObservationIgnored fileprivate let island = Island()
     @ObservationIgnored let visitor = Visitor()
     @ObservationIgnored fileprivate var hearing: Task<Void, Never>?
+    /// When it last began or ceased to listen.
+    @ObservationIgnored private var lastTurn = ContinuousClock.now
     /// What the Mac was told to do and has not reported on.
     @ObservationIgnored private var errand: Errand?
     /// What the Mac had the phone do by itself, by number.
@@ -110,17 +112,15 @@ final class Assistant {
 
     /// Returns as soon as the microphone is open; the rest happens by itself. Asked again, it stops waiting for more.
     func listen() async throws {
-        if phase == .listening {
-            // a second tap can come before the microphone is open
-            if hearing != nil { await ear.finish() }
-            return
-        }
+        if phase == .listening { return await endSentence() }
         if phase == .working || phase == .asking { stop() }
         turnToOwner()
+        let turn = lastTurn
         do {
             guard island.isShown || UIApplication.shared.applicationState != .background else { throw Ear.Failure.unseen }
             let words = try await openMicrophone()
-            // the owner can change his mind while it opens
+            // the owner can change his mind while it opens, and then change it back
+            guard turn == lastTurn else { return }
             guard phase == .listening else { return await giveUp() }
             follow(words)
             Timing.mark("listening")
@@ -132,14 +132,35 @@ final class Assistant {
         }
     }
 
-    /// The same for the buttons of the phone. After them the app is behind others or soon will be, and there the island has to
-    /// show that it listens.
+    /// Nothing more will be said.
+    func endSentence() async {
+        // a microphone that is closed while it opens leaves the app deaf
+        if hearing != nil { await ear.finish() }
+    }
+
+    /// What a press on a button of the phone means now.
+    var press: Press { Press.meaning(isListening: phase == .listening, hasWords: !heard.isEmpty, after: .now - lastTurn) }
+
+    /// A press on a button that leaves the app where it is.
+    func pressBehindOthers() async throws {
+        switch press {
+        case .begin:
+            Timing.begin("a button behind other apps")
+            try await listenBehindOthers()
+        case .end: await endSentence()
+        case .nothing: break
+        }
+    }
+
+    /// Listens after a press on a button of the phone. The app is behind others then or soon will be, and there the island has
+    /// to show that it listens.
     func listenBehindOthers() async throws {
-        try await listen()
-        // it can take a moment until iOS lets an app that has just come to the front show one
-        for _ in 0..<10 where phase == .listening && !island.isShown {
+        // a second button may have been quicker
+        if phase != .listening { try await listen() }
+        // that one may still be opening the microphone, and an app that has just come to the front may not show an island yet
+        for _ in 0..<10 where phase == .listening && (hearing == nil || !island.isShown) {
             island.show(IslandState(phase: .listening, text: heard, altitude: altitude, inquiry: nil, outfit: Wardrobe.outfit))
-            if !island.isShown { try? await Task.sleep(for: .milliseconds(100)) }
+            try? await Task.sleep(for: .milliseconds(100))
         }
         guard phase != .listening || island.isShown else {
             await giveUp()
@@ -171,6 +192,7 @@ final class Assistant {
     /// Whoever speaks again does not want to hear the rest of the last answer.
     fileprivate func turnToOwner() {
         wake()
+        lastTurn = .now
         hearing?.cancel()
         hearing = nil
         mouth.hush()
@@ -285,6 +307,8 @@ final class Assistant {
 
     /// Everything that happens with every new word.
     fileprivate func hear(_ text: String) {
+        // the last words of a sentence can come after its end, and would bring its island back
+        guard phase == .listening else { return }
         heard = text
         #if DEBUG
         if ear.rehearsal != nil { link.send(.note("heard \(text)")) }
@@ -298,6 +322,7 @@ final class Assistant {
 
     fileprivate func handOver() {
         tellTimes()
+        lastTurn = .now
         guard !heard.isEmpty else {
             mouth.breatheOut()
             show(.failed, status.isEmpty ? "Bir şey duymadım." : status)

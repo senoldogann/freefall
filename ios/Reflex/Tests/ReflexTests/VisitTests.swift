@@ -32,19 +32,15 @@ private func visit(readyAfter: Int?, macAfter: Int?) -> [String] {
 }
 
 @Test func nothingKeepsTheAppInFrontForSevenSeconds() {
-    // the microphone did not open and the owner reads why; and if iOS does not follow, the app tries again
-    #expect(visit(readyAfter: nil, macAfter: 0) == ["6000 goHome", "6700 goHome"])
+    // the microphone did not open; the owner reads why and gets his app back
+    #expect(visit(readyAfter: nil, macAfter: 0) == ["4000 askMac", "4700 askMac", "5400 askMac", "6100 goHome", "6800 goHome"])
+    // if iOS does not follow, the app tries again
     #expect(visit(readyAfter: nil, macAfter: nil) == ["6000 goHome", "6700 goHome"])
-    #expect(visit(readyAfter: 5_000, macAfter: 0).first == "5000 goHome")
+    #expect(visit(readyAfter: 5_000, macAfter: nil).first == "5000 goHome")
 }
 
 @Test func onlyAnAppThatTheButtonOpenedLeavesAgain() {
     #expect(Visit.isOpened(inFrontFor: nil))
     #expect(Visit.isOpened(inFrontFor: .milliseconds(300)))
     #expect(!Visit.isOpened(inFrontFor: .seconds(20)))
-}
-
-@Test func onePressCountsOnce() {
-    #expect(Visit.isSamePress(after: .milliseconds(80)))
-    #expect(!Visit.isSamePress(after: .seconds(2)))
 }

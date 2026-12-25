@@ -17,7 +17,7 @@ const BETWEEN_LOOKS: Duration = Duration::from_millis(20);
 /// The app behind ours, or the one that would be if ours came to the front now.
 pub struct Behind {
     app: String,
-    /// Something else is in front since, and the phone has not said what.
+    /// Something else may be in front since.
     is_old: bool,
 }
 
@@ -27,18 +27,24 @@ impl Behind {
         Self { app: HOME.to_owned(), is_old: true }
     }
 
-    /// Call when the phone tells `FRONT_CHANGED`.
+    /// Call when the phone tells `FRONT_CHANGED`, and when it could not tell for a while.
     pub fn forget(&mut self) {
         self.is_old = true;
     }
 
-    /// Call now and then. A phone on which an app is just starting may keep silent, and is asked again the next time.
+    /// Finds out what is in front now, if that is not known. An app that is just starting can keep the phone silent for
+    /// seconds, so whatever else happens goes first: drop this then, and begin again.
     pub async fn look(&mut self, phone: &mut Phone) {
-        if self.is_old && let Ok(Ok(app)) = tokio::time::timeout(PATIENCE, phone.front()).await {
-            self.is_old = false;
-            if app != OWN {
-                self.app = app;
-            }
+        if self.is_old && let Ok(app) = phone.front().await {
+            return self.saw(app);
+        }
+        std::future::pending().await
+    }
+
+    fn saw(&mut self, app: String) {
+        self.is_old = false;
+        if app != OWN {
+            self.app = app;
         }
     }
 
@@ -61,4 +67,23 @@ async fn open(phone: &mut Phone, app: &str) -> Result<bool, PhoneError> {
         }
     };
     Ok(tokio::time::timeout(PATIENCE, is_there).await.is_ok())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn our_own_app_does_not_hide_the_one_before_it() {
+        let mut behind = Behind::unknown();
+        behind.saw("com.apple.mobilenotes".into());
+        behind.forget();
+        behind.saw(OWN.into());
+        assert_eq!((behind.app.as_str(), behind.is_old), ("com.apple.mobilenotes", false));
+        // what was in front before the phone was away still counts until it says something else
+        behind.forget();
+        assert_eq!(behind.app, "com.apple.mobilenotes");
+        behind.saw(HOME.into());
+        assert_eq!(behind.app, HOME);
+    }
 }

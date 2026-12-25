@@ -14,20 +14,21 @@ public enum Visit {
     static let longest = Duration.seconds(6)
     /// What the Mac gets for bringing back the other app, even if the two have to find each other first.
     static let patience = Duration.seconds(3)
+    /// What the owner gets to read why nobody listens.
+    static let timeToRead = Duration.seconds(4)
     /// The Mac may be in the middle of something, and iOS may drop a switch that comes too early.
     static let beforeTryingAgain = Duration.milliseconds(700)
     /// An app that came to the front longer ago than this was opened by the owner. iOS passes a press on a moment after it
     /// has opened the app.
     static let arrival = Duration.seconds(2)
-    /// Nobody has said anything that fast.
-    static let onePress = Duration.milliseconds(1_500)
 
-    /// What to do after `time` in front. `isReady`: the microphone is open, or there is nothing left to listen to.
+    /// What to do after `time` in front. `isReady`: the microphone is open, or there is nothing left to listen to. If not, it
+    /// is still opening, or it did not open.
     /// `sinceTried`: how long ago the app last tried to leave, in whichever way.
     public static func step(after time: Duration, isReady: Bool, hasMac: Bool, sinceTried: Duration?) -> Step {
         if let sinceTried, sinceTried < beforeTryingAgain { return .stay }
         if time >= longest || (isReady && time >= patience) { return .goHome }
-        return isReady && hasMac ? .askMac : .stay
+        return hasMac && (isReady || time >= timeToRead) ? .askMac : .stay
     }
 
     /// Whether the press opened the app, which had been in front for `time` by then, if it was in front at all. If the
@@ -36,7 +37,4 @@ public enum Visit {
         guard let time else { return true }
         return time < arrival
     }
-
-    /// Whether this is the last press once more: from a locked phone it can come by two ways.
-    public static func isSamePress(after time: Duration) -> Bool { time < onePress }
 }

@@ -9,7 +9,7 @@ struct SideButtonIntent: AppIntent {
 
     @MainActor
     func perform() async throws -> some IntentResult {
-        await Assistant.shared.visitor.press(on: "the side button")
+        try await Assistant.shared.visitor.press(on: "the side button")
         return .result()
     }
 }

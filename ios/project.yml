@@ -124,6 +124,8 @@ targets:
         CFBundleDisplayName: Freefall
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        # as in Xcode's own template; for this kind of target XcodeGen leaves it out
+        CFBundlePackageType: XPC!
         NSCameraUsageDescription: *camera
         EXAppExtensionAttributes:
           EXExtensionPointIdentifier: com.apple.securecapture

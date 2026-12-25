@@ -1,10 +1,8 @@
 import AlarmKit
 import AppIntents
-#if FREEFALL_APP
-import UIKit
-#endif
 
-/// Starts listening. Runs behind whatever is open; only if iOS keeps the microphone shut does Freefall come forward.
+/// Starts listening. Runs behind whatever is open; only if iOS keeps the microphone shut does Freefall come forward. It runs
+/// on a locked phone, too, for whoever holds it; the assistant decides what it does for him then.
 ///
 /// It has to be a Live Activity intent as well: iOS ends an app that records in the background without showing one, and
 /// also one whose recording intent returns with an open audio session and no Live Activity.
@@ -15,20 +13,15 @@ struct TalkIntent: AudioRecordingIntent, LiveActivityIntent {
     /// The widgets know this intent for their button only. If iOS ran it there, nothing would happen and it would call that
     /// a success.
     static let allowedExecutionTargets: IntentExecutionTargets = .main
-    /// Also while the phone is locked, whoever holds it. The assistant decides what it does for him then.
-    static let authenticationPolicy: IntentAuthenticationPolicy = .alwaysAllowed
 
     @MainActor
     func perform() async throws -> some IntentResult {
         #if FREEFALL_APP
-        let assistant = Assistant.shared
-        if assistant.phase != .listening { Timing.begin("a button behind other apps") }
         do {
-            try await assistant.listenBehindOthers()
+            try await Assistant.shared.pressBehindOthers()
         } catch Ear.Failure.closed {
             try await continueInForeground(alwaysConfirm: false)
-            guard await UIApplication.shared.comesToFront(within: .seconds(1)) else { throw Ear.Failure.locked }
-            await assistant.visitor.press(on: "a button, in front")
+            try await Assistant.shared.visitor.press(on: "a button, in front")
         }
         #endif
         return .result()

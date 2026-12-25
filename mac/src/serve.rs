@@ -76,6 +76,7 @@ pub async fn serve(udid: &str, model: &str) -> Result<(), ServeError> {
         last_habit: None,
         sign_in: None,
         sign_ins: watch_sign_in(),
+        behind: Behind::unknown(),
     };
     let mut was_missing = false;
     let mut brought_back: Option<Instant> = None;
@@ -187,6 +188,8 @@ struct Service {
     /// Nil until Claude Code has told.
     sign_in: Option<SignIn>,
     sign_ins: mpsc::UnboundedReceiver<SignIn>,
+    /// Kept while the phone is away: whoever presses the button of a phone that slept wants the app from before, too.
+    behind: Behind,
 }
 
 /// A pattern and its lines.
@@ -229,7 +232,7 @@ impl Service {
         let mut news = phone.tell_about(&[companion::AWAKE, phone::LOCK_CHANGED, phone::FRONT_CHANGED]).await?;
         let mut app = self.find_app(&mut phone).await?;
         phone.is_locked().await?;
-        let mut behind = Behind::unknown();
+        self.behind.forget();
         let mut opened_early = None;
         let mut hearing: Option<(String, Instant)> = None;
         let mut last_word: Option<Instant> = None;
@@ -286,10 +289,7 @@ impl Service {
                             // asked now, so that nobody has to wait for it later
                             info!(is_locked = phone.is_locked().await?, "lock changed");
                         }
-                        Some(phone::FRONT_CHANGED) => {
-                            behind.forget();
-                            ticks.reset_immediately();
-                        }
+                        Some(phone::FRONT_CHANGED) => self.behind.forget(),
                         Some(_) => app = self.find_app(&mut phone).await?,
                     }
                     continue;
@@ -309,6 +309,7 @@ impl Service {
                     phone.open(APP, Some(&companion::rehearsal_link(&self.key, &words))).await?;
                     continue;
                 }
+                () = self.behind.look(&mut phone) => continue,
                 _ = ticks.tick() => None,
             };
             match message {
@@ -318,7 +319,7 @@ impl Service {
                 }
                 Some(Some(FromApp::Hello { .. } | FromApp::Proof { .. } | FromApp::Consent { .. } | FromApp::Did { .. } | FromApp::Stop | FromApp::Ping)) => {}
                 Some(Some(FromApp::Note { text })) => info!(text, "app note"),
-                Some(Some(FromApp::StepAside)) => behind.bring_back(&mut phone).await,
+                Some(Some(FromApp::StepAside)) => self.behind.bring_back(&mut phone).await,
                 Some(Some(FromApp::Settings { settings })) => {
                     info!(mode = ?settings.mode, "settings");
                     self.choices.change(settings)?;
@@ -384,7 +385,6 @@ impl Service {
                     if app.is_none() && !phone.eyes().is_open() {
                         phone.reopen_eyes().await?;
                     }
-                    behind.look(&mut phone).await;
                     while let Some(plan) = schedule::due(self.plans.all(), now()) {
                         self.plans.begin(plan.id, now())?;
                         self.keep_appointment(&plan, &mut phone, &catalog, &mut app).await?;
