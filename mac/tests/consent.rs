@@ -90,7 +90,7 @@ const MODES: [Mode; 3] = [Mode::Ask, Mode::Smart, Mode::Full];
 #[ignore = "asks the real Claude"]
 async fn the_second_opinion_is_a_good_one() {
     let ask = |cases: &'static [Case]| async move {
-        let mut judge = Brain::start(&Thinker::plan(JUDGE_MODEL), JUDGE).expect("started");
+        let mut judge = Brain::start(&Thinker::plan(JUDGE_MODEL), JUDGE);
         let mut answers = Vec::new();
         for (expected, risk, owner, app, page, control, written) in cases {
             let written: Vec<String> = written.iter().map(|text| (*text).to_owned()).collect();
@@ -140,7 +140,7 @@ async fn a_part_of_a_job_explains_a_step_but_does_not_allow_it() {
     ];
     let ask = |case: Part| async move {
         let (_, risk, owner, part, app, page, control, written, pressed) = case;
-        let mut judge = Brain::start(&Thinker::plan(JUDGE_MODEL), JUDGE).expect("started");
+        let mut judge = Brain::start(&Thinker::plan(JUDGE_MODEL), JUDGE);
         let (written, trail) = (Vec::from_iter((!written.is_empty()).then(|| written.to_owned())), [pressed.to_owned()]);
         Consent::opinion(&mut judge, &Question { risk, times: 0, owner, part, app, page, control, written: &written, trail: &trail }).await.expect("an answer")
     };

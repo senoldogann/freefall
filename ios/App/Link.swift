@@ -152,6 +152,9 @@ final class Link {
     /// Rings at the Mac when the door is open. iOS passes it on at once, so that nobody has to keep asking.
     private static let bell = "dev.freefall.app.awake"
     private static let timeToAnswer = Duration.milliseconds(700)
+    /// While an app sleeps, iOS takes its door away and lets it go on saying that it is open. So it is not believed for longer
+    /// than a Mac far away needs to come in.
+    private static let timeToBelieve = Duration.seconds(3)
 
     var onMessage: (FromMac) -> Void = { _ in }
     /// Called whenever a Mac has come in and when it has gone.
@@ -159,6 +162,7 @@ final class Link {
 
     private var key = Key.load()
     private var listener: NWListener?
+    private var opened = ContinuousClock.now
     /// Whoever proved to know the key last.
     private var mac: Caller?
     /// Have not proved anything yet and cannot push the Mac out.
@@ -172,10 +176,12 @@ final class Link {
 
     func isPaired(with other: Key) -> Bool { key == other }
 
-    /// Call whenever the app comes to life: iOS closes the door of an app that slept, and a network can go without a word.
+    /// Call whenever the app comes to life, and now and then for as long as no Mac is there: iOS closes the door of an app that
+    /// slept, and a network can go without a word.
     func open() {
         if let mac { return ask(mac) }
-        if let listener, case .ready = listener.state { return ring() }
+        if let listener, case .ready = listener.state, ContinuousClock.now - opened < Self.timeToBelieve { return ring() }
+        listener?.stateUpdateHandler = nil
         listener?.cancel()
         let parameters = NWParameters.tcp
         parameters.allowLocalEndpointReuse = true
@@ -188,6 +194,7 @@ final class Link {
         }
         listener.start(queue: .main)
         self.listener = listener
+        opened = .now
     }
 
     /// Returns false if another Mac is known already.
