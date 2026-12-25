@@ -250,10 +250,22 @@ pub fn tidied(memory: &Memory, today: Date) -> Memory {
     Memory { facts: memory.facts.iter().filter(is_kept).cloned().collect(), gone: memory.gone.iter().filter(|gone| gone.until >= today).cloned().collect(), last_id: memory.last_id }
 }
 
-/// What was known before and is not any more, however it got lost.
-pub fn lost<'a>(before: &'a Memory, after: &Memory, today: Date) -> Vec<&'a Fact> {
-    let is_still_known = |old: &Fact| after.facts.iter().any(|fact| fact.id == old.id && is_live(fact, today) && fact.name == old.name && (fact.name.is_some() || fact.text == old.text));
-    before.facts.iter().filter(|fact| is_live(fact, today) && !is_still_known(fact)).collect()
+/// What has ceased to hold by itself since it was asked last.
+pub fn expired(facts: &[Fact], last: Option<Date>, today: Date) -> Vec<&Fact> {
+    let is_over_since = |until: Date| until < today && last.is_none_or(|last| until >= last);
+    facts.iter().filter(|fact| fact.ended.is_none() && fact.until.is_some_and(is_over_since)).collect()
+}
+
+/// By what whatever was known before and is not any more is found, however it got lost. What somebody still says is not: a
+/// fact in other words, or his new boss.
+pub fn lost(before: &Memory, after: &Memory, today: Date) -> Traces {
+    let live = |memory: &Memory| memory.facts.iter().filter(|fact| is_live(fact, today)).cloned().collect::<Vec<Fact>>();
+    let (before, after) = (live(before), live(after));
+    let is_still_known = |old: &&Fact| after.iter().any(|fact| fact.id == old.id && fact.name == old.name && (fact.name.is_some() || fact.text == old.text));
+    let Traces { names, things } = traces(&before.iter().filter(|old| !is_still_known(old)).collect::<Vec<_>>());
+    let is_said = |word: &String| after.iter().any(|fact| says(&fact.text, word) || fact.name.as_ref().is_some_and(|name| says(&name.said, word) || says(&name.means, word)));
+    let unsaid = |words: Vec<String>| words.into_iter().filter(|word| !is_said(word)).collect();
+    Traces { names: unsaid(names), things: unsaid(things) }
 }
 
 fn mark(kind: &str, words: &str) -> String {
@@ -284,6 +296,18 @@ pub fn meant<'a>(names: &'a [Name], said: &str) -> Option<&'a str> {
     let said = endings::words(said);
     let is_it = |name: &&Name| endings::is_form_of(&said, &endings::words(&name.said), is_proper(&name.said));
     names.iter().filter(is_it).max_by_key(|name| name.said.len()).map(|name| name.means.as_str())
+}
+
+/// What a fact names, as he says it: "annem" and WhatsApp in "Annem dediğin kişi Fatma Hanım; ona WhatsApp'tan yazılıyor."
+pub fn mentions(fact: &Fact) -> Vec<String> {
+    let name = fact.name.as_ref();
+    let others = proper_names(&fact.text).into_iter().filter(|word| name.is_none_or(|name| fold(&name.means) != fold(word)));
+    name.map(|name| name.said.clone()).into_iter().chain(others).collect()
+}
+
+/// What he has said about somebody or something that a sentence names.
+pub fn about<'a>(facts: &'a [Fact], said: &str, today: Date) -> Vec<&'a Fact> {
+    facts.iter().filter(|fact| is_live(fact, today) && fact.source != Source::Counted && mentions(fact).iter().any(|word| says(said, word))).collect()
 }
 
 /// Whether a sentence says this name, as in "Foodora'yı aç" or "Foodorayı aç".
@@ -537,7 +561,7 @@ mod tests {
         assert_eq!(learned(&after, &in_passing, day("2027-01-24")), after);
         assert_eq!(live(&learned(&after, &in_passing, day("2027-01-25"))).len(), 2);
         assert_eq!(learned(&after, &mother, day(TODAY)).facts.last().map(|fact| fact.id), Some(4));
-        assert_eq!(texts(&lost(&earlier, &after, day(TODAY))), ["Annem dediğin kişi Fatma Hanım."]);
+        assert_eq!(lost(&earlier, &after, day(TODAY)).names, ["annem", "Fatma Hanım"]);
     }
 
     #[test]
@@ -545,10 +569,13 @@ mod tests {
         let before = memory(&[new("Annem dediğin kişi Fatma Hanım.", "mother contact", Some(("annem", "Fatma Hanım")))]);
         let same = changed(&before, 1, "Annem Fatma Hanım'dır, WhatsApp'tan yazılır.", day(TODAY));
         assert_eq!((same.facts[0].source, names(&same.facts, day(TODAY)).len()), (Source::Written, 1));
-        assert!(lost(&before, &same, day(TODAY)).is_empty());
+        assert_eq!(lost(&before, &same, day(TODAY)), Traces::default());
         let other = changed(&before, 1, "Annem dediğin kişi Fatma Yılmaz.", day(TODAY));
         assert_eq!(names(&other.facts, day(TODAY)), []);
-        assert_eq!(lost(&before, &other, day(TODAY)).len(), 1);
+        // she is still spoken of, only not under this name
+        assert_eq!(lost(&before, &other, day(TODAY)).names, ["Fatma Hanım"]);
+        let again = learned(&memory(&[new("Müzik için Spotify kullanıyorsun.", "music app", None)]), &new("Müziği Spotify'dan dinliyorsun.", "music app", None), day(TODAY));
+        assert_eq!(lost(&memory(&[new("Müzik için Spotify kullanıyorsun.", "music app", None)]), &again, day(TODAY)), Traces::default());
         // not even the words it was learned from still say it
         assert!(!serde_json::to_string(&other).unwrap_or_default().contains("Hanım"));
         let name = Name { said: "annem".into(), means: "Fatma Yılmaz".into() };

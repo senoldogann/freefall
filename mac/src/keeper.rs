@@ -92,6 +92,11 @@ impl Keeper {
         fact::names(&self.facts.now().facts, today)
     }
 
+    /// What is known about whoever or whatever he names.
+    pub fn about(&self, said: &str, today: Date) -> Vec<Fact> {
+        fact::about(&self.facts.now().facts, said, today).into_iter().cloned().collect()
+    }
+
     /// What to tell the model with a request. Within one conversation nothing is told twice.
     pub fn tell(&mut self, request: &str, is_following: bool, today: Date) -> Vec<String> {
         if !is_following {
@@ -188,22 +193,25 @@ impl Keeper {
 
     /// Takes over the memory as it is now. Habits that rest on what is not known any more go with it.
     fn change(&mut self, memory: Memory, habits: &mut Habits, today: Date) -> Result<(), StoreError> {
-        let traces = fact::traces(&fact::lost(self.facts.now(), &memory, today));
-        habits.keep(habit::untouched(habits.all(), &traces))?;
+        habits.keep(habit::untouched(habits.all(), &fact::lost(self.facts.now(), &memory, today)))?;
         self.facts.change(memory)
     }
 
     /// Call every now and then. Ends a conversation that has fallen silent, and counts once a day. Returns whether that
     /// changed what is known.
-    pub fn tick(&mut self, now: DateTime) -> Result<bool, StoreError> {
+    pub fn tick(&mut self, habits: &mut Habits, now: DateTime) -> Result<bool, StoreError> {
         let today = now.date();
         if self.last_turn.is_some_and(|last| last.elapsed() > SILENCE) {
             self.look_through(today);
             self.end_talk();
         }
-        if self.usage.now().counted == Some(today) {
+        let last = self.usage.now().counted;
+        if last == Some(today) {
             return Ok(false);
         }
+        // what held for a while is over, and so is what was done because of it
+        let over = fact::traces(&fact::expired(&self.facts.now().facts, last, today));
+        habits.keep(habit::untouched(habits.all(), &over))?;
         self.usage.change(Diary { counted: Some(today), ..usage::tidied(self.usage.now(), today) })?;
         self.recount(today)?;
         Ok(true)
@@ -480,6 +488,23 @@ mod tests {
     }
 
     #[test]
+    fn what_held_for_a_while_takes_its_habits_along() {
+        let mut home = home();
+        let Found::Lesson(mut week) = lesson(&[("Bu hafta Helsinki'desin.", "current place", None)]) else { return };
+        week.new[0].until = Some(jiff::civil::date(2026, 12, 27));
+        home.keeper.learn(&Found::Lesson(week), &mut home.habits, NOW.date()).expect("written");
+        home.habits.learn("en yakın kafeyi göster", vec!["find \"Harita\" \"Helsinki kafe\"".into()], NOW).expect("written");
+        for (days, left) in [(0, 1), (2, 1), (3, 0)] {
+            home.keeper.tick(&mut home.habits, NOW.saturating_add(jiff::Span::new().days(days))).expect("written");
+            assert_eq!(home.habits.all().len(), left, "after {days} days");
+        }
+        // that is over once and for all
+        home.habits.learn("en yakın kafeyi göster", vec!["find \"Harita\" \"Helsinki kafe\"".into()], NOW).expect("written");
+        home.keeper.tick(&mut home.habits, NOW.saturating_add(jiff::Span::new().days(4))).expect("written");
+        assert_eq!(home.habits.all().len(), 1);
+    }
+
+    #[test]
     fn a_conversation_is_told_everything_once() {
         let mut home = home();
         home.keeper.learn(&lesson(&[MOTHER, MUSIC, ("Kahveyi sütlü içiyorsun.", "coffee", None)]), &mut home.habits, NOW.date()).expect("written");
@@ -540,15 +565,15 @@ mod tests {
                 home.keeper.usage.change(usage::noted(home.keeper.usage.now(), "com.spotify.client", at)).expect("written");
             }
         }
-        assert_eq!(home.keeper.tick(NOW).ok(), Some(true));
-        assert_eq!(home.keeper.tick(NOW).ok(), Some(false));
+        assert_eq!(home.keeper.tick(&mut home.habits, NOW).ok(), Some(true));
+        assert_eq!(home.keeper.tick(&mut home.habits, NOW).ok(), Some(false));
         let texts: Vec<String> = home.keeper.page(&home.habits, NOW.date()).rows.into_iter().map(|row| row.text).collect();
         assert_eq!(texts, ["Müzik için çoğunlukla Spotify açıyorsun.", "Spotify"]);
         // a guess names nobody, so no habit and no message rests on it
         assert!(home.keeper.names(NOW.date()).is_empty());
         // nor does it take a habit along when he uses the app less
         home.habits.learn("müzik aç", vec!["open \"Spotify\"".into()], NOW).expect("written");
-        assert_eq!(home.keeper.tick(NOW.saturating_add(jiff::Span::new().days(20))).ok(), Some(true));
+        assert_eq!(home.keeper.tick(&mut home.habits, NOW.saturating_add(jiff::Span::new().days(20))).ok(), Some(true));
         assert!(home.keeper.facts.now().facts.is_empty() && home.habits.all().len() == 1);
     }
 }

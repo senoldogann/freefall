@@ -418,7 +418,7 @@ impl Service {
                     for correction in std::mem::take(&mut self.keeper.postponed) {
                         self.correct(&correction, &mut guess, app.as_ref())?;
                     }
-                    if self.keeper.tick(now())? {
+                    if self.keeper.tick(&mut self.habits, now())? {
                         self.show_memory(app.as_ref());
                     }
                 }
@@ -454,9 +454,9 @@ impl Service {
             return;
         }
         let (said, way, page, tell) = (said.to_owned(), report.way.clone(), report.page.clone(), self.lessons.0.clone());
-        let names = self.keeper.names(now().date());
+        let (names, facts) = (self.keeper.names(now().date()), self.keeper.about(&said, now().date()));
         tokio::spawn(async move {
-            match teacher::learn(&teacher::Finished { said: &said, way: &way, result: &result, page: &page, names: &names }).await {
+            match teacher::learn(&teacher::Finished { said: &said, way: &way, result: &result, page: &page, names: &names, facts: &facts }).await {
                 Ok(Some(lesson)) => drop(tell.send(lesson)),
                 Ok(None) => info!("nothing to learn from that"),
                 Err(error) => warn!(%error, "the teacher failed"),

@@ -2,7 +2,7 @@
 
 use crate::brain::{Brain, BrainError};
 use crate::core::action::{self, Action, Aim};
-use crate::core::fact::{self, Name};
+use crate::core::fact::{self, Fact, Name};
 use crate::core::habit;
 use crate::core::links;
 use crate::core::words::fold;
@@ -18,6 +18,7 @@ followed by the lines, or with the one word no.
 - Write the shortest way that works on any day: names as they stand on the pages, no detours, no numbers of items.
 - *1 in a line is what the first star stood for, *2 the second, without its ending. The ending of a star stands in the pattern after an apostrophe, whether it was written with one or not: "Spotify'ı aç" and "istasyonunu göster" are "*'yi aç" and "*'yi göster", with *1 = Spotify and *1 = istasyonu. The endings are 'yi, 'ye, 'de, 'den; a star without one stands before a word it has no ending for, as in "* sayfasını aç" or "* ara".
 - Everything the owner would change next time has to be a star: names, words to search for, the text of a message. If that is not possible, answer no.
+- What is remembered about somebody may be why it went this way. If so, he is no star and stays in the pattern as the owner said him, because for others the way is another one: "Elif'e * yaz" for Elif, who is always written to in Instagram.
 - Where the next step depends on what is on the page that day, such as which result is the nearest, stop there with look.
 - A question whose answer stands on the page as the value next to a name ends with answer value of "Name". If the answer has to be put together, end with look.
 - Otherwise end with done and a few words in Turkish, with stars where names were.
@@ -37,6 +38,8 @@ pub struct Finished<'a> {
     pub page: &'a str,
     /// Whom and what he calls otherwise than the phone does.
     pub names: &'a [Name],
+    /// What is known about whoever or whatever he named.
+    pub facts: &'a [Fact],
 }
 
 /// Asks for a habit. `None` if there is none to be had.
@@ -44,7 +47,8 @@ pub async fn learn(task: &Finished<'_>) -> Result<Option<(String, Vec<String>)>,
     let mut teacher = Brain::start(MODEL, TEACHER)?;
     let way = straight(task.way).join("\n");
     let names: String = task.names.iter().filter(|name| fact::says(task.said, &name.said)).map(|name| format!("\nBy \"{}\" he means \"{}\"; a star stands for that name in the lines.", name.said, name.means)).collect();
-    let message = format!("The owner said: {}{names}\nThese lines worked:\n{way}\nIt ended with: {}\nThe last page:\n<screen>\n{}\n</screen>", task.said, task.result, task.page);
+    let known: String = task.facts.iter().map(|fact| format!("\nRemembered: {}", fact.text)).collect();
+    let message = format!("The owner said: {}{names}{known}\nThese lines worked:\n{way}\nIt ended with: {}\nThe last page:\n<screen>\n{}\n</screen>", task.said, task.result, task.page);
     teacher.ask(&message, None).await?;
     let mut lines = Vec::new();
     while let Some(line) = teacher.next_line().await? {
@@ -73,7 +77,17 @@ fn read(answer: &[String], task: &Finished) -> Option<(String, Vec<String>)> {
     // the ending of a star is easily forgotten; the right one is the one that leads to what was done
     let with_endings = ["'yi", "'ye", "'de", "'den"].map(|ending| pattern.replacen("* ", &format!("*{ending} "), 1));
     let pattern = std::iter::once(pattern).chain(with_endings).find(|pattern| does_the_same(pattern, &lines, task))?;
-    Some((pattern, lines))
+    (!is_for_all(&pattern, &lines, task)).then_some((pattern, lines))
+}
+
+/// Whether it would do for everybody what is right for somebody he named: go to Instagram, because that is where Elif is
+/// written to, although he did not say so.
+fn is_for_all(pattern: &str, lines: &[String], task: &Finished) -> bool {
+    task.facts.iter().any(|fact| {
+        let (said, unsaid): (Vec<String>, Vec<String>) = fact::mentions(fact).into_iter().partition(|word| fact::says(task.said, word));
+        let is_why = unsaid.iter().any(|word| lines.iter().any(|line| fact::says(&links::readable(line), word)));
+        is_why && said.iter().any(|word| !fact::says(pattern, word))
+    })
 }
 
 fn is_sound(line: &str) -> bool {
@@ -138,7 +152,7 @@ mod tests {
     fn only_sound_habits_are_taken() {
         let list = |lines: &[&str]| lines.iter().map(|line| (*line).to_owned()).collect::<Vec<_>>();
         let (said, way) = ("App Store'da Duolingo sayfasını aç", list(&["find \"App Store\" \"Duolingo\"", "tap \"Duolingo: Dil Dersleri\" (chosen after looking at the page)", "done \"Açık.\""]));
-        let taken = |answer: &[&str]| read(&list(answer), &Finished { said, way: &way, result: "Açık.", page: "app \"App Store\"", names: &[] });
+        let taken = |answer: &[&str]| read(&list(answer), &Finished { said, way: &way, result: "Açık.", page: "app \"App Store\"", names: &[], facts: &[] });
         let good = ["when \"App Store'da * sayfasını aç\"", "find \"App Store\" \"*1\"", "tap \"*1\"", "done \"*1 sayfası açık.\""];
         assert_eq!(taken(&good).map(|(pattern, lines)| (pattern, lines.len())), Some(("App Store'da * sayfasını aç".into(), 3)));
         assert_eq!(taken(&[good[0], good[1], "look", good[3]]).map(|(_, lines)| lines.len()), Some(2));
@@ -161,7 +175,7 @@ mod tests {
         }
         // the ending that was forgotten is found again
         let way = list(&["find \"Harita\" \"Helsinki katedrali\"", "done \"Açık.\""]);
-        let task = Finished { said: "Haritalar'da Helsinki katedralini göster", way: &way, result: "Açık.", page: "", names: &[] };
+        let task = Finished { said: "Haritalar'da Helsinki katedralini göster", way: &way, result: "Açık.", page: "", names: &[], facts: &[] };
         let learned = read(&list(&["when \"Haritalar'da * göster\"", "find \"Harita\" \"*1\"", "done \"*1 açık.\""]), &task);
         assert_eq!(learned.map(|(pattern, _)| pattern).as_deref(), Some("Haritalar'da *'yi göster"));
     }
@@ -172,8 +186,23 @@ mod tests {
         let way = list(&["find \"WhatsApp\" \"Fatma Hanım\"", "tap \"Fatma Hanım\"", "type \"Mesaj\" \"geliyorum\"", "tap \"Gönder\""]);
         let names = [Name { said: "annem".into(), means: "Fatma Hanım".into() }];
         let answer = list(&["when \"WhatsApp'tan *'ye * yaz\"", "find \"WhatsApp\" \"*1\"", "tap \"*1\"", "type \"Mesaj\" \"*2\"", "tap \"Gönder\""]);
-        let learned = |names: &[Name]| read(&answer, &Finished { said: "WhatsApp'tan anneme geliyorum yaz", way: &way, result: "Yazdım.", page: "", names });
+        let learned = |names: &[Name]| read(&answer, &Finished { said: "WhatsApp'tan anneme geliyorum yaz", way: &way, result: "Yazdım.", page: "", names, facts: &[] });
         assert_eq!(learned(&names).map(|(_, lines)| lines.len()), Some(4));
         assert_eq!(learned(&[]), None);
+    }
+
+    #[test]
+    fn what_is_right_for_one_is_not_done_for_all() {
+        let list = |lines: &[&str]| lines.iter().map(|line| (*line).to_owned()).collect::<Vec<_>>();
+        let new = |text: &str| fact::New { text: text.into(), slot: None, name: None, quote: String::new(), source: fact::Source::Said, until: None, is_on_purpose: true };
+        let facts = fact::learned(&fact::Memory::default(), &new("Kardeşin Elif'e Instagram'dan yazılıyor."), jiff::civil::Date::default()).facts;
+        let way = list(&["find \"Instagram\" \"Elif\"", "tap \"Elif\"", "type \"Mesaj\" \"geliyorum\"", "tap \"Gönder\""]);
+        let learned = |said: &str, answer: &[&str]| read(&list(answer), &Finished { said, way: &way, result: "Yazdım.", page: "", names: &[], facts: &facts }).map(|(pattern, _)| pattern);
+        let for_all = ["find \"Instagram\" \"*1\"", "tap \"*1\"", "type \"Mesaj\" \"*2\"", "tap \"Gönder\""];
+        let for_her = ["find \"Instagram\" \"Elif\"", "tap \"Elif\"", "type \"Mesaj\" \"*1\"", "tap \"Gönder\""];
+        assert_eq!(learned("Elif'e geliyorum yaz", &[&["when \"*'ye * yaz\""], &for_all[..]].concat()), None);
+        assert_eq!(learned("Elif'e geliyorum yaz", &[&["when \"Elif'e * yaz\""], &for_her[..]].concat()).as_deref(), Some("Elif'e * yaz"));
+        // where he said it himself it is the same for everybody
+        assert_eq!(learned("Instagram'dan Elif'e geliyorum yaz", &[&["when \"Instagram'dan *'ye * yaz\""], &for_all[..]].concat()).as_deref(), Some("Instagram'dan *'ye * yaz"));
     }
 }
