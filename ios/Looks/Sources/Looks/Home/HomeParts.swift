@@ -7,7 +7,6 @@ public struct HomeParts {
     public let state: HomeState
     let level: @MainActor () -> Double
     let actions: HomeActions
-    let writing: WritingFocus
 
     /// What a look may decide its arrangement by. The voice level is not in it: only the stage follows that.
     public var flight: Flight { state.flight }
@@ -36,7 +35,7 @@ public struct HomeParts {
     public func past(_ style: PastStyle) -> some View { PastList(requests: state.past, isShown: !flight.phase.isBusy, style: style, ask: actions.ask) }
 
     /// Text field, stop, or yes and no.
-    public var controls: some View { ControlBar(flight: flight, actions: actions, writing: writing).placed(.controls) }
+    public var controls: some View { ControlBar(flight: flight, actions: actions).placed(.controls) }
 
     /// "Freefall". Only for a look with `TitleBar.own`.
     public var wordmark: some View { Wordmark().placed(.wordmark) }
@@ -53,8 +52,6 @@ public enum PastStyle: Hashable, Sendable {
     /// Cards next to each other, to be pushed sideways. They run on to the edge of `Scrolling`, so the margins of the screen
     /// belong inside it.
     case strip
-    /// Only what was asked before. While there is nothing yet, an icon-first look shows its own signs instead of sentences.
-    case history
 }
 
 /// The parts by name, so that a test can see whether a look has forgotten one.

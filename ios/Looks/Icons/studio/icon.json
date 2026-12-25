@@ -1,7 +1,0 @@
-{
-  "background": ["3A281C","2A1C14"],
-  "dark": ["3A281C","2A1C14"],
-  "layers": [
-    {"file": "louver.svg", "color": "E0B15A", "tinted": 0.86}
-  ]
-}

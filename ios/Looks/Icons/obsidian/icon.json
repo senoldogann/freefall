@@ -1,7 +1,0 @@
-{
-  "background": ["111114","050507"],
-  "dark": ["111114","050507"],
-  "layers": [
-    {"file": "ribbon.svg", "color": "C084FC", "tinted": 0.86}
-  ]
-}

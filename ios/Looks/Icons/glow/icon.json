@@ -1,7 +1,0 @@
-{
-  "background": ["241C14","120E0A"],
-  "dark": ["241C14","120E0A"],
-  "layers": [
-    {"file": "band.svg", "color": "F5C16C", "tinted": 0.86}
-  ]
-}
