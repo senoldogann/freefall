@@ -4,7 +4,7 @@ import SwiftUI
 @main
 struct FreefallApp: App {
     @Environment(\.scenePhase) private var scenePhase
-    @State private var isShowingMemory = false
+    @State private var sheet: HomeView.Sheet?
     /// Light or dark whatever the phone is, only from a rehearsal.
     @State private var rehearsedColors: ColorScheme?
     #if DEBUG
@@ -15,7 +15,7 @@ struct FreefallApp: App {
 
     var body: some Scene {
         WindowGroup {
-            HomeView(assistant: .shared)
+            HomeView(assistant: .shared, sheet: $sheet)
                 #if DEBUG
                 .overlay {
                     switch rehearsedPage {
@@ -32,9 +32,6 @@ struct FreefallApp: App {
                 .modifier(InStep(scheme: rehearsedColors))
                 .task { await Assistant.shared.prepare() }
                 .onOpenURL(perform: open)
-                .sheet(isPresented: $isShowingMemory) {
-                    MemorySheet(memory: Assistant.shared.memory, isMacThere: Assistant.shared.isMacThere).modifier(Dressed())
-                }
         }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { Assistant.shared.wake() }
@@ -44,7 +41,7 @@ struct FreefallApp: App {
     private func open(_ link: URL) {
         switch link.host() {
         case "talk": Task { try? await Assistant.shared.listen() }
-        case "memory": isShowingMemory = true
+        case "memory": sheet = .memory
         case "pair":
             if let key = field("key", of: link).flatMap(Key.init(hex:)) { Assistant.shared.meet(key) }
         #if DEBUG
