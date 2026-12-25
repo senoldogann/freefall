@@ -54,7 +54,7 @@ impl Waiting {
 pub struct Session {
     outgoing: mpsc::UnboundedSender<Vec<u8>>,
     waiters: Waiters,
-    /// How many trees came without being asked for.
+    /// How many trees of the whole screen came without being asked for.
     trees: watch::Receiver<usize>,
     /// An answer never came, so whatever comes now cannot be told apart any more.
     is_given_up: AtomicBool,
@@ -104,7 +104,11 @@ impl Session {
                         let _ = outgoing.send(reply);
                     }
                     match response(&message) {
-                        Some(tree) if tree.kind == TREE => count.send_modify(|count| *count += 1),
+                        Some(tree) if tree.kind == TREE => {
+                            if is_whole(&tree) {
+                                count.send_modify(|count| *count += 1);
+                            }
+                        }
                         Some(response) => deliver(&waiters, response),
                         None => {}
                     }
@@ -245,6 +249,12 @@ fn response(message: &Message) -> Option<Response> {
     }
     let Data::Bytes(inner) = archive::decode(message.arguments.first()?).ok()? else { return None };
     archive::decode_response(&inner).ok().filter(|response| response.notification == 0)
+}
+
+/// What follows a tree has the same kind: the rest of it, and one element at a time when its text changes, which costs nothing.
+fn is_whole(tree: &Response) -> bool {
+    let Data::Map(entries) = &tree.result else { return false };
+    entries.iter().any(|(name, value)| name.text() == "treeDumpType" && value.text() == "AXPTreeDumpTypeInitialDump")
 }
 
 /// An iPhone's answers say what kind of question they answer, but not about which element; they come in the order of

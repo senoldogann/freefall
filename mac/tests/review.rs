@@ -119,14 +119,23 @@ fn dictionary(entries: Vec<(&str, Value)>) -> Value {
 }
 
 fn reply(object: Option<ObjectRef>, result: &str) -> Vec<u8> {
-    message(ATTRIBUTES, object, result)
+    message(ATTRIBUTES, object, vec![result.into()])
 }
 
-fn message(kind: i64, object: Option<ObjectRef>, result: &str) -> Vec<u8> {
+/// What iOS sends without being asked: all of the screen, or more about it.
+fn tree(what: &str) -> Vec<u8> {
+    let uid = |n: u64| Value::Uid(Uid::new(n));
+    let entries = dictionary(vec![("$class", uid(6)), ("NS.keys", Value::Array(vec![uid(7)])), ("NS.objects", Value::Array(vec![uid(8)]))]);
+    let class = dictionary(vec![("$classname", "NSDictionary".into())]);
+    message(11, None, vec![entries, class, "treeDumpType".into(), what.into()])
+}
+
+/// The first of `result` is what the answer holds, the others are what that refers to, from 6 on.
+fn message(kind: i64, object: Option<ObjectRef>, result: Vec<Value>) -> Vec<u8> {
     let uid = |n: u64| Value::Uid(Uid::new(n));
     let class = |name: &str| dictionary(vec![("$classname", name.into()), ("$classes", Value::Array(vec![name.into()]))]);
     let about = object.unwrap_or(ObjectRef { pid: 0, id: 0, is_app: false });
-    let objects = vec![
+    let mut objects = vec![
         "$null".into(),
         dictionary(vec![
             ("$class", uid(2)),
@@ -139,8 +148,8 @@ fn message(kind: i64, object: Option<ObjectRef>, result: &str) -> Vec<u8> {
         class("AXPTranslatorResponse"),
         dictionary(vec![("$class", uid(4)), ("pid", about.pid.into()), ("objectID", (about.id as i64).into()), ("isApplicationElement", false.into())]),
         class("AXPTranslationObject"),
-        result.into(),
     ];
+    objects.extend(result);
     let archive = dictionary(vec![
         ("$archiver", "NSKeyedArchiver".into()),
         ("$version", 100_000.into()),
@@ -236,7 +245,11 @@ async fn s4_whoever_gets_the_tree_leaves_and_the_other_one_stays() {
         assert_eq!((need(&mut one).await, need(&mut two).await), (Some(true), Some(true)));
         assert!(tokio::time::timeout(Duration::from_secs(30), wire::read(&mut two)).await.is_err() && companion.successor().is_none() && companion.is_here());
         let (leaves, stays) = if is_first { (&mut one, &mut two) } else { (&mut two, &mut one) };
-        leaves.write_all(&message(11, None, "a tree")).await.expect("written");
+        // a single element whose text has changed is no tree
+        leaves.write_all(&tree("AXPTreeDumpTypeAdditionalData")).await.expect("written");
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        assert!(companion.successor().is_none() && companion.is_here());
+        leaves.write_all(&tree("AXPTreeDumpTypeInitialDump")).await.expect("written");
         tokio::time::sleep(Duration::from_secs(1)).await;
         let successor = companion.successor();
         assert!(successor.is_some() == is_first && !companion.is_here());
@@ -246,7 +259,8 @@ async fn s4_whoever_gets_the_tree_leaves_and_the_other_one_stays() {
         assert_eq!(eyes.trees(), 0);
         let serve = async {
             wire::read(stays).await.expect("a question");
-            stays.write_all(&message(11, None, "a tree")).await.expect("written");
+            stays.write_all(&tree("AXPTreeDumpTypeAdditionalData")).await.expect("written");
+            stays.write_all(&tree("AXPTreeDumpTypeInitialDump")).await.expect("written");
             stays.write_all(&reply(None, "this is A")).await.expect("written");
         };
         let (answer, ()) = tokio::join!(eyes.ask(about(A)), serve);
