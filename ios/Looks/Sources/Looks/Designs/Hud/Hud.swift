@@ -29,8 +29,7 @@ public extension Look {
             drift: .linear(duration: 0.3),
             entrance: .fade,
             wording: .fade,
-            stageRate: 60,
-            backdropRate: 10
+            stageRate: StageRate(listening: 60, working: 60, asking: 20)
         ),
         glyphs: .lucide,
         surface: .solid,
