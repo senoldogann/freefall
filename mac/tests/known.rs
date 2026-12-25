@@ -13,7 +13,7 @@ use freefall::core::guard::{Limits, Mode};
 use freefall::jobs::Book;
 use freefall::ports::Mind;
 use freefall::seal::Seal;
-use freefall::store::{Passing, Plans};
+use freefall::store::{Layouts, Passing, Plans};
 use phone::{Fate, Fault, Moment, World, catalog};
 use tokio::sync::watch;
 use tokio::time::Instant;
@@ -99,10 +99,11 @@ struct Run {
 async fn walk(case: &Case, faults: &[Fault], thinker: &'static [&'static str], judge: &mut Judge<Voice>) -> Run {
     let (world, fate, catalog) = ((case.phone)(), Fate::new(faults), catalog());
     let (mut phone, mut brain, mut jobs) = (world.phone(&fate), Voice::new(thinker, THINKS), Passing::default());
-    let mut plans = Plans::load_from(&std::env::temp_dir().join("freefall-tests-without-plans"), &Seal::new(&[7; 32])).expect("no plans");
+    let seal = Seal::new(&[7; 32]);
+    let (mut plans, mut layouts) = (Plans::load_from(&phone::nowhere(), &seal).expect("no plans"), Layouts::load_from(&phone::nowhere(), &seal).expect("nothing kept"));
     let (stop, stopped) = watch::channel(false);
     let task = Task {
-        request: case.said, words: case.said, plans: &mut plans, facts: Vec::new(), is_following: false, known: case.way.iter().map(|line| (*line).to_owned()).collect(), limits: Limits { may_change: true, apps: None },
+        request: case.said, words: case.said, plans: &mut plans, layouts: &mut layouts, facts: Vec::new(), is_following: false, known: case.way.iter().map(|line| (*line).to_owned()).collect(), limits: Limits { may_change: true, apps: None },
         consent: Consent { mode: Mode::Smart, judge: Some(judge), owner: None }, book: Book::new(&mut jobs, "a1", case.said, None), hands: None, stopped,
     };
     let start = Instant::now();

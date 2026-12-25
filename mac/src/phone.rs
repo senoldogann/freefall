@@ -26,6 +26,7 @@ use crate::ax::{self, Act, AxError, Element, ObjectRef};
 use crate::clipboard::{self, Clipboard, Contents};
 use crate::core::catalog::App;
 use crate::core::conceal::{self, Secrets};
+use crate::core::screen::HOME_SCREEN;
 use crate::front::{self, Front};
 use crate::remote::Control;
 use crate::way::{Kind, Pulse, Route, Way, WayError};
@@ -94,6 +95,9 @@ impl Spot {
         (scaled(self.x), scaled(self.y))
     }
 }
+
+/// Whoever has to wait longer to hear which app is in front opens it.
+const TIME_TO_SAY_WHICH: Duration = Duration::from_millis(200);
 
 /// What typing needs, opened ahead of time, because that takes longer than typing.
 struct Tools {
@@ -247,6 +251,8 @@ pub struct Phone {
     apps: CoreDeviceServiceClient<Stream>,
     /// For the next time something is typed.
     tools: Option<JoinHandle<Result<Tools, PhoneError>>>,
+    /// The app that was opened last, and its process.
+    opened: Option<(String, i64)>,
     /// Still attached after a search was typed, in case Return comes next.
     keyboard: Option<Keyboard>,
     /// Whether it is locked, until it says that this changed.
@@ -273,7 +279,7 @@ impl Phone {
         let fingers = UniversalHidServiceClient::connect_rsd(&mut tunnel, &mut services).await.map_err(from("touch service"))?;
         let apps = open_service(&mut tunnel, &services, APPS_SERVICE).await?;
         let tools = Some(tokio::spawn(open_tools(tunnel.clone(), services.clone())));
-        Ok(Self { kind, pulse, _control: control, tunnel, services, eyes, companion, calm: None, guard, fingers, apps, tools, keyboard: None, lock: None, secrets: Mutex::default() })
+        Ok(Self { kind, pulse, _control: control, tunnel, services, eyes, companion, calm: None, guard, fingers, apps, tools, opened: None, keyboard: None, lock: None, secrets: Mutex::default() })
     }
 
     pub fn way(&self) -> Kind {
@@ -445,6 +451,11 @@ impl Phone {
         if self.companion.has_left() {
             self.settle().await;
         }
+        if link.is_none()
+            && let Some(process) = self.is_open(bundle_id).await
+        {
+            return Ok(process);
+        }
         let mut options = vec![
             ("arguments", Value::Array(Vec::new())),
             ("environmentVariables", dictionary(Vec::new())),
@@ -461,7 +472,18 @@ impl Phone {
         let answer = self.apps.invoke_with_plist("com.apple.coredevice.feature.launchapplication", request).await.map_err(from("app service"))?;
         let process = answer.as_dictionary().and_then(|answer| answer.get("processToken")).and_then(|token| token.as_dictionary());
         let pid = process.and_then(|token| token.get("processIdentifier")).and_then(|pid| pid.as_signed_integer());
-        pid.ok_or_else(|| from("app service")(IdeviceError::UnexpectedResponse("no process in the launch answer".into())))
+        let process = pid.ok_or_else(|| from("app service")(IdeviceError::UnexpectedResponse("no process in the launch answer".into())))?;
+        self.opened = Some((bundle_id.to_owned(), process));
+        Ok(process)
+    }
+
+    /// The process of an app that was opened last and is still in front. An app opens while its name is still being said, and
+    /// iOS takes 0.6 s once more to bring to the front what is there already; the screen reader says in 0.03 s that it is.
+    /// The home screen has more than one page to come back from, so it is always asked for.
+    async fn is_open(&self, bundle_id: &str) -> Option<i64> {
+        let (_, process) = self.opened.as_ref().filter(|(opened, _)| opened == bundle_id && opened != HOME_SCREEN)?;
+        let in_front = tokio::time::timeout(TIME_TO_SAY_WHICH, ax::front_app(&self.eyes)).await;
+        in_front.is_ok_and(|app| app.is_ok_and(|app| app.pid == *process)).then_some(*process)
     }
 
     /// Whether iOS wants the passcode before it lets anyone in.

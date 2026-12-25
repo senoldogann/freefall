@@ -2,7 +2,7 @@
 
 use freefall::agent::{Agent, Report, Task};
 use freefall::brain::BrainError;
-use freefall::consent::{AskOwner, Consent};
+use freefall::consent::{AskOwner, Consent, Judge};
 use freefall::core::guard::{Limits, Mode};
 use freefall::core::job::Job;
 use freefall::jobs::Book;
@@ -55,7 +55,7 @@ impl Keep for Nowhere {
 /// Who works on a request, and what stays from one to the next.
 pub struct Team {
     pub claude: Voice,
-    pub judge: Voice,
+    pub judge: Judge<Voice>,
     /// He answers the questions that are put to him. Without him nobody does.
     pub owner: Option<AskOwner>,
     pub layouts: Layouts,
@@ -63,7 +63,7 @@ pub struct Team {
 
 impl Team {
     pub fn new(claude: &'static [&'static str], judge: &'static [&'static str]) -> Self {
-        Self { claude: Voice::new(claude), judge: Voice::new(judge), owner: None, layouts: Layouts::load_from(&nowhere(), &Seal::new(&[7; 32])).expect("nothing kept") }
+        Self { claude: Voice::new(claude), judge: Judge::new(Voice::new(judge)), owner: None, layouts: Layouts::load_from(&nowhere(), &Seal::new(&[7; 32])).expect("nothing kept") }
     }
 }
 
