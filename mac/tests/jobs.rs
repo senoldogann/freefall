@@ -11,7 +11,7 @@ use std::time::Duration;
 
 use freefall::agent::{Agent, AgentError, Event, Outcome, Proof, Task};
 use freefall::brain::{Brain, BrainError, Thinker};
-use freefall::consent::{Consent, JUDGE, JUDGE_MODEL};
+use freefall::consent::{Consent, JUDGE, JUDGE_MODEL, Judge};
 use freefall::core::catalog::Catalog;
 use freefall::core::guard::{Limits, Mode};
 use freefall::core::inquiry::Inquiry;
@@ -353,7 +353,7 @@ struct Team<'a> {
     catalog: &'a Catalog,
     plans: Plans,
     layouts: Layouts,
-    judge: Claude,
+    judge: Judge<Claude>,
     /// The one that is asked next, warmed up while somebody else works. Only the real one has to be.
     spare: Option<Claude>,
     disk: Disk,
@@ -383,13 +383,13 @@ impl<'a> Team<'a> {
         let seal = Seal::new(&[7; 32]);
         let (plans, layouts) = (Plans::load_from(&phone::nowhere(), &seal).expect("no plans"), Layouts::load_from(&phone::nowhere(), &seal).expect("nothing kept"));
         Self {
-            scenario, world, fate, phone: world.phone(fate), catalog, plans, layouts, judge, spare: None, disk: Disk::load(bytes, fate), has_accents: false, start: Instant::now(), since: jiff::Zoned::now().datetime(),
+            scenario, world, fate, phone: world.phone(fate), catalog, plans, layouts, judge: Judge::new(judge), spare: None, disk: Disk::load(bytes, fate), has_accents: false, start: Instant::now(), since: jiff::Zoned::now().datetime(),
             last_app: String::new(), unheard: 0, says_yes: true, asked: 0, cards: Vec::new(), end: None,
         }
     }
 
     async fn work(&mut self, aim: Aim<'_>) -> Result<Outcome, Broken> {
-        let is_real = matches!(self.judge, Claude::Real(_));
+        let is_real = matches!(self.judge.mind, Claude::Real(_));
         let accent = if self.has_accents { self.world.another() } else { 0 };
         let mut claude = self.spare.take().unwrap_or_else(|| Claude::new(self.scenario, false, is_real, accent));
         self.spare = is_real.then(|| Claude::new(self.scenario, false, true, 0));
@@ -500,7 +500,7 @@ impl<'a> Team<'a> {
                 }
             }
             // nothing broke, so what could not be seen has happened all the same
-            Need::Doubt if matches!(self.judge, Claude::Real(_)) => runner.answer(&mut self.disk, false, now).expect("the disk works"),
+            Need::Doubt if matches!(self.judge.mind, Claude::Real(_)) => runner.answer(&mut self.disk, false, now).expect("the disk works"),
             Need::Doubt => {
                 // he knows what it is about and looks whether that has happened
                 let about = format!("{} {}", part.goal, card.content).to_lowercase();
