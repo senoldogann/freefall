@@ -18,6 +18,8 @@ passed on the phone.
 - First time on a Mac: `tools/local.env` with `FREEFALL_PHONE=<UDID>` and `FREEFALL_TEAM=<team id>`.
 - Mac: `tools/build-mac.sh` builds and signs; `cd mac && cargo test`, `cargo clippy --all-targets`.
 - App: `tools/build-app.sh` builds and installs a debug build; `cd ios/Reflex && swift test`.
+- While the phone is away: `FAR=1 tools/build-app.sh`, `tools/build-mac.sh`, then `tools/deliver.sh` puts both on phone and Mac over
+  Tailscale. iOS lets the new connection in only while the phone is on some Wi-Fi.
 - Looks: `cd ios/Looks && swift test`; `swift run LooksShots [look]` draws every screen on the Mac, without a phone;
   `xcodebuild build -scheme Looks -destination generic/platform=iOS -derivedDataPath ~/Library/Caches/freefall/dd-looks -quiet`
   compiles it for the phone. How a look is added is written on `Look`. On the phone: `freefall rehearse "look:altimeter"`,

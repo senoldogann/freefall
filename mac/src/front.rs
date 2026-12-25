@@ -1,10 +1,14 @@
-//! Which app is in front. The phone only tells that something else is; one look at what runs there says what. It needs
-//! no accessibility for that, which would slow the phone down.
+//! Which app is in front. The phone only tells that something else is. The screen reader says at once which process that is,
+//! and a list of all that runs says whose process it is. That list is 80 KB, so it is asked for only when a process comes to the
+//! front that nobody has seen before: every change of the app had cost it, up to 2.5 MB in a minute of the owner's mobile data
+//! (2026-12-25).
 //!
 //! Others found (Swipt, iOS 27.3): SpringBoard always counts as in front and so do parts of iOS that nobody opens; an
 //! app keeps it in the app switcher; while one app takes the place of another both have it.
 
+use std::collections::HashMap;
 use std::future::Future;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use idevice::dvt::remote_server::{Channel, RemoteServerClient};
@@ -16,12 +20,17 @@ use tokio::sync::mpsc;
 use tokio::task::AbortHandle;
 use tracing::warn;
 
+use crate::ax::session::Session;
+use crate::ax::{self, Translator};
+
 const HUB: &str = "com.apple.instruments.dtservicehub";
 const PROCESSES: &str = "com.apple.instruments.server.services.deviceinfo";
 /// An app that goes by faster was not used, and all that changes meanwhile is one question.
 const SETTLING: Duration = Duration::from_millis(400);
 const PATIENCE: Duration = Duration::from_secs(5);
-/// iOS refuses this service now and then. If it always does, it is left alone until the phone comes back.
+/// The screen reader says who is in front at once, or it is stuck.
+const TIME_TO_SAY_WHO: Duration = Duration::from_secs(1);
+/// iOS refuses the list now and then. If it always does, it is left alone until the phone comes back.
 const MOST_FAILURES: u32 = 3;
 
 #[derive(Debug, thiserror::Error)]
@@ -53,17 +62,20 @@ pub struct Running {
 
 /// What runs on the phone right now, over a connection of its own. `None` if iOS does not say.
 pub async fn running(tunnel: AdapterHandle, services: &RsdHandshake) -> Option<Vec<Running>> {
-    let look = async {
-        let mut hub = open(tunnel, services).await?;
-        let mut processes = patient(hub.make_channel(PROCESSES)).await?;
-        list(&mut processes).await
-    };
-    let found = look.await.inspect_err(|error| warn!(%error, "cannot tell what runs on the phone")).ok()?;
+    let found = listed(tunnel, services.clone()).await.inspect_err(|error| warn!(%error, "cannot tell what runs on the phone")).ok()?;
     Some(found.iter().filter_map(process).collect())
 }
 
+/// Something else is in front since `at`.
+struct Changed<E> {
+    at: Instant,
+    eyes: Arc<E>,
+    /// What was opened last and its process, which nobody has to ask for.
+    opened: Option<(String, i64)>,
+}
+
 pub struct Front {
-    ask: mpsc::UnboundedSender<Instant>,
+    ask: mpsc::UnboundedSender<Changed<Session>>,
     shown: mpsc::UnboundedReceiver<Shown>,
     watching: AbortHandle,
 }
@@ -73,14 +85,14 @@ impl Front {
     pub fn watch(tunnel: AdapterHandle, services: RsdHandshake) -> Self {
         let (ask, asked) = mpsc::unbounded_channel();
         let (tell, shown) = mpsc::unbounded_channel();
-        let watching = tokio::spawn(watch(tunnel, services, asked, tell)).abort_handle();
+        let watching = tokio::spawn(watch(move || listed(tunnel.clone(), services.clone()), asked, tell)).abort_handle();
         Self { ask, shown, watching }
     }
 
     /// Call when something else is in front since `at`. Nobody waits for the answer; it comes from `next`.
-    pub fn look(&self, at: Instant) {
+    pub fn look(&self, at: Instant, eyes: Arc<Session>, opened: Option<(String, i64)>) {
         // whoever has given up looking says nothing more
-        let _ = self.ask.send(at);
+        let _ = self.ask.send(Changed { at, eyes, opened });
     }
 
     pub async fn next(&mut self) -> Shown {
@@ -97,47 +109,53 @@ impl Drop for Front {
     }
 }
 
-async fn watch(tunnel: AdapterHandle, services: RsdHandshake, mut asked: mpsc::UnboundedReceiver<Instant>, tell: mpsc::UnboundedSender<Shown>) {
+/// Whose processes they are, by their numbers. iOS does not give a number to somebody else as long as anybody remembers it.
+type Names = HashMap<i64, String>;
+
+/// Answers until nobody asks any more. `list` brings all that runs.
+async fn watch<E: Translator, L: Future<Output = Result<Vec<Value>, FrontError>>>(mut list: impl FnMut() -> L, mut asked: mpsc::UnboundedReceiver<Changed<E>>, tell: mpsc::UnboundedSender<Shown>) {
+    let mut names = Names::new();
     let mut failures = 0;
-    while let Some(at) = asked.recv().await {
-        let answered = match open(tunnel.clone(), &services).await {
-            Ok(hub) => answer(hub, at, &mut asked, &tell, &mut failures).await,
-            Err(error) => Err(error),
+    while let Some(mut changed) = asked.recv().await {
+        tokio::time::sleep(SETTLING).await;
+        while let Ok(later) = asked.try_recv() {
+            changed = later;
+        }
+        names.extend(changed.opened.map(|(app, pid)| (pid, app)));
+        let apps = match who(&*changed.eyes, &names).await {
+            Some(app) => vec![app],
+            None if failures >= MOST_FAILURES => continue,
+            None => match list().await {
+                Ok(processes) => {
+                    failures = 0;
+                    names = processes.iter().filter_map(|value| Some((process(value)?.pid, bundle_id(value)?))).collect();
+                    in_front(&processes)
+                }
+                Err(error) => {
+                    failures += 1;
+                    warn!(%error, failures, "cannot tell which app is in front");
+                    continue;
+                }
+            },
         };
-        let Err(error) = answered else { return };
-        failures += 1;
-        warn!(%error, failures, "cannot tell which app is in front");
-        if failures >= MOST_FAILURES {
+        if tell.send(Shown { at: changed.at, apps }).is_err() {
             return;
         }
     }
 }
 
-async fn open(mut tunnel: AdapterHandle, services: &RsdHandshake) -> Result<RemoteServerClient<Box<dyn ReadWrite>>, FrontError> {
-    let port = services.services.get(HUB).ok_or(FrontError::Missing)?.port;
-    let stream = patient(async { Ok(tunnel.connect(port).await?) }).await?;
-    Ok(RemoteServerClient::new(stream))
+/// The app in front, if its process is known. This asks the screen reader and not the app, which may be about to leave.
+async fn who(eyes: &impl Translator, names: &Names) -> Option<String> {
+    let app = tokio::time::timeout(TIME_TO_SAY_WHO, ax::front_app(eyes)).await.ok()?.ok()?;
+    names.get(&app.pid).cloned()
 }
 
-/// Answers over one connection for as long as it holds. Returns when nobody asks any more.
-async fn answer(mut hub: RemoteServerClient<Box<dyn ReadWrite>>, first: Instant, asked: &mut mpsc::UnboundedReceiver<Instant>, tell: &mpsc::UnboundedSender<Shown>, failures: &mut u32) -> Result<(), FrontError> {
+async fn listed(mut tunnel: AdapterHandle, services: RsdHandshake) -> Result<Vec<Value>, FrontError> {
+    let port = services.services.get(HUB).ok_or(FrontError::Missing)?.port;
+    let stream: Box<dyn ReadWrite> = Box::new(patient(async { Ok(tunnel.connect(port).await?) }).await?);
+    let mut hub = RemoteServerClient::new(stream);
     let mut processes = patient(hub.make_channel(PROCESSES)).await?;
-    let mut at = first;
-    loop {
-        tokio::time::sleep(SETTLING).await;
-        while let Ok(later) = asked.try_recv() {
-            at = later;
-        }
-        let apps = in_front(&list(&mut processes).await?);
-        *failures = 0;
-        if tell.send(Shown { at, apps }).is_err() {
-            return Ok(());
-        }
-        match asked.recv().await {
-            Some(next) => at = next,
-            None => return Ok(()),
-        }
-    }
+    list(&mut processes).await
 }
 
 async fn list<R: ReadWrite>(processes: &mut Channel<'_, R>) -> Result<Vec<Value>, FrontError> {
@@ -151,8 +169,11 @@ async fn patient<T>(work: impl Future<Output = Result<T, IdeviceError>>) -> Resu
 }
 
 fn in_front(processes: &[Value]) -> Vec<String> {
-    let bundle_id = |process: &Value| process.as_dictionary()?.get("bundleIdentifier")?.as_string().map(str::to_owned);
     processes.iter().filter(|value| process(value).is_some_and(|process| process.is_in_front)).filter_map(bundle_id).collect()
+}
+
+fn bundle_id(process: &Value) -> Option<String> {
+    process.as_dictionary()?.get("bundleIdentifier")?.as_string().map(str::to_owned)
 }
 
 fn process(value: &Value) -> Option<Running> {
@@ -166,16 +187,95 @@ fn process(value: &Value) -> Option<Running> {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::atomic::{AtomicI64, AtomicUsize, Ordering};
+
     use super::*;
-    use crate::ax::wire;
+    use crate::ax::{AxError, Data, Request, Response, wire};
     use plist::Dictionary;
     use tokio::io::{AsyncWriteExt, DuplexStream};
 
-    fn process(bundle_id: Option<&str>, is_in_front: Option<bool>) -> Value {
-        let mut fields = Dictionary::from_iter([("pid".to_owned(), Value::from(42)), ("name".to_owned(), Value::from("x"))]);
+    const MAPS: &str = "com.apple.Maps";
+    const MUSIC: &str = "com.spotify.client";
+    const HOME: &str = "com.apple.springboard";
+
+    fn process(bundle_id: Option<&str>, pid: i64, is_in_front: bool) -> Value {
+        let mut fields = Dictionary::from_iter([("pid".to_owned(), Value::from(pid)), ("name".to_owned(), Value::from("x")), ("foregroundRunning".to_owned(), Value::from(is_in_front))]);
         fields.extend(bundle_id.map(|id| ("bundleIdentifier".to_owned(), Value::from(id))));
-        fields.extend(is_in_front.map(|is| ("foregroundRunning".to_owned(), Value::from(is))));
         Value::Dictionary(fields)
+    }
+
+    /// Says which process is in front. 0: it is stuck.
+    #[derive(Default)]
+    struct Eyes(AtomicI64);
+
+    impl Translator for Eyes {
+        async fn ask(&self, request: Request) -> Result<Response, AxError> {
+            let pid = self.0.load(Ordering::SeqCst);
+            if pid == 0 {
+                return std::future::pending().await;
+            }
+            let fields = HashMap::from([("pid".into(), Data::Int(pid.into())), ("objectID".into(), Data::Int(1)), ("isApplicationElement".into(), Data::Bool(true))]);
+            Ok(Response { kind: request.kind, notification: 0, error: 0, object: None, result: Data::Object { class: "AXPTranslationObject".into(), fields } })
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn all_that_runs_is_asked_for_only_when_somebody_new_is_in_front() {
+        let (eyes, lists) = (Arc::new(Eyes::default()), Arc::new(AtomicUsize::new(0)));
+        let (ask, asked) = mpsc::unbounded_channel();
+        let (tell, mut shown) = mpsc::unbounded_channel();
+        let list = {
+            let (eyes, lists) = (eyes.clone(), lists.clone());
+            move || {
+                lists.fetch_add(1, Ordering::SeqCst);
+                let front = eyes.0.load(Ordering::SeqCst);
+                std::future::ready(Ok([(HOME, 30), (MAPS, 41), (MUSIC, 42)].map(|(app, pid)| process(Some(app), pid, pid == front || app == HOME)).into_iter().chain([process(None, 9, false)]).collect()))
+            }
+        };
+        tokio::spawn(watch(list, asked, tell));
+        let start = Instant::now();
+        let mut comes = async |pid: i64, times: u64, opened: Option<(String, i64)>| {
+            eyes.0.store(pid, Ordering::SeqCst);
+            // what changes meanwhile is one question, about the last time
+            for time in 1..=times {
+                assert!(ask.send(Changed { at: start + Duration::from_secs(time), eyes: eyes.clone(), opened: opened.clone() }).is_ok());
+            }
+            let Shown { at, apps } = shown.recv().await.expect("somebody tells");
+            assert_eq!(at, start + Duration::from_secs(times));
+            (apps, lists.load(Ordering::SeqCst))
+        };
+        assert_eq!(comes(41, 3, None).await, (vec![HOME.to_owned(), MAPS.to_owned()], 1));
+        assert_eq!(comes(42, 1, None).await, (vec![MUSIC.to_owned()], 1));
+        assert_eq!(comes(30, 1, None).await, (vec![HOME.to_owned()], 1));
+        // what was opened by us is known already, and of whoever is not the list tells
+        assert_eq!(comes(77, 1, Some(("com.new".to_owned(), 77))).await, (vec!["com.new".to_owned()], 1));
+        assert_eq!(comes(78, 1, None).await, (vec![HOME.to_owned()], 2));
+        // a screen reader that is stuck does not hold it up for long
+        assert_eq!(comes(0, 1, None).await, (vec![HOME.to_owned()], 3));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_list_that_is_always_refused_is_left_alone() {
+        let (ask, asked) = mpsc::unbounded_channel();
+        let (tell, mut shown) = mpsc::unbounded_channel();
+        let lists = Arc::new(AtomicUsize::new(0));
+        let count = lists.clone();
+        let watching = tokio::spawn(watch(
+            move || {
+                count.fetch_add(1, Ordering::SeqCst);
+                std::future::ready(Err(FrontError::Missing))
+            },
+            asked,
+            tell,
+        ));
+        for _ in 0..5 {
+            let eyes = Arc::new(Eyes(AtomicI64::new(5)));
+            assert!(ask.send(Changed { at: Instant::now(), eyes, opened: None }).is_ok());
+            tokio::time::sleep(SETTLING * 2).await;
+        }
+        drop(ask);
+        watching.await.expect("no panic");
+        assert_eq!((lists.load(Ordering::SeqCst), shown.recv().await), (MOST_FAILURES as usize, None));
     }
 
     /// Reads the next question, answers it and tells what it was.
@@ -187,27 +287,16 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn one_question_is_asked_for_all_that_changed_in_a_moment() {
+    async fn the_list_is_asked_for_as_xcode_does() {
         let (mac, mut phone) = tokio::io::duplex(1 << 20);
-        let (ask, mut asked) = mpsc::unbounded_channel();
-        let (tell, mut shown) = mpsc::unbounded_channel();
-        let start = Instant::now();
-        let watching = tokio::spawn(async move { answer(RemoteServerClient::new(mac), start, &mut asked, &tell, &mut 2).await });
+        let asking = tokio::spawn(async move {
+            let mut hub = RemoteServerClient::new(mac);
+            let mut processes = patient(hub.make_channel(PROCESSES)).await?;
+            Ok::<_, FrontError>(in_front(&list(&mut processes).await?))
+        });
         assert_eq!(reply(&mut phone, None).await.as_deref(), Some("_requestChannelWithCode:identifier:"));
-        // two more changes before anybody looked
-        let last = start + Duration::from_millis(300);
-        ask.send(start + Duration::from_millis(100)).expect("heard");
-        ask.send(last).expect("heard");
-        let list = [process(Some("com.apple.springboard"), Some(true)), process(None, None), process(Some("com.spotify.client"), Some(true)), process(Some("com.apple.Maps"), Some(false))];
-        assert_eq!(reply(&mut phone, Some(Value::Array(list.to_vec()))).await.as_deref(), Some("runningProcesses"));
-        assert_eq!(shown.recv().await, Some(Shown { at: last, apps: vec!["com.apple.springboard".into(), "com.spotify.client".into()] }));
-        // the same connection serves the next change
-        ask.send(last + Duration::from_secs(9)).expect("heard");
-        reply(&mut phone, Some(Value::Array(Vec::new()))).await;
-        assert_eq!(shown.recv().await.map(|shown| shown.apps), Some(Vec::new()));
-        // a phone that has gone is a problem and no silence
-        drop(phone);
-        ask.send(start).expect("heard");
-        assert!(watching.await.expect("no panic").is_err());
+        let running = [process(Some(HOME), 30, true), process(None, 9, true), process(Some(MAPS), 41, false)];
+        assert_eq!(reply(&mut phone, Some(Value::Array(running.to_vec()))).await.as_deref(), Some("runningProcesses"));
+        assert_eq!(asking.await.expect("no panic").expect("a list"), [HOME]);
     }
 }

@@ -340,7 +340,7 @@ impl Service {
         let mut came_in = Instant::now();
         self.runner.wake();
         if !phone.is_locked().await? {
-            front.look(Instant::now());
+            phone.look_who_is_in_front(&front, Instant::now());
         }
         let mut opened_early = None;
         let mut hearing: Option<(String, Instant)> = None;
@@ -374,6 +374,7 @@ impl Service {
                     if words.split_whitespace().count() < 2 || guess.as_ref().is_some_and(|last| fold(&last.words) == fold(&words)) {
                         continue;
                     }
+                    let nothing = Screen::default();
                     let screen = tokio::select! {
                         biased;
                         // an app that is just starting shows nothing for a second or two, and what the owner says goes first
@@ -382,7 +383,7 @@ impl Service {
                             hearing = Some((words, since));
                             continue;
                         }
-                        screen = agent::read(&phone, &words) => screen,
+                        screen = agent::read(&phone, &words, &nothing) => screen,
                     };
                     let Ok(screen) = screen else { continue };
                     guess = match self.think_ahead(words, screen, guess.take(), &catalog).await {
@@ -418,7 +419,7 @@ impl Service {
                         }
                     }
                     if !phone.is_locked().await? {
-                        front.look(at);
+                        phone.look_who_is_in_front(&front, at);
                     }
                     continue;
                 }

@@ -2,6 +2,8 @@
 ROOT=${0:A:h:h}
 source "$ROOT/tools/local.env"
 CACHE=~/Library/Caches/freefall
+# what mac/.cargo/config.toml says is right for this folder only and not for a worktree inside it
+export CARGO_TARGET_DIR=$CACHE/target
 FREEFALL=$CACHE/target/release/freefall
 AGENT=~/Library/LaunchAgents/dev.freefall.service.plist
 stop_service() { launchctl bootout gui/$(id -u) $AGENT 2>/dev/null; pkill -f "freefall serve"; sleep 1; true }

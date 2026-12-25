@@ -195,9 +195,31 @@ const MOST_ELEMENTS: usize = 1500;
 /// A phone that is asked about hundreds of things at once while an app is loading can choke on them.
 const MOST_AT_ONCE: usize = 48;
 
+/// The elements of a page that had others in them.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Skeleton(Vec<ObjectRef>);
+
+impl Skeleton {
+    pub fn of(elements: &[Element]) -> Self {
+        Self(elements.iter().filter(|element| !element.children.is_empty()).map(|element| element.object).collect())
+    }
+
+    /// What is asked for together with `root`. Of another app nothing is: it may just be falling asleep, and would not answer.
+    fn under(&self, root: ObjectRef) -> impl Iterator<Item = ObjectRef> {
+        self.0.iter().copied().filter(move |bone| bone.pid == root.pid && bone.id != root.id)
+    }
+}
+
 /// `root` and everything under it in reading order. An element's children are asked for the moment its answer is in,
 /// so a page costs about as many round trips as it has levels, not as many as it has elements.
 pub async fn walk(translator: &impl Translator, root: ObjectRef) -> Result<Vec<Element>, AxError> {
+    walk_again(translator, root, &Skeleton::default()).await
+}
+
+/// The same for a page that was read before. Mostly it is still built the same way, so all that had something in it is asked for
+/// together with its root, and it takes two round trips however many levels it has. Away from home each of them takes up to a
+/// quarter of a second. What is not there any more is left out, and what is new is found as in `walk`.
+pub async fn walk_again(translator: &impl Translator, root: ObjectRef, last: &Skeleton) -> Result<Vec<Element>, AxError> {
     let read = |object: ObjectRef| async move {
         let request = Request { params: vec![("attributes", Param::Ints(attribute::ALL.to_vec()))], ..plain(kind::ATTRIBUTES, Some(object)) };
         (object, ask(translator, request).await)
@@ -205,7 +227,8 @@ pub async fn walk(translator: &impl Translator, root: ObjectRef) -> Result<Vec<E
     let mut found: HashMap<(i64, u64), Element> = HashMap::new();
     let mut asked = HashSet::from([(root.pid, root.id)]);
     let mut pending = FuturesUnordered::from_iter([read(root)]);
-    let mut waiting = VecDeque::new();
+    let mut waiting: VecDeque<ObjectRef> = last.under(root).filter(|bone| asked.insert((bone.pid, bone.id))).collect();
+    pending.extend(waiting.drain(..waiting.len().min(MOST_AT_ONCE - 1)).map(read));
     while let Some((object, response)) = pending.next().await {
         let element = match response {
             Ok(response) => element(object, &response.result),
@@ -283,5 +306,69 @@ fn blank(object: ObjectRef) -> Element {
         traits: 0,
         is_focused: false,
         children: Vec::new(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use tokio::time::Instant;
+
+    use super::*;
+
+    const ANSWERS: Duration = Duration::from_millis(100);
+
+    /// An app whose pages lie in boxes in boxes. Every answer takes its time, however many are asked for at once.
+    struct Boxes {
+        /// What is in each box, by its number. Whatever has nothing in it is a text.
+        inside: HashMap<u64, Vec<u64>>,
+    }
+
+    impl Boxes {
+        fn object(id: u64) -> ObjectRef {
+            ObjectRef { pid: 7, id, is_app: id == 1 }
+        }
+
+        async fn read(&self, last: &Skeleton) -> (Vec<u64>, Skeleton, u32) {
+            let start = Instant::now();
+            let elements = walk_again(self, Self::object(1), last).await.expect("a page");
+            let rounds = start.elapsed().as_millis() / ANSWERS.as_millis();
+            (elements.iter().map(|element| element.object.id).collect(), Skeleton::of(&elements), rounds as u32)
+        }
+    }
+
+    impl Translator for Boxes {
+        async fn ask(&self, request: Request) -> Result<Response, AxError> {
+            tokio::time::sleep(ANSWERS).await;
+            let id = request.object.map(|object| object.id).unwrap_or_default();
+            let is_there = id == 1 || self.inside.values().flatten().any(|other| *other == id);
+            let reference = |id: &u64| Data::Object {
+                class: "AXPTranslationObject".into(),
+                fields: HashMap::from([("pid".into(), Data::Int(7)), ("objectID".into(), Data::Int((*id).into())), ("isApplicationElement".into(), Data::Bool(false))]),
+            };
+            let children = self.inside.get(&id).map(|inside| inside.iter().map(reference).collect()).unwrap_or_default();
+            let result = Data::Map(vec![(Data::Int(attribute::READING_ORDER.into()), Data::List(children))]);
+            Ok(Response { kind: request.kind, notification: 0, error: i64::from(!is_there), object: None, result })
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_page_that_is_read_again_takes_two_round_trips_however_deep_it_is() {
+        let mut page = Boxes { inside: HashMap::from([(1, vec![2, 9]), (2, vec![3]), (3, vec![4, 5]), (4, vec![6]), (5, vec![7]), (7, vec![8])]) };
+        let (first, skeleton, rounds) = page.read(&Skeleton::default()).await;
+        assert_eq!((first, rounds), (vec![1, 2, 3, 4, 6, 5, 7, 8, 9], 6));
+        let (again, skeleton, rounds) = page.read(&skeleton).await;
+        assert_eq!((again, rounds), (vec![1, 2, 3, 4, 6, 5, 7, 8, 9], 2));
+        // one box went away, and in another one lies a new one
+        page.inside.insert(3, vec![5]);
+        page.inside.remove(&4);
+        page.inside.insert(7, vec![8, 10]);
+        page.inside.insert(10, vec![11]);
+        let (changed, _, rounds) = page.read(&skeleton).await;
+        assert_eq!((changed, rounds), (vec![1, 2, 3, 5, 7, 8, 10, 11, 9], 3));
+        // another app is never asked about what this one had
+        let other = Skeleton(vec![ObjectRef { pid: 8, id: 3, is_app: false }]);
+        assert_eq!(page.read(&other).await.2, 7);
     }
 }

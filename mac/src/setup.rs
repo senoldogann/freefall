@@ -6,6 +6,7 @@ use std::process::Command;
 use plist::{Dictionary, Value};
 
 use idevice::IdeviceError;
+use idevice::utils::installation::upgrade_package_with_callback_rsd;
 
 use crate::remote;
 use crate::store::{self, StoreError};
@@ -27,18 +28,21 @@ pub enum SetupError {
     Way(#[from] WayError),
     #[error("the phone does not let this Mac be introduced: {0}")]
     Introduce(#[from] IdeviceError),
+    #[error("the phone did not take {app}: {source}")]
+    Deliver { app: PathBuf, source: IdeviceError },
     #[error(transparent)]
     Store(#[from] StoreError),
 }
 
 /// Copies this program to a place where rebuilding does not disturb it and has macOS keep it running.
 pub async fn install(udid: &str) -> Result<(), SetupError> {
-    let (door, kind) = Way::new(udid, None).door().await?;
-    // a phone that answers over the network allows it already
-    if kind == Kind::Cable {
-        way::allow_network(&door).await?;
-    }
+    // a phone that knows this Mac does not have to be there, so a new version can be installed while its owner is away
     if store::introduction(udid).is_none() {
+        let (door, kind) = Way::new(udid, None).door().await?;
+        // a phone that answers over the network allows it already
+        if kind == Kind::Cable {
+            way::allow_network(&door).await?;
+        }
         store::keep_introduction(udid, &remote::introduce(door.as_ref()).await?)?;
     }
     let (folder, agent) = (store::folder(), agent());
@@ -59,6 +63,16 @@ pub async fn install(udid: &str) -> Result<(), SetupError> {
         return Err(SetupError::Launch("bootstrap"));
     }
     Ok(())
+}
+
+/// Puts an app that was built on this Mac on the phone, over the way that the service takes: Apple's own tools know only the
+/// cable and the network at home. What the app keeps stays. The service has to be stopped meanwhile.
+pub async fn put(udid: &str, app: &Path) -> Result<(), SetupError> {
+    let mut route = Way::new(udid, store::anywhere(udid)?).open().await?;
+    let tell = |(percent, ()): (u64, ())| async move { eprint!("\r{percent} %") };
+    let put = upgrade_package_with_callback_rsd(&mut route.tunnel, &mut route.services, app, None, tell, ()).await;
+    eprintln!();
+    put.map_err(|source| SetupError::Deliver { app: app.to_owned(), source })
 }
 
 /// Opening apps, the keyboard, the clipboard and pictures come from an image that Xcode puts on the phone, not from iOS.
