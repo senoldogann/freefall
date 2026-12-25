@@ -9,6 +9,11 @@ for i in {1..20}; do sleep 1; grep -q "phone connected" $trace && break; done; s
 seen=$(wc -l < $trace)
 for words in "$@"; do
   $FREEFALL rehearse "$words"
-  for i in {1..240}; do sleep 0.5; [ $(tail -n +$((seen + 1)) $trace | grep -cE "finished|done by itself") -gt 0 ] && break; done
+  # a job of several parts can take minutes, and each of them finishes for itself
+  for i in {1..1200}; do
+    sleep 0.5; new=$(tail -n +$((seen + 1)) $trace)
+    if echo "$new" | grep -q "a job parts="; then echo "$new" | grep -q "a job is over" && break
+    else echo "$new" | grep -qE "finished|done by itself" && sleep 0.5 && ! tail -n +$((seen + 1)) $trace | grep -q "a job parts=" && break; [ $i -gt 240 ] && break; fi
+  done
   sleep 4; echo "== $words"; tail -n +$((seen + 1)) $trace | grep -vE "connected|app gone" | cut -c18-250; seen=$(wc -l < $trace)
 done
