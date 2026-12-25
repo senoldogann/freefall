@@ -1,7 +1,8 @@
 # Freefall
 
 A voice agent for one iPhone. `ios/` is the app (SwiftUI, Swift 6), `mac/` the service that reaches the phone and thinks with
-Claude (Rust), `ios/Reflex/` the parser that understands plain Turkish requests without a model.
+Claude (Rust), `ios/Reflex/` the parser that understands plain Turkish requests without a model, `voice/` the voice that speaks on the
+phone.
 
 ## Before anything else
 
@@ -17,6 +18,8 @@ passed on the phone.
 - First time on a Mac: `tools/local.env` with `FREEFALL_PHONE=<UDID>` and `FREEFALL_TEAM=<team id>`.
 - Mac: `tools/build-mac.sh` builds and signs; `cd mac && cargo test`, `cargo clippy --all-targets`.
 - App: `tools/build-app.sh` builds and installs a debug build; `cd ios/Reflex && swift test`.
+- Voices: `tools/voice.sh` makes them small and puts them on the phone; needed again when the app was deleted. Engine in
+  `voice/` (Rust, its own crate), tried on the Mac with its `try` program.
 - Service: `freefall install --phone <UDID>` replaces and starts it, log in `~/Library/Logs/Freefall.log`.
 - Try sentences on the phone: `tools/tour.sh "..."`. Try single steps without Claude: `tools/script.sh < lines`.
 - Apple's documentation as text: `python3 -I tools/appledoc.py alarmkit/alarmmanager`.
@@ -29,5 +32,6 @@ passed on the phone.
 - An unsigned rebuild loses the Keychain items and the local network permission of the service.
 - Never start `claude` with settings or hooks switched off.
 - Never scan accessibility attributes blindly: it crashes SpringBoard and wedges `axauditd`.
+- Tests at night: `freefall rehearse silent` mutes test builds and writes what would have been heard to a file; `aloud` ends it.
 - What the owner says, reads or writes never goes into a log. `FREEFALL_TRACE=1` is for tests only.
 - The passcode is only in the Keychain. It is typed once; after a refusal it is not tried again.

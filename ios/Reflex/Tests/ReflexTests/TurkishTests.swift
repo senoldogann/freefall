@@ -31,7 +31,8 @@ func readsOutLikeAPerson(text: String, expected: String) {
 @Test(arguments: [
     ("WhatsApp'ta Ali'ye yazdım.", "vatsap'ta Ali'ye yazdım."),
     ("Bunu App Store açar, whatsapp değil.", "Bunu ep stor açar, vatsap değil."),
-    ("Şapka", "Şapka"),
+    ("MacBook'un Wi-Fi ve Bluetooth ayarı, iPhone'da Spotify", "mekbuk'un vayfay ve blutuut ayarı, ayfon'da spotifay"),
+    ("Şapka, zoomlu macera", "Şapka, zoomlu macera"),
 ])
 func saysForeignNamesTheTurkishWay(text: String, expected: String) {
     #expect(Turkish.sounded(text) == expected)

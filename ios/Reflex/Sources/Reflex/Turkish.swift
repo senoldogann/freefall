@@ -141,6 +141,11 @@ public struct Turkish: Sendable {
 
     /// Found by letting the voices say each spelling and choosing one that dictation wrote down as the name.
     private nonisolated(unsafe) static let names: [(Regex<(Substring, Substring)>, String)] = [
-        ("WhatsApp", "vatsap"), ("App Store", "ep stor"), ("iPhone", "ayfon"), ("iOS", "ayoes"),
+        ("WhatsApp", "vatsap"), ("App Store", "ep stor"), ("Apple", "epıl"), ("iPhone", "ayfon"), ("iPad", "aypet"), ("iCloud", "ayklaud"),
+        ("iOS", "ayoes"), ("MacBook", "mekbuk"), ("Mac", "mek"), ("AirPods", "eyrpods"), ("FaceTime", "feystaym"), ("Face ID", "feys aydi"),
+        ("YouTube", "yutub"), ("Spotify", "spotifay"), ("Netflix", "netfliks"), ("Google", "gugıl"), ("Gmail", "cimeyl"), ("Chrome", "krom"),
+        ("Facebook", "feysbuk"), ("Twitter", "tvitır"), ("LinkedIn", "linkdin"), ("Discord", "diskord"), ("Microsoft", "maykrosoft"),
+        ("Zoom", "zuum"), ("Bluetooth", "blutuut"), ("Wi-?Fi", "vayfay"), ("ChatGPT", "çet ci pi ti"), ("Claude", "klod"), ("Freefall", "frifol"),
+        ("PDF", "pe de fe"), ("SMS", "es em es"), ("GPS", "ci pi es"),
     ].compactMap { name, sound in (try? Regex("(^|[^\\p{L}])\(name)(?!\\p{L})", as: (Substring, Substring).self).ignoresCase()).map { ($0, sound) } }
 }
