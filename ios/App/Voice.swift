@@ -106,6 +106,7 @@ actor Loudspeaker {
     nonisolated var unownedExecutor: UnownedSerialExecutor { queue.asUnownedSerialExecutor() }
     private nonisolated let engine = AVAudioEngine()
     private nonisolated let player = AVAudioPlayerNode()
+    private nonisolated let leveler = Loudspeaker.makeLeveler()
     private nonisolated let format: AVAudioFormat
     private nonisolated let state = Mutex(State())
     private var isOpen = false
@@ -115,6 +116,22 @@ actor Loudspeaker {
         guard let format = AVAudioFormat(standardFormatWithSampleRate: 24_000, channels: 1) else { return nil }
         self.format = format
         engine.attach(player)
+        engine.attach(leveler)
+    }
+
+    /// Short answers come out of the network up to 17 dB softer than long ones; after this it is 3 dB.
+    private static func makeLeveler() -> AVAudioUnitEffect {
+        let unit = AVAudioUnitEffect(audioComponentDescription: AudioComponentDescription(
+            componentType: kAudioUnitType_Effect, componentSubType: kAudioUnitSubType_DynamicsProcessor,
+            componentManufacturer: kAudioUnitManufacturer_Apple, componentFlags: 0, componentFlagsMask: 0))
+        let settings: [(AudioUnitParameterID, Float)] = [
+            (kDynamicsProcessorParam_Threshold, -32), (kDynamicsProcessorParam_HeadRoom, 4), (kDynamicsProcessorParam_ExpansionRatio, 1),
+            (kDynamicsProcessorParam_AttackTime, 0.004), (kDynamicsProcessorParam_ReleaseTime, 0.12), (kDynamicsProcessorParam_OverallGain, 17),
+        ]
+        unit.withAudioUnit { audioUnit in
+            for (parameter, value) in settings { AudioUnitSetParameter(audioUnit, parameter, kAudioUnitScope_Global, 0, value, 0) }
+        }
+        return unit
     }
 
     /// While the microphone is open.
@@ -125,7 +142,8 @@ actor Loudspeaker {
             for await _ in NotificationCenter.default.notifications(named: .AVAudioEngineConfigurationChange, object: engine) { await self?.reopen() }
         }
         guard !engine.isRunning else { return }
-        try engine.connectNode(player, to: engine.mainMixerNode, format: format)
+        try engine.connectNode(player, to: leveler, format: format)
+        try engine.connectNode(leveler, to: engine.mainMixerNode, format: format)
         #if DEBUG
         engine.mainMixerNode.outputVolume = Self.isSilent ? 0 : 1
         #endif

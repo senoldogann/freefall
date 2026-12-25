@@ -88,56 +88,113 @@ public struct Turkish: Sendable {
         return parts.filter { !$0.isEmpty }.joined(separator: " ")
     }
 
-    /// A text as it is to be read out: numbers, times, percentages and degrees in words. Voices that learned from books
-    /// stumble over digits.
+    /// A text as it is to be read out: numbers, times, money and signs in words. Voices that learned from books stumble over
+    /// digits.
     public static func spoken(_ text: String) -> String {
+        var text = text
+        for (short, long) in abbreviations { text = text.replacing(short, with: long) }
+        // addresses: ali@example.com, www.hsl.fi
+        text = text.replacing(/(?:https?:\/\/|www\.)/, with: "")
+        text = text.replacing(/[\w.\-]+@[\w\-]+(?:\.[\w\-]+)+|\b[a-z][\w\-]*(?:\.[a-z][\w\-]*)*\.(?:com|net|org|gov|edu|tr|fi|de|io|app)\b/) {
+            $0.0.replacing("@", with: " et ").replacing(".", with: " nokta ")
+        }
+        // a code means nothing as a number
+        text = text.replacing(/((?:[Kk]od|[Şş]ifre|PIN|[Pp]in)\p{L}*:?\s)(\d{4,8})(?!\d)/) { "\($0.1)\(digits(String($0.2)))" }
+        // a telephone number in the groups people say it in
+        text = text.replacing(/\b0(\d{3})\s?(\d{3})\s?(\d{2})\s?(\d{2})\b/.wordBoundaryKind(.simple)) { "sıfır \($0.1), \($0.2), \($0.3), \($0.4)" }
         // a date: 29.12.2026
-        var text = text.replacing(/\b(0?[1-9]|[12]\d|3[01])\.(0?[1-9]|1[0-2])\.((?:19|20)\d\d)\b/) { "\(Int($0.1) ?? 0) \(months[(Int($0.2) ?? 1) - 1]) \($0.3)" }
+        text = text.replacing(/\b(0?[1-9]|[12]\d|3[01])\.(0?[1-9]|1[0-2])\.((?:19|20)\d\d)\b/.wordBoundaryKind(.simple)) { "\(Int($0.1) ?? 0) \(months[(Int($0.2) ?? 1) - 1]) \($0.3)" }
         // the points of 1.250.000 are only there for the eye
-        text = text.replacing(/\b\d{1,3}(?:\.\d{3})+\b/) { $0.0.replacing(".", with: "") }
+        text = text.replacing(/(^|[^\d.,])(\d{1,3}(?:\.\d{3})+)(?!\d)/) { "\($0.1)\($0.2.replacing(".", with: ""))" }
         text = text.replacing(/([₺€$£])\s?(\d+(?:,\d+)?)/) { "\($0.2) \($0.1)" }
-        text = text.replacing(/(\d)\s?(₺|TL\b|€|\$|£|km\/s\b|km\b|m²|m\b|cm\b|kg\b|g\b|dk\b|sn\b|GB\b|MB\b)/) { "\($0.1) \(units[String($0.2)] ?? String($0.2))" }
+        text = text.replacing(/(\d+),(\d\d)\s?(₺|TL|€|\$|£)/) { match in
+            let (whole, part) = coins[String(match.3)] ?? ("", "")
+            return "\(match.1) \(whole) \(Int(match.2) ?? 0) \(part)"
+        }
+        text = text.replacing(/(\d)\s?(₺|TL|€|\$|£|km\/s|km|m²|cm|mm|m|kg|gr|g|dk|sn|sa|GB|MB|TB|kWh)(?![\p{L}\d])/) { "\($0.1) \(units[String($0.2)] ?? String($0.2))" }
+        text = text.replacing(/(\d)G(?![\p{L}\d])/) { "\($0.1) ge" }
         text = text.replacing(/%\s?(\d+)/) { "yüzde \($0.1)" }
         text = text.replacing(/(\d+)\s?%/) { "yüzde \($0.1)" }
-        text = text.replacing(/[-−–](\d)/) { match in
-            // "-2" is a temperature, "9-10" is not
-            match.range.lowerBound == text.startIndex || text[text.index(before: match.range.lowerBound)].isWhitespace ? "eksi \(match.1)" : "-\(match.1)"
-        }
+        // "9-10 arası" is a span, "3-1" a score, "-2" a temperature
+        text = text.replacing(/(\d)\s?[-–]\s?(\d[\d.:]*)(?=\s+aras)/) { "\($0.1) ile \($0.2)" }
+        text = text.replacing(/(\d)[-–](\d)/) { "\($0.1) \($0.2)" }
+        text = text.replacing(/(^|\s)[-−–](\d)/) { "\($0.1)eksi \($0.2)" }
         text = text.replacing(/(\d+)\s?°C?/) { "\($0.1) derece" }
         // a time: 07.00, 15:30, with the ending of its case
-        text = text.replacing(/\b([01]?\d|2[0-3])[.:]([0-5]\d)(['’]\p{L}+)?(?![.:]?\d)/) { match in
-            guard let hour = Int(match.1), let minute = Int(match.2) else { return String(match.0) }
-            let clock = minute == 0 ? words(hour) : minute == 30 && hour > 0 ? "\(words(hour)) buçuk" : "\(words(hour)) \(words(minute))"
-            let ending = match.3.map { String($0.dropFirst()) } ?? ""
-            // "otuzda" becomes "buçukta"
-            return clock + (minute == 30 && hour > 0 && !ending.isEmpty ? ["da": "ta", "a": "a", "dan": "tan", "u": "u"][ending] ?? ending : ending)
+        text = text.replacing(/(^|[^\d.,])([01]?\d|2[0-3])[.:]([0-5]\d)(['’]\p{L}+)?(?![.:]?\d)/) { match in
+            guard let hour = Int(match.2), let minute = Int(match.3) else { return String(match.0) }
+            return match.1 + clock(hour, minute, ending: match.4.map { String($0.dropFirst()) } ?? "")
         }
-        text = text.replacing(/(\d+),(\d+)/) { "\(Int($0.1).map(words) ?? String($0.1)) virgül \(Int($0.2).map(words) ?? String($0.2))" }
+        text = text.replacing(/(\d+),(\d+)/) { "\(number($0.1)) virgül \($0.2.hasPrefix("0") ? digits(String($0.2)) : number($0.2))" }
         // a version: 27.2
-        text = text.replacing(/(\d+)\.(\d+)(?!\d)/) { "\(Int($0.1).map(words) ?? String($0.1)) nokta \(Int($0.2).map(words) ?? String($0.2))" }
-        text = text.replacing(/(\d+)(['’])(\p{L}+)/) { "\(Int($0.1).map(words) ?? String($0.1))\($0.3)" }
-        // telephone numbers in the groups people say them in
-        text = text.replacing(/\b(0\d{3})(\d{3})(\d{2})(\d{2})\b/) { "\($0.1), \($0.2), \($0.3), \($0.4)" }
-        text = text.replacing(/\b0([1-9]\d{2})\b/) { "sıfır \($0.1)" }
-        // digits one by one where a number would mean nothing
-        text = text.replacing(/\d+/) { match in
-            guard match.0.count <= 9, !match.0.hasPrefix("0") || match.0.count == 1, let number = Int(match.0) else {
-                return match.0.compactMap { $0.wholeNumberValue.map(words) }.joined(separator: " ")
-            }
-            return words(number)
-        }
-        return text
+        text = text.replacing(/(\d+)\.(\d+)(?!\d)/) { "\(number($0.1)) nokta \(number($0.2))" }
+        // "3. sırada", but not "Saat 3. Sonra"
+        text = text.replacing(/\b(\d+)\.(?=\s\p{Ll})/.wordBoundaryKind(.simple)) { ordinal(Int($0.1) ?? 0) }
+        text = text.replacing(/(\d+)['’](\p{L}+)/) { "\(number($0.1))\($0.2)" }
+        return text.replacing(/\d+/) { number($0.0) }
     }
 
+    /// The same for the iPhone's own voice, which reads numbers by itself and only stumbles over these.
+    public static func readable(_ text: String) -> String {
+        text.replacing(/(^|[^\d.,])([01]?\d|2[0-3])\.([0-5]\d)(?=['’\s,!?]|\.?$|\.\s)/) { "\($0.1)\($0.2):\($0.3)" }
+            .replacing(/((?:[Kk]od|[Şş]ifre|PIN|[Pp]in)\p{L}*:?\s)(\d{4,8})(?!\d)/) { "\($0.1)\(digits(String($0.2)))" }
+    }
+
+    private static let abbreviations = [
+        "Dr. ": "doktor ", "Prof. ": "profesör ", "Doç. ": "doçent ", "Av. ": "avukat ", "Sn. ": "sayın ", "vb.": "ve benzeri", "vs.": "vesaire",
+        "örn.": "örneğin", "bkz.": "bakınız", "Cad.": "Caddesi", "Sok.": "Sokağı", "Mah.": "Mahallesi", "No:": "numara ", "Tel:": "telefon ",
+    ]
+    private static let coins = ["₺": ("lira", "kuruş"), "TL": ("lira", "kuruş"), "€": ("avro", "sent"), "$": ("dolar", "sent"), "£": ("sterlin", "peni")]
     private static let units = [
         "₺": "lira", "TL": "lira", "€": "avro", "$": "dolar", "£": "sterlin", "km/s": "kilometre saatte", "km": "kilometre", "m²": "metrekare", "m": "metre",
-        "cm": "santimetre", "kg": "kilo", "g": "gram", "dk": "dakika", "sn": "saniye", "GB": "gigabayt", "MB": "megabayt",
+        "cm": "santimetre", "mm": "milimetre", "kg": "kilo", "gr": "gram", "g": "gram", "sa": "saat", "dk": "dakika", "sn": "saniye", "GB": "gigabayt",
+        "MB": "megabayt", "TB": "terabayt", "kWh": "kilovat saat",
     ]
+
+    /// "yedi buçukta", "on dört otuzda", "on üç sıfır beş"
+    private static func clock(_ hour: Int, _ minute: Int, ending: String) -> String {
+        if minute == 0 { return words(hour) + ending }
+        if minute == 30, (1...12).contains(hour) {
+            // "otuzda" becomes "buçukta"
+            return words(hour) + " buçuk" + (["da": "ta", "dan": "tan"][ending] ?? ending)
+        }
+        return words(hour) + (minute < 10 ? " sıfır " : " ") + words(minute) + ending
+    }
+
+    /// A number in words, or its digits one by one where it is too long or begins with a nought.
+    private static func number(_ text: Substring) -> String {
+        guard text.count <= 9, !text.hasPrefix("0") || text.count == 1, let number = Int(text) else { return digits(String(text)) }
+        return words(number)
+    }
+
+    private static func digits(_ text: String) -> String {
+        let words = text.compactMap { $0.wholeNumberValue.map(words) }
+        // six of them are easier to follow in two halves
+        guard words.count == 6 else { return words.joined(separator: " ") }
+        return words[..<3].joined(separator: " ") + ", " + words[3...].joined(separator: " ")
+    }
+
+    /// 23 is "yirmi üçüncü".
+    static func ordinal(_ number: Int) -> String {
+        var parts = words(number).split(separator: " ").map(String.init)
+        let last = parts.removeLast()
+        let endings = ["bir": "birinci", "iki": "ikinci", "üç": "üçüncü", "dört": "dördüncü", "beş": "beşinci", "altı": "altıncı", "yedi": "yedinci", "sekiz": "sekizinci",
+                       "dokuz": "dokuzuncu", "on": "onuncu", "yirmi": "yirminci", "otuz": "otuzuncu", "kırk": "kırkıncı", "elli": "ellinci", "altmış": "altmışıncı",
+                       "yetmiş": "yetmişinci", "seksen": "sekseninci", "doksan": "doksanıncı", "yüz": "yüzüncü", "bin": "bininci", "sıfır": "sıfırıncı"]
+        return (parts + [endings[last] ?? last + "ıncı"]).joined(separator: " ")
+    }
 
     /// Foreign names spelled the way a Turk says them, for a voice that has only ever read Turkish.
     public static func sounded(_ text: String) -> String {
-        names.reduce(text) { text, name in text.replacing(name.0) { "\($0.1)\(name.1)" } }
+        let text = names.reduce(text) { text, name in text.replacing(name.0) { "\($0.1)\(name.1)" } }
+        // TBMM and THY cannot be read as words
+        return text.replacing(/(^|[^\p{L}])([BCÇDFGHJKLMNPRSŞTVYZ]{2,6})(?!\p{L})/) { "\($0.1)\($0.2.map { letters[$0] ?? String($0) }.joined(separator: " "))" }
     }
+
+    private static let letters: [Character: String] = [
+        "B": "be", "C": "ce", "Ç": "çe", "D": "de", "F": "fe", "G": "ge", "H": "he", "J": "je", "K": "ka", "L": "le", "M": "me", "N": "ne", "P": "pe",
+        "R": "re", "S": "se", "Ş": "şe", "T": "te", "V": "ve", "Y": "ye", "Z": "ze",
+    ]
 
     /// Found by letting the voices say each spelling and choosing one that dictation wrote down as the name.
     private nonisolated(unsafe) static let names: [(Regex<(Substring, Substring)>, String)] = [
@@ -146,6 +203,6 @@ public struct Turkish: Sendable {
         ("YouTube", "yutub"), ("Spotify", "spotifay"), ("Netflix", "netfliks"), ("Google", "gugıl"), ("Gmail", "cimeyl"), ("Chrome", "krom"),
         ("Facebook", "feysbuk"), ("Twitter", "tvitır"), ("LinkedIn", "linkdin"), ("Discord", "diskord"), ("Microsoft", "maykrosoft"),
         ("Zoom", "zuum"), ("Bluetooth", "blutuut"), ("Wi-?Fi", "vayfay"), ("ChatGPT", "çet ci pi ti"), ("Claude", "klod"), ("Freefall", "frifol"),
-        ("PDF", "pe de fe"), ("SMS", "es em es"), ("GPS", "ci pi es"),
+        ("euro", "avro"), ("PDF", "pe de fe"), ("SMS", "es em es"), ("GPS", "ci pi es"),
     ].compactMap { name, sound in (try? Regex("(^|[^\\p{L}])\(name)(?!\\p{L})", as: (Substring, Substring).self).ignoresCase()).map { ($0, sound) } }
 }
