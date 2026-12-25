@@ -41,14 +41,17 @@ struct InkLayers {
 }
 
 struct InkPrint: View {
-    let layers: InkLayers
+    /// Made here and not handed over: SwiftUI compares what a view is given with what it had before, and to go through half a million
+    /// numbers one by one takes longer than to draw them.
+    let layers: () -> InkLayers
     @Environment(\.colors) private var colors
 
     var body: some View {
+        let layers = layers()
         ZStack {
             // washed ink has the colour that the look has for text of this kind
-            InkSheet(plane: layers.wash, shade: shade(\.signalText))
-            InkSheet(plane: layers.pigment, shade: shade(\.ink))
+            InkSheet(picture: layers.wash.picture(in: shade(\.signalText)))
+            InkSheet(picture: layers.pigment.picture(in: shade(\.ink)))
         }
     }
 
@@ -57,10 +60,15 @@ struct InkPrint: View {
 
 /// A plane in one colour, as large as its place.
 struct InkSheet: View {
-    let plane: InkPlane
-    let shade: Shade
+    let picture: CGImage?
 
     var body: some View {
-        if let picture = plane.picture(in: shade) { Image(decorative: picture, scale: 1).resizable().interpolation(.high).aspectRatio(1, contentMode: .fit) }
+        if let picture {
+            Image(decorative: picture, scale: 1).resizable().interpolation(.high)
+                // the numbers behind it move, never the picture. SwiftUI would fade every picture into the next for as long as a number
+                // is on its way, and with thirty of them a second they lie on top of each other
+                .contentTransition(.identity)
+                .aspectRatio(1, contentMode: .fit)
+        }
     }
 }

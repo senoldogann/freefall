@@ -38,12 +38,12 @@ struct InkSketch: View {
 struct InkSoakPicture: View {
     let soak: InkSoak
 
-    var body: some View { InkPrint(layers: soak.print(on: InkStudio.paper)) }
+    var body: some View { InkPrint { soak.print(on: InkStudio.paper) } }
 }
 
 /// The ring at one moment.
 struct InkRoundPicture: View {
     let round: InkRound
 
-    var body: some View { InkPrint(layers: round.print(with: InkStudio.ring)) }
+    var body: some View { InkPrint { round.print(with: InkStudio.ring) } }
 }
