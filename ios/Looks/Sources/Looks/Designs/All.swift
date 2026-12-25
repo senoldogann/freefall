@@ -4,5 +4,6 @@ public extension Look {
         .altimeter,
         .hud,
         .dots,
+        .poster,
     ]
 }

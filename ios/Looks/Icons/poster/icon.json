@@ -1,0 +1,7 @@
+{
+  "background": "FFD500",
+  "dark": "000000",
+  "layers": [
+    {"file": "block.svg", "color": "050505", "dark": "FFD500", "tinted": 1.0}
+  ]
+}
