@@ -16,6 +16,7 @@ use idevice::{IdeviceError, ReadWrite, RemoteXpcClient, RsdService};
 use plist::Value;
 use tokio::sync::mpsc;
 use tokio::task::{AbortHandle, JoinHandle};
+use tracing::info;
 
 use crate::ax::session::{SERVICE, Session};
 use crate::ax::{self, Act, AxError, Element, ObjectRef};
@@ -271,6 +272,7 @@ impl Phone {
     /// After something else read the screen, which ends our reading.
     pub async fn reopen_eyes(&mut self) -> Result<(), PhoneError> {
         self.eyes = open_eyes(&mut self.tunnel, &mut self.services).await?;
+        info!("the screen reader is a new one");
         Ok(())
     }
 
