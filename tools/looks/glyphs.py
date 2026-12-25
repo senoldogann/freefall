@@ -113,6 +113,7 @@ GLYPHS: Dict[str, Tuple[Recipe, Recipe]] = {
     "globe": (solid("globe"), line("globe", 0.95)),
     "eye": (solid("eye"), line("eye", 1)),
     "pencil": (solid("pencil-simple"), line("pencil", 1)),
+    "keyboard": (solid("keyboard"), line("keyboard", 1)),
     "trash": (solid("trash"), line("trash", 1)),
     "battery": (solid("battery-high"), line("battery-medium", 1)),
 }

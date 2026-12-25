@@ -22,14 +22,17 @@ struct AppearanceView: View {
         Binding {
             Taste(look: look, family: family, size: size)
         } set: { new in
+            let changed = look != new.look
             look = new.look
             family = new.family
             size = new.size
+            if changed { use(Look.named(new.look)) }
         }
     }
 
-    /// iOS answers with an alert of its own, so this is never done along with the look.
+    /// Changes the home screen icon with the look. iOS may ask once; a refusal leaves the look as it is.
     private func use(_ new: Look) {
+        guard UIApplication.shared.supportsAlternateIcons else { return }
         guard UIApplication.shared.alternateIconName != new.iconName else { return }
         Task {
             do {

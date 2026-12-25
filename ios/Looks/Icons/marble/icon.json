@@ -1,0 +1,7 @@
+{
+  "background": ["F7F6F3","E4E1DB"],
+  "dark": ["2A2C30","141518"],
+  "layers": [
+    {"file": "mark.svg", "color": "5C6168", "tinted": 0.86}
+  ]
+}

@@ -84,8 +84,9 @@ private func photograph(_ look: Look, with camera: Camera) throws -> Album {
         album.add(try camera.photograph(motion, size: motion.size, scale: 1, isDark: scheme == .dark), folder.appending(path: "motion-\(scheme).png"))
         let page = AppearancePage(taste: .constant(taste), icon: IconChoice(current: look.id) { _ in }).wearing(taste).environment(\.locale, Locale(identifier: "tr_TR"))
         // as long as it is with two looks in a row
-        let height = 880 + 590 * CGFloat((Look.all.count + 1) / 2)
-        album.add(try camera.photograph(page, size: CGSize(width: 440, height: height), scale: 1.5, isDark: scheme == .dark), folder.appending(path: "page-\(scheme).png"))
+        let height = 1480 + 640 * CGFloat((Look.classics.count + 1) / 2 + (Look.materials.count + 1) / 2 + (Look.icons.count + 1) / 2)
+        // 31 looks make a long page; scale 1 keeps the picture under the Metal texture limit of 16384
+        album.add(try camera.photograph(page, size: CGSize(width: 440, height: min(height, 12000)), scale: 1, isDark: scheme == .dark), folder.appending(path: "page-\(scheme).png"))
     }
     let island = IslandSheet(outfit: Outfit(look: look.id, family: nil, isDark: true))
     album.add(try camera.photograph(island, size: IslandSheet.size, scale: 1.5, isDark: true), folder.appending(path: "island.png"))
