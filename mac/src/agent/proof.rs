@@ -146,6 +146,9 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
             }
             self.rest().await?;
         }
+        if self.has_search() {
+            return self.finds(name, proof).await;
+        }
         let start = Instant::now();
         let mut pages = 0;
         while pages < MOST_PAGES && start.elapsed() < LONGEST_SEARCH && self.scroll(Direction::Down, pages == 0).await? {
@@ -162,16 +165,14 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
     /// Whether something that was deleted is gone. The app's own search tells it in a second, however long the list is, and
     /// wherever the thing was deleted from.
     async fn misses(&mut self, proof: &Proof) -> Result<bool, Stop> {
-        // where words go out to the internet nobody types them only to be sure
-        let has_search = |screen: &Screen| links::search(&screen.bundle_id, "").is_none() && screen.items.iter().any(|item| item.role == Role::Search);
         // hours after a break the app may have opened another list under the same heading
         let is_place = proof.is_pressed && proof.is_place(&self.now);
-        if is_place && !(proof.is_searched_for && has_search(&self.now)) {
+        if is_place && !(proof.is_searched_for && self.has_search()) {
             return self.is_nowhere(&proof.gone).await;
         }
         for _ in 0..if proof.is_searched_for { MOST_BACK } else { 0 } {
             self.make_way()?;
-            if has_search(&self.now) {
+            if self.has_search() {
                 return self.is_searched_in_vain(&proof.gone).await;
             }
             if !self.back().await? {
@@ -182,11 +183,40 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
         Ok(false)
     }
 
+    /// Where words go out to the internet nobody types them only to be sure.
+    fn has_search(&self) -> bool {
+        links::search(&self.now.bundle_id, "").is_none() && self.now.items.iter().any(|item| item.role == Role::Search)
+    }
+
+    /// Whether the app's own search leads to the thing: a long list need not be read to its end.
+    async fn finds(&mut self, name: &str, proof: &Proof) -> Result<bool, Stop> {
+        if !self.asks_for(name).await? {
+            return Ok(false);
+        }
+        let start = Instant::now();
+        while start.elapsed() < ARRIVAL && proof::search(&self.now, name) != Search::Nothing {
+            self.make_way()?;
+            self.now = self.glance().await?;
+            if proof::shows(&self.now, name) {
+                return Ok(proof.is_seen(&self.now, false) || self.opens_to(name, proof).await?);
+            }
+        }
+        Ok(false)
+    }
+
+    /// Writes into the search field of the page. False if there is none any more.
+    async fn asks_for(&mut self, text: &str) -> Result<bool, Stop> {
+        let Some(field) = self.now.items.iter().find(|item| item.role == Role::Search).cloned() else { return Ok(false) };
+        self.put(&field, text).await?;
+        self.phone.press_return().await?;
+        Ok(true)
+    }
+
     async fn is_searched_in_vain(&mut self, texts: &[String]) -> Result<bool, Stop> {
         for text in texts {
-            let Some(field) = self.now.items.iter().find(|item| item.role == Role::Search).cloned() else { return Ok(false) };
-            self.put(&field, text).await?;
-            self.phone.press_return().await?;
+            if !self.asks_for(text).await? {
+                return Ok(false);
+            }
             // some say that there is nothing before they have looked everywhere, so it has to stay like that
             let (start, mut since) = (Instant::now(), None);
             while since.is_none_or(|since: Instant| since.elapsed() < QUIET) {
