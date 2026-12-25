@@ -17,6 +17,9 @@ use crate::core::account::{Allowance, SignIn};
 use crate::core::provider::Secret;
 
 const LONGEST_COMPLAINT: usize = 2000;
+/// Claude Code tries ten times before it says that something is wrong, waiting twice as long each time and saying nothing. Whoever
+/// waits for an answer with the phone in his hand hears the reason after some five seconds instead.
+const MOST_TRIES: &str = "3";
 
 #[derive(Deserialize)]
 struct Event {
@@ -28,6 +31,8 @@ struct Event {
     result: String,
     #[serde(default)]
     is_error: bool,
+    /// What Anthropic answered instead of an answer.
+    api_error_status: Option<u16>,
     /// Where the bill goes: "none" is the owner's plan.
     #[serde(rename = "apiKeySource")]
     key: Option<String>,
@@ -82,6 +87,7 @@ impl ClaudeCode {
             .env("CLAUDE_CODE_DISABLE_CLAUDE_MDS", "1")
             .env("CLAUDE_CODE_DISABLE_AUTO_MEMORY", "1")
             .env("ENABLE_CLAUDEAI_MCP_SERVERS", "false")
+            .env("CLAUDE_CODE_MAX_RETRIES", MOST_TRIES)
             // Without this, "@/some/path" on a screen would pull that file off this Mac.
             .env("CLAUDE_CODE_DISABLE_ATTACHMENTS", "1")
             .envs(key.map(|key| ("ANTHROPIC_API_KEY", key.reveal())));
@@ -163,7 +169,10 @@ impl ClaudeCode {
             match event.kind.as_str() {
                 "stream_event" if event.event.delta.kind == "text_delta" => self.pending += &event.event.delta.text,
                 "result" if std::mem::take(&mut self.is_interrupted) => self.is_answering = false,
-                "result" if event.is_error => return Err(BrainError::Refused(event.result.chars().take(400).collect())),
+                "result" if event.is_error => {
+                    let body = event.result.chars().take(400).collect();
+                    return Err(event.api_error_status.map_or_else(|| BrainError::Refused(String::clone(&body)), |status| BrainError::Status { status, body: String::clone(&body) }));
+                }
                 "result" => {
                     self.is_answering = false;
                     self.result = event.result;
@@ -211,5 +220,21 @@ mod tests {
         let mut gone = ClaudeCode::run(Command::new("true"), false).expect("started");
         gone.process.wait().await.expect("ended");
         assert!(waiting.is_running() && !gone.is_running());
+    }
+
+    #[tokio::test]
+    async fn the_reason_comes_with_its_number() {
+        let answer = async |result: &str| {
+            let mut command = Command::new("sh");
+            command.args(["-c", "read -r question; printf '%s\\n' \"$1\"", "sh", result]);
+            let mut claude = ClaudeCode::run(command, true).expect("started");
+            claude.ask("ok?", None).await.expect("asked");
+            claude.whole().await
+        };
+        let refused = answer(r#"{"type":"result","is_error":true,"api_error_status":402,"result":"Credit balance is too low"}"#).await;
+        assert!(matches!(refused, Err(BrainError::Status { status: 402, body }) if body == "Credit balance is too low"));
+        let broken = answer(r#"{"type":"result","is_error":true,"api_error_status":null,"result":"No connection"}"#).await;
+        assert!(matches!(broken, Err(BrainError::Refused(why)) if why == "No connection"));
+        assert!(matches!(answer(r#"{"type":"result","is_error":false,"result":"ok"}"#).await.as_deref(), Ok("ok")));
     }
 }
