@@ -298,7 +298,7 @@ async fn s5_one_session_is_enough_to_go_on() {
 // PATH=$PWD/tests/fake-claude/mute:$PATH cargo test --test review -- --ignored
 
 async fn first_line() -> String {
-    let mut brain = Brain::start(&Thinker::plan("claude-sonnet-5-6"), "").expect("started");
+    let mut brain = Brain::start(&Thinker::plan("claude-sonnet-5-6"), "");
     tokio::time::sleep(Duration::from_millis(300)).await;
     let answer = async {
         brain.ask("hi", None).await?;

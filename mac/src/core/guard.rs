@@ -239,6 +239,22 @@ pub fn risk_of_control(label: &str, screen: &Screen) -> Option<Risk> {
     ALL.into_iter().filter(|risk| !is_offer(risk)).find(|risk| risk.is_in(&page)).or(signs_in.then_some(Risk::SignIn))
 }
 
+/// Words on a control without which something that was written or set on a page does not count yet.
+const FINISHERS: [&str; 11] = ["ekle", "kaydet", "baslat", "olustur", "ileri", "sonraki", "add", "save", "start", "create", "next"];
+
+/// Whether something on the page may be waiting for this to be pressed: whatever sends, saves, confirms, adds or starts it.
+pub fn may_finish(item: &Item, screen: &Screen) -> bool {
+    let name = words(&item.label);
+    let is_button = match item.role {
+        Role::Title | Role::Image => false,
+        // on a web page a word may be the button, a sentence is none
+        Role::Text => name.split_whitespace().count() <= 3,
+        _ => true,
+    };
+    let is_said = || CONFIRMATIONS.iter().chain(&FINISHERS).any(|word| name.contains(&format!(" {word} ")));
+    item.is_enabled && is_button && risk_of_item(item, screen).map_or_else(is_said, |risk| risk != Risk::Setting)
+}
+
 /// Whether pressing this shows a password that was dots before.
 pub fn shows_a_secret(label: &str) -> bool {
     let name = words(label);
@@ -567,5 +583,21 @@ mod tests {
             assert!(!may_open(link, app, &schemes, owner), "{link}");
         }
         assert_eq!(risk_of_link("tel:123"), Some(Risk::Call));
+    }
+
+    #[test]
+    fn a_page_that_waits_for_a_button_is_told_apart() {
+        let may_finish = |role: i64, bits: u64, label: &str| {
+            let screen = page(&[(role, bits, label, "")]);
+            may_finish(&screen.items[0], &screen)
+        };
+        for label in ["Gönder", "Kaydet", "Değişiklikleri Kaydet", "Ekle", "Başlat", "Bitti", "Tamam", "Uygula", "İleri", "Send", "Save", "Add", "Start", "Paylaş", "Sil"] {
+            assert!(may_finish(9, 1, label), "{label}");
+        }
+        for label in ["Ayarlar", "Metin Puntosu", "Vazgeç", "Otomatik Kilit"] {
+            assert!(!may_finish(9, 1, label), "{label}");
+        }
+        // what cannot be pressed, a word on a web page and a sentence
+        assert!(!may_finish(9, 1 | crate::ax::traits::DISABLED, "Kaydet") && may_finish(48, 0, "Kaydet") && !may_finish(48, 0, "Paylaşılan her şey burada kaydedilir"));
     }
 }
