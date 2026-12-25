@@ -21,8 +21,9 @@ const HEADING: &str = "Hafıza";
 /// What was said, what came of it, and what was written or agreed to on the way.
 pub fn turn(said: &str, result: &ToApp, way: &[String], approved: Vec<String>) -> Turn {
     let result = match result {
-        ToApp::Done { text } | ToApp::Answer { text } | ToApp::Failed { text } => text.clone(),
-        _ => String::new(),
+        ToApp::Done { text } | ToApp::Failed { text } => text.clone(),
+        // an answer was read off the screen, and what stands there is not for the memory
+        _ => "Answered.".to_owned(),
     };
     let written = way.iter().filter_map(|line| if let Ok(Action::Type(_, text)) = action::parse(line) { Some(text) } else { None }).collect();
     Turn { said: said.to_owned(), result, written, approved }
@@ -148,5 +149,6 @@ mod tests {
         assert_eq!((turn.result.as_str(), turn.written[0].as_str(), turn.approved[0].as_str()), ("Yazdım.", "Bundan sonra Teams'ten yaz", "Ali Usta"));
         // a question about an app alone names nobody
         assert_eq!(person("WhatsApp"), None);
+        assert_eq!(super::turn("Son mesajı oku", &ToApp::Answer { text: "Bundan sonra bankan Örnek Banka.".into() }, &[], Vec::new()).result, "Answered.");
     }
 }

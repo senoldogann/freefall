@@ -21,7 +21,7 @@ new: lasting facts and wishes the owner stated himself: which app, person or pla
 - name: if it says whom, which app, group or place he means by a word: said is the word without endings as he uses it, means is the exact name it stands for. Else null.
 - until: the last day it holds if the owner said it is for a while, else null. Turn "this week" into a date.
 over: numbers of remembered things that the owner's words show to be no longer true and that no new one replaces, or that he asks to forget.
-"He agreed to" names whom or what the owner let a step be done for. If he called that person by another word, such as "annem", and it is not remembered yet, that word means this name.
+"He agreed to" names whom or what the owner let a step be done for. If he called that person by a word that can only be one, such as "annem" or "patronum", and it is not remembered yet, that word means this name. Of "müşteri" or "komşu" there are many: then remember nothing.
 Do not remember: what he dictates for somebody else, such as the text of a message; what he only imagines or asks about; a request for this one time, or how he is at the moment; passwords, codes, numbers of cards, accounts or identity papers; health, religion, politics, sex life; private matters of other people."#;
 
 const FORM: &str = r#"{"type":"object","additionalProperties":false,"required":["new","over"],"properties":{"new":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["quote","text","slot","name","until"],"properties":{"quote":{"type":"string"},"text":{"type":"string"},"slot":{"type":["string","null"]},"name":{"type":["object","null"],"additionalProperties":false,"required":["said","means"],"properties":{"said":{"type":"string"},"means":{"type":"string"}}},"until":{"type":["string","null"]}}}},"over":{"type":"array","items":{"type":"integer"}}}}"#;
@@ -151,7 +151,11 @@ fn checked(found: &Found, talk: &[Turn], known: &[&Fact], today: Date) -> Result
     if talk.iter().flat_map(|turn| &turn.written).any(|written| is_part_of(quote, written)) {
         return Err(Refusal::Dictated);
     }
-    let name = found.name.clone().filter(|name| fold(&name.said) != fold(&name.means) && !fold(&name.said).trim().is_empty());
+    let name = found.name.clone();
+    // "annem" for "Annem ❤️" says nothing, and "ona" is somebody else every time
+    if name.as_ref().is_some_and(|name| fold(&name.said) == fold(&name.means) || is_pronoun(&name.said)) {
+        return Err(Refusal::Empty);
+    }
     let slot = trimmed(&found.slot);
     let is_app = slot.as_deref().is_some_and(|slot| fold(slot).contains(" app "));
     let parts = [Some(text), Some(quote), name.as_ref().map(|name| name.said.as_str()), name.as_ref().map(|name| name.means.as_str())];
@@ -173,6 +177,12 @@ fn checked(found: &Found, talk: &[Turn], known: &[&Fact], today: Date) -> Result
     }
     let is_on_purpose = talk.iter().any(|turn| is_telling(&turn.said) && fold(&plain(&turn.said)).contains(&fold(quote)));
     Ok(New { text: text.to_owned(), slot, name, quote: quote.to_owned(), source: if is_confirmed { Source::Confirmed } else { Source::Said }, until, is_on_purpose })
+}
+
+fn is_pronoun(said: &str) -> bool {
+    const PRONOUNS: [&str; 22] =
+        ["", "o", "ona", "onu", "onlar", "onlara", "bu", "buna", "bunu", "su", "suna", "sunu", "ben", "bana", "sen", "sana", "biz", "bize", "herkes", "herkese", "biri", "birine"];
+    PRONOUNS.contains(&fold(said).trim())
 }
 
 /// Whether a quote lies inside a text for somebody else, which the agent may have put a little differently.
@@ -244,6 +254,10 @@ mod tests {
         assert_eq!(check(&mother("anneme geliyorum yaz"), std::slice::from_ref(&asked)), Err(Refusal::Stranger));
         let agreed = Turn { approved: vec!["Fatma Hanım".into()], ..asked };
         assert_eq!(check(&mother("anneme geliyorum yaz"), &[agreed]).map(|new| (new.source, new.is_on_purpose)), Ok((Source::Confirmed, false)));
+        // who is meant by "ona" changes every time, and that somebody is called as he is called is no news
+        let him = Turn { approved: vec!["Ali Usta".into(), "Annem ❤️".into()], ..turn("ona geliyorum yaz, anneme de") };
+        assert_eq!(check(&found("ona geliyorum yaz", "O dediğin kişi Ali Usta.", Some(("ona", "Ali Usta"))), std::slice::from_ref(&him)), Err(Refusal::Empty));
+        assert_eq!(check(&found("anneme de", "Annem dediğin kişi Annem.", Some(("annem", "Annem ❤️"))), &[him]), Err(Refusal::Empty));
         // speech recognition leaves out apostrophes
         assert!(check(&found("karga dersem Foodorayı aç", "Karga deyince Foodora'yı kastediyorsun.", Some(("karga", "Foodora"))), &[turn("ben karga dersem Foodorayı aç")]).is_ok());
     }

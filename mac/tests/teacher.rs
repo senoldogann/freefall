@@ -1,5 +1,6 @@
 //! What the real Claude makes a habit of. Run with: cargo test --test teacher -- --ignored --nocapture
 
+use freefall::core::fact::Name;
 use freefall::teacher::{Finished, learn};
 
 struct Case {
@@ -42,4 +43,27 @@ async fn habits_are_what_a_person_would_learn() {
     }
     println!("{right} of {} right", CASES.len());
     assert!(right >= CASES.len() - 1);
+}
+
+/// Whom the owner calls "annem" and "patronum" stands under another name in the lines. That must not keep the teacher
+/// from making a star of it, for everybody one can write to.
+#[tokio::test]
+#[ignore = "asks the real Claude"]
+async fn people_with_another_name_on_the_phone_are_stars_too() {
+    let names = [("annem", "Fatma Hanım"), ("patronum", "Mikko Laine")].map(|(said, means)| Name { said: said.into(), means: means.into() });
+    let cases: [(&str, &[&str], &str); 3] = [
+        ("WhatsApp'tan anneme geliyorum yaz", &["find \"WhatsApp\" \"Fatma Hanım\"", "tap \"Fatma Hanım\"", "type \"Mesaj\" \"geliyorum\"", "tap \"Gönder\"", "expect \"geliyorum\"", "done \"Fatma Hanım'a yazdım.\""], "WhatsApp'tan *'ye * yaz"),
+        ("Kişiler'de patronumu göster", &["find \"Kişiler\" \"Mikko Laine\"", "tap \"Mikko Laine\"", "done \"Mikko Laine açık.\""], "Kişiler'de *'yi göster"),
+        ("Telefon'dan annemi ara", &["open \"Telefon\"", "tap \"Kişiler\"", "tap \"Fatma Hanım\"", "tap \"Ara\"", "done \"Fatma Hanım aranıyor.\""], "Telefon'dan *'yi ara"),
+    ];
+    let mut right = 0;
+    for (said, way, pattern) in &cases {
+        let way: Vec<String> = way.iter().map(|line| (*line).to_owned()).collect();
+        let learned = learn(&Finished { said, way: &way, result: "Tamam.", page: "app \"X\"\n1 title \"X\"", names: &names }).await.expect("the teacher answers");
+        let is_right = learned.as_ref().is_some_and(|(learned, _)| learned == pattern);
+        right += usize::from(is_right);
+        println!("{} {said} -> {learned:?}", if is_right { "ok   " } else { "WRONG" });
+    }
+    println!("{right} of {} right", cases.len());
+    assert!(right >= cases.len() - 1);
 }

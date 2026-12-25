@@ -15,6 +15,7 @@ use crate::companion::{self, Companion, FromApp, Missing, PlanLine, ToApp};
 use crate::consent::{self, Consent};
 use crate::control;
 use crate::core::catalog::Catalog;
+use crate::core::fact;
 use crate::core::guard::Limits;
 use crate::core::habit;
 use crate::core::prompt;
@@ -327,6 +328,7 @@ impl Service {
                     }
                     self.last = Some(Begun { id, result });
                     self.show_plans(app.as_ref());
+                    self.show_memory(app.as_ref(), None);
                 }
                 None => {
                     if !phone.is_there() {
@@ -358,11 +360,12 @@ impl Service {
         if self.keeper.command(words, now().date()).is_some() {
             return Some(Known { pattern: None, lines: Vec::new() });
         }
-        if let Some((pattern, lines)) = habit::recall(self.habits.all(), words, &self.keeper.names(now().date())) {
+        let names = self.keeper.names(now().date());
+        if let Some((pattern, lines)) = habit::recall(self.habits.all(), words, &names) {
             return Some(Known { pattern: Some(pattern), lines });
         }
         let name = habit::app_to_open(words)?;
-        let app = catalog.to_open(&name)?;
+        let app = catalog.to_open(fact::meant(&names, &name).unwrap_or(&name))?;
         Some(Known { pattern: None, lines: vec![format!("open \"{}\"", app.name), format!("done \"{name} açık.\"")] })
     }
 

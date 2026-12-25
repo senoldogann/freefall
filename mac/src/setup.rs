@@ -17,6 +17,8 @@ pub enum SetupError {
     Description(#[from] plist::Error),
     #[error("launchctl {0} failed")]
     Launch(&'static str),
+    #[error("cannot keep {path} out of backups: tmutil said {said:?}")]
+    Backup { path: PathBuf, said: String },
     #[error(transparent)]
     Way(#[from] WayError),
 }
@@ -34,6 +36,7 @@ pub async fn install(udid: &str, model: &str) -> Result<(), SetupError> {
     // it cannot be replaced while it runs; not running yet is fine
     let _ = launchctl("bootout", &agent);
     write(&folder, |folder| std::fs::create_dir_all(folder))?;
+    keep_out_of_backups(&folder)?;
     let here = std::env::current_exe().map_err(|source| SetupError::File { path: program.clone(), source })?;
     if here != program {
         write(&program, |program| std::fs::copy(&here, program).map(drop))?;
@@ -53,6 +56,12 @@ pub fn uninstall() -> Result<(), SetupError> {
 
 fn write(path: &Path, work: impl Fn(&Path) -> std::io::Result<()>) -> Result<(), SetupError> {
     work(path).map_err(|source| SetupError::File { path: path.to_owned(), source })
+}
+
+/// What the owner has forgotten must not live on in a backup.
+fn keep_out_of_backups(folder: &Path) -> Result<(), SetupError> {
+    let output = Command::new("tmutil").arg("addexclusion").arg(folder).output().map_err(|source| SetupError::File { path: folder.to_owned(), source })?;
+    if output.status.success() { Ok(()) } else { Err(SetupError::Backup { path: folder.to_owned(), said: String::from_utf8_lossy(&output.stderr).trim().to_owned() }) }
 }
 
 fn launchctl(verb: &str, agent: &Path) -> bool {
