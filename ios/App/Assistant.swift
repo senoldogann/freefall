@@ -467,7 +467,7 @@ extension Assistant {
                 let clock = ContinuousClock()
                 let start = clock.now
                 try await listen()
-                link.send(.note("open after \((clock.now - start) / .milliseconds(1)) ms, \(Double(speech.count) / 24_000) s of speech"))
+                link.send(.note("open after \((clock.now - start) / .milliseconds(1)) ms, \(Double(speech.count) / Speaker.rate) s of speech"))
             } catch {
                 link.send(.note("cannot rehearse hearing: \(error)"))
             }

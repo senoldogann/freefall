@@ -1,10 +1,84 @@
-//! What a text has to look like before the network reads it. Numbers and signs are words already when it comes here.
-//! The rules are the ones the makers of the weights found out (github.com/witetech/pocket-tts-turkish, frontend.py).
+//! What a text has to look like before a network reads it. Numbers and signs are words already when it comes here.
+//! The rules are the ones the makers of the weights found out (github.com/witetech/pocket-tts-turkish, frontend.py, and
+//! ema-lightning 1.1.2, frontend.py and chunker.py).
 
+use crate::ema::LETTERS;
 use crate::pieces::Pieces;
 
-/// One sentence after the other: the network learned from single sentences.
+/// EMA stumbles over a word or two alone, so that shorter sentences share a passage with the one beside them.
+const SHORT: usize = 25;
+/// Ten seconds, the most it learned from.
+const LONGEST: usize = 180;
+
+/// For Pocket TTS, which learned from single sentences.
 pub fn sentences(text: &str, pieces: &Pieces) -> Vec<String> {
+    split(text).iter().map(|sentence| readable(sentence, pieces)).filter(|sentence| sentence.chars().any(char::is_alphanumeric)).collect()
+}
+
+/// For EMA, which learned from everything one can say in a breath or two.
+pub fn passages(text: &str) -> Vec<String> {
+    let mut found: Vec<String> = Vec::new();
+    for sentence in split(&small(text)).iter().flat_map(|sentence| breaths(sentence)).filter(|sentence| sentence.chars().any(char::is_alphabetic)) {
+        let length = |text: &str| text.chars().count();
+        match found.last_mut() {
+            Some(last) if length(last).min(length(&sentence)) < SHORT && length(last) + length(&sentence) < LONGEST => {
+                last.push(' ');
+                last.push_str(&sentence);
+            }
+            _ => found.push(sentence),
+        }
+    }
+    found
+}
+
+/// Only letters EMA knows, all of them small.
+fn small(text: &str) -> String {
+    let mut fitting = String::new();
+    for letter in text.chars() {
+        match letter {
+            'I' => fitting.push('ı'),
+            'İ' => fitting.push('i'),
+            '…' => fitting.push('.'),
+            '’' | '‘' => fitting.push('\''),
+            '“' | '”' | '«' | '»' => fitting.push('"'),
+            '–' | '—' => fitting.push('-'),
+            '\n' => fitting.push('\n'),
+            _ => fitting.extend(letter.to_lowercase().map(|letter| match letter {
+                'â' | 'á' | 'à' | 'ä' | 'ã' | 'å' => 'a',
+                'é' | 'è' | 'ê' | 'ë' => 'e',
+                'î' | 'í' | 'ì' | 'ï' => 'i',
+                'ô' | 'ó' | 'ò' | 'õ' | 'ø' => 'o',
+                'û' | 'ú' | 'ù' => 'u',
+                'ñ' => 'n',
+                _ if LETTERS.contains(letter) => letter,
+                _ => ' ',
+            })),
+        }
+    }
+    fitting
+}
+
+/// A sentence that is too long for one breath is cut at a comma or, without one, between two words.
+fn breaths(sentence: &str) -> Vec<String> {
+    let mut words = sentence.split_whitespace().collect::<Vec<_>>().join(" ");
+    let mut found = Vec::new();
+    while let Some((end, _)) = words.char_indices().nth(LONGEST) {
+        let place = words[..end].rfind([',', ';', ':']).map(|at| at + 1).or_else(|| words[..end].rfind(' ')).unwrap_or(end);
+        let rest = words.split_off(place);
+        found.push(ended(&words));
+        words = rest.trim_start().into();
+    }
+    found.push(ended(&words));
+    found
+}
+
+/// The last mark of a text is a full stop unless it has a better one.
+fn ended(text: &str) -> String {
+    let text = text.trim_end_matches([' ', ',', ';', ':', '-']);
+    if text.trim_end_matches(['"', '\'', ')']).ends_with(['.', '!', '?']) { text.into() } else { format!("{text}.") }
+}
+
+fn split(text: &str) -> Vec<String> {
     let mut found = Vec::new();
     let mut current = String::new();
     let mut letters = text.chars().peekable();
@@ -15,10 +89,10 @@ pub fn sentences(text: &str, pieces: &Pieces) -> Vec<String> {
             found.push(std::mem::take(&mut current));
         }
     }
-    found.iter().map(|sentence| readable(sentence, pieces)).filter(|sentence| sentence.chars().any(char::is_alphanumeric)).collect()
+    found
 }
 
-/// Only letters the network knows, a small one first and a full stop at the end: a capital at the beginning is often
+/// Only letters Pocket TTS knows, a small one first and a full stop at the end: a capital at the beginning is often
 /// swallowed, and without an end the last word is repeated.
 fn readable(sentence: &str, pieces: &Pieces) -> String {
     let mut fitting = String::new();
@@ -76,6 +150,26 @@ mod tests {
     #[test]
     fn foreign_letters_become_turkish_ones() {
         assert_eq!(sentences("WhatsApp'ı açtım 🎉", &pieces()), ["vhatsAppı açtım."]);
-        assert_eq!(sentences("  \n ... ", &pieces()), [String::new(); 0]);
+        assert!(sentences("  \n ... ", &pieces()).is_empty());
+        assert_eq!(passages("Kâğıt I. İnönü’ye “Café” – 🎉 …"), ["kağıt ı. inönü'ye \"cafe\" - ."]);
+        assert!(passages("  \n ... ").is_empty());
+    }
+
+    #[test]
+    fn a_short_sentence_is_not_said_alone() {
+        assert_eq!(passages("Tamam. Alarmı yarın sabah yediye kurdum. Başka bir isteğin var mı? Hatırlatayım mı"), [
+            "tamam. alarmı yarın sabah yediye kurdum.",
+            "başka bir isteğin var mı? hatırlatayım mı.",
+        ]);
+        assert_eq!(passages("Bitti."), ["bitti."]);
+    }
+
+    #[test]
+    fn nobody_speaks_longer_than_a_breath() {
+        let with_commas = passages(&"önce bunu yaptım, ".repeat(20));
+        assert!(with_commas.len() == 2 && with_commas.iter().all(|passage| passage.ends_with("yaptım.") && passage.chars().count() <= LONGEST), "{with_commas:?}");
+        let without = passages(&"bunu yaptım ".repeat(20));
+        assert!(without.len() == 2 && without.iter().all(|passage| passage.starts_with("bunu ") || passage.starts_with("yaptım ")), "{without:?}");
+        assert_eq!(passages(&"a".repeat(200)).len(), 2);
     }
 }
