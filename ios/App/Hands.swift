@@ -22,6 +22,7 @@ final class Hands {
 
     private let events = EKEventStore()
     private let places = Places()
+    private let volume = Volume()
     private let calendar = Calendar.current
     private var turkish: Turkish { Turkish(calendar: calendar) }
     /// How to take back what was done for the last request, and what it was.
@@ -50,6 +51,7 @@ final class Hands {
         case let .agenda(day): try agenda(day)
         case let .weather(day, place): try await weather(day, place)
         case let .fact(fact): tell(fact)
+        case let .loudness(loudness): try await set(loudness)
         case .alarms: try listAlarms()
         case let .silence(which): try silence(which)
         case .undo: try await undo()
@@ -242,11 +244,27 @@ final class Hands {
 
     // MARK: the phone itself
 
+    private func set(_ loudness: Loudness) async throws -> String {
+        let before = volume.now
+        // whoever says "louder" wants to notice it
+        let nudge: Float = 3 / 16
+        let (level, said): (Float, String) = switch loudness {
+        case .up: (min(before + nudge, 1), "Sesi açtım.")
+        case .down: (max(before - nudge, 0), "Sesi kıstım.")
+        case .percent(0): (0, "Sesi kapattım.")
+        case let .percent(percent): (Float(percent) / 100, "Ses yüzde \(percent).")
+        }
+        try await volume.set(level)
+        remember("ses") { [volume] in try await volume.set(before) }
+        return said
+    }
+
     private func tell(_ fact: Fact) -> String {
         switch fact {
         case .time: return "Saat \(turkish.time(.now))."
         case .date: return "Bugün \(turkish.date(.now))."
         case .version: return "iOS \(UIDevice.current.systemVersion)."
+        case .loudness: return "Ses yüzde \(Int((volume.now * 100).rounded()))."
         case .battery:
             UIDevice.current.isBatteryMonitoringEnabled = true
             let isCharging = UIDevice.current.batteryState == .charging

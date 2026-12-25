@@ -14,6 +14,7 @@ public struct Reflex: Sendable {
         guard !all.isEmpty else { return nil }
         if let timer = timer(all, isQuestion: isQuestion, now: now) { return timer }
         if let silence = silence(all, isQuestion: isQuestion, now: now) { return silence }
+        if let loudness = Loudness(all, isQuestion: isQuestion) { return .loudness(loudness) }
         guard let (moment, rest) = TimeReader(now: now, calendar: calendar).read(all) else { return nil }
         let request = Request(moment: moment, rest: rest.filter { !["bir", "bi"].contains($0.plain) }, isQuestion: isQuestion, now: now, calendar: calendar)
         return request.alarms ?? request.alarm ?? request.reminder ?? request.event ?? request.agenda ?? request.weather ?? request.fact ?? request.undo
@@ -201,6 +202,7 @@ private struct Request {
         guard moment.isEmpty else { return nil }
         if plain.contains("kac"), isOnly(["saat"], with: asking) { return .fact(.time) }
         if isOnly(["pil", "pilim", "pilin", "sarj", "sarjim", "sarjin", "batarya", "bataryam"], with: asking) { return .fact(.battery) }
+        if isOnly(["ses", "sesi", "sesim"], with: asking.union(["seviyesi", "acik"])) { return .fact(.loudness) }
         if isOnly(["ios", "surum", "surumu", "surumum", "surumunu", "surumumu", "versiyon", "versiyonu", "versiyonum", "versiyonunu"], with: asking) { return .fact(.version) }
         if isOnly(["alan", "yer", "depolama", "depolamada", "hafiza", "hafizada", "hafizam"], with: asking.union(["bos", "gb"])), plain.contains("bos") || plain.contains("kaldi") { return .fact(.storage) }
         return nil
