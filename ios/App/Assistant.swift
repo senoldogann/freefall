@@ -74,16 +74,9 @@ final class Assistant {
     @ObservationIgnored private var isTelling = false
     @ObservationIgnored private var waiting: Task<Void, Never>?
     @ObservationIgnored private var saving: Task<Void, Never>?
-    /// How long it has to be quiet before the sentence at hand counts as finished.
-    @ObservationIgnored fileprivate var patience = Assistant.pause
+    /// The request at hand makes sense in every word.
+    @ObservationIgnored fileprivate var isClear = false
 
-    /// A sentence is over when nothing new was understood for this long and it is quiet.
-    fileprivate static let pause = Duration.milliseconds(1_000)
-    /// A request that makes sense in every word is complete; nobody has to wait whether more comes.
-    private static let shortPause = Duration.milliseconds(400)
-    /// The words follow the voice, and the last ones sometimes change once more.
-    private static let timeToCorrect = Duration.milliseconds(120)
-    private static let mostSilence = Duration.seconds(8)
     /// A phone that slept needs a moment until its Mac is back.
     private static let timeToReachMac = Duration.seconds(8)
 
@@ -281,7 +274,7 @@ final class Assistant {
         hearing = Task {
             var lastNews = ContinuousClock.now
             var hasEnded = false
-            patience = Self.pause
+            isClear = false
             let reading = Task {
                 do {
                     for try await text in words where text != heard {
@@ -308,16 +301,11 @@ final class Assistant {
         }
     }
 
-    /// Whether the owner has said what he wanted to say. Silence shows it first, but not where it is loud.
+    /// Whether the owner has said what he wanted to say.
     private func isOver(since lastNews: ContinuousClock.Instant) -> Bool {
         let now = ContinuousClock.now
-        if heard.isEmpty { return now - lastNews > Self.mostSilence }
-        if isClear, now - ear.lastVoice > patience, now - lastNews > Self.timeToCorrect { return true }
-        return now - lastNews > patience && ear.level < Ear.voice
+        return Ending(isEmpty: heard.isEmpty, isClear: isClear, sinceWord: now - lastNews, sinceVoice: now - ear.lastVoice, isQuiet: ear.level < Ear.voice).isOver
     }
-
-    /// The request makes sense in every word.
-    private var isClear: Bool { patience == Self.shortPause }
 
     /// Everything that happens with every new word.
     fileprivate func hear(_ text: String) {
@@ -328,7 +316,7 @@ final class Assistant {
         if ear.rehearsal != nil { link.send(.note("heard \(text)")) }
         #endif
         let isKnown = order(for: text).map(hands.can) ?? false
-        patience = isKnown ? Self.shortPause : Self.pause
+        isClear = isKnown
         // what the phone does by itself the Mac need not think about
         if !isKnown { link.send(.hearing(text)) }
         island.show(IslandState(phase: .listening, text: text, altitude: altitude, inquiry: nil, outfit: Wardrobe.outfit))
@@ -419,7 +407,7 @@ final class Assistant {
         switch message.type {
         case .hello, .ready, .pong: break
         case .known:
-            if phase == .listening, text == heard { patience = Self.shortPause }
+            if phase == .listening, text == heard { isClear = true }
         case .plans: plans = message.plans ?? []
         case .memory:
             memory.show(message.rows ?? [])
@@ -763,7 +751,9 @@ extension Assistant {
             // as in `follow`: the Mac may say meanwhile that it knows this
             let clock = ContinuousClock()
             let lastWord = clock.now
-            while clock.now - lastWord < patience { try? await Task.sleep(for: .milliseconds(100)) }
+            while case let time = clock.now - lastWord, !Ending(isEmpty: false, isClear: isClear, sinceWord: time, sinceVoice: time, isQuiet: true).isOver {
+                try? await Task.sleep(for: .milliseconds(100))
+            }
             if isMicrophoneOpen {
                 link.send(.note("pieces after \(ear.pieces)"))
                 await ear.finish()

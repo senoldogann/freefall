@@ -284,6 +284,7 @@ private final class Caller {
     var onEnd: () -> Void = {}
 
     private let connection: NWConnection
+    /// The line that has not ended yet.
     private var received = Data()
 
     init(_ connection: NWConnection) { self.connection = connection }
@@ -320,12 +321,16 @@ private final class Caller {
         }
     }
 
+    /// Only what has just come is searched for the end of a line. A long one comes in many pieces, and looking through all of
+    /// it after each of them held up the screen.
     private func split(_ data: Data) {
-        received.append(data)
-        while let end = received.firstIndex(of: 0x0A) {
-            let line = Data(received[received.startIndex..<end])
-            received = Data(received[received.index(after: end)...])
+        var rest = data[...]
+        while let end = rest.range(of: Data([0x0A]))?.lowerBound {
+            let line = received + rest[..<end]
+            received = Data()
+            rest = rest[rest.index(after: end)...]
             onLine(line)
         }
+        received.append(rest)
     }
 }

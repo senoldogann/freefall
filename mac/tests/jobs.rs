@@ -25,7 +25,7 @@ use freefall::seal::Seal;
 use freefall::store::{Keep, Plans, StoreError};
 use jiff::ToSpan;
 use jiff::civil::DateTime;
-use phone::{Fate, Fault, Moment, SimulatedPhone, World, catalog};
+use phone::{Fate, Fault, Moment, Pace, SimulatedPhone, World, catalog};
 use tokio::sync::{mpsc, watch};
 use tokio::time::Instant;
 
@@ -898,4 +898,47 @@ jobs! {
     somebody_stands_twice_in_a_list 15
     a_long_note_is_written_once 16
     two_notes_are_found_and_deleted 17
+}
+
+// Known ways, line by line
+
+/// Carries out these lines without anybody who thinks. Returns how long each of them took, up to the first that did not work, and
+/// why it did not.
+async fn walk(world: &World, lines: &[&str]) -> (Vec<Duration>, Option<String>) {
+    let (fate, catalog, scenario) = (Fate::new(&[]), catalog(), &SCENARIOS[0]);
+    let mut phone = world.phone(&fate);
+    let mut team = Team::new(scenario, world, &Arc::default(), &fate, &catalog, Claude::new(scenario, true, false, 0));
+    let steps = Mutex::new((Vec::new(), None));
+    let tell = |event: Event| {
+        let mut steps = steps.lock().unwrap_or_else(PoisonError::into_inner);
+        if let (Event::Step { ms, problem, .. }, None) = (event, &steps.1) {
+            steps.0.push(Duration::from_secs_f64(ms / 1000.0));
+            steps.1 = problem;
+        }
+    };
+    let (_stop, stopped) = watch::channel(false);
+    let known = lines.iter().map(|line| (*line).to_owned()).chain(["done \"Oldu.\"".to_owned()]).collect();
+    let consent = Consent { mode: Mode::Smart, judge: Some(&mut team.judge), owner: None };
+    let book = Book::new(&mut team.disk, "a1", scenario.said, None);
+    let task = Task { request: scenario.said, words: scenario.said, plans: &mut team.plans, facts: Vec::new(), is_following: false, known, limits: Limits { may_change: true, apps: None }, consent, book, hands: None, stopped };
+    let mut nobody = Claude::new(scenario, false, false, 0);
+    let end = Agent::run(&mut phone, &mut nobody, &catalog, task, None, &tell).await;
+    let (steps, problem) = steps.into_inner().unwrap_or_else(PoisonError::into_inner);
+    (steps, problem.or(end.err().map(|error| error.to_string())))
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_app_that_shows_nothing_yet_is_waited_for_but_not_for_ever() {
+    let way = ["open \"mobiletimer\"", "tap \"06:41\"", "expect \"Alarmı Düzenle\""];
+    for answer in [12, 40, 150, 400] {
+        let paced = |blank: u64| World::paced(Pace { answer: Duration::from_millis(answer), blank: Duration::from_millis(blank) });
+        for blank in [0, 800, 2_000] {
+            let (steps, problem) = walk(&paced(blank), &way).await;
+            println!("{answer} ms an answer, blank for {blank} ms: {:?} {problem:?}", steps.get(1));
+            assert_eq!((steps.len(), problem), (4, None), "{answer} ms, {blank} ms");
+        }
+        let (steps, problem) = walk(&paced(60_000), &way).await;
+        println!("{answer} ms an answer, blank for ever: {:?} {problem:?}", steps.get(1));
+        assert!(problem.is_some_and(|why| why.contains("06:41")) && steps[1] < Duration::from_secs(8), "{answer} ms: {steps:?}");
+    }
 }

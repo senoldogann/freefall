@@ -8,7 +8,7 @@ public struct HomeParts {
     let level: @MainActor () -> Double
     let actions: HomeActions
 
-    /// What a look may decide its arrangement by. The voice level is not in it: only the stage and the backdrop follow that.
+    /// What a look may decide its arrangement by. The voice level is not in it: only the stage follows that.
     public var flight: Flight { state.flight }
 
     /// The talk button. It takes the size it is given.

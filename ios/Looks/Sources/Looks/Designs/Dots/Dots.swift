@@ -45,8 +45,7 @@ public extension Look {
             drift: .linear(duration: 0.4),
             entrance: .grow(0.94),
             wording: .fade,
-            stageRate: DotsRipple.steps,
-            backdropRate: 1
+            stageRate: StageRate(listening: DotsRipple.steps, working: DotsRipple.steps, asking: DotsRipple.steps)
         ),
         glyphs: .phosphor,
         surface: .solid,

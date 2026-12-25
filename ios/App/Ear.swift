@@ -191,13 +191,19 @@ extension Ear.Failure: CustomLocalizedStringResourceConvertible {
 private actor Microphone {
     private let queue = DispatchSerialQueue(label: "dev.freefall.microphone", qos: .userInteractive)
     nonisolated var unownedExecutor: UnownedSerialExecutor { queue.asUnownedSerialExecutor() }
-    private let engine = AVAudioEngine()
+    /// Made anew for every conversation. One that ran before hands over nothing until half a second after it was started again,
+    /// and what is said in that time is lost (iPhone 17 Pro Max, iOS 27.2, 2026-12-25).
+    private var engine: AVAudioEngine?
 
     func open(_ take: @escaping @Sendable (AVReadOnlyAudioPCMBuffer) -> Void) throws(Ear.Failure) {
+        // one that is still open, because the owner changed their mind twice while it opened, ends first
+        close()
         do {
             let session = AVAudioSession.sharedInstance()
             try session.setCategory(.playAndRecord, mode: .spokenAudio, options: [.defaultToSpeaker, .allowBluetoothHFP, .duckOthers])
             try session.setActive(true)
+            let engine = AVAudioEngine()
+            self.engine = engine
             let format = engine.inputNode.outputFormat(forBus: 0)
             guard format.sampleRate > 0 else { throw Ear.Failure.closed("no input") }
             try engine.inputNode.installAudioTap(onBus: 0, bufferSize: 2048, format: format) { buffer, _ in take(buffer) }
@@ -209,7 +215,8 @@ private actor Microphone {
     }
 
     func close() {
-        engine.inputNode.removeTap(onBus: 0)
-        engine.stop()
+        engine?.inputNode.removeTap(onBus: 0)
+        engine?.stop()
+        engine = nil
     }
 }
