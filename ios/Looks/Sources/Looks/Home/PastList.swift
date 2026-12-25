@@ -43,6 +43,7 @@ private struct PastRow: View {
     let again: () -> Void
     @Environment(\.look) private var look
     @Environment(\.dynamicTypeSize) private var textSize
+    @Environment(\.pixelLength) private var hair
 
     var body: some View {
         let button = Button(action: again) {
@@ -60,7 +61,7 @@ private struct PastRow: View {
         .buttonStyle(.plain)
         .accessibilityHint(result == nil ? "Yapar" : "Yeniden yapar")
         switch style {
-        case .lines: button.overlay(alignment: .bottom) { Rectangle().fill(.line).frame(height: 1) }
+        case .lines: button.overlay(alignment: .bottom) { Rectangle().fill(.line).frame(height: hair) }
         case .cards: button.surface(.control, in: look.corners[\.button])
         case .strip: button.frame(width: textSize.isAccessibilitySize ? 340 : 230).surface(.control, in: look.corners[\.button])
         }

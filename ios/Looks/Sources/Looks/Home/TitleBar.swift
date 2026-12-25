@@ -55,7 +55,7 @@ struct Wordmark: View {
     var body: some View { Text(verbatim: "Freefall").typeset(\.wordmark).fixedSize() }
 }
 
-/// A round button of its own, for looks that place it themselves.
+/// A round button of its own, for looks that place it themselves. As in a bar of iOS it does not grow with the text.
 struct SettingsButton: View {
     let open: () -> Void
 
@@ -64,6 +64,7 @@ struct SettingsButton: View {
             SettingsLabel()
                 .labelStyle(.iconOnly)
                 .typeset(\.place)
+                .dynamicTypeSize(.large)
                 .frame(width: 44, height: 44)
                 .contentShape(.circle)
                 .surface(.control, in: .circle)

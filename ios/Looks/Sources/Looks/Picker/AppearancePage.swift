@@ -12,7 +12,7 @@ public struct AppearancePage: View {
     }
 
     public var body: some View {
-        Scrolling {
+        ScrollView {
             VStack(alignment: .leading, spacing: 32) {
                 LazyVGrid(columns: columns, alignment: .leading, spacing: 28) {
                     ForEach(Look.all) { look in

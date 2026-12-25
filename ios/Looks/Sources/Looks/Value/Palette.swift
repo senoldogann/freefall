@@ -18,8 +18,9 @@ public struct Shade: Hashable, Sendable, ExpressibleByIntegerLiteral {
     public var color: Color { Color(.sRGB, red: parts[0], green: parts[1], blue: parts[2], opacity: opacity) }
 }
 
-/// One colour in the four variants that iOS asks for.
-public struct Swatch: Hashable, Sendable {
+/// One colour in the four variants that iOS asks for. A plain number is the same in all of them, for a look that exists only
+/// in light or only in dark.
+public struct Swatch: Hashable, Sendable, ExpressibleByIntegerLiteral {
     public let light: Shade
     public let dark: Shade
     /// With Increase Contrast switched on.
@@ -37,6 +38,8 @@ public struct Swatch: Hashable, Sendable {
     public init(light: Shade, dark: Shade) {
         self.init(light: light, dark: dark, lightContrast: light, darkContrast: dark)
     }
+
+    public init(integerLiteral hex: UInt32) { self.init(light: Shade(hex, opacity: 1), dark: Shade(hex, opacity: 1)) }
 
     public func shade(_ scheme: ColorScheme, _ contrast: ColorSchemeContrast) -> Shade {
         switch (scheme, contrast) {

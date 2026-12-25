@@ -26,7 +26,8 @@ struct AlarmActivity: Widget {
             } compactLeading: {
                 AlarmSign(isTimer: note.isTimer).typeset(\.heading).onIsland(wearing: note.outfit)
             } compactTrailing: {
-                Countdown(mode: context.state.mode).typeset(\.detail).frame(maxWidth: 52).onIsland(wearing: note.outfit)
+                // an hour and more, or wide letters, need the room of two more digits
+                Countdown(mode: context.state.mode).typeset(\.body).minimumScaleFactor(0.6).frame(maxWidth: 52).onIsland(wearing: note.outfit)
             } minimal: {
                 AlarmSign(isTimer: note.isTimer).typeset(\.heading).onIsland(wearing: note.outfit)
             }

@@ -14,7 +14,8 @@ public struct HomeParts {
     /// The talk button. It takes the size it is given.
     public var stage: some View { StageButton(flight: flight, level: level, talk: actions.talk).placed(.stage) }
 
-    /// What is going on and what was said, while nothing is asked. Follows `multilineTextAlignment`.
+    /// What is going on and what was said, while nothing is asked. An answer can take ten lines. Follows
+    /// `multilineTextAlignment`.
     public var words: some View { Words(flight: flight) }
 
     /// Takes the place of the words while the owner has to decide. Follows `multilineTextAlignment`.
@@ -45,7 +46,8 @@ public enum PastStyle: Hashable, Sendable {
     case lines
     /// A card for each.
     case cards
-    /// Cards next to each other, to be pushed sideways.
+    /// Cards next to each other, to be pushed sideways. They run on to the edge of `Scrolling`, so the margins of the screen
+    /// belong inside it.
     case strip
 }
 

@@ -37,10 +37,10 @@ struct IslandTests {
         }
     }
 
-    @Test("a countdown fits next to the camera", arguments: outfits)
+    @Test("a countdown of an hour and more fits next to the camera when it shrinks", arguments: outfits)
     func countdown(outfit: Outfit) throws {
         try Fonts.register()
-        #expect(Survey.width(of: Text(verbatim: "59:59").monospacedDigit().typeset(\.detail).onIsland(wearing: outfit)) <= 52)
+        #expect(Survey.width(of: Text(verbatim: "1:59:59").monospacedDigit().typeset(\.body).onIsland(wearing: outfit)) * 0.6 <= 52)
     }
 
     private var answers: some View {

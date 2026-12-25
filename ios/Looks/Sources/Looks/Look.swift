@@ -8,7 +8,7 @@ import SwiftUI
 /// 2. Next to it `enum PosterDrawing: Drawing` with a stage, a backdrop, a badge and a home, each a view in a file of its
 ///    own. They get a `Flight` or `HomeParts` and nothing else: no timers, no `TimelineView`, no state of the app. What
 ///    goes round is drawn from `flight.time`. `Fitted` gives a drawing its size, `Scrolling` holds what may get long.
-/// 3. The line `.poster,` in `Look.all`. No other shared file changes.
+/// 3. The line `.poster,` in Designs/All.swift. No other shared file changes.
 /// 4. `ios/Looks/Icons/poster/` with `icon.json` and an SVG for each layer, then `uv run tools/looks/icons.py poster`.
 /// 5. In `ios/Looks`: `swift test`, then `swift run LooksShots poster`, and look at every picture it makes.
 ///
@@ -29,7 +29,7 @@ public struct Look: Identifiable, Sendable {
     public let name: String
     public let motto: String
     public let palette: Palette
-    public internal(set) var type: TypeStyle
+    public let type: TypeStyle
     public let corners: Corners
     public internal(set) var motion: Motion
     public let glyphs: GlyphSet
@@ -41,18 +41,13 @@ public struct Look: Identifiable, Sendable {
 }
 
 public extension Look {
-    /// Every look there is, in the order of the settings.
-    static let all: [Look] = [
-        .altimeter,
-    ]
-
     /// One that is gone, such as in an activity that an older version started, becomes the first.
     static func named(_ id: ID) -> Look { all.first { $0.id == id } ?? .altimeter }
 }
 
 extension Look: Equatable {
-    /// Two looks of one name differ only in what the owner's settings made of them.
-    public static func == (one: Look, other: Look) -> Bool { one.id == other.id && one.type == other.type && one.motion == other.motion }
+    /// Two looks of one name differ only in how calm they are.
+    public static func == (one: Look, other: Look) -> Bool { one.id == other.id && one.motion == other.motion }
 }
 
 /// Who draws "Freefall" and the button of the settings at the top of the screen.

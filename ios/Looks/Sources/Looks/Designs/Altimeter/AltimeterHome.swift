@@ -6,7 +6,7 @@ struct AltimeterHome: View {
     @Environment(\.dynamicTypeSize) private var textSize
 
     var body: some View {
-        Scrolling {
+        Scrolling(fade: 56) {
             VStack(spacing: 24) {
                 parts.notices
                 // very large text needs the room more than the dial does
@@ -20,17 +20,6 @@ struct AltimeterHome: View {
             .padding(.horizontal, 20)
             .padding(.vertical, 16)
         }
-        .mask { Fade().ignoresSafeArea(edges: .top) }
         .safeAreaBar(edge: .bottom) { parts.controls }
-    }
-}
-
-/// Lets the list vanish before it reaches the glass below it, where two texts would lie on top of each other.
-private struct Fade: View {
-    var body: some View {
-        VStack(spacing: 0) {
-            Color.black
-            LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom).frame(height: 56)
-        }
     }
 }
