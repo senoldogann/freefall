@@ -27,6 +27,10 @@ astro-dnssd = "0.3.12"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt", "std"] }
 
+[dev-dependencies]
+# tests of whole jobs run on a clock of their own
+tokio = { version = "1", features = ["test-util"] }
+
 [lints.rust]
 unsafe_code = "forbid"
 

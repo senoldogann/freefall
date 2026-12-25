@@ -13,6 +13,7 @@ use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::sync::mpsc;
 
 use crate::consent::Inquiry;
+use crate::core::job;
 use crate::core::order::Order;
 use crate::core::settings::Settings;
 use crate::phone::Phone;
@@ -38,7 +39,8 @@ pub enum FromApp {
     Did { id: String, is_done: bool, text: String },
     /// Sent after every greeting and whenever the owner changes something.
     Settings { settings: Settings },
-    Stop,
+    /// The owner does not want the task or job with this number any more.
+    Stop { id: String },
     /// Forgets a plan.
     Unplan { id: u32 },
     /// The phone's address in a private network, through which it can be reached from anywhere.
@@ -70,6 +72,8 @@ pub enum ToApp {
     Failed { text: String },
     /// What came of something planned, which the app did not ask for itself.
     Report { request: String, text: String, has_worked: bool },
+    /// The job at hand, whenever something about it changes. `None` once there is none any more.
+    Job { job: Option<JobLine> },
     /// Everything that is planned, whenever that changes.
     Plans { plans: Vec<PlanLine> },
     /// What the owner has to know about his Claude, whenever that changes.
@@ -81,6 +85,16 @@ pub struct PlanLine {
     pub id: u32,
     pub when: String,
     pub task: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct JobLine {
+    pub id: String,
+    pub request: String,
+    pub steps: Vec<job::Line>,
+    pub progress: Option<String>,
+    /// It goes on only when the owner says yes or has done what this says.
+    pub need: Option<Inquiry>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -215,12 +229,18 @@ mod tests {
         let read = |line: &str| serde_json::from_str::<FromApp>(line).ok();
         assert_eq!(read(r#"{"type":"task","id":"a1","text":"saat kaç"}"#), Some(FromApp::Task { id: "a1".into(), text: "saat kaç".into() }));
         assert_eq!(read(r#"{"type":"consent","is_given":true}"#), Some(FromApp::Consent { is_given: true }));
-        assert_eq!(read(r#"{"type":"stop"}"#), Some(FromApp::Stop));
+        assert_eq!(read(r#"{"type":"stop","id":"a1"}"#), Some(FromApp::Stop { id: "a1".into() }));
         let settings = Settings { mode: Mode::Full, until: "2026-12-25T10:30:00".parse().ok(), opens_when_asked: true };
         assert_eq!(read(r#"{"type":"settings","settings":{"mode":"full","until":"2026-12-25T10:30:00","opens_when_asked":true}}"#), Some(FromApp::Settings { settings }));
         let write = |task: Option<&str>| serde_json::to_string(&Line { message: ToApp::Answer { text: "27.2".into() }, task: task.map(str::to_owned) }).ok();
         assert_eq!(write(Some("a1")).as_deref(), Some(r#"{"type":"answer","text":"27.2","task":"a1"}"#));
         assert_eq!(write(None).as_deref(), Some(r#"{"type":"answer","text":"27.2"}"#));
+        let need = Inquiry { question: "Giriş yapman gerekiyor".into(), place: "Trendyol".into(), content: "Bitince devam ederim.".into(), yes: "Devam".into() };
+        let line = |need| JobLine { id: "a1".into(), request: "Siparişimi bul".into(), steps: vec![job::Line { title: "Siparişi bul".into(), state: "parked" }], progress: None, need };
+        let job = |job| serde_json::to_string(&ToApp::Job { job }).unwrap_or_default();
+        assert_eq!(job(None), r#"{"type":"job","job":null}"#);
+        assert_eq!(job(Some(line(None))), r#"{"type":"job","job":{"id":"a1","request":"Siparişimi bul","steps":[{"title":"Siparişi bul","state":"parked"}],"progress":null,"need":null}}"#);
+        assert!(job(Some(line(Some(need)))).ends_with(r#""need":{"question":"Giriş yapman gerekiyor","place":"Trendyol","content":"Bitince devam ederim.","yes":"Devam"}}}"#));
     }
 
     /// The same words and key give this proof in the app's tests, too.

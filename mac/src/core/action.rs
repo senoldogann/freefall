@@ -1,5 +1,7 @@
 //! The lines the model answers with.
 
+use super::job::Need;
+
 #[derive(Debug, Clone, PartialEq)]
 pub enum Aim {
     /// An item of the screen the model was shown.
@@ -41,6 +43,14 @@ pub enum Action {
     Unschedule(u32),
     /// Something the phone does without its screen: its name and what stood in quotes.
     Order(String, Vec<String>),
+    /// One part of a job, as it was written. `job::read` makes sense of all of them together.
+    Part(String),
+    /// Hands on to later parts of a job what stands on the screen: under which name, and which texts.
+    Keep(String, Vec<String>),
+    /// The same with whatever the screen shows for a name, the second one.
+    KeepValue(String, String),
+    /// Only the owner can go on: what kind of thing it is and what he has to do.
+    Need(Need, String),
     Answer(String),
     /// The answer is whatever the screen shows for this name.
     AnswerValue(String),
@@ -101,13 +111,21 @@ pub fn parse(line: &str) -> Result<Action, Unreadable> {
             Action::Schedule { when, task: quoted(after).ok_or_else(unreadable)?.0 }
         }
         "unschedule" => Action::Unschedule(rest.parse().map_err(|_| unreadable())?),
-        "alarm" | "timer" | "remind" | "event" | "agenda" | "weather" => {
-            let mut words = Vec::new();
-            let mut left = rest;
-            while let Some((word, after)) = quoted(left) {
-                words.push(word);
-                left = after;
+        "part" => Action::Part(line.to_owned()),
+        "keep" => {
+            let (name, after) = rest.split_once(char::is_whitespace).ok_or_else(unreadable)?;
+            match (after.trim().strip_prefix("value of"), all_quoted(after)) {
+                (Some(of), _) => Action::KeepValue(name.to_owned(), quoted(of).ok_or_else(unreadable)?.0),
+                (None, texts) if !texts.is_empty() => Action::Keep(name.to_owned(), texts),
+                _ => return Err(unreadable()),
             }
+        }
+        "need" => {
+            let (kind, after) = rest.split_once(char::is_whitespace).unwrap_or((rest, ""));
+            Action::Need(Need::read(kind), quoted(after).map(|(what, _)| what).unwrap_or_default())
+        }
+        "alarm" | "timer" | "remind" | "event" | "agenda" | "weather" => {
+            let mut words = all_quoted(rest);
             // numbers are often written without quotes
             if words.is_empty() && !rest.is_empty() {
                 words.push(rest.to_owned());
@@ -132,6 +150,16 @@ fn aim(text: &str) -> Option<(Aim, &str)> {
     }
     let digits = text.find(|c: char| !c.is_ascii_digit()).unwrap_or(text.len());
     Some((Aim::Number(text[..digits].parse().ok()?), &text[digits..]))
+}
+
+fn all_quoted(text: &str) -> Vec<String> {
+    let mut found = Vec::new();
+    let mut left = text;
+    while let Some((text, after)) = quoted(left) {
+        found.push(text);
+        left = after;
+    }
+    found
 }
 
 /// The first quoted text and what follows it. A quote inside it is written \".
@@ -174,6 +202,11 @@ mod tests {
             ("unschedule 2", Action::Unschedule(2)),
             ("timer 600", Action::Order("timer".into(), vec!["600".into()])),
             ("event \"Dişçi\" \"2026-12-25 15:00\"", Action::Order("event".into(), vec!["Dişçi".into(), "2026-12-25 15:00".into()])),
+            ("part 1 \"hava\" in \"Hava Durumu\" gives tahmin", Action::Part("part 1 \"hava\" in \"Hava Durumu\" gives tahmin".into())),
+            ("keep guests \"Ali\" \"Ayşe\"", Action::Keep("guests".into(), vec!["Ali".into(), "Ayşe".into()])),
+            ("keep saat value of \"Başlangıç\"", Action::KeepValue("saat".into(), "Başlangıç".into())),
+            ("need login \"Trendyol'a giriş yap\"", Action::Need(Need::Login, "Trendyol'a giriş yap".into())),
+            ("need code", Action::Need(Need::Code, String::new())),
             ("scroll down", Action::Scroll(Direction::Down)),
             ("done tamam", Action::Done("tamam".into())),
         ] {
@@ -183,7 +216,7 @@ mod tests {
 
     #[test]
     fn anything_else_is_refused() {
-        for line in ["tap", "tap now", "scroll left", "I will tap 3", "type 3 no quotes", "touch 2000 1", "open Saat"] {
+        for line in ["tap", "tap now", "scroll left", "I will tap 3", "type 3 no quotes", "touch 2000 1", "open Saat", "keep saat", "keep \"15:00\""] {
             assert!(parse(line).is_err(), "{line}");
         }
     }

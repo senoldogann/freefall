@@ -76,6 +76,8 @@ fn is_sound(line: &str) -> bool {
     match action::parse(line) {
         Ok(Action::Tap(Aim::Number(_)) | Action::Hold(Aim::Number(_)) | Action::Type(Aim::Number(_), _) | Action::Set(Aim::Number(_), _)) => false,
         Ok(Action::Touch(..) | Action::Fail(_) | Action::Schedule { .. } | Action::Unschedule(_)) | Err(_) => false,
+        // a job is never the same twice
+        Ok(Action::Part(_) | Action::Keep(..) | Action::KeepValue(..) | Action::Need(..)) => false,
         Ok(_) => true,
     }
 }

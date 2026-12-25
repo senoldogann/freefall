@@ -3,13 +3,14 @@
 use std::io::Write;
 use std::os::unix::fs::OpenOptionsExt;
 use std::net::Ipv4Addr;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use jiff::civil::DateTime;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
 use crate::core::habit::{self, Habit};
+use crate::core::job::Job;
 use crate::core::schedule::{self, Plan, When};
 use crate::core::settings::Settings;
 use crate::way::Anywhere;
@@ -37,7 +38,11 @@ struct Shelf<T> {
 
 impl<T: Serialize + DeserializeOwned + Default> Shelf<T> {
     fn load(name: &str) -> Result<Self, StoreError> {
-        let path = folder().join(name);
+        Self::load_from(&folder(), name)
+    }
+
+    fn load_from(folder: &Path, name: &str) -> Result<Self, StoreError> {
+        let path = folder.join(name);
         let content = match std::fs::read(&path) {
             Ok(bytes) => serde_json::from_slice(&bytes).map_err(|source| StoreError::Damaged { path: path.clone(), source })?,
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => T::default(),
@@ -48,7 +53,7 @@ impl<T: Serialize + DeserializeOwned + Default> Shelf<T> {
 
     fn replace(&mut self, content: T) -> Result<(), StoreError> {
         let failed = |source| StoreError::File { path: self.path.clone(), source };
-        std::fs::create_dir_all(folder()).map_err(failed)?;
+        std::fs::create_dir_all(self.path.parent().unwrap_or(&self.path)).map_err(failed)?;
         let fresh = self.path.with_extension("new");
         let bytes = serde_json::to_vec_pretty(&content).map_err(|source| StoreError::Damaged { path: self.path.clone(), source })?;
         let mut file = std::fs::OpenOptions::new().write(true).create(true).truncate(true).mode(0o600).open(&fresh).map_err(failed)?;
@@ -82,7 +87,11 @@ pub struct Plans(Shelf<Vec<Plan>>);
 
 impl Plans {
     pub fn load() -> Result<Self, StoreError> {
-        Shelf::load("plans.json").map(Self)
+        Self::load_from(&folder())
+    }
+
+    pub fn load_from(folder: &Path) -> Result<Self, StoreError> {
+        Shelf::load_from(folder, "plans.json").map(Self)
     }
 
     pub fn all(&self) -> &[Plan] {
@@ -104,6 +113,50 @@ impl Plans {
         let was_there = kept.len() < self.all().len();
         self.0.replace(kept)?;
         Ok(was_there)
+    }
+}
+
+/// Where jobs are kept. What it has taken is there after a crash.
+pub trait Keep {
+    fn all(&self) -> &[Job];
+    fn replace(&mut self, jobs: Vec<Job>) -> Result<(), StoreError>;
+}
+
+/// What is not finished, on the disk.
+pub struct Jobs(Shelf<Vec<Job>>);
+
+impl Jobs {
+    pub fn load() -> Result<Self, StoreError> {
+        Self::load_from(&folder())
+    }
+
+    pub fn load_from(folder: &Path) -> Result<Self, StoreError> {
+        Shelf::load_from(folder, "jobs.json").map(Self)
+    }
+}
+
+impl Keep for Jobs {
+    fn all(&self) -> &[Job] {
+        &self.0.content
+    }
+
+    fn replace(&mut self, jobs: Vec<Job>) -> Result<(), StoreError> {
+        self.0.replace(jobs)
+    }
+}
+
+/// The same for as long as this program runs, for whoever does single tasks and is not started again.
+#[derive(Default)]
+pub struct Memory(Vec<Job>);
+
+impl Keep for Memory {
+    fn all(&self) -> &[Job] {
+        &self.0
+    }
+
+    fn replace(&mut self, jobs: Vec<Job>) -> Result<(), StoreError> {
+        self.0 = jobs;
+        Ok(())
     }
 }
 
