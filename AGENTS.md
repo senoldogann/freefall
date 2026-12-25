@@ -26,6 +26,8 @@ passed on the phone.
 - Voices: `tools/voice.sh` makes them small and puts them on the phone; needed again when the app was deleted. Engine in
   `voice/` (Rust, its own crate), tried on the Mac with its `try` program.
 - Service: `freefall install --phone <UDID>` replaces and starts it, log in `~/Library/Logs/Freefall.log`.
+- Buttons: `freefall rehearse button` acts as if Camera Control had opened the app; `"page:buttons"` shows where iOS lets the
+  owner choose Freefall for each of them.
 - Try sentences on the phone: `tools/tour.sh "..."`. Try single steps without Claude: `tools/script.sh < lines`.
 - Apple's documentation as text: `python3 -I tools/appledoc.py alarmkit/alarmmanager`.
 

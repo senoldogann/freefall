@@ -20,8 +20,9 @@ What was done on the third level is handed to a second Claude, the teacher, that
 
 ## What happens when he speaks
 
-1. Two taps on the back of the phone start an App Intent. The app shows the island and opens the microphone, also behind other
-   apps, on a thread of its own.
+1. Two taps on the back of the phone, the Action button, Control Center or the lock screen start an App Intent. The app shows
+   the island and opens the microphone, also behind other apps, on a thread of its own. For Camera Control iOS brings the app to
+   the front; as soon as it listens, the Mac brings the app from before back (`ios/App/Visitor.swift`, `mac/src/aside.rs`).
 2. iOS writes down what he says on the phone. With every word the app checks whether the reflex understands it already. If it
    does not, the words go to the Mac, which opens the app he names, looks for a habit, and after a pause of 0.3 s asks Claude
    although the sentence may not be over. A wrong guess is interrupted and forgotten.
