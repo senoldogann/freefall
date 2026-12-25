@@ -26,6 +26,8 @@ final class Assistant {
     private(set) var steps = 0
     private(set) var isMacThere = false
     private(set) var plans: [Plan] = []
+    /// What the owner has to know about the Claude on his Mac, such as that its sign-in ends.
+    private(set) var notices: [String] = []
     /// What the owner has to decide right now.
     fileprivate(set) var inquiry: Inquiry?
     /// A Mac that wants to take the place of the one this phone knows.
@@ -289,6 +291,7 @@ final class Assistant {
         case .known:
             if phase == .listening, text == heard { patience = Self.shortPause }
         case .plans: plans = message.plans ?? []
+        case .notices: notices = message.notices ?? []
         case .working:
             guard phase == .working else { return }
             steps += 1

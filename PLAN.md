@@ -97,8 +97,9 @@ what has been proved. It is loaded into every session through `CLAUDE.md`.
 - [x] B1 Settings live in the app and reach the Mac at once. Proof 2026-12-25: the mode changed on the phone was in the service's
       log within a second, and back.
 - [ ] B2 Provider: Claude subscription (default), others behind the same interface. Needs B1. Proof: same ten tasks each.
-- [ ] B4 Says in time that the sign-in on the Mac is about to end (this one ends on 2027-01-01) or that a limit is reached,
-      and until when. Proof: shown for a sign-in with a week left.
+- [x] B4 Says in time that the sign-in on the Mac is about to end (this one ends on 2027-01-03) or that a limit is reached,
+      and until when; if Claude were to be paid for beyond the plan, nothing is asked any more. Proof 2026-12-25: shown on the
+      phone for an invented sign-in with five days left; limits by unit tests with what Claude Code 2.1.358 sends.
 - [~] B3 Permission: always ask, smart, full. Needs B1. Proof 2026-12-25: 55 of 55 cases judged as expected, no step without a
       question where a person would ask, in no mode; the owner is asked in 20, 10 and 2 of them. The page "Ne kadar sorayım?"
       and the reminder on the first page are there. Open: the owner's face for full trust, and one real message in each mode.

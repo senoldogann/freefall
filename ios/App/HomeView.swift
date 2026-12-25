@@ -9,6 +9,9 @@ struct HomeView: View {
             ScrollView {
                 VStack(spacing: 24) {
                     if !assistant.isMacThere, !assistant.phase.isBusy { NoMac() }
+                    if !assistant.phase.isBusy {
+                        ForEach(assistant.notices, id: \.self) { Notice(text: $0) }
+                    }
                     FullTrustChip(assistant: assistant)
                     TalkButton(assistant: assistant)
                     if let inquiry = assistant.inquiry {
@@ -73,6 +76,20 @@ private struct NoMac: View {
             .padding(.horizontal, 14)
             .padding(.vertical, 8)
             .glassEffect(.regular, in: .rect(cornerRadius: 14))
+    }
+}
+
+/// Something that will stop everything if nobody sees to it.
+private struct Notice: View {
+    let text: String
+
+    var body: some View {
+        Label(text, systemImage: "exclamationmark.triangle.fill")
+            .font(.subheadline.weight(.medium))
+            .foregroundStyle(Color(.signalText))
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(14)
+            .glassEffect(.regular, in: .rect(cornerRadius: 18))
     }
 }
 

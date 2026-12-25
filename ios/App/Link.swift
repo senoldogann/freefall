@@ -82,7 +82,7 @@ struct Plan: Decodable, Identifiable, Equatable {
 }
 
 struct FromMac: Decodable {
-    enum Kind: String, Decodable { case hello, ready, pong, known, working, ask, order, done, answer, failed, report, plans }
+    enum Kind: String, Decodable { case hello, ready, pong, known, working, ask, order, done, answer, failed, report, plans, notices }
     let type: Kind
     let text: String?
     /// The errand this is about.
@@ -93,6 +93,7 @@ struct FromMac: Decodable {
     let request: String?
     let hasWorked: Bool?
     let plans: [Plan]?
+    let notices: [String]?
     let question: String?
     let place: String?
     let content: String?
@@ -107,7 +108,7 @@ struct FromMac: Decodable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case type, text, task, nonce, proof, request, plans, question, place, content, yes, id, order
+        case type, text, task, nonce, proof, request, plans, notices, question, place, content, yes, id, order
         case hasWorked = "has_worked"
     }
 }

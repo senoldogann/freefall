@@ -69,6 +69,8 @@ pub enum ToApp {
     Report { request: String, text: String, has_worked: bool },
     /// Everything that is planned, whenever that changes.
     Plans { plans: Vec<PlanLine> },
+    /// What the owner has to know about his Claude, whenever that changes.
+    Notices { notices: Vec<String> },
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
