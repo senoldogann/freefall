@@ -23,6 +23,7 @@ struct FreefallApp: App {
                     case "page:settings": SettingsView(assistant: .shared)
                     case "page:trust": NavigationStack { TrustPage(assistant: .shared) }
                     case "page:look": NavigationStack { AppearanceView() }
+                    case "page:buttons": NavigationStack { ButtonsPage() }
                     default: EmptyView()
                     }
                 }
