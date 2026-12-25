@@ -28,5 +28,5 @@ struct InkAhead: View {
 private struct InkTrack: View {
     @Environment(\.colors) private var colors
 
-    var body: some View { InkSheet(plane: InkStudio.ring.track, shade: colors.palette.signalText.shade(colors.scheme, colors.contrast)) }
+    var body: some View { InkSheet(picture: InkStudio.ring.track.picture(in: colors.palette.signalText.shade(colors.scheme, colors.contrast))) }
 }
