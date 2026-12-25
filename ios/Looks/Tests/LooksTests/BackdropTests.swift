@@ -16,8 +16,10 @@ struct BackdropTests {
         for variant in Variant.all(of: look) {
             let pixels = try #require(Pixels(try backdrop(of: look, phase, variant, camera), scale: 1))
             for part in [HomePart.words, .past] {
+                // the words have the strong colour only for what is going on, not for what came of it
+                let roles: [KeyPath<Palette, Swatch>] = part == .past || phase.isBusy ? [\.ink, \.soft, \.signalText] : [\.ink, \.soft]
                 for frame in parts[part] ?? [] {
-                    for role in [\Palette.ink, \.soft, \.signalText] {
+                    for role in roles {
                         let shade = look.palette[keyPath: role].shade(variant.scheme, variant.contrast)
                         let worst = pixels.samples(in: seen(frame, above: bar), every: 6).map { Contrast.ratio(shade, on: $0) }.min() ?? 21
                         // in the list this colour only repeats what a warning sign says already

@@ -66,7 +66,9 @@ private func photograph(_ look: Look, with camera: Camera) throws -> Album {
         }
     }
     if let sheet = contactSheet(of: rows) { album.add(sheet, folder.appending(path: "all.png")) }
-    album.add(try screen(Samples.firstStart, taste, .large, look.isDark(or: false), camera), folder.appending(path: "first-start.png"))
+    for (state, name) in [(Samples.firstStart, "first-start"), (Samples.crowded, "crowded")] {
+        album.add(try screen(state, taste, .large, look.isDark(or: false), camera), folder.appending(path: "\(name).png"))
+    }
     for (isDark, scheme) in [(false, "light"), (true, "dark")] {
         let isDark = look.isDark(or: isDark)
         album.add(try camera.photograph(MotionSheet(taste: taste), size: MotionSheet.size, scale: 1.5, isDark: isDark), folder.appending(path: "motion-\(scheme).png"))

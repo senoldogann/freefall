@@ -11,36 +11,47 @@ struct HomeView: View {
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
-        HomeScreen(state: state, level: { Double(assistant.level) }, actions: actions)
-            .sheet(isPresented: $isShowingSettings) { SettingsView(assistant: assistant).modifier(Dressed()) }
-            .alert("Yeni bir Mac", isPresented: .constant(assistant.newcomer != nil)) {
-                Button("İzin ver") { assistant.decide(onNewcomer: true) }
-                Button("Reddet", role: .cancel) { assistant.decide(onNewcomer: false) }
-            } message: {
-                Text("Başka bir Mac bu iPhone'u yönetmek istiyor. Bunu sen başlatmadıysan reddet.")
+        // full trust ends by the clock
+        TimelineView(.everyMinute) { timeline in
+            HomeScreen(state: state(at: timeline.date), level: { Double(assistant.level) }, actions: actions)
+        }
+        .sheet(isPresented: $isShowingSettings) { SettingsView(assistant: assistant).modifier(Dressed()) }
+        .alert("Yeni bir Mac", isPresented: .constant(assistant.newcomer != nil)) {
+            Button("İzin ver") { assistant.decide(onNewcomer: true) }
+            Button("Reddet", role: .cancel) { assistant.decide(onNewcomer: false) }
+        } message: {
+            Text("Başka bir Mac bu iPhone'u yönetmek istiyor. Bunu sen başlatmadıysan reddet.")
+        }
+        .alert("Dinleyemiyorum", isPresented: .constant(problem != nil), presenting: problem) { _ in
+            Button("Tamam") { problem = nil }
+        } message: { Text($0) }
+        .sensoryFeedback(trigger: assistant.phase) { _, phase in
+            switch phase {
+            case .listening: .start
+            case .landed: .success
+            case .failed: .error
+            case .asking: .warning
+            case .idle, .working: nil
             }
-            .alert("Dinleyemiyorum", isPresented: .constant(problem != nil), presenting: problem) { _ in
-                Button("Tamam") { problem = nil }
-            } message: { Text($0) }
-            .sensoryFeedback(trigger: assistant.phase) { _, phase in
-                switch phase {
-                case .listening: .start
-                case .landed: .success
-                case .failed: .error
-                case .asking: .warning
-                case .idle, .working: nil
-                }
-            }
-            .onChange(of: scenePhase, initial: true) { findMissing() }
+        }
+        .onChange(of: scenePhase, initial: true) { findMissing() }
     }
 
-    private var state: HomeState {
+    private func state(at date: Date) -> HomeState {
         HomeState(
             flight: Flight(phase: assistant.phase, altitude: assistant.altitude, heard: assistant.heard, status: assistant.status, inquiry: assistant.inquiry),
-            isMacThere: assistant.isMacThere,
+            notices: notices(at: date),
             needsPermission: !missing.isEmpty,
             past: assistant.past.prefix(8).map { PastRequest(id: $0.id, request: $0.request, result: $0.result, hasWorked: $0.hasWorked) }
         )
+    }
+
+    private func notices(at date: Date) -> [Notice] {
+        var notices: [Notice] = []
+        if !assistant.isMacThere, !assistant.phase.isBusy { notices.append(.noMac) }
+        let trust = assistant.trust.current(at: date)
+        if trust.mode == .full { notices.append(.fullTrust(end: trust.end)) }
+        return notices
     }
 
     private var actions: HomeActions {
@@ -50,6 +61,7 @@ struct HomeView: View {
             answer: assistant.answer,
             ask: assistant.ask,
             allow: { Task { await allow() } },
+            endFullTrust: { assistant.trust = .usual },
             openSettings: { isShowingSettings = true }
         )
     }

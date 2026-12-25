@@ -44,14 +44,17 @@ what has been proved. It is loaded into every session through `CLAUDE.md`.
 - [x] S10 The end of a sentence is heard in the voice, not in the words, which come a fifth of a second later; a known way does
       not look at the page it leaves. Proof 2026-12-25, with a voice instead of typed words: from the last word of "saat kaç"
       to the effect 0.34 s instead of 0.68 s, first step in the App Store 0.05 to 0.12 s instead of 1.0 s.
-- [ ] S11 App Store pages open directly: Apple's public search gives the number of an app in a moment, so that no result list
-      has to load (now 1.3 to 3 s). Proof: five apps, before and after.
+- [-] S11 App Store pages open directly by the number Apple's public search gives. Measured 2026-12-25: 0.56 instead of 1.9 s,
+      but in one app only, for a question to a server outside (0.24 to 0.65 s) and one more kind of line. Not worth it.
 - [ ] S12 Names are heard right: the recognizer is told the names of the apps and people it may meet
       (`AnalysisContext.contextualStrings`). Proof: 30 sentences with names, before and after.
 - [x] S7 The pause after the last word is short whenever the request is already understood, for habits too. Proof 2026-12-25:
       0.44 to 0.52 s instead of 1.1 to 1.2 s, three requests on the phone.
-- [~] S9 Nothing is asked of the phone while the owner waits that could be known before, such as whether it is locked. Open:
-      the lock notification has not been seen yet; the time of a known Settings page is still 1.3 s instead of 0.4 s.
+- [x] S9 Nothing is asked of the phone while the owner waits that could be known before, such as whether it is locked. Proof
+      2026-12-25: the phone tells of its locking after 1.4 s by itself; a known Settings page opens in 0.05 to 0.17 s, and in
+      1.7 s when Settings was not running.
+- [x] S13 No reading hangs on an app that is just leaving. Going home took 10.5 s once, because iOS put the app to sleep in the
+      middle of an answer. Proof 2026-12-25: six times home from half-loaded pages, 0.8 to 2.0 s.
 
 ## 3 Buttons
 
@@ -94,13 +97,14 @@ what has been proved. It is loaded into every session through `CLAUDE.md`.
       press; an order to the app has a number and is done once however often it is sent; nothing is pressed inside Freefall
       or on its page in Settings; a control without a name means what its page is about. Proof 2026-12-25: unit tests; on the
       phone an answer was lost on purpose, the Mac asked again, the appointment was there once.
-- [~] B1 Settings live in the app and reach the Mac at once. Proof: change one, the next request follows it.
+- [x] B1 Settings live in the app and reach the Mac at once. Proof 2026-12-25: the mode changed on the phone was in the service's
+      log within a second, and back.
 - [ ] B2 Provider: Claude subscription (default), others behind the same interface. Needs B1. Proof: same ten tasks each.
 - [ ] B4 Says in time that the sign-in on the Mac is about to end (this one ends on 2027-01-01) or that a limit is reached,
       and until when. Proof: shown for a sign-in with a week left.
 - [~] B3 Permission: always ask, smart, full. Needs B1. Proof 2026-12-25: 55 of 55 cases judged as expected, no step without a
-      question where a person would ask, in no mode; the owner is asked in 20, 10 and 2 of them. Open: the page in the
-      settings, Face ID before full trust, and one real message in each mode.
+      question where a person would ask, in no mode; the owner is asked in 20, 10 and 2 of them. The page "Ne kadar sorayım?"
+      and the reminder on the first page are there. Open: the owner's face for full trust, and one real message in each mode.
 - [x] B5 Passwords, card numbers, IBANs and one-time codes are hidden before a screen goes to the model; codes stay readable
       only if the owner asks for one. Proof 2026-12-25: an invented page in Safari on the phone with a password field, a
       password shown in clear, a card, an IBAN in three pieces and a code; the reading that Claude gets had none of them.

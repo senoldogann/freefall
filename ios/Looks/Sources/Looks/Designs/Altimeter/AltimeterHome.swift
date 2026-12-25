@@ -8,7 +8,7 @@ struct AltimeterHome: View {
     var body: some View {
         Scrolling {
             VStack(spacing: 24) {
-                parts.connection
+                parts.notices
                 // very large text needs the room more than the dial does
                 parts.stage.frame(maxWidth: textSize.isAccessibilitySize ? 190 : 290)
                 parts.words

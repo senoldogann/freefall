@@ -1,9 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1800" height="600">
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="600">
 <g id="Notes"><text id="template-version" x="10" y="590">Template v.3.0</text><text x="200" y="590">exclamation</text></g>
 <defs>
-<path id="Ultralight" d="M69.9 24L69.9 74Q69.9 75.2 69.5 76.3Q69 77.4 68.2 78.2Q67.4 79 66.3 79.5Q65.2 79.9 64 79.9Q62.8 79.9 61.7 79.5Q60.6 79 59.8 78.2Q59 77.4 58.5 76.3Q58 75.2 58 74L58 24Q58 22.8 58.5 21.7Q59 20.6 59.8 19.8Q60.6 19 61.7 18.5Q62.8 18 64 18Q65.2 18 66.3 18.5Q67.4 19 68.2 19.8Q69 20.6 69.5 21.7Q69.9 22.8 69.9 24ZM54 100Q54 95.9 56.9 92.9Q59.9 90 64 90Q68.1 90 71.1 92.9Q74 95.9 74 100Q74 104.1 71.1 107.1Q68.1 110 64 110Q59.9 110 56.9 107.1Q54 104.1 54 100ZM63.4 90Q59.9 90.2 57.3 92.6C58.9 91.1 61.1 90.2 63.4 90ZM57.3 107.4Q59.9 109.8 63.4 110C61.1 109.8 58.9 108.9 57.3 107.4ZM70.6 92.5Q68.1 90.2 64.6 90C66.9 90.2 69 91.1 70.6 92.5ZM71.5 106.6Q73.8 104.1 74 100.6C73.8 102.9 72.9 105 71.5 106.6ZM56.4 93.5Q54.3 95.9 54 99.2C54.2 97 55.1 95 56.4 93.5ZM54 100.8Q54.3 104.1 56.4 106.5C55.1 105 54.2 103 54 100.8ZM74 99.2Q73.7 95.9 71.6 93.5C72.9 95 73.8 97 74 99.2ZM65 109.9Q68.1 109.7 70.4 107.7C68.9 108.9 67.1 109.7 65 109.9Z"/>
-<path id="Thin" d="M70.7 24L70.7 74Q70.6 75.3 70.1 76.5Q69.6 77.8 68.7 78.7Q67.8 79.6 66.5 80.1Q65.3 80.6 64 80.7Q62.7 80.6 61.5 80.1Q60.2 79.6 59.3 78.7Q58.4 77.8 57.9 76.5Q57.3 75.3 57.3 74L57.3 24Q57.3 22.7 57.9 21.5Q58.4 20.2 59.3 19.3Q60.2 18.4 61.5 17.9Q62.7 17.4 64 17.4Q65.3 17.4 66.5 17.9Q67.8 18.4 68.7 19.3Q69.6 20.2 70.1 21.5Q70.6 22.7 70.7 24ZM53.6 100Q53.6 95.7 56.7 92.7Q59.7 89.6 64 89.6Q68.3 89.6 71.3 92.7Q74.4 95.7 74.4 100Q74.4 104.3 71.3 107.3Q68.3 110.4 64 110.4Q59.7 110.4 56.7 107.3Q53.6 104.3 53.6 100Z"/>
-<path id="Light" d="M71.3 24L71.3 74Q71.3 75.5 70.8 76.8Q70.2 78.2 69.2 79.2Q68.2 80.2 66.8 80.8Q65.5 81.3 64 81.3Q62.5 81.3 61.2 80.8Q59.8 80.2 58.8 79.2Q57.8 78.2 57.2 76.8Q56.6 75.5 56.7 74L56.7 24Q56.6 22.5 57.2 21.2Q57.8 19.8 58.8 18.8Q59.8 17.8 61.2 17.2Q62.5 16.6 64 16.6Q65.5 16.6 66.8 17.2Q68.2 17.8 69.2 18.8Q70.2 19.8 70.8 21.2Q71.3 22.5 71.3 24ZM53.2 100Q53.2 95.5 56.4 92.4Q59.5 89.2 64 89.2Q68.5 89.2 71.6 92.4Q74.8 95.5 74.8 100Q74.8 104.5 71.6 107.6Q68.5 110.8 64 110.8Q59.5 110.8 56.4 107.6Q53.2 104.5 53.2 100Z"/>
 <path id="Regular" d="M72.4 24L72.4 74Q72.4 75.7 71.8 77.2Q71.1 78.8 69.9 79.9Q68.8 81.1 67.2 81.8Q65.7 82.4 64 82.4Q62.3 82.4 60.8 81.8Q59.2 81.1 58.1 79.9Q56.9 78.8 56.2 77.2Q55.6 75.7 55.6 74L55.6 24Q55.6 22.3 56.2 20.8Q56.9 19.2 58.1 18.1Q59.2 16.9 60.8 16.2Q62.3 15.6 64 15.6Q65.7 15.6 67.2 16.2Q68.8 16.9 69.9 18.1Q71.1 19.2 71.8 20.8Q72.4 22.3 72.4 24ZM52.6 100Q52.6 95.3 55.9 91.9Q59.3 88.6 64 88.6Q68.7 88.6 72.1 91.9Q75.4 95.3 75.4 100Q75.4 104.7 72.1 108.1Q68.7 111.4 64 111.4Q59.3 111.4 55.9 108.1Q52.6 104.7 52.6 100Z"/>
 <path id="Medium" d="M72.9 24L72.9 74Q72.9 75.8 72.2 77.4Q71.6 79.1 70.3 80.3Q69.1 81.6 67.4 82.2Q65.8 82.9 64 82.9Q62.2 82.9 60.6 82.2Q58.9 81.6 57.7 80.3Q56.4 79.1 55.8 77.4Q55.1 75.8 55.1 74L55.1 24Q55.1 22.2 55.8 20.6Q56.4 18.9 57.7 17.7Q58.9 16.4 60.6 15.8Q62.2 15.1 64 15.1Q65.8 15.1 67.4 15.8Q69.1 16.4 70.3 17.7Q71.6 18.9 72.2 20.6Q72.9 22.2 72.9 24ZM52.2 100Q52.2 95.1 55.7 91.7Q59.1 88.2 64 88.2Q68.9 88.2 72.3 91.7Q75.8 95.1 75.8 100Q75.8 104.9 72.3 108.3Q68.9 111.8 64 111.8Q59.1 111.8 55.7 108.3Q52.2 104.9 52.2 100Z"/>
 <path id="Semibold" d="M73.4 24L73.4 74Q73.4 75.9 72.7 77.6Q72 79.4 70.7 80.7Q69.4 82 67.6 82.7Q65.9 83.4 64 83.4Q62.1 83.4 60.4 82.7Q58.6 82 57.3 80.7Q56 79.4 55.3 77.6Q54.5 75.9 54.5 74L54.5 24Q54.5 22.1 55.3 20.4Q56 18.6 57.3 17.3Q58.6 16 60.4 15.3Q62.1 14.6 64 14.6Q65.9 14.6 67.6 15.3Q69.4 16 70.7 17.3Q72 18.6 72.7 20.4Q73.4 22.1 73.4 24ZM51.9 100Q51.9 95 55.5 91.5Q59 87.9 64 87.9Q69 87.9 72.5 91.5Q76.1 95 76.1 100Q76.1 105 72.5 108.5Q69 112.1 64 112.1Q59 112.1 55.5 108.5Q51.9 105 51.9 100Z"/>
@@ -12,94 +9,67 @@
 <path id="Black" d="M75.6 24L75.6 74Q75.5 76.3 74.7 78.4Q73.8 80.5 72.2 82.2Q70.5 83.8 68.4 84.7Q66.3 85.5 64 85.6Q61.7 85.5 59.6 84.7Q57.5 83.8 55.8 82.2Q54.2 80.5 53.3 78.4Q52.4 76.3 52.5 74L52.5 24Q52.4 21.7 53.3 19.6Q54.2 17.5 55.8 15.8Q57.5 14.2 59.6 13.3Q61.7 12.4 64 12.4Q66.3 12.4 68.4 13.3Q70.5 14.2 72.2 15.8Q73.8 17.5 74.7 19.6Q75.5 21.7 75.6 24ZM50.7 100Q50.7 94.5 54.6 90.6Q58.5 86.7 64 86.7Q69.5 86.7 73.4 90.6Q77.3 94.5 77.3 100Q77.3 105.5 73.4 109.4Q69.5 113.3 64 113.3Q58.5 113.3 54.6 109.4Q50.7 105.5 50.7 100Z"/>
 </defs>
 <g id="Guides" stroke="#27aae1" stroke-width="0.5">
-<path id="Baseline-S" d="M0 146l1800 0"/>
-<path id="Capline-S" d="M0 76l1800 0"/>
-<path id="Baseline-M" d="M0 346l1800 0"/>
-<path id="Capline-M" d="M0 276l1800 0"/>
-<path id="Baseline-L" d="M0 546l1800 0"/>
-<path id="Capline-L" d="M0 476l1800 0"/>
-<path id="left-margin-Ultralight-S" d="M88.50 56l0 110"/>
-<path id="right-margin-Ultralight-S" d="M111.50 56l0 110"/>
-<path id="left-margin-Ultralight-M" d="M86.39 256l0 110"/>
-<path id="right-margin-Ultralight-M" d="M113.61 256l0 110"/>
-<path id="left-margin-Ultralight-L" d="M83.73 456l0 110"/>
-<path id="right-margin-Ultralight-L" d="M116.27 456l0 110"/>
-<path id="left-margin-Thin-S" d="M288.21 56l0 110"/>
-<path id="right-margin-Thin-S" d="M311.79 56l0 110"/>
-<path id="left-margin-Thin-M" d="M286.02 256l0 110"/>
-<path id="right-margin-Thin-M" d="M313.98 256l0 110"/>
-<path id="left-margin-Thin-L" d="M283.26 456l0 110"/>
-<path id="right-margin-Thin-L" d="M316.74 456l0 110"/>
-<path id="left-margin-Light-S" d="M487.89 56l0 110"/>
-<path id="right-margin-Light-S" d="M512.11 56l0 110"/>
-<path id="left-margin-Light-M" d="M485.61 256l0 110"/>
-<path id="right-margin-Light-M" d="M514.39 256l0 110"/>
-<path id="left-margin-Light-L" d="M482.74 456l0 110"/>
-<path id="right-margin-Light-L" d="M517.26 456l0 110"/>
-<path id="left-margin-Regular-S" d="M687.42 56l0 110"/>
-<path id="right-margin-Regular-S" d="M712.58 56l0 110"/>
-<path id="left-margin-Regular-M" d="M685.01 256l0 110"/>
-<path id="right-margin-Regular-M" d="M714.99 256l0 110"/>
-<path id="left-margin-Regular-L" d="M681.97 456l0 110"/>
-<path id="right-margin-Regular-L" d="M718.03 456l0 110"/>
-<path id="left-margin-Medium-S" d="M887.18 56l0 110"/>
-<path id="right-margin-Medium-S" d="M912.82 56l0 110"/>
-<path id="left-margin-Medium-M" d="M884.70 256l0 110"/>
-<path id="right-margin-Medium-M" d="M915.30 256l0 110"/>
-<path id="left-margin-Medium-L" d="M881.58 456l0 110"/>
-<path id="right-margin-Medium-L" d="M918.42 456l0 110"/>
-<path id="left-margin-Semibold-S" d="M1086.95 56l0 110"/>
-<path id="right-margin-Semibold-S" d="M1113.05 56l0 110"/>
-<path id="left-margin-Semibold-M" d="M1084.40 256l0 110"/>
-<path id="right-margin-Semibold-M" d="M1115.60 256l0 110"/>
-<path id="left-margin-Semibold-L" d="M1081.20 456l0 110"/>
-<path id="right-margin-Semibold-L" d="M1118.80 456l0 110"/>
-<path id="left-margin-Bold-S" d="M1286.63 56l0 110"/>
-<path id="right-margin-Bold-S" d="M1313.37 56l0 110"/>
-<path id="left-margin-Bold-M" d="M1284.00 256l0 110"/>
-<path id="right-margin-Bold-M" d="M1316.00 256l0 110"/>
-<path id="left-margin-Bold-L" d="M1280.68 456l0 110"/>
-<path id="right-margin-Bold-L" d="M1319.32 456l0 110"/>
-<path id="left-margin-Heavy-S" d="M1486.32 56l0 110"/>
-<path id="right-margin-Heavy-S" d="M1513.68 56l0 110"/>
-<path id="left-margin-Heavy-M" d="M1483.59 256l0 110"/>
-<path id="right-margin-Heavy-M" d="M1516.41 256l0 110"/>
-<path id="left-margin-Heavy-L" d="M1480.17 456l0 110"/>
-<path id="right-margin-Heavy-L" d="M1519.83 456l0 110"/>
-<path id="left-margin-Black-S" d="M1686.00 56l0 110"/>
-<path id="right-margin-Black-S" d="M1714.00 56l0 110"/>
-<path id="left-margin-Black-M" d="M1683.19 256l0 110"/>
-<path id="right-margin-Black-M" d="M1716.81 256l0 110"/>
-<path id="left-margin-Black-L" d="M1679.65 456l0 110"/>
-<path id="right-margin-Black-L" d="M1720.35 456l0 110"/>
+<path id="Baseline-S" d="M0 146l1200 0"/>
+<path id="Capline-S" d="M0 76l1200 0"/>
+<path id="Baseline-M" d="M0 346l1200 0"/>
+<path id="Capline-M" d="M0 276l1200 0"/>
+<path id="Baseline-L" d="M0 546l1200 0"/>
+<path id="Capline-L" d="M0 476l1200 0"/>
+<path id="left-margin-Regular-S" d="M87.42 56l0 110"/>
+<path id="right-margin-Regular-S" d="M112.58 56l0 110"/>
+<path id="left-margin-Regular-M" d="M85.01 256l0 110"/>
+<path id="right-margin-Regular-M" d="M114.99 256l0 110"/>
+<path id="left-margin-Regular-L" d="M81.97 456l0 110"/>
+<path id="right-margin-Regular-L" d="M118.03 456l0 110"/>
+<path id="left-margin-Medium-S" d="M287.18 56l0 110"/>
+<path id="right-margin-Medium-S" d="M312.82 56l0 110"/>
+<path id="left-margin-Medium-M" d="M284.70 256l0 110"/>
+<path id="right-margin-Medium-M" d="M315.30 256l0 110"/>
+<path id="left-margin-Medium-L" d="M281.58 456l0 110"/>
+<path id="right-margin-Medium-L" d="M318.42 456l0 110"/>
+<path id="left-margin-Semibold-S" d="M486.95 56l0 110"/>
+<path id="right-margin-Semibold-S" d="M513.05 56l0 110"/>
+<path id="left-margin-Semibold-M" d="M484.40 256l0 110"/>
+<path id="right-margin-Semibold-M" d="M515.60 256l0 110"/>
+<path id="left-margin-Semibold-L" d="M481.20 456l0 110"/>
+<path id="right-margin-Semibold-L" d="M518.80 456l0 110"/>
+<path id="left-margin-Bold-S" d="M686.63 56l0 110"/>
+<path id="right-margin-Bold-S" d="M713.37 56l0 110"/>
+<path id="left-margin-Bold-M" d="M684.00 256l0 110"/>
+<path id="right-margin-Bold-M" d="M716.00 256l0 110"/>
+<path id="left-margin-Bold-L" d="M680.68 456l0 110"/>
+<path id="right-margin-Bold-L" d="M719.32 456l0 110"/>
+<path id="left-margin-Heavy-S" d="M886.32 56l0 110"/>
+<path id="right-margin-Heavy-S" d="M913.68 56l0 110"/>
+<path id="left-margin-Heavy-M" d="M883.59 256l0 110"/>
+<path id="right-margin-Heavy-M" d="M916.41 256l0 110"/>
+<path id="left-margin-Heavy-L" d="M880.17 456l0 110"/>
+<path id="right-margin-Heavy-L" d="M919.83 456l0 110"/>
+<path id="left-margin-Black-S" d="M1086.00 56l0 110"/>
+<path id="right-margin-Black-S" d="M1114.00 56l0 110"/>
+<path id="left-margin-Black-M" d="M1083.19 256l0 110"/>
+<path id="right-margin-Black-M" d="M1116.81 256l0 110"/>
+<path id="left-margin-Black-L" d="M1079.65 456l0 110"/>
+<path id="right-margin-Black-L" d="M1120.35 456l0 110"/>
 </g>
 <g id="Symbols">
-<g id="Ultralight-S" transform="translate(52 63) scale(0.75)"><use href="#Ultralight"/></g>
-<g id="Ultralight-M" transform="translate(38.5 249.5) scale(0.9609)"><use href="#Ultralight"/></g>
-<g id="Ultralight-L" transform="translate(21.5 432.5) scale(1.227)"><use href="#Ultralight"/></g>
-<g id="Thin-S" transform="translate(252 63) scale(0.75)"><use href="#Thin"/></g>
-<g id="Thin-M" transform="translate(238.5 249.5) scale(0.9609)"><use href="#Thin"/></g>
-<g id="Thin-L" transform="translate(221.5 432.5) scale(1.227)"><use href="#Thin"/></g>
-<g id="Light-S" transform="translate(452 63) scale(0.75)"><use href="#Light"/></g>
-<g id="Light-M" transform="translate(438.5 249.5) scale(0.9609)"><use href="#Light"/></g>
-<g id="Light-L" transform="translate(421.5 432.5) scale(1.227)"><use href="#Light"/></g>
-<g id="Regular-S" transform="translate(652 63) scale(0.75)"><use href="#Regular"/></g>
-<g id="Regular-M" transform="translate(638.5 249.5) scale(0.9609)"><use href="#Regular"/></g>
-<g id="Regular-L" transform="translate(621.5 432.5) scale(1.227)"><use href="#Regular"/></g>
-<g id="Medium-S" transform="translate(852 63) scale(0.75)"><use href="#Medium"/></g>
-<g id="Medium-M" transform="translate(838.5 249.5) scale(0.9609)"><use href="#Medium"/></g>
-<g id="Medium-L" transform="translate(821.5 432.5) scale(1.227)"><use href="#Medium"/></g>
-<g id="Semibold-S" transform="translate(1052 63) scale(0.75)"><use href="#Semibold"/></g>
-<g id="Semibold-M" transform="translate(1038.5 249.5) scale(0.9609)"><use href="#Semibold"/></g>
-<g id="Semibold-L" transform="translate(1021.5 432.5) scale(1.227)"><use href="#Semibold"/></g>
-<g id="Bold-S" transform="translate(1252 63) scale(0.75)"><use href="#Bold"/></g>
-<g id="Bold-M" transform="translate(1238.5 249.5) scale(0.9609)"><use href="#Bold"/></g>
-<g id="Bold-L" transform="translate(1221.5 432.5) scale(1.227)"><use href="#Bold"/></g>
-<g id="Heavy-S" transform="translate(1452 63) scale(0.75)"><use href="#Heavy"/></g>
-<g id="Heavy-M" transform="translate(1438.5 249.5) scale(0.9609)"><use href="#Heavy"/></g>
-<g id="Heavy-L" transform="translate(1421.5 432.5) scale(1.227)"><use href="#Heavy"/></g>
-<g id="Black-S" transform="translate(1652 63) scale(0.75)"><use href="#Black"/></g>
-<g id="Black-M" transform="translate(1638.5 249.5) scale(0.9609)"><use href="#Black"/></g>
-<g id="Black-L" transform="translate(1621.5 432.5) scale(1.227)"><use href="#Black"/></g>
+<g id="Regular-S" transform="translate(52 63) scale(0.75)"><use href="#Regular"/></g>
+<g id="Regular-M" transform="translate(38.5 249.5) scale(0.9609)"><use href="#Regular"/></g>
+<g id="Regular-L" transform="translate(21.5 432.5) scale(1.227)"><use href="#Regular"/></g>
+<g id="Medium-S" transform="translate(252 63) scale(0.75)"><use href="#Medium"/></g>
+<g id="Medium-M" transform="translate(238.5 249.5) scale(0.9609)"><use href="#Medium"/></g>
+<g id="Medium-L" transform="translate(221.5 432.5) scale(1.227)"><use href="#Medium"/></g>
+<g id="Semibold-S" transform="translate(452 63) scale(0.75)"><use href="#Semibold"/></g>
+<g id="Semibold-M" transform="translate(438.5 249.5) scale(0.9609)"><use href="#Semibold"/></g>
+<g id="Semibold-L" transform="translate(421.5 432.5) scale(1.227)"><use href="#Semibold"/></g>
+<g id="Bold-S" transform="translate(652 63) scale(0.75)"><use href="#Bold"/></g>
+<g id="Bold-M" transform="translate(638.5 249.5) scale(0.9609)"><use href="#Bold"/></g>
+<g id="Bold-L" transform="translate(621.5 432.5) scale(1.227)"><use href="#Bold"/></g>
+<g id="Heavy-S" transform="translate(852 63) scale(0.75)"><use href="#Heavy"/></g>
+<g id="Heavy-M" transform="translate(838.5 249.5) scale(0.9609)"><use href="#Heavy"/></g>
+<g id="Heavy-L" transform="translate(821.5 432.5) scale(1.227)"><use href="#Heavy"/></g>
+<g id="Black-S" transform="translate(1052 63) scale(0.75)"><use href="#Black"/></g>
+<g id="Black-M" transform="translate(1038.5 249.5) scale(0.9609)"><use href="#Black"/></g>
+<g id="Black-L" transform="translate(1021.5 432.5) scale(1.227)"><use href="#Black"/></g>
 </g>
 </svg>

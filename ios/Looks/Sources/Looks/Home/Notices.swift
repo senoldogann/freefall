@@ -1,0 +1,46 @@
+import SwiftUI
+
+/// Something short that the owner should know, for as long as it is true.
+public enum Notice: Hashable, Sendable {
+    /// Without the Mac there is only what the phone does by itself.
+    case noMac
+    /// Nothing is asked at the moment, and until when, in words. A touch ends it.
+    case fullTrust(end: String)
+}
+
+/// A chip for each notice.
+struct Notices: View {
+    let notices: [Notice]
+    let endFullTrust: () -> Void
+    @Environment(\.look) private var look
+    @Environment(\.multilineTextAlignment) private var alignment
+
+    var body: some View {
+        if !notices.isEmpty {
+            let shape = look.corners[\.chip]
+            VStack(alignment: alignment.asHorizontal, spacing: 8) {
+                ForEach(notices, id: \.self) { notice in
+                    switch notice {
+                    case .noMac: chip("Mac'ine bağlı değil", .warning).surface(.card, in: shape)
+                    case let .fullTrust(end):
+                        Button(action: endFullTrust) { chip("Tam yetki · \(end)", .unlock).frame(minHeight: 44).contentShape(.rect) }
+                            .buttonStyle(.plain)
+                            .surface(.control, in: shape)
+                            .accessibilityHint("Bitirir")
+                    }
+                }
+            }
+            .placed(.notices)
+            .entering(\.entrance)
+        }
+    }
+
+    private func chip(_ text: String, _ glyph: Glyph) -> some View {
+        Label { Text(text) } icon: { Sign(glyph) }
+            .labelStyle(.titleAndIcon)
+            .typeset(\.label)
+            .foregroundStyle(.signalText)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 8)
+    }
+}

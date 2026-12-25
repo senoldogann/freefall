@@ -1,0 +1,122 @@
+import LocalAuthentication
+import Looks
+import SwiftUI
+
+/// How much Freefall may do without asking. Full trust needs the owner's face, and it ends by itself unless he says
+/// otherwise.
+struct TrustPage: View {
+    let assistant: Assistant
+    @State private var span = Trust.Span.halfHour
+    @State private var problem: String?
+
+    var body: some View {
+        TimelineView(.everyMinute) { timeline in
+            let trust = assistant.trust.current(at: timeline.date)
+            Page {
+                Section {
+                    ForEach(Trust.Mode.allCases) { mode in row(mode, isChosen: mode == trust.mode) }
+                } footer: {
+                    Footer("Ödeme, yeni hesap ve telefonun bağlantısını kesecek adımlar için her zaman sorarım. Şifreni ve güvenlik ayarlarını yalnızca sen değiştirirsin.")
+                }
+                Section {
+                    if trust.mode == .full {
+                        LabeledContent("Biter") { Text(trust.end).foregroundStyle(.soft) }
+                        Button("Şimdi bitir") { assistant.trust = .usual }
+                    } else {
+                        Picker("Süre", selection: $span) {
+                            ForEach(Trust.Span.allCases) { Text($0.name).tag($0) }
+                        }
+                    }
+                } header: {
+                    Header("Tam yetki")
+                } footer: {
+                    Footer("Açmak için Face ID gerekir. Süre dolunca kendiliğinden Akıllı'ya dönerim. Planlanmış işlerde tam yetkiyi hiç kullanmam.")
+                }
+            }
+        }
+        .navigationTitle("Ne kadar sorayım?")
+        .alert("Tam yetki açılmadı", isPresented: .constant(problem != nil), presenting: problem) { _ in
+            Button("Tamam") { problem = nil }
+        } message: { Text($0) }
+    }
+
+    private func row(_ mode: Trust.Mode, isChosen: Bool) -> some View {
+        Button { choose(mode) } label: {
+            HStack(spacing: 16) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(mode.name)
+                    Text(mode.promise).typeset(\.detail).foregroundStyle(.soft)
+                }
+                Spacer(minLength: 0)
+                Sign(.check).foregroundStyle(.signalText).opacity(isChosen ? 1 : 0)
+            }
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(isChosen ? .isSelected : [])
+    }
+
+    private func choose(_ mode: Trust.Mode) {
+        guard mode == .full else { return assistant.trust = Trust(mode: mode, until: nil) }
+        Task {
+            // the passcode is not enough, because the Mac knows it
+            let face = LAContext()
+            face.localizedFallbackTitle = ""
+            do {
+                guard try await face.evaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, localizedReason: "Sormadan iş yapmama izin vermek için") else { return }
+                assistant.trust = Trust(mode: .full, until: span.end(from: .now, in: .current))
+            } catch LAError.userCancel, LAError.appCancel, LAError.systemCancel {
+                return
+            } catch {
+                problem = "Seni Face ID ile tanıyamadım."
+            }
+        }
+    }
+}
+
+extension Trust {
+    /// How long full trust lasts.
+    enum Span: CaseIterable, Identifiable {
+        case halfHour, today, open
+
+        var id: Self { self }
+
+        var name: String {
+            switch self {
+            case .halfHour: "30 dakika"
+            case .today: "Bugün bitene kadar"
+            case .open: "Ben bitirene kadar"
+            }
+        }
+
+        func end(from date: Date, in calendar: Calendar) -> Date? {
+            switch self {
+            case .halfHour: date.addingTimeInterval(30 * 60)
+            case .today: calendar.dateInterval(of: .day, for: date)?.end
+            case .open: nil
+            }
+        }
+    }
+
+    /// "14:30'a kadar" without the case ending, which would have to follow the sound of the number.
+    var end: String { until.map { "bitiş \($0.formatted(date: .omitted, time: .shortened))" } ?? "sen bitirene kadar" }
+}
+
+extension Trust.Mode {
+    var name: String {
+        switch self {
+        case .ask: "Her adımda sor"
+        case .smart: "Akıllı"
+        case .full: "Tam yetki"
+        }
+    }
+
+    /// What the owner can count on in this mode; `rule` in mac/src/core/guard.rs keeps it.
+    var promise: String {
+        switch self {
+        case .ask: "Geri alınamayan ya da başkasını ilgilendiren her adımda onayını isterim."
+        case .smart: "Açıkça istediğin şeyi yaparım. Emin değilsem, bir şey yayınlıyorsam ya da uygulama kuruyorsam sorarım."
+        case .full: "İstediğin her şeyi sormadan yaparım. İstemediğin bir şeyi yine yapmam."
+        }
+    }
+}

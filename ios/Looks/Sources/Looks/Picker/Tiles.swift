@@ -7,8 +7,8 @@ struct FamilyTile: View {
     let choose: () -> Void
 
     var body: some View {
-        Tile(name: family?.name ?? "Görünümünki", isChosen: isChosen, choose: choose) {
-            Text(verbatim: "Ağış").typeset(\.question).lineLimit(1).environment(\.family, family)
+        Tile(name: family?.name ?? "Görünüme göre", isChosen: isChosen, choose: choose) {
+            Text(verbatim: "Yağış").typeset(\.question).lineLimit(1).environment(\.family, family)
         }
     }
 }

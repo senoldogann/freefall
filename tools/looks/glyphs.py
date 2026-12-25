@@ -6,7 +6,7 @@
 
 usage: uv run tools/looks/glyphs.py
 
-Every sign exists in both sets under the same name, once for every weight of text, so that it grows and gets bolder with
+Every sign exists in both sets under the same name, once for each weight our text has, so that it grows and gets bolder with
 the words next to it. `phosphor` is solid, `lucide` is drawn in heavy lines. To add a sign, add a line to GLYPHS and a case
 to `Glyph` in ios/Looks/Sources/Looks/Value/Glyph.swift.
 """
@@ -28,11 +28,12 @@ CACHE = File.home() / "Library/Caches/freefall/looks-work/glyphs"
 PHOSPHOR = "https://raw.githubusercontent.com/phosphor-icons/core/2b75f3ad12b420c9504ef05df8d2564a28f8500e"
 LUCIDE = "https://raw.githubusercontent.com/lucide-icons/lucide/92e9f3192b35c5ef10375626234e68bf29afde52"
 
-WEIGHTS = ["Ultralight", "Thin", "Light", "Regular", "Medium", "Semibold", "Bold", "Heavy", "Black"]
+# next to lighter text the system takes Regular; a scale that is missing it would draw as nothing (tried 2026-12-25)
+WEIGHTS = ["Regular", "Medium", "Semibold", "Bold", "Heavy", "Black"]
 # how wide a line is at each weight, and how much a solid shape grows, in units of the set's own grid
-PHOSPHOR_LINE = [17.0, 19.0, 21.0, 24.0, 25.5, 27.0, 29.0, 31.0, 33.0]
-PHOSPHOR_GROWTH = [0.0, 0.8, 1.6, 2.6, 3.2, 3.8, 4.8, 5.8, 6.8]
-LUCIDE_LINE = [1.7, 1.9, 2.1, 2.4, 2.55, 2.7, 2.9, 3.1, 3.3]
+PHOSPHOR_LINE = [24.0, 25.5, 27.0, 29.0, 31.0, 33.0]
+PHOSPHOR_GROWTH = [2.6, 3.2, 3.8, 4.8, 5.8, 6.8]
+LUCIDE_LINE = [2.4, 2.55, 2.7, 2.9, 3.1, 3.3]
 
 
 class Recipe(NamedTuple):
@@ -77,6 +78,7 @@ GLYPHS: Dict[str, Tuple[Recipe, Recipe]] = {
     "open": (line("arrow-up-right", 1.2), line("arrow-up-right", 1.2)),
     "close": (line("x", 1.25), line("x", 1.25)),
     "plus": (line("plus", 1.25), line("plus", 1.25)),
+    "minus": (line("minus", 1.25), line("minus", 1.25)),
     "forward": (line("caret-right", 1.25), line("chevron-right", 1.25)),
     "search": (line("magnifying-glass", 1.15), line("search", 1.1)),
     "play": (solid("play"), body("play", 1)),
@@ -91,6 +93,7 @@ GLYPHS: Dict[str, Tuple[Recipe, Recipe]] = {
     "weather": (solid("cloud-sun"), line("cloud-sun", 1)),
     "place": (solid("map-pin"), line("map-pin", 1)),
     "lock": (solid("lock-simple"), line("lock", 1)),
+    "unlock": (solid("lock-simple-open"), line("lock-open", 1)),
     "shield": (solid("shield-check"), line("shield-check", 1)),
     "key": (solid("key"), line("key-round", 0.95)),
     "person": (bust("user"), line("user-round", 1)),
@@ -101,6 +104,8 @@ GLYPHS: Dict[str, Tuple[Recipe, Recipe]] = {
     "palette": (solid("palette"), line("palette", 0.95)),
     "textSize": (line("text-aa", 1), line("a-large-small", 1)),
     "button": (solid("hand-tap"), line("pointer", 1)),
+    "camera": (solid("camera"), line("camera", 1)),
+    "switches": (solid("toggle-right"), line("toggle-right", 1)),
     "phone": (solid("device-mobile"), line("smartphone", 1)),
     "mac": (solid("desktop"), line("monitor", 1)),
     "link": (solid("plugs-connected"), line("plug", 1)),

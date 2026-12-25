@@ -13,6 +13,8 @@ public struct HomeScreen: View {
     public var body: some View {
         look.drawing.anyHome(parts)
             .animation(look.motion.flow, value: parts.flight.phase)
+            .animation(look.motion.flow, value: parts.state.notices)
+            .animation(look.motion.flow, value: parts.state.needsPermission)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background {
                 Running(flight: parts.flight, level: parts.level, rate: look.motion.backdropRate) { look.drawing.anyBackdrop($0) }

@@ -8,11 +8,26 @@ public enum Samples {
     public static let time = 1000.3
 
     public static func home(_ phase: Phase) -> HomeState {
-        HomeState(flight: flight(phase), isMacThere: phase != .idle, needsPermission: false, past: phase == .landed || phase == .failed ? past : [])
+        let notices: [Notice] = switch phase {
+        case .idle: [.noMac]
+        case .working: [.fullTrust(end: "bitiş 14:30")]
+        default: []
+        }
+        return HomeState(flight: flight(phase), notices: notices, needsPermission: false, past: phase == .landed || phase == .failed ? past : [])
     }
 
     /// The first start: nothing is allowed, nothing is connected, nothing was asked.
-    public static let firstStart = HomeState(flight: flight(.idle), isMacThere: false, needsPermission: true, past: [])
+    public static let firstStart = HomeState(flight: flight(.idle), notices: [.noMac], needsPermission: true, past: [])
+
+    /// Everything at once, and an answer that takes many lines. It has to be read by scrolling, not cut off.
+    public static let crowded = HomeState(
+        flight: Flight(
+            phase: .landed, altitude: 0, heard: "Bugün neler var, akşam hava nasıl olacak ve yarın için alarmım kurulu mu?",
+            status: "Üç randevun var: 09.30'da diş hekimi, 13.00'te Elif'le öğle yemeği, 17.45'te veli toplantısı. Akşam yağmur bekleniyor, eve dönerken trafik yoğun olabilir. Yarın sabah için alarmın 07.00'ye kurulu.",
+            inquiry: nil
+        ),
+        notices: [.noMac, .fullTrust(end: "sen bitirene kadar")], needsPermission: true, past: past
+    )
 
     public static func flight(_ phase: Phase) -> Flight {
         switch phase {

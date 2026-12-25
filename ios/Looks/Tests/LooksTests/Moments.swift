@@ -10,7 +10,7 @@ enum Moments {
     static func state(_ phase: Phase) -> HomeState {
         var state = Samples.home(phase)
         state.needsPermission = true
-        state.isMacThere = false
+        state.notices = [.noMac, .fullTrust(end: "sen bitirene kadar")]
         return state
     }
 

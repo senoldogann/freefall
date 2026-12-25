@@ -8,9 +8,9 @@ import Testing
 struct HomeTests {
     @Test("every part that has something to show is on the screen, and only once", arguments: Look.all, Phase.allCases)
     func parts(look: Look, phase: Phase) throws {
-        var expected: Set<HomePart> = [.stage, .controls, .wordmark, .settings]
+        var expected: Set<HomePart> = [.stage, .notices, .controls, .wordmark, .settings]
         expected.formUnion(phase == .asking ? [.question] : [.words])
-        if !phase.isBusy { expected.formUnion([.connection, .permission, .past]) }
+        if !phase.isBusy { expected.formUnion([.permission, .past]) }
         let found = try Moments.parts(look, phase, .large)
         #expect(expected.subtracting(found.keys).isEmpty, "missing: \(expected.subtracting(found.keys))")
         #expect(Set(found.keys).subtracting(expected).isEmpty, "nothing to show, but there: \(Set(found.keys).subtracting(expected))")

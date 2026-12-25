@@ -20,8 +20,9 @@ public struct HomeParts {
     /// Takes the place of the words while the owner has to decide. Follows `multilineTextAlignment`.
     public var question: some View { QuestionCard(inquiry: flight.inquiry) }
 
-    /// Says that the Mac is missing.
-    public var connection: some View { ConnectionChip(isShown: !state.isMacThere && !flight.phase.isBusy) }
+    /// Chips for what the owner should know right now: that the Mac is missing, that nothing is asked for a while. There may be
+    /// several, at any moment, or none. Follows `multilineTextAlignment`.
+    public var notices: some View { Notices(notices: state.notices, endFullTrust: actions.endFullTrust) }
 
     /// Asks once for what iOS wants to be asked.
     public var permission: some View { PermissionCard(isShown: state.needsPermission && !flight.phase.isBusy, allow: actions.allow) }
@@ -50,7 +51,7 @@ public enum PastStyle: Hashable, Sendable {
 
 /// The parts by name, so that a test can see whether a look has forgotten one.
 public enum HomePart: Hashable, Sendable {
-    case stage, words, question, connection, permission, past, controls, wordmark, settings
+    case stage, words, question, notices, permission, past, controls, wordmark, settings
 }
 
 /// Where the parts are that a look has placed.

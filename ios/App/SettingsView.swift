@@ -34,6 +34,11 @@ struct SettingsView: View {
                     Footer("İzin verirsen bunları ekranda gezinmeden, Mac'in kapalıyken bile hemen yaparım.")
                 }
                 Section {
+                    NavigationLink { TrustPage(assistant: assistant) } label: {
+                        LabeledContent("Ne kadar sorayım?") { Text(assistant.trust.current(at: .now).mode.name).foregroundStyle(.soft) }
+                    }
+                }
+                Section {
                     if assistant.plans.isEmpty {
                         Text("Henüz yok. Örneğin \"her sabah 8'de hava durumunu söyle\" de.").foregroundStyle(.soft)
                     }

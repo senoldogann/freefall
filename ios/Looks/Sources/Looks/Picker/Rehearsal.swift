@@ -2,7 +2,7 @@ import Foundation
 
 /// A made-up request that a look plays when it is chosen, so that its motion is seen and not only its colours.
 enum Rehearsal {
-    static let still = HomeState(flight: Flight(phase: .idle, altitude: 0, heard: "", status: "", inquiry: nil), isMacThere: true, needsPermission: false, past: [])
+    static let still = HomeState(flight: Flight(phase: .idle, altitude: 0, heard: "", status: "", inquiry: nil), notices: [], needsPermission: false, past: [])
 
     /// Each moment with how long it lasts.
     static let moments: [(HomeState, Duration)] = [
@@ -24,7 +24,7 @@ enum Rehearsal {
         let request = "Yarın sabah 7'ye alarm kur"
         return HomeState(
             flight: Flight(phase: phase, altitude: altitude, heard: phase == .listening ? text : request, status: phase == .listening ? "" : text, inquiry: nil),
-            isMacThere: true, needsPermission: false, past: []
+            notices: [], needsPermission: false, past: []
         )
     }
 }

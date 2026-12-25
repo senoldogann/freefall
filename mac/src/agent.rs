@@ -425,7 +425,8 @@ impl<'a> Agent<'a> {
                 }
             }
             Action::Home => {
-                self.phone.open(HOME_SCREEN, None).await?;
+                let process = self.phone.open(HOME_SCREEN, None).await?;
+                self.arrive(process).await;
                 self.stir(QUIET).await?;
             }
             Action::Wait => {
@@ -635,10 +636,7 @@ impl<'a> Agent<'a> {
         }
         self.remember(risk);
         let process = self.phone.open(&bundle_id, link).await?;
-        let start = Instant::now();
-        while ax::front_app(self.phone.eyes()).await.ok().map(|app| app.pid) != Some(process) && start.elapsed() < Duration::from_secs(5) {
-            tokio::time::sleep(Duration::from_millis(20)).await;
-        }
+        self.arrive(process).await;
         let is_there_already = self.now.bundle_id == bundle_id;
         if !is_there_already || link.is_some() {
             // the page is read when somebody needs it: it may take long to load, and often this was all there was to do
@@ -648,6 +646,15 @@ impl<'a> Agent<'a> {
         self.is_just_opened = link.is_none();
         self.is_unseen = true;
         Ok(())
+    }
+
+    /// Waits until an app that was opened is in front. An app that is just leaving must not be read: iOS puts it to sleep in
+    /// the middle of an answer, and everybody behind it waits ten seconds (seen on the phone 2026-12-25).
+    async fn arrive(&self, process: i64) {
+        let start = Instant::now();
+        while ax::front_app(self.phone.eyes()).await.ok().map(|app| app.pid) != Some(process) && start.elapsed() < Duration::from_secs(5) {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
     }
 
     /// Searches inside an app: by a link where the app has one, else the way everybody does it.
