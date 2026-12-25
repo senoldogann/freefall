@@ -1,6 +1,7 @@
 #!/bin/zsh
 # Builds the app and puts it on the phone. usage: build-app.sh [Debug|Release] [project.yml|side-button.yml]
-# With FAR=1 it only builds; `deliver.sh` puts it on a phone that is not in the home network.
+# With FAR=1 it only builds; `deliver.sh` puts it on a phone that is not in the home network, `by-link.sh` on one that is on mobile
+# data. With LIGHT=1 as well only the first icon comes along: the others are most of what has to be downloaded.
 source ${0:A:h}/env.sh
 trap - EXIT INT TERM
 kind=${1:-Debug} log=$CACHE/ios_build.log
@@ -9,10 +10,11 @@ if [ -n "$FAR" ]; then
   # Xcode leaves out what other models need only when it sees the phone, and every icon brings 5 MB of pictures otherwise
   place=generic/platform=iOS only=("ASSETCATALOG_OTHER_FLAGS=--filter-for-device-model $FREEFALL_MODEL --filter-for-device-os-version 27.0")
 fi
+if [ -n "$LIGHT" ]; then only+=("EXCLUDED_SOURCE_FILE_NAMES=$(cd $ROOT/ios/App/Icons && echo Icon-*.icon)"); fi
 build_voice --release --lib --target aarch64-apple-ios || exit 1
 cd $ROOT/ios && xcodegen generate --quiet --spec ${2:-project.yml} || exit 1
 xcodebuild build -project Freefall.xcodeproj -scheme Freefall -configuration $kind -destination $place \
-  -derivedDataPath $CACHE/ios -allowProvisioningUpdates DEVELOPMENT_TEAM=$FREEFALL_TEAM $only -quiet > $log 2>&1
+  -derivedDataPath $CACHE/ios -allowProvisioningUpdates DEVELOPMENT_TEAM=$FREEFALL_TEAM "${only[@]}" -quiet > $log 2>&1
 result=$?
 grep -E 'error|warning: ' $log | sort -u | cut -c1-240 | head -24
 [ $result = 0 ] || exit $result
