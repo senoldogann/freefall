@@ -108,6 +108,7 @@ fn deed(line: &str) -> Deed {
         Ok(Action::Find { app, words }) => Deed { app: Some(app), words: Some(fold(&words)), control: None },
         Ok(Action::Type(_, words)) => Deed { words: Some(fold(&words)), ..Deed::default() },
         Ok(Action::Tap(aim) | Action::Hold(aim) | Action::Set(aim, _)) => Deed { control: name(aim), ..Deed::default() },
+        Ok(Action::Deed(_)) => Deed { control: Some(fold(line)), ..Deed::default() },
         _ => Deed::default(),
     }
 }
@@ -163,6 +164,7 @@ mod tests {
             &[good[0], good[1], good[2], "tap \"Al\""],
             &[good[0], "open \"Safari\" at \"https://duolingo-app.example/?app=*1\"", good[2]],
             &[good[0], "open \"Safari\"", good[1]],
+            &[good[0], good[1], "uninstall \"*1\""],
         ] {
             assert_eq!(taken(bad), None, "{bad:?}");
         }

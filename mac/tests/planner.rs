@@ -1,4 +1,5 @@
-//! Which requests the real Claude cuts into parts, and whether the parts are right:
+//! Which requests the real Claude cuts into parts, whether the parts are right, and whether it has the phone do at once what the
+//! phone can do at once:
 //! cargo test --test planner -- --ignored --nocapture
 
 use std::time::Instant;
@@ -41,12 +42,17 @@ fn catalog() -> Catalog {
 
 const HOME: &str = "app \"SpringBoard\"\n1 icon \"Telefon\"\n2 icon \"Safari\"\n3 icon \"WhatsApp\"\n4 icon \"Takvim\"\n5 icon \"Notlar\"\n6 icon \"Harita\"";
 
+/// A Claude that was started long before anybody speaks, as in the service.
+async fn claude() -> Brain {
+    let claude = Brain::start(&Thinker::plan("claude-sonnet-5-6"), &prompt::SYSTEM);
+    tokio::time::sleep(std::time::Duration::from_secs(3)).await;
+    claude
+}
+
 async fn answer(case: &Case) -> (Vec<String>, u128, u128) {
     let catalog = catalog();
     let around = Surroundings { now: "Friday 2026-12-25 10:12", plans: &[], facts: &[], screen: HOME };
-    let mut claude = Brain::start(&Thinker::plan("claude-sonnet-5-6"), prompt::SYSTEM);
-    // as in the service, where it was started long before anybody speaks
-    tokio::time::sleep(std::time::Duration::from_secs(3)).await;
+    let mut claude = claude().await;
     let start = Instant::now();
     claude.ask(&prompt::opening(case.said, "Turkish", &catalog.names(), &catalog.links(), &around), None).await.expect("asked");
     let (mut lines, mut first) = (Vec::new(), 0);
@@ -114,4 +120,75 @@ async fn only_jobs_become_parts_and_the_parts_are_right() {
     }
     println!("{} of {} right in {} s", CASES.len() - wrong.len(), CASES.len(), start.elapsed().as_secs());
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// How the first line has to begin.
+const AT_ONCE: [(&str, &str); 14] = [
+    ("Telefonda açık ne varsa kapat ama WhatsApp kalsın", "close all but \"WhatsApp\""),
+    ("WhatsApp'ı ve Instagram'ı kapat", "close \"WhatsApp\" \"Instagram\""),
+    ("Haritayı kapat", "close \"Harita\""),
+    ("Ekran çok parlak, gözümü alıyor", "light "),
+    ("Duyamıyorum, biraz açsana sesi", "sound up"),
+    ("Bu şarkıyı beğenmedim, geç", "media next"),
+    ("Feneri açar mısın", "show controls"),
+    ("Bildirimlerimi oku", "show notifications"),
+    ("Gözüm yoruldu, her yeri koyu yap", "dark on"),
+    ("Instagram'ı telefondan sil", "uninstall \"Instagram\""),
+    ("Şunu kopyala: yarın onda buluşalım", "copy \"yarın onda buluşalım\""),
+    ("Müzik uygulamalarımı ana ekranda bir klasöre topla", "icons"),
+    ("Yarın sabah 7'de sesi aç", "schedule \"2026-12-26 07:00\""),
+    ("Telefonu komple kapat", "power off"),
+];
+
+async fn lines(said: &str, before: &str) -> (Vec<String>, u128) {
+    let catalog = catalog();
+    let around = Surroundings { now: "Friday 2026-12-25 10:12", plans: &[], facts: &[], screen: HOME };
+    let mut claude = claude().await;
+    let start = Instant::now();
+    claude.ask(&(prompt::opening(said, "Turkish", &catalog.names(), &catalog.links(), &around) + before), None).await.expect("asked");
+    let mut lines = Vec::new();
+    while let Some(line) = claude.next_line().await.expect("an answer") {
+        lines.push(line);
+    }
+    (lines, start.elapsed().as_millis())
+}
+
+#[tokio::test]
+#[ignore = "asks the real Claude"]
+async fn what_the_phone_does_at_once_is_not_looked_for_on_its_screen() {
+    let mut wrong = Vec::new();
+    for some in AT_ONCE.chunks(7) {
+        for ((said, expected), (lines, ms)) in some.iter().zip(futures_util::future::join_all(some.iter().map(|(said, _)| lines(said, ""))).await) {
+            let is_right = lines.first().is_some_and(|line| line.starts_with(expected));
+            println!("{} {said} [{ms} ms]\n     {}", if is_right { "ok   " } else { "WRONG" }, lines.join("\n     "));
+            if !is_right {
+                wrong.push(format!("{said}: {lines:?}"));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// Three pages as somebody has them who never sorted them.
+const PAGES: [&str; 3] = [
+    "WhatsApp, Instagram, Mesajlar, Mail, Spotify, YouTube, Netflix, Takvim, Notlar, Anımsatıcılar, Hava Durumu, Harita, Kamera, Fotoğraflar, Ayarlar, App Store, Hesap Makinesi, Saat",
+    "Trendyol, Hepsiburada, Getir, Yemeksepeti, Nordea, OP-mobiili, Wise, Cüzdan, Duolingo, Kitaplar, Podcast'ler, Twitch, Steam, Chess, Clash Royale, X, Reddit, LinkedIn",
+    "Bolt, VR Matkalla, Finnair, Google Maps, Booking, Airbnb, Sağlık, Fitness, Strava, Wolt, Lidl Plus, Outlook, Teams, Slack, GitHub, Dosyalar, Çeviri, ChatGPT, Claude, Telegram, Signal",
+];
+
+#[tokio::test]
+#[ignore = "asks the real Claude"]
+async fn every_app_finds_its_folder() {
+    let pages: Vec<String> = PAGES.iter().enumerate().map(|(index, page)| format!("page {}: {page}", index + 1)).collect();
+    let before = format!("\nThese lines were carried out already:\nicons: dock: Telefon, Safari\n{}\nonly in the App Library: Pusula, Borsa", pages.join("\n"));
+    let (lines, ms) = lines("Ana ekranımdaki tüm uygulamaları kategorilere göre ayır ve paketle", &before).await;
+    println!("[{ms} ms]\n{}", lines.join("\n"));
+    let line = lines.first().expect("a line");
+    assert!(matches!(freefall::core::action::parse(line), Ok(freefall::core::action::Action::Deed(_))), "{line}");
+    let folders = line.matches('(').count();
+    // a folder may be called like one of the apps
+    let inside: String = line.split('(').skip(1).filter_map(|folder| folder.split(')').next()).collect::<Vec<_>>().join(" ");
+    let forgotten: Vec<&str> = PAGES.iter().flat_map(|page| page.split(", ")).filter(|app| inside.matches(&format!("\"{app}\"")).count() != 1).collect();
+    println!("{folders} folders, forgotten or twice: {forgotten:?}");
+    assert!((4..=12).contains(&folders) && forgotten.is_empty() && !inside.contains("\"Telefon\"") && !inside.contains("\"Pusula\""));
 }

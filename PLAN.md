@@ -221,6 +221,19 @@ what has been proved. It is loaded into every session through `CLAUDE.md`.
 - [ ] R4 A private backup of the repository, if the owner wants it.
 - [ ] R5 Release build of the app without the rehearsal door.
 
+## 12 Everything the phone can do
+
+Every ability is one file in `mac/src/abilities`, so one is added or taken out without touching anything else.
+
+- [~] A1 Closing apps, all, some or all but some, in the app switcher as the owner would; locking, screenshots, sound,
+      brightness, music, dark appearance, Control Center, notifications, copying, removing an app, starting the phone anew. 65
+      sentences need no thought, and Claude chose the right one for 14 of 14 others in 0.65 to 1.1 s (tests/planner.rs). iOS 27.2's
+      own code closes a card for whoever scrolls it down (SpringBoard.axbundle), and others opened the app switcher with one key
+      (github.com/ipbtools/ipb). Proof, on the phone: each of them once; all apps closed within 4 s. Open: none tried yet.
+- [~] A2 The home screen is sorted into folders by category, and can be as it was. On the Mac 2026-12-25: Claude put 57 apps into 8
+      folders in one line, none forgotten, 2.9 s. Proof, on the phone, with the owner's word: sorted, looked at, undone. Open: gaps
+      between icons and hidden pages are not told by iOS, so they do not come back.
+
 ## Regression set
 
 - `cd mac && cargo test`, `cargo clippy --all-targets`; `cd mac/vendor/jktcp && cargo test`; `cd ios/Reflex && swift test`;
@@ -229,7 +242,7 @@ what has been proved. It is loaded into every session through `CLAUDE.md`.
   aç|Pil|0" "Hesap Makinesi'ni aç|Hesap Makinesi|0"` once these are learned.
 - `cd mac && cargo test --test consent -- --ignored --nocapture` after any change to consent, prompts of the judge or modes.
 - `cd mac && cargo test --test memory -- --ignored --nocapture` after any change to the memory, its prompt or the agent's.
-- `cd mac && cargo test --test planner -- --ignored --nocapture` after any change to the prompt, and the same with `--test jobs`
+- `cd mac && cargo test --test planner -- --ignored --nocapture` after any change to the prompt or an ability, and the same with `--test jobs`
   after any change to jobs.
 - `tools/tour.sh "App Store'da Spotify sayfasını aç" "Yazı tipi boyutu ayarını aç" "saat kaç" "ayın 29'unda saat 2'de deneme
   toplantım var takvime kaydet" "geri al"`. Times must not grow.

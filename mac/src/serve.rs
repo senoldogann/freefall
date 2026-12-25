@@ -11,6 +11,7 @@ use jiff::civil::DateTime;
 use tokio::sync::{mpsc, oneshot, watch};
 use tracing::{info, warn};
 
+use crate::abilities;
 use crate::agent::{self, Agent, AgentError, Errand, Event, Outcome, Proof, Report, Task};
 use crate::aside::Behind;
 use crate::awake;
@@ -20,6 +21,7 @@ use crate::companion::{self, Companion, FromApp, Missing, PlanLine, ToApp};
 use crate::consent::{self, Consent};
 use crate::control;
 use crate::core::account::{self, SignIn};
+use crate::core::action::{self, Action};
 use crate::core::catalog::Catalog;
 use crate::core::fact;
 use crate::core::guard::Limits;
@@ -35,7 +37,7 @@ use crate::memory;
 use crate::phone::{self, Phone, PhoneError, Unlocking};
 use crate::remote;
 use crate::setup;
-use crate::store::{self, Choices, Habits, Jobs, Plans, StoreError};
+use crate::store::{self, Choices, Habits, Jobs, Layouts, Plans, StoreError};
 use crate::teacher;
 use crate::way::{Kind, Way};
 
@@ -91,6 +93,7 @@ pub async fn serve(udid: &str) -> Result<(), ServeError> {
         judge: judge(&thinker),
         brains,
         plans: Plans::load(&seal)?,
+        layouts: Layouts::load(&seal)?,
         is_passcode_wrong: false,
         is_paired: false,
         last: shift::left_over(&jobs),
@@ -197,7 +200,7 @@ struct Conversation {
 
 impl Conversation {
     fn new(thinker: &Thinker) -> Self {
-        Self { thinker: thinker.clone(), current: Brain::start(thinker, prompt::SYSTEM), spare: Brain::start(thinker, prompt::SYSTEM), last_used: None }
+        Self { thinker: thinker.clone(), current: Brain::start(thinker, &prompt::SYSTEM), spare: Brain::start(thinker, &prompt::SYSTEM), last_used: None }
     }
 
     /// Whether the next request belongs to what was just talked about. If not, or if nobody is left who heard it, a new
@@ -214,16 +217,16 @@ impl Conversation {
 
     /// With nobody who was there until now: the owner may have signed in with another account since they were started.
     fn renew(&mut self) {
-        self.spare = Brain::start(&self.thinker, prompt::SYSTEM);
+        self.spare = Brain::start(&self.thinker, &prompt::SYSTEM);
         self.start_over();
     }
 
     fn start_over(&mut self) {
         if !self.spare.is_there() {
-            self.spare = Brain::start(&self.thinker, prompt::SYSTEM);
+            self.spare = Brain::start(&self.thinker, &prompt::SYSTEM);
         }
         let allowance = self.current.allowance();
-        self.current = std::mem::replace(&mut self.spare, Brain::start(&self.thinker, prompt::SYSTEM));
+        self.current = std::mem::replace(&mut self.spare, Brain::start(&self.thinker, &prompt::SYSTEM));
         self.current.keep_allowance(allowance);
         self.last_used = None;
     }
@@ -240,6 +243,7 @@ struct Service {
     /// Whom the owner lets think.
     brains: Brains,
     plans: Plans,
+    layouts: Layouts,
     /// The phone refused the passcode; trying it again could lock the owner out.
     is_passcode_wrong: bool,
     /// The app was told the key. It is told once; an app that forgets it asks the owner.
@@ -283,6 +287,13 @@ struct Known {
     /// Nil for what needs no habit, such as opening an app.
     pattern: Option<String>,
     lines: Vec<String>,
+}
+
+impl Known {
+    /// The phone only has to be told, and an app that he wants closed does not have to come to the front first.
+    fn needs_no_page(&self) -> bool {
+        self.lines.first().is_some_and(|line| matches!(action::parse(line), Ok(Action::Deed(_))))
+    }
 }
 
 /// A task that is not begun a second time, and what the app is to hear if it asks for it once more.
@@ -487,13 +498,15 @@ impl Service {
                 Some(Some(FromApp::Hearing { text })) => {
                     last_word = Some(Instant::now());
                     hearing = Some((text.clone(), Instant::now()));
-                    if self.known(&text, &catalog).is_some() {
+                    let known = self.known(&text, &catalog);
+                    if known.is_some() {
                         hearing = None;
                         if let Some(app) = &app {
                             app.send(ToApp::Known { text: text.clone() });
                         }
                     }
-                    if let Some(named) = catalog.mentioned(&text)
+                    if !known.is_some_and(|known| known.needs_no_page())
+                        && let Some(named) = catalog.mentioned(&text)
                         && opened_early.as_ref() != Some(&named.bundle_id)
                         && !phone.is_locked().await?
                     {
@@ -565,6 +578,10 @@ impl Service {
             return Some(Known { pattern: None, lines: Vec::new() });
         }
         let names = self.keeper.names(now().date());
+        // no way that was learned is faster than what the phone does at once
+        if let Some(lines) = abilities::known(words, &names, catalog) {
+            return Some(Known { pattern: None, lines });
+        }
         if let Some((pattern, lines)) = habit::recall(self.habits.all(), words, &names)
             && !habit::is_wrong_for(&self.keeper.about(words, now().date()), words, &pattern, &lines)
         {
@@ -862,7 +879,7 @@ impl Service {
         };
         // with a guess they were told already
         let facts = if is_ahead { Vec::new() } else { self.keeper.tell(wish.request, is_following, now().date()) };
-        let task = Task { request: wish.request, words: wish.words, plans: &mut self.plans, facts, is_following, known: lines, limits, consent, book, hands, stopped };
+        let task = Task { request: wish.request, words: wish.words, plans: &mut self.plans, layouts: &mut self.layouts, facts, is_following, known: lines, limits, consent, book, hands, stopped };
         let mut open_question: Option<(Option<String>, oneshot::Sender<bool>)> = None;
         let mut open_order: Option<(String, oneshot::Sender<Result<String, String>>)> = None;
         let outcome = {
