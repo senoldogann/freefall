@@ -32,7 +32,7 @@ public struct IslandAnswerLabel: View {
             .typeset(\.heading)
             .foregroundStyle(isYes ? .onSignal : .ink)
             .lineLimit(1)
-            .frame(maxWidth: .infinity, minHeight: 38)
+            .frame(maxWidth: .infinity, minHeight: 36)
             .contentShape(.rect)
             .background(isYes ? .signal : .quiet, in: look.corners[\.island])
     }

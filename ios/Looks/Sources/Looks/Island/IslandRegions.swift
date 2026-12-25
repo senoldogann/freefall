@@ -1,7 +1,9 @@
 import SwiftUI
 
 // The Dynamic Island and the card on the lock screen, without what their buttons do: that only the app and its widgets
-// know. Apple leaves 160 points of height for either.
+// know. Apple leaves 160 points of height for either. In the island iOS cuts off whatever comes closer than 14 points to its
+// edge or stands in its round corners, and a question begins 41 points below the top. With 16 below, that leaves 103 (measured
+// on pictures of an iPhone 17 Pro Max, 2026-12-25).
 
 /// The upper left of the expanded island. A question needs the room, so the badge steps back.
 public struct IslandLeading: View {
@@ -11,7 +13,23 @@ public struct IslandLeading: View {
 
     public var body: some View {
         let isAsking = state.phase == .asking
-        IslandBadge(state: state, size: isAsking ? 24 : 46).padding(isAsking ? [.leading, .top] : .leading, isAsking ? 6 : 2)
+        IslandBadge(state: state, size: isAsking ? 20 : 46).padding(isAsking ? EdgeInsets(top: 4, leading: 12, bottom: -4, trailing: 0) : EdgeInsets(top: 12, leading: 4, bottom: 0, trailing: 0))
+    }
+}
+
+/// The upper right of the expanded island: what stops it, while something can be stopped. As low as the badge, so that both
+/// stand next to the text and clear of the corners.
+public struct IslandTrailing<Stop: View>: View {
+    private let state: IslandState
+    private let stop: Stop
+
+    public init(state: IslandState, @ViewBuilder stop: () -> Stop) {
+        self.state = state
+        self.stop = stop()
+    }
+
+    public var body: some View {
+        if state.phase == .listening || state.phase == .working { stop.padding(EdgeInsets(top: 12, leading: 0, bottom: 0, trailing: 4)) }
     }
 }
 
@@ -38,11 +56,11 @@ public struct IslandBottom<Answers: View>: View {
 
     public var body: some View {
         if let inquiry = state.inquiry {
-            VStack(alignment: .leading, spacing: 9) {
-                IslandQuestion(inquiry: inquiry)
+            VStack(alignment: .leading, spacing: 8) {
+                IslandQuestion(inquiry: inquiry).padding(.horizontal, 2)
                 answers
             }
-            .padding(.horizontal, 2)
+            .padding(.horizontal, 10)
         }
     }
 }

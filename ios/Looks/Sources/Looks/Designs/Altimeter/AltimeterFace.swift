@@ -3,17 +3,27 @@ import SwiftUI
 /// The instrument skydivers read on the way down, drawn at any size: large on the phone's screen, tiny in the Dynamic
 /// Island. 1 is the top of the jump, 0 the ground.
 struct AltimeterFace: View {
-    let altitude: Double
     /// Small dials keep only what can still be told apart.
-    let isDetailed: Bool
+    enum Detail { case needle, low, full }
+
+    let altitude: Double
+    let detail: Detail
 
     var body: some View {
         ZStack {
-            Ticks(isDetailed: isDetailed)
-            Needle(altitude: altitude, weight: isDetailed ? 1 : 1.9).fill(.signal)
+            if detail != .needle { Ticks(isDetailed: detail == .full) }
+            Needle(altitude: altitude, weight: weight).fill(.signal)
         }
         .aspectRatio(1, contentMode: .fit)
         .accessibilityHidden(true)
+    }
+
+    private var weight: Double {
+        switch detail {
+        case .full: 1
+        case .low: 1.9
+        case .needle: 2.6
+        }
     }
 }
 

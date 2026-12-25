@@ -28,9 +28,11 @@ public struct IslandQuestion: View {
     public var body: some View {
         VStack(alignment: .leading, spacing: 2) {
             Text("\(inquiry.question) \(Text(inquiry.place).font(lettering.font(\.body)).foregroundStyle(.soft))")
+                .lineHeight(.multiple(factor: 1.2))
                 .typeset(\.heading)
                 .lineLimit(1)
             Text(inquiry.content)
+                .lineHeight(.multiple(factor: 1.2))
                 .typeset(\.detail)
                 .lineLimit(2)
                 .fixedSize(horizontal: false, vertical: true)
