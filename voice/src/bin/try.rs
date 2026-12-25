@@ -1,5 +1,5 @@
-//! Says a text on the Mac, writes it to a file and tells how long everything took.
-//! usage: try <folder> <cores> <voice> <text> <file.wav>
+//! Says texts on the Mac, writes each to a file and tells how long it took.
+//! usage: try <folder> <cores> < lines of voice, file.wav and text with tabs between them
 
 use std::error::Error;
 use std::path::Path;
@@ -22,30 +22,23 @@ fn wav(samples: &[f32]) -> Vec<u8> {
 
 fn main() -> Result<(), Box<dyn Error>> {
     let arguments: Vec<String> = std::env::args().skip(1).collect();
-    let [folder, cores, voice, text, file] = arguments.as_slice() else { return Err("usage: try <folder> <cores> <voice> <text> <file.wav>".into()) };
+    let [folder, cores] = arguments.as_slice() else { return Err("usage: try <folder> <cores> < lines".into()) };
     let start = Instant::now();
     let speaker = Speaker::open(Path::new(folder), cores.parse()?)?;
-    let opened = start.elapsed();
-    let start = Instant::now();
-    let (mut sound, mut first, mut audible) = (Vec::new(), None, None);
-    speaker.say(voice, text, &mut |part| {
-        first.get_or_insert_with(|| start.elapsed());
-        if let Some(at) = part.iter().position(|sample| sample.abs() > 0.02) {
-            audible.get_or_insert(sound.len() + at);
-        }
-        sound.extend_from_slice(part);
-        true
-    })?;
-    let all = start.elapsed();
-    let seconds = sound.len() as f64 / RATE as f64;
-    println!(
-        "opened in {:.0} ms, first sound after {:.0} ms, {:.0} ms of silence before the first word, {seconds:.2} s of sound in {:.0} ms ({:.1} times as fast)",
-        opened.as_secs_f64() * 1e3,
-        first.unwrap_or_default().as_secs_f64() * 1e3,
-        audible.unwrap_or(0) as f64 / RATE as f64 * 1e3,
-        all.as_secs_f64() * 1e3,
-        seconds / all.as_secs_f64()
-    );
-    std::fs::write(file, wav(&sound))?;
+    println!("opened in {:.0} ms", start.elapsed().as_secs_f64() * 1e3);
+    for line in std::io::stdin().lines() {
+        let line = line?;
+        let [voice, file, text] = line.splitn(3, '\t').collect::<Vec<_>>()[..] else { return Err(format!("not a line: {line}").into()) };
+        let start = Instant::now();
+        let (mut sound, mut first) = (Vec::new(), None);
+        speaker.say(voice, text, &mut |part| {
+            first.get_or_insert_with(|| start.elapsed());
+            sound.extend_from_slice(part);
+            true
+        })?;
+        let (all, seconds) = (start.elapsed().as_secs_f64(), sound.len() as f64 / RATE as f64);
+        println!("{file}: first word after {:.0} ms, {seconds:.2} s of speech {:.1} times as fast", first.unwrap_or_default().as_secs_f64() * 1e3, seconds / all);
+        std::fs::write(file, wav(&sound))?;
+    }
     Ok(())
 }

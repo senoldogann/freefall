@@ -22,16 +22,22 @@ pub const PIECES: &str = "pieces.json";
 pub const VOICES: &str = "voices";
 
 const FRAMES_A_SECOND: f32 = 12.5;
+/// Samples in a frame.
+const DECODED: usize = RATE * 80 / 1000;
 /// How freely it speaks; the value the weights were published with.
 const TEMPERATURE: f32 = 0.3;
+/// The same words always sound the same. Of six seeds none was understood better than this one.
+const SEED: u64 = 42;
 /// The network sometimes wants to stop before it has begun.
 const FEWEST_FRAMES: usize = 6;
 const PAUSE_BETWEEN_SENTENCES: usize = RATE * 150 / 1000;
 /// A sentence begins with a small click, which 5 ms of fading in hide.
 const FADE: usize = RATE / 200;
-/// The network breathes in for up to a fifth of a second before the first word. Nobody has to wait for that.
-const QUIET: f32 = 0.002;
-const BEFORE_THE_FIRST_WORD: usize = RATE / 100;
+/// The network breathes in for up to a fifth of a second before the first word. Nobody has to wait for that. How loud 20 ms
+/// are tells breath and noise (0.001 to 0.003) from a word; a soft F or S comes just before that.
+const BLOCK: usize = RATE / 50;
+const VOICE: f32 = 0.004;
+const BEFORE_THE_FIRST_WORD: usize = 2 * BLOCK;
 
 #[derive(Debug, thiserror::Error)]
 pub enum VoiceError {
@@ -118,10 +124,12 @@ impl Speaker {
         let mut state = TTSState { flow_lm_state: FlowLMState { transformer_state, conditions: None } };
         self.network.prompt_text(&mut state, &pieces)?;
         let mut decoder = self.network.init_mimi_state(1)?;
-        let mut chance = NormalRng::new(TEMPERATURE, 42)?;
+        let mut chance = NormalRng::new(TEMPERATURE, SEED)?;
         // a short answer needs a little longer to fade away
         let after_the_end = if sentence.split_whitespace().count() <= 4 { 5 } else { 3 };
-        let (mut last, mut end, mut has_begun) = (None, None, false);
+        let (mut last, mut end) = (None, None);
+        // the end of what was not worth hearing, until the first word comes
+        let mut before = Some(Vec::new());
         for frame in 0..most_frames {
             let input = last.as_ref().map_or(StepInput::Bos { batch: 1 }, StepInput::Latent);
             let (latent, is_end) = self.network.generate_step(&mut state, input, &mut chance)?;
@@ -130,15 +138,19 @@ impl Speaker {
             }
             let mut sound = self.network.decode_latent(&latent, &mut decoder)?.to_vec()?;
             last = Some(latent);
-            let word = sound.iter().skip(FADE).position(|sample| sample.abs() > QUIET);
+            let word = sound.chunks(BLOCK).position(is_voice);
             if end.is_some_and(|end| word.is_none() || frame >= end + after_the_end) {
                 break;
             }
-            if !has_begun {
-                let Some(word) = word else { continue };
-                sound.drain(..(word + FADE).saturating_sub(BEFORE_THE_FIRST_WORD));
-                sound.iter_mut().take(FADE).enumerate().for_each(|(at, sample)| *sample *= at as f32 / FADE as f32);
-                has_begun = true;
+            if let Some(silence) = &mut before {
+                silence.append(&mut sound);
+                let keep = word.map_or(BEFORE_THE_FIRST_WORD, |word| BEFORE_THE_FIRST_WORD + DECODED - word * BLOCK);
+                silence.drain(..silence.len().saturating_sub(keep));
+                if word.is_none() {
+                    continue;
+                }
+                silence.iter_mut().take(FADE).enumerate().for_each(|(at, sample)| *sample *= at as f32 / FADE as f32);
+                sound = before.take().unwrap_or_default();
             }
             if !take(&sound) {
                 return Ok(false);
@@ -146,6 +158,10 @@ impl Speaker {
         }
         Ok(true)
     }
+}
+
+fn is_voice(block: &[f32]) -> bool {
+    block.iter().map(|sample| sample * sample).sum::<f32>() > VOICE * VOICE * block.len() as f32
 }
 
 /// Reads what `pack` saved after the network had heard a voice.

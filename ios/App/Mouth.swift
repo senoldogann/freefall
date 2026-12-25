@@ -73,7 +73,7 @@ final class Mouth: NSObject, AVSpeechSynthesizerDelegate {
     func say(_ text: String, as voice: Voice) async {
         hush()
         let task = Task {
-            if voice == .yelda { await sayLikeEveryIPhone(Turkish.spoken(text)) } else { await sayMyself(Turkish.sounded(Turkish.spoken(text)), as: voice) }
+            if voice == .yelda { await sayLikeEveryIPhone(Turkish.readable(text)) } else { await sayMyself(Turkish.sounded(Turkish.spoken(text)), as: voice) }
         }
         speaking = task
         await task.value
