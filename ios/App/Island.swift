@@ -49,7 +49,12 @@ final class Island {
     #endif
 
     /// Tests at night make no sound.
-    private static var sound: AlertConfiguration.AlertSound { Loudspeaker.isSilent ? .named("silence.caf") : .default }
+    private static var sound: AlertConfiguration.AlertSound {
+        #if DEBUG
+        if Loudspeaker.isSilent { return .named("silence.caf") }
+        #endif
+        return .default
+    }
 
     func end(after delay: Duration) {
         guard current != nil else { return }
