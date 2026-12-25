@@ -6,7 +6,7 @@ mod phone;
 
 use std::time::{Duration, Instant};
 
-use freefall::agent::{Agent, Event, Outcome, Task};
+use freefall::agent::{Agent, Event, Outcome, Start, Task};
 use freefall::brain::{Brain, Thinker};
 use freefall::consent::Consent;
 use freefall::core::guard::{Limits, Mode};
@@ -97,7 +97,7 @@ async fn the_real_claude_reads_long_pages_in_few_thoughts() {
         };
         let start = Instant::now();
         let tell = |event: Event| if let Event::Step { line, ms, .. } = event { println!("        {line}  {ms:.0} ms") };
-        let report = Agent::run(&mut world.phone(&fate), &mut claude, &catalog(), task, None, &tell).await.expect("the phone is there");
+        let report = Agent::run(&mut world.phone(&fate), &mut claude, &catalog(), task, Start::Blank, &tell).await.expect("the phone is there");
         let is_right = matches!(&report.outcome, Outcome::Answer(text) | Outcome::Done(text) if expected.iter().all(|word| fold(text).contains(fold(word).trim())));
         println!("{} {said} [{} thoughts, {} ms]\n     {:?}", if is_right { "ok   " } else { "WRONG" }, report.thoughts, start.elapsed().as_millis(), report.outcome);
         if !is_right {

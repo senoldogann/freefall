@@ -31,6 +31,11 @@ private func short(_ order: Order?) -> String {
     case let .agenda(day): "agenda \(format.string(from: day).prefix(10))"
     case let .weather(day, place): "weather \(format.string(from: day).prefix(10))\(place.map { " \($0)" } ?? "")"
     case let .fact(fact): "fact \(fact.rawValue)"
+    case let .answer(answer): answer
+    case let .exchange(exchange): "\(exchange.amount) \(exchange.from.rawValue) \(exchange.into.rawValue)"
+    case .chance(.coin): "coin"
+    case .chance(.dice): "dice"
+    case let .chance(.number(range)): "any of \(range)"
     case .loudness(.up): "louder"
     case .loudness(.down): "less loud"
     case let .loudness(.percent(percent)): "loud \(percent)"

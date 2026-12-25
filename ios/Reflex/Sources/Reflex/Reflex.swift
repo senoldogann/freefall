@@ -15,6 +15,10 @@ public struct Reflex: Sendable {
         if let timer = timer(all, isQuestion: isQuestion, now: now) { return timer }
         if let silence = silence(all, isQuestion: isQuestion, now: now) { return silence }
         if let loudness = Loudness(all, isQuestion: isQuestion) { return .loudness(loudness) }
+        if let answer = Sum.answer(to: sentence, all) ?? Measure.answer(to: all) { return .answer(answer) }
+        if let exchange = Exchange(sentence, all) { return .exchange(exchange) }
+        if let chance = Chance(all, isQuestion: isQuestion) { return .chance(chance) }
+        if let distance = distance(all, now: now) { return .answer(distance) }
         guard let (moment, rest) = TimeReader(now: now, calendar: calendar).read(all) else { return nil }
         let request = Request(moment: moment, rest: rest.filter { !["bir", "bi"].contains($0.plain) }, isQuestion: isQuestion, now: now, calendar: calendar)
         return request.alarms ?? request.alarm ?? request.reminder ?? request.event ?? request.agenda ?? request.weather ?? request.fact ?? request.undo
@@ -40,6 +44,30 @@ public struct Reflex: Sendable {
         "lutfen", "bana", "hadi", "hemen", "simdi", "acaba", "freefall", "hey", "misin", "misiniz", "musun", "musunuz", "benim", "tam",
         "e", "ee", "eee", "i", "ii", "iii", "hmm", "sey", "ya", "kanka", "abi", "abla", "hocam", "canim", "tatlim",
     ]
+
+    /// "15 Haziran'a kaç gün var", "yılbaşına kaç hafta kaldı", "29 Mayıs hangi gün", "100 gün sonra günlerden ne"
+    private func distance(_ all: [Word], now: Date) -> String? {
+        guard all.contains(where: { ["kac", "hangi", "gunlerden", "kaci", "gunu"].contains($0.plain) }) else { return nil }
+        let feasts = ["yilbasi": (1, "ocak"), "yilbasina": (1, "ocak"), "yilbasinda": (1, "ocak"), "yilbasindan": (1, "ocak")]
+        let named = all.flatMap { word in
+            feasts[word.plain].map { [Word(said: "\($0.0)", plain: "\($0.0)", ending: nil), Word(said: $0.1, plain: $0.1, ending: nil)] } ?? [TimeReader.withoutTo(word)]
+        }
+        guard let (moment, rest) = TimeReader(now: now, calendar: calendar).read(named), let day = moment.day ?? moment.exact.map(calendar.startOfDay), moment == Moment(day: moment.day, exact: moment.exact) else { return nil }
+        let turkish = Turkish(calendar: calendar)
+        let days = calendar.dateComponents([.day], from: calendar.startOfDay(for: now), to: day).day ?? 0
+        let asked = rest.map(\.plain).filter { !["tam", "olarak", "daha", "su", "an"].contains($0) }
+        switch asked {
+        case ["kac", "gun", "var"], ["kac", "gun", "kaldi"], ["kac", "gun", "kalmis"], ["kac", "gun"], ["kac", "gun", "sonra"]:
+            return "\(turkish.date(day)): \(days) gün var."
+        case ["kac", "hafta", "var"], ["kac", "hafta", "kaldi"], ["kac", "hafta", "kalmis"], ["kac", "hafta"]:
+            let parts = [(days / 7, "hafta"), (days % 7, "gün")].filter { $0.0 > 0 }.map { "\($0.0) \($0.1)" }
+            return "\(turkish.date(day)): \(parts.joined(separator: " ")) var."
+        case ["gunlerden", "ne"], ["hangi", "gun"], ["hangi", "gune", "geliyor"], ["hangi", "gune", "denk", "geliyor"], ["ne", "gunu"], ["gunlerden", "hangisi"], ["ayin", "kaci"]:
+            // today is a fact of its own
+            return days == 0 ? nil : "\(turkish.date(day))."
+        default: return nil
+        }
+    }
 
     /// "on dakikalık zamanlayıcı kur", "zamanlayıcıyı bir saat yirmi dakikaya ayarla", "beş dakika say"
     private func timer(_ all: [Word], isQuestion: Bool, now: Date) -> Order? {

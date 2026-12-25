@@ -715,6 +715,11 @@ impl World {
         (state.front.clone(), state.running.clone())
     }
 
+    /// The page he looks at.
+    pub fn page(&self) -> String {
+        lock(&self.0).page()
+    }
+
     /// What lies on the home screen.
     pub fn home(&self) -> plist::Value {
         lock(&self.0).home.clone().unwrap_or_else(home::first)

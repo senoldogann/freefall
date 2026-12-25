@@ -32,7 +32,7 @@ impl Service {
             self.show_job(app.as_ref());
         }
         let id = shift::fresh_id();
-        let wish = Wish { id: &id, is_watched: false, request: &plan.task, words: &plan.words, is_new_talk: true, share: None };
+        let wish = Wish { id: &id, is_watched: false, request: &plan.task, words: &plan.words, is_new_talk: true, page: None, share: None };
         let result = self.fulfil(wish, None, phone, catalog, app.as_mut()).await?;
         self.put_away(&id)?;
         if result.is_none() {

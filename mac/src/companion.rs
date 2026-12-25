@@ -31,6 +31,8 @@ pub enum FromApp {
     /// `nonce` is for the Mac to prove itself with.
     Hello { nonce: String, is_paired: bool },
     Proof { proof: String },
+    /// The owner may speak now, about whatever he looks at.
+    Listening,
     /// What was understood so far of a sentence that is still being said.
     Hearing { text: String },
     /// Sent again with the same `id` if the connection broke before anything came of it.
@@ -257,6 +259,7 @@ mod tests {
         assert_eq!(read(r#"{"type":"consent","is_given":true}"#), Some(FromApp::Consent { is_given: true }));
         assert_eq!(read(r#"{"type":"stop","id":"a1"}"#), Some(FromApp::Stop { id: "a1".into() }));
         assert_eq!(read(r#"{"type":"step_aside"}"#), Some(FromApp::StepAside));
+        assert_eq!(read(r#"{"type":"listening"}"#), Some(FromApp::Listening));
         let settings = Settings { mode: Mode::Full, until: "2026-12-25T10:30:00".parse().ok(), opens_when_asked: true };
         assert_eq!(read(r#"{"type":"settings","settings":{"mode":"full","until":"2026-12-25T10:30:00","opens_when_asked":true}}"#), Some(FromApp::Settings { settings }));
         let forget = Correction::Forget { id: "fact:12".into() };

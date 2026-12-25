@@ -116,11 +116,15 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
             }
         }
         if pages > 0 {
-            // iOS scrolls to the top when the status bar is touched
-            self.phone.touch(Spot { x: 0.25, y: 0.012 }, Duration::ZERO).await?;
-            self.stir(QUIET_SCROLL).await?;
+            self.scroll_to_top().await?;
         }
         Ok(None)
+    }
+
+    /// iOS scrolls to the top when the status bar is touched.
+    pub(super) async fn scroll_to_top(&mut self) -> Result<bool, Stop> {
+        self.phone.touch(Spot { x: 0.25, y: 0.012 }, Duration::ZERO).await?;
+        Ok(self.stir(QUIET_SCROLL).await?)
     }
 
     pub(super) fn spot(&self, item: &Item) -> Spot {

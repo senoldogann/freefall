@@ -8,7 +8,7 @@ mod phone;
 use std::collections::VecDeque;
 use std::time::Duration;
 
-use freefall::agent::{Agent, Event, Outcome, Task};
+use freefall::agent::{Agent, Event, Outcome, Start, Task};
 use freefall::brain::BrainError;
 use freefall::consent::{Consent, Inquiry, Judge};
 use freefall::core::guard::{Limits, Mode};
@@ -88,7 +88,7 @@ async fn run(case: Case, world: &World) -> (Outcome, Vec<Inquiry>) {
         std::future::pending::<()>().await
     };
     let report = tokio::select! {
-        report = Agent::run(&mut phone, &mut brain, &catalog, task, None, &tell) => report,
+        report = Agent::run(&mut phone, &mut brain, &catalog, task, Start::Blank, &tell) => report,
         () = owner => unreachable!(),
     };
     (report.expect("the phone works").outcome, cards)

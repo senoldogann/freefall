@@ -20,7 +20,7 @@ hold N                      press and hold
 type N "text"               replace the text of a field; also type "Name" "text"
 set N "value"               bring a switch (1 or 0), wheel, slider or stepper to a value
 enter                       press the keyboard's Return, Search or Send key
-scroll down                 also: scroll up, back, home, wait
+scroll down                 also: scroll up, scroll top, back, home, wait
 read down 5                 show me all of up to 5 more screens at once; also: read up 5
 expect "text"               go on only if this can be read on the screen
 look                        show me the screen before I go on

@@ -5,9 +5,11 @@ use std::time::{Duration, Instant};
 use tokio::sync::{mpsc, oneshot, watch};
 use tracing::{info, warn};
 
+use super::known::Known;
 use super::talk::{Guess, judge};
 use super::{BROKE_OFF, ServeError, Service, now, remember, shift};
-use crate::agent::{Agent, AgentError, Errand, Event, Outcome, Proof, Report, Task};
+use crate::abilities;
+use crate::agent::{Agent, AgentError, Errand, Event, Outcome, Proof, Report, Start, Task};
 use crate::brain::{self, BrainError};
 use crate::companion::{Companion, FromApp, ToApp};
 use crate::consent::Consent;
@@ -16,6 +18,7 @@ use crate::core::catalog::Catalog;
 use crate::core::guard::Limits;
 use crate::core::habit;
 use crate::core::provider::Provider;
+use crate::core::screen::Screen;
 use crate::core::words::fold;
 use crate::jobs::Book;
 use crate::phone::{Phone, PhoneError, Unlocking};
@@ -40,6 +43,8 @@ pub(super) struct Wish<'a> {
     pub(super) words: &'a str,
     /// Plans have nothing to do with what was just talked about.
     pub(super) is_new_talk: bool,
+    /// What he looks at while he says it, if that was read in time.
+    pub(super) page: Option<&'a Screen>,
     pub(super) share: Option<Share<'a>>,
 }
 
@@ -87,7 +92,7 @@ impl Service {
     pub(super) async fn work(&mut self, wish: &Wish<'_>, guess: Option<Guess>, phone: &mut Phone, catalog: &Catalog, mut app: Option<&mut Companion>) -> Result<Result<Report, AgentError>, ServeError> {
         // somebody other than Claude may have been out of reach only while the owner was still speaking
         let was_guess = guess.is_some() && !self.talk.thinker.is_claude();
-        let first = self.try_to_work(wish, guess, phone, catalog, app.as_deref_mut()).await?;
+        let first = self.try_to_work(wish, guess, wish.page, phone, catalog, app.as_deref_mut()).await?;
         let Err(AgentError::Brain(error)) = &first else { return Ok(first) };
         let is_plan = self.brains.provider() == Provider::ClaudePlan;
         let is_another = is_plan && brain::sign_in().await.is_ok_and(|sign_in| self.meet(sign_in));
@@ -98,10 +103,10 @@ impl Service {
         if !is_another {
             self.ask_anew();
         }
-        self.try_to_work(wish, None, phone, catalog, app).await
+        self.try_to_work(wish, None, None, phone, catalog, app).await
     }
 
-    async fn try_to_work(&mut self, wish: &Wish<'_>, guess: Option<Guess>, phone: &mut Phone, catalog: &Catalog, mut app: Option<&mut Companion>) -> Result<Result<Report, AgentError>, ServeError> {
+    async fn try_to_work(&mut self, wish: &Wish<'_>, guess: Option<Guess>, page: Option<&Screen>, phone: &mut Phone, catalog: &Catalog, mut app: Option<&mut Companion>) -> Result<Result<Report, AgentError>, ServeError> {
         // another program that reads the screen ends our reading of it
         if !phone.eyes().is_open() {
             *phone = Phone::connect(&mut self.way).await?;
@@ -131,6 +136,17 @@ impl Service {
             self.habits.forget(&pattern)?;
         }
         let known = if guess.is_none() { self.known(wish.request, catalog) } else { None };
+        // what he names stands on the page he looks at: then nothing else of that name is meant, and nobody has to say where it is
+        let at_hand = page.or(guess.as_ref().map(|guess| &guess.screen)).filter(|_| known.as_ref().is_none_or(Known::is_page)).and_then(|page| abilities::at_hand(wish.request, page));
+        let (known, guess) = match at_hand {
+            Some(lines) => {
+                if let Some(guess) = guess {
+                    self.forget(&guess);
+                }
+                (Some(Known { pattern: None, lines }), None)
+            }
+            None => (known, guess),
+        };
         let (pattern, lines) = known.map_or((None, Vec::new()), |known| (known.pattern, known.lines));
         let is_ahead = guess.is_some();
         let is_following = match &guess {
@@ -159,6 +175,10 @@ impl Service {
         if wish.is_watched && wish.share.is_none() {
             self.last = Some(Begun { id: wish.id.to_owned(), result: ToApp::Failed { text: BROKE_OFF.to_owned() } });
         }
+        let begin = match guess {
+            Some(guess) => Start::Asked(guess.screen),
+            None => page.cloned().map_or(Start::Blank, Start::Seen),
+        };
         let start = Instant::now();
         // nobody watches planned work, so there is nobody to ask
         let (ask, mut questions) = mpsc::unbounded_channel();
@@ -182,7 +202,7 @@ impl Service {
             let work = async {
                 match proof {
                     Some(proof) => Agent::prove(phone, &mut self.talk.current, catalog, task, proof, &notify).await,
-                    None => Agent::run(phone, &mut self.talk.current, catalog, task, guess.map(|guess| guess.screen), &notify).await,
+                    None => Agent::run(phone, &mut self.talk.current, catalog, task, begin, &notify).await,
                 }
             };
             tokio::pin!(work);

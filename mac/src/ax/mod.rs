@@ -238,6 +238,20 @@ impl Skeleton {
     }
 }
 
+/// Whatever is in front, with everything that stands on it. It still holds the owner's secrets.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Page {
+    pub elements: Vec<Element>,
+    pub bundle_id: String,
+}
+
+/// Reads what is in front. `last` is the skeleton of what was read before, whatever that was.
+pub async fn read_front(translator: &impl Translator, last: &Skeleton) -> Result<Page, AxError> {
+    let root = front_app(translator).await?;
+    let (elements, bundle_id) = tokio::join!(walk_again(translator, root, last), bundle_id(translator, root));
+    Ok(Page { elements: elements?, bundle_id: bundle_id? })
+}
+
 /// `root` and everything under it in reading order. An element's children are asked for the moment its answer is in,
 /// so a page costs about as many round trips as it has levels, not as many as it has elements.
 pub async fn walk(translator: &impl Translator, root: ObjectRef) -> Result<Vec<Element>, AxError> {

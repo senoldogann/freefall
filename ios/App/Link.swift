@@ -11,6 +11,8 @@ enum ToMac: Encodable {
 
     case hello(nonce: String, isPaired: Bool)
     case proof(String)
+    /// The owner may speak now, about whatever he looks at.
+    case listening
     /// What has been understood so far, so that the Mac can get ready before the sentence ends.
     case hearing(String)
     case task(Errand)
@@ -79,6 +81,7 @@ enum ToMac: Encodable {
         case let .place(address):
             try fields.encode("place", forKey: .type)
             try fields.encode(address, forKey: .address)
+        case .listening: try fields.encode("listening", forKey: .type)
         case .stepAside: try fields.encode("step_aside", forKey: .type)
         case .ping: try fields.encode("ping", forKey: .type)
         case let .task(errand):
