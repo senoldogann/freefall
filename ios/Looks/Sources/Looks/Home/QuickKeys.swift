@@ -21,8 +21,8 @@ struct QuickRequest: Identifiable {
 
 extension HomeParts {
     /// One of the four signs as a button, large enough for a thumb, with a name for VoiceOver. The look draws the key around it.
-    func quickKey(_ key: QuickRequest) -> some View {
-        pressing(key) { Sign(key.glyph).typeset(Self.sign).frame(width: 58, height: 58) }
+    func quickKey(_ key: QuickRequest, size: CGFloat) -> some View {
+        pressing(key) { Sign(key.glyph).typeset(Self.sign).frame(width: size, height: size) }
     }
 
     /// The same with its name below the sign, as wide as there is room.
