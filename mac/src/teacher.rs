@@ -18,7 +18,6 @@ followed by the lines, or with the one word no.
 - Write the shortest way that works on any day: names as they stand on the pages, no detours, no numbers of items.
 - *1 in a line is what the first star stood for, *2 the second, without its ending. The ending of a star stands in the pattern after an apostrophe, whether it was written with one or not: "Spotify'ı aç" and "istasyonunu göster" are "*'yi aç" and "*'yi göster", with *1 = Spotify and *1 = istasyonu. The endings are 'yi, 'ye, 'de, 'den; a star without one stands before a word it has no ending for, as in "* sayfasını aç" or "* ara".
 - Everything the owner would change next time has to be a star: names, words to search for, the text of a message. If that is not possible, answer no.
-- What is remembered about somebody may be why it went this way. If so, he is no star and stays in the pattern as the owner said him, because for others the way is another one: "Elif'e * yaz" for Elif, who is always written to in Instagram.
 - Where the next step depends on what is on the page that day, such as which result is the nearest, stop there with look.
 - A question whose answer stands on the page as the value next to a name ends with answer value of "Name". If the answer has to be put together, end with look.
 - Otherwise end with done and a few words in Turkish, with stars where names were.
@@ -47,7 +46,9 @@ pub async fn learn(task: &Finished<'_>) -> Result<Option<(String, Vec<String>)>,
     let mut teacher = Brain::start(MODEL, TEACHER)?;
     let way = straight(task.way).join("\n");
     let names: String = task.names.iter().filter(|name| fact::says(task.said, &name.said)).map(|name| format!("\nBy \"{}\" he means \"{}\"; a star stands for that name in the lines.", name.said, name.means)).collect();
-    let known: String = task.facts.iter().filter(|fact| fact::unsaid(fact, task.said, "").is_some()).map(|fact| format!("\nRemembered: {}", fact.text)).collect();
+    // only what can have been the reason, or he becomes too careful
+    let is_reason = |fact: &&Fact| habit::is_for_one(std::slice::from_ref(*fact), task.said, "", task.way);
+    let known: String = task.facts.iter().filter(is_reason).map(|fact| format!("\nRemembered, and why it went this way: {} For others the way is another one, so whoever that is about is no star and stays in the pattern as the owner said him, as in \"Elif'e * yaz\".", fact.text)).collect();
     let message = format!("The owner said: {}{names}{known}\nThese lines worked:\n{way}\nIt ended with: {}\nThe last page:\n<screen>\n{}\n</screen>", task.said, task.result, task.page);
     teacher.ask(&message, None).await?;
     let mut lines = Vec::new();
