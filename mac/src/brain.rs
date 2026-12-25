@@ -91,6 +91,14 @@ impl Brain {
         })
     }
 
+    /// Whether anybody is there to be asked.
+    pub fn is_there(&mut self) -> bool {
+        match self {
+            Self::Claude(claude) => claude.is_running(),
+            Self::Other(_) => true,
+        }
+    }
+
     /// Asks one question whose answer is a form: JSON as `schema` describes it.
     pub async fn fill_in(thinker: &Thinker, instructions: &str, schema: &str, message: &str) -> Result<String, BrainError> {
         match thinker {
