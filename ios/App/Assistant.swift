@@ -268,6 +268,7 @@ final class Assistant {
             return island.end(after: .zero)
         }
         steps = 0
+        hands.beginRequest()
         let order = order(for: heard)
         // whoever speaks to a locked phone may be somebody else
         if !UIApplication.shared.isProtectedDataAvailable, trust.opensWhenAsked != true, order?.isHarmless != true {
@@ -368,8 +369,11 @@ final class Assistant {
 
     /// The Mac has understood what the phone can do by itself.
     private func carryOut(_ order: WireOrder?, id: String) {
+        let isPlanned = errand == nil && job == nil
         tell(id, orders.outcome(of: id) { [hands] in
             guard let order = order?.order(in: .current) else { return .init(isDone: false, text: "unreadable") }
+            // planned work has nothing to do with what he asked for last
+            if isPlanned { hands.beginRequest() }
             do {
                 return .init(isDone: true, text: try await hands.carryOut(order))
             } catch {

@@ -19,9 +19,10 @@ pub fn shows(screen: &Screen, text: &str) -> bool {
     screen.items.iter().any(|item| !item.role.takes_text() && says(item, text))
 }
 
-/// The same where the thing itself was opened: what stands in the fields of a saved note is the note.
+/// The same where the thing itself was opened: what stands in the fields of a saved note is the note. A search field only
+/// repeats what somebody looked for.
 pub fn holds(screen: &Screen, text: &str) -> bool {
-    screen.items.iter().any(|item| says(item, text))
+    screen.items.iter().any(|item| item.role != Role::Search && says(item, text))
 }
 
 /// Whether all of this is said about the same thing: in one row, or on a page with its name as the heading. In a list of
@@ -33,7 +34,7 @@ pub fn is_together(screen: &Screen, texts: &[String]) -> bool {
 
 /// Whether somebody who says that something can be seen here has really read it: every word of his has to stand on the page.
 pub fn is_quote(screen: &Screen, quote: &str, may_be_in_field: bool) -> bool {
-    let readable = screen.items.iter().filter(|item| may_be_in_field || !item.role.takes_text());
+    let readable = screen.items.iter().filter(|item| item.role != Role::Search && (may_be_in_field || !item.role.takes_text()));
     let page = fold(&readable.map(Item::text).collect::<Vec<_>>().join(" . "));
     let quote = fold(quote);
     let says_something = quote.split_whitespace().any(|word| word.chars().count() > 2);
@@ -49,6 +50,7 @@ pub fn is_shown(screen: &Screen, there: &[String], gone: &[String]) -> bool {
 mod tests {
     use super::*;
     use crate::core::screen::tests::page;
+    use crate::core::screen::tests::page as page_of;
 
     #[test]
     fn the_name_of_one_and_the_time_of_another_prove_nothing() {
@@ -78,6 +80,9 @@ mod tests {
             assert!(!is_quote(&sent, quote, false), "{quote}");
         }
         assert!(!is_quote(&chat("Geç kalacağım, İletilmedi", ""), "Geç kalacağım, İletilmedi", false));
+        // that somebody looked for it does not mean that it is there
+        let search = page_of(&[(45, 0, "Arayın", "süt"), (48, 0, "Sonuç Yok", "")]);
+        assert!(!holds(&search, "süt") && is_shown(&search, &[], &texts(&["süt"])) && !is_quote(&search, "süt", true));
         // no text at all proves nothing
         assert!(!is_shown(&chat("", ""), &[], &[]) && !shows(&chat("", ""), " "));
     }

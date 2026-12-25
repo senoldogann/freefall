@@ -22,8 +22,10 @@ final class Hands {
     private let places = Places()
     private let calendar = Calendar.current
     private var turkish: Turkish { Turkish(calendar: calendar) }
-    /// How to take back the last thing, and what it was.
-    private var last: (name: String, undo: () throws -> Void)?
+    /// How to take back what was done for the last request, and what it was.
+    private var last: [(name: String, undo: () throws -> Void)] = []
+    /// The owner has asked for something new since.
+    private var isOver = false
 
     /// What it cannot do today is work for the Mac from the first word on.
     func can(_ order: Order) -> Bool {
@@ -63,7 +65,7 @@ final class Hands {
         let nineMinutes = AlarmKit.Alarm.CountdownDuration(preAlert: nil, postAlert: 9 * 60)
         let id = UUID()
         _ = try await AlarmManager.shared.schedule(id: id, configuration: .init(countdownDuration: nineMinutes, schedule: schedule, attributes: attributes))
-        last = ("alarm", { try AlarmManager.shared.cancel(id: id) })
+        remember("alarm") { try AlarmManager.shared.cancel(id: id) }
         let subject = alarm.label.isEmpty ? "Alarm" : "\(alarm.label) alarmı"
         return "\(subject) \(alarm.days.isEmpty ? turkish.day(alarm.at, now: .now) : turkish.days(alarm.days)) \(turkish.at(alarm.at)) çalacak."
     }
@@ -78,7 +80,7 @@ final class Hands {
         let attributes = AlarmAttributes(presentation: AlarmPresentation(alert: alert, countdown: countdown, paused: paused), metadata: AlarmNote(isTimer: true, outfit: outfit), tintColor: outfit.keyline)
         let id = UUID()
         _ = try await AlarmManager.shared.schedule(id: id, configuration: .timer(duration: TimeInterval(seconds), attributes: attributes))
-        last = ("sayaç", { try AlarmManager.shared.cancel(id: id) })
+        remember("sayaç") { try AlarmManager.shared.cancel(id: id) }
         return "\(length) başladı."
     }
 
@@ -95,7 +97,7 @@ final class Hands {
             reminder.recurrenceRules = Self.weekly(days)
         }
         try events.save(reminder, commit: true)
-        last = ("\"\(title)\"", { [events] in try events.remove(reminder, commit: true) })
+        remember("\"\(title)\"") { [events] in try events.remove(reminder, commit: true) }
         guard let date else { return "\"\(title)\" listene eklendi." }
         return "\"\(title)\", \(days.isEmpty ? turkish.day(date, now: .now) : turkish.days(days)) \(turkish.at(date)) hatırlatacağım."
     }
@@ -109,7 +111,7 @@ final class Hands {
         event.endDate = end ?? start.addingTimeInterval(60 * 60)
         event.recurrenceRules = Self.weekly(days)
         try events.save(event, span: .thisEvent, commit: true)
-        last = ("\"\(title)\"", { [events] in try events.remove(event, span: .futureEvents, commit: true) })
+        remember("\"\(title)\"") { [events] in try events.remove(event, span: .futureEvents, commit: true) }
         return "\(title) takvimde: \(days.isEmpty ? turkish.day(start, now: .now) : turkish.days(days)) \(turkish.time(start))."
     }
 
@@ -180,11 +182,23 @@ final class Hands {
         }
     }
 
+    /// Call with every new request. One request can be for many things, and they are taken back together.
+    func beginRequest() { isOver = true }
+
+    private func remember(_ name: String, undo: @escaping () throws -> Void) {
+        if isOver { last = [] }
+        isOver = false
+        last.append((name, undo))
+    }
+
     private func undo() throws -> String {
-        guard let last else { throw Failure.nothingToUndo }
-        try last.undo()
-        self.last = nil
-        return "Geri aldım: \(last.name)."
+        guard !last.isEmpty else { throw Failure.nothingToUndo }
+        let names = last.map(\.name)
+        while let step = last.last {
+            try step.undo()
+            last.removeLast()
+        }
+        return "Geri aldım: \(names.formatted(.list(type: .and).locale(Locale(identifier: "tr_TR"))))."
     }
 
     // MARK: permissions
