@@ -33,8 +33,7 @@ public extension Look {
             drift: .smooth(duration: 1.4),
             entrance: .grow(0.94),
             wording: .focus(9),
-            stageRate: 40,
-            backdropRate: 12
+            stageRate: StageRate(listening: 40, working: 40, asking: 20)
         ),
         glyphs: .phosphor,
         surface: .glass,
@@ -46,7 +45,7 @@ public extension Look {
 
 enum DropDrawing: Drawing {
     static func stage(_ flight: Flight) -> some View { DropStage(flight: flight) }
-    static func backdrop(_ flight: Flight) -> some View { DropBackdrop(flight: flight) }
+    static func backdrop(_ flight: Flight) -> some View { DropBackdrop() }
     static func badge(_ flight: Flight) -> some View { DropBadge(flight: flight) }
     static func home(_ parts: HomeParts) -> some View { DropHome(parts: parts) }
 }

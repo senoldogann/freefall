@@ -13,7 +13,8 @@ public protocol Drawing: SendableMetatype {
     /// The big thing in the middle. It is also the talk button: what it covers can be tapped, so give it a `contentShape`.
     @ViewBuilder static func stage(_ flight: Flight) -> Stage
 
-    /// What lies behind the whole screen, up to its edges.
+    /// What lies behind the whole screen, up to its edges. It gets neither the clock nor the voice and moves only when the flight
+    /// does: whatever changes here is a whole screen to draw, with all the glass on top of it.
     @ViewBuilder static func backdrop(_ flight: Flight) -> Backdrop
 
     /// The look in 20 to 48 points, on the black of the Dynamic Island and on the card of the lock screen. It has to be

@@ -50,7 +50,7 @@ public struct Inquiry: Codable, Hashable, Sendable {
 /// One request from the first word to the result: everything a look may draw, and all it gets.
 public struct Flight: Hashable, Sendable {
     public var phase: Phase
-    /// How loud the owner speaks, 0...1. Fresh in every frame while listening, otherwise 0.
+    /// How loud the owner speaks, 0...1. Fresh in every frame of the stage while listening, otherwise 0.
     public var level: Double
     /// 1 is the top of the jump, 0 the ground.
     public var altitude: Double
@@ -60,8 +60,8 @@ public struct Flight: Hashable, Sendable {
     public var status: String
     /// What the owner has to decide, in the phase `asking`.
     public var inquiry: Inquiry?
-    /// A clock in seconds for motion that goes on. It runs only while something is going on and never with Reduce Motion, so
-    /// draw with it modulo a period of your own, and never wait for it.
+    /// A clock in seconds for motion of the stage that goes on. It runs only in the phases that have a `StageRate`, and never with
+    /// Reduce Motion, so draw with it modulo a period of your own, and never wait for it.
     public var time: Double
     /// Whether a finger is on the stage.
     public var isPressed: Bool
