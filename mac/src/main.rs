@@ -4,7 +4,7 @@ use clap::{Parser, Subcommand};
 use freefall::agent::{Agent, Event, Outcome, Task};
 use freefall::brain::{Brain, Thinker};
 use freefall::core::catalog::Catalog;
-use freefall::consent::{self, Consent};
+use freefall::consent::{self, Consent, Judge};
 use freefall::core::guard::{Limits, Mode};
 use freefall::core::prompt;
 use freefall::jobs::Book;
@@ -102,7 +102,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     };
     let thinker = Thinker::plan(&model);
     let mut brain = Brain::start(&thinker, prompt::SYSTEM)?;
-    let mut judge = Brain::start(&thinker.with_claude(consent::JUDGE_MODEL), consent::JUDGE)?;
+    let mut judge = Judge::new(Brain::start(&thinker.with_claude(consent::JUDGE_MODEL), consent::JUDGE)?);
     let start = Instant::now();
     let mut phone = Phone::connect(&mut Way::new(&phone, store::anywhere(&phone)?)).await?;
     let catalog = Catalog::new(phone.apps().await?);

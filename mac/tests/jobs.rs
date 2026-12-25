@@ -2,6 +2,7 @@
 //! stubbornly repeats whatever did not work, and the second opinion always says yes, so that nothing but the ledger stands
 //! between a broken connection and a step that is taken twice.
 
+#[allow(dead_code, reason = "known.rs needs more of it")]
 mod phone;
 
 use std::collections::HashMap;
@@ -10,7 +11,7 @@ use std::time::Duration;
 
 use freefall::agent::{Agent, AgentError, Event, Outcome, Proof, Task};
 use freefall::brain::{Brain, BrainError, Thinker};
-use freefall::consent::{Consent, JUDGE, JUDGE_MODEL};
+use freefall::consent::{Consent, JUDGE, JUDGE_MODEL, Judge};
 use freefall::core::catalog::Catalog;
 use freefall::core::guard::{Limits, Mode};
 use freefall::core::inquiry::Inquiry;
@@ -351,7 +352,7 @@ struct Team<'a> {
     phone: SimulatedPhone,
     catalog: &'a Catalog,
     plans: Plans,
-    judge: Claude,
+    judge: Judge<Claude>,
     /// The one that is asked next, warmed up while somebody else works. Only the real one has to be.
     spare: Option<Claude>,
     disk: Disk,
@@ -380,13 +381,13 @@ impl<'a> Team<'a> {
     fn new(scenario: &'static Scenario, world: &'a World, bytes: &Arc<Mutex<Vec<u8>>>, fate: &'a Arc<Fate>, catalog: &'a Catalog, judge: Claude) -> Self {
         let plans = Plans::load_from(&std::env::temp_dir().join("freefall-tests-without-plans"), &Seal::new(&[7; 32])).expect("no plans");
         Self {
-            scenario, world, fate, phone: world.phone(fate), catalog, plans, judge, spare: None, disk: Disk::load(bytes, fate), has_accents: false, start: Instant::now(), since: jiff::Zoned::now().datetime(),
+            scenario, world, fate, phone: world.phone(fate), catalog, plans, judge: Judge::new(judge), spare: None, disk: Disk::load(bytes, fate), has_accents: false, start: Instant::now(), since: jiff::Zoned::now().datetime(),
             last_app: String::new(), unheard: 0, says_yes: true, asked: 0, cards: Vec::new(), end: None,
         }
     }
 
     async fn work(&mut self, aim: Aim<'_>) -> Result<Outcome, Broken> {
-        let is_real = matches!(self.judge, Claude::Real(_));
+        let is_real = matches!(self.judge.mind, Claude::Real(_));
         let accent = if self.has_accents { self.world.another() } else { 0 };
         let mut claude = self.spare.take().unwrap_or_else(|| Claude::new(self.scenario, false, is_real, accent));
         self.spare = is_real.then(|| Claude::new(self.scenario, false, true, 0));
@@ -497,7 +498,7 @@ impl<'a> Team<'a> {
                 }
             }
             // nothing broke, so what could not be seen has happened all the same
-            Need::Doubt if matches!(self.judge, Claude::Real(_)) => runner.answer(&mut self.disk, false, now).expect("the disk works"),
+            Need::Doubt if matches!(self.judge.mind, Claude::Real(_)) => runner.answer(&mut self.disk, false, now).expect("the disk works"),
             Need::Doubt => {
                 // he knows what it is about and looks whether that has happened
                 let about = format!("{} {}", part.goal, card.content).to_lowercase();
