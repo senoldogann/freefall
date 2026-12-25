@@ -22,11 +22,13 @@ use crate::core::screen::Screen;
 use crate::core::words::fold;
 use crate::phone::{self, Phone, PhoneError, Unlocking};
 use crate::remote;
+use crate::setup;
 use crate::store::{self, Choices, Habits, Plans, StoreError};
 use crate::teacher;
 use crate::way::{Kind, Way};
 
 const TICK: Duration = Duration::from_secs(1);
+const BETWEEN_REPAIRS: Duration = Duration::from_secs(60);
 const BETWEEN_LOOKS_AT_SIGN_IN: Duration = Duration::from_secs(6 * 60 * 60);
 /// How often to look for an app that was just opened.
 const GLANCE: Duration = Duration::from_millis(250);
@@ -75,6 +77,7 @@ pub async fn serve(udid: &str, model: &str) -> Result<(), ServeError> {
         sign_ins: watch_sign_in(),
     };
     let mut was_missing = false;
+    let mut brought_back: Option<Instant> = None;
     loop {
         match Phone::connect(&mut service.way).await {
             Ok(phone) => {
@@ -85,6 +88,11 @@ pub async fn serve(udid: &str, model: &str) -> Result<(), ServeError> {
                     Err(error) => return Err(error),
                     Ok(()) => info!("phone gone or asleep"),
                 }
+            }
+            // after an update of iOS, or on a phone Xcode has not seen yet
+            Err(PhoneError::Missing(what)) if brought_back.is_none_or(|last| last.elapsed() > BETWEEN_REPAIRS) => {
+                brought_back = Some(Instant::now());
+                info!(what, is_back = setup::bring_tools_back(udid).await, "the phone had lost Xcode's tools");
             }
             Err(error) if !was_missing => {
                 was_missing = true;

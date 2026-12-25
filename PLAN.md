@@ -32,8 +32,7 @@ what has been proved. It is loaded into every session through `CLAUDE.md`.
 - [ ] F8 iOS 27.3.1. The phone runs 27.2 beta 4 (24B5110a), which expires on 2027-01-19 and lacks 137 and more security fixes.
       The owner updates it before 12 January, with beta updates off and a backup made; every proof above is from the beta. Then
       the regression set, F2, F5, F6, F7, V2 and B5 again, and the build written next to them. If Xcode's developer image is
-      gone afterwards, `xcrun devicectl device info ddiServices` with the phone unlocked brings it back; the service should do
-      that by itself. Proof: all of it on the new build.
+      gone afterwards, the service has Xcode bring it back by itself. Proof: all of it on the new build.
 
 ## 2 Speed
 
