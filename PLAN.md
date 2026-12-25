@@ -38,6 +38,9 @@ what has been proved. It is loaded into every session through `CLAUDE.md`.
       the regression set, F2, F5, F6, F7, V2 and B5 again, and the build written next to them. If Xcode's developer image is
       gone afterwards, the service has Xcode bring it back by itself. Proof: all of it on the new build.
 
+- [~] F9 A new version reaches phone and Mac while the phone is away: `tools/deliver.sh`, over Tailscale, as soon as the phone is on some
+      Wi-Fi (#31). Proof: done once, and Freefall answers afterwards. Open: the first time.
+
 ## 2 Speed
 
 - [x] S1 Reflex: plain Turkish requests are understood on the phone without a model. Proof 2026-12-24: 900 unseen sentences,
@@ -86,15 +89,22 @@ what has been proved. It is loaded into every session through `CLAUDE.md`.
       `research_notes/2026-12-25-10x-hunt.md`, the rank of the wins is issue #7. Every win is a pull request of its own that waits for
       the owner. Proof on the phone, all of them together against the version before, 12 requests each: no request hung instead of
       two (17.5 and 10.1 s), median 0.28 instead of 0.75 s; the first real sound after a press 0.61 instead of 1.16 s; processor time
-      of the waiting app 34 instead of 1,264 ms in 8 s. Merged: #1, #5, #6, #8 to #15, #18, #20 and #24. Open: #2, #3, #16, #19 and
-      #21 to #23 on the phone, then the regression set.
-- [ ] S18 The phone comes to rest while nobody needs Freefall. Today iOS's services test our open connections every 1.1 s, day and
+      of the waiting app 34 instead of 1,264 ms in 8 s. All of them are merged. Open: #2, #3, #16, #19, #22, #23 and #26 on the phone,
+      then the regression set.
+- [~] S18 The phone comes to rest while nobody needs Freefall. iOS's services test our open connections every 1.1 s, day and
       night. Proof: the phone's mean power with a dark screen and off the charger, with and without the service, five minutes each in
       turns; if there is a difference, the same again after the change, and a request after an hour of rest as fast as before.
       Measured 2026-12-25: 245 and 225 mW without the service, 389 and 450 mW with it, 1.8 times as much. Over
       mobile data 4 MB an hour with nobody touching the phone, and up to 2.5 MB a minute while apps change, because every change
-      asks for the list of all that runs (80 KB). Open: a locked phone is let go and rings (#21), and a smaller question for the
-      app in front.
+      asks for the list of all that runs (80 KB). Built 2026-12-25: a phone that was locked for a minute is let go and rings when it is
+      opened, and the way to it is kept until it has gone by itself (#34); iOS closes none for being idle
+      (research_notes/2026-12-25-tunnel-life.md). Open: the proof on the phone.
+- [~] S19 Away from home it is as fast as the network allows. In the owner's own use on 2026-12-25 one request over mobile data took 88 s:
+      36 s for 25 thoughts, 52 s for reading pages, each in five to nine round trips. A page is read again in three now, and a change of
+      the app costs less than 1 KB instead of 80 (#30); the log tells the time of every step (#35). Proof: the same requests outside,
+      before and after. Open: the version with it on the phone.
+- [~] S20 What is longer than a screen is read with one line instead of a thought for every screen. On the Mac 2026-12-25, the real Claude
+      on a simulated phone: a chat of 60 messages 4 instead of 7 thoughts, a long web page 2 instead of 4 to 7 (#38). Open: on the phone.
 
 ## 3 Buttons
 
@@ -213,6 +223,10 @@ what has been proved. It is loaded into every session through `CLAUDE.md`.
 - [~] N2 A brain that needs no Mac. Needs N1, B2. Built 2026-12-25 on the same branch: Claude asked directly with a key, through
       Anthropic's own library; tried against a made-up server, and with a key that does not exist (refused after 0.4 s).
 
+- [ ] N3 Hands without a screen: an automation of iOS 27.2 runs a shortcut when our app sends itself a silent notification, and the
+      shortcut can turn every switch, tell what is on the screen and ask Apple's larger model for free
+      (research_notes/2026-12-25-shortcuts.md). Proof: the five steps written there. Waits for the owner's word on the app Kestirmeler.
+
 ## 11 Finish
 
 - [ ] R1 `docs/architecture.md` describes what is there now, a notice names whose work is used.
@@ -237,6 +251,12 @@ Every ability is one file in `mac/src/abilities`, so one is added or taken out w
 - [~] A2 The home screen is sorted into folders by category, and can be as it was. On the Mac 2026-12-25: Claude put 57 apps into 8
       folders in one line, none forgotten, 2.9 s. Proof, on the phone, with the owner's word: sorted, looked at, undone. Open: gaps
       between icons and hidden pages are not told by iOS, so they do not come back.
+- [~] A3 Every page of the settings by its name, the usual switches and the notifications of any app, without a thought from the first
+      time (#36). On the Mac 2026-12-25: 103 sentences known, 62 that only sound like it left to Claude, and Claude itself chose them in
+      free sentences. The links are iOS 27.2's own. Proof, on the phone: every page opened and its title compared, every switch turned and
+      turned back, within 1.5 s.
+- [~] A4 The size of the letters, no colours, less motion, less transparency, more contrast, at once in every app (#37). Proof, on the
+      phone: each once, and back.
 
 ## Regression set
 
