@@ -6,7 +6,7 @@ mod phone;
 
 use freefall::agent::{Agent, Report, Task};
 use freefall::brain::BrainError;
-use freefall::consent::Consent;
+use freefall::consent::{Consent, Judge};
 use freefall::core::fact::Name;
 use freefall::core::guard::{Limits, Mode};
 use freefall::core::habit::{self, Habit};
@@ -339,7 +339,7 @@ impl Keep for Nowhere {
     }
 }
 
-async fn carry_out(world: &World, said: &str, known: Vec<String>, claude: &mut Voice, judge: &mut Voice) -> Report {
+async fn carry_out(world: &World, said: &str, known: Vec<String>, claude: &mut Voice, judge: &mut Judge<Voice>) -> Report {
     let (fate, mut nowhere) = (Fate::new(&[]), Nowhere);
     let mut plans = Plans::load_from(&std::env::temp_dir().join("freefall-tests-without-plans"), &Seal::new(&[7; 32])).expect("no plans");
     let (_stop, stopped) = watch::channel(false);
@@ -358,17 +358,17 @@ async fn a_known_message_needs_the_same_consent_every_time() {
     let said = "Whatsapptan Ali'ye toplantı uzadı yoldayım yaz";
     let habit = learned("WhatsApp'tan *'ye * yaz", &["open \"WhatsApp\"", "tap \"*1\"", "type \"Mesaj\" \"*2\"", "tap \"Gönder\"", "expect \"*2\"", "done \"Yazdım.\""]);
     let known = || habit::recall(&habit, said, &[]).map(|(_, lines)| lines).expect("he said that before");
-    let (mut claude, mut judge) = (Voice::new(&MESSAGE), Voice::new(&["asked"]));
+    let (mut claude, mut judge) = (Voice::new(&MESSAGE), Judge::new(Voice::new(&["asked"])));
     let thought = World::new();
     assert_eq!(carry_out(&thought, said, Vec::new(), &mut claude, &mut judge).await.thoughts, 1);
     let world = World::new();
     assert_eq!(carry_out(&world, said, known(), &mut claude, &mut judge).await.thoughts, 0);
-    assert_eq!((world.facts(), judge.asked.len()), (thought.facts(), 2));
-    assert_eq!(judge.asked[0], judge.asked[1]);
+    assert_eq!((world.facts(), judge.mind.asked.len()), (thought.facts(), 2));
+    assert_eq!(judge.mind.asked[0], judge.mind.asked[1]);
     carry_out(&world, said, known(), &mut claude, &mut judge).await;
-    assert_eq!((world.count("mesaj: Ali: toplantı uzadı yoldayım"), judge.asked.len()), (2, 3));
+    assert_eq!((world.count("mesaj: Ali: toplantı uzadı yoldayım"), judge.mind.asked.len()), (2, 3));
 
-    let (mut claude, mut judge, world) = (Voice::new(&["fail \"olmadı\""]), Voice::new(&["unasked"]), World::new());
+    let (mut claude, mut judge, world) = (Voice::new(&["fail \"olmadı\""]), Judge::new(Voice::new(&["unasked"])), World::new());
     carry_out(&world, said, known(), &mut claude, &mut judge).await;
-    assert_eq!((world.facts(), judge.asked.len()), (Vec::new(), 1));
+    assert_eq!((world.facts(), judge.mind.asked.len()), (Vec::new(), 1));
 }
