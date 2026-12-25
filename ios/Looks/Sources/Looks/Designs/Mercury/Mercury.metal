@@ -26,9 +26,11 @@ static half3 mirrored(float3 ray, half3 floorColor, half3 wall) {
     float up = ray.y + 0.42;
     half3 color = mix(wall * 0.55h, half3(0.93, 0.95, 0.98), half(smoothstep(-0.02, 0.75, up)));
     color = mix(color, floorColor, half(smoothstep(0.03, -0.10, up)));
-    color = mix(color, wall * 1.6h, half(smoothstep(-0.25, -0.95, up) * 0.75));
+    color = mix(color, wall * 0.9h, half(smoothstep(-0.10, -0.95, up) * 0.6));
     color *= half(1 - 0.72 * exp(-pow((up + 0.04) / 0.10, 2.0)));
-    return color + half3(studio(ray) * 0.85);
+    // the lamps above only: one from below would draw a mouth into the drop
+    float lamps = lamp(ray, float3(-0.62, 0.92, 0.75), float2(0.52, 0.2), 0.1) + 0.55 * lamp(ray, float3(0.95, 0.35, 0.5), float2(0.09, 0.5), 0.07);
+    return color + half3(half(lamps * 0.85));
 }
 
 [[ stitchable ]] half4 liquidMetal(float2 position, float4 box, float radius, float time, float level, half4 ground, half4 wall) {

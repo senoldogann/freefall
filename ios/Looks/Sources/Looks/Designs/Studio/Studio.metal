@@ -74,3 +74,31 @@ static half3 walnut(float2 at) {
     color += half3(0.78, 0.60, 0.32) * half(smoothstep(-2.2, -0.6, field) * (0.18 + 0.50 * smoothstep(-0.2, 1.0, y2)));
     return half4(clamp(color, half3(0), half3(1)), 1) * half(inside);
 }
+
+/// The knob: solid brass with a milled edge, and a face that was turned on a lathe.
+[[ stitchable ]] half4 brassKnob(float2 position, float4 box, float press) {
+    float2 at = (position - box.xy - box.zw * 0.5) / (box.z * 0.5) * float2(1, -1);
+    float away = length(at), angle = atan2(at.y, at.x);
+    float pixel = 2.4 / box.z;
+    // teeth all around, for the fingers
+    float outline = 0.915 + 0.011 * cos(angle * 72);
+    float dark = shadow(at / 0.92, 1.0, 0.55) * 0.75;
+    half4 behind = half4(0, 0, 0, half(dark * smoothstep(1.0, 0.94, away)));
+    if (away > outline + pixel) { return behind; }
+    float2 outward = at / max(away, 1e-3);
+    float toLight = clamp(dot(outward, normalize(float2(-0.5, 0.85))), 0.0, 1.0);
+    float face = smoothstep(0.795, 0.775, away);
+    // light lies on turned metal in two wedges that meet in the middle
+    float wedge = 0.62 * pow(fabs(cos(angle - 2.15)), 6.0) + 0.34 * pow(fabs(cos(angle - 0.55)), 10.0);
+    float groove = hash(float2(floor(away * 70), 5)) - 0.5;
+    float value = 0.50 + 0.42 * wedge + 0.05 * groove - 0.10 * press;
+    float teeth = 0.26 + 0.55 * toLight + 0.30 * cos(angle * 72 + 0.9) * (0.35 + 0.65 * toLight);
+    value = mix(teeth, value, face);
+    // a chamfer between the two, polished
+    float chamfer = beam(away - 0.785, 0.014);
+    value = mix(value, 0.35 + 0.85 * clamp(dot(outward, normalize(float2(0.5, -0.85))) * -1.0, 0.0, 1.0), chamfer);
+    half3 brass = mix(half3(0.24, 0.13, 0.045), half3(1.0, 0.80, 0.44), half(clamp(value, 0.0, 1.0)));
+    brass += half3(half(0.32 * smoothstep(0.80, 1.05, value)));
+    half4 knob = half4(min(brass + half(grain(position) / 150), half3(1)), 1);
+    return mix(behind, knob, half(smoothstep(outline + pixel, outline - pixel, away)));
+}

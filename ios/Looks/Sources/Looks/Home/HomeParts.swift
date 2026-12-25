@@ -53,7 +53,7 @@ public enum PastStyle: Hashable, Sendable {
     /// Cards next to each other, to be pushed sideways. They run on to the edge of `Scrolling`, so the margins of the screen
     /// belong inside it.
     case strip
-    /// Only what was asked before. While there is nothing yet, an icon-first look shows its own signs instead of sentences.
+    /// Only what was asked last. While there is nothing yet, an icon-first look shows its own signs instead of sentences.
     case history
 }
 

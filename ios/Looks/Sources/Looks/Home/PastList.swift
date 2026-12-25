@@ -34,7 +34,7 @@ struct PastList: View {
         if requests.isEmpty {
             ForEach(Self.ideas, id: \.self) { idea in PastRow(request: idea, result: nil, hasWorked: true, style: style) { ask(idea) } }
         } else {
-            ForEach(requests.prefix(style == .strip ? 8 : 4)) { past in PastRow(request: past.request, result: past.result, hasWorked: past.hasWorked, style: style) { ask(past.request) } }
+            ForEach(requests.prefix(style == .strip ? 8 : style == .history ? 2 : 4)) { past in PastRow(request: past.request, result: past.result, hasWorked: past.hasWorked, style: style) { ask(past.request) } }
         }
     }
 }

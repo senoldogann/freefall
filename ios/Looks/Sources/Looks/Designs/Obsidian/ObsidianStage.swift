@@ -9,7 +9,7 @@ struct ObsidianStage: View {
             Rectangle()
                 .fill(ShaderLibrary.bundle(.module).obsidian(.boundingRect, .float(min(area.size.width * 0.35, area.size.height * 0.42)), .float(flight.time), .float(flight.level)))
                 .frame(width: area.size.width + 40, height: area.size.height + 150)
-                .overlay { KitPhaseSign(flight: flight, scale: 0.13).offset(y: area.size.height * 0.2) }
+                .overlay { KitPhaseSign(flight: flight, scale: 0.17).offset(y: -area.size.height * 0.10) }
                 .frame(width: area.size.width, height: area.size.height)
         }
         .contentShape(.rect)

@@ -1,7 +1,15 @@
 #include "../Kit/Light.metal"
 
+/// Signs in eleven columns and thirteen rows: a microphone, a question mark, a check mark, an exclamation mark.
+constant ushort signs[4][13] = {
+    { 0x0F8, 0x0F8, 0x0F8, 0x0F8, 0x4F9, 0x4F9, 0x4F9, 0x673, 0x306, 0x1FC, 0x020, 0x020, 0x0F8 },
+    { 0x0F8, 0x18C, 0x18C, 0x00C, 0x018, 0x030, 0x070, 0x070, 0x000, 0x070, 0x070, 0x000, 0x000 },
+    { 0x000, 0x001, 0x003, 0x006, 0x00C, 0x418, 0x630, 0x360, 0x1C0, 0x080, 0x000, 0x000, 0x000 },
+    { 0x000, 0x070, 0x070, 0x070, 0x070, 0x070, 0x070, 0x070, 0x000, 0x070, 0x070, 0x000, 0x000 },
+};
+
 /// "Mekanik Şerit": slots milled into titanium, with a lamp in each of their steps.
-[[ stitchable ]] half4 ledger(float2 position, float4 box, float time, float level, half4 hot) {
+[[ stitchable ]] half4 ledger(float2 position, float4 box, float time, float level, float sign, half4 hot) {
     float2 at = position - box.xy;
     float count = 27, rows = 15;
     float pitch = box.z / count, high = box.w / rows;
@@ -16,6 +24,17 @@
     float reach = 0.55 + (rows * 0.5 - 0.6) * open * (0.08 + level * (0.35 + 0.80 * voice));
     float away = fabs(cell.y - (rows - 1) * 0.5);
     float on = smoothstep(0.35, -0.15, away - reach);
+    if (sign >= 0) {
+        // a sign stands in the middle of the line. While something is being done, light runs along it instead
+        int2 dot_ = int2(cell) - int2((int(count) - 11) / 2, (int(rows) - 13) / 2);
+        bool isInside = dot_.x >= -1 && dot_.x <= 11;
+        if (sign < 4) {
+            if (isInside) { on = dot_.x >= 0 && dot_.x < 11 && dot_.y >= 0 && dot_.y < 13 && ((signs[int(sign)][dot_.y] >> (10 - dot_.x)) & 1) ? 1.0 : 0.0; }
+        } else {
+            float behind = fract(time * 0.55 - cell.x / count);
+            on = max(on * 0.25, smoothstep(2.6, 0.4, away) * pow(1 - behind, 5.0));
+        }
+    }
     float inside = smoothstep(0.6, -0.4, field);
     // a slot is dark at its upper edge and catches light at its lower one
     half3 slot = half3(0.030, 0.032, 0.036) + half3(0.14, 0.15, 0.17) * half(smoothstep(0.0, size.y, place.y) * 0.5);

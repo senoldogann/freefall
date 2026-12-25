@@ -20,7 +20,7 @@ static float mandala(float2 at, float time, float level) {
 }
 
 /// "Kum Saati": a mandala of golden sand on dark felt. Every grain is one, and has its own shine.
-[[ stitchable ]] half4 sand(float2 position, float4 box, float radius, float time, float level, half4 gold) {
+[[ stitchable ]] half4 sand(float2 position, float4 box, float radius, float time, float level, float running, half4 gold) {
     float2 middle = box.xy + box.zw * 0.5;
     half3 color = half3(0);
     float cover = 0;
@@ -32,7 +32,8 @@ static float mandala(float2 at, float time, float level) {
         float2 at = (place - middle) / radius * float2(1, -1);
         // the voice makes the plate tremble, and grains jump
         float jump = level * 0.030 * (hash(cell + floor(time * 14)) - 0.5);
-        float amount = mandala(at * (1 + jump), time, level);
+        // the middle is swept clean for the sign
+        float amount = mandala(at * (1 + jump), time, level) * smoothstep(0.235, 0.265, length(at));
         float stray = 0.030 * smoothstep(1.25, 0.2, length(at));
         float chance = hash(cell + 11.9);
         if (chance > amount * 0.96 + stray) { continue; }
@@ -42,6 +43,9 @@ static float mandala(float2 at, float time, float level) {
         float tone = hash(cell + 8.8);
         half3 own = gold.rgb * half(0.42 + 0.75 * tone);
         own = mix(own, half3(1.0, 0.94, 0.76), half(step(0.93, tone) * 0.9));
+        // while something is being done a hand goes round, as on a clock, and the sand behind it shines
+        float hand = fract(atan2(at.x, at.y) / 6.28318 - time / 3.2);
+        own *= half(mix(1.0, 0.42 + 1.05 * pow(hand, 3.0), running));
         // each lies a little to the lower right of its light
         own *= half(1.12 - 0.5 * clamp(dot(position - place, float2(0.6, 0.8)) / grainSize, -0.5, 1.0));
         color = mix(color, own, half(shape));

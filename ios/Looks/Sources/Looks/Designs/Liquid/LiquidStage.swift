@@ -21,7 +21,7 @@ struct LiquidAir: View {
         let tone = { (day: UInt32, night: UInt32) in Shader.Argument.color(Shade(isDark ? night : day, opacity: 1).color) }
         Rectangle().fill(ShaderLibrary.bundle(.module).liquidLens(
             .boundingRect, .float2(stage.midX, stage.midY), .float(LiquidStage.reach(stage.size)), .float(flight.time), .float(flight.level),
-            .color(colors.ground), tone(0x8FC4F4, 0x1B5FA8), flight.phase == .failed ? .color(colors.alert) : tone(0xFFC2A1, 0xE0673E), tone(0xCDBDF6, 0x5B3FB0), .color(colors.light(in: flight.phase)), .float(isDark ? 1 : 0)
+            .color(colors.ground), tone(0x8FC4F4, 0x1B5FA8), flight.phase == .failed ? tone(0xFF9C8F, 0xE0473E) : tone(0xFFC2A1, 0xE0673E), tone(0xCDBDF6, 0x5B3FB0), .color(colors.light(in: flight.phase)), .float(isDark ? 1 : 0)
         ))
     }
 }

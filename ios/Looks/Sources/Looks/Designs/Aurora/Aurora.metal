@@ -38,7 +38,7 @@ static float curtain(float2 at, float seed, float time, float level) {
         float aside = (position.x - moon.x) / radius;
         float glitter = noise(float2(aside * 3.0 + 9, depth * 17 - time * 0.35)) * 0.62 + noise(float2(aside * 9.0, depth * 41 + time * 0.5)) * 0.38;
         float way = exp(-pow(aside / (0.55 + 0.34 * depth), 2.0)) * smoothstep(0.42, 0.74, glitter) * exp(-depth * 0.62);
-        light += pale.rgb * half(way * (0.42 + 0.5 * level));
+        light += pale.rgb * half(way * (0.30 + 0.45 * level));
     }
     light = min(light, half3(1));
     return half4(light, half(max(max(light.r, light.g), light.b) * 0.55h));

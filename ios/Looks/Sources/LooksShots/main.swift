@@ -73,7 +73,7 @@ private func photograph(_ look: Look, with camera: Camera) throws -> Album {
         }
     }
     if let sheet = contactSheet(of: rows) { album.add(sheet, folder.appending(path: "all.png")) }
-    for (state, name) in [(Samples.firstStart, "first-start"), (Samples.crowded, "crowded"), (Samples.job(.working), "job"), (Samples.job(.asking), "job-asking")] {
+    for (state, name) in [(Samples.used, "used"), (Samples.firstStart, "first-start"), (Samples.crowded, "crowded"), (Samples.job(.working), "job"), (Samples.job(.asking), "job-asking")] {
         album.add(try screen(state, taste, .large, schemes[0], .large, camera), folder.appending(path: "\(name).png"))
     }
     for (state, name) in [(Samples.firstStart, "first-start"), (Samples.crowded, "crowded")] {

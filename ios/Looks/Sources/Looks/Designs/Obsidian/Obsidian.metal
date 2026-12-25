@@ -3,7 +3,7 @@
 /// How high a strand of the ribbon stands at `x`, -1...1.
 static float strand(float x, float seed, float time, float level) {
     float open = pow(max(1 - x * x, 0.0), 1.4);
-    float swing = 0.16 + 0.34 * level;
+    float swing = 0.13 + 0.24 * level;
     return open * swing * (sin(x * 3.6 + seed * 1.35 + time * (1.2 + seed * 0.12)) + 0.45 * sin(x * 7.1 - seed * 2.1 - time * 1.9)) ;
 }
 
@@ -27,7 +27,7 @@ static float strand(float x, float seed, float time, float level) {
     float2 outward = normalize(pow(abs(at) + 1e-4, float2(power - 1)) * sign(at));
     float3 normal = normalize(float3(outward * slope * 0.75, 1));
     // the ribbon lies deep in the stone, so that the round edges bend it
-    float2 seen = at - normal.xy * 0.42 * (1 - normal.z * 0.5);
+    float2 seen = at - normal.xy * 0.42 * (1 - normal.z * 0.5) + float2(0, 0.34);
     half3 light = half3(0);
     half3 colors[3] = { half3(0.66, 0.36, 1.0), half3(0.10, 0.80, 0.98), half3(1.0, 0.36, 0.72) };
     for (int index = 0; index < 3; index++) {
