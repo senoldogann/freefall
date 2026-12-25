@@ -240,8 +240,11 @@ impl<'a> Agent<'a> {
         notify: &'a (dyn Fn(Event) + Sync),
     ) -> Result<Report, AgentError> {
         let is_asked = asked_early.is_some();
+        // where the phone is now does not matter to a known way that begins by going somewhere else
+        let goes_elsewhere = task.known.first().is_some_and(|line| matches!(action::parse(line), Ok(Action::Open { .. } | Action::Find { .. })));
         let now = match asked_early {
             Some(screen) => screen,
+            None if goes_elsewhere => Screen::default(),
             None => match read(phone, task.words).await {
                 Err(AxError::Closed | AxError::Timeout(_)) => {
                     phone.reopen_eyes().await?;

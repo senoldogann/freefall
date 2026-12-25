@@ -13,12 +13,17 @@ final class Ear {
 
     /// How loud it is right now, from 0 to 1.
     private(set) var level: Float = 0
+    /// When somebody was last heard speaking. The words come a fifth of a second later than this.
+    private(set) var lastVoice = ContinuousClock.now
+    static let voice: Float = 0.4
     #if DEBUG
     /// Pieces of sound that came from the microphone, to see in a test that it is alive.
     private(set) var pieces = 0
+    /// Speech that is taken for what the microphone hears, 24 000 samples a second, and what to do once it is over.
+    var rehearsal: (speech: [Float], end: () -> Void)?
     #endif
 
-    private let engine = AVAudioEngine()
+    private let microphone = Microphone()
     private var analyzer: SpeechAnalyzer?
     private var input: AsyncStream<AnalyzerInput>.Continuation?
     private var converting: Task<Void, Never>?
@@ -38,31 +43,40 @@ final class Ear {
     /// Everything understood so far, again and again as it grows. Ends when `finish` is called.
     func listen() async throws -> AsyncThrowingStream<String, any Error> {
         guard await AVAudioApplication.requestRecordPermission() else { throw Failure.notAllowed }
-        let transcriber = try await Self.transcriber()
-        do { try openMicrophone() } catch { throw Failure.closed("\(error)") }
-
-        let format = engine.inputNode.outputFormat(forBus: 0)
-        guard format.sampleRate > 0 else { throw Failure.closed("no input") }
-        let analyzer = SpeechAnalyzer(modules: [transcriber])
+        let (sounds, sound) = AsyncStream<AVReadOnlyAudioPCMBuffer>.makeStream()
+        lastVoice = .now
+        // what is said before the recognizer is ready waits in the stream
+        #if DEBUG
+        if let rehearsal {
+            try await microphone.open { _ in }
+            try rehearse(rehearsal.speech, into: sound, end: rehearsal.end)
+        } else {
+            try await microphone.open { sound.yield($0) }
+        }
+        #else
+        try await microphone.open { sound.yield($0) }
+        #endif
+        let transcriber: DictationTranscriber
         let (stream, input) = AsyncStream<AnalyzerInput>.makeStream()
-        try await analyzer.start(inputSequence: stream)
-        self.analyzer = analyzer
+        do {
+            transcriber = try await Self.transcriber()
+            // the model stays with iOS, so that the next request finds it ready
+            let analyzer = SpeechAnalyzer(modules: [transcriber], options: .init(priority: .userInitiated, modelRetention: .processLifetime))
+            try await analyzer.start(inputSequence: stream)
+            self.analyzer = analyzer
+        } catch {
+            await microphone.close()
+            throw error
+        }
         self.input = input
 
-        let (sounds, sound) = AsyncStream<AVReadOnlyAudioPCMBuffer>.makeStream()
-        do {
-            try engine.inputNode.installAudioTap(onBus: 0, bufferSize: 2048, format: format) { buffer, _ in sound.yield(buffer) }
-            try engine.start()
-        } catch {
-            await finish()
-            throw Failure.closed("\(error)")
-        }
         converting = Task.detached(priority: .userInitiated) { [weak self] in
             guard let converter = try? await AnalyzerInputConverter.converter(compatibleWith: [transcriber]) else { return input.finish() }
             for await buffer in sounds {
                 let loudness = Self.loudness(of: buffer)
                 Task { @MainActor in
                     self?.level = loudness
+                    if loudness > Self.voice { self?.lastVoice = .now }
                     #if DEBUG
                     self?.pieces += 1
                     #endif
@@ -90,9 +104,36 @@ final class Ear {
         }
     }
 
+    #if DEBUG
+    /// Plays speech into the recognizer as fast as somebody would say it, and silence after it.
+    private func rehearse(_ speech: [Float], into sound: AsyncStream<AVReadOnlyAudioPCMBuffer>.Continuation, end: @escaping () -> Void) throws {
+        guard let format = AVAudioFormat(standardFormatWithSampleRate: 24_000, channels: 1) else { return }
+        let size = 1_024
+        let pieces = stride(from: 0, to: speech.count + 24_000 * 12, by: size).map { start in
+            (0..<size).map { start + $0 < speech.count ? speech[start + $0] : Float.random(in: -0.0005...0.0005) }
+        }
+        rehearsing = Task {
+            let clock = ContinuousClock()
+            let start = clock.now
+            for (index, piece) in pieces.enumerated() {
+                try await Task.sleep(until: start + .seconds(Double((index + 1) * size) / 24_000), clock: clock)
+                guard let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(size)), let channel = buffer.floatChannelData?[0] else { return }
+                piece.withUnsafeBufferPointer { channel.update(from: $0.baseAddress!, count: size) }
+                buffer.frameLength = AVAudioFrameCount(size)
+                sound.yield(AVReadOnlyAudioPCMBuffer(copying: buffer))
+                if index == (speech.count - 1) / size { end() }
+            }
+        }
+    }
+    private var rehearsing: Task<Void, any Error>?
+    #endif
+
     func finish() async {
-        engine.inputNode.removeTap(onBus: 0)
-        engine.stop()
+        #if DEBUG
+        rehearsing?.cancel()
+        rehearsal = nil
+        #endif
+        await microphone.close()
         converting?.cancel()
         converting = nil
         level = 0
@@ -104,17 +145,38 @@ final class Ear {
         try? await ending?.finalizeAndFinishThroughEndOfInput()
     }
 
-    private func openMicrophone() throws {
-        let session = AVAudioSession.sharedInstance()
-        try session.setCategory(.playAndRecord, mode: .spokenAudio, options: [.defaultToSpeaker, .allowBluetoothHFP, .duckOthers])
-        try session.setActive(true)
-    }
-
     private nonisolated static func loudness(of buffer: AVReadOnlyAudioPCMBuffer) -> Float {
         guard buffer.frameLength > 0, case let .float(samples) = buffer.channelData(0) else { return 0 }
         var sum: Float = 0
         for index in samples.indices { sum += samples[index] * samples[index] }
         let decibels = 10 * log10(max(sum / Float(samples.count), 1e-9))
         return min(max((decibels + 50) / 40, 0), 1)
+    }
+}
+
+/// Opening the microphone takes a quarter of a second, which must not hold up the screen.
+private actor Microphone {
+    private let queue = DispatchSerialQueue(label: "dev.freefall.microphone", qos: .userInteractive)
+    nonisolated var unownedExecutor: UnownedSerialExecutor { queue.asUnownedSerialExecutor() }
+    private let engine = AVAudioEngine()
+
+    func open(_ take: @escaping @Sendable (AVReadOnlyAudioPCMBuffer) -> Void) throws(Ear.Failure) {
+        do {
+            let session = AVAudioSession.sharedInstance()
+            try session.setCategory(.playAndRecord, mode: .spokenAudio, options: [.defaultToSpeaker, .allowBluetoothHFP, .duckOthers])
+            try session.setActive(true)
+            let format = engine.inputNode.outputFormat(forBus: 0)
+            guard format.sampleRate > 0 else { throw Ear.Failure.closed("no input") }
+            try engine.inputNode.installAudioTap(onBus: 0, bufferSize: 2048, format: format) { buffer, _ in take(buffer) }
+            try engine.start()
+        } catch {
+            close()
+            throw .closed("\(error)")
+        }
+    }
+
+    func close() {
+        engine.inputNode.removeTap(onBus: 0)
+        engine.stop()
     }
 }

@@ -132,15 +132,14 @@ actor Loudspeaker {
         try engine.start()
     }
 
-    /// Without a microphone; the music of other apps goes on.
+    /// For a conversation without a microphone; the music of other apps goes on. One that began with a microphone keeps what
+    /// it has: behind another app iOS does not allow to change it.
     func openAlone() throws {
-        let session = AVAudioSession.sharedInstance()
-        if session.category != .playback {
-            // it would stop by itself, but later
-            engine.stop()
+        if !isOpen {
+            let session = AVAudioSession.sharedInstance()
             try session.setCategory(.playback, mode: .spokenAudio, options: [.mixWithOthers])
+            try session.setActive(true)
         }
-        try session.setActive(true)
         try open()
     }
 

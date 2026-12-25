@@ -197,6 +197,8 @@ impl Service {
         let mut hearing: Option<(String, Instant)> = None;
         let mut last_word: Option<Instant> = None;
         let mut guess: Option<Guess> = None;
+        // what the app said while the screen was read for a guess
+        let mut came: Option<Option<FromApp>> = None;
         let mut ticks = tokio::time::interval(TICK);
         ticks.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         loop {
@@ -207,19 +209,33 @@ impl Service {
                 }
             };
             let message = tokio::select! {
-                message = next(&mut app) => Some(message),
+                biased;
+                message = async { match came.take() { Some(message) => message, None => next(&mut app).await } } => Some(message),
                 () = is_pause => {
-                    if let Some((words, _)) = hearing.take() {
-                        guess = match self.think_ahead(words, guess.take(), &phone, &catalog).await {
-                            // it was only a guess: the sentence itself gets a fresh conversation
-                            Err(ServeError::Brain(error)) => {
-                                warn!(%error, "thinking ahead failed");
-                                self.talk.start_over()?;
-                                None
-                            }
-                            guess => guess?,
-                        };
+                    let Some((words, since)) = hearing.take() else { continue };
+                    if words.split_whitespace().count() < 2 || guess.as_ref().is_some_and(|last| fold(&last.words) == fold(&words)) {
+                        continue;
                     }
+                    let screen = tokio::select! {
+                        biased;
+                        // an app that is just starting shows nothing for a second or two, and what the owner says goes first
+                        message = next(&mut app) => {
+                            came = Some(message);
+                            hearing = Some((words, since));
+                            continue;
+                        }
+                        screen = agent::read(&phone, &words) => screen,
+                    };
+                    let Ok(screen) = screen else { continue };
+                    guess = match self.think_ahead(words, screen, guess.take(), &catalog).await {
+                        // it was only a guess: the sentence itself gets a fresh conversation
+                        Err(error) => {
+                            warn!(%error, "thinking ahead failed");
+                            self.talk.start_over()?;
+                            None
+                        }
+                        Ok(guess) => Some(guess),
+                    };
                     continue;
                 }
                 name = news.next() => {
@@ -347,11 +363,7 @@ impl Service {
     }
 
     /// The owner paused. If that was all, the answer is on its way before anybody knows; if not, it is thrown away.
-    async fn think_ahead(&mut self, words: String, last: Option<Guess>, phone: &Phone, catalog: &Catalog) -> Result<Option<Guess>, ServeError> {
-        if words.split_whitespace().count() < 2 || last.as_ref().is_some_and(|last| fold(&last.words) == fold(&words)) {
-            return Ok(last);
-        }
-        let Ok(screen) = agent::read(phone, &words).await else { return Ok(last) };
+    async fn think_ahead(&mut self, words: String, screen: Screen, last: Option<Guess>, catalog: &Catalog) -> Result<Guess, BrainError> {
         if let Some(last) = last {
             self.forget(&last)?;
         }
@@ -359,7 +371,7 @@ impl Service {
         let message = agent::first_message(&words, is_following, catalog, &self.plans, &screen);
         self.talk.current.ask(&message, None).await?;
         info!("thinking ahead");
-        Ok(Some(Guess { words, screen, is_following }))
+        Ok(Guess { words, screen, is_following })
     }
 
     /// A wrong guess must not become part of a new talk. In one that goes on it is just one more thing that was said.

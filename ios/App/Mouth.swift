@@ -1,5 +1,6 @@
 import AVFoundation
 import Reflex
+import Synchronization
 
 /// Says the result out loud and, between hearing and answering, keeps the app awake with silence.
 @MainActor
@@ -84,6 +85,18 @@ final class Mouth: NSObject, AVSpeechSynthesizerDelegate {
         loudspeaker?.hush()
         synthesizer.stopSpeaking(at: .immediate)
     }
+
+    #if DEBUG
+    /// Speech for a test, without letting anybody hear it.
+    func record(_ text: String, as voice: Voice) async throws -> [Float] {
+        let samples = Mutex<[Float]>([])
+        try await speaker.say(Turkish.sounded(Turkish.spoken(text)), as: voice.rawValue) { part in
+            samples.withLock { $0 += part }
+            return true
+        }
+        return samples.withLock { $0 }
+    }
+    #endif
 
     private func sayMyself(_ text: String, as voice: Voice) async {
         guard let loudspeaker else { return }
