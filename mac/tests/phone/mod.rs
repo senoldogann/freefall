@@ -7,7 +7,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
-use freefall::ax::{AxError, Data, Element, ObjectRef, Request, Response, Translator, traits};
+use freefall::ax::{AxError, Data, Element, ObjectRef, Param, Request, Response, Translator, traits};
 use freefall::core::catalog::{App, Catalog};
 use freefall::core::command::{Command, Place, TextSize};
 use freefall::core::conceal;
@@ -266,7 +266,7 @@ fn back() -> Row {
 /// The pages of the settings with switches on them: a part of their link, what they are called, and the switches.
 const SWITCHES: [(&str, &str, &[&str]); 5] = [
     ("root=WIFI", "Wi-Fi", &["Wi-Fi", "Özel Wi-Fi Adresi"]),
-    ("BATTERY_SAVER_MODE", "Pil", &["Uyarlanabilir Güç", "Düşük Güç Modu"]),
+    ("POWER_MODE_SPECIFIER_IDENTIFIER", "Güç Modu", &["Uyarlanabilir Güç", "Düşük Güç Modu"]),
     ("path=LOCATION", "Konum Servisleri", &["Konum Servisleri"]),
     ("NOTIFICATIONS_ID&path=net.whatsapp.WhatsApp", "WhatsApp", &["Bildirimlere İzin Ver"]),
     // this one has lost its switch
@@ -320,6 +320,8 @@ struct State {
     is_shy: bool,
     /// The switches in the settings that are on.
     on: HashSet<String>,
+    /// Which of the cards in the app switcher is in the middle.
+    middle: usize,
     /// What stands on the page ornek.fi/kosullar.
     article: Vec<String>,
 }
@@ -377,6 +379,8 @@ impl State {
         match command {
             Command::Show(place) => {
                 self.front = HOME.to_owned();
+                // the app that was in front lies to the right, and the one from before it in the middle
+                self.middle = usize::from(self.running.len() > 1);
                 self.go(if *place == Place::Apps { SWITCHER } else { "denetim" });
             }
             other => self.facts.push(format!("komut: {other:?}")),
@@ -386,6 +390,7 @@ impl State {
     /// Pushes the card of an app out of the app switcher, which leaves by itself after the last one.
     fn close(&mut self, app: &str) {
         self.running.retain(|other| other != app);
+        self.middle = self.middle.min(self.running.len().saturating_sub(1));
         self.facts.push(format!("kapatıldı: {app}"));
         if self.running.is_empty() {
             self.leave();
@@ -827,7 +832,8 @@ impl Eyes {
             fields: HashMap::from([("pid".into(), Data::Int(Self::root(state).pid.into())), ("objectID".into(), Data::Int(id.into())), ("isApplicationElement".into(), Data::Bool(is_app))]),
         };
         let fields = if object == Self::root(state) {
-            let children = rows.iter().map(|(page, row)| reference(Self::number(page, row), false)).collect();
+            // iOS tells of no card in the app switcher, unless somebody asks what is at its place
+            let children = rows.iter().filter(|(page, _)| page != SWITCHER).map(|(page, row)| reference(Self::number(page, row), false)).collect();
             vec![(33, Data::Text(state.front.clone())), (21, Data::Rect(0.0, 0.0, 440.0, 956.0)), (61, Data::Int(2)), (9, Data::List(children))]
         } else {
             let at = rows.iter().position(|(page, row)| Self::number(page, row) == object.id)?;
@@ -836,14 +842,28 @@ impl Eyes {
             let index = at - rows.iter().position(|(other, _)| other == page).unwrap_or_default();
             let top = 80.0 + 60.0 * (index as f64 - state.scrolled as f64);
             let is_focused = state.focused.as_ref() == Some(&row.label) && row.does == Does::Writes;
-            // cards lie next to each other, and only the first ones can be seen
-            let (identifier, frame) = if page == SWITCHER { (format!("card:{}:sceneID:default", row.label), Data::Rect(300.0 * (index as f64 - state.scrolled as f64) - 20.0, 200.0, 280.0, 600.0)) } else { (String::new(), Data::Rect(20.0, top, 400.0, 50.0)) };
+            let (identifier, frame) = if page == SWITCHER { (format!("card:{}:sceneID:default", row.label), Data::Rect(102.0, 140.0, 303.0, 658.0)) } else { (String::new(), Data::Rect(20.0, top, 400.0, 50.0)) };
             vec![
                 (33, Data::Text(row.label.clone())), (53, Data::Text(row.value.clone())), (61, Data::Int(row.kind.into())), (77, Data::Int(row.traits.into())),
                 (28, Data::Bool(is_focused)), (25, Data::Text(identifier)), (21, frame),
             ]
         };
         Some(Data::Map(fields.into_iter().map(|(name, value): (i128, Data)| (Data::Int(name), value)).collect()))
+    }
+
+    /// The card at a place of the app switcher, as they lay on the owner's phone.
+    fn at(state: &State, x: f64) -> Option<u64> {
+        let page = state.page();
+        if page != SWITCHER {
+            return None;
+        }
+        let index = match x {
+            x if x >= 337.0 => state.middle.checked_sub(1)?,
+            x if x >= 102.0 => state.middle,
+            x if x >= 24.0 => state.middle + 1,
+            _ => state.middle + 2,
+        };
+        state.rows().get(index).map(|row| Self::number(&page, row))
     }
 
     /// `None`: there is nothing to press any more.
@@ -861,11 +881,16 @@ impl Eyes {
                 did
             }
             6 if page == SWITCHER => {
-                state.close(&row.label);
-                true
+                let at = state.running.iter().position(|app| *app == row.label).unwrap_or_default();
+                // the card to the right does not hear it
+                let hears = at == state.middle || at == state.middle + 1;
+                if hears {
+                    state.close(&row.label);
+                }
+                hears
             }
             11 if page == SWITCHER => {
-                state.scrolled = state.running.iter().position(|app| *app == row.label).unwrap_or_default();
+                state.middle = state.running.iter().position(|app| *app == row.label).unwrap_or_default();
                 true
             }
             6 if state.scrolled < last => {
@@ -901,6 +926,17 @@ impl Translator for Eyes {
                 answer(0, Data::Object { class: "AXPTranslationObject".into(), fields })
             }
             (2, _) => answer(0, Data::Text(lock(&self.state).front.clone())),
+            (6, _) => {
+                let state = lock(&self.state);
+                let x = request.params.iter().find_map(|(_, value)| if let Param::Point(x, _) = value { Some(*x) } else { None });
+                match x.and_then(|x| Self::at(&state, x)) {
+                    Some(id) => answer(0, Data::Object {
+                        class: "AXPTranslationObject".into(),
+                        fields: HashMap::from([("pid".into(), Data::Int(Self::root(&state).pid.into())), ("objectID".into(), Data::Int(id.into())), ("isApplicationElement".into(), Data::Bool(false))]),
+                    }),
+                    None => answer(8, Data::Null),
+                }
+            }
             (5, Some(object)) => match Self::describe(&lock(&self.state), object) {
                 Some(fields) => answer(0, fields),
                 None => answer(1, Data::Null),

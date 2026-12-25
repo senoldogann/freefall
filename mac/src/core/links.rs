@@ -22,7 +22,7 @@ const KNOWN: [(&str, &str); 14] = [
 ];
 
 /// Links to what an app finds for some words, which go to the end.
-const SEARCHES: [(&str, &str); 11] = [
+const SEARCHES: [(&str, &str); 13] = [
     ("com.apple.Maps", "maps://?q="),
     ("com.apple.AppStore", "itms-apps://search.itunes.apple.com/WebObjects/MZSearch.woa/wa/search?media=software&term="),
     ("com.apple.mobilesafari", "https://www.google.com/search?q="),
@@ -34,6 +34,9 @@ const SEARCHES: [(&str, &str); 11] = [
     ("com.google.chrome.ios", "googlechromes://www.google.com/search?q="),
     ("com.reddit.Reddit", "reddit://www.reddit.com/search?q="),
     ("com.google.GoogleMobile", "google://search?q="),
+    // iOS 27.2 uses these itself
+    ("com.apple.mobileslideshow", "photos-navigation://search?searchTerm="),
+    ("com.apple.Health", "x-apple-health://browse?query="),
 ];
 
 /// One line for each of these apps that takes such links.

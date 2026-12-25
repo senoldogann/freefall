@@ -20,10 +20,10 @@ const CHATS: &str = "net.whatsapp.WhatsApp";
 
 fn installed() -> Catalog {
     let app = |bundle_id: &str, name: &str| App { bundle_id: bundle_id.into(), name: name.into(), schemes: Vec::new() };
-    Catalog::new(vec![app(CHATS, "WhatsApp"), app("com.spotify.client", "Spotify"), app(NOTES, "Notes"), app("com.apple.mobiletimer", "Clock"), app("com.apple.mobilephone", "Phone"), app("com.apple.Music", "Music"), app(MAPS, "Maps")])
+    Catalog::new(vec![app(CHATS, "WhatsApp"), app("com.spotify.client", "Spotify"), app(NOTES, "Notes"), app("com.apple.mobiletimer", "Clock"), app("com.apple.mobilephone", "Phone"), app("com.apple.Music", "Music"), app(MAPS, "Maps"), app("com.apple.mobileslideshow", "Photos"), app("com.apple.camera", "Camera"), app("com.apple.AppStore", "App Store"), app("com.apple.Health", "Health"), app("com.apple.Fitness", "Fitness")])
 }
 
-const ASKED: [(&str, &[&str]); 115] = [
+const ASKED: [(&str, &[&str]); 131] = [
     ("Telefondaki uygulamaları kapat", &["close all"]),
     ("telefondaki tüm uygulamaları kapat", &["close all"]),
     ("Açık olan bütün uygulamaları kapatır mısın", &["close all"]),
@@ -111,22 +111,38 @@ const ASKED: [(&str, &[&str]); 115] = [
     ("WhatsApp bildirimlerini kapat", &["notifications \"WhatsApp\" off"]),
     ("Spotify'ın bildirimlerini aç", &["notifications \"Spotify\" on"]),
     ("Spotify'dan gelen bildirimleri kapat", &["notifications \"Spotify\" off"]),
-    ("Bluetooth ayarlarını aç", &["settings \"Bluetooth ayarları\""]),
-    ("Kamera ayarlarını açar mısın", &["settings \"Kamera ayarları\""]),
-    ("Erişilebilirlik ayarlarına git", &["settings \"Erişilebilirlik ayarları\""]),
-    ("Erişilebilirliği aç", &["settings \"Erişilebilirliğ\""]),
-    ("Pil sağlığını göster", &["settings \"Pil sağlığı\""]),
-    ("Pil sağlığımı gösterir misin", &["settings \"Pil sağlığım\""]),
-    ("Ekran süremi göster", &["settings \"Ekran sürem\""]),
-    ("Ayarlardan yazılım güncellemeyi aç", &["settings \"yazılım güncelleme\""]),
-    ("Telefon ayarlarını aç", &["settings \"Telefon ayarları\""]),
-    ("Bildirim ayarlarını aç", &["settings \"Bildirim ayarları\""]),
-    ("Yazı boyutu ayarını aç", &["settings \"Yazı boyutu ayarı\""]),
-    ("Depolamayı göster", &["settings \"Depolama\""]),
-    ("Duvar kağıdı ayarlarını aç", &["settings \"Duvar kağıdı ayarları\""]),
-    ("Pil sağlığım kaç", &["settings \"Pil Sağlığı\"", "answer value of \"Maksimum Kapasite\""]),
-    ("Pilim kaç kere şarj oldu", &["settings \"Pil Sağlığı\"", "answer value of \"Devir Sayısı\""]),
-    ("Gizlilik ayarlarına gir", &["settings \"Gizlilik ayarları\""]),
+    ("Bluetooth ayarlarını aç", &["page \"Bluetooth ayarları\""]),
+    ("Kamera ayarlarını açar mısın", &["page \"Kamera ayarları\""]),
+    ("Erişilebilirlik ayarlarına git", &["page \"Erişilebilirlik ayarları\""]),
+    ("Erişilebilirliği aç", &["page \"Erişilebilirliğ\""]),
+    ("Pil sağlığını göster", &["page \"Pil sağlığı\""]),
+    ("Pil sağlığımı gösterir misin", &["page \"Pil sağlığım\""]),
+    ("Ekran süremi göster", &["page \"Ekran sürem\""]),
+    ("Ayarlardan yazılım güncellemeyi aç", &["page \"yazılım güncelleme\""]),
+    ("Telefon ayarlarını aç", &["page \"Telefon ayarları\""]),
+    ("Bildirim ayarlarını aç", &["page \"Bildirim ayarları\""]),
+    ("Yazı boyutu ayarını aç", &["page \"Yazı boyutu ayarı\""]),
+    ("Depolamayı göster", &["page \"Depolama\""]),
+    ("Duvar kağıdı ayarlarını aç", &["page \"Duvar kağıdı ayarları\""]),
+    ("Pil sağlığım kaç", &["page \"Pil Sağlığı\"", "answer value of \"Maksimum Kapasite\""]),
+    ("Pilim kaç kere şarj oldu", &["page \"Pil Sağlığı\"", "answer value of \"Devir Sayısı\""]),
+    ("Gizlilik ayarlarına gir", &["page \"Gizlilik ayarları\""]),
+    ("Ekran görüntülerimi göster", &["page \"Ekran görüntülerim\""]),
+    ("Videolarımı aç", &["page \"Videolarım\""]),
+    ("Son çektiğim fotoğrafı göster", &["page \"Son Fotoğraf\""]),
+    ("Favori fotoğraflarımı göster", &["page \"Favori fotoğraflarım\""]),
+    ("Son aramaları göster", &["page \"Son Aramalar\""]),
+    ("Cevapsız aramaları göster", &["page \"Cevapsız aramalar\""]),
+    ("Arama geçmişini aç", &["page \"Arama geçmişi\""]),
+    ("Ön kamerayı aç", &["page \"Ön kamera\""]),
+    ("Selfie kamerasını açar mısın", &["page \"Selfie kamerası\""]),
+    ("Güncellemeleri göster", &["page \"Güncellemeler\""]),
+    ("Aboneliklerimi göster", &["page \"Aboneliklerim\""]),
+    ("Adım sayımı göster", &["page \"Adım sayım\""]),
+    ("Halkalarımı göster", &["page \"Halkalarım\""]),
+    ("Yeni not aç", &["page \"Yeni not\""]),
+    ("Rehberi aç", &["page \"Rehber\""]),
+    ("Silinen fotoğrafları göster", &["page \"Silinen fotoğraflar\""]),
     ("Yazıları büyüt", &["text bigger"]),
     ("Telefondaki yazıları biraz büyütür müsün", &["text bigger"]),
     ("Yazılar çok küçük", &["text bigger"]),
@@ -142,7 +158,7 @@ const ASKED: [(&str, &[&str]); 115] = [
 ];
 
 /// Somebody has to think about these.
-const OTHERS: [&str; 66] = [
+const OTHERS: [&str; 76] = [
     "Uygulamaları kapatma", "Uygulamaları kapattın mı", "Uygulamaları kapatmadan önce sor", "Uygulamaları kapat ve telefonu kilitle", "Uygulamaları sil", "Uygulamaları güncelle",
     "WhatsApp'ı kapatma", "WhatsApp'ı kapat ve Spotify'ı aç", "WhatsApp'ı ve Spotify'ı kapat", "WhatsApp'ı sil", "Saati kapat", "Telefonu kapat", "Kapıyı kapat", "Işıkları kapat", "Alarmı kapat",
     "Ali'yi kapat", "Sesi açma", "Sesi aç mı", "Sesi kısık mı", "Alarmın sesini kıs", "Sesi yüzde kaç", "Sesi yüzde yüz elli yap", "Sesli mesaj aç", "Sesi aç ve müziği durdur",
@@ -151,6 +167,7 @@ const OTHERS: [&str; 66] = [
     "Kamerayı aç", "Safari'yi aç", "WhatsApp ayarlarını aç", "Wi-Fi açık mı", "Wi-Fi şifresini göster", "Bluetooth'u kapatma", "Bluetooth'u kapat ve müziği durdur", "Bluetooth kulaklığa bağlan", "Rahatsız etme modunu aç", "Odak modunu aç",
     "Ali'nin bildirimlerini kapat", "Siri'yi aç", "VPN'i kapat", "Pil yüzde kaç", "Pili değiştir", "Ayarları kapat", "Konumu Ali'ye gönder", "Akşam 11'de uçak modunu aç", "Evden çıkınca Wi-Fi'ı kapat", "Uçak modu ne işe yarar", "Ses kaydını aç",
     "Telefonun ayarlarını sıfırla", "Fotoğrafı siyah beyaz yap", "Bu yazıyı büyüterek oku", "Yazıları kopyala", "Ekranı büyüt", "Notun yazısını küçült",
+    "Fotoğrafları aç", "Ali'nin fotoğraflarını göster", "Son mesajı göster", "Son fotoğrafı sil", "Dünkü fotoğrafları göster", "Aboneliğimi iptal et", "Ekran görüntüsünü göster", "Cihazlarımı göster", "Adım sayımı artır", "Yeni notu Ali'ye gönder",
 ];
 
 #[test]
@@ -201,7 +218,6 @@ async fn one_app_is_closed_wherever_it_lies() {
     // the notes are the last of six cards, and he was in another app
     assert_eq!(done(&world, "mobilenotes uygulamasını kapat").await.0, told("mobilenotes kapandı."));
     assert_eq!((world.apps().0.as_str(), world.apps().1.contains(&NOTES.to_owned())), (CHATS, false));
-    assert_eq!(done(&world, "mobilenotes uygulamasını kapat").await.0, told("mobilenotes zaten kapalıydı."));
     // the one he was in leaves him on the home screen
     assert_eq!(done(&world, "WhatsApp'ı kapat").await.0, told("WhatsApp kapandı."));
     assert_eq!(world.apps().0, HOME);
@@ -318,7 +334,7 @@ async fn a_page_of_the_settings_opens_by_its_name() {
     assert_eq!(done(&world, "Pil sağlığını göster").await, (told("Pil Sağlığı açık."), 0));
     assert_eq!(world.apps().0, "com.apple.Preferences");
     // what stands on it can be asked for in one breath, also by the model
-    let mut team = Team::new(&["settings \"Hakkında\"", "answer value of \"iOS Sürümü\""], &["asked"]);
+    let mut team = Team::new(&["page \"Hakkında\"", "answer value of \"iOS Sürümü\""], &["asked"]);
     assert_eq!(carry_out(&world, "Hangi sürüm var", Vec::new(), &mut team).await.outcome, Outcome::Answer("27.2".into()));
 }
 

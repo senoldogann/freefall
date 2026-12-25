@@ -6,7 +6,7 @@ use std::time::Duration;
 use tokio::time::Instant;
 
 use super::{Ability, Deed, Saying, Trouble, Work};
-use crate::ax::{self, Act, AxError, Element, ObjectRef};
+use crate::ax::{self, Act, AxError, ObjectRef};
 use crate::core::action::all_quoted;
 use crate::core::catalog::Catalog;
 use crate::core::command::{Command, Place};
@@ -66,28 +66,40 @@ impl Which {
 /// So long the app switcher may take to appear.
 const TIME_TO_APPEAR: Duration = Duration::from_millis(2500);
 /// Nobody has so many apps open that this is not enough.
-const LONGEST: Duration = Duration::from_secs(20);
-/// A card that was closed is still flying away for so long.
-const FLIGHT: Duration = Duration::from_millis(120);
+const LONGEST: Duration = Duration::from_secs(30);
+/// A card that was closed is still flying away for so long, and one that comes to the middle is still on its way.
+const FLIGHT: Duration = Duration::from_millis(260);
 /// Between two looks at whether there is anything to see yet.
 const BETWEEN_LOOKS: Duration = Duration::from_millis(60);
 
+/// Where the cards lie, in parts of the width of the screen: the one in the middle, the one behind it to the left, and to the right
+/// the app that was in front last. iOS closes the first two; the last one has to come to the middle for that.
+const PLACES: [f64; 3] = [0.5, 0.14, 0.91];
+const RIGHT: usize = 2;
+const HEIGHT: f64 = 0.47;
+
 /// An app in the app switcher.
+#[derive(Debug, Clone, PartialEq)]
 struct Card {
     app: String,
     object: ObjectRef,
-    is_in_sight: bool,
+    /// Which of the `PLACES` it is at.
+    place: usize,
 }
 
-/// iOS calls each of them "card:", its app and its window (iOS 27.2, SpringBoard).
-fn cards(elements: &[Element]) -> Vec<Card> {
-    let width = elements.first().map(|root| root.frame.width).unwrap_or_default();
-    let card = |element: &Element| {
-        let app = element.identifier.strip_prefix("card:")?.split(':').next()?.to_owned();
-        let is_in_sight = element.frame.width > 0.0 && (0.0..=width).contains(&element.frame.center().0);
-        Some(Card { app, object: element.object, is_in_sight })
+/// The cards that can be reached now. iOS calls each of them "card:", its app and its window, and tells of none that is not asked for.
+async fn cards<D: Device>(phone: &D, (width, height): (f64, f64)) -> Result<Vec<Card>, AxError> {
+    let look = async |place: usize| {
+        let Some(object) = ax::at(phone.eyes(), (PLACES[place] * width, HEIGHT * height)).await? else { return Ok(None) };
+        match ax::look_at(phone.eyes(), object).await {
+            Err(AxError::Refused { .. }) => Ok(None),
+            element => Ok::<_, AxError>(element?.identifier.strip_prefix("card:").and_then(|rest| rest.split(':').next()).map(|app| Card { app: app.to_owned(), object, place })),
+        }
     };
-    elements.iter().filter_map(card).collect()
+    let (middle, left, right) = tokio::join!(look(0), look(1), look(RIGHT));
+    // one that is wide enough is at two of the places
+    let mut known = HashSet::new();
+    Ok([middle?, left?, right?].into_iter().flatten().filter(|card| known.insert(card.object)).collect())
 }
 
 /// Closes them one by one and goes back to where the owner was. Returns what to tell him.
@@ -105,8 +117,15 @@ pub async fn close<D: Device>(which: &Which, phone: &mut D, catalog: &Catalog) -
     }
     let root = ax::front_app(phone.eyes()).await?;
     let before = ax::bundle_id(phone.eyes(), root).await?;
+    if matches!(which, Which::Only(_)) {
+        // then its card is the first one, however many are open
+        for app in &apps {
+            phone.open(app, None).await?;
+        }
+    }
     phone.perform(&Command::Show(Place::Apps)).await?;
-    let swept = sweep(phone, &is_wanted).await;
+    let enough = if matches!(which, Which::Only(_)) { apps.len() } else { usize::MAX };
+    let swept = sweep(phone, &is_wanted, enough).await;
     // nobody wants to be left in the app switcher, whatever came of it
     let back = if matches!(which, Which::AllBut(_)) || is_wanted(&before) { HOME_SCREEN } else { &before };
     phone.open(back, None).await?;
@@ -118,7 +137,7 @@ pub async fn close<D: Device>(which: &Which, phone: &mut D, catalog: &Catalog) -
         (Which::AllBut(_), 0, _) => Ok("Açık uygulama yoktu.".into()),
         (Which::AllBut(_), 1, _) => Ok("Açık olan tek uygulamayı kapattım.".into()),
         (Which::AllBut(_), closed, _) => Ok(format!("{closed} uygulamayı kapattım.")),
-        (Which::Only(_), 0, _) => Ok(format!("{all} zaten kapalıydı.")),
+        (Which::Only(_), 0, _) => Err(Trouble::Refused(format!("no card of {all} was found, so it was not closed"))),
         (Which::Only(_), ..) => Ok(format!("{all} kapandı.")),
     }
 }
@@ -129,38 +148,48 @@ struct Swept {
     left: usize,
 }
 
-/// Closes the cards until none that is wanted is left.
-async fn sweep<D: Device>(phone: &mut D, is_wanted: &impl Fn(&str) -> bool) -> Result<Swept, Trouble> {
+/// Closes the cards until none that is wanted is left, or until so many apps are closed: two at a time where two can be reached, and
+/// then on to those further back.
+async fn sweep<D: Device>(phone: &mut D, is_wanted: &impl Fn(&str) -> bool, enough: usize) -> Result<Swept, Trouble> {
+    let root = ax::front_app(phone.eyes()).await?;
+    let frame = ax::look_at(phone.eyes(), root).await?.frame;
     let start = Instant::now();
     let mut closed: HashSet<String> = HashSet::new();
+    let (mut passed, mut missed): (HashSet<String>, HashSet<String>) = (HashSet::new(), HashSet::new());
     let mut has_opened = false;
     loop {
-        let root = ax::front_app(phone.eyes()).await?;
-        let elements = match ax::walk(phone.eyes(), root).await {
-            // what is just coming or going has nothing to show
-            Err(AxError::Refused { .. }) => Vec::new(),
-            elements => elements?,
-        };
-        let cards = cards(&elements);
-        has_opened |= !cards.is_empty();
-        if !has_opened && start.elapsed() < TIME_TO_APPEAR {
+        let cards = cards(phone, (frame.width, frame.height)).await?;
+        if cards.is_empty() && !has_opened && start.elapsed() < TIME_TO_APPEAR {
             tokio::time::sleep(BETWEEN_LOOKS).await;
             continue;
         }
-        let left: Vec<&Card> = cards.iter().filter(|card| is_wanted(&card.app)).collect();
-        let Some(next) = left.first().filter(|_| start.elapsed() < LONGEST) else { return Ok(Swept { closed: closed.len(), left: left.len() }) };
-        if !left.iter().any(|card| card.is_in_sight) {
-            // iOS makes a card when it comes into sight, and only then it can be closed
-            act(phone, next.object, Act::ScrollToVisible).await?;
+        if cards.is_empty() && !has_opened {
+            return Err(Trouble::Refused("the app switcher did not open, so nothing was closed; try it once more".into()));
         }
-        for card in left.iter().filter(|card| card.is_in_sight) {
-            // to a card this is what a finger does that pushes it up
-            if act(phone, card.object, Act::PageDown).await? {
-                closed.insert(card.app.clone());
+        has_opened = true;
+        if start.elapsed() > LONGEST {
+            break;
+        }
+        let wanted: Vec<&Card> = cards.iter().filter(|card| is_wanted(&card.app)).collect();
+        let near: Vec<&Card> = wanted.iter().copied().filter(|card| card.place != RIGHT).collect();
+        if !near.is_empty() {
+            for (card, did) in near.iter().zip(futures_util::future::join_all(near.iter().map(|card| act(phone, card.object, Act::PageDown))).await) {
+                if did? { closed.insert(card.app.clone()) } else { missed.insert(card.app.clone()) };
             }
+            if closed.len() >= enough {
+                break;
+            }
+        } else if let Some(front) = wanted.first() {
+            act(phone, front.object, Act::ScrollToVisible).await?;
+        } else {
+            // what lies further back comes to the middle, until nothing new does
+            let next = cards.iter().find(|card| card.place == 1).or_else(|| cards.iter().find(|card| card.place == RIGHT));
+            let Some(next) = next.filter(|card| passed.insert(card.app.clone())) else { break };
+            act(phone, next.object, Act::ScrollToVisible).await?;
         }
         tokio::time::sleep(FLIGHT).await;
     }
+    Ok(Swept { closed: closed.len(), left: missed.difference(&closed).count() })
 }
 
 /// Whether it did that. A card that has gone meanwhile did not.
