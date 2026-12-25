@@ -291,10 +291,11 @@ pub struct Agent<'a, D, M> {
 }
 
 /// Reads the screen without its secrets, so that nobody after this can pass one on. `owner` is what the owner said: only
-/// if he asks for a code himself codes stay readable.
-pub async fn read(phone: &impl Device, owner: &str) -> Result<Screen, AxError> {
+/// if he asks for a code himself codes stay readable. `last` is what was read before, whatever that was: a page that is still
+/// built like it is read in fewer round trips.
+pub async fn read(phone: &impl Device, owner: &str, last: &Screen) -> Result<Screen, AxError> {
     let root = ax::front_app(phone.eyes()).await?;
-    let (elements, bundle_id) = tokio::join!(ax::walk(phone.eyes(), root), ax::bundle_id(phone.eyes(), root));
+    let (elements, bundle_id) = tokio::join!(ax::walk_again(phone.eyes(), root, &last.skeleton), ax::bundle_id(phone.eyes(), root));
     let (elements, has_secret) = phone.conceal(elements?, conceal::asks_for_code(owner));
     let name = elements.first().map(|root| root.label.clone()).unwrap_or_default();
     let bundle_id = bundle_id?;
@@ -328,10 +329,10 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
         let now = match asked_early {
             Some(screen) => screen,
             None if goes_elsewhere => Screen::default(),
-            None => match read(phone, task.words).await {
+            None => match read(phone, task.words, &Screen::default()).await {
                 Err(AxError::Closed | AxError::Timeout(_)) => {
                     phone.reopen_eyes().await?;
-                    read(phone, task.words).await?
+                    read(phone, task.words, &Screen::default()).await?
                 }
                 screen => screen?,
             },
@@ -700,7 +701,7 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
     async fn glance(&mut self) -> Result<Screen, AgentError> {
         let (start, mut has_reopened) = (Instant::now(), false);
         loop {
-            match read(self.phone, self.task.words).await {
+            match read(self.phone, self.task.words, &self.now).await {
                 Ok(screen) => return Ok(screen),
                 // an app that is just starting has nothing to show yet
                 Err(AxError::Refused { .. }) if start.elapsed() < ARRIVAL => tokio::time::sleep(Duration::from_millis(30)).await,

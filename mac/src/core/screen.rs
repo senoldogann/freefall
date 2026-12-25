@@ -1,6 +1,6 @@
 //! A screen as the model reads it: a short numbered list.
 
-use crate::ax::{Element, ObjectRef, Rect, traits};
+use crate::ax::{Element, ObjectRef, Rect, Skeleton, traits};
 
 use super::words::fold;
 
@@ -105,6 +105,8 @@ pub struct Screen {
     pub has_secret: bool,
     pub back: Option<ObjectRef>,
     pub items: Vec<Item>,
+    /// How the page is built, for whoever reads it again.
+    pub skeleton: Skeleton,
 }
 
 /// `XCUIElementType` numbers.
@@ -189,6 +191,7 @@ pub fn encode(app: &str, elements: &[Element]) -> Screen {
         items.push(item);
     }
     Screen {
+        skeleton: Skeleton::of(elements),
         app: app.to_owned(),
         bundle_id: String::new(),
         frame,
