@@ -174,6 +174,15 @@ pub fn is_closed(screen: &Screen) -> bool {
     [OWN, VAULT].contains(&screen.bundle_id.as_str()) || (screen.bundle_id == SETTINGS && is_titled)
 }
 
+/// Apps in which touching a row does something with it instead of opening it: it calls, plays, runs, ticks off or switches.
+const ACTING: [&str; 6] = ["com.apple.mobilephone", "com.apple.facetime", "com.apple.Home", "com.apple.shortcuts", "com.apple.reminders", "com.apple.Music"];
+
+/// Whether nobody may touch a row here only to look inside. Every app that calls has a list of calls.
+pub fn acts_at_a_touch(screen: &Screen) -> bool {
+    let is_list_of_calls = |item: &Item| item.role == Role::Title && [" aramalar ", " son aramalar ", " calls ", " recents "].contains(&words(&item.label).as_str());
+    ACTING.contains(&screen.bundle_id.as_str()) || screen.items.iter().any(is_list_of_calls)
+}
+
 /// Which kind of step pressing an item may be.
 pub fn risk_of_item(item: &Item, screen: &Screen) -> Option<Risk> {
     let name = words(&item.label);
@@ -407,6 +416,13 @@ mod tests {
         assert!(is_closed(&Screen { bundle_id: VAULT.into(), ..sheet(&["Parolalar"]) }));
         assert_eq!(is_closed(&page_in_settings), page_in_settings.items[0].role == Role::Title);
         assert!(!is_closed(&Screen { bundle_id: SETTINGS.into(), ..sheet(&["Freefall"]) }));
+    }
+
+    #[test]
+    fn nobody_looks_inside_where_a_touch_calls_somebody() {
+        let there = |bundle_id: &str, heading: &str| Screen { bundle_id: bundle_id.into(), ..page(&[(48, 1 << 16, heading, ""), (9, 1, "Ali, dün", "")]) };
+        assert!(acts_at_a_touch(&there("com.apple.mobilephone", "Kişiler")) && acts_at_a_touch(&there("net.whatsapp.WhatsApp", "Aramalar")));
+        assert!(!acts_at_a_touch(&there("net.whatsapp.WhatsApp", "Sohbetler")));
     }
 
     #[test]

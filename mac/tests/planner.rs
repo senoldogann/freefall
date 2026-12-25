@@ -55,7 +55,7 @@ async fn answer(case: &Case) -> (Vec<String>, u128, u128) {
     }
     // as in the agent, a plan that does not fit goes back once
     if lines.iter().any(|line| line.starts_with("part "))
-        && let Err(why) = job::read(&lines, &|name| catalog.find(name).is_some(), None)
+        && let Err(why) = job::read(&lines, &|name| catalog.find(name).is_some())
     {
         println!("     sent back: {why}");
         claude.ask(&format!("These parts do not fit together:\n{why}\nWrite all part lines again."), None).await.expect("asked");
@@ -80,7 +80,7 @@ fn flaw(case: &Case, lines: &[String]) -> Option<String> {
         return Some(format!("something else among the parts: {line}"));
     }
     let catalog = catalog();
-    let parts = match job::read(lines, &|name| catalog.find(name).is_some(), None) {
+    let parts = match job::read(lines, &|name| catalog.find(name).is_some()) {
         Ok(parts) => parts,
         Err(why) => return Some(why),
     };

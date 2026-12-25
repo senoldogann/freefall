@@ -30,7 +30,7 @@ pub fn fresh_id() -> String {
 pub fn left_over(jobs: &Jobs) -> Option<Begun> {
     let job = jobs.all().iter().find(|job| job.parts.is_empty())?;
     let entry = job.ledger.iter().rfind(|entry| entry.is_open());
-    let text = entry.map_or_else(|| BROKE_OFF.to_owned(), |entry| format!("Mac'in yarıda durdu. Bunu yapmış olabilirim, bir daha yapmadım: {} \"{}\".", entry.place(), entry.step.content));
+    let text = entry.map_or_else(|| BROKE_OFF.to_owned(), |entry| format!("Mac'in yarıda durdu. Bunu yapmış olabilirim, bir daha yapmadım: {}.", entry.title()));
     Some(Begun { id: job.id.clone(), result: ToApp::Failed { text } })
 }
 

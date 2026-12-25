@@ -6,7 +6,7 @@ use tokio::time::Instant;
 use super::{ARRIVAL, Agent, Next, Outcome, PATIENCE, Stop, Walk, now, refuse, value_of};
 use crate::core::action::Action;
 use crate::core::guard::Risk;
-use crate::core::job::{Gate, Need};
+use crate::core::job::{self, Gate, Need};
 use crate::core::ledger::State;
 use crate::core::screen::{self, Found, Screen};
 use crate::core::words::fold;
@@ -23,6 +23,7 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
             return Ok(Some(Next::Line));
         }
         match action {
+            Action::Part(_) if self.task.book.is_of_job() => return refuse("this is one part already, and the plan stands; do it with action lines"),
             Action::Part(line) => self.parts.push(line.clone()),
             Action::Keep(name, texts) => self.keep(name, texts).await?,
             Action::KeepValue(name, of) => self.keep_value(name, of).await?,
@@ -42,7 +43,7 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
     /// Makes a job of the part lines, or tells the model what is wrong with them.
     pub(super) fn plan(&mut self, walk: &mut Walk) {
         let lines = std::mem::take(&mut self.parts);
-        match self.task.book.read(&lines, &|name| self.catalog.find(name).is_some()) {
+        match job::read(&lines, &|name| self.catalog.find(name).is_some()) {
             Ok(parts) => walk.end = Some(Outcome::Parts(parts)),
             Err(_) if self.misfits >= MOST_MISFITS => walk.end = Some(Outcome::Failed("Bunu adımlara bölemedim.".into())),
             Err(why) => {
@@ -119,7 +120,7 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
 
 /// Whether every word of a text can be read, wherever it stands. Pages often show a time and a place in two labels.
 fn stands_on(text: &str, screen: &Screen, told: &str) -> bool {
-    let page = fold(&screen.items.iter().map(|item| format!("{} {}", item.label, item.value)).chain([told.to_owned()]).collect::<Vec<_>>().join(" . "));
+    let page = fold(&screen.items.iter().map(|item| item.text.as_str()).chain([told]).collect::<Vec<_>>().join(" . "));
     let text = fold(text);
     !text.trim().is_empty() && text.split_whitespace().all(|word| page.contains(&format!(" {word} ")))
 }

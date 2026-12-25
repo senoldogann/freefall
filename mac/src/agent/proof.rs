@@ -26,9 +26,9 @@ pub struct Proof {
     there: Vec<String>,
     /// Cannot be read there any more.
     gone: Vec<String>,
-    /// The heading of the page on which the thing stood before. Empty if nobody can be sure where it was.
+    /// The heading of the page on which the thing stood before. Empty if nobody knows.
     place: String,
-    /// Nothing was to be sent, so that what stands in the fields of the thing itself counts as well.
+    /// Nothing was to be done for good, so that what stands in the fields of the thing itself counts as well.
     is_kept: bool,
     /// The phone took the press. If not, it takes more to show that something came of it.
     is_pressed: bool,
@@ -45,10 +45,10 @@ impl Proof {
         let part = job.part(number)?;
         let (there, gone) = job.proof(number);
         let last = job.traces(number).into_iter().rfind(|entry| entry.step.is_final);
-        // hours after a break the app may have opened another list under the same heading
-        let pressed = last.filter(|entry| entry.state == State::Pressed);
-        let place = pressed.map(|entry| if entry.listed_on.is_empty() { entry.step.about.clone() } else { entry.listed_on.clone() }).unwrap_or_default();
-        Some(Self { app: part.app.clone(), goal: job.fill(&part.goal), there, gone, place, is_kept: last.is_none(), is_pressed: pressed.is_some() })
+        let is_pressed = last.is_some_and(|entry| matches!(entry.state, State::Pressed | State::Confirmed));
+        // the page of the last press is no more than a guess
+        let place = last.map(|entry| if entry.listed_on.is_empty() && is_pressed { entry.step.about.clone() } else { entry.listed_on.clone() }).unwrap_or_default();
+        Some(Self { app: part.app.clone(), goal: job.fill(&part.goal), there, gone, place, is_kept: !part.is_final && last.is_none(), is_pressed })
     }
 
     /// What Claude is asked if code does not find the place.
@@ -65,43 +65,57 @@ impl Proof {
         format!("only look and change nothing. Somebody says that this was done: \"{}\". Lead {} to the page {end}", self.goal, self.app)
     }
 
-    fn is_seen(&self, screen: &Screen, is_opened: bool) -> bool {
-        let reads = if self.is_kept && is_opened { proof::holds } else { proof::shows };
-        let is_about_it = self.is_pressed || is_opened || proof::is_together(screen, &self.there);
-        is_about_it && !self.there.is_empty() && self.there.iter().all(|text| reads(screen, text)) && !self.gone.iter().any(|text| proof::holds(screen, text))
+    /// Whether the page shows it. Inside the thing itself its name need not be the heading, and what stands in the fields of a
+    /// saved note is the note.
+    fn is_seen(&self, screen: &Screen, is_inside: bool) -> bool {
+        let reads = if self.is_kept { proof::holds } else { proof::shows };
+        let is_read = || self.there.iter().all(|text| reads(screen, text)) && !self.gone.iter().any(|text| proof::holds(screen, text));
+        !self.there.is_empty() && !self.is_unsent(screen) && if is_inside { is_read() } else { proof::is_shown(screen, &self.there, &self.gone) }
     }
 
-    /// Whether somebody who was led there has read it on the page. Something of what was expected has to be there, too.
+    /// Whether somebody who was led there has read it on the page. After a lost answer his word is not enough: he may have
+    /// read something older.
     fn is_quoted(&self, screen: &Screen, quote: &str) -> bool {
-        proof::is_quote(screen, quote, self.is_kept) && self.there.iter().any(|text| proof::holds(screen, text)) && !self.gone.iter().any(|text| proof::holds(screen, text))
+        let is_about_it = self.there.iter().any(|text| proof::holds(screen, text)) && !self.gone.iter().any(|text| proof::holds(screen, text));
+        (self.is_kept || self.is_pressed) && is_about_it && !self.is_unsent(screen) && proof::is_quote(screen, quote, self.is_kept)
+    }
+
+    fn is_unsent(&self, screen: &Screen) -> bool {
+        !self.is_kept && proof::is_left(screen, &self.there)
+    }
+
+    /// Whether this is the page on which the thing stood. That something is missing means nothing on another one.
+    fn is_place(&self, screen: &Screen) -> bool {
+        !self.place.is_empty() && screen.items.iter().any(|item| item.role == Role::Title && item.label == self.place)
     }
 }
 
 impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
-    /// The outcome is `Done` if the proof was read, and `Failed` if not. The task should allow no changes.
+    /// The outcome is `Done` if the proof was read, `Failed` if not, and `Stopped` if the owner wanted something else. The task
+    /// should allow no changes.
     pub async fn prove(phone: &'a mut D, brain: &mut M, catalog: &'a Catalog, task: Task<'a, M>, proof: &Proof, notify: &'a (dyn Fn(Event) + Sync)) -> Result<Report, AgentError> {
         let mut agent = Self::new(phone, catalog, task, Screen::default(), notify);
-        let is_found = match agent.look_for(proof).await {
-            Err(Stop::Broken(error)) => return Err(error),
-            result => result.unwrap_or(false),
-        };
-        if is_found {
-            return Ok(agent.report(Outcome::Done(String::new()), 0, false));
+        match verdict(agent.look_for(proof).await)? {
+            Outcome::Failed(_) => {}
+            outcome => return Ok(agent.report(outcome, 0, false)),
         }
         agent.rest().await?;
         agent.calls = MOST_LOOKS;
         let report = agent.solve(brain, false).await?;
         agent.rest().await?;
-        let is_so = match &report.outcome {
-            Outcome::Done(_) | Outcome::Answer(_) if proof.there.is_empty() => match agent.is_nowhere(&proof.gone).await {
-                Err(Stop::Broken(error)) => return Err(error),
-                result => result.unwrap_or(false),
-            },
-            Outcome::Answer(quote) => proof.is_seen(&agent.now, true) || proof.is_quoted(&agent.now, quote),
-            Outcome::Done(_) => proof.is_seen(&agent.now, true),
-            _ => false,
+        let found = match &report.outcome {
+            Outcome::Stopped => return Ok(report),
+            Outcome::Done(_) | Outcome::Answer(_) if proof.there.is_empty() && (proof.is_pressed || proof.is_place(&agent.now)) => agent.is_nowhere(&proof.gone).await,
+            Outcome::Answer(quote) => Ok(proof.is_seen(&agent.now, proof.is_kept) || proof.is_quoted(&agent.now, quote)),
+            Outcome::Done(_) => Ok(proof.is_seen(&agent.now, proof.is_kept)),
+            _ => Ok(false),
         };
-        Ok(Report { outcome: if is_so { Outcome::Done(String::new()) } else { Outcome::Failed("not seen".into()) }, ..report })
+        Ok(Report { outcome: verdict(found)?, ..report })
+    }
+
+    /// Whoever only looks makes way at once when the owner wants something else.
+    fn make_way(&self) -> Result<(), Stop> {
+        if *self.task.stopped.borrow() { Err(Stop::Ended(Box::new(Outcome::Stopped))) } else { Ok(()) }
     }
 
     async fn look_for(&mut self, proof: &Proof) -> Result<bool, Stop> {
@@ -113,11 +127,11 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
         self.open(&proof.app, None).await?;
         self.rest().await?;
         let Some(name) = proof.there.first() else {
-            // that something is missing means nothing on another page than the one it stood on
-            let is_there = !proof.place.is_empty() && self.now.items.iter().any(|item| item.role == Role::Title && item.label == proof.place);
-            return Ok(is_there && self.is_nowhere(&proof.gone).await?);
+            // hours after a break the app may have opened another list under the same heading
+            return Ok(proof.is_pressed && proof.is_place(&self.now) && self.is_nowhere(&proof.gone).await?);
         };
         for _ in 0..=MOST_BACK {
+            self.make_way()?;
             if proof.is_seen(&self.now, false) || self.opens_to(name, proof).await? {
                 return Ok(true);
             }
@@ -130,6 +144,7 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
         let mut pages = 0;
         while pages < MOST_PAGES && start.elapsed() < LONGEST_SEARCH && self.scroll(Direction::Down, pages == 0).await? {
             pages += 1;
+            self.make_way()?;
             self.rest().await?;
             if proof.is_seen(&self.now, false) || self.opens_to(name, proof).await? {
                 return Ok(true);
@@ -145,6 +160,9 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
             is_quiet && item.is_enabled && !item.is_selected && !item.role.is_passive() && !item.role.takes_text() && !item.role.takes_value()
         };
         let one = |item: &Item| Screen { items: vec![item.clone()], ..Screen::default() };
+        if guard::acts_at_a_touch(&self.now) {
+            return Ok(false);
+        }
         let Some(row) = self.now.items.iter().filter(leads_on).find(|item| proof::shows(&one(item), name)).cloned() else { return Ok(false) };
         self.act(row.object, Act::Press).await?;
         if !self.stir(QUIET).await? {
@@ -166,6 +184,7 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
         self.phone.touch(Spot { x: 0.25, y: 0.012 }, Duration::ZERO).await?;
         self.stir(QUIET_SCROLL).await?;
         for page in 0..MOST_PAGES {
+            self.make_way()?;
             for _ in 0..2 {
                 self.rest().await?;
                 if texts.iter().any(|text| proof::holds(&self.now, text)) {
@@ -177,5 +196,14 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
             }
         }
         Ok(false)
+    }
+}
+
+fn verdict(found: Result<bool, Stop>) -> Result<Outcome, AgentError> {
+    match found {
+        Ok(true) => Ok(Outcome::Done(String::new())),
+        Ok(false) | Err(Stop::Refused(_)) => Ok(Outcome::Failed("not seen".into())),
+        Err(Stop::Ended(outcome)) => Ok(*outcome),
+        Err(Stop::Broken(error)) => Err(error),
     }
 }

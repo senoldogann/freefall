@@ -63,11 +63,16 @@ pub struct Item {
     pub role: Role,
     pub label: String,
     pub value: String,
+    /// All that is written on it. The label and the value are cut to what a list needs, and a message or note is longer.
+    pub text: String,
     pub is_selected: bool,
     pub is_enabled: bool,
     pub is_focused: bool,
     pub frame: Rect,
 }
+
+/// What the phone calls its home screen, and what is in front while iOS itself asks something.
+pub const HOME_SCREEN: &str = "com.apple.springboard";
 
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Screen {
@@ -187,6 +192,7 @@ fn item(element: &Element, role: Role) -> Item {
         role,
         label: one_line(label, LONGEST_LABEL),
         value: if value == label { String::new() } else { one_line(value, LONGEST_VALUE) },
+        text: if value == label { label.to_owned() } else { format!("{label} {value}") },
         is_selected: element.has(traits::SELECTED),
         is_enabled: !element.has(traits::DISABLED),
         is_focused: element.is_focused,
