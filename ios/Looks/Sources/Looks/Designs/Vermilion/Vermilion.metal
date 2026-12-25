@@ -5,7 +5,7 @@
     float2 at = (position - box.xy - box.zw * float2(0.5, 0.46)) / radius * float2(1, -1);
     // hot air
     float low = smoothstep(1.1, -1.1, at.y);
-    at.x += level * 0.055 * low * sin(at.y * 21 + time * 8) + level * 0.020 * sin(at.y * 47 - time * 13);
+    at.x += level * low * (0.050 * sin(at.y * 11 + time * 5) + 0.022 * sin(at.y * 19 - time * 8));
     float angle = atan2(at.y, at.x);
     float uneven = 0.006 * (noise(float2(cos(angle), sin(angle)) * 9) - 0.5) + 0.004 * (noise(position * 0.5) - 0.5);
     float distance = length(at) + uneven;

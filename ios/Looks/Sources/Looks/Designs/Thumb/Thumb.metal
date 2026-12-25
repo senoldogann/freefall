@@ -2,8 +2,8 @@
 
 /// The upper edge of a sheet, counted from below.
 static float sheet(float x, float own, float time, float level) {
-    float swing = 0.055 + 0.075 * level;
-    return 0.90 - own * 0.145 + swing * (sin(x * (3.4 + own * 0.35) + own * 1.9 + time * (0.35 + own * 0.05)) + 0.45 * sin(x * 7.3 - own * 2.3 - time * 0.55)) + 0.10 * x * (own < 3 ? 1.0 : -0.6);
+    float swing = 0.045 + 0.062 * level;
+    return 0.72 - own * 0.115 + swing * (sin(x * (3.4 + own * 0.35) + own * 1.9 + time * (0.35 + own * 0.05)) + 0.45 * sin(x * 7.3 - own * 2.3 - time * 0.55)) + 0.10 * x * (own < 3 ? 1.0 : -0.6);
 }
 
 /// "Başparmak Yayı": waves cut out of coloured paper, one sheet in front of the other.

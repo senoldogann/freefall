@@ -57,8 +57,8 @@ struct KitHome: View {
         GeometryReader { area in
             Scrolling(fade: 40) {
                 VStack(spacing: 16) {
-                    bar
-                    parts.notices
+                    bar.zIndex(1)
+                    parts.notices.zIndex(1)
                     parts.stage.frame(height: stageHeight(in: area.size, share: 0.38))
                     reading(alignment: alignment)
                     parts.permission
@@ -76,8 +76,8 @@ struct KitHome: View {
         GeometryReader { area in
             Scrolling(fade: 36) {
                 VStack(spacing: 14) {
-                    bar
-                    parts.notices
+                    bar.zIndex(1)
+                    parts.notices.zIndex(1)
                     let ring = orbitRing(in: area.size)
                     ZStack {
                         parts.stage.frame(width: ring * 0.52, height: ring * 0.52)
@@ -100,12 +100,12 @@ struct KitHome: View {
         GeometryReader { area in
             Scrolling(fade: 36) {
                 VStack(alignment: .leading, spacing: 14) {
-                    bar
-                    parts.notices
+                    bar.zIndex(1)
+                    parts.notices.zIndex(1)
                     parts.stage.frame(height: stageHeight(in: area.size, share: 0.34))
                     reading(alignment: .leading)
                     parts.permission
-                    if showsKeys { ThumbKeys(parts: parts) }
+                    keys { ThumbKeys(parts: parts) }
                     parts.past(.history)
                 }
                 .padding(.horizontal, 18)
@@ -120,12 +120,12 @@ struct KitHome: View {
         GeometryReader { area in
             Scrolling(fade: 36) {
                 VStack(spacing: 14) {
-                    bar
-                    parts.notices
+                    bar.zIndex(1)
+                    parts.notices.zIndex(1)
                     parts.stage.frame(height: stageHeight(in: area.size, share: 0.32))
                     reading(alignment: .leading)
                     parts.permission
-                    if showsKeys { StripKeys(parts: parts) }
+                    keys { StripKeys(parts: parts) }
                     parts.past(.history)
                 }
                 .padding(.horizontal, 16)
@@ -140,12 +140,12 @@ struct KitHome: View {
         GeometryReader { area in
             Scrolling(fade: 28) {
                 VStack(spacing: 12) {
-                    bar
-                    parts.notices
+                    bar.zIndex(1)
+                    parts.notices.zIndex(1)
                     parts.stage.frame(height: stageHeight(in: area.size, share: 0.48))
                     reading(alignment: .center)
                     parts.permission
-                    if showsKeys { DockKeys(parts: parts) }
+                    keys { DockKeys(parts: parts) }
                     parts.past(.history)
                 }
                 .padding(.horizontal, 16)
@@ -160,12 +160,12 @@ struct KitHome: View {
         GeometryReader { area in
             Scrolling(fade: 36) {
                 VStack(spacing: 14) {
-                    bar
-                    parts.notices
+                    bar.zIndex(1)
+                    parts.notices.zIndex(1)
                     parts.stage.frame(height: stageHeight(in: area.size, share: 0.28))
                     reading(alignment: .leading)
                     parts.permission
-                    if showsKeys { TileKeys(parts: parts) }
+                    keys { TileKeys(parts: parts) }
                     parts.past(.history)
                 }
                 .padding(.horizontal, 16)
@@ -181,8 +181,8 @@ struct KitHome: View {
         GeometryReader { area in
             Scrolling(fade: 36) {
                 VStack(spacing: 14) {
-                    bar
-                    parts.notices
+                    bar.zIndex(1)
+                    parts.notices.zIndex(1)
                     parts.stage
                         .frame(height: stageHeight(in: area.size, share: 0.36))
                         .overlay(alignment: .leading) {
@@ -225,12 +225,12 @@ struct KitHome: View {
         GeometryReader { area in
             Scrolling(fade: 36) {
                 VStack(spacing: 14) {
-                    bar
-                    parts.notices
+                    bar.zIndex(1)
+                    parts.notices.zIndex(1)
                     parts.stage.frame(height: stageHeight(in: area.size, share: share))
                     reading(alignment: .center)
                     parts.permission
-                    if showsKeys { keys }
+                    self.keys { keys }
                     parts.past(.history)
                 }
                 .padding(.horizontal, 16)
@@ -239,6 +239,15 @@ struct KitHome: View {
             }
         }
         .safeAreaBar(edge: .bottom) { parts.controls }
+    }
+
+    /// At the foot of the screen, where the thumb is. Large letters leave no room for that.
+    @ViewBuilder
+    private func keys(@ViewBuilder _ keys: () -> some View) -> some View {
+        if showsKeys {
+            Spacer(minLength: 6)
+            keys()
+        }
     }
 
     /// Keys stay while listening, as the 2027 drawings show, and step aside for a question, a job, or the first permission.
@@ -307,24 +316,29 @@ private struct RailKeys: View {
     }
 }
 
-/// An arc of keys in the lower right, around the thumb.
+/// Four keys on the arc that a thumb draws around the lower right corner.
 private struct ThumbKeys: View {
     let parts: HomeParts
+    @Environment(\.dynamicTypeSize) private var textSize
 
     var body: some View {
-        HStack(alignment: .bottom, spacing: 10) {
-            Spacer(minLength: 0)
-            VStack(alignment: .trailing, spacing: 10) {
-                HStack(spacing: 10) {
-                    ForEach(QuickRequest.usual.prefix(3)) { key in
-                        parts.quickKey(key).surface(.control, in: .circle)
-                    }
-                }
-                parts.quickKey(QuickRequest.usual[3]).surface(.control, in: .circle)
+        if textSize.isAccessibilitySize { InkKeys(parts: parts) } else { arc }
+    }
+
+    private var arc: some View {
+        ZStack(alignment: .bottomTrailing) {
+            ForEach(Array(QuickRequest.usual.enumerated()), id: \.element.id) { index, key in
+                let angle = Angle.degrees(4 + Double(index) * 28).radians
+                parts.quickKey(key)
+                    .surface(.control, in: .circle)
+                    .offset(x: -cos(angle) * Self.reach, y: -sin(angle) * Self.reach)
             }
         }
-        .padding(.trailing, 4)
+        .frame(maxWidth: .infinity, alignment: .bottomTrailing)
+        .frame(height: Self.reach + 52, alignment: .bottomTrailing)
     }
+
+    private static let reach: CGFloat = 172
 }
 
 /// Four square keys in a row.
