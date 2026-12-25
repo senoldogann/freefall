@@ -1,0 +1,187 @@
+//! What the phone does at once, without anybody looking for it on its screen: every ability is a file here and a line in
+//! `ALL`. The model's instructions, the sense of its lines, the sentences nobody has to think about, the question to the owner
+//! and what he is told all come from that file, so a new one changes nothing else, and one that is taken out leaves nothing
+//! behind.
+//!
+//! To add one: write its `Ability`, with a `Command` for what the phone has to be told. If it takes more than telling, such as
+//! reading the screen in between, it gets a `Work` of its own and a line in `carry_out`.
+
+mod appearance;
+mod apps;
+mod clipboard;
+mod level;
+mod light;
+mod media;
+mod places;
+mod power;
+mod screenshot;
+mod sound;
+
+use std::sync::LazyLock;
+
+use jiff::civil::DateTime;
+
+pub use apps::Which;
+
+use crate::core::action::{self, Action};
+use crate::core::catalog::Catalog;
+use crate::core::command::Command;
+use crate::core::fact::Name;
+use crate::core::guard::Risk;
+use crate::core::habit::{self, Habit};
+use crate::core::words::fold;
+use crate::phone::PhoneError;
+use crate::ports::Device;
+
+/// In the order in which the model reads about them.
+const ALL: [&Ability; 11] = [
+    &apps::CLOSE, &places::SHOW, &power::LOCK, &screenshot::SCREENSHOT, &sound::SOUND, &light::LIGHT, &media::MEDIA, &appearance::DARK, &clipboard::COPY, &apps::UNINSTALL, &power::POWER,
+];
+
+pub struct Ability {
+    /// The word that its lines begin with.
+    verb: &'static str,
+    /// What the model is told about it: a line to write, and what that does.
+    manual: &'static [(&'static str, &'static str)],
+    /// What a line asks for, from what stands behind the verb. `None` if nobody can tell.
+    read: fn(&str) -> Option<Deed>,
+    sayings: &'static [Saying],
+    /// What people add without meaning anything else by it, such as "biraz".
+    fillers: &'static [&'static str],
+}
+
+/// What people say when they want it, with a star for what changes, and the lines that do it. `*1` is what the first star
+/// was.
+struct Saying {
+    said: &'static [&'static str],
+    lines: &'static [&'static str],
+}
+
+/// Something to be done at once.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Deed {
+    pub work: Work,
+    /// What the owner reads meanwhile.
+    pub doing: String,
+    /// What he is told afterwards. Empty where that shows by itself, or where only `carry_out` knows it.
+    pub done: String,
+    /// What he may have to agree to, and the words in which he is asked.
+    pub risk: Option<(Risk, String)>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum Work {
+    /// The phone only has to be told.
+    Tell(Command),
+    Close(Which),
+    /// By the name of the app.
+    Uninstall(String),
+}
+
+/// Why nothing came of it.
+#[derive(Debug)]
+pub enum Trouble {
+    /// For the model.
+    Refused(String),
+    Phone(PhoneError),
+}
+
+impl<E: Into<PhoneError>> From<E> for Trouble {
+    fn from(error: E) -> Self {
+        Self::Phone(error.into())
+    }
+}
+
+/// Does it. Returns what to tell the owner if that differs from what stands in the deed.
+pub async fn carry_out<D: Device>(work: &Work, phone: &mut D, catalog: &Catalog) -> Result<Option<String>, Trouble> {
+    match work {
+        Work::Tell(command) => Ok(phone.perform(command).await.map(|()| None)?),
+        Work::Close(which) => apps::close(which, phone, catalog).await.map(Some),
+        Work::Uninstall(name) => apps::uninstall(name, phone, catalog).await.map(|()| None),
+    }
+}
+
+/// All that the model has to know about them.
+pub fn manual() -> String {
+    let line = |(line, meaning): &(&str, &str)| format!("{line:<27} {meaning}");
+    ALL.iter().flat_map(|ability| ability.manual).map(line).collect::<Vec<_>>().join("\n")
+}
+
+/// The ability whose lines begin with this word.
+fn find(verb: &str) -> Option<&'static Ability> {
+    ALL.into_iter().find(|ability| ability.verb == verb)
+}
+
+/// What a line asks for: `None` if it is about none of these, and `Some(None)` if it is but makes no sense.
+pub fn read(verb: &str, rest: &str) -> Option<Option<Deed>> {
+    find(verb).map(|ability| (ability.read)(rest))
+}
+
+/// The sayings as habits, so that they are known in all the ways in which habits are: politely, and with every ending.
+static HABITS: LazyLock<Vec<(&'static Ability, Vec<Habit>)>> = LazyLock::new(|| {
+    let habit = |said: &str, lines: &[&str]| Habit { pattern: said.to_owned(), lines: lines.iter().map(|line| (*line).to_owned()).collect(), failed: 0, last: DateTime::default() };
+    let habits = |ability: &Ability| ability.sayings.iter().flat_map(|saying| saying.said.iter().map(|said| habit(said, saying.lines))).collect();
+    ALL.into_iter().map(|ability| (ability, habits(ability))).collect()
+});
+
+/// The lines for a request that asks for one of these and for nothing else, so that nobody has to think about it. `names` are
+/// those that the owner uses for something that is called otherwise.
+pub fn known(said: &str, names: &[Name], catalog: &Catalog) -> Option<Vec<String>> {
+    HABITS.iter().find_map(|(ability, habits)| {
+        let bare = |word: &&str| !ability.fillers.contains(&fold(&word.to_lowercase()).trim());
+        let said = said.split_whitespace().filter(bare).collect::<Vec<_>>().join(" ");
+        let (_, lines) = habit::recall(habits, &said, names)?;
+        lines.iter().all(|line| is_certain(line, catalog)).then_some(lines)
+    })
+}
+
+/// Whether nobody else can be meant: "Saati kapat" may be about an app or about an alarm.
+fn is_certain(line: &str, catalog: &Catalog) -> bool {
+    let is_app = |name: &String| catalog.to_open(name).is_some();
+    match action::parse(line) {
+        Ok(Action::Deed(Deed { work: Work::Close(Which::Only(names) | Which::AllBut(names)), .. })) => names.iter().all(is_app),
+        Ok(Action::Deed(Deed { work: Work::Uninstall(name), .. })) => is_app(&name),
+        parsed => parsed.is_ok(),
+    }
+}
+
+/// One that the phone only has to be told, and that nobody has to agree to.
+fn tell(command: Command, doing: &str, done: &str) -> Deed {
+    Deed { work: Work::Tell(command), doing: doing.to_owned(), done: done.to_owned(), risk: None }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Whoever adds an ability is told here what does not fit.
+    #[test]
+    fn every_line_that_is_written_down_can_be_read() {
+        for ability in ALL {
+            for (line, _) in ability.manual {
+                assert!(matches!(action::parse(line), Ok(Action::Deed(_))), "{line}");
+                assert!(line.starts_with(ability.verb), "{line} belongs to {}", ability.verb);
+            }
+            for saying in ability.sayings {
+                assert!(saying.lines.iter().all(|line| action::parse(&line.replace("*1", "50")).is_ok()), "{:?}", saying.lines);
+                assert!(saying.said.iter().all(|said| habit::literal_words(said) > 0), "{:?}", saying.said);
+            }
+            assert!((ability.read)("something nobody has written").is_none(), "{}", ability.verb);
+        }
+    }
+
+    #[test]
+    fn no_two_abilities_share_a_word() {
+        let mut verbs: Vec<&str> = ALL.iter().map(|ability| ability.verb).collect();
+        verbs.sort_unstable();
+        verbs.dedup();
+        assert_eq!(verbs.len(), ALL.len());
+    }
+
+    #[test]
+    fn the_model_is_told_about_all_of_them() {
+        let system = crate::core::prompt::SYSTEM.as_str();
+        assert!(ALL.iter().flat_map(|ability| ability.manual).all(|(line, meaning)| system.contains(line) && system.contains(meaning)));
+        assert!(!system.contains('{') || system.contains("{NAME}"));
+    }
+}

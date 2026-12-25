@@ -4,20 +4,11 @@
 #[allow(dead_code, reason = "jobs.rs needs the rest of it")]
 mod phone;
 
-use freefall::agent::{Agent, Report, Task};
-use freefall::brain::BrainError;
-use freefall::consent::Consent;
 use freefall::core::fact::Name;
-use freefall::core::guard::{Limits, Mode};
 use freefall::core::habit::{self, Habit};
-use freefall::core::job::Job;
-use freefall::jobs::Book;
-use freefall::ports::Mind;
-use freefall::seal::Seal;
-use freefall::store::{Keep, Plans, StoreError};
 use jiff::civil::DateTime;
-use phone::{Fate, World, catalog};
-use tokio::sync::watch;
+use phone::World;
+use phone::request::{Voice, carry_out};
 
 /// What was learned once, what is the same with these stars in it, and what is another request.
 struct Lesson {
@@ -300,56 +291,6 @@ fn what_only_sounds_like_it_is_another_request() {
     }
 }
 
-/// Says the same to everything, and keeps what it was asked.
-struct Voice {
-    lines: &'static [&'static str],
-    at: usize,
-    asked: Vec<String>,
-}
-
-impl Voice {
-    fn new(lines: &'static [&'static str]) -> Self {
-        Self { lines, at: 0, asked: Vec::new() }
-    }
-}
-
-impl Mind for Voice {
-    async fn ask(&mut self, message: &str, _picture: Option<&[u8]>) -> Result<(), BrainError> {
-        self.asked.push(message.to_owned());
-        self.at = 0;
-        Ok(())
-    }
-
-    async fn next_line(&mut self) -> Result<Option<String>, BrainError> {
-        self.at += 1;
-        Ok(self.lines.get(self.at - 1).map(|line| (*line).to_owned()))
-    }
-}
-
-/// No job is kept here.
-struct Nowhere;
-
-impl Keep for Nowhere {
-    fn all(&self) -> &[Job] {
-        &[]
-    }
-
-    fn replace(&mut self, _jobs: Vec<Job>) -> Result<(), StoreError> {
-        Ok(())
-    }
-}
-
-async fn carry_out(world: &World, said: &str, known: Vec<String>, claude: &mut Voice, judge: &mut Voice) -> Report {
-    let (fate, mut nowhere) = (Fate::new(&[]), Nowhere);
-    let mut plans = Plans::load_from(&std::env::temp_dir().join("freefall-tests-without-plans"), &Seal::new(&[7; 32])).expect("no plans");
-    let (_stop, stopped) = watch::channel(false);
-    let task = Task {
-        request: said, words: said, plans: &mut plans, facts: Vec::new(), is_following: false, known, limits: Limits { may_change: true, apps: None },
-        consent: Consent { mode: Mode::Smart, judge: Some(judge), owner: None }, book: Book::new(&mut nowhere, "a1", said, None), hands: None, stopped,
-    };
-    Agent::run(&mut world.phone(&fate), claude, &catalog(), task, None, &|_| {}).await.expect("the phone is there")
-}
-
 const MESSAGE: [&str; 6] = ["open \"WhatsApp\"", "tap \"Ali\"", "type \"Mesaj\" \"toplantı uzadı yoldayım\"", "tap \"Gönder\"", "expect \"toplantı uzadı yoldayım\"", "done \"Yazdım.\""];
 
 /// Whether Claude says what to do or a habit does, the judge gets the same question, each time anew.
@@ -360,15 +301,15 @@ async fn a_known_message_needs_the_same_consent_every_time() {
     let known = || habit::recall(&habit, said, &[]).map(|(_, lines)| lines).expect("he said that before");
     let (mut claude, mut judge) = (Voice::new(&MESSAGE), Voice::new(&["asked"]));
     let thought = World::new();
-    assert_eq!(carry_out(&thought, said, Vec::new(), &mut claude, &mut judge).await.thoughts, 1);
+    assert_eq!(carry_out(&thought, said, Vec::new(), &mut claude, &mut judge, None).await.thoughts, 1);
     let world = World::new();
-    assert_eq!(carry_out(&world, said, known(), &mut claude, &mut judge).await.thoughts, 0);
+    assert_eq!(carry_out(&world, said, known(), &mut claude, &mut judge, None).await.thoughts, 0);
     assert_eq!((world.facts(), judge.asked.len()), (thought.facts(), 2));
     assert_eq!(judge.asked[0], judge.asked[1]);
-    carry_out(&world, said, known(), &mut claude, &mut judge).await;
+    carry_out(&world, said, known(), &mut claude, &mut judge, None).await;
     assert_eq!((world.count("mesaj: Ali: toplantı uzadı yoldayım"), judge.asked.len()), (2, 3));
 
     let (mut claude, mut judge, world) = (Voice::new(&["fail \"olmadı\""]), Voice::new(&["unasked"]), World::new());
-    carry_out(&world, said, known(), &mut claude, &mut judge).await;
+    carry_out(&world, said, known(), &mut claude, &mut judge, None).await;
     assert_eq!((world.facts(), judge.asked.len()), (Vec::new(), 1));
 }

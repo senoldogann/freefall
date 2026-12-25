@@ -44,7 +44,7 @@ const HOME: &str = "app \"SpringBoard\"\n1 icon \"Telefon\"\n2 icon \"Safari\"\n
 async fn answer(case: &Case) -> (Vec<String>, u128, u128) {
     let catalog = catalog();
     let around = Surroundings { now: "Friday 2026-12-25 10:12", plans: &[], facts: &[], screen: HOME };
-    let mut claude = Brain::start(&Thinker::plan("claude-sonnet-5-6"), prompt::SYSTEM);
+    let mut claude = Brain::start(&Thinker::plan("claude-sonnet-5-6"), &prompt::SYSTEM);
     // as in the service, where it was started long before anybody speaks
     tokio::time::sleep(std::time::Duration::from_secs(3)).await;
     let start = Instant::now();

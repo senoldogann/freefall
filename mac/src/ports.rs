@@ -7,6 +7,7 @@ use std::time::Duration;
 use crate::ax::session::Session;
 use crate::ax::{Element, ObjectRef, Translator};
 use crate::brain::{Brain, BrainError};
+use crate::core::command::Command;
 use crate::phone::{Phone, PhoneError, Spot, Typing};
 
 /// Each of these does what the method of the same name does on `Phone`.
@@ -28,6 +29,7 @@ pub trait Device {
     fn let_go(&mut self);
     fn press_return(&mut self) -> impl Future<Output = Result<(), PhoneError>>;
     fn picture(&mut self) -> impl Future<Output = Result<Vec<u8>, PhoneError>>;
+    fn perform(&mut self, command: &Command) -> impl Future<Output = Result<(), PhoneError>>;
 }
 
 impl Device for Phone {
@@ -84,6 +86,10 @@ impl Device for Phone {
 
     async fn picture(&mut self) -> Result<Vec<u8>, PhoneError> {
         self.picture().await
+    }
+
+    async fn perform(&mut self, command: &Command) -> Result<(), PhoneError> {
+        self.perform(command).await
     }
 }
 

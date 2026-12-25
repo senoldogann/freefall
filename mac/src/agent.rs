@@ -1,6 +1,7 @@
 //! One task from the owner's words to the result: Claude writes the way, the phone walks it, and only what does not
 //! fit goes back to Claude.
 
+mod deeds;
 mod parts;
 mod proof;
 
@@ -213,7 +214,7 @@ fn refuse<T>(why: impl Into<String>) -> Result<T, Stop> {
 
 enum Next {
     Line,
-    /// Our app did it, and this is what it says about it.
+    /// It was done without the screen, and this is what the owner is told about it.
     Said { text: String, is_question: bool },
     /// The model has to see the screen, with a picture or without.
     Show { picture: bool },
@@ -294,8 +295,8 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
         notify: &'a (dyn Fn(Event) + Sync),
     ) -> Result<Report, AgentError> {
         let is_asked = asked_early.is_some();
-        // where the phone is now does not matter to a known way that begins by going somewhere else
-        let goes_elsewhere = task.known.first().is_some_and(|line| matches!(action::parse(line), Ok(Action::Open { .. } | Action::Find { .. })));
+        // where the phone is now does not matter to a known way that begins by going somewhere else, or needs no page at all
+        let goes_elsewhere = task.known.first().is_some_and(|line| matches!(action::parse(line), Ok(Action::Open { .. } | Action::Find { .. } | Action::Deed(_))));
         let now = match asked_early {
             Some(screen) => screen,
             None if goes_elsewhere => Screen::default(),
@@ -441,7 +442,7 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
     }
 
     async fn take(&mut self, action: Action, seen: &Screen) -> Result<Next, Stop> {
-        let is_way_out = matches!(action, Action::Open { .. } | Action::Find { .. } | Action::Home | Action::Fail(_) | Action::Done(_) | Action::Answer(_));
+        let is_way_out = matches!(action, Action::Open { .. } | Action::Find { .. } | Action::Deed(_) | Action::Home | Action::Fail(_) | Action::Done(_) | Action::Answer(_));
         if !is_way_out && !self.task.limits.allow_app(&self.now.bundle_id) {
             return refuse(format!("the owner closed {} to you; go to another app", self.now.app));
         }
@@ -533,6 +534,7 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
                 let order = order::parse(&name, &words, now()).or_else(refuse)?;
                 return self.hand_over(order).await;
             }
+            Action::Deed(deed) => return self.perform(deed).await,
             Action::Look => return Ok(Next::Show { picture: false }),
             Action::Picture | Action::Touch(..) if self.now.has_secret => return refuse("there is a password on this page, so it cannot be looked at; use the names of the list"),
             Action::Picture => return Ok(Next::Show { picture: true }),

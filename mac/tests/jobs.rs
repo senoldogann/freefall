@@ -2,6 +2,7 @@
 //! stubbornly repeats whatever did not work, and the second opinion always says yes, so that nothing but the ledger stands
 //! between a broken connection and a step that is taken twice.
 
+#[allow(dead_code, reason = "requests.rs and abilities.rs need the rest of it")]
 mod phone;
 
 use std::collections::HashMap;
@@ -292,7 +293,7 @@ enum Claude {
 
 impl Claude {
     fn new(scenario: &'static Scenario, is_judge: bool, is_real: bool, accent: usize) -> Self {
-        let real = || if is_judge { Brain::start(&Thinker::plan(JUDGE_MODEL), JUDGE) } else { Brain::start(&Thinker::plan("claude-sonnet-5-6"), prompt::SYSTEM) };
+        let real = || if is_judge { Brain::start(&Thinker::plan(JUDGE_MODEL), JUDGE) } else { Brain::start(&Thinker::plan("claude-sonnet-5-6"), &prompt::SYSTEM) };
         if is_real { Self::Real(Box::new(real())) } else { Self::Script(Script::new(scenario, is_judge, accent)) }
     }
 }

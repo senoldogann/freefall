@@ -1,0 +1,47 @@
+//! What the agent has done without looking for it on the screen.
+
+use tokio::time::Instant;
+
+use super::{Agent, Moving, Next, Stop, refuse};
+use crate::abilities::{self, Deed, Trouble, Work};
+use crate::core::command::Command;
+use crate::core::ledger::State;
+use crate::core::screen::Screen;
+use crate::ports::{Device, Mind};
+
+impl<D: Device, M: Mind> Agent<'_, D, M> {
+    /// Has it done, if the owner agrees where he has to.
+    pub(super) async fn perform(&mut self, deed: Deed) -> Result<Next, Stop> {
+        self.may_change()?;
+        let risk = deed.risk.as_ref().map(|(risk, _)| *risk);
+        if let Some((risk, what)) = &deed.risk {
+            self.consent(Some(*risk), what).await?;
+        }
+        self.remember(risk);
+        let told = match abilities::carry_out(&deed.work, self.phone, self.catalog).await {
+            Ok(told) => told,
+            Err(Trouble::Phone(error)) => return Err(error.into()),
+            Err(Trouble::Refused(why)) => {
+                self.settle(risk, State::Absent)?;
+                return refuse(why);
+            }
+        };
+        self.settle(risk, State::Pressed)?;
+        if matches!(deed.work, Work::Tell(Command::Show(_)) | Work::Close(_)) {
+            self.turn_away();
+        }
+        let text = told.unwrap_or(deed.done);
+        if text.is_empty() {
+            return Ok(Next::Line);
+        }
+        self.told.push(text.clone());
+        Ok(Next::Said { text, is_question: false })
+    }
+
+    /// Something else is on the screen now, and nobody has seen it yet.
+    fn turn_away(&mut self) {
+        let blank = Screen { frame: self.now.frame, ..Screen::default() };
+        self.moving = Some(Moving { from: std::mem::replace(&mut self.now, blank), since: Instant::now(), awaited: None });
+        self.is_unseen = true;
+    }
+}

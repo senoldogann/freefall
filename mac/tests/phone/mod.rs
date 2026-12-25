@@ -9,12 +9,15 @@ use std::time::Duration;
 
 use freefall::ax::{AxError, Data, Element, ObjectRef, Request, Response, Translator, traits};
 use freefall::core::catalog::{App, Catalog};
+use freefall::core::command::{Command, Place};
 use freefall::core::conceal;
 use freefall::core::order::Order;
 use freefall::phone::{PhoneError, Spot};
 use freefall::ports::Device;
 use tokio::sync::{Notify, watch};
 use tokio::time::Instant;
+
+pub mod request;
 
 pub const HOME: &str = "com.apple.springboard";
 const CLOCK: &str = "com.apple.mobiletimer";
@@ -271,6 +274,8 @@ struct State {
     /// The messages of every chat, the latest last.
     chats: Vec<(String, Vec<String>)>,
     installed: Vec<String>,
+    /// The apps that were opened and not closed again, the latest first.
+    running: Vec<String>,
     is_signed_in: bool,
     /// iOS keeps a password for ornek.fi, and whether it waits for the owner's face to fill it in.
     has_password: bool,
@@ -291,6 +296,8 @@ const FIRST: [(&str, &str); 10] = [
     (CLOCK, "alarmlar"), (WEATHER, "oulu"), (CALENDAR, "gun"), (REMINDERS, "liste"), (NOTES, "notlar"), (MAPS, "harita"), (SAFARI, "bos"), (STORE, "bugun"), (SETTINGS, "ayarlar"), (CHATS, "sohbetler"),
 ];
 const ROWS_ON_A_PAGE: usize = 12;
+/// The page with the cards of all apps that are open.
+const SWITCHER: &str = "uygulamalar";
 
 impl State {
     fn page(&self) -> String {
@@ -316,6 +323,26 @@ impl State {
     fn field(&self, label: &str) -> Row {
         let value = self.drafts.get(&(self.page(), label.to_owned())).cloned().unwrap_or_default();
         Row { kind: 49, traits: traits::TEXT_FIELD, label: label.into(), value, does: Does::Writes }
+    }
+
+    /// Does what the phone only has to be told.
+    fn obey(&mut self, command: &Command) {
+        match command {
+            Command::Show(place) => {
+                self.front = HOME.to_owned();
+                self.go(if *place == Place::Apps { SWITCHER } else { "denetim" });
+            }
+            other => self.facts.push(format!("komut: {other:?}")),
+        }
+    }
+
+    /// Pushes the card of an app out of the app switcher, which leaves by itself after the last one.
+    fn close(&mut self, app: &str) {
+        self.running.retain(|other| other != app);
+        self.facts.push(format!("kapatıldı: {app}"));
+        if self.running.is_empty() {
+            self.leave();
+        }
     }
 
     fn rows(&self) -> Vec<Row> {
@@ -367,6 +394,7 @@ impl State {
                 let state = if is_booked { "Randevun hazır, 10:00" } else { "10:00 boş" };
                 vec![title("Berber"), text(state), button("Yer Ayırt", Does::Books)]
             }
+            SWITCHER => self.running.iter().map(|app| button(app, Does::Opens("ana ekran".into()))).collect(),
             "ana ekran" => vec![text("26 Aralık Cumartesi"), button("Telefon", Does::Nothing)],
             "alarmlar" => [title("Alarmlar")].into_iter().chain(self.alarms.iter().map(|alarm| opens(alarm, format!("alarm:{alarm}")))).collect(),
             "oulu" => vec![title("Oulu"), text("Bugün, Bulutlu, 1° / -3°"), text("Cumartesi, Kar yağışı, -2° / -7°")],
@@ -479,6 +507,13 @@ impl State {
         }
         self.front = bundle_id.to_owned();
         (self.scrolled, self.focused) = (0, None);
+        if bundle_id == HOME {
+            // whatever lay over the home screen goes away
+            self.pages.remove(HOME);
+        } else {
+            self.running.retain(|other| other != bundle_id);
+            self.running.insert(0, bundle_id.to_owned());
+        }
         let words = |start: &str| link.and_then(|link| link.split_once(start)).map(|(_, words)| words.replace("%20", " ").replace("%C4%B1", "ı"));
         let page = match (bundle_id, link) {
             (_, None) => return,
@@ -561,6 +596,17 @@ impl World {
     /// How often something happened.
     pub fn count(&self, fact: &str) -> usize {
         lock(&self.0).facts.iter().filter(|other| other.contains(fact)).count()
+    }
+
+    /// Opens these apps, the last one in front.
+    pub fn open(&self, apps: &[&str]) {
+        apps.iter().for_each(|app| lock(&self.0).open(app, None));
+    }
+
+    /// What is in front, and all that is open.
+    pub fn apps(&self) -> (String, Vec<String>) {
+        let state = lock(&self.0);
+        (state.front.clone(), state.running.clone())
     }
 
     pub fn facts(&self) -> Vec<String> {
@@ -646,6 +692,7 @@ impl World {
 
 const LAUNCH: Duration = Duration::from_millis(250);
 const TYPING: Duration = Duration::from_millis(300);
+const TOLD: Duration = Duration::from_millis(40);
 
 impl Eyes {
     fn root(state: &State) -> ObjectRef {
@@ -671,9 +718,11 @@ impl Eyes {
             let (index, row) = rows.iter().enumerate().find(|(_, row)| Self::number(&page, row) == object.id)?;
             let top = 80.0 + 60.0 * (index as f64 - state.scrolled as f64);
             let is_focused = state.focused.as_ref() == Some(&row.label) && row.does == Does::Writes;
+            // cards lie next to each other, and only the first ones can be seen
+            let (identifier, frame) = if page == SWITCHER { (format!("card:{}:sceneID:default", row.label), Data::Rect(300.0 * (index as f64 - state.scrolled as f64) - 20.0, 200.0, 280.0, 600.0)) } else { (String::new(), Data::Rect(20.0, top, 400.0, 50.0)) };
             vec![
                 (33, Data::Text(row.label.clone())), (53, Data::Text(row.value.clone())), (61, Data::Int(row.kind.into())), (77, Data::Int(row.traits.into())),
-                (28, Data::Bool(is_focused)), (21, Data::Rect(20.0, top, 400.0, 50.0)),
+                (28, Data::Bool(is_focused)), (25, Data::Text(identifier)), (21, frame),
             ]
         };
         Some(Data::Map(fields.into_iter().map(|(name, value): (i128, Data)| (Data::Int(name), value)).collect()))
@@ -686,6 +735,14 @@ impl Eyes {
         let last = state.rows().len().saturating_sub(ROWS_ON_A_PAGE);
         Some(match action {
             5 => state.press(row.does, &row.label),
+            6 if page == SWITCHER => {
+                state.close(&row.label);
+                true
+            }
+            11 if page == SWITCHER => {
+                state.scrolled = state.running.iter().position(|app| *app == row.label).unwrap_or_default();
+                true
+            }
             6 if state.scrolled < last => {
                 state.scrolled = (state.scrolled + ROWS_ON_A_PAGE - 2).min(last);
                 true
@@ -829,5 +886,9 @@ impl Device for SimulatedPhone {
         let mut png = std::io::Cursor::new(Vec::new());
         image::DynamicImage::new_rgb8(62, 134).write_to(&mut png, image::ImageFormat::Png).map_err(|_| PhoneError::Missing("camera"))?;
         Ok(png.into_inner())
+    }
+
+    async fn perform(&mut self, command: &Command) -> Result<(), PhoneError> {
+        self.does(TOLD, |state| state.obey(command)).await.map(drop)
     }
 }

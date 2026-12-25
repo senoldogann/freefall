@@ -3,6 +3,7 @@
 pub mod account;
 pub mod action;
 pub mod catalog;
+pub mod command;
 pub mod conceal;
 pub mod endings;
 pub mod fact;
