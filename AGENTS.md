@@ -18,8 +18,10 @@ passed on the phone.
 - First time on a Mac: `tools/local.env` with `FREEFALL_PHONE=<UDID>` and `FREEFALL_TEAM=<team id>`.
 - Mac: `tools/build-mac.sh` builds and signs; `cd mac && cargo test`, `cargo clippy --all-targets`.
 - App: `tools/build-app.sh` builds and installs a debug build; `cd ios/Reflex && swift test`.
-- Looks: `cd ios/Looks && swift test`; `swift run LooksShots [look]` draws every screen on the Mac, without a phone. How a look
-  is added is written on `Look`. On the phone: `freefall rehearse "look:altimeter"`.
+- Looks: `cd ios/Looks && swift test`; `swift run LooksShots [look]` draws every screen on the Mac, without a phone;
+  `xcodebuild build -scheme Looks -destination generic/platform=iOS -derivedDataPath ~/Library/Caches/freefall/dd-looks -quiet`
+  compiles it for the phone. How a look is added is written on `Look`. On the phone: `freefall rehearse "look:altimeter"`,
+  and `"page:look"` for the page to choose from.
 - Signs, fonts and app icons: `uv run tools/looks/glyphs.py`, `fonts.py`, `icons.py`. Never edit by hand what they write.
 - Voices: `tools/voice.sh` makes them small and puts them on the phone; needed again when the app was deleted. Engine in
   `voice/` (Rust, its own crate), tried on the Mac with its `try` program.
