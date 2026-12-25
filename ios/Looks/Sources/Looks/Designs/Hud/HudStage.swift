@@ -29,12 +29,12 @@ struct HudStage: View {
             }
             .animation(look.motion.settle, value: flight.phase)
             // light on glass is a little wider than its line
-            .shadow(color: colors.signal.opacity(contrast == .increased ? 0 : 0.5), radius: 7)
+            .shadow(color: colors.signal.opacity(contrast == .increased ? 0 : 0.5), radius: 7 * unit)
         }
         .contentShape(.rect)
     }
 
-    /// Then the horizon and the ladder pass behind the marker. On the ground it touches the line.
+    /// In the air the horizon and the ladder pass behind the marker; on the ground it touches the line.
     private var isInAir: Bool { flight.phase == .idle || flight.phase == .listening }
 
     private var marker: HudMarker {

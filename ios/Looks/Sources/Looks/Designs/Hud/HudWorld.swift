@@ -99,14 +99,14 @@ private struct HudCanvas: View, Animatable {
     private func rush(_ context: GraphicsContext, reach: Double, pen: Double) {
         var sky = context
         sky.clip(to: Path(CGRect(x: -400, y: -HudStage.above, width: 800, height: HudStage.above + attitude.drop - 5)))
-        let step = 54.0, rise = 68 * HudMarker.slope, passed = (time / 0.8).truncatingRemainder(dividingBy: 1) * step
+        let step = 54.0, rise = 49 * HudMarker.slope, passed = (time / 0.8).truncatingRemainder(dividingBy: 1) * step
         for beat in -3...7 {
             let y = Double(beat) * step - passed
             // the outer ends are the first to go
             sky.opacity = scenery.rush * fade(y - rise, reach: reach)
             sky.stroke(Path { path in
-                for side in [-1.0, 1] { path.addLines([CGPoint(x: side * 118, y: y), CGPoint(x: side * 186, y: y - rise)]) }
-            }, with: .color(color), style: StrokeStyle(lineWidth: pen, dash: [19, 7.2]))
+                for side in [-1.0, 1] { path.addLines([CGPoint(x: side * 107, y: y), CGPoint(x: side * 156, y: y - rise)]) }
+            }, with: .color(color), style: StrokeStyle(lineWidth: pen, dash: [22, 7.4]))
         }
     }
 
