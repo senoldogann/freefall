@@ -1,7 +1,9 @@
 //! Speaks Turkish without a network connection, a server or a graphics chip. Swift reaches it through the C calls at the
 //! end; `include/freefall_voice.h` describes them.
 
+mod ema;
 pub mod pieces;
+pub mod pocket;
 pub mod speaker;
 pub mod text;
 
@@ -32,12 +34,12 @@ fn guarded<T>(work: impl FnOnce() -> Result<T, speaker::VoiceError>) -> Result<T
 }
 
 /// # Safety
-/// `folder` ends with a zero; `why` is null or a place for one pointer.
+/// The texts end with a zero; `why` is null or a place for one pointer.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn freefall_voice_open(folder: *const c_char, cores: usize, why: *mut *mut c_char) -> *mut FreefallVoice {
+pub unsafe extern "C" fn freefall_voice_open(folder: *const c_char, name: *const c_char, cores: usize, why: *mut *mut c_char) -> *mut FreefallVoice {
     // SAFETY: see above.
-    let folder = unsafe { CStr::from_ptr(folder) }.to_string_lossy();
-    match guarded(|| Speaker::open(Path::new(folder.as_ref()), cores.max(1))) {
+    let (folder, name) = unsafe { (CStr::from_ptr(folder).to_string_lossy(), CStr::from_ptr(name).to_string_lossy()) };
+    match guarded(|| Speaker::open(Path::new(folder.as_ref()), &name, cores.max(1))) {
         Ok(speaker) => Box::into_raw(Box::new(FreefallVoice(speaker))),
         Err(reason) => {
             // SAFETY: see above.
@@ -48,13 +50,13 @@ pub unsafe extern "C" fn freefall_voice_open(folder: *const c_char, cores: usize
 }
 
 /// # Safety
-/// `voice` comes from `freefall_voice_open`, the texts end with a zero, `take` can be called with `context` until this
+/// `voice` comes from `freefall_voice_open`, `text` ends with a zero, `take` can be called with `context` until this
 /// returns, `why` is null or a place for one pointer.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn freefall_voice_say(voice: *const FreefallVoice, name: *const c_char, text: *const c_char, take: Take, context: *mut c_void, why: *mut *mut c_char) -> bool {
+pub unsafe extern "C" fn freefall_voice_say(voice: *const FreefallVoice, text: *const c_char, take: Take, context: *mut c_void, why: *mut *mut c_char) -> bool {
     // SAFETY: see above.
-    let (voice, name, text) = unsafe { (&*voice, CStr::from_ptr(name).to_string_lossy(), CStr::from_ptr(text).to_string_lossy()) };
-    match guarded(|| voice.0.say(&name, &text, &mut |sound| take(sound.as_ptr(), sound.len(), context))) {
+    let (voice, text) = unsafe { (&*voice, CStr::from_ptr(text).to_string_lossy()) };
+    match guarded(|| voice.0.say(&text, &mut |sound| take(sound.as_ptr(), sound.len(), context))) {
         Ok(()) => true,
         Err(reason) => {
             // SAFETY: see above.

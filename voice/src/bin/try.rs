@@ -23,15 +23,22 @@ fn wav(samples: &[f32]) -> Vec<u8> {
 fn main() -> Result<(), Box<dyn Error>> {
     let arguments: Vec<String> = std::env::args().skip(1).collect();
     let [folder, cores] = arguments.as_slice() else { return Err("usage: try <folder> <cores> < lines".into()) };
-    let start = Instant::now();
-    let speaker = Speaker::open(Path::new(folder), cores.parse()?)?;
-    println!("opened in {:.0} ms", start.elapsed().as_secs_f64() * 1e3);
+    let mut opened: Option<(String, Speaker)> = None;
     for line in std::io::stdin().lines() {
         let line = line?;
         let [voice, file, text] = line.splitn(3, '\t').collect::<Vec<_>>()[..] else { return Err(format!("not a line: {line}").into()) };
+        let speaker = match &mut opened {
+            Some((name, speaker)) if name == voice => speaker,
+            other => {
+                let start = Instant::now();
+                let speaker = Speaker::open(Path::new(folder), voice, cores.parse()?)?;
+                println!("opened {voice} in {:.0} ms", start.elapsed().as_secs_f64() * 1e3);
+                &mut other.insert((voice.into(), speaker)).1
+            }
+        };
         let start = Instant::now();
         let (mut sound, mut first) = (Vec::new(), None);
-        speaker.say(voice, text, &mut |part| {
+        speaker.say(text, &mut |part| {
             first.get_or_insert_with(|| start.elapsed());
             sound.extend_from_slice(part);
             true

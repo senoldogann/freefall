@@ -35,14 +35,14 @@ final class Mouth: NSObject, AVSpeechSynthesizerDelegate {
 
     private func prepare(_ open: @escaping @Sendable (Loudspeaker) async throws -> Void) {
         guard let loudspeaker else { return }
-        let isNeeded = Voice.chosen != .yelda
+        let voice = Voice.chosen
         Task {
             let clock = ContinuousClock()
             let start = clock.now
             do {
                 try await open(loudspeaker)
                 let isOpen = clock.now
-                if isNeeded { try await speaker.open() }
+                if voice != .yelda { try await speaker.open(voice.rawValue) }
                 onNote("loudspeaker open in \((isOpen - start) / .milliseconds(1)) ms, voice ready in \((clock.now - isOpen) / .milliseconds(1)) ms")
             } catch {
                 onNote("not ready to speak: \(error)")

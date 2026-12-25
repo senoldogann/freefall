@@ -26,7 +26,7 @@ final class Ear {
     #if DEBUG
     /// Pieces of sound that came from the microphone, to see in a test that it is alive.
     private(set) var pieces = 0
-    /// Speech that is taken for what the microphone hears, 24 000 samples a second, and what to do once it is over.
+    /// Speech that is taken for what the microphone hears, as a voice made it, and what to do once it is over.
     var rehearsal: (speech: [Float], end: () -> Void)?
     #endif
 
@@ -127,16 +127,16 @@ final class Ear {
     #if DEBUG
     /// Plays speech into the recognizer as fast as somebody would say it, and silence after it.
     private func rehearse(_ speech: [Float], into sound: AsyncStream<AVReadOnlyAudioPCMBuffer>.Continuation, end: @escaping () -> Void) throws {
-        guard let format = AVAudioFormat(standardFormatWithSampleRate: 24_000, channels: 1) else { return }
-        let size = 1_024
-        let pieces = stride(from: 0, to: speech.count + 24_000 * 12, by: size).map { start in
+        guard let format = AVAudioFormat(standardFormatWithSampleRate: Speaker.rate, channels: 1) else { return }
+        let size = 2_048
+        let pieces = stride(from: 0, to: speech.count + Int(Speaker.rate) * 12, by: size).map { start in
             (0..<size).map { start + $0 < speech.count ? speech[start + $0] : Float.random(in: -0.0005...0.0005) }
         }
         rehearsing = Task {
             let clock = ContinuousClock()
             let start = clock.now
             for (index, piece) in pieces.enumerated() {
-                try await Task.sleep(until: start + .seconds(Double((index + 1) * size) / 24_000), clock: clock)
+                try await Task.sleep(until: start + .seconds(Double((index + 1) * size) / Speaker.rate), clock: clock)
                 guard let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(size)), let channel = buffer.floatChannelData?[0] else { return }
                 piece.withUnsafeBufferPointer { channel.update(from: $0.baseAddress!, count: size) }
                 buffer.frameLength = AVAudioFrameCount(size)

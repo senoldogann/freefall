@@ -7,7 +7,7 @@ use std::error::Error;
 use std::io::BufWriter;
 use std::path::{Path, PathBuf};
 
-use freefall_voice::speaker::{PIECES, RATE, VOICES, WEIGHTS, network};
+use freefall_voice::pocket::{PIECES, RATE, VOICES, WEIGHTS, network};
 use ptts::transformer::LayerAttentionState;
 use ptts::tts_model::{MimiEnc, TTSModel};
 use safetensors::tensor::{Dtype, TensorView};

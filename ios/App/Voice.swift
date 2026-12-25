@@ -9,6 +9,8 @@ enum Voice: String, CaseIterable, Identifiable, Sendable {
     case lale = "female_3"
     case mert = "male_2"
     case kaan = "male_3"
+    /// EMA Lightning, a network of its own.
+    case ema
     /// The one that comes with every iPhone.
     case yelda
 
@@ -20,7 +22,15 @@ enum Voice: String, CaseIterable, Identifiable, Sendable {
     static var chosen: Self { UserDefaults.standard.string(forKey: key).flatMap(Self.init) ?? all[0] }
 
     /// Those that are on this phone.
-    static var all: [Self] { Speaker.isHere ? allCases : [.yelda] }
+    static var all: [Self] { allCases.filter(\.isHere) }
+
+    private var isHere: Bool {
+        switch self {
+        case .ela, .defne, .lale, .mert, .kaan: Speaker.has("model.gguf")
+        case .ema: Speaker.has("ema.safetensors")
+        case .yelda: true
+        }
+    }
 
     var name: String {
         switch self {
@@ -29,6 +39,7 @@ enum Voice: String, CaseIterable, Identifiable, Sendable {
         case .lale: "Lale"
         case .mert: "Mert"
         case .kaan: "Kaan"
+        case .ema: "Ema"
         case .yelda: "Yelda"
         }
     }
@@ -40,28 +51,36 @@ enum Voice: String, CaseIterable, Identifiable, Sendable {
         case .lale: "Özgüvenli ve net"
         case .mert: "Genç ve enerjik"
         case .kaan: "Tok ve kararlı"
+        case .ema: "Doğal ve akıcı"
         case .yelda: "iPhone'un kendi sesi"
         }
     }
 }
 
-/// Makes Turkish speech on the phone itself. Its weights take some 180 MB, so they are only in memory while somebody talks
+/// Makes Turkish speech on the phone itself. The weights take up to 180 MB, so they are only in memory while somebody talks
 /// to Freefall.
 actor Speaker {
     struct Failure: Error, CustomStringConvertible { let description: String }
 
     /// Made by `voice/` on the Mac and copied here once; `tools/voice.sh` does both.
-    static let folder = URL.applicationSupportDirectory.appending(path: "Voice")
-    static var isHere: Bool { FileManager.default.fileExists(atPath: folder.appending(path: "model.gguf").path(percentEncoded: false)) }
+    private static let folder = URL.applicationSupportDirectory.appending(path: "Voice")
+    static func has(_ file: String) -> Bool { FileManager.default.fileExists(atPath: folder.appending(path: file).path(percentEncoded: false)) }
+
+    /// Samples in a second, the same for every voice, so that nothing has to change when the voice does.
+    static let rate = 48_000.0
 
     // the work blocks its thread, so it gets one of its own
     private let queue = DispatchSerialQueue(label: "dev.freefall.voice", qos: .userInitiated)
     nonisolated var unownedExecutor: UnownedSerialExecutor { queue.asUnownedSerialExecutor() }
     private var voice: OpaquePointer?
+    private var name = ""
 
-    func open() throws {
-        guard voice == nil else { return }
-        voice = try Self.attempt { freefall_voice_open(Self.folder.path(percentEncoded: false), 1, &$0) }
+    /// Has this voice in memory and no other.
+    func open(_ name: String) throws {
+        guard voice == nil || name != self.name else { return }
+        close()
+        voice = try Self.attempt { freefall_voice_open(Self.folder.path(percentEncoded: false), name, 1, &$0) }
+        self.name = name
     }
 
     func close() {
@@ -69,13 +88,13 @@ actor Speaker {
         voice = nil
     }
 
-    /// Hands over 24 000 samples for every second of speech, as soon as they are made, until `take` has enough.
+    /// Hands over the sound as soon as it is made, until `take` has enough.
     func say(_ text: String, as name: String, take: @escaping @Sendable (UnsafeBufferPointer<Float>) -> Bool) throws {
-        try open()
+        try open(name)
         let voice = voice
         try withUnsafePointer(to: take) { take in
             try Self.attempt { why in
-                let isSaid = freefall_voice_say(voice, name, text, { samples, count, context in
+                let isSaid = freefall_voice_say(voice, text, { samples, count, context in
                     guard let take = context?.assumingMemoryBound(to: (@Sendable (UnsafeBufferPointer<Float>) -> Bool).self) else { return false }
                     return take.pointee(UnsafeBufferPointer(start: samples, count: count))
                 }, UnsafeMutableRawPointer(mutating: take), &why)
@@ -113,7 +132,7 @@ actor Loudspeaker {
     private var watching: Task<Void, Never>?
 
     init?() {
-        guard let format = AVAudioFormat(standardFormatWithSampleRate: 24_000, channels: 1) else { return nil }
+        guard let format = AVAudioFormat(standardFormatWithSampleRate: Speaker.rate, channels: 1) else { return nil }
         self.format = format
         engine.attach(player)
         engine.attach(leveler)

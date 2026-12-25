@@ -196,13 +196,18 @@ public struct Turkish: Sendable {
         "R": "re", "S": "se", "Ş": "şe", "T": "te", "V": "ve", "Y": "ye", "Z": "ze",
     ]
 
-    /// Found by letting the voices say each spelling and choosing one that dictation wrote down as the name.
+    /// Found by letting the voices say each spelling and choosing one that dictation wrote down as the name. What suits one of
+    /// the two networks suits the other.
     private nonisolated(unsafe) static let names: [(Regex<(Substring, Substring)>, String)] = [
         ("WhatsApp", "vatsap"), ("App Store", "ep stor"), ("Apple", "epıl"), ("iPhone", "ayfon"), ("iPad", "aypet"), ("iCloud", "ayklaud"),
         ("iOS", "ayoes"), ("MacBook", "mekbuk"), ("Mac", "mek"), ("AirPods", "eyrpods"), ("FaceTime", "feystaym"), ("Face ID", "feys aydi"),
         ("YouTube", "yutub"), ("Spotify", "spotifay"), ("Netflix", "netfliks"), ("Google", "gugıl"), ("Gmail", "cimeyl"), ("Chrome", "krom"),
         ("Facebook", "feysbuk"), ("Twitter", "tvitır"), ("LinkedIn", "linkdin"), ("Discord", "diskord"), ("Microsoft", "maykrosoft"),
-        ("Zoom", "zuum"), ("Bluetooth", "blutuut"), ("Wi-?Fi", "vayfay"), ("ChatGPT", "çet ci pi ti"), ("Claude", "klod"), ("Freefall", "frifol"),
-        ("euro", "avro"), ("PDF", "pe de fe"), ("SMS", "es em es"), ("GPS", "ci pi es"),
+        ("Zoom", "zuum"), ("Bluetooth", "blutuut"), ("Wi-?Fi", "vayfay"), ("ChatGPT", "çet ci pi ti"), ("Claude", "klod"), ("Freefall", "fri fol"),
+        ("euro", "avro"), ("PDF", "pe de fe"), ("SMS", "es em es"), ("GPS", "ci pi es"), ("Touch ID", "taç ay di"), ("CarPlay", "kar pley"),
+        ("Outlook", "aut luk"), ("Teams", "tiims"), ("OneDrive", "van drayv"), ("Word", "vörd"), ("Skype", "skayp"), ("Viber", "vaybır"),
+        ("Reddit", "redit"), ("Tinder", "tindır"), ("SoundCloud", "saund klaud"), ("Steam", "stiim"), ("Xbox", "eks boks"),
+        ("Airbnb", "eyr bi en bi"), ("Samsung", "samsunk"), ("IKEA", "ikeya"), ("Nike", "nayki"), ("McDonald['’]?s", "mekdonılds"),
+        ("Coca[- ]Cola", "koka kola"),
     ].compactMap { name, sound in (try? Regex("(^|[^\\p{L}])\(name)(?!\\p{L})", as: (Substring, Substring).self).ignoresCase()).map { ($0, sound) } }
 }
