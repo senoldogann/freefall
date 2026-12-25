@@ -6,7 +6,7 @@ struct GlowStage: View {
     var body: some View {
         ZStack {
             KitBands(flight: flight, tint: colors.signal)
-            KitPhaseSign(flight: flight, scale: 0.18)
+            KitPhaseSign(flight: flight, scale: 0.18, isCleared: true)
         }
         .contentShape(.rect)
     }

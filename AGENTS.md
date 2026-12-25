@@ -15,7 +15,7 @@ passed on the phone.
 
 ## Commands
 
-- First time on a Mac: `tools/local.env` with `FREEFALL_PHONE=<UDID>` and `FREEFALL_TEAM=<team id>`.
+- First time on a Mac: `tools/local.env` with `FREEFALL_PHONE=<UDID>`, `FREEFALL_MODEL=<iPhone18,2>` and `FREEFALL_TEAM=<team id>`.
 - Mac: `tools/build-mac.sh` builds and signs; `cd mac && cargo test`, `cargo clippy --all-targets`.
 - App: `tools/build-app.sh` builds and installs a debug build; `cd ios/Reflex && swift test`.
 - While the phone is away: `FAR=1 tools/build-app.sh`, `tools/build-mac.sh`, then `tools/deliver.sh` puts both on phone and Mac over

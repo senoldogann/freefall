@@ -7,18 +7,13 @@ struct LampStage: View {
     var body: some View {
         let energy = KitDraw.energy(flight)
         Canvas { context, size in
-            var filament = Path()
-            let mid = size.height / 2
-            filament.move(to: CGPoint(x: 0, y: mid))
-            for x in stride(from: 0.0, through: size.width, by: 2) {
-                let t = x / size.width
-                let y = mid + sin((t * 3.2 + KitDraw.spin(flight, period: 2.8)) * .pi * 2) * size.height * 0.28 * energy
-                filament.addLine(to: CGPoint(x: x, y: y))
+            let filament = KitDraw.line(steps: 180) { t in
+                CGPoint(x: t * size.width, y: size.height * (0.38 + sin((t * 3.2 + KitDraw.spin(flight, period: 2.8)) * .pi * 2) * 0.28 * energy))
             }
-            context.stroke(filament, with: .color(colors.signal.opacity(0.28)), style: StrokeStyle(lineWidth: 14, lineCap: .round))
-            context.stroke(filament, with: .color(colors.signal), style: StrokeStyle(lineWidth: 3.2, lineCap: .round))
+            context.stroke(filament, with: KitDraw.fading(colors.signal.opacity(0.28), over: size.width), lineWidth: 14)
+            context.stroke(filament, with: KitDraw.fading(colors.signal, over: size.width), lineWidth: 3.2)
         }
-        .overlay { KitPhaseSign(flight: flight, scale: 0.16).offset(y: 64) }
+        .overlay(alignment: .bottom) { KitPhaseSign(flight: flight, scale: 0.6).frame(height: 84) }
         .contentShape(.rect)
         .accessibilityHidden(true)
     }

@@ -22,23 +22,28 @@ enum KitPalette {
         )
     }
 
+    /// For a look that exists only at night. The lock screen follows iOS and not the look, so by day it is as dark there as well.
     static func night(ground: UInt32, page: UInt32, card: UInt32, signal: UInt32, signalText: UInt32, deep: UInt32, onDeep: UInt32 = 0xFFFFFF, onSignal: UInt32 = 0x0C1524) -> Palette {
         Palette(
-            ground: Swatch(light: 0xF4F1EA, dark: s(ground), lightContrast: 0xFFFFFF, darkContrast: 0x000000),
-            page: Swatch(light: 0xEFEBE3, dark: s(page)),
-            card: Swatch(light: 0xFFFFFF, dark: s(card)),
-            lock: Swatch(light: 0xFFFFFF, dark: s(page)),
-            quiet: Swatch(light: Shade(0x12233A, opacity: 0.10), dark: Shade(0xDCE8F5, opacity: 0.17)),
-            line: Swatch(light: Shade(0x12233A, opacity: 0.20), dark: Shade(0xDCE8F5, opacity: 0.22)),
-            ink: Swatch(light: 0x0C1524, dark: 0xF1F5F9, lightContrast: 0x000000, darkContrast: 0xFFFFFF),
-            soft: Swatch(light: 0x3F4C5C, dark: 0xB7C0CC, lightContrast: 0x2C3747, darkContrast: 0xD0D9E3),
-            signal: Swatch(light: s(signalText), dark: s(signal), lightContrast: s(signalText), darkContrast: s(signal)),
-            onSignal: Swatch(light: 0xFFFFFF, dark: s(onSignal)),
-            signalText: Swatch(light: s(signalText), dark: s(signalText), lightContrast: s(signalText), darkContrast: 0xF1F5F9),
-            deep: Swatch(light: s(deep), dark: s(deep)),
-            onDeep: Swatch(light: s(onDeep), dark: s(onDeep))
+            ground: Swatch(night: s(ground), contrast: 0x000000),
+            page: Swatch(night: s(page), contrast: s(page)),
+            card: Swatch(night: s(card), contrast: s(card)),
+            lock: Swatch(night: s(page), contrast: s(page)),
+            quiet: Swatch(night: Shade(0xDCE8F5, opacity: 0.17), contrast: Shade(0xDCE8F5, opacity: 0.17)),
+            line: Swatch(night: Shade(0xDCE8F5, opacity: 0.22), contrast: Shade(0xDCE8F5, opacity: 0.22)),
+            ink: Swatch(night: 0xF1F5F9, contrast: 0xFFFFFF),
+            soft: Swatch(night: 0xB7C0CC, contrast: 0xD0D9E3),
+            signal: Swatch(night: s(signal), contrast: s(signal)),
+            onSignal: Swatch(night: s(onSignal), contrast: s(onSignal)),
+            signalText: Swatch(night: s(signalText), contrast: 0xF1F5F9),
+            deep: Swatch(night: s(deep), contrast: s(deep)),
+            onDeep: Swatch(night: s(onDeep), contrast: s(onDeep))
         )
     }
+}
+
+private extension Swatch {
+    init(night: Shade, contrast: Shade) { self.init(light: night, dark: night, lightContrast: contrast, darkContrast: contrast) }
 }
 
 extension TypeStyle {

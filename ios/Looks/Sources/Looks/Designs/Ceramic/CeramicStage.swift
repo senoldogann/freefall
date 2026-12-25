@@ -13,7 +13,7 @@ struct CeramicStage: View {
                         .rotationEffect(.degrees(Double(tick) / 36 * 360))
                 }
                 Circle().fill(colors.signal).frame(width: side * 0.46, height: side * 0.46)
-                    .overlay { KitPhaseSign(flight: flight, scale: 0.42).foregroundStyle(.onSignal) }
+                    .overlay { KitPhaseSign(flight: flight, scale: 0.42, ink: .onSignal) }
                     .shadow(color: colors.signal.opacity(0.35), radius: 12, y: 6)
             }
         }

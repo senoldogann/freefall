@@ -26,8 +26,8 @@ struct KitHome: View {
 
     var body: some View {
         switch layout {
-        case .column: column(alignment: .center, numbered: false)
-        case .editorial: column(alignment: .leading, numbered: true)
+        case .column: column(alignment: .center)
+        case .editorial: column(alignment: .leading)
         case .orbit: orbit
         case .thumb: thumb
         case .strip: strip
@@ -53,14 +53,14 @@ struct KitHome: View {
         .padding(.top, 4)
     }
 
-    private func column(alignment: TextAlignment, numbered: Bool) -> some View {
+    private func column(alignment: TextAlignment) -> some View {
         GeometryReader { area in
             Scrolling(fade: 40) {
                 VStack(spacing: 16) {
                     bar
                     parts.notices
                     parts.stage.frame(height: stageHeight(in: area.size, share: 0.38))
-                    reading(alignment: alignment, numbered: numbered)
+                    reading(alignment: alignment)
                     parts.permission
                     parts.past(past).padding(.top, 4)
                 }
@@ -84,7 +84,7 @@ struct KitHome: View {
                         if showsKeys { OrbitKeys(parts: parts) }
                     }
                     .frame(width: ring, height: ring)
-                    reading(alignment: .center, numbered: false)
+                    reading(alignment: .center)
                     parts.permission
                     parts.past(.history)
                 }
@@ -103,7 +103,7 @@ struct KitHome: View {
                     bar
                     parts.notices
                     parts.stage.frame(height: stageHeight(in: area.size, share: 0.34))
-                    reading(alignment: .leading, numbered: false)
+                    reading(alignment: .leading)
                     parts.permission
                     if showsKeys { ThumbKeys(parts: parts) }
                     parts.past(.history)
@@ -123,7 +123,7 @@ struct KitHome: View {
                     bar
                     parts.notices
                     parts.stage.frame(height: stageHeight(in: area.size, share: 0.32))
-                    reading(alignment: .leading, numbered: false)
+                    reading(alignment: .leading)
                     parts.permission
                     if showsKeys { StripKeys(parts: parts) }
                     parts.past(.history)
@@ -143,7 +143,7 @@ struct KitHome: View {
                     bar
                     parts.notices
                     parts.stage.frame(height: stageHeight(in: area.size, share: 0.48))
-                    reading(alignment: .center, numbered: false)
+                    reading(alignment: .center)
                     parts.permission
                     if showsKeys { DockKeys(parts: parts) }
                     parts.past(.history)
@@ -163,7 +163,7 @@ struct KitHome: View {
                     bar
                     parts.notices
                     parts.stage.frame(height: stageHeight(in: area.size, share: 0.28))
-                    reading(alignment: .leading, numbered: false)
+                    reading(alignment: .leading)
                     parts.permission
                     if showsKeys { TileKeys(parts: parts) }
                     parts.past(.history)
@@ -176,26 +176,22 @@ struct KitHome: View {
         .safeAreaBar(edge: .bottom) { parts.controls }
     }
 
+    /// The keys stand beside the stage and nothing moves when they step aside. Large letters leave no room beside it.
     private var rail: some View {
         GeometryReader { area in
             Scrolling(fade: 36) {
-                HStack(alignment: .top, spacing: 8) {
-                    if showsKeys {
-                        VStack(spacing: 12) {
-                            ForEach(Array(QuickKeys.items.enumerated()), id: \.offset) { _, item in
-                                parts.quickKey(item).surface(.control, in: .circle)
-                            }
+                VStack(spacing: 14) {
+                    bar
+                    parts.notices
+                    parts.stage
+                        .frame(height: stageHeight(in: area.size, share: 0.36))
+                        .overlay(alignment: .leading) {
+                            if showsKeys, !textSize.isAccessibilitySize { RailKeys(parts: parts) }
                         }
-                        .padding(.top, 72)
-                    }
-                    VStack(spacing: 14) {
-                        bar
-                        parts.notices
-                        parts.stage.frame(height: stageHeight(in: area.size, share: 0.36))
-                        reading(alignment: .center, numbered: false)
-                        parts.permission
-                        parts.past(.history)
-                    }
+                    reading(alignment: .center)
+                    parts.permission
+                    if showsKeys, textSize.isAccessibilitySize { InkKeys(parts: parts) }
+                    parts.past(.history)
                 }
                 .padding(.horizontal, 12)
                 .padding(.bottom, 24)
@@ -232,7 +228,7 @@ struct KitHome: View {
                     bar
                     parts.notices
                     parts.stage.frame(height: stageHeight(in: area.size, share: share))
-                    reading(alignment: .center, numbered: false)
+                    reading(alignment: .center)
                     parts.permission
                     if showsKeys { keys }
                     parts.past(.history)
@@ -248,11 +244,8 @@ struct KitHome: View {
     /// Keys stay while listening, as the 2027 drawings show, and step aside for a question, a job, or the first permission.
     private var showsKeys: Bool { parts.flight.phase != .asking && parts.flight.phase != .working && !parts.isAskingForPermission }
 
-    private func reading(alignment: TextAlignment, numbered: Bool) -> some View {
+    private func reading(alignment: TextAlignment) -> some View {
         VStack(alignment: alignment == .leading ? .leading : .center, spacing: 10) {
-            if numbered {
-                Text("01").typeset(\.label).foregroundStyle(.soft)
-            }
             parts.words
             parts.question
         }
@@ -288,9 +281,9 @@ private struct OrbitKeys: View {
             let radius = max((side - 52) / 2, 36)
             ZStack {
                 Circle().strokeBorder(.line, lineWidth: 1).frame(width: radius * 2, height: radius * 2)
-                ForEach(Array(QuickKeys.items.enumerated()), id: \.offset) { index, item in
+                ForEach(Array(QuickRequest.usual.enumerated()), id: \.element.id) { index, key in
                     let angle = Double(index) / 4 * .pi * 2 - .pi / 2
-                    parts.quickKey(item)
+                    parts.quickKey(key)
                         .surface(.control, in: .circle)
                         .offset(x: cos(angle) * radius, y: sin(angle) * radius)
                 }
@@ -298,6 +291,19 @@ private struct OrbitKeys: View {
             .frame(width: area.size.width, height: area.size.height)
         }
         .allowsHitTesting(true)
+    }
+}
+
+/// Four round keys below each other.
+private struct RailKeys: View {
+    let parts: HomeParts
+
+    var body: some View {
+        VStack(spacing: 12) {
+            ForEach(QuickRequest.usual) { key in
+                parts.quickKey(key).surface(.control, in: .circle)
+            }
+        }
     }
 }
 
@@ -310,11 +316,11 @@ private struct ThumbKeys: View {
             Spacer(minLength: 0)
             VStack(alignment: .trailing, spacing: 10) {
                 HStack(spacing: 10) {
-                    ForEach(Array(QuickKeys.items.prefix(3).enumerated()), id: \.offset) { _, item in
-                        parts.quickKey(item).surface(.control, in: .circle)
+                    ForEach(QuickRequest.usual.prefix(3)) { key in
+                        parts.quickKey(key).surface(.control, in: .circle)
                     }
                 }
-                parts.quickKey(QuickKeys.items[3]).surface(.control, in: .circle)
+                parts.quickKey(QuickRequest.usual[3]).surface(.control, in: .circle)
             }
         }
         .padding(.trailing, 4)
@@ -328,8 +334,8 @@ private struct StripKeys: View {
 
     var body: some View {
         HStack(spacing: 8) {
-            ForEach(Array(QuickKeys.items.enumerated()), id: \.offset) { _, item in
-                parts.quickKey(item, prominent: item.glyph == .microphone)
+            ForEach(QuickRequest.usual) { key in
+                parts.quickKey(key)
                     .frame(maxWidth: .infinity, minHeight: 56)
                     .surface(.control, in: look.corners[\.button])
             }
@@ -344,8 +350,8 @@ private struct DockKeys: View {
 
     var body: some View {
         HStack(spacing: 18) {
-            ForEach(Array(QuickKeys.items.enumerated()), id: \.offset) { _, item in
-                parts.quickKey(item)
+            ForEach(QuickRequest.usual) { key in
+                parts.quickKey(key)
             }
         }
         .padding(.horizontal, 22)
@@ -362,19 +368,19 @@ private struct TileKeys: View {
     var body: some View {
         VStack(spacing: 10) {
             HStack(spacing: 10) {
-                tile(QuickKeys.items[0], wide: true)
-                tile(QuickKeys.items[1], wide: false)
+                tile(QuickRequest.usual[0])
+                tile(QuickRequest.usual[1])
             }
             HStack(spacing: 10) {
-                tile(QuickKeys.items[2], wide: false)
-                tile(QuickKeys.items[3], wide: true)
+                tile(QuickRequest.usual[2])
+                tile(QuickRequest.usual[3])
             }
         }
     }
 
-    private func tile(_ item: (glyph: Glyph, title: String, request: String?), wide: Bool) -> some View {
-        parts.quickKey(item)
-            .frame(maxWidth: .infinity, minHeight: wide ? 72 : 72)
+    private func tile(_ key: QuickRequest) -> some View {
+        parts.quickKey(key)
+            .frame(maxWidth: .infinity, minHeight: 72)
             .surface(.control, in: look.corners[\.card])
     }
 }
@@ -384,8 +390,8 @@ private struct InkKeys: View {
     let parts: HomeParts
     var body: some View {
         HStack(spacing: 28) {
-            ForEach(Array(QuickKeys.items.enumerated()), id: \.offset) { _, item in
-                parts.quickKey(item)
+            ForEach(QuickRequest.usual) { key in
+                parts.quickKey(key)
             }
         }
         .frame(maxWidth: .infinity)
@@ -400,8 +406,8 @@ private struct PillKeys: View {
         HStack {
             Spacer(minLength: 0)
             HStack(spacing: 14) {
-                ForEach(Array(QuickKeys.items.enumerated()), id: \.offset) { _, item in
-                    parts.quickKey(item)
+                ForEach(QuickRequest.usual) { key in
+                    parts.quickKey(key)
                 }
             }
             .padding(.horizontal, 16)
@@ -416,8 +422,8 @@ private struct SilkKeys: View {
     let parts: HomeParts
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            ForEach(Array(QuickKeys.items.enumerated()), id: \.offset) { index, item in
-                parts.quickKey(item)
+            ForEach(Array(QuickRequest.usual.enumerated()), id: \.element.id) { index, key in
+                parts.quickKey(key)
                     .padding(.leading, CGFloat(index) * 14)
             }
         }
@@ -432,8 +438,8 @@ private struct CapsuleKeys: View {
     @Environment(\.look) private var look
     var body: some View {
         HStack(spacing: 16) {
-            ForEach(Array(QuickKeys.items.enumerated()), id: \.offset) { _, item in
-                parts.quickKey(item)
+            ForEach(QuickRequest.usual) { key in
+                parts.quickKey(key)
                     .background(Circle().fill(.quiet))
             }
         }
@@ -448,8 +454,8 @@ private struct EclipseKeys: View {
     let parts: HomeParts
     var body: some View {
         HStack(alignment: .bottom, spacing: 22) {
-            ForEach(Array(QuickKeys.items.enumerated()), id: \.offset) { index, item in
-                parts.quickKey(item)
+            ForEach(Array(QuickRequest.usual.enumerated()), id: \.element.id) { index, key in
+                parts.quickKey(key)
                     .offset(y: index == 0 || index == 3 ? 10 : 0)
             }
         }

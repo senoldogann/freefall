@@ -35,15 +35,6 @@ public struct HomeParts {
     /// What was asked before, or what one could ask, to be asked with one tap.
     public func past(_ style: PastStyle) -> some View { PastList(requests: state.past, isShown: !flight.phase.isBusy, style: style, ask: actions.ask) }
 
-    /// Icon-only shortcuts of an icon-first look: the time, an alarm, the weather, and the keyboard.
-    public var quick: some View { QuickKeys(parts: self) }
-
-    /// Asks a sentence as if the owner had typed it.
-    public func ask(_ request: String) { actions.ask(request) }
-
-    /// Opens the writing field of the control bar.
-    public func focusWriting() { writing.request() }
-
     /// Text field, stop, or yes and no.
     public var controls: some View { ControlBar(flight: flight, actions: actions, writing: writing).placed(.controls) }
 
