@@ -149,7 +149,7 @@ const CONFIRMATIONS: [&str; 21] = [
 /// Apps in which "Ara" calls somebody instead of searching.
 const PHONES: [&str; 6] = ["telefon", "phone", "kisiler", "contacts", "facetime", "whatsapp"];
 
-const SETTINGS: &str = "com.apple.Preferences";
+pub const SETTINGS: &str = "com.apple.Preferences";
 const STORES: [&str; 2] = ["com.apple.AppStore", "com.apple.TestFlight"];
 pub const OWN: &str = "dev.freefall.app";
 /// Where the owner's passwords are. Nothing of it is read, and only he presses there.

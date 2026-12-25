@@ -123,7 +123,7 @@ async fn only_jobs_become_parts_and_the_parts_are_right() {
 }
 
 /// How the first line has to begin.
-const AT_ONCE: [(&str, &str); 14] = [
+const AT_ONCE: [(&str, &str); 21] = [
     ("Telefonda açık ne varsa kapat ama WhatsApp kalsın", "close all but \"WhatsApp\""),
     ("WhatsApp'ı ve Instagram'ı kapat", "close \"WhatsApp\" \"Instagram\""),
     ("Haritayı kapat", "close \"Harita\""),
@@ -138,6 +138,13 @@ const AT_ONCE: [(&str, &str); 14] = [
     ("Müzik uygulamalarımı ana ekranda bir klasöre topla", "icons"),
     ("Yarın sabah 7'de sesi aç", "schedule \"2026-12-26 07:00\""),
     ("Telefonu komple kapat", "power off"),
+    ("Şarjım bitiyor, telefon idareli gitsin", "switch \"Düşük Güç Modu\" on"),
+    ("Kulaklığımı bağlayacağım, bluetooth açık olsun", "switch \"Bluetooth\" on"),
+    ("Instagram bana artık bildirim atmasın", "notifications \"Instagram\" off"),
+    ("Pilim ne kadar yıpranmış", "settings \"Pil Sağlığı\""),
+    ("Uçağa biniyorum, telefonu ona göre ayarla", "switch \"Uçak Modu\" on"),
+    ("Toplantıdayım, telefon çalmasın", "switch \"Sessiz Mod\" on"),
+    ("WhatsApp'ın kameraya izni var mı", "settings \"WhatsApp\""),
 ];
 
 async fn lines(said: &str, before: &str) -> (Vec<String>, u128) {

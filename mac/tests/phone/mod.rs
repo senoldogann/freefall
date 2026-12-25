@@ -235,6 +235,7 @@ enum Does {
     /// iOS waits for a face now.
     WantsHisFace,
     Installs(String),
+    Turns,
 }
 
 #[derive(Debug, Clone)]
@@ -261,6 +262,18 @@ fn button(label: &str, does: Does) -> Row {
 fn back() -> Row {
     Row { traits: traits::BUTTON | traits::BACK_BUTTON, ..button("Geri", Does::Back) }
 }
+
+/// The pages of the settings with switches on them: a part of their link, what they are called, and the switches.
+const SWITCHES: [(&str, &str, &[&str]); 5] = [
+    ("root=WIFI", "Wi-Fi", &["Wi-Fi", "Özel Wi-Fi Adresi"]),
+    ("BATTERY_SAVER_MODE", "Pil", &["Uyarlanabilir Güç", "Düşük Güç Modu"]),
+    ("path=LOCATION", "Konum Servisleri", &["Konum Servisleri"]),
+    ("NOTIFICATIONS_ID&path=net.whatsapp.WhatsApp", "WhatsApp", &["Bildirimlere İzin Ver"]),
+    // this one has lost its switch
+    ("root=Bluetooth", "Bluetooth", &[]),
+];
+/// iOS does not turn this one off without asking.
+const ASKED_ABOUT: &str = "Konum Servisleri";
 
 /// What the phone has in it. It stays whatever happens to the Mac.
 #[derive(Debug, Default)]
@@ -305,6 +318,8 @@ struct State {
     leaving: Option<Leaving>,
     /// The button that sends comes only with the text.
     is_shy: bool,
+    /// The switches in the settings that are on.
+    on: HashSet<String>,
 }
 
 /// A page that makes way for another one.
@@ -412,7 +427,12 @@ impl State {
             let send = (!self.is_shy || !field.value.is_empty()).then(|| button("Gönder", Does::Says(name.clone())));
             return [back(), title(&name)].into_iter().chain(bubbles).chain([field]).chain(send).collect();
         }
+        if let Some((_, name, switches)) = about("anahtar:").and_then(|link| SWITCHES.into_iter().find(|(part, ..)| *part == link)) {
+            let switch = |label: &&str| Row { kind: 40, traits: traits::SWITCH, value: if self.on.contains(*label) { "1" } else { "0" }.into(), ..button(label, Does::Turns) };
+            return [back(), title(name)].into_iter().chain(switches.iter().map(switch)).collect();
+        }
         match page.as_str() {
+            "emin misin" => vec![title("Konum Servisleri kapatılsın mı?"), button("Vazgeç", Does::Back), button("Kapat", Does::Turns)],
             "sohbetler" => {
                 let row = |(name, messages): &(String, Vec<String>)| {
                     let page = format!("sohbet:{name}");
@@ -518,6 +538,16 @@ impl State {
                 self.facts.push(format!("mesaj: {name}: {message}"));
                 self.chats.iter_mut().filter(|(other, _)| *other == name).for_each(|(_, messages)| messages.push(message.clone()));
             }
+            Does::Turns if label == ASKED_ABOUT && self.on.contains(label) => self.go("emin misin"),
+            Does::Turns if page == "emin misin" => {
+                self.on.remove(ASKED_ABOUT);
+                self.leave();
+            }
+            Does::Turns => {
+                if !self.on.remove(label) {
+                    self.on.insert(label.to_owned());
+                }
+            }
             Does::Orders => self.facts.push("sipariş: Kulaklık".into()),
             Does::Books => self.facts.push("randevu: 10:00".into()),
             Does::Installs(app) => {
@@ -556,6 +586,7 @@ impl State {
             (SAFARI, Some(link)) if link.contains("ornek.fi") && !link.contains("/iletisim") && !link.contains("/sepet") && !link.contains("/kasa") => Some("ornek.fi".into()),
             (_, Some(link)) if link.contains("/iletisim") => Some("form".into()),
             (_, Some(link)) if link.contains("/sepet") => Some("sepet".into()),
+            (SETTINGS, Some(link)) if SWITCHES.iter().any(|(part, ..)| link.contains(part)) => SWITCHES.iter().find(|(part, ..)| link.contains(part)).map(|(part, ..)| format!("anahtar:{part}")),
             (_, Some(link)) if link.contains("path=About") => Some("hakkinda".into()),
             (_, Some(link)) if link.contains("BATTERY") => Some("pil".into()),
             _ => None,
@@ -685,6 +716,16 @@ impl World {
             state.is_signed_in = true;
             state.facts.push("giriş: ali".into());
         }
+    }
+
+    /// Turns these switches of the settings on.
+    pub fn switch_on(&self, labels: &[&str]) {
+        lock(&self.0).on.extend(labels.iter().map(|label| (*label).to_owned()));
+    }
+
+    /// Whether this one is on.
+    pub fn is_on(&self, label: &str) -> bool {
+        lock(&self.0).on.contains(label)
     }
 
     /// Whatever he wanted in between is in front now.

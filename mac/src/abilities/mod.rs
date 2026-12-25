@@ -16,6 +16,7 @@ mod media;
 mod places;
 mod power;
 mod screenshot;
+mod settings;
 mod sound;
 
 use std::sync::LazyLock;
@@ -37,8 +38,9 @@ use crate::ports::Device;
 use crate::store::{Layouts, StoreError};
 
 /// In the order in which the model reads about them.
-const ALL: [&Ability; 12] = [
-    &apps::CLOSE, &places::SHOW, &power::LOCK, &screenshot::SCREENSHOT, &sound::SOUND, &light::LIGHT, &media::MEDIA, &appearance::DARK, &clipboard::COPY, &icons::ICONS, &apps::UNINSTALL, &power::POWER,
+const ALL: [&Ability; 15] = [
+    &settings::SWITCH, &settings::PAGE, &settings::NOTIFICATIONS, &apps::CLOSE, &places::SHOW, &power::LOCK, &screenshot::SCREENSHOT, &sound::SOUND, &light::LIGHT, &media::MEDIA, &appearance::DARK, &clipboard::COPY, &icons::ICONS, &apps::UNINSTALL,
+    &power::POWER,
 ];
 
 pub struct Ability {
@@ -80,6 +82,19 @@ pub enum Work {
     /// By the name of the app.
     Uninstall(String),
     Icons(icons::Wish),
+    /// A page of the settings, by its name.
+    Page(String),
+    /// A switch in the settings, and whether it is to be on.
+    Switch(String, bool),
+    /// Whether this app may send notifications.
+    Notifications(String, bool),
+}
+
+impl Work {
+    /// Something else is on the screen afterwards, or may be if nothing came of it.
+    pub fn moves_the_screen(&self) -> bool {
+        matches!(self, Self::Tell(Command::Show(_)) | Self::Close(_) | Self::Icons(_) | Self::Page(_) | Self::Switch(..) | Self::Notifications(..))
+    }
 }
 
 /// What an ability may need besides the phone.
@@ -134,6 +149,9 @@ pub async fn carry_out<D: Device>(work: &Work, phone: &mut D, tools: &mut Tools<
         Work::Close(which) => apps::close(which, phone, tools.catalog).await.map(Told::Owner),
         Work::Uninstall(name) => apps::uninstall(name, phone, tools.catalog).await.map(|()| Told::AsWritten),
         Work::Icons(wish) => icons::arrange(wish, phone, tools).await,
+        Work::Page(name) => settings::show(name, phone, tools.catalog).await.map(|()| Told::AsWritten),
+        Work::Switch(name, is_on) => settings::turn(name, *is_on, phone).await.map(|()| Told::AsWritten),
+        Work::Notifications(app, is_on) => settings::let_notify(app, *is_on, phone, tools.catalog).await.map(|()| Told::AsWritten),
     }
 }
 
@@ -166,8 +184,9 @@ pub fn known(said: &str, names: &[Name], catalog: &Catalog) -> Option<Vec<String
     HABITS.iter().find_map(|(ability, habits)| {
         let bare = |word: &&str| !ability.fillers.contains(&fold(&word.to_lowercase()).trim());
         let said = said.split_whitespace().filter(bare).collect::<Vec<_>>().join(" ");
-        let (_, lines) = habit::recall(habits, &said, names)?;
-        lines.iter().all(|line| is_certain(line, catalog)).then_some(lines)
+        // one by one, because only what a star stands for tells whether it is the right one
+        let fits = habits.iter().filter_map(|habit| habit::recall(std::slice::from_ref(habit), &said, names)).filter(|(_, lines)| lines.iter().all(|line| is_certain(line, catalog)));
+        fits.max_by_key(|(pattern, _)| habit::literal_words(pattern)).map(|(_, lines)| lines)
     })
 }
 
@@ -176,7 +195,9 @@ fn is_certain(line: &str, catalog: &Catalog) -> bool {
     let is_app = |name: &String| catalog.to_open(name).is_some();
     match action::parse(line) {
         Ok(Action::Deed(Deed { work: Work::Close(Which::Only(names) | Which::AllBut(names)), .. })) => names.iter().all(is_app),
-        Ok(Action::Deed(Deed { work: Work::Uninstall(name), .. })) => is_app(&name),
+        Ok(Action::Deed(Deed { work: Work::Uninstall(name) | Work::Notifications(name, _), .. })) => is_app(&name),
+        Ok(Action::Deed(Deed { work: Work::Page(name), .. })) => settings::page(&name).is_some(),
+        Ok(Action::Deed(Deed { work: Work::Switch(name, _), .. })) => settings::switch(&name).is_some(),
         parsed => parsed.is_ok(),
     }
 }
