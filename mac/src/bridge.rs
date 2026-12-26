@@ -75,8 +75,9 @@ pub enum BridgeOp {
     ReopenEyes,
     /// Reads on from the page in front, at most so many pages and letters.
     ReadOn { direction: Direction, pages: usize, most: usize, asks_for_code: bool },
-    /// Answered when it is in front.
     Open { bundle_id: String, link: Option<String> },
+    /// The same, answered when it is in front.
+    GoTo { bundle_id: String, link: Option<String> },
     /// The app the owner was in before he spoke, or the home screen if nobody knows it.
     BringBack,
     Touch { spot: Spot, hold_ms: u64 },
@@ -90,6 +91,24 @@ pub enum BridgeOp {
     Arrange { layout_xml: String },
     IsLocked,
     Apps,
+}
+
+impl BridgeOp {
+    /// For the diary, without what it is about.
+    pub fn name(&self) -> &'static str {
+        match self {
+            Self::ReadFront { until: Until::Now, .. } => "a look",
+            Self::ReadFront { until: Until::Change { .. }, .. } => "waiting for a change",
+            Self::ReadFront { until: Until::Rest { .. }, .. } => "waiting for rest",
+            Self::Act { .. } => "a press",
+            Self::ReadOn { .. } => "reading on",
+            Self::Open { .. } => "opening",
+            Self::GoTo { .. } => "going to an app",
+            Self::TypeText { .. } => "typing",
+            Self::Perform { .. } => "a command",
+            _ => "something else",
+        }
+    }
 }
 
 /// Result returned from the phone's local Rust engine.
@@ -295,8 +314,13 @@ impl Device for BridgeDevice {
         }
     }
 
-    /// The phone has waited for it before it said that the app is open.
-    async fn arrive(&self, _process: i64) {}
+    async fn go_to(&mut self, bundle_id: &str, link: Option<&str>) -> Result<(), PhoneError> {
+        match self.sender.call(BridgeOp::GoTo { bundle_id: bundle_id.to_owned(), link: link.map(str::to_owned) }).await? {
+            BridgeReply::Ok => Ok(()),
+            BridgeReply::Error { text } => Err(PhoneError::Ax(AxError::Bridge(text))),
+            _ => Err(PhoneError::OutOfReach),
+        }
+    }
 
     async fn look(&self, owner: &str, last: &Screen, wait: Wait) -> Result<Looked, AxError> {
         let op = BridgeOp::ReadFront { skeleton: last.skeleton.clone(), asks_for_code: conceal::asks_for_code(owner), until: Until::of(wait, last) };

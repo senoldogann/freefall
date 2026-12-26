@@ -23,3 +23,5 @@ for words in "$@"; do
   for i in {1..120}; do sleep 0.5; tail -n +$((seen + 1)) $trace | grep -qE "INFO way|done by itself|failed|hung up" && break; done
   sleep 2; echo "== $words"; tail -n +$((seen + 1)) $trace | grep -E "sentence|page|thought|step|finished|result|way|by itself|ERROR|WARN|hung up|line" | cut -c18-230
 done
+# where the time went on the phone itself
+seen=$(wc -l < $trace); $FREEFALL rehearse diary; sleep 2; tail -n +$((seen + 1)) $trace | grep "tunnel:" | sed 's/.*tunnel: //' | cut -c1-160

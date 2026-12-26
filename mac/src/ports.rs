@@ -43,9 +43,13 @@ pub trait Device: Sized {
     fn read_on(&mut self, owner: &str, now: Screen, direction: Direction, pages: usize, most: usize) -> impl Future<Output = Result<Pages, PhoneError>> {
         crate::watch::read_on(self, owner, now, direction, pages, most)
     }
-    /// Returns when this process is in front.
-    fn arrive(&self, process: i64) -> impl Future<Output = ()> {
-        crate::watch::arrive(self, process)
+    /// Opens an app and returns when it is in front.
+    fn go_to(&mut self, bundle_id: &str, link: Option<&str>) -> impl Future<Output = Result<(), PhoneError>> {
+        async move {
+            let process = self.open(bundle_id, link).await?;
+            crate::watch::arrive(self, process).await;
+            Ok(())
+        }
     }
     /// Reads what iOS has laid over an app (Control Center or Notifications). Overridden by `BridgeDevice` for one round trip.
     fn read_panel(&self, owner: &str, panel: Place) -> impl Future<Output = Result<Option<Screen>, AxError>> {

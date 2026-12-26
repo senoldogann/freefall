@@ -86,6 +86,20 @@ pub enum Outcome {
     Needs(Gate),
 }
 
+impl Outcome {
+    /// For the log, which never tells what was said or read.
+    pub fn kind(&self) -> &'static str {
+        match self {
+            Self::Done(_) => "done",
+            Self::Answer(_) => "answered",
+            Self::Failed(_) => "failed",
+            Self::Stopped => "stopped",
+            Self::Parts(_) => "parts",
+            Self::Needs(_) => "needs the owner",
+        }
+    }
+}
+
 pub struct Task<'a, M> {
     /// What to do.
     pub request: &'a str,
@@ -609,8 +623,7 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
             }
             Action::Home => {
                 self.panel = None;
-                let process = self.phone.open(HOME_SCREEN, None).await?;
-                self.phone.arrive(process).await;
+                self.phone.go_to(HOME_SCREEN, None).await?;
                 self.stir(QUIET).await?;
             }
             Action::Wait => {

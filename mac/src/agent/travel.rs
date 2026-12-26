@@ -38,9 +38,8 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         }
         self.remember(risk);
         self.panel = None;
-        let process = self.phone.open(&bundle_id, link).await?;
+        self.phone.go_to(&bundle_id, link).await?;
         self.settle(risk, State::Pressed)?;
-        self.phone.arrive(process).await;
         let is_there_already = self.now.bundle_id == bundle_id;
         if !is_there_already || link.is_some() {
             // the page is read when somebody needs it: it may take long to load, and often this was all there was to do

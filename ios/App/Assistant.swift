@@ -265,11 +265,14 @@ final class Assistant {
         link.tell(isReady: canWork, isOutside: ownWay.state.isShutOut, apps: nil)
         // a Mac that is told to leave hears nothing after it, and the diary is told once. It is called up again in a moment
         let willLeave = !link.isCall && canWork && ownWay.state.isShutOut
-        if link.isConnected, !willLeave { Task { for line in await ownWay.diary() { link.send(.note("tunnel: \(line)")) } } }
+        if link.isConnected, !willLeave { tellDiary() }
         guard link.isCall, canWork else { return }
         // they take a while, and it may have changed again by then
         Task { if let apps = await ownWay.apps() { link.tell(isReady: canWork, isOutside: ownWay.state.isShutOut, apps: apps) } }
     }
+
+    /// What became of the tunnel since the last time, for the log of the Mac.
+    func tellDiary() { Task { for line in await ownWay.diary() { link.send(.note("tunnel: \(line)")) } } }
 
     private func work(_ id: Int, _ op: String) {
         Task { link.answer(id, with: canWork ? await ownWay.work(op) : #"{"kind":"error","text":"the phone is locked, and only its owner can open it"}"#) }

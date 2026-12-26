@@ -302,7 +302,7 @@ impl Service {
                 let page: String = report.page.lines().take(6).collect::<Vec<_>>().join(" / ").chars().take(260).collect();
                 info!(outcome = ?report.outcome, page, "result");
             }
-            info!(thoughts = report.thoughts, habit = pattern.is_some(), is_out_of_date = report.is_out_of_date, "way");
+            info!(end = report.outcome.kind(), thoughts = report.thoughts, habit = pattern.is_some(), is_out_of_date = report.is_out_of_date, "way");
             if let Some(pattern) = pattern {
                 self.habits.use_one(&pattern, !report.is_out_of_date, now())?;
                 self.last_habit = Some((pattern, Instant::now()));

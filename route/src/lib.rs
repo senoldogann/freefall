@@ -45,7 +45,8 @@ enum Answer {
     Resting,
     Gone { why: String },
     Dropped,
-    Worked { reply: Box<BridgeReply> },
+    /// Swift takes both out as they stand here, so their order counts (`ios/Route/Holder.swift`).
+    Worked { slow: String, reply: Box<BridgeReply> },
     Failed { why: String, is_open: bool },
 }
 
@@ -151,7 +152,10 @@ async fn fulfil(wish: Wish, record: &[u8], held: &mut Option<LocalPhone>) -> Ans
             Ok(()) => Answer::Resting,
             Err(error) => failed(error, Some(phone)),
         },
-        Wish::Work { op } => Answer::Worked { reply: Box::new(phone.execute(*op).await) },
+        Wish::Work { op } => {
+            let reply = Box::new(phone.execute(*op).await);
+            Answer::Worked { slow: phone.take_slow().unwrap_or_default(), reply }
+        }
     }
 }
 

@@ -52,6 +52,9 @@ pub struct LocalPhone {
     last_app: Option<String>,
     /// Tells when the phone is locked or opened, so that nobody has to ask before every step: asking takes most of a second.
     news: Option<News>,
+    /// About the last thing that was done, if it took long, and how much of it the question took whether the phone is locked.
+    slow: Option<String>,
+    asked_lock: Duration,
 }
 
 /// How a page was read, without what is on it.
@@ -66,6 +69,8 @@ pub struct Look {
 /// So long the services may take to open over a way that is there.
 const TIME_TO_OPEN: Duration = Duration::from_secs(12);
 const HOME_SCREEN: &str = "com.apple.springboard";
+/// What takes longer than this is told.
+const SLOW: Duration = Duration::from_millis(400);
 
 impl LocalPhone {
     /// Goes in over `10.7.0.1:<port>` (0 = 49152). Only this needs mobile data to be off for a moment where there is no Wi-Fi; nothing is
@@ -80,7 +85,7 @@ impl LocalPhone {
             other => return Err(AloneError::Shut(format!("{other:?}"))),
         };
         let route = remote::enter(door, ITSELF, record, through).await?;
-        Ok(Self { route, way: Way::new("", None), phone: None, secrets: KnownSecrets::default(), last_app: None, news: None })
+        Ok(Self { route, way: Way::new("", None), phone: None, secrets: KnownSecrets::default(), last_app: None, news: None, slow: None, asked_lock: Duration::ZERO })
     }
 
     /// Whether the way in is still open, whatever became of the services.
@@ -137,8 +142,24 @@ impl LocalPhone {
 
     /// Executes one `BridgeOp` locally on the iPhone and returns the wire reply.
     pub async fn execute(&mut self, op: BridgeOp) -> BridgeReply {
+        let (start, name, was_anew) = (Instant::now(), op.name(), self.phone.is_none());
+        let reply = self.fulfil(op).await;
+        let (took, asked) = (start.elapsed(), std::mem::take(&mut self.asked_lock));
+        self.slow = (took > SLOW).then(|| format!("{name} took {} ms, {} of them for the lock{}", took.as_millis(), asked.as_millis(), if was_anew { ", with the services opened" } else { "" }));
+        reply
+    }
+
+    /// What took long, for the diary.
+    pub fn take_slow(&mut self) -> Option<String> {
+        self.slow.take()
+    }
+
+    async fn fulfil(&mut self, op: BridgeOp) -> BridgeReply {
         if !matches!(op, BridgeOp::IsLocked | BridgeOp::Apps | BridgeOp::LetGo) {
-            match self.is_locked().await {
+            let start = Instant::now();
+            let is_locked = self.is_locked().await;
+            self.asked_lock = start.elapsed();
+            match is_locked {
                 Ok(false) => {}
                 // whoever holds a locked phone may be anybody
                 Ok(true) => return BridgeReply::Error { text: "the phone is locked, and only its owner can open it".into() },
@@ -261,10 +282,11 @@ pub async fn perform<D: Device>(phone: &mut D, op: BridgeOp, last_app: &str) -> 
             Err(e) => BridgeReply::Error { text: e.to_string() },
         },
         BridgeOp::Open { bundle_id, link } => match phone.open(&bundle_id, link.as_deref()).await {
-            Ok(pid) => {
-                phone.arrive(pid).await;
-                BridgeReply::Pid { pid }
-            }
+            Ok(pid) => BridgeReply::Pid { pid },
+            Err(e) => BridgeReply::Error { text: e.to_string() },
+        },
+        BridgeOp::GoTo { bundle_id, link } => match phone.go_to(&bundle_id, link.as_deref()).await {
+            Ok(()) => BridgeReply::Ok,
             Err(e) => BridgeReply::Error { text: e.to_string() },
         },
         BridgeOp::BringBack => match phone.open(last_app, None).await {
