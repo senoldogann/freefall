@@ -19,8 +19,8 @@ struct TitledBySystem: ViewModifier {
                         if isTitled {
                             ToolbarItem(placement: .topBarLeading) { Wordmark() }.sharedBackgroundVisibility(.hidden)
                             ToolbarItemGroup(placement: .topBarTrailing) {
-                                Button(action: openHistory) { HistoryLabel() }.tint(colors.ink)
-                                Button(action: openSettings) { SettingsLabel() }.tint(colors.ink)
+                                Button(action: openHistory) { HistoryLabel() }.tint(colors.ink).accessibilityLabel(HistoryLabel.name)
+                                Button(action: openSettings) { SettingsLabel() }.tint(colors.ink).accessibilityLabel(SettingsLabel.name)
                             }
                         }
                     }
@@ -46,8 +46,8 @@ private struct DrawnTitleBar: ViewModifier {
                 HStack(spacing: 10) {
                     Wordmark().placed(.wordmark)
                     Spacer(minLength: 0)
-                    CornerButton(label: HistoryLabel(), open: openHistory).placed(.history)
-                    CornerButton(label: SettingsLabel(), open: openSettings).placed(.settings)
+                    CornerButton(label: HistoryLabel(), name: HistoryLabel.name, open: openHistory).placed(.history)
+                    CornerButton(label: SettingsLabel(), name: SettingsLabel.name, open: openSettings).placed(.settings)
                 }
                 .dynamicTypeSize(.large)
                 .padding(.horizontal, 16)
@@ -64,6 +64,8 @@ struct Wordmark: View {
 /// A round button of its own, for looks that place it themselves. As in a bar of iOS it does not grow with the text.
 struct CornerButton<Title: View>: View {
     let label: Title
+    /// For VoiceOver: a sign alone says nothing, not even with a title that is hidden.
+    let name: String
     let open: () -> Void
 
     var body: some View {
@@ -77,13 +79,18 @@ struct CornerButton<Title: View>: View {
                 .surface(.control, in: .circle)
         }
         .buttonStyle(.plain)
+        .accessibilityLabel(name)
     }
 }
 
 struct HistoryLabel: View {
-    var body: some View { Label { Text("Geçmiş") } icon: { Sign(.history) } }
+    static let name = "Geçmiş"
+
+    var body: some View { Label { Text(Self.name) } icon: { Sign(.history) } }
 }
 
 struct SettingsLabel: View {
-    var body: some View { Label { Text("Ayarlar") } icon: { Sign(.gear) } }
+    static let name = "Ayarlar"
+
+    var body: some View { Label { Text(Self.name) } icon: { Sign(.gear) } }
 }
