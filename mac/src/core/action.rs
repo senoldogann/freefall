@@ -122,7 +122,9 @@ pub fn parse(line: &str) -> Result<Action, Unreadable> {
         }
         "set" => {
             let (aim, after) = aim(rest).ok_or_else(unreadable)?;
-            Action::Set(aim, quoted(after).ok_or_else(unreadable)?.0)
+            // numbers are often written without quotes
+            let bare = || Some(after.trim()).filter(|value| value.parse::<f64>().is_ok()).map(str::to_owned);
+            Action::Set(aim, quoted(after).map(|(value, _)| value).or_else(bare).ok_or_else(unreadable)?)
         }
         "enter" => Action::Enter,
         "web" => Action::Web(quoted(rest).ok_or_else(unreadable)?.0),
@@ -259,6 +261,8 @@ mod tests {
             ("tap \"Hakkında\"", Action::Tap(name("Hakkında"))),
             ("type 3 \"Ahmet \\\"Can\\\"\"", Action::Type(Aim::Number(3), "Ahmet \"Can\"".into())),
             ("type \"Ara\" \"pil\"", Action::Type(name("Ara"), "pil".into())),
+            ("set \"Wi-Fi\" 0", Action::Set(name("Wi-Fi"), "0".into())),
+            ("set 7 \"0\"", Action::Set(Aim::Number(7), "0".into())),
             ("open \"Ayarlar\" at \"prefs:root=General\"", Action::Open { app: "Ayarlar".into(), link: Some("prefs:root=General".into()) }),
             ("open \"Saat\"", Action::Open { app: "Saat".into(), link: None }),
             ("find \"App Store\" \"Duolingo\"", Action::Find { app: "App Store".into(), words: "Duolingo".into() }),
@@ -286,7 +290,7 @@ mod tests {
 
     #[test]
     fn anything_else_is_refused() {
-        for line in ["tap", "tap now", "scroll left", "I will tap 3", "type 3 no quotes", "touch 2000 1", "open Saat", "keep saat", "keep \"15:00\""] {
+        for line in ["tap", "tap now", "scroll left", "I will tap 3", "type 3 no quotes", "set 7", "set 7 off", "touch 2000 1", "open Saat", "keep saat", "keep \"15:00\""] {
             assert!(parse(line).is_err(), "{line}");
         }
         // who forgot the quotes meant to do something, who explains himself did not

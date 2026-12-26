@@ -519,6 +519,7 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
         // what our app said, as long as nothing else came after it
         let mut said: Vec<String> = Vec::new();
         let mut is_question = false;
+        let mut explained = String::new();
         loop {
             let line = tokio::select! {
                 line = lines.next_whole() => line?,
@@ -545,13 +546,18 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
             let (start, denials) = (Instant::now(), self.denials);
             let mut named = line.clone();
             let next = match action::parse(&line) {
+                // a step may be hidden in what was passed over, and then nothing is done yet
+                Ok(Action::Done(_)) if walk.results.is_empty() && !explained.is_empty() => refuse(format!("nothing is done yet, because this was no action line: {explained}")),
                 Ok(action) => {
                     (self.notify)(Event::Starting { what: narrate(&action, &seen), doing: doing(&action) });
                     named = by_name(&line, &action, &seen);
                     self.take(action, &seen, lines.coming()).await
                 }
                 // whoever does otherwise than what is remembered sometimes explains that first; his way follows all the same
-                Err(Unreadable::Talk(_)) if walk.results.is_empty() => continue,
+                Err(Unreadable::Talk(words)) if walk.results.is_empty() => {
+                    explained = words;
+                    continue;
+                }
                 Err(error) => refuse(error.to_string()),
             };
             let next = match next {
