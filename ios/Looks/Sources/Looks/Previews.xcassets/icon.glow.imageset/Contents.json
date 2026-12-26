@@ -1,0 +1,22 @@
+{
+ "images": [
+  {
+   "idiom": "universal",
+   "filename": "glow-default.png"
+  },
+  {
+   "idiom": "universal",
+   "filename": "glow-dark.png",
+   "appearances": [
+    {
+     "appearance": "luminosity",
+     "value": "dark"
+    }
+   ]
+  }
+ ],
+ "info": {
+  "author": "xcode",
+  "version": 1
+ }
+}

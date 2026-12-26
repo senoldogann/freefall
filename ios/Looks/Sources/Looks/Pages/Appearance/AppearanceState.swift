@@ -171,10 +171,3 @@ public extension Look {
     /// A picture of it, because iOS does not hand out the icon itself.
     internal var iconPicture: Image { Image(decorative: "icon.\(id.rawValue)", bundle: .module) }
 }
-
-extension Look {
-    /// The same look under another name, to try the gallery with more of them than there are.
-    package func double(id: ID, name: String) -> Look {
-        Look(id: id, name: name, motto: motto, palette: palette, type: type, corners: corners, motion: motion, glyphs: glyphs, surface: surface, titleBar: titleBar, scheme: scheme, drawing: drawing)
-    }
-}

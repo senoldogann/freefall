@@ -7,8 +7,6 @@ import Testing
 @MainActor
 @Suite("The gallery of looks")
 struct AppearanceTests {
-    private static let many = (0..<31).map { Look.all[$0 % Look.all.count].double(id: Look.ID(rawValue: "\($0)"), name: "\($0)") }
-
     @Test("a filter keeps the look that is looked at, or goes to the first one it lets through")
     func filter() {
         let start = Browsing.start(at: Look.altimeter.id)
@@ -25,10 +23,10 @@ struct AppearanceTests {
 
     @Test("a long gallery begins short and can be opened, a short one is there in full")
     func part() {
-        let start = Browsing.start(at: "0")
-        #expect(start.part(of: Self.many).count == 9 && start.opened().part(of: Self.many).count == 31)
-        #expect(start.part(of: Array(Self.many.prefix(12))).count == 12)
-        #expect(!Browsing.isLong(Look.all))
+        let start = Browsing.start(at: Look.altimeter.id)
+        #expect(start.part(of: Look.all).count == 9 && start.opened().part(of: Look.all) == Look.all)
+        #expect(start.part(of: Array(Look.all.prefix(12))).count == 12)
+        #expect(Browsing.isLong(Look.all) && !Browsing.isLong(Look.classics))
     }
 
     @Test("pictures are what the phone would show, unless a filter or the look says otherwise")

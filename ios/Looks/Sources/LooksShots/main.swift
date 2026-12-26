@@ -7,6 +7,7 @@ import SwiftUI
 //
 // usage: swift run LooksShots [look...]
 //        swift run LooksShots pages [page...] [look...]
+//        swift run LooksShots emblems     the thing of every 2027 look alone, for tools/looks/icons.py
 //
 // The second one takes pictures of the pages of the settings only, which the first one takes along, too: `pages/<page>-light.png`,
 // `-dark.png` and, on the smaller phone, `-largest.png`, each as long as the page is. What is on them is in LooksStudio/Pages.
@@ -17,6 +18,10 @@ import SwiftUI
 // `job.png` and `job-asking.png` with the steps of a longer request, `motion-*.png` with the stage from loud to quiet and step by step, and `island.png`.
 
 private let started = ContinuousClock.now
+if CommandLine.arguments.dropFirst().first == "emblems" {
+    try drawEmblems()
+    exit(0)
+}
 private let arguments = CommandLine.arguments.dropFirst()
 private let isPagesOnly = arguments.first == "pages"
 private let wanted = isPagesOnly ? arguments.dropFirst() : arguments
@@ -76,6 +81,22 @@ private func photographPages(_ names: [String], wearing look: Look, with camera:
     }
 }
 
+@MainActor
+private func drawEmblems() throws {
+    try Fonts.register()
+    let camera = try Camera()
+    let folder = URL.homeDirectory.appending(path: "Library/Caches/freefall/looks-work/emblems")
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    for look in Look.materials + Look.icons {
+        for (phase, level) in [(Phase.idle, 0.0), (.listening, 0.5)] {
+            let isDark = look.scheme == .dark
+            let picture = try camera.photograph(Emblem(look: look, phase: phase, level: level).environment(\.frozenTime, Samples.time), size: CGSize(width: 300, height: 300), scale: 4, isDark: isDark)
+            guard let data = NSBitmapImageRep(cgImage: picture).representation(using: .png, properties: [:]) else { throw NoStage(look: look.id) }
+            try data.write(to: folder.appending(path: "\(look.id.rawValue)-\(phase.rawValue).png"))
+        }
+    }
+}
+
 private func folder(of look: Look) -> URL { URL.homeDirectory.appending(path: "Library/Caches/freefall/looks-work/shots/\(look.id.rawValue)") }
 
 private struct NoStage: Error { let look: Look.ID }
@@ -100,7 +121,7 @@ private func photograph(_ look: Look, with camera: Camera) throws -> Album {
         }
     }
     if let sheet = contactSheet(of: rows) { album.add(sheet, folder.appending(path: "all.png")) }
-    for (state, name) in [(Samples.firstStart, "first-start"), (Samples.crowded, "crowded"), (Samples.job(.working), "job"), (Samples.job(.asking), "job-asking")] {
+    for (state, name) in [(Samples.used, "used"), (Samples.firstStart, "first-start"), (Samples.crowded, "crowded"), (Samples.job(.working), "job"), (Samples.job(.asking), "job-asking")] {
         album.add(try screen(state, taste, .large, schemes[0], .large, camera), folder.appending(path: "\(name).png"))
     }
     for (state, name) in [(Samples.firstStart, "first-start"), (Samples.crowded, "crowded")] {

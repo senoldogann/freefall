@@ -19,6 +19,13 @@ Reads ios/Looks/Icons/<look>/icon.json and the SVG layers next to it, each 1024 
 `dark` of a layer is optional. `tinted` is how bright the layer is, 0 to 1, where iOS takes the colours away. Only shapes are
 left there, so every look needs a silhouette of its own.
 
+A look that is a thing of its own shows a picture of it instead. `swift run LooksShots emblems` in ios/Looks takes the pictures, at rest
+and while somebody speaks, and this cuts a square of `side` around `x` and `y` out of one, all of them parts of the whole:
+
+    {"picture": "listening", "x": 0.5, "y": 0.5, "side": 1.0, "badge": {"x": 0.5, "y": 0.5, "side": 0.6}}
+
+The square of `badge`, mostly a smaller one, stands for the look in the Dynamic Island.
+
 Writes ios/App/Icons/<name>.icon for Xcode, two pictures for the page "Görünüm", and a sheet with all six appearances into
 ~/Library/Caches/freefall/looks-work/shots/<look>/icon.png. Xcode finds a new icon by itself.
 """
@@ -36,6 +43,10 @@ SOURCES = ROOT / "ios/Looks/Icons"
 ICONS = ROOT / "ios/App/Icons"
 PICTURES = ROOT / "ios/Looks/Sources/Looks/Previews.xcassets"
 SHOTS = Path.home() / "Library/Caches/freefall/looks-work/shots"
+EMBLEMS = Path.home() / "Library/Caches/freefall/looks-work/emblems"
+# an icon is 64 points wide on the largest iPhone, three pixels each; iOS shows it larger in the settings and while it is moved
+ICON_PIXELS = 512
+BADGE_PIXELS = 144
 TOOL = "/Applications/Xcode.app/Contents/Applications/Icon Composer.app/Contents/Executables/ictool"
 
 # the icon the app comes with; every other look has an alternate one
@@ -74,9 +85,48 @@ def icon_file(recipe: Dict) -> Dict:
     }
 
 
+def emblem(look: str, picture: str, square: Dict, pixels: int) -> Image.Image:
+    whole = Image.open(EMBLEMS / f"{look}-{picture}.png").convert("RGB")
+    side = square["side"] * whole.width
+    left, top = square["x"] * whole.width - side / 2, square["y"] * whole.height - side / 2
+    if min(left, top) < -0.5 or max(left, top) + side > whole.width + 0.5:
+        raise SystemExit(f"{look}: the square reaches beyond the picture")
+    return whole.resize((pixels, pixels), Image.LANCZOS, box=(max(left, 0), max(top, 0), min(left + side, whole.width), min(top + side, whole.height)))
+
+
+def picture_file() -> Dict:
+    layer = {"name": "picture", "image-name": "picture.png", "glass": False, "position": {"scale": 1024 / ICON_PIXELS, "translation-in-points": [0, 0]}}
+    return {
+        "fill": {"solid": color("000000")},
+        "groups": [{"name": "picture", "layers": [layer], "shadow": {"kind": "none", "opacity": 0}, "specular": False, "translucency": {"enabled": False, "value": 0.5}}],
+        "supported-platforms": {"squares": ["iOS"]},
+    }
+
+
+def build_picture(look: str, recipe: Dict) -> Path:
+    target = ICONS / f"Icon-{look}.icon"
+    shutil.rmtree(target, ignore_errors=True)
+    (target / "Assets").mkdir(parents=True)
+    emblem(look, recipe["picture"], recipe, ICON_PIXELS).save(target / "Assets/picture.png", optimize=True)
+    (target / "icon.json").write_text(json.dumps(picture_file(), indent=2) + "\n")
+    return target
+
+
+def write_badge(look: str, recipe: Dict) -> None:
+    folder = PICTURES / f"badge.{look}.imageset"
+    shutil.rmtree(folder, ignore_errors=True)
+    folder.mkdir(parents=True)
+    emblem(look, recipe["picture"], recipe["badge"], BADGE_PIXELS).save(folder / f"badge-{look}.png", optimize=True)
+    contents = {"images": [{"idiom": "universal", "filename": f"badge-{look}.png"}], "info": {"author": "xcode", "version": 1}}
+    (folder / "Contents.json").write_text(json.dumps(contents, indent=1) + "\n")
+
+
 def build(look: str) -> Path:
     source = SOURCES / look
     recipe = json.loads((source / "icon.json").read_text())
+    if "picture" in recipe:
+        write_badge(look, recipe)
+        return build_picture(look, recipe)
     if len(recipe["layers"]) > 4:
         raise SystemExit(f"{look}: {len(recipe['layers'])} layers, but iOS shows four at most")
     target = ICONS / (("AppIcon" if look == FIRST else f"Icon-{look}") + ".icon")
@@ -106,7 +156,7 @@ def write_pictures(look: str, icon: Path) -> None:
         file = render(icon, appearance, 44, 3, folder / f"{look}-{appearance.lower()}.png")
         picture = Image.open(file)
         # Pillow keeps 8 of the 16 bits, a quarter of the size
-        picture.save(file, optimize=True, icc_profile=picture.info["icc_profile"])
+        picture.save(file, optimize=True, icc_profile=picture.info.get("icc_profile"))
         images.append({"idiom": "universal", "filename": file.name, **extra})
     contents = {"images": images, "info": {"author": "xcode", "version": 1}}
     (folder / "Contents.json").write_text(json.dumps(contents, indent=1) + "\n")

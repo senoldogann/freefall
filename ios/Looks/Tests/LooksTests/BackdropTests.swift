@@ -7,8 +7,9 @@ import Testing
 @MainActor
 @Suite("Text can be read on the backdrop that is really behind it")
 struct BackdropTests {
-    /// The colours of a palette are only a promise; this looks at the pixels under the words and the list.
-    @Test(arguments: Look.all, [Phase.idle, .working])
+    /// The colours of a palette are only a promise; this looks at the pixels under the words and the list, with everything that the look draws
+    /// around its stage.
+    @Test(arguments: Look.all, Phase.allCases)
     func text(look: Look, phase: Phase) throws {
         let camera = try Moments.camera.get()
         let parts = try Moments.parts(look, phase, .large)
@@ -32,8 +33,15 @@ struct BackdropTests {
     }
 
     private func backdrop(of look: Look, _ phase: Phase, _ variant: Variant, _ camera: Camera) throws -> CGImage {
-        let view = look.drawing.anyBackdrop(Samples.flight(phase))
-            .wearing(Taste(look: look.id, family: nil, size: .system))
+        let taste = Taste(look: look.id, family: nil, size: .system)
+        // the first six draw nothing beyond their stage that is not in the backdrop
+        guard !Look.classics.contains(look) else {
+            let view = look.drawing.anyBackdrop(Samples.flight(phase)).wearing(taste).environment(\._colorSchemeContrast, variant.contrast)
+            return try camera.photograph(view, size: Model.large.size, scale: 1, isDark: variant.scheme == .dark)
+        }
+        let view = Phone(.large) { HomeScreen(state: Moments.state(phase), level: { Samples.level }, actions: .none).wearing(taste) }
+            .environment(\.isBare, true)
+            .environment(\.frozenTime, Samples.time)
             .environment(\._colorSchemeContrast, variant.contrast)
         return try camera.photograph(view, size: Model.large.size, scale: 1, isDark: variant.scheme == .dark)
     }

@@ -11,17 +11,21 @@ struct PastList: View {
 
     var body: some View {
         if isShown {
-            VStack(alignment: .leading, spacing: style == .lines ? 4 : 10) {
-                Text(requests.isEmpty ? "Şunları deneyebilirsin" : "Son yapılanlar").typeset(\.label).foregroundStyle(.soft)
-                switch style {
-                case .lines: VStack(alignment: .leading, spacing: 0) { rows }
-                case .cards: VStack(alignment: .leading, spacing: 10) { rows }
-                case .strip: ScrollView(.horizontal) { HStack(alignment: .top, spacing: 10) { rows } }.scrollIndicators(.hidden).scrollClipDisabled()
+            if style == .history, requests.isEmpty {
+                Color.clear.frame(height: 1).placed(.past)
+            } else {
+                VStack(alignment: .leading, spacing: style == .lines ? 4 : 10) {
+                    Text(requests.isEmpty ? "Şunları deneyebilirsin" : "Son yapılanlar").typeset(\.label).foregroundStyle(.soft)
+                    switch style {
+                    case .lines: VStack(alignment: .leading, spacing: 0) { rows }
+                    case .cards, .history: VStack(alignment: .leading, spacing: 10) { rows }
+                    case .strip: ScrollView(.horizontal) { HStack(alignment: .top, spacing: 10) { rows } }.scrollIndicators(.hidden).scrollClipDisabled()
+                    }
                 }
+                .multilineTextAlignment(.leading)
+                .placed(.past)
+                .entering(\.entrance)
             }
-            .multilineTextAlignment(.leading)
-            .placed(.past)
-            .entering(\.entrance)
         }
     }
 
@@ -30,7 +34,7 @@ struct PastList: View {
         if requests.isEmpty {
             ForEach(Self.ideas, id: \.self) { idea in PastRow(request: idea, result: nil, hasWorked: true, style: style) { ask(idea) } }
         } else {
-            ForEach(requests.prefix(style == .strip ? 8 : 4)) { past in PastRow(request: past.request, result: past.result, hasWorked: past.hasWorked, style: style) { ask(past.request) } }
+            ForEach(requests.prefix(style == .strip ? 8 : style == .history ? 2 : 4)) { past in PastRow(request: past.request, result: past.result, hasWorked: past.hasWorked, style: style) { ask(past.request) } }
         }
     }
 }
@@ -62,7 +66,7 @@ private struct PastRow: View {
         .accessibilityHint(result == nil ? "Yapar" : "Yeniden yapar")
         switch style {
         case .lines: button.overlay(alignment: .bottom) { Rectangle().fill(.line).frame(height: hair) }
-        case .cards: button.surface(.control, in: look.corners[\.button])
+        case .cards, .history: button.surface(.control, in: look.corners[\.button])
         case .strip: button.frame(width: textSize.isAccessibilitySize ? 340 : 230).surface(.control, in: look.corners[\.button])
         }
     }
@@ -76,7 +80,7 @@ private struct Outcome: View {
         Label { Text(text) } icon: { Sign(hasWorked ? .check : .warning) }
             .labelStyle(.titleAndIcon)
             .typeset(\.detail)
-            .foregroundStyle(hasWorked ? .soft : .signalText)
+            .foregroundStyle(hasWorked ? .soft : .alert)
             .lineLimit(2)
     }
 }

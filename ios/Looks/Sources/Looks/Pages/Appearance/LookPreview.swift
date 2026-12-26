@@ -51,12 +51,13 @@ struct LookPreview: View {
     }
 }
 
-/// Its name and what it is like.
+/// Its icon, its name and what it is like.
 private struct LookTitle: View {
     let look: Look
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
+            look.iconPicture.resizable().scaledToFit().frame(width: 44, height: 44).padding(.bottom, 6)
             PageText(look.name) { Cut($0.question.family, .title2, .semibold) }.accessibilityAddTraits(.isHeader)
             PageText(motto, \.detail).foregroundStyle(.soft)
         }

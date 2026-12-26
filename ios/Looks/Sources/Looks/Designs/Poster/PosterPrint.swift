@@ -37,7 +37,7 @@ struct PosterPrint: Sendable {
         self.name = name
         palette = Palette(
             ground: paper, page: paper, card: card, lock: paper, quiet: Swatch(light: 0xFFFFFF, dark: 0x2B2B2B), line: line,
-            ink: ink, soft: ink, signal: ink, onSignal: paper, signalText: ink, deep: ink, onDeep: paper, alerts: Self.alerts
+            ink: ink, soft: ink, signal: ink, onSignal: paper, signalText: ink, alert: ink, deep: ink, onDeep: paper, alerts: Self.alerts
         )
     }
 }

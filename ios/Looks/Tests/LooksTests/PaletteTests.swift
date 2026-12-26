@@ -1,7 +1,8 @@
-import Looks
 import LooksStudio
 import SwiftUI
 import Testing
+
+@testable import Looks
 
 /// Light, dark, and both with Increase Contrast.
 enum Variant: CaseIterable {

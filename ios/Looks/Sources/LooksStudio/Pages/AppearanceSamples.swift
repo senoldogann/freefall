@@ -28,12 +28,10 @@ enum AppearanceSamples {
         return AppearanceState(looks: Look.all, taste: worn, browsing: Browsing(viewed: other.id, filter: .all, isWhole: false), phoneScheme: phone, icon: nil)
     }
 
-    /// 31 looks, all of them open, some with long names.
+    /// The whole gallery, with the look of the longest name in large.
     private static func full(_ taste: Taste, _ phone: ColorScheme) -> AppearanceState {
-        let names = ["Mermer Sessizlik", "Güneş Tutulması", "Başparmak Yayı", "Safir Mekanizma"]
-        let more = (Look.all.count..<31).map { Look.all[$0 % Look.all.count].double(id: Look.ID(rawValue: "double\($0)"), name: names[$0 % names.count]) }
-        return AppearanceState(
-            looks: Look.all + more, taste: taste, browsing: Browsing(viewed: "double9", filter: .all, isWhole: true), phoneScheme: phone,
+        AppearanceState(
+            looks: Look.all, taste: taste, browsing: Browsing(viewed: Look.marble.id, filter: .all, isWhole: true), phoneScheme: phone,
             icon: IconState(current: taste.look, followsLook: true)
         )
     }
