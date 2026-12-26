@@ -15,6 +15,8 @@ const HANDS_PATIENCE: Duration = Duration::from_secs(5);
 
 /// The phone may have to ask the owner whom he means, and gives him 40 s for it.
 const WHO_PATIENCE: Duration = Duration::from_secs(45);
+/// Where the owner is may take the phone 10 s to find out, and the places come from the internet.
+const NEAR_PATIENCE: Duration = Duration::from_secs(20);
 
 const WEATHER: &str = "com.apple.weather";
 
@@ -91,7 +93,11 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
             let (reply, answer) = oneshot::channel();
             // an app that has gone does not answer
             let _ = hands.send(Errand { id: id.clone(), order: order.clone(), reply });
-            let patience = if order.names_somebody() { WHO_PATIENCE } else { HANDS_PATIENCE };
+            let patience = match &order {
+                order if order.names_somebody() => WHO_PATIENCE,
+                Order::Near { .. } => NEAR_PATIENCE,
+                _ => HANDS_PATIENCE,
+            };
             match tokio::time::timeout(patience, answer).await {
                 Ok(Ok(Ok(text))) => {
                     // a question says nothing about the step before it, which may be a message whose proof nobody has seen yet

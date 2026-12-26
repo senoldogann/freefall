@@ -41,6 +41,7 @@ remind "text" "when"        put it on the owner's list of reminders; the time ma
 event "title" "2026-12-25 15:00" "2026-12-25 16:00"   put it into the calendar; the end may be left out; begins "mon 18:00" if it repeats
 agenda "2026-12-25"         tell what is in the calendar that day
 weather "2026-12-25" "place"   tell the weather; without a place it is the one here
+near "eczane"               tell what is nearest around the owner and how far: the bare Turkish word for a kind of place, or a name. It knows no opening hours and no ratings. For the way there write look after it and then open "Harita" at "maps://?daddr=NAME, STREET&dirflg=w"
 phone "battery"             tell how the phone is; also "storage", "version" and "volume"
 alarms                      tell which alarms were set this way; those of the app Saat are only there, and these are not
 silence "14:00"             take such an alarm away; "alarms" for all of them, "timers" for the timers
@@ -93,7 +94,7 @@ const KNOWN: &str = r#"What is known about the owner, as it is said to him: "sen
 const UNSAID: &str = "Never mention or explain any of this; your first line is an action, too.";
 
 /// What the model reads in place of the screen while nobody can enter the phone.
-pub const OUT_OF_REACH: &str = r#"You cannot see or touch the phone now: it is out on mobile data, and iOS lets you in only on a Wi-Fi. Nothing can be tapped, read or switched. These lines work: alarm, timer, remind, event, agenda, weather, phone, alarms, silence, copy, schedule, unschedule, web, answer, done and fail, and look after a question whose answer you need for another step.
+pub const OUT_OF_REACH: &str = r#"You cannot see or touch the phone now: it is out on mobile data, and iOS lets you in only on a Wi-Fi. Nothing can be tapped, read or switched. These lines work: alarm, timer, remind, event, agenda, weather, near, phone, alarms, silence, copy, schedule, unschedule, web, answer, done and fail, and look after a question whose answer you need for another step.
 open and find work, too, once and as the last thing before done: the app opens the other one for the owner, who goes on there himself. A name in braces, as its owner calls that person, stands for the number the phone has: open "Telefon" at "tel:{Annem}" calls, open "WhatsApp" at "whatsapp://send?phone={Ayşe}&text=Geliyorum" and open "Mesajlar" at "sms:{Ayşe}&body=Yarın görüşürüz" get a message ready, its letters and spaces written as they are and never with %, and done says that he only has to send it. open "Harita" at "maps://?daddr=PLACE&dirflg=d" shows the way there.
 Where more of the screen is needed than that, such as to read something in an app or to change light, sound or a switch, open nothing either: the only line is fail with a few words on what cannot be done until the phone is on a Wi-Fi."#;
 

@@ -468,3 +468,41 @@ async fn people_are_told_from_everything_else() {
     println!("{} requests: {} not looked up, {} looked up for nothing, {} became jobs", plain.len(), missed.len(), extra.len(), jobs.len());
     assert!((missed.len() + extra.len()) * 10 <= plain.len());
 }
+
+/// What is around him the phone knows by itself, but not when it opens, what others think of it, or what is around somebody else.
+#[tokio::test]
+#[ignore = "asks the real Claude"]
+async fn the_nearest_place_needs_no_screen() {
+    // what has to stand in the first line, and whether something else follows
+    let cases: [(&str, &str, bool); 16] = [
+        ("en yakın eczane nerede", "near \"eczane\"", false),
+        ("buralarda bankamatik var mı", "near \"bankamatik\"", false),
+        ("yakında bi market bul", "near \"market\"", false),
+        ("en yakın benzinlik kaç kilometre", "near \"benzin", false),
+        ("etrafta berber var mı ya", "near \"berber\"", false),
+        ("en yakın Lidl nerede", "near \"Lidl\"", false),
+        ("canım kahve çekti yakında nerede içebilirim", "near \"ka", false),
+        ("en yakın otobüs durağı", "near \"otobüs", false),
+        ("en yakın eczaneye yol tarifi aç", "near \"eczane\"", true),
+        ("en yakın hastaneye yürüyerek nasıl giderim", "near \"hastane\"", true),
+        ("şu an açık olan en yakın eczane hangisi", "", true),
+        ("yakındaki en yüksek puanlı restoran", "", true),
+        ("Eiffel Kulesi'ne en yakın otel", "", true),
+        ("en yakın alarmım kaçta", "", true),
+        ("en yakın toplantım ne zaman", "", true),
+        ("Yakındaki eczane adında bir not yaz", "", true),
+    ];
+    let ask = |(said, first, goes_on): (&'static str, &'static str, bool)| async move {
+        let (lines, _, _) = answer(&Case { said, apps: &[], times: 1 }).await;
+        let is_near = lines.first().is_some_and(|line| line.starts_with("near "));
+        let is_right = if first.is_empty() { !is_near } else { lines.first().is_some_and(|line| line.starts_with(first)) && (lines.len() > 1) == goes_on };
+        (said, is_right, lines)
+    };
+    let told: Vec<_> = futures_util::stream::iter(cases).map(ask).buffer_unordered(8).collect().await;
+    for (said, is_right, lines) in &told {
+        println!("{} {said}: {}", if *is_right { "ok   " } else { "WRONG" }, lines.join(" | "));
+    }
+    let right = told.iter().filter(|(_, is_right, _)| *is_right).count();
+    println!("{right} of {} right", told.len());
+    assert!(right + 2 >= told.len());
+}

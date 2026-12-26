@@ -16,6 +16,8 @@ pub enum Order {
     Event { text: String, at: DateTime, end: Option<DateTime>, days: Vec<i8> },
     Agenda { day: Date },
     Weather { day: Date, place: Option<String> },
+    /// What is nearest around the owner, by the word for a kind of place or a name.
+    Near { text: String },
     /// Which alarms our app has set.
     Alarms,
     /// Takes those away again: "14:00", "alarms" for all of them or "timers".
@@ -54,6 +56,7 @@ impl Order {
             Self::Event { .. } => "event",
             Self::Agenda { .. } => "agenda",
             Self::Weather { .. } => "weather",
+            Self::Near { .. } => "near",
             Self::Alarms => "alarms",
             Self::Silence { .. } => "silence",
             Self::Fact { .. } => "fact",
@@ -65,7 +68,7 @@ impl Order {
 
     /// Whether it only tells the owner something.
     pub fn is_question(&self) -> bool {
-        matches!(self, Self::Agenda { .. } | Self::Weather { .. } | Self::Alarms | Self::Fact { .. } | Self::Person { .. })
+        matches!(self, Self::Agenda { .. } | Self::Weather { .. } | Self::Near { .. } | Self::Alarms | Self::Fact { .. } | Self::Person { .. })
     }
 
     /// Whether nothing is there afterwards that could be there twice.
@@ -92,6 +95,7 @@ impl Order {
             Self::Event { text, .. } => format!("{text} etkinliği"),
             Self::Agenda { .. } => "takvim".into(),
             Self::Weather { .. } => "hava".into(),
+            Self::Near { text } => format!("yakındaki {text}"),
             Self::Alarms => "alarmlar".into(),
             Self::Fact { .. } => "telefonun durumu".into(),
             Self::Copy { .. } => "kopyalamak".into(),
@@ -136,6 +140,7 @@ pub fn parse(name: &str, words: &[String], now: DateTime) -> Result<Order, Strin
         }
         "agenda" => Ok(Order::Agenda { day: day(word(0), now)? }),
         "weather" => Ok(Order::Weather { day: day(word(0), now)?, place: word(1).cloned() }),
+        "near" => Ok(Order::Near { text: text()? }),
         "alarms" => Ok(Order::Alarms),
         "phone" => match word(0).map(|word| word.trim()) {
             Some(which @ ("battery" | "storage" | "version")) => Ok(Order::Fact { text: which.to_owned() }),
@@ -198,6 +203,7 @@ mod tests {
             ("remind", vec!["Çöpü çıkar", "tue 20:00"], r#"{"kind":"remind","text":"Çöpü çıkar","at":"2026-12-29T20:00:00","days":[2]}"#),
             ("event", vec!["Dişçi", "2026-12-25 15:00", "2026-12-25 15:30"], r#"{"kind":"event","text":"Dişçi","at":"2026-12-25T15:00:00","end":"2026-12-25T15:30:00","days":[]}"#),
             ("agenda", vec!["2026-12-25"], r#"{"kind":"agenda","day":"2026-12-25"}"#),
+            ("near", vec!["eczane"], r#"{"kind":"near","text":"eczane"}"#),
             ("weather", vec![], r#"{"kind":"weather","day":"2026-12-24","place":null}"#),
             ("alarms", vec![], r#"{"kind":"alarms"}"#),
             ("silence", vec!["7:00"], r#"{"kind":"silence","text":"07:00"}"#),
@@ -212,7 +218,7 @@ mod tests {
         let is_like = |name: &str, a: &[&str], b: &[&str]| order(name, a).zip(order(name, b)).is_some_and(|(a, b)| a.is_like(&b));
         assert!(is_like("alarm", &["2026-12-25 07:00"], &["2026-12-25 07:00", "Uyan"]) && is_like("event", &["Dişçi", "2026-12-25 15:00"], &["Dişçi randevusu", "2026-12-25 15:00", "2026-12-25 16:00"]));
         assert!(is_like("remind", &["süt"], &["Süt!"]) && !is_like("remind", &["süt"], &["ekmek"]) && !is_like("alarm", &["2026-12-25 07:00"], &["2026-12-25 07:30"]) && !is_like("timer", &["600"], &["60"]));
-        for (name, words) in [("alarm", vec![]), ("alarm", vec!["2026-12-24 07:00"]), ("alarm", vec!["yarın"]), ("timer", vec!["0"]), ("remind", vec!["", "daily 08:00"]), ("event", vec!["Dişçi"]), ("event", vec!["Dişçi", "15:00"]), ("silence", vec!["okul"]), ("silence", vec![])] {
+        for (name, words) in [("near", vec![]), ("alarm", vec![]), ("alarm", vec!["2026-12-24 07:00"]), ("alarm", vec!["yarın"]), ("timer", vec!["0"]), ("remind", vec!["", "daily 08:00"]), ("event", vec!["Dişçi"]), ("event", vec!["Dişçi", "15:00"]), ("silence", vec!["okul"]), ("silence", vec![])] {
             assert!(sent(name, &words).is_err(), "{name} {words:?}");
         }
     }

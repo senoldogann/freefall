@@ -10,6 +10,8 @@ public enum Order: Equatable, Sendable {
     case event(title: String, start: Date, end: Date?, days: Set<Int>)
     case agenda(day: Date)
     case weather(day: Date, place: String?)
+    /// What is nearest around him, by the word for a kind of place or a name.
+    case near(String)
     case fact(Fact)
     /// Worked out already, from nothing but what was said and the date.
     case answer(String)
@@ -33,7 +35,7 @@ public enum Order: Equatable, Sendable {
     public var isHarmless: Bool {
         switch self {
         case .alarm, .timer, .reminder, .event, .weather, .fact, .answer, .exchange, .chance, .loudness: true
-        case .agenda, .alarms, .silence, .visit, .copy, .person, .undo: false
+        case .near, .agenda, .alarms, .silence, .visit, .copy, .person, .undo: false
         }
     }
 }

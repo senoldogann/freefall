@@ -59,6 +59,7 @@ final class Hands {
         case let .event(title, start, end, days): try note(title, start, end, days)
         case let .agenda(day): try agenda(day)
         case let .weather(day, place): try await weather(day, place)
+        case let .near(word): try await places.near(word)
         case let .fact(fact): tell(fact)
         case let .answer(answer): answer
         case let .exchange(exchange): try await rates.answer(exchange)
