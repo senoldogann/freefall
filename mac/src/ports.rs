@@ -7,11 +7,12 @@ use std::time::Duration;
 use crate::ax::session::Session;
 use crate::ax::{Act, AxError, Element, ObjectRef, Translator};
 use crate::brain::{Brain, BrainError};
+use crate::core::action::Direction;
 use crate::core::command::{Command, Place};
 use crate::core::layout::Installed;
 use crate::core::screen::Screen;
 use crate::phone::{Phone, PhoneError, Spot, Typing};
-use crate::watch::{Looked, Wait};
+use crate::watch::{Looked, Pages, Wait};
 
 /// Each of these does what the method of the same name does on `Phone`.
 pub trait Device: Sized {
@@ -37,6 +38,10 @@ pub trait Device: Sized {
     /// Does something and returns whether it was done, and with a phone that waits by itself also the page as soon as it has changed.
     fn act(&self, object: ObjectRef, act: Act, _owner: &str, _last: &Screen, _quiet: Duration) -> impl Future<Output = Result<(bool, Option<Looked>), AxError>> {
         async move { Ok((crate::ax::act(self.eyes(), object, act).await?, None)) }
+    }
+    /// Reads on from the page `now`, page by page.
+    fn read_on(&mut self, owner: &str, now: Screen, direction: Direction, pages: usize, most: usize) -> impl Future<Output = Result<Pages, PhoneError>> {
+        crate::watch::read_on(self, owner, now, direction, pages, most)
     }
     /// Returns when this process is in front.
     fn arrive(&self, process: i64) -> impl Future<Output = ()> {

@@ -196,11 +196,13 @@ async fn a_step_costs_few_round_trips() {
     for (lines, most) in [
         (vec!["open \"mobiletimer\"", "tap \"Alarmlar\"", "done \"Alarmların açık.\""], 4),
         (vec!["open \"mobiletimer\"", "tap \"Alarmlar\"", "scroll down", "done \"Aşağıda.\""], 6),
+        // a list of sixteen alarms, five pages of it at most
+        (vec!["open \"mobiletimer\"", "tap \"Alarmlar\"", "read down 5"], 9),
         (vec!["open \"Preferences\"", "tap \"Genel\"", "tap \"Hakkında\"", "done \"Hakkında açık.\""], 7),
     ] {
         let (outcome, took, asked) = over_a_long_line(&phone::World::new(), "Oraya git", &lines).await;
         println!("{lines:?}: {asked} questions, {} ms", took.as_millis());
-        assert!(matches!(outcome, Outcome::Done(_)), "{lines:?}: {outcome:?}");
+        assert!(matches!(outcome, Outcome::Done(_)) || lines.last().is_some_and(|line| line.starts_with("read")), "{lines:?}: {outcome:?}");
         assert!(asked <= most, "{lines:?}: {asked} questions instead of {most}");
     }
 }

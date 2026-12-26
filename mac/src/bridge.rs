@@ -12,13 +12,14 @@ use serde::{Deserialize, Serialize};
 use tokio::sync::{mpsc, oneshot};
 
 use crate::ax::{self, Act, AxError, Element, ObjectRef, Param, Request, Response, Skeleton, Translator};
+use crate::core::action::Direction;
 use crate::core::command::{Command, Place};
 use crate::core::conceal;
 use crate::core::layout::Installed;
 use crate::core::screen::Screen;
 use crate::phone::{PhoneError, Spot};
 use crate::ports::Device;
-use crate::watch::{Looked, Until, Wait};
+use crate::watch::{Looked, Pages, Until, Wait};
 
 /// Serializable form of `ax::Request` (`params` uses `String` keys instead of `&'static str`).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -72,6 +73,8 @@ pub enum BridgeOp {
     ReadPanel { panel: Place, asks_for_code: bool },
     AxAsk { request: WireRequest },
     ReopenEyes,
+    /// Reads on from the page in front, at most so many pages and letters.
+    ReadOn { direction: Direction, pages: usize, most: usize, asks_for_code: bool },
     /// Answered when it is in front.
     Open { bundle_id: String, link: Option<String> },
     /// The app the owner was in before he spoke, or the home screen if nobody knows it.
@@ -100,6 +103,7 @@ pub enum BridgeReply {
     /// Without a screen if nothing was done or nothing could be read after it.
     Acted { was_done: bool, screen: Option<Screen>, secrets: Vec<ObjectRef>, is_still: bool },
     Panel { screen: Option<Screen>, secrets: Vec<ObjectRef> },
+    Read { found: Vec<String>, screen: Screen, secrets: Vec<ObjectRef>, is_all: bool },
     Ax { response: Response },
     Picture { image_b64: String },
     HomeScreen { layout_xml: String, installed: Vec<Installed> },
@@ -277,6 +281,17 @@ impl Device for BridgeDevice {
             Ok(BridgeReply::AxClosed) | Err(_) => Err(AxError::Closed),
             Ok(BridgeReply::Error { text }) => Err(AxError::Bridge(text)),
             Ok(_) => Err(AxError::Closed),
+        }
+    }
+
+    async fn read_on(&mut self, owner: &str, _now: Screen, direction: Direction, pages: usize, most: usize) -> Result<Pages, PhoneError> {
+        match self.sender.call(BridgeOp::ReadOn { direction, pages, most, asks_for_code: conceal::asks_for_code(owner) }).await? {
+            BridgeReply::Read { found, screen, secrets, is_all } => {
+                self.record_secrets(secrets);
+                Ok(Pages { found, now: screen, is_all })
+            }
+            BridgeReply::Error { text } => Err(PhoneError::Ax(AxError::Bridge(text))),
+            _ => Err(PhoneError::OutOfReach),
         }
     }
 
