@@ -1,8 +1,6 @@
 //! The owner does what only he can do, with pauses, and nobody takes the page from him before he is done.
 //! `cargo test --features live-eval --test handover -- --ignored --nocapture` asks the real Claude about the same pages.
 
-use std::collections::VecDeque;
-
 use freefall::agent::Outcome;
 use freefall::ax::archive::ObjectRef;
 use freefall::ax::{Element, Rect, traits};
@@ -10,6 +8,7 @@ use freefall::core::inquiry::Inquiry;
 use freefall::core::job::{Gate, Job, Need};
 use freefall::core::order::Order;
 use freefall::core::screen::{Screen, encode};
+use freefall::handover::Verdict;
 use freefall::jobs::{self, Broken, Crew, Runner};
 use freefall::store::{Keep, StoreError};
 use jiff::ToSpan;
@@ -136,13 +135,20 @@ impl Keep for Shelf {
     }
 }
 
-/// An owner who does one step after the other, and somebody who tells rightly how far he is.
+/// An owner who does one step after the other, and somebody who tells rightly how far he is, after a while.
 struct Owner {
     errand: &'static Errand,
     shelf: Shelf,
     now: DateTime,
-    pages: VecDeque<Screen>,
+    page: Screen,
     asked: usize,
+    /// What will be told, and when.
+    coming: Option<(Verdict, DateTime)>,
+    /// Seconds it takes, and whether nobody can tell for now.
+    slowness: i64,
+    is_silent: bool,
+    led: usize,
+    cards: Vec<String>,
 }
 
 impl Crew for Owner {
@@ -175,26 +181,35 @@ impl Crew for Owner {
     }
 
     async fn lead_to(&mut self, _gate: &Gate) -> Result<(), Broken> {
+        self.led += 1;
         Ok(())
     }
 
     async fn look(&mut self) -> Option<Screen> {
-        self.pages.front().cloned()
+        Some(self.page.clone())
     }
 
-    async fn is_finished(&mut self, _job: &Job, _gate: &Gate, page: &Screen) -> bool {
+    fn ask_whether_done(&mut self, _job: &Job, _gate: &Gate, page: &Screen) {
         self.asked += 1;
-        self.errand.then.iter().any(|(is_done, labels)| *is_done && screen(self.errand.app, labels) == *page)
+        let is_done = self.errand.then.iter().any(|(is_done, labels)| *is_done && screen(self.errand.app, labels) == *page);
+        let verdict = if self.is_silent { Verdict::Unknown } else if is_done { Verdict::Done } else { Verdict::Busy };
+        self.coming = Some((verdict, self.now.saturating_add(self.slowness.seconds())));
     }
 
-    fn show(&mut self, _job: &Job, _card: Option<&Inquiry>) {}
+    fn verdict(&mut self) -> Option<Verdict> {
+        self.coming.take_if(|(_, at)| *at <= self.now).map(|(verdict, _)| verdict)
+    }
+
+    fn show(&mut self, _job: &Job, card: Option<&Inquiry>) {
+        self.cards.extend(card.map(|card| card.content.clone()));
+    }
 
     fn conclude(&mut self, _job: &Job, _text: &str, _has_worked: bool) {}
 }
 
 async fn called(errand: &'static Errand) -> (Runner, Owner) {
     let now = date(2026, 12, 26).at(18, 42, 0, 0);
-    let mut owner = Owner { errand, shelf: Shelf::default(), now, pages: VecDeque::from([screen(errand.app, errand.page)]), asked: 0 };
+    let mut owner = Owner { errand, shelf: Shelf::default(), now, page: screen(errand.app, errand.page), asked: 0, coming: None, slowness: 2, is_silent: false, led: 0, cards: Vec::new() };
     jobs::save(&mut owner.shelf, Job::of_one("a1", errand.said, false, gate(errand, now), &[], now)).expect("kept");
     let mut runner = Runner::default();
     runner.go_on(&mut owner).await.expect("kept");
@@ -216,7 +231,7 @@ async fn a_pause_between_two_steps_is_not_the_end() {
         assert!(runner.open_call(&owner.shelf).is_some() && owner.asked == 0, "{}", errand.what);
         for (is_done, labels) in errand.then {
             let before = owner.asked;
-            owner.pages = VecDeque::from([screen(errand.app, labels)]);
+            owner.page = screen(errand.app, labels);
             wait(&mut runner, &mut owner, 20).await;
             assert_eq!(runner.open_call(&owner.shelf).is_none(), *is_done, "{}: {labels:?}", errand.what);
             // however long he takes, nobody is asked about a page twice, or about one that is still loading
@@ -235,38 +250,188 @@ async fn a_pause_between_two_steps_is_not_the_end() {
 async fn a_count_that_runs_is_no_new_page_and_his_word_counts_at_once() {
     let (mut runner, mut owner) = called(&ERRANDS[1]).await;
     for left in (10..50).rev() {
-        owner.pages = VecDeque::from([screen("Trendyol", &["Doğrulama Kodu", "Telefonuna gönderdiğimiz 6 haneli kodu gir", "Güvenlik için", "Yardım", "Kodu almadım", "Farklı numara", "Gizlilik", "Koşullar", "Geri", "Onayla", &format!("Kodu yeniden gönder 00:{left}")])]);
+        owner.page = screen("Trendyol", &["Doğrulama Kodu", "Telefonuna gönderdiğimiz 6 haneli kodu gir", "Güvenlik için", "Yardım", "Kodu almadım", "Farklı numara", "Gizlilik", "Koşullar", "Geri", "Onayla", &format!("Kodu yeniden gönder 00:{left}")]);
         wait(&mut runner, &mut owner, 1).await;
     }
-    assert_eq!((owner.asked, runner.open_call(&owner.shelf).is_some()), (1, true));
+    // in 40 s it is looked at again now and then, because a count may also be how far he is
+    assert!((2..=4).contains(&owner.asked) && runner.open_call(&owner.shelf).is_some(), "{}", owner.asked);
     let now = owner.now;
-    assert_eq!(runner.hear(&mut owner.shelf, "Hazır", now).expect("kept"), Some("Tamam."));
+    // he may only have heard it
+    assert_eq!(runner.hear(&mut owner.shelf, "Tamam", now).expect("kept"), None);
+    assert_eq!(runner.hear(&mut owner.shelf, "Bitti", now).expect("kept"), Some("Tamam."));
     assert!(runner.open_call(&owner.shelf).is_none());
 }
 
-#[cfg(feature = "live-eval")]
+/// While somebody looks at the page he may go on, or back.
 #[tokio::test]
-#[ignore = "asks the real Claude"]
-async fn claude_tells_whether_he_is_done() {
+async fn a_verdict_about_a_page_that_is_gone_counts_for_nothing() {
+    let (mut runner, mut owner) = called(&ERRANDS[1]).await;
+    let (done, again) = (screen("Trendyol", ERRANDS[1].then[3].1), screen("Trendyol", ERRANDS[1].then[2].1));
+    owner.slowness = 8;
+    owner.page = done.clone();
+    wait(&mut runner, &mut owner, 7).await;
+    assert_eq!(owner.asked, 1);
+    owner.page = again;
+    wait(&mut runner, &mut owner, 30).await;
+    assert!(runner.open_call(&owner.shelf).is_some());
+    owner.page = done;
+    wait(&mut runner, &mut owner, 30).await;
+    assert!(runner.open_call(&owner.shelf).is_none());
+}
+
+/// He says so, or gives up, while somebody is still looking: what is told afterwards changes nothing.
+#[tokio::test]
+async fn his_word_comes_before_a_verdict_that_is_on_its_way() {
+    let (mut runner, mut owner) = called(&ERRANDS[1]).await;
+    (owner.slowness, owner.page) = (8, screen("Trendyol", ERRANDS[1].then[3].1));
+    wait(&mut runner, &mut owner, 7).await;
+    let now = owner.now;
+    assert_eq!((owner.asked, runner.hear(&mut owner.shelf, "Vazgeç", now).expect("kept")), (1, Some("Tamam.")));
+    let after = owner.shelf.0.clone();
+    wait(&mut runner, &mut owner, 30).await;
+    assert_eq!(owner.shelf.0, after);
+}
+
+#[tokio::test]
+async fn a_model_that_does_not_answer_is_asked_again() {
+    let (mut runner, mut owner) = called(&ERRANDS[1]).await;
+    (owner.is_silent, owner.page) = (true, screen("Trendyol", ERRANDS[1].then[3].1));
+    wait(&mut runner, &mut owner, 120).await;
+    assert!((3..=6).contains(&owner.asked) && runner.open_call(&owner.shelf).is_some(), "{}", owner.asked);
+    owner.is_silent = false;
+    wait(&mut runner, &mut owner, 70).await;
+    assert!(runner.open_call(&owner.shelf).is_none());
+}
+
+/// Nobody looks for hours. Then he is told that it is up to him, once.
+#[tokio::test]
+async fn he_hears_when_nobody_looks_any_more() {
+    let (mut runner, mut owner) = called(&ERRANDS[0]).await;
+    wait(&mut runner, &mut owner, 9 * 60).await;
+    assert!(runner.is_watching(owner.now) && owner.cards.len() == 1 && owner.cards[0].ends_with("Bitince devam ederim."), "{:?}", owner.cards);
+    wait(&mut runner, &mut owner, 5 * 60).await;
+    assert!(!runner.is_watching(owner.now) && owner.cards.len() == 2 && owner.cards[1].ends_with("Bitince “devam” de."), "{:?}", owner.cards);
+    let now = owner.now;
+    assert_eq!(runner.hear(&mut owner.shelf, "devam", now).expect("kept"), Some("Tamam."));
+}
+
+/// This Mac starts anew while he fetches the code in another app. The call is there again, and he stays where he is.
+#[tokio::test]
+async fn nobody_brings_him_back_to_the_page_a_second_time() {
+    let (runner, mut owner) = called(&ERRANDS[2]).await;
+    assert_eq!((owner.led, runner.is_undisturbed(&owner.shelf, owner.now)), (1, true));
+    drop(runner);
+    owner.page = Screen { bundle_id: "com.apple.MobileSMS".into(), ..screen("Mesajlar", &["Mesajlar", "Google", "Kodunuz"]) };
+    let mut runner = Runner::default();
+    runner.go_on(&mut owner).await.expect("kept");
+    wait(&mut runner, &mut owner, 30).await;
+    assert_eq!((owner.led, owner.cards.len(), owner.asked), (1, 2, 0));
+    assert!(runner.open_call(&owner.shelf).is_some());
+    let later = owner.now.saturating_add(3.minutes());
+    assert!(!runner.is_undisturbed(&owner.shelf, later));
+}
+
+/// What others wrote who knew neither the code nor its prompts. Nobody who changes a prompt looks into `handover/cases.json` first.
+#[cfg(feature = "live-eval")]
+mod live {
+    use std::collections::BTreeMap;
+
     use freefall::brain::{Brain, Thinker};
-    use freefall::handover::{WATCHER, is_done};
-    let now = date(2026, 12, 26).at(18, 42, 0, 0);
-    let (mut early, mut late, mut all) = (Vec::new(), Vec::new(), 0);
-    for errand in &ERRANDS {
-        for (expected, labels) in errand.then {
-            let mut mind = Brain::start(&Thinker::plan("claude-sonnet-5-6"), WATCHER);
-            let start = std::time::Instant::now();
-            let told = is_done(&mut mind, errand.said, &gate(errand, now), &screen(errand.app, labels)).await.expect("Claude answers");
-            println!("{:>5} ms  {}  {}: {labels:?}", start.elapsed().as_millis(), if told == *expected { "right" } else { "WRONG" }, if told { "done" } else { "busy" });
-            all += 1;
-            match (told, *expected) {
-                (true, false) => early.push(labels),
-                (false, true) => late.push(labels),
-                _ => {}
-            }
+    use freefall::handover::{LISTENER, Reply, WATCHER, listen, look};
+    use futures_util::StreamExt;
+    use serde::Deserialize;
+
+    use super::*;
+
+    #[derive(Deserialize)]
+    struct Data {
+        pages: Vec<Page>,
+        replies: Vec<Said>,
+    }
+
+    #[derive(Deserialize)]
+    struct Page {
+        said: String,
+        need: String,
+        what: String,
+        app: String,
+        before: Vec<String>,
+        now: Vec<String>,
+        is_done: bool,
+    }
+
+    #[derive(Deserialize)]
+    struct Said {
+        what: String,
+        said: String,
+        means: String,
+    }
+
+    const AT_ONCE: usize = 6;
+
+    fn thinker() -> Thinker {
+        Thinker::plan("claude-sonnet-5-6")
+    }
+
+    fn at(app: &str, texts: &[String]) -> Screen {
+        screen(app, &texts.iter().map(String::as_str).collect::<Vec<_>>())
+    }
+
+    fn data() -> Data {
+        serde_json::from_str(include_str!("handover/cases.json")).expect("the cases can be read")
+    }
+
+    #[tokio::test]
+    #[ignore = "asks the real Claude"]
+    async fn claude_tells_whether_he_is_done() {
+        let now = date(2026, 12, 26).at(18, 42, 0, 0);
+        let own = ERRANDS.iter().flat_map(|errand| errand.then.iter().map(move |(is_done, labels)| (errand.said.to_owned(), gate(errand, now), screen(errand.app, labels), *is_done)));
+        let others = data().pages.into_iter().map(|page| (page.said, Gate::by_hand(Need::read(&page.need), &page.what, &page.app, "test.app", &at(&page.app, &page.before), now), at(&page.app, &page.now), page.is_done));
+        for (name, cases) in [("own", own.collect::<Vec<_>>()), ("of others", others.collect())] {
+            let told: Vec<(Verdict, bool, String)> = futures_util::stream::iter(cases)
+                .map(|(said, gate, page, is_done)| async move {
+                    let verdict = look(&mut Brain::start(&thinker(), WATCHER), &said, &gate, &page).await.expect("Claude answers");
+                    (verdict, is_done, format!("{} | {:?}", gate.card.content, page.items.iter().map(|item| item.label.as_str()).collect::<Vec<_>>()))
+                })
+                .buffer_unordered(AT_ONCE)
+                .collect()
+                .await;
+            let wrong = |verdict: Verdict, is_done: bool| told.iter().filter(|one| one.0 == verdict && one.1 == is_done).map(|one| one.2.as_str()).collect::<Vec<_>>();
+            let (early, late) = (wrong(Verdict::Done, false), wrong(Verdict::Busy, true));
+            println!("{name}: {} pages, {} too early, {} not noticed, {} no answer", told.len(), early.len(), late.len(), told.iter().filter(|one| one.0 == Verdict::Unknown).count());
+            early.iter().for_each(|page| println!("  TOO EARLY  {page}"));
+            late.iter().for_each(|page| println!("  not noticed  {page}"));
+            // he can say that he is done, but nobody gives him back a page that was taken from him
+            assert!(early.is_empty() && late.len() * 10 <= told.len(), "{name}");
         }
     }
-    println!("{all} pages, too early {early:?}, not noticed {late:?}");
-    // he can say that he is done, but nobody gives him back a page that was taken from him
-    assert!(early.is_empty() && late.len() <= 1);
+
+    #[tokio::test]
+    #[ignore = "asks the real Claude"]
+    async fn claude_tells_what_he_means() {
+        let now = date(2026, 12, 26).at(18, 42, 0, 0);
+        let told: Vec<(String, String, String)> = futures_util::stream::iter(data().replies)
+            .map(|case| async move {
+                let gate = Gate::by_hand(Need::Hand, &case.what, "Safari", "test.app", &Screen::default(), now);
+                let quick = gate.need.answer(&case.said).map(|is_yes| if is_yes { Reply::Done } else { Reply::Stop });
+                let reply = match quick {
+                    Some(reply) => Some(reply),
+                    None => listen(&mut Brain::start(&thinker(), LISTENER), &gate, &case.said).await.expect("Claude answers"),
+                };
+                (case.means, format!("{reply:?}").to_lowercase().replace("some(", "").replace(')', ""), format!("{} <- {}", case.said, case.what))
+            })
+            .buffer_unordered(AT_ONCE)
+            .collect()
+            .await;
+        let mut counts: BTreeMap<(&str, &str), usize> = BTreeMap::new();
+        for (means, reply, case) in &told {
+            *counts.entry((means, reply)).or_default() += 1;
+            if means != reply {
+                println!("  {means} taken for {reply}: {case}");
+            }
+        }
+        println!("{} replies, meant and taken: {counts:?}", told.len());
+        assert!(told.iter().filter(|(means, reply, _)| means != reply).count() * 10 <= told.len());
+        assert!(!told.iter().any(|(means, reply, _)| means == "later" && reply == "done"));
+    }
 }

@@ -2,7 +2,7 @@
 //! or more than one step that cannot be undone. It is done part by part, and a part counts as done only once its proof was
 //! read on the phone. Whatever happens to a job makes a new one, which is kept on the disk before anybody goes on.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 use jiff::ToSpan;
 use jiff::civil::{Date, DateTime};
@@ -13,7 +13,7 @@ use super::guard::Risk;
 use super::inquiry::Inquiry;
 use super::ledger::{self, Entry};
 use super::schedule::TURKISH_MONTHS;
-use super::screen::{HOME_SCREEN, Screen, without_numbers};
+use super::screen::{self, HOME_SCREEN, Screen};
 use super::words::fold;
 
 /// A job in more parts than this is cut too fine.
@@ -141,7 +141,14 @@ pub struct Gate {
     pub apps: Vec<String>,
     pub page: Vec<String>,
     pub since: DateTime,
+    /// He was brought to the page and is not taken there again, not even after a new start of this Mac.
+    #[serde(default)]
+    pub was_led: bool,
 }
+
+/// What stands under what he has to do, as long as it is noticed that he is done, and when only he can say so.
+const NOTICED: &str = "Bitince devam ederim.";
+const ON_HIS_WORD: &str = "Bitince “devam” de.";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Next {
@@ -379,43 +386,49 @@ impl Need {
         if is_one_of(&["vazgec", "vazgectim", "iptal", "iptal et", "hayir", "bos ver", "birak", "dur", "durdur", "yeter", "istemiyorum"]) {
             return Some(false);
         }
-        let is_done = is_one_of(&["devam", "devam et", "tamam", "tamam devam et", "oldu", "bitti", "yaptim", "hallettim", "girdim", "giris yaptim", "hazir", "tamamdir", "bitirdim", "tamamladim", "hepsini yaptim", "devam edebilirsin"]);
-        // "oldu" is no answer to "bir daha yapayım mı"
-        if is_one_of(&["evet"]) || (is_done && self.is_by_hand()) { Some(true) } else { None }
+        // only what can mean nothing else. "Tamam" may say that he has heard it: whoever can weigh that is asked (`handover::understand`)
+        let is_done = is_one_of(&["devam", "devam et", "bitti", "yaptim", "hallettim"]);
+        // "evet" is no news from somebody who is to do something, and "devam" no answer to "bir daha yapayım mı"
+        if self.is_by_hand() { is_done.then_some(true) } else { is_one_of(&["evet"]).then_some(true) }
     }
 }
 
-/// What a page says, to tell it from another one.
-fn labels(screen: &Screen) -> Vec<String> {
-    screen.items.iter().map(|item| item.label.clone()).filter(|label| !label.is_empty()).take(40).collect()
+/// What a page says, to tell it from another one, with what stands in its fields and which of its buttons can be pressed.
+fn lines(screen: &Screen) -> Vec<String> {
+    screen::lines(screen).into_iter().take(40).collect()
 }
 
 impl Gate {
     /// `what` is what the owner has to do, in his language. When he is done, the work goes on in the app of this name.
     pub fn by_hand(need: Need, what: &str, name: &str, bundle_id: &str, screen: &Screen, now: DateTime) -> Self {
         let what = what.trim().trim_end_matches('.');
-        let content = if what.is_empty() { "Bitince devam ederim.".to_owned() } else { format!("{what}. Bitince devam ederim.") };
+        let content = if what.is_empty() { NOTICED.to_owned() } else { format!("{what}. {NOTICED}") };
         let card = Inquiry { question: need.question().into(), place: name.to_owned(), content, yes: "Devam".into() };
         // a sign-in can be a page in the browser. A sheet of iOS itself comes back with its app
         let front = if screen.bundle_id == HOME_SCREEN { bundle_id } else { &screen.bundle_id };
-        Self { need, card, apps: vec![front.to_owned(), bundle_id.to_owned()], page: labels(screen), since: now }
+        Self { need, card, apps: vec![front.to_owned(), bundle_id.to_owned()], page: lines(screen), since: now, was_led: false }
     }
 
     /// A question the owner did not answer in time. It is asked again when there is nothing else to do.
     pub fn answer(card: Inquiry, now: DateTime) -> Self {
-        Self { need: Need::Answer, card, apps: Vec::new(), page: Vec::new(), since: now }
+        Self { need: Need::Answer, card, apps: Vec::new(), page: Vec::new(), since: now, was_led: false }
     }
 
     fn doubt(title: &str, entry: &Entry, now: DateTime) -> Self {
         let content = format!("Bunu yapmış olabilirim ama sonucunu göremedim: {}", sentence(title));
-        Self { need: Need::Doubt, card: Inquiry { question: "Bir daha yapayım mı?".into(), place: entry.step.place(), content, yes: "Bir daha yap".into() }, apps: Vec::new(), page: Vec::new(), since: now }
+        Self { need: Need::Doubt, card: Inquiry { question: "Bir daha yapayım mı?".into(), place: entry.step.place(), content, yes: "Bir daha yap".into() }, apps: Vec::new(), page: Vec::new(), since: now, was_led: false }
     }
 
     /// Whether the owner may be done: the app shows something else than when he was called, and asks for nothing secret.
     pub fn may_be_over(&self, screen: &Screen) -> bool {
         let is_there = self.need.is_by_hand() && self.apps.contains(&screen.bundle_id) && !screen.has_secret && !screen.is_loading && !screen.items.is_empty();
-        let says = |labels: &[String]| labels.iter().map(|label| without_numbers(label)).collect::<BTreeSet<_>>();
-        is_there && says(&labels(screen)) != says(&self.page)
+        is_there && lines(screen) != self.page
+    }
+
+    /// Nobody looks any more whether he is done, and he has to know that.
+    fn on_his_word(self) -> Self {
+        let content = self.card.content.replace(NOTICED, ON_HIS_WORD);
+        Self { card: Inquiry { content, ..self.card }, ..self }
     }
 
     /// A code runs out and a payment sheet closes when somebody looks elsewhere, so for a while nothing else is done.
@@ -666,7 +679,34 @@ impl Job {
     /// Whoever has to sign in or to be asked first has not done yet what he is there for. With a payment that is not certain.
     pub fn parked(&self, number: usize, gate: Gate) -> Self {
         let job = if matches!(gate.need, Need::Login | Need::Code | Need::Captcha | Need::Answer) { self.without_traces(number) } else { self.clone() };
-        job.change(number, |part| Part { state: State::Parked { gate: gate.clone() }, calls: part.calls + 1, ..part })
+        let parked = job.change(number, |part| Part { state: State::Parked { gate: gate.clone() }, calls: part.calls + 1, ..part });
+        if parked.is_noticed(number) { parked } else { parked.on_his_word(number) }
+    }
+
+    /// Whether somebody looks at the page to see that the owner is done.
+    fn is_noticed(&self, number: usize) -> bool {
+        self.part(number).is_some_and(|part| part.calls <= MOST_CALLS)
+    }
+
+    /// From now on only he says that he is done.
+    pub fn on_his_word(&self, number: usize) -> Self {
+        self.change_gate(number, Gate::on_his_word)
+    }
+
+    /// He was brought to the page.
+    pub fn led(&self, number: usize) -> Self {
+        self.change_gate(number, |gate| Gate { was_led: true, ..gate })
+    }
+
+    /// The phone was used for something else, so whatever page he was brought to is not in front any more.
+    pub fn left(&self) -> Self {
+        self.parts.iter().fold(self.clone(), |job, part| job.change_gate(part.number, |gate| Gate { was_led: false, ..gate }))
+    }
+
+    fn change_gate(&self, number: usize, change: impl Fn(Gate) -> Gate) -> Self {
+        let Some(gate) = self.gate(number).cloned() else { return self.clone() };
+        let state = State::Parked { gate: change(gate) };
+        self.change(number, |part| Part { state: state.clone(), ..part })
     }
 
     /// It was looked for what a part did, and it could not be seen.
@@ -703,7 +743,7 @@ impl Job {
 
     /// Whether the owner may have gone on by himself, as far as the screen tells.
     pub fn may_be_past(&self, number: usize, screen: &Screen) -> bool {
-        self.gate(number).is_some_and(|gate| gate.may_be_over(screen)) && self.part(number).is_some_and(|part| part.calls <= MOST_CALLS)
+        self.gate(number).is_some_and(|gate| gate.may_be_over(screen)) && self.is_noticed(number)
     }
 
     /// Leaves out what cannot be done any more, and makes a part for each thing of a list as soon as the list is known.

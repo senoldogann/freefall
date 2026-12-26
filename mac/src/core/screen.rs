@@ -534,11 +534,11 @@ pub fn reads_much_the_same(a: &Screen, b: &Screen) -> bool {
 
 /// The same but for its numbers: a time that runs or a count that goes down says nothing new.
 pub fn reads_the_same_but_for_numbers(a: &Screen, b: &Screen) -> bool {
-    let says = |screen: &Screen| screen.items.iter().map(|item| (item.role, without_numbers(&item.label), without_numbers(&item.value), item.is_enabled)).collect::<Vec<_>>();
+    let says = |screen: &Screen| screen.items.iter().map(|item| (item.role, without_numbers(&item.label), without_numbers(&item.value), item.is_enabled, item.is_selected)).collect::<Vec<_>>();
     a.app == b.app && says(a) == says(b)
 }
 
-pub fn without_numbers(text: &str) -> String {
+fn without_numbers(text: &str) -> String {
     text.chars().filter(|c| !c.is_numeric()).collect()
 }
 
