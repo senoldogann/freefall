@@ -7,8 +7,8 @@ what has been proved. It is loaded into every session through `CLAUDE.md`.
 
 One after the other, from the top (`AGENTS.md`, the rule for every message). What is finished leaves this list.
 
-1. What was begun is finished: the last branch still being checked (`perf/right`) is taken or thrown away, all of it is
-   installed once and measured against the owner's own requests of a day, off the charger: what the tunnel costs the battery was never measured,
+1. What was begun is finished: the last branches are together in #57 and on the Mac since 2026-12-26 19:44. Now it is seen on the phone
+   and measured against the owner's own requests of a day, off the charger: what the tunnel costs the battery was never measured,
    and on 2026-12-26 it woke 39 times in 4.5 minutes.
 2. Nothing ends by surprise: the owner renews the Claude sign-in on the Mac before 2027-01-01, and before 12 January the phone goes to iOS
    27.3.1 (F8). Before that the image that an update removes is taken off once, to see that the service brings it back.
@@ -16,6 +16,9 @@ One after the other, from the top (`AGENTS.md`, the rule for every message). Wha
    tests. First of all (J3): the agent goes on too early while he does his part. `Runner::watch` takes a page that has changed and
    holds still for done, so when iOS wanted a phrase three times it took the page back after the first (2026-12-26 18:42). It has to
    know what shows that he is done, and wait for that or for his word. Proof: three phrases, a sign-in and a code, each with pauses.
+   Then names that sound alike: "Yulia'yı ara" has to find Julia in the contacts. `People.number` (ios/App/Visits.swift) takes only the same
+   spelling today. On the phone alone, because the list of contacts never leaves it: nobody spelled like that, but one person who sounds like it, is
+   meant; of several he is asked. Proof: ten names of his contacts as he says them, and none taken for somebody else.
    Then weather and the nearest place without a screen, and pages read with half the questions (research_notes/2026-12-26-apple.md).
 4. Without the Mac the phone does by itself what needs no thought: abilities and opening apps, nothing that has to be copied to it. Who thinks
    then is chosen on the page "Beyin": the Claude app through its intent "Ask Claude" in Shortcuts, which counts toward the owner's
@@ -23,7 +26,10 @@ One after the other, from the top (`AGENTS.md`, the rule for every message). Wha
    of the phone the app leads him through the way in.
 5. The Dynamic Island that stays open, in the design the owner chooses. Then the vault, if he says yes.
 6. "Hey ajan, ..." without a touch. iOS's own Vocal Shortcuts hear nothing with a dark screen off the charger (research_notes/2026-12-26-apple.md).
-   So first ten minutes with it and with "Hey Siri, Freefall dinle"; a microphone of our own that is always open only if both fail.
+   The owner calls it that way since 2026-12-26 (by which of the two is to be asked): it starts Freefall, but he has to wait before he can say what he wants. Wanted: "Hey ajan, saat kaç" in
+   one breath, nothing of it lost. First measured: how long from the phrase to the open microphone (after the Action button it is 0.22 s), and
+   whether "Hey Siri, Freefall dinle" is shorter. iOS keeps what is said meanwhile to itself, so one breath probably needs a microphone of our own
+   that is always open: tried only with its cost for the battery measured. Dictation writes "heyecan" for "hey ajan".
 
 ## How to work with this file
 
