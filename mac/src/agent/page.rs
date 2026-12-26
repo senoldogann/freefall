@@ -7,6 +7,7 @@ use tokio::time::Instant;
 use super::{ARRIVAL, Agent, AgentError, Moving, Next, Outcome, PATIENCE, QUIET, Stop, read_panel, refuse};
 use crate::ax::AxError;
 use crate::core::action::Direction;
+use crate::core::atlas::Step;
 use crate::core::guard;
 use crate::core::screen::{self, Found, Item, Role, Screen, has_reached};
 use crate::core::words::fold;
@@ -134,6 +135,7 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
     pub(super) fn await_results(&mut self, words: &str) {
         let from = self.moving.take().map_or_else(|| self.now.clone(), |moving| moving.from);
         self.moving = Some(Moving { from, since: Instant::now(), awaited: Some(words.to_owned()) });
+        self.steps.push(Step::Found);
         self.is_unseen = true;
     }
 

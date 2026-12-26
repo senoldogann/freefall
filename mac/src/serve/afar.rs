@@ -315,7 +315,7 @@ impl Service {
                 self.forget(&guess);
             }
             match self.heed(message, guess, app.as_ref())? {
-                Some(FromApp::BridgeResult { id, reply }) => within_phone.pump.answer(id, reply),
+                Some(FromApp::BridgeResult { id, reply }) => within_phone.pump.answer(id, *reply),
                 Some(FromApp::Local { ready, is_outside, apps }) => {
                     info!(ready, is_outside, apps = apps.len(), "the phone reads itself");
                     within_phone.is_outside = is_outside;

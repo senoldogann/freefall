@@ -5,6 +5,7 @@ use freefall::agent::{Agent, Event, Outcome, Start, Task};
 use freefall::brain::{Brain, Thinker};
 use freefall::core::catalog::Catalog;
 use freefall::consent::{self, Consent, Judge};
+use freefall::core::atlas::{Atlas, Told};
 use freefall::core::guard::{Limits, Mode};
 use freefall::core::prompt;
 use freefall::jobs::Book;
@@ -129,7 +130,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             Event::Step { line, ms, problem } => println!("    {line}  {ms:.0} ms{}", problem.map(|why| format!("  -> {why}")).unwrap_or_default()),
         };
         let (_stop, stopped) = tokio::sync::watch::channel(false);
-        let task = Task { request: task, words: task, plans: &mut plans, layouts: &mut layouts, facts: Vec::new(), is_following: false, known: Vec::new(), limits: limits.clone(), consent: Consent { mode: Mode::Smart, judge: Some(&mut judge), owner: None }, book: Book::new(&mut jobs, task, task, None), hands: None, web: None, stopped };
+        let mut told = Told::new();
+        let task = Task { atlas: &Atlas::default(), told: &mut told, his: Vec::new(), request: task, words: task, plans: &mut plans, layouts: &mut layouts, facts: Vec::new(), is_following: false, known: Vec::new(), limits: limits.clone(), consent: Consent { mode: Mode::Smart, judge: Some(&mut judge), owner: None }, book: Book::new(&mut jobs, task, task, None), hands: None, web: None, stopped };
         let outcome = Agent::run(&mut phone, &mut brain, &catalog, task, Start::Blank, &notify).await;
         // the next task gets a fresh conversation
         brain = Brain::start(&thinker, &prompt::SYSTEM);

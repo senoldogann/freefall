@@ -498,7 +498,7 @@ mod tests {
         let result = Data::Map(vec![(Data::Int(-5), Data::List(vec![Data::Real(0.5), Data::Bytes(vec![1]), object]))]);
         let reply = BridgeReply::Ax { response: Response { kind: 1, notification: 0, error: 0, object: None, result } };
         let line = serde_json::to_string(&serde_json::json!({ "type": "bridge_result", "id": 7, "reply": reply })).expect("written");
-        assert_eq!(serde_json::from_str::<FromApp>(&line).expect("read"), FromApp::BridgeResult { id: 7, reply });
+        assert_eq!(serde_json::from_str::<FromApp>(&line).expect("read"), FromApp::BridgeResult { id: 7, reply: Box::new(reply) });
     }
 
     #[tokio::test(start_paused = true)]

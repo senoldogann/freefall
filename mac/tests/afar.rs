@@ -122,9 +122,9 @@ async fn bridge_device_runs_full_screen_actions_over_a_call() {
         frame: Rect { x: 0.0, y: 0.0, width: 400.0, height: 800.0 },
         has_secret: true,
         items: vec![
-            Item { object: field, role: Role::Field, label: "Mesaj".into(), value: String::new(), whole: None, is_selected: false, is_enabled: true, is_focused: true, frame: Rect { x: 20.0, y: 700.0, width: 300.0, height: 40.0 } },
-            Item { object: button, role: Role::Button, label: "Gönder".into(), value: String::new(), whole: None, is_selected: false, is_enabled: true, is_focused: false, frame: Rect { x: 330.0, y: 700.0, width: 50.0, height: 40.0 } },
-            Item { object: secret, role: Role::Password, label: "Şifre".into(), value: String::new(), whole: None, is_selected: false, is_enabled: true, is_focused: false, frame: Rect { x: 20.0, y: 100.0, width: 300.0, height: 40.0 } },
+            Item { object: field, role: Role::Field, label: "Mesaj".into(), value: String::new(), whole: None, is_selected: false, is_enabled: true, is_focused: true, is_web: false, frame: Rect { x: 20.0, y: 700.0, width: 300.0, height: 40.0 } },
+            Item { object: button, role: Role::Button, label: "Gönder".into(), value: String::new(), whole: None, is_selected: false, is_enabled: true, is_focused: false, is_web: false, frame: Rect { x: 330.0, y: 700.0, width: 50.0, height: 40.0 } },
+            Item { object: secret, role: Role::Password, label: "Şifre".into(), value: String::new(), whole: None, is_selected: false, is_enabled: true, is_focused: false, is_web: false, frame: Rect { x: 20.0, y: 100.0, width: 300.0, height: 40.0 } },
         ],
         ..Screen::default()
     };
@@ -244,7 +244,7 @@ async fn claude_does_what_can_be_done_and_says_what_cannot() {
             let mut claude = Brain::start(&Thinker::plan("claude-sonnet-5-6"), &prompt::SYSTEM);
             tokio::time::sleep(std::time::Duration::from_secs(3)).await;
             let start = Instant::now();
-            claude.ask(&prompt::opening(said, "Turkish", &[], &[], &Surroundings { now: "Friday 2026-12-25 10:12", plans: &[], facts: &[], view: View::Nothing }), None).await.expect("asked");
+            claude.ask(&prompt::opening(said, "Turkish", &[], &[], &Surroundings { now: "Friday 2026-12-25 10:12", plans: &[], facts: &[], maps: "", view: View::Nothing }), None).await.expect("asked");
             let (mut lines, mut first) = (Vec::new(), 0);
             while let Some(line) = claude.next_line().await.expect("an answer") {
                 if lines.is_empty() {

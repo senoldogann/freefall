@@ -4,6 +4,7 @@ use tokio::time::Instant;
 
 use super::{Agent, Moving, Next, Stop, refuse};
 use crate::abilities::{self, Deed, Told, Tools, Trouble};
+use crate::core::atlas::Step;
 use crate::core::ledger::State;
 use crate::core::screen::Screen;
 use crate::ports::{Device, Mind};
@@ -21,6 +22,7 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         let told = abilities::carry_out(&deed.work, self.phone, &mut tools).await;
         if deed.work.moves_the_screen() {
             self.panel = deed.work.panel();
+            self.steps.push(Step::Turned);
             self.turn_away();
         }
         let told = match told {

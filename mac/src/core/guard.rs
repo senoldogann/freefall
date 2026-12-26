@@ -99,18 +99,18 @@ impl Risk {
         matches!(self, Self::Setting | Self::SignIn | Self::Grant)
     }
 
-    /// Whole words or phrases on a control, without accents.
+    /// Whole words or phrases on a control, without accents but for the "ä" of Finnish, which `fold` keeps.
     fn phrases(self) -> &'static [&'static str] {
         match self {
             Self::Security => &["parolayi kapat", "parolayi degistir", "turn passcode off", "change passcode", "tum icerikleri ve ayarlari sil", "erase all content and settings", "iphone u bul", "find my iphone"],
-            Self::Pay => &["ode", "simdi al", "hemen al", "sepeti onayla", "eft", "pay", "order", "tip", "bagis yap"],
-            Self::Delete => &["sil", "hesabi kapat", "hesabimi kapat", "cope at", "cop sepeti", "iptal et", "close account", "discard", "erase", "clear all"],
-            Self::Account => &["uye ol", "kabul ediyorum", "cikis yap", "oturumu kapat", "sign up", "sign out", "log out", "i agree"],
-            Self::Send => &["ilet", "basvur"],
-            Self::Publish => &["post", "tweet", "gonderi olustur"],
-            Self::Call => &["call", "facetime"],
-            Self::React => &["takip et", "takipten cik", "takibi birak", "katil", "follow", "unfollow", "like", "join"],
-            Self::SignIn => &["giris yap", "oturum ac", "ile devam et", "ile surdur", "parolayi doldur", "kullanici adini doldur", "sign in", "log in", "login", "continue with", "fill password"],
+            Self::Pay => &["ode", "simdi al", "hemen al", "sepeti onayla", "eft", "pay", "order", "tip", "bagis yap", "rezervasyon yap", "rezervasyonu onayla", "confirm booking", "book now", "maksa", "osta", "tilaa", "varaa", "vahvista varaus"],
+            Self::Delete => &["sil", "hesabi kapat", "hesabimi kapat", "cope at", "cop sepeti", "iptal et", "close account", "discard", "erase", "clear all", "cancel booking", "cancel reservation", "cancel subscription", "cancel plan", "peru tilaus", "peruuta tilaus", "peru varaus", "peruuta varaus"],
+            Self::Account => &["uye ol", "kabul ediyorum", "cikis yap", "oturumu kapat", "sign up", "sign out", "log out", "i agree", "kirjaudu ulos", "luo tili"],
+            Self::Send => &["ilet", "basvur", "vastaa"],
+            Self::Publish => &["post", "tweet", "gonderi olustur", "hikayene ekle", "add to story", "add to your story", "jaa"],
+            Self::Call => &["call", "facetime", "soita"],
+            Self::React => &["takip et", "takipten cik", "takibi birak", "katil", "follow", "unfollow", "like", "join", "seuraa", "tykkää", "liity"],
+            Self::SignIn => &["giris yap", "oturum ac", "ile devam et", "ile surdur", "parolayi doldur", "kullanici adini doldur", "sign in", "log in", "login", "continue with", "fill password", "kirjaudu sisään"],
             Self::Grant => &["izin ver", "allow"],
             Self::Install | Self::Connection | Self::Setting | Self::Plan => &[],
         }
@@ -120,10 +120,10 @@ impl Risk {
     fn stems(self) -> &'static [&'static str] {
         match self {
             Self::Pay => &["odeme", "satin", "siparis", "havale", "transfer", "abone", "buy", "purchas", "payment", "checkout", "subscri", "donat"],
-            Self::Delete => &["kaldir", "sifirla", "bosalt", "temizle", "delet", "remov", "reset", "trash", "deactivat", "uninstall"],
+            Self::Delete => &["kaldir", "sifirla", "bosalt", "temizle", "delet", "remov", "reset", "trash", "deactivat", "uninstall", "poista", "tyhjennä"],
             Self::Account => &["kaydol", "hesap olustur", "create account", "register"],
-            Self::Send => &["gonder", "yolla", "yanitla", "send", "reply", "submit"],
-            Self::Publish => &["paylas", "yayinla", "publish", "share", "sharing"],
+            Self::Send => &["gonder", "yolla", "yanitla", "send", "reply", "submit", "lähetä"],
+            Self::Publish => &["paylas", "yayinla", "publish", "share", "sharing", "julkaise"],
             Self::Call => &["goruntulu ara", "sesli ara", "acil ara"],
             Self::React => &["begen"],
             Self::Security | Self::Install | Self::SignIn | Self::Grant | Self::Connection | Self::Setting | Self::Plan => &[],
@@ -141,10 +141,16 @@ impl Risk {
 }
 
 /// Words that only confirm what the page says. The page itself then has to be read for the risk.
-const CONFIRMATIONS: [&str; 21] = [
+const CONFIRMATIONS: [&str; 25] = [
     "tamam", "onayla", "onayliyorum", "evet", "devam", "devam et", "surdur", "ilerle", "kabul et", "uygula", "bitti", "ok", "okay", "confirm", "yes", "continue",
-    "proceed", "accept", "agree", "done", "apply",
+    "proceed", "accept", "agree", "done", "apply", "vahvista", "hyväksy", "jatka", "valmis",
 ];
+
+/// Whether this is nothing but a yes, and the page says to what.
+pub fn is_confirmation(label: &str) -> bool {
+    let name = words(label);
+    CONFIRMATIONS.iter().any(|word| name == format!(" {word} "))
+}
 
 /// Apps in which "Ara" calls somebody instead of searching.
 const PHONES: [&str; 6] = ["telefon", "phone", "kisiler", "contacts", "facetime", "whatsapp"];
@@ -228,7 +234,7 @@ pub fn risk_of_control(label: &str, screen: &Screen) -> Option<Risk> {
     if name == " ara " && PHONES.contains(&words(&screen.app).trim()) {
         return Some(Risk::Call);
     }
-    if !is_nameless && !CONFIRMATIONS.iter().any(|word| name == format!(" {word} ")) {
+    if !is_nameless && !is_confirmation(label) {
         return None;
     }
     // no page asks "OK?" before it calls or follows somebody, but many offer that among other things
@@ -344,14 +350,20 @@ fn is_named_site(host: &str, owner: &str) -> bool {
 
 /// What is typed into a browser's address field leads there as a link does, with everything that was hung on it.
 pub fn may_type(text: &str, bundle_id: &str, owner: &str) -> bool {
-    let is_browser = BROWSERS.contains(&bundle_id);
     let is_address = !text.trim().contains(char::is_whitespace) && !text.contains('@') && text.trim().trim_end_matches('.').contains('.');
-    !is_browser || !(is_address || text.contains("://")) || is_known_page(text.trim(), owner)
+    !is_browser(bundle_id) || !(is_address || text.contains("://")) || is_known_page(text.trim(), owner)
 }
 
-const BROWSERS: [&str; 9] = [
+/// Whether an app shows the pages of others.
+pub fn is_browser(bundle_id: &str) -> bool {
+    BROWSERS.contains(&bundle_id)
+}
+
+/// By the names the App Store gives (2026-12-26).
+const BROWSERS: [&str; 20] = [
     "com.apple.mobilesafari", "com.google.chrome.ios", "com.google.GoogleMobile", "org.mozilla.ios.Firefox", "org.mozilla.ios.Focus", "com.microsoft.msedge", "com.brave.ios.browser",
-    "com.opera.OperaTouch", "com.duckduckgo.mobile.ios",
+    "com.opera.OperaTouch", "com.opera.gx", "com.duckduckgo.mobile.ios", "ru.yandex.mobile.search", "ru.yandex.mobile", "com.ecosia.ecosiaapp", "com.vivaldi.browser", "company.thebrowser.ArcMobile2",
+    "com.alohabrowser.alohabrowser", "com.kagi.kagiiOS", "com.miketigas.OnionBrowser", "com.cloudmosa.PuffinFree", "com.explore.internet",
 ];
 
 /// The part of a host somebody owns, "trendyol.com" of "www.trendyol.com", and its name, "trendyol".
@@ -434,11 +446,12 @@ mod tests {
             ("Takip Et", Risk::React), ("Beğen", Risk::React), ("Giriş Yap", Risk::SignIn), ("Hesap oluştur", Risk::Account), ("Çıkış yap", Risk::Account),
             ("Uygulamayı Kullanırken İzin Ver", Risk::Grant), ("Parolayı Kapat", Risk::Security),
             ("Şimdi Öde", Risk::Pay), ("Siparişi Ver", Risk::Pay), ("Havale Yap", Risk::Pay), ("Şimdi Al", Risk::Pay), ("Sepeti Onayla", Risk::Pay),
-            ("Place your order", Risk::Pay), ("FaceTime", Risk::Call), ("Görüntülü Ara", Risk::Call),
+            ("Place your order", Risk::Pay), ("Confirm booking", Risk::Pay), ("Maksa nyt", Risk::Pay), ("Tilaa", Risk::Pay), ("Cancel booking", Risk::Delete), ("Poista ilmoitus", Risk::Delete), ("Julkaise", Risk::Publish), ("Jaa", Risk::Publish),
+            ("Hikayene ekle", Risk::Publish), ("Lähetä viesti", Risk::Send), ("Seuraa", Risk::React), ("Tykkää", Risk::React), ("Soita", Risk::Call), ("FaceTime", Risk::Call), ("Görüntülü Ara", Risk::Call),
         ] {
             assert_eq!(risk_of_control(label, &sheet(&[label])), Some(risk), "{label}");
         }
-        for label in ["Genel", "Son Silinenler", "PayPal", "Ara", "Ödevlerim", "Hakkında", "Vazgeç", "Tamam", "İzin Verme", "Takipçiler"] {
+        for label in ["Genel", "Son Silinenler", "PayPal", "Ara", "Ödevlerim", "Hakkında", "Vazgeç", "Tamam", "İzin Verme", "Takipçiler", "Cancel", "Peruuta", "Seuraava", "Tilaukset", "Julkaisut", "Lähetetyt", "Poistetut"] {
             assert_eq!(risk_of_control(label, &sheet(&[label])), None, "{label}");
         }
     }

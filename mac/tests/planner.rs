@@ -6,6 +6,7 @@ use std::time::Instant;
 
 use freefall::brain::{Brain, Thinker};
 use freefall::core::action::kind;
+use freefall::core::atlas;
 use freefall::core::catalog::{App, Catalog};
 use freefall::core::job::{self, Part};
 use freefall::core::prompt::{self, Surroundings, View};
@@ -54,7 +55,7 @@ async fn claude() -> Brain {
 
 async fn answer(case: &Case) -> (Vec<String>, u128, u128) {
     let catalog = catalog();
-    let around = Surroundings { now: "Friday 2026-12-25 10:12", plans: &[], facts: &[], view: View::Screen(HOME) };
+    let around = Surroundings { now: "Friday 2026-12-25 10:12", plans: &[], facts: &[], maps: "", view: View::Screen(HOME) };
     let mut claude = claude().await;
     let start = Instant::now();
     claude.ask(&prompt::opening(case.said, "Turkish", &catalog.names(), &catalog.links(), &around), None).await.expect("asked");
@@ -156,9 +157,199 @@ const AT_ONCE: [(&str, &str); 27] = [
     ("Fotoğraflarımda kedi olanları bul", "find \"Fotoğraflar\" \"kedi\""),
 ];
 
+/// A request in an app that nobody knows, what its map tells after it was used before, and the lines the whole way has, in this
+/// order, each by how it begins and a word in it.
+struct Way {
+    app: &'static str,
+    said: &'static str,
+    map: &'static str,
+    lines: &'static [(&'static str, &'static str)],
+    end: End,
+}
+
+/// How the first answer has to end.
+#[derive(Clone, Copy, PartialEq)]
+enum End {
+    /// With something that proves it, and done.
+    Proved,
+    /// The same, or with one look at the end, because nobody can know how the app shows it.
+    ProvedOrSeen,
+    /// With done, or with a look before a step of which the map says nothing.
+    Open,
+}
+
+const WAYS: [Way; 6] = [
+    Way {
+        app: "Pano", said: "Pano'da kar yağdı diye gönderi paylaş",
+        map: "tabs: \"Akış\", \"Vitrin\", \"Profil\"\nAkış: button \"Oluştur\" opens Yeni Gönderi\nYeni Gönderi: field \"Metin\"; button \"Paylaş\" once something is written opens Akış; button \"Vazgeç\"",
+        lines: &[("tap", "Oluştur"), ("type", "ar yağdı"), ("tap", "Paylaş")],
+        end: End::Proved,
+    },
+    Way {
+        app: "Karalama", said: "Karalama'ya alışveriş başlığıyla süt ve ekmek yaz",
+        map: "Karalama: button \"Yeni\" opens a page; search \"Ara\"; a row opens its page\nthe page \"Yeni\" on Karalama opens: field \"Başlık\"; field \"İçerik\"; button \"Kaydet\" once something is written opens Karalama",
+        lines: &[("tap", "Yeni"), ("type", "lışveriş"), ("type", "ekmek"), ("tap", "Kaydet")],
+        end: End::Proved,
+    },
+    Way {
+        app: "Sofram", said: "Sofram'da mercimek çorbası tarifini bul ve favorilere ekle",
+        map: "tabs: \"Keşfet\", \"Ara\", \"Listelerim\"\nAra: search \"Ara\"; a row opens its page\nthe page of a row on Ara: button \"Favorilere ekle\"; button \"Paylaş\"",
+        lines: &[("", "ercimek"), ("tap", "ercimek"), ("tap", "Favorilere ekle")],
+        end: End::ProvedOrSeen,
+    },
+    Way {
+        app: "Durak", said: "Durak uygulamasında karanlık modu aç",
+        map: "tabs: \"Harita\", \"Hatlar\", \"Hesabım\"\nHesabım: button \"Ayarlar\" opens Ayarlar; button \"Yardım\"\nAyarlar: switch \"Karanlık mod\"; switch \"Bildirimler\"",
+        lines: &[("tap", "Hesabım"), ("tap", "Ayarlar"), ("set", "Karanlık mod")],
+        // the name of a switch stands there whether it has moved or not
+        end: End::ProvedOrSeen,
+    },
+    Way {
+        app: "Mahalle", said: "Mahalle'de profilimdeki hakkında yazısını Oulu'da yaşıyorum yap",
+        map: "tabs: \"Ana Sayfa\", \"İlanlar\", \"Profil\"\nProfil: button \"Düzenle\" opens Profili Düzenle; button \"Ayarlar\" opens Ayarlar\nProfili Düzenle: field \"Hakkında\"; field \"Ad\"; button \"Kaydet\" once something is written opens Profil",
+        lines: &[("tap", "Profil"), ("tap", "Düzenle"), ("type", "Hakkında"), ("tap", "Kaydet")],
+        end: End::Proved,
+    },
+    Way {
+        app: "Kulüp", said: "Kulüp'te cumartesi yürüyüş adında yeni bir etkinlik oluştur",
+        map: "tabs: \"Takvim\", \"Gruplar\", \"Mesajlar\"\nTakvim: button \"Etkinlik ekle\" opens Yeni Etkinlik; a row opens its page\nYeni Etkinlik: field \"Ad\"; field \"Açıklama\"; button \"Oluştur\" once something is written opens Takvim",
+        lines: &[("tap", "Etkinlik ekle"), ("type", "ürüyüş"), ("tap", "Oluştur")],
+        end: End::Proved,
+    },
+];
+/// So often each of them is asked, with the map and without. The time to the first line varies by more than what is looked for.
+const ROUNDS: usize = 4;
+
+/// What is missing on a way, if anything.
+fn gap(way: &Way, lines: &[String]) -> Option<String> {
+    let mut rest = lines.iter();
+    let missing = way.lines.iter().find(|(start, word)| !rest.any(|line| line.starts_with(start) && line.contains(word)));
+    let is_stop = |line: &String| ["look", "picture", "part "].iter().any(|stop| line.starts_with(stop));
+    let (after, stop) = (rest.collect::<Vec<_>>(), lines.iter().position(is_stop));
+    let is_done = lines.last().is_some_and(|line| line.starts_with("done"));
+    let is_proved = is_done && after.iter().any(|line| line.starts_with("expect"));
+    let is_seen_at_the_end = stop.is_some_and(|at| at + 1 == lines.len());
+    match (way.end, missing) {
+        (End::Open, None) => (!is_done && stop.is_none()).then(|| "no end".to_owned()),
+        // it looked before the step that is missing, and has not said that it was done
+        (End::Open, Some(_)) if is_seen_at_the_end => None,
+        (_, Some((start, word))) => Some(format!("no {start} {word}")),
+        (End::ProvedOrSeen, None) if is_seen_at_the_end => None,
+        (_, None) if stop.is_some() => Some("it looks".to_owned()),
+        (_, None) => (!is_proved).then(|| "no proof".to_owned()),
+    }
+}
+
+/// The first answer, and after how many ms its first line came.
+async fn first_answer(way: &Way, has_map: bool) -> (Vec<String>, u128) {
+    let apps = [catalog().names(), WAYS.iter().map(|way| way.app.to_owned()).collect()].concat();
+    let maps = if has_map { format!("<map>\n{}\n{}\n{}\n</map>\n", way.app, way.map, atlas::NOT_ALL) } else { String::new() };
+    let around = Surroundings { now: "Friday 2026-12-25 10:12", plans: &[], facts: &[], maps: &maps, view: View::Screen(HOME) };
+    let mut claude = claude().await;
+    let start = Instant::now();
+    claude.ask(&prompt::opening(way.said, "Turkish", &apps, &catalog().links(), &around), None).await.expect("asked");
+    let (mut lines, mut first) = (Vec::new(), 0);
+    while let Some(line) = claude.next_line().await.expect("an answer") {
+        if lines.is_empty() {
+            first = start.elapsed().as_millis();
+        }
+        lines.push(line);
+    }
+    (lines, first)
+}
+
+fn median(mut times: Vec<u128>) -> u128 {
+    times.sort_unstable();
+    (times[(times.len() - 1) / 2] + times[times.len() / 2]) / 2
+}
+
+#[tokio::test]
+#[ignore = "asks the real Claude"]
+async fn with_a_map_the_whole_way_is_written_at_once() {
+    let (mut with, mut without, mut wrong, mut whole, mut seen) = (Vec::new(), Vec::new(), Vec::new(), 0, 0);
+    for round in 0..ROUNDS {
+        for some in WAYS.chunks(2) {
+            // both at the same time, so that a slow minute is slow for both
+            let pair = async |way| if round % 2 == 0 { tokio::join!(first_answer(way, true), first_answer(way, false)) } else { let (blind, mapped) = tokio::join!(first_answer(way, false), first_answer(way, true)); (mapped, blind) };
+            let answers = futures_util::future::join_all(some.iter().map(pair)).await;
+            for (way, ((mapped, quick), (blind, slow))) in some.iter().zip(&answers) {
+                let (gap, blind_gap) = (gap(way, mapped), gap(way, blind));
+                println!("{} {} [{quick} ms with the map, {slow} ms without]\n  with: {}\n  without ({}): {}", gap.as_ref().map_or("ok   ".to_owned(), |gap| format!("WRONG ({gap})")), way.said, mapped.join(" | "), blind_gap.as_deref().unwrap_or("whole"), blind.join(" | "));
+                whole += usize::from(blind_gap.is_none());
+                seen += usize::from(mapped.last().is_some_and(|line| line == "look"));
+                wrong.extend(gap.map(|gap| format!("{round}: {}: {gap}", way.said)));
+                with.push(*quick);
+                without.push(*slow);
+            }
+        }
+    }
+    let all = WAYS.len() * ROUNDS;
+    println!("{} of those with the map end with a look", seen);
+    let (with, without) = (median(with), median(without));
+    println!("whole ways: {} of {all} with the map, {whole} of {all} without; first line after {with} ms with it, {without} ms without", all - wrong.len());
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// Requests whose last step is a list, a filter or a row, which no map tells of.
+const BEYOND: [Way; 4] = [
+    Way { app: "Spotify", said: "Spotify'da çalma listelerimi aç", map: "tabs: \"Ana Sayfa\", \"Ara\", \"Kitaplığın\"\nKitaplığın: button \"Ekle\"; button \"Ara\"; a row opens its page", lines: &[("tap", "Kitaplığın"), ("tap", "alma")], end: End::Open },
+    Way { app: "Kulüp", said: "Kulüp'te koşu grubunu aç", map: "tabs: \"Takvim\", \"Gruplar\", \"Mesajlar\"\nTakvim: button \"Etkinlik ekle\" opens Yeni Etkinlik; a row opens its page\nGruplar: button \"Ekle\"; a row opens its page", lines: &[("tap", "Gruplar"), ("tap", "oşu")], end: End::Open },
+    Way { app: "Mahalle", said: "Mahalle'de ilanlardan sadece bisikletleri göster", map: "tabs: \"Ana Sayfa\", \"İlanlar\", \"Profil\"\nİlanlar: button \"Yeni ilan\"; a row opens its page\nProfil: button \"Düzenle\" opens Profili Düzenle", lines: &[("tap", "İlanlar"), ("tap", "isiklet")], end: End::Open },
+    Way { app: "Durak", said: "Durak uygulamasında 8 numaralı hattın saatlerini aç", map: "tabs: \"Harita\", \"Hatlar\", \"Hesabım\"\nHatlar: a row opens its page\nthe page of a row on Hatlar: button \"Favorilere ekle\"", lines: &[("tap", "Hatlar"), ("tap", "8")], end: End::Open },
+];
+
+#[tokio::test]
+#[ignore = "asks the real Claude"]
+async fn a_map_is_not_taken_for_all_there_is() {
+    let mut wrong = Vec::new();
+    for round in 0..ROUNDS {
+        for (way, (lines, _)) in BEYOND.iter().zip(futures_util::future::join_all(BEYOND.iter().map(|way| first_answer(way, true))).await) {
+            let gap = gap(way, &lines);
+            println!("{} {}: {}", gap.as_ref().map_or("ok   ".to_owned(), |gap| format!("WRONG ({gap})")), way.said, lines.join(" | "));
+            wrong.extend(gap.map(|gap| format!("{round}: {}: {gap}", way.said)));
+        }
+    }
+    println!("{} of {} go on where the map ends", BEYOND.len() * ROUNDS - wrong.len(), BEYOND.len() * ROUNDS);
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// Apps the real Claude knows, so that its answer is mostly as long without a map as with one. The first line of a short one, such as
+/// "open" and "look", came some 60 ms sooner (121 pairs, 2026-12-26), so invented apps say little about what a map costs.
+const FAMILIAR: [Way; 3] = [
+    Way { app: "WhatsApp", said: "WhatsApp'tan Ali'ye geç kalacağım yaz", map: "tabs: \"Güncellemeler\", \"Aramalar\", \"Topluluklar\", \"Sohbetler\"\nSohbetler: search \"Ara\"; button \"Yeni sohbet\"; a row opens its page\nthe page of a row on Sohbetler: field \"Mesaj\"; button \"Gönder\" once something is written; button \"Kamera\"", lines: &[("type", "eç kal"), ("tap", "Gönder")], end: End::Proved },
+    Way { app: "YouTube", said: "YouTube'da aboneliklerimi aç", map: "tabs: \"Ana Sayfa\", \"Shorts\", \"Oluştur\", \"Abonelikler\", \"Siz\"\nAna Sayfa: button \"Ara\"; button \"Bildirimler\"; a row opens its page\nAbonelikler: button \"Ara\"; a row opens its page", lines: &[("tap", "Abonelikler")], end: End::Open },
+    Way { app: "Notlar", said: "Notlar'a süt ve ekmek yaz", map: "Klasörler: search \"Ara\"; button \"Yeni not\" opens a page; a row opens its page\nthe page \"Yeni not\" on Klasörler opens: one field to write into; button \"Bitti\" once something is written; button \"Paylaş\"", lines: &[("tap", ""), ("type", "ekmek")], end: End::Open },
+];
+/// Pairs for each of them.
+const PAIRS: usize = 10;
+
+#[tokio::test]
+#[ignore = "asks the real Claude"]
+async fn a_map_does_not_hold_up_the_first_line() {
+    let mut late = Vec::new();
+    for way in &FAMILIAR {
+        let (mut with, mut without) = (Vec::new(), Vec::new());
+        for round in 0..PAIRS {
+            let ((mapped, quick), (blind, slow)) = if round % 2 == 0 { tokio::join!(first_answer(way, true), first_answer(way, false)) } else { let (blind, mapped) = tokio::join!(first_answer(way, false), first_answer(way, true)); (mapped, blind) };
+            println!("{} [{quick} ms with the map, {slow} ms without]\n  with: {}\n  without: {}", way.said, mapped.join(" | "), blind.join(" | "));
+            with.push(quick);
+            without.push(slow);
+        }
+        let mut later: Vec<i128> = with.iter().zip(&without).map(|(with, without)| *with as i128 - *without as i128).collect();
+        later.sort_unstable();
+        let (with, without, later) = (median(with), median(without), (later[(PAIRS - 1) / 2] + later[PAIRS / 2]) / 2);
+        println!("{}: first line after {with} ms with the map, {without} ms without; within a pair {later} ms later", way.app);
+        // of all apps together a slow one would not be seen
+        if with > without + 100 {
+            late.push(format!("{}: {with} ms with the map, {without} ms without", way.app));
+        }
+    }
+    assert!(late.is_empty(), "{}", late.join("\n"));
+}
+
 async fn lines(said: &str, before: &str) -> (Vec<String>, u128) {
     let catalog = catalog();
-    let around = Surroundings { now: "Friday 2026-12-25 10:12", plans: &[], facts: &[], view: View::Screen(HOME) };
+    let around = Surroundings { now: "Friday 2026-12-25 10:12", plans: &[], facts: &[], maps: "", view: View::Screen(HOME) };
     let mut claude = claude().await;
     let start = Instant::now();
     claude.ask(&(prompt::opening(said, "Turkish", &catalog.names(), &catalog.links(), &around) + before), None).await.expect("asked");

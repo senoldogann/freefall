@@ -272,7 +272,7 @@ async fn what_is_remembered_is_used_where_it_belongs() {
         let (apps, links) = (catalog.names(), catalog.links());
         let facts: Vec<String> = fact::fitting(&memory.facts, request, TODAY).into_iter().map(fact::as_told).collect();
         async move {
-            let around = Surroundings { now: "Friday 2026-12-25 14:00", plans: &[], facts: &facts, view: View::Screen("app \"Ana Ekran\"\n1 button \"Ayarlar\"\n2 button \"Safari\"\n3 button \"Mesajlar\"") };
+            let around = Surroundings { now: "Friday 2026-12-25 14:00", plans: &[], facts: &facts, maps: "", view: View::Screen("app \"Ana Ekran\"\n1 button \"Ayarlar\"\n2 button \"Safari\"\n3 button \"Mesajlar\"") };
             let mut brain = Brain::start(&Thinker::plan("claude-sonnet-5-6"), &prompt::SYSTEM);
             brain.ask(&prompt::opening(request, "Turkish", &apps, &links, &around), None).await.expect("asked");
             let mut plan = Vec::new();

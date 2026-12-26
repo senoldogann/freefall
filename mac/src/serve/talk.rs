@@ -11,6 +11,7 @@ use crate::brain::{Brain, BrainError, Thinker};
 use crate::brains;
 use crate::companion::Companion;
 use crate::consent::{self, Judge};
+use crate::core::atlas::Told;
 use crate::core::catalog::Catalog;
 use crate::core::prompt;
 use crate::core::screen::Screen;
@@ -29,11 +30,13 @@ pub(super) struct Conversation {
     pub(super) current: Brain,
     pub(super) spare: Brain,
     pub(super) last_used: Option<Instant>,
+    /// The apps whose maps the current one has heard.
+    pub(super) told: Told,
 }
 
 impl Conversation {
     pub(super) fn new(thinker: &Thinker) -> Self {
-        Self { thinker: thinker.clone(), current: Brain::start(thinker, &prompt::SYSTEM), spare: Brain::start(thinker, &prompt::SYSTEM), last_used: None }
+        Self { thinker: thinker.clone(), current: Brain::start(thinker, &prompt::SYSTEM), spare: Brain::start(thinker, &prompt::SYSTEM), last_used: None, told: Told::new() }
     }
 
     /// Whether the next request belongs to what was just talked about. If not, or if nobody is left who heard it, a new
@@ -62,6 +65,7 @@ impl Conversation {
         self.current = std::mem::replace(&mut self.spare, Brain::start(&self.thinker, &prompt::SYSTEM));
         self.current.keep_allowance(allowance);
         self.last_used = None;
+        self.told.clear();
     }
 }
 
@@ -81,7 +85,10 @@ impl Service {
         }
         let is_following = self.talk.goes_on();
         let facts = self.keeper.tell(&words, is_following, now().date());
-        let message = agent::first_message(&words, is_following, catalog, &self.plans, &facts, screen.as_ref());
+        // without a screen he goes nowhere
+        let (maps, told) = screen.as_ref().map(|screen| agent::maps(&words, catalog, self.keeper.maps.now(), &self.talk.told, screen)).unwrap_or_default();
+        self.talk.told.extend(told);
+        let message = agent::first_message(&words, is_following, catalog, &self.plans, &facts, &maps, screen.as_ref());
         self.talk.current.ask(&message, None).await?;
         info!("thinking ahead");
         Ok(Guess { words, screen: screen.unwrap_or_default(), is_following })

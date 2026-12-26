@@ -6,6 +6,7 @@ use tokio::time::Instant;
 
 use super::{Agent, QUIET, Stop, doubt, refuse};
 use crate::ax::{self, Act, AxError, ObjectRef};
+use crate::core::atlas::Step;
 use crate::core::guard::{self, Risk};
 use crate::core::ledger::State;
 use crate::core::screen::{Item, Role, has_reached};
@@ -22,6 +23,8 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         self.may_press(item)?;
         self.let_written_page_leave().await;
         self.task.book.passes(&self.now);
+        self.survey();
+        let on_map = self.touched_on_map(item);
         let risk = guard::risk_of_item(item, &self.now);
         let is_repeated = self.unmoved.take() == Some((item.role, item.label.clone()));
         if is_repeated && risk.is_some() {
@@ -34,6 +37,7 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         } else {
             self.act_once(item.object, risk).await?;
         }
+        self.steps.push(Step::Pressed(on_map));
         self.leave_trail(item);
         if self.stir(QUIET).await? || item.role.takes_value() || item.role.takes_text() || item.is_selected {
             return Ok(());
@@ -52,6 +56,7 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         let risk = guard::risk_of_item(item, &self.now);
         self.consent(risk, &item.label).await?;
         self.remember(risk);
+        self.steps.push(Step::Turned);
         self.phone.touch(self.spot(item), Duration::from_millis(700)).await?;
         self.settle(risk, State::Pressed)?;
         self.leave_trail(item);
@@ -94,6 +99,7 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
                 refuse("it is gone")
             }
             Err(AxError::Closed | AxError::Timeout(_)) => {
+                self.steps.push(Step::Turned);
                 self.settle(risk, State::Unknown)?;
                 self.phone.reopen_eyes().await?;
                 doubt("the phone did not say whether it worked; look what came of it and do not press it again before you know")
@@ -191,6 +197,7 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         let label = self.now.return_key.clone().unwrap_or_default();
         let risk = if is_search { None } else { guard::risk_of_control(&label, &self.now) };
         self.consent(risk, &label).await?;
+        self.steps.push(Step::Turned);
         match self.now.return_object {
             Some(key) => self.act_once(key, risk).await?,
             None => {
@@ -215,6 +222,7 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         let risk = guard::risk_of_control(&label, &self.now);
         self.consent(risk, &label).await?;
         self.remember(risk);
+        self.steps.push(Step::Turned);
         self.phone.touch(spot, Duration::ZERO).await?;
         self.settle(risk, State::Pressed)?;
         // pages that need a picture often show no change to those who only read

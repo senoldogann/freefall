@@ -130,7 +130,7 @@ impl Service {
         // what was read before that is the lock screen
         let page = if reach.is_locked().await? { None } else { page };
         if let Err(why) = self.open_up(reach).await? {
-            return Ok(Ok(Report { outcome: Outcome::Failed(why.to_owned()), way: Vec::new(), page: String::new(), thoughts: 0, is_out_of_date: false, has_gap: false }));
+            return Ok(Ok(Report { outcome: Outcome::Failed(why.to_owned()), way: Vec::new(), page: String::new(), thoughts: 0, is_out_of_date: false, has_gap: false, steps: Vec::new() }));
         }
         match reach {
             Reach::Here(phone) => self.have_it_done(wish, guess, page, *phone, None, catalog, app).await,
@@ -224,7 +224,7 @@ impl Service {
         };
         // with a guess they were told already
         let facts = if is_ahead { Vec::new() } else { self.keeper.tell(wish.request, is_following, now().date()) };
-        let task = Task { request: wish.request, words: wish.words, plans: &mut self.plans, layouts: &mut self.layouts, facts, is_following, known: lines, limits, consent, book, hands, web, stopped };
+        let task = Task { request: wish.request, words: wish.words, plans: &mut self.plans, layouts: &mut self.layouts, facts, atlas: self.keeper.maps.now(), told: &mut self.talk.told, his: self.keeper.his(), is_following, known: lines, limits, consent, book, hands, web, stopped };
         let mut open_question: Option<(Option<String>, oneshot::Sender<bool>)> = None;
         let mut open_order: Option<(String, oneshot::Sender<Result<String, String>>)> = None;
         let is_bridged = pump.is_some();
@@ -269,7 +269,7 @@ impl Service {
                             }
                             app = None;
                         }
-                        Some(FromApp::BridgeResult { id, reply }) => if let Some(pump) = &mut pump { pump.answer(id, reply) },
+                        Some(FromApp::BridgeResult { id, reply }) => if let Some(pump) = &mut pump { pump.answer(id, *reply) },
                         // it asks once more after its line broke, and this is being done
                         Some(FromApp::Task { id, .. }) if wish.is_watched && id == wish.id => {}
                         Some(FromApp::Did { id, is_done, text }) => if let Some((_, reply)) = open_order.take_if(|(open, _)| *open == id) { let _ = reply.send(if is_done { Ok(text) } else { Err(text) }); },
@@ -306,6 +306,9 @@ impl Service {
             if let Some(pattern) = pattern {
                 self.habits.use_one(&pattern, !report.is_out_of_date, now())?;
                 self.last_habit = Some((pattern, Instant::now()));
+            }
+            if proof.is_none() {
+                self.keeper.walked(report, now().date());
             }
             if wish.share.is_none() && phone.is_in_reach() {
                 self.teach(wish.request, report);

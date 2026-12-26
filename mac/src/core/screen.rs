@@ -69,6 +69,9 @@ pub struct Item {
     pub is_selected: bool,
     pub is_enabled: bool,
     pub is_focused: bool,
+    /// It stands on a web page, whichever app shows that. An app on the phone that is older does not say so.
+    #[serde(default)]
+    pub is_web: bool,
     pub frame: Rect,
 }
 
@@ -222,6 +225,7 @@ fn item(element: &Element, role: Role) -> Item {
         is_selected: element.has(traits::SELECTED),
         is_enabled: !element.has(traits::DISABLED),
         is_focused: element.is_focused,
+        is_web: element.has(traits::WEB),
         frame: element.frame,
     }
 }

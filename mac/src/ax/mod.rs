@@ -93,6 +93,9 @@ pub mod traits {
     pub const SEARCH_FIELD: u64 = 1 << 10;
     pub const ADJUSTABLE: u64 = 1 << 12;
     pub const HEADER: u64 = 1 << 16;
+    /// WebKit gives it to everything that stands on a web page (WebAccessibilityObjectWrapperIOS.mm). The number is kAXWebContentTrait of
+    /// AXRuntime.
+    pub const WEB: u64 = 1 << 17;
     pub const TEXT_FIELD: u64 = 1 << 18;
     pub const BACK_BUTTON: u64 = 1 << 27;
     pub const TAB: u64 = 1 << 28;

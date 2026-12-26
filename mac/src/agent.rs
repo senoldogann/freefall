@@ -5,6 +5,7 @@ mod deeds;
 mod errand;
 mod locate;
 mod lookup;
+mod map;
 mod page;
 mod parts;
 mod permit;
@@ -23,6 +24,7 @@ use crate::afar;
 use crate::ax::{self, AxError, Element};
 use crate::brain::BrainError;
 use crate::core::action::{self, Action, Aim, Unreadable};
+use crate::core::atlas::{self, Atlas, Said, Told};
 use crate::core::catalog::Catalog;
 use crate::core::command::{Command, Place};
 use crate::core::conceal;
@@ -30,6 +32,7 @@ use crate::consent::Consent;
 use crate::core::guard::{self, Limits, Record, Risk};
 use crate::core::job::{Gate, Part};
 use crate::core::ledger::State;
+use crate::core::links;
 use crate::core::narrate::narrate;
 use crate::core::order::{self, Order};
 use crate::core::prompt::{self, View};
@@ -110,6 +113,12 @@ pub struct Task<'a, M> {
     pub layouts: &'a mut Layouts,
     /// What is remembered about the owner and fits this.
     pub facts: Vec<String>,
+    /// The maps of his apps, and those that this conversation has heard.
+    pub atlas: &'a Atlas,
+    pub told: &'a mut Told,
+    /// Whatever else is known to be his: all that is remembered, and what was said and written before in this conversation. The model
+    /// does not hear it from here; it only keeps such names out of the maps.
+    pub his: Vec<String>,
     /// It goes on from what this conversation was about.
     pub is_following: bool,
     /// What worked for such a request before. The model is asked only from where this ends or does not fit.
@@ -151,6 +160,8 @@ pub struct Report {
     /// Something was pressed, written or set that may have worked although it is not among the lines that did. Walked again
     /// they would only look as if they did it.
     pub has_gap: bool,
+    /// What was seen of the apps on the way, for their maps.
+    pub steps: Vec<atlas::Step>,
 }
 
 /// Where the next line comes from.
@@ -302,6 +313,9 @@ pub struct Agent<'a, D, M> {
     misfits: usize,
     /// What our app said. It counts like something that was read.
     told: Vec<String>,
+    /// Whatever he said and had written, so that nothing of it gets into a map.
+    said: Said,
+    steps: Vec<atlas::Step>,
     notify: &'a (dyn Fn(Event) + Sync),
 }
 
@@ -352,11 +366,21 @@ pub async fn scan_panel(phone: &impl Device, owner: &str, panel: Place) -> Resul
     Ok(Some(Screen { bundle_id: HOME_SCREEN.into(), has_secret, ..screen::encode(name, &elements) }))
 }
 
+/// The map of the app a request names, or else of the one on the screen, if this conversation has not heard it yet, and which it has
+/// heard then. Whoever only wants something found where a link leads to it needs none.
+pub fn maps(request: &str, catalog: &Catalog, atlas: &Atlas, told: &Told, screen: &Screen) -> (String, Told) {
+    let named = catalog.mentioned(request);
+    let app = named.map_or(screen.bundle_id.as_str(), |app| &app.bundle_id);
+    let Some(name) = catalog.name(app) else { return (String::new(), told.clone()) };
+    let is_found_at_once = named.is_some() && links::search(app, request).is_some() && atlas::is_seeking(request, name);
+    if is_found_at_once { (String::new(), told.clone()) } else { atlas::tell(atlas, &[(app, name)], told) }
+}
+
 /// What the model is told first. Without a screen nobody can enter the phone, and then its apps do not matter either.
-pub fn first_message(request: &str, is_following: bool, catalog: &Catalog, plans: &Plans, facts: &[String], screen: Option<&Screen>) -> String {
+pub fn first_message(request: &str, is_following: bool, catalog: &Catalog, plans: &Plans, facts: &[String], maps: &str, screen: Option<&Screen>) -> String {
     let (shown, now) = (screen.map(screen::render), now().strftime("%A %Y-%m-%d %H:%M").to_string());
     let view = shown.as_deref().map_or(View::Nothing, View::Screen);
-    let around = prompt::Surroundings { now: &now, plans: plans.all(), facts, view };
+    let around = prompt::Surroundings { now: &now, plans: plans.all(), facts, maps, view };
     let (apps, links) = if shown.is_some() { (catalog.names(), catalog.links()) } else { (Vec::new(), Vec::new()) };
     if is_following { prompt::following(request, &around) } else { prompt::opening(request, "Turkish", &apps, &links, &around) }
 }
@@ -403,9 +427,10 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
     }
 
     fn new(phone: &'a mut D, catalog: &'a Catalog, task: Task<'a, M>, now: Screen, notify: &'a (dyn Fn(Event) + Sync)) -> Self {
+        let said = task.facts.iter().chain(&task.his).fold(Said::new(&[task.request, task.words]), |said, text| said.and(text));
         Self {
             phone, catalog, task, record: Record::default(), now, panel: None, is_unseen: false, moving: None, early: None, left_writing: None, has_changed_something: false, is_just_opened: false, unmoved: None, switched: Vec::new(), has_gap: false, written: Vec::new(),
-            trail: Vec::new(), way: Vec::new(), was_harmless: false, denials: 0, calls: MOST_CALLS, parts: Vec::new(), misfits: 0, told: Vec::new(), notify,
+            trail: Vec::new(), way: Vec::new(), was_harmless: false, denials: 0, calls: MOST_CALLS, parts: Vec::new(), misfits: 0, told: Vec::new(), said, steps: Vec::new(), notify,
         }
     }
 
@@ -421,10 +446,15 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
             }
             is_out_of_date = walk.is_refused;
             self.rest().await?;
+            self.survey();
             before = format!("\nThese lines were carried out already:\n{}", walk.results.join("\n"));
         }
-        let screen = self.phone.is_in_reach().then_some(&self.now);
-        let mut message = (!is_asked || has_habit).then(|| first_message(self.task.request, self.task.is_following, self.catalog, self.task.plans, &self.task.facts, screen) + &before);
+        let mut message = None;
+        if !is_asked || has_habit {
+            let maps = self.new_maps(self.task.request);
+            let screen = self.phone.is_in_reach().then_some(&self.now);
+            message = Some(first_message(self.task.request, self.task.is_following, self.catalog, self.task.plans, &self.task.facts, &maps, screen) + &before);
+        }
         let mut picture = None;
         for thoughts in 1..=self.calls {
             if let Some(message) = message.take() {
@@ -435,6 +465,7 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
                 return Ok(self.report(outcome, thoughts, is_out_of_date));
             }
             self.rest().await?;
+            self.survey();
             // of the page that is there now, and not of the one the model saw
             picture = match walk.wants_picture {
                 true if self.now.has_secret => {
@@ -447,15 +478,16 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
             if walk.results.is_empty() {
                 walk.results.push("Answer with action lines.".into());
             }
-            let shown = screen::render(&self.now);
+            let (shown, maps) = (screen::render(&self.now), self.new_maps(""));
             let view = if self.phone.is_in_reach() { View::Screen(&shown) } else { View::Nothing };
-            message = Some(format!("{}\n{}", walk.results.join("\n"), view.text()));
+            message = Some(format!("{}\n{maps}{}", walk.results.join("\n"), view.text()));
         }
         Ok(self.report(Outcome::Failed(format!("{} kez baktım, tamamlayamadım", self.calls)), self.calls, is_out_of_date))
     }
 
     fn report(&mut self, outcome: Outcome, thoughts: usize, is_out_of_date: bool) -> Report {
-        Report { outcome, way: std::mem::take(&mut self.way), page: screen::render(&self.now), thoughts, is_out_of_date, has_gap: self.has_gap }
+        self.glimpse_end();
+        Report { steps: std::mem::take(&mut self.steps), outcome, way: std::mem::take(&mut self.way), page: screen::render(&self.now), thoughts, is_out_of_date, has_gap: self.has_gap }
     }
 
     /// Carries out line after line as they come.
@@ -623,6 +655,7 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
             }
             Action::Home => {
                 self.panel = None;
+                self.steps.push(atlas::Step::Turned);
                 self.phone.go_to(HOME_SCREEN, None).await?;
                 self.stir(QUIET).await?;
             }

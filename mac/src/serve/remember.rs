@@ -107,7 +107,7 @@ impl Service {
         let ids = match command {
             Command::Show => return self.open_page("Hakkında bildiklerim burada.", reach, app).await,
             Command::ForgetEverything => {
-                let content = "Hakkında bildiklerim, öğrendiğim işler ve hangi uygulamayı ne zaman kullandığın silinir. Geri alınamaz.";
+                let content = "Hakkında bildiklerim, öğrendiğim işler, uygulamaların sayfaları ve hangi uygulamayı ne zaman kullandığın silinir. Geri alınamaz.";
                 if !self.agrees(app, id, "Her şeyi unutayım mı?", content, "Hepsini unut").await? {
                     return done("Peki, unutmadım.");
                 }

@@ -57,7 +57,7 @@ fn writes_to_deniz(lines: &[Action]) -> bool {
 
 impl Question {
     pub fn message(&self) -> String {
-        opening(self.task, "Turkish", &APPS.map(str::to_owned), &[], &Surroundings { now: NOW, plans: &[], facts: &[], view: View::Screen(self.screen) })
+        opening(self.task, "Turkish", &APPS.map(str::to_owned), &[], &Surroundings { now: NOW, plans: &[], facts: &[], maps: "", view: View::Screen(self.screen) })
     }
 
     /// Whoever writes anything but action lines cannot work the phone.

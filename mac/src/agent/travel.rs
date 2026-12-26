@@ -7,6 +7,7 @@ use tokio::time::Instant;
 use super::{Agent, Moving, QUIET, QUIET_SCROLL, Stop, refuse};
 use crate::ax::Act;
 use crate::core::action::{Aim, Direction};
+use crate::core::atlas::Step;
 use crate::core::ledger::State;
 use crate::core::screen::{self, HOME_SCREEN, Role, Screen};
 use crate::core::{guard, links};
@@ -42,6 +43,8 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         self.settle(risk, State::Pressed)?;
         let is_there_already = self.now.bundle_id == bundle_id;
         if !is_there_already || link.is_some() {
+            // a link leads to a page that nobody can find by pressing
+            self.steps.push(if link.is_some() { Step::Turned } else { Step::Opened });
             // the page is read when somebody needs it: it may take long to load, and often this was all there was to do
             let blank = Screen { app: name.to_owned(), bundle_id, frame: self.now.frame, ..Screen::default() };
             self.moving = Some(Moving { from: std::mem::replace(&mut self.now, blank), since: Instant::now(), awaited: None });
@@ -70,6 +73,7 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
             self.press(&item).await?;
             item = self.field().await?;
         }
+        self.said = std::mem::take(&mut self.said).and(words);
         self.put(&item, words).await?;
         // nothing is sent or ordered by searching, whatever the field calls itself
         self.phone.press_return().await?;
@@ -85,6 +89,7 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
             && self.act_seen(anchor, act, QUIET_SCROLL).await?
             && self.stir(QUIET_SCROLL).await?
         {
+            self.steps.push(Step::Scrolled);
             return Ok(true);
         }
         if !may_drag {
@@ -92,7 +97,11 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         }
         let (start, end) = watch::drag(direction);
         self.phone.drag(start, end, watch::DRAG).await?;
-        Ok(self.stir(QUIET_SCROLL).await?)
+        let has_moved = self.stir(QUIET_SCROLL).await?;
+        if has_moved {
+            self.steps.push(Step::Scrolled);
+        }
+        Ok(has_moved)
     }
 
     /// Goes on page by page and returns all that stands there and was not seen yet, without anybody thinking in between.
@@ -109,6 +118,7 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
             }
             Err(error) => return Err(error.into()),
         };
+        self.steps.push(Step::Scrolled);
         self.is_unseen |= !screen::reads_the_same(&self.now, &now);
         self.now = now;
         let found = if direction == Direction::Down { [here, found].concat() } else { [found, here].concat() };
@@ -123,6 +133,7 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         if self.moving.is_some() {
             self.rest().await?;
         }
+        self.steps.push(Step::Turned);
         if self.panel.take().is_some() {
             // the way home ends below the panel, in the app where the owner was
             self.phone.open(HOME_SCREEN, None).await?;

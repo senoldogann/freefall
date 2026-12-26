@@ -6,6 +6,7 @@ use tokio::time::Instant;
 
 use super::{ARRIVAL, Agent, PATIENCE, QUIET, QUIET_SCROLL, Stop, refuse};
 use crate::core::action::{Aim, Direction};
+use crate::core::atlas::Step;
 use crate::core::guard::{self, Risk};
 use crate::core::screen::{self, Found, Item, Role, Screen};
 use crate::core::words::fold;
@@ -38,6 +39,8 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
                 if let Some(item) = self.appears(name, if may_go_back { GLIMPSE } else { PATIENCE }).await? {
                     return Ok(item);
                 }
+                // as it is before anything is moved, so that its map learns what is not there any more
+                self.survey();
                 if self.now.items.is_empty() {
                     // what has not come by now is not waited for once more
                     self.moving = None;
@@ -50,10 +53,14 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
                     if let Some(item) = self.appears(name, GLIMPSE).await? {
                         return Ok(item);
                     }
+                    self.survey();
                 }
                 match self.search(name).await? {
                     Some(item) => Ok(item),
-                    None => refuse(format!("there is no \"{name}\" on this page, not even further down")),
+                    None => {
+                        self.steps.push(Step::Missed(name.clone()));
+                        refuse(format!("there is no \"{name}\" on this page, not even further down"))
+                    }
                 }
             }
         }
@@ -125,6 +132,7 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
     /// iOS scrolls to the top when the status bar is touched.
     pub(super) async fn scroll_to_top(&mut self) -> Result<bool, Stop> {
         self.phone.touch(Spot { x: 0.25, y: 0.012 }, Duration::ZERO).await?;
+        self.steps.push(Step::Top);
         Ok(self.stir(QUIET_SCROLL).await?)
     }
 

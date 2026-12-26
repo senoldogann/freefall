@@ -7,6 +7,7 @@ use tokio::time::Instant;
 use super::{Agent, Event, Moving, Outcome, Stop, doubt, now, refuse};
 use crate::consent::{self, Question, Step};
 use crate::core::action::{self, Action, Aim};
+use crate::core::atlas;
 use crate::core::guard::{self, Risk, Verdict};
 use crate::core::job::Gate;
 use crate::core::screen::{self, Found, Item};
@@ -40,6 +41,7 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         let title = format!("{} ({})", button.label, offer.title());
         self.ask_consent(Risk::SignIn, self.task.book.times(Risk::SignIn), &title).await?;
         self.task.book.pressed(&self.now, &title, now())?;
+        self.steps.push(atlas::Step::Turned);
         (self.notify)(Event::Look { place: offer.place.clone() });
         self.act_once(button.object, risk).await?;
         self.leave_trail(button);
