@@ -66,8 +66,6 @@ pub enum AgentError {
     Brain(#[from] BrainError),
     #[error(transparent)]
     Store(#[from] StoreError),
-    #[error("the picture of the screen is unreadable: {0}")]
-    Picture(#[from] image::ImageError),
 }
 
 impl From<AxError> for AgentError {
@@ -239,6 +237,13 @@ enum Stop {
     /// Nothing more can be done here now.
     Ended(Box<Outcome>),
     Broken(AgentError),
+}
+
+impl AgentError {
+    /// Whether the phone is there and only could not do this one thing. A request does not end for that: there may be another way.
+    fn is_of_the_step(&self) -> bool {
+        matches!(self, Self::Phone(PhoneError::Keyboard(_) | PhoneError::Picture(_) | PhoneError::Ax(AxError::Bridge(_))))
+    }
 }
 
 impl<E: Into<AgentError>> From<E> for Stop {
@@ -472,7 +477,15 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
                     walk.results.push(NO_PICTURE.into());
                     None
                 }
-                true => Some(shrink(&self.phone.picture().await?)?),
+                true => match self.phone.picture().await {
+                    Ok(picture) => Some(picture),
+                    // most pages can be gone on with all the same, and a request must not end for this
+                    Err(error) => {
+                        tracing::warn!(%error, "no picture");
+                        walk.results.push(PICTURE_FAILED.into());
+                        None
+                    }
+                },
                 false => None,
             };
             if walk.results.is_empty() {
@@ -534,6 +547,13 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
                 // whoever does otherwise than what is remembered sometimes explains that first; his way follows all the same
                 Err(Unreadable::Talk(_)) if walk.results.is_empty() => continue,
                 Err(error) => refuse(error.to_string()),
+            };
+            let next = match next {
+                Err(Stop::Broken(error)) if error.is_of_the_step() => {
+                    tracing::warn!(%error, "a step failed");
+                    doubt("the phone could not do that; look what came of it and find another way")
+                }
+                next => next,
             };
             let problem = match &next {
                 Err(Stop::Refused(Refusal { why, may_have_worked })) => {
@@ -718,19 +738,8 @@ fn by_name(line: &str, action: &Action, seen: &Screen) -> String {
     format!("{} (chosen after looking at the page)", line.replacen(&number.to_string(), &format!("\"{label}\""), 1))
 }
 
-/// As wide as text on a phone needs to stay readable; more only takes longer to look at.
-const PICTURE_WIDTH: u32 = 620;
 const NO_PICTURE: &str = "there is a password on this page, so it cannot be looked at; use the names of the list";
-
-/// A picture small enough to be looked at quickly.
-fn shrink(picture: &[u8]) -> Result<Vec<u8>, image::ImageError> {
-    let picture = image::load_from_memory(picture)?;
-    let height = picture.height() * PICTURE_WIDTH / picture.width().max(1);
-    let small = picture.resize_exact(PICTURE_WIDTH, height, image::imageops::FilterType::Triangle).into_rgb8();
-    let mut jpeg = std::io::Cursor::new(Vec::new());
-    small.write_to(&mut jpeg, image::ImageFormat::Jpeg)?;
-    Ok(jpeg.into_inner())
-}
+const PICTURE_FAILED: &str = "no picture can be taken now; go on with the names of the list";
 
 fn ms(since: Instant) -> f64 {
     since.elapsed().as_secs_f64() * 1000.0

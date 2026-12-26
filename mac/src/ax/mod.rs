@@ -259,7 +259,11 @@ pub struct Page {
 
 /// Reads what is in front. `last` is the skeleton of what was read before, whatever that was.
 pub async fn read_front(translator: &impl Translator, last: &Skeleton) -> Result<Page, AxError> {
-    let root = front_app(translator).await?;
+    read_under(translator, front_app(translator).await?, last).await
+}
+
+/// Reads the app `root`.
+pub async fn read_under(translator: &impl Translator, root: ObjectRef, last: &Skeleton) -> Result<Page, AxError> {
     let (elements, bundle_id) = tokio::join!(walk_again(translator, root, last), bundle_id(translator, root));
     Ok(Page { elements: elements?, bundle_id: bundle_id? })
 }

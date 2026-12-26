@@ -34,6 +34,11 @@ const SOON: Duration = Duration::from_secs(60);
 /// The phone, over the way that is open already if there is one. That one is given up only when it has gone: whatever else broke
 /// is opened anew over it, but a new way may not be had until the phone is on some Wi-Fi again.
 pub(super) async fn reach(open: Option<&Route>, way: &mut Way) -> Result<Phone, PhoneError> {
+    // for a test at home of what the phone does by itself (`tools/alone.sh`): as if iOS let nobody in
+    if std::env::var_os("FREEFALL_STAY_OUT").is_some() {
+        tokio::time::sleep(TIME_TO_OPEN).await;
+        return Err(PhoneError::OutOfReach);
+    }
     match go_over(open, way).await {
         Some(phone) => Ok(phone),
         None => Phone::connect(way).await,

@@ -22,6 +22,7 @@ pub mod keeper;
 pub mod log;
 pub mod memory;
 pub mod phone;
+pub mod picture;
 pub mod ports;
 pub mod remote;
 pub mod seal;

@@ -108,6 +108,9 @@ what has been proved. It is loaded into every session through `CLAUDE.md`.
       Proof: the same requests outside, before and after. Open: over mobile data, and #49.
 - [~] S20 What is longer than a screen is read with one line instead of a thought for every screen. On the Mac 2026-12-25, the real Claude
       on a simulated phone: a chat of 60 messages 4 instead of 7 thoughts, a long web page 2 instead of 4 to 7 (#38). Open: on the phone.
+- [x] S21 An app is read and pressed while it is still coming to the front: it answers 0.2 to 0.6 s after it was asked for, and iOS says only
+      0.4 to 0.7 s later that it is in front (twelve apps, none hung). A finger, the keyboard and pictures still wait. Proof 2026-12-26, on
+      the phone at home: a tab in Saat 0.82 instead of 1.7 s, and 0.52 s through the phone's own tunnel.
 
 ## 3 Buttons
 
@@ -144,9 +147,11 @@ what has been proved. It is loaded into every session through `CLAUDE.md`.
       conversation, and his yes.
 - [ ] L5 A Dynamic Island that looks expensive, following the theme. Needs L1. Proof: pictures of every state on the phone.
       That iOS lets it change while the app works behind others was read in the phone's own log on 2026-12-25: 19 of 19 changes
-      allowed, for spoken and typed requests.
-- [~] L8 The first page without the list of recent things, which gets a page of its own, and long answers that can be read in every look
-      (asked for on 2026-12-26). The owner chooses from pictures before anything is built.
+      allowed, for spoken and typed requests. Tried 2026-12-26 (`feat/island`, research_notes/2026-12-26-island.md there): opened with an option
+      that ActivityKit does not declare, it stays open over other apps, through touches and changes of the app, and its words change twice
+      a second. Three proposals are drawn; the owner chooses. Open: the button on the right without a visit of the app.
+- [~] L10 The first page without the list of recent things, which gets a page of its own, and long answers that can be read in every look
+      (asked for on 2026-12-26). The owner chose from pictures: what matters large, and a tap opens the rest row by row. Being built.
 - [~] L9 The pages of the settings and the choice of a look, simpler and drawn on the Mac like the first page. Being built on
       `feat/app-pages`. Proof: seen on the phone, nothing of the old pages lost.
 - [ ] L6 Fresh eyes on all of it, two rounds at most. Needs L2 to L5.
@@ -237,7 +242,8 @@ what has been proved. It is loaded into every session through `CLAUDE.md`.
       Freefall the same day, with the owner's private network in the same tunnel. Proof: ten requests on mobile data in the median as fast
       as on Wi-Fi (on 2026-12-25 7.9 against 1.1 s), a tap in every app of the test list, and a whole day without going in again. Proof
       2026-12-26 of the first: twice ten of ten done, 0.1 to 6.6 s, 0.7 and 0.8 s in the median. In between the owner's own try failed, because
-      iOS ended the tunnel for its memory; since the fix it held while 190 MB came in, and two spoken requests were done, 5.4 and 2.9 s.
+      iOS ended the tunnel for its memory; since the fix it held while 190 MB came in, and two spoken requests were done, 5.4 and 2.9 s. At home by the same way
+      2026-12-26: a request with a picture 6.0 s, a reminder and a rating from the App Store in one sentence 5.5 s, both right.
       Open: the other apps, the day, what it draws, a request after hours of a locked phone, a phone that was locked a second ago (refused), and jobs of several parts outside: they go on only
       while the Mac's own way from home is still open.
 - [~] N2 A brain that needs no Mac. Needs N1, B2. Built 2026-12-25 on the same branch: Claude asked directly with a key, through

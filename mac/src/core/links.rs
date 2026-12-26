@@ -15,7 +15,7 @@ const KNOWN: [(&str, &str); 14] = [
     ("com.burbn.instagram", "instagram://user?username=NAME"),
     ("com.google.Maps", "the way there: comgooglemaps://?daddr=PLACE&directionsmode=driving"),
     ("ph.telegra.Telegraph", "tg://resolve?domain=NAME"),
-    ("com.atebits.Tweetie2", "twitter://user?screen_name=NAME"),
+    ("com.atebits.Tweetie2", "twitter://user?screen_name=NAME, twitter://post?message=TEXT writes a post but does not share it"),
     ("com.google.ios.youtube", "youtube://www.youtube.com/@NAME"),
     ("com.zhiliaoapp.musically", "snssdk1233://user/@NAME"),
     ("com.toyopagroup.picaboo", "snapchat://add/NAME"),
