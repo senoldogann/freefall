@@ -15,7 +15,10 @@ One after the other, from the top (`AGENTS.md`, the rule for every message). Wha
 3. Nothing ends by surprise: the owner renews the Claude sign-in on the Mac before 2027-01-01, and before 12 January the phone goes to iOS
    27.3.1 (F8). Before that the image that an update removes is taken off once, to see that the service brings it back.
 4. The slowest tenth of the owner's own requests, which take 62 % of his waiting. The log tells his requests from tests.
-5. Without the Mac the phone does by itself what needs no thought: abilities and opening apps, nothing that has to be copied to it.
+5. Without the Mac the phone does by itself what needs no thought: abilities and opening apps, nothing that has to be copied to it. Who thinks
+   then is chosen on the page "Beyin": the Claude app through its intent "Ask Claude" in Shortcuts, which counts toward the owner's
+   plan (first to be tried: does it give its text back, unseen, and how fast), the API credit of his team plan, or nobody. After a restart
+   of the phone the app leads him through the way in.
 6. The Dynamic Island that stays open, in the design the owner chooses. Then the vault, if he says yes.
 
 ## How to work with this file
@@ -138,7 +141,8 @@ One after the other, from the top (`AGENTS.md`, the rule for every message). Wha
       picture, so it starts listening and the Mac brings the app from before back at once. Proof: press on the owner's phone
       in another app, unlocked and locked; the other app is back within a second and the sentence was heard to the end.
       Pressed by the owner on 2026-12-25, over mobile data: the app from before was back 0.98 s after Freefall, 1.86 s after the
-      press, and the sentence was carried out. Open: the same on a locked phone.
+      press, and the sentence was carried out. Open: the same on a locked phone. And on mobile data the phone brings back the app
+      it read last, which is the wrong one if the owner has gone to another since (Codex on #56).
 - [~] T2 Action button, Control Center and lock screen control make it listen, also locked. Proof: each pressed once.
       Set up on the phone 2026-12-26 in all three places. Control Center listens with no app opened, and so does the Action button when the
       engine holds it for 0.85 s. Open: a real finger, the lock screen, and a locked phone; what that does for whoever presses is B6.

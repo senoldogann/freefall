@@ -5,7 +5,7 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
-use std::time::Duration;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use base64::Engine as _;
 use serde::{Deserialize, Serialize};
@@ -184,9 +184,12 @@ pub struct BridgeSender {
 }
 
 impl BridgeSender {
+    /// No number is used twice, not after a new start either: the phone may still be busy for a line that broke, and its answer comes over
+    /// the next one.
     pub fn new() -> (Self, Pump) {
         let (tx, calls) = mpsc::unbounded_channel();
-        (Self { next_id: Arc::new(AtomicU64::new(1)), tx }, Pump { calls, open: HashMap::new() })
+        let first = SystemTime::now().duration_since(UNIX_EPOCH).map_or(1, |since| u64::try_from(since.as_micros()).unwrap_or(1));
+        (Self { next_id: Arc::new(AtomicU64::new(first)), tx }, Pump { calls, open: HashMap::new() })
     }
 
     pub async fn call(&self, op: BridgeOp) -> Result<BridgeReply, PhoneError> {
@@ -456,6 +459,23 @@ impl Device for BridgeDevice {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// "Done" for a press on the line before must not count for a press on this one.
+    #[tokio::test(start_paused = true)]
+    async fn an_answer_to_the_line_before_counts_for_nothing() {
+        let (before, mut old) = BridgeSender::new();
+        let asked = tokio::spawn(async move { before.call(BridgeOp::IsLocked).await });
+        let (late, _) = old.next().await;
+        asked.abort();
+        std::thread::sleep(Duration::from_millis(1));
+        let (sender, mut pump) = BridgeSender::new();
+        let asked = tokio::spawn(async move { sender.call(BridgeOp::IsLocked).await });
+        let (id, _) = pump.next().await;
+        assert!(id > late);
+        pump.answer(late, BridgeReply::Bool { value: true });
+        pump.answer(id, BridgeReply::Bool { value: false });
+        assert!(matches!(asked.await, Ok(Ok(BridgeReply::Bool { value: false }))));
+    }
 
     #[tokio::test]
     async fn what_was_asked_is_answered_and_secrets_are_known_again() {
