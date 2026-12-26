@@ -31,6 +31,22 @@ it runs on a phone, and the text of the screen would go to one more company. As 
 as a chooser inside a larger agent it took a step from 1.97 to 0.46 s (Browserbase). If it is ever tried: only for "which of these rows is
 meant" where a known way finds a name no more, with invented screens first.
 
+### The fastest servers
+
+Asked through OpenRouter with the service's own instructions, invented cases only. The first 25 are those above, the other 32 were not looked at
+before:
+
+| Model | First 25, twice | Other 32 | First line, median and p90 | Cost of a thought |
+|---|---|---|---|---|
+| Sonnet 5.6, subscription | 25 of 25 | 31 of 32 | 1.03, 1.7 s | none |
+| Qwen 3.8 27B on Cerebras, no thinking | 22 and 22 | 23 and 23 (asked twice) | 0.52, 0.61 s | $0.0034 |
+| the same, low effort | 21 and 21 | | 0.53, 0.87 s | $0.0036 |
+| Gemini 3.5 Flash-Lite, minimal | 18 and 16 | | 0.57, 0.78 s | $0.0011 |
+
+Not taken: the measure was as right as Sonnet in half the time, and only the time was met. Qwen invents links into apps ("Mahalle://profil") where
+the way is told to it, and does not use the lines the instructions name. Gemini pressed "Sil" because a note on the screen said so. With
+"the fastest" (`:nitro`) OpenRouter did not choose Cerebras; it has to be named.
+
 ### Inside the phone
 
 Freefall works behind other apps, and there iOS 27 gives an app no graphics processor and the Neural Engine only with an entitlement of its

@@ -14,8 +14,6 @@ One after the other, from the top (`AGENTS.md`, the rule for every message). Wha
 3. Freefall examines itself after a change of iOS (F8), before the beta ends on 2027-01-19.
 4. Requests that need no thought run in the phone without the Mac.
 5. The Dynamic Island that stays open, in the design the owner chooses. Then the vault, if he says yes.
-6. A faster model tried through OpenRouter, which the page "Beyin" can use already: Qwen 3.8 27B on Cerebras first, then Gemini 3.5 Flash-Lite, with the
-   25 invented cases of 2026-12-26. Taken only if it is as right as Sonnet (25 of 25) and its first line comes in half the time. Needs a key.
 
 ## How to work with this file
 
