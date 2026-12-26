@@ -199,6 +199,8 @@ final class Link {
     var onChange: (Bool) -> Void = { _ in }
 
     private var key = Key.load()
+    /// Whether this Mac was told the apps since this app was started. It keeps them on its disk, and the list is some 25 KB.
+    private(set) var hasToldApps = false
     private var listener: NWListener?
     private var opened = ContinuousClock.now
     /// Whoever proved to know the key last.
@@ -249,6 +251,7 @@ final class Link {
     func replace(with new: Key) {
         guard new.save() else { return }
         key = new
+        hasToldApps = false
         mac?.hangUp()
         ring()
     }
@@ -260,6 +263,7 @@ final class Link {
 
     /// Whether the phone can be read and pressed by its own tunnel now, and once what apps it has, as the engine wrote them.
     func tell(isReady: Bool, isOutside: Bool, apps: String?) {
+        if mac != nil, apps != nil { hasToldApps = true }
         mac?.send(line: #"{"type":"local","ready":\#(isReady),"is_outside":\#(isOutside),"apps":\#(apps ?? "[]")}"#)
     }
 
