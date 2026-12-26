@@ -5,9 +5,12 @@ enum RouteWire {
     static let bundle = "dev.freefall.app.route"
     /// Sent through iOS whenever `State` has changed. It carries nothing.
     static let changed = "dev.freefall.route.changed"
+    /// The diagnostic has changed. Reading it does not check or retry the way in.
+    static let diagnosticsChanged = "dev.freefall.route.diagnosticsChanged"
 
     enum Wish: Codable, Sendable {
         case state
+        case diagnostics
         /// Asks for a page on which the owner lets this phone into his private network.
         case login
         /// What this phone lets a Mac in with (`mac/src/remote.rs`).

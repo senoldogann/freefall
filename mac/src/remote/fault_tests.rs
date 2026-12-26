@@ -56,7 +56,7 @@ async fn refused_tcp_identifies_which_port_was_dialed() {
     let failure = assert_failure(result, Stage::FirstTcp, port, PortSource::LastGood, "ConnectionRefused");
     assert!(failure.error.contains("errno"));
     let second = Step::at(Stage::SecondTcp, start, port, PortSource::ListenerReply);
-    let result = dial_listener(LOCALHOST, port, None, &second, start + TIME_TO_ENTER).await;
+    let result = dial_listener(LOCALHOST, port, None, &second).await;
     assert_failure(result, Stage::SecondTcp, port, PortSource::ListenerReply, "ConnectionRefused");
 }
 
@@ -71,12 +71,10 @@ async fn pairing_close_reset_silence_and_bad_json_are_distinguished() {
     ] {
         let (socket, port, task) = peer(fault).await;
         let start = Instant::now();
-        let step = Step::at(Stage::PairingCheck, start, port, PortSource::Bonjour);
-        let budget = Duration::from_millis(100);
-        let result = check_pairing(socket, &record, step, start + budget).await;
+        let result = enter_at(socket, LOCALHOST, &record, None, (port, PortSource::Bonjour), start).await;
         let failure = assert_failure(result, Stage::PairingCheck, port, PortSource::Bonjour, error);
         if error == "timeout" {
-            assert!(failure.ms >= budget.as_millis());
+            assert!(failure.ms >= TIME_TO_ENTER.as_millis());
             task.abort();
         } else {
             task.await.expect("peer finished");
@@ -90,7 +88,7 @@ async fn listener_bad_reply_stays_at_the_control_port() {
     let mut control = RemotePairingClient::new(RpPairingSocket::new(socket), NAME);
     let start = Instant::now();
     let step = Step::at(Stage::Listener, start, port, PortSource::Usual);
-    let result = request_listener(&mut control, step, start + TIME_TO_ENTER).await;
+    let result = request_listener(&mut control, &step).await;
     assert_failure(result, Stage::Listener, port, PortSource::Usual, "unexpected_reply");
     drop(control);
     task.await.expect("peer finished");
@@ -101,7 +99,7 @@ async fn tls_uses_the_port_returned_by_the_listener() {
     let (socket, port, task) = peer(Fault::Reply(b"\x00\x03\x03\x00\x00")).await;
     let start = Instant::now();
     let step = Step::at(Stage::Tls, start, port, PortSource::ListenerReply);
-    let result = secure(socket, &[0; 32], step, start + TIME_TO_ENTER).await;
+    let result = secure(socket, &[0; 32], &step).await;
     assert_failure(result, Stage::Tls, port, PortSource::ListenerReply, "idevice 16/0");
     task.await.expect("peer finished");
 }
@@ -111,7 +109,7 @@ async fn directory_close_uses_the_port_returned_by_the_tunnel() {
     let (socket, port, task) = peer(Fault::Close).await;
     let start = Instant::now();
     let step = Step::at(Stage::ServiceDirectory, start, port, PortSource::TunnelReply);
-    let result = read_directory(std::future::ready(Ok(socket)), step, start + TIME_TO_ENTER).await;
+    let result = read_directory(std::future::ready(Ok(socket)), &step).await;
     assert_failure(result, Stage::ServiceDirectory, port, PortSource::TunnelReply, "UnexpectedEof");
     task.await.expect("peer finished");
 }

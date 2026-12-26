@@ -1,13 +1,9 @@
 use std::borrow::Cow;
 use std::error::Error;
-use std::future::Future;
 use std::io;
-use std::panic::AssertUnwindSafe;
-
-use futures_util::FutureExt;
 use idevice::IdeviceError;
 use serde::{Deserialize, Serialize};
-use tokio::time::{Instant, timeout_at};
+use tokio::time::Instant;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -45,9 +41,8 @@ pub struct RouteFailure {
     pub error: String,
 }
 
-#[derive(Clone)]
 pub(crate) struct Step {
-    stage: Stage,
+    pub(crate) stage: Stage,
     start: Instant,
     port: Option<u16>,
     source: PortSource,
@@ -88,14 +83,6 @@ impl Step {
 
     pub(crate) fn device(&self, error: &IdeviceError) -> RouteFailure {
         self.failed(device_error(error))
-    }
-
-    pub(crate) async fn before<T>(&self, until: Instant, work: impl Future<Output = Result<T, IdeviceError>>) -> Result<T, RouteFailure> {
-        match timeout_at(until, AssertUnwindSafe(work).catch_unwind()).await {
-            Ok(Ok(result)) => result.map_err(|error| self.device(&error)),
-            Ok(Err(_)) => Err(self.failed("protocol_panic")),
-            Err(_) => Err(self.failed("timeout")),
-        }
     }
 }
 

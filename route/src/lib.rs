@@ -41,15 +41,19 @@ enum Wish {
 enum Answer {
     /// `was_open`: nothing had to be done for it.
     Open { was_open: bool, ms: f64 },
-    OpenFailed { failure: RouteFailure },
     State { is_open: bool, answers: bool, ms: f64 },
     Looked { things: usize, is_locked: bool, was_anew: bool, ms: f64 },
     Resting,
     Gone { why: String },
     Dropped,
-    /// Swift takes both out as they stand here, so their order counts (`ios/Route/Holder.swift`).
+    /// Swift takes these out as they stand here, so their order counts (`ios/Route/Holder.swift`).
     Worked { slow: String, failure: Option<RouteFailure>, reply: Box<BridgeReply> },
-    Failed { why: String, is_open: bool },
+    Failed {
+        why: String,
+        is_open: bool,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        failure: Option<RouteFailure>,
+    },
 }
 
 /// Who is told, and with what. Swift promises that it may be used from any thread until it was called.
@@ -117,7 +121,7 @@ async fn gone(held: Option<&LocalPhone>) -> String {
 }
 
 fn failed(why: impl ToString, held: Option<&LocalPhone>) -> Answer {
-    Answer::Failed { why: why.to_string(), is_open: held.is_some_and(LocalPhone::is_open) }
+    Answer::Failed { why: why.to_string(), is_open: held.is_some_and(LocalPhone::is_open), failure: None }
 }
 
 async fn fulfil(wish: Wish, record: &[u8], held: &mut Option<LocalPhone>) -> Answer {
@@ -132,7 +136,11 @@ async fn fulfil(wish: Wish, record: &[u8], held: &mut Option<LocalPhone>) -> Ans
                 *held = Some(phone);
                 Answer::Open { was_open: false, ms: ms() }
             }
-            Err(failure) => Answer::OpenFailed { failure },
+            Err(failure) => Answer::Failed {
+                why: failure.to_string(),
+                is_open: held.as_ref().is_some_and(LocalPhone::is_open),
+                failure: Some(failure),
+            },
         };
     }
     if matches!(wish, Wish::Drop) {
@@ -212,7 +220,7 @@ mod tests {
         assert_eq!(ask(r#"{"do":"gone"}"#)["kind"], "gone");
         // there is no tunnel on this Mac, and a record that is none is not even looked at
         let answer = ask(r#"{"do":"open","port":0,"through":0}"#);
-        assert_eq!(answer["kind"], "open_failed");
+        assert_eq!((answer["kind"].as_str(), answer["is_open"].as_bool()), (Some("failed"), Some(false)));
         assert_eq!(answer["failure"]["stage"], "tunnel_interface");
         assert_eq!(answer["failure"]["port"], 49152);
         assert_eq!(answer["failure"]["port_source"], "usual");

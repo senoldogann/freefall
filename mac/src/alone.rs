@@ -136,7 +136,7 @@ impl LocalPhone {
             Ok(phone) => Ok(self.phone.insert(phone)),
             Err(error) => {
                 if let Some(step) = service {
-                    let cause = match remote::transport_error(&self.route.tunnel).await {
+                    let cause = match remote::transport_error(&self.route.tunnel) {
                         Some(cause) => cause,
                         None => service_error(&error),
                     };

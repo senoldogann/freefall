@@ -4,7 +4,7 @@ import Network
 
 /// Holds the way into the phone, inside the tunnel. iOS puts the app to sleep half a minute after it has left the screen and takes its
 /// connections, but not its tunnel, and outside no new way is to be had.
-actor Holder {
+actor Holder: RouteHolding {
     /// What the engine says (`route/src/lib.rs`).
     struct Answer: Decodable, Sendable {
         let kind: String
@@ -17,17 +17,20 @@ actor Holder {
         /// The services had to be opened for it.
         let wasAnew: Bool?
         let why: String?
-        let failure: RouteWire.Failure?
 
         private enum CodingKeys: String, CodingKey {
-            case kind, ms, answers, things, why, failure
+            case kind, ms, answers, things, why
             case wasOpen = "was_open"
             case isOpen = "is_open"
             case isLocked = "is_locked"
             case wasAnew = "was_anew"
         }
 
-        static func failed(_ why: String) -> Self { Self(kind: "failed", ms: nil, wasOpen: nil, isOpen: false, answers: nil, things: nil, isLocked: nil, wasAnew: nil, why: why, failure: nil) }
+        static func failed(_ why: String) -> Self { Self(kind: "failed", ms: nil, wasOpen: nil, isOpen: false, answers: nil, things: nil, isLocked: nil, wasAnew: nil, why: why) }
+    }
+
+    private struct OpenFailure: Decodable {
+        let failure: RouteWire.Failure
     }
 
     enum Opening {
@@ -62,13 +65,15 @@ actor Holder {
         for (port, source) in candidates {
             guard let port, tried.insert(port).inserted else { continue }
             let start = ContinuousClock.now
-            let answer = await ask(#"{"do":"open","port":\#(port),"port_source":"\#(source.rawValue)","through":\#(interface)}"#, with: record)
-            if answer.kind == "open", let ms = answer.ms {
+            let line = await tell(#"{"do":"open","port":\#(port),"port_source":"\#(source.rawValue)","through":\#(interface)}"#, with: record)
+            let data = Data(line.utf8)
+            let decoder = JSONDecoder()
+            if let answer = try? decoder.decode(Answer.self, from: data), answer.kind == "open" {
                 last = port
-                return .ready(ms: ms, after: failures)
+                return .ready(ms: answer.ms ?? 0, after: failures)
             }
-            if let failure = answer.failure {
-                failures.append(failure)
+            if let answer = try? decoder.decode(OpenFailure.self, from: data) {
+                failures.append(answer.failure)
             } else {
                 let took = (ContinuousClock.now - start).components
                 let ms = UInt64(took.seconds) * 1_000 + UInt64(took.attoseconds / 1_000_000_000_000_000)
@@ -81,24 +86,28 @@ actor Holder {
     /// What the engine answers to the Mac. Nil if there was nobody to ask.
     func work(_ op: String) async -> Work? {
         let line = await tell(#"{"do":"work","op":\#(op)}"#, with: nil)
-        guard let head = line.prefixMatch(of: /\{"kind":"worked","slow":"([^"]*)","failure":(null|\{[^}]*\}),"reply":/), line.hasSuffix("}") else { return nil }
+        guard let head = line.prefixMatch(of: /\{"kind":"worked","slow":"([^"]*)",(?:"failure":(null|\{(?:[^"{}]|"(?:[^"\\]|\\.)*")*\}),)?"reply":/), line.hasSuffix("}") else { return nil }
         if !head.1.isEmpty { Diary.note(String(head.1)) }
         let failure: RouteWire.Failure?
-        do {
-            failure = head.2 == "null" ? nil : try JSONDecoder().decode(RouteWire.Failure.self, from: Data(head.2.utf8))
-        } catch {
-            Diary.note("unreadable service diagnostic")
-            return nil
+        if let diagnostic = head.2, diagnostic != "null" {
+            do {
+                failure = try JSONDecoder().decode(RouteWire.Failure.self, from: Data(diagnostic.utf8))
+            } catch {
+                Diary.note("unreadable service diagnostic")
+                failure = nil
+            }
+        } else {
+            failure = nil
         }
         return Work(reply: String(line[head.range.upperBound...].dropLast()), failure: failure)
     }
 
-    func state() async -> Answer { await ask(#"{"do":"ask"}"#, with: nil) }
+    func isOpen() async -> Bool { await ask(#"{"do":"ask"}"#, with: nil).isOpen == true }
     func look() async -> Answer { await ask(#"{"do":"look"}"#, with: nil) }
     func drop() async { _ = await ask(#"{"do":"drop"}"#, with: nil) }
     /// Returns when the way that is open now has ended, and why.
     func untilGone() async -> String { await ask(#"{"do":"gone"}"#, with: nil).why ?? "?" }
-    func rest() async -> Answer { await ask(#"{"do":"rest"}"#, with: nil) }
+    func rest() async { _ = await ask(#"{"do":"rest"}"#, with: nil) }
 
     private func ask(_ wish: String, with record: Data?) async -> Answer {
         (try? JSONDecoder().decode(Answer.self, from: Data(await tell(wish, with: record).utf8))) ?? .failed("unreadable")

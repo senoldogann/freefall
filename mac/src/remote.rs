@@ -16,6 +16,8 @@ use std::num::NonZeroU32;
 use std::sync::Arc;
 use std::time::Duration;
 
+use futures_util::FutureExt;
+
 use futures_util::stream::{FuturesUnordered, StreamExt};
 use idevice::provider::IdeviceProvider;
 use idevice::remote_pairing::{RemotePairingClient, RemotePairingLockdownService, RpPairingFile, RpPairingSocket, connect_tls_psk_tunnel_native};
@@ -315,72 +317,64 @@ pub async fn enter(door: TcpStream, address: Ipv4Addr, record: &[u8], through: T
 pub(crate) async fn enter_at(
     door: TcpStream, address: Ipv4Addr, record: &[u8], through: Through, control_port: (u16, PortSource), start: Instant,
 ) -> Result<Route, RouteFailure> {
-    let until = Instant::now() + TIME_TO_ENTER;
     let (port, source) = control_port;
-    let pairing = Step::at(Stage::PairingCheck, start, port, source);
-    let first = SockRef::from(&door).try_clone().map_err(|error| pairing.failed(io_error(&error)))?;
-    let mut control = check_pairing(door, record, pairing, until).await?;
-    let listener = Step::at(Stage::Listener, start, port, source);
-    let port = request_listener(&mut control, listener, until).await?;
-    let second = Step::at(Stage::SecondTcp, start, port, PortSource::ListenerReply);
-    let pipe = dial_listener(address, port, through, &second, until).await?;
-    let lines = Lines([first, SockRef::from(&pipe).try_clone().map_err(|error| second.failed(io_error(&error)))?]);
-    let tls = Step::at(Stage::Tls, start, port, PortSource::ListenerReply);
-    let (mut tunnel, directory) = secure(pipe, control.encryption_key(), tls, until).await?;
-    let rsd = Step::at(Stage::ServiceDirectory, start, directory, PortSource::TunnelReply);
-    let services = match read_directory(tunnel.connect(directory), rsd, until).await {
-        Ok(services) => services,
-        Err(mut failure) => {
-            if let Some(error) = transport_error(&tunnel).await { failure.error = error }
-            return Err(failure);
-        }
-    };
+    let mut step = Step::at(Stage::PairingCheck, start, port, source);
+    match tokio::time::timeout(TIME_TO_ENTER, shake_hands(door, address, record, through, &mut step, start)).await {
+        Ok(result) => result,
+        Err(_) => Err(step.failed("timeout")),
+    }
+}
+
+async fn shake_hands(
+    door: TcpStream, address: Ipv4Addr, record: &[u8], through: Through, step: &mut Step, start: Instant,
+) -> Result<Route, RouteFailure> {
+    let mut record = RpPairingFile::from_bytes(record).map_err(|error| step.device(&error))?;
+    let first = SockRef::from(&door).try_clone().map_err(|error| step.failed(io_error(&error)))?;
+    let mut control = RemotePairingClient::new(RpPairingSocket::new(door), NAME);
+    control.attempt_pair_verify().await.map_err(|error| step.device(&error))?;
+    control.validate_pairing(&mut record).await.map_err(|error| step.device(&error))?;
+    step.stage = Stage::Listener;
+    let port = request_listener(&mut control, step).await?;
+    *step = Step::at(Stage::SecondTcp, start, port, PortSource::ListenerReply);
+    let pipe = dial_listener(address, port, through, step).await?;
+    let lines = Lines([first, SockRef::from(&pipe).try_clone().map_err(|error| step.failed(io_error(&error)))?]);
+    step.stage = Stage::Tls;
+    let (mut tunnel, directory) = secure(pipe, control.encryption_key(), step).await?;
+    *step = Step::at(Stage::ServiceDirectory, start, directory, PortSource::TunnelReply);
+    let services = read_directory(tunnel.connect(directory), step).await.map_err(|mut failure| {
+        if let Some(error) = transport_error(&tunnel) { failure.error = error }
+        failure
+    })?;
     // iOS hangs up on a heartbeat here. TCP keepalive tells when the tunnel has gone.
     Ok(Route { tunnel, services, kind: Kind::Anywhere, pulse: None, held: Some(Arc::new((control, lines))) })
 }
 
-async fn check_pairing(door: TcpStream, record: &[u8], step: Step, until: Instant) -> Result<Control, RouteFailure> {
-    step.before(until, async {
-        let mut record = RpPairingFile::from_bytes(record)?;
-        let mut control = RemotePairingClient::new(RpPairingSocket::new(door), NAME);
-        control.attempt_pair_verify().await?;
-        control.validate_pairing(&mut record).await?;
-        Ok(control)
-    }).await
+async fn request_listener(control: &mut Control, step: &Step) -> Result<u16, RouteFailure> {
+    control.create_tcp_listener().await.map_err(|error| step.device(&error))
 }
 
-async fn request_listener(control: &mut Control, step: Step, until: Instant) -> Result<u16, RouteFailure> {
-    step.before(until, control.create_tcp_listener()).await
+async fn dial_listener(address: Ipv4Addr, port: u16, through: Through, step: &Step) -> Result<TcpStream, RouteFailure> {
+    dial(SocketAddr::new(address.into(), port), through).await.map_err(|error| step.device(&error))
 }
 
-async fn dial_listener(address: Ipv4Addr, port: u16, through: Through, step: &Step, until: Instant) -> Result<TcpStream, RouteFailure> {
-    step.before(until, dial(SocketAddr::new(address.into(), port), through)).await
+async fn secure(pipe: TcpStream, key: &[u8], step: &Step) -> Result<(AdapterHandle, u16), RouteFailure> {
+    let pipe = connect_tls_psk_tunnel_native(pipe, key).await.map_err(|error| step.device(&error))?;
+    let place = |text: &str| text.parse::<IpAddr>().map_err(|error| step.device(&IdeviceError::UnexpectedResponse(format!("address in the tunnel: {error}"))));
+    let (ours, theirs) = (place(&pipe.info.client_address)?, place(&pipe.info.server_address)?);
+    let (mtu, directory) = (usize::from(pipe.info.mtu), pipe.info.server_rsd_port);
+    let mut adapter = Adapter::new(Box::new(pipe.into_inner()), ours, theirs);
+    adapter.set_mss(mtu.min(8192) - 60);
+    Ok((adapter.to_async_handle(), directory))
 }
 
-async fn secure(pipe: TcpStream, key: &[u8], step: Step, until: Instant) -> Result<(AdapterHandle, u16), RouteFailure> {
-    step.before(until, async {
-        // The pinned client exchanges CDTunnel settings over TLS in this call.
-        let pipe = connect_tls_psk_tunnel_native(pipe, key).await?;
-        let (ours, theirs) = (pipe.info.client_address.parse::<IpAddr>()?, pipe.info.server_address.parse::<IpAddr>()?);
-        let (mtu, directory) = (usize::from(pipe.info.mtu), pipe.info.server_rsd_port);
-        let mss = mtu.min(8192).checked_sub(60).filter(|mss| *mss > 0)
-            .ok_or_else(|| IdeviceError::UnexpectedResponse("invalid tunnel MTU".into()))?;
-        let mut adapter = Adapter::new(Box::new(pipe.into_inner()), ours, theirs);
-        adapter.set_mss(mss);
-        Ok((adapter.to_async_handle(), directory))
-    }).await
-}
-
-async fn read_directory<S: ReadWrite>(stream: impl Future<Output = std::io::Result<S>>, step: Step, until: Instant) -> Result<RsdHandshake, RouteFailure> {
-    step.before(until, async { RsdHandshake::new(stream.await?).await }).await
+async fn read_directory<S: ReadWrite>(stream: impl Future<Output = std::io::Result<S>>, step: &Step) -> Result<RsdHandshake, RouteFailure> {
+    let stream = stream.await.map_err(|error| step.failed(io_error(&error)))?;
+    RsdHandshake::new(stream).await.map_err(|error| step.device(&error))
 }
 
 /// The adapter exposes the original socket error only in its close reason.
-pub(crate) async fn transport_error(tunnel: &AdapterHandle) -> Option<String> {
-    if !tunnel.is_closed() {
-        return None;
-    }
-    let reason = tunnel.closed().await;
+pub(crate) fn transport_error(tunnel: &AdapterHandle) -> Option<String> {
+    let reason = tunnel.closed().now_or_never()?;
     if let Some((_, rest)) = reason.split_once(", code Some(") {
         let (number, _) = rest.split_once("): ")?;
         return Some(io_error(&std::io::Error::from_raw_os_error(number.parse().ok()?)));
