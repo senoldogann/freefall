@@ -379,22 +379,26 @@ impl Crew for Shift<'_> {
         tokio::time::timeout(TIME_TO_REPEAT, answer).await.ok().flatten()
     }
 
-    async fn lead_to(&mut self, gate: &Gate) -> Result<(), Broken> {
+    fn has_word(&self) -> bool {
+        !self.service.put_off.is_empty() || self.app.as_ref().is_some_and(|app| !app.incoming.is_empty())
+    }
+
+    async fn lead_to(&mut self, gate: &Gate) -> Result<bool, Broken> {
         let app = gate.apps.first();
         match &mut self.reach {
             Reach::Here(phone) => {
                 phone.let_go();
                 match app {
                     // on a locked phone he finds it when he comes
-                    Some(bundle_id) if !phone.is_locked().await.unwrap_or(true) => phone.open(bundle_id, None).await.map(drop).map_err(|_| Broken::Off),
-                    _ => Ok(()),
+                    Some(bundle_id) if !phone.is_locked().await.unwrap_or(true) => phone.open(bundle_id, None).await.map(|_| true).map_err(|_| Broken::Off),
+                    _ => Ok(false),
                 }
             }
             Reach::Bridge(device, pump) => {
                 device.let_go();
-                let Some(bundle_id) = app else { return Ok(()) };
+                let Some(bundle_id) = app else { return Ok(false) };
                 let opened = through(pump, self.app.as_deref_mut(), &mut self.service.put_off, comes_next, device.open(bundle_id, None)).await;
-                opened.and_then(Result::ok).map(drop).ok_or(Broken::Off)
+                opened.and_then(Result::ok).map(|_| true).ok_or(Broken::Off)
             }
             Reach::Afar => Err(Broken::Off),
         }

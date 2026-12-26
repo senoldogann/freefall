@@ -87,12 +87,17 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
             let patience = if matches!(order, Order::Person { .. }) { WHO_PATIENCE } else { HANDS_PATIENCE };
             match tokio::time::timeout(patience, answer).await {
                 Ok(Ok(Ok(text))) => {
-                    self.task.book.settle(State::Confirmed)?;
+                    // a question says nothing about the step before it, which may be a message whose proof nobody has seen yet
+                    if !leaves_nothing {
+                        self.task.book.settle(State::Confirmed)?;
+                    }
                     self.told.push(text.clone());
                     return Ok(Next::Said { text, is_question });
                 }
                 Ok(Ok(Err(why))) => {
-                    self.task.book.settle(State::Absent)?;
+                    if !leaves_nothing {
+                        self.task.book.settle(State::Absent)?;
+                    }
                     return refuse(format!("the phone cannot do this by itself ({why}); {other_way}"));
                 }
                 _ => {}

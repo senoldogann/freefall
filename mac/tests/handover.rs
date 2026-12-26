@@ -148,6 +148,8 @@ struct Owner {
     slowness: i64,
     is_silent: bool,
     led: usize,
+    is_locked: bool,
+    has_word: bool,
     cards: Vec<String>,
 }
 
@@ -180,9 +182,16 @@ impl Crew for Owner {
         None
     }
 
-    async fn lead_to(&mut self, _gate: &Gate) -> Result<(), Broken> {
+    fn has_word(&self) -> bool {
+        self.has_word
+    }
+
+    async fn lead_to(&mut self, _gate: &Gate) -> Result<bool, Broken> {
+        if self.is_locked {
+            return Ok(false);
+        }
         self.led += 1;
-        Ok(())
+        Ok(true)
     }
 
     async fn look(&mut self) -> Option<Screen> {
@@ -209,7 +218,7 @@ impl Crew for Owner {
 
 async fn called(errand: &'static Errand) -> (Runner, Owner) {
     let now = date(2026, 12, 26).at(18, 42, 0, 0);
-    let mut owner = Owner { errand, shelf: Shelf::default(), now, page: screen(errand.app, errand.page), asked: 0, coming: None, slowness: 2, is_silent: false, led: 0, cards: Vec::new() };
+    let mut owner = Owner { errand, shelf: Shelf::default(), now, page: screen(errand.app, errand.page), asked: 0, coming: None, slowness: 2, is_silent: false, led: 0, is_locked: false, has_word: false, cards: Vec::new() };
     jobs::save(&mut owner.shelf, Job::of_one("a1", errand.said, false, gate(errand, now), &[], now)).expect("kept");
     let mut runner = Runner::default();
     runner.go_on(&mut owner).await.expect("kept");
@@ -292,6 +301,48 @@ async fn his_word_comes_before_a_verdict_that_is_on_its_way() {
     assert_eq!(owner.shelf.0, after);
 }
 
+/// "3 / 3" was seen, and by the time that is told he has begun again.
+#[tokio::test]
+async fn a_count_that_went_back_is_another_page() {
+    let (mut runner, mut owner) = called(&ERRANDS[0]).await;
+    let count = |done: usize| screen("Ayarlar", &["Vokal Kestirmeler", &format!("{done} / 3"), "Vazgeç"]);
+    (owner.slowness, owner.page) = (8, count(3));
+    wait(&mut runner, &mut owner, 7).await;
+    assert!(owner.coming.is_some());
+    owner.coming = owner.coming.map(|(_, at)| (Verdict::Done, at));
+    owner.page = count(1);
+    wait(&mut runner, &mut owner, 30).await;
+    assert!(runner.open_call(&owner.shelf).is_some());
+}
+
+/// His no came in while the screen was read, and nobody has looked at it yet.
+#[tokio::test]
+async fn nobody_goes_on_over_a_word_of_his_that_waits() {
+    let (mut runner, mut owner) = called(&ERRANDS[1]).await;
+    owner.page = screen("Trendyol", ERRANDS[1].then[3].1);
+    wait(&mut runner, &mut owner, 5).await;
+    assert!(owner.coming.is_some());
+    owner.has_word = true;
+    wait(&mut runner, &mut owner, 30).await;
+    assert!(runner.open_call(&owner.shelf).is_some());
+    owner.has_word = false;
+    let now = owner.now;
+    runner.answer(&mut owner.shelf, false, now).expect("kept");
+    wait(&mut runner, &mut owner, 30).await;
+    assert!(runner.open_call(&owner.shelf).is_none() && !runner.has_work(&owner.shelf, "", false, owner.now));
+}
+
+/// A phone that was locked shows him the page when he comes back to it.
+#[tokio::test]
+async fn a_page_that_was_not_opened_is_still_to_be_opened() {
+    let (mut runner, mut owner) = called(&ERRANDS[1]).await;
+    assert!(owner.shelf.0[0].gate(1).is_some_and(|gate| gate.was_led));
+    owner.is_locked = true;
+    runner.make_way(&mut owner.shelf).expect("kept");
+    runner.go_on(&mut owner).await.expect("kept");
+    assert_eq!((owner.led, owner.shelf.0[0].gate(1).map(|gate| gate.was_led)), (1, Some(false)));
+}
+
 #[tokio::test]
 async fn a_model_that_does_not_answer_is_asked_again() {
     let (mut runner, mut owner) = called(&ERRANDS[1]).await;
@@ -327,7 +378,7 @@ async fn nobody_brings_him_back_to_the_page_a_second_time() {
     wait(&mut runner, &mut owner, 30).await;
     assert_eq!((owner.led, owner.cards.len(), owner.asked), (1, 2, 0));
     assert!(runner.open_call(&owner.shelf).is_some());
-    let later = owner.now.saturating_add(3.minutes());
+    let later = owner.now.saturating_add(11.minutes());
     assert!(!runner.is_undisturbed(&owner.shelf, later));
 }
 
