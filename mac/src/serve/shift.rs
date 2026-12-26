@@ -10,7 +10,7 @@ use tracing::{info, warn};
 use super::remember;
 use super::appointment::TIME_TO_SAY_IT;
 use super::talk::{Guess, judge};
-use super::work::{Begun, Share, Wish};
+use super::work::{Begun, Share, Unproven, Wish};
 use super::{BROKE_OFF, ServeError, Service, now};
 use crate::afar::{self, Reach};
 use crate::agent::{self, AgentError, Outcome, Proof, Report};
@@ -19,7 +19,7 @@ use crate::bridge::Pump;
 use crate::companion::{Companion, FromApp, JobLine, ToApp};
 use crate::core::catalog::Catalog;
 use crate::core::inquiry::Inquiry;
-use crate::core::job::{End, Gate, Job};
+use crate::core::job::{End, Gate, Job, State};
 use crate::core::narrate::Doing;
 use crate::core::order::Order;
 use crate::core::screen::Screen;
@@ -141,8 +141,21 @@ impl Service {
         let mut runner = std::mem::take(&mut self.runner);
         let result = runner.go_on(&mut Shift { service: self, reach, catalog, app }).await;
         self.runner = runner;
+        self.settle_lesson()?;
         self.opened = self.opened.map(|_| Instant::now());
         Ok(result?)
+    }
+
+    /// Learns from the part that was just done, now that it was looked for what came of it. Where that is still open nobody learns anything.
+    fn settle_lesson(&mut self) -> Result<(), StoreError> {
+        let Some(Unproven { job, part, said, pattern, report }) = self.unproven.take() else { return Ok(()) };
+        let end = jobs::find(&self.jobs, &job).and_then(|job| job.part(part)).map(|part| (part.state.clone(), part.tries));
+        match (end, pattern) {
+            (Some((State::Proven, _)), pattern) => self.draw_lesson(&said, pattern.as_deref(), &report, true),
+            // its proof was not there, whatever the habit said
+            (Some((State::Waiting | State::Failed { .. }, 1..)), Some(pattern)) => self.habits.use_one(&pattern, false, now()),
+            _ => Ok(()),
+        }
     }
 
     /// Everything that can be done now, for planned work, before the phone goes back to sleep. How it ended is told only if
@@ -308,15 +321,15 @@ impl Crew for Shift<'_> {
 
     async fn act(&mut self, job: &Job, number: usize) -> Result<Outcome, Broken> {
         self.service.last_app = job.part(number).map(|part| part.app.clone()).unwrap_or_default();
-        let request = job.brief(number);
-        self.work(&Wish { id: &job.id, is_watched: !job.is_planned, request: &request, words: &job.words, is_new_talk: true, page: None, share: Some(Share { part: number, proof: None }) }).await
+        let (request, alone) = (job.brief(number), job.alone(number, now()));
+        self.work(&Wish { id: &job.id, is_watched: !job.is_planned, request: &request, words: &job.words, is_new_talk: true, page: None, share: Some(Share { part: number, proof: None, alone: alone.as_ref() }) }).await
     }
 
     async fn check(&mut self, job: &Job, number: usize) -> Result<bool, Broken> {
         let Some(proof) = Proof::of(job, number) else { return Ok(false) };
         let (request, start) = (proof.request(), Instant::now());
         // there is nothing to ask the owner when somebody only looks
-        let outcome = self.work(&Wish { id: &job.id, is_watched: false, request: &request, words: &job.words, is_new_talk: true, page: None, share: Some(Share { part: number, proof: Some(&proof) }) }).await?;
+        let outcome = self.work(&Wish { id: &job.id, is_watched: false, request: &request, words: &job.words, is_new_talk: true, page: None, share: Some(Share { part: number, proof: Some(&proof), alone: None }) }).await?;
         let is_seen = matches!(outcome, Outcome::Done(_));
         info!(part = number, is_seen, ms = start.elapsed().as_secs_f64() * 1000.0, "looked for its proof");
         Ok(is_seen)

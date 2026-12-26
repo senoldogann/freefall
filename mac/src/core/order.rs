@@ -29,6 +29,8 @@ pub enum Order {
     Visit { links: Vec<String>, text: String },
 }
 
+const WEATHER: &str = "Hava Durumu";
+
 impl Order {
     /// What it is called on the way to the app.
     pub fn kind(&self) -> &'static str {
@@ -64,6 +66,16 @@ impl Order {
             (Self::Remind { text, at, days }, Self::Remind { text: said, at: other, days: others }) => at == other && days == others && (at.is_some() || fold(text) == fold(said)),
             _ => self == other,
         }
+    }
+
+    /// The lines that lead to the same on the screen, where one app of the phone always shows it. The model wrote just these after a no.
+    pub fn on_screen(&self) -> Option<Vec<String>> {
+        let Self::Weather { place, .. } = self else { return None };
+        let start = match place.as_ref().map(|place| place.replace(['"', '\\'], "")).filter(|place| !place.trim().is_empty()) {
+            None => format!("open \"{WEATHER}\""),
+            Some(place) => format!("find \"{WEATHER}\" \"{place}\""),
+        };
+        Some(vec![start, "look".to_owned()])
     }
 
     /// For the owner.
@@ -187,6 +199,10 @@ mod tests {
         let is_like = |name: &str, a: &[&str], b: &[&str]| order(name, a).zip(order(name, b)).is_some_and(|(a, b)| a.is_like(&b));
         assert!(is_like("alarm", &["2026-12-25 07:00"], &["2026-12-25 07:00", "Uyan"]) && is_like("event", &["Dişçi", "2026-12-25 15:00"], &["Dişçi randevusu", "2026-12-25 15:00", "2026-12-25 16:00"]));
         assert!(is_like("remind", &["süt"], &["Süt!"]) && !is_like("remind", &["süt"], &["ekmek"]) && !is_like("alarm", &["2026-12-25 07:00"], &["2026-12-25 07:30"]) && !is_like("timer", &["600"], &["60"]));
+        let on_screen = |name: &str, words: &[&str]| order(name, words).and_then(|order| order.on_screen());
+        assert_eq!(on_screen("weather", &["2026-12-25"]), Some(vec!["open \"Hava Durumu\"".to_owned(), "look".to_owned()]));
+        assert_eq!(on_screen("weather", &["2026-12-25", "Oulu"]), Some(vec!["find \"Hava Durumu\" \"Oulu\"".to_owned(), "look".to_owned()]));
+        assert_eq!(on_screen("agenda", &[]), None);
         for (name, words) in [("alarm", vec![]), ("alarm", vec!["2026-12-24 07:00"]), ("alarm", vec!["yarın"]), ("timer", vec!["0"]), ("remind", vec!["", "daily 08:00"]), ("event", vec!["Dişçi"]), ("silence", vec!["okul"]), ("silence", vec![])] {
             assert!(sent(name, &words).is_err(), "{name} {words:?}");
         }

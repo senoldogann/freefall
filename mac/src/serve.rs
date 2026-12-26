@@ -51,7 +51,7 @@ use heed::within;
 use known::{Known, Lesson};
 use membership::{SignIns, watch_sign_in};
 use talk::{Conversation, Guess, judge};
-use work::{Begun, Wish};
+use work::{Begun, Unproven, Wish};
 
 const TICK: Duration = Duration::from_secs(1);
 const BETWEEN_REPAIRS: Duration = Duration::from_secs(60);
@@ -110,6 +110,9 @@ pub async fn serve(udid: &str) -> Result<(), ServeError> {
         choices: Choices::load()?,
         lessons: mpsc::unbounded_channel(),
         last_habit: None,
+        unproven: None,
+        is_weather_refused: false,
+        weather_order: None,
         sign_in: None,
         sign_ins: watch_sign_in(),
         looked_at_limit: Instant::now(),
@@ -260,6 +263,12 @@ struct Service {
     lessons: (mpsc::UnboundedSender<Lesson>, mpsc::UnboundedReceiver<Lesson>),
     /// The habit that was used or learned last, in case it was the wrong one.
     last_habit: Option<(String, Instant)>,
+    /// What the last part of a job did, until it was looked for what came of it.
+    unproven: Option<Unproven>,
+    /// Our app could not tell the weather the last time. It is asked all the same, to hear when it can, but nobody waits for that.
+    is_weather_refused: bool,
+    /// The number under which it was asked last.
+    weather_order: Option<String>,
     /// Nil until Claude Code has told.
     sign_in: Option<SignIn>,
     sign_ins: SignIns,

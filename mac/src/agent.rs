@@ -155,9 +155,9 @@ pub struct Report {
     pub thoughts: usize,
     /// The known lines did not fit any more.
     pub is_out_of_date: bool,
-    /// Something was pressed, written or set that may have worked although it is not among the lines that did. Walked again
-    /// they would only look as if they did it.
-    pub has_gap: bool,
+    /// After how many of these lines something was pressed, written or set that may have worked although it is not among them.
+    /// From there on they would only look as if they did it when they are walked again.
+    pub gap: Option<usize>,
     /// What was seen of the apps on the way, for their maps.
     pub steps: Vec<atlas::Step>,
 }
@@ -267,6 +267,8 @@ enum Next {
     Said { text: String, is_question: bool },
     /// The model has to read this before it goes on.
     Read(String),
+    /// It could not be done like this, and these lines lead there all the same.
+    Instead { why: String, lines: Vec<String> },
     /// The model has to see the screen, with a picture or without.
     Show { picture: bool },
     End(Outcome),
@@ -298,8 +300,8 @@ pub struct Agent<'a, D, M> {
     unmoved: Option<(Role, String)>,
     /// The switches that were pressed, and what each of them was to show then.
     switched: Vec<(String, String)>,
-    /// Something is missing among the lines that worked although it may have worked, too.
-    has_gap: bool,
+    /// After how many of the lines that worked something is missing that may have worked, too.
+    gap: Option<usize>,
     /// What was written since the last step that could not be undone.
     written: Vec<String>,
     /// The last few things that were pressed.
@@ -434,7 +436,7 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
     fn new(phone: &'a mut D, catalog: &'a Catalog, task: Task<'a, M>, now: Screen, notify: &'a (dyn Fn(Event) + Sync)) -> Self {
         let said = task.facts.iter().chain(&task.his).fold(Said::new(&[task.request, task.words]), |said, text| said.and(text));
         Self {
-            phone, catalog, task, record: Record::default(), now, panel: None, is_unseen: false, moving: None, early: None, left_writing: None, has_changed_something: false, is_just_opened: false, unmoved: None, switched: Vec::new(), has_gap: false, written: Vec::new(),
+            phone, catalog, task, record: Record::default(), now, panel: None, is_unseen: false, moving: None, early: None, left_writing: None, has_changed_something: false, is_just_opened: false, unmoved: None, switched: Vec::new(), gap: None, written: Vec::new(),
             trail: Vec::new(), way: Vec::new(), was_harmless: false, denials: 0, calls: MOST_CALLS, parts: Vec::new(), misfits: 0, told: Vec::new(), said, steps: Vec::new(), notify,
         }
     }
@@ -500,7 +502,7 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
 
     fn report(&mut self, outcome: Outcome, thoughts: usize, is_out_of_date: bool) -> Report {
         self.glimpse_end();
-        Report { steps: std::mem::take(&mut self.steps), outcome, way: std::mem::take(&mut self.way), page: screen::render(&self.now), thoughts, is_out_of_date, has_gap: self.has_gap }
+        Report { steps: std::mem::take(&mut self.steps), outcome, way: std::mem::take(&mut self.way), page: screen::render(&self.now), thoughts, is_out_of_date, gap: self.gap }
     }
 
     /// Carries out line after line as they come.
@@ -560,9 +562,12 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
             };
             let problem = match &next {
                 Err(Stop::Refused(Refusal { why, may_have_worked })) => {
-                    self.has_gap |= *may_have_worked;
+                    if *may_have_worked && self.gap.is_none() {
+                        self.gap = Some(self.way.len());
+                    }
                     Some(why.clone())
                 }
+                Ok(Next::Instead { why, .. }) => Some(why.clone()),
                 _ => None,
             };
             (self.notify)(Event::Step { line: line.clone(), ms: ms(start), problem: problem.clone() });
@@ -572,7 +577,7 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
                 _ => problem.as_deref().unwrap_or("ok"),
             };
             walk.results.push(format!("{line}: {result}"));
-            if next.is_ok() {
+            if next.is_ok() && !matches!(next, Ok(Next::Instead { .. })) {
                 self.way.push(named);
             }
             match next {
@@ -590,6 +595,7 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
                     return Ok(walk);
                 }
                 Ok(Next::Read(_)) => return Ok(walk),
+                Ok(Next::Instead { lines: others, .. }) => lines = Lines::Known(others.into_iter()),
                 Ok(Next::Show { picture }) => {
                     walk.wants_picture = picture;
                     return Ok(walk);

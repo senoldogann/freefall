@@ -265,7 +265,7 @@ const LESSONS: [Lesson; 53] = [
 ];
 
 fn learned(pattern: &str, lines: &[&str]) -> [Habit; 1] {
-    [Habit { pattern: pattern.into(), lines: lines.iter().map(|line| (*line).to_owned()).collect(), failed: 0, last: DateTime::default(), of: None, is_rephrased: false }]
+    [Habit::new(pattern, lines.iter().map(|line| (*line).to_owned()).collect(), DateTime::default())]
 }
 
 fn names() -> [Name; 1] {

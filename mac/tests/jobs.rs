@@ -9,14 +9,16 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
-use freefall::agent::{Agent, AgentError, Event, Outcome, Proof, Start, Task};
+use freefall::agent::{Agent, AgentError, Event, Outcome, Proof, Report, Start, Task};
 use freefall::brain::{Brain, BrainError, Thinker};
 use freefall::consent::{Consent, JUDGE, JUDGE_MODEL, Judge};
 use freefall::core::atlas::{Atlas, Told};
 use freefall::core::catalog::Catalog;
 use freefall::core::guard::{Limits, Mode};
+use freefall::core::habit::{self, Habit};
 use freefall::core::inquiry::Inquiry;
 use freefall::core::job::{Gate, Job, Need, State};
+use freefall::core::lesson;
 use freefall::core::order::Order;
 use freefall::core::prompt;
 use freefall::core::screen::Screen;
@@ -24,6 +26,7 @@ use freefall::jobs::{self, Book, Broken, Crew, Runner};
 use freefall::ports::Mind;
 use freefall::seal::Seal;
 use freefall::store::{Keep, Layouts, Plans, StoreError};
+use freefall::teacher::{Finished, MODEL, learn, rephrase};
 use jiff::ToSpan;
 use jiff::civil::DateTime;
 use phone::{Fate, Fault, Moment, Pace, SimulatedPhone, World, catalog};
@@ -346,7 +349,21 @@ impl Keep for Disk {
     }
 }
 
+/// What was learned from parts of jobs. As in `serve`, a part counts once its proof was read.
+#[derive(Default)]
+struct School {
+    habits: Vec<Habit>,
+    unproven: Option<(usize, String, Report)>,
+    proven: Vec<(String, Report)>,
+    thoughts: usize,
+    /// How many parts began with a habit.
+    known: usize,
+}
+
+type Lessons = Arc<Mutex<School>>;
+
 struct Team<'a> {
+    school: Lessons,
     scenario: &'static Scenario,
     world: &'a World,
     fate: &'a Arc<Fate>,
@@ -384,7 +401,7 @@ impl<'a> Team<'a> {
         let seal = Seal::new(&[7; 32]);
         let (plans, layouts) = (Plans::load_from(&phone::nowhere(), &seal).expect("no plans"), Layouts::load_from(&phone::nowhere(), &seal).expect("nothing kept"));
         Self {
-            scenario, world, fate, phone: world.phone(fate), catalog, plans, layouts, judge: Judge::new(judge), spare: None, disk: Disk::load(bytes, fate), has_accents: false, start: Instant::now(), since: jiff::Zoned::now().datetime(),
+            school: Lessons::default(), scenario, world, fate, phone: world.phone(fate), catalog, plans, layouts, judge: Judge::new(judge), spare: None, disk: Disk::load(bytes, fate), has_accents: false, start: Instant::now(), since: jiff::Zoned::now().datetime(),
             last_app: String::new(), unheard: 0, says_yes: true, asked: 0, cards: Vec::new(), end: None,
         }
     }
@@ -404,6 +421,14 @@ impl<'a> Team<'a> {
             Aim::Proof(job, _, proof) => (proof.request(), job.id.as_str()),
         };
         let words = self.scenario.said;
+        let alone = if let Aim::Part(job, number) = &aim { job.alone(*number, self.now()).map(|part| (*number, part)) } else { None };
+        let known = alone.as_ref().and_then(|(_, part)| {
+            let is_its_app = |name: &str| self.catalog.find(name).zip(self.catalog.find(&part.app)).is_some_and(|(app, own)| app.bundle_id == own.bundle_id);
+            let school = self.school.lock().unwrap_or_else(PoisonError::into_inner);
+            lesson::for_part(part, is_its_app, |said| habit::recall(&school.habits, said, &[]))
+        });
+        let known = known.map(|(_, lines)| lines).unwrap_or_default();
+        let is_known = !known.is_empty();
         let book = match &aim {
             Aim::Plan => Book::new(&mut self.disk, id, words, None),
             Aim::Part(_, number) => Book::new(&mut self.disk, id, words, Some(*number)),
@@ -411,7 +436,7 @@ impl<'a> Team<'a> {
         };
         let limits = Limits { may_change: !matches!(aim, Aim::Proof(..)), apps: None };
         let consent = Consent { mode: Mode::Smart, judge: Some(&mut self.judge), owner: Some(ask) };
-        let task = Task { request: &request, words, plans: &mut self.plans, layouts: &mut self.layouts, facts: Vec::new(), atlas: &Atlas::default(), told: &mut Told::new(), his: Vec::new(), is_following: false, known: Vec::new(), limits, consent, book, hands: Some(hands), web: None, stopped };
+        let task = Task { request: &request, words, plans: &mut self.plans, layouts: &mut self.layouts, facts: Vec::new(), atlas: &Atlas::default(), told: &mut Told::new(), his: Vec::new(), is_following: false, known, limits, consent, book, hands: Some(hands), web: None, stopped };
         let (world, fate, unheard, asked, says_yes) = (self.world, self.fate, &mut self.unheard, &mut self.asked, self.says_yes);
         let app = async {
             while let Some(errand) = orders.recv().await {
@@ -476,6 +501,11 @@ impl<'a> Team<'a> {
             };
             println!("    {what}: {:.1} s, {:?}", start.elapsed().as_secs_f64(), result.as_ref().map(|report| (report.thoughts, &report.outcome)).map_err(ToString::to_string).map(|end| format!("{end:?}").chars().take(160).collect::<String>()));
         }
+        if let Ok(report) = &result {
+            let mut school = self.school.lock().unwrap_or_else(PoisonError::into_inner);
+            (school.thoughts, school.known) = (school.thoughts + report.thoughts, school.known + usize::from(is_known));
+            school.unproven = alone.map(|(number, part)| (number, part.said, report.clone())).or(school.unproven.take());
+        }
         match result {
             Ok(report) if report.outcome == Outcome::Stopped => Err(Broken::PutOff),
             Ok(report) => Ok(report.outcome),
@@ -505,7 +535,9 @@ impl<'a> Team<'a> {
             Need::Doubt => {
                 // he knows what it is about and looks whether that has happened
                 let about = format!("{} {}", part.goal, card.content).to_lowercase();
-                let kind = job.traces(part.number).last().map(|entry| entry.step.kind.clone()).unwrap_or_default();
+                let traces = job.traces(part.number);
+                // what was only written after that is not what he is asked about
+                let kind = traces.iter().rfind(|entry| entry.step.is_final).or(traces.last()).map(|entry| entry.step.kind.clone()).unwrap_or_default();
                 let kinds = [("sending", "gönderildi"), ("sending", "mesaj"), ("deleting", "silindi"), ("installing an app", "yüklendi"), ("paying", "sipariş"), ("pressing", "randevu")];
                 let is_of_kind = |fact: &str| kinds.iter().any(|(name, word)| *name == kind && fact.contains(word));
                 let is_about = |fact: &str| is_of_kind(fact) && (["paying", "pressing"].contains(&kind.as_str()) || fact.split(": ").nth(1).is_some_and(|name| about.contains(&name.to_lowercase())));
@@ -564,10 +596,15 @@ impl Crew for Team<'_> {
     }
 }
 
-/// This Mac from its start until the job is over, as `serve` runs it.
+/// This Mac from its start until the job is over, as `serve` runs it, with nothing learned before.
 async fn live(scenario: &'static Scenario, world: &World, bytes: &Arc<Mutex<Vec<u8>>>, fate: &Arc<Fate>, unheard: usize, has_accents: bool, judge: Claude) -> (String, bool, Vec<Inquiry>) {
+    live_and_learn(scenario, world, bytes, fate, unheard, has_accents, judge, &Lessons::default()).await
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn live_and_learn(scenario: &'static Scenario, world: &World, bytes: &Arc<Mutex<Vec<u8>>>, fate: &Arc<Fate>, unheard: usize, has_accents: bool, judge: Claude, school: &Lessons) -> (String, bool, Vec<Inquiry>) {
     let catalog = catalog();
-    let mut team = Team { unheard, has_accents, ..Team::new(scenario, world, bytes, fate, &catalog, judge) };
+    let mut team = Team { unheard, has_accents, school: school.clone(), ..Team::new(scenario, world, bytes, fate, &catalog, judge) };
     let mut runner = Runner::default();
     for _ in 0..400 {
         // a Mac that stopped goes on with nothing
@@ -609,6 +646,12 @@ async fn live(scenario: &'static Scenario, world: &World, bytes: &Arc<Mutex<Vec<
         let called = runner.open_call(&team.disk).map(|(job, card)| (job.clone(), card));
         if runner.has_work(&team.disk, &team.app(), team.is_heard(), team.now()) {
             runner.go_on(&mut team).await.expect("the disk works");
+            let mut school = school.lock().unwrap_or_else(PoisonError::into_inner);
+            if let Some((number, said, report)) = school.unproven.take()
+                && jobs::find(&team.disk, "a1").and_then(|job| job.part(number)).is_some_and(|part| part.state == State::Proven)
+            {
+                school.proven.push((said, report));
+            }
         } else if let Some((job, card)) = called {
             team.react(&mut runner, &job, &card).await;
         } else {
@@ -628,7 +671,7 @@ struct Run {
 
 /// One job with all of this going wrong. A Mac that stopped is started again with what its disk has, and its moments are
 /// counted anew for what comes after that.
-async fn run(scenario: &'static Scenario, faults: &[Fault], unheard: usize, has_accents: bool) -> Run {
+async fn run(scenario: &'static Scenario, faults: &[Fault], unheard: usize, has_accents: bool, school: &Lessons) -> Run {
     let (world, bytes) = (World::new(), Arc::new(Mutex::new(Vec::new())));
     let mut left = faults;
     loop {
@@ -636,7 +679,7 @@ async fn run(scenario: &'static Scenario, faults: &[Fault], unheard: usize, has_
         let end = tokio::select! {
             biased;
             () = fate.death() => None,
-            end = live(scenario, &world, &bytes, &fate, unheard, has_accents, Claude::new(scenario, true, false, 0)) => Some(end),
+            end = live_and_learn(scenario, &world, &bytes, &fate, unheard, has_accents, Claude::new(scenario, true, false, 0), school) => Some(end),
         };
         if let Some((text, has_worked, cards)) = end {
             return Run { text, has_worked, cards, moments: fate.moments(), world };
@@ -662,8 +705,8 @@ fn flaws(scenario: &Scenario, end: &Run) -> Vec<&'static str> {
 }
 
 /// Every moment of a job is hit by everything that can go wrong, and some of them by two things. Prints how it went.
-async fn torment(scenario: &'static Scenario) {
-    let calm = run(scenario, &[], 0, false).await;
+async fn torment(scenario: &'static Scenario, school: &Lessons) {
+    let calm = run(scenario, &[], 0, false, school).await;
     let asked = |cards: &[Inquiry]| cards.iter().filter(|card| card.question.starts_with("Bir daha")).count();
     assert!(calm.has_worked, "{}: {} {:?}", scenario.said, calm.text, calm.world.facts());
     assert_eq!((asked(&calm.cards), flaws(scenario, &calm)), (0, Vec::new()), "{}: {:?}", scenario.said, calm.world.facts());
@@ -687,7 +730,7 @@ async fn torment(scenario: &'static Scenario) {
     for (index, faults) in faults.iter().enumerate() {
         // alternate accented and plain wording across faults rather than doubling every single simulation
         let has_accents = index % 2 == 1;
-        let end = run(scenario, faults, 0, has_accents).await;
+        let end = run(scenario, faults, 0, has_accents, school).await;
         let is_patient = !matches!(faults[..], [Fault::Interrupt(_)]) || (end.has_worked && asked(&end.cards) == 0);
         // nothing broke if he only wanted something else first
         for flaw in flaws(scenario, &end).into_iter().chain((!is_patient).then_some("NOT PATIENT")) {
@@ -710,7 +753,7 @@ fn job(scenario: &'static Scenario, id: &str, since: DateTime) -> Job {
 #[tokio::test(start_paused = true)]
 async fn a_question_nobody_answers_waits_until_everything_else_is_done() {
     let scenario = &SCENARIOS[6];
-    let end = run(scenario, &[], 1, false).await;
+    let end = run(scenario, &[], 1, false, &Lessons::default()).await;
     assert!(end.has_worked, "{}", end.text);
     // Spotify came first, then Duolingo was asked about once more, and nothing was asked a third time
     assert_eq!(end.world.facts(), ["yüklendi: Spotify", "yüklendi: Duolingo"]);
@@ -877,7 +920,7 @@ macro_rules! jobs {
     ($($name:ident $index:literal)*) => {$(
         #[tokio::test(start_paused = true)]
         async fn $name() {
-            torment(&SCENARIOS[$index]).await;
+            torment(&SCENARIOS[$index], &Lessons::default()).await;
         }
     )*};
 }
@@ -901,6 +944,66 @@ jobs! {
     somebody_stands_twice_in_a_list 15
     a_long_note_is_written_once 16
     two_notes_are_found_and_deleted 17
+}
+
+/// A part that a habit does is guarded like any other.
+#[tokio::test(start_paused = true)]
+async fn what_is_known_happens_only_once_as_well() {
+    let known: [(usize, &str, &[&str]); 3] = [
+        (3, "Saat'te * alarmını sil", &["open \"Saat\"", "tap \"*1\"", "tap \"Alarmı Sil\"", "done \"*1 alarmını sildim.\""]),
+        (6, "* uygulamasını yükle", &["find \"App Store\" \"*1\"", "tap \"*1\"", "tap \"Al\"", "expect \"Aç\"", "done \"*1 yüklendi.\""]),
+        (13, "WhatsApp'ta * kişisine toplantı iptal yaz", &["open \"WhatsApp\"", "tap \"*1\"", "type \"Mesaj\" \"Toplantı iptal\"", "tap \"Gönder\"", "expect \"Toplantı iptal\"", "done \"*1 kişisine yazdım.\""]),
+    ];
+    for (index, pattern, lines) in known {
+        let habits = habit::learned(&[], pattern, lines.iter().map(|line| (*line).to_owned()).collect(), DateTime::default());
+        let school = Arc::new(Mutex::new(School { habits, ..School::default() }));
+        run(&SCENARIOS[index], &[], 0, false, &school).await;
+        assert_eq!(school.lock().unwrap_or_else(PoisonError::into_inner).known, SCENARIOS[index].facts.len(), "{pattern}");
+        torment(&SCENARIOS[index], &school).await;
+    }
+}
+
+/// The same jobs twice with the real Claude, the second time with what the teacher made of the first. Choose them with:
+/// JOB=2,6 cargo test --features live-eval --test jobs twice -- --ignored --nocapture
+#[tokio::test]
+#[ignore = "asks the real Claude"]
+async fn the_parts_of_a_job_are_known_when_it_is_done_twice() {
+    let chosen = std::env::var("JOB").unwrap_or_else(|_| "0,1,6,8".to_owned());
+    let mut wrong = Vec::new();
+    for index in chosen.split(',').filter_map(|job| job.parse::<usize>().ok()) {
+        let scenario = &SCENARIOS[index];
+        println!("\n{index}. {}", scenario.said);
+        let (mut habits, mut rounds) = (Vec::new(), Vec::new());
+        for _ in 0..2 {
+            let school = Arc::new(Mutex::new(School { habits, ..School::default() }));
+            let (world, bytes, fate, start) = (World::new(), Arc::new(Mutex::new(Vec::new())), Fate::new(&[]), Instant::now());
+            let (text, has_worked, _) = live_and_learn(scenario, &world, &bytes, &fate, 0, false, Claude::new(scenario, true, true, 0), &school).await;
+            let seconds = start.elapsed().as_secs_f64();
+            let School { habits: learned, proven, thoughts, known, .. } = std::mem::take(&mut *school.lock().unwrap_or_else(PoisonError::into_inner));
+            habits = learned;
+            println!("  = {seconds:.1} s, {thoughts} thoughts, {known} parts known: {text}");
+            rounds.push((seconds, thoughts));
+            let expected = if index == 15 { 3 } else { scenario.facts.len() };
+            // an app that he closes on the way does no harm
+            if !has_worked || world.facts().iter().filter(|fact| !fact.starts_with("kapatıldı")).count() != expected {
+                wrong.push(format!("{}: {:?}", scenario.said, world.facts()));
+            }
+            for (said, report) in proven.iter().filter(|(_, report)| report.thoughts > 0) {
+                let (Outcome::Done(result) | Outcome::Answer(result)) = &report.outcome else { continue };
+                let learned = match lesson::stretch(&report.way, report.gap) {
+                    Ok(way) => learn(&Thinker::plan(MODEL), &Finished { said, way: &way.lines, result, page: &report.page, names: &[], facts: &[] }).await.expect("the teacher answers"),
+                    Err(why) => Err(why),
+                };
+                println!("  ~ {said}: {learned:?}");
+                if let Ok((pattern, lines)) = learned {
+                    let others = rephrase(&Thinker::plan(MODEL), &pattern, &lines).await.expect("the teacher answers");
+                    habits = habit::rephrased(&habit::learned(&habits, &pattern, lines, DateTime::default()), &pattern, &others);
+                }
+            }
+        }
+        println!("  > {:.1} s and {} thoughts, then {:.1} s and {}", rounds[0].0, rounds[0].1, rounds[1].0, rounds[1].1);
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
 // Known ways, line by line

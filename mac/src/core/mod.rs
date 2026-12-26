@@ -15,6 +15,7 @@ pub mod inquiry;
 pub mod job;
 pub mod layout;
 pub mod ledger;
+pub mod lesson;
 pub mod links;
 pub mod narrate;
 pub mod order;

@@ -3,9 +3,7 @@
 //! Somebody else thinks of them, and here is decided which of them can be trusted. One that is too wide would do the wrong thing at once,
 //! while one that is missing only costs a thought.
 
-use jiff::civil::DateTime;
-
-use super::habit::{self, Case, Habit, Word};
+use super::habit::{self, Case, Word};
 use super::words::fold;
 
 /// Looking a request up among 960 patterns took 5.5 ms (2026-12-26, release build), a thought takes more than a second.
@@ -68,9 +66,8 @@ fn has_the_names(pattern: &[Word], other: &[Word], lines: &[String]) -> bool {
 /// Whether both lead to the same lines for the same names.
 fn does_the_same(pattern: &str, other: &str, lines: &[String]) -> bool {
     let filled = |pattern: &str| {
-        let book = [Habit { pattern: pattern.to_owned(), lines: lines.to_vec(), failed: 0, last: DateTime::default(), of: None, is_rephrased: false }];
         let said = ["Zorlu", "Kemer", "Mavi"].iter().fold(pattern.to_owned(), |said, name| said.replacen('*', name, 1));
-        habit::recall(&book, &said, &[]).map(|(_, lines)| lines)
+        habit::tried(pattern, lines, &said, &[])
     };
     filled(pattern).is_some_and(|lines| filled(other) == Some(lines))
 }
@@ -140,7 +137,10 @@ pub fn checked(habits: &[Habit]) -> Vec<Habit> {
 
 #[cfg(test)]
 mod tests {
+    use jiff::civil::DateTime;
+
     use super::*;
+    use crate::core::habit::Habit;
 
     fn list(lines: &[&str]) -> Vec<String> {
         lines.iter().map(|line| (*line).to_owned()).collect()

@@ -5,13 +5,14 @@
 use std::collections::BTreeMap;
 
 use jiff::ToSpan;
-use jiff::civil::DateTime;
+use jiff::civil::{Date, DateTime};
 use serde::{Deserialize, Serialize};
 
 use super::action::quoted;
 use super::guard::Risk;
 use super::inquiry::Inquiry;
 use super::ledger::{self, Entry};
+use super::schedule::TURKISH_MONTHS;
 use super::screen::{HOME_SCREEN, Screen};
 use super::words::fold;
 
@@ -82,6 +83,9 @@ pub struct Part {
     pub state: State,
     pub tries: usize,
     pub breaks: usize,
+    /// The owner wanted something else in the middle of it, or the whole job lay for hours.
+    #[serde(default)]
+    pub was_left: bool,
     /// How often the owner was called for it.
     pub calls: usize,
     /// What he was asked for it last and what he said, so that nobody asks him the same once more.
@@ -234,7 +238,7 @@ impl Part {
     fn new(number: usize, goal: &str, app: &str) -> Self {
         Self {
             number, goal: goal.to_owned(), app: app.to_owned(), after: Vec::new(), gives: Vec::new(), each: Vec::new(), item: None, about: String::new(), there: Vec::new(), gone: Vec::new(),
-            is_final: false, state: State::Waiting, tries: 0, breaks: 0, calls: 0, answer: None, notes: Vec::new(), said: String::new(),
+            is_final: false, state: State::Waiting, tries: 0, breaks: 0, was_left: false, calls: 0, answer: None, notes: Vec::new(), said: String::new(),
         }
     }
 
@@ -460,7 +464,8 @@ impl Job {
     }
 
     pub fn renewed(&self, now: DateTime) -> Self {
-        Self { since: now, ..self.clone() }
+        let parts = self.parts.iter().map(|part| Part { was_left: true, ..part.clone() }).collect();
+        Self { since: now, parts, ..self.clone() }
     }
 
     /// What to do now. `app` was used last: staying in it is quicker. What cannot be undone comes as late as it can.
@@ -653,7 +658,7 @@ impl Job {
 
     /// The owner wanted something else first.
     pub fn put_off(&self, number: usize) -> Self {
-        self.change(number, |part| Part { state: State::Waiting, ..part })
+        self.change(number, |part| Part { state: State::Waiting, was_left: true, ..part })
     }
 
     /// Whoever has to sign in or to be asked first has not done yet what he is there for. With a payment that is not certain.
@@ -752,9 +757,61 @@ impl State {
     }
 }
 
+/// A part that stands on its own, as the owner would ask for it alone.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Alone {
+    /// With the app, as in "Notlar'da alışverişi aç": a habit has to know where it belongs.
+    pub said: String,
+    /// The same without it, if the part does not name it.
+    pub short: Option<String>,
+    pub app: String,
+    /// Something in it has to be read for other parts.
+    pub is_handed_on: bool,
+}
+
+/// "Yarınki (27 Aralık) toplantım" without the date, which whoever cut the job added and which is another one the next time.
+fn without_date(goal: &str) -> String {
+    let is_date = |text: &str| match text.split_whitespace().collect::<Vec<_>>()[..] {
+        [day] => day.parse::<Date>().is_ok(),
+        [day, month, ..] => day.parse::<u8>().is_ok() && TURKISH_MONTHS.iter().any(|name| fold(name) == fold(month)),
+        [] => false,
+    };
+    match goal.split_once('(').and_then(|(before, rest)| Some((before, rest.split_once(')')?))) {
+        Some((before, (inside, after))) if is_date(inside) => format!("{} {}", before.trim_end(), after.trim_start()),
+        _ => goal.to_owned(),
+    }
+}
+
+/// "WhatsApp'ta": the ending goes by the last sound of the name. The last letter of "Store" and "YouTube" has none.
+fn inside(app: &str) -> String {
+    let is_vowel = |letter: &char| "aeıioöuü".contains(*letter);
+    let letters: Vec<char> = app.to_lowercase().chars().filter(|letter| letter.is_alphabetic()).collect();
+    let heard = match &letters[..] {
+        [start @ .., last, 'e'] if !is_vowel(last) && start.iter().any(is_vowel) => &letters[..=start.len()],
+        letters => letters,
+    };
+    let is_soft = heard.iter().rfind(|letter| is_vowel(letter)).is_some_and(|vowel| "eiöü".contains(*vowel));
+    let is_hard = heard.last().is_some_and(|last| "fstkçşhpx".contains(*last));
+    format!("{app}'{}{}", if is_hard { "t" } else { "d" }, if is_soft { "e" } else { "a" })
+}
+
 const LONGEST_TITLE: usize = 80;
 
 impl Job {
+    /// The part as a request of its own. `None` if it takes over something from another part, comes after one or was begun already: a habit
+    /// knows nothing of what was there before. Nor does it know that "yarın" was said yesterday.
+    pub fn alone(&self, number: usize, now: DateTime) -> Option<Alone> {
+        let part = self.part(number)?;
+        let is_first_try = part.tries == 0 && part.breaks == 0 && !part.was_left && part.calls == 0 && part.answer.is_none() && self.traces(number).is_empty();
+        let is_of_today = self.since.date() == now.date();
+        // a name from a list that somebody read is as much of others as a value in a goal
+        let is_his = part.after.is_empty() && named(&part.goal).is_empty() && (part.item.is_none() || super::fact::says(&self.words, &part.about)) && !super::habit::is_said_to_him(&part.goal);
+        let goal = without_date(&part.goal);
+        let says_app = ['\'', '’'].iter().any(|mark| goal.contains(&format!("{}{mark}", part.app)));
+        let said = if says_app { goal.clone() } else { format!("{} {goal}", inside(&part.app)) };
+        (is_first_try && is_of_today && is_his).then(|| Alone { said, short: (!says_app).then_some(goal), app: part.app.clone(), is_handed_on: !part.gives.is_empty() })
+    }
+
     /// What whoever does a part is told. It takes the place of everything that was said and seen before, so that a job stays
     /// as quick after an hour as at its beginning.
     pub fn brief(&self, number: usize) -> String {
@@ -959,6 +1016,31 @@ mod tests {
         }
         let many: Vec<String> = (1..=9).map(|number| format!("part {number} \"a\" in \"Notlar\"")).collect();
         assert_eq!(read(&many, &|_| true).err().as_deref(), Some("a job has at most 8 parts"));
+    }
+
+    #[test]
+    fn a_part_is_known_by_its_own_words_if_it_needs_nothing_from_another() {
+        let alone = |job: &Job, number: usize| job.alone(number, at("10:00:10")).map(|part| (part.said, part.is_handed_on));
+        let said = |text: &str, is_handed_on: bool| Some((text.to_owned(), is_handed_on));
+        let meeting = job(&MEETING);
+        assert_eq!(alone(&meeting, 1), said("Takvim'de Yarınki ilk toplantının yeri ve saati", true));
+        assert!((2..=4).all(|number| alone(&meeting, number).is_none()));
+        assert_eq!(["Yarınki (27 Aralık Pazar) toplantımın yeri", "yarınki (2026-12-27) toplantı", "Ali'ye (iş) yaz", "Yarının planı (29 ocak)"].map(without_date), ["Yarınki toplantımın yeri", "yarınki toplantı", "Ali'ye (iş) yaz", "Yarının planı "]);
+        // not where somebody was at it already
+        assert!(alone(&meeting.begun(1), 1).is_some());
+        for left in [meeting.begun(1).failed(1, "yok"), meeting.begun(1).broken_off(1), meeting.begun(1).put_off(1).begun(1), meeting.renewed(at("10:00:10"))] {
+            assert_eq!(alone(&left, 1), None);
+        }
+        // "yarın" is another day by then
+        assert!(meeting.alone(1, at("23:59:59")).is_some() && meeting.alone(1, at("23:59:59").saturating_add(1.second())).is_none());
+        // what is known about "abim" does not tell who "abi" is
+        let is_known = |goal: &str| alone(&job(&[&format!("part 1 \"{goal}\" in \"WhatsApp\"")]), 1).is_some();
+        assert!(!["Abine geliyorum yaz", "annenin sohbetini aç", "Kardeşinize yaz"].into_iter().any(is_known) && ["Abime geliyorum yaz", "Ali'nin sohbetini aç"].into_iter().all(is_known));
+        let two = Job { words: "WhatsApp'tan Ali'ye ve Ayşe'ye geliyorum yaz, sonra notlara ekle".into(), ..job(&["part 1 \"{it} kişisine geliyorum yaz\" each \"Ali\" \"Ayşe\" \"Burak\" in \"WhatsApp\"", "part 2 \"Notlar'a geliyorum yaz\" in \"Notlar\""]) };
+        assert_eq!((alone(&two, 3), alone(&two, 4), alone(&two, 2)), (said("WhatsApp'ta Ali kişisine geliyorum yaz", false), said("WhatsApp'ta Ayşe kişisine geliyorum yaz", false), said("Notlar'a geliyorum yaz", false)));
+        // he has not named this one, so somebody read it somewhere
+        assert_eq!(alone(&two, 5), None);
+        assert_eq!(["Safari", "Notlar", "WhatsApp", "Netflix", "App Store", "YouTube", "Saat"].map(inside), ["Safari'de", "Notlar'da", "WhatsApp'ta", "Netflix'te", "App Store'da", "YouTube'da", "Saat'ta"]);
     }
 
     #[test]

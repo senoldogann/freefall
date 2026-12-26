@@ -48,6 +48,15 @@ pub fn of_mine<'a>(word: &'a str, people: &[&str]) -> Option<&'a str> {
     people.iter().find_map(|person| case_of_mine(person, word.strip_prefix(person)?))
 }
 
+/// Whether a word speaks of one of the `people` of whoever is spoken to, as "annene" and "abin" do.
+pub fn is_of_yours(word: &str, people: &[&str]) -> bool {
+    let is_yours = |person: &&str| {
+        let yours: &[&str] = if ends_in_vowel(person) { &["niz", "nuz", "n"] } else { &["iniz", "unuz", "in", "un"] };
+        word.strip_prefix(*person).is_some_and(|ending| yours.iter().any(|own| ending.strip_prefix(own).is_some_and(|case| is_case(own, case))))
+    };
+    people.iter().any(is_yours)
+}
+
 /// "Oğul" as it is before an ending, as in "oğlum". Of most words that end like this it is none, and nobody says it.
 fn shortened(word: &str) -> Option<String> {
     let letters: Vec<char> = word.chars().collect();
