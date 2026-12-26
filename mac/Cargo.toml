@@ -47,6 +47,10 @@ name = "consent"
 required-features = ["live-eval"]
 
 [[test]]
+name = "hard"
+required-features = ["live-eval"]
+
+[[test]]
 name = "memory"
 required-features = ["live-eval"]
 
