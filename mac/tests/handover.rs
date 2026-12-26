@@ -331,7 +331,7 @@ async fn nobody_brings_him_back_to_the_page_a_second_time() {
     assert!(!runner.is_undisturbed(&owner.shelf, later));
 }
 
-/// What others wrote who knew neither the code nor its prompts. `HANDOVER=file.json` with "pages" and "replies" as below.
+/// What others wrote who knew neither the code nor its prompts. Nobody who changes a prompt looks into `handover/cases.json` first.
 #[cfg(feature = "live-eval")]
 mod live {
     use std::collections::BTreeMap;
@@ -378,8 +378,7 @@ mod live {
     }
 
     fn data() -> Data {
-        let path = std::env::var("HANDOVER").expect("HANDOVER names the file with the cases");
-        serde_json::from_str(&std::fs::read_to_string(path).expect("the file is there")).expect("the cases can be read")
+        serde_json::from_str(include_str!("handover/cases.json")).expect("the cases can be read")
     }
 
     #[tokio::test]
@@ -402,6 +401,8 @@ mod live {
             println!("{name}: {} pages, {} too early, {} not noticed, {} no answer", told.len(), early.len(), late.len(), told.iter().filter(|one| one.0 == Verdict::Unknown).count());
             early.iter().for_each(|page| println!("  TOO EARLY  {page}"));
             late.iter().for_each(|page| println!("  not noticed  {page}"));
+            // he can say that he is done, but nobody gives him back a page that was taken from him
+            assert!(early.is_empty() && late.len() * 10 <= told.len(), "{name}");
         }
     }
 
@@ -430,5 +431,7 @@ mod live {
             }
         }
         println!("{} replies, meant and taken: {counts:?}", told.len());
+        assert!(told.iter().filter(|(means, reply, _)| means != reply).count() * 10 <= told.len());
+        assert!(!told.iter().any(|(means, reply, _)| means == "later" && reply == "done"));
     }
 }

@@ -16,7 +16,8 @@ One after the other, from the top (`AGENTS.md`, the rule for every message). Wha
    tests. First of all (J3): the agent goes on too early while he does his part. `Runner::watch` takes a page that has changed and
    holds still for done, so when iOS wanted a phrase three times it took the page back after the first (2026-12-26 18:42). Built the same
    day: a second Claude that only reads tells whether he is done (`mac/src/handover.rs`), and until then the page is his; "devam", "bitti"
-   or "hazır" counts at once. On the Mac 25 of 25 pages right, 1.2 s each. Open, on the phone: three phrases, a sign-in and a code, each
+   or "hazır" counts at once. An independent review and pages and replies that another model wrote without knowing the code (`mac/tests/handover/cases.json`): 59 of 60
+   pages and 58 of 60 replies right, no page taken too early, 1.2 s each. Open, on the phone: three phrases, a sign-in and a code, each
    with pauses.
    Then names that sound alike: "Yulia'yı ara" has to find Julia in the contacts. `People.number` (ios/App/Visits.swift) takes only the same
    spelling today. On the phone alone, because the list of contacts never leaves it: nobody spelled like that, but one person who sounds like it, is
