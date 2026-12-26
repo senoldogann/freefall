@@ -14,6 +14,7 @@ mod icons;
 mod level;
 mod light;
 mod media;
+mod near;
 mod pages;
 mod places;
 mod power;
@@ -192,7 +193,7 @@ fn habits_for(said: &[&str], lines: &[&str]) -> Vec<Habit> {
 /// The sayings of every ability, each with the words that say nothing in them.
 static HABITS: LazyLock<Vec<(&'static [&'static str], Vec<Habit>)>> = LazyLock::new(|| {
     let habits = |sayings: &[Saying]| sayings.iter().flat_map(|saying| habits_for(saying.said, saying.lines)).collect();
-    ALL.into_iter().map(|ability| (ability.fillers, ability.sayings)).chain([(hands::FILLERS, hands::SAYINGS)]).map(|(fillers, sayings)| (fillers, habits(sayings))).collect()
+    ALL.into_iter().map(|ability| (ability.fillers, ability.sayings)).chain([(hands::FILLERS, hands::SAYINGS), (near::FILLERS, near::SAYINGS)]).map(|(fillers, sayings)| (fillers, habits(sayings))).collect()
 });
 
 /// The lines for a request that asks for one of these and for nothing else, so that nobody has to think about it. `names` are
@@ -215,6 +216,7 @@ fn is_certain(line: &str, catalog: &Catalog) -> bool {
         Ok(Action::Deed(Deed { work: Work::Uninstall(name) | Work::Notifications(name, _), .. })) => is_app(&name),
         Ok(Action::Deed(Deed { work: Work::Page(name), .. })) => pages::is_there(&name, catalog),
         Ok(Action::Deed(Deed { work: Work::Switch(name, _), .. })) => switches::switch(&name).is_some(),
+        Ok(Action::Order(order, words)) if order == "near" => words.first().is_some_and(|name| near::is_a_kind(name)),
         parsed => parsed.is_ok(),
     }
 }
@@ -236,7 +238,7 @@ mod tests {
                 assert!(matches!(action::parse(line), Ok(Action::Deed(_))), "{line}");
                 assert!(line.starts_with(ability.verb), "{line} belongs to {}", ability.verb);
             }
-            for saying in ability.sayings.iter().chain(hands::SAYINGS) {
+            for saying in ability.sayings.iter().chain(hands::SAYINGS).chain(near::SAYINGS) {
                 assert!(saying.lines.iter().all(|line| action::parse(&line.replace("*1", "50")).is_ok()), "{:?}", saying.lines);
                 assert!(saying.said.iter().all(|said| habit::literal_words(said) > 0), "{:?}", saying.said);
             }
