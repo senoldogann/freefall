@@ -308,6 +308,8 @@ async fn nothing_is_done_as_long_as_no_step_was_read() {
     let report = carry_out(&world, "Haritayı kapat", Vec::new(), &mut team).await;
     assert_eq!((report.outcome, report.thoughts), (told("Maps kapandı."), 2));
     assert_eq!(world.apps().1, [NOTES]);
+    // it may have been said after other steps, and those must not be taken again
+    assert!(team.claude.asked[1].contains("must not be repeated"), "{}", team.claude.asked[1]);
 }
 
 #[tokio::test(start_paused = true)]

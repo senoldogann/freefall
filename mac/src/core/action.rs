@@ -127,7 +127,7 @@ pub fn parse(line: &str) -> Result<Action, Unreadable> {
             Action::Set(aim, quoted(after).map(|(value, _)| value).or_else(bare).ok_or_else(unreadable)?)
         }
         "enter" => Action::Enter,
-        "web" => Action::Web(quoted(rest).ok_or_else(unreadable)?.0),
+        "web" => Action::Web(last_quoted(rest).ok_or_else(unreadable)?),
         "scroll" if rest == "top" => Action::Top,
         "scroll" => Action::Scroll(direction(rest).ok_or_else(unreadable)?),
         "read" => {
@@ -148,7 +148,7 @@ pub fn parse(line: &str) -> Result<Action, Unreadable> {
         }
         "schedule" => {
             let (when, after) = quoted(rest).ok_or_else(unreadable)?;
-            Action::Schedule { when, task: quoted(after).ok_or_else(unreadable)?.0 }
+            Action::Schedule { when, task: last_quoted(after).ok_or_else(unreadable)? }
         }
         "unschedule" => Action::Unschedule(rest.parse().map_err(|_| unreadable())?),
         "part" => Action::Part(line.to_owned()),
@@ -218,7 +218,7 @@ pub fn all_quoted(text: &str) -> Vec<String> {
 
 /// The quoted text that a line ends with. Quotes inside it are sometimes not written as \", and it must not be cut off there: half of
 /// a message would be sent.
-fn last_quoted(text: &str) -> Option<String> {
+pub fn last_quoted(text: &str) -> Option<String> {
     let (words, after) = quoted(text)?;
     let after = after.trim_end();
     let Some(rest) = after.strip_suffix('"').filter(|rest| !rest.is_empty()) else { return Some(words) };
@@ -272,6 +272,8 @@ mod tests {
             ("type 3 \"Ahmet \\\"Can\\\"\"", Action::Type(Aim::Number(3), "Ahmet \"Can\"".into())),
             ("type \"Ara\" \"pil\"", Action::Type(name("Ara"), "pil".into())),
             ("type 3 \"Yarınki \"Toplantı\" iptal, \\\"Yemek\\\" \"kaldı\"\"", Action::Type(Aim::Number(3), "Yarınki \"Toplantı\" iptal, \"Yemek\" \"kaldı\"".into())),
+            ("schedule \"daily 08:00\" \"Ali'ye \"günaydın\" yaz\"", Action::Schedule { when: "daily 08:00".into(), task: "Ali'ye \"günaydın\" yaz".into() }),
+            ("web \"\"Dune\" filmi kaçta\"", Action::Web("\"Dune\" filmi kaçta".into())),
             ("done \"Saat\" ", Action::Done("Saat".into())),
             ("set \"Wi-Fi\" 0", Action::Set(name("Wi-Fi"), "0".into())),
             ("set 7 \"0\"", Action::Set(Aim::Number(7), "0".into())),

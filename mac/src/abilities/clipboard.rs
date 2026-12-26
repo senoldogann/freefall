@@ -1,7 +1,7 @@
 //! Texts for the owner to paste.
 
 use super::{Ability, Deed, tell};
-use crate::core::action::quoted;
+use crate::core::action::last_quoted;
 use crate::core::command::Command;
 
 pub const COPY: Ability = Ability {
@@ -13,5 +13,5 @@ pub const COPY: Ability = Ability {
 };
 
 fn read(rest: &str) -> Option<Deed> {
-    quoted(rest).filter(|(text, _)| !text.is_empty()).map(|(text, _)| tell(Command::Copy(text), "Kopyalanıyor", "Kopyaladım."))
+    last_quoted(rest).filter(|text| !text.is_empty()).map(|text| tell(Command::Copy(text), "Kopyalanıyor", "Kopyaladım."))
 }

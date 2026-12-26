@@ -519,7 +519,7 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
         // what our app said, as long as nothing else came after it
         let mut said: Vec<String> = Vec::new();
         let mut is_question = false;
-        let mut explained = String::new();
+        let mut explained: Vec<String> = Vec::new();
         loop {
             let line = tokio::select! {
                 line = lines.next_whole() => line?,
@@ -546,8 +546,11 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
             let (start, denials) = (Instant::now(), self.denials);
             let mut named = line.clone();
             let next = match action::parse(&line) {
-                // a step may be hidden in what was passed over, and then nothing is done yet
-                Ok(Action::Done(_)) if walk.results.is_empty() && !explained.is_empty() => refuse(format!("nothing is done yet, because this was no action line: {explained}")),
+                // a step may be hidden in what was passed over; what came before it is done all the same and must not be done twice
+                Ok(Action::Done(_)) if walk.results.is_empty() && !explained.is_empty() => refuse(format!(
+                    "not ended yet, because this was no action line and nothing came of it: {}\nIf a step was meant by it, write that step alone on its line. Everything that was ok before is done and must not be repeated. If nothing is missing, write only done.",
+                    explained.join("\n")
+                )),
                 Ok(action) => {
                     (self.notify)(Event::Starting { what: narrate(&action, &seen), doing: doing(&action) });
                     named = by_name(&line, &action, &seen);
@@ -555,7 +558,7 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
                 }
                 // whoever does otherwise than what is remembered sometimes explains that first; his way follows all the same
                 Err(Unreadable::Talk(words)) if walk.results.is_empty() => {
-                    explained = words;
+                    explained.push(words);
                     continue;
                 }
                 Err(error) => refuse(error.to_string()),

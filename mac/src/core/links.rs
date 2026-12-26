@@ -133,6 +133,16 @@ pub fn encoded(words: &str) -> String {
     url::form_urlencoded::byte_serialize(words.as_bytes()).collect::<String>().replace('+', "%20")
 }
 
+/// A link that ends with a message written as it is: what would cut the message off there, such as the & in "Tom & Jerry", is written in
+/// code. Where the number comes after the message nothing is changed.
+pub fn with_whole_text(link: &str) -> String {
+    let start = ["?text=", "&text=", "?body=", "&body="].iter().filter_map(|name| link.find(name).map(|at| at + name.len())).min();
+    match start.map(|at| link.split_at(at)) {
+        Some((before, text)) if !text.contains("&phone=") => format!("{before}{}", text.replace('&', "%26").replace('#', "%23").replace('+', "%2B")),
+        _ => link.to_owned(),
+    }
+}
+
 /// A link with the words in it as people write them.
 pub fn readable(link: &str) -> String {
     let as_form = link.replace('+', "%2B").replace('&', "%26").replace('=', "%3D");
@@ -142,6 +152,18 @@ pub fn readable(link: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_message_is_not_cut_off_in_its_link() {
+        for (link, expected) in [
+            ("whatsapp://send?phone={Ayşe}&text=Tom & Jerry, 3+1", "whatsapp://send?phone={Ayşe}&text=Tom %26 Jerry, 3%2B1"),
+            ("sms:{Ali}&body=C# %26 https://ornek.fi/a?text=1&c=2", "sms:{Ali}&body=C%23 %26 https://ornek.fi/a?text=1%26c=2"),
+            ("whatsapp://send?text=Geliyorum&phone={Ayşe}", "whatsapp://send?text=Geliyorum&phone={Ayşe}"),
+            ("maps://?daddr=Kadıköy&dirflg=d", "maps://?daddr=Kadıköy&dirflg=d"),
+        ] {
+            assert_eq!(with_whole_text(link), expected);
+        }
+    }
 
     #[test]
     fn words_become_part_of_the_link() {
