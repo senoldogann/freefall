@@ -15,7 +15,12 @@ struct PutAway: Equatable, RawRepresentable {
         self.since = since
     }
 
-    var rawValue: String { (try? JSONEncoder().encode(since)).map { String(decoding: $0, as: UTF8.self) } ?? "{}" }
+    /// In the same order each time: Swift takes two of these for equal when this is.
+    var rawValue: String {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = .sortedKeys
+        return (try? encoder.encode(since)).map { String(decoding: $0, as: UTF8.self) } ?? "{}"
+    }
 
     func hides(_ notice: Notice, at date: Date) -> Bool {
         guard notice.canBePutAway, let since = since[Self.key(notice)] else { return false }
