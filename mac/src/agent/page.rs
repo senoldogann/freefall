@@ -33,6 +33,9 @@ fn contains_page(new: &Screen, old: &Screen) -> bool {
 
 /// The value next to a name; some rows read "iOS Sürümü, 27.2" as one label.
 pub(super) fn value_of(item: &Item, name: &str) -> Option<String> {
+    if item.role == Role::Switch && ["0", "1"].contains(&item.value.as_str()) {
+        return Some(if item.value == "1" { "Açık" } else { "Kapalı" }.to_owned());
+    }
     if !item.value.is_empty() {
         return Some(item.full_value().to_owned());
     }

@@ -359,7 +359,9 @@ const PURPOSES: [&[&str]; 4] = [&["ara", "arama", "arayin", "search", "find"], &
 /// What closes a sheet without keeping or throwing away anything.
 pub fn closing(screen: &Screen) -> Option<ObjectRef> {
     let is_on_top = |item: &Item| item.frame.center().1 < screen.frame.height / 4.0;
-    screen.items.iter().find(|item| item.role == Role::Button && item.is_enabled && is_on_top(item) && ["kapat", "close"].contains(&fold(&item.label).trim())).map(|item| item.object)
+    // since iOS 26 a search stands at the lower edge, and an app that was left in it opens in it again
+    let is_beside_search = |item: &Item| screen.items.iter().any(|field| field.role == Role::Search && (field.frame.center().1 - item.frame.center().1).abs() < field.frame.height.max(30.0));
+    screen.items.iter().find(|item| item.role == Role::Button && item.is_enabled && (is_on_top(item) || is_beside_search(item)) && ["kapat", "close"].contains(&fold(&item.label).trim())).map(|item| item.object)
 }
 
 /// Finds the search field or the search tab whatever it is called, and "Kapat" where it says "Close".
@@ -511,6 +513,18 @@ pub(crate) mod tests {
         root.frame = Rect { x: 0.0, y: 0.0, width: 440.0, height: 956.0 };
         let rows = rows.iter().enumerate().map(|(i, (kind, bits, label, value))| element(*kind, *bits, label, value, 100.0 + 60.0 * i as f64));
         encode("Ayarlar", &std::iter::once(root).chain(rows).collect::<Vec<_>>())
+    }
+
+    #[test]
+    fn a_search_at_the_lower_edge_can_be_closed() {
+        let shown = |label: &str, y: f64| {
+            let mut root = element(1, 0, "Notlar", "", 0.0);
+            root.frame = Rect { x: 0.0, y: 0.0, width: 440.0, height: 956.0 };
+            encode("Notlar", &[root, element(45, traits::SEARCH_FIELD, "Ara", "süt", 860.0), element(9, traits::BUTTON, label, "", y)])
+        };
+        assert!(closing(&shown("kapat", 861.0)).is_some());
+        // what stands anywhere else may close something that nobody wants closed
+        assert!(closing(&shown("kapat", 500.0)).is_none() && closing(&shown("Bitti", 861.0)).is_none());
     }
 
     #[test]

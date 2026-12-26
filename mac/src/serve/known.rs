@@ -9,7 +9,8 @@ use crate::agent::{Outcome, Report};
 use crate::brain::Thinker;
 use crate::core::action::{self, Action};
 use crate::core::catalog::Catalog;
-use crate::core::{fact, habit};
+use crate::core::{fact, habit, rephrase as others};
+use crate::store::StoreError;
 use crate::{memory, teacher};
 
 /// What somebody learned while nobody waited for it.
@@ -99,7 +100,8 @@ impl Service {
     }
 
     /// Has somebody think, one after the other, how else he may ask for what was learned before anybody thought about that.
-    pub(super) fn find_other_words(&self) {
+    pub(super) fn find_other_words(&mut self) -> Result<(), StoreError> {
+        self.habits.keep(others::checked(self.habits.all()))?;
         let habits: Vec<_> = self.habits.all().iter().filter(|habit| habit.of.is_none() && !habit.is_rephrased).cloned().collect();
         let (thinker, tell) = (self.talk.thinker.clone(), self.lessons.0.clone());
         tokio::spawn(async move {
@@ -107,6 +109,7 @@ impl Service {
                 rephrase(&thinker, habit.pattern, &habit.lines, &tell).await;
             }
         });
+        Ok(())
     }
 }
 

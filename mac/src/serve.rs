@@ -131,7 +131,7 @@ pub async fn serve(udid: &str) -> Result<(), ServeError> {
         has_lost_way_at_rest: false,
         rang: None,
     };
-    service.find_other_words();
+    service.find_other_words()?;
     let mut open: Option<Route> = None;
     let mut was_missing = false;
     let mut brought_back: Option<Instant> = None;

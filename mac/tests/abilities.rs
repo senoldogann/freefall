@@ -140,7 +140,7 @@ const ASKED: [(&str, &[&str]); 149] = [
     ("Aboneliklerimi göster", &["page \"Aboneliklerim\""]),
     ("Adım sayımı göster", &["page \"Adım sayım\""]),
     ("Halkalarımı göster", &["page \"Halkalarım\""]),
-    ("Yeni not aç", &["page \"Yeni not\""]),
+    ("Yeni not aç", &["open \"Notlar\"", "tap \"Yeni not\"", "done \"Yeni not açık.\""]),
     ("Rehberi aç", &["page \"Rehber\""]),
     ("Silinen fotoğrafları göster", &["page \"Silinen fotoğraflar\""]),
     ("Feneri aç", &["switch \"Fener\" on"]),

@@ -42,7 +42,7 @@ pub const PAGE: Ability = Ability {
     verb: "page",
     manual: &[(
         "page \"Pil Sağlığı\"",
-        "go straight to a page by its name alone, without open and without a link: any page of Ayarlar, the one about an app such as page \"WhatsApp\", and also \"Ekran Resimleri\", \"Son Fotoğraf\", \"Ön Kamera\", \"Son Aramalar\", \"Güncellemeler\", \"Adım Sayısı\", \"Yeni Not\"",
+        "go straight to a page by its name alone, without open and without a link: any page of Ayarlar, the one about an app such as page \"WhatsApp\", and also \"Ekran Resimleri\", \"Son Fotoğraf\", \"Ön Kamera\", \"Son Aramalar\", \"Güncellemeler\", \"Adım Sayısı\"",
     )],
     read: |rest| match &all_quoted(rest)[..] {
         [name] => {
@@ -53,6 +53,7 @@ pub const PAGE: Ability = Ability {
     },
     sayings: &[
         Saying { said: &["* aç", "*'i aç", "* göster", "*'i göster", "*'e git", "*'e gir", "*'e bak", "Ayarlarda * aç", "Ayarlardan * aç", "Ayarlar'da *'i aç", "Ayarlar'dan *'i aç", "Ayarlarda *'i göster"], lines: &["page \"*1\""] },
+        Saying { said: &["Yeni not aç", "Yeni bir not aç", "Yeni not oluştur"], lines: &["open \"Notlar\"", "tap \"Yeni not\"", "done \"Yeni not açık.\""] },
         // "son" points at something, so a star does not stand for it
         Saying { said: &["Son fotoğrafı aç", "Son fotoğrafı göster", "Son çektiğim fotoğrafı aç", "Son çektiğim fotoğrafı göster", "En son fotoğrafı göster"], lines: &["page \"Son Fotoğraf\""] },
         Saying { said: &["Son aramaları aç", "Son aramaları göster", "Son aramalarımı göster", "Son aramalarıma bak", "Son arananları göster"], lines: &["page \"Son Aramalar\""] },

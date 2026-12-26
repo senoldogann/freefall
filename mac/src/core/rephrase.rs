@@ -78,9 +78,10 @@ fn does_the_same(pattern: &str, other: &str, lines: &[String]) -> bool {
 fn is_another_way(pattern: &str, other: &str, lines: &[String]) -> bool {
     let (words, others) = (habit::wanted(pattern), habit::wanted(other));
     let (ends, other_ends) = (stars(&words), stars(&others));
-    let is_free = |case: &Option<&Case>| matches!(case, None | Some(Case::Object));
+    // "Barış Manço ara" may be said as "Barış Manço'yu ara", but where he said "eczaneyi" a star without an ending would look for "eczaneyi"
+    let has_ending_left_out = |a: &Option<&Case>, b: &Option<&Case>| a.is_none() && *b == Some(&Case::Object);
     let has_same_stars = ends.len() == other_ends.len()
-        && ends.iter().zip(&other_ends).enumerate().all(|(index, (a, b))| a == b || (is_free(a) && is_free(b) && !is_written(lines, index)));
+        && ends.iter().zip(&other_ends).enumerate().all(|(index, (a, b))| a == b || (has_ending_left_out(a, b) && !is_written(lines, index)));
     let literals = |words: &[Word]| words.iter().filter(|word| word.said != "*").count();
     let is_narrow = literals(&others) >= literals(&words) || (literals(&others) > 0 && others.iter().any(|word| word.said != "*" && habit::is_order(word)));
     !habit::is_same(pattern, other)
@@ -100,7 +101,6 @@ fn turned(pattern: &str) -> Vec<String> {
     let with_end = |words: &[&str], at: usize, word: &str| words[..at].iter().copied().chain([word]).chain(words[at + 1..].iter().copied()).collect::<Vec<_>>().join(" ");
     let ends = words.iter().enumerate().filter_map(|(at, word)| match *word {
         "*" => Some(with_end(&words, at, "*'yi")),
-        "*'yi" => Some(with_end(&words, at, "*")),
         _ => None,
     });
     let place = words.iter().position(|word| !word.starts_with('*') && matches!(habit::wanted(word).first().and_then(|word| word.case.as_ref()), Some(Case::At | Case::From)));
@@ -130,6 +130,12 @@ pub fn sound(pattern: &str, lines: &[String], proposals: &[String]) -> Vec<Strin
         }
         kept
     })
+}
+
+/// The habits without other ways of saying them that would not be taken any more. What decides about them has changed since then.
+pub fn checked(habits: &[Habit]) -> Vec<Habit> {
+    let is_sound = |habit: &Habit| habit.of.as_ref().is_none_or(|of| is_another_way(of, &habit.pattern, &habit.lines));
+    habits.iter().filter(|habit| is_sound(habit)).cloned().collect()
 }
 
 #[cfg(test)]
@@ -162,6 +168,7 @@ mod tests {
             ("WhatsApp'tan *'ye * yaz", &write, "WhatsApp'tan * diye *'ye yaz", false),
             ("Haritalar'da *'yi göster", &show, "Haritada *'yi bul", true),
             ("Haritalar'da *'yi göster", &show, "* nerede", false),
+            ("Haritalar'da *'yi göster", &show, "Haritalar'da bana * göster", false),
         ] {
             assert_eq!(is_another_way(pattern, other, &list(lines)), is_taken, "{other}");
         }
