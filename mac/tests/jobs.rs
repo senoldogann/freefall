@@ -22,6 +22,7 @@ use freefall::core::lesson;
 use freefall::core::order::Order;
 use freefall::core::prompt;
 use freefall::core::screen::Screen;
+use freefall::handover::Verdict;
 use freefall::jobs::{self, Book, Broken, Crew, Runner};
 use freefall::ports::Mind;
 use freefall::seal::Seal;
@@ -590,8 +591,10 @@ impl Crew for Team<'_> {
     }
 
     /// In this world he is done as soon as the page has gone on. `handover.rs` tries pages on which he is not.
-    async fn is_finished(&mut self, _job: &Job, _gate: &Gate, _screen: &Screen) -> bool {
-        true
+    fn ask_whether_done(&mut self, _job: &Job, _gate: &Gate, _screen: &Screen) {}
+
+    fn verdict(&mut self) -> Option<Verdict> {
+        Some(Verdict::Done)
     }
 
     fn show(&mut self, _job: &Job, _card: Option<&Inquiry>) {}
@@ -624,6 +627,9 @@ async fn live_and_learn(scenario: &'static Scenario, world: &World, bytes: &Arc<
         }
         if fate.is_interrupted() {
             tokio::time::sleep(Duration::from_secs(3)).await;
+            runner.make_way(&mut team.disk).expect("the disk works");
+            // a Mac that stopped while it wrote that moves nothing any more
+            tokio::task::yield_now().await;
             world.look_elsewhere();
             fate.attend_to_him();
             runner.step_aside(team.now());
@@ -788,6 +794,7 @@ fn only_what_the_owner_still_wants_goes_on() {
         assert_eq!(runner.hear(&mut jobs, other, now).expect("memory works"), None, "{other}");
     }
     // he looks at something else for a moment
+    runner.make_way(&mut jobs).expect("memory works");
     runner.step_aside(now);
     assert!(!runner.has_work(&jobs, "", true, now.saturating_add(9.seconds())) && runner.has_work(&jobs, "", true, now.saturating_add(10.seconds())));
     runner.wake();
@@ -866,7 +873,7 @@ async fn the_owner_has_time_from_when_he_is_called() {
     runner.watch(&mut team).await.expect("the disk works");
     assert!(runner.open_call(&team.disk).is_some());
     let now = team.now();
-    assert_eq!(runner.hear(&mut team.disk, "Giriş yaptım", now).expect("the disk works"), Some("Tamam."));
+    assert_eq!(runner.hear(&mut team.disk, "Yaptım", now).expect("the disk works"), Some("Tamam."));
     runner.go_on(&mut team).await.expect("the disk works");
     assert_eq!((world.facts(), runner.open_call(&team.disk)), (vec!["sipariş: Kulaklık".to_owned()], None));
 }
