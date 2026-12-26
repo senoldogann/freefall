@@ -23,6 +23,11 @@ final class Runner {
     /// The tunnel ended by itself, which is a result as well.
     private(set) var hasEnded = false
 
+    /// How long he was in other apps since the way opened.
+    private var away: TimeInterval = 0
+    private var leftAt: Date?
+    var next: Trial.Status.Task { status.next(away: away) }
+
     private var session: NETunnelProviderSession?
     /// What the Mac has not heard yet. Kept, because he may leave this app before Tailscale is back.
     private var report: String? {
@@ -42,7 +47,15 @@ final class Runner {
         }
     }
 
+    func leaves() { if status.isBack { leftAt = leftAt ?? .now } }
+
+    func returns() {
+        if let leftAt { away += Date.now.timeIntervalSince(leftAt) }
+        leftAt = nil
+    }
+
     func begin() {
+        (away, leftAt, status) = (0, nil, Trial.Status())
         step = .preparing("Mac'inden bu telefonun kendi kaydını alıyorum")
         Task {
             do {
@@ -98,7 +111,7 @@ final class Runner {
 
     private var summary: String {
         let opened = status.openedOver.map { "yes, network \($0.rawValue), \(Int(status.toOpen ?? 0)) ms" } ?? "NO"
-        return "SUMMARY opened: \(opened); now \(status.phase.rawValue); lost \(status.losses), silent \(status.silences); page \(status.read.map { "\(Int($0)) ms" } ?? "none") (median of \(status.reads.count)); locked meanwhile: \(status.hasBeenLocked); \(status.megabytes) MB; iOS \(UIDevice.current.systemVersion)\n"
+        return "SUMMARY opened: \(opened); \(status.tries) tries, ever offline: \(status.wasOffline); ended at step \(next); outage \(status.outage) s; now \(status.phase.rawValue); lost \(status.losses), silent \(status.silences); page \(status.read.map { "\(Int($0)) ms" } ?? "none") (median of \(status.reads.count)); locked meanwhile: \(status.hasBeenLocked); \(status.megabytes) MB; iOS \(UIDevice.current.systemVersion)\n"
     }
 
     private func follow() async {

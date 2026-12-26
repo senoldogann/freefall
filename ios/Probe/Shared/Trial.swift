@@ -27,6 +27,28 @@ enum Trial {
         var silences = 0
         var megabytes = 0
         var hasBeenLocked = false
+        /// How often it was tried to get in, and whether that was ever without a network.
+        var tries = 0
+        var wasOffline = false
+        /// There was a network again after it had opened.
+        var isBack = false
+        /// The longest time without a network after that, in seconds, and since when there is one again.
+        var outage = 0
+        var backSince: Date?
+
+        /// What he is to do next. The tunnel sees by itself when it is done.
+        enum Task: Int { case goOffline, comeBack, lookAround, lock, outage, wait, done }
+
+        /// `away` is how long he was in other apps, which only the app of the trial knows.
+        func next(away: TimeInterval) -> Task {
+            if openedOver == nil { return .goOffline }
+            if !isBack { return .comeBack }
+            if away < 60, !hasBeenLocked { return .lookAround }
+            if !hasBeenLocked { return .lock }
+            if outage < 40 { return .outage }
+            guard let backSince, Date.now.timeIntervalSince(backSince) >= 45 else { return network == .none ? .outage : .wait }
+            return .done
+        }
 
         var read: Double? { reads.isEmpty ? nil : reads.sorted()[reads.count / 2] }
     }

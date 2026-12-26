@@ -35,7 +35,7 @@ final class ProbeProvider: RouteProvider, @unchecked Sendable {
         nonisolated(unsafe) let done = completionHandler
         let watch = watch
         Task {
-            await watch.note("the phone falls asleep")
+            await watch.fallsAsleep()
             done()
         }
     }
@@ -63,6 +63,7 @@ actor Watch {
     private let start = Date.now
     private let paths = NWPathMonitor(prohibitedInterfaceTypes: [.other, .loopback])
     private var work: Task<Void, Never>?
+    private var offlineSince: Date?
 
     init() {
         log = (try? String(contentsOf: Self.file, encoding: .utf8)) ?? ""
@@ -105,6 +106,22 @@ actor Watch {
         guard network != status.network else { return }
         status.network = network
         note("network: \(network.rawValue)")
+        if network == .none {
+            status.wasOffline = true
+            offlineSince = .now
+            status.backSince = nil
+        } else if status.openedOver != nil {
+            if status.isBack, let offlineSince { status.outage = max(status.outage, Int(Date.now.timeIntervalSince(offlineSince))) }
+            status.isBack = true
+            status.backSince = .now
+            offlineSince = nil
+        }
+    }
+
+    /// Only a phone with a dark screen does.
+    func fallsAsleep() {
+        status.hasBeenLocked = status.hasBeenLocked || status.isBack
+        note("the phone falls asleep")
     }
 
     private func open(_ holder: Holder) async {
@@ -118,11 +135,14 @@ actor Watch {
             }
             offlineSince = status.network == .none ? offlineSince ?? .now : nil
             status.secondsInVain = offlineSince.map { Int(Date.now.timeIntervalSince($0)) } ?? 0
+            status.tries += 1
             let answer = await holder.open()
             if answer.kind == "open" {
                 status.phase = .open
                 status.toOpen = status.toOpen ?? answer.ms
                 status.openedOver = status.openedOver ?? status.network
+                // he may have been faster than the door
+                if status.network != .none { (status.isBack, status.backSince) = (true, status.backSince ?? .now) }
                 note("OPEN at \(answer.port ?? 0) after \(Int(answer.ms ?? 0)) ms, network \(status.network.rawValue), \(memory()) MB")
                 return
             }

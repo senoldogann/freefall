@@ -11,7 +11,7 @@ h1{{font-size:28px;line-height:1.15;margin:0 0 12px}}p{{margin:0 0 16px}}ol{{pad
 a{{display:block;text-align:center;font-weight:600;padding:16px;border-radius:12px;background:#c93a05;color:#fff;text-decoration:none;margin:24px 0}}</style>
 <h1>Hücresel deneme</h1><p>Ayrı, küçük bir uygulama ({size} MB). Freefall'ın kendisi değişmez.</p>
 <a href="{link}">Telefonuma yükle</a>
-<ol><li>Wi-Fi kapalıyken <b>Freefall Deneme</b>'yi aç ve <b>Başla</b>'ya dokun.</li><li>VPN iznini ver. Tailscale bu sırada kapanır.</li><li>Ekrandaki adımları izle, sonunda <b>Bitir</b>'e dokun.</li><li>Tailscale'i yeniden aç ve sonucu gönder.</li></ol></html>
+<ol><li>Wi-Fi'ı Ayarlar'dan kapat, <b>Freefall Deneme</b>'yi aç ve <b>Başla</b>'ya dokun.</li><li>Ekran her adımı tek tek söyler. <b>Bitir</b> düğmesi belirince dokun.</li><li>Tailscale'i yeniden aç ve sonucu gönder.</li></ol></html>
 """
 
 
