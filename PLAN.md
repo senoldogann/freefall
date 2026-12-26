@@ -19,10 +19,11 @@ One after the other, from the top (`AGENTS.md`, the rule for every message). Wha
    or "hazır" counts at once. An independent review and pages and replies that another model wrote without knowing the code (`mac/tests/handover/cases.json`): 59 of 60
    pages and 58 of 60 replies right, no page taken too early, 1.2 s each. Open, on the phone: three phrases, a sign-in and a code, each
    with pauses.
-   Then names that sound alike: "Yulia'yı ara" means the Julia in his contacts. Built 2026-12-26 for both ways, on the screen and by a link: the
-   recognizer is told the names as Turkish says them, and what it wrote gets the spelling of the contacts, on the phone alone
-   (`Spelling` in ios/Reflex). With two computer voices 6 instead of 1 of 18 foreign names right, no other sentence changed. Open: the app on the
-   phone, his yes to the contacts, and ten names in his own voice, none taken for somebody else.
+   Then names of any language that are heard wrongly. Built 2026-12-26, after a first draft with a table of letters was thrown away: Claude writes
+   whom it looks for in braces, and the phone puts in the one from the contacts (`PersonFinder` in ios/Reflex, `KnownPeople` in the app). Without a
+   question only who was heard to the letter and has no neighbour that sounds alike; otherwise the owner is asked, once for each name. 478 clips
+   of 239 names from a public list: nobody else taken for somebody who is in the contacts. Open: the app on the phone, his yes to the contacts, and
+   ten names in his own voice.
    Then weather and the nearest place without a screen, and pages read with half the questions (research_notes/2026-12-26-apple.md).
 4. Without the Mac the phone does by itself what needs no thought: abilities and opening apps, nothing that has to be copied to it. Who thinks
    then is chosen on the page "Beyin": the Claude app through its intent "Ask Claude" in Shortcuts, which counts toward the owner's

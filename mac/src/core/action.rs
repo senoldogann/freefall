@@ -11,6 +11,38 @@ pub enum Aim {
     Name(String),
 }
 
+impl Action {
+    /// The names in braces in what is looked for, pressed or written: people as the owner called them. A link keeps its own, because only the phone
+    /// has the numbers, and in the parts of a job they are values.
+    pub fn people(&self) -> Vec<String> {
+        self.texts().into_iter().flat_map(|text| text.split('{').skip(1)).filter_map(|rest| rest.split_once('}')).map(|(name, _)| name.trim().to_owned()).filter(|name| !name.is_empty()).collect()
+    }
+
+    fn texts(&self) -> Vec<&String> {
+        match self {
+            Self::Find { words, .. } => vec![words],
+            Self::Tap(Aim::Name(name)) | Self::Hold(Aim::Name(name)) | Self::Set(Aim::Name(name), _) | Self::Expect(name) => vec![name],
+            Self::Type(Aim::Name(name), text) => vec![name, text],
+            Self::Type(Aim::Number(_), text) => vec![text],
+            _ => Vec::new(),
+        }
+    }
+
+    /// The same with everybody called as `named` says.
+    pub fn with_people(self, named: impl Fn(&str) -> String) -> Self {
+        let aim = |aim: Aim| if let Aim::Name(name) = aim { Aim::Name(named(&name)) } else { aim };
+        match self {
+            Self::Find { app, words } => Self::Find { app, words: named(&words) },
+            Self::Tap(one) => Self::Tap(aim(one)),
+            Self::Hold(one) => Self::Hold(aim(one)),
+            Self::Set(one, value) => Self::Set(aim(one), value),
+            Self::Type(one, text) => Self::Type(aim(one), named(&text)),
+            Self::Expect(text) => Self::Expect(named(&text)),
+            other => other,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Direction {

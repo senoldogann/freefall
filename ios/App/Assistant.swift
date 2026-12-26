@@ -95,6 +95,10 @@ final class Assistant {
     /// The request at hand makes sense in every word.
     @ObservationIgnored fileprivate var isClear = false
 
+    /// A question that only this phone waits for, and which one it is.
+    @ObservationIgnored private var deciding: (id: UUID, waiting: CheckedContinuation<Bool?, Never>)?
+    /// The Mac gives up a little later (`WHO_PATIENCE` in `mac/src/agent/errand.rs`).
+    private static let timeToDecide = Duration.seconds(40)
     /// A phone that slept needs a moment until its Mac is back.
     private static let timeToReachMac = Duration.seconds(8)
     private static let timeToCallAgain = Duration.seconds(3)
@@ -114,7 +118,8 @@ final class Assistant {
 
     private init() {
         readPast()
-        learnNames()
+        hands.people.ask = { [weak self] in await self?.decide($0) }
+        hands.people.onProblem = { [link] in link.send(.note($0)) }
         showLastSeen()
         link.onMessage = { [weak self] in self?.take($0) }
         link.onWork = { [weak self] id, op in self?.work(id, op) }
@@ -153,12 +158,8 @@ final class Assistant {
             ownWayChanged()
         }
         wake()
-        learnNames()
         hands.visits.goOn()
     }
-
-    /// Somebody may be new in his contacts, or he has just allowed them to be read.
-    private func learnNames() { Task { ear.spelling = await KnownPeople.spelling() } }
 
     /// Runs for as long as the app is in front. A Mac that did not hear the first call, because it was just starting or the network was
     /// changing, would otherwise stay away until the owner speaks or opens the app again (2026-12-26).
@@ -373,6 +374,7 @@ final class Assistant {
 
     /// Nothing that was being said or waited to be said is said any more.
     private func fallSilent() {
+        settle(nil)
         hearing?.cancel()
         (hearing, telling, reading) = (nil, nil, nil)
         mouth.hush()
@@ -385,10 +387,33 @@ final class Assistant {
         island.end(after: .seconds(5))
     }
 
+    /// Asks the owner something that concerns this phone alone. Nil: he did not answer, or wanted something else.
+    private func decide(_ inquiry: Inquiry) async -> Bool? {
+        guard phase == .working else { return nil }
+        let id = UUID()
+        let limit = Task {
+            try? await Task.sleep(for: Self.timeToDecide)
+            if !Task.isCancelled, deciding?.id == id { settle(nil) }
+        }
+        defer { limit.cancel() }
+        return await withCheckedContinuation { continuation in
+            deciding = (id, continuation)
+            put(inquiry)
+        }
+    }
+
+    private func settle(_ answer: Bool?) {
+        guard let (_, waiting) = deciding else { return }
+        deciding = nil
+        if phase == .asking { show(.working, status) }
+        waiting.resume(returning: answer)
+    }
+
     /// The owner's yes or no to what was asked.
     func answer(_ isGiven: Bool) {
         guard phase == .asking else { return }
         mouth.hush()
+        if deciding != nil { return settle(isGiven) }
         link.send(.consent(isGiven))
         inquiry = nil
         show(.working, isGiven ? "Tamam, yapıyorum" : "Peki, yapmıyorum")
@@ -483,6 +508,7 @@ final class Assistant {
             return island.end(after: .seconds(2))
         }
         steps = 0
+        hands.people.readings = ear.readings.first == heard ? ear.readings : [heard]
         hands.beginRequest()
         let order = order(for: heard)
         // whoever speaks to a locked phone may be somebody else

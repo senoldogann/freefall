@@ -41,6 +41,7 @@ private func short(_ order: Order?) -> String {
     case let .loudness(.percent(percent)): "loud \(percent)"
     case let .visit(links, app): "visit \(app) \(links.joined(separator: " "))"
     case let .copy(text): "copy \(text)"
+    case let .person(name): "person \(name)"
     case .undo: "undo"
     case .alarms: "alarms"
     case .silence(.everyAlarm): "silence all"

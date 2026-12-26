@@ -134,11 +134,24 @@ of the slowest tenth stays at 1.9 s instead of 1.2.
 
 ## Names the recognizer does not know
 
-The owner lives in Finland and says "Yulia'yı ara" for the Julia in his contacts. Measured on the Mac with DictationTranscriber (tr-TR, progressiveShortDictation),
-the voices Yelda and Cem, nine foreign names, 18 clips. Right, by what `AnalysisContext.contextualStrings` was told: nothing 1, the names as they are
-written 4, as Turkish says them ("Yukka", "Yuhani") 6, both 6. Twelve clips with Turkish names and ordinary sentences were the same in all four. Neither voice ever got
-"Yulia", "Yanne", "Yari" or "Yaana" through ("Hülya", "Ya neye", "Yarı", "Ya"), so it is open what the owner's own voice does.
+The owner lives abroad, so his contacts have names of any language, and the recognizer (DictationTranscriber, tr-TR) writes them as they sound to it. Two
+others were asked independently, one for a design and one for what is known (Siri, Google, Alexa); both turned down the first draft, which
+respelled every sentence by a small table of letters: with a Jenni in the contacts "Dur. Yeni alarm kur" would have changed.
 
-- What was heard gets the spelling of the contacts if exactly one of them sounds like it: j as y, w as v, ä as e, no letter twice. At the start of a sentence only with
-  an ending after an apostrophe, or "Yani" would become Jani.
-- A name that was heard as another one ("Hülya" for Julia) is not guessed: in the mode Full a call would go to the wrong person without a question.
+Measured on the Mac with 239 first names of twelve countries from a public list, each said by a voice of its own language and by a Turkish one, before a
+Turkish "'yı ara" (`tools/names`). The contacts were all of these names at once, 211 different ones.
+
+| Who comes first for 478 clips | the right one | among three |
+|---|---|---|
+| the same letters | 126 | |
+| letters counted (Levenshtein) | 223 | 283 |
+| the same, over six readings of the recognizer | 237 | 313 |
+| costs learned from half of the languages, tried on the others | 183 | 251 |
+| the same, over six readings | 205 | 272 |
+
+- So letters are counted and nothing is learned about languages. What is learned is what the owner said yes to.
+- Same letters alone took somebody else 25 times with these contacts, 6 times with 60 of them. With nobody else within 0.3 it was never.
+- If the one who is meant is not in the contacts at all, a namesake is taken 6 times of 478 (Leo as Leon, Jon as John). Nobody can hear that.
+- Own pronunciations (`SFCustomLanguageModelData`) are accepted for Turkish and changed nothing for the better in five clips at weight 0.5.
+- The recognizer is often sure of itself where it is wrong ("Hülya" for Julia with 0.86), so its sureness decides nothing.
+- Not covered: "Hülya" heard for Julia while a Hülya is in the contacts, too. Then she is called; only a question before every call would prevent it.

@@ -19,6 +19,7 @@ followed by the lines, or with the one word no.
 
 - Write the shortest way that works on any day: names as they stand on the pages, no detours, no numbers of items. Leave out a page that was left again with back or home, and whatever was only opened before find or a link went elsewhere. Leave out scrolling to a name, the phone does that by itself. Add no step that is not among the lines.
 - *1 in a line is what the first star stood for, *2 the second, without its ending. The ending of a star stands in the pattern after an apostrophe, whether it was written with one or not: "Spotify'ı aç" and "istasyonunu göster" are "*'yi aç" and "*'yi göster", with *1 = Spotify and *1 = istasyonu. The endings are 'yi, 'ye, 'de, 'den, 'nin; a star without one stands before a word it has no ending for, as in "* sayfasını aç" or "* ara".
+- A person in braces stays in braces, because the phone looks up whom he means every time: tap "{Ali}" becomes tap "{*1}".
 - Everything the owner would change next time has to be a star: names, words to search for, the text of a message. If that is not possible, answer no. But if the owner did not say in which app, the words that tell it stay: "Depolama sayfasını aç" has no star, because other pages are not in the settings.
 - Where the next step depends on what is on the page that day, such as which result is the nearest, stop there with look.
 - A question whose answer stands on the page as the value next to a name ends with answer value of "Name". If the answer has to be put together, end with look.

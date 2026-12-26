@@ -17,9 +17,4 @@ struct DialTests {
 
     @Test(arguments: [("+90 212 555 12 34,101", "+902125551234"), ("0212 555 12 34 ext. 5", "02125551234"), ("(0555) 123-45-67", "05551234567"), ("0212 555 12 34;9#", "02125551234")])
     func digits(number: String, dialled: String) { #expect(Dial.digits(number) == dialled) }
-
-    @Test func names() {
-        #expect(Dial.isCalled("Ali", ["Ali Kaya", ""]) && Dial.isCalled("ışıl", ["Işıl Demir"]) && Dial.isCalled("Kaya Ali", ["Ali Kaya"]))
-        #expect(!Dial.isCalled("Ali", ["Aliye Kaya", "", "Aliye"]) && !Dial.isCalled("", ["Ali"]))
-    }
 }

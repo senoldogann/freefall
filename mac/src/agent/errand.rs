@@ -5,6 +5,7 @@ use std::time::Duration;
 use tokio::sync::oneshot;
 
 use super::{Agent, Errand, Next, Stop, doubt, now, refuse};
+use crate::core::action::Action;
 use crate::core::ledger::State;
 use crate::core::order::{self, Order};
 use crate::ports::{Device, Mind};
@@ -12,7 +13,14 @@ use crate::ports::{Device, Mind};
 /// Taking longer than this, an order counts as failed. The weather comes from the internet.
 const HANDS_PATIENCE: Duration = Duration::from_secs(5);
 
+/// The phone may have to ask the owner whom he means, and gives him 40 s for it.
+const WHO_PATIENCE: Duration = Duration::from_secs(45);
+
 const WEATHER: &str = "com.apple.weather";
+
+/// What our app says if the owner did not find him among those it asked about, or did not answer (`KnownPeople.Failure`).
+const NOBODY_OF_THEM: &str = "nobodyOfThem";
+const UNANSWERED: &str = "unanswered";
 
 impl<D: Device, M: Mind> Agent<'_, D, M> {
     /// The weather from our app, or from Apple's own where Apple does not give it to ours. Whoever asked reads it there right away.
@@ -35,6 +43,30 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         Ok(Next::Instead { line, text: format!("the phone cannot tell it by itself, so {app} is open; go on there") })
     }
 
+    /// Puts whom the owner means in the place of every name in braces, as his contacts write it. The list of them stays on the phone.
+    pub(super) async fn with_people(&mut self, action: Action) -> Result<Action, Stop> {
+        for name in action.people() {
+            if self.people.iter().any(|(said, _)| *said == name) {
+                continue;
+            }
+            let meant = match self.hand_over(Order::Person { text: name.clone() }).await {
+                Ok(Next::Said { text, .. }) => {
+                    // it is no news for the owner
+                    self.told.pop();
+                    text
+                }
+                Err(Stop::Refused(refusal)) if refusal.why.contains(NOBODY_OF_THEM) => return refuse(format!("the owner says that by \"{name}\" he means nobody the phone thought of; end with fail and ask him for the whole name")),
+                Err(Stop::Refused(refusal)) if refusal.why.contains(UNANSWERED) => return refuse(format!("it is not certain whom the owner means by \"{name}\", and he did not say; end with fail")),
+                // no contacts, nobody like that among them, or an app that does not know this yet: he is looked for as he was heard
+                Err(Stop::Refused(_)) => name.clone(),
+                Ok(_) => name.clone(),
+                Err(stop) => return Err(stop),
+            };
+            self.people.push((name, meant));
+        }
+        Ok(action.with_people(|text| self.people.iter().fold(text.to_owned(), |text, (said, meant)| text.replace(&format!("{{{said}}}"), meant))))
+    }
+
     /// Has our app do something without the screen.
     pub(super) async fn hand_over(&mut self, order: Order) -> Result<Next, Stop> {
         let is_question = order.is_question();
@@ -52,7 +84,8 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
             let (reply, answer) = oneshot::channel();
             // an app that has gone does not answer
             let _ = hands.send(Errand { id: id.clone(), order: order.clone(), reply });
-            match tokio::time::timeout(HANDS_PATIENCE, answer).await {
+            let patience = if matches!(order, Order::Person { .. }) { WHO_PATIENCE } else { HANDS_PATIENCE };
+            match tokio::time::timeout(patience, answer).await {
                 Ok(Ok(Ok(text))) => {
                     self.task.book.settle(State::Confirmed)?;
                     self.told.push(text.clone());

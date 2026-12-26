@@ -136,3 +136,54 @@ async fn the_weather_that_our_app_may_not_tell_is_read_in_that_of_apple() {
     assert!(team.claude.asked[1].contains("Bugün, Bulutlu, 1° / -3°"), "{}", team.claude.asked[1]);
     assert_eq!((report.thoughts, report.outcome, report.way[0].as_str()), (2, Outcome::Answer("Bulutlu.".into()), "open \"Hava Durumu\""));
 }
+
+/// Our app on the phone, which says this about everybody it is asked for, and how often it was asked.
+fn contacts(answer: Result<&'static str, &'static str>) -> (mpsc::UnboundedSender<Errand>, std::sync::Arc<std::sync::atomic::AtomicUsize>) {
+    let (hands, mut errands) = mpsc::unbounded_channel::<Errand>();
+    let times = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let asked = times.clone();
+    tokio::spawn(async move {
+        while let Some(errand) = errands.recv().await {
+            asked.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            // as long as the owner takes to say whom he means
+            tokio::time::sleep(Duration::from_secs(20)).await;
+            let _ = errand.reply.send(answer.map(str::to_owned).map_err(str::to_owned));
+        }
+    });
+    (hands, times)
+}
+
+/// He was heard wrongly, and his phone knows whom he means.
+#[tokio::test(start_paused = true)]
+async fn a_person_is_called_as_the_contacts_of_the_phone_call_him() {
+    let (world, (hands, times)) = (world(), contacts(Ok("Baran")));
+    let mut team = Team::new(&["find \"WhatsApp\" \"{Varan}\"", "tap \"{Varan}\"", "done \"Açık.\""], &["harmless"]);
+    let report = carry_out_on(&mut world.phone(&Fate::new(&[])), "Varan'ı aç", Vec::new(), Some(hands), &mut team).await;
+    assert_eq!((report.thoughts, world.page().as_str(), times.load(std::sync::atomic::Ordering::SeqCst)), (1, "baran", 1));
+    // what is learned from it asks the phone anew the next time
+    assert!(report.way[0].contains("{Varan}"), "{:?}", report.way);
+}
+
+#[tokio::test(start_paused = true)]
+async fn nobody_is_taken_whom_the_owner_did_not_mean() {
+    for why in ["nobodyOfThem", "unanswered"] {
+        let (world, (hands, _)) = (world(), contacts(Err(why)));
+        let before = world.page();
+        let mut team = Team::new(&["find \"WhatsApp\" \"{Varan}\"", "tap \"{Varan}\""], &["harmless"]);
+        team.claude.then(&["fail \"Kimi aradığını anlayamadım.\""]);
+        let report = carry_out_on(&mut world.phone(&Fate::new(&[])), "Varan'ı aç", Vec::new(), Some(hands), &mut team).await;
+        assert!(team.claude.asked[1].contains("end with fail") && matches!(report.outcome, Outcome::Failed(_)), "{}", team.claude.asked[1]);
+        assert_eq!(world.page(), before);
+    }
+}
+
+/// No contacts may be read, nobody is called like that, or the app is older than this: he is looked for as he was heard.
+#[tokio::test(start_paused = true)]
+async fn without_the_contacts_the_name_stays_as_it_was_heard() {
+    for hands in [Some(contacts(Err("unknown")).0), Some(contacts(Err("notAllowed")).0), None] {
+        let world = world();
+        let mut team = Team::new(&["find \"WhatsApp\" \"{Baran}\"", "tap \"{Baran}\"", "done \"Açık.\""], &["harmless"]);
+        let report = carry_out_on(&mut world.phone(&Fate::new(&[])), "Baran'ı aç", Vec::new(), hands, &mut team).await;
+        assert_eq!((report.thoughts, world.page().as_str()), (1, "baran"));
+    }
+}

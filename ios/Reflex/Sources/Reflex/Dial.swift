@@ -25,11 +25,4 @@ public enum Dial {
     public static func digits(_ number: String) -> String {
         number.drop { !$0.isNumber && $0 != "+" }.prefix { !$0.isLetter && !",;#".contains($0) }.filter { $0.isASCII && ($0.isNumber || $0 == "+") }
     }
-
-    /// Whether somebody with these names is called this, alone or among other names: "Ali" is Ali Kaya, but not Aliye.
-    public static func isCalled(_ name: String, _ names: [String]) -> Bool {
-        let words = { (text: String) in Set(text.lowercased(with: Locale(identifier: "tr_TR")).split { !$0.isLetter && !$0.isNumber }) }
-        let wanted = words(name)
-        return !wanted.isEmpty && names.contains { wanted.isSubset(of: words($0)) }
-    }
 }
