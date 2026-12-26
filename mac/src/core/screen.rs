@@ -422,12 +422,17 @@ fn fit(name: &str, item: &Item) -> i32 {
     }
 }
 
+/// "veriler" of "veri", "notlarım" of "not".
+fn is_plural(many: &str, one: &str) -> bool {
+    one.len() > 2 && many.strip_prefix(one).is_some_and(|ending| ending.starts_with("ler") || ending.starts_with("lar"))
+}
+
 /// Whether every wanted word begins like a word of the label, in the same order. Turkish says most things with
 /// endings: "Arkaya Dokunma" means "Arkaya Dokun".
 fn words_alike(wanted: &str, label: &str) -> bool {
     let alike = |a: &str, b: &str| {
         let common = a.chars().zip(b.chars()).take_while(|(a, b)| a == b).count();
-        common >= 4 && common * 5 >= a.chars().count().max(b.chars().count()) * 3 || a == b
+        common >= 4 && common * 5 >= a.chars().count().max(b.chars().count()) * 3 || a == b || is_plural(a, b) || is_plural(b, a)
     };
     let mut words = label.split_whitespace();
     wanted.split_whitespace().all(|word| words.any(|other| alike(word, other)))
@@ -603,6 +608,9 @@ pub(crate) mod tests {
         assert!(matches!(find_to_press("Arkaya Dokunma", &screen), Found::One(item) if item.label == "Arkaya Dokun"));
         assert!(matches!(find_to_read("Arkaya Dokunma", &screen), Found::One(item) if item.role == Role::Text));
         assert_eq!(find_to_press("Bluetooth", &screen), Found::None);
+        let settings = page(&[(9, 1, "Depolama ve veriler", ""), (9, 1, "Verici", "")]);
+        assert!(matches!(find_to_press("Depolama ve veri", &settings), Found::One(item) if item.label == "Depolama ve veriler"));
+        assert_eq!(find_to_press("Depo", &page(&[(9, 1, "Leylak", "")])), Found::None);
     }
 
     #[test]
