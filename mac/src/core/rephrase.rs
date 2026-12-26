@@ -3,7 +3,7 @@
 //! Somebody else thinks of them, and here is decided which of them can be trusted. One that is too wide would do the wrong thing at once,
 //! while one that is missing only costs a thought.
 
-use super::habit::{self, Case, Word};
+use super::habit::{self, Case, Habit, Word};
 use super::words::fold;
 
 /// Looking a request up among 960 patterns took 5.5 ms (2026-12-26, release build), a thought takes more than a second.
