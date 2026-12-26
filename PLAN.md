@@ -10,9 +10,10 @@ One after the other, from the top (`AGENTS.md`, the rule for every message). Wha
 1. What runs on the phone is in `main`: #53, #54, then `perf/steps` with the first page and the looks. Waits for the owner's word on
    #53 (keys) and on the looks (#50).
 2. What was begun is finished: the two branches still being checked (`perf/thinking`, `perf/right`) are taken or thrown away, all of it is
-   installed once and measured against the owner's own requests of a day.
+   installed once and measured against the owner's own requests of a day, off the charger: what the tunnel costs the battery was never measured,
+   and on 2026-12-26 it woke 39 times in 4.5 minutes.
 3. Nothing ends by surprise: the owner renews the Claude sign-in on the Mac before 2027-01-01, and before 12 January the phone goes to iOS
-   27.3.1 (F8). Before that the service has to bring back Xcode's developer image, which an update removes: today it does not even try.
+   27.3.1 (F8). Before that the image that an update removes is taken off once, to see that the service brings it back.
 4. The slowest tenth of the owner's own requests, which take 62 % of his waiting. The log tells his requests from tests.
 5. Without the Mac the phone does by itself what needs no thought: abilities and opening apps, nothing that has to be copied to it.
 6. The Dynamic Island that stays open, in the design the owner chooses. Then the vault, if he says yes.

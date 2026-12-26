@@ -201,7 +201,8 @@ struct Walk {
     results: Vec<String>,
     end: Option<Outcome>,
     wants_picture: bool,
-    is_refused: bool,
+    /// A line did not fit what is on the phone. That the owner says no or the phone is out of reach says nothing about the way.
+    does_not_fit: bool,
 }
 
 /// What happens, as it happens.
@@ -451,7 +452,7 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
             if let Some(outcome) = walk.end {
                 return Ok(self.report(outcome, 0, false));
             }
-            is_out_of_date = walk.is_refused;
+            is_out_of_date = walk.does_not_fit;
             self.rest().await?;
             self.survey();
             before = format!("\nThese lines were carried out already:\n{}", walk.results.join("\n"));
@@ -514,7 +515,7 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
         if asked.is_some() {
             (self.notify)(Event::Starting { what: "Düşünüyorum".into(), doing: Doing::Thinking });
         }
-        let mut walk = Walk { results: Vec::new(), end: None, wants_picture: false, is_refused: false };
+        let mut walk = Walk { results: Vec::new(), end: None, wants_picture: false, does_not_fit: false };
         // what our app said, as long as nothing else came after it
         let mut said: Vec<String> = Vec::new();
         let mut is_question = false;
@@ -541,7 +542,7 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
             if let Some(asked) = asked.take() {
                 (self.notify)(Event::Thought { ms: ms(asked) });
             }
-            let start = Instant::now();
+            let (start, denials) = (Instant::now(), self.denials);
             let mut named = line.clone();
             let next = match action::parse(&line) {
                 Ok(action) => {
@@ -601,7 +602,7 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
                     return Ok(walk);
                 }
                 Err(Stop::Refused(_)) => {
-                    walk.is_refused = true;
+                    walk.does_not_fit = self.denials == denials && self.phone.is_in_reach();
                     return Ok(walk);
                 }
                 Err(Stop::Broken(error)) => return Err(error),

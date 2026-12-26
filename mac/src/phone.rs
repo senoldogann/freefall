@@ -58,7 +58,11 @@ pub enum PhoneError {
 }
 
 fn from(service: &'static str) -> impl Fn(IdeviceError) -> PhoneError {
-    move |source| PhoneError::Service { service, source }
+    move |source| match source {
+        // iOS does not list it any more: the developer image has gone, as after every update
+        IdeviceError::ServiceNotFound => PhoneError::Missing(service),
+        source => PhoneError::Service { service, source },
+    }
 }
 
 /// A place on the screen, each axis from 0 to 1.
@@ -236,3 +240,22 @@ async fn open_service(tunnel: &mut AdapterHandle, services: &RsdHandshake, name:
     CoreDeviceServiceClient::new(Box::new(stream) as Stream).await.map_err(from(name))
 }
 
+
+#[cfg(test)]
+mod tests {
+    use idevice::tcp::adapter::Adapter;
+
+    use super::*;
+
+    /// Only for this error the service has the image brought back.
+    #[tokio::test]
+    async fn a_phone_without_the_developer_image_misses_something() {
+        let (ours, _theirs) = tokio::io::duplex(1 << 16);
+        let place = |text: &str| text.parse().expect("an address");
+        let mut tunnel = Adapter::new(Box::new(ours), place("fd00::1"), place("fd00::2")).to_async_handle();
+        let mut services = RsdHandshake { services: Default::default(), protocol_version: 0, properties: Default::default(), uuid: String::new() };
+        let touch = UniversalHidServiceClient::connect_rsd(&mut tunnel, &mut services).await.map_err(from("touch service")).map(drop);
+        let apps = open_service(&mut tunnel, &services, APPS_SERVICE).await.map(drop);
+        assert!(matches!((touch, apps), (Err(PhoneError::Missing(_)), Err(PhoneError::Missing(_)))));
+    }
+}
