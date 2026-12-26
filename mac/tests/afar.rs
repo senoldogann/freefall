@@ -190,6 +190,31 @@ async fn over_a_long_line(world: &phone::World, said: &str, known: &[&str]) -> (
     (report.outcome, start.elapsed(), asked.load(std::sync::atomic::Ordering::Relaxed))
 }
 
+/// A step that the phone cannot do, or a picture that it cannot take, does not end the request (2026-12-26).
+#[tokio::test(start_paused = true)]
+async fn what_the_phone_cannot_do_does_not_end_the_request() {
+    let (sender, mut pump) = BridgeSender::new();
+    let (world, mut device) = (phone::World::new(), BridgeDevice::new(sender));
+    let mut own = world.phone(&phone::Fate::new(&[]));
+    let there = tokio::spawn(async move {
+        loop {
+            let (id, op) = pump.next().await;
+            let reply = match op {
+                BridgeOp::Picture | BridgeOp::Touch { .. } => BridgeReply::Error { text: "not on this phone".into() },
+                op => freefall::alone::perform(&mut own, op, "").await,
+            };
+            pump.answer(id, reply);
+        }
+    });
+    for lines in [&["open \"mobiletimer\"", "picture"][..], &["open \"mobiletimer\"", "touch 500 500"]] {
+        let mut team = Team::new(Box::leak(lines.to_vec().into_boxed_slice()), &["asked"]);
+        team.claude.then(&["tap \"Alarmlar\"", "done \"Alarmların açık.\""]);
+        let report = carry_out_on(&mut device, "Oraya git", Vec::new(), None, &mut team).await;
+        assert_eq!((report.outcome, report.thoughts), (Outcome::Done("Alarmların açık.".into()), 2), "{lines:?}");
+    }
+    there.abort();
+}
+
 /// The phone waits by itself until something has changed, so over a long line a step costs few questions.
 #[tokio::test(start_paused = true)]
 async fn a_step_costs_few_round_trips() {

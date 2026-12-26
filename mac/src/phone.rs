@@ -24,6 +24,7 @@ use crate::ax::session::{Companion, Session};
 use crate::ax::{self, AxError, Element, ObjectRef, Skeleton};
 use crate::core::conceal::{self, Secrets};
 use crate::front::Front;
+use crate::picture;
 use crate::way::{Route, Way, WayError};
 use keys::{Tools, open_tools};
 use reader::{Guard, end_reader, open_eyes};
@@ -42,6 +43,8 @@ pub enum PhoneError {
     Way(#[from] WayError),
     #[error("the phone offers no {0}; is Developer Mode on and Xcode's device support installed?")]
     Missing(&'static str),
+    #[error("the picture of the screen: {0}")]
+    Picture(#[from] picture::PictureError),
     #[error("the virtual keyboard failed: {0}")]
     Keyboard(String),
     #[error("the text did not arrive in the field")]
@@ -201,10 +204,9 @@ impl Phone {
         self.fingers.drag(x1, y1, x2, y2, steps, 8).await.map_err(from("touch service"))
     }
 
-    /// The screen as iOS itself makes it smaller, for the tunnel of the app, which has little memory and a slow line.
+    /// The same as a small JPEG. Nothing but PNG can be asked for: iOS 27.2 refuses "jpeg" (2026-12-26).
     pub async fn small_picture(&mut self) -> Result<Vec<u8>, PhoneError> {
-        let mut camera = ScreenCaptureServiceClient::connect_rsd(&mut self.route.tunnel, &mut self.route.services).await.map_err(from("screen capture"))?;
-        camera.take_screenshot(None, ImageFormat::Jpeg).await.map_err(from("screen capture"))
+        Ok(picture::small(&self.picture().await?)?)
     }
 
     /// A PNG of the screen.
