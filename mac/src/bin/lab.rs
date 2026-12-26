@@ -60,8 +60,10 @@ async fn main() -> Outcome<()> {
     let mut phone = Phone::connect(&mut freefall::way::Way::new(udid, freefall::store::anywhere(udid)?)).await?;
     println!("connected in {:.0} ms", ms(start));
     let mut opened = Vec::new();
-    for step in steps {
-        let (what, rest) = step.split_once(':').unwrap_or((step, ""));
+    // "-" takes the steps from the standard input, so that one connection serves for all of them
+    let told: Box<dyn Iterator<Item = String>> = if steps == ["-"] { Box::new(std::io::stdin().lines().map_while(Result::ok)) } else { Box::new(steps.iter().cloned()) };
+    for step in told {
+        let (what, rest) = step.split_once(':').unwrap_or((&step, ""));
         let result = run(&mut phone, what, rest, &mut opened).await;
         println!("{step}: {}", result.unwrap_or_else(|error| format!("FAILED {error}")));
     }
@@ -291,6 +293,21 @@ async fn run(phone: &mut Phone, what: &str, rest: &str, opened: &mut Vec<i64>) -
             let &[x, y, time] = numbers.as_slice() else { return Err("hold:x,y,ms".into()) };
             phone.touch(Spot { x: f64::from(x) / 1000.0, y: f64::from(y) / 1000.0 }, Duration::from_millis(time.into())).await?;
             "held".into()
+        }
+        // button:<page>,<number>,<ms>: a button of the case that is held, by its numbers in the tables of HID, in hexadecimal
+        "button" => {
+            let numbers: Vec<&str> = rest.split(',').collect();
+            let &[page, number, time] = numbers.as_slice() else { return Err("button:page,number,ms".into()) };
+            phone.hold_button(u64::from_str_radix(page, 16)?, u64::from_str_radix(number, 16)?, Duration::from_millis(time.parse()?)).await?;
+            "held".into()
+        }
+        // drag:<x1>,<y1>,<x2>,<y2>,<ms>: a finger that moves, in thousandths of the screen
+        "drag" => {
+            let numbers: Vec<u32> = rest.split(',').map(str::parse).collect::<Result<_, _>>()?;
+            let &[x1, y1, x2, y2, time] = numbers.as_slice() else { return Err("drag:x1,y1,x2,y2,ms".into()) };
+            let spot = |x: u32, y: u32| Spot { x: f64::from(x) / 1000.0, y: f64::from(y) / 1000.0 };
+            phone.drag(spot(x1, y1), spot(x2, y2), Duration::from_millis(time.into())).await?;
+            "moved".into()
         }
         "set" => {
             let (name, text) = rest.split_once('=').ok_or("set:name=text")?;

@@ -20,10 +20,17 @@ pub struct Habit {
     /// How often in a row it did not work.
     pub failed: u32,
     pub last: DateTime,
+    /// The pattern this is only another way of saying, for the same lines. Nil for what was learned from the owner's own words.
+    #[serde(default)]
+    pub of: Option<String>,
+    /// Whether somebody has thought about how else he may say it.
+    #[serde(default)]
+    pub is_rephrased: bool,
 }
 
 /// A habit that failed this often in a row is forgotten.
 const MOST_FAILURES: u32 = 2;
+/// Other ways of saying the same do not count.
 const MOST_HABITS: usize = 400;
 /// A star that stands for more words than this has swallowed a second request.
 const LONGEST_STAR: usize = 12;
@@ -31,12 +38,12 @@ const LONGEST_NAME: usize = 4;
 
 /// A word without its case ending, which Turkish hangs on names with an apostrophe.
 #[derive(Debug, Clone, PartialEq)]
-struct Word {
+pub(super) struct Word {
     /// As it was said, with its ending.
     whole: String,
-    said: String,
-    plain: String,
-    case: Option<Case>,
+    pub(super) said: String,
+    pub(super) plain: String,
+    pub(super) case: Option<Case>,
     /// He asks for it, "açar mısın", instead of telling somebody to do it.
     is_asked: bool,
     /// Says nothing about what is wanted, unless it stands in what is to be written.
@@ -45,7 +52,7 @@ struct Word {
 
 /// The endings change with the sound of the word they hang on: 'yi in "Spotify'yi" is 'u in "YouTube'u".
 #[derive(Debug, Clone, PartialEq)]
-enum Case {
+pub(super) enum Case {
     Object,
     To,
     At,
@@ -121,7 +128,7 @@ fn words(text: &str) -> Vec<Word> {
 }
 
 /// The words of a pattern.
-fn wanted(pattern: &str) -> Vec<Word> {
+pub(super) fn wanted(pattern: &str) -> Vec<Word> {
     words(pattern).into_iter().filter(|word| !word.is_courtesy).collect()
 }
 
@@ -151,7 +158,7 @@ const ORDERS: [&str; 73] = [
 const ENDINGS: [&str; 13] = ["ken", "le", "la", "dir", "dur", "tir", "tur", "ip", "up", "inca", "ince", "unca", "unce"];
 
 /// Whether a word may order something, or forbid it as "yazma" does. A few others are taken for orders, too, "arabayla".
-fn is_order(word: &Word) -> bool {
+pub(super) fn is_order(word: &Word) -> bool {
     let plain = word.plain.as_str();
     let stem = plain.strip_suffix("ma").or_else(|| plain.strip_suffix("me")).unwrap_or(plain);
     ORDERS.contains(&stem) || ENDINGS.iter().any(|ending| stem.ends_with(ending)) || ASKING.contains(&plain) || word.is_asked
@@ -224,7 +231,7 @@ fn matches(pattern: &[Word], said: &[Word]) -> Option<Vec<Star>> {
 }
 
 /// Whether two patterns are for the same requests, however they are written.
-fn is_same(a: &str, b: &str) -> bool {
+pub(super) fn is_same(a: &str, b: &str) -> bool {
     let (a, b) = (wanted(a), wanted(b));
     a.len() == b.len() && a.iter().zip(&b).all(|(a, b)| (a.said == "*") == (b.said == "*") && is_same_word(a, b))
 }
@@ -373,10 +380,16 @@ pub fn recall(habits: &[Habit], said: &str, names: &[Name]) -> Option<(String, V
         let is_composed = is_asked && stars.iter().enumerate().any(|(index, star)| is_written(&habit.lines, index, star));
         (!is_composed && makes_sense(&habit.lines, &stars)).then(|| (weight(&pattern), habit, on_the_phone(&pattern, &habit.lines, &stars, names), stars))
     });
-    let (_, habit, known, stars) = fits.max_by_key(|(weight, habit, ..)| (*weight, habit.last))?;
+    // what he said himself once is more certain than what somebody thought he might say
+    let (_, habit, known, stars) = fits.max_by_key(|(weight, habit, ..)| (*weight, habit.of.is_none(), habit.last))?;
     let lines: Vec<String> = habit.lines.iter().map(|line| fill(line, if is_dictated(line) { &stars } else { &known })).collect();
-    let is_made_up = lines.iter().flat_map(|line| written(line)).any(|text| is_made_up(&text, &said, names));
-    (!is_made_up).then(|| (habit.pattern.clone(), lines))
+    let is_thought_up = |line: &String| written(line).iter().any(|text| is_made_up(text, &said, names));
+    match lines.iter().position(is_thought_up) {
+        None => Some((habit.pattern.clone(), lines)),
+        // the way there is known all the same, and only the text has to be thought of
+        Some(at) if at > 0 => Some((habit.pattern.clone(), lines[..at].iter().cloned().chain(["look".to_owned()]).collect())),
+        Some(_) => None,
+    }
 }
 
 /// What a line writes for somebody to read, in a field or by a link.
@@ -414,27 +427,50 @@ pub fn is_correction(said: &str) -> bool {
     [" yanlis ", " oyle degil ", " o degil ", " bu degil ", " onu demedim "].iter().any(|words| said.contains(words)) || said.starts_with(" hayir ")
 }
 
+/// Without other ways of saying what is not known any more.
+fn whole(habits: Vec<Habit>) -> Vec<Habit> {
+    let has_origin = |habit: &Habit| habit.of.as_ref().is_none_or(|of| habits.iter().any(|other| other.of.is_none() && other.pattern == *of));
+    habits.iter().filter(|habit| has_origin(habit)).cloned().collect()
+}
+
 /// The habits with a new one, which takes the place of an older one for the same request.
 pub fn learned(habits: &[Habit], pattern: &str, lines: Vec<String>, now: DateTime) -> Vec<Habit> {
-    let mut kept: Vec<Habit> = habits.iter().filter(|habit| !is_same(&habit.pattern, pattern)).cloned().collect();
-    kept.sort_by_key(|habit| std::cmp::Reverse(habit.last));
-    kept.truncate(MOST_HABITS - 1);
-    kept.push(Habit { pattern: pattern.to_owned(), lines, failed: 0, last: now });
-    kept
+    let is_overtaken = |habit: &Habit| is_same(&habit.pattern, pattern) || habit.of.as_ref().is_some_and(|of| is_same(of, pattern));
+    let (mut own, others): (Vec<Habit>, Vec<Habit>) = habits.iter().filter(|habit| !is_overtaken(habit)).cloned().partition(|habit| habit.of.is_none());
+    own.sort_by_key(|habit| std::cmp::Reverse(habit.last));
+    own.truncate(MOST_HABITS - 1);
+    own.push(Habit { pattern: pattern.to_owned(), lines, failed: 0, last: now, of: None, is_rephrased: false });
+    whole(own.into_iter().chain(others).collect())
+}
+
+/// The habits with other ways to say what one of them does. Nothing that is known already changes its meaning.
+pub fn rephrased(habits: &[Habit], pattern: &str, others: &[String]) -> Vec<Habit> {
+    let Some(origin) = habits.iter().find(|habit| habit.of.is_none() && habit.pattern == pattern) else { return habits.to_vec() };
+    let origin = Habit { is_rephrased: true, ..origin.clone() };
+    let new = others.iter().filter(|other| !habits.iter().any(|habit| is_same(&habit.pattern, other))).map(|other| Habit { pattern: other.clone(), of: Some(pattern.to_owned()), ..origin.clone() });
+    habits.iter().map(|habit| if habit.pattern == pattern { origin.clone() } else { habit.clone() }).chain(new).collect()
+}
+
+/// What the owner said himself when this was learned.
+pub fn origin<'a>(habits: &'a [Habit], pattern: &'a str) -> &'a str {
+    habits.iter().find(|habit| habit.pattern == pattern).and_then(|habit| habit.of.as_deref()).unwrap_or(pattern)
 }
 
 /// The habits after one of them was used.
 pub fn used(habits: &[Habit], pattern: &str, has_worked: bool, now: DateTime) -> Vec<Habit> {
+    let origin = origin(habits, pattern);
     let after = |habit: &Habit| match habit.pattern == pattern {
         true if has_worked => Habit { failed: 0, last: now, ..habit.clone() },
         true => Habit { failed: habit.failed + 1, ..habit.clone() },
+        // what is asked for in other words is still needed
+        false if has_worked && habit.pattern == origin => Habit { last: now, ..habit.clone() },
         false => habit.clone(),
     };
-    habits.iter().map(after).filter(|habit| habit.failed < MOST_FAILURES).collect()
+    whole(habits.iter().map(after).filter(|habit| habit.failed < MOST_FAILURES).collect())
 }
 
 pub fn forgotten(habits: &[Habit], pattern: &str) -> Vec<Habit> {
-    habits.iter().filter(|habit| habit.pattern != pattern).cloned().collect()
+    whole(habits.iter().filter(|habit| habit.pattern != pattern).cloned().collect())
 }
 
 /// The habits that know nothing of what is gone. One that goes to Spotify for "müzik aç" has that from a fact; one for
@@ -445,11 +481,11 @@ pub fn untouched(habits: &[Habit], traces: &Traces) -> Vec<Habit> {
         traces.names.iter().any(|name| fact::says(&habit.pattern, name) || does(habit, name))
             || traces.things.iter().any(|thing| !fact::says(&habit.pattern, thing) && does(habit, thing))
     };
-    habits.iter().filter(|habit| !knows(habit)).cloned().collect()
+    whole(habits.iter().filter(|habit| !knows(habit)).cloned().collect())
 }
 
 /// All that these lines do, as people write it.
-fn readable(lines: &[String]) -> String {
+pub(super) fn readable(lines: &[String]) -> String {
     lines.iter().map(|line| links::readable(line)).collect::<Vec<_>>().join(" ")
 }
 
@@ -457,7 +493,7 @@ fn readable(lines: &[String]) -> String {
 /// Spotify.
 pub fn up_to_date(habits: &[Habit], new: &Fact) -> Vec<Habit> {
     let is_overtaken = |habit: &Habit| fact::is_about(new, &endings::words(&habit.pattern)) && !fact::is_heeded(new, &habit.pattern, &readable(&habit.lines));
-    habits.iter().filter(|habit| !is_overtaken(habit)).cloned().collect()
+    whole(habits.iter().filter(|habit| !is_overtaken(habit)).cloned().collect())
 }
 
 /// Whether he says himself in which app it is to be done. Then it does not matter what is known.
@@ -485,17 +521,17 @@ mod tests {
     use super::*;
 
     fn habit(pattern: &str, lines: &[&str]) -> Habit {
-        Habit { pattern: pattern.into(), lines: lines.iter().map(|line| (*line).to_owned()).collect(), failed: 0, last: DateTime::default() }
+        Habit { pattern: pattern.into(), lines: lines.iter().map(|line| (*line).to_owned()).collect(), failed: 0, last: DateTime::default(), of: None, is_rephrased: false }
     }
 
     #[test]
     fn a_text_that_somebody_thought_up_is_not_written_again() {
         let daily = "WhatsApp'tan Zeynep'e her gün farklı güzel bir günaydın mesajı yaz ve gönder";
         let made_up = [habit(daily, &["find \"WhatsApp\" \"Zeynep\"", "tap \"Zeynep\"", "type \"Mesaj\" \"Kahven sıcak, yolun açık olsun\"", "tap \"Gönder\""])];
-        assert_eq!(recall(&made_up, daily, &[]), None);
+        // it goes at once to the place where somebody has to think
+        assert_eq!(recall(&made_up, daily, &[]).map(|(_, lines)| lines).unwrap_or_default(), ["find \"WhatsApp\" \"Zeynep\"", "tap \"Zeynep\"", "look"]);
         let by_link = [habit("Selin'e tatlı bir şey yaz", &["open \"WhatsApp\" at \"whatsapp://send?phone=1&text=Kahven%20s%C4%B1cak%20olsun\""])];
         assert_eq!(recall(&by_link, "Selin'e tatlı bir şey yaz", &[]), None);
-        // up to the place where somebody has to think it goes at once
         let until = [habit(daily, &["find \"WhatsApp\" \"Zeynep\"", "tap \"Zeynep\"", "look"])];
         assert!(recall(&until, daily, &[]).is_some());
         let his_own = [habit("anneme yolda olduğumu yaz", &["type \"Mesaj\" \"Anne, yoldayım.\"", "tap \"Gönder\""])];

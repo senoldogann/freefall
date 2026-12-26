@@ -22,6 +22,7 @@ pub mod page;
 pub mod prompt;
 pub mod proof;
 pub mod provider;
+pub mod rephrase;
 pub mod schedule;
 pub mod screen;
 pub mod settings;

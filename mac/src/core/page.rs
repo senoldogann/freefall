@@ -174,7 +174,8 @@ pub fn page(memory: &Memory, habits: &[Habit], atlas: &Atlas, diary: &Diary, cat
         is_locked: None,
     };
     let of_use = |(app, name, much): (String, String, String)| Row { id: Thing::Use(app).id(), kind: Kind::Usage, text: name, reason: format!("{much}."), is_locked: None };
-    let mut newest: Vec<&Habit> = habits.iter().collect();
+    // another way of saying it goes with it
+    let mut newest: Vec<&Habit> = habits.iter().filter(|habit| habit.of.is_none()).collect();
     newest.sort_by_key(|habit| std::cmp::Reverse(habit.last));
     let used = usage::week(diary, today, &|app| catalog.name(app).map(str::to_owned));
     let mut rows: Vec<Row> = memory.facts.iter().rev().map(of_fact).chain(newest.into_iter().map(of_habit)).chain(atlas.maps.iter().map(of_map)).chain(used.into_iter().map(of_use)).collect();

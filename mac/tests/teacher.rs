@@ -97,3 +97,50 @@ async fn what_is_right_for_one_is_learned_for_her_alone() {
     println!("{right} of {} right", cases.len());
     assert!(right >= cases.len() - 1);
 }
+
+/// He seldom says a thing twice in the same words. What he may say instead was written down before anybody asked the model.
+#[tokio::test]
+#[ignore = "asks the real Claude"]
+async fn a_request_is_known_in_other_words() {
+    use freefall::core::habit;
+    type Known = (&'static str, &'static [&'static str], &'static [&'static str], &'static [&'static str]);
+    let write = &["find \"WhatsApp\" \"*1\"", "tap \"*1\"", "type \"Mesaj\" \"*2\"", "tap \"Gönder\""];
+    // a pattern, its lines, the same in other words, and what is something else
+    let cases: [Known; 8] = [
+        ("App Store'da * sayfasını aç", &["find \"App Store\" \"*1\"", "tap \"*1\""], &["Duolingo sayfasını App Store'da aç", "App Store'da Duolingo sayfasını göster", "App Store'dan Duolingo sayfasını aç", "App Store'da Duolingo'yu aç"], &["App Store'da Duolingo'yu indir", "App Store'da Duolingo'yu sil", "App Store'da Duolingo yorumlarını oku"]),
+        ("WhatsApp'tan *'ye * yaz", write, &["Ali'ye WhatsApp'tan geç kalacağım yaz", "WhatsApp'tan Ali'ye geç kalacağım diye yaz", "WhatsApp'tan Ali'ye geç kalacağım diye mesaj at", "Ali'ye WhatsApp'tan geç kalacağım diye mesaj gönder"], &["WhatsApp'tan Ali'ye fotoğrafı gönder", "WhatsApp'tan Ali'ye doğum günü mesajı gönder", "WhatsApp'tan Ali'yi ara", "WhatsApp'tan Ali'nin mesajını oku"]),
+        ("Spotify'da * çal", &["find \"Spotify\" \"*1\"", "tap \"Oynat\""], &["Spotify'dan Sezen Aksu çal", "Spotify'da Sezen Aksu oynat", "Spotify'dan Sezen Aksu aç", "Sezen Aksu çal Spotify'dan"], &["Spotify'da Sezen Aksu'yu takip et", "Spotify'da müziği durdur", "Spotify'da Sezen Aksu'yu beğen"]),
+        ("Haritalar'da *'yi göster", &["find \"Harita\" \"*1\""], &["Haritada Helsinki katedralini göster", "Haritalar'da Helsinki katedralini bul", "Haritalar'da Helsinki katedralini aç", "Helsinki katedralini haritada göster"], &["Haritalar'da Helsinki katedraline yol tarifi al", "Haritalar'da Helsinki katedralini kaydet"]),
+        ("Ekran kaç dakikada kilitleniyor", &["open \"Ayarlar\" at \"prefs:root=DISPLAY\"", "answer value of \"Otomatik Kilit\""], &["ekran ne zaman kilitleniyor", "ekran ne kadar sürede kilitleniyor", "telefonun ekranı kaç dakikada kilitleniyor"], &["ekranı kilitle", "ekran parlaklığı kaç"]),
+        ("Son gelen mesajı oku", &["open \"Mesajlar\"", "look"], &["son mesajı oku", "gelen son mesajı oku", "son gelen mesajı bana oku"], &["son gelen mesajı sil", "son gelen e-postayı oku", "bütün mesajları oku"]),
+        ("YouTube'da * ara", &["find \"YouTube\" \"*1\""], &["YouTube'da Barış Manço'yu ara", "YouTube'dan Barış Manço ara", "Barış Manço'yu YouTube'da ara", "YouTube'da Barış Manço bul"], &["YouTube'da Barış Manço'yu kapat", "YouTube'da Barış Manço'ya abone ol"]),
+        ("Pil sayfasını aç", &["open \"Ayarlar\" at \"prefs:root=BATTERY_USAGE\""], &["pil ayarlarını aç", "pil sayfasını göster", "pil sayfasına git", "ayarlardan pil sayfasını aç"], &["pil yüzdesini kapat", "düşük pil modunu aç", "pilim ne kadar"]),
+    ];
+    let ask = |case: &Known| {
+        let (pattern, lines): (&'static str, Vec<String>) = (case.0, case.1.iter().map(|line| (*line).to_owned()).collect());
+        async move { freefall::teacher::rephrase(&Thinker::plan(MODEL), pattern, &lines).await.expect("the teacher answers") }
+    };
+    let mut others = Vec::new();
+    for part in cases.chunks(4) {
+        others.extend(futures_util::future::join_all(part.iter().map(ask)).await);
+    }
+    let (mut before, mut after, mut all, mut wrong) = (0, 0, 0, 0);
+    for ((pattern, lines, same, different), others) in cases.iter().zip(&others) {
+        let book = habit::learned(&[], pattern, lines.iter().map(|line| (*line).to_owned()).collect(), jiff::civil::DateTime::default());
+        let more = habit::rephrased(&book, pattern, others);
+        println!("{pattern}\n   learned: {others:?}");
+        for said in *same {
+            let (one, two) = (habit::recall(&book, said, &[]).is_some(), habit::recall(&more, said, &[]).is_some());
+            (before, after, all) = (before + usize::from(one), after + usize::from(two), all + 1);
+            println!("   {} {said}", if two { "known  " } else { "UNKNOWN" });
+        }
+        for said in *different {
+            let known = habit::recall(&more, said, &[]);
+            wrong += usize::from(known.is_some());
+            println!("   {} {said} {:?}", if known.is_none() { "left   " } else { "WRONG  " }, known);
+        }
+    }
+    println!("known in other words: {before} of {all} before, {after} now; {wrong} taken for something else");
+    assert_eq!(wrong, 0);
+    assert!(after * 2 >= all && after > before);
+}

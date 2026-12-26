@@ -5,6 +5,7 @@ use crate::core::action::{self, Action, Aim};
 use crate::core::fact::{self, Fact, Name};
 use crate::core::habit;
 use crate::core::links;
+use crate::core::rephrase;
 use crate::core::words::fold;
 
 pub const MODEL: &str = "claude-sonnet-5-6";
@@ -28,6 +29,26 @@ when "App Store'da * sayfasını aç"
 find "App Store" "*1"
 tap "*1"
 done "*1 sayfası açık.""#;
+
+const REPHRASER: &str = r#"A phone does what its owner says in spoken Turkish. You get one request it knows, as a pattern in which * stands for a part that changes, and the steps it takes. Write how else he would ask for exactly the same thing in everyday speech, so that it is understood without thinking.
+
+- One pattern a line, 12 at most, the most likely first, nothing else. If there is none, answer no.
+- As many stars as in the pattern, in the same order, because the first star stays the first. The ending of a star stands after an apostrophe: *'yi, *'ye, *'de, *'den.
+- Every name in the pattern has to be in yours: the app, a person, a thing. Never leave out the app if he said it.
+- Change the words, one line for each: other verbs that ask for the same (çal, oynat, aç, başlat; göster, bul, aç, git), other nouns or none (sayfa, sayfası, profil), the everyday name of an app (Haritalar'da, haritada), another question (kaç dakikada, ne zaman, ne kadar sürede). The order of the words, *'yi instead of *, and Spotify'dan instead of Spotify'da are known already: leave those out.
+- It must not fit anything else he could want. What asks for another action, for more or for less, does not belong here.
+- Where a star is a message to somebody, use diye right after it: "*'ye * diye mesaj at"."#;
+
+/// Asks how else the owner may ask for what a habit does. Only what is the same for certain is given back.
+pub async fn rephrase(thinker: &Thinker, pattern: &str, lines: &[String]) -> Result<Vec<String>, BrainError> {
+    let mut teacher = Brain::start(&thinker.with_claude(MODEL), REPHRASER);
+    teacher.ask(&format!("The pattern: {pattern}\nThe steps:\n{}", lines.join("\n")), None).await?;
+    let mut proposals = Vec::new();
+    while let Some(line) = teacher.next_line().await? {
+        proposals.push(line.trim().trim_start_matches("- ").trim_matches('"').to_owned());
+    }
+    Ok(rephrase::sound(pattern, lines, &proposals))
+}
 
 /// What is known about a finished task.
 pub struct Finished<'a> {
@@ -78,7 +99,17 @@ fn read(answer: &[String], task: &Finished) -> Option<(String, Vec<String>)> {
     // the ending of a star is easily forgotten; the right one is the one that leads to what was done
     let with_endings = ["'yi", "'ye", "'de", "'den"].map(|ending| pattern.replacen("* ", &format!("*{ending} "), 1));
     let pattern = std::iter::once(pattern).chain(with_endings).find(|pattern| does_the_same(pattern, &lines, task))?;
+    let lines = up_to_new_texts(&pattern, lines, task);
     (!habit::is_for_one(task.facts, task.said, &pattern, &lines)).then_some((pattern, lines))
+}
+
+/// What was thought up for this one time does not have to be kept: the next time somebody thinks of another text there.
+fn up_to_new_texts(pattern: &str, lines: Vec<String>, task: &Finished) -> Vec<String> {
+    let trial = habit::learned(&[], pattern, lines.clone(), jiff::civil::DateTime::default());
+    match habit::recall(&trial, task.said, task.names) {
+        Some((_, filled)) if filled.len() <= lines.len() && filled.last().is_some_and(|line| line == "look") => lines[..filled.len() - 1].iter().cloned().chain(["look".to_owned()]).collect(),
+        _ => lines,
+    }
 }
 
 fn is_sound(line: &str) -> bool {

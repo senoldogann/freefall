@@ -299,6 +299,10 @@ impl Habits {
         self.0.replace(habit::learned(self.all(), pattern, lines, now))
     }
 
+    pub fn rephrase(&mut self, pattern: &str, others: &[String]) -> Result<(), StoreError> {
+        self.0.replace(habit::rephrased(self.all(), pattern, others))
+    }
+
     pub fn use_one(&mut self, pattern: &str, has_worked: bool, now: DateTime) -> Result<(), StoreError> {
         self.0.replace(habit::used(self.all(), pattern, has_worked, now))
     }

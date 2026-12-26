@@ -87,6 +87,17 @@ impl Phone {
         Ok(())
     }
 
+    /// Keeps one button down for a while, as the Action button wants it.
+    pub async fn hold_button(&mut self, page: u64, number: u64, time: Duration) -> Result<(), PhoneError> {
+        let failed = from("buttons");
+        let mut buttons = IndigoHidClient::connect_rsd(&mut self.route.tunnel, &mut self.route.services).await.map_err(&failed)?;
+        buttons.send_button(page, number, ButtonState::Down).await.map_err(&failed)?;
+        tokio::time::sleep(time).await;
+        buttons.send_button(page, number, ButtonState::Up).await.map_err(&failed)?;
+        close_later(buttons);
+        Ok(())
+    }
+
     /// Brings down what hangs over the upper edge. Only a finger that is said to come from there can do that: one that is
     /// just seen at the edge belongs to the app (github.com/danielpaulus/go-ios). It has to stay at the end, too, or nothing opens
     /// (2026-12-25, iOS 27.2).

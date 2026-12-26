@@ -386,7 +386,8 @@ impl Keeper {
             // nothing was learned from it yet, but the phone has written down what he said, and so has a habit of just that
             forgotten.words.push(said.clone());
             if let Some((pattern, _)) = habit::recall(habits.all(), said, &[]).filter(|(pattern, _)| !pattern.contains('*')) {
-                habits.forget(&pattern)?;
+                let origin = habit::origin(habits.all(), &pattern).to_owned();
+                habits.forget(&origin)?;
             }
         }
         self.change(fact::forgotten(self.facts.now(), ids, today), habits, today)?;

@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 use tokio::sync::{mpsc, oneshot, watch};
 use tracing::{info, warn};
 
-use super::known::Known;
+use super::known::{From, Known};
 use super::talk::{Guess, judge};
 use super::{BROKE_OFF, ServeError, Service, now, remember, shift};
 use crate::abilities;
@@ -170,10 +170,11 @@ impl Service {
                 if let Some(guess) = guess {
                     self.forget(&guess);
                 }
-                (Some(Known { pattern: None, lines }), None)
+                (Some(Known { from: From::Page, pattern: None, lines }), None)
             }
             None => (known, guess),
         };
+        let from = known.as_ref().map(|known| known.from);
         let (pattern, lines) = known.map_or((None, Vec::new()), |known| (known.pattern, known.lines));
         let is_ahead = guess.is_some();
         let is_following = match &guess {
@@ -302,7 +303,9 @@ impl Service {
                 let page: String = report.page.lines().take(6).collect::<Vec<_>>().join(" / ").chars().take(260).collect();
                 info!(outcome = ?report.outcome, page, "result");
             }
-            info!(end = report.outcome.kind(), thoughts = report.thoughts, habit = pattern.is_some(), is_out_of_date = report.is_out_of_date, "way");
+            info!(end = report.outcome.kind(), thoughts = report.thoughts, habit = pattern.is_some(), from = ?from, is_out_of_date = report.is_out_of_date, "way");
+            // what is known already and still right needs no other lesson
+            let is_new = pattern.is_none() || report.is_out_of_date;
             if let Some(pattern) = pattern {
                 self.habits.use_one(&pattern, !report.is_out_of_date, now())?;
                 self.last_habit = Some((pattern, Instant::now()));
@@ -310,7 +313,7 @@ impl Service {
             if proof.is_none() {
                 self.keeper.walked(report, now().date());
             }
-            if wish.share.is_none() && phone.is_in_reach() {
+            if is_new && wish.share.is_none() && phone.is_in_reach() {
                 self.teach(wish.request, report);
             }
             if report.thoughts == 0 && !is_ahead {

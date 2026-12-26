@@ -38,7 +38,11 @@ impl Service {
     pub(super) fn take_in(&mut self, news: Within, guess: &mut Option<Guess>, app: Option<&Companion>) -> Result<(), ServeError> {
         match news {
             Within::Found(found) => self.learn(&found, guess, app)?,
-            Within::Lesson((pattern, lines)) => {
+            Within::Lesson(Lesson::Others { pattern, others }) => {
+                info!(others = others.len(), "other ways to say it learned");
+                self.habits.rephrase(&pattern, &others)?;
+            }
+            Within::Lesson(Lesson::Habit { pattern, lines }) => {
                 info!(lines = lines.len(), "habit learned");
                 self.habits.learn(&pattern, lines, now())?;
                 self.last_habit = Some((pattern, Instant::now()));
