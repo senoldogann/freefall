@@ -391,7 +391,7 @@ final class Assistant {
         waiting?.cancel()
         guard isThere else { return waitForMac() }
         // told again if the connection broke; the Mac knows whether it has done it
-        if let errand { return link.send(.task(errand)) }
+        if let errand, !(link.isCall && errand.id.uuidString == job?.id) { return link.send(.task(errand)) }
         if link.isCall { finish(.failed, "Ekrana şu an ulaşamıyorum. Telefon bir Wi-Fi'a bağlanınca kaldığım yerden devam ederim.") }
     }
 

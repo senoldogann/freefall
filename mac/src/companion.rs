@@ -11,7 +11,7 @@ use idevice::ReadWrite;
 use serde::{Deserialize, Serialize};
 use sha2::Sha256;
 use socket2::{SockRef, TcpKeepalive};
-use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::net::TcpStream;
 use tokio::sync::mpsc;
 
@@ -163,9 +163,22 @@ pub struct Companion {
 /// What every app knew before it said so.
 const FIRST_ORDERS: [&str; 8] = ["alarm", "timer", "remind", "event", "agenda", "weather", "alarms", "silence"];
 
+/// No line of the app comes near this. Whoever sends more without an end is somebody else.
+const LONGEST_LINE: u64 = 1 << 20;
+
+/// What the two sides call themselves in their proofs. A call has names of its own, or another app on the phone could knock at the app
+/// and call here at the same time, and pass on what each of the two says to prove itself.
+struct Sides {
+    mac: &'static str,
+    app: &'static str,
+}
+
+const ENTERED: Sides = Sides { mac: "mac", app: "app" };
+const CALLED: Sides = Sides { mac: "mac-call", app: "app-call" };
+
 impl Companion {
     pub async fn connect(phone: &Phone, key: &[u8]) -> Result<Self, Missing> {
-        Self::meet(phone.knock(PORT).await.ok_or(Missing::Absent)?, key).await
+        Self::meet(phone.knock(PORT).await.ok_or(Missing::Absent)?, key, &ENTERED).await
     }
 
     /// The same where the app called.
@@ -173,16 +186,16 @@ impl Companion {
         // without this the phone waits a moment before every line; with it everything works, only not as fast
         let _ = line.set_nodelay(true);
         let _ = SockRef::from(&line).set_tcp_keepalive(&KNOCKS);
-        Self::meet(Box::new(line), key).await
+        Self::meet(Box::new(line), key, &CALLED).await
     }
 
-    async fn meet(stream: Box<dyn ReadWrite>, key: &[u8]) -> Result<Self, Missing> {
+    async fn meet(stream: Box<dyn ReadWrite>, key: &[u8], sides: &Sides) -> Result<Self, Missing> {
         let mut app = Self::over(stream);
-        tokio::time::timeout(TIME_TO_GREET, app.greet(key)).await.map_err(|_| Missing::Absent)??;
+        tokio::time::timeout(TIME_TO_GREET, app.greet(key, sides)).await.map_err(|_| Missing::Absent)??;
         Ok(app)
     }
 
-    async fn greet(&mut self, key: &[u8]) -> Result<(), Missing> {
+    async fn greet(&mut self, key: &[u8], sides: &Sides) -> Result<(), Missing> {
         let Some(FromApp::Hello { nonce, is_paired, orders }) = self.incoming.recv().await else { return Err(Missing::Absent) };
         self.orders = if orders.is_empty() { FIRST_ORDERS.map(str::to_owned).to_vec() } else { orders };
         if !is_paired {
@@ -190,9 +203,9 @@ impl Companion {
         }
         let own: [u8; 16] = rand::random();
         let own = hex(&own);
-        self.send(ToApp::Hello { nonce: own.clone(), proof: proof(key, "mac", &nonce) });
+        self.send(ToApp::Hello { nonce: own.clone(), proof: proof(key, sides.mac, &nonce) });
         match self.incoming.recv().await {
-            Some(FromApp::Proof { proof: theirs }) if is_proof(key, "app", &own, &theirs) => {
+            Some(FromApp::Proof { proof: theirs }) if is_proof(key, sides.app, &own, &theirs) => {
                 self.send(ToApp::Ready);
                 Ok(())
             }
@@ -208,9 +221,19 @@ impl Companion {
         // whoever only listens does not keep the connection open
         let answers = outgoing.downgrade();
         tokio::spawn(async move {
-            let mut lines = BufReader::new(reader).lines();
-            while let Ok(Some(line)) = lines.next_line().await {
-                let is_over = match serde_json::from_str(&line) {
+            let mut reader = BufReader::new(reader);
+            loop {
+                let mut line = Vec::new();
+                let mut rest = (&mut reader).take(LONGEST_LINE);
+                let read = tokio::select! {
+                    read = rest.read_until(b'\n', &mut line) => read,
+                    // nobody listens any more, whatever is still to come
+                    () = heard.closed() => break,
+                };
+                if !read.is_ok_and(|length| length > 0) || (rest.limit() == 0 && !line.ends_with(b"\n")) {
+                    break;
+                }
+                let is_over = match serde_json::from_slice(&line) {
                     // answered here, because whoever reads the rest may be busy
                     Ok(FromApp::Ping) => answers.upgrade().is_none_or(|answers| answers.send(Line { message: ToApp::Pong, task: None }).is_err()),
                     Ok(message) => heard.send(message).is_err(),
@@ -320,8 +343,10 @@ mod tests {
         app.write_all(b"{\"type\":\"hello\",\"nonce\":\"00ff\",\"is_paired\":true}\n").await.expect("said");
         let mut lines = app.lines();
         let hello: serde_json::Value = serde_json::from_str(&lines.next_line().await.expect("a line").expect("a greeting")).expect("json");
-        assert!(is_proof(key, "mac", "00ff", hello["proof"].as_str().expect("a proof")));
-        let own = proof(key, "app", hello["nonce"].as_str().expect("a nonce"));
+        let theirs = hello["proof"].as_str().expect("a proof");
+        // the app believes the first only where it has called itself, and the second only of a Mac that has come to it
+        assert!(is_proof(key, "mac-call", "00ff", theirs) && !is_proof(key, "mac", "00ff", theirs));
+        let own = proof(key, "app-call", hello["nonce"].as_str().expect("a nonce"));
         lines.get_mut().write_all(format!("{{\"type\":\"proof\",\"proof\":\"{own}\"}}\n").as_bytes()).await.expect("said");
         lines
     }
@@ -336,6 +361,30 @@ mod tests {
         assert_eq!(lines.next_line().await.expect("a line").as_deref(), Some(r#"{"type":"ready"}"#));
         drop(app.expect("our app"));
         assert_eq!(lines.next_line().await.expect("an end"), None);
+    }
+
+    /// What the app says to prove itself to a Mac that has come to it proves nothing in a call.
+    #[tokio::test]
+    async fn a_proof_from_the_other_door_is_not_believed_and_nobody_is_listened_to_for_ever() {
+        let key = [7; 32];
+        let bell = tokio::net::TcpListener::bind("127.0.0.1:0").await.expect("bound");
+        let at = bell.local_addr().expect("bound");
+        let relayed = async {
+            let mut other = BufReader::new(TcpStream::connect(at).await.expect("called"));
+            other.write_all(b"{\"type\":\"hello\",\"nonce\":\"00ff\",\"is_paired\":true}\n").await.expect("said");
+            let mut line = String::new();
+            other.read_line(&mut line).await.expect("a greeting");
+            let hello: serde_json::Value = serde_json::from_str(&line).expect("json");
+            let passed_on = proof(&key, "app", hello["nonce"].as_str().expect("a nonce"));
+            other.write_all(format!("{{\"type\":\"proof\",\"proof\":\"{passed_on}\"}}\n").as_bytes()).await.expect("said");
+            other
+        };
+        let mac = async { Companion::answer(bell.accept().await.expect("called").0, &key).await };
+        let (app, mut other) = tokio::join!(mac, relayed);
+        assert_eq!(app.err(), Some(Missing::Stranger));
+        // and the line is closed on this side in both directions, so writing on fails
+        let endless = async { while other.write_all(&[b'x'; 65_536]).await.is_ok() {} };
+        tokio::time::timeout(std::time::Duration::from_secs(2), endless).await.expect("it was hung up on");
     }
 
     /// The same words and key give this proof in the app's tests, too.

@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use crate::abilities::{Deed, Work};
 use crate::ax::{AxError, Element, ObjectRef, Request, Response, Translator};
-use crate::core::action::Action;
+use crate::core::action::{self, Action};
 use crate::core::command::Command;
 use crate::core::layout::Installed;
 use crate::phone::{Phone, PhoneError, Spot};
@@ -14,6 +14,9 @@ use crate::ports::Device;
 
 /// What the owner is told about anything that needs the screen.
 pub const FOR_OWNER: &str = "Bunun için ekrana dokunmam gerekiyor. iOS beni içeri ancak telefon bir Wi-Fi'a bağlıyken alıyor; bağlanınca yeniden söyle.";
+
+/// The same about a job that was begun while the phone was in reach. The app says it in these words, too.
+pub const GOES_ON_LATER: &str = "Ekrana şu an ulaşamıyorum. Telefon bir Wi-Fi'a bağlanınca kaldığım yerden devam ederim.";
 
 /// The phone, or nobody in its place.
 pub enum Reach<'a> {
@@ -35,6 +38,11 @@ impl Reach<'_> {
 /// came to.
 pub fn works_without_screen(action: &Action) -> bool {
     copied(action).is_some() || matches!(action, Action::Open { .. } | Action::Find { .. } | Action::Order(..) | Action::Web(_) | Action::Schedule { .. } | Action::Unschedule(_) | Action::Look | Action::Answer(_) | Action::Done(_) | Action::Fail(_))
+}
+
+/// The same of all lines of a known way. One that nobody understands may need anything.
+pub fn work_without_screen(lines: &[String]) -> bool {
+    lines.iter().all(|line| action::parse(line).is_ok_and(|action| works_without_screen(&action)))
 }
 
 /// The text that is to go on the clipboard, which our app can do as well.

@@ -1,5 +1,6 @@
 //! The app on the phone: finding it, and telling it what the owner is to see.
 
+use tokio::net::TcpStream;
 use tracing::{info, warn};
 
 use super::{APP, BROKE_OFF, ServeError, Service};
@@ -30,6 +31,14 @@ impl Service {
             Err(Missing::HungUp) => info!("the app hung up while they greeted each other"),
         }
         Ok(None)
+    }
+
+    /// The app that has called, if it is what it says it is.
+    pub(super) async fn answer(&mut self, line: TcpStream) -> Option<Companion> {
+        info!("the app calls, and nobody finds it on the phone");
+        let app = Companion::answer(line, &self.key).await.inspect_err(|missing| info!(?missing, "whoever called has nothing to say")).ok()?;
+        self.welcome(&app).await;
+        Some(app)
     }
 
     /// Tells an app that has just proved itself everything it shows.

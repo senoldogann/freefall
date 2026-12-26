@@ -1,4 +1,4 @@
-//! What the real Claude makes a habit of. Run with: cargo test --test teacher -- --ignored --nocapture
+//! What the real Claude makes a habit of. Run with: cargo test --features live-eval --test teacher -- --ignored --nocapture
 
 use freefall::brain::Thinker;
 use freefall::core::fact::{self, Memory, Name, New, Source};

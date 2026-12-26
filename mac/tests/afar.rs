@@ -6,7 +6,7 @@ mod phone;
 
 use std::time::Instant;
 
-use freefall::afar::Afar;
+use freefall::afar::{Afar, work_without_screen};
 use freefall::agent::{Hands, Outcome};
 use freefall::brain::{Brain, Thinker};
 use freefall::core::action::kind;
@@ -75,6 +75,22 @@ async fn other_apps_are_opened_for_the_owner() {
         assert_eq!(matches!(report.outcome, Outcome::Done(_)), !links.is_empty(), "{said}: {:?}", report.outcome);
         assert_eq!(opened, (!links.is_empty()).then(|| Order::Visit { links: links.iter().map(|link| (*link).to_owned()).collect(), text: lines[0].split('"').nth(1).unwrap_or_default().to_owned() }), "{said}");
     }
+}
+
+/// What is known already needs no thought from afar either, as long as every line of it can be done there.
+#[tokio::test(start_paused = true)]
+async fn an_app_opens_from_afar_without_a_thought() {
+    let lines = |lines: &[&str]| lines.iter().map(|line| (*line).to_owned()).collect::<Vec<_>>();
+    let known = lines(&["open \"Snapchat\"", "done \"Snapchat açık.\""]);
+    assert!(work_without_screen(&known) && work_without_screen(&lines(&["find \"Harita\" \"eczane\"", "done \"\""])));
+    for one in [&["open \"Notlar\"", "tap \"Yeni\""][..], &["scroll down"], &["back"], &["what is this"]] {
+        assert!(!work_without_screen(&lines(one)), "{one:?}");
+    }
+    let mut nobody = Team::new(&["fail \"asked\""], &["asked"]);
+    let (hands, mut done) = app();
+    let report = carry_out_on(&mut Afar, "Snapchat'i aç", known, Some(hands), &mut nobody).await;
+    assert_eq!((report.outcome, report.thoughts), (Outcome::Done("Snapchat açık.".into()), 0));
+    assert_eq!(done.try_recv().ok(), Some(Order::Visit { links: vec!["snapchat://".into()], text: "Snapchat".into() }));
 }
 
 /// What the app tells can be read and thought about, as with "bir saat önce alarm kur".

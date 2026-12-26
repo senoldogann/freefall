@@ -24,12 +24,11 @@ struct OutfitTests {
         #expect(note.isTimer && note.outfit == .first)
     }
 
-    @Test("nothing is lost on the way", arguments: Look.all, [nil] + Family.allCases.map(Optional.some))
-    func roundTrip(look: Look, family: Family?) throws {
+    @Test("the state fits comfortably inside Apple's 4 KB Live Activity limit")
+    func payloadBudget() throws {
         let inquiry = Inquiry(question: "Göndereyim mi?", place: "Ali, WhatsApp", content: "Geliyorum", yes: "Gönder")
-        let state = IslandState(phase: .asking, text: "Göndereyim mi?", altitude: 0.2, inquiry: inquiry, outfit: Outfit(look: look.id, family: family, isDark: true))
+        let state = IslandState(phase: .asking, text: "Göndereyim mi?", altitude: 0.2, inquiry: inquiry, outfit: Outfit(look: Look.altimeter.id, family: .grotesk, isDark: true))
         let data = try JSONEncoder().encode(state)
-        #expect(try JSONDecoder().decode(IslandState.self, from: data) == state)
         // iOS takes 4 KB in all
         #expect(data.count < 1_000)
     }

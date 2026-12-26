@@ -289,7 +289,8 @@ final class Link {
 
     private static func isTunnel(_ endpoint: NWEndpoint) -> Bool {
         guard case let .hostPort(.ipv6(address), _) = endpoint else { return false }
-        return address.rawValue.first == 0xFD
+        // every app on this phone can come from its address in the owner's private network, which begins with fd as well
+        return address.rawValue.first == 0xFD && !address.rawValue.starts(with: [0xFD, 0x7A, 0x11, 0x5C, 0xA1, 0xE0])
     }
 
     private func take(_ line: Data, from caller: Caller) {
@@ -304,12 +305,14 @@ final class Link {
         }
     }
 
-    /// Nothing is said or believed before the other side has proved itself.
+    /// Nothing is said or believed before the other side has proved itself. In a call both have names of their own (`mac/src/companion.rs`),
+    /// so that nobody can pass on here what the Mac says there.
     private func greet(_ message: FromMac, from caller: Caller) {
-        guard let key, message.type == .hello, let theirs = message.nonce, let proof = message.proof, key.accepts(proof, of: "mac", for: caller.nonce) else {
+        let (macSide, ownSide) = caller === called ? ("mac-call", "app-call") : ("mac", "app")
+        guard let key, message.type == .hello, let theirs = message.nonce, let proof = message.proof, key.accepts(proof, of: macSide, for: caller.nonce) else {
             return caller.hangUp()
         }
-        caller.send(.proof(key.proof(of: "app", for: theirs)))
+        caller.send(.proof(key.proof(of: ownSide, for: theirs)))
         strangers.removeAll { $0 === caller }
         let last = mac
         mac = caller

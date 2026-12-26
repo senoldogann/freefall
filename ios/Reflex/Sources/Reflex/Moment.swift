@@ -83,6 +83,8 @@ struct TimeReader {
     /// "on dakika sonra", "yarım saat sonra", "bir buçuk saat sonra", "iki gün sonra"
     private func relative(_ start: Int, in all: [Word]) -> (Date, Int)? {
         guard let (seconds, length) = duration(start, in: all, unitEnding: ""), ["sonra", "sonraya"].contains(plainWord(start + length, all)) else { return nil }
+        // a day is not always 24 hours long
+        if plainWord(start + length - 1, all) == "gun", seconds.isMultiple(of: 86400), let day = calendar.date(byAdding: .day, value: seconds / 86400, to: now) { return (day, length + 1) }
         return (now.addingTimeInterval(TimeInterval(seconds)), length + 1)
     }
 

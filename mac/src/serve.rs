@@ -48,7 +48,7 @@ use crate::way::{Kind, Route, Way};
 use ahead::Ahead;
 use asleep::reach;
 use heed::within;
-use known::Lesson;
+use known::{Known, Lesson};
 use membership::{SignIns, watch_sign_in};
 use talk::{Conversation, Guess, judge};
 use work::{Begun, Wish};
@@ -137,7 +137,7 @@ pub async fn serve(udid: &str) -> Result<(), ServeError> {
         service.hang_bell().await;
         let is_shut_out = was_missing || open.as_ref().is_none_or(Route::is_gone);
         let found = match service.called.take_if(|_| is_shut_out) {
-            Some(line) => match service.attend_from_afar(line).await? {
+            Some(line) => match service.attend_from_afar(line, open.as_ref(), &mut brought_back).await? {
                 Some(phone) => Ok(phone),
                 None => continue,
             },
@@ -170,10 +170,7 @@ pub async fn serve(udid: &str) -> Result<(), ServeError> {
                 continue;
             }
             // after an update of iOS, or on a phone Xcode has not seen yet
-            Err(PhoneError::Missing(what)) if brought_back.is_none_or(|last| last.elapsed() > BETWEEN_REPAIRS) => {
-                brought_back = Some(Instant::now());
-                info!(what, is_back = setup::bring_tools_back(udid).await, "the phone had lost Xcode's tools");
-            }
+            Err(PhoneError::Missing(what)) if may_repair(brought_back) => repair(udid, what, &mut brought_back).await,
             Err(error) if !was_missing => {
                 was_missing = true;
                 info!(%error, "waiting for the phone");
@@ -193,6 +190,15 @@ pub async fn serve(udid: &str) -> Result<(), ServeError> {
             line = service.bell.call() => service.called = Some(line),
         }
     }
+}
+
+fn may_repair(last: Option<Instant>) -> bool {
+    last.is_none_or(|last| last.elapsed() > BETWEEN_REPAIRS)
+}
+
+async fn repair(udid: &str, what: &str, last: &mut Option<Instant>) {
+    *last = Some(Instant::now());
+    info!(what, is_back = setup::bring_tools_back(udid).await, "the phone had lost Xcode's tools");
 }
 
 /// How long the phone is left in peace before the next search. Whoever was here until now is looked for at once. While the
@@ -372,13 +378,14 @@ impl Service {
                     match name.as_str() {
                         phone::LOCK_CHANGED => {
                             phone.forget_lock();
+                            ahead.forget();
                             self.runner.wake();
                             // asked now, so that nobody has to wait for it later
                             let is_locked = phone.is_locked().await?;
                             locked = is_locked.then(|| locked.unwrap_or_else(Instant::now));
                             info!(is_locked, "lock changed");
                         }
-                        phone::FRONT_CHANGED => {}
+                        phone::FRONT_CHANGED => ahead.forget(),
                         // an app that opens rings more than once, and only while no Mac is with it. This one it has let in since
                         _ if app.is_some() && at < came_in => continue,
                         _ => {
@@ -406,19 +413,20 @@ impl Service {
                     if app.is_some() && came_in.elapsed() < SAME_MOMENT {
                         continue;
                     }
-                    app = self.find_app(&mut phone).await?;
-                    came_in = Instant::now();
-                    if app.is_some() {
+                    // whoever calls has proved nothing yet, so the app that is here stays until then
+                    let found = self.find_app(&mut phone).await?;
+                    if found.is_some() {
+                        app = found;
+                        came_in = Instant::now();
                         continue;
                     }
-                    info!("the app calls, and nobody finds it on the phone");
                     if phone.way().is_gone() {
                         self.called = Some(line);
                         return Ok(End::Gone);
                     }
-                    app = Companion::answer(line, &self.key).await.ok();
-                    if let Some(app) = &app {
-                        self.welcome(app).await;
+                    if let Some(caller) = self.answer(line).await {
+                        app = Some(caller);
+                        came_in = Instant::now();
                     }
                     continue;
                 }
@@ -494,17 +502,20 @@ impl Service {
                             app.send(ToApp::Known { text: text.clone() });
                         }
                     }
-                    if !known.is_some_and(|known| known.needs_no_page())
+                    let is_deed = known.as_ref().is_some_and(Known::needs_no_page);
+                    // on a page of this name in the settings, or on what he looks at
+                    let has_use_for_page = !is_deed || known.as_ref().is_some_and(Known::is_page);
+                    if !is_deed
                         && let Some(named) = catalog.mentioned(&text)
                         && opened_early.as_ref() != Some(&named.bundle_id)
                         && !phone.is_locked().await?
                     {
                         opened_early = Some(named.bundle_id.clone());
                         info!("opening early");
+                        ahead.finish().await;
                         phone.open(&named.bundle_id, None).await?;
-                        ahead.forget();
                         self.keeper.opened(&named.bundle_id);
-                    } else if opened_early.is_none() {
+                    } else if opened_early.is_none() && has_use_for_page && !phone.is_locked().await? {
                         ahead.look(|last| phone.look_ahead(last));
                     }
                 }
@@ -537,6 +548,12 @@ impl Service {
                     self.look_at_limit();
                     if app.is_none() && self.rang.is_some_and(|at| at.elapsed() < TIME_TO_FIND) {
                         app = self.find_app(&mut phone).await?;
+                        // it may have ended a rest with a call that nobody has answered, and does not call twice
+                        if app.is_none()
+                            && let Some(line) = self.called.take()
+                        {
+                            app = self.answer(line).await;
+                        }
                         came_in = Instant::now();
                     }
                     if app.is_none() && !phone.eyes().is_open() {

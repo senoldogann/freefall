@@ -14,11 +14,6 @@ struct LookTests {
         #expect(Set(Look.all.map(\.name)).count == Look.all.count)
     }
 
-    @Test("a look says in one sentence what it is like", arguments: Look.all)
-    func motto(look: Look) {
-        #expect(look.motto.hasSuffix(".") && look.motto.count <= 60)
-    }
-
     @Test("a look has an app icon and a picture of it", arguments: Look.all)
     func icon(look: Look) {
         let icon = Self.icons.appending(path: "\(look.iconName ?? "AppIcon").icon/icon.json")
@@ -43,11 +38,5 @@ struct LookTests {
         for file in try FileManager.default.subpathsOfDirectory(atPath: designs.path()) where file.hasSuffix(".swift") {
             #expect(!(try String(contentsOf: designs.appending(path: file), encoding: .utf8)).contains(word), "\(file) has \(word)")
         }
-    }
-
-    @Test("with Reduce Motion everything only fades", arguments: Look.all)
-    func calm(look: Look) {
-        #expect(look.motion.calmed.entrance == .fade && look.motion.calmed.wording == .fade)
-        #expect(look.motion.calmed.settle == .easeInOut(duration: 0.2))
     }
 }

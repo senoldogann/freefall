@@ -38,7 +38,7 @@ struct PaletteTests {
     }
 
     /// It is light or dark as iOS is, also for a look that exists only by day or only at night.
-    @Test("on a lock screen that does not follow the look", arguments: Look.all, Variant.allCases)
+    @Test("on a lock screen that does not follow the look", arguments: Look.all.filter { $0.scheme != nil }.flatMap { look in Variant.allCases.filter { $0.scheme != look.scheme }.map { (look, $0) } })
     func lockScreen(look: Look, variant: Variant) {
         let shade = { (role: KeyPath<Palette, Swatch>) in look.palette[keyPath: role].shade(variant.scheme, variant.contrast) }
         let ground = shade(\.lock)

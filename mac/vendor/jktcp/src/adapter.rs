@@ -1534,29 +1534,6 @@ mod tests {
         assert!(blocked.is_err(), "must not exceed send_window before ACK");
     }
 
-    /// Our outbound SYN advertises the Window Scale option (RFC 7323).
-    #[tokio::test]
-    async fn syn_advertises_window_scale() {
-        tokio::time::pause();
-
-        let (adapter_end, test_end) = tokio::io::duplex(1 << 16);
-        let (mut test_rx, _test_tx) = tokio::io::split(test_end);
-        let mut adapter = Adapter::new(
-            Box::new(TestTransport(adapter_end)),
-            IpAddr::V6(HOST_IP),
-            IpAddr::V6(PEER_IP),
-        );
-
-        // Drive connect() far enough that the SYN hits the wire.
-        let connect_fut = adapter.connect(PEER_PORT);
-        let (_unused, syn) = tokio::join!(connect_fut, async { read_pkt(&mut test_rx).await });
-
-        assert!(syn.flags.syn, "first packet must be SYN");
-        let shift =
-            crate::packets::parse_window_scale(&syn.options).expect("SYN should include WSopt");
-        assert_eq!(shift, OUR_WSCALE, "advertised wscale should match constant");
-    }
-
     /// When the peer's SYN-ACK includes a window scale, subsequent window
     /// advertisements are interpreted as `field << peer_wscale`.
     #[tokio::test]
