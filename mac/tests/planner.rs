@@ -1,6 +1,6 @@
 //! Which requests the real Claude cuts into parts, whether the parts are right, and whether it has the phone do at once what the
 //! phone can do at once:
-//! cargo test --test planner -- --ignored --nocapture
+//! cargo test --features live-eval --test planner -- --ignored --nocapture
 
 use std::time::Instant;
 

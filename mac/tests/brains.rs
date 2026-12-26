@@ -1,4 +1,4 @@
-//! Examines models the way the page "Beyin" does. cargo test --test brains -- --ignored --nocapture
+//! Examines models the way the page "Beyin" does. cargo test --features live-eval --test brains -- --ignored --nocapture
 
 use freefall::brain::{Brain, BrainError, Thinker};
 use freefall::brains::examine;
