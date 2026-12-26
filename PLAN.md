@@ -111,6 +111,11 @@ what has been proved. It is loaded into every session through `CLAUDE.md`.
 - [x] S21 An app is read and pressed while it is still coming to the front: it answers 0.2 to 0.6 s after it was asked for, and iOS says only
       0.4 to 0.7 s later that it is in front (twelve apps, none hung). A finger, the keyboard and pictures still wait. Proof 2026-12-26, on
       the phone at home: a tab in Saat 0.82 instead of 1.7 s, and 0.52 s through the phone's own tunnel.
+- [~] S22 A learned request is known in other words, too: Sonnet thinks of them while nobody waits, `core/rephrase.rs` keeps what means the same
+      for certain. With the real Claude 2026-12-26: 24 to 28 of 30 everyday variations instead of 1, none of 22 other requests taken for one of
+      them. Proof on the phone the same day: "App Store'dan Duolingo sayfasını göster", never said before, 1.6 s without a thought. Open: a
+      week of the owner's own use, `from=` in the log tells how each request was known. Why no extra decision model:
+      `research_notes/2026-12-26-decisions.md`.
 
 ## 3 Buttons
 
@@ -119,8 +124,9 @@ what has been proved. It is loaded into every session through `CLAUDE.md`.
       in another app, unlocked and locked; the other app is back within a second and the sentence was heard to the end.
       Pressed by the owner on 2026-12-25, over mobile data: the app from before was back 0.98 s after Freefall, 1.86 s after the
       press, and the sentence was carried out. Open: the same on a locked phone.
-- [~] T2 Action button, Control Center and lock screen control make it listen, also locked. Proof: each pressed once. Open:
-      built and tried in the simulator, not pressed yet. What a locked phone does for whoever presses is B6.
+- [~] T2 Action button, Control Center and lock screen control make it listen, also locked. Proof: each pressed once.
+      Set up on the phone 2026-12-26 in all three places. Control Center listens with no app opened, and so does the Action button when the
+      engine holds it for 0.85 s. Open: a real finger, the lock screen, and a locked phone; what that does for whoever presses is B6.
 - [~] T3 Side button instead of Siri. Apple allows it in Japan only and closed the request for the EU in November 2026
       (research_notes/2026-12-25-triggers.md). Proof: one development build with the capability, to see whether the switch
       appears here; if not, dropped. Open: that build, `tools/build-app.sh Debug side-button.yml`.

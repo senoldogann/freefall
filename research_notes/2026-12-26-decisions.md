@@ -1,0 +1,47 @@
+# Would another decision maker make it faster? (2026-12-26)
+
+The owner asked for a decision model such as Jev, on the phone if possible, to shorten the thinking. Everything below was measured on this
+Mac or the owner's phone on 2026-12-26 unless a source is named.
+
+## Where the time goes
+
+The log of 2026-12-25 and 26, 87 requests with every step written down, 521 s: 47 % steps on the phone, 29 % waiting for the first line of
+the model, 16 % looking things up on the internet, 8 % the rest. Upper bounds for all of them together, and for the median of those that think
+(8.0 s):
+
+| Lever | Sum | Median |
+|---|---|---|
+| every request that thinks were a habit | -34 % | -43 % |
+| half of them | -17 % | -24 % |
+| every thought took 0.3 s | -24 % | -22 % |
+| steps twice as fast | -23 % | -28 % |
+| no refused step | -14 % | -32 % |
+| only the simple thoughts (one tap, open or find) took 0.3 s | -4 % | 0 % |
+
+Only 18 of 90 thoughts are simple. A decision model can take over no others, so it is not worth building for speed alone.
+
+## Who decides best
+
+25 invented cases each, through the subscription as the service asks: Sonnet 5.6 25 right, first line after 1.03 s; Opus 5.6 25 right, 1.10 s,
+and on the five jobs of several parts 1.19 instead of 1.73 s; Haiku 5.5 21 right and slower, 1.84 s, because it thinks before most answers.
+
+Jev (TypeSafe AI) chooses among options and writes nothing. There is no 1.1: the versions are 1.13, 1.14 and 1.16. 150 ms in the median
+(independent benchmark in Toronto), from here an estimated 0.2 to 0.35 s. It runs in the USA only, its weights are not published, so nothing of
+it runs on a phone, and the text of the screen would go to one more company. As the only decider of a web agent it finished 17 % of 125 tasks;
+as a chooser inside a larger agent it took a step from 1.97 to 0.46 s (Browserbase). If it is ever tried: only for "which of these rows is
+meant" where a known way finds a name no more, with invented screens first.
+
+## What was done instead
+
+A habit was recognised only word for word: 1 of 30 everyday variations of eight requests. Now Sonnet thinks of variations while nobody waits,
+`core/rephrase.rs` adds what Turkish leaves open and keeps only what means the same for certain: 24 to 28 of 30, and none of 22 other requests
+taken for one of them. Looking up takes 5.5 ms among 960 patterns. On the phone "App Store'dan Duolingo sayfasını göster", never said before,
+took 1.6 s without a thought.
+
+## Buttons
+
+The control "Freefall'a söyle" was put on the Action button, into Control Center and onto the lock screen of the owner's phone, at his word.
+From Control Center it listens with no app opened. The Action button was held by the engine (`IndigoHidClient`, page 0x0B, usage 0x2D): 850,
+950 and 1100 ms made it listen with the app from before still in front, 550 and 700 ms did not. That was the open link of the way from Camera
+Control to listening without a visit to the app (2026-12-26-island.md); open is whether a press of Camera Control can be seen in time.
+The first gesture after connecting to the phone anew was lost on five connections, which nobody has explained yet.
