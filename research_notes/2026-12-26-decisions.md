@@ -117,3 +117,17 @@ not (six of six), so it is that page and nothing to build for.
 Less motion ("Hareketi Azalt"), switched on while the agent works: a new page of Ayarlar is there after 0.48 s with it and 0.47 to 0.51 s
 without (15 pushes each), so it stays as the owner has it. What does help: a page behind a link can be read from its own app 0.4 s before iOS
 says that it is in front (0.43 to 0.73 instead of 0.81 to 1.13 s, three pages), and so switches are turned without waiting for that.
+
+## "Use zero thinking" is not used
+
+The wording against hidden thinking, measured above, was taken out again when it was joined with main, because it costs rightness. Old and
+new instructions at the same time, tests/planner.rs with the real Claude, 2026-12-26 19:20:
+
+| | Goes on where the map ends | Parts of a job right |
+|---|---|---|
+| main | 43 of 48 | 39 of 39 |
+| with the sentence | 35 of 48 | 37 of 39 |
+| without it, with the fixes of the branch | 56 of 64 | 51 of 52 |
+
+One of the wrong plans wrote to three people and named only the first as proof, so two could have been left out with a "done". The first line
+of the slowest tenth stays at 1.9 s instead of 1.2.
