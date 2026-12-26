@@ -228,8 +228,9 @@ what has been proved. It is loaded into every session through `CLAUDE.md`.
       on, still open 7.5 min later after mobile data, other apps, a locked phone and 84 s of airplane mode; a page in 62 ms. Built into
       Freefall the same day, with the owner's private network in the same tunnel. Proof: ten requests on mobile data in the median as fast
       as on Wi-Fi (on 2026-12-25 7.9 against 1.1 s), a tap in every app of the test list, and a whole day without going in again. Proof
-      2026-12-26 of the first: ten of ten done, 0.1 to 6.6 s, 0.7 s in the median. Open: the other apps, the day, what it draws, a request
-      after hours of a locked phone, a phone that was locked a second ago (refused), and jobs of several parts outside: they go on only
+      2026-12-26 of the first: twice ten of ten done, 0.1 to 6.6 s, 0.7 and 0.8 s in the median. In between the owner's own try failed, because
+      iOS ended the tunnel for its memory; since the fix it held while 190 MB came in, and two spoken requests were done, 5.4 and 2.9 s.
+      Open: the other apps, the day, what it draws, a request after hours of a locked phone, a phone that was locked a second ago (refused), and jobs of several parts outside: they go on only
       while the Mac's own way from home is still open.
 - [~] N2 A brain that needs no Mac. Needs N1, B2. Built 2026-12-25 on the same branch: Claude asked directly with a key, through
       Anthropic's own library; tried against a made-up server, and with a key that does not exist (refused after 0.4 s).

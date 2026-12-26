@@ -10,7 +10,7 @@ on:
         options: [all, mac, packages, app]
         default: all
 concurrency:
-  group: check-${{ github.ref }}
+  group: check-${{ github.ref }}-${{ inputs.part }}
   cancel-in-progress: true
 permissions:
   contents: read
@@ -37,6 +37,10 @@ jobs:
             ~/Library/Caches/freefall/target
           key: mac-${{ hashFiles('mac/Cargo.lock') }}
           restore-keys: mac-
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: tailnet/go.mod
+          cache-dependency-path: tailnet/go.sum
       - run: echo "CARGO_TARGET_DIR=$HOME/Library/Caches/freefall/target" >> "$GITHUB_ENV"
       - run: cargo clippy --all-targets -- -D warnings
       - run: cargo test
@@ -81,7 +85,6 @@ jobs:
             ~/.cargo/git
             ~/Library/Caches/freefall/target-voice
             ~/Library/Caches/freefall/target-route
-            ~/go/pkg/mod
           key: voice-sim-${{ hashFiles('voice/Cargo.lock') }}
           restore-keys: |
             voice-sim-
@@ -91,6 +94,10 @@ jobs:
           path: ~/Library/Caches/freefall/sim-dd
           key: app-sim-dd-${{ hashFiles('ios/project.yml', 'ios/Reflex/Package.swift', 'ios/Looks/Package.swift') }}
           restore-keys: app-sim-dd-
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: tailnet/go.mod
+          cache-dependency-path: tailnet/go.sum
       - run: |
           rustup target add aarch64-apple-ios-sim
           command -v xcodegen || brew install --quiet xcodegen
