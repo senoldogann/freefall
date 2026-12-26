@@ -21,11 +21,11 @@ public enum Nearby {
 
     public static func answer(_ places: [NearbyPlace], word: String) -> String {
         let near = places.filter { $0.distance <= farthest }.sorted { $0.distance < $1.distance }
-        guard let first = near.first else { return "Yakında \(word) bulamadım." }
+        guard let first = near.first else { return "Yakınlarda \(word) bulamadım." }
         // a chain with two doors is one answer
         let others = near.dropFirst().reduce(into: [NearbyPlace]()) { found, place in if place.name != first.name, !found.contains(where: { $0.name == place.name }) { found.append(place) } }.prefix(mostOthers)
         let nearest = "En yakını \(first.name), \(distance(first.distance))\(first.street.map { ", \($0)" } ?? "")."
-        return others.isEmpty ? nearest : "\(nearest) Sonra \(others.map { "\($0.name), \(distance($0.distance))" }.joined(separator: "; "))."
+        return others.isEmpty ? nearest : "\(nearest) Diğerleri: \(others.map { "\($0.name), \(distance($0.distance))" }.joined(separator: "; "))."
     }
 
     static func distance(_ meters: Double) -> String {
