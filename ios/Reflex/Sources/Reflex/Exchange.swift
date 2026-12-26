@@ -71,7 +71,9 @@ public struct Exchange: Equatable, Sendable {
         var price = amount * into / from, whole = Decimal(), exact = Decimal()
         NSDecimalRound(&exact, &price, 2, .plain)
         NSDecimalRound(&whole, &exact, 0, .plain)
-        let value = exact.formatted(.number.locale(Locale(identifier: "tr_TR")).precision(.fractionLength(exact == whole ? 0 : 2)))
+        // a lira is 0,0181 euro and not 0,02
+        let isSmall = abs(price) < 1
+        let value = isSmall ? Turkish.amount(price) : exact.formatted(.number.locale(Locale(identifier: "tr_TR")).precision(.fractionLength(exact == whole ? 0 : 2)))
         return "\(Turkish.amount(amount)) \(self.from.name), \(day) kuruyla \(value) \(self.into.sign)."
     }
 }

@@ -56,6 +56,13 @@ impl Ahead {
         self.seen.as_ref().filter(|(begun, _)| begun.elapsed() < FRESH).map(|(_, page)| page)
     }
 
+    /// Lets a reading that goes on come to its end, for whoever is about to open another app: iOS puts the one that leaves to sleep in the
+    /// middle of an answer, and everybody behind it waits.
+    pub(super) async fn finish(&mut self) {
+        self.page().await;
+        self.forget();
+    }
+
     /// Something else is in front by now.
     pub(super) fn forget(&mut self) {
         if let Some((_, reading)) = self.reading.take() {
@@ -95,6 +102,17 @@ mod tests {
         assert_eq!(ahead.page().await, Some(&page("second")), "waits for one that goes on");
         tokio::time::sleep(Duration::from_secs(2)).await;
         assert_eq!(ahead.page().await, None, "too old");
+    }
+
+    /// Whoever opens another app must not leave this one in the middle of an answer.
+    #[tokio::test(start_paused = true)]
+    async fn a_reading_ends_before_its_app_is_left() {
+        let mut ahead = Ahead::default();
+        ahead.look(after(400, "leaving"));
+        let start = Instant::now();
+        ahead.finish().await;
+        assert!((Duration::from_millis(400)..LONGEST).contains(&start.elapsed()));
+        assert_eq!(ahead.page().await, None);
     }
 
     #[tokio::test(start_paused = true)]

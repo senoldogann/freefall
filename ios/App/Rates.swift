@@ -17,13 +17,15 @@ actor Rates {
     /// New ones come in the afternoon, so those of the morning are not kept until night.
     private static let keepsFor: TimeInterval = 3 * 3600
     private static let pauses: [Duration] = [.milliseconds(200), .milliseconds(600)]
+    /// In the time zone the day was read in, or it would be the day before in America.
+    private static let date = Date.FormatStyle(locale: Locale(identifier: "tr_TR"), timeZone: .gmt).day().month(.wide)
 
     private var table: Table?
 
     func answer(_ exchange: Exchange) async throws -> String {
         let table = try await current()
         let rates = Dictionary(uniqueKeysWithValues: Exchange.Currency.allCases.compactMap { currency in table.rates[currency.rawValue].flatMap { Decimal(string: $0) }.map { (currency, $0) } })
-        guard let day = try? Date(table.day, strategy: .iso8601.year().month().day()), let answer = exchange.answer(rates: rates, of: day.formatted(.dateTime.day().month(.wide).locale(Locale(identifier: "tr_TR")))) else { throw Failure.unreadable }
+        guard let day = try? Date(table.day, strategy: .iso8601.year().month().day()), let answer = exchange.answer(rates: rates, of: day.formatted(Self.date)) else { throw Failure.unreadable }
         return answer
     }
 

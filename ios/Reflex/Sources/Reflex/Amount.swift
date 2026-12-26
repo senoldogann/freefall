@@ -28,6 +28,9 @@ extension Amount {
     /// The longer ones first: "yirminin" is "yirmi" and "nin", and not "yirmin" and "in".
     private static let endings = ["nin", "nun", "den", "dan", "ten", "tan", "yle", "yla", "yi", "yu", "ye", "ya", "de", "da", "te", "ta", "in", "un", "le", "la", "si", "su", "i", "u", "e", "a"]
 
+    /// "Onu üçe böl" is about what was said before, and nobody means ten by it unless he writes 10'u.
+    private static let pronouns: Set<String> = ["onu", "ona", "onun", "ondan", "onda", "onla", "onunla"]
+
     /// The number that begins at `start`, as far as it goes.
     init?(at start: Int, in words: [Word]) {
         if start < words.count, let part = ["yarim": Decimal(string: "0.5"), "ceyrek": Decimal(string: "0.25")][words[start].plain], let part {
@@ -78,7 +81,7 @@ extension Amount {
     private static func piece(_ word: Word) -> (Piece, ending: String?)? {
         if let value = digits(word.plain) { return (.digits(value), word.ending) }
         if let piece = pieces[word.plain] { return (piece, word.ending) }
-        guard word.ending == nil else { return nil }
+        guard word.ending == nil, !pronouns.contains(word.plain) else { return nil }
         return endings.lazy.compactMap { ending in
             word.plain.hasSuffix(ending) ? pieces[String(word.plain.dropLast(ending.count))].map { ($0, ending) } : nil
         }.first
@@ -90,7 +93,7 @@ extension Amount {
         var at = start
         while at < words.count, ending == nil, let (piece, itsEnding) = piece(words[at]) {
             switch piece {
-            case let .digits(value) where figures.allSatisfy { $0 == "0" }: figures += "\(value)"
+            case .digits where figures.allSatisfy { $0 == "0" } && words[at].plain.allSatisfy(\.isNumber): figures += words[at].plain
             case let .one(value) where figures.allSatisfy { $0 == "0" }: figures += "\(value)"
             case let .ten(value) where figures.allSatisfy { $0 == "0" }:
                 // "yirmi beş" is 25, "yirmi" alone 20
@@ -110,10 +113,10 @@ extension Amount {
         return figures.isEmpty ? nil : Decimal(string: "0.\(figures)").map { ($0, ending, at - start) }
     }
 
-    /// "1.250,50" as it is written in Turkish, and "3.5" as a keyboard for numbers writes it.
+    /// "1.250,50" as it is written in Turkish, and "3.5" or "0.250" as a keyboard for numbers writes it.
     private static func digits(_ text: String) -> Decimal? {
         guard text.first?.isNumber == true, text.allSatisfy({ $0.isNumber || ".,".contains($0) }) else { return nil }
-        let isGrouped = text.wholeMatch(of: /\d{1,3}(\.\d{3})+(,\d+)?/) != nil
+        let isGrouped = text.wholeMatch(of: /[1-9]\d{0,2}(\.\d{3})+(,\d+)?/) != nil
         let plain = (isGrouped ? text.replacing(".", with: "") : text).replacing(",", with: ".")
         return plain.wholeMatch(of: /\d+(\.\d+)?/) == nil ? nil : Decimal(string: plain)
     }

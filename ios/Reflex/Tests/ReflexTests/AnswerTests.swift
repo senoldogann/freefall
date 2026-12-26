@@ -27,7 +27,7 @@ struct AmountTests {
     @Test(arguments: [
         ("15", 15), ("1.250", 1250), ("2,5", 2.5), ("3.5", 3.5), ("on iki", 12), ("yüz", 100), ("iki yüz elli", 250), ("bin beş yüz", 1500), ("bin", 1000), ("üç buçuk", 3.5), ("yarım", 0.5),
         ("iki buçuk milyon", 2_500_000), ("2,5 milyon", 2_500_000), ("1 milyon 200 bin", 1_200_000), ("üç virgül beş", 3.5), ("iki virgül yirmi beş", 2.25), ("sıfır virgül sıfır beş", 0.05),
-        ("bin dokuz yüz seksen dört", 1984), ("yetmiş üç", 73), ("üç yüz kırk iki bin altı yüz on yedi", 342_617), ("bir milyar", 1_000_000_000),
+        ("3 virgül 05", 3.05), ("0.250", 0.25), ("bin dokuz yüz seksen dört", 1984), ("yetmiş üç", 73), ("üç yüz kırk iki bin altı yüz on yedi", 342_617), ("bir milyar", 1_000_000_000),
     ])
     func whole(said: String, value: Double) {
         let all = words(in: said), amount = Amount(at: 0, in: all)
@@ -55,7 +55,7 @@ struct AnswerTests {
         ("5 eksi 8 kaç", "-3 eder."), ("7 bölü 0 kaç", "Sıfıra bölünmez."), ("2,5 çarpı 4 kaç eder", "10 eder."), ("bin iki yüz elli çarpı on iki ne kadar", "15.000 eder."),
         ("250'nin yüzde 18'i kaç", "45 eder."), ("250'nin %18'i kaç", "45 eder."), ("iki yüzün yüzde yirmisi ne kadar eder", "40 eder."), ("80'in yarısı kaç", "40 eder."),
         ("144'ün karekökü kaç", "12 eder."), ("12'nin karesi", "144 eder."), ("90'ın üçte biri kaç", "30 eder."), ("100'ün dörtte üçü kaç", "75 eder."),
-        ("1200'ü 3'e böl", "400 eder."), ("15 ile 23'ü çarp", "345 eder."), ("15'le 23'ü topla", "38 eder."), ("1000'den 375'i çıkar", "625 eder."), ("80'e 20 ekle", "100 eder."),
+        ("1200'ü 3'e böl", "400 eder."), ("15 ile 23'ü çarp", "345 eder."), ("15'le 23'ü topla", "38 eder."), ("1000'den 375'i çıkar", "625 eder."), ("80'e 20 ekle", "100 eder."), ("30'u 10'a böl", "3 eder."), ("0.125 çarpı 8 kaç", "1 eder."),
     ])
     func sums(said: String, told: String) { #expect(answer(said) == told) }
 
@@ -88,8 +88,26 @@ struct AnswerTests {
         let rates: [Exchange.Currency: Decimal] = [.dollar: Decimal(string: "1.0695")!, .lira: Decimal(string: "55.1905")!]
         #expect(Exchange(amount: 100, from: .dollar, into: .lira).answer(rates: rates, of: "24 Aralık") == "100 dolar, 24 Aralık kuruyla 5.160,40 TL.")
         #expect(Exchange(amount: 10, from: .euro, into: .dollar).answer(rates: rates, of: "24 Aralık") == "10 euro, 24 Aralık kuruyla 10,70 $.")
+        #expect(Exchange(amount: 1, from: .lira, into: .euro).answer(rates: rates, of: "24 Aralık") == "1 lira, 24 Aralık kuruyla 0,0181 €.")
         #expect(Exchange(amount: 1, from: .yen, into: .lira).answer(rates: rates, of: "24 Aralık") == nil)
         #expect(Turkish.spoken("100 dolar, 24 Aralık kuruyla 5.160,40 TL.") == "yüz dolar, yirmi dört Aralık kuruyla beş bin yüz altmış lira kırk kuruş.")
+    }
+
+    /// More than nine digits are an amount only with the points in it; a telephone number has none.
+    @Test(arguments: [
+        ("3.000.000.000 eder.", "üç milyar eder."), ("20.000.000 dolar, 24 Aralık kuruyla 1.032.000.000 TL.", "yirmi milyon dolar, yirmi dört Aralık kuruyla bir milyar otuz iki milyon lira."),
+        ("2.000.000.000 TL", "iki milyar lira"), ("-3.000.000.000 eder.", "eksi üç milyar eder."), ("₺1.250", "bin iki yüz elli lira"), ("0,0181 €", "sıfır virgül sıfır bir sekiz bir avro"),
+    ])
+    func large(shown: String, said: String) { #expect(Turkish.spoken(shown) == said) }
+
+    /// The clocks go forward in between, and it is the day that counts.
+    @Test func summer() {
+        var there = calendar
+        there.timeZone = TimeZone(identifier: "Europe/Helsinki")!
+        let late = there.date(from: DateComponents(year: 2026, month: 12, day: 25, hour: 23, minute: 30))!
+        #expect(Reflex(calendar: there).order(for: "100 gün sonra günlerden ne", now: late) == .answer("4 Nisan 2027, pazar."))
+        let newYear = there.date(from: DateComponents(year: 2027, month: 1, day: 1, hour: 9))!
+        #expect(Reflex(calendar: there).order(for: "1 Ocak'a kaç hafta kaldı", now: newYear) == .answer("1 Ocak 2027, cuma: bugün."))
     }
 
     @Test func chance() {
@@ -97,12 +115,15 @@ struct AnswerTests {
         #expect(reflex.order(for: "yazı tura at", now: evening) == .chance(.coin) && reflex.order(for: "zar atar mısın", now: evening) == .chance(.dice))
         #expect(reflex.order(for: "1 ile 10 arasında bir sayı söyle", now: evening) == .chance(.number(1...10)))
         #expect(reflex.order(for: "bir ile yüz arasında rastgele bir sayı tut", now: evening) == .chance(.number(1...100)))
+        #expect(reflex.order(for: "yirmi ile beş yüz arasında bir sayı söyle", now: evening) == .chance(.number(20...500)))
+        #expect(reflex.order(for: "10'la 200 arasında bir sayı söyle", now: evening) == .chance(.number(10...200)))
     }
 
     /// Whoever says anything more than that means more, too.
     @Test(arguments: [
         "Ali'ye 100 dolar gönder", "2 artı 1 ev bul", "100 dolar kaç lira olur diye Ali'ye yaz", "5 mil koş", "3 saat kaldı", "250", "yüzde 20", "3-1", "saat kaç", "kaç kilo verdim", "10 dolar", "WhatsApp'ta 5 mesaj var mı",
         "5 kilo kaç metre", "doğum günüme kaç gün var", "15 Haziran'a toplantı koy", "dolar al", "zarı bana ver diye yaz", "50 lira kaç", "iki kere vur", "yazı tipini büyüt", "15/6",
+        "onu üçe böl", "ona 20 ekle", "onun yarısı kaç", "onun karesi kaç", "15 ile onu çarp", "250'den onu çıkar", "yirmi beş arasında bir sayı söyle",
     ])
     func more(said: String) {
         let order = Reflex(calendar: calendar).order(for: said, now: evening)

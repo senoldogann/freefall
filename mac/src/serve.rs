@@ -42,7 +42,7 @@ use crate::store::{self, Choices, Habits, Jobs, Layouts, Plans, StoreError};
 use crate::way::{Kind, Route, Way};
 use ahead::Ahead;
 use asleep::reach;
-use known::Lesson;
+use known::{Known, Lesson};
 use membership::{SignIns, watch_sign_in};
 use talk::{Conversation, Guess, judge};
 use work::{Begun, Wish};
@@ -329,13 +329,14 @@ impl Service {
                     match name.as_str() {
                         phone::LOCK_CHANGED => {
                             phone.forget_lock();
+                            ahead.forget();
                             self.runner.wake();
                             // asked now, so that nobody has to wait for it later
                             let is_locked = phone.is_locked().await?;
                             locked = is_locked.then(|| locked.unwrap_or_else(Instant::now));
                             info!(is_locked, "lock changed");
                         }
-                        phone::FRONT_CHANGED => {}
+                        phone::FRONT_CHANGED => ahead.forget(),
                         // an app that opens rings more than once, and only while no Mac is with it. This one it has let in since
                         _ if app.is_some() && at < came_in => continue,
                         _ => {
@@ -459,17 +460,20 @@ impl Service {
                             app.send(ToApp::Known { text: text.clone() });
                         }
                     }
-                    if !known.is_some_and(|known| known.needs_no_page())
+                    let is_deed = known.as_ref().is_some_and(Known::needs_no_page);
+                    // on a page of this name in the settings, or on what he looks at
+                    let has_use_for_page = !is_deed || known.as_ref().is_some_and(Known::is_page);
+                    if !is_deed
                         && let Some(named) = catalog.mentioned(&text)
                         && opened_early.as_ref() != Some(&named.bundle_id)
                         && !phone.is_locked().await?
                     {
                         opened_early = Some(named.bundle_id.clone());
                         info!("opening early");
+                        ahead.finish().await;
                         phone.open(&named.bundle_id, None).await?;
-                        ahead.forget();
                         self.keeper.opened(&named.bundle_id);
-                    } else if opened_early.is_none() {
+                    } else if opened_early.is_none() && has_use_for_page && !phone.is_locked().await? {
                         ahead.look(|last| phone.look_ahead(last));
                     }
                 }

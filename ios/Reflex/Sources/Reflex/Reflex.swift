@@ -58,8 +58,10 @@ public struct Reflex: Sendable {
         let asked = rest.map(\.plain).filter { !["tam", "olarak", "daha", "su", "an"].contains($0) }
         switch asked {
         case ["kac", "gun", "var"], ["kac", "gun", "kaldi"], ["kac", "gun", "kalmis"], ["kac", "gun"], ["kac", "gun", "sonra"]:
+            if days == 0 { return "\(turkish.date(day)): bugün." }
             return "\(turkish.date(day)): \(days) gün var."
         case ["kac", "hafta", "var"], ["kac", "hafta", "kaldi"], ["kac", "hafta", "kalmis"], ["kac", "hafta"]:
+            if days == 0 { return "\(turkish.date(day)): bugün." }
             let parts = [(days / 7, "hafta"), (days % 7, "gün")].filter { $0.0 > 0 }.map { "\($0.0) \($0.1)" }
             return "\(turkish.date(day)): \(parts.joined(separator: " ")) var."
         case ["gunlerden", "ne"], ["hangi", "gun"], ["hangi", "gune", "geliyor"], ["hangi", "gune", "denk", "geliyor"], ["ne", "gunu"], ["gunlerden", "hangisi"], ["ayin", "kaci"]:

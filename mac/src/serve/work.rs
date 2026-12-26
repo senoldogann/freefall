@@ -111,6 +111,8 @@ impl Service {
         if !phone.eyes().is_open() {
             *phone = Phone::connect(&mut self.way).await?;
         }
+        // what was read before that is the lock screen
+        let page = if phone.is_locked().await? { None } else { page };
         if let Err(why) = self.open_up(phone).await? {
             return Ok(Ok(Report { outcome: Outcome::Failed(why.to_owned()), way: Vec::new(), page: String::new(), thoughts: 0, is_out_of_date: false, has_gap: false }));
         }
