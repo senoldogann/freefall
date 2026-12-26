@@ -223,10 +223,12 @@ what has been proved. It is loaded into every session through `CLAUDE.md`.
 
 ## 10 Without the Mac
 
-- [~] N1 The app reaches the phone's own services by itself. Proof: a task with the Mac switched off. Built 2026-12-25 on
-      `feat/standalone`, not tried: a packet tunnel of the app that sends 10.7.0.1 back to the phone, and the service of the Mac as a
-      library inside the app (research_notes/2026-12-25-without-mac.md). Limits known from others: another VPN such as Tailscale's
-      is off meanwhile, and on mobile data alone iOS lets nobody in. Open: whether this phone lets itself in at all.
+- [~] N1 The phone reads and presses by itself, through the tunnel of the app, wherever it is, and the Mac only thinks
+      (research_notes/2026-12-26-own-way.md). Tried on the phone 2026-12-26 with a trial app, on mobile data: in after 290 ms with airplane mode
+      on, still open 7.5 min later after mobile data, other apps, a locked phone and 84 s of airplane mode; a page in 62 ms. Built into
+      Freefall the same day, with the owner's private network in the same tunnel. Proof: the requests of 2026-12-25 again on mobile data,
+      in the median as fast as on Wi-Fi (then 7.9 against 1.1 s), a tap in every app of the test list, and a whole day without going in
+      again. Open: all of that.
 - [~] N2 A brain that needs no Mac. Needs N1, B2. Built 2026-12-25 on the same branch: Claude asked directly with a key, through
       Anthropic's own library; tried against a made-up server, and with a key that does not exist (refused after 0.4 s).
 
