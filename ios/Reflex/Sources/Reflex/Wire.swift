@@ -2,7 +2,10 @@ import Foundation
 
 /// An order as the Mac writes it. Times are the clock on the wall, days of the week begin with 1 for Monday.
 public struct WireOrder: Decodable, Equatable, Sendable {
-    enum Kind: String, Decodable { case alarm, timer, remind, event, agenda, weather, alarms, silence }
+    enum Kind: String, Decodable, CaseIterable { case alarm, timer, remind, event, agenda, weather, alarms, silence, visit, copy, fact }
+
+    /// What this app can be told, for a Mac that may know more.
+    public static let kinds = Kind.allCases.map(\.rawValue)
 
     let kind: Kind
     let at: String?
@@ -12,6 +15,7 @@ public struct WireOrder: Decodable, Equatable, Sendable {
     let seconds: Int?
     let text: String?
     let place: String?
+    let links: [String]?
 
     /// Nil if something is missing.
     public func order(in calendar: Calendar) -> Order? {
@@ -28,6 +32,9 @@ public struct WireOrder: Decodable, Equatable, Sendable {
         case .agenda: return day.flatMap { Self.date($0, "yyyy-MM-dd", calendar) }.map { .agenda(day: $0) }
         case .alarms: return .alarms
         case .silence: return silenced(in: calendar).map { .silence($0) }
+        case .visit: return links.map { .visit(links: $0, app: text ?? "") }
+        case .copy: return text.map { .copy($0) }
+        case .fact: return text.flatMap(Fact.init(rawValue:)).map { .fact($0) }
         case .weather: return day.flatMap { Self.date($0, "yyyy-MM-dd", calendar) }.map { .weather(day: $0, place: place) }
         }
     }

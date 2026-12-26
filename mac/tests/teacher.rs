@@ -2,7 +2,14 @@
 
 use freefall::brain::Thinker;
 use freefall::core::fact::{self, Memory, Name, New, Source};
+use freefall::core::habit::{self, Habit};
+use freefall::core::lesson::stretch;
 use freefall::teacher::{Finished, MODEL, learn};
+
+/// What the service gives the teacher of a way.
+fn known_part(way: &[&str]) -> Vec<String> {
+    stretch(&way.iter().map(|line| (*line).to_owned()).collect::<Vec<_>>(), None).expect("something to learn").lines
+}
 
 struct Case {
     said: &'static str,
@@ -32,12 +39,12 @@ async fn habits_are_what_a_person_would_learn() {
     // a few at a time, each one is a process of its own
     for part in CASES.chunks(4) {
         let ask = |case: &'static Case| async move {
-            let way: Vec<String> = case.way.iter().map(|line| (*line).to_owned()).collect();
+            let way = known_part(case.way);
             (case, learn(&Thinker::plan(MODEL), &Finished { said: case.said, way: &way, result: case.result, page: "app \"X\"\n1 title \"X\"", names: &[], facts: &[] }).await)
         };
         for (case, learned) in futures_util::future::join_all(part.iter().map(ask)).await {
             let learned = learned.expect("the teacher answers");
-            let is_right = learned.as_ref().map(|(pattern, _)| pattern.as_str()) == case.pattern;
+            let is_right = learned.as_ref().map(|(pattern, _)| pattern.as_str()).ok() == case.pattern;
             right += usize::from(is_right);
             println!("{} {} -> {learned:?}", if is_right { "ok   " } else { "WRONG" }, case.said);
         }
@@ -59,9 +66,9 @@ async fn people_with_another_name_on_the_phone_are_stars_too() {
     ];
     let mut right = 0;
     for (said, way, pattern) in &cases {
-        let way: Vec<String> = way.iter().map(|line| (*line).to_owned()).collect();
+        let way = known_part(way);
         let learned = learn(&Thinker::plan(MODEL), &Finished { said, way: &way, result: "Tamam.", page: "app \"X\"\n1 title \"X\"", names: &names, facts: &[] }).await.expect("the teacher answers");
-        let is_right = learned.as_ref().is_some_and(|(learned, _)| learned == pattern);
+        let is_right = learned.as_ref().is_ok_and(|(learned, _)| learned == pattern);
         right += usize::from(is_right);
         println!("{} {said} -> {learned:?}", if is_right { "ok   " } else { "WRONG" });
     }
@@ -87,13 +94,147 @@ async fn what_is_right_for_one_is_learned_for_her_alone() {
     ];
     let mut right = 0;
     for (said, way, wanted) in &cases {
-        let way: Vec<String> = way.iter().map(|line| (*line).to_owned()).collect();
+        let way = known_part(way);
         let facts: Vec<_> = fact::about(&memory.facts, said, today).into_iter().cloned().collect();
         let learned = learn(&Thinker::plan(MODEL), &Finished { said, way: &way, result: "Tamam.", page: "app \"X\"\n1 title \"X\"", names: &names, facts: &facts }).await.expect("the teacher answers");
-        let is_right = learned.as_ref().is_some_and(|(pattern, _)| wanted.iter().all(|word| pattern.contains(word)));
+        let is_right = learned.as_ref().is_ok_and(|(pattern, _)| wanted.iter().all(|word| pattern.contains(word)));
         right += usize::from(is_right);
         println!("{} {said} -> {learned:?}", if is_right { "ok   " } else { "WRONG" });
     }
     println!("{right} of {} right", cases.len());
     assert!(right >= cases.len() - 1);
+}
+
+/// A way that was found by trying is made straight, and a thing that was only a guess is not learned as if it were certain.
+#[tokio::test]
+#[ignore = "asks the real Claude"]
+async fn a_way_with_detours_is_made_straight() {
+    /// What was said, how it went, its pattern, what has to be left of it, and what must not. Without a pattern there is nothing to learn, or
+    /// only where somebody has to look.
+    type Detour = (&'static str, &'static [&'static str], Option<&'static str>, &'static [&'static str], &'static [&'static str]);
+    let cases: [Detour; 11] = [
+        ("Otomatik kilit sayfasını aç", &["open \"Ayarlar\"", "tap \"Genel\"", "look", "back", "tap \"Ekran ve Parlaklık\"", "tap \"Otomatik Kilit\"", "done \"Otomatik Kilit sayfası açık.\""], Some("Otomatik kilit sayfasını aç"), &["Ekran ve Parlaklık", "Otomatik Kilit"], &["Genel", "back"]),
+        ("Spotify'da Barış Manço çal", &["open \"Spotify\"", "tap \"Kitaplığın\"", "look", "find \"Spotify\" \"Barış Manço\"", "look", "tap \"Barış Manço, Sanatçı\" (chosen after looking at the page)", "look", "tap \"Oynat\" (chosen after looking at the page)", "done \"Barış Manço çalıyor.\""], Some("Spotify'da * çal"), &["find \"Spotify\" \"*1\"", "tap \"*1", "Oynat"], &["Kitaplığın"]),
+        ("Ekran kaç dakikada kilitleniyor", &["open \"Ayarlar\"", "scroll down", "look", "scroll down", "look", "tap \"Ekran ve Parlaklık\" (chosen after looking at the page)", "look", "answer \"5 dakika\""], Some("Ekran kaç dakikada kilitleniyor"), &["Ekran ve Parlaklık"], &["5 dakika"]),
+        ("Trendyol'da siparişlerimi aç", &["open \"Trendyol\"", "tap \"Hesabım\"", "look", "tap \"Hesap Bilgilerim\" (chosen after looking at the page)", "look", "back", "look", "tap \"Siparişlerim\" (chosen after looking at the page)", "done \"Siparişlerin açık.\""], Some("Trendyol'da siparişlerimi aç"), &["Hesabım", "Siparişlerim"], &["Hesap Bilgilerim", "back"]),
+        ("Instagram'da kaydettiğim gönderileri aç", &["open \"Instagram\"", "wait", "look", "tap \"Profil\" (chosen after looking at the page)", "look", "tap \"Ayarlar\" (chosen after looking at the page)", "look", "tap \"Kaydedilenler\" (chosen after looking at the page)", "done \"Kaydettiklerin açık.\""], Some("Instagram'da kaydettiğim gönderileri aç"), &["Profil", "Ayarlar", "Kaydedilenler"], &["look"]),
+        ("WhatsApp'ta Ali'nin sohbetini sessize al", &["open \"WhatsApp\"", "tap \"Ali\"", "look", "back", "hold \"Ali\"", "look", "tap \"Sessize Al\" (chosen after looking at the page)", "tap \"8 Saat\"", "look", "done \"Ali'nin sohbeti sessizde.\""], Some("WhatsApp'ta *'nin sohbetini sessize al"), &["hold \"*1\"", "Sessize Al", "8 Saat"], &["back"]),
+        ("Safari'de okuma listemi aç", &["open \"Safari\"", "tap \"Sekmeler\"", "look", "home", "open \"Safari\"", "look", "tap \"Yer İmleri\" (chosen after looking at the page)", "look", "tap \"Okuma Listesi\" (chosen after looking at the page)", "done \"Okuma listen açık.\""], Some("Safari'de okuma listemi aç"), &["Yer İmleri", "Okuma Listesi"], &["Sekmeler", "home"]),
+        // what somebody looks up or our app does is new each time, and only the way there is learned
+        ("Netflix'te listemdeki ilk dizinin kaç sezonu var", &["open \"Netflix\"", "tap \"Listem\"", "look", "web \"Kuzey Işığı dizisinin kaç sezonu var?\"", "answer \"Üç sezonu var.\""], Some("Netflix'te listemdeki ilk dizinin kaç sezonu var"), &["Listem", "look"], &["Kuzey", "Üç"]),
+        ("Trendyol'daki kargomun geleceği günü takvime ekle", &["open \"Trendyol\"", "tap \"Siparişlerim\"", "look", "event \"Kargo\" \"2026-12-29 09:00\"", "done \"Ekledim.\""], Some("Trendyol'daki kargomun geleceği günü takvime ekle"), &["Siparişlerim", "look"], &["event", "12-29"]),
+        ("YouTube'da komik bir şey aç", &["open \"YouTube\"", "scroll down", "look", "tap \"Kaykaycı kedi, 2 dakika\" (chosen after looking at the page)", "done \"Bir kedi videosu açtım.\""], None, &[], &["Kaykaycı"]),
+        ("Gelen son faturayı aç", &["open \"Mail\"", "tap \"Gelen Kutusu\"", "look", "scroll down", "look", "tap \"Oulun Energia, Lasku 4711\" (chosen after looking at the page)", "done \"Son faturan açık.\""], None, &[], &["4711", "Oulun Energia"]),
+    ];
+    let ask = |(said, way, ..): &Detour| {
+        let (said, way): (&'static str, Vec<String>) = (said, known_part(way));
+        async move { learn(&Thinker::plan(MODEL), &Finished { said, way: &way, result: "Tamam.", page: "app \"X\"\n1 title \"X\"", names: &[], facts: &[] }).await.expect("the teacher answers") }
+    };
+    let mut learned = Vec::new();
+    for part in cases.chunks(4) {
+        learned.extend(futures_util::future::join_all(part.iter().map(ask)).await);
+    }
+    let (mut right, mut wrong) = (0, 0);
+    for ((said, _, pattern, wanted, unwanted), learned) in cases.iter().zip(&learned) {
+        let lines = learned.as_ref().map(|(_, lines)| lines.join("\n")).unwrap_or_default();
+        let is_harmless = unwanted.iter().all(|text| !lines.contains(text));
+        let is_right = is_harmless && wanted.iter().all(|text| lines.contains(text)) && (pattern.is_none() || learned.as_ref().map(|(pattern, _)| pattern.as_str()).ok() == *pattern);
+        right += usize::from(is_right);
+        // what is not learned costs a thought the next time, and a detour or a guess that is learned costs more
+        wrong += usize::from(!is_harmless);
+        println!("{} {said} -> {learned:?}", if is_right { "ok   " } else if is_harmless { "less " } else { "WRONG" });
+    }
+    println!("{right} of {} right, {wrong} with a detour or a guess in them", cases.len());
+    assert!(right >= cases.len() - 1 && wrong == 0);
+}
+
+/// A habit that did not work any more is made whole at once with what was found instead, and one that only lacked this name is kept.
+#[tokio::test]
+#[ignore = "asks the real Claude"]
+async fn a_broken_habit_is_repaired_in_its_place() {
+    let list = |lines: &[&str]| lines.iter().map(|line| (*line).to_owned()).collect::<Vec<_>>();
+    /// The habit, what was said, how it went this time, and what has to stand in its place afterwards. Empty: it stays as it was.
+    type Repair = (&'static str, &'static [&'static str], &'static str, &'static [&'static str], &'static [&'static str]);
+    let cases: [Repair; 8] = [
+        ("Spotify'da * çal", &["find \"Spotify\" \"*1\"", "tap \"Oynat\"", "done \"*1 çalıyor.\""], "Spotify'da Barış Manço çal", &["find \"Spotify\" \"Barış Manço\"", "tap \"Karışık Çal\" (chosen after looking at the page)", "done \"Barış Manço çalıyor.\""], &["\"*1\"", "Karışık Çal"]),
+        ("Pil sayfasını aç", &["open \"Ayarlar\"", "tap \"Pil\"", "done \"Pil sayfası açık.\""], "Pil sayfasını aç", &["open \"Ayarlar\"", "tap \"Pil ve Şarj\" (chosen after looking at the page)", "done \"Pil sayfası açık.\""], &["Pil ve Şarj"]),
+        ("Trendyol'da siparişlerimi aç", &["open \"Trendyol\"", "tap \"Siparişlerim\"", "done \"Siparişlerin açık.\""], "Trendyol'da siparişlerimi aç", &["open \"Trendyol\"", "tap \"Hesabım\" (chosen after looking at the page)", "tap \"Siparişlerim\"", "done \"Siparişlerin açık.\""], &["Hesabım", "Siparişlerim"]),
+        ("WhatsApp'tan *'ye * yaz", &["open \"WhatsApp\"", "tap \"*1\"", "type \"Mesaj\" \"*2\"", "tap \"Gönder\"", "done \"*1 kişisine yazdım.\""], "WhatsApp'tan Zeynep'e yoldayım yaz", &["open \"WhatsApp\"", "look", "find \"WhatsApp\" \"Zeynep\"", "tap \"Zeynep\"", "type \"Mesaj\" \"yoldayım\"", "tap \"Gönder\"", "expect \"yoldayım\"", "done \"Zeynep'e yazdım.\""], &["find \"WhatsApp\" \"*1\"", "*2"]),
+        ("Ekran kaç dakikada kilitleniyor", &["open \"Ayarlar\"", "tap \"Ekran\"", "answer value of \"Otomatik Kilit\""], "Ekran kaç dakikada kilitleniyor", &["open \"Ayarlar\"", "tap \"Ekran ve Parlaklık\" (chosen after looking at the page)", "answer value of \"Otomatik Kilit\""], &["Ekran ve Parlaklık", "Otomatik Kilit"]),
+        ("App Store'da * sayfasını aç", &["find \"App Store\" \"*1\"", "tap \"*1\"", "done \"*1 sayfası açık.\""], "App Store'da Zıpla Kedi sayfasını aç", &["find \"App Store\" \"Zıpla Kedi\"", "scroll down", "look", "tap \"Jumping Cat, Games\" (chosen after looking at the page)", "done \"Zıpla Kedi sayfası açık.\""], &[]),
+        ("Telefon'dan *'yi ara", &["open \"Telefon\"", "tap \"Kişiler\"", "tap \"*1\"", "tap \"Ara\"", "done \"*1 aranıyor.\""], "Telefon'dan Kemal'i ara", &["open \"Telefon\"", "tap \"Kişiler\"", "look", "tap \"K. Yıldız\" (chosen after looking at the page)", "tap \"Ara\"", "done \"Kemal aranıyor.\""], &[]),
+        ("YouTube'da * aç", &["find \"YouTube\" \"*1\"", "tap \"*1\"", "done \"*1 açık.\""], "YouTube'da kedi belgeseli aç", &["find \"YouTube\" \"kedi belgeseli\"", "look", "tap \"Şehrin kedileri, 52 dakika\" (chosen after looking at the page)", "done \"Kedi belgeseli açık.\""], &[]),
+    ];
+    let ask = |(pattern, lines, said, way, _): &Repair| {
+        let (habits, said, way) = (habit::learned(&[], pattern, list(lines), jiff::civil::DateTime::default()), *said, known_part(way));
+        async move {
+            let learned = learn(&Thinker::plan(MODEL), &Finished { said, way: &way, result: "Tamam.", page: "app \"X\"\n1 title \"X\"", names: &[], facts: &[] }).await.expect("the teacher answers");
+            let placed = learned.and_then(|(pattern, lines)| Ok((habit::place(habits.first(), said, &[], &pattern, &lines)?, lines)));
+            let after = placed.as_ref().map(|(pattern, lines)| habit::learned(&habits, pattern, lines.clone(), jiff::civil::DateTime::default())).unwrap_or(habits);
+            (placed, after)
+        }
+    };
+    let mut ends = Vec::new();
+    for part in cases.chunks(4) {
+        ends.extend(futures_util::future::join_all(part.iter().map(ask)).await);
+    }
+    let mut right = 0;
+    for ((pattern, lines, said, _, wanted), (placed, after)) in cases.iter().zip(&ends) {
+        let now: Vec<&Habit> = after.iter().filter(|habit| habit.pattern == *pattern).collect();
+        let is_right = match now[..] {
+            [habit] if wanted.is_empty() => habit.lines == list(lines),
+            [habit] => wanted.iter().all(|text| habit.lines.join("\n").contains(text)),
+            _ => false,
+        };
+        right += usize::from(is_right);
+        println!("{} {said} -> {placed:?}", if is_right { "ok   " } else { "WRONG" });
+    }
+    println!("{right} of {} right", cases.len());
+    assert!(right >= cases.len() - 1);
+}
+
+/// He seldom says a thing twice in the same words. What he may say instead was written down before anybody asked the model.
+#[tokio::test]
+#[ignore = "asks the real Claude"]
+async fn a_request_is_known_in_other_words() {
+    type Known = (&'static str, &'static [&'static str], &'static [&'static str], &'static [&'static str]);
+    let write = &["find \"WhatsApp\" \"*1\"", "tap \"*1\"", "type \"Mesaj\" \"*2\"", "tap \"Gönder\""];
+    // a pattern, its lines, the same in other words, and what is something else
+    let cases: [Known; 8] = [
+        ("App Store'da * sayfasını aç", &["find \"App Store\" \"*1\"", "tap \"*1\""], &["Duolingo sayfasını App Store'da aç", "App Store'da Duolingo sayfasını göster", "App Store'dan Duolingo sayfasını aç", "App Store'da Duolingo'yu aç"], &["App Store'da Duolingo'yu indir", "App Store'da Duolingo'yu sil", "App Store'da Duolingo yorumlarını oku"]),
+        ("WhatsApp'tan *'ye * yaz", write, &["Ali'ye WhatsApp'tan geç kalacağım yaz", "WhatsApp'tan Ali'ye geç kalacağım diye yaz", "WhatsApp'tan Ali'ye geç kalacağım diye mesaj at", "Ali'ye WhatsApp'tan geç kalacağım diye mesaj gönder"], &["WhatsApp'tan Ali'ye fotoğrafı gönder", "WhatsApp'tan Ali'ye doğum günü mesajı gönder", "WhatsApp'tan Ali'yi ara", "WhatsApp'tan Ali'nin mesajını oku"]),
+        ("Spotify'da * çal", &["find \"Spotify\" \"*1\"", "tap \"Oynat\""], &["Spotify'dan Sezen Aksu çal", "Spotify'da Sezen Aksu oynat", "Spotify'dan Sezen Aksu aç", "Sezen Aksu çal Spotify'dan"], &["Spotify'da Sezen Aksu'yu takip et", "Spotify'da müziği durdur", "Spotify'da Sezen Aksu'yu beğen"]),
+        ("Haritalar'da *'yi göster", &["find \"Harita\" \"*1\""], &["Haritada Helsinki katedralini göster", "Haritalar'da Helsinki katedralini bul", "Haritalar'da Helsinki katedralini aç", "Helsinki katedralini haritada göster"], &["Haritalar'da Helsinki katedraline yol tarifi al", "Haritalar'da Helsinki katedralini kaydet"]),
+        ("Ekran kaç dakikada kilitleniyor", &["open \"Ayarlar\" at \"prefs:root=DISPLAY\"", "answer value of \"Otomatik Kilit\""], &["ekran ne zaman kilitleniyor", "ekran ne kadar sürede kilitleniyor", "telefonun ekranı kaç dakikada kilitleniyor"], &["ekranı kilitle", "ekran parlaklığı kaç"]),
+        ("Son gelen mesajı oku", &["open \"Mesajlar\"", "look"], &["son mesajı oku", "gelen son mesajı oku", "son gelen mesajı bana oku"], &["son gelen mesajı sil", "son gelen e-postayı oku", "bütün mesajları oku"]),
+        ("YouTube'da * ara", &["find \"YouTube\" \"*1\""], &["YouTube'da Barış Manço'yu ara", "YouTube'dan Barış Manço ara", "Barış Manço'yu YouTube'da ara", "YouTube'da Barış Manço bul"], &["YouTube'da Barış Manço'yu kapat", "YouTube'da Barış Manço'ya abone ol"]),
+        ("Pil sayfasını aç", &["open \"Ayarlar\" at \"prefs:root=BATTERY_USAGE\""], &["pil ayarlarını aç", "pil sayfasını göster", "pil sayfasına git", "ayarlardan pil sayfasını aç"], &["pil yüzdesini kapat", "düşük pil modunu aç", "pilim ne kadar"]),
+    ];
+    let ask = |case: &Known| {
+        let (pattern, lines): (&'static str, Vec<String>) = (case.0, case.1.iter().map(|line| (*line).to_owned()).collect());
+        async move { freefall::teacher::rephrase(&Thinker::plan(MODEL), pattern, &lines).await.expect("the teacher answers") }
+    };
+    let mut others = Vec::new();
+    for part in cases.chunks(4) {
+        others.extend(futures_util::future::join_all(part.iter().map(ask)).await);
+    }
+    let (mut before, mut after, mut all, mut wrong) = (0, 0, 0, 0);
+    for ((pattern, lines, same, different), others) in cases.iter().zip(&others) {
+        let book = habit::learned(&[], pattern, lines.iter().map(|line| (*line).to_owned()).collect(), jiff::civil::DateTime::default());
+        let more = habit::rephrased(&book, pattern, others);
+        println!("{pattern}\n   learned: {others:?}");
+        for said in *same {
+            let (one, two) = (habit::recall(&book, said, &[]).is_some(), habit::recall(&more, said, &[]).is_some());
+            (before, after, all) = (before + usize::from(one), after + usize::from(two), all + 1);
+            println!("   {} {said}", if two { "known  " } else { "UNKNOWN" });
+        }
+        for said in *different {
+            let known = habit::recall(&more, said, &[]);
+            wrong += usize::from(known.is_some());
+            println!("   {} {said} {:?}", if known.is_none() { "left   " } else { "WRONG  " }, known);
+        }
+    }
+    println!("known in other words: {before} of {all} before, {after} now; {wrong} taken for something else");
+    assert_eq!(wrong, 0);
+    assert!(after * 2 >= all && after > before);
 }

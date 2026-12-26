@@ -11,9 +11,11 @@ use crate::brain::{Brain, BrainError, Thinker};
 use crate::brains;
 use crate::companion::Companion;
 use crate::consent::{self, Judge};
+use crate::core::atlas::Told;
 use crate::core::catalog::Catalog;
 use crate::core::prompt;
 use crate::core::screen::Screen;
+use crate::web::Searcher;
 
 /// After this long a new request starts a new conversation.
 const MEMORY: Duration = Duration::from_secs(180);
@@ -28,12 +30,16 @@ pub(super) struct Conversation {
     pub(super) thinker: Thinker,
     pub(super) current: Brain,
     pub(super) spare: Brain,
+    /// Only Claude can search the internet.
+    pub(super) searcher: Option<Searcher>,
     pub(super) last_used: Option<Instant>,
+    /// The apps whose maps the current one has heard.
+    pub(super) told: Told,
 }
 
 impl Conversation {
     pub(super) fn new(thinker: &Thinker) -> Self {
-        Self { thinker: thinker.clone(), current: Brain::start(thinker, &prompt::SYSTEM), spare: Brain::start(thinker, &prompt::SYSTEM), last_used: None }
+        Self { thinker: thinker.clone(), current: Brain::start(thinker, &prompt::SYSTEM), spare: Brain::start(thinker, &prompt::SYSTEM), searcher: Searcher::new(thinker), last_used: None, told: Told::new() }
     }
 
     /// Whether the next request belongs to what was just talked about. If not, or if nobody is left who heard it, a new
@@ -51,6 +57,7 @@ impl Conversation {
     /// With nobody who was there until now: the owner may have signed in with another account since they were started.
     pub(super) fn renew(&mut self) {
         self.spare = Brain::start(&self.thinker, &prompt::SYSTEM);
+        self.searcher = Searcher::new(&self.thinker);
         self.start_over();
     }
 
@@ -62,6 +69,7 @@ impl Conversation {
         self.current = std::mem::replace(&mut self.spare, Brain::start(&self.thinker, &prompt::SYSTEM));
         self.current.keep_allowance(allowance);
         self.last_used = None;
+        self.told.clear();
     }
 }
 
@@ -74,16 +82,20 @@ pub(super) struct Guess {
 
 impl Service {
     /// The owner paused. If that was all, the answer is on its way before anybody knows; if not, it is thrown away.
-    pub(super) async fn think_ahead(&mut self, words: String, screen: Screen, last: Option<Guess>, catalog: &Catalog) -> Result<Guess, BrainError> {
+    /// Without a screen nobody can enter the phone.
+    pub(super) async fn think_ahead(&mut self, words: String, screen: Option<Screen>, last: Option<Guess>, catalog: &Catalog) -> Result<Guess, BrainError> {
         if let Some(last) = last {
             self.forget(&last);
         }
         let is_following = self.talk.goes_on();
         let facts = self.keeper.tell(&words, is_following, now().date());
-        let message = agent::first_message(&words, is_following, catalog, &self.plans, &facts, &screen);
+        // without a screen he goes nowhere
+        let (maps, told) = screen.as_ref().map(|screen| agent::maps(&words, catalog, self.keeper.maps.now(), &self.talk.told, screen)).unwrap_or_default();
+        self.talk.told.extend(told);
+        let message = agent::first_message(&words, is_following, catalog, &self.plans, &facts, &maps, screen.as_ref());
         self.talk.current.ask(&message, None).await?;
         info!("thinking ahead");
-        Ok(Guess { words, screen, is_following })
+        Ok(Guess { words, screen: screen.unwrap_or_default(), is_following })
     }
 
     /// A wrong guess must not become part of a new talk. In one that goes on it is just one more thing that was said.

@@ -1,46 +1,36 @@
 import Looks
 import SwiftUI
 
-/// Whom the owner lets think: his Claude plan, or somebody else whose key he gives.
+/// Fills the page "Beyin" of the package: whom the owner lets think, his Claude plan or somebody else whose key he gives.
 struct BrainPage: View {
     let brains: Brains
     let isMacThere: Bool
 
     var body: some View {
-        Page {
-            if !isMacThere {
-                Section {
-                    Label { Text("Beyin Mac'inden çalışır. Ona bağlanınca değiştirebilirsin.") } icon: { Sign(.warning) }.foregroundStyle(.soft)
-                }
+        BrainScreen(state: BrainState(isMacThere: isMacThere, used: used, rows: Provider.allCases.map(row)))
+            .navigationDestination(for: BrainPlace.self) { place in
+                if let provider = Provider(rawValue: place.id) { ProviderPage(provider: provider, brains: brains) }
             }
-            Section { row(.claudePlan) } header: { Header("Aboneliğin") }
-            Section { ForEach([Provider.claudeKey, .openAI, .gemini, .openRouter, .xai], content: row) } header: { Header("Kendi anahtarınla") }
-            Section { row(.ollama) } header: {
-                Header("Mac'inde")
-            } footer: {
-                Footer("Seçtiğin beyin cevap vermezse kendiliğimden başkasına geçmem, sana söylerim.")
-            }
-        }
-        .disabled(!isMacThere)
-        .navigationTitle("Beyin")
     }
 
-    private func row(_ provider: Provider) -> some View {
-        let isUsed = brains.used?.provider == provider
-        return NavigationLink { ProviderPage(provider: provider, brains: brains) } label: {
-            LabeledContent {
-                Sign(.check).foregroundStyle(.signalText).opacity(isUsed ? 1 : 0)
-            } label: {
-                Text(provider.name)
-                Text(isUsed ? brains.used.map { Brains.name(of: $0.model) } ?? "" : state(of: provider)).typeset(\.detail).foregroundStyle(.soft)
-            }
+    private var used: BrainState.Used? {
+        brains.used.map { used in
+            let trial = brains.row(of: used.provider)?.trial.flatMap { $0.choice == used ? $0 : nil }
+            return BrainState.Used(offer: used.provider.offer, model: BrainModel(used.model), trial: trial.map(BrainTrial.init))
         }
-        .accessibilityAddTraits(isUsed ? .isSelected : [])
     }
 
-    private func state(of provider: Provider) -> String {
-        guard provider.needsKey else { return provider == .ollama ? "Mac'indeki modeller" : "Ek ücret yok" }
-        return brains.row(of: provider)?.hasKey == true ? "Anahtarı var" : "Anahtar istiyor"
+    private func row(_ provider: Provider) -> BrainState.Row {
+        BrainState.Row(offer: provider.offer, standing: brains.row(of: provider).map(standing) ?? .nothing)
+    }
+
+    private func standing(_ row: Brains.Row) -> BrainState.Row.Standing {
+        if row.isBusy { return .busy }
+        if row.trouble != nil { return .trouble }
+        // without its key an old examination is of no use
+        if row.provider.needsKey, !row.hasKey { return .nothing }
+        if let trial = row.trial { return .examined(BrainTrial(trial)) }
+        return row.hasKey ? .hasKey : .nothing
     }
 }
 
@@ -52,102 +42,62 @@ struct ProviderPage: View {
     /// Picked on this page and not used yet.
     @State private var picked: String?
     @State private var isAskingAnyway = false
+    @State private var isAskingToDrop = false
     @Environment(\.openURL) private var openURL
+    @Environment(\.accessibilityReduceMotion) private var isReduced
 
     var body: some View {
         let row = brains.row(of: provider)
-        Page {
-            if provider.needsKey { keySection(row) }
-            if !provider.needsKey || row?.hasKey == true {
-                modelSection(row)
-                trialSection(row)
+        let model = model(row)
+        let trial = row?.trial.flatMap { $0.choice.model == model ? $0 : nil }
+        ProviderScreen(state: state(row, model, trial), key: $key, actions: actions(model, trial))
+            .navigationDestination(for: ModelsPlace.self) { _ in
+                ModelPage(offer: provider.offer, models: row?.models ?? [], picked: $picked, chosen: model)
             }
-            if let trouble = row?.trouble {
-                Section { Label { Text(trouble) } icon: { Sign(.warning) }.foregroundStyle(.signalText) }
+            .alert("Yanlış yere dokunabilir", isPresented: $isAskingAnyway, presenting: trial) { trial in
+                Button("Yine de kullan") { brains.use(trial.choice.model, of: provider) }
+                Button("Vazgeç", role: .cancel) {}
+            } message: { trial in
+                Text("\(trial.of) küçük işin \(trial.of - trial.right) tanesini yanlış yaptı.")
             }
-        }
-        .navigationTitle(provider.name)
-        .task { brains.list(provider) }
-        .animation(.default, value: row)
+            .alert("Anahtar silinsin mi?", isPresented: $isAskingToDrop) {
+                Button("Sil", role: .destructive) { brains.dropKey(of: provider) }
+                Button("Vazgeç", role: .cancel) {}
+            } message: {
+                if brains.used?.provider == provider { Text("Bundan sonra yine aboneliğindeki Claude düşünür.") }
+            }
+            .task { brains.list(provider) }
+            .animation(isReduced ? nil : .default, value: row)
     }
 
-    private func keySection(_ row: Brains.Row?) -> some View {
-        Section {
-            if row?.hasKey == true {
-                LabeledContent("Anahtar") { Text("…\(row?.keyEnd ?? "")").foregroundStyle(.soft) }
-                PageButton("Anahtarı sil", role: .destructive) { brains.dropKey(of: provider) }
-            } else {
-                SecureField("API anahtarı", text: $key).textInputAutocapitalization(.never).autocorrectionDisabled()
-                PageButton("Kontrol et ve kaydet") {
-                    brains.keep(key, for: provider)
-                    key = ""
-                }
-                .disabled(key.isEmpty || row?.isBusy == true)
-                if let keys = provider.keys { PageButton("Anahtar al") { openURL(keys) } }
-            }
-        } footer: {
-            Footer("Anahtarın telefonda kalmaz, Mac'inin Anahtar Zinciri'nde durur.")
-        }
+    private func state(_ row: Brains.Row?, _ model: String?, _ trial: Brains.Trial?) -> ProviderState {
+        ProviderState(
+            offer: provider.offer,
+            key: !provider.needsKey ? .notNeeded : row?.hasKey == true ? .kept(end: row?.keyEnd ?? "") : .missing,
+            isBusy: row?.isBusy == true,
+            models: (row?.models ?? []).map(BrainModel.init),
+            model: model.map(BrainModel.init),
+            trial: trial.map(BrainTrial.init),
+            used: brains.used.flatMap { $0.provider == provider ? BrainModel($0.model) : nil },
+            trouble: row?.trouble,
+            isMacThere: Assistant.shared.isMacThere
+        )
     }
 
-    @ViewBuilder
-    private func modelSection(_ row: Brains.Row?) -> some View {
-        let models = row?.models ?? []
-        Section {
-            if models.isEmpty {
-                Text(row?.isBusy == true ? "Modellerini soruyorum" : "Hiç modeli yok").foregroundStyle(.soft)
-            } else {
-                NavigationLink { ModelPage(models: models, picked: $picked, chosen: model(row)) } label: {
-                    LabeledContent("Model") { Text(model(row).map(Brains.name) ?? "Seç").foregroundStyle(.soft) }
-                }
+    private func actions(_ model: String?, _ trial: Brains.Trial?) -> ProviderActions {
+        ProviderActions(
+            keepKey: {
+                brains.keep(key, for: provider)
+                key = ""
+            },
+            dropKey: { isAskingToDrop = true },
+            getKey: { if let keys = provider.keys { openURL(keys) } },
+            examine: { if let model { brains.examine(model, of: provider) } },
+            use: {
+                guard let trial else { return }
+                if trial.right < trial.of { isAskingAnyway = true } else { brains.use(trial.choice.model, of: provider) }
             }
-        } footer: {
-            VStack(alignment: .leading, spacing: 8) {
-                switch provider {
-                case .claudePlan: Footer("Söylediklerin ve ekranındaki yazılar Claude'a gider. Parola, kart ve kodları göndermem.")
-                case .ollama: Footer("Mac'indeki modellerle hiçbir şey dışarı çıkmaz. Adı \":cloud\" ile bitenler Ollama'nın sunucularında çalışır, kullandıkça ödersin.")
-                default: Footer("Söylediklerin ve ekranındaki yazılar \(provider.name) sunucularına gider. Parola, kart ve kodları göndermem. Kullandıkça \(provider.name) hesabından ödersin; hızlı olmak için cümlen bitmeden de sorarım.")
-                }
-                if provider != .claudePlan, provider != .claudeKey { Footer("Bu beyinle geri alınamayan her adımda sana sorarım.") }
-            }
-        }
-    }
-
-    @ViewBuilder
-    private func trialSection(_ row: Brains.Row?) -> some View {
-        if let model = model(row) {
-            let trial = row?.trial.flatMap { $0.choice.model == model ? $0 : nil }
-            let isUsed = brains.used == Brains.Choice(provider: provider, model: model)
-            Section {
-                if let trial {
-                    LabeledContent("\(trial.of) işten \(trial.right) doğru") {
-                        Text("\((Double(trial.ms) / 1000).formatted(.number.precision(.fractionLength(1)))) sn").foregroundStyle(.soft)
-                    }
-                }
-                Button { brains.examine(model, of: provider) } label: {
-                    HStack {
-                        Text(row?.isBusy == true ? "Deniyorum" : trial == nil ? "Dene" : "Yeniden dene").foregroundStyle(.signalText)
-                        Spacer()
-                        if row?.isBusy == true { ProgressView() }
-                    }
-                }
-                .disabled(row?.isBusy == true)
-                if isUsed {
-                    LabeledContent("Kullanılıyor") { Sign(.check).foregroundStyle(.signalText) }
-                } else if let trial {
-                    PageButton("Bunu kullan") { if trial.right < trial.of { isAskingAnyway = true } else { brains.use(model, of: provider) } }
-                        .confirmationDialog("Yanlış yere dokunabilir", isPresented: $isAskingAnyway, titleVisibility: .visible) {
-                            Button("Yine de kullan") { brains.use(model, of: provider) }
-                        } message: {
-                            Text("\(trial.of) küçük işin \(trial.of - trial.right) tanesini yanlış yaptı.")
-                        }
-                }
-            } header: {
-                Header("Sınav")
-            } footer: {
-                Footer("Uydurma ekranlarla yedi küçük iş yaptırırım, telefonunda hiçbir şeye dokunmaz. Süre, ilk adıma kadar geçen zaman.")
-            }
-        }
+        )
     }
 
     /// The one picked here, else the one in use or examined last, else the only one there is.
@@ -158,6 +108,7 @@ struct ProviderPage: View {
 
 /// All models of one provider. Some have hundreds.
 private struct ModelPage: View {
+    let offer: BrainOffer
     let models: [String]
     @Binding var picked: String?
     let chosen: String?
@@ -165,21 +116,35 @@ private struct ModelPage: View {
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
-        Page {
-            Section {
-                ForEach(models.filter { words.isEmpty || $0.localizedCaseInsensitiveContains(words) }, id: \.self) { model in
-                    Button {
-                        picked = model
-                        dismiss()
-                    } label: {
-                        LabeledContent { Sign(.check).foregroundStyle(.signalText).opacity(model == chosen ? 1 : 0) } label: { Text(Brains.name(of: model)) }.contentShape(.rect)
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityAddTraits(model == chosen ? .isSelected : [])
-                }
-            }
+        ModelsScreen(offer: offer, models: models.map(BrainModel.init), chosen: chosen, words: words) { model in
+            picked = model.id
+            dismiss()
         }
-        .navigationTitle("Model")
         .searchable(text: $words, prompt: "Ara")
     }
+}
+
+private extension Provider {
+    var offer: BrainOffer {
+        BrainOffer(id: rawValue, name: name, toWhom: toWhom, terms: self == .claudePlan ? .plan : self == .ollama ? .onMac : .key, isClaude: self == .claudePlan || self == .claudeKey)
+    }
+
+    var toWhom: String {
+        switch self {
+        case .claudePlan, .claudeKey: "Claude'a"
+        case .openAI: "OpenAI'ye"
+        case .gemini: "Gemini'ye"
+        case .openRouter: "OpenRouter'a"
+        case .xai: "xAI'ye"
+        case .ollama: "Ollama'ya"
+        }
+    }
+}
+
+private extension BrainModel {
+    @MainActor init(_ id: String) { self.init(id: id, name: Brains.name(of: id)) }
+}
+
+private extension BrainTrial {
+    @MainActor init(_ trial: Brains.Trial) { self.init(right: trial.right, of: trial.of, seconds: Double(trial.ms) / 1000) }
 }

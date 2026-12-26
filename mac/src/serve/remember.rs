@@ -5,6 +5,7 @@ use tokio::sync::mpsc;
 
 use super::shift::comes_next;
 use super::{APP, Guess, ServeError, Service, judge, now};
+use crate::afar::Reach;
 use crate::companion::{Companion, FromApp, ToApp};
 use crate::consent::{Inquiry, TIME_TO_ANSWER, TO_SOMEBODY};
 use crate::core::action::{self, Action};
@@ -13,7 +14,6 @@ use crate::core::links;
 use crate::core::page::{Correction, Forgotten};
 use crate::keeper::Found;
 use crate::memory::Turn;
-use crate::phone::Phone;
 
 /// Opens the page "Hafıza" in our app.
 const PAGE: &str = "freefall://memory";
@@ -90,20 +90,24 @@ impl Service {
         Ok(ToApp::Done { text: "Unuttum.".into() })
     }
 
-    async fn open_page(&mut self, text: &str, phone: &mut Phone, app: &Companion) -> Result<ToApp, ServeError> {
+    async fn open_page(&mut self, text: &str, reach: Reach<'_>, app: &Companion) -> Result<ToApp, ServeError> {
         self.show_memory(Some(app));
-        phone.open(APP, Some(PAGE)).await?;
+        match reach {
+            Reach::Here(phone) => phone.open(APP, Some(PAGE)).await.map(drop)?,
+            Reach::Bridge(..) => app.send(ToApp::Bridge { id: 0, op: crate::bridge::BridgeOp::Open { bundle_id: APP.into(), link: Some(PAGE.into()) } }),
+            Reach::Afar => return Ok(ToApp::Done { text: "Hakkında bildiklerim Freefall'ın ayarlarında, Hafıza sayfasında.".into() }),
+        }
         Ok(ToApp::Done { text: text.to_owned() })
     }
 
     /// Answers the owner who speaks of the memory itself. No model has a part in it.
-    pub(super) async fn obey(&mut self, command: Command, id: &str, phone: &mut Phone, app: Option<&mut Companion>) -> Result<ToApp, ServeError> {
+    pub(super) async fn obey(&mut self, command: Command, id: &str, reach: Reach<'_>, app: Option<&mut Companion>) -> Result<ToApp, ServeError> {
         let done = |text: &str| Ok(ToApp::Done { text: text.to_owned() });
         let Some(app) = app else { return Ok(ToApp::Failed { text: "Bunun için Freefall'ın açık olması gerekiyor.".into() }) };
         let ids = match command {
-            Command::Show => return self.open_page("Hakkında bildiklerim burada.", phone, app).await,
+            Command::Show => return self.open_page("Hakkında bildiklerim burada.", reach, app).await,
             Command::ForgetEverything => {
-                let content = "Hakkında bildiklerim, öğrendiğim işler ve hangi uygulamayı ne zaman kullandığın silinir. Geri alınamaz.";
+                let content = "Hakkında bildiklerim, öğrendiğim işler, uygulamaların sayfaları ve hangi uygulamayı ne zaman kullandığın silinir. Geri alınamaz.";
                 if !self.agrees(app, id, "Her şeyi unutayım mı?", content, "Hepsini unut").await? {
                     return done("Peki, unutmadım.");
                 }
@@ -112,7 +116,7 @@ impl Service {
             }
             Command::ForgetThis => self.keeper.fresh(),
             // not every word he can say for it is one of ours
-            Command::Forget(ids) if ids.is_empty() => return self.open_page("Bunu hafızamda bulamadım. Bildiklerim burada.", phone, app).await,
+            Command::Forget(ids) if ids.is_empty() => return self.open_page("Bunu hafızamda bulamadım. Bildiklerim burada.", reach, app).await,
             Command::Forget(ids) => ids,
         };
         let facts = self.keeper.unlocked(&ids);

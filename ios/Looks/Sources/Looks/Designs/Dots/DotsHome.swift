@@ -17,7 +17,7 @@ struct DotsHome: View {
                 HStack {
                     parts.wordmark
                     Spacer(minLength: 0)
-                    parts.settings
+                    parts.corner
                 }
                 .dynamicTypeSize(.large)
                 GeometryReader { area in
@@ -50,7 +50,7 @@ struct DotsHome: View {
                 .frame(maxHeight: .infinity, alignment: .top)
                 .surface(.card, in: look.corners[\.card])
                 parts.permission
-                parts.past(.cards)
+                parts.ideas(.cards)
             }
             .multilineTextAlignment(.leading)
             .padding(.bottom, Self.gap)
@@ -64,7 +64,7 @@ struct DotsHome: View {
     /// The display is a square and gives up height to the text in steps, with two more columns of dots each time, so that they
     /// stay equally far from all four edges. In whole points, or the last tile would not reach down to it.
     private func displayHeight(in area: CGSize) -> CGFloat {
-        let most = area.height * (isTight ? 0.3 : 0.56)
+        let most = parts.isUnfolded ? min(HomeParts.smallStage + 4, area.height) : area.height * (isTight ? 0.3 : 0.56)
         guard most > 0 else { return 0 }
         let rows = CGFloat(DotsPicture.displayRows + 1), steps = max(((area.width / most - 1) * rows / 2).rounded(.up), 0)
         return (area.width * rows / (rows + 2 * steps)).rounded()
@@ -74,7 +74,7 @@ struct DotsHome: View {
     private var isTight: Bool {
         let flight = parts.flight
         // the text that would go out is set smaller
-        let letters = flight.inquiry.map { $0.content.count / 2 } ?? max(flight.heard.count, flight.status.count)
+        let letters = flight.inquiry.map { $0.content.count / 2 } ?? parts.spoken.count
         return textSize.isAccessibilitySize || letters > 130 || parts.isAskingForPermission
     }
 }

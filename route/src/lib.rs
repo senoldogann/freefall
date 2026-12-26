@@ -1,0 +1,214 @@
+//! Holds the way into the phone inside the packet tunnel of the app. iOS puts an app to sleep half a minute after it has left the
+//! screen and takes its connections, but not its tunnel, and outside no new way is to be had.
+//!
+//! Swift asks through one C call (`include/freefall_route.h`). One thread does everything, one thing after the other.
+
+use std::ffi::{CStr, CString, c_char, c_void};
+use std::num::NonZeroU32;
+use std::panic::AssertUnwindSafe;
+use std::sync::OnceLock;
+use std::time::Instant;
+
+use freefall::alone::{LocalPhone, Look};
+use freefall::bridge::{BridgeOp, BridgeReply};
+use serde::{Deserialize, Serialize};
+use tokio::sync::mpsc;
+
+type Tell = extern "C" fn(*const c_char, *mut c_void);
+
+#[derive(Debug, Deserialize)]
+#[serde(tag = "do", rename_all = "snake_case")]
+enum Wish {
+    /// Goes in at `port`, 0 for the usual one, out by the interface with the number `through`. A way that is open stays as it is.
+    Open { port: u16, through: u32 },
+    /// Whether the way is open and somebody answers at its other end.
+    Ask,
+    /// Reads the page in front and tells how much is on it.
+    Look,
+    /// Lets go of everything but the way.
+    Rest,
+    /// Answered when the way that is open now has ended.
+    Gone,
+    /// Gives the way up, because nobody answers at its other end.
+    Drop,
+    /// What the Mac wants done.
+    Work { op: Box<BridgeOp> },
+}
+
+#[derive(Debug, Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+enum Answer {
+    /// `was_open`: nothing had to be done for it.
+    Open { was_open: bool, ms: f64 },
+    State { is_open: bool, answers: bool, ms: f64 },
+    Looked { things: usize, is_locked: bool, was_anew: bool, ms: f64 },
+    Resting,
+    Gone { why: String },
+    Dropped,
+    /// Swift takes both out as they stand here, so their order counts (`ios/Route/Holder.swift`).
+    Worked { slow: String, reply: Box<BridgeReply> },
+    Failed { why: String, is_open: bool },
+}
+
+/// Who is told, and with what. Swift promises that it may be used from any thread until it was called.
+struct Caller(Tell, *mut c_void);
+
+// SAFETY: see `include/freefall_route.h`.
+unsafe impl Send for Caller {}
+
+impl Caller {
+    fn tell(self, answer: &Answer) {
+        let line = serde_json::to_string(answer).unwrap_or_else(|_| r#"{"kind":"failed","why":"unwritable","is_open":false}"#.to_owned());
+        let line = CString::new(line.replace('\0', " ")).unwrap_or_default();
+        (self.0)(line.as_ptr(), self.1);
+    }
+}
+
+struct Asked {
+    wish: Wish,
+    record: Vec<u8>,
+    caller: Caller,
+}
+
+fn worker() -> &'static mpsc::UnboundedSender<Asked> {
+    static WORKER: OnceLock<mpsc::UnboundedSender<Asked>> = OnceLock::new();
+    WORKER.get_or_init(|| {
+        let (ask, asked) = mpsc::unbounded_channel();
+        std::thread::spawn(move || {
+            // without a runtime nobody can be answered, and whoever asks hears that the channel is closed
+            if let Ok(runtime) = tokio::runtime::Builder::new_current_thread().enable_all().build() {
+                runtime.block_on(work(asked));
+            }
+        });
+        ask
+    })
+}
+
+async fn work(mut asked: mpsc::UnboundedReceiver<Asked>) {
+    let mut held: Option<LocalPhone> = None;
+    let mut waiting: Vec<Caller> = Vec::new();
+    loop {
+        let next = tokio::select! {
+            next = asked.recv() => next,
+            why = gone(held.as_ref()), if !waiting.is_empty() => {
+                waiting.drain(..).for_each(|caller| caller.tell(&Answer::Gone { why: why.clone() }));
+                continue;
+            }
+        };
+        let Some(Asked { wish, record, caller }) = next else { return };
+        if matches!(wish, Wish::Gone) {
+            waiting.push(caller);
+            continue;
+        }
+        // a panic must neither run into Swift nor leave somebody waiting for ever
+        let answer = futures_util::FutureExt::catch_unwind(AssertUnwindSafe(fulfil(wish, &record, &mut held))).await;
+        caller.tell(&answer.unwrap_or_else(|_| failed("it broke", held.as_ref())));
+    }
+}
+
+/// At once if there is no way.
+async fn gone(held: Option<&LocalPhone>) -> String {
+    match held {
+        Some(phone) => phone.gone().await,
+        None => "given up".to_owned(),
+    }
+}
+
+fn failed(why: impl ToString, held: Option<&LocalPhone>) -> Answer {
+    Answer::Failed { why: why.to_string(), is_open: held.is_some_and(LocalPhone::is_open) }
+}
+
+async fn fulfil(wish: Wish, record: &[u8], held: &mut Option<LocalPhone>) -> Answer {
+    let start = Instant::now();
+    let ms = || start.elapsed().as_secs_f64() * 1000.0;
+    if let Wish::Open { port, through } = wish {
+        if held.as_ref().is_some_and(LocalPhone::is_open) {
+            return Answer::Open { was_open: true, ms: ms() };
+        }
+        return match LocalPhone::enter(record, port, NonZeroU32::new(through)).await {
+            Ok(phone) => {
+                *held = Some(phone);
+                Answer::Open { was_open: false, ms: ms() }
+            }
+            Err(error) => failed(error, held.as_ref()),
+        };
+    }
+    if matches!(wish, Wish::Drop) {
+        *held = None;
+        return Answer::Dropped;
+    }
+    let Some(phone) = held.as_mut() else { return failed("nobody has gone in yet", None) };
+    match wish {
+        Wish::Open { .. } | Wish::Drop | Wish::Gone => failed("answered above", Some(phone)),
+        Wish::Ask => {
+            let answers = phone.answers().await;
+            Answer::State { is_open: phone.is_open(), answers, ms: ms() }
+        }
+        Wish::Look => match phone.look().await {
+            Ok(Look { things, took, was_anew, is_locked }) => Answer::Looked { things, is_locked, was_anew, ms: took.as_secs_f64() * 1000.0 },
+            Err(error) => failed(error, Some(phone)),
+        },
+        Wish::Rest => match phone.rest() {
+            Ok(()) => Answer::Resting,
+            Err(error) => failed(error, Some(phone)),
+        },
+        Wish::Work { op } => {
+            let reply = Box::new(phone.execute(*op).await);
+            Answer::Worked { slow: phone.take_slow().unwrap_or_default(), reply }
+        }
+    }
+}
+
+/// See `include/freefall_route.h`.
+///
+/// # Safety
+/// `wish` ends with a nought, `record` points to `length` bytes or is null, and `context` may be used from any thread until `tell` was
+/// called.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn freefall_route_ask(wish: *const c_char, record: *const u8, length: usize, tell: Tell, context: *mut c_void) {
+    let caller = Caller(tell, context);
+    if wish.is_null() {
+        return caller.tell(&failed("no wish", None));
+    }
+    // SAFETY: promised by the caller.
+    let wish = match serde_json::from_slice(unsafe { CStr::from_ptr(wish) }.to_bytes()) {
+        Ok(wish) => wish,
+        Err(error) => return caller.tell(&failed(error, None)),
+    };
+    // SAFETY: promised by the caller.
+    let record = if record.is_null() { Vec::new() } else { unsafe { std::slice::from_raw_parts(record, length) }.to_vec() };
+    if let Err(mpsc::error::SendError(Asked { caller, .. })) = worker().send(Asked { wish, record, caller }) {
+        caller.tell(&failed("nobody works here", None));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    extern "C" fn keep(line: *const c_char, context: *mut c_void) {
+        // SAFETY: `ask` passes a sender that lives until it was used.
+        let tell = unsafe { Box::from_raw(context.cast::<std::sync::mpsc::Sender<String>>()) };
+        // SAFETY: the line ends with a nought.
+        let _ = tell.send(unsafe { CStr::from_ptr(line) }.to_string_lossy().into_owned());
+    }
+
+    fn ask(wish: &str) -> serde_json::Value {
+        let (tell, told) = std::sync::mpsc::channel::<String>();
+        let wish = CString::new(wish).expect("a wish");
+        // SAFETY: both live long enough.
+        unsafe { freefall_route_ask(wish.as_ptr(), std::ptr::null(), 0, keep, Box::into_raw(Box::new(tell)).cast()) };
+        serde_json::from_str(&told.recv_timeout(std::time::Duration::from_secs(10)).expect("an answer")).expect("json")
+    }
+
+    #[test]
+    fn everybody_is_answered_also_without_a_way() {
+        for wish in ["nonsense", r#"{"do":"fly"}"#, r#"{"do":"ask"}"#, r#"{"do":"look"}"#, r#"{"do":"rest"}"#, r#"{"do":"work","op":{"op":"press_return"}}"#] {
+            let answer = ask(wish);
+            assert_eq!((answer["kind"].as_str(), answer["is_open"].as_bool()), (Some("failed"), Some(false)), "{wish}: {answer}");
+        }
+        assert_eq!(ask(r#"{"do":"gone"}"#)["kind"], "gone");
+        // there is no tunnel on this Mac, and a record that is none is not even looked at
+        assert_eq!(ask(r#"{"do":"open","port":0,"through":0}"#)["why"], "the tunnel of the app is not there");
+    }
+}

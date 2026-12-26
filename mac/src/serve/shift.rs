@@ -1,6 +1,7 @@
 //! The service at work on a job: what the runner needs of the phone, of Claude and of the app. Between two parts it goes
 //! back to listening, so the owner can say something else at any time.
 
+use std::collections::VecDeque;
 use std::time::{Duration, Instant};
 
 use jiff::civil::DateTime;
@@ -9,18 +10,22 @@ use tracing::{info, warn};
 use super::remember;
 use super::appointment::TIME_TO_SAY_IT;
 use super::talk::{Guess, judge};
-use super::work::{Begun, Share, Wish};
+use super::work::{Begun, Share, Unproven, Wish};
 use super::{BROKE_OFF, ServeError, Service, now};
+use crate::afar::{self, Reach};
 use crate::agent::{self, AgentError, Outcome, Proof, Report};
 use crate::brain::BrainError;
+use crate::bridge::Pump;
 use crate::companion::{Companion, FromApp, JobLine, ToApp};
 use crate::core::catalog::Catalog;
 use crate::core::inquiry::Inquiry;
-use crate::core::job::{End, Gate, Job};
+use crate::core::job::{End, Gate, Job, State};
+use crate::core::narrate::Doing;
 use crate::core::order::Order;
 use crate::core::screen::Screen;
 use crate::jobs::{self, Broken, Crew};
 use crate::phone::{Phone, PhoneError};
+use crate::ports::Device;
 use crate::store::{Jobs, Keep, StoreError};
 
 /// Our app answers an order it knows at once, and one it has to carry out soon.
@@ -51,13 +56,13 @@ fn line(job: &Job, need: Option<Inquiry>) -> JobLine {
 impl Service {
     /// Does what the owner wants and returns what to tell him. `None`: it takes several parts, or his own hand, and goes on
     /// as a job, which tells by itself.
-    pub(super) async fn fulfil(&mut self, wish: Wish<'_>, guess: Option<Guess>, phone: &mut Phone, catalog: &Catalog, app: Option<&mut Companion>) -> Result<Option<ToApp>, ServeError> {
+    pub(super) async fn fulfil(&mut self, wish: Wish<'_>, guess: Option<Guess>, mut reach: Reach<'_>, catalog: &Catalog, app: Option<&mut Companion>) -> Result<Option<ToApp>, ServeError> {
         if wish.is_watched {
             // he has it in his hand
             self.opened = None;
         }
         // the owner planned what is planned; whoever speaks to a locked phone may be somebody else
-        let is_refused = wish.is_watched && !self.choices.now().opens_when_asked && phone.is_locked().await?;
+        let is_refused = wish.is_watched && !self.choices.now().opens_when_asked && reach.is_locked().await?;
         let answer = match is_refused {
             true => Some(ToApp::Failed { text: "Telefon kilitli. Kilidini açıp yeniden söyle.".into() }),
             false if wish.is_watched => self.runner.hear(&mut self.jobs, wish.words, now())?.map(|text| ToApp::Done { text: text.into() }),
@@ -76,13 +81,20 @@ impl Service {
             if let Some(guess) = guess {
                 self.forget(&guess);
             }
-            return match self.open_up(phone).await? {
-                Ok(()) => self.obey(command, wish.id, phone, app).await.map(Some),
+            return match self.open_up(&mut reach).await? {
+                Ok(()) => self.obey(command, wish.id, reach, app).await.map(Some),
                 Err(why) => Ok(Some(ToApp::Failed { text: why.to_owned() })),
             };
         }
+        // most of what is done without a thought is done on the screen, but another app is opened by ours
+        if matches!(reach, Reach::Afar) && self.known(wish.request, catalog).is_some_and(|known| !afar::work_without_screen(&known.lines)) {
+            if let Some(guess) = guess {
+                self.forget(&guess);
+            }
+            return Ok(Some(ToApp::Failed { text: afar::FOR_OWNER.into() }));
+        }
         self.approved.clear();
-        let outcome = self.work(&wish, guess, phone, catalog, app).await?;
+        let outcome = self.work(&wish, guess, &mut reach, catalog, app).await?;
         let (way, approved) = (outcome.as_ref().map(|report| report.way.clone()).unwrap_or_default(), std::mem::take(&mut self.approved));
         let made = |report: &Report| jobs::made_of(&self.jobs, wish.id, wish.words, !wish.is_watched, &report.outcome, now());
         let Some(job) = outcome.as_ref().ok().and_then(made) else {
@@ -125,19 +137,32 @@ impl Service {
     }
 
     /// Does the next part of a job.
-    pub(super) async fn go_on(&mut self, phone: &mut Phone, catalog: &Catalog, app: Option<&mut Companion>) -> Result<(), ServeError> {
+    pub(super) async fn go_on(&mut self, reach: Reach<'_>, catalog: &Catalog, app: Option<&mut Companion>) -> Result<(), ServeError> {
         let mut runner = std::mem::take(&mut self.runner);
-        let result = runner.go_on(&mut Shift { service: self, phone, catalog, app }).await;
+        let result = runner.go_on(&mut Shift { service: self, reach, catalog, app }).await;
         self.runner = runner;
+        self.settle_lesson()?;
         self.opened = self.opened.map(|_| Instant::now());
         Ok(result?)
     }
 
+    /// Learns from the part that was just done, now that it was looked for what came of it. Where that is still open nobody learns anything.
+    fn settle_lesson(&mut self) -> Result<(), StoreError> {
+        let Some(Unproven { job, part, said, pattern, report }) = self.unproven.take() else { return Ok(()) };
+        let end = jobs::find(&self.jobs, &job).and_then(|job| job.part(part)).map(|part| (part.state.clone(), part.tries));
+        match (end, pattern) {
+            (Some((State::Proven, _)), pattern) => self.draw_lesson(&said, pattern.as_deref(), &report, true),
+            // its proof was not there, whatever the habit said
+            (Some((State::Waiting | State::Failed { .. }, 1..)), Some(pattern)) => self.habits.use_one(&pattern, false, now()),
+            _ => Ok(()),
+        }
+    }
+
     /// Everything that can be done now, for planned work, before the phone goes back to sleep. How it ended is told only if
     /// that `is_heard`.
-    pub(super) async fn carry_on(&mut self, is_heard: bool, phone: &mut Phone, catalog: &Catalog, mut app: Option<&mut Companion>) -> Result<(), ServeError> {
+    pub(super) async fn carry_on(&mut self, is_heard: bool, mut reach: Reach<'_>, catalog: &Catalog, mut app: Option<&mut Companion>) -> Result<(), ServeError> {
         while self.put_off.is_empty() && self.has_work(is_heard) {
-            self.go_on(phone, catalog, app.as_deref_mut()).await?;
+            self.go_on(reach.again(), catalog, app.as_deref_mut()).await?;
         }
         Ok(())
     }
@@ -152,9 +177,9 @@ impl Service {
     }
 
     /// Looks whether the owner has done what a job waits for.
-    pub(super) async fn watch(&mut self, phone: &mut Phone, catalog: &Catalog, app: Option<&mut Companion>) -> Result<(), ServeError> {
+    pub(super) async fn watch(&mut self, reach: Reach<'_>, catalog: &Catalog, app: Option<&mut Companion>) -> Result<(), ServeError> {
         let mut runner = std::mem::take(&mut self.runner);
-        let result = runner.watch(&mut Shift { service: self, phone, catalog, app }).await;
+        let result = runner.watch(&mut Shift { service: self, reach, catalog, app }).await;
         self.runner = runner;
         Ok(result?)
     }
@@ -187,7 +212,8 @@ impl Service {
 
     /// Shows the app what there is to do, also that there is nothing any more.
     pub(super) fn show_job(&self, app: Option<&Companion>) {
-        let Some(app) = app else { return };
+        // out of reach a job stands still, and the app says so by itself
+        let Some(app) = app.filter(|_| !self.is_afar) else { return };
         let job = match self.runner.open_call(&self.jobs) {
             Some((job, card)) => Some(line(job, Some(card))),
             None => self.jobs.all().iter().rfind(|job| !job.parts.is_empty()).map(|job| line(job, None)),
@@ -198,30 +224,48 @@ impl Service {
 
 struct Shift<'a> {
     service: &'a mut Service,
-    phone: &'a mut Phone,
+    reach: Reach<'a>,
     catalog: &'a Catalog,
     app: Option<&'a mut Companion>,
+}
+
+/// Has the phone that does everything by itself do something, over the app that is on the line. `None`: it hung up.
+async fn through<T>(pump: &mut Pump, app: Option<&mut Companion>, put_off: &mut VecDeque<FromApp>, work: impl Future<Output = T>) -> Option<T> {
+    let app = app?;
+    tokio::pin!(work);
+    loop {
+        tokio::select! {
+            biased;
+            done = &mut work => return Some(done),
+            (id, op) = pump.next() => app.send(ToApp::Bridge { id, op }),
+            message = app.incoming.recv() => match message? {
+                FromApp::BridgeResult { id, reply } => pump.answer(id, *reply),
+                message if comes_next(&message) || matches!(message, FromApp::Local { .. } | FromApp::Place { .. }) => put_off.push_back(message),
+                _ => {}
+            },
+        }
+    }
 }
 
 impl Shift<'_> {
     /// Why it does not go on, for an owner who is looking at the steps.
     fn explain(&self, job: &str, why: &str) {
         if let Some(app) = &self.app {
-            app.send_about(job, ToApp::Working { text: why.to_owned() });
+            app.send_about(job, ToApp::Working { text: why.to_owned(), doing: Doing::Waiting });
         }
     }
 
     async fn work(&mut self, wish: &Wish<'_>) -> Result<Outcome, Broken> {
         // he asked for this on an open phone or planned it, so it may be opened for the rest of it, too
-        let was_locked = self.phone.is_locked().await.map_err(|_| Broken::Off)?;
-        if self.service.open_up(self.phone).await.map_err(|_| Broken::Off)?.is_err() {
+        let was_locked = self.reach.is_locked().await.map_err(|_| Broken::Off)?;
+        if self.service.open_up(&mut self.reach).await.map_err(|_| Broken::Off)?.is_err() {
             self.explain(wish.id, "Telefonun kilidini açınca devam ederim");
             return Err(Broken::NotNow);
         }
         if was_locked {
             self.service.opened = Some(Instant::now());
         }
-        let result = match self.service.work(wish, None, self.phone, self.catalog, self.app.as_deref_mut()).await {
+        let result = match self.service.work(wish, None, &mut self.reach, self.catalog, self.app.as_deref_mut()).await {
             Ok(result) => result,
             Err(ServeError::Store(error)) => return Err(error.into()),
             Err(ServeError::Brain(error)) => Err(error.into()),
@@ -277,15 +321,15 @@ impl Crew for Shift<'_> {
 
     async fn act(&mut self, job: &Job, number: usize) -> Result<Outcome, Broken> {
         self.service.last_app = job.part(number).map(|part| part.app.clone()).unwrap_or_default();
-        let request = job.brief(number);
-        self.work(&Wish { id: &job.id, is_watched: !job.is_planned, request: &request, words: &job.words, is_new_talk: true, page: None, share: Some(Share { part: number, proof: None }) }).await
+        let (request, alone) = (job.brief(number), job.alone(number, now()));
+        self.work(&Wish { id: &job.id, is_watched: !job.is_planned, request: &request, words: &job.words, is_new_talk: true, page: None, share: Some(Share { part: number, proof: None, alone: alone.as_ref() }) }).await
     }
 
     async fn check(&mut self, job: &Job, number: usize) -> Result<bool, Broken> {
         let Some(proof) = Proof::of(job, number) else { return Ok(false) };
         let (request, start) = (proof.request(), Instant::now());
         // there is nothing to ask the owner when somebody only looks
-        let outcome = self.work(&Wish { id: &job.id, is_watched: false, request: &request, words: &job.words, is_new_talk: true, page: None, share: Some(Share { part: number, proof: Some(&proof) }) }).await?;
+        let outcome = self.work(&Wish { id: &job.id, is_watched: false, request: &request, words: &job.words, is_new_talk: true, page: None, share: Some(Share { part: number, proof: Some(&proof), alone: None }) }).await?;
         let is_seen = matches!(outcome, Outcome::Done(_));
         info!(part = number, is_seen, ms = start.elapsed().as_secs_f64() * 1000.0, "looked for its proof");
         Ok(is_seen)
@@ -298,7 +342,7 @@ impl Crew for Shift<'_> {
             loop {
                 match app.incoming.recv().await? {
                     FromApp::Did { id, is_done, text } if id == key => return Some(if is_done { Ok(text) } else { Err(text) }),
-                    message if comes_next(&message) => self.service.put_off.push_back(message),
+                    message if comes_next(&message) || matches!(message, FromApp::Local { .. } | FromApp::Place { .. }) => self.service.put_off.push_back(message),
                     _ => {}
                 }
             }
@@ -307,19 +351,37 @@ impl Crew for Shift<'_> {
     }
 
     async fn lead_to(&mut self, gate: &Gate) -> Result<(), Broken> {
-        self.phone.let_go();
-        match gate.apps.first() {
-            // on a locked phone he finds it when he comes
-            Some(bundle_id) if !self.phone.is_locked().await.unwrap_or(true) => self.phone.open(bundle_id, None).await.map(drop).map_err(|_| Broken::Off),
-            _ => Ok(()),
+        let app = gate.apps.first();
+        match &mut self.reach {
+            Reach::Here(phone) => {
+                phone.let_go();
+                match app {
+                    // on a locked phone he finds it when he comes
+                    Some(bundle_id) if !phone.is_locked().await.unwrap_or(true) => phone.open(bundle_id, None).await.map(drop).map_err(|_| Broken::Off),
+                    _ => Ok(()),
+                }
+            }
+            Reach::Bridge(device, pump) => {
+                device.let_go();
+                let Some(bundle_id) = app else { return Ok(()) };
+                let opened = through(pump, self.app.as_deref_mut(), &mut self.service.put_off, device.open(bundle_id, None)).await;
+                opened.and_then(Result::ok).map(drop).ok_or(Broken::Off)
+            }
+            Reach::Afar => Err(Broken::Off),
         }
     }
 
     async fn look(&mut self) -> Option<Screen> {
-        if !self.phone.eyes().is_open() {
-            self.phone.reopen_eyes().await.ok()?;
+        match &mut self.reach {
+            Reach::Here(phone) => {
+                if !phone.eyes().is_open() {
+                    phone.reopen_eyes().await.ok()?;
+                }
+                agent::read(*phone, "", &Screen::default()).await.ok()
+            }
+            Reach::Bridge(device, pump) => through(pump, self.app.as_deref_mut(), &mut self.service.put_off, device.read_front("", &Screen::default())).await?.ok(),
+            Reach::Afar => None,
         }
-        agent::read(self.phone, "", &Screen::default()).await.ok()
     }
 
     fn show(&mut self, job: &Job, card: Option<&Inquiry>) {

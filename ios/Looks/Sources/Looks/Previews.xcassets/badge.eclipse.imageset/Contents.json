@@ -1,0 +1,12 @@
+{
+ "images": [
+  {
+   "idiom": "universal",
+   "filename": "badge-eclipse.png"
+  }
+ ],
+ "info": {
+  "author": "xcode",
+  "version": 1
+ }
+}

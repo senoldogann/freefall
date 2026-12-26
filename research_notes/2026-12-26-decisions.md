@@ -1,0 +1,88 @@
+# Would another decision maker make it faster? (2026-12-26)
+
+The owner asked for a decision model such as Jev, on the phone if possible, to shorten the thinking. Everything below was measured on this
+Mac or the owner's phone on 2026-12-26 unless a source is named.
+
+## Where the time goes
+
+The log of 2026-12-25 and 26, 87 requests with every step written down, 521 s: 47 % steps on the phone, 29 % waiting for the first line of
+the model, 16 % looking things up on the internet, 8 % the rest. Upper bounds for all of them together, and for the median of those that think
+(8.0 s):
+
+| Lever | Sum | Median |
+|---|---|---|
+| every request that thinks were a habit | -34 % | -43 % |
+| half of them | -17 % | -24 % |
+| every thought took 0.3 s | -24 % | -22 % |
+| steps twice as fast | -23 % | -28 % |
+| no refused step | -14 % | -32 % |
+| only the simple thoughts (one tap, open or find) took 0.3 s | -4 % | 0 % |
+
+Only 18 of 90 thoughts are simple. A decision model can take over no others, so it is not worth building for speed alone.
+
+## Who decides best
+
+25 invented cases each, through the subscription as the service asks: Sonnet 5.6 25 right, first line after 1.03 s; Opus 5.6 25 right, 1.10 s,
+and on the five jobs of several parts 1.19 instead of 1.73 s; Haiku 5.5 21 right and slower, 1.84 s, because it thinks before most answers.
+
+Jev (TypeSafe AI) chooses among options and writes nothing. There is no 1.1: the versions are 1.13, 1.14 and 1.16. 150 ms in the median
+(independent benchmark in Toronto), from here an estimated 0.2 to 0.35 s. It runs in the USA only, its weights are not published, so nothing of
+it runs on a phone, and the text of the screen would go to one more company. As the only decider of a web agent it finished 17 % of 125 tasks;
+as a chooser inside a larger agent it took a step from 1.97 to 0.46 s (Browserbase). If it is ever tried: only for "which of these rows is
+meant" where a known way finds a name no more, with invented screens first.
+
+### The fastest servers
+
+Asked through OpenRouter with the service's own instructions, invented cases only. The first 25 are those above, the other 32 were not looked at
+before:
+
+| Model | First 25, twice | Other 32 | First line, median and p90 | Cost of a thought |
+|---|---|---|---|---|
+| Sonnet 5.6, subscription | 25 of 25 | 31 of 32 | 1.03, 1.7 s | none |
+| Qwen 3.8 27B on Cerebras, no thinking | 22 and 22 | 23 and 23 (asked twice) | 0.52, 0.61 s | $0.0034 |
+| the same, low effort | 21 and 21 | | 0.53, 0.87 s | $0.0036 |
+| Gemini 3.5 Flash-Lite, minimal | 18 and 16 | | 0.57, 0.78 s | $0.0011 |
+
+Not taken: the measure was as right as Sonnet in half the time, and only the time was met. Qwen invents links into apps ("Mahalle://profil") where
+the way is told to it, and does not use the lines the instructions name. Gemini pressed "Sil" because a note on the screen said so. With
+"the fastest" (`:nitro`) OpenRouter did not choose Cerebras; it has to be named.
+
+### Inside the phone
+
+Freefall works behind other apps, and there iOS 27 gives an app no graphics processor and the Neural Engine only with an entitlement of its
+own (Apple's release notes); Apple's own model may be limited there on battery (Apple's developer forum). What is left is the processor.
+86 invented requests in Turkish, "which of these rows is meant", on this Mac, not on the phone:
+
+| Model | Right | Time on the processor |
+|---|---|---|
+| words in common | 24 | none |
+| multilingual MiniLM | 30 | 0.04 s |
+| bge-reranker-v2-m3 | 41 | 0.5 s |
+| EmbeddingGemma 300M | 42 | 1.1 s |
+| Qwen 2B | 24 | 8 s to read a page |
+| Gemma 4 E2B | 57 | 9 s to read a page |
+
+The fast ones are wrong half of the time and the best one is slower than Claude. Apple's own model was not tried: Apple Intelligence is
+switched off on this Mac.
+
+## What was done instead
+
+A habit was recognised only word for word: 1 of 30 everyday variations of eight requests. Now Sonnet thinks of variations while nobody waits,
+`core/rephrase.rs` adds what Turkish leaves open and keeps only what means the same for certain: 24 to 28 of 30, and none of 22 other requests
+taken for one of them. Looking up takes 5.5 ms among 960 patterns. On the phone "App Store'dan Duolingo sayfasını göster", never said before,
+took 1.6 s without a thought.
+
+## Buttons
+
+The control "Freefall'a söyle" was put on the Action button, into Control Center and onto the lock screen of the owner's phone, at his word.
+From Control Center it listens with no app opened. The Action button was held by the engine (`IndigoHidClient`, page 0x0B, usage 0x2D): 850,
+950 and 1100 ms made it listen with the app from before still in front, 550 and 700 ms did not. That was the open link of the way from Camera
+Control to listening without a visit to the app (2026-12-26-island.md); open is whether a press of Camera Control can be seen in time.
+On the page of the Action button the first gesture after every new connection was lost, five times; in Ayarlar and for Control Center it was
+not (six of six), so it is that page and nothing to build for.
+
+## What makes a step no faster
+
+Less motion ("Hareketi Azalt"), switched on while the agent works: a new page of Ayarlar is there after 0.48 s with it and 0.47 to 0.51 s
+without (15 pushes each), so it stays as the owner has it. What does help: a page behind a link can be read from its own app 0.4 s before iOS
+says that it is in front (0.43 to 0.73 instead of 0.81 to 1.13 s, three pages), and so switches are turned without waiting for that.

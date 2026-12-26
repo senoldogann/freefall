@@ -1,5 +1,5 @@
-//! Who thinks for Freefall: Claude, through Claude Code, or whomever the owner chose in its place. Nobody of them has any
-//! tools here: whatever a screen says, they can only answer with text.
+//! Who thinks for Freefall: Claude, through Claude Code, or whomever the owner chose in its place. Nobody who sees a screen has any
+//! tools: whatever it says, they can only answer with text.
 
 mod chat;
 mod claude;
@@ -92,10 +92,21 @@ pub enum Brain {
 impl Brain {
     /// Claude is ready for the first question a second or two later, so start it ahead of time.
     pub fn start(thinker: &Thinker, instructions: &str) -> Self {
-        let started = match thinker {
+        Self::or_nobody(match thinker {
             Thinker::Claude { model, key } => claude::ClaudeCode::start(model, key.as_ref(), instructions, &[]).map(Self::Claude),
             Thinker::Other(endpoint) => chat::Chat::new(endpoint.clone(), instructions, None).map(Self::Other),
-        };
+        })
+    }
+
+    /// A Claude that can search the internet, and nothing else.
+    pub fn start_searcher(thinker: &Thinker, instructions: &str) -> Self {
+        Self::or_nobody(match thinker {
+            Thinker::Claude { model, key } => claude::ClaudeCode::start_with("WebSearch", model, key.as_ref(), instructions, &[]).map(Self::Claude),
+            Thinker::Other(_) => Err(BrainError::Refused("only Claude can search the internet here".into())),
+        })
+    }
+
+    fn or_nobody(started: Result<Self, BrainError>) -> Self {
         started.unwrap_or_else(|error| {
             warn!(%error, "nobody can think");
             let kind = if let BrainError::Start(error) = &error { error.kind() } else { std::io::ErrorKind::Other };
@@ -157,6 +168,15 @@ impl Brain {
         match self {
             Self::Claude(claude) => claude.next_line().await,
             Self::Other(chat) => chat.next_line().await,
+            Self::Nobody { kind, why } => Err(Self::nobody(*kind, why)),
+        }
+    }
+
+    /// The whole answer, for whoever has no use for half of it.
+    pub async fn whole(&mut self) -> Result<String, BrainError> {
+        match self {
+            Self::Claude(claude) => claude.whole().await,
+            Self::Other(chat) => chat.whole().await,
             Self::Nobody { kind, why } => Err(Self::nobody(*kind, why)),
         }
     }

@@ -23,6 +23,7 @@ struct FreefallApp: App {
                     case "page:voice": NavigationStack { VoicePage(assistant: .shared) }
                     case "page:settings": SettingsView(assistant: .shared)
                     case "page:memory": NavigationStack { MemoryView(memory: Assistant.shared.memory, isMacThere: Assistant.shared.isMacThere) }
+                    case "page:history": PastSheet(assistant: .shared)
                     case "page:trust": NavigationStack { TrustPage(assistant: .shared) }
                     case "page:brain": NavigationStack { BrainPage(brains: Assistant.shared.brains, isMacThere: Assistant.shared.isMacThere) }
                     case let page where page.hasPrefix("page:brain:"):
@@ -35,7 +36,13 @@ struct FreefallApp: App {
                 #endif
                 .modifier(Dressed())
                 .modifier(InStep(scheme: rehearsedColors))
-                .task { await Assistant.shared.prepare() }
+                .task {
+                    #if DEBUG
+                    Assistant.shared.onRehearsal = open
+                    #endif
+                    await Assistant.shared.prepare()
+                }
+                .task(id: scenePhase) { if scenePhase == .active { await Assistant.shared.keepCalling() } }
                 .onOpenURL(perform: open)
                 // Camera Control on a locked phone, after Face ID
                 .onContinueUserActivity(NSUserActivityTypeLockedCameraCapture) { _ in
@@ -43,7 +50,7 @@ struct FreefallApp: App {
                 }
         }
         .onChange(of: scenePhase) { _, phase in
-            if phase == .active { Assistant.shared.wake() }
+            if phase == .active { Assistant.shared.cameToFront() }
         }
     }
 
@@ -58,6 +65,7 @@ struct FreefallApp: App {
             guard let key = field("key", of: link).flatMap(Key.init(hex:)), let words = field("words", of: link) else { return }
             guard Key.load() == key else { return }
             if let mode = Trust.Mode(rawValue: words.replacing("mode:", with: "")) { Assistant.shared.trust = Assistant.shared.trust.with(mode, until: nil); return }
+            if words == "diary" { Assistant.shared.tellDiary(); return }
             if words == "lose" { Assistant.shared.losesNextAnswer = true; return }
             // try:<provider>:<model>, use:<provider>:<model>, key:<provider>:<an invented key>
             let parts = words.split(separator: ":", maxSplits: 2).map(String.init)

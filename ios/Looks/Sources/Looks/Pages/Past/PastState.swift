@@ -1,0 +1,105 @@
+import Foundation
+
+/// Something that was asked, and what came of it.
+public struct PastRequest: Identifiable, Equatable, Sendable {
+    public let id: UUID
+    public let request: String
+    public let result: String
+    public let hasWorked: Bool
+    public let date: Date
+
+    public init(id: UUID, request: String, result: String, hasWorked: Bool, date: Date) {
+        self.id = id
+        self.request = request
+        self.result = result
+        self.hasWorked = hasWorked
+        self.date = date
+    }
+}
+
+/// All that the page "Geçmiş" shows, as a plain value.
+public struct PastState: Equatable, Sendable {
+    /// So many requests are kept.
+    public static let most = 50
+
+    /// The latest first.
+    public var entries: [PastRequest]
+    /// What the owner looks for. Empty shows everything.
+    public var search: String
+    /// The one that is unfolded.
+    public var opened: PastRequest.ID?
+    public var now: Date
+    /// Whether something is being done right now, and nothing else can be asked for.
+    public var isBusy: Bool
+
+    public init(entries: [PastRequest], search: String, opened: PastRequest.ID?, now: Date, isBusy: Bool) {
+        self.entries = entries
+        self.search = search
+        self.opened = opened
+        self.now = now
+        self.isBusy = isBusy
+    }
+
+    struct Day: Equatable, Identifiable {
+        let start: Date
+        let name: String
+        let entries: [PastRequest]
+
+        var id: Date { start }
+    }
+
+    /// What is found, by the day it was asked on, the latest day first.
+    func days(in calendar: Calendar) -> [Day] {
+        let days = Dictionary(grouping: found) { calendar.startOfDay(for: $0.date) }
+        return days.keys.sorted(by: >).map { Day(start: $0, name: Self.name(of: $0, now: now, in: calendar), entries: days[$0] ?? []) }
+    }
+
+    private var found: [PastRequest] {
+        let words = Finding.words(of: search)
+        guard !words.isEmpty else { return entries }
+        return entries.filter { entry in
+            let text = Finding.plain("\(entry.request) \(entry.result)")
+            return words.allSatisfy(text.contains)
+        }
+    }
+
+    /// "Bugün", "Dün", "24 Aralık Perşembe", and in another year "24 Aralık 2025".
+    static func name(of day: Date, now: Date, in calendar: Calendar) -> String {
+        let distance = calendar.dateComponents([.day], from: calendar.startOfDay(for: day), to: calendar.startOfDay(for: now)).day
+        if distance == 0 { return "Bugün" }
+        if distance == 1 { return "Dün" }
+        return written(day, as: calendar.isDate(day, equalTo: now, toGranularity: .year) ? "d MMMM EEEE" : "d MMMM yyyy", in: calendar)
+    }
+
+    /// "09.38"
+    static func time(of date: Date, in calendar: Calendar) -> String { written(date, as: "HH.mm", in: calendar) }
+
+    private static func written(_ date: Date, as pattern: String, in calendar: Calendar) -> String {
+        let formatter = DateFormatter()
+        formatter.calendar = calendar
+        formatter.timeZone = calendar.timeZone
+        formatter.locale = Locale(identifier: "tr_TR")
+        formatter.dateFormat = pattern
+        return formatter.string(from: date)
+    }
+}
+
+/// What the owner can do on the page.
+@MainActor
+public struct PastActions {
+    /// Unfolds one, or folds it again.
+    let toggle: (PastRequest) -> Void
+    let again: (PastRequest) -> Void
+    let copy: (PastRequest) -> Void
+    let remove: (PastRequest) -> Void
+
+    public init(toggle: @escaping (PastRequest) -> Void, again: @escaping (PastRequest) -> Void, copy: @escaping (PastRequest) -> Void, remove: @escaping (PastRequest) -> Void) {
+        self.toggle = toggle
+        self.again = again
+        self.copy = copy
+        self.remove = remove
+    }
+
+    /// For a picture, which nobody can press.
+    public static let none = PastActions(toggle: { _ in }, again: { _ in }, copy: { _ in }, remove: { _ in })
+}

@@ -1,13 +1,15 @@
 //! The app on the phone: finding it, and telling it what the owner is to see.
 
+use tokio::net::TcpStream;
 use tracing::{info, warn};
 
 use super::{APP, BROKE_OFF, ServeError, Service};
 use crate::agent::{AgentError, Outcome, Report};
-use crate::bell;
+use crate::bell::Place;
 use crate::companion::{self, Companion, Missing, PlanLine, ToApp};
 use crate::core::schedule::{self, Plan};
 use crate::phone::{Phone, PhoneError};
+use crate::store;
 
 impl Service {
     /// The app on the phone, if it is running and is what it says it is.
@@ -15,16 +17,7 @@ impl Service {
         match Companion::connect(phone, &self.key).await {
             Ok(app) => {
                 info!("app connected");
-                self.rang = None;
-                self.is_paired = true;
-                // first what he may be waiting for: what is remembered is long, and the way may be slow
-                self.tell_last(Some(&app));
-                self.show_job(Some(&app));
-                self.show_plans(Some(&app));
-                self.show_notices(Some(&app));
-                self.show_brains(Some(&app));
-                self.show_memory(Some(&app));
-                self.show_bell(Some(&app)).await;
+                self.welcome(&app).await;
                 self.runner.wake();
                 return Ok(Some(app));
             }
@@ -41,12 +34,38 @@ impl Service {
         Ok(None)
     }
 
+    /// The app that has called, if it is what it says it is.
+    pub(super) async fn answer(&mut self, line: TcpStream) -> Option<Companion> {
+        info!("the app calls, and nobody finds it on the phone");
+        let app = Companion::answer(line, &self.key).await.inspect_err(|missing| info!(?missing, "whoever called has nothing to say")).ok()?;
+        self.welcome(&app).await;
+        Some(app)
+    }
+
+    /// Tells an app that has just proved itself everything it shows.
+    pub(super) async fn welcome(&mut self, app: &Companion) {
+        self.rang = None;
+        self.called = None;
+        self.is_paired = true;
+        // first what he may be waiting for: what is remembered is long, and the way may be slow
+        self.tell_last(Some(app));
+        self.show_job(Some(app));
+        self.show_plans(Some(app));
+        self.show_notices(Some(app));
+        self.show_brains(Some(app));
+        self.show_memory(Some(app));
+        self.show_bell(Some(app)).await;
+        if let Some(record) = store::introduction(&self.udid) {
+            app.introduce(&record);
+        }
+    }
+
     /// Tells the app where to ring.
     pub(super) async fn show_bell(&self, app: Option<&Companion>) {
         if let (Some(app), Some(phone)) = (app, self.way.address())
-            && let Some(address) = bell::own_address(phone).await
+            && let Some(Place { own, .. }) = Place::towards(phone).await
         {
-            app.send(ToApp::Bell { address });
+            app.send(companion::bell(&self.key, own));
         }
     }
 

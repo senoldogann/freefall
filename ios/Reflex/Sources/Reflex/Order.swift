@@ -20,13 +20,18 @@ public enum Order: Equatable, Sendable {
     case alarms
     /// They are not to ring any more.
     case silence(Silenced)
+    /// Another app, or a page in it, by the first of these links that opens anything. A name in braces stands for the number that the phone
+    /// has for this person.
+    case visit(links: [String], app: String)
+    /// Puts a text on the clipboard.
+    case copy(String)
     case undo
 
     /// Whether it may be done for whoever holds a locked phone: it shows nothing of the owner and takes nothing away.
     public var isHarmless: Bool {
         switch self {
         case .alarm, .timer, .reminder, .event, .weather, .fact, .answer, .exchange, .chance, .loudness: true
-        case .agenda, .alarms, .silence, .undo: false
+        case .agenda, .alarms, .silence, .visit, .copy, .undo: false
         }
     }
 }

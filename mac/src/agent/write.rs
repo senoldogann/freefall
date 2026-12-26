@@ -6,6 +6,7 @@ use tokio::time::Instant;
 
 use super::{Agent, QUIET, Stop, doubt, now, refuse};
 use crate::ax::{Act, ObjectRef};
+use crate::core::atlas::Step;
 use crate::core::guard;
 use crate::core::screen::{self, Item, Role};
 use crate::core::words::fold;
@@ -27,8 +28,12 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         if item.role != Role::Search {
             self.task.book.wrote(&self.now, text, now())?;
         }
+        self.survey();
+        let on_map = self.on_map(item);
+        self.said = std::mem::take(&mut self.said).and(text);
         self.ask_early(text, coming).await;
         self.put(item, text).await?;
+        self.steps.push(Step::Wrote(on_map));
         if item.role != Role::Search {
             // what Return does here has to be read off iOS's own keyboard
             self.phone.let_go();
@@ -88,7 +93,7 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         self.act(item.object, Act::Press).await?;
         let start = Instant::now();
         loop {
-            self.now = self.glance().await?;
+            self.now = self.glance_on(QUIET.saturating_sub(start.elapsed())).await?;
             if let Some(focused) = self.now.items.iter().find(|item| item.is_focused && item.role.takes_text()) {
                 return Ok(focused.object);
             }

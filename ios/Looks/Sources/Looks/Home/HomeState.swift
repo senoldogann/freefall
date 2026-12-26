@@ -6,32 +6,19 @@ public struct HomeState: Equatable, Sendable {
     public var notices: [Notice]
     /// Whether iOS can still ask for something Freefall would like to do by itself.
     public var needsPermission: Bool
-    /// The latest first.
-    public var past: [PastRequest]
+    /// Whether anything was asked before. As long as nothing was, the page says what one could ask.
+    public var hasPast: Bool
+    /// Whether the answer is being said right now.
+    public var isReading: Bool
     /// Of a request that takes several.
     public var steps: [JobStep]
 
-    public init(flight: Flight, notices: [Notice], needsPermission: Bool, past: [PastRequest]) {
-        steps = []
+    public init(flight: Flight, notices: [Notice], needsPermission: Bool, hasPast: Bool) {
+        (steps, isReading) = ([], false)
         self.flight = flight
         self.notices = notices
         self.needsPermission = needsPermission
-        self.past = past
-    }
-}
-
-/// Something that was asked, and what came of it.
-public struct PastRequest: Identifiable, Equatable, Sendable {
-    public let id: UUID
-    public let request: String
-    public let result: String
-    public let hasWorked: Bool
-
-    public init(id: UUID, request: String, result: String, hasWorked: Bool) {
-        self.id = id
-        self.request = request
-        self.result = result
-        self.hasWorked = hasWorked
+        self.hasPast = hasPast
     }
 }
 
@@ -45,11 +32,20 @@ public struct HomeActions {
     let ask: (String) -> Void
     let allow: () -> Void
     let endFullTrust: () -> Void
+    /// Something he has read and does not want to see any more.
+    let putAway: (Notice) -> Void
     let openSettings: () -> Void
+    /// Everything that was asked before.
+    let openHistory: () -> Void
+    let copy: (String) -> Void
+    /// Says the answer again, and stops saying it.
+    let readAloud: () -> Void
+    let hush: () -> Void
 
     public init(
         talk: @escaping () -> Void, stop: @escaping () -> Void, answer: @escaping (Bool) -> Void, ask: @escaping (String) -> Void,
-        allow: @escaping () -> Void, endFullTrust: @escaping () -> Void, openSettings: @escaping () -> Void
+        allow: @escaping () -> Void, endFullTrust: @escaping () -> Void, putAway: @escaping (Notice) -> Void, openSettings: @escaping () -> Void,
+        openHistory: @escaping () -> Void, copy: @escaping (String) -> Void, readAloud: @escaping () -> Void, hush: @escaping () -> Void
     ) {
         self.talk = talk
         self.stop = stop
@@ -57,9 +53,16 @@ public struct HomeActions {
         self.ask = ask
         self.allow = allow
         self.endFullTrust = endFullTrust
+        self.putAway = putAway
         self.openSettings = openSettings
+        self.openHistory = openHistory
+        self.copy = copy
+        self.readAloud = readAloud
+        self.hush = hush
     }
 
     /// For a picture, which nobody can press.
-    public static let none = HomeActions(talk: {}, stop: {}, answer: { _ in }, ask: { _ in }, allow: {}, endFullTrust: {}, openSettings: {})
+    public static let none = HomeActions(
+        talk: {}, stop: {}, answer: { _ in }, ask: { _ in }, allow: {}, endFullTrust: {}, putAway: { _ in }, openSettings: {}, openHistory: {}, copy: { _ in }, readAloud: {}, hush: {}
+    )
 }

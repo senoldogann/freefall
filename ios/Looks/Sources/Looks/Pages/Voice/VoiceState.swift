@@ -1,0 +1,66 @@
+/// All that the page "Ses" shows, as a plain value.
+public struct VoiceState: Equatable, Sendable {
+    /// Whether anything is said aloud.
+    public var isLoud: Bool
+    /// Those that are on this phone.
+    public var voices: [VoiceEntry]
+    /// The chosen one, which may have gone from the phone.
+    public var chosen: VoiceEntry
+    /// The one that is just saying who it is.
+    public var speaking: VoiceEntry.ID?
+    /// While Freefall works or listens, no voice can introduce itself.
+    public var isBusy: Bool
+
+    public init(isLoud: Bool, voices: [VoiceEntry], chosen: VoiceEntry, speaking: VoiceEntry.ID?, isBusy: Bool) {
+        self.isLoud = isLoud
+        self.voices = voices
+        self.chosen = chosen
+        self.speaking = speaking
+        self.isBusy = isBusy
+    }
+
+    /// What the owner has to know, or else there would be silence without a reason.
+    var problem: String? {
+        guard !voices.contains(where: { $0.id == chosen.id }) else { return nil }
+        return "Seçtiğin ses bu telefonda yok: \(chosen.name). Başka birini seç."
+    }
+
+    var note: String {
+        if isBusy { return "Şu an iş sürüyor, bitince dinleyebilirsin." }
+        return "Sesler telefonun içinde üretilir, söylediklerim hiçbir yere gönderilmez."
+    }
+}
+
+/// A voice that can be chosen.
+public struct VoiceEntry: Identifiable, Hashable, Sendable {
+    public let id: String
+    let name: String
+    /// How it sounds, in two or three words.
+    let character: String
+
+    public init(id: String, name: String, character: String) {
+        self.id = id
+        self.name = name
+        self.character = character
+    }
+}
+
+/// What the owner can do on the page "Ses".
+@MainActor
+public struct VoiceActions {
+    let setLoud: (Bool) -> Void
+    let choose: (VoiceEntry) -> Void
+    /// Lets a voice say who it is, without choosing it.
+    let listen: (VoiceEntry) -> Void
+    let hush: () -> Void
+
+    public init(setLoud: @escaping (Bool) -> Void, choose: @escaping (VoiceEntry) -> Void, listen: @escaping (VoiceEntry) -> Void, hush: @escaping () -> Void) {
+        self.setLoud = setLoud
+        self.choose = choose
+        self.listen = listen
+        self.hush = hush
+    }
+
+    /// For a picture, which nobody can press.
+    public static let none = VoiceActions(setLoud: { _ in }, choose: { _ in }, listen: { _ in }, hush: {})
+}

@@ -2,6 +2,13 @@
 
 Researched 2026-12-25. Every claim names its source; `unclear` means the sources did not settle it.
 
+**2026-12-26, the owner's wish: a vault inside Freefall** for logins, cards and his own data, next to what iOS fills in. Not built: he sees the
+pages first. An app with a credential provider extension and the AutoFill entitlement can be chosen when another password app exports
+(`ASCredentialImportManager`, `SupportsCredentialExchange`, version 1.0:
+https://developer.apple.com/documentation/authenticationservices/ascredentialimportmanager). So the owner can hand over once what is in
+Passwords; no app can read it there by itself. Not tried: whether Passwords on this phone offers it. Claude and the Mac would hear only the name
+of an entry, and the engine on the phone writes it into the field.
+
 Yes. Freefall can log in with iOS's own AutoFill, without an entitlement, and no password has to reach Claude, a log or the Mac. Claude only says "signin". Fixed Rust code finds the site and presses what iOS suggests; iOS checks site and face.
 
 Three things decide whether that is safe:

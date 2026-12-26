@@ -154,11 +154,19 @@ fn read(told: &plist::Value) -> Result<Layout, Trouble> {
 /// has changed it did not take it.
 async fn wait_for<D: Device>(wanted: &Layout, before: &Layout, phone: &mut D) -> Result<(), Trouble> {
     let start = Instant::now();
+    let mut last: Option<Layout> = None;
     loop {
         let now = read(&phone.home_screen().await?.0)?;
+        // iOS puts some things where it likes: it is done when it has changed and holds still
+        let is_still = last.as_ref().is_some_and(|last| last.holds_the_same(&now));
         if now.holds_the_same(wanted) {
             return Ok(());
         }
+        if is_still && !now.holds_the_same(before) {
+            tracing::info!(as_it_is = now.differs(wanted), "iOS laid the home screen a little differently");
+            return Ok(());
+        }
+        last = Some(now.clone());
         if start.elapsed() > PATIENCE {
             let is_changed = !now.holds_the_same(before);
             tracing::warn!(is_changed, "the home screen is not as it was wanted");

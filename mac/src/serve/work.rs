@@ -5,24 +5,30 @@ use std::time::{Duration, Instant};
 use tokio::sync::{mpsc, oneshot, watch};
 use tracing::{info, warn};
 
-use super::known::Known;
+use super::known::{From, Known};
 use super::talk::{Guess, judge};
 use super::{BROKE_OFF, ServeError, Service, now, remember, shift};
 use crate::abilities;
+use crate::afar::{Afar, Reach};
 use crate::agent::{Agent, AgentError, Errand, Event, Outcome, Proof, Report, Start, Task};
 use crate::brain::{self, BrainError};
+use crate::bridge::{BridgeOp, Pump};
 use crate::companion::{Companion, FromApp, ToApp};
 use crate::consent::Consent;
 use crate::core::action;
 use crate::core::catalog::Catalog;
 use crate::core::guard::Limits;
 use crate::core::habit;
+use crate::core::job::Alone;
+use crate::core::order::Order;
 use crate::core::provider::Provider;
 use crate::core::screen::Screen;
 use crate::core::words::fold;
 use crate::jobs::Book;
 use crate::phone::{Phone, PhoneError, Unlocking};
+use crate::ports::Device;
 use crate::store;
+use crate::web::Question;
 
 /// "Hayır, o değil" is about something that happened no longer ago than this.
 const REGRET: Duration = Duration::from_secs(90);
@@ -53,21 +59,43 @@ pub(super) struct Share<'a> {
     pub(super) part: usize,
     /// If it is only to be looked whether it is done.
     pub(super) proof: Option<&'a Proof>,
+    /// If it stands on its own, so that a habit may do it and another one may come of it.
+    pub(super) alone: Option<&'a Alone>,
 }
 
-/// The same while a task runs; an app that has gone says nothing more.
-pub(super) async fn heard(app: &mut Option<&mut Companion>) -> Option<FromApp> {
+/// The same while a task runs; returns `None` if the app hung up so pending bridge calls do not wait forever.
+pub(super) async fn heard(app: &mut Option<&mut Companion>, has_bridge: bool) -> Option<FromApp> {
     match app {
         Some(app) => match app.incoming.recv().await {
             Some(message) => Some(message),
+            None if has_bridge => None,
             None => std::future::pending().await,
         },
         None => std::future::pending().await,
     }
 }
 
+/// What the phone is asked next, where it does everything by itself.
+async fn asked(pump: &mut Option<&mut Pump>) -> (u64, BridgeOp) {
+    match pump {
+        Some(pump) => pump.next().await,
+        None => std::future::pending().await,
+    }
+}
+
+/// What a part of a job did, until its proof was read.
+pub(super) struct Unproven {
+    pub(super) job: String,
+    pub(super) part: usize,
+    pub(super) said: String,
+    /// Of the habit that did it.
+    pub(super) pattern: Option<String>,
+    pub(super) report: Report,
+}
+
 impl Service {
-    pub(super) async fn open_up(&mut self, phone: &mut Phone) -> Result<Result<(), &'static str>, PhoneError> {
+    pub(super) async fn open_up(&mut self, reach: &mut Reach<'_>) -> Result<Result<(), &'static str>, PhoneError> {
+        let Reach::Here(phone) = reach else { return Ok(Ok(())) };
         if !phone.is_locked().await? {
             return Ok(Ok(()));
         }
@@ -89,10 +117,10 @@ impl Service {
 
     /// If whoever thinks does not answer, somebody else is asked once: a program may have ended, and the Mac may be signed in with
     /// another account by now. What was done until then is in the book, so nothing of it is done twice.
-    pub(super) async fn work(&mut self, wish: &Wish<'_>, guess: Option<Guess>, phone: &mut Phone, catalog: &Catalog, mut app: Option<&mut Companion>) -> Result<Result<Report, AgentError>, ServeError> {
+    pub(super) async fn work(&mut self, wish: &Wish<'_>, guess: Option<Guess>, reach: &mut Reach<'_>, catalog: &Catalog, mut app: Option<&mut Companion>) -> Result<Result<Report, AgentError>, ServeError> {
         // somebody other than Claude may have been out of reach only while the owner was still speaking
         let was_guess = guess.is_some() && !self.talk.thinker.is_claude();
-        let first = self.try_to_work(wish, guess, wish.page, phone, catalog, app.as_deref_mut()).await?;
+        let first = self.try_to_work(wish, guess, wish.page, reach, catalog, app.as_deref_mut()).await?;
         let Err(AgentError::Brain(error)) = &first else { return Ok(first) };
         let is_plan = self.brains.provider() == Provider::ClaudePlan;
         let is_another = is_plan && brain::sign_in().await.is_ok_and(|sign_in| self.meet(sign_in));
@@ -103,19 +131,30 @@ impl Service {
         if !is_another {
             self.ask_anew();
         }
-        self.try_to_work(wish, None, None, phone, catalog, app).await
+        self.try_to_work(wish, None, None, reach, catalog, app).await
     }
 
-    async fn try_to_work(&mut self, wish: &Wish<'_>, guess: Option<Guess>, page: Option<&Screen>, phone: &mut Phone, catalog: &Catalog, mut app: Option<&mut Companion>) -> Result<Result<Report, AgentError>, ServeError> {
+    async fn try_to_work(&mut self, wish: &Wish<'_>, guess: Option<Guess>, page: Option<&Screen>, reach: &mut Reach<'_>, catalog: &Catalog, app: Option<&mut Companion>) -> Result<Result<Report, AgentError>, ServeError> {
         // another program that reads the screen ends our reading of it
-        if !phone.eyes().is_open() {
-            *phone = Phone::connect(&mut self.way).await?;
+        if let Reach::Here(phone) = reach
+            && !phone.eyes().is_open()
+        {
+            **phone = Phone::connect(&mut self.way).await?;
         }
         // what was read before that is the lock screen
-        let page = if phone.is_locked().await? { None } else { page };
-        if let Err(why) = self.open_up(phone).await? {
-            return Ok(Ok(Report { outcome: Outcome::Failed(why.to_owned()), way: Vec::new(), page: String::new(), thoughts: 0, is_out_of_date: false, has_gap: false }));
+        let page = if reach.is_locked().await? { None } else { page };
+        if let Err(why) = self.open_up(reach).await? {
+            return Ok(Ok(Report { outcome: Outcome::Failed(why.to_owned()), way: Vec::new(), page: String::new(), thoughts: 0, is_out_of_date: false, gap: None, steps: Vec::new() }));
         }
+        match reach {
+            Reach::Here(phone) => self.have_it_done(wish, guess, page, *phone, None, catalog, app).await,
+            Reach::Bridge(device, pump) => self.have_it_done(wish, guess, page, *device, Some(pump), catalog, app).await,
+            Reach::Afar => self.have_it_done(wish, guess, page, &mut Afar, None, catalog, app).await,
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    async fn have_it_done<D: Device>(&mut self, wish: &Wish<'_>, guess: Option<Guess>, page: Option<&Screen>, phone: &mut D, mut pump: Option<&mut Pump>, catalog: &Catalog, mut app: Option<&mut Companion>) -> Result<Result<Report, AgentError>, ServeError> {
         if wish.is_new_talk && self.talk.last_used.is_some() {
             self.talk.start_over();
         }
@@ -130,14 +169,19 @@ impl Service {
             }
             None => None,
         };
-        // whoever says "hayır, o değil" does not want the same again
-        if let Some((pattern, _)) = self.last_habit.take_if(|(_, since)| habit::is_correction(wish.words) || since.elapsed() > REGRET)
+        // whoever says "hayır, o değil" does not want the same again, but he says it once and not for every part of the job that it becomes
+        if wish.share.is_none()
+            && let Some((pattern, _)) = self.last_habit.take_if(|(_, since)| habit::is_correction(wish.words) || since.elapsed() > REGRET)
             && habit::is_correction(wish.words)
         {
             info!("habit forgotten");
             self.habits.forget(&pattern)?;
         }
-        let known = if guess.is_none() { self.known(wish.request, catalog) } else { None };
+        let known = match &wish.share {
+            None if guess.is_none() => self.known(wish.request, catalog),
+            Some(Share { alone: Some(alone), .. }) => self.known_part(alone, catalog),
+            _ => None,
+        };
         // what he names stands on the page he looks at: then nothing else of that name is meant, and nobody has to say where it is
         let at_hand = page.or(guess.as_ref().map(|guess| &guess.screen)).filter(|_| known.as_ref().is_none_or(Known::is_page)).and_then(|page| abilities::at_hand(wish.request, page));
         let (known, guess) = match at_hand {
@@ -145,10 +189,11 @@ impl Service {
                 if let Some(guess) = guess {
                     self.forget(&guess);
                 }
-                (Some(Known { pattern: None, lines }), None)
+                (Some(Known { from: From::Page, pattern: None, lines }), None)
             }
             None => (known, guess),
         };
+        let from = known.as_ref().map(|known| known.from);
         let (pattern, lines) = known.map_or((None, Vec::new()), |known| (known.pattern, known.lines));
         let is_ahead = guess.is_some();
         let is_following = match &guess {
@@ -158,10 +203,10 @@ impl Service {
         let (stop, stopped) = watch::channel(false);
         let (steps, mut news) = mpsc::unbounded_channel();
         // what the owner wrote or read stays out of the log unless it is asked for
-        let is_traced = std::env::var_os("FREEFALL_TRACE").is_some();
+        let is_traced = std::env::var_os("FREEFALL_TRACE").is_some() && fold(wish.words) == fold(&self.last_rehearsed);
         let notify = move |event: Event| match event {
-            Event::Starting { what } => {
-                let _ = steps.send(ToApp::Working { text: what });
+            Event::Starting { what, doing } => {
+                let _ = steps.send(ToApp::Working { text: what, doing });
             }
             Event::Look { place } => {
                 info!("iOS waits for the owner's face");
@@ -187,19 +232,22 @@ impl Service {
         let mode = if wish.is_watched { self.choices.now().mode(now()) } else { self.choices.now().mode_for_plans(now()) };
         let consent = Consent { mode, judge: self.judge.as_mut(), owner: (app.is_some() && wish.is_watched).then_some(ask) };
         let (hands, mut orders) = mpsc::unbounded_channel();
+        let (web, mut lookups) = mpsc::unbounded_channel();
+        let web = self.talk.searcher.is_some().then_some(web);
         let hands = app.is_some().then_some(hands);
         let proof = wish.share.as_ref().and_then(|share| share.proof);
         let limits = Limits { may_change: proof.is_none(), apps: None };
         let book = match &wish.share {
             None => Book::new(&mut self.jobs, wish.id, wish.words, None),
-            Some(Share { part, proof: None }) => Book::new(&mut self.jobs, wish.id, wish.words, Some(*part)),
-            Some(Share { part, proof: Some(_) }) => Book::shut(&mut self.jobs, wish.id, wish.words, *part),
+            Some(Share { part, proof: None, .. }) => Book::new(&mut self.jobs, wish.id, wish.words, Some(*part)),
+            Some(Share { part, proof: Some(_), .. }) => Book::shut(&mut self.jobs, wish.id, wish.words, *part),
         };
         // with a guess they were told already
         let facts = if is_ahead { Vec::new() } else { self.keeper.tell(wish.request, is_following, now().date()) };
-        let task = Task { request: wish.request, words: wish.words, plans: &mut self.plans, layouts: &mut self.layouts, facts, is_following, known: lines, limits, consent, book, hands, stopped };
+        let task = Task { request: wish.request, words: wish.words, plans: &mut self.plans, layouts: &mut self.layouts, facts, atlas: self.keeper.maps.now(), told: &mut self.talk.told, his: self.keeper.his(), is_following, known: lines, limits, consent, book, hands, web, stopped };
         let mut open_question: Option<(Option<String>, oneshot::Sender<bool>)> = None;
         let mut open_order: Option<(String, oneshot::Sender<Result<String, String>>)> = None;
+        let is_bridged = pump.is_some();
         let outcome = {
             let work = async {
                 match proof {
@@ -211,6 +259,10 @@ impl Service {
             loop {
                 tokio::select! {
                     outcome = &mut work => break outcome,
+                    (id, op) = asked(&mut pump) => match &app {
+                        Some(app) => app.send(ToApp::Bridge { id, op }),
+                        None => if let Some(pump) = &mut pump { pump.hang_up() },
+                    },
                     // of a job only the parts are shown
                     Some(message) = news.recv() => if let Some(app) = &app && (wish.share.is_none() || matches!(message, ToApp::Look { .. })) { tell(app, message) },
                     Some((inquiry, reply)) = questions.recv() => {
@@ -218,12 +270,43 @@ impl Service {
                         open_question = Some((remember::person(&inquiry), reply));
                         if let Some(app) = &app { tell(app, ToApp::Ask { inquiry }) }
                     }
-                    Some(Errand { id, order, reply }) = orders.recv() => {
-                        open_order = Some((id.clone(), reply));
-                        if let Some(app) = &app { tell(app, ToApp::Order { id, order }) }
-                    }
-                    message = heard(&mut app) => match message {
-                        Some(FromApp::Did { id, is_done, text }) => if let Some((_, reply)) = open_order.take_if(|(open, _)| *open == id) { let _ = reply.send(if is_done { Ok(text) } else { Err(text) }); },
+                    Some(Errand { id, order, reply }) = orders.recv() => match &app {
+                        Some(app) if !app.knows(&order) => drop(reply.send(Err("the app on the phone is too old for that; its owner can update it".into()))),
+                        app => {
+                            let is_weather = matches!(order, Order::Weather { .. });
+                            if is_weather {
+                                self.weather_order = Some(id.clone());
+                            }
+                            // Apple takes a second and more for its no, so after one nobody waits for the next
+                            if is_weather && self.is_weather_refused {
+                                drop(reply.send(Err("Apple does not tell this app the weather".into())));
+                            } else {
+                                open_order = Some((id.clone(), reply));
+                            }
+                            if let Some(app) = app { tell(app, ToApp::Order { id, order }) }
+                        }
+                    },
+                    Some(Question { text, reply }) = lookups.recv() => if let Some(searcher) = &mut self.talk.searcher {
+                        let answer = searcher.look_up(text);
+                        tokio::spawn(async move { reply.send(answer.await.map_err(|error| error.to_string())) });
+                    },
+                    message = heard(&mut app, is_bridged) => match message {
+                        // without the app nobody reaches the phone
+                        None => {
+                            if let Some(pump) = &mut pump {
+                                pump.hang_up();
+                            }
+                            app = None;
+                        }
+                        Some(FromApp::BridgeResult { id, reply }) => if let Some(pump) = &mut pump { pump.answer(id, *reply) },
+                        // it asks once more after its line broke, and this is being done
+                        Some(FromApp::Task { id, .. }) if wish.is_watched && id == wish.id => {}
+                        Some(FromApp::Did { id, is_done, text }) => {
+                            if self.weather_order.take_if(|order| *order == id).is_some() {
+                                self.is_weather_refused = !is_done;
+                            }
+                            if let Some((_, reply)) = open_order.take_if(|(open, _)| *open == id) { let _ = reply.send(if is_done { Ok(text) } else { Err(text) }); }
+                        }
                         Some(FromApp::Settings { settings }) => self.choices.change(settings)?,
                         Some(FromApp::Consent { is_given }) => if let Some((person, reply)) = open_question.take() {
                             self.approved.extend(person.filter(|_| is_given));
@@ -231,6 +314,8 @@ impl Service {
                         },
                         Some(FromApp::Memory { correction }) => self.keeper.postponed.push(correction),
                         Some(FromApp::Brain { wish }) => self.brains.postponed.push(wish),
+                        // how the phone is reached from now on is heeded after this
+                        Some(message @ (FromApp::Local { .. } | FromApp::Place { .. })) => self.put_off.push_back(message),
                         Some(message) if shift::comes_next(&message) => {
                             // makes way as soon as the step at hand is over; a job goes on later, and planned work is finished first
                             if !matches!(message, FromApp::Unplan { .. }) && (wish.is_watched || wish.share.is_some()) {
@@ -251,13 +336,18 @@ impl Service {
                 let page: String = report.page.lines().take(6).collect::<Vec<_>>().join(" / ").chars().take(260).collect();
                 info!(outcome = ?report.outcome, page, "result");
             }
-            info!(thoughts = report.thoughts, habit = pattern.is_some(), is_out_of_date = report.is_out_of_date, "way");
-            if let Some(pattern) = pattern {
-                self.habits.use_one(&pattern, !report.is_out_of_date, now())?;
-                self.last_habit = Some((pattern, Instant::now()));
+            info!(end = report.outcome.kind(), thoughts = report.thoughts, habit = pattern.is_some(), from = ?from, is_out_of_date = report.is_out_of_date, "way");
+            if proof.is_none() {
+                self.keeper.walked(report, now().date());
             }
-            if wish.share.is_none() {
-                self.teach(wish.request, report);
+            if let Some(pattern) = &pattern {
+                self.last_habit = Some((pattern.clone(), Instant::now()));
+            }
+            match &wish.share {
+                None => self.draw_lesson(wish.request, pattern.as_deref(), report, phone.is_in_reach())?,
+                // whether that was right nobody knows before its proof was read
+                Some(Share { part, alone: Some(alone), .. }) => self.unproven = Some(Unproven { job: wish.id.to_owned(), part: *part, said: alone.said.clone(), pattern, report: report.clone() }),
+                Some(_) => {}
             }
             if report.thoughts == 0 && !is_ahead {
                 self.keeper.untell();

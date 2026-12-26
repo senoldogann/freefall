@@ -29,6 +29,7 @@
 //! The task exits when the last [`AdapterHandle`] is dropped or when
 //! [`AdapterHandle::close`] is called.
 
+use std::sync::{Arc, OnceLock};
 use std::{collections::HashMap, net::IpAddr, sync::Mutex, task::Poll};
 
 #[cfg(feature = "pcap")]
@@ -183,6 +184,8 @@ pub struct AdapterHandle {
     sender: mpsc::UnboundedSender<HandleMessage>,
     host_ip: IpAddr,
     peer_ip: IpAddr,
+    /// Why the tunnel ended.
+    end: Arc<OnceLock<String>>,
 }
 
 impl AdapterHandle {
@@ -190,6 +193,8 @@ impl AdapterHandle {
         let host_ip = adapter.host_ip();
         let peer_ip = adapter.peer_ip();
         let (tx, mut rx) = mpsc::unbounded_channel::<HandleMessage>();
+        let end = Arc::new(OnceLock::new());
+        let why = Arc::clone(&end);
         crate::spawn(async move {
             let mut handles: HashMap<u16, mpsc::UnboundedSender<Result<Vec<u8>, std::io::Error>>> =
                 HashMap::new();
@@ -259,10 +264,12 @@ impl AdapterHandle {
                                     res.send(adapter.pcap(path).await).ok();
                                 },
                                 HandleMessage::Die => {
+                                    let _ = why.set("closed by us".to_owned());
                                     break;
                                 }
                             },
                             None => {
+                                let _ = why.set("nobody holds it".to_owned());
                                 break;
                             },
                         }
@@ -270,6 +277,7 @@ impl AdapterHandle {
 
                     r = adapter.process_tcp_packet() => {
                         if let Err(e) = r {
+                            let _ = why.set(format!("{:?}, code {:?}: {e}", e.kind(), e.raw_os_error()));
                             // propagate error to all streams; close them
                             for (hp, tx) in handles.drain() {
                                 let _ = tx.send(Err(e.kind().into())); // or clone/convert
@@ -306,12 +314,19 @@ impl AdapterHandle {
             sender: tx,
             host_ip,
             peer_ip,
+            end,
         }
     }
 
     /// Whether the tunnel has ended, so that nothing can be reached through it any more.
     pub fn is_closed(&self) -> bool {
         self.sender.is_closed()
+    }
+
+    /// Returns when the tunnel has ended, and why.
+    pub async fn closed(&self) -> String {
+        self.sender.closed().await;
+        self.end.get().cloned().unwrap_or_else(|| "its task ended".to_owned())
     }
 
     /// The local (host) IP of the tunnel — use this as the RTP `receiverIP`.

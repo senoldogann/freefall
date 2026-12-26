@@ -4,7 +4,7 @@
 //! that shall stay in the App Library, or it would throw all of them onto the pages (github.com/Justin1491/homescreen-mcp,
 //! iOS 27.0.1 and 27.2). Gaps between icons and hidden pages are not told, so nobody can bring them back.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use plist::{Dictionary, Value};
 
@@ -30,7 +30,7 @@ pub struct Layout {
 }
 
 /// An app that is installed.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Installed {
     pub id: String,
     pub name: String,
@@ -256,6 +256,20 @@ impl Layout {
             kept
         };
         kept(&self.dock) == kept(&other.dock) && self.pages.iter().map(kept).eq(other.pages.iter().map(kept))
+    }
+
+    /// How it differs from what was wanted, in numbers and without a name, for the log.
+    pub fn differs(&self, wanted: &Self) -> String {
+        let folders = |layout: &Self| layout.things().filter(|thing| matches!(thing, Thing::Folder { .. })).count();
+        let place = |layout: &Self| -> HashMap<String, String> {
+            let of = |thing: &Thing| if let Thing::Folder { name, .. } = thing { name.clone() } else { String::new() };
+            layout.things().flat_map(|thing| thing.ids().into_iter().map(|id| (id.to_owned(), of(thing))).collect::<Vec<_>>()).collect()
+        };
+        let (here, there) = (place(self), place(wanted));
+        let missing = there.keys().filter(|id| !here.contains_key(*id)).count();
+        let extra = here.keys().filter(|id| !there.contains_key(*id)).count();
+        let elsewhere = there.iter().filter(|(id, folder)| here.get(*id).is_some_and(|other| other != *folder)).count();
+        format!("{} of {} pages, {} of {} folders, {missing} apps missing, {extra} more, {elsewhere} in another folder", self.pages.len(), wanted.pages.len(), folders(self), folders(wanted))
     }
 
     /// For the model: which apps are where, by the names that stand below them.

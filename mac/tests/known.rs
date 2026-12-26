@@ -6,16 +6,18 @@ mod phone;
 
 use std::time::Duration;
 
+use freefall::afar::Afar;
 use freefall::agent::{Agent, AgentError, Outcome, Start, Task};
 use freefall::brain::BrainError;
 use freefall::consent::{Consent, Judge};
+use freefall::core::atlas::{Atlas, Told};
 use freefall::core::guard::{Limits, Mode};
 use freefall::jobs::Book;
-use freefall::ports::Mind;
+use freefall::ports::{Device, Mind};
 use freefall::seal::Seal;
 use freefall::store::{Layouts, Passing, Plans};
 use phone::{Fate, Fault, Moment, World, catalog};
-use tokio::sync::watch;
+use tokio::sync::{mpsc, watch};
 use tokio::time::Instant;
 
 /// To the first line and to a verdict, as measured on 2026-12-25.
@@ -103,8 +105,8 @@ async fn walk(case: &Case, faults: &[Fault], thinker: &'static [&'static str], j
     let (mut plans, mut layouts) = (Plans::load_from(&phone::nowhere(), &seal).expect("no plans"), Layouts::load_from(&phone::nowhere(), &seal).expect("nothing kept"));
     let (stop, stopped) = watch::channel(false);
     let task = Task {
-        request: case.said, words: case.said, plans: &mut plans, layouts: &mut layouts, facts: Vec::new(), is_following: false, known: case.way.iter().map(|line| (*line).to_owned()).collect(), limits: Limits { may_change: true, apps: None },
-        consent: Consent { mode: Mode::Smart, judge: Some(judge), owner: None }, book: Book::new(&mut jobs, "a1", case.said, None), hands: None, stopped,
+        request: case.said, words: case.said, plans: &mut plans, layouts: &mut layouts, facts: Vec::new(), atlas: &Atlas::default(), told: &mut Told::new(), his: Vec::new(), is_following: false, known: case.way.iter().map(|line| (*line).to_owned()).collect(), limits: Limits { may_change: true, apps: None },
+        consent: Consent { mode: Mode::Smart, judge: Some(judge), owner: None }, book: Book::new(&mut jobs, "a1", case.said, None), hands: None, web: None, stopped,
     };
     let start = Instant::now();
     let work = async {
@@ -216,4 +218,33 @@ async fn nothing_is_sent_twice_or_without_a_yes() {
         }
         println!("{}: {} faults", case.way[3], faults.len());
     }
+}
+
+/// Whether the way counts as one that does not fit any more, with an owner who says no to everything.
+async fn is_out_of_date<D: Device>(phone: &mut D, way: &[&str]) -> bool {
+    let seal = Seal::new(&[7; 32]);
+    let (mut jobs, mut plans, mut layouts) = (Passing::default(), Plans::load_from(&phone::nowhere(), &seal).expect("empty"), Layouts::load_from(&phone::nowhere(), &seal).expect("empty"));
+    let (_stop, stopped) = watch::channel(false);
+    let (ask, mut questions) = mpsc::unbounded_channel();
+    let (mut thinks, catalog, atlas, mut told) = (Voice::new(&["fail \"Olmadı.\""], THINKS), catalog(), Atlas::default(), Told::new());
+    let consent = Consent { mode: Mode::Smart, judge: None::<&mut Judge<Voice>>, owner: Some(ask) };
+    let task = Task { request: "Ali'ye geliyorum yaz", words: "Ali'ye geliyorum yaz", plans: &mut plans, layouts: &mut layouts, facts: Vec::new(), atlas: &atlas, told: &mut told, his: Vec::new(), is_following: false, known: way.iter().map(|line| (*line).to_owned()).collect(), limits: Limits { may_change: true, apps: None }, consent, book: Book::new(&mut jobs, "a1", "Ali'ye geliyorum yaz", None), hands: None, web: None, stopped };
+    let work = Agent::run(phone, &mut thinks, &catalog, task, Start::Blank, &|_| ());
+    tokio::pin!(work);
+    loop {
+        tokio::select! {
+            report = &mut work => break report.expect("a report").is_out_of_date,
+            Some((_, reply)) = questions.recv() => drop(reply.send(false)),
+        }
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_no_of_the_owner_costs_no_habit() {
+    let message = ["open \"WhatsApp\"", "tap \"Ali\"", "type \"Mesaj\" \"Geliyorum\"", "tap \"Gönder\"", "done \"Yazdım.\""];
+    let (world, fate) = (World::new(), Fate::new(&[]));
+    assert!(!is_out_of_date(&mut world.phone(&fate), &message).await, "he said no");
+    assert!(!is_out_of_date(&mut Afar, &message).await, "nobody can enter the phone");
+    let (world, fate) = (World::new(), Fate::new(&[]));
+    assert!(is_out_of_date(&mut world.phone(&fate), &["open \"Notlar\"", "tap \"Artık olmayan düğme\""]).await, "a button that is gone");
 }

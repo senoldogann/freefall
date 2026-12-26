@@ -5,7 +5,7 @@ import SwiftUI
 struct HomeView: View {
     /// What lies over the first page. iOS shows only one at a time, and "benim hakkımda ne biliyorsun" may be said anywhere.
     enum Sheet: Identifiable {
-        case settings, memory
+        case settings, memory, history
 
         var id: Self { self }
     }
@@ -15,6 +15,7 @@ struct HomeView: View {
     /// What iOS has not asked for yet.
     @State private var missing: [Permission] = []
     @State private var problem: String?
+    @AppStorage("putAway") private var putAway = PutAway(since: [:])
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
@@ -26,6 +27,7 @@ struct HomeView: View {
             Group {
                 switch sheet {
                 case .settings: SettingsView(assistant: assistant)
+                case .history: PastSheet(assistant: assistant)
                 case .memory: MemorySheet(memory: assistant.memory, isMacThere: assistant.isMacThere)
                 }
             }
@@ -55,18 +57,19 @@ struct HomeView: View {
     private func state(at date: Date) -> HomeState {
         var state = HomeState(
             flight: Flight(phase: assistant.phase, altitude: assistant.altitude, heard: assistant.heard, status: assistant.status, inquiry: assistant.inquiry),
-            notices: notices(at: date),
+            notices: notices(at: date).filter { !putAway.hides($0, at: date) },
             needsPermission: !missing.isEmpty,
-            past: assistant.past.prefix(8).map { PastRequest(id: $0.id, request: $0.request, result: $0.answer ?? $0.result, hasWorked: $0.hasWorked) }
+            hasPast: !assistant.past.isEmpty
         )
         state.steps = assistant.shownJob?.steps ?? []
+        state.isReading = assistant.isReading
         return state
     }
 
     private func notices(at date: Date) -> [Notice] {
         var notices: [Notice] = []
         if !assistant.phase.isBusy {
-            if !assistant.isMacThere { notices.append(.noMac) }
+            if !assistant.isMacThere { notices.append(.noMac) } else if !assistant.isScreenInReach { notices.append(.afar) }
             notices += assistant.notices.map(Notice.warning)
         }
         let trust = assistant.trust.current(at: date)
@@ -82,7 +85,12 @@ struct HomeView: View {
             ask: assistant.ask,
             allow: { Task { await allow() } },
             endFullTrust: { assistant.trust = assistant.trust.with(.smart, until: nil) },
-            openSettings: { sheet = .settings }
+            putAway: { putAway = putAway.with($0, at: .now, shown: notices(at: .now)) },
+            openSettings: { sheet = .settings },
+            openHistory: { sheet = .history },
+            copy: Clipboard.lend,
+            readAloud: assistant.readAloud,
+            hush: assistant.hush
         )
     }
 

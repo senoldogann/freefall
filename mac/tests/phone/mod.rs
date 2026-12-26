@@ -32,10 +32,20 @@ const SAFARI: &str = "com.apple.mobilesafari";
 const STORE: &str = "com.apple.AppStore";
 const SETTINGS: &str = "com.apple.Preferences";
 const CHATS: &str = "net.whatsapp.WhatsApp";
+/// An app nobody knows, with bars of its own above and below.
+pub const BOARD: &str = "fi.pano";
 
 pub fn catalog() -> Catalog {
     let app = |bundle_id: &str| App { bundle_id: bundle_id.into(), name: bundle_id.rsplit('.').next().unwrap_or_default().into(), schemes: Vec::new() };
-    Catalog::new([CLOCK, WEATHER, CALENDAR, REMINDERS, NOTES, MAPS, SAFARI, STORE, SETTINGS, CHATS].map(app).to_vec())
+    Catalog::new([CLOCK, WEATHER, CALENDAR, REMINDERS, NOTES, MAPS, SAFARI, STORE, SETTINGS, CHATS, BOARD].map(app).to_vec())
+}
+
+/// "27 Aralık Pazar", so many days from now. The real Claude knows which day it is.
+fn day(from_now: i64) -> String {
+    const MONTHS: [&str; 12] = ["Ocak", "Şubat", "Mart", "Nisan", "Mayıs", "Haziran", "Temmuz", "Ağustos", "Eylül", "Ekim", "Kasım", "Aralık"];
+    const DAYS: [&str; 7] = ["Pazartesi", "Salı", "Çarşamba", "Perşembe", "Cuma", "Cumartesi", "Pazar"];
+    let day = jiff::Zoned::now().date().saturating_add(jiff::Span::new().days(from_now));
+    format!("{} {} {}", day.day(), MONTHS[usize::from(day.month().unsigned_abs()) - 1], DAYS[usize::from(day.weekday().to_monday_zero_offset().unsigned_abs())])
 }
 
 /// A folder that is not there, and that nobody else uses.
@@ -232,6 +242,8 @@ enum Does {
     Orders,
     /// Nothing in its name says that it cannot be undone.
     Books,
+    /// Shows it to everybody.
+    Posts,
     /// iOS waits for a face now.
     WantsHisFace,
     Installs(String),
@@ -245,18 +257,40 @@ struct Row {
     label: String,
     value: String,
     does: Does,
+    bar: Option<Bar>,
+}
+
+/// Where something small stands that belongs to the app and not to the page.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Bar {
+    Above,
+    /// The place from the left.
+    Below(u8),
 }
 
 fn title(label: &str) -> Row {
-    Row { kind: 48, traits: traits::HEADER, label: label.into(), value: String::new(), does: Does::Nothing }
+    Row { kind: 48, traits: traits::HEADER, label: label.into(), value: String::new(), does: Does::Nothing, bar: None }
 }
 
 fn text(label: &str) -> Row {
-    Row { kind: 48, traits: traits::TEXT, label: label.into(), value: String::new(), does: Does::Nothing }
+    Row { kind: 48, traits: traits::TEXT, label: label.into(), value: String::new(), does: Does::Nothing, bar: None }
 }
 
 fn button(label: &str, does: Does) -> Row {
-    Row { kind: 9, traits: traits::BUTTON, label: label.into(), value: String::new(), does }
+    Row { kind: 9, traits: traits::BUTTON, label: label.into(), value: String::new(), does, bar: None }
+}
+
+fn above(label: &str, does: Does) -> Row {
+    Row { bar: Some(Bar::Above), ..button(label, does) }
+}
+
+/// The tabs of the app nobody knows, on the page of this one.
+fn tabs(selected: &str) -> Vec<Row> {
+    let tab = |(at, (label, page)): (u8, (&str, &str))| {
+        let state = if label == selected { traits::SELECTED } else { 0 };
+        Row { kind: 80, traits: traits::TAB | state, bar: Some(Bar::Below(at)), ..button(label, Does::Opens(page.into())) }
+    };
+    (0..).zip([("Akış", "akis"), ("Vitrin", "vitrin"), ("Profil", "profil")]).map(tab).collect()
 }
 
 fn back() -> Row {
@@ -318,6 +352,8 @@ struct State {
     leaving: Option<Leaving>,
     /// The button that sends comes only with the text.
     is_shy: bool,
+    /// How the button for a new post is called since the app nobody knows was updated.
+    new_post: Option<String>,
     /// The switches in the settings that are on.
     on: HashSet<String>,
     /// Which of the cards in the app switcher is in the middle.
@@ -336,8 +372,8 @@ struct Leaving {
     since: Instant,
 }
 
-const FIRST: [(&str, &str); 10] = [
-    (CLOCK, "alarmlar"), (WEATHER, "oulu"), (CALENDAR, "gun"), (REMINDERS, "liste"), (NOTES, "notlar"), (MAPS, "harita"), (SAFARI, "bos"), (STORE, "bugun"), (SETTINGS, "ayarlar"), (CHATS, "sohbetler"),
+const FIRST: [(&str, &str); 11] = [
+    (CLOCK, "alarmlar"), (WEATHER, "oulu"), (CALENDAR, "gun"), (REMINDERS, "liste"), (NOTES, "notlar"), (MAPS, "harita"), (SAFARI, "bos"), (STORE, "bugun"), (SETTINGS, "ayarlar"), (CHATS, "sohbetler"), (BOARD, "akis"),
 ];
 const ROWS_ON_A_PAGE: usize = 12;
 /// The page with the cards of all apps that are open.
@@ -373,7 +409,7 @@ impl State {
 
     fn field(&self, label: &str) -> Row {
         let value = self.drafts.get(&(self.page(), label.to_owned())).cloned().unwrap_or_default();
-        Row { kind: 49, traits: traits::TEXT_FIELD, label: label.into(), value, does: Does::Writes }
+        Row { kind: 49, traits: traits::TEXT_FIELD, label: label.into(), value, does: Does::Writes, bar: None }
     }
 
     /// Does what the phone only has to be told.
@@ -459,10 +495,10 @@ impl State {
                 vec![title("Berber"), text(state), button("Yer Ayırt", Does::Books)]
             }
             SWITCHER => self.running.iter().map(|app| button(app, Does::Opens("ana ekran".into()))).collect(),
-            "ana ekran" => vec![text("26 Aralık Cumartesi"), button("Telefon", Does::Nothing)],
+            "ana ekran" => vec![text(&day(0)), button("Telefon", Does::Nothing)],
             "alarmlar" => [title("Alarmlar")].into_iter().chain(self.alarms.iter().map(|alarm| opens(alarm, format!("alarm:{alarm}")))).collect(),
-            "oulu" => vec![title("Oulu"), text("Bugün, Bulutlu, 1° / -3°"), text("Cumartesi, Kar yağışı, -2° / -7°")],
-            "gun" => [title("26 Aralık")].into_iter().chain(self.events.iter().map(|event| opens(event, format!("etkinlik:{event}")))).collect(),
+            "oulu" => vec![title("Oulu"), text("Bugün, Bulutlu, 1° / -3°"), text(&format!("{}, Kar yağışı, -2° / -7°", day(1).rsplit(' ').next().unwrap_or_default()))],
+            "gun" => [title(&day(1))].into_iter().chain(self.events.iter().map(|event| opens(event, format!("etkinlik:{event}")))).collect(),
             "liste" => [title("Bugün"), opens("Yeni Anımsatıcı", "yeni".into())].into_iter().chain(self.reminders.iter().map(|reminder| text(reminder))).collect(),
             "yeni" => vec![back(), title("Ayrıntılar"), self.field("Başlık"), button("Ekle", Does::SavesReminder)],
             "notlar" => {
@@ -493,6 +529,18 @@ impl State {
             // signing in leads back to where one wanted to go
             "sepet" | "uye" if self.facts.iter().any(|fact| fact.starts_with("sipariş")) => vec![title("Siparişin alındı"), text("Kulaklık, 499 TL"), text("Teslimat: 29 Aralık")],
             "sepet" | "uye" => vec![title("Sepetim"), text("Kulaklık, 499 TL"), button("Siparişi Tamamla", Does::Orders)],
+            "akis" => {
+                let posts = self.sent.iter().map(|post| button(post, Does::Nothing));
+                [title("Akış"), above(self.new_post.as_deref().unwrap_or("Oluştur"), Does::Opens("paylasim".into())), button("Ali Usta, Kar yağdı", Does::Nothing)].into_iter().chain(posts).chain(tabs("Akış")).collect()
+            }
+            "vitrin" => [title("Öne çıkanlar")].into_iter().chain(tabs("Vitrin")).collect(),
+            // the owner's own name
+            "profil" => [title("Selin Kaya"), above("Selin Kaya", Does::Nothing), above("Ayarlar", Does::Nothing)].into_iter().chain(tabs("Profil")).collect(),
+            "paylasim" => {
+                let field = self.field("Metin");
+                let share = (!field.value.is_empty()).then(|| above("Paylaş", Does::Posts));
+                [title("Yeni Gönderi"), above("Vazgeç", Does::Back), field].into_iter().chain(share).collect()
+            }
             "hakkinda" => vec![title("Hakkında"), Row { value: "27.2".into(), ..text("iOS Sürümü") }],
             "pil" => vec![title("Pil"), Row { value: "%96".into(), ..text("Pil Sağlığı") }],
             other => vec![title(other)],
@@ -549,6 +597,12 @@ impl State {
                 let message = take(&mut self.drafts, "Mesaj");
                 self.facts.push(format!("mesaj: {name}: {message}"));
                 self.chats.iter_mut().filter(|(other, _)| *other == name).for_each(|(_, messages)| messages.push(message.clone()));
+            }
+            Does::Posts => {
+                let post = take(&mut self.drafts, "Metin");
+                self.facts.push(format!("paylaşıldı: {post}"));
+                self.sent.push(post);
+                self.leave();
             }
             Does::Turns if label == ASKED_ABOUT && self.on.contains(label) => self.go("emin misin"),
             Does::Turns if page == "emin misin" => {
@@ -697,6 +751,11 @@ impl World {
         let world = Self::new();
         lock(&world.0).is_shy = true;
         world
+    }
+
+    /// An update of the app nobody knows calls the button for a new post like this.
+    pub fn renames_its_button(&self, name: &str) {
+        lock(&self.0).new_post = Some(name.to_owned());
     }
 
     /// How often something happened.
@@ -873,7 +932,14 @@ impl Eyes {
             let index = at - rows.iter().position(|(other, _)| other == page).unwrap_or_default();
             let top = 80.0 + 60.0 * (index as f64 - state.scrolled as f64);
             let is_focused = state.focused.as_ref() == Some(&row.label) && row.does == Does::Writes;
-            let (identifier, frame) = if page == SWITCHER { (format!("card:{}:sceneID:default", row.label), Data::Rect(102.0, 140.0, 303.0, 658.0)) } else { (String::new(), Data::Rect(20.0, top, 400.0, 50.0)) };
+            let (identifier, frame) = if page == SWITCHER { (format!("card:{}:sceneID:default", row.label), Data::Rect(102.0, 140.0, 303.0, 658.0)) } else {
+                let frame = match row.bar {
+                    Some(Bar::Above) => Data::Rect(360.0, 66.0, 60.0, 44.0),
+                    Some(Bar::Below(at)) => Data::Rect(20.0 + 130.0 * f64::from(at), 870.0, 120.0, 50.0),
+                    None => Data::Rect(20.0, top, 400.0, 50.0),
+                };
+                (String::new(), frame)
+            };
             vec![
                 (33, Data::Text(row.label.clone())), (53, Data::Text(row.value.clone())), (61, Data::Int(row.kind.into())), (77, Data::Int(row.traits.into())),
                 (28, Data::Bool(is_focused)), (25, Data::Text(identifier)), (21, frame),
@@ -960,7 +1026,8 @@ impl Translator for Eyes {
             return Err(AxError::Closed);
         }
         match (kind, object) {
-            (4, _) => {
+            // only one app runs here, so whoever asks for one by its process means that one
+            (1 | 4, _) => {
                 let state = lock(&self.state);
                 let root = Self::root(&state);
                 let fields = HashMap::from([("pid".into(), Data::Int(root.pid.into())), ("objectID".into(), Data::Int(root.id.into())), ("isApplicationElement".into(), Data::Bool(true))]);
@@ -1024,6 +1091,10 @@ impl SimulatedPhone {
 impl Device for SimulatedPhone {
     type Eyes = Eyes;
     type Typing = String;
+
+    fn is_in_reach(&self) -> bool {
+        true
+    }
 
     fn eyes(&self) -> &Eyes {
         &self.eyes

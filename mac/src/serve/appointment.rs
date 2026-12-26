@@ -6,6 +6,7 @@ use tracing::info;
 
 use super::work::Wish;
 use super::{APP, ServeError, Service, shift};
+use crate::afar::Reach;
 use crate::companion::{Companion, ToApp};
 use crate::core::catalog::Catalog;
 use crate::core::schedule::Plan;
@@ -20,7 +21,35 @@ pub(super) const TIME_TO_SAY_IT: Duration = Duration::from_secs(12);
 
 const TIME_TO_APPEAR: Duration = Duration::from_secs(6);
 
+/// What the owner hears of it.
+fn report(plan: &Plan, result: ToApp) -> ToApp {
+    let (text, has_worked) = match result {
+        ToApp::Done { text } | ToApp::Answer { text } => (text, true),
+        ToApp::Failed { text } => (text, false),
+        _ => (String::new(), false),
+    };
+    ToApp::Report { request: plan.task.clone(), text, has_worked }
+}
+
 impl Service {
+    /// The same on a phone that does it by itself, with the app on the line. That one is in the owner's hand and open.
+    pub(super) async fn keep_appointment_from_afar(&mut self, plan: &Plan, mut reach: Reach<'_>, catalog: &Catalog, app: &mut Companion) -> Result<(), ServeError> {
+        info!(plan = plan.id, "plan due");
+        if let Some(id) = jobs::unfinished(&self.jobs, &plan.words, true).map(|job| job.id.clone()) {
+            self.runner.stop(&mut self.jobs, &id)?;
+            self.show_job(Some(app));
+        }
+        let id = shift::fresh_id();
+        let wish = Wish { id: &id, is_watched: false, request: &plan.task, words: &plan.words, is_new_talk: true, page: None, share: None };
+        let result = self.fulfil(wish, None, reach.again(), catalog, Some(app)).await?;
+        self.put_away(&id)?;
+        match result {
+            Some(result) => app.send(report(plan, result)),
+            None => self.carry_on(true, reach, catalog, Some(app)).await?,
+        }
+        Ok(())
+    }
+
     pub(super) async fn keep_appointment(&mut self, plan: &Plan, phone: &mut Phone, catalog: &Catalog, app: &mut Option<Companion>) -> Result<(), ServeError> {
         info!(plan = plan.id, "plan due");
         // for planned work nobody may be there to notice a mistake, so the phone is always asked
@@ -33,10 +62,10 @@ impl Service {
         }
         let id = shift::fresh_id();
         let wish = Wish { id: &id, is_watched: false, request: &plan.task, words: &plan.words, is_new_talk: true, page: None, share: None };
-        let result = self.fulfil(wish, None, phone, catalog, app.as_mut()).await?;
+        let result = self.fulfil(wish, None, Reach::Here(phone), catalog, app.as_mut()).await?;
         self.put_away(&id)?;
         if result.is_none() {
-            self.carry_on(false, phone, catalog, app.as_mut()).await?;
+            self.carry_on(false, Reach::Here(phone), catalog, app.as_mut()).await?;
         }
         // the owner hears of it from the app, which has to be in front to speak; a locked phone shows it to nobody
         if !phone.is_locked().await? {
@@ -48,15 +77,8 @@ impl Service {
             }
         }
         match (&*app, result) {
-            (Some(app), Some(result)) => {
-                let (text, has_worked) = match result {
-                    ToApp::Done { text } | ToApp::Answer { text } => (text, true),
-                    ToApp::Failed { text } => (text, false),
-                    _ => (String::new(), false),
-                };
-                app.send(ToApp::Report { request: plan.task.clone(), text, has_worked });
-            }
-            (Some(_), None) => self.carry_on(true, phone, catalog, app.as_mut()).await?,
+            (Some(app), Some(result)) => app.send(report(plan, result)),
+            (Some(_), None) => self.carry_on(true, Reach::Here(phone), catalog, app.as_mut()).await?,
             (None, _) => {}
         }
         if was_locked && !phone.ask_whether_locked().await? {

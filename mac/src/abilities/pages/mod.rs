@@ -42,7 +42,7 @@ pub const PAGE: Ability = Ability {
     verb: "page",
     manual: &[(
         "page \"Pil Sağlığı\"",
-        "go straight to a page by its name alone, without open and without a link: any page of Ayarlar, the one about an app such as page \"WhatsApp\", and also \"Ekran Resimleri\", \"Son Fotoğraf\", \"Ön Kamera\", \"Son Aramalar\", \"Güncellemeler\", \"Adım Sayısı\", \"Yeni Not\"",
+        "go straight to a page by its name alone, without open and without a link: any page of Ayarlar, the one about an app such as page \"WhatsApp\", and also \"Ekran Resimleri\", \"Son Fotoğraf\", \"Ön Kamera\", \"Son Aramalar\", \"Güncellemeler\", \"Adım Sayısı\"",
     )],
     read: |rest| match &all_quoted(rest)[..] {
         [name] => {
@@ -53,9 +53,13 @@ pub const PAGE: Ability = Ability {
     },
     sayings: &[
         Saying { said: &["* aç", "*'i aç", "* göster", "*'i göster", "*'e git", "*'e gir", "*'e bak", "Ayarlarda * aç", "Ayarlardan * aç", "Ayarlar'da *'i aç", "Ayarlar'dan *'i aç", "Ayarlarda *'i göster"], lines: &["page \"*1\""] },
+        Saying { said: &["Yeni not aç", "Yeni bir not aç", "Yeni not oluştur"], lines: &["open \"Notlar\"", "tap \"Yeni not\"", "done \"Yeni not açık.\""] },
         // "son" points at something, so a star does not stand for it
         Saying { said: &["Son fotoğrafı aç", "Son fotoğrafı göster", "Son çektiğim fotoğrafı aç", "Son çektiğim fotoğrafı göster", "En son fotoğrafı göster"], lines: &["page \"Son Fotoğraf\""] },
         Saying { said: &["Son aramaları aç", "Son aramaları göster", "Son aramalarımı göster", "Son aramalarıma bak", "Son arananları göster"], lines: &["page \"Son Aramalar\""] },
+        // who it was stands there, and somebody has to read it to him
+        Saying { said: &["Beni kim aradı", "Kim aradı", "Kim aramış", "Beni kim aramış", "Beni kimler aradı", "Kimler aradı", "Beni arayan kim", "En son kim aradı", "Beni en son kim aradı"], lines: &["page \"Son Aramalar\"", "look"] },
+        Saying { said: &["Kaç adım attım", "Bugün kaç adım attım", "Kaç adım atmışım", "Bugün kaç adım atmışım", "Bugün kaç adım yürüdüm", "Bugünkü adım sayım kaç", "Adım sayım kaç"], lines: &["page \"Adım Sayısı\"", "look"] },
         Saying { said: &["Son silinen fotoğrafları aç", "Son silinen fotoğrafları göster"], lines: &["page \"Silinen Fotoğraflar\""] },
         Saying { said: &["Pil sağlığım kaç", "Pil sağlığım ne kadar", "Pil sağlığım nasıl", "Pil sağlığım yüzde kaç", "Batarya sağlığım kaç", "Pilimin sağlığı kaç", "Pilimin sağlığı nasıl"], lines: &["page \"Pil Sağlığı\"", "answer value of \"Maksimum Kapasite\""] },
         Saying { said: &["Pilim kaç kere şarj oldu", "Pilimin devir sayısı kaç", "Kaç şarj döngüm var"], lines: &["page \"Pil Sağlığı\"", "answer value of \"Devir Sayısı\""] },

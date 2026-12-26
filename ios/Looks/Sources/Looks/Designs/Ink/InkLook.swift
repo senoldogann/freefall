@@ -51,9 +51,14 @@ extension Palette {
         onSignal: Swatch(light: 0xFFFFFF, dark: 0xFFFFFF, lightContrast: 0xFFFFFF, darkContrast: 0x000000),
         // ink thinned with water
         signalText: Swatch(light: 0x2B4A72, dark: 0x9FBADB, lightContrast: 0x17325A, darkContrast: 0xC3D7EF),
+        alert: Swatch(light: 0x2B4A72, dark: 0x9FBADB, lightContrast: 0x17325A, darkContrast: 0xC3D7EF),
         deep: Swatch(light: 0x13233B, dark: 0x45628A, lightContrast: 0x000A1C, darkContrast: 0x2F4C75),
-        onDeep: Swatch(light: 0xFFFFFF, dark: 0xFFFFFF)
+        onDeep: Swatch(light: 0xFFFFFF, dark: 0xFFFFFF),
+        alerts: Alerts(warning: vermilion, badge: 0xCF3820, onBadge: 0xFFFFFF, danger: vermilion)
     )
+
+    /// The colour of the seal as text.
+    static let vermilion = Swatch(light: 0xB42C16, dark: 0xF4806A, lightContrast: 0x8F1D0B, darkContrast: 0xFFA999)
 }
 
 extension TypeStyle {

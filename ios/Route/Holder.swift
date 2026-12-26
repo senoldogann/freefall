@@ -1,0 +1,155 @@
+import Foundation
+import FreefallRouteEngine
+import Network
+
+/// Holds the way into the phone, inside the tunnel. iOS puts the app to sleep half a minute after it has left the screen and takes its
+/// connections, but not its tunnel, and outside no new way is to be had.
+actor Holder {
+    /// What the engine says (`route/src/lib.rs`).
+    struct Answer: Decodable, Sendable {
+        let kind: String
+        let ms: Double?
+        let wasOpen: Bool?
+        let isOpen: Bool?
+        let answers: Bool?
+        let things: Int?
+        let isLocked: Bool?
+        /// The services had to be opened for it.
+        let wasAnew: Bool?
+        let why: String?
+        /// Where it went in.
+        var port: UInt16?
+
+        private enum CodingKeys: String, CodingKey {
+            case kind, ms, answers, things, why
+            case wasOpen = "was_open"
+            case isOpen = "is_open"
+            case isLocked = "is_locked"
+            case wasAnew = "was_anew"
+        }
+
+        static func failed(_ why: String) -> Self { Self(kind: "failed", ms: nil, wasOpen: nil, isOpen: false, answers: nil, things: nil, isLocked: nil, wasAnew: nil, why: why) }
+    }
+
+    /// Where iOS mostly opens the door for whoever wants in.
+    private static let usual: UInt16 = 49152
+
+    /// The interface of the tunnel. iOS leads what a tunnel sends past itself unless it names it.
+    private let interface: Int
+    private let record: Data
+    private var last: UInt16?
+
+    init(interface: Int, record: Data) {
+        self.interface = interface
+        self.record = record
+    }
+
+    /// Goes in once, unless the way is open. Tries again are up to whoever asks: he knows whether mobile data is off just now.
+    func open() async -> Answer {
+        let announced = await Door.announced()
+        var whys: [String] = []
+        for port in [announced, last, Self.usual].compactMap(\.self).uniqued() {
+            var answer = await ask(#"{"do":"open","port":\#(port),"through":\#(interface)}"#, with: record)
+            if answer.kind == "open" {
+                last = port
+                answer.port = port
+                return answer
+            }
+            whys.append("\(port): \(answer.why ?? "?")")
+        }
+        return .failed(whys.joined(separator: "; "))
+    }
+
+    /// What the engine answers to the Mac. Nil if there was nobody to ask.
+    func work(_ op: String) async -> String? {
+        let line = await tell(#"{"do":"work","op":\#(op)}"#, with: nil)
+        guard let head = line.prefixMatch(of: /\{"kind":"worked","slow":"([^"]*)","reply":/), line.hasSuffix("}") else { return nil }
+        if !head.1.isEmpty { Diary.note(String(head.1)) }
+        return String(line[head.range.upperBound...].dropLast())
+    }
+
+    func state() async -> Answer { await ask(#"{"do":"ask"}"#, with: nil) }
+    func look() async -> Answer { await ask(#"{"do":"look"}"#, with: nil) }
+    func drop() async { _ = await ask(#"{"do":"drop"}"#, with: nil) }
+    /// Returns when the way that is open now has ended, and why.
+    func untilGone() async -> String { await ask(#"{"do":"gone"}"#, with: nil).why ?? "?" }
+    func rest() async -> Answer { await ask(#"{"do":"rest"}"#, with: nil) }
+
+    private func ask(_ wish: String, with record: Data?) async -> Answer {
+        (try? JSONDecoder().decode(Answer.self, from: Data(await tell(wish, with: record).utf8))) ?? .failed("unreadable")
+    }
+
+    private func tell(_ wish: String, with record: Data?) async -> String {
+        await withCheckedContinuation { (told: CheckedContinuation<String, Never>) in
+            let context = Unmanaged.passRetained(Told(told)).toOpaque()
+            let bytes = [UInt8](record ?? Data())
+            freefall_route_ask(wish, bytes, bytes.count, { line, context in
+                guard let context else { return }
+                Unmanaged<Told>.fromOpaque(context).takeRetainedValue().told.resume(returning: line.map { String(cString: $0) } ?? "")
+            }, context)
+        }
+    }
+
+    private final class Told: Sendable {
+        let told: CheckedContinuation<String, Never>
+        init(_ told: CheckedContinuation<String, Never>) { self.told = told }
+    }
+}
+
+/// The door the phone announces on itself. What others in the network announce is theirs, so only the loopback is looked at.
+private enum Door {
+    private static let patience = Duration.milliseconds(300)
+
+    static func announced() async -> UInt16? {
+        let parameters = NWParameters.tcp
+        parameters.requiredInterfaceType = .loopback
+        let browser = NWBrowser(for: .bonjour(type: "_remotepairing._tcp", domain: "local."), using: parameters)
+        defer { browser.cancel() }
+        let found = AsyncStream<NWEndpoint> { found in
+            browser.browseResultsChangedHandler = { results, _ in results.first.map { _ = found.yield($0.endpoint) } }
+            browser.start(queue: .global())
+        }
+        return await first(within: patience) {
+            for await endpoint in found { return await port(of: endpoint) }
+            return nil
+        }
+    }
+
+    private static func port(of endpoint: NWEndpoint) async -> UInt16? {
+        let connection = NWConnection(to: endpoint, using: .tcp)
+        defer { connection.cancel() }
+        let states = AsyncStream<NWConnection.State> { states in
+            connection.stateUpdateHandler = { states.yield($0) }
+            connection.start(queue: .global())
+        }
+        for await state in states {
+            switch state {
+            case .ready:
+                guard case let .hostPort(_, port)? = connection.currentPath?.remoteEndpoint else { return nil }
+                return port.rawValue
+            case .failed, .cancelled: return nil
+            default: continue
+            }
+        }
+        return nil
+    }
+
+    private static func first(within time: Duration, _ work: @escaping @Sendable () async -> UInt16?) async -> UInt16? {
+        await withTaskGroup(of: UInt16?.self) { group in
+            group.addTask(operation: work)
+            group.addTask {
+                try? await Task.sleep(for: time)
+                return nil
+            }
+            defer { group.cancelAll() }
+            return await group.next() ?? nil
+        }
+    }
+}
+
+private extension Array where Element: Hashable {
+    func uniqued() -> [Element] {
+        var seen = Set<Element>()
+        return filter { seen.insert($0).inserted }
+    }
+}

@@ -81,4 +81,5 @@ func endsAsItSounds(number: Int, ending: String) {
     #expect(turkish.days([2, 3, 4, 5, 6]) == "hafta içi her gün")
     #expect(turkish.days([1, 3, 6]) == "salı, cuma ve pazar günleri")
     #expect(Turkish.duration(4_800) == "1 saat 20 dakika")
+    #expect(Turkish.dotted("hafta içi her gün 08:00, 19:30") == "hafta içi her gün 08.00, 19.30")
 }

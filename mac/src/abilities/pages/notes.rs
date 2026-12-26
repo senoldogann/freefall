@@ -4,8 +4,6 @@ use super::{App, page};
 
 pub const NOTES: App = App {
     bundle_id: "com.apple.mobilenotes",
-    pages: &[
-        page(&["Yeni Not"], "mobilenotes://newNote"),
-        page(&["Hızlı Not"], "mobilenotes://quicknote?showList=0"),
-    ],
+    // "mobilenotes://newNote" shows a page with nothing but "Tamam" on it (three times of three, iOS 27.2)
+    pages: &[page(&["Hızlı Not"], "mobilenotes://quicknote?showList=0")],
 };

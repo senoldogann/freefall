@@ -24,6 +24,7 @@ use crate::ax::session::{Companion, Session};
 use crate::ax::{self, AxError, Element, ObjectRef, Skeleton};
 use crate::core::conceal::{self, Secrets};
 use crate::front::Front;
+use crate::picture;
 use crate::way::{Route, Way, WayError};
 use keys::{Tools, open_tools};
 use reader::{Guard, end_reader, open_eyes};
@@ -42,20 +43,30 @@ pub enum PhoneError {
     Way(#[from] WayError),
     #[error("the phone offers no {0}; is Developer Mode on and Xcode's device support installed?")]
     Missing(&'static str),
+    #[error("the picture of the screen: {0}")]
+    Picture(#[from] picture::PictureError),
     #[error("the virtual keyboard failed: {0}")]
     Keyboard(String),
     #[error("the text did not arrive in the field")]
     NotTyped,
+    #[error("nobody can enter the phone now")]
+    OutOfReach,
+    #[error("the way is open, but the services over it did not come within {0:?}")]
+    Slow(Duration),
     #[error(transparent)]
     Ax(#[from] AxError),
 }
 
 fn from(service: &'static str) -> impl Fn(IdeviceError) -> PhoneError {
-    move |source| PhoneError::Service { service, source }
+    move |source| match source {
+        // iOS does not list it any more: the developer image has gone, as after every update
+        IdeviceError::ServiceNotFound => PhoneError::Missing(service),
+        source => PhoneError::Service { service, source },
+    }
 }
 
 /// A place on the screen, each axis from 0 to 1.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Spot {
     pub x: f64,
     pub y: f64,
@@ -75,6 +86,14 @@ async fn open_stream(tunnel: &AdapterHandle, services: &RsdHandshake, name: &'st
     Ok(Box::new(tunnel.clone().connect(port).await.map_err(|error| from(name)(error.into()))?))
 }
 
+/// An app on its way to the front.
+#[derive(Debug, Clone, Copy)]
+struct Coming {
+    process: i64,
+    /// It is read until then, whatever iOS says is in front.
+    until: Instant,
+}
+
 pub struct Phone {
     route: Route,
     /// Shared with whoever looks which app is in front, for as long as that takes.
@@ -92,22 +111,27 @@ pub struct Phone {
     tools: Option<JoinHandle<Result<Tools, PhoneError>>>,
     /// The app that was opened last, and its process.
     opened: Option<(String, i64)>,
+    /// The app that was sent for and has not come to the front yet.
+    coming: Mutex<Option<Coming>>,
     /// Still attached after a search was typed, in case Return comes next.
     keyboard: Option<Keyboard>,
     /// Whether it is locked, until it says that this changed.
     lock: Option<bool>,
     /// Fields that held a password or code once.
-    secrets: Mutex<Secrets>,
+    secrets: KnownSecrets,
 }
+
+/// What held a secret once is remembered for as long as the way is open, whatever becomes of the services over it.
+pub type KnownSecrets = Arc<Mutex<Secrets>>;
 
 impl Phone {
     pub async fn connect(way: &mut Way) -> Result<Self, PhoneError> {
         let route = way.open().await?;
-        Self::over(route, way).await
+        Self::over(route, way, KnownSecrets::default()).await
     }
 
     /// Goes to work over a way that is open.
-    pub async fn over(route: Route, way: &mut Way) -> Result<Self, PhoneError> {
+    pub async fn over(route: Route, way: &mut Way, secrets: KnownSecrets) -> Result<Self, PhoneError> {
         let Route { mut tunnel, mut services, .. } = route.clone();
         // A connection that broke could not say goodbye, and iOS goes on building trees for whoever has not. Nobody hears of
         // them, but every question waits behind them. Without this everything works, only not as fast.
@@ -125,7 +149,7 @@ impl Phone {
         let fingers = UniversalHidServiceClient::connect_rsd(&mut tunnel, &mut services).await.map_err(from("touch service"))?;
         let apps = open_service(&mut tunnel, &services, APPS_SERVICE).await?;
         let tools = Some(tokio::spawn(open_tools(tunnel.clone(), services.clone())));
-        Ok(Self { route, eyes, companion, calm: None, guard, fingers, apps, tools, opened: None, keyboard: None, lock: None, secrets: Mutex::default() })
+        Ok(Self { route, eyes, companion, calm: None, guard, fingers, apps, tools, opened: None, coming: Mutex::default(), keyboard: None, lock: None, secrets })
     }
 
     pub fn way(&self) -> &Route {
@@ -194,6 +218,11 @@ impl Phone {
         self.fingers.drag(x1, y1, x2, y2, steps, 8).await.map_err(from("touch service"))
     }
 
+    /// The same as a small JPEG. Nothing but PNG can be asked for: iOS 27.2 refuses "jpeg" (2026-12-26).
+    pub async fn small_picture(&mut self) -> Result<Vec<u8>, PhoneError> {
+        Ok(picture::small(&self.picture().await?)?)
+    }
+
     /// A PNG of the screen.
     pub async fn picture(&mut self) -> Result<Vec<u8>, PhoneError> {
         let mut camera = ScreenCaptureServiceClient::connect_rsd(&mut self.route.tunnel, &mut self.route.services).await.map_err(from("screen capture"))?;
@@ -211,3 +240,22 @@ async fn open_service(tunnel: &mut AdapterHandle, services: &RsdHandshake, name:
     CoreDeviceServiceClient::new(Box::new(stream) as Stream).await.map_err(from(name))
 }
 
+
+#[cfg(test)]
+mod tests {
+    use idevice::tcp::adapter::Adapter;
+
+    use super::*;
+
+    /// Only for this error the service has the image brought back.
+    #[tokio::test]
+    async fn a_phone_without_the_developer_image_misses_something() {
+        let (ours, _theirs) = tokio::io::duplex(1 << 16);
+        let place = |text: &str| text.parse().expect("an address");
+        let mut tunnel = Adapter::new(Box::new(ours), place("fd00::1"), place("fd00::2")).to_async_handle();
+        let mut services = RsdHandshake { services: Default::default(), protocol_version: 0, properties: Default::default(), uuid: String::new() };
+        let touch = UniversalHidServiceClient::connect_rsd(&mut tunnel, &mut services).await.map_err(from("touch service")).map(drop);
+        let apps = open_service(&mut tunnel, &services, APPS_SERVICE).await.map(drop);
+        assert!(matches!((touch, apps), (Err(PhoneError::Missing(_)), Err(PhoneError::Missing(_)))));
+    }
+}

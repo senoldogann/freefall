@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// The word as high as the sheet allows, below it what was said, and at the foot a solid block with what was asked before and
+/// The word as high as the sheet allows, below it what was said, and at the foot a solid block with what one could ask and
 /// with the controls.
 struct PosterHome: View {
     let parts: HomeParts
@@ -9,6 +9,8 @@ struct PosterHome: View {
 
     /// Everything begins at the same distance from the edge.
     static let margin: CGFloat = 16
+    /// Above the word.
+    private static let air: CGFloat = 14
 
     private var flight: Flight { parts.flight }
     private var isAsking: Bool { flight.phase == .asking }
@@ -16,10 +18,11 @@ struct PosterHome: View {
     var body: some View {
         GeometryReader { sheet in
             Scrolling(fade: 0) {
-                PosterLayout(sheet: sheet.size.height, least: 150, usual: textSize.isAccessibilitySize ? 150 : 240) {
-                    parts.stage.padding(.top, 14)
+                let layout = layout(on: sheet.size.height)
+                layout {
+                    parts.stage.padding(.top, Self.air)
                     text
-                    if !flight.phase.isBusy { VStack { past }.transition(isStill ? .opacity : .move(edge: .bottom)) }
+                    if parts.hasIdeas { VStack { ideas }.transition(isStill ? .opacity : .move(edge: .bottom)) }
                 }
                 .multilineTextAlignment(.leading)
             }
@@ -30,11 +33,16 @@ struct PosterHome: View {
         .printed(isAsking ? .alarm : .sheet)
     }
 
+    /// Above an answer that is unfolded the word is small, however much of the sheet stays empty.
+    private func layout(on height: CGFloat) -> PosterLayout {
+        parts.isUnfolded ? PosterLayout(sheet: 0, least: HomeParts.smallStage + Self.air, usual: HomeParts.smallStage + Self.air) : PosterLayout(sheet: height, least: 150, usual: textSize.isAccessibilitySize ? 150 : 240)
+    }
+
     private var header: some View {
         HStack {
             parts.wordmark
             Spacer(minLength: 0)
-            parts.settings.printed(isAsking ? .bareAlarm : .bare)
+            parts.corner.printed(isAsking ? .bareAlarm : .bare)
         }
         .padding(.leading, Self.margin)
         // the sign ends where the word does, and the finger has more room than it
@@ -46,7 +54,7 @@ struct PosterHome: View {
         VStack(alignment: .leading, spacing: 14) {
             parts.notices.printed(isAsking ? .alarm : .block)
             parts.words
-                .typed(.fitting(flight.phase == .listening || flight.phase == .working ? flight.heard : flight.status))
+                .typed(.fitting(parts.spoken))
                 .modifier(WithoutFirstLine(isOn: flight.phase == .listening))
             parts.question
             parts.permission.printed(.block)
@@ -56,8 +64,8 @@ struct PosterHome: View {
         .padding(.vertical, 14)
     }
 
-    private var past: some View {
-        parts.past(.lines)
+    private var ideas: some View {
+        parts.ideas(.lines)
             .padding(.horizontal, Self.margin)
             .padding(.top, 14)
             // the last line disappears under the edge of the bar
@@ -87,7 +95,7 @@ private struct WithoutFirstLine: ViewModifier {
             .padding(.top, isOn ? -line : 0)
             .clipShape(.rect.inset(by: isOn ? 0 : -40))
             // what is cut off lies over the word, which has to be pressed there, too
-            .allowsHitTesting(false)
+            .allowsHitTesting(!isOn)
     }
 }
 

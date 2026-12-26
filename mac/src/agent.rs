@@ -4,6 +4,8 @@
 mod deeds;
 mod errand;
 mod locate;
+mod lookup;
+mod map;
 mod page;
 mod parts;
 mod permit;
@@ -17,26 +19,31 @@ use std::time::Duration;
 use tokio::sync::{mpsc, oneshot, watch};
 use tokio::time::Instant;
 
-use crate::abilities;
+use crate::abilities::{self, Deed, Work};
+use crate::afar;
 use crate::ax::{self, AxError, Element};
 use crate::brain::BrainError;
 use crate::core::action::{self, Action, Aim, Unreadable};
+use crate::core::atlas::{self, Atlas, Said, Told};
 use crate::core::catalog::Catalog;
-use crate::core::command::Place;
+use crate::core::command::{Command, Place};
 use crate::core::conceal;
 use crate::consent::Consent;
 use crate::core::guard::{self, Limits, Record, Risk};
 use crate::core::job::{Gate, Part};
 use crate::core::ledger::State;
-use crate::core::narrate::narrate;
+use crate::core::links;
+use crate::core::narrate::{Doing, doing, narrate};
 use crate::core::order::{self, Order};
-use crate::core::prompt;
+use crate::core::prompt::{self, View};
 use crate::core::schedule;
 use crate::core::screen::{self, HOME_SCREEN, Role, Screen};
 use crate::jobs::Book;
 use crate::phone::PhoneError;
 use crate::ports::{Device, Mind};
 use crate::store::{Layouts, Plans, StoreError};
+use crate::watch::Looked;
+use crate::web::Web;
 pub use proof::Proof;
 
 /// A task that is not done after this many looks at the screen will not get done.
@@ -59,8 +66,6 @@ pub enum AgentError {
     Brain(#[from] BrainError),
     #[error(transparent)]
     Store(#[from] StoreError),
-    #[error("the picture of the screen is unreadable: {0}")]
-    Picture(#[from] image::ImageError),
 }
 
 impl From<AxError> for AgentError {
@@ -82,6 +87,20 @@ pub enum Outcome {
     Needs(Gate),
 }
 
+impl Outcome {
+    /// For the log, which never tells what was said or read.
+    pub fn kind(&self) -> &'static str {
+        match self {
+            Self::Done(_) => "done",
+            Self::Answer(_) => "answered",
+            Self::Failed(_) => "failed",
+            Self::Stopped => "stopped",
+            Self::Parts(_) => "parts",
+            Self::Needs(_) => "needs the owner",
+        }
+    }
+}
+
 pub struct Task<'a, M> {
     /// What to do.
     pub request: &'a str,
@@ -92,6 +111,12 @@ pub struct Task<'a, M> {
     pub layouts: &'a mut Layouts,
     /// What is remembered about the owner and fits this.
     pub facts: Vec<String>,
+    /// The maps of his apps, and those that this conversation has heard.
+    pub atlas: &'a Atlas,
+    pub told: &'a mut Told,
+    /// Whatever else is known to be his: all that is remembered, and what was said and written before in this conversation. The model
+    /// does not hear it from here; it only keeps such names out of the maps.
+    pub his: Vec<String>,
     /// It goes on from what this conversation was about.
     pub is_following: bool,
     /// What worked for such a request before. The model is asked only from where this ends or does not fit.
@@ -102,6 +127,8 @@ pub struct Task<'a, M> {
     pub book: Book<'a>,
     /// Our app on the phone, if it is there. It answers with what to tell the owner, or with why it cannot do it.
     pub hands: Option<Hands>,
+    /// Who looks something up on the internet, if anybody does.
+    pub web: Option<Web>,
     /// Turns true when the owner wants it to stop. A step that has begun is finished first, so nothing is left half done.
     pub stopped: watch::Receiver<bool>,
 }
@@ -128,9 +155,11 @@ pub struct Report {
     pub thoughts: usize,
     /// The known lines did not fit any more.
     pub is_out_of_date: bool,
-    /// Something was pressed, written or set that may have worked although it is not among the lines that did. Walked again
-    /// they would only look as if they did it.
-    pub has_gap: bool,
+    /// After how many of these lines something was pressed, written or set that may have worked although it is not among them.
+    /// From there on they would only look as if they did it when they are walked again.
+    pub gap: Option<usize>,
+    /// What was seen of the apps on the way, for their maps.
+    pub steps: Vec<atlas::Step>,
 }
 
 /// Where the next line comes from.
@@ -172,13 +201,14 @@ struct Walk {
     results: Vec<String>,
     end: Option<Outcome>,
     wants_picture: bool,
-    is_refused: bool,
+    /// A line did not fit what is on the phone. That the owner says no or the phone is out of reach says nothing about the way.
+    does_not_fit: bool,
 }
 
 /// What happens, as it happens.
 #[derive(Debug, Clone)]
 pub enum Event {
-    Starting { what: String },
+    Starting { what: String, doing: Doing },
     /// A question to the model was answered with its first line after this long.
     Thought { ms: f64 },
     Step { line: String, ms: f64, problem: Option<String> },
@@ -210,6 +240,13 @@ enum Stop {
     Broken(AgentError),
 }
 
+impl AgentError {
+    /// Whether the phone is there and only could not do this one thing. A request does not end for that: there may be another way.
+    fn is_of_the_step(&self) -> bool {
+        matches!(self, Self::Phone(PhoneError::Keyboard(_) | PhoneError::Picture(_) | PhoneError::Ax(AxError::Bridge(_))))
+    }
+}
+
 impl<E: Into<AgentError>> From<E> for Stop {
     fn from(error: E) -> Self {
         Self::Broken(error.into())
@@ -231,6 +268,8 @@ enum Next {
     Said { text: String, is_question: bool },
     /// The model has to read this before it goes on.
     Read(String),
+    /// It could not be done like this, and these lines lead there all the same.
+    Instead { why: String, lines: Vec<String> },
     /// The model has to see the screen, with a picture or without.
     Show { picture: bool },
     End(Outcome),
@@ -250,6 +289,8 @@ pub struct Agent<'a, D, M> {
     /// The last step still shows its effect. Whoever needs all of the page has to let it come to rest; whoever needs
     /// one thing on it can go on as soon as that is there.
     moving: Option<Moving>,
+    /// The page that came of the step at hand, if the phone has looked by itself, and when the step began.
+    early: Option<(Instant, Looked)>,
     /// Since when a page with the cursor in a text is leaving.
     left_writing: Option<Instant>,
     /// Something was written, set or done that cannot be undone, so that the result has to be checked.
@@ -260,8 +301,8 @@ pub struct Agent<'a, D, M> {
     unmoved: Option<(Role, String)>,
     /// The switches that were pressed, and what each of them was to show then.
     switched: Vec<(String, String)>,
-    /// Something is missing among the lines that worked although it may have worked, too.
-    has_gap: bool,
+    /// After how many of the lines that worked something is missing that may have worked, too.
+    gap: Option<usize>,
     /// What was written since the last step that could not be undone.
     written: Vec<String>,
     /// The last few things that were pressed.
@@ -280,6 +321,9 @@ pub struct Agent<'a, D, M> {
     misfits: usize,
     /// What our app said. It counts like something that was read.
     told: Vec<String>,
+    /// Whatever he said and had written, so that nothing of it gets into a map.
+    said: Said,
+    steps: Vec<atlas::Step>,
     notify: &'a (dyn Fn(Event) + Sync),
 }
 
@@ -287,7 +331,7 @@ pub struct Agent<'a, D, M> {
 /// if he asks for a code himself codes stay readable. `last` is what was read before, whatever that was: a page that is still
 /// built like it is read in fewer round trips.
 pub async fn read(phone: &impl Device, owner: &str, last: &Screen) -> Result<Screen, AxError> {
-    Ok(shown(phone, ax::read_front(phone.eyes(), &last.skeleton).await?, owner))
+    phone.read_front(owner, last).await
 }
 
 /// The same for a page that was read already.
@@ -308,6 +352,11 @@ const LIST: (u32, u32) = (2, 18);
 /// Reads what iOS has laid over an app. It stands in no list; only who asks what is at a place finds it. `None` if nothing lies there.
 /// Over the home screen it is a part of that page.
 async fn read_panel(phone: &impl Device, owner: &str, panel: Place) -> Result<Option<Screen>, AxError> {
+    phone.read_panel(owner, panel).await
+}
+
+/// Default implementation of `Device::read_panel` over raw `Translator` calls.
+pub async fn scan_panel(phone: &impl Device, owner: &str, panel: Place) -> Result<Option<Screen>, AxError> {
     let root = ax::front_app(phone.eyes()).await?;
     let (below, app) = tokio::join!(ax::look_at(phone.eyes(), root), ax::bundle_id(phone.eyes(), root));
     let below = below?;
@@ -325,11 +374,23 @@ async fn read_panel(phone: &impl Device, owner: &str, panel: Place) -> Result<Op
     Ok(Some(Screen { bundle_id: HOME_SCREEN.into(), has_secret, ..screen::encode(name, &elements) }))
 }
 
-/// What the model is told first.
-pub fn first_message(request: &str, is_following: bool, catalog: &Catalog, plans: &Plans, facts: &[String], screen: &Screen) -> String {
-    let (shown, now) = (screen::render(screen), now().strftime("%A %Y-%m-%d %H:%M").to_string());
-    let around = prompt::Surroundings { now: &now, plans: plans.all(), facts, screen: &shown };
-    if is_following { prompt::following(request, &around) } else { prompt::opening(request, "Turkish", &catalog.names(), &catalog.links(), &around) }
+/// The map of the app a request names, or else of the one on the screen, if this conversation has not heard it yet, and which it has
+/// heard then. Whoever only wants something found where a link leads to it needs none.
+pub fn maps(request: &str, catalog: &Catalog, atlas: &Atlas, told: &Told, screen: &Screen) -> (String, Told) {
+    let named = catalog.mentioned(request);
+    let app = named.map_or(screen.bundle_id.as_str(), |app| &app.bundle_id);
+    let Some(name) = catalog.name(app) else { return (String::new(), told.clone()) };
+    let is_found_at_once = named.is_some() && links::search(app, request).is_some() && atlas::is_seeking(request, name);
+    if is_found_at_once { (String::new(), told.clone()) } else { atlas::tell(atlas, &[(app, name)], told) }
+}
+
+/// What the model is told first. Without a screen nobody can enter the phone, and then its apps do not matter either.
+pub fn first_message(request: &str, is_following: bool, catalog: &Catalog, plans: &Plans, facts: &[String], maps: &str, screen: Option<&Screen>) -> String {
+    let (shown, now) = (screen.map(screen::render), now().strftime("%A %Y-%m-%d %H:%M").to_string());
+    let view = shown.as_deref().map_or(View::Nothing, View::Screen);
+    let around = prompt::Surroundings { now: &now, plans: plans.all(), facts, maps, view };
+    let (apps, links) = if shown.is_some() { (catalog.names(), catalog.links()) } else { (Vec::new(), Vec::new()) };
+    if is_following { prompt::following(request, &around) } else { prompt::opening(request, "Turkish", &apps, &links, &around) }
 }
 
 /// What was done while the owner was still speaking.
@@ -356,7 +417,7 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
         let goes_elsewhere = task.known.first().is_some_and(|line| matches!(action::parse(line), Ok(Action::Open { .. } | Action::Find { .. } | Action::Deed(_))));
         let now = match start {
             Start::Asked(screen) => screen,
-            Start::Blank | Start::Seen(_) if goes_elsewhere => Screen::default(),
+            Start::Blank | Start::Seen(_) if goes_elsewhere || !phone.is_in_reach() => Screen::default(),
             Start::Seen(screen) => screen,
             Start::Blank => match read(phone, task.words, &Screen::default()).await {
                 Err(AxError::Closed | AxError::Timeout(_)) => {
@@ -374,9 +435,10 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
     }
 
     fn new(phone: &'a mut D, catalog: &'a Catalog, task: Task<'a, M>, now: Screen, notify: &'a (dyn Fn(Event) + Sync)) -> Self {
+        let said = task.facts.iter().chain(&task.his).fold(Said::new(&[task.request, task.words]), |said, text| said.and(text));
         Self {
-            phone, catalog, task, record: Record::default(), now, panel: None, is_unseen: false, moving: None, left_writing: None, has_changed_something: false, is_just_opened: false, unmoved: None, switched: Vec::new(), has_gap: false, written: Vec::new(),
-            trail: Vec::new(), way: Vec::new(), was_harmless: false, denials: 0, calls: MOST_CALLS, parts: Vec::new(), misfits: 0, told: Vec::new(), notify,
+            phone, catalog, task, record: Record::default(), now, panel: None, is_unseen: false, moving: None, early: None, left_writing: None, has_changed_something: false, is_just_opened: false, unmoved: None, switched: Vec::new(), gap: None, written: Vec::new(),
+            trail: Vec::new(), way: Vec::new(), was_harmless: false, denials: 0, calls: MOST_CALLS, parts: Vec::new(), misfits: 0, told: Vec::new(), said, steps: Vec::new(), notify,
         }
     }
 
@@ -390,11 +452,17 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
             if let Some(outcome) = walk.end {
                 return Ok(self.report(outcome, 0, false));
             }
-            is_out_of_date = walk.is_refused;
+            is_out_of_date = walk.does_not_fit;
             self.rest().await?;
+            self.survey();
             before = format!("\nThese lines were carried out already:\n{}", walk.results.join("\n"));
         }
-        let mut message = (!is_asked || has_habit).then(|| first_message(self.task.request, self.task.is_following, self.catalog, self.task.plans, &self.task.facts, &self.now) + &before);
+        let mut message = None;
+        if !is_asked || has_habit {
+            let maps = self.new_maps(self.task.request);
+            let screen = self.phone.is_in_reach().then_some(&self.now);
+            message = Some(first_message(self.task.request, self.task.is_following, self.catalog, self.task.plans, &self.task.facts, &maps, screen) + &before);
+        }
         let mut picture = None;
         for thoughts in 1..=self.calls {
             if let Some(message) = message.take() {
@@ -404,18 +472,38 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
             if let Some(outcome) = walk.end {
                 return Ok(self.report(outcome, thoughts, is_out_of_date));
             }
-            picture = if walk.wants_picture { Some(shrink(&self.phone.picture().await?)?) } else { None };
             self.rest().await?;
+            self.survey();
+            // of the page that is there now, and not of the one the model saw
+            picture = match walk.wants_picture {
+                true if self.now.has_secret => {
+                    walk.results.push(NO_PICTURE.into());
+                    None
+                }
+                true => match self.phone.picture().await {
+                    Ok(picture) => Some(picture),
+                    // most pages can be gone on with all the same, and a request must not end for this
+                    Err(error) => {
+                        tracing::warn!(%error, "no picture");
+                        walk.results.push(PICTURE_FAILED.into());
+                        None
+                    }
+                },
+                false => None,
+            };
             if walk.results.is_empty() {
                 walk.results.push("Answer with action lines.".into());
             }
-            message = Some(format!("{}\n{}", walk.results.join("\n"), prompt::shown(&screen::render(&self.now))));
+            let (shown, maps) = (screen::render(&self.now), self.new_maps(""));
+            let view = if self.phone.is_in_reach() { View::Screen(&shown) } else { View::Nothing };
+            message = Some(format!("{}\n{maps}{}", walk.results.join("\n"), view.text()));
         }
         Ok(self.report(Outcome::Failed(format!("{} kez baktım, tamamlayamadım", self.calls)), self.calls, is_out_of_date))
     }
 
     fn report(&mut self, outcome: Outcome, thoughts: usize, is_out_of_date: bool) -> Report {
-        Report { outcome, way: std::mem::take(&mut self.way), page: screen::render(&self.now), thoughts, is_out_of_date, has_gap: self.has_gap }
+        self.glimpse_end();
+        Report { steps: std::mem::take(&mut self.steps), outcome, way: std::mem::take(&mut self.way), page: screen::render(&self.now), thoughts, is_out_of_date, gap: self.gap }
     }
 
     /// Carries out line after line as they come.
@@ -424,7 +512,10 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
         (self.notify)(Event::Shown { screen: screen::render(&self.now) });
         self.is_unseen = false;
         let mut asked = matches!(lines, Lines::Model(_)).then(Instant::now);
-        let mut walk = Walk { results: Vec::new(), end: None, wants_picture: false, is_refused: false };
+        if asked.is_some() {
+            (self.notify)(Event::Starting { what: "Düşünüyorum".into(), doing: Doing::Thinking });
+        }
+        let mut walk = Walk { results: Vec::new(), end: None, wants_picture: false, does_not_fit: false };
         // what our app said, as long as nothing else came after it
         let mut said: Vec<String> = Vec::new();
         let mut is_question = false;
@@ -451,11 +542,11 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
             if let Some(asked) = asked.take() {
                 (self.notify)(Event::Thought { ms: ms(asked) });
             }
-            let start = Instant::now();
+            let (start, denials) = (Instant::now(), self.denials);
             let mut named = line.clone();
             let next = match action::parse(&line) {
                 Ok(action) => {
-                    (self.notify)(Event::Starting { what: narrate(&action, &seen) });
+                    (self.notify)(Event::Starting { what: narrate(&action, &seen), doing: doing(&action) });
                     named = by_name(&line, &action, &seen);
                     self.take(action, &seen, lines.coming()).await
                 }
@@ -463,20 +554,31 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
                 Err(Unreadable::Talk(_)) if walk.results.is_empty() => continue,
                 Err(error) => refuse(error.to_string()),
             };
+            let next = match next {
+                Err(Stop::Broken(error)) if error.is_of_the_step() => {
+                    tracing::warn!(%error, "a step failed");
+                    doubt("the phone could not do that; look what came of it and find another way")
+                }
+                next => next,
+            };
             let problem = match &next {
                 Err(Stop::Refused(Refusal { why, may_have_worked })) => {
-                    self.has_gap |= *may_have_worked;
+                    if *may_have_worked && self.gap.is_none() {
+                        self.gap = Some(self.way.len());
+                    }
                     Some(why.clone())
                 }
+                Ok(Next::Instead { why, .. }) => Some(why.clone()),
                 _ => None,
             };
             (self.notify)(Event::Step { line: line.clone(), ms: ms(start), problem: problem.clone() });
             let result = match &next {
+                Ok(Next::Said { text, .. }) if line.starts_with("web ") => &format!("<web>{text}</web>"),
                 Ok(Next::Said { text, .. } | Next::Read(text)) => text,
                 _ => problem.as_deref().unwrap_or("ok"),
             };
             walk.results.push(format!("{line}: {result}"));
-            if next.is_ok() {
+            if next.is_ok() && !matches!(next, Ok(Next::Instead { .. })) {
                 self.way.push(named);
             }
             match next {
@@ -494,12 +596,13 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
                     return Ok(walk);
                 }
                 Ok(Next::Read(_)) => return Ok(walk),
+                Ok(Next::Instead { lines: others, .. }) => lines = Lines::Known(others.into_iter()),
                 Ok(Next::Show { picture }) => {
                     walk.wants_picture = picture;
                     return Ok(walk);
                 }
                 Err(Stop::Refused(_)) => {
-                    walk.is_refused = true;
+                    walk.does_not_fit = self.denials == denials && self.phone.is_in_reach();
                     return Ok(walk);
                 }
                 Err(Stop::Broken(error)) => return Err(error),
@@ -509,6 +612,9 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
 
     /// `coming` are the lines after this one, as far as they are known.
     async fn take(&mut self, action: Action, seen: &Screen, coming: &[String]) -> Result<Next, Stop> {
+        if !self.phone.is_in_reach() && !afar::works_without_screen(&action) {
+            return refuse("nobody can enter the phone now, so this line does not work");
+        }
         let is_way_out = matches!(action, Action::Open { .. } | Action::Find { .. } | Action::Deed(_) | Action::Home | Action::Fail(_) | Action::Done(_) | Action::Answer(_));
         if !is_way_out && !self.task.limits.allow_app(&self.now.bundle_id) {
             return refuse(format!("the owner closed {} to you; go to another app", self.now.app));
@@ -529,6 +635,10 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
         }
         let was_just_opened = std::mem::take(&mut self.is_just_opened);
         match action {
+            Action::Deed(Deed { work: Work::Tell(Command::Copy(text)), .. }) if !self.phone.is_in_reach() => return self.hand_over(Order::Copy { text }).await,
+            Action::Open { app, link } if !self.phone.is_in_reach() => return self.visit(&app, link.as_deref()).await,
+            Action::Find { app, words } if !self.phone.is_in_reach() => return self.visit_results(&app, &words).await,
+            Action::Web(question) => return self.look_up(&question).await,
             Action::Open { app, link } => self.open(&app, link.as_deref()).await?,
             Action::Find { app, words } => self.find(&app, &words).await?,
             Action::Tap(aim) => {
@@ -575,8 +685,8 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
             }
             Action::Home => {
                 self.panel = None;
-                let process = self.phone.open(HOME_SCREEN, None).await?;
-                self.arrive(process).await;
+                self.steps.push(atlas::Step::Turned);
+                self.phone.go_to(HOME_SCREEN, None).await?;
                 self.stir(QUIET).await?;
             }
             Action::Wait => {
@@ -608,7 +718,7 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
             }
             Action::Deed(deed) => return self.perform(deed).await,
             Action::Look => return Ok(Next::Show { picture: false }),
-            Action::Picture | Action::Touch(..) if self.now.has_secret => return refuse("there is a password on this page, so it cannot be looked at; use the names of the list"),
+            Action::Picture | Action::Touch(..) if self.now.has_secret => return refuse(NO_PICTURE),
             Action::Picture => return Ok(Next::Show { picture: true }),
             Action::Touch(x, y) => self.touch(x, y).await?,
             Action::AnswerValue(name) => return self.answer_value(&name).await,
@@ -638,18 +748,8 @@ fn by_name(line: &str, action: &Action, seen: &Screen) -> String {
     format!("{} (chosen after looking at the page)", line.replacen(&number.to_string(), &format!("\"{label}\""), 1))
 }
 
-/// As wide as text on a phone needs to stay readable; more only takes longer to look at.
-const PICTURE_WIDTH: u32 = 620;
-
-/// A picture small enough to be looked at quickly.
-fn shrink(png: &[u8]) -> Result<Vec<u8>, image::ImageError> {
-    let picture = image::load_from_memory_with_format(png, image::ImageFormat::Png)?;
-    let height = picture.height() * PICTURE_WIDTH / picture.width().max(1);
-    let small = picture.resize_exact(PICTURE_WIDTH, height, image::imageops::FilterType::Triangle).into_rgb8();
-    let mut jpeg = std::io::Cursor::new(Vec::new());
-    small.write_to(&mut jpeg, image::ImageFormat::Jpeg)?;
-    Ok(jpeg.into_inner())
-}
+const NO_PICTURE: &str = "there is a password on this page, so it cannot be looked at; use the names of the list";
+const PICTURE_FAILED: &str = "no picture can be taken now; go on with the names of the list";
 
 fn ms(since: Instant) -> f64 {
     since.elapsed().as_secs_f64() * 1000.0

@@ -1,0 +1,30 @@
+[package]
+name = "freefall-route"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "Holds the way into the phone inside the packet tunnel of the app, which iOS does not put to sleep, and works over it."
+
+[lib]
+crate-type = ["staticlib"]
+
+[dependencies]
+freefall = { path = "../mac" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+futures-util = "0.3"
+tokio = { version = "1", features = ["rt", "time", "sync"] }
+
+# as in ../mac
+[patch.crates-io]
+jktcp = { path = "../mac/vendor/jktcp" }
+
+[profile.release]
+codegen-units = 1
+lto = "fat"
+# iOS ends a tunnel that takes more than 50 MB
+opt-level = "s"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+unwrap_used = "deny"

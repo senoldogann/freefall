@@ -4,18 +4,19 @@ use std::collections::HashMap;
 use std::io::Cursor;
 
 use plist::{Dictionary, Uid, Value};
+use serde::{Deserialize, Serialize};
 
 use super::AxError;
 
 /// An element as the phone names it: the process it lives in and an id within that process.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct ObjectRef {
     pub pid: i64,
     pub id: u64,
     pub is_app: bool,
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum Param {
     Int(i64),
     Ints(Vec<i64>),
@@ -45,7 +46,7 @@ impl Request {
 }
 
 /// An `AXPTranslatorResponse`.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Response {
     pub kind: i64,
     /// Not 0 when the phone reports something by itself instead of answering.
@@ -56,11 +57,12 @@ pub struct Response {
 }
 
 /// A value out of an archive.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum Data {
     Null,
     Bool(bool),
-    Int(i128),
+    /// Written as text: ids go up to the largest u64, and serde reads no i128 inside a message that says its kind itself.
+    Int(#[serde(with = "as_text")] i128),
     Real(f64),
     Text(String),
     Bytes(Vec<u8>),
@@ -68,6 +70,19 @@ pub enum Data {
     List(Vec<Data>),
     Map(Vec<(Data, Data)>),
     Object { class: String, fields: HashMap<String, Data> },
+}
+
+mod as_text {
+    use serde::de::Error;
+    use serde::{Deserialize, Deserializer, Serializer};
+
+    pub fn serialize<S: Serializer>(value: &i128, to: S) -> Result<S::Ok, S::Error> {
+        to.collect_str(value)
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(from: D) -> Result<i128, D::Error> {
+        String::deserialize(from)?.parse().map_err(D::Error::custom)
+    }
 }
 
 impl Data {

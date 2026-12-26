@@ -7,10 +7,12 @@ use std::time::{Duration, Instant};
 
 use tracing::info;
 
+use super::heed::within;
 use super::{ServeError, Service, TICK, now};
 use crate::aside::Behind;
-use crate::bell::Bell;
-use crate::phone::{Phone, PhoneError};
+use crate::bell::{Bell, Place};
+use crate::core::schedule;
+use crate::phone::{KnownSecrets, Phone, PhoneError};
 use crate::way::{Route, Way};
 
 /// A phone that was locked for so long and has nothing to do is let go.
@@ -26,17 +28,32 @@ const HEAD_START: Duration = Duration::from_secs(8);
 /// a lift says nothing for a while.
 const TIME_TO_OPEN: Duration = Duration::from_secs(10);
 
+/// While something planned is due so soon the phone is not left to itself.
+const SOON: Duration = Duration::from_secs(60);
+
 /// The phone, over the way that is open already if there is one. That one is given up only when it has gone: whatever else broke
 /// is opened anew over it, but a new way may not be had until the phone is on some Wi-Fi again.
 pub(super) async fn reach(open: Option<&Route>, way: &mut Way) -> Result<Phone, PhoneError> {
-    if let Some(route) = open.filter(|route| !route.is_gone()) {
-        match tokio::time::timeout(TIME_TO_OPEN, Phone::over(route.clone(), way)).await {
-            Ok(Ok(phone)) => return Ok(phone),
-            Ok(Err(error)) => info!(%error, "nothing opens over the way that was there"),
-            Err(_) => info!("nobody answers over the way that was there"),
-        }
+    // for a test at home of what the phone does by itself (`tools/alone.sh`): as if iOS let nobody in
+    if std::env::var_os("FREEFALL_STAY_OUT").is_some() {
+        tokio::time::sleep(TIME_TO_OPEN).await;
+        return Err(PhoneError::OutOfReach);
     }
-    Phone::connect(way).await
+    match go_over(open, way).await {
+        Some(phone) => Ok(phone),
+        None => Phone::connect(way).await,
+    }
+}
+
+/// The phone over the way that is open already, and no other.
+pub(super) async fn go_over(open: Option<&Route>, way: &mut Way) -> Option<Phone> {
+    let route = open.filter(|route| !route.is_gone())?;
+    match tokio::time::timeout(TIME_TO_OPEN, Phone::over(route.clone(), way, KnownSecrets::default())).await {
+        Ok(Ok(phone)) => return Some(phone),
+        Ok(Err(error)) => info!(%error, "nothing opens over the way that was there"),
+        Err(_) => info!("nobody answers over the way that was there"),
+    }
+    None
 }
 
 /// Whether nobody needs the phone for a while: how long it has been locked, and how long it is until something is to be done.
@@ -45,9 +62,19 @@ pub(super) fn may_rest(locked: Option<Duration>, until_next: Option<Duration>) -
 }
 
 impl Service {
-    /// Where the phone can ring, if it is reached from anywhere.
-    pub(super) async fn hang_bell(&self) -> Bell {
-        Bell::hang(self.way.address()).await
+    /// Has the phone ring and call where it finds this Mac now, if it is reached from anywhere.
+    pub(super) async fn hang_bell(&mut self) {
+        let place = match self.way.address() {
+            Some(phone) => Place::towards(phone).await,
+            None => None,
+        };
+        if place != self.bell.place() {
+            // the old one may hang where the new one is to be
+            self.bell = Bell::silent();
+            if let Some(place) = place {
+                self.bell = Bell::hang(place).await;
+            }
+        }
     }
 
     /// How long it is until something planned is due.
@@ -55,6 +82,12 @@ impl Service {
         let moment = now();
         let next = self.plans.all().iter().filter_map(|plan| plan.when.next(moment)).min()?;
         Some(next.duration_since(moment).unsigned_abs())
+    }
+
+    /// Whether there is something that a Mac in the phone itself does better: what is planned, also on a locked phone, and locking it again.
+    pub(super) fn needs_the_phone(&self) -> bool {
+        let is_due = schedule::due(self.plans.all(), now()).is_some() || self.until_next().is_some_and(|left| left < SOON);
+        is_due || self.opened.is_some()
     }
 
     /// Whether the phone may be let go now, if nobody needs it. A way that closed during a rest shows that resting costs the way.
@@ -65,7 +98,7 @@ impl Service {
     /// Lets the phone sleep, with nothing going over the way to it, until it rings, something is due, or somebody on this Mac wants
     /// it.
     pub(super) async fn rest(&mut self, route: &Route) -> Result<(), ServeError> {
-        let bell = self.hang_bell().await;
+        self.hang_bell().await;
         if let Err(error) = route.fall_silent() {
             info!(%error, "the way cannot fall silent");
         }
@@ -75,22 +108,21 @@ impl Service {
         ticks.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         let why = loop {
             tokio::select! {
-                () = bell.rings() => {
+                () = self.bell.rings() => {
                     self.rang = Some(Instant::now());
                     break "it rings";
+                }
+                line = self.bell.call() => {
+                    self.called = Some(line);
+                    self.rang = Some(Instant::now());
+                    break "it calls";
                 }
                 Some(words) = self.rehearsals.recv() => {
                     self.rehearsed = Some(words);
                     break "somebody wants to try something";
                 }
                 // what was begun before goes on without the phone
-                Some(found) = self.keeper.found() => self.learn(&found, &mut None, None)?,
-                Some((pattern, lines)) = self.lessons.1.recv() => {
-                    self.habits.learn(&pattern, lines, now())?;
-                    self.last_habit = Some((pattern, Instant::now()));
-                }
-                Some(news) = self.brains.news() => self.brains.take(news)?,
-                Some(sign_in) = self.sign_ins.1.recv() => drop(self.meet(sign_in)),
+                news = within(&mut self.keeper, &mut self.lessons.1, &mut self.brains, &mut self.sign_ins.1) => self.take_in(news, &mut None, None)?,
                 _ = ticks.tick() => {
                     if route.is_gone() {
                         self.has_lost_way_at_rest = true;

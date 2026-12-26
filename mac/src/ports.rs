@@ -5,22 +5,56 @@ use std::future::Future;
 use std::time::Duration;
 
 use crate::ax::session::Session;
-use crate::ax::{Element, ObjectRef, Translator};
+use crate::ax::{Act, AxError, Element, ObjectRef, Translator};
 use crate::brain::{Brain, BrainError};
-use crate::core::command::Command;
+use crate::core::action::Direction;
+use crate::core::command::{Command, Place};
 use crate::core::layout::Installed;
+use crate::core::screen::{HOME_SCREEN, Screen};
 use crate::phone::{Phone, PhoneError, Spot, Typing};
+use crate::watch::{Looked, Pages, Wait};
 
 /// Each of these does what the method of the same name does on `Phone`.
-pub trait Device {
+pub trait Device: Sized {
     type Eyes: Translator;
     /// A text on its way into a field. It has to end in `paste` or `take_back`.
     type Typing;
 
+    /// Whether anything can be seen or pressed. If not, only our own app hears what is to be done (`crate::afar`).
+    fn is_in_reach(&self) -> bool;
     fn eyes(&self) -> &Self::Eyes;
     fn reopen_eyes(&mut self) -> impl Future<Output = Result<(), PhoneError>>;
     fn conceal(&self, elements: Vec<Element>, may_show_codes: bool) -> (Vec<Element>, bool);
     fn is_secret(&self, field: ObjectRef) -> bool;
+    /// Reads the screen in front without its secrets. Overridden by `BridgeDevice` so the whole AX tree walk and secret
+    /// redaction happen locally on the phone in one round trip.
+    fn read_front(&self, owner: &str, last: &Screen) -> impl Future<Output = Result<Screen, AxError>> {
+        async move { Ok(crate::agent::shown(self, crate::ax::read_front(self.eyes(), &last.skeleton).await?, owner)) }
+    }
+    /// Looks once. Whoever waits for something looks again himself, unless the phone waits for him (`BridgeDevice`).
+    fn look(&self, owner: &str, last: &Screen, _wait: Wait) -> impl Future<Output = Result<Looked, AxError>> {
+        async move { Ok(Looked { screen: self.read_front(owner, last).await?, is_still: false }) }
+    }
+    /// Does something and returns whether it was done, and with a phone that waits by itself also the page as soon as it has changed.
+    fn act(&self, object: ObjectRef, act: Act, _owner: &str, _last: &Screen, _quiet: Duration) -> impl Future<Output = Result<(bool, Option<Looked>), AxError>> {
+        async move { Ok((crate::ax::act(self.eyes(), object, act).await?, None)) }
+    }
+    /// Reads on from the page `now`, page by page.
+    fn read_on(&mut self, owner: &str, now: Screen, direction: Direction, pages: usize, most: usize) -> impl Future<Output = Result<Pages, PhoneError>> {
+        crate::watch::read_on(self, owner, now, direction, pages, most)
+    }
+    /// Opens an app and returns when it is in front.
+    fn go_to(&mut self, bundle_id: &str, link: Option<&str>) -> impl Future<Output = Result<(), PhoneError>> {
+        async move {
+            let process = self.open(bundle_id, link).await?;
+            crate::watch::arrive(self, process).await;
+            Ok(())
+        }
+    }
+    /// Reads what iOS has laid over an app (Control Center or Notifications). Overridden by `BridgeDevice` for one round trip.
+    fn read_panel(&self, owner: &str, panel: Place) -> impl Future<Output = Result<Option<Screen>, AxError>> {
+        async move { crate::agent::scan_panel(self, owner, panel).await }
+    }
     fn open(&mut self, bundle_id: &str, link: Option<&str>) -> impl Future<Output = Result<i64, PhoneError>>;
     fn touch(&mut self, spot: Spot, hold: Duration) -> impl Future<Output = Result<(), PhoneError>>;
     fn drag(&mut self, start: Spot, end: Spot, time: Duration) -> impl Future<Output = Result<(), PhoneError>>;
@@ -29,6 +63,7 @@ pub trait Device {
     fn take_back(&mut self, typing: Self::Typing) -> impl Future<Output = Result<(), PhoneError>>;
     fn let_go(&mut self);
     fn press_return(&mut self) -> impl Future<Output = Result<(), PhoneError>>;
+    /// A small JPEG of the screen.
     fn picture(&mut self) -> impl Future<Output = Result<Vec<u8>, PhoneError>>;
     fn perform(&mut self, command: &Command) -> impl Future<Output = Result<bool, PhoneError>>;
     fn home_screen(&mut self) -> impl Future<Output = Result<(plist::Value, Vec<Installed>), PhoneError>>;
@@ -39,8 +74,27 @@ impl Device for Phone {
     type Eyes = Session;
     type Typing = Typing;
 
+    fn is_in_reach(&self) -> bool {
+        true
+    }
+
     fn eyes(&self) -> &Session {
         self.eyes()
+    }
+
+    async fn read_front(&self, owner: &str, last: &Screen) -> Result<Screen, AxError> {
+        let page = crate::ax::read_under(self.eyes(), self.root().await?, &last.skeleton).await?;
+        Ok(crate::agent::shown(self, page, owner))
+    }
+
+    async fn go_to(&mut self, bundle_id: &str, link: Option<&str>) -> Result<(), PhoneError> {
+        // the home screen is always there to be read, and an app that is sent to a page still shows the one from before
+        if bundle_id == HOME_SCREEN || link.is_some() {
+            let process = self.open(bundle_id, link).await?;
+            crate::watch::arrive(self, process).await;
+            return Ok(());
+        }
+        self.go_to(bundle_id).await
     }
 
     async fn reopen_eyes(&mut self) -> Result<(), PhoneError> {
@@ -60,10 +114,12 @@ impl Device for Phone {
     }
 
     async fn touch(&mut self, spot: Spot, hold: Duration) -> Result<(), PhoneError> {
+        self.be_there().await;
         self.touch(spot, hold).await
     }
 
     async fn drag(&mut self, start: Spot, end: Spot, time: Duration) -> Result<(), PhoneError> {
+        self.be_there().await;
         self.drag(start, end, time).await
     }
 
@@ -72,6 +128,7 @@ impl Device for Phone {
     }
 
     async fn paste(&mut self, typing: Typing, field: ObjectRef, text: &str) -> Result<(), PhoneError> {
+        self.be_there().await;
         self.paste(typing, field, text).await
     }
 
@@ -84,14 +141,17 @@ impl Device for Phone {
     }
 
     async fn press_return(&mut self) -> Result<(), PhoneError> {
+        self.be_there().await;
         self.press_return().await
     }
 
     async fn picture(&mut self) -> Result<Vec<u8>, PhoneError> {
-        self.picture().await
+        self.be_there().await;
+        self.small_picture().await
     }
 
     async fn perform(&mut self, command: &Command) -> Result<bool, PhoneError> {
+        self.be_there().await;
         self.perform(command).await
     }
 

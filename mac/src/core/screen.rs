@@ -57,7 +57,7 @@ impl Role {
     }
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Item {
     pub object: ObjectRef,
     pub role: Role,
@@ -69,6 +69,9 @@ pub struct Item {
     pub is_selected: bool,
     pub is_enabled: bool,
     pub is_focused: bool,
+    /// It stands on a web page, whichever app shows that. An app on the phone that is older does not say so.
+    #[serde(default)]
+    pub is_web: bool,
     pub frame: Rect,
 }
 
@@ -91,7 +94,7 @@ impl Item {
 /// What the phone calls its home screen, and what is in front while iOS itself asks something.
 pub const HOME_SCREEN: &str = "com.apple.springboard";
 
-#[derive(Debug, Clone, PartialEq, Default)]
+#[derive(Debug, Clone, PartialEq, Default, serde::Serialize, serde::Deserialize)]
 pub struct Screen {
     pub app: String,
     pub bundle_id: String,
@@ -222,6 +225,7 @@ fn item(element: &Element, role: Role) -> Item {
         is_selected: element.has(traits::SELECTED),
         is_enabled: !element.has(traits::DISABLED),
         is_focused: element.is_focused,
+        is_web: element.has(traits::WEB),
         frame: element.frame,
     }
 }
@@ -355,7 +359,9 @@ const PURPOSES: [&[&str]; 4] = [&["ara", "arama", "arayin", "search", "find"], &
 /// What closes a sheet without keeping or throwing away anything.
 pub fn closing(screen: &Screen) -> Option<ObjectRef> {
     let is_on_top = |item: &Item| item.frame.center().1 < screen.frame.height / 4.0;
-    screen.items.iter().find(|item| item.role == Role::Button && item.is_enabled && is_on_top(item) && ["kapat", "close"].contains(&fold(&item.label).trim())).map(|item| item.object)
+    // since iOS 26 a search stands at the lower edge, and an app that was left in it opens in it again
+    let is_beside_search = |item: &Item| screen.items.iter().any(|field| field.role == Role::Search && (field.frame.center().1 - item.frame.center().1).abs() < field.frame.height.max(30.0));
+    screen.items.iter().find(|item| item.role == Role::Button && item.is_enabled && (is_on_top(item) || is_beside_search(item)) && ["kapat", "close"].contains(&fold(&item.label).trim())).map(|item| item.object)
 }
 
 /// Finds the search field or the search tab whatever it is called, and "Kapat" where it says "Close".
@@ -418,12 +424,17 @@ fn fit(name: &str, item: &Item) -> i32 {
     }
 }
 
+/// "veriler" of "veri", "notlarım" of "not".
+fn is_plural(many: &str, one: &str) -> bool {
+    one.len() > 2 && many.strip_prefix(one).is_some_and(|ending| ending.starts_with("ler") || ending.starts_with("lar"))
+}
+
 /// Whether every wanted word begins like a word of the label, in the same order. Turkish says most things with
 /// endings: "Arkaya Dokunma" means "Arkaya Dokun".
 fn words_alike(wanted: &str, label: &str) -> bool {
     let alike = |a: &str, b: &str| {
         let common = a.chars().zip(b.chars()).take_while(|(a, b)| a == b).count();
-        common >= 4 && common * 5 >= a.chars().count().max(b.chars().count()) * 3 || a == b
+        common >= 4 && common * 5 >= a.chars().count().max(b.chars().count()) * 3 || a == b || is_plural(a, b) || is_plural(b, a)
     };
     let mut words = label.split_whitespace();
     wanted.split_whitespace().all(|word| words.any(|other| alike(word, other)))
@@ -502,6 +513,18 @@ pub(crate) mod tests {
         root.frame = Rect { x: 0.0, y: 0.0, width: 440.0, height: 956.0 };
         let rows = rows.iter().enumerate().map(|(i, (kind, bits, label, value))| element(*kind, *bits, label, value, 100.0 + 60.0 * i as f64));
         encode("Ayarlar", &std::iter::once(root).chain(rows).collect::<Vec<_>>())
+    }
+
+    #[test]
+    fn a_search_at_the_lower_edge_can_be_closed() {
+        let shown = |label: &str, y: f64| {
+            let mut root = element(1, 0, "Notlar", "", 0.0);
+            root.frame = Rect { x: 0.0, y: 0.0, width: 440.0, height: 956.0 };
+            encode("Notlar", &[root, element(45, traits::SEARCH_FIELD, "Ara", "süt", 860.0), element(9, traits::BUTTON, label, "", y)])
+        };
+        assert!(closing(&shown("kapat", 861.0)).is_some());
+        // what stands anywhere else may close something that nobody wants closed
+        assert!(closing(&shown("kapat", 500.0)).is_none() && closing(&shown("Bitti", 861.0)).is_none());
     }
 
     #[test]
@@ -599,6 +622,9 @@ pub(crate) mod tests {
         assert!(matches!(find_to_press("Arkaya Dokunma", &screen), Found::One(item) if item.label == "Arkaya Dokun"));
         assert!(matches!(find_to_read("Arkaya Dokunma", &screen), Found::One(item) if item.role == Role::Text));
         assert_eq!(find_to_press("Bluetooth", &screen), Found::None);
+        let settings = page(&[(9, 1, "Depolama ve veriler", ""), (9, 1, "Verici", "")]);
+        assert!(matches!(find_to_press("Depolama ve veri", &settings), Found::One(item) if item.label == "Depolama ve veriler"));
+        assert_eq!(find_to_press("Depo", &page(&[(9, 1, "Leylak", "")])), Found::None);
     }
 
     #[test]

@@ -4,11 +4,14 @@ import Darwin
 /// this phone away from home, too.
 enum PrivateNetwork {
     /// This phone's address in it, if the owner uses one: 100.64.0.0 to 100.127.255.255 on an interface of a VPN.
-    static var address: String? {
+    static var address: String? { addresses.first }
+
+    /// Every such address. Freefall's own tunnel has one, too.
+    static var addresses: [String] {
         var first: UnsafeMutablePointer<ifaddrs>?
-        guard getifaddrs(&first) == 0 else { return nil }
+        guard getifaddrs(&first) == 0 else { return [] }
         defer { freeifaddrs(first) }
-        return sequence(first: first, next: { $0?.pointee.ifa_next }).lazy.compactMap { $0?.pointee }.compactMap(address).first
+        return sequence(first: first, next: { $0?.pointee.ifa_next }).compactMap { $0?.pointee }.compactMap(address)
     }
 
     /// Rings at the Mac with a single packet. Its network brings the packet there from wherever this phone is, and nobody has to

@@ -3,6 +3,37 @@
 use super::action::{Action, Aim, Direction};
 use super::screen::Screen;
 
+/// What is being done, for the sign in the Dynamic Island.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Doing {
+    Thinking,
+    Searching,
+    Opening,
+    Pressing,
+    Writing,
+    Reading,
+    Waiting,
+    Planning,
+    /// Something the phone does by itself, such as an alarm.
+    Phone,
+}
+
+pub fn doing(action: &Action) -> Doing {
+    match action {
+        Action::Web(_) => Doing::Searching,
+        Action::Open { .. } | Action::Find { .. } | Action::Home | Action::Back => Doing::Opening,
+        Action::Tap(_) | Action::Hold(_) | Action::Set(..) | Action::Enter | Action::Touch(..) => Doing::Pressing,
+        Action::Type(..) => Doing::Writing,
+        Action::Wait | Action::Need(..) => Doing::Waiting,
+        Action::Part(_) | Action::Schedule { .. } | Action::Unschedule(_) => Doing::Planning,
+        Action::Order(..) | Action::Deed(_) => Doing::Phone,
+        Action::Scroll(_) | Action::Top | Action::ReadOn(..) | Action::Keep(..) | Action::KeepValue(..) | Action::Expect(_) | Action::Look | Action::Picture | Action::AnswerValue(_) | Action::Answer(_) | Action::Done(_) | Action::Fail(_) => {
+            Doing::Reading
+        }
+    }
+}
+
 pub fn narrate(action: &Action, seen: &Screen) -> String {
     let name = |aim: &Aim| match aim {
         Aim::Name(name) => Some(name.clone()),
@@ -19,6 +50,7 @@ pub fn narrate(action: &Action, seen: &Screen) -> String {
         Action::Type(aim, _) => with(aim, "yazılıyor", "Yazılıyor"),
         Action::Set(aim, value) => with(aim, &format!("{value} yapılıyor"), "Ayarlanıyor"),
         Action::Enter => "Onaylanıyor".into(),
+        Action::Web(_) => "İnternete bakılıyor".into(),
         Action::Scroll(Direction::Down) => "Aşağıya bakılıyor".into(),
         Action::Scroll(Direction::Up) | Action::Top => "Yukarıya bakılıyor".into(),
         Action::ReadOn(..) => "Sayfa okunuyor".into(),
@@ -40,6 +72,7 @@ pub fn narrate(action: &Action, seen: &Screen) -> String {
             "agenda" => "Takvime bakılıyor",
             "alarms" => "Alarmlara bakılıyor",
             "silence" => "Alarm siliniyor",
+            "phone" => "Telefona bakılıyor",
             _ => "Havaya bakılıyor",
         }
         .into(),

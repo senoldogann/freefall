@@ -1,36 +1,42 @@
 import Looks
 import SwiftUI
 
-/// The voices on this phone. A tap chooses one and lets it introduce itself.
+/// Fills the page "Ses" of the package with the voices on this phone.
 struct VoicePage: View {
     let assistant: Assistant
     @AppStorage(Voice.key) private var chosen = Voice.chosen
+    @AppStorage(Mouth.isLoudKey) private var isLoud = true
+    /// The one that is saying who it is.
+    @State private var speaking: Voice?
 
     var body: some View {
-        Page {
-            Section {
-                ForEach(Voice.all) { voice in
-                    Button { choose(voice) } label: {
-                        LabeledContent {
-                            Sign(.check).foregroundStyle(.signalText).opacity(voice == chosen ? 1 : 0)
-                        } label: {
-                            Text(voice.name)
-                            Text(voice.character).typeset(\.detail).foregroundStyle(.soft)
-                        }
-                        .contentShape(.rect)
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityAddTraits(voice == chosen ? .isSelected : [])
-                }
-            } footer: {
-                Footer("Sesler telefonun içinde üretilir; söylediklerim hiçbir yere gönderilmez. Dinlemek için birine dokun.")
-            }
+        VoiceScreen(
+            state: VoiceState(isLoud: isLoud, voices: Voice.all.map(\.entry), chosen: chosen.entry, speaking: speaking?.rawValue, isBusy: assistant.phase.isBusy),
+            actions: VoiceActions(setLoud: { isLoud = $0 }, choose: choose, listen: { speaking = Voice(rawValue: $0.id) }, hush: hush)
+        )
+        // begins anew with another voice
+        .task(id: speaking) {
+            guard let speaking else { return }
+            await assistant.introduce(speaking)
+            if !Task.isCancelled { self.speaking = nil }
         }
-        .navigationTitle("Ses")
+        .onDisappear(perform: hush)
     }
 
-    private func choose(_ voice: Voice) {
+    /// Whoever chooses a voice hears it, too.
+    private func choose(_ entry: VoiceEntry) {
+        guard let voice = Voice(rawValue: entry.id) else { return }
         chosen = voice
-        assistant.introduce(voice)
+        speaking = voice
     }
+
+    private func hush() {
+        guard speaking != nil else { return }
+        speaking = nil
+        assistant.stopIntroducing()
+    }
+}
+
+private extension Voice {
+    var entry: VoiceEntry { VoiceEntry(id: rawValue, name: name, character: character) }
 }

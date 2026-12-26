@@ -91,7 +91,7 @@ final class Visitor {
     private func leaveIfDue() {
         guard stay != nil, let activeSince, UIApplication.shared.applicationState == .active else { return }
         let now = ContinuousClock.now
-        switch Visit.step(after: now - activeSince, isReady: isReady, hasMac: Assistant.shared.isMacThere, sinceTried: tried.map { now - $0 }) {
+        switch Visit.step(after: now - activeSince, isReady: isReady, hasMac: Assistant.shared.isScreenInReach, sinceTried: tried.map { now - $0 }) {
         case .stay: return
         case .askMac: Assistant.shared.stepAside()
         case .goHome: UIApplication.shared.goHome()

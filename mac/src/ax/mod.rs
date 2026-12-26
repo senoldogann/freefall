@@ -10,6 +10,7 @@ use std::future::Future;
 
 use futures_util::StreamExt;
 use futures_util::stream::FuturesUnordered;
+use serde::{Deserialize, Serialize};
 
 pub use archive::{Data, ObjectRef, Param, Request, Response};
 
@@ -92,13 +93,16 @@ pub mod traits {
     pub const SEARCH_FIELD: u64 = 1 << 10;
     pub const ADJUSTABLE: u64 = 1 << 12;
     pub const HEADER: u64 = 1 << 16;
+    /// WebKit gives it to everything that stands on a web page (WebAccessibilityObjectWrapperIOS.mm). The number is kAXWebContentTrait of
+    /// AXRuntime.
+    pub const WEB: u64 = 1 << 17;
     pub const TEXT_FIELD: u64 = 1 << 18;
     pub const BACK_BUTTON: u64 = 1 << 27;
     pub const TAB: u64 = 1 << 28;
     pub const SWITCH: u64 = 1 << 53;
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize)]
 pub struct Rect {
     pub x: f64,
     pub y: f64,
@@ -116,7 +120,7 @@ impl Rect {
     }
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Element {
     pub object: ObjectRef,
     pub parent: Option<usize>,
@@ -201,8 +205,16 @@ pub async fn set_value(translator: &impl Translator, object: ObjectRef, text: &s
 
 /// Returns whether the element says it did it.
 pub async fn act(translator: &impl Translator, object: ObjectRef, act: Act) -> Result<bool, AxError> {
-    let request = Request { action: act as i64, ..plain(kind::ACTION, Some(object)) };
-    Ok(ask(translator, request).await?.result.int() != Some(0))
+    Ok(was_done(&ask(translator, acting(object, act)).await?))
+}
+
+/// What is asked for it.
+pub fn acting(object: ObjectRef, act: Act) -> Request {
+    Request { action: act as i64, ..plain(kind::ACTION, Some(object)) }
+}
+
+pub fn was_done(response: &Response) -> bool {
+    response.result.int() != Some(0)
 }
 
 /// The app an element belongs to.
@@ -224,7 +236,7 @@ const MOST_ELEMENTS: usize = 1500;
 const MOST_AT_ONCE: usize = 48;
 
 /// The elements of a page that had others in them.
-#[derive(Debug, Clone, PartialEq, Default)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 pub struct Skeleton(Vec<ObjectRef>);
 
 impl Skeleton {
@@ -247,7 +259,11 @@ pub struct Page {
 
 /// Reads what is in front. `last` is the skeleton of what was read before, whatever that was.
 pub async fn read_front(translator: &impl Translator, last: &Skeleton) -> Result<Page, AxError> {
-    let root = front_app(translator).await?;
+    read_under(translator, front_app(translator).await?, last).await
+}
+
+/// Reads the app `root`.
+pub async fn read_under(translator: &impl Translator, root: ObjectRef, last: &Skeleton) -> Result<Page, AxError> {
     let (elements, bundle_id) = tokio::join!(walk_again(translator, root, last), bundle_id(translator, root));
     Ok(Page { elements: elements?, bundle_id: bundle_id? })
 }

@@ -1,13 +1,16 @@
 //! Freefall drives an iPhone for its owner: it reads the screen, lets Claude decide and acts.
 
 pub mod abilities;
+pub mod afar;
 pub mod agent;
+pub mod alone;
 pub mod aside;
 pub mod awake;
 pub mod ax;
 pub mod bell;
 pub mod brain;
 pub mod brains;
+pub mod bridge;
 pub mod clipboard;
 pub mod companion;
 pub mod consent;
@@ -19,6 +22,7 @@ pub mod keeper;
 pub mod log;
 pub mod memory;
 pub mod phone;
+pub mod picture;
 pub mod ports;
 pub mod remote;
 pub mod seal;
@@ -26,4 +30,6 @@ pub mod serve;
 pub mod setup;
 pub mod store;
 pub mod teacher;
+pub mod watch;
 pub mod way;
+pub mod web;

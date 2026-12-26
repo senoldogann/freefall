@@ -7,6 +7,11 @@ import Testing
 @MainActor
 @Suite("Where a look says that its stage needs no clock, nothing on it uses one")
 struct ClockTests {
+    @Test("the time of a living screen is exact enough for a shader, which counts in 32 bits, even after a day")
+    func exact() {
+        #expect(Float(Clock.seconds(at: .now.addingTimeInterval(86_400))).ulp < 0.01)
+    }
+
     /// It would stand still on the phone, and pictures do not show that, because they have a clock of their own.
     @Test(arguments: Look.all, [Phase.listening, .working, .asking])
     func rest(look: Look, phase: Phase) throws {

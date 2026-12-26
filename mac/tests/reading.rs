@@ -9,6 +9,7 @@ use std::time::{Duration, Instant};
 use freefall::agent::{Agent, Event, Outcome, Start, Task};
 use freefall::brain::{Brain, Thinker};
 use freefall::consent::Consent;
+use freefall::core::atlas::{Atlas, Told};
 use freefall::core::guard::{Limits, Mode};
 use freefall::core::prompt;
 use freefall::core::words::fold;
@@ -92,8 +93,8 @@ async fn the_real_claude_reads_long_pages_in_few_thoughts() {
         let mut claude = Brain::start(&Thinker::plan("claude-sonnet-5-6"), &prompt::SYSTEM);
         tokio::time::sleep(Duration::from_secs(3)).await;
         let task = Task {
-            request: said, words: said, plans: &mut plans, layouts: &mut layouts, facts: Vec::new(), is_following: false, known: Vec::new(), limits: Limits { may_change: true, apps: None },
-            consent: Consent { mode: Mode::Smart, judge: None, owner: None }, book: Book::new(&mut no_jobs, "a1", said, None), hands: None, stopped,
+            request: said, words: said, plans: &mut plans, layouts: &mut layouts, facts: Vec::new(), atlas: &Atlas::default(), told: &mut Told::new(), his: Vec::new(), is_following: false, known: Vec::new(), limits: Limits { may_change: true, apps: None },
+            consent: Consent { mode: Mode::Smart, judge: None, owner: None }, book: Book::new(&mut no_jobs, "a1", said, None), hands: None, web: None, stopped,
         };
         let start = Instant::now();
         let tell = |event: Event| if let Event::Step { line, ms, .. } = event { println!("        {line}  {ms:.0} ms") };
@@ -105,4 +106,16 @@ async fn the_real_claude_reads_long_pages_in_few_thoughts() {
         }
     }
     assert!(wrong.is_empty(), "{wrong:?}");
+}
+
+/// Apple does not give its weather to our app, and then its own app is read without anybody thinking about the way there.
+#[tokio::test(start_paused = true)]
+async fn the_weather_is_on_the_screen_if_our_app_does_not_tell_it() {
+    let mut team = Team::new(&["weather \"2099-12-27\"", "agenda \"2099-12-27\""], &[]);
+    team.claude.then(&["answer \"Kar yağacak.\""]);
+    let report = carry_out(&World::new(), "Yarın hava nasıl", Vec::new(), &mut team).await;
+    assert_eq!((report.thoughts, report.outcome), (2, Outcome::Answer("Kar yağacak.".into())));
+    assert!(team.claude.asked[1].contains("Kar yağışı"), "{}", team.claude.asked[1]);
+    // the next time already the first thought sees it
+    assert_eq!(report.way, ["open \"Hava Durumu\"", "look", "answer \"Kar yağacak.\""]);
 }

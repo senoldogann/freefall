@@ -8,8 +8,17 @@ import SwiftUI
 public enum Survey {
     /// Where each part of the main screen lies, in points of the phone. A part that was placed twice is there twice.
     public static func parts(of state: HomeState, wearing taste: Taste, at textSize: DynamicTypeSize, on model: Model) -> [HomePart: [CGRect]] {
+        parts(of: HomeScreen(state: state, level: { Samples.level }, actions: .none), wearing: taste, at: textSize, on: model)
+    }
+
+    /// The same with a long answer unfolded.
+    public static func parts(ofUnfolded state: HomeState, wearing taste: Taste, at textSize: DynamicTypeSize, on model: Model) -> [HomePart: [CGRect]] {
+        parts(of: HomeScreen(unfolded: state), wearing: taste, at: textSize, on: model)
+    }
+
+    private static func parts(of home: HomeScreen, wearing taste: Taste, at textSize: DynamicTypeSize, on model: Model) -> [HomePart: [CGRect]] {
         let found = Found()
-        let screen = Phone(model) { HomeScreen(state: state, level: { Samples.level }, actions: .none).wearing(taste) }
+        let screen = Phone(model) { home.wearing(taste) }
             .environment(\.frozenTime, Samples.time)
             .dynamicTypeSize(textSize)
             .overlayPreferenceValue(PlacedParts.self) { parts in
@@ -64,17 +73,26 @@ public struct Pixels {
         self.scale = scale
     }
 
-    /// Red, green and blue of a sample every few points, each 0...1.
+    /// Red, green and blue of a sample every few points, each 0...1. A sample is what lies behind one stroke of a letter and around it, five
+    /// points wide: a star of less than a point, which every graphics chip puts elsewhere, hides no letter.
     public func samples(in area: CGRect, every step: CGFloat) -> [[Double]] {
-        stride(from: area.minY, to: area.maxY, by: step).flatMap { y in stride(from: area.minX, to: area.maxX, by: step).compactMap { x in color(x, y) } }
+        stride(from: area.minY, to: area.maxY, by: step).flatMap { y in stride(from: area.minX, to: area.maxX, by: step).compactMap { x in mean(x, y) } }
     }
 
-    private func color(_ x: CGFloat, _ y: CGFloat) -> [Double]? {
-        let column = Int(x * scale), row = Int(y * scale)
-        guard (0..<width).contains(column), (0..<height).contains(row) else { return nil }
-        // the camera writes blue, green, red
-        let start = (row * width + column) * 4
-        return [2, 1, 0].map { Double(bytes[start + $0]) / 255 }
+    private func mean(_ x: CGFloat, _ y: CGFloat) -> [Double]? {
+        let side = Int(5 * scale), left = Int(x * scale), top = Int(y * scale)
+        let columns = max(0, left)..<max(0, left, min(width, left + side)), rows = max(0, top)..<max(0, top, min(height, top + side))
+        guard !columns.isEmpty, !rows.isEmpty else { return nil }
+        var (blue, green, red) = (0, 0, 0)
+        for row in rows {
+            for start in columns.lazy.map({ (row * width + $0) * 4 }) {
+                // the camera writes blue, green, red
+                blue += Int(bytes[start])
+                green += Int(bytes[start + 1])
+                red += Int(bytes[start + 2])
+            }
+        }
+        return [red, green, blue].map { Double($0) / Double(255 * columns.count * rows.count) }
     }
 }
 #endif

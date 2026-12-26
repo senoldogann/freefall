@@ -14,6 +14,8 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
 use crate::brains::Kept;
+use crate::core::atlas::Atlas;
+use crate::core::catalog::App;
 use crate::core::fact::Memory;
 use crate::core::habit::{self, Habit};
 use crate::core::provider::{Provider, Secret};
@@ -83,11 +85,14 @@ impl<T: Serialize + DeserializeOwned + Default> Shelf<T> {
     }
 
     fn replace(&mut self, content: T) -> Result<(), StoreError> {
-        let bytes = serde_json::to_vec_pretty(&content).map_err(|source| StoreError::Damaged { path: self.path.clone(), source })?;
-        let bytes = if let Some(seal) = &self.seal { closed(&self.path, &bytes, seal)? } else { bytes };
-        write(&self.path, &bytes)?;
+        self.write(serde_json::to_vec_pretty(&content))?;
         self.content = content;
         Ok(())
+    }
+
+    fn write(&self, content: serde_json::Result<Vec<u8>>) -> Result<(), StoreError> {
+        let bytes = content.map_err(|source| StoreError::Damaged { path: self.path.clone(), source })?;
+        write(&self.path, &if let Some(seal) = &self.seal { closed(&self.path, &bytes, seal)? } else { bytes })
     }
 }
 
@@ -294,6 +299,14 @@ impl Habits {
         self.0.replace(habit::learned(self.all(), pattern, lines, now))
     }
 
+    pub fn learn_so_far(&mut self, pattern: &str, lines: Vec<String>, now: DateTime) -> Result<(), StoreError> {
+        self.0.replace(habit::learned_so_far(self.all(), pattern, lines, now))
+    }
+
+    pub fn rephrase(&mut self, pattern: &str, others: &[String]) -> Result<(), StoreError> {
+        self.0.replace(habit::rephrased(self.all(), pattern, others))
+    }
+
     pub fn use_one(&mut self, pattern: &str, has_worked: bool, now: DateTime) -> Result<(), StoreError> {
         self.0.replace(habit::used(self.all(), pattern, has_worked, now))
     }
@@ -357,6 +370,23 @@ impl Layouts {
     }
 }
 
+/// The apps that were on the phone when it was last here, for whoever is asked to open one while nobody can enter it.
+pub struct Apps(Shelf<Vec<App>>);
+
+impl Apps {
+    pub fn load(seal: &Seal) -> Result<Self, StoreError> {
+        Shelf::sealed(&folder(), "apps", seal).map(Self)
+    }
+
+    pub fn all(&self) -> &[App] {
+        &self.0.content
+    }
+
+    pub fn replace(&mut self, apps: Vec<App>) -> Result<(), StoreError> {
+        if apps == self.0.content { Ok(()) } else { self.0.replace(apps) }
+    }
+}
+
 /// What is remembered about the owner.
 pub struct Facts(Shelf<Memory>);
 
@@ -371,6 +401,45 @@ impl Facts {
 
     pub fn change(&mut self, memory: Memory) -> Result<(), StoreError> {
         if memory == self.0.content { Ok(()) } else { self.0.replace(memory) }
+    }
+}
+
+/// What his apps look like. What is learned is written down when nobody waits; if this ends before, it is learned again.
+pub struct Maps {
+    shelf: Shelf<Atlas>,
+    is_written: bool,
+}
+
+impl Maps {
+    pub(crate) fn at(folder: &Path, seal: &Seal) -> Result<Self, StoreError> {
+        Ok(Self { shelf: Shelf::sealed(folder, "maps", seal)?, is_written: true })
+    }
+
+    pub fn now(&self) -> &Atlas {
+        &self.shelf.content
+    }
+
+    pub fn learn(&mut self, atlas: Atlas) {
+        self.is_written &= atlas == self.shelf.content;
+        self.shelf.content = atlas;
+    }
+
+    /// Writes down what was learned since the last time, once: a disk that refuses is not asked again before there is more.
+    pub fn write_down(&mut self) -> Result<(), StoreError> {
+        if std::mem::replace(&mut self.is_written, true) { Ok(()) } else { self.shelf.write(serde_json::to_vec(&self.shelf.content)) }
+    }
+
+    pub fn forget_if_changed(&mut self, atlas: Atlas) -> Result<(), StoreError> {
+        if atlas == self.shelf.content { Ok(()) } else { self.forget(atlas) }
+    }
+
+    /// Leaves only this, and what is gone from it is gone from the disk when this comes back.
+    pub fn forget(&mut self, atlas: Atlas) -> Result<(), StoreError> {
+        self.learn(atlas);
+        let done = self.write_down();
+        // this must not stay there, so it is tried once more
+        self.is_written = done.is_ok();
+        done
     }
 }
 

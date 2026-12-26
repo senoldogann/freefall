@@ -1,7 +1,8 @@
-import Looks
 import LooksStudio
 import SwiftUI
 import Testing
+
+@testable import Looks
 
 /// Light, dark, and both with Increase Contrast.
 enum Variant: CaseIterable {
@@ -33,8 +34,23 @@ struct PaletteTests {
             expect("signal", shade(\.signal), on: place, ground, over: ground, atLeast: forSigns)
             expect("ink", shade(\.ink), on: "quiet on \(place)", shade(\.quiet), over: ground, atLeast: forText)
         }
+        // the pages of the settings
+        for (place, ground) in [("page", shade(\.page)), ("card", shade(\.card))] {
+            expect("warning", shade(\.alerts.warning), on: place, ground, over: ground, atLeast: forText)
+            expect("danger", shade(\.alerts.danger), on: place, ground, over: ground, atLeast: forText)
+        }
+        expect("onBadge", shade(\.alerts.onBadge), on: "badge", shade(\.alerts.badge), over: shade(\.card), atLeast: forSigns)
         expect("onDeep", shade(\.onDeep), on: "deep", shade(\.deep), over: shade(\.ground), atLeast: forText)
         expect("onSignal", shade(\.onSignal), on: "signal", shade(\.signal), over: shade(\.ground), atLeast: forText)
+    }
+
+    @Test("a warning is told apart from what is fine", arguments: Look.all.flatMap { look in Variant.all(of: look).map { (look, $0) } })
+    func warning(look: Look, variant: Variant) {
+        let parts = { (role: KeyPath<Palette, Swatch>) in look.palette[keyPath: role].shade(variant.scheme, variant.contrast).parts }
+        for calm in [\Palette.signalText, \.ink, \.soft] {
+            let distance = zip(parts(\.alerts.warning), parts(calm)).map { abs($0 - $1) }.max() ?? 0
+            #expect(distance > 0.2, "\(distance.formatted(.number.precision(.fractionLength(2))))")
+        }
     }
 
     /// It is light or dark as iOS is, also for a look that exists only by day or only at night.

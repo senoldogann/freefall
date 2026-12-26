@@ -10,10 +10,22 @@ One after the other, from the top (`AGENTS.md`, the rule for every message). Wha
 1. What runs on the phone is in `main`: #53, #54, then `perf/steps` with the first page and the looks. Waits for the owner's word on
    #53 (keys) and on the looks (#50).
 2. What was begun is finished: the two branches still being checked (`perf/thinking`, `perf/right`) are taken or thrown away, all of it is
-   installed once and measured against the owner's own requests of a day.
-3. Freefall examines itself after a change of iOS (F8), before the beta ends on 2027-01-19.
-4. Requests that need no thought run in the phone without the Mac.
-5. The Dynamic Island that stays open, in the design the owner chooses. Then the vault, if he says yes.
+   installed once and measured against the owner's own requests of a day, off the charger: what the tunnel costs the battery was never measured,
+   and on 2026-12-26 it woke 39 times in 4.5 minutes.
+3. Nothing ends by surprise: the owner renews the Claude sign-in on the Mac before 2027-01-01, and before 12 January the phone goes to iOS
+   27.3.1 (F8). Before that the image that an update removes is taken off once, to see that the service brings it back.
+4. The owner's own requests, first what went wrong, then the slowest tenth, which take 62 % of his waiting. The log tells his requests from
+   tests. First of all (J3): the agent goes on too early while he does his part. `Runner::watch` takes a page that has changed and
+   holds still for done, so when iOS wanted a phrase three times it took the page back after the first (2026-12-26 18:42). It has to
+   know what shows that he is done, and wait for that or for his word. Proof: three phrases, a sign-in and a code, each with pauses.
+   Then weather and the nearest place without a screen, and pages read with half the questions (research_notes/2026-12-26-apple.md).
+5. Without the Mac the phone does by itself what needs no thought: abilities and opening apps, nothing that has to be copied to it. Who thinks
+   then is chosen on the page "Beyin": the Claude app through its intent "Ask Claude" in Shortcuts, which counts toward the owner's
+   plan (first to be tried: does it give its text back, unseen, and how fast), the API credit of his team plan, or nobody. After a restart
+   of the phone the app leads him through the way in.
+6. The Dynamic Island that stays open, in the design the owner chooses. Then the vault, if he says yes.
+7. "Hey ajan, ..." without a touch. iOS's own Vocal Shortcuts hear nothing with a dark screen off the charger (research_notes/2026-12-26-apple.md).
+   So first ten minutes with it and with "Hey Siri, Freefall dinle"; a microphone of our own that is always open only if both fail.
 
 ## How to work with this file
 
@@ -120,6 +132,14 @@ One after the other, from the top (`AGENTS.md`, the rule for every message). Wha
       Proof: the same requests outside, before and after. Open: over mobile data, and #49.
 - [~] S20 What is longer than a screen is read with one line instead of a thought for every screen. On the Mac 2026-12-25, the real Claude
       on a simulated phone: a chat of 60 messages 4 instead of 7 thoughts, a long web page 2 instead of 4 to 7 (#38). Open: on the phone.
+- [x] S21 An app is read and pressed while it is still coming to the front: it answers 0.2 to 0.6 s after it was asked for, and iOS says only
+      0.4 to 0.7 s later that it is in front (twelve apps, none hung). A finger, the keyboard and pictures still wait. Proof 2026-12-26, on
+      the phone at home: a tab in Saat 0.82 instead of 1.7 s, and 0.52 s through the phone's own tunnel.
+- [~] S22 A learned request is known in other words, too: Sonnet thinks of them while nobody waits, `core/rephrase.rs` keeps what means the same
+      for certain. With the real Claude 2026-12-26: 24 to 28 of 30 everyday variations instead of 1, none of 22 other requests taken for one of
+      them. Proof on the phone the same day: "App Store'dan Duolingo sayfasını göster", never said before, 1.6 s without a thought. Open: a
+      week of the owner's own use, `from=` in the log tells how each request was known. Why no extra decision model:
+      `research_notes/2026-12-26-decisions.md`.
 
 ## 3 Buttons
 
@@ -127,9 +147,11 @@ One after the other, from the top (`AGENTS.md`, the rule for every message). Wha
       picture, so it starts listening and the Mac brings the app from before back at once. Proof: press on the owner's phone
       in another app, unlocked and locked; the other app is back within a second and the sentence was heard to the end.
       Pressed by the owner on 2026-12-25, over mobile data: the app from before was back 0.98 s after Freefall, 1.86 s after the
-      press, and the sentence was carried out. Open: the same on a locked phone.
-- [~] T2 Action button, Control Center and lock screen control make it listen, also locked. Proof: each pressed once. Open:
-      built and tried in the simulator, not pressed yet. What a locked phone does for whoever presses is B6.
+      press, and the sentence was carried out. Open: the same on a locked phone. And on mobile data the phone brings back the app
+      it read last, which is the wrong one if the owner has gone to another since (Codex on #56).
+- [~] T2 Action button, Control Center and lock screen control make it listen, also locked. Proof: each pressed once.
+      Set up on the phone 2026-12-26 in all three places. Control Center listens with no app opened, and so does the Action button when the
+      engine holds it for 0.85 s. Open: a real finger, the lock screen, and a locked phone; what that does for whoever presses is B6.
 - [~] T3 Side button instead of Siri. Apple allows it in Japan only and closed the request for the EU in November 2026
       (research_notes/2026-12-25-triggers.md). Proof: one development build with the capability, to see whether the switch
       appears here; if not, dropped. Open: that build, `tools/build-app.sh Debug side-button.yml`.
@@ -156,7 +178,16 @@ One after the other, from the top (`AGENTS.md`, the rule for every message). Wha
       conversation, and his yes.
 - [ ] L5 A Dynamic Island that looks expensive, following the theme. Needs L1. Proof: pictures of every state on the phone.
       That iOS lets it change while the app works behind others was read in the phone's own log on 2026-12-25: 19 of 19 changes
-      allowed, for spoken and typed requests.
+      allowed, for spoken and typed requests. Tried 2026-12-26 (`feat/island`, research_notes/2026-12-26-island.md there): opened with an option
+      that ActivityKit does not declare, it stays open over other apps, through touches and changes of the app, and its words change twice
+      a second. Three proposals are drawn; the owner chooses. Open: the button on the right without a visit of the app.
+- [~] L10 The first page without the list of recent things, which gets a page of its own, and long answers that can be read. Built
+      2026-12-26 after the pictures the owner chose (B with C): of a long answer the first page shows its first sentence, unfolded it
+      stands there row by row, times on the left and distances on the right, in the same words that are spoken, a
+      row in full or not at all; "Geçmiş" has every request by day. On the Mac 37 kinds of answers without a word lost, all 31 looks on both sizes of iPhone. Open: on the phone,
+      above all the pull, scrolling through a long list, "Sesli oku" while a report or a job comes in, and VoiceOver.
+- [~] L9 The pages of the settings and the choice of a look, simpler and drawn on the Mac like the first page. Being built on
+      `feat/app-pages`. Proof: seen on the phone, nothing of the old pages lost.
 - [ ] L6 Fresh eyes on all of it, two rounds at most. Needs L2 to L5.
 
 ## 5 Voice
@@ -232,13 +263,23 @@ One after the other, from the top (`AGENTS.md`, the rule for every message). Wha
       with the complete traffic searched for the password.
 - [ ] P2 Opens an account at the owner's request with a strong password that iOS makes and keeps. CAPTCHAs, terms and
       identity checks stay with the owner. Needs P1, J3.
+- [ ] P3 A vault inside Freefall: logins, cards and the owner's own data, opened by his face, on the phone only. Claude and the Mac hear
+      the name of an entry and never what is in it; the engine writes it into the field, and paying always asks. What is in Passwords comes
+      in by Apple's credential exchange, once, by his hand (research_notes/2026-12-25-passwords.md). First the pages as pictures and a
+      review of the design by two others; built only after his yes.
 
 ## 10 Without the Mac
 
-- [~] N1 The app reaches the phone's own services by itself. Proof: a task with the Mac switched off. Built 2026-12-25 on
-      `feat/standalone`, not tried: a packet tunnel of the app that sends 10.7.0.1 back to the phone, and the service of the Mac as a
-      library inside the app (research_notes/2026-12-25-without-mac.md). Limits known from others: another VPN such as Tailscale's
-      is off meanwhile, and on mobile data alone iOS lets nobody in. Open: whether this phone lets itself in at all.
+- [~] N1 The phone reads and presses by itself, through the tunnel of the app, wherever it is, and the Mac only thinks
+      (research_notes/2026-12-26-own-way.md). Tried on the phone 2026-12-26 with a trial app, on mobile data: in after 290 ms with airplane mode
+      on, still open 7.5 min later after mobile data, other apps, a locked phone and 84 s of airplane mode; a page in 62 ms. Built into
+      Freefall the same day, with the owner's private network in the same tunnel. Proof: ten requests on mobile data in the median as fast
+      as on Wi-Fi (on 2026-12-25 7.9 against 1.1 s), a tap in every app of the test list, and a whole day without going in again. Proof
+      2026-12-26 of the first: twice ten of ten done, 0.1 to 6.6 s, 0.7 and 0.8 s in the median. In between the owner's own try failed, because
+      iOS ended the tunnel for its memory; since the fix it held while 190 MB came in, and two spoken requests were done, 5.4 and 2.9 s. At home by the same way
+      2026-12-26: a request with a picture 6.0 s, a reminder and a rating from the App Store in one sentence 5.5 s, both right.
+      Open: the other apps, the day, what it draws, a request after hours of a locked phone, a phone that was locked a second ago (refused), and jobs of several parts outside: they go on only
+      while the Mac's own way from home is still open.
 - [~] N2 A brain that needs no Mac. Needs N1, B2. Built 2026-12-25 on the same branch: Claude asked directly with a key, through
       Anthropic's own library; tried against a made-up server, and with a key that does not exist (refused after 0.4 s).
 

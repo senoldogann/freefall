@@ -1,0 +1,22 @@
+{
+ "images": [
+  {
+   "idiom": "universal",
+   "filename": "titanium-default.png"
+  },
+  {
+   "idiom": "universal",
+   "filename": "titanium-dark.png",
+   "appearances": [
+    {
+     "appearance": "luminosity",
+     "value": "dark"
+    }
+   ]
+  }
+ ],
+ "info": {
+  "author": "xcode",
+  "version": 1
+ }
+}

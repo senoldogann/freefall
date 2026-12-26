@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// A page of a book: what is said stands at the top like the first line of a chapter, the drop lies low and to the right, and
-/// at the foot are an index of what was asked before and a line to write on.
+/// at the foot are what one could ask and a line to write on.
 struct InkHome: View {
     let parts: HomeParts
     @Environment(\.dynamicTypeSize) private var textSize
@@ -15,9 +15,9 @@ struct InkHome: View {
                     Scrolling(fade: Self.fade) { column { EmptyView() } drop: { EmptyView() } }
                     parts.stage.frame(width: size.height, height: size.height)
                 }
-            } else if textSize.isAccessibilitySize {
-                // very large words need the page for themselves, so the drop is a small one above them
-                Scrolling(fade: Self.fade) { column { drop(132, beyondMargin: 0) } drop: { EmptyView() } }
+            } else if textSize.isAccessibilitySize || parts.isUnfolded {
+                // very large words need the page for themselves, and so does a long answer, so the drop is a small one above them
+                Scrolling(fade: Self.fade) { column { drop(parts.isUnfolded ? HomeParts.smallStage : 132, beyondMargin: 0) } drop: { EmptyView() } }
             } else {
                 Scrolling(fade: Self.fade) {
                     column { EmptyView() } drop: {
@@ -37,11 +37,11 @@ struct InkHome: View {
         VStack(alignment: .leading, spacing: 0) {
             above()
             parts.notices.dressed(.marked).padding(.bottom, 20)
-            parts.words.set(for: said, in: textSize)
-            parts.question.set(for: said, in: textSize)
+            parts.words.set(for: parts.spoken, in: textSize)
+            parts.question.set(for: parts.spoken, in: textSize)
             drop()
             parts.permission.dressed(.sealed).padding(.top, 20)
-            parts.past(.lines).padding(.top, 20)
+            parts.ideas(.lines).padding(.top, 20)
         }
         .multilineTextAlignment(.leading)
         .padding(.horizontal, margin)
@@ -62,19 +62,12 @@ struct InkHome: View {
         switch parts.flight.phase {
         case .listening, .working, .asking: min(340, size.width - 90)
         case .idle: min(parts.isAskingForPermission ? 240 : 296, size.width - 90)
-        case .landed, .failed: 250
+        case .landed, .failed: min(296, size.width - 90)
         }
     }
 
     /// The text field sets its text 38 points from the edge, and everything else stands under it.
     private var margin: CGFloat { textSize.isAccessibilitySize ? 16 : 38 }
-
-    private var said: String {
-        switch parts.flight.phase {
-        case .landed, .failed: parts.flight.status
-        case .idle, .listening, .working, .asking: parts.flight.heard
-        }
-    }
 
     private static let fade: CGFloat = 40
 }

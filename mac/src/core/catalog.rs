@@ -1,5 +1,7 @@
 //! Which apps there are and what people call them.
 
+use serde::{Deserialize, Serialize};
+
 use super::{links, words};
 
 /// App names are written with capitals inside, such as WhatsApp, but are one word.
@@ -7,7 +9,7 @@ fn fold(name: &str) -> String {
     words::fold(&name.to_lowercase())
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct App {
     pub bundle_id: String,
     pub name: String,
