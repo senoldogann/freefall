@@ -12,7 +12,29 @@ use crate::ports::{Device, Mind};
 /// Taking longer than this, an order counts as failed. The weather comes from the internet.
 const HANDS_PATIENCE: Duration = Duration::from_secs(5);
 
+const WEATHER: &str = "com.apple.weather";
+
 impl<D: Device, M: Mind> Agent<'_, D, M> {
+    /// The weather from our app, or from Apple's own where Apple does not give it to ours. Whoever asked reads it there right away.
+    pub(super) async fn tell_weather(&mut self, order: Order, place: Option<&str>) -> Result<Next, Stop> {
+        let why = match self.hand_over(order).await {
+            Err(Stop::Refused(why)) => why,
+            told => return told,
+        };
+        let Some(app) = self.catalog.name(WEATHER).filter(|_| self.phone.is_in_reach()) else { return Err(Stop::Refused(why)) };
+        let line = match place {
+            Some(place) => {
+                self.find(app, place).await?;
+                format!("find \"{app}\" \"{place}\"")
+            }
+            None => {
+                self.open(app, None).await?;
+                format!("open \"{app}\"")
+            }
+        };
+        Ok(Next::Instead { line, text: format!("the phone cannot tell it by itself, so {app} is open; go on there") })
+    }
+
     /// Has our app do something without the screen.
     pub(super) async fn hand_over(&mut self, order: Order) -> Result<Next, Stop> {
         let is_question = order.is_question();
@@ -23,7 +45,8 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         if matches!(order, Order::Silence { .. }) && !order::speaks_of_alarms(self.task.words) {
             return refuse("only the owner himself has an alarm taken away, and he did not speak of one");
         }
-        let Some(hands) = self.task.hands.clone() else { return self.otherwise(&order, "the phone cannot do this by itself now") };
+        let other_way = if self.phone.is_in_reach() { "do it on the screen" } else { "end with fail" };
+        let Some(hands) = self.task.hands.clone() else { return refuse(format!("the phone cannot do this by itself now; {other_way}")) };
         let (id, order) = if leaves_nothing { (format!("{:016x}", rand::random::<u64>()), order) } else { self.task.book.intend_order(&order, now())?.or_else(refuse)? };
         for _ in 0..2 {
             let (reply, answer) = oneshot::channel();
@@ -37,26 +60,15 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
                 }
                 Ok(Ok(Err(why))) => {
                     self.task.book.settle(State::Absent)?;
-                    return self.otherwise(&order, &format!("the phone cannot do this by itself ({why})"));
+                    return refuse(format!("the phone cannot do this by itself ({why}); {other_way}"));
                 }
                 _ => {}
             }
         }
         if leaves_nothing {
-            return self.otherwise(&order, "the phone did not answer");
+            return refuse(format!("the phone did not answer; {other_way}"));
         }
         self.task.book.settle(State::Unknown)?;
         doubt("the phone did not say whether it did this. Do not do it another way, or it may be there twice; end with fail and say that it is not certain")
-    }
-
-    /// Where the screen always leads to the same, nobody has to think about the way there.
-    fn otherwise(&self, order: &Order, why: &str) -> Result<Next, Stop> {
-        if !self.phone.is_in_reach() {
-            return refuse(format!("{why}; end with fail"));
-        }
-        match order.on_screen() {
-            Some(lines) => Ok(Next::Instead { why: format!("{why}, so it was looked up on the screen"), lines }),
-            None => refuse(format!("{why}; do it on the screen")),
-        }
     }
 }

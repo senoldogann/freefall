@@ -4,12 +4,13 @@ use std::time::Duration;
 
 use tokio::time::Instant;
 
-use super::{Agent, QUIET, Stop, doubt, refuse};
+use super::{Agent, Next, QUIET, Stop, doubt, miss, refuse};
 use crate::ax::{self, Act, AxError, ObjectRef};
+use crate::core::action::Aim;
 use crate::core::atlas::Step;
 use crate::core::guard::{self, Risk};
 use crate::core::ledger::State;
-use crate::core::screen::{Item, Role, has_reached};
+use crate::core::screen::{Item, Role, Screen, has_reached};
 use crate::core::signin;
 use crate::phone::Spot;
 use crate::ports::{Device, Mind};
@@ -17,6 +18,21 @@ use crate::ports::{Device, Mind};
 const QUIET_PICTURE: Duration = Duration::from_millis(120);
 
 impl<D: Device, M: Mind> Agent<'_, D, M> {
+    /// Presses what a line speaks of, whatever that takes.
+    pub(super) async fn tap(&mut self, aim: &Aim, seen: &Screen, may_go_back: bool) -> Result<Next, Stop> {
+        let item = self.locate(aim, seen, may_go_back).await?;
+        if let Some(offer) = self.offer_behind(&item) {
+            self.sign_in(&item, &offer).await?;
+            // whatever stands on the page now, nobody may go on without having seen it
+            return Ok(Next::Show { picture: false });
+        }
+        // the heading of a page: the way leads through a page that is open already
+        if item.role != Role::Title {
+            self.press(&item).await?;
+        }
+        Ok(Next::Line)
+    }
+
     /// Presses without a finger, which cannot miss. A few controls only listen to real touches; those get one when the
     /// model insists after it was told that nothing happened. Nothing is ever pressed twice by itself.
     pub(super) async fn press(&mut self, item: &Item) -> Result<(), Stop> {
@@ -96,7 +112,8 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
             Err(AxError::Refused { .. }) => {
                 self.record = before;
                 self.settle(risk, State::Absent)?;
-                refuse("it is gone")
+                // what cannot be undone is not looked for and pressed again by itself
+                if risk.is_some() { refuse("it is gone") } else { miss() }
             }
             Err(AxError::Closed | AxError::Timeout(_)) => {
                 self.steps.push(Step::Turned);
@@ -134,7 +151,7 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
     async fn did(&mut self, done: Result<bool, AxError>) -> Result<bool, Stop> {
         match done {
             Ok(did) => Ok(did),
-            Err(AxError::Refused { .. }) => refuse("it is gone"),
+            Err(AxError::Refused { .. }) => miss(),
             Err(AxError::Closed | AxError::Timeout(_)) => {
                 self.phone.reopen_eyes().await?;
                 doubt("the phone did not say whether it worked; look what came of it")

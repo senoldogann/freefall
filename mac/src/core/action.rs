@@ -270,6 +270,7 @@ mod tests {
             ("tap 12", Action::Tap(Aim::Number(12))),
             ("tap \"Hakkında\"", Action::Tap(name("Hakkında"))),
             ("type 3 \"Ahmet \\\"Can\\\"\"", Action::Type(Aim::Number(3), "Ahmet \"Can\"".into())),
+            ("set 3 0", Action::Set(Aim::Number(3), "0".into())),
             ("type \"Ara\" \"pil\"", Action::Type(name("Ara"), "pil".into())),
             ("type 3 \"Yarınki \"Toplantı\" iptal, \\\"Yemek\\\" \"kaldı\"\"", Action::Type(Aim::Number(3), "Yarınki \"Toplantı\" iptal, \"Yemek\" \"kaldı\"".into())),
             ("schedule \"daily 08:00\" \"Ali'ye \"günaydın\" yaz\"", Action::Schedule { when: "daily 08:00".into(), task: "Ali'ye \"günaydın\" yaz".into() }),
@@ -304,7 +305,7 @@ mod tests {
 
     #[test]
     fn anything_else_is_refused() {
-        for line in ["tap", "tap now", "scroll left", "I will tap 3", "type 3 no quotes", "set 7", "set 7 off", "touch 2000 1", "open Saat", "keep saat", "keep \"15:00\""] {
+        for line in ["tap", "tap now", "scroll left", "I will tap 3", "type 3 no quotes", "set 7", "set 7 off", "set 3 to 1", "touch 2000 1", "open Saat", "keep saat", "keep \"15:00\""] {
             assert!(parse(line).is_err(), "{line}");
         }
         // who forgot the quotes meant to do something, who explains himself did not

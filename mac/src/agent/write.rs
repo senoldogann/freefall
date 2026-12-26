@@ -55,7 +55,9 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         }
         self.phone.let_go();
         self.now = self.glance().await?;
-        let is_there = |item: &Item| item.role.takes_text() && fold(&item.text()).contains(fold(text).trim_end());
+        // what a longer text said before does not count: "süt" stands in "süt ve ekmek", too
+        let was_there = fold(&item.text()).contains(fold(text).trim_end());
+        let is_there = |item: &Item| item.role.takes_text() && if was_there { fold(item.full_value()) == fold(text) } else { fold(&item.text()).contains(fold(text).trim_end()) };
         if self.now.items.iter().any(is_there) {
             return Ok(());
         }

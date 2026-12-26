@@ -37,7 +37,12 @@ pub fn holds(screen: &Screen, text: &str) -> bool {
 }
 
 /// With which a search says that there is nothing: "“süt” için sonuç yok" names what is not there.
-const NOTHING: [&str; 6] = [" sonuc yok ", " bulunamadi ", " sonuc bulunamadi ", " no results ", " nothing found ", " ei tuloksia "];
+const NOTHING: [&str; 7] = [" sonuc yok ", " bulunamadi ", " bulamadik ", " sonuc bulunamadi ", " no results ", " nothing found ", " ei tuloksia "];
+
+/// Whether the search on this page has come to its end without a result.
+pub fn finds_nothing(screen: &Screen) -> bool {
+    screen.items.iter().any(|item| is_found_nothing(screen, item))
+}
 
 fn is_found_nothing(screen: &Screen, item: &Item) -> bool {
     let is_search = screen.items.iter().any(|field| field.role == Role::Search && !field.value.is_empty());
