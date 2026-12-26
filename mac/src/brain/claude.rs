@@ -93,6 +93,8 @@ impl ClaudeCode {
             .env("CLAUDE_CODE_DISABLE_AUTO_MEMORY", "1")
             .env("ENABLE_CLAUDEAI_MCP_SERVERS", "false")
             .env("CLAUDE_CODE_MAX_RETRIES", MOST_TRIES)
+            // Whoever searches reads the pages, too. Without this Haiku does, which writes more than it is asked to.
+            .env("CLAUDE_CODE_WEB_SEARCH_MODEL", "inherit")
             // Without this, "@/some/path" on a screen would pull that file off this Mac.
             .env("CLAUDE_CODE_DISABLE_ATTACHMENTS", "1")
             .envs(key.map(|key| ("ANTHROPIC_API_KEY", key.reveal())));

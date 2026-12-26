@@ -58,6 +58,10 @@ required-features = ["live-eval"]
 name = "teacher"
 required-features = ["live-eval"]
 
+[[test]]
+name = "web"
+required-features = ["live-eval"]
+
 # the user space TCP stack of the tunnel, changed so that a port that keeps silent holds up nobody else
 [patch.crates-io]
 jktcp = { path = "vendor/jktcp" }

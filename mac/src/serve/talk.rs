@@ -15,6 +15,7 @@ use crate::core::atlas::Told;
 use crate::core::catalog::Catalog;
 use crate::core::prompt;
 use crate::core::screen::Screen;
+use crate::web::Searcher;
 
 /// After this long a new request starts a new conversation.
 const MEMORY: Duration = Duration::from_secs(180);
@@ -29,6 +30,8 @@ pub(super) struct Conversation {
     pub(super) thinker: Thinker,
     pub(super) current: Brain,
     pub(super) spare: Brain,
+    /// Only Claude can search the internet.
+    pub(super) searcher: Option<Searcher>,
     pub(super) last_used: Option<Instant>,
     /// The apps whose maps the current one has heard.
     pub(super) told: Told,
@@ -36,7 +39,7 @@ pub(super) struct Conversation {
 
 impl Conversation {
     pub(super) fn new(thinker: &Thinker) -> Self {
-        Self { thinker: thinker.clone(), current: Brain::start(thinker, &prompt::SYSTEM), spare: Brain::start(thinker, &prompt::SYSTEM), last_used: None, told: Told::new() }
+        Self { thinker: thinker.clone(), current: Brain::start(thinker, &prompt::SYSTEM), spare: Brain::start(thinker, &prompt::SYSTEM), searcher: Searcher::new(thinker), last_used: None, told: Told::new() }
     }
 
     /// Whether the next request belongs to what was just talked about. If not, or if nobody is left who heard it, a new
@@ -54,6 +57,7 @@ impl Conversation {
     /// With nobody who was there until now: the owner may have signed in with another account since they were started.
     pub(super) fn renew(&mut self) {
         self.spare = Brain::start(&self.thinker, &prompt::SYSTEM);
+        self.searcher = Searcher::new(&self.thinker);
         self.start_over();
     }
 
