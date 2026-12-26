@@ -84,9 +84,15 @@ instructions and one with the new, at the same moment, all of them invented:
 | of them 26 of jobs and what is close to one | 26, 1.51 s, 1.94 s | 26, 1.07 s, 1.21 s |
 | 36 second thoughts | 33, 1.32 s, 1.94 s | 34, 1.20 s, 1.90 s |
 
+A second look with 24 other requests, each asked twice, that the wording had never been tried on: hidden thinking in none instead of 20 of 48,
+the slowest tenth from 1.30 instead of 2.24 s, the middle 1.14 and 1.19 s. No answer went to somebody else or left out a mark for what cannot
+be undone.
+
 Whoever thinks less makes other mistakes, and these were put right: a deleted thing without "sends" in the plan of a job, Turkish letters
 misspelt as %C4 in a link (4 of 7), light and switches tried on a phone that nobody can enter, a chat not read to its end (6 of 20, now 2; the
-old one 2 of 10). A step that hides behind a remark in the same line is no longer taken for done.
+old one 2 of 10). Since the letters of a link are written as they are,
+an & or # in a message is, too (14 of 14), and would end the message there: the service writes it in code. A step that hides behind a remark in
+the same line is no longer taken for done.
 
 No win, and left out:
 
