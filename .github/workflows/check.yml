@@ -61,16 +61,28 @@ jobs:
             ios/Looks/.build
           key: packages-${{ hashFiles('ios/Reflex/Package.swift', 'ios/Looks/Package.swift') }}
           restore-keys: packages-
+      # The tests of the looks draw, and one process draws on one core only. The last of the three takes whatever the other two leave out,
+      # so a new test always runs. SwiftPM lets several work on one build only without its lock; nothing is built any more then.
       - name: Test Reflex and Looks in parallel
         run: |
-          swift test --package-path ios/Reflex &
-          p1=$!
-          swift test --package-path ios/Looks &
-          p2=$!
-          s1=0; s2=0
-          wait $p1 || s1=$?
-          wait $p2 || s2=$?
-          test "$s1" -eq 0 -a "$s2" -eq 0
+          swift build --build-tests --package-path ios/Reflex &
+          pids=($!)
+          swift build --build-tests --package-path ios/Looks &
+          pids+=($!)
+          failed=0
+          for pid in "${pids[@]}"; do wait "$pid" || failed=1; done
+          test "$failed" -eq 0
+          looks() { swift test --skip-build --ignore-lock --package-path ios/Looks "$@"; }
+          swift test --skip-build --package-path ios/Reflex &
+          pids=($!)
+          looks --filter 'BackdropTests/text' &
+          pids+=($!)
+          looks --filter 'BackdropTests/answers' &
+          pids+=($!)
+          looks --skip 'BackdropTests/text' --skip 'BackdropTests/answers' &
+          pids+=($!)
+          for pid in "${pids[@]}"; do wait "$pid" || failed=1; done
+          test "$failed" -eq 0
 
   app:
     if: inputs.part == 'all' || inputs.part == 'app'
