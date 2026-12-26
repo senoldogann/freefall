@@ -601,7 +601,8 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
             };
             walk.results.push(format!("{line}: {result}"));
             match &next {
-                Ok(Next::Instead { line, .. }) => self.way.push(line.clone()),
+                // what stands there is read by the model, and is another thing the next time
+                Ok(Next::Instead { line, .. }) => self.way.extend([line.clone(), "look".to_owned()]),
                 Ok(_) => self.way.push(named),
                 Err(_) => {}
             }

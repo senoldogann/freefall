@@ -28,7 +28,7 @@ fn world() -> World {
 async fn what_a_search_finds_takes_the_place_of_the_list() {
     let world = world();
     let report = carry_out(&world, "Baran'ı aç", Vec::new(), &mut Team::new(&["find \"WhatsApp\" \"Baran\"", "tap \"Baran\"", "done \"Açık.\""], &["harmless"])).await;
-    assert_eq!((report.thoughts, world.page().as_str(), report.has_gap), (1, "baran", false));
+    assert_eq!((report.thoughts, world.page().as_str(), report.gap), (1, "baran", None));
 }
 
 #[tokio::test(start_paused = true)]
@@ -118,7 +118,7 @@ async fn a_link_nobody_may_follow_leads_to_the_app_at_least() {
     team.claude.then(&["done \"Açık.\""]);
     let report = carry_out(&world, "Panoyu aç", Vec::new(), &mut team).await;
     assert!(team.claude.asked[1].contains("does not open such links") && team.claude.asked[1].contains("Şimdi değil"), "{}", team.claude.asked[1]);
-    assert_eq!(report.way, ["open \"Pano\"", "done \"Açık.\""]);
+    assert_eq!(report.way, ["open \"Pano\"", "look", "done \"Açık.\""]);
 }
 
 /// Apple does not give its weather to our app, so its own is read, and nobody has to say that first.
