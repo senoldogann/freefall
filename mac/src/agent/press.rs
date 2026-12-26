@@ -113,7 +113,7 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
                 self.record = before;
                 self.settle(risk, State::Absent)?;
                 // what cannot be undone is not looked for and pressed again by itself
-                if risk.is_some() { refuse("it is gone") } else { miss() }
+                if risk.is_some() { refuse("it is gone") } else { miss(object) }
             }
             Err(AxError::Closed | AxError::Timeout(_)) => {
                 self.steps.push(Step::Turned);
@@ -139,19 +139,19 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
 
     pub(super) async fn act(&mut self, object: ObjectRef, act: Act) -> Result<bool, Stop> {
         let done = ax::act(self.phone.eyes(), object, act).await;
-        self.did(done).await
+        self.did(object, done).await
     }
 
     /// For whoever looks right afterwards what came of it, with `stir(quiet)`.
     pub(super) async fn act_seen(&mut self, object: ObjectRef, act: Act, quiet: Duration) -> Result<bool, Stop> {
         let done = self.act_and_look(object, act, quiet).await;
-        self.did(done).await
+        self.did(object, done).await
     }
 
-    async fn did(&mut self, done: Result<bool, AxError>) -> Result<bool, Stop> {
+    async fn did(&mut self, object: ObjectRef, done: Result<bool, AxError>) -> Result<bool, Stop> {
         match done {
             Ok(did) => Ok(did),
-            Err(AxError::Refused { .. }) => miss(),
+            Err(AxError::Refused { .. }) => miss(object),
             Err(AxError::Closed | AxError::Timeout(_)) => {
                 self.phone.reopen_eyes().await?;
                 doubt("the phone did not say whether it worked; look what came of it")

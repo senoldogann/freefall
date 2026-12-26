@@ -355,7 +355,6 @@ pub fn find_to_press<'a>(name: &str, screen: &'a Screen) -> Found<'a> {
         match fit {
             _ if item.role.is_passive() => i32::from(fit >= EXACT),
             _ if is_search && is_call(&item.label) => 0,
-            0 | 1 if is_in_other_order(name, &item.label) => 3,
             fit => fit * 2,
         }
     });
@@ -369,6 +368,13 @@ pub fn find_to_press<'a>(name: &str, screen: &'a Screen) -> Found<'a> {
 /// "Ara" alone searches, but a button in a chat calls somebody with the same word.
 fn is_call(label: &str) -> bool {
     [" goruntulu ara ", " sesli ara ", " acil ara "].iter().any(|call| fold(label).contains(call))
+}
+
+/// The one thing with the words of a name in another order. "Ali Mehmet" may be somebody else than "Mehmet Ali", so it counts only where the
+/// name itself is nowhere.
+pub fn find_in_other_order<'a>(name: &str, screen: &'a Screen) -> Option<&'a Item> {
+    let mut fitting = screen.items.iter().filter(|item| !item.role.is_passive() && is_in_other_order(name, &item.label));
+    fitting.next().filter(|_| fitting.next().is_none())
 }
 
 /// "Kapıcı Hasan" is "Hasan Kapıcı". What a row says after its name does not count.
@@ -671,8 +677,10 @@ pub(crate) mod tests {
     #[test]
     fn the_words_of_a_name_may_stand_in_another_order() {
         let chats = page(&[(9, 1, "Apartman, Hasan: Kapıcı geldi", ""), (9, 1, "Hasan Kapıcı, Tamam abi", ""), (9, 1, "Hasan", "")]);
-        assert!(matches!(find_to_press("Kapıcı Hasan", &chats), Found::One(item) if item.label.starts_with("Hasan Kapıcı") && !is_named(item, "Kapıcı Hasan")));
-        assert!(matches!(find_to_press("Kapıcı Osman", &chats), Found::None));
+        assert!(find_in_other_order("Kapıcı Hasan", &chats).is_some_and(|item| item.label.starts_with("Hasan Kapıcı")));
+        assert_eq!(find_in_other_order("Kapıcı Osman", &chats), None);
+        let two = page(&[(9, 1, "Mehmet Ali, Selam", ""), (9, 1, "Mehmet Ali, Tamam", "")]);
+        assert_eq!(find_in_other_order("Ali Mehmet", &two), None);
     }
 
     #[test]

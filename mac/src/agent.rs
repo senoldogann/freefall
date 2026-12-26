@@ -21,7 +21,7 @@ use tokio::time::Instant;
 
 use crate::abilities::{self, Deed, Work};
 use crate::afar;
-use crate::ax::{self, AxError, Element};
+use crate::ax::{self, AxError, Element, ObjectRef};
 use crate::brain::BrainError;
 use crate::core::action::{self, Action, Aim, Unreadable};
 use crate::core::atlas::{self, Atlas, Said, Told};
@@ -238,8 +238,8 @@ enum Trace {
     Nothing,
     /// The phone was told to do something, and nobody knows whether anything came of it.
     Unknown,
-    /// Nothing, because what was to be pressed had just made way for something else.
-    Gone,
+    /// Nothing, if this has just made way for something else. The phone gives the same answer when it could not do something.
+    Gone(ObjectRef),
 }
 
 enum Stop {
@@ -271,9 +271,9 @@ fn doubt<T>(why: impl Into<String>) -> Result<T, Stop> {
     Err(Stop::Refused(Refusal { why: why.into(), trace: Trace::Unknown }))
 }
 
-/// The same for something that is not there any more.
-fn miss<T>() -> Result<T, Stop> {
-    Err(Stop::Refused(Refusal { why: "it is gone".into(), trace: Trace::Gone }))
+/// The same for something that does not seem to be there any more.
+fn miss<T>(object: ObjectRef) -> Result<T, Stop> {
+    Err(Stop::Refused(Refusal { why: "it is gone".into(), trace: Trace::Gone(object) }))
 }
 
 enum Next {
@@ -673,14 +673,18 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
             Action::Open { app, link: None } => self.open(&app, None).await?,
             Action::Find { app, words } => self.find(&app, &words).await?,
             Action::Tap(aim) => {
-                return match self.tap(&aim, seen, was_just_opened).await {
-                    // results took the place of the list it stood in: by its name it is found among them
-                    Err(Stop::Refused(Refusal { trace: Trace::Gone, .. })) if matches!(aim, Aim::Name(_)) => {
-                        self.now = self.glance().await?;
-                        self.tap(&aim, seen, false).await
-                    }
-                    tapped => tapped,
-                };
+                let tapped = self.tap(&aim, seen, was_just_opened).await;
+                let Err(Stop::Refused(Refusal { trace: Trace::Gone(object), .. })) = &tapped else { return tapped };
+                if matches!(aim, Aim::Number(_)) {
+                    return tapped;
+                }
+                self.now = self.glance().await?;
+                // what is still there may have been pressed all the same
+                if self.now.items.iter().any(|item| item.object == *object) {
+                    return tapped;
+                }
+                // results took the place of the list it stood in: by its name it is found among them
+                return self.tap(&aim, seen, false).await;
             }
             Action::Hold(aim) => {
                 let item = self.locate(&aim, seen, was_just_opened).await?;

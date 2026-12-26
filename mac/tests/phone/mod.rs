@@ -1113,6 +1113,8 @@ impl Translator for Eyes {
                 };
                 match self.fate.moment(Moment::After).await {
                     Ok(End::Unheard) => Err(AxError::Timeout(kind)),
+                    // it did it and says that it could not
+                    Ok(_) if lock(&self.state).flags.remove("denied") => answer(1, Data::Null),
                     Ok(_) => did.map_or_else(|| answer(1, Data::Null), |did| answer(0, Data::Bool(did))),
                     Err(Gone) => Err(AxError::Closed),
                 }

@@ -14,9 +14,12 @@ use tokio::sync::mpsc;
 /// WhatsApp with a list of talks that makes way for what a search finds, and a page that is longer than the screen.
 fn world() -> World {
     let filler: String = (0..40).map(|index| format!("button Grup {index} -> biri\n")).collect();
+    let talk: String = (0..40).map(|index| format!("text Mesaj {index}.\n")).collect();
     let scene = format!(
-        "== net.whatsapp.WhatsApp WhatsApp\n# liste\ntitle Sohbetler\nsearch Ara\nbutton Baran -> baran\n{filler}\n# results\nsearch Ara\nbutton Kapat -> back\n~button Baran, Selam -> baran\n~button Elif Kaya, Tamam -> biri\n\
-         [none] text Sonuç yok\n# baran\nback Geri\ntitle Baran\nbutton Görüntülü ara\nbutton Sesli ara\n# biri\nback Geri\ntitle Biri\n== fi.pano Pano\n# pano\ntitle Pano\nbutton Şimdi değil\n"
+        "== net.whatsapp.WhatsApp WhatsApp\n# liste\ntitle Sohbetler\nsearch Ara\nbutton Baran -> baran\nbutton Ayşe -> ayşe\nbutton Mehmet Ali, Selam -> mehmet ali\nbutton Ayla Selin, Olur -> selin\n{filler}button Ali Mehmet, Tamam -> biri\n\n# results\nsearch Ara\nbutton Kapat -> back\n~button Baran, Selam -> baran\n~button Elif Kaya, Tamam -> biri\n\
+         [none] text Sonuç yok\n# baran\nback Geri\ntitle Baran\nbutton Görüntülü ara\nbutton Sesli ara\n# biri\nback Geri\ntitle Biri\n\
+         # ayşe\nback Geri\ntitle Ayşe\n{talk}field Yaz\n# mehmet ali\nback Geri\ntitle Mehmet Ali\n# selin\nback Geri\ntitle Ayla Selin\n\
+         == fi.pano Pano\n# pano\ntitle Pano\nbutton Şimdi değil\nbutton Ekle -> !eklendi; +denied\n"
     );
     World::staged(Scene::read(&scene), &[], &[], Pace { answer: Duration::from_millis(12), blank: Duration::ZERO })
 }
@@ -61,6 +64,34 @@ async fn a_name_further_up_is_found_as_well() {
     let world = world();
     let report = carry_out(&world, "Baran'ı aç", Vec::new(), &mut Team::new(&["open \"WhatsApp\"", "scroll down", "scroll down", "scroll down", "tap \"Baran\"", "done \"Açık.\""], &["harmless"])).await;
     assert_eq!((report.thoughts, world.page().as_str()), (1, "baran"));
+}
+
+#[tokio::test(start_paused = true)]
+async fn what_is_still_there_is_not_pressed_again_by_itself() {
+    let world = world();
+    let mut team = Team::new(&["open \"Pano\"", "tap \"Ekle\""], &["harmless"]);
+    team.claude.then(&["done \"Eklendi.\""]);
+    let report = carry_out(&world, "Panoya ekle", Vec::new(), &mut team).await;
+    assert_eq!((report.thoughts, world.facts()), (2, vec!["eklendi".to_owned()]));
+}
+
+/// A talk is read at its end, and old messages must not pass for the latest.
+#[tokio::test(start_paused = true)]
+async fn whoever_looks_in_vain_in_a_talk_stays_at_its_end() {
+    let world = world();
+    let mut team = Team::new(&["open \"WhatsApp\"", "tap \"Ayşe\"", "scroll down", "scroll down", "scroll down", "scroll down", "tap \"Konum\""], &["harmless"]);
+    team.claude.then(&["done \"Açık.\""]);
+    carry_out(&world, "Ayşe'yi aç", Vec::new(), &mut team).await;
+    let told = &team.claude.asked[1];
+    assert!(told.contains("there is no \"Konum\"") && told.contains("Mesaj 39.") && !told.contains("Mesaj 0."), "{told}");
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_name_goes_before_the_same_words_in_another_order() {
+    let world = world();
+    let open = async |name: &'static [&'static str]| carry_out(&world, "Sohbeti aç", Vec::new(), &mut Team::new(name, &["harmless"])).await.thoughts;
+    assert_eq!((open(&["open \"WhatsApp\"", "tap \"Ali Mehmet\"", "done \"Açık.\""]).await, world.page().as_str()), (1, "biri"));
+    assert_eq!((open(&["home", "open \"WhatsApp\"", "tap \"Selin Ayla\"", "done \"Açık.\""]).await, world.page().as_str()), (1, "selin"));
 }
 
 /// In a chat the buttons that call say "ara", too.

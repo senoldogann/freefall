@@ -51,9 +51,12 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
                 if may_go_back && let Some(item) = self.further_back(name).await? {
                     return Ok(item);
                 }
-                match self.search(name).await? {
-                    Some(item) => Ok(item),
-                    None => {
+                if let Some(item) = self.search(name).await? {
+                    return Ok(item);
+                }
+                match screen::find_in_other_order(name, &self.now) {
+                    Some(item) if guard::risk_of_item(item, &self.now).is_none() => Ok(item.clone()),
+                    _ => {
                         self.steps.push(Step::Missed(name.clone()));
                         refuse(format!("there is no \"{name}\" on this page, not even further down"))
                     }
@@ -147,16 +150,18 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
     pub(super) async fn search(&mut self, name: &str) -> Result<Option<Item>, Stop> {
         let before = self.now.clone();
         let (found, pages) = self.search_further_down(name).await?;
+        // a talk opens at its end, and whoever reads it there must not find himself among old messages
+        let is_talk = pages == 0 && self.now.items.iter().any(|item| item.role.takes_text() && item.role != Role::Search);
         // a finger on the bar above closes many a menu, so none goes there before something has moved
-        if found.is_some() || !(pages > 0 || self.scroll(Direction::Up, false).await?) {
+        if found.is_some() || is_talk || !(pages > 0 || self.scroll(Direction::Up, false).await?) {
             return Ok(found);
         }
         self.scroll_to_top().await?;
-        if screen::reads_the_same(&self.now, &before) {
-            return Ok(None);
-        }
         if let Some(item) = self.appears(name, Duration::ZERO).await? {
             return Ok(Some(item));
+        }
+        if screen::reads_much_the_same(&self.now, &before) {
+            return Ok(None);
         }
         let (found, _) = self.search_further_down(name).await?;
         if found.is_none() {
