@@ -77,21 +77,21 @@ struct HudHome: View {
         .padding(column)
     }
 
-    /// Very large text needs the room.
-    private var hasScale: Bool { !textSize.isAccessibilitySize }
+    /// Very large text needs the room, and so do the rows of an answer. The jump is over then.
+    private var hasScale: Bool { !textSize.isAccessibilitySize && !parts.isUnfolded }
     private var column: EdgeInsets { EdgeInsets(top: 0, leading: 20, bottom: 0, trailing: hasScale ? 76 : 20) }
 
     /// While it listens and works there is no log, and the fall gets its room, unless what was said needs it. Very large text
     /// needs it, too, and a question most of all.
     private var stageHeight: CGFloat {
         let phase = parts.flight.phase
-        if parts.isUnfolded { return 130 }
+        if parts.isUnfolded { return 100 }
         switch textSize {
         case .accessibility3, .accessibility4, .accessibility5: return phase == .asking ? 120 : 190
         case .accessibility1, .accessibility2: return 250
         default:
             let isFalling = phase == .listening || phase == .working, isLong = parts.spoken.count > (textSize > .xLarge ? 60 : 120)
-            return isFalling && !isLong ? 460 : parts.isAskingForPermission ? 215 : parts.hasIdeas || phase == .asking ? 300 : 400
+            return isFalling && !isLong ? 460 : parts.isAskingForPermission ? 215 : parts.hasIdeas || phase == .asking || parts.isLong ? 300 : 400
         }
     }
 }

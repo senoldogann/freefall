@@ -6,8 +6,7 @@ struct QuickRequest: Identifiable {
     /// One word for it, under the sign.
     let name: String
     let title: String
-    /// Nothing for the sign that opens the keyboard.
-    let sentence: String?
+    let sentence: String
 
     var id: String { title }
 
@@ -15,14 +14,25 @@ struct QuickRequest: Identifiable {
         QuickRequest(glyph: .clock, name: "Saat", title: "Saat kaç", sentence: "saat kaç"),
         QuickRequest(glyph: .alarm, name: "Alarm", title: "Alarm kur", sentence: "Alarm kur"),
         QuickRequest(glyph: .weather, name: "Hava", title: "Hava nasıl", sentence: "Hava nasıl"),
-        QuickRequest(glyph: .keyboard, name: "Yaz", title: "Yaz", sentence: nil),
+        // the phone knows this one without the Mac
+        QuickRequest(glyph: .calendar, name: "Takvim", title: "Bugün takvimimde ne var", sentence: "Bugün takvimimde ne var"),
     ]
 }
 
 extension HomeParts {
-    /// One of the four signs as a button, large enough for a thumb, with a name for VoiceOver. The look draws the key around it.
+    /// One of the four signs as a round button with its name in it, as in the bar of an app. The look draws the key around it. A key that is
+    /// too small for both keeps the sign.
     func quickKey(_ key: QuickRequest, size: CGFloat) -> some View {
-        pressing(key) { Sign(key.glyph).typeset(Self.sign).frame(width: size, height: size) }
+        pressing(key) {
+            VStack(spacing: 1) {
+                Sign(key.glyph).typeset(size < 58 ? Self.sign : Cut(.sanFrancisco, .title3, .semibold)).frame(height: 24)
+                if size >= 58 { Text(key.name).typeset(Cut(.sanFrancisco, .caption2, .semibold)).fixedSize() }
+            }
+            // the circle is narrower where the name stands
+            .offset(y: size < 58 ? 0 : -1)
+            .frame(width: size, height: size)
+        }
+        .dynamicTypeSize(...DynamicTypeSize.xLarge)
     }
 
     /// The same with its name below the sign, as wide as there is room.
@@ -54,7 +64,7 @@ extension HomeParts {
 
     private func pressing(_ key: QuickRequest, @ViewBuilder label: () -> some View) -> some View {
         Button {
-            if let sentence = key.sentence { actions.ask(sentence) } else { writing.request() }
+            actions.ask(key.sentence)
         } label: {
             label().foregroundStyle(.ink).contentShape(.rect)
         }
@@ -62,6 +72,6 @@ extension HomeParts {
         // four of them stand next to each other, also where letters are at their largest
         .dynamicTypeSize(...DynamicTypeSize.accessibility1)
         .accessibilityLabel(key.title)
-        .accessibilityHint(key.sentence == nil ? "Yazı alanını açar" : "Sorar")
+        .accessibilityHint("Sorar")
     }
 }

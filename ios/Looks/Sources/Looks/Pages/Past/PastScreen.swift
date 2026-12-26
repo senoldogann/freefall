@@ -32,7 +32,7 @@ public struct PastScreen: View {
     }
 }
 
-/// The request and one line of its result. A touch unfolds the whole of it, the sign at the end asks for the same again.
+/// The request and the beginning of its result. A touch unfolds the whole of it, the sign at the end asks for the same again.
 private struct PastRow: View {
     let entry: PastRequest
     let time: String
@@ -82,20 +82,22 @@ private struct PastRow: View {
     private var outcome: some View {
         // what went wrong is told apart by more than a colour
         if entry.hasWorked {
-            PageText(entry.result, \.detail).foregroundStyle(.soft).lineLimit(1)
+            PageText(entry.result, \.detail).foregroundStyle(.soft).lineLimit(2)
         } else {
             HStack(alignment: .firstTextBaseline, spacing: 6) {
                 Sign(.warning).typeset(\.detail).capped(\.detail)
-                PageText(entry.result, \.detail).lineLimit(1)
+                // the end of it says what he can do
+                PageText(entry.result, \.detail)
             }
             .foregroundStyle(.warning)
         }
     }
 
     private var opened: some View {
-        let answer = Answer(entry.result)
+        let answer = Answer(entry.result, to: entry.request)
         return VStack(alignment: .leading, spacing: 14) {
-            Text(answer.unfolded == nil ? answer.essence : answer.unfolded?.headline ?? "").typeset(\.body).foregroundStyle(entry.hasWorked ? .ink : .warning)
+            // an answer that begins with its list has no sentence above it
+            if let first = answer.unfolded.map(\.headline) ?? answer.essence { Text(first).typeset(\.body).foregroundStyle(entry.hasWorked ? .ink : .warning) }
             if let under = answer.unfolded { AnswerBlocks(blocks: under.blocks) }
             HStack(spacing: 24) {
                 key("Kopyala", .copy) { actions.copy(entry) }.foregroundStyle(.signalText)
@@ -103,8 +105,27 @@ private struct PastRow: View {
             }
         }
         .capped(\.body)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .modifier(BelowRequest(time: time))
         .padding(.horizontal, PageMetrics.inset)
         .padding(.bottom, 4)
+    }
+
+    /// Leaves the column of the time free, so that the answer begins where the request does.
+    private struct BelowRequest: ViewModifier {
+        let time: String
+        @Environment(\.dynamicTypeSize) private var textSize
+
+        func body(content: Content) -> some View {
+            if textSize.isAccessibilitySize {
+                content
+            } else {
+                HStack(alignment: .top, spacing: 14) {
+                    PageText(time, \.detail).monospacedDigit().hidden()
+                    content
+                }
+            }
+        }
     }
 
     private func key(_ name: String, _ glyph: Glyph, action: @escaping () -> Void) -> some View {

@@ -7,7 +7,6 @@ public struct HomeParts {
     public let state: HomeState
     let level: @MainActor () -> Double
     let actions: HomeActions
-    let writing: WritingFocus
     /// What came of the last request. Nil while there is nothing or something is going on.
     let answer: Answer?
     /// Whether the owner has unfolded a long answer. The stage is small then and stands above it.
@@ -21,7 +20,7 @@ public struct HomeParts {
     public var stage: some View { StageButton(flight: flight, level: level, talk: actions.talk).placed(.stage) }
 
     /// How high the stage is above an answer that is unfolded.
-    static let smallStage: CGFloat = 96
+    static let smallStage: CGFloat = 88
 
     /// What is going on and what was said, while nothing is asked, with the steps of a longer job below. Of a long
     /// answer there is only its first sentence, until it is unfolded: then it may be several screens long. Follows `multilineTextAlignment`.
@@ -55,11 +54,18 @@ public struct HomeParts {
     /// Whether `ideas` has something to show.
     public var hasIdeas: Bool { !state.hasPast && !flight.phase.isBusy && !isUnfolded }
 
-    /// Text field, stop, or yes and no. Under an answer that is unfolded also what can be done with it, and a second talk button, because
-    /// the first one is far up then.
-    public var controls: some View { ControlBar(flight: flight, actions: actions, writing: writing, answer: openAnswer).placed(.controls).besideStage() }
+    /// Text field, stop, or yes and no. Under an answer also what can be done with it, and a second talk button, because the first one shows
+    /// what came of it then, and no microphone.
+    public var controls: some View { ControlBar(flight: flight, actions: actions, answer: openAnswer).placed(.controls).besideStage() }
 
-    private var openAnswer: OpenAnswer? { isUnfolded ? OpenAnswer(text: flight.status, isRead: state.isReading) { unfold(false) } : nil }
+    /// "Açtım." nobody wants to copy, and what went wrong neither.
+    private var openAnswer: OpenAnswer? {
+        guard isUnfolded || (flight.phase == .landed && flight.status.count > 40) else { return nil }
+        return OpenAnswer(text: flight.status, isRead: state.isReading, fold: isUnfolded ? { unfold(false) } : nil)
+    }
+
+    /// Whether there is more of the answer than its first sentence. It begins at the left then, whatever the look does with short ones.
+    var isLong: Bool { answer?.unfolded != nil }
 
     /// "Freefall". Only for a look with `TitleBar.own`.
     public var wordmark: some View { Wordmark().placed(.wordmark).besideStage() }

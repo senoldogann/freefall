@@ -2,7 +2,8 @@ import SwiftUI
 
 /// Where a thumb rests that holds the phone, and how far it reaches from there.
 enum ThumbReach {
-    static func button(in size: CGSize) -> CGFloat { min(82, size.height / 2 - 2) }
+    /// Above an answer that is unfolded it is a small one, clear of the buttons in the corner over it.
+    static func button(in size: CGSize) -> CGFloat { size.height < 120 ? size.height * 0.36 : min(82, size.height / 2 - 2) }
 
     static func centre(in size: CGSize) -> CGPoint {
         let radius = button(in: size)
@@ -10,7 +11,7 @@ enum ThumbReach {
     }
 
     /// From the middle of the button to the signs on the arc.
-    static func keys(in size: CGSize) -> CGFloat { min(182, size.width - button(in: size) - 40, size.height - button(in: size) - 34) }
+    static func keys(in size: CGSize) -> CGFloat { min(182, size.width - button(in: size) - 43, size.height - button(in: size) - 37) }
 }
 
 /// A glazed button where the thumb rests.

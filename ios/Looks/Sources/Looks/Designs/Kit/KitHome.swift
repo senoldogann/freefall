@@ -116,20 +116,21 @@ struct KitHome<Ground: View>: View {
     }
 
     private var reading: some View {
-        VStack(alignment: plan.alignment.asHorizontal, spacing: 8) {
+        let alignment = parts.isLong ? .leading : plan.alignment
+        return VStack(alignment: alignment.asHorizontal, spacing: 8) {
             // what went wrong is told apart from what worked by more than a sign
             if parts.flight.phase == .failed { Text("Olmadı").typeset(\.state).foregroundStyle(.alert) }
             parts.words
             parts.question
         }
-        .multilineTextAlignment(plan.alignment)
-        .frame(maxWidth: .infinity, alignment: Alignment(horizontal: plan.alignment.asHorizontal, vertical: .top))
+        .multilineTextAlignment(alignment)
+        .frame(maxWidth: .infinity, alignment: Alignment(horizontal: alignment.asHorizontal, vertical: .top))
         // the largest letters of all would break words of a headline in two
         .dynamicTypeSize(...DynamicTypeSize.accessibility3)
     }
 
-    /// Keys step aside for a question, for a job, for the first permission, and for an answer that is read in full.
-    private var showsKeys: Bool { parts.flight.phase != .asking && parts.flight.phase != .working && !parts.isAskingForPermission && !parts.isUnfolded }
+    /// Keys are for whoever has not said anything yet. They step aside for everything else, and for the first permission.
+    private var showsKeys: Bool { parts.flight.phase == .idle && !parts.isAskingForPermission }
 
     /// Between a button that a thumb still finds and all the room that the look wants for it.
     private func stageHeights(on height: CGFloat) -> ClosedRange<CGFloat> {

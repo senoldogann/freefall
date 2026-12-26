@@ -17,6 +17,7 @@ struct InkStage: View {
                 InkSketch(phase: flight.phase)
             }
             Seal(isShown: flight.phase == .asking, isStill: flight.isStill)
+            InkSign(flight: flight)
         }
         .aspectRatio(1, contentMode: .fit)
         .contentShape(.circle)
@@ -107,6 +108,23 @@ private struct Ring: View {
         // only a trace of water is left
         case .failed: -1.15
         }
+    }
+}
+
+/// What a touch does, or that it is done: left white in the drop, and written into the ring once it is closed.
+private struct InkSign: View {
+    let flight: Flight
+    @Environment(\.look) private var look
+
+    var body: some View {
+        ZStack {
+            switch flight.phase {
+            case .idle: KitPhaseSign(flight: flight, scale: 0.19, ink: .ground).transition(.opacity)
+            case .landed: KitPhaseSign(flight: flight, scale: 0.26).transition(.opacity)
+            case .listening, .working, .asking, .failed: EmptyView()
+            }
+        }
+        .animation(look.motion.quick, value: flight.phase)
     }
 }
 

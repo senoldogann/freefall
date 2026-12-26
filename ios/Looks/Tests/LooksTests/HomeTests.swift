@@ -11,6 +11,8 @@ struct HomeTests {
         var expected: Set<HomePart> = [.stage, .notices, .controls, .wordmark, .history, .settings]
         expected.formUnion(phase == .asking ? [.question] : [.words])
         if !phase.isBusy { expected.insert(.permission) }
+        // an answer can be copied and heard again, whether it is a long one or not
+        if phase == .landed { expected.insert(.answerKeys) }
         // only for whoever has not asked anything yet; the icon-first looks have their signs instead
         if phase == .idle, !Look.icons.contains(look) { expected.insert(.ideas) }
         let found = try Moments.parts(look, phase, .large)
@@ -63,7 +65,7 @@ struct HomeTests {
             let words = try #require(found[.words]?.first), bar = try #require(found[.controls]?.first), stage = try #require(found[.stage]?.first)
             #expect(words.maxY <= bar.minY, "\(name): the words end at \(words.maxY), and the bar begins at \(bar.minY)")
             #expect(stage.height >= 180, "\(name): the stage is only \(stage.height) high")
-            #expect(found[.answerKeys] == nil && found[.ideas] == nil)
+            #expect(found[.answerKeys]?.count == 1 && found[.ideas] == nil)
         }
     }
 

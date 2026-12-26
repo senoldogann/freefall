@@ -24,7 +24,8 @@ static float strand(float x, float time, float level) {
 static half3 withSilver(half3 color, float2 at, float time, float level, half3 silver, float strength) {
     float line = strand(at.x, time, level), tiny = 0.01;
     float steep = (strand(at.x + tiny, time, level) - line) / tiny;
-    float away = (at.y - line) / sqrt(1 + steep * steep);
+    // below the sign on the large tile, or it would strike it through
+    float away = (at.y - 0.40 - line) / sqrt(1 + steep * steep);
     float width = 0.026 + 0.018 * level;
     color *= half(1 - 0.42 * strength * smoothstep(width * 4.5, width, fabs(away - width * 0.9)));
     float across = away / width;

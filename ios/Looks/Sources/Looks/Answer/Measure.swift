@@ -54,14 +54,15 @@ struct Measure: Hashable, Sendable {
     ]
 
     // Regex cannot be handed from thread to thread, but nothing ever changes in these
-    private nonisolated(unsafe) static let number = /[-−]?(?:\d{1,3}(?:\.\d{3})+(?:,\d+)?|\d+(?:[.,\/]\d+)?(?:[-–]\d+(?:[.,]\d+)?)?)/
+    /// "-1", "- 300", "5 - 10" and "12.000–15.000" are numbers, too.
+    private nonisolated(unsafe) static let number = /(?:[-−–+]\s?)?(?:\d{1,3}(?:\.\d{3})+(?:,\d+)?|\d+(?:[.,\/]\d+)?)(?:\s?[-–]\s?(?:\d{1,3}(?:\.\d{3})+(?:,\d+)?|\d+(?:[.,]\d+)?))?/
     private nonisolated(unsafe) static let units: [(Kind, Regex<(Substring, Substring, Substring)>)] = [
         (.temperature, Regex { Capture { number }; Capture { /\s?°C?|\s?derece/ } }),
         (.amount, Regex { Capture { number }; Capture { /\s?(?:TL|₺|€|\$|£)|\s(?:lira|avro|euro|dolar|sterlin|kuruş)/ } }),
         (.distance, Regex { Capture { number }; Capture { /\s?(?:km|m|metre|kilometre|mil)(?:\s(?:uzakta|uzaklıkta|ileride|ötede))?/ } }),
         (.amount, Regex { Capture { number }; Capture { /\s?(?:kg|gr|g|ml|lt|cl|GB|MB|TB|kWh|kcal|cm)|\s(?:kilo|gram|litre|kalori|adım|kişi|sayfa|puan)/ } }),
         (.amount, Regex { Capture { number }; Capture { /\s(?:(?:su|çay|kahve) (?:bardağı|fincanı)|bardak|fincan|(?:yemek|tatlı|çay) kaşığı|kaşık|diş|demet|tutam|paket|adet|tane|dilim|avuç|baş)/ } }),
-        (.amount, Regex { Capture { number }; Capture { /\s?(?:dk|sn|sa)|\s(?:saat \d+ dakika|saat|dakika|saniye|gün|hafta)/ } }),
+        (.amount, Regex { Capture { number }; Capture { /\s?(?:dk|sn|sa)|\s(?:saat \d+ dakika|saat|dakika|saniye|gün|hafta|ay|yıl)/ } }),
     ]
     /// Signs that stand before the number.
     private nonisolated(unsafe) static let portion = /([%₺€$£]\s?\d+(?:[.,]\d+)*)/

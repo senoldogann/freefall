@@ -10,11 +10,14 @@ struct Words: View {
     @Environment(\.multilineTextAlignment) private var alignment
 
     var body: some View {
+        // what is long begins where it will go on once it is unfolded
+        let alignment = answer?.unfolded == nil ? alignment : .leading
         if flight.inquiry == nil {
             Group {
                 if let answer { Said(answer: answer, question: flight.heard, isUnfolded: isUnfolded, unfold: unfold) } else { news }
             }
             .frame(maxWidth: .infinity, minHeight: 76, alignment: Alignment(horizontal: alignment.asHorizontal, vertical: .top))
+            .multilineTextAlignment(alignment)
             .contentTransition(.opacity)
             .placed(.words)
             .entering(\.wording)
@@ -26,7 +29,7 @@ struct Words: View {
             switch flight.phase {
             case .idle, .landed, .failed:
                 Text("Dokun ve söyle").typeset(\.sentence)
-                Text(flight.status.isEmpty ? "Ya da telefonun arkasına iki kez vur" : flight.status).foregroundStyle(.soft)
+                Text(flight.status.isEmpty ? "Ya da telefonun arkasına iki kez vur" : flight.status).typeset(\.body).foregroundStyle(.soft)
             case .listening:
                 Text("Dinliyorum").typeset(\.state).foregroundStyle(.signalText)
                 Text(flight.heard.isEmpty ? "…" : flight.heard).typeset(\.sentence)

@@ -64,7 +64,7 @@ struct DotsHome: View {
     /// The display is a square and gives up height to the text in steps, with two more columns of dots each time, so that they
     /// stay equally far from all four edges. In whole points, or the last tile would not reach down to it.
     private func displayHeight(in area: CGSize) -> CGFloat {
-        let most = area.height * (parts.isUnfolded ? 0.19 : isTight ? 0.3 : 0.56)
+        let most = parts.isUnfolded ? min(HomeParts.smallStage + 4, area.height) : area.height * (isTight ? 0.3 : 0.56)
         guard most > 0 else { return 0 }
         let rows = CGFloat(DotsPicture.displayRows + 1), steps = max(((area.width / most - 1) * rows / 2).rounded(.up), 0)
         return (area.width * rows / (rows + 2 * steps)).rounded()
