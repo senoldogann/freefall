@@ -78,6 +78,7 @@ struct ControlBar: View {
                 .contentShape(.rect)
         }
         .buttonStyle(.plain)
+        .accessibilityLabel(name)
     }
 
     private func send() {

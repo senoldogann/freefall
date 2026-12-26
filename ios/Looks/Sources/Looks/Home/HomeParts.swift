@@ -73,8 +73,8 @@ public struct HomeParts {
     /// What was asked before, and the settings. Only for a look with `TitleBar.own`.
     public var corner: some View {
         HStack(spacing: 10) {
-            CornerButton(label: HistoryLabel(), open: actions.openHistory).placed(.history)
-            CornerButton(label: SettingsLabel(), open: actions.openSettings).placed(.settings)
+            CornerButton(label: HistoryLabel(), name: HistoryLabel.name, open: actions.openHistory).placed(.history)
+            CornerButton(label: SettingsLabel(), name: SettingsLabel.name, open: actions.openSettings).placed(.settings)
         }
         .besideStage()
     }

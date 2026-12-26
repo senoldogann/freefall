@@ -48,5 +48,6 @@ struct AnswerKeys: View {
                 .frame(maxWidth: .infinity, minHeight: 44)
                 .contentShape(.rect)
         }
+        .accessibilityLabel(name)
     }
 }
