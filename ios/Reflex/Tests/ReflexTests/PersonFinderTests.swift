@@ -14,6 +14,7 @@ struct PersonFinderTests {
     private func titles(_ meant: PersonFinder.Meant) -> [String] {
         switch meant {
         case let .one(person): ["=" + person.title]
+        case let .remembered(person): ["~" + person.title]
         case let .ask(people): people.map(\.title)
         case .nobody: []
         }
@@ -42,9 +43,17 @@ struct PersonFinderTests {
         let people = ["Julia Virtanen", "Hülya Kaya"].map(Self.person)
         #expect(titles(PersonFinder(people: people, known: [:]).find("Hülya", in: ["Hülya'yı ara"])) == ["=Hülya Kaya"])
         let key = PersonFinder.key("Yana", in: ["Yana'yı ara"])
-        #expect(titles(PersonFinder(people: people, known: [key ?? "": "Julia Virtanen"]).find("Yana'yı", in: ["Yana'yı ara"])) == ["=Julia Virtanen"])
+        #expect(titles(PersonFinder(people: people, known: [key ?? "": "Julia Virtanen"]).find("Yana'yı", in: ["Yana'yı ara"])) == ["~Julia Virtanen"])
         // somebody who is not in the contacts any more is nobody
         #expect(titles(PersonFinder(people: [], known: ["yana": "Julia Virtanen"]).find("Yana", in: ["Yana'yı ara"])) == [])
+    }
+
+    /// What was said about one name says nothing about another that begins the same, nor about somebody else of the same name.
+    @Test func aYesIsForOneNameOnly() {
+        #expect(PersonFinder.key("O'Neil", in: ["O'Neil'i ara"]) == "oneil" && PersonFinder.key("O'Brien", in: ["O'Brien'ı ara"]) == "obrien")
+        let two = ["Ali Demir", "Ali Kaya", "Zeynep"].map(Self.person)
+        #expect(titles(PersonFinder(people: two, known: ["ali": "Ali Kaya"]).find("Ali", in: ["Ali'yi ara"])) == ["Ali Kaya", "Ali Demir"])
+        #expect(titles(meant("Sean", ["Sean O'Neil'i ara"], among: ["Sean O'Neil", "Zeynep"])) == ["=Sean O'Neil"])
     }
 
     @Test(arguments: [("Işıl", "isil"), ("Юлия", "ulia"), ("Mäkelä", "makela"), ("İlkka", "ilkka"), ("Ilkka", "ilkka"), ("Anne-Marie", "annemarie"), ("👍 2", "")])
@@ -79,7 +88,7 @@ struct PersonFinderTests {
             switch all.find(clip.said, in: clip.readings) {
             case let .one(person): if PersonFinder.letters(person.title) == PersonFinder.letters(clip.name) { taken += 1 } else { wrong.append("\(clip.name) as \(person.title)") }
             case let .ask(people): if people.contains(where: { PersonFinder.letters($0.title) == PersonFinder.letters(clip.name) }) { asked += 1 }
-            case .nobody: break
+            case .remembered, .nobody: break
             }
             // and if he is not in the contacts at all
             let others = everybody.filter { PersonFinder.letters($0.title) != PersonFinder.letters(clip.name) }

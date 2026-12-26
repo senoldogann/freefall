@@ -5,11 +5,12 @@
 use std::time::Instant;
 
 use freefall::brain::{Brain, Thinker};
-use freefall::core::action::kind;
+use freefall::core::action::{self, Action, Aim, kind};
 use freefall::core::atlas;
 use freefall::core::catalog::{App, Catalog};
 use freefall::core::job::{self, Part};
 use freefall::core::prompt::{self, Surroundings, View};
+use futures_util::StreamExt;
 
 struct Case {
     said: &'static str,
@@ -35,11 +36,22 @@ const CASES: [Case; 13] = [
     Case { said: "WhatsApp'tan Ali, Ayşe ve Mehmet'e yarınki yemek iptal yaz", apps: &["WhatsApp*"], times: 3 },
 ];
 
-fn catalog() -> Catalog {
+fn apps() -> Vec<App> {
     let ids = ["AppStore", "DocumentsApp", "Health", "Maps", "MobileAddressBook", "MobileSMS", "Music", "Passbook", "Preferences", "calculator", "camera", "mobilecal", "mobilemail", "mobilenotes", "mobilephone", "mobilesafari", "mobileslideshow", "mobiletimer", "reminders", "stocks", "weather"];
     let apple = ids.iter().map(|id| App { bundle_id: format!("com.apple.{id}"), name: (*id).into(), schemes: Vec::new() });
     let others = [("net.whatsapp.WhatsApp", "WhatsApp"), ("com.burbn.instagram", "Instagram"), ("com.spotify.client", "Spotify"), ("com.google.ios.youtube", "YouTube"), ("com.trendyol", "Trendyol"), ("com.duolingo", "Duolingo")];
-    Catalog::new(apple.chain(others.map(|(id, name)| App { bundle_id: id.into(), name: name.into(), schemes: Vec::new() })).collect())
+    apple.chain(others.map(|(id, name)| App { bundle_id: id.into(), name: name.into(), schemes: Vec::new() })).collect()
+}
+
+fn catalog() -> Catalog {
+    Catalog::new(apps())
+}
+
+/// The same with whatever the requests of others speak of.
+fn full_catalog() -> Catalog {
+    let more = ["Slack", "Signal", "Telegram", "Discord", "Teams", "LinkedIn", "FaceTime", "Bul", "Netflix", "Uber", "Audible", "Google Maps"];
+    let more = more.iter().map(|name| App { bundle_id: format!("app.{}", name.replace(' ', "")), name: (*name).into(), schemes: Vec::new() });
+    Catalog::new(apps().into_iter().chain(more).collect())
 }
 
 const HOME: &str = "app \"SpringBoard\"\n1 icon \"Telefon\"\n2 icon \"Safari\"\n3 icon \"WhatsApp\"\n4 icon \"Takvim\"\n5 icon \"Notlar\"\n6 icon \"Harita\"";
@@ -54,7 +66,10 @@ async fn claude() -> Brain {
 }
 
 async fn answer(case: &Case) -> (Vec<String>, u128, u128) {
-    let catalog = catalog();
+    answer_on(case, &catalog()).await
+}
+
+async fn answer_on(case: &Case, catalog: &Catalog) -> (Vec<String>, u128, u128) {
     let around = Surroundings { now: "Friday 2026-12-25 10:12", plans: &[], facts: &[], maps: "", view: View::Screen(HOME) };
     let mut claude = claude().await;
     let start = Instant::now();
@@ -399,4 +414,57 @@ async fn every_app_finds_its_folder() {
     let forgotten: Vec<&str> = PAGES.iter().flat_map(|page| page.split(", ")).filter(|app| inside.matches(&format!("\"{app}\"")).count() != 1).collect();
     println!("{folders} folders, forgotten or twice: {forgotten:?}");
     assert!((4..=12).contains(&folders) && forgotten.is_empty() && !inside.contains("\"Telefon\"") && !inside.contains("\"Pusula\""));
+}
+
+/// Requests that somebody wrote who knew neither the code nor its prompts, with the people in them who are to be looked up in the contacts.
+#[derive(serde::Deserialize)]
+struct Requests {
+    requests: Vec<Named>,
+}
+
+#[derive(serde::Deserialize)]
+struct Named {
+    said: String,
+    people: Vec<String>,
+}
+
+/// The same name, whatever ending either of them was left with.
+fn is_one_name(a: &str, b: &str) -> bool {
+    let (a, b) = (freefall::core::words::fold(a).replace(' ', ""), freefall::core::words::fold(b).replace(' ', ""));
+    let shared = a.chars().zip(b.chars()).take_while(|(a, b)| a == b).count();
+    shared + 1 >= a.chars().count().min(b.chars().count()) && shared >= 2
+}
+
+/// Only whom he wants to reach is looked up: a shop, a singer or a name in a message is not.
+#[tokio::test]
+#[ignore = "asks the real Claude"]
+async fn people_are_told_from_everything_else() {
+    let cases: Requests = serde_json::from_str(include_str!("planner/people.json")).expect("the cases can be read");
+    let ask = |case: Named| async move {
+        let said: &'static str = case.said.leak();
+        let (lines, _, _) = answer_on(&Case { said, apps: &[], times: 1 }, &full_catalog()).await;
+        let marked: Vec<String> = lines.iter().filter_map(|line| action::parse(line).ok()).flat_map(|action| action.people()).fold(Vec::new(), |found, name| if found.contains(&name) { found } else { [found, vec![name]].concat() });
+        (said, case.people, marked, lines)
+    };
+    let told: Vec<_> = futures_util::stream::iter(cases.requests).map(ask).buffer_unordered(8).collect().await;
+    // whoever has to be found out about first is looked up in the part that needs him
+    let (jobs, plain): (Vec<_>, Vec<_>) = told.into_iter().partition(|(_, _, _, lines)| lines.iter().any(|line| line.starts_with("part ")));
+    // where he looks first, he has not come to the name yet
+    let is_open = |lines: &[String]| lines.last().is_some_and(|line| line == "look" || line == "picture");
+    // a person who is looked for as he was heard, without the contacts
+    let is_bare = |name: &str, lines: &[String]| lines.iter().filter(|line| !line.contains('{')).any(|line| match action::parse(line) {
+        Ok(Action::Find { words, .. }) => is_one_name(name, &words),
+        Ok(Action::Tap(Aim::Name(other))) => is_one_name(name, &other),
+        _ => false,
+    });
+    let is_marked = |name: &str, marked: &[String]| marked.iter().any(|other| is_one_name(name, other));
+    let missed: Vec<_> = plain.iter().filter(|(_, people, marked, lines)| people.iter().any(|name| is_bare(name, lines) || (!is_marked(name, marked) && !is_open(lines)))).collect();
+    let extra: Vec<_> = plain.iter().filter(|(_, people, marked, _)| marked.iter().any(|name| !people.iter().any(|other| is_one_name(name, other)))).collect();
+    for (what, cases) in [("NOT LOOKED UP", &missed), ("LOOKED UP FOR NOTHING", &extra)] {
+        for (said, people, marked, lines) in cases {
+            println!("{what}  {said}: {people:?}, marked {marked:?}: {}", lines.join(" | "));
+        }
+    }
+    println!("{} requests: {} not looked up, {} looked up for nothing, {} became jobs", plain.len(), missed.len(), extra.len(), jobs.len());
+    assert!((missed.len() + extra.len()) * 10 <= plain.len());
 }

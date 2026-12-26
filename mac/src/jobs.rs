@@ -254,6 +254,12 @@ impl<'a> Book<'a> {
         save(self.jobs, Job { ledger: ledger::settled(&job.ledger, &key, state), ..job })
     }
 
+    /// The phone knows whom the owner means by a name that was heard otherwise.
+    pub fn call(&mut self, said: &str, meant: &str) -> Result<(), StoreError> {
+        let Some(job) = self.job().filter(|_| said != meant).map(|job| job.called(said, meant)) else { return Ok(()) };
+        save(self.jobs, job)
+    }
+
     /// The next step has nothing to do with the last one.
     pub fn turn_page(&mut self) {
         self.at_hand = None;

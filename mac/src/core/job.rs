@@ -350,6 +350,20 @@ fn circle(parts: &[Part]) -> Vec<usize> {
 
 // Where only the owner can go on
 
+/// The text with one name in the place of another, where that stands as a word of its own.
+fn renamed(text: &str, said: &str, meant: &str) -> String {
+    let is_edge = |c: Option<char>| c.is_none_or(|c| !c.is_alphanumeric());
+    let mut done = String::new();
+    let mut rest = text;
+    while let Some(at) = rest.find(said).filter(|_| !said.is_empty()) {
+        let (before, after) = (&rest[..at], &rest[at + said.len()..]);
+        let is_word = is_edge(before.chars().next_back().or(done.chars().next_back())) && is_edge(after.chars().next());
+        done = done + before + if is_word { meant } else { said };
+        rest = after;
+    }
+    done + rest
+}
+
 impl Need {
     /// Any other word means his hand.
     pub fn read(word: &str) -> Self {
@@ -691,6 +705,13 @@ impl Job {
     /// From now on only he says that he is done.
     pub fn on_his_word(&self, number: usize) -> Self {
         self.change_gate(number, Gate::on_his_word)
+    }
+
+    /// Whoever was heard under one name is looked for under the other when it is proven what was done. What the owner said stays.
+    pub fn called(&self, said: &str, meant: &str) -> Self {
+        let texts = |texts: &[String]| texts.iter().map(|text| renamed(text, said, meant)).collect::<Vec<_>>();
+        let parts = self.parts.iter().map(|part| Part { there: texts(&part.there), gone: texts(&part.gone), ..part.clone() }).collect();
+        Self { parts, ..self.clone() }
     }
 
     /// He was brought to the page.
@@ -1166,6 +1187,14 @@ mod tests {
         let declined = informed().begun(3).declined(3, &card);
         assert_eq!(answers(&with(declined.clone(), 3, ledger::State::Intended)), answers(&declined));
         assert_eq!((states(&informed().begun(3).failed(3, "x"))[2], states(&declined.failed(3, "x"))[2]), ("waiting", "failed"));
+    }
+
+    #[test]
+    fn what_is_proven_is_proven_of_the_one_that_was_meant() {
+        for (text, expected) in [("Varan", "Baran"), ("Varan'a yazıldı", "Baran'a yazıldı"), ("Varanlar, Varan", "Varanlar, Baran"), ("Kar", "Kar"), ("", "")] {
+            assert_eq!(super::renamed(text, "Varan", "Baran"), expected);
+        }
+        assert_eq!(super::renamed("Ali", "", "x"), "Ali");
     }
 
     #[test]

@@ -1,0 +1,724 @@
+{
+  "requests": [
+    {
+      "said": "marka mail at faturayı muhasebeye yolladım de",
+      "people": ["mark"],
+      "app": "Mail",
+      "why": "Mark with the Turkish dative suffix -a becomes 'marka', which is homographic with the Turkish noun for brand."
+    },
+    {
+      "said": "Spotify'da Sezen Aksu'dan Geri Dön'ü çal.",
+      "people": [],
+      "app": "Spotify",
+      "why": "Sezen Aksu is a recording artist requested on Spotify rather than a contact to look up."
+    },
+    {
+      "said": "can lukaya whatsapptan canlı konum at",
+      "people": ["can luka"],
+      "app": "WhatsApp",
+      "why": "Speech recognition splits the single Italian name Gianluca into two Turkish-looking words, 'can' and 'luka'."
+    },
+    {
+      "said": "whatsapptan hem anneme hem ablama sağ salim vardım yaz",
+      "people": ["annem", "ablam"],
+      "app": "WhatsApp",
+      "why": "The same arrival message on WhatsApp is addressed to two relatives in order, 'annem' and 'ablam'."
+    },
+    {
+      "said": "anneme haber et gari uçağa bindik kalkıyoz",
+      "people": ["annem"],
+      "app": "",
+      "why": "In Aegean colloquial Turkish, 'anneme' refers to the speaker's mother in contacts once the dative -e is stripped."
+    },
+    {
+      "said": "takvime yarın saat üçte matyasla kahve diye ekle",
+      "people": [],
+      "app": "Takvim",
+      "why": "Matyas sits inside the title of a new calendar entry, where no contact lookup is performed."
+    },
+    {
+      "said": "Ece'ye Mert uçağı kaçırmış haberin olsun yaz.",
+      "people": ["Ece"],
+      "app": "",
+      "why": "Ece is the contact receiving the message, whereas Mert is only mentioned inside the message body."
+    },
+    {
+      "said": "selin'e yok yok pardon burcu'ya geç kalıcam diye yaz",
+      "people": ["burcu"],
+      "app": "",
+      "why": "The speaker cancels Selin mid-sentence with 'yok yok pardon' and directs the message solely to Burcu."
+    },
+    {
+      "said": "suya whatsapptan on dakikaya kapıdayım yaz",
+      "people": ["su"],
+      "app": "WhatsApp",
+      "why": "The contact name Sue or Su takes the dative -ya to form 'suya', looking identical to the Turkish word for 'to water'."
+    },
+    {
+      "said": "Selin Karaca'yı FaceTime'dan ara.",
+      "people": ["Selin Karaca"],
+      "app": "FaceTime",
+      "why": "Selin Karaca is one contact identified by both first and family name."
+    },
+    {
+      "said": "haritalarda karl marks ştrase'ye bisikletle kaç dakika gösteriyo bak",
+      "people": [],
+      "app": "Haritalar",
+      "why": "Karl-Marx-Straße is a street destination in Maps rather than a person in contacts."
+    },
+    {
+      "said": "slack'te şuan'la kiler'e toplantı linkini atarmısın",
+      "people": ["şuan", "kiler"],
+      "app": "Slack",
+      "why": "Both 'şuan' (Sean) and 'kiler' (Claire) are ASR homographs of everyday Turkish words naming two colleagues on Slack."
+    },
+    {
+      "said": "patrona slackten yaz çocuğun ateşi çıktı bugün evden çalışıcam",
+      "people": ["patron"],
+      "app": "Slack",
+      "why": "The role noun 'patron' (boss) is used directly as the contact to message on Slack."
+    },
+    {
+      "said": "ablama whatsapptan babam tansiyon ilacını içti mi diye sor",
+      "people": ["ablam"],
+      "app": "WhatsApp",
+      "why": "Only 'ablam' is contacted on WhatsApp, while 'babam' is part of the question inside the message."
+    },
+    {
+      "said": "akşam sekizde annemi aramayı hatırlat",
+      "people": [],
+      "app": "",
+      "why": "Setting a reminder to call his mother later stores plain reminder text and does not look up 'annem' now."
+    },
+    {
+      "said": "anne sofiye sinyalden yaz metro bozuldu biraz gecikicem",
+      "people": ["anne sofi"],
+      "app": "Signal",
+      "why": "Anne-Sophie is transcribed as 'anne sofi', where 'anne' looks like the Turkish word for mother inside one given name."
+    },
+    {
+      "said": "kilere mesaj at toplantı yarım saat uzadı",
+      "people": ["kiler"],
+      "app": "",
+      "why": "Turkish ASR writes Claire as 'kiler' (pantry), making 'kilere' look like the Turkish phrase for 'to the pantry'."
+    },
+    {
+      "said": "haritalarda en yakın albert hayn kaça kadar açık bak",
+      "people": [],
+      "app": "Haritalar",
+      "why": "Albert Heijn ('albert hayn') is a Dutch supermarket chain searched in Maps, not a contact."
+    },
+    {
+      "said": "jan piyeri ara bakalım kontratı imzalamış mı",
+      "people": ["jan piyer"],
+      "app": "",
+      "why": "The French compound name Jean-Pierre is transcribed phonetically as two words naming a single person."
+    },
+    {
+      "said": "mailden sara müller ve yan dö vrise imzalı sözleşmeyi gönder",
+      "people": ["sara müller", "yan dö vris"],
+      "app": "Mail",
+      "why": "Two multi-word foreign names, Sarah Müller and Jan de Vries, are both email recipients to look up."
+    },
+    {
+      "said": "Kapıcıyı ara kargoyu dairenin önüne bıraksın.",
+      "people": ["Kapıcı"],
+      "app": "",
+      "why": "The building caretaker ('Kapıcı') is a person saved in contacts whom the phone must call."
+    },
+    {
+      "said": "Fotoğraflar'da katrin'in son çektiğim fotoğrafını aç",
+      "people": ["katrin"],
+      "app": "Fotoğraflar",
+      "why": "Opening Katrin's photo in Photos targets a specific person from the speaker's life."
+    },
+    {
+      "said": "cem karaca aç biraz ya kafamız dağılsın",
+      "people": [],
+      "app": "",
+      "why": "Cem Karaca is a rock singer whose music is requested rather than a contact."
+    },
+    {
+      "said": "lukasa telegramdan klara da bu akşam bizimle geliyormuş yaz",
+      "people": ["lukas"],
+      "app": "Telegram",
+      "why": "Lukas is the Telegram recipient, while Klara is only talked about inside the message text."
+    },
+    {
+      "said": "sevene sinyalden sor bakalım akşam biraya geliyor mu",
+      "people": ["seven"],
+      "app": "Signal",
+      "why": "Sven is written by Turkish ASR as the participle 'seven' (one who loves) and inflected with dative -e."
+    },
+    {
+      "said": "Mehmet Ali Şahin'e mail at, kira kontratını imzalayıp tarattım de.",
+      "people": ["Mehmet Ali Şahin"],
+      "app": "Mail",
+      "why": "Mehmet Ali Şahin is a single person with a double given name and family name."
+    },
+    {
+      "said": "Cuma akşamı sekize Selin'le akşam yemeği koy takvime.",
+      "people": [],
+      "app": "Takvim",
+      "why": "Selin appears inside a calendar event title, which does not look up any contact."
+    },
+    {
+      "said": "kapıcının numarasını whatsapptan eşime yolla",
+      "people": ["kapıcı", "eşim"],
+      "app": "WhatsApp",
+      "why": "Sharing the caretaker's phone number with his spouse requires looking up both 'kapıcı' and 'eşim'."
+    },
+    {
+      "said": "maksim ilyana mail at önümüzdeki hafta münih'teyim görüşelim de",
+      "people": ["maksim ilyan"],
+      "app": "Mail",
+      "why": "Turkish speech recognition splits the single name Maximilian into two tokens, 'maksim' and 'ilyan'."
+    },
+    {
+      "said": "Audible'da Sabahattin Ali Kürk Mantolu Madonna'yı kaldığım yerden devam ettir.",
+      "people": [],
+      "app": "Audible",
+      "why": "Sabahattin Ali and Madonna are an audiobook author and title in Audible rather than personal contacts."
+    },
+    {
+      "said": "ev sahibine whatsapptan kombi yine arıza verdi diye yaz",
+      "people": ["ev sahibi"],
+      "app": "WhatsApp",
+      "why": "The compound role 'ev sahibi' (landlord) identifies the contact to message once the dative -ne is removed."
+    },
+    {
+      "said": "ahmet'i ara ya da dur boşver önce mehmet'i ara",
+      "people": ["mehmet"],
+      "app": "",
+      "why": "Ahmet is explicitly abandoned with 'dur boşver', leaving Mehmet as the sole person to call."
+    },
+    {
+      "said": "şuana slackten yazsana deploy bitti mi diye",
+      "people": ["şuan"],
+      "app": "Slack",
+      "why": "Sean is transcribed phonetically as 'şuan', colliding with the Turkish expression for 'right now'."
+    },
+    {
+      "said": "Sabiha Gökçen'e trafik var mı şu an bir baksana?",
+      "people": [],
+      "app": "",
+      "why": "Sabiha Gökçen names Istanbul's second airport rather than a person in contacts."
+    },
+    {
+      "said": "patrona mail at yarın tomas ve helen müşteri toplantısına katılamayacak de",
+      "people": ["patron"],
+      "app": "Mail",
+      "why": "Only 'patron' is the email recipient, whereas Tomas and Helen are mentioned inside the email text."
+    },
+    {
+      "said": "yürgen'den gelen son maili patrona yönlendir",
+      "people": ["yürgen", "patron"],
+      "app": "Mail",
+      "why": "Forwarding the email requires resolving both Jürgen ('yürgen') as sender and 'patron' as recipient."
+    },
+    {
+      "said": "mari klere mesajlardan akşam yemeğe şarap getireyim mi diye sor",
+      "people": ["mari kler"],
+      "app": "Mesajlar",
+      "why": "Marie-Claire is transcribed phonetically in two pieces as 'mari kler' for an Apple Messages text."
+    },
+    {
+      "said": "Bul'da eşimin konumunu açsana nerdeymiş.",
+      "people": ["eşim"],
+      "app": "Bul",
+      "why": "Opening the spouse's live location in Find My looks up 'eşim' without the genitive ending -in."
+    },
+    {
+      "said": "Anımsatıcılar'a yarın sabah kapıcıya apartman aidatını ver diye ekle.",
+      "people": [],
+      "app": "Anımsatıcılar",
+      "why": "Adding a reminder that mentions 'kapıcı' writes text into Reminders without looking up a contact."
+    },
+    {
+      "said": "linkedin'de yan dö vrisin profilini açarmısın",
+      "people": ["yan dö vris"],
+      "app": "LinkedIn",
+      "why": "Jan de Vries is written phonetically as three words naming one person whose LinkedIn profile should open."
+    },
+    {
+      "said": "basa telegramdan konum at bisikletçinin önündeyim",
+      "people": ["bas"],
+      "app": "Telegram",
+      "why": "The Dutch given name Bas with dative -a forms 'basa', matching inflected forms of the Turkish verb 'basmak'."
+    },
+    {
+      "said": "merve'nin whatsapp'tan attığı konumu aç",
+      "people": ["merve"],
+      "app": "WhatsApp",
+      "why": "Opening the location Merve shared requires looking up Merve's conversation on WhatsApp."
+    },
+    {
+      "said": "faruk güllüoğlu'ndan baklava siparişi verilebiliyo mu bak",
+      "people": [],
+      "app": "",
+      "why": "Faruk Güllüoğlu is a Turkish pastry chain rather than a contact."
+    },
+    {
+      "said": "Selin'le Burak'a murat bu akşam yemeğe gelmiyormuş diye yaz",
+      "people": ["Selin", "Burak"],
+      "app": "",
+      "why": "Selin and Burak are the two recipients to look up, while Murat only appears inside the message content."
+    },
+    {
+      "said": "karl haynsı ara garajın önünde birisi park etmiş",
+      "people": ["karl hayns"],
+      "app": "",
+      "why": "Karl-Heinz is written as two phonetic tokens 'karl hayns' with the Turkish accusative ending -ı."
+    },
+    {
+      "said": "apple music'te taylır svift'in son albümünü açsana",
+      "people": [],
+      "app": "Apple Music",
+      "why": "Taylor Swift, spelled phonetically as 'taylır svift', is a pop artist rather than a personal contact."
+    },
+    {
+      "said": "doktor levent'i ara tahlil sonuçları çıkmış mı sorucam",
+      "people": ["doktor levent"],
+      "app": "",
+      "why": "The titled person 'doktor levent' is a contact being called directly."
+    },
+    {
+      "said": "hakan'a kemal abinin çok selamı var diye mesaj at",
+      "people": ["hakan"],
+      "app": "",
+      "why": "Hakan is the sole contact being texted, while Kemal abi belongs to the greeting inside the message."
+    },
+    {
+      "said": "ülkeye vatsaptan tren rötar yaptı beni beklemesin yaz",
+      "people": ["ülke"],
+      "app": "WhatsApp",
+      "why": "ASR mishears the German name Elke as the Turkish common noun 'ülke' (country) with dative -ye."
+    },
+    {
+      "said": "sara müllere teams'ten bütçe tablosunu at",
+      "people": ["sara müller"],
+      "app": "Teams",
+      "why": "First and family name 'sara müller' refer to one colleague on Microsoft Teams."
+    },
+    {
+      "said": "haftaya salı sabah dokuz buçuğa yürgen'le bütçe toplantısı koy",
+      "people": [],
+      "app": "",
+      "why": "Putting a meeting slot with Jürgen on the schedule creates a calendar entry with no contact lookup."
+    },
+    {
+      "said": "ece'ye pardon yok ece'ye değil derya'yla onur'a konum at",
+      "people": ["derya", "onur"],
+      "app": "",
+      "why": "Ece is retracted mid-request and replaced by two recipients, Derya and Onur."
+    },
+    {
+      "said": "aleks andıra slack'ten pr'a bakabilir misin yaz",
+      "people": ["aleks andır"],
+      "app": "Slack",
+      "why": "ASR splits Aleksandar into 'aleks' and the Turkish verb form 'andır', which together name one person."
+    },
+    {
+      "said": "annemle babama yok babam şimdi uyuyodur sadece anneme iyi geceler yaz",
+      "people": ["annem"],
+      "app": "",
+      "why": "The speaker begins addressing both parents but explicitly drops his father so only 'annem' receives the text."
+    },
+    {
+      "said": "Google Maps'ten viktor ügo bulvarına yürüme tarifi aç",
+      "people": [],
+      "app": "Google Maps",
+      "why": "Boulevard Victor-Hugo ('viktor ügo bulvarı') is a street address in Google Maps, not a contact."
+    },
+    {
+      "said": "berber erkana mesaj at cumartesi öğleden sonra boş yeri var mıymış",
+      "people": ["berber erkan"],
+      "app": "",
+      "why": "Tradespeople are commonly saved as profession plus given name in Turkish contacts, here 'berber erkan'."
+    },
+    {
+      "said": "giyoma mesaj at yedek anahtarı posta kutusuna bıraktım",
+      "people": ["giyom"],
+      "app": "",
+      "why": "Guillaume is transcribed phonetically as 'giyom', resembling colloquial Turkish 'giyiyorum'."
+    },
+    {
+      "said": "Netflix'te con vik dört var mı bi bak.",
+      "people": [],
+      "app": "Netflix",
+      "why": "John Wick ('con vik') is a film title searched on Netflix rather than a contact."
+    },
+    {
+      "said": "can'a sinyalden zeynep'in doğum günü cumartesiye alındı yaz",
+      "people": ["can"],
+      "app": "Signal",
+      "why": "Can is the contact messaged on Signal, whereas Zeynep is only mentioned inside the message."
+    },
+    {
+      "said": "fotoğraflarda giyom'la mari kler'in beraber çıktığı fotoğrafı aç",
+      "people": ["giyom", "mari kler"],
+      "app": "Fotoğraflar",
+      "why": "Finding the joint photo looks up two people, Guillaume ('giyom') and Marie-Claire ('mari kler')."
+    },
+    {
+      "said": "piyer luicinin gönderdiği son fotoğrafı aç whatsapp'ta",
+      "people": ["piyer luici"],
+      "app": "WhatsApp",
+      "why": "Pierluigi is split into 'piyer luici' with the genitive ending -nin on the second piece."
+    },
+    {
+      "said": "emre can yıldızla olan telegram sohbetini aç",
+      "people": ["emre can yıldız"],
+      "app": "Telegram",
+      "why": "All three words of 'emre can yıldız' belong to one contact whose Telegram thread is requested."
+    },
+    {
+      "said": "ofise varınca stefan'a faturayı yollamayı hatırlat bana",
+      "people": [],
+      "app": "",
+      "why": "A location-based reminder mentioning Stefan records reminder text and looks up nobody in contacts."
+    },
+    {
+      "said": "bizim küçük emrah'a discord'dan yaz lobiye gelsin",
+      "people": ["küçük emrah"],
+      "app": "Discord",
+      "why": "Although Küçük Emrah is a famous singer's stage name, 'bizim' and Discord show it is a friend's nickname."
+    },
+    {
+      "said": "silkeye teams üzerinden sunum taslağını yolla",
+      "people": ["silke"],
+      "app": "Teams",
+      "why": "The German given name Silke matches a Turkish word form and takes the dative suffix -ye."
+    },
+    {
+      "said": "matyasa whatsapp'tan dur yok whatsapp kullanmıyo o sinyalden yaz toplantı iptal",
+      "people": ["matyas"],
+      "app": "Signal",
+      "why": "Matyas is the single recipient while the speaker corrects the messaging app from WhatsApp to Signal."
+    },
+    {
+      "said": "notlardaki treydır cos alışveriş listesini aç",
+      "people": [],
+      "app": "Notlar",
+      "why": "Trader Joe's ('treydır cos') is a grocery chain naming a note rather than a contact."
+    },
+    {
+      "said": "FaceTime'dan lukas'la katrin'i aynı anda görüntülü ara",
+      "people": ["lukas", "katrin"],
+      "app": "FaceTime",
+      "why": "A group FaceTime video call is requested with two contacts, Lukas and Katrin."
+    },
+    {
+      "said": "yohanesi ara hemen",
+      "people": ["yohanes"],
+      "app": "",
+      "why": "Johannes is written phonetically as 'yohanes' with the Turkish accusative suffix -i."
+    },
+    {
+      "said": "youtube'dan frederik şopen nokturn aç kısık seste",
+      "people": [],
+      "app": "YouTube",
+      "why": "Frédéric Chopin ('frederik şopen') is a classical composer searched on YouTube, not a contact."
+    },
+    {
+      "said": "burak'a de ki emre anahtarları resepsiyona bırakmış",
+      "people": ["burak"],
+      "app": "",
+      "why": "Burak is the person being messaged, whereas Emre is the subject inside the reported message."
+    },
+    {
+      "said": "deli muratla olan whatsapp sohbetini aç",
+      "people": ["deli murat"],
+      "app": "WhatsApp",
+      "why": "The two-word nickname 'deli murat' refers to one friend whose WhatsApp chat should be opened."
+    },
+    {
+      "said": "sarıya mailden sor haftaya helsinki ofisinde miymiş",
+      "people": ["sarı"],
+      "app": "Mail",
+      "why": "The Finnish name Sari is written by Turkish ASR as 'sarı', the Turkish word for yellow."
+    },
+    {
+      "said": "Kişiler'de tomas bakerin kartını aç",
+      "people": ["tomas baker"],
+      "app": "Kişiler",
+      "why": "Thomas Bakker ('tomas baker') is one contact whose address card is requested in Contacts."
+    },
+    {
+      "said": "Takvim'de perşembe günü klara'yla olan toplantım saat kaçtaydı?",
+      "people": [],
+      "app": "Takvim",
+      "why": "Asking when a scheduled meeting with Klara starts queries calendar titles without looking up contacts."
+    },
+    {
+      "said": "bul'dan oğlumla kızımın nerede olduğuna bi bak",
+      "people": ["oğlum", "kızım"],
+      "app": "Bul",
+      "why": "Checking where both children are in Find My looks up 'oğlum' and 'kızım' in order."
+    },
+    {
+      "said": "şarlota telegramdan havaalanından çıktım taksideyim yaz",
+      "people": ["şarlot"],
+      "app": "Telegram",
+      "why": "Charlotte is written phonetically as 'şarlot' with the dative ending -a attached."
+    },
+    {
+      "said": "Bul uygulamasında kızımın nerede olduğunu göster.",
+      "people": ["kızım"],
+      "app": "Bul",
+      "why": "Showing the speaker's daughter on Find My looks up 'kızım' minus the genitive -ın."
+    },
+    {
+      "said": "Uber'den vilhelm meydanına araç çağır",
+      "people": [],
+      "app": "Uber",
+      "why": "Wilhelmplatz ('vilhelm meydanı') is a destination square in Uber rather than a contact."
+    },
+    {
+      "said": "mustafa abiye yaz la gardaş emaneti dükkana bıraktım",
+      "people": ["mustafa abi"],
+      "app": "",
+      "why": "In Central Anatolian dialect, 'mustafa abi' is the recipient while 'gardaş' is part of the message text."
+    },
+    {
+      "said": "mayayı facetime'dan görüntülü arasana",
+      "people": ["maya"],
+      "app": "FaceTime",
+      "why": "Maja is written as the Turkish common noun 'maya' (yeast) with the accusative ending -yı."
+    },
+    {
+      "said": "mailde tomi hilfigır kargo takip numarasını bul",
+      "people": [],
+      "app": "Mail",
+      "why": "Tommy Hilfiger ('tomi hilfigır') is a fashion brand searched inside Mail rather than a person in contacts."
+    },
+    {
+      "said": "eşime vatsaptan sor doktor ahmet bugün onu aramış mı",
+      "people": ["eşim"],
+      "app": "WhatsApp",
+      "why": "The WhatsApp message goes to 'eşim', while 'doktor ahmet' is only referenced inside the question."
+    },
+    {
+      "said": "babamı ara açmazsa annemi çaldır",
+      "people": ["babam", "annem"],
+      "app": "",
+      "why": "Both 'babam' and 'annem' are named as contacts to call in order, with the second contingent on no answer."
+    },
+    {
+      "said": "pazartesi sabah on birde patronla izin günlerini konuş diye hatırlatıcı kur",
+      "people": [],
+      "app": "",
+      "why": "Creating a reminder about speaking with the boss stores reminder text and does not contact 'patron'."
+    },
+    {
+      "said": "fransuayla olan whatsapp yazışmamı açsana",
+      "people": ["fransua"],
+      "app": "WhatsApp",
+      "why": "François is spelled phonetically as 'fransua' with the Turkish comitative ending -yla."
+    },
+    {
+      "said": "spotify'dan emre aydın soğuk odalar aç",
+      "people": [],
+      "app": "Spotify",
+      "why": "Although Emre Aydın looks like an ordinary Turkish contact name, here it names the singer on Spotify."
+    },
+    {
+      "said": "mehmet ali'yi ara yok ali değil mehmet kaya'yı ara",
+      "people": ["mehmet kaya"],
+      "app": "",
+      "why": "The speaker repairs the name mid-command from Mehmet Ali to the intended contact Mehmet Kaya."
+    },
+    {
+      "said": "pulu cepten bi ara bakayım uçağı inmiş mi",
+      "people": ["pul"],
+      "app": "",
+      "why": "ASR transcribes Paul as the Turkish noun 'pul' (stamp) with the accusative suffix -u."
+    },
+    {
+      "said": "YouTube'dan Leyla ile Mecnun otuz ikinci bölümü aç.",
+      "people": [],
+      "app": "YouTube",
+      "why": "Leyla ile Mecnun is the title of a television series on YouTube rather than two contacts."
+    },
+    {
+      "said": "Ayşe Nur Demir'den gelen son maili aç.",
+      "people": ["Ayşe Nur Demir"],
+      "app": "Mail",
+      "why": "Ayşe Nur Demir is one three-word Turkish full name looked up as an email sender."
+    },
+    {
+      "said": "cem mert bi de deniz'e bu akşam halı saha dokuzda diye mesaj at",
+      "people": ["cem", "mert", "deniz"],
+      "app": "",
+      "why": "Three separate contacts—Cem, Mert, and Deniz—are all recipients of the match announcement."
+    },
+    {
+      "said": "takvimdeki doktor ahmet randevusunu çarşamba on dörde taşı",
+      "people": [],
+      "app": "Takvim",
+      "why": "Moving the 'doktor ahmet' block modifies an existing calendar event without looking up a contact."
+    },
+    {
+      "said": "ula temel amcayı bi çaldır bakayım fındık işi ne oldu",
+      "people": ["temel amca"],
+      "app": "",
+      "why": "In Black Sea dialect, 'temel amca' is the contact to ring once the accusative -yı is removed."
+    },
+    {
+      "said": "kazım karabekir durağından geçen son tramvay kaçta bak",
+      "people": [],
+      "app": "",
+      "why": "Kazım Karabekir here identifies a tram stop rather than a person."
+    },
+    {
+      "said": "Telegram'da yoahim'in profilini aç numarasını kontrol edicem",
+      "people": ["yoahim"],
+      "app": "Telegram",
+      "why": "Joachim, transcribed as 'yoahim', is looked up so his Telegram profile can be opened."
+    },
+    {
+      "said": "bene instagramdan son attığım reels'i yolla",
+      "people": ["ben"],
+      "app": "Instagram",
+      "why": "The English name Ben collides with the Turkish pronoun 'ben' and takes regular dative '-e' instead of 'bana'."
+    },
+    {
+      "said": "google maps'te kreuzberg'deki dönerci mustafa'nın sırası var mı yorumlara bak",
+      "people": [],
+      "app": "Google Maps",
+      "why": "Mustafa's Gemüse Kebap ('dönerci mustafa') in Kreuzberg is a street-food shop, not a personal contact."
+    },
+    {
+      "said": "culyanın instagram profilini aç",
+      "people": ["culya"],
+      "app": "Instagram",
+      "why": "Giulia is spelled phonetically as 'culya' with the genitive ending -nın to open her Instagram profile."
+    },
+    {
+      "said": "telegramdan tibo an mari ve piyer'e yarınki tren grev yüzünden iptal olmuş yaz",
+      "people": ["tibo", "an mari", "piyer"],
+      "app": "Telegram",
+      "why": "Three French contacts—Thibault ('tibo'), Anne-Marie ('an mari'), and Pierre ('piyer')—are messaged together on Telegram."
+    },
+    {
+      "said": "yarın öğleden sonra yağmur ya da rüzgar var mı deniz kenarına inicez",
+      "people": [],
+      "app": "",
+      "why": "Yağmur, Rüzgar, and Deniz are all common Turkish given names used here purely as weather and coast nouns."
+    },
+    {
+      "said": "deniz'e instagramdan tarkan konserine mert de bilet almış yazsana",
+      "people": ["deniz"],
+      "app": "Instagram",
+      "why": "Deniz is the contact messaged on Instagram, while Tarkan is a singer and Mert is inside the message text."
+    },
+    {
+      "said": "cumartesi günü an mari'ye hakan'ın kitabını geri vermeyi hatırlat",
+      "people": [],
+      "app": "",
+      "why": "Both Anne-Marie and Hakan appear inside a reminder item, so neither is looked up in contacts."
+    },
+    {
+      "said": "ipeğe telegramdan anahtarı paspasın altına bıraktım yaz",
+      "people": ["ipeğ"],
+      "app": "Telegram",
+      "why": "ASR writes İpek with dative -e as the softened common noun 'ipeğe' (to silk), leaving 'ipeğ' in the surface string."
+    },
+    {
+      "said": "bili hoparlörden ara elim ıslak",
+      "people": ["bil"],
+      "app": "",
+      "why": "Bill is written with one l as 'bil', matching the Turkish verb stem for knowing."
+    },
+    {
+      "said": "ed şirın çalma listesini karıştırarak başlat",
+      "people": [],
+      "app": "",
+      "why": "Ed Sheeran ('ed şirın') names a music playlist artist rather than someone in contacts."
+    },
+    {
+      "said": "şan okanırı ara hemen açması lazım",
+      "people": ["şan okanır"],
+      "app": "",
+      "why": "Sean O'Connor is written phonetically as 'şan okanır' and denotes a single contact to call."
+    },
+    {
+      "said": "Merve'nin gönderdiği fotoğrafı WhatsApp'tan Burcu'yla Selin'e ilet.",
+      "people": ["Merve", "Burcu", "Selin"],
+      "app": "WhatsApp",
+      "why": "Forwarding the image involves three contacts in order: Merve as the source chat and Burcu and Selin as recipients."
+    },
+    {
+      "said": "dr şimit diş kliniğini ara randevumu haftaya erteleyelim",
+      "people": [],
+      "app": "",
+      "why": "Doctor Schmidt Dental Clinic is a medical business named after a person rather than a personal contact."
+    },
+    {
+      "said": "whatsapptan annemlere sağ salim indim merak etmeyin yaz",
+      "people": ["annemler"],
+      "app": "WhatsApp",
+      "why": "Stripping only the dative case ending -e from 'annemlere' leaves the associative plural family form 'annemler'."
+    },
+    {
+      "said": "notlara izlenecek filmlere forıst gamp ekle",
+      "people": [],
+      "app": "Notlar",
+      "why": "Forrest Gump ('forıst gamp') is a movie title being written into Notes."
+    },
+    {
+      "said": "dilara ne yazmış bi baksana",
+      "people": ["dilara"],
+      "app": "",
+      "why": "Checking what Dilara wrote requires opening Dilara's recent message thread."
+    },
+    {
+      "said": "mattan gelen son whatsapp ses kaydını aç",
+      "people": ["mat"],
+      "app": "WhatsApp",
+      "why": "Matt is transcribed as the Turkish word 'mat' (matte or checkmate) with the ablative ending -tan."
+    },
+    {
+      "said": "jon ef kenedi havalimanı uçuş kalkış saatlerine bak",
+      "people": [],
+      "app": "",
+      "why": "John F Kennedy ('jon ef kenedi') names the airport whose flight departures are requested."
+    },
+    {
+      "said": "voyçekten gelen son mesajı oku",
+      "people": ["voyçek"],
+      "app": "",
+      "why": "The Polish name Wojciech is transcribed as it sounds in Turkish, 'voyçek', plus ablative -ten."
+    },
+    {
+      "said": "WhatsApp'tan annemi, babamı bi de teyzemi grup araması yap.",
+      "people": ["annem", "babam", "teyzem"],
+      "app": "WhatsApp",
+      "why": "Three family contacts—'annem', 'babam', and 'teyzem'—are placed into a WhatsApp group call."
+    },
+    {
+      "said": "Pazar öğlen bir buçuğa takvime Can ve Ece'yle brunch yaz.",
+      "people": [],
+      "app": "Takvim",
+      "why": "Writing a brunch entry with Can and Ece into Calendar stores event text without looking up contacts."
+    },
+    {
+      "said": "onur'a yaz be ya serkan bu akşam maça gelmiyomuş",
+      "people": ["onur"],
+      "app": "",
+      "why": "In Thracian dialect, Onur is the recipient to message and Serkan is only mentioned inside the text."
+    },
+    {
+      "said": "whatsapp'ta apartman grubuna sular ne zaman gelecek bilen var mı yaz",
+      "people": [],
+      "app": "WhatsApp",
+      "why": "An apartment group thread ('apartman grubu') is a group chat title rather than a person in contacts."
+    },
+    {
+      "said": "akşam yedi buçukta bana değil eşime hatırlat fırını kapatsın",
+      "people": ["eşim"],
+      "app": "",
+      "why": "Saying 'not to me, to my spouse' turns 'hatırlat' from a local reminder into an outbound notification to 'eşim'."
+    }
+  ]
+}

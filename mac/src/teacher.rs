@@ -164,7 +164,14 @@ fn does_the_same(pattern: &str, lines: &[String], task: &Finished) -> bool {
             // "Duolingo" is short for "Duolingo: Dil Dersleri"
             && control.is_none_or(|control| known.iter().filter_map(|deed| deed.control.as_ref()).any(|other| other.contains(&control)))
     };
-    filled.iter().all(is_known) && !filled.iter().any(|line| line.contains("*1") || line.contains("*2") || line.contains("*3"))
+    // whoever was looked up in the contacts is looked up the next time as well
+    let people = |line: &String| action::parse(line).map(|action| action.people()).unwrap_or_default();
+    let is_somebody = |line: &String| {
+        let Deed { words, control, .. } = deed(line);
+        task.way.iter().filter(|known| !people(known).is_empty()).map(|line| deed(line)).any(|known| (words.is_some() && known.words == words) || (control.is_some() && known.control == control))
+    };
+    let is_looked_up = |line: &String| !people(line).is_empty() || !is_somebody(line);
+    filled.iter().all(is_known) && filled.iter().all(is_looked_up) && !filled.iter().any(|line| line.contains("*1") || line.contains("*2") || line.contains("*3"))
 }
 
 #[cfg(test)]

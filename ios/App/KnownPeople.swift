@@ -16,9 +16,17 @@ final class KnownPeople {
 
     /// What the recognizer took the last request for, the likeliest first.
     var readings: [String] = []
-    /// Asks the owner something. Nil: he did not answer.
-    var ask: (Inquiry) async -> Bool? = { _ in nil }
+    /// Whether the owner waits for what is being done, and can be asked.
+    var isOwnerThere = true
+    /// Asks the owner something, until then. Nil: he did not answer.
+    var ask: (Inquiry, ContinuousClock.Instant) async -> Bool? = { _, _ in nil }
     var onProblem: (String) -> Void = { _ in }
+
+    /// For all questions about one name together. The Mac waits a little longer (`WHO_PATIENCE` in `mac/src/agent/errand.rs`).
+    private static let timeToAnswer = Duration.seconds(40)
+    /// Who was taken from memory last. If he says the same again right away, it was the wrong one.
+    private var last: (key: String?, at: ContinuousClock.Instant)?
+    private static let rightAway = Duration.seconds(60)
 
     /// Whom he meant by what was heard, once he has said yes.
     private let file = KeptFile<[String: String]>("people.json")
@@ -31,17 +39,26 @@ final class KnownPeople {
         guard (try? await CNContactStore().requestAccess(for: .contacts)) == true else { throw Failure.notAllowed }
         // where iOS shows a part of the contacts only, somebody else of that name may be missing
         let isWhole = CNContactStore.authorizationStatus(for: .contacts) == .authorized
+        let (isOwnerThere, readings, until) = (isOwnerThere, readings, ContinuousClock.now + Self.timeToAnswer)
+        let key = PersonFinder.key(name, in: readings)
+        let isSaidAgain = last.map { $0.key == key && .now - $0.at < Self.rightAway } ?? false
+        last = nil
+        let everybody = try await Self.everybody()
         let likely: [Person]
-        switch PersonFinder(people: try await Self.everybody(), known: known).find(name, in: readings) {
+        switch PersonFinder(people: everybody, known: isSaidAgain ? [:] : known).find(name, in: readings) {
         case let .one(person) where isWhole: return person
+        case let .remembered(person):
+            last = (key, .now)
+            return person
         case let .one(person): likely = [person]
         case let .ask(people): likely = people
         case .nobody: throw Failure.unknown
         }
+        guard isOwnerThere else { throw Failure.unanswered }
         for person in likely {
-            switch await ask(Inquiry(question: "Onu mu dedin?", place: "Rehberinden", content: person.title, yes: "Evet")) {
+            switch await ask(Inquiry(question: "Onu mu dedin?", place: "Rehberinden", content: person.title, yes: "Evet"), until) {
             case true?:
-                await remember(person, as: name)
+                await remember(person, as: key)
                 return person
             case false?: continue
             case nil: throw Failure.unanswered
@@ -51,8 +68,8 @@ final class KnownPeople {
     }
 
     /// The next time nobody asks.
-    private func remember(_ person: Person, as name: String) async {
-        guard let key = PersonFinder.key(name, in: readings) else { return }
+    private func remember(_ person: Person, as key: String?) async {
+        guard let key else { return }
         known[key] = person.id
         do { try await file.write(known) } catch { onProblem("a name was not kept: \(error)") }
     }

@@ -31,7 +31,20 @@ pub enum Order {
     Person { text: String },
 }
 
+/// Why the phone cannot do something by itself: our app is not there, or does not know this order yet.
+pub const NO_APP: &str = "the app on the phone is not there";
+pub const OLD_APP: &str = "the app on the phone is too old for that; its owner can update it";
+
 impl Order {
+    /// Whether the phone looks for somebody in the contacts first, and may have to ask the owner.
+    pub fn names_somebody(&self) -> bool {
+        match self {
+            Self::Person { .. } => true,
+            Self::Visit { links, .. } => links.iter().any(|link| link.contains('{')),
+            _ => false,
+        }
+    }
+
     /// What it is called on the way to the app.
     pub fn kind(&self) -> &'static str {
         match self {

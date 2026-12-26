@@ -166,7 +166,7 @@ async fn a_person_is_called_as_the_contacts_of_the_phone_call_him() {
 
 #[tokio::test(start_paused = true)]
 async fn nobody_is_taken_whom_the_owner_did_not_mean() {
-    for why in ["nobodyOfThem", "unanswered"] {
+    for why in ["nobodyOfThem", "unanswered", "something nobody has thought of"] {
         let (world, (hands, _)) = (world(), contacts(Err(why)));
         let before = world.page();
         let mut team = Team::new(&["find \"WhatsApp\" \"{Varan}\"", "tap \"{Varan}\""], &["harmless"]);
@@ -180,10 +180,30 @@ async fn nobody_is_taken_whom_the_owner_did_not_mean() {
 /// No contacts may be read, nobody is called like that, or the app is older than this: he is looked for as he was heard.
 #[tokio::test(start_paused = true)]
 async fn without_the_contacts_the_name_stays_as_it_was_heard() {
-    for hands in [Some(contacts(Err("unknown")).0), Some(contacts(Err("notAllowed")).0), None] {
+    for hands in [Some(contacts(Err("unknown")).0), Some(contacts(Err("notAllowed")).0), Some(contacts(Err(freefall::core::order::OLD_APP)).0), Some(contacts(Err(freefall::core::order::NO_APP)).0), None] {
         let world = world();
         let mut team = Team::new(&["find \"WhatsApp\" \"{Baran}\"", "tap \"{Baran}\"", "done \"Açık.\""], &["harmless"]);
         let report = carry_out_on(&mut world.phone(&Fate::new(&[])), "Baran'ı aç", Vec::new(), hands, &mut team).await;
         assert_eq!((report.thoughts, world.page().as_str()), (1, "baran"));
     }
+}
+
+/// Nobody goes on with a name the phone says nothing about, and braces never get onto a page.
+#[tokio::test(start_paused = true)]
+async fn a_phone_that_does_not_say_who_is_no_yes() {
+    let (hands, mut errands) = mpsc::unbounded_channel::<Errand>();
+    tokio::spawn(async move {
+        let mut kept = Vec::new();
+        while let Some(errand) = errands.recv().await {
+            kept.push(errand);
+        }
+    });
+    let (world, start) = (world(), tokio::time::Instant::now());
+    let mut team = Team::new(&["find \"WhatsApp\" \"{ Baran }\"", "tap \"{Baran}\""], &["harmless"]);
+    team.claude.then(&["fail \"Kimi aradığını anlayamadım.\""]);
+    carry_out_on(&mut world.phone(&Fate::new(&[])), "Baran'ı aç", Vec::new(), Some(hands), &mut team).await;
+    assert!(team.claude.asked[1].contains("did not say whom") && start.elapsed() < Duration::from_secs(60), "{}", team.claude.asked[1]);
+    let (hands, _) = contacts(Ok("Baran"));
+    let report = carry_out_on(&mut world.phone(&Fate::new(&[])), "Baran'ı aç", Vec::new(), Some(hands), &mut Team::new(&["find \"WhatsApp\" \"{ Varan }\"", "tap \"{ Varan }\"", "done \"Açık.\""], &["harmless"])).await;
+    assert_eq!((report.thoughts, world.page().as_str()), (1, "baran"));
 }

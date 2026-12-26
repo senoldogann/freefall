@@ -20,7 +20,7 @@ use crate::core::catalog::Catalog;
 use crate::core::guard::Limits;
 use crate::core::habit;
 use crate::core::job::Alone;
-use crate::core::order::Order;
+use crate::core::order::{self, Order};
 use crate::core::provider::Provider;
 use crate::core::screen::Screen;
 use crate::core::words::fold;
@@ -271,7 +271,8 @@ impl Service {
                         if let Some(app) = &app { tell(app, ToApp::Ask { inquiry }) }
                     }
                     Some(Errand { id, order, reply }) = orders.recv() => match &app {
-                        Some(app) if !app.knows(&order) => drop(reply.send(Err("the app on the phone is too old for that; its owner can update it".into()))),
+                        Some(app) if !app.knows(&order) => drop(reply.send(Err(order::OLD_APP.into()))),
+                        None if order.names_somebody() => drop(reply.send(Err(order::NO_APP.into()))),
                         app => {
                             let is_weather = matches!(order, Order::Weather { .. });
                             if is_weather {

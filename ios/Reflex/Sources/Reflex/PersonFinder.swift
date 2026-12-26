@@ -24,6 +24,8 @@ public struct Person: Equatable, Sendable {
 public struct PersonFinder: Sendable {
     public enum Meant: Equatable, Sendable {
         case one(Person)
+        /// The one he said yes to when the same was heard before, although the contacts write him otherwise. Right as long as he does not say it again.
+        case remembered(Person)
         /// The likely ones, the nearest first. Only the owner can say.
         case ask([Person])
         case nobody
@@ -51,8 +53,14 @@ public struct PersonFinder: Sendable {
     public func find(_ name: String, in readings: [String]) -> Meant {
         let heard = Self.heard(name, in: readings)
         guard let first = heard.first else { return .nobody }
-        if let id = known[first], let person = people.first(where: { $0.id == id }) { return .one(person) }
+        let before = known[first].flatMap { id in people.first { $0.id == id } }
         let near = people.map { person in (person, distance: Self.distance(of: person, from: heard)) }.filter { $0.distance <= Self.far }.sorted { $0.distance < $1.distance }
+        if let before {
+            let others = near.map(\.0).filter { $0.id != before.id }
+            // of two called Ali he may mean the other one today, so the last one is only asked about first
+            let isCalledSo = near.contains { $0.distance == 0 && $0.0.id != before.id }
+            return isCalledSo ? .ask(Array(([before] + others).prefix(Self.mostAsked))) : .remembered(before)
+        }
         guard let nearest = near.first else { return .nobody }
         let isAlone = near.dropFirst().allSatisfy { $0.distance - nearest.distance >= Self.neighbour }
         return nearest.distance == 0 && isAlone ? .one(nearest.0) : .ask(near.prefix(Self.mostAsked).map(\.0))
@@ -72,27 +80,30 @@ public struct PersonFinder: Sendable {
 
     /// What stands in the place of the name in each reading, the likeliest first.
     private static func heard(_ name: String, in readings: [String]) -> [String] {
-        let wanted = split(name).map { letters($0.stem) }.filter { !$0.isEmpty }
+        let wanted = split(name).map(letters).filter { !$0.isEmpty }
         guard !wanted.isEmpty else { return [] }
         let sentences = readings.prefix(mostReadings).map(split)
         var found = [wanted.joined()]
         guard let first = sentences.first, let start = place(of: wanted, in: first) else { return found }
         let after = first.count - start - wanted.count
         for sentence in sentences.dropFirst() where sentence.count > start + after {
-            let there = sentence[start..<(sentence.count - after)].map { letters($0.stem) }.joined()
+            let there = sentence[start..<(sentence.count - after)].map(letters).joined()
             if !there.isEmpty, !found.contains(there) { found.append(there) }
         }
         return found
     }
 
-    private static func place(of wanted: [String], in sentence: [(stem: String, whole: String)]) -> Int? {
-        let words = sentence.map { letters($0.whole) }
+    private static func place(of wanted: [String], in sentence: [String]) -> Int? {
+        let words = sentence.map(letters)
         return words.indices.first { start in start + wanted.count <= words.count && zip(words[start...], wanted).allSatisfy { $0.hasPrefix($1) } }
     }
 
-    /// The words, each with and without what follows its apostrophe.
-    private static func split(_ sentence: String) -> [(stem: String, whole: String)] {
-        sentence.split(whereSeparator: \.isWhitespace).map { word in (String(word.prefix { !"'’‘`".contains($0) }), String(word)) }
+    /// The words without their endings. An ending follows an apostrophe in small letters, as in "Ali'yi"; that of "O'Neil" belongs to the name.
+    private static func split(_ sentence: String) -> [String] {
+        sentence.split(whereSeparator: \.isWhitespace).map { word in
+            guard let mark = word.lastIndex(where: { "'’‘`".contains($0) }), word[word.index(after: mark)...].first?.isLowercase == true, word[..<mark].count > 1 else { return String(word) }
+            return String(word[..<mark])
+        }
     }
 
     // MARK: how near

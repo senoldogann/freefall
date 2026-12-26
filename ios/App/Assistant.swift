@@ -97,8 +97,6 @@ final class Assistant {
 
     /// A question that only this phone waits for, and which one it is.
     @ObservationIgnored private var deciding: (id: UUID, waiting: CheckedContinuation<Bool?, Never>)?
-    /// The Mac gives up a little later (`WHO_PATIENCE` in `mac/src/agent/errand.rs`).
-    private static let timeToDecide = Duration.seconds(40)
     /// A phone that slept needs a moment until its Mac is back.
     private static let timeToReachMac = Duration.seconds(8)
     private static let timeToCallAgain = Duration.seconds(3)
@@ -118,7 +116,7 @@ final class Assistant {
 
     private init() {
         readPast()
-        hands.people.ask = { [weak self] in await self?.decide($0) }
+        hands.people.ask = { [weak self] in await self?.decide($0, until: $1) }
         hands.people.onProblem = { [link] in link.send(.note($0)) }
         showLastSeen()
         link.onMessage = { [weak self] in self?.take($0) }
@@ -388,11 +386,12 @@ final class Assistant {
     }
 
     /// Asks the owner something that concerns this phone alone. Nil: he did not answer, or wanted something else.
-    private func decide(_ inquiry: Inquiry) async -> Bool? {
-        guard phase == .working else { return nil }
+    private func decide(_ inquiry: Inquiry, until: ContinuousClock.Instant) async -> Bool? {
+        // one question at a time: a yes must not be for another one
+        guard phase == .working, deciding == nil, until > .now else { return nil }
         let id = UUID()
         let limit = Task {
-            try? await Task.sleep(for: Self.timeToDecide)
+            try? await Task.sleep(until: until)
             if !Task.isCancelled, deciding?.id == id { settle(nil) }
         }
         defer { limit.cancel() }
@@ -620,11 +619,12 @@ final class Assistant {
         case .ask:
             guard phase == .working else { return }
             guard let asked = message.inquiry else { return link.send(.consent(false)) }
+            settle(nil)
             put(asked)
         case .order:
             // planned work comes without a request, whatever the app is doing
             guard phase == .working || message.task == nil || message.task == job?.id else { return }
-            if let id = message.id { carryOut(message.order, id: id) }
+            if let id = message.id { carryOut(message.order, id: id, isOwnerThere: message.task != nil) }
         case .job: look(at: message.job)
         case .done, .answer, .failed:
             let result: Phase = message.type == .failed ? .failed : .landed
@@ -642,12 +642,13 @@ final class Assistant {
     }
 
     /// The Mac has understood what the phone can do by itself.
-    private func carryOut(_ order: WireOrder?, id: String) {
+    private func carryOut(_ order: WireOrder?, id: String, isOwnerThere: Bool) {
         let isPlanned = errand == nil && job == nil
         tell(id, orders.outcome(of: id) { [hands] in
             guard let order = order?.order(in: .current) else { return .init(isDone: false, text: "unreadable") }
             // planned work has nothing to do with what he asked for last
             if isPlanned { hands.beginRequest() }
+            hands.people.isOwnerThere = isOwnerThere
             do {
                 return .init(isDone: true, text: try await hands.carryOut(order))
             } catch {
@@ -678,6 +679,7 @@ final class Assistant {
 
     /// `kept` is what the list of past requests says about it once the app has been gone.
     private func finish(_ result: Phase, _ text: String, kept: String) {
+        settle(nil)
         guard phase == .working || phase == .asking else { return }
         errand = nil
         waiting?.cancel()
@@ -742,7 +744,10 @@ final class Assistant {
             mouth.holdBreath()
         }
         if let need = news.need {
-            if need != inquiry { put(need) }
+            if need != inquiry {
+                settle(nil)
+                put(need)
+            }
         } else {
             show(.working, news.progress ?? (phase == .working ? status : news.request))
             if isNew { Task { await mouth.say("Bunu \(news.steps.count) adımda yapıyorum.") } }
