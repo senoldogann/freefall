@@ -92,6 +92,52 @@ async fn run(phone: &mut Phone, what: &str, rest: &str, opened: &mut Vec<i64>) -
             opened.push(pid);
             format!("asked in {:.0} ms, {}", ms(start), settled(phone, &before, start).await?)
         }
+        // early:<bundle>[ <name>]: when iOS says that this app is in front, and when the app itself answers and has <name> on its page
+        "early" => {
+            let (bundle, name) = rest.split_once(' ').ok_or("early:bundle name")?;
+            let pid = phone.open(bundle, None).await?;
+            let asked = ms(start);
+            let (mut answered, mut had, mut front, mut tries) = (None, None, None, 0);
+            while ms(start) < 4000.0 && (had.is_none() || front.is_none()) {
+                tries += 1;
+                if had.is_none()
+                    && let Ok(Ok(elements)) = tokio::time::timeout(Duration::from_millis(1500), page(phone, Some(pid))).await
+                {
+                    answered.get_or_insert(ms(start));
+                    had = find(&elements, name).ok().map(|_| ms(start));
+                }
+                if front.is_none() && ax::front_app(phone.eyes()).await.ok().map(|app| app.pid) == Some(pid) {
+                    front = Some(ms(start));
+                }
+            }
+            let told = |time: Option<f64>| time.map_or("never".to_owned(), |time| format!("{time:.0} ms"));
+            format!("asked in {asked:.0} ms, answers itself after {}, has {name:?} after {}, in front after {}, {tries} rounds", told(answered), told(had), told(front))
+        }
+        // soon:<bundle> <name>: opens the app and presses <name> as soon as the app itself has it, whatever iOS says is in front
+        "soon" => {
+            let (bundle, name) = rest.split_once(' ').ok_or("soon:bundle name")?;
+            let pid = phone.open(bundle, None).await?;
+            let mut before = Vec::new();
+            while ms(start) < 4000.0 && find(&before, name).is_err() {
+                before = page(phone, Some(pid)).await.unwrap_or_default();
+            }
+            let (target, had) = (find(&before, name)?, ms(start));
+            let mut pressed = Vec::new();
+            while pressed.len() < 4 {
+                let did = ax::act(phone.eyes(), target.object, Act::Press).await?;
+                pressed.push(format!("{did} at {:.0}", ms(start)));
+                let until = ms(start) + 500.0;
+                while ms(start) < until {
+                    let now = page(phone, Some(pid)).await?;
+                    if labels(&now) != labels(&before) {
+                        let changed = ms(start);
+                        while ms(start) < 4000.0 && ax::front_app(phone.eyes()).await?.pid != pid {}
+                        return Ok(format!("had it after {had:.0} ms, pressed {pressed:?}, page changed after {changed:.0} ms, in front after {:.0} ms", ms(start)));
+                    }
+                }
+            }
+            format!("had it after {had:.0} ms, pressed {pressed:?}, the page never changed")
+        }
         // type:<name>=<text>: focus and paste
         "type" => {
             let (name, text) = rest.split_once('=').ok_or("type:name=text")?;
