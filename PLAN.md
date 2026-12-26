@@ -25,8 +25,8 @@ One after the other, from the top (`AGENTS.md`, the rule for every message). Wha
    of 239 names from a public list: nobody else taken for somebody who is in the contacts. Open: the app on the phone, his yes to the contacts, and
    ten names in his own voice.
    Then the nearest place without a screen, built 2026-12-26 (`near`, `Places.near`): on the Mac, for 12 kinds of places with Turkish words in the middle of
-   Helsinki and Tampere, the first one was of the right kind 24 of 24 times, 0.2 to 0.7 s instead of 8 to 10. Open: on the phone, also behind other apps,
-   where iOS may not tell the place. Then weather, and the slowest tenth, first of all questions to the internet: a second thought after the search
+   Helsinki and Tampere, the first one was of the right kind 24 of 24 times, 0.2 to 0.7 s instead of 8 to 10. On the phone 2026-12-26: 0.5 to 1.2 s without
+   a thought, the way there in 4.4 s with two. Open: behind other apps, by the Action button, where iOS may not tell the place. Then weather, and the slowest tenth, first of all questions to the internet: a second thought after the search
    (2.3 of 12.7 s, 2026-12-26 22:14) is gone since the same evening, 20 of 20 made-up questions are one line instead of 11. Open: the search itself, 6 s.
    Pages read with half the questions brought 2 % on made-up pages; the check for the phone lies on `perf/half-the-questions`.
 4. Without the Mac the phone does by itself what needs no thought: abilities and opening apps, nothing that has to be copied to it. Who thinks
