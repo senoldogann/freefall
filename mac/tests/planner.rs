@@ -70,7 +70,7 @@ async fn answer(case: &Case) -> (Vec<String>, u128, u128) {
 }
 
 async fn answer_on(case: &Case, catalog: &Catalog) -> (Vec<String>, u128, u128) {
-    let around = Surroundings { now: "Friday 2026-12-25 10:12", plans: &[], facts: &[], maps: "", view: View::Screen(HOME) };
+    let around = Surroundings { now: "Friday 2026-12-25 10:12", plans: &[], facts: &[], before: "", maps: "", view: View::Screen(HOME) };
     let mut claude = claude().await;
     let start = Instant::now();
     claude.ask(&prompt::opening(case.said, "Turkish", &catalog.names(), &catalog.links(), &around), None).await.expect("asked");
@@ -259,7 +259,7 @@ fn gap(way: &Way, lines: &[String]) -> Option<String> {
 async fn first_answer(way: &Way, has_map: bool) -> (Vec<String>, u128) {
     let apps = [catalog().names(), WAYS.iter().map(|way| way.app.to_owned()).collect()].concat();
     let maps = if has_map { format!("<map>\n{}\n{}\n{}\n</map>\n", way.app, way.map, atlas::NOT_ALL) } else { String::new() };
-    let around = Surroundings { now: "Friday 2026-12-25 10:12", plans: &[], facts: &[], maps: &maps, view: View::Screen(HOME) };
+    let around = Surroundings { now: "Friday 2026-12-25 10:12", plans: &[], facts: &[], before: "", maps: &maps, view: View::Screen(HOME) };
     let mut claude = claude().await;
     let start = Instant::now();
     claude.ask(&prompt::opening(way.said, "Turkish", &apps, &catalog().links(), &around), None).await.expect("asked");
@@ -364,7 +364,7 @@ async fn a_map_does_not_hold_up_the_first_line() {
 
 async fn lines(said: &str, before: &str) -> (Vec<String>, u128) {
     let catalog = catalog();
-    let around = Surroundings { now: "Friday 2026-12-25 10:12", plans: &[], facts: &[], maps: "", view: View::Screen(HOME) };
+    let around = Surroundings { now: "Friday 2026-12-25 10:12", plans: &[], facts: &[], before: "", maps: "", view: View::Screen(HOME) };
     let mut claude = claude().await;
     let start = Instant::now();
     claude.ask(&(prompt::opening(said, "Turkish", &catalog.names(), &catalog.links(), &around) + before), None).await.expect("asked");
@@ -549,11 +549,11 @@ async fn a_question_to_the_internet_is_one_line() {
     assert!(right + 2 >= told.len());
 }
 
-/// The phone answered by itself, and what he says next is about that answer. Claude has it only from what is known about him.
+/// The phone answered by itself, and what he says next is about that answer. Claude has it from <before>.
 #[tokio::test]
 #[ignore = "asks the real Claude"]
 async fn what_he_has_just_heard_is_what_he_speaks_of() {
-    let heard = "Az önce \"en yakın eczane nerede\" dedin ve şu cevabı aldın: \"En yakını Yliopiston Apteekki, 60 metre, Mannerheimintie. Diğerleri: Apteekki CityCenter, 180 metre; Töölön Apteekki, 1,2 kilometre.\". Şimdi söylediğin bununla ilgili olabilir.".to_owned();
+    let heard = prompt::before("en yakın eczane nerede", "En yakını Yliopiston Apteekki, 60 metre, Mannerheimintie. Diğerleri: Apteekki CityCenter, 180 metre; Töölön Apteekki, 1,2 kilometre.");
     // which of these has to stand in a line, and which must not
     let cases: [(&str, &str, &str); 12] = [
         ("haritada göster", "Yliopiston", "CityCenter"),
@@ -573,8 +573,7 @@ async fn what_he_has_just_heard_is_what_he_speaks_of() {
     let ask = |(said, has, lacks): (&'static str, &'static str, &'static str)| {
         let (heard, catalog) = (heard.clone(), &catalog);
         async move {
-            let facts = [heard];
-            let around = Surroundings { now: "Friday 2026-12-25 10:12", plans: &[], facts: &facts, maps: "", view: View::Screen(HOME) };
+            let around = Surroundings { now: "Friday 2026-12-25 10:12", plans: &[], facts: &[], before: &heard, maps: "", view: View::Screen(HOME) };
             let mut claude = claude().await;
             claude.ask(&prompt::opening(said, "Turkish", &catalog.names(), &catalog.links(), &around), None).await.expect("asked");
             let mut lines = Vec::new();

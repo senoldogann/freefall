@@ -60,7 +60,7 @@ public struct HomeParts {
 
     /// "Açtım." nobody wants to copy, and what went wrong neither.
     private var openAnswer: OpenAnswer? {
-        guard isUnfolded || (flight.phase == .landed && flight.status.count > 40) else { return nil }
+        guard isUnfolded || (flight.phase == .landed && (state.hasPlaces || flight.status.count > 40)) else { return nil }
         return OpenAnswer(text: flight.status, isRead: state.isReading, hasPlaces: state.hasPlaces, fold: isUnfolded ? { unfold(false) } : nil)
     }
 

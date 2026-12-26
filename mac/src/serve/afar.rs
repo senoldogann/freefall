@@ -320,6 +320,10 @@ impl Service {
                     info!(ready, is_outside, apps = apps.len(), "the phone reads itself");
                     within_phone.is_outside = is_outside;
                     tell_outside.send_replace(is_outside);
+                    if !ready {
+                        // a locked phone says so in this way, and whoever speaks to it next may be somebody else
+                        self.talk.before = None;
+                    }
                     // whoever was told that there is a screen, or none, would go on believing it
                     if ready != within_phone.is_ready {
                         let was_asked = guess.take().is_some();

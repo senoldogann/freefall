@@ -231,12 +231,9 @@ impl Service {
         let (ask, mut questions) = mpsc::unbounded_channel();
         let mode = if wish.is_watched { self.choices.now().mode(now()) } else { self.choices.now().mode_for_plans(now()) };
         // with a guess they were told already
-        let facts = match &wish.share {
-            _ if is_ahead => Vec::new(),
-            None => self.known_now(wish.request, is_following),
-            // a part of a job is about nothing else
-            Some(_) => self.keeper.tell(wish.request, is_following, now().date()),
-        };
+        let facts = if is_ahead { Vec::new() } else { self.keeper.tell(wish.request, is_following, now().date()) };
+        // what was planned, and a part of a job, is not about what he has just heard
+        let before = if wish.is_watched && wish.share.is_none() { self.talk.said_before() } else { String::new() };
         let consent = Consent { mode, judge: self.judge.as_mut(), owner: (app.is_some() && wish.is_watched).then_some(ask) };
         let (hands, mut orders) = mpsc::unbounded_channel();
         let (web, mut lookups) = mpsc::unbounded_channel();
@@ -249,7 +246,7 @@ impl Service {
             Some(Share { part, proof: None, .. }) => Book::new(&mut self.jobs, wish.id, wish.words, Some(*part)),
             Some(Share { part, proof: Some(_), .. }) => Book::shut(&mut self.jobs, wish.id, wish.words, *part),
         };
-        let task = Task { request: wish.request, words: wish.words, plans: &mut self.plans, layouts: &mut self.layouts, facts, atlas: self.keeper.maps.now(), told: &mut self.talk.told, his: self.keeper.his(), is_following, known: lines, limits, consent, book, hands, web, stopped };
+        let task = Task { request: wish.request, words: wish.words, plans: &mut self.plans, layouts: &mut self.layouts, facts, before, atlas: self.keeper.maps.now(), told: &mut self.talk.told, his: self.keeper.his(), is_following, known: lines, limits, consent, book, hands, web, stopped };
         let mut open_question: Option<(Option<String>, oneshot::Sender<bool>)> = None;
         let mut open_order: Option<(String, oneshot::Sender<Result<String, String>>)> = None;
         let is_bridged = pump.is_some();
@@ -336,7 +333,10 @@ impl Service {
             }
         };
         info!(ms = start.elapsed().as_millis(), is_ahead, "finished");
-        self.talk.last_used = Some(Instant::now());
+        // where nobody asked Claude, he has heard nothing that could go on
+        if is_ahead || outcome.as_ref().map_or(true, |report| report.thoughts > 0) {
+            self.talk.last_used = Some(Instant::now());
+        }
         if let Ok(report) = &outcome {
             if is_traced {
                 let page: String = report.page.lines().take(6).collect::<Vec<_>>().join(" / ").chars().take(260).collect();

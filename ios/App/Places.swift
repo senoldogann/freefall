@@ -13,6 +13,8 @@ final class Places: NSObject, CLLocationManagerDelegate {
 
     /// What was nearest the last time, and what he was told of it.
     private(set) var found: (answer: String, items: [MKMapItem])?
+    /// Counts the questions: a slow answer to an earlier one must not take the place of a later one.
+    private var question = 0
 
     private let manager = CLLocationManager()
     private var asking: [CheckedContinuation<Void, Never>] = []
@@ -36,8 +38,12 @@ final class Places: NSObject, CLLocationManagerDelegate {
         guard let found = try await MKGeocodingRequest(addressString: name)?.mapItems.first else { throw Hands.Failure.noPlace }
         return Place(location: found.location, name: name)
     }
+
     /// What is nearest around him. It is asked for by the word alone: with "en yakın" before it Apple looks for a name.
     func near(_ word: String) async throws -> String {
+        question += 1
+        found = nil
+        let own = question
         // behind other apps iOS shows no question, and nobody would ever answer it
         if UIApplication.shared.applicationState == .active { await ask() }
         guard [.authorizedWhenInUse, .authorizedAlways].contains(manager.authorizationStatus) else { throw Hands.Failure.notAllowed(.place) }
@@ -56,7 +62,7 @@ final class Places: NSObject, CLLocationManagerDelegate {
             let places = items.map { NearbyPlace(name: $0.name ?? "", street: Self.street(of: $0), distance: $0.location.distance(from: here)) }
             let told = Nearby.told(places)
             let answer = Nearby.answer(places, word: word)
-            found = told.isEmpty ? nil : (answer, told.compactMap { place in zip(places, items).first { $0.0 == place }?.1 })
+            if own == question, !told.isEmpty { found = (answer, told.compactMap { place in zip(places, items).first { $0.0 == place }?.1 }) }
             return answer
         } catch MKError.placemarkNotFound {
             return Nearby.answer([], word: word)

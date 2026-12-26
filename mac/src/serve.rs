@@ -424,6 +424,10 @@ impl Service {
                             // asked now, so that nobody has to wait for it later
                             let is_locked = phone.is_locked().await?;
                             locked = is_locked.then(|| locked.unwrap_or_else(Instant::now));
+                            if is_locked {
+                                // whoever speaks to it next may be somebody else
+                                self.talk.before = None;
+                            }
                             info!(is_locked, "lock changed");
                         }
                         phone::FRONT_CHANGED => ahead.forget(),
