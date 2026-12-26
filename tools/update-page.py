@@ -15,7 +15,7 @@ PAGE = """<!doctype html><html lang="tr"><meta charset="utf-8"><meta name="viewp
 h1{{font-size:28px;line-height:1.15;margin:0 0 12px}}p{{margin:0 0 16px;color:light-dark(#3f4c5c,#a3afbe)}}ol{{padding-left:22px}}li{{margin:8px 0}}
 a{{display:block;text-align:center;font-weight:600;padding:16px;border-radius:14px;background:#c93a05;color:#fff;text-decoration:none;margin:28px 0}}</style>
 <h1>Freefall'ı güncelle</h1><p>Wi-Fi gerekmez. {size} MB indirir; ayarların ve hafızan kalır.</p><a href="{link}">Telefonuma yükle</a>
-<ol><li>iOS sorunca <b>Yükle</b> de.</li><li>Ana ekranda simge dolana kadar bekle.</li><li>Freefall'ı bir kez aç.</li></ol></html>
+<ol><li>iOS sorunca <b>Yükle</b> de.</li><li>Ana ekranda simge dolana kadar bekle.</li><li>Freefall'ı bir kez aç.</li><li>Mobil verideysen uçak modunu birkaç saniye açıp kapat: güncelleme telefonun kendi kapısını kapatır, iOS da onu mobil veri açıkken yeniden açmaz.</li></ol></html>
 """
 
 

@@ -10,14 +10,14 @@ use tokio::sync::watch;
 use tokio::task::JoinHandle;
 use tracing::{info, warn};
 
-use super::asleep::reach;
+use super::asleep::{go_over, reach};
 use super::heed::within;
 use super::talk::Guess;
 use super::work::{Begun, Wish};
-use super::{SHORT_PAUSE, ServeError, Service, TICK, may_repair, next, repair, rest};
+use super::{BETWEEN_SEARCHES, SHORT_PAUSE, ServeError, Service, TICK, may_repair, next, repair, rest};
 use crate::afar::{GOES_ON_LATER, Reach};
 use crate::bridge::{BridgeDevice, BridgeSender, Pump};
-use crate::companion::{Companion, FromApp, ToApp, rehearsal_link};
+use crate::companion::{Companion, FromApp, ToApp};
 use crate::core::catalog::Catalog;
 use crate::core::conceal;
 use crate::core::guard;
@@ -105,11 +105,33 @@ impl Within {
     }
 }
 
-/// Looks for the phone until it can be entered, over the way that is still `open` if there is one: outside no other is to be had. Tells
-/// when it lets nobody in.
-async fn look_for(open: Option<&Route>, way: &mut Way, udid: &str, brought_back: &mut Option<Instant>, is_shut: &watch::Sender<bool>) -> Phone {
+/// Whether the way that was open before the call still is.
+fn is_there(open: Option<&Route>) -> bool {
+    open.is_some_and(|route| !route.is_gone())
+}
+
+/// Looks for the phone until it can be entered, over the way that is still `open` if there is one. While the phone is outside iOS opens no
+/// other, so nobody knocks. Tells when it lets nobody in.
+async fn look_for(open: Option<&Route>, way: &mut Way, udid: &str, brought_back: &mut Option<Instant>, mut is_outside: watch::Receiver<bool>, is_shut: &watch::Sender<bool>) -> Phone {
     let mut is_told = false;
     loop {
+        if *is_outside.borrow_and_update() {
+            if let Some(phone) = go_over(open, way).await {
+                return phone;
+            }
+            is_shut.send_replace(true);
+            tokio::select! {
+                Ok(()) = is_outside.changed() => {}
+                () = tokio::time::sleep(BETWEEN_SEARCHES), if is_there(open) => {}
+                else => std::future::pending().await,
+            }
+            if !*is_outside.borrow() {
+                // some Wi-Fi
+                is_shut.send_replace(false);
+                way.hurry();
+            }
+            continue;
+        }
         let start = Instant::now();
         match reach(open, way).await {
             Ok(phone) => return phone,
@@ -143,6 +165,7 @@ impl Service {
             }
         };
         info!("the app is on the line, the phone is out of reach");
+        self.is_called_in_vain = false;
         self.is_afar = true;
         self.welcome(&app).await;
         // the search goes on while messages are read, so for this time it has the way for itself
@@ -150,9 +173,10 @@ impl Service {
         way.hurry();
         let udid = self.udid.clone();
         let (tell, is_shut) = watch::channel(false);
-        let search = look_for(open, &mut way, &udid, brought_back, &tell);
+        let (tell_outside, is_outside) = watch::channel(false);
+        let search = look_for(open, &mut way, &udid, brought_back, is_outside, &tell);
         let mut guess = None;
-        let result = self.listen_from_afar(app, search, is_shut, &mut guess).await;
+        let result = self.listen_from_afar(app, open, search, &tell_outside, is_shut, &mut guess).await;
         self.way = way;
         self.way.moves(store::anywhere(&self.udid)?);
         self.is_afar = false;
@@ -164,7 +188,15 @@ impl Service {
     }
 
     /// `guess` is what whoever thinks was asked too early and may still be left of it in the end.
-    async fn listen_from_afar(&mut self, app: Companion, search: impl Future<Output = Phone>, mut is_shut: watch::Receiver<bool>, guess: &mut Option<Guess>) -> Result<Option<Phone>, ServeError> {
+    async fn listen_from_afar(
+        &mut self,
+        app: Companion,
+        open: Option<&Route>,
+        search: impl Future<Output = Phone>,
+        tell_outside: &watch::Sender<bool>,
+        mut is_shut: watch::Receiver<bool>,
+        guess: &mut Option<Guess>,
+    ) -> Result<Option<Phone>, ServeError> {
         let mut app = Some(app);
         tokio::pin!(search);
         let mut within_phone = Within::new();
@@ -179,7 +211,7 @@ impl Service {
             // what he looks at is there in a moment, and waiting for it saves a question
             let may_begin = if within_phone.is_ready { within_phone.reading.is_none() } else { *is_shut.borrow() };
             if let Some(Asked { id, text, .. }) = asked.take_if(|asked| may_begin || asked.since.elapsed() >= TIME_TO_GET_IN) {
-                self.do_from_afar(&id, &text, guess.take(), &mut within_phone, &mut app).await?;
+                self.do_from_afar(&id, &text, guess.take(), is_there(open), &mut within_phone, &mut app).await?;
                 last_heard = Instant::now();
             }
             let is_pause = async {
@@ -190,8 +222,12 @@ impl Service {
             };
             let put_off = self.put_off.pop_front();
             let (is_ready, is_reading) = (within_phone.is_ready, within_phone.reading.is_some());
-            // nobody wants anything: at home the Mac does better by itself, and only there plans and jobs go on
-            let is_idle = !within_phone.is_outside && asked.is_none() && hearing.is_none() && guess.is_none() && !is_reading && last_heard.elapsed() >= BEFORE_GOING_IN;
+            // nobody wants anything: at home the Mac does better by itself, and outside only what the phone cannot do alone
+            let has_reason = match within_phone.is_outside {
+                true => is_there(open) && self.needs_the_phone(),
+                false => last_heard.elapsed() >= BEFORE_GOING_IN,
+            };
+            let is_idle = has_reason && asked.is_none() && hearing.is_none() && guess.is_none() && !is_reading;
             let Within { pump, reading, .. } = &mut within_phone;
             let message = tokio::select! {
                 biased;
@@ -223,8 +259,9 @@ impl Service {
                     continue;
                 }
                 Some(words) = self.rehearsals.recv() => {
+                    let link = self.rehearsal(&words);
                     if let Some(app) = &app {
-                        app.send(ToApp::Rehearse { link: rehearsal_link(&self.key, &words) });
+                        app.send(ToApp::Rehearse { link });
                     }
                     continue;
                 }
@@ -255,6 +292,7 @@ impl Service {
                 Some(FromApp::Local { ready, is_outside, apps }) => {
                     info!(ready, is_outside, apps = apps.len(), "the phone reads itself");
                     within_phone.is_outside = is_outside;
+                    tell_outside.send_replace(is_outside);
                     // whoever was told that there is a screen, or none, would go on believing it
                     if ready != within_phone.is_ready {
                         let was_asked = guess.take().is_some();
@@ -313,7 +351,8 @@ impl Service {
         }
     }
 
-    async fn do_from_afar(&mut self, id: &str, text: &str, guess: Option<Guess>, within_phone: &mut Within, app: &mut Option<Companion>) -> Result<(), ServeError> {
+    /// `is_open`: the Mac can go in for what the phone cannot do alone, and does so as soon as this is over.
+    async fn do_from_afar(&mut self, id: &str, text: &str, guess: Option<Guess>, is_open: bool, within_phone: &mut Within, app: &mut Option<Companion>) -> Result<(), ServeError> {
         self.recall(id);
         if !self.is_begun(id) {
             let catalog = self.catalog.clone();
@@ -327,13 +366,13 @@ impl Service {
                 Some(result) => self.last = Some(Begun { id: id.to_owned(), result }),
                 // it has become a job of several parts, which only a Mac in the phone itself does
                 None => {
-                    if let Some(app) = app.as_ref() {
+                    if let Some(app) = app.as_ref().filter(|_| !is_open) {
                         app.send_about(id, ToApp::Failed { text: GOES_ON_LATER.into() });
                     }
                 }
             }
         } else if self.last.as_ref().is_none_or(|last| last.id != id)
-            && let Some(app) = app
+            && let Some(app) = app.as_ref().filter(|_| !is_open)
         {
             // a job that stands still says nothing by itself, and the app would wait for it
             app.send_about(id, ToApp::Failed { text: GOES_ON_LATER.into() });

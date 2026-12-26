@@ -11,6 +11,7 @@ use super::heed::within;
 use super::{ServeError, Service, TICK, now};
 use crate::aside::Behind;
 use crate::bell::{Bell, Place};
+use crate::core::schedule;
 use crate::phone::{KnownSecrets, Phone, PhoneError};
 use crate::way::{Route, Way};
 
@@ -27,17 +28,27 @@ const HEAD_START: Duration = Duration::from_secs(8);
 /// a lift says nothing for a while.
 const TIME_TO_OPEN: Duration = Duration::from_secs(10);
 
+/// While something planned is due so soon the phone is not left to itself.
+const SOON: Duration = Duration::from_secs(60);
+
 /// The phone, over the way that is open already if there is one. That one is given up only when it has gone: whatever else broke
 /// is opened anew over it, but a new way may not be had until the phone is on some Wi-Fi again.
 pub(super) async fn reach(open: Option<&Route>, way: &mut Way) -> Result<Phone, PhoneError> {
-    if let Some(route) = open.filter(|route| !route.is_gone()) {
-        match tokio::time::timeout(TIME_TO_OPEN, Phone::over(route.clone(), way, KnownSecrets::default())).await {
-            Ok(Ok(phone)) => return Ok(phone),
-            Ok(Err(error)) => info!(%error, "nothing opens over the way that was there"),
-            Err(_) => info!("nobody answers over the way that was there"),
-        }
+    match go_over(open, way).await {
+        Some(phone) => Ok(phone),
+        None => Phone::connect(way).await,
     }
-    Phone::connect(way).await
+}
+
+/// The phone over the way that is open already, and no other.
+pub(super) async fn go_over(open: Option<&Route>, way: &mut Way) -> Option<Phone> {
+    let route = open.filter(|route| !route.is_gone())?;
+    match tokio::time::timeout(TIME_TO_OPEN, Phone::over(route.clone(), way, KnownSecrets::default())).await {
+        Ok(Ok(phone)) => return Some(phone),
+        Ok(Err(error)) => info!(%error, "nothing opens over the way that was there"),
+        Err(_) => info!("nobody answers over the way that was there"),
+    }
+    None
 }
 
 /// Whether nobody needs the phone for a while: how long it has been locked, and how long it is until something is to be done.
@@ -66,6 +77,12 @@ impl Service {
         let moment = now();
         let next = self.plans.all().iter().filter_map(|plan| plan.when.next(moment)).min()?;
         Some(next.duration_since(moment).unsigned_abs())
+    }
+
+    /// Whether there is something that only a Mac in the phone itself does: parts of jobs, what is planned, and locking it again.
+    pub(super) fn needs_the_phone(&self) -> bool {
+        let is_due = schedule::due(self.plans.all(), now()).is_some() || self.until_next().is_some_and(|left| left < SOON);
+        is_due || self.has_work(true) || self.opened.is_some() || self.runner.is_watching(now())
     }
 
     /// Whether the phone may be let go now, if nobody needs it. A way that closed during a rest shows that resting costs the way.

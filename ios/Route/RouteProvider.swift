@@ -22,6 +22,8 @@ final class RouteProvider: NEPacketTunnelProvider, @unchecked Sendable {
     private let paths = NWPathMonitor(prohibitedInterfaceTypes: [.other, .loopback])
     /// What the private network says, taken in the order in which it came.
     private let (news, hear) = AsyncStream<News>.makeStream()
+    /// The networks the phone was in, in their order, too: the last one counts.
+    private let (networks, enter) = AsyncStream<Keeper.Network>.makeStream()
     /// When the phone fell asleep.
     private let asleep = Mutex<Date?>(nil)
     /// Whoever sleeps for longer has lost what was open to the outside, as Tailscale's own app takes it.
@@ -44,12 +46,12 @@ final class RouteProvider: NEPacketTunnelProvider, @unchecked Sendable {
             await keeper.begin(through: virtualInterface?.index)
             for await one in news { await take(one) }
         }
-        paths.pathUpdateHandler = { [keeper] path in
+        paths.pathUpdateHandler = { [enter] path in
             Self.tellNetwork(of: path)
-            let network: Keeper.Network = path.status != .satisfied ? .none : path.usesInterfaceType(.cellular) ? .mobile : .wifi
-            Task { await keeper.moved(to: network) }
+            enter.yield(path.status != .satisfied ? .none : path.usesInterfaceType(.cellular) ? .mobile : .wifi)
         }
-        paths.start(queue: .global())
+        paths.start(queue: DispatchQueue(label: "dev.freefall.route.paths"))
+        Task { for await network in networks { await keeper.moved(to: network) } }
     }
 
     private static func tellNetwork(of path: NWPath) {
@@ -61,6 +63,8 @@ final class RouteProvider: NEPacketTunnelProvider, @unchecked Sendable {
     /// another one when the tunnel is wanted again.
     override func stopTunnel(with reason: NEProviderStopReason, completionHandler: @escaping () -> Void) {
         Diary.note("stopped by iOS, reason \(reason.rawValue)")
+        // what is written is on its way to another process, and this one ends now
+        UserDefaults.standard.synchronize()
         paths.cancel()
         completionHandler()
         exit(0)

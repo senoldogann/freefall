@@ -23,6 +23,9 @@ var (
 	// held while the node starts, which takes a while
 	starting sync.Mutex
 	own      atomic.Pointer[Node]
+	// the interface that led outside last, and held while the node is told: two changes may come at once, and the last one counts
+	outside atomic.Pointer[string]
+	moving  sync.Mutex
 )
 
 // started waits for the node, for whoever must not be lost if he comes too early.
@@ -78,9 +81,12 @@ func tailnet_out(packet unsafe.Pointer, length C.size_t) {
 //export tailnet_moved
 func tailnet_moved(name *C.char) {
 	text := C.GoString(name)
+	outside.Store(&text)
 	go func() {
 		if node := started(); node != nil {
-			node.Moved(text)
+			moving.Lock()
+			defer moving.Unlock()
+			node.Moved(*outside.Load())
 		}
 	}()
 }

@@ -183,7 +183,7 @@ impl Service {
         let (stop, stopped) = watch::channel(false);
         let (steps, mut news) = mpsc::unbounded_channel();
         // what the owner wrote or read stays out of the log unless it is asked for
-        let is_traced = std::env::var_os("FREEFALL_TRACE").is_some();
+        let is_traced = std::env::var_os("FREEFALL_TRACE").is_some() && fold(wish.words) == fold(&self.last_rehearsed);
         let notify = move |event: Event| match event {
             Event::Starting { what } => {
                 let _ = steps.send(ToApp::Working { text: what });

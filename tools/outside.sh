@@ -9,6 +9,8 @@ address=$(python3 -I -c 'import json,os; print(json.load(open(os.path.expanduser
 for i in {1..900}; do nc -z -G 2 $address 49152 > /dev/null 2>&1 || { sleep 3; nc -z -G 2 $address 49152 > /dev/null 2>&1 || break; }; sleep 2; done
 echo "outside since $(date +%H:%M:%S)"
 stop_service
+# what is on the screen during a test is in there
+trap 'start_service; rm -f $trace' EXIT
 : > $trace; (FREEFALL_TRACE=1 $FREEFALL serve --phone $FREEFALL_PHONE > $trace 2>&1 &)
 # the app calls only while it is in front, and its owner may be elsewhere
 for i in {1..3600}; do sleep 0.5; grep -q "the phone reads itself.*ready=true" $trace && break; done

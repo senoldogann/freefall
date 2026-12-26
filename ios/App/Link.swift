@@ -183,6 +183,8 @@ final class Link {
     private static let secondsToPickUp = 5
     private static let addressKey = "macAddress"
     private static let mostStrangers = 4
+    /// As many as the tunnel keeps (`ios/Route/Diary.swift`).
+    private static let mostUnsaid = 80
 
     var onMessage: (FromMac) -> Void = { _ in }
     /// The Mac wants something done on the phone itself: a number, and what, as it wrote it. Passed on unread.
@@ -221,7 +223,7 @@ final class Link {
         if let listener, case .ready = listener.state, ContinuousClock.now - opened < Self.timeToBelieve { return ring() }
         listener?.stateUpdateHandler = nil
         listener?.cancel()
-        let parameters = NWParameters.tcp
+        let parameters = NWParameters(tls: nil, tcp: Self.lasting())
         parameters.allowLocalEndpointReuse = true
         guard let listener = try? NWListener(using: parameters, on: Self.port) else { return }
         listener.newConnectionHandler = { [weak self] connection in
@@ -251,7 +253,7 @@ final class Link {
 
     func send(_ message: ToMac) {
         if let mac { return mac.send(message) }
-        if case .note = message { unsaid = Array(unsaid.suffix(9)) + [message] }
+        if case .note = message { unsaid = Array(unsaid.suffix(Self.mostUnsaid - 1)) + [message] }
     }
 
     /// Whether the phone can be read and pressed by its own tunnel now, and once what apps it has, as the engine wrote them.
@@ -280,12 +282,17 @@ final class Link {
     /// Without the private network the address may be somebody else's, who could not prove anything, but need not be asked either.
     private func call(_ address: String) {
         guard called == nil, isPaired, PrivateNetwork.address != nil else { return }
-        // a line that has died says nothing, and the Mac's end notices alone; not sooner than that one, or a short outage would cost it
-        let tcp = NWProtocolTCP.Options()
-        (tcp.enableKeepalive, tcp.keepaliveIdle, tcp.keepaliveInterval, tcp.keepaliveCount, tcp.noDelay) = (true, 20, 5, 5, true)
+        let tcp = Self.lasting()
         // iOS would go on for more than a minute, and nobody else is called meanwhile
         tcp.connectionTimeout = Self.secondsToPickUp
         called = begin(NWConnection(host: NWEndpoint.Host(address), port: Self.callPort, using: NWParameters(tls: nil, tcp: tcp)))
+    }
+
+    /// A line that has died says nothing, and the Mac's end notices alone; not sooner than that one, or a short outage would cost it.
+    private static func lasting() -> NWProtocolTCP.Options {
+        let tcp = NWProtocolTCP.Options()
+        (tcp.enableKeepalive, tcp.keepaliveIdle, tcp.keepaliveInterval, tcp.keepaliveCount, tcp.noDelay) = (true, 20, 5, 5, true)
+        return tcp
     }
 
     /// A Mac that does not answer has gone; another one, or the same one again, may come in its place.

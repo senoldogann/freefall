@@ -8,8 +8,9 @@ actor Keeper {
     private static let eagerTries = 200
     private static let betweenTries = [Duration.zero, .seconds(1), .seconds(2), .seconds(4), .seconds(8), .seconds(16), .seconds(30)]
     private static let laterTries = Duration.seconds(300)
-    /// Whoever has just closed it may do so again.
-    private static let afterLoss = [Duration.seconds(3), .seconds(10), .seconds(30), .seconds(60)]
+    /// Whoever has closed it on Wi-Fi may do so again, so each loss in a row waits longer. One that held so long begins anew.
+    private static let afterLosses = [Duration.zero, .seconds(3), .seconds(10), .seconds(30), .seconds(60)]
+    private static let timeToHold = Duration.seconds(60)
     /// So long after the last work the screen reader is let go, or it would keep the phone busy.
     private static let beforeRest = Duration.seconds(60)
     /// How the engine says that something may be broken. A refusal of iOS is not among it: that came over a way that works.
@@ -25,6 +26,8 @@ actor Keeper {
     private var resting: Task<Void, Never>?
     private var watching: Task<Void, Never>?
     private var opened = ContinuousClock.now
+    private var losses = 0
+    private var notBefore = ContinuousClock.now
     /// Why it was not opened the last time.
     private var why = ""
     /// Told whenever the state has changed.
@@ -41,22 +44,23 @@ actor Keeper {
     func introduce(_ record: Data) async {
         guard record != Known.introduction() else { return }
         Known.keep(introduction: record)
-        await giveUp()
+        await giveUp(because: "another introduction")
         holder = nil
         takeUp()
     }
 
     /// The tunnel has another address, so the way that was open leads nowhere, and nobody says so.
     func renew() async {
-        await giveUp()
+        await giveUp(because: "another address")
         takeUp()
     }
 
-    private func giveUp() async {
+    private func giveUp(because reason: String) async {
         // one that is still being tried would say that it is open
         opening?.cancel()
-        watching?.cancel()
         await opening?.value
+        watching?.cancel()
+        if state.hasWay { Diary.note("given up: \(reason)") }
         await holder?.drop()
         change { $0.hasWay = false }
     }
@@ -80,10 +84,8 @@ actor Keeper {
     /// Whether the way is still there. Only iOS wakes this process now and then, so it is asked when something has happened and not by the clock.
     func check() async {
         guard let holder else { return takeUp() }
-        let isOpen = await holder.state().isOpen == true
-        if !isOpen, state.hasWay { Diary.note("not open any more when asked") }
-        change { $0.hasWay = isOpen }
-        if !isOpen { open() }
+        // whoever watches it hears of its end and why
+        if await holder.state().isOpen == true { isOpen(holder, "found open") } else if !state.hasWay { open() }
     }
 
     func joined(_ place: Known.Place?, login: URL?, problem: String?) {
@@ -111,14 +113,15 @@ actor Keeper {
 
     // MARK: going in
 
-    private func open() { open(after: network == .none ? Array(repeating: Self.eager, count: Self.eagerTries) : Self.betweenTries) }
-
-    private func open(after pauses: [Duration]) {
+    private func open() {
         guard let holder, !state.hasWay else { return }
         opening?.cancel()
         // on mobile data iOS says no within milliseconds, whoever asks
         guard network != .mobile else { return }
+        let pauses = network == .none ? Array(repeating: Self.eager, count: Self.eagerTries) : Self.betweenTries
         opening = Task {
+            // without any network every moment counts
+            if network == .wifi { try? await Task.sleep(until: notBefore) }
             for pause in pauses {
                 if await tries(holder, after: pause) { return }
             }
@@ -139,23 +142,31 @@ actor Keeper {
             }
             return false
         }
-        guard !Task.isCancelled else { return true }
-        Diary.note("open after \(Int(answer.ms ?? 0)) ms, network \(network.rawValue)")
+        // also if nobody wants to know any more: it may be the last one for a long time
+        isOpen(holder, "open after \(Int(answer.ms ?? 0)) ms")
+        return true
+    }
+
+    private func isOpen(_ holder: Holder, _ how: String) {
+        guard !state.hasWay else { return }
+        Diary.note("\(how), network \(network.rawValue)")
         (why, opened) = ("", .now)
         change { $0.hasWay = true }
         watch(holder)
-        return true
     }
 
     /// iOS may close it at home, where it can be opened again. Whoever notices only outside is too late.
     private func watch(_ holder: Holder) {
         watching?.cancel()
         watching = Task {
-            await holder.untilGone()
+            let why = await holder.untilGone()
             guard !Task.isCancelled else { return }
-            Diary.note("gone after \((ContinuousClock.now - opened).components.seconds) s, network \(network.rawValue)")
+            let held = ContinuousClock.now - opened
+            Diary.note("gone after \(held.components.seconds) s, network \(network.rawValue): \(why)")
+            losses = held > Self.timeToHold ? 0 : min(losses + 1, Self.afterLosses.count - 1)
+            notBefore = .now + Self.afterLosses[losses]
             change { $0.hasWay = false }
-            if network == .none { open() } else { open(after: Self.afterLoss) }
+            open()
         }
     }
 

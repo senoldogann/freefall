@@ -48,6 +48,8 @@ pub struct LocalPhone {
     secrets: KnownSecrets,
     /// The app the owner was in last, besides ours.
     last_app: Option<String>,
+    /// When the phone said last that it is not locked.
+    unlocked: Option<Instant>,
 }
 
 /// How a page was read, without what is on it.
@@ -62,6 +64,8 @@ pub struct Look {
 /// So long the services may take to open over a way that is there.
 const TIME_TO_OPEN: Duration = Duration::from_secs(12);
 const HOME_SCREEN: &str = "com.apple.springboard";
+/// For so long it is believed that the phone is not locked. The app hears of it ten seconds late and more.
+const TIME_TO_BELIEVE: Duration = Duration::from_secs(1);
 
 impl LocalPhone {
     /// Goes in over `10.7.0.1:<port>` (0 = 49152). Only this needs mobile data to be off for a moment where there is no Wi-Fi; nothing is
@@ -76,7 +80,7 @@ impl LocalPhone {
             other => return Err(AloneError::Shut(format!("{other:?}"))),
         };
         let route = remote::enter(door, ITSELF, record, through).await?;
-        Ok(Self { route, way: Way::new("", None), phone: None, secrets: KnownSecrets::default(), last_app: None })
+        Ok(Self { route, way: Way::new("", None), phone: None, secrets: KnownSecrets::default(), last_app: None, unlocked: None })
     }
 
     /// Whether the way in is still open, whatever became of the services.
@@ -84,9 +88,9 @@ impl LocalPhone {
         !self.route.is_gone()
     }
 
-    /// Returns when it is not open any more.
-    pub async fn gone(&self) {
-        self.route.gone().await;
+    /// Returns when it is not open any more, and why.
+    pub async fn gone(&self) -> String {
+        self.route.gone().await
     }
 
     /// Whether anybody at its other end still answers.
@@ -132,6 +136,16 @@ impl LocalPhone {
 
     /// Executes one `BridgeOp` locally on the iPhone and returns the wire reply.
     pub async fn execute(&mut self, op: BridgeOp) -> BridgeReply {
+        if !matches!(op, BridgeOp::IsLocked | BridgeOp::Apps | BridgeOp::LetGo) && self.unlocked.is_none_or(|at| at.elapsed() > TIME_TO_BELIEVE) {
+            self.unlocked = None;
+            match self.is_locked().await {
+                Ok(false) => self.unlocked = Some(Instant::now()),
+                // whoever holds a locked phone may be anybody
+                Ok(true) => return BridgeReply::Error { text: "the phone is locked, and only its owner can open it".into() },
+                Err(PhoneError::Ax(error)) => return map_ax_error(error),
+                Err(error) => return BridgeReply::Error { text: error.to_string() },
+            }
+        }
         let last_app = self.last_app.clone().unwrap_or_else(|| HOME_SCREEN.to_owned());
         let reply = self.carry_out(op, &last_app).await;
         if let BridgeReply::Screen { screen, .. } = &reply
@@ -140,6 +154,11 @@ impl LocalPhone {
             self.last_app = Some(screen.bundle_id.clone());
         }
         reply
+    }
+
+    /// As the phone itself says it now.
+    async fn is_locked(&mut self) -> Result<bool, PhoneError> {
+        self.at_work().await?.ask_whether_locked().await
     }
 
     async fn carry_out(&mut self, op: BridgeOp, last_app: &str) -> BridgeReply {
@@ -246,7 +265,7 @@ impl LocalPhone {
                 },
                 Err(e) => BridgeReply::Error { text: e.to_string() },
             },
-            BridgeOp::IsLocked => match phone.is_locked().await {
+            BridgeOp::IsLocked => match phone.ask_whether_locked().await {
                 Ok(value) => BridgeReply::Bool { value },
                 Err(e) => BridgeReply::Error { text: e.to_string() },
             },

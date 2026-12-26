@@ -226,9 +226,11 @@ what has been proved. It is loaded into every session through `CLAUDE.md`.
 - [~] N1 The phone reads and presses by itself, through the tunnel of the app, wherever it is, and the Mac only thinks
       (research_notes/2026-12-26-own-way.md). Tried on the phone 2026-12-26 with a trial app, on mobile data: in after 290 ms with airplane mode
       on, still open 7.5 min later after mobile data, other apps, a locked phone and 84 s of airplane mode; a page in 62 ms. Built into
-      Freefall the same day, with the owner's private network in the same tunnel. Proof: the requests of 2026-12-25 again on mobile data,
-      in the median as fast as on Wi-Fi (then 7.9 against 1.1 s), a tap in every app of the test list, and a whole day without going in
-      again. Open: all of that.
+      Freefall the same day, with the owner's private network in the same tunnel. Proof: ten requests on mobile data in the median as fast
+      as on Wi-Fi (on 2026-12-25 7.9 against 1.1 s), a tap in every app of the test list, and a whole day without going in again. Proof
+      2026-12-26 of the first: ten of ten done, 0.1 to 6.6 s, 0.7 s in the median. Open: the other apps, the day, what it draws, a request
+      after hours of a locked phone, a phone that was locked a second ago (refused), and jobs of several parts outside: they go on only
+      while the Mac's own way from home is still open.
 - [~] N2 A brain that needs no Mac. Needs N1, B2. Built 2026-12-25 on the same branch: Claude asked directly with a key, through
       Anthropic's own library; tried against a made-up server, and with a key that does not exist (refused after 0.4 s).
 

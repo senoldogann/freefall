@@ -71,6 +71,7 @@ final class Assistant {
     private var isLocked: Bool { locked != nil || !UIApplication.shared.isProtectedDataAvailable }
     private static let timeToLock = Duration.seconds(15)
     @ObservationIgnored private var toldAddress: String?
+    @ObservationIgnored private var wasOutside = false
     #if DEBUG
     /// Opens a link to this app without iOS, which refuses that to an app behind others.
     @ObservationIgnored var onRehearsal: (URL) -> Void = { _ in }
@@ -123,6 +124,7 @@ final class Assistant {
             NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
                 MainActor.assumeIsolated {
                     self?.locked = isLocked ? .now : nil
+                    self?.link.send(.note("iOS says that it is \(isLocked ? "about to be locked" : "open"), its lock state is \(LockState.raw.map(String.init) ?? "not told")"))
                     self?.ownWayChanged()
                 }
             }
@@ -141,8 +143,7 @@ final class Assistant {
 
     /// Call when the app has come to the front.
     func cameToFront() {
-        // nothing of ours is in front of a locked phone
-        if locked != nil {
+        if locked != nil, UIApplication.shared.isProtectedDataAvailable {
             locked = nil
             ownWayChanged()
         }
@@ -257,8 +258,14 @@ final class Assistant {
             link.open()
             link.send(.place(address))
         }
+        // the line of a Mac that was in the phone may have died with the Wi-Fi, without a word
+        let hasGoneOut = ownWay.state.isShutOut && !wasOutside
+        wasOutside = ownWay.state.isShutOut
+        if hasGoneOut, !link.isCall { link.open() }
         link.tell(isReady: canWork, isOutside: ownWay.state.isShutOut, apps: nil)
-        if link.isConnected { Task { for line in await ownWay.diary() { link.send(.note("tunnel: \(line)")) } } }
+        // a Mac that is told to leave hears nothing after it, and the diary is told once. It is called up again in a moment
+        let willLeave = !link.isCall && canWork && ownWay.state.isShutOut
+        if link.isConnected, !willLeave { Task { for line in await ownWay.diary() { link.send(.note("tunnel: \(line)")) } } }
         guard link.isCall, canWork else { return }
         // they take a while, and it may have changed again by then
         Task { if let apps = await ownWay.apps() { link.tell(isReady: canWork, isOutside: ownWay.state.isShutOut, apps: apps) } }
@@ -416,7 +423,7 @@ final class Assistant {
         hands.beginRequest()
         let order = order(for: heard)
         // whoever speaks to a locked phone may be somebody else
-        if !UIApplication.shared.isProtectedDataAvailable, trust.opensWhenAsked != true, order?.isHarmless != true {
+        if isLocked, trust.opensWhenAsked != true, order?.isHarmless != true {
             phase = .working
             return finish(.failed, "Telefon kilitli. Kilidini açıp yeniden söyle.")
         }

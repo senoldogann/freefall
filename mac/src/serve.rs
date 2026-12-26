@@ -126,6 +126,8 @@ pub async fn serve(udid: &str) -> Result<(), ServeError> {
         approved: Vec::new(),
         behind: Behind::unknown(),
         rehearsed: None,
+        last_rehearsed: String::new(),
+        is_called_in_vain: false,
         has_lost_way_at_rest: false,
         rang: None,
     };
@@ -172,6 +174,7 @@ pub async fn serve(udid: &str) -> Result<(), ServeError> {
                         // the app calls as soon as it hears that nobody is on the line any more. The way there stays open meanwhile
                         service.called = tokio::time::timeout(TIME_TO_CALL, service.bell.call()).await.ok();
                         was_missing = service.called.is_some();
+                        service.is_called_in_vain = service.called.is_none();
                         continue;
                     }
                     Ok(End::AtRest) => {
@@ -285,6 +288,10 @@ struct Service {
     behind: Behind,
     /// What is to be tried on the phone as soon as it is taken up again.
     rehearsed: Option<String>,
+    /// The sentence the app was made to hear last. Only what comes of it may be read in the log of a test.
+    last_rehearsed: String,
+    /// The app was let go to call, and did not. It is kept from then on, or it would be let go for ever.
+    is_called_in_vain: bool,
     /// The phone is not let go again after that.
     has_lost_way_at_rest: bool,
     /// When the app rang last. It is looked for until it is found, for a while: a phone that is just waking up may not open at once.
@@ -321,8 +328,10 @@ impl Service {
             phone.look_who_is_in_front(&front, Instant::now());
         }
         if let Some(words) = self.rehearsed.take() {
-            phone.open(APP, Some(&companion::rehearsal_link(&self.key, &words))).await?;
+            phone.open(APP, Some(&self.rehearsal(&words))).await?;
         }
+        // the phone is on mobile data and can read and press by itself
+        let mut is_outside = false;
         let mut opened_early = None;
         let mut hearing: Option<(String, Instant)> = None;
         let mut last_word: Option<Instant> = None;
@@ -428,6 +437,7 @@ impl Service {
                 }
                 () = self.bell.rings() => continue,
                 line = self.bell.call() => {
+                    self.is_called_in_vain = false;
                     if app.is_some() && came_in.elapsed() < SAME_MOMENT {
                         continue;
                     }
@@ -457,7 +467,7 @@ impl Service {
                     continue;
                 }
                 Some(words) = self.rehearsals.recv() => {
-                    phone.open(APP, Some(&companion::rehearsal_link(&self.key, &words))).await?;
+                    phone.open(APP, Some(&self.rehearsal(&words))).await?;
                     continue;
                 }
                 _ = ticks.tick() => {
@@ -489,6 +499,7 @@ impl Service {
                 Some(None) => {
                     info!("app gone");
                     app = None;
+                    is_outside = false;
                 }
                 Some(Some(FromApp::StepAside)) => {
                     self.behind.bring_back(&mut phone).await;
@@ -561,8 +572,11 @@ impl Service {
                     }
                     self.tell_all(&id, app.as_ref())?;
                 }
+                Some(Some(FromApp::Local { ready, is_outside: is_away, .. })) => {
+                    is_outside = ready && is_away;
+                    self.is_called_in_vain &= is_away;
+                }
                 // `heed` has seen to the rest
-                Some(Some(FromApp::Local { ready: true, is_outside: true, .. })) => return Ok(End::Outside),
                 Some(Some(_)) => {}
                 None => {
                     if !phone.is_there() {
@@ -597,7 +611,24 @@ impl Service {
                     }
                 }
             }
+            if is_outside && self.may_hand_over(phone.way()) {
+                return Ok(End::Outside);
+            }
         }
+    }
+}
+
+impl Service {
+    /// What makes the app hear these words.
+    fn rehearsal(&mut self, words: &str) -> String {
+        words.strip_prefix("say:").unwrap_or(words).clone_into(&mut self.last_rehearsed);
+        companion::rehearsal_link(&self.key, words)
+    }
+
+    /// Whether the phone, which can do everything by itself, is to do so from now on. Over a cable the Mac is faster, and an app that cannot
+    /// call would be left alone.
+    fn may_hand_over(&self, route: &Route) -> bool {
+        route.kind == Kind::Anywhere && self.bell.place().is_some() && !self.is_called_in_vain && !self.needs_the_phone()
     }
 }
 

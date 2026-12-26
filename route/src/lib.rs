@@ -43,7 +43,7 @@ enum Answer {
     State { is_open: bool, answers: bool, ms: f64 },
     Looked { things: usize, is_locked: bool, was_anew: bool, ms: f64 },
     Resting,
-    Gone,
+    Gone { why: String },
     Dropped,
     Worked { reply: Box<BridgeReply> },
     Failed { why: String, is_open: bool },
@@ -89,8 +89,8 @@ async fn work(mut asked: mpsc::UnboundedReceiver<Asked>) {
     loop {
         let next = tokio::select! {
             next = asked.recv() => next,
-            () = gone(held.as_ref()), if !waiting.is_empty() => {
-                waiting.drain(..).for_each(|caller| caller.tell(&Answer::Gone));
+            why = gone(held.as_ref()), if !waiting.is_empty() => {
+                waiting.drain(..).for_each(|caller| caller.tell(&Answer::Gone { why: why.clone() }));
                 continue;
             }
         };
@@ -106,9 +106,10 @@ async fn work(mut asked: mpsc::UnboundedReceiver<Asked>) {
 }
 
 /// At once if there is no way.
-async fn gone(held: Option<&LocalPhone>) {
-    if let Some(phone) = held {
-        phone.gone().await;
+async fn gone(held: Option<&LocalPhone>) -> String {
+    match held {
+        Some(phone) => phone.gone().await,
+        None => "given up".to_owned(),
     }
 }
 

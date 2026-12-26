@@ -50,10 +50,10 @@ final class OwnWay {
 
     private func refresh() async {
         if manager == nil { manager = try? await NETunnelProviderManager.loadAllFromPreferences().first }
+        let news = (try? await ask(.state)).flatMap { try? JSONDecoder().decode(RouteWire.State.self, from: $0) }
+        // it may have ended while it was asked, and somebody else may have noticed that by now
         let isOn = manager?.connection.status == .connected
-        var state = self.state
-        if isOn, let data = try? await ask(.state), let news = try? JSONDecoder().decode(RouteWire.State.self, from: data) { state = news }
-        if !isOn { state = RouteWire.State() }
+        let state = isOn ? news ?? self.state : RouteWire.State()
         guard isOn != self.isOn || state != self.state else { return }
         (self.isOn, self.state) = (isOn, state)
         if isOn, let record {

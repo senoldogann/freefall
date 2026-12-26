@@ -34,6 +34,7 @@ passed on the phone.
 - Service: `freefall install --phone <UDID>` replaces and starts it, log in `~/Library/Logs/Freefall.log`.
 - Buttons: `freefall rehearse button` acts as if Camera Control had opened the app; `"page:buttons"` shows where iOS lets the
   owner choose Freefall for each of them.
+- Try sentences on mobile data: `tools/outside.sh "..."`, then the owner switches the Wi-Fi off and opens Freefall.
 - Try sentences on the phone: `tools/tour.sh "..."`. Try single steps without Claude: `tools/script.sh < lines`.
 - Apple's documentation as text: `python3 -I tools/appledoc.py alarmkit/alarmmanager`.
 
