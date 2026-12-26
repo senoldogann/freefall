@@ -309,15 +309,29 @@ final class Assistant {
         hearing = Task { handOver() }
     }
 
-    /// Lets a voice say who it is, for whoever is choosing one.
-    func introduce(_ voice: Voice) {
+    /// Lets a voice say who it is, for whoever is choosing one, and returns when it is silent again.
+    func introduce(_ voice: Voice) async {
         guard !phase.isBusy else { return }
         hearing?.cancel()
-        hearing = Task {
+        let saying = Task {
+            // the one before may just have been stopped
+            await mouth.finishClosing()
+            guard !Task.isCancelled else { return }
             await mouth.say("Merhaba, ben \(voice.name). Söyle, hemen yapayım.", as: voice)
             guard !Task.isCancelled else { return }
             mouth.breatheOut()
         }
+        hearing = saying
+        await saying.value
+    }
+
+    /// He has heard enough of it.
+    func stopIntroducing() {
+        guard !phase.isBusy else { return }
+        hearing?.cancel()
+        hearing = nil
+        mouth.hush()
+        mouth.breatheOut()
     }
 
     /// The owner's yes or no to what was asked.

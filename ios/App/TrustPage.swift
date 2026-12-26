@@ -1,67 +1,37 @@
 import LocalAuthentication
 import Looks
+import Reflex
 import SwiftUI
 
-/// How much Freefall may do without asking. Full trust needs the owner's face, and it ends by itself unless he says
-/// otherwise.
+/// Fills the page "Ne kadar sorayım?" of the package: how much Freefall may do without asking. Full trust needs the
+/// owner's face, and it ends by itself unless he says otherwise.
 struct TrustPage: View {
     let assistant: Assistant
-    @State private var span = Trust.Span.halfHour
+    @State private var span = TrustSpan.halfHour
     @State private var problem: String?
-    @Environment(\.colors) private var colors
 
     var body: some View {
+        // full trust ends by the clock
         TimelineView(.everyMinute) { timeline in
-            let trust = assistant.trust.current(at: timeline.date)
-            Page {
-                Section {
-                    ForEach(Trust.Mode.allCases) { mode in row(mode, isChosen: mode == trust.mode) }
-                } footer: {
-                    Footer("Ödeme, yeni hesap ve telefonun bağlantısını kesecek adımlar için her zaman sorarım. Şifreni ve güvenlik ayarlarını yalnızca sen değiştirirsin.")
-                }
-                Section {
-                    if trust.mode == .full {
-                        LabeledContent("Biter") { Text(trust.end).foregroundStyle(.soft) }
-                        PageButton("Şimdi bitir") { assistant.trust = assistant.trust.with(.smart, until: nil) }
-                    } else {
-                        Picker("Süre", selection: $span) {
-                            ForEach(Trust.Span.allCases) { Text($0.name).tag($0) }
-                        }
-                    }
-                } header: {
-                    Header("Tam yetki")
-                } footer: {
-                    Footer("Açmak için Face ID gerekir. Süre dolunca kendiliğinden Akıllı'ya dönerim. Planlanmış işlerde tam yetkiyi hiç kullanmam.")
-                }
-                Section {
-                    Toggle("Sesli istekte kilidi aç", isOn: Binding { trust.opensWhenAsked == true } set: { letOpen($0) }).tint(colors.deep)
-                } header: {
-                    Header("Kilitli telefon")
-                } footer: {
-                    Footer("Kapalıyken kilitli telefonda yalnızca alarm, sayaç, hatırlatma, saat ve hava işlerini yaparım. Açarsan telefonunu eline alan herkes konuşarak iş yaptırabilir. Planladığın işler için kilidi zaten ben açarım.")
-                }
+            TrustScreen(state: TrustState(assistant.trust.current(at: timeline.date)), span: $span, isOffering: false, actions: actions)
+        }
+        .navigationDestination(for: TrustPlace.self) { place in
+            switch place {
+            case .table: TrustTableScreen(mode: assistant.trust.current(at: .now).mode.shown)
             }
         }
-        .navigationTitle("Ne kadar sorayım?")
         .alert("Bu izin verilmedi", isPresented: .constant(problem != nil), presenting: problem) { _ in
             Button("Tamam") { problem = nil }
         } message: { Text($0) }
     }
 
-    private func row(_ mode: Trust.Mode, isChosen: Bool) -> some View {
-        Button { choose(mode) } label: {
-            HStack(spacing: 16) {
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(mode.name)
-                    Text(mode.promise).typeset(\.detail).foregroundStyle(.soft)
-                }
-                Spacer(minLength: 0)
-                Sign(.check).foregroundStyle(.signalText).opacity(isChosen ? 1 : 0)
-            }
-            .contentShape(.rect)
-        }
-        .buttonStyle(.plain)
-        .accessibilityAddTraits(isChosen ? .isSelected : [])
+    private var actions: TrustActions {
+        TrustActions(
+            choose: { choose(Trust.Mode($0)) },
+            giveFullTrust: { choose(.full) },
+            endFullTrust: { assistant.trust = assistant.trust.with(.smart, until: nil) },
+            letOpen: letOpen
+        )
     }
 
     private func choose(_ mode: Trust.Mode) {
@@ -94,49 +64,46 @@ struct TrustPage: View {
     }
 }
 
-extension Trust {
-    /// How long full trust lasts.
-    enum Span: CaseIterable, Identifiable {
-        case halfHour, today, open
-
-        var id: Self { self }
-
-        var name: String {
-            switch self {
-            case .halfHour: "30 dakika"
-            case .today: "Bugün bitene kadar"
-            case .open: "Ben bitirene kadar"
-            }
-        }
-
-        func end(from date: Date, in calendar: Calendar) -> Date? {
-            switch self {
-            case .halfHour: date.addingTimeInterval(30 * 60)
-            case .today: calendar.dateInterval(of: .day, for: date)?.end
-            case .open: nil
-            }
+private extension TrustSpan {
+    func end(from date: Date, in calendar: Calendar) -> Date? {
+        switch self {
+        case .halfHour: date.addingTimeInterval(30 * 60)
+        case .today: calendar.dateInterval(of: .day, for: date)?.end
+        case .open: nil
         }
     }
+}
 
-    /// "14:30'a kadar" without the case ending, which would have to follow the sound of the number.
-    var end: String { until.map { "bitiş \($0.formatted(date: .omitted, time: .shortened))" } ?? "sen bitirene kadar" }
+private extension TrustState {
+    init(_ trust: Trust) {
+        self.init(mode: trust.mode.shown, end: trust.until.map(Trust.time), opensWhenAsked: trust.opensWhenAsked == true)
+    }
+}
+
+extension Trust {
+    /// "14.30", as everywhere in the app.
+    fileprivate static func time(_ date: Date) -> String { Turkish(calendar: .current).time(date) }
+
+    /// "14.30'a kadar" without the case ending, which would have to follow the sound of the number.
+    var end: String { until.map { "bitiş \(Self.time($0))" } ?? "sen bitirene kadar" }
 }
 
 extension Trust.Mode {
-    var name: String {
+    var name: String { shown.name }
+
+    fileprivate var shown: TrustMode {
         switch self {
-        case .ask: "Her adımda sor"
-        case .smart: "Akıllı"
-        case .full: "Tam yetki"
+        case .ask: .ask
+        case .smart: .smart
+        case .full: .full
         }
     }
 
-    /// What the owner can count on in this mode; `rule` in mac/src/core/guard.rs keeps it.
-    var promise: String {
-        switch self {
-        case .ask: "Geri alınamayan ya da başkasını ilgilendiren her adımda onayını isterim."
-        case .smart: "Açıkça istediğin şeyi yaparım. Emin değilsem, bir şey yayınlıyorsam ya da uygulama kuruyorsam sorarım."
-        case .full: "İstediğin her şeyi sormadan yaparım. İstemediğin bir şeyi yine yapmam."
+    fileprivate init(_ shown: TrustMode) {
+        self = switch shown {
+        case .ask: .ask
+        case .smart: .smart
+        case .full: .full
         }
     }
 }

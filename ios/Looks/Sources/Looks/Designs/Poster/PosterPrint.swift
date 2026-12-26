@@ -26,6 +26,9 @@ struct PosterPrint: Sendable {
     private static let day = Swatch(light: 0xFFD500, dark: 0x000000)
     private static let night = Swatch(light: 0x050505, dark: 0xFFD500)
     private static let red = Swatch(light: 0xE5231B, dark: 0xE5231B, lightContrast: 0xC4140D, darkContrast: 0xC4140D)
+    /// The red of the alarm sheet, dark enough for yellow paper and light enough for black.
+    private static let redText = Swatch(light: 0xB5120B, dark: 0xFF7466, lightContrast: 0x8F0A05, darkContrast: 0xFFA198)
+    private static let alerts = Alerts(warning: redText, badge: red, onBadge: white, danger: redText)
     private static let white: Swatch = 0xFEFEFE
     private static let black: Swatch = 0x050505
     private static let none = Swatch(light: Shade(0x000000, opacity: 0), dark: Shade(0x000000, opacity: 0))
@@ -34,7 +37,7 @@ struct PosterPrint: Sendable {
         self.name = name
         palette = Palette(
             ground: paper, page: paper, card: card, lock: paper, quiet: Swatch(light: 0xFFFFFF, dark: 0x2B2B2B), line: line,
-            ink: ink, soft: ink, signal: ink, onSignal: paper, signalText: ink, deep: ink, onDeep: paper
+            ink: ink, soft: ink, signal: ink, onSignal: paper, signalText: ink, deep: ink, onDeep: paper, alerts: Self.alerts
         )
     }
 }

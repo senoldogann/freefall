@@ -22,7 +22,8 @@ public extension Look {
             onSignal: Swatch(light: 0xFFFFFF, dark: 0x04211E),
             signalText: Swatch(light: 0x00645D, dark: 0x6FE6D7, lightContrast: 0x004A45, darkContrast: 0xA5F7EC),
             deep: Swatch(light: 0x00665F, dark: 0x0A756D, lightContrast: 0x004F49, darkContrast: 0x00625B),
-            onDeep: Swatch(light: 0xFFFFFF, dark: 0xFFFFFF)
+            onDeep: Swatch(light: 0xFFFFFF, dark: 0xFFFFFF),
+            alerts: .usual
         ),
         type: .usual(reading: .rounded, display: .soft),
         corners: Corners(style: .smooth, chip: 14, button: 20, control: 22, card: 30, island: 17),

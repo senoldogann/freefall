@@ -13,11 +13,10 @@ enum InkDress: String {
 
     fileprivate func colors(of palette: Palette) -> Palette {
         let clear = Swatch(light: Shade(0, opacity: 0), dark: Shade(0, opacity: 0))
-        let vermilion = Swatch(light: 0xB42C16, dark: 0xF4806A, lightContrast: 0x8F1D0B, darkContrast: 0xFFA999)
         return switch self {
         case .bare: palette.with(card: clear, line: clear, signalText: palette.signalText, deep: clear, onDeep: palette.ink)
         case .answering: palette.with(card: clear, line: clear, signalText: palette.signalText, deep: clear, onDeep: palette.onSignal)
-        case .marked: palette.with(card: clear, line: vermilion, signalText: vermilion, deep: palette.deep, onDeep: palette.onDeep)
+        case .marked: palette.with(card: clear, line: Palette.vermilion, signalText: Palette.vermilion, deep: palette.deep, onDeep: palette.onDeep)
         case .sealed: palette.with(card: palette.card, line: palette.line, signalText: palette.signalText, deep: Swatch(light: 0xC2331C, dark: 0xC2331C, lightContrast: 0xA92410, darkContrast: 0xA92410), onDeep: palette.onDeep)
         }
     }
@@ -50,6 +49,6 @@ private extension Look {
 
 private extension Palette {
     func with(card: Swatch, line: Swatch, signalText: Swatch, deep: Swatch, onDeep: Swatch) -> Palette {
-        Palette(ground: ground, page: page, card: card, lock: lock, quiet: quiet, line: line, ink: ink, soft: soft, signal: signal, onSignal: onSignal, signalText: signalText, deep: deep, onDeep: onDeep)
+        Palette(ground: ground, page: page, card: card, lock: lock, quiet: quiet, line: line, ink: ink, soft: soft, signal: signal, onSignal: onSignal, signalText: signalText, deep: deep, onDeep: onDeep, alerts: alerts)
     }
 }

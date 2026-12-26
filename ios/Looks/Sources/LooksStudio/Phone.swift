@@ -38,7 +38,7 @@ public struct Phone<Screen: View>: View {
     }
 }
 
-private struct StatusBar: View {
+struct StatusBar: View {
     var body: some View {
         HStack {
             Text(verbatim: "09:41")

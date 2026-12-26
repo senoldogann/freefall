@@ -28,7 +28,9 @@ extension Palette {
             onSignal: dark,
             signalText: warning,
             deep: Self.green,
-            onDeep: dark
+            onDeep: dark,
+            // the two colours a cockpit warns in
+            alerts: Alerts(warning: Self.amber, badge: Self.amber, onBadge: dark, danger: Swatch(night: 0xFF6B61, contrast: 0xFF9C95))
         )
     }
 }

@@ -6,23 +6,33 @@ import SwiftUI
 // Takes pictures of looks as an iPhone 17 Pro Max would show them, and two of them as an iPhone 17 Pro would.
 //
 // usage: swift run LooksShots [look...]
+//        swift run LooksShots pages [page...] [look...]
+//
+// The second one takes pictures of the pages of the settings only, which the first one takes along, too: `pages/<page>-light.png`,
+// `-dark.png` and, on the smaller phone, `-largest.png`, each as long as the page is. What is on them is in LooksStudio/Pages.
 //
 // Writes into ~/Library/Caches/freefall/looks-work/shots/<look>: every phase in light and dark, at the usual and at the
 // largest text size, `all.png` with all of them, `first-start.png`, `crowded.png` with everything at once and a long answer, both also
 // as `-usual.png` on the smaller phone,
-// `job.png` and `job-asking.png` with the steps of a longer request, `motion-*.png` with the stage from loud to quiet and step by step, `island.png`, and the page "Görünüm" as `page-*.png`.
+// `job.png` and `job-asking.png` with the steps of a longer request, `motion-*.png` with the stage from loud to quiet and step by step, and `island.png`.
 
 private let started = ContinuousClock.now
-private let wanted = CommandLine.arguments.dropFirst()
-private let looks = wanted.isEmpty ? Look.all : Look.all.filter { wanted.contains($0.id.rawValue) }
-guard !looks.isEmpty else {
-    print("no such look; there are: \(Look.all.map(\.id.rawValue).joined(separator: ", "))")
+private let arguments = CommandLine.arguments.dropFirst()
+private let isPagesOnly = arguments.first == "pages"
+private let wanted = isPagesOnly ? arguments.dropFirst() : arguments
+private let wantedPages = isPagesOnly ? wanted.filter { name in PageSamples.all.contains { $0.name == name } } : []
+private let wantedLooks = wanted.filter { !wantedPages.contains($0) }
+private let looks = wantedLooks.isEmpty ? Look.all : Look.all.filter { wantedLooks.contains($0.id.rawValue) }
+guard wantedLooks.allSatisfy({ name in Look.all.contains { $0.id.rawValue == name } }) else {
+    print("no such look; there are: \(Look.all.map(\.id.rawValue).joined(separator: ", ")), and these pages: \(PageSamples.all.map(\.name).joined(separator: ", "))")
     exit(1)
 }
 
 if let look = looks.first, looks.count == 1 {
     try Fonts.register()
-    let album = try photograph(look, with: Camera())
+    let camera = try Camera()
+    var album = isPagesOnly ? Album() : try photograph(look, with: camera)
+    try photographPages(wantedPages.isEmpty ? PageSamples.all.map(\.name) : Array(wantedPages), wearing: look, with: camera, into: &album)
     try await album.write()
 } else {
     try await photographEach(of: looks, atOnce: 4)
@@ -39,7 +49,7 @@ private func photographEach(of looks: [Look], atOnce most: Int) async throws {
             group.addTask {
                 let process = Process()
                 process.executableURL = URL(filePath: CommandLine.arguments[0])
-                process.arguments = [look.id.rawValue]
+                process.arguments = (isPagesOnly ? ["pages"] + wantedPages : []) + [look.id.rawValue]
                 try await withCheckedThrowingContinuation { (done: CheckedContinuation<Void, any Error>) in
                     process.terminationHandler = { $0.terminationStatus == 0 ? done.resume() : done.resume(throwing: Failed(look: look.id)) }
                     do { try process.run() } catch { done.resume(throwing: error) }
@@ -51,12 +61,29 @@ private func photographEach(of looks: [Look], atOnce most: Int) async throws {
     }
 }
 
+@MainActor
+private func photographPages(_ names: [String], wearing look: Look, with camera: Camera, into album: inout Album) throws {
+    let folder = folder(of: look).appending(path: "pages")
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    let taste = Taste(look: look.id, family: nil, size: .system)
+    let schemes: [ColorScheme] = look.scheme.map { [$0] } ?? [.light, .dark]
+    let kinds: [(DynamicTypeSize, Model, ColorScheme, String)] = schemes.map { (.large, .large, $0, "\($0)") } + [(.accessibility5, .usual, schemes[0], "largest")]
+    for sample in PageSamples.all.filter({ names.contains($0.name) }).flatMap({ $0.samples(taste) }) {
+        for (textSize, model, scheme, ending) in kinds {
+            let picture = PagePicture(sample: sample, taste: taste, textSize: textSize, model: model)
+            album.add(try camera.photograph(picture, size: picture.size, scale: 2, isDark: scheme == .dark), folder.appending(path: "\(sample.name)-\(ending).png"))
+        }
+    }
+}
+
+private func folder(of look: Look) -> URL { URL.homeDirectory.appending(path: "Library/Caches/freefall/looks-work/shots/\(look.id.rawValue)") }
+
 private struct NoStage: Error { let look: Look.ID }
 
 @MainActor
 private func photograph(_ look: Look, with camera: Camera) throws -> Album {
     var album = Album()
-    let folder = URL.homeDirectory.appending(path: "Library/Caches/freefall/looks-work/shots/\(look.id.rawValue)")
+    let folder = folder(of: look)
     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
     let taste = Taste(look: look.id, family: nil, size: .system)
     guard let stage = Survey.parts(of: Samples.home(.working), wearing: taste, at: .large, on: .large)[.stage]?.first?.size else { throw NoStage(look: look.id) }
@@ -82,10 +109,6 @@ private func photograph(_ look: Look, with camera: Camera) throws -> Album {
     for scheme in schemes {
         let motion = MotionSheet(taste: taste, stage: stage)
         album.add(try camera.photograph(motion, size: motion.size, scale: 1, isDark: scheme == .dark), folder.appending(path: "motion-\(scheme).png"))
-        let page = AppearancePage(taste: .constant(taste), icon: IconChoice(current: look.id) { _ in }).wearing(taste).environment(\.locale, Locale(identifier: "tr_TR"))
-        // as long as it is with two looks in a row
-        let height = 880 + 590 * CGFloat((Look.all.count + 1) / 2)
-        album.add(try camera.photograph(page, size: CGSize(width: 440, height: height), scale: 1.5, isDark: scheme == .dark), folder.appending(path: "page-\(scheme).png"))
     }
     let island = IslandSheet(outfit: Outfit(look: look.id, family: nil, isDark: true))
     album.add(try camera.photograph(island, size: IslandSheet.size, scale: 1.5, isDark: true), folder.appending(path: "island.png"))

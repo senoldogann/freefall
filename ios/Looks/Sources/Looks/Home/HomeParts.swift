@@ -16,32 +16,32 @@ public struct HomeParts {
 
     /// What is going on and what was said, while nothing is asked, with the steps of a longer job below. An answer can take
     /// ten lines. Follows `multilineTextAlignment`.
-    public var words: some View { AboveSteps(steps: state.steps, isShown: flight.inquiry == nil) { Words(flight: flight) } }
+    public var words: some View { AboveSteps(steps: state.steps, isShown: flight.inquiry == nil) { Words(flight: flight) }.besideStage() }
 
     /// Takes the place of the words while the owner has to decide. Follows `multilineTextAlignment`.
-    public var question: some View { AboveSteps(steps: state.steps, isShown: flight.inquiry != nil) { QuestionCard(inquiry: flight.inquiry) } }
+    public var question: some View { AboveSteps(steps: state.steps, isShown: flight.inquiry != nil) { QuestionCard(inquiry: flight.inquiry) }.besideStage() }
 
     /// What the owner should know right now: that the Mac is missing, that its sign-in ends, that nothing is asked for a while.
     /// There may be several, at any moment, or none. Follows `multilineTextAlignment`.
-    public var notices: some View { Notices(notices: state.notices, endFullTrust: actions.endFullTrust, putAway: actions.putAway) }
+    public var notices: some View { Notices(notices: state.notices, endFullTrust: actions.endFullTrust, putAway: actions.putAway).besideStage() }
 
     /// Asks once for what iOS wants to be asked.
-    public var permission: some View { PermissionCard(isShown: isAskingForPermission, allow: actions.allow) }
+    public var permission: some View { PermissionCard(isShown: isAskingForPermission, allow: actions.allow).besideStage() }
 
     /// Whether `permission` is there. Its button has to be seen without scrolling, also on a smaller iPhone.
     public var isAskingForPermission: Bool { state.needsPermission && !flight.phase.isBusy }
 
     /// What was asked before, or what one could ask, to be asked with one tap.
-    public func past(_ style: PastStyle) -> some View { PastList(requests: state.past, isShown: !flight.phase.isBusy, style: style, ask: actions.ask) }
+    public func past(_ style: PastStyle) -> some View { PastList(requests: state.past, isShown: !flight.phase.isBusy, style: style, ask: actions.ask).besideStage() }
 
     /// Text field, stop, or yes and no.
-    public var controls: some View { ControlBar(flight: flight, actions: actions).placed(.controls) }
+    public var controls: some View { ControlBar(flight: flight, actions: actions).placed(.controls).besideStage() }
 
     /// "Freefall". Only for a look with `TitleBar.own`.
-    public var wordmark: some View { Wordmark().placed(.wordmark) }
+    public var wordmark: some View { Wordmark().placed(.wordmark).besideStage() }
 
     /// Only for a look with `TitleBar.own`.
-    public var settings: some View { SettingsButton(open: actions.openSettings).placed(.settings) }
+    public var settings: some View { SettingsButton(open: actions.openSettings).placed(.settings).besideStage() }
 }
 
 public enum PastStyle: Hashable, Sendable {
@@ -73,6 +73,22 @@ extension View {
 
     /// Lets a part come and go the way the look moves.
     func entering(_ kind: KeyPath<Motion, Entrance>) -> some View { modifier(EnteringByLook(kind: kind)) }
+}
+
+extension EnvironmentValues {
+    /// Whether a picture shows nothing but the stage of a look on its ground.
+    @Entry var isStageOnly = false
+}
+
+private extension View {
+    /// For everything but the stage. It keeps its place when it is not seen, so that the stage does, too.
+    func besideStage() -> some View { modifier(BesideStage()) }
+}
+
+private struct BesideStage: ViewModifier {
+    @Environment(\.isStageOnly) private var isStageOnly
+
+    func body(content: Content) -> some View { content.opacity(isStageOnly ? 0 : 1) }
 }
 
 private struct EnteringByLook: ViewModifier {

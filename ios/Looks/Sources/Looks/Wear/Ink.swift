@@ -20,6 +20,10 @@ public extension ShapeStyle where Self == Ink {
     static var signalText: Ink { Ink(role: \.signalText) }
     static var deep: Ink { Ink(role: \.deep) }
     static var onDeep: Ink { Ink(role: \.onDeep) }
+    static var warning: Ink { Ink(role: \.alerts.warning) }
+    static var badge: Ink { Ink(role: \.alerts.badge) }
+    static var onBadge: Ink { Ink(role: \.alerts.onBadge) }
+    static var danger: Ink { Ink(role: \.alerts.danger) }
 }
 
 /// The same colours as values, for gradients and canvases: `@Environment(\.colors) private var colors`, then `colors.signal`.

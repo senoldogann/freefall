@@ -2,38 +2,24 @@ import Looks
 import Reflex
 import SwiftUI
 
-/// Everything Freefall remembers about the owner: what, and why. Here he corrects it and has it forgotten.
+/// Fills the page "Hafıza" of the package with what the Mac remembers about the owner, and shows the pages behind it.
 struct MemoryView: View {
     let memory: Memory
     let isMacThere: Bool
+    @State private var search = ""
+    @State private var doomed: MemoryEntry?
 
     var body: some View {
-        Page {
-            if !isMacThere {
-                Section {
-                    Label { Text(memory.chapters.isEmpty ? "Hafıza Mac'inde durur. Ona bağlanınca burada görürsün." : "Hafıza Mac'inde durur, bunlar son bildiklerim. Ona bağlanınca değiştirebilirsin.") } icon: { Sign(.warning) }.foregroundStyle(.soft)
-                }
-            } else if memory.chapters.isEmpty {
-                Section {
-                    Text("Henüz bir şey bilmiyorum. Örneğin \"müziği bundan sonra hep Spotify'dan aç\" ya da \"annem dediğim Fatma Hanım\" de.").foregroundStyle(.soft)
-                }
-            }
-            ForEach(memory.chapters) { chapter in
-                Section {
-                    ForEach(chapter.rows) { row in
-                        MemoryRow(row: row, memory: memory).disabled(!isMacThere)
-                    }
-                } header: {
-                    Header(chapter.kind.title)
-                } footer: {
-                    Footer(chapter.kind.explanation)
+        let state = memory.state(isMacThere: isMacThere, search: search)
+        Searchable(isEmpty: state.entries.isEmpty, search: $search) { MemoryScreen(state: state, actions: memory.actions(doomed: $doomed)) }
+            .modifier(LockedQuestion(doomed: $doomed, forget: memory.forget))
+            .navigationDestination(for: MemoryPlace.self) { place in
+                switch place {
+                case let .entry(entry): MemoryDetail(touched: entry, memory: memory, isMacThere: isMacThere)
+                case let .kind(kind): MemoryKindPage(kind: kind, memory: memory, isMacThere: isMacThere)
+                case .forgetting: ForgettingPage(memory: memory, isMacThere: isMacThere)
                 }
             }
-            if !memory.chapters.isEmpty {
-                ForgetEverything(memory: memory).disabled(!isMacThere)
-            }
-        }
-        .navigationTitle("Hafıza")
     }
 }
 
@@ -42,147 +28,176 @@ struct MemorySheet: View {
     let memory: Memory
     let isMacThere: Bool
     @Environment(\.dismiss) private var dismiss
-    @Environment(\.colors) private var colors
 
     var body: some View {
         NavigationStack {
             MemoryView(memory: memory, isMacThere: isMacThere)
                 .toolbar {
-                    ToolbarItem(placement: .confirmationAction) {
-                        Button { dismiss() } label: { Label { Text("Bitti") } icon: { Sign(.check) } }.tint(colors.deep)
-                    }
+                    ToolbarItem(placement: .topBarTrailing) { CloseButton { dismiss() } }
                 }
         }
     }
 }
 
-private struct MemoryRow: View {
-    let row: Remembered
-    let memory: Memory
-    @Environment(\.colors) private var colors
+/// Where there is nothing, there is nothing to search either.
+private struct Searchable<Content: View>: View {
+    let isEmpty: Bool
+    @Binding var search: String
+    @ViewBuilder let content: Content
 
     var body: some View {
-        NavigationLink {
-            MemoryDetail(row: row, memory: memory)
-        } label: {
-            VStack(alignment: .leading, spacing: 3) {
-                Text(row.text)
-                HStack(alignment: .firstTextBaseline, spacing: 5) {
-                    if row.isLocked == true { Sign(.lock).accessibilityElement().accessibilityLabel("Kilitli") }
-                    Text(row.reason)
-                }
-                .typeset(\.detail)
-                .foregroundStyle(.soft)
-            }
-        }
-        .swipeActions {
-            Button(role: .destructive) { memory.forget(row) } label: { Label { Text("Unut") } icon: { Sign(.trash) } }
-            if let isLocked = row.isLocked {
-                Button { memory.lock(row, !isLocked) } label: {
-                    Label { Text(isLocked ? "Kilidi aç" : "Kilitle") } icon: { Sign(isLocked ? .unlock : .lock) }
-                }
-                .tint(colors.deep)
-            }
+        if isEmpty {
+            content
+        } else {
+            content.searchable(text: $search, prompt: "Hafızada ara").scrollDismissesKeyboard(.immediately)
         }
     }
 }
 
-/// One thing that is remembered, and all he can do about it.
-private struct MemoryDetail: View {
-    let row: Remembered
+private struct MemoryKindPage: View {
+    let kind: MemoryKind
     let memory: Memory
+    let isMacThere: Bool
+    @State private var search = ""
+    @State private var doomed: MemoryEntry?
+
+    var body: some View {
+        MemoryKindScreen(kind: kind, state: memory.state(isMacThere: isMacThere, search: search), actions: memory.actions(doomed: $doomed))
+            .modifier(LockedQuestion(doomed: $doomed, forget: memory.forget))
+            .searchable(text: $search, prompt: "Ara")
+            .scrollDismissesKeyboard(.immediately)
+    }
+}
+
+/// One thing that is remembered. A lock holds at once, a new wording is saved.
+private struct MemoryDetail: View {
+    /// How it was when the page was opened. The Mac may have written it anew since.
+    let touched: MemoryEntry
+    let memory: Memory
+    let isMacThere: Bool
     @State private var text: String
-    @State private var isLocked: Bool
+    @State private var doomed: MemoryEntry?
+    /// The owner is done here. What is still seen while the page goes away does not change any more.
+    @State private var isLeaving = false
     @Environment(\.dismiss) private var dismiss
     @Environment(\.colors) private var colors
 
-    init(row: Remembered, memory: Memory) {
-        self.row = row
+    init(touched: MemoryEntry, memory: Memory, isMacThere: Bool) {
+        self.touched = touched
         self.memory = memory
-        text = row.text
-        isLocked = row.isLocked == true
+        self.isMacThere = isMacThere
+        text = touched.text
     }
 
     var body: some View {
-        Page {
-            Section {
-                if row.isLocked == nil { Text(row.text) } else { TextField("Bilgi", text: $text, axis: .vertical) }
-            } footer: {
-                Text(row.reason).typeset(\.detail).foregroundStyle(.soft)
-            }
-            if row.isLocked != nil {
-                Section {
-                    Toggle("Kilitli", isOn: $isLocked).tint(colors.deep)
-                } footer: {
-                    Footer("Kilitliyken konuşurken söylediklerinle değişmez, yalnızca burada değişir.")
+        MemoryEntryScreen(entry: entry, text: $text, standing: standing, actions: MemoryActions(setLocked: memory.lock, forget: forget))
+            .scrollDismissesKeyboard(.interactively)
+            .toolbar {
+                if entry.isLocked != nil, standing != .gone {
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button(action: save) { Label { Text("Kaydet") } icon: { Sign(.check) } }
+                            .tint(colors.deep)
+                            .disabled(!isMacThere || new.isEmpty || new == entry.text)
+                    }
                 }
             }
-            Section {
-                PageButton("Unut", role: .destructive) {
-                    memory.forget(row)
-                    dismiss()
-                }
-            }
-        }
-        .navigationTitle(row.kind.title)
-        .toolbar {
-            if row.isLocked != nil {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button(action: save) { Label { Text("Kaydet") } icon: { Sign(.check) } }
-                        .tint(colors.deep)
-                        .disabled(new.isEmpty || (new == row.text && isLocked == row.isLocked))
-                }
-            }
-        }
+            // what he is writing stays
+            .onChange(of: entry.text) { old, now in if text == old { text = now } }
+            .modifier(LockedQuestion(doomed: $doomed, forget: forgetNow))
     }
 
+    private var row: Remembered? { memory.row(touched.id) }
+    private var entry: MemoryEntry { row?.entry ?? touched }
+    private var standing: MemoryStanding { row == nil && !isLeaving ? .gone : isMacThere ? .there : .macAway }
     private var new: String { text.trimmingCharacters(in: .whitespacesAndNewlines) }
 
+    private func forget(_ entry: MemoryEntry) {
+        if entry.isLocked == true { doomed = entry } else { forgetNow(entry) }
+    }
+
+    private func forgetNow(_ entry: MemoryEntry) {
+        isLeaving = true
+        memory.forget(entry)
+        dismiss()
+    }
+
+    /// If the Mac has dropped it meanwhile, the page says so and stays, with what he wrote.
     private func save() {
-        if new != row.text { memory.change(row, to: new) }
-        if isLocked != row.isLocked { memory.lock(row, isLocked) }
+        guard let row else { return }
+        isLeaving = true
+        memory.change(row, to: new)
         dismiss()
     }
 }
 
-private struct ForgetEverything: View {
+/// He locked it so that it does not get lost, so he is asked first.
+private struct LockedQuestion: ViewModifier {
+    @Binding var doomed: MemoryEntry?
+    let forget: (MemoryEntry) -> Void
+
+    func body(content: Content) -> some View {
+        content.alert("Kilitlemiştin, yine de unutayım mı?", isPresented: Binding { doomed != nil } set: { if !$0 { doomed = nil } }, presenting: doomed) { entry in
+            Button("Unut", role: .destructive) { forget(entry) }
+            Button("Vazgeç", role: .cancel) {}
+        } message: { Text($0.text) }
+    }
+}
+
+private struct ForgettingPage: View {
     let memory: Memory
+    let isMacThere: Bool
     @State private var isAsking = false
+    @Environment(\.dismiss) private var dismiss
 
     var body: some View {
-        Section {
-            PageButton("Hepsini unut", role: .destructive) { isAsking = true }
-                .confirmationDialog("Her şeyi unutayım mı?", isPresented: $isAsking, titleVisibility: .visible) {
-                    Button("Hepsini unut", role: .destructive) { memory.forgetEverything() }
-                } message: {
-                    Text("Hakkında bildiklerim, öğrendiğim işler, hangi uygulamayı ne zaman kullandığın ve son yapılanlar silinir. Geri alınamaz.")
+        ForgettingScreen(state: memory.state(isMacThere: isMacThere, search: "")) { isAsking = true }
+            .alert("Her şeyi unutayım mı?", isPresented: $isAsking) {
+                Button("Hepsini unut", role: .destructive) {
+                    memory.forgetEverything()
+                    dismiss()
                 }
-        } footer: {
-            Footer("Şifreleri, kodları, kart ve kimlik numaralarını, para ve sağlık konularını, ekranda gördüklerimi saklamam.")
-        }
+                Button("Vazgeç", role: .cancel) {}
+            } message: {
+                Text("Hakkında bildiklerim, öğrendiğim işler, hangi uygulamayı ne zaman kullandığın ve son yapılanlar silinir. Geri alınamaz.")
+            }
+    }
+}
+
+private extension Memory {
+    func state(isMacThere: Bool, search: String) -> MemoryState {
+        MemoryState(isMacThere: isMacThere, entries: chapters.flatMap(\.rows).map(\.entry), search: search)
+    }
+
+    /// For a list: what is locked is asked about first.
+    func actions(doomed: Binding<MemoryEntry?>) -> MemoryActions {
+        MemoryActions(setLocked: lock, forget: { entry in
+            if entry.isLocked == true { doomed.wrappedValue = entry } else { self.forget(entry) }
+        })
+    }
+
+    // An entry that the Mac has dropped meanwhile is gone from the page as well, so there is nothing left to do about it.
+
+    func lock(_ entry: MemoryEntry, _ isLocked: Bool) { if let row = row(entry.id) { lock(row, isLocked) } }
+    func forget(_ entry: MemoryEntry) { if let row = row(entry.id) { forget(row) } }
+
+    func row(_ id: Remembered.ID) -> Remembered? { chapters.lazy.flatMap(\.rows).first { $0.id == id } }
+}
+
+private extension Remembered {
+    var entry: MemoryEntry {
+        kind == .habit ? .habit(id: id, pattern: text, reason: reason) : MemoryEntry(id: id, kind: kind.shown, text: text, reason: reason, isLocked: isLocked)
     }
 }
 
 private extension Remembered.Kind {
-    var title: LocalizedStringKey {
+    var shown: MemoryKind {
         switch self {
-        case .person: "Kişiler ve yerler"
-        case .app: "Uygulamalar"
-        case .wish: "Sana dair"
-        case .habit: "Düşünmeden yaptıklarım"
-        case .usage: "Telefonu kullanışın"
-        case .over: "Artık geçerli değil"
-        }
-    }
-
-    var explanation: LocalizedStringKey {
-        switch self {
-        case .person: "Bir adı söylediğinde kimi ya da nereyi kastettiğin."
-        case .app: "Başka bir şey demezsen bunları kullanırım."
-        case .wish: "Bir işi yaparken bunları göz önünde tutarım."
-        case .habit: "Bir kez yaptığım işler. Benzerini söylediğinde hemen yaparım."
-        case .usage: "Yalnızca hangi uygulamayı ne zaman açtığını sayarım, dört hafta boyunca. Banka, sağlık ve parola uygulamalarını saymam."
-        case .over: "30 gün sonra kendiliğinden silinir."
+        case .person: .person
+        case .app: .app
+        case .wish: .wish
+        case .habit: .habit
+        case .usage: .usage
+        case .over: .over
         }
     }
 }
@@ -191,11 +206,9 @@ private extension Remembered.Kind {
 #Preview {
     let memory = Memory()
     memory.show([
-        Remembered(id: "fact:1", kind: .person, text: "Annem dediğin kişi Fatma Hanım; ona hep WhatsApp'tan yazılıyor.", reason: "16 Aralık'ta dedin: “annem dediğim rehberde Fatma Hanım”", isLocked: true),
-        Remembered(id: "fact:2", kind: .app, text: "Müzik için Spotify kullanıyorsun.", reason: "24 Aralık'ta dedin: “müziği bundan sonra hep Spotify'dan aç”", isLocked: false),
+        Remembered(id: "fact:1", kind: .person, text: "Annem dediğin kişi Fatma Hanım; ona hep WhatsApp'tan yazıyorsun.", reason: "16 Aralık'ta dedin: “annem dediğim rehberde Fatma Hanım”", isLocked: true),
         Remembered(id: "fact:3", kind: .wish, text: "Kahveyi sütlü içiyorsun.", reason: "25 Aralık'ta sen yazdın.", isLocked: false),
         Remembered(id: "habit:1", kind: .habit, text: "WhatsApp'tan …'ye … yaz", reason: "En son 25 Aralık'ta işe yaradı.", isLocked: nil),
-        Remembered(id: "use:1", kind: .usage, text: "Spotify", reason: "Son 7 günde 5 gün, 12 kez.", isLocked: nil),
     ])
     return MemorySheet(memory: memory, isMacThere: true).modifier(Dressed())
 }
