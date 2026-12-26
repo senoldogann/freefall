@@ -35,7 +35,7 @@ final class Hands {
     /// What it cannot do is work for the Mac from the first word on.
     func can(_ order: Order) -> Bool {
         switch order {
-        case .weather: true
+        case .weather: !isWeatherRefused
         case .silence(.timers): (try? AlarmManager.shared.alarms.contains(where: isTimer)) ?? false
         case let .silence(which): (try? !meant(by: which).isEmpty) ?? false
         case .alarms: (try? !alarms().isEmpty) ?? false
@@ -235,82 +235,23 @@ final class Hands {
     private var isWeatherRefused: Bool { (UserDefaults.standard.object(forKey: Self.refusedKey) as? Date).map(calendar.isDateInToday) ?? false }
 
     private func weather(_ day: Date, _ name: String?) async throws -> String {
+        guard !isWeatherRefused else { throw Failure.noWeather }
         let place = try await places.find(name)
-        if !isWeatherRefused {
-            do {
-                let (now, days) = try await WeatherService.shared.weather(for: place.location, including: .current, .daily)
-                guard let forecast = days.forecast.first(where: { calendar.isDate($0.date, inSameDayAs: day) }) else { throw Failure.noPlace }
-                let degrees = { (temperature: Measurement<UnitTemperature>) in "\(Int(temperature.converted(to: .celsius).value.rounded()))°" }
-                let when = turkish.day(day, now: .now)
-                let place_ = place.name.map { "\($0): " } ?? ""
-                let rain = forecast.precipitationChance >= 0.3 ? ", yağış ihtimali %\(Int((forecast.precipitationChance * 100).rounded()))" : ""
-                let present = calendar.isDateInToday(day) ? "şu an \(degrees(now.temperature)) ve \(now.condition.description.lowercased(with: Locale(identifier: "tr_TR"))), " : ""
-                let sky = calendar.isDateInToday(day) ? "" : "\(forecast.condition.description.lowercased(with: Locale(identifier: "tr_TR"))), "
-                return "\(place_)\(when) \(present)\(sky)en yüksek \(degrees(forecast.highTemperature)), en düşük \(degrees(forecast.lowTemperature))\(rain)."
-            } catch let error as NSError where error.domain.contains("WDSJWTAuthenticator") {
-                UserDefaults.standard.set(Date.now, forKey: Self.refusedKey)
-            }
+        let now: CurrentWeather, days: Forecast<DayWeather>
+        do {
+            (now, days) = try await WeatherService.shared.weather(for: place.location, including: .current, .daily)
+        } catch let error as NSError where error.domain.contains("WDSJWTAuthenticator") {
+            UserDefaults.standard.set(Date.now, forKey: Self.refusedKey)
+            throw error
         }
-        return try await openMeteo(day: day, place: place)
-    }
-
-    /// Free, zero-key weather fallback (Open-Meteo) whenever Apple WeatherKit refuses the token.
-    private func openMeteo(day: Date, place: Places.Place) async throws -> String {
-        struct Response: Decodable {
-            struct Current: Decodable {
-                let temperature_2m: Double
-                let weather_code: Int
-            }
-            struct Daily: Decodable {
-                let time: [String]
-                let weather_code: [Int]
-                let temperature_2m_max: [Double]
-                let temperature_2m_min: [Double]
-                let precipitation_probability_max: [Int?]?
-            }
-            let current: Current
-            let daily: Daily
-        }
-        let lat = place.location.coordinate.latitude
-        let lon = place.location.coordinate.longitude
-        guard let url = URL(string: "https://api.open-meteo.com/v1/forecast?latitude=\(lat)&longitude=\(lon)&current=temperature_2m,weather_code&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max&timezone=auto&forecast_days=7") else {
-            throw Failure.noWeather
-        }
-        let (data, _) = try await URLSession.shared.data(from: url)
-        let res = try JSONDecoder().decode(Response.self, from: data)
-        let formatter = DateFormatter()
-        formatter.calendar = calendar
-        formatter.dateFormat = "yyyy-MM-dd"
-        let key = formatter.string(from: day)
-        guard let idx = res.daily.time.firstIndex(of: key),
-              idx < res.daily.temperature_2m_max.count,
-              idx < res.daily.temperature_2m_min.count,
-              idx < res.daily.weather_code.count
-        else { throw Failure.noPlace }
-        let high = Int(res.daily.temperature_2m_max[idx].rounded())
-        let low = Int(res.daily.temperature_2m_min[idx].rounded())
-        let prob = res.daily.precipitation_probability_max?[idx] ?? 0
-        let rain = prob >= 30 ? ", yağış ihtimali %\(prob)" : ""
+        guard let forecast = days.forecast.first(where: { calendar.isDate($0.date, inSameDayAs: day) }) else { throw Failure.noPlace }
+        let degrees = { (temperature: Measurement<UnitTemperature>) in "\(Int(temperature.converted(to: .celsius).value.rounded()))°" }
         let when = turkish.day(day, now: .now)
         let place_ = place.name.map { "\($0): " } ?? ""
-        let isToday = calendar.isDateInToday(day)
-        let present = isToday ? "şu an \(Int(res.current.temperature_2m.rounded()))° ve \(Self.wmoTurkish(res.current.weather_code)), " : ""
-        let sky = isToday ? "" : "\(Self.wmoTurkish(res.daily.weather_code[idx])), "
-        return "\(place_)\(when) \(present)\(sky)en yüksek \(high)°, en düşük \(low)°\(rain)."
-    }
-
-    private static func wmoTurkish(_ code: Int) -> String {
-        switch code {
-        case 0: "açık"
-        case 1, 2: "parçalı bulutlu"
-        case 3: "bulutlu"
-        case 45, 48: "sisli"
-        case 51, 53, 55, 56, 57: "çiseleyen yağmur"
-        case 61, 63, 65, 66, 67, 80, 81, 82: "yağmurlu"
-        case 71, 73, 75, 77, 85, 86: "karlı"
-        case 95, 96, 99: "gök gürültülü sağanak"
-        default: "bulutlu"
-        }
+        let rain = forecast.precipitationChance >= 0.3 ? ", yağış ihtimali %\(Int((forecast.precipitationChance * 100).rounded()))" : ""
+        let present = calendar.isDateInToday(day) ? "şu an \(degrees(now.temperature)) ve \(now.condition.description.lowercased(with: Locale(identifier: "tr_TR"))), " : ""
+        let sky = calendar.isDateInToday(day) ? "" : "\(forecast.condition.description.lowercased(with: Locale(identifier: "tr_TR"))), "
+        return "\(place_)\(when) \(present)\(sky)en yüksek \(degrees(forecast.highTemperature)), en düşük \(degrees(forecast.lowTemperature))\(rain)."
     }
 
     // MARK: the phone itself

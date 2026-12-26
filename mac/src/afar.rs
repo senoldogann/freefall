@@ -4,11 +4,9 @@
 
 use std::time::Duration;
 
-use tokio::sync::mpsc;
-
 use crate::abilities::{Deed, Work};
 use crate::ax::{AxError, Element, ObjectRef, Request, Response, Translator};
-use crate::bridge::{BridgeCall, BridgeDevice};
+use crate::bridge::{BridgeDevice, Pump};
 use crate::core::action::{self, Action};
 use crate::core::command::Command;
 use crate::core::layout::Installed;
@@ -24,7 +22,7 @@ pub const GOES_ON_LATER: &str = "Ekrana şu an ulaşamıyorum. Telefon bir Wi-Fi
 /// The phone, a phone reached via its own local loopback tunnel (`Bridge`), or nobody in its place.
 pub enum Reach<'a> {
     Here(&'a mut Phone),
-    Bridge(BridgeDevice, mpsc::UnboundedReceiver<BridgeCall>),
+    Bridge(&'a mut BridgeDevice, &'a mut Pump),
     Afar,
 }
 

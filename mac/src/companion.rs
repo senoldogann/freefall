@@ -128,9 +128,8 @@ pub enum ToApp {
     Notices { notices: Vec<String> },
     /// Where this Mac hears the app ring and call (`crate::bell`) when it has let go of the phone or is not let in.
     Bell { address: Ipv4Addr },
-    /// Public WSS address (`crate::funnel`) so the app still reaches this Mac while `ios/Route` switches Tailscale off.
-    Funnel { url: String },
-    /// The phone's RemotePairing record (base64), sent once over the authenticated link so it can reach itself locally.
+    /// What the phone lets this Mac in with, so that the tunnel of the app can go in as well. Only over this line, which leads through the
+    /// phone's own tunnel or the owner's private network.
     Introduction { record: String },
     /// One local `Phone` operation executed inside the iPhone app (`crate::alone`).
     Bridge { id: u64, op: BridgeOp },
@@ -206,17 +205,12 @@ impl Companion {
         Self::meet(phone.knock(PORT).await.ok_or(Missing::Absent)?, key, &ENTERED).await
     }
 
-    /// The same where the app called over Tailscale TCP.
+    /// The same where the app called.
     pub async fn answer(line: TcpStream, key: &[u8]) -> Result<Self, Missing> {
         // without this the phone waits a moment before every line; with it everything works, only not as fast
         let _ = line.set_nodelay(true);
         let _ = SockRef::from(&line).set_tcp_keepalive(&KNOCKS);
         Self::meet(Box::new(line), key, &CALLED).await
-    }
-
-    /// The same where the app called over Tailscale Funnel WebSocket (`crate::funnel`).
-    pub async fn answer_stream(stream: Box<dyn ReadWrite>, key: &[u8]) -> Result<Self, Missing> {
-        Self::meet(stream, key, &CALLED).await
     }
 
     async fn meet(stream: Box<dyn ReadWrite>, key: &[u8], sides: &Sides) -> Result<Self, Missing> {

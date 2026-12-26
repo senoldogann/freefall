@@ -1,4 +1,0 @@
-module FreefallEngine {
-    header "freefall_engine.h"
-    export *
-}

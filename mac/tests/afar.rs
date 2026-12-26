@@ -111,7 +111,7 @@ async fn what_the_app_tells_can_be_gone_on_from() {
 /// With local screen control (`BridgeDevice`), screen reads, opens, taps and typing work in full over a call.
 #[tokio::test(start_paused = true)]
 async fn bridge_device_runs_full_screen_actions_over_a_call() {
-    let (sender, mut rx) = BridgeSender::new();
+    let (sender, mut pump) = BridgeSender::new();
     let mut device = BridgeDevice::new(sender);
     let field = ObjectRef { pid: 55, id: 10, is_app: false };
     let button = ObjectRef { pid: 55, id: 11, is_app: false };
@@ -139,12 +139,10 @@ async fn bridge_device_runs_full_screen_actions_over_a_call() {
 
     let phone = tokio::spawn(async move {
         let mut typed = false;
-        while let Some(call) = rx.recv().await {
-            let reply = match call.op {
-                BridgeOp::ReadFront { .. } => BridgeReply::Screen {
-                    screen: if typed { after_type.clone() } else { snap_screen.clone() },
-                    secrets: vec![secret],
-                },
+        loop {
+            let (id, op) = pump.next().await;
+            let reply = match op {
+                BridgeOp::ReadFront { .. } => BridgeReply::Screen { screen: if typed { after_type.clone() } else { snap_screen.clone() }, secrets: vec![secret] },
                 BridgeOp::TypeText { text, .. } => {
                     assert_eq!(text, "Geliyorum");
                     typed = true;
@@ -153,7 +151,7 @@ async fn bridge_device_runs_full_screen_actions_over_a_call() {
                 BridgeOp::LetGo => BridgeReply::Ok,
                 other => panic!("unexpected op: {other:?}"),
             };
-            let _ = call.reply.send(reply);
+            pump.answer(id, reply);
         }
     });
 
@@ -161,8 +159,8 @@ async fn bridge_device_runs_full_screen_actions_over_a_call() {
     // what was written and not sent is looked at once more before anybody says that it is done
     team.claude.then(&["done \"Yazdım.\""]);
     let report = carry_out_on(&mut device, "Snapchat'te mesaj yaz", Vec::new(), None, &mut team).await;
-    drop(device);
-    phone.await.expect("phone");
+    assert!(!phone.is_finished(), "it was asked for something that it does not know");
+    phone.abort();
     assert_eq!((report.outcome, report.thoughts), (Outcome::Done("Yazdım.".into()), 2));
     assert!(team.claude.asked[1].contains("Geliyorum"), "{}", team.claude.asked[1]);
 }

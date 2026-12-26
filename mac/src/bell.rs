@@ -4,10 +4,12 @@
 //! It also calls, because iOS lets this Mac in only while the phone is on some Wi-Fi, and nothing keeps the app from coming out.
 //! Whoever calls has to prove who he is like everybody else (`crate::companion`).
 
+use std::collections::HashSet;
 use std::net::{IpAddr, Ipv4Addr};
 use std::time::Duration;
 
 use tokio::net::{TcpListener, TcpStream, UdpSocket};
+use tokio::sync::Mutex;
 use tracing::info;
 
 use crate::remote;
@@ -22,6 +24,9 @@ pub struct Bell(Option<Door>);
 
 struct Door {
     place: Place,
+    /// Which other devices of the owner have knocked. The tunnel of Freefall is one of its own, next to that of
+    /// Tailscale's app on the same phone.
+    others: Mutex<HashSet<Ipv4Addr>>,
     rings: UdpSocket,
     calls: TcpListener,
 }
@@ -54,7 +59,7 @@ impl Bell {
     }
 
     async fn open(place: Place, port: u16) -> std::io::Result<Door> {
-        Ok(Door { place, rings: UdpSocket::bind((place.own, port)).await?, calls: TcpListener::bind((place.own, port)).await? })
+        Ok(Door { place, others: Mutex::default(), rings: UdpSocket::bind((place.own, port)).await?, calls: TcpListener::bind((place.own, port)).await? })
     }
 
     pub fn place(&self) -> Option<Place> {
@@ -63,10 +68,10 @@ impl Bell {
 
     /// Returns when the phone rings. Whoever else sends something is not heard.
     pub async fn rings(&self) {
-        let Some(Door { place, rings, .. }) = &self.0 else { return std::future::pending().await };
+        let Some(door @ Door { rings, .. }) = &self.0 else { return std::future::pending().await };
         loop {
             match rings.recv_from(&mut [0; 16]).await {
-                Ok((_, from)) if from.ip() == IpAddr::V4(place.phone) => return,
+                Ok((_, from)) if door.knows(from.ip()).await => return,
                 Ok(_) => {}
                 Err(error) => pause(&error).await,
             }
@@ -75,14 +80,36 @@ impl Bell {
 
     /// Returns when the phone calls. Whoever else calls is hung up on.
     pub async fn call(&self) -> TcpStream {
-        let Some(Door { place, calls, .. }) = &self.0 else { return std::future::pending().await };
+        let Some(door @ Door { calls, .. }) = &self.0 else { return std::future::pending().await };
         loop {
             match calls.accept().await {
-                Ok((line, from)) if from.ip() == IpAddr::V4(place.phone) => return line,
+                Ok((line, from)) if door.knows(from.ip()).await => return line,
                 Ok(_) => {}
                 Err(error) => pause(&error).await,
             }
         }
+    }
+}
+
+impl Door {
+    /// Whether that is the phone, or another device of its owner. Tailscale vouches for the address and knows whose it is; who calls has to
+    /// prove himself all the same.
+    async fn knows(&self, address: IpAddr) -> bool {
+        let IpAddr::V4(address) = address else { return false };
+        if address == self.place.phone {
+            return true;
+        }
+        if !remote::is_private(address) {
+            return false;
+        }
+        if self.others.lock().await.contains(&address) {
+            return true;
+        }
+        let is_owners = remote::belongs_to_owner(address).await;
+        if is_owners {
+            self.others.lock().await.insert(address);
+        }
+        is_owners
     }
 }
 

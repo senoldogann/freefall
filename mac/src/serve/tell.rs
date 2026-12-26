@@ -1,7 +1,7 @@
 //! The app on the phone: finding it, and telling it what the owner is to see.
 
 use base64::Engine as _;
-use idevice::ReadWrite;
+use tokio::net::TcpStream;
 use tracing::{info, warn};
 
 use super::{APP, BROKE_OFF, ServeError, Service};
@@ -36,9 +36,9 @@ impl Service {
     }
 
     /// The app that has called, if it is what it says it is.
-    pub(super) async fn answer(&mut self, line: Box<dyn ReadWrite>) -> Option<Companion> {
+    pub(super) async fn answer(&mut self, line: TcpStream) -> Option<Companion> {
         info!("the app calls, and nobody finds it on the phone");
-        let app = Companion::answer_stream(line, &self.key).await.inspect_err(|missing| info!(?missing, "whoever called has nothing to say")).ok()?;
+        let app = Companion::answer(line, &self.key).await.inspect_err(|missing| info!(?missing, "whoever called has nothing to say")).ok()?;
         self.welcome(&app).await;
         Some(app)
     }
@@ -56,9 +56,6 @@ impl Service {
         self.show_brains(Some(app));
         self.show_memory(Some(app));
         self.show_bell(Some(app)).await;
-        if let Some(url) = self.funnel.url() {
-            app.send(ToApp::Funnel { url: url.to_owned() });
-        }
         if !app.has_introduction()
             && let Some(record) = store::introduction(&self.udid)
         {

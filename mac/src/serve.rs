@@ -14,13 +14,10 @@ mod tell;
 mod work;
 
 use std::collections::VecDeque;
-use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-use idevice::ReadWrite;
 use jiff::Zoned;
 use jiff::civil::DateTime;
-use socket2::{SockRef, TcpKeepalive};
 use tokio::net::TcpStream;
 use tokio::sync::mpsc;
 use tracing::{info, warn};
@@ -41,7 +38,6 @@ use crate::core::catalog::Catalog;
 use crate::core::schedule::{self};
 use crate::core::screen::Screen;
 use crate::core::words::fold;
-use crate::funnel::{self, Funnel};
 use crate::jobs::Runner;
 use crate::keeper::Keeper;
 use crate::phone::{self, Phone, PhoneError};
@@ -94,8 +90,6 @@ pub async fn serve(udid: &str) -> Result<(), ServeError> {
     let brains = Brains::load()?;
     let thinker = brains.thinker();
     let apps = Apps::load(&seal)?;
-    let update_dir = PathBuf::from(std::env::var("HOME").unwrap_or_default()).join("Library/Caches/freefall/update");
-    let funnel = Funnel::open(update_dir, funnel::discover_url().await).await;
     let mut service = Service {
         udid: udid.to_owned(),
         way: Way::new(udid, store::anywhere(udid)?),
@@ -124,7 +118,6 @@ pub async fn serve(udid: &str) -> Result<(), ServeError> {
         apps,
         is_afar: false,
         bell: Bell::silent(),
-        funnel,
         called: None,
         last_app: String::new(),
         opened: None,
@@ -151,10 +144,6 @@ pub async fn serve(udid: &str) -> Result<(), ServeError> {
             None => tokio::select! {
                 found = reach(open.as_ref(), &mut service.way) => found,
                 line = service.bell.call(), if is_shut_out => {
-                    service.called = Some(prepare_tcp(line));
-                    continue;
-                }
-                line = service.funnel.call(), if is_shut_out => {
                     service.called = Some(line);
                     continue;
                 }
@@ -198,17 +187,9 @@ pub async fn serve(udid: &str) -> Result<(), ServeError> {
                 service.rang = Some(Instant::now());
                 service.way.hurry();
             }
-            line = service.bell.call() => service.called = Some(prepare_tcp(line)),
-            line = service.funnel.call() => service.called = Some(line),
+            line = service.bell.call() => service.called = Some(line),
         }
     }
-}
-
-fn prepare_tcp(line: TcpStream) -> Box<dyn ReadWrite> {
-    const KNOCKS: TcpKeepalive = TcpKeepalive::new().with_time(Duration::from_secs(20)).with_interval(Duration::from_secs(5)).with_retries(4);
-    let _ = line.set_nodelay(true);
-    let _ = SockRef::from(&line).set_tcp_keepalive(&KNOCKS);
-    Box::new(line)
 }
 
 fn may_repair(last: Option<Instant>) -> bool {
@@ -278,10 +259,8 @@ struct Service {
     is_afar: bool,
     /// Where the phone rings and calls.
     bell: Bell,
-    /// Where the phone calls over HTTPS/WSS when Tailscale VPN is off.
-    funnel: Funnel,
     /// The app called, and nobody has answered yet.
-    called: Option<Box<dyn ReadWrite>>,
+    called: Option<TcpStream>,
     /// The app the last part of a job was about.
     last_app: String,
     /// When something was done last on a phone that was opened for a job.
@@ -442,27 +421,12 @@ impl Service {
                         continue;
                     }
                     if phone.way().is_gone() {
-                        self.called = Some(prepare_tcp(line));
-                        return Ok(End::Gone);
-                    }
-                    if let Some(caller) = self.answer(prepare_tcp(line)).await {
-                        app = Some(caller);
-                        came_in = Instant::now();
-                    }
-                    continue;
-                }
-                line = self.funnel.call() => {
-                    if app.is_some() && came_in.elapsed() < SAME_MOMENT {
-                        continue;
-                    }
-                    info!("the app calls over funnel");
-                    if phone.way().is_gone() {
                         self.called = Some(line);
                         return Ok(End::Gone);
                     }
-                    app = Companion::answer_stream(line, &self.key).await.ok();
-                    if let Some(app) = &app {
-                        self.welcome(app).await;
+                    if let Some(caller) = self.answer(line).await {
+                        app = Some(caller);
+                        came_in = Instant::now();
                     }
                     continue;
                 }

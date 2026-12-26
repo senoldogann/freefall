@@ -31,6 +31,8 @@ pub type Control = RemotePairingClient<RpPairingSocket<TcpStream>>;
 const NAME: &str = "freefall-mac";
 /// Where iOS opens this door after a start of the phone.
 const PORT: u16 = 49152;
+/// Tailscale on this Mac answers at once or not at all.
+const TIME_TO_ASK: Duration = Duration::from_secs(3);
 const TIME_TO_REACH: Duration = Duration::from_millis(1500);
 /// A call that came too early is lost, and the system repeats it only once a second.
 const BETWEEN_CALLS: Duration = Duration::from_millis(500);
@@ -54,6 +56,28 @@ pub async fn introduce(door: &dyn IdeviceProvider) -> Result<Vec<u8>, IdeviceErr
 pub fn is_private(address: Ipv4Addr) -> bool {
     let [a, b, ..] = address.octets();
     a == 100 && (64..128).contains(&b)
+}
+
+/// Whether a device of the private network belongs to whoever this Mac belongs to, and to him as a person and not under a tag.
+pub async fn belongs_to_owner(address: Ipv4Addr) -> bool {
+    let address = address.to_string();
+    let (status, whois) = (["status", "--json", "--peers=false"], ["whois", "--json", address.as_str()]);
+    let (own, other) = tokio::join!(ask_tailscale(&status), ask_tailscale(&whois));
+    own.zip(other).is_some_and(|(own, other)| is_same_owner(&own, &other))
+}
+
+fn is_same_owner(own: &serde_json::Value, other: &serde_json::Value) -> bool {
+    let is_tagged = other["Node"]["Tags"].as_array().is_some_and(|tags| !tags.is_empty());
+    let (own, other) = (own["Self"]["UserID"].as_u64(), other["UserProfile"]["ID"].as_u64());
+    !is_tagged && own.is_some() && own == other
+}
+
+async fn ask_tailscale(what: &[&str]) -> Option<serde_json::Value> {
+    const APP: &str = "/Applications/Tailscale.app/Contents/MacOS/Tailscale";
+    let program = if std::path::Path::new(APP).exists() { APP } else { "tailscale" };
+    let answer = tokio::process::Command::new(program).args(what).stdin(std::process::Stdio::null()).kill_on_drop(true).output();
+    let answer = tokio::time::timeout(TIME_TO_ASK, answer).await.ok()?.ok()?;
+    serde_json::from_slice(&answer.stdout).ok()
 }
 
 /// The address this Mac would write to another one from, if it can. Nothing is sent.
@@ -213,5 +237,14 @@ mod tests {
         let private = |text: &str| is_private(text.parse().expect("an address"));
         assert!(private("100.82.89.122") && private("100.64.0.1") && private("100.127.255.254"));
         assert!(!private("100.63.0.1") && !private("100.128.0.1") && !private("192.168.1.119") && !private("10.7.0.1"));
+    }
+
+    #[test]
+    fn only_a_device_of_the_same_person_is_the_owners() {
+        let own = serde_json::json!({ "Self": { "UserID": 7 } });
+        let other = |id: u64, tags: &[&str]| serde_json::json!({ "Node": { "Tags": tags }, "UserProfile": { "ID": id } });
+        assert!(is_same_owner(&own, &other(7, &[])));
+        assert!(!is_same_owner(&own, &other(8, &[])) && !is_same_owner(&own, &other(7, &["tag:server"])));
+        assert!(!is_same_owner(&serde_json::json!({}), &serde_json::json!({})));
     }
 }

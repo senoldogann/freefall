@@ -2,7 +2,7 @@
 //! tap, swipe, typing, screenshot and ability runs locally on the phone (~20 ms per screen read, zero secrets leaving the phone)
 //! while the Mac's Claude brain, memory, habits, jobs and consent judge stay unchanged.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
@@ -103,11 +103,46 @@ pub enum BridgeReply {
     Error { text: String },
 }
 
-/// One pending call from `BridgeDevice` to `Service`, which sends it over `Companion` and fulfills `reply`.
-pub struct BridgeCall {
-    pub id: u64,
-    pub op: BridgeOp,
-    pub reply: oneshot::Sender<BridgeReply>,
+/// One pending call from `BridgeDevice`.
+struct BridgeCall {
+    id: u64,
+    op: BridgeOp,
+    reply: oneshot::Sender<BridgeReply>,
+}
+
+/// Every call ends after this long, whatever became of the phone, the app or the line. Nothing the phone does by itself takes longer.
+const LONGEST_CALL: Duration = Duration::from_secs(20);
+
+/// The Mac's end of the line to the engine on the phone, for as long as the app is on it: what is to be sent, and who waits for an answer.
+pub struct Pump {
+    calls: mpsc::UnboundedReceiver<BridgeCall>,
+    open: HashMap<u64, oneshot::Sender<BridgeReply>>,
+}
+
+impl Pump {
+    /// The next thing to be sent. Nothing is lost if somebody stops waiting for it.
+    pub async fn next(&mut self) -> (u64, BridgeOp) {
+        match self.calls.recv().await {
+            Some(BridgeCall { id, op, reply }) => {
+                // whoever has given up does not wait any more
+                self.open.retain(|_, reply| !reply.is_closed());
+                self.open.insert(id, reply);
+                (id, op)
+            }
+            None => std::future::pending().await,
+        }
+    }
+
+    pub fn answer(&mut self, id: u64, reply: BridgeReply) {
+        if let Some(waiting) = self.open.remove(&id) {
+            let _ = waiting.send(reply);
+        }
+    }
+
+    /// The app has gone, so nobody answers what was sent.
+    pub fn hang_up(&mut self) {
+        self.open.clear();
+    }
 }
 
 /// Sends `BridgeOp`s over an `mpsc` channel to the active `Companion` session.
@@ -118,20 +153,21 @@ pub struct BridgeSender {
 }
 
 impl BridgeSender {
-    pub fn new() -> (Self, mpsc::UnboundedReceiver<BridgeCall>) {
-        let (tx, rx) = mpsc::unbounded_channel();
-        (Self { next_id: Arc::new(AtomicU64::new(1)), tx }, rx)
+    pub fn new() -> (Self, Pump) {
+        let (tx, calls) = mpsc::unbounded_channel();
+        (Self { next_id: Arc::new(AtomicU64::new(1)), tx }, Pump { calls, open: HashMap::new() })
     }
 
     pub async fn call(&self, op: BridgeOp) -> Result<BridgeReply, PhoneError> {
         let id = self.next_id.fetch_add(1, Ordering::Relaxed);
         let (reply_tx, reply_rx) = oneshot::channel();
         self.tx.send(BridgeCall { id, op, reply: reply_tx }).map_err(|_| PhoneError::OutOfReach)?;
-        reply_rx.await.map_err(|_| PhoneError::OutOfReach)
+        tokio::time::timeout(LONGEST_CALL, reply_rx).await.ok().and_then(Result::ok).ok_or(PhoneError::OutOfReach)
     }
 }
 
 /// `Translator` backed by `BridgeOp::AxAsk` for individual AX calls (presses, focus, abilities).
+#[derive(Clone)]
 pub struct BridgeEyes {
     sender: BridgeSender,
 }
@@ -149,17 +185,19 @@ impl Translator for BridgeEyes {
     }
 }
 
+/// All copies of it lead to the same phone.
 /// A `Device` whose eyes, fingers, apps and abilities run locally on the phone through its own loopback tunnel.
+#[derive(Clone)]
 pub struct BridgeDevice {
     sender: BridgeSender,
     eyes: BridgeEyes,
-    secrets: Mutex<HashSet<ObjectRef>>,
+    secrets: Arc<Mutex<HashSet<ObjectRef>>>,
 }
 
 impl BridgeDevice {
     pub fn new(sender: BridgeSender) -> Self {
         let eyes = BridgeEyes { sender: sender.clone() };
-        Self { sender, eyes, secrets: Mutex::default() }
+        Self { sender, eyes, secrets: Arc::default() }
     }
 
     fn record_secrets(&self, secrets: Vec<ObjectRef>) {
@@ -346,24 +384,26 @@ mod tests {
     use super::*;
 
     #[tokio::test]
-    async fn bridge_device_round_trips_read_front_and_records_secrets() {
-        let (sender, mut rx) = BridgeSender::new();
+    async fn what_was_asked_is_answered_and_secrets_are_known_again() {
+        let (sender, mut pump) = BridgeSender::new();
         let mut device = BridgeDevice::new(sender);
         let secret_obj = ObjectRef { pid: 42, id: 7, is_app: false };
 
         let server = tokio::spawn(async move {
-            let first = rx.recv().await.expect("read_front");
-            assert!(matches!(first.op, BridgeOp::ReadFront { asks_for_code: false, .. }));
+            let (id, op) = pump.next().await;
+            assert!(matches!(op, BridgeOp::ReadFront { asks_for_code: false, .. }));
             let screen = Screen { app: "Snapchat".into(), bundle_id: "com.toyopagroup.picaboo".into(), has_secret: true, ..Screen::default() };
-            let _ = first.reply.send(BridgeReply::Screen { screen, secrets: vec![secret_obj] });
-
-            let second = rx.recv().await.expect("open");
-            assert!(matches!(second.op, BridgeOp::Open { ref bundle_id, .. } if bundle_id == "com.toyopagroup.picaboo"));
-            let _ = second.reply.send(BridgeReply::Pid { pid: 42 });
-
-            let third = rx.recv().await.expect("paste");
-            assert!(matches!(third.op, BridgeOp::TypeText { ref text, .. } if text == "selam"));
-            let _ = third.reply.send(BridgeReply::NotTyped);
+            pump.answer(id, BridgeReply::Screen { screen, secrets: vec![secret_obj] });
+            let (id, op) = pump.next().await;
+            assert!(matches!(op, BridgeOp::Open { ref bundle_id, .. } if bundle_id == "com.toyopagroup.picaboo"));
+            pump.answer(id, BridgeReply::Pid { pid: 42 });
+            let (id, op) = pump.next().await;
+            assert!(matches!(op, BridgeOp::TypeText { ref text, .. } if text == "selam"));
+            pump.answer(id, BridgeReply::NotTyped);
+            // the app hangs up in the middle of the last one
+            let _ = pump.next().await;
+            pump.hang_up();
+            pump
         });
 
         let screen = device.read_front("snapchat aç", &Screen::default()).await.expect("screen");
@@ -371,6 +411,15 @@ mod tests {
         assert!(device.is_secret(secret_obj));
         assert_eq!(device.open("com.toyopagroup.picaboo", None).await.expect("pid"), 42);
         assert!(matches!(device.paste((), secret_obj, "selam").await, Err(PhoneError::NotTyped)));
-        server.await.expect("server");
+        assert!(matches!(device.press_return().await, Err(PhoneError::OutOfReach)));
+        drop(server.await.expect("server"));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn nobody_waits_for_ever_for_a_phone_that_says_nothing() {
+        let (sender, mut pump) = BridgeSender::new();
+        let mut device = BridgeDevice::new(sender);
+        let (end, _) = tokio::join!(device.press_return(), pump.next());
+        assert!(matches!(end, Err(PhoneError::OutOfReach)));
     }
 }

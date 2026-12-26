@@ -1,13 +1,13 @@
 //! The app is on the line while nobody can enter the phone from this Mac, as on mobile data.
 //!
-//! If the phone's own loopback tunnel (`ios/Route`) is open, the app sends `FromApp::Local { ready: true }` and every screen
-//! read, tap, swipe, typing, screenshot and ability runs locally on the phone via `BridgeDevice` — at ~20 ms per screen read.
-//! Otherwise, everything that needs no screen still works (`Reach::Afar`), and the phone is looked for all the while.
+//! If the tunnel of the app holds a way into the phone (`ios/Route`), everything goes on: this Mac thinks, and the phone reads and presses by
+//! itself, one round trip for each step. If not, what needs no screen is done as always, and the phone is looked for all the while.
 
 use std::time::{Duration, Instant};
 
-use idevice::ReadWrite;
+use tokio::net::TcpStream;
 use tokio::sync::watch;
+use tokio::task::JoinHandle;
 use tracing::{info, warn};
 
 use super::asleep::reach;
@@ -16,11 +16,15 @@ use super::talk::Guess;
 use super::work::{Begun, Wish};
 use super::{SHORT_PAUSE, ServeError, Service, TICK, may_repair, next, repair, rest};
 use crate::afar::{GOES_ON_LATER, Reach};
-use crate::bridge::{BridgeDevice, BridgeSender};
+use crate::bridge::{BridgeDevice, BridgeSender, Pump};
 use crate::companion::{Companion, FromApp, ToApp, rehearsal_link};
 use crate::core::catalog::Catalog;
+use crate::core::conceal;
+use crate::core::screen::Screen;
 use crate::core::words::fold;
 use crate::phone::{Phone, PhoneError};
+use crate::ports::Device;
+use crate::remote;
 use crate::store;
 use crate::way::{Route, Way};
 
@@ -35,6 +39,53 @@ struct Asked {
     id: String,
     text: String,
     since: Instant,
+}
+
+/// A page that was read no longer ago than this is what he looks at while he speaks.
+const FRESH: Duration = Duration::from_millis(1500);
+/// While he goes on speaking it is read again after this long.
+const AGAIN: Duration = Duration::from_millis(900);
+
+/// The phone as its own tunnel reads it, for as long as the app is on the line.
+struct Within {
+    device: BridgeDevice,
+    pump: Pump,
+    /// Whether the tunnel holds the way.
+    is_ready: bool,
+    /// The page he looks at, read while he speaks.
+    reading: Option<Reading>,
+    seen: Option<(Instant, Screen)>,
+}
+
+/// When it began, and what comes of it.
+type Reading = (Instant, JoinHandle<Option<Screen>>);
+
+/// Waits for the reading that goes on. Nothing is lost if somebody stops waiting.
+async fn read(reading: &mut Option<Reading>) -> Option<(Instant, Screen)> {
+    let Some((begun, page)) = reading else { return std::future::pending().await };
+    let (begun, page) = (*begun, page.await.ok().flatten());
+    *reading = None;
+    page.map(|page| (begun, page))
+}
+
+impl Within {
+    fn new() -> Self {
+        let (sender, pump) = BridgeSender::new();
+        Self { device: BridgeDevice::new(sender), pump, is_ready: false, reading: None, seen: None }
+    }
+
+    fn look(&mut self) {
+        if !self.is_ready || self.reading.is_some() || self.seen.as_ref().is_some_and(|(begun, _)| begun.elapsed() < AGAIN) {
+            return;
+        }
+        let device = self.device.clone();
+        self.reading = Some((Instant::now(), tokio::spawn(async move { device.read_front("", &Screen::default()).await.ok() })));
+    }
+
+    /// The page, if it was read lately. One he asks for a code on is read again, because codes were taken out of it.
+    fn page(&mut self, words: &str) -> Option<Screen> {
+        self.seen.take().filter(|(begun, _)| begun.elapsed() < FRESH && !conceal::asks_for_code(words)).map(|(_, page)| page)
+    }
 }
 
 /// Looks for the phone until it can be entered, over the way that is still `open` if there is one: outside no other is to be had. Tells
@@ -66,8 +117,8 @@ async fn look_for(open: Option<&Route>, way: &mut Way, udid: &str, brought_back:
 
 impl Service {
     /// Serves the app that called until the phone can be entered directly, and returns that. `None`: the app hung up, or is not ours.
-    pub(super) async fn attend_from_afar(&mut self, line: Box<dyn ReadWrite>, open: Option<&Route>, brought_back: &mut Option<Instant>) -> Result<Option<Phone>, ServeError> {
-        let app = match Companion::answer_stream(line, &self.key).await {
+    pub(super) async fn attend_from_afar(&mut self, line: TcpStream, open: Option<&Route>, brought_back: &mut Option<Instant>) -> Result<Option<Phone>, ServeError> {
+        let app = match Companion::answer(line, &self.key).await {
             Ok(app) => app,
             Err(missing) => {
                 info!(?missing, "whoever called has nothing to say");
@@ -86,6 +137,7 @@ impl Service {
         let mut guess = None;
         let result = self.listen_from_afar(app, search, is_shut, &mut guess).await;
         self.way = way;
+        self.way.moves(store::anywhere(&self.udid)?);
         self.is_afar = false;
         // whoever was told that there is no screen would go on believing it
         if self.talk.last_used.is_some() || guess.is_some() {
@@ -98,7 +150,7 @@ impl Service {
     async fn listen_from_afar(&mut self, app: Companion, search: impl Future<Output = Phone>, mut is_shut: watch::Receiver<bool>, guess: &mut Option<Guess>) -> Result<Option<Phone>, ServeError> {
         let mut app = Some(app);
         tokio::pin!(search);
-        let mut local_ready = false;
+        let mut within_phone = Within::new();
         let mut last_heard = Instant::now();
         let mut hearing: Option<(String, Instant)> = None;
         let mut asked: Option<Asked> = None;
@@ -107,9 +159,10 @@ impl Service {
         loop {
             // with the screen in reach of the app nobody waits; otherwise the phone may still turn out to be at home right after the call, and
             // then the app asks once more over there
-            let may_begin = local_ready || *is_shut.borrow();
+            // what he looks at is there in a moment, and waiting for it saves a question
+            let may_begin = if within_phone.is_ready { within_phone.reading.is_none() } else { *is_shut.borrow() };
             if let Some(Asked { id, text, .. }) = asked.take_if(|asked| may_begin || asked.since.elapsed() >= TIME_TO_GET_IN) {
-                self.do_from_afar(&id, &text, guess.take(), local_ready, &mut app).await?;
+                self.do_from_afar(&id, &text, guess.take(), &mut within_phone, &mut app).await?;
                 last_heard = Instant::now();
             }
             let is_pause = async {
@@ -119,17 +172,33 @@ impl Service {
                 }
             };
             let put_off = self.put_off.pop_front();
+            let (is_ready, is_reading) = (within_phone.is_ready, within_phone.reading.is_some());
+            let Within { pump, reading, .. } = &mut within_phone;
             let message = tokio::select! {
                 biased;
                 message = async { match put_off { Some(message) => Some(message), None => next(&mut app).await } } => message,
-                phone = &mut search, if !local_ready => return Ok(Some(phone)),
-                () = is_pause => {
-                    if let Some((words, _)) = hearing.take() {
-                        *guess = self.guess_from_afar(words, guess.take()).await;
+                (id, op) = pump.next() => {
+                    if let Some(app) = &app {
+                        app.send(ToApp::Bridge { id, op });
                     }
                     continue;
                 }
-                Ok(()) = is_shut.changed(), if asked.is_some() && !local_ready => continue,
+                page = read(reading), if is_reading => {
+                    within_phone.seen = page;
+                    continue;
+                }
+                phone = &mut search, if !is_ready => return Ok(Some(phone)),
+                () = is_pause, if !is_reading => {
+                    if let Some((words, _)) = hearing.take() {
+                        let page = within_phone.page(&words);
+                        // without the page he would be told that there is none
+                        if page.is_some() || !within_phone.is_ready {
+                            *guess = self.guess_from_afar(words, page, guess.take()).await;
+                        }
+                    }
+                    continue;
+                }
+                Ok(()) = is_shut.changed(), if asked.is_some() && !is_ready => continue,
                 news = within(&mut self.keeper, &mut self.lessons.1, &mut self.brains, &mut self.sign_ins.1) => {
                     self.take_in(news, guess, app.as_ref())?;
                     continue;
@@ -163,24 +232,33 @@ impl Service {
                 self.forget(&guess);
             }
             match self.heed(message, guess, app.as_ref())? {
+                Some(FromApp::BridgeResult { id, reply }) => within_phone.pump.answer(id, reply),
                 Some(FromApp::Local { ready, apps }) => {
-                    info!(ready, apps = apps.len(), "phone local control changed");
-                    if ready != local_ready && self.talk.last_used.is_some() {
-                        // conversation context switches between screenless and full screen control
+                    info!(ready, apps = apps.len(), "the phone reads itself");
+                    // whoever was told that there is a screen, or none, would go on believing it
+                    if ready != within_phone.is_ready && self.talk.last_used.is_some() {
                         self.talk.start_over();
                     }
-                    local_ready = ready;
+                    within_phone.is_ready = ready;
                     self.is_afar = !ready;
                     if !apps.is_empty() {
-                        let catalog = Catalog::new(apps.clone());
-                        let _ = self.apps.replace(apps);
-                        self.catalog = catalog.clone();
-                        self.keeper.meet(&catalog);
+                        self.catalog = Catalog::new(apps.clone());
+                        self.apps.replace(apps)?;
+                        self.keeper.meet(&self.catalog);
+                    }
+                }
+                Some(FromApp::Listening) => within_phone.look(),
+                // the tunnel of the app has an address of its own in the private network
+                Some(FromApp::Place { address }) => {
+                    if store::anywhere(&self.udid)?.is_none_or(|known| known.address != address) && remote::is_private(address) {
+                        info!("the phone can be reached from anywhere");
+                        store::keep_place(address)?;
                     }
                 }
                 Some(FromApp::Hearing { text }) => {
                     let is_known = self.known(&text, &self.catalog).is_some();
                     hearing = (!is_known).then(|| (text.clone(), Instant::now()));
+                    within_phone.look();
                     if let Some(app) = app.as_ref().filter(|_| is_known) {
                         app.send(ToApp::Known { text });
                     }
@@ -195,12 +273,12 @@ impl Service {
     }
 
     /// He paused, so whoever thinks is asked already.
-    async fn guess_from_afar(&mut self, words: String, last: Option<Guess>) -> Option<Guess> {
+    async fn guess_from_afar(&mut self, words: String, page: Option<Screen>, last: Option<Guess>) -> Option<Guess> {
         if words.split_whitespace().count() < 2 || last.as_ref().is_some_and(|last| fold(&last.words) == fold(&words)) {
             return last;
         }
         let catalog = self.catalog.clone();
-        match self.think_ahead(words, None, last, &catalog).await {
+        match self.think_ahead(words, page, last, &catalog).await {
             Ok(guess) => Some(guess),
             Err(error) => {
                 warn!(%error, "thinking ahead failed");
@@ -210,16 +288,15 @@ impl Service {
         }
     }
 
-    async fn do_from_afar(&mut self, id: &str, text: &str, guess: Option<Guess>, local_ready: bool, app: &mut Option<Companion>) -> Result<(), ServeError> {
+    async fn do_from_afar(&mut self, id: &str, text: &str, guess: Option<Guess>, within_phone: &mut Within, app: &mut Option<Companion>) -> Result<(), ServeError> {
         self.recall(id);
         if !self.is_begun(id) {
             let catalog = self.catalog.clone();
-            let wish = Wish { id, is_watched: true, request: text, words: text, is_new_talk: false, page: None, share: None };
-            let reach = if local_ready {
-                let (sender, calls) = BridgeSender::new();
-                Reach::Bridge(BridgeDevice::new(sender), calls)
-            } else {
-                Reach::Afar
+            let page = within_phone.page(text);
+            let wish = Wish { id, is_watched: true, request: text, words: text, is_new_talk: false, page: page.as_ref(), share: None };
+            let reach = match within_phone {
+                Within { device, pump, is_ready: true, .. } => Reach::Bridge(device, pump),
+                _ => Reach::Afar,
             };
             if let Some(result) = self.fulfil(wish, guess, reach, &catalog, app.as_mut()).await? {
                 self.last = Some(Begun { id: id.to_owned(), result });

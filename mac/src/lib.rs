@@ -17,7 +17,6 @@ pub mod consent;
 pub mod control;
 pub mod core;
 pub mod front;
-pub mod funnel;
 pub mod jobs;
 pub mod keeper;
 pub mod log;
