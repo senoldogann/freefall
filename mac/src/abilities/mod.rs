@@ -186,7 +186,7 @@ pub fn read(verb: &str, rest: &str) -> Option<Option<Deed>> {
 /// ending.
 fn habits_for(said: &[&str], lines: &[&str]) -> Vec<Habit> {
     let lines: Vec<String> = lines.iter().map(|line| (*line).to_owned()).collect();
-    said.iter().map(|said| Habit { pattern: (*said).to_owned(), lines: lines.clone(), failed: 0, last: DateTime::default(), of: None, is_rephrased: false }).collect()
+    said.iter().map(|said| Habit::new(said, lines.clone(), DateTime::default())).collect()
 }
 
 /// The sayings of every ability, each with the words that say nothing in them.

@@ -19,6 +19,8 @@ use crate::core::action;
 use crate::core::catalog::Catalog;
 use crate::core::guard::Limits;
 use crate::core::habit;
+use crate::core::job::Alone;
+use crate::core::order::Order;
 use crate::core::provider::Provider;
 use crate::core::screen::Screen;
 use crate::core::words::fold;
@@ -57,6 +59,8 @@ pub(super) struct Share<'a> {
     pub(super) part: usize,
     /// If it is only to be looked whether it is done.
     pub(super) proof: Option<&'a Proof>,
+    /// If it stands on its own, so that a habit may do it and another one may come of it.
+    pub(super) alone: Option<&'a Alone>,
 }
 
 /// The same while a task runs; returns `None` if the app hung up so pending bridge calls do not wait forever.
@@ -77,6 +81,16 @@ async fn asked(pump: &mut Option<&mut Pump>) -> (u64, BridgeOp) {
         Some(pump) => pump.next().await,
         None => std::future::pending().await,
     }
+}
+
+/// What a part of a job did, until its proof was read.
+pub(super) struct Unproven {
+    pub(super) job: String,
+    pub(super) part: usize,
+    pub(super) said: String,
+    /// Of the habit that did it.
+    pub(super) pattern: Option<String>,
+    pub(super) report: Report,
 }
 
 impl Service {
@@ -130,7 +144,7 @@ impl Service {
         // what was read before that is the lock screen
         let page = if reach.is_locked().await? { None } else { page };
         if let Err(why) = self.open_up(reach).await? {
-            return Ok(Ok(Report { outcome: Outcome::Failed(why.to_owned()), way: Vec::new(), page: String::new(), thoughts: 0, is_out_of_date: false, has_gap: false, steps: Vec::new() }));
+            return Ok(Ok(Report { outcome: Outcome::Failed(why.to_owned()), way: Vec::new(), page: String::new(), thoughts: 0, is_out_of_date: false, gap: None, steps: Vec::new() }));
         }
         match reach {
             Reach::Here(phone) => self.have_it_done(wish, guess, page, *phone, None, catalog, app).await,
@@ -162,7 +176,11 @@ impl Service {
             info!("habit forgotten");
             self.habits.forget(&pattern)?;
         }
-        let known = if guess.is_none() { self.known(wish.request, catalog) } else { None };
+        let known = match &wish.share {
+            None if guess.is_none() => self.known(wish.request, catalog),
+            Some(Share { alone: Some(alone), .. }) => self.known_part(alone, catalog),
+            _ => None,
+        };
         // what he names stands on the page he looks at: then nothing else of that name is meant, and nobody has to say where it is
         let at_hand = page.or(guess.as_ref().map(|guess| &guess.screen)).filter(|_| known.as_ref().is_none_or(Known::is_page)).and_then(|page| abilities::at_hand(wish.request, page));
         let (known, guess) = match at_hand {
@@ -220,8 +238,8 @@ impl Service {
         let limits = Limits { may_change: proof.is_none(), apps: None };
         let book = match &wish.share {
             None => Book::new(&mut self.jobs, wish.id, wish.words, None),
-            Some(Share { part, proof: None }) => Book::new(&mut self.jobs, wish.id, wish.words, Some(*part)),
-            Some(Share { part, proof: Some(_) }) => Book::shut(&mut self.jobs, wish.id, wish.words, *part),
+            Some(Share { part, proof: None, .. }) => Book::new(&mut self.jobs, wish.id, wish.words, Some(*part)),
+            Some(Share { part, proof: Some(_), .. }) => Book::shut(&mut self.jobs, wish.id, wish.words, *part),
         };
         // with a guess they were told already
         let facts = if is_ahead { Vec::new() } else { self.keeper.tell(wish.request, is_following, now().date()) };
@@ -254,7 +272,16 @@ impl Service {
                     Some(Errand { id, order, reply }) = orders.recv() => match &app {
                         Some(app) if !app.knows(&order) => drop(reply.send(Err("the app on the phone is too old for that; its owner can update it".into()))),
                         app => {
-                            open_order = Some((id.clone(), reply));
+                            let is_weather = matches!(order, Order::Weather { .. });
+                            if is_weather {
+                                self.weather_order = Some(id.clone());
+                            }
+                            // Apple takes a second and more for its no, so after one nobody waits for the next
+                            if is_weather && self.is_weather_refused {
+                                drop(reply.send(Err("Apple does not tell this app the weather".into())));
+                            } else {
+                                open_order = Some((id.clone(), reply));
+                            }
                             if let Some(app) = app { tell(app, ToApp::Order { id, order }) }
                         }
                     },
@@ -273,7 +300,12 @@ impl Service {
                         Some(FromApp::BridgeResult { id, reply }) => if let Some(pump) = &mut pump { pump.answer(id, *reply) },
                         // it asks once more after its line broke, and this is being done
                         Some(FromApp::Task { id, .. }) if wish.is_watched && id == wish.id => {}
-                        Some(FromApp::Did { id, is_done, text }) => if let Some((_, reply)) = open_order.take_if(|(open, _)| *open == id) { let _ = reply.send(if is_done { Ok(text) } else { Err(text) }); },
+                        Some(FromApp::Did { id, is_done, text }) => {
+                            if self.weather_order.take_if(|order| *order == id).is_some() {
+                                self.is_weather_refused = !is_done;
+                            }
+                            if let Some((_, reply)) = open_order.take_if(|(open, _)| *open == id) { let _ = reply.send(if is_done { Ok(text) } else { Err(text) }); }
+                        }
                         Some(FromApp::Settings { settings }) => self.choices.change(settings)?,
                         Some(FromApp::Consent { is_given }) => if let Some((person, reply)) = open_question.take() {
                             self.approved.extend(person.filter(|_| is_given));
@@ -304,17 +336,17 @@ impl Service {
                 info!(outcome = ?report.outcome, page, "result");
             }
             info!(end = report.outcome.kind(), thoughts = report.thoughts, habit = pattern.is_some(), from = ?from, is_out_of_date = report.is_out_of_date, "way");
-            // what is known already and still right needs no other lesson
-            let is_new = pattern.is_none() || report.is_out_of_date;
-            if let Some(pattern) = pattern {
-                self.habits.use_one(&pattern, !report.is_out_of_date, now())?;
-                self.last_habit = Some((pattern, Instant::now()));
-            }
             if proof.is_none() {
                 self.keeper.walked(report, now().date());
             }
-            if is_new && wish.share.is_none() && phone.is_in_reach() {
-                self.teach(wish.request, report);
+            match &wish.share {
+                None => {
+                    self.draw_lesson(wish.request, pattern.as_deref(), report, phone.is_in_reach())?;
+                    self.last_habit = pattern.map(|pattern| (pattern, Instant::now())).or(self.last_habit.take());
+                }
+                // whether that was right nobody knows before its proof was read
+                Some(Share { part, alone: Some(alone), .. }) => self.unproven = Some(Unproven { job: wish.id.to_owned(), part: *part, said: alone.said.clone(), pattern, report: report.clone() }),
+                Some(_) => {}
             }
             if report.thoughts == 0 && !is_ahead {
                 self.keeper.untell();

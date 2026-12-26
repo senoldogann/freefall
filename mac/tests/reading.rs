@@ -107,3 +107,15 @@ async fn the_real_claude_reads_long_pages_in_few_thoughts() {
     }
     assert!(wrong.is_empty(), "{wrong:?}");
 }
+
+/// Apple does not give its weather to our app, and then its own app is read without anybody thinking about the way there.
+#[tokio::test(start_paused = true)]
+async fn the_weather_is_on_the_screen_if_our_app_does_not_tell_it() {
+    let mut team = Team::new(&["weather \"2099-12-27\"", "agenda \"2099-12-27\""], &[]);
+    team.claude.then(&["answer \"Kar yağacak.\""]);
+    let report = carry_out(&World::new(), "Yarın hava nasıl", Vec::new(), &mut team).await;
+    assert_eq!((report.thoughts, report.outcome), (2, Outcome::Answer("Kar yağacak.".into())));
+    assert!(team.claude.asked[1].contains("Kar yağışı"), "{}", team.claude.asked[1]);
+    // the next time already the first thought sees it
+    assert_eq!(report.way, ["open \"Hava Durumu\"", "look", "answer \"Kar yağacak.\""]);
+}

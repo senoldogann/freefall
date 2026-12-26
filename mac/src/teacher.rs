@@ -4,6 +4,7 @@ use crate::brain::{Brain, BrainError, Thinker};
 use crate::core::action::{self, Action, Aim};
 use crate::core::fact::{self, Fact, Name};
 use crate::core::habit;
+use crate::core::lesson::{self, Nothing};
 use crate::core::links;
 use crate::core::rephrase;
 use crate::core::words::fold;
@@ -16,9 +17,9 @@ You get what the owner said, the lines that worked, what came of it, and the las
 when "what the owner said, with * for each part that he will change from time to time"
 followed by the lines, or with the one word no.
 
-- Write the shortest way that works on any day: names as they stand on the pages, no detours, no numbers of items.
-- *1 in a line is what the first star stood for, *2 the second, without its ending. The ending of a star stands in the pattern after an apostrophe, whether it was written with one or not: "Spotify'ı aç" and "istasyonunu göster" are "*'yi aç" and "*'yi göster", with *1 = Spotify and *1 = istasyonu. The endings are 'yi, 'ye, 'de, 'den; a star without one stands before a word it has no ending for, as in "* sayfasını aç" or "* ara".
-- Everything the owner would change next time has to be a star: names, words to search for, the text of a message. If that is not possible, answer no.
+- Write the shortest way that works on any day: names as they stand on the pages, no detours, no numbers of items. Leave out a page that was left again with back or home, and whatever was only opened before find or a link went elsewhere. Leave out scrolling to a name, the phone does that by itself. Add no step that is not among the lines.
+- *1 in a line is what the first star stood for, *2 the second, without its ending. The ending of a star stands in the pattern after an apostrophe, whether it was written with one or not: "Spotify'ı aç" and "istasyonunu göster" are "*'yi aç" and "*'yi göster", with *1 = Spotify and *1 = istasyonu. The endings are 'yi, 'ye, 'de, 'den, 'nin; a star without one stands before a word it has no ending for, as in "* sayfasını aç" or "* ara".
+- Everything the owner would change next time has to be a star: names, words to search for, the text of a message. If that is not possible, answer no. But if the owner did not say in which app, the words that tell it stay: "Depolama sayfasını aç" has no star, because other pages are not in the settings.
 - Where the next step depends on what is on the page that day, such as which result is the nearest, stop there with look.
 - A question whose answer stands on the page as the value next to a name ends with answer value of "Name". If the answer has to be put together, end with look.
 - Otherwise end with done and a few words in Turkish, with stars where names were.
@@ -50,9 +51,13 @@ pub async fn rephrase(thinker: &Thinker, pattern: &str, lines: &[String]) -> Res
     Ok(rephrase::sound(pattern, lines, &proposals))
 }
 
+/// Said of a way of which only the beginning can be the same the next time, or he misses the rest of it and learns nothing.
+const UNTIL_A_LOOK: &str = "\nThe rest is thought about anew each time, whoever does that has the request before him. Only the way there is to be learned, so end with look, too.";
+
 /// What is known about a finished task.
 pub struct Finished<'a> {
     pub said: &'a str,
+    /// As far as it can be the same the next time.
     pub way: &'a [String],
     pub result: &'a str,
     pub page: &'a str,
@@ -62,15 +67,16 @@ pub struct Finished<'a> {
     pub facts: &'a [Fact],
 }
 
-/// Asks for a habit. `None` if there is none to be had.
-pub async fn learn(thinker: &Thinker, task: &Finished<'_>) -> Result<Option<(String, Vec<String>)>, BrainError> {
+/// Asks for a habit: its pattern and its lines, or why there is none to be had.
+pub async fn learn(thinker: &Thinker, task: &Finished<'_>) -> Result<Result<(String, Vec<String>), Nothing>, BrainError> {
     let mut teacher = Brain::start(&thinker.with_claude(MODEL), TEACHER);
-    let way = straight(task.way).join("\n");
+    let way = task.way.join("\n");
     let names: String = task.names.iter().filter(|name| fact::says(task.said, &name.said)).map(|name| format!("\nBy \"{}\" he means \"{}\"; a star stands for that name in the lines.", name.said, name.means)).collect();
     // only what can have been the reason, or he becomes too careful
     let is_reason = |fact: &&Fact| habit::is_for_one(std::slice::from_ref(*fact), task.said, "", task.way);
     let known: String = task.facts.iter().filter(is_reason).map(|fact| format!("\nRemembered, and why it went this way: {} For others the way is another one, so whoever that is about is no star and stays in the pattern as the owner said him, as in \"Elif'e * yaz\".", fact.text)).collect();
-    let message = format!("The owner said: {}{names}{known}\nThese lines worked:\n{way}\nIt ended with: {}\nThe last page:\n<screen>\n{}\n</screen>", task.said, task.result, task.page);
+    let rest = if lesson::ends_open(task.way) { UNTIL_A_LOOK } else { "" };
+    let message = format!("The owner said: {}{names}{known}\nThese lines worked:\n{way}{rest}\nIt ended with: {}\nThe last page:\n<screen>\n{}\n</screen>", task.said, task.result, task.page);
     teacher.ask(&message, None).await?;
     let mut lines = Vec::new();
     while let Some(line) = teacher.next_line().await? {
@@ -79,35 +85,34 @@ pub async fn learn(thinker: &Thinker, task: &Finished<'_>) -> Result<Option<(Str
     Ok(read(&lines, task))
 }
 
-/// A look that led to nothing but "done" only made sure, which the next time nobody has to do.
-fn straight(way: &[String]) -> Vec<String> {
-    let follows_done = |at: usize| way.get(at + 1).is_some_and(|line| line.starts_with("done"));
-    way.iter().enumerate().filter(|(at, line)| line.trim() != "look" || !follows_done(*at)).map(|(_, line)| line.clone()).collect()
-}
-
 /// A habit is taken only if it fits the very request it came from, leads to the very steps that worked, and every line of
 /// it can be carried out.
-fn read(answer: &[String], task: &Finished) -> Option<(String, Vec<String>)> {
-    let (first, lines) = answer.split_first()?;
-    let pattern = first.trim().strip_prefix("when")?.trim().trim_matches('"').to_owned();
+fn read(answer: &[String], task: &Finished) -> Result<(String, Vec<String>), Nothing> {
+    let (first, lines) = answer.split_first().ok_or(Nothing::Declined)?;
+    let pattern = first.trim().strip_prefix("when").ok_or(Nothing::Declined)?.trim().trim_matches('"').to_owned();
     // after a look somebody else decides
     let until = lines.iter().position(|line| line.trim() == "look").map_or(lines.len(), |at| at + 1);
     let lines: Vec<String> = lines[..until].iter().map(|line| line.trim().to_owned()).collect();
-    if lines.is_empty() || habit::literal_words(&pattern) == 0 || !lines.iter().all(|line| is_sound(line.as_str())) {
-        return None;
+    // whoever is shown only the beginning of a way must not say that it is done
+    let lines = if lesson::ends_open(task.way) { lesson::to_be_read(&lines) } else { lines };
+    if lines.iter().all(|line| line == "look") || habit::literal_words(&pattern) == 0 || !lines.iter().all(|line| is_sound(line.as_str())) {
+        return Err(Nothing::Unreadable);
     }
     // the ending of a star is easily forgotten; the right one is the one that leads to what was done
-    let with_endings = ["'yi", "'ye", "'de", "'den"].map(|ending| pattern.replacen("* ", &format!("*{ending} "), 1));
-    let pattern = std::iter::once(pattern).chain(with_endings).find(|pattern| does_the_same(pattern, &lines, task))?;
+    let with_endings = ["'yi", "'ye", "'de", "'den", "'nin"].map(|ending| pattern.replacen("* ", &format!("*{ending} "), 1));
+    let pattern = std::iter::once(pattern).chain(with_endings).find(|pattern| does_the_same(pattern, &lines, task)).ok_or(Nothing::Unproven)?;
     let lines = up_to_new_texts(&pattern, lines, task);
-    (!habit::is_for_one(task.facts, task.said, &pattern, &lines)).then_some((pattern, lines))
+    match () {
+        () if habit::is_for_one(task.facts, task.said, &pattern, &lines) => Err(Nothing::ForOne),
+        () if habit::is_too_wide(&pattern, &lines) => Err(Nothing::TooWide),
+        () => Ok((pattern, lines)),
+    }
 }
 
 /// What was thought up for this one time does not have to be kept: the next time somebody thinks of another text there.
 fn up_to_new_texts(pattern: &str, lines: Vec<String>, task: &Finished) -> Vec<String> {
-    let trial = habit::learned(&[], pattern, lines.clone(), jiff::civil::DateTime::default());
-    match habit::recall(&trial, task.said, task.names) {
-        Some((_, filled)) if filled.len() <= lines.len() && filled.last().is_some_and(|line| line == "look") => lines[..filled.len() - 1].iter().cloned().chain(["look".to_owned()]).collect(),
+    match habit::tried(pattern, &lines, task.said, task.names) {
+        Some(filled) if filled.len() <= lines.len() && filled.last().is_some_and(|line| line == "look") => lines[..filled.len() - 1].iter().cloned().chain(["look".to_owned()]).collect(),
         _ => lines,
     }
 }
@@ -147,8 +152,7 @@ fn deed(line: &str) -> Deed {
 /// Whether the habit, asked with the owner's own words, goes to the apps, looks for and writes the words and presses the
 /// controls that worked, and nothing else. A page that talks to the teacher can add no step to a habit.
 fn does_the_same(pattern: &str, lines: &[String], task: &Finished) -> bool {
-    let trial = habit::learned(&[], pattern, lines.to_vec(), jiff::civil::DateTime::default());
-    let Some((_, filled)) = habit::recall(&trial, task.said, task.names) else { return false };
+    let Some(filled) = habit::tried(pattern, lines, task.said, task.names) else { return false };
     let known: Vec<Deed> = task.way.iter().map(|line| deed(line)).collect();
     // it may have been in the app already, which the owner names or the last page shows
     let is_app = |app: &String| known.iter().filter_map(|deed| deed.app.as_ref()).any(|other| fold(other) == fold(app)) || fact::says(task.said, app) || task.page.starts_with(&format!("app \"{app}\""));
@@ -167,22 +171,16 @@ mod tests {
     use super::*;
 
     #[test]
-    fn looking_only_to_make_sure_is_not_learned() {
-        let way = |lines: &[&str]| straight(&lines.iter().map(|line| (*line).to_owned()).collect::<Vec<_>>());
-        assert_eq!(way(&["open \"Harita\"", "look", "done \"Açık.\""]), ["open \"Harita\"", "done \"Açık.\""]);
-        assert_eq!(way(&["find \"Harita\" \"eczane\"", "look", "tap \"X\"", "done \"Açık.\""]).len(), 4);
-    }
-
-    #[test]
     fn only_sound_habits_are_taken() {
         let list = |lines: &[&str]| lines.iter().map(|line| (*line).to_owned()).collect::<Vec<_>>();
         let (said, way) = ("App Store'da Duolingo sayfasını aç", list(&["find \"App Store\" \"Duolingo\"", "tap \"Duolingo: Dil Dersleri\" (chosen after looking at the page)", "done \"Açık.\""]));
         let taken = |answer: &[&str]| read(&list(answer), &Finished { said, way: &way, result: "Açık.", page: "app \"App Store\"", names: &[], facts: &[] });
         let good = ["when \"App Store'da * sayfasını aç\"", "find \"App Store\" \"*1\"", "tap \"*1\"", "done \"*1 sayfası açık.\""];
-        assert_eq!(taken(&good).map(|(pattern, lines)| (pattern, lines.len())), Some(("App Store'da * sayfasını aç".into(), 3)));
-        assert_eq!(taken(&[good[0], good[1], "look", good[3]]).map(|(_, lines)| lines.len()), Some(2));
+        assert_eq!(taken(&good).map(|(pattern, lines)| (pattern, lines.len())), Ok(("App Store'da * sayfasını aç".into(), 3)));
+        assert_eq!(taken(&[good[0], good[1], "look", good[3]]).map(|(_, lines)| lines.len()), Ok(2));
         for bad in [
-            &["no"][..],
+            &[][..],
+            &["no"],
             &[good[0]],
             &[good[0], "tap 13"],
             &[good[0], "I would open the page"],
@@ -197,13 +195,17 @@ mod tests {
             &[good[0], "open \"Safari\"", good[1]],
             &[good[0], good[1], "uninstall \"*1\""],
         ] {
-            assert_eq!(taken(bad), None, "{bad:?}");
+            assert!(taken(bad).is_err(), "{bad:?}");
         }
+        // of a way that ended with something new each time only the beginning is known, whatever he says of its end
+        let open = list(&["find \"App Store\" \"Duolingo\"", "look"]);
+        let learned = read(&list(&[good[0], good[1], "done \"*1 takvime eklendi.\""]), &Finished { said, way: &open, result: "Ekledim.", page: "", names: &[], facts: &[] });
+        assert_eq!(learned.map(|(_, lines)| lines), Ok(list(&[good[1], "look"])));
         // the ending that was forgotten is found again
         let way = list(&["find \"Harita\" \"Helsinki katedrali\"", "done \"Açık.\""]);
         let task = Finished { said: "Haritalar'da Helsinki katedralini göster", way: &way, result: "Açık.", page: "", names: &[], facts: &[] };
         let learned = read(&list(&["when \"Haritalar'da * göster\"", "find \"Harita\" \"*1\"", "done \"*1 açık.\""]), &task);
-        assert_eq!(learned.map(|(pattern, _)| pattern).as_deref(), Some("Haritalar'da *'yi göster"));
+        assert_eq!(learned.map(|(pattern, _)| pattern).as_deref(), Ok("Haritalar'da *'yi göster"));
     }
 
     #[test]
@@ -213,8 +215,8 @@ mod tests {
         let names = [Name { said: "annem".into(), means: "Fatma Hanım".into() }];
         let answer = list(&["when \"WhatsApp'tan *'ye * yaz\"", "find \"WhatsApp\" \"*1\"", "tap \"*1\"", "type \"Mesaj\" \"*2\"", "tap \"Gönder\""]);
         let learned = |names: &[Name]| read(&answer, &Finished { said: "WhatsApp'tan anneme geliyorum yaz", way: &way, result: "Yazdım.", page: "", names, facts: &[] });
-        assert_eq!(learned(&names).map(|(_, lines)| lines.len()), Some(4));
-        assert_eq!(learned(&[]), None);
+        assert_eq!(learned(&names).map(|(_, lines)| lines.len()), Ok(4));
+        assert_eq!(learned(&[]), Err(Nothing::Unproven));
     }
 
     #[test]
@@ -226,9 +228,9 @@ mod tests {
         let learned = |said: &str, answer: &[&str]| read(&list(answer), &Finished { said, way: &way, result: "Yazdım.", page: "", names: &[], facts: &facts }).map(|(pattern, _)| pattern);
         let for_all = ["find \"Instagram\" \"*1\"", "tap \"*1\"", "type \"Mesaj\" \"*2\"", "tap \"Gönder\""];
         let for_her = ["find \"Instagram\" \"Elif\"", "tap \"Elif\"", "type \"Mesaj\" \"*1\"", "tap \"Gönder\""];
-        assert_eq!(learned("Elif'e geliyorum yaz", &[&["when \"*'ye * yaz\""], &for_all[..]].concat()), None);
-        assert_eq!(learned("Elif'e geliyorum yaz", &[&["when \"Elif'e * yaz\""], &for_her[..]].concat()).as_deref(), Some("Elif'e * yaz"));
+        assert_eq!(learned("Elif'e geliyorum yaz", &[&["when \"*'ye * yaz\""], &for_all[..]].concat()), Err(Nothing::ForOne));
+        assert_eq!(learned("Elif'e geliyorum yaz", &[&["when \"Elif'e * yaz\""], &for_her[..]].concat()).as_deref(), Ok("Elif'e * yaz"));
         // where he said it himself it is the same for everybody
-        assert_eq!(learned("Instagram'dan Elif'e geliyorum yaz", &[&["when \"Instagram'dan *'ye * yaz\""], &for_all[..]].concat()).as_deref(), Some("Instagram'dan *'ye * yaz"));
+        assert_eq!(learned("Instagram'dan Elif'e geliyorum yaz", &[&["when \"Instagram'dan *'ye * yaz\""], &for_all[..]].concat()).as_deref(), Ok("Instagram'dan *'ye * yaz"));
     }
 }

@@ -299,6 +299,10 @@ impl Habits {
         self.0.replace(habit::learned(self.all(), pattern, lines, now))
     }
 
+    pub fn learn_so_far(&mut self, pattern: &str, lines: Vec<String>, now: DateTime) -> Result<(), StoreError> {
+        self.0.replace(habit::learned_so_far(self.all(), pattern, lines, now))
+    }
+
     pub fn rephrase(&mut self, pattern: &str, others: &[String]) -> Result<(), StoreError> {
         self.0.replace(habit::rephrased(self.all(), pattern, others))
     }

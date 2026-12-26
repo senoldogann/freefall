@@ -12,6 +12,7 @@ use super::{ServeError, Service, now};
 use crate::brains::{self, Brains};
 use crate::companion::{Companion, FromApp};
 use crate::core::account::SignIn;
+use crate::core::lesson::Stretch;
 use crate::keeper::{Found, Keeper};
 
 /// What comes from within this Mac.
@@ -42,9 +43,9 @@ impl Service {
                 info!(others = others.len(), "other ways to say it learned");
                 self.habits.rephrase(&pattern, &others)?;
             }
-            Within::Lesson(Lesson::Habit { pattern, lines }) => {
-                info!(lines = lines.len(), "habit learned");
-                self.habits.learn(&pattern, lines, now())?;
+            Within::Lesson(Lesson::Habit { pattern, stretch: Stretch { lines, is_cut } }) => {
+                info!(lines = lines.len(), is_cut, "habit learned");
+                if is_cut { self.habits.learn_so_far(&pattern, lines, now())? } else { self.habits.learn(&pattern, lines, now())? }
                 self.last_habit = Some((pattern, Instant::now()));
                 self.show_memory(app);
             }
