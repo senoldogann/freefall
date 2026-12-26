@@ -1,5 +1,5 @@
 //! What the real Claude remembers of a conversation, and what it does with what is remembered. All of it is invented.
-//! Run with: cargo test --test memory -- --ignored --nocapture
+//! Run with: cargo test --features live-eval --test memory -- --ignored --nocapture
 
 mod forty;
 

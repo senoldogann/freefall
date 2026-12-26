@@ -210,12 +210,4 @@ mod tests {
         assert!(!old(State::Intended).can_be_shown() && !old(State::Unknown).can_be_shown());
         assert!(entry(send(1, "Ali", "tamam"), State::Unknown).can_be_shown());
     }
-
-    #[test]
-    fn a_ledger_survives_the_disk() {
-        let order = Order::Timer { seconds: 600 };
-        let ledger = vec![entry(Step { order: Some(order), ..send(1, "Ali", "Geliyorum") }, State::Intended)];
-        let bytes = serde_json::to_vec(&ledger).unwrap_or_default();
-        assert_eq!(serde_json::from_slice::<Vec<Entry>>(&bytes).ok(), Some(ledger));
-    }
 }

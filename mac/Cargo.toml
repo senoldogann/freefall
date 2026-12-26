@@ -33,6 +33,30 @@ reqwest = { version = "0.13.5", default-features = false, features = ["rustls", 
 # tests of whole jobs run on a clock of their own
 tokio = { version = "1", features = ["test-util"] }
 
+[features]
+# Manual live-Claude eval suites (all #[ignore]); gated so CI and default `cargo test` do not compile/link 5 zero-active-test binaries.
+live-eval = []
+
+[[test]]
+name = "brains"
+required-features = ["live-eval"]
+
+[[test]]
+name = "consent"
+required-features = ["live-eval"]
+
+[[test]]
+name = "memory"
+required-features = ["live-eval"]
+
+[[test]]
+name = "planner"
+required-features = ["live-eval"]
+
+[[test]]
+name = "teacher"
+required-features = ["live-eval"]
+
 # the user space TCP stack of the tunnel, changed so that a port that keeps silent holds up nobody else
 [patch.crates-io]
 jktcp = { path = "vendor/jktcp" }

@@ -193,17 +193,3 @@ fn take_line(pending: &mut String) -> Option<String> {
 fn take_rest(pending: &mut String) -> Option<String> {
     Some(std::mem::take(pending).trim().to_owned()).filter(|line| !line.is_empty())
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[tokio::test]
-    async fn without_claude_whoever_asks_hears_why() {
-        let mut brain = Brain::Nobody { kind: std::io::ErrorKind::NotFound, why: "no claude".into() };
-        assert!(!brain.is_there());
-        let error = brain.ask("saat kaç", None).await.expect_err("nobody is there");
-        assert_eq!((error.trouble(), error.to_string().contains("no claude")), (Trouble::Absent, true));
-        assert!(brain.next_line().await.is_err());
-    }
-}

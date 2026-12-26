@@ -1,4 +1,4 @@
-//! The second opinion, asked of the real Claude: cargo test --test consent -- --ignored --nocapture
+//! The second opinion, asked of the real Claude: cargo test --features live-eval --test consent -- --ignored --nocapture
 
 use std::time::{Duration, Instant};
 

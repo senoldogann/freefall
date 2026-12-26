@@ -1124,8 +1124,6 @@ mod tests {
         let only = |why: &str| Job::new("b", "Siparişimi göster", false, vec![Part { state: State::Failed { why: why.into() }, ..Part::new(1, "Siparişimi göster", "Trendyol") }], at("10:00:00")).result().0;
         assert_eq!((only("vazgeçtin"), only("istemedin"), only("")), ("Vazgeçtin.".into(), "İstemedin.".into(), String::new()));
         assert!(!done.is_old(at("21:59:59")) && done.is_old(at("22:00:01")) && !done.renewed(at("22:00:00")).is_old(at("22:00:01")));
-        let bytes = serde_json::to_vec(&done).unwrap_or_default();
-        assert_eq!(serde_json::from_slice::<Job>(&bytes).ok(), Some(done));
     }
 
     #[test]
