@@ -13,15 +13,22 @@ actor Holder {
         let isOpen: Bool?
         let answers: Bool?
         let things: Int?
+        let isLocked: Bool?
+        /// The services had to be opened for it.
+        let wasAnew: Bool?
         let why: String?
+        /// Where it went in.
+        var port: UInt16?
 
         private enum CodingKeys: String, CodingKey {
             case kind, ms, answers, things, why
             case wasOpen = "was_open"
             case isOpen = "is_open"
+            case isLocked = "is_locked"
+            case wasAnew = "was_anew"
         }
 
-        static func failed(_ why: String) -> Self { Self(kind: "failed", ms: nil, wasOpen: nil, isOpen: false, answers: nil, things: nil, why: why) }
+        static func failed(_ why: String) -> Self { Self(kind: "failed", ms: nil, wasOpen: nil, isOpen: false, answers: nil, things: nil, isLocked: nil, wasAnew: nil, why: why) }
     }
 
     /// Where iOS mostly opens the door for whoever wants in.
@@ -40,19 +47,22 @@ actor Holder {
     /// Goes in once, unless the way is open. Tries again are up to whoever asks: he knows whether mobile data is off just now.
     func open() async -> Answer {
         let announced = await Door.announced()
-        var answer = Answer.failed("no door")
+        var whys: [String] = []
         for port in [announced, last, Self.usual].compactMap(\.self).uniqued() {
-            answer = await ask(#"{"do":"open","port":\#(port),"through":\#(interface)}"#, with: record)
+            var answer = await ask(#"{"do":"open","port":\#(port),"through":\#(interface)}"#, with: record)
             if answer.kind == "open" {
                 last = port
+                answer.port = port
                 return answer
             }
+            whys.append("\(port): \(answer.why ?? "?")")
         }
-        return answer
+        return .failed(whys.joined(separator: "; "))
     }
 
     func state() async -> Answer { await ask(#"{"do":"ask"}"#, with: nil) }
-    func count() async -> Answer { await ask(#"{"do":"count"}"#, with: nil) }
+    func look() async -> Answer { await ask(#"{"do":"look"}"#, with: nil) }
+    func drop() async { _ = await ask(#"{"do":"drop"}"#, with: nil) }
     func rest() async -> Answer { await ask(#"{"do":"rest"}"#, with: nil) }
 
     private func ask(_ wish: String, with record: Data?) async -> Answer {

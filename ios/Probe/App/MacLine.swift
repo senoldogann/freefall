@@ -33,6 +33,9 @@ enum MacLine {
     static func tell(_ report: String) async throws {
         try await call(hasIntroduction: true) { line in
             for text in report.split(separator: "\n") { try await line.send(["type": "note", "text": String(text)]) }
+            // answered only after everything before it was read
+            try await line.send(["type": "ping"])
+            while try await line.next().type != "pong" {}
         }
     }
 
@@ -40,7 +43,15 @@ enum MacLine {
         guard let key = Key.load() else { throw Failure.noKey }
         guard let mac = Bundle.main.object(forInfoDictionaryKey: "FreefallMac") as? String, !mac.isEmpty else { throw Failure.noMac }
         let wire = Wire(NWConnection(host: NWEndpoint.Host(mac), port: port, using: .tcp))
-        defer { wire.end() }
+        // whoever waits for a line hears it when the connection is ended
+        let limit = Task {
+            try await Task.sleep(for: .seconds(15))
+            wire.end()
+        }
+        defer {
+            limit.cancel()
+            wire.end()
+        }
         try await wire.open()
         let nonce = Key.nonce()
         try await wire.send(["type": "hello", "nonce": nonce, "is_paired": true, "has_introduction": hasIntroduction])

@@ -12,19 +12,24 @@ enum Trial {
     }
 
     struct Status: Codable, Equatable {
-        enum Phase: String, Codable { case waiting, opening, open, lost }
+        enum Phase: String, Codable { case waiting, opening, open, silent, lost }
 
         var phase = Phase.waiting
-        /// Why it is not open yet, for whoever looks into it.
-        var why = ""
-        var isOnMobileDataOnly = false
-        var openedAt: Date?
+        var network = Network.unknown
+        /// Without any network for so long, and still nobody let us in.
+        var secondsInVain = 0
+        /// What there was when it opened: the question of the trial.
+        var openedOver: Network?
         var toOpen: Double?
-        /// How long a page took to read, in milliseconds.
+        /// How long a page took to read, in milliseconds, with everything open already.
         var reads: [Double] = []
         var losses = 0
+        var silences = 0
         var megabytes = 0
+        var hasBeenLocked = false
 
         var read: Double? { reads.isEmpty ? nil : reads.sorted()[reads.count / 2] }
     }
+
+    enum Network: String, Codable { case unknown, none, wifi, mobile, other }
 }

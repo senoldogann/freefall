@@ -53,27 +53,42 @@ actor Watch {
     /// Every so many signs of life a page is read, and the services are let go after it every second time.
     private static let signsPerRead = 6
     private static let firstReads = 20
+    /// So many signs in a row without an answer, and the way counts as dead although nobody has closed it.
+    private static let mostSilence = 6
+    /// On disk, because the most interesting end of a trial is that iOS ends this process.
+    private static let file = URL.documentsDirectory.appending(path: "trial.log")
 
     private(set) var status = Trial.Status()
-    private(set) var log = ""
-    private let start = ContinuousClock.now
+    private(set) var log: String
+    private let start = Date.now
     private let paths = NWPathMonitor(prohibitedInterfaceTypes: [.other, .loopback])
     private var work: Task<Void, Never>?
 
+    init() {
+        log = (try? String(contentsOf: Self.file, encoding: .utf8)) ?? ""
+        if !log.isEmpty { log += "THE TUNNEL WAS STARTED ANEW\n" }
+    }
+
     func note(_ text: String) {
-        let time = (ContinuousClock.now - start).components.seconds
-        log += "\(time) s: \(text)\n"
+        let line = "\(Date.now.formatted(date: .omitted, time: .standard)) \(text)\n"
+        log += line
+        // readable on a locked phone, too, once it was unlocked after its start
+        try? Data(log.utf8).write(to: Self.file, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
     }
 
     func begin(record: Data, interface: Int?) {
         guard work == nil else { return }
-        guard let interface else {
-            status.why = "no interface"
-            return note("iOS does not say which interface the tunnel is")
-        }
+        guard let interface else { return note("iOS does not say which interface the tunnel is") }
+        log = ""
+        note("begun, \(memory()) MB")
         paths.pathUpdateHandler = { [weak self] path in
-            let ways = [(NWInterface.InterfaceType.wifi, "Wi-Fi"), (.cellular, "mobile data"), (.wiredEthernet, "a cable")].filter { path.usesInterfaceType($0.0) }.map(\.1)
-            Task { await self?.moved(to: path.status == .satisfied ? ways : []) }
+            let network: Trial.Network = switch true {
+            case path.status != .satisfied: .none
+            case path.usesInterfaceType(.wifi): .wifi
+            case path.usesInterfaceType(.cellular): .mobile
+            default: .other
+            }
+            Task { await self?.moved(to: network) }
         }
         paths.start(queue: .global())
         let holder = Holder(interface: interface, record: record)
@@ -81,61 +96,93 @@ actor Watch {
             while !Task.isCancelled {
                 await open(holder)
                 await hold(holder)
+                await holder.drop()
             }
         }
     }
 
-    private func moved(to ways: [String]) {
-        status.isOnMobileDataOnly = ways == ["mobile data"]
-        note("network: \(ways.isEmpty ? "none" : ways.joined(separator: " and "))")
+    private func moved(to network: Trial.Network) {
+        guard network != status.network else { return }
+        status.network = network
+        note("network: \(network.rawValue)")
     }
 
     private func open(_ holder: Holder) async {
-        status.phase = status.openedAt == nil ? .opening : .lost
+        status.phase = status.openedOver == nil ? .opening : .lost
+        var last = "", offlineSince: Date?
         while !Task.isCancelled {
+            // on Wi-Fi it would open for a reason that is known already
+            guard status.openedOver != nil || ![.unknown, .wifi].contains(status.network) else {
+                try? await Task.sleep(for: Self.betweenTries)
+                continue
+            }
+            offlineSince = status.network == .none ? offlineSince ?? .now : nil
+            status.secondsInVain = offlineSince.map { Int(Date.now.timeIntervalSince($0)) } ?? 0
             let answer = await holder.open()
             if answer.kind == "open" {
                 status.phase = .open
                 status.toOpen = status.toOpen ?? answer.ms
-                status.openedAt = .now
-                status.why = ""
-                note("open, \(Int(answer.ms ?? 0)) ms, \(memory()) MB")
+                status.openedOver = status.openedOver ?? status.network
+                note("OPEN at \(answer.port ?? 0) after \(Int(answer.ms ?? 0)) ms, network \(status.network.rawValue), \(memory()) MB")
                 return
             }
             let why = answer.why ?? "?"
-            if why != status.why { note("not open: \(why)") }
-            status.why = why
+            if why != last { note("not open: \(why)") }
+            last = why
             try? await Task.sleep(for: Self.betweenTries)
         }
     }
 
     private func hold(_ holder: Holder) async {
-        for _ in 0..<Self.firstReads { await read(holder) }
-        note("the first \(Self.firstReads) readings: \(status.reads.map { String(Int($0)) }.joined(separator: " ")) ms, \(memory()) MB")
-        var signs = 0, wasSilent = false
+        let opened = Date.now
+        for _ in 0..<Self.firstReads { guard await read(holder, isNoted: false) else { break } }
+        note("first readings: \(status.reads.prefix(Self.firstReads).map { String(Int($0)) }.joined(separator: " ")) ms, \(memory()) MB")
+        var signs = 0, silent = 0
         while !Task.isCancelled {
             try? await Task.sleep(for: Self.betweenSigns)
             let state = await holder.state()
-            guard state.isOpen == true else {
-                status.losses += 1
-                return note("LOST after \(Int(Date.now.timeIntervalSince(status.openedAt ?? .now))) s")
-            }
-            if (state.answers == false) != wasSilent {
-                wasSilent.toggle()
-                note(wasSilent ? "open, but nobody answers" : "it answers again")
+            guard state.isOpen == true else { return lost(after: opened, "closed") }
+            if state.answers == true {
+                if silent > 0 { note("it answers again after \(silent) signs") }
+                silent = 0
+                status.phase = .open
+            } else {
+                silent += 1
+                status.phase = .silent
+                if silent == 1 {
+                    status.silences += 1
+                    note("open, but nobody answers")
+                }
+                if silent == Self.mostSilence { return lost(after: opened, "silent") }
+                continue
             }
             signs += 1
             guard signs.isMultiple(of: Self.signsPerRead) else { continue }
-            await read(holder)
-            note("still open, \(status.reads.last.map { "\(Int($0)) ms for a page" } ?? "no page"), \(memory()) MB")
+            _ = await read(holder, isNoted: true)
             if signs.isMultiple(of: Self.signsPerRead * 2) { _ = await holder.rest() }
         }
     }
 
-    private func read(_ holder: Holder) async {
-        let answer = await holder.count()
-        if let ms = answer.ms, answer.kind == "count" { status.reads.append(ms) } else { note("no page: \(answer.why ?? "?")") }
+    private func lost(after opened: Date, _ how: String) {
+        status.losses += 1
+        note("LOST (\(how)) after \(Int(Date.now.timeIntervalSince(opened))) s, network \(status.network.rawValue)")
+    }
+
+    /// Whether there was a page with something on it.
+    private func read(_ holder: Holder, isNoted: Bool) async -> Bool {
+        let answer = await holder.look()
         status.megabytes = memory()
+        guard answer.kind == "looked", let ms = answer.ms, let things = answer.things else {
+            note("NO page: \(answer.why ?? "?")")
+            return false
+        }
+        status.hasBeenLocked = status.hasBeenLocked || answer.isLocked == true
+        if isNoted || things == 0 {
+            note("\(things == 0 ? "EMPTY page" : "page of \(things) things"), \(Int(ms)) ms\(answer.wasAnew == true ? " with the services opened for it" : ""), \(answer.isLocked == true ? "locked" : "unlocked"), \(memory()) MB")
+        }
+        guard things > 0 else { return false }
+        if answer.wasAnew != true { status.reads.append(ms) }
+        return true
     }
 
     /// What iOS counts against the 50 MB a tunnel may take.

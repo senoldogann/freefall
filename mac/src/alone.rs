@@ -46,6 +46,15 @@ pub struct LocalPhone {
     phone: Option<Phone>,
 }
 
+/// How a page was read, without what is on it.
+pub struct Look {
+    pub things: usize,
+    pub took: Duration,
+    /// The services had to be opened for it.
+    pub was_anew: bool,
+    pub is_locked: bool,
+}
+
 /// So long the services may take to open over a way that is there.
 const TIME_TO_OPEN: Duration = Duration::from_secs(12);
 /// So long a sign of life may take.
@@ -97,15 +106,20 @@ impl LocalPhone {
             }
             None => {
                 let open = Phone::over(self.route.clone(), &mut self.way);
-                tokio::time::timeout(TIME_TO_OPEN, open).await.map_err(|_| PhoneError::OutOfReach)??
+                tokio::time::timeout(TIME_TO_OPEN, open).await.map_err(|_| PhoneError::Slow(TIME_TO_OPEN))??
             }
         };
         Ok(self.phone.insert(phone))
     }
 
-    /// How many things are on the page in front, for a test that must not tell what they are.
-    pub async fn count(&mut self) -> Result<usize, AloneError> {
-        Ok(agent::read(self.at_work().await?, "", &Screen::default()).await?.items.len())
+    /// Reads the page in front, for a test that must not tell what is on it.
+    pub async fn look(&mut self) -> Result<Look, AloneError> {
+        let was_anew = self.phone.is_none();
+        let start = Instant::now();
+        let phone = self.at_work().await?;
+        let things = agent::read(phone, "", &Screen::default()).await?.items.len();
+        let took = start.elapsed();
+        Ok(Look { things, took, was_anew, is_locked: phone.ask_whether_locked().await? })
     }
 
     pub async fn apps(&mut self) -> Result<Vec<App>, PhoneError> {
@@ -242,8 +256,7 @@ pub async fn try_out(record: &[u8], port: u16, tell: &(dyn Fn(&str) + Sync)) -> 
     after("let in");
     let front = ax::front_app(local.at_work().await?.eyes()).await?;
     after(&format!("process {} is in front", front.pid));
-    let begun = Instant::now();
-    let things = local.count().await?;
-    after(&format!("a page of {things} things read in {:.0} ms", begun.elapsed().as_secs_f64() * 1000.0));
+    let Look { things, took, .. } = local.look().await?;
+    after(&format!("a page of {things} things read in {:.0} ms", took.as_secs_f64() * 1000.0));
     Ok(())
 }

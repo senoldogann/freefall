@@ -48,6 +48,8 @@ pub enum PhoneError {
     NotTyped,
     #[error("nobody can enter the phone now")]
     OutOfReach,
+    #[error("the way is open, but the services over it did not come within {0:?}")]
+    Slow(Duration),
     #[error(transparent)]
     Ax(#[from] AxError),
 }

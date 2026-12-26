@@ -9,7 +9,7 @@ use std::panic::AssertUnwindSafe;
 use std::sync::OnceLock;
 use std::time::Instant;
 
-use freefall::alone::LocalPhone;
+use freefall::alone::{LocalPhone, Look};
 use freefall::bridge::{BridgeOp, BridgeReply};
 use serde::{Deserialize, Serialize};
 use tokio::sync::mpsc;
@@ -23,10 +23,12 @@ enum Wish {
     Open { port: u16, through: u32 },
     /// Whether the way is open and somebody answers at its other end.
     Ask,
-    /// How many things the page in front has.
-    Count,
+    /// Reads the page in front and tells how much is on it.
+    Look,
     /// Lets go of everything but the way.
     Rest,
+    /// Gives the way up, because nobody answers at its other end.
+    Drop,
     /// What the Mac wants done.
     Work { op: Box<BridgeOp> },
 }
@@ -37,8 +39,9 @@ enum Answer {
     /// `was_open`: nothing had to be done for it.
     Open { was_open: bool, ms: f64 },
     State { is_open: bool, answers: bool, ms: f64 },
-    Count { things: usize, ms: f64 },
+    Looked { things: usize, is_locked: bool, was_anew: bool, ms: f64 },
     Resting,
+    Dropped,
     Worked { reply: Box<BridgeReply> },
     Failed { why: String, is_open: bool },
 }
@@ -105,15 +108,19 @@ async fn fulfil(wish: Wish, record: &[u8], held: &mut Option<LocalPhone>) -> Ans
             Err(error) => failed(error, held.as_ref()),
         };
     }
+    if matches!(wish, Wish::Drop) {
+        *held = None;
+        return Answer::Dropped;
+    }
     let Some(phone) = held.as_mut() else { return failed("nobody has gone in yet", None) };
     match wish {
-        Wish::Open { .. } => failed("answered above", Some(phone)),
+        Wish::Open { .. } | Wish::Drop => failed("answered above", Some(phone)),
         Wish::Ask => {
             let answers = phone.answers().await;
             Answer::State { is_open: phone.is_open(), answers, ms: ms() }
         }
-        Wish::Count => match phone.count().await {
-            Ok(things) => Answer::Count { things, ms: ms() },
+        Wish::Look => match phone.look().await {
+            Ok(Look { things, took, was_anew, is_locked }) => Answer::Looked { things, is_locked, was_anew, ms: took.as_secs_f64() * 1000.0 },
             Err(error) => failed(error, Some(phone)),
         },
         Wish::Rest => match phone.rest() {
@@ -168,7 +175,7 @@ mod tests {
 
     #[test]
     fn everybody_is_answered_also_without_a_way() {
-        for wish in ["nonsense", r#"{"do":"fly"}"#, r#"{"do":"ask"}"#, r#"{"do":"count"}"#, r#"{"do":"rest"}"#, r#"{"do":"work","op":{"op":"press_return"}}"#] {
+        for wish in ["nonsense", r#"{"do":"fly"}"#, r#"{"do":"ask"}"#, r#"{"do":"look"}"#, r#"{"do":"rest"}"#, r#"{"do":"work","op":{"op":"press_return"}}"#] {
             let answer = ask(wish);
             assert_eq!((answer["kind"].as_str(), answer["is_open"].as_bool()), (Some("failed"), Some(false)), "{wish}: {answer}");
         }
