@@ -760,9 +760,9 @@ extension Assistant {
     }
 
     /// Stays in one state for a while, to see what it looks like behind other apps, too. With a "+" after its name the island
-    /// opens after some seconds.
+    /// opens after some seconds, with a "!" it is to stay open.
     func rehearseState(_ name: String, for key: Key) {
-        guard link.isPaired(with: key), let state = Phase(rawValue: name.replacing("+", with: "")) else { return }
+        guard link.isPaired(with: key), let state = Phase(rawValue: name.trimmingCharacters(in: ["+", "!"])) else { return }
         hearing?.cancel()
         heard = "App Store'da Spotify sayfasını aç"
         mouth.holdBreath()
@@ -774,6 +774,13 @@ extension Assistant {
             if name.hasSuffix("+") {
                 try? await Task.sleep(for: .seconds(3))
                 island.open()
+            }
+            if name.hasSuffix("!") {
+                // time to open another app in front of ours, which would fall asleep there otherwise
+                let time = UIApplication.shared.beginBackgroundTask()
+                try? await Task.sleep(for: .seconds(4))
+                link.send(.note(await island.stay(for: 20)))
+                UIApplication.shared.endBackgroundTask(time)
             }
             try? await Task.sleep(for: .seconds(240))
             guard !Task.isCancelled else { return }

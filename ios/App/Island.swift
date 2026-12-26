@@ -55,6 +55,24 @@ final class Island {
         guard let current, let shown else { return }
         Task { await Self.update(current, to: ActivityContent(state: shown, staleDate: nil), alert: AlertConfiguration(title: "Freefall", body: "deneme", sound: Self.sound)) }
     }
+
+    /// Opens the island so that it stays open, and changes its words twice a second for `seconds`. Tells how the alert was coded.
+    func stay(for seconds: Int) async -> String {
+        guard let current, var state = shown else { return "there is no island" }
+        let alert = AlertConfiguration(title: "Freefall", body: "deneme", sound: Self.sound)
+        do {
+            let staying = try alert.staying()
+            await Self.update(current, to: ActivityContent(state: state, staleDate: nil), alert: staying.alert)
+            for step in 1...(seconds * 2) {
+                try await Task.sleep(for: .milliseconds(500))
+                state.text = "kelime \(step)"
+                await Self.update(current, to: ActivityContent(state: state, staleDate: nil), alert: nil)
+            }
+            return "the island was told to stay: \(staying.coded)"
+        } catch {
+            return "the island cannot be told to stay: \(error)"
+        }
+    }
     #endif
 
     /// Tests at night make no sound.
