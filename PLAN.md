@@ -20,6 +20,9 @@ One after the other, from the top (`AGENTS.md`, the rule for every message). Wha
    plan (first to be tried: does it give its text back, unseen, and how fast), the API credit of his team plan, or nobody. After a restart
    of the phone the app leads him through the way in.
 6. The Dynamic Island that stays open, in the design the owner chooses. Then the vault, if he says yes.
+7. "Hey ajan, ..." without a touch. First the way of iOS itself, Vocal Shortcuts (Settings, Accessibility), with the shortcut "Freefall'a söyle":
+   does it take a Turkish phrase, work locked and behind other apps, and hear what is said in the same breath? 20 tries, and the battery
+   over a night. A microphone of our own that is always open only if that fails.
 
 ## How to work with this file
 
