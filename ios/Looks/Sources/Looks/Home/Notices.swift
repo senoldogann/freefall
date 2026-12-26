@@ -8,12 +8,17 @@ public enum Notice: Hashable, Sendable {
     case afar
     /// Something that will stop everything if nobody sees to it, in the words of the Mac.
     case warning(String)
+    /// Something from the vault stands on the page, so nobody but the owner looks at it.
+    case covered
     /// Nothing is asked at the moment, and until when, in words. A touch ends it.
     case fullTrust(end: String)
 
     /// Whether the owner may put it away. Not while things are done without asking him.
     public var canBePutAway: Bool {
-        if case .fullTrust = self { false } else { true }
+        switch self {
+        case .fullTrust, .covered: false
+        case .noMac, .afar, .warning: true
+        }
     }
 }
 
@@ -33,6 +38,8 @@ struct Notices: View {
                     switch notice {
                     case .noMac: closing(notice) { chip("Mac'ine bağlı değil", .warning).foregroundStyle(.alert) }.surface(.card, in: shape)
                     case .afar: closing(notice) { chip("Mobil veri: ekrana dokunamam", .globe).foregroundStyle(.signalText) }.surface(.card, in: shape)
+                    // good news, so without the frame that some looks draw around a warning
+                    case .covered: chip("Giriş sayfasını Claude görmüyor", .vault).foregroundStyle(.ink).background(.quiet, in: shape)
                     // what fits into one line takes no more room than that
                     case let .warning(text) where text.count <= 44: closing(notice) { chip(text, .warning).foregroundStyle(.alert) }.surface(.card, in: shape)
                     case let .warning(text):

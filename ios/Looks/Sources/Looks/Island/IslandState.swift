@@ -10,6 +10,8 @@ public struct IslandState: Codable, Hashable, Sendable {
     public var outfit: Outfit
     /// While something is being done, what that is. Nil if nobody has said.
     public var doing: Doing?
+    /// Whether something from the vault stands on the page, so that nobody but the owner looks at it.
+    public var isCovered = false
 
     public init(phase: Phase, text: String, altitude: Double, inquiry: Inquiry?, outfit: Outfit, doing: Doing?) {
         self.phase = phase
@@ -27,6 +29,7 @@ public struct IslandState: Codable, Hashable, Sendable {
         altitude = try fields.decode(Double.self, forKey: .altitude)
         inquiry = try fields.decodeIfPresent(Inquiry.self, forKey: .inquiry)
         doing = try fields.decodeIfPresent(Doing.self, forKey: .doing)
+        isCovered = try fields.decodeIfPresent(Bool.self, forKey: .isCovered) ?? false
         // an activity that began before an update of the app may not know of looks
         outfit = try fields.decodeIfPresent(Outfit.self, forKey: .outfit) ?? .first
     }

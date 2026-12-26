@@ -10,6 +10,7 @@ let package = Package(
         // only for the Mac: photographs looks, for the eye and for the tests
         .target(name: "LooksStudio", dependencies: ["Looks"]),
         .executableTarget(name: "LooksShots", dependencies: ["Looks", "LooksStudio"]),
+        .executableTarget(name: "VaultShots", dependencies: ["Looks", "LooksStudio"]),
         .testTarget(name: "LooksTests", dependencies: ["Looks", "LooksStudio"]),
     ]
 )

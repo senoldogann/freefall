@@ -120,6 +120,14 @@ GLYPHS: Dict[str, Tuple[Recipe, Recipe]] = {
     "unfold": (line("caret-down", 1.25), line("chevron-down", 1.25)),
     "fold": (line("caret-up", 1.25), line("chevron-up", 1.25)),
     "battery": (solid("battery-high"), line("battery-medium", 1)),
+    "vault": (solid("lock-key"), line("lock-keyhole", 1)),
+    "card": (solid("credit-card"), line("credit-card", 1)),
+    "bank": (solid("bank"), line("landmark", 1)),
+    "face": (line("user-focus", 1), line("scan-face", 1)),
+    "house": (solid("house-simple"), line("house", 1)),
+    "car": (solid("car-simple"), line("car", 1)),
+    "shirt": (solid("t-shirt"), line("shirt", 1)),
+    "basket": (solid("handbag-simple"), line("shopping-bag", 1)),
 }
 
 

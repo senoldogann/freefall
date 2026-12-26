@@ -51,6 +51,7 @@ private struct DrawnBar: View {
             case .back: EmptyView()
             case .done: Sign(.close).frame(width: 44, height: 44).background(.card, in: .circle)
             case .backAndSave: Sign(.check).foregroundStyle(.onDeep).frame(width: 44, height: 44).background(.deep, in: .circle)
+            case .backAndAdd: Sign(.plus).frame(width: 44, height: 44).background(.card, in: .circle)
             case .backAndEdit: word("Düzenle")
             case .backAndEditing: word("Bitti")
             }
