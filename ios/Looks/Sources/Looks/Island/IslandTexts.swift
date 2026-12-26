@@ -8,7 +8,16 @@ public struct IslandReport: View {
 
     public var body: some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(state.phase.title).typeset(\.detail).foregroundStyle(.soft)
+            if state.isCovered {
+                HStack(spacing: 5) {
+                    Sign(.vault)
+                    Text("Claude görmüyor")
+                }
+                .typeset(\.detail)
+                .foregroundStyle(.signalText)
+            } else {
+                Text(state.phase.title).typeset(\.detail).foregroundStyle(.soft)
+            }
             Text(state.text.isEmpty ? "Söyle, yapayım" : state.text)
                 .typeset(\.heading)
                 .lineLimit(3)

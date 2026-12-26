@@ -11,6 +11,8 @@ public struct PageSample {
         case back
         /// A page behind it that is saved.
         case backAndSave
+        /// A page behind it to which something can be added.
+        case backAndAdd
         /// A list behind it, before and while it is edited.
         case backAndEdit, backAndEditing
     }
@@ -41,5 +43,6 @@ public enum PageSamples {
         ("memory", MemorySamples.all(wearing:)),
         ("buttons", ButtonsSamples.all(wearing:)),
         ("outside", OutsideSamples.all(wearing:)),
+        ("vault", VaultSamples.all(wearing:)),
     ]
 }
