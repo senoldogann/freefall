@@ -64,8 +64,6 @@ final class RouteProvider: NEPacketTunnelProvider, @unchecked Sendable {
     /// another one when the tunnel is wanted again.
     override func stopTunnel(with reason: NEProviderStopReason, completionHandler: @escaping () -> Void) {
         Diary.note("stopped by iOS, reason \(reason.rawValue)")
-        // what is written is on its way to another process, and this one ends now
-        UserDefaults.standard.synchronize()
         paths.cancel()
         completionHandler()
         exit(0)
@@ -141,7 +139,8 @@ final class RouteProvider: NEPacketTunnelProvider, @unchecked Sendable {
         return Data(bytes[..<12] + bytes[16..<20] + bytes[12..<16] + bytes[20...])
     }
 
-    /// Comes on a thread of Go, where nobody else gives back what Apple's library leaves for later.
+    /// Comes on a thread of Go, which has no autorelease pool, and Apple's library leaves every packet in one. Without this one the tunnel grew by
+    /// 28 MB while 19 MB came in, and iOS ended it at 50 MB (2026-12-26).
     private func receive(_ packet: UnsafeRawPointer, _ length: Int) {
         guard Pressure.takes(length) else { return }
         autoreleasepool {

@@ -39,6 +39,6 @@ enum Pressure {
         let most = Diary.megabytes / step
         guard most > seen.most else { return }
         seen.most = most
-        Diary.note("more memory than ever, after \(seen.bytes >> 20) MB came in")
+        Diary.note("more memory than ever, after \(seen.bytes >> 10) KB came in. \(Diary.ofGo)")
     }
 }

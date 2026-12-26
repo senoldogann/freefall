@@ -11,5 +11,7 @@ void tailnet_start(char *dir, char *hostname, tailnet_packet in, tailnet_told te
 void tailnet_out(void *packet, size_t length);
 void tailnet_moved(char *name);
 void tailnet_login(void);
+/// Writes how much of the memory is Go's as text into the `length` bytes at `text`.
+void tailnet_memory(char *text, size_t length);
 
 #endif
