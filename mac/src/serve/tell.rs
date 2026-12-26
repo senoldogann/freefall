@@ -1,5 +1,6 @@
 //! The app on the phone: finding it, and telling it what the owner is to see.
 
+use base64::Engine as _;
 use tracing::{info, warn};
 
 use super::{APP, BROKE_OFF, ServeError, Service};
@@ -8,6 +9,7 @@ use crate::bell::Place;
 use crate::companion::{self, Companion, Missing, PlanLine, ToApp};
 use crate::core::schedule::{self, Plan};
 use crate::phone::{Phone, PhoneError};
+use crate::store;
 
 impl Service {
     /// The app on the phone, if it is running and is what it says it is.
@@ -45,6 +47,14 @@ impl Service {
         self.show_brains(Some(app));
         self.show_memory(Some(app));
         self.show_bell(Some(app)).await;
+        if let Some(url) = self.funnel.url() {
+            app.send(ToApp::Funnel { url: url.to_owned() });
+        }
+        if !app.has_introduction()
+            && let Some(record) = store::introduction(&self.udid)
+        {
+            app.send(ToApp::Introduction { record: base64::engine::general_purpose::STANDARD.encode(record) });
+        }
     }
 
     /// Tells the app where to ring.

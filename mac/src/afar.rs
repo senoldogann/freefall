@@ -4,8 +4,11 @@
 
 use std::time::Duration;
 
+use tokio::sync::mpsc;
+
 use crate::abilities::{Deed, Work};
 use crate::ax::{AxError, Element, ObjectRef, Request, Response, Translator};
+use crate::bridge::{BridgeCall, BridgeDevice};
 use crate::core::action::Action;
 use crate::core::command::Command;
 use crate::core::layout::Installed;
@@ -15,9 +18,10 @@ use crate::ports::Device;
 /// What the owner is told about anything that needs the screen.
 pub const FOR_OWNER: &str = "Bunun için ekrana dokunmam gerekiyor. iOS beni içeri ancak telefon bir Wi-Fi'a bağlıyken alıyor; bağlanınca yeniden söyle.";
 
-/// The phone, or nobody in its place.
+/// The phone, a phone reached via its own local loopback tunnel (`Bridge`), or nobody in its place.
 pub enum Reach<'a> {
     Here(&'a mut Phone),
+    Bridge(BridgeDevice, mpsc::UnboundedReceiver<BridgeCall>),
     Afar,
 }
 
@@ -26,7 +30,7 @@ impl Reach<'_> {
     pub async fn is_locked(&mut self) -> Result<bool, PhoneError> {
         match self {
             Self::Here(phone) => phone.is_locked().await,
-            Self::Afar => Ok(false),
+            Self::Bridge(..) | Self::Afar => Ok(false),
         }
     }
 }

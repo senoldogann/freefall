@@ -8,10 +8,13 @@ use std::time::Instant;
 
 use freefall::afar::Afar;
 use freefall::agent::{Hands, Outcome};
+use freefall::ax::{ObjectRef, Rect};
 use freefall::brain::{Brain, Thinker};
+use freefall::bridge::{BridgeDevice, BridgeOp, BridgeReply, BridgeSender};
 use freefall::core::action::kind;
 use freefall::core::order::Order;
 use freefall::core::prompt::{self, OUT_OF_REACH, Surroundings, View};
+use freefall::core::screen::{Item, Role, Screen};
 use phone::request::{Team, carry_out_on};
 use tokio::sync::mpsc;
 
@@ -87,6 +90,62 @@ async fn what_the_app_tells_can_be_gone_on_from() {
     assert!(team.claude.asked[1].contains("Yarın 09.00 Diş hekimi."), "{}", team.claude.asked[1]);
     assert_eq!((report.outcome, report.thoughts), (Outcome::Done("Kuruldu.".into()), 2));
     assert!(done.recv().await.is_some_and(|order| order.is_question()) && done.recv().await == Some(Order::Timer { seconds: 60 }));
+}
+
+/// With local screen control (`BridgeDevice`), screen reads, opens, taps and typing work in full over a call.
+#[tokio::test(start_paused = true)]
+async fn bridge_device_runs_full_screen_actions_over_a_call() {
+    let (sender, mut rx) = BridgeSender::new();
+    let mut device = BridgeDevice::new(sender);
+    let field = ObjectRef { pid: 55, id: 10, is_app: false };
+    let button = ObjectRef { pid: 55, id: 11, is_app: false };
+    let secret = ObjectRef { pid: 55, id: 12, is_app: false };
+    let snap_screen = Screen {
+        app: "Snapchat".into(),
+        bundle_id: "com.toyopagroup.picaboo".into(),
+        frame: Rect { x: 0.0, y: 0.0, width: 400.0, height: 800.0 },
+        has_secret: true,
+        items: vec![
+            Item { object: field, role: Role::Field, label: "Mesaj".into(), value: String::new(), whole: None, is_selected: false, is_enabled: true, is_focused: true, frame: Rect { x: 20.0, y: 700.0, width: 300.0, height: 40.0 } },
+            Item { object: button, role: Role::Button, label: "Gönder".into(), value: String::new(), whole: None, is_selected: false, is_enabled: true, is_focused: false, frame: Rect { x: 330.0, y: 700.0, width: 50.0, height: 40.0 } },
+            Item { object: secret, role: Role::Password, label: "Şifre".into(), value: String::new(), whole: None, is_selected: false, is_enabled: true, is_focused: false, frame: Rect { x: 20.0, y: 100.0, width: 300.0, height: 40.0 } },
+        ],
+        ..Screen::default()
+    };
+    let after_type = Screen {
+        items: vec![
+            Item { value: "Geliyorum".into(), ..snap_screen.items[0].clone() },
+            snap_screen.items[1].clone(),
+            snap_screen.items[2].clone(),
+        ],
+        ..snap_screen.clone()
+    };
+
+    let phone = tokio::spawn(async move {
+        let mut typed = false;
+        while let Some(call) = rx.recv().await {
+            let reply = match call.op {
+                BridgeOp::ReadFront { .. } => BridgeReply::Screen {
+                    screen: if typed { after_type.clone() } else { snap_screen.clone() },
+                    secrets: vec![secret],
+                },
+                BridgeOp::TypeText { text, .. } => {
+                    assert_eq!(text, "Geliyorum");
+                    typed = true;
+                    BridgeReply::Ok
+                }
+                BridgeOp::LetGo => BridgeReply::Ok,
+                other => panic!("unexpected op: {other:?}"),
+            };
+            let _ = call.reply.send(reply);
+        }
+    });
+
+    let mut team = Team::new(&["type 1 \"Geliyorum\"", "done \"Yazdım.\""], &["asked"]);
+    let report = carry_out_on(&mut device, "Snapchat'te mesaj yaz", Vec::new(), None, &mut team).await;
+    drop(device);
+    phone.await.expect("phone");
+    assert_eq!(report.outcome, Outcome::Done("Yazdım.".into()));
 }
 
 /// How the first line has to begin, one of these.

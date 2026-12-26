@@ -115,7 +115,17 @@ pub async fn call(address: Ipv4Addr) -> Answer<TcpStream> {
     if !is_reachable(address).await {
         return Answer::NoWay(IdeviceError::NoEstablishedConnection);
     }
-    match dial(SocketAddr::new(address.into(), PORT)).await {
+    knock_at(address, PORT).await
+}
+
+/// The same for the phone calling itself through its own packet tunnel (`crate::alone`), on the port discovered via Bonjour or
+/// falling back to `49152`.
+pub async fn dial_itself(address: Ipv4Addr, port: u16) -> Answer<TcpStream> {
+    knock_at(address, if port == 0 { PORT } else { port }).await
+}
+
+async fn knock_at(address: Ipv4Addr, port: u16) -> Answer<TcpStream> {
+    match dial(SocketAddr::new(address.into(), port)).await {
         Ok(stream) => Answer::Open(stream),
         Err(IdeviceError::Timeout) => Answer::Silent,
         Err(IdeviceError::Socket(error)) if error.kind() == ErrorKind::ConnectionRefused => Answer::Refused,

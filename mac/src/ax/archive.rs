@@ -4,18 +4,19 @@ use std::collections::HashMap;
 use std::io::Cursor;
 
 use plist::{Dictionary, Uid, Value};
+use serde::{Deserialize, Serialize};
 
 use super::AxError;
 
 /// An element as the phone names it: the process it lives in and an id within that process.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct ObjectRef {
     pub pid: i64,
     pub id: u64,
     pub is_app: bool,
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum Param {
     Int(i64),
     Ints(Vec<i64>),
@@ -45,7 +46,7 @@ impl Request {
 }
 
 /// An `AXPTranslatorResponse`.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Response {
     pub kind: i64,
     /// Not 0 when the phone reports something by itself instead of answering.
@@ -56,7 +57,7 @@ pub struct Response {
 }
 
 /// A value out of an archive.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum Data {
     Null,
     Bool(bool),

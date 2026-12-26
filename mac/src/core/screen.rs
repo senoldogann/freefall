@@ -57,7 +57,7 @@ impl Role {
     }
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Item {
     pub object: ObjectRef,
     pub role: Role,
@@ -91,7 +91,7 @@ impl Item {
 /// What the phone calls its home screen, and what is in front while iOS itself asks something.
 pub const HOME_SCREEN: &str = "com.apple.springboard";
 
-#[derive(Debug, Clone, PartialEq, Default)]
+#[derive(Debug, Clone, PartialEq, Default, serde::Serialize, serde::Deserialize)]
 pub struct Screen {
     pub app: String,
     pub bundle_id: String,

@@ -57,7 +57,7 @@ fn from(service: &'static str) -> impl Fn(IdeviceError) -> PhoneError {
 }
 
 /// A place on the screen, each axis from 0 to 1.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Spot {
     pub x: f64,
     pub y: f64,

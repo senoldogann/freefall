@@ -1,7 +1,9 @@
 //! What the phone can be told to do at once, without anybody pressing anything on its screen.
 
+use serde::{Deserialize, Serialize};
+
 /// A button that the phone has, or a keyboard for it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Button {
     VolumeUp,
     VolumeDown,
@@ -14,7 +16,7 @@ pub enum Button {
 }
 
 /// What iOS shows in the place of whatever is open, or lays over it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Place {
     Home,
     Controls,
@@ -24,7 +26,7 @@ pub enum Place {
 }
 
 /// How everything on the screen looks.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Look {
     /// Dark appearance instead of light.
     Dark,
@@ -36,7 +38,7 @@ pub enum Look {
 }
 
 /// The size of all letters.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum TextSize {
     Bigger,
     Smaller,
@@ -63,7 +65,7 @@ impl TextSize {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Command {
     /// Buttons one after another, each as often as it says.
     Press(Vec<(Button, u32)>),

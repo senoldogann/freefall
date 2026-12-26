@@ -91,9 +91,14 @@ impl Service {
                     break "it rings";
                 }
                 line = self.bell.call() => {
-                    self.called = Some(line);
+                    self.called = Some(super::prepare_tcp(line));
                     self.rang = Some(Instant::now());
                     break "it calls";
+                }
+                line = self.funnel.call() => {
+                    self.called = Some(line);
+                    self.rang = Some(Instant::now());
+                    break "it calls over funnel";
                 }
                 Some(words) = self.rehearsals.recv() => {
                     self.rehearsed = Some(words);

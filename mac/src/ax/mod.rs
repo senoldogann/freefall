@@ -10,6 +10,7 @@ use std::future::Future;
 
 use futures_util::StreamExt;
 use futures_util::stream::FuturesUnordered;
+use serde::{Deserialize, Serialize};
 
 pub use archive::{Data, ObjectRef, Param, Request, Response};
 
@@ -98,7 +99,7 @@ pub mod traits {
     pub const SWITCH: u64 = 1 << 53;
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize)]
 pub struct Rect {
     pub x: f64,
     pub y: f64,
@@ -116,7 +117,7 @@ impl Rect {
     }
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Element {
     pub object: ObjectRef,
     pub parent: Option<usize>,
@@ -224,7 +225,7 @@ const MOST_ELEMENTS: usize = 1500;
 const MOST_AT_ONCE: usize = 48;
 
 /// The elements of a page that had others in them.
-#[derive(Debug, Clone, PartialEq, Default)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 pub struct Skeleton(Vec<ObjectRef>);
 
 impl Skeleton {

@@ -16,7 +16,9 @@ use tokio::net::TcpStream;
 use tokio::sync::mpsc;
 
 use crate::brains;
+use crate::bridge::{BridgeOp, BridgeReply};
 use crate::consent::Inquiry;
+use crate::core::catalog::App;
 use crate::core::job;
 use crate::core::order::Order;
 use crate::core::page::{Correction, Forgotten, Page};
@@ -35,8 +37,23 @@ const KNOCKS: TcpKeepalive = TcpKeepalive::new().with_time(Duration::from_secs(2
 pub enum FromApp {
     /// `nonce` is for the Mac to prove itself with.
     /// `orders` are the kinds of `core::order::Order` it knows. An older app says nothing about them.
-    Hello { nonce: String, is_paired: bool, #[serde(default)] orders: Vec<String> },
+    Hello {
+        nonce: String,
+        is_paired: bool,
+        #[serde(default)]
+        orders: Vec<String>,
+        #[serde(default)]
+        has_introduction: bool,
+    },
     Proof { proof: String },
+    /// Whether the phone's own loopback tunnel (`ios/Route`) has local screen control ready, plus its installed apps.
+    Local {
+        ready: bool,
+        #[serde(default)]
+        apps: Vec<App>,
+    },
+    /// Answer to a `ToApp::Bridge` request executed locally on the phone.
+    BridgeResult { id: u64, reply: BridgeReply },
     /// The owner may speak now, about whatever he looks at.
     Listening,
     /// What was understood so far of a sentence that is still being said.
@@ -111,6 +128,12 @@ pub enum ToApp {
     Notices { notices: Vec<String> },
     /// Where this Mac hears the app ring and call (`crate::bell`) when it has let go of the phone or is not let in.
     Bell { address: Ipv4Addr },
+    /// Public WSS address (`crate::funnel`) so the app still reaches this Mac while `ios/Route` switches Tailscale off.
+    Funnel { url: String },
+    /// The phone's RemotePairing record (base64), sent once over the authenticated link so it can reach itself locally.
+    Introduction { record: String },
+    /// One local `Phone` operation executed inside the iPhone app (`crate::alone`).
+    Bridge { id: u64, op: BridgeOp },
     /// For tests, where nobody can open a link on the phone: a debug build of the app opens this one of `rehearsal_link` itself.
     Rehearse { link: String },
 }
@@ -158,6 +181,8 @@ pub struct Companion {
     outgoing: mpsc::UnboundedSender<Line>,
     /// The orders this app carries out, by their kinds.
     orders: Vec<String>,
+    /// Whether the app already holds its RemotePairing record in its Keychain.
+    has_introduction: bool,
 }
 
 /// What every app knew before it said so.
@@ -168,12 +193,17 @@ impl Companion {
         Self::meet(phone.knock(PORT).await.ok_or(Missing::Absent)?, key).await
     }
 
-    /// The same where the app called.
+    /// The same where the app called over Tailscale TCP.
     pub async fn answer(line: TcpStream, key: &[u8]) -> Result<Self, Missing> {
         // without this the phone waits a moment before every line; with it everything works, only not as fast
         let _ = line.set_nodelay(true);
         let _ = SockRef::from(&line).set_tcp_keepalive(&KNOCKS);
         Self::meet(Box::new(line), key).await
+    }
+
+    /// The same where the app called over Tailscale Funnel WebSocket (`crate::funnel`).
+    pub async fn answer_stream(stream: Box<dyn ReadWrite>, key: &[u8]) -> Result<Self, Missing> {
+        Self::meet(stream, key).await
     }
 
     async fn meet(stream: Box<dyn ReadWrite>, key: &[u8]) -> Result<Self, Missing> {
@@ -183,8 +213,9 @@ impl Companion {
     }
 
     async fn greet(&mut self, key: &[u8]) -> Result<(), Missing> {
-        let Some(FromApp::Hello { nonce, is_paired, orders }) = self.incoming.recv().await else { return Err(Missing::Absent) };
+        let Some(FromApp::Hello { nonce, is_paired, orders, has_introduction }) = self.incoming.recv().await else { return Err(Missing::Absent) };
         self.orders = if orders.is_empty() { FIRST_ORDERS.map(str::to_owned).to_vec() } else { orders };
+        self.has_introduction = has_introduction;
         if !is_paired {
             return Err(Missing::Unpaired);
         }
@@ -231,7 +262,12 @@ impl Companion {
             // whoever is not talked to any more is told so, or he would go on waiting
             let _ = writer.shutdown().await;
         });
-        Self { incoming, outgoing, orders: Vec::new() }
+        Self { incoming, outgoing, orders: Vec::new(), has_introduction: false }
+    }
+
+    /// Whether the app already holds its RemotePairing record in its Keychain.
+    pub fn has_introduction(&self) -> bool {
+        self.has_introduction
     }
 
     /// Whether the app on the phone is new enough for this.

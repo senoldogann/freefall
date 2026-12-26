@@ -24,12 +24,14 @@ targets:
     dependencies:
       - target: FreefallWidgets
       - target: FreefallCapture
+      - target: FreefallRoute
       - package: Reflex
       - package: Looks
     entitlements:
       path: App/Freefall.entitlements
       properties:
         com.apple.developer.weatherkit: true
+        com.apple.developer.networking.networkextension: &tunnel [packet-tunnel-provider]
     info:
       path: App/Info.plist
       properties:
@@ -54,6 +56,9 @@ targets:
         NSContactsUsageDescription: Adını söylediğin kişiyi aramak ya da ona mesaj hazırlamak için. Numaralar bu telefonda kalır.
         NSFaceIDUsageDescription: Sormadan iş yapmama yalnızca sen izin verebil diye.
         NSLocationWhenInUseUsageDescription: Hava durumunu sorduğunda bulunduğun yerin havasını söylemek için.
+        NSLocalNetworkUsageDescription: Hücresel veride ekranı telefonun içinden hızla okuyabilmek için yerel tüneli bulur.
+        NSBonjourServices:
+          - _remotepairing._tcp
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: dev.freefall.app
@@ -66,11 +71,11 @@ targets:
         # off; side-button.yml switches it on
         FREEFALL_SIDE_BUTTON: ""
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
-        # voice/, built by tools/build-app.sh
-        SWIFT_INCLUDE_PATHS: $(SRCROOT)/../voice/include
-        LIBRARY_SEARCH_PATHS: $(HOME)/Library/Caches/freefall/target-voice/aarch64-apple-ios/release
-        LIBRARY_SEARCH_PATHS[sdk=iphonesimulator*]: $(HOME)/Library/Caches/freefall/target-voice/aarch64-apple-ios-sim/release
-        OTHER_LDFLAGS: $(inherited) -lfreefall_voice -framework Accelerate
+        # engine/ with voice/ and mac/ in it, built by tools/build-app.sh
+        SWIFT_INCLUDE_PATHS: $(SRCROOT)/../voice/include $(SRCROOT)/../engine/include
+        LIBRARY_SEARCH_PATHS: $(HOME)/Library/Caches/freefall/target-engine/aarch64-apple-ios/release
+        LIBRARY_SEARCH_PATHS[sdk=iphonesimulator*]: $(HOME)/Library/Caches/freefall/target-engine/aarch64-apple-ios-sim/release
+        OTHER_LDFLAGS: $(inherited) -lfreefall_engine -framework Accelerate -framework SystemConfiguration
   FreefallWidgets:
     type: app-extension
     platform: iOS
@@ -136,6 +141,26 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: dev.freefall.app.capture
+  FreefallRoute:
+    type: app-extension
+    platform: iOS
+    sources: [Route]
+    entitlements:
+      path: Route/Route.entitlements
+      properties:
+        com.apple.developer.networking.networkextension: *tunnel
+    info:
+      path: Route/Info.plist
+      properties:
+        CFBundleDisplayName: Freefall
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.networkextension.packet-tunnel
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).RouteProvider
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.freefall.app.route
   # what cannot be tried in a package; it runs in a simulator, on GitHub (.github/workflows/check.yml)
   FreefallTests:
     type: bundle.unit-test
@@ -147,7 +172,7 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: dev.freefall.app.tests
         GENERATE_INFOPLIST_FILE: YES
-        SWIFT_INCLUDE_PATHS: $(SRCROOT)/../voice/include
+        SWIFT_INCLUDE_PATHS: $(SRCROOT)/../voice/include $(SRCROOT)/../engine/include
 schemes:
   Freefall:
     build:

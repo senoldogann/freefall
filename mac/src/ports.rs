@@ -5,14 +5,15 @@ use std::future::Future;
 use std::time::Duration;
 
 use crate::ax::session::Session;
-use crate::ax::{Element, ObjectRef, Translator};
+use crate::ax::{AxError, Element, ObjectRef, Translator};
 use crate::brain::{Brain, BrainError};
-use crate::core::command::Command;
+use crate::core::command::{Command, Place};
 use crate::core::layout::Installed;
+use crate::core::screen::Screen;
 use crate::phone::{Phone, PhoneError, Spot, Typing};
 
 /// Each of these does what the method of the same name does on `Phone`.
-pub trait Device {
+pub trait Device: Sized {
     type Eyes: Translator;
     /// A text on its way into a field. It has to end in `paste` or `take_back`.
     type Typing;
@@ -23,6 +24,15 @@ pub trait Device {
     fn reopen_eyes(&mut self) -> impl Future<Output = Result<(), PhoneError>>;
     fn conceal(&self, elements: Vec<Element>, may_show_codes: bool) -> (Vec<Element>, bool);
     fn is_secret(&self, field: ObjectRef) -> bool;
+    /// Reads the screen in front without its secrets. Overridden by `BridgeDevice` so the whole AX tree walk and secret
+    /// redaction happen locally on the phone in one round trip.
+    fn read_front(&self, owner: &str, last: &Screen) -> impl Future<Output = Result<Screen, AxError>> {
+        async move { Ok(crate::agent::shown(self, crate::ax::read_front(self.eyes(), &last.skeleton).await?, owner)) }
+    }
+    /// Reads what iOS has laid over an app (Control Center or Notifications). Overridden by `BridgeDevice` for one round trip.
+    fn read_panel(&self, owner: &str, panel: Place) -> impl Future<Output = Result<Option<Screen>, AxError>> {
+        async move { crate::agent::scan_panel(self, owner, panel).await }
+    }
     fn open(&mut self, bundle_id: &str, link: Option<&str>) -> impl Future<Output = Result<i64, PhoneError>>;
     fn touch(&mut self, spot: Spot, hold: Duration) -> impl Future<Output = Result<(), PhoneError>>;
     fn drag(&mut self, start: Spot, end: Spot, time: Duration) -> impl Future<Output = Result<(), PhoneError>>;

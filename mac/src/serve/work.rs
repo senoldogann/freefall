@@ -1,5 +1,6 @@
 //! One request from the owner's words to what came of it, with the app and the owner at hand while it is worked on.
 
+use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
 use tokio::sync::{mpsc, oneshot, watch};
@@ -12,6 +13,7 @@ use crate::abilities;
 use crate::afar::{Afar, Reach};
 use crate::agent::{Agent, AgentError, Errand, Event, Outcome, Proof, Report, Start, Task};
 use crate::brain::{self, BrainError};
+use crate::bridge::{BridgeCall, BridgeReply};
 use crate::companion::{Companion, FromApp, ToApp};
 use crate::consent::Consent;
 use crate::core::action;
@@ -58,13 +60,21 @@ pub(super) struct Share<'a> {
     pub(super) proof: Option<&'a Proof>,
 }
 
-/// The same while a task runs; an app that has gone says nothing more.
-pub(super) async fn heard(app: &mut Option<&mut Companion>) -> Option<FromApp> {
+/// The same while a task runs; returns `None` if the app hung up so pending bridge calls do not wait forever.
+pub(super) async fn heard(app: &mut Option<&mut Companion>, has_bridge: bool) -> Option<FromApp> {
     match app {
         Some(app) => match app.incoming.recv().await {
             Some(message) => Some(message),
+            None if has_bridge => None,
             None => std::future::pending().await,
         },
+        None => std::future::pending().await,
+    }
+}
+
+async fn next_bridge(calls: &mut Option<&mut mpsc::UnboundedReceiver<BridgeCall>>) -> Option<BridgeCall> {
+    match calls {
+        Some(calls) => calls.recv().await,
         None => std::future::pending().await,
     }
 }
@@ -121,12 +131,14 @@ impl Service {
             return Ok(Ok(Report { outcome: Outcome::Failed(why.to_owned()), way: Vec::new(), page: String::new(), thoughts: 0, is_out_of_date: false, has_gap: false }));
         }
         match reach {
-            Reach::Here(phone) => self.have_it_done(wish, guess, page, *phone, catalog, app).await,
-            Reach::Afar => self.have_it_done(wish, guess, page, &mut Afar, catalog, app).await,
+            Reach::Here(phone) => self.have_it_done(wish, guess, page, *phone, None, catalog, app).await,
+            Reach::Bridge(device, calls) => self.have_it_done(wish, guess, page, device, Some(calls), catalog, app).await,
+            Reach::Afar => self.have_it_done(wish, guess, page, &mut Afar, None, catalog, app).await,
         }
     }
 
-    async fn have_it_done<D: Device>(&mut self, wish: &Wish<'_>, guess: Option<Guess>, page: Option<&Screen>, phone: &mut D, catalog: &Catalog, mut app: Option<&mut Companion>) -> Result<Result<Report, AgentError>, ServeError> {
+    #[allow(clippy::too_many_arguments)]
+    async fn have_it_done<D: Device>(&mut self, wish: &Wish<'_>, guess: Option<Guess>, page: Option<&Screen>, phone: &mut D, mut bridge_calls: Option<&mut mpsc::UnboundedReceiver<BridgeCall>>, catalog: &Catalog, mut app: Option<&mut Companion>) -> Result<Result<Report, AgentError>, ServeError> {
         if wish.is_new_talk && self.talk.last_used.is_some() {
             self.talk.start_over();
         }
@@ -213,6 +225,8 @@ impl Service {
         let task = Task { request: wish.request, words: wish.words, plans: &mut self.plans, layouts: &mut self.layouts, facts, is_following, known: lines, limits, consent, book, hands, web, stopped };
         let mut open_question: Option<(Option<String>, oneshot::Sender<bool>)> = None;
         let mut open_order: Option<(String, oneshot::Sender<Result<String, String>>)> = None;
+        let mut open_bridge: HashMap<u64, oneshot::Sender<BridgeReply>> = HashMap::new();
+        let has_bridge = bridge_calls.is_some();
         let outcome = {
             let work = async {
                 match proof {
@@ -224,6 +238,12 @@ impl Service {
             loop {
                 tokio::select! {
                     outcome = &mut work => break outcome,
+                    Some(call) = next_bridge(&mut bridge_calls) => {
+                        if let Some(app) = &app {
+                            open_bridge.insert(call.id, call.reply);
+                            app.send(ToApp::Bridge { id: call.id, op: call.op });
+                        }
+                    }
                     // of a job only the parts are shown
                     Some(message) = news.recv() => if let Some(app) = &app && (wish.share.is_none() || matches!(message, ToApp::Look { .. })) { tell(app, message) },
                     Some((inquiry, reply)) = questions.recv() => {
@@ -242,7 +262,17 @@ impl Service {
                         let thinker = self.talk.thinker.clone();
                         tokio::spawn(async move { reply.send(web::look_up(&thinker, &text).await.map_err(|error| error.to_string())) });
                     }
-                    message = heard(&mut app) => match message {
+                    message = heard(&mut app, has_bridge) => match message {
+                        None => {
+                            // app hung up: unblock any waiting bridge calls immediately
+                            open_bridge.clear();
+                            app = None;
+                        }
+                        Some(FromApp::BridgeResult { id, reply }) => {
+                            if let Some(reply_tx) = open_bridge.remove(&id) {
+                                let _ = reply_tx.send(reply);
+                            }
+                        }
                         Some(FromApp::Did { id, is_done, text }) => if let Some((_, reply)) = open_order.take_if(|(open, _)| *open == id) { let _ = reply.send(if is_done { Ok(text) } else { Err(text) }); },
                         Some(FromApp::Settings { settings }) => self.choices.change(settings)?,
                         Some(FromApp::Consent { is_given }) => if let Some((person, reply)) = open_question.take() {

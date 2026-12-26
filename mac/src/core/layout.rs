@@ -30,7 +30,7 @@ pub struct Layout {
 }
 
 /// An app that is installed.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Installed {
     pub id: String,
     pub name: String,

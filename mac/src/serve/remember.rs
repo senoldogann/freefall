@@ -94,6 +94,7 @@ impl Service {
         self.show_memory(Some(app));
         match reach {
             Reach::Here(phone) => phone.open(APP, Some(PAGE)).await.map(drop)?,
+            Reach::Bridge(..) => app.send(ToApp::Bridge { id: 0, op: crate::bridge::BridgeOp::Open { bundle_id: APP.into(), link: Some(PAGE.into()) } }),
             Reach::Afar => return Ok(ToApp::Done { text: "Hakkında bildiklerim Freefall'ın ayarlarında, Hafıza sayfasında.".into() }),
         }
         Ok(ToApp::Done { text: text.to_owned() })

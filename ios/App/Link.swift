@@ -9,7 +9,7 @@ enum ToMac: Encodable {
         let text: String
     }
 
-    case hello(nonce: String, isPaired: Bool)
+    case hello(nonce: String, isPaired: Bool, hasIntroduction: Bool)
     case proof(String)
     /// The owner may speak now, about whatever he looks at.
     case listening
@@ -38,6 +38,7 @@ enum ToMac: Encodable {
     private enum Key: String, CodingKey {
         case type, text, nonce, proof, id, settings, correction, wish, address, orders
         case isPaired = "is_paired"
+        case hasIntroduction = "has_introduction"
         case isGiven = "is_given"
         case isDone = "is_done"
     }
@@ -49,10 +50,11 @@ enum ToMac: Encodable {
             try fields.encode(text, forKey: .text)
         }
         switch self {
-        case let .hello(nonce, isPaired):
+        case let .hello(nonce, isPaired, hasIntroduction):
             try fields.encode("hello", forKey: .type)
             try fields.encode(nonce, forKey: .nonce)
             try fields.encode(isPaired, forKey: .isPaired)
+            try fields.encode(hasIntroduction, forKey: .hasIntroduction)
             // the Mac may be newer than this app
             try fields.encode(WireOrder.kinds, forKey: .orders)
         case let .proof(proof):
@@ -110,7 +112,7 @@ struct Plan: Codable, Identifiable, Equatable, Sendable {
 
 struct FromMac: Decodable {
     enum Kind: String, Decodable {
-        case hello, ready, pong, known, working, look, ask, order, done, answer, failed, report, plans, memory, brains, notices, job, bell
+        case hello, ready, pong, known, working, look, ask, order, done, answer, failed, report, plans, memory, brains, notices, job, bell, funnel, introduction, bridge
         #if DEBUG
         case rehearse
         #endif
@@ -144,6 +146,10 @@ struct FromMac: Decodable {
     let job: Job?
     /// Where the Mac hears this app ring and call when it has let go of the phone or is not let in.
     let address: String?
+    /// Public WSS address over Tailscale Funnel (`wss://<host>:8443/ws`), used when `FreefallRoute` switches Tailscale VPN off.
+    let url: String?
+    /// Base64 RemotePairing record for this phone's own loopback tunnel (`Introduction`).
+    let record: String?
     /// What to do in a test, as a link to this app.
     let link: String?
 
@@ -153,21 +159,20 @@ struct FromMac: Decodable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case type, text, task, nonce, proof, request, plans, notices, question, place, content, yes, id, order, rows, names, forgotten, used, providers, job, address, link
+        case type, text, task, nonce, proof, request, plans, notices, question, place, content, yes, id, order, rows, names, forgotten, used, providers, job, address, url, record, link
         case hasWorked = "has_worked"
     }
 }
 
-/// The Mac's way in. A paired Mac comes through the encrypted tunnel iOS opens for it, whose addresses begin with fd;
-/// everybody else is turned away at the door, and even the Mac has to prove that it knows the key.
-///
-/// iOS opens that tunnel only while the phone is on some Wi-Fi. So the app also calls the Mac through the owner's private network. Over
-/// such a call the Mac thinks and has this app do things, but cannot touch the screen, and it takes the call only if there is no
-/// tunnel.
+/// The Mac's way in:
+/// 1. Direct encrypted tunnel (`fd..`:47811) over USB or Wi-Fi.
+/// 2. Direct Tailscale TCP (`100.x.x.x:47812`) when Tailscale VPN is active.
+/// 3. Tailscale Funnel WebSocket (`wss://<host>:8443/ws`) when `FreefallRoute` split-tunnel VPN is active (Tailscale VPN off).
+/// All three require the exact same HMAC-SHA256 mutual challenge-response with the 32-byte shared Keychain key.
 @MainActor
 final class Link {
     private static let port: NWEndpoint.Port = 47811
-    /// Where the Mac takes calls (`mac/src/bell.rs`).
+    /// Where the Mac takes calls over Tailscale (`mac/src/bell.rs`).
     private static let callPort: NWEndpoint.Port = 47812
     /// Rings at the Mac when the door is open. iOS passes it on at once, so that nobody has to keep asking.
     private static let bell = "dev.freefall.app.awake"
@@ -176,9 +181,12 @@ final class Link {
     /// than a Mac far away needs to come in.
     private static let timeToBelieve = Duration.seconds(3)
     private static let addressKey = "macAddress"
+    private static let funnelKey = "macFunnelURL"
     private static let mostStrangers = 4
 
     var onMessage: (FromMac) -> Void = { _ in }
+    /// Called when the Mac asks the phone's local Rust engine to execute a `BridgeOp` (`(id, rawOpJSON)`).
+    var onBridge: (UInt64, String) -> Void = { _, _ in }
     /// Called whenever a Mac has come in and when it has gone.
     var onChange: (Bool) -> Void = { _ in }
 
@@ -186,18 +194,18 @@ final class Link {
     private var listener: NWListener?
     private var opened = ContinuousClock.now
     /// Whoever proved to know the key last.
-    private var mac: Caller?
+    private var mac: (any LineCaller)?
     /// Have not proved anything yet and cannot push the Mac out.
-    private var strangers: [Caller] = []
-    /// The Mac this app has called itself, whether it has answered or not.
-    private var called: Caller?
+    private var strangers: [any LineCaller] = []
+    /// The Mac this app has called itself (over Tailscale TCP or Funnel WSS), whether it has answered or not.
+    private var called: (any LineCaller)?
     private var check: Task<Void, Never>?
     /// Notes from before the Mac was there.
     private var unsaid: [ToMac] = []
 
     var isPaired: Bool { key != nil }
     var isConnected: Bool { mac != nil }
-    /// The Mac is on the line, but not in the phone.
+    /// The Mac is on the line via call/WebSocket rather than the iOS USB/Wi-Fi tunnel.
     var isCall: Bool { mac != nil && mac === called }
 
     func isPaired(with other: Key) -> Bool { key == other }
@@ -242,23 +250,42 @@ final class Link {
         if case .note = message { unsaid = Array(unsaid.suffix(9)) + [message] }
     }
 
+    /// Announces whether local screen control (`FreefallRoute`) is active, along with the installed apps array JSON.
+    func sendLocal(ready: Bool, appsJSON: Data?) {
+        guard let mac else { return }
+        let apps = appsJSON.flatMap { String(data: $0, encoding: .utf8) } ?? "[]"
+        let raw = "{\"type\":\"local\",\"ready\":\(ready ? "true" : "false"),\"apps\":\(apps)}"
+        mac.sendRaw(raw)
+    }
+
+    /// Returns a raw `BridgeReply` JSON for `ToApp::Bridge { id, op }`.
+    func sendBridgeResult(id: UInt64, replyJSON: String) {
+        guard let mac else { return }
+        mac.sendRaw("{\"type\":\"bridge_result\",\"id\":\(id),\"reply\":\(replyJSON)}")
+    }
+
     /// A Mac that is connected to the phone hears the last, one that lets it sleep only the first two.
     private func ring() {
         if let address = UserDefaults.standard.string(forKey: Self.addressKey) {
             PrivateNetwork.ring(at: address)
-            call(address)
         }
+        callMac()
         CFNotificationCenterPostNotification(CFNotificationCenterGetDarwinNotifyCenter(), CFNotificationName(Self.bell as CFString), nil, nil, true)
     }
 
-    /// Without the private network the address may be somebody else's, who could not prove anything, but need not be asked either.
-    private func call(_ address: String) {
-        guard called == nil, isPaired, PrivateNetwork.address != nil else { return }
-        called = begin(NWConnection(host: NWEndpoint.Host(address), port: Self.callPort, using: .tcp))
+    /// Calls the Mac over Tailscale TCP if Tailscale VPN is active; otherwise calls over Tailscale Funnel WSS (so Freefall works
+    /// even while `FreefallRoute` split-tunnel VPN has switched Tailscale VPN off).
+    private func callMac() {
+        guard called == nil, isPaired else { return }
+        if PrivateNetwork.address != nil, let address = UserDefaults.standard.string(forKey: Self.addressKey) {
+            called = begin(TcpCaller(NWConnection(host: NWEndpoint.Host(address), port: Self.callPort, using: .tcp)))
+        } else if let funnel = UserDefaults.standard.string(forKey: Self.funnelKey), let url = URL(string: funnel) {
+            called = begin(WebSocketCaller(url: url))
+        }
     }
 
     /// A Mac that does not answer has gone; another one, or the same one again, may come in its place.
-    private func ask(_ mac: Caller) {
+    private func ask(_ mac: any LineCaller) {
         guard check == nil else { return }
         mac.send(.ping)
         check = Task {
@@ -272,18 +299,15 @@ final class Link {
 
     private func accept(_ connection: NWConnection) {
         guard Self.isTunnel(connection.endpoint) else { return connection.cancel() }
-        // Whoever came while this app slept was let in by iOS and may be gone since, without anybody saying so. Four of them kept the
-        // door shut for ninety seconds (2026-12-25), so the one that waits the longest makes room.
         if strangers.count >= Self.mostStrangers { strangers.removeFirst().hangUp() }
-        strangers.append(begin(connection))
+        strangers.append(begin(TcpCaller(connection)))
     }
 
     /// Whoever called whom, this app says the first word.
-    private func begin(_ connection: NWConnection) -> Caller {
-        let caller = Caller(connection)
+    private func begin(_ caller: any LineCaller) -> any LineCaller {
         caller.onLine = { [weak self, weak caller] in if let caller { self?.take($0, from: caller) } }
         caller.onEnd = { [weak self, weak caller] in if let caller { self?.leave(caller) } }
-        caller.start(greeting: .hello(nonce: caller.nonce, isPaired: isPaired))
+        caller.start(greeting: .hello(nonce: caller.nonce, isPaired: isPaired, hasIntroduction: Introduction.load() != nil))
         return caller
     }
 
@@ -292,20 +316,38 @@ final class Link {
         return address.rawValue.first == 0xFD
     }
 
-    private func take(_ line: Data, from caller: Caller) {
+    private func take(_ line: Data, from caller: any LineCaller) {
+        // Fast path for `bridge` RPC lines: pass raw `"op"` JSON directly to Rust without Swift re-decoding.
+        if caller === mac,
+           let obj = try? JSONSerialization.jsonObject(with: line) as? [String: Any],
+           obj["type"] as? String == "bridge",
+           let idNum = obj["id"] as? NSNumber,
+           let opObj = obj["op"],
+           let opData = try? JSONSerialization.data(withJSONObject: opObj),
+           let opJSON = String(data: opData, encoding: .utf8)
+        {
+            check?.cancel()
+            check = nil
+            onBridge(idNum.uint64Value, opJSON)
+            return
+        }
         guard let message = try? JSONDecoder().decode(FromMac.self, from: line) else { return }
         guard caller === mac else { return greet(message, from: caller) }
         check?.cancel()
         check = nil
         switch message.type {
-        case .pong: break
+        case .pong, .bridge: break
         case .bell: UserDefaults.standard.set(message.address, forKey: Self.addressKey)
+        case .funnel:
+            if let url = message.url { UserDefaults.standard.set(url, forKey: Self.funnelKey) }
+        case .introduction:
+            if let b64 = message.record, let data = Data(base64Encoded: b64) { Introduction.keep(data) }
         default: onMessage(message)
         }
     }
 
     /// Nothing is said or believed before the other side has proved itself.
-    private func greet(_ message: FromMac, from caller: Caller) {
+    private func greet(_ message: FromMac, from caller: any LineCaller) {
         guard let key, message.type == .hello, let theirs = message.nonce, let proof = message.proof, key.accepts(proof, of: "mac", for: caller.nonce) else {
             return caller.hangUp()
         }
@@ -319,10 +361,17 @@ final class Link {
         unsaid = []
     }
 
-    private func leave(_ caller: Caller) {
+    private func leave(_ caller: any LineCaller) {
         strangers.removeAll { $0 === caller }
+        let wasTailscaleCall = caller === called && caller is TcpCaller
         if caller === called { called = nil }
-        guard caller === mac else { return }
+        guard caller === mac else {
+            // If Tailscale TCP call failed before authenticating, try Funnel WSS immediately.
+            if wasTailscaleCall, mac == nil, let funnel = UserDefaults.standard.string(forKey: Self.funnelKey), let url = URL(string: funnel) {
+                called = begin(WebSocketCaller(url: url))
+            }
+            return
+        }
         mac = nil
         check?.cancel()
         check = nil
@@ -332,16 +381,25 @@ final class Link {
     }
 }
 
-/// One connection, with a JSON object per line in both directions.
 @MainActor
-private final class Caller {
-    /// What the other side has to prove itself with.
+private protocol LineCaller: AnyObject {
+    var nonce: String { get }
+    var onLine: (Data) -> Void { get set }
+    var onEnd: () -> Void { get set }
+    func start(greeting: ToMac)
+    func send(_ message: ToMac)
+    func sendRaw(_ jsonLine: String)
+    func hangUp()
+}
+
+/// One TCP connection, with a JSON object per line in both directions.
+@MainActor
+private final class TcpCaller: LineCaller {
     let nonce = Key.nonce()
     var onLine: (Data) -> Void = { _ in }
     var onEnd: () -> Void = {}
 
     private let connection: NWConnection
-    /// The line that has not ended yet.
     private var received = Data()
 
     init(_ connection: NWConnection) { self.connection = connection }
@@ -351,7 +409,6 @@ private final class Caller {
             MainActor.assumeIsolated {
                 switch state {
                 case .ready: self?.send(greeting)
-                // nobody answers there now; the next ring calls again
                 case .waiting: self?.hangUp()
                 case .failed, .cancelled: self?.onEnd()
                 default: break
@@ -368,6 +425,12 @@ private final class Caller {
         connection.send(content: line, completion: .contentProcessed { _ in })
     }
 
+    func sendRaw(_ jsonLine: String) {
+        var data = Data(jsonLine.utf8)
+        data.append(0x0A)
+        connection.send(content: data, completion: .contentProcessed { _ in })
+    }
+
     func hangUp() { connection.cancel() }
 
     private func receive() {
@@ -380,8 +443,6 @@ private final class Caller {
         }
     }
 
-    /// Only what has just come is searched for the end of a line. A long one comes in many pieces, and looking through all of
-    /// it after each of them held up the screen.
     private func split(_ data: Data) {
         var rest = data[...]
         while let end = rest.range(of: Data([0x0A]))?.lowerBound {
@@ -391,5 +452,71 @@ private final class Caller {
             onLine(line)
         }
         received.append(rest)
+    }
+}
+
+/// One WebSocket connection over TLS (Tailscale Funnel), carrying one JSON object per text frame.
+@MainActor
+private final class WebSocketCaller: LineCaller {
+    let nonce = Key.nonce()
+    var onLine: (Data) -> Void = { _ in }
+    var onEnd: () -> Void = {}
+
+    private let task: URLSessionWebSocketTask
+    private var ended = false
+
+    init(url: URL) {
+        self.task = URLSession.shared.webSocketTask(with: url)
+    }
+
+    func start(greeting: ToMac) {
+        task.resume()
+        receive()
+        send(greeting)
+    }
+
+    func send(_ message: ToMac) {
+        guard let data = try? JSONEncoder().encode(message), let text = String(data: data, encoding: .utf8) else { return }
+        sendRaw(text)
+    }
+
+    func sendRaw(_ jsonLine: String) {
+        guard !ended else { return }
+        task.send(.string(jsonLine)) { [weak self] error in
+            if error != nil {
+                Task { @MainActor in self?.finish() }
+            }
+        }
+    }
+
+    func hangUp() {
+        finish()
+    }
+
+    private func receive() {
+        task.receive { [weak self] result in
+            Task { @MainActor [weak self] in
+                guard let self, !self.ended else { return }
+                switch result {
+                case let .success(.string(text)):
+                    self.onLine(Data(text.utf8))
+                    self.receive()
+                case let .success(.data(data)):
+                    self.onLine(data)
+                    self.receive()
+                case .success:
+                    self.receive()
+                case .failure:
+                    self.finish()
+                }
+            }
+        }
+    }
+
+    private func finish() {
+        guard !ended else { return }
+        ended = true
+        task.cancel(with: .normalClosure, reason: nil)
+        onEnd()
     }
 }
