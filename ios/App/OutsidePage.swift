@@ -15,7 +15,7 @@ struct OutsidePage: View {
             Section {
                 Toggle("Dışarıda da çalış", isOn: Binding(get: { ownWay.isOn }, set: turn)).tint(colors.deep).disabled(isBusy)
             } footer: {
-                Footer(problem.map { "\($0)" } ?? "Ekranı telefonun içinden okur ve dokunurum, Wi-Fi gerekmez. iOS bir kez VPN izni sorar. Ekranında ne olduğunu yalnızca Mac'in görür.")
+                Footer(problem.map { "\($0)" } ?? "Ekranı telefonun içinden okur ve dokunurum, Wi-Fi gerekmez. Okuduğum sayfa bugünkü gibi Mac'ine, oradan da düşünen modele gider. iOS bir kez VPN izni sorar. Tailscale uygulaması bu sırada kapanır, onun işini de ben görürüm.")
             }
             if ownWay.isOn {
                 Section {
@@ -24,7 +24,7 @@ struct OutsidePage: View {
                     if let hint { Footer(hint) }
                 }
                 Section {
-                    LabeledContent("Özel ağın") {
+                    LabeledContent("Tailscale ağın") {
                         if ownWay.state.address != nil {
                             Text("Bağlı").foregroundStyle(.soft)
                         } else {
@@ -32,7 +32,7 @@ struct OutsidePage: View {
                         }
                     }
                 } footer: {
-                    Footer(ownWay.state.problem.map { "Özel ağına giremedim: \($0)" } ?? "Açıkken Tailscale uygulaması kapanır, işini ben görürüm: Mac'ine ve öteki cihazlarına eskisi gibi ulaşırsın. Aynı hesapla bir kez giriş yapman yeter.")
+                    Footer(ownWay.state.problem.map { "Ağına giremedim: \($0)" } ?? "Tailscale'de kullandığın hesapla bir kez giriş yap; Mac'ine ve öteki cihazlarına eskisi gibi ulaşırsın.")
                 }
             }
         }
