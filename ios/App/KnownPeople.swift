@@ -22,7 +22,8 @@ final class KnownPeople {
     var isOwnerThere = true
     /// Asks the owner something, until then. Nil: he did not answer.
     var ask: (Inquiry, ContinuousClock.Instant) async -> Bool? = { _, _ in nil }
-    var onProblem: (String) -> Void = { _ in }
+    /// What may stand in the log: never a name.
+    var onNote: (String) -> Void = { _ in }
 
     /// For all questions about one name together. The Mac waits a little longer (`WHO_PATIENCE` in `mac/src/agent/errand.rs`).
     private static let timeToAnswer = Duration.seconds(40)
@@ -60,6 +61,7 @@ final class KnownPeople {
         let isSaidAgain = last.map { $0.key == key && .now - $0.at < Self.rightAway } ?? false
         last = nil
         let everybody = try await Self.everybody()
+        onNote("looks for a name among \(everybody.count) contacts, all of them: \(isWhole)")
         let likely: [Person]
         switch PersonFinder(people: everybody, known: isSaidAgain ? [:] : known).find(name, in: readings) {
         case let .one(person) where isWhole: return person
@@ -72,7 +74,7 @@ final class KnownPeople {
         }
         guard isOwnerThere else { throw Failure.unanswered }
         for person in likely {
-            switch await ask(Inquiry(question: "Onu mu dedin?", place: "Rehberinden", content: person.title, yes: "Evet"), until) {
+            switch await ask(Inquiry(question: "Onu mu dedin?", place: "Duyduğum: \(name)", content: person.title, yes: "Evet", no: "Hayır"), until) {
             case true?:
                 await remember(person, as: key)
                 return person
@@ -87,7 +89,7 @@ final class KnownPeople {
     private func remember(_ person: Person, as key: String?) async {
         guard let key else { return }
         known[key] = person.id
-        do { try await file.write(known) } catch { onProblem("a name was not kept: \(error)") }
+        do { try await file.write(known) } catch { onNote("a name was not kept: \(error)") }
     }
 
     /// The number of somebody, his mobile one if he has any.

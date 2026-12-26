@@ -73,7 +73,7 @@ public enum Samples {
 
     public static let inquiry = Inquiry(
         question: "Göndereyim mi?", place: "Ali, WhatsApp",
-        content: "Yarın akşam yedide sizde oluruz, gelirken bir şey getirelim mi?", yes: "Gönder"
+        content: "Yarın akşam yedide sizde oluruz, gelirken bir şey getirelim mi?", yes: "Gönder", no: "Vazgeç"
     )
 
     /// Long answers of every kind: a day, a list with distances, a recipe, steps, and nothing but prose.

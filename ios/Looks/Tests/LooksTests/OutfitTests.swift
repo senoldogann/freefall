@@ -26,7 +26,7 @@ struct OutfitTests {
 
     @Test("the state fits comfortably inside Apple's 4 KB Live Activity limit")
     func payloadBudget() throws {
-        let inquiry = Inquiry(question: "Göndereyim mi?", place: "Ali, WhatsApp", content: "Geliyorum", yes: "Gönder")
+        let inquiry = Inquiry(question: "Göndereyim mi?", place: "Ali, WhatsApp", content: "Geliyorum", yes: "Gönder", no: "Vazgeç")
         let state = IslandState(phase: .asking, text: "Göndereyim mi?", altitude: 0.2, inquiry: inquiry, outfit: Outfit(look: Look.altimeter.id, family: .grotesk, isDark: true), doing: nil)
         let data = try JSONEncoder().encode(state)
         // iOS takes 4 KB in all

@@ -35,8 +35,10 @@ public struct PersonFinder: Sendable {
     /// What the owner said yes to: what was heard, and the number of whom he meant.
     private let known: [String: String]
 
-    /// Of a name this much may be different, as a share of its letters. Further away it is noise.
-    private static let far = 0.6
+    /// Of a name this much may be different, as a share of its letters: one of three, two of six. Further away it is another name, and to be asked about it
+    /// is worse than to hear that nobody is called like that. With the names of the test and 60 contacts, somebody who is not in them led to a question
+    /// about others 435 times of 478 at 0.6 and 126 times at 0.35, while the right one was asked about 351 and 278 times.
+    private static let far = 0.35
     /// Whoever is nearer than this to the one that was heard could have been meant as well.
     private static let neighbour = 0.3
     /// What a reading loses for every one that the recognizer thought more likely.

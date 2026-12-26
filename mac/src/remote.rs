@@ -91,14 +91,8 @@ pub(crate) struct OwnerPhones {
     pub others: Vec<OwnedAddress>,
 }
 
-pub(crate) async fn owner_phones(known: Ipv4Addr) -> OwnerPhones {
-    match ask_tailscale(&["status", "--json"]).await {
-        Ok(status) => phones_in_status(&status, known),
-        Err(error) => {
-            tracing::warn!(%error, "cannot look up the owner's phones in Tailscale");
-            OwnerPhones::default()
-        }
-    }
+pub(crate) async fn owner_phones(known: Ipv4Addr) -> Result<OwnerPhones, TailscaleError> {
+    ask_tailscale(&["status", "--json"]).await.map(|status| phones_in_status(&status, known))
 }
 
 fn phones_in_status(status: &serde_json::Value, known: Ipv4Addr) -> OwnerPhones {
@@ -146,26 +140,27 @@ pub(crate) fn is_phone(id: Option<&str>, udid: &str) -> bool {
 }
 
 #[derive(Debug, thiserror::Error)]
-enum TailscaleError {
+pub(crate) enum TailscaleError {
     #[error("the command did not answer in time: {0}")]
     Timeout(#[from] tokio::time::error::Elapsed),
     #[error("cannot run the command: {0}")]
     Command(#[from] std::io::Error),
     #[error("the command exited with {status}: {stderr}")]
     Exit { status: std::process::ExitStatus, stderr: String },
-    #[error("the command returned invalid JSON: {0}")]
-    Json(#[from] serde_json::Error),
+    #[error("the command returned {bytes} bytes that are not JSON: {error}; {stderr}")]
+    Json { error: serde_json::Error, bytes: usize, stderr: String },
 }
 
 async fn ask_tailscale(what: &[&str]) -> Result<serde_json::Value, TailscaleError> {
+    // started by launchd, the program takes itself for the app with windows unless it is told (its own words; seen on 2026-12-27)
     const APP: &str = "/Applications/Tailscale.app/Contents/MacOS/Tailscale";
     let program = if std::path::Path::new(APP).exists() { APP } else { "tailscale" };
-    let answer = tokio::process::Command::new(program).args(what).stdin(std::process::Stdio::null()).kill_on_drop(true).output();
+    let answer = tokio::process::Command::new(program).env("TAILSCALE_BE_CLI", "true").args(what).stdin(std::process::Stdio::null()).kill_on_drop(true).output();
     let answer = tokio::time::timeout(TIME_TO_ASK, answer).await??;
     if !answer.status.success() {
         return Err(TailscaleError::Exit { status: answer.status, stderr: String::from_utf8_lossy(&answer.stderr).trim().to_owned() });
     }
-    Ok(serde_json::from_slice(&answer.stdout)?)
+    serde_json::from_slice(&answer.stdout).map_err(|error| TailscaleError::Json { error, bytes: answer.stdout.len(), stderr: String::from_utf8_lossy(&answer.stderr).trim().to_owned() })
 }
 
 /// The address this Mac would write to another one from, if it can. Nothing is sent.
