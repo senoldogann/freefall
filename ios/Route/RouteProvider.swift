@@ -38,6 +38,7 @@ final class RouteProvider: NEPacketTunnelProvider, @unchecked Sendable {
     }
 
     private func isUp(at place: Known.Place?) {
+        LastWords.listen()
         Diary.note("started")
         turnAround()
         join()
@@ -72,12 +73,14 @@ final class RouteProvider: NEPacketTunnelProvider, @unchecked Sendable {
 
     override func sleep(completionHandler: @escaping () -> Void) {
         asleep.withLock { $0 = .now }
+        Diary.note("the phone falls asleep")
         completionHandler()
     }
 
     override func wake() {
         Task { await keeper.check() }
         let since = asleep.withLock { $0.take() }
+        Diary.note("the phone wakes")
         if let since, Date.now.timeIntervalSince(since) > Self.longSleep { Self.tellNetwork(of: paths.currentPath) }
     }
 
@@ -138,9 +141,13 @@ final class RouteProvider: NEPacketTunnelProvider, @unchecked Sendable {
         return Data(bytes[..<12] + bytes[16..<20] + bytes[12..<16] + bytes[20...])
     }
 
-    private func receive(_ packet: Data) {
-        let family = packet.first.map { $0 >> 4 } == 6 ? AF_INET6 : AF_INET
-        packetFlow.writePackets([packet], withProtocols: [NSNumber(value: family)])
+    /// Comes on a thread of Go, where nobody else gives back what Apple's library leaves for later.
+    private func receive(_ packet: UnsafeRawPointer, _ length: Int) {
+        guard Pressure.takes(length) else { return }
+        autoreleasepool {
+            let family = packet.load(as: UInt8.self) >> 4 == 6 ? AF_INET6 : AF_INET
+            packetFlow.writePackets([Data(bytes: packet, count: length)], withProtocols: [NSNumber(value: family)])
+        }
     }
 
     // MARK: the private network
@@ -170,7 +177,7 @@ final class RouteProvider: NEPacketTunnelProvider, @unchecked Sendable {
             Self.hostname.withCString { name in
                 tailnet_start(UnsafeMutablePointer(mutating: dir), UnsafeMutablePointer(mutating: name), { packet, length, context in
                     guard let packet, let context else { return }
-                    Unmanaged<RouteProvider>.fromOpaque(context).takeUnretainedValue().receive(Data(bytes: packet, count: length))
+                    Unmanaged<RouteProvider>.fromOpaque(context).takeUnretainedValue().receive(packet, length)
                 }, { line, context in
                     guard let line, let context else { return }
                     if let news = News(String(cString: line)) { Unmanaged<RouteProvider>.fromOpaque(context).takeUnretainedValue().hear.yield(news) }

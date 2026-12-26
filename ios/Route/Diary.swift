@@ -25,7 +25,7 @@ enum Diary {
     }
 
     /// What iOS counts against the 50 MB a tunnel may take.
-    private static var megabytes: Int {
+    static var megabytes: Int {
         var info = task_vm_info_data_t()
         var count = mach_msg_type_number_t(MemoryLayout<task_vm_info_data_t>.size / MemoryLayout<natural_t>.size)
         let result = withUnsafeMutablePointer(to: &info) { info in

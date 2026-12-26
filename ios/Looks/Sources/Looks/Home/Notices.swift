@@ -10,12 +10,18 @@ public enum Notice: Hashable, Sendable {
     case warning(String)
     /// Nothing is asked at the moment, and until when, in words. A touch ends it.
     case fullTrust(end: String)
+
+    /// Whether the owner may put it away. Not while things are done without asking him.
+    public var canBePutAway: Bool {
+        if case .fullTrust = self { false } else { true }
+    }
 }
 
 /// A chip for each notice, or a card if it takes whole sentences.
 struct Notices: View {
     let notices: [Notice]
     let endFullTrust: () -> Void
+    let putAway: (Notice) -> Void
     @Environment(\.look) private var look
     @Environment(\.multilineTextAlignment) private var alignment
 
@@ -25,10 +31,11 @@ struct Notices: View {
             VStack(alignment: alignment.asHorizontal, spacing: 8) {
                 ForEach(notices, id: \.self) { notice in
                     switch notice {
-                    case .noMac: chip("Mac'ine bağlı değil", .warning).surface(.card, in: shape)
-                    case .afar: chip("Mobil veri: ekrana dokunamam", .globe).surface(.card, in: shape)
+                    case .noMac: closing(notice) { chip("Mac'ine bağlı değil", .warning) }.surface(.card, in: shape)
+                    case .afar: closing(notice) { chip("Mobil veri: ekrana dokunamam", .globe) }.surface(.card, in: shape)
                     case let .warning(text):
-                        chip(text, .warning).multilineTextAlignment(.leading).padding(.vertical, 6).frame(maxWidth: .infinity, alignment: .leading).surface(.card, in: shape)
+                        closing(notice) { chip(text, .warning).multilineTextAlignment(.leading).padding(.vertical, 6).frame(maxWidth: .infinity, alignment: .leading) }
+                            .surface(.card, in: shape)
                     case let .fullTrust(end):
                         Button(action: endFullTrust) { chip("Tam yetki · \(end)", .unlock).frame(minHeight: 44).contentShape(.rect) }
                             .buttonStyle(.plain)
@@ -39,6 +46,18 @@ struct Notices: View {
             }
             .placed(.notices)
             .entering(\.entrance)
+        }
+    }
+
+    /// With a cross behind it that puts it away.
+    private func closing(_ notice: Notice, @ViewBuilder _ chip: () -> some View) -> some View {
+        HStack(spacing: 0) {
+            chip().padding(.trailing, -6)
+            // as high as the words, but a thumb hits it above and below them, too. It leaves the room to the words where those are large
+            Button { putAway(notice) } label: { Sign(.close).typeset(\.label).foregroundStyle(.soft).padding(.trailing, 14).contentShape(.rect.inset(by: -12)) }
+                .buttonStyle(.plain)
+                .dynamicTypeSize(...DynamicTypeSize.large)
+                .accessibilityLabel("Kapat")
         }
     }
 

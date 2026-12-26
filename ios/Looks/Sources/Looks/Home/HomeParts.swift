@@ -23,7 +23,7 @@ public struct HomeParts {
 
     /// What the owner should know right now: that the Mac is missing, that its sign-in ends, that nothing is asked for a while.
     /// There may be several, at any moment, or none. Follows `multilineTextAlignment`.
-    public var notices: some View { Notices(notices: state.notices, endFullTrust: actions.endFullTrust) }
+    public var notices: some View { Notices(notices: state.notices, endFullTrust: actions.endFullTrust, putAway: actions.putAway) }
 
     /// Asks once for what iOS wants to be asked.
     public var permission: some View { PermissionCard(isShown: isAskingForPermission, allow: actions.allow) }

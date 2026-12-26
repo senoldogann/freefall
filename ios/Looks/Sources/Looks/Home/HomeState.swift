@@ -45,11 +45,13 @@ public struct HomeActions {
     let ask: (String) -> Void
     let allow: () -> Void
     let endFullTrust: () -> Void
+    /// Something he has read and does not want to see any more.
+    let putAway: (Notice) -> Void
     let openSettings: () -> Void
 
     public init(
         talk: @escaping () -> Void, stop: @escaping () -> Void, answer: @escaping (Bool) -> Void, ask: @escaping (String) -> Void,
-        allow: @escaping () -> Void, endFullTrust: @escaping () -> Void, openSettings: @escaping () -> Void
+        allow: @escaping () -> Void, endFullTrust: @escaping () -> Void, putAway: @escaping (Notice) -> Void, openSettings: @escaping () -> Void
     ) {
         self.talk = talk
         self.stop = stop
@@ -57,9 +59,10 @@ public struct HomeActions {
         self.ask = ask
         self.allow = allow
         self.endFullTrust = endFullTrust
+        self.putAway = putAway
         self.openSettings = openSettings
     }
 
     /// For a picture, which nobody can press.
-    public static let none = HomeActions(talk: {}, stop: {}, answer: { _ in }, ask: { _ in }, allow: {}, endFullTrust: {}, openSettings: {})
+    public static let none = HomeActions(talk: {}, stop: {}, answer: { _ in }, ask: { _ in }, allow: {}, endFullTrust: {}, putAway: { _ in }, openSettings: {})
 }
