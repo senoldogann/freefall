@@ -4,6 +4,19 @@ A voice agent for one iPhone. `ios/` is the app (SwiftUI, Swift 6), `mac/` the s
 Claude (Rust), `ios/Reflex/` the parser that understands plain Turkish requests without a model, `ios/Looks/` everything the
 app, the Dynamic Island and the lock screen look like, `voice/` the voice that speaks on the phone.
 
+## The rule for every message
+
+Read this before every answer and every step, and say so if it cannot be kept.
+
+1. **One job.** Work only on the first open line of "Now" in `PLAN.md`. Nothing new begins before it is finished: tested, tried on the
+   phone, merged, cleaned up. A new wish goes to the end of the list, and the owner hears where it stands.
+2. **Know what and why.** Before a step say in one sentence what it is for and which number or sight will show that it worked. Without
+   one it is not done.
+3. **Look it up first.** Own notes and measurements, then documentation and source code, then what others report on the web. Name the
+   source; what is only believed is called a guess.
+4. **The smallest thing that works.** No second way, no option, no layer for later. If it does not help the owner's own requests, leave it.
+5. **His use decides.** Count what he really asked for in the log, not the sentences of a test.
+
 ## Before anything else
 
 `PLAN.md` is loaded with this file. Take the next task from it, follow its rules, and mark a task done only after its proof
