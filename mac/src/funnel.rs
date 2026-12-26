@@ -491,7 +491,7 @@ mod tests {
             let nonce = hello["nonce"].as_str().expect("nonce");
             use hmac::{Hmac, Mac};
             let mut mac = Hmac::<sha2::Sha256>::new_from_slice(&key).expect("mac");
-            mac.update(format!("app:{nonce}").as_bytes());
+            mac.update(format!("app-call:{nonce}").as_bytes());
             let proof = crate::companion::hex(&mac.finalize().into_bytes());
             send_masked(&mut tcp, 0x1, format!(r#"{{"type":"proof","proof":"{proof}"}}"#).as_bytes()).await;
             let ready = read_frame(&mut tcp).await.expect("ready").expect("frame");

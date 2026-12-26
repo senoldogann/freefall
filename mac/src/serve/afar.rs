@@ -10,35 +10,55 @@ use idevice::ReadWrite;
 use tokio::sync::watch;
 use tracing::{info, warn};
 
+use super::asleep::reach;
 use super::heed::within;
 use super::talk::Guess;
 use super::work::{Begun, Wish};
-use super::{SHORT_PAUSE, ServeError, Service, TICK, next, rest};
-use crate::afar::Reach;
+use super::{SHORT_PAUSE, ServeError, Service, TICK, may_repair, next, repair, rest};
+use crate::afar::{GOES_ON_LATER, Reach};
 use crate::bridge::{BridgeDevice, BridgeSender};
 use crate::companion::{Companion, FromApp, ToApp, rehearsal_link};
 use crate::core::catalog::Catalog;
 use crate::core::words::fold;
-use crate::phone::Phone;
+use crate::phone::{Phone, PhoneError};
 use crate::store;
-use crate::way::Way;
+use crate::way::{Route, Way};
 
 /// After this long without a word nobody needs this Mac. An app that is still open calls again.
 const SILENCE: Duration = Duration::from_secs(120);
 
-/// Looks for the phone until it can be entered, and counts how often that was in vain.
-async fn look_for(way: &mut Way, in_vain: &watch::Sender<usize>) -> Phone {
+/// What he asks right after the call waits no longer than this for the phone to turn out to be in reach.
+const TIME_TO_GET_IN: Duration = Duration::from_secs(3);
+
+/// A request that is not begun yet.
+struct Asked {
+    id: String,
+    text: String,
+    since: Instant,
+}
+
+/// Looks for the phone until it can be entered, over the way that is still `open` if there is one: outside no other is to be had. Tells
+/// when it lets nobody in.
+async fn look_for(open: Option<&Route>, way: &mut Way, udid: &str, brought_back: &mut Option<Instant>, is_shut: &watch::Sender<bool>) -> Phone {
+    let mut is_told = false;
     loop {
         let start = Instant::now();
-        match Phone::connect(way).await {
+        match reach(open, way).await {
             Ok(phone) => return phone,
-            Err(error) => in_vain.send_modify(|times| {
+            Err(PhoneError::Missing(what)) if may_repair(*brought_back) => {
+                repair(udid, what, brought_back).await;
+                continue;
+            }
+            Err(error) => {
                 // every two seconds the same is no news
-                if *times == 0 {
+                if !std::mem::replace(&mut is_told, true) {
                     info!(%error, "the phone stays out of reach");
                 }
-                *times += 1;
-            }),
+                // a phone that let this Mac in and is only waking up may answer the next time
+                if matches!(error, PhoneError::Way(_)) {
+                    is_shut.send_replace(true);
+                }
+            }
         }
         tokio::time::sleep(rest(false, way.is_hopeful(), start.elapsed())).await;
     }
@@ -46,7 +66,7 @@ async fn look_for(way: &mut Way, in_vain: &watch::Sender<usize>) -> Phone {
 
 impl Service {
     /// Serves the app that called until the phone can be entered directly, and returns that. `None`: the app hung up, or is not ours.
-    pub(super) async fn attend_from_afar(&mut self, line: Box<dyn ReadWrite>) -> Result<Option<Phone>, ServeError> {
+    pub(super) async fn attend_from_afar(&mut self, line: Box<dyn ReadWrite>, open: Option<&Route>, brought_back: &mut Option<Instant>) -> Result<Option<Phone>, ServeError> {
         let app = match Companion::answer_stream(line, &self.key).await {
             Ok(app) => app,
             Err(missing) => {
@@ -60,33 +80,35 @@ impl Service {
         // the search goes on while messages are read, so for this time it has the way for itself
         let mut way = std::mem::replace(&mut self.way, Way::new(&self.udid, store::anywhere(&self.udid)?));
         way.hurry();
-        let result = self.listen_from_afar(app, &mut way).await;
+        let udid = self.udid.clone();
+        let (tell, is_shut) = watch::channel(false);
+        let search = look_for(open, &mut way, &udid, brought_back, &tell);
+        let mut guess = None;
+        let result = self.listen_from_afar(app, search, is_shut, &mut guess).await;
         self.way = way;
         self.is_afar = false;
         // whoever was told that there is no screen would go on believing it
-        if self.talk.last_used.is_some() {
+        if self.talk.last_used.is_some() || guess.is_some() {
             self.talk.start_over();
         }
         result
     }
 
-    async fn listen_from_afar(&mut self, app: Companion, way: &mut Way) -> Result<Option<Phone>, ServeError> {
+    /// `guess` is what whoever thinks was asked too early and may still be left of it in the end.
+    async fn listen_from_afar(&mut self, app: Companion, search: impl Future<Output = Phone>, mut is_shut: watch::Receiver<bool>, guess: &mut Option<Guess>) -> Result<Option<Phone>, ServeError> {
         let mut app = Some(app);
-        let (tell, mut in_vain) = watch::channel(0);
-        let search = look_for(way, &tell);
         tokio::pin!(search);
         let mut local_ready = false;
         let mut last_heard = Instant::now();
         let mut hearing: Option<(String, Instant)> = None;
-        let mut guess: Option<Guess> = None;
-        let mut asked: Option<(String, String)> = None;
+        let mut asked: Option<Asked> = None;
         let mut ticks = tokio::time::interval(TICK);
         ticks.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         loop {
-            // When local screen control is open on the phone, run immediately; otherwise wait once to see if Mac can enter directly.
-            if (local_ready || *in_vain.borrow() > 0)
-                && let Some((id, text)) = asked.take()
-            {
+            // with the screen in reach of the app nobody waits; otherwise the phone may still turn out to be at home right after the call, and
+            // then the app asks once more over there
+            let may_begin = local_ready || *is_shut.borrow();
+            if let Some(Asked { id, text, .. }) = asked.take_if(|asked| may_begin || asked.since.elapsed() >= TIME_TO_GET_IN) {
                 self.do_from_afar(&id, &text, guess.take(), local_ready, &mut app).await?;
                 last_heard = Instant::now();
             }
@@ -103,13 +125,13 @@ impl Service {
                 phone = &mut search, if !local_ready => return Ok(Some(phone)),
                 () = is_pause => {
                     if let Some((words, _)) = hearing.take() {
-                        guess = self.guess_from_afar(words, guess.take()).await;
+                        *guess = self.guess_from_afar(words, guess.take()).await;
                     }
                     continue;
                 }
-                Ok(()) = in_vain.changed(), if asked.is_some() && !local_ready => continue,
+                Ok(()) = is_shut.changed(), if asked.is_some() && !local_ready => continue,
                 news = within(&mut self.keeper, &mut self.lessons.1, &mut self.brains, &mut self.sign_ins.1) => {
-                    self.take_in(news, &mut guess, app.as_ref())?;
+                    self.take_in(news, guess, app.as_ref())?;
                     continue;
                 }
                 Some(words) = self.rehearsals.recv() => {
@@ -120,7 +142,7 @@ impl Service {
                 }
                 _ = ticks.tick() => {
                     self.look_at_limit();
-                    self.catch_up(&mut guess, app.as_ref())?;
+                    self.catch_up(guess, app.as_ref())?;
                     if last_heard.elapsed() >= SILENCE {
                         info!("nobody says anything");
                         return Ok(None);
@@ -133,7 +155,14 @@ impl Service {
                 info!("the app hung up");
                 return Ok(None);
             };
-            match self.heed(message, &mut guess, app.as_ref())? {
+            // what he takes back before it is begun is known to nobody else
+            if let FromApp::Stop { id } = &message
+                && asked.take_if(|asked| asked.id == *id).is_some()
+                && let Some(guess) = guess.take()
+            {
+                self.forget(&guess);
+            }
+            match self.heed(message, guess, app.as_ref())? {
                 Some(FromApp::Local { ready, apps }) => {
                     info!(ready, apps = apps.len(), "phone local control changed");
                     if ready != local_ready && self.talk.last_used.is_some() {
@@ -158,7 +187,7 @@ impl Service {
                 }
                 Some(FromApp::Task { id, text }) => {
                     hearing = None;
-                    asked = Some((id, text));
+                    asked = Some(Asked { id, text, since: Instant::now() });
                 }
                 _ => {}
             }
@@ -195,6 +224,11 @@ impl Service {
             if let Some(result) = self.fulfil(wish, guess, reach, &catalog, app.as_mut()).await? {
                 self.last = Some(Begun { id: id.to_owned(), result });
             }
+        } else if self.last.as_ref().is_none_or(|last| last.id != id)
+            && let Some(app) = app
+        {
+            // a job that stands still says nothing by itself, and the app would wait for it
+            app.send_about(id, ToApp::Failed { text: GOES_ON_LATER.into() });
         }
         self.tell_all(id, app.as_ref())
     }

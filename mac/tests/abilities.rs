@@ -396,6 +396,19 @@ async fn what_stands_on_the_page_is_pressed_by_its_name() {
     assert!(team.claude.asked[0].contains("title \"İletişim\""), "{}", team.claude.asked[0]);
 }
 
+/// A switch that no ability knows turns by its name, and the page itself shows that it did.
+#[tokio::test(start_paused = true)]
+async fn a_switch_on_the_page_is_turned_by_its_name_without_a_thought() {
+    let world = World::new();
+    let mut team = Team::new(&["open \"Ayarlar\" at \"prefs:root=BATTERY_USAGE&path=POWER_MODE_SPECIFIER_IDENTIFIER\"", "done \"Açık.\""], &["asked"]);
+    carry_out(&world, "Güç modunu göster", Vec::new(), &mut team).await;
+    let mut nobody = Team::new(&["fail \"asked\""], &["asked"]);
+    for (said, is_on) in [("Uyarlanabilir Güç'ü aç", true), ("Uyarlanabilir Güç'ü kapat", false)] {
+        let report = carry_out(&world, said, Vec::new(), &mut nobody).await;
+        assert_eq!((report.outcome, report.thoughts, world.is_on("Uyarlanabilir Güç")), (told(""), 0, is_on), "{said}");
+    }
+}
+
 /// "Gönder" is still "Gönder", however it is pressed.
 #[tokio::test(start_paused = true)]
 async fn what_cannot_be_undone_is_asked_about_when_it_is_pressed_by_voice() {

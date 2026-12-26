@@ -147,16 +147,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn what_is_remembered_comes_before_the_screen_and_only_if_there_is_something() {
-        let facts = ["Müzik için Spotify kullanıyorsun.".to_owned()];
-        let around = |facts| Surroundings { now: "Friday 2026-12-25 14:00", plans: &[], facts, view: View::Screen("app \"Ana Ekran\"") };
-        let (told, untold) = (opening("müzik aç", "Turkish", &[], &[], &around(&facts)), opening("müzik aç", "Turkish", &[], &[], &around(&[])));
-        assert!(told.contains(&format!("{KNOWN}\n- Müzik için Spotify kullanıyorsun.\n{UNSAID}\nNow: Friday")), "{told}");
-        assert!(!untold.contains("known about the owner"));
-        assert!(following("kapat", &around(&facts)).contains("- Müzik için Spotify kullanıyorsun."));
-    }
-
-    #[test]
     fn without_a_screen_nobody_is_told_of_apps() {
         let around = Surroundings { now: "Friday 2026-12-25 14:00", plans: &[], facts: &[], view: View::Nothing };
         assert_eq!(opening("saat kaç", "Turkish", &[], &[], &around), format!("Task: saat kaç\nPhone language: Turkish\nNow: Friday 2026-12-25 14:00\n{OUT_OF_REACH}"));

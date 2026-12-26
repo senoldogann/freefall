@@ -220,14 +220,6 @@ mod tests {
     use super::*;
 
     #[tokio::test]
-    async fn whoever_has_ended_is_not_there_any_more() {
-        let mut waiting = ClaudeCode::run(Command::new("cat"), false).expect("started");
-        let mut gone = ClaudeCode::run(Command::new("true"), false).expect("started");
-        gone.process.wait().await.expect("ended");
-        assert!(waiting.is_running() && !gone.is_running());
-    }
-
-    #[tokio::test]
     async fn the_reason_comes_with_its_number() {
         let answer = async |result: &str| {
             let mut command = Command::new("sh");

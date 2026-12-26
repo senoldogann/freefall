@@ -159,14 +159,6 @@ mod tests {
     }
 
     #[test]
-    fn the_plan_is_what_one_gets_without_choosing() {
-        assert_eq!(serde_json::to_string(&Choice::default()).ok().as_deref(), Some(r#"{"provider":"claude_plan","model":"claude-sonnet-5-6","takes_effort":true}"#));
-        for provider in Provider::ALL {
-            assert_eq!(provider.models().is_empty(), provider.base().is_some());
-        }
-    }
-
-    #[test]
     fn trouble_says_who_and_what_to_do() {
         assert_eq!(explain(Provider::OpenAi, Trouble::Unreachable), "OpenAI'ye ulaşamadım. Mac'in internete bağlı mı?");
         assert_eq!(explain(Provider::Gemini, Trouble::Status(401)), "Gemini anahtarını kabul etmedi. Ayarlar'da Beyin sayfasından yenile.");

@@ -104,9 +104,14 @@ public struct Turkish: Sendable {
         text = text.replacing(/\b0(\d{3})\s?(\d{3})\s?(\d{2})\s?(\d{2})\b/.wordBoundaryKind(.simple)) { "sıfır \($0.1), \($0.2), \($0.3), \($0.4)" }
         // a date: 29.12.2026
         text = text.replacing(/\b(0?[1-9]|[12]\d|3[01])\.(0?[1-9]|1[0-2])\.((?:19|20)\d\d)\b/.wordBoundaryKind(.simple)) { "\(Int($0.1) ?? 0) \(months[(Int($0.2) ?? 1) - 1]) \($0.3)" }
-        // the points of 1.250.000 are only there for the eye
-        text = text.replacing(/(^|[^\d.,])(\d{1,3}(?:\.\d{3})+)(?!\d)/) { "\($0.1)\($0.2.replacing(".", with: ""))" }
-        text = text.replacing(/([₺€$£])\s?(\d+(?:,\d+)?)/) { "\($0.2) \($0.1)" }
+        text = text.replacing(/([₺€$£])\s?(\d+(?:\.\d{3})*(?:,\d+)?)/) { "\($0.2) \($0.1)" }
+        // the points of 1.250.000 are only there for the eye. A longer number without them is no amount and is read digit by digit
+        text = text.replacing(/(^|[^\d.,])(\d{1,3}(?:\.\d{3})+)(?!\d)(,\d+)?/) { match in
+            let plain = match.2.replacing(".", with: ""), fraction = match.3 ?? ""
+            guard plain.count > 9, let rest = Int(plain.suffix(9)) else { return "\(match.1)\(plain)\(fraction)" }
+            return "\(match.1)\(plain.dropLast(9)) milyar" + (rest == 0 && fraction.isEmpty ? "" : " \(rest)\(fraction)")
+        }
+        text = text.replacing(/milyar\s?(₺|TL|€|\$|£)(?![\p{L}\d])/) { "milyar \(units[String($0.1)] ?? String($0.1))" }
         text = text.replacing(/(\d+),(\d\d)\s?(₺|TL|€|\$|£)/) { match in
             let (whole, part) = coins[String(match.3)] ?? ("", "")
             return "\(match.1) \(whole) \(Int(match.2) ?? 0) \(part)"

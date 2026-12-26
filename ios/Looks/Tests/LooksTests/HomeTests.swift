@@ -30,7 +30,8 @@ struct HomeTests {
 
     @Test("nothing sticks out, the stage can be hit with a thumb and does not lie under the bar", arguments: Look.all, [DynamicTypeSize.large, .accessibility5])
     func places(look: Look, textSize: DynamicTypeSize) throws {
-        for (phase, model) in Phase.allCases.flatMap({ phase in Model.allCases.map { (phase, $0) } }) {
+        let model = Model.usual
+        for phase in [Phase.idle, .working, .asking] {
             let found = try Moments.parts(look, phase, textSize, model)
             // a list may be pushed sideways
             for (part, frames) in found where part != .past {

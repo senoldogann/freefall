@@ -32,7 +32,12 @@ public enum Survey {
     /// How wide a view would like to be.
     public static func width(of view: some View) -> CGFloat { NSHostingView(rootView: view.fixedSize()).fittingSize.width }
 
+    private static let app: Void = {
+        NSApplication.shared.setActivationPolicy(.prohibited)
+    }()
+
     private static func lay(out view: some View, in size: CGSize) {
+        _ = app
         let host = NSHostingView(rootView: view)
         host.frame = CGRect(origin: .zero, size: size)
         let window = NSWindow(contentRect: host.frame, styleMask: [.borderless], backing: .buffered, defer: true)

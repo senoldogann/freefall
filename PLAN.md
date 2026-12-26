@@ -279,9 +279,9 @@ Every ability is one file in `mac/src/abilities`, so one is added or taken out w
   `cd ios/Looks && swift test`.
 - `tools/check.sh "App Store'da Netflix sayfasını aç|Netflix|0" "Safari'de Ayasofya'yı ara|Ayasofya|0" "Ayarlar'da pil sayfasını
   aç|Pil|0" "Hesap Makinesi'ni aç|Hesap Makinesi|0"` once these are learned.
-- `cd mac && cargo test --test consent -- --ignored --nocapture` after any change to consent, prompts of the judge or modes.
-- `cd mac && cargo test --test memory -- --ignored --nocapture` after any change to the memory, its prompt or the agent's.
-- `cd mac && cargo test --test planner -- --ignored --nocapture` after any change to the prompt or an ability, and the same with `--test jobs`
+- `cd mac && cargo test --features live-eval --test consent -- --ignored --nocapture` after any change to consent, prompts of the judge or modes.
+- `cd mac && cargo test --features live-eval --test memory -- --ignored --nocapture` after any change to the memory, its prompt or the agent's.
+- `cd mac && cargo test --features live-eval --test planner -- --ignored --nocapture` after any change to the prompt or an ability, and the same with `--test jobs`
   after any change to jobs.
 - `tools/tour.sh "App Store'da Spotify sayfasını aç" "Yazı tipi boyutu ayarını aç" "saat kaç" "ayın 29'unda saat 2'de deneme
   toplantım var takvime kaydet" "geri al"`. Times must not grow.

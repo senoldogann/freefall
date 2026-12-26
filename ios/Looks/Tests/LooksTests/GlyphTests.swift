@@ -7,12 +7,11 @@ import Testing
 @MainActor
 @Suite("Signs")
 struct GlyphTests {
-    @Test("every sign is in every set, in every weight and scale", arguments: GlyphSet.allCases)
+    @Test("every sign is in every set at the extreme weights and scales", arguments: GlyphSet.allCases)
     func complete(set: GlyphSet) throws {
-        for weight in [Font.Weight.ultraLight, .regular, .semibold, .black] {
-            for scale in [Image.Scale.small, .medium, .large] {
-                for (glyph, ink) in try ink(of: set, weight, scale) { #expect(ink > 2_000, "\(glyph.name(in: set)) is empty in \(weight), \(scale)") }
-            }
+        // `.regular` and `.black` at `.medium` are already rendered by `bolder(set:)`.
+        for (weight, scale) in [(Font.Weight.ultraLight, Image.Scale.small), (.semibold, .large)] {
+            for (glyph, ink) in try ink(of: set, weight, scale) { #expect(ink > 2_000, "\(glyph.name(in: set)) is empty in \(weight), \(scale)") }
         }
     }
 

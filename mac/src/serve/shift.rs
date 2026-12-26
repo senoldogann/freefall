@@ -82,8 +82,8 @@ impl Service {
                 Err(why) => Ok(Some(ToApp::Failed { text: why.to_owned() })),
             };
         }
-        // whatever is done without a thought is done on the screen
-        if matches!(reach, Reach::Afar) && self.known(wish.request, catalog).is_some() {
+        // most of what is done without a thought is done on the screen, but another app is opened by ours
+        if matches!(reach, Reach::Afar) && self.known(wish.request, catalog).is_some_and(|known| !afar::work_without_screen(&known.lines)) {
             if let Some(guess) = guess {
                 self.forget(&guess);
             }
