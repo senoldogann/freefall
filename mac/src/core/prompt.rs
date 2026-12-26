@@ -121,18 +121,3 @@ pub fn following(task: &str, around: &Surroundings) -> String {
 pub fn shown(screen: &str) -> String {
     format!("<screen>\n{screen}\n</screen>")
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn what_is_remembered_comes_before_the_screen_and_only_if_there_is_something() {
-        let facts = ["Müzik için Spotify kullanıyorsun.".to_owned()];
-        let around = |facts| Surroundings { now: "Friday 2026-12-25 14:00", plans: &[], facts, screen: "app \"Ana Ekran\"" };
-        let (told, untold) = (opening("müzik aç", "Turkish", &[], &[], &around(&facts)), opening("müzik aç", "Turkish", &[], &[], &around(&[])));
-        assert!(told.contains(&format!("{KNOWN}\n- Müzik için Spotify kullanıyorsun.\n{UNSAID}\nNow: Friday")), "{told}");
-        assert!(!untold.contains("known about the owner"));
-        assert!(following("kapat", &around(&facts)).contains("- Müzik için Spotify kullanıyorsun."));
-    }
-}

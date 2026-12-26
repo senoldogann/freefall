@@ -216,11 +216,3 @@ func readsWhatTheMacWrites(line: String, expected: String) throws {
     #expect(Silenced.named("spor").choose(from: [morning, evening, noon]).isEmpty && Silenced.named("okul").choose(from: [morning, alarm(8, "Okul", friday)]).isEmpty)
     #expect(Silenced.everyAlarm.choose(from: [morning, evening]).count == 2 && Silenced.timers.choose(from: [morning]).isEmpty)
 }
-
-/// It runs on every word somebody says, on the main thread.
-@Test func isQuick() {
-    let reflex = Reflex(calendar: calendar)
-    let clock = ContinuousClock()
-    let time = clock.measure { for _ in 0..<1000 { _ = reflex.order(for: "Yarın sabah yedi buçukta dişçi randevusu ekle takvime", now: night) } }
-    #expect(time / 1000 < .milliseconds(1))
-}

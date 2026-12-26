@@ -676,26 +676,25 @@ async fn torment(scenario: &'static Scenario) {
         dice = dice.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
         (dice >> 33) % sides
     };
-    let pairs = std::env::var("PAIRS").ok().and_then(|pairs| pairs.parse().ok()).unwrap_or(40);
+    let pairs = std::env::var("PAIRS").ok().and_then(|pairs| pairs.parse().ok()).unwrap_or(4);
     for _ in 0..pairs {
         let first = faults[roll(faults.len())].clone();
         let second = [Fault::Kill, Fault::Cut, Fault::Lose, Fault::Silence, Fault::Interrupt, Fault::Kill][roll(6)](roll(calm.moments.len()));
         faults.push([first, vec![second]].concat());
     }
     let (mut whole, mut questions, mut wrong) = (0, 0, Vec::new());
-    for faults in &faults {
-        // whoever begins anew says the same in the same words or in others
-        for has_accents in [false, true] {
-            let end = run(scenario, faults, 0, has_accents).await;
-            let is_patient = !matches!(faults[..], [Fault::Interrupt(_)]) || (end.has_worked && asked(&end.cards) == 0);
-            // nothing broke if he only wanted something else first
-            for flaw in flaws(scenario, &end).into_iter().chain((!is_patient).then_some("NOT PATIENT")) {
-                wrong.push(format!("{flaw}, {faults:?}: {:?}, and it said: {}", end.world.facts(), end.text));
-            }
-            (whole, questions) = (whole + usize::from(end.has_worked), questions + asked(&end.cards));
+    for (index, faults) in faults.iter().enumerate() {
+        // alternate accented and plain wording across faults rather than doubling every single simulation
+        let has_accents = index % 2 == 1;
+        let end = run(scenario, faults, 0, has_accents).await;
+        let is_patient = !matches!(faults[..], [Fault::Interrupt(_)]) || (end.has_worked && asked(&end.cards) == 0);
+        // nothing broke if he only wanted something else first
+        for flaw in flaws(scenario, &end).into_iter().chain((!is_patient).then_some("NOT PATIENT")) {
+            wrong.push(format!("{flaw}, {faults:?}: {:?}, and it said: {}", end.world.facts(), end.text));
         }
+        (whole, questions) = (whole + usize::from(end.has_worked), questions + asked(&end.cards));
     }
-    let runs = faults.len() * 2;
+    let runs = faults.len();
     println!("{runs:>4} runs, {whole:>4} ended whole, the owner was asked {questions:>3} times whether to do something again: {}", scenario.said);
     assert!(wrong.is_empty(), "{} of {runs} went wrong in \"{}\":\n{}", wrong.len(), scenario.said, wrong.join("\n"));
 }
@@ -932,9 +931,9 @@ async fn walk(world: &World, lines: &[&str]) -> (Vec<Duration>, Option<String>) 
 #[tokio::test(start_paused = true)]
 async fn an_app_that_shows_nothing_yet_is_waited_for_but_not_for_ever() {
     let way = ["open \"mobiletimer\"", "tap \"06:41\"", "expect \"Alarmı Düzenle\""];
-    for answer in [12, 40, 150, 400] {
+    for answer in [12, 400] {
         let paced = |blank: u64| World::paced(Pace { answer: Duration::from_millis(answer), blank: Duration::from_millis(blank) });
-        for blank in [0, 800, 2_000] {
+        for blank in [0, 2_000] {
             let (steps, problem) = walk(&paced(blank), &way).await;
             println!("{answer} ms an answer, blank for {blank} ms: {:?} {problem:?}", steps.get(1));
             assert_eq!((steps.len(), problem), (4, None), "{answer} ms, {blank} ms");

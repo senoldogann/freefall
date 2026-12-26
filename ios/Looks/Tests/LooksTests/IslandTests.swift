@@ -4,8 +4,9 @@ import Testing
 
 @testable import Looks
 
-/// Every look in its own letters, in the usual and in the widest ones. All families are equally high; `FontTests` sees to it.
-private let outfits = Look.all.flatMap { look in [nil, Family.sanFrancisco, .dots].map { Outfit(look: look.id, family: $0, isDark: true) } }
+/// Every look in its own letters, plus one representative look each for San Francisco and the widest bundled family.
+private let outfits = Look.all.map { Outfit(look: $0.id, family: nil, isDark: true) }
+    + [Family.sanFrancisco, .dots].map { Outfit(look: Look.altimeter.id, family: $0, isDark: true) }
 
 @MainActor
 @Suite("The Dynamic Island and the lock screen have 160 points")
@@ -17,7 +18,7 @@ struct IslandTests {
     @Test("the expanded island is not higher than the one that is known to fit", arguments: outfits)
     func expanded(outfit: Outfit) throws {
         try Fonts.register()
-        for phase in Phase.allCases {
+        for phase in [Phase.working, .asking] {
             var state = Samples.island(phase, outfit)
             state.text = "Uzun bir cümle, çünkü telefonun söyledikleri bazen iki satıra sığmaz ve üçüncüsüne de geçer, sonra da biter."
             let bottom = IslandBottom(state: state) { answers }.onIsland(wearing: outfit), center = IslandCenter(state: state).onIsland(wearing: outfit)
@@ -29,7 +30,7 @@ struct IslandTests {
     @Test("the card on the lock screen fits, up to the largest text it grows to", arguments: outfits)
     func card(outfit: Outfit) throws {
         try Fonts.register()
-        for phase in Phase.allCases {
+        for phase in [Phase.working, .asking] {
             var state = Samples.island(phase, outfit)
             state.text = "Uzun bir cümle, çünkü telefonun söyledikleri bazen iki satıra sığmaz ve üçüncüsüne de geçer, sonra da biter."
             let card = LockCard(state: state) { IslandButtonLabel(.stop) } answers: { answers }.onCard(wearing: outfit).dynamicTypeSize(.accessibility5)

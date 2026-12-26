@@ -16,6 +16,14 @@ required-features = ["pack"]
 name = "try"
 required-features = ["pack"]
 
+[[test]]
+name = "pieces"
+required-features = ["pack"]
+
+[[test]]
+name = "voices"
+required-features = ["pack"]
+
 [features]
 # What only the Mac needs: making the folder the phone reads, and trying it.
 pack = ["dep:sentencepiece"]
