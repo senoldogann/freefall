@@ -31,6 +31,24 @@ it runs on a phone, and the text of the screen would go to one more company. As 
 as a chooser inside a larger agent it took a step from 1.97 to 0.46 s (Browserbase). If it is ever tried: only for "which of these rows is
 meant" where a known way finds a name no more, with invented screens first.
 
+### Inside the phone
+
+Freefall works behind other apps, and there iOS 27 gives an app no graphics processor and the Neural Engine only with an entitlement of its
+own (Apple's release notes); Apple's own model may be limited there on battery (Apple's developer forum). What is left is the processor.
+86 invented requests in Turkish, "which of these rows is meant", on this Mac, not on the phone:
+
+| Model | Right | Time on the processor |
+|---|---|---|
+| words in common | 24 | none |
+| multilingual MiniLM | 30 | 0.04 s |
+| bge-reranker-v2-m3 | 41 | 0.5 s |
+| EmbeddingGemma 300M | 42 | 1.1 s |
+| Qwen 2B | 24 | 8 s to read a page |
+| Gemma 4 E2B | 57 | 9 s to read a page |
+
+The fast ones are wrong half of the time and the best one is slower than Claude. Apple's own model was not tried: Apple Intelligence is
+switched off on this Mac.
+
 ## What was done instead
 
 A habit was recognised only word for word: 1 of 30 everyday variations of eight requests. Now Sonnet thinks of variations while nobody waits,
