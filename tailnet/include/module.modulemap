@@ -1,0 +1,4 @@
+module FreefallTailnet {
+    header "freefall_tailnet.h"
+    export *
+}

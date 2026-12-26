@@ -59,12 +59,6 @@ enum Command {
     /// Has the app hear a sentence, as if it had been said. Works only with a debug build of the app
     #[command(hide = true)]
     Rehearse { words: String },
-    /// Waits for the trial app (ios/Probe) and prints what it finds out
-    #[command(hide = true)]
-    Probe {
-        #[arg(long)]
-        phone: String,
-    },
     /// Does tasks, one after another
     Run {
         #[arg(long)]
@@ -100,7 +94,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             return Ok(());
         }
         Command::Rehearse { words } => return Ok(freefall::control::rehearse(&words).await?),
-        Command::Probe { phone } => return Ok(freefall::probe::wait_for_trial(&phone).await?),
         Command::Uninstall => return Ok(freefall::setup::uninstall()?),
         Command::Unseal => return Ok(freefall::setup::go_back()?),
         Command::Passcode { phone, forget: true } => return Ok(store::forget_passcode(&phone)?),

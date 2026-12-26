@@ -20,16 +20,18 @@ targets:
   Freefall:
     type: application
     platform: iOS
-    sources: [App, Shared, Camera, Looks/Fonts]
+    sources: [App, Shared, Camera, RouteWire, Looks/Fonts]
     dependencies:
       - target: FreefallWidgets
       - target: FreefallCapture
+      - target: FreefallRoute
       - package: Reflex
       - package: Looks
     entitlements:
       path: App/Freefall.entitlements
       properties:
         com.apple.developer.weatherkit: true
+        com.apple.developer.networking.networkextension: &tunnel [packet-tunnel-provider]
     info:
       path: App/Info.plist
       properties:
@@ -136,6 +138,33 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: dev.freefall.app.capture
+  # the way into the phone from within, and into the owner's private network; route/ and tailnet/ are built by tools/build-app.sh
+  FreefallRoute:
+    type: app-extension
+    platform: iOS
+    sources: [Route, RouteWire]
+    entitlements:
+      path: Route/Route.entitlements
+      properties:
+        com.apple.developer.networking.networkextension: *tunnel
+    info:
+      path: Route/Info.plist
+      properties:
+        CFBundleDisplayName: Freefall
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSLocalNetworkUsageDescription: Bu telefonun kendi kapısını bulmak için.
+        NSBonjourServices: [_remotepairing._tcp]
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.networkextension.packet-tunnel
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).RouteProvider
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.freefall.app.route
+        SWIFT_INCLUDE_PATHS: $(SRCROOT)/../route/include $(SRCROOT)/../tailnet/include
+        LIBRARY_SEARCH_PATHS: $(HOME)/Library/Caches/freefall/target-route/aarch64-apple-ios/release $(HOME)/Library/Caches/freefall/target-tailnet/iphoneos
+        LIBRARY_SEARCH_PATHS[sdk=iphonesimulator*]: $(HOME)/Library/Caches/freefall/target-route/aarch64-apple-ios-sim/release $(HOME)/Library/Caches/freefall/target-tailnet/iphonesimulator
+        OTHER_LDFLAGS: $(inherited) -lfreefall_route -lfreefall_tailnet -lresolv -framework CoreFoundation -framework Security -framework SystemConfiguration
   # what cannot be tried in a package; it runs in a simulator, on GitHub (.github/workflows/check.yml)
   FreefallTests:
     type: bundle.unit-test

@@ -26,6 +26,13 @@ struct SettingsView: View {
                     Footer(isReachedAnywhere ? "Mac'inin açık olması yeter. Dışarıdayken ona Tailscale üzerinden ulaşırım." : "Mac'inin açık ve telefonunla aynı Wi-Fi'de olması yeter. Dışarıda da çalışsın istersen ikisine de Tailscale kur.")
                 }
                 Section {
+                    NavigationLink { OutsidePage(ownWay: assistant.ownWay) } label: {
+                        LabeledContent("Dışarıda") { Text(assistant.ownWay.isOn ? "Açık" : "Kapalı").foregroundStyle(.soft) }
+                    }
+                } footer: {
+                    Footer("Wi-Fi yokken de ekranı okuyup dokunabileyim.")
+                }
+                Section {
                     NavigationLink { AppearanceView() } label: {
                         LabeledContent("Görünüm") { Text(Look.named(look).name).foregroundStyle(.soft) }
                     }

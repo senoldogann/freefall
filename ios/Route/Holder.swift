@@ -60,13 +60,24 @@ actor Holder {
         return .failed(whys.joined(separator: "; "))
     }
 
+    /// What the engine answers to the Mac. Nil if there was nobody to ask.
+    func work(_ op: String) async -> String? {
+        let line = await tell(#"{"do":"work","op":\#(op)}"#, with: nil)
+        guard line.hasPrefix(#"{"kind":"worked","reply":"#), line.hasSuffix("}") else { return nil }
+        return String(line.dropFirst(#"{"kind":"worked","reply":"#.count).dropLast())
+    }
+
     func state() async -> Answer { await ask(#"{"do":"ask"}"#, with: nil) }
     func look() async -> Answer { await ask(#"{"do":"look"}"#, with: nil) }
     func drop() async { _ = await ask(#"{"do":"drop"}"#, with: nil) }
     func rest() async -> Answer { await ask(#"{"do":"rest"}"#, with: nil) }
 
     private func ask(_ wish: String, with record: Data?) async -> Answer {
-        let line = await withCheckedContinuation { (told: CheckedContinuation<String, Never>) in
+        (try? JSONDecoder().decode(Answer.self, from: Data(await tell(wish, with: record).utf8))) ?? .failed("unreadable")
+    }
+
+    private func tell(_ wish: String, with record: Data?) async -> String {
+        await withCheckedContinuation { (told: CheckedContinuation<String, Never>) in
             let context = Unmanaged.passRetained(Told(told)).toOpaque()
             let bytes = [UInt8](record ?? Data())
             freefall_route_ask(wish, bytes, bytes.count, { line, context in
@@ -74,7 +85,6 @@ actor Holder {
                 Unmanaged<Told>.fromOpaque(context).takeRetainedValue().told.resume(returning: line.map { String(cString: $0) } ?? "")
             }, context)
         }
-        return (try? JSONDecoder().decode(Answer.self, from: Data(line.utf8))) ?? .failed("unreadable")
     }
 
     private final class Told: Sendable {

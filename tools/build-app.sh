@@ -11,7 +11,7 @@ if [ -n "$FAR" ]; then
   place=generic/platform=iOS only=("ASSETCATALOG_OTHER_FLAGS=--filter-for-device-model $FREEFALL_MODEL --filter-for-device-os-version 27.0")
 fi
 if [ -n "$LIGHT" ]; then only+=("EXCLUDED_SOURCE_FILE_NAMES=$(cd $ROOT/ios/App/Icons && echo Icon-*.icon)"); fi
-build_voice --release --lib --target aarch64-apple-ios || exit 1
+build_voice --release --lib --target aarch64-apple-ios && build_route aarch64-apple-ios && build_tailnet iphoneos || exit 1
 cd $ROOT/ios && xcodegen generate --quiet --spec ${2:-project.yml} || exit 1
 xcodebuild build -project Freefall.xcodeproj -scheme Freefall -configuration $kind -destination $place \
   -derivedDataPath $CACHE/ios -allowProvisioningUpdates DEVELOPMENT_TEAM=$FREEFALL_TEAM "${only[@]}" -quiet > $log 2>&1

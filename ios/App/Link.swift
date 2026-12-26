@@ -9,7 +9,7 @@ enum ToMac: Encodable {
         let text: String
     }
 
-    case hello(nonce: String, isPaired: Bool)
+    case hello(nonce: String, isPaired: Bool, hasIntroduction: Bool)
     case proof(String)
     /// The owner may speak now, about whatever he looks at.
     case listening
@@ -38,6 +38,7 @@ enum ToMac: Encodable {
     private enum Key: String, CodingKey {
         case type, text, nonce, proof, id, settings, correction, wish, address, orders
         case isPaired = "is_paired"
+        case hasIntroduction = "has_introduction"
         case isGiven = "is_given"
         case isDone = "is_done"
     }
@@ -49,10 +50,11 @@ enum ToMac: Encodable {
             try fields.encode(text, forKey: .text)
         }
         switch self {
-        case let .hello(nonce, isPaired):
+        case let .hello(nonce, isPaired, hasIntroduction):
             try fields.encode("hello", forKey: .type)
             try fields.encode(nonce, forKey: .nonce)
             try fields.encode(isPaired, forKey: .isPaired)
+            try fields.encode(hasIntroduction, forKey: .hasIntroduction)
             // the Mac may be newer than this app
             try fields.encode(WireOrder.kinds, forKey: .orders)
         case let .proof(proof):
@@ -110,7 +112,7 @@ struct Plan: Codable, Identifiable, Equatable, Sendable {
 
 struct FromMac: Decodable {
     enum Kind: String, Decodable {
-        case hello, ready, pong, known, working, look, ask, order, done, answer, failed, report, plans, memory, brains, notices, job, bell
+        case hello, ready, pong, known, working, look, ask, order, done, answer, failed, report, plans, memory, brains, notices, job, bell, introduction
         #if DEBUG
         case rehearse
         #endif
@@ -144,6 +146,8 @@ struct FromMac: Decodable {
     let job: Job?
     /// Where the Mac hears this app ring and call when it has let go of the phone or is not let in.
     let address: String?
+    /// What this phone lets the Mac in with, for its own tunnel.
+    let record: Data?
     /// What to do in a test, as a link to this app.
     let link: String?
 
@@ -153,7 +157,7 @@ struct FromMac: Decodable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case type, text, task, nonce, proof, request, plans, notices, question, place, content, yes, id, order, rows, names, forgotten, used, providers, job, address, link
+        case type, text, task, nonce, proof, request, plans, notices, question, place, content, yes, id, order, rows, names, forgotten, used, providers, job, address, record, link
         case hasWorked = "has_worked"
     }
 }
@@ -179,6 +183,10 @@ final class Link {
     private static let mostStrangers = 4
 
     var onMessage: (FromMac) -> Void = { _ in }
+    /// The Mac wants something done on the phone itself: a number, and what, as it wrote it. Passed on unread.
+    var onWork: (Int, String) -> Void = { _, _ in }
+    /// Whether the tunnel of this app can go in by itself, so that the Mac need not tell it again how.
+    var isIntroduced = false
     /// Called whenever a Mac has come in and when it has gone.
     var onChange: (Bool) -> Void = { _ in }
 
@@ -242,6 +250,18 @@ final class Link {
         if case .note = message { unsaid = Array(unsaid.suffix(9)) + [message] }
     }
 
+    /// Whether the phone can be read and pressed by its own tunnel now, and once what apps it has, as the engine wrote them.
+    func tell(isReady: Bool, apps: String?) { mac?.send(line: #"{"type":"local","ready":\#(isReady),"apps":\#(apps ?? "[]")}"#) }
+
+    func answer(_ id: Int, with reply: String) { mac?.send(line: #"{"type":"bridge_result","id":\#(id),"reply":\#(reply)}"#) }
+
+    /// `{"type":"bridge","id":7,"op":{…}}`. What is asked may be long and is the engine's business, so only its beginning is looked at.
+    static func work(in line: Data) -> (Int, String)? {
+        let text = String(decoding: line, as: UTF8.self)
+        guard let head = text.prefixMatch(of: /\{"type":"bridge","id":(\d+),"op":/), let id = Int(head.1), text.hasSuffix("}") else { return nil }
+        return (id, String(text[head.range.upperBound...].dropLast()))
+    }
+
     /// A Mac that is connected to the phone hears the last, one that lets it sleep only the first two.
     private func ring() {
         if let address = UserDefaults.standard.string(forKey: Self.addressKey) {
@@ -283,7 +303,7 @@ final class Link {
         let caller = Caller(connection)
         caller.onLine = { [weak self, weak caller] in if let caller { self?.take($0, from: caller) } }
         caller.onEnd = { [weak self, weak caller] in if let caller { self?.leave(caller) } }
-        caller.start(greeting: .hello(nonce: caller.nonce, isPaired: isPaired))
+        caller.start(greeting: .hello(nonce: caller.nonce, isPaired: isPaired, hasIntroduction: isIntroduced))
         return caller
     }
 
@@ -294,6 +314,7 @@ final class Link {
     }
 
     private func take(_ line: Data, from caller: Caller) {
+        if caller === mac, let (id, op) = Self.work(in: line) { return onWork(id, op) }
         guard let message = try? JSONDecoder().decode(FromMac.self, from: line) else { return }
         guard caller === mac else { return greet(message, from: caller) }
         check?.cancel()
@@ -370,6 +391,9 @@ private final class Caller {
         line.append(0x0A)
         connection.send(content: line, completion: .contentProcessed { _ in })
     }
+
+    /// One that is written already.
+    func send(line: String) { connection.send(content: Data(line.utf8) + [0x0A], completion: .contentProcessed { _ in }) }
 
     func hangUp() { connection.cancel() }
 
