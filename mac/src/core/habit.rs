@@ -374,7 +374,31 @@ pub fn recall(habits: &[Habit], said: &str, names: &[Name]) -> Option<(String, V
         (!is_composed && makes_sense(&habit.lines, &stars)).then(|| (weight(&pattern), habit, on_the_phone(&pattern, &habit.lines, &stars, names), stars))
     });
     let (_, habit, known, stars) = fits.max_by_key(|(weight, habit, ..)| (*weight, habit.last))?;
-    Some((habit.pattern.clone(), habit.lines.iter().map(|line| fill(line, if is_dictated(line) { &stars } else { &known })).collect()))
+    let lines: Vec<String> = habit.lines.iter().map(|line| fill(line, if is_dictated(line) { &stars } else { &known })).collect();
+    let is_made_up = lines.iter().flat_map(|line| written(line)).any(|text| is_made_up(&text, &said, names));
+    (!is_made_up).then(|| (habit.pattern.clone(), lines))
+}
+
+/// What a line writes for somebody to read, in a field or by a link.
+fn written(line: &str) -> Vec<String> {
+    match action::parse(line) {
+        Ok(Action::Type(_, text)) => vec![text],
+        Ok(Action::Open { link: Some(link), .. }) => {
+            let query = link.split_once('?').map(|(_, query)| query.to_owned()).unwrap_or_default();
+            url::form_urlencoded::parse(query.as_bytes()).filter(|(name, _)| ["text", "body", "message", "title"].contains(&name.as_ref())).map(|(_, text)| text.into_owned()).collect()
+        }
+        _ => Vec::new(),
+    }
+}
+
+/// Whether somebody thought this text up, such as a good morning that is to be another one every day. Written from memory it would be
+/// the same one again. "Anne, yoldayım" for "anneme yolda olduğumu yaz" is his own words in another form.
+fn is_made_up(text: &str, said: &[Word], names: &[Name]) -> bool {
+    let known: Vec<String> = said.iter().map(|word| word.plain.clone()).chain(names.iter().flat_map(|name| fold(&name.means).split_whitespace().map(str::to_owned).collect::<Vec<_>>())).collect();
+    let is_his = |word: &&str| known.iter().any(|other| other == word || word.chars().zip(other.chars()).take_while(|(a, b)| a == b).count() >= 4);
+    let text = fold(text);
+    let words: Vec<&str> = text.split_whitespace().collect();
+    words.iter().filter(|word| is_his(word)).count() * 2 < words.len()
 }
 
 /// The app somebody wants open if he says nothing else: "Spotify'ı aç", "Spotify uygulamasını aç". Whether there is one of
@@ -462,6 +486,20 @@ mod tests {
 
     fn habit(pattern: &str, lines: &[&str]) -> Habit {
         Habit { pattern: pattern.into(), lines: lines.iter().map(|line| (*line).to_owned()).collect(), failed: 0, last: DateTime::default() }
+    }
+
+    #[test]
+    fn a_text_that_somebody_thought_up_is_not_written_again() {
+        let daily = "WhatsApp'tan Zeynep'e her gün farklı güzel bir günaydın mesajı yaz ve gönder";
+        let made_up = [habit(daily, &["find \"WhatsApp\" \"Zeynep\"", "tap \"Zeynep\"", "type \"Mesaj\" \"Kahven sıcak, yolun açık olsun\"", "tap \"Gönder\""])];
+        assert_eq!(recall(&made_up, daily, &[]), None);
+        let by_link = [habit("Selin'e tatlı bir şey yaz", &["open \"WhatsApp\" at \"whatsapp://send?phone=1&text=Kahven%20s%C4%B1cak%20olsun\""])];
+        assert_eq!(recall(&by_link, "Selin'e tatlı bir şey yaz", &[]), None);
+        // up to the place where somebody has to think it goes at once
+        let until = [habit(daily, &["find \"WhatsApp\" \"Zeynep\"", "tap \"Zeynep\"", "look"])];
+        assert!(recall(&until, daily, &[]).is_some());
+        let his_own = [habit("anneme yolda olduğumu yaz", &["type \"Mesaj\" \"Anne, yoldayım.\"", "tap \"Gönder\""])];
+        assert!(recall(&his_own, "anneme yolda olduğumu yaz", &[]).is_some());
     }
 
     fn book() -> Vec<Habit> {
