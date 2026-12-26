@@ -35,6 +35,13 @@ struct TimeReader {
     /// Endings that make a number a time: at, to.
     private static let atOrTo: Set<String> = ["de", "da", "te", "ta", "ye", "ya", "e", "a"]
 
+    /// "Hazirana" and "cumaya" as the month and the day they speak of, for a question that is about nothing but a day.
+    static func withoutTo(_ word: Word) -> Word {
+        guard word.ending == nil, weekdays[word.plain] == nil, months[word.plain] == nil else { return word }
+        let bare = ["ya", "ye", "a", "e"].lazy.map { word.plain.hasSuffix($0) ? String(word.plain.dropLast($0.count)) : "" }.first { weekdays[$0] != nil || months[$0] != nil }
+        return bare.map { Word(said: word.said, plain: $0, ending: nil) } ?? word
+    }
+
     /// The time, and the words that are not about it. Nil if the sentence says more than one, as somebody does who corrects himself.
     func read(_ all: [Word]) -> (moment: Moment, rest: [Word])? {
         var moment = Moment()
@@ -76,6 +83,8 @@ struct TimeReader {
     /// "on dakika sonra", "yarım saat sonra", "bir buçuk saat sonra", "iki gün sonra"
     private func relative(_ start: Int, in all: [Word]) -> (Date, Int)? {
         guard let (seconds, length) = duration(start, in: all, unitEnding: ""), ["sonra", "sonraya"].contains(plainWord(start + length, all)) else { return nil }
+        // a day is not always 24 hours long
+        if plainWord(start + length - 1, all) == "gun", seconds.isMultiple(of: 86400), let day = calendar.date(byAdding: .day, value: seconds / 86400, to: now) { return (day, length + 1) }
         return (now.addingTimeInterval(TimeInterval(seconds)), length + 1)
     }
 

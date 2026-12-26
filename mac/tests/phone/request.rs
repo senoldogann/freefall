@@ -1,6 +1,6 @@
 //! One request on the simulated phone, with whoever thinks and whoever judges played by the test.
 
-use freefall::agent::{Agent, Report, Task};
+use freefall::agent::{Agent, Report, Start, Task};
 use freefall::brain::BrainError;
 use freefall::consent::{AskOwner, Consent, Judge};
 use freefall::core::guard::{Limits, Mode};
@@ -83,5 +83,5 @@ pub async fn carry_out(world: &World, said: &str, known: Vec<String>, team: &mut
         request: said, words: said, plans: &mut plans, layouts, facts: Vec::new(), is_following: false, known, limits: Limits { may_change: true, apps: None },
         consent: Consent { mode: Mode::Smart, judge: Some(judge), owner: owner.clone() }, book: Book::new(&mut no_jobs, "a1", said, None), hands: None, stopped,
     };
-    Agent::run(&mut world.phone(&fate), claude, &catalog(), task, None, &|_| {}).await.expect("the phone is there")
+    Agent::run(&mut world.phone(&fate), claude, &catalog(), task, Start::Blank, &|_| {}).await.expect("the phone is there")
 }

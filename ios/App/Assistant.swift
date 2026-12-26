@@ -118,6 +118,7 @@ final class Assistant {
         if phase == .listening { return await endSentence() }
         if phase == .working || phase == .asking, shownJob == nil { stop() }
         turnToOwner()
+        link.send(.listening)
         let turn = lastTurn
         do {
             guard island.isShown || UIApplication.shared.applicationState != .background else { throw Ear.Failure.unseen }
@@ -444,7 +445,7 @@ final class Assistant {
             let result: Phase = message.type == .failed ? .failed : .landed
             // what was read off a page is told, but not kept
             let kept = message.type == .answer ? "Cevapladım." : text
-            if let job, message.task == job.id { close(job, result, text) } else { finish(result, text, kept: kept) }
+            if let job, message.task == job.id { close(job, result, text) } else if text.isEmpty { finishSilently() } else { finish(result, text, kept: kept) }
         case .report:
             // something that was planned; if the owner is talking to us right now, it waits in the list
             let kept = message.hasWorked == true ? "Yapıldı." : text
@@ -507,6 +508,17 @@ final class Assistant {
             mouth.breatheOut()
             island.end(after: .seconds(5))
         }
+    }
+
+    /// A page that moved or a button that was pressed is its own answer. It is no past request either, to be asked for again.
+    private func finishSilently() {
+        guard phase == .working || phase == .asking else { return }
+        errand = nil
+        waiting?.cancel()
+        show(.landed, "Tamam")
+        guard !returnToJob() else { return }
+        mouth.breatheOut()
+        island.end(after: .seconds(1))
     }
 
     // MARK: jobs

@@ -1,7 +1,7 @@
 use std::time::Instant;
 
 use clap::{Parser, Subcommand};
-use freefall::agent::{Agent, Event, Outcome, Task};
+use freefall::agent::{Agent, Event, Outcome, Start, Task};
 use freefall::brain::{Brain, Thinker};
 use freefall::core::catalog::Catalog;
 use freefall::consent::{self, Consent, Judge};
@@ -130,7 +130,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         };
         let (_stop, stopped) = tokio::sync::watch::channel(false);
         let task = Task { request: task, words: task, plans: &mut plans, layouts: &mut layouts, facts: Vec::new(), is_following: false, known: Vec::new(), limits: limits.clone(), consent: Consent { mode: Mode::Smart, judge: Some(&mut judge), owner: None }, book: Book::new(&mut jobs, task, task, None), hands: None, stopped };
-        let outcome = Agent::run(&mut phone, &mut brain, &catalog, task, None, &notify).await;
+        let outcome = Agent::run(&mut phone, &mut brain, &catalog, task, Start::Blank, &notify).await;
         // the next task gets a fresh conversation
         brain = Brain::start(&thinker, &prompt::SYSTEM);
         let text = match outcome.map(|report| report.outcome) {

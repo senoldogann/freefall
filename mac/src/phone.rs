@@ -21,7 +21,7 @@ use tokio::task::JoinHandle;
 use tracing::warn;
 
 use crate::ax::session::{Companion, Session};
-use crate::ax::{AxError, Element, ObjectRef};
+use crate::ax::{self, AxError, Element, ObjectRef, Skeleton};
 use crate::core::conceal::{self, Secrets};
 use crate::front::Front;
 use crate::way::{Route, Way, WayError};
@@ -145,6 +145,12 @@ impl Phone {
     /// Has him look now, because something else is there since `at`.
     pub fn look_who_is_in_front(&self, front: &Front, at: Instant) {
         front.look(at, self.eyes.clone(), self.opened.clone());
+    }
+
+    /// Begins to read what is in front, which goes on while the phone is used for something else.
+    pub fn look_ahead(&self, last: Skeleton) -> JoinHandle<Result<ax::Page, AxError>> {
+        let eyes = self.eyes.clone();
+        tokio::spawn(async move { ax::read_front(&*eyes, &last).await })
     }
 
     /// Connects to an app on the phone that listens on `port`, inside the tunnel. `None` if none does.

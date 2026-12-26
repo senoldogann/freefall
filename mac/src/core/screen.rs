@@ -388,6 +388,12 @@ pub fn is_named(item: &Item, name: &str) -> bool {
     fit(name, item) >= EXACT
 }
 
+/// Whether an item begins with a name, as the row of a talk or a button with a number behind it does.
+pub fn begins_with(item: &Item, name: &str) -> bool {
+    let (wanted, label) = (fold(name), fold(&item.label));
+    !wanted.trim().is_empty() && label.starts_with(&wanted)
+}
+
 const EXACT: i32 = 5;
 
 /// How well a name fits an item: 0 is not at all.

@@ -11,6 +11,10 @@ public enum Order: Equatable, Sendable {
     case agenda(day: Date)
     case weather(day: Date, place: String?)
     case fact(Fact)
+    /// Worked out already, from nothing but what was said and the date.
+    case answer(String)
+    case exchange(Exchange)
+    case chance(Chance)
     case loudness(Loudness)
     /// Which alarms were set here.
     case alarms
@@ -21,7 +25,7 @@ public enum Order: Equatable, Sendable {
     /// Whether it may be done for whoever holds a locked phone: it shows nothing of the owner and takes nothing away.
     public var isHarmless: Bool {
         switch self {
-        case .alarm, .timer, .reminder, .event, .weather, .fact, .loudness: true
+        case .alarm, .timer, .reminder, .event, .weather, .fact, .answer, .exchange, .chance, .loudness: true
         case .agenda, .alarms, .silence, .undo: false
         }
     }

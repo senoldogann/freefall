@@ -23,7 +23,7 @@ fn installed() -> Catalog {
     Catalog::new(vec![app(CHATS, "WhatsApp"), app("com.spotify.client", "Spotify"), app(NOTES, "Notes"), app("com.apple.mobiletimer", "Clock"), app("com.apple.mobilephone", "Phone"), app("com.apple.Music", "Music"), app(MAPS, "Maps"), app("com.apple.mobileslideshow", "Photos"), app("com.apple.camera", "Camera"), app("com.apple.AppStore", "App Store"), app("com.apple.Health", "Health"), app("com.apple.Fitness", "Fitness")])
 }
 
-const ASKED: [(&str, &[&str]); 141] = [
+const ASKED: [(&str, &[&str]); 149] = [
     ("Telefondaki uygulamaları kapat", &["close all"]),
     ("telefondaki tüm uygulamaları kapat", &["close all"]),
     ("Açık olan bütün uygulamaları kapatır mısın", &["close all"]),
@@ -165,10 +165,18 @@ const ASKED: [(&str, &[&str]); 141] = [
     ("Saydamlığı azalt", &["display solid on"]),
     ("Kontrastı artır", &["display contrast on"]),
     ("Siyah beyaz moddan çık", &["display gray off"]),
+    ("Geri dön", &["back", "done \"\""]),
+    ("bir geri gider misin", &["back", "done \"\""]),
+    ("Aşağı kaydır", &["scroll down", "done \"\""]),
+    ("Biraz daha aşağı in", &["scroll down", "done \"\""]),
+    ("Sayfayı kaydırır mısın", &["scroll down", "done \"\""]),
+    ("yukarı çık", &["scroll up", "done \"\""]),
+    ("En başa dön", &["scroll top", "done \"\""]),
+    ("Sayfanın başına git", &["scroll top", "done \"\""]),
 ];
 
 /// Somebody has to think about these.
-const OTHERS: [&str; 76] = [
+const OTHERS: [&str; 83] = [
     "Uygulamaları kapatma", "Uygulamaları kapattın mı", "Uygulamaları kapatmadan önce sor", "Uygulamaları kapat ve telefonu kilitle", "Uygulamaları sil", "Uygulamaları güncelle",
     "WhatsApp'ı kapatma", "WhatsApp'ı kapat ve Spotify'ı aç", "WhatsApp'ı ve Spotify'ı kapat", "WhatsApp'ı sil", "Saati kapat", "Telefonu kapat", "Kapıyı kapat", "Işıkları kapat", "Alarmı kapat",
     "Ali'yi kapat", "Sesi açma", "Sesi aç mı", "Sesi kısık mı", "Alarmın sesini kıs", "Sesi yüzde kaç", "Sesi yüzde yüz elli yap", "Sesli mesaj aç", "Sesi aç ve müziği durdur",
@@ -178,6 +186,8 @@ const OTHERS: [&str; 76] = [
     "Ali'nin bildirimlerini kapat", "Siri'yi aç", "VPN'i kapat", "Pil yüzde kaç", "Pili değiştir", "Ayarları kapat", "Konumu Ali'ye gönder", "Akşam 11'de uçak modunu aç", "Evden çıkınca Wi-Fi'ı kapat", "Uçak modu ne işe yarar", "Ses kaydını aç",
     "Telefonun ayarlarını sıfırla", "Fotoğrafı siyah beyaz yap", "Bu yazıyı büyüterek oku", "Yazıları kopyala", "Ekranı büyüt", "Notun yazısını küçült",
     "Fotoğrafları aç", "Ali'nin fotoğraflarını göster", "Son mesajı göster", "Son fotoğrafı sil", "Dünkü fotoğrafları göster", "Aboneliğimi iptal et", "Ekran görüntüsünü göster", "Cihazlarımı göster", "Adım sayımı artır", "Yeni notu Ali'ye gönder",
+    // what stands on the page decides about these
+    "Devam'a bas", "Sepetim'i aç", "Beğen", "Geri al", "Aşağıdaki linki aç", "Yukarıdaki numarayı ara", "Eve geri dönüş yolunu göster",
 ];
 
 #[test]
@@ -365,6 +375,52 @@ async fn a_page_of_the_settings_opens_by_its_name() {
     // what stands on it can be asked for in one breath, also by the model
     let mut team = Team::new(&["page \"Hakkında\"", "answer value of \"iOS Sürümü\""], &["asked"]);
     assert_eq!(carry_out(&world, "Hangi sürüm var", Vec::new(), &mut team).await.outcome, Outcome::Answer("27.2".into()));
+}
+
+/// What he sees and calls by its name is pressed, and nobody is asked where it is.
+#[tokio::test(start_paused = true)]
+async fn what_stands_on_the_page_is_pressed_by_its_name() {
+    let world = World::new();
+    let mut team = Team::new(&["open \"mobilesafari\" at \"https://ornek.fi\"", "done \"Açık.\""], &["asked"]);
+    carry_out(&world, "Örnek sayfasını aç", Vec::new(), &mut team).await;
+    let mut nobody = Team::new(&["fail \"asked\""], &["asked"]);
+    for (said, page) in [("İletişim formuna bas", "form"), ("Geri", "ornek.fi"), ("sepetim", "sepet"), ("Geri dön", "ornek.fi"), ("İletişim formunu açar mısın", "form")] {
+        let known = abilities::known(said, &[], &phone::catalog()).unwrap_or_default();
+        let report = carry_out(&world, said, known, &mut nobody).await;
+        assert_eq!((report.outcome, report.thoughts, world.page().as_str()), (told(""), 0, page), "{said}");
+    }
+    // what is not there is looked for by somebody who thinks, and sees the page
+    let mut team = Team::new(&["fail \"Yok.\""], &["asked"]);
+    let report = carry_out(&world, "Depolama'ya bas", Vec::new(), &mut team).await;
+    assert_eq!((report.outcome, report.thoughts), (Outcome::Failed("Yok.".into()), 1));
+    assert!(team.claude.asked[0].contains("title \"İletişim\""), "{}", team.claude.asked[0]);
+}
+
+/// A switch that no ability knows turns by its name, and the page itself shows that it did.
+#[tokio::test(start_paused = true)]
+async fn a_switch_on_the_page_is_turned_by_its_name_without_a_thought() {
+    let world = World::new();
+    let mut team = Team::new(&["open \"Ayarlar\" at \"prefs:root=BATTERY_USAGE&path=POWER_MODE_SPECIFIER_IDENTIFIER\"", "done \"Açık.\""], &["asked"]);
+    carry_out(&world, "Güç modunu göster", Vec::new(), &mut team).await;
+    let mut nobody = Team::new(&["fail \"asked\""], &["asked"]);
+    for (said, is_on) in [("Uyarlanabilir Güç'ü aç", true), ("Uyarlanabilir Güç'ü kapat", false)] {
+        let report = carry_out(&world, said, Vec::new(), &mut nobody).await;
+        assert_eq!((report.outcome, report.thoughts, world.is_on("Uyarlanabilir Güç")), (told(""), 0, is_on), "{said}");
+    }
+}
+
+/// "Gönder" is still "Gönder", however it is pressed.
+#[tokio::test(start_paused = true)]
+async fn what_cannot_be_undone_is_asked_about_when_it_is_pressed_by_voice() {
+    let world = World::new();
+    let mut team = Team::new(&["open \"mobilesafari\" at \"https://ornek.fi/iletisim\"", "done \"Açık.\""], &["asked"]);
+    let report = carry_out(&world, "ornek.fi'deki formu aç", Vec::new(), &mut team).await;
+    assert_eq!((report.outcome, world.page().as_str()), (told("Açık."), "form"));
+    let mut team = Team::new(&["fail \"Olmadı.\""], &["asked"]);
+    carry_out(&world, "Gönder'e bas", Vec::new(), &mut team).await;
+    // an empty form does not show that it was sent, so somebody who thinks has a look at it afterwards
+    assert_eq!(team.judge.mind.asked.len(), 1);
+    assert!(team.claude.asked[0].contains("tap \"Gönder\""), "{}", team.claude.asked[0]);
 }
 
 /// What lies where, by the names below the icons.

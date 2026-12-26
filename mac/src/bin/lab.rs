@@ -120,6 +120,22 @@ async fn run(phone: &mut Phone, what: &str, rest: &str, opened: &mut Vec<i64>) -
             let names: Vec<String> = apple.iter().map(|app| format!("{}={}", app.name, app.bundle_id.trim_start_matches("com.apple."))).collect();
             format!("{:.0} ms, {} others, Apple: {}", ms(start), others.len(), names.join(", "))
         }
+        // twice:<n>: how long a page takes the first time, and with the skeleton of that reading, each n times
+        "twice" => {
+            let times: usize = rest.parse()?;
+            let (mut first, mut again, mut lines) = (Vec::new(), Vec::new(), 0);
+            for _ in 0..times {
+                let start = Instant::now();
+                let screen = freefall::agent::read(phone, "", &Screen::default()).await?;
+                first.push(ms(start));
+                let start = Instant::now();
+                lines = freefall::agent::read(phone, "", &screen).await?.items.len();
+                again.push(ms(start));
+            }
+            first.sort_by(f64::total_cmp);
+            again.sort_by(f64::total_cmp);
+            format!("{lines} lines, first {:.0} ({:.0} to {:.0}), again {:.0} ({:.0} to {:.0})", first[times / 2], first[0], first[times - 1], again[times / 2], again[0], again[times - 1])
+        }
         // to the top, by touching the status bar
         "top" => {
             let before = page(phone, None).await?;

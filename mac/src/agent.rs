@@ -17,6 +17,7 @@ use std::time::Duration;
 use tokio::sync::{mpsc, oneshot, watch};
 use tokio::time::Instant;
 
+use crate::abilities;
 use crate::ax::{self, AxError, Element};
 use crate::brain::BrainError;
 use crate::core::action::{self, Action, Aim, Unreadable};
@@ -286,15 +287,18 @@ pub struct Agent<'a, D, M> {
 /// if he asks for a code himself codes stay readable. `last` is what was read before, whatever that was: a page that is still
 /// built like it is read in fewer round trips.
 pub async fn read(phone: &impl Device, owner: &str, last: &Screen) -> Result<Screen, AxError> {
-    let root = ax::front_app(phone.eyes()).await?;
-    let (elements, bundle_id) = tokio::join!(ax::walk_again(phone.eyes(), root, &last.skeleton), ax::bundle_id(phone.eyes(), root));
-    let (elements, has_secret) = phone.conceal(elements?, conceal::asks_for_code(owner));
+    Ok(shown(phone, ax::read_front(phone.eyes(), &last.skeleton).await?, owner))
+}
+
+/// The same for a page that was read already.
+pub fn shown(phone: &impl Device, page: ax::Page, owner: &str) -> Screen {
+    let ax::Page { elements, bundle_id } = page;
+    let (elements, has_secret) = phone.conceal(elements, conceal::asks_for_code(owner));
     let name = elements.first().map(|root| root.label.clone()).unwrap_or_default();
-    let bundle_id = bundle_id?;
     if bundle_id == guard::VAULT {
-        return Ok(Screen { app: name, bundle_id, has_secret: true, ..Screen::default() });
+        return Screen { app: name, bundle_id, has_secret: true, ..Screen::default() };
     }
-    Ok(Screen { bundle_id, has_secret, ..screen::encode(&name, &elements) })
+    Screen { bundle_id, has_secret, ..screen::encode(&name, &elements) }
 }
 
 /// How many places are asked about in Control Center, which has four columns, and in a list.
@@ -328,24 +332,33 @@ pub fn first_message(request: &str, is_following: bool, catalog: &Catalog, plans
     if is_following { prompt::following(request, &around) } else { prompt::opening(request, "Turkish", &catalog.names(), &catalog.links(), &around) }
 }
 
+/// What was done while the owner was still speaking.
+pub enum Start {
+    /// Nothing.
+    Blank,
+    /// He looks at this page.
+    Seen(Screen),
+    /// The model was asked already, and saw this page.
+    Asked(Screen),
+}
+
 impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
-    /// `asked_early` is the screen that went with the first message, if the model was asked already while the owner
-    /// was still speaking.
     pub async fn run(
         phone: &'a mut D,
         brain: &mut M,
         catalog: &'a Catalog,
-        task: Task<'a, M>,
-        asked_early: Option<Screen>,
+        mut task: Task<'a, M>,
+        start: Start,
         notify: &'a (dyn Fn(Event) + Sync),
     ) -> Result<Report, AgentError> {
-        let is_asked = asked_early.is_some();
+        let is_asked = matches!(start, Start::Asked(_));
         // where the phone is now does not matter to a known way that begins by going somewhere else, or needs no page at all
         let goes_elsewhere = task.known.first().is_some_and(|line| matches!(action::parse(line), Ok(Action::Open { .. } | Action::Find { .. } | Action::Deed(_))));
-        let now = match asked_early {
-            Some(screen) => screen,
-            None if goes_elsewhere => Screen::default(),
-            None => match read(phone, task.words, &Screen::default()).await {
+        let now = match start {
+            Start::Asked(screen) => screen,
+            Start::Blank | Start::Seen(_) if goes_elsewhere => Screen::default(),
+            Start::Seen(screen) => screen,
+            Start::Blank => match read(phone, task.words, &Screen::default()).await {
                 Err(AxError::Closed | AxError::Timeout(_)) => {
                     phone.reopen_eyes().await?;
                     read(phone, task.words, &Screen::default()).await?
@@ -353,6 +366,10 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
                 screen => screen?,
             },
         };
+        // he looks at what he names, so nobody is asked where it is
+        if !is_asked && task.known.is_empty() && task.request == task.words {
+            task.known = abilities::at_hand(task.words, &now).unwrap_or_default();
+        }
         Self::new(phone, catalog, task, now, notify).solve(brain, is_asked).await
     }
 
@@ -546,6 +563,9 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
                 if !self.scroll(direction, true).await? {
                     return refuse("there is nothing more in that direction");
                 }
+            }
+            Action::Top => {
+                self.scroll_to_top().await?;
             }
             Action::ReadOn(direction, pages) => return self.read_on(direction, pages).await.map(Next::Read),
             Action::Back => {

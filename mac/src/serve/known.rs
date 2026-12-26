@@ -3,11 +3,12 @@
 use tracing::{info, warn};
 
 use super::{Service, now};
+use crate::abilities::{self, Deed, Work};
 use crate::agent::{Outcome, Report};
 use crate::core::action::{self, Action};
 use crate::core::catalog::Catalog;
 use crate::core::{fact, habit};
-use crate::{abilities, memory, teacher};
+use crate::{memory, teacher};
 
 /// A pattern and its lines.
 pub(super) type Lesson = (String, Vec<String>);
@@ -23,6 +24,11 @@ impl Known {
     /// The phone only has to be told, and an app that he wants closed does not have to come to the front first.
     pub(super) fn needs_no_page(&self) -> bool {
         self.lines.first().is_some_and(|line| matches!(action::parse(line), Ok(Action::Deed(_))))
+    }
+
+    /// It only goes to a page of this name, which many apps have.
+    pub(super) fn is_page(&self) -> bool {
+        self.lines.first().is_some_and(|line| matches!(action::parse(line), Ok(Action::Deed(Deed { work: Work::Page(_), .. }))))
     }
 }
 

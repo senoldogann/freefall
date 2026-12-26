@@ -9,6 +9,7 @@
 mod appearance;
 mod apps;
 mod clipboard;
+mod hands;
 mod icons;
 mod level;
 mod light;
@@ -25,6 +26,7 @@ use std::sync::LazyLock;
 use jiff::civil::DateTime;
 
 pub use apps::Which;
+pub use hands::at_hand;
 
 use crate::ax::AxError;
 use crate::core::action::{self, Action};
@@ -180,18 +182,24 @@ pub fn read(verb: &str, rest: &str) -> Option<Option<Deed>> {
     find(verb).map(|ability| (ability.read)(rest))
 }
 
-/// The sayings as habits, so that they are known in all the ways in which habits are: politely, and with every ending.
-static HABITS: LazyLock<Vec<(&'static Ability, Vec<Habit>)>> = LazyLock::new(|| {
-    let habit = |said: &str, lines: &[&str]| Habit { pattern: said.to_owned(), lines: lines.iter().map(|line| (*line).to_owned()).collect(), failed: 0, last: DateTime::default() };
-    let habits = |ability: &Ability| ability.sayings.iter().flat_map(|saying| saying.said.iter().map(|said| habit(said, saying.lines))).collect();
-    ALL.into_iter().map(|ability| (ability, habits(ability))).collect()
+/// What people say for the same lines, as habits, so that it is known in all the ways in which habits are: politely, and with every
+/// ending.
+fn habits_for(said: &[&str], lines: &[&str]) -> Vec<Habit> {
+    let lines: Vec<String> = lines.iter().map(|line| (*line).to_owned()).collect();
+    said.iter().map(|said| Habit { pattern: (*said).to_owned(), lines: lines.clone(), failed: 0, last: DateTime::default() }).collect()
+}
+
+/// The sayings of every ability, each with the words that say nothing in them.
+static HABITS: LazyLock<Vec<(&'static [&'static str], Vec<Habit>)>> = LazyLock::new(|| {
+    let habits = |sayings: &[Saying]| sayings.iter().flat_map(|saying| habits_for(saying.said, saying.lines)).collect();
+    ALL.into_iter().map(|ability| (ability.fillers, ability.sayings)).chain([(hands::FILLERS, hands::SAYINGS)]).map(|(fillers, sayings)| (fillers, habits(sayings))).collect()
 });
 
 /// The lines for a request that asks for one of these and for nothing else, so that nobody has to think about it. `names` are
 /// those that the owner uses for something that is called otherwise.
 pub fn known(said: &str, names: &[Name], catalog: &Catalog) -> Option<Vec<String>> {
-    HABITS.iter().find_map(|(ability, habits)| {
-        let bare = |word: &&str| !ability.fillers.contains(&fold(&word.to_lowercase()).trim());
+    HABITS.iter().find_map(|(fillers, habits)| {
+        let bare = |word: &&str| !fillers.contains(&fold(&word.to_lowercase()).trim());
         let said = said.split_whitespace().filter(bare).collect::<Vec<_>>().join(" ");
         // one by one, because only what a star stands for tells whether it is the right one
         let fits = habits.iter().filter_map(|habit| habit::recall(std::slice::from_ref(habit), &said, names)).filter(|(_, lines)| lines.iter().all(|line| is_certain(line, catalog)));
@@ -228,7 +236,7 @@ mod tests {
                 assert!(matches!(action::parse(line), Ok(Action::Deed(_))), "{line}");
                 assert!(line.starts_with(ability.verb), "{line} belongs to {}", ability.verb);
             }
-            for saying in ability.sayings {
+            for saying in ability.sayings.iter().chain(hands::SAYINGS) {
                 assert!(saying.lines.iter().all(|line| action::parse(&line.replace("*1", "50")).is_ok()), "{:?}", saying.lines);
                 assert!(saying.said.iter().all(|said| habit::literal_words(said) > 0), "{:?}", saying.said);
             }

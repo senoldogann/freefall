@@ -1,5 +1,6 @@
 //! The part that runs all the time: waits for the phone, listens to the owner, keeps appointments.
 
+mod ahead;
 mod appointment;
 mod asleep;
 mod known;
@@ -18,6 +19,7 @@ use jiff::civil::DateTime;
 use tokio::sync::mpsc;
 use tracing::{info, warn};
 
+use crate::abilities;
 use crate::agent::{self};
 use crate::aside::Behind;
 use crate::awake;
@@ -38,8 +40,9 @@ use crate::remote;
 use crate::setup;
 use crate::store::{self, Choices, Habits, Jobs, Layouts, Plans, StoreError};
 use crate::way::{Kind, Route, Way};
+use ahead::Ahead;
 use asleep::reach;
-use known::Lesson;
+use known::{Known, Lesson};
 use membership::{SignIns, watch_sign_in};
 use talk::{Conversation, Guess, judge};
 use work::{Begun, Wish};
@@ -257,6 +260,7 @@ impl Service {
         let mut hearing: Option<(String, Instant)> = None;
         let mut last_word: Option<Instant> = None;
         let mut guess: Option<Guess> = None;
+        let mut ahead = Ahead::default();
         // what the app said while the screen was read for a guess or while something was being done
         let mut came: Option<Option<FromApp>> = None;
         let mut ticks = tokio::time::interval(TICK);
@@ -294,9 +298,21 @@ impl Service {
                             hearing = Some((words, since));
                             continue;
                         }
-                        screen = agent::read(&phone, &words, &nothing) => screen,
+                        screen = async {
+                            match ahead.page().await {
+                                Some(page) => Ok(agent::shown(&phone, page.clone(), &words)),
+                                None => agent::read(&phone, &words, &nothing).await,
+                            }
+                        } => screen,
                     };
                     let Ok(screen) = screen else { continue };
+                    if let Some(app) = &app
+                        && abilities::at_hand(&words, &screen).is_some()
+                    {
+                        // he sees what he names, so nobody has to think, and nobody waits whether more comes
+                        app.send(ToApp::Known { text: words });
+                        continue;
+                    }
                     guess = match self.think_ahead(words, screen, guess.take(), &catalog).await {
                         // it was only a guess: the sentence itself gets a fresh conversation
                         Err(error) => {
@@ -313,13 +329,14 @@ impl Service {
                     match name.as_str() {
                         phone::LOCK_CHANGED => {
                             phone.forget_lock();
+                            ahead.forget();
                             self.runner.wake();
                             // asked now, so that nobody has to wait for it later
                             let is_locked = phone.is_locked().await?;
                             locked = is_locked.then(|| locked.unwrap_or_else(Instant::now));
                             info!(is_locked, "lock changed");
                         }
-                        phone::FRONT_CHANGED => {}
+                        phone::FRONT_CHANGED => ahead.forget(),
                         // an app that opens rings more than once, and only while no Mac is with it. This one it has let in since
                         _ if app.is_some() && at < came_in => continue,
                         _ => {
@@ -400,7 +417,16 @@ impl Service {
                 Some(Some(FromApp::Stop { id })) => self.runner.stop(&mut self.jobs, &id)?,
                 Some(Some(FromApp::Hello { .. } | FromApp::Proof { .. } | FromApp::Did { .. } | FromApp::Ping)) => {}
                 Some(Some(FromApp::Note { text })) => info!(text, "app note"),
-                Some(Some(FromApp::StepAside)) => self.behind.bring_back(&mut phone).await,
+                Some(Some(FromApp::StepAside)) => {
+                    self.behind.bring_back(&mut phone).await;
+                    ahead.forget();
+                }
+                Some(Some(FromApp::Listening)) => {
+                    ahead.forget();
+                    if !phone.is_locked().await? {
+                        ahead.look(|last| phone.look_ahead(last));
+                    }
+                }
                 Some(Some(FromApp::Settings { settings })) => {
                     info!(mode = ?settings.mode, "settings");
                     self.choices.change(settings)?;
@@ -434,15 +460,21 @@ impl Service {
                             app.send(ToApp::Known { text: text.clone() });
                         }
                     }
-                    if !known.is_some_and(|known| known.needs_no_page())
+                    let is_deed = known.as_ref().is_some_and(Known::needs_no_page);
+                    // on a page of this name in the settings, or on what he looks at
+                    let has_use_for_page = !is_deed || known.as_ref().is_some_and(Known::is_page);
+                    if !is_deed
                         && let Some(named) = catalog.mentioned(&text)
                         && opened_early.as_ref() != Some(&named.bundle_id)
                         && !phone.is_locked().await?
                     {
                         opened_early = Some(named.bundle_id.clone());
                         info!("opening early");
+                        ahead.finish().await;
                         phone.open(&named.bundle_id, None).await?;
                         self.keeper.opened(&named.bundle_id);
+                    } else if opened_early.is_none() && has_use_for_page && !phone.is_locked().await? {
+                        ahead.look(|last| phone.look_ahead(last));
                     }
                 }
                 Some(Some(FromApp::Task { id, text })) => {
@@ -453,7 +485,9 @@ impl Service {
                     hearing = None;
                     self.recall(&id);
                     if !self.is_begun(&id) {
-                        let wish = Wish { id: &id, is_watched: true, request: &text, words: &text, is_new_talk: false, share: None };
+                        let page = ahead.page().await.cloned().map(|page| agent::shown(&phone, page, &text));
+                        ahead.forget();
+                        let wish = Wish { id: &id, is_watched: true, request: &text, words: &text, is_new_talk: false, page: page.as_ref(), share: None };
                         let begun = Instant::now();
                         let result = self.fulfil(wish, guess.take(), &mut phone, &catalog, app.as_mut()).await?;
                         self.keeper.worked(begun);

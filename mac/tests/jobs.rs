@@ -9,7 +9,7 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
-use freefall::agent::{Agent, AgentError, Event, Outcome, Proof, Task};
+use freefall::agent::{Agent, AgentError, Event, Outcome, Proof, Start, Task};
 use freefall::brain::{Brain, BrainError, Thinker};
 use freefall::consent::{Consent, JUDGE, JUDGE_MODEL, Judge};
 use freefall::core::catalog::Catalog;
@@ -458,7 +458,7 @@ impl<'a> Team<'a> {
         let run = async {
             match &aim {
                 Aim::Proof(_, _, proof) => Agent::prove(&mut self.phone, &mut claude, self.catalog, task, proof, &tell).await,
-                _ => Agent::run(&mut self.phone, &mut claude, self.catalog, task, None, &tell).await,
+                _ => Agent::run(&mut self.phone, &mut claude, self.catalog, task, Start::Blank, &tell).await,
             }
         };
         let result = tokio::select! {
@@ -923,7 +923,7 @@ async fn walk(world: &World, lines: &[&str]) -> (Vec<Duration>, Option<String>) 
     let book = Book::new(&mut team.disk, "a1", scenario.said, None);
     let task = Task { request: scenario.said, words: scenario.said, plans: &mut team.plans, layouts: &mut team.layouts, facts: Vec::new(), is_following: false, known, limits: Limits { may_change: true, apps: None }, consent, book, hands: None, stopped };
     let mut nobody = Claude::new(scenario, false, false, 0);
-    let end = Agent::run(&mut phone, &mut nobody, &catalog, task, None, &tell).await;
+    let end = Agent::run(&mut phone, &mut nobody, &catalog, task, Start::Blank, &tell).await;
     let (steps, problem) = steps.into_inner().unwrap_or_else(PoisonError::into_inner);
     (steps, problem.or(end.err().map(|error| error.to_string())))
 }

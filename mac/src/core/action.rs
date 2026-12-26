@@ -28,6 +28,8 @@ pub enum Action {
     Set(Aim, String),
     Enter,
     Scroll(Direction),
+    /// To the beginning of a page, however long it is.
+    Top,
     /// Goes on for so many pages and tells all that stands on them.
     ReadOn(Direction, usize),
     Back,
@@ -120,6 +122,7 @@ pub fn parse(line: &str) -> Result<Action, Unreadable> {
             Action::Set(aim, quoted(after).ok_or_else(unreadable)?.0)
         }
         "enter" => Action::Enter,
+        "scroll" if rest == "top" => Action::Top,
         "scroll" => Action::Scroll(direction(rest).ok_or_else(unreadable)?),
         "read" => {
             let (way, pages) = rest.split_once(char::is_whitespace).unwrap_or((rest, "5"));

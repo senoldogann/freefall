@@ -23,6 +23,7 @@ final class Hands {
     private let events = EKEventStore()
     private let places = Places()
     private let volume = Volume()
+    private let rates = Rates()
     private let calendar = Calendar.current
     private var turkish: Turkish { Turkish(calendar: calendar) }
     /// How to take back what was done for the last request, and what it was.
@@ -51,6 +52,9 @@ final class Hands {
         case let .agenda(day): try agenda(day)
         case let .weather(day, place): try await weather(day, place)
         case let .fact(fact): tell(fact)
+        case let .answer(answer): answer
+        case let .exchange(exchange): try await rates.answer(exchange)
+        case let .chance(chance): decide(chance)
         case let .loudness(loudness): try await set(loudness)
         case .alarms: try listAlarms()
         case let .silence(which): try silence(which)
@@ -273,6 +277,14 @@ final class Hands {
         case .storage:
             let free = try? URL.homeDirectory.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]).volumeAvailableCapacityForImportantUsage
             return "\((free ?? 0) / 1_000_000_000) GB boş yerin var."
+        }
+    }
+
+    private func decide(_ chance: Chance) -> String {
+        switch chance {
+        case .coin: Bool.random() ? "Yazı." : "Tura."
+        case .dice: "\(Int.random(in: 1...6)) geldi."
+        case let .number(range): "\(Int.random(in: range))."
         }
     }
 

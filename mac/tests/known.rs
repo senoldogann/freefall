@@ -6,7 +6,7 @@ mod phone;
 
 use std::time::Duration;
 
-use freefall::agent::{Agent, AgentError, Outcome, Task};
+use freefall::agent::{Agent, AgentError, Outcome, Start, Task};
 use freefall::brain::BrainError;
 use freefall::consent::{Consent, Judge};
 use freefall::core::guard::{Limits, Mode};
@@ -109,7 +109,7 @@ async fn walk(case: &Case, faults: &[Fault], thinker: &'static [&'static str], j
     let start = Instant::now();
     let work = async {
         tokio::select! {
-            report = Agent::run(&mut phone, &mut brain, &catalog, task, None, &|_| ()) => report,
+            report = Agent::run(&mut phone, &mut brain, &catalog, task, Start::Blank, &|_| ()) => report,
             () = async { fate.interruption().await; stop.send_replace(true); std::future::pending().await } => unreachable!("it only stops the other"),
         }
     };
