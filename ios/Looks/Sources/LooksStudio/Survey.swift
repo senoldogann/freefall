@@ -73,17 +73,26 @@ public struct Pixels {
         self.scale = scale
     }
 
-    /// Red, green and blue of a sample every few points, each 0...1.
+    /// Red, green and blue of a sample every few points, each 0...1. A sample is what lies behind one stroke of a letter and around it, five
+    /// points wide: a star of less than a point, which every graphics chip puts elsewhere, hides no letter.
     public func samples(in area: CGRect, every step: CGFloat) -> [[Double]] {
-        stride(from: area.minY, to: area.maxY, by: step).flatMap { y in stride(from: area.minX, to: area.maxX, by: step).compactMap { x in color(x, y) } }
+        stride(from: area.minY, to: area.maxY, by: step).flatMap { y in stride(from: area.minX, to: area.maxX, by: step).compactMap { x in mean(x, y) } }
     }
 
-    private func color(_ x: CGFloat, _ y: CGFloat) -> [Double]? {
-        let column = Int(x * scale), row = Int(y * scale)
-        guard (0..<width).contains(column), (0..<height).contains(row) else { return nil }
-        // the camera writes blue, green, red
-        let start = (row * width + column) * 4
-        return [2, 1, 0].map { Double(bytes[start + $0]) / 255 }
+    private func mean(_ x: CGFloat, _ y: CGFloat) -> [Double]? {
+        let side = Int(5 * scale), left = Int(x * scale), top = Int(y * scale)
+        let columns = max(0, left)..<max(0, left, min(width, left + side)), rows = max(0, top)..<max(0, top, min(height, top + side))
+        guard !columns.isEmpty, !rows.isEmpty else { return nil }
+        var (blue, green, red) = (0, 0, 0)
+        for row in rows {
+            for start in columns.lazy.map({ (row * width + $0) * 4 }) {
+                // the camera writes blue, green, red
+                blue += Int(bytes[start])
+                green += Int(bytes[start + 1])
+                red += Int(bytes[start + 2])
+            }
+        }
+        return [red, green, blue].map { Double($0) / Double(255 * columns.count * rows.count) }
     }
 }
 #endif

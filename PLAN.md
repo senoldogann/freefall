@@ -18,14 +18,14 @@ One after the other, from the top (`AGENTS.md`, the rule for every message). Wha
    tests. First of all (J3): the agent goes on too early while he does his part. `Runner::watch` takes a page that has changed and
    holds still for done, so when iOS wanted a phrase three times it took the page back after the first (2026-12-26 18:42). It has to
    know what shows that he is done, and wait for that or for his word. Proof: three phrases, a sign-in and a code, each with pauses.
+   Then weather and the nearest place without a screen, and pages read with half the questions (research_notes/2026-12-26-apple.md).
 5. Without the Mac the phone does by itself what needs no thought: abilities and opening apps, nothing that has to be copied to it. Who thinks
    then is chosen on the page "Beyin": the Claude app through its intent "Ask Claude" in Shortcuts, which counts toward the owner's
    plan (first to be tried: does it give its text back, unseen, and how fast), the API credit of his team plan, or nobody. After a restart
    of the phone the app leads him through the way in.
 6. The Dynamic Island that stays open, in the design the owner chooses. Then the vault, if he says yes.
-7. "Hey ajan, ..." without a touch. First the way of iOS itself, Vocal Shortcuts (Settings, Accessibility), with the shortcut "Freefall'a söyle":
-   does it take a Turkish phrase, work locked and behind other apps, and hear what is said in the same breath? 20 tries, and the battery
-   over a night. A microphone of our own that is always open only if that fails.
+7. "Hey ajan, ..." without a touch. iOS's own Vocal Shortcuts hear nothing with a dark screen off the charger (research_notes/2026-12-26-apple.md).
+   So first ten minutes with it and with "Hey Siri, Freefall dinle"; a microphone of our own that is always open only if both fail.
 
 ## How to work with this file
 
