@@ -1026,7 +1026,8 @@ impl Translator for Eyes {
             return Err(AxError::Closed);
         }
         match (kind, object) {
-            (4, _) => {
+            // only one app runs here, so whoever asks for one by its process means that one
+            (1 | 4, _) => {
                 let state = lock(&self.state);
                 let root = Self::root(&state);
                 let fields = HashMap::from([("pid".into(), Data::Int(root.pid.into())), ("objectID".into(), Data::Int(root.id.into())), ("isApplicationElement".into(), Data::Bool(true))]);

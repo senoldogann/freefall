@@ -62,4 +62,11 @@ The control "Freefall'a söyle" was put on the Action button, into Control Cente
 From Control Center it listens with no app opened. The Action button was held by the engine (`IndigoHidClient`, page 0x0B, usage 0x2D): 850,
 950 and 1100 ms made it listen with the app from before still in front, 550 and 700 ms did not. That was the open link of the way from Camera
 Control to listening without a visit to the app (2026-12-26-island.md); open is whether a press of Camera Control can be seen in time.
-The first gesture after connecting to the phone anew was lost on five connections, which nobody has explained yet.
+On the page of the Action button the first gesture after every new connection was lost, five times; in Ayarlar and for Control Center it was
+not (six of six), so it is that page and nothing to build for.
+
+## What makes a step no faster
+
+Less motion ("Hareketi Azalt"), switched on while the agent works: a new page of Ayarlar is there after 0.48 s with it and 0.47 to 0.51 s
+without (15 pushes each), so it stays as the owner has it. What does help: a page behind a link can be read from its own app 0.4 s before iOS
+says that it is in front (0.43 to 0.73 instead of 0.81 to 1.13 s, three pages), and so switches are turned without waiting for that.

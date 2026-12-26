@@ -129,7 +129,7 @@ pub fn switch(said: &str) -> Option<&'static Switch> {
 const TIME_TO_APPEAR: Duration = Duration::from_secs(3);
 /// A switch that was pressed shows it within this time, or something asks first.
 const TIME_TO_TURN: Duration = Duration::from_millis(1500);
-const BETWEEN_LOOKS: Duration = Duration::from_millis(60);
+const BETWEEN_LOOKS: Duration = Duration::from_millis(20);
 
 pub async fn turn<D: Device>(name: &str, is_on: bool, phone: &mut D) -> Result<(), Trouble> {
     let Some(switch) = switch(name) else {
@@ -202,19 +202,16 @@ async fn flip<D: Device>(identifier: &str, is_on: bool, phone: &mut D) -> Result
     Ok(())
 }
 
-/// The first switch like this on the page of the process, as soon as there is one.
+/// The first switch like this on the page of the process, as soon as there is one. The app is asked itself: it has its page 0.4 s before
+/// iOS says that it is in front (four pages, 2026-12-26).
 async fn find<D: Device>(process: i64, phone: &D, patience: Duration, is_it: impl Fn(&Item) -> bool) -> Result<Option<Item>, Trouble> {
     let start = Instant::now();
     loop {
-        let root = ax::front_app(phone.eyes()).await?;
-        let elements = match root.pid == process {
-            // what is just leaving is nobody's business here, and iOS may put it to sleep in the middle of an answer
-            false => Vec::new(),
-            true => match ax::walk(phone.eyes(), root).await {
-                // what is just coming has nothing to show
-                Err(AxError::Refused { .. }) => Vec::new(),
-                elements => elements?,
-            },
+        let read = async { ax::walk(phone.eyes(), ax::app_by_process(phone.eyes(), process).await?).await };
+        let elements = match read.await {
+            // what is just coming has nothing to show
+            Err(AxError::Refused { .. } | AxError::Archive(_)) => Vec::new(),
+            elements => elements?,
         };
         let found = screen::encode("", &elements).items.into_iter().find(|item| item.role == Role::Switch && is_it(item));
         if found.is_some() || start.elapsed() > patience {

@@ -301,6 +301,58 @@ async fn run(phone: &mut Phone, what: &str, rest: &str, opened: &mut Vec<i64>) -
             phone.hold_button(u64::from_str_radix(page, 16)?, u64::from_str_radix(number, 16)?, Duration::from_millis(time.parse()?)).await?;
             "held".into()
         }
+        // calm:<on|off>: less motion in every app
+        "calm" => {
+            phone.perform(&Command::Look(freefall::core::command::Look::LessMotion, rest == "on")).await?;
+            format!("in {:.0} ms", ms(start))
+        }
+        // pushes:<times>,<name>,<heading>: opens a row of Ayarlar and goes back, and tells when the new heading is there and when the page holds still
+        "pushes" => {
+            let parts: Vec<&str> = rest.split(',').collect();
+            let &[times, name, heading] = parts.as_slice() else { return Err("pushes:times,name,heading".into()) };
+            let mut told = [Vec::new(), Vec::new(), Vec::new(), Vec::new()];
+            for _ in 0..times.parse()? {
+                for (at, (press, wait)) in [(name, heading), ("BackButton", name)].into_iter().enumerate() {
+                    let before = page(phone, None).await?;
+                    let target = find(&before, press)?;
+                    let start = Instant::now();
+                    ax::act(phone.eyes(), target.object, Act::Press).await?;
+                    let (mut there, mut last) = (None, Vec::new());
+                    while ms(start) < 3000.0 {
+                        let Ok(now) = page(phone, None).await else { continue };
+                        let is_new = find(&now, wait).is_ok_and(|item| !before.iter().any(|old| old.object == item.object));
+                        if is_new && there.is_none() {
+                            there = Some(ms(start));
+                        }
+                        if is_new && labels(&now) == labels(&last) {
+                            break;
+                        }
+                        last = now;
+                    }
+                    told[at * 2].push(there.unwrap_or(9999.0) as u64);
+                    told[at * 2 + 1].push(ms(start) as u64);
+                    tokio::time::sleep(Duration::from_millis(500)).await;
+                }
+            }
+            told.iter_mut().for_each(|times| times.sort_unstable());
+            format!("in: there {:?}, still {:?}; back: there {:?}, still {:?}", told[0], told[1], told[2], told[3])
+        }
+        // reach:<link> <name>: when a page behind a link has something, asked of its own process and as soon as it is in front
+        "reach" => {
+            let (link, name) = rest.split_once(' ').ok_or("reach:link name")?;
+            let pid = phone.open("com.apple.Preferences", Some(link)).await?;
+            let asked = ms(start);
+            let (mut own, mut front) = (None, None);
+            while ms(start) < 4000.0 && (own.is_none() || front.is_none()) {
+                if own.is_none() && tokio::time::timeout(Duration::from_millis(1500), page(phone, Some(pid))).await.is_ok_and(|page| page.is_ok_and(|page| find(&page, name).is_ok())) {
+                    own = Some(ms(start) as u64);
+                }
+                if ax::front_app(phone.eyes()).await.ok().map(|app| app.pid) == Some(pid) && page(phone, None).await.is_ok_and(|page| find(&page, name).is_ok()) {
+                    front = Some(ms(start) as u64);
+                }
+            }
+            format!("asked in {asked:.0} ms, {name} by itself after {own:?}, in front after {front:?}")
+        }
         // drag:<x1>,<y1>,<x2>,<y2>,<ms>: a finger that moves, in thousandths of the screen
         "drag" => {
             let numbers: Vec<u32> = rest.split(',').map(str::parse).collect::<Result<_, _>>()?;
