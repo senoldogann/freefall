@@ -114,6 +114,7 @@ final class Assistant {
 
     private init() {
         readPast()
+        learnNames()
         showLastSeen()
         link.onMessage = { [weak self] in self?.take($0) }
         link.onWork = { [weak self] id, op in self?.work(id, op) }
@@ -152,8 +153,12 @@ final class Assistant {
             ownWayChanged()
         }
         wake()
+        learnNames()
         hands.visits.goOn()
     }
+
+    /// Somebody may be new in his contacts, or he has just allowed them to be read.
+    private func learnNames() { Task { ear.spelling = await KnownPeople.spelling() } }
 
     /// Runs for as long as the app is in front. A Mac that did not hear the first call, because it was just starting or the network was
     /// changing, would otherwise stay away until the owner speaks or opens the app again (2026-12-26).

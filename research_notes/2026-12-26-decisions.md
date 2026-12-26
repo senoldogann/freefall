@@ -131,3 +131,14 @@ new instructions at the same time, tests/planner.rs with the real Claude, 2026-1
 
 One of the wrong plans wrote to three people and named only the first as proof, so two could have been left out with a "done". The first line
 of the slowest tenth stays at 1.9 s instead of 1.2.
+
+## Names the recognizer does not know
+
+The owner lives in Finland and says "Yulia'yı ara" for the Julia in his contacts. Measured on the Mac with DictationTranscriber (tr-TR, progressiveShortDictation),
+the voices Yelda and Cem, nine foreign names, 18 clips. Right, by what `AnalysisContext.contextualStrings` was told: nothing 1, the names as they are
+written 4, as Turkish says them ("Yukka", "Yuhani") 6, both 6. Twelve clips with Turkish names and ordinary sentences were the same in all four. Neither voice ever got
+"Yulia", "Yanne", "Yari" or "Yaana" through ("Hülya", "Ya neye", "Yarı", "Ya"), so it is open what the owner's own voice does.
+
+- What was heard gets the spelling of the contacts if exactly one of them sounds like it: j as y, w as v, ä as e, no letter twice. At the start of a sentence only with
+  an ending after an apostrophe, or "Yani" would become Jani.
+- A name that was heard as another one ("Hülya" for Julia) is not guessed: in the mode Full a call would go to the wrong person without a question.

@@ -1,4 +1,5 @@
 import AlarmKit
+import Contacts
 import CoreLocation
 import EventKit
 import Looks
@@ -333,6 +334,7 @@ final class Hands {
         case .reminders: _ = try? await events.requestFullAccessToReminders()
         case .alarms: _ = try? await AlarmManager.shared.requestAuthorization()
         case .place: await places.ask()
+        case .contacts: _ = try? await CNContactStore().requestAccess(for: .contacts)
         }
     }
 }
@@ -349,7 +351,7 @@ extension String {
 
 /// What the owner can allow Freefall to do by itself.
 enum Permission: CaseIterable, Identifiable {
-    case alarms, calendar, reminders, place
+    case alarms, calendar, reminders, place, contacts
 
     var id: Self { self }
 
@@ -359,6 +361,7 @@ enum Permission: CaseIterable, Identifiable {
         case .calendar: "Takvim"
         case .reminders: "Anımsatıcılar"
         case .place: "Bulunduğun yerin havası"
+        case .contacts: "Kişilerin adları"
         }
     }
 
@@ -368,6 +371,7 @@ enum Permission: CaseIterable, Identifiable {
         case .calendar: .calendar
         case .reminders: .list
         case .place: .weather
+        case .contacts: .person
         }
     }
 
@@ -377,6 +381,7 @@ enum Permission: CaseIterable, Identifiable {
         case .calendar: EKEventStore.authorizationStatus(for: .event) == .fullAccess
         case .reminders: EKEventStore.authorizationStatus(for: .reminder) == .fullAccess
         case .place: [.authorizedWhenInUse, .authorizedAlways].contains(CLLocationManager().authorizationStatus)
+        case .contacts: KnownPeople.isAllowed
         }
     }
 
@@ -387,6 +392,7 @@ enum Permission: CaseIterable, Identifiable {
         case .calendar: EKEventStore.authorizationStatus(for: .event) == .notDetermined
         case .reminders: EKEventStore.authorizationStatus(for: .reminder) == .notDetermined
         case .place: CLLocationManager().authorizationStatus == .notDetermined
+        case .contacts: CNContactStore.authorizationStatus(for: .contacts) == .notDetermined
         }
     }
 }

@@ -18,9 +18,10 @@ One after the other, from the top (`AGENTS.md`, the rule for every message). Wha
    day: a second Claude that only reads tells whether he is done (`mac/src/handover.rs`), and until then the page is his; "devam", "bitti"
    or "hazır" counts at once. On the Mac 25 of 25 pages right, 1.2 s each. Open, on the phone: three phrases, a sign-in and a code, each
    with pauses.
-   Then names that sound alike: "Yulia'yı ara" has to find Julia in the contacts. `People.number` (ios/App/Visits.swift) takes only the same
-   spelling today. On the phone alone, because the list of contacts never leaves it: nobody spelled like that, but one person who sounds like it, is
-   meant; of several he is asked. Proof: ten names of his contacts as he says them, and none taken for somebody else.
+   Then names that sound alike: "Yulia'yı ara" means the Julia in his contacts. Built 2026-12-26 for both ways, on the screen and by a link: the
+   recognizer is told the names as Turkish says them, and what it wrote gets the spelling of the contacts, on the phone alone
+   (`Spelling` in ios/Reflex). With two computer voices 6 instead of 1 of 18 foreign names right, no other sentence changed. Open: the app on the
+   phone, his yes to the contacts, and ten names in his own voice, none taken for somebody else.
    Then weather and the nearest place without a screen, and pages read with half the questions (research_notes/2026-12-26-apple.md).
 4. Without the Mac the phone does by itself what needs no thought: abilities and opening apps, nothing that has to be copied to it. Who thinks
    then is chosen on the page "Beyin": the Claude app through its intent "Ask Claude" in Shortcuts, which counts toward the owner's
