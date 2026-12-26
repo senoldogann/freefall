@@ -3,6 +3,18 @@
 Freefall operates its owner's iPhone: say it, and it is done. This file says what is being built, in which order, and
 what has been proved. It is loaded into every session through `CLAUDE.md`.
 
+## Now
+
+One after the other, from the top (`AGENTS.md`, the rule for every message). What is finished leaves this list.
+
+1. What runs on the phone is in `main`: #53, #54, then `perf/steps` with the first page and the looks. Waits for the owner's word on
+   #53 (keys) and on the looks (#50).
+2. What was begun is finished: the two branches still being checked (`perf/thinking`, `perf/right`) are taken or thrown away, all of it is
+   installed once and measured against the owner's own requests of a day.
+3. Freefall examines itself after a change of iOS (F8), before the beta ends on 2027-01-19.
+4. Requests that need no thought run in the phone without the Mac.
+5. The Dynamic Island that stays open, in the design the owner chooses. Then the vault, if he says yes.
+
 ## How to work with this file
 
 1. Read it before every task, and take the next open task whose needs are all done.
