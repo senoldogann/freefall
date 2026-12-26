@@ -15,7 +15,7 @@ use crate::core::job::{Gate, Job, Need, Next, Part};
 use crate::core::ledger::{self, Entry, Step};
 use crate::core::order::Order;
 use crate::core::proof;
-use crate::core::screen::{Role, Screen, reads_much_the_same, reads_the_same_but_for_numbers};
+use crate::core::screen::{Role, Screen, lines, reads_much_the_same, reads_the_same_but_for_numbers};
 use crate::core::words::fold;
 use crate::handover::Verdict;
 use crate::store::{Keep, StoreError};
@@ -292,8 +292,10 @@ pub trait Crew {
     fn check(&mut self, job: &Job, number: usize) -> impl Future<Output = Result<bool, Broken>>;
     /// Tells our app once more, under the number it knows, what it was told before. `None` if it does not answer.
     fn repeat(&mut self, key: &str, order: &Order) -> impl Future<Output = Option<Result<String, String>>>;
-    /// Brings the page to the front on which the owner has something to do.
-    fn lead_to(&mut self, gate: &Gate) -> impl Future<Output = Result<(), Broken>>;
+    /// Brings the page to the front on which the owner has something to do. False if the phone is locked: he finds it when he comes.
+    fn lead_to(&mut self, gate: &Gate) -> impl Future<Output = Result<bool, Broken>>;
+    /// Whether the owner has said or pressed something that nobody has looked at yet.
+    fn has_word(&self) -> bool;
     /// What the screen shows, for whoever waits for the owner.
     fn look(&mut self) -> impl Future<Output = Option<Screen>>;
     /// Has somebody look whether this screen shows that the owner is done, while everything else goes on. A new question takes the place of the last.
@@ -356,8 +358,6 @@ const MANY_LOOKS: usize = 12;
 const WATCH: i64 = 10;
 /// Seconds he has to look at something he asked for in between, before a job takes the screen again.
 const GLANCE: i64 = 10;
-/// Minutes in which nothing that was planned comes between the owner and the page he was called to: a code runs out that fast.
-const UNDISTURBED: i64 = 3;
 
 impl Runner {
     /// The job that can go on, and what comes next in it. What the owner asked for last comes first. Nobody is at it, so
@@ -430,8 +430,7 @@ impl Runner {
             return Ok(());
         }
         // once: if he goes elsewhere by himself after that, he fetches what the page asks for
-        if gate.need.is_by_hand() && !gate.was_led {
-            crew.lead_to(&gate).await?;
+        if gate.need.is_by_hand() && !gate.was_led && crew.lead_to(&gate).await? {
             job = job.led(number);
             save(crew.jobs(), job.clone())?;
         }
@@ -498,9 +497,9 @@ impl Runner {
         }
     }
 
-    /// Whether he is at a page now from which nothing that was planned may take him.
+    /// Whether he is at a page now from which nothing that was planned may take him: as long as somebody looks whether he is done.
     pub fn is_undisturbed(&self, jobs: &dyn Keep, now: DateTime) -> bool {
-        self.open_gate(jobs).is_some() && self.waiting.as_ref().is_some_and(|call| !call.is_left && now < call.since.saturating_add(UNDISTURBED.minutes()))
+        self.open_gate(jobs).is_some() && self.waiting.as_ref().is_some_and(|call| !call.is_left && !call.is_on_his_word && now < call.since.saturating_add(WATCH.minutes()))
     }
 
     /// If what the owner says is only about a job, this is what he hears: it goes on, it stops, or it is on its way already.
@@ -549,12 +548,17 @@ impl Runner {
             return save(crew.jobs(), job);
         }
         let screen = crew.look().await.filter(|screen| job.may_be_past(number, screen));
+        // he may have said no while the screen was read, and that comes before whatever anybody else has seen
+        if crew.has_word() {
+            return Ok(());
+        }
         if let Some((asked, verdict)) = self.watch.asked.take().map(|asked| (asked, crew.verdict())) {
             let Some(verdict) = verdict else {
                 self.watch.asked = Some(asked);
                 return Ok(());
             };
-            let is_there = screen.as_ref().is_some_and(|screen| reads_the_same_but_for_numbers(&asked, screen));
+            // to the last number: "3/3" may have become "1/3"
+            let is_there = screen.as_ref().is_some_and(|screen| lines(&asked) == lines(screen));
             if verdict == Verdict::Done && is_there {
                 return self.answer(crew.jobs(), true, now);
             }
@@ -588,7 +592,7 @@ impl Watch {
     fn is_worth_a_look(&self, screen: &Screen, now: DateTime) -> bool {
         let is_rested = self.pause.is_none_or(|(_, until)| now >= until);
         match &self.last {
-            Some((last, verdict)) if reads_the_same_but_for_numbers(last, screen) => is_rested && (*verdict == Verdict::Unknown || crate::core::screen::lines(last) != crate::core::screen::lines(screen)),
+            Some((last, verdict)) if reads_the_same_but_for_numbers(last, screen) => is_rested && (*verdict == Verdict::Unknown || lines(last) != lines(screen)),
             _ => is_rested || self.looks < MANY_LOOKS,
         }
     }

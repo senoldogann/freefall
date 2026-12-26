@@ -581,9 +581,13 @@ impl Crew for Team<'_> {
         tokio::time::timeout(Duration::from_secs(8), self.world.carry_out(self.fate, key, order)).await.ok().flatten()
     }
 
-    async fn lead_to(&mut self, gate: &Gate) -> Result<(), Broken> {
+    fn has_word(&self) -> bool {
+        false
+    }
+
+    async fn lead_to(&mut self, gate: &Gate) -> Result<bool, Broken> {
         let bundle_id = gate.apps.first().cloned().unwrap_or_default();
-        freefall::ports::Device::open(&mut self.phone, &bundle_id, None).await.map(drop).map_err(|_| Broken::Off)
+        freefall::ports::Device::open(&mut self.phone, &bundle_id, None).await.map(|_| true).map_err(|_| Broken::Off)
     }
 
     async fn look(&mut self) -> Option<Screen> {
