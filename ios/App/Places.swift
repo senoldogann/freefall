@@ -52,16 +52,16 @@ final class Places: NSObject, CLLocationManagerDelegate {
 
     /// Meters. Apple takes this as a hint only.
     private static let around = 6_000.0
-    private static let exact = 100.0
-    private static let fresh = Duration.seconds(60)
-    private static let timeToFind = Duration.seconds(10)
+    private nonisolated static let exact = 100.0
+    private nonisolated static let fresh = Duration.seconds(60)
+    private nonisolated static let timeToFind = Duration.seconds(10)
 
     /// "Mannerheimintie 14, Helsinki" without the town, which he knows.
     private static func street(of item: MKMapItem) -> String? {
         item.address.flatMap { ($0.shortAddress ?? $0.fullAddress).split(whereSeparator: { ",\n".contains($0) }).first.map(String.init) }.flatMap { $0 == item.name ? nil : $0 }
     }
 
-    private static func isGoodEnough(_ location: CLLocation) -> Bool {
+    private nonisolated static func isGoodEnough(_ location: CLLocation) -> Bool {
         (0...exact).contains(location.horizontalAccuracy) && -location.timestamp.timeIntervalSinceNow < fresh / .seconds(1)
     }
 
