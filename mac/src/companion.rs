@@ -331,6 +331,12 @@ pub fn pairing_link(key: &[u8]) -> String {
     format!("freefall://pair?key={}", hex(key))
 }
 
+/// The link that tells an app where this Mac is called, after it was deleted and put on the phone again away from home. The app has kept the key in
+/// the Keychain, and believes the address only with this proof, which is good for nothing else.
+pub fn bell_link(key: &[u8], address: Ipv4Addr) -> String {
+    format!("freefall://mac?address={address}&proof={}", proof(key, "bell", &address.to_string()))
+}
+
 /// For tests: has a debug build of the app hear these words.
 pub fn rehearsal_link(key: &[u8], words: &str) -> String {
     let words: String = url::form_urlencoded::byte_serialize(words.as_bytes()).collect();
@@ -364,6 +370,16 @@ fn is_proof(key: &[u8], who: &str, nonce: &str, proof: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The page of the link is seen by whoever is in the private network, so the key must not be on it.
+    #[test]
+    fn the_link_to_this_mac_proves_its_address_and_nothing_else() {
+        let (key, address) = ([7; 32], Ipv4Addr::new(100, 96, 8, 42));
+        let link = bell_link(&key, address);
+        let proof = link.strip_prefix("freefall://mac?address=100.96.8.42&proof=").expect("the address stands there");
+        assert!(is_proof(&key, "bell", "100.96.8.42", proof) && !is_proof(&key, "bell", "100.96.8.43", proof) && !is_proof(&key, "mac-call", "100.96.8.42", proof));
+        assert!(!link.contains(&hex(&key)));
+    }
     use crate::core::guard::Mode;
     use crate::core::page::{Kind, Row};
 

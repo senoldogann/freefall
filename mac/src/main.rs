@@ -1,7 +1,7 @@
 use std::time::Instant;
 
 use clap::{Parser, Subcommand};
-use freefall::agent::{Agent, Event, Outcome, Start, Task};
+use freefall::bell::Place; use freefall::companion; use freefall::agent::{Agent, Event, Outcome, Start, Task};
 use freefall::brain::{Brain, Thinker};
 use freefall::core::catalog::Catalog;
 use freefall::consent::{self, Consent, Judge};
@@ -38,6 +38,12 @@ enum Command {
         #[arg(long)]
         phone: String,
         app: std::path::PathBuf,
+    },
+    /// Prints the link that tells the app where this Mac is called
+    #[command(hide = true)]
+    Bell {
+        #[arg(long)]
+        phone: String,
     },
     /// Stops starting Freefall with this Mac
     Uninstall,
@@ -92,6 +98,12 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         Command::Unlock { phone } => {
             let passcode = store::passcode(&phone).ok_or("no passcode in the Keychain; see `freefall passcode`")?;
             println!("{:?}", Phone::connect(&mut Way::new(&phone, store::anywhere(&phone)?)).await?.unlock(&passcode).await?);
+            return Ok(());
+        }
+        Command::Bell { phone } => {
+            let there = store::anywhere(&phone)?.ok_or("the phone was never in the private network")?;
+            let place = Place::towards(there.address).await.ok_or("this Mac is not in the private network now")?;
+            println!("{}", companion::bell_link(&store::shared_key()?, place.own));
             return Ok(());
         }
         Command::Rehearse { words } => return Ok(freefall::control::rehearse(&words).await?),

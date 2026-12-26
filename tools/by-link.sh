@@ -13,7 +13,8 @@ codesign --verify --deep --strict $app || exit 1
 rm -rf $page && mkdir -p $page/files/Payload || exit 1
 cp -R $app $page/files/Payload/ && (cd $page/files && zip -qr -9 -X Freefall.ipa Payload) && rm -rf $page/files/Payload || exit 1
 name=$($tailscale status --json | python3 -I -c 'import json,sys; print(json.load(sys.stdin)["Self"]["DNSName"].rstrip("."))') || exit 1
-nohup python3 -I $ROOT/tools/update-page.py $page/files https://$name:$port > $page/log 2>&1 &!
+mac=$($FREEFALL bell --phone $FREEFALL_PHONE) || exit 1
+nohup python3 -I $ROOT/tools/update-page.py $page/files https://$name:$port "$mac" > $page/log 2>&1 &!
 $tailscale serve --bg --https=$port http://127.0.0.1:8794 > /dev/null || exit 1
 $FREEFALL install --phone $FREEFALL_PHONE || exit 1
 echo "https://$name:$port"

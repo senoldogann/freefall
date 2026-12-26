@@ -429,6 +429,12 @@ final class Assistant {
         if !link.pair(with: key) { newcomer = key }
     }
 
+    /// The same after this app was deleted and put here again.
+    func call(macAt address: String, proof: String) {
+        link.believe(address, proof)
+        link.open()
+    }
+
     func decide(onNewcomer isWelcome: Bool) {
         if isWelcome, let newcomer { link.replace(with: newcomer) }
         newcomer = nil
