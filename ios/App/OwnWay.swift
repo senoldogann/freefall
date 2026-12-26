@@ -21,6 +21,8 @@ final class OwnWay {
     /// Whether iOS runs it.
     private(set) var isOn = false
     var isReady: Bool { isOn && state.hasWay }
+    /// Whether something else than this tunnel, such as Tailscale's app, brings this phone and the Mac together.
+    private(set) var hasOtherNetwork = false
 
     @ObservationIgnored var onChange: () -> Void = {}
     @ObservationIgnored private var manager: NETunnelProviderManager?
@@ -28,6 +30,8 @@ final class OwnWay {
     @ObservationIgnored private var knownApps: String?
     /// What the Mac told before there was a tunnel to tell it to.
     @ObservationIgnored private var record: Data?
+    /// The address this tunnel had last. iOS takes it away some time after the tunnel was switched off.
+    @ObservationIgnored private var ownAddress: String?
 
     /// Longer than anything the engine does.
     private static let patience = Duration.seconds(20)
@@ -54,6 +58,10 @@ final class OwnWay {
         // it may have ended while it was asked, and somebody else may have noticed that by now
         let isOn = manager?.connection.status == .connected
         let state = isOn ? news ?? self.state : RouteWire.State()
+        ownAddress = news?.address ?? ownAddress
+        // it is asked for again when iOS says that the tunnel is down
+        let hasOtherNetwork = !isOn && PrivateNetwork.addresses.contains { $0 != ownAddress }
+        if hasOtherNetwork != self.hasOtherNetwork { self.hasOtherNetwork = hasOtherNetwork }
         guard isOn != self.isOn || state != self.state else { return }
         (self.isOn, self.state) = (isOn, state)
         if isOn, let record {

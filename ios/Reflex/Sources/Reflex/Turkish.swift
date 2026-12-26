@@ -29,6 +29,9 @@ public struct Turkish: Sendable {
         String(format: "%02d.%02d", calendar.component(.hour, from: date), calendar.component(.minute, from: date))
     }
 
+    /// The times in a sentence of the Mac, which writes "08:00", the way they are written here.
+    public static func dotted(_ text: String) -> String { text.replacing(/\b(\d{2}):(\d{2})\b/) { "\($0.1).\($0.2)" } }
+
     /// "07.00'de"
     public func at(_ date: Date) -> String {
         let minute = calendar.component(.minute, from: date)

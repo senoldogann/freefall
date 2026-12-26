@@ -71,6 +71,8 @@ final class Assistant {
     private var isLocked: Bool { locked != nil || !UIApplication.shared.isProtectedDataAvailable }
     private static let timeToLock = Duration.seconds(15)
     @ObservationIgnored private var toldAddress: String?
+    /// What the Mac is doing, while it works.
+    @ObservationIgnored private var doing: Doing?
     @ObservationIgnored private var wasOutside = false
     #if DEBUG
     /// Opens a link to this app without iOS, which refuses that to an app behind others.
@@ -85,7 +87,9 @@ final class Assistant {
     /// The request or job that was stopped last. A Mac that did not hear it is told again.
     @ObservationIgnored private var stopped: String?
     /// A result is being told, and nothing else is shown until that is over.
-    @ObservationIgnored private var isTelling = false
+    private var isTelling = false
+    /// The answer that is said once more, because the owner asked for it.
+    private var reading: UUID?
     @ObservationIgnored private var waiting: Task<Void, Never>?
     @ObservationIgnored private var saving: Task<Void, Never>?
     /// The request at hand makes sense in every word.
@@ -216,7 +220,7 @@ final class Assistant {
         if phase != .listening { try await listen() }
         // that one may still be opening the microphone, and an app that has just come to the front may not show an island yet
         for _ in 0..<10 where phase == .listening && (hearing == nil || !island.isShown) {
-            island.show(IslandState(phase: .listening, text: heard, altitude: altitude, inquiry: nil, outfit: Wardrobe.outfit))
+            island.show(IslandState(phase: .listening, text: heard, altitude: altitude, inquiry: nil, outfit: Wardrobe.outfit, doing: nil))
             try? await Task.sleep(for: .milliseconds(100))
         }
         guard phase != .listening || island.isShown else {
@@ -312,16 +316,53 @@ final class Assistant {
         hearing = Task { handOver() }
     }
 
-    /// Lets a voice say who it is, for whoever is choosing one.
-    func introduce(_ voice: Voice) {
+    /// Lets a voice say who it is, for whoever is choosing one, and returns when it is silent again.
+    func introduce(_ voice: Voice) async {
         guard !phase.isBusy else { return }
         hearing?.cancel()
-        hearing = Task {
+        let saying = Task {
+            // the one before may just have been stopped
+            await mouth.finishClosing()
+            guard !Task.isCancelled else { return }
             await mouth.say("Merhaba, ben \(voice.name). Söyle, hemen yapayım.", as: voice)
             guard !Task.isCancelled else { return }
             mouth.breatheOut()
         }
+        hearing = saying
+        await saying.value
     }
+
+    /// He has heard enough of it.
+    func stopIntroducing() {
+        guard !phase.isBusy else { return }
+        hearing?.cancel()
+        hearing = nil
+        mouth.hush()
+        mouth.breatheOut()
+    }
+
+    /// Whether what came of the last request is being said.
+    var isReading: Bool { isTelling || reading != nil }
+
+    /// Says what came of the last request once more, also for whoever has the voice switched off.
+    func readAloud() {
+        guard phase == .landed || phase == .failed, !isReading else { return }
+        hearing?.cancel()
+        let id = UUID()
+        reading = id
+        hearing = Task {
+            // whatever was asked since has its own voice
+            defer { if reading == id { reading = nil } }
+            await mouth.finishClosing()
+            guard !Task.isCancelled else { return }
+            await mouth.say(status, as: Voice.chosen)
+            guard !Task.isCancelled else { return }
+            mouth.breatheOut()
+        }
+    }
+
+    /// He has heard enough. What waits for the end of the answer goes on.
+    func hush() { mouth.hush() }
 
     /// The owner's yes or no to what was asked.
     func answer(_ isGiven: Bool) {
@@ -410,7 +451,7 @@ final class Assistant {
         isClear = isKnown
         // what the phone does by itself the Mac need not think about
         if !isKnown { link.send(.hearing(text)) }
-        island.show(IslandState(phase: .listening, text: text, altitude: altitude, inquiry: nil, outfit: Wardrobe.outfit))
+        island.show(IslandState(phase: .listening, text: text, altitude: altitude, inquiry: nil, outfit: Wardrobe.outfit, doing: nil))
     }
 
     fileprivate func handOver() {
@@ -522,7 +563,9 @@ final class Assistant {
         case .notices: notices = message.notices ?? []
         case .working:
             guard phase == .working else { return }
-            steps += 1
+            // a thought is no step on the way
+            if message.doing != .thinking { steps += 1 }
+            doing = message.doing
             show(.working, text)
         case .look:
             // iOS waits for his face, and he may have put the phone down
@@ -676,7 +719,14 @@ final class Assistant {
 
     private func remember(_ request: String, _ text: String, kept: String, _ hasWorked: Bool) {
         readPast()
-        past = Array(([Turn(id: UUID(), request: request, result: kept, hasWorked: hasWorked, date: .now, answer: text)] + past).prefix(50))
+        past = Array(([Turn(id: UUID(), request: request, result: kept, hasWorked: hasWorked, date: .now, answer: text)] + past).prefix(PastState.most))
+        keepPast()
+    }
+
+    /// The owner does not want it in the list any more.
+    func removePast(_ id: Turn.ID) {
+        readPast()
+        past.removeAll { $0.id == id }
         keepPast()
     }
 
@@ -734,7 +784,8 @@ final class Assistant {
         status = text
         if phase != .asking { inquiry = nil }
         guard phase != .idle else { return }
-        let state = IslandState(phase: phase, text: text, altitude: altitude, inquiry: inquiry, outfit: Wardrobe.outfit)
+        if phase != .working { doing = nil }
+        let state = IslandState(phase: phase, text: text, altitude: altitude, inquiry: inquiry, outfit: Wardrobe.outfit, doing: doing)
         if let problem = island.show(state) { link.send(.note("no island: \(problem)")) }
     }
 

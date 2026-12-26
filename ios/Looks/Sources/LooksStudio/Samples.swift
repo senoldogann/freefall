@@ -13,11 +13,14 @@ public enum Samples {
         case .working: [.fullTrust(end: "bitiş 14:30")]
         default: []
         }
-        return HomeState(flight: flight(phase), notices: notices, needsPermission: false, past: phase == .landed || phase == .failed ? past : [])
+        return HomeState(flight: flight(phase), notices: notices, needsPermission: false, hasPast: phase == .landed || phase == .failed)
     }
 
     /// The first start: nothing is allowed, nothing is connected, nothing was asked.
-    public static let firstStart = HomeState(flight: flight(.idle), notices: [.noMac], needsPermission: true, past: [])
+    public static let firstStart = HomeState(flight: flight(.idle), notices: [.noMac], needsPermission: true, hasPast: false)
+
+    /// As the app is opened most of the time: connected, and used before.
+    public static let used = HomeState(flight: flight(.idle), notices: [], needsPermission: false, hasPast: true)
 
     /// Everything at once, and an answer that takes many lines. It has to be read by scrolling, not cut off.
     public static let crowded = HomeState(
@@ -26,7 +29,7 @@ public enum Samples {
             status: "Üç randevun var: 09.30'da diş hekimi, 13.00'te Elif'le öğle yemeği, 17.45'te veli toplantısı. Akşam yağmur bekleniyor, eve dönerken trafik yoğun olabilir. Yarın sabah için alarmın 07.00'ye kurulu.",
             inquiry: nil
         ),
-        notices: [.warning(ending), .fullTrust(end: "sen bitirene kadar")], needsPermission: true, past: past
+        notices: [.warning(ending), .fullTrust(end: "sen bitirene kadar")], needsPermission: true, hasPast: true
     )
 
     /// A request of several steps that waits for the owner, with every state a step can have.
@@ -65,7 +68,7 @@ public enum Samples {
     public static func island(_ phase: Phase, _ outfit: Outfit) -> IslandState {
         let flight = flight(phase)
         let text = phase == .listening ? flight.heard : flight.status
-        return IslandState(phase: phase, text: text, altitude: flight.altitude, inquiry: flight.inquiry, outfit: outfit)
+        return IslandState(phase: phase, text: text, altitude: flight.altitude, inquiry: flight.inquiry, outfit: outfit, doing: phase == .working ? .searching : nil)
     }
 
     public static let inquiry = Inquiry(
@@ -73,10 +76,21 @@ public enum Samples {
         content: "Yarın akşam yedide sizde oluruz, gelirken bir şey getirelim mi?", yes: "Gönder"
     )
 
-    public static let past = [
-        ("Yarın sabah 7'ye alarm kur", "Alarm yarın 07.00'de çalacak.", true),
-        ("Ali'ye geliyorum yaz", "Gönderildi.", true),
-        ("Netflix'i aç", "Mac'ine ulaşamadım.", false),
-        ("saat kaç", "Saat 14.05.", true),
-    ].map { PastRequest(id: UUID(), request: $0.0, result: $0.1, hasWorked: $0.2) }
+    /// Long answers of every kind: a day, a list with distances, a recipe, steps, and nothing but prose.
+    public static let answers: [(name: String, state: HomeState)] = [
+        ("day", "Bugün neler var, akşam hava nasıl, yarın alarmım kurulu mu?", "Üç randevun var, akşam yağmurlu. 09.30'da diş hekimi, Merkez Kliniği, 2. kat. 13.00'te Elif'le öğle yemeği, Liman Lokantası. 17.45'te veli toplantısı, okulda B salonu. En yüksek 4°, en düşük -1°. Eve dönerken trafik yoğun olabilir, toplantıdan sonra 25 dakika sürer. Yarın sabah için alarmın 07.00'ye kurulu."),
+        ("list", "Yakınımdaki açık eczaneleri söyle", "En yakını Merkez Eczanesi, 350 metre. Yedi eczane daha açık: Çınar Eczanesi, 600 m, 20.00'ye kadar; İstasyon Eczanesi, 900 m, 22.00'ye kadar; Güneş Eczanesi, 1,2 km, 20.00'ye kadar; Liman Eczanesi, 1,4 km, 21.00'e kadar; Park Eczanesi, 1,9 km, 19.00'a kadar; Şifa Eczanesi, 2,3 km, gece yarısına kadar; Üniversite Eczanesi, 3,1 km, 21.00'e kadar."),
+        ("recipe", "Mercimek çorbası nasıl yapılır?", "Mercimek çorbası 35 dakikada hazır. Malzemeler: 1,5 su bardağı kırmızı mercimek, 1 soğan, 1 havuç, 2 yemek kaşığı tereyağı, 7 su bardağı su, tuz.\nYapılışı:\n1. Soğanı ve havucu tereyağında kavur, 5 dakika.\n2. Mercimeği ve suyu koy, kapağı kapalı kısık ateşte pişir, 25 dakika.\n3. Blenderdan geçir, limonla servis et.\nKoyu gelirse sıcak su ekle. Buzdolabında kapalı kapta üç gün durur."),
+        ("prose", "Kuzey ışıkları neden oluşur?", "Güneşten gelen parçacıklar havayı ısıtır. Güneş sürekli elektrik yüklü parçacıklar saçar, Dünya'nın manyetik alanı da bunları kutuplara doğru yönlendirir. Parçacıklar yüz kilometre kadar yukarıda oksijen ve azota çarpar. Yeşil ve kırmızı ışık oksijenden, mavi ve mor ışık azottan gelir. Görmek için gökyüzü karanlık ve açık olmalı, en iyi zaman eylülle mart arasında gece yarısına yakın saatlerdir."),
+    ].map { name, question, text in
+        (name, HomeState(flight: Flight(phase: .landed, altitude: 0, heard: question, status: text, inquiry: nil), notices: [], needsPermission: false, hasPast: true))
+    }
+
+    /// The same, but nearly everything else is there as well.
+    public static let crowdedAnswer: HomeState = {
+        var state = crowded
+        state.flight = answers[0].state.flight
+        state.isReading = true
+        return state
+    }()
 }

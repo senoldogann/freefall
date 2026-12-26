@@ -51,11 +51,11 @@ extension Look: Equatable {
     public static func == (one: Look, other: Look) -> Bool { one.id == other.id && one.motion == other.motion }
 }
 
-/// Who draws "Freefall" and the button of the settings at the top of the screen.
+/// Who draws "Freefall" and the buttons of the history and the settings at the top of the screen.
 public enum TitleBar: Hashable, Sendable {
     /// iOS, in its own bar.
     case system
-    /// The look, which has to place `HomeParts.wordmark` and `HomeParts.settings` itself.
+    /// The look, which has to place `HomeParts.wordmark` and `HomeParts.corner` itself.
     case own
 }
 

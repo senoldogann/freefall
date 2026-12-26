@@ -41,6 +41,7 @@ private struct Surfacing<Outline: InsettableShape>: ViewModifier {
                 shape
                     .fill(use == .main ? colors.deep : colors.card.opacity(look.surface == .solid ? 1 : 0.6))
                     .strokeBorder(use == .main || look.surface != .solid ? .clear : colors.line, lineWidth: 1)
+                    .overlay { if look.surface != .solid, use != .main { GlassEdge(shape: shape) } }
             }
         } else {
             #if os(iOS)
@@ -49,6 +50,17 @@ private struct Surfacing<Outline: InsettableShape>: ViewModifier {
             // the tint of glass needs the window server, which the pictures of LooksShots do without
             content.background { if use == .main { shape.fill(colors.deep.opacity(0.92)) } }.glassEffect(glass, in: shape)
             #endif
+        }
+    }
+
+    private struct GlassEdge: View {
+        let shape: Outline
+
+        /// Light along the edge, as glass has it. Pictures are drawn without the glass of iOS.
+        var body: some View {
+            let light = Shade(0xFFFFFF, opacity: 1).color
+            shape.strokeBorder(LinearGradient(colors: [light.opacity(0.55), light.opacity(0.10), light.opacity(0.30)], startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: 1.6)
+            shape.strokeBorder(.line, lineWidth: 0.7)
         }
     }
 

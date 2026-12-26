@@ -22,10 +22,29 @@ public struct IslandMark: View {
     public init(state: IslandState) { self.state = state }
 
     public var body: some View {
-        look.drawing.anyMark(state.flight)
+        Group {
+            // whatever the look: what is being done is said by the same signs
+            if state.phase == .working, let doing = state.doing { DoingMark(doing: doing) } else { look.drawing.anyMark(state.flight) }
+        }
+        .frame(width: 24, height: 24)
+        .accessibilityElement()
+        .accessibilityLabel(Text(state.phase.title))
+    }
+}
+
+/// The sign of what is being done, with an arc that goes round it.
+struct DoingMark: View {
+    let doing: Doing
+
+    var body: some View {
+        Sign(doing.glyph)
+            .typeset(\.heading)
+            .fontWeight(.bold)
+            .foregroundStyle(.signal)
+            .contentTransition(.symbolEffect(.replace))
+            .scaleEffect(0.62)
             .frame(width: 24, height: 24)
-            .accessibilityElement()
-            .accessibilityLabel(Text(state.phase.title))
+            .overlay { Arc(width: 2.5) }
     }
 }
 

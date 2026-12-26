@@ -1,0 +1,22 @@
+{
+ "images": [
+  {
+   "idiom": "universal",
+   "filename": "vermilion-default.png"
+  },
+  {
+   "idiom": "universal",
+   "filename": "vermilion-dark.png",
+   "appearances": [
+    {
+     "appearance": "luminosity",
+     "value": "dark"
+    }
+   ]
+  }
+ ],
+ "info": {
+  "author": "xcode",
+  "version": 1
+ }
+}

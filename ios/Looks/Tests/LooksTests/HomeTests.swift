@@ -8,9 +8,11 @@ import Testing
 struct HomeTests {
     @Test("every part that has something to show is on the screen, and only once", arguments: Look.all, Phase.allCases)
     func parts(look: Look, phase: Phase) throws {
-        var expected: Set<HomePart> = [.stage, .notices, .controls, .wordmark, .settings]
+        var expected: Set<HomePart> = [.stage, .notices, .controls, .wordmark, .history, .settings]
         expected.formUnion(phase == .asking ? [.question] : [.words])
-        if !phase.isBusy { expected.formUnion([.permission, .past]) }
+        if !phase.isBusy { expected.insert(.permission) }
+        // only for whoever has not asked anything yet; the icon-first looks have their signs instead
+        if phase == .idle, !Look.icons.contains(look) { expected.insert(.ideas) }
         let found = try Moments.parts(look, phase, .large)
         #expect(expected.subtracting(found.keys).isEmpty, "missing: \(expected.subtracting(found.keys))")
         #expect(Set(found.keys).subtracting(expected).isEmpty, "nothing to show, but there: \(Set(found.keys).subtracting(expected))")
@@ -34,7 +36,7 @@ struct HomeTests {
         for phase in [Phase.idle, .working, .asking] {
             let found = try Moments.parts(look, phase, textSize, model)
             // a list may be pushed sideways
-            for (part, frames) in found where part != .past {
+            for (part, frames) in found where part != .ideas {
                 for frame in frames { #expect(frame.minX >= -0.5 && frame.maxX <= model.size.width + 0.5, "\(part) while \(phase) on the \(model) phone reaches from \(frame.minX) to \(frame.maxX)") }
             }
             let stage = try #require(found[.stage]?.first), bar = try #require(found[.controls]?.first)
@@ -49,7 +51,33 @@ struct HomeTests {
         let found = Survey.parts(of: Samples.firstStart, wearing: Taste(look: look.id, family: nil, size: .system), at: .large, on: model)
         let card = try #require(found[.permission]?.first), bar = try #require(found[.controls]?.first)
         // where something goes on below, it fades out above the bar
-        let goesOn = (found[.past] ?? []).contains { $0.maxY > bar.minY }
+        let goesOn = (found[.ideas] ?? []).contains { $0.maxY > bar.minY }
         #expect(card.maxY <= bar.minY - (goesOn ? 56 : 0), "the card ends at \(card.maxY), and the bar begins at \(bar.minY)")
+    }
+
+    @Test("of a long answer there is the essence, and what unfolds the rest is there without scrolling", arguments: Look.all, Model.allCases)
+    func folded(look: Look, model: Model) throws {
+        try Fonts.register()
+        for (name, state) in Samples.answers {
+            let found = Survey.parts(of: state, wearing: Taste(look: look.id, family: nil, size: .system), at: .large, on: model)
+            let words = try #require(found[.words]?.first), bar = try #require(found[.controls]?.first), stage = try #require(found[.stage]?.first)
+            #expect(words.maxY <= bar.minY, "\(name): the words end at \(words.maxY), and the bar begins at \(bar.minY)")
+            #expect(stage.height >= 180, "\(name): the stage is only \(stage.height) high")
+            #expect(found[.answerKeys] == nil && found[.ideas] == nil)
+        }
+    }
+
+    @Test("an answer that is unfolded has all the width, the small stage beside it and its keys in reach of a thumb", arguments: Look.all, [DynamicTypeSize.large, .accessibility5])
+    func unfolded(look: Look, textSize: DynamicTypeSize) throws {
+        try Fonts.register()
+        let model = Model.usual
+        for (name, state) in Samples.answers {
+            let found = Survey.parts(ofUnfolded: state, wearing: Taste(look: look.id, family: nil, size: .system), at: textSize, on: model)
+            for part in [HomePart.words, .stage, .controls, .answerKeys, .history, .settings] { #expect(found[part]?.count == 1, "\(part) in \(name)") }
+            let words = try #require(found[.words]?.first), keys = try #require(found[.answerKeys]?.first), stage = try #require(found[.stage]?.first)
+            for frame in [words, keys] { #expect(frame.minX >= -0.5 && frame.maxX <= model.size.width + 0.5, "\(name) reaches from \(frame.minX) to \(frame.maxX)") }
+            #expect(stage.height >= 88 && stage.height < 260 && !stage.intersects(keys), "\(name): the stage is at \(stage)")
+            #expect(keys.minY > model.size.height * 0.6 && keys.height >= 44)
+        }
     }
 }

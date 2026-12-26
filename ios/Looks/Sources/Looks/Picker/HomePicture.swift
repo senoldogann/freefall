@@ -7,7 +7,7 @@ struct HomePicture: View {
     let state: HomeState
 
     /// The screen of the owner's phone.
-    private static let screen = CGSize(width: 440, height: 956)
+    static let screen = CGSize(width: 440, height: 956)
 
     var body: some View {
         GeometryReader { area in
@@ -16,7 +16,7 @@ struct HomePicture: View {
                 .safeAreaPadding(.bottom, 34)
                 .frame(width: Self.screen.width, height: Self.screen.height)
                 .overlay(alignment: .top) { Capsule().fill(.black).frame(width: 126, height: 37).padding(.top, 14) }
-                .wearing(Taste(look: look.id, family: family, size: .medium))
+                .modifier(Wearing(look: look, family: family, size: TextSize.medium.step, scheme: look.scheme))
                 .environment(\.isPicture, true)
                 .scaleEffect(area.size.width / Self.screen.width, anchor: .topLeading)
                 .frame(width: area.size.width, height: area.size.height, alignment: .topLeading)

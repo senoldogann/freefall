@@ -17,7 +17,7 @@ struct Running<Content: View>: View {
             content(moment(at: frozenTime))
         } else {
             TimelineView(.animation(minimumInterval: rate.map { 1 / $0 }, paused: isResting)) { timeline in
-                content(moment(at: timeline.date.timeIntervalSinceReferenceDate))
+                content(moment(at: Clock.seconds(at: timeline.date)))
             }
         }
     }
@@ -33,6 +33,13 @@ struct Running<Content: View>: View {
             $0.level = flight.phase == .listening ? min(max(level(), 0), 1) : 0
         }
     }
+}
+
+/// The seconds since the first drawing. Shaders count in 32 bits: with those since 2001 they would see a new time only once a minute.
+enum Clock {
+    private static let start = Date.now
+
+    static func seconds(at date: Date) -> Double { max(date.timeIntervalSince(start), 0) }
 }
 
 public extension EnvironmentValues {

@@ -22,8 +22,10 @@ public extension Look {
             signal: Swatch(light: 0xF24E07, dark: 0xFF5A1F, lightContrast: 0xC93A05, darkContrast: 0xFF8A5C),
             onSignal: Swatch(light: 0x000000, dark: 0x000000, lightContrast: 0xFFFFFF, darkContrast: 0x000000),
             signalText: Swatch(light: 0xB23303, dark: 0xFF8A5C, lightContrast: 0x8A2600, darkContrast: 0xFFB08F),
+            alert: Swatch(light: 0xB23303, dark: 0xFF8A5C, lightContrast: 0x8A2600, darkContrast: 0xFFB08F),
             deep: Swatch(light: 0xC93A05, dark: 0xC93A05, lightContrast: 0xA52E02, darkContrast: 0xA52E02),
-            onDeep: Swatch(light: 0xFFFFFF, dark: 0xFFFFFF)
+            onDeep: Swatch(light: 0xFFFFFF, dark: 0xFFFFFF),
+            alerts: .usual
         ),
         type: TypeStyle(
             wordmark: Cut(.sanFrancisco, .headline, .semibold).width(.expanded),

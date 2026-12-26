@@ -120,6 +120,8 @@ struct FromMac: Decodable {
     }
     let type: Kind
     let text: String?
+    /// What is being done just now, for its sign.
+    let doing: Doing?
     /// The errand this is about.
     let task: String?
     let nonce: String?
@@ -158,7 +160,7 @@ struct FromMac: Decodable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case type, text, task, nonce, proof, request, plans, notices, question, place, content, yes, id, order, rows, names, forgotten, used, providers, job, address, record, link
+        case type, text, doing, task, nonce, proof, request, plans, notices, question, place, content, yes, id, order, rows, names, forgotten, used, providers, job, address, record, link
         case hasWorked = "has_worked"
     }
 }
