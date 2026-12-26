@@ -104,14 +104,14 @@ public struct MemoryState: Equatable, Sendable {
         self.search = search
     }
 
-    var isSearching: Bool { !Self.words(of: search).isEmpty }
+    var isSearching: Bool { !Finding.words(of: search).isEmpty }
 
     /// Everything in which all words he looks for begin or stand somewhere, in the sentence or in its reason.
     var found: [MemoryEntry] {
-        let words = Self.words(of: search)
+        let words = Finding.words(of: search)
         guard !words.isEmpty else { return entries }
         return entries.filter { entry in
-            let text = Self.plain("\(entry.text) \(entry.reason)")
+            let text = Finding.plain("\(entry.text) \(entry.reason)")
             return words.allSatisfy(text.contains)
         }
     }
@@ -124,13 +124,6 @@ public struct MemoryState: Equatable, Sendable {
 
     /// How many of a kind the first page shows. For one or two more there is no need of another page.
     static func firsts(of entries: [MemoryEntry]) -> [MemoryEntry] { entries.count <= 7 ? entries : Array(entries.prefix(5)) }
-
-    private static func words(of search: String) -> [String] { plain(search).split(whereSeparator: \.isWhitespace).map(String.init) }
-
-    /// Without capitals and Turkish letters, so that "muzik" finds "Müzik".
-    private static func plain(_ text: String) -> String {
-        text.lowercased(with: Locale(identifier: "tr_TR")).folding(options: .diacriticInsensitive, locale: nil).replacing("ı", with: "i").replacing("’", with: "'")
-    }
 }
 
 /// What the owner can do about one thing that is remembered, in a list and on its own page. The app asks before it forgets

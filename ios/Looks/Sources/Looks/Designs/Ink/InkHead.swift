@@ -10,7 +10,7 @@ struct InkHead: View {
             parts.wordmark
             Spacer(minLength: 0)
             // its sign has 12 points of air on each side
-            parts.settings.padding(.trailing, -12)
+            parts.corner.padding(.trailing, -12)
         }
         .dynamicTypeSize(.large)
         .dressed(.bare)

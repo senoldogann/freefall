@@ -29,7 +29,7 @@ struct HudHome: View {
         HStack {
             parts.wordmark
             Spacer(minLength: 0)
-            parts.settings
+            parts.corner
         }
         .dynamicTypeSize(.large)
         .padding(.leading, 20)
@@ -68,9 +68,11 @@ struct HudHome: View {
         VStack(alignment: .leading, spacing: 24) {
             HudTarget(parts: parts)
             parts.permission
-            parts.past(.lines).hudLog()
-                .padding(.leading, 16)
-                .overlay(alignment: .leading) { Rectangle().fill(.line).frame(width: 1) }
+            if parts.hasIdeas {
+                parts.ideas(.lines).hudLog()
+                    .padding(.leading, 16)
+                    .overlay(alignment: .leading) { Rectangle().fill(.line).frame(width: 1) }
+            }
         }
         .padding(column)
     }
@@ -83,19 +85,15 @@ struct HudHome: View {
     /// needs it, too, and a question most of all.
     private var stageHeight: CGFloat {
         let phase = parts.flight.phase
+        if parts.isUnfolded { return 130 }
         switch textSize {
         case .accessibility3, .accessibility4, .accessibility5: return phase == .asking ? 120 : 190
         case .accessibility1, .accessibility2: return 250
         default:
-            let isFalling = phase == .listening || phase == .working, isLong = parts.flight.spoken.count > (textSize > .xLarge ? 60 : 120)
-            return isFalling && !isLong ? 460 : parts.isAskingForPermission ? 215 : 300
+            let isFalling = phase == .listening || phase == .working, isLong = parts.spoken.count > (textSize > .xLarge ? 60 : 120)
+            return isFalling && !isLong ? 460 : parts.isAskingForPermission ? 215 : parts.hasIdeas || phase == .asking ? 300 : 400
         }
     }
-}
-
-private extension Flight {
-    /// What stands there in the largest letters.
-    var spoken: String { phase.isBusy ? heard : status }
 }
 
 /// What is said, or asked, held by four corners. A question closes them.
@@ -105,7 +103,7 @@ private struct HudTarget: View {
 
     var body: some View {
         ZStack(alignment: .topLeading) {
-            parts.words.hudSentence(of: parts.flight.spoken.count)
+            parts.words.hudSentence(of: parts.spoken.count)
             parts.question
         }
         .padding(.horizontal, margin)

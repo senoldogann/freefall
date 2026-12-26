@@ -22,5 +22,5 @@ enum StripDrawing: Drawing {
     static func stage(_ flight: Flight) -> some View { StripStage(flight: flight) }
     static func backdrop(_ flight: Flight) -> some View { StripBackdrop() }
     static func badge(_ flight: Flight) -> some View { StripBadge(flight: flight) }
-    static func home(_ parts: HomeParts) -> some View { KitHome(parts: parts, plan: KitPlan(order: [.stage, .words, .keys, .past], alignment: .leading, share: 0.32, keys: .squares, past: .history, margin: 16, calm: 0)) }
+    static func home(_ parts: HomeParts) -> some View { KitHome(parts: parts, plan: KitPlan(order: [.stage, .words, .keys], alignment: .leading, share: 0.32, keys: .squares, ideas: nil, margin: 16, calm: 0)) }
 }

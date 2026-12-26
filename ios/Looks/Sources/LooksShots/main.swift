@@ -15,6 +15,7 @@ import SwiftUI
 // Writes into ~/Library/Caches/freefall/looks-work/shots/<look>: every phase in light and dark, at the usual and at the
 // largest text size, `all.png` with all of them, `first-start.png`, `crowded.png` with everything at once and a long answer, both also
 // as `-usual.png` on the smaller phone,
+// `answer-<kind>-<light|dark>.png` with long answers, and `-open.png` with the same unfolded,
 // `job.png` and `job-asking.png` with the steps of a longer request, `motion-*.png` with the stage from loud to quiet and step by step, and `island.png`.
 
 private let started = ContinuousClock.now
@@ -127,6 +128,15 @@ private func photograph(_ look: Look, with camera: Camera) throws -> Album {
     for (state, name) in [(Samples.firstStart, "first-start"), (Samples.crowded, "crowded")] {
         album.add(try screen(state, taste, .large, schemes[0], .usual, camera), folder.appending(path: "\(name)-usual.png"))
     }
+    for (name, state) in Samples.answers {
+        for scheme in schemes {
+            album.add(try screen(state, taste, .large, scheme, .large, camera), folder.appending(path: "answer-\(name)-\(scheme).png"))
+            album.add(try unfolded(state, taste, .large, scheme, .large, camera), folder.appending(path: "answer-\(name)-\(scheme)-open.png"))
+        }
+    }
+    album.add(try screen(Samples.answers[0].state, taste, .accessibility5, schemes[0], .usual, camera), folder.appending(path: "answer-largest.png"))
+    album.add(try unfolded(Samples.answers[0].state, taste, .accessibility5, schemes[0], .usual, camera), folder.appending(path: "answer-largest-open.png"))
+    album.add(try unfolded(Samples.crowdedAnswer, taste, .large, schemes[0], .usual, camera), folder.appending(path: "answer-crowded-open.png"))
     for scheme in schemes {
         let motion = MotionSheet(taste: taste, stage: stage)
         album.add(try camera.photograph(motion, size: motion.size, scale: 1, isDark: scheme == .dark), folder.appending(path: "motion-\(scheme).png"))
@@ -138,7 +148,18 @@ private func photograph(_ look: Look, with camera: Camera) throws -> Album {
 
 @MainActor
 private func screen(_ state: HomeState, _ taste: Taste, _ textSize: DynamicTypeSize, _ scheme: ColorScheme, _ model: Model, _ camera: Camera) throws -> CGImage {
-    let view = Phone(model) { HomeScreen(state: state, level: { Samples.level }, actions: .none).wearing(taste) }
+    try photograph(HomeScreen(state: state, level: { Samples.level }, actions: .none), taste, textSize, scheme, model, camera)
+}
+
+/// The same with the answer unfolded.
+@MainActor
+private func unfolded(_ state: HomeState, _ taste: Taste, _ textSize: DynamicTypeSize, _ scheme: ColorScheme, _ model: Model, _ camera: Camera) throws -> CGImage {
+    try photograph(HomeScreen(unfolded: state), taste, textSize, scheme, model, camera)
+}
+
+@MainActor
+private func photograph(_ home: HomeScreen, _ taste: Taste, _ textSize: DynamicTypeSize, _ scheme: ColorScheme, _ model: Model, _ camera: Camera) throws -> CGImage {
+    let view = Phone(model) { home.wearing(taste) }
         .environment(\.frozenTime, Samples.time)
         .dynamicTypeSize(textSize)
     return try camera.photograph(view, size: model.size, scale: 2, isDark: scheme == .dark)

@@ -5,7 +5,7 @@ import SwiftUI
 struct HomeView: View {
     /// What lies over the first page. iOS shows only one at a time, and "benim hakkımda ne biliyorsun" may be said anywhere.
     enum Sheet: Identifiable {
-        case settings, memory
+        case settings, memory, history
 
         var id: Self { self }
     }
@@ -27,6 +27,7 @@ struct HomeView: View {
             Group {
                 switch sheet {
                 case .settings: SettingsView(assistant: assistant)
+                case .history: PastSheet(assistant: assistant)
                 case .memory: MemorySheet(memory: assistant.memory, isMacThere: assistant.isMacThere)
                 }
             }
@@ -58,9 +59,10 @@ struct HomeView: View {
             flight: Flight(phase: assistant.phase, altitude: assistant.altitude, heard: assistant.heard, status: assistant.status, inquiry: assistant.inquiry),
             notices: notices(at: date).filter { !putAway.hides($0, at: date) },
             needsPermission: !missing.isEmpty,
-            past: assistant.past.prefix(8).map { PastRequest(id: $0.id, request: $0.request, result: $0.answer ?? $0.result, hasWorked: $0.hasWorked) }
+            hasPast: !assistant.past.isEmpty
         )
         state.steps = assistant.shownJob?.steps ?? []
+        state.isReading = assistant.isReading
         return state
     }
 
@@ -84,7 +86,11 @@ struct HomeView: View {
             allow: { Task { await allow() } },
             endFullTrust: { assistant.trust = assistant.trust.with(.smart, until: nil) },
             putAway: { putAway = putAway.with($0, at: .now, shown: notices(at: .now)) },
-            openSettings: { sheet = .settings }
+            openSettings: { sheet = .settings },
+            openHistory: { sheet = .history },
+            copy: { UIPasteboard.general.string = $0 },
+            readAloud: assistant.readAloud,
+            hush: assistant.hush
         )
     }
 

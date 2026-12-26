@@ -23,6 +23,7 @@ struct FreefallApp: App {
                     case "page:voice": NavigationStack { VoicePage(assistant: .shared) }
                     case "page:settings": SettingsView(assistant: .shared)
                     case "page:memory": NavigationStack { MemoryView(memory: Assistant.shared.memory, isMacThere: Assistant.shared.isMacThere) }
+                    case "page:history": PastSheet(assistant: .shared)
                     case "page:trust": NavigationStack { TrustPage(assistant: .shared) }
                     case "page:brain": NavigationStack { BrainPage(brains: Assistant.shared.brains, isMacThere: Assistant.shared.isMacThere) }
                     case let page where page.hasPrefix("page:brain:"):

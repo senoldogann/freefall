@@ -1,0 +1,121 @@
+import SwiftUI
+
+/// The page "Geçmiş": what was asked, by day, and what came of it.
+public struct PastScreen: View {
+    private let state: PastState
+    private let actions: PastActions
+    @Environment(\.calendar) private var calendar
+
+    public init(state: PastState, actions: PastActions) {
+        self.state = state
+        self.actions = actions
+    }
+
+    public var body: some View {
+        PageScreen("Geçmiş") {
+            let days = state.days(in: calendar)
+            if state.entries.isEmpty {
+                PageGroup { HeroRow(.history, title: "Henüz bir şey istemedin", detail: "İsteklerin ve cevapları burada durur.", tone: .calm) }
+            } else if days.isEmpty {
+                PageNote("Böyle bir istek yok.")
+            } else {
+                ForEach(days) { day in
+                    PageGroup(day.name) {
+                        ForEach(day.entries) { entry in
+                            PastRow(entry: entry, time: PastState.time(of: entry.date, in: calendar), isOpen: entry.id == state.opened, isBusy: state.isBusy, actions: actions)
+                        }
+                    }
+                }
+                if state.entries.count >= PastState.most { PageNote("Son \(PastState.most) isteğini saklarım.") }
+            }
+        }
+    }
+}
+
+/// The request and one line of its result. A touch unfolds the whole of it, the sign at the end asks for the same again.
+private struct PastRow: View {
+    let entry: PastRequest
+    let time: String
+    let isOpen: Bool
+    let isBusy: Bool
+    let actions: PastActions
+    @Environment(\.dynamicTypeSize) private var textSize
+    @Environment(\.accessibilityReduceMotion) private var isStill
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(alignment: .top, spacing: 0) {
+                Button { withAnimation(isStill ? nil : .snappy(duration: 0.25)) { actions.toggle(entry) } } label: {
+                    face.padding(.leading, PageMetrics.inset).padding(.vertical, 12).frame(maxWidth: .infinity, minHeight: PageMetrics.rowHeight, alignment: .leading)
+                }
+                .buttonStyle(RowStyle())
+                .accessibilityValue(isOpen ? "Açık" : "Kapalı")
+                Button { actions.again(entry) } label: {
+                    Sign(.again).typeset(\.heading).dynamicTypeSize(...DynamicTypeSize.xxxLarge).foregroundStyle(.signalText).frame(width: 56, height: PageMetrics.rowHeight)
+                }
+                .buttonStyle(RowStyle())
+                .disabled(isBusy)
+                .accessibilityLabel("Yeniden yap: \(entry.request)")
+            }
+            if isOpen { opened.transition(.opacity) }
+        }
+        .contentShape(.rect)
+        #if os(iOS)
+        .swipeActions { Button(role: .destructive) { actions.remove(entry) } label: { Label { Text("Sil") } icon: { Sign(.trash) } } }
+        #endif
+    }
+
+    private var face: some View {
+        // very large words need the whole width
+        let layout = textSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2)) : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 14))
+        return layout {
+            PageText(time, \.detail).monospacedDigit().foregroundStyle(.soft)
+            VStack(alignment: .leading, spacing: 3) {
+                PageText(entry.request, isOpen ? \.heading : \.body)
+                if !isOpen { outcome }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    @ViewBuilder
+    private var outcome: some View {
+        // what went wrong is told apart by more than a colour
+        if entry.hasWorked {
+            PageText(entry.result, \.detail).foregroundStyle(.soft).lineLimit(1)
+        } else {
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Sign(.warning).typeset(\.detail).capped(\.detail)
+                PageText(entry.result, \.detail).lineLimit(1)
+            }
+            .foregroundStyle(.warning)
+        }
+    }
+
+    private var opened: some View {
+        let answer = Answer(entry.result)
+        return VStack(alignment: .leading, spacing: 14) {
+            Text(answer.unfolded == nil ? answer.essence : answer.unfolded?.headline ?? "").typeset(\.body).foregroundStyle(entry.hasWorked ? .ink : .warning)
+            if let under = answer.unfolded { AnswerBlocks(blocks: under.blocks) }
+            HStack(spacing: 24) {
+                key("Kopyala", .copy) { actions.copy(entry) }.foregroundStyle(.signalText)
+                key("Sil", .trash) { actions.remove(entry) }.foregroundStyle(.danger)
+            }
+        }
+        .capped(\.body)
+        .padding(.horizontal, PageMetrics.inset)
+        .padding(.bottom, 4)
+    }
+
+    private func key(_ name: String, _ glyph: Glyph, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 7) {
+                Sign(glyph).typeset(\.label).capped(\.label)
+                PageText(name, \.label)
+            }
+            .frame(minHeight: 44)
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+    }
+}

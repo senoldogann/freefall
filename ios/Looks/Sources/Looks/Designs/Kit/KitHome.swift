@@ -3,7 +3,7 @@ import SwiftUI
 /// How a 2027 look puts the parts on the screen: every look has a plan of its own.
 struct KitPlan {
     /// What stands below what. The bar and the notices come first, the controls last, and what iOS has to be asked for follows the words.
-    enum Place { case stage, words, keys, past }
+    enum Place { case stage, words, keys, ideas }
 
     let order: [Place]
     let alignment: TextAlignment
@@ -11,7 +11,8 @@ struct KitPlan {
     /// speaks.
     let share: Double
     let keys: KitKeys.Form?
-    let past: PastStyle
+    /// Nil for a look that shows its signs instead of sentences.
+    let ideas: IdeaStyle?
     let margin: CGFloat
     /// How much of the drawing on the ground gives way under words: 0 where it is even anyway, 1 where nothing of it is left.
     let calm: Double
@@ -53,14 +54,14 @@ struct KitHome<Ground: View>: View {
                 .padding(.bottom, foot)
             }
         }
-        .safeAreaBar(edge: .bottom) { parts.controls }
+        .safeAreaBar(edge: .bottom) { parts.controls.opacity(isBare ? 0 : 1) }
         .backgroundPreferenceValue(PlacedParts.self) { placed in
             GeometryReader { area in
                 if let stage = placed[.stage]?.first {
                     Running(flight: parts.flight, level: parts.level, rate: look.motion.stageRate.inPhase(parts.flight.phase)) { flight in ground(flight, area[stage]) }
                 }
                 if plan.calm > 0 {
-                    ForEach([HomePart.words, .question, .steps, .past], id: \.self) { part in
+                    ForEach([HomePart.words, .question, .steps, .ideas, .answerKeys], id: \.self) { part in
                         if let place = placed[part]?.first { Calm(strength: plan.calm, place: area[place]) }
                     }
                 }
@@ -75,9 +76,9 @@ struct KitHome<Ground: View>: View {
 
     /// The order of the plan. Where there is much to read, a stage at the foot would be pushed off the screen, so it comes earlier.
     private var order: [KitPlan.Place] {
-        let others = plan.order.filter { $0 != .stage }
-        if textSize.isAccessibilitySize { return [.stage] + others }
-        return parts.isAskingForPermission && plan.order.last == .stage ? others.flatMap { $0 == .words ? [.words, .stage] : [$0] } : plan.order
+        let usual = plan.order.filter { $0 != .ideas || parts.hasIdeas }, others = usual.filter { $0 != .stage }
+        if textSize.isAccessibilitySize || parts.isUnfolded { return [.stage] + others }
+        return parts.isAskingForPermission && usual.last == .stage ? others.flatMap { $0 == .words ? [.words, .stage] : [$0] } : usual
     }
 
     @ViewBuilder
@@ -89,7 +90,7 @@ struct KitHome<Ground: View>: View {
             reading.opacity(isBare ? 0 : 1)
             parts.permission.opacity(isBare ? 0 : 1)
         case .keys: if let form = plan.keys, form.isInRow, showsKeys { KitKeys(parts: parts, form: form).besideStage().opacity(isBare ? 0 : 1).layoutValue(key: IsAtFoot.self, value: true) }
-        case .past: parts.past(textSize.isAccessibilitySize && plan.past == .strip ? .cards : plan.past).opacity(isBare ? 0 : 1)
+        case .ideas: if let style = plan.ideas { parts.ideas(textSize.isAccessibilitySize && style == .strip ? .cards : style).opacity(isBare ? 0 : 1) }
         }
     }
 
@@ -107,7 +108,7 @@ struct KitHome<Ground: View>: View {
         HStack {
             parts.wordmark
             Spacer(minLength: 0)
-            parts.settings
+            parts.corner
         }
         .dynamicTypeSize(.large)
         .padding(.horizontal, max(20 - plan.margin, 0))
@@ -127,15 +128,16 @@ struct KitHome<Ground: View>: View {
         .dynamicTypeSize(...DynamicTypeSize.accessibility3)
     }
 
-    /// Keys step aside for a question, for a job, and for the first permission.
-    private var showsKeys: Bool { parts.flight.phase != .asking && parts.flight.phase != .working && !parts.isAskingForPermission }
+    /// Keys step aside for a question, for a job, for the first permission, and for an answer that is read in full.
+    private var showsKeys: Bool { parts.flight.phase != .asking && parts.flight.phase != .working && !parts.isAskingForPermission && !parts.isUnfolded }
 
     /// Between a button that a thumb still finds and all the room that the look wants for it.
     private func stageHeights(on height: CGFloat) -> ClosedRange<CGFloat> {
+        if parts.isUnfolded { return HomeParts.smallStage...HomeParts.smallStage }
         let most = switch parts.flight.phase {
         case .listening, .working: plan.share + 0.12
         case .asking: min(plan.share, 0.28)
-        case .idle, .landed, .failed: parts.isAskingForPermission ? min(plan.share, 0.34) : plan.share
+        case .idle, .landed, .failed: parts.isAskingForPermission ? min(plan.share, 0.34) : parts.hasIdeas ? plan.share : plan.share + 0.16
         }
         return 88...max(height * (textSize.isAccessibilitySize ? 0.16 : most), 88)
     }

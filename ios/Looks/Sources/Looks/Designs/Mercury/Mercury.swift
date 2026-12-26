@@ -22,5 +22,5 @@ enum MercuryDrawing: Drawing {
     static func stage(_ flight: Flight) -> some View { MercuryStage(flight: flight) }
     static func backdrop(_ flight: Flight) -> some View { MercuryBackdrop() }
     static func badge(_ flight: Flight) -> some View { MercuryBadge(flight: flight) }
-    static func home(_ parts: HomeParts) -> some View { KitHome(parts: parts, plan: KitPlan(order: [.stage, .words, .past], alignment: .leading, share: 0.44, keys: nil, past: .cards, margin: 20, calm: 0)) }
+    static func home(_ parts: HomeParts) -> some View { KitHome(parts: parts, plan: KitPlan(order: [.stage, .words, .ideas], alignment: .leading, share: 0.44, keys: nil, ideas: .cards, margin: 20, calm: 0)) }
 }

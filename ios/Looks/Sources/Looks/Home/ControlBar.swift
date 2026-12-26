@@ -5,6 +5,8 @@ struct ControlBar: View {
     let flight: Flight
     let actions: HomeActions
     let writing: WritingFocus
+    /// Nil as long as nothing is unfolded.
+    let answer: OpenAnswer?
     @Environment(\.look) private var look
     @Environment(\.dynamicTypeSize) private var textSize
     @Namespace private var glass
@@ -16,9 +18,10 @@ struct ControlBar: View {
     var body: some View {
         let shape = look.corners[\.control]
         // two answers next to each other do not fit once the text is very large
-        let row = textSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 10)) : AnyLayout(HStackLayout(spacing: 10))
-        GlassEffectContainer(spacing: 10) {
-            row {
+        let row = textSize.isAccessibilitySize && flight.phase == .asking ? AnyLayout(VStackLayout(spacing: 10)) : AnyLayout(HStackLayout(spacing: 10))
+        VStack(spacing: 2) {
+            if let answer { AnswerKeys(answer: answer, actions: actions).placed(.answerKeys).transition(.opacity) }
+            GlassEffectContainer(spacing: 10) { row {
                 switch flight.phase {
                 case .asking:
                     wide("Vazgeç", nil) { actions.answer(false) }.surface(.control, in: shape).glassEffectID("first", in: glass)
@@ -35,9 +38,13 @@ struct ControlBar: View {
                         .frame(maxWidth: .infinity, minHeight: Self.height, alignment: .leading)
                         .surface(.field, in: shape)
                         .glassEffectID("first", in: glass)
-                    if !text.isEmpty { sendButton.surface(.main, in: shape).glassEffectID("second", in: glass) }
+                    if !text.isEmpty {
+                        key("Gönder", .send, action: send).surface(.main, in: shape).glassEffectID("second", in: glass)
+                    } else if answer != nil {
+                        key("Konuş", .microphone, action: actions.talk).surface(.main, in: shape).glassEffectID("second", in: glass)
+                    }
                 }
-            }
+            } }
         }
         .multilineTextAlignment(.center)
         .animation(look.motion.quick, value: flight.phase)
@@ -61,11 +68,13 @@ struct ControlBar: View {
         .buttonStyle(.plain)
     }
 
-    private var sendButton: some View {
-        Button(action: send) {
-            Label { Text("Gönder") } icon: { Sign(.send) }
+    private func key(_ name: String, _ glyph: Glyph, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Label { Text(name) } icon: { Sign(glyph) }
                 .labelStyle(.iconOnly)
                 .typeset(\.heading)
+                // a sign, as large as its key has room for
+                .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
                 .foregroundStyle(.onDeep)
                 .frame(minWidth: Self.height, minHeight: Self.height)
                 .contentShape(.rect)
@@ -83,7 +92,12 @@ private struct WritingField: View {
     @Binding var text: String
     let send: () -> Void
     var isWriting: FocusState<Bool>.Binding
+    #if os(macOS)
+    // the prompt of a text field on the Mac takes no colour
+    private let isPicture = true
+    #else
     @Environment(\.isPicture) private var isPicture
+    #endif
 
     var body: some View {
         let hint = Text("Ya da yaz").foregroundStyle(.soft)

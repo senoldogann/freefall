@@ -68,7 +68,7 @@ public struct ForgettingScreen: View {
                 ValueRow(RowLabel("Hakkında bildiklerim").sign(.person).value(count([.person, .app, .wish, .over])))
                 ValueRow(RowLabel("Öğrendiğim işler").sign(.bolt).value(count([.habit])))
                 ValueRow(RowLabel("Telefonu kullanışın").sign(.phone).value(count([.usage])))
-                ValueRow(RowLabel("Son yapılanlar").sign(.clock).value("Tümü"))
+                ValueRow(RowLabel("Geçmiş").sign(.history).value("Tümü"))
             }
             PageGroup(nil, note: state.isMacThere ? nil : "Mac'ine bağlanınca silebilirsin.") {
                 DangerRow("Hepsini unut", action: forget)

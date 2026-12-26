@@ -87,7 +87,9 @@ final class Assistant {
     /// The request or job that was stopped last. A Mac that did not hear it is told again.
     @ObservationIgnored private var stopped: String?
     /// A result is being told, and nothing else is shown until that is over.
-    @ObservationIgnored private var isTelling = false
+    private var isTelling = false
+    /// The answer that is said once more, because the owner asked for it.
+    private var reading: UUID?
     @ObservationIgnored private var waiting: Task<Void, Never>?
     @ObservationIgnored private var saving: Task<Void, Never>?
     /// The request at hand makes sense in every word.
@@ -338,6 +340,29 @@ final class Assistant {
         mouth.hush()
         mouth.breatheOut()
     }
+
+    /// Whether what came of the last request is being said.
+    var isReading: Bool { isTelling || reading != nil }
+
+    /// Says what came of the last request once more, also for whoever has the voice switched off.
+    func readAloud() {
+        guard phase == .landed || phase == .failed, !isReading else { return }
+        hearing?.cancel()
+        let id = UUID()
+        reading = id
+        hearing = Task {
+            // whatever was asked since has its own voice
+            defer { if reading == id { reading = nil } }
+            await mouth.finishClosing()
+            guard !Task.isCancelled else { return }
+            await mouth.say(status, as: Voice.chosen)
+            guard !Task.isCancelled else { return }
+            mouth.breatheOut()
+        }
+    }
+
+    /// He has heard enough. What waits for the end of the answer goes on.
+    func hush() { mouth.hush() }
 
     /// The owner's yes or no to what was asked.
     func answer(_ isGiven: Bool) {
@@ -694,7 +719,14 @@ final class Assistant {
 
     private func remember(_ request: String, _ text: String, kept: String, _ hasWorked: Bool) {
         readPast()
-        past = Array(([Turn(id: UUID(), request: request, result: kept, hasWorked: hasWorked, date: .now, answer: text)] + past).prefix(50))
+        past = Array(([Turn(id: UUID(), request: request, result: kept, hasWorked: hasWorked, date: .now, answer: text)] + past).prefix(PastState.most))
+        keepPast()
+    }
+
+    /// The owner does not want it in the list any more.
+    func removePast(_ id: Turn.ID) {
+        readPast()
+        past.removeAll { $0.id == id }
         keepPast()
     }
 

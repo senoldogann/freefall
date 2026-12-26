@@ -1,7 +1,7 @@
 import SwiftUI
 
-/// The water comes in from above the screen, the drop hangs into the middle, and the words stand where it will land. What was
-/// asked before lies in a row at the bottom, to be pushed sideways.
+/// The water comes in from above the screen, the drop hangs into the middle, and the words stand where it will land. What one
+/// could ask lies in a row at the bottom, to be pushed sideways.
 struct DropHome: View {
     let parts: HomeParts
     @Environment(\.dynamicTypeSize) private var textSize
@@ -21,7 +21,7 @@ struct DropHome: View {
                     }
                     .multilineTextAlignment(.center)
                     .padding(.horizontal, textSize.isAccessibilitySize ? 14 : 24)
-                    parts.past(.strip).padding(.horizontal, 24).padding(.top, 6)
+                    parts.ideas(.strip).padding(.horizontal, 24).padding(.top, 6)
                 }
                 .padding(.bottom, 40)
                 .frame(minHeight: area.size.height, alignment: .top)
@@ -34,7 +34,7 @@ struct DropHome: View {
         HStack {
             parts.wordmark
             Spacer(minLength: 0)
-            parts.settings
+            parts.corner
         }
         .dynamicTypeSize(.large)
         .padding(.horizontal, 20)
@@ -43,13 +43,15 @@ struct DropHome: View {
 
     /// How much of the screen the drop gets: the most while it falls, the least where there is much to read.
     private var share: Double {
+        if parts.isUnfolded { return 0.24 }
         if textSize.isAccessibilitySize { return 0.3 }
         if parts.isAskingForPermission { return 0.4 }
         return switch parts.flight.phase {
         case .working: parts.state.steps.isEmpty ? 0.64 : 0.46
         case .asking: 0.4
-        case .idle, .listening: 0.54
-        case .landed, .failed: parts.flight.status.count > 120 ? 0.36 : 0.48
+        case .idle: parts.hasIdeas ? 0.54 : 0.68
+        case .listening: 0.54
+        case .landed, .failed: 0.58
         }
     }
 }

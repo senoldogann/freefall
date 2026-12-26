@@ -22,5 +22,5 @@ enum SapphireDrawing: Drawing {
     static func stage(_ flight: Flight) -> some View { SapphireStage(flight: flight) }
     static func backdrop(_ flight: Flight) -> some View { SapphireBackdrop() }
     static func badge(_ flight: Flight) -> some View { SapphireBadge(flight: flight) }
-    static func home(_ parts: HomeParts) -> some View { KitHome(parts: parts, plan: KitPlan(order: [.stage, .words, .past], alignment: .center, share: 0.44, keys: nil, past: .strip, margin: 20, calm: 0)) }
+    static func home(_ parts: HomeParts) -> some View { KitHome(parts: parts, plan: KitPlan(order: [.stage, .words, .ideas], alignment: .center, share: 0.44, keys: nil, ideas: .strip, margin: 20, calm: 0)) }
 }

@@ -8,7 +8,7 @@ struct PosterBar: View {
     var body: some View {
         blocks
             .overlay(alignment: .top) { Rectangle().fill(.ink).frame(height: 3).ignoresSafeArea(edges: .horizontal) }
-            .overlay(alignment: .leading) { if !phase.isBusy && !textSize.isAccessibilitySize { pencil } }
+            .overlay(alignment: .bottomLeading) { if !phase.isBusy && !textSize.isAccessibilitySize { pencil } }
     }
 
     @ViewBuilder
@@ -34,6 +34,6 @@ struct PosterBar: View {
     /// Says that one can write here. It stands where all the other text begins, and the text field after it.
     private var pencil: some View {
         // with larger text it would run into the hint, which does not make room for it
-        Sign(.pencil).typeset(\.detail).dynamicTypeSize(...DynamicTypeSize.large).padding(.leading, PosterHome.margin)
+        Sign(.pencil).typeset(\.detail).dynamicTypeSize(...DynamicTypeSize.large).padding(.leading, PosterHome.margin).frame(height: 74 - 8)
     }
 }

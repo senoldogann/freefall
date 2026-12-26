@@ -11,7 +11,7 @@ struct MemoryView: View {
 
     var body: some View {
         let state = memory.state(isMacThere: isMacThere, search: search)
-        Searchable(isEmpty: state.entries.isEmpty, search: $search) { MemoryScreen(state: state, actions: memory.actions(doomed: $doomed)) }
+        Searchable(isEmpty: state.entries.isEmpty, search: $search, prompt: "Hafızada ara") { MemoryScreen(state: state, actions: memory.actions(doomed: $doomed)) }
             .modifier(LockedQuestion(doomed: $doomed, forget: memory.forget))
             .navigationDestination(for: MemoryPlace.self) { place in
                 switch place {
@@ -40,16 +40,17 @@ struct MemorySheet: View {
 }
 
 /// Where there is nothing, there is nothing to search either.
-private struct Searchable<Content: View>: View {
+struct Searchable<Content: View>: View {
     let isEmpty: Bool
     @Binding var search: String
+    let prompt: String
     @ViewBuilder let content: Content
 
     var body: some View {
         if isEmpty {
             content
         } else {
-            content.searchable(text: $search, prompt: "Hafızada ara").scrollDismissesKeyboard(.immediately)
+            content.searchable(text: $search, prompt: prompt).scrollDismissesKeyboard(.immediately)
         }
     }
 }
@@ -158,7 +159,7 @@ private struct ForgettingPage: View {
                 }
                 Button("Vazgeç", role: .cancel) {}
             } message: {
-                Text("Hakkında bildiklerim, öğrendiğim işler, hangi uygulamayı ne zaman kullandığın ve son yapılanlar silinir. Geri alınamaz.")
+                Text("Hakkında bildiklerim, öğrendiğim işler, hangi uygulamayı ne zaman kullandığın ve geçmişteki isteklerin silinir. Geri alınamaz.")
             }
     }
 }
