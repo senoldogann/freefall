@@ -15,7 +15,7 @@ public struct Emblem: View {
 
     public var body: some View {
         let flight = Flight(phase: phase, altitude: 0, heard: "", status: "", inquiry: nil)
-        let parts = HomeParts(state: HomeState(flight: flight, notices: [], needsPermission: false, hasPast: true), level: { [level] in level }, actions: .none, writing: WritingFocus(), answer: nil, isUnfolded: false, unfold: { _ in })
+        let parts = HomeParts(state: HomeState(flight: flight, notices: [], needsPermission: false, hasPast: true), level: { [level] in level }, actions: .none, answer: nil, isUnfolded: false, unfold: { _ in })
         look.drawing.anyHome(parts)
             .background { look.drawing.anyBackdrop(flight) }
             .environment(\.isEmblem, true)

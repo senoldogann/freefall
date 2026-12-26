@@ -6,6 +6,8 @@ import Foundation
 public struct Answer: Hashable, Sendable {
     /// What stands there in the largest letters. All of a short answer, and of a long one its first sentence.
     let essence: String
+    /// The sentence that answers what he asked besides, where the first one does not: "yarın alarmım kurulu mu?"
+    let besides: String?
     /// Nil for a short answer, of which nothing is hidden.
     let unfolded: Unfolded?
 
@@ -22,7 +24,12 @@ public struct Answer: Hashable, Sendable {
         case prose(String)
     }
 
+    /// What a row without a time is about, where one sign says it.
+    enum Topic: Hashable, Sendable { case weather, way }
+
     struct Row: Hashable, Sendable {
+        /// In the left column of a row that has nothing else there.
+        let sign: Topic?
         /// In the left column: when, how much, or which step.
         let lead: Measure?
         let title: String
@@ -38,18 +45,39 @@ public struct Answer: Hashable, Sendable {
     private static let largest = 90
     private static let longestHeadline = 160
 
-    public init(_ text: String) {
+    /// `question` is what he asked, in his words. Empty if nobody knows it.
+    public init(_ text: String, to question: String) {
         let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
         let lines = text.split(whereSeparator: \.isNewline).count
         let isShort = text.count <= Self.short && lines <= 3
         guard !isShort, let folded = Self.folded(text) else {
-            (essence, unfolded) = (text, nil)
+            (essence, besides, unfolded) = (text, nil, nil)
             return
         }
         // a word that got lost on the way would be a lie, so whatever is not understood stays as it was
         let isWhole = Self.words(of: folded.under) == Self.words(of: text)
         let laid = isWhole ? folded : Self.paragraphs(of: text)
         (essence, unfolded) = laid.under.blocks.isEmpty ? (text, nil) : (laid.essence, laid.under)
+        besides = laid.under.blocks.isEmpty ? nil : Self.besides(essence, in: text, question)
+    }
+
+    /// Of several questions the first sentence often answers only one. A question that wants a yes or a no is answered by whichever sentence
+    /// uses its words.
+    private static func besides(_ essence: String, in text: String, _ question: String) -> String? {
+        let clauses = question.split(whereSeparator: { ",?".contains($0) }).flatMap { $0.split(separator: " ve ") }
+        guard clauses.count > 1 else { return nil }
+        let sentences = Prose.pieces(of: text).dropFirst().compactMap { piece in if case let .sentence(text, _) = piece, text.count <= largest { text } else { nil } }
+        return clauses.lazy.compactMap { clause -> String? in
+            guard clause.contains(/\s[Mm][ıiuü](?:y[ıiuü]m|s[ıiuü]n|y[ıiuü]z)?\s*$/) else { return nil }
+            let asked = stems(of: String(clause))
+            guard stems(of: essence).intersection(asked).count < 2 else { return nil }
+            return sentences.first { stems(of: $0).intersection(asked).count > 1 }
+        }.first
+    }
+
+    /// Turkish words change at their end, so "alarmım" and "alarmın" are the same up to there.
+    private static func stems(of text: String) -> Set<String> {
+        Set(text.lowercased(with: Locale(identifier: "tr_TR")).split { !$0.isLetter }.filter { $0.count >= 4 }.map { String($0.prefix(5)) })
     }
 
     // MARK: what stands above the fold
@@ -112,16 +140,34 @@ public struct Answer: Hashable, Sendable {
 
     // MARK: nothing gets lost
 
-    /// Every word in it, in the order of the alphabet, because its place may be another one. Signs between words are no words.
+    /// Every word in it, in the order of the alphabet, because its place may be another one. Signs between words are no words, but a dash that
+    /// belongs to a number is one.
     static func words(of text: String) -> [String] {
-        text.split { $0.isWhitespace || $0 == "…" }
-            .map { $0.trimmingCharacters(in: CharacterSet(charactersIn: ".,;:()•*–\"“”")) }
-            .filter { !$0.isEmpty && $0 != "-" }
-            .sorted()
+        text.split(whereSeparator: \.isNewline).flatMap { line in
+            let line = line.replacing(/^[-•*–]\s+/, with: "").replacing("…", with: " ")
+            let dashes = line.ranges(of: /(?:^|\s)[-–+](?=\s)/).filter { !Prose.isSeparator(between: "." + line[..<$0.lowerBound], and: line[$0.upperBound...]) }
+            return dashes.map { _ in "-" } + line.split(whereSeparator: \.isWhitespace)
+                .map { $0.trimmingCharacters(in: CharacterSet(charactersIn: ".,;:()•*\"“”«»")) }
+                .filter { !$0.isEmpty && !["-", "–", "—", "+", "/"].contains($0) }
+        }
+        .sorted()
     }
 
     static func words(of unfolded: Unfolded) -> [String] {
         words(of: ([unfolded.headline ?? ""] + unfolded.blocks.map(\.text)).joined(separator: " "))
+    }
+}
+
+extension Answer.Unfolded {
+    /// So many rows and paragraphs are under the fold.
+    var lines: Int {
+        blocks.reduce(0) { lines, block in
+            switch block {
+            case .heading: lines
+            case .prose: lines + 1
+            case let .rows(rows): lines + rows.count
+            }
+        }
     }
 }
 

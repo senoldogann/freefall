@@ -37,10 +37,17 @@ enum Prose {
     static func sentences(of text: String) -> [String] {
         var sentences: [String] = []
         var start = text.startIndex
-        for index in text.indices where ".!?…".contains(text[index]) {
-            var end = text.index(after: index)
-            while end < text.endIndex, "\"”’)".contains(text[end]) { end = text.index(after: end) }
-            guard end < text.endIndex, text[end].isWhitespace else { continue }
+        var nesting = Nesting()
+        for index in text.indices {
+            nesting.read(text[index])
+            guard ".!?…".contains(text[index]) else { continue }
+            var (end, after) = (text.index(after: index), nesting)
+            while end < text.endIndex, "\"”»’)".contains(text[end]) {
+                after.read(text[end])
+                end = text.index(after: end)
+            }
+            // what somebody wrote stays in one piece
+            guard !after.isQuoted, end < text.endIndex, text[end].isWhitespace else { continue }
             guard isBeginning(text[end...].drop(while: \.isWhitespace)) else { continue }
             if text[index] == ".", isPart(of: word(before: index, in: text[start...])), !isNamed(before: index, in: text[start...]) { continue }
             sentences.append(text[start..<end].trimmingCharacters(in: .whitespaces))
@@ -64,17 +71,12 @@ enum Prose {
 
     /// Splits at commas, but not inside of brackets and quotations.
     static func parts(of text: String, at separators: Set<Character>) -> [String] {
-        var (parts, part, depth, isQuoted) = ([String](), "", 0, false)
+        var (parts, part, nesting) = ([String](), "", Nesting())
         for (index, letter) in zip(text.indices, text) {
-            switch letter {
-            case "(": depth += 1
-            case ")": depth = max(depth - 1, 0)
-            case "\"", "“", "”": isQuoted = letter == "“" || (letter == "\"" && !isQuoted)
-            default: break
-            }
+            nesting.read(letter)
             let after = text.index(after: index)
             // the comma of 1,5 has no space after it
-            if separators.contains(letter), depth == 0, !isQuoted, after == text.endIndex || text[after].isWhitespace {
+            if separators.contains(letter), nesting.isOutside, after == text.endIndex || text[after].isWhitespace {
                 parts.append(part)
                 part = ""
             } else {
@@ -82,6 +84,60 @@ enum Prose {
             }
         }
         return (parts + [part]).map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+    }
+
+    /// Where the colon stands that announces something. Not one inside of brackets and quotations.
+    static func colon(in text: String) -> String.Index? {
+        var nesting = Nesting()
+        return text.indices.first { index in
+            nesting.read(text[index])
+            let after = text.index(after: index)
+            return text[index] == ":" && nesting.isOutside && after < text.endIndex && text[after] == " "
+        }
+    }
+
+    /// Whether every quotation in it has an end. One that has none came apart somewhere, and must not come apart further.
+    static func isWhole(_ text: String) -> Bool {
+        var nesting = Nesting()
+        for letter in text { nesting.read(letter) }
+        return !nesting.isQuoted
+    }
+
+    /// Whether one reads inside of brackets or a quotation.
+    private struct Nesting {
+        private(set) var isQuoted = false
+        private var depth = 0
+        private var last: Character = " "
+
+        var isOutside: Bool { depth == 0 && !isQuoted }
+
+        mutating func read(_ letter: Character) {
+            switch letter {
+            case "(": depth += 1
+            case ")": depth = max(depth - 1, 0)
+            case "“", "«": isQuoted = true
+            case "”", "»": isQuoted = false
+            // that of 55" are inches
+            case "\"": if isQuoted || !last.isNumber { isQuoted.toggle() }
+            default: break
+            }
+            last = letter
+        }
+    }
+
+    // MARK: dashes
+
+    /// "Çınar Eczanesi - 600 m" is a name and a distance. The dash of "09.00 - 18.00", "2 - 1" and "market - 120 TL" belongs to the number.
+    static func isSeparator(between before: some StringProtocol, and after: some StringProtocol) -> Bool {
+        guard let last = before.last(where: { !$0.isWhitespace }), let first = after.first(where: { !$0.isWhitespace }) else { return false }
+        guard first.isNumber || "%₺€$£".contains(first) else { return true }
+        if last.isNumber || "°%:+-–".contains(last) { return false }
+        return after.trimmingCharacters(in: .whitespaces).prefixMatch(of: /[%₺€$£]|[\d.,]+(?:\s?[-–]\s?[\d.,]+)?\s?(?:TL|₺|€|\$|£|lira|avro|euro|dolar|sterlin|kuruş|°|derece)/) == nil
+    }
+
+    /// The first dash that only stands between two things.
+    static func separator(in text: String) -> Range<String.Index>? {
+        text.ranges(of: /\s[-–—]\s/).first { isSeparator(between: text[..<$0.lowerBound], and: text[$0.upperBound...]) }
     }
 
     /// Without the point at the end, which a row does not need. That of "vb." stays.

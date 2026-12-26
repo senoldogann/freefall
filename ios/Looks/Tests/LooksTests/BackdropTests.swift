@@ -35,11 +35,12 @@ struct BackdropTests {
     /// A long answer has the strong colour in it, for what unfolds it and for its numbers, and unfolded it lies where the stage was before.
     @Test("a long answer can be read, folded and unfolded, and so can the keys below it", arguments: Look.all)
     func answers(look: Look) throws {
-        let camera = try Moments.camera.get(), state = Samples.answers[0].state, taste = Taste(look: look.id, family: nil, size: .system)
+        let camera = try Moments.camera.get(), state = Samples.answers[0].state, short = Samples.home(.landed), taste = Taste(look: look.id, family: nil, size: .system)
         try Fonts.register()
-        for (home, parts) in [
-            (HomeScreen(state: state, level: { 0 }, actions: .none), Survey.parts(of: state, wearing: taste, at: .large, on: .large)),
-            (HomeScreen(unfolded: state), Survey.parts(ofUnfolded: state, wearing: taste, at: .large, on: .large)),
+        for (name, home, parts) in [
+            ("short", HomeScreen(state: short, level: { 0 }, actions: .none), Survey.parts(of: short, wearing: taste, at: .large, on: .large)),
+            ("folded", HomeScreen(state: state, level: { 0 }, actions: .none), Survey.parts(of: state, wearing: taste, at: .large, on: .large)),
+            ("unfolded", HomeScreen(unfolded: state), Survey.parts(ofUnfolded: state, wearing: taste, at: .large, on: .large)),
         ] {
             let words = try #require(parts[.words]?.first), bar = try #require(parts[.controls]?.first)
             let seen = words.intersection(CGRect(x: 0, y: 0, width: Model.large.size.width, height: bar.minY))
@@ -51,11 +52,11 @@ struct BackdropTests {
                     ? AnyView(Phone(.large) { home.wearing(taste) }.environment(\.isBare, true).environment(\.frozenTime, Samples.time))
                     : AnyView(look.drawing.anyBackdrop(state.flight).wearing(taste))
                 let pixels = try #require(Pixels(try camera.photograph(view.environment(\._colorSchemeContrast, variant.contrast), size: Model.large.size, scale: 1, isDark: variant.scheme == .dark), scale: 1))
-                for (place, roles) in [(seen, [\Palette.ink, \.soft, \.signalText])] + keys.map({ ($0, [\Palette.signalText]) }) {
+                for (place, roles) in [(seen, name == "short" ? [\Palette.ink, \.soft] : [\Palette.ink, \.soft, \.signalText])] + keys.map({ ($0, [\Palette.signalText]) }) {
                     for role in roles {
                         let shade = look.palette[keyPath: role].shade(variant.scheme, variant.contrast)
                         let worst = pixels.samples(in: place, every: 6).map { Contrast.ratio(shade, on: $0) }.min() ?? 21
-                        #expect(worst >= 4.5, "\(role) \(parts[.answerKeys] == nil ? "folded" : "unfolded") at \(place), \(variant), is \(worst.formatted(.number.precision(.fractionLength(2)))) to 1")
+                        #expect(worst >= 4.5, "\(role) \(name) at \(place), \(variant), is \(worst.formatted(.number.precision(.fractionLength(2)))) to 1")
                     }
                 }
             }

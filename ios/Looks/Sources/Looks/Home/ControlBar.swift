@@ -4,8 +4,7 @@ import SwiftUI
 struct ControlBar: View {
     let flight: Flight
     let actions: HomeActions
-    let writing: WritingFocus
-    /// Nil as long as nothing is unfolded.
+    /// Nil if there is none, or nothing that can be done with it.
     let answer: OpenAnswer?
     @Environment(\.look) private var look
     @Environment(\.dynamicTypeSize) private var textSize
@@ -40,7 +39,7 @@ struct ControlBar: View {
                         .glassEffectID("first", in: glass)
                     if !text.isEmpty {
                         key("Gönder", .send, action: send).surface(.main, in: shape).glassEffectID("second", in: glass)
-                    } else if answer != nil {
+                    } else if flight.phase != .idle {
                         key("Konuş", .microphone, action: actions.talk).surface(.main, in: shape).glassEffectID("second", in: glass)
                     }
                 }
@@ -51,7 +50,6 @@ struct ControlBar: View {
         .animation(look.motion.quick, value: text.isEmpty)
         .padding(.horizontal, 20)
         .padding(.vertical, 10)
-        .onChange(of: writing.pulse) { _, _ in isWriting = true }
     }
 
     private func wide(_ title: String, _ glyph: Glyph?, action: @escaping () -> Void) -> some View {

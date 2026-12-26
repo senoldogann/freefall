@@ -17,7 +17,7 @@ struct InkHome: View {
                 }
             } else if textSize.isAccessibilitySize || parts.isUnfolded {
                 // very large words need the page for themselves, and so does a long answer, so the drop is a small one above them
-                Scrolling(fade: Self.fade) { column { drop(parts.isUnfolded ? 112 : 132, beyondMargin: 0) } drop: { EmptyView() } }
+                Scrolling(fade: Self.fade) { column { drop(parts.isUnfolded ? HomeParts.smallStage : 132, beyondMargin: 0) } drop: { EmptyView() } }
             } else {
                 Scrolling(fade: Self.fade) {
                     column { EmptyView() } drop: {

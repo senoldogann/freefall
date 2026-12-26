@@ -8,9 +8,9 @@ struct AnswerBlocks: View {
         VStack(alignment: .leading, spacing: 18) {
             ForEach(Array(blocks.enumerated()), id: \.offset) { _, block in
                 switch block {
-                case let .heading(text): Text(text.begun).typeset(\.label).foregroundStyle(.soft).accessibilityAddTraits(.isHeader).padding(.bottom, -10)
+                case let .heading(text): Text(text.begun).typeset(\.label).foregroundStyle(.soft).accessibilityAddTraits(.isHeader).padding(.bottom, -10).wholeInSightWithNext()
                 case let .rows(rows): AnswerTable(rows: rows)
-                case let .prose(text): Text(text).typeset(\.body).lineSpacing(5).fixedSize(horizontal: false, vertical: true)
+                case let .prose(text): Text(text).typeset(\.body).lineSpacing(5).fixedSize(horizontal: false, vertical: true).wholeInSight()
                 }
             }
         }
@@ -25,41 +25,65 @@ private struct AnswerTable: View {
     @Environment(\.dynamicTypeSize) private var textSize
 
     var body: some View {
-        if textSize.isAccessibilitySize {
-            // very large words need the whole width
-            VStack(alignment: .leading, spacing: 0) {
-                Hairline()
-                ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
-                    VStack(alignment: .leading, spacing: 4) {
-                        if let lead = row.lead { MeasureText(measure: lead) }
-                        AnswerWords(row: row)
-                        if let trail = row.trail { MeasureText(measure: trail).foregroundStyle(.signalText) }
+        let hasLead = rows.contains { $0.lead != nil }, widest = Self.widest(rows.compactMap(\.lead))
+        VStack(alignment: .leading, spacing: 0) {
+            ForEach(Array(rows.enumerated()), id: \.offset) { index, row in
+                VStack(alignment: .leading, spacing: 0) {
+                    if index == 0 { Hairline() }
+                    Group {
+                        // very large words need the whole width
+                        if textSize.isAccessibilitySize { tall(row) } else { wide(row, hasLead: hasLead, widest: widest) }
                     }
-                    .padding(.vertical, 12)
                     .accessibilityElement(children: .combine)
                     Hairline()
                 }
-            }
-        } else {
-            let hasLead = rows.contains { $0.lead != nil }
-            Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 14, verticalSpacing: 0) {
-                Hairline()
-                ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
-                    GridRow {
-                        if hasLead {
-                            if let lead = row.lead { MeasureText(measure: lead).fixedSize() } else { Text(verbatim: "") }
-                        }
-                        HStack(alignment: .firstTextBaseline, spacing: 12) {
-                            AnswerWords(row: row).frame(maxWidth: .infinity, alignment: .leading)
-                            if let trail = row.trail { MeasureText(measure: trail).foregroundStyle(.signalText).fixedSize() }
-                        }
-                    }
-                    .padding(.vertical, 11)
-                    .accessibilityElement(children: .combine)
-                    Hairline()
-                }
+                .wholeInSight()
             }
         }
+    }
+
+    private func tall(_ row: Answer.Row) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            if let lead = row.lead { MeasureText(measure: lead.bare) } else if let sign = row.sign { TopicSign(topic: sign) }
+            AnswerWords(row: row)
+            if let trail = row.trail { MeasureText(measure: trail).foregroundStyle(.signalText) }
+        }
+        .padding(.vertical, 12)
+    }
+
+    private func wide(_ row: Answer.Row, hasLead: Bool, widest: [Measure]) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 12) {
+            if hasLead {
+                ZStack(alignment: .leadingFirstTextBaseline) {
+                    ForEach(widest, id: \.self) { MeasureText(measure: $0).hidden() }
+                    if let lead = row.lead { MeasureText(measure: lead.bare) } else if let sign = row.sign { TopicSign(topic: sign) }
+                }
+                .fixedSize()
+                .padding(.trailing, 2)
+            }
+            AnswerWords(row: row).frame(maxWidth: .infinity, alignment: .leading)
+            if let trail = row.trail { MeasureText(measure: trail).foregroundStyle(.signalText).fixedSize() }
+        }
+        .padding(.vertical, 11)
+    }
+
+    /// The few that may be the widest, so that not every row has to measure all of them. Which one it is depends on the letters.
+    private static func widest(_ leads: [Measure]) -> [Measure] {
+        let leads = Set(leads.map(\.bare))
+        return Array(Set(leads.sorted { ($0.before.count, $0.text) > ($1.before.count, $1.text) }.prefix(2) + leads.sorted { ($0.number + $0.after).count > ($1.number + $1.after).count }.prefix(3)))
+    }
+}
+
+/// Stands where other rows have their time.
+private struct TopicSign: View {
+    let topic: Answer.Topic
+
+    var body: some View {
+        Sign(topic == .weather ? .weather : .place)
+            .typeset(\.place)
+            .foregroundStyle(.soft)
+            .accessibilityElement()
+            .accessibilityLabel(topic == .weather ? "Hava" : "Yol")
     }
 }
 
@@ -106,10 +130,30 @@ private struct Hairline: View {
     var body: some View { Rectangle().fill(.line).frame(height: max(hair, 0.75)).accessibilityHidden(true) }
 }
 
+extension Measure {
+    /// As it stands in a column of times: "09.30" of "09.30'da". In a sentence it needs the ending, here it only gets in the way.
+    var bare: Measure {
+        let withoutEnding = { (text: String) in text.replacing(/['’]\p{L}+$/, with: "") }
+        return Measure(kind: kind, before: withoutEnding(before), number: number, after: withoutEnding(after))
+    }
+}
+
 extension String {
     /// With a capital letter, because it begins a line now. Names such as iPhone keep theirs.
     var begun: String {
         guard let first, first.isLowercase, prefix(while: { !$0.isWhitespace }).allSatisfy({ !$0.isUppercase }) else { return self }
         return String(first).uppercased(with: Locale(identifier: "tr_TR")) + dropFirst()
+    }
+
+    /// Set so that a line never ends within "En yüksek 2°", and every sentence begins on its own. Only for few and large letters.
+    var set: String {
+        Prose.sentences(of: self).map { sentence in
+            // a sentence that is a list has no measures of its own
+            Prose.parts(of: sentence, at: [","]).map { part in
+                Measure.ending(Prose.withoutPoint(part)) != nil && part.count <= 16 ? part.replacing(" ", with: "\u{A0}") : part
+            }
+            .joined(separator: ", ")
+        }
+        .joined(separator: "\n")
     }
 }

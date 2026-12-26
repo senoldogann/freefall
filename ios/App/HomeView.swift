@@ -88,7 +88,7 @@ struct HomeView: View {
             putAway: { putAway = putAway.with($0, at: .now, shown: notices(at: .now)) },
             openSettings: { sheet = .settings },
             openHistory: { sheet = .history },
-            copy: { UIPasteboard.general.string = $0 },
+            copy: Clipboard.lend,
             readAloud: assistant.readAloud,
             hush: assistant.hush
         )

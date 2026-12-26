@@ -22,10 +22,10 @@ struct AltimeterHome: View {
         }
         .safeAreaBar(edge: .bottom) { parts.controls }
         .opacity(isBare ? 0 : 1)
-        // the sky steps back behind a long answer
-        .background { if parts.answer?.unfolded != nil { Rectangle().fill(.ground).opacity(parts.isUnfolded ? 0.7 : 0.3).ignoresSafeArea() } }
+        // the sky steps back behind an answer and its keys, and further behind a long one
+        .background { if parts.answer != nil { Rectangle().fill(.ground).opacity(parts.isUnfolded ? 0.7 : 0.5).ignoresSafeArea() } }
     }
 
     /// Very large text needs the room more than the dial does, and so does an answer that is unfolded, and what iOS has to be asked for.
-    private var dial: CGFloat { parts.isUnfolded ? 116 : textSize.isAccessibilitySize ? 160 : parts.isAskingForPermission ? 210 : parts.state.hasPast ? 340 : 290 }
+    private var dial: CGFloat { parts.isUnfolded ? HomeParts.smallStage + 8 : textSize.isAccessibilitySize ? 160 : parts.isAskingForPermission ? 210 : parts.state.hasPast ? 340 : 290 }
 }

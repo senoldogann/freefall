@@ -51,7 +51,7 @@ struct KitKeys: View {
             parts.stage.overlay {
                 GeometryReader { area in
                     // they get smaller with the stage, but never too small for a thumb
-                    let size = min((area.size.height - 3 * 8) / 4, 58)
+                    let size = min((area.size.height - 3 * 8) / 4, 64)
                     if isShown, size >= 44 {
                         VStack(spacing: 8) { ForEach(QuickRequest.usual) { parts.quickKey($0, size: size).surface(.control, in: .circle) } }
                             .frame(height: area.size.height)
@@ -67,10 +67,10 @@ struct KitKeys: View {
             GeometryReader { area in
                 let (centre, reach) = (ThumbReach.centre(in: area.size), ThumbReach.keys(in: area.size))
                 // where the button is as large as the arc, the signs would lie on it
-                if isShown, reach > ThumbReach.button(in: area.size) + 62 {
+                if isShown, reach > ThumbReach.button(in: area.size) + 65 {
                     ForEach(Array(QuickRequest.usual.enumerated()), id: \.element.id) { index, key in
                         let angle = Angle.degrees(184 + Double(index) * 27).radians
-                        parts.quickKey(key, size: 58).surface(.control, in: .circle).position(x: centre.x + cos(angle) * reach, y: centre.y + sin(angle) * reach).besideStage()
+                        parts.quickKey(key, size: 64).surface(.control, in: .circle).position(x: centre.x + cos(angle) * reach, y: centre.y + sin(angle) * reach).besideStage()
                     }
                 }
             }
@@ -84,7 +84,7 @@ struct KitKeys: View {
     /// The signs are on their way around the stage.
     private var orbit: some View {
         Fitted { side in
-            let radius = (side - 60) / 2
+            let radius = (side - 66) / 2
             ZStack {
                 // where the ring is small the signs would lie on the stage
                 let hasRoom = isShown && side > 250
@@ -94,7 +94,7 @@ struct KitKeys: View {
                     Circle().strokeBorder(.line, lineWidth: 1).frame(width: radius * 2, height: radius * 2).accessibilityHidden(true)
                     ForEach(Array(QuickRequest.usual.enumerated()), id: \.element.id) { index, key in
                         let angle = Angle.degrees(Double(index) * 90 - 45).radians
-                        parts.quickKey(key, size: 58).surface(.control, in: .circle).offset(x: cos(angle) * radius, y: sin(angle) * radius).besideStage()
+                        parts.quickKey(key, size: 64).surface(.control, in: .circle).offset(x: cos(angle) * radius, y: sin(angle) * radius).besideStage()
                     }
                 }
             }

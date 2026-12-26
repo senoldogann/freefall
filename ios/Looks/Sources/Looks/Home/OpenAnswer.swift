@@ -1,14 +1,15 @@
 import SwiftUI
 
-/// An answer that is unfolded, for the controls below it.
+/// An answer that somebody may want to hear again or to take along, for the controls below it.
 struct OpenAnswer {
     let text: String
     /// Whether it is being said right now.
     let isRead: Bool
-    let fold: () -> Void
+    /// Nil as long as nothing is unfolded.
+    let fold: (() -> Void)?
 }
 
-/// What can be done with an answer that is unfolded, always in reach of the thumb however long the answer is.
+/// What can be done with an answer, always in reach of the thumb however long the answer is.
 struct AnswerKeys: View {
     let answer: OpenAnswer
     let actions: HomeActions
@@ -36,7 +37,7 @@ struct AnswerKeys: View {
                 isCopied = true
             }
             if answer.isRead { key("Sustur", .stop, action: actions.hush) } else { key("Sesli oku", .voice, action: actions.readAloud) }
-            key("Topla", .fold, action: answer.fold)
+            if let fold = answer.fold { key("Gizle", .fold, action: fold) }
         }
     }
 

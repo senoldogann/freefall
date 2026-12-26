@@ -17,6 +17,19 @@ public struct Scrolling<Content: View>: View {
     }
 
     public var body: some View {
+        faded
+            .coordinateSpace(.sight)
+            .overlayPreferenceValue(LinePlaces.self) { lines in
+                GeometryReader { area in
+                    let further = More.hidden(of: lines.map { area[$0] }, in: area.size.height)
+                    if further > 0 { MoreBelow(lines: further).frame(maxHeight: .infinity, alignment: .bottom) }
+                }
+                .allowsHitTesting(false)
+            }
+    }
+
+    @ViewBuilder
+    private var faded: some View {
         if isPicture {
             ViewThatFits(in: .vertical) {
                 content.frame(maxHeight: .infinity, alignment: .top)

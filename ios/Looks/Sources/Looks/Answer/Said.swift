@@ -1,12 +1,13 @@
 import SwiftUI
 
-/// What came of a request: all of it, or of a long one what matters most, with a line that unfolds the rest.
+/// What came of a request: all of it, or of a long one what matters most, with a row that unfolds the rest.
 struct Said: View {
     let answer: Answer
     let question: String
     let isUnfolded: Bool
     let unfold: () -> Void
     @Environment(\.multilineTextAlignment) private var alignment
+    @Environment(\.dynamicTypeSize) private var textSize
 
     var body: some View {
         if let under = answer.unfolded {
@@ -14,15 +15,17 @@ struct Said: View {
                 Unfolded(under: under, question: question)
             } else {
                 Button(action: unfold) {
-                    VStack(alignment: alignment.asHorizontal, spacing: 14) {
+                    VStack(alignment: .leading, spacing: 8) {
                         essence
                         HStack(spacing: 8) {
-                            Text("Ayrıntılar")
+                            Text(under.lines > 1 ? "Ayrıntılar (\(under.lines))" : "Ayrıntılar")
+                            Spacer(minLength: 0)
                             Sign(.unfold)
                         }
                         .typeset(\.heading)
+                        .modifier(Lesser())
                         .foregroundStyle(.signalText)
-                        .frame(minHeight: 44)
+                        .frame(minHeight: 48)
                     }
                     .contentShape(.rect)
                 }
@@ -38,8 +41,11 @@ struct Said: View {
 
     private var essence: some View {
         VStack(alignment: alignment.asHorizontal, spacing: 8) {
-            Text(answer.essence).modifier(Largest(letters: answer.essence.count))
-            Text(question).typeset(\.body).foregroundStyle(.soft).modifier(Lesser())
+            // where letters are very large a line has no room for what should stay together
+            Text(textSize.isAccessibilitySize ? answer.essence : answer.essence.set).modifier(Largest(letters: answer.essence.count))
+            if let besides = answer.besides { Text(besides).typeset(\.heading).modifier(Lesser()) }
+            // very large letters leave no room for it above what unfolds the rest, and there it stands again
+            if answer.unfolded == nil || !textSize.isAccessibilitySize { Text(question).typeset(\.body).foregroundStyle(.soft).modifier(Lesser()) }
         }
         .fixedSize(horizontal: false, vertical: true)
     }
@@ -48,12 +54,13 @@ struct Said: View {
 private struct Unfolded: View {
     let under: Answer.Unfolded
     let question: String
+    @Environment(\.dynamicTypeSize) private var textSize
     @AccessibilityFocusState private var isReadFirst: Bool
 
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
             VStack(alignment: .leading, spacing: 4) {
-                if let headline = under.headline { Text(headline).typeset(\.sentence).accessibilityAddTraits(.isHeader) }
+                if let headline = under.headline { Text(textSize.isAccessibilitySize ? headline : headline.set).typeset(\.sentence).accessibilityAddTraits(.isHeader) }
                 Text(question).typeset(under.headline == nil ? \.sentence : \.detail).foregroundStyle(under.headline == nil ? .ink : .soft).modifier(Lesser())
             }
             .fixedSize(horizontal: false, vertical: true)
@@ -63,11 +70,13 @@ private struct Unfolded: View {
         }
         .multilineTextAlignment(.leading)
         .frame(maxWidth: .infinity, alignment: .leading)
+        // the last line can be pulled clear of what stands below it
+        .padding(.bottom, More.height)
         .onAppear { isReadFirst = true }
     }
 }
 
-/// He knows what he asked, so it leaves the room to the answer where letters are very large.
+/// Leaves the room to the first sentence where letters are very large: he knows what he asked, and has to see that there is more.
 private struct Lesser: ViewModifier {
     func body(content: Content) -> some View { content.dynamicTypeSize(...DynamicTypeSize.accessibility1) }
 }
