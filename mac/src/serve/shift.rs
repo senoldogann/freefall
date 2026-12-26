@@ -225,7 +225,7 @@ async fn through<T>(pump: &mut Pump, app: Option<&mut Companion>, put_off: &mut 
             done = &mut work => return Some(done),
             (id, op) = pump.next() => app.send(ToApp::Bridge { id, op }),
             message = app.incoming.recv() => match message? {
-                FromApp::BridgeResult { id, reply } => pump.answer(id, reply),
+                FromApp::BridgeResult { id, reply } => pump.answer(id, *reply),
                 message if comes_next(&message) || matches!(message, FromApp::Local { .. } | FromApp::Place { .. }) => put_off.push_back(message),
                 _ => {}
             },
