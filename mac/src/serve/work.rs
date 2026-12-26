@@ -169,8 +169,9 @@ impl Service {
             }
             None => None,
         };
-        // whoever says "hayır, o değil" does not want the same again
-        if let Some((pattern, _)) = self.last_habit.take_if(|(_, since)| habit::is_correction(wish.words) || since.elapsed() > REGRET)
+        // whoever says "hayır, o değil" does not want the same again, but he says it once and not for every part of the job that it becomes
+        if wish.share.is_none()
+            && let Some((pattern, _)) = self.last_habit.take_if(|(_, since)| habit::is_correction(wish.words) || since.elapsed() > REGRET)
             && habit::is_correction(wish.words)
         {
             info!("habit forgotten");
@@ -339,11 +340,11 @@ impl Service {
             if proof.is_none() {
                 self.keeper.walked(report, now().date());
             }
+            if let Some(pattern) = &pattern {
+                self.last_habit = Some((pattern.clone(), Instant::now()));
+            }
             match &wish.share {
-                None => {
-                    self.draw_lesson(wish.request, pattern.as_deref(), report, phone.is_in_reach())?;
-                    self.last_habit = pattern.map(|pattern| (pattern, Instant::now())).or(self.last_habit.take());
-                }
+                None => self.draw_lesson(wish.request, pattern.as_deref(), report, phone.is_in_reach())?,
                 // whether that was right nobody knows before its proof was read
                 Some(Share { part, alone: Some(alone), .. }) => self.unproven = Some(Unproven { job: wish.id.to_owned(), part: *part, said: alone.said.clone(), pattern, report: report.clone() }),
                 Some(_) => {}
