@@ -424,6 +424,12 @@ fn is_made_up(text: &str, said: &[Word], names: &[Name]) -> bool {
     words.iter().filter(|word| is_his(word)).count() * 2 < words.len()
 }
 
+/// Whether somebody who speaks to the owner says this, as in "abine yaz". His names are known as he says them himself, so nobody would find out
+/// here who "abi" is, and the phone may know another one.
+pub(super) fn is_said_to_him(text: &str) -> bool {
+    words(text).iter().any(|word| endings::is_of_yours(&word.plain, &PEOPLE))
+}
+
 /// The app somebody wants open if he says nothing else: "Spotify'ı aç", "Spotify uygulamasını aç". Whether there is one of
 /// that name has to be seen.
 pub fn app_to_open(said: &str) -> Option<String> {

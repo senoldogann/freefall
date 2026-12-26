@@ -321,7 +321,7 @@ impl Crew for Shift<'_> {
 
     async fn act(&mut self, job: &Job, number: usize) -> Result<Outcome, Broken> {
         self.service.last_app = job.part(number).map(|part| part.app.clone()).unwrap_or_default();
-        let (request, alone) = (job.brief(number), job.alone(number));
+        let (request, alone) = (job.brief(number), job.alone(number, now()));
         self.work(&Wish { id: &job.id, is_watched: !job.is_planned, request: &request, words: &job.words, is_new_talk: true, page: None, share: Some(Share { part: number, proof: None, alone: alone.as_ref() }) }).await
     }
 

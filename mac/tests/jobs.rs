@@ -421,7 +421,7 @@ impl<'a> Team<'a> {
             Aim::Proof(job, _, proof) => (proof.request(), job.id.as_str()),
         };
         let words = self.scenario.said;
-        let alone = if let Aim::Part(job, number) = &aim { job.alone(*number).map(|part| (*number, part)) } else { None };
+        let alone = if let Aim::Part(job, number) = &aim { job.alone(*number, self.now()).map(|part| (*number, part)) } else { None };
         let known = alone.as_ref().and_then(|(_, part)| {
             let is_its_app = |name: &str| self.catalog.find(name).zip(self.catalog.find(&part.app)).is_some_and(|(app, own)| app.bundle_id == own.bundle_id);
             let school = self.school.lock().unwrap_or_else(PoisonError::into_inner);

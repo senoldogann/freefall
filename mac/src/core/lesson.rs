@@ -99,11 +99,15 @@ pub fn for_part<T>(part: &Alone, is_its_app: impl Fn(&str) -> bool, known: impl 
     Some((from, if part.is_handed_on { to_be_read(&lines) } else { lines }))
 }
 
-/// Whether these lines begin somewhere, whatever is on the screen, and go to no other app than this one.
+const SETTINGS: &str = "Ayarlar";
+
+/// Whether these lines begin somewhere, whatever is on the screen, and go to no other app than this one. What the phone does at once belongs to
+/// its settings: "sesi kapat" in YouTube is about a video, and "her şeyi kapat" in Safari about its tabs.
 fn stays_in(lines: &[String], is_app: impl Fn(&str) -> bool) -> bool {
     let begins = lines.first().is_some_and(|line| matches!(action::parse(line), Ok(Action::Open { .. } | Action::Find { .. } | Action::Deed(_))));
     begins && lines.iter().all(|line| match action::parse(line) {
         Ok(Action::Open { app, .. } | Action::Find { app, .. }) => is_app(&app),
+        Ok(Action::Deed(_)) => is_app(SETTINGS),
         parsed => parsed.is_ok(),
     })
 }
@@ -152,5 +156,6 @@ mod tests {
         assert_eq!(read(&["find \"Harita\" \"eczane\"", "expect \"eczane\"", "done \"Açık.\""]), "find \"Harita\" \"eczane\" | look");
         let stays = |way: &[&str]| stays_in(&list(way), |app| app == "WhatsApp");
         assert!(stays(&["find \"WhatsApp\" \"Ali\"", "tap \"Ali\"", "look"]) && !stays(&["find \"Mesajlar\" \"Ali\"", "tap \"Ali\""]) && !stays(&["tap \"Ali\""]) && !stays(&[]));
+        assert!(!stays(&["sound 0"]) && !stays(&["close all"]) && stays_in(&list(&["dark on"]), |app| app == SETTINGS));
     }
 }
