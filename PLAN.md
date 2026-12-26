@@ -11,9 +11,11 @@ One after the other, from the top (`AGENTS.md`, the rule for every message). Wha
    #53 (keys) and on the looks (#50).
 2. What was begun is finished: the two branches still being checked (`perf/thinking`, `perf/right`) are taken or thrown away, all of it is
    installed once and measured against the owner's own requests of a day.
-3. Freefall examines itself after a change of iOS (F8), before the beta ends on 2027-01-19.
-4. Requests that need no thought run in the phone without the Mac.
-5. The Dynamic Island that stays open, in the design the owner chooses. Then the vault, if he says yes.
+3. Nothing ends by surprise: the owner renews the Claude sign-in on the Mac before 2027-01-01, and before 12 January the phone goes to iOS
+   27.3.1 (F8). Before that the service has to bring back Xcode's developer image, which an update removes: today it does not even try.
+4. The slowest tenth of the owner's own requests, which take 62 % of his waiting. The log tells his requests from tests.
+5. Without the Mac the phone does by itself what needs no thought: abilities and opening apps, nothing that has to be copied to it.
+6. The Dynamic Island that stays open, in the design the owner chooses. Then the vault, if he says yes.
 
 ## How to work with this file
 
