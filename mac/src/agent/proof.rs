@@ -132,7 +132,7 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
         self.phone.let_go();
         // a page that was only left open shows what it showed before, whether that was kept or not
         let process = self.phone.open(HOME_SCREEN, None).await?;
-        self.arrive(process).await;
+        self.phone.arrive(process).await;
         self.now = self.glance().await?;
         self.open(&proof.app, None).await?;
         self.rest().await?;

@@ -88,7 +88,7 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         self.act(item.object, Act::Press).await?;
         let start = Instant::now();
         loop {
-            self.now = self.glance().await?;
+            self.now = self.glance_on(QUIET.saturating_sub(start.elapsed())).await?;
             if let Some(focused) = self.now.items.iter().find(|item| item.is_focused && item.role.takes_text()) {
                 return Ok(focused.object);
             }

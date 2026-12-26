@@ -39,7 +39,7 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         self.panel = None;
         let process = self.phone.open(&bundle_id, link).await?;
         self.settle(risk, State::Pressed)?;
-        self.arrive(process).await;
+        self.phone.arrive(process).await;
         let is_there_already = self.now.bundle_id == bundle_id;
         if !is_there_already || link.is_some() {
             // the page is read when somebody needs it: it may take long to load, and often this was all there was to do
@@ -86,7 +86,7 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         let from_middle = |item: &Item| (item.frame.center().1 - middle).abs();
         let anchor = self.now.items.iter().min_by(|a, b| from_middle(a).total_cmp(&from_middle(b))).map(|item| item.object);
         if let Some(anchor) = anchor
-            && self.act(anchor, act).await?
+            && self.act_seen(anchor, act, QUIET_SCROLL).await?
             && self.stir(QUIET_SCROLL).await?
         {
             return Ok(true);
@@ -134,7 +134,7 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         }
         // a sheet has no way back, but something to close it with
         if let Some(button) = self.now.back.or_else(|| screen::closing(&self.now)) {
-            self.act(button, Act::Press).await?;
+            self.act_seen(button, Act::Press, QUIET).await?;
         } else {
             self.phone.drag(Spot { x: 0.0, y: 0.5 }, Spot { x: 0.8, y: 0.5 }, Duration::from_millis(200)).await?;
         }

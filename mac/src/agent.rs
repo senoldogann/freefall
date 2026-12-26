@@ -39,6 +39,7 @@ use crate::jobs::Book;
 use crate::phone::PhoneError;
 use crate::ports::{Device, Mind};
 use crate::store::{Layouts, Plans, StoreError};
+use crate::watch::Looked;
 use crate::web::Web;
 pub use proof::Proof;
 
@@ -255,6 +256,8 @@ pub struct Agent<'a, D, M> {
     /// The last step still shows its effect. Whoever needs all of the page has to let it come to rest; whoever needs
     /// one thing on it can go on as soon as that is there.
     moving: Option<Moving>,
+    /// The page that came of the step at hand, if the phone has looked by itself, and when the step began.
+    early: Option<(Instant, Looked)>,
     /// Since when a page with the cursor in a text is leaving.
     left_writing: Option<Instant>,
     /// Something was written, set or done that cannot be undone, so that the result has to be checked.
@@ -387,7 +390,7 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
 
     fn new(phone: &'a mut D, catalog: &'a Catalog, task: Task<'a, M>, now: Screen, notify: &'a (dyn Fn(Event) + Sync)) -> Self {
         Self {
-            phone, catalog, task, record: Record::default(), now, panel: None, is_unseen: false, moving: None, left_writing: None, has_changed_something: false, is_just_opened: false, unmoved: None, switched: Vec::new(), has_gap: false, written: Vec::new(),
+            phone, catalog, task, record: Record::default(), now, panel: None, is_unseen: false, moving: None, early: None, left_writing: None, has_changed_something: false, is_just_opened: false, unmoved: None, switched: Vec::new(), has_gap: false, written: Vec::new(),
             trail: Vec::new(), way: Vec::new(), was_harmless: false, denials: 0, calls: MOST_CALLS, parts: Vec::new(), misfits: 0, told: Vec::new(), notify,
         }
     }
@@ -607,7 +610,7 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
             Action::Home => {
                 self.panel = None;
                 let process = self.phone.open(HOME_SCREEN, None).await?;
-                self.arrive(process).await;
+                self.phone.arrive(process).await;
                 self.stir(QUIET).await?;
             }
             Action::Wait => {

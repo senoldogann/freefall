@@ -97,7 +97,8 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
                 Found::None if is_over => return Ok(None),
                 Found::None => {}
             }
-            let next = self.glance().await?;
+            let left = if is_sliding { QUIET.saturating_sub(self.moving.as_ref().map_or(QUIET, |moving| moving.since.elapsed())) } else { hold.saturating_sub(still_since.elapsed()) };
+            let next = self.glance_on(left).await?;
             let last = std::mem::replace(&mut self.now, next);
             if !screen::reads_the_same(&self.now, &last) {
                 still_since = Instant::now();
@@ -143,7 +144,7 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
             if start.elapsed() > ARRIVAL {
                 return refuse("there is no field to write into");
             }
-            self.now = self.glance().await?;
+            self.now = self.glance_on(ARRIVAL.saturating_sub(start.elapsed())).await?;
         }
     }
 }

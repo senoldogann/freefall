@@ -79,10 +79,10 @@ impl Service {
         Some(next.duration_since(moment).unsigned_abs())
     }
 
-    /// Whether there is something that only a Mac in the phone itself does: parts of jobs, what is planned, and locking it again.
+    /// Whether there is something that a Mac in the phone itself does better: what is planned, also on a locked phone, and locking it again.
     pub(super) fn needs_the_phone(&self) -> bool {
         let is_due = schedule::due(self.plans.all(), now()).is_some() || self.until_next().is_some_and(|left| left < SOON);
-        is_due || self.has_work(true) || self.opened.is_some() || self.runner.is_watching(now())
+        is_due || self.opened.is_some()
     }
 
     /// Whether the phone may be let go now, if nobody needs it. A way that closed during a rest shows that resting costs the way.

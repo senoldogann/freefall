@@ -29,5 +29,6 @@ pub mod serve;
 pub mod setup;
 pub mod store;
 pub mod teacher;
+pub mod watch;
 pub mod way;
 pub mod web;

@@ -131,7 +131,7 @@ const AT_ONCE: [(&str, &str); 27] = [
     ("Ekran çok parlak, gözümü alıyor", "light "),
     ("Duyamıyorum, biraz açsana sesi", "sound up"),
     ("Bu şarkıyı beğenmedim, geç", "media next"),
-    ("Feneri açar mısın", "show controls"),
+    ("Feneri açar mısın", "switch \"El Feneri\" on"),
     ("Bildirimlerimi oku", "show notifications"),
     ("Gözüm yoruldu, her yeri koyu yap", "dark on"),
     ("Instagram'ı telefondan sil", "uninstall \"Instagram\""),

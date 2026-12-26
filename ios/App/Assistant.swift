@@ -470,9 +470,9 @@ final class Assistant {
         waiting?.cancel()
         guard isThere else { return waitForMac() }
         // told again if the connection broke; the Mac knows whether it has done it
-        if let errand, !(link.isCall && errand.id.uuidString == job?.id) { return link.send(.task(errand)) }
-        // the parts of a job are done only by a Mac that is in the phone itself
-        if link.isCall { finish(.failed, "Ekrana şu an ulaşamıyorum. Telefon bir Wi-Fi'a bağlanınca kaldığım yerden devam ederim.") }
+        if let errand, isScreenInReach || errand.id.uuidString != job?.id { return link.send(.task(errand)) }
+        // the parts of a job need the screen
+        if !isScreenInReach { finish(.failed, "Ekrana şu an ulaşamıyorum. Ulaşınca kaldığım yerden devam ederim.") }
     }
 
     private func waitForMac() {
@@ -656,7 +656,7 @@ final class Assistant {
 
     /// Shows the job again once the owner wants nothing else. False if there is none, or if it stands still.
     private func returnToJob() -> Bool {
-        guard let job, isMacThere, !link.isCall else { return false }
+        guard let job, isScreenInReach else { return false }
         phase = .idle
         look(at: job)
         return true

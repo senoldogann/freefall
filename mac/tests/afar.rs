@@ -142,7 +142,7 @@ async fn bridge_device_runs_full_screen_actions_over_a_call() {
         loop {
             let (id, op) = pump.next().await;
             let reply = match op {
-                BridgeOp::ReadFront { .. } => BridgeReply::Screen { screen: if typed { after_type.clone() } else { snap_screen.clone() }, secrets: vec![secret] },
+                BridgeOp::ReadFront { .. } => BridgeReply::Screen { screen: if typed { after_type.clone() } else { snap_screen.clone() }, secrets: vec![secret], is_still: false },
                 BridgeOp::TypeText { text, .. } => {
                     assert_eq!(text, "Geliyorum");
                     typed = true;
@@ -163,6 +163,46 @@ async fn bridge_device_runs_full_screen_actions_over_a_call() {
     phone.abort();
     assert_eq!((report.outcome, report.thoughts), (Outcome::Done("Yazdım.".into()), 2));
     assert!(team.claude.asked[1].contains("Geliyorum"), "{}", team.claude.asked[1]);
+}
+
+/// So long a question takes to the phone and back over mobile data.
+const ROUND_TRIP: std::time::Duration = std::time::Duration::from_millis(80);
+
+/// A phone that another program plays, at the end of a long line. Returns how it went, how long it took and how often it was asked.
+async fn over_a_long_line(world: &phone::World, said: &str, known: &[&str]) -> (Outcome, std::time::Duration, usize) {
+    let (sender, mut pump) = BridgeSender::new();
+    let (mut device, asked) = (BridgeDevice::new(sender), std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0)));
+    let (mut own, count) = (world.phone(&phone::Fate::new(&[])), asked.clone());
+    let there = tokio::spawn(async move {
+        loop {
+            let (id, op) = pump.next().await;
+            count.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            tokio::time::sleep(ROUND_TRIP / 2).await;
+            let reply = freefall::alone::perform(&mut own, op, "com.apple.springboard").await;
+            tokio::time::sleep(ROUND_TRIP / 2).await;
+            pump.answer(id, reply);
+        }
+    });
+    let start = tokio::time::Instant::now();
+    let mut team = Team::new(&["fail \"nobody should think\""], &["asked"]);
+    let report = carry_out_on(&mut device, said, known.iter().map(|line| (*line).to_owned()).collect(), None, &mut team).await;
+    there.abort();
+    (report.outcome, start.elapsed(), asked.load(std::sync::atomic::Ordering::Relaxed))
+}
+
+/// The phone waits by itself until something has changed, so over a long line a step costs few questions.
+#[tokio::test(start_paused = true)]
+async fn a_step_costs_few_round_trips() {
+    for (lines, most) in [
+        (vec!["open \"mobiletimer\"", "tap \"Alarmlar\"", "done \"Alarmların açık.\""], 4),
+        (vec!["open \"mobiletimer\"", "tap \"Alarmlar\"", "scroll down", "done \"Aşağıda.\""], 6),
+        (vec!["open \"Preferences\"", "tap \"Genel\"", "tap \"Hakkında\"", "done \"Hakkında açık.\""], 7),
+    ] {
+        let (outcome, took, asked) = over_a_long_line(&phone::World::new(), "Oraya git", &lines).await;
+        println!("{lines:?}: {asked} questions, {} ms", took.as_millis());
+        assert!(matches!(outcome, Outcome::Done(_)), "{lines:?}: {outcome:?}");
+        assert!(asked <= most, "{lines:?}: {asked} questions instead of {most}");
+    }
 }
 
 /// How the first line has to begin, one of these.
