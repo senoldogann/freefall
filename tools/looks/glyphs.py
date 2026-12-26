@@ -115,6 +115,10 @@ GLYPHS: Dict[str, Tuple[Recipe, Recipe]] = {
     "pencil": (solid("pencil-simple"), line("pencil", 1)),
     "keyboard": (solid("keyboard"), line("keyboard", 1)),
     "trash": (solid("trash"), line("trash", 1)),
+    "history": (line("clock-counter-clockwise", 1.05), line("rotate-ccw-clock", 1.05)),
+    "copy": (line("copy", 1), line("copy", 1)),
+    "unfold": (line("caret-down", 1.25), line("chevron-down", 1.25)),
+    "fold": (line("caret-up", 1.25), line("chevron-up", 1.25)),
     "battery": (solid("battery-high"), line("battery-medium", 1)),
 }
 
