@@ -25,7 +25,7 @@ struct PastPage: View {
                 close()
                 assistant.ask(entry.request)
             },
-            copy: { UIPasteboard.general.string = $0.result },
+            copy: { Clipboard.lend($0.result) },
             remove: { entry in withAnimation { assistant.removePast(entry.id) } }
         )
     }

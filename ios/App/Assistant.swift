@@ -86,9 +86,9 @@ final class Assistant {
     @ObservationIgnored private lazy var orders = Orders { [link] in link.send(.note($0)) }
     /// The request or job that was stopped last. A Mac that did not hear it is told again.
     @ObservationIgnored private var stopped: String?
-    /// A result is being told, and nothing else is shown until that is over.
-    private var isTelling = false
-    /// The answer that is said once more, because the owner asked for it.
+    /// The result that is being told. Nothing else is shown until that is over.
+    @ObservationIgnored private var telling: UUID?
+    /// What is being said right now: a result, or an answer once more because the owner asked for it.
     private var reading: UUID?
     @ObservationIgnored private var waiting: Task<Void, Never>?
     @ObservationIgnored private var saving: Task<Void, Never>?
@@ -289,9 +289,7 @@ final class Assistant {
     fileprivate func turnToOwner() {
         wake()
         lastTurn = .now
-        hearing?.cancel()
-        hearing = nil
-        mouth.hush()
+        fallSilent()
         heard = ""
         show(.listening, "")
     }
@@ -319,7 +317,7 @@ final class Assistant {
     /// Lets a voice say who it is, for whoever is choosing one, and returns when it is silent again.
     func introduce(_ voice: Voice) async {
         guard !phase.isBusy else { return }
-        hearing?.cancel()
+        fallSilent()
         let saying = Task {
             // the one before may just have been stopped
             await mouth.finishClosing()
@@ -335,34 +333,52 @@ final class Assistant {
     /// He has heard enough of it.
     func stopIntroducing() {
         guard !phase.isBusy else { return }
-        hearing?.cancel()
-        hearing = nil
-        mouth.hush()
+        fallSilent()
         mouth.breatheOut()
     }
 
     /// Whether what came of the last request is being said.
-    var isReading: Bool { isTelling || reading != nil }
+    var isReading: Bool { reading != nil }
 
     /// Says what came of the last request once more, also for whoever has the voice switched off.
     func readAloud() {
         guard phase == .landed || phase == .failed, !isReading else { return }
-        hearing?.cancel()
+        fallSilent()
         let id = UUID()
         reading = id
         hearing = Task {
-            // whatever was asked since has its own voice
-            defer { if reading == id { reading = nil } }
             await mouth.finishClosing()
+            // whatever came since has a voice of its own, and may still need the loudspeaker
             guard !Task.isCancelled else { return }
             await mouth.say(status, as: Voice.chosen)
-            guard !Task.isCancelled else { return }
-            mouth.breatheOut()
+            guard !Task.isCancelled, reading == id else { return }
+            reading = nil
+            rest()
         }
     }
 
     /// He has heard enough. What waits for the end of the answer goes on.
-    func hush() { mouth.hush() }
+    func hush() {
+        mouth.hush()
+        // an answer that is said once more may not have begun yet, and would begin after this
+        guard telling == nil, reading != nil else { return }
+        fallSilent()
+        rest()
+    }
+
+    /// Nothing that was being said or waited to be said is said any more.
+    private func fallSilent() {
+        hearing?.cancel()
+        (hearing, telling, reading) = (nil, nil, nil)
+        mouth.hush()
+    }
+
+    /// Everything is said. A job that went on meanwhile is shown again, and otherwise the conversation is over.
+    private func rest() {
+        guard !returnToJob() else { return }
+        mouth.breatheOut()
+        island.end(after: .seconds(5))
+    }
 
     /// The owner's yes or no to what was asked.
     func answer(_ isGiven: Bool) {
@@ -384,10 +400,8 @@ final class Assistant {
     }
 
     func stop() {
-        hearing?.cancel()
-        hearing = nil
+        fallSilent()
         Task { await ear.finish() }
-        mouth.hush()
         // he only takes back what he was saying
         if phase == .listening, returnToJob() { return }
         if phase == .working || phase == .asking, let id = shownJob?.id ?? errand?.id.uuidString {
@@ -638,15 +652,19 @@ final class Assistant {
         waiting?.cancel()
         show(result, text)
         remember(heard, text, kept: kept, result == .landed)
-        isTelling = true
+        // an answer that is being said once more would close the loudspeaker under this one
+        hearing?.cancel()
+        let id = UUID()
+        (telling, reading) = (id, id)
         hearing = Task {
             await mouth.say(text)
+            guard !Task.isCancelled, telling == id else { return }
+            reading = nil
             // time to read it before a job that went on meanwhile is there again
             if job != nil { try? await Task.sleep(for: .seconds(3)) }
-            isTelling = false
-            guard !Task.isCancelled, !returnToJob() else { return }
-            mouth.breatheOut()
-            island.end(after: .seconds(5))
+            guard !Task.isCancelled, telling == id else { return }
+            telling = nil
+            rest()
         }
     }
 
@@ -674,7 +692,7 @@ final class Assistant {
 
     /// Whether the owner is talking to us, waits for something else or is being told something.
     private func isBusy(besides job: Job) -> Bool {
-        phase == .listening || isTelling || (errand != nil && errand?.id.uuidString != job.id)
+        phase == .listening || telling != nil || reading != nil || (errand != nil && errand?.id.uuidString != job.id)
     }
 
     /// How far a job is now, and what the owner has to do for it to go on. Nil: there is none any more.
@@ -814,7 +832,7 @@ extension Assistant {
     /// opens after some seconds.
     func rehearseState(_ name: String, for key: Key) {
         guard link.isPaired(with: key), let state = Phase(rawValue: name.replacing("+", with: "")) else { return }
-        hearing?.cancel()
+        fallSilent()
         heard = "App Store'da Spotify sayfasını aç"
         mouth.holdBreath()
         hearing = Task {
