@@ -295,7 +295,7 @@ impl Way {
                 self.hope = hope;
                 match found? {
                     Found::AtHome(door) => door,
-                    Found::Anywhere(stream) => match remote::enter(stream, address, &record).await {
+                    Found::Anywhere(stream) => match remote::enter(stream, address, &record, None).await {
                         Ok(route) => return Ok(route),
                         Err(error) => {
                             info!(%error, "not let in from anywhere");

@@ -10,6 +10,8 @@ ios/App/Info.plist
 ios/Widgets/Info.plist
 ios/Capture/Info.plist
 ios/App/Freefall.entitlements
+ios/Probe/*/Info.plist
+ios/Probe/*/*.entitlements
 tools/local.env
 # working copies of helper agents
 .claude/worktrees/

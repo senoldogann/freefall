@@ -144,7 +144,8 @@ targets:
   FreefallRoute:
     type: app-extension
     platform: iOS
-    sources: [Route]
+    # the holder is tried by ios/probe.yml first
+    sources: [{path: Route, excludes: [Holder.swift]}]
     entitlements:
       path: Route/Route.entitlements
       properties:

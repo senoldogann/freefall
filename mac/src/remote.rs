@@ -8,6 +8,7 @@
 use std::future::Future;
 use std::io::ErrorKind;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
+use std::num::NonZeroU32;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -17,8 +18,8 @@ use idevice::remote_pairing::{RemotePairingClient, RemotePairingLockdownService,
 use idevice::rsd::RsdHandshake;
 use idevice::tcp::adapter::Adapter;
 use idevice::{IdeviceError, IdeviceService};
-use socket2::{SockRef, Socket, TcpKeepalive};
-use tokio::net::{TcpStream, UdpSocket};
+use socket2::{Domain, SockRef, Socket, TcpKeepalive, Type};
+use tokio::net::{TcpSocket, TcpStream, UdpSocket};
 use tokio::time::{Interval, MissedTickBehavior};
 
 use crate::way::{Kind, Route};
@@ -70,8 +71,18 @@ async fn is_reachable(address: Ipv4Addr) -> bool {
     is_private(address) && matches!(own_address(address).await, Some(IpAddr::V4(own)) if is_private(own))
 }
 
-async fn dial(address: SocketAddr) -> Result<TcpStream, IdeviceError> {
-    let stream = tokio::time::timeout(TIME_TO_REACH, TcpStream::connect(address)).await.map_err(|_| IdeviceError::Timeout)??;
+/// The interface a call goes out by. Only whoever is a tunnel himself has to name it: iOS leads the calls of a packet tunnel past its own
+/// tunnel.
+pub type Through = Option<NonZeroU32>;
+
+async fn dial(address: SocketAddr, through: Through) -> Result<TcpStream, IdeviceError> {
+    let socket = Socket::new(Domain::for_address(address), Type::STREAM, None)?;
+    if through.is_some() {
+        socket.bind_device_by_index_v4(through)?;
+    }
+    socket.set_nonblocking(true)?;
+    let socket = TcpSocket::from_std_stream(socket.into());
+    let stream = tokio::time::timeout(TIME_TO_REACH, socket.connect(address)).await.map_err(|_| IdeviceError::Timeout)??;
     stream.set_nodelay(true)?;
     knock(&SockRef::from(&stream), BETWEEN_KNOCKS)?;
     Ok(stream)
@@ -115,17 +126,17 @@ pub async fn call(address: Ipv4Addr) -> Answer<TcpStream> {
     if !is_reachable(address).await {
         return Answer::NoWay(IdeviceError::NoEstablishedConnection);
     }
-    knock_at(address, PORT).await
+    knock_at(address, PORT, None).await
 }
 
 /// The same for the phone calling itself through its own packet tunnel (`crate::alone`), on the port discovered via Bonjour or
 /// falling back to `49152`.
-pub async fn dial_itself(address: Ipv4Addr, port: u16) -> Answer<TcpStream> {
-    knock_at(address, if port == 0 { PORT } else { port }).await
+pub async fn dial_itself(address: Ipv4Addr, port: u16, through: Through) -> Answer<TcpStream> {
+    knock_at(address, if port == 0 { PORT } else { port }, through).await
 }
 
-async fn knock_at(address: Ipv4Addr, port: u16) -> Answer<TcpStream> {
-    match dial(SocketAddr::new(address.into(), port)).await {
+async fn knock_at(address: Ipv4Addr, port: u16, through: Through) -> Answer<TcpStream> {
+    match dial(SocketAddr::new(address.into(), port), through).await {
         Ok(stream) => Answer::Open(stream),
         Err(IdeviceError::Timeout) => Answer::Silent,
         Err(IdeviceError::Socket(error)) if error.kind() == ErrorKind::ConnectionRefused => Answer::Refused,
@@ -168,18 +179,18 @@ impl<S, F: Future<Output = Answer<S>>, A: FnMut() -> F> Calls<A, F> {
 }
 
 /// Goes in where a call was answered.
-pub async fn enter(door: TcpStream, address: Ipv4Addr, record: &[u8]) -> Result<Route, IdeviceError> {
-    tokio::time::timeout(TIME_TO_ENTER, shake_hands(door, address.into(), record)).await.map_err(|_| IdeviceError::Timeout)?
+pub async fn enter(door: TcpStream, address: Ipv4Addr, record: &[u8], through: Through) -> Result<Route, IdeviceError> {
+    tokio::time::timeout(TIME_TO_ENTER, shake_hands(door, address.into(), record, through)).await.map_err(|_| IdeviceError::Timeout)?
 }
 
-async fn shake_hands(door: TcpStream, address: IpAddr, record: &[u8]) -> Result<Route, IdeviceError> {
+async fn shake_hands(door: TcpStream, address: IpAddr, record: &[u8], through: Through) -> Result<Route, IdeviceError> {
     let mut record = RpPairingFile::from_bytes(record)?;
     let first = SockRef::from(&door).try_clone()?;
     let mut control: Control = RemotePairingClient::new(RpPairingSocket::new(door), NAME);
     control.attempt_pair_verify().await?;
     control.validate_pairing(&mut record).await?;
     let port = control.create_tcp_listener().await?;
-    let pipe = dial(SocketAddr::new(address, port)).await?;
+    let pipe = dial(SocketAddr::new(address, port), through).await?;
     let lines = Lines([first, SockRef::from(&pipe).try_clone()?]);
     let pipe = connect_tls_psk_tunnel_native(pipe, control.encryption_key()).await?;
     let place = |text: &str| text.parse::<IpAddr>().map_err(|error| IdeviceError::UnexpectedResponse(format!("address in the tunnel: {error}")));

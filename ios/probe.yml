@@ -1,0 +1,65 @@
+# The trial of tools/probe.sh: an app of its own, so that Freefall stays as it is meanwhile.
+name: Probe
+options:
+  bundleIdPrefix: dev.freefall
+  deploymentTarget:
+    iOS: "27.0"
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    SWIFT_STRICT_CONCURRENCY: complete
+    CODE_SIGN_STYLE: Automatic
+    CURRENT_PROJECT_VERSION: 1
+    MARKETING_VERSION: "1.0"
+    TARGETED_DEVICE_FAMILY: 1
+targets:
+  Probe:
+    type: application
+    platform: iOS
+    sources: [Probe/App, Probe/Shared, App/Key.swift]
+    dependencies:
+      - target: ProbeRoute
+    entitlements:
+      path: Probe/App/Probe.entitlements
+      properties:
+        com.apple.developer.networking.networkextension: &tunnel [packet-tunnel-provider]
+        # the key that Freefall and the Mac share
+        keychain-access-groups: [$(AppIdentifierPrefix)dev.freefall.probe, $(AppIdentifierPrefix)dev.freefall.app]
+    info:
+      path: Probe/App/Info.plist
+      properties:
+        CFBundleDisplayName: Freefall Deneme
+        CFBundleDevelopmentRegion: tr
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        # where the Mac is in the owner's private network, from tools/probe.sh
+        FreefallMac: $(FREEFALL_MAC)
+        NSLocalNetworkUsageDescription: &door Bu telefonun kendi kapısını bulmak için.
+        NSBonjourServices: &announced [_remotepairing._tcp]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.freefall.probe
+        FREEFALL_MAC: ""
+  ProbeRoute:
+    type: app-extension
+    platform: iOS
+    sources: [{path: Route, excludes: [Info.plist, Route.entitlements]}, Probe/Tunnel, Probe/Shared]
+    entitlements:
+      path: Probe/Tunnel/ProbeRoute.entitlements
+      properties:
+        com.apple.developer.networking.networkextension: *tunnel
+    info:
+      path: Probe/Tunnel/Info.plist
+      properties:
+        CFBundleDisplayName: Freefall Deneme
+        NSLocalNetworkUsageDescription: *door
+        NSBonjourServices: *announced
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.networkextension.packet-tunnel
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).ProbeProvider
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.freefall.probe.route
+        SWIFT_INCLUDE_PATHS: $(SRCROOT)/../route/include
+        LIBRARY_SEARCH_PATHS: $(HOME)/Library/Caches/freefall/target-route/aarch64-apple-ios/release
+        OTHER_LDFLAGS: $(inherited) -lfreefall_route -framework SystemConfiguration -framework Security

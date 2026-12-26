@@ -14,8 +14,8 @@ use crate::bridge::{BridgeOp, BridgeReply};
 use crate::core::catalog::App;
 use crate::core::screen::Screen;
 use crate::phone::{Phone, PhoneError};
-use crate::remote::{self, Answer};
-use crate::way::Way;
+use crate::remote::{self, Answer, Through};
+use crate::way::{Route, Way};
 
 /// Where the tunnel of the app leads, and where the phone seems to be when it calls itself (`ios/Route`).
 pub const ITSELF: Ipv4Addr = Ipv4Addr::new(10, 7, 0, 1);
@@ -35,43 +35,97 @@ pub enum AloneError {
     Blind(#[from] AxError),
 }
 
-/// Persistent local `Phone` session living inside the iPhone app.
+/// The phone, reached from within itself. The way in is kept apart from what goes over it: outside a new way is not to be had, while a
+/// screen reader that broke is opened anew over the old one in a moment.
 pub struct LocalPhone {
-    phone: Phone,
+    route: Route,
+    /// Kept for as long as the route, because it knows when the screen reader was started last: iOS does not start it twice within ten
+    /// seconds.
+    way: Way,
+    /// Open only while something is done.
+    phone: Option<Phone>,
 }
 
+/// So long the services may take to open over a way that is there.
+const TIME_TO_OPEN: Duration = Duration::from_secs(12);
+/// So long a sign of life may take.
+const TIME_TO_ANSWER: Duration = Duration::from_millis(1500);
+/// The service that says least and costs least, for a sign of life.
+const LEAST: &str = "com.apple.mobile.lockdown.remote.trusted";
+
 impl LocalPhone {
-    /// Connects to this phone's own RemotePairing daemon over `10.7.0.1:<port>` (0 = default 49152).
-    pub async fn connect(record: &[u8], port: u16) -> Result<Self, AloneError> {
-        if remote::own_address(ITSELF).await != Some(IpAddr::V4(CALLER)) {
+    /// Goes in over `10.7.0.1:<port>` (0 = 49152). Only this needs mobile data to be off for a moment where there is no Wi-Fi; nothing is
+    /// opened yet.
+    pub async fn enter(record: &[u8], port: u16, through: Through) -> Result<Self, AloneError> {
+        // whoever is the tunnel himself names it, and everybody else can see whether there is one
+        if through.is_none() && remote::own_address(ITSELF).await != Some(IpAddr::V4(CALLER)) {
             return Err(AloneError::NoTunnel);
         }
-        let door = match remote::dial_itself(ITSELF, port).await {
+        let door = match remote::dial_itself(ITSELF, port, through).await {
             Answer::Open(door) => door,
             other => return Err(AloneError::Shut(format!("{other:?}"))),
         };
-        let route = remote::enter(door, ITSELF, record).await?;
-        let phone = Phone::over(route, &mut Way::new("", None)).await?;
-        Ok(Self { phone })
+        let route = remote::enter(door, ITSELF, record, through).await?;
+        Ok(Self { route, way: Way::new("", None), phone: None })
     }
 
-    pub fn is_alive(&self) -> bool {
-        self.phone.is_there() && self.phone.eyes().is_open()
+    /// Whether the way in is still open, whatever became of the services.
+    pub fn is_open(&self) -> bool {
+        !self.route.is_gone()
+    }
+
+    /// Whether anybody at its other end still answers.
+    pub async fn answers(&self) -> bool {
+        let Some(service) = self.route.services.services.get(LEAST) else { return false };
+        let mut tunnel = self.route.tunnel.clone();
+        tokio::time::timeout(TIME_TO_ANSWER, tunnel.connect(service.port)).await.is_ok_and(|stream| stream.is_ok())
+    }
+
+    /// Lets go of the screen reader, so that the Mac or nobody can have it, and of everything that would knock at this phone.
+    pub fn rest(&mut self) -> std::io::Result<()> {
+        self.phone = None;
+        self.route.fall_silent()
+    }
+
+    /// The phone with its services open.
+    async fn at_work(&mut self) -> Result<&mut Phone, PhoneError> {
+        let phone = match self.phone.take() {
+            Some(phone) if phone.eyes().is_open() => phone,
+            Some(mut phone) => {
+                phone.reopen_eyes().await?;
+                phone
+            }
+            None => {
+                let open = Phone::over(self.route.clone(), &mut self.way);
+                tokio::time::timeout(TIME_TO_OPEN, open).await.map_err(|_| PhoneError::OutOfReach)??
+            }
+        };
+        Ok(self.phone.insert(phone))
+    }
+
+    /// How many things are on the page in front, for a test that must not tell what they are.
+    pub async fn count(&mut self) -> Result<usize, AloneError> {
+        Ok(agent::read(self.at_work().await?, "", &Screen::default()).await?.items.len())
     }
 
     pub async fn apps(&mut self) -> Result<Vec<App>, PhoneError> {
-        self.phone.apps().await
+        self.at_work().await?.apps().await
     }
 
     /// Executes one `BridgeOp` locally on the iPhone and returns the wire reply.
     pub async fn execute(&mut self, op: BridgeOp) -> BridgeReply {
+        let phone = match self.at_work().await {
+            Ok(phone) => phone,
+            Err(PhoneError::Ax(error)) => return map_ax_error(error),
+            Err(error) => return BridgeReply::Error { text: error.to_string() },
+        };
         match op {
             BridgeOp::ReadFront { skeleton, asks_for_code } => {
                 let owner = if asks_for_code { "doğrulama kodu" } else { "" };
                 let last = Screen { skeleton, ..Screen::default() };
-                match agent::read(&self.phone, owner, &last).await {
+                match agent::read(phone, owner, &last).await {
                     Ok(screen) => {
-                        let secrets = screen.items.iter().map(|i| i.object).filter(|o| self.phone.is_secret(*o)).collect();
+                        let secrets = screen.items.iter().map(|i| i.object).filter(|o| phone.is_secret(*o)).collect();
                         BridgeReply::Screen { screen, secrets }
                     }
                     Err(e) => map_ax_error(e),
@@ -79,11 +133,11 @@ impl LocalPhone {
             }
             BridgeOp::ReadPanel { panel, asks_for_code } => {
                 let owner = if asks_for_code { "doğrulama kodu" } else { "" };
-                match agent::scan_panel(&self.phone, owner, panel).await {
+                match agent::scan_panel(phone, owner, panel).await {
                     Ok(screen) => {
                         let secrets = screen
                             .as_ref()
-                            .map(|s| s.items.iter().map(|i| i.object).filter(|o| self.phone.is_secret(*o)).collect())
+                            .map(|s| s.items.iter().map(|i| i.object).filter(|o| phone.is_secret(*o)).collect())
                             .unwrap_or_default();
                         BridgeReply::Panel { screen, secrets }
                     }
@@ -94,55 +148,55 @@ impl LocalPhone {
                 let Some(request) = request.into_request() else {
                     return BridgeReply::Error { text: "unknown ax parameter".into() };
                 };
-                match self.phone.eyes().ask(request).await {
+                match phone.eyes().ask(request).await {
                     Ok(response) => BridgeReply::Ax { response },
                     Err(e) => map_ax_error(e),
                 }
             }
-            BridgeOp::ReopenEyes => match self.phone.reopen_eyes().await {
+            BridgeOp::ReopenEyes => match phone.reopen_eyes().await {
                 Ok(()) => BridgeReply::Ok,
                 Err(e) => BridgeReply::Error { text: e.to_string() },
             },
-            BridgeOp::Open { bundle_id, link } => match self.phone.open(&bundle_id, link.as_deref()).await {
+            BridgeOp::Open { bundle_id, link } => match phone.open(&bundle_id, link.as_deref()).await {
                 Ok(pid) => BridgeReply::Pid { pid },
                 Err(e) => BridgeReply::Error { text: e.to_string() },
             },
-            BridgeOp::Touch { spot, hold_ms } => match self.phone.touch(spot, Duration::from_millis(hold_ms)).await {
+            BridgeOp::Touch { spot, hold_ms } => match phone.touch(spot, Duration::from_millis(hold_ms)).await {
                 Ok(()) => BridgeReply::Ok,
                 Err(e) => BridgeReply::Error { text: e.to_string() },
             },
-            BridgeOp::Drag { start, end, ms } => match self.phone.drag(start, end, Duration::from_millis(ms)).await {
+            BridgeOp::Drag { start, end, ms } => match phone.drag(start, end, Duration::from_millis(ms)).await {
                 Ok(()) => BridgeReply::Ok,
                 Err(e) => BridgeReply::Error { text: e.to_string() },
             },
             BridgeOp::TypeText { field, text } => {
-                let typing = match self.phone.prepare_typing(&text).await {
+                let typing = match phone.prepare_typing(&text).await {
                     Ok(t) => t,
                     Err(e) => return BridgeReply::Error { text: e.to_string() },
                 };
-                match self.phone.paste(typing, field, &text).await {
+                match phone.paste(typing, field, &text).await {
                     Ok(()) => BridgeReply::Ok,
                     Err(PhoneError::NotTyped) => BridgeReply::NotTyped,
                     Err(e) => BridgeReply::Error { text: e.to_string() },
                 }
             }
             BridgeOp::LetGo => {
-                self.phone.let_go();
+                phone.let_go();
                 BridgeReply::Ok
             }
-            BridgeOp::PressReturn => match self.phone.press_return().await {
+            BridgeOp::PressReturn => match phone.press_return().await {
                 Ok(()) => BridgeReply::Ok,
                 Err(e) => BridgeReply::Error { text: e.to_string() },
             },
-            BridgeOp::Picture => match self.phone.picture().await {
+            BridgeOp::Picture => match phone.picture().await {
                 Ok(bytes) => BridgeReply::Picture { png_b64: base64::engine::general_purpose::STANDARD.encode(bytes) },
                 Err(e) => BridgeReply::Error { text: e.to_string() },
             },
-            BridgeOp::Perform { command } => match self.phone.perform(&command).await {
+            BridgeOp::Perform { command } => match phone.perform(&command).await {
                 Ok(value) => BridgeReply::Bool { value },
                 Err(e) => BridgeReply::Error { text: e.to_string() },
             },
-            BridgeOp::HomeScreen => match self.phone.home_screen().await {
+            BridgeOp::HomeScreen => match phone.home_screen().await {
                 Ok((layout, installed)) => {
                     let mut xml = Vec::new();
                     if let Err(e) = layout.to_writer_xml(&mut xml) {
@@ -153,17 +207,17 @@ impl LocalPhone {
                 Err(e) => BridgeReply::Error { text: e.to_string() },
             },
             BridgeOp::Arrange { layout_xml } => match plist::from_bytes(layout_xml.as_bytes()) {
-                Ok(layout) => match self.phone.arrange(layout).await {
+                Ok(layout) => match phone.arrange(layout).await {
                     Ok(()) => BridgeReply::Ok,
                     Err(e) => BridgeReply::Error { text: e.to_string() },
                 },
                 Err(e) => BridgeReply::Error { text: e.to_string() },
             },
-            BridgeOp::IsLocked => match self.phone.is_locked().await {
+            BridgeOp::IsLocked => match phone.is_locked().await {
                 Ok(value) => BridgeReply::Bool { value },
                 Err(e) => BridgeReply::Error { text: e.to_string() },
             },
-            BridgeOp::Apps => match self.phone.apps().await {
+            BridgeOp::Apps => match phone.apps().await {
                 Ok(apps) => BridgeReply::Apps { apps },
                 Err(e) => BridgeReply::Error { text: e.to_string() },
             },
@@ -184,12 +238,12 @@ fn map_ax_error(e: AxError) -> BridgeReply {
 pub async fn try_out(record: &[u8], port: u16, tell: &(dyn Fn(&str) + Sync)) -> Result<(), AloneError> {
     let start = Instant::now();
     let after = |what: &str| tell(&format!("{:.0} ms: {what}", start.elapsed().as_secs_f64() * 1000.0));
-    let local = LocalPhone::connect(record, port).await?;
-    after("connected locally (screen reader, touch and apps are ready)");
-    let front = ax::front_app(local.phone.eyes()).await?;
+    let mut local = LocalPhone::enter(record, port, None).await?;
+    after("let in");
+    let front = ax::front_app(local.at_work().await?.eyes()).await?;
     after(&format!("process {} is in front", front.pid));
     let begun = Instant::now();
-    let screen = agent::read(&local.phone, "", &Screen::default()).await?;
-    after(&format!("a page of {} things read in {:.0} ms", screen.items.len(), begun.elapsed().as_secs_f64() * 1000.0));
+    let things = local.count().await?;
+    after(&format!("a page of {things} things read in {:.0} ms", begun.elapsed().as_secs_f64() * 1000.0));
     Ok(())
 }

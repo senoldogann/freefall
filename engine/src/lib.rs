@@ -65,12 +65,8 @@ pub unsafe extern "C" fn freefall_engine_connect(record: *const u8, length: usiz
     let cb = Callback(tell, context);
     let result = catch_unwind(AssertUnwindSafe(|| {
         let rt = runtime()?;
-        // Drop any stale session first so iOS releases the old accessibility client cleanly.
-        {
-            let mut slot = session_slot().lock().unwrap_or_else(PoisonError::into_inner);
-            *slot = None;
-        }
-        let local = rt.block_on(LocalPhone::connect(&record, port)).map_err(|e| e.to_string())?;
+        // the old way stays until there is a new one: outside there may be none
+        let local = rt.block_on(LocalPhone::enter(&record, port, None)).map_err(|e| e.to_string())?;
         let mut slot = session_slot().lock().unwrap_or_else(PoisonError::into_inner);
         *slot = Some(Arc::new(AsyncMutex::new(local)));
         Ok::<(), String>(())
@@ -96,7 +92,7 @@ pub extern "C" fn freefall_engine_is_alive() -> bool {
     let Some(session) = session else { return false };
     rt.block_on(async move {
         let guard = session.lock().await;
-        guard.is_alive()
+        guard.is_open()
     })
 }
 
@@ -147,7 +143,7 @@ pub unsafe extern "C" fn freefall_engine_exec(op_json: *const c_char, on_reply: 
         if matches!(reply, BridgeReply::AxClosed) {
             let alive = {
                 let guard = session.lock().await;
-                guard.is_alive()
+                guard.is_open()
             };
             if !alive {
                 let mut slot = session_slot().lock().unwrap_or_else(PoisonError::into_inner);

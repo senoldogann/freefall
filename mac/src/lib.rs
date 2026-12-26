@@ -24,6 +24,7 @@ pub mod log;
 pub mod memory;
 pub mod phone;
 pub mod ports;
+pub mod probe;
 pub mod remote;
 pub mod seal;
 pub mod serve;

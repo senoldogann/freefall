@@ -6,7 +6,7 @@ import NetworkExtension
 /// Nothing else goes through here: only that one address leads into this tunnel, and nothing leaves the phone.
 ///
 /// Unchecked, because Apple does not say so of the class: it has nothing of its own that could change.
-final class RouteProvider: NEPacketTunnelProvider, @unchecked Sendable {
+class RouteProvider: NEPacketTunnelProvider, @unchecked Sendable {
     /// As in `mac/src/alone.rs`.
     private static let itself = "10.7.0.1", caller = "10.7.0.2"
 
@@ -17,10 +17,16 @@ final class RouteProvider: NEPacketTunnelProvider, @unchecked Sendable {
         settings.ipv4Settings = addresses
         settings.mtu = 1500
         setTunnelNetworkSettings(settings) { [weak self] error in
-            if error == nil { self?.turnAround() }
+            if error == nil {
+                self?.turnAround()
+                self?.isThere()
+            }
             completionHandler(error)
         }
     }
+
+    /// The tunnel is up, so the phone can be reached through it.
+    func isThere() {}
 
     private func turnAround() {
         packetFlow.readPackets { [weak self] packets, _ in
