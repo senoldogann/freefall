@@ -53,6 +53,7 @@ struct PersonFinderTests {
         #expect(PersonFinder.key("O'Neil", in: ["O'Neil'i ara"]) == "oneil" && PersonFinder.key("O'Brien", in: ["O'Brien'ı ara"]) == "obrien")
         let two = ["Ali Demir", "Ali Kaya", "Zeynep"].map(Self.person)
         #expect(titles(PersonFinder(people: two, known: ["ali": "Ali Kaya"]).find("Ali", in: ["Ali'yi ara"])) == ["Ali Kaya", "Ali Demir"])
+        #expect(titles(PersonFinder(people: two, known: ["aly": "Ali Kaya"]).find("Aly", in: ["Aly'yi ara"])) == ["Ali Kaya", "Ali Demir"])
         #expect(titles(meant("Sean", ["Sean O'Neil'i ara"], among: ["Sean O'Neil", "Zeynep"])) == ["=Sean O'Neil"])
     }
 

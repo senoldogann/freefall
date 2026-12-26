@@ -58,8 +58,9 @@ public struct PersonFinder: Sendable {
         if let before {
             let others = near.map(\.0).filter { $0.id != before.id }
             // of two called Ali he may mean the other one today, so the last one is only asked about first
-            let isCalledSo = near.contains { $0.distance == 0 && $0.0.id != before.id }
-            return isCalledSo ? .ask(Array(([before] + others).prefix(Self.mostAsked))) : .remembered(before)
+            let own = Self.distance(of: before, from: heard)
+            let hasDouble = near.contains { $0.0.id != before.id && ($0.distance == 0 || $0.distance == own) }
+            return hasDouble ? .ask(Array(([before] + others).prefix(Self.mostAsked))) : .remembered(before)
         }
         guard let nearest = near.first else { return .nobody }
         let isAlone = near.dropFirst().allSatisfy { $0.distance - nearest.distance >= Self.neighbour }

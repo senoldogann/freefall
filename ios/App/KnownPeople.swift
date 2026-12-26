@@ -15,7 +15,9 @@ final class KnownPeople {
     }
 
     /// What the recognizer took the last request for, the likeliest first.
-    var readings: [String] = []
+    private var readings: [String] = []
+    /// Counts the requests, so that an answer that comes late is not taken for the next one.
+    private var request = 0
     /// Whether the owner waits for what is being done, and can be asked.
     var isOwnerThere = true
     /// Asks the owner something, until then. Nil: he did not answer.
@@ -34,12 +36,26 @@ final class KnownPeople {
 
     nonisolated static var isAllowed: Bool { [.authorized, .limited].contains(CNContactStore.authorizationStatus(for: .contacts)) }
 
-    /// Asked only where nobody can be taken for certain.
+    /// Call with every new request, and with nothing when the owner has stopped it.
+    func hear(_ readings: [String]) {
+        self.readings = readings
+        request += 1
+    }
+
     func meet(_ name: String) async throws -> Person {
+        let (request, until) = (request, ContinuousClock.now + Self.timeToAnswer)
+        let person = try await find(name, until: until)
+        // iOS may have asked for the contacts meanwhile, for as long as he liked
+        guard request == self.request, .now < until else { throw Failure.unanswered }
+        return person
+    }
+
+    /// Asked only where nobody can be taken for certain.
+    private func find(_ name: String, until: ContinuousClock.Instant) async throws -> Person {
+        let (isOwnerThere, readings) = (isOwnerThere, readings)
         guard (try? await CNContactStore().requestAccess(for: .contacts)) == true else { throw Failure.notAllowed }
         // where iOS shows a part of the contacts only, somebody else of that name may be missing
         let isWhole = CNContactStore.authorizationStatus(for: .contacts) == .authorized
-        let (isOwnerThere, readings, until) = (isOwnerThere, readings, ContinuousClock.now + Self.timeToAnswer)
         let key = PersonFinder.key(name, in: readings)
         let isSaidAgain = last.map { $0.key == key && .now - $0.at < Self.rightAway } ?? false
         last = nil

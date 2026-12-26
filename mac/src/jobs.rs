@@ -256,7 +256,7 @@ impl<'a> Book<'a> {
 
     /// The phone knows whom the owner means by a name that was heard otherwise.
     pub fn call(&mut self, said: &str, meant: &str) -> Result<(), StoreError> {
-        let Some(job) = self.job().filter(|_| said != meant).map(|job| job.called(said, meant)) else { return Ok(()) };
+        let Some(job) = self.job().filter(|_| said != meant).zip(self.part).map(|(job, part)| job.called(part, said, meant)) else { return Ok(()) };
         save(self.jobs, job)
     }
 
@@ -325,6 +325,8 @@ struct Call {
     is_left: bool,
     /// Nobody looks any more whether he is done, and he was told so.
     is_on_his_word: bool,
+    /// The phone was locked, so the page is still to be opened.
+    is_closed: bool,
 }
 
 /// What was seen of the page the owner is at.
@@ -407,7 +409,7 @@ impl Runner {
             }
             _ if job.is_old(now) => {
                 crew.show(&job, Some(&job.renewal()));
-                self.waiting = Some(Call { job: job.id.clone(), part: None, since: now, is_left: false, is_on_his_word: false });
+                self.waiting = Some(Call { job: job.id.clone(), part: None, since: now, is_left: false, is_on_his_word: false, is_closed: false });
                 Ok(())
             }
             Next::Part(number) => do_part(crew, job, number).await,
@@ -436,12 +438,14 @@ impl Runner {
             return Ok(());
         }
         // once: if he goes elsewhere by himself after that, he fetches what the page asks for
-        if gate.need.is_by_hand() && !gate.was_led && crew.lead_to(&gate).await? {
+        let is_to_be_led = gate.need.is_by_hand() && !gate.was_led;
+        let is_led = is_to_be_led && crew.lead_to(&gate).await?;
+        if is_led {
             job = job.led(number);
             save(crew.jobs(), job.clone())?;
         }
         crew.show(&job, Some(&gate.card));
-        self.waiting = Some(Call { job: job.id.clone(), part: Some(number), since: crew.now(), is_left: false, is_on_his_word: false });
+        self.waiting = Some(Call { job: job.id.clone(), part: Some(number), since: crew.now(), is_left: false, is_on_his_word: false, is_closed: is_to_be_led && !is_led });
         Ok(())
     }
 
@@ -459,6 +463,8 @@ impl Runner {
     /// Something has changed that may have been in the way.
     pub fn wake(&mut self) {
         self.pause = None;
+        // the phone may be open now
+        self.waiting = self.waiting.take().map(|call| Call { is_left: call.is_left || call.is_closed, ..call });
     }
 
     /// The phone is about to be used for something else that he wants. That is on the disk before it happens, so that he is brought back to his
@@ -564,7 +570,7 @@ impl Runner {
                 return Ok(());
             };
             // to the last number: "3/3" may have become "1/3"
-            let is_there = screen.as_ref().is_some_and(|screen| lines(&asked) == lines(screen));
+            let is_there = screen.as_ref().is_some_and(|screen| asked.bundle_id == screen.bundle_id && lines(&asked) == lines(screen));
             if verdict == Verdict::Done && is_there {
                 return self.answer(crew.jobs(), true, now);
             }

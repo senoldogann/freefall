@@ -707,11 +707,11 @@ impl Job {
         self.change_gate(number, Gate::on_his_word)
     }
 
-    /// Whoever was heard under one name is looked for under the other when it is proven what was done. What the owner said stays.
-    pub fn called(&self, said: &str, meant: &str) -> Self {
+    /// Whoever was heard under one name in this part is looked for under the other when it is proven what was done. What the owner said stays, and
+    /// other parts may be about somebody else of that name.
+    pub fn called(&self, number: usize, said: &str, meant: &str) -> Self {
         let texts = |texts: &[String]| texts.iter().map(|text| renamed(text, said, meant)).collect::<Vec<_>>();
-        let parts = self.parts.iter().map(|part| Part { there: texts(&part.there), gone: texts(&part.gone), ..part.clone() }).collect();
-        Self { parts, ..self.clone() }
+        self.change(number, |part| Part { there: texts(&part.there), gone: texts(&part.gone), ..part })
     }
 
     /// He was brought to the page.

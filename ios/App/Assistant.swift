@@ -96,7 +96,7 @@ final class Assistant {
     @ObservationIgnored fileprivate var isClear = false
 
     /// A question that only this phone waits for, and which one it is.
-    @ObservationIgnored private var deciding: (id: UUID, waiting: CheckedContinuation<Bool?, Never>)?
+    @ObservationIgnored private var deciding: (id: UUID, before: String, waiting: CheckedContinuation<Bool?, Never>)?
     /// A phone that slept needs a moment until its Mac is back.
     private static let timeToReachMac = Duration.seconds(8)
     private static let timeToCallAgain = Duration.seconds(3)
@@ -396,16 +396,22 @@ final class Assistant {
         }
         defer { limit.cancel() }
         return await withCheckedContinuation { continuation in
-            deciding = (id, continuation)
+            deciding = (id, status, continuation)
             put(inquiry)
         }
     }
 
     private func settle(_ answer: Bool?) {
-        guard let (_, waiting) = deciding else { return }
+        guard let (_, before, waiting) = deciding else { return }
         deciding = nil
-        if phase == .asking { show(.working, status) }
+        if phase == .asking { show(.working, before) }
         waiting.resume(returning: answer)
+    }
+
+    /// From the island or the lock screen, which may still show the question before this one.
+    func answer(_ isGiven: Bool, to question: String) {
+        guard inquiry?.id == question else { return }
+        answer(isGiven)
     }
 
     /// The owner's yes or no to what was asked.
@@ -430,6 +436,7 @@ final class Assistant {
 
     func stop() {
         fallSilent()
+        hands.people.hear([])
         Task { await ear.finish() }
         // he only takes back what he was saying
         if phase == .listening, returnToJob() { return }
@@ -507,7 +514,7 @@ final class Assistant {
             return island.end(after: .seconds(2))
         }
         steps = 0
-        hands.people.readings = ear.readings.first == heard ? ear.readings : [heard]
+        hands.people.hear(ear.readings.first == heard ? ear.readings : [heard])
         hands.beginRequest()
         let order = order(for: heard)
         // whoever speaks to a locked phone may be somebody else
@@ -679,7 +686,6 @@ final class Assistant {
 
     /// `kept` is what the list of past requests says about it once the app has been gone.
     private func finish(_ result: Phase, _ text: String, kept: String) {
-        settle(nil)
         guard phase == .working || phase == .asking else { return }
         errand = nil
         waiting?.cancel()
@@ -834,6 +840,8 @@ final class Assistant {
     }
 
     fileprivate func show(_ phase: Phase, _ text: String) {
+        // whatever takes the place of a question ends it
+        if phase != .asking { settle(nil) }
         self.phase = phase
         status = text
         if phase != .asking { inquiry = nil }
