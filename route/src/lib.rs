@@ -27,6 +27,8 @@ enum Wish {
     Look,
     /// Lets go of everything but the way.
     Rest,
+    /// Answered when the way that is open now has ended.
+    Gone,
     /// Gives the way up, because nobody answers at its other end.
     Drop,
     /// What the Mac wants done.
@@ -41,6 +43,7 @@ enum Answer {
     State { is_open: bool, answers: bool, ms: f64 },
     Looked { things: usize, is_locked: bool, was_anew: bool, ms: f64 },
     Resting,
+    Gone,
     Dropped,
     Worked { reply: Box<BridgeReply> },
     Failed { why: String, is_open: bool },
@@ -82,10 +85,30 @@ fn worker() -> &'static mpsc::UnboundedSender<Asked> {
 
 async fn work(mut asked: mpsc::UnboundedReceiver<Asked>) {
     let mut held: Option<LocalPhone> = None;
-    while let Some(Asked { wish, record, caller }) = asked.recv().await {
+    let mut waiting: Vec<Caller> = Vec::new();
+    loop {
+        let next = tokio::select! {
+            next = asked.recv() => next,
+            () = gone(held.as_ref()), if !waiting.is_empty() => {
+                waiting.drain(..).for_each(|caller| caller.tell(&Answer::Gone));
+                continue;
+            }
+        };
+        let Some(Asked { wish, record, caller }) = next else { return };
+        if matches!(wish, Wish::Gone) {
+            waiting.push(caller);
+            continue;
+        }
         // a panic must neither run into Swift nor leave somebody waiting for ever
         let answer = futures_util::FutureExt::catch_unwind(AssertUnwindSafe(fulfil(wish, &record, &mut held))).await;
         caller.tell(&answer.unwrap_or_else(|_| failed("it broke", held.as_ref())));
+    }
+}
+
+/// At once if there is no way.
+async fn gone(held: Option<&LocalPhone>) {
+    if let Some(phone) = held {
+        phone.gone().await;
     }
 }
 
@@ -114,7 +137,7 @@ async fn fulfil(wish: Wish, record: &[u8], held: &mut Option<LocalPhone>) -> Ans
     }
     let Some(phone) = held.as_mut() else { return failed("nobody has gone in yet", None) };
     match wish {
-        Wish::Open { .. } | Wish::Drop => failed("answered above", Some(phone)),
+        Wish::Open { .. } | Wish::Drop | Wish::Gone => failed("answered above", Some(phone)),
         Wish::Ask => {
             let answers = phone.answers().await;
             Answer::State { is_open: phone.is_open(), answers, ms: ms() }
@@ -179,6 +202,7 @@ mod tests {
             let answer = ask(wish);
             assert_eq!((answer["kind"].as_str(), answer["is_open"].as_bool()), (Some("failed"), Some(false)), "{wish}: {answer}");
         }
+        assert_eq!(ask(r#"{"do":"gone"}"#)["kind"], "gone");
         // there is no tunnel on this Mac, and a record that is none is not even looked at
         assert_eq!(ask(r#"{"do":"open","port":0,"through":0}"#)["why"], "the tunnel of the app is not there");
     }

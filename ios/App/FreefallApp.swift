@@ -35,7 +35,13 @@ struct FreefallApp: App {
                 #endif
                 .modifier(Dressed())
                 .modifier(InStep(scheme: rehearsedColors))
-                .task { await Assistant.shared.prepare() }
+                .task {
+                    #if DEBUG
+                    Assistant.shared.onRehearsal = open
+                    #endif
+                    await Assistant.shared.prepare()
+                }
+                .task(id: scenePhase) { if scenePhase == .active { await Assistant.shared.keepCalling() } }
                 .onOpenURL(perform: open)
                 // Camera Control on a locked phone, after Face ID
                 .onContinueUserActivity(NSUserActivityTypeLockedCameraCapture) { _ in

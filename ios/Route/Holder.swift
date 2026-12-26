@@ -70,6 +70,8 @@ actor Holder {
     func state() async -> Answer { await ask(#"{"do":"ask"}"#, with: nil) }
     func look() async -> Answer { await ask(#"{"do":"look"}"#, with: nil) }
     func drop() async { _ = await ask(#"{"do":"drop"}"#, with: nil) }
+    /// Returns when the way that is open now has ended.
+    func untilGone() async { _ = await ask(#"{"do":"gone"}"#, with: nil) }
     func rest() async -> Answer { await ask(#"{"do":"rest"}"#, with: nil) }
 
     private func ask(_ wish: String, with record: Data?) async -> Answer {

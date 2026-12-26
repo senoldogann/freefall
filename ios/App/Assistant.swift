@@ -65,7 +65,16 @@ final class Assistant {
     @ObservationIgnored let visitor = Visitor()
     /// Into this phone by its own tunnel, where the Mac cannot come in.
     @ObservationIgnored let ownWay = OwnWay()
-    @ObservationIgnored private var isLocked = !UIApplication.shared.isProtectedDataAvailable
+    @ObservationIgnored private var locked: ContinuousClock.Instant?
+    /// iOS says so a moment before it is so. Asked each time and not kept from the start: this is made in `App.init`, where there is no
+    /// `UIApplication` yet, and nobody answers no (OneSignal-iOS-SDK #1677). So every phone counted as locked (2026-12-26).
+    private var isLocked: Bool { locked != nil || !UIApplication.shared.isProtectedDataAvailable }
+    private static let timeToLock = Duration.seconds(15)
+    @ObservationIgnored private var toldAddress: String?
+    #if DEBUG
+    /// Opens a link to this app without iOS, which refuses that to an app behind others.
+    @ObservationIgnored var onRehearsal: (URL) -> Void = { _ in }
+    #endif
     @ObservationIgnored fileprivate var hearing: Task<Void, Never>?
     /// When it last began or ceased to listen.
     @ObservationIgnored private var lastTurn = ContinuousClock.now
@@ -83,6 +92,7 @@ final class Assistant {
 
     /// A phone that slept needs a moment until its Mac is back.
     private static let timeToReachMac = Duration.seconds(8)
+    private static let timeToCallAgain = Duration.seconds(3)
 
     var level: Float { ear.level }
 
@@ -112,7 +122,7 @@ final class Assistant {
         for (name, isLocked) in [(UIApplication.protectedDataWillBecomeUnavailableNotification, true), (UIApplication.protectedDataDidBecomeAvailableNotification, false)] {
             NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
                 MainActor.assumeIsolated {
-                    self?.isLocked = isLocked
+                    self?.locked = isLocked ? .now : nil
                     self?.ownWayChanged()
                 }
             }
@@ -121,14 +131,32 @@ final class Assistant {
 
     /// Lets the Mac in. Call whenever the app comes to life.
     func wake() {
+        if let since = locked, ContinuousClock.now - since > Self.timeToLock, UIApplication.shared.isProtectedDataAvailable {
+            locked = nil
+            ownWayChanged()
+        }
         link.open()
         ownWay.look()
     }
 
     /// Call when the app has come to the front.
     func cameToFront() {
+        // nothing of ours is in front of a locked phone
+        if locked != nil {
+            locked = nil
+            ownWayChanged()
+        }
         wake()
         hands.visits.goOn()
+    }
+
+    /// Runs for as long as the app is in front. A Mac that did not hear the first call, because it was just starting or the network was
+    /// changing, would otherwise stay away until the owner speaks or opens the app again (2026-12-26).
+    func keepCalling() async {
+        while !Task.isCancelled {
+            try? await Task.sleep(for: Self.timeToCallAgain)
+            if !Task.isCancelled, !link.isConnected { link.open() }
+        }
     }
 
     /// Call when the owner chose another look, or when the app turned light or dark.
@@ -220,14 +248,20 @@ final class Assistant {
     /// Whether the phone's own tunnel can do anything now. Whoever holds a locked phone is not let in by this way either.
     private var canWork: Bool { ownWay.isReady && !isLocked }
 
-    /// The phone's own tunnel is open or gone, or the phone was locked. Only a Mac that is not in the phone itself needs to know.
+    /// The phone's own tunnel is open or gone, or the phone was locked, or it has come or gone outside.
     private func ownWayChanged() {
         link.isIntroduced = ownWay.state.isIntroduced
-        guard link.isCall else { return }
-        link.tell(isReady: canWork, apps: nil)
-        guard canWork else { return }
+        if let address = ownWay.state.address, address != toldAddress {
+            // whoever came in by the address from before does not hear this any more
+            toldAddress = address
+            link.open()
+            link.send(.place(address))
+        }
+        link.tell(isReady: canWork, isOutside: ownWay.state.isShutOut, apps: nil)
+        if link.isConnected { Task { for line in await ownWay.diary() { link.send(.note("tunnel: \(line)")) } } }
+        guard link.isCall, canWork else { return }
         // they take a while, and it may have changed again by then
-        Task { if let apps = await ownWay.apps() { link.tell(isReady: canWork, apps: apps) } }
+        Task { if let apps = await ownWay.apps() { link.tell(isReady: canWork, isOutside: ownWay.state.isShutOut, apps: apps) } }
     }
 
     private func work(_ id: Int, _ op: String) {
@@ -418,7 +452,8 @@ final class Assistant {
         isMacThere = isThere
         if isThere {
             // the screen reader serves one at a time
-            if link.isCall { ownWayChanged() } else { ownWay.rest() }
+            if !link.isCall { ownWay.rest() }
+            ownWayChanged()
             // before anything else, because the Mac works on the app that is in front
             visitor.macCame()
             link.send(.settings(WireSettings(trust.current(at: .now))))
@@ -459,7 +494,7 @@ final class Assistant {
         case .hello, .ready, .pong, .bell, .introduction: break
         #if DEBUG
         case .rehearse:
-            if let link = message.link.flatMap(URL.init(string:)) { UIApplication.shared.open(link) }
+            if let link = message.link.flatMap(URL.init(string:)) { onRehearsal(link) }
         #endif
         case .known:
             if phase == .listening, text == heard { isClear = true }

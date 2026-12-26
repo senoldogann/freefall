@@ -314,6 +314,11 @@ impl AdapterHandle {
         self.sender.is_closed()
     }
 
+    /// Returns when the tunnel has ended.
+    pub async fn closed(&self) {
+        self.sender.closed().await;
+    }
+
     /// The local (host) IP of the tunnel — use this as the RTP `receiverIP`.
     pub fn host_ip(&self) -> IpAddr {
         self.host_ip

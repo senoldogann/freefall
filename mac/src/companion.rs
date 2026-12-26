@@ -50,9 +50,12 @@ pub enum FromApp {
         has_introduction: bool,
     },
     Proof { proof: String },
-    /// Whether the phone's own loopback tunnel (`ios/Route`) has local screen control ready, plus its installed apps.
+    /// Whether the phone can read and press by itself, through the tunnel of the app (`ios/Route`), and what apps it has.
     Local {
         ready: bool,
+        /// Mobile data is its only network. There every look of the Mac goes to and fro several times, and one of its own does not.
+        #[serde(default)]
+        is_outside: bool,
         #[serde(default)]
         apps: Vec<App>,
     },

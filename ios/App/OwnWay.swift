@@ -118,6 +118,12 @@ final class OwnWay {
         Task { _ = try? await ask(.rest) }
     }
 
+    /// What became of the way into this phone since the last time, line by line.
+    func diary() async -> [String] {
+        guard isOn, let data = try? await ask(.diary) else { return [] }
+        return (try? JSONDecoder().decode([String].self, from: data)) ?? []
+    }
+
     /// Does one thing on the phone and returns what the engine says about it.
     func work(_ op: String) async -> String {
         guard let data = try? await ask(.work(op)), !data.isEmpty else { return #"{"kind":"ax_closed"}"# }

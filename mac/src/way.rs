@@ -95,6 +95,11 @@ impl Route {
         self.tunnel.is_closed()
     }
 
+    /// Returns when it is.
+    pub async fn gone(&self) {
+        self.tunnel.closed().await;
+    }
+
     /// Whether anybody at its other end still answers. A phone without a network does not close it.
     pub async fn answers(&self) -> bool {
         let Some(service) = self.services.services.get(LEAST) else { return false };

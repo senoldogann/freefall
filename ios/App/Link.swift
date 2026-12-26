@@ -180,6 +180,7 @@ final class Link {
     /// While an app sleeps, iOS takes its door away and lets it go on saying that it is open. So it is not believed for longer
     /// than a Mac far away needs to come in.
     private static let timeToBelieve = Duration.seconds(3)
+    private static let secondsToPickUp = 5
     private static let addressKey = "macAddress"
     private static let mostStrangers = 4
 
@@ -254,7 +255,9 @@ final class Link {
     }
 
     /// Whether the phone can be read and pressed by its own tunnel now, and once what apps it has, as the engine wrote them.
-    func tell(isReady: Bool, apps: String?) { mac?.send(line: #"{"type":"local","ready":\#(isReady),"apps":\#(apps ?? "[]")}"#) }
+    func tell(isReady: Bool, isOutside: Bool, apps: String?) {
+        mac?.send(line: #"{"type":"local","ready":\#(isReady),"is_outside":\#(isOutside),"apps":\#(apps ?? "[]")}"#)
+    }
 
     func answer(_ id: Int, with reply: String) { mac?.send(line: #"{"type":"bridge_result","id":\#(id),"reply":\#(reply)}"#) }
 
@@ -280,6 +283,8 @@ final class Link {
         // a line that has died says nothing, and the Mac's end notices alone; not sooner than that one, or a short outage would cost it
         let tcp = NWProtocolTCP.Options()
         (tcp.enableKeepalive, tcp.keepaliveIdle, tcp.keepaliveInterval, tcp.keepaliveCount, tcp.noDelay) = (true, 20, 5, 5, true)
+        // iOS would go on for more than a minute, and nobody else is called meanwhile
+        tcp.connectionTimeout = Self.secondsToPickUp
         called = begin(NWConnection(host: NWEndpoint.Host(address), port: Self.callPort, using: NWParameters(tls: nil, tcp: tcp)))
     }
 

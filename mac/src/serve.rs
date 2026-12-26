@@ -64,6 +64,8 @@ const ATTENDED: Duration = Duration::from_secs(60);
 const TIME_TO_FIND: Duration = Duration::from_secs(10);
 /// An app that has no Mac rings and calls at the same time, and may have been found by its ring when the call is heard.
 const SAME_MOMENT: Duration = Duration::from_secs(2);
+/// How long an app that was let go may take to call.
+const TIME_TO_CALL: Duration = Duration::from_secs(5);
 /// A sentence that nobody finishes for this long is not waited for any more.
 const SENTENCE: Duration = Duration::from_secs(10);
 const BROKE_OFF: &str = "Telefonla bağlantım koptu, iş yarım kalmış olabilir.";
@@ -163,6 +165,13 @@ pub async fn serve(udid: &str) -> Result<(), ServeError> {
                     Ok(End::Dead) => {
                         info!("nobody answers over the way that was there");
                         open = None;
+                        continue;
+                    }
+                    Ok(End::Outside) => {
+                        info!("the phone is outside and does better by itself");
+                        // the app calls as soon as it hears that nobody is on the line any more. The way there stays open meanwhile
+                        service.called = tokio::time::timeout(TIME_TO_CALL, service.bell.call()).await.ok();
+                        was_missing = service.called.is_some();
                         continue;
                     }
                     Ok(End::AtRest) => {
@@ -287,6 +296,8 @@ enum End {
     Gone,
     /// The way is there, and nobody answers at its other end, but the app has called.
     Dead,
+    /// The phone is on mobile data and reads and presses by itself.
+    Outside,
     /// Nobody needs it.
     AtRest,
 }
@@ -551,6 +562,7 @@ impl Service {
                     self.tell_all(&id, app.as_ref())?;
                 }
                 // `heed` has seen to the rest
+                Some(Some(FromApp::Local { ready: true, is_outside: true, .. })) => return Ok(End::Outside),
                 Some(Some(_)) => {}
                 None => {
                     if !phone.is_there() {

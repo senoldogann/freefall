@@ -36,6 +36,7 @@ final class RouteProvider: NEPacketTunnelProvider, @unchecked Sendable {
     }
 
     private func isUp(at place: Known.Place?) {
+        Diary.note("started")
         turnAround()
         join()
         Task {
@@ -59,6 +60,7 @@ final class RouteProvider: NEPacketTunnelProvider, @unchecked Sendable {
     /// What the private network and the engine hold belongs to this process and to this tunnel, so all of it ends together. iOS starts
     /// another one when the tunnel is wanted again.
     override func stopTunnel(with reason: NEProviderStopReason, completionHandler: @escaping () -> Void) {
+        Diary.note("stopped by iOS, reason \(reason.rawValue)")
         paths.cancel()
         completionHandler()
         exit(0)
@@ -91,6 +93,7 @@ final class RouteProvider: NEPacketTunnelProvider, @unchecked Sendable {
                 await keeper.introduce(record)
                 answer?(Data())
             case let .work(op): answer?(Data(await keeper.work(op).utf8))
+            case .diary: answer?(try? JSONEncoder().encode(Diary.take()))
             case .rest:
                 await keeper.rest(in: .zero)
                 answer?(Data())

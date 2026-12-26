@@ -16,6 +16,8 @@ enum RouteWire {
         case work(String)
         /// Lets the Mac have the screen reader, which serves one at a time.
         case rest
+        /// What became of the way since the last time (`ios/Route/Diary.swift`).
+        case diary
     }
 
     struct State: Codable, Equatable, Sendable {

@@ -56,6 +56,8 @@ struct Within {
     pump: Pump,
     /// Whether the tunnel holds the way.
     is_ready: bool,
+    /// The phone is on mobile data, where the Mac would do worse in it than the phone does by itself.
+    is_outside: bool,
     /// The page he looks at, read while he speaks.
     reading: Option<Reading>,
     seen: Option<(Instant, Screen)>,
@@ -75,7 +77,7 @@ async fn read(reading: &mut Option<Reading>) -> Option<(Instant, Screen)> {
 impl Within {
     fn new() -> Self {
         let (sender, pump) = BridgeSender::new();
-        Self { device: BridgeDevice::new(sender), pump, is_ready: false, reading: None, seen: None }
+        Self { device: BridgeDevice::new(sender), pump, is_ready: false, is_outside: false, reading: None, seen: None }
     }
 
     fn look(&mut self) {
@@ -189,7 +191,7 @@ impl Service {
             let put_off = self.put_off.pop_front();
             let (is_ready, is_reading) = (within_phone.is_ready, within_phone.reading.is_some());
             // nobody wants anything: at home the Mac does better by itself, and only there plans and jobs go on
-            let is_idle = asked.is_none() && hearing.is_none() && guess.is_none() && !is_reading && last_heard.elapsed() >= BEFORE_GOING_IN;
+            let is_idle = !within_phone.is_outside && asked.is_none() && hearing.is_none() && guess.is_none() && !is_reading && last_heard.elapsed() >= BEFORE_GOING_IN;
             let Within { pump, reading, .. } = &mut within_phone;
             let message = tokio::select! {
                 biased;
@@ -250,8 +252,9 @@ impl Service {
             }
             match self.heed(message, guess, app.as_ref())? {
                 Some(FromApp::BridgeResult { id, reply }) => within_phone.pump.answer(id, reply),
-                Some(FromApp::Local { ready, apps }) => {
-                    info!(ready, apps = apps.len(), "the phone reads itself");
+                Some(FromApp::Local { ready, is_outside, apps }) => {
+                    info!(ready, is_outside, apps = apps.len(), "the phone reads itself");
+                    within_phone.is_outside = is_outside;
                     // whoever was told that there is a screen, or none, would go on believing it
                     if ready != within_phone.is_ready {
                         let was_asked = guess.take().is_some();

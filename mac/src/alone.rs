@@ -84,6 +84,11 @@ impl LocalPhone {
         !self.route.is_gone()
     }
 
+    /// Returns when it is not open any more.
+    pub async fn gone(&self) {
+        self.route.gone().await;
+    }
+
     /// Whether anybody at its other end still answers.
     pub async fn answers(&self) -> bool {
         self.route.answers().await
