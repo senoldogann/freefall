@@ -6,6 +6,7 @@
 
 use std::time::{Duration, Instant};
 
+use jiff::Zoned;
 use tokio::sync::{mpsc, oneshot};
 use tracing::{info, warn};
 
@@ -45,6 +46,8 @@ impl Searcher {
         }
         let searcher = std::mem::replace(&mut self.waiting, start(&self.thinker));
         let thinker = self.thinker.clone();
+        // he may have been started days ago, and takes that day for today unless he is told
+        let question = format!("It is {} now.\n{question}", Zoned::now().strftime("%A %Y-%m-%d %H:%M"));
         let answer = async move {
             match ask(searcher, &question).await {
                 // he may have waited for hours, and the Mac may be signed in otherwise by now
