@@ -37,3 +37,15 @@ Not known: whether beta 4 goes to 27.3.1 in one step, whether a backup of the be
 - To find the phrase: microWakeWord (Apache-2.0, 60 KB, trained with made-up voices) after a voice detector (Silero, MIT). Porcupine has no Turkish and no free use any more.
 - First trials, 30 minutes each: ten times "Hey Siri, Freefall dinle" with a dark, locked phone (all ten open the microphone, within 1 s); then mean power with and without an open microphone, 15 minutes each.
   Below 150 mW more and back within 2 s after a call it is worth building.
+
+### What fails on 27.3, looked at more closely (Codex, 2026-12-26)
+
+- Not closed for good: on the same model, an iPhone 17 Pro Max with 27.3, others read the screen and open apps through the loop on Wi-Fi with a record that was brought along
+  (github.com/ccch1mneyyy/dsh-Go/issues/4147). On 5G a **new** session is refused there, as on 27.2 and 27.0; whether an open one survives the change to mobile data is said nowhere. That is what we live on.
+- The best trace of a failure is an iPad with 24C69 (SideStore 1847): TCP opens, the first message of the pairing check goes out (version 19, 188 bytes), nothing comes back. Another iPhone with the same
+  set-up works. Our library sends the same message. No repair by an app is known for that. The iPhone 17 Pro Max of slashplayed 180 fails with a reset, at a step nobody has told apart.
+- Between 27.3 (24C69) and 27.3.1 nothing changed in these parts.
+- After the update, in this order: developer mode, trust, VPN, local network; the developer image over the cable; the Mac without the cable (`way=Anywhere` in the log); our own way on Wi-Fi; then the Wi-Fi off
+  and a reading and a press. Each step alone, so that one knows which one fails.
+- If our own way does not work: the way of the Mac over Tailscale, opened on Wi-Fi, lived for 84 minutes on mobile data (F7), 0.3 to 9.5 s a request. Without that, what needs no screen still works.
+- Worth building before: the log should name the step at which the way in fails (TCP, pairing check, listener, second TCP, TLS, services).
