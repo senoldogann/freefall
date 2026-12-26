@@ -103,7 +103,7 @@ pub fn parse(line: &str) -> Result<Action, Unreadable> {
     let (verb, rest) = line.split_once(char::is_whitespace).unwrap_or((line, ""));
     let rest = rest.trim();
     let unreadable = || Unreadable::Action(line.to_owned());
-    let words = || quoted(rest).map(|(text, _)| text).unwrap_or_else(|| rest.to_owned());
+    let words = || last_quoted(rest).unwrap_or_else(|| rest.to_owned());
     Ok(match verb.to_lowercase().as_str() {
         "open" | "launch" => {
             let (app, after) = quoted(rest).ok_or_else(unreadable)?;
@@ -118,7 +118,7 @@ pub fn parse(line: &str) -> Result<Action, Unreadable> {
         "hold" => Action::Hold(aim(rest).ok_or_else(unreadable)?.0),
         "type" => {
             let (aim, after) = aim(rest).ok_or_else(unreadable)?;
-            Action::Type(aim, quoted(after).ok_or_else(unreadable)?.0)
+            Action::Type(aim, last_quoted(after).ok_or_else(unreadable)?)
         }
         "set" => {
             let (aim, after) = aim(rest).ok_or_else(unreadable)?;
@@ -216,6 +216,16 @@ pub fn all_quoted(text: &str) -> Vec<String> {
     found
 }
 
+/// The quoted text that a line ends with. Quotes inside it are sometimes not written as \", and it must not be cut off there: half of
+/// a message would be sent.
+fn last_quoted(text: &str) -> Option<String> {
+    let (words, after) = quoted(text)?;
+    let after = after.trim_end();
+    let Some(rest) = after.strip_suffix('"').filter(|rest| !rest.is_empty()) else { return Some(words) };
+    let (more, _) = quoted(&format!("\"{}\"", rest.replace("\\\"", "\"").replace('"', "\\\"")))?;
+    Some(format!("{words}\"{more}"))
+}
+
 /// The first quoted text and what follows it. A quote inside it is written \".
 pub fn quoted(text: &str) -> Option<(String, &str)> {
     let start = text.find('"')? + 1;
@@ -261,6 +271,8 @@ mod tests {
             ("tap \"Hakkında\"", Action::Tap(name("Hakkında"))),
             ("type 3 \"Ahmet \\\"Can\\\"\"", Action::Type(Aim::Number(3), "Ahmet \"Can\"".into())),
             ("type \"Ara\" \"pil\"", Action::Type(name("Ara"), "pil".into())),
+            ("type 3 \"Yarınki \"Toplantı\" iptal, \\\"Yemek\\\" \"kaldı\"\"", Action::Type(Aim::Number(3), "Yarınki \"Toplantı\" iptal, \"Yemek\" \"kaldı\"".into())),
+            ("done \"Saat\" ", Action::Done("Saat".into())),
             ("set \"Wi-Fi\" 0", Action::Set(name("Wi-Fi"), "0".into())),
             ("set 7 \"0\"", Action::Set(Aim::Number(7), "0".into())),
             ("open \"Ayarlar\" at \"prefs:root=General\"", Action::Open { app: "Ayarlar".into(), link: Some("prefs:root=General".into()) }),
