@@ -69,7 +69,10 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         match tokio::time::timeout(WHO_PATIENCE, answer).await {
             Ok(Ok(Ok(meant))) => Ok(meant),
             // nobody can look there, or nobody in it sounds like that: he is looked for as he was heard
-            Ok(Ok(Err(why))) if [order::NO_APP, order::OLD_APP, NOT_ALLOWED, UNKNOWN].contains(&why.as_str()) => Ok(name.to_owned()),
+            Ok(Ok(Err(why))) if [order::NO_APP, order::OLD_APP, NOT_ALLOWED, UNKNOWN].contains(&why.as_str()) => {
+                tracing::info!(why, "a name stays as it was heard");
+                Ok(name.to_owned())
+            }
             Ok(Ok(Err(why))) if why == NOBODY_OF_THEM => refuse(format!("the owner says that by \"{name}\" he means nobody the phone thought of; end with fail, say that nobody in his contacts is written like that and ask how the contacts write the name")),
             Ok(Ok(Err(why))) => refuse(format!("it is not certain whom the owner means by \"{name}\" ({why}); end with fail")),
             _ => refuse(format!("the phone did not say whom the owner means by \"{name}\"; end with fail")),

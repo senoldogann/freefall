@@ -48,7 +48,7 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
                     // what has not come by now is not waited for once more
                     self.moving = None;
                 }
-                if may_go_back && let Some(item) = self.further_back(name).await? {
+                if may_go_back && let Some(item) = self.further_back(name, |_, _| true).await? {
                     return Ok(item);
                 }
                 if let Some(item) = self.search(name).await? {
@@ -66,12 +66,12 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
     }
 
     /// An app opens where it was left, so its first page may be a few steps back.
-    async fn further_back(&mut self, name: &str) -> Result<Option<Item>, Stop> {
+    async fn further_back(&mut self, name: &str, is_meant: fn(&Item, &Screen) -> bool) -> Result<Option<Item>, Stop> {
         for _ in 0..4 {
             if !self.back().await? {
                 break;
             }
-            if let Some(item) = self.appears(name, GLIMPSE).await? {
+            if let Some(item) = self.appears(name, GLIMPSE).await?.filter(|item| is_meant(item, &self.now)) {
                 return Ok(Some(item));
             }
             self.survey();
@@ -80,16 +80,18 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
     }
 
     /// The search of an app, or what leads to it. It stands in a bar or above a list, so nobody has to go through all that is further down.
+    /// An app that was left on somebody's card has a button there that is called the same and calls him.
     pub(super) async fn way_to_search(&mut self) -> Result<Item, Stop> {
-        if let Some(item) = self.appears(SEARCH, GLIMPSE).await? {
+        let searches = |item: &Item, screen: &Screen| guard::risk_of_item(item, screen) != Some(Risk::Call);
+        if let Some(item) = self.appears(SEARCH, GLIMPSE).await?.filter(|item| searches(item, &self.now)) {
             return Ok(item);
         }
         self.survey();
-        if let Some(item) = self.further_back(SEARCH).await? {
+        if let Some(item) = self.further_back(SEARCH, searches).await? {
             return Ok(item);
         }
         self.scroll_to_top().await?;
-        if let Some(item) = self.appears(SEARCH, GLIMPSE).await? {
+        if let Some(item) = self.appears(SEARCH, GLIMPSE).await?.filter(|item| searches(item, &self.now)) {
             return Ok(item);
         }
         self.steps.push(Step::Missed(SEARCH.into()));
