@@ -20,6 +20,7 @@ use crate::companion::{Companion, FromApp, JobLine, ToApp};
 use crate::core::catalog::Catalog;
 use crate::core::inquiry::Inquiry;
 use crate::core::job::{End, Gate, Job};
+use crate::core::narrate::Doing;
 use crate::core::order::Order;
 use crate::core::screen::Screen;
 use crate::jobs::{self, Broken, Crew};
@@ -237,7 +238,7 @@ impl Shift<'_> {
     /// Why it does not go on, for an owner who is looking at the steps.
     fn explain(&self, job: &str, why: &str) {
         if let Some(app) = &self.app {
-            app.send_about(job, ToApp::Working { text: why.to_owned() });
+            app.send_about(job, ToApp::Working { text: why.to_owned(), doing: Doing::Waiting });
         }
     }
 

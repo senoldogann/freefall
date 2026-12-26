@@ -71,6 +71,8 @@ final class Assistant {
     private var isLocked: Bool { locked != nil || !UIApplication.shared.isProtectedDataAvailable }
     private static let timeToLock = Duration.seconds(15)
     @ObservationIgnored private var toldAddress: String?
+    /// What the Mac is doing, while it works.
+    @ObservationIgnored private var doing: Doing?
     @ObservationIgnored private var wasOutside = false
     #if DEBUG
     /// Opens a link to this app without iOS, which refuses that to an app behind others.
@@ -216,7 +218,7 @@ final class Assistant {
         if phase != .listening { try await listen() }
         // that one may still be opening the microphone, and an app that has just come to the front may not show an island yet
         for _ in 0..<10 where phase == .listening && (hearing == nil || !island.isShown) {
-            island.show(IslandState(phase: .listening, text: heard, altitude: altitude, inquiry: nil, outfit: Wardrobe.outfit))
+            island.show(IslandState(phase: .listening, text: heard, altitude: altitude, inquiry: nil, outfit: Wardrobe.outfit, doing: nil))
             try? await Task.sleep(for: .milliseconds(100))
         }
         guard phase != .listening || island.isShown else {
@@ -410,7 +412,7 @@ final class Assistant {
         isClear = isKnown
         // what the phone does by itself the Mac need not think about
         if !isKnown { link.send(.hearing(text)) }
-        island.show(IslandState(phase: .listening, text: text, altitude: altitude, inquiry: nil, outfit: Wardrobe.outfit))
+        island.show(IslandState(phase: .listening, text: text, altitude: altitude, inquiry: nil, outfit: Wardrobe.outfit, doing: nil))
     }
 
     fileprivate func handOver() {
@@ -522,7 +524,9 @@ final class Assistant {
         case .notices: notices = message.notices ?? []
         case .working:
             guard phase == .working else { return }
-            steps += 1
+            // a thought is no step on the way
+            if message.doing != .thinking { steps += 1 }
+            doing = message.doing
             show(.working, text)
         case .look:
             // iOS waits for his face, and he may have put the phone down
@@ -734,7 +738,8 @@ final class Assistant {
         status = text
         if phase != .asking { inquiry = nil }
         guard phase != .idle else { return }
-        let state = IslandState(phase: phase, text: text, altitude: altitude, inquiry: inquiry, outfit: Wardrobe.outfit)
+        if phase != .working { doing = nil }
+        let state = IslandState(phase: phase, text: text, altitude: altitude, inquiry: inquiry, outfit: Wardrobe.outfit, doing: doing)
         if let problem = island.show(state) { link.send(.note("no island: \(problem)")) }
     }
 
