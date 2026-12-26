@@ -17,6 +17,10 @@ final class Hands {
         /// None of the alarms that were set here is meant. It may be one of the app Saat, which no other app can read.
         case notOurs
         case noPlace
+        /// He lets this app know only roughly where he is.
+        case onlyRoughly
+        /// iOS does not count this app as being used, so it does not say where he is.
+        case notInUse
         /// Apple does not give its weather to this app.
         case noWeather
     }
@@ -368,7 +372,7 @@ enum Permission: CaseIterable, Identifiable {
         case .alarms: "Alarm ve sayaç"
         case .calendar: "Takvim"
         case .reminders: "Anımsatıcılar"
-        case .place: "Bulunduğun yerin havası"
+        case .place: "Bulunduğun yer"
         case .contacts: "Kişilerin adları"
         }
     }
