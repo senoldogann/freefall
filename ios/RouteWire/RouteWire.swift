@@ -20,9 +20,64 @@ enum RouteWire {
         case diary
     }
 
+    /// The engine's safe diagnostic for an opening that failed.
+    struct Failure: Codable, Equatable, Sendable {
+        enum Stage: String, CaseIterable, Codable, Sendable {
+            case engine
+            case tunnelInterface = "tunnel_interface"
+            case firstTCP = "first_tcp"
+            case pairingCheck = "pairing_check"
+            case listener
+            case secondTCP = "second_tcp"
+            case tls
+            case serviceDirectory = "service_directory"
+            case service
+        }
+
+        enum PortSource: String, Codable, Sendable {
+            case notSelected = "not_selected"
+            case bonjour
+            case lastGood = "last_good"
+            case usual, explicit
+            case listenerReply = "listener_reply"
+            case tunnelReply = "tunnel_reply"
+            case serviceDirectory = "service_directory"
+        }
+
+        let stage: Stage
+        let ms: UInt64
+        let port: UInt16?
+        let portSource: PortSource
+        let service: String?
+        let error: String
+
+        private enum CodingKeys: String, CodingKey {
+            case stage, ms, port, service, error
+            case portSource = "port_source"
+        }
+
+        var logLine: String {
+            let service = service.map { " service=\($0)" } ?? ""
+            return "step=\(stage.rawValue) ms=\(ms) port=\(port.map(String.init) ?? "none") port_source=\(portSource.rawValue)\(service) error=\(error)"
+        }
+
+        func sameCause(as other: Self) -> Bool {
+            stage == other.stage && port == other.port && portSource == other.portSource && service == other.service && error == other.error
+        }
+    }
+
     struct State: Codable, Equatable, Sendable {
         /// Whether the way into this phone is open.
         var hasWay = false
+        var routeFailures: [Failure]?
+
+        var routeFailure: Failure? {
+            guard let routeFailures else { return nil }
+            for stage in Failure.Stage.allCases.reversed() {
+                if let failure = routeFailures.first(where: { $0.stage == stage }) { return failure }
+            }
+            return nil
+        }
         /// Whether it knows what to go in with.
         var isIntroduced = false
         /// This phone in the owner's private network. Nil until he has let it in.

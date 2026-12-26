@@ -78,9 +78,25 @@ extension OwnWay {
     }
 
     private var door: OutsideState.Door {
+        if let routeProblem { return .failed(routeProblem) }
         if state.hasWay { return .open }
         if !state.isIntroduced { return .waitingForMac }
         return state.isShutOut ? .shutOut : .opening
+    }
+
+    private var routeProblem: String? {
+        switch state.routeFailure?.stage {
+        case nil: nil
+        case .engine: "Bağlantı yanıtı okunamadı, Freefall VPN’ini kapatıp aç."
+        case .tunnelInterface: "VPN bağlantısı bulunamadı, Freefall VPN’ini kapatıp aç."
+        case .firstTCP: "iPhone bağlantıyı açmadı, Wi-Fi’ye bağlanıp yeniden dene."
+        case .pairingCheck: "iPhone eşleşmeyi doğrulayamadı, kilidi açıp Mac’ine bağlan."
+        case .listener: "iPhone tünel portu açmadı, Wi-Fi’deyken Freefall VPN’ini kapatıp aç."
+        case .secondTCP: "Tünel portuna ulaşılamadı, Wi-Fi’ye yeniden bağlan."
+        case .tls: "Güvenli tünel kurulamadı, iPhone’un kilidini açıp Freefall VPN’ini yeniden başlat."
+        case .serviceDirectory: "Servis listesi alınamadı, iPhone’u kabloyla Mac’ine bağlayıp Xcode’u aç."
+        case .service: "Geliştirici servisi açılamadı, iPhone’u kabloyla Mac’teki Xcode’a bağla."
+        }
     }
 
     private var network: OutsideState.Network {

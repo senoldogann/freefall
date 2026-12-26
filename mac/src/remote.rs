@@ -5,6 +5,10 @@
 //! mobile data (an hour and more, github.com/mh-mobile/RoamRun/pull/40). So it is opened at home already, before it is
 //! needed, and much patience is shown to it.
 
+mod failure;
+#[cfg(test)]
+mod fault_tests;
+
 use std::future::Future;
 use std::io::ErrorKind;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
@@ -17,12 +21,16 @@ use idevice::provider::IdeviceProvider;
 use idevice::remote_pairing::{RemotePairingClient, RemotePairingLockdownService, RpPairingFile, RpPairingSocket, connect_tls_psk_tunnel_native};
 use idevice::rsd::RsdHandshake;
 use idevice::tcp::adapter::Adapter;
-use idevice::{IdeviceError, IdeviceService};
+use idevice::tcp::handle::AdapterHandle;
+use idevice::{IdeviceError, IdeviceService, ReadWrite};
 use socket2::{Domain, SockRef, Socket, TcpKeepalive, Type};
 use tokio::net::{TcpSocket, TcpStream, UdpSocket};
-use tokio::time::{Interval, MissedTickBehavior};
+use tokio::time::{Instant, Interval, MissedTickBehavior};
 
 use crate::way::{Kind, Route};
+
+pub use failure::{PortSource, RouteFailure, Stage};
+pub(crate) use failure::{Step, device_error, io_error};
 
 /// The conversation in which iOS lets this Mac in. It has to live as long as the tunnel.
 pub type Control = RemotePairingClient<RpPairingSocket<TcpStream>>;
@@ -30,7 +38,7 @@ pub type Control = RemotePairingClient<RpPairingSocket<TcpStream>>;
 /// What the phone knows this Mac by.
 const NAME: &str = "freefall-mac";
 /// Where iOS opens this door after a start of the phone.
-const PORT: u16 = 49152;
+pub(crate) const PORT: u16 = 49152;
 /// Tailscale on this Mac answers at once or not at all.
 const TIME_TO_ASK: Duration = Duration::from_secs(3);
 const TIME_TO_REACH: Duration = Duration::from_millis(1500);
@@ -250,10 +258,9 @@ pub(crate) async fn identify(door: TcpStream, address: OwnedAddress, record: &[u
     }
 }
 
-/// The same for the phone calling itself through its own packet tunnel (`crate::alone`), on the port discovered via Bonjour or
-/// falling back to `49152`.
-pub async fn dial_itself(address: Ipv4Addr, port: u16, through: Through) -> Answer<TcpStream> {
-    knock_at(address, if port == 0 { PORT } else { port }, through).await
+/// Calls the phone through its own packet tunnel.
+pub(crate) async fn dial_itself(address: Ipv4Addr, port: u16, through: Through, step: Step) -> Result<TcpStream, RouteFailure> {
+    dial(SocketAddr::new(address.into(), port), through).await.map_err(|error| step.device(&error))
 }
 
 async fn knock_at(address: Ipv4Addr, port: u16, through: Through) -> Answer<TcpStream> {
@@ -299,30 +306,89 @@ impl<S, F: Future<Output = Answer<S>>, A: FnMut() -> F> Calls<A, F> {
     }
 }
 
-/// Goes in where a call was answered.
-pub async fn enter(door: TcpStream, address: Ipv4Addr, record: &[u8], through: Through) -> Result<Route, IdeviceError> {
-    tokio::time::timeout(TIME_TO_ENTER, shake_hands(door, address.into(), record, through)).await.map_err(|_| IdeviceError::Timeout)?
+/// Goes in where the Mac called from anywhere.
+pub async fn enter(door: TcpStream, address: Ipv4Addr, record: &[u8], through: Through) -> Result<Route, RouteFailure> {
+    enter_at(door, address, record, through, (PORT, PortSource::Usual), Instant::now()).await
 }
 
-async fn shake_hands(door: TcpStream, address: IpAddr, record: &[u8], through: Through) -> Result<Route, IdeviceError> {
-    let mut record = RpPairingFile::from_bytes(record)?;
-    let first = SockRef::from(&door).try_clone()?;
-    let mut control: Control = RemotePairingClient::new(RpPairingSocket::new(door), NAME);
-    control.attempt_pair_verify().await?;
-    control.validate_pairing(&mut record).await?;
-    let port = control.create_tcp_listener().await?;
-    let pipe = dial(SocketAddr::new(address, port), through).await?;
-    let lines = Lines([first, SockRef::from(&pipe).try_clone()?]);
-    let pipe = connect_tls_psk_tunnel_native(pipe, control.encryption_key()).await?;
-    let place = |text: &str| text.parse::<IpAddr>().map_err(|error| IdeviceError::UnexpectedResponse(format!("address in the tunnel: {error}")));
-    let (ours, theirs) = (place(&pipe.info.client_address)?, place(&pipe.info.server_address)?);
-    let (mtu, directory) = (usize::from(pipe.info.mtu), pipe.info.server_rsd_port);
-    let mut adapter = Adapter::new(Box::new(pipe.into_inner()), ours, theirs);
-    adapter.set_mss(mtu.min(8192) - 60);
-    let mut tunnel = adapter.to_async_handle();
-    let services = RsdHandshake::new(tunnel.connect(directory).await?).await?;
-    // there is no heartbeat here: iOS hangs up on it at once. The knocks of `dial` tell when the tunnel has gone.
+/// The 6 s budget starts after the first TCP connection and is shared by all remaining steps.
+pub(crate) async fn enter_at(
+    door: TcpStream, address: Ipv4Addr, record: &[u8], through: Through, control_port: (u16, PortSource), start: Instant,
+) -> Result<Route, RouteFailure> {
+    let until = Instant::now() + TIME_TO_ENTER;
+    let (port, source) = control_port;
+    let pairing = Step::at(Stage::PairingCheck, start, port, source);
+    let first = SockRef::from(&door).try_clone().map_err(|error| pairing.failed(io_error(&error)))?;
+    let mut control = check_pairing(door, record, pairing, until).await?;
+    let listener = Step::at(Stage::Listener, start, port, source);
+    let port = request_listener(&mut control, listener, until).await?;
+    let second = Step::at(Stage::SecondTcp, start, port, PortSource::ListenerReply);
+    let pipe = dial_listener(address, port, through, &second, until).await?;
+    let lines = Lines([first, SockRef::from(&pipe).try_clone().map_err(|error| second.failed(io_error(&error)))?]);
+    let tls = Step::at(Stage::Tls, start, port, PortSource::ListenerReply);
+    let (mut tunnel, directory) = secure(pipe, control.encryption_key(), tls, until).await?;
+    let rsd = Step::at(Stage::ServiceDirectory, start, directory, PortSource::TunnelReply);
+    let services = match read_directory(tunnel.connect(directory), rsd, until).await {
+        Ok(services) => services,
+        Err(mut failure) => {
+            if let Some(error) = transport_error(&tunnel).await { failure.error = error }
+            return Err(failure);
+        }
+    };
+    // iOS hangs up on a heartbeat here. TCP keepalive tells when the tunnel has gone.
     Ok(Route { tunnel, services, kind: Kind::Anywhere, pulse: None, held: Some(Arc::new((control, lines))) })
+}
+
+async fn check_pairing(door: TcpStream, record: &[u8], step: Step, until: Instant) -> Result<Control, RouteFailure> {
+    step.before(until, async {
+        let mut record = RpPairingFile::from_bytes(record)?;
+        let mut control = RemotePairingClient::new(RpPairingSocket::new(door), NAME);
+        control.attempt_pair_verify().await?;
+        control.validate_pairing(&mut record).await?;
+        Ok(control)
+    }).await
+}
+
+async fn request_listener(control: &mut Control, step: Step, until: Instant) -> Result<u16, RouteFailure> {
+    step.before(until, control.create_tcp_listener()).await
+}
+
+async fn dial_listener(address: Ipv4Addr, port: u16, through: Through, step: &Step, until: Instant) -> Result<TcpStream, RouteFailure> {
+    step.before(until, dial(SocketAddr::new(address.into(), port), through)).await
+}
+
+async fn secure(pipe: TcpStream, key: &[u8], step: Step, until: Instant) -> Result<(AdapterHandle, u16), RouteFailure> {
+    step.before(until, async {
+        // The pinned client exchanges CDTunnel settings over TLS in this call.
+        let pipe = connect_tls_psk_tunnel_native(pipe, key).await?;
+        let (ours, theirs) = (pipe.info.client_address.parse::<IpAddr>()?, pipe.info.server_address.parse::<IpAddr>()?);
+        let (mtu, directory) = (usize::from(pipe.info.mtu), pipe.info.server_rsd_port);
+        let mss = mtu.min(8192).checked_sub(60).filter(|mss| *mss > 0)
+            .ok_or_else(|| IdeviceError::UnexpectedResponse("invalid tunnel MTU".into()))?;
+        let mut adapter = Adapter::new(Box::new(pipe.into_inner()), ours, theirs);
+        adapter.set_mss(mss);
+        Ok((adapter.to_async_handle(), directory))
+    }).await
+}
+
+async fn read_directory<S: ReadWrite>(stream: impl Future<Output = std::io::Result<S>>, step: Step, until: Instant) -> Result<RsdHandshake, RouteFailure> {
+    step.before(until, async { RsdHandshake::new(stream.await?).await }).await
+}
+
+/// The adapter exposes the original socket error only in its close reason.
+pub(crate) async fn transport_error(tunnel: &AdapterHandle) -> Option<String> {
+    if !tunnel.is_closed() {
+        return None;
+    }
+    let reason = tunnel.closed().await;
+    if let Some((_, rest)) = reason.split_once(", code Some(") {
+        let (number, _) = rest.split_once("): ")?;
+        return Some(io_error(&std::io::Error::from_raw_os_error(number.parse().ok()?)));
+    }
+    match reason.split_once(", code None: ")?.0 {
+        kind @ ("UnexpectedEof" | "InvalidData" | "ConnectionReset" | "BrokenPipe") => Some(kind.to_owned()),
+        _ => None,
+    }
 }
 
 #[cfg(test)]

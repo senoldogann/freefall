@@ -17,18 +17,27 @@ actor Holder {
         /// The services had to be opened for it.
         let wasAnew: Bool?
         let why: String?
-        /// Where it went in.
-        var port: UInt16?
+        let failure: RouteWire.Failure?
 
         private enum CodingKeys: String, CodingKey {
-            case kind, ms, answers, things, why
+            case kind, ms, answers, things, why, failure
             case wasOpen = "was_open"
             case isOpen = "is_open"
             case isLocked = "is_locked"
             case wasAnew = "was_anew"
         }
 
-        static func failed(_ why: String) -> Self { Self(kind: "failed", ms: nil, wasOpen: nil, isOpen: false, answers: nil, things: nil, isLocked: nil, wasAnew: nil, why: why) }
+        static func failed(_ why: String) -> Self { Self(kind: "failed", ms: nil, wasOpen: nil, isOpen: false, answers: nil, things: nil, isLocked: nil, wasAnew: nil, why: why, failure: nil) }
+    }
+
+    enum Opening {
+        case ready(ms: Double, after: [RouteWire.Failure])
+        case failed([RouteWire.Failure])
+    }
+
+    struct Work {
+        let reply: String
+        let failure: RouteWire.Failure?
     }
 
     /// Where iOS mostly opens the door for whoever wants in.
@@ -45,27 +54,43 @@ actor Holder {
     }
 
     /// Goes in once, unless the way is open. Tries again are up to whoever asks: he knows whether mobile data is off just now.
-    func open() async -> Answer {
+    func open() async -> Opening {
         let announced = await Door.announced()
-        var whys: [String] = []
-        for port in [announced, last, Self.usual].compactMap(\.self).uniqued() {
-            var answer = await ask(#"{"do":"open","port":\#(port),"through":\#(interface)}"#, with: record)
-            if answer.kind == "open" {
+        let candidates: [(UInt16?, RouteWire.Failure.PortSource)] = [(announced, .bonjour), (last, .lastGood), (Self.usual, .usual)]
+        var tried = Set<UInt16>()
+        var failures: [RouteWire.Failure] = []
+        for (port, source) in candidates {
+            guard let port, tried.insert(port).inserted else { continue }
+            let start = ContinuousClock.now
+            let answer = await ask(#"{"do":"open","port":\#(port),"port_source":"\#(source.rawValue)","through":\#(interface)}"#, with: record)
+            if answer.kind == "open", let ms = answer.ms {
                 last = port
-                answer.port = port
-                return answer
+                return .ready(ms: ms, after: failures)
             }
-            whys.append("\(port): \(answer.why ?? "?")")
+            if let failure = answer.failure {
+                failures.append(failure)
+            } else {
+                let took = (ContinuousClock.now - start).components
+                let ms = UInt64(took.seconds) * 1_000 + UInt64(took.attoseconds / 1_000_000_000_000_000)
+                failures.append(.init(stage: .engine, ms: ms, port: port, portSource: source, service: nil, error: "invalid_engine_answer"))
+            }
         }
-        return .failed(whys.joined(separator: "; "))
+        return .failed(failures)
     }
 
     /// What the engine answers to the Mac. Nil if there was nobody to ask.
-    func work(_ op: String) async -> String? {
+    func work(_ op: String) async -> Work? {
         let line = await tell(#"{"do":"work","op":\#(op)}"#, with: nil)
-        guard let head = line.prefixMatch(of: /\{"kind":"worked","slow":"([^"]*)","reply":/), line.hasSuffix("}") else { return nil }
+        guard let head = line.prefixMatch(of: /\{"kind":"worked","slow":"([^"]*)","failure":(null|\{[^}]*\}),"reply":/), line.hasSuffix("}") else { return nil }
         if !head.1.isEmpty { Diary.note(String(head.1)) }
-        return String(line[head.range.upperBound...].dropLast())
+        let failure: RouteWire.Failure?
+        do {
+            failure = head.2 == "null" ? nil : try JSONDecoder().decode(RouteWire.Failure.self, from: Data(head.2.utf8))
+        } catch {
+            Diary.note("unreadable service diagnostic")
+            return nil
+        }
+        return Work(reply: String(line[head.range.upperBound...].dropLast()), failure: failure)
     }
 
     func state() async -> Answer { await ask(#"{"do":"ask"}"#, with: nil) }
@@ -144,12 +169,5 @@ private enum Door {
             defer { group.cancelAll() }
             return await group.next() ?? nil
         }
-    }
-}
-
-private extension Array where Element: Hashable {
-    func uniqued() -> [Element] {
-        var seen = Set<Element>()
-        return filter { seen.insert($0).inserted }
     }
 }

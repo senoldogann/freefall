@@ -28,8 +28,6 @@ actor Keeper {
     private var opened = ContinuousClock.now
     private var losses = 0
     private var notBefore = ContinuousClock.now
-    /// Why it was not opened the last time.
-    private var why = ""
     /// Told whenever the state has changed.
     private let tell: @Sendable () -> Void
 
@@ -62,20 +60,32 @@ actor Keeper {
         watching?.cancel()
         if state.hasWay { Diary.note("given up: \(reason)") }
         await holder?.drop()
-        change { $0.hasWay = false }
+        opening = nil
+        change { ($0.hasWay, $0.routeFailures) = (false, nil) }
     }
 
     /// The phone was locked since it was started, and only now anything can be read.
     private func takeUp() {
-        if holder == nil, let interface, let record = Known.introduction() { holder = Holder(interface: interface, record: record) }
+        guard let interface else {
+            guard state.routeFailure?.stage != .tunnelInterface else { return }
+            let failure = RouteWire.Failure(stage: .tunnelInterface, ms: 0, port: nil, portSource: .notSelected, service: nil, error: "interface_unavailable")
+            Diary.note("network \(network.rawValue) \(failure.logLine)")
+            change { $0.routeFailures = [failure] }
+            return
+        }
+        if holder == nil, let record = Known.introduction() { holder = Holder(interface: interface, record: record) }
         change { $0.isIntroduced = holder != nil }
-        if holder == nil { Diary.note(interface == nil ? "iOS does not say which interface the tunnel is" : "nobody has introduced this phone to itself") }
+        if holder == nil { Diary.note("nobody has introduced this phone to itself") }
         open()
     }
 
     func moved(to network: Network) async {
         guard network != self.network || !state.hasWay else { return }
-        if network != self.network { Diary.note("network \(network.rawValue)") }
+        if network != self.network {
+            Diary.note("network \(network.rawValue)")
+            opening?.cancel()
+            opening = nil
+        }
         self.network = network
         change { $0.isShutOut = network == .mobile }
         await check()
@@ -84,6 +94,7 @@ actor Keeper {
     /// Whether the way is still there. Only iOS wakes this process now and then, so it is asked when something has happened and not by the clock.
     func check() async {
         guard let holder else { return takeUp() }
+        guard state.hasWay || opening == nil else { return }
         // whoever watches it hears of its end and why
         if await holder.state().isOpen == true { isOpen(holder, "found open") } else if !state.hasWay { open() }
     }
@@ -96,10 +107,22 @@ actor Keeper {
     func work(_ op: String) async -> String {
         guard let holder else { return #"{"kind":"error","text":"this phone has not been introduced to itself yet"}"# }
         resting?.cancel()
+        let attemptedOn = network
         let answer = await holder.work(op)
         rest(in: Self.beforeRest)
-        if answer.map({ answer in Self.signsOfLoss.contains { answer.hasPrefix($0) } }) ?? true { Task { await check() } }
-        return answer ?? #"{"kind":"ax_closed"}"#
+        if let failure = answer?.failure {
+            if state.routeFailure?.sameCause(as: failure) != true {
+                Diary.note("network \(attemptedOn.rawValue) \(failure.logLine)")
+                // The tunnel may have closed before the reply about its service arrived.
+                if holder === self.holder, state.hasWay || state.routeFailures == nil {
+                    change { $0.routeFailures = [failure] }
+                }
+            }
+        } else if answer != nil, holder === self.holder, state.hasWay, state.routeFailure?.stage == .service {
+            change { $0.routeFailures = nil }
+        }
+        if answer.map({ answer in Self.signsOfLoss.contains { answer.reply.hasPrefix($0) } }) ?? true { Task { await check() } }
+        return answer?.reply ?? #"{"kind":"ax_closed"}"#
     }
 
     func rest(in time: Duration) {
@@ -114,8 +137,7 @@ actor Keeper {
     // MARK: going in
 
     private func open() {
-        guard let holder, !state.hasWay else { return }
-        opening?.cancel()
+        guard let holder, !state.hasWay, opening == nil else { return }
         // on mobile data iOS says no within milliseconds, whoever asks
         guard network != .mobile else { return }
         let pauses = network == .none ? Array(repeating: Self.eager, count: Self.eagerTries) : Self.betweenTries
@@ -135,23 +157,34 @@ actor Keeper {
         try? await Task.sleep(for: pause)
         guard !Task.isCancelled else { return true }
         let answer = await holder.open()
-        guard answer.kind == "open" else {
-            if let why = answer.why, why != self.why {
-                Diary.note("not opened, network \(network.rawValue): \(why)")
-                self.why = why
-            }
+        guard !Task.isCancelled else { return true }
+        switch answer {
+        case let .ready(ms, failures):
+            _ = record(failures)
+            isOpen(holder, "open after \(Int(ms)) ms")
+            return true
+        case let .failed(failures):
+            let recorded = record(failures)
+            change { $0.routeFailures = recorded }
             return false
         }
-        // also if nobody wants to know any more: it may be the last one for a long time
-        isOpen(holder, "open after \(Int(answer.ms ?? 0)) ms")
-        return true
+    }
+
+    private func record(_ failures: [RouteWire.Failure]) -> [RouteWire.Failure] {
+        failures.map { failure in
+            if let known = state.routeFailures?.first(where: { $0.sameCause(as: failure) }) { return known }
+            Diary.note("network \(network.rawValue) \(failure.logLine)")
+            return failure
+        }
     }
 
     private func isOpen(_ holder: Holder, _ how: String) {
         guard !state.hasWay else { return }
         Diary.note("\(how), network \(network.rawValue)")
-        (why, opened) = ("", .now)
-        change { $0.hasWay = true }
+        opening?.cancel()
+        opening = nil
+        opened = .now
+        change { ($0.hasWay, $0.routeFailures) = (true, nil) }
         watch(holder)
     }
 

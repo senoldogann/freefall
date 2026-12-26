@@ -11,6 +11,7 @@ struct OutsideTests {
     func ready() {
         #expect(state(.on, .open, .joined, isMacThere: true).hero.title == "Dışarıda da hazırım")
         #expect(state(.on, .opening, .joined, isMacThere: true).hero.title == "Hazırlanıyor")
+        #expect(state(.on, .failed("Wi-Fi’ye bağlan."), .joined, isMacThere: true).hero.tone == .urgent)
         #expect(state(.on, .open, .loginNeeded, isMacThere: true).hero.tone == .urgent)
         #expect(state(.on, .open, .joined, isMacThere: false).missing == ["Mac'ine bağlı değilim"])
         #expect(state(.on, .waitingForMac, .failed("x"), isMacThere: false).missing.count == 3)
@@ -26,6 +27,7 @@ struct OutsideTests {
         #expect(outside(state(.on, .open, .loginComing, isMacThere: true)) == .preparing)
         #expect(outside(state(.on, .opening, .joined, isMacThere: true)) == .preparing)
         #expect(outside(state(.on, .shutOut, .joined, isMacThere: true)) == .incomplete)
+        #expect(outside(state(.on, .failed("Wi-Fi’ye bağlan."), .joined, isMacThere: true)) == .incomplete)
         // a Mac that sleeps is told above it
         #expect(outside(state(.on, .open, .joined, isMacThere: false)) == .everywhere)
         #expect(outside(state(.off, .open, .joined, isMacThere: true)) == .onlyAtHome)
