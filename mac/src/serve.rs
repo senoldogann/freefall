@@ -162,6 +162,7 @@ pub async fn serve(udid: &str) -> Result<(), ServeError> {
         match found {
             Ok(phone) => {
                 was_missing = false;
+                service.hang_bell().await;
                 let route = phone.way().clone();
                 info!(way = ?route.kind, "phone connected");
                 open = route.lasts().then(|| route.clone());

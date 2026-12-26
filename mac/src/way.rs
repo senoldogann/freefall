@@ -24,7 +24,8 @@ use tokio::task::JoinHandle;
 use tokio::time::Instant;
 use tracing::info;
 
-use crate::remote::{self, Answer, Calls, Control, Lines};
+use crate::remote::{self, Answer, Calls, Control, Lines, OwnedAddress};
+use crate::store::{self, StoreError};
 
 const LABEL: &str = "freefall";
 const ANNOUNCED: &str = "_apple-mobdev2._tcp";
@@ -61,6 +62,8 @@ pub enum WayError {
     Browse(String),
     #[error("the phone's {service} does not answer: {source}")]
     Phone { service: &'static str, source: IdeviceError },
+    #[error("cannot remember the phone's new address: {0}")]
+    Address(#[from] StoreError),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -230,6 +233,7 @@ pub struct Way {
     udid: String,
     last: Option<IpAddr>,
     anywhere: Option<Anywhere>,
+    owned: Option<OwnedAddress>,
     /// How it was reached the last time.
     came_by: Option<Kind>,
     hope: Hope,
@@ -245,7 +249,7 @@ const MOST_DISTURBANCES: usize = 3;
 
 impl Way {
     pub fn new(udid: &str, anywhere: Option<Anywhere>) -> Self {
-        Self { udid: udid.to_owned(), last: None, anywhere, came_by: None, hope: Hope::NONE, reader_began: None, disturbances: 0 }
+        Self { udid: udid.to_owned(), last: None, anywhere, owned: None, came_by: None, hope: Hope::NONE, reader_began: None, disturbances: 0 }
     }
 
     /// Whether the phone's screen reader may be ended now without having to wait for the next one. It counts as done.
@@ -267,6 +271,9 @@ impl Way {
 
     /// The phone told a new address, or the first one, by which it is reached from anywhere.
     pub fn moves(&mut self, anywhere: Option<Anywhere>) {
+        if self.address() != anywhere.as_ref().map(|there| there.address) {
+            self.owned = None;
+        }
         self.anywhere = anywhere;
     }
 
@@ -289,6 +296,9 @@ impl Way {
     pub async fn open(&mut self) -> Result<Route, WayError> {
         let towards = self.anywhere.as_ref().map_or(OUTSIDE, |anywhere| anywhere.address);
         let place = [remote::own_address(towards).await, remote::own_address(OUTSIDE).await];
+        if place[0] != self.hope.place[0] {
+            self.owned = None;
+        }
         self.hope = self.hope.searching(place, Instant::now());
         let route = self.search().await;
         self.hope.is_missing = route.is_err();
@@ -302,27 +312,65 @@ impl Way {
             let proxy = CoreDeviceProxy::connect(&cable).await.map_err(on_phone("tunnel"))?;
             return through(proxy, Kind::Cable, None).await.map_err(on_phone("tunnel"));
         }
-        let door = match self.anywhere.clone() {
-            None => self.neighbour(&mut usb).await?,
-            Some(Anywhere { address, record }) => {
-                let goes_on = self.came_by == Some(Kind::Anywhere);
-                let (hope, found) = answer(self.hope, goes_on, || remote::call(address), self.neighbour(&mut usb)).await;
-                self.hope = hope;
-                match found? {
-                    Found::AtHome(door) => door,
-                    Found::Anywhere(stream) => match remote::enter(stream, address, &record, None).await {
-                        Ok(route) => return Ok(route),
-                        Err(error) => {
-                            info!(%error, "not let in from anywhere");
-                            self.neighbour(&mut usb).await?
-                        }
-                    },
-                }
-            }
+        let found = match self.anywhere.clone() {
+            Some(there) if self.hope.may_call(Instant::now()) => self.search_anywhere(there, &mut usb).await?,
+            _ => Found::AtHome(self.neighbour(&mut usb).await?),
+        };
+        let door = match found {
+            Found::Anywhere(route) => return Ok(route),
+            Found::AtHome(door) => door,
         };
         let entered = tokio::time::timeout(TIME_TO_ANSWER, enter(&door)).await.map_err(|_| IdeviceError::Timeout);
         let (proxy, pulse) = entered.and_then(|entered| entered).map_err(on_phone("tunnel"))?;
         through(proxy, Kind::Network, Some(Arc::new(pulse))).await.map_err(on_phone("tunnel"))
+    }
+
+    async fn search_anywhere(&mut self, there: Anywhere, usb: &mut UsbmuxdConnection) -> Result<Found<Route, TcpProvider>, WayError> {
+        let status = match self.owned {
+            Some(_) => None,
+            None => Some(remote::owner_phones(there.address).await),
+        };
+        let known = self.owned.or_else(|| status.as_ref().and_then(|status| status.known));
+        let mut home = None;
+        if let Some(known) = known {
+            let goes_on = self.came_by == Some(Kind::Anywhere);
+            let (hope, found) = answer(self.hope, goes_on, || remote::call(known), self.neighbour(usb)).await;
+            self.hope = hope;
+            self.owned = None;
+            match found {
+                Ok(Found::Anywhere(stream)) => {
+                    if let Some((id, route)) = remote::identify(stream, known, &there.record).await
+                        && remote::is_phone(id.as_deref(), &self.udid)
+                    {
+                        self.owned = Some(known);
+                        return Ok(Found::Anywhere(route));
+                    }
+                }
+                Ok(Found::AtHome(door)) => home = Some(Ok(door)),
+                Err(error) => home = Some(Err(error)),
+            }
+        } else {
+            self.hope.called = Some(Instant::now());
+        }
+        let status = match status {
+            Some(status) => status,
+            None => remote::owner_phones(there.address).await,
+        };
+        let probe = async |address| match remote::call(address).await {
+            Answer::Open(stream) => remote::identify(stream, address, &there.record).await,
+            _ => None,
+        };
+        if let Some((address, route)) = remote::find_phone(status.others, &self.udid, probe).await {
+            store::keep_place(address.ip())?;
+            self.anywhere = Some(Anywhere { address: address.ip(), ..there });
+            self.owned = Some(address);
+            info!("the phone's new address is saved");
+            return Ok(Found::Anywhere(route));
+        }
+        match home {
+            Some(home) => home.map(Found::AtHome),
+            None => self.neighbour(usb).await.map(Found::AtHome),
+        }
     }
 
     /// The phone on a cable or in this network, as lockdown knows it.
@@ -387,7 +435,7 @@ async fn answer<S: Debug, D, E, F: Future<Output = Answer<S>>>(
         return (hope, Ok(Found::Anywhere(stream)));
     }
     if !hope.is_missing {
-        info!(answer = ?first, "no way from anywhere");
+        info!(answer = ?first, "the known address did not open");
     }
     let found = if hope.is_fresh(Instant::now()) { first_of(&mut calls, home).await } else { home.await.map(Found::AtHome) };
     // whoever has just come home can be reached from anywhere a moment later, and that way does not end at the door
