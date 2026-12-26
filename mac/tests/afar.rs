@@ -142,10 +142,13 @@ async fn bridge_device_runs_full_screen_actions_over_a_call() {
     });
 
     let mut team = Team::new(&["type 1 \"Geliyorum\"", "done \"Yazdım.\""], &["asked"]);
+    // what was written and not sent is looked at once more before anybody says that it is done
+    team.claude.then(&["done \"Yazdım.\""]);
     let report = carry_out_on(&mut device, "Snapchat'te mesaj yaz", Vec::new(), None, &mut team).await;
     drop(device);
     phone.await.expect("phone");
-    assert_eq!(report.outcome, Outcome::Done("Yazdım.".into()));
+    assert_eq!((report.outcome, report.thoughts), (Outcome::Done("Yazdım.".into()), 2));
+    assert!(team.claude.asked[1].contains("Geliyorum"), "{}", team.claude.asked[1]);
 }
 
 /// How the first line has to begin, one of these.
