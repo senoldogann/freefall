@@ -11,13 +11,15 @@ use base64::Engine as _;
 use serde::{Deserialize, Serialize};
 use tokio::sync::{mpsc, oneshot};
 
-use crate::ax::{AxError, Element, ObjectRef, Param, Request, Response, Skeleton, Translator};
+use crate::ax::{self, Act, AxError, Element, ObjectRef, Param, Request, Response, Skeleton, Translator};
+use crate::core::action::Direction;
 use crate::core::command::{Command, Place};
 use crate::core::conceal;
 use crate::core::layout::Installed;
 use crate::core::screen::Screen;
 use crate::phone::{PhoneError, Spot};
 use crate::ports::Device;
+use crate::watch::{Looked, Pages, Until, Wait};
 
 /// Serializable form of `ax::Request` (`params` uses `String` keys instead of `&'static str`).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -65,11 +67,17 @@ impl WireRequest {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "op", rename_all = "snake_case")]
 pub enum BridgeOp {
-    ReadFront { skeleton: Skeleton, asks_for_code: bool },
+    ReadFront { skeleton: Skeleton, asks_for_code: bool, until: Until },
+    /// Does something, and looks if it was done.
+    Act { request: WireRequest, skeleton: Skeleton, asks_for_code: bool, until: Until },
     ReadPanel { panel: Place, asks_for_code: bool },
     AxAsk { request: WireRequest },
     ReopenEyes,
+    /// Reads on from the page in front, at most so many pages and letters.
+    ReadOn { direction: Direction, pages: usize, most: usize, asks_for_code: bool },
     Open { bundle_id: String, link: Option<String> },
+    /// The same, answered when it is in front.
+    GoTo { bundle_id: String, link: Option<String> },
     /// The app the owner was in before he spoke, or the home screen if nobody knows it.
     BringBack,
     Touch { spot: Spot, hold_ms: u64 },
@@ -85,6 +93,24 @@ pub enum BridgeOp {
     Apps,
 }
 
+impl BridgeOp {
+    /// For the diary, without what it is about.
+    pub fn name(&self) -> &'static str {
+        match self {
+            Self::ReadFront { until: Until::Now, .. } => "a look",
+            Self::ReadFront { until: Until::Change { .. }, .. } => "waiting for a change",
+            Self::ReadFront { until: Until::Rest { .. }, .. } => "waiting for rest",
+            Self::Act { .. } => "a press",
+            Self::ReadOn { .. } => "reading on",
+            Self::Open { .. } => "opening",
+            Self::GoTo { .. } => "going to an app",
+            Self::TypeText { .. } => "typing",
+            Self::Perform { .. } => "a command",
+            _ => "something else",
+        }
+    }
+}
+
 /// Result returned from the phone's local Rust engine.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
@@ -92,8 +118,11 @@ pub enum BridgeReply {
     Ok,
     Bool { value: bool },
     Pid { pid: i64 },
-    Screen { screen: Screen, secrets: Vec<ObjectRef> },
+    Screen { screen: Screen, secrets: Vec<ObjectRef>, is_still: bool },
+    /// Without a screen if nothing was done or nothing could be read after it.
+    Acted { was_done: bool, screen: Option<Screen>, secrets: Vec<ObjectRef>, is_still: bool },
     Panel { screen: Option<Screen>, secrets: Vec<ObjectRef> },
+    Read { found: Vec<String>, screen: Screen, secrets: Vec<ObjectRef>, is_all: bool },
     Ax { response: Response },
     Picture { image_b64: String },
     HomeScreen { layout_xml: String, installed: Vec<Installed> },
@@ -255,11 +284,50 @@ impl Device for BridgeDevice {
     }
 
     async fn read_front(&self, owner: &str, last: &Screen) -> Result<Screen, AxError> {
-        let op = BridgeOp::ReadFront { skeleton: last.skeleton.clone(), asks_for_code: conceal::asks_for_code(owner) };
+        Ok(self.look(owner, last, Wait::Not).await?.screen)
+    }
+
+    async fn act(&self, object: ObjectRef, act: Act, owner: &str, last: &Screen, quiet: Duration) -> Result<(bool, Option<Looked>), AxError> {
+        let until = Until::of(Wait::ForChange(quiet), last);
+        let op = BridgeOp::Act { request: ax::acting(object, act).into(), skeleton: last.skeleton.clone(), asks_for_code: conceal::asks_for_code(owner), until };
         match self.sender.call(op).await {
-            Ok(BridgeReply::Screen { screen, secrets }) => {
+            Ok(BridgeReply::Acted { was_done, screen, secrets, is_still }) => {
                 self.record_secrets(secrets);
-                Ok(screen)
+                Ok((was_done, screen.map(|screen| Looked { screen, is_still })))
+            }
+            Ok(BridgeReply::AxRefused { req_kind, error }) => Err(AxError::Refused { kind: req_kind, error }),
+            Ok(BridgeReply::AxTimeout { req_kind }) => Err(AxError::Timeout(req_kind)),
+            Ok(BridgeReply::AxClosed) | Err(_) => Err(AxError::Closed),
+            Ok(BridgeReply::Error { text }) => Err(AxError::Bridge(text)),
+            Ok(_) => Err(AxError::Closed),
+        }
+    }
+
+    async fn read_on(&mut self, owner: &str, _now: Screen, direction: Direction, pages: usize, most: usize) -> Result<Pages, PhoneError> {
+        match self.sender.call(BridgeOp::ReadOn { direction, pages, most, asks_for_code: conceal::asks_for_code(owner) }).await? {
+            BridgeReply::Read { found, screen, secrets, is_all } => {
+                self.record_secrets(secrets);
+                Ok(Pages { found, now: screen, is_all })
+            }
+            BridgeReply::Error { text } => Err(PhoneError::Ax(AxError::Bridge(text))),
+            _ => Err(PhoneError::OutOfReach),
+        }
+    }
+
+    async fn go_to(&mut self, bundle_id: &str, link: Option<&str>) -> Result<(), PhoneError> {
+        match self.sender.call(BridgeOp::GoTo { bundle_id: bundle_id.to_owned(), link: link.map(str::to_owned) }).await? {
+            BridgeReply::Ok => Ok(()),
+            BridgeReply::Error { text } => Err(PhoneError::Ax(AxError::Bridge(text))),
+            _ => Err(PhoneError::OutOfReach),
+        }
+    }
+
+    async fn look(&self, owner: &str, last: &Screen, wait: Wait) -> Result<Looked, AxError> {
+        let op = BridgeOp::ReadFront { skeleton: last.skeleton.clone(), asks_for_code: conceal::asks_for_code(owner), until: Until::of(wait, last) };
+        match self.sender.call(op).await {
+            Ok(BridgeReply::Screen { screen, secrets, is_still }) => {
+                self.record_secrets(secrets);
+                Ok(Looked { screen, is_still })
             }
             Ok(BridgeReply::AxRefused { req_kind, error }) => Err(AxError::Refused { kind: req_kind, error }),
             Ok(BridgeReply::AxTimeout { req_kind }) => Err(AxError::Timeout(req_kind)),
@@ -399,7 +467,7 @@ mod tests {
             let (id, op) = pump.next().await;
             assert!(matches!(op, BridgeOp::ReadFront { asks_for_code: false, .. }));
             let screen = Screen { app: "Snapchat".into(), bundle_id: "com.toyopagroup.picaboo".into(), has_secret: true, ..Screen::default() };
-            pump.answer(id, BridgeReply::Screen { screen, secrets: vec![secret_obj] });
+            pump.answer(id, BridgeReply::Screen { screen, secrets: vec![secret_obj], is_still: false });
             let (id, op) = pump.next().await;
             assert!(matches!(op, BridgeOp::Open { ref bundle_id, .. } if bundle_id == "com.toyopagroup.picaboo"));
             pump.answer(id, BridgeReply::Pid { pid: 42 });
@@ -430,7 +498,7 @@ mod tests {
         let result = Data::Map(vec![(Data::Int(-5), Data::List(vec![Data::Real(0.5), Data::Bytes(vec![1]), object]))]);
         let reply = BridgeReply::Ax { response: Response { kind: 1, notification: 0, error: 0, object: None, result } };
         let line = serde_json::to_string(&serde_json::json!({ "type": "bridge_result", "id": 7, "reply": reply })).expect("written");
-        assert_eq!(serde_json::from_str::<FromApp>(&line).expect("read"), FromApp::BridgeResult { id: 7, reply });
+        assert_eq!(serde_json::from_str::<FromApp>(&line).expect("read"), FromApp::BridgeResult { id: 7, reply: Box::new(reply) });
     }
 
     #[tokio::test(start_paused = true)]

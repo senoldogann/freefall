@@ -269,7 +269,7 @@ impl Service {
                             }
                             app = None;
                         }
-                        Some(FromApp::BridgeResult { id, reply }) => if let Some(pump) = &mut pump { pump.answer(id, reply) },
+                        Some(FromApp::BridgeResult { id, reply }) => if let Some(pump) = &mut pump { pump.answer(id, *reply) },
                         // it asks once more after its line broke, and this is being done
                         Some(FromApp::Task { id, .. }) if wish.is_watched && id == wish.id => {}
                         Some(FromApp::Did { id, is_done, text }) => if let Some((_, reply)) = open_order.take_if(|(open, _)| *open == id) { let _ = reply.send(if is_done { Ok(text) } else { Err(text) }); },
@@ -302,7 +302,7 @@ impl Service {
                 let page: String = report.page.lines().take(6).collect::<Vec<_>>().join(" / ").chars().take(260).collect();
                 info!(outcome = ?report.outcome, page, "result");
             }
-            info!(thoughts = report.thoughts, habit = pattern.is_some(), is_out_of_date = report.is_out_of_date, "way");
+            info!(end = report.outcome.kind(), thoughts = report.thoughts, habit = pattern.is_some(), is_out_of_date = report.is_out_of_date, "way");
             if let Some(pattern) = pattern {
                 self.habits.use_one(&pattern, !report.is_out_of_date, now())?;
                 self.last_habit = Some((pattern, Instant::now()));

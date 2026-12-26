@@ -2,6 +2,8 @@
 
 use std::time::Duration;
 
+use tokio::time::Instant;
+
 use super::{Agent, QUIET, Stop, doubt, refuse};
 use crate::ax::{self, Act, AxError, ObjectRef};
 use crate::core::guard::{self, Risk};
@@ -82,7 +84,9 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
     pub(super) async fn act_once(&mut self, object: ObjectRef, risk: Option<Risk>) -> Result<(), Stop> {
         let before = self.record.clone();
         self.remember(risk);
-        match ax::act(self.phone.eyes(), object, Act::Press).await {
+        // what cannot be undone is written down as soon as it is known to be done, and nobody looks before that
+        let done = if risk.is_some() { ax::act(self.phone.eyes(), object, Act::Press).await } else { self.act_and_look(object, Act::Press, QUIET).await };
+        match done {
             Ok(_) => self.settle(risk, State::Pressed),
             Err(AxError::Refused { .. }) => {
                 self.record = before;
@@ -98,8 +102,31 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         }
     }
 
+    /// The page that came of it is kept for `stir`, which has to come next.
+    async fn act_and_look(&mut self, object: ObjectRef, act: Act, quiet: Duration) -> Result<bool, AxError> {
+        self.early = None;
+        if self.panel.is_some() {
+            return ax::act(self.phone.eyes(), object, act).await;
+        }
+        let since = Instant::now();
+        let (did, looked) = self.phone.act(object, act, self.task.words, &self.now, quiet).await?;
+        self.early = looked.map(|looked| (since, looked));
+        Ok(did)
+    }
+
     pub(super) async fn act(&mut self, object: ObjectRef, act: Act) -> Result<bool, Stop> {
-        match ax::act(self.phone.eyes(), object, act).await {
+        let done = ax::act(self.phone.eyes(), object, act).await;
+        self.did(done).await
+    }
+
+    /// For whoever looks right afterwards what came of it, with `stir(quiet)`.
+    pub(super) async fn act_seen(&mut self, object: ObjectRef, act: Act, quiet: Duration) -> Result<bool, Stop> {
+        let done = self.act_and_look(object, act, quiet).await;
+        self.did(done).await
+    }
+
+    async fn did(&mut self, done: Result<bool, AxError>) -> Result<bool, Stop> {
+        match done {
             Ok(did) => Ok(did),
             Err(AxError::Refused { .. }) => refuse("it is gone"),
             Err(AxError::Closed | AxError::Timeout(_)) => {

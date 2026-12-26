@@ -63,8 +63,9 @@ actor Holder {
     /// What the engine answers to the Mac. Nil if there was nobody to ask.
     func work(_ op: String) async -> String? {
         let line = await tell(#"{"do":"work","op":\#(op)}"#, with: nil)
-        guard line.hasPrefix(#"{"kind":"worked","reply":"#), line.hasSuffix("}") else { return nil }
-        return String(line.dropFirst(#"{"kind":"worked","reply":"#.count).dropLast())
+        guard let head = line.prefixMatch(of: /\{"kind":"worked","slow":"([^"]*)","reply":/), line.hasSuffix("}") else { return nil }
+        if !head.1.isEmpty { Diary.note(String(head.1)) }
+        return String(line[head.range.upperBound...].dropLast())
     }
 
     func state() async -> Answer { await ask(#"{"do":"ask"}"#, with: nil) }

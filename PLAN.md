@@ -145,6 +145,10 @@ what has been proved. It is loaded into every session through `CLAUDE.md`.
 - [ ] L5 A Dynamic Island that looks expensive, following the theme. Needs L1. Proof: pictures of every state on the phone.
       That iOS lets it change while the app works behind others was read in the phone's own log on 2026-12-25: 19 of 19 changes
       allowed, for spoken and typed requests.
+- [~] L8 The first page without the list of recent things, which gets a page of its own, and long answers that can be read in every look
+      (asked for on 2026-12-26). The owner chooses from pictures before anything is built.
+- [~] L9 The pages of the settings and the choice of a look, simpler and drawn on the Mac like the first page. Being built on
+      `feat/app-pages`. Proof: seen on the phone, nothing of the old pages lost.
 - [ ] L6 Fresh eyes on all of it, two rounds at most. Needs L2 to L5.
 
 ## 5 Voice
@@ -220,6 +224,10 @@ what has been proved. It is loaded into every session through `CLAUDE.md`.
       with the complete traffic searched for the password.
 - [ ] P2 Opens an account at the owner's request with a strong password that iOS makes and keeps. CAPTCHAs, terms and
       identity checks stay with the owner. Needs P1, J3.
+- [ ] P3 A vault inside Freefall: logins, cards and the owner's own data, opened by his face, on the phone only. Claude and the Mac hear
+      the name of an entry and never what is in it; the engine writes it into the field, and paying always asks. What is in Passwords comes
+      in by Apple's credential exchange, once, by his hand (research_notes/2026-12-25-passwords.md). First the pages as pictures and a
+      review of the design by two others; built only after his yes.
 
 ## 10 Without the Mac
 

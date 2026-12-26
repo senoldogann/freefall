@@ -14,13 +14,14 @@ use super::asleep::{go_over, reach};
 use super::heed::within;
 use super::talk::Guess;
 use super::work::{Begun, Wish};
-use super::{BETWEEN_SEARCHES, SHORT_PAUSE, ServeError, Service, TICK, may_repair, next, repair, rest};
+use super::{now, BETWEEN_SEARCHES, SHORT_PAUSE, ServeError, Service, TICK, may_repair, next, repair, rest};
 use crate::afar::{GOES_ON_LATER, Reach};
 use crate::bridge::{BridgeDevice, BridgeSender, Pump};
 use crate::companion::{Companion, FromApp, ToApp};
 use crate::core::catalog::Catalog;
 use crate::core::conceal;
 use crate::core::guard;
+use crate::core::schedule;
 use crate::core::screen::Screen;
 use crate::core::words::fold;
 use crate::phone::{Phone, PhoneError};
@@ -209,9 +210,10 @@ impl Service {
             // with the screen in reach of the app nobody waits; otherwise the phone may still turn out to be at home right after the call, and
             // then the app asks once more over there
             // what he looks at is there in a moment, and waiting for it saves a question
+            let can_go_on = is_there(open) || within_phone.is_ready;
             let may_begin = if within_phone.is_ready { within_phone.reading.is_none() } else { *is_shut.borrow() };
             if let Some(Asked { id, text, .. }) = asked.take_if(|asked| may_begin || asked.since.elapsed() >= TIME_TO_GET_IN) {
-                self.do_from_afar(&id, &text, guess.take(), is_there(open), &mut within_phone, &mut app).await?;
+                self.do_from_afar(&id, &text, guess.take(), can_go_on, &mut within_phone, &mut app).await?;
                 last_heard = Instant::now();
             }
             let is_pause = async {
@@ -227,7 +229,9 @@ impl Service {
                 true => is_there(open) && self.needs_the_phone(),
                 false => last_heard.elapsed() >= BEFORE_GOING_IN,
             };
-            let is_idle = has_reason && asked.is_none() && hearing.is_none() && guess.is_none() && !is_reading;
+            let is_quiet = asked.is_none() && hearing.is_none() && guess.is_none() && !is_reading;
+            let is_idle = has_reason && is_quiet;
+            let has_part = is_ready && is_quiet && self.has_work(true);
             let Within { pump, reading, .. } = &mut within_phone;
             let message = tokio::select! {
                 biased;
@@ -268,10 +272,33 @@ impl Service {
                 _ = ticks.tick() => {
                     self.look_at_limit();
                     self.catch_up(guess, app.as_ref())?;
-                    if last_heard.elapsed() >= SILENCE {
+                    let is_watching = self.runner.is_watching(now());
+                    if is_ready && is_quiet
+                        && let Some(line) = app.as_mut()
+                    {
+                        let Within { device, pump, .. } = &mut within_phone;
+                        let (mut reach, catalog) = (Reach::Bridge(device, pump), self.catalog.clone());
+                        if is_watching {
+                            self.watch(reach.again(), &catalog, Some(line)).await?;
+                        }
+                        while let Some(plan) = schedule::due(self.plans.all(), now()) {
+                            self.plans.begin(plan.id, now())?;
+                            self.keep_appointment_from_afar(&plan, reach.again(), &catalog, line).await?;
+                            last_heard = Instant::now();
+                        }
+                    }
+                    if last_heard.elapsed() >= SILENCE && !is_watching {
                         info!("nobody says anything");
                         return Ok(None);
                     }
+                    continue;
+                }
+                () = std::future::ready(()), if has_part => {
+                    let (catalog, Within { device, pump, .. }) = (self.catalog.clone(), &mut within_phone);
+                    self.go_on(Reach::Bridge(device, pump), &catalog, app.as_mut()).await?;
+                    // what was read before that is another page by now
+                    within_phone.seen = None;
+                    last_heard = Instant::now();
                     continue;
                 }
             };
@@ -288,7 +315,7 @@ impl Service {
                 self.forget(&guess);
             }
             match self.heed(message, guess, app.as_ref())? {
-                Some(FromApp::BridgeResult { id, reply }) => within_phone.pump.answer(id, reply),
+                Some(FromApp::BridgeResult { id, reply }) => within_phone.pump.answer(id, *reply),
                 Some(FromApp::Local { ready, is_outside, apps }) => {
                     info!(ready, is_outside, apps = apps.len(), "the phone reads itself");
                     within_phone.is_outside = is_outside;
@@ -302,6 +329,11 @@ impl Service {
                         within_phone.seen = None;
                     }
                     within_phone.is_ready = ready;
+                    // a job that stood still goes on, or the other way round
+                    if self.is_afar == ready {
+                        self.is_afar = !ready;
+                        self.show_job(app.as_ref());
+                    }
                     if !apps.is_empty() {
                         self.catalog = Catalog::new(apps.clone());
                         self.apps.replace(apps)?;
@@ -351,8 +383,8 @@ impl Service {
         }
     }
 
-    /// `is_open`: the Mac can go in for what the phone cannot do alone, and does so as soon as this is over.
-    async fn do_from_afar(&mut self, id: &str, text: &str, guess: Option<Guess>, is_open: bool, within_phone: &mut Within, app: &mut Option<Companion>) -> Result<(), ServeError> {
+    /// `can_go_on`: what has become a job of several parts is gone on with as soon as this is over.
+    async fn do_from_afar(&mut self, id: &str, text: &str, guess: Option<Guess>, can_go_on: bool, within_phone: &mut Within, app: &mut Option<Companion>) -> Result<(), ServeError> {
         self.recall(id);
         if !self.is_begun(id) {
             let catalog = self.catalog.clone();
@@ -364,15 +396,15 @@ impl Service {
             };
             match self.fulfil(wish, guess, reach, &catalog, app.as_mut()).await? {
                 Some(result) => self.last = Some(Begun { id: id.to_owned(), result }),
-                // it has become a job of several parts, which only a Mac in the phone itself does
+                // it has become a job of several parts, which needs the screen
                 None => {
-                    if let Some(app) = app.as_ref().filter(|_| !is_open) {
+                    if let Some(app) = app.as_ref().filter(|_| !can_go_on) {
                         app.send_about(id, ToApp::Failed { text: GOES_ON_LATER.into() });
                     }
                 }
             }
         } else if self.last.as_ref().is_none_or(|last| last.id != id)
-            && let Some(app) = app.as_ref().filter(|_| !is_open)
+            && let Some(app) = app.as_ref().filter(|_| !can_go_on)
         {
             // a job that stands still says nothing by itself, and the app would wait for it
             app.send_about(id, ToApp::Failed { text: GOES_ON_LATER.into() });

@@ -34,6 +34,11 @@ const SOON: Duration = Duration::from_secs(60);
 /// The phone, over the way that is open already if there is one. That one is given up only when it has gone: whatever else broke
 /// is opened anew over it, but a new way may not be had until the phone is on some Wi-Fi again.
 pub(super) async fn reach(open: Option<&Route>, way: &mut Way) -> Result<Phone, PhoneError> {
+    // for a test at home of what the phone does by itself (`tools/alone.sh`): as if iOS let nobody in
+    if std::env::var_os("FREEFALL_STAY_OUT").is_some() {
+        tokio::time::sleep(TIME_TO_OPEN).await;
+        return Err(PhoneError::OutOfReach);
+    }
     match go_over(open, way).await {
         Some(phone) => Ok(phone),
         None => Phone::connect(way).await,
@@ -79,10 +84,10 @@ impl Service {
         Some(next.duration_since(moment).unsigned_abs())
     }
 
-    /// Whether there is something that only a Mac in the phone itself does: parts of jobs, what is planned, and locking it again.
+    /// Whether there is something that a Mac in the phone itself does better: what is planned, also on a locked phone, and locking it again.
     pub(super) fn needs_the_phone(&self) -> bool {
         let is_due = schedule::due(self.plans.all(), now()).is_some() || self.until_next().is_some_and(|left| left < SOON);
-        is_due || self.has_work(true) || self.opened.is_some() || self.runner.is_watching(now())
+        is_due || self.opened.is_some()
     }
 
     /// Whether the phone may be let go now, if nobody needs it. A way that closed during a rest shows that resting costs the way.

@@ -60,7 +60,7 @@ pub enum FromApp {
         apps: Vec<App>,
     },
     /// Answer to a `ToApp::Bridge` request executed locally on the phone.
-    BridgeResult { id: u64, reply: BridgeReply },
+    BridgeResult { id: u64, reply: Box<BridgeReply> },
     /// The owner may speak now, about whatever he looks at.
     Listening,
     /// What was understood so far of a sentence that is still being said.

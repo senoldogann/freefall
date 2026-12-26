@@ -38,6 +38,14 @@ pub fn catalog() -> Catalog {
     Catalog::new([CLOCK, WEATHER, CALENDAR, REMINDERS, NOTES, MAPS, SAFARI, STORE, SETTINGS, CHATS].map(app).to_vec())
 }
 
+/// "27 Aralık Pazar", so many days from now. The real Claude knows which day it is.
+fn day(from_now: i64) -> String {
+    const MONTHS: [&str; 12] = ["Ocak", "Şubat", "Mart", "Nisan", "Mayıs", "Haziran", "Temmuz", "Ağustos", "Eylül", "Ekim", "Kasım", "Aralık"];
+    const DAYS: [&str; 7] = ["Pazartesi", "Salı", "Çarşamba", "Perşembe", "Cuma", "Cumartesi", "Pazar"];
+    let day = jiff::Zoned::now().date().saturating_add(jiff::Span::new().days(from_now));
+    format!("{} {} {}", day.day(), MONTHS[usize::from(day.month().unsigned_abs()) - 1], DAYS[usize::from(day.weekday().to_monday_zero_offset().unsigned_abs())])
+}
+
 /// A folder that is not there, and that nobody else uses.
 pub fn nowhere() -> std::path::PathBuf {
     std::env::temp_dir().join(format!("freefall-test-{:016x}", rand::random::<u64>()))
@@ -459,10 +467,10 @@ impl State {
                 vec![title("Berber"), text(state), button("Yer Ayırt", Does::Books)]
             }
             SWITCHER => self.running.iter().map(|app| button(app, Does::Opens("ana ekran".into()))).collect(),
-            "ana ekran" => vec![text("26 Aralık Cumartesi"), button("Telefon", Does::Nothing)],
+            "ana ekran" => vec![text(&day(0)), button("Telefon", Does::Nothing)],
             "alarmlar" => [title("Alarmlar")].into_iter().chain(self.alarms.iter().map(|alarm| opens(alarm, format!("alarm:{alarm}")))).collect(),
-            "oulu" => vec![title("Oulu"), text("Bugün, Bulutlu, 1° / -3°"), text("Cumartesi, Kar yağışı, -2° / -7°")],
-            "gun" => [title("26 Aralık")].into_iter().chain(self.events.iter().map(|event| opens(event, format!("etkinlik:{event}")))).collect(),
+            "oulu" => vec![title("Oulu"), text("Bugün, Bulutlu, 1° / -3°"), text(&format!("{}, Kar yağışı, -2° / -7°", day(1).rsplit(' ').next().unwrap_or_default()))],
+            "gun" => [title(&day(1))].into_iter().chain(self.events.iter().map(|event| opens(event, format!("etkinlik:{event}")))).collect(),
             "liste" => [title("Bugün"), opens("Yeni Anımsatıcı", "yeni".into())].into_iter().chain(self.reminders.iter().map(|reminder| text(reminder))).collect(),
             "yeni" => vec![back(), title("Ayrıntılar"), self.field("Başlık"), button("Ekle", Does::SavesReminder)],
             "notlar" => {

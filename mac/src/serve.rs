@@ -272,7 +272,7 @@ struct Service {
     /// The apps that were on the phone when it was last here, as they are kept and as they are looked for.
     apps: Apps,
     catalog: Catalog,
-    /// Nobody can enter the phone now, and the app is on the line all the same.
+    /// The app is on the line, and nobody can read or press, so jobs stand still.
     is_afar: bool,
     /// Where the phone rings and calls.
     bell: Bell,
@@ -484,7 +484,7 @@ impl Service {
                     if let Some(guess) = guess.take() {
                         self.forget(&guess);
                     }
-                    self.go_on(&mut phone, &catalog, app.as_mut()).await?;
+                    self.go_on(Reach::Here(&mut phone), &catalog, app.as_mut()).await?;
                     continue;
                 }
             };
@@ -596,7 +596,7 @@ impl Service {
                     if app.is_none() && !phone.eyes().is_open() {
                         phone.reopen_eyes().await?;
                     }
-                    self.watch(&mut phone, &catalog, app.as_mut()).await?;
+                    self.watch(Reach::Here(&mut phone), &catalog, app.as_mut()).await?;
                     self.lock_again(&mut phone, app.is_some()).await?;
                     while let Some(plan) = schedule::due(self.plans.all(), now()) {
                         self.plans.begin(plan.id, now())?;

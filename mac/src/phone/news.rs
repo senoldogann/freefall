@@ -36,6 +36,18 @@ impl News {
         Ok(Self { names, listening: listening.abort_handle() })
     }
 
+    /// The names of what was told since the last time, without waiting. `None` once the phone has gone.
+    pub fn told(&mut self) -> Option<Vec<String>> {
+        let mut told = Vec::new();
+        loop {
+            match self.names.try_recv() {
+                Ok((name, _)) => told.push(name),
+                Err(mpsc::error::TryRecvError::Empty) => return Some(told),
+                Err(mpsc::error::TryRecvError::Disconnected) => return None,
+            }
+        }
+    }
+
     /// What was told and when, which may be a while ago. `None` once the phone has gone.
     pub async fn next(&mut self) -> Option<(String, Instant)> {
         self.names.recv().await

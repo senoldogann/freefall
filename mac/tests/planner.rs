@@ -45,7 +45,9 @@ const HOME: &str = "app \"SpringBoard\"\n1 icon \"Telefon\"\n2 icon \"Safari\"\n
 
 /// A Claude that was started long before anybody speaks, as in the service.
 async fn claude() -> Brain {
-    let claude = Brain::start(&Thinker::plan("claude-sonnet-5-6"), &prompt::SYSTEM);
+    // MODEL=claude-haiku-5-5 compares another one
+    let model = std::env::var("MODEL").unwrap_or_else(|_| "claude-sonnet-5-6".to_owned());
+    let claude = Brain::start(&Thinker::plan(&model), &prompt::SYSTEM);
     tokio::time::sleep(std::time::Duration::from_secs(3)).await;
     claude
 }
@@ -131,7 +133,7 @@ const AT_ONCE: [(&str, &str); 27] = [
     ("Ekran çok parlak, gözümü alıyor", "light "),
     ("Duyamıyorum, biraz açsana sesi", "sound up"),
     ("Bu şarkıyı beğenmedim, geç", "media next"),
-    ("Feneri açar mısın", "show controls"),
+    ("Feneri açar mısın", "switch \"El Feneri\" on"),
     ("Bildirimlerimi oku", "show notifications"),
     ("Gözüm yoruldu, her yeri koyu yap", "dark on"),
     ("Instagram'ı telefondan sil", "uninstall \"Instagram\""),

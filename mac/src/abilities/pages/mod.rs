@@ -56,6 +56,9 @@ pub const PAGE: Ability = Ability {
         // "son" points at something, so a star does not stand for it
         Saying { said: &["Son fotoğrafı aç", "Son fotoğrafı göster", "Son çektiğim fotoğrafı aç", "Son çektiğim fotoğrafı göster", "En son fotoğrafı göster"], lines: &["page \"Son Fotoğraf\""] },
         Saying { said: &["Son aramaları aç", "Son aramaları göster", "Son aramalarımı göster", "Son aramalarıma bak", "Son arananları göster"], lines: &["page \"Son Aramalar\""] },
+        // who it was stands there, and somebody has to read it to him
+        Saying { said: &["Beni kim aradı", "Kim aradı", "Kim aramış", "Beni kim aramış", "Beni kimler aradı", "Kimler aradı", "Beni arayan kim", "En son kim aradı", "Beni en son kim aradı"], lines: &["page \"Son Aramalar\"", "look"] },
+        Saying { said: &["Kaç adım attım", "Bugün kaç adım attım", "Kaç adım atmışım", "Bugün kaç adım atmışım", "Bugün kaç adım yürüdüm", "Bugünkü adım sayım kaç", "Adım sayım kaç"], lines: &["page \"Adım Sayısı\"", "look"] },
         Saying { said: &["Son silinen fotoğrafları aç", "Son silinen fotoğrafları göster"], lines: &["page \"Silinen Fotoğraflar\""] },
         Saying { said: &["Pil sağlığım kaç", "Pil sağlığım ne kadar", "Pil sağlığım nasıl", "Pil sağlığım yüzde kaç", "Batarya sağlığım kaç", "Pilimin sağlığı kaç", "Pilimin sağlığı nasıl"], lines: &["page \"Pil Sağlığı\"", "answer value of \"Maksimum Kapasite\""] },
         Saying { said: &["Pilim kaç kere şarj oldu", "Pilimin devir sayısı kaç", "Kaç şarj döngüm var"], lines: &["page \"Pil Sağlığı\"", "answer value of \"Devir Sayısı\""] },

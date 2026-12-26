@@ -202,8 +202,16 @@ pub async fn set_value(translator: &impl Translator, object: ObjectRef, text: &s
 
 /// Returns whether the element says it did it.
 pub async fn act(translator: &impl Translator, object: ObjectRef, act: Act) -> Result<bool, AxError> {
-    let request = Request { action: act as i64, ..plain(kind::ACTION, Some(object)) };
-    Ok(ask(translator, request).await?.result.int() != Some(0))
+    Ok(was_done(&ask(translator, acting(object, act)).await?))
+}
+
+/// What is asked for it.
+pub fn acting(object: ObjectRef, act: Act) -> Request {
+    Request { action: act as i64, ..plain(kind::ACTION, Some(object)) }
+}
+
+pub fn was_done(response: &Response) -> bool {
+    response.result.int() != Some(0)
 }
 
 /// The app an element belongs to.

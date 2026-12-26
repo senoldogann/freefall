@@ -5,12 +5,14 @@ use std::future::Future;
 use std::time::Duration;
 
 use crate::ax::session::Session;
-use crate::ax::{AxError, Element, ObjectRef, Translator};
+use crate::ax::{Act, AxError, Element, ObjectRef, Translator};
 use crate::brain::{Brain, BrainError};
+use crate::core::action::Direction;
 use crate::core::command::{Command, Place};
 use crate::core::layout::Installed;
 use crate::core::screen::Screen;
 use crate::phone::{Phone, PhoneError, Spot, Typing};
+use crate::watch::{Looked, Pages, Wait};
 
 /// Each of these does what the method of the same name does on `Phone`.
 pub trait Device: Sized {
@@ -29,6 +31,26 @@ pub trait Device: Sized {
     fn read_front(&self, owner: &str, last: &Screen) -> impl Future<Output = Result<Screen, AxError>> {
         async move { Ok(crate::agent::shown(self, crate::ax::read_front(self.eyes(), &last.skeleton).await?, owner)) }
     }
+    /// Looks once. Whoever waits for something looks again himself, unless the phone waits for him (`BridgeDevice`).
+    fn look(&self, owner: &str, last: &Screen, _wait: Wait) -> impl Future<Output = Result<Looked, AxError>> {
+        async move { Ok(Looked { screen: self.read_front(owner, last).await?, is_still: false }) }
+    }
+    /// Does something and returns whether it was done, and with a phone that waits by itself also the page as soon as it has changed.
+    fn act(&self, object: ObjectRef, act: Act, _owner: &str, _last: &Screen, _quiet: Duration) -> impl Future<Output = Result<(bool, Option<Looked>), AxError>> {
+        async move { Ok((crate::ax::act(self.eyes(), object, act).await?, None)) }
+    }
+    /// Reads on from the page `now`, page by page.
+    fn read_on(&mut self, owner: &str, now: Screen, direction: Direction, pages: usize, most: usize) -> impl Future<Output = Result<Pages, PhoneError>> {
+        crate::watch::read_on(self, owner, now, direction, pages, most)
+    }
+    /// Opens an app and returns when it is in front.
+    fn go_to(&mut self, bundle_id: &str, link: Option<&str>) -> impl Future<Output = Result<(), PhoneError>> {
+        async move {
+            let process = self.open(bundle_id, link).await?;
+            crate::watch::arrive(self, process).await;
+            Ok(())
+        }
+    }
     /// Reads what iOS has laid over an app (Control Center or Notifications). Overridden by `BridgeDevice` for one round trip.
     fn read_panel(&self, owner: &str, panel: Place) -> impl Future<Output = Result<Option<Screen>, AxError>> {
         async move { crate::agent::scan_panel(self, owner, panel).await }
@@ -41,6 +63,7 @@ pub trait Device: Sized {
     fn take_back(&mut self, typing: Self::Typing) -> impl Future<Output = Result<(), PhoneError>>;
     fn let_go(&mut self);
     fn press_return(&mut self) -> impl Future<Output = Result<(), PhoneError>>;
+    /// A small JPEG of the screen.
     fn picture(&mut self) -> impl Future<Output = Result<Vec<u8>, PhoneError>>;
     fn perform(&mut self, command: &Command) -> impl Future<Output = Result<bool, PhoneError>>;
     fn home_screen(&mut self) -> impl Future<Output = Result<(plist::Value, Vec<Installed>), PhoneError>>;
@@ -104,7 +127,7 @@ impl Device for Phone {
     }
 
     async fn picture(&mut self) -> Result<Vec<u8>, PhoneError> {
-        self.picture().await
+        self.small_picture().await
     }
 
     async fn perform(&mut self, command: &Command) -> Result<bool, PhoneError> {

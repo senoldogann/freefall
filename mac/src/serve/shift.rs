@@ -1,6 +1,7 @@
 //! The service at work on a job: what the runner needs of the phone, of Claude and of the app. Between two parts it goes
 //! back to listening, so the owner can say something else at any time.
 
+use std::collections::VecDeque;
 use std::time::{Duration, Instant};
 
 use jiff::civil::DateTime;
@@ -14,6 +15,7 @@ use super::{BROKE_OFF, ServeError, Service, now};
 use crate::afar::{self, Reach};
 use crate::agent::{self, AgentError, Outcome, Proof, Report};
 use crate::brain::BrainError;
+use crate::bridge::Pump;
 use crate::companion::{Companion, FromApp, JobLine, ToApp};
 use crate::core::catalog::Catalog;
 use crate::core::inquiry::Inquiry;
@@ -22,6 +24,7 @@ use crate::core::order::Order;
 use crate::core::screen::Screen;
 use crate::jobs::{self, Broken, Crew};
 use crate::phone::{Phone, PhoneError};
+use crate::ports::Device;
 use crate::store::{Jobs, Keep, StoreError};
 
 /// Our app answers an order it knows at once, and one it has to carry out soon.
@@ -133,9 +136,9 @@ impl Service {
     }
 
     /// Does the next part of a job.
-    pub(super) async fn go_on(&mut self, phone: &mut Phone, catalog: &Catalog, app: Option<&mut Companion>) -> Result<(), ServeError> {
+    pub(super) async fn go_on(&mut self, reach: Reach<'_>, catalog: &Catalog, app: Option<&mut Companion>) -> Result<(), ServeError> {
         let mut runner = std::mem::take(&mut self.runner);
-        let result = runner.go_on(&mut Shift { service: self, phone, catalog, app }).await;
+        let result = runner.go_on(&mut Shift { service: self, reach, catalog, app }).await;
         self.runner = runner;
         self.opened = self.opened.map(|_| Instant::now());
         Ok(result?)
@@ -143,9 +146,9 @@ impl Service {
 
     /// Everything that can be done now, for planned work, before the phone goes back to sleep. How it ended is told only if
     /// that `is_heard`.
-    pub(super) async fn carry_on(&mut self, is_heard: bool, phone: &mut Phone, catalog: &Catalog, mut app: Option<&mut Companion>) -> Result<(), ServeError> {
+    pub(super) async fn carry_on(&mut self, is_heard: bool, mut reach: Reach<'_>, catalog: &Catalog, mut app: Option<&mut Companion>) -> Result<(), ServeError> {
         while self.put_off.is_empty() && self.has_work(is_heard) {
-            self.go_on(phone, catalog, app.as_deref_mut()).await?;
+            self.go_on(reach.again(), catalog, app.as_deref_mut()).await?;
         }
         Ok(())
     }
@@ -160,9 +163,9 @@ impl Service {
     }
 
     /// Looks whether the owner has done what a job waits for.
-    pub(super) async fn watch(&mut self, phone: &mut Phone, catalog: &Catalog, app: Option<&mut Companion>) -> Result<(), ServeError> {
+    pub(super) async fn watch(&mut self, reach: Reach<'_>, catalog: &Catalog, app: Option<&mut Companion>) -> Result<(), ServeError> {
         let mut runner = std::mem::take(&mut self.runner);
-        let result = runner.watch(&mut Shift { service: self, phone, catalog, app }).await;
+        let result = runner.watch(&mut Shift { service: self, reach, catalog, app }).await;
         self.runner = runner;
         Ok(result?)
     }
@@ -207,9 +210,27 @@ impl Service {
 
 struct Shift<'a> {
     service: &'a mut Service,
-    phone: &'a mut Phone,
+    reach: Reach<'a>,
     catalog: &'a Catalog,
     app: Option<&'a mut Companion>,
+}
+
+/// Has the phone that does everything by itself do something, over the app that is on the line. `None`: it hung up.
+async fn through<T>(pump: &mut Pump, app: Option<&mut Companion>, put_off: &mut VecDeque<FromApp>, work: impl Future<Output = T>) -> Option<T> {
+    let app = app?;
+    tokio::pin!(work);
+    loop {
+        tokio::select! {
+            biased;
+            done = &mut work => return Some(done),
+            (id, op) = pump.next() => app.send(ToApp::Bridge { id, op }),
+            message = app.incoming.recv() => match message? {
+                FromApp::BridgeResult { id, reply } => pump.answer(id, *reply),
+                message if comes_next(&message) || matches!(message, FromApp::Local { .. } | FromApp::Place { .. }) => put_off.push_back(message),
+                _ => {}
+            },
+        }
+    }
 }
 
 impl Shift<'_> {
@@ -222,15 +243,15 @@ impl Shift<'_> {
 
     async fn work(&mut self, wish: &Wish<'_>) -> Result<Outcome, Broken> {
         // he asked for this on an open phone or planned it, so it may be opened for the rest of it, too
-        let was_locked = self.phone.is_locked().await.map_err(|_| Broken::Off)?;
-        if self.service.open_up(&mut Reach::Here(self.phone)).await.map_err(|_| Broken::Off)?.is_err() {
+        let was_locked = self.reach.is_locked().await.map_err(|_| Broken::Off)?;
+        if self.service.open_up(&mut self.reach).await.map_err(|_| Broken::Off)?.is_err() {
             self.explain(wish.id, "Telefonun kilidini açınca devam ederim");
             return Err(Broken::NotNow);
         }
         if was_locked {
             self.service.opened = Some(Instant::now());
         }
-        let result = match self.service.work(wish, None, &mut Reach::Here(self.phone), self.catalog, self.app.as_deref_mut()).await {
+        let result = match self.service.work(wish, None, &mut self.reach, self.catalog, self.app.as_deref_mut()).await {
             Ok(result) => result,
             Err(ServeError::Store(error)) => return Err(error.into()),
             Err(ServeError::Brain(error)) => Err(error.into()),
@@ -316,19 +337,37 @@ impl Crew for Shift<'_> {
     }
 
     async fn lead_to(&mut self, gate: &Gate) -> Result<(), Broken> {
-        self.phone.let_go();
-        match gate.apps.first() {
-            // on a locked phone he finds it when he comes
-            Some(bundle_id) if !self.phone.is_locked().await.unwrap_or(true) => self.phone.open(bundle_id, None).await.map(drop).map_err(|_| Broken::Off),
-            _ => Ok(()),
+        let app = gate.apps.first();
+        match &mut self.reach {
+            Reach::Here(phone) => {
+                phone.let_go();
+                match app {
+                    // on a locked phone he finds it when he comes
+                    Some(bundle_id) if !phone.is_locked().await.unwrap_or(true) => phone.open(bundle_id, None).await.map(drop).map_err(|_| Broken::Off),
+                    _ => Ok(()),
+                }
+            }
+            Reach::Bridge(device, pump) => {
+                device.let_go();
+                let Some(bundle_id) = app else { return Ok(()) };
+                let opened = through(pump, self.app.as_deref_mut(), &mut self.service.put_off, device.open(bundle_id, None)).await;
+                opened.and_then(Result::ok).map(drop).ok_or(Broken::Off)
+            }
+            Reach::Afar => Err(Broken::Off),
         }
     }
 
     async fn look(&mut self) -> Option<Screen> {
-        if !self.phone.eyes().is_open() {
-            self.phone.reopen_eyes().await.ok()?;
+        match &mut self.reach {
+            Reach::Here(phone) => {
+                if !phone.eyes().is_open() {
+                    phone.reopen_eyes().await.ok()?;
+                }
+                agent::read(*phone, "", &Screen::default()).await.ok()
+            }
+            Reach::Bridge(device, pump) => through(pump, self.app.as_deref_mut(), &mut self.service.put_off, device.read_front("", &Screen::default())).await?.ok(),
+            Reach::Afar => None,
         }
-        agent::read(self.phone, "", &Screen::default()).await.ok()
     }
 
     fn show(&mut self, job: &Job, card: Option<&Inquiry>) {

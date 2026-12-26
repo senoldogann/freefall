@@ -8,10 +8,11 @@ use super::{Agent, Moving, QUIET, QUIET_SCROLL, Stop, refuse};
 use crate::ax::Act;
 use crate::core::action::{Aim, Direction};
 use crate::core::ledger::State;
-use crate::core::screen::{self, HOME_SCREEN, Item, Role, Screen};
+use crate::core::screen::{self, HOME_SCREEN, Role, Screen};
 use crate::core::{guard, links};
-use crate::phone::Spot;
+use crate::phone::{PhoneError, Spot};
 use crate::ports::{Device, Mind};
+use crate::watch::{self, Pages};
 
 /// What the search of an app is asked for by; every other name for it is found, too.
 const SEARCH: &str = "Ara";
@@ -37,9 +38,8 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         }
         self.remember(risk);
         self.panel = None;
-        let process = self.phone.open(&bundle_id, link).await?;
+        self.phone.go_to(&bundle_id, link).await?;
         self.settle(risk, State::Pressed)?;
-        self.arrive(process).await;
         let is_there_already = self.now.bundle_id == bundle_id;
         if !is_there_already || link.is_some() {
             // the page is read when somebody needs it: it may take long to load, and often this was all there was to do
@@ -81,12 +81,8 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
     /// the page if `may_drag`.
     pub(super) async fn scroll(&mut self, direction: Direction, may_drag: bool) -> Result<bool, Stop> {
         let act = if direction == Direction::Down { Act::PageDown } else { Act::PageUp };
-        // the page that holds most of the screen scrolls, not the bar above or below it
-        let middle = self.now.frame.height / 2.0;
-        let from_middle = |item: &Item| (item.frame.center().1 - middle).abs();
-        let anchor = self.now.items.iter().min_by(|a, b| from_middle(a).total_cmp(&from_middle(b))).map(|item| item.object);
-        if let Some(anchor) = anchor
-            && self.act(anchor, act).await?
+        if let Some(anchor) = watch::anchor(&self.now)
+            && self.act_seen(anchor, act, QUIET_SCROLL).await?
             && self.stir(QUIET_SCROLL).await?
         {
             return Ok(true);
@@ -94,8 +90,8 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         if !may_drag {
             return Ok(false);
         }
-        let (from, to) = if direction == Direction::Down { (0.72, 0.30) } else { (0.30, 0.72) };
-        self.phone.drag(Spot { x: 0.5, y: from }, Spot { x: 0.5, y: to }, Duration::from_millis(220)).await?;
+        let (start, end) = watch::drag(direction);
+        self.phone.drag(start, end, watch::DRAG).await?;
         Ok(self.stir(QUIET_SCROLL).await?)
     }
 
@@ -103,19 +99,19 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
     pub(super) async fn read_on(&mut self, direction: Direction, pages: usize) -> Result<String, Stop> {
         let is_seen = !self.is_unseen;
         self.rest().await?;
-        let mut found = if is_seen { Vec::new() } else { screen::lines(&self.now) };
-        let mut is_all = false;
-        for _ in 0..pages {
-            let before = self.now.clone();
-            is_all = !self.scroll(direction, true).await?;
-            self.rest().await?;
-            let came = screen::came(&before, &self.now);
-            is_all |= came.is_empty();
-            found = if direction == Direction::Down { [found, came].concat() } else { [came, found].concat() };
-            if is_all || found.iter().map(String::len).sum::<usize>() > MOST_READ {
-                break;
+        let here = if is_seen { Vec::new() } else { screen::lines(&self.now) };
+        let Pages { found, now, is_all } = match self.phone.read_on(self.task.words, self.now.clone(), direction, pages, MOST_READ).await {
+            Ok(pages) => pages,
+            // a reader that is stuck is replaced, as wherever a page is read
+            Err(PhoneError::Ax(_)) => {
+                self.phone.reopen_eyes().await?;
+                return refuse("the page could not be read on; look and try again");
             }
-        }
+            Err(error) => return Err(error.into()),
+        };
+        self.is_unseen |= !screen::reads_the_same(&self.now, &now);
+        self.now = now;
+        let found = if direction == Direction::Down { [here, found].concat() } else { [found, here].concat() };
         if found.is_empty() {
             return refuse("there is nothing more in that direction");
         }
@@ -134,7 +130,7 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         }
         // a sheet has no way back, but something to close it with
         if let Some(button) = self.now.back.or_else(|| screen::closing(&self.now)) {
-            self.act(button, Act::Press).await?;
+            self.act_seen(button, Act::Press, QUIET).await?;
         } else {
             self.phone.drag(Spot { x: 0.0, y: 0.5 }, Spot { x: 0.8, y: 0.5 }, Duration::from_millis(200)).await?;
         }

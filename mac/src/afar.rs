@@ -17,7 +17,7 @@ use crate::ports::Device;
 pub const FOR_OWNER: &str = "Bunun için ekrana dokunmam gerekiyor. iOS beni içeri ancak telefon bir Wi-Fi'a bağlıyken alıyor; bağlanınca yeniden söyle.";
 
 /// The same about a job that was begun while the phone was in reach. The app says it in these words, too.
-pub const GOES_ON_LATER: &str = "Ekrana şu an ulaşamıyorum. Telefon bir Wi-Fi'a bağlanınca kaldığım yerden devam ederim.";
+pub const GOES_ON_LATER: &str = "Ekrana şu an ulaşamıyorum. Ulaşınca kaldığım yerden devam ederim.";
 
 /// The phone, a phone reached via its own local loopback tunnel (`Bridge`), or nobody in its place.
 pub enum Reach<'a> {
@@ -27,6 +27,14 @@ pub enum Reach<'a> {
 }
 
 impl Reach<'_> {
+    /// The same for whoever needs it only for a while.
+    pub fn again(&mut self) -> Reach<'_> {
+        match self {
+            Self::Here(phone) => Reach::Here(phone),
+            Self::Bridge(device, pump) => Reach::Bridge(device, pump),
+            Self::Afar => Reach::Afar,
+        }
+    }
     /// From afar only the app can tell, and it passes nothing on that is said to a locked phone unless the owner allows that.
     pub async fn is_locked(&mut self) -> Result<bool, PhoneError> {
         match self {
