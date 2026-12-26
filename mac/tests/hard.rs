@@ -215,6 +215,8 @@ async fn hands(world: World, tells: &'static [(&'static str, &'static str)], mut
             Order::Remind { text, at, days } => did(format!("remind {} {days:?} {text}", at.as_ref().map(clock).unwrap_or_default()), "Anımsatıcı eklendi."),
             Order::Event { text, at, days, .. } => did(format!("event {} {days:?} {text}", clock(at)), "Takvime eklendi."),
             Order::Timer { seconds } => did(format!("timer {seconds}"), "Sayaç başladı."),
+            // nobody is in the contacts of this phone, so everybody is looked for as he was heard
+            Order::Person { .. } => Err("unknown".to_owned()),
             order => tells.iter().find(|(kind, _)| *kind == order.kind()).map(|(_, said)| (*said).to_owned()).ok_or_else(|| "not possible here".to_owned()),
         });
     }

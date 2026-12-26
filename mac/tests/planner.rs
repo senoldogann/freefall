@@ -506,3 +506,45 @@ async fn the_nearest_place_needs_no_screen() {
     println!("{right} of {} right", told.len());
     assert!(right + 2 >= told.len());
 }
+
+/// What the internet says goes straight to the owner. A look after it costs a second thought of two seconds, and only another step is worth that.
+#[tokio::test]
+#[ignore = "asks the real Claude"]
+async fn a_question_to_the_internet_is_one_line() {
+    let cases: [(&str, bool); 20] = [
+        ("dün akşamki maçta kaleci kimdi", false),
+        ("galatasaray fenerbahçe derbisi kaç kaç bitti", false),
+        ("bitcoin ne kadar oldu", false),
+        ("louvre müzesi pazar günü kaçta kapanıyor", false),
+        ("finlandiya başbakanı kim şu an", false),
+        ("bugün dünyada ne oldu bi özet geç", false),
+        ("iphone 18 pro kaç para türkiyede", false),
+        ("formula 1 şampiyonu kim oldu bu sene", false),
+        ("helsinkide bu hafta sonu ne etkinlik var", false),
+        ("asgari ücret kaç lira oldu 2027de", false),
+        ("nobel edebiyat ödülünü kim aldı", false),
+        ("tarkanın yeni albümü çıktı mı", false),
+        ("en son ios sürümü hangisi yayınlandı", false),
+        ("elon musk bugün ne dedi yine", false),
+        ("türkiyede enflasyon yüzde kaç açıklandı son", false),
+        ("dün gece kim kazandı lakers mı celtics mi", false),
+        ("dolar kaç liraysa notlara yaz", true),
+        ("galatasarayın bir sonraki maçını bul takvime ekle", true),
+        ("bitcoin 100 bin doların üstündeyse Ali'ye WhatsApp'tan sat yaz", true),
+        ("istanbulda akşam ezanı kaçtaysa o saate alarm kur", true),
+    ];
+    let ask = |(said, goes_on): (&'static str, bool)| async move {
+        let (lines, _, _) = answer(&Case { said, apps: &[], times: 1 }).await;
+        let is_web = lines.first().is_some_and(|line| line.starts_with("web "));
+        // more than one step may as well be a job
+        let is_right = if goes_on { lines.len() > 1 || lines.iter().any(|line| line.starts_with("part ")) } else { is_web && lines.len() == 1 };
+        (said, is_right, lines)
+    };
+    let told: Vec<_> = futures_util::stream::iter(cases).map(ask).buffer_unordered(8).collect().await;
+    for (said, is_right, lines) in &told {
+        println!("{} {said}: {}", if *is_right { "ok   " } else { "WRONG" }, lines.join(" | "));
+    }
+    let right = told.iter().filter(|(_, is_right, _)| *is_right).count();
+    println!("{right} of {} right", told.len());
+    assert!(right + 2 >= told.len());
+}
