@@ -147,9 +147,9 @@ what has been proved. It is loaded into every session through `CLAUDE.md`.
       allowed, for spoken and typed requests.
 - [~] L8 The first page without the list of recent things, which gets a page of its own, and long answers that can be read. Built
       2026-12-26 after the pictures the owner chose (B with C): of a long answer the first page shows its first sentence, unfolded it
-      stands there row by row, times on the left and distances on the right, in the same words that are spoken; "Geçmiş" has every
-      request by day. On the Mac 27 kinds of answers without a word lost, all 31 looks on both sizes of iPhone. Open: on the phone,
-      above all the pull, "Sesli oku" and VoiceOver.
+      stands there row by row, times on the left and distances on the right, in the same words that are spoken, a
+      row in full or not at all; "Geçmiş" has every request by day. On the Mac 37 kinds of answers without a word lost, all 31 looks on both sizes of iPhone. Open: on the phone,
+      above all the pull, scrolling through a long list, "Sesli oku" while a report or a job comes in, and VoiceOver.
 - [~] L9 The pages of the settings and the choice of a look, simpler and drawn on the Mac like the first page. Being built on
       `feat/app-pages`. Proof: seen on the phone, nothing of the old pages lost.
 - [ ] L6 Fresh eyes on all of it, two rounds at most. Needs L2 to L5.
