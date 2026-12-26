@@ -14,7 +14,10 @@ One after the other, from the top (`AGENTS.md`, the rule for every message). Wha
    and on 2026-12-26 it woke 39 times in 4.5 minutes.
 3. Nothing ends by surprise: the owner renews the Claude sign-in on the Mac before 2027-01-01, and before 12 January the phone goes to iOS
    27.3.1 (F8). Before that the image that an update removes is taken off once, to see that the service brings it back.
-4. The slowest tenth of the owner's own requests, which take 62 % of his waiting. The log tells his requests from tests.
+4. The owner's own requests, first what went wrong, then the slowest tenth, which take 62 % of his waiting. The log tells his requests from
+   tests. First of all (J3): the agent goes on too early while he does his part. `Runner::watch` takes a page that has changed and
+   holds still for done, so when iOS wanted a phrase three times it took the page back after the first (2026-12-26 18:42). It has to
+   know what shows that he is done, and wait for that or for his word. Proof: three phrases, a sign-in and a code, each with pauses.
 5. Without the Mac the phone does by itself what needs no thought: abilities and opening apps, nothing that has to be copied to it. Who thinks
    then is chosen on the page "Beyin": the Claude app through its intent "Ask Claude" in Shortcuts, which counts toward the owner's
    plan (first to be tried: does it give its text back, unseen, and how fast), the API credit of his team plan, or nobody. After a restart
