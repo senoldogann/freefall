@@ -26,7 +26,7 @@ use crate::jobs::Book;
 use crate::phone::{Phone, PhoneError, Unlocking};
 use crate::ports::Device;
 use crate::store;
-use crate::web::{self, Question};
+use crate::web::Question;
 
 /// "Hayır, o değil" is about something that happened no longer ago than this.
 const REGRET: Duration = Duration::from_secs(90);
@@ -214,7 +214,7 @@ impl Service {
         let consent = Consent { mode, judge: self.judge.as_mut(), owner: (app.is_some() && wish.is_watched).then_some(ask) };
         let (hands, mut orders) = mpsc::unbounded_channel();
         let (web, mut lookups) = mpsc::unbounded_channel();
-        let web = self.talk.thinker.is_claude().then_some(web);
+        let web = self.talk.searcher.is_some().then_some(web);
         let hands = app.is_some().then_some(hands);
         let proof = wish.share.as_ref().and_then(|share| share.proof);
         let limits = Limits { may_change: proof.is_none(), apps: None };
@@ -258,10 +258,10 @@ impl Service {
                             if let Some(app) = app { tell(app, ToApp::Order { id, order }) }
                         }
                     },
-                    Some(Question { text, reply }) = lookups.recv() => {
-                        let thinker = self.talk.thinker.clone();
-                        tokio::spawn(async move { reply.send(web::look_up(&thinker, &text).await.map_err(|error| error.to_string())) });
-                    }
+                    Some(Question { text, reply }) = lookups.recv() => if let Some(searcher) = &mut self.talk.searcher {
+                        let answer = searcher.look_up(text);
+                        tokio::spawn(async move { reply.send(answer.await.map_err(|error| error.to_string())) });
+                    },
                     message = heard(&mut app, is_bridged) => match message {
                         // without the app nobody reaches the phone
                         None => {

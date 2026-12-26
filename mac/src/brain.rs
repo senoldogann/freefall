@@ -81,14 +81,6 @@ impl Thinker {
     }
 }
 
-/// Has a Claude that can search the internet, and nothing else, answer one question.
-pub async fn search(thinker: &Thinker, instructions: &str, question: &str) -> Result<String, BrainError> {
-    let Thinker::Claude { model, key } = thinker else { return Err(BrainError::Refused("only Claude can search the internet here".into())) };
-    let mut claude = claude::ClaudeCode::start_with("WebSearch", model, key.as_ref(), instructions, &[])?;
-    claude.ask(question, None).await?;
-    claude.whole().await
-}
-
 /// One talk with whoever thinks.
 pub enum Brain {
     Claude(claude::ClaudeCode),
@@ -100,10 +92,21 @@ pub enum Brain {
 impl Brain {
     /// Claude is ready for the first question a second or two later, so start it ahead of time.
     pub fn start(thinker: &Thinker, instructions: &str) -> Self {
-        let started = match thinker {
+        Self::or_nobody(match thinker {
             Thinker::Claude { model, key } => claude::ClaudeCode::start(model, key.as_ref(), instructions, &[]).map(Self::Claude),
             Thinker::Other(endpoint) => chat::Chat::new(endpoint.clone(), instructions, None).map(Self::Other),
-        };
+        })
+    }
+
+    /// A Claude that can search the internet, and nothing else.
+    pub fn start_searcher(thinker: &Thinker, instructions: &str) -> Self {
+        Self::or_nobody(match thinker {
+            Thinker::Claude { model, key } => claude::ClaudeCode::start_with("WebSearch", model, key.as_ref(), instructions, &[]).map(Self::Claude),
+            Thinker::Other(_) => Err(BrainError::Refused("only Claude can search the internet here".into())),
+        })
+    }
+
+    fn or_nobody(started: Result<Self, BrainError>) -> Self {
         started.unwrap_or_else(|error| {
             warn!(%error, "nobody can think");
             let kind = if let BrainError::Start(error) = &error { error.kind() } else { std::io::ErrorKind::Other };
@@ -165,6 +168,15 @@ impl Brain {
         match self {
             Self::Claude(claude) => claude.next_line().await,
             Self::Other(chat) => chat.next_line().await,
+            Self::Nobody { kind, why } => Err(Self::nobody(*kind, why)),
+        }
+    }
+
+    /// The whole answer, for whoever has no use for half of it.
+    pub async fn whole(&mut self) -> Result<String, BrainError> {
+        match self {
+            Self::Claude(claude) => claude.whole().await,
+            Self::Other(chat) => chat.whole().await,
             Self::Nobody { kind, why } => Err(Self::nobody(*kind, why)),
         }
     }
