@@ -11,6 +11,9 @@ final class Places: NSObject, CLLocationManagerDelegate {
         let name: String?
     }
 
+    /// What was nearest the last time, and what he was told of it.
+    private(set) var found: (answer: String, items: [MKMapItem])?
+
     private let manager = CLLocationManager()
     private var asking: [CheckedContinuation<Void, Never>] = []
 
@@ -49,8 +52,12 @@ final class Places: NSObject, CLLocationManagerDelegate {
         }
         defer { limit.cancel() }
         do {
-            let places = try await search.start().mapItems.compactMap { item in item.name.map { NearbyPlace(name: $0, street: Self.street(of: item), distance: item.location.distance(from: here)) } }
-            return Nearby.answer(places, word: word)
+            let items = try await search.start().mapItems.filter { $0.name != nil }
+            let places = items.map { NearbyPlace(name: $0.name ?? "", street: Self.street(of: $0), distance: $0.location.distance(from: here)) }
+            let told = Nearby.told(places)
+            let answer = Nearby.answer(places, word: word)
+            found = told.isEmpty ? nil : (answer, told.compactMap { place in zip(places, items).first { $0.0 == place }?.1 })
+            return answer
         } catch MKError.placemarkNotFound {
             return Nearby.answer([], word: word)
         }

@@ -61,7 +61,7 @@ public struct HomeParts {
     /// "Açtım." nobody wants to copy, and what went wrong neither.
     private var openAnswer: OpenAnswer? {
         guard isUnfolded || (flight.phase == .landed && flight.status.count > 40) else { return nil }
-        return OpenAnswer(text: flight.status, isRead: state.isReading, fold: isUnfolded ? { unfold(false) } : nil)
+        return OpenAnswer(text: flight.status, isRead: state.isReading, hasPlaces: state.hasPlaces, fold: isUnfolded ? { unfold(false) } : nil)
     }
 
     /// Whether there is more of the answer than its first sentence. It begins at the left then, whatever the look does with short ones.

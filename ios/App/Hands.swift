@@ -26,7 +26,7 @@ final class Hands {
     }
 
     private let events = EKEventStore()
-    private let places = Places()
+    let places = Places()
     private let volume = Volume()
     private let rates = Rates()
     let people: KnownPeople

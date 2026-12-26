@@ -19,7 +19,7 @@ struct Case {
     pattern: Option<&'static str>,
 }
 
-const CASES: [Case; 10] = [
+const CASES: [Case; 12] = [
     Case { said: "Haritalar'da Helsinki katedralini göster", way: &["find \"Harita\" \"Helsinki katedrali\"", "done \"Helsinki Katedrali haritada açık.\""], result: "Helsinki Katedrali haritada açık.", pattern: Some("Haritalar'da *'yi göster") },
     Case { said: "App Store'da Duolingo sayfasını aç", way: &["find \"App Store\" \"Duolingo\"", "tap \"Duolingo\"", "done \"Duolingo sayfası açık.\""], result: "Duolingo sayfası açık.", pattern: Some("App Store'da * sayfasını aç") },
     Case { said: "YouTube'da Barış Manço ara", way: &["find \"YouTube\" \"Barış Manço\"", "done \"Barış Manço videoları açık.\""], result: "Barış Manço videoları açık.", pattern: Some("YouTube'da * ara") },
@@ -28,6 +28,9 @@ const CASES: [Case; 10] = [
     Case { said: "Instagram'da Ronaldo'yu takip et", way: &["open \"Instagram\" at \"instagram://user?username=cristiano\"", "tap \"Takip Et\"", "expect \"Takip\"", "done \"Cristiano Ronaldo takip edildi.\""], result: "Cristiano Ronaldo takip edildi.", pattern: None },
     Case { said: "Haritalar'da en yakın eczaneyi göster", way: &["find \"Harita\" \"eczane\"", "look", "tap \"Kastellin apteekki, Eczane · 2,6 km\" (chosen after looking at the page)", "done \"En yakın eczane açık.\""], result: "En yakın eczane açık.", pattern: Some("Haritalar'da en yakın *'yi göster") },
     Case { said: "Şimdi onu kapat", way: &["tap \"Koyu\"", "done \"Kapattım.\""], result: "Kapattım.", pattern: None },
+    // what he had just heard is not in his words, and is another place the next time
+    Case { said: "haritada göster", way: &["open \"Harita\" at \"maps://?q=Yliopiston Apteekki, Mannerheimintie\"", "done \"Yliopiston Apteekki haritada açık.\""], result: "Yliopiston Apteekki haritada açık.", pattern: None },
+    Case { said: "ikincisine yol tarifi aç", way: &["open \"Harita\" at \"maps://?daddr=Apteekki CityCenter\"", "done \"Yol tarifi açık.\""], result: "Yol tarifi açık.", pattern: None },
     Case { said: "Son gelen mesajı oku", way: &["open \"Mesajlar\"", "look", "answer \"Annen: akşam yemeğe gel.\""], result: "Annen: akşam yemeğe gel.", pattern: Some("Son gelen mesajı oku") },
     Case { said: "Spotify'da Sezen Aksu çal", way: &["find \"Spotify\" \"Sezen Aksu\"", "tap \"Oynat\"", "done \"Sezen Aksu çalıyor.\""], result: "Sezen Aksu çalıyor.", pattern: Some("Spotify'da * çal") },
 ];

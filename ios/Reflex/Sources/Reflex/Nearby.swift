@@ -19,11 +19,16 @@ public enum Nearby {
     private static let farthest = 30_000.0
     private static let mostOthers = 2
 
-    public static func answer(_ places: [NearbyPlace], word: String) -> String {
+    /// Those he is told of, the nearest first. A chain with two doors is one of them.
+    public static func told(_ places: [NearbyPlace]) -> [NearbyPlace] {
         let near = places.filter { $0.distance <= farthest }.sorted { $0.distance < $1.distance }
-        guard let first = near.first else { return "Yakınlarda \(word) bulamadım." }
-        // a chain with two doors is one answer
-        let others = near.dropFirst().reduce(into: [NearbyPlace]()) { found, place in if place.name != first.name, !found.contains(where: { $0.name == place.name }) { found.append(place) } }.prefix(mostOthers)
+        return Array(near.reduce(into: [NearbyPlace]()) { told, place in if !told.contains(where: { $0.name == place.name }) { told.append(place) } }.prefix(1 + mostOthers))
+    }
+
+    public static func answer(_ places: [NearbyPlace], word: String) -> String {
+        let told = told(places)
+        guard let first = told.first else { return "Yakınlarda \(word) bulamadım." }
+        let others = told.dropFirst()
         let nearest = "En yakını \(first.name), \(distance(first.distance))\(first.street.map { ", \($0)" } ?? "")."
         return others.isEmpty ? nearest : "\(nearest) Diğerleri: \(others.map { "\($0.name), \(distance($0.distance))" }.joined(separator: "; "))."
     }

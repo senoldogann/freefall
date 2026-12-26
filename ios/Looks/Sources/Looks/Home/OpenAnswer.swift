@@ -5,6 +5,7 @@ struct OpenAnswer {
     let text: String
     /// Whether it is being said right now.
     let isRead: Bool
+    let hasPlaces: Bool
     /// Nil as long as nothing is unfolded.
     let fold: (() -> Void)?
 }
@@ -32,6 +33,7 @@ struct AnswerKeys: View {
 
     private var keys: some View {
         HStack(spacing: 0) {
+            if answer.hasPlaces { key("Harita", .place, action: actions.showOnMap) }
             key(isCopied ? "Kopyalandı" : "Kopyala", isCopied ? .check : .copy) {
                 actions.copy(answer.text)
                 isCopied = true
