@@ -14,7 +14,7 @@ use super::work::{Begun, Share, Unproven, Wish};
 use super::{BROKE_OFF, ServeError, Service, now};
 use crate::afar::{self, Reach};
 use crate::agent::{self, AgentError, Outcome, Proof, Report};
-use crate::brain::BrainError;
+use crate::brain::{Brain, BrainError};
 use crate::bridge::Pump;
 use crate::companion::{Companion, FromApp, JobLine, ToApp};
 use crate::core::catalog::Catalog;
@@ -23,6 +23,7 @@ use crate::core::job::{End, Gate, Job, State};
 use crate::core::narrate::Doing;
 use crate::core::order::Order;
 use crate::core::screen::Screen;
+use crate::handover::{self, WATCHER};
 use crate::jobs::{self, Broken, Crew};
 use crate::phone::{Phone, PhoneError};
 use crate::ports::Device;
@@ -30,6 +31,8 @@ use crate::store::{Jobs, Keep, StoreError};
 
 /// Our app answers an order it knows at once, and one it has to carry out soon.
 const TIME_TO_REPEAT: Duration = Duration::from_secs(8);
+/// Whoever tells whether the owner is done is started for it and says one word.
+const TIME_TO_TELL: Duration = Duration::from_secs(12);
 
 pub fn fresh_id() -> String {
     format!("{:016x}", rand::random::<u64>())
@@ -382,6 +385,25 @@ impl Crew for Shift<'_> {
             Reach::Bridge(device, pump) => through(pump, self.app.as_deref_mut(), &mut self.service.put_off, device.read_front("", &Screen::default())).await?.ok(),
             Reach::Afar => None,
         }
+    }
+
+    async fn is_finished(&mut self, job: &Job, gate: &Gate, screen: &Screen) -> bool {
+        let start = Instant::now();
+        // one of its own, who has heard nothing of the work and can touch nothing
+        let mut mind = Brain::start(&self.service.talk.thinker, WATCHER);
+        let is_done = match tokio::time::timeout(TIME_TO_TELL, handover::is_done(&mut mind, &job.words, gate, screen)).await {
+            Ok(Ok(is_done)) => is_done,
+            Ok(Err(error)) => {
+                warn!(%error, "nobody can tell whether the owner is done");
+                false
+            }
+            Err(_) => {
+                warn!("nobody told in time whether the owner is done");
+                false
+            }
+        };
+        info!(is_done, ms = start.elapsed().as_secs_f64() * 1000.0, "looked whether the owner is done");
+        is_done
     }
 
     fn show(&mut self, job: &Job, card: Option<&Inquiry>) {

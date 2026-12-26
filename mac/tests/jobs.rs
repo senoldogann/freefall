@@ -589,6 +589,11 @@ impl Crew for Team<'_> {
         freefall::agent::read(&self.phone, "", &Screen::default()).await.ok()
     }
 
+    /// In this world he is done as soon as the page has gone on. `handover.rs` tries pages on which he is not.
+    async fn is_finished(&mut self, _job: &Job, _gate: &Gate, _screen: &Screen) -> bool {
+        true
+    }
+
     fn show(&mut self, _job: &Job, _card: Option<&Inquiry>) {}
 
     fn conclude(&mut self, _job: &Job, text: &str, has_worked: bool) {

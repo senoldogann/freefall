@@ -15,7 +15,7 @@ use crate::core::job::{Gate, Job, Need, Next, Part};
 use crate::core::ledger::{self, Entry, Step};
 use crate::core::order::Order;
 use crate::core::proof;
-use crate::core::screen::{Role, Screen};
+use crate::core::screen::{Role, Screen, reads_much_the_same, reads_the_same_but_for_numbers};
 use crate::core::words::fold;
 use crate::store::{Keep, StoreError};
 
@@ -295,6 +295,8 @@ pub trait Crew {
     fn lead_to(&mut self, gate: &Gate) -> impl Future<Output = Result<(), Broken>>;
     /// What the screen shows, for whoever waits for the owner.
     fn look(&mut self) -> impl Future<Output = Option<Screen>>;
+    /// Whether this screen shows that the owner is done with what he was called for. Whoever cannot tell says no.
+    fn is_finished(&mut self, job: &Job, gate: &Gate, screen: &Screen) -> impl Future<Output = bool>;
     /// Shows the owner how far a job is, and what he has to do for it to go on.
     fn show(&mut self, job: &Job, card: Option<&Inquiry>);
     /// Tells him how it ended.
@@ -318,6 +320,8 @@ pub struct Runner {
     waiting: Option<Call>,
     /// The screen the owner may have gone on to, and since when it has not changed.
     still: Option<(Screen, DateTime)>,
+    /// The screens on which he was not done yet.
+    unfinished: Vec<Screen>,
     /// How often in a row it could not go on, and until when it does not try again.
     pause: Option<(u32, DateTime)>,
 }
@@ -326,8 +330,10 @@ pub struct Runner {
 const FIRST_PAUSE: i64 = 2;
 const LONGEST_PAUSE: i64 = 300;
 
-/// Seconds without a change after which the owner is not busy any more on a page.
+/// Seconds without a change after which it is worth asking whether the owner is done.
 const STILL: i64 = 4;
+/// Of a page that changes more often than this only the owner himself says that he is done.
+const MOST_LOOKS: usize = 12;
 /// Minutes after which nobody watches any more whether the owner has done something. He can still say so.
 const WATCH: i64 = 10;
 /// Seconds he has to look at something he asked for in between, before a job takes the screen again.
@@ -363,7 +369,7 @@ impl Runner {
     pub async fn go_on(&mut self, crew: &mut impl Crew) -> Result<(), StoreError> {
         let (app, is_heard, now) = (crew.app(), crew.is_heard(), crew.now());
         let Some((job, next)) = self.at_hand(crew.jobs(), &app, is_heard, now) else { return Ok(()) };
-        (self.waiting, self.still) = (None, None);
+        (self.waiting, self.still, self.unfinished) = (None, None, Vec::new());
         save(crew.jobs(), job.clone())?;
         let result = match next {
             Next::Over => {
@@ -481,22 +487,29 @@ impl Runner {
         self.waiting.as_ref().is_some_and(|call| call.part.is_some() && now < call.since.saturating_add(WATCH.minutes()))
     }
 
-    /// Notices by itself when the owner has done what only he can do: the page has changed and holds still.
+    /// Notices by itself when the owner has done what only he can do: the page has changed and holds still, and shows that he is done.
     pub async fn watch(&mut self, crew: &mut impl Crew) -> Result<(), StoreError> {
         let now = crew.now();
         let Some(Call { job: id, part: Some(number), since, .. }) = self.waiting.clone() else { return Ok(()) };
         let Some(job) = find(crew.jobs(), &id).cloned() else { return Ok(()) };
-        if now >= since.saturating_add(WATCH.minutes()) || !job.gate(number).is_some_and(|gate| gate.need.is_by_hand()) {
+        let Some(gate) = job.gate(number).filter(|gate| gate.need.is_by_hand()) else { return Ok(()) };
+        if now >= since.saturating_add(WATCH.minutes()) || self.unfinished.len() >= MOST_LOOKS {
             return Ok(());
         }
-        let Some(screen) = crew.look().await.filter(|screen| job.is_past(number, screen)) else {
+        let Some(screen) = crew.look().await.filter(|screen| job.may_be_past(number, screen)) else {
             self.still = None;
             return Ok(());
         };
         match &self.still {
-            Some((last, since)) if crate::core::screen::reads_much_the_same(last, &screen) => {
-                if *since <= now.saturating_sub(STILL.seconds()) {
+            Some((last, since)) if reads_much_the_same(last, &screen) => {
+                let is_known = self.unfinished.iter().any(|other| reads_the_same_but_for_numbers(other, &screen));
+                if is_known || *since > now.saturating_sub(STILL.seconds()) {
+                    return Ok(());
+                }
+                if crew.is_finished(&job, gate, &screen).await {
                     self.answer(crew.jobs(), true, now)?;
+                } else {
+                    self.unfinished.push(screen);
                 }
             }
             _ => self.still = Some((screen, now)),

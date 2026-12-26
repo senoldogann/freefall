@@ -2,7 +2,7 @@
 //! or more than one step that cannot be undone. It is done part by part, and a part counts as done only once its proof was
 //! read on the phone. Whatever happens to a job makes a new one, which is kept on the disk before anybody goes on.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use jiff::ToSpan;
 use jiff::civil::{Date, DateTime};
@@ -13,7 +13,7 @@ use super::guard::Risk;
 use super::inquiry::Inquiry;
 use super::ledger::{self, Entry};
 use super::schedule::TURKISH_MONTHS;
-use super::screen::{HOME_SCREEN, Screen};
+use super::screen::{HOME_SCREEN, Screen, without_numbers};
 use super::words::fold;
 
 /// A job in more parts than this is cut too fine.
@@ -90,6 +90,9 @@ pub struct Part {
     pub calls: usize,
     /// What he was asked for it last and what he said, so that nobody asks him the same once more.
     pub answer: Option<(Inquiry, bool)>,
+    /// What he has done for it with his own hand.
+    #[serde(default)]
+    pub by_hand: Vec<String>,
     /// What did not work, for whoever tries next.
     pub notes: Vec<String>,
     /// What came of it, for the owner.
@@ -238,7 +241,7 @@ impl Part {
     fn new(number: usize, goal: &str, app: &str) -> Self {
         Self {
             number, goal: goal.to_owned(), app: app.to_owned(), after: Vec::new(), gives: Vec::new(), each: Vec::new(), item: None, about: String::new(), there: Vec::new(), gone: Vec::new(),
-            is_final: false, state: State::Waiting, tries: 0, breaks: 0, was_left: false, calls: 0, answer: None, notes: Vec::new(), said: String::new(),
+            is_final: false, state: State::Waiting, tries: 0, breaks: 0, was_left: false, calls: 0, answer: None, by_hand: Vec::new(), notes: Vec::new(), said: String::new(),
         }
     }
 
@@ -376,7 +379,7 @@ impl Need {
         if is_one_of(&["vazgec", "vazgectim", "iptal", "iptal et", "hayir", "bos ver", "birak", "dur", "durdur", "yeter", "istemiyorum"]) {
             return Some(false);
         }
-        let is_done = is_one_of(&["devam", "devam et", "tamam", "tamam devam et", "oldu", "bitti", "yaptim", "hallettim", "girdim", "giris yaptim"]);
+        let is_done = is_one_of(&["devam", "devam et", "tamam", "tamam devam et", "oldu", "bitti", "yaptim", "hallettim", "girdim", "giris yaptim", "hazir", "tamamdir", "bitirdim", "tamamladim", "hepsini yaptim", "devam edebilirsin"]);
         // "oldu" is no answer to "bir daha yapayım mı"
         if is_one_of(&["evet"]) || (is_done && self.is_by_hand()) { Some(true) } else { None }
     }
@@ -408,12 +411,11 @@ impl Gate {
         Self { need: Need::Doubt, card: Inquiry { question: "Bir daha yapayım mı?".into(), place: entry.step.place(), content, yes: "Bir daha yap".into() }, apps: Vec::new(), page: Vec::new(), since: now }
     }
 
-    /// Whether the screen shows that the owner is done: the app has gone on to another page and asks for nothing secret.
-    pub fn is_over(&self, screen: &Screen) -> bool {
+    /// Whether the owner may be done: the app shows something else than when he was called, and asks for nothing secret.
+    pub fn may_be_over(&self, screen: &Screen) -> bool {
         let is_there = self.need.is_by_hand() && self.apps.contains(&screen.bundle_id) && !screen.has_secret && !screen.is_loading && !screen.items.is_empty();
-        let now = labels(screen);
-        let shared = now.iter().filter(|label| self.page.contains(label)).count();
-        is_there && shared * 2 < now.len().max(self.page.len())
+        let says = |labels: &[String]| labels.iter().map(|label| without_numbers(label)).collect::<BTreeSet<_>>();
+        is_there && says(&labels(screen)) != says(&self.page)
     }
 
     /// A code runs out and a payment sheet closes when somebody looks elsewhere, so for a while nothing else is done.
@@ -695,12 +697,13 @@ impl Job {
         };
         let ledger = if gate.need == Need::Doubt && is_yes { ledger::closed(&self.ledger, Some(number), ledger::State::Absent) } else { self.ledger.clone() };
         let answer = (gate.need == Need::Answer).then(|| (gate.card.clone(), is_yes));
-        Self { ledger, ..self.clone() }.change(number, |part| Part { state: state.clone(), answer: answer.clone().or(part.answer), ..part })
+        let by_hand: Vec<String> = (gate.need.is_by_hand() && is_yes).then(|| gate.card.content.clone()).into_iter().collect();
+        Self { ledger, ..self.clone() }.change(number, |part| Part { state: state.clone(), answer: answer.clone().or(part.answer), by_hand: [part.by_hand, by_hand.clone()].concat(), ..part })
     }
 
-    /// Whether the owner has gone on by himself, as far as the screen tells.
-    pub fn is_past(&self, number: usize, screen: &Screen) -> bool {
-        self.gate(number).is_some_and(|gate| gate.is_over(screen)) && self.part(number).is_some_and(|part| part.calls <= MOST_CALLS)
+    /// Whether the owner may have gone on by himself, as far as the screen tells.
+    pub fn may_be_past(&self, number: usize, screen: &Screen) -> bool {
+        self.gate(number).is_some_and(|gate| gate.may_be_over(screen)) && self.part(number).is_some_and(|part| part.calls <= MOST_CALLS)
     }
 
     /// Leaves out what cannot be done any more, and makes a part for each thing of a list as soon as the list is known.
@@ -853,6 +856,9 @@ impl Job {
         let done: Vec<String> = done.map(|entry| format!("\n- {} {}: \"{}\" ({})", entry.at.strftime("%H:%M"), entry.step.kind, entry.step.content, entry.step.place())).collect();
         if !done.is_empty() {
             text += &format!("\nThis was done already and must never be done again:{}", done.concat());
+        }
+        for done in &part.by_hand {
+            text += &format!("\nThe owner was called for this and has done it with his own hand: \"{}\" Look first and go on from where he left the page. Never do it again or take it back. If the page shows that he is not done after all, end with need once more.", done.replace('"', "'"));
         }
         for note in &part.notes {
             text += &format!("\nAn earlier try did not work: {note}. Look how far it came and find another way.");
@@ -1129,21 +1135,23 @@ mod tests {
         let gate = Gate::by_hand(Need::Login, "Trendyol'a giriş yap.", "Trendyol", "com.trendyol", &login, at("10:00:00"));
         assert_eq!(gate.card.content, "Trendyol'a giriş yap. Bitince devam ederim.");
         let home = there("com.trendyol", &["Siparişlerim", "Sepetim", "Ara"]);
-        assert!(gate.is_over(&home));
-        // the same page with an error on it, another app, a code that is asked for, a page that is still coming in
+        assert!(gate.may_be_over(&home));
+        // the same page with an error on it is worth a look, too
+        assert!(gate.may_be_over(&there("com.trendyol", &["Hatalı şifre", "E-posta", "Şifre", "Giriş Yap", "Üye Ol"])));
+        // the same page, another app, a code that is asked for, a page that is still coming in
         for other in [
-            there("com.trendyol", &["Hatalı şifre", "E-posta", "Şifre", "Giriş Yap", "Üye Ol"]),
+            login.clone(),
             there("com.apple.MobileSMS", &["Siparişlerim", "Sepetim"]),
             Screen { has_secret: true, ..home.clone() },
             Screen { is_loading: true, ..home.clone() },
             there("com.trendyol", &[]),
         ] {
-            assert!(!gate.is_over(&other));
+            assert!(!gate.may_be_over(&other));
         }
-        assert!(!Gate::answer(gate.card.clone(), at("10:00:00")).is_over(&home));
+        assert!(!Gate::answer(gate.card.clone(), at("10:00:00")).may_be_over(&home));
         // a page that never stops changing must not start the part again and again
         let parked = |calls| informed().begun(3).parked(3, gate.clone()).change(3, |part| Part { calls, ..part });
-        assert!(parked(3).is_past(3, &home) && !parked(4).is_past(3, &home));
+        assert!(parked(3).may_be_past(3, &home) && !parked(4).may_be_past(3, &home));
     }
 
     #[test]
