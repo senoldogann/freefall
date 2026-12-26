@@ -65,7 +65,7 @@ public enum Samples {
     public static func island(_ phase: Phase, _ outfit: Outfit) -> IslandState {
         let flight = flight(phase)
         let text = phase == .listening ? flight.heard : flight.status
-        return IslandState(phase: phase, text: text, altitude: flight.altitude, inquiry: flight.inquiry, outfit: outfit)
+        return IslandState(phase: phase, text: text, altitude: flight.altitude, inquiry: flight.inquiry, outfit: outfit, doing: phase == .working ? .searching : nil)
     }
 
     public static let inquiry = Inquiry(

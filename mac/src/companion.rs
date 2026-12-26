@@ -24,6 +24,7 @@ use crate::bridge::{BridgeOp, BridgeReply};
 use crate::consent::Inquiry;
 use crate::core::catalog::App;
 use crate::core::job;
+use crate::core::narrate::Doing;
 use crate::core::order::Order;
 use crate::core::page::{Correction, Forgotten, Page};
 use crate::core::settings::Settings;
@@ -98,7 +99,7 @@ pub enum ToApp {
     Hello { nonce: String, proof: String },
     Ready,
     Pong,
-    Working { text: String },
+    Working { text: String, doing: Doing },
     /// The owner has to look at the phone, which he may not have in his hand: said out loud as well.
     Look { text: String },
     /// A question the owner answers with yes or no.

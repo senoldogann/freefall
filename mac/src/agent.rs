@@ -30,7 +30,7 @@ use crate::consent::Consent;
 use crate::core::guard::{self, Limits, Record, Risk};
 use crate::core::job::{Gate, Part};
 use crate::core::ledger::State;
-use crate::core::narrate::narrate;
+use crate::core::narrate::{Doing, doing, narrate};
 use crate::core::order::{self, Order};
 use crate::core::prompt::{self, View};
 use crate::core::schedule;
@@ -196,7 +196,7 @@ struct Walk {
 /// What happens, as it happens.
 #[derive(Debug, Clone)]
 pub enum Event {
-    Starting { what: String },
+    Starting { what: String, doing: Doing },
     /// A question to the model was answered with its first line after this long.
     Thought { ms: f64 },
     Step { line: String, ms: f64, problem: Option<String> },
@@ -477,6 +477,9 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
         (self.notify)(Event::Shown { screen: screen::render(&self.now) });
         self.is_unseen = false;
         let mut asked = matches!(lines, Lines::Model(_)).then(Instant::now);
+        if asked.is_some() {
+            (self.notify)(Event::Starting { what: "Düşünüyorum".into(), doing: Doing::Thinking });
+        }
         let mut walk = Walk { results: Vec::new(), end: None, wants_picture: false, is_refused: false };
         // what our app said, as long as nothing else came after it
         let mut said: Vec<String> = Vec::new();
@@ -508,7 +511,7 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
             let mut named = line.clone();
             let next = match action::parse(&line) {
                 Ok(action) => {
-                    (self.notify)(Event::Starting { what: narrate(&action, &seen) });
+                    (self.notify)(Event::Starting { what: narrate(&action, &seen), doing: doing(&action) });
                     named = by_name(&line, &action, &seen);
                     self.take(action, &seen, lines.coming()).await
                 }

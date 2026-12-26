@@ -185,8 +185,8 @@ impl Service {
         // what the owner wrote or read stays out of the log unless it is asked for
         let is_traced = std::env::var_os("FREEFALL_TRACE").is_some() && fold(wish.words) == fold(&self.last_rehearsed);
         let notify = move |event: Event| match event {
-            Event::Starting { what } => {
-                let _ = steps.send(ToApp::Working { text: what });
+            Event::Starting { what, doing } => {
+                let _ = steps.send(ToApp::Working { text: what, doing });
             }
             Event::Look { place } => {
                 info!("iOS waits for the owner's face");
