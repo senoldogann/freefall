@@ -145,8 +145,11 @@ what has been proved. It is loaded into every session through `CLAUDE.md`.
 - [ ] L5 A Dynamic Island that looks expensive, following the theme. Needs L1. Proof: pictures of every state on the phone.
       That iOS lets it change while the app works behind others was read in the phone's own log on 2026-12-25: 19 of 19 changes
       allowed, for spoken and typed requests.
-- [~] L8 The first page without the list of recent things, which gets a page of its own, and long answers that can be read in every look
-      (asked for on 2026-12-26). The owner chooses from pictures before anything is built.
+- [~] L8 The first page without the list of recent things, which gets a page of its own, and long answers that can be read. Built
+      2026-12-26 after the pictures the owner chose (B with C): of a long answer the first page shows its first sentence, unfolded it
+      stands there row by row, times on the left and distances on the right, in the same words that are spoken; "Geçmiş" has every
+      request by day. On the Mac 27 kinds of answers without a word lost, all 31 looks on both sizes of iPhone. Open: on the phone,
+      above all the pull, "Sesli oku" and VoiceOver.
 - [~] L9 The pages of the settings and the choice of a look, simpler and drawn on the Mac like the first page. Being built on
       `feat/app-pages`. Proof: seen on the phone, nothing of the old pages lost.
 - [ ] L6 Fresh eyes on all of it, two rounds at most. Needs L2 to L5.
