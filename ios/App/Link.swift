@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import Looks
 import Network
@@ -185,6 +186,8 @@ final class Link {
     var onMessage: (FromMac) -> Void = { _ in }
     /// The Mac wants something done on the phone itself: a number, and what, as it wrote it. Passed on unread.
     var onWork: (Int, String) -> Void = { _, _ in }
+    /// What this phone lets the Mac in with, for the tunnel of this app.
+    var onIntroduction: (Data) -> Void = { _ in }
     /// Whether the tunnel of this app can go in by itself, so that the Mac need not tell it again how.
     var isIntroduced = false
     /// Called whenever a Mac has come in and when it has gone.
@@ -274,7 +277,10 @@ final class Link {
     /// Without the private network the address may be somebody else's, who could not prove anything, but need not be asked either.
     private func call(_ address: String) {
         guard called == nil, isPaired, PrivateNetwork.address != nil else { return }
-        called = begin(NWConnection(host: NWEndpoint.Host(address), port: Self.callPort, using: .tcp))
+        // a line that has died says nothing, and the Mac's end notices alone; not sooner than that one, or a short outage would cost it
+        let tcp = NWProtocolTCP.Options()
+        (tcp.enableKeepalive, tcp.keepaliveIdle, tcp.keepaliveInterval, tcp.keepaliveCount, tcp.noDelay) = (true, 20, 5, 5, true)
+        called = begin(NWConnection(host: NWEndpoint.Host(address), port: Self.callPort, using: NWParameters(tls: nil, tcp: tcp)))
     }
 
     /// A Mac that does not answer has gone; another one, or the same one again, may come in its place.
@@ -314,14 +320,20 @@ final class Link {
     }
 
     private func take(_ line: Data, from caller: Caller) {
-        if caller === mac, let (id, op) = Self.work(in: line) { return onWork(id, op) }
+        // only a Mac that this app has called itself wants anything done by it; one that is in the phone does that alone
+        if caller === mac, caller === called, let (id, op) = Self.work(in: line) { return onWork(id, op) }
         guard let message = try? JSONDecoder().decode(FromMac.self, from: line) else { return }
         guard caller === mac else { return greet(message, from: caller) }
         check?.cancel()
         check = nil
         switch message.type {
         case .pong: break
-        case .bell: UserDefaults.standard.set(message.address, forKey: Self.addressKey)
+        // believed only of whoever knows the key, because he hears every call from then on
+        case .bell:
+            if let address = message.address, let proof = message.proof, let key, key.accepts(proof, of: "bell", for: address) {
+                UserDefaults.standard.set(address, forKey: Self.addressKey)
+            }
+        case .introduction: if let locked = message.record, let record = caller.open(locked) { onIntroduction(record) }
         default: onMessage(message)
         }
     }
@@ -333,6 +345,7 @@ final class Link {
         guard let key, message.type == .hello, let theirs = message.nonce, let proof = message.proof, key.accepts(proof, of: macSide, for: caller.nonce) else {
             return caller.hangUp()
         }
+        caller.seal = key.seal(for: "introduction", caller.nonce, theirs)
         caller.send(.proof(key.proof(of: ownSide, for: theirs)))
         strangers.removeAll { $0 === caller }
         let last = mac
@@ -361,6 +374,8 @@ final class Link {
 private final class Caller {
     /// What the other side has to prove itself with.
     let nonce = Key.nonce()
+    /// Known to nobody who only passes on what the two sides say (`mac/src/companion.rs`).
+    var seal: SymmetricKey?
     var onLine: (Data) -> Void = { _ in }
     var onEnd: () -> Void = {}
 
@@ -390,6 +405,12 @@ private final class Caller {
         guard var line = try? JSONEncoder().encode(message) else { return }
         line.append(0x0A)
         connection.send(content: line, completion: .contentProcessed { _ in })
+    }
+
+    /// What the Mac has locked for this line.
+    func open(_ locked: Data) -> Data? {
+        guard let seal, let box = try? ChaChaPoly.SealedBox(combined: locked) else { return nil }
+        return try? ChaChaPoly.open(box, using: seal)
     }
 
     /// One that is written already.

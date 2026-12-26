@@ -207,12 +207,16 @@ async fn find<D: Device>(process: i64, phone: &D, patience: Duration, is_it: imp
     let start = Instant::now();
     loop {
         let root = ax::front_app(phone.eyes()).await?;
-        let elements = match ax::walk(phone.eyes(), root).await {
-            // what is just coming has nothing to show
-            Err(AxError::Refused { .. }) => Vec::new(),
-            elements => elements?,
+        let elements = match root.pid == process {
+            // what is just leaving is nobody's business here, and iOS may put it to sleep in the middle of an answer
+            false => Vec::new(),
+            true => match ax::walk(phone.eyes(), root).await {
+                // what is just coming has nothing to show
+                Err(AxError::Refused { .. }) => Vec::new(),
+                elements => elements?,
+            },
         };
-        let found = screen::encode("", &elements).items.into_iter().find(|item| item.role == Role::Switch && is_it(item)).filter(|_| root.pid == process);
+        let found = screen::encode("", &elements).items.into_iter().find(|item| item.role == Role::Switch && is_it(item));
         if found.is_some() || start.elapsed() > patience {
             return Ok(found);
         }

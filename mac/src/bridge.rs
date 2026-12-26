@@ -1,5 +1,5 @@
 //! Drives the iPhone's local `Phone` session (`crate::alone`) from the Mac over `crate::companion`, so that every screen read,
-//! tap, swipe, typing, screenshot and ability runs locally on the phone (~20 ms per screen read, zero secrets leaving the phone)
+//! tap, swipe, typing, screenshot and ability runs on the phone itself. Pages that are read for the model lose their secrets there,
 //! while the Mac's Claude brain, memory, habits, jobs and consent judge stay unchanged.
 
 use std::collections::{HashMap, HashSet};
@@ -70,6 +70,8 @@ pub enum BridgeOp {
     AxAsk { request: WireRequest },
     ReopenEyes,
     Open { bundle_id: String, link: Option<String> },
+    /// The app the owner was in before he spoke, or the home screen if nobody knows it.
+    BringBack,
     Touch { spot: Spot, hold_ms: u64 },
     Drag { start: Spot, end: Spot, ms: u64 },
     TypeText { field: ObjectRef, text: String },
@@ -93,7 +95,7 @@ pub enum BridgeReply {
     Screen { screen: Screen, secrets: Vec<ObjectRef> },
     Panel { screen: Option<Screen>, secrets: Vec<ObjectRef> },
     Ax { response: Response },
-    Picture { png_b64: String },
+    Picture { image_b64: String },
     HomeScreen { layout_xml: String, installed: Vec<Installed> },
     Apps { apps: Vec<crate::core::catalog::App> },
     NotTyped,
@@ -206,6 +208,10 @@ impl BridgeDevice {
         }
         let mut set = self.secrets.lock().unwrap_or_else(PoisonError::into_inner);
         set.extend(secrets);
+    }
+
+    pub async fn bring_back(&self) -> Result<(), PhoneError> {
+        self.sender.call(BridgeOp::BringBack).await.map(drop)
     }
 
     pub async fn is_locked(&self) -> Result<bool, PhoneError> {
@@ -340,8 +346,8 @@ impl Device for BridgeDevice {
 
     async fn picture(&mut self) -> Result<Vec<u8>, PhoneError> {
         match self.sender.call(BridgeOp::Picture).await? {
-            BridgeReply::Picture { png_b64 } => base64::engine::general_purpose::STANDARD
-                .decode(png_b64)
+            BridgeReply::Picture { image_b64 } => base64::engine::general_purpose::STANDARD
+                .decode(image_b64)
                 .map_err(|error| PhoneError::Keyboard(error.to_string())),
             BridgeReply::Error { text } => Err(PhoneError::Keyboard(text)),
             _ => Err(PhoneError::OutOfReach),
@@ -413,6 +419,18 @@ mod tests {
         assert!(matches!(device.paste((), secret_obj, "selam").await, Err(PhoneError::NotTyped)));
         assert!(matches!(device.press_return().await, Err(PhoneError::OutOfReach)));
         drop(server.await.expect("server"));
+    }
+
+    /// The whole way of an answer: written on the phone, read here as a line of the app.
+    #[test]
+    fn whatever_ios_answers_can_be_read_here() {
+        use crate::ax::Data;
+        use crate::companion::FromApp;
+        let object = Data::Object { class: "AXAuditElement".into(), fields: [("id".to_owned(), Data::Int(i128::from(u64::MAX)))].into() };
+        let result = Data::Map(vec![(Data::Int(-5), Data::List(vec![Data::Real(0.5), Data::Bytes(vec![1]), object]))]);
+        let reply = BridgeReply::Ax { response: Response { kind: 1, notification: 0, error: 0, object: None, result } };
+        let line = serde_json::to_string(&serde_json::json!({ "type": "bridge_result", "id": 7, "reply": reply })).expect("written");
+        assert_eq!(serde_json::from_str::<FromApp>(&line).expect("read"), FromApp::BridgeResult { id: 7, reply });
     }
 
     #[tokio::test(start_paused = true)]

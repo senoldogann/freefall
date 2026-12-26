@@ -2,6 +2,7 @@ import Foundation
 import FreefallTailnet
 import Network
 import NetworkExtension
+import Synchronization
 
 /// The tunnel of Freefall, which does two things, because iOS runs only one at a time.
 ///
@@ -19,6 +20,12 @@ final class RouteProvider: NEPacketTunnelProvider, @unchecked Sendable {
 
     private let keeper = Keeper(tell: RouteProvider.tellApp)
     private let paths = NWPathMonitor(prohibitedInterfaceTypes: [.other, .loopback])
+    /// What the private network says, taken in the order in which it came.
+    private let (news, hear) = AsyncStream<News>.makeStream()
+    /// When the phone fell asleep.
+    private let asleep = Mutex<Date?>(nil)
+    /// Whoever sleeps for longer has lost what was open to the outside, as Tailscale's own app takes it.
+    private static let longSleep: TimeInterval = 600
 
     override func startTunnel(options: [String: NSObject]?, completionHandler: @escaping @Sendable ((any Error)?) -> Void) {
         let place = Known.place
@@ -34,17 +41,39 @@ final class RouteProvider: NEPacketTunnelProvider, @unchecked Sendable {
         Task {
             await keeper.joined(place, login: nil, problem: nil)
             await keeper.begin(through: virtualInterface?.index)
+            for await one in news { await take(one) }
         }
         paths.pathUpdateHandler = { [keeper] path in
-            let interface = path.availableInterfaces.first
-            if path.status == .satisfied, let interface { interface.name.withCString { tailnet_moved(UnsafeMutablePointer(mutating: $0)) } }
+            Self.tellNetwork(of: path)
             let network: Keeper.Network = path.status != .satisfied ? .none : path.usesInterfaceType(.cellular) ? .mobile : .wifi
             Task { await keeper.moved(to: network) }
         }
         paths.start(queue: .global())
     }
 
-    override func wake() { Task { await keeper.check() } }
+    private static func tellNetwork(of path: NWPath) {
+        guard path.status == .satisfied, let interface = path.availableInterfaces.first else { return }
+        interface.name.withCString { tailnet_moved(UnsafeMutablePointer(mutating: $0)) }
+    }
+
+    /// What the private network and the engine hold belongs to this process and to this tunnel, so all of it ends together. iOS starts
+    /// another one when the tunnel is wanted again.
+    override func stopTunnel(with reason: NEProviderStopReason, completionHandler: @escaping () -> Void) {
+        paths.cancel()
+        completionHandler()
+        exit(0)
+    }
+
+    override func sleep(completionHandler: @escaping () -> Void) {
+        asleep.withLock { $0 = .now }
+        completionHandler()
+    }
+
+    override func wake() {
+        Task { await keeper.check() }
+        let since = asleep.withLock { $0.take() }
+        if let since, Date.now.timeIntervalSince(since) > Self.longSleep { Self.tellNetwork(of: paths.currentPath) }
+    }
 
     override func handleAppMessage(_ message: Data, completionHandler: ((Data?) -> Void)?) {
         nonisolated(unsafe) let answer = completionHandler
@@ -112,31 +141,35 @@ final class RouteProvider: NEPacketTunnelProvider, @unchecked Sendable {
     /// As `Told` in `tailnet/node.go` writes it.
     private struct News: Decodable, Sendable {
         let state: String?, loginUrl: String?, addresses: [String]?, suffix: String?, failed: String?
+
+        init?(_ line: String) {
+            let decoder = JSONDecoder()
+            decoder.keyDecodingStrategy = .convertFromSnakeCase
+            guard let news = try? decoder.decode(Self.self, from: Data(line.utf8)) else { return nil }
+            self = news
+        }
     }
 
     private func join() {
-        let dir = URL.applicationSupportDirectory.appending(path: "tailnet")
+        var dir = URL.applicationSupportDirectory.appending(path: "tailnet")
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        // the key of this phone in the network is in there
+        var values = URLResourceValues()
+        values.isExcludedFromBackup = true
+        try? dir.setResourceValues(values)
         // never given back: the network talks to this tunnel for as long as the process lives
         let context = Unmanaged.passRetained(self).toOpaque()
-        dir.path().withCString { dir in
+        dir.path(percentEncoded: false).withCString { dir in
             Self.hostname.withCString { name in
                 tailnet_start(UnsafeMutablePointer(mutating: dir), UnsafeMutablePointer(mutating: name), { packet, length, context in
                     guard let packet, let context else { return }
                     Unmanaged<RouteProvider>.fromOpaque(context).takeUnretainedValue().receive(Data(bytes: packet, count: length))
                 }, { line, context in
                     guard let line, let context else { return }
-                    Unmanaged<RouteProvider>.fromOpaque(context).takeUnretainedValue().hear(String(cString: line))
+                    if let news = News(String(cString: line)) { Unmanaged<RouteProvider>.fromOpaque(context).takeUnretainedValue().hear.yield(news) }
                 }, context)
             }
         }
-    }
-
-    private func hear(_ line: String) {
-        let decoder = JSONDecoder()
-        decoder.keyDecodingStrategy = .convertFromSnakeCase
-        guard let news = try? decoder.decode(News.self, from: Data(line.utf8)) else { return }
-        Task { await take(news) }
     }
 
     private func take(_ news: News) async {
@@ -145,15 +178,17 @@ final class RouteProvider: NEPacketTunnelProvider, @unchecked Sendable {
             let new = Known.Place(address4: address, address6: news.addresses?.first { $0.contains(":") }, suffix: news.suffix ?? old?.suffix ?? "")
             if new != old {
                 Known.place = new
-                // everything that is open over the tunnel may break here, which happens once, when the owner lets this phone in
+                // with another address everything that is open over the tunnel breaks, which happens once, when the owner lets this phone in
                 try? await setTunnelNetworkSettings(Self.settings(for: new))
-                await keeper.check()
+                if new.address4 != old?.address4 ?? Self.caller { await keeper.renew() }
             }
             await keeper.joined(new, login: nil, problem: nil)
         } else if let login = news.loginUrl.flatMap(URL.init(string:)) {
             await keeper.joined(nil, login: login, problem: nil)
         } else if news.state == "NeedsLogin" {
             await keeper.joined(nil, login: nil, problem: nil)
+        } else if news.state == "NeedsMachineAuth" {
+            await keeper.joined(nil, login: nil, problem: "Tailscale'in yönetim sayfasında bu telefonu onaylaman gerekiyor.")
         } else if let failed = news.failed {
             await keeper.joined(old, login: nil, problem: failed)
         }

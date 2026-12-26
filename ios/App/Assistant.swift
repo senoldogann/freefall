@@ -65,6 +65,7 @@ final class Assistant {
     @ObservationIgnored let visitor = Visitor()
     /// Into this phone by its own tunnel, where the Mac cannot come in.
     @ObservationIgnored let ownWay = OwnWay()
+    @ObservationIgnored private var isLocked = !UIApplication.shared.isProtectedDataAvailable
     @ObservationIgnored fileprivate var hearing: Task<Void, Never>?
     /// When it last began or ceased to listen.
     @ObservationIgnored private var lastTurn = ContinuousClock.now
@@ -101,11 +102,21 @@ final class Assistant {
         showLastSeen()
         link.onMessage = { [weak self] in self?.take($0) }
         link.onWork = { [weak self] id, op in self?.work(id, op) }
+        link.onIntroduction = { [ownWay] in ownWay.introduce($0) }
         link.onChange = { [weak self] in self?.macCame($0) }
         ownWay.onChange = { [weak self] in self?.ownWayChanged() }
         memory.onCorrection = { [weak self] in self?.link.send(.memory($0)) }
         brains.onWish = { [weak self] in self?.link.send(.brain($0)) }
         mouth.onNote = { [link] in link.send(.note($0)) }
+        // when the first of them comes iOS may still say that it is open
+        for (name, isLocked) in [(UIApplication.protectedDataWillBecomeUnavailableNotification, true), (UIApplication.protectedDataDidBecomeAvailableNotification, false)] {
+            NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    self?.isLocked = isLocked
+                    self?.ownWayChanged()
+                }
+            }
+        }
     }
 
     /// Lets the Mac in. Call whenever the app comes to life.
@@ -204,21 +215,23 @@ final class Assistant {
     func explain(_ error: any Error) { status = Self.reason(for: error) }
 
     /// Whether anybody can bring another app to the front: a Mac that is in the phone, or the phone's own tunnel.
-    var isScreenInReach: Bool { isMacThere && (!link.isCall || ownWay.isReady) }
+    var isScreenInReach: Bool { isMacThere && (!link.isCall || canWork) }
 
-    /// The phone's own tunnel is open or gone. Only a Mac that is not in the phone itself needs it.
+    /// Whether the phone's own tunnel can do anything now. Whoever holds a locked phone is not let in by this way either.
+    private var canWork: Bool { ownWay.isReady && !isLocked }
+
+    /// The phone's own tunnel is open or gone, or the phone was locked. Only a Mac that is not in the phone itself needs to know.
     private func ownWayChanged() {
         link.isIntroduced = ownWay.state.isIntroduced
         guard link.isCall else { return }
-        Task { link.tell(isReady: ownWay.isReady, apps: ownWay.isReady ? await ownWay.apps() : nil) }
+        link.tell(isReady: canWork, apps: nil)
+        guard canWork else { return }
+        // they take a while, and it may have changed again by then
+        Task { if let apps = await ownWay.apps() { link.tell(isReady: canWork, apps: apps) } }
     }
 
     private func work(_ id: Int, _ op: String) {
-        Task {
-            // whoever holds a locked phone is not let in by this way either
-            let isLocked = !UIApplication.shared.isProtectedDataAvailable
-            link.answer(id, with: isLocked ? #"{"kind":"error","text":"the phone is locked, and only its owner can open it"}"# : await ownWay.work(op))
-        }
+        Task { link.answer(id, with: canWork ? await ownWay.work(op) : #"{"kind":"error","text":"the phone is locked, and only its owner can open it"}"#) }
     }
 
     /// The Mac knows which app was in front before this one.
@@ -415,8 +428,9 @@ final class Assistant {
         waiting?.cancel()
         guard isThere else { return waitForMac() }
         // told again if the connection broke; the Mac knows whether it has done it
-        if let errand, isScreenInReach || !(link.isCall && errand.id.uuidString == job?.id) { return link.send(.task(errand)) }
-        if !isScreenInReach { finish(.failed, ownWay.isOn ? "Ekrana şu an ulaşamıyorum. Uçak modunu bir an açıp kapatırsan kaldığım yerden devam ederim." : "Ekrana şu an ulaşamıyorum. Telefon bir Wi-Fi'a bağlanınca kaldığım yerden devam ederim.") }
+        if let errand, !(link.isCall && errand.id.uuidString == job?.id) { return link.send(.task(errand)) }
+        // the parts of a job are done only by a Mac that is in the phone itself
+        if link.isCall { finish(.failed, "Ekrana şu an ulaşamıyorum. Telefon bir Wi-Fi'a bağlanınca kaldığım yerden devam ederim.") }
     }
 
     private func waitForMac() {
@@ -442,8 +456,7 @@ final class Assistant {
         // late news of something that was stopped
         if let task = message.task, task != errand?.id.uuidString, task != job?.id { return }
         switch message.type {
-        case .hello, .ready, .pong, .bell: break
-        case .introduction: if let record = message.record { ownWay.introduce(record) }
+        case .hello, .ready, .pong, .bell, .introduction: break
         #if DEBUG
         case .rehearse:
             if let link = message.link.flatMap(URL.init(string:)) { UIApplication.shared.open(link) }
@@ -601,7 +614,7 @@ final class Assistant {
 
     /// Shows the job again once the owner wants nothing else. False if there is none, or if it stands still.
     private func returnToJob() -> Bool {
-        guard let job, isScreenInReach else { return false }
+        guard let job, isMacThere, !link.isCall else { return false }
         phase = .idle
         look(at: job)
         return true

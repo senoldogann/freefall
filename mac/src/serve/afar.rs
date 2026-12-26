@@ -20,6 +20,7 @@ use crate::bridge::{BridgeDevice, BridgeSender, Pump};
 use crate::companion::{Companion, FromApp, ToApp, rehearsal_link};
 use crate::core::catalog::Catalog;
 use crate::core::conceal;
+use crate::core::guard;
 use crate::core::screen::Screen;
 use crate::core::words::fold;
 use crate::phone::{Phone, PhoneError};
@@ -33,6 +34,9 @@ const SILENCE: Duration = Duration::from_secs(120);
 
 /// What he asks right after the call waits no longer than this for the phone to turn out to be in reach.
 const TIME_TO_GET_IN: Duration = Duration::from_secs(3);
+
+/// While the phone reads itself, the Mac goes in only after nobody has said anything for this long.
+const BEFORE_GOING_IN: Duration = Duration::from_secs(10);
 
 /// A request that is not begun yet.
 struct Asked {
@@ -82,9 +86,20 @@ impl Within {
         self.reading = Some((Instant::now(), tokio::spawn(async move { device.read_front("", &Screen::default()).await.ok() })));
     }
 
-    /// The page, if it was read lately. One he asks for a code on is read again, because codes were taken out of it.
+    /// Nobody waits for it, but what was read before is over.
+    fn bring_back(&mut self) {
+        if let Some((_, reading)) = self.reading.take() {
+            reading.abort();
+        }
+        self.seen = None;
+        let device = self.device.clone();
+        tokio::spawn(async move { device.bring_back().await });
+    }
+
+    /// The page, if it was read lately and is not our own. One he asks for a code on is read again, because codes were taken out of it.
     fn page(&mut self, words: &str) -> Option<Screen> {
-        self.seen.take().filter(|(begun, _)| begun.elapsed() < FRESH && !conceal::asks_for_code(words)).map(|(_, page)| page)
+        let is_his = |(begun, page): &(Instant, Screen)| begun.elapsed() < FRESH && page.bundle_id != guard::OWN && !conceal::asks_for_code(words);
+        self.seen.take().filter(is_his).map(|(_, page)| page)
     }
 }
 
@@ -173,6 +188,8 @@ impl Service {
             };
             let put_off = self.put_off.pop_front();
             let (is_ready, is_reading) = (within_phone.is_ready, within_phone.reading.is_some());
+            // nobody wants anything: at home the Mac does better by itself, and only there plans and jobs go on
+            let is_idle = asked.is_none() && hearing.is_none() && guess.is_none() && !is_reading && last_heard.elapsed() >= BEFORE_GOING_IN;
             let Within { pump, reading, .. } = &mut within_phone;
             let message = tokio::select! {
                 biased;
@@ -187,7 +204,7 @@ impl Service {
                     within_phone.seen = page;
                     continue;
                 }
-                phone = &mut search, if !is_ready => return Ok(Some(phone)),
+                phone = &mut search, if !is_ready || is_idle => return Ok(Some(phone)),
                 () = is_pause, if !is_reading => {
                     if let Some((words, _)) = hearing.take() {
                         let page = within_phone.page(&words);
@@ -236,11 +253,14 @@ impl Service {
                 Some(FromApp::Local { ready, apps }) => {
                     info!(ready, apps = apps.len(), "the phone reads itself");
                     // whoever was told that there is a screen, or none, would go on believing it
-                    if ready != within_phone.is_ready && self.talk.last_used.is_some() {
-                        self.talk.start_over();
+                    if ready != within_phone.is_ready {
+                        let was_asked = guess.take().is_some();
+                        if was_asked || self.talk.last_used.is_some() {
+                            self.talk.start_over();
+                        }
+                        within_phone.seen = None;
                     }
                     within_phone.is_ready = ready;
-                    self.is_afar = !ready;
                     if !apps.is_empty() {
                         self.catalog = Catalog::new(apps.clone());
                         self.apps.replace(apps)?;
@@ -248,6 +268,8 @@ impl Service {
                     }
                 }
                 Some(FromApp::Listening) => within_phone.look(),
+                // our own app is in front, and he was somewhere else
+                Some(FromApp::StepAside) if within_phone.is_ready => within_phone.bring_back(),
                 // the tunnel of the app has an address of its own in the private network
                 Some(FromApp::Place { address }) => {
                     if store::anywhere(&self.udid)?.is_none_or(|known| known.address != address) && remote::is_private(address) {
@@ -298,8 +320,14 @@ impl Service {
                 Within { device, pump, is_ready: true, .. } => Reach::Bridge(device, pump),
                 _ => Reach::Afar,
             };
-            if let Some(result) = self.fulfil(wish, guess, reach, &catalog, app.as_mut()).await? {
-                self.last = Some(Begun { id: id.to_owned(), result });
+            match self.fulfil(wish, guess, reach, &catalog, app.as_mut()).await? {
+                Some(result) => self.last = Some(Begun { id: id.to_owned(), result }),
+                // it has become a job of several parts, which only a Mac in the phone itself does
+                None => {
+                    if let Some(app) = app.as_ref() {
+                        app.send_about(id, ToApp::Failed { text: GOES_ON_LATER.into() });
+                    }
+                }
             }
         } else if self.last.as_ref().is_none_or(|last| last.id != id)
             && let Some(app) = app

@@ -28,6 +28,9 @@ use crate::remote::{self, Answer, Calls, Control, Lines};
 
 const LABEL: &str = "freefall";
 const ANNOUNCED: &str = "_apple-mobdev2._tcp";
+/// The service that says least and costs least, and how long it may take to say it.
+const LEAST: &str = "com.apple.mobile.lockdown.remote.trusted";
+const SIGN_OF_LIFE: Duration = Duration::from_millis(1500);
 const TIME_TO_LOOK: Duration = Duration::from_millis(1500);
 /// Once one phone was found, the others in the network follow at once or not at all.
 const TIME_FOR_MORE: Duration = Duration::from_millis(100);
@@ -90,6 +93,13 @@ impl Route {
 
     pub fn is_gone(&self) -> bool {
         self.tunnel.is_closed()
+    }
+
+    /// Whether anybody at its other end still answers. A phone without a network does not close it.
+    pub async fn answers(&self) -> bool {
+        let Some(service) = self.services.services.get(LEAST) else { return false };
+        let mut tunnel = self.tunnel.clone();
+        tokio::time::timeout(SIGN_OF_LIFE, tunnel.connect(service.port)).await.is_ok_and(|stream| stream.is_ok())
     }
 
     /// From now on nothing goes over it by itself.

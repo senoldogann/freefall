@@ -10,6 +10,8 @@ actor Keeper {
     private static let laterTries = Duration.seconds(300)
     /// So long after the last work the screen reader is let go, or it would keep the phone busy.
     private static let beforeRest = Duration.seconds(60)
+    /// How the engine says that something may be broken. A refusal of iOS is not among it: that came over a way that works.
+    private static let signsOfLoss = ["error", "ax_closed", "ax_timeout"].map { #"{"kind":"\#($0)""# }
 
     enum Network { case none, wifi, mobile }
 
@@ -30,11 +32,26 @@ actor Keeper {
         takeUp()
     }
 
-    func introduce(_ record: Data) {
+    func introduce(_ record: Data) async {
         guard record != Known.introduction() else { return }
         Known.keep(introduction: record)
+        await giveUp()
         holder = nil
         takeUp()
+    }
+
+    /// The tunnel has another address, so the way that was open leads nowhere, and nobody says so.
+    func renew() async {
+        await giveUp()
+        takeUp()
+    }
+
+    private func giveUp() async {
+        // one that is still being tried would say that it is open
+        opening?.cancel()
+        await opening?.value
+        await holder?.drop()
+        change { $0.hasWay = false }
     }
 
     /// The phone was locked since it was started, and only now anything can be read.
@@ -69,7 +86,7 @@ actor Keeper {
         resting?.cancel()
         let answer = await holder.work(op)
         rest(in: Self.beforeRest)
-        if answer == nil { await check() }
+        if answer.map({ answer in Self.signsOfLoss.contains { answer.hasPrefix($0) } }) ?? true { Task { await check() } }
         return answer ?? #"{"kind":"ax_closed"}"#
     }
 
@@ -104,6 +121,7 @@ actor Keeper {
         try? await Task.sleep(for: pause)
         guard !Task.isCancelled else { return true }
         guard await holder.open().kind == "open" else { return false }
+        guard !Task.isCancelled else { return true }
         change { $0.hasWay = true }
         return true
     }

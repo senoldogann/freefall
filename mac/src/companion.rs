@@ -6,6 +6,9 @@
 use std::net::Ipv4Addr;
 use std::time::Duration;
 
+use base64::Engine as _;
+use chacha20poly1305::aead::{Aead, KeyInit};
+use chacha20poly1305::{ChaCha20Poly1305, Nonce};
 use hmac::{Hmac, Mac};
 use idevice::ReadWrite;
 use serde::{Deserialize, Serialize};
@@ -14,6 +17,7 @@ use socket2::{SockRef, TcpKeepalive};
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::net::TcpStream;
 use tokio::sync::mpsc;
+use tracing::info;
 
 use crate::brains;
 use crate::bridge::{BridgeOp, BridgeReply};
@@ -127,9 +131,10 @@ pub enum ToApp {
     /// What the owner has to know about his Claude, whenever that changes.
     Notices { notices: Vec<String> },
     /// Where this Mac hears the app ring and call (`crate::bell`) when it has let go of the phone or is not let in.
-    Bell { address: Ipv4Addr },
-    /// What the phone lets this Mac in with, so that the tunnel of the app can go in as well. Only over this line, which leads through the
-    /// phone's own tunnel or the owner's private network.
+    /// `proof` is of the address, because whoever could tell the app another one would hear its calls.
+    Bell { address: Ipv4Addr, proof: String },
+    /// What the phone lets this Mac in with, so that the tunnel of the app can go in as well. Locked for this line (`Companion::seal`):
+    /// whoever has it can operate the phone.
     Introduction { record: String },
     /// One local `Phone` operation executed inside the iPhone app (`crate::alone`).
     Bridge { id: u64, op: BridgeOp },
@@ -180,15 +185,17 @@ pub struct Companion {
     outgoing: mpsc::UnboundedSender<Line>,
     /// The orders this app carries out, by their kinds.
     orders: Vec<String>,
-    /// Whether the app already holds its RemotePairing record in its Keychain.
+    /// Whether the tunnel of the app knows already what the phone lets this Mac in with.
     has_introduction: bool,
+    /// Known to nobody but the two that share the key, and to nobody who only passed on what they said to each other.
+    seal: [u8; 32],
 }
 
 /// What every app knew before it said so.
 const FIRST_ORDERS: [&str; 8] = ["alarm", "timer", "remind", "event", "agenda", "weather", "alarms", "silence"];
 
-/// No line of the app comes near this. Whoever sends more without an end is somebody else.
-const LONGEST_LINE: u64 = 1 << 20;
+/// Nothing the app sends is as long, not even a picture. Whoever sends more without an end is somebody else.
+const LONGEST_LINE: u64 = 8 << 20;
 
 /// What the two sides call themselves in their proofs. A call has names of its own, or another app on the phone could knock at the app
 /// and call here at the same time, and pass on what each of the two says to prove itself.
@@ -228,6 +235,7 @@ impl Companion {
         }
         let own: [u8; 16] = rand::random();
         let own = hex(&own);
+        self.seal = code(key, "introduction", &format!("{nonce}:{own}")).finalize().into_bytes().into();
         self.send(ToApp::Hello { nonce: own.clone(), proof: proof(key, sides.mac, &nonce) });
         match self.incoming.recv().await {
             Some(FromApp::Proof { proof: theirs }) if is_proof(key, sides.app, &own, &theirs) => {
@@ -262,7 +270,11 @@ impl Companion {
                     // answered here, because whoever reads the rest may be busy
                     Ok(FromApp::Ping) => answers.upgrade().is_none_or(|answers| answers.send(Line { message: ToApp::Pong, task: None }).is_err()),
                     Ok(message) => heard.send(message).is_err(),
-                    Err(_) => false,
+                    // what it was about is the owner's business, but not that nobody understood it
+                    Err(error) => {
+                        info!(kind = ?error.classify(), column = error.column(), length = line.len(), "a line of the app was not understood");
+                        false
+                    }
                 };
                 if is_over {
                     break;
@@ -279,12 +291,19 @@ impl Companion {
             // whoever is not talked to any more is told so, or he would go on waiting
             let _ = writer.shutdown().await;
         });
-        Self { incoming, outgoing, orders: Vec::new(), has_introduction: false }
+        Self { incoming, outgoing, orders: Vec::new(), has_introduction: false, seal: [0; 32] }
     }
 
-    /// Whether the app already holds its RemotePairing record in its Keychain.
-    pub fn has_introduction(&self) -> bool {
-        self.has_introduction
+    /// Tells the tunnel of the app what the phone lets this Mac in with, unless it knows. Another app on the phone may stand in between and
+    /// pass on every line, so it is locked.
+    pub fn introduce(&self, record: &[u8]) {
+        if self.has_introduction {
+            return;
+        }
+        let nonce: [u8; 12] = rand::random();
+        if let Ok(locked) = ChaCha20Poly1305::new((&self.seal).into()).encrypt(&Nonce::from(nonce), record) {
+            self.send(ToApp::Introduction { record: base64::engine::general_purpose::STANDARD.encode([&nonce[..], &locked].concat()) });
+        }
     }
 
     /// Whether the app on the phone is new enough for this.
@@ -319,13 +338,18 @@ pub fn hex(bytes: &[u8]) -> String {
 }
 
 fn code(key: &[u8], who: &str, nonce: &str) -> Hmac<Sha256> {
-    let mut code = Hmac::<Sha256>::new_from_slice(key).expect("any length will do");
+    let mut code = <Hmac<Sha256> as Mac>::new_from_slice(key).expect("any length will do");
     code.update(format!("{who}:{nonce}").as_bytes());
     code
 }
 
 fn proof(key: &[u8], who: &str, nonce: &str) -> String {
     hex(&code(key, who, nonce).finalize().into_bytes())
+}
+
+/// Where this Mac is called, for whoever knows the key.
+pub fn bell(key: &[u8], address: Ipv4Addr) -> ToApp {
+    ToApp::Bell { address, proof: proof(key, "bell", &address.to_string()) }
 }
 
 fn is_proof(key: &[u8], who: &str, nonce: &str, proof: &str) -> bool {
@@ -389,7 +413,14 @@ mod tests {
         let mac = async { Companion::answer(bell.accept().await.expect("called").0, &key).await };
         let (app, mut lines) = tokio::join!(mac, call(at, &key));
         assert_eq!(lines.next_line().await.expect("a line").as_deref(), Some(r#"{"type":"ready"}"#));
-        drop(app.expect("our app"));
+        let app = app.expect("our app");
+        app.introduce(b"what lets one in");
+        let line: serde_json::Value = serde_json::from_str(&lines.next_line().await.expect("a line").expect("the record")).expect("json");
+        let locked = base64::engine::general_purpose::STANDARD.decode(line["record"].as_str().expect("text")).expect("base64");
+        assert!(!locked.windows(4).any(|part| part == b"lets"));
+        let opened = ChaCha20Poly1305::new((&app.seal).into()).decrypt(&Nonce::from(<[u8; 12]>::try_from(&locked[..12]).expect("a nonce")), &locked[12..]);
+        assert_eq!(opened.as_deref(), Ok(&b"what lets one in"[..]));
+        drop(app);
         assert_eq!(lines.next_line().await.expect("an end"), None);
     }
 

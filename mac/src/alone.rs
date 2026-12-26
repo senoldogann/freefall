@@ -12,8 +12,9 @@ use crate::agent;
 use crate::ax::{self, AxError, Translator};
 use crate::bridge::{BridgeOp, BridgeReply};
 use crate::core::catalog::App;
+use crate::core::guard;
 use crate::core::screen::Screen;
-use crate::phone::{Phone, PhoneError};
+use crate::phone::{KnownSecrets, Phone, PhoneError};
 use crate::remote::{self, Answer, Through};
 use crate::way::{Route, Way};
 
@@ -44,6 +45,9 @@ pub struct LocalPhone {
     way: Way,
     /// Open only while something is done.
     phone: Option<Phone>,
+    secrets: KnownSecrets,
+    /// The app the owner was in last, besides ours.
+    last_app: Option<String>,
 }
 
 /// How a page was read, without what is on it.
@@ -57,10 +61,7 @@ pub struct Look {
 
 /// So long the services may take to open over a way that is there.
 const TIME_TO_OPEN: Duration = Duration::from_secs(12);
-/// So long a sign of life may take.
-const TIME_TO_ANSWER: Duration = Duration::from_millis(1500);
-/// The service that says least and costs least, for a sign of life.
-const LEAST: &str = "com.apple.mobile.lockdown.remote.trusted";
+const HOME_SCREEN: &str = "com.apple.springboard";
 
 impl LocalPhone {
     /// Goes in over `10.7.0.1:<port>` (0 = 49152). Only this needs mobile data to be off for a moment where there is no Wi-Fi; nothing is
@@ -75,7 +76,7 @@ impl LocalPhone {
             other => return Err(AloneError::Shut(format!("{other:?}"))),
         };
         let route = remote::enter(door, ITSELF, record, through).await?;
-        Ok(Self { route, way: Way::new("", None), phone: None })
+        Ok(Self { route, way: Way::new("", None), phone: None, secrets: KnownSecrets::default(), last_app: None })
     }
 
     /// Whether the way in is still open, whatever became of the services.
@@ -85,9 +86,7 @@ impl LocalPhone {
 
     /// Whether anybody at its other end still answers.
     pub async fn answers(&self) -> bool {
-        let Some(service) = self.route.services.services.get(LEAST) else { return false };
-        let mut tunnel = self.route.tunnel.clone();
-        tokio::time::timeout(TIME_TO_ANSWER, tunnel.connect(service.port)).await.is_ok_and(|stream| stream.is_ok())
+        self.route.answers().await
     }
 
     /// Lets go of the screen reader, so that the Mac or nobody can have it, and of everything that would knock at this phone.
@@ -105,7 +104,7 @@ impl LocalPhone {
                 phone
             }
             None => {
-                let open = Phone::over(self.route.clone(), &mut self.way);
+                let open = Phone::over(self.route.clone(), &mut self.way, self.secrets.clone());
                 tokio::time::timeout(TIME_TO_OPEN, open).await.map_err(|_| PhoneError::Slow(TIME_TO_OPEN))??
             }
         };
@@ -128,6 +127,17 @@ impl LocalPhone {
 
     /// Executes one `BridgeOp` locally on the iPhone and returns the wire reply.
     pub async fn execute(&mut self, op: BridgeOp) -> BridgeReply {
+        let last_app = self.last_app.clone().unwrap_or_else(|| HOME_SCREEN.to_owned());
+        let reply = self.carry_out(op, &last_app).await;
+        if let BridgeReply::Screen { screen, .. } = &reply
+            && ![guard::OWN, HOME_SCREEN, ""].contains(&screen.bundle_id.as_str())
+        {
+            self.last_app = Some(screen.bundle_id.clone());
+        }
+        reply
+    }
+
+    async fn carry_out(&mut self, op: BridgeOp, last_app: &str) -> BridgeReply {
         let phone = match self.at_work().await {
             Ok(phone) => phone,
             Err(PhoneError::Ax(error)) => return map_ax_error(error),
@@ -175,6 +185,10 @@ impl LocalPhone {
                 Ok(pid) => BridgeReply::Pid { pid },
                 Err(e) => BridgeReply::Error { text: e.to_string() },
             },
+            BridgeOp::BringBack => match phone.open(last_app, None).await {
+                Ok(pid) => BridgeReply::Pid { pid },
+                Err(e) => BridgeReply::Error { text: e.to_string() },
+            },
             BridgeOp::Touch { spot, hold_ms } => match phone.touch(spot, Duration::from_millis(hold_ms)).await {
                 Ok(()) => BridgeReply::Ok,
                 Err(e) => BridgeReply::Error { text: e.to_string() },
@@ -202,8 +216,8 @@ impl LocalPhone {
                 Ok(()) => BridgeReply::Ok,
                 Err(e) => BridgeReply::Error { text: e.to_string() },
             },
-            BridgeOp::Picture => match phone.picture().await {
-                Ok(bytes) => BridgeReply::Picture { png_b64: base64::engine::general_purpose::STANDARD.encode(bytes) },
+            BridgeOp::Picture => match phone.small_picture().await {
+                Ok(bytes) => BridgeReply::Picture { image_b64: base64::engine::general_purpose::STANDARD.encode(bytes) },
                 Err(e) => BridgeReply::Error { text: e.to_string() },
             },
             BridgeOp::Perform { command } => match phone.perform(&command).await {

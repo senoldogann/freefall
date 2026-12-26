@@ -160,6 +160,11 @@ pub async fn serve(udid: &str) -> Result<(), ServeError> {
                     Err(ServeError::Phone(error)) => info!(%error, "phone lost"),
                     Err(error) => return Err(error),
                     Ok(End::Gone) => info!("phone gone or asleep"),
+                    Ok(End::Dead) => {
+                        info!("nobody answers over the way that was there");
+                        open = None;
+                        continue;
+                    }
                     Ok(End::AtRest) => {
                         service.rest(&route).await?;
                         continue;
@@ -280,6 +285,8 @@ struct Service {
 /// How it ends that a phone is attended to.
 enum End {
     Gone,
+    /// The way is there, and nobody answers at its other end, but the app has called.
+    Dead,
     /// Nobody needs it.
     AtRest,
 }
@@ -423,6 +430,10 @@ impl Service {
                     if phone.way().is_gone() {
                         self.called = Some(line);
                         return Ok(End::Gone);
+                    }
+                    if !phone.way().answers().await {
+                        self.called = Some(line);
+                        return Ok(End::Dead);
                     }
                     if let Some(caller) = self.answer(line).await {
                         app = Some(caller);

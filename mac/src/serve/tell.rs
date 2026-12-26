@@ -1,6 +1,5 @@
 //! The app on the phone: finding it, and telling it what the owner is to see.
 
-use base64::Engine as _;
 use tokio::net::TcpStream;
 use tracing::{info, warn};
 
@@ -56,10 +55,8 @@ impl Service {
         self.show_brains(Some(app));
         self.show_memory(Some(app));
         self.show_bell(Some(app)).await;
-        if !app.has_introduction()
-            && let Some(record) = store::introduction(&self.udid)
-        {
-            app.send(ToApp::Introduction { record: base64::engine::general_purpose::STANDARD.encode(record) });
+        if let Some(record) = store::introduction(&self.udid) {
+            app.introduce(&record);
         }
     }
 
@@ -68,7 +65,7 @@ impl Service {
         if let (Some(app), Some(phone)) = (app, self.way.address())
             && let Some(Place { own, .. }) = Place::towards(phone).await
         {
-            app.send(ToApp::Bell { address: own });
+            app.send(companion::bell(&self.key, own));
         }
     }
 

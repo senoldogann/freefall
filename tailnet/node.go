@@ -6,7 +6,9 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net/netip"
 	"os"
+	"runtime"
 	"runtime/debug"
 	"sync"
 	"time"
@@ -15,10 +17,13 @@ import (
 	"tailscale.com/client/local"
 	"tailscale.com/envknob"
 	"tailscale.com/ipn"
+	"tailscale.com/ipn/ipnstate"
 	"tailscale.com/logtail"
+	"tailscale.com/net/dns/resolver"
 	"tailscale.com/net/netmon"
 	"tailscale.com/tsnet"
 	"tailscale.com/types/logger"
+	"tailscale.com/util/dnsname"
 )
 
 const mtu = 1280
@@ -28,10 +33,10 @@ const mostMemory = 24 << 20
 
 // Told is what whoever runs the tunnel hears.
 type Told struct {
-	State     string   `json:"state,omitempty"`
-	LoginURL  string   `json:"login_url,omitempty"`
+	State    string `json:"state,omitempty"`
+	LoginURL string `json:"login_url,omitempty"`
+	// Only while this phone is in the network. One whose key is over has an address as well.
 	Addresses []string `json:"addresses,omitempty"`
-	Routes    []string `json:"routes,omitempty"`
 	Suffix    string   `json:"suffix,omitempty"`
 	Failed    string   `json:"failed,omitempty"`
 }
@@ -45,12 +50,19 @@ type wire struct {
 	once   sync.Once
 }
 
-func (w *wire) File() *os.File             { return nil }
-func (w *wire) MTU() (int, error)          { return mtu, nil }
-func (w *wire) Name() (string, error)      { return "freefall", nil }
-func (w *wire) Events() <-chan tun.Event   { return w.events }
-func (w *wire) BatchSize() int             { return 1 }
-func (w *wire) Close() error               { w.once.Do(func() { close(w.closed); close(w.events) }); return nil }
+func (w *wire) File() *os.File           { return nil }
+func (w *wire) MTU() (int, error)        { return mtu, nil }
+func (w *wire) Name() (string, error)    { return "freefall", nil }
+func (w *wire) Events() <-chan tun.Event { return w.events }
+func (w *wire) BatchSize() int           { return 1 }
+
+func (w *wire) Close() error {
+	w.once.Do(func() {
+		close(w.closed)
+		close(w.events)
+	})
+	return nil
+}
 
 func (w *wire) Read(slab []byte, packets []tun.ReadPacket) (int, error) {
 	select {
@@ -94,55 +106,80 @@ func Start(dir, hostname, control string, in func([]byte), tell func(string)) (*
 		return nil, errors.Join(err, server.Close())
 	}
 	ctx, stop := context.WithCancel(context.Background())
-	say := func(told Told) {
+	node := &Node{server, client, w, stop}
+	go node.watch(ctx, func(told Told) {
 		if line, err := json.Marshal(told); err == nil {
 			tell(string(line))
 		}
-	}
-	go func() {
-		for ctx.Err() == nil {
-			watcher, err := client.WatchIPNBus(ctx, ipn.NotifyInitialState|ipn.NotifyPeerChanges|ipn.NotifyNoNetMap)
-			for err == nil {
-				var news ipn.Notify
-				if news, err = watcher.Next(); err != nil {
-					watcher.Close()
-					break
-				}
-				if news.BrowseToURL != nil {
-					say(Told{LoginURL: *news.BrowseToURL})
-				}
-				if news.State != nil {
-					say(Told{State: news.State.String()})
-				}
-				isUp := news.State != nil && *news.State == ipn.Running
-				if !isUp && news.SelfChange == nil && len(news.PeersChanged) == 0 {
-					continue
-				}
-				status, err := client.Status(ctx)
-				if err != nil || status.Self == nil {
-					continue
-				}
-				told := Told{}
-				if status.CurrentTailnet != nil {
-					told.Suffix = status.CurrentTailnet.MagicDNSSuffix
-				}
-				for _, address := range status.TailscaleIPs {
-					told.Addresses = append(told.Addresses, address.String())
-				}
-				for _, peer := range status.Peer {
-					if peer.PrimaryRoutes == nil {
-						continue
-					}
-					for _, route := range peer.PrimaryRoutes.All() {
-						told.Routes = append(told.Routes, route.String())
-					}
-				}
-				say(told)
+	})
+	return node, nil
+}
+
+func (n *Node) watch(ctx context.Context, say func(Told)) {
+	for ctx.Err() == nil {
+		watcher, err := n.client.WatchIPNBus(ctx, ipn.NotifyInitialState|ipn.NotifyPeerChanges|ipn.NotifyNoNetMap)
+		for err == nil {
+			var news ipn.Notify
+			if news, err = watcher.Next(); err != nil {
+				watcher.Close()
+				break
 			}
-			time.Sleep(time.Second)
+			if news.BrowseToURL != nil {
+				say(Told{LoginURL: *news.BrowseToURL})
+			}
+			if news.State != nil {
+				say(Told{State: news.State.String()})
+			}
+			isUp := news.State != nil && *news.State == ipn.Running
+			if !isUp && news.SelfChange == nil && len(news.PeersChanged) == 0 {
+				continue
+			}
+			status, err := n.client.Status(ctx)
+			if err != nil || status.Self == nil || status.BackendState != ipn.Running.String() {
+				continue
+			}
+			n.knowNames(status)
+			told := Told{}
+			if status.CurrentTailnet != nil {
+				told.Suffix = status.CurrentTailnet.MagicDNSSuffix
+			}
+			for _, address := range status.TailscaleIPs {
+				told.Addresses = append(told.Addresses, address.String())
+			}
+			say(told)
 		}
-	}()
-	return &Node{server, client, w, stop}, nil
+		time.Sleep(time.Second)
+	}
+}
+
+// knowNames has the names of the network answered at 100.100.100.100. On iOS the library leaves that to Tailscale's own app, and each time
+// it signs out it forgets them.
+func (n *Node) knowNames(status *ipnstate.Status) {
+	if runtime.GOOS != "ios" || status.CurrentTailnet == nil || !status.CurrentTailnet.MagicDNSEnabled {
+		return
+	}
+	suffix, err := dnsname.ToFQDN(status.CurrentTailnet.MagicDNSSuffix)
+	if err != nil {
+		return
+	}
+	hosts := map[dnsname.FQDN][]netip.Addr{}
+	know := func(name string, addresses ...netip.Addr) {
+		if name, err := dnsname.ToFQDN(name); err == nil {
+			hosts[name] = append(hosts[name], addresses...)
+		}
+	}
+	know(status.Self.DNSName, status.Self.TailscaleIPs...)
+	for _, peer := range status.Peer {
+		know(peer.DNSName, peer.TailscaleIPs...)
+	}
+	for _, record := range status.ExtraRecords {
+		if address, err := netip.ParseAddr(record.Value); err == nil {
+			know(record.Name, address)
+		}
+	}
+	if manager := n.server.Sys().DNSManager.Get(); manager != nil {
+		manager.Resolver().SetConfig(resolver.Config{AcceptDNS: true, LocalDomains: []dnsname.FQDN{suffix}, Hosts: hosts})
+	}
 }
 
 // Login asks for a page on which the owner lets this phone in. It comes as Told.LoginURL.
@@ -160,7 +197,7 @@ func (n *Node) Out(packet []byte) {
 	}
 }
 
-// Moved tells which interface leads outside now. On iOS nobody else tells Tailscale.
+// Moved tells which interface leads outside now, or that the phone has slept for long. On iOS nobody else tells Tailscale.
 func (n *Node) Moved(name string) {
 	netmon.UpdateLastKnownDefaultRouteInterface(name)
 	if monitor := n.server.Sys().NetMon.Get(); monitor != nil {

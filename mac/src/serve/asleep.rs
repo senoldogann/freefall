@@ -11,7 +11,7 @@ use super::heed::within;
 use super::{ServeError, Service, TICK, now};
 use crate::aside::Behind;
 use crate::bell::{Bell, Place};
-use crate::phone::{Phone, PhoneError};
+use crate::phone::{KnownSecrets, Phone, PhoneError};
 use crate::way::{Route, Way};
 
 /// A phone that was locked for so long and has nothing to do is let go.
@@ -31,7 +31,7 @@ const TIME_TO_OPEN: Duration = Duration::from_secs(10);
 /// is opened anew over it, but a new way may not be had until the phone is on some Wi-Fi again.
 pub(super) async fn reach(open: Option<&Route>, way: &mut Way) -> Result<Phone, PhoneError> {
     if let Some(route) = open.filter(|route| !route.is_gone()) {
-        match tokio::time::timeout(TIME_TO_OPEN, Phone::over(route.clone(), way)).await {
+        match tokio::time::timeout(TIME_TO_OPEN, Phone::over(route.clone(), way, KnownSecrets::default())).await {
             Ok(Ok(phone)) => return Ok(phone),
             Ok(Err(error)) => info!(%error, "nothing opens over the way that was there"),
             Err(_) => info!("nobody answers over the way that was there"),

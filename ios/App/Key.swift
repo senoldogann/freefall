@@ -21,6 +21,11 @@ struct Key {
         return HMAC<SHA256>.isValidAuthenticationCode(code, authenticating: Data("\(side):\(nonce)".utf8), using: secret)
     }
 
+    /// A key for one line only, made of what both sides have said there. Whoever only passes that on cannot make it.
+    func seal(for use: String, _ own: String, _ theirs: String) -> SymmetricKey {
+        SymmetricKey(data: HMAC<SHA256>.authenticationCode(for: Data("\(use):\(own):\(theirs)".utf8), using: secret))
+    }
+
     static func nonce() -> String { SymmetricKey(size: .bits128).withUnsafeBytes { Data($0) }.hex }
 
     // MARK: Keychain

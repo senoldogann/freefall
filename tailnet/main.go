@@ -15,18 +15,21 @@ import "C"
 import (
 	"encoding/json"
 	"sync"
+	"sync/atomic"
 	"unsafe"
 )
 
 var (
-	guard sync.Mutex
-	own   *Node
+	// held while the node starts, which takes a while
+	starting sync.Mutex
+	own      atomic.Pointer[Node]
 )
 
-func current() *Node {
-	guard.Lock()
-	defer guard.Unlock()
-	return own
+// started waits for the node, for whoever must not be lost if he comes too early.
+func started() *Node {
+	starting.Lock()
+	defer starting.Unlock()
+	return own.Load()
 }
 
 // tailnet_start joins the owner's network with what is kept in dir. Both callbacks come from any thread for as long as the process lives;
@@ -45,10 +48,10 @@ func tailnet_start(dir, hostname *C.char, in C.tailnet_packet, tell C.tailnet_to
 			C.tailnet_pass(in, unsafe.Pointer(&packet[0]), C.size_t(len(packet)), context)
 		}
 	}
+	starting.Lock()
 	go func() {
-		guard.Lock()
-		defer guard.Unlock()
-		if own != nil {
+		defer starting.Unlock()
+		if own.Load() != nil {
 			return
 		}
 		node, err := Start(place, name, "", pass, say)
@@ -57,15 +60,15 @@ func tailnet_start(dir, hostname *C.char, in C.tailnet_packet, tell C.tailnet_to
 			say(string(line))
 			return
 		}
-		own = node
+		own.Store(node)
 	}()
 }
 
-// tailnet_out takes a packet that iOS wants to send.
+// tailnet_out takes a packet that iOS wants to send. It never waits: the way into the phone goes through the same hands.
 //
 //export tailnet_out
 func tailnet_out(packet unsafe.Pointer, length C.size_t) {
-	if node := current(); node != nil {
+	if node := own.Load(); node != nil {
 		node.Out(unsafe.Slice((*byte)(packet), int(length)))
 	}
 }
@@ -76,7 +79,7 @@ func tailnet_out(packet unsafe.Pointer, length C.size_t) {
 func tailnet_moved(name *C.char) {
 	text := C.GoString(name)
 	go func() {
-		if node := current(); node != nil {
+		if node := started(); node != nil {
 			node.Moved(text)
 		}
 	}()
@@ -85,7 +88,7 @@ func tailnet_moved(name *C.char) {
 //export tailnet_login
 func tailnet_login() {
 	go func() {
-		if node := current(); node != nil {
+		if node := started(); node != nil {
 			node.Login()
 		}
 	}()

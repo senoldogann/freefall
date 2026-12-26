@@ -29,6 +29,9 @@ struct Door {
     others: Mutex<HashSet<Ipv4Addr>>,
     rings: UdpSocket,
     calls: TcpListener,
+    /// Who rang or called and has not been looked at yet.
+    ringing: Mutex<Option<IpAddr>>,
+    calling: Mutex<Option<(TcpStream, IpAddr)>>,
 }
 
 /// Where the phone finds this Mac in the private network, and where it comes from itself.
@@ -59,7 +62,8 @@ impl Bell {
     }
 
     async fn open(place: Place, port: u16) -> std::io::Result<Door> {
-        Ok(Door { place, others: Mutex::default(), rings: UdpSocket::bind((place.own, port)).await?, calls: TcpListener::bind((place.own, port)).await? })
+        let (rings, calls) = (UdpSocket::bind((place.own, port)).await?, TcpListener::bind((place.own, port)).await?);
+        Ok(Door { place, others: Mutex::default(), rings, calls, ringing: Mutex::default(), calling: Mutex::default() })
     }
 
     pub fn place(&self) -> Option<Place> {
@@ -70,9 +74,17 @@ impl Bell {
     pub async fn rings(&self) {
         let Some(door @ Door { rings, .. }) = &self.0 else { return std::future::pending().await };
         loop {
+            // it stays there until it is known whose it is, because whoever waits here may stop waiting meanwhile
+            let ringing = *door.ringing.lock().await;
+            if let Some(from) = ringing {
+                let is_owners = door.knows(from).await;
+                *door.ringing.lock().await = None;
+                if is_owners {
+                    return;
+                }
+            }
             match rings.recv_from(&mut [0; 16]).await {
-                Ok((_, from)) if door.knows(from.ip()).await => return,
-                Ok(_) => {}
+                Ok((_, from)) => *door.ringing.lock().await = Some(from.ip()),
                 Err(error) => pause(&error).await,
             }
         }
@@ -82,9 +94,18 @@ impl Bell {
     pub async fn call(&self) -> TcpStream {
         let Some(door @ Door { calls, .. }) = &self.0 else { return std::future::pending().await };
         loop {
+            // as with the ring
+            let calling = door.calling.lock().await.as_ref().map(|(_, from)| *from);
+            if let Some(from) = calling {
+                let is_owners = door.knows(from).await;
+                if let Some((line, _)) = door.calling.lock().await.take()
+                    && is_owners
+                {
+                    return line;
+                }
+            }
             match calls.accept().await {
-                Ok((line, from)) if door.knows(from.ip()).await => return line,
-                Ok(_) => {}
+                Ok((line, from)) => *door.calling.lock().await = Some((line, from.ip())),
                 Err(error) => pause(&error).await,
             }
         }

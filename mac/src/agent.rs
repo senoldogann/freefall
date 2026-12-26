@@ -417,8 +417,16 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
             if let Some(outcome) = walk.end {
                 return Ok(self.report(outcome, thoughts, is_out_of_date));
             }
-            picture = if walk.wants_picture { Some(shrink(&self.phone.picture().await?)?) } else { None };
             self.rest().await?;
+            // of the page that is there now, and not of the one the model saw
+            picture = match walk.wants_picture {
+                true if self.now.has_secret => {
+                    walk.results.push(NO_PICTURE.into());
+                    None
+                }
+                true => Some(shrink(&self.phone.picture().await?)?),
+                false => None,
+            };
             if walk.results.is_empty() {
                 walk.results.push("Answer with action lines.".into());
             }
@@ -631,7 +639,7 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
             }
             Action::Deed(deed) => return self.perform(deed).await,
             Action::Look => return Ok(Next::Show { picture: false }),
-            Action::Picture | Action::Touch(..) if self.now.has_secret => return refuse("there is a password on this page, so it cannot be looked at; use the names of the list"),
+            Action::Picture | Action::Touch(..) if self.now.has_secret => return refuse(NO_PICTURE),
             Action::Picture => return Ok(Next::Show { picture: true }),
             Action::Touch(x, y) => self.touch(x, y).await?,
             Action::AnswerValue(name) => return self.answer_value(&name).await,
@@ -663,10 +671,11 @@ fn by_name(line: &str, action: &Action, seen: &Screen) -> String {
 
 /// As wide as text on a phone needs to stay readable; more only takes longer to look at.
 const PICTURE_WIDTH: u32 = 620;
+const NO_PICTURE: &str = "there is a password on this page, so it cannot be looked at; use the names of the list";
 
 /// A picture small enough to be looked at quickly.
-fn shrink(png: &[u8]) -> Result<Vec<u8>, image::ImageError> {
-    let picture = image::load_from_memory_with_format(png, image::ImageFormat::Png)?;
+fn shrink(picture: &[u8]) -> Result<Vec<u8>, image::ImageError> {
+    let picture = image::load_from_memory(picture)?;
     let height = picture.height() * PICTURE_WIDTH / picture.width().max(1);
     let small = picture.resize_exact(PICTURE_WIDTH, height, image::imageops::FilterType::Triangle).into_rgb8();
     let mut jpeg = std::io::Cursor::new(Vec::new());

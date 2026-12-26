@@ -101,17 +101,20 @@ pub struct Phone {
     /// Whether it is locked, until it says that this changed.
     lock: Option<bool>,
     /// Fields that held a password or code once.
-    secrets: Mutex<Secrets>,
+    secrets: KnownSecrets,
 }
+
+/// What held a secret once is remembered for as long as the way is open, whatever becomes of the services over it.
+pub type KnownSecrets = Arc<Mutex<Secrets>>;
 
 impl Phone {
     pub async fn connect(way: &mut Way) -> Result<Self, PhoneError> {
         let route = way.open().await?;
-        Self::over(route, way).await
+        Self::over(route, way, KnownSecrets::default()).await
     }
 
     /// Goes to work over a way that is open.
-    pub async fn over(route: Route, way: &mut Way) -> Result<Self, PhoneError> {
+    pub async fn over(route: Route, way: &mut Way, secrets: KnownSecrets) -> Result<Self, PhoneError> {
         let Route { mut tunnel, mut services, .. } = route.clone();
         // A connection that broke could not say goodbye, and iOS goes on building trees for whoever has not. Nobody hears of
         // them, but every question waits behind them. Without this everything works, only not as fast.
@@ -129,7 +132,7 @@ impl Phone {
         let fingers = UniversalHidServiceClient::connect_rsd(&mut tunnel, &mut services).await.map_err(from("touch service"))?;
         let apps = open_service(&mut tunnel, &services, APPS_SERVICE).await?;
         let tools = Some(tokio::spawn(open_tools(tunnel.clone(), services.clone())));
-        Ok(Self { route, eyes, companion, calm: None, guard, fingers, apps, tools, opened: None, keyboard: None, lock: None, secrets: Mutex::default() })
+        Ok(Self { route, eyes, companion, calm: None, guard, fingers, apps, tools, opened: None, keyboard: None, lock: None, secrets })
     }
 
     pub fn way(&self) -> &Route {
@@ -196,6 +199,12 @@ impl Phone {
         let ((x1, y1), (x2, y2)) = (start.panel(), end.panel());
         let steps = (time.as_millis() / 8).max(2) as u32;
         self.fingers.drag(x1, y1, x2, y2, steps, 8).await.map_err(from("touch service"))
+    }
+
+    /// The screen as iOS itself makes it smaller, for the tunnel of the app, which has little memory and a slow line.
+    pub async fn small_picture(&mut self) -> Result<Vec<u8>, PhoneError> {
+        let mut camera = ScreenCaptureServiceClient::connect_rsd(&mut self.route.tunnel, &mut self.route.services).await.map_err(from("screen capture"))?;
+        camera.take_screenshot(None, ImageFormat::Jpeg).await.map_err(from("screen capture"))
     }
 
     /// A PNG of the screen.
