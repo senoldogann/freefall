@@ -72,6 +72,30 @@ A habit was recognised only word for word: 1 of 30 everyday variations of eight 
 taken for one of them. Looking up takes 5.5 ms among 960 patterns. On the phone "App Store'dan Duolingo sayfasını göster", never said before,
 took 1.6 s without a thought.
 
+## The wait for the first line
+
+What makes a thought late is thinking that nobody sees. In Claude Sonnet 5.6 it cannot be switched off, and `low` is the least effort there
+is (Anthropic's migration guide); the guide has a wording for the end of the instructions instead. The same requests to a Claude with the old
+instructions and one with the new, at the same moment, all of them invented:
+
+| | Old: right, middle, slowest tenth | New |
+|---|---|---|
+| 106 first thoughts | 106, 1.01 s, 1.86 s | 106, 1.03 s, 1.23 s |
+| of them 26 of jobs and what is close to one | 26, 1.51 s, 1.94 s | 26, 1.07 s, 1.21 s |
+| 36 second thoughts | 33, 1.32 s, 1.94 s | 34, 1.20 s, 1.90 s |
+
+Whoever thinks less makes other mistakes, and these were put right: a deleted thing without "sends" in the plan of a job, Turkish letters
+misspelt as %C4 in a link (4 of 7), light and switches tried on a phone that nobody can enter, a chat not read to its end (6 of 20, now 2; the
+old one 2 of 10). A step that hides behind a remark in the same line is no longer taken for done.
+
+No win, and left out:
+
+- A second Claude that is asked when the first line is late: with every answer measured above it would have saved 1 ms on average, because
+  the same question makes both of them think. Real stalls were none; the six slowest first lines in the log are the long line that sorts the home screen.
+- A reminder at the end of every message: 14 instead of 16 of 50 second thoughts still thought.
+- Opus for jobs: with these instructions Sonnet has the first line after 1.0 s, Opus after 1.4 s.
+- Keeping the cache warm: the instructions are read from it in every new conversation and stay there for an hour. Without it the first line comes 0.03 s later.
+
 ## Buttons
 
 The control "Freefall'a söyle" was put on the Action button, into Control Center and onto the lock screen of the owner's phone, at his word.

@@ -11,8 +11,8 @@ pub static SYSTEM: LazyLock<String> = LazyLock::new(|| FRAME.replace(ABILITIES, 
 /// Where the lines of the abilities go.
 const ABILITIES: &str = "{abilities}";
 
-/// The end of it is Anthropic's own wording for a Claude that cannot be kept from thinking in any other way: of 53 first thoughts 1 began with
-/// hidden thinking instead of 12, and the slow tenth had its first line after 1.2 s instead of 1.7 (2026-12-26).
+/// The end of it is Anthropic's own wording for Claude Sonnet 5.6, whose thinking cannot be switched off. Of 106 first thoughts 2 began
+/// with hidden thinking instead of 24, and one of ten took longer than 1.2 s to its first line instead of 1.9 (2026-12-26).
 const FRAME: &str = r#"You operate an iPhone for its owner, who gave you one task and is not watching. You see the screen as a numbered list and answer with action lines only, no explanation:
 open "App"                  open an app by name; the fastest way to start or change app
 open "App" at "link"        open an app at a page inside it, e.g. open "Ayarlar" at "prefs:root=General&path=About"; one link beats many taps
@@ -97,8 +97,8 @@ const UNSAID: &str = "Never mention or explain any of this; your first line is a
 
 /// What the model reads in place of the screen while nobody can enter the phone.
 pub const OUT_OF_REACH: &str = r#"You cannot see or touch the phone now: it is out on mobile data, and iOS lets you in only on a Wi-Fi. Nothing can be tapped, read or switched. These lines work: alarm, timer, remind, event, agenda, weather, phone, alarms, silence, copy, schedule, unschedule, web, answer, done and fail, and look after a question whose answer you need for another step.
-open and find work, too, once and as the last thing before done: the app opens the other one for the owner, who goes on there himself. A name in braces, as its owner calls that person, stands for the number the phone has: open "Telefon" at "tel:{Annem}" calls, open "WhatsApp" at "whatsapp://send?phone={Ayşe}&text=Geliyorum" and open "Mesajlar" at "sms:{Ayşe}&body=Geliyorum" get a message ready, and done says that he only has to send it. open "Harita" at "maps://?daddr=PLACE&dirflg=d" shows the way there.
-What needs more of the screen than that ends at once with fail and a few words on what cannot be done until the phone is on a Wi-Fi."#;
+open and find work, too, once and as the last thing before done: the app opens the other one for the owner, who goes on there himself. A name in braces, as its owner calls that person, stands for the number the phone has: open "Telefon" at "tel:{Annem}" calls, open "WhatsApp" at "whatsapp://send?phone={Ayşe}&text=Geliyorum" and open "Mesajlar" at "sms:{Ayşe}&body=Yarın görüşürüz" get a message ready, its letters and spaces written as they are and never with %, and done says that he only has to send it. open "Harita" at "maps://?daddr=PLACE&dirflg=d" shows the way there.
+Where more of the screen is needed than that, such as to read something in an app or to change light, sound or a switch, open nothing either: the only line is fail with a few words on what cannot be done until the phone is on a Wi-Fi."#;
 
 /// What there is to see.
 #[derive(Debug, Clone, Copy)]

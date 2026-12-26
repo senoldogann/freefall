@@ -125,7 +125,13 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         if found.is_empty() {
             return refuse("there is nothing more in that direction");
         }
-        let (what, rest) = (if is_seen { ", without what you saw before" } else { "" }, if is_all { "That is all there is." } else { "There may be more." });
+        let what = if is_seen { ", without what you saw before" } else { "" };
+        // told only that there may be more, one of five answers was that nothing is there
+        let rest = match direction {
+            _ if is_all => "That is all there is.",
+            Direction::Up => "This is not all of it. If what you look for is not here, your only line now is read up 5.",
+            Direction::Down => "This is not all of it. If what you look for is not here, your only line now is read down 5.",
+        };
         Ok(format!("this stands there, from top to bottom{what}:\n{}\n{rest}", found.join("\n")))
     }
 
