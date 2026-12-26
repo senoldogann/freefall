@@ -91,7 +91,8 @@ old one 2 of 10). A step that hides behind a remark in the same line is no longe
 No win, and left out:
 
 - A second Claude that is asked when the first line is late: with every answer measured above it would have saved 1 ms on average, because
-  the same question makes both of them think. Real stalls were none; the six slowest first lines in the log are the long line that sorts the home screen.
+  the same question makes both of them think. Of the six slowest first lines in the log five are the long line
+  that sorts the home screen, which takes that long to write; what the sixth was is not in the log.
 - A reminder at the end of every message: 14 instead of 16 of 50 second thoughts still thought.
 - Opus for jobs: with these instructions Sonnet has the first line after 1.0 s, Opus after 1.4 s.
 - Keeping the cache warm: the instructions are read from it in every new conversation and stay there for an hour. Without it the first line comes 0.03 s later.
