@@ -247,6 +247,8 @@ pub struct Way {
     last: Option<IpAddr>,
     anywhere: Option<Anywhere>,
     owned: Option<OwnedAddress>,
+    /// Whether the phone, at the address its app has told, said that it does not know this Mac.
+    is_unknown: bool,
     /// Whether Tailscale said nothing the last time. The phone is looked for every two seconds, and once is enough for the log.
     is_blind: bool,
     /// How it was reached the last time.
@@ -264,7 +266,7 @@ const MOST_DISTURBANCES: usize = 3;
 
 impl Way {
     pub fn new(udid: &str, anywhere: Option<Anywhere>) -> Self {
-        Self { udid: udid.to_owned(), last: None, anywhere, owned: None, is_blind: false, came_by: None, hope: Hope::NONE, reader_began: None, disturbances: 0 }
+        Self { udid: udid.to_owned(), last: None, anywhere, owned: None, is_unknown: false, is_blind: false, came_by: None, hope: Hope::NONE, reader_began: None, disturbances: 0 }
     }
 
     /// Whether the phone's screen reader may be ended now without having to wait for the next one. It counts as done.
@@ -290,6 +292,11 @@ impl Way {
             self.owned = None;
         }
         self.anywhere = anywhere;
+    }
+
+    /// Whether the phone has forgotten this Mac, so that nobody gets to it from outside.
+    pub fn is_unknown(&self) -> bool {
+        self.is_unknown
     }
 
     /// The phone rang.
@@ -326,6 +333,10 @@ impl Way {
         if let Some(cable) = cable(&mut usb, &self.udid).await? {
             let proxy = CoreDeviceProxy::connect(&cable).await.map_err(on_phone("tunnel"))?;
             return through(proxy, Kind::Cable, None).await.map_err(on_phone("tunnel"));
+        }
+        if self.is_unknown {
+            // the owner may have introduced this Mac anew
+            self.anywhere = store::anywhere(&self.udid)?;
         }
         let found = match self.anywhere.clone() {
             Some(there) if self.hope.may_call(Instant::now()) => self.search_anywhere(there, &mut usb).await?,
@@ -365,14 +376,16 @@ impl Way {
             self.hope = hope;
             self.owned = None;
             match found {
-                Ok(Found::Anywhere((stream, port))) => {
-                    if let Some((id, route)) = remote::identify(stream, known, port, &there.record).await
-                        && remote::is_phone(id.as_deref(), &self.udid)
-                    {
+                Ok(Found::Anywhere((stream, port))) => match remote::identify(stream, known, port, &there.record).await {
+                    Ok((id, route)) if remote::is_phone(id.as_deref(), &self.udid) => {
                         self.owned = Some(known);
+                        self.is_unknown = false;
                         return Ok(Found::Anywhere(route));
                     }
-                }
+                    Ok(_) => {}
+                    // one that is only out of reach later has not learned to know it in between
+                    Err(failure) => self.is_unknown |= failure.is_unknown(),
+                },
                 Ok(Found::AtHome(door)) => home = Some(Ok(door)),
                 Err(error) => home = Some(Err(error)),
             }
@@ -384,13 +397,14 @@ impl Way {
             None => self.owner_phones(there.address).await,
         };
         let probe = async |address| match remote::call(address, there.port).await {
-            Answer::Open((stream, port)) => remote::identify(stream, address, port, &there.record).await,
+            Answer::Open((stream, port)) => remote::identify(stream, address, port, &there.record).await.ok(),
             _ => None,
         };
         if let Some((address, route)) = remote::find_phone(status.others, &self.udid, probe).await {
             store::keep_place(address.ip(), there.port)?;
             self.anywhere = Some(Anywhere { address: address.ip(), ..there });
             self.owned = Some(address);
+            self.is_unknown = false;
             info!("the phone's new address is saved");
             return Ok(Found::Anywhere(route));
         }
