@@ -86,8 +86,8 @@ impl Chosen {
 const TIME_TO_APPEAR: Duration = Duration::from_millis(2500);
 /// So long cards are pushed out while every step is answered by itself. Hardly anybody has so many apps open that this is not enough.
 pub const LONGEST: Duration = Duration::from_secs(30);
-/// The same where all of it is one question to the phone, to which nobody waits longer than `bridge::LONGEST_CALL` for the answer. The
-/// services may have to be opened before it, and the way home comes after it.
+/// The same where all of it is one question to the phone, to which nobody waits longer than `bridge::LONGEST_CALL` for the answer. Opening
+/// the services counts, too, and the way home comes after it.
 pub const LONGEST_IN_ONE: Duration = Duration::from_secs(14);
 /// A card that was closed is still flying away for so long, and one that comes to the middle is still on its way.
 const FLIGHT: Duration = Duration::from_millis(260);
@@ -145,11 +145,12 @@ fn tell(which: &Which, swept: &Swept) -> Result<String, Trouble> {
     let (Which::Only(names) | Which::AllBut(names)) = which;
     let all = names.join(", ");
     match (which, swept.closed, swept.left) {
+        // cards that refuse to go take all the time there is, and somebody else has to find another way
+        (_, 0, 1..) => Err(Trouble::Refused("the app switcher shows them, but they did not close; push their cards up on the screen".into())),
         (_, 0, 0) if swept.is_cut_short => Err(Trouble::Refused("there was no time to find them among so many cards, so nothing was closed".into())),
         (_, closed, 0) if swept.is_cut_short => Ok(format!("{closed} uygulamayı kapattım, hepsine bakmaya vaktim yetmedi.")),
         // iOS tells only of the cards that are in reach, so nobody knows how many lie behind them
         (Which::AllBut(_), closed, left) if swept.is_cut_short => Ok(format!("{closed} uygulamayı kapattım, vaktim yetmedi: en az {left} tanesi hâlâ açık.")),
-        (_, 0, 1..) => Err(Trouble::Refused("the app switcher shows them, but they did not close; push their cards up on the screen".into())),
         (_, closed, left @ 1..) => Ok(format!("{closed} uygulamayı kapattım, {left} tanesi açık kaldı.")),
         (Which::AllBut(_), 0, _) => Ok("Açık uygulama yoktu.".into()),
         (Which::AllBut(_), 1, _) => Ok("Açık olan tek uygulamayı kapattım.".into()),
@@ -275,5 +276,18 @@ mod tests {
         ] {
             assert_eq!(Which::read(line), expected, "{line}");
         }
+    }
+
+    /// Whether the time ran out or not: if nothing was closed, whoever thinks has to hear of it.
+    #[test]
+    fn nothing_closed_is_never_told_as_done() {
+        for which in [Which::AllBut(Vec::new()), Which::Only(vec!["WhatsApp".into()])] {
+            for is_cut_short in [false, true] {
+                let end = tell(&which, &Swept { closed: 0, left: 1, is_cut_short });
+                assert!(matches!(&end, Err(Trouble::Refused(why)) if why.contains("did not close")), "{which:?}, {is_cut_short}: {end:?}");
+            }
+        }
+        let end = tell(&Which::AllBut(Vec::new()), &Swept { closed: 4, left: 2, is_cut_short: true });
+        assert_eq!(end.ok().as_deref(), Some("4 uygulamayı kapattım, vaktim yetmedi: en az 2 tanesi hâlâ açık."));
     }
 }

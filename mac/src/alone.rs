@@ -4,12 +4,13 @@
 //! screen capture, lockdown) and executes `BridgeOp`s from the Mac locally in a few milliseconds — keeping secrets on the phone.
 
 use std::net::{IpAddr, Ipv4Addr};
+use std::pin::pin;
 use std::time::{Duration, Instant};
 
 use base64::Engine as _;
 use tokio::time::Instant as Clock;
 
-use crate::abilities::{self, Trouble};
+use crate::abilities::{self, Chosen, Trouble};
 use crate::agent;
 use crate::ax::{self, AxError, ObjectRef, Skeleton, Translator};
 use crate::bridge::{BridgeOp, BridgeReply};
@@ -227,32 +228,26 @@ impl LocalPhone {
         phone.is_locked().await
     }
 
-    /// The same for what asks and presses many times in a row, which only an open phone may be asked for: it ends as soon as the phone is
-    /// locked.
+    /// The same for what asks and presses many times in a row: once the phone has told of its lock, nothing more is asked or pressed until
+    /// it has said that it is open.
     async fn carry_out_unless_locked(&mut self, op: BridgeOp, last_app: &str) -> BridgeReply {
         // it listens since the lock was asked for
         let Some(mut news) = self.news.take() else { return BridgeReply::Error { text: "nobody would tell if the phone was locked".into() } };
         let mut route = self.route.clone();
-        let mut is_open = true;
         // whoever cannot say whether it is locked counts as locked
-        let locked = until_locked(async || news.next().await.is_some(), async || phone::is_locked(&mut route).await.unwrap_or(true), &mut is_open);
-        let reply = tokio::select! {
-            biased;
-            () = locked => None,
-            reply = self.carry_out(op, last_app) => Some(reply),
-        };
-        // otherwise the lock is asked for once more before the next step
-        if is_open {
-            self.news = Some(news);
-        }
-        reply.unwrap_or_else(|| {
+        let reply = unless_locked(self.carry_out(op, last_app), async || news.next().await.is_some(), async || phone::is_locked(&mut route).await.unwrap_or(true)).await;
+        let Some(reply) = reply else {
             // it was left in the middle of a question, and whoever asks next must not get the answer
             self.phone = None;
-            BridgeReply::Error { text: LOCKED.into() }
-        })
+            return BridgeReply::Error { text: LOCKED.into() };
+        };
+        self.news = Some(news);
+        reply
     }
 
     async fn carry_out(&mut self, op: BridgeOp, last_app: &str) -> BridgeReply {
+        // to ask for the lock the services may have had to be opened, and whoever waits has waited for that, too
+        let time_left = abilities::LONGEST_IN_ONE.saturating_sub(self.asked_lock);
         let phone = match self.at_work().await {
             Ok(phone) => phone,
             Err(PhoneError::Ax(error)) => return map_ax_error(error),
@@ -271,18 +266,22 @@ impl LocalPhone {
                 Ok(apps) => BridgeReply::Apps { apps },
                 Err(e) => BridgeReply::Error { text: e.to_string() },
             },
+            BridgeOp::CloseApps { chosen } => close_apps(phone, &chosen, time_left).await,
             op => perform(phone, op, last_app).await,
         }
     }
 }
 
-/// Returns as soon as the phone is locked. `has_changed` waits for news about its lock and says no if there will be none any more. `is_open`
-/// is what is known for certain at every moment, because nobody may wait for this to its end.
-async fn until_locked(mut has_changed: impl AsyncFnMut() -> bool, mut is_locked: impl AsyncFnMut() -> bool, is_open: &mut bool) {
-    while *is_open {
-        let is_told = has_changed().await;
-        *is_open = false;
-        *is_open = is_told && !is_locked().await;
+/// What comes of the deed, or nothing if the phone was locked before its end. `has_changed` waits for news about the lock and says no if there
+/// will be none any more. While the phone is asked whether it is locked, which takes up to a second, the deed stands still.
+async fn unless_locked<T>(deed: impl Future<Output = T>, mut has_changed: impl AsyncFnMut() -> bool, mut is_locked: impl AsyncFnMut() -> bool) -> Option<T> {
+    let mut deed = pin!(deed);
+    loop {
+        tokio::select! {
+            biased;
+            is_told = has_changed() => if !is_told || is_locked().await { return None },
+            done = &mut deed => return Some(done),
+        }
     }
 }
 
@@ -406,10 +405,7 @@ pub async fn perform<D: Device>(phone: &mut D, op: BridgeOp, last_app: &str) -> 
             Ok(value) => BridgeReply::Bool { value },
             Err(e) => BridgeReply::Error { text: e.to_string() },
         },
-        BridgeOp::CloseApps { chosen } => match abilities::sweep(&chosen, phone, abilities::LONGEST_IN_ONE).await {
-            Ok(swept) => BridgeReply::Swept { swept },
-            Err(trouble) => map_trouble(trouble),
-        },
+        BridgeOp::CloseApps { chosen } => close_apps(phone, &chosen, abilities::LONGEST_IN_ONE).await,
         BridgeOp::Turn { place, is_on } => match abilities::turn_at(&place, is_on, phone).await {
             Ok(()) => BridgeReply::Ok,
             Err(trouble) => map_trouble(trouble),
@@ -433,6 +429,13 @@ pub async fn perform<D: Device>(phone: &mut D, op: BridgeOp, last_app: &str) -> 
         },
         // these need the phone itself
         BridgeOp::Picture | BridgeOp::IsLocked | BridgeOp::Apps => BridgeReply::Error { text: "not here".into() },
+    }
+}
+
+async fn close_apps<D: Device>(phone: &mut D, chosen: &Chosen, longest: Duration) -> BridgeReply {
+    match abilities::sweep(chosen, phone, longest).await {
+        Ok(swept) => BridgeReply::Swept { swept },
+        Err(trouble) => map_trouble(trouble),
     }
 }
 
@@ -477,6 +480,8 @@ pub async fn try_out(record: &[u8], port: u16, tell: &(dyn Fn(&str) + Sync)) -> 
 
 #[cfg(test)]
 mod tests {
+    use std::cell::{Cell, RefCell};
+
     use idevice::rsd::{RsdHandshake, RsdService};
     use idevice::tcp::adapter::Adapter;
     use socket2::SockRef;
@@ -487,44 +492,46 @@ mod tests {
     use crate::ax::session::SERVICE;
     use crate::way::Kind;
 
-    /// News may be about an open phone, too. As soon as it is locked, or nobody tells any more, nothing is pressed.
-    #[tokio::test(start_paused = true)]
-    async fn a_deed_ends_when_the_phone_is_locked() {
-        for (news, locked_at) in [(vec![(3, Some(false)), (4, Some(true))], Some(7)), (vec![(2, None)], Some(2)), (vec![(5, Some(false))], None)] {
-            let (mut told, asked) = (news.clone().into_iter(), std::cell::Cell::new(false));
-            let has_changed = async || {
-                let Some((after, is_locked)) = told.next() else { return std::future::pending().await };
-                tokio::time::sleep(Duration::from_secs(after)).await;
-                asked.set(is_locked.unwrap_or(false));
-                is_locked.is_some()
-            };
-            let (mut presses, mut is_open, start) = (0, true, Clock::now());
-            let deed = async {
-                for _ in 0..10 {
-                    tokio::time::sleep(Duration::from_millis(999)).await;
-                    presses += 1;
-                }
-            };
-            let is_done = tokio::select! {
-                biased;
-                () = until_locked(has_changed, async || asked.get(), &mut is_open) => false,
-                () = deed => true,
-            };
-            assert_eq!((is_done, is_open, presses), (locked_at.is_none(), locked_at.is_none(), locked_at.unwrap_or(10)), "{news:?}");
-            assert_eq!(start.elapsed().as_secs(), locked_at.unwrap_or(9), "{news:?}");
-        }
-    }
+    /// When it is told, and what the phone answers then: whether it is locked, or that nobody tells any more.
+    type Told = &'static [(u64, Option<bool>)];
 
-    /// It was done while the phone was still being asked: the next one asks again.
-    #[tokio::test]
-    async fn a_lock_that_nobody_has_told_yet_is_not_taken_for_open() {
-        let mut is_open = true;
-        tokio::select! {
-            biased;
-            () = until_locked(async || true, async || std::future::pending().await, &mut is_open) => panic!("it never says"),
-            () = std::future::ready(()) => {}
+    /// News may be about an open phone, too. From the moment of the news nothing is pressed until the phone has said that it is open, however
+    /// long that takes, and nothing at all if it is locked or nobody tells any more.
+    #[tokio::test(start_paused = true)]
+    async fn nothing_is_pressed_between_the_news_of_a_lock_and_the_answer() {
+        // and when the last press may be
+        let cases: [(Told, Option<u64>); 4] = [(&[(1000, Some(false)), (2500, Some(true))], Some(2500)), (&[(2000, Some(true))], Some(2000)), (&[(2000, None)], Some(2000)), (&[(2000, Some(false))], None)];
+        for question in [0, 50, 300, 800, 3000].map(Duration::from_millis) {
+            for (news, locked_at) in cases {
+                let (mut told, answer, is_asking, presses, start) = (news.iter(), Cell::new(true), Cell::new(false), RefCell::new(Vec::new()), Clock::now());
+                let has_changed = async || {
+                    let Some((at, is_locked)) = told.next() else { return std::future::pending().await };
+                    tokio::time::sleep_until(start + Duration::from_millis(*at)).await;
+                    answer.set(is_locked.unwrap_or(true));
+                    is_locked.is_some()
+                };
+                let is_locked = async || {
+                    is_asking.set(true);
+                    tokio::time::sleep(question).await;
+                    is_asking.set(false);
+                    answer.get()
+                };
+                let deed = async {
+                    for _ in 0..20 {
+                        tokio::time::sleep(Duration::from_millis(280)).await;
+                        assert!(!is_asking.get(), "pressed while the phone was asked, {question:?}, {news:?}");
+                        presses.borrow_mut().push(start.elapsed().as_millis());
+                    }
+                };
+                let is_done = unless_locked(deed, has_changed, is_locked).await.is_some();
+                let presses = presses.into_inner();
+                assert_eq!(is_done, locked_at.is_none(), "{question:?}, {news:?}");
+                match locked_at {
+                    Some(at) => assert!(presses.len() >= 3 && presses.iter().all(|press| *press <= at.into()), "{question:?}, {news:?}: {presses:?}"),
+                    None => assert_eq!(presses.len(), 20, "{question:?}, {news:?}"),
+                }
+            }
         }
-        assert!(!is_open);
     }
 
     #[tokio::test]
