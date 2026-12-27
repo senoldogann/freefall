@@ -210,12 +210,12 @@ impl Service {
         }
         let known = match &wish.share {
             // a way that is known is gone without a thought, and nobody would ask whether this was said to us
-            None if guess.is_none() && wish.is_called => self.known(wish.request, catalog, wish.recent(&self.talk)),
+            None if guess.as_ref().is_none_or(|guess| guess.thought.is_none()) && wish.is_called => self.known(wish.request, catalog, wish.recent(&self.talk)),
             Some(Share { alone: Some(alone), .. }) => self.known_part(alone, catalog),
             _ => None,
         };
         // what he names stands on the page he looks at: then nothing else of that name is meant, and nobody has to say where it is
-        let at_hand = page.or(guess.as_ref().map(|guess| &guess.screen)).filter(|_| known.as_ref().is_none_or(Known::is_page)).and_then(|page| pressed_at_once(wish, page));
+        let at_hand = page.or(guess.as_ref().and_then(|guess| guess.thought.as_ref()).map(|thought| &thought.screen)).filter(|_| known.as_ref().is_none_or(Known::is_page)).and_then(|page| pressed_at_once(wish, page));
         let (known, guess) = match at_hand {
             Some(lines) => {
                 if let Some(guess) = guess {
@@ -227,9 +227,11 @@ impl Service {
         };
         let from = known.as_ref().map(|known| known.from);
         let (pattern, lines) = known.map_or((None, Vec::new()), |known| (known.pattern, known.lines));
-        let is_ahead = guess.is_some();
-        let is_following = match &guess {
-            Some(guess) => guess.is_following,
+        // of a guess about the wrong page only the search is left
+        let (thought, mut ahead) = guess.map_or((None, None), |guess| (guess.thought, guess.search));
+        let is_ahead = thought.is_some();
+        let is_following = match &thought {
+            Some(thought) => thought.is_following,
             None => self.talk.goes_on(),
         };
         let (stop, stopped) = watch::channel(false);
@@ -254,9 +256,9 @@ impl Service {
         if wish.is_watched && wish.share.is_none() {
             self.last = Some(Begun { id: wish.id.to_owned(), result: ToApp::Failed { text: BROKE_OFF.to_owned() } });
         }
-        let (begin, mut ahead) = match guess {
-            Some(guess) => (Start::Asked(guess.screen), guess.search),
-            None => (page.cloned().map_or(Start::Blank, Start::Seen), None),
+        let begin = match thought {
+            Some(thought) => Start::Asked(thought.screen),
+            None => page.cloned().map_or(Start::Blank, Start::Seen),
         };
         let start = Instant::now();
         // nobody watches planned work, so there is nobody to ask
