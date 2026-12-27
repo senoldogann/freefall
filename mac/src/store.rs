@@ -523,16 +523,17 @@ pub fn keep_introduction(udid: &str, record: &[u8]) -> Result<(), StoreError> {
 #[derive(Debug, Clone, Copy, Default, Serialize, Deserialize)]
 struct Place {
     address: Option<Ipv4Addr>,
+    port: Option<u16>,
 }
 
 /// Nothing until the Mac was introduced and the app has told the address.
 pub fn anywhere(udid: &str) -> Result<Option<Anywhere>, StoreError> {
     let place = Shelf::<Place>::load("place.json")?.content;
-    Ok(place.address.and_then(|address| Some(Anywhere { address, record: introduction(udid)? })))
+    Ok(place.address.and_then(|address| Some(Anywhere { address, port: place.port, record: introduction(udid)? })))
 }
 
-pub fn keep_place(address: Ipv4Addr) -> Result<(), StoreError> {
-    Shelf::<Place>::load("place.json")?.replace(Place { address: Some(address) })
+pub fn keep_place(address: Ipv4Addr, port: Option<u16>) -> Result<(), StoreError> {
+    Shelf::<Place>::load("place.json")?.replace(Place { address: Some(address), port })
 }
 
 const BRAIN: &str = "dev.freefall.brain";

@@ -113,3 +113,18 @@ async fn directory_close_uses_the_port_returned_by_the_tunnel() {
     assert_failure(result, Stage::ServiceDirectory, port, PortSource::TunnelReply, "UnexpectedEof");
     task.await.expect("peer finished");
 }
+
+#[tokio::test]
+async fn a_phone_at_another_port_is_reached_and_a_stale_port_falls_back_once() {
+    let listener = TcpListener::bind((LOCALHOST, 0)).await.expect("listen");
+    let announced = listener.local_addr().expect("address").port();
+    // only the announced port listens; the usual one is somewhere else entirely
+    let Answer::Open((_, port)) = call_at(LOCALHOST, Some(announced), 49152).await else { panic!("reached") };
+    assert_eq!(port, (announced, PortSource::Announced));
+    drop(listener);
+    // the announced port is stale now, and the usual one answers
+    let usual = TcpListener::bind((LOCALHOST, 0)).await.expect("listen");
+    let usual_port = usual.local_addr().expect("address").port();
+    let Answer::Open((_, port)) = call_at(LOCALHOST, Some(announced), usual_port).await else { panic!("reached by the usual port") };
+    assert_eq!(port, (usual_port, PortSource::Usual));
+}

@@ -46,6 +46,8 @@ struct AppearanceTests {
         #expect(picture.width == 250 && picture.height == 300)
         #expect(try await stills.drawn(look, key, scale: 2) === picture)
         let data = try #require(picture.dataProvider?.data as Data?)
-        #expect(Set(data.prefix(picture.bytesPerRow * 200).map { $0 / 16 }).count > 3)
+        // once on GitHub nearly nothing was there (2026-12-27), and never in 60 drawings on a Mac: the shades tell what it was
+        let shades = Dictionary(grouping: data.prefix(picture.bytesPerRow * 200).map { $0 / 16 }, by: \.self).mapValues(\.count)
+        #expect(shades.count > 3, "\(shades)")
     }
 }

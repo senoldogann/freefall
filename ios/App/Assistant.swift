@@ -72,6 +72,7 @@ final class Assistant {
     private var isLocked: Bool { locked != nil || !UIApplication.shared.isProtectedDataAvailable }
     private static let timeToLock = Duration.seconds(15)
     @ObservationIgnored private var toldAddress: String?
+    @ObservationIgnored private var toldPort: UInt16?
     /// What the Mac is doing, while it works.
     @ObservationIgnored private var doing: Doing?
     @ObservationIgnored private var wasOutside = false
@@ -283,11 +284,12 @@ final class Assistant {
     /// The phone's own tunnel is open or gone, or the phone was locked, or it has come or gone outside.
     private func ownWayChanged() {
         link.isIntroduced = ownWay.state.isIntroduced
-        if let address = ownWay.state.address, address != toldAddress {
+        let port = ownWay.state.port
+        if let address = ownWay.state.address, address != toldAddress || port != toldPort {
             // whoever came in by the address from before does not hear this any more
-            toldAddress = address
-            link.open()
-            link.send(.place(address))
+            if address != toldAddress { link.open() }
+            (toldAddress, toldPort) = (address, port)
+            link.send(.place(address, port: port))
         }
         // the line of a Mac that was in the phone may have died with the Wi-Fi, without a word
         let hasGoneOut = ownWay.state.isShutOut && !wasOutside
@@ -707,7 +709,7 @@ final class Assistant {
             // before anything else, because the Mac works on the app that is in front
             visitor.macCame()
             link.send(.settings(WireSettings(trust.current(at: .now))))
-            if let address = PrivateNetwork.address { link.send(.place(address)) }
+            if let address = PrivateNetwork.address { link.send(.place(address, port: ownWay.state.port)) }
         }
         guard phase == .working || phase == .asking else { return }
         waiting?.cancel()
