@@ -47,6 +47,10 @@ In this order since 2026-12-27, agreed with the owner. Nobody opens a pull reque
    (2.3 of 12.7 s, 2026-12-26 22:14) is gone since the same evening, 20 of 20 made-up questions are one line instead of 11. The search itself takes 4.0 instead of 5.6 s since 2026-12-27, 28 questions of the exam; on the phone
    3.9 to 4.2 s from the end of the sentence, before 8 to 13. The weather of another place goes the same way, 4.6 to 5.3 s instead of 9 to 20 (#105). Since the same day a question that is
    surely for the internet is searched as soon as he pauses, beside the thought: about 1 s less, 3.1 to 4.0 s on the phone. Open: a week of his own questions; how often it is searched for nothing is in the log.
+   Whatever Claude does waits for about 1.03 s of silence first. Since 2026-12-27 the app counts how often he goes on after a sentence that sounded complete (`pauses` in the log,
+   #121). Read from 2027-01-03 on, without the rehearsed ones: below 1 in 50 the pause is halved for such sentences, above it a cut sentence has to be taken up again first.
+   Told since 2026-12-27: what was planned and came to nothing (#115, proved on the phone by ending the service in the middle), a plan that is deleted (#113), and what became of a
+   request when the Mac goes away (#122: after 11 and 19 s instead of about 50; open: on mobile data). Open: a yes that is given while the line is broken is lost and confirmed all the same.
    An alarm "an hour before tomorrow's meeting" was set for today by the real Claude, because "14:00" alone is the next time it is two. Since 2026-12-27 a time without
    its day is sent back where he spoke of a day, and a part of a job names the date: 6 of 6 right at the first try, at night, when it had been wrong twice.
    Whoever is not found: on 2026-12-27 the phone looked 20 s for a name that was nowhere in WhatsApp. What a search has found is gone through once now, and not at all where
@@ -59,7 +63,8 @@ In this order since 2026-12-27, agreed with the owner. Nobody opens a pull reque
    a. A phone that never saw a Mac: does Developer Mode appear, does the app pair with the phone itself, does it bring the developer image. Needs such a phone.
    b. A build through TestFlight: does the review let it pass. Researched 2026-12-27: it is the only way that has been seen to work, one app of this kind is there
       openly; the App Store, other stores and a website of our own are out as Freefall works today. Tried after (a), with everything told to the review.
-      Being prepared since 2026-12-27, without code: how the agent lives in the app and the way in page by page (c, d), and how English gets in (line 9).
+      Prepared since 2026-12-27, without code: how the agent lives in the app (c, d; research_notes/2026-12-27-phone-brain-design.md: the hands need no change), what stands
+      between today's app and TestFlight (b), and how English gets in (line 9; research_notes/2026-12-27-english-inventory.md). Open: the pages for pairing and the developer image.
    c. The brain on the phone: the agent of `mac/` runs there, Claude is asked with a key or the credits of the plan. Until then the phone does by itself what needs no
       thought: abilities and opening apps. Who thinks is chosen on the page "Beyin"; the Claude app through its intent "Ask Claude" is tried first, because it counts
       toward the owner's plan (does it give its text back, unseen, and how fast).

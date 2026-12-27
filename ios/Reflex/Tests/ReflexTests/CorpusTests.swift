@@ -25,6 +25,18 @@ struct CorpusTests {
 
     private static let noon = format.date(from: "2026-12-24 13:10")!
 
+    /// One corpus row and what the parser gave for it.
+    private struct Outcome {
+        let id: String
+        let intent: String
+        let sentence: String
+        let expected: String
+        let actual: String
+
+        var isCorrect: Bool { actual == expected }
+        var isWrong: Bool { actual != expected && actual != "-" }
+    }
+
     private func rows(_ name: String) throws -> [[String]] {
         let url = try #require(Bundle.module.url(forResource: name, withExtension: "tsv"), "\(name).tsv is missing")
         let text = try String(contentsOf: url, encoding: .utf8)
@@ -66,20 +78,58 @@ struct CorpusTests {
         }
     }
 
+    /// Run a corpus file through the parser, one outcome per row, in file order.
+    private func outcomes(_ name: String) throws -> [Outcome] {
+        let reflex = Reflex(calendar: Self.calendar)
+        return try rows(name).filter { $0.count == 4 }.map { columns in
+            Outcome(
+                id: columns[0], intent: columns[1], sentence: columns[2], expected: columns[3],
+                actual: short(reflex.order(for: columns[2], now: Self.noon))
+            )
+        }
+    }
+
+    private static let goldenHeader = "id\tintent\tsentence\texpected\tactual"
+
+    /// One line per sentence: the sentence, what was expected and what the parser gave.
+    private static func goldenLine(_ outcome: Outcome) -> String {
+        [outcome.id, outcome.intent, outcome.sentence, outcome.expected, outcome.actual].joined(separator: "\t")
+    }
+
     /// The parser runs on the development set, misunderstands nothing, and stays at least as good as today.
     @Test func theParserUnderstandsTheDevelopmentSetAndMisunderstandsNothing() throws {
-        let reflex = Reflex(calendar: Self.calendar)
-        var correct = 0
-        var wrong: [String] = []
-        for columns in try rows("dev") where columns.count == 4 {
-            let sentence = columns[2]
-            let expected = columns[3]
-            let actual = short(reflex.order(for: sentence, now: Self.noon))
-            if actual == expected { correct += 1 }
-            else if actual != "-" { wrong.append("\(columns[0]): \(sentence): expected \(expected), got \(actual)") }
-        }
+        let outcomes = try outcomes("dev")
+        let wrong = outcomes.filter(\.isWrong).map { "\($0.id): \($0.sentence): expected \($0.expected), got \($0.actual)" }
+        let correct = outcomes.filter(\.isCorrect).count
         #expect(wrong.isEmpty, "misunderstood: \(wrong.joined(separator: " | "))")
         #expect(correct >= 690, "correct \(correct), expected at least 690")
+    }
+
+    /// The held set is pinned in `held.golden.tsv`: the parser must give the same answer for every row.
+    /// If a row differs, the failure names the first one with its sentence, expected answer and what came out.
+    @Test func theHeldSetMatchesItsGoldenFile() throws {
+        let url = try #require(Bundle.module.url(forResource: "held.golden", withExtension: "tsv"), "held.golden.tsv is missing")
+        let golden = try String(contentsOf: url, encoding: .utf8)
+        let goldenLines = golden.split(whereSeparator: \.isNewline).map(String.init)
+        let outcomes = try outcomes("held")
+        let expectedLines = [Self.goldenHeader] + outcomes.map(Self.goldenLine)
+        let differing = (0..<max(goldenLines.count, expectedLines.count)).filter { index in
+            let actual = index < expectedLines.count ? expectedLines[index] : nil
+            let stored = index < goldenLines.count ? goldenLines[index] : nil
+            return actual != stored
+        }
+        guard let first = differing.first else { return }
+        let message: String
+        if first == 0 {
+            message = "header: expected \"\(expectedLines[0])\", got \"\(goldenLines.first ?? "no line")\""
+        } else if first - 1 < outcomes.count {
+            let row = outcomes[first - 1]
+            let stored = first < goldenLines.count ? goldenLines[first] : "no line"
+            message = "row \(first) of \(outcomes.count): \(row.id) \"\(row.sentence)\": expected \(row.expected), got \(row.actual) (golden has \"\(stored)\")"
+        } else {
+            message = "golden has an extra line at \(first): \"\(goldenLines[first])\""
+        }
+        #expect(differing.isEmpty, "held.golden.tsv differs (\(differing.count) line(s)); first: \(message)")
     }
 
     @Test func theKnownMistakesAreInTheDevelopmentSet() throws {

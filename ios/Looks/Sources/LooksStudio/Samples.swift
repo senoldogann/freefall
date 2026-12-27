@@ -61,7 +61,7 @@ public enum Samples {
         case .working: Flight(phase: phase, altitude: 0.43, heard: "Ali'ye geliyorum yaz", status: "WhatsApp açılıyor", inquiry: nil)
         case .asking: Flight(phase: phase, altitude: 0.2, heard: "Ali'ye geliyorum yaz", status: inquiry.question, inquiry: inquiry)
         case .landed: Flight(phase: phase, altitude: 0, heard: "Yarın hava nasıl olacak?", status: "Yarın Oulu'da kar var. En yüksek 2°, en düşük -1°.", inquiry: nil)
-        case .failed: Flight(phase: phase, altitude: 0.5, heard: "Netflix'i aç", status: "Mac'ine ulaşamıyorum. Uyuyor ya da başka bir ağda olabilir.", inquiry: nil)
+        case .failed: Flight(phase: phase, altitude: 0.5, heard: "Netflix'i aç", status: "Mac'ine ulaşamadım, isteğini göndermedim. Bir daha söyle.", inquiry: nil)
         }
     }
 
