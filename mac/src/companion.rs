@@ -26,7 +26,7 @@ use crate::consent::Inquiry;
 use crate::core::catalog::App;
 use crate::core::job;
 use crate::core::narrate::Doing;
-use crate::core::order::Order;
+use crate::core::order::{Order, Receipt};
 use crate::core::page::{Correction, Forgotten, Page};
 use crate::core::settings::Settings;
 use crate::phone::Phone;
@@ -94,7 +94,7 @@ pub enum FromApp {
     /// The app has answered him by itself, so what was said here before that is not the last thing any more.
     Answered,
     /// What came of `ToApp::Order`: what to tell the owner, or why it did not work.
-    Did { id: String, is_done: bool, text: String },
+    Did { id: String, #[serde(flatten)] receipt: Receipt },
     /// Sent after every greeting and whenever the owner changes something.
     Settings { settings: Settings },
     /// The owner does not want the task or job with this number any more.
@@ -672,6 +672,14 @@ mod tests {
     }
     use crate::core::guard::Mode;
     use crate::core::page::{Kind, Row};
+
+    #[test]
+    fn receipt_history_survives_the_wire() {
+        let read = |extra: &str| serde_json::from_str::<FromApp>(&format!(r#"{{"type":"did","id":"fixture","is_done":false,"text":"fixture"{extra}}}"#)).expect("an answer");
+        let old = read("");
+        assert_eq!(old, read(r#","prior_unknown":false"#));
+        assert_ne!(old, read(r#","prior_unknown":true"#));
+    }
 
     #[test]
     fn both_sides_speak_the_same_lines() {
