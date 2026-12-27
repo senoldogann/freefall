@@ -9,6 +9,7 @@ use super::{Agent, Errand, Next, Stop, doubt, now, refuse};
 use crate::core::action::Action;
 use crate::core::ledger::State;
 use crate::core::order::{self, Order};
+use crate::core::public;
 use crate::ports::{Device, Mind};
 
 /// Taking longer than this, an order counts as failed. The weather comes from the internet.
@@ -37,7 +38,9 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         };
         if let Some(place) = place.filter(|_| self.task.web.is_some()) {
             // the same that our app tells of a day; whoever wants the wind or an hour is sent to the internet by Claude itself
-            return self.look_up(&format!("{place}, {day}: hava nasıl olacak, en düşük ve en yüksek sıcaklık kaç derece, yağış bekleniyor mu?")).await;
+            let question = format!("{place}, {day}: hava nasıl olacak, en düşük ve en yüksek sıcaklık kaç derece, yağış bekleniyor mu?");
+            // his own words are being looked up already where they are nothing but this question
+            return self.look_up(if public::surely(self.task.request, &[]) { self.task.request } else { &question }).await;
         }
         let Some(app) = self.catalog.name(WEATHER).filter(|_| self.phone.is_in_reach()).map(str::to_owned) else { return Err(Stop::Refused(why)) };
         // whoever thinks without a search of the internet
