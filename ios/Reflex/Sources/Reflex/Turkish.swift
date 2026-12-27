@@ -176,7 +176,7 @@ public struct Turkish: Sendable {
     }
 
     private static func digits(_ text: String) -> String {
-        let words = text.compactMap { $0.wholeNumberValue.map(words) }
+        let words = text.compactMap { $0.wholeNumberValue.map(Self.words) }
         // six of them are easier to follow in two halves
         guard words.count == 6 else { return words.joined(separator: " ") }
         return words[..<3].joined(separator: " ") + ", " + words[3...].joined(separator: " ")
