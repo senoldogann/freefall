@@ -10,22 +10,39 @@ public struct Reflex: Sendable {
     public func order(for sentence: String, now: Date) -> Order? {
         let said = Self.withoutAddress(words(in: sentence))
         let isQuestion = said.contains { ["misin", "misiniz", "musun", "musunuz"].contains($0.plain) }
-        let all = said.filter { !Self.courtesies.contains($0.plain) }
+        var all = said.filter { !Self.courtesies.contains($0.plain) }
+        while let last = all.last, Self.trailingFillers.contains(last.plain) { all.removeLast() }
         guard !all.isEmpty else { return nil }
-        if let timer = timer(all, isQuestion: isQuestion, now: now) { return timer }
-        if let silence = silence(all, isQuestion: isQuestion, now: now) { return silence }
+        let cleaned = Self.corrected(all)
+        if let timer = timer(cleaned, isQuestion: isQuestion, now: now) { return timer }
+        if let silence = silence(cleaned, isQuestion: isQuestion, now: now) { return silence }
         if let loudness = Loudness(all, isQuestion: isQuestion) { return .loudness(loudness) }
         if let answer = Sum.answer(to: sentence, all) ?? Measure.answer(to: all) { return .answer(answer) }
         if let exchange = Exchange(sentence, all) { return .exchange(exchange) }
         if let chance = Chance(all, isQuestion: isQuestion) { return .chance(chance) }
-        if let distance = distance(all, now: now) { return .answer(distance) }
-        guard let (moment, rest) = TimeReader(now: now, calendar: calendar).read(all) else { return nil }
+        if cleaned.contains(where: { $0.plain == "degil" }) { return nil }
+        if Self.mentionsDay(cleaned), cleaned.contains(where: { Self.exclusions.contains($0.plain) }) { return nil }
+        if let near = NearbyKinds.order(cleaned) { return .near(near) }
+        if let distance = distance(cleaned, now: now) { return .answer(distance) }
+        let (command, name) = Self.withoutName(cleaned)
+        guard let (moment, rest) = TimeReader(now: now, calendar: calendar).read(command) else { return nil }
+        // "Müsaitsem yarın yedide alarm kur": the capital of the first word says nothing about a name
+        if let first = rest.first, first == cleaned.first, first.ending == nil, Request.soundsLikeCondition(first) { return nil }
         let request = Request(moment: moment, rest: rest.filter { !["bir", "bi"].contains($0.plain) }, isQuestion: isQuestion, now: now, calendar: calendar)
-        return request.alarms ?? request.alarm ?? request.reminder ?? request.event ?? request.agenda ?? request.weather ?? request.fact ?? request.undo
+        if let name { return name.isEmpty ? nil : request.alarm(named: name) }
+        return request.alarms ?? request.alarm(named: []) ?? request.reminder ?? request.event ?? request.agenda ?? request.weather ?? request.fact ?? request.undo
+    }
+
+    /// "yarın dokuzda alarm kur adı öğle yemeği olsun": what the alarm is called says nothing about when it rings.
+    private static func withoutName(_ words: [Word]) -> (command: [Word], name: [Word]?) {
+        guard let at = words.firstIndex(where: { $0.plain == "adi" }), words[..<at].contains(where: { $0.plain.hasPrefix("alarm") }) else { return (words, nil) }
+        let name = words[(at + 1)...]
+        return (Array(words[..<at]), Array(name.last?.plain == "olsun" ? name.dropLast() : name))
     }
 
     /// "Yedideki alarmı sil", "yarınki 7 alarmını iptal et": the one at seven is the one that rings at seven.
-    private func silence(_ all: [Word], isQuestion: Bool, now: Date) -> Order? {
+    private func silence(_ words: [Word], isQuestion: Bool, now: Date) -> Order? {
+        let all = words
         guard all.contains(where: { $0.plain.hasPrefix("alarm") || $0.plain.hasPrefix("sayac") || $0.plain.hasPrefix("zamanlayici") || $0.plain == "timer" }) else { return nil }
         let days = ["yarinki": "yarin", "bugunku": "bugun", "sabahki": "sabah", "aksamki": "aksam", "geceki": "gece"]
         let bare = all.map { word in
@@ -36,7 +53,8 @@ public struct Reflex: Sendable {
             return isAt ? Word(said: word.said, plain: String(word.plain.dropLast(2)), ending: nil) : word
         }
         guard let (moment, rest) = TimeReader(now: now, calendar: calendar).read(bare) else { return nil }
-        return Request(moment: moment, rest: rest.filter { !["bir", "bi"].contains($0.plain) }, isQuestion: isQuestion, now: now, calendar: calendar).silence
+        let remaining = rest.filter { !["bir", "bi"].contains($0.plain) }
+        return Request(moment: moment, rest: remaining, isQuestion: isQuestion, now: now, calendar: calendar).silence
     }
 
     /// What people call somebody they ask for something. In the middle of a sentence it may be what it is about.
@@ -57,6 +75,62 @@ public struct Reflex: Sendable {
         "lutfen", "bana", "hadi", "hemen", "simdi", "acaba", "freefall", "hey", "misin", "misiniz", "musun", "musunuz", "benim", "tam",
         "e", "ee", "eee", "i", "ii", "iii", "hmm", "sey", "ya", "kanka", "abi", "abla", "hocam", "canim", "tatlim",
     ]
+
+    private static let trailingFillers: Set<String> = ["gitsin", "bakalim", "bakayim"]
+
+    /// Words that turn a day into an exclusion or a condition: never understood as a plain order.
+    private static let exclusions: Set<String> = ["haric", "disinda", "haricinde", "degil", "ama", "sadece", "yalniz"]
+
+    private static let dayBases = ["pazartesi", "sali", "carsamba", "persembe", "cuma", "cumartesi", "pazar", "ocak", "subat", "mart", "nisan", "mayis", "haziran", "temmuz", "agustos", "eylul", "ekim", "kasim", "aralik", "bugun", "yarin", "obur", "ertesi", "hafta", "ayin"]
+    private static let monthBases: Set<String> = ["ocak", "subat", "mart", "nisan", "mayis", "haziran", "temmuz", "agustos", "eylul", "ekim", "kasim", "aralik"]
+    private static let dayEndings: Set<String> = ["", "a", "e", "ya", "ye", "da", "de", "ta", "te", "dan", "den", "tan", "ten", "i", "u", "yi", "yu", "in", "un", "nin", "nun", "lar", "ler", "lari", "leri", "ki", "daki", "deki", "taki", "teki"]
+
+    private static func isDayWord(_ word: Word) -> Bool {
+        dayBases.contains { base in
+            guard word.plain.hasPrefix(base) else { return false }
+            return dayEndings.contains(String(word.plain.dropFirst(base.count)))
+        }
+    }
+
+    private static func mentionsDay(_ words: [Word]) -> Bool { words.contains(where: isDayWord) }
+
+    private static func isLocativeCity(_ word: Word) -> Bool {
+        guard word.said.first?.isUppercase == true else { return false }
+        if let ending = word.ending { return ["de", "da", "te", "ta"].contains(ending) }
+        return ["de", "da", "te", "ta"].contains { word.plain.hasSuffix($0) && word.plain.count > $0.count + 1 }
+    }
+
+    /// Fillers and corrections: "pardon", a leading "yok yok", and "X değil Y" only for two days, two place kinds or two suffixed cities.
+    private static func corrected(_ words: [Word]) -> [Word] {
+        let cleaned = words.filter { $0.plain != "pardon" }
+        var start = 0
+        while start < cleaned.count && cleaned[start].plain == "yok" { start += 1 }
+        let input = Array(cleaned[start...])
+        var kept: [Word] = []
+        var at = 0
+        while at < input.count {
+            let word = input[at]
+            if word.plain == "degil", at + 1 < input.count, !["mi", "mu"].contains(input[at + 1].plain),
+               canCorrect(kept, next: input[at + 1], after: Array(input[(at + 1)...])) {
+                let x = kept.last!
+                let drop = monthBases.contains(x.plain) && kept.count >= 2 && Int(kept[kept.count - 2].plain) != nil ? 2 : 1
+                kept.removeLast(min(drop, kept.count))
+                at += 1
+                continue
+            }
+            kept.append(word)
+            at += 1
+        }
+        return kept
+    }
+
+    private static func canCorrect(_ kept: [Word], next: Word, after: [Word]) -> Bool {
+        guard let x = kept.last else { return false }
+        let look = [next] + Array(after.prefix(3))
+        if isDayWord(x), look.contains(where: isDayWord) { return true }
+        if NearbyKinds.isKind(x), look.contains(where: NearbyKinds.isKind) { return true }
+        return isLocativeCity(x) && isLocativeCity(next)
+    }
 
     /// "15 Haziran'a kaç gün var", "yılbaşına kaç hafta kaldı", "29 Mayıs hangi gün", "100 gün sonra günlerden ne"
     private func distance(_ all: [Word], now: Date) -> String? {
@@ -100,11 +174,16 @@ public struct Reflex: Sendable {
                 at += 1
             }
         }
+        var isCountDown = false
+        if rest.count >= 2, Array(rest.suffix(2)) == ["geri", "say"] {
+            rest.removeLast(2)
+            isCountDown = true
+        }
         let nouns: Set<String> = ["zamanlayici", "zamanlayiciyi", "sayac", "sayaci", "timer", "geri", "sayim"]
         let wants = rest.filter { !nouns.contains($0) && !["bir", "bi"].contains($0) }
         guard seconds > 0, wants.count <= 1 else { return nil }
         let isNamed = rest.contains(where: nouns.contains)
-        let isWanted = wants.isEmpty ? isNamed : Verb.is(wants[0], among: isNamed ? ["kur", "baslat", "ayarla", "ac", "koy"] : ["say"], isQuestion: isQuestion)
+        let isWanted = isCountDown && wants.isEmpty ? true : (wants.isEmpty ? isNamed : Verb.is(wants[0], among: isNamed ? ["kur", "baslat", "ayarla", "ac", "koy", "yap"] : ["say"], isQuestion: isQuestion))
         return isWanted ? .timer(seconds: seconds) : nil
     }
 }
@@ -130,57 +209,124 @@ private struct Request {
 
     private func isVerb(_ word: Word, _ stems: [String]) -> Bool { Verb.is(word.plain, among: stems, isQuestion: isQuestion) }
 
+    /// "hatırlat" and "unutturma" both ask for a reminder, "unuttur" asks for the opposite.
+    private func isReminderWord(_ word: Word) -> Bool {
+        isVerb(word, ["hatirlat"]) || ["unutturma", "unutturmasana", "unutturmayin", "unutturmasin"].contains(word.plain)
+    }
+
     /// Nothing is said but these words, and at least one of `anchors` is.
     private func isOnly(_ anchors: Set<String>, with others: Set<String>) -> Bool {
         plain.contains(where: anchors.contains) && plain.allSatisfy { anchors.contains($0) || others.contains($0) }
     }
 
-    var alarm: Order? {
+    /// With the name that was said after the command, or none.
+    func alarm(named name: [Word]) -> Order? {
+        guard name.count <= 3, Self.isPlain(name) else { return nil }
         var left = rest
         let wake = left.firstIndex { isVerb($0, ["uyandir", "kaldir"]) }
-        if let wake {
-            left.remove(at: wake)
-            guard let me = left.firstIndex(where: { $0.plain == "beni" }) else { return nil }
-            left.remove(at: me)
-        } else {
-            guard let noun = left.firstIndex(where: { ["alarm", "alarmi", "alarmimi"].contains($0.plain) }) else { return nil }
-            left.remove(at: noun)
-            guard let verb = left.firstIndex(where: { isVerb($0, ["kur", "ayarla", "koy", "ekle", "calsin", "olsun"]) }) else { return nil }
-            left.remove(at: verb)
+        let namedVerbs = ["kur", "ayarla", "koy", "ekle", "calsin", "olsun"]
+        // "beşi yirmi geçe çalsın": a clock and the verb alone set an alarm
+        if wake == nil, name.isEmpty, left.count == 1, isVerb(left[0], ["calsin"]) {
+            guard let date = moment.date(after: now, calendar: calendar, for: .alarm) else { return nil }
+            return .alarm(Order.Alarm(at: date, days: moment.days, label: ""))
         }
-        // "okul için alarm kur" names it; other words mean something else
-        if left.last?.plain == "icin" { left.removeLast() } else if !left.isEmpty { return nil }
-        guard left.count <= 3, Self.isPlain(left), let date = moment.date(after: now, calendar: calendar, for: wake == nil ? .alarm : .waking) else { return nil }
-        return .alarm(Order.Alarm(at: date, days: moment.days, label: title(left)))
+        var labelWords: [Word]
+        var noun: String?
+        if let wake {
+            guard name.isEmpty else { return nil }
+            let verb = left[wake]
+            left.remove(at: wake)
+            if let me = left.firstIndex(where: { $0.plain == "beni" }) {
+                left.remove(at: me)
+                labelWords = left
+            } else if left.isEmpty, isVerb(verb, ["uyandir"]), moment.clock?.spoken == true {
+                labelWords = []
+            } else {
+                return nil
+            }
+        } else {
+            guard let at = left.firstIndex(where: { ["alarm", "alarmi", "alarmimi"].contains($0.plain) }) else { return nil }
+            noun = left[at].plain
+            let after = Array(left[(at + 1)...])
+            guard after.count <= 1, after.allSatisfy({ isVerb($0, namedVerbs) }) else { return nil }
+            labelWords = Array(left[..<at])
+        }
+        // "dokuzda akşam yemeği için": of what, or when? In a name said after the command it is clear
+        if labelWords.contains(where: { TimeReader.isPart($0.plain) }) { return nil }
+        if !name.isEmpty, !labelWords.isEmpty { return nil }
+        guard let label = name.isEmpty ? Self.alarmLabel(labelWords, noun: noun) : name,
+              let title = title(label),
+              let date = moment.date(after: now, calendar: calendar, for: wake == nil ? .alarm : .waking) else { return nil }
+        return .alarm(Order.Alarm(at: date, days: moment.days, label: title))
     }
 
-    /// "14:00 alarmını sil", "bütün alarmları kapat", "sayacı iptal et"
+    /// "okul için alarm" or "okul alarmı": names for an alarm are short and explicit. A bare "alarm kur" takes no compound name.
+    private static func alarmLabel(_ words: [Word], noun: String?) -> [Word]? {
+        var left = words
+        let hasFor = left.last?.plain == "icin"
+        if hasFor { left.removeLast() }
+        if left.isEmpty { return [] }
+        if left.contains(where: { $0.plain == "icin" }) { return nil }
+        if hasFor { return (1...3).contains(left.count) && isPlain(left) ? left : nil }
+        guard noun != "alarm" else { return nil }
+        return left.count == 1 && isPlain(left) ? left : nil
+    }
+
+    /// "14:00 alarmını sil", "bütün alarmları kapat", "sayaçların hepsini iptal et"
     var silence: Order? {
         var left = rest
-        guard let verb = left.lastIndex(where: { isVerb($0, ["sil", "kaldir", "kapat", "durdur", "sustur", "et", "ed"]) }) else { return nil }
+        left.removeAll { TimeReader.isPart($0.plain) }
+        guard let verb = left.lastIndex(where: { isVerb($0, ["sil", "kaldir", "kapat", "durdur", "sustur", "et", "ed", "temizle"]) }) else { return nil }
         // "iptal et", "iptal eder misin"
         let isHalf = isVerb(left.remove(at: verb), ["et", "ed"])
         if isHalf {
             guard let cancel = left.lastIndex(where: { $0.plain == "iptal" }) else { return nil }
             left.remove(at: cancel)
         }
-        let isEvery = left.contains { ["butun", "tum", "hepsini", "tumunu"].contains($0.plain) }
-        left.removeAll { ["butun", "tum", "hepsini", "tumunu", "kurulu", "kurdugun"].contains($0.plain) }
-        let timers: Set<String> = ["sayac", "sayaci", "sayacimi", "sayaclari", "sayaclarimi", "zamanlayici", "zamanlayiciyi", "zamanlayicimi", "zamanlayicilari", "timer"]
-        if left.count == 1, timers.contains(left[0].plain), moment.isEmpty { return .silence(.timers) }
+        let raw = left
+        let allWords: Set<String> = ["butun", "tum", "hepsini", "tumunu"]
+        let isEvery = raw.contains { allWords.contains($0.plain) }
+        // "adı ilaç olan alarmı sil": the name said between adı and olan
+        if moment.isEmpty, raw.count >= 4, raw.first?.plain == "adi", raw[raw.count - 2].plain == "olan", raw.last?.plain.hasPrefix("alarm") == true {
+            let name = Array(raw[1..<(raw.count - 2)])
+            if (1...3).contains(name.count), Self.isPlain(name) {
+                return .silence(.named(name.map(\.said).joined(separator: " ")))
+            }
+        }
+        // A single timer is not all timers: only a plural or explicit all word means every timer.
+        let timerStems = ["sayac", "zamanlayici", "timer"]
+        if moment.isEmpty, let timer = raw.firstIndex(where: { word in timerStems.contains(where: { word.plain.hasPrefix($0) }) }) {
+            let stem = timerStems.first { raw[timer].plain.hasPrefix($0) }!
+            let rest = raw[timer].plain.dropFirst(stem.count)
+            let isPlural = rest.contains("lar") || rest.contains("ler")
+            let others = raw.enumerated().filter { $0.offset != timer }.map { $0.element.plain }
+            let allowed = others.allSatisfy { allWords.contains($0) || ["kurulu", "kurdugun"].contains($0) }
+            if (isPlural || isEvery), allowed { return .silence(.timers) }
+            if !isPlural { return nil }
+        }
+        left = raw
+        left.removeAll { allWords.contains($0.plain) || ["kurulu", "kurdugun"].contains($0.plain) }
         guard let noun = left.firstIndex(where: { ["alarm", "alarmi", "alarmini", "alarmimi", "alarmlari", "alarmlarimi", "alarmlarini"].contains($0.plain) }) else { return nil }
-        let said = isEvery ? "" : left.remove(at: noun).plain
+        let said = left[noun].plain
         let isMany = isEvery || said.hasPrefix("alarmlar")
-        if isMany { return left.allSatisfy({ $0.plain.hasPrefix("alarm") }) && moment.isEmpty ? .silence(.everyAlarm) : nil }
+        if isMany {
+            let fillers: Set<String> = ["ne", "kadar", "varsa", "olan", "kac", "tane"]
+            let leftovers = left.filter { !$0.plain.hasPrefix("alarm") && !fillers.contains($0.plain) }
+            return leftovers.isEmpty && moment.isEmpty ? .silence(.everyAlarm) : nil
+        }
+        guard left[(noun + 1)...].isEmpty else { return nil }
+        var before = Array(left[..<noun])
         // "7 alarmını": a bare number is no time anywhere else
         var moment = moment
-        if moment.clock == nil, let number = Number.at(0, in: left), number.length == left.count, number.ending == nil, number.value < 24 {
+        if moment.clock == nil, let number = Number.at(0, in: before), number.length == before.count, number.ending == nil, number.value < 24 {
             moment.clock = .init(hour: number.value, minute: 0)
-            left = []
+            before = []
         }
         // "okul alarmını": whether there is one the hands know
-        if moment.isEmpty, said == "alarmini", noun == left.count, (1...3).contains(left.count), Self.isPlain(left) { return .silence(.named(left.map(\.said).joined(separator: " "))) }
-        guard left.isEmpty, moment.exact == nil, moment.days.isEmpty else { return nil }
+        if moment.isEmpty, said == "alarmini", (1...3).contains(before.count), Self.isPlain(before) {
+            return .silence(.named(before.map(\.said).joined(separator: " ")))
+        }
+        guard before.isEmpty, moment.exact == nil, moment.days.isEmpty else { return nil }
         if moment.isEmpty { return .silence(.alarm(nil)) }
         guard let clock = moment.clock, let date = moment.date(after: now, calendar: calendar, for: .alarm) else { return nil }
         let isOpen = moment.part == nil && !clock.isCertain && clock.hour <= 12
@@ -195,14 +341,32 @@ private struct Request {
     }
 
     var reminder: Order? {
-        // "Ali'ye hatırlat" is not for the owner, "hatırlat diye yaz" is not for us
-        guard let verb = rest.firstIndex(where: { isVerb($0, ["hatirlat"]) }), verb == 0 || verb == rest.count - 1, moment.days.isEmpty,
-              !rest.contains(where: { ["a", "e", "ya", "ye"].contains($0.ending ?? "") }) else { return nil }
+        // Only the owner's own task: a dative recipient alone, -masını or an imperative is somebody else's job.
+        guard let verb = rest.firstIndex(where: isReminderWord), verb == 0 || verb == rest.count - 1, moment.days.isEmpty else { return nil }
         var left = rest
         left.remove(at: verb)
         if left.last?.plain == "var" { left.removeLast() }
-        guard let last = left.popLast(), let thing = Self.asOrder(last), Self.isPlain(left + [thing]) else { return nil }
-        let title = title(left + [thing])
+        guard let last = left.last else { return nil }
+        let lastPlain = last.plain
+        if let ending = last.ending, ["a", "e", "ya", "ye"].contains(ending) { return nil }
+        if ["masini", "mesini"].contains(where: lastPlain.hasSuffix) || lastPlain.hasSuffix("sin") || lastPlain.hasSuffix("sun") { return nil }
+        let isOwn = ["mayi", "meyi", "mami", "memi", "mak", "mek"].contains { lastPlain.hasSuffix($0) && lastPlain.count > $0.count + 1 }
+        let hasDative = left.contains { word in
+            if let ending = word.ending { return ["a", "e", "ya", "ye"].contains(ending) }
+            return word.plain.count > 3 && ["a", "e", "ya", "ye"].contains { word.plain.hasSuffix($0) }
+        }
+        // "hatırlat Ali'ye süt almayı" may be Ali's task, "Ali'ye süt almayı hatırlat" is his own
+        if hasDative && (!isOwn || verb == 0) { return nil }
+        // "cuma raporunu hatırlat": the report of every Friday, or on Friday
+        if left.count == 1, !isOwn, moment.clock == nil, moment.day != nil || moment.part != nil { return nil }
+        let action: Word?
+        if ["mak", "mek"].contains(where: lastPlain.hasSuffix), lastPlain.count > 4, !["yemek", "ekmek"].contains(lastPlain) {
+            action = Word(said: String(last.said.dropLast(3)), plain: String(lastPlain.dropLast(3)), ending: nil)
+        } else {
+            action = Self.asOrder(last)
+        }
+        left.removeLast()
+        guard let action, Self.isPlain(left + [action, last]), let title = title(left + [action]) else { return nil }
         if moment.isEmpty { return .reminder(title: title, at: nil, days: []) }
         var full = moment
         if full.clock == nil, full.exact == nil { full.clock = Self.usual[full.part ?? .morning] }
@@ -216,14 +380,20 @@ private struct Request {
         guard let verb = left.lastIndex(where: { isVerb($0, ["ekle", "koy", "yaz", "kaydet", "olustur"]) }), moment.days.isEmpty, moment.clock != nil else { return nil }
         left.remove(at: verb)
         let isAppointment = left.contains { word in Self.appointments.contains { word.plain.hasPrefix($0) } }
-        guard let last = left.popLast(), isCalendar || isAppointment, Self.isPlain(left + [last]) else { return nil }
-        let title = title(left + [Self.asOrder(last) ?? last])
+        guard let last = left.popLast(), isCalendar || isAppointment, Self.isPlain(left + [last]), let title = title(left + [Self.asOrder(last) ?? last]) else { return nil }
         return moment.date(after: now, calendar: calendar, for: .appointment).map { .event(title: title, start: $0, end: nil, days: []) }
     }
 
     var agenda: Order? {
-        let anchors: Set<String> = ["takvimimde", "takvimde", "ajandamda", "programimda", "programim", "randevularim", "toplantilarim", "randevum", "toplantim"]
-        guard isOnly(anchors, with: ["ne", "neler", "var", "mi", "nedir", "goster", "soyle", "oku", "neymis"]), isAboutDay else { return nil }
+        let anchors: Set<String> = ["takvimimde", "takvimde", "takvimimdeki", "ajandamda", "ajandamdaki", "ajandam", "programimda", "programimdaki", "programim", "programimi", "programlarimi", "randevularim", "toplantilarim", "randevum", "toplantim", "etkinlikler", "etkinlikleri"]
+        // of the calendar only with a day: "ne yazıyor" alone is about the page in front of him
+        let open: Set<String> = ["yaziyor", "yazar", "neyim", "seyim"]
+        let asking: Set<String> = ["ne", "neler", "var", "mi", "nedir", "goster", "soyle", "oku", "neymis", "diyor", "bir", "yaziyor", "yazar", "yaziyordu"]
+        var left = rest
+        if let last = left.last, isVerb(last, ["oku", "goster", "soyle", "anlat"]) { left.removeLast() }
+        let words = left.map(\.plain)
+        guard isAboutDay, !words.isEmpty, words.contains(where: anchors.contains) || moment.day != nil && words.contains(where: open.contains),
+              words.allSatisfy({ anchors.contains($0) || open.contains($0) || asking.contains($0) || Verb.is($0, among: ["oku", "goster", "soyle", "anlat"], isQuestion: isQuestion) }) else { return nil }
         return .agenda(day: moment.day ?? calendar.startOfDay(for: now))
     }
 
@@ -231,23 +401,25 @@ private struct Request {
         let places = rest.filter { ["da", "de", "ta", "te"].contains($0.ending ?? "") }
         let about = Request(moment: moment, rest: rest.filter { !places.contains($0) }, isQuestion: isQuestion, now: now, calendar: calendar)
         guard places.count <= 1, isAboutDay,
-              about.isOnly(["hava", "havalar", "yagmur"], with: ["nasil", "olacak", "durumu", "nedir", "ne", "kac", "derece", "yagacak", "mi", "var", "soyle"]) else { return nil }
+              about.isOnly(["hava", "havalar", "yagmur", "kar", "gunes", "disarisi", "havada"], with: ["nasil", "olacak", "durumu", "nedir", "ne", "kac", "derece", "dereceydi", "yagacak", "yagar", "mi", "mu", "var", "soyle", "serin", "olur", "ustu", "peki", "kapali", "denize", "girilir", "sicak", "yagmurlu", "su", "an", "hani", "yani", "kisaca", "disari", "cikabilir", "miyim", "diyor", "bir", "bak", "ruzgarli", "soguk"]) else { return nil }
         let place = places.first?.said.split { "'’‘`".contains($0) }.first.map(String.init)
         return .weather(day: moment.day ?? calendar.startOfDay(for: now), place: place)
     }
 
     var fact: Order? {
-        let asking: Set<String> = ["ne", "kac", "nedir", "soyle", "goster", "kadar", "yuzde", "telefonun", "telefonumun", "telefonda", "durumu", "su", "an", "anda", "hangi", "kaldi", "var", "seviyesi", "kacta"]
+        let asking: Set<String> = ["ne", "kac", "kacta", "nedir", "soyle", "goster", "kadar", "yuzde", "telefonun", "telefonumun", "telefonda", "durumu", "su", "an", "anda", "hangi", "kaldi", "kalmis", "var", "seviyesi", "mi", "mu", "oldu", "olmus", "numarasi", "yuklu", "yani"]
         let today = calendar.startOfDay(for: now)
         if moment.isEmpty || moment == Moment(day: today) {
-            if isOnly(["gunlerden", "kaci", "tarih"], with: asking.union(["ayin"])) { return .fact(.date) }
+            if isOnly(["gunlerden", "kaci", "tarih", "tarihi", "kacindayiz", "kaciyiz", "gundeyiz", "gunu", "gun"], with: asking.union(["ayin"])) { return .fact(.date) }
         }
         guard moment.isEmpty else { return nil }
-        if plain.contains("kac"), isOnly(["saat"], with: asking) { return .fact(.time) }
+        if isOnly(["saat"], with: asking), plain.contains("kac") || (plain.contains("kacta") && plain.count > 2) { return .fact(.time) }
         if isOnly(["pil", "pilim", "pilin", "pili", "sarj", "sarjim", "sarjin", "sarji", "batarya", "bataryam", "bataryasi"], with: asking) { return .fact(.battery) }
-        if isOnly(["ses", "sesi", "sesim"], with: asking.union(["seviyesi", "acik"])) { return .fact(.loudness) }
-        if isOnly(["ios", "surum", "surumu", "surumum", "surumunu", "surumumu", "versiyon", "versiyonu", "versiyonum", "versiyonunu"], with: asking) { return .fact(.version) }
-        if isOnly(["alan", "yer", "depolama", "depolamada", "hafiza", "hafizada", "hafizam"], with: asking.union(["bos", "gb"])), plain.contains("bos") || plain.contains("kaldi") { return .fact(.storage) }
+        if isOnly(["ses", "sesi", "sesim"], with: asking.union(["seviyesi", "seviyem", "acik"])) { return .fact(.loudness) }
+        let versions: Set<String> = ["ios", "surum", "surumu", "surumum", "surumunu", "surumumu", "surumundeyim", "surumdeyim", "versiyon", "versiyonu", "versiyonum", "versiyonunu", "versiyonundayim", "versiyondayim"]
+        if isOnly(versions, with: asking), plain.contains(where: { $0 != "ios" && versions.contains($0) }) { return .fact(.version) }
+        if isOnly(["alan", "alanim", "yer", "depolama", "depolamada", "hafiza", "hafizada", "hafizam"], with: asking.union(["bos", "gb"])),
+           plain.contains("bos") || plain.contains("kaldi") || plain.contains("kalmis") || plain.contains("hafiza") || plain.contains("hafizada") || plain.contains("hafizam") || plain.contains("depolama") || plain.contains("depolamada") || plain.contains("alan") || plain.contains("alanim") { return .fact(.storage) }
         return nil
     }
 
@@ -257,26 +429,44 @@ private struct Request {
         return [["geri", "al"], ["iptal", "et"], ["vazgectim"], ["vazgec"]].contains(wanted) ? .undo : nil
     }
 
-    /// Only a day was said, or nothing about time at all.
-    private var isAboutDay: Bool { moment.clock == nil && moment.exact == nil && moment.days.isEmpty && (moment.part == nil || moment.day == nil) }
+    /// Only a day was said (with or without a part of it), or nothing about time at all.
+    private var isAboutDay: Bool { moment.clock == nil && moment.exact == nil && moment.days.isEmpty }
 
     // MARK: titles
 
     /// Words that mean there is more to it than a title: a condition, a correction, a time that was not understood.
     private static let telling: Set<String> = [
         "ve", "ama", "veya", "ya", "yok", "hayir", "degil", "pardon", "yani", "diye", "gibi", "kadar", "eger", "varsa", "yoksa", "gerektigini", "gerek", "hep", "de", "da",
-        "sonra", "once", "her", "hafta", "haftaya", "gelecek", "onumuzdeki", "ayin", "gunu", "gunleri", "saat", "saatte", "dakika", "aksama", "sabaha", "ogleye", "ogle", "geceye",
-        "arasi", "rica", "etsem", "zahmet", "unutma",
+        "sonra", "once", "her", "hafta", "haftaya", "gelecek", "onumuzdeki", "ayin", "gunleri", "saat", "saatte", "dakika", "aksama", "sabaha", "ogleye", "geceye",
+        "arasi", "rica", "etsem", "zahmet", "unutma", "haric", "haricinde", "disinda", "sadece", "yalniz", "gitsin", "bakalim", "bakayim",
+        "dun", "dunku", "onceden", "zamandi",
     ]
     private static let calendarWords = ["pazartesi", "sali", "carsamba", "persembe", "cuma", "ocak", "ocag", "subat", "nisan", "mayis", "haziran", "temmuz", "agustos", "eylul", "ekim", "kasim", "aralik", "yarin", "bugun"]
     /// "varınca", "binince", "arayacağım": something has to happen first, or is a sentence of its own.
     private static let clauses = ["inca", "ince", "unca", "unce", "cagim", "cegim", "iyor", "uyor", "ken", "lirim"]
 
+    /// "boşsam", "gelirsen", "biterse": a condition the model has to read. Names and common nouns keep their letters.
+    private static func isCondition(_ word: Word) -> Bool {
+        word.said.first?.isUppercase != true && soundsLikeCondition(word)
+    }
+
+    /// Nouns that end like a condition.
+    private static let noConditions: Set<String> = [
+        "aksam", "ayse", "masa", "kasa", "elbise", "lise", "kilise", "hisse", "borsa", "bursa", "fransa", "hadise", "salsa", "musa", "isa", "kase", "kese", "ense", "buse", "kise", "posa", "kisa", "yasa", "tasa", "arsa",
+        "asa", "elsa", "melisa", "lisa", "vanessa", "insan", "nisan", "lisan", "desen", "kapsam", "balsam", "susam", "ihsan", "hasan", "noksan", "ruhsan",
+    ]
+
+    /// Said with an s: in "şişe" and "köşe" it is another letter.
+    static func soundsLikeCondition(_ word: Word) -> Bool {
+        let said = word.said.lowercased(with: Locale(identifier: "tr_TR"))
+        return !noConditions.contains(word.plain) && ["sam", "sem", "san", "sen", "sa", "se"].contains(where: said.hasSuffix)
+    }
+
     private static func isPlain(_ words: [Word]) -> Bool {
         words.indices.allSatisfy { at in
             let word = words[at].plain
             return !telling.contains(word) && Number.at(at, in: words) == nil && !word.contains(where: \.isNumber)
-                && !calendarWords.contains(where: word.hasPrefix) && !clauses.contains(where: word.hasSuffix)
+                && !calendarWords.contains(where: word.hasPrefix) && !(word != "erken" && clauses.contains(where: word.hasSuffix)) && !isCondition(words[at])
         }
     }
     private static let appointments = ["randevu", "toplanti", "gorusme", "ders", "sinav", "mac", "ucus", "ucak", "yemeg", "yemek", "bulusma", "parti", "muayene", "kontrol", "mulakat", "konser", "sinema", "tiyatro", "antrenman", "dogum"]
@@ -285,7 +475,13 @@ private struct Request {
         .evening: .init(hour: 19, minute: 0), .night: .init(hour: 21, minute: 0),
     ]
 
-    private func title(_ words: [Word]) -> String {
+    private static let pointing: Set<String> = ["o", "bu", "su", "onu", "bunu"]
+    private static let secondVerbs = ["ayim", "eyim", "alim", "elim", "iyor", "uyor", "acak", "ecek", "cagim", "cegim", "mali", "meli", "mayi", "meyi", "mami", "memi"]
+
+    /// A title may not end in a pointing word or carry a second verb; the model reads it.
+    private func title(_ words: [Word]) -> String? {
+        if let last = words.last, Self.pointing.contains(last.plain) { return nil }
+        for word in words where word.plain.count > 5 && Self.secondVerbs.contains(where: { word.plain.hasSuffix($0) }) { return nil }
         let text = words.map(\.said).joined(separator: " ")
         let turkish = Locale(identifier: "tr_TR")
         return text.prefix(1).uppercased(with: turkish) + text.dropFirst()
@@ -296,6 +492,11 @@ private struct Request {
         guard word.ending == nil else { return nil }
         for ending in ["mayi", "meyi", "mami", "memi"] where word.plain.hasSuffix(ending) && word.plain.count > ending.count + 1 {
             return Word(said: String(word.said.dropLast(ending.count)), plain: String(word.plain.dropLast(ending.count)), ending: nil)
+        }
+        // "randevusunu", "kitabını": an accusative after a vowel belongs to the thing itself
+        if word.plain.hasSuffix("nu") || word.plain.hasSuffix("ni"), word.plain.count > 4 {
+            let stem = String(word.plain.dropLast(2))
+            if let last = stem.last, "aiu".contains(last) { return Word(said: String(word.said.dropLast(2)), plain: stem, ending: nil) }
         }
         let isObject = ["i", "u"].contains { word.plain.hasSuffix($0) }
         return isObject ? nil : word
