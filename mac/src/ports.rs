@@ -9,6 +9,7 @@ use crate::ax::{Act, AxError, Element, ObjectRef, Translator};
 use crate::brain::{Brain, BrainError};
 use crate::core::action::Direction;
 use crate::core::command::{Command, Place};
+use crate::core::conceal::Concealed;
 use crate::core::layout::Installed;
 use crate::core::screen::{HOME_SCREEN, Screen};
 use crate::phone::{Phone, PhoneError, Spot, Typing};
@@ -24,7 +25,7 @@ pub trait Device: Sized {
     fn is_in_reach(&self) -> bool;
     fn eyes(&self) -> &Self::Eyes;
     fn reopen_eyes(&mut self) -> impl Future<Output = Result<(), PhoneError>>;
-    fn conceal(&self, elements: Vec<Element>, may_show_codes: bool) -> (Vec<Element>, bool);
+    fn conceal(&self, elements: Vec<Element>, may_show_codes: bool) -> Concealed;
     fn is_secret(&self, field: ObjectRef) -> bool;
     /// Reads the screen in front without its secrets. Overridden by `BridgeDevice` so the whole AX tree walk and secret
     /// redaction happen locally on the phone in one round trip.
@@ -101,7 +102,7 @@ impl Device for Phone {
         self.reopen_eyes().await
     }
 
-    fn conceal(&self, elements: Vec<Element>, may_show_codes: bool) -> (Vec<Element>, bool) {
+    fn conceal(&self, elements: Vec<Element>, may_show_codes: bool) -> Concealed {
         self.conceal(elements, may_show_codes)
     }
 

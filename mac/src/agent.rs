@@ -357,12 +357,12 @@ pub async fn read(phone: &impl Device, owner: &str, last: &Screen) -> Result<Scr
 /// The same for a page that was read already.
 pub fn shown(phone: &impl Device, page: ax::Page, owner: &str) -> Screen {
     let ax::Page { elements, bundle_id } = page;
-    let (elements, has_secret) = phone.conceal(elements, conceal::asks_for_code(owner));
+    let conceal::Concealed { elements, has_secret, has_masked_number } = phone.conceal(elements, conceal::asks_for_code(owner));
     let name = elements.first().map(|root| root.label.clone()).unwrap_or_default();
     if bundle_id == guard::VAULT {
         return Screen { app: name, bundle_id, has_secret: true, ..Screen::default() };
     }
-    Screen { bundle_id, has_secret, ..screen::encode(&name, &elements) }
+    Screen { bundle_id, has_secret, has_masked_number, ..screen::encode(&name, &elements) }
 }
 
 /// How many places are asked about in Control Center, which has four columns, and in a list.
@@ -390,8 +390,8 @@ pub async fn scan_panel(phone: &impl Device, owner: &str, panel: Place) -> Resul
         return Ok(None);
     }
     let elements = std::iter::once(below).chain(elements.iter().filter(is_of_ios).cloned()).collect();
-    let (elements, has_secret) = phone.conceal(elements, conceal::asks_for_code(owner));
-    Ok(Some(Screen { bundle_id: HOME_SCREEN.into(), has_secret, ..screen::encode(name, &elements) }))
+    let conceal::Concealed { elements, has_secret, has_masked_number } = phone.conceal(elements, conceal::asks_for_code(owner));
+    Ok(Some(Screen { bundle_id: HOME_SCREEN.into(), has_secret, has_masked_number, ..screen::encode(name, &elements) }))
 }
 
 /// The map of the app a request names, or else of the one on the screen, if this conversation has not heard it yet, and which it has
@@ -499,6 +499,10 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
             picture = match walk.wants_picture {
                 true if self.now.has_secret => {
                     walk.results.push(NO_PICTURE.into());
+                    None
+                }
+                true if self.now.has_masked_number => {
+                    walk.results.push(NO_PICTURE_OF_NUMBER.into());
                     None
                 }
                 true => match self.phone.picture().await {
@@ -775,6 +779,7 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
             Action::Deed(deed) => return self.perform(deed).await,
             Action::Look => return Ok(Next::Show { picture: false }),
             Action::Picture | Action::Touch(..) if self.now.has_secret => return refuse(NO_PICTURE),
+            Action::Picture if self.now.has_masked_number => return refuse(NO_PICTURE_OF_NUMBER),
             Action::Picture => return Ok(Next::Show { picture: true }),
             Action::Touch(x, y) => self.touch(x, y).await?,
             Action::AnswerValue(name) => return self.answer_value(&name).await,
@@ -805,6 +810,7 @@ fn by_name(line: &str, action: &Action, seen: &Screen) -> String {
 }
 
 const NO_PICTURE: &str = "there is a password on this page, so it cannot be looked at; use the names of the list";
+const NO_PICTURE_OF_NUMBER: &str = "a card or account number or a code was hidden in the list of this page, so it cannot be looked at; use the names of the list";
 const PICTURE_FAILED: &str = "no picture can be taken now; go on with the names of the list";
 
 fn ms(since: Instant) -> f64 {

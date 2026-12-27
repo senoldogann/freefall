@@ -106,6 +106,10 @@ pub struct Screen {
     pub is_loading: bool,
     /// There is a field for a password or code on it.
     pub has_secret: bool,
+    /// A card or account number or a code was cut out of its texts, so a picture of it would show what the list hides.
+    /// A phone with an app from before 2026-12-27 does not say.
+    #[serde(default)]
+    pub has_masked_number: bool,
     pub back: Option<ObjectRef>,
     pub items: Vec<Item>,
     /// How the page is built, for whoever reads it again.
@@ -204,6 +208,7 @@ pub fn encode(app: &str, elements: &[Element]) -> Screen {
         return_key: keyboard.map(|_| return_key.map(|key| key.label.clone()).unwrap_or_default()),
         return_object: return_key.map(|key| key.object),
         has_secret: false,
+        has_masked_number: false,
         is_loading: elements.iter().any(|element| is_visible(element) && (element.kind == kind::SPINNER || LOADING.contains(&fold(&element.label).as_str()))),
         back: elements.iter().find(|element| element.has(traits::BACK_BUTTON) && is_visible(element)).map(|element| element.object),
         items,

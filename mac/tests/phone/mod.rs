@@ -1176,11 +1176,9 @@ impl Device for SimulatedPhone {
         if self.eyes.fate.is_cut() { Err(gone(Gone)) } else { Ok(()) }
     }
 
-    fn conceal(&self, elements: Vec<Element>, may_show_codes: bool) -> (Vec<Element>, bool) {
+    fn conceal(&self, elements: Vec<Element>, may_show_codes: bool) -> conceal::Concealed {
         let mut secrets = lock(&self.secrets);
-        let elements = conceal::conceal(elements, &mut secrets, may_show_codes);
-        let has_secret = elements.iter().any(|element| secrets.contains(&element.object));
-        (elements, has_secret)
+        conceal::conceal(elements, &mut secrets, may_show_codes)
     }
 
     fn is_secret(&self, field: ObjectRef) -> bool {

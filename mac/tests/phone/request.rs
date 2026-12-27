@@ -19,11 +19,13 @@ pub struct Voice {
     answers: Vec<&'static [&'static str]>,
     at: usize,
     pub asked: Vec<String>,
+    /// Whether a picture came with each thing that was asked.
+    pub pictures: Vec<bool>,
 }
 
 impl Voice {
     pub fn new(lines: &'static [&'static str]) -> Self {
-        Self { answers: vec![lines], at: 0, asked: Vec::new() }
+        Self { answers: vec![lines], at: 0, asked: Vec::new(), pictures: Vec::new() }
     }
 
     pub fn then(&mut self, lines: &'static [&'static str]) {
@@ -32,8 +34,9 @@ impl Voice {
 }
 
 impl Mind for Voice {
-    async fn ask(&mut self, message: &str, _picture: Option<&[u8]>) -> Result<(), BrainError> {
+    async fn ask(&mut self, message: &str, picture: Option<&[u8]>) -> Result<(), BrainError> {
         self.asked.push(message.to_owned());
+        self.pictures.push(picture.is_some());
         self.at = 0;
         Ok(())
     }
