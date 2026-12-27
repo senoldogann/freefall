@@ -274,7 +274,7 @@ impl LocalPhone {
 
 /// What comes of the deed, or nothing if the phone was locked before its end. `has_changed` waits for news about the lock and says no if there
 /// will be none any more. While the phone is asked whether it is locked, which takes up to a second, the deed stands still.
-async fn unless_locked<T>(deed: impl Future<Output = T>, mut has_changed: impl AsyncFnMut() -> bool, mut is_locked: impl AsyncFnMut() -> bool) -> Option<T> {
+pub async fn unless_locked<T>(deed: impl Future<Output = T>, mut has_changed: impl AsyncFnMut() -> bool, mut is_locked: impl AsyncFnMut() -> bool) -> Option<T> {
     let mut deed = pin!(deed);
     loop {
         tokio::select! {

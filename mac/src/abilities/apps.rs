@@ -166,8 +166,12 @@ pub async fn sweep<D: Device>(chosen: &Chosen, phone: &mut D, longest: Duration)
     let root = ax::front_app(phone.eyes()).await?;
     let before = ax::bundle_id(phone.eyes(), root).await?;
     if let Chosen::Only(apps) = chosen {
-        // then its card is the first one, however many are open
+        // then its card is the first one, however many are open. Of a long list only as many as fit into half of the time, for they are still
+        // to be closed; the cards of the others lie further back and are looked for there
         for app in apps {
+            if start.elapsed() > longest / 2 {
+                break;
+            }
             phone.open(app, None).await?;
         }
     }

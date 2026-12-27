@@ -447,6 +447,59 @@ async fn closing_ends_before_anybody_gives_up_waiting() {
     assert!(text.starts_with(&format!("{closed} uygulamayı kapattım, vaktim yetmedi: en az ")), "{text}, and {closed} are closed");
 }
 
+/// Every app of a list is brought to the front before the first card is pushed out, and that alone can take longer than anybody waits.
+/// Those for which there was no time are closed where their cards lie, and if that is too much as well, it is told how many are left.
+#[tokio::test(start_paused = true)]
+async fn a_long_list_of_apps_ends_before_anybody_gives_up_waiting() {
+    for (count, is_enough) in [(3, true), (32, true), (90, false)] {
+        let world = phone::World::new();
+        let many: Vec<String> = (0..count).map(|number| format!("com.example.app{number}.x")).collect();
+        world.open(&many.iter().map(String::as_str).chain([CHATS]).collect::<Vec<_>>());
+        let (mut device, _) = line_to(&world, App::New);
+        let start = tokio::time::Instant::now();
+        let swept = device.close_apps(&Chosen::Only(many)).await.expect("an answer in time");
+        assert!(start.elapsed() < std::time::Duration::from_secs(16), "{count}: {:?}", start.elapsed());
+        let (front, open) = world.apps();
+        let left = open.iter().filter(|app| *app != CHATS).count();
+        assert_eq!((swept.closed, swept.left, swept.is_cut_short), (count - left, left, !is_enough), "{count}");
+        assert!(swept.closed > 0 && (left == 0) == is_enough && front == CHATS, "{count}: {swept:?}, {front} in front");
+    }
+}
+
+/// The real deed on this phone, and the side button in the middle of it: not one more app goes from the news on, however far it had come. If
+/// the phone then says that it is open, all of them go.
+#[tokio::test(start_paused = true)]
+async fn closing_stands_still_at_the_news_of_a_lock_and_ends_if_it_is_locked() {
+    let ms = std::time::Duration::from_millis;
+    for told_after in [100, 700, 1100, 1500].map(ms) {
+        for is_locked in [true, false] {
+            let world = phone::World::new();
+            let many: Vec<String> = (0..20).map(|number| format!("com.example.app{number}.x")).collect();
+            world.open(&many.iter().map(String::as_str).collect::<Vec<_>>());
+            let mut own = world.phone(&phone::Fate::new(&[]));
+            let (mut is_told, at_the_news) = (false, std::cell::Cell::new(0));
+            let has_changed = async || {
+                if std::mem::replace(&mut is_told, true) {
+                    return std::future::pending().await;
+                }
+                tokio::time::sleep(told_after).await;
+                at_the_news.set(world.apps().1.len());
+                true
+            };
+            let is_it_locked = async || {
+                tokio::time::sleep(ms(800)).await;
+                assert_eq!(world.apps().1.len(), at_the_news.get(), "closed while the phone was asked");
+                is_locked
+            };
+            let close = BridgeOp::CloseApps { chosen: Chosen::AllBut(Vec::new()) };
+            let reply = freefall::alone::unless_locked(freefall::alone::perform(&mut own, close, ""), has_changed, is_it_locked).await;
+            tokio::time::sleep(ms(5000)).await;
+            assert!(at_the_news.get() > 0, "it was over before the news");
+            assert_eq!((reply.is_none(), world.apps().1.len()), (is_locked, if is_locked { at_the_news.get() } else { 0 }), "{told_after:?}");
+        }
+    }
+}
+
 /// How the first line has to begin, one of these.
 const REQUESTS: [(&str, &[&str]); 24] = [
     ("Everest Dağı kaç metre", &["answer "]),
