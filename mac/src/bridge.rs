@@ -11,6 +11,7 @@ use base64::Engine as _;
 use serde::{Deserialize, Serialize};
 use tokio::sync::{mpsc, oneshot};
 
+use crate::abilities::{self, Chosen, Swept, SwitchPlace, Trouble};
 use crate::ax::{self, Act, AxError, Element, ObjectRef, Param, Request, Response, Skeleton, Translator};
 use crate::core::action::Direction;
 use crate::core::command::{Command, Place};
@@ -87,6 +88,10 @@ pub enum BridgeOp {
     PressReturn,
     Picture,
     Perform { command: Command },
+    /// Closes apps, from the first look at the app switcher to the way back. Only an app that `does_deeds` knows this and the next one.
+    CloseApps { chosen: Chosen },
+    /// Turns a switch and looks if it did, and goes back.
+    Turn { place: SwitchPlace, is_on: bool },
     HomeScreen,
     Arrange { layout_xml: String },
     IsLocked,
@@ -106,6 +111,8 @@ impl BridgeOp {
             Self::GoTo { .. } => "going to an app",
             Self::TypeText { .. } => "typing",
             Self::Perform { .. } => "a command",
+            Self::CloseApps { .. } => "closing apps",
+            Self::Turn { .. } => "turning a switch",
             _ => "something else",
         }
     }
@@ -124,6 +131,9 @@ pub enum BridgeReply {
     Panel { screen: Option<Screen>, secrets: Vec<ObjectRef> },
     Read { found: Vec<String>, screen: Screen, secrets: Vec<ObjectRef>, is_all: bool, #[serde(default)] has_gap: bool },
     Ax { response: Response },
+    Swept { swept: Swept },
+    /// Nothing came of it, and why, for whoever thinks.
+    Refused { why: String },
     Picture { image_b64: String },
     HomeScreen { layout_xml: String, installed: Vec<Installed> },
     Apps { apps: Vec<crate::core::catalog::App> },
@@ -143,6 +153,8 @@ struct BridgeCall {
 
 /// Every call ends after this long, whatever became of the phone, the app or the line. Nothing the phone does by itself takes longer.
 const LONGEST_CALL: Duration = Duration::from_secs(20);
+/// Something has to be left for the way there and back, for services that have to be opened first and for an app that comes back slowly.
+const _: () = assert!(abilities::LONGEST_IN_ONE.as_secs() + 5 < LONGEST_CALL.as_secs());
 
 /// The Mac's end of the line to the engine on the phone, for as long as the app is on it: what is to be sent, and who waits for an answer.
 pub struct Pump {
@@ -226,12 +238,14 @@ pub struct BridgeDevice {
     sender: BridgeSender,
     eyes: BridgeEyes,
     secrets: Arc<Mutex<HashSet<ObjectRef>>>,
+    /// Whether the app on the phone knows `BridgeOp::CloseApps` and `BridgeOp::Turn`. One that has not said so is asked step by step.
+    pub does_deeds: bool,
 }
 
 impl BridgeDevice {
     pub fn new(sender: BridgeSender) -> Self {
         let eyes = BridgeEyes { sender: sender.clone() };
-        Self { sender, eyes, secrets: Arc::default() }
+        Self { sender, eyes, secrets: Arc::default(), does_deeds: false }
     }
 
     fn record_secrets(&self, secrets: Vec<ObjectRef>) {
@@ -240,6 +254,18 @@ impl BridgeDevice {
         }
         let mut set = self.secrets.lock().unwrap_or_else(PoisonError::into_inner);
         set.extend(secrets);
+    }
+
+    /// Has the phone do something that takes many looks. If no answer comes, nobody knows how far it got.
+    async fn deed(&self, op: BridgeOp) -> Result<BridgeReply, Trouble> {
+        match self.sender.call(op).await? {
+            BridgeReply::Refused { why } => Err(Trouble::Refused(why)),
+            BridgeReply::AxRefused { req_kind, error } => Err(AxError::Refused { kind: req_kind, error }.into()),
+            BridgeReply::AxTimeout { req_kind } => Err(AxError::Timeout(req_kind).into()),
+            BridgeReply::AxClosed => Err(AxError::Closed.into()),
+            BridgeReply::Error { text } => Err(AxError::Bridge(text).into()),
+            reply => Ok(reply),
+        }
     }
 
     pub async fn bring_back(&self) -> Result<(), PhoneError> {
@@ -361,6 +387,26 @@ impl Device for BridgeDevice {
             Ok(BridgeReply::AxClosed) | Err(_) => Err(AxError::Closed),
             Ok(BridgeReply::Error { text }) => Err(AxError::Bridge(text)),
             Ok(_) => Err(AxError::Closed),
+        }
+    }
+
+    async fn close_apps(&mut self, chosen: &Chosen) -> Result<Swept, Trouble> {
+        if !self.does_deeds {
+            return abilities::sweep(chosen, self, abilities::LONGEST).await;
+        }
+        match self.deed(BridgeOp::CloseApps { chosen: chosen.clone() }).await? {
+            BridgeReply::Swept { swept } => Ok(swept),
+            _ => Err(PhoneError::OutOfReach.into()),
+        }
+    }
+
+    async fn turn(&mut self, place: &SwitchPlace, is_on: bool) -> Result<(), Trouble> {
+        if !self.does_deeds {
+            return abilities::turn_at(place, is_on, self).await;
+        }
+        match self.deed(BridgeOp::Turn { place: place.clone(), is_on }).await? {
+            BridgeReply::Ok => Ok(()),
+            _ => Err(PhoneError::OutOfReach.into()),
         }
     }
 

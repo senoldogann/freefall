@@ -8,6 +8,7 @@ use idevice::RsdService;
 use super::keys::key;
 use super::{Phone, PhoneError, from};
 use crate::ax::{self, Act, Element, ObjectRef};
+use crate::way::Route;
 
 /// For all steps from a dark screen to the keypad.
 const KEYPAD_ARRIVES: Duration = Duration::from_secs(12);
@@ -35,12 +36,17 @@ fn empty_keypad(elements: &[Element]) -> Option<[ObjectRef; 10]> {
     ('0'..='9').map(key).collect::<Option<Vec<ObjectRef>>>()?.try_into().ok()
 }
 
+/// Whether iOS wants the passcode, for somebody who holds only the way in while the phone is busy with something.
+pub async fn is_locked(route: &mut Route) -> Result<bool, PhoneError> {
+    let mut settings = LockdownClient::connect_rsd(&mut route.tunnel, &mut route.services).await.map_err(from("lock state"))?;
+    let state = settings.get_value(Some("PasswordProtected"), None).await.map_err(from("lock state"))?;
+    Ok(state.as_boolean().unwrap_or(true))
+}
+
 impl Phone {
     /// Whether iOS wants the passcode before it lets anyone in.
     pub async fn ask_whether_locked(&mut self) -> Result<bool, PhoneError> {
-        let mut settings = LockdownClient::connect_rsd(&mut self.route.tunnel, &mut self.route.services).await.map_err(from("lock state"))?;
-        let state = settings.get_value(Some("PasswordProtected"), None).await.map_err(from("lock state"))?;
-        let is_locked = state.as_boolean().unwrap_or(true);
+        let is_locked = is_locked(&mut self.route).await?;
         self.lock = Some(is_locked);
         Ok(is_locked)
     }
