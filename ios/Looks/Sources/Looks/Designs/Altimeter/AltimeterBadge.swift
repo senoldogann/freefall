@@ -20,7 +20,7 @@ struct AltimeterBadge: View {
                 // a small dial has room for ticks or for a rim, but not for both
                 AltimeterFace(altitude: flight.altitude, detail: !hasRim ? .low : side >= 40 ? .low : .needle)
                     .padding(hasRim ? side * 0.13 : 0)
-                    .overlay { if hasRim { Arc(width: max(side * 0.07, 2.5)) } }
+                    .overlay { if hasRim { Arc(width: max(side * 0.07, 2.5), colour: .signal) } }
             }
         }
     }

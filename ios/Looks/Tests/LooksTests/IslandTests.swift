@@ -44,6 +44,13 @@ struct IslandTests {
         #expect(Survey.width(of: Text(verbatim: "1:59:59").monospacedDigit().typeset(\.body).onIsland(wearing: outfit)) * 0.6 <= 52)
     }
 
+    @Test("the word that asks him to speak is there in full, in every look and family", arguments: outfits)
+    func word(outfit: Outfit) throws {
+        try Fonts.register()
+        // a tenth smaller it is still read at a glance
+        #expect(Survey.width(of: ListeningWord.Letters().onIsland(wearing: outfit)) * 0.9 <= ListeningWord.width - 4)
+    }
+
     private var answers: some View {
         HStack(spacing: 10) {
             IslandAnswerLabel("Vazgeç", isYes: false)
