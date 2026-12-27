@@ -19,6 +19,8 @@ In this order since 2026-12-27, agreed with the owner. Nobody opens a pull reque
    step of the phone's own way in failed (needed before line 4), #68 and #69. Proof: the same three tries as on 2026-12-27, and a name that nobody has.
 3. A day off the charger: what the tunnel costs the battery was never measured, and on 2026-12-26 it woke 39 times in 4.5 minutes. `tools/power.sh` reads what
    the battery has given since the last time; hours on the charger do not count. Half a day with the tunnel of the app, half a day without.
+   #75 (both lines of a resting phone fall silent, not only the first) comes after that and is measured by itself. It needs an hour of rest on mobile data and then a
+   request; if the way is lost there, it is not taken.
 4. The phone goes to iOS 27.3.1 (F8) as soon as the first three are done, not only on 12 January: what breaks then has more days to be mended. Before
    that the image that an update removes is taken off once, to see that the service brings it back.
 5. The owner's own requests, first what went wrong, then the slowest tenth, which take 62 % of his waiting. The log tells his requests from
