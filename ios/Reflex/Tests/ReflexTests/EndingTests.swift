@@ -3,7 +3,7 @@ import Testing
 
 /// Times in milliseconds.
 private func isOver(clear: Bool, word: Int, voice: Int, quiet: Bool) -> Bool {
-    Ending(isEmpty: false, isClear: clear, sinceWord: .milliseconds(word), sinceVoice: .milliseconds(voice), isQuiet: quiet).isOver
+    Ending(isEmpty: false, isClear: clear, sinceWord: .milliseconds(word), sinceVoice: .milliseconds(voice), isQuiet: quiet, patience: Ending.patience).isOver
 }
 
 @Test func aRequestThatIsClearEndsWithTheVoice() {
@@ -30,6 +30,8 @@ private func isOver(clear: Bool, word: Int, voice: Int, quiet: Bool) -> Bool {
 }
 
 @Test func whoeverSaysNothingIsWaitedFor() {
-    let silent = { (time: Duration) in Ending(isEmpty: true, isClear: false, sinceWord: time, sinceVoice: time, isQuiet: true).isOver }
-    #expect(!silent(.seconds(7)) && silent(.seconds(9)))
+    let silent = { (time: Duration, patience: Duration) in Ending(isEmpty: true, isClear: false, sinceWord: time, sinceVoice: time, isQuiet: true, patience: patience).isOver }
+    #expect(!silent(.seconds(7), Ending.patience) && silent(.seconds(9), Ending.patience))
+    // whoever was not called again waits for less
+    #expect(!silent(.seconds(4), FollowUp.patience) && silent(.seconds(6), FollowUp.patience))
 }

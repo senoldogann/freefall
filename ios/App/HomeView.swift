@@ -64,6 +64,7 @@ struct HomeView: View {
         state.steps = assistant.shownJob?.steps ?? []
         state.isReading = assistant.isReading
         state.hasPlaces = assistant.hasPlaces
+        state.isListeningOn = assistant.isListeningOn
         return state
     }
 

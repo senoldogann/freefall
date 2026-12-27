@@ -12,11 +12,13 @@ public struct HomeState: Equatable, Sendable {
     public var isReading: Bool
     /// Whether the answer names places that can be shown on a map.
     public var hasPlaces: Bool
+    /// Whether he can go on speaking after the answer without calling again.
+    public var isListeningOn: Bool
     /// Of a request that takes several.
     public var steps: [JobStep]
 
     public init(flight: Flight, notices: [Notice], needsPermission: Bool, hasPast: Bool) {
-        (steps, isReading, hasPlaces) = ([], false, false)
+        (steps, isReading, hasPlaces, isListeningOn) = ([], false, false, false)
         self.flight = flight
         self.notices = notices
         self.needsPermission = needsPermission
