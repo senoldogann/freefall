@@ -13,7 +13,6 @@ use crate::brains::{self, Brains};
 use crate::companion::{Companion, FromApp};
 use crate::core::account::SignIn;
 use crate::core::lesson::Stretch;
-use crate::jobs;
 use crate::keeper::{Found, Keeper};
 
 /// What comes from within this Mac.
@@ -79,9 +78,12 @@ impl Service {
             }
             FromApp::Stop { id } => self.runner.stop(&mut self.jobs, &id)?,
             FromApp::Note { text } => info!(text, "app note"),
-            FromApp::Answered => {
+            FromApp::Answered { has_changed } => {
                 (self.talk.before, self.told_at) = (None, Some(Instant::now()));
-                jobs::give_way(&mut self.jobs, now())?;
+                // what broke off may be just that, in other words
+                if has_changed {
+                    self.runner.give_way(&mut self.jobs, now())?;
+                }
             }
             FromApp::Settings { settings } => {
                 info!(mode = ?settings.mode, "settings");

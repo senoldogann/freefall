@@ -367,8 +367,8 @@ impl Service {
                     if self.is_afar == ready {
                         self.is_afar = !ready;
                         self.show_job(app.as_ref());
-                        self.say_that_it_waits(app.as_ref());
                     }
+                    self.say_that_it_waits(app.as_ref());
                     if !apps.is_empty() {
                         self.catalog = Catalog::new(apps.clone());
                         self.apps.replace(apps)?;

@@ -27,7 +27,7 @@ use crate::core::prompt;
 use crate::core::provider::Provider;
 use crate::core::screen::Screen;
 use crate::core::words::fold;
-use crate::jobs::{Book, Trail};
+use crate::jobs::{self, Book, Trail};
 use crate::phone::{Phone, PhoneError, Unlocking};
 use crate::ports::Device;
 use crate::store;
@@ -392,8 +392,12 @@ impl Service {
         // what is known without a thought is said again as fast, and starting the phone anew ends the line by itself
         let is_deed = matches!(from, Some(From::Ability | From::App | From::Page | From::Memory));
         let trail = trail.lock().unwrap_or_else(PoisonError::into_inner).clone();
-        if matches!(&outcome, Err(AgentError::Phone(error)) if error.is_far()) && wish.is_watched && wish.share.is_none() && !is_deed && (wish.is_called || !trail.is_empty()) {
-            self.broke = Some((earlier, trail));
+        if matches!(&outcome, Err(AgentError::Phone(error)) if error.is_far()) {
+            match &wish.share {
+                None if wish.is_watched && wish.is_called && !is_deed => self.broke = Some((earlier, trail)),
+                Some(Share { proof: None, .. }) => jobs::broken_again(&mut self.jobs, wish.id, &trail)?,
+                _ => {}
+            }
         }
         if let Ok(report) = &outcome {
             if is_traced {

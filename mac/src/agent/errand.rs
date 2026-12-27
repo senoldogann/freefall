@@ -5,8 +5,11 @@ use std::time::Duration;
 use jiff::civil::Date;
 use tokio::sync::oneshot;
 
-use super::{Agent, Errand, Hands, Next, OrderReply, Stop, doubt, now, refuse};
+use super::{Agent, Errand, Hands, Next, OrderReply, Outcome, Stop, doubt, now, refuse};
+use crate::consent::{self, Question, Step};
 use crate::core::action::Action;
+use crate::core::guard::Risk;
+use crate::core::job::Gate;
 use crate::core::ledger::State;
 use crate::core::order::{self, Order};
 use crate::core::public;
@@ -112,6 +115,20 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         let other_way = if self.phone.is_in_reach() { "do it on the screen" } else { "end with fail" };
         let Some(hands) = self.task.hands.clone() else { return refuse(format!("the phone cannot do this by itself now; {other_way}")) };
         let (id, order, prior) = if leaves_nothing { (format!("{:016x}", rand::random::<u64>()), order, None) } else { self.task.book.intend_order(&order, now())?.or_else(refuse)? };
+        // he may have set it himself while the line was gone. What was told before the break only gets its number again
+        if !leaves_nothing && prior.is_none() && self.task.book.is_after_break() {
+            let title = order.title();
+            let (page, goal) = (self.heading(), self.task.book.goal());
+            let question = Question { risk: Risk::Plan, times: 0, owner: self.task.words, people: &self.people, part: &goal, app: "Freefall", page: &page, control: &title, written: &[], trail: &[] };
+            let step = self.task.consent.ask(&question, self.task.book.answer()).await;
+            if !matches!(step, Step::Go) {
+                self.task.book.settle(State::Absent)?;
+                return match step {
+                    Step::AskOwner => Err(Stop::Ended(Box::new(Outcome::Needs(Gate::answer(consent::for_owner(&question), now()))))),
+                    _ => refuse("the owner does not want this now; perhaps he has done it himself. End with done and say so"),
+                };
+            }
+        }
         match deliver(&hands, &mut self.task.book, &id, &order, prior).await? {
             Some(Ok(text)) => {
                 self.told.push(text.clone());

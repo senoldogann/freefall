@@ -235,7 +235,16 @@ impl<M: Mind> Consent<'_, M> {
         })
     }
 
-    /// Asks him, whatever the mode is and anybody else thinks.
+    /// Asks him whatever the mode is, unless whoever judges is sure that it does no harm, as with "Devam" on a page to sign in.
+    pub async fn ask_unless_harmless(&mut self, question: &Question<'_>, before: Option<&(Inquiry, bool)>) -> Result<Step, BrainError> {
+        if let Some(judge) = self.judge.as_deref_mut()
+            && judge.opinion(question).await? == Opinion::Harmless
+        {
+            return Ok(Step::Free);
+        }
+        Ok(self.ask(question, before).await)
+    }
+
     pub async fn ask(&self, question: &Question<'_>, before: Option<&(Inquiry, bool)>) -> Step {
         let card = for_owner(question);
         let answer = match before {

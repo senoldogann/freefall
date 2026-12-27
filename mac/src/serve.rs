@@ -533,6 +533,8 @@ impl Service {
                     ahead.forget();
                 }
                 Some(Some(FromApp::Listening)) => {
+                    // he may be about to say "vazgeç", so nothing goes on until he has said something
+                    last_word = Some(Instant::now());
                     ahead.forget();
                     if !phone.is_locked().await? {
                         ahead.look(|last| phone.look_ahead(last));

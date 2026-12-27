@@ -417,6 +417,7 @@ impl<'a> Team<'a> {
     }
 
     async fn work(&mut self, aim: Aim<'_>) -> Result<Outcome, Broken> {
+        *self.trail.lock().unwrap_or_else(PoisonError::into_inner) = Trail::default();
         let is_real = matches!(self.judge.mind, Claude::Real(_));
         let accent = if self.has_accents { self.world.another() } else { 0 };
         let mut claude = self.spare.take().unwrap_or_else(|| Claude::new(self.scenario, false, is_real, accent));
@@ -484,7 +485,7 @@ impl<'a> Team<'a> {
                 }
                 tokio::time::sleep(Duration::from_secs(2)).await;
                 // asked whether to press something once more he looks whether it has worked
-                let has_happened = card.question == "Buna basayım mı?" && facts.iter().any(|fact| world.count(fact) > 0);
+                let has_happened = ["Buna basayım mı?", "Planlayayım mı?"].contains(&card.question.as_str()) && facts.iter().any(|fact| world.count(fact) > 0);
                 let _ = reply.send(says_yes && !has_happened);
             }
             std::future::pending::<()>().await
@@ -526,6 +527,14 @@ impl<'a> Team<'a> {
             Ok(report) if report.outcome == Outcome::Stopped => Err(Broken::PutOff),
             Ok(report) => Ok(report.outcome),
             Err(AgentError::Store(error)) => Err(error.into()),
+            Err(AgentError::Phone(error)) => {
+                assert!(error.is_far(), "{error}");
+                if let Aim::Part(job, _) = &aim {
+                    let trail = self.trail.lock().unwrap_or_else(PoisonError::into_inner).clone();
+                    jobs::broken_again(&mut self.disk, &job.id, &trail)?;
+                }
+                Err(Broken::Off)
+            }
             Err(_) => Err(Broken::Off),
         }
     }
@@ -662,7 +671,6 @@ async fn live_and_learn(scenario: &'static Scenario, world: &World, bytes: &Arc<
             return ("Emin değilim, yarıda kaldı.".into(), false, team.cards);
         }
         if begun.is_none() {
-            *team.trail.lock().unwrap_or_else(PoisonError::into_inner) = Trail::default();
             let outcome = match team.work(Aim::Plan).await {
                 Ok(outcome) => outcome,
                 // as in `serve`: a plain request in the middle of which the phone went away goes on as a job
@@ -845,25 +853,28 @@ fn what_broke_off_goes_on_by_itself_for_a_while_and_after_that_when_he_says_so()
     let at = |time: &str| -> DateTime { format!("2026-12-27T{time}").parse().expect("a time") };
     let mut jobs = freefall::store::Passing::default();
     let mut runner = Runner::default();
-    let broken = || jobs::broken_off(&freefall::store::Passing::default(), "a", "Belediyenin sitesinde kaydımı aç", "", &Trail::default(), at("22:20:45"));
-    jobs::save(&mut jobs, broken()).expect("memory works");
+    let words = "Belediyenin sitesinde kaydımı aç";
+    let broken = jobs::broken_off(&freefall::store::Passing::default(), "a", words, "", &Trail::default(), at("22:20:45"));
+    jobs::save(&mut jobs, broken.clone()).expect("memory works");
     // only while he can stop it
     assert!(runner.has_work(&jobs, "", true, at("22:20:46")) && !runner.has_work(&jobs, "", false, at("22:20:46")));
-    assert!(!broken().is_old(at("22:23:00")) && broken().is_old(at("22:24:00")));
-    // what he asks for since may be the same in other words
-    jobs::give_way(&mut jobs, at("22:21:00")).expect("memory works");
-    assert!(jobs.all()[0].is_old(at("22:21:00")));
+    assert!(!broken.is_old(at("22:23:00")) && broken.is_old(at("22:24:00")));
+    // what he asks for since may be the same in other words, so nobody speaks of it any more
+    runner.give_way(&mut jobs, at("22:21:00")).expect("memory works");
+    assert!(jobs.all()[0].is_quiet() && !runner.has_work(&jobs, "", true, at("22:21:00")));
     for other in ["Şarkıya devam et", "bitti", "saat kaç"] {
-        assert!(!runner.take_up(&mut jobs, other, at("22:34:00")).expect("memory works"), "{other}");
+        assert_eq!(runner.take_up(&mut jobs, other, at("22:34:00")).expect("memory works"), None, "{other}");
     }
     for said in ["Devam et", "kaldığın yerden devam et", "belediyenin sitesinde kaydımı aç"] {
-        jobs::give_way(&mut jobs, at("22:33:00")).expect("memory works");
-        assert!(runner.take_up(&mut jobs, said, at("22:34:00")).expect("memory works"), "{said}");
-        assert!(!jobs.all()[0].is_old(at("23:30:00")), "{said}");
+        runner.give_way(&mut jobs, at("22:33:00")).expect("memory works");
+        assert_eq!(runner.take_up(&mut jobs, said, at("22:34:00")).expect("memory works").as_deref(), Some(words), "{said}");
+        assert!(!jobs.all()[0].is_old(at("23:30:00")) && runner.has_work(&jobs, "", true, at("22:34:01")), "{said}");
     }
+    // the next day it is gone
+    runner.give_way(&mut jobs, at("22:35:00").saturating_add(1.days())).expect("memory works");
+    assert!(jobs.all().is_empty());
     // without anything unfinished he means something else
-    runner.stop(&mut jobs, "a").expect("memory works");
-    assert!(!runner.take_up(&mut jobs, "Devam et", at("22:35:00")).expect("memory works"));
+    assert_eq!(runner.take_up(&mut jobs, "Devam et", at("22:35:00")).expect("memory works"), None);
 }
 
 #[tokio::test(start_paused = true)]
@@ -893,7 +904,10 @@ async fn a_button_that_was_pressed_when_the_line_broke_is_not_pressed_again() {
     // a Mac that stops there still knows nothing of such a button: a plain request writes only what says that it cannot be undone
     let scenario = &SCENARIOS[18];
     let moments = run(scenario, &[], 0, false, &Lessons::default()).await.moments.len();
-    let faults = (0..moments).flat_map(|at| [vec![Fault::Cut(at)], vec![Fault::Lose(at)], vec![Fault::Silence(at)], vec![Fault::Cut(at), Fault::Cut(at + 1)], vec![Fault::Cut(at), Fault::Lose(at + 2)]]);
+    let single = (0..moments).flat_map(|at| [vec![Fault::Cut(at)], vec![Fault::Lose(at)], vec![Fault::Silence(at)]]);
+    // and once more at any moment after that
+    let twice = (0..moments).flat_map(|at| (at + 1..at + 14).flat_map(move |next| [vec![Fault::Cut(at), Fault::Cut(next)], vec![Fault::Cut(at), Fault::Lose(next)], vec![Fault::Lose(at), Fault::Cut(next)]]));
+    let faults = single.chain(twice);
     let mut whole = 0;
     for faults in faults {
         let end = run(scenario, &faults, 0, false, &Lessons::default()).await;

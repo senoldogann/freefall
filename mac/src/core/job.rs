@@ -69,6 +69,10 @@ pub struct Broke {
     pub before: String,
     /// What was done, line by line.
     pub lines: Vec<String>,
+    /// What was pressed since a page was seen the last time, so that nobody knows what came of it.
+    pub pressed: Vec<String>,
+    /// He has asked for something else since. It is not spoken of any more, and waits for his "devam et".
+    pub is_quiet: bool,
 }
 
 /// What the owner was told in the end.
@@ -383,6 +387,15 @@ fn renamed(text: &str, said: &str, meant: &str) -> String {
     done + rest
 }
 
+impl Broke {
+    /// With what was done since, line by line, and pressed last.
+    fn with(self, (lines, pressed): (Vec<String>, Vec<String>)) -> Self {
+        let lines = [self.lines, lines].concat();
+        let lines = lines[lines.len().saturating_sub(MOST_LINES)..].to_vec();
+        Self { lines, pressed: [self.pressed, pressed].concat(), ..self }
+    }
+}
+
 /// Whether he says no more than that it is to go on: "kaldığın yerden devam et". "Şarkıya devam et" is something else.
 pub fn goes_on(said: &str) -> bool {
     const AROUND: [&str; 17] = ["et", "etsene", "edebilirsin", "edelim", "eder", "misin", "kaldigin", "kaldigimiz", "yerden", "ise", "goreve", "isine", "hadi", "haydi", "lutfen", "simdi", "sen"];
@@ -498,17 +511,37 @@ impl Job {
     }
 
     /// A plain request that broke off because the phone went away. It goes on as soon as the phone is back.
-    pub fn broken(id: &str, words: &str, app: &str, trail: (&str, &[String]), ledger: Vec<Entry>, now: DateTime) -> Self {
-        let (before, lines) = trail;
-        let broke = Broke { until: now.saturating_add(FRESH.minutes()), before: before.to_owned(), lines: lines[lines.len().saturating_sub(MOST_LINES)..].to_vec() };
+    pub fn broken(id: &str, words: &str, app: &str, before: &str, trail: (Vec<String>, Vec<String>), ledger: Vec<Entry>, now: DateTime) -> Self {
+        let broke = Broke { until: now.saturating_add(FRESH.minutes()), before: before.to_owned(), lines: Vec::new(), pressed: Vec::new(), is_quiet: false }.with(trail);
         let part = Part { breaks: 1, ..Part::new(1, words, app) };
         Self { ledger, broke: Some(broke), ..Self::new(id, words, false, vec![part], now) }
     }
 
-    /// He has wanted something else since, so it asks before it goes on.
+    /// It broke off once more.
+    pub fn broken_again(&self, trail: (Vec<String>, Vec<String>)) -> Self {
+        Self { broke: self.broke.clone().map(|broke| broke.with(trail)), ..self.clone() }
+    }
+
+    /// He has wanted something else since, perhaps the same in other words, so it does not go on by itself any more and does not ask either. A page
+    /// that waits for his hand stays as it is.
     pub fn gives_way(&self, now: DateTime) -> Self {
-        let broke = self.broke.as_ref().map(|broke| Broke { until: broke.until.min(now), ..broke.clone() });
+        let waits_for_him = self.parts.iter().any(|part| matches!(&part.state, State::Parked { gate } if gate.need.is_by_hand()));
+        let broke = self.broke.clone().map(|broke| if waits_for_him { broke } else { Broke { until: broke.until.min(now), is_quiet: true, ..broke } });
         Self { broke, ..self.clone() }
+    }
+
+    pub fn is_quiet(&self) -> bool {
+        self.broke.as_ref().is_some_and(|broke| broke.is_quiet)
+    }
+
+    /// Whether nobody will speak of it again.
+    pub fn is_forgotten(&self, now: DateTime) -> bool {
+        self.broke.is_some() && self.since < now.saturating_sub(OLD.hours())
+    }
+
+    /// He was asked about what he pressed last, and that is settled now.
+    pub fn without_pressed(&self) -> Self {
+        Self { broke: self.broke.clone().map(|broke| Broke { pressed: Vec::new(), ..broke }), ..self.clone() }
     }
 
     pub fn part(&self, number: usize) -> Option<&Part> {
@@ -535,7 +568,7 @@ impl Job {
 
     pub fn renewed(&self, now: DateTime) -> Self {
         let parts = self.parts.iter().map(|part| Part { was_left: true, ..part.clone() }).collect();
-        let broke = self.broke.as_ref().map(|broke| Broke { until: now.saturating_add(OLD.hours()), ..broke.clone() });
+        let broke = self.broke.as_ref().map(|broke| Broke { until: now.saturating_add(OLD.hours()), is_quiet: false, ..broke.clone() });
         Self { since: now, parts, broke, ..self.clone() }
     }
 
@@ -972,7 +1005,7 @@ impl Job {
         }
         if let Some(Broke { before, lines, .. }) = &self.broke {
             if !lines.is_empty() {
-                text += &format!("\nBefore that these lines were carried out:\n{}\nHe may have gone on by himself since. Go on from the page that is there, and begin again only if nothing is left of it.", lines.join("\n"));
+                text += &format!("\nBefore that these lines were carried out:\n{}\nHe may have gone on by himself since. Go on from the page that is there, and begin again only if nothing is left of it. Freefall or the home screen in front only means that he looked after the connection: open {} without a link then and look before anything else.", lines.join("\n"), part.app);
             }
             if !before.is_empty() {
                 text += &format!("\nHis words may be about what came before them:\n{before}");

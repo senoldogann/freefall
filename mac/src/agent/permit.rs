@@ -72,11 +72,14 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         }
     }
 
+    /// What was pressed when the line broke may have worked, whatever stands on it.
+    pub(super) fn risk_after_a_break(&self, risk: Option<Risk>, control: &str) -> Option<Risk> {
+        risk.or_else(|| self.task.book.was_pressed_last(control).then_some(Risk::React))
+    }
+
     /// Passes if the step can be undone or the owner wants it.
     pub(super) async fn consent(&mut self, risk: Option<Risk>, control: &str) -> Result<(), Stop> {
         self.was_harmless = false;
-        // what was pressed when the line broke may have worked, whatever stands on it
-        let risk = risk.or_else(|| self.task.book.was_pressed_last(control).then_some(Risk::React));
         // a second press after a lost answer must not pass for the "really?" of iOS
         if risk.is_some_and(|risk| !risk.may_be_repeated())
             && let Some(why) = self.task.book.doubt()
@@ -100,8 +103,8 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
             _ => name,
         };
         let Verdict::Ask(risk, times) = guard::judge(guard::risk_of_control(&control, &self.now), &self.record.clone().after(None)) else { return };
-        // it will be refused without a question, or he is asked whatever anybody else thinks
-        if self.task.book.doubt().is_some() || self.task.book.is_after_break() {
+        // it will be refused without a question
+        if self.task.book.doubt().is_some() {
             return;
         }
         let (page, goal, times) = (self.heading(), self.task.book.goal(), times + self.task.book.times(risk));
@@ -117,11 +120,13 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         // he may have gone on by himself while the line was gone, so nothing is done for good without his yes, and with it once more
         let is_new_ground = self.task.book.is_after_break() && !risk.may_be_repeated() && risk != Risk::Security;
         let step = match is_new_ground {
-            true => self.task.consent.ask(&question, self.task.book.answer()).await,
+            true => self.task.consent.ask_unless_harmless(&question, self.task.book.answer()).await?,
             false => self.task.consent.find(&question, self.task.book.answer()).await?,
         };
-        if is_new_ground && step == Step::Go {
-            self.task.book.agreed();
+        match step {
+            Step::Go if is_new_ground => self.task.book.agreed(control),
+            Step::Free if is_new_ground && self.task.book.was_pressed_last(control) => self.task.book.forget_pressed()?,
+            _ => {}
         }
         // he may have stopped it meanwhile, and what is in the book counts as done until somebody has looked
         self.make_way()?;

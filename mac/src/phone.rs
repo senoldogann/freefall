@@ -59,9 +59,10 @@ pub enum PhoneError {
 }
 
 impl PhoneError {
-    /// Whether the phone went away, and did not only fail to do something.
+    /// Whether the phone may have gone away, and did not only fail to do one thing. Over a dead tunnel every service fails in a way of its own, so
+    /// whatever ends a request counts, unless it says that the phone is there.
     pub fn is_far(&self) -> bool {
-        matches!(self, Self::OutOfReach | Self::Way(_) | Self::Slow(_) | Self::Ax(AxError::Closed))
+        !matches!(self, Self::Missing(_) | Self::Picture(_) | Self::Keyboard(_) | Self::NotTyped)
     }
 }
 
