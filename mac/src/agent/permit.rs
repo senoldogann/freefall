@@ -59,6 +59,12 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         doubt("the owner did not look at the phone, so iOS has not signed in. Leave the page open and end with need login")
     }
 
+    /// Asked before a page is looked at, and once more where something is done to it: what was opened may show another page than anybody thought,
+    /// and a button of the phone can bring our app to the front at any moment.
+    pub(super) fn may_touch(&self) -> Result<(), Stop> {
+        if guard::is_closed(&self.now) { refuse("this is Freefall itself or the owner's passwords; only he presses here") } else { Ok(()) }
+    }
+
     pub(super) fn may_change(&self) -> Result<(), Stop> {
         if self.task.limits.may_change { Ok(()) } else { refuse("refused by the phone: this session may only look") }
     }

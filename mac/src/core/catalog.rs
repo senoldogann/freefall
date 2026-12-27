@@ -98,7 +98,7 @@ fn orders_it_to_front(after: &str) -> bool {
 pub fn points_at_page(text: &str) -> bool {
     const TIMES: [&str; 8] = ["aksam", "sabah", "gece", "gun", "hafta", "ay", "yil", "sefer"];
     const THIS: [&str; 12] = ["bunu", "buna", "bunun", "bundan", "bunda", "bunlar", "sunu", "suna", "sunun", "sundan", "sunda", "sunlar"];
-    const HERE: [&str; 9] = ["burada", "buradan", "buradaki", "surada", "suradan", "suradaki", "ekranda", "ekrandaki", "sayfayi"];
+    const HERE: [&str; 13] = ["burada", "buradan", "buradaki", "surada", "suradan", "suradaki", "ekranda", "ekrandaki", "sayfayi", "gordugun", "gordugunu", "gordugum", "gordugumu"];
     let text = fold(text);
     let words: Vec<&str> = text.split_whitespace().collect();
     let is_this = |at: usize| ["bu", "su"].contains(&words[at]) && words.get(at + 1).is_none_or(|next| !TIMES.contains(next));
@@ -246,7 +246,7 @@ mod tests {
             "WhatsApp", "WhatsApp'ı", "whatsappı", "WhatsApp'ı kapat", "WhatsApp'ı lütfen kapatır mısın", "WhatsApp'ı kapat ve müzik aç", "WhatsApp uygulamasını sil", "Ayarlar'ı ve WhatsApp'ı", "WhatsApp'ı açma", "WhatsApp'tan çık",
             "WhatsApp bildirimlerini aç", "WhatsApp aylık ücreti", "WhatsApp ne kadar yer kaplıyor", "Bunu WhatsApp'tan Ali'ye gönder", "Bu fotoğrafı WhatsApp'ta paylaş", "Ekrandaki yazıyı WhatsApp'tan Ali'ye", "saat kaç",
             "WhatsApp'tan bunu Ali'ye gönder", "Şu fotoğrafı WhatsApp'ta paylaş", "Bunun fotoğrafını WhatsApp'tan gönder", "Buna WhatsApp'tan cevap ver", "Buradan WhatsApp'a gönder", "Ekranda yazanı WhatsApp'tan Ali'ye gönder",
-            "Bunları WhatsApp'tan gönder", "Sayfayı WhatsApp'tan gönder", "WhatsApp iznini aç", "WhatsApp'ı bir klasöre ekle",
+            "Bunları WhatsApp'tan gönder", "Gördüğün yazıyı WhatsApp'tan Ali'ye gönder", "Sayfayı WhatsApp'tan gönder", "WhatsApp iznini aç", "WhatsApp'ı bir klasöre ekle",
         ] {
             assert_eq!(headed_for(text), None, "{text}");
         }

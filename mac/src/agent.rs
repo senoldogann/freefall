@@ -721,8 +721,8 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
         }
         let action = self.with_people(action).await?;
         let touches = matches!(action, Action::Tap(_) | Action::Hold(_) | Action::Type(..) | Action::Set(..) | Action::Enter | Action::Touch(..));
-        if touches && guard::is_closed(&self.now) {
-            return refuse("this is Freefall itself or the owner's passwords; only he presses here");
+        if touches {
+            self.may_touch()?;
         }
         let was_just_opened = std::mem::take(&mut self.is_just_opened);
         match action {

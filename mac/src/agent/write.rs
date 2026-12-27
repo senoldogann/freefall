@@ -16,6 +16,7 @@ use crate::ports::{Device, Mind};
 impl<D: Device, M: Mind> Agent<'_, D, M> {
     pub(super) async fn write(&mut self, item: &Item, text: &str, coming: &[String]) -> Result<(), Stop> {
         self.may_change()?;
+        self.may_touch()?;
         if !item.role.takes_text() {
             return refuse(format!("a {} takes no text", item.role.name()));
         }
@@ -50,6 +51,7 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
     /// Now and then a field does not take the text, in Notes four times in a row (2026-12-25): the cursor was not there any
     /// more, or it is another field by now. A finger puts it back.
     pub(super) async fn put(&mut self, item: &Item, text: &str) -> Result<(), Stop> {
+        self.may_touch()?;
         if self.put_once(item, text).await? {
             return Ok(());
         }
