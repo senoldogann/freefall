@@ -11,8 +11,8 @@ public enum Closing: String, Sendable {
         let word = last.plain
         // "5 kilo" says how much of something unnamed
         if units.contains(word) { return .unknown }
-        // a plural is a noun, not the aorist: eczaneler, günler
-        if word.hasSuffix("lar") || word.hasSuffix("ler") { return .unknown }
+        // a plural is a noun, unless it can only be a verb: "eczaneler" and "günler", but "geliyorlar"
+        if word.hasSuffix("lar") || word.hasSuffix("ler") { return !notVerbs.contains(word) && theyEndings.contains { word.count > $0.count && word.hasSuffix($0) } ? .closed : .unknown }
         // "toplantı yarın" is complete; "yarın" alone, "en yakın" are not
         if ["yarin", "bugun", "yakin", "ucuz"].contains(word) { return said.count > 1 && said.dropLast().last?.plain != "en" ? .closed : .open }
         if openWords.contains(word) { return .open }
@@ -72,8 +72,10 @@ public enum Closing: String, Sendable {
         "irim", "irsin", "ir", "iriz", "irsiniz", "irler",
         "urum", "ursun", "ur", "uruz", "ursunuz", "urlar",
     ]
+    /// What they do, where no noun ends like that. "Gelirler" may be either.
+    private static let theyEndings = ["iyorlar", "uyorlar", "diler", "tiler", "acaklar", "ecekler", "misler", "muslar", "malilar", "meliler"]
     /// Nouns that merely end like a verb.
-    private static let notVerbs: Set<String> = ["sehir", "nehir", "pazar", "hazir", "sifir", "kedi", "cadir", "yorum", "defter", "toplanti", "kopru", "su", "her", "neler", "haber", "bilgisayar", "anahtar", "alti", "yedi", "insana"]
+    private static let notVerbs: Set<String> = ["kediler", "partiler", "yemisler", "sehir", "nehir", "pazar", "hazir", "sifir", "kedi", "cadir", "yorum", "defter", "toplanti", "kopru", "su", "her", "neler", "haber", "bilgisayar", "anahtar", "alti", "yedi", "insana"]
     /// Locative, ablative, accusative and the dative in -ye/-ya, without an apostrophe.
     private static let caseSuffixes = ["den", "dan", "ten", "tan", "de", "da", "te", "ta", "ye", "ya", "i", "u"]
     private static let datives: Set<String> = ["eve", "okula", "buraya", "oraya", "suraya", "nereye"]

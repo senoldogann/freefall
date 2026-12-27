@@ -101,7 +101,7 @@ final class Assistant {
     @ObservationIgnored private var closing = Closing.unknown
     /// Pauses longer than the clear path's, after which he went on: what stood there, and how long.
     @ObservationIgnored private var pauses: [(Closing, Int)] = []
-    /// A sentence was spoken, so its pauses are this turn's and not an older one's.
+    /// The words of this request were spoken and not typed.
     @ObservationIgnored private var wasHeard = false
 
     /// The microphone is open after an answer, which stays on the screen until he says something.
@@ -357,7 +357,7 @@ final class Assistant {
         guard !request.isEmpty, !phase.isBusy else { return }
         turnToOwner()
         mouth.holdBreath()
-        heard = request
+        (heard, wasHeard) = (request, false)
         hearing = Task { handOver() }
     }
 
@@ -606,7 +606,7 @@ final class Assistant {
             var hasEnded = false
             isClear = false
             pauses = []
-            wasHeard = true
+            wasHeard = false
             var lastVoice = ear.lastVoice
             let reading = Task {
                 do {
@@ -668,7 +668,7 @@ final class Assistant {
         // the last words of a sentence can come after its end, and would bring its island back
         guard phase == .listening else { return }
         heard = text
-        closing = Closing.of(text)
+        (closing, wasHeard) = (Closing.of(text), true)
         #if DEBUG
         if ear.rehearsal != nil { link.send(.note("heard \(text)")) }
         #endif
