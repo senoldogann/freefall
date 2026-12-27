@@ -78,6 +78,8 @@ jobs:
       # so a new test always runs. SwiftPM lets several work on one build only without its lock; nothing is built any more then.
       - name: Test Reflex and Looks in parallel
         run: |
+          # on 2026-12-27 the first of all Metal files failed twice without a word. A guess: Xcode loads the Metal toolchain when it is first used
+          xcrun metal --version
           swift build --build-tests --package-path ios/Reflex &
           pids=($!)
           swift build --build-tests --package-path ios/Looks &
