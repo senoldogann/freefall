@@ -74,14 +74,10 @@ pub(super) struct Share<'a> {
     pub(super) alone: Option<&'a Alone>,
 }
 
-/// The same while a task runs; returns `None` if the app hung up so pending bridge calls do not wait forever.
-pub(super) async fn heard(app: &mut Option<&mut Companion>, has_bridge: bool) -> Option<FromApp> {
+/// The same while a task runs; `None` once, when the app has hung up, so that nobody goes on waiting for it.
+pub(super) async fn heard(app: &mut Option<&mut Companion>) -> Option<FromApp> {
     match app {
-        Some(app) => match app.incoming.recv().await {
-            Some(message) => Some(message),
-            None if has_bridge => None,
-            None => std::future::pending().await,
-        },
+        Some(app) => app.incoming.recv().await,
         None => std::future::pending().await,
     }
 }
@@ -268,7 +264,6 @@ impl Service {
         let consent = Consent { mode, judge: self.judge.as_mut(), owner: (app.is_some() && wish.is_watched).then_some(ask) };
         let (hands, mut orders) = mpsc::unbounded_channel();
         let (web, mut lookups) = mpsc::unbounded_channel();
-        let again = web.clone();
         let web = self.talk.searcher.is_some().then_some(web);
         let hands = app.is_some().then_some(hands);
         let proof = wish.share.as_ref().and_then(|share| share.proof);
@@ -281,7 +276,6 @@ impl Service {
         let task = Task { request: wish.request, words: wish.words, plans: &mut self.plans, layouts: &mut self.layouts, facts, before, atlas: self.keeper.maps.now(), told: &mut self.talk.told, his: self.keeper.his(), is_following, is_called: wish.is_called, known: lines, limits, consent, book, hands, web, stopped };
         let mut open_question: Option<(Inquiry, oneshot::Sender<bool>)> = None;
         let mut open_order: Option<(String, OrderReply)> = None;
-        let is_bridged = pump.is_some();
         let outcome = {
             let work = async {
                 match proof {
@@ -301,8 +295,11 @@ impl Service {
                     Some(message) = news.recv() => if let Some(app) = &app && (wish.share.is_none() || matches!(message, ToApp::Look { .. })) { tell(app, message) },
                     Some((inquiry, reply)) = questions.recv() => {
                         info!("the owner is asked");
-                        open_question = Some((inquiry.clone(), reply));
-                        if let Some(app) = &app { tell(app, ToApp::Ask { inquiry }) }
+                        // dropped, it counts as not answered, and never as a yes
+                        if let Some(app) = &app {
+                            open_question = Some((inquiry.clone(), reply));
+                            tell(app, ToApp::Ask { inquiry });
+                        }
                     }
                     Some(Errand { id, order, reply }) = orders.recv() => match &app {
                         Some(app) if !app.knows(&order) => drop(reply.send(Err(order::OLD_APP.into()))),
@@ -328,26 +325,22 @@ impl Service {
                             info!(is_taken, ms = ahead.started.elapsed().as_millis(), "searched ahead");
                         }
                         if let Some(ahead) = begun.filter(|_| is_taken) {
-                            let again = again.clone();
-                            tokio::spawn(async move {
-                                match ahead.answer().await {
-                                    // it was not for the internet as he said it; as the thought has written it, it may be
-                                    Err(BrainError::Refused(_)) => drop(again.send(Question { text, reply })),
-                                    answer => drop(reply.send(answer.map_err(|error| error.to_string()))),
-                                }
-                            });
+                            // what was refused as private is not asked again word for word; the thought can still write a question of its own
+                            tokio::spawn(async move { reply.send(ahead.answer().await.map_err(|error| error.to_string())) });
                         } else if let Some(searcher) = &mut self.talk.searcher {
                             let answer = searcher.look_up(text);
                             tokio::spawn(async move { reply.send(answer.await.map_err(|error| error.to_string())) });
                         }
                     },
-                    message = heard(&mut app, is_bridged) => match message {
+                    message = heard(&mut app) => match message {
                         // without the app nobody reaches the phone
                         None => {
                             if let Some(pump) = &mut pump {
                                 pump.hang_up();
                             }
                             app = None;
+                            // he can answer only on the line on which he was asked
+                            open_question = None;
                         }
                         Some(FromApp::BridgeResult { id, reply }) => if let Some(pump) = &mut pump { pump.answer(id, *reply) },
                         // it asks once more after its line broke, and this is being done

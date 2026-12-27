@@ -115,6 +115,8 @@ final class Assistant {
     @ObservationIgnored private var watching: Task<Void, Never>?
     /// Whether a Mac may have it already.
     @ObservationIgnored private var wasSent = false
+    /// Whether it has done or asked anything for it, so that it was surely meant for us.
+    @ObservationIgnored private var wasTaken = false
     /// Since when it waits for a Mac.
     @ObservationIgnored private var lostAt: ContinuousClock.Instant?
     @ObservationIgnored private lazy var orders = Orders(file: .applicationSupportDirectory.appending(path: "orders.json")) { [link] in link.send(.note($0)) }
@@ -811,7 +813,7 @@ final class Assistant {
     private func passOn() {
         waiting?.cancel()
         let errand = Errand(text: heard, isCalled: followUps == 0)
-        (self.errand, wasSent, lostAt) = (errand, false, nil)
+        (self.errand, wasSent, wasTaken, lostAt) = (errand, false, false, nil)
         link.forgetMismatch()
         mouth.holdBreath()
         show(.working, heard)
@@ -836,7 +838,8 @@ final class Assistant {
 
     private func stopWaiting() {
         lostAt = nil
-        if followUps > 0, job == nil {
+        // without a call, and nobody can tell any more whether it was one. What was begun he hears of
+        if followUps > 0, job == nil, !wasTaken {
             errand = nil
             return dropFollowUp()
         }
@@ -924,6 +927,7 @@ final class Assistant {
         let text = message.text ?? ""
         // late news of something that was stopped
         if let task = message.task, task != errand?.id.uuidString, task != job?.id { return }
+        if message.isWork, message.task != nil, message.task == errand?.id.uuidString { wasTaken = true }
         switch message.type {
         case .hello, .ready, .pong, .bell, .introduction: break
         #if DEBUG
@@ -994,7 +998,8 @@ final class Assistant {
                 }
                 return
             }
-            guard !phase.isBusy else { return remember(message.request ?? "", text, kept: kept, message.hasWorked ?? false) }
+            // whoever holds a locked phone may be somebody else, so it is not said aloud there either
+            guard !phase.isBusy, !isLocked else { return remember(message.request ?? "", text, kept: kept, message.hasWorked ?? false) }
             wasSpoken = false
             heard = message.request ?? ""
             phase = .working

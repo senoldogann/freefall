@@ -543,6 +543,11 @@ impl Companion {
         }
     }
 
+    /// Whether the line is known to have ended. One that died without a word is found out later.
+    pub fn is_gone(&self) -> bool {
+        self.incoming.is_closed()
+    }
+
     /// Whether the app on the phone is new enough for this.
     pub fn knows(&self, order: &Order) -> bool {
         self.orders.iter().any(|kind| kind == order.kind())
@@ -644,6 +649,17 @@ mod tests {
         }
     }
 
+
+    #[tokio::test]
+    async fn a_line_that_has_ended_is_known_before_anything_is_sent_on_it() {
+        let (own, theirs) = tokio::io::duplex(64);
+        let (reader, writer) = tokio::io::split(own);
+        let mut app = Companion::over(BufReader::new(reader), writer, Greeting { orders: Vec::new(), has_introduction: false, seal: [0; 32], records: None });
+        assert!(!app.is_gone());
+        drop(theirs);
+        assert!(app.incoming.recv().await.is_none());
+        assert!(app.is_gone());
+    }
 
     /// The page of the link is seen by whoever is in the private network, so the key must not be on it.
     #[test]

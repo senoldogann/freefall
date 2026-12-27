@@ -128,6 +128,15 @@ struct Plan: Codable, Identifiable, Equatable, Sendable {
 }
 
 struct FromMac: Decodable {
+    /// More than a thought: a step on the phone, or a question to the owner before one.
+    var isWork: Bool {
+        switch type {
+        case .working: doing != .thinking
+        case .look, .ask, .order: true
+        default: false
+        }
+    }
+
     enum Kind: String, Decodable {
         case hello, ready, pong, known, working, look, ask, order, done, answer, failed, report, plans, memory, brains, notices, job, bell, introduction
         #if DEBUG
