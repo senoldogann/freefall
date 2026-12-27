@@ -3,6 +3,7 @@
 use std::collections::HashSet;
 use std::time::Duration;
 
+use serde::{Deserialize, Serialize};
 use tokio::time::Instant;
 
 use super::{Ability, Deed, Saying, Trouble, Work};
@@ -63,13 +64,34 @@ impl Which {
     }
 }
 
+/// The same by their ids, for whoever does not know what the owner calls them.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Chosen {
+    Only(Vec<String>),
+    AllBut(Vec<String>),
+}
+
+impl Chosen {
+    fn has(&self, app: &str) -> bool {
+        match self {
+            Self::Only(apps) => apps.iter().any(|wanted| wanted == app),
+            // whoever says "all of them" still wants to hear that it is done
+            Self::AllBut(apps) => app != OWN && !apps.iter().any(|kept| kept == app),
+        }
+    }
+}
+
 /// So long the app switcher may take to appear.
 const TIME_TO_APPEAR: Duration = Duration::from_millis(2500);
 /// The same where something that lies over the app may be why it does not. On the phone all of closing one app took 2.5 s, 1.2 s of it for
 /// opening the app and for the finger (2026-12-25), so the app switcher is hardly ever later than this. If it is, that costs a second try.
 const TIME_TO_APPEAR_AT_FIRST: Duration = Duration::from_secs(1);
-/// Nobody has so many apps open that this is not enough.
-const LONGEST: Duration = Duration::from_secs(30);
+/// So long cards are pushed out while every step is answered by itself. Hardly anybody has so many apps open that this is not enough.
+pub const LONGEST: Duration = Duration::from_secs(30);
+/// The same where all of it is one question to the phone, to which nobody waits longer than `bridge::LONGEST_CALL` for the answer. Opening
+/// the services counts, too, and the way home comes after it.
+pub const LONGEST_IN_ONE: Duration = Duration::from_secs(14);
 /// A card that was closed is still flying away for so long, and one that comes to the middle is still on its way.
 const FLIGHT: Duration = Duration::from_millis(260);
 /// Between two looks at whether there is anything to see yet.
@@ -105,45 +127,33 @@ async fn cards<D: Device>(phone: &D, (width, height): (f64, f64)) -> Result<Vec<
     Ok([middle?, left?, right?].into_iter().flatten().filter(|card| known.insert(card.object)).collect())
 }
 
-/// Closes them one by one and goes back to where the owner was. Returns what to tell him.
+/// Has them closed, and returns what to tell the owner.
 pub async fn close<D: Device>(which: &Which, phone: &mut D, catalog: &Catalog) -> Result<String, Trouble> {
     let (Which::Only(names) | Which::AllBut(names)) = which;
     let find = |name: &String| catalog.find(name).map(|app| app.bundle_id.clone()).ok_or_else(|| Trouble::Refused(format!("there is no app called {name}")));
     let apps = names.iter().map(find).collect::<Result<Vec<_>, _>>()?;
-    let is_wanted = |app: &str| match which {
-        Which::Only(_) => apps.iter().any(|wanted| wanted == app),
-        // whoever says "all of them" still wants to hear that it is done
-        Which::AllBut(_) => app != OWN && !apps.iter().any(|kept| kept == app),
+    let chosen = match which {
+        Which::Only(_) => Chosen::Only(apps),
+        Which::AllBut(_) => Chosen::AllBut(apps),
     };
-    if matches!(which, Which::Only(_)) && is_wanted(OWN) {
+    if chosen.has(OWN) {
         return Err(Trouble::Refused("Freefall does not close itself".into()));
     }
-    let root = ax::front_app(phone.eyes()).await?;
-    let before = ax::bundle_id(phone.eyes(), root).await?;
-    // the card of the one app he looks at is the first one already
-    let is_first = matches!(which, Which::Only(_)) && apps == [before.as_str()];
-    if matches!(which, Which::Only(_)) && !is_first {
-        // then its card is the first one, however many are open
-        for app in &apps {
-            phone.open(app, None).await?;
-        }
-    }
-    phone.perform(&Command::Show(Place::Apps)).await?;
-    let enough = if matches!(which, Which::Only(_)) { apps.len() } else { usize::MAX };
-    let mut swept = sweep(phone, &is_wanted, enough, if is_first { TIME_TO_APPEAR_AT_FIRST } else { TIME_TO_APPEAR }).await;
-    // below Control Center and the notifications it is called the app in front, too. Opening it takes away what lies over it
-    if is_first && matches!(swept, Err(Trouble::Refused(_)) | Ok(Swept { closed: 0, left: 0 })) {
-        phone.open(&before, None).await?;
-        phone.perform(&Command::Show(Place::Apps)).await?;
-        swept = sweep(phone, &is_wanted, enough, TIME_TO_APPEAR).await;
-    }
-    // nobody wants to be left in the app switcher, whatever came of it
-    let back = if matches!(which, Which::AllBut(_)) || is_wanted(&before) { HOME_SCREEN } else { &before };
-    phone.open(back, None).await?;
-    let Swept { closed, left } = swept?;
+    let swept = phone.close_apps(&chosen).await?;
+    tell(which, &swept)
+}
+
+/// What to tell the owner, or whoever thinks if nothing came of it.
+fn tell(which: &Which, swept: &Swept) -> Result<String, Trouble> {
+    let (Which::Only(names) | Which::AllBut(names)) = which;
     let all = names.join(", ");
-    match (which, closed, left) {
+    match (which, swept.closed, swept.left) {
+        // cards that refuse to go take all the time there is, and somebody else has to find another way
         (_, 0, 1..) => Err(Trouble::Refused("the app switcher shows them, but they did not close; push their cards up on the screen".into())),
+        (_, 0, 0) if swept.is_cut_short => Err(Trouble::Refused("there was no time to find them among so many cards, so nothing was closed".into())),
+        (_, closed, 0) if swept.is_cut_short => Ok(format!("{closed} uygulamayı kapattım, hepsine bakmaya vaktim yetmedi.")),
+        // iOS tells only of the cards that are in reach, so nobody knows how many lie behind them
+        (Which::AllBut(_), closed, left) if swept.is_cut_short => Ok(format!("{closed} uygulamayı kapattım, vaktim yetmedi: en az {left} tanesi hâlâ açık.")),
         (_, closed, left @ 1..) => Ok(format!("{closed} uygulamayı kapattım, {left} tanesi açık kaldı.")),
         (Which::AllBut(_), 0, _) => Ok("Açık uygulama yoktu.".into()),
         (Which::AllBut(_), 1, _) => Ok("Açık olan tek uygulamayı kapattım.".into()),
@@ -153,21 +163,61 @@ pub async fn close<D: Device>(which: &Which, phone: &mut D, catalog: &Catalog) -
     }
 }
 
-/// How many apps were closed, and how many cards are there still.
-struct Swept {
-    closed: usize,
-    left: usize,
+/// Closes them one by one, no longer than this, and goes back to where the owner was.
+pub async fn sweep<D: Device>(chosen: &Chosen, phone: &mut D, longest: Duration) -> Result<Swept, Trouble> {
+    let start = Instant::now();
+    let root = ax::front_app(phone.eyes()).await?;
+    let before = ax::bundle_id(phone.eyes(), root).await?;
+    // the card of the one app he looks at is the first one already
+    let is_first = matches!(chosen, Chosen::Only(apps) if *apps == [before.as_str()]);
+    if let Chosen::Only(apps) = chosen
+        && !is_first
+    {
+        // then its card is the first one, however many are open. Of a long list only as many as fit into half of the time, for they are still
+        // to be closed; the cards of the others lie further back and are looked for there
+        for app in apps {
+            if start.elapsed() > longest / 2 {
+                break;
+            }
+            phone.open(app, None).await?;
+        }
+    }
+    phone.perform(&Command::Show(Place::Apps)).await?;
+    let until = start + longest;
+    let mut swept = push_out(phone, chosen, if is_first { TIME_TO_APPEAR_AT_FIRST } else { TIME_TO_APPEAR }, until).await;
+    // below Control Center and the notifications it is called the app in front, too. Opening it takes away what lies over it
+    if is_first && matches!(swept, Err(Trouble::Refused(_)) | Ok(Swept { closed: 0, left: 0, is_cut_short: false })) {
+        phone.open(&before, None).await?;
+        phone.perform(&Command::Show(Place::Apps)).await?;
+        swept = push_out(phone, chosen, TIME_TO_APPEAR, until).await;
+    }
+    // nobody wants to be left in the app switcher, whatever came of it
+    let back = if matches!(chosen, Chosen::AllBut(_)) || chosen.has(&before) { HOME_SCREEN } else { &before };
+    phone.open(back, None).await?;
+    swept
+}
+
+/// What came of it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Swept {
+    /// How many apps were closed.
+    pub closed: usize,
+    /// How many of those that were to be closed are known to be there still.
+    pub left: usize,
+    /// The time was over before all cards were seen.
+    pub is_cut_short: bool,
 }
 
 /// Closes the cards until none that is wanted is left, or until so many apps are closed: two at a time where two can be reached, and
 /// then on to those further back.
-async fn sweep<D: Device>(phone: &mut D, is_wanted: &impl Fn(&str) -> bool, enough: usize, time_to_appear: Duration) -> Result<Swept, Trouble> {
+async fn push_out<D: Device>(phone: &mut D, chosen: &Chosen, time_to_appear: Duration, until: Instant) -> Result<Swept, Trouble> {
+    let enough = if let Chosen::Only(apps) = chosen { apps.len() } else { usize::MAX };
     let root = ax::front_app(phone.eyes()).await?;
     let frame = ax::look_at(phone.eyes(), root).await?.frame;
     let start = Instant::now();
     let mut closed: HashSet<String> = HashSet::new();
     let (mut passed, mut missed): (HashSet<String>, HashSet<String>) = (HashSet::new(), HashSet::new());
-    let mut has_opened = false;
+    let (mut has_opened, mut is_cut_short) = (false, false);
     loop {
         let cards = cards(phone, (frame.width, frame.height)).await?;
         if cards.is_empty() && !has_opened && start.elapsed() < time_to_appear {
@@ -178,10 +228,12 @@ async fn sweep<D: Device>(phone: &mut D, is_wanted: &impl Fn(&str) -> bool, enou
             return Err(Trouble::Refused("the app switcher did not open, so nothing was closed; try it once more".into()));
         }
         has_opened = true;
-        if start.elapsed() > LONGEST {
+        let wanted: Vec<&Card> = cards.iter().filter(|card| chosen.has(&card.app)).collect();
+        if Instant::now() > until {
+            missed.extend(wanted.iter().map(|card| card.app.clone()));
+            is_cut_short = true;
             break;
         }
-        let wanted: Vec<&Card> = cards.iter().filter(|card| is_wanted(&card.app)).collect();
         let near: Vec<&Card> = wanted.iter().copied().filter(|card| card.place != RIGHT).collect();
         if !near.is_empty() {
             for (card, did) in near.iter().zip(futures_util::future::join_all(near.iter().map(|card| act(phone, card.object, Act::PageDown))).await) {
@@ -200,7 +252,11 @@ async fn sweep<D: Device>(phone: &mut D, is_wanted: &impl Fn(&str) -> bool, enou
         }
         tokio::time::sleep(FLIGHT).await;
     }
-    Ok(Swept { closed: closed.len(), left: missed.difference(&closed).count() })
+    let left = match chosen {
+        Chosen::Only(apps) if is_cut_short => apps.len().saturating_sub(closed.len()),
+        _ => missed.difference(&closed).count(),
+    };
+    Ok(Swept { closed: closed.len(), left, is_cut_short })
 }
 
 /// Whether it did that. A card that has gone meanwhile did not.
@@ -238,5 +294,18 @@ mod tests {
         ] {
             assert_eq!(Which::read(line), expected, "{line}");
         }
+    }
+
+    /// Whether the time ran out or not: if nothing was closed, whoever thinks has to hear of it.
+    #[test]
+    fn nothing_closed_is_never_told_as_done() {
+        for which in [Which::AllBut(Vec::new()), Which::Only(vec!["WhatsApp".into()])] {
+            for is_cut_short in [false, true] {
+                let end = tell(&which, &Swept { closed: 0, left: 1, is_cut_short });
+                assert!(matches!(&end, Err(Trouble::Refused(why)) if why.contains("did not close")), "{which:?}, {is_cut_short}: {end:?}");
+            }
+        }
+        let end = tell(&Which::AllBut(Vec::new()), &Swept { closed: 4, left: 2, is_cut_short: true });
+        assert_eq!(end.ok().as_deref(), Some("4 uygulamayı kapattım, vaktim yetmedi: en az 2 tanesi hâlâ açık."));
     }
 }

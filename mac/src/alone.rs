@@ -4,18 +4,20 @@
 //! screen capture, lockdown) and executes `BridgeOp`s from the Mac locally in a few milliseconds — keeping secrets on the phone.
 
 use std::net::{IpAddr, Ipv4Addr};
+use std::pin::pin;
 use std::time::{Duration, Instant};
 
 use base64::Engine as _;
 use tokio::time::Instant as Clock;
 
+use crate::abilities::{self, Chosen, Trouble};
 use crate::agent;
 use crate::ax::{self, AxError, ObjectRef, Skeleton, Translator};
 use crate::bridge::{BridgeOp, BridgeReply};
 use crate::core::catalog::App;
 use crate::core::guard;
 use crate::core::screen::Screen;
-use crate::phone::{KnownSecrets, LOCK_CHANGED, News, Phone, PhoneError};
+use crate::phone::{self, KnownSecrets, LOCK_CHANGED, News, Phone, PhoneError};
 use crate::ports::Device;
 use crate::remote::{self, PortSource, RouteFailure, Stage, Step, Through};
 use crate::watch::{Looked, Pages, Until, look_until, read_on};
@@ -69,6 +71,8 @@ const TIME_TO_OPEN: Duration = Duration::from_secs(12);
 const HOME_SCREEN: &str = "com.apple.springboard";
 /// What takes longer than this is told.
 const SLOW: Duration = Duration::from_millis(400);
+/// Whoever holds a locked phone may be anybody.
+const LOCKED: &str = "the phone is locked, and only its owner can open it";
 
 impl LocalPhone {
     /// Goes in over `10.7.0.1:<port>` (0 = 49152). Only this needs mobile data to be off for a moment where there is no Wi-Fi; nothing is
@@ -187,14 +191,16 @@ impl LocalPhone {
             self.asked_lock = start.elapsed();
             match is_locked {
                 Ok(false) => {}
-                // whoever holds a locked phone may be anybody
-                Ok(true) => return BridgeReply::Error { text: "the phone is locked, and only its owner can open it".into() },
+                Ok(true) => return BridgeReply::Error { text: LOCKED.into() },
                 Err(PhoneError::Ax(error)) => return map_ax_error(error),
                 Err(error) => return BridgeReply::Error { text: error.to_string() },
             }
         }
         let last_app = self.last_app.clone().unwrap_or_else(|| HOME_SCREEN.to_owned());
-        let reply = self.carry_out(op, &last_app).await;
+        let reply = match op {
+            op @ (BridgeOp::CloseApps { .. } | BridgeOp::Turn { .. }) => self.carry_out_unless_locked(op, &last_app).await,
+            op => self.carry_out(op, &last_app).await,
+        };
         if let BridgeReply::Screen { screen, .. } | BridgeReply::Acted { screen: Some(screen), .. } = &reply
             && ![guard::OWN, HOME_SCREEN, ""].contains(&screen.bundle_id.as_str())
         {
@@ -222,7 +228,26 @@ impl LocalPhone {
         phone.is_locked().await
     }
 
+    /// The same for what asks and presses many times in a row: once the phone has told of its lock, nothing more is asked or pressed until
+    /// it has said that it is open.
+    async fn carry_out_unless_locked(&mut self, op: BridgeOp, last_app: &str) -> BridgeReply {
+        // it listens since the lock was asked for
+        let Some(mut news) = self.news.take() else { return BridgeReply::Error { text: "nobody would tell if the phone was locked".into() } };
+        let mut route = self.route.clone();
+        // whoever cannot say whether it is locked counts as locked
+        let reply = unless_locked(self.carry_out(op, last_app), async || news.next().await.is_some(), async || phone::is_locked(&mut route).await.unwrap_or(true)).await;
+        let Some(reply) = reply else {
+            // it was left in the middle of a question, and whoever asks next must not get the answer
+            self.phone = None;
+            return BridgeReply::Error { text: LOCKED.into() };
+        };
+        self.news = Some(news);
+        reply
+    }
+
     async fn carry_out(&mut self, op: BridgeOp, last_app: &str) -> BridgeReply {
+        // to ask for the lock the services may have had to be opened, and whoever waits has waited for that, too
+        let time_left = abilities::LONGEST_IN_ONE.saturating_sub(self.asked_lock);
         let phone = match self.at_work().await {
             Ok(phone) => phone,
             Err(PhoneError::Ax(error)) => return map_ax_error(error),
@@ -241,7 +266,21 @@ impl LocalPhone {
                 Ok(apps) => BridgeReply::Apps { apps },
                 Err(e) => BridgeReply::Error { text: e.to_string() },
             },
+            BridgeOp::CloseApps { chosen } => close_apps(phone, &chosen, time_left).await,
             op => perform(phone, op, last_app).await,
+        }
+    }
+}
+
+/// What comes of the deed, or nothing if the phone was locked before its end. `has_changed` waits for news about the lock and says no if there
+/// will be none any more. While the phone is asked whether it is locked, which takes up to a second, the deed stands still.
+pub async fn unless_locked<T>(deed: impl Future<Output = T>, mut has_changed: impl AsyncFnMut() -> bool, mut is_locked: impl AsyncFnMut() -> bool) -> Option<T> {
+    let mut deed = pin!(deed);
+    loop {
+        tokio::select! {
+            biased;
+            is_told = has_changed() => if !is_told || is_locked().await { return None },
+            done = &mut deed => return Some(done),
         }
     }
 }
@@ -366,6 +405,11 @@ pub async fn perform<D: Device>(phone: &mut D, op: BridgeOp, last_app: &str) -> 
             Ok(value) => BridgeReply::Bool { value },
             Err(e) => BridgeReply::Error { text: e.to_string() },
         },
+        BridgeOp::CloseApps { chosen } => close_apps(phone, &chosen, abilities::LONGEST_IN_ONE).await,
+        BridgeOp::Turn { place, is_on } => match abilities::turn_at(&place, is_on, phone).await {
+            Ok(()) => BridgeReply::Ok,
+            Err(trouble) => map_trouble(trouble),
+        },
         BridgeOp::HomeScreen => match phone.home_screen().await {
             Ok((layout, installed)) => {
                 let mut xml = Vec::new();
@@ -388,6 +432,13 @@ pub async fn perform<D: Device>(phone: &mut D, op: BridgeOp, last_app: &str) -> 
     }
 }
 
+async fn close_apps<D: Device>(phone: &mut D, chosen: &Chosen, longest: Duration) -> BridgeReply {
+    match abilities::sweep(chosen, phone, longest).await {
+        Ok(swept) => BridgeReply::Swept { swept },
+        Err(trouble) => map_trouble(trouble),
+    }
+}
+
 /// The page, and which of its fields hold secrets.
 async fn look(phone: &impl Device, skeleton: Skeleton, asks_for_code: bool, until: &Until) -> Result<(Looked, Vec<ObjectRef>), AxError> {
     let owner = if asks_for_code { "doğrulama kodu" } else { "" };
@@ -402,6 +453,15 @@ fn map_ax_error(e: AxError) -> BridgeReply {
         AxError::Timeout(kind) => BridgeReply::AxTimeout { req_kind: kind },
         AxError::Closed => BridgeReply::AxClosed,
         other => BridgeReply::Error { text: other.to_string() },
+    }
+}
+
+fn map_trouble(trouble: Trouble) -> BridgeReply {
+    match trouble {
+        Trouble::Refused(why) => BridgeReply::Refused { why },
+        Trouble::Phone(PhoneError::Ax(error)) => map_ax_error(error),
+        Trouble::Phone(error) => BridgeReply::Error { text: error.to_string() },
+        Trouble::Store(error) => BridgeReply::Error { text: error.to_string() },
     }
 }
 
@@ -420,6 +480,8 @@ pub async fn try_out(record: &[u8], port: u16, tell: &(dyn Fn(&str) + Sync)) -> 
 
 #[cfg(test)]
 mod tests {
+    use std::cell::{Cell, RefCell};
+
     use idevice::rsd::{RsdHandshake, RsdService};
     use idevice::tcp::adapter::Adapter;
     use socket2::SockRef;
@@ -429,6 +491,48 @@ mod tests {
     use super::*;
     use crate::ax::session::SERVICE;
     use crate::way::Kind;
+
+    /// When it is told, and what the phone answers then: whether it is locked, or that nobody tells any more.
+    type Told = &'static [(u64, Option<bool>)];
+
+    /// News may be about an open phone, too. From the moment of the news nothing is pressed until the phone has said that it is open, however
+    /// long that takes, and nothing at all if it is locked or nobody tells any more.
+    #[tokio::test(start_paused = true)]
+    async fn nothing_is_pressed_between_the_news_of_a_lock_and_the_answer() {
+        // and when the last press may be
+        let cases: [(Told, Option<u64>); 4] = [(&[(1000, Some(false)), (2500, Some(true))], Some(2500)), (&[(2000, Some(true))], Some(2000)), (&[(2000, None)], Some(2000)), (&[(2000, Some(false))], None)];
+        for question in [0, 50, 300, 800, 3000].map(Duration::from_millis) {
+            for (news, locked_at) in cases {
+                let (mut told, answer, is_asking, presses, start) = (news.iter(), Cell::new(true), Cell::new(false), RefCell::new(Vec::new()), Clock::now());
+                let has_changed = async || {
+                    let Some((at, is_locked)) = told.next() else { return std::future::pending().await };
+                    tokio::time::sleep_until(start + Duration::from_millis(*at)).await;
+                    answer.set(is_locked.unwrap_or(true));
+                    is_locked.is_some()
+                };
+                let is_locked = async || {
+                    is_asking.set(true);
+                    tokio::time::sleep(question).await;
+                    is_asking.set(false);
+                    answer.get()
+                };
+                let deed = async {
+                    for _ in 0..20 {
+                        tokio::time::sleep(Duration::from_millis(280)).await;
+                        assert!(!is_asking.get(), "pressed while the phone was asked, {question:?}, {news:?}");
+                        presses.borrow_mut().push(start.elapsed().as_millis());
+                    }
+                };
+                let is_done = unless_locked(deed, has_changed, is_locked).await.is_some();
+                let presses = presses.into_inner();
+                assert_eq!(is_done, locked_at.is_none(), "{question:?}, {news:?}");
+                match locked_at {
+                    Some(at) => assert!(presses.len() >= 3 && presses.iter().all(|press| *press <= at.into()), "{question:?}, {news:?}: {presses:?}"),
+                    None => assert_eq!(presses.len(), 20, "{question:?}, {news:?}"),
+                }
+            }
+        }
+    }
 
     #[tokio::test]
     async fn a_reset_during_a_developer_service_reports_its_advertised_port() {

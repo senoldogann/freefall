@@ -4,7 +4,8 @@
 //! behind.
 //!
 //! To add one: write its `Ability`, with a `Command` for what the phone has to be told. If it takes more than telling, such as
-//! reading the screen in between, it gets a `Work` of its own and a line in `carry_out`.
+//! reading the screen in between, it gets a `Work` of its own and a line in `carry_out`. Where it takes many looks, everything that is
+//! looked up here is looked up first, and the rest is one question to a phone that works by itself (`Device::close_apps`, `Device::turn`).
 
 mod appearance;
 mod apps;
@@ -25,8 +26,9 @@ use std::sync::LazyLock;
 
 use jiff::civil::DateTime;
 
-pub use apps::Which;
+pub use apps::{Chosen, LONGEST, LONGEST_IN_ONE, Swept, Which, sweep};
 pub use hands::at_hand;
+pub use switches::{SwitchPlace, turn_at};
 
 use crate::ax::AxError;
 use crate::core::action::{self, Action};

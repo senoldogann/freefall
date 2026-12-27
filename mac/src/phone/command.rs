@@ -110,24 +110,28 @@ impl Phone {
         self.pull(DigitizerEdge::Bottom, 0.5, 0.999, HALF_WAY, STAY).await
     }
 
-    /// A finger that comes from an edge, goes to a place and stays there for a while.
+    /// A finger that comes from an edge, goes to a place and stays there for a while. It lifts in any case, also if nobody waits for it any
+    /// more, as when the phone is locked meanwhile.
     async fn pull(&mut self, edge: DigitizerEdge, x: f64, start: f64, end: f64, stay: Duration) -> Result<(), PhoneError> {
         let failed = from("touch service");
         let mut finger = IndigoHidClient::connect_rsd(&mut self.route.tunnel, &mut self.route.services).await.map_err(&failed)?;
-        let mut send = async |y: f64, phase: DigitizerEventType| finger.send_digitizer((x, y), None, phase, edge, DigitizerTarget::MainScreen).await.map_err(&failed);
-        for move_ in 0..=MOVES {
-            let y = start + (end - start) * f64::from(move_) / f64::from(MOVES);
-            send(y, if move_ == 0 { DigitizerEventType::Start } else { DigitizerEventType::Position }).await?;
-            tokio::time::sleep(MOVE).await;
-        }
-        let since = tokio::time::Instant::now();
-        while since.elapsed() < stay {
-            send(end, DigitizerEventType::Position).await?;
-            tokio::time::sleep(MOVE * 2).await;
-        }
-        send(end, DigitizerEventType::End).await?;
-        close_later(finger);
-        Ok(())
+        let pulled = tokio::spawn(async move {
+            let mut send = async |y: f64, phase: DigitizerEventType| finger.send_digitizer((x, y), None, phase, edge, DigitizerTarget::MainScreen).await;
+            for move_ in 0..=MOVES {
+                let y = start + (end - start) * f64::from(move_) / f64::from(MOVES);
+                send(y, if move_ == 0 { DigitizerEventType::Start } else { DigitizerEventType::Position }).await?;
+                tokio::time::sleep(MOVE).await;
+            }
+            let since = tokio::time::Instant::now();
+            while since.elapsed() < stay {
+                send(end, DigitizerEventType::Position).await?;
+                tokio::time::sleep(MOVE * 2).await;
+            }
+            send(end, DigitizerEventType::End).await?;
+            close_later(finger);
+            Ok(())
+        });
+        pulled.await.unwrap_or_else(|broken| Err(IdeviceError::Socket(broken.into()))).map_err(failed)
     }
 
     async fn set_look(&mut self, look: Look, is_on: bool) -> Result<(), PhoneError> {

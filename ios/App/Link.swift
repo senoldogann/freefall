@@ -317,9 +317,10 @@ final class Link {
     }
 
     /// Whether the phone can be read and pressed by its own tunnel now, and once what apps it has, as the engine wrote them.
+    /// `does_deeds`: the engine of this app closes apps and turns switches when it is told once (`mac/src/bridge.rs`).
     func tell(isReady: Bool, isOutside: Bool, apps: String?) {
         if mac != nil, apps != nil { hasToldApps = true }
-        mac?.send(line: #"{"type":"local","ready":\#(isReady),"is_outside":\#(isOutside),"apps":\#(apps ?? "[]")}"#)
+        mac?.send(line: #"{"type":"local","ready":\#(isReady),"is_outside":\#(isOutside),"does_deeds":true,"apps":\#(apps ?? "[]")}"#)
     }
 
     func serves(_ origin: UUID) -> Bool { mac?.id == origin }

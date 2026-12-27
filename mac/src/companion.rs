@@ -71,6 +71,9 @@ pub enum FromApp {
         /// Mobile data is its only network. There every look of the Mac goes to and fro several times, and one of its own does not.
         #[serde(default)]
         is_outside: bool,
+        /// It closes apps and turns switches when it is told once (`BridgeOp::CloseApps`, `BridgeOp::Turn`). An older app does not say so.
+        #[serde(default)]
+        does_deeds: bool,
         #[serde(default)]
         apps: Vec<App>,
     },
@@ -666,6 +669,9 @@ mod tests {
         assert_eq!(read(r#"{"type":"stop","id":"a1"}"#), Some(FromApp::Stop { id: "a1".into() }));
         assert_eq!(read(r#"{"type":"place","address":"100.64.0.42"}"#), Some(FromApp::Place { address: Ipv4Addr::new(100, 64, 0, 42), port: None }), "an app from before");
         assert_eq!(read(r#"{"type":"place","address":"100.64.0.42","port":58104}"#), Some(FromApp::Place { address: Ipv4Addr::new(100, 64, 0, 42), port: Some(58104) }));
+        let local = |does_deeds| Some(FromApp::Local { ready: true, is_outside: true, does_deeds, apps: Vec::new() });
+        assert_eq!(read(r#"{"type":"local","ready":true,"is_outside":true,"does_deeds":true,"apps":[]}"#), local(true));
+        assert_eq!(read(r#"{"type":"local","ready":true,"is_outside":true,"apps":[]}"#), local(false), "an app from before");
         assert_eq!(read(r#"{"type":"step_aside"}"#), Some(FromApp::StepAside));
         assert_eq!(read(r#"{"type":"listening"}"#), Some(FromApp::Listening));
         let settings = Settings { mode: Mode::Full, until: "2026-12-25T10:30:00".parse().ok(), opens_when_asked: true };

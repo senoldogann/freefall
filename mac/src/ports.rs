@@ -4,6 +4,7 @@
 use std::future::Future;
 use std::time::Duration;
 
+use crate::abilities::{self, Chosen, Swept, SwitchPlace, Trouble};
 use crate::ax::session::Session;
 use crate::ax::{Act, AxError, Element, ObjectRef, Translator};
 use crate::brain::{Brain, BrainError};
@@ -56,6 +57,14 @@ pub trait Device: Sized {
     /// Reads what iOS has laid over an app (Control Center or Notifications). Overridden by `BridgeDevice` for one round trip.
     fn read_panel(&self, owner: &str, panel: Place) -> impl Future<Output = Result<Option<Screen>, AxError>> {
         async move { crate::agent::scan_panel(self, owner, panel).await }
+    }
+    /// Closes apps in the app switcher. Overridden by `BridgeDevice` for one round trip, as is the next one.
+    fn close_apps(&mut self, chosen: &Chosen) -> impl Future<Output = Result<Swept, Trouble>> {
+        abilities::sweep(chosen, self, abilities::LONGEST)
+    }
+    /// Turns a switch and goes back to where the owner was.
+    fn turn(&mut self, place: &SwitchPlace, is_on: bool) -> impl Future<Output = Result<(), Trouble>> {
+        abilities::turn_at(place, is_on, self)
     }
     /// What apps the phone has. Asked only when a name is not in the catalog: it takes a second.
     fn apps(&mut self) -> impl Future<Output = Result<Vec<App>, PhoneError>> {
