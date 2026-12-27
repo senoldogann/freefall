@@ -351,6 +351,12 @@ fn a_casual_order_changes_no_text() {
     for said in ["Ali'ye güzel bir doğum günü şiiri yazsana", "Ali'ye geliyorum yazıver"] {
         assert_eq!(text("*'ye * yaz", said), None, "{said}");
     }
+    // a link writes for him just as a field does
+    for link in ["whatsapp://send?phone=*1&text=*2", "sms:*1&body=*2"] {
+        let by_link = |said: &str| way("*'ye * yaz", &[&format!("open \"Mesajlar\" at \"{link}\""), "tap \"Gönder\""], said).is_some();
+        assert!(by_link("Ali'ye geliyorum yaz"), "{link}");
+        assert!(!by_link("Ali'ye doğum günü şiiri yazsana") && !by_link("Ali'ye doğum günü şiiri yazar mısın"), "{link}");
+    }
     // where he had said it like that himself, it stays known
     assert_eq!(text("*'ye * yazsana", "Ali'ye geliyorum yazsana").as_deref(), Some("type \"Mesaj\" \"geliyorum\""));
 }
@@ -369,6 +375,21 @@ fn what_is_only_described_is_not_installed() {
     }
     for (said, name) in [("Duolingo'yu indir", "Duolingo"), ("Kelime Gezmece'yi indir", "Kelime Gezmece"), ("Eşya Takibi'ni indirsene", "Eşya Takibi"), ("Dünya Saati'ni indirir misin", "Dünya Saati")] {
         assert_eq!(way("*'yi indir", &lines, said).map(|lines| lines[0].clone()), Some(format!("find \"App Store\" \"{name}\"")), "{said}");
+    }
+    // whatever getting it is called, in the App Store and wherever something is bought
+    for (pattern, lines, said, is_known) in [
+        ("*'yi kur", lines, "Çocuğa bir yapboz oyunu kursana", false),
+        ("*'yi kur", lines, "Bana bi yapboz oyunu kur", false),
+        ("*'yi kur", lines, "Bize yapboz oyunu kursana", false),
+        ("*'yi kur", lines, "Duolingo'yu kursana", true),
+        ("App Store'dan *'yi edin", ["find \"App Store\" \"*1\"", "tap \"Al\""], "App Store'dan çocuğa bir oyunu edin", false),
+        ("Trendyol'dan * sipariş et", ["find \"Trendyol\" \"*1\"", "tap \"Sepete Ekle\""], "Trendyol'dan çocuğa bir kitap sipariş etsene", false),
+        ("Trendyol'dan * sipariş et", ["find \"Trendyol\" \"*1\"", "tap \"Sepete Ekle\""], "Trendyol'dan kulaklık sipariş etsene", true),
+        // a place is gone to, and an hour is no thing
+        ("*'ye yol tarifi al", ["find \"Harita\" \"*1\"", "look"], "Bir kafeye yol tarifi alsana", true),
+        ("Yarınki *'ye * önce uyarı kur", ["find \"Takvim\" \"*1\"", "look"], "Yarınki toplantıya bir saat önce uyarı kursana", true),
+    ] {
+        assert_eq!(way(pattern, &lines, said).is_some(), is_known, "{said}");
     }
     // a page is looked at and not got
     assert!(way("* sayfasını aç", &["find \"Safari\" \"*1\""], "çocuk için kitap sayfasını aç").is_some());

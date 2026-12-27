@@ -333,21 +333,37 @@ fn is_described(star: &Star) -> bool {
     is_object || endings::is_asking_for(&last.plain, "yaz") || ["diye", "mesaj", "mesaji", "cevap", "sey", "seyler", "seyleri", "bunu", "sunu", "onu", "bunlari", "sunlari", "onlari"].contains(&last.plain.as_str())
 }
 
-/// With which something new is got: an app that is installed, a thing that is bought.
+/// With which something new is got, an app or a thing that is bought.
 const GETTING: [&str; 3] = ["indir", "yukle", "al"];
+
+/// Whether something new is got by this, by its order or because something is pressed for it in the App Store, whatever that is called:
+/// "kur", "edin".
+fn gets_something(pattern: &[Word], lines: &[String]) -> bool {
+    let is_ordered = pattern.last().is_some_and(|last| GETTING.iter().any(|order| gives(last, order))) || pattern.iter().any(|word| ["siparis", "sepete"].contains(&word.plain.as_str()));
+    let is_installed = lines.iter().any(|line| line.starts_with("find \"App Store\"")) && lines.iter().any(|line| line.starts_with("tap ") && !line.contains('*'));
+    is_ordered || is_installed
+}
+
+/// Whether he only describes what he wants to have. Where the pattern says "*'ye", that is not what he gets.
+fn is_nameless(pattern: &[Word], lines: &[String], stars: &[Star]) -> bool {
+    let is_object = |word: &Word| matches!(word.case, None | Some(Case::Object));
+    let mut wished = pattern.iter().filter(|word| word.said == "*").zip(stars).enumerate();
+    gets_something(pattern, lines) && wished.any(|(index, (word, star))| is_object(word) && is_wished_for(star) && !is_written(lines, index, star))
+}
 
 /// "Çocuğa bir yapboz oyunu" and "telefonuma Spotify" say more than what something is called. Whoever looks for these words gets the
 /// first thing that has them.
 fn is_wished_for(star: &Star) -> bool {
-    let says_more = |word: &Word| ["bir", "icin"].contains(&word.plain.as_str()) || endings::is_for(&word.plain, &PEOPLE) || endings::is_for(&word.plain, &["telefon", "tablet"]);
+    let says_more = |word: &Word| ["bir", "bi", "icin", "ona", "bize", "onlara"].contains(&word.plain.as_str()) || endings::is_for(&word.plain, &PEOPLE) || endings::is_for(&word.plain, &["telefon", "tablet"]);
     star.words.split_last().is_some_and(|(_, before)| before.iter().any(says_more))
 }
 
-/// Whether what a star stands for is typed as he says it. A name that is typed to look somebody up is not.
+/// Whether what a star stands for is written as he says it, in a field or by a link. A name that is typed to look somebody up is not.
 fn is_written(lines: &[String], index: usize, star: &Star) -> bool {
     let is_there = |line: &&String| line.starts_with("type ") && line.contains(&format!("*{}", index + 1));
     let is_search = |line: &String| fold(line.split('"').nth(1).unwrap_or_default()).split_whitespace().any(|word| ["ara", "arama", "bul", "search"].contains(&word));
-    !star.has_case && lines.iter().filter(is_there).any(|line| !is_search(line))
+    let is_linked = || lines.iter().filter(|line| line.starts_with("open ")).flat_map(|line| written(line)).any(|text| text.contains(&format!("*{}", index + 1)));
+    !star.has_case && (lines.iter().filter(is_there).any(|line| !is_search(line)) || is_linked())
 }
 
 /// Whether each star is something that the lines can do that with: what is written may be any text of one sentence, what is
@@ -412,10 +428,8 @@ pub fn recall(habits: &[Habit], said: &str, names: &[Name]) -> Option<(String, V
         let stars: Vec<Star> = matches(&pattern, &said)?.into_iter().enumerate().map(|(index, star)| if is_written(&habit.lines, index, &star) { Star { text: star.dictated.clone(), ..star } } else { star }).collect();
         let (last, order) = (pattern.last()?, order?);
         let is_asked = last.said != "*" && (order.is_asked || endings::is_coaxing_for(&order.plain, &last.plain));
-        let is_got = GETTING.iter().any(|order| gives(last, order));
         let is_composed = is_asked && stars.iter().enumerate().any(|(index, star)| is_written(&habit.lines, index, star));
-        let is_nameless = is_got && stars.iter().enumerate().any(|(index, star)| is_wished_for(star) && !is_written(&habit.lines, index, star));
-        (!is_composed && !is_nameless && makes_sense(&habit.lines, &stars)).then(|| (weight(&pattern), habit, on_the_phone(&pattern, &habit.lines, &stars, names), stars))
+        (!is_composed && !is_nameless(&pattern, &habit.lines, &stars) && makes_sense(&habit.lines, &stars)).then(|| (weight(&pattern), habit, on_the_phone(&pattern, &habit.lines, &stars, names), stars))
     });
     // what he said himself once is more certain than what somebody thought he might say
     let (_, habit, known, stars) = fits.max_by_key(|(weight, habit, ..)| (*weight, habit.of.is_none(), habit.last))?;
@@ -470,7 +484,7 @@ fn written(line: &str) -> Vec<String> {
     match action::parse(line) {
         Ok(Action::Type(_, text)) => vec![text],
         Ok(Action::Open { link: Some(link), .. }) => {
-            let query = link.split_once('?').map(|(_, query)| query.to_owned()).unwrap_or_default();
+            let query = link.split_once(['?', '&']).map(|(_, query)| query.to_owned()).unwrap_or_default();
             url::form_urlencoded::parse(query.as_bytes()).filter(|(name, _)| ["text", "body", "message", "title"].contains(&name.as_ref())).map(|(_, text)| text.into_owned()).collect()
         }
         _ => Vec::new(),
