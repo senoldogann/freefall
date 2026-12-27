@@ -13,6 +13,7 @@ use super::{Coming, Phone, PhoneError, dictionary, from};
 use crate::ax::{self, AxError, ObjectRef};
 use crate::core::catalog::App;
 use crate::core::screen::HOME_SCREEN;
+use crate::watch::reopen_until;
 
 /// Whoever has to wait longer to hear which app is in front opens it.
 const TIME_TO_SAY_WHICH: Duration = Duration::from_millis(200);
@@ -64,7 +65,9 @@ impl Phone {
     /// asked for, and iOS says only 0.4 to 0.7 s later that it is in front (measured on the phone 2026-12-26, twelve apps, none hung).
     pub async fn go_to(&mut self, bundle_id: &str) -> Result<(), PhoneError> {
         let process = self.open(bundle_id, None).await?;
-        self.expect(Some(Coming { process, until: Instant::now() + LONGEST_START }));
+        let until = Instant::now() + LONGEST_START;
+        self.expect(Some(Coming { process, until }));
+        let mut has_reopened = false;
         while self.coming().is_some() {
             if self.answers(process).await {
                 // from now on it is only a matter of what iOS shows meanwhile
@@ -72,7 +75,12 @@ impl Phone {
                 return Ok(());
             }
             self.root().await.ok();
-            tokio::time::sleep(BETWEEN_LOOKS).await;
+            if !has_reopened && self.coming().is_some() && !self.eyes().is_open() {
+                has_reopened = true;
+                reopen_until(self, until.into()).await;
+            } else {
+                tokio::time::sleep(BETWEEN_LOOKS).await;
+            }
         }
         Ok(())
     }

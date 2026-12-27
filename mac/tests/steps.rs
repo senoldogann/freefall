@@ -295,3 +295,17 @@ async fn no_picture_of_a_page_with_a_hidden_number() {
         assert_eq!(team.claude.asked[1].contains("was hidden in the list of this page"), !is_given, "{}", team.claude.asked[1]);
     }
 }
+
+/// A dead reader was asked for five seconds whether the app is there. iOS may hold the next one back for ten, and that must neither take
+/// longer than before nor end the request.
+#[tokio::test(start_paused = true)]
+async fn a_reader_that_ends_while_an_app_opens_is_replaced_at_once_or_waited_for_as_before() {
+    // how long iOS holds the next one back, and when the app counts as open, both in ms
+    for (held_back, at_least, at_most) in [(200, 450, 600), (4_000, 4_250, 4_400), (9_900, 5_250, 5_400)] {
+        let (world, start) = (world(), tokio::time::Instant::now());
+        world.end_the_reader_at_the_next_launch(Duration::from_millis(held_back));
+        let report = carry_out(&world, "Panoyu aç", Vec::new(), &mut Team::new(&["open \"Pano\"", "done \"Açık.\""], &["harmless"])).await;
+        assert!(matches!(report.outcome, Outcome::Done(_)) && world.page() == "pano", "{:?}", report.outcome);
+        assert!((at_least..at_most).contains(&start.elapsed().as_millis()), "{held_back}: {:?}", start.elapsed());
+    }
+}

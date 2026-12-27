@@ -49,7 +49,8 @@ pub struct LocalPhone {
     last_app: Option<String>,
     /// Tells when the phone is locked or opened, so that nobody has to ask before every step: asking takes most of a second.
     news: Option<News>,
-    /// About the last thing that was done, if it took long, and how much of it the question took whether the phone is locked.
+    /// About the last thing that was done, if it took long or needed a new screen reader, and how much of it the question took whether the
+    /// phone is locked.
     slow: Option<String>,
     asked_lock: Duration,
     service_failure: Option<RouteFailure>,
@@ -171,11 +172,13 @@ impl LocalPhone {
         let (start, name, was_anew) = (Instant::now(), op.name(), self.phone.is_none());
         let reply = self.fulfil(op).await;
         let (took, asked) = (start.elapsed(), std::mem::take(&mut self.asked_lock));
-        self.slow = (took > SLOW).then(|| format!("{name} took {} ms, {} of them for the lock{}", took.as_millis(), asked.as_millis(), if was_anew { ", with the services opened" } else { "" }));
+        let has_new_reader = self.phone.as_mut().is_some_and(Phone::take_new_reader);
+        let (opened, renewed) = (if was_anew { ", with the services opened" } else { "" }, if has_new_reader { ", with a new screen reader" } else { "" });
+        self.slow = (took > SLOW || has_new_reader).then(|| format!("{name} took {} ms, {} of them for the lock{opened}{renewed}", took.as_millis(), asked.as_millis()));
         reply
     }
 
-    /// What took long, for the diary.
+    /// What took long or needed a new screen reader, for the diary.
     pub fn take_slow(&mut self) -> Option<String> {
         self.slow.take()
     }

@@ -109,6 +109,8 @@ pub struct Phone {
     eyes: Arc<Session>,
     /// Keeps iOS from building trees for the eyes.
     companion: Companion,
+    /// The screen reader had ended and was replaced, and nobody has told yet.
+    has_new_reader: bool,
     /// Since when the companion is gone, and how many trees had come by then.
     calm: Option<(Instant, usize)>,
     /// How often trees came all the same.
@@ -165,7 +167,7 @@ impl Phone {
         mark_service(mark, &services, APPS_SERVICE);
         let apps = open_service(&mut tunnel, &services, APPS_SERVICE).await?;
         let tools = Some(tokio::spawn(open_tools(tunnel.clone(), services.clone())));
-        Ok(Self { route, eyes, companion, calm: None, guard, fingers, apps, tools, opened: None, coming: Mutex::default(), keyboard: None, lock: None, secrets })
+        Ok(Self { route, eyes, companion, has_new_reader: false, calm: None, guard, fingers, apps, tools, opened: None, coming: Mutex::default(), keyboard: None, lock: None, secrets })
     }
 
     pub fn way(&self) -> &Route {

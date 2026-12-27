@@ -144,9 +144,15 @@ impl Phone {
         let (eyes, companion) = open_eyes(&mut self.route.tunnel, &self.route.services, mark).await?;
         (self.eyes, self.companion) = (Arc::new(eyes), companion);
         self.calm = None;
+        self.has_new_reader = true;
         self.guard = Guard::over(&self.eyes, self.route.tunnel.clone(), self.route.services.clone());
         info!("the screen reader is a new one");
         Ok(())
+    }
+
+    /// Whether the screen reader was replaced since this was asked last.
+    pub fn take_new_reader(&mut self) -> bool {
+        std::mem::take(&mut self.has_new_reader)
     }
 
     /// Returns when one of the two sessions has left, once for every pair, and the eyes may be others then. Until that has
