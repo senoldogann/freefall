@@ -50,6 +50,12 @@ impl Allowance {
     pub fn is_used_up(&self) -> bool {
         self.status == "rejected"
     }
+
+    /// What he hears when his plan is used up, with the time it comes back.
+    pub fn used_up_sentence(&self, now: &Zoned) -> Option<String> {
+        (self.is_used_up() && self.resets_at > now.timestamp().as_second())
+            .then(|| format!("Claude hakkın doldu. Yenilenme: {}.", moment(self.resets_at, now)))
+    }
 }
 
 /// The owner is reminded this long before the sign-in ends.
@@ -69,8 +75,8 @@ pub fn notices(sign_in: &SignIn, allowance: &Allowance, now: &Zoned) -> Vec<Stri
         let is_soon = end <= now.timestamp() + (24 * DAYS_TO_ACT).hours();
         notices.push(if is_soon { format!("Mac'indeki Claude oturumunun son günü {}. Yenilemek için {RENEW}", day(end, now)) } else { format!("Claude oturumunun son günü: {}", day(end, now)) });
     }
-    if allowance.is_used_up() && allowance.resets_at > now.timestamp().as_second() {
-        notices.push(format!("Claude hakkın doldu. Yenilenme: {}.", moment(allowance.resets_at, now)));
+    if let Some(sentence) = allowance.used_up_sentence(now) {
+        notices.push(sentence);
     } else if let Some(window) = allowance.unified_windows.values().filter(|window| window.utilization >= NEARLY_USED_UP && window.resets_at > now.timestamp().as_second()).max_by(|one, other| one.utilization.total_cmp(&other.utilization)) {
         notices.push(format!("Claude hakkının %{:.0} kadarı doldu. Yenilenme: {}.", window.utilization * 100.0, moment(window.resets_at, now)));
     }
@@ -134,5 +140,13 @@ mod tests {
         assert!(told(r#"{"status":"allowed","resetsAt":1798194600,"unifiedWindows":{"five_hour":{"utilization":0.08,"resetsAt":1798194600}}}"#).is_empty());
         // what is over is over
         assert!(told(r#"{"status":"rejected","resetsAt":1798100000}"#).is_empty());
+    }
+
+    #[test]
+    fn the_sentence_for_his_own_plan_carries_the_time_it_comes_back() {
+        let sentence = |text: &str| serde_json::from_str::<Allowance>(text).expect("an allowance").used_up_sentence(&now());
+        assert_eq!(sentence(r#"{"status":"rejected","resetsAt":1798279200}"#).as_deref(), Some("Claude hakkın doldu. Yenilenme: 26 Aralık 12.00."));
+        assert_eq!(sentence(r#"{"status":"rejected","resetsAt":1798100000}"#), None);
+        assert_eq!(sentence(r#"{"status":"allowed","resetsAt":1798279200}"#), None);
     }
 }
