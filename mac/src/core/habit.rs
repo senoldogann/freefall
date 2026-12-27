@@ -10,6 +10,7 @@ use serde::{Deserialize, Serialize};
 use super::action::{self, Action};
 use super::endings;
 use super::fact::{self, Fact, Name, Traces};
+use super::guard;
 use super::lesson::{self, Nothing};
 use super::links;
 use super::words::fold;
@@ -424,7 +425,12 @@ fn leaves_out_a_name(way: &[String], said: &str, before: (&str, &str)) -> bool {
     let said_words = words(said);
     let is_done = said_words.iter().rfind(|word| !word.is_courtesy).is_some_and(|word| word.is_asked || ORDERS.contains(&word.plain.as_str()));
     let asks_without_a_name = is_told && !is_named && !is_done && !names_something(said) && (names_something(before.0) || names_something(before.1));
-    asks_without_a_name || !is_named && said_words.iter().any(chooses)
+    asks_without_a_name && !is_about_the_phone(way) || !is_named && said_words.iter().any(chooses)
+}
+
+/// "Ekran kaç dakikada kilitleniyor": what is answered in the settings of iOS is about this phone, of which there is only one.
+fn is_about_the_phone(way: &[String]) -> bool {
+    matches!(way.first().map(|line| action::parse(line)), Some(Ok(Action::Open { app, .. })) if links::app_called(&app).is_some_and(|app| app.bundle_id == guard::SETTINGS))
 }
 
 /// By its capital, which dictation gives to the first word as well, or by the apostrophe that only names have.
