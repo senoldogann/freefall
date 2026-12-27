@@ -134,6 +134,11 @@ async fn look_for(open: Option<&Route>, way: &mut Way, udid: &str, brought_back:
             continue;
         }
         let start = Instant::now();
+        // the app may have told meanwhile where the phone is now
+        match store::anywhere(udid) {
+            Ok(there) => way.moves(there),
+            Err(error) => warn!(%error, "cannot read where the phone is"),
+        }
         match reach(open, way).await {
             Ok(phone) => return phone,
             Err(PhoneError::Missing(what)) if may_repair(*brought_back) => {
