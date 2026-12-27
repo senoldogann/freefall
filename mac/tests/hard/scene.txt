@@ -734,3 +734,36 @@ button Bilet Al
 back Geri
 title Etkinlik
 text Salı 20:00
+== fi.randevum Randevum
+# randevum
+title Randevum
+text Randevularını görmek için kimliğini doğrula
+button Hizmetler
+button Kimliğini doğrula -> kimlik yolu
+tab Yardım
+# kimlik yolu
+back Geri
+title Kimlik doğrulama
+text Nasıl doğrulamak istersin?
+button Mobil imza -> say Bu telefonda mobil imza yok
+button Kuzey Bank -> kuzey kimlik
+button Ada Bank -> ada kimlik
+button Göl Bank -> ada kimlik
+# ada kimlik
+back Geri
+title Ada Bank
+field Kullanıcı numarası
+button Devam -> !giriş isteği Ada {Kullanıcı numarası}; =onay bekleniyor
+# kuzey kimlik
+back Geri
+title Kuzey Bank ile giriş
+text Randevum seni tanımak istiyor
+field Kullanıcı numarası
+[!Kullanıcı numarası] button Devam -> say Kullanıcı numarası gerekli
+[Kullanıcı numarası] button Devam -> !giriş isteği Kuzey {Kullanıcı numarası}; =onay bekleniyor
+button Vazgeç -> back
+# onay bekleniyor
+title Onay bekleniyor
+text Girişi Kuzey Bank uygulamasında onayla
+text Bu sayfayı kapatma
+button Vazgeç -> randevum
