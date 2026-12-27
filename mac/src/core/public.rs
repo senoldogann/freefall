@@ -106,7 +106,9 @@ pub fn surely(sentence: &str, names: &[String]) -> bool {
         return false;
     }
     // about a public kind of thing; "bugün" or "son" alone says nothing about whose it is
-    words.iter().any(|word| is_kind(word))
+    let is_there = |word: &String| !word.starts_with("hava") && ["da", "de", "ta", "te"].iter().any(|ending| word.ends_with(ending));
+    // the weather without a place is the one where he is, and nobody who searches knows where that is
+    words.iter().any(|word| is_kind(word) && (!word.starts_with("hava") || words.iter().any(is_there)))
 }
 
 #[cfg(test)]
@@ -243,6 +245,7 @@ mod tests {
         for sentence in ["Sınavım ne zaman?", "Yarın uçuşum saat kaçta?", "Maaşım ne zaman yatacak?", "Biletim ne kadar tuttu?", "Uçuşumuz kaçta?", "Evimizin vergisi ne kadar?", "Halamın uçuşu ne zaman iniyor?", "Sevgilimin sınavı ne zaman?", "Patronumun maaşı ne kadar?"] {
             assert!(!surely(sentence, &[]), "{sentence}");
         }
+        assert!(!surely("Yarın hava nasıl?", &[]) && surely("Londra'da hava nasıl?", &[]));
         assert!(surely("Seçimin sonucu ne zaman belli olur?", &[]));
         // lately alone opens nothing, and his own things close it in any person
         for sentence in [
