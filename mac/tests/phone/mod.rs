@@ -37,9 +37,13 @@ const CHATS: &str = "net.whatsapp.WhatsApp";
 /// An app nobody knows, with bars of its own above and below.
 pub const BOARD: &str = "fi.pano";
 
-pub fn catalog() -> Catalog {
+fn installed_apps() -> Vec<App> {
     let app = |bundle_id: &str| App { bundle_id: bundle_id.into(), name: bundle_id.rsplit('.').next().unwrap_or_default().into(), schemes: Vec::new() };
-    Catalog::new([CLOCK, WEATHER, CALENDAR, REMINDERS, NOTES, MAPS, SAFARI, STORE, SETTINGS, CHATS, BOARD].map(app).to_vec())
+    [CLOCK, WEATHER, CALENDAR, REMINDERS, NOTES, MAPS, SAFARI, STORE, SETTINGS, CHATS, BOARD].map(app).to_vec()
+}
+
+pub fn catalog() -> Catalog {
+    Catalog::new(installed_apps())
 }
 
 /// "27 Aralık Pazar", so many days from now. The real Claude knows which day it is.
@@ -339,6 +343,9 @@ struct State {
     /// The messages of every chat, the latest last.
     chats: Vec<(String, Vec<String>)>,
     installed: Vec<String>,
+    /// What apps the phone has, and how often it was asked for them.
+    apps: Vec<App>,
+    apps_asked: usize,
     /// The apps that were opened and not closed again, the latest first.
     running: Vec<String>,
     /// What lies on the home screen, as iOS tells it.
@@ -768,6 +775,7 @@ impl World {
             notes: list(&["Alışveriş, süt, ekmek, yumurta", "Tarif, un, su, maya", "Park yeri, B2"]),
             // Ali was told the same once before
             chats: [("Ali", "Toplantı iptal"), ("Ayşe", "Görüşürüz"), ("Burak", "Tamam")].map(|(name, last)| (name.to_owned(), list(&["Selam", last]))).to_vec(),
+            apps: installed_apps(),
             pace,
             ..State::default()
         })))
@@ -830,6 +838,16 @@ impl World {
     /// Opens these apps, the last one in front.
     pub fn open(&self, apps: &[&str]) {
         apps.iter().for_each(|app| lock(&self.0).open(app, None));
+    }
+
+    /// An app that was installed since the catalog was told.
+    pub fn install(&self, bundle_id: &str, name: &str) {
+        lock(&self.0).apps.push(App { bundle_id: bundle_id.into(), name: name.into(), schemes: Vec::new() });
+    }
+
+    /// How often the phone was asked what apps it has.
+    pub fn apps_asked(&self) -> usize {
+        lock(&self.0).apps_asked
     }
 
     /// What is in front, and all that is open.
@@ -1183,6 +1201,12 @@ impl Device for SimulatedPhone {
 
     fn is_secret(&self, field: ObjectRef) -> bool {
         lock(&self.secrets).contains(&field)
+    }
+
+    async fn apps(&mut self) -> Result<Vec<App>, PhoneError> {
+        let mut state = lock(&self.eyes.state);
+        state.apps_asked += 1;
+        Ok(state.apps.clone())
     }
 
     async fn open(&mut self, bundle_id: &str, link: Option<&str>) -> Result<i64, PhoneError> {

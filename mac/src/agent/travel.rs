@@ -31,8 +31,8 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
     }
 
     pub(super) async fn open(&mut self, name: &str, link: Option<&str>) -> Result<(), Stop> {
-        let Some(app) = self.catalog.find(name) else { return refuse(format!("there is no app called {name}")) };
-        let (bundle_id, schemes) = (app.bundle_id.clone(), app.schemes.clone());
+        let Some(app) = self.app_named(name).await else { return refuse(format!("there is no app called {name}")) };
+        let (bundle_id, schemes) = (app.bundle_id, app.schemes);
         if !self.task.limits.allow_app(&bundle_id) {
             return refuse(format!("the owner closed {name} to you"));
         }
@@ -64,7 +64,7 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
 
     /// Searches inside an app: by a link where the app has one, else the way everybody does it.
     pub(super) async fn find(&mut self, name: &str, words: &str) -> Result<(), Stop> {
-        let Some(app) = self.catalog.find(name) else { return refuse(format!("there is no app called {name}")) };
+        let Some(app) = self.app_named(name).await else { return refuse(format!("there is no app called {name}")) };
         if let Some(link) = links::search(&app.bundle_id, words) {
             self.open(name, Some(&link)).await?;
             self.await_results(words);

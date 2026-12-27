@@ -177,7 +177,7 @@ In every other case, and whenever you are not sure, do nothing, and the only lin
 
 /// The first message of a conversation.
 pub fn opening(task: &str, language: &str, apps: &[String], links: &[String], around: &Surroundings) -> String {
-    let apps = if apps.is_empty() { String::new() } else { format!("Installed apps: {}\n", apps.join(", ")) };
+    let apps = if apps.is_empty() { String::new() } else { format!("Installed apps; one he has just installed may be missing, so open it all the same: {}\n", apps.join(", ")) };
     let links = if links.is_empty() { String::new() } else { format!("Links, with %20 for a space:\n{}\n", links.join("\n")) };
     format!("Task: {task}\nPhone language: {language}\n{apps}{links}{}", around.text())
 }
