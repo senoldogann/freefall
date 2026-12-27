@@ -113,6 +113,13 @@ pub fn due(plans: &[Plan], now: DateTime) -> Option<Plan> {
     plans.iter().find(|plan| plan.when.next(from(plan)).is_some_and(|time| time <= now)).cloned()
 }
 
+/// The first plan whose time went by without anybody beginning it, and that time. One that is due just now is still done.
+pub fn missed(plans: &[Plan], now: DateTime) -> Option<(Plan, DateTime)> {
+    let start = now.saturating_sub(LATEST.minutes());
+    let is_due = |plan: &Plan| plan.when.next(plan.since.max(start)).is_some_and(|time| time <= now);
+    plans.iter().filter(|plan| !is_due(plan)).find_map(|plan| plan.when.next(plan.since).filter(|time| *time <= start).map(|time| (plan.clone(), time)))
+}
+
 /// The plans once this one has begun. Those that will never come due again are gone.
 pub fn begun(plans: &[Plan], id: u32, now: DateTime) -> Vec<Plan> {
     let marked = plans.iter().map(|plan| if plan.id == id { Plan { since: now, ..plan.clone() } } else { plan.clone() });
@@ -237,6 +244,28 @@ mod tests {
         let plans = begun(&plans, 1, time("2026-12-25T08:01:00"));
         assert_eq!(task(&plans, "2026-12-26T08:01:00"), None);
         assert_eq!(task(&plans, "2026-12-28T08:01:00").as_deref(), Some("hava"));
+    }
+
+    #[test]
+    fn a_plan_that_nobody_could_begin_is_missed_once() {
+        let made = time("2026-12-24T07:00:00");
+        let plans = add(&[], parse("2026-12-24 08:00").expect("valid"), "mesaj", "", made);
+        let plans = add(&plans, parse("daily 09:00").expect("valid"), "hava", "", made);
+        let task = |plans: &[Plan], now: &str| missed(plans, time(now)).map(|(plan, at)| (plan.task, at));
+        // as long as it is still done late, it is not missed
+        assert_eq!(task(&plans, "2026-12-24T08:29:00"), None);
+        assert_eq!(due(&plans, time("2026-12-24T08:29:00")).map(|plan| plan.task).as_deref(), Some("mesaj"));
+        assert_eq!(task(&plans, "2026-12-24T08:31:00"), Some(("mesaj".into(), time("2026-12-24T08:00:00"))));
+        // one for once is gone afterwards, a daily one waits for its next time
+        let plans = begun(&plans, 1, time("2026-12-24T08:31:00"));
+        assert_eq!(plans.len(), 1);
+        assert_eq!(task(&plans, "2026-12-24T08:31:00"), None);
+        // yesterday's was missed, but today's can still be done and must not go with it
+        assert_eq!(task(&plans, "2026-12-25T09:10:00"), None);
+        assert_eq!(task(&plans, "2026-12-25T10:00:00"), Some(("hava".into(), time("2026-12-24T09:00:00"))));
+        let plans = begun(&plans, 2, time("2026-12-25T10:00:00"));
+        assert_eq!(task(&plans, "2026-12-25T10:00:00"), None);
+        assert_eq!(due(&plans, time("2026-12-26T09:00:00")).map(|plan| plan.task).as_deref(), Some("hava"));
     }
 
     #[test]

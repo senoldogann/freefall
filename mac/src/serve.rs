@@ -629,6 +629,13 @@ impl Service {
                     }
                     self.watch(Reach::Here(&mut phone), &catalog, app.as_mut()).await?;
                     self.lock_again(&mut phone, app.is_some()).await?;
+                    // the phone did it by itself, or he said no more: such a guess must not hold anything up, nor be taken for the same words later
+                    if !is_speaking && hearing.is_none()
+                        && let Some(old) = guess.take()
+                    {
+                        self.forget(&old);
+                    }
+                    self.own_up()?;
                     if !is_speaking && hearing.is_none() && guess.is_none() && locked.is_none() && came_in.elapsed() > appointment::BEFORE_OWED && !self.has_work(app.is_some()) {
                         self.tell_owed(app.as_ref())?;
                     }

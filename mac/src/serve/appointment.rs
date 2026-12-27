@@ -28,6 +28,8 @@ const TIME_TO_APPEAR: Duration = Duration::from_secs(6);
 /// Begun, and it is not certain what became of it.
 const NOT_CERTAIN: &str = "Planladığın şeyi başlattım ama ne olduğunu bilmiyorum.";
 
+const MISSED: &str = "Planladığın şeyi zamanında yapamadım. Telefonuna ulaşamadım ya da Mac'in kapalıydı.";
+
 /// What the owner hears of it.
 fn said(result: &ToApp) -> Said {
     let (text, has_worked) = match result {
@@ -58,6 +60,8 @@ impl Service {
         self.write_result(plan, result.as_ref())?;
         self.put_away(&id)?;
         match result {
+            // the line broke meanwhile: it is told on the next one
+            Some(_) if app.is_gone() => {}
             // the debt goes in the same moment the report is sent; if the line breaks just then, it is lost, as
             // before. A sign that the app has it would be a new message, and that is not worth it now
             Some(result) => {
@@ -85,6 +89,10 @@ impl Service {
         let result = self.fulfil(wish, None, Reach::Here(phone), catalog, app.as_mut()).await?;
         self.write_result(plan, result.as_ref())?;
         self.put_away(&id)?;
+        // the line broke meanwhile, so the app is looked for anew
+        if app.as_ref().is_some_and(Companion::is_gone) {
+            *app = None;
+        }
         let is_left_to_him = result.is_none();
         if is_left_to_him {
             self.carry_on(false, Reach::Here(phone), catalog, app.as_mut()).await?;
@@ -128,6 +136,17 @@ impl Service {
             Some(result) => self.debts.settle(plan.id, said(result)),
             None => self.debts.told_latest(plan.id),
         }
+    }
+
+    /// What could not even be begun in its time ends in a sentence, too, and is planned for the next time, if there is one.
+    pub(super) fn own_up(&mut self) -> Result<(), StoreError> {
+        while let Some((plan, at)) = schedule::missed(self.plans.all(), now()) {
+            info!(plan = plan.id, "a plan was missed");
+            self.debts.owe(&plan, at)?;
+            self.debts.settle(plan.id, Said { text: MISSED.into(), has_worked: false })?;
+            self.plans.begin(plan.id, now())?;
+        }
+        Ok(())
     }
 
     /// Tells what is owed, oldest first and one at a time, when the app is there and nothing else is being said.
