@@ -81,6 +81,7 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
     }
 
     pub(super) fn may_press(&self, item: &Item) -> Result<(), Stop> {
+        self.may_touch()?;
         if !self.task.limits.allow_pressing(item.role) {
             return refuse("refused by the phone: this session may only look");
         }
@@ -162,6 +163,7 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
 
     pub(super) async fn set(&mut self, item: &Item, value: &str) -> Result<(), Stop> {
         self.may_change()?;
+        self.may_touch()?;
         if !item.role.takes_value() {
             return refuse(format!("a {} has no value to set; tap it instead", item.role.name()));
         }
@@ -209,6 +211,7 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
     pub(super) async fn enter(&mut self) -> Result<(), Stop> {
         self.may_change()?;
         self.now = self.glance().await?;
+        self.may_touch()?;
         // in a search field Return searches, whatever stands on the key
         let is_search = self.now.items.iter().any(|item| item.is_focused && item.role == Role::Search);
         let label = self.now.return_key.clone().unwrap_or_default();

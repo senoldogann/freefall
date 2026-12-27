@@ -6,7 +6,8 @@ mod phone;
 use std::time::Duration;
 
 use freefall::agent::{Errand, Outcome, Start, read};
-use freefall::core::screen::Screen;
+use freefall::core::guard::OWN;
+use freefall::core::screen::{Screen, reads_the_same};
 use freefall::ports::Device;
 use phone::request::{Team, carry_out, carry_out_from, carry_out_on};
 use phone::scene::Scene;
@@ -320,6 +321,33 @@ async fn what_was_meant_on_the_page_before_is_not_pressed_behind_the_app() {
     let mut team = Team::new(&["open \"WhatsApp\"", "tap \"Baran\"", "done \"Açık.\""], &["asked"]);
     let report = carry_out_from(Start::Left(left, whatsapp.into()), &mut phone, "WhatsApp'ta Baran'ı göster", Vec::new(), None, &mut team).await;
     assert_eq!((team.claude.asked.len(), report.way.len(), world.page().as_str()), (0, 3, "baran"));
+}
+
+/// He presses the button of the phone once more to end the sentence, and that brings our app in front of the one that was opened for it. What he
+/// names stands on both pages.
+#[tokio::test(start_paused = true)]
+async fn nothing_is_done_in_our_own_app_after_it_has_covered_the_one_that_was_opened() {
+    let whatsapp = "net.whatsapp.WhatsApp";
+    let scene = "== net.whatsapp.WhatsApp WhatsApp\n# liste\ntitle Sohbetler\nbutton Devam -> !devam\n== fi.pano Pano\n# pano\ntitle Pano\n\
+                 == dev.freefall.app Freefall\n# ours\ntitle Freefall\nfield Yaz\nswitch Ses = 0 -> set Ses = 1\nbutton Devam -> !ours\n";
+    let cases: [&'static [&'static str]; 5] = [&["tap \"Devam\""], &["hold \"Devam\""], &["type \"Yaz\" \"selam\""], &["set \"Ses\" 1"], &["enter"]];
+    for lines in cases {
+        let world = World::staged(Scene::read(scene), &[], &[("fi.pano", &["pano"])], Pace { answer: Duration::from_millis(12), blank: Duration::ZERO });
+        let fate = Fate::new(&[]);
+        let mut phone = world.phone(&fate);
+        let his = read(&phone, "", &Screen::default()).await.expect("a page");
+        phone.go_to(whatsapp, None).await.expect("it opens");
+        phone.go_to(OWN, None).await.expect("it opens");
+        let ours = read(&phone, "", &Screen::default()).await.expect("a page");
+        let mut team = Team::new(lines, &["harmless"]);
+        team.claude.then(&["fail \"Olmadı.\""]);
+        carry_out_from(Start::Left(his, whatsapp.into()), &mut phone, "WhatsApp'ta Devam'a bas", Vec::new(), None, &mut team).await;
+        // the first question was asked before this began
+        let told = &team.claude.asked[0];
+        assert!(told.contains("only he presses here"), "{lines:?}: {told}");
+        let after = read(&phone, "", &Screen::default()).await.expect("a page");
+        assert!(world.facts().is_empty() && reads_the_same(&ours, &after), "{lines:?}: {:?}", world.facts());
+    }
 }
 
 /// "Baran'a gir" names a row that he sees. If the app was only just opened for him he sees none, and somebody has to think.
