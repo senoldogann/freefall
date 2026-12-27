@@ -525,6 +525,13 @@ pub fn mentions(screen: &Screen, words: &str) -> bool {
     })
 }
 
+/// Whether the search of an app has these words in it already.
+pub fn is_searched_for(screen: &Screen, words: &str) -> bool {
+    let wanted = fold(words);
+    let has_all = |text: &str| wanted.split_whitespace().all(|word| fold(text).contains(&format!(" {word}")));
+    !wanted.trim().is_empty() && screen.items.iter().any(|item| item.role == Role::Search && has_all(&item.value))
+}
+
 /// The same, but for a few things that never stop changing, such as the names on a map or a clock that runs.
 pub fn reads_much_the_same(a: &Screen, b: &Screen) -> bool {
     let is_on = |item: &Item, screen: &Screen| screen.items.iter().any(|other| other.role == item.role && other.label == item.label);

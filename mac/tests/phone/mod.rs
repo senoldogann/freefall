@@ -322,6 +322,8 @@ struct State {
     /// The open pages of every app, the one that is seen last. An app stays where it was left.
     pages: HashMap<String, Vec<String>>,
     scrolled: usize,
+    /// How often a page was moved, by whatever way.
+    moves: usize,
     focused: Option<String>,
     /// What stands in the fields and was not saved or sent, by the page and the name of the field.
     drafts: HashMap<(String, String), String>,
@@ -808,6 +810,11 @@ impl World {
         lock(&self.0).new_post = Some(name.to_owned());
     }
 
+    /// How often a page was moved.
+    pub fn moves(&self) -> usize {
+        lock(&self.0).moves
+    }
+
     /// How often something happened.
     pub fn count(&self, fact: &str) -> usize {
         lock(&self.0).facts.iter().filter(|other| other.contains(fact)).count()
@@ -1055,10 +1062,12 @@ impl Eyes {
             }
             6 if state.scrolled < last => {
                 state.scrolled = (state.scrolled + ROWS_ON_A_PAGE - 2).min(last);
+                state.moves += 1;
                 true
             }
             12 if state.scrolled > 0 => {
                 state.scrolled = state.scrolled.saturating_sub(ROWS_ON_A_PAGE - 2);
+                state.moves += 1;
                 true
             }
             _ => false,
@@ -1178,7 +1187,9 @@ impl Device for SimulatedPhone {
     async fn touch(&mut self, spot: Spot, _hold: Duration) -> Result<(), PhoneError> {
         // the status bar leads to the top of a page
         if spot.y < 0.03 {
-            lock(&self.eyes.state).scrolled = 0;
+            let mut state = lock(&self.eyes.state);
+            state.moves += usize::from(state.scrolled > 0);
+            state.scrolled = 0;
         }
         Ok(())
     }

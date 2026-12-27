@@ -8,6 +8,7 @@ use super::{ARRIVAL, Agent, PATIENCE, QUIET, QUIET_SCROLL, Stop, refuse};
 use crate::core::action::{Aim, Direction};
 use crate::core::atlas::Step;
 use crate::core::guard::{self, Risk};
+use crate::core::proof::finds_nothing;
 use crate::core::screen::{self, Found, Item, Role, Screen};
 use crate::core::words::fold;
 use crate::phone::Spot;
@@ -150,12 +151,16 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
 
     /// Scrolls down for a name, and if it is nowhere there back to the top, and down from there if the page did not begin at its top.
     pub(super) async fn search(&mut self, name: &str) -> Result<Option<Item>, Stop> {
+        let is_searched_for = screen::is_searched_for(&self.now, name);
+        if is_searched_for && finds_nothing(&self.now) {
+            return Ok(None);
+        }
         let before = self.now.clone();
         let (found, pages) = self.search_further_down(name).await?;
         // a talk opens at its end, and whoever reads it there must not find himself among old messages
         let is_talk = pages == 0 && self.now.items.iter().any(|item| item.role.takes_text() && item.role != Role::Search);
-        // a finger on the bar above closes many a menu, so none goes there before something has moved
-        if found.is_some() || is_talk || !(pages > 0 || self.scroll(Direction::Up, false).await?) {
+        // a finger on the bar above closes many a menu, so none goes there before something has moved. What a search has found was begun at its top
+        if found.is_some() || is_talk || is_searched_for || !(pages > 0 || self.scroll(Direction::Up, false).await?) {
             return Ok(found);
         }
         self.scroll_to_top().await?;
