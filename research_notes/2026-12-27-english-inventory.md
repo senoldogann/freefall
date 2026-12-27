@@ -146,8 +146,9 @@ permission strings only as part of the catalog PR.
 
 The smallest thing that works in Rust needs no new dependency: one `Language` value, one plain struct of text per
 language with a field for every text, and one function that returns it. A missing field is a compile error. The
-language is a parameter handed in from the phone's setting. Recognition data (R) is not prose: it is per-language
-data tables selected by the same value. Logs and technical errors stay English.
+language is a parameter handed in from the phone's setting (a). Recognition data (R) is not prose: phrases the owner
+says follow that setting (a); names that stand on the screen follow the phone's UI language (b), see §3. Logs and
+technical errors stay English.
 
 Sketch on one real module, `mac/src/core/narrate.rs` (22 Turkish-letter literals; island status text). Before
 (`narrate.rs:46-51`, `:76-92`):
@@ -172,20 +173,20 @@ pub enum Language { Tr, En }
 
 /// Every text of this module. A language with a missing field does not compile.
 struct Texts {
-    opening: &'static str,
+    opening: fn(&str) -> String,
     enter: &'static str,
     alarm: &'static str,
-    // one field for every text that exists today
+    // one field for every text that exists today; a text with values is a fn
 }
 
 const TR: Texts = Texts {
-    opening: "{app} açılıyor",
+    opening: |app| format!("{app} açılıyor"),
     enter: "Onaylanıyor",
     alarm: "Alarm kuruluyor",
     // ...
 };
 const EN: Texts = Texts {
-    opening: "{app} is opening",
+    opening: |app| format!("{app} is opening"),
     enter: "Confirming",
     alarm: "Setting an alarm",
     // ...
@@ -198,17 +199,21 @@ fn texts(language: Language) -> &'static Texts {
 pub fn narrate(action: &Action, seen: &Screen, language: Language) -> String {
     let t = texts(language);
     match action {
-        Action::Open { app, .. } => t.opening.replace("{app}", app),
+        Action::Open { app, .. } => (t.opening)(app),
         Action::Enter => t.enter.into(),
         // ...
     }
 }
 ```
 
-Why this is enough: exactly one place per text; adding a language makes the compiler demand every field; no
-framework, no dependency, no third-language layer beyond a third `const`. The same pattern serves consent cards,
-job progress, provider messages and `Hands.swift`-style result text on the Mac (C bucket). Prompts take the same
-`Language` value to replace the 7 hard-coded Turkish places; R tables gain an English set beside the Turkish one.
+Why this is enough: exactly one place per text; adding a language makes the compiler demand every field. A text
+that carries something in it is a function, filled with `|app| format!("{app} açılıyor")`, never a template string
+with `.replace` — so a missing text, a missing value and a wrong argument count all fail to compile. No misspelt or
+forgotten brace can reach the phone. No framework, no dependency, no third-language layer beyond a third `const`.
+The same pattern serves consent cards, job progress, provider messages and `Hands.swift`-style result text on the
+Mac (C bucket). Prompts take the same `Language` value to replace the 7 hard-coded Turkish places; (a) phrase
+tables gain an English set beside the Turkish one, while (b) screen-name tables gain columns selected by the phone's
+UI language.
 
 ## 3. Who decides the language
 
@@ -226,6 +231,9 @@ take explicit locales/languages:
 <https://developer.apple.com/documentation/avfaudio/avspeechsynthesisvoice/init(language:)>,
 <https://developer.apple.com/documentation/speech/speechtranscriber>.
 
+**This recommendation covers (a) only.** What the phone is written in (b) is read from the phone and is never set
+by this setting; see the subsection below.
+
 **English phone spoken to in Turkish:** if the owner keeps the default, Freefall listens and answers in English;
 Turkish speech is then poorly recognized and the Turkish parser is not used until the owner changes the setting to
 Turkish. This is the honest cost of one explicit setting. A "detect what was said" fallback is not recommended: it
@@ -241,6 +249,66 @@ Where each part belongs:
 - **Dates, times, numbers, units:** the setting drives what the parser reads and what the output formatter writes
   (today `Turkish.swift` and the `tr_TR` formatters in `Hands.swift`/`Rates.swift`); the phone's region formatting
   may still format non-assistant UI dates, but assistant text uses the setting.
+- **Screen names (b):** not this setting; they come from the phone's UI/app language and from labels read on the
+  screen (subsection below).
+
+### Two languages: (a) the owner speaks and hears, (b) the phone is written in
+
+- **(a) What the owner speaks and hears** is governed by the setting above, seeded from the phone's language: speech
+  language, TTS voice, parser, owner-facing text and Claude's language. (a) includes the words the owner says to
+  name something and the phrases the Mac recognises from speech.
+- **(b) What the phone is written in** is the language of iOS and of the app in front: the names of settings pages,
+  switches, buttons and apps that stand on the screen. It depends on the device and on the app, never on the
+  setting. Somebody with an English iPhone who says "karanlık modu aç" (a: Turkish speech) must find the switch
+  whose label is "Dark Mode" (b: screen language). With one value for both, the wrong table would be searched
+  exactly on the phones the setting is meant for.
+
+Bucket R therefore splits: the **phrases the owner says** go with (a); the **names that stand on the screen** go
+with (b). (b) is asked of the phone and is never set by the setting.
+
+#### Mixed tables and how (b) is known
+
+`abilities/pages/settings.rs` and `abilities/switches.rs` mix both columns in one table today. In a
+`page(&[...])` or `switch_at(&[...])`/`control(&[...])` list, the first name is the screen name (b) and every later
+name is an owner's alias (a). The `label` argument of `switch_at`/`bring_to` is a screen label (b). Owner-facing
+`doing`/`done` sentences are (a), but they insert the screen name from (b) (`switches.rs:30`, `:51`).
+
+| File (Turkish-letter literals) | (a) owner speech / output | (b) screen name / label / value | Manual (P) |
+|---|---:|---:|---:|
+| `abilities/pages/settings.rs` (122) | 57 TR aliases (of 74) | 65 TR screen names (of 89) | 0 |
+| `abilities/switches.rs` (84) | 52 = 18 aliases + 25 trigger phrases (`Saying.said`, `:33-40`, `:54-55`) + 9 output fragments (`:29`, `:50`) | 30 = 13 first switch names + 13 labels (23 rows; 2 Control Center identifiers are English) + 2 quoted names in command lines (`:37-38`) + `:146` "Bildirimlere İzin Ver" + `:190` "Kapalı" | 2 (`:21-22`) |
+| other `abilities/pages/*.rs` (60 in 9 files) | 37 TR aliases (of 49) | 23 TR screen names (of 34) | 0 |
+
+Per file in the last row, (b)/(a) TR: camera 2/1, contacts 1/1, find_my 1/2, fitness 4/7, health 3/5, notes 1/0,
+phone 0/4, photos 10/13, store 1/4. Other mixed or nearby files:
+
+- `abilities/hands.rs` (47 TR) is all (a) owner phrases; button names are read from the phone at run time
+  (`item.label`, `:80`, `:84`) and are never tabled.
+- `core/catalog.rs` (13 TR of 47 Apple apps) holds app display names — (b) screen names of apps, currently Turkish
+  only despite its comment at `:20`.
+- `core/links.rs` (8 TR) holds names people use to open an app — (a); English and Turkish names already stand side by
+  side there.
+- `abilities/pages/mod.rs` (60 TR) mixes (a) owner phrases/output with (P) manual text; its page names come from the
+  page files above.
+
+**How (b) is known: what the app knows and what the Mac learns from the phone.** The app can read the phone's
+preferred languages and its own UI language (`Locale.preferredLanguages`, `Locale.current`, `Bundle.main` preferred
+localisation — Apple APIs, **not tried here**). The app sends the phone's UI language to the Mac once; the prompt's
+`Phone language` channel exists already (`core/prompt.rs:186`), but `agent.rs:419` passes literal `"Turkish"` today.
+The Mac uses that value only to pick the (b) column, such as "Dark Mode" instead of "Karanlık Modu" in
+`settings.rs` and `switches.rs`. For the app in front and for per-app languages, the Mac learns the actual labels
+from the phone: it already reads headings, switch labels, buttons and app names through accessibility (`screen`,
+`Sketch`), so a label read on the screen wins over any table. Page names and switch labels need a (b) column per
+iOS UI language because they are needed before a screen is read (opening by link); whether every iOS 27 language has
+a verified column is **unverified** — only Turkish names were compared on the phone
+(`research_notes/2026-12-25-settings.md`). The installed-app list on the phone is the source for app display names;
+the Mac catalog is a fallback, not the truth. A per-app language that differs from the device language is learned
+from the screen; whether iOS exposes another app's chosen language without reading the screen is **unverified**.
+
+**`mac/src/core/guard.rs` reads control labels in Turkish, English and Finnish at once** (`phrases()`/`stems()`,
+`:103-131`, and `CONFIRMATIONS` `:144-153`). That must stay: for a risk, looking in all of them at once is right,
+because a label can be in any language on the phone (for example an English phone with a Turkish app). Do not
+"simplify" it to one selected language.
 
 ## 4. The parser
 
