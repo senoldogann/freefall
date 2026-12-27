@@ -1,6 +1,7 @@
 //! Version 1 companion records. There is deliberately no socket, pairing, proof or JSON handling here.
 //! Each verified handshake must supply fresh app and Mac challenges and own exactly one `Records` per end.
 //! This pre-shared-key record layer has no forward secrecy if the long-term pairing key is compromised.
+//! rustls 0.23.49 supports PSK ticket resumption, not an external PSK for the first handshake.
 
 use chacha20poly1305::aead::{Aead, AeadInPlace, KeyInit, Payload};
 use chacha20poly1305::{ChaCha20Poly1305, Nonce};
@@ -23,7 +24,7 @@ pub enum Side {
 }
 
 impl Channel {
-    fn name(self) -> &'static str {
+    pub(crate) fn name(self) -> &'static str {
         match self {
             Self::Entered => "entered",
             Self::Called => "called",
@@ -104,7 +105,7 @@ impl Records {
                 )
                 .map_err(|_| RecordError)?;
             frame.extend_from_slice(&tag);
-            send.sequence += 1;
+            send.sequence = send.sequence.checked_add(1).ok_or(RecordError)?;
             Ok(frame)
         })
     }
@@ -128,7 +129,7 @@ impl Records {
                     },
                 )
                 .map_err(|_| RecordError)?;
-            receive.sequence += 1;
+            receive.sequence = receive.sequence.checked_add(1).ok_or(RecordError)?;
             Ok(content)
         })
     }

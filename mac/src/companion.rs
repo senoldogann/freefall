@@ -4,6 +4,7 @@
 //! know the same key.
 
 use std::net::Ipv4Addr;
+use std::sync::Mutex;
 use std::time::Duration;
 
 use base64::Engine as _;
@@ -12,11 +13,11 @@ use chacha20poly1305::{ChaCha20Poly1305, Nonce};
 use hmac::{Hmac, Mac};
 use idevice::ReadWrite;
 use serde::{Deserialize, Serialize};
-use sha2::Sha256;
+use sha2::{Digest, Sha256};
 use socket2::{SockRef, TcpKeepalive};
-use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
+use tokio::io::{AsyncBufRead, AsyncBufReadExt, AsyncReadExt, AsyncWrite, AsyncWriteExt, BufReader};
 use tokio::net::TcpStream;
-use tokio::sync::mpsc;
+use tokio::sync::{Semaphore, mpsc};
 use tracing::info;
 
 use crate::brains;
@@ -29,11 +30,16 @@ use crate::core::order::Order;
 use crate::core::page::{Correction, Forgotten, Page};
 use crate::core::settings::Settings;
 use crate::phone::Phone;
+use crate::secure_records::{Channel, Records, Side};
 
 const PORT: u16 = 47811;
 /// The notification the app posts when its door is open.
 pub const AWAKE: &str = "dev.freefall.app.awake";
 const TIME_TO_GREET: Duration = Duration::from_secs(3);
+const TIME_TO_DRAIN: Duration = Duration::from_secs(3);
+// 4 KiB of JSON and exactly one newline, as on the phone.
+const LONGEST_GREETING: u64 = 4096 + 1;
+static GREETING_SLOTS: Semaphore = Semaphore::const_new(4);
 /// A phone that has gone says nothing, so it is asked now and then while the app is on the line.
 const KNOCKS: TcpKeepalive = TcpKeepalive::new().with_time(Duration::from_secs(20)).with_interval(Duration::from_secs(5)).with_retries(4);
 
@@ -54,6 +60,8 @@ pub enum FromApp {
         orders: Vec<String>,
         #[serde(default)]
         has_introduction: bool,
+        #[serde(default, deserialize_with = "secure_version")]
+        secure_version: Option<u8>,
     },
     Proof { proof: String },
     /// Whether the phone can read and press by itself, through the tunnel of the app (`ios/Route`), and what apps it has.
@@ -110,7 +118,7 @@ pub enum FromApp {
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum ToApp {
-    Hello { nonce: String, proof: String },
+    Hello { nonce: String, proof: String, #[serde(skip_serializing_if = "Option::is_none")] secure_version: Option<u8> },
     Ready,
     Pong,
     Working { text: String, doing: Doing },
@@ -218,12 +226,57 @@ const LONGEST_LINE: u64 = 8 << 20;
 /// What the two sides call themselves in their proofs. A call has names of its own, or another app on the phone could knock at the app
 /// and call here at the same time, and pass on what each of the two says to prove itself.
 struct Sides {
+    channel: Channel,
     mac: &'static str,
     app: &'static str,
 }
 
-const ENTERED: Sides = Sides { mac: "mac", app: "app" };
-const CALLED: Sides = Sides { mac: "mac-call", app: "app-call" };
+const ENTERED: Sides = Sides { channel: Channel::Entered, mac: "mac", app: "app" };
+const CALLED: Sides = Sides { channel: Channel::Called, mac: "mac-call", app: "app-call" };
+
+// Absence selects the private migration's legacy path. A present null, wrong type or unknown version is a refusal.
+fn secure_version<'de, D: serde::Deserializer<'de>>(decoder: D) -> Result<Option<u8>, D::Error> {
+    match u8::deserialize(decoder)? {
+        1 => Ok(Some(1)),
+        _ => Err(serde::de::Error::custom("unknown secure version")),
+    }
+}
+
+struct Greeting {
+    orders: Vec<String>,
+    has_introduction: bool,
+    seal: [u8; 32],
+    records: Option<Mutex<Records>>,
+}
+
+async fn newline(reader: &mut (impl AsyncBufRead + Unpin), limit: u64) -> Option<Vec<u8>> {
+    let mut line = if limit == LONGEST_GREETING { Vec::with_capacity(limit as usize) } else { Vec::new() };
+    reader.take(limit).read_until(b'\n', &mut line).await.ok()?;
+    (line.pop()? == b'\n').then_some(line)
+}
+
+// The same buffered reader retains any records already received with the final greeting line.
+async fn read_payload(reader: &mut (impl AsyncBufRead + Unpin), records: Option<&Mutex<Records>>) -> Option<Vec<u8>> {
+    let Some(records) = records else { return newline(reader, LONGEST_LINE).await };
+    let mut header = [0; 4];
+    reader.read_exact(&mut header).await.ok()?;
+    let len = records.lock().ok()?.body_len(&header).ok()?;
+    let mut frame = header.to_vec();
+    frame.resize(4 + len, 0);
+    reader.read_exact(&mut frame[4..]).await.ok()?;
+    records.lock().ok()?.open(&frame).ok()
+}
+
+async fn write_payload(writer: &mut (impl AsyncWrite + Unpin), mut json: Vec<u8>, records: Option<&Mutex<Records>>) -> Option<()> {
+    let frame = if let Some(records) = records {
+        records.lock().ok()?.seal(&json).ok()?
+    } else {
+        json.push(b'\n');
+        json
+    };
+    writer.write_all(&frame).await.ok()?;
+    writer.flush().await.ok()
+}
 
 impl Companion {
     pub async fn connect(phone: &Phone, key: &[u8]) -> Result<Self, Missing> {
@@ -232,6 +285,7 @@ impl Companion {
 
     /// The same where the app called.
     pub async fn answer(line: TcpStream, key: &[u8]) -> Result<Self, Missing> {
+        let _admission = GREETING_SLOTS.try_acquire().map_err(|_| Missing::Absent)?;
         // without this the phone waits a moment before every line; with it everything works, only not as fast
         let _ = line.set_nodelay(true);
         let _ = SockRef::from(&line).set_tcp_keepalive(&KNOCKS);
@@ -239,77 +293,110 @@ impl Companion {
     }
 
     async fn meet(stream: Box<dyn ReadWrite>, key: &[u8], sides: &Sides) -> Result<Self, Missing> {
-        let mut app = Self::over(stream);
-        tokio::time::timeout(TIME_TO_GREET, app.greet(key, sides)).await.map_err(|_| Missing::Absent)??;
-        Ok(app)
+        let (reader, mut writer) = tokio::io::split(stream);
+        let mut reader = BufReader::new(reader);
+        let greeting = tokio::time::timeout(TIME_TO_GREET, Self::greet(&mut reader, &mut writer, key, sides)).await.map_err(|_| Missing::Absent)??;
+        Ok(Self::over(reader, writer, greeting))
     }
 
-    async fn greet(&mut self, key: &[u8], sides: &Sides) -> Result<(), Missing> {
-        let Some(FromApp::Hello { nonce, is_paired, orders, has_introduction }) = self.incoming.recv().await else { return Err(Missing::Absent) };
-        self.orders = if orders.is_empty() { FIRST_ORDERS.map(str::to_owned).to_vec() } else { orders };
-        self.has_introduction = has_introduction;
+    async fn greet(reader: &mut (impl AsyncBufRead + Unpin), writer: &mut (impl AsyncWrite + Unpin), key: &[u8], sides: &Sides) -> Result<Greeting, Missing> {
+        let hello = newline(reader, LONGEST_GREETING).await.ok_or(Missing::Absent)?;
+        let FromApp::Hello { nonce, is_paired, orders, has_introduction, secure_version } = serde_json::from_slice(&hello).map_err(|_| Missing::Stranger)? else {
+            return Err(Missing::Stranger)
+        };
+        let secure = if secure_version.is_some() {
+            let pair_key: &[u8; 32] = key.try_into().map_err(|_| Missing::Stranger)?;
+            Some((pair_key, challenge(&nonce).ok_or(Missing::Stranger)?))
+        } else { None };
         if !is_paired {
             return Err(Missing::Unpaired);
         }
+
         let own: [u8; 16] = rand::random();
-        let own = hex(&own);
-        self.seal = code(key, "introduction", &format!("{nonce}:{own}")).finalize().into_bytes().into();
-        self.send(ToApp::Hello { nonce: own.clone(), proof: proof(key, sides.mac, &nonce) });
-        match self.incoming.recv().await {
-            Some(FromApp::Proof { proof: theirs }) if is_proof(key, sides.app, &own, &theirs) => {
-                self.send(ToApp::Ready);
-                Ok(())
-            }
-            Some(_) => Err(Missing::Stranger),
-            None => Err(Missing::HungUp),
+        let own_hex = hex(&own);
+        let seal = code(key, "introduction", &format!("{nonce}:{own_hex}")).finalize().into_bytes().into();
+        let transcript = format!("{nonce}:{own_hex}:{}", hex(&Sha256::digest(&hello)));
+        // A secure greeting never tries the old proof or newline format after selecting v1.
+        let (mac_role, app_role, mac_input, app_input) = if secure_version.is_some() {
+            (secure_role(sides.channel, Side::Mac), secure_role(sides.channel, Side::App), transcript.as_str(), transcript.as_str())
+        } else {
+            (sides.mac.to_owned(), sides.app.to_owned(), nonce.as_str(), own_hex.as_str())
+        };
+        let reply = ToApp::Hello { nonce: own_hex.clone(), proof: proof(key, &mac_role, mac_input), secure_version };
+        let json = serde_json::to_vec(&reply).map_err(|_| Missing::HungUp)?;
+        write_payload(writer, json, None).await.ok_or(Missing::HungUp)?;
+        let line = newline(reader, LONGEST_GREETING).await.ok_or(Missing::HungUp)?;
+        let FromApp::Proof { proof: theirs } = serde_json::from_slice(&line).map_err(|_| Missing::Stranger)? else {
+            return Err(Missing::Stranger)
+        };
+        if !is_proof(key, &app_role, app_input, &theirs) {
+            return Err(Missing::Stranger);
         }
+        let records = if let Some((pair_key, app_nonce)) = secure {
+            Some(Mutex::new(Records::new(pair_key, &app_nonce, &own, sides.channel, Side::Mac)))
+        } else { None };
+        // Ready is the first authenticated record, before callers or queues can see this Companion.
+        let ready = serde_json::to_vec(&ToApp::Ready).map_err(|_| Missing::HungUp)?;
+        write_payload(writer, ready, records.as_ref()).await.ok_or(Missing::HungUp)?;
+        let orders = if orders.is_empty() { FIRST_ORDERS.map(str::to_owned).to_vec() } else { orders };
+        Ok(Greeting { orders, has_introduction, seal, records })
     }
 
-    fn over(stream: Box<dyn ReadWrite>) -> Self {
-        let (reader, mut writer) = tokio::io::split(stream);
+    fn over(mut reader: impl AsyncBufRead + Unpin + Send + 'static, mut writer: impl AsyncWrite + Unpin + Send + 'static, greeting: Greeting) -> Self {
+        let Greeting { orders, has_introduction, seal, records } = greeting;
         let (heard, incoming) = mpsc::unbounded_channel();
         let (outgoing, mut queue) = mpsc::unbounded_channel::<Line>();
         // whoever only listens does not keep the connection open
         let answers = outgoing.downgrade();
         tokio::spawn(async move {
-            let mut reader = BufReader::new(reader);
-            loop {
-                let mut line = Vec::new();
-                let mut rest = (&mut reader).take(LONGEST_LINE);
-                let read = tokio::select! {
-                    read = rest.read_until(b'\n', &mut line) => read,
-                    // nobody listens any more, whatever is still to come
-                    () = heard.closed() => break,
-                };
-                if !read.is_ok_and(|length| length > 0) || (rest.limit() == 0 && !line.ends_with(b"\n")) {
-                    break;
-                }
-                let is_over = match serde_json::from_slice(&line) {
-                    // answered here, because whoever reads the rest may be busy
-                    Ok(FromApp::Ping) => answers.upgrade().is_none_or(|answers| answers.send(Line { message: ToApp::Pong, task: None }).is_err()),
-                    Ok(message) => heard.send(message).is_err(),
-                    // what it was about is the owner's business, but not that nobody understood it
-                    Err(error) => {
-                        info!(kind = ?error.classify(), column = error.column(), length = line.len(), "a line of the app was not understood");
-                        false
+            let receive = async {
+                loop {
+                    let line = tokio::select! {
+                        line = read_payload(&mut reader, records.as_ref()) => line,
+                        () = heard.closed() => return true, // local close; the writer can drain
+                    };
+                    let Some(line) = line else { return false };
+                    match serde_json::from_slice(&line) {
+                        Ok(FromApp::Ping) => {
+                            if answers.upgrade().is_none_or(|answers| answers.send(Line { message: ToApp::Pong, task: None }).is_err()) {
+                                return true;
+                            }
+                        }
+                        Ok(FromApp::Hello { .. } | FromApp::Proof { .. }) => return false,
+                        Ok(message) => {
+                            if heard.send(message).is_err() {
+                                return true;
+                            }
+                        }
+                        // what it was about is the owner's business, but not that nobody understood it
+                        Err(error) => {
+                            info!(kind = ?error.classify(), column = error.column(), length = line.len(), "a line of the app was not understood");
+                        }
                     }
-                };
-                if is_over {
-                    break;
                 }
-            }
-        });
-        tokio::spawn(async move {
-            while let Some(line) = queue.recv().await {
-                let Ok(line) = serde_json::to_string(&line) else { continue };
-                if writer.write_all(format!("{line}\n").as_bytes()).await.is_err() || writer.flush().await.is_err() {
-                    break;
+            };
+            let send = async {
+                while let Some(line) = queue.recv().await {
+                    let Ok(json) = serde_json::to_vec(&line) else { continue };
+                    if write_payload(&mut writer, json, records.as_ref()).await.is_none() {
+                        break;
+                    }
                 }
+            };
+            // On local completion only, let accepted replies finish. A failed record or connection
+            // cancels the writer instead; a peer that stops reading cannot hold a local close forever.
+            tokio::pin!(send);
+            tokio::select! {
+                graceful = receive => {
+                    if graceful {
+                        let _ = tokio::time::timeout(TIME_TO_DRAIN, &mut send).await;
+                    }
+                },
+                () = &mut send => {}
             }
-            // whoever is not talked to any more is told so, or he would go on waiting
-            let _ = writer.shutdown().await;
+            // Drop both halves even if the stream would not finish a shutdown.
         });
-        Self { incoming, outgoing, orders: Vec::new(), has_introduction: false, seal: [0; 32] }
+        Self { incoming, outgoing, orders, has_introduction, seal }
     }
 
     /// Tells the tunnel of the app what the phone lets this Mac in with, unless it knows. Another app on the phone may stand in between and
@@ -359,6 +446,19 @@ pub fn rehearsal_link(key: &[u8], words: &str) -> String {
 
 pub fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
+fn challenge(text: &str) -> Option<[u8; 16]> {
+    if text.len() != 32 || !text.bytes().all(|b| b.is_ascii_digit() || matches!(b, b'a'..=b'f')) {
+        return None;
+    }
+    let bytes: Option<Vec<_>> = (0..32).step_by(2).map(|at| u8::from_str_radix(&text[at..at + 2], 16).ok()).collect();
+    bytes?.try_into().ok()
+}
+
+fn secure_role(channel: Channel, side: Side) -> String {
+    let role = match side { Side::Mac => "mac", Side::App => "app" };
+    format!("freefall/companion/v1/{}/proof/{role}", channel.name())
 }
 
 fn code(key: &[u8], who: &str, nonce: &str) -> Hmac<Sha256> {
@@ -481,6 +581,160 @@ mod tests {
         // and the line is closed on this side in both directions, so writing on fails
         let endless = async { while other.write_all(&[b'x'; 65_536]).await.is_ok() {} };
         tokio::time::timeout(std::time::Duration::from_secs(2), endless).await.expect("it was hung up on");
+    }
+
+    use tokio::io::DuplexStream;
+
+    async fn read_secure(reader: &mut BufReader<DuplexStream>, records: &mut Records) -> serde_json::Value {
+        let mut header = [0; 4];
+        reader.read_exact(&mut header).await.expect("record header");
+        let length = records.body_len(&header).expect("record length");
+        let mut frame = header.to_vec();
+        frame.resize(4 + length, 0);
+        reader.read_exact(&mut frame[4..]).await.expect("record body");
+        serde_json::from_slice(&records.open(&frame).expect("authenticated record")).expect("json")
+    }
+
+    /// The peer is in memory; no device, pairing store or real account is involved.
+    async fn secure_peer(stream: DuplexStream, key: &[u8; 32], context: &str, channel: Channel) -> (BufReader<DuplexStream>, Records) {
+        let mut peer = BufReader::new(stream);
+        let app_nonce = [3; 16];
+        let app_hex = hex(&app_nonce);
+        let greeting = format!("{{\"type\":\"hello\",\"nonce\":\"{app_hex}\",\"is_paired\":true,\"orders\":[\"fixture\"],\"has_introduction\":true,\"secure_version\":1}}");
+        peer.write_all(&greeting.as_bytes()[..9]).await.expect("fragment");
+        tokio::task::yield_now().await;
+        peer.write_all(&greeting.as_bytes()[9..]).await.expect("remainder");
+        peer.write_all(b"\n").await.expect("newline");
+        let mut line = Vec::new();
+        peer.read_until(b'\n', &mut line).await.expect("greeting");
+        let hello: serde_json::Value = serde_json::from_slice(&line).expect("json hello");
+        assert_eq!(hello["secure_version"], 1);
+        let mac_hex = hello["nonce"].as_str().expect("challenge");
+        let mac_nonce: Vec<u8> = (0..mac_hex.len()).step_by(2).map(|i| u8::from_str_radix(&mac_hex[i..i+2],16).expect("hex nonce")).collect();
+        let mac_nonce: [u8; 16] = mac_nonce.try_into().expect("16 bytes");
+        let digest = hex(&Sha256::digest(greeting.as_bytes()));
+        let peer_proof = |role: &str| {
+            let context = format!("freefall/companion/v1/{context}/proof/{role}:{app_hex}:{mac_hex}:{digest}");
+            let mut hmac = <Hmac<Sha256> as Mac>::new_from_slice(key).expect("fixture key");
+            hmac.update(context.as_bytes());
+            hex(&hmac.finalize().into_bytes())
+        };
+        assert_eq!(hello["proof"], peer_proof("mac"));
+        let proof = format!("{{\"type\":\"proof\",\"proof\":\"{}\"}}\n", peer_proof("app"));
+        let mut records = Records::new(key, &app_nonce, &mac_nonce, channel, Side::App);
+        // Proof and first record share one write, while the greeting and another record are fragmented.
+        let mut final_bytes = proof.into_bytes();
+        final_bytes.extend(records.seal(br#"{"type":"listening"}"#).expect("first record"));
+        peer.write_all(&final_bytes).await.expect("proof and record");
+        let ready = read_secure(&mut peer, &mut records).await;
+        assert_eq!(ready["type"], "ready");
+        (peer, records)
+    }
+
+    #[tokio::test]
+    async fn protected_connection_preserves_buffered_bytes_and_full_duplex_records() {
+        let trial = async {
+            for (sides, name, channel) in [(&ENTERED, "entered", Channel::Entered), (&CALLED, "called", Channel::Called)] {
+                let key = [7; 32];
+                let (mac, app) = tokio::io::duplex(8192);
+                let (connected, (mut peer, mut records)) = tokio::join!(Companion::meet(Box::new(mac), &key, sides), secure_peer(app, &key, name, channel));
+                let mut connected = connected.expect("mutual greeting");
+                assert_eq!(connected.incoming.recv().await, Some(FromApp::Listening));
+                assert_eq!(connected.orders, ["fixture"]);
+                assert!(connected.has_introduction);
+
+                let record = records.seal(br#"{"type":"ping"}"#).expect("ping");
+                peer.write_all(&record[..2]).await.expect("fragment of header");
+                connected.send_about("fixture", ToApp::Answer {text: "fixture answer".into()});
+                let answer = read_secure(&mut peer, &mut records).await;
+                assert_eq!(answer["type"], "answer");
+                assert_eq!(answer["task"], "fixture");
+                peer.write_all(&record[2..6]).await.expect("header and part of body");
+                tokio::task::yield_now().await;
+                peer.write_all(&record[6..]).await.expect("remaining body");
+                assert_eq!(read_secure(&mut peer, &mut records).await["type"], "pong");
+                // The first queued reply cannot fit in the duplex buffer. Drop the owner before
+                // reading either accepted reply; ordinary local completion still drains them in order.
+                let pending = "x".repeat(12_000);
+                connected.send(ToApp::Answer {text: pending.clone()});
+                connected.send_about("last", ToApp::Answer {text: "last reply".into()});
+                tokio::task::yield_now().await;
+                drop(connected);
+                assert!(read_secure(&mut peer, &mut records).await["text"] == pending);
+                assert_eq!(read_secure(&mut peer, &mut records).await["task"], "last");
+                assert!(peer.read_u8().await.is_err(), "both halves end");
+            }
+        };
+        tokio::time::timeout(Duration::from_secs(2), trial).await.expect("bounded synthetic conversation");
+    }
+
+    #[tokio::test]
+    async fn protected_record_failure_ends_the_connection_without_dispatching() {
+        let trial = async {
+            let key = [7; 32];
+            let (mac, app) = tokio::io::duplex(8192);
+            let (connected, (mut peer, mut records)) = tokio::join!(Companion::meet(Box::new(mac), &key, &CALLED), secure_peer(app, &key, "called", Channel::Called));
+            let mut connected = connected.expect("mutual greeting");
+            assert_eq!(connected.incoming.recv().await, Some(FromApp::Listening));
+            let mut record = records.seal(br#"{"type":"listening"}"#).expect("test record");
+            *record.last_mut().expect("tag") ^= 1;
+            peer.write_all(&record).await.expect("invalid record");
+            assert_eq!(connected.incoming.recv().await, None);
+            assert!(peer.read_u8().await.is_err(), "failed authentication closes both halves");
+        };
+        tokio::time::timeout(Duration::from_secs(2), trial).await.expect("bounded synthetic conversation");
+    }
+
+    #[tokio::test]
+    async fn greeting_rejects_oversize_and_invalid_versions_before_answering() {
+        for size in [4096, 4097] {
+            let (mut writer, reader) = tokio::io::duplex(8192);
+            let mut input = vec![b' '; size];
+            input.push(b'\n');
+            writer.write_all(&input).await.expect("fixture");
+            let line = newline(&mut BufReader::new(reader), LONGEST_GREETING).await;
+            assert_eq!(line.map(|bytes| bytes.len()), (size == 4096).then_some(size));
+        }
+        for line in [
+            format!("{{\"type\":\"hello\",\"nonce\":\"{}\",\"is_paired\":true}}\n", "0".repeat(4096)),
+            r#"{"type":"hello","nonce":"03030303030303030303030303030303","is_paired":true,"secure_version":null}"#.to_owned() + "\n",
+            r#"{"type":"hello","nonce":"03030303030303030303030303030303","is_paired":true,"secure_version":2}"#.to_owned() + "\n",
+            r#"{"type":"hello","nonce":"03030303030303030303030303030303","is_paired":true,"secure_version":"1"}"#.to_owned() + "\n",
+        ] {
+            let (mac, mut app) = tokio::io::duplex(8192);
+            app.write_all(line.as_bytes()).await.expect("greeting");
+            let result = tokio::time::timeout(Duration::from_millis(100), Companion::meet(Box::new(mac), &[7; 32], &ENTERED)).await.expect("immediate rejection");
+            assert!(result.is_err());
+            assert!(app.read_u8().await.is_err(), "rejected before responding");
+        }
+    }
+
+    #[test]
+    fn protected_proofs_and_ready_match_shared_handshake_vectors() {
+        let fixture: serde_json::Value = serde_json::from_str(include_str!("../../ios/Reflex/Tests/ReflexTests/Resources/secure_records.json")).expect("shared fixture");
+        let text = |value: &serde_json::Value, field: &str| value[field].as_str().expect("fixture text").to_owned();
+        let key_text = text(&fixture, "pair_key_hex");
+        let key: [u8; 32] = (0..key_text.len()).step_by(2).map(|i| u8::from_str_radix(&key_text[i..i+2],16).expect("fixture hex")).collect::<Vec<_>>().try_into().expect("fixture key");
+        let app = text(&fixture, "app_nonce_hex");
+        let mac = text(&fixture, "mac_nonce_hex");
+        let (app_nonce, mac_nonce) = (challenge(&app).expect("fixture nonce"), challenge(&mac).expect("fixture nonce"));
+        let handshakes = fixture["handshakes"].as_array().expect("handshake fixtures");
+        assert_eq!(handshakes.len(), 2);
+        for case in handshakes {
+            let channel = match text(case, "context").as_str() {
+                "entered" => Channel::Entered,
+                "called" => Channel::Called,
+                _ => panic!("fixture context"),
+            };
+            let digest = hex(&Sha256::digest(text(case, "hello_json").as_bytes()));
+            assert_eq!(digest, text(case, "hello_sha256_hex"));
+            let transcript = format!("{app}:{mac}:{digest}");
+            assert_eq!(proof(&key, &secure_role(channel, Side::Mac), &transcript), text(case, "mac_proof_hex"));
+            assert_eq!(proof(&key, &secure_role(channel, Side::App), &transcript), text(case, "app_proof_hex"));
+            let mut records = Records::new(&key, &app_nonce, &mac_nonce, channel, Side::Mac);
+            let frame = records.seal(&serde_json::to_vec(&ToApp::Ready).expect("Ready JSON")).expect("Ready record");
+            assert_eq!(hex(&frame), text(case, "ready_frame_hex"));
+        }
     }
 
     /// The same words and key give this proof in the app's tests, too.

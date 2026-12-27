@@ -76,5 +76,113 @@
       "ciphertext_tag_hex": "c3a8f6777b40e5fd3bab37632b7bdc53",
       "frame_hex": "00000010c3a8f6777b40e5fd3bab37632b7bdc53"
     }
+  ],
+  "handshakes": [
+    {
+      "name": "entered-handshake",
+      "context": "entered",
+      "hello_json": "{\"type\":\"hello\",\"nonce\":\"202122232425262728292a2b2c2d2e2f\",\"is_paired\":true,\"orders\":[\"alarm\",\"timer\"],\"has_introduction\":true,\"secure_version\":1}",
+      "hello_sha256_hex": "4e4a6662d8f7b3c9cf5e90c22878f9a50a7ad2c73a39afeb373df561c8e7669c",
+      "mac_proof_hex": "ebc5e9f2032702060d96a12735d818a3b527d8b1698f33fae1950d1b6e85d698",
+      "app_proof_hex": "f8b70269159154da76cdad08bbcb8a76b5847955302a9d92a54ff1da4f7b1baa",
+      "ready_frame_hex": "00000020931bf91211325312815e0b8acf328c68b0bd8aa222ef8d5557c9381d148fd127",
+      "records": [
+        {
+          "name": "entered-app-to-mac-handshake-seq0",
+          "direction": "app-to-mac",
+          "sequence": 0,
+          "plaintext_json": "{\"type\":\"ping\"}",
+          "frame_hex": "0000001f55c379a4a92e55f6ed6bf193c118baeb6d7a34b3e01092291838a598de7fbd"
+        },
+        {
+          "name": "entered-app-to-mac-handshake-seq1",
+          "direction": "app-to-mac",
+          "sequence": 1,
+          "plaintext_json": "{\"type\":\"note\",\"text\":\"Fixture status\"}",
+          "frame_hex": "0000003765be8b39c72c731e41ed50e81eb4971c1107f1ee48bdb9984b1017c6daf5e560c06f87d351f74117d15f83fc00ce286b2b8ab69d100e8c"
+        },
+        {
+          "name": "entered-app-to-mac-handshake-seq2",
+          "direction": "app-to-mac",
+          "sequence": 2,
+          "plaintext_json": "{\"type\":\"local\",\"ready\":false,\"is_outside\":false,\"apps\":[]}",
+          "frame_hex": "0000004bfcc41f6c7d89510725710269902233a6d81c44ffecfd75c2db0c0f009999e5e28e45b265eab130d0146fc7578d5994ce6e0848be18c24f0805486512e811d5897389c3d3042b743ccc026e"
+        },
+        {
+          "name": "entered-mac-to-app-handshake-seq1",
+          "direction": "mac-to-app",
+          "sequence": 1,
+          "plaintext_json": "{\"type\":\"pong\"}",
+          "frame_hex": "0000001fb1e9cd0410645af9952ff62b6517f6f9661a13a4d4aaf2f51a0b06281846c5"
+        },
+        {
+          "name": "entered-mac-to-app-handshake-seq2",
+          "direction": "mac-to-app",
+          "sequence": 2,
+          "plaintext_json": "{\"type\":\"notices\",\"notices\":[\"Fixture notice\"]}",
+          "frame_hex": "0000003f9f2ce28fd07000031bec9d490641d874bb951a436a3db1ff784212a6342cafd488e9b7f4190b1b7c303fafd665fd103c869140efef029330703691eebccae1"
+        },
+        {
+          "name": "entered-mac-to-app-handshake-seq3",
+          "direction": "mac-to-app",
+          "sequence": 3,
+          "plaintext_json": "{\"type\":\"answer\",\"text\":\"Fixture response\"}",
+          "frame_hex": "0000003bb3165f70bf631d71f50832add216c766d809ef20d433cd8428cddd4de8877ebf84dc77a6975caa1d9d465488ebfad429515f6605026e3a09e89052"
+        }
+      ]
+    },
+    {
+      "name": "called-handshake",
+      "context": "called",
+      "hello_json": "{\"type\":\"hello\",\"nonce\":\"202122232425262728292a2b2c2d2e2f\",\"is_paired\":true,\"orders\":[\"alarm\",\"timer\"],\"has_introduction\":true,\"secure_version\":1}",
+      "hello_sha256_hex": "4e4a6662d8f7b3c9cf5e90c22878f9a50a7ad2c73a39afeb373df561c8e7669c",
+      "mac_proof_hex": "b606cbee6cef567449e1f4f5d31f7c89e23a49712aaeb623f64a9a108fa0388d",
+      "app_proof_hex": "1f696b160eedc45e421d4a3d4d09b335ec0023f8a16b4afc5281d95b64e879f7",
+      "ready_frame_hex": "000000200bb0aec61fe91982ca551134120b6ef487262bcdae5728146322ff6b47bb6a17",
+      "records": [
+        {
+          "name": "called-app-to-mac-handshake-seq0",
+          "direction": "app-to-mac",
+          "sequence": 0,
+          "plaintext_json": "{\"type\":\"ping\"}",
+          "frame_hex": "0000001f8d67233a88d205fa6131649d2cb1dd98630d369443ba13270a892075060a4c"
+        },
+        {
+          "name": "called-app-to-mac-handshake-seq1",
+          "direction": "app-to-mac",
+          "sequence": 1,
+          "plaintext_json": "{\"type\":\"note\",\"text\":\"Fixture status\"}",
+          "frame_hex": "00000037503ec833f8580c6fda9863b19b2b25811461aa5d7c2f15a498d5285499bf95f4f4c960ff42f0af4a50df2c623b20448226927ba39d356a"
+        },
+        {
+          "name": "called-app-to-mac-handshake-seq2",
+          "direction": "app-to-mac",
+          "sequence": 2,
+          "plaintext_json": "{\"type\":\"local\",\"ready\":false,\"is_outside\":false,\"apps\":[]}",
+          "frame_hex": "0000004ba121a0663cc7cd8571c2d90c918ace845ef1308a01c4972ec436df2a4dbd4a6efd703f72fc5291d88c3c316e53b8e0fcd8cb13120da1c08d5480422059a976306003dc7f799101a26610fa"
+        },
+        {
+          "name": "called-mac-to-app-handshake-seq1",
+          "direction": "mac-to-app",
+          "sequence": 1,
+          "plaintext_json": "{\"type\":\"pong\"}",
+          "frame_hex": "0000001f5d05ca3398cb9db2973d120b08237c766ddd8df5889c9be3541429265f2fd7"
+        },
+        {
+          "name": "called-mac-to-app-handshake-seq2",
+          "direction": "mac-to-app",
+          "sequence": 2,
+          "plaintext_json": "{\"type\":\"notices\",\"notices\":[\"Fixture notice\"]}",
+          "frame_hex": "0000003f676d306c2de01bc0ac35c1ccd7cbca84c5f75c6ecf52aeb1850b9b172bae2ad7b48bd2dd4670da67f799b736628f9942131cf0c6ea88600206295a22dd078e"
+        },
+        {
+          "name": "called-mac-to-app-handshake-seq3",
+          "direction": "mac-to-app",
+          "sequence": 3,
+          "plaintext_json": "{\"type\":\"answer\",\"text\":\"Fixture response\"}",
+          "frame_hex": "0000003b57dbb8edbe15534f654241cb753f501bc30718e8a52e8440684acb67856ff27db94385773a683b67a0ec8f3aa1570d5dc996b7a965e2f39084fd83"
+        }
+      ]
+    }
   ]
 }
