@@ -602,7 +602,7 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
             };
             (self.notify)(Event::Step { line: line.clone(), ms: ms(start), problem: problem.clone() });
             let result = match &next {
-                Ok(Next::Said { text, .. }) if line.starts_with("web ") => &format!("<web>{text}</web>"),
+                Ok(Next::Said { text, .. }) if line.starts_with("web ") => &format!("<web>{}</web>", prompt::disarm(text)),
                 Ok(Next::Said { text, .. } | Next::Read(text) | Next::Instead { text, .. }) => text,
                 _ => problem.as_deref().unwrap_or("ok"),
             };
