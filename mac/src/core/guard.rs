@@ -377,7 +377,7 @@ pub fn may_name_account(text: &str, field: &str, owner: &str) -> bool {
 /// Numbers are heard with and without spaces between their digits. A piece of one is another number.
 fn has_said_number(text: &str, owner: &str) -> bool {
     let number = text.replace(' ', "");
-    number.len() >= 3 && owner.split(|c: char| !c.is_ascii_digit() && c != ' ').any(|run| run.replace(' ', "") == number)
+    !number.is_empty() && owner.split(|c: char| !c.is_ascii_digit() && c != ' ').any(|run| run.replace(' ', "") == number)
 }
 
 /// Only large and small letters may differ: "deniz.k" and "denizk" are two people.
@@ -388,7 +388,7 @@ fn has_said_name(text: &str, owner: &str) -> bool {
         let after = &owner[at + name.len()..];
         !owner[..at].ends_with(|c: char| goes_on(c) || c == '.') && !after.starts_with(goes_on) && !after.strip_prefix('.').is_some_and(|rest| rest.starts_with(goes_on))
     };
-    name.chars().count() >= 3 && owner.match_indices(&name).any(|(at, _)| is_alone(at))
+    !name.is_empty() && owner.match_indices(&name).any(|(at, _)| is_alone(at))
 }
 
 /// Whether an app shows the pages of others.
@@ -503,7 +503,7 @@ mod tests {
         for other in ["denizk", "deniz-k", "deniz", "k, giriş"] {
             assert!(!may_name_account(other, "Username", "adım deniz.k, giriş yap"), "{other}");
         }
-        assert!(may_name_account("deniz.k", "Username", "Adım Deniz.k."));
+        assert!(may_name_account("deniz.k", "Username", "Adım Deniz.k.") && may_name_account("ak", "Username", "kullanıcı adım ak, gir") && !may_name_account("ak", "Username", "akşam gir"));
         assert!(may_name_account("herhangi bir şey", "Mesaj", said));
     }
 
