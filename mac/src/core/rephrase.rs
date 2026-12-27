@@ -22,7 +22,7 @@ const OPPOSITES: [(&[&str], &[&str]); 8] = [
 ];
 
 fn has(pattern: &[Word], orders: &[&str]) -> bool {
-    pattern.iter().any(|word| orders.contains(&word.plain.as_str()))
+    pattern.iter().any(|word| orders.iter().any(|order| habit::gives(word, order)))
 }
 
 fn is_opposite(a: &[Word], b: &[Word]) -> bool {
@@ -159,6 +159,7 @@ mod tests {
             ("Spotify'da * çal", &play, "YouTube'da * çal", false),
             ("Spotify'da * çal", &play, "* çal", false),
             ("Spotify'da * çal", &play, "Spotify'da * durdur", false),
+            ("Spotify'da * çal", &play, "Spotify'da * durdursana", false),
             ("Spotify'da * çal", &play, "Spotify'da *", false),
             ("Spotify'da * çal", &play, "Spotify'da * * çal", false),
             ("WhatsApp'tan *'ye * yaz", &write, "*'ye WhatsApp'tan * yaz", true),

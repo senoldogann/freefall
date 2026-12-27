@@ -345,7 +345,7 @@ static DEEDS: LazyLock<[(Vec<String>, Vec<String>); 2]> = LazyLock::new(|| {
 pub fn is_same_deed(fact: &Fact, said: &str) -> bool {
     let known = endings::words(&fact.text);
     let is_told = |verbs: &[String]| known.iter().any(|word| verbs.iter().any(|verb| word.starts_with(verb.as_str())));
-    let is_asked = |orders: &[String]| endings::words(said).iter().any(|word| orders.iter().any(|order| word == order || endings::is_asking_for(word, order)));
+    let is_asked = |orders: &[String]| endings::words(said).iter().any(|word| orders.iter().any(|order| endings::is_order(word, order)));
     DEEDS.iter().any(|(told, asked)| is_told(told) && is_asked(asked))
 }
 

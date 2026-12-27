@@ -209,6 +209,30 @@ fn what_only_sounds_like_it_is_thought_about() {
     }
 }
 
+/// The same request with what everyday speech hangs on its order: "kapatsana", "kapatıver". `None` where it does not end in an order.
+fn casually(said: &str) -> Option<[String; 2]> {
+    let (start, order) = said.rsplit_once(' ')?;
+    let is_order = ["aç", "kapat", "al", "yap", "göster", "git", "dön", "kilitle", "başlat", "kıs", "getir", "indir", "artır", "azalt", "düşür", "durdur", "geç", "geçir", "büyüt", "küçült", "çık", "in", "kaydır", "sil", "oku", "gir", "yak"].contains(&order);
+    let vowel = order.chars().rev().find(|letter| "aeıioöuü".contains(*letter))?;
+    let (coaxing, helping) = (if "aıou".contains(vowel) { "sana" } else { "sene" }, if order.ends_with(vowel) { "y" } else { "" });
+    let quick = match vowel { 'a' | 'ı' => "ıver", 'e' | 'i' => "iver", 'o' | 'u' => "uver", _ => "üver" };
+    let stem = if order == "git" { "gid" } else { order };
+    is_order.then(|| [format!("{start} {order}{coaxing}"), format!("{start} {stem}{helping}{quick}")])
+}
+
+#[test]
+fn a_casual_order_leads_to_the_same_as_the_plain_one() {
+    let catalog = installed();
+    let pairs: Vec<(&str, String)> = ASKED.iter().map(|(said, _)| *said).chain(OTHERS).filter_map(|said| casually(said).map(|casual| (said, casual))).flat_map(|(said, casual)| casual.map(|casual| (said, casual))).collect();
+    assert!(pairs.len() > 200, "{}", pairs.len());
+    for (plain, casual) in pairs {
+        assert_eq!(abilities::known(&casual, &[], &catalog), abilities::known(plain, &[], &catalog), "{casual}");
+    }
+    for said in ["Uygulamaları kapatmasana", "Telefonu yeniden başlatmasana", "Telefonu yeniden başlatsan", "Sesi açmayıver", "Ekranı bu sene"] {
+        assert_eq!(abilities::known(said, &[], &catalog), None, "{said}");
+    }
+}
+
 fn lines(said: &str) -> Vec<String> {
     abilities::known(said, &[], &phone::catalog()).unwrap_or_else(|| panic!("nobody has to think about {said}"))
 }
@@ -299,8 +323,7 @@ async fn the_phone_is_only_told_and_not_looked_at() {
 /// The Mac loses the phone, so he is asked whatever the judge thinks, and nothing happens without his yes.
 #[tokio::test(start_paused = true)]
 async fn the_phone_starts_anew_only_if_the_owner_agrees() {
-    let said = "Telefonu yeniden başlat";
-    for (is_given, expected) in [(true, vec!["komut: Restart".to_owned()]), (false, Vec::new())] {
+    for (said, is_given, expected) in ["Telefonu yeniden başlat", "Telefonu yeniden başlatsana", "Telefonu yeniden başlatıver"].iter().flat_map(|said| [(*said, true, vec!["komut: Restart".to_owned()]), (*said, false, Vec::new())]) {
         let world = World::new();
         let mut team = Team::new(&["fail \"olmadı\""], &["asked"]);
         let (ask, mut questions) = mpsc::unbounded_channel();
