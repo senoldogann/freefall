@@ -511,8 +511,19 @@ fn set_aside(folder: &Path) -> Result<(), StoreError> {
 const INTRODUCTION: &str = "dev.freefall.introduction";
 
 /// The key the phone knows this Mac by when it comes from anywhere. Whoever has it can use the phone's developer services.
-pub fn introduction(udid: &str) -> Option<Vec<u8>> {
-    security_framework::passwords::get_generic_password(INTRODUCTION, udid).ok()
+pub fn introduction(udid: &str) -> Result<Option<Vec<u8>>, StoreError> {
+    if_kept(security_framework::passwords::get_generic_password(INTRODUCTION, udid))
+}
+
+/// Only what was never kept is nothing. A Keychain that refuses, because it is locked or does not know this program, may hold it all the same,
+/// and a new one in its place would cost what is there.
+fn if_kept(found: security_framework::base::Result<Vec<u8>>) -> Result<Option<Vec<u8>>, StoreError> {
+    const NOT_FOUND: i32 = -25300;
+    match found {
+        Ok(item) => Ok(Some(item)),
+        Err(error) if error.code() == NOT_FOUND => Ok(None),
+        Err(error) => Err(error.into()),
+    }
 }
 
 pub fn keep_introduction(udid: &str, record: &[u8]) -> Result<(), StoreError> {
@@ -523,16 +534,18 @@ pub fn keep_introduction(udid: &str, record: &[u8]) -> Result<(), StoreError> {
 #[derive(Debug, Clone, Copy, Default, Serialize, Deserialize)]
 struct Place {
     address: Option<Ipv4Addr>,
+    port: Option<u16>,
 }
 
 /// Nothing until the Mac was introduced and the app has told the address.
 pub fn anywhere(udid: &str) -> Result<Option<Anywhere>, StoreError> {
     let place = Shelf::<Place>::load("place.json")?.content;
-    Ok(place.address.and_then(|address| Some(Anywhere { address, record: introduction(udid)? })))
+    let Some(address) = place.address else { return Ok(None) };
+    Ok(introduction(udid)?.map(|record| Anywhere { address, port: place.port, record }))
 }
 
-pub fn keep_place(address: Ipv4Addr) -> Result<(), StoreError> {
-    Shelf::<Place>::load("place.json")?.replace(Place { address: Some(address) })
+pub fn keep_place(address: Ipv4Addr, port: Option<u16>) -> Result<(), StoreError> {
+    Shelf::<Place>::load("place.json")?.replace(Place { address: Some(address), port })
 }
 
 const BRAIN: &str = "dev.freefall.brain";
@@ -578,6 +591,14 @@ pub fn forget_passcode(udid: &str) -> Result<(), StoreError> {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+
+    #[test]
+    fn a_keychain_that_refuses_is_not_an_empty_one() {
+        let refused = |code| if_kept(Err(security_framework::base::Error::from_code(code)));
+        assert!(matches!(refused(-25300), Ok(None)));
+        assert!(matches!(refused(-25308), Err(StoreError::Keychain(error)) if error.code() == -25308), "locked");
+        assert!(matches!(if_kept(Ok(vec![1])), Ok(Some(kept)) if kept == [1]));
+    }
 
     /// A folder of its own for a test, gone afterwards.
     pub struct Folder(pub PathBuf);

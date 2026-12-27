@@ -1,23 +1,30 @@
 //! Models other than the owner's Claude plan, through the one interface nearly all of them speak: OpenAI's chat completions
-//! with a streamed answer. They remember nothing, so the whole talk goes along with every question.
+//! with a streamed answer. They remember nothing, so the text of the talk and its latest picture go with every question.
 
 use std::sync::OnceLock;
 use std::time::Duration;
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD as BASE64;
-use reqwest::{Client, RequestBuilder, Response, StatusCode};
+use reqwest::{Client, RequestBuilder, Response};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use tokio::task::JoinHandle;
 use tracing::warn;
 
 use super::{BrainError, SILENCE, take_line, take_rest};
-use crate::core::provider::Secret;
+use crate::core::provider::{self, Secret, Trouble};
 
+/// In the place of a picture that was sent before.
+const GONE: &str = "[there was a picture here]";
 const TIME_TO_CONNECT: Duration = Duration::from_secs(5);
+/// For the words of a refusal. Its status is there already and says the most important.
+const TIME_TO_EXPLAIN: Duration = Duration::from_secs(2);
 /// Waiting longer helps nobody who is waiting for his phone.
 const PAUSES: [Duration; 2] = [Duration::from_millis(300), Duration::from_millis(1200)];
+
+/// The status of an error that comes in the middle of an answer without one.
+const UNSAID: u16 = 500;
 
 /// Where a model is asked.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -102,13 +109,22 @@ impl Chat {
     /// Only sends the question off. Whoever waited here until the server began to answer would not hear meanwhile that the owner goes
     /// on speaking. What went wrong is told by `next_line`.
     pub fn ask(&mut self, message: &str, picture: Option<&[u8]>) {
+        let body = self.question(message, picture);
+        let asked = Asked(tokio::spawn(send(self.client.clone(), self.endpoint.clone(), body)));
+        self.answer = Some(Answer { asked: Some(asked), response: None, raw: Vec::new(), pending: String::new(), all: String::new(), is_over: false });
+    }
+
+    fn question(&mut self, message: &str, picture: Option<&[u8]>) -> Value {
         self.keep_answer();
         let content = match picture {
             None => json!(message),
-            Some(jpeg) => json!([
-                { "type": "text", "text": message },
-                { "type": "image_url", "image_url": { "url": format!("data:image/jpeg;base64,{}", BASE64.encode(jpeg)) } }
-            ]),
+            Some(jpeg) => {
+                self.forget_old_pictures();
+                json!([
+                    { "type": "text", "text": message },
+                    { "type": "image_url", "image_url": { "url": format!("data:image/jpeg;base64,{}", BASE64.encode(jpeg)) } }
+                ])
+            }
         };
         self.messages.push(json!({ "role": "user", "content": content }));
         let mut body = json!({ "model": self.endpoint.model, "messages": self.messages, "stream": true });
@@ -118,8 +134,16 @@ impl Chat {
         if let Some(form) = &self.form {
             body["response_format"] = form.clone();
         }
-        let asked = Asked(tokio::spawn(send(self.client.clone(), self.endpoint.clone(), body)));
-        self.answer = Some(Answer { asked: Some(asked), response: None, raw: Vec::new(), pending: String::new(), all: String::new(), is_over: false });
+        body
+    }
+
+    /// Of an earlier question with a picture only the words go along. A plain text is understood by those, too, that take no list of parts.
+    fn forget_old_pictures(&mut self) {
+        for message in &mut self.messages {
+            if let Some(text) = message["content"][0]["text"].as_str() {
+                message["content"] = json!(format!("{text}\n{GONE}"));
+            }
+        }
     }
 
     pub async fn next_line(&mut self) -> Result<Option<String>, BrainError> {
@@ -193,7 +217,10 @@ impl Answer {
         }
         let Ok(chunk) = serde_json::from_str::<Chunk>(data) else { return Ok(()) };
         if let Some(error) = chunk.error {
-            return Err(BrainError::Refused(error.to_string().chars().take(400).collect()));
+            // an error in the stream is a refusal like any other; its words may name the account, so they stay out
+            let status = error.get("code").and_then(Value::as_u64).and_then(|code| u16::try_from(code).ok()).unwrap_or(UNSAID);
+            let trouble = provider::refusal(status, &error.to_string(), None);
+            return Err(BrainError::Status { status, body: String::new(), trouble });
         }
         for text in chunk.choices.into_iter().filter_map(|choice| choice.delta.content) {
             self.pending += &text;
@@ -210,15 +237,21 @@ async fn send(client: Client, endpoint: Endpoint, body: Value) -> Result<Respons
         let (error, may_pass) = match signed(request, endpoint.key.as_ref()).send().await {
             Ok(response) if response.status().is_success() => return Ok(response),
             Ok(response) => {
-                let may_pass = response.status() == StatusCode::TOO_MANY_REQUESTS || response.status().is_server_error();
-                (refusal(response).await, may_pass)
+                let error = refusal(response).await;
+                let may_pass = error.trouble().may_pass();
+                (error, may_pass)
             }
             Err(error) => (stopped(error), true),
         };
         match pauses.next().filter(|_| may_pass) {
             Some(pause) => {
                 warn!(%error, model = endpoint.model, "asking the model again");
-                tokio::time::sleep(*pause).await;
+                // as long as it asked for, if that is short; nobody waits longer for his phone
+                let asked = match error.trouble() {
+                    Trouble::Wait { seconds: Some(seconds) } => Duration::from_secs(seconds),
+                    _ => *pause,
+                };
+                tokio::time::sleep(asked.max(*pause)).await;
             }
             None => return Err(error),
         }
@@ -245,9 +278,22 @@ fn stopped(error: reqwest::Error) -> BrainError {
 
 async fn refusal(response: Response) -> BrainError {
     let status = response.status().as_u16();
-    // whoever refuses a key likes to repeat it, and this ends up in the log
-    let body = if [401, 403].contains(&status) { String::new() } else { response.text().await.unwrap_or_default() };
-    BrainError::Status { status, body: body.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(400).collect() }
+    let retry_after = response
+        .headers()
+        .get(reqwest::header::RETRY_AFTER)
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.trim().parse::<u64>().ok())
+        .or_else(|| {
+            // OpenRouter's reset is milliseconds since 1970; how long that is from now is the wait
+            let reset = response.headers().get("x-ratelimit-reset")?.to_str().ok()?.trim().parse::<u64>().ok()?;
+            let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).ok()?.as_millis() as u64;
+            Some(reset.saturating_sub(now) / 1000)
+        });
+    // whoever refuses a key likes to repeat it; the body is read for its documented fields and kept out of the log
+    let body = tokio::time::timeout(TIME_TO_EXPLAIN, response.text()).await.map(Result::unwrap_or_default).unwrap_or_default();
+    let trouble = provider::refusal(status, &body, retry_after);
+    let body = if [401, 403].contains(&status) { String::new() } else { body.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(400).collect() };
+    BrainError::Status { status, body, trouble }
 }
 
 /// The names of the models a key may use, which also shows whether the key is right.
@@ -314,6 +360,17 @@ mod tests {
         lines
     }
 
+    #[test]
+    fn only_the_last_picture_goes_with_the_talk() {
+        let mut chat = Chat::new(Endpoint { base: "https://example.invalid/v1".into(), key: None, model: "some".into(), takes_effort: false }, "rules", None).expect("a chat");
+        chat.question("first", Some(b"one"));
+        let second = chat.question("second", Some(b"two"));
+        assert_eq!(second["messages"][1]["content"], format!("first\n{GONE}"));
+        assert_eq!(second["messages"][2]["content"][1]["image_url"]["url"], format!("data:image/jpeg;base64,{}", BASE64.encode("two")));
+        // a question without one is still about the last
+        assert_eq!(chat.question("third", None).to_string().matches("data:image/jpeg").count(), 1);
+    }
+
     #[tokio::test]
     async fn lines_come_whole_and_the_talk_is_remembered() {
         let (base, asked) = server(vec![streamed(&["open \"Say", "at\"\nta", "p \"Alarm\"\n", "done"]), streamed(&["done \"ş\""])]).await;
@@ -341,6 +398,35 @@ mod tests {
         assert!(matches!(chat.next_line().await, Err(BrainError::Status { status: 401, .. })));
         assert!(matches!(chat.next_line().await, Ok(None)), "it is told once");
         assert_eq!(asked.await.expect("asked").len(), 1);
+    }
+
+    #[tokio::test]
+    async fn a_limit_that_lasts_is_asked_once_and_names_nobody() {
+        let body = r#"{"error":{"message":"org invented-account reached its monthly limit","code":"organization_spend_limit_exceeded"}}"#;
+        let answer = format!("HTTP/1.1 429 Too Many Requests\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
+        let (base, asked) = server(vec![answer]).await;
+        let mut chat = Chat::new(Endpoint { base, key: None, model: "some".into(), takes_effort: false }, "rules", None).expect("a chat");
+        chat.ask("hi", None);
+        let Err(error) = chat.next_line().await else { panic!("a refusal") };
+        assert_eq!(asked.await.expect("asked").len(), 1, "asked once");
+        assert!(!error.to_string().contains("invented-account"), "the log keeps kind and status: {error}");
+        assert!(matches!(error.trouble(), Trouble::Limit { .. }));
+    }
+
+    #[tokio::test]
+    async fn a_refusal_that_is_never_explained_is_told_all_the_same() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.expect("a port");
+        let base = format!("http://{}/v1", listener.local_addr().expect("an address"));
+        tokio::spawn(async move {
+            let (mut stream, _) = listener.accept().await.expect("a caller");
+            stream.write_all(b"HTTP/1.1 401 Unauthorized\r\nContent-Length: 40\r\n\r\n{").await.expect("a refusal");
+            // the rest never comes, and the line stays open
+            std::future::pending::<()>().await;
+        });
+        let mut chat = Chat::new(Endpoint { base, key: None, model: "some".into(), takes_effort: false }, "rules", None).expect("a chat");
+        chat.ask("hi", None);
+        let told = tokio::time::timeout(Duration::from_secs(5), chat.next_line()).await.expect("in time");
+        assert!(matches!(told, Err(BrainError::Status { status: 401, .. })));
     }
 
     #[tokio::test]

@@ -26,9 +26,8 @@ use crate::core::screen::Screen;
 use crate::core::words::fold;
 use crate::phone::{Phone, PhoneError};
 use crate::ports::Device;
-use crate::remote;
 use crate::store;
-use crate::way::{Route, Way};
+use crate::way::{self, Route, Way};
 
 /// After this long without a word nobody needs this Mac. An app that is still open calls again.
 const SILENCE: Duration = Duration::from_secs(120);
@@ -135,6 +134,11 @@ async fn look_for(open: Option<&Route>, way: &mut Way, udid: &str, brought_back:
             continue;
         }
         let start = Instant::now();
+        // the app may have told meanwhile where the phone is now
+        match store::anywhere(udid) {
+            Ok(there) => way.moves(there),
+            Err(error) => warn!(%error, "cannot read where the phone is"),
+        }
         match reach(open, way).await {
             Ok(phone) => return phone,
             Err(PhoneError::Missing(what)) if may_repair(*brought_back) => {
@@ -171,7 +175,8 @@ impl Service {
         self.is_afar = true;
         self.welcome(&app).await;
         // the search goes on while messages are read, so for this time it has the way for itself
-        let mut way = std::mem::replace(&mut self.way, Way::new(&self.udid, store::anywhere(&self.udid)?));
+        let stand_in = Way::in_place_of(&self.way, store::anywhere(&self.udid)?);
+        let mut way = std::mem::replace(&mut self.way, stand_in);
         way.hurry();
         let udid = self.udid.clone();
         let (tell, is_shut) = watch::channel(false);
@@ -207,7 +212,11 @@ impl Service {
         let mut asked: Option<Asked> = None;
         let mut ticks = tokio::time::interval(TICK);
         ticks.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        let mut was_unknown = self.way.is_unknown();
         loop {
+            if std::mem::replace(&mut was_unknown, self.way.is_unknown()) != was_unknown {
+                self.show_notices(app.as_ref());
+            }
             // with the screen in reach of the app nobody waits; otherwise the phone may still turn out to be at home right after the call, and
             // then the app asks once more over there
             // what he looks at is there in a moment, and waiting for it saves a question
@@ -353,10 +362,10 @@ impl Service {
                 // our own app is in front, and he was somewhere else
                 Some(FromApp::StepAside) if within_phone.is_ready => within_phone.bring_back(),
                 // the tunnel of the app has an address of its own in the private network
-                Some(FromApp::Place { address }) => {
-                    if store::anywhere(&self.udid)?.is_none_or(|known| known.address != address) && remote::is_private(address) {
+                Some(FromApp::Place { address, port }) => {
+                    if let Some(port) = way::told(store::anywhere(&self.udid)?.as_ref(), address, port) {
                         info!("the phone can be reached from anywhere");
-                        store::keep_place(address)?;
+                        store::keep_place(address, port)?;
                     }
                 }
                 Some(FromApp::Hearing { text }) => {

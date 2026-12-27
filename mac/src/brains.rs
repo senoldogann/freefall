@@ -224,7 +224,7 @@ impl Brains {
 pub async fn examine(choice: Choice, key: Option<Secret>) -> Result<Trial, BrainError> {
     match answer_all(&Thinker::new(&choice, key.clone())).await {
         // a model that cannot think does not like to be told to think less
-        Err(BrainError::Status { status: 400, body }) if body.contains("reasoning") => {
+        Err(BrainError::Status { status: 400, body, .. }) if body.contains("reasoning") => {
             let choice = Choice { takes_effort: false, ..choice };
             let (right, ms) = answer_all(&Thinker::new(&choice, key)).await?;
             Ok(Trial { choice, right, of: trial::QUESTIONS.len(), ms })

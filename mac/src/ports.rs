@@ -8,6 +8,7 @@ use crate::ax::session::Session;
 use crate::ax::{Act, AxError, Element, ObjectRef, Translator};
 use crate::brain::{Brain, BrainError};
 use crate::core::action::Direction;
+use crate::core::catalog::App;
 use crate::core::command::{Command, Place};
 use crate::core::conceal::Concealed;
 use crate::core::layout::Installed;
@@ -55,6 +56,10 @@ pub trait Device: Sized {
     /// Reads what iOS has laid over an app (Control Center or Notifications). Overridden by `BridgeDevice` for one round trip.
     fn read_panel(&self, owner: &str, panel: Place) -> impl Future<Output = Result<Option<Screen>, AxError>> {
         async move { crate::agent::scan_panel(self, owner, panel).await }
+    }
+    /// What apps the phone has. Asked only when a name is not in the catalog: it takes a second.
+    fn apps(&mut self) -> impl Future<Output = Result<Vec<App>, PhoneError>> {
+        async { Err(PhoneError::OutOfReach) }
     }
     fn open(&mut self, bundle_id: &str, link: Option<&str>) -> impl Future<Output = Result<i64, PhoneError>>;
     fn touch(&mut self, spot: Spot, hold: Duration) -> impl Future<Output = Result<(), PhoneError>>;
@@ -110,6 +115,10 @@ impl Device for Phone {
 
     fn is_secret(&self, field: ObjectRef) -> bool {
         self.is_secret(field)
+    }
+
+    async fn apps(&mut self) -> Result<Vec<App>, PhoneError> {
+        self.apps().await
     }
 
     async fn open(&mut self, bundle_id: &str, link: Option<&str>) -> Result<i64, PhoneError> {
