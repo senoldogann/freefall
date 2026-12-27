@@ -60,6 +60,8 @@ struct FreefallApp: App {
         case "memory": sheet = .memory
         case "pair":
             if let key = field("key", of: link).flatMap(Key.init(hex:)) { Assistant.shared.meet(key) }
+        case "mac":
+            if let address = field("address", of: link), let proof = field("proof", of: link) { Assistant.shared.call(macAt: address, proof: proof) }
         #if DEBUG
         case "rehearse":
             guard let key = field("key", of: link).flatMap(Key.init(hex:)), let words = field("words", of: link) else { return }

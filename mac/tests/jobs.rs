@@ -22,6 +22,7 @@ use freefall::core::lesson;
 use freefall::core::order::Order;
 use freefall::core::prompt;
 use freefall::core::screen::Screen;
+use freefall::handover::Verdict;
 use freefall::jobs::{self, Book, Broken, Crew, Runner};
 use freefall::ports::Mind;
 use freefall::seal::Seal;
@@ -436,7 +437,7 @@ impl<'a> Team<'a> {
         };
         let limits = Limits { may_change: !matches!(aim, Aim::Proof(..)), apps: None };
         let consent = Consent { mode: Mode::Smart, judge: Some(&mut self.judge), owner: Some(ask) };
-        let task = Task { request: &request, words, plans: &mut self.plans, layouts: &mut self.layouts, facts: Vec::new(), atlas: &Atlas::default(), told: &mut Told::new(), his: Vec::new(), is_following: false, known, limits, consent, book, hands: Some(hands), web: None, stopped };
+        let task = Task { request: &request, words, plans: &mut self.plans, layouts: &mut self.layouts, facts: Vec::new(), before: String::new(), atlas: &Atlas::default(), told: &mut Told::new(), his: Vec::new(), is_following: false, known, limits, consent, book, hands: Some(hands), web: None, stopped };
         let (world, fate, unheard, asked, says_yes) = (self.world, self.fate, &mut self.unheard, &mut self.asked, self.says_yes);
         let app = async {
             while let Some(errand) = orders.recv().await {
@@ -580,13 +581,24 @@ impl Crew for Team<'_> {
         tokio::time::timeout(Duration::from_secs(8), self.world.carry_out(self.fate, key, order)).await.ok().flatten()
     }
 
-    async fn lead_to(&mut self, gate: &Gate) -> Result<(), Broken> {
+    fn has_word(&self) -> bool {
+        false
+    }
+
+    async fn lead_to(&mut self, gate: &Gate) -> Result<bool, Broken> {
         let bundle_id = gate.apps.first().cloned().unwrap_or_default();
-        freefall::ports::Device::open(&mut self.phone, &bundle_id, None).await.map(drop).map_err(|_| Broken::Off)
+        freefall::ports::Device::open(&mut self.phone, &bundle_id, None).await.map(|_| true).map_err(|_| Broken::Off)
     }
 
     async fn look(&mut self) -> Option<Screen> {
         freefall::agent::read(&self.phone, "", &Screen::default()).await.ok()
+    }
+
+    /// In this world he is done as soon as the page has gone on. `handover.rs` tries pages on which he is not.
+    fn ask_whether_done(&mut self, _job: &Job, _gate: &Gate, _screen: &Screen) {}
+
+    fn verdict(&mut self) -> Option<Verdict> {
+        Some(Verdict::Done)
     }
 
     fn show(&mut self, _job: &Job, _card: Option<&Inquiry>) {}
@@ -619,6 +631,9 @@ async fn live_and_learn(scenario: &'static Scenario, world: &World, bytes: &Arc<
         }
         if fate.is_interrupted() {
             tokio::time::sleep(Duration::from_secs(3)).await;
+            runner.make_way(&mut team.disk).expect("the disk works");
+            // a Mac that stopped while it wrote that moves nothing any more
+            tokio::task::yield_now().await;
             world.look_elsewhere();
             fate.attend_to_him();
             runner.step_aside(team.now());
@@ -783,6 +798,7 @@ fn only_what_the_owner_still_wants_goes_on() {
         assert_eq!(runner.hear(&mut jobs, other, now).expect("memory works"), None, "{other}");
     }
     // he looks at something else for a moment
+    runner.make_way(&mut jobs).expect("memory works");
     runner.step_aside(now);
     assert!(!runner.has_work(&jobs, "", true, now.saturating_add(9.seconds())) && runner.has_work(&jobs, "", true, now.saturating_add(10.seconds())));
     runner.wake();
@@ -861,7 +877,7 @@ async fn the_owner_has_time_from_when_he_is_called() {
     runner.watch(&mut team).await.expect("the disk works");
     assert!(runner.open_call(&team.disk).is_some());
     let now = team.now();
-    assert_eq!(runner.hear(&mut team.disk, "Giriş yaptım", now).expect("the disk works"), Some("Tamam."));
+    assert_eq!(runner.hear(&mut team.disk, "Yaptım", now).expect("the disk works"), Some("Tamam."));
     runner.go_on(&mut team).await.expect("the disk works");
     assert_eq!((world.facts(), runner.open_call(&team.disk)), (vec!["sipariş: Kulaklık".to_owned()], None));
 }
@@ -1026,7 +1042,7 @@ async fn walk(world: &World, lines: &[&str]) -> (Vec<Duration>, Option<String>) 
     let known = lines.iter().map(|line| (*line).to_owned()).chain(["done \"Oldu.\"".to_owned()]).collect();
     let consent = Consent { mode: Mode::Smart, judge: Some(&mut team.judge), owner: None };
     let book = Book::new(&mut team.disk, "a1", scenario.said, None);
-    let task = Task { request: scenario.said, words: scenario.said, plans: &mut team.plans, layouts: &mut team.layouts, facts: Vec::new(), atlas: &Atlas::default(), told: &mut Told::new(), his: Vec::new(), is_following: false, known, limits: Limits { may_change: true, apps: None }, consent, book, hands: None, web: None, stopped };
+    let task = Task { request: scenario.said, words: scenario.said, plans: &mut team.plans, layouts: &mut team.layouts, facts: Vec::new(), before: String::new(), atlas: &Atlas::default(), told: &mut Told::new(), his: Vec::new(), is_following: false, known, limits: Limits { may_change: true, apps: None }, consent, book, hands: None, web: None, stopped };
     let mut nobody = Claude::new(scenario, false, false, 0);
     let end = Agent::run(&mut phone, &mut nobody, &catalog, task, Start::Blank, &tell).await;
     let (steps, problem) = steps.into_inner().unwrap_or_else(PoisonError::into_inner);

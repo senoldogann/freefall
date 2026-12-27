@@ -7,25 +7,46 @@ what has been proved. It is loaded into every session through `CLAUDE.md`.
 
 One after the other, from the top (`AGENTS.md`, the rule for every message). What is finished leaves this list.
 
-1. What runs on the phone is in `main`: #53, #54, then `perf/steps` with the first page and the looks. Waits for the owner's word on
-   #53 (keys) and on the looks (#50).
-2. What was begun is finished: the two branches still being checked (`perf/thinking`, `perf/right`) are taken or thrown away, all of it is
-   installed once and measured against the owner's own requests of a day, off the charger: what the tunnel costs the battery was never measured,
-   and on 2026-12-26 it woke 39 times in 4.5 minutes.
-3. Nothing ends by surprise: the owner renews the Claude sign-in on the Mac before 2027-01-01, and before 12 January the phone goes to iOS
-   27.3.1 (F8). Before that the image that an update removes is taken off once, to see that the service brings it back.
-4. The owner's own requests, first what went wrong, then the slowest tenth, which take 62 % of his waiting. The log tells his requests from
+In this order since 2026-12-27, agreed with the owner. Nobody opens a pull request for anything new before the line at hand is done.
+
+1. "Hey ajan" is sometimes not heard a second time after a result (the owner, 2026-12-27 02:39, everything else he tried that night worked, also
+   right after the Wi-Fi was switched off: 0.4 s). On his picture the microphone is still in use although the request is over. First found out
+   who holds it, then mended. Proof: ten times "Hey ajan" one after the other, each within some seconds of the last result.
+2. The owner renews the Claude sign-in on the Mac before 2027-01-01.
+3. A day off the charger: what the tunnel costs the battery was never measured, and on 2026-12-26 it woke 39 times in 4.5 minutes.
+4. The phone goes to iOS 27.3.1 (F8) as soon as the first three are done, not only on 12 January: what breaks then has more days to be mended. Before
+   that the image that an update removes is taken off once, to see that the service brings it back.
+5. The owner's own requests, first what went wrong, then the slowest tenth, which take 62 % of his waiting. The log tells his requests from
    tests. First of all (J3): the agent goes on too early while he does his part. `Runner::watch` takes a page that has changed and
-   holds still for done, so when iOS wanted a phrase three times it took the page back after the first (2026-12-26 18:42). It has to
-   know what shows that he is done, and wait for that or for his word. Proof: three phrases, a sign-in and a code, each with pauses.
-   Then weather and the nearest place without a screen, and pages read with half the questions (research_notes/2026-12-26-apple.md).
-5. Without the Mac the phone does by itself what needs no thought: abilities and opening apps, nothing that has to be copied to it. Who thinks
+   holds still for done, so when iOS wanted a phrase three times it took the page back after the first (2026-12-26 18:42). Built the same
+   day: a second Claude that only reads tells whether he is done (`mac/src/handover.rs`), and until then the page is his; "devam", "bitti"
+   or "hazır" counts at once. An independent review and pages and replies that another model wrote without knowing the code (`mac/tests/handover/cases.json`): 59 of 60
+   pages and 58 of 60 replies right, no page taken too early, 1.2 s each. Open, on the phone: three phrases, a sign-in and a code, each
+   with pauses.
+   Then names of any language that are heard wrongly. Built 2026-12-26, after a first draft with a table of letters was thrown away: Claude writes
+   whom it looks for in braces, and the phone puts in the one from the contacts (`PersonFinder` in ios/Reflex, `KnownPeople` in the app). Without a
+   question only who was heard to the letter and has no neighbour that sounds alike; otherwise the owner is asked, once for each name. 478 clips
+   of 239 names from a public list: nobody else taken for somebody who is in the contacts. Open: the app on the phone, his yes to the contacts, and
+   ten names in his own voice.
+   Then the nearest place without a screen, built 2026-12-26 (`near`, `Places.near`): on the Mac, for 12 kinds of places with Turkish words in the middle of
+   Helsinki and Tampere, the first one was of the right kind 24 of 24 times, 0.2 to 0.7 s instead of 8 to 10. On the phone 2026-12-26: 0.5 to 1.2 s without
+   a thought, the way there in 4.4 s with two. What was just answered is known
+   to Claude for three minutes: "haritada göster" 1.7 s and "ikincisine yol tarifi aç" 2.3 s, both the right place, instead of an empty map after 4.1. Open: behind other apps, by the Action button, where iOS may not tell the place. Then weather, and the slowest tenth, first of all questions to the internet: a second thought after the search
+   (2.3 of 12.7 s, 2026-12-26 22:14) is gone since the same evening, 20 of 20 made-up questions are one line instead of 11. Open: the search itself, 6 s.
+   An alarm "an hour before tomorrow's meeting" was set for today first and then again for tomorrow by the real Claude, in a job at 02:30 at night
+   (tests/jobs.rs, 2026-12-27): a value that is kept for the next part has to carry its day.
+   Whoever is not found: on 2026-12-27 the phone looked 20 s for a name that was nowhere in WhatsApp, in one step.
+   Pages read with half the questions brought 2 % on made-up pages; the check for the phone lies on `perf/half-the-questions`.
+6. Without the Mac the phone does by itself what needs no thought: abilities and opening apps, nothing that has to be copied to it. Who thinks
    then is chosen on the page "Beyin": the Claude app through its intent "Ask Claude" in Shortcuts, which counts toward the owner's
    plan (first to be tried: does it give its text back, unseen, and how fast), the API credit of his team plan, or nobody. After a restart
    of the phone the app leads him through the way in.
-6. The Dynamic Island that stays open, in the design the owner chooses. Then the vault, if he says yes.
-7. "Hey ajan, ..." without a touch. iOS's own Vocal Shortcuts hear nothing with a dark screen off the charger (research_notes/2026-12-26-apple.md).
-   So first ten minutes with it and with "Hey Siri, Freefall dinle"; a microphone of our own that is always open only if both fail.
+7. The Dynamic Island that stays open, in the design the owner chooses. Then the vault, if he says yes.
+8. "Hey ajan, ..." without a touch. iOS's own Vocal Shortcuts hear nothing with a dark screen off the charger (research_notes/2026-12-26-apple.md).
+   The owner calls it that way since 2026-12-26 (by which of the two is to be asked): it starts Freefall, but he has to wait before he can say what he wants. Wanted: "Hey ajan, saat kaç" in
+   one breath, nothing of it lost. First measured: how long from the phrase to the open microphone (after the Action button it is 0.22 s), and
+   whether "Hey Siri, Freefall dinle" is shorter. iOS keeps what is said meanwhile to itself, so one breath probably needs a microphone of our own
+   that is always open: tried only with its cost for the battery measured. Dictation writes "heyecan" for "hey ajan".
 
 ## How to work with this file
 
@@ -334,6 +355,8 @@ Every ability is one file in `mac/src/abilities`, so one is added or taken out w
   aç|Pil|0" "Hesap Makinesi'ni aç|Hesap Makinesi|0"` once these are learned.
 - `cd mac && cargo test --features live-eval --test consent -- --ignored --nocapture` after any change to consent, prompts of the judge or modes.
 - `cd mac && cargo test --features live-eval --test memory -- --ignored --nocapture` after any change to the memory, its prompt or the agent's.
+- `cd mac && cargo test --features live-eval --test hard -- --ignored --nocapture` after any change to the prompt, to how a page is read or to
+  what a refused step says. The ten that are kept back (`HELD=1`) are asked only at the end.
 - `cd mac && cargo test --features live-eval --test planner -- --ignored --nocapture` after any change to the prompt or an ability, and the same with `--test jobs`
   after any change to jobs.
 - `tools/tour.sh "App Store'da Spotify sayfasını aç" "Yazı tipi boyutu ayarını aç" "saat kaç" "ayın 29'unda saat 2'de deneme

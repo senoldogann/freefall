@@ -298,6 +298,20 @@ async fn the_model_has_the_same_done() {
     assert_eq!(world.apps().1, [NOTES]);
 }
 
+/// Sonnet wrote its thinking down once, with the step at the end of it and done right after.
+#[tokio::test(start_paused = true)]
+async fn nothing_is_done_as_long_as_no_step_was_read() {
+    let world = World::new();
+    world.open(&[NOTES, MAPS]);
+    let mut team = Team::new(&["The map is open. Close it.close \"Maps\"", "done \"Harita kapandı.\""], &["asked"]);
+    team.claude.then(&["close \"Maps\""]);
+    let report = carry_out(&world, "Haritayı kapat", Vec::new(), &mut team).await;
+    assert_eq!((report.outcome, report.thoughts), (told("Maps kapandı."), 2));
+    assert_eq!(world.apps().1, [NOTES]);
+    // it may have been said after other steps, and those must not be taken again
+    assert!(team.claude.asked[1].contains("must not be repeated"), "{}", team.claude.asked[1]);
+}
+
 #[tokio::test(start_paused = true)]
 async fn a_switch_is_turned_and_he_is_back_where_he_was() {
     let world = World::paced(Pace { answer: Duration::from_millis(12), blank: Duration::from_millis(700) });

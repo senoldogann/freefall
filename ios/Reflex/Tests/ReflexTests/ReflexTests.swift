@@ -30,6 +30,7 @@ private func short(_ order: Order?) -> String {
     case let .event(title, start, _, _): "event \(title) \(format.string(from: start))"
     case let .agenda(day): "agenda \(format.string(from: day).prefix(10))"
     case let .weather(day, place): "weather \(format.string(from: day).prefix(10))\(place.map { " \($0)" } ?? "")"
+    case let .near(word): "near \(word)"
     case let .fact(fact): "fact \(fact.rawValue)"
     case let .answer(answer): answer
     case let .exchange(exchange): "\(exchange.amount) \(exchange.from.rawValue) \(exchange.into.rawValue)"
@@ -41,6 +42,7 @@ private func short(_ order: Order?) -> String {
     case let .loudness(.percent(percent)): "loud \(percent)"
     case let .visit(links, app): "visit \(app) \(links.joined(separator: " "))"
     case let .copy(text): "copy \(text)"
+    case let .person(name): "person \(name)"
     case .undo: "undo"
     case .alarms: "alarms"
     case .silence(.everyAlarm): "silence all"

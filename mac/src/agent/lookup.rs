@@ -36,7 +36,7 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         let schemes = [app.schemes.as_slice(), &links::app_called(name).map(|known| known.schemes).unwrap_or_default()].concat();
         let links = match link {
             // iOS itself asks before it calls anybody, and whatever else such a link gets ready the owner sends himself
-            Some(link) if guard::may_open(&without_people(link), &app.bundle_id, &schemes, self.task.words) => vec![link.to_owned()],
+            Some(link) if guard::may_open(&without_people(link), &app.bundle_id, &schemes, self.task.words) => vec![links::with_whole_text(link)],
             Some(_) => return refuse("the phone does not open such links"),
             None => links::homes(&app),
         };

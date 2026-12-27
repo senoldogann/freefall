@@ -67,13 +67,20 @@ impl Service {
     /// Does what the app tells, or hands it back if that is about the screen or a request.
     pub(super) fn heed(&mut self, message: FromApp, guess: &mut Option<Guess>, app: Option<&Companion>) -> Result<Option<FromApp>, ServeError> {
         match message {
-            FromApp::Consent { is_given } => {
-                self.opened = None;
-                self.runner.answer(&mut self.jobs, is_given, now())?;
+            FromApp::Consent { about, is_given } => {
+                // the rest of a card says who goes on when he is done, and that may just have changed
+                let is_open = self.runner.open_call(&self.jobs).is_some_and(|(_, card)| about.split('\n').next() == Some(card.question.as_str()));
+                if is_open {
+                    self.opened = None;
+                    self.runner.answer(&mut self.jobs, is_given, now())?;
+                } else {
+                    info!("an answer to a question that is not open any more");
+                }
                 self.show_job(app);
             }
             FromApp::Stop { id } => self.runner.stop(&mut self.jobs, &id)?,
             FromApp::Note { text } => info!(text, "app note"),
+            FromApp::Answered => self.talk.before = None,
             FromApp::Settings { settings } => {
                 info!(mode = ?settings.mode, "settings");
                 self.choices.change(settings)?;

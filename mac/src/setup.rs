@@ -6,11 +6,13 @@ use std::process::Command;
 use plist::{Dictionary, Value};
 
 use idevice::IdeviceError;
-use idevice::utils::installation::upgrade_package_with_callback_rsd;
 
 use crate::remote;
 use crate::store::{self, StoreError};
 use crate::way::{self, Kind, Way, WayError};
+
+mod delivery;
+pub use delivery::put;
 
 const LABEL: &str = "dev.freefall.service";
 
@@ -30,6 +32,12 @@ pub enum SetupError {
     Introduce(#[from] IdeviceError),
     #[error("the phone did not take {app}: {source}")]
     Deliver { app: PathBuf, source: IdeviceError },
+    #[error("cannot read the bundle identifier and build from {app}: {reason}")]
+    Bundle { app: PathBuf, reason: String },
+    #[error("the phone did not install {app} build {expected}: {found}")]
+    WrongBuild { app: PathBuf, expected: String, found: String },
+    #[error("installation of {app} build {expected} is unknown: {interrupted}; checking the phone failed: {reason}")]
+    Unconfirmed { app: PathBuf, expected: String, interrupted: Box<IdeviceError>, reason: String },
     #[error(transparent)]
     Store(#[from] StoreError),
 }
@@ -63,16 +71,6 @@ pub async fn install(udid: &str) -> Result<(), SetupError> {
         return Err(SetupError::Launch("bootstrap"));
     }
     Ok(())
-}
-
-/// Puts an app that was built on this Mac on the phone, over the way that the service takes: Apple's own tools know only the
-/// cable and the network at home. What the app keeps stays. The service has to be stopped meanwhile.
-pub async fn put(udid: &str, app: &Path) -> Result<(), SetupError> {
-    let mut route = Way::new(udid, store::anywhere(udid)?).open().await?;
-    let tell = |(percent, ()): (u64, ())| async move { eprint!("\r{percent} %") };
-    let put = upgrade_package_with_callback_rsd(&mut route.tunnel, &mut route.services, app, None, tell, ()).await;
-    eprintln!();
-    put.map_err(|source| SetupError::Deliver { app: app.to_owned(), source })
 }
 
 /// Opening apps, the keyboard, the clipboard and pictures come from an image that Xcode puts on the phone, not from iOS.

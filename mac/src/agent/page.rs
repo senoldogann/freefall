@@ -9,6 +9,7 @@ use crate::ax::AxError;
 use crate::core::action::Direction;
 use crate::core::atlas::Step;
 use crate::core::guard;
+use crate::core::proof::finds_nothing;
 use crate::core::screen::{self, Found, Item, Role, Screen, has_reached};
 use crate::core::words::fold;
 use crate::ports::{Device, Mind};
@@ -126,7 +127,7 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
             let last = std::mem::replace(&mut self.now, screen);
             let is_sliding = since.elapsed() < QUIET && contains_page(&self.now, &from);
             let is_there = !self.now.is_loading && !self.now.items.is_empty();
-            let is_awaited = awaited.as_ref().is_some_and(|words| since.elapsed() < ARRIVAL && !screen::mentions(&self.now, words));
+            let is_awaited = awaited.as_ref().is_some_and(|words| since.elapsed() < ARRIVAL && !screen::mentions(&self.now, words) && !(since.elapsed() > QUIET && finds_nothing(&self.now)));
             if (is_there && !is_sliding && !is_awaited && (is_still || screen::reads_much_the_same(&self.now, &last))) || start.elapsed() > if is_awaited { ARRIVAL } else { LONGEST_SETTLE } {
                 return Ok(());
             }

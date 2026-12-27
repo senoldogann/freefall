@@ -33,13 +33,24 @@ pub(super) struct Conversation {
     /// Only Claude can search the internet.
     pub(super) searcher: Option<Searcher>,
     pub(super) last_used: Option<Instant>,
+    /// What the owner asked last, what he heard, and when. The phone and the internet answer without Claude, and his next words may be about it.
+    pub(super) before: Option<(String, String, Instant)>,
     /// The apps whose maps the current one has heard.
     pub(super) told: Told,
 }
 
 impl Conversation {
     pub(super) fn new(thinker: &Thinker) -> Self {
-        Self { thinker: thinker.clone(), current: Brain::start(thinker, &prompt::SYSTEM), spare: Brain::start(thinker, &prompt::SYSTEM), searcher: Searcher::new(thinker), last_used: None, told: Told::new() }
+        Self { thinker: thinker.clone(), current: Brain::start(thinker, &prompt::SYSTEM), spare: Brain::start(thinker, &prompt::SYSTEM), searcher: Searcher::new(thinker), last_used: None, before: None, told: Told::new() }
+    }
+
+    /// That, as long as he may still be speaking of it.
+    pub(super) fn just_now(&self) -> Option<(&str, &str)> {
+        self.before.as_ref().filter(|(_, _, at)| at.elapsed() < MEMORY).map(|(words, answer, _)| (words.as_str(), answer.as_str()))
+    }
+
+    pub(super) fn said_before(&self) -> String {
+        self.just_now().map(|(words, answer)| prompt::before(words, answer)).unwrap_or_default()
     }
 
     /// Whether the next request belongs to what was just talked about. If not, or if nobody is left who heard it, a new
@@ -92,7 +103,7 @@ impl Service {
         // without a screen he goes nowhere
         let (maps, told) = screen.as_ref().map(|screen| agent::maps(&words, catalog, self.keeper.maps.now(), &self.talk.told, screen)).unwrap_or_default();
         self.talk.told.extend(told);
-        let message = agent::first_message(&words, is_following, catalog, &self.plans, &facts, &maps, screen.as_ref());
+        let message = agent::first_message(&words, is_following, catalog, &self.plans, &facts, &self.talk.said_before(), &maps, screen.as_ref());
         self.talk.current.ask(&message, None).await?;
         info!("thinking ahead");
         Ok(Guess { words, screen: screen.unwrap_or_default(), is_following })

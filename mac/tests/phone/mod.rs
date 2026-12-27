@@ -15,11 +15,13 @@ use freefall::core::layout::Installed;
 use freefall::core::order::Order;
 use freefall::phone::{PhoneError, Spot};
 use freefall::ports::Device;
+use scene::Scene;
 use tokio::sync::{Notify, watch};
 use tokio::time::Instant;
 
 mod home;
 pub mod request;
+pub mod scene;
 
 pub const HOME: &str = "com.apple.springboard";
 const CLOCK: &str = "com.apple.mobiletimer";
@@ -248,6 +250,8 @@ enum Does {
     WantsHisFace,
     Installs(String),
     Turns,
+    /// What a page of a scene says.
+    Script(String),
 }
 
 #[derive(Debug, Clone)]
@@ -258,6 +262,8 @@ struct Row {
     value: String,
     does: Does,
     bar: Option<Bar>,
+    /// How many rows before it on this page are of the same kind and name.
+    twin: usize,
 }
 
 /// Where something small stands that belongs to the app and not to the page.
@@ -269,15 +275,15 @@ enum Bar {
 }
 
 fn title(label: &str) -> Row {
-    Row { kind: 48, traits: traits::HEADER, label: label.into(), value: String::new(), does: Does::Nothing, bar: None }
+    Row { kind: 48, traits: traits::HEADER, label: label.into(), value: String::new(), does: Does::Nothing, bar: None, twin: 0 }
 }
 
 fn text(label: &str) -> Row {
-    Row { kind: 48, traits: traits::TEXT, label: label.into(), value: String::new(), does: Does::Nothing, bar: None }
+    Row { kind: 48, traits: traits::TEXT, label: label.into(), value: String::new(), does: Does::Nothing, bar: None, twin: 0 }
 }
 
 fn button(label: &str, does: Does) -> Row {
-    Row { kind: 9, traits: traits::BUTTON, label: label.into(), value: String::new(), does, bar: None }
+    Row { kind: 9, traits: traits::BUTTON, label: label.into(), value: String::new(), does, bar: None, twin: 0 }
 }
 
 fn above(label: &str, does: Does) -> Row {
@@ -362,6 +368,16 @@ struct State {
     panel: Option<Place>,
     /// What stands on the page ornek.fi/kosullar.
     article: Vec<String>,
+    /// Pages that a test has brought, and what has become of them: its flags, the switches, what was chosen and what was said there, and what
+    /// was looked for last.
+    scene: Scene,
+    flags: HashSet<String>,
+    turned: HashMap<String, String>,
+    picked: HashMap<String, String>,
+    said_there: HashMap<String, Vec<String>>,
+    query: String,
+    /// Since when this page is open.
+    arrived: Option<Instant>,
 }
 
 /// A page that makes way for another one.
@@ -381,19 +397,19 @@ const SWITCHER: &str = "uygulamalar";
 
 impl State {
     fn page(&self) -> String {
-        let first = FIRST.iter().find(|(app, _)| *app == self.front).map_or("ana ekran", |(_, page)| *page);
+        let first = self.scene.first(&self.front).or_else(|| FIRST.iter().find(|(app, _)| *app == self.front).map(|(_, page)| *page)).unwrap_or("ana ekran");
         self.pages.get(&self.front).and_then(|pages| pages.last()).cloned().unwrap_or_else(|| first.into())
     }
 
     fn go(&mut self, page: &str) {
         let first = self.page();
         self.pages.entry(self.front.clone()).or_insert_with(|| vec![first]).push(page.into());
-        (self.scrolled, self.focused) = (0, None);
+        (self.scrolled, self.focused, self.arrived) = (0, None, Some(Instant::now()));
     }
 
     /// False if this is the first page of the app.
     fn leave(&mut self) -> bool {
-        (self.scrolled, self.focused) = (0, None);
+        (self.scrolled, self.focused, self.arrived) = (0, None, Some(Instant::now()));
         match self.pages.get_mut(&self.front) {
             Some(pages) if pages.len() > 1 => pages.pop().is_some(),
             _ => false,
@@ -409,7 +425,7 @@ impl State {
 
     fn field(&self, label: &str) -> Row {
         let value = self.drafts.get(&(self.page(), label.to_owned())).cloned().unwrap_or_default();
-        Row { kind: 49, traits: traits::TEXT_FIELD, label: label.into(), value, does: Does::Writes, bar: None }
+        Row { kind: 49, traits: traits::TEXT_FIELD, label: label.into(), value, does: Does::Writes, bar: None, twin: 0 }
     }
 
     /// Does what the phone only has to be told.
@@ -439,6 +455,9 @@ impl State {
 
     fn rows(&self) -> Vec<Row> {
         let page = self.page();
+        if let Some(rows) = self.staged(&page) {
+            return rows;
+        }
         let about = |start: &str| page.strip_prefix(start).map(str::to_owned);
         let opens = |label: &str, page: String| button(label, Does::Opens(page));
         if let Some(alarm) = about("alarm:") {
@@ -555,6 +574,7 @@ impl State {
         let is_missing = |fields: &[&str]| fields.iter().any(|field| !self.drafts.contains_key(&place(field)));
         match does {
             Does::Nothing => return false,
+            Does::Script(script) => self.follow(&script, label),
             Does::WantsHisFace => {
                 self.wants_his_face = true;
                 return false;
@@ -645,16 +665,23 @@ impl State {
             return;
         }
         if self.front != bundle_id {
-            self.opened = Some(Instant::now());
+            (self.opened, self.arrived) = (Some(Instant::now()), Some(Instant::now()));
+        }
+        // an app that is in front already stays as it is
+        if self.front != bundle_id || link.is_some() || bundle_id == HOME {
+            (self.scrolled, self.focused) = (0, None);
         }
         self.front = bundle_id.to_owned();
-        (self.scrolled, self.focused) = (0, None);
         if bundle_id == HOME {
             // whatever lay over the home screen goes away
             self.pages.remove(HOME);
         } else {
             self.running.retain(|other| other != bundle_id);
             self.running.insert(0, bundle_id.to_owned());
+        }
+        if let Some((page, words)) = link.and_then(|link| self.scene.behind(bundle_id, link)) {
+            self.query = words;
+            return self.go(&page);
         }
         let words = |start: &str| link.and_then(|link| link.split_once(start)).map(|(_, words)| words.replace("%20", " ").replace("%C4%B1", "ı"));
         let page = match (bundle_id, link) {
@@ -682,6 +709,9 @@ impl State {
         let Some(field) = self.focused.clone() else { return false };
         // what a search finds begins at the top
         self.scrolled = 0;
+        if self.take_down(&field, text) {
+            return true;
+        }
         // a note is kept with every letter, without anybody saving it
         match self.page().strip_prefix("not:").and_then(|index| index.parse::<usize>().ok()) {
             Some(index) if index < self.notes.len() => self.notes[index] = text.to_owned(),
@@ -744,6 +774,26 @@ impl World {
         let world = Self::new();
         lock(&world.0).slides = slides;
         world
+    }
+
+    /// A phone with the apps of a scene. Those with these flags are so from the beginning, and these pages of its apps are open, those of the
+    /// app in front last.
+    pub fn staged(scene: Scene, flags: &[&str], open: &[(&str, &[&str])], pace: Pace) -> Self {
+        let world = Self::paced(pace);
+        let mut state = lock(&world.0);
+        state.scene = scene;
+        state.flags = flags.iter().map(|flag| (*flag).to_owned()).collect();
+        state.pages = open.iter().map(|(app, pages)| ((*app).to_owned(), pages.iter().map(|page| (*page).to_owned()).collect())).collect();
+        if let Some((app, _)) = open.last() {
+            state.open(app, None);
+        }
+        drop(state);
+        world
+    }
+
+    /// Something that happened outside of the pages.
+    pub fn note_down(&self, fact: String) {
+        lock(&self.0).facts.push(fact);
     }
 
     /// The same phone, on which the button that sends comes only with the text.
@@ -877,6 +927,8 @@ impl World {
                             state.alarms.push(at.strftime("%H:%M").to_string());
                             format!("alarm: {}", at.strftime("%H:%M"))
                         }
+                        // nobody in the contacts is called like that, so he is looked for as he was heard
+                        Order::Person { .. } => return Some(Err("unknown".to_owned())),
                         other => return Some(Err(format!("{other:?} is not simulated"))),
                     };
                     state.facts.push(said.clone());
@@ -904,7 +956,8 @@ impl Eyes {
 
     /// The same row keeps its number for as long as its page is open.
     fn number(page: &str, row: &Row) -> u64 {
-        format!("{page}|{}|{}", row.kind, row.label).bytes().fold(7, |sum: u64, byte| sum.wrapping_mul(31).wrapping_add(u64::from(byte))) | 2
+        let twin = if row.twin == 0 { String::new() } else { format!("|{}", row.twin) };
+        format!("{page}|{}|{}{twin}", row.kind, row.label).bytes().fold(7, |sum: u64, byte| sum.wrapping_mul(31).wrapping_add(u64::from(byte))) | 2
     }
 
     fn describe(state: &State, object: ObjectRef) -> Option<Data> {
@@ -924,7 +977,7 @@ impl Eyes {
         let fields = if object == Self::root(state) {
             // iOS tells of no card in the app switcher, unless somebody asks what is at its place
             let children = rows.iter().filter(|(page, _)| page != SWITCHER).map(|(page, row)| reference(Self::number(page, row), false)).collect();
-            vec![(33, Data::Text(state.front.clone())), (21, Data::Rect(0.0, 0.0, 440.0, 956.0)), (61, Data::Int(2)), (9, Data::List(children))]
+            vec![(33, Data::Text(state.scene.name(&state.front).unwrap_or(&state.front).to_owned())), (21, Data::Rect(0.0, 0.0, 440.0, 956.0)), (61, Data::Int(2)), (9, Data::List(children))]
         } else {
             let at = rows.iter().position(|(page, row)| Self::number(page, row) == object.id)?;
             let (page, row) = &rows[at];
@@ -932,7 +985,7 @@ impl Eyes {
             let index = at - rows.iter().position(|(other, _)| other == page).unwrap_or_default();
             let top = 80.0 + 60.0 * (index as f64 - state.scrolled as f64);
             let is_focused = state.focused.as_ref() == Some(&row.label) && row.does == Does::Writes;
-            let (identifier, frame) = if page == SWITCHER { (format!("card:{}:sceneID:default", row.label), Data::Rect(102.0, 140.0, 303.0, 658.0)) } else {
+            let (identifier, frame) = if let Some((identifier, frame)) = scene::key(row) { (identifier.to_owned(), frame) } else if page == SWITCHER { (format!("card:{}:sceneID:default", row.label), Data::Rect(102.0, 140.0, 303.0, 658.0)) } else {
                 let frame = match row.bar {
                     Some(Bar::Above) => Data::Rect(360.0, 66.0, 60.0, 44.0),
                     Some(Bar::Below(at)) => Data::Rect(20.0 + 130.0 * f64::from(at), 870.0, 120.0, 50.0),
@@ -1062,6 +1115,8 @@ impl Translator for Eyes {
                 };
                 match self.fate.moment(Moment::After).await {
                     Ok(End::Unheard) => Err(AxError::Timeout(kind)),
+                    // it did it and says that it could not
+                    Ok(_) if lock(&self.state).flags.remove("denied") => answer(1, Data::Null),
                     Ok(_) => did.map_or_else(|| answer(1, Data::Null), |did| answer(0, Data::Bool(did))),
                     Err(Gone) => Err(AxError::Closed),
                 }

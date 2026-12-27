@@ -63,21 +63,104 @@ pub async fn belongs_to_owner(address: Ipv4Addr) -> bool {
     let address = address.to_string();
     let (status, whois) = (["status", "--json", "--peers=false"], ["whois", "--json", address.as_str()]);
     let (own, other) = tokio::join!(ask_tailscale(&status), ask_tailscale(&whois));
-    own.zip(other).is_some_and(|(own, other)| is_same_owner(&own, &other))
+    own.ok().zip(other.ok()).is_some_and(|(own, other)| is_same_owner(&own, &other))
 }
 
 fn is_same_owner(own: &serde_json::Value, other: &serde_json::Value) -> bool {
-    let is_tagged = other["Node"]["Tags"].as_array().is_some_and(|tags| !tags.is_empty());
-    let (own, other) = (own["Self"]["UserID"].as_u64(), other["UserProfile"]["ID"].as_u64());
-    !is_tagged && own.is_some() && own == other
+    same_owner(own["Self"]["UserID"].as_u64(), other["UserProfile"]["ID"].as_u64(), &other["Node"]["Tags"])
 }
 
-async fn ask_tailscale(what: &[&str]) -> Option<serde_json::Value> {
+fn same_owner(own: Option<u64>, other: Option<u64>, tags: &serde_json::Value) -> bool {
+    let is_untagged = tags.is_null() || tags.as_array().is_some_and(Vec::is_empty);
+    is_untagged && own.is_some_and(|id| id != 0 && other == Some(id))
+}
+
+/// An address Tailscale assigned to an untagged device of this Mac's owner.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct OwnedAddress(Ipv4Addr);
+
+impl OwnedAddress {
+    pub(crate) fn ip(self) -> Ipv4Addr {
+        self.0
+    }
+}
+
+#[derive(Default)]
+pub(crate) struct OwnerPhones {
+    pub known: Option<OwnedAddress>,
+    pub others: Vec<OwnedAddress>,
+}
+
+pub(crate) async fn owner_phones(known: Ipv4Addr) -> Result<OwnerPhones, TailscaleError> {
+    ask_tailscale(&["status", "--json"]).await.map(|status| phones_in_status(&status, known))
+}
+
+fn phones_in_status(status: &serde_json::Value, known: Ipv4Addr) -> OwnerPhones {
+    let owner = status["Self"]["UserID"].as_u64();
+    let mut phones = OwnerPhones::default();
+    for peer in status["Peer"].as_object().into_iter().flat_map(|peers| peers.values()) {
+        if !same_owner(owner, peer["UserID"].as_u64(), &peer["Tags"]) {
+            continue;
+        }
+        let is_online_ios = peer["Online"].as_bool() == Some(true)
+            && peer["OS"].as_str().is_some_and(|os| os.eq_ignore_ascii_case("ios"));
+        let addresses = peer["TailscaleIPs"].as_array().into_iter().flatten()
+            .filter_map(|ip| ip.as_str()?.parse::<Ipv4Addr>().ok()).filter(|ip| is_private(*ip));
+        for ip in addresses {
+            if ip == known {
+                phones.known = Some(OwnedAddress(ip));
+            } else if is_online_ios {
+                phones.others.push(OwnedAddress(ip));
+            }
+        }
+    }
+    phones.others.sort_unstable_by_key(|address| address.ip());
+    phones.others.dedup();
+    phones
+}
+
+/// Tries one phone at a time and drops every route without the configured UDID.
+pub(crate) async fn find_phone<T>(
+    addresses: impl IntoIterator<Item = OwnedAddress>,
+    udid: &str,
+    probe: impl AsyncFn(OwnedAddress) -> Option<(Option<String>, T)>,
+) -> Option<(OwnedAddress, T)> {
+    for address in addresses {
+        if let Some((id, route)) = probe(address).await
+            && is_phone(id.as_deref(), udid)
+        {
+            return Some((address, route));
+        }
+    }
+    None
+}
+
+pub(crate) fn is_phone(id: Option<&str>, udid: &str) -> bool {
+    !udid.is_empty() && id.is_some_and(|id| id.eq_ignore_ascii_case(udid))
+}
+
+#[derive(Debug, thiserror::Error)]
+pub(crate) enum TailscaleError {
+    #[error("the command did not answer in time: {0}")]
+    Timeout(#[from] tokio::time::error::Elapsed),
+    #[error("cannot run the command: {0}")]
+    Command(#[from] std::io::Error),
+    #[error("the command exited with {status}: {stderr}")]
+    Exit { status: std::process::ExitStatus, stderr: String },
+    #[error("the command returned {bytes} bytes that are not JSON: {error}; {stderr}")]
+    Json { error: serde_json::Error, bytes: usize, stderr: String },
+}
+
+async fn ask_tailscale(what: &[&str]) -> Result<serde_json::Value, TailscaleError> {
+    // started by launchd, the program takes itself for the app with windows unless it is told (its own words; seen on 2026-12-27)
     const APP: &str = "/Applications/Tailscale.app/Contents/MacOS/Tailscale";
     let program = if std::path::Path::new(APP).exists() { APP } else { "tailscale" };
-    let answer = tokio::process::Command::new(program).args(what).stdin(std::process::Stdio::null()).kill_on_drop(true).output();
-    let answer = tokio::time::timeout(TIME_TO_ASK, answer).await.ok()?.ok()?;
-    serde_json::from_slice(&answer.stdout).ok()
+    let answer = tokio::process::Command::new(program).env("TAILSCALE_BE_CLI", "true").args(what).stdin(std::process::Stdio::null()).kill_on_drop(true).output();
+    let answer = tokio::time::timeout(TIME_TO_ASK, answer).await??;
+    if !answer.status.success() {
+        return Err(TailscaleError::Exit { status: answer.status, stderr: String::from_utf8_lossy(&answer.stderr).trim().to_owned() });
+    }
+    serde_json::from_slice(&answer.stdout).map_err(|error| TailscaleError::Json { error, bytes: answer.stdout.len(), stderr: String::from_utf8_lossy(&answer.stderr).trim().to_owned() })
 }
 
 /// The address this Mac would write to another one from, if it can. Nothing is sent.
@@ -146,11 +229,25 @@ pub enum Answer<S> {
     Spared,
 }
 
-pub async fn call(address: Ipv4Addr) -> Answer<TcpStream> {
+pub(crate) async fn call(address: OwnedAddress) -> Answer<TcpStream> {
+    let address = address.ip();
     if !is_reachable(address).await {
         return Answer::NoWay(IdeviceError::NoEstablishedConnection);
     }
     knock_at(address, PORT, None).await
+}
+
+pub(crate) async fn identify(door: TcpStream, address: OwnedAddress, record: &[u8]) -> Option<(Option<String>, Route)> {
+    match enter(door, address.ip(), record, None).await {
+        Ok(route) => {
+            let id = route.services.properties.get("UniqueDeviceID").and_then(plist::Value::as_string).map(str::to_owned);
+            Some((id, route))
+        }
+        Err(error) => {
+            tracing::info!(%error, "not let in from anywhere");
+            None
+        }
+    }
 }
 
 /// The same for the phone calling itself through its own packet tunnel (`crate::alone`), on the port discovered via Bonjour or
@@ -230,7 +327,10 @@ async fn shake_hands(door: TcpStream, address: IpAddr, record: &[u8], through: T
 
 #[cfg(test)]
 mod tests {
+    use std::cell::RefCell;
+
     use super::*;
+    use serde_json::json;
 
     #[test]
     fn only_addresses_of_the_private_network_are_believed() {
@@ -246,5 +346,54 @@ mod tests {
         assert!(is_same_owner(&own, &other(7, &[])));
         assert!(!is_same_owner(&own, &other(8, &[])) && !is_same_owner(&own, &other(7, &["tag:server"])));
         assert!(!is_same_owner(&serde_json::json!({}), &serde_json::json!({})));
+    }
+
+    #[tokio::test]
+    async fn a_silent_address_is_followed_by_candidates_until_the_phone_answers() {
+        let known = Ipv4Addr::new(100, 64, 0, 1);
+        let wrong_phone = Ipv4Addr::new(100, 64, 0, 2);
+        let right_phone = Ipv4Addr::new(100, 64, 0, 3);
+        let status = json!({
+            "Self": {"UserID": 7},
+            "Peer": {
+                "known": {"UserID": 7, "Online": false, "OS": "iOS", "TailscaleIPs": [known]},
+                "tablet": {"UserID": 7, "Online": true, "OS": "ios", "TailscaleIPs": [wrong_phone]},
+                "new": {"UserID": 7, "Online": true, "OS": "iOS", "TailscaleIPs": [right_phone, "fd7a:115c:a1e0::3"]},
+                "stranger": {"UserID": 11, "Online": true, "OS": "iOS", "TailscaleIPs": ["100.64.0.4"]},
+                "tagged": {"UserID": 7, "Online": true, "OS": "iOS", "Tags": ["tag:lab"], "TailscaleIPs": ["100.64.0.5"]},
+                "offline": {"UserID": 7, "Online": false, "OS": "iOS", "TailscaleIPs": ["100.64.0.6"]},
+                "mac": {"UserID": 7, "Online": true, "OS": "macOS", "TailscaleIPs": ["100.64.0.7"]},
+                "not_tailscale": {"UserID": 7, "Online": true, "OS": "iOS", "TailscaleIPs": ["192.168.0.1"]}
+            }
+        });
+        let phones = phones_in_status(&status, known);
+        let tried = RefCell::new(Vec::new());
+        let probe = async |address: OwnedAddress| {
+            tried.borrow_mut().push(address.ip());
+            match address.ip() {
+                ip if ip == wrong_phone => Some((Some("OTHER-UDID".into()), ())),
+                ip if ip == right_phone => Some((Some("RIGHT-UDID".into()), ())),
+                _ => None,
+            }
+        };
+        let found = find_phone(phones.known.into_iter().chain(phones.others), "right-udid", probe).await;
+        assert_eq!(found, Some((OwnedAddress(right_phone), ())));
+        assert_eq!(tried.into_inner(), [known, wrong_phone, right_phone]);
+
+        for forbidden in ["100.64.0.4", "100.64.0.5", "192.168.0.1"] {
+            let phones = phones_in_status(&status, forbidden.parse().expect("an address"));
+            assert_eq!(phones.known, None);
+        }
+    }
+
+    #[tokio::test]
+    async fn nobody_is_tried_if_there_are_no_online_owned_phones_and_no_known_peer() {
+        let status = json!({"Self": {"UserID": 7}, "Peer": {
+            "offline": {"UserID": 7, "Online": false, "OS": "iOS", "TailscaleIPs": ["100.64.0.6"]}
+        }});
+        let phones = phones_in_status(&status, Ipv4Addr::new(100, 64, 0, 1));
+        let probe = async |_| -> Option<(Option<String>, ())> { panic!("no peer should be tried") };
+        assert_eq!(find_phone(phones.known.into_iter().chain(phones.others), "phone", probe).await, None);
+        assert!(!is_phone(None, "phone"));
     }
 }

@@ -19,8 +19,9 @@ use crate::core::action;
 use crate::core::catalog::Catalog;
 use crate::core::guard::Limits;
 use crate::core::habit;
+use crate::core::inquiry::Inquiry;
 use crate::core::job::Alone;
-use crate::core::order::Order;
+use crate::core::order::{self, Order};
 use crate::core::provider::Provider;
 use crate::core::screen::Screen;
 use crate::core::words::fold;
@@ -230,6 +231,10 @@ impl Service {
         // nobody watches planned work, so there is nobody to ask
         let (ask, mut questions) = mpsc::unbounded_channel();
         let mode = if wish.is_watched { self.choices.now().mode(now()) } else { self.choices.now().mode_for_plans(now()) };
+        // with a guess they were told already
+        let facts = if is_ahead { Vec::new() } else { self.keeper.tell(wish.request, is_following, now().date()) };
+        // what was planned, and a part of a job, is not about what he has just heard
+        let before = if wish.is_watched && wish.share.is_none() { self.talk.said_before() } else { String::new() };
         let consent = Consent { mode, judge: self.judge.as_mut(), owner: (app.is_some() && wish.is_watched).then_some(ask) };
         let (hands, mut orders) = mpsc::unbounded_channel();
         let (web, mut lookups) = mpsc::unbounded_channel();
@@ -242,10 +247,8 @@ impl Service {
             Some(Share { part, proof: None, .. }) => Book::new(&mut self.jobs, wish.id, wish.words, Some(*part)),
             Some(Share { part, proof: Some(_), .. }) => Book::shut(&mut self.jobs, wish.id, wish.words, *part),
         };
-        // with a guess they were told already
-        let facts = if is_ahead { Vec::new() } else { self.keeper.tell(wish.request, is_following, now().date()) };
-        let task = Task { request: wish.request, words: wish.words, plans: &mut self.plans, layouts: &mut self.layouts, facts, atlas: self.keeper.maps.now(), told: &mut self.talk.told, his: self.keeper.his(), is_following, known: lines, limits, consent, book, hands, web, stopped };
-        let mut open_question: Option<(Option<String>, oneshot::Sender<bool>)> = None;
+        let task = Task { request: wish.request, words: wish.words, plans: &mut self.plans, layouts: &mut self.layouts, facts, before, atlas: self.keeper.maps.now(), told: &mut self.talk.told, his: self.keeper.his(), is_following, known: lines, limits, consent, book, hands, web, stopped };
+        let mut open_question: Option<(Inquiry, oneshot::Sender<bool>)> = None;
         let mut open_order: Option<(String, oneshot::Sender<Result<String, String>>)> = None;
         let is_bridged = pump.is_some();
         let outcome = {
@@ -267,11 +270,12 @@ impl Service {
                     Some(message) = news.recv() => if let Some(app) = &app && (wish.share.is_none() || matches!(message, ToApp::Look { .. })) { tell(app, message) },
                     Some((inquiry, reply)) = questions.recv() => {
                         info!("the owner is asked");
-                        open_question = Some((remember::person(&inquiry), reply));
+                        open_question = Some((inquiry.clone(), reply));
                         if let Some(app) = &app { tell(app, ToApp::Ask { inquiry }) }
                     }
                     Some(Errand { id, order, reply }) = orders.recv() => match &app {
-                        Some(app) if !app.knows(&order) => drop(reply.send(Err("the app on the phone is too old for that; its owner can update it".into()))),
+                        Some(app) if !app.knows(&order) => drop(reply.send(Err(order::OLD_APP.into()))),
+                        None if order.names_somebody() => drop(reply.send(Err(order::NO_APP.into()))),
                         app => {
                             let is_weather = matches!(order, Order::Weather { .. });
                             if is_weather {
@@ -308,10 +312,11 @@ impl Service {
                             if let Some((_, reply)) = open_order.take_if(|(open, _)| *open == id) { let _ = reply.send(if is_done { Ok(text) } else { Err(text) }); }
                         }
                         Some(FromApp::Settings { settings }) => self.choices.change(settings)?,
-                        Some(FromApp::Consent { is_given }) => if let Some((person, reply)) = open_question.take() {
-                            self.approved.extend(person.filter(|_| is_given));
+                        Some(FromApp::Consent { about, is_given }) => if let Some((inquiry, reply)) = open_question.take_if(|(inquiry, _)| inquiry.id() == about) {
+                            self.approved.extend(remember::person(&inquiry).filter(|_| is_given));
                             let _ = reply.send(is_given);
                         },
+                        Some(FromApp::Note { text }) => info!(text, "app note"),
                         Some(FromApp::Memory { correction }) => self.keeper.postponed.push(correction),
                         Some(FromApp::Brain { wish }) => self.brains.postponed.push(wish),
                         // how the phone is reached from now on is heeded after this
@@ -330,7 +335,10 @@ impl Service {
             }
         };
         info!(ms = start.elapsed().as_millis(), is_ahead, "finished");
-        self.talk.last_used = Some(Instant::now());
+        // where nobody asked Claude, he has heard nothing that could go on
+        if is_ahead || outcome.as_ref().map_or(true, |report| report.thoughts > 0) {
+            self.talk.last_used = Some(Instant::now());
+        }
         if let Ok(report) = &outcome {
             if is_traced {
                 let page: String = report.page.lines().take(6).collect::<Vec<_>>().join(" / ").chars().take(260).collect();

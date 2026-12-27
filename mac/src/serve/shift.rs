@@ -5,6 +5,7 @@ use std::collections::VecDeque;
 use std::time::{Duration, Instant};
 
 use jiff::civil::DateTime;
+use tokio::sync::oneshot::{self, error::TryRecvError};
 use tracing::{info, warn};
 
 use super::remember;
@@ -23,6 +24,7 @@ use crate::core::job::{End, Gate, Job, State};
 use crate::core::narrate::Doing;
 use crate::core::order::Order;
 use crate::core::screen::Screen;
+use crate::handover::{self, Reply, Verdict};
 use crate::jobs::{self, Broken, Crew};
 use crate::phone::{Phone, PhoneError};
 use crate::ports::Device;
@@ -49,6 +51,11 @@ pub fn comes_next(message: &FromApp) -> bool {
     matches!(message, FromApp::Task { .. } | FromApp::Stop { .. } | FromApp::Unplan { .. } | FromApp::Settings { .. })
 }
 
+/// The same while somebody only looks whether the owner is done: then his yes or no is about the call that is open.
+fn counts_while_he_is_called(message: &FromApp) -> bool {
+    comes_next(message) || matches!(message, FromApp::Consent { .. })
+}
+
 fn line(job: &Job, need: Option<Inquiry>) -> JobLine {
     JobLine { id: job.id.clone(), request: job.words.clone(), steps: job.lines(), progress: job.progress(), need }
 }
@@ -65,7 +72,10 @@ impl Service {
         let is_refused = wish.is_watched && !self.choices.now().opens_when_asked && reach.is_locked().await?;
         let answer = match is_refused {
             true => Some(ToApp::Failed { text: "Telefon kilitli. Kilidini açıp yeniden söyle.".into() }),
-            false if wish.is_watched => self.runner.hear(&mut self.jobs, wish.words, now())?.map(|text| ToApp::Done { text: text.into() }),
+            false if wish.is_watched => match self.runner.hear(&mut self.jobs, wish.words, now())? {
+                Some(text) => Some(ToApp::Done { text: text.into() }),
+                None => self.hear_while_called(wish.words, catalog).await?,
+            },
             false => None,
         };
         if answer.is_some() {
@@ -93,6 +103,7 @@ impl Service {
             }
             return Ok(Some(ToApp::Failed { text: afar::FOR_OWNER.into() }));
         }
+        self.runner.make_way(&mut self.jobs)?;
         self.approved.clear();
         let outcome = self.work(&wish, guess, &mut reach, catalog, app).await?;
         let (way, approved) = (outcome.as_ref().map(|report| report.way.clone()).unwrap_or_default(), std::mem::take(&mut self.approved));
@@ -100,6 +111,12 @@ impl Service {
         let Some(job) = outcome.as_ref().ok().and_then(made) else {
             self.runner.step_aside(now());
             let result = self.told(outcome)?;
+            if wish.is_watched {
+                self.talk.before = match &result {
+                    ToApp::Done { text } | ToApp::Answer { text } if !text.is_empty() => Some((wish.words.to_owned(), text.clone(), Instant::now())),
+                    _ => None,
+                };
+            }
             self.hear(&wish, &result, &way, approved);
             return Ok(Some(result));
         };
@@ -110,7 +127,26 @@ impl Service {
         self.runner.wake();
         // the next request is not about its parts
         self.talk.start_over();
+        self.talk.before = None;
         Ok(None)
+    }
+
+    /// He says something while he is called to do something himself. Whether that is about it no list of words can tell.
+    async fn hear_while_called(&mut self, said: &str, catalog: &Catalog) -> Result<Option<ToApp>, StoreError> {
+        let Some(gate) = self.runner.open_gate(&self.jobs).cloned() else { return Ok(None) };
+        // what is known word for word is a request of its own
+        if self.known(said, catalog).is_some() {
+            return Ok(None);
+        }
+        Ok(match handover::understand(&self.talk.thinker, &gate, said).await {
+            Some(Reply::Other) => None,
+            Some(reply @ (Reply::Done | Reply::Stop)) => {
+                self.runner.answer(&mut self.jobs, reply == Reply::Done, now())?;
+                Some(ToApp::Done { text: "Tamam.".into() })
+            }
+            Some(Reply::Later) => Some(ToApp::Done { text: "Bekliyorum.".into() }),
+            None => Some(ToApp::Failed { text: "Seni anlayamadım. Bitince “devam” de.".into() }),
+        })
     }
 
     /// What he said is for the memory. What was planned he said long ago.
@@ -230,7 +266,7 @@ struct Shift<'a> {
 }
 
 /// Has the phone that does everything by itself do something, over the app that is on the line. `None`: it hung up.
-async fn through<T>(pump: &mut Pump, app: Option<&mut Companion>, put_off: &mut VecDeque<FromApp>, work: impl Future<Output = T>) -> Option<T> {
+async fn through<T>(pump: &mut Pump, app: Option<&mut Companion>, put_off: &mut VecDeque<FromApp>, counts: impl Fn(&FromApp) -> bool, work: impl Future<Output = T>) -> Option<T> {
     let app = app?;
     tokio::pin!(work);
     loop {
@@ -240,7 +276,7 @@ async fn through<T>(pump: &mut Pump, app: Option<&mut Companion>, put_off: &mut 
             (id, op) = pump.next() => app.send(ToApp::Bridge { id, op }),
             message = app.incoming.recv() => match message? {
                 FromApp::BridgeResult { id, reply } => pump.answer(id, *reply),
-                message if comes_next(&message) || matches!(message, FromApp::Local { .. } | FromApp::Place { .. }) => put_off.push_back(message),
+                message if counts(&message) || matches!(message, FromApp::Local { .. } | FromApp::Place { .. }) => put_off.push_back(message),
                 _ => {}
             },
         }
@@ -350,22 +386,26 @@ impl Crew for Shift<'_> {
         tokio::time::timeout(TIME_TO_REPEAT, answer).await.ok().flatten()
     }
 
-    async fn lead_to(&mut self, gate: &Gate) -> Result<(), Broken> {
+    fn has_word(&self) -> bool {
+        !self.service.put_off.is_empty() || self.app.as_ref().is_some_and(|app| !app.incoming.is_empty())
+    }
+
+    async fn lead_to(&mut self, gate: &Gate) -> Result<bool, Broken> {
         let app = gate.apps.first();
         match &mut self.reach {
             Reach::Here(phone) => {
                 phone.let_go();
                 match app {
                     // on a locked phone he finds it when he comes
-                    Some(bundle_id) if !phone.is_locked().await.unwrap_or(true) => phone.open(bundle_id, None).await.map(drop).map_err(|_| Broken::Off),
-                    _ => Ok(()),
+                    Some(bundle_id) if !phone.is_locked().await.unwrap_or(true) => phone.open(bundle_id, None).await.map(|_| true).map_err(|_| Broken::Off),
+                    _ => Ok(false),
                 }
             }
             Reach::Bridge(device, pump) => {
                 device.let_go();
-                let Some(bundle_id) = app else { return Ok(()) };
-                let opened = through(pump, self.app.as_deref_mut(), &mut self.service.put_off, device.open(bundle_id, None)).await;
-                opened.and_then(Result::ok).map(drop).ok_or(Broken::Off)
+                let Some(bundle_id) = app else { return Ok(false) };
+                let opened = through(pump, self.app.as_deref_mut(), &mut self.service.put_off, comes_next, device.open(bundle_id, None)).await;
+                opened.and_then(Result::ok).map(|_| true).ok_or(Broken::Off)
             }
             Reach::Afar => Err(Broken::Off),
         }
@@ -379,8 +419,21 @@ impl Crew for Shift<'_> {
                 }
                 agent::read(*phone, "", &Screen::default()).await.ok()
             }
-            Reach::Bridge(device, pump) => through(pump, self.app.as_deref_mut(), &mut self.service.put_off, device.read_front("", &Screen::default())).await?.ok(),
+            Reach::Bridge(device, pump) => through(pump, self.app.as_deref_mut(), &mut self.service.put_off, counts_while_he_is_called, device.read_front("", &Screen::default())).await?.ok(),
             Reach::Afar => None,
+        }
+    }
+
+    fn ask_whether_done(&mut self, job: &Job, gate: &Gate, screen: &Screen) {
+        self.service.verdict = Some(handover::look_meanwhile(&self.service.talk.thinker, &job.words, gate, screen));
+    }
+
+    fn verdict(&mut self) -> Option<Verdict> {
+        let told = self.service.verdict.as_mut().map(oneshot::Receiver::try_recv);
+        match told {
+            Some(Err(TryRecvError::Empty)) => None,
+            Some(Ok(verdict)) => Some(verdict),
+            Some(Err(TryRecvError::Closed)) | None => Some(Verdict::Unknown),
         }
     }
 

@@ -4,9 +4,9 @@ use std::time::Duration;
 
 use tokio::time::Instant;
 
-use super::{Agent, Moving, QUIET, QUIET_SCROLL, Stop, refuse};
+use super::{Agent, Moving, Next, QUIET, QUIET_SCROLL, Stop, refuse};
 use crate::ax::Act;
-use crate::core::action::{Aim, Direction};
+use crate::core::action::Direction;
 use crate::core::atlas::Step;
 use crate::core::ledger::State;
 use crate::core::screen::{self, HOME_SCREEN, Role, Screen};
@@ -15,13 +15,21 @@ use crate::phone::{PhoneError, Spot};
 use crate::ports::{Device, Mind};
 use crate::watch::{self, Pages};
 
-/// What the search of an app is asked for by; every other name for it is found, too.
-const SEARCH: &str = "Ara";
-
 /// The model gets no more letters than this at once, or it would read for seconds.
 const MOST_READ: usize = 12_000;
 
 impl<D: Device, M: Mind> Agent<'_, D, M> {
+    /// Goes to a page of an app by its link. Where the phone does not follow that, whoever wrote it wants to go to this app all the same.
+    pub(super) async fn open_at(&mut self, name: &str, link: &str) -> Result<Next, Stop> {
+        let is_open_to_us = self.catalog.find(name).is_none_or(|app| guard::may_open(link, &app.bundle_id, &app.schemes, self.task.words));
+        if is_open_to_us {
+            self.open(name, Some(&links::with_whole_text(link))).await?;
+            return Ok(Next::Line);
+        }
+        self.open(name, None).await?;
+        Ok(Next::Instead { line: format!("open \"{name}\""), text: format!("the phone does not open such links, so {name} is open where it was left; go on by pressing") })
+    }
+
     pub(super) async fn open(&mut self, name: &str, link: Option<&str>) -> Result<(), Stop> {
         let Some(app) = self.catalog.find(name) else { return refuse(format!("there is no app called {name}")) };
         let (bundle_id, schemes) = (app.bundle_id.clone(), app.schemes.clone());
@@ -63,7 +71,7 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
             return Ok(());
         }
         self.open(name, None).await?;
-        let mut item = match self.locate(&Aim::Name(SEARCH.into()), &Screen::default(), true).await {
+        let mut item = match self.way_to_search().await {
             // it calls itself something else, or came only while the pages before it were being closed
             Err(Stop::Refused(why)) => self.now.items.iter().find(|item| item.role == Role::Search).cloned().ok_or(Stop::Refused(why))?,
             found => found?,
@@ -78,6 +86,8 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         // nothing is sent or ordered by searching, whatever the field calls itself
         self.phone.press_return().await?;
         self.await_results(words);
+        // whoever goes back for a name now leaves what was found
+        self.is_just_opened = false;
         Ok(())
     }
 
@@ -125,7 +135,13 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         if found.is_empty() {
             return refuse("there is nothing more in that direction");
         }
-        let (what, rest) = (if is_seen { ", without what you saw before" } else { "" }, if is_all { "That is all there is." } else { "There may be more." });
+        let what = if is_seen { ", without what you saw before" } else { "" };
+        // told only that there may be more, one of five answers was that nothing is there
+        let rest = match direction {
+            _ if is_all => "That is all there is.",
+            Direction::Up => "This is not all of it. If what you look for is not here, your only line now is read up 5.",
+            Direction::Down => "This is not all of it. If what you look for is not here, your only line now is read down 5.",
+        };
         Ok(format!("this stands there, from top to bottom{what}:\n{}\n{rest}", found.join("\n")))
     }
 
