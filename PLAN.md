@@ -17,8 +17,8 @@ In this order since 2026-12-27, agreed with the owner. Nobody opens a pull reque
    of three requests each, and one evening with a television. If fewer than nine calls of ten are heard even then, line 8 moves up.
 2. Built, on `next/2026-12-27`, and put on the phone together on 2026-12-27: a name that is nowhere (below), the day of an alarm (below), which
    step of the phone's own way in failed (needed before line 4), #68 and #69. Proof: the same three tries as on 2026-12-27, and a name that nobody has.
-   While the phone is not at hand: a lighter simulator for this and every later iOS project, moved up by the owner on 2026-12-27 (research_notes/2026-12-27-simulator.md).
-   Proof: the same tests of the app pass with and without the profile; memory, time and the number of simulators at once measured on this Mac.
+   While the phone is not at hand there is a lighter simulator since 2026-12-27, for every project: `tools/light-simulator.sh`, 0.67 instead of 2.79 GB, the same tests in 27
+   instead of 39 s (research_notes/2026-12-27-simulator.md).
 3. A day off the charger: what the tunnel costs the battery was never measured, and on 2026-12-26 it woke 39 times in 4.5 minutes. `tools/power.sh` reads what
    the battery has given since the last time; hours on the charger do not count. Half a day with the tunnel of the app, half a day without.
    #75 (both lines of a resting phone fall silent, not only the first) comes after that and is measured by itself. It needs an hour of rest on mobile data and then a
