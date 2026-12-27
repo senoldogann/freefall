@@ -1,7 +1,7 @@
 //! Which apps there are, and bringing one to the front.
 
-use std::collections::HashMap;
-use std::sync::PoisonError;
+use std::collections::{HashMap, HashSet};
+use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use idevice::core_device::AppServiceClient;
@@ -10,8 +10,9 @@ use idevice::{IdeviceError, RsdService};
 use plist::{Dictionary, Value};
 
 use super::{Coming, Phone, PhoneError, dictionary, from};
-use crate::ax::{self, AxError, ObjectRef};
+use crate::ax::{self, AxError, ObjectRef, Translator};
 use crate::core::catalog::App;
+use crate::core::guard;
 use crate::core::screen::HOME_SCREEN;
 
 /// Whoever has to wait longer to hear which app is in front opens it.
@@ -57,6 +58,7 @@ impl Phone {
         let pid = process.and_then(|token| token.get("processIdentifier")).and_then(|pid| pid.as_signed_integer());
         let process = pid.ok_or_else(|| from("app service")(IdeviceError::UnexpectedResponse("no process in the launch answer".into())))?;
         self.opened = Some((bundle_id.to_owned(), process));
+        self.know(bundle_id, process);
         Ok(process)
     }
 
@@ -64,7 +66,7 @@ impl Phone {
     /// asked for, and iOS says only 0.4 to 0.7 s later that it is in front (measured on the phone 2026-12-26, twelve apps, none hung).
     pub async fn go_to(&mut self, bundle_id: &str) -> Result<(), PhoneError> {
         // it was sent for while he was still speaking, and iOS does not say yet that it is in front
-        if on_its_way(self.opened.as_ref(), self.coming(), bundle_id, Instant::now()).is_some() {
+        if still_comes(self.eyes(), self.opened.as_ref(), self.coming(), &self.others, bundle_id).await {
             return Ok(());
         }
         let process = self.open(bundle_id, None).await?;
@@ -100,9 +102,14 @@ impl Phone {
     }
 
     /// Waits until the app that was sent for is in front. A finger and a keyboard reach whatever is there, not the app they are meant for.
-    pub async fn be_there(&self) {
-        while self.coming().is_some() && self.root().await.is_ok() && self.coming().is_some() {
-            tokio::time::sleep(BETWEEN_LOOKS).await;
+    pub async fn be_there(&self) -> Result<(), PhoneError> {
+        arrives(self.eyes(), &self.coming).await
+    }
+
+    /// Remembers whose process this is, for `still_comes`.
+    pub(crate) fn know(&self, bundle_id: &str, process: i64) {
+        if ![guard::OWN, ""].contains(&bundle_id) {
+            self.others.lock().unwrap_or_else(PoisonError::into_inner).insert(process);
         }
     }
 
@@ -168,9 +175,82 @@ fn on_its_way(opened: Option<&(String, i64)>, coming: Option<Coming>, bundle_id:
     coming.filter(|coming| coming.process == *process && now < coming.until).map(|coming| coming.process)
 }
 
+/// Whether this app was sent for and needs not be sent for again. Ours may have come over it by a button of the phone, so an app that is known to be
+/// another one has to be in front. That one is not asked for its name: whoever is just leaving falls asleep in the middle of the answer, and
+/// everybody behind it waits.
+async fn still_comes(eyes: &impl Translator, opened: Option<&(String, i64)>, coming: Option<Coming>, others: &Mutex<HashSet<i64>>, bundle_id: &str) -> bool {
+    if on_its_way(opened, coming, bundle_id, Instant::now()).is_none() {
+        return false;
+    }
+    let in_front = tokio::time::timeout(TIME_TO_SAY_WHICH, ax::front_app(eyes)).await;
+    in_front.is_ok_and(|app| app.is_ok_and(|app| others.lock().unwrap_or_else(PoisonError::into_inner).contains(&app.pid)))
+}
+
+/// Waits for the app that is coming, if there is one. One that did not come is still expected afterwards, until somebody reads what is there instead,
+/// or the next finger would land on that.
+async fn arrives(eyes: &impl Translator, expected: &Mutex<Option<Coming>>) -> Result<(), PhoneError> {
+    let Some(coming) = *expected.lock().unwrap_or_else(PoisonError::into_inner) else { return Ok(()) };
+    while !ax::front_app(eyes).await.is_ok_and(|app| app.pid == coming.process) {
+        if Instant::now() > coming.until {
+            return Err(PhoneError::NotInFront);
+        }
+        tokio::time::sleep(BETWEEN_LOOKS).await;
+    }
+    *expected.lock().unwrap_or_else(PoisonError::into_inner) = None;
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
     use super::*;
+    use crate::ax::archive::{Data, Request, Response};
+
+    const HIS: i64 = 3;
+    const SENT_FOR: i64 = 7;
+    const OURS: i64 = 9;
+
+    /// Says which process is in front, one after the other, and the last one from then on. `None`: it is stuck.
+    struct Eyes(&'static [Option<i64>], AtomicUsize);
+
+    impl Translator for Eyes {
+        async fn ask(&self, request: Request) -> Result<Response, AxError> {
+            let asked = self.1.fetch_add(1, Ordering::SeqCst);
+            let Some(pid) = self.0[asked.min(self.0.len() - 1)] else { return std::future::pending().await };
+            let fields = HashMap::from([("pid".into(), Data::Int(pid.into())), ("objectID".into(), Data::Int(1)), ("isApplicationElement".into(), Data::Bool(true))]);
+            Ok(Response { kind: request.kind, notification: 0, error: 0, object: None, result: Data::Object { class: "AXPTranslationObject".into(), fields } })
+        }
+    }
+
+    /// He names an app, it opens early, and a button of the phone brings ours over it.
+    #[tokio::test(start_paused = true)]
+    async fn an_app_is_sent_for_again_if_ours_may_be_in_front() {
+        let (others, opened) = (Mutex::new(HashSet::from([HIS, SENT_FOR])), ("com.example.app".to_owned(), SENT_FOR));
+        let coming = Some(Coming { process: SENT_FOR, until: Instant::now() + LONGEST_WAY });
+        for (in_front, comes) in [(&[Some(HIS)], true), (&[Some(SENT_FOR)], true), (&[Some(OURS)], false), (&[None], false)] {
+            let eyes = Eyes(in_front, AtomicUsize::new(0));
+            assert_eq!(still_comes(&eyes, Some(&opened), coming, &others, "com.example.app").await, comes, "{in_front:?}");
+            assert_eq!(eyes.1.into_inner(), 1, "one question");
+        }
+        let eyes = Eyes(&[Some(HIS)], AtomicUsize::new(0));
+        assert!(!still_comes(&eyes, None, None, &others, "com.example.app").await);
+        assert_eq!(eyes.1.into_inner(), 0, "nothing is asked for an app that was not sent for");
+    }
+
+    #[tokio::test]
+    async fn a_finger_waits_for_the_app_and_does_not_land_on_what_is_there_instead() {
+        let expected = |time| Mutex::new(Some(Coming { process: SENT_FOR, until: Instant::now() + time }));
+        let (eyes, soon) = (Eyes(&[Some(HIS), Some(HIS), Some(SENT_FOR)], AtomicUsize::new(0)), expected(LONGEST_WAY));
+        assert!(arrives(&eyes, &soon).await.is_ok() && soon.lock().expect("whole").is_none());
+        assert_eq!(eyes.1.into_inner(), 3);
+        for instead in [&[Some(OURS)], &[Some(HIS)]] {
+            let (eyes, never) = (Eyes(instead, AtomicUsize::new(0)), expected(BETWEEN_LOOKS));
+            for _ in 0..2 {
+                assert!(matches!(arrives(&eyes, &never).await, Err(PhoneError::NotInFront)), "{instead:?}: nobody has looked meanwhile");
+            }
+        }
+    }
 
     #[test]
     fn an_app_on_its_way_is_not_sent_for_twice() {
