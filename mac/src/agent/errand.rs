@@ -27,6 +27,7 @@ const UNKNOWN: &str = "unknown";
 const NOBODY_OF_THEM: &str = "nobodyOfThem";
 const TOO_MANY: &str = "tooMany";
 
+impl<D: Device, M: Mind> Agent<'_, D, M> {
     /// Tells the weather. Where Apple does not give it to our app, Hava Durumu has the one here; for another place it would have
     /// to be searched there first, and the internet is faster (4 instead of 14 s, 2026-12-27).
     pub(super) async fn tell_weather(&mut self, order: Order, day: Date, place: Option<&str>) -> Result<Next, Stop> {
