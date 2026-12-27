@@ -63,7 +63,12 @@ fn may_have_done_it(wish: &Wish<'_>, report: Option<&Report>) -> bool {
 /// Whether something the owner says while the service is busy counts afterwards as well. Everything else was about something
 /// that is over by then.
 pub fn comes_next(message: &FromApp) -> bool {
-    matches!(message, FromApp::Task { .. } | FromApp::Stop { .. } | FromApp::Unplan { .. } | FromApp::Settings { .. })
+    matches!(message, FromApp::Task { .. } | FromApp::Stop { .. } | FromApp::Unplan { .. } | FromApp::Settings { .. } | FromApp::Answered { has_changed: true })
+}
+
+/// Whether what is being done makes way for it. What the phone has done by itself, or a plan taken off the list, is only noted afterwards.
+pub fn ends_the_work(message: &FromApp) -> bool {
+    comes_next(message) && !matches!(message, FromApp::Unplan { .. } | FromApp::Answered { .. })
 }
 
 /// The same while somebody only looks whether the owner is done: then his yes or no is about the call that is open.
@@ -504,5 +509,18 @@ impl Crew for Shift<'_> {
         // an app that has not seen this one yet would not know what it is about
         self.show(job, None);
         self.service.tell_last(self.app.as_deref());
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn what_the_phone_did_meanwhile_is_heard_afterwards_and_stops_nothing() {
+        let changed = FromApp::Answered { has_changed: true };
+        assert!(comes_next(&changed) && !ends_the_work(&changed));
+        assert!(!comes_next(&FromApp::Answered { has_changed: false }));
+        assert!(ends_the_work(&FromApp::Stop { id: "1".into() }));
     }
 }

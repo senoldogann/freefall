@@ -370,7 +370,7 @@ impl Service {
                         Some(message @ (FromApp::Local { .. } | FromApp::Place { .. })) => self.put_off.push_back(message),
                         Some(message) if shift::comes_next(&message) => {
                             // makes way as soon as the step at hand is over; a job goes on later, and planned work is finished first
-                            if !matches!(message, FromApp::Unplan { .. }) && (wish.is_watched || wish.share.is_some()) {
+                            if shift::ends_the_work(&message) && (wish.is_watched || wish.share.is_some()) {
                                 open_question = None;
                                 let _ = stop.send(true);
                             }

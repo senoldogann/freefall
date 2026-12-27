@@ -1005,7 +1005,8 @@ final class Assistant {
                     isTold = true
                     show(.working, "Mac'ine bağlanıyorum")
                 }
-                if !isPromised, ContinuousClock.now - start > Gone.patience {
+                // only what the Mac is known to have goes on by itself
+                if !isPromised, isOfJob || wasTaken, ContinuousClock.now - start > Gone.patience {
                     isPromised = true
                     show(.working, "Bağlantı koptu, gelince sürdüreceğim")
                     await mouth.say("Bağlantı koptu. Gelince sürdüreceğim.")
