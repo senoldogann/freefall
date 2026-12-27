@@ -96,7 +96,7 @@ impl Service {
     }
 
     /// Lets the phone sleep, with nothing going over the way to it, until it rings, something is due, or somebody on this Mac wants
-    /// it.
+    /// it. An app that calls is on `called` then.
     pub(super) async fn rest(&mut self, route: &Route) -> Result<(), ServeError> {
         self.hang_bell().await;
         if let Err(error) = route.fall_silent() {
@@ -110,7 +110,9 @@ impl Service {
             tokio::select! {
                 () = self.bell.rings() => {
                     self.rang = Some(Instant::now());
-                    break "it rings";
+                    info!("the phone rings");
+                    self.called = self.bell.call_with_ring().await;
+                    break if self.called.is_some() { "it rings and calls" } else { "it rings" };
                 }
                 line = self.bell.call() => {
                     self.called = Some(line);

@@ -38,6 +38,10 @@ const TIME_TO_GET_IN: Duration = Duration::from_secs(3);
 /// While the phone reads itself, the Mac goes in only after nobody has said anything for this long.
 const BEFORE_GOING_IN: Duration = Duration::from_secs(10);
 
+/// The app says together with its proof whether the phone reads itself, and corrects it if its tunnel, which it asks meanwhile, knows better.
+/// Whoever goes in sooner takes the screen reader away from a phone that is about to read itself.
+const TIME_TO_SAY: Duration = Duration::from_millis(300);
+
 /// A request that is not begun yet.
 struct Asked {
     id: String,
@@ -111,27 +115,62 @@ fn is_there(open: Option<&Route>) -> bool {
     open.is_some_and(|route| !route.is_gone())
 }
 
+/// Whether this Mac may go into the phone while the app is on the line. iOS's screen reader serves one at a time and starts only once in
+/// ten seconds, so nobody goes in before the app has said whether the phone reads itself, nor beside a phone that does and is needed.
+fn may_go_in(reads_itself: bool, had_time_to_say: bool, is_idle: bool) -> bool {
+    if reads_itself { is_idle } else { had_time_to_say }
+}
+
+/// Does the work whenever it `may` be done. What was begun before it was stopped is let go of, and the work begins anew afterwards: its time
+/// has run on meanwhile, and a way that is good would be taken for dead.
+async fn whenever<T>(mut may: watch::Receiver<bool>, mut work: impl AsyncFnMut() -> T) -> T {
+    loop {
+        if may.wait_for(|may| *may).await.is_err() {
+            return std::future::pending().await;
+        }
+        tokio::select! {
+            biased;
+            Ok(()) = may.changed() => {}
+            done = work() => return done,
+        }
+    }
+}
+
+/// The same as before is no news.
+fn tell_news(to: &watch::Sender<bool>, now: bool) {
+    to.send_if_modified(|before| std::mem::replace(before, now) != now);
+}
+
+/// What is told to whoever looks for the phone, and what he tells.
+struct Search {
+    may_go_in: watch::Sender<bool>,
+    is_outside: watch::Sender<bool>,
+    /// Nobody is let in.
+    is_shut: watch::Receiver<bool>,
+}
+
 /// Looks for the phone until it can be entered, over the way that is still `open` if there is one. While the phone is outside iOS opens no
 /// other, so nobody knocks. Tells when it lets nobody in.
-async fn look_for(open: Option<&Route>, way: &mut Way, udid: &str, brought_back: &mut Option<Instant>, mut is_outside: watch::Receiver<bool>, is_shut: &watch::Sender<bool>) -> Phone {
+async fn look_for(open: Option<&Route>, way: &mut Way, udid: &str, brought_back: &mut Option<Instant>, is_outside: &mut watch::Receiver<bool>, is_shut: &watch::Sender<bool>) -> Phone {
     let mut is_told = false;
     loop {
+        let has_moved = is_outside.has_changed().unwrap_or(false);
         if *is_outside.borrow_and_update() {
             if let Some(phone) = go_over(open, way).await {
                 return phone;
             }
             is_shut.send_replace(true);
             tokio::select! {
-                Ok(()) = is_outside.changed() => {}
+                Ok(()) = is_outside.changed() => is_outside.mark_changed(),
                 () = tokio::time::sleep(BETWEEN_SEARCHES), if is_there(open) => {}
                 else => std::future::pending().await,
             }
-            if !*is_outside.borrow() {
-                // some Wi-Fi
-                is_shut.send_replace(false);
-                way.hurry();
-            }
             continue;
+        }
+        if has_moved {
+            // some Wi-Fi, maybe since before this search began anew
+            is_shut.send_replace(false);
+            way.hurry();
         }
         let start = Instant::now();
         // the app may have told meanwhile where the phone is now
@@ -180,10 +219,11 @@ impl Service {
         way.hurry();
         let udid = self.udid.clone();
         let (tell, is_shut) = watch::channel(false);
-        let (tell_outside, is_outside) = watch::channel(false);
-        let search = look_for(open, &mut way, &udid, brought_back, is_outside, &tell);
+        let (tell_outside, mut is_outside) = watch::channel(false);
+        let (allow, may_go_in) = watch::channel(false);
+        let search = whenever(may_go_in, async || look_for(open, &mut way, &udid, brought_back, &mut is_outside, &tell).await);
         let mut guess = None;
-        let result = self.listen_from_afar(app, open, search, &tell_outside, is_shut, &mut guess).await;
+        let result = self.listen_from_afar(app, open, search, Search { may_go_in: allow, is_outside: tell_outside, is_shut }, &mut guess).await;
         self.way = way;
         self.way.moves(store::anywhere(&self.udid)?);
         self.is_afar = false;
@@ -199,13 +239,14 @@ impl Service {
         &mut self,
         app: Companion,
         open: Option<&Route>,
-        search: impl Future<Output = Phone>,
-        tell_outside: &watch::Sender<bool>,
-        mut is_shut: watch::Receiver<bool>,
+        phone: impl Future<Output = Phone>,
+        mut search: Search,
         guess: &mut Option<Guess>,
     ) -> Result<Option<Phone>, ServeError> {
         let mut app = Some(app);
-        tokio::pin!(search);
+        let time_to_say = tokio::time::sleep(TIME_TO_SAY);
+        tokio::pin!(phone, time_to_say);
+        let mut had_time_to_say = false;
         let mut within_phone = Within::new();
         let mut last_heard = Instant::now();
         let mut hearing: Option<(String, Instant)> = None;
@@ -221,8 +262,10 @@ impl Service {
             // then the app asks once more over there
             // what he looks at is there in a moment, and waiting for it saves a question
             let can_go_on = is_there(open) || within_phone.is_ready;
-            let may_begin = if within_phone.is_ready { within_phone.reading.is_none() } else { *is_shut.borrow() };
+            let may_begin = if within_phone.is_ready { within_phone.reading.is_none() } else { *search.is_shut.borrow() };
             if let Some(Asked { id, text, is_called, .. }) = asked.take_if(|asked| may_begin || asked.since.elapsed() >= TIME_TO_GET_IN) {
+                // nobody goes on looking for the phone meanwhile
+                tell_news(&search.may_go_in, false);
                 self.do_from_afar((&id, &text, is_called), guess.take(), can_go_on, &mut within_phone, &mut app).await?;
                 last_heard = Instant::now();
             }
@@ -241,6 +284,7 @@ impl Service {
             };
             let is_quiet = asked.is_none() && hearing.is_none() && guess.is_none() && !is_reading;
             let is_idle = has_reason && is_quiet;
+            tell_news(&search.may_go_in, may_go_in(is_ready, had_time_to_say, is_idle));
             let has_part = is_ready && is_quiet && self.has_work(true);
             let Within { pump, reading, .. } = &mut within_phone;
             let message = tokio::select! {
@@ -256,7 +300,11 @@ impl Service {
                     within_phone.seen = page;
                     continue;
                 }
-                phone = &mut search, if !is_ready || is_idle => return Ok(Some(phone)),
+                phone = &mut phone => return Ok(Some(phone)),
+                () = &mut time_to_say, if !had_time_to_say => {
+                    had_time_to_say = true;
+                    continue;
+                }
                 () = is_pause, if !is_reading => {
                     if let Some((words, _)) = hearing.take() {
                         let page = within_phone.page(&words);
@@ -267,7 +315,7 @@ impl Service {
                     }
                     continue;
                 }
-                Ok(()) = is_shut.changed(), if asked.is_some() && !is_ready => continue,
+                Ok(()) = search.is_shut.changed(), if asked.is_some() && !is_ready => continue,
                 news = within(&mut self.keeper, &mut self.lessons.1, &mut self.brains, &mut self.sign_ins.1) => {
                     self.take_in(news, guess, app.as_ref())?;
                     continue;
@@ -329,7 +377,7 @@ impl Service {
                 Some(FromApp::Local { ready, is_outside, apps }) => {
                     info!(ready, is_outside, apps = apps.len(), "the phone reads itself");
                     within_phone.is_outside = is_outside;
-                    tell_outside.send_replace(is_outside);
+                    tell_news(&search.is_outside, is_outside);
                     if !ready {
                         // a locked phone says so in this way, and whoever speaks to it next may be somebody else
                         self.talk.before = None;
@@ -428,5 +476,92 @@ impl Service {
             app.send_about(id, ToApp::Failed { text: GOES_ON_LATER.into() });
         }
         self.tell_all(id, app.as_ref())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::cell::Cell;
+    use std::collections::HashMap;
+
+    use idevice::rsd::{RsdHandshake, RsdService};
+    use idevice::tcp::adapter::Adapter;
+
+    use super::*;
+    use crate::way::Kind;
+
+    #[test]
+    fn nobody_goes_in_before_the_app_has_spoken_or_beside_a_phone_that_is_at_work() {
+        // whether it had its time to say so, and whether nobody needs the phone
+        let cases = [(false, false), (false, true), (true, false), (true, true)];
+        assert_eq!(cases.map(|(had_time, is_idle)| may_go_in(false, had_time, is_idle)), [false, false, true, true]);
+        assert_eq!(cases.map(|(had_time, is_idle)| may_go_in(true, had_time, is_idle)), [false, true, false, true]);
+    }
+
+    /// Going in takes 4 s here and is given up after 10 s, like `go_over`.
+    #[tokio::test(start_paused = true)]
+    async fn a_search_that_was_stopped_begins_anew_with_all_its_time() {
+        let (allow, may) = watch::channel(false);
+        let (begun, over) = (Cell::new(0), Cell::new(0));
+        let going_in = async || {
+            begun.set(begun.get() + 1);
+            let is_in = tokio::time::timeout(Duration::from_secs(10), tokio::time::sleep(Duration::from_secs(4))).await.is_ok();
+            over.set(over.get() + 1);
+            is_in
+        };
+        let start = tokio::time::Instant::now();
+        let owner = async {
+            tokio::time::sleep(Duration::from_secs(1)).await;
+            assert_eq!(begun.get(), 0, "the app has not spoken yet");
+            tell_news(&allow, true);
+            tokio::time::sleep(Duration::from_secs(2)).await;
+            // the same again changes nothing, but a phone that reads itself after all has it for itself
+            tell_news(&allow, true);
+            tell_news(&allow, false);
+            tokio::time::sleep(Duration::from_secs(60)).await;
+            assert_eq!((begun.get(), over.get()), (1, 0));
+            tell_news(&allow, true);
+            tokio::time::sleep(Duration::from_secs(3)).await;
+            // stopped and allowed again before anybody looked, as after a request that was done from afar
+            tell_news(&allow, false);
+            tell_news(&allow, true);
+            std::future::pending::<()>().await;
+        };
+        let is_in = tokio::select! {
+            is_in = whenever(may, going_in) => is_in,
+            () = owner => unreachable!("it never ends"),
+        };
+        assert_eq!((is_in, begun.get(), over.get(), start.elapsed().as_secs()), (true, 3, 1, 70));
+    }
+
+    /// A way at whose other end nobody answers is given up, but not sooner because the search was stopped before.
+    #[tokio::test(start_paused = true)]
+    async fn a_way_that_is_dead_is_given_up_after_its_whole_time() {
+        let (ours, _silent) = tokio::io::duplex(1 << 16);
+        let place = |text: &str| text.parse().expect("an address");
+        let tunnel = Adapter::new(Box::new(ours), place("fd00::1"), place("fd00::2")).to_async_handle();
+        let apps = RsdService { entitlement: String::new(), port: 1000, uses_remote_xpc: true, features: None, service_version: None };
+        let services = RsdHandshake { services: HashMap::from([("com.apple.coredevice.appservice".to_owned(), apps)]), protocol_version: 7, properties: HashMap::new(), uuid: String::new() };
+        let route = Route { tunnel, services, kind: Kind::Anywhere, pulse: None, held: None };
+        let start = tokio::time::Instant::now();
+        assert!(go_over(Some(&route), &mut Way::new("TEST", None)).await.is_none());
+        let whole = start.elapsed();
+        assert!(whole > Duration::from_secs(5), "{whole:?}");
+        let mut way = Way::new("TEST", None);
+        let (allow, may) = watch::channel(true);
+        let start = tokio::time::Instant::now();
+        let stopped = async {
+            tokio::time::sleep(Duration::from_secs(5)).await;
+            tell_news(&allow, false);
+            tokio::time::sleep(Duration::from_secs(30)).await;
+            tell_news(&allow, true);
+            std::future::pending::<()>().await;
+        };
+        let phone = tokio::select! {
+            phone = whenever(may, async || go_over(Some(&route), &mut way).await) => phone,
+            () = stopped => unreachable!("it never ends"),
+        };
+        assert!(phone.is_none() && !route.is_gone());
+        assert_eq!(start.elapsed().as_secs(), (Duration::from_secs(35) + whole).as_secs());
     }
 }

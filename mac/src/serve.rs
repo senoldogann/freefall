@@ -145,10 +145,15 @@ pub async fn serve(udid: &str) -> Result<(), ServeError> {
         // it may ring or call while it is searched for
         service.hang_bell().await;
         let is_shut_out = was_missing || open.as_ref().is_none_or(Route::is_gone);
-        let found = match service.called.take_if(|_| is_shut_out) {
+        // whoever calls is answered first, also after a rest: going in takes seconds, and a phone that reads itself does not need it
+        let found = match service.called.take() {
             Some(line) => match service.attend_from_afar(line, open.as_ref(), &mut brought_back).await? {
                 Some(phone) => Ok(phone),
-                None => continue,
+                None => {
+                    // it may call again at once
+                    was_missing = true;
+                    continue;
+                }
             },
             None => tokio::select! {
                 found = reach(open.as_ref(), &mut service.way) => found,
@@ -610,12 +615,6 @@ impl Service {
                     self.look_at_limit();
                     if app.is_none() && self.rang.is_some_and(|at| at.elapsed() < TIME_TO_FIND) {
                         app = self.find_app(&mut phone).await?;
-                        // it may have ended a rest with a call that nobody has answered, and does not call twice
-                        if app.is_none()
-                            && let Some(line) = self.called.take()
-                        {
-                            app = self.answer(line).await;
-                        }
                         came_in = Instant::now();
                     }
                     if app.is_none() && !phone.eyes().is_open() {

@@ -18,6 +18,9 @@ use crate::remote;
 const PORT: u16 = 47812;
 /// A network that has gone is back after a while, or the bell is hung somewhere else.
 const BEFORE_LISTENING_AGAIN: Duration = Duration::from_secs(1);
+/// The app rings and calls in the same moment. The ring is one packet and the call three, so the call is there one round trip later. That
+/// takes up to 300 ms in a slow network; whoever waits longer only keeps a phone waiting that did not call.
+const RING_TO_CALL: Duration = Duration::from_millis(350);
 
 /// Hears nothing if this Mac or the phone is not in a private network.
 pub struct Bell(Option<Door>);
@@ -110,6 +113,11 @@ impl Bell {
             }
         }
     }
+
+    /// The call that comes with a ring that was just heard. `None`: it only rang. One that comes later is still heard by `call`.
+    pub async fn call_with_ring(&self) -> Option<TcpStream> {
+        tokio::time::timeout(RING_TO_CALL, self.call()).await.ok()
+    }
 }
 
 impl Door {
@@ -170,5 +178,29 @@ mod tests {
         let _calls = (TcpStream::connect(at_phone).await.expect("called"), TcpStream::connect(at_other).await.expect("called"));
         assert!(gets_through(&phone).await && !gets_through(&other).await);
         assert!(!gets_through(&phone).await && !gets_through(&Bell::silent()).await);
+    }
+
+    #[tokio::test]
+    async fn a_call_is_waited_for_after_a_ring_but_not_for_long() {
+        let (phone, at_rings, at_calls) = bell(HERE).await;
+        let ring = async || UdpSocket::bind((HERE, 0)).await.expect("bound").send_to(b"ring", at_rings).await.expect("sent");
+        let call = async |later: Duration| {
+            ring().await;
+            tokio::time::sleep(later).await;
+            TcpStream::connect(at_calls).await.expect("called")
+        };
+        let hears = async || {
+            phone.rings().await;
+            phone.call_with_ring().await
+        };
+        // one round trip later, as over a slow network
+        let (line, _app) = tokio::join!(hears(), call(Duration::from_millis(150)));
+        assert!(line.is_some());
+        // whoever only rings keeps nobody waiting, and a call that is late is not lost
+        let start = std::time::Instant::now();
+        let (line, _) = tokio::join!(hears(), ring());
+        assert!(line.is_none() && start.elapsed() < RING_TO_CALL * 2);
+        let _app = call(Duration::ZERO).await;
+        assert!(tokio::time::timeout(Duration::from_secs(5), phone.call()).await.is_ok());
     }
 }
