@@ -36,6 +36,22 @@ struct WithoutMacTests {
         #expect(assistant.phase == .idle)
     }
 
+    @Test("a question of the Mac goes with the line on which it was asked, and comes back when it is asked again")
+    func question() throws {
+        let news = Data(#"{"type":"job","job":{"id":"1","request":"Deneme","steps":[],"need":{"question":"Göndereyim mi?","place":"Deneme","content":"Örnek","yes":"Gönder"}}}"#.utf8)
+        let asked = try JSONDecoder().decode(FromMac.self, from: news)
+        defer { assistant.stop() }
+        assistant.link.onMessage(asked)
+        #expect(assistant.phase == .asking && assistant.inquiry != nil)
+        assistant.link.onChange(false)
+        #expect(assistant.phase == .working && assistant.inquiry == nil && assistant.job?.id == "1" && assistant.job?.need == nil)
+        // a finger that was on its way presses nothing
+        assistant.answer(true)
+        #expect(assistant.phase == .working && assistant.status == "Deneme")
+        assistant.link.onMessage(asked)
+        #expect(assistant.phase == .asking && assistant.inquiry == asked.job?.need)
+    }
+
     @Test("what the Mac told last can be read without it")
     func lastSeen() async throws {
         let file = KeptFile<[String]>("test-\(UUID().uuidString).json")
