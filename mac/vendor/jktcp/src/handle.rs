@@ -645,9 +645,11 @@ mod tests {
     use crate::adapter::Adapter;
     use crate::packets::{IpParseError, Ipv6Packet, ProtocolNumber, TcpFlags, TcpPacket};
     use std::net::Ipv6Addr;
+    use std::pin::Pin;
     use std::sync::{Arc, atomic::{AtomicU32, Ordering}};
+    use std::task::Context;
     use std::time::Duration;
-    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    use tokio::io::{AsyncReadExt, AsyncWriteExt, DuplexStream, ReadBuf};
     use tokio::time::Instant;
 
     const HOST: Ipv6Addr = Ipv6Addr::new(0xfd00, 0, 0, 0, 0, 0, 0, 1);
@@ -660,7 +662,12 @@ mod tests {
 
     /// A peer that echoes on some ports. Returns how many SYNs the silent port got, too.
     fn peer() -> (AdapterHandle, Arc<AtomicU32>) {
-        let (ours, mut theirs) = tokio::io::duplex(1 << 20);
+        let (ours, theirs) = tokio::io::duplex(1 << 20);
+        let silent = answer(theirs);
+        (Adapter::new(Box::new(ours), HOST.into(), PEER.into()).to_async_handle(), silent)
+    }
+
+    fn answer(mut theirs: DuplexStream) -> Arc<AtomicU32> {
         let silent = Arc::new(AtomicU32::new(0));
         let count = silent.clone();
         tokio::spawn(async move {
@@ -696,7 +703,50 @@ mod tests {
                 }
             }
         });
-        (Adapter::new(Box::new(ours), HOST.into(), PEER.into()).to_async_handle(), silent)
+        silent
+    }
+
+    /// A line that loses packets on the way to the peer, and counts how often somebody looks whether anything came.
+    #[derive(Debug)]
+    struct Line {
+        end: DuplexStream,
+        is_lost: fn(u32) -> bool,
+        sent: u32,
+        looks: Arc<AtomicU32>,
+    }
+
+    impl AsyncRead for Line {
+        fn poll_read(mut self: Pin<&mut Self>, cx: &mut Context<'_>, buf: &mut ReadBuf<'_>) -> Poll<std::io::Result<()>> {
+            self.looks.fetch_add(1, Ordering::Relaxed);
+            Pin::new(&mut self.end).poll_read(cx, buf)
+        }
+    }
+
+    impl AsyncWrite for Line {
+        /// Every write is one whole packet, because this line is never full.
+        fn poll_write(mut self: Pin<&mut Self>, cx: &mut Context<'_>, packet: &[u8]) -> Poll<std::io::Result<usize>> {
+            self.sent += 1;
+            if (self.is_lost)(self.sent) {
+                return Poll::Ready(Ok(packet.len()));
+            }
+            Pin::new(&mut self.end).poll_write(cx, packet)
+        }
+
+        fn poll_flush(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<std::io::Result<()>> {
+            Pin::new(&mut self.end).poll_flush(cx)
+        }
+
+        fn poll_shutdown(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<std::io::Result<()>> {
+            Pin::new(&mut self.end).poll_shutdown(cx)
+        }
+    }
+
+    fn over_line(is_lost: fn(u32) -> bool) -> (Adapter, Arc<AtomicU32>) {
+        let (end, theirs) = tokio::io::duplex(1 << 20);
+        answer(theirs);
+        let looks = Arc::new(AtomicU32::new(0));
+        let line = Line { end, is_lost, sent: 0, looks: looks.clone() };
+        (Adapter::new(Box::new(line), HOST.into(), PEER.into()), looks)
     }
 
     async fn echo(stream: &mut StreamHandle) {
@@ -739,5 +789,56 @@ mod tests {
         assert!(start.elapsed() < Duration::from_millis(50));
         echo(&mut handle.connect(SLOW).await.expect("the third try")).await;
         assert!(start.elapsed() < Duration::from_secs(1), "{:?}", start.elapsed());
+    }
+
+    /// Whenever a timer of the tunnel ends, it looks at the line again.
+    #[tokio::test(start_paused = true)]
+    async fn an_idle_tunnel_sets_no_timer() {
+        let (adapter, looks) = over_line(|_| false);
+        let mut handle = adapter.to_async_handle();
+        let mut stream = handle.connect(ECHO).await.expect("open");
+        echo(&mut stream).await;
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        let before = looks.load(Ordering::Relaxed);
+        tokio::time::sleep(Duration::from_secs(3600)).await;
+        assert_eq!(looks.load(Ordering::Relaxed), before);
+        echo(&mut stream).await;
+    }
+
+    /// Once it has given up nothing is under way any more, and it must not wait for a timer that is not set.
+    #[tokio::test(start_paused = true)]
+    async fn an_adapter_alone_gives_up_on_a_silent_port() {
+        let (mut adapter, _) = over_line(|_| true);
+        let dial = crate::stream::AdapterStream::connect(&mut adapter, ECHO);
+        let end = timeout(Duration::from_secs(12), dial).await.expect("an end");
+        assert_eq!(end.map(drop).map_err(|e| e.kind()), Err(std::io::ErrorKind::TimedOut));
+    }
+
+    /// An adapter without a task of its own has only the timer that an idle tunnel does without, so it is tried, too.
+    #[tokio::test(start_paused = true)]
+    async fn what_is_lost_is_repeated() {
+        let losses: [fn(u32) -> bool; 5] = [|n| n <= 2, |n| n == 3, |n| n % 2 == 0, |n| n % 3 == 0, |n| n % 7 == 0];
+        for (which, is_lost) in losses.into_iter().enumerate() {
+            let (mut adapter, _) = over_line(is_lost);
+            let alone = async {
+                for _ in 0..20 {
+                    let mut stream = crate::stream::AdapterStream::connect(&mut adapter, ECHO).await.expect("open");
+                    stream.psh(b"hello").await.expect("written");
+                    assert_eq!(stream.recv().await.expect("an answer"), b"hello");
+                }
+            };
+            timeout(Duration::from_secs(30), alone).await.unwrap_or_else(|_| panic!("loss {which}, alone"));
+
+            let mut handle = over_line(is_lost).0.to_async_handle();
+            let shared = async {
+                for _ in 0..20 {
+                    let mut stream = handle.connect(ECHO).await.expect("open");
+                    echo(&mut stream).await;
+                    tokio::time::sleep(Duration::from_secs(3)).await;
+                    echo(&mut stream).await;
+                }
+            };
+            timeout(Duration::from_secs(90), shared).await.unwrap_or_else(|_| panic!("loss {which}, with a task"));
+        }
     }
 }
