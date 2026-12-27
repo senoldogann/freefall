@@ -23,7 +23,7 @@ use crate::core::fact::Memory;
 use crate::core::habit::{self, Habit};
 use crate::core::provider::{Provider, Secret};
 use crate::core::job::Job;
-use crate::core::schedule::{self, Plan, When};
+use crate::core::schedule::{self, Owed, Plan, Said, When};
 use crate::core::settings::Settings;
 use crate::core::usage::Diary;
 use crate::seal::{Broken, Seal};
@@ -240,6 +240,47 @@ impl Plans {
         let was_there = kept.len() < self.all().len();
         self.0.replace(kept)?;
         Ok(was_there)
+    }
+}
+
+/// The reports that are owed for plans that came due, sealed like the plans and beside them.
+pub struct Debts(Shelf<Vec<Owed>>);
+
+impl Debts {
+    pub fn load(seal: &Seal) -> Result<Self, StoreError> {
+        Self::at(&folder(), seal)
+    }
+
+    pub(crate) fn at(folder: &Path, seal: &Seal) -> Result<Self, StoreError> {
+        Shelf::sealed(folder, "owed", seal).map(Self)
+    }
+
+    pub fn all(&self) -> &[Owed] {
+        &self.0.content
+    }
+
+    /// Call before `Plans::begin`: a debt that is not on the disk would be lost with the plan, and one written after
+    /// it could be lost alone. This way round, a plan that comes due again replaces its debt.
+    pub fn owe(&mut self, plan: &Plan, now: DateTime) -> Result<(), StoreError> {
+        self.0.replace(schedule::owed(self.all(), plan, now))
+    }
+
+    pub fn settle(&mut self, plan: u32, result: Said) -> Result<(), StoreError> {
+        self.0.replace(schedule::settled(self.all(), plan, result))
+    }
+
+    pub fn told(&mut self, plan: u32, at: DateTime) -> Result<(), StoreError> {
+        self.0.replace(schedule::told(self.all(), plan, at))
+    }
+
+    pub fn told_latest(&mut self, plan: u32) -> Result<(), StoreError> {
+        self.0.replace(schedule::told_latest(self.all(), plan))
+    }
+
+    /// Drops what is too old to tell.
+    pub fn keep(&mut self, now: DateTime) -> Result<(), StoreError> {
+        let kept = schedule::kept(self.all(), now);
+        if kept.len() == self.all().len() { Ok(()) } else { self.0.replace(kept) }
     }
 }
 
@@ -825,6 +866,24 @@ pub(crate) mod tests {
         kept.keep(Vec::new()).expect("written");
         assert_eq!(folder.files(), ["habits.sealed"]);
         assert_eq!(seal().open("habits", &file(&folder, "habits.sealed")).as_deref(), Ok(&b"[]"[..]));
+    }
+
+    #[test]
+    fn a_debt_is_there_after_a_restart_until_it_is_told() {
+        let folder = Folder::new();
+        let plan = Plan { id: 3, when: schedule::parse("daily 08:00").expect("valid"), task: "hava".into(), words: String::new(), since: DateTime::default() };
+        let mut debts = Debts::at(&folder.0, &seal()).expect("empty");
+        debts.owe(&plan, DateTime::default()).expect("written");
+        assert_eq!(folder.files(), ["owed.sealed"]);
+        assert!(!String::from_utf8_lossy(&file(&folder, "owed.sealed")).contains("hava"));
+        let mut debts = Debts::at(&folder.0, &seal()).expect("opened again");
+        assert_eq!(debts.all().len(), 1);
+        assert_eq!(debts.all()[0].result, None);
+        debts.settle(plan.id, Said { text: "Güneşli.".into(), has_worked: true }).expect("written");
+        let mut debts = Debts::at(&folder.0, &seal()).expect("opened again");
+        assert_eq!(debts.all()[0].result.as_ref().map(|said| said.text.as_str()), Some("Güneşli."));
+        debts.told_latest(plan.id).expect("written");
+        assert!(Debts::at(&folder.0, &seal()).expect("opened again").all().is_empty());
     }
 
     #[test]

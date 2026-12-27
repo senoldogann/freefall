@@ -21,8 +21,18 @@ struct GlyphTests {
         for ((glyph, thin), (_, bold)) in zip(usual, black) { #expect(bold > thin, "\(glyph.name(in: set)): \(thin) and \(bold)") }
     }
 
-    /// How much of its place each sign covers, from 0 to 255 for each of 1024 fields. All are drawn in one row.
+    /// SwiftUI's renderer now and then returns a picture with nothing on it at all (2026-12-27, on GitHub's machines). That says nothing about the
+    /// signs, so it is drawn again, twice at most. A single sign that is missing is found at once.
     private func ink(of set: GlyphSet, _ weight: Font.Weight, _ scale: Image.Scale) throws -> [(Glyph, Int)] {
+        for _ in 0..<2 {
+            let drawn = try draw(set, weight, scale)
+            if drawn.contains(where: { $0.1 > 0 }) { return drawn }
+        }
+        return try draw(set, weight, scale)
+    }
+
+    /// How much of its place each sign covers, from 0 to 255 for each of 1024 fields. All are drawn in one row.
+    private func draw(_ set: GlyphSet, _ weight: Font.Weight, _ scale: Image.Scale) throws -> [(Glyph, Int)] {
         let row = HStack(spacing: 0) {
             ForEach(Glyph.allCases, id: \.self) { Image(decorative: $0.name(in: set), bundle: .module).frame(width: 64, height: 64) }
         }

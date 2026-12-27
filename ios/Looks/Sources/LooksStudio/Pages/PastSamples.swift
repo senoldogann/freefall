@@ -29,7 +29,7 @@ enum PastSamples {
         (moment(26, 9, 38), "Yarın hava nasıl olacak?", "Oulu: yarın karlı, en yüksek 2°, en düşük -1°, yağış ihtimali %40.", true),
         (moment(26, 9, 12), "Yarın sabah 7'ye alarm kur", "Alarm yarın 07.00'de çalacak.", true),
         (moment(26, 8, 40), "Ali'ye geliyorum yaz", "Gönderildi.", true),
-        (moment(25, 21, 15), "Netflix'i aç", "Mac'ine ulaşamıyorum. Uyuyor ya da başka bir ağda olabilir.", false),
+        (moment(25, 21, 15), "Netflix'i aç", "Mac'ine ulaşamadım, isteğini göndermedim. Bir daha söyle.", false),
         (moment(25, 18, 2), "Yakınımdaki açık eczaneleri söyle", Samples.answers[1].state.flight.status, true),
         (moment(25, 12, 30), "Beş dakikalık sayaç kur", "5 dakika başladı.", true),
         (moment(24, 20, 47), "Annemin son mesajında ne yazıyor", "Cevapladım.", true),

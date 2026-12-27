@@ -20,13 +20,13 @@ public struct SettingsState: Equatable, Sendable {
     public var asking: Asking
     public var permissions: [PermissionState]
     /// The next one first.
-    public var alarms: [ForLater]
+    public var alarms: AlarmListing<ForLater>
     /// In the order of the Mac.
-    public var plans: [ForLater]
+    public var plans: PlanListing
 
     public init(
         connection: Connection, look: Look.ID, isLoud: Bool, voice: String, brain: String?, remembered: Int, asking: Asking,
-        permissions: [PermissionState], alarms: [ForLater], plans: [ForLater]
+        permissions: [PermissionState], alarms: AlarmListing<ForLater>, plans: PlanListing
     ) {
         self.connection = connection
         self.look = look
@@ -154,6 +154,12 @@ public struct ForLater: Identifiable, Equatable, Sendable {
     public let id: String
     public let title: String
     let detail: String?
+
+    /// Similar names or times must not make two destructive confirmations look the same.
+    public var confirmation: String {
+        guard let detail, !detail.isEmpty else { return title }
+        return "\(title)\n\(detail)"
+    }
 
     public init(id: String, title: String, detail: String?) {
         self.id = id
