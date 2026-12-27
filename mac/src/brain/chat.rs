@@ -6,18 +6,21 @@ use std::time::Duration;
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD as BASE64;
-use reqwest::{Client, RequestBuilder, Response, StatusCode};
+use reqwest::{Client, RequestBuilder, Response};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use tokio::task::JoinHandle;
 use tracing::warn;
 
 use super::{BrainError, SILENCE, take_line, take_rest};
-use crate::core::provider::Secret;
+use crate::core::provider::{self, Secret, Trouble};
 
 const TIME_TO_CONNECT: Duration = Duration::from_secs(5);
 /// Waiting longer helps nobody who is waiting for his phone.
 const PAUSES: [Duration; 2] = [Duration::from_millis(300), Duration::from_millis(1200)];
+
+/// The status of an error that comes in the middle of an answer without one.
+const UNSAID: u16 = 500;
 
 /// Where a model is asked.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -193,7 +196,10 @@ impl Answer {
         }
         let Ok(chunk) = serde_json::from_str::<Chunk>(data) else { return Ok(()) };
         if let Some(error) = chunk.error {
-            return Err(BrainError::Refused(error.to_string().chars().take(400).collect()));
+            // an error in the stream is a refusal like any other; its words may name the account, so they stay out
+            let status = error.get("code").and_then(Value::as_u64).and_then(|code| u16::try_from(code).ok()).unwrap_or(UNSAID);
+            let trouble = provider::refusal(status, &error.to_string(), None);
+            return Err(BrainError::Status { status, body: String::new(), trouble });
         }
         for text in chunk.choices.into_iter().filter_map(|choice| choice.delta.content) {
             self.pending += &text;
@@ -210,15 +216,21 @@ async fn send(client: Client, endpoint: Endpoint, body: Value) -> Result<Respons
         let (error, may_pass) = match signed(request, endpoint.key.as_ref()).send().await {
             Ok(response) if response.status().is_success() => return Ok(response),
             Ok(response) => {
-                let may_pass = response.status() == StatusCode::TOO_MANY_REQUESTS || response.status().is_server_error();
-                (refusal(response).await, may_pass)
+                let error = refusal(response).await;
+                let may_pass = error.trouble().may_pass();
+                (error, may_pass)
             }
             Err(error) => (stopped(error), true),
         };
         match pauses.next().filter(|_| may_pass) {
             Some(pause) => {
                 warn!(%error, model = endpoint.model, "asking the model again");
-                tokio::time::sleep(*pause).await;
+                // as long as it asked for, if that is short; nobody waits longer for his phone
+                let asked = match error.trouble() {
+                    Trouble::Wait { seconds: Some(seconds) } => Duration::from_secs(seconds),
+                    _ => *pause,
+                };
+                tokio::time::sleep(asked.max(*pause)).await;
             }
             None => return Err(error),
         }
@@ -245,9 +257,22 @@ fn stopped(error: reqwest::Error) -> BrainError {
 
 async fn refusal(response: Response) -> BrainError {
     let status = response.status().as_u16();
-    // whoever refuses a key likes to repeat it, and this ends up in the log
-    let body = if [401, 403].contains(&status) { String::new() } else { response.text().await.unwrap_or_default() };
-    BrainError::Status { status, body: body.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(400).collect() }
+    let retry_after = response
+        .headers()
+        .get(reqwest::header::RETRY_AFTER)
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.trim().parse::<u64>().ok())
+        .or_else(|| {
+            // OpenRouter's reset is milliseconds since 1970; how long that is from now is the wait
+            let reset = response.headers().get("x-ratelimit-reset")?.to_str().ok()?.trim().parse::<u64>().ok()?;
+            let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).ok()?.as_millis() as u64;
+            Some(reset.saturating_sub(now) / 1000)
+        });
+    // whoever refuses a key likes to repeat it; the body is read for its documented fields and kept out of the log
+    let body = response.text().await.unwrap_or_default();
+    let trouble = provider::refusal(status, &body, retry_after);
+    let body = if [401, 403].contains(&status) { String::new() } else { body.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(400).collect() };
+    BrainError::Status { status, body, trouble }
 }
 
 /// The names of the models a key may use, which also shows whether the key is right.
@@ -341,6 +366,19 @@ mod tests {
         assert!(matches!(chat.next_line().await, Err(BrainError::Status { status: 401, .. })));
         assert!(matches!(chat.next_line().await, Ok(None)), "it is told once");
         assert_eq!(asked.await.expect("asked").len(), 1);
+    }
+
+    #[tokio::test]
+    async fn a_limit_that_lasts_is_asked_once_and_names_nobody() {
+        let body = r#"{"error":{"message":"org invented-account reached its monthly limit","code":"organization_spend_limit_exceeded"}}"#;
+        let answer = format!("HTTP/1.1 429 Too Many Requests\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
+        let (base, asked) = server(vec![answer]).await;
+        let mut chat = Chat::new(Endpoint { base, key: None, model: "some".into(), takes_effort: false }, "rules", None).expect("a chat");
+        chat.ask("hi", None);
+        let Err(error) = chat.next_line().await else { panic!("a refusal") };
+        assert_eq!(asked.await.expect("asked").len(), 1, "asked once");
+        assert!(!error.to_string().contains("invented-account"), "the log keeps kind and status: {error}");
+        assert!(matches!(error.trouble(), Trouble::Limit { .. }));
     }
 
     #[tokio::test]
