@@ -7,15 +7,17 @@ mod phone;
 use std::time::Instant;
 
 use freefall::afar::{Afar, work_without_screen};
-use freefall::agent::{Hands, Outcome};
+use freefall::agent::{Hands, Outcome, Start};
 use freefall::ax::{ObjectRef, Rect};
 use freefall::brain::{Brain, Thinker};
 use freefall::bridge::{BridgeDevice, BridgeOp, BridgeReply, BridgeSender};
 use freefall::core::action::kind;
+use freefall::core::guard::OWN;
 use freefall::core::order::Order;
 use freefall::core::prompt::{self, OUT_OF_REACH, Surroundings, View};
 use freefall::core::screen::{Item, Role, Screen};
-use phone::request::{Team, carry_out_on};
+use freefall::ports::Device;
+use phone::request::{Team, carry_out_from, carry_out_on};
 use tokio::sync::mpsc;
 
 /// Our app on the phone, which does everything it is told and says so.
@@ -213,6 +215,84 @@ async fn what_the_phone_cannot_do_does_not_end_the_request() {
         assert_eq!((report.outcome, report.thoughts), (Outcome::Done("Alarmların açık.".into()), 2), "{lines:?}");
     }
     there.abort();
+}
+
+/// He names a button and ends the sentence with a press, so ours is in front when the button is to be pressed. iOS ignores what is pressed
+/// below another app, and the page of ours that is read then was taken for what came of it.
+#[tokio::test(start_paused = true)]
+async fn what_is_named_is_pressed_only_when_ours_has_made_way() {
+    let world = phone::World::new();
+    world.open(&["com.apple.Preferences"]);
+    let (sender, mut pump) = BridgeSender::new();
+    let (mut device, mut own) = (BridgeDevice::new(sender), world.phone(&phone::Fate::new(&[])));
+    let there = tokio::spawn(async move {
+        loop {
+            let (id, op) = pump.next().await;
+            pump.answer(id, freefall::alone::perform(&mut own, op, "com.apple.Preferences").await);
+        }
+    });
+    let page = device.read_front("", &Screen::default()).await.expect("the page he looks at");
+    world.is_covered(std::time::Duration::from_millis(700));
+    assert_eq!(device.read_front("", &Screen::default()).await.expect("ours").bundle_id, OWN);
+    device.bring_back().await.expect("the phone is there");
+    let before = world.page();
+    let known = ["tap \"Genel\"", "done \"\""].map(str::to_owned).to_vec();
+    let report = carry_out_from(Start::Seen(page), &mut device, "Genel'e bas", known, None, &mut Team::new(&["fail \"nobody should think\""], &["asked"])).await;
+    there.abort();
+    assert!(matches!(report.outcome, Outcome::Done(_)) && report.thoughts == 0, "{:?}", report.outcome);
+    assert_ne!(world.page(), before, "he was told that it is done, and nothing was pressed");
+}
+
+/// What the phone says about the first press of a request, and what is in front afterwards. Nobody tells him that it is done unless it is.
+#[tokio::test(start_paused = true)]
+async fn a_press_that_ios_ignores_is_not_told_as_done() {
+    let page = |bundle_id: &str, labels: &[&str]| Screen {
+        app: bundle_id.into(),
+        bundle_id: bundle_id.into(),
+        frame: Rect { x: 0.0, y: 0.0, width: 400.0, height: 800.0 },
+        items: (10..).zip(labels).map(|(id, label)| Item { object: ObjectRef { pid: 55, id, is_app: false }, role: Role::Button, label: (*label).into(), value: String::new(), whole: None, is_selected: false, is_enabled: true, is_focused: false, is_web: false, frame: Rect { x: 20.0, y: 60.0 * id as f64, width: 300.0, height: 40.0 } }).collect(),
+        ..Screen::default()
+    };
+    let (seen, other, ours) = (page("com.example.app", &["Devam"]), page("com.example.app", &["Devam", "Yeni haber"]), page(OWN, &["Dinliyorum"]));
+    for (was_done, after, is_done, told) in [
+        (true, &other, true, ""),
+        (false, &other, false, "did not do it"),
+        (false, &seen, false, "nothing changed"),
+        (true, &seen, false, "nothing changed"),
+        (false, &ours, false, "Freefall itself is in front"),
+        (true, &ours, false, "Freefall itself is in front"),
+    ] {
+        let (sender, mut pump) = BridgeSender::new();
+        let (mut device, after) = (BridgeDevice::new(sender), after.clone());
+        let there = tokio::spawn(async move {
+            let mut presses = 0;
+            loop {
+                let (id, op) = pump.next().await;
+                let screen = after.clone();
+                let reply = match op {
+                    BridgeOp::Act { .. } => {
+                        presses += 1;
+                        assert_eq!(presses, 1, "it was pressed again by itself");
+                        BridgeReply::Acted { was_done, screen: was_done.then_some(screen), secrets: Vec::new(), is_still: false }
+                    }
+                    BridgeOp::ReadFront { .. } => {
+                        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+                        BridgeReply::Screen { screen, secrets: Vec::new(), is_still: true }
+                    }
+                    BridgeOp::LetGo => BridgeReply::Ok,
+                    other => panic!("unexpected op: {other:?}"),
+                };
+                pump.answer(id, reply);
+            }
+        });
+        let mut team = Team::new(&["fail \"Olmadı.\""], &["asked"]);
+        let known = ["tap \"Devam\"", "done \"\""].map(str::to_owned).to_vec();
+        let report = carry_out_from(Start::Seen(seen.clone()), &mut device, "Devam'a bas", known, None, &mut team).await;
+        assert!(!there.is_finished(), "it was asked for something that it does not know");
+        there.abort();
+        assert_eq!((matches!(report.outcome, Outcome::Done(_)), report.thoughts), (is_done, usize::from(!is_done)), "{was_done} {told}: {:?}", report.outcome);
+        assert!(is_done || team.claude.asked[0].contains(told), "{was_done} {told}: {}", team.claude.asked[0]);
+    }
 }
 
 /// The phone waits by itself until something has changed, so over a long line a step costs few questions.
