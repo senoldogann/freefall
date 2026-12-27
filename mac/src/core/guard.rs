@@ -368,11 +368,27 @@ const ACCOUNT_FIELDS: [&str; 12] = [
     "kullanici ad", "kullanici numara", "kullanici no", "kullanici kimlig", "musteri numara", "musteri no", "user name", "username", "user id", "customer number", "käyttäjätunnus", "asiakasnumero",
 ];
 
-/// Into such a field goes only what the owner has said in this very request: a page or a guess must not sign in as somebody. Numbers are heard
-/// with and without spaces between them.
+/// Into such a field goes only what the owner has said in this very request: a page or a guess must not sign in as somebody.
 pub fn may_name_account(text: &str, field: &str, owner: &str) -> bool {
-    let (field, compact) = (fold(field), |text: &str| fold(text).replace(' ', ""));
-    !ACCOUNT_FIELDS.iter().any(|name| field.contains(name)) || (compact(text).chars().count() >= 3 && compact(owner).contains(&compact(text)))
+    let (field, text) = (fold(field), text.trim());
+    !ACCOUNT_FIELDS.iter().any(|name| field.contains(name)) || if text.chars().all(|c| c.is_ascii_digit() || c == ' ') { has_said_number(text, owner) } else { has_said_name(text, owner) }
+}
+
+/// Numbers are heard with and without spaces between their digits. A piece of one is another number.
+fn has_said_number(text: &str, owner: &str) -> bool {
+    let number = text.replace(' ', "");
+    number.len() >= 3 && owner.split(|c: char| !c.is_ascii_digit() && c != ' ').any(|run| run.replace(' ', "") == number)
+}
+
+/// Only large and small letters may differ: "deniz.k" and "denizk" are two people.
+fn has_said_name(text: &str, owner: &str) -> bool {
+    let (name, owner) = (text.to_lowercase(), owner.to_lowercase());
+    let goes_on = |c: char| c.is_alphanumeric() || ['-', '_', '@'].contains(&c);
+    let is_alone = |at: usize| {
+        let after = &owner[at + name.len()..];
+        !owner[..at].ends_with(|c: char| goes_on(c) || c == '.') && !after.starts_with(goes_on) && !after.strip_prefix('.').is_some_and(|rest| rest.starts_with(goes_on))
+    };
+    name.chars().count() >= 3 && owner.match_indices(&name).any(|(at, _)| is_alone(at))
 }
 
 /// Whether an app shows the pages of others.
@@ -481,9 +497,13 @@ mod tests {
     fn only_a_number_that_he_has_said_signs_in_as_him() {
         let said = "Kuzey Bank'ı seç, kullanıcı numarama 40 71 82 55 yaz";
         assert!(may_name_account("40718255", "Kullanıcı numarası", said) && may_name_account("deniz.k", "Username", "adım deniz.k, giriş yap"));
-        for (text, field) in [("40718256", "Kullanıcı numarası"), ("ali", "User ID"), ("", "Müşteri no"), ("4", "Käyttäjätunnus")] {
+        for (text, field) in [("40718256", "Kullanıcı numarası"), ("407182", "Kullanıcı numarası"), ("0718255", "Kullanıcı numarası"), ("ali", "User ID"), ("", "Müşteri no"), ("4", "Käyttäjätunnus")] {
             assert!(!may_name_account(text, field, said), "{text} in {field}");
         }
+        for other in ["denizk", "deniz-k", "deniz", "k, giriş"] {
+            assert!(!may_name_account(other, "Username", "adım deniz.k, giriş yap"), "{other}");
+        }
+        assert!(may_name_account("deniz.k", "Username", "Adım Deniz.k."));
         assert!(may_name_account("herhangi bir şey", "Mesaj", said));
     }
 
