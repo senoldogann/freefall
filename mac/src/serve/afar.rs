@@ -24,7 +24,7 @@ use crate::core::catalog::Catalog;
 use crate::core::conceal;
 use crate::core::guard;
 use crate::core::schedule;
-use crate::core::screen::Screen;
+use crate::core::screen::{HOME_SCREEN, Screen};
 use crate::phone::{Phone, PhoneError};
 use crate::ports::Device;
 use crate::store;
@@ -107,12 +107,16 @@ impl Within {
         self.reading = Some((Instant::now(), tokio::spawn(async move { device.read_front("", &Screen::default()).await.ok() })));
     }
 
-    /// Nobody waits for it, but what was read before is over.
+    /// Nobody waits for it. The app that was read last is the one that comes back (`last_app` in alone.rs), so what he named on its page still stands
+    /// there. Ours has covered it since, and it grows old only from now on. Nothing is known of it if a reading goes on.
     fn bring_back(&mut self) {
+        let is_read = self.reading.is_none();
+        let comes = |(begun, page): &(Instant, Screen)| is_read && begun.elapsed() < FRESH && ![guard::OWN, HOME_SCREEN, ""].contains(&page.bundle_id.as_str());
+        let coming = self.seen.take().filter(comes);
         if let Some((_, reading)) = self.reading.take() {
             reading.abort();
         }
-        self.seen = None;
+        self.seen = coming.map(|(_, page)| (Instant::now(), page));
         let device = self.device.clone();
         tokio::spawn(async move { device.bring_back().await });
     }
@@ -480,6 +484,8 @@ mod tests {
     use crate::ax::{ObjectRef, Rect};
     use crate::core::screen::{Item, Role};
 
+    const OTHER: &str = "com.example.app";
+
     /// A phone that reads itself and showed a page with this button so long ago.
     fn showing(label: &str, age: Duration) -> Within {
         let button = Item {
@@ -525,7 +531,6 @@ mod tests {
     fn a_page_keeps_its_age_until_it_is_too_old() {
         let mut within_phone = Within::new();
         let begun = Instant::now();
-        let page = |bundle_id: &str| Screen { bundle_id: bundle_id.into(), ..Screen::default() };
         within_phone.seen = Some((begun, page("com.example.app")));
         assert_eq!(within_phone.page("Devam'a bas").map(|(begun, _)| begun), Some(begun));
         assert!(within_phone.page("Devam'a bas").is_none(), "nobody has put it back");
@@ -533,5 +538,33 @@ mod tests {
         assert!(within_phone.page("Devam'a bas").is_none(), "too old");
         within_phone.seen = Some((begun, page(guard::OWN)));
         assert!(within_phone.page("Devam'a bas").is_none(), "our own");
+    }
+
+    fn page(bundle_id: &str) -> Screen {
+        Screen { bundle_id: bundle_id.into(), ..Screen::default() }
+    }
+
+    /// He named a button and ended the sentence with a press, so ours came to the front before his request did.
+    #[tokio::test]
+    async fn what_he_named_is_still_at_hand_when_our_app_makes_way() {
+        let mut within_phone = showing("Devam", FRESH / 2);
+        assert_eq!(within_phone.pause("Devam'a bas", None), Pause::AtHand);
+        within_phone.bring_back();
+        let (begun, comes) = within_phone.page("Devam'a bas").expect("that app comes back");
+        assert_eq!(comes.bundle_id, OTHER);
+        assert!(begun.elapsed() < FRESH / 2, "nobody could change it while ours was there");
+        let mut within_phone = showing("Devam", FRESH);
+        within_phone.bring_back();
+        assert!(within_phone.seen.is_none(), "it was too old before ours came");
+
+        for gone in [guard::OWN, HOME_SCREEN] {
+            let mut within_phone = Within { is_ready: true, seen: Some((Instant::now(), page(gone))), ..Within::new() };
+            within_phone.bring_back();
+            assert!(within_phone.seen.is_none(), "{gone} is not what comes back");
+        }
+        let mut within_phone = showing("Devam", AGAIN);
+        within_phone.look();
+        within_phone.bring_back();
+        assert!(within_phone.seen.is_none(), "another app may be in front since");
     }
 }
