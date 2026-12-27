@@ -209,9 +209,9 @@ private struct Request {
 
     private func isVerb(_ word: Word, _ stems: [String]) -> Bool { Verb.is(word.plain, among: stems, isQuestion: isQuestion) }
 
-    /// "hatırlat" and "unutturma" both ask for a reminder.
+    /// "hatırlat" and "unutturma" both ask for a reminder, "unuttur" asks for the opposite.
     private func isReminderWord(_ word: Word) -> Bool {
-        isVerb(word, ["hatirlat"]) || Verb.is(word.plain, among: ["unuttur"], isQuestion: isQuestion) || ["unutturma", "unutturmayin", "unutturmasin"].contains(word.plain)
+        isVerb(word, ["hatirlat"]) || ["unutturma", "unutturmasana", "unutturmayin", "unutturmasin"].contains(word.plain)
     }
 
     /// Nothing is said but these words, and at least one of `anchors` is.
