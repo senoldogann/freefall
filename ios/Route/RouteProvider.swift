@@ -186,7 +186,12 @@ final class RouteProvider: NEPacketTunnelProvider, @unchecked Sendable {
         // the key of this phone in the network is in there
         var values = URLResourceValues()
         values.isExcludedFromBackup = true
-        try? dir.setResourceValues(values)
+        do {
+            try dir.setResourceValues(values)
+        } catch {
+            let failure = error as NSError
+            Diary.note("the network state could not be excluded from backup: \(failure.domain) \(failure.code)")
+        }
         // never given back: the network talks to this tunnel for as long as the process lives
         let context = Unmanaged.passRetained(self).toOpaque()
         dir.path(percentEncoded: false).withCString { dir in
