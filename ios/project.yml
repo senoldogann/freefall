@@ -45,7 +45,7 @@ targets:
         UILaunchScreen:
           UIColorName: LaunchGround
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationPortraitUpsideDown, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
-        UIBackgroundModes: [audio]
+        UIBackgroundModes: [audio, location]
         NSSupportsLiveActivities: true
         NSMicrophoneUsageDescription: Ne yapmasını istediğini duymak için. Ses telefonda yazıya çevrilir, kaydedilmez.
         NSCameraUsageDescription: &camera Kamera Denetimi düğmesiyle dinleyebilmem için iOS bu izni istiyor. Kamerayı hiç açmam.
@@ -55,7 +55,7 @@ targets:
         NSRemindersFullAccessUsageDescription: Hatırlatmanı istediklerini hemen listene yazmak için.
         NSContactsUsageDescription: Adını söylediğin kişiyi tanımak, aramak ya da ona mesaj hazırlamak için. Rehberin bu telefonda kalır.
         NSFaceIDUsageDescription: Sormadan iş yapmama yalnızca sen izin verebil diye.
-        NSLocationWhenInUseUsageDescription: Hava durumunu sorduğunda bulunduğun yerin havasını söylemek için.
+        NSLocationWhenInUseUsageDescription: Bulunduğun yerin havasını ve en yakın yerleri sorduğunda söylemek için.
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: dev.freefall.app

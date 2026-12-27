@@ -29,15 +29,6 @@ In this order:
 
 Not known: whether beta 4 goes to 27.3.1 in one step, whether a backup of the beta can be restored on 27.3.1, what Apple promises to keep.
 
-## "Hey ajan, saat kaç" ("Now" item 6)
-
-- Every way of Apple's starts the app after the phrase, and what is said in the same breath is lost: Vocal Shortcuts, "Hey Siri" with a shortcut (its phrases take no free text), Voice Control, Sound Recognition.
-- Only a microphone of our own that is always open keeps the whole sentence. iOS allows it (background audio); the orange dot stays on, calls interrupt it, and it may fail to open again in the background.
-- Nobody has published what an open microphone costs on an iPhone 15 to 17. All numbers found are guesses.
-- To find the phrase: microWakeWord (Apache-2.0, 60 KB, trained with made-up voices) after a voice detector (Silero, MIT). Porcupine has no Turkish and no free use any more.
-- First trials, 30 minutes each: ten times "Hey Siri, Freefall dinle" with a dark, locked phone (all ten open the microphone, within 1 s); then mean power with and without an open microphone, 15 minutes each.
-  Below 150 mW more and back within 2 s after a call it is worth building.
-
 ### What fails on 27.3, looked at more closely (Codex, 2026-12-26)
 
 - Not closed for good: on the same model, an iPhone 17 Pro Max with 27.3, others read the screen and open apps through the loop on Wi-Fi with a record that was brought along
@@ -49,3 +40,12 @@ Not known: whether beta 4 goes to 27.3.1 in one step, whether a backup of the be
   and a reading and a press. Each step alone, so that one knows which one fails.
 - If our own way does not work: the way of the Mac over Tailscale, opened on Wi-Fi, lived for 84 minutes on mobile data (F7), 0.3 to 9.5 s a request. Without that, what needs no screen still works.
 - Worth building before: the log should name the step at which the way in fails (TCP, pairing check, listener, second TCP, TLS, services).
+
+## "Hey ajan, saat kaç" ("Now" item 6)
+
+- Every way of Apple's starts the app after the phrase, and what is said in the same breath is lost: Vocal Shortcuts, "Hey Siri" with a shortcut (its phrases take no free text), Voice Control, Sound Recognition.
+- Only a microphone of our own that is always open keeps the whole sentence. iOS allows it (background audio); the orange dot stays on, calls interrupt it, and it may fail to open again in the background.
+- Nobody has published what an open microphone costs on an iPhone 15 to 17. All numbers found are guesses.
+- To find the phrase: microWakeWord (Apache-2.0, 60 KB, trained with made-up voices) after a voice detector (Silero, MIT). Porcupine has no Turkish and no free use any more.
+- First trials, 30 minutes each: ten times "Hey Siri, Freefall dinle" with a dark, locked phone (all ten open the microphone, within 1 s); then mean power with and without an open microphone, 15 minutes each.
+  Below 150 mW more and back within 2 s after a call it is worth building.

@@ -1,5 +1,6 @@
 import CoreLocation
 import MapKit
+import Reflex
 
 /// Where the owner is, or a place he names.
 @MainActor
@@ -11,7 +12,7 @@ final class Places: NSObject, CLLocationManagerDelegate {
     }
 
     private let manager = CLLocationManager()
-    private var asking: CheckedContinuation<Void, Never>?
+    private var asking: [CheckedContinuation<Void, Never>] = []
 
     override init() {
         super.init()
@@ -32,11 +33,77 @@ final class Places: NSObject, CLLocationManagerDelegate {
         guard let found = try await MKGeocodingRequest(addressString: name)?.mapItems.first else { throw Hands.Failure.noPlace }
         return Place(location: found.location, name: name)
     }
+    /// What is nearest around him. It is asked for by the word alone: with "en yakın" before it Apple looks for a name.
+    func near(_ word: String) async throws -> String {
+        // behind other apps iOS shows no question, and nobody would ever answer it
+        if UIApplication.shared.applicationState == .active { await ask() }
+        guard [.authorizedWhenInUse, .authorizedAlways].contains(manager.authorizationStatus) else { throw Hands.Failure.notAllowed(.place) }
+        guard manager.accuracyAuthorization == .fullAccuracy else { throw Hands.Failure.onlyRoughly }
+        let here = try await exactLocation()
+        let request = MKLocalSearch.Request(naturalLanguageQuery: word, region: MKCoordinateRegion(center: here.coordinate, latitudinalMeters: Self.around, longitudinalMeters: Self.around))
+        request.resultTypes = .pointOfInterest
+        let search = MKLocalSearch(request: request)
+        let limit = Task {
+            try await Task.sleep(for: Self.timeToSearch)
+            search.cancel()
+        }
+        defer { limit.cancel() }
+        do {
+            let places = try await search.start().mapItems.compactMap { item in item.name.map { NearbyPlace(name: $0, street: Self.street(of: item), distance: item.location.distance(from: here)) } }
+            return Nearby.answer(places, word: word)
+        } catch MKError.placemarkNotFound {
+            return Nearby.answer([], word: word)
+        }
+    }
+
+    /// Meters. Apple takes this as a hint only.
+    private static let around = 6_000.0
+    /// Meters. Indoors there is often nothing better than the second.
+    private static let exact = 100.0
+    private static let useful = 500.0
+    private static let fresh = Duration.seconds(60)
+    /// Both together are less than the Mac waits (`NEAR_PATIENCE` in `mac/src/agent/errand.rs`).
+    private static let timeToFind = Duration.seconds(5)
+    private static let timeToSearch = Duration.seconds(6)
+
+    /// "Mannerheimintie 14, Helsinki" without the town, which he knows.
+    private static func street(of item: MKMapItem) -> String? {
+        item.address.flatMap { ($0.shortAddress ?? $0.fullAddress).split(whereSeparator: { ",\n".contains($0) }).first.map(String.init) }.flatMap { $0 == item.name ? nil : $0 }
+    }
+
+    private static func isWithin(_ meters: Double, _ location: CLLocation) -> Bool {
+        (0...meters).contains(location.horizontalAccuracy) && -location.timestamp.timeIntervalSinceNow < fresh / .seconds(1)
+    }
+
+    /// Where he is, well enough to say how far he has to walk: at once if it is known, else the best that comes within a few seconds.
+    private func exactLocation() async throws -> CLLocation {
+        if let known = manager.location, Self.isWithin(Self.exact, known) { return known }
+        let looking = Task { () throws -> CLLocation? in
+            var best: CLLocation?
+            do {
+                for try await update in CLLocationUpdate.liveUpdates() {
+                    if update.authorizationDenied || update.authorizationDeniedGlobally || update.authorizationRestricted { throw Hands.Failure.notAllowed(.place) }
+                    if update.insufficientlyInUse { throw Hands.Failure.notInUse }
+                    guard let location = update.location, Self.isWithin(Self.useful, location) else { continue }
+                    if Self.isWithin(Self.exact, location) { return location }
+                    if best.map({ location.horizontalAccuracy < $0.horizontalAccuracy }) ?? true { best = location }
+                }
+            } catch is CancellationError {}
+            return best
+        }
+        let limit = Task {
+            try await Task.sleep(for: Self.timeToFind)
+            looking.cancel()
+        }
+        defer { limit.cancel() }
+        guard let found = try await looking.value else { throw Hands.Failure.noPlace }
+        return found
+    }
 
     func ask() async {
         guard manager.authorizationStatus == .notDetermined else { return }
         await withCheckedContinuation { continuation in
-            asking = continuation
+            asking.append(continuation)
             manager.requestWhenInUseAuthorization()
         }
     }
@@ -45,8 +112,8 @@ final class Places: NSObject, CLLocationManagerDelegate {
         let isDecided = manager.authorizationStatus != .notDetermined
         MainActor.assumeIsolated {
             guard isDecided else { return }
-            asking?.resume()
-            asking = nil
+            asking.forEach { $0.resume() }
+            asking = []
         }
     }
 }

@@ -15,6 +15,8 @@ const HANDS_PATIENCE: Duration = Duration::from_secs(5);
 
 /// The phone may have to ask the owner whom he means, and gives him 40 s for it.
 const WHO_PATIENCE: Duration = Duration::from_secs(45);
+/// The phone gives itself 5 s to find out where the owner is and 6 s for the places.
+const NEAR_PATIENCE: Duration = Duration::from_secs(13);
 
 const WEATHER: &str = "com.apple.weather";
 
@@ -87,11 +89,17 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         let other_way = if self.phone.is_in_reach() { "do it on the screen" } else { "end with fail" };
         let Some(hands) = self.task.hands.clone() else { return refuse(format!("the phone cannot do this by itself now; {other_way}")) };
         let (id, order) = if leaves_nothing { (format!("{:016x}", rand::random::<u64>()), order) } else { self.task.book.intend_order(&order, now())?.or_else(refuse)? };
-        for _ in 0..2 {
+        // whatever takes long on the phone has its own limit there, and asking the same again would only wait for it twice
+        let tries = if order.names_somebody() || matches!(order, Order::Near { .. }) { 1 } else { 2 };
+        for _ in 0..tries {
             let (reply, answer) = oneshot::channel();
             // an app that has gone does not answer
             let _ = hands.send(Errand { id: id.clone(), order: order.clone(), reply });
-            let patience = if order.names_somebody() { WHO_PATIENCE } else { HANDS_PATIENCE };
+            let patience = match &order {
+                order if order.names_somebody() => WHO_PATIENCE,
+                Order::Near { .. } => NEAR_PATIENCE,
+                _ => HANDS_PATIENCE,
+            };
             match tokio::time::timeout(patience, answer).await {
                 Ok(Ok(Ok(text))) => {
                     // a question says nothing about the step before it, which may be a message whose proof nobody has seen yet
