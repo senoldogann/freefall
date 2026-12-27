@@ -469,6 +469,18 @@ impl Runner {
         Some((job, card))
     }
 
+    /// Whether he answered the card that is open, and not one before it with the same question. Where he does something himself, the rest of the
+    /// card says who goes on when he is done, and that may just have changed.
+    pub fn belongs_to_open(&self, jobs: &dyn Keep, about: &str) -> bool {
+        let Some((_, card)) = self.open_call(jobs) else { return false };
+        if self.open_gate(jobs).is_some() {
+            let mut lines = about.split('\n');
+            lines.next() == Some(card.question.as_str()) && lines.next() == Some(card.place.as_str())
+        } else {
+            about == card.id()
+        }
+    }
+
     /// Something has changed that may have been in the way.
     pub fn wake(&mut self) {
         self.pause = None;

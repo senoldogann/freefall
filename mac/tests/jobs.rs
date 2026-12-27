@@ -1067,3 +1067,59 @@ async fn an_app_that_shows_nothing_yet_is_waited_for_but_not_for_ever() {
         assert!(problem.is_some_and(|why| why.contains("06:41")) && steps[1] < Duration::from_secs(8), "{answer} ms: {steps:?}");
     }
 }
+
+/// An answer belongs to the card he saw, not to another one that asks the same question.
+#[tokio::test(start_paused = true)]
+async fn a_yes_belongs_only_to_the_card_he_saw() {
+    let (scenario, world, fate, catalog) = (&SCENARIOS[1], World::new(), Fate::new(&[]), catalog());
+    let mut team = Team::new(scenario, &world, &Arc::default(), &fate, &catalog, Claude::new(scenario, true, false, 0));
+    let now = team.now();
+    let card = |content: &str| Inquiry { question: "Göndereyim mi?".into(), place: "Ali, WhatsApp".into(), content: content.into(), yes: "Gönder".into() };
+    let (first, second) = (card("15:00"), card("Yarın görüşürüz"));
+    let parked = job(scenario, "a1", now)
+        .begun(1)
+        .parked(1, Gate::answer(first.clone(), now))
+        .begun(2)
+        .parked(2, Gate::answer(second.clone(), now));
+    jobs::save(&mut team.disk, parked).expect("the disk works");
+    let mut runner = Runner::default();
+
+    // the first card is open: the answer for the second does nothing, the right one counts
+    runner.go_on(&mut team).await.expect("the disk works");
+    assert_eq!(runner.open_call(&team.disk).map(|(_, card)| card), Some(first.clone()));
+    assert!(!runner.belongs_to_open(&team.disk, &second.id()));
+    assert!(runner.belongs_to_open(&team.disk, &first.id()));
+
+    // the second card is open now: the answer on its way for the first does nothing
+    runner.answer(&mut team.disk, false, now).expect("the disk works");
+    runner.go_on(&mut team).await.expect("the disk works");
+    assert_eq!(runner.open_call(&team.disk).map(|(_, card)| card), Some(second.clone()));
+    assert!(!runner.belongs_to_open(&team.disk, &first.id()));
+    assert!(runner.belongs_to_open(&team.disk, &second.id()));
+}
+
+/// A card of his own hand says in its content who goes on when he is done, and that may just have changed.
+#[tokio::test(start_paused = true)]
+async fn a_card_by_hand_is_answered_when_its_content_has_changed() {
+    let (scenario, world, fate, catalog) = (&SCENARIOS[1], World::new(), Fate::new(&[]), catalog());
+    let mut team = Team::new(scenario, &world, &Arc::default(), &fate, &catalog, Claude::new(scenario, true, false, 0));
+    let now = team.now();
+    let gate = Gate {
+        need: Need::Hand,
+        card: Inquiry { question: "Bunu senin yapman gerekiyor".into(), place: "Safari".into(), content: "Ali'ye yaz. Bitince devam ederim.".into(), yes: "Devam".into() },
+        apps: vec!["com.apple.mobilesafari".into()],
+        page: Vec::new(),
+        since: now,
+        was_led: false,
+    };
+    jobs::save(&mut team.disk, Job::of_one("a1", "Ali'ye yaz", false, gate, &[], now)).expect("the disk works");
+    let mut runner = Runner::default();
+    runner.go_on(&mut team).await.expect("the disk works");
+    let seen = runner.open_call(&team.disk).map(|(_, card)| card).expect("he is asked");
+    // what is under the card changes once nobody watches him any more
+    let job = jobs::find(&team.disk, "a1").cloned().expect("the job").on_his_word(1);
+    jobs::save(&mut team.disk, job).expect("the disk works");
+    let changed = runner.open_call(&team.disk).map(|(_, card)| card).expect("still open");
+    assert_ne!(seen.id(), changed.id());
+    assert!(runner.belongs_to_open(&team.disk, &seen.id()));
+}
