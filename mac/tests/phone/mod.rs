@@ -1200,10 +1200,37 @@ impl Device for SimulatedPhone {
         Ok(())
     }
 
-    async fn drag(&mut self, start: Spot, _end: Spot, _time: Duration) -> Result<(), PhoneError> {
+    async fn drag(&mut self, start: Spot, end: Spot, time: Duration) -> Result<(), PhoneError> {
         if start.x == 0.0 {
             lock(&self.eyes.state).leave();
+            return Ok(());
         }
+        // straight and lifted at full speed: the page rolls on by about half that speed
+        let travel = (start.y - end.y) * 956.0;
+        let roll = travel / time.as_secs_f64().max(0.001) / 2.0;
+        let rows = ((travel + roll) / 60.0).round() as i64;
+        let mut state = lock(&self.eyes.state);
+        let last = state.rows().len().saturating_sub(ROWS_ON_A_PAGE) as i64;
+        state.scrolled = (state.scrolled as i64 + rows).clamp(0, last.max(0)) as usize;
+        state.moves += 1;
+        Ok(())
+    }
+
+    /// A page rolls on after a finger that lifts at speed, by about half that speed; one that rests first stops
+    /// where it lifted. Rows stand 60 points apart on a screen 956 points high.
+    async fn slide(&mut self, start: Spot, end: Spot) -> Result<(), PhoneError> {
+        let points = freefall::watch::movement(start, end);
+        let (Some((start, _)), Some((end, _))) = (points.first(), points.last()) else { return Ok(()) };
+        let travel = (start.y - end.y) * 956.0;
+        let lift_speed = points.windows(2).rev().find(|pair| pair[0].0.y != pair[1].0.y).map_or(0.0, |pair| {
+            (pair[0].0.y - pair[1].0.y).abs() * 956.0 / pair[0].1.as_secs_f64().max(0.001)
+        });
+        let roll = if lift_speed > 200.0 { lift_speed / 2.0 } else { 0.0 };
+        let rows = ((travel + roll.copysign(travel)) / 60.0).round() as i64;
+        let mut state = lock(&self.eyes.state);
+        let last = state.rows().len().saturating_sub(ROWS_ON_A_PAGE) as i64;
+        state.scrolled = (state.scrolled as i64 + rows).clamp(0, last.max(0)) as usize;
+        state.moves += 1;
         Ok(())
     }
 
