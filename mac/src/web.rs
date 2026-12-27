@@ -91,7 +91,8 @@ impl Searcher {
             let start = Instant::now();
             let answer = tokio::time::timeout(LONGEST, answer).await.map_err(|_| BrainError::Silent)??;
             info!(ms = start.elapsed().as_millis(), letters = answer.len(), "looked up on the internet");
-            if answer.trim() == NOT_FOR_THE_INTERNET {
+            // he may give a reason after it, against his instructions
+            if answer.split_whitespace().next().is_some_and(|first| first.trim_end_matches('.') == NOT_FOR_THE_INTERNET) {
                 return Err(BrainError::Refused("this is about somebody the owner knows or about his own things, and nobody looks that up".into()));
             }
             Ok(answer.split_whitespace().collect::<Vec<_>>().join(" "))

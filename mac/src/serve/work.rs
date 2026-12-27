@@ -24,7 +24,6 @@ use crate::core::job::Alone;
 use crate::core::order::{self, Order};
 use crate::core::prompt;
 use crate::core::provider::Provider;
-use crate::core::public;
 use crate::core::screen::Screen;
 use crate::core::words::fold;
 use crate::jobs::Book;
@@ -97,6 +96,9 @@ pub(super) struct Unproven {
     pub(super) pattern: Option<String>,
     pub(super) report: Report,
 }
+
+/// What was looked up longer ago than this is looked up again: he may have paused, turned away and come back hours later.
+const STILL_TRUE: Duration = Duration::from_secs(60);
 
 impl Service {
     pub(super) async fn open_up(&mut self, reach: &mut Reach<'_>) -> Result<Result<(), &'static str>, PhoneError> {
@@ -314,7 +316,7 @@ impl Service {
                     },
                     Some(Question { text, reply }) = lookups.recv() => {
                         let begun = ahead.take();
-                        let is_taken = begun.as_ref().is_some_and(|ahead| public::taken(&text, &ahead.words, now().date()));
+                        let is_taken = begun.as_ref().is_some_and(|ahead| ahead.started.elapsed() < STILL_TRUE && fold(&text) == fold(&ahead.words));
                         if let Some(ahead) = &begun {
                             info!(is_taken, ms = ahead.started.elapsed().as_millis(), "searched ahead");
                         }
