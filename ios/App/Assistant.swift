@@ -104,7 +104,7 @@ final class Assistant {
     /// When it last began or ceased to listen.
     @ObservationIgnored private var lastTurn = ContinuousClock.now
     /// What the Mac was told to do and has not reported on.
-    @ObservationIgnored private var errand: Errand?
+    @ObservationIgnored private var errand: Errand? { didSet { if errand == nil { lostAt = nil } } }
     /// Whether a Mac may have it already.
     @ObservationIgnored private var wasSent = false
     /// Since when it waits for a Mac.
@@ -772,7 +772,8 @@ final class Assistant {
             link.send(.settings(WireSettings(trust.current(at: .now))))
             if let address = PrivateNetwork.address { link.send(.place(address, port: ownWay.state.port)) }
         }
-        guard phase == .working || phase == .asking else { return }
+        // what the phone does or asks by itself has no need of the Mac
+        guard phase == .working || phase == .asking, errand != nil || job != nil else { return }
         waiting?.cancel()
         guard isThere else { return waitForMac() }
         // iOS may wake the app for the Mac before the end of the wait was noticed
