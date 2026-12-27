@@ -26,7 +26,7 @@ use crate::consent::Inquiry;
 use crate::core::catalog::App;
 use crate::core::job;
 use crate::core::narrate::Doing;
-use crate::core::order::Order;
+use crate::core::order::{Order, Receipt};
 use crate::core::page::{Correction, Forgotten, Page};
 use crate::core::settings::Settings;
 use crate::phone::Phone;
@@ -97,7 +97,7 @@ pub enum FromApp {
     /// The app has answered him by itself, so what was said here before that is not the last thing any more.
     Answered,
     /// What came of `ToApp::Order`: what to tell the owner, or why it did not work.
-    Did { id: String, is_done: bool, text: String },
+    Did { id: String, #[serde(flatten)] receipt: Receipt },
     /// Sent after every greeting and whenever the owner changes something.
     Settings { settings: Settings },
     /// The owner does not want the task or job with this number any more.
@@ -546,6 +546,11 @@ impl Companion {
         }
     }
 
+    /// Whether the line is known to have ended. One that died without a word is found out later.
+    pub fn is_gone(&self) -> bool {
+        self.incoming.is_closed()
+    }
+
     /// Whether the app on the phone is new enough for this.
     pub fn knows(&self, order: &Order) -> bool {
         self.orders.iter().any(|kind| kind == order.kind())
@@ -648,6 +653,17 @@ mod tests {
     }
 
 
+    #[tokio::test]
+    async fn a_line_that_has_ended_is_known_before_anything_is_sent_on_it() {
+        let (own, theirs) = tokio::io::duplex(64);
+        let (reader, writer) = tokio::io::split(own);
+        let mut app = Companion::over(BufReader::new(reader), writer, Greeting { orders: Vec::new(), has_introduction: false, seal: [0; 32], records: None });
+        assert!(!app.is_gone());
+        drop(theirs);
+        assert!(app.incoming.recv().await.is_none());
+        assert!(app.is_gone());
+    }
+
     /// The page of the link is seen by whoever is in the private network, so the key must not be on it.
     #[test]
     fn the_link_to_this_mac_proves_its_address_and_nothing_else() {
@@ -659,6 +675,14 @@ mod tests {
     }
     use crate::core::guard::Mode;
     use crate::core::page::{Kind, Row};
+
+    #[test]
+    fn receipt_history_survives_the_wire() {
+        let read = |extra: &str| serde_json::from_str::<FromApp>(&format!(r#"{{"type":"did","id":"fixture","is_done":false,"text":"fixture"{extra}}}"#)).expect("an answer");
+        let old = read("");
+        assert_eq!(old, read(r#","prior_unknown":false"#));
+        assert_ne!(old, read(r#","prior_unknown":true"#));
+    }
 
     #[test]
     fn both_sides_speak_the_same_lines() {

@@ -48,6 +48,9 @@ pub use proof::Proof;
 
 /// A task that is not done after this many looks at the screen will not get done.
 const MOST_CALLS: usize = 25;
+/// Stands under the page of the last look, so that a request that got stuck is not just over: he hears where it stands, and what he can do himself
+/// he does, and it goes on after him.
+const LAST_LOOK: &str = "\nThis is the last look. Write one line and nothing after it: done only if all of it is done; need hand \"...\", or need with another KIND, if the owner can take the next step himself, and you go on after him; else fail. Say in it to him, in a few plain words of his language (\"sen\" and not \"siz\"), how far it came and what is missing.";
 const MOST_DENIALS: usize = 2;
 /// How long something may take to appear by itself on a page that holds still.
 const PATIENCE: Duration = Duration::from_millis(900);
@@ -144,7 +147,16 @@ pub struct Errand {
     /// The app carries out each number once and answers it as often as it is asked.
     pub id: String,
     pub order: Order,
-    pub reply: oneshot::Sender<Result<String, String>>,
+    pub reply: OrderReply,
+}
+
+pub struct OrderReply(pub(crate) oneshot::Sender<order::Receipt>);
+
+impl OrderReply {
+    /// An ordinary answer, including a refusal before an order could be sent.
+    pub fn send(self, answer: Result<String, String>) -> Result<(), order::Receipt> {
+        self.0.send(order::Receipt { is_done: answer.is_ok(), text: answer.unwrap_or_else(|why| why), prior_unknown: false })
+    }
 }
 
 /// How a task went.
@@ -550,7 +562,8 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
             }
             let (shown, maps) = (screen::render(&self.now), self.new_maps(""));
             let view = if self.phone.is_in_reach() { View::Screen(&shown) } else { View::Nothing };
-            message = Some(format!("{}\n{maps}{}", walk.results.join("\n"), view.text()));
+            let end = if thoughts + 1 == self.calls { LAST_LOOK } else { "" };
+            message = Some(format!("{}\n{maps}{}{end}", walk.results.join("\n"), view.text()));
         }
         Ok(self.report(Outcome::Failed(format!("{} kez baktım, tamamlayamadım", self.calls)), self.calls, is_out_of_date))
     }

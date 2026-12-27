@@ -347,13 +347,13 @@ impl Service {
                 _ = ticks.tick() => {
                     self.look_at_limit();
                     self.catch_up(guess, app.as_ref())?;
-                    // nobody has finished that sentence, and everything else would wait for it
-                    if asked.is_none()
-                        && last_heard.elapsed() >= SENTENCE
-                        && let Some(guess) = guess.take()
+                    // the phone did it by itself, or he said no more: such a guess must not hold anything up, nor be taken for the same words later
+                    if asked.is_none() && hearing.is_none() && last_heard.elapsed() > SENTENCE
+                        && let Some(old) = guess.take()
                     {
-                        self.forget(&guess);
+                        self.forget(&old);
                     }
+                    self.own_up(app.as_ref())?;
                     if is_quiet && last_heard.elapsed() > BEFORE_OWED && !self.has_work(true) {
                         self.tell_owed(app.as_ref())?;
                     }
@@ -369,6 +369,7 @@ impl Service {
                         while let Some(plan) = schedule::due(self.plans.all(), now()).filter(|_| !self.runner.is_undisturbed(&self.jobs, now())) {
                             self.debts.owe(&plan, now())?;
                             self.plans.begin(plan.id, now())?;
+                            self.show_plans(Some(line));
                             self.keep_appointment_from_afar(&plan, reach.again(), &catalog, line).await?;
                             last_heard = Instant::now();
                         }

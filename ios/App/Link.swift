@@ -8,6 +8,8 @@ enum ToMac: Encodable {
     struct Outcome: Equatable, Codable {
         let isDone: Bool
         let text: String
+        /// The list of what was done could not be read, so an earlier sending of the same number may have been carried out.
+        var priorUnknown: Bool? = nil
     }
 
     case hello(nonce: String, isPaired: Bool, hasIntroduction: Bool)
@@ -47,6 +49,7 @@ enum ToMac: Encodable {
         case isGiven = "is_given", about
         case isCalled = "is_called"
         case isDone = "is_done"
+        case priorUnknown = "prior_unknown"
     }
 
     func encode(to encoder: any Encoder) throws {
@@ -75,6 +78,7 @@ enum ToMac: Encodable {
         case let .did(id, outcome):
             try fields.encode(id, forKey: .id)
             try fields.encode(outcome.isDone, forKey: .isDone)
+            try fields.encodeIfPresent(outcome.priorUnknown, forKey: .priorUnknown)
             try write("did", outcome.text)
         case let .settings(settings):
             try fields.encode("settings", forKey: .type)
@@ -124,6 +128,15 @@ struct Plan: Codable, Identifiable, Equatable, Sendable {
 }
 
 struct FromMac: Decodable {
+    /// More than a thought: a step on the phone, or a question to the owner before one.
+    var isWork: Bool {
+        switch type {
+        case .working: doing != .thinking
+        case .look, .ask, .order: true
+        default: false
+        }
+    }
+
     enum Kind: String, Decodable {
         case hello, ready, pong, known, working, look, ask, order, done, answer, failed, report, plans, memory, brains, notices, job, bell, introduction
         #if DEBUG

@@ -43,6 +43,7 @@ impl BrainError {
             Self::Status { trouble, .. } => trouble.clone(),
             Self::Costs(_) => Trouble::Costs,
             Self::Start(_) => Trouble::Absent,
+            Self::Refused(why) if crate::core::provider::is_declined(why) => Trouble::Declined,
             Self::Stopped(_) | Self::Silent | Self::Refused(_) => Trouble::Unreachable,
         }
     }

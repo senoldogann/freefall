@@ -77,6 +77,15 @@ struct FreefallApp: App {
                 if parts[0] == "key" { return Assistant.shared.brains.keep(parts[2], for: provider) }
             }
             // as if Camera Control had opened the app
+            // the same, and a voice says something then
+            if words.hasPrefix("button:") {
+                let sentence = words.replacing("button:", with: "")
+                Task {
+                    await Assistant.shared.rehearseNext(sentence, for: key)
+                    try? await Assistant.shared.visitor.press(on: "a rehearsed button")
+                }
+                return
+            }
             if words == "button" { Task { try? await Assistant.shared.visitor.press(on: "a rehearsed button") }; return }
             if words.hasPrefix("page:") { rehearsedPage = words; return }
             for (word, key) in [("look:", Taste.lookKey), ("family:", Taste.familyKey), ("size:", Taste.sizeKey)] where words.hasPrefix(word) {
