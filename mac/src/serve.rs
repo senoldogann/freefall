@@ -42,10 +42,9 @@ use crate::handover::Verdict;
 use crate::jobs::Runner;
 use crate::keeper::Keeper;
 use crate::phone::{self, Phone, PhoneError};
-use crate::remote;
 use crate::setup;
 use crate::store::{self, Apps, Choices, Habits, Jobs, Layouts, Plans, StoreError};
-use crate::way::{Kind, Route, Way};
+use crate::way::{self, Kind, Route, Way};
 use ahead::Ahead;
 use asleep::reach;
 use heed::within;
@@ -530,17 +529,21 @@ impl Service {
                         ahead.look(|last| phone.look_ahead(last));
                     }
                 }
-                Some(Some(FromApp::Place { address })) => {
-                    if store::anywhere(&self.udid)?.is_none_or(|known| known.address != address) && remote::is_private(address) {
+                Some(Some(FromApp::Place { address, port })) => {
+                    let known = store::anywhere(&self.udid)?;
+                    let moved = known.as_ref().is_none_or(|known| known.address != address);
+                    if let Some(port) = way::told(known.as_ref(), address, port) {
                         info!("the phone can be reached from anywhere");
-                        store::keep_place(address)?;
+                        store::keep_place(address, port)?;
                         self.way.moves(store::anywhere(&self.udid)?);
-                        // the way home would end at the door
-                        if phone.way().kind == Kind::Network {
+                        // the way home would end at the door; a new port alone ends nothing
+                        if moved && phone.way().kind == Kind::Network {
                             return Ok(End::Gone);
                         }
-                        self.hang_bell().await;
-                        self.show_bell(app.as_ref()).await;
+                        if moved {
+                            self.hang_bell().await;
+                            self.show_bell(app.as_ref()).await;
+                        }
                     }
                 }
                 // the app somebody talks about can open before the sentence is over

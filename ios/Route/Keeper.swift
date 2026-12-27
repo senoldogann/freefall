@@ -178,8 +178,10 @@ actor Keeper {
         guard !Task.isCancelled else { return true }
         let answer = await holder.open()
         switch answer {
-        case let .ready(ms, failures):
+        case let .ready(ms, port, failures):
             _ = record(failures)
+            // the Mac calls there, too
+            change { $0.port = port }
             // Keep it even if this attempt was cancelled. It may be the last one for a long time.
             isOpen(holder, "open after \(Int(ms)) ms")
             return true

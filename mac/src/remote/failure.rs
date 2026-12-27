@@ -22,6 +22,7 @@ pub enum Stage {
 #[serde(rename_all = "snake_case")]
 pub enum PortSource {
     Bonjour,
+    Announced,
     LastGood,
     Usual,
     Explicit,

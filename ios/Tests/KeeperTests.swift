@@ -1,7 +1,16 @@
+import Foundation
 import Synchronization
 import Testing
 
 struct KeeperTests {
+    @Test("A state from before carries no port, and one from now does")
+    func statePort() throws {
+        let before = try JSONDecoder().decode(RouteWire.State.self, from: Data(#"{"hasWay":true,"isIntroduced":true,"address":"100.64.0.42","isShutOut":false}"#.utf8))
+        #expect(before.port == nil)
+        let now = try JSONDecoder().decode(RouteWire.State.self, from: Data(#"{"hasWay":true,"isIntroduced":true,"address":"100.64.0.42","port":58104,"isShutOut":false}"#.utf8))
+        #expect(now.port == 58104)
+    }
+
     @Test("An opening that succeeds after cancellation is kept and watched")
     func keepsCancelledSuccess() async throws {
         let route = RouteProbe()
@@ -10,11 +19,12 @@ struct KeeperTests {
         try await wait(for: "the first attempt") { await route.attempts == 1 }
 
         await keeper.moved(to: .mobile)
-        await route.complete(1, with: .ready(ms: 0, after: []))
+        await route.complete(1, with: .ready(ms: 0, port: 58104, after: []))
 
         try await wait(for: "a watch on the open way") { await route.isWatched }
         #expect(await route.cancelled[1] == true)
         #expect(await keeper.state.hasWay)
+        #expect(await keeper.state.port == 58104)
         await route.endWatch()
     }
 
@@ -28,7 +38,7 @@ struct KeeperTests {
         await route.pauseNextCheck()
         let movement = Task { await keeper.moved(to: .mobile) }
         try await wait(for: "the engine check") { await route.isChecking }
-        await route.complete(1, with: .ready(ms: 0, after: []))
+        await route.complete(1, with: .ready(ms: 0, port: 58104, after: []))
         try await wait(for: "a watch while the check is pending") { await route.isWatched }
         #expect(await route.cancelled[1] == false)
 
@@ -50,7 +60,7 @@ struct KeeperTests {
         try await wait(for: "a replacement before the first attempt finishes") { await route.attempts == 2 }
         await route.complete(1, with: .failed([]))
         try await wait(for: "the first attempt to return") { await route.cancelled[1] != nil }
-        await route.complete(2, with: .ready(ms: 0, after: []))
+        await route.complete(2, with: .ready(ms: 0, port: 58104, after: []))
 
         try await wait(for: "a watch on the replacement") { await route.isWatched }
         #expect(await route.cancelled[1] == true)
@@ -69,7 +79,7 @@ struct KeeperTests {
 
         await route.foundOpenWay()
         await keeper.check()
-        await route.complete(1, with: .ready(ms: 0, after: []))
+        await route.complete(1, with: .ready(ms: 0, port: 58104, after: []))
 
         try await wait(for: "the first attempt to return") { await route.cancelled[1] != nil }
         #expect(await route.cancelled[1] == false)

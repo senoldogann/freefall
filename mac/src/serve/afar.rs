@@ -26,9 +26,8 @@ use crate::core::screen::Screen;
 use crate::core::words::fold;
 use crate::phone::{Phone, PhoneError};
 use crate::ports::Device;
-use crate::remote;
 use crate::store;
-use crate::way::{Route, Way};
+use crate::way::{self, Route, Way};
 
 /// After this long without a word nobody needs this Mac. An app that is still open calls again.
 const SILENCE: Duration = Duration::from_secs(120);
@@ -353,10 +352,10 @@ impl Service {
                 // our own app is in front, and he was somewhere else
                 Some(FromApp::StepAside) if within_phone.is_ready => within_phone.bring_back(),
                 // the tunnel of the app has an address of its own in the private network
-                Some(FromApp::Place { address }) => {
-                    if store::anywhere(&self.udid)?.is_none_or(|known| known.address != address) && remote::is_private(address) {
+                Some(FromApp::Place { address, port }) => {
+                    if let Some(port) = way::told(store::anywhere(&self.udid)?.as_ref(), address, port) {
                         info!("the phone can be reached from anywhere");
-                        store::keep_place(address)?;
+                        store::keep_place(address, port)?;
                     }
                 }
                 Some(FromApp::Hearing { text }) => {
