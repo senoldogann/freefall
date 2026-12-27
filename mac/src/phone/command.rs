@@ -172,7 +172,7 @@ impl Phone {
     }
 }
 
-fn close_later<T: Send + 'static>(connection: T) {
+pub(super) fn close_later<T: Send + 'static>(connection: T) {
     tokio::spawn(async move {
         tokio::time::sleep(LINGERING).await;
         drop(connection);

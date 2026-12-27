@@ -17,6 +17,25 @@ The owner's wish: install it, set it up and use it with nothing but an iPhone, i
 The order that costs the least if something fails: first what could end it all (a phone that never saw a Mac; the review for TestFlight), then the brain on the
 phone, then the rest.
 
+## The brain on the phone: where it may live (researched for steps c and d, nothing tried yet)
+
+- **In the app, not in the packet tunnel.** Apple's technote rules out hosting other work in a tunnel provider
+  (developer.apple.com/documentation/technotes/tn3120-expected-use-cases-for-network-extension-packet-tunnel-providers), and one developer
+  of Apple named 50 MiB as its limit on iOS 15 and 16 (developer.apple.com/forums/thread/73148). That is no promise for iOS 27.
+- **What he starts is finished, what is suspended goes on later.** A suspended app runs nothing. `BGContinuedProcessingTask` (iOS 26) lets a
+  task that he started go on, visibly, with progress and a way to stop it; `BGProcessingTask` runs when iOS likes, so it is no clock
+  (developer.apple.com/videos/play/wwdc2025/227). A planned job can therefore remind him at its time, but nothing found promises that it
+  runs then on a phone without a Mac. Freefall's own tunnel stays open on a locked phone (measured 2026-12-26); whether that is enough to
+  wake the app is the question of the first trial.
+- **What is there already helps.** The ledger of jobs writes down what cannot be undone before it is done, so a job that iOS ends in the
+  middle is not repeated. Of the service, only the parts that look for the phone and watch the sign-in on the Mac have no use there.
+- **Keys and memory** lie in the Keychain and in protected files of this phone alone. While it is locked they may not be readable: then work
+  waits, nothing is made anew and nothing is weakened.
+
+Two trials decide, both on the real phone with made-up data: (1) a visible job of three steps, the phone locked for 5 to 10 min in the
+middle: finished once, or honestly stopped and gone on with, never twice. (2) An hour of ordinary use with the memory of app and tunnel
+written down, and after a lock and an end by iOS everything still there.
+
 ## For others
 
 - **English.** Some 2,200 texts in the app and the service are Turkish, the parser (`ios/Reflex`) understands Turkish only, and names of buttons are known in Turkish,
