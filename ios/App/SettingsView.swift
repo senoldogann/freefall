@@ -168,12 +168,12 @@ private struct PlansPage: View {
 
     var body: some View {
         let book = assistant.planBook
-        PlansScreen(plans: book.listing, removal: book.note, isMacThere: assistant.isMacThere, isEditing: isEditing && book.canRemove) { one in
+        PlansScreen(plans: book.listing, removal: book.note, isMacThere: assistant.isMacThere, isEditing: isEditing) { one in
             doomed = book.rows.first { $0.forLater == one }
         }
         .toolbar { EditingItem(isEmpty: book.rows.isEmpty || !book.canRemove, isEditing: $isEditing) }
         .modifier(Removal(title: "Plan silinsin mi?", doomed: $doomed, name: { $0.forLater.confirmation }) { hasChanged = !assistant.cancel($0) })
-        .alert("Plan silinmedi", isPresented: $hasChanged) { Button("Tamam") {} } message: { Text("Liste bu sırada değişti. Bir daha bak.") }
+        .alert("Plan silinmedi", isPresented: $hasChanged) { Button("Tamam") {} } message: { Text("Bu sırada liste değişti ya da Mac'inle bağlantı koptu. Bir daha bak.") }
     }
 }
 

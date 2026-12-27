@@ -11,6 +11,12 @@ struct ForLaterStateTests {
         #expect(PlanListing.saved([one]).rows == [one])
     }
 
+    @Test func onlyTheListAsItIsNowCanBeChanged() {
+        #expect(PlanListing.current([one]).canRemove(after: nil) && PlanListing.current([one]).canRemove(after: .uncertain))
+        #expect(!PlanListing.current([one]).canRemove(after: .waiting))
+        #expect(!PlanListing.saved([one]).canRemove(after: nil) && !PlanListing.unseen.canRemove(after: nil))
+    }
+
     @Test func confirmationKeepsTheTimeAndName() {
         #expect(one.confirmation == "Deneme")
         let named = ForLater(id: "2", title: "Yarın 09.00", detail: "İkinci deneme")

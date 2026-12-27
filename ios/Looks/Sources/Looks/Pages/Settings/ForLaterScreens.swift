@@ -52,7 +52,11 @@ public struct PlansScreen: View {
             if let removal { PageGroup { StatusLine(.calendar, removal.text, tone: removal == .waiting ? .calm : .urgent) } }
             if !plans.rows.isEmpty {
                 PageGroup {
-                    ForEach(plans.rows) { one in RemovableRow(RowLabel(one.title).detail(one.detail), isEditing: isEditing) { remove(one) } }
+                    ForEach(plans.rows) { one in
+                        let label = RowLabel(one.title).detail(one.detail)
+                        // a removable row can also be swiped away, held, and removed by VoiceOver
+                        if plans.canRemove(after: removal) { RemovableRow(label, isEditing: isEditing) { remove(one) } } else { ValueRow(label) }
+                    }
                 }
             }
         }

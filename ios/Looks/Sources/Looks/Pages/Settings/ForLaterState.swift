@@ -9,6 +9,11 @@ public enum PlanListing: Equatable, Sendable {
         }
     }
 
+    /// Whether one of them can be removed: only from the list as it is now, and one after the other.
+    func canRemove(after removal: PlanRemovalNote?) -> Bool {
+        if case .current = self { removal != .waiting } else { false }
+    }
+
     /// Nil as long as nobody knows.
     var summary: String? {
         switch self {
