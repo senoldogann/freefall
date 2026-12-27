@@ -355,6 +355,8 @@ impl Device for BridgeDevice {
     async fn go_to(&mut self, bundle_id: &str, link: Option<&str>) -> Result<(), PhoneError> {
         match self.sender.call(BridgeOp::GoTo { bundle_id: bundle_id.to_owned(), link: link.map(str::to_owned) }).await? {
             BridgeReply::Ok => Ok(()),
+            // told in words, because an older Mac would wait in vain for an answer of a kind it does not know
+            BridgeReply::Error { text } if text == PhoneError::NotInFront.to_string() => Err(PhoneError::NotInFront),
             BridgeReply::Error { text } => Err(PhoneError::Ax(AxError::Bridge(text))),
             _ => Err(PhoneError::OutOfReach),
         }

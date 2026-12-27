@@ -5,14 +5,25 @@ mod phone;
 
 use std::time::Duration;
 
-use freefall::agent::{Errand, Outcome};
-use phone::request::{Team, carry_out, carry_out_on};
+use freefall::agent::{Agent, Errand, Outcome, Proof, Task};
+use freefall::consent::Consent;
+use freefall::core::atlas::{Atlas, Told};
+use freefall::core::guard::{Limits, Mode};
+use freefall::core::job::{self, Job};
+use freefall::jobs::Book;
+use freefall::seal::Seal;
+use freefall::store::{Layouts, Plans};
+use phone::request::{Nowhere, Team, carry_out, carry_out_on};
 use phone::scene::Scene;
 use phone::{Fate, Pace, World};
 use tokio::sync::mpsc;
 
-/// WhatsApp with a list of talks that makes way for what a search finds, and a page that is longer than the screen.
 fn world() -> World {
+    world_with(&[])
+}
+
+/// WhatsApp with a list of talks that makes way for what a search finds, and a page that is longer than the screen. These pages are open.
+fn world_with(open: &[(&str, &[&str])]) -> World {
     let filler: String = (0..40).map(|index| format!("button Grup {index} -> biri\n")).collect();
     let talk: String = (0..40).map(|index| format!("text Mesaj {index}.\n")).collect();
     let scene = format!(
@@ -21,7 +32,7 @@ fn world() -> World {
          # ayşe\nback Geri\ntitle Ayşe\n{talk}field Yaz\n# mehmet ali\nback Geri\ntitle Mehmet Ali\n# selin\nback Geri\ntitle Ayla Selin\n\
          == fi.pano Pano\n# pano\ntitle Pano\nbutton Şimdi değil\nbutton Ekle -> !eklendi; +denied\n"
     );
-    World::staged(Scene::read(&scene), &[], &[], Pace { answer: Duration::from_millis(12), blank: Duration::ZERO })
+    World::staged(Scene::read(&scene), &[], open, Pace { answer: Duration::from_millis(12), blank: Duration::ZERO })
 }
 
 #[tokio::test(start_paused = true)]
@@ -308,4 +319,61 @@ async fn a_reader_that_ends_while_an_app_opens_is_replaced_at_once_or_waited_for
         assert!(matches!(report.outcome, Outcome::Done(_)) && world.page() == "pano", "{:?}", report.outcome);
         assert!((at_least..at_most).contains(&start.elapsed().as_millis()), "{held_back}: {:?}", start.elapsed());
     }
+}
+
+/// A card in WhatsApp is open, and whatever is opened, that is what is in front afterwards.
+fn world_that_stays() -> World {
+    let world = world_with(&[("net.whatsapp.WhatsApp", &["liste", "baran"])]);
+    world.end_in("net.whatsapp.WhatsApp");
+    world
+}
+
+/// An app that never came passed for open after five seconds: "done" was believed, and its search was looked for on the page of another app,
+/// which was left for that, or what stood there under the same name was pressed. A link may have led there, so whoever thinks sees what is in
+/// front.
+#[tokio::test(start_paused = true)]
+async fn an_app_that_never_comes_is_not_told_as_open() {
+    for lines in [&["open \"Pano\"", "done \"Açık.\""], &["open \"Pano\"", "tap \"Geri\""], &["find \"Pano\" \"kar\"", "look"], &["find \"App Store\" \"kar\"", "look"]] {
+        let (world, start) = (world_that_stays(), tokio::time::Instant::now());
+        let mut team = Team::new(lines, &["harmless"]);
+        team.claude.then(&["fail \"Açılmadı.\""]);
+        let report = carry_out(&world, "Panoda kar ara", Vec::new(), &mut team).await;
+        let told = team.claude.asked.get(1).map(String::as_str).unwrap_or_default();
+        assert!(told.contains("something else is in front now") && told.contains("Görüntülü ara"), "{lines:?}: {told}");
+        assert_eq!((report.thoughts, world.page().as_str(), world.moves()), (2, "baran", 0), "{lines:?}");
+        assert!((5_000..5_700).contains(&start.elapsed().as_millis()), "{lines:?}: {:?}", start.elapsed());
+    }
+}
+
+/// Whoever looks whether a part of a job was done opens the app anew. If it does not come nothing was seen, and that is no error. What was to
+/// be deleted passed for gone, because the search of the app that was in front did not find it.
+#[tokio::test(start_paused = true)]
+async fn what_cannot_be_opened_is_not_seen() {
+    for part in ["part 1 \"Panoya kar ekle\" in \"Pano\" sends proof \"Kar\"", "part 1 \"Panodan kar sil\" in \"Pano\" sends proof gone \"Kar\""] {
+        let (world, fate, catalog, seal) = (world_that_stays(), Fate::new(&[]), phone::catalog(), Seal::new(&[7; 32]));
+        let parts = job::read(&[part.to_owned()], &|_| true).expect("a part");
+        let proof = Proof::of(&Job::new("a1", "Pano", false, parts, jiff::civil::date(2026, 12, 27).at(12, 0, 0, 0)), 1).expect("a proof");
+        let (mut no_jobs, mut plans, mut layouts) = (Nowhere, Plans::load_from(&phone::nowhere(), &seal).expect("no plans"), Layouts::load_from(&phone::nowhere(), &seal).expect("nothing kept"));
+        let mut team = Team::new(&["fail \"Görünmüyor.\""], &["harmless"]);
+        let (request, (_stop, stopped)) = (proof.request(), tokio::sync::watch::channel(false));
+        let task = Task {
+            request: &request, words: "Pano", plans: &mut plans, layouts: &mut layouts, facts: Vec::new(), before: String::new(), atlas: &Atlas::default(), told: &mut Told::new(), his: Vec::new(), is_following: false, is_called: true, known: Vec::new(),
+            limits: Limits { may_change: false, apps: None }, consent: Consent { mode: Mode::Smart, judge: Some(&mut team.judge), owner: None }, book: Book::shut(&mut no_jobs, "a1", "Pano", 1), hands: None, web: None, stopped,
+        };
+        let report = Agent::prove(&mut world.phone(&fate), &mut team.claude, &catalog, task, &proof, &|_| {}).await.expect("no error");
+        assert!(matches!(report.outcome, Outcome::Failed(_)), "{part}: {:?}", report.outcome);
+        assert_eq!((world.page().as_str(), world.moves()), ("baran", 0), "{part}");
+    }
+}
+
+/// A link that calls has a screen of its own in front, which is not the app it was opened in. It is done all the same: told as something that
+/// did not come it would be called once more, without a question, because a second press right after the first passes for the "really?" of iOS.
+#[tokio::test(start_paused = true)]
+async fn a_call_is_not_taken_for_an_app_that_never_comes() {
+    let mut team = Team::new(&["done \"Arıyorum.\""], &["asked"]);
+    let known = ["open \"Safari\" at \"tel:5550100\"", "done \"Arıyorum.\""].map(str::to_owned).to_vec();
+    let report = carry_out(&world_that_stays(), "5550100 numarasını ara", known, &mut team).await;
+    let told = &team.claude.asked[0];
+    assert!(!told.contains("something else is in front now") && told.contains("Görüntülü ara"), "{told}");
+    assert_eq!((report.outcome, report.thoughts, report.is_out_of_date, report.gap), (Outcome::Done("Arıyorum.".into()), 1, false, None));
 }

@@ -98,13 +98,14 @@ pub async fn look_until(phone: &impl Device, owner: &str, last: &Screen, until: 
 
 /// Waits until an app that was opened is in front. An app that is just leaving must not be read: iOS puts it to sleep in
 /// the middle of an answer, and everybody behind it waits ten seconds (seen on the phone 2026-12-25).
-pub async fn arrive(phone: &mut impl Device, process: i64) {
-    let until = Instant::now() + Duration::from_secs(5);
+pub async fn arrive(phone: &mut impl Device, process: i64) -> Result<(), PhoneError> {
+    let start = Instant::now();
+    let until = start + Duration::from_secs(5);
     let mut has_reopened = false;
     loop {
-        let front = ax::front_app(phone.eyes()).await;
-        if front.as_ref().is_ok_and(|app| app.pid == process) || Instant::now() >= until {
-            return;
+        let front = ax::front_app(phone.eyes()).await.map(|app| app.pid);
+        if front.as_ref().is_ok_and(|front| *front == process) || Instant::now() >= until {
+            return ended(process, start, &front);
         }
         if !has_reopened && matches!(front, Err(AxError::Closed | AxError::Timeout(_))) {
             has_reopened = true;
@@ -113,6 +114,18 @@ pub async fn arrive(phone: &mut impl Device, process: i64) {
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
     }
+}
+
+/// What became of an app that was opened, once nobody waits for it any more. If something else is known to be in front, whoever opened it has
+/// to look at that first: a link may have handed over to another app, or iOS asks something. If nobody can say, it counts as open.
+pub fn ended(process: i64, start: Instant, front: &Result<i64, AxError>) -> Result<(), PhoneError> {
+    let (end, result) = match front {
+        Ok(front) if *front == process => ("it came", Ok(())),
+        Ok(_) => ("something else is in front", Err(PhoneError::NotInFront)),
+        Err(_) => ("the screen reader does not say", Ok(())),
+    };
+    info!(ms = (start.elapsed().as_secs_f64() * 1000.0).round(), end, "an app was opened");
+    result
 }
 
 /// Opens a new screen reader while an app is opening, because one that has ended says nothing however long it is asked. Once is enough: iOS

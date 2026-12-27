@@ -178,7 +178,8 @@ impl LocalPhone {
         let (took, asked) = (start.elapsed(), std::mem::take(&mut self.asked_lock));
         let has_new_reader = self.phone.as_mut().is_some_and(Phone::take_new_reader);
         let (opened, renewed) = (if was_anew { ", with the services opened" } else { "" }, if has_new_reader { ", with a new screen reader" } else { "" });
-        self.slow = (took > SLOW || has_new_reader).then(|| format!("{name} took {} ms, {} of them for the lock{opened}{renewed}", took.as_millis(), asked.as_millis()));
+        let elsewhere = if matches!(&reply, BridgeReply::Error { text } if *text == PhoneError::NotInFront.to_string()) { ", and something else is in front" } else { "" };
+        self.slow = (took > SLOW || has_new_reader).then(|| format!("{name} took {} ms, {} of them for the lock{opened}{renewed}{elsewhere}", took.as_millis(), asked.as_millis()));
         reply
     }
 

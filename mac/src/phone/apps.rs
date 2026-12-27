@@ -13,7 +13,7 @@ use super::{Coming, Phone, PhoneError, dictionary, from};
 use crate::ax::{self, AxError, ObjectRef};
 use crate::core::catalog::App;
 use crate::core::screen::HOME_SCREEN;
-use crate::watch::reopen_until;
+use crate::watch::{ended, reopen_until};
 
 /// Whoever has to wait longer to hear which app is in front opens it.
 const TIME_TO_SAY_WHICH: Duration = Duration::from_millis(200);
@@ -63,26 +63,30 @@ impl Phone {
 
     /// Brings an app to the front and returns as soon as it can be read and pressed. The app itself answers 0.2 to 0.6 s after it was
     /// asked for, and iOS says only 0.4 to 0.7 s later that it is in front (measured on the phone 2026-12-26, twelve apps, none hung).
+    /// If it says nothing for `LONGEST_START`, `ended` tells what became of it.
     pub async fn go_to(&mut self, bundle_id: &str) -> Result<(), PhoneError> {
         let process = self.open(bundle_id, None).await?;
-        let until = Instant::now() + LONGEST_START;
+        let start = Instant::now();
+        let until = start + LONGEST_START;
         self.expect(Some(Coming { process, until }));
         let mut has_reopened = false;
-        while self.coming().is_some() {
+        loop {
             if self.answers(process).await {
                 // from now on it is only a matter of what iOS shows meanwhile
                 self.expect(self.coming().map(|coming| Coming { until: Instant::now() + LONGEST_WAY, ..coming }));
-                return Ok(());
+                return ended(process, start.into(), &Ok(process));
             }
-            self.root().await.ok();
-            if !has_reopened && self.coming().is_some() && !self.eyes().is_open() {
+            let front = self.root().await.map(|app| app.pid);
+            if self.coming().is_none() {
+                return ended(process, start.into(), &front);
+            }
+            if !has_reopened && !self.eyes().is_open() {
                 has_reopened = true;
                 reopen_until(self, until.into()).await;
             } else {
                 tokio::time::sleep(BETWEEN_LOOKS).await;
             }
         }
-        Ok(())
     }
 
     /// Whether an app has something on its page by now.
