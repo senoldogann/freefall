@@ -67,6 +67,23 @@ struct Within {
 /// When it began, and what comes of it.
 type Reading = (Instant, JoinHandle<Option<Screen>>);
 
+/// What a pause of his leads to.
+#[derive(Debug, PartialEq)]
+enum Pause {
+    /// It is not known yet what he wants, or it is asked about already.
+    Waits,
+    /// He sees what he names, so nobody has to think, and nobody waits whether more comes.
+    AtHand,
+    /// Whoever thinks is asked, about this page if there is a way into the phone.
+    Asks(Option<Box<Screen>>),
+}
+
+/// Whether he may still be speaking. What was understood at once is not `hearing` any more, but nothing else may begin before he has it. A
+/// sentence that nobody finishes is not waited for for ever.
+fn is_speaking(hearing: Option<&(String, Instant)>, last_word: Option<Instant>) -> bool {
+    hearing.is_some() || last_word.is_some_and(|last| last.elapsed() < SENTENCE)
+}
+
 /// Waits for the reading that goes on. Nothing is lost if somebody stops waiting.
 async fn read(reading: &mut Option<Reading>) -> Option<(Instant, Screen)> {
     let Some((begun, page)) = reading else { return std::future::pending().await };
@@ -104,6 +121,22 @@ impl Within {
     fn page(&mut self, words: &str) -> Option<(Instant, Screen)> {
         let is_his = |(begun, page): &(Instant, Screen)| begun.elapsed() < FRESH && page.bundle_id != guard::OWN && !conceal::asks_for_code(words);
         self.seen.take().filter(is_his)
+    }
+
+    /// He paused after these words. A page on which they name something is kept for the press, as old as it is.
+    fn pause(&mut self, words: &str, last: Option<&Guess>) -> Pause {
+        if !may_be_all(words, last) {
+            return Pause::Waits;
+        }
+        match self.page(words) {
+            Some(seen) if abilities::at_hand(words, &seen.1).is_some() => {
+                self.seen = Some(seen);
+                Pause::AtHand
+            }
+            // without the page he would be told that there is none
+            None if self.is_ready => Pause::Waits,
+            seen => Pause::Asks(seen.map(|(_, page)| Box::new(page))),
+        }
     }
 }
 
@@ -231,9 +264,7 @@ impl Service {
                 true => is_there(open) && self.needs_the_phone(),
                 false => last_heard.elapsed() >= BEFORE_GOING_IN,
             };
-            // what was understood at once is not asked about, and nothing else may begin before he has it
-            let is_speaking = last_word.is_some_and(|last| last.elapsed() < SENTENCE);
-            let is_quiet = asked.is_none() && hearing.is_none() && !is_speaking && guess.is_none() && !is_reading;
+            let is_quiet = asked.is_none() && !is_speaking(hearing.as_ref(), last_word) && guess.is_none() && !is_reading;
             let is_idle = has_reason && is_quiet;
             let has_part = is_ready && is_quiet && self.has_work(true);
             let Within { pump, reading, .. } = &mut within_phone;
@@ -253,20 +284,16 @@ impl Service {
                 phone = &mut search, if !is_ready || is_idle => return Ok(Some(phone)),
                 () = is_pause, if !is_reading => {
                     let Some((words, _)) = hearing.take() else { continue };
-                    match within_phone.page(&words) {
-                        _ if !may_be_all(&words, guess.as_ref()) => {}
-                        Some(seen) if abilities::at_hand(&words, &seen.1).is_some() => {
-                            // he sees what he names, so nobody has to think, and nobody waits whether more comes
-                            within_phone.seen = Some(seen);
+                    match within_phone.pause(&words, guess.as_ref()) {
+                        Pause::Waits => {}
+                        Pause::AtHand => {
                             if let Some(app) = &app {
                                 app.send(ToApp::Known { text: words });
                             }
                         }
-                        // without the page he would be told that there is none
-                        None if within_phone.is_ready => {}
-                        seen => {
+                        Pause::Asks(page) => {
                             let catalog = self.catalog.clone();
-                            *guess = self.think_ahead(words, seen.map(|(_, page)| page), guess.take(), &catalog).await;
+                            *guess = self.think_ahead(words, page.map(|page| *page), guess.take(), &catalog).await;
                         }
                     }
                     continue;
@@ -321,6 +348,10 @@ impl Service {
                 info!("the app hung up");
                 return Ok(None);
             };
+            // the sentence is over, whoever does what it says
+            if matches!(message, FromApp::Task { .. } | FromApp::Answered) {
+                (hearing, last_word) = (None, None);
+            }
             // what he takes back before it is begun is known to nobody else
             if let FromApp::Stop { id } = &message
                 && asked.take_if(|asked| asked.id == *id).is_some()
@@ -382,8 +413,6 @@ impl Service {
                     }
                 }
                 Some(FromApp::Task { id, text }) => {
-                    hearing = None;
-                    last_word = None;
                     asked = Some(Asked { id, text, since: Instant::now() });
                 }
                 _ => {}
@@ -424,6 +453,48 @@ impl Service {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ax::{ObjectRef, Rect};
+    use crate::core::screen::{Item, Role};
+
+    /// A phone that reads itself and showed a page with this button so long ago.
+    fn showing(label: &str, age: Duration) -> Within {
+        let button = Item {
+            object: ObjectRef { pid: 1, id: 1, is_app: false },
+            role: Role::Button,
+            label: label.into(),
+            value: String::new(),
+            whole: None,
+            is_selected: false,
+            is_enabled: true,
+            is_focused: false,
+            is_web: false,
+            frame: Rect::default(),
+        };
+        let page = Screen { bundle_id: "com.example.app".into(), items: vec![button], ..Screen::default() };
+        let begun = Instant::now().checked_sub(age).expect("this Mac has run for longer");
+        Within { is_ready: true, seen: Some((begun, page)), ..Within::new() }
+    }
+
+    #[test]
+    fn what_he_names_is_pressed_without_a_question() {
+        let mut within_phone = showing("Devam", Duration::ZERO);
+        assert_eq!(within_phone.pause("Devam'a bas", None), Pause::AtHand);
+        assert!(within_phone.seen.is_some(), "it is pressed on this page");
+        assert_eq!(showing("Devam", Duration::ZERO).pause("Devam", None), Pause::Waits, "a single word may go on");
+        assert_eq!(showing("Devam", FRESH).pause("Devam'a bas", None), Pause::Waits, "the page is too old");
+        assert!(matches!(showing("Devam", Duration::ZERO).pause("Devam'a bas sonra aramaları göster", None), Pause::Asks(Some(_))), "more came");
+        assert!(matches!(showing("Bitir", Duration::ZERO).pause("Devam'a bas", None), Pause::Asks(Some(_))), "it is not there");
+        assert_eq!(Within::new().pause("Devam'a bas", None), Pause::Asks(None), "nobody can read the phone");
+    }
+
+    #[test]
+    fn nothing_else_begins_before_he_has_what_was_understood() {
+        let now = Instant::now();
+        assert!(is_speaking(None, Some(now)), "understood at once, and not handed over yet");
+        assert!(is_speaking(Some(&("Devam'a".into(), now)), Some(now)));
+        assert!(!is_speaking(None, now.checked_sub(SENTENCE)), "he never finished it");
+        assert!(!is_speaking(None, None), "handed over");
+    }
 
     /// What he names is pressed on the page that was read before he paused, so that page must not look newer than it is.
     #[test]
