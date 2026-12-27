@@ -105,6 +105,8 @@ final class Assistant {
     @ObservationIgnored private var lastTurn = ContinuousClock.now
     /// What the Mac was told to do and has not reported on.
     @ObservationIgnored private var errand: Errand? { didSet { if errand == nil { lostAt = nil } } }
+    /// Asks now and then whether the Mac that has it is still there.
+    @ObservationIgnored private var watching: Task<Void, Never>?
     /// Whether a Mac may have it already.
     @ObservationIgnored private var wasSent = false
     /// Since when it waits for a Mac.
@@ -745,6 +747,14 @@ final class Assistant {
     private func hand(_ errand: Errand) {
         wasSent = true
         link.send(.task(errand))
+        watching?.cancel()
+        watching = Task {
+            while true {
+                try? await Task.sleep(for: .seconds(5))
+                guard !Task.isCancelled, self.errand == errand else { return }
+                link.seeWhetherItIsThere()
+            }
+        }
     }
 
     /// Whether this is about the job that the Mac keeps, and goes on with when it is back.

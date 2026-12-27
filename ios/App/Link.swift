@@ -230,10 +230,16 @@ final class Link {
     /// The Mac is on the line, but not in the phone.
     var isCall: Bool { mac != nil && mac === called }
 
+    /// Call now and then while the Mac does something: one that has gone to sleep says nothing, and iOS notices after 45 s. It answers while
+    /// it works, too, but on a slow network not at once.
+    func seeWhetherItIsThere() {
+        if let mac { ask(mac, patience: Self.timeToBelieve) }
+    }
+
     /// Call whenever the app comes to life, and now and then for as long as no Mac is there: iOS closes the door of an app that
     /// slept, and a network can go without a word.
     func open() {
-        if let mac { return ask(mac) }
+        if let mac { return ask(mac, patience: Self.timeToAnswer) }
         if let listener, case .ready = listener.state, ContinuousClock.now - opened < Self.timeToBelieve { return ring() }
         listener?.stateUpdateHandler = nil
         listener?.cancel()
@@ -313,11 +319,11 @@ final class Link {
     }
 
     /// A Mac that does not answer has gone; another one, or the same one again, may come in its place.
-    private func ask(_ mac: Caller) {
+    private func ask(_ mac: Caller, patience: Duration) {
         guard check == nil else { return }
         mac.send(.ping)
         check = Task {
-            try? await Task.sleep(for: Self.timeToAnswer)
+            try? await Task.sleep(for: patience)
             guard !Task.isCancelled else { return }
             check = nil
             mac.hangUp()
