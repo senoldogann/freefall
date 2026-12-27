@@ -101,12 +101,17 @@ impl Phone {
         app
     }
 
-    /// Waits until the app that was sent for is in front. A finger and a keyboard reach whatever is there, not the app they are meant for.
-    pub async fn be_there(&self) -> Result<(), PhoneError> {
+    /// Waits until the app that was sent for is in front, if one is still on its way.
+    pub async fn arrives(&self) -> Result<(), PhoneError> {
         arrives(self.eyes(), &self.coming).await
     }
 
-    /// Remembers whose process this is, for `still_comes`.
+    /// For a finger and the keyboard, which reach whatever is in front and not the app they are meant for.
+    pub async fn is_reached(&self) -> Result<(), PhoneError> {
+        is_reached(self.eyes(), &self.coming, &self.others).await
+    }
+
+    /// Remembers whose process this is, for `still_comes` and `is_reached`.
     pub(crate) fn know(&self, bundle_id: &str, process: i64) {
         if ![guard::OWN, ""].contains(&bundle_id) {
             self.others.lock().unwrap_or_else(PoisonError::into_inner).insert(process);
@@ -200,6 +205,17 @@ async fn arrives(eyes: &impl Translator, expected: &Mutex<Option<Coming>>) -> Re
     Ok(())
 }
 
+/// Whether a finger reaches an app that is not ours. That an app has come says nothing about now: ours comes over it when he ends a sentence by a
+/// button of the phone, and that can be long after the app was read in front. Whoever does not answer, or is not known, may be ours.
+async fn is_reached(eyes: &impl Translator, expected: &Mutex<Option<Coming>>, others: &Mutex<HashSet<i64>>) -> Result<(), PhoneError> {
+    if expected.lock().unwrap_or_else(PoisonError::into_inner).is_some() {
+        return arrives(eyes, expected).await;
+    }
+    let in_front = ax::front_app(eyes).await;
+    let is_another = in_front.is_ok_and(|app| others.lock().unwrap_or_else(PoisonError::into_inner).contains(&app.pid));
+    if is_another { Ok(()) } else { Err(PhoneError::NotInFront) }
+}
+
 #[cfg(test)]
 mod tests {
     use std::sync::atomic::{AtomicUsize, Ordering};
@@ -250,6 +266,19 @@ mod tests {
                 assert!(matches!(arrives(&eyes, &never).await, Err(PhoneError::NotInFront)), "{instead:?}: nobody has looked meanwhile");
             }
         }
+    }
+
+    /// The app came and was read, he went on speaking and ended the sentence by a button of the phone, which brings ours over it.
+    #[tokio::test]
+    async fn a_finger_does_not_land_in_our_app_that_came_after_the_one_he_named() {
+        let (others, expected) = (Mutex::new(HashSet::from([HIS, SENT_FOR])), Mutex::new(Some(Coming { process: SENT_FOR, until: Instant::now() + LONGEST_WAY })));
+        let eyes = Eyes(&[Some(HIS), Some(SENT_FOR), Some(SENT_FOR), Some(OURS), Some(HIS)], AtomicUsize::new(0));
+        assert!(is_reached(&eyes, &expected, &others).await.is_ok(), "it waits for the app");
+        assert_eq!(eyes.1.load(Ordering::SeqCst), 2);
+        assert!(is_reached(&eyes, &expected, &others).await.is_ok(), "the app is still there");
+        assert!(matches!(is_reached(&eyes, &expected, &others).await, Err(PhoneError::NotInFront)), "ours has come over it");
+        assert!(is_reached(&eyes, &expected, &others).await.is_ok(), "nobody sent for this one, but it was read");
+        assert_eq!(eyes.1.into_inner(), 5, "one question for each finger");
     }
 
     #[test]

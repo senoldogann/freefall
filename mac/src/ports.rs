@@ -128,17 +128,17 @@ impl Device for Phone {
     }
 
     async fn touch(&mut self, spot: Spot, hold: Duration) -> Result<(), PhoneError> {
-        self.be_there().await?;
+        self.is_reached().await?;
         self.touch(spot, hold).await
     }
 
     async fn drag(&mut self, start: Spot, end: Spot, time: Duration) -> Result<(), PhoneError> {
-        self.be_there().await?;
+        self.is_reached().await?;
         self.drag(start, end, time).await
     }
 
     async fn slide(&mut self, start: Spot, end: Spot) -> Result<(), PhoneError> {
-        self.be_there().await?;
+        self.is_reached().await?;
         self.slide(start, end).await
     }
 
@@ -147,7 +147,7 @@ impl Device for Phone {
     }
 
     async fn paste(&mut self, typing: Typing, field: ObjectRef, text: &str) -> Result<(), PhoneError> {
-        if let Err(error) = self.be_there().await {
+        if let Err(error) = self.is_reached().await {
             typing.take_back().await?;
             return Err(error);
         }
@@ -163,18 +163,18 @@ impl Device for Phone {
     }
 
     async fn press_return(&mut self) -> Result<(), PhoneError> {
-        self.be_there().await?;
+        self.is_reached().await?;
         self.press_return().await
     }
 
     async fn picture(&mut self) -> Result<Vec<u8>, PhoneError> {
-        self.be_there().await?;
+        self.arrives().await?;
         self.small_picture().await
     }
 
     async fn perform(&mut self, command: &Command) -> Result<bool, PhoneError> {
         // what iOS itself does, it does whichever app is in front
-        self.be_there().await.ok();
+        self.arrives().await.ok();
         self.perform(command).await
     }
 
