@@ -11,6 +11,9 @@ use crate::core::schedule::{self, Plan};
 use crate::phone::{Phone, PhoneError};
 use crate::store;
 
+/// He may have taken this Mac off the phone's list himself, so it is not put there again without him.
+const FORGOTTEN: &str = "iPhone bu Mac'i artık tanımıyor, evin dışından bağlanamam. iPhone'u kabloyla bağla ve Mac'te Freefall'u yeniden tanıt: freefall introduce";
+
 impl Service {
     /// The app on the phone, if it is running and is what it says it is.
     pub(super) async fn find_app(&mut self, phone: &mut Phone) -> Result<Option<Companion>, PhoneError> {
@@ -55,8 +58,10 @@ impl Service {
         self.show_brains(Some(app));
         self.show_memory(Some(app));
         self.show_bell(Some(app)).await;
-        if let Some(record) = store::introduction(&self.udid) {
-            app.introduce(&record);
+        match store::introduction(&self.udid) {
+            Ok(Some(record)) => app.introduce(&record),
+            Ok(None) => {}
+            Err(error) => warn!(%error, "the app is not told what lets this Mac in"),
         }
     }
 
@@ -78,7 +83,8 @@ impl Service {
 
     pub(super) fn show_notices(&self, app: Option<&Companion>) {
         if let Some(app) = app {
-            app.send(ToApp::Notices { notices: self.notices() });
+            let forgotten = self.way.is_unknown().then(|| FORGOTTEN.to_owned());
+            app.send(ToApp::Notices { notices: self.notices().into_iter().chain(forgotten).collect() });
         }
     }
 

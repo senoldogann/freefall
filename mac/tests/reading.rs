@@ -17,6 +17,10 @@ use freefall::jobs::Book;
 use freefall::seal::Seal;
 use freefall::store::{Layouts, Plans};
 use phone::request::{Nowhere, Team, carry_out};
+use freefall::core::screen::Screen;
+use freefall::phone::Spot;
+use freefall::ports::Device;
+use phone::scene::Scene;
 use phone::{Fate, Pace, World, catalog, nowhere};
 
 /// A chat in which two people talk about this and that, and agree on something in the middle of it.
@@ -118,4 +122,29 @@ async fn the_weather_is_on_the_screen_if_our_app_does_not_tell_it() {
     assert!(team.claude.asked[1].contains("Kar yağışı"), "{}", team.claude.asked[1]);
     // the next time already the first thought sees it
     assert_eq!(report.way, ["open \"Hava Durumu\"", "look", "answer \"Kar yağacak.\""]);
+}
+
+/// A finger that lifts at speed rolls the page on by more than a screen and lines are skipped; the movement that
+/// reads slows down and rests, so the next reading still shares lines with the one before.
+#[tokio::test(start_paused = true)]
+async fn a_finger_that_reads_does_not_skip_lines() {
+    let rows: String = (0..40).map(|index| format!("text Zeile {index}\n")).collect();
+    let scene = || Scene::read(&format!("== com.example.lesen Lesen\n# ana\ntitle Lesen\n{rows}"));
+    let first_line = |screen: &Screen| {
+        screen.items.iter().filter_map(|item| item.label.strip_prefix("Zeile ")).filter_map(|rest| rest.parse::<usize>().ok()).min().unwrap_or(usize::MAX)
+    };
+    let (start, end) = (Spot { x: 0.5, y: 0.72 }, Spot { x: 0.5, y: 0.30 });
+
+    let world = World::staged(scene(), &[], &[("com.example.lesen", &["ana"])], Pace::default());
+    let mut phone = world.phone(&Fate::new(&[]));
+    phone.drag(start, end, Duration::from_millis(220)).await.expect("the phone is there");
+    let flicked = phone.read_front("", &Screen::default()).await.expect("a page");
+    assert!(first_line(&flicked) > 12, "a flick skips lines: {}", first_line(&flicked));
+
+    let world = World::staged(scene(), &[], &[("com.example.lesen", &["ana"])], Pace::default());
+    let mut phone = world.phone(&Fate::new(&[]));
+    let before = phone.read_front("", &Screen::default()).await.expect("a page");
+    phone.slide(start, end).await.expect("the phone is there");
+    let after = phone.read_front("", &before).await.expect("a page");
+    assert!(freefall::core::screen::came(&before, &after).1, "no line is shared after reading on");
 }

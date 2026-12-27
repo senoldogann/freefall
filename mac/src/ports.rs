@@ -8,6 +8,7 @@ use crate::ax::session::Session;
 use crate::ax::{Act, AxError, Element, ObjectRef, Translator};
 use crate::brain::{Brain, BrainError};
 use crate::core::action::Direction;
+use crate::core::catalog::App;
 use crate::core::command::{Command, Place};
 use crate::core::conceal::Concealed;
 use crate::core::layout::Installed;
@@ -56,9 +57,15 @@ pub trait Device: Sized {
     fn read_panel(&self, owner: &str, panel: Place) -> impl Future<Output = Result<Option<Screen>, AxError>> {
         async move { crate::agent::scan_panel(self, owner, panel).await }
     }
+    /// What apps the phone has. Asked only when a name is not in the catalog: it takes a second.
+    fn apps(&mut self) -> impl Future<Output = Result<Vec<App>, PhoneError>> {
+        async { Err(PhoneError::OutOfReach) }
+    }
     fn open(&mut self, bundle_id: &str, link: Option<&str>) -> impl Future<Output = Result<i64, PhoneError>>;
     fn touch(&mut self, spot: Spot, hold: Duration) -> impl Future<Output = Result<(), PhoneError>>;
     fn drag(&mut self, start: Spot, end: Spot, time: Duration) -> impl Future<Output = Result<(), PhoneError>>;
+    /// A finger from here to there that slows down and rests before it lifts, so the page does not roll on.
+    fn slide(&mut self, start: Spot, end: Spot) -> impl Future<Output = Result<(), PhoneError>>;
     fn prepare_typing(&mut self, text: &str) -> impl Future<Output = Result<Self::Typing, PhoneError>> + use<Self>;
     fn paste(&mut self, typing: Self::Typing, field: ObjectRef, text: &str) -> impl Future<Output = Result<(), PhoneError>>;
     fn take_back(&mut self, typing: Self::Typing) -> impl Future<Output = Result<(), PhoneError>>;
@@ -110,6 +117,10 @@ impl Device for Phone {
         self.is_secret(field)
     }
 
+    async fn apps(&mut self) -> Result<Vec<App>, PhoneError> {
+        self.apps().await
+    }
+
     async fn open(&mut self, bundle_id: &str, link: Option<&str>) -> Result<i64, PhoneError> {
         self.open(bundle_id, link).await
     }
@@ -122,6 +133,11 @@ impl Device for Phone {
     async fn drag(&mut self, start: Spot, end: Spot, time: Duration) -> Result<(), PhoneError> {
         self.be_there().await;
         self.drag(start, end, time).await
+    }
+
+    async fn slide(&mut self, start: Spot, end: Spot) -> Result<(), PhoneError> {
+        self.be_there().await;
+        self.slide(start, end).await
     }
 
     fn prepare_typing(&mut self, text: &str) -> impl Future<Output = Result<Typing, PhoneError>> + use<> {

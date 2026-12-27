@@ -31,8 +31,8 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
     }
 
     pub(super) async fn open(&mut self, name: &str, link: Option<&str>) -> Result<(), Stop> {
-        let Some(app) = self.catalog.find(name) else { return refuse(format!("there is no app called {name}")) };
-        let (bundle_id, schemes) = (app.bundle_id.clone(), app.schemes.clone());
+        let Some(app) = self.app_named(name).await else { return refuse(format!("there is no app called {name}")) };
+        let (bundle_id, schemes) = (app.bundle_id, app.schemes);
         if !self.task.limits.allow_app(&bundle_id) {
             return refuse(format!("the owner closed {name} to you"));
         }
@@ -64,7 +64,7 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
 
     /// Searches inside an app: by a link where the app has one, else the way everybody does it.
     pub(super) async fn find(&mut self, name: &str, words: &str) -> Result<(), Stop> {
-        let Some(app) = self.catalog.find(name) else { return refuse(format!("there is no app called {name}")) };
+        let Some(app) = self.app_named(name).await else { return refuse(format!("there is no app called {name}")) };
         if let Some(link) = links::search(&app.bundle_id, words) {
             self.open(name, Some(&link)).await?;
             self.await_results(words);
@@ -105,8 +105,8 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         if !may_drag {
             return Ok(false);
         }
-        let (start, end) = watch::drag(direction);
-        self.phone.drag(start, end, watch::DRAG).await?;
+        let (start, end) = watch::finger(&self.now, direction);
+        self.phone.slide(start, end).await?;
         let has_moved = self.stir(QUIET_SCROLL).await?;
         if has_moved {
             self.steps.push(Step::Scrolled);
@@ -119,7 +119,7 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         let is_seen = !self.is_unseen;
         self.rest().await?;
         let here = if is_seen { Vec::new() } else { screen::lines(&self.now) };
-        let Pages { found, now, is_all } = match self.phone.read_on(self.task.words, self.now.clone(), direction, pages, MOST_READ).await {
+        let Pages { found, now, is_all, has_gap } = match self.phone.read_on(self.task.words, self.now.clone(), direction, pages, MOST_READ).await {
             Ok(pages) => pages,
             // a reader that is stuck is replaced, as wherever a page is read
             Err(PhoneError::Ax(_)) => {
@@ -137,12 +137,14 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         }
         let what = if is_seen { ", without what you saw before" } else { "" };
         // told only that there may be more, one of five answers was that nothing is there
+        let back = if direction == Direction::Down { "up" } else { "down" };
+        let gap = if has_gap { format!(" The page went on by more than a screen at least once, so something between may be missing; if it matters, read {back} and then this way again.") } else { String::new() };
         let rest = match direction {
             _ if is_all => "That is all there is.",
             Direction::Up => "This is not all of it. If what you look for is not here, your only line now is read up 5.",
             Direction::Down => "This is not all of it. If what you look for is not here, your only line now is read down 5.",
         };
-        Ok(format!("this stands there, from top to bottom{what}:\n<read>\n{}\n</read>\n{rest}", prompt::disarm(&found.join("\n"))))
+        Ok(format!("this stands there, from top to bottom{what}:\n<read>\n{}\n</read>\n{rest}{gap}", prompt::disarm(&found.join("\n"))))
     }
 
     pub(super) async fn back(&mut self) -> Result<bool, Stop> {

@@ -104,7 +104,7 @@ impl Service {
             };
         }
         // most of what is done without a thought is done on the screen, but another app is opened by ours
-        if matches!(reach, Reach::Afar) && wish.is_called && self.known(wish.request, catalog).is_some_and(|known| !afar::work_without_screen(&known.lines)) {
+        if matches!(reach, Reach::Afar) && wish.is_called && self.known(wish.request, catalog, wish.recent(&self.talk)).is_some_and(|known| !afar::work_without_screen(&known.lines)) {
             if let Some(guess) = guess {
                 self.forget(&guess);
             }
@@ -144,7 +144,7 @@ impl Service {
     async fn hear_while_called(&mut self, said: &str, catalog: &Catalog) -> Result<Option<ToApp>, StoreError> {
         let Some(gate) = self.runner.open_gate(&self.jobs).cloned() else { return Ok(None) };
         // what is known word for word is a request of its own
-        if self.known(said, catalog).is_some() {
+        if self.known(said, catalog, self.talk.just_now()).is_some() {
             return Ok(None);
         }
         Ok(match handover::understand(&self.talk.thinker, &gate, said).await {
@@ -249,8 +249,9 @@ impl Service {
     }
 
     /// Tells what came of the last request, again as well: an app that has heard it already does not listen.
-    pub(super) fn tell_last(&self, app: Option<&Companion>) {
+    pub(super) fn tell_last(&mut self, app: Option<&Companion>) {
         if let (Some(app), Some(last)) = (app, &self.last) {
+            self.told_at = Some(Instant::now());
             app.send_about(&last.id, last.result.clone());
         }
     }

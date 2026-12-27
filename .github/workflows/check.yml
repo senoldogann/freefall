@@ -1,7 +1,9 @@
-# Everything that can be checked without the owner's phone. It is started by hand, because a minute on one of GitHub's Macs
-# counts ten times and the plan has 2,000 a month: gh workflow run check.yml --ref <branch>
+# Everything that can be checked without the owner's phone. Standard machines of GitHub, Macs too, cost a public repository nothing; five Macs run
+# at once. It runs for every pull request, and for a branch by hand: gh workflow run check.yml --ref <branch>
 name: check
 on:
+  pull_request:
+    paths-ignore: ["**.md", "LICENSE", "licenses/**"]
   workflow_dispatch:
     inputs:
       part:
@@ -21,7 +23,7 @@ env:
 
 jobs:
   mac:
-    if: inputs.part == 'all' || inputs.part == 'mac'
+    if: github.event_name == 'pull_request' || inputs.part == 'all' || inputs.part == 'mac'
     runs-on: xcode-27
     timeout-minutes: 20
     defaults:
@@ -45,7 +47,7 @@ jobs:
 
   # changes seldom, and needs a Mac: the network code under it is another one on Linux
   tailnet:
-    if: inputs.part == 'all' || inputs.part == 'tailnet'
+    if: github.event_name == 'pull_request' || inputs.part == 'all' || inputs.part == 'tailnet'
     runs-on: xcode-27
     timeout-minutes: 10
     defaults:
@@ -61,22 +63,23 @@ jobs:
       - run: GOTOOLCHAIN=auto go test . -run TestPhone -count=1 -timeout 120s
 
   packages:
-    if: inputs.part == 'all' || inputs.part == 'packages'
+    if: github.event_name == 'pull_request' || inputs.part == 'all' || inputs.part == 'packages'
     runs-on: xcode-27
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v5
       - uses: actions/cache@v4
         with:
-          path: |
-            ios/Reflex/.build
-            ios/Looks/.build
-          key: packages-${{ hashFiles('ios/Reflex/Package.swift', 'ios/Looks/Package.swift') }}
-          restore-keys: packages-
+          # not that of the looks: it remembers where the Metal compiler was mounted, which is another place on the next machine
+          path: ios/Reflex/.build
+          key: reflex-${{ hashFiles('ios/Reflex/Package.swift') }}
+          restore-keys: reflex-
       # The tests of the looks draw, and one process draws on one core only. The last of the three takes whatever the other two leave out,
       # so a new test always runs. SwiftPM lets several work on one build only without its lock; nothing is built any more then.
       - name: Test Reflex and Looks in parallel
         run: |
+          # on 2026-12-27 the first of all Metal files failed twice without a word. A guess: Xcode loads the Metal toolchain when it is first used
+          xcrun metal --version
           swift build --build-tests --package-path ios/Reflex &
           pids=($!)
           swift build --build-tests --package-path ios/Looks &
@@ -97,7 +100,7 @@ jobs:
           test "$failed" -eq 0
 
   app:
-    if: inputs.part == 'all' || inputs.part == 'app'
+    if: github.event_name == 'pull_request' || inputs.part == 'all' || inputs.part == 'app'
     runs-on: xcode-27
     timeout-minutes: 30
     steps:

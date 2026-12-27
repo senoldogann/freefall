@@ -31,8 +31,8 @@ enum ToMac: Encodable {
     case memory(Correction)
     /// What the owner does on the page "Beyin".
     case brain(Brains.Wish)
-    /// This phone's address in a private network.
-    case place(String)
+    /// This phone's address in a private network, and where iOS last let its own tunnel in.
+    case place(String, port: UInt16?)
     /// A button brought the app to the front, where it has nothing to show. The Mac knows which app was there before.
     case stepAside
     /// Something for whoever looks after Freefall, never what the owner said.
@@ -40,7 +40,7 @@ enum ToMac: Encodable {
     case ping
 
     private enum Key: String, CodingKey {
-        case type, text, nonce, proof, id, settings, correction, wish, address, orders
+        case type, text, nonce, proof, id, settings, correction, wish, address, port, orders
         case isPaired = "is_paired"
         case hasIntroduction = "has_introduction"
         case isGiven = "is_given", about
@@ -89,9 +89,10 @@ enum ToMac: Encodable {
         case let .memory(correction):
             try fields.encode("memory", forKey: .type)
             try fields.encode(correction, forKey: .correction)
-        case let .place(address):
+        case let .place(address, port):
             try fields.encode("place", forKey: .type)
             try fields.encode(address, forKey: .address)
+            try fields.encodeIfPresent(port, forKey: .port)
         case .listening: try fields.encode("listening", forKey: .type)
         case .stepAside: try fields.encode("step_aside", forKey: .type)
         case .ping: try fields.encode("ping", forKey: .type)
@@ -208,7 +209,7 @@ final class Link {
     var onChange: (Bool) -> Void = { _ in }
 
     private var key = Key.load()
-    /// Whether this Mac was told the apps since this app was started. It keeps them on its disk, and the list is some 25 KB.
+    /// Whether this Mac was told the apps on this connection, so a broken line is told again on the next one. It keeps them on its disk, and the list is some 25 KB.
     private(set) var hasToldApps = false
     private var listener: NWListener?
     private var opened = ContinuousClock.now
@@ -388,6 +389,7 @@ final class Link {
         strangers.removeAll { $0 === caller }
         let last = mac
         mac = caller
+        hasToldApps = false
         last?.hangUp()
         onChange(true)
         unsaid.forEach(caller.send)
