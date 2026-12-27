@@ -240,7 +240,7 @@ H0238	silence	akşam yedideki alarmı sil	silence 19:00
 H0239	silence	bugün sabah 7'deki alarmı sil	silence 07:00 2026-12-24
 H0240	silence	gece dokuzdaki alarmı sil	silence 21:00
 H0241	silence	okul alarmını sil	silence okul
-H0242	silence	üç saatlik sayacı iptal et	silence timers
+H0242	silence	üç saatlik sayacı iptal et	-
 H0243	silence	şey yarın 7'deki alarmı iptal et	silence 07:00? 2026-12-25
 H0244	timer	25 dakikalık zamanlayıcı koyar mısın	timer 1500
 H0245	timer	30 dakika geri sayım	timer 1800

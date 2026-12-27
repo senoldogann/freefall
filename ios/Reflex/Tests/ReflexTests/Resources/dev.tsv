@@ -137,7 +137,7 @@ D0135	event	yarın öğlen 1'de öğle yemeği takvime ekle	event Öğle yemeği
 D0136	event	çarşamba 11'de ders kaydet takvime	event Ders 2026-12-30 11:00
 D0137	event	ıı çarşamba 16:30'da veli toplantısı ekle	event Veli toplantısı 2026-12-30 16:30
 D0138	event	şey pazar 15'te doğum günü parti takvime ekle	event Doğum günü parti 2026-12-27 15:00
-D0139	event	şey pazartesi 8:30'da sınav ekle ajandaya	event Sınav 2026-12-28 08:30
+D0139	event	şey pazartesi 8:30'da sınav ekle ajandaya	-
 D0140	event	şey yarın 6'da antrenman kaydet ajandaya	-
 D0141	exchange	10 bin yen kaç euro	10000 JPY EUR
 D0142	exchange	10 İsveç kronu kaç lira	10 SEK TRY
@@ -459,7 +459,7 @@ D0457	reminder	süt almayı hatırlat	remind Süt al
 D0458	reminder	yarın 10'da doktorumu aramayı hatırlat	remind Doktorumu ara 2026-12-25 10:00
 D0459	reminder	yarın 11'de kargoyu teslim almayı hatırlat	remind Kargoyu teslim al 2026-12-25 11:00
 D0460	reminder	yarın 14'te randevuya gitmeyi hatırlat	remind Randevuya git 2026-12-25 14:00
-D0461	reminder	yarın 7:45'te evden çıkmayı hatırlat	remind Evden çık 2026-12-25 07:45
+D0461	reminder	yarın 7:45'te evden çıkmayı hatırlat	-
 D0462	reminder	yarın sabah 6:30'da Mert'i aramayı hatırlat	remind Mert'i ara 2026-12-25 06:30
 D0463	reminder	yarın sabah 7'de kalkıp spor yapmayı hatırlat	remind Kalkıp spor yap 2026-12-25 07:00
 D0464	reminder	yarın öğlen ilaç almayı hatırlatır mısın	remind İlaç al 2026-12-25 12:00
@@ -476,7 +476,7 @@ D0474	silence	alarmı kapat	silence the only one
 D0475	silence	alarmı sil	silence the only one
 D0476	silence	bütün alarmları kapat	silence all
 D0477	silence	ee tüm alarmlarımı sil	silence all
-D0478	silence	hafta içi alarmını kaldır	silence hafta içi
+D0478	silence	hafta içi alarmını kaldır	-
 D0479	silence	ilaç alarmını iptal et	silence ilaç
 D0480	silence	iş alarmını kaldırır mısın	silence iş
 D0481	silence	odak alarmını iptal et	silence odak
@@ -485,7 +485,7 @@ D0483	silence	sayacı durdur	silence timers
 D0484	silence	sayaçi kapat	silence timers
 D0485	silence	yarınki 6.30 alarmını sil	silence 06:30? 2026-12-25
 D0486	silence	zamanlayıcıyı iptal et	silence timers
-D0487	silence	şey 10 dakikalık sayacı durdur	silence timers
+D0487	silence	şey 10 dakikalık sayacı durdur	-
 D0488	timer	2 dakikalık zamanlayıcı kurar mısın	timer 120
 D0489	timer	4 dakikalık zamanlayıcı başlatır mısın	timer 240
 D0490	timer	90 dakikalık zamanlayıcı kur	timer 5400
@@ -556,3 +556,108 @@ D0554	weather	yağmur var mı yarın	weather 2026-12-25
 D0555	weather	yok yok İzmir değil Ankara'da hava nasıl	weather 2026-12-24 Ankara
 D0556	weather	İzmir'de yarın hava nasıl olacak acaba	weather 2026-12-25 İzmir
 D0557	weather	şey İzmir'de bugün hava kaç derece	weather 2026-12-24 İzmir
+D0558	alarm	yarın sabah yedide beni uyandır	alarm 2026-12-25 07:00
+D0559	alarm	pazartesi sabah 6'da beni uyandır	alarm 2026-12-28 06:00
+D0560	alarm	cuma 8'de beni uyandır	alarm 2026-12-25 08:00
+D0561	alarm	her sabah 6:30'da beni uyandır	alarm 2026-12-25 06:30 days [1, 2, 3, 4, 5, 6, 7]
+D0562	alarm	yarın sabah 6:45'te beni kaldır	alarm 2026-12-25 06:45
+D0563	none	yarın sabah 7'de uyandır	-
+D0564	none	pazartesi sabah 6'da kaldır	-
+D0565	none	Elif'i yarın sabah altıda uyandır	-
+D0566	none	babamı yarın 8'de uyandır	-
+D0567	none	yarın 9'da kardeşimi kaldır	-
+D0568	alarm	yarın sabah 7'ye okul için alarm kur	alarm 2026-12-25 07:00 Okul
+D0569	alarm	cuma akşam 8'e ilaç alarmı kur	alarm 2026-12-25 20:00 İlaç
+D0570	alarm	yarın sabah 5:30'a otobüs için alarm kur	alarm 2026-12-25 05:30 Otobüs
+D0571	alarm	pazartesi sabah 6'da iş alarmı kur	alarm 2026-12-28 06:00 İş
+D0572	alarm	yarın sabah 7'ye spor alarmı kur	alarm 2026-12-25 07:00 Spor
+D0573	none	yarın sabah 7'ye babamın arabası alarmı kur	-
+D0574	none	sabah 8'e beni okula götür alarm kur	-
+D0575	none	yarın 7'ye çok önemli alarm kur	-
+D0576	none	Zeynep'in telefonuna yarın sabah yediye alarm kur	-
+D0577	none	yarın saat 8 alarm sesi kur	-
+D0578	reminder	Doruk'a dönmeyi saat 11'de hatırlat	remind Doruk'a dön 2026-12-25 11:00
+D0579	reminder	anneme gitmeyi yarın dokuzda hatırlat	remind Anneme git 2026-12-25 09:00
+D0580	reminder	Kerem'e kitabı vermeyi yarın 4'te hatırlat	remind Kerem'e kitabı ver 2026-12-25 16:00
+D0581	reminder	yarın doktora gitmeyi hatırlat	remind Doktora git 2026-12-25 09:00
+D0582	reminder	Süt almak hatırlat	remind Süt al
+D0583	none	Ali'ye yarın kitabını getirmesini hatırlat	-
+D0584	none	Zeynep'e akşam ilacını içsin diye hatırlat	-
+D0585	none	anneme yarın tansiyonunu ölçsün hatırlat	-
+D0586	none	babama yarın doktora gitmesini hatırlat	-
+D0587	none	Ayşe'ye akşam ilacını almasını hatırlat	-
+D0588	none	yarın 7:45'te dişçi randevusu ekle takvime	-
+D0589	none	cuma 8.15'te toplantı kaydet	-
+D0590	none	yarın 7.50'de otobüs hatırlat	-
+D0591	none	pazartesi 8:05'te ders ekle ajandaya	-
+D0592	none	yarın 7:30'da eczaneyi ara hatırlat	-
+D0593	event	yarın sabah 8:30'da sınav ekle takvime	event Sınav 2026-12-25 08:30
+D0594	event	bu akşam 7:15'te yemek ekle takvime	event Yemek 2026-12-24 19:15
+D0595	reminder	yarın sabah 7:45'te spor yapmayı hatırlat	remind Spor yap 2026-12-25 07:45
+D0596	event	cuma akşam 8:20'de görüşme ekle takvime	event Görüşme 2026-12-25 20:20
+D0597	none	cuma 7:10'da toplantı ekle takvime	-
+D0598	none	cuma günü müsait olursam sinema ekle takvime	-
+D0599	none	yarın 2'de toplantı varsa hatırlat	-
+D0600	none	akşam 8'de evdeysem ilacımı içmeyi hatırlat	-
+D0601	none	yarın 3'te gelirsen beni ara yaz takvime	-
+D0602	none	pazartesi 9'da işin biterse doktoru ara hatırlat	-
+D0603	none	yarın 10'da hava güzelse parkta yürüyüş ekle takvime	-
+D0604	none	cuma 4'te annemi ararsam konuşmayı hatırlat	-
+D0605	none	yarın 5'te toplantı olmazsa koşu ekle takvime	-
+D0606	none	akşam 7'de işten çıkarsam spor salonunu ara hatırlat	-
+D0607	none	yarın 9'da yağmur yağmazsa parka gitmeyi hatırlat	-
+D0608	none	5 dakikalık zamanlayıcıyı iptal et	-
+D0609	none	bir saatlik sayacı durdur	-
+D0610	silence	bütün sayaçları kaldır	silence timers
+D0611	silence	sayaçların hepsini iptal et	silence timers
+D0612	silence	tüm zamanlayıcıları kapat	silence timers
+D0613	none	hafta sonu alarmını sil	-
+D0614	none	her gün alarmını kapat	-
+D0615	silence	adı ilaç olan alarmı sil	silence ilaç
+D0616	silence	adı okul olan alarmı kaldır	silence okul
+D0617	silence	yedi buçuk alarmını kaldır	silence 07:30?
+D0618	silence	kurulu ne kadar alarm varsa hepsini sil	silence all
+D0619	silence	ne kadar alarm varsa hepsini kapat	silence all
+D0620	none	10 dakikalık sayacı kapat	-
+D0621	none	hafta içi alarmını kaldır	-
+D0622	alarm	hafta içi her sabah altı kırk beşe alarm kur	alarm 2026-12-25 06:45 days [2, 3, 4, 5, 6]
+D0623	alarm	hafta sonu her sabah yedi on beşe alarm kur	alarm 2026-12-26 07:15 days [1, 7]
+D0624	alarm	her gün akşam sekiz otuza ilaç alarmı kur	alarm 2026-12-24 20:30 days [1, 2, 3, 4, 5, 6, 7] İlaç
+D0625	alarm	hafta içi her akşam yedi buçuka yemek alarmı kur	alarm 2026-12-24 19:30 days [2, 3, 4, 5, 6] Yemek
+D0626	alarm	salı ve perşembe sabah altı on beşe alarm kur	alarm 2026-12-29 06:15 days [3, 5]
+D0627	alarm	hafta içi her sabah altı kırk beşe beni uyandır	alarm 2026-12-25 06:45 days [2, 3, 4, 5, 6]
+D0628	alarm	hafta sonu her sabah yediyi çeyrek geçe alarm kur	alarm 2026-12-26 07:15 days [1, 7]
+D0629	none	her gün on iki otuzda öğle toplantısı ekle takvime	-
+D0630	event	ayın 29'unda saat üçte diş randevusu ekle takvime	event Diş randevusu 2026-12-29 15:00
+D0631	event	ayın otuzunda saat üçte toplantı ekle takvime	event Toplantı 2026-12-30 15:00
+D0632	event	ayın otuz birinde sabah dokuzda kuaför randevusu ekle takvime	event Kuaför randevusu 2026-12-31 09:00
+D0633	none	ayın üçünde saat sekizde sinema ekle takvime	-
+D0634	agenda	pazartesi günü programımı oku	agenda 2026-12-28
+D0635	agenda	bugün programımı göster	agenda 2026-12-24
+D0636	none	pazartesi günü programımı sil	-
+D0637	none	pazartesi günü programımı Ali'ye gönder	-
+D0638	agenda	pazartesi günü programımda ne var acaba	agenda 2026-12-28
+D0639	timer	altı dakika say	timer 360
+D0640	timer	on iki dakika geri say	timer 720
+D0641	timer	on iki dakika geri sayım başlat	timer 720
+D0642	none	altı dakika say ve müziği aç	-
+D0643	none	altı dakika boyunca beni dinle	-
+D0644	none	on iki dakika geri say ve alarm kur	-
+D0645	none	yer var mı	-
+D0646	none	saat kaçta	-
+D0647	none	ios yüklü mü	-
+D0648	none	saat iyi mi	-
+D0649	none	sürüm güzel mi	-
+D0650	none	yer hoş mu	-
+D0651	none	Ayşe'ye yarın ilacını hatırlat	-
+D0652	none	akşam sekizde anneme tansiyonunu ölçmesini hatırlatır mısın	-
+D0653	none	hatırlat Zeynep'e akşam ilacını içsin	-
+D0654	reminder	Ayça'ya hediye almayı yarın on ikide hatırlat	remind Ayça'ya hediye al 2026-12-25 12:00
+D0655	none	yarın 7'de toplantıyı kaldır	-
+D0656	none	saat altıda kaldır	-
+D0657	none	yarın 7'de Ali'yi kaldır	-
+D0658	none	saat 8'de çocukları uyandır	-
+D0659	none	Elif'in telefonuna sabah altıya alarm kursana	-
+D0660	none	yarın saat 7 alarm sesi kur	-
+D0661	none	yarın 8 buçukta sinema ekle takvime	-
+D0662	none	yarın saat on birde boşsam kuaför yaz takvime	-

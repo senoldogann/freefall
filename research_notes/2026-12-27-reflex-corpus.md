@@ -190,3 +190,56 @@ Final single-sentence time (same Linux-only method, clean build): 557 `dev.tsv` 
 111,400 calls, median 0.1778 ms, p95 0.8721 ms, p99 1.5442 ms, max 22.4939 ms; macOS not measured. Linux
 Swift 6.2 `swift build` passed; `swift test` passed 66 tests in 7 suites. Mac Rust tests were not run
 (`cargo` not available).
+
+## 8. Guard restoration and unseen classes (2026-12-27, PR 91)
+
+Main ran PR 91 on a Mac: 66 tests passed, the four follow-up fixes were correct. On 180 unseen sentences
+main understood 23 of 45 plain orders (we 25) but made 2 wrong jobs on 135 non-order meanings while we made
+7. Dev size had removed guards. Guards restored:
+
+- Alarm waking requires `beni`; without it `toplantıyı kaldır`, `Ali'yi kaldır`, `çocukları uyandır` and
+  `saat altıda kaldır` go to the model. Alarm label only with `için` or one word before the alarm noun
+  (`okul alarmı`); `Elif'in telefonuna ... alarm` and `alarm sesi kur` go to the model.
+- Reminder only accepts the owner's own task: dative recipient alone is not enough; `-mayı/-meyi/-mamı/
+  -memi/-mak/-mek` decide own task, while `-masını/-mesini`, imperatives (`içsin`, `ölçsün`) and an
+  undecided last word with a dative go to the model. `hatırlat Zeynep'e ... içsin` (verb not last) goes.
+  Own task with a dative name (`Ayça'ya hediye almayı`) still works. Name-dropped loose dative scan no
+  longer counts an apostrophe word's plain stem (`Ayşe'yi`).
+- Silence: a single timer (`10 dakikalık sayacı kapat`, `5 dakikalık zamanlayıcıyı iptal et`) goes to the
+  model; only plural/all timer phrases (`bütün sayaçları kaldır`, `sayaçların hepsini iptal et`, `tüm
+  zamanlayıcıları kapat`) return `silence timers`. `repeatedName` removed, so `hafta içi alarmını kaldır`,
+  `hafta sonu alarmını sil`, `her gün alarmını kapat` go to the model. New supported: `adı ilaç olan
+  alarmı sil` → `silence ilaç`, `yedi buçuk alarmını kaldır` → `silence 07:30?`, `kurulu ne kadar alarm
+  varsa hepsini sil` → `silence all`. Named alarm keeps the sentence's case (held H0241 lowercase okul).
+- Appointment/reminder hours 7 or 8 with any minutes and no `sabah/akşam` go to the model (`yarın 8
+  buçukta sinema ekle takvime`, 7:45). More than 6 minutes at 7/8 with `sabah`/`akşam` still works.
+- Loose facts `yer var mı`, `saat kaçta`, `ios yüklü mü` alone go to the model; anchored versions stay
+  (`hafızada ne kadar yer var`, `saat kaçta kaldı`, `iOS sürümünü söyle`).
+- Condition suffixes `-sam/-sem/-san/-sen/-sa/-se` are model-leading words (`boşsam kuaför` is not a
+  title); uppercase names and `akşam`/common nouns are guarded so `Ayşe ile toplantı` and `akşam yemeği`
+  stay titles.
+- Kept: near, compound titles, `ertesi gün`, `yarından sonra`, agenda words, and `X değil Y` place/day
+  corrections.
+
+Unseen classes added: repeated weekdays plus spoken hour/minutes (`hafta içi her sabah altı kırk beşe alarm
+kur`, `hafta sonu her sabah yedi on beşe`, `hafta içi her akşam yedi buçuka`, `salı ve perşembe sabah altı
+on beşe`); day-of-month ordinals (`ayın 29'unda`, `ayın otuzunda`, `ayın otuz birinde`, `ayın üçünde`);
+all-timer/all-alarm/named/half-hour silence forms above; agenda `programımı` (`pazartesi günü programımı
+oku`); timers `altı dakika say`, `on iki dakika geri say` (plus `geri sayım başlat` already supported).
+
+Subagent writers who did not read code wrote 10+ trigger sentences per rule (alarm wake/label, reminder
+own/other, 7/8 minutes + conditions, silence, repeated days/ayın, agenda/timer). Every produced sentence was
+run; none needed dropping. One early rule tried as a plain suffix clause list falsely caught `akşam`
+(`akşam yemeği`, `Ayşe`), so it stayed with a guard for uppercase names/common nouns. Dropped rules:
+old single-timer → all-timers mapping and `repeatedName` fallback (both were wrong-job sources).
+
+Dev labels corrected for restored guards: D0139 (8:30 event) → `-`, D0461 (7:45 reminder) → `-`, D0478
+(repeated-day alarm name) → `-`, D0487 (single timer) → `-`. Held label H0242 (single timer) → `-`; held
+was run once after all changes. 105 new rows D0558–D0662 added to `dev.tsv`: main's 13 wrong sentences +
+main's own-task contrast + 10 similar sentences per type + blind-class representatives + loose facts.
+
+Final results: `dev.tsv` 662 total, 586 correct, 76 left to model, 0 wrong. `held.tsv` 278 total, 221
+correct, 57 left, 0 wrong. Timing (Linux only, clean release bench, 662 sentences × 200 repeats = 132,400
+calls): median 0.1875 ms, p95 0.8745 ms, p99 1.5817 ms, max 6.9004 ms; a 100-repeat run gave median 0.1911
+ms. Linux Swift 6.2 `swift build` passed; `swift test` passed 67 tests in 7 suites. Mac/iOS/Rust tests were
+not run (`cargo` not available). PR 91 stays draft on `feat/turkish-orders-dev`.
