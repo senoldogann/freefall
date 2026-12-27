@@ -93,9 +93,9 @@ impl Proof {
         )
     }
 
-    /// Whether the app has said it itself, right after it was pressed.
-    fn was_said(&self, quote: &str) -> bool {
-        !self.there.is_empty() && self.said.iter().any(|(_, texts)| proof::is_from(texts, quote))
+    /// Whether the app has said it itself, right after it was pressed, and the page does not say otherwise by now.
+    fn was_said(&self, screen: &Screen, quote: &str) -> bool {
+        !self.there.is_empty() && !self.is_unsent(screen) && !proof::says_it_failed(screen, &[]) && self.said.iter().any(|(_, texts)| proof::is_from(texts, quote))
     }
 
     /// Whether the page shows it. Inside the thing itself its name need not be the heading, and what stands in the fields of a
@@ -142,7 +142,7 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
                 let is_told = proof.gone.iter().all(|text| proof::search(&agent.now, text) == Search::Nothing);
                 if is_told { Ok(true) } else { agent.is_nowhere(&proof.gone).await }
             }
-            Outcome::Answer(quote) => Ok(proof.is_seen(&agent.now, proof.is_kept) || proof.is_quoted(&agent.now, quote) || proof.was_said(quote)),
+            Outcome::Answer(quote) => Ok(proof.is_seen(&agent.now, proof.is_kept) || proof.is_quoted(&agent.now, quote) || proof.was_said(&agent.now, quote)),
             Outcome::Done(_) => Ok(proof.is_seen(&agent.now, proof.is_kept)),
             _ => Ok(false),
         };
@@ -316,5 +316,22 @@ fn verdict(found: Result<bool, Stop>) -> Result<Outcome, AgentError> {
         Ok(false) | Err(Stop::Refused(_)) => Ok(Outcome::Failed("not seen".into())),
         Err(Stop::Ended(outcome)) => Ok(*outcome),
         Err(Stop::Broken(error)) => Err(error),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::core::screen::tests::page;
+
+    #[test]
+    fn what_the_app_said_then_does_not_count_against_what_it_says_now() {
+        let texts = |list: &[&str]| list.iter().map(|text| (*text).to_owned()).collect::<Vec<_>>();
+        let said = vec![("Gönder".to_owned(), texts(&["Mesaj gönderildi"]))];
+        let proof = Proof { app: "Mail".into(), goal: String::new(), there: texts(&["Ali", "Geliyorum"]), gone: Vec::new(), place: String::new(), is_kept: false, is_pressed: true, is_searched_for: false, said };
+        let quote = "Mesaj gönderildi";
+        assert!(proof.was_said(&page(&[(48, 0, "Gelen Kutusu", "")]), quote));
+        assert!(!proof.was_said(&page(&[(48, 0, "İleti gönderilemedi", "")]), quote));
+        assert!(!proof.was_said(&page(&[(48, 0, "Ali", ""), (49, 0, "Metin", "Geliyorum")]), quote));
     }
 }
