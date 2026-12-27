@@ -252,7 +252,7 @@ final class Assistant {
     /// Nothing more will be said.
     func endSentence() async {
         // a microphone that is closed while it opens leaves the app deaf
-        if hearing != nil { await ear.finish() }
+        if hearing != nil { await ear.pause() }
     }
 
     /// What a press on a button of the phone means now.
@@ -461,6 +461,7 @@ final class Assistant {
         hearing?.cancel()
         (hearing, telling, reading) = (nil, nil, nil)
         mouth.hush()
+        ear.release()
     }
 
     /// The answer is said. He may go on without calling again.
@@ -533,6 +534,7 @@ final class Assistant {
 
     /// Everything is said. A job that went on meanwhile is shown again, and otherwise the conversation is over.
     private func rest(for time: Duration) {
+        ear.release()
         guard !returnToJob() else { return }
         mouth.breatheOut()
         island.end(after: time)
@@ -659,12 +661,15 @@ final class Assistant {
                 try? await Task.sleep(for: .milliseconds(20))
             }
             if Task.isCancelled { return reading.cancel() }
-            if isClear || isListeningOn || heard.isEmpty {
-                // every word is understood, or there is none; how the recognizer would still polish them does not matter
+            if isListeningOn || heard.isEmpty {
                 reading.cancel()
                 Task { await ear.finish() }
+            } else if isClear {
+                // every word is understood; how the recognizer would still polish them does not matter
+                reading.cancel()
+                Task { await ear.pause() }
             } else {
-                await ear.finish()
+                await ear.pause()
                 await reading.value
             }
             guard !Task.isCancelled else { return }
@@ -718,6 +723,7 @@ final class Assistant {
         }
         lastTurn = .now
         guard !heard.isEmpty else {
+            ear.release()
             if returnToJob() { return }
             mouth.breatheOut()
             show(.failed, status.isEmpty ? "Bir şey duymadım." : status)
@@ -1031,6 +1037,8 @@ final class Assistant {
             if shownJob != nil { stop() } else { job = nil }
             return
         }
+        // nobody goes on speaking without a call while there is a job
+        ear.release()
         // it was stopped while the Mac could not hear it
         guard news.id != stopped else { return link.send(.stop(news.id)) }
         let isNew = job?.id != news.id && news.hasJustBegun
@@ -1234,6 +1242,12 @@ extension Assistant {
                 try? await Task.sleep(for: .milliseconds(20))
             }
         }
+    }
+
+    /// The same for the next time it listens, however that begins.
+    func rehearseNext(_ sentence: String, for key: Key) async {
+        guard link.isPaired(with: key), !phase.isBusy, let speech = try? await mouth.record(sentence, as: .mert) else { return }
+        ear.rehearsal = (speech, { [link] in link.send(.note("last word said")) })
     }
 
     /// Has one of the voices say a sentence and listens to it as if it came from the microphone: the whole way from the

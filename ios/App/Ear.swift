@@ -1,5 +1,6 @@
 import AVFoundation
 import Speech
+import Synchronization
 import UIKit
 
 /// Turns what the owner says into text, on the phone. Nothing is recorded.
@@ -56,13 +57,19 @@ final class Ear {
     }
 
     /// Everything understood so far, again and again as it grows. Ends when `finish` is called.
-    func listen() async throws -> AsyncThrowingStream<String, any Error> { try await listen(Microphone.takeSession) }
+    func listen() async throws -> AsyncThrowingStream<String, any Error> {
+        try await listen { [self] take in try await openMicrophone(Microphone.takeSession, take) }
+    }
 
-    /// The same right after an answer to what was spoken: the session of that talk is still ours. Behind another app iOS lets nobody make one active
-    /// again ("cannot interrupt others", 2026-12-27), so it is not asked.
-    func listenOn() async throws -> AsyncThrowingStream<String, any Error> { try await listen {} }
+    /// The same right after an answer to what was spoken. The microphone is still open then, unless headphones came or went meanwhile. The session
+    /// of that talk is ours, and behind another app iOS lets nobody make one active again ("cannot interrupt others", 2026-12-27), so it is not asked.
+    func listenOn() async throws -> AsyncThrowingStream<String, any Error> {
+        try await listen { [self] take in
+            if await !microphone.goOn(take) { try await openMicrophone({}, take) }
+        }
+    }
 
-    private func listen(_ takeSession: @escaping @Sendable () throws -> Void) async throws -> AsyncThrowingStream<String, any Error> {
+    private func listen(_ open: (@escaping @Sendable (AVReadOnlyAudioPCMBuffer) -> Void) async throws -> Void) async throws -> AsyncThrowingStream<String, any Error> {
         guard Sound.canBeHeard(by: .sharedInstance()) else { throw Failure.noMicrophone }
         if AVAudioApplication.shared.recordPermission == .undetermined, UIApplication.shared.applicationState == .background {
             // iOS gives a button 30 seconds, and the owner may think about its question for longer
@@ -74,16 +81,16 @@ final class Ear {
         // what is said before the recognizer is ready waits in the stream
         #if DEBUG
         if let rehearsal {
-            try await microphone.open(takeSession) { _ in }
+            try await open { _ in }
             try rehearse(rehearsal.speech, into: sound, end: rehearsal.end)
         } else {
-            try await openMicrophone(takeSession) {
+            try await open {
                 sound.yield($0)
                 Timing.mark("first sound")
             }
         }
         #else
-        try await openMicrophone(takeSession) { sound.yield($0) }
+        try await open { sound.yield($0) }
         #endif
         let transcriber: DictationTranscriber
         let (stream, input) = AsyncStream<AnalyzerInput>.makeStream()
@@ -190,6 +197,16 @@ final class Ear {
 
     func finish() async { try? await close()?.finalizeAndFinishThroughEndOfInput() }
 
+    /// His sentence is over, but the talk may go on after the answer. Until then the microphone stays open and nobody gets what it hears: behind
+    /// other apps iOS opens none again that was closed more than 3 s ago (`_CMSUtility_IsAllowedToStartRecording`, iOS 27.2; seen on 2026-12-27).
+    func pause() async {
+        await microphone.pause()
+        try? await letGo()?.finalizeAndFinishThroughEndOfInput()
+    }
+
+    /// The talk does not go on. One that somebody listens to stays open.
+    func release() { Task { await microphone.closeIfPaused() } }
+
     /// Nobody wants to know what was said. Without a word the recognizer may never come to its end, so nobody waits for it.
     func hangUp() async {
         let ending = await close()
@@ -198,11 +215,15 @@ final class Ear {
 
     /// The microphone is free afterwards. Returns the recognizer, which still has to end.
     private func close() async -> SpeechAnalyzer? {
+        await microphone.close()
+        return letGo()
+    }
+
+    private func letGo() -> SpeechAnalyzer? {
         #if DEBUG
         rehearsing?.cancel()
         rehearsal = nil
         #endif
-        await microphone.close()
         converting?.cancel()
         converting = nil
         level = 0
@@ -243,6 +264,12 @@ private actor Microphone {
     /// Made anew for every conversation. One that ran before hands over nothing until half a second after it was started again,
     /// and what is said in that time is lost (iPhone 17 Pro Max, iOS 27.2, 2026-12-25).
     private var engine: AVAudioEngine?
+    /// Who gets what it hears. Nil: nobody.
+    private final class Taker: Sendable { let take = Mutex<(@Sendable (AVReadOnlyAudioPCMBuffer) -> Void)?>(nil) }
+    private let taker = Taker()
+    private var limit: Task<Void, Never>?
+    /// Whatever else happens, one that nobody listens to does not stay open for longer.
+    private static let longestPause = Duration.seconds(60)
 
     static func takeSession() throws {
         let session = AVAudioSession.sharedInstance()
@@ -255,11 +282,12 @@ private actor Microphone {
         close()
         do {
             try takeSession()
+            taker.take.withLock { $0 = take }
             let engine = AVAudioEngine()
             self.engine = engine
             let format = engine.inputNode.outputFormat(forBus: 0)
             guard format.sampleRate > 0 else { throw Ear.Failure.closed("no input") }
-            try engine.inputNode.installAudioTap(onBus: 0, bufferSize: 2048, format: format) { buffer, _ in take(buffer) }
+            try engine.inputNode.installAudioTap(onBus: 0, bufferSize: 2048, format: format) { [taker] buffer, _ in taker.take.withLock { $0 }?(buffer) }
             try engine.start()
         } catch {
             close()
@@ -267,7 +295,30 @@ private actor Microphone {
         }
     }
 
+    func pause() {
+        taker.take.withLock { $0 = nil }
+        limit?.cancel()
+        limit = Task {
+            try? await Task.sleep(for: Self.longestPause)
+            if !Task.isCancelled { closeIfPaused() }
+        }
+    }
+
+    /// False if it is not open any more.
+    func goOn(_ take: @escaping @Sendable (AVReadOnlyAudioPCMBuffer) -> Void) -> Bool {
+        guard let engine, engine.isRunning else { return false }
+        limit?.cancel()
+        taker.take.withLock { $0 = take }
+        return true
+    }
+
+    func closeIfPaused() {
+        if taker.take.withLock({ $0 == nil }) { close() }
+    }
+
     func close() {
+        limit?.cancel()
+        taker.take.withLock { $0 = nil }
         engine?.inputNode.removeTap(onBus: 0)
         engine?.stop()
         engine = nil
