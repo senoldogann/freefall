@@ -47,7 +47,13 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         }
         self.remember(risk);
         self.panel = None;
-        self.phone.go_to(&bundle_id, link).await?;
+        let went = self.phone.go_to(&bundle_id, link).await;
+        if matches!(went, Err(PhoneError::NotInFront)) {
+            // the phone took it all the same, and nobody can find what is there now by pressing
+            self.settle(risk, State::Pressed)?;
+            self.steps.push(Step::Turned);
+        }
+        went?;
         self.settle(risk, State::Pressed)?;
         let is_there_already = self.now.bundle_id == bundle_id;
         if !is_there_already || link.is_some() {

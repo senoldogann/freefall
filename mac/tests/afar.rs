@@ -215,6 +215,27 @@ async fn what_the_phone_cannot_do_does_not_end_the_request() {
     there.abort();
 }
 
+/// The phone sees by itself that something else is in front, and a way that is known does not end with "done" over a call either.
+#[tokio::test(start_paused = true)]
+async fn an_app_that_never_comes_is_told_over_a_call_too() {
+    let world = phone::World::new();
+    world.end_in("com.apple.Preferences");
+    let (sender, mut pump) = BridgeSender::new();
+    let (mut device, mut own) = (BridgeDevice::new(sender), world.phone(&phone::Fate::new(&[])));
+    let there = tokio::spawn(async move {
+        loop {
+            let (id, op) = pump.next().await;
+            pump.answer(id, freefall::alone::perform(&mut own, op, "").await);
+        }
+    });
+    let mut team = Team::new(&["fail \"Açılmadı.\""], &["asked"]);
+    let known = ["open \"mobiletimer\"", "done \"Açık.\""].map(str::to_owned).to_vec();
+    let report = carry_out_on(&mut device, "Oraya git", known, None, &mut team).await;
+    there.abort();
+    assert_eq!((report.outcome, report.thoughts), (Outcome::Failed("Açılmadı.".into()), 1));
+    assert!(team.claude.asked[0].contains("something else is in front now"), "{}", team.claude.asked[0]);
+}
+
 /// The phone waits by itself until something has changed, so over a long line a step costs few questions.
 #[tokio::test(start_paused = true)]
 async fn a_step_costs_few_round_trips() {

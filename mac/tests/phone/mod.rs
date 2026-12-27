@@ -393,6 +393,8 @@ struct State {
     held_back: Option<Duration>,
     /// Nobody reads the screen, and before this nobody can.
     reader_from: Option<Instant>,
+    /// Whatever is opened, this app is in front afterwards.
+    ends_in: Option<String>,
 }
 
 /// A page that makes way for another one.
@@ -888,6 +890,11 @@ impl World {
         lock(&self.0).held_back = Some(held_back);
     }
 
+    /// Nothing else comes to the front any more: an app that is opened never comes, and a link hands over to this one.
+    pub fn end_in(&self, app: &str) {
+        lock(&self.0).ends_in = Some(app.to_owned());
+    }
+
     pub fn put_out_of_sight(&self) {
         lock(&self.0).is_out_of_sight = true;
     }
@@ -988,6 +995,8 @@ impl World {
 const LAUNCH: Duration = Duration::from_millis(250);
 const TYPING: Duration = Duration::from_millis(300);
 const TOLD: Duration = Duration::from_millis(40);
+/// The process of an app that is never in front.
+const NEVER_SEEN: i64 = 77;
 /// So long a new session asks for a screen reader that does not come before it gives up (`open_eyes` in src/phone/reader.rs).
 const GREETING: Duration = Duration::from_millis(9_600);
 
@@ -1231,6 +1240,11 @@ impl Device for SimulatedPhone {
     }
 
     async fn open(&mut self, bundle_id: &str, link: Option<&str>) -> Result<i64, PhoneError> {
+        let elsewhere = lock(&self.eyes.state).ends_in.clone().filter(|app| app != bundle_id);
+        if let Some(app) = elsewhere {
+            self.does(LAUNCH, |state| state.open(&app, None)).await?;
+            return Ok(NEVER_SEEN);
+        }
         self.does(LAUNCH, |state| state.open(bundle_id, link)).await?;
         let mut state = lock(&self.eyes.state);
         if let Some(held_back) = state.held_back.take() {

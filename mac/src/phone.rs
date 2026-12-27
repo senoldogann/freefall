@@ -50,6 +50,8 @@ pub enum PhoneError {
     Keyboard(String),
     #[error("the text did not arrive in the field")]
     NotTyped,
+    #[error("something else is in front")]
+    NotInFront,
     #[error("nobody can enter the phone now")]
     OutOfReach,
     #[error("the way is open, but the services over it did not come within {0:?}")]

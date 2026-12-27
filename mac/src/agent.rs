@@ -264,7 +264,11 @@ impl AgentError {
 
 impl<E: Into<AgentError>> From<E> for Stop {
     fn from(error: E) -> Self {
-        Self::Broken(error.into())
+        match error.into() {
+            // no failure of the phone: whoever thinks looks at what is there, and what was to be proved was not seen
+            AgentError::Phone(PhoneError::NotInFront) => Self::Refused(Refusal { why: ELSEWHERE.into(), trace: Trace::Unknown }),
+            error => Self::Broken(error),
+        }
     }
 }
 
@@ -835,6 +839,7 @@ fn by_name(line: &str, action: &Action, seen: &Screen) -> String {
     format!("{} (chosen after looking at the page)", line.replacen(&number.to_string(), &format!("\"{label}\""), 1))
 }
 
+const ELSEWHERE: &str = "something else is in front now: it led there, iOS asks something, or the app does not come; look at what is there and go on from that";
 const NO_PICTURE: &str = "there is a password on this page, so it cannot be looked at; use the names of the list";
 const NO_PICTURE_OF_NUMBER: &str = "a card or account number or a code was hidden in the list of this page, so it cannot be looked at; use the names of the list";
 const PICTURE_FAILED: &str = "no picture can be taken now; go on with the names of the list";
