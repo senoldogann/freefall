@@ -142,7 +142,11 @@ async fn only_jobs_become_parts_and_the_parts_are_right() {
 }
 
 /// How the first line has to begin.
-const AT_ONCE: [(&str, &str); 27] = [
+const AT_ONCE: [(&str, &str); 30] = [
+    // `weather` tells the sky, the degrees and the rain of a day, and nothing finer
+    ("Helsinki'de yarın rüzgâr ne kadar sert esecek", "web "),
+    ("İzmir'de yarın öğleden sonra üçte yağmur yağıyor olacak mı", "web "),
+    ("Roma'da yarın hissedilen sıcaklık ve nem ne kadar", "web "),
     ("Telefonda açık ne varsa kapat ama WhatsApp kalsın", "close all but \"WhatsApp\""),
     ("WhatsApp'ı ve Instagram'ı kapat", "close \"WhatsApp\" \"Instagram\""),
     ("Haritayı kapat", "close \"Harita\""),
