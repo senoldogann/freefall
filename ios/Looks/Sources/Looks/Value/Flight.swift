@@ -39,6 +39,9 @@ public struct Inquiry: Codable, Hashable, Sendable {
     /// What the button for yes says.
     public let yes: String
 
+    /// Tells it from the question before and after it.
+    public var id: String { [question, place, content].joined(separator: "\n") }
+
     public init(question: String, place: String, content: String, yes: String) {
         self.question = question
         self.place = place

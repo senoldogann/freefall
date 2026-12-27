@@ -27,9 +27,24 @@ pub enum Order {
     /// Opens another app by the first of these links that opens anything, while nobody can enter the phone. A name in braces stands for the
     /// number the phone has for that person. `text` is what the owner calls the app.
     Visit { links: Vec<String>, text: String },
+    /// Whom the owner means by a name he said. The phone looks into his contacts, asks him if it is not certain, and tells the one name.
+    Person { text: String },
 }
 
+/// Why the phone cannot do something by itself: our app is not there, or does not know this order yet.
+pub const NO_APP: &str = "the app on the phone is not there";
+pub const OLD_APP: &str = "the app on the phone is too old for that; its owner can update it";
+
 impl Order {
+    /// Whether the phone looks for somebody in the contacts first, and may have to ask the owner.
+    pub fn names_somebody(&self) -> bool {
+        match self {
+            Self::Person { .. } => true,
+            Self::Visit { links, .. } => links.iter().any(|link| link.contains('{')),
+            _ => false,
+        }
+    }
+
     /// What it is called on the way to the app.
     pub fn kind(&self) -> &'static str {
         match self {
@@ -44,12 +59,13 @@ impl Order {
             Self::Fact { .. } => "fact",
             Self::Copy { .. } => "copy",
             Self::Visit { .. } => "visit",
+            Self::Person { .. } => "person",
         }
     }
 
     /// Whether it only tells the owner something.
     pub fn is_question(&self) -> bool {
-        matches!(self, Self::Agenda { .. } | Self::Weather { .. } | Self::Alarms | Self::Fact { .. })
+        matches!(self, Self::Agenda { .. } | Self::Weather { .. } | Self::Alarms | Self::Fact { .. } | Self::Person { .. })
     }
 
     /// Whether nothing is there afterwards that could be there twice.
@@ -80,6 +96,7 @@ impl Order {
             Self::Fact { .. } => "telefonun durumu".into(),
             Self::Copy { .. } => "kopyalamak".into(),
             Self::Visit { text, .. } => format!("{text} uygulamasını açmak"),
+            Self::Person { text } => format!("{text} adını bulmak"),
             Self::Silence { text } => match text.as_str() {
                 "alarms" => "bütün alarmları silmek".into(),
                 "timers" => "sayacı durdurmak".into(),

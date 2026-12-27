@@ -104,14 +104,14 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         }
         let (page, goal, times) = (self.heading(), self.task.book.goal(), times + self.task.book.times(risk));
         let written = [self.written.as_slice(), &[text.to_owned()]].concat();
-        let question = Question { risk, times, owner: self.task.words, part: &goal, app: &self.now.app, page: &page, control: &control, written: &written, trail: &self.trail };
+        let question = Question { risk, times, owner: self.task.words, people: &self.people, part: &goal, app: &self.now.app, page: &page, control: &control, written: &written, trail: &self.trail };
         self.task.consent.ask_early(&question).await;
     }
 
     pub(super) async fn ask_consent(&mut self, risk: Risk, times: usize, control: &str) -> Result<(), Stop> {
         let page = self.heading();
         let goal = self.task.book.goal();
-        let question = Question { risk, times, owner: self.task.words, part: &goal, app: &self.now.app, page: &page, control, written: &self.written, trail: &self.trail };
+        let question = Question { risk, times, owner: self.task.words, people: &self.people, part: &goal, app: &self.now.app, page: &page, control, written: &self.written, trail: &self.trail };
         match self.task.consent.find(&question, self.task.book.answer()).await? {
             Step::Free => {
                 self.was_harmless = true;

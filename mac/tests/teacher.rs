@@ -238,3 +238,26 @@ async fn a_request_is_known_in_other_words() {
     assert_eq!(wrong, 0);
     assert!(after * 2 >= all && after > before);
 }
+
+/// The phone looks up in the contacts whom he means, the next time as well.
+#[tokio::test]
+#[ignore = "asks the real Claude"]
+async fn a_person_stays_somebody_the_phone_looks_up() {
+    let cases: [(&str, &[&str]); 4] = [
+        ("WhatsApp'tan Ali'ye geç kalacağım yaz", &["find \"WhatsApp\" \"{Ali}\"", "tap \"{Ali}\"", "type \"Mesaj\" \"geç kalacağım\"", "tap \"Gönder\"", "expect \"geç kalacağım\"", "done \"Yazdım.\""]),
+        ("Telefon'dan Yanne'yi ara", &["find \"Telefon\" \"{Yanne}\"", "tap \"{Yanne}\"", "tap \"Ara\"", "done \"Arıyorum.\""]),
+        ("Kişiler'de Mehmet'i göster", &["find \"Kişiler\" \"{Mehmet}\"", "tap \"{Mehmet}\"", "done \"Mehmet açık.\""]),
+        ("Elif'e Mesajlar'dan yoldayım yaz", &["find \"Mesajlar\" \"{Elif}\"", "tap \"{Elif}\"", "type \"iMessage\" \"yoldayım\"", "tap \"Gönder\"", "expect \"yoldayım\"", "done \"Yazdım.\""]),
+    ];
+    let mut wrong = Vec::new();
+    for (said, way) in &cases {
+        let way = known_part(way);
+        let learned = learn(&Thinker::plan(MODEL), &Finished { said, way: &way, result: "Tamam.", page: "app \"X\"\n1 title \"X\"", names: &[], facts: &[] }).await.expect("the teacher answers");
+        let is_right = learned.as_ref().is_ok_and(|(pattern, lines)| pattern.contains('*') && lines.iter().filter(|line| line.contains("{*")).count() == 2 && !lines.iter().any(|line| line.contains("Ali") || line.contains("Yanne")));
+        println!("{} {said} -> {learned:?}", if is_right { "ok   " } else { "WRONG" });
+        if !is_right {
+            wrong.push(said);
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:?}");
+}

@@ -335,6 +335,8 @@ pub struct Agent<'a, D, M> {
     misfits: usize,
     /// What our app said. It counts like something that was read.
     told: Vec<String>,
+    /// Whom the owner means by the names he said, once the phone has told.
+    people: Vec<(String, String)>,
     /// Whatever he said and had written, so that nothing of it gets into a map.
     said: Said,
     steps: Vec<atlas::Step>,
@@ -452,7 +454,7 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
         let said = task.facts.iter().chain(&task.his).fold(Said::new(&[task.request, task.words]), |said, text| said.and(text));
         Self {
             phone, catalog, task, record: Record::default(), now, panel: None, is_unseen: false, moving: None, early: None, left_writing: None, has_changed_something: false, is_just_opened: false, unmoved: None, switched: Vec::new(), gap: None, written: Vec::new(),
-            trail: Vec::new(), way: Vec::new(), was_harmless: false, denials: 0, calls: MOST_CALLS, parts: Vec::new(), misfits: 0, told: Vec::new(), said, steps: Vec::new(), notify,
+            trail: Vec::new(), way: Vec::new(), was_harmless: false, denials: 0, calls: MOST_CALLS, parts: Vec::new(), misfits: 0, told: Vec::new(), people: Vec::new(), said, steps: Vec::new(), notify,
         }
     }
 
@@ -660,6 +662,7 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
         if let Some(next) = self.job_line(&action).await? {
             return Ok(next);
         }
+        let action = self.with_people(action).await?;
         let touches = matches!(action, Action::Tap(_) | Action::Hold(_) | Action::Type(..) | Action::Set(..) | Action::Enter | Action::Touch(..));
         if touches && guard::is_closed(&self.now) {
             return refuse("this is Freefall itself or the owner's passwords; only he presses here");

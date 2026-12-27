@@ -1,0 +1,113 @@
+import Contacts
+import Looks
+import Reflex
+
+/// Finds out whom the owner means by a name. The list of his contacts stays on this phone; the Mac hears the one name he means.
+@MainActor
+final class KnownPeople {
+    enum Failure: Error {
+        case notAllowed, unknown
+        /// He said that it is none of them.
+        case nobodyOfThem
+        /// Only he could say, and he did not, or nobody is there.
+        case unanswered
+        case noNumber, noCountry
+    }
+
+    /// What the recognizer took the last request for, the likeliest first.
+    private var readings: [String] = []
+    /// Counts the requests, so that an answer that comes late is not taken for the next one.
+    private var request = 0
+    /// Whether the owner waits for what is being done, and can be asked.
+    var isOwnerThere = true
+    /// Asks the owner something, until then. Nil: he did not answer.
+    var ask: (Inquiry, ContinuousClock.Instant) async -> Bool? = { _, _ in nil }
+    var onProblem: (String) -> Void = { _ in }
+
+    /// For all questions about one name together. The Mac waits a little longer (`WHO_PATIENCE` in `mac/src/agent/errand.rs`).
+    private static let timeToAnswer = Duration.seconds(40)
+    /// Who was taken from memory last. If he says the same again right away, it was the wrong one.
+    private var last: (key: String?, at: ContinuousClock.Instant)?
+    private static let rightAway = Duration.seconds(60)
+
+    /// Whom he meant by what was heard, once he has said yes.
+    private let file = KeptFile<[String: String]>("people.json")
+    private lazy var known: [String: String] = if case let .content(known) = file.read() { known } else { [:] }
+
+    nonisolated static var isAllowed: Bool { [.authorized, .limited].contains(CNContactStore.authorizationStatus(for: .contacts)) }
+
+    /// Call with every new request, and with nothing when the owner has stopped it.
+    func hear(_ readings: [String]) {
+        self.readings = readings
+        request += 1
+    }
+
+    func meet(_ name: String) async throws -> Person {
+        let (request, until) = (request, ContinuousClock.now + Self.timeToAnswer)
+        let person = try await find(name, until: until)
+        // iOS may have asked for the contacts meanwhile, for as long as he liked
+        guard request == self.request, .now < until else { throw Failure.unanswered }
+        return person
+    }
+
+    /// Asked only where nobody can be taken for certain.
+    private func find(_ name: String, until: ContinuousClock.Instant) async throws -> Person {
+        let (isOwnerThere, readings) = (isOwnerThere, readings)
+        guard (try? await CNContactStore().requestAccess(for: .contacts)) == true else { throw Failure.notAllowed }
+        // where iOS shows a part of the contacts only, somebody else of that name may be missing
+        let isWhole = CNContactStore.authorizationStatus(for: .contacts) == .authorized
+        let key = PersonFinder.key(name, in: readings)
+        let isSaidAgain = last.map { $0.key == key && .now - $0.at < Self.rightAway } ?? false
+        last = nil
+        let everybody = try await Self.everybody()
+        let likely: [Person]
+        switch PersonFinder(people: everybody, known: isSaidAgain ? [:] : known).find(name, in: readings) {
+        case let .one(person) where isWhole: return person
+        case let .remembered(person):
+            last = (key, .now)
+            return person
+        case let .one(person): likely = [person]
+        case let .ask(people): likely = people
+        case .nobody: throw Failure.unknown
+        }
+        guard isOwnerThere else { throw Failure.unanswered }
+        for person in likely {
+            switch await ask(Inquiry(question: "Onu mu dedin?", place: "Rehberinden", content: person.title, yes: "Evet"), until) {
+            case true?:
+                await remember(person, as: key)
+                return person
+            case false?: continue
+            case nil: throw Failure.unanswered
+            }
+        }
+        throw Failure.nobodyOfThem
+    }
+
+    /// The next time nobody asks.
+    private func remember(_ person: Person, as key: String?) async {
+        guard let key else { return }
+        known[key] = person.id
+        do { try await file.write(known) } catch { onProblem("a name was not kept: \(error)") }
+    }
+
+    /// The number of somebody, his mobile one if he has any.
+    func number(of person: Person) throws -> CNPhoneNumber {
+        let found = try CNContactStore().unifiedContact(withIdentifier: person.id, keysToFetch: [CNContactPhoneNumbersKey as any CNKeyDescriptor]).phoneNumbers
+        let mobile = found.first { [CNLabelPhoneNumberMobile, CNLabelPhoneNumberiPhone].contains($0.label) }
+        guard let number = (mobile ?? found.first)?.value else { throw Failure.noNumber }
+        return number
+    }
+
+    @concurrent private static func everybody() async throws -> [Person] {
+        let spoken = [CNContactPhoneticGivenNameKey, CNContactPhoneticFamilyNameKey]
+        let keys = ([CNContactGivenNameKey, CNContactFamilyNameKey, CNContactNicknameKey, CNContactOrganizationNameKey] + spoken) as [any CNKeyDescriptor]
+        let request = CNContactFetchRequest(keysToFetch: keys + [CNContactFormatter.descriptorForRequiredKeys(for: .fullName)])
+        var people: [Person] = []
+        try CNContactStore().enumerateContacts(with: request) { one, _ in
+            let title = CNContactFormatter.string(from: one, style: .fullName) ?? one.organizationName
+            guard !title.isEmpty else { return }
+            people.append(Person(id: one.identifier, title: title, names: [one.givenName, one.familyName, one.nickname, one.organizationName, one.phoneticGivenName, one.phoneticFamilyName]))
+        }
+        return people
+    }
+}

@@ -131,3 +131,27 @@ new instructions at the same time, tests/planner.rs with the real Claude, 2026-1
 
 One of the wrong plans wrote to three people and named only the first as proof, so two could have been left out with a "done". The first line
 of the slowest tenth stays at 1.9 s instead of 1.2.
+
+## Names the recognizer does not know
+
+The owner lives abroad, so his contacts have names of any language, and the recognizer (DictationTranscriber, tr-TR) writes them as they sound to it. Two
+others were asked independently, one for a design and one for what is known (Siri, Google, Alexa); both turned down the first draft, which
+respelled every sentence by a small table of letters: with a Jenni in the contacts "Dur. Yeni alarm kur" would have changed.
+
+Measured on the Mac with 239 first names of twelve countries from a public list, each said by a voice of its own language and by a Turkish one, before a
+Turkish "'yı ara" (`tools/names`). The contacts were all of these names at once, 211 different ones.
+
+| Who comes first for 478 clips | the right one | among three |
+|---|---|---|
+| the same letters | 126 | |
+| letters counted (Levenshtein) | 223 | 283 |
+| the same, over six readings of the recognizer | 237 | 313 |
+| costs learned from half of the languages, tried on the others | 183 | 251 |
+| the same, over six readings | 205 | 272 |
+
+- So letters are counted and nothing is learned about languages. What is learned is what the owner said yes to.
+- Same letters alone took somebody else 25 times with these contacts, 6 times with 60 of them. With nobody else within 0.3 it was never.
+- If the one who is meant is not in the contacts at all, a namesake is taken 6 times of 478 (Leo as Leon, Jon as John). Nobody can hear that.
+- Own pronunciations (`SFCustomLanguageModelData`) are accepted for Turkish and changed nothing for the better in five clips at weight 0.5.
+- The recognizer is often sure of itself where it is wrong ("Hülya" for Julia with 0.86), so its sureness decides nothing.
+- Not covered: "Hülya" heard for Julia while a Hülya is in the contacts, too. Then she is called; only a question before every call would prevent it.

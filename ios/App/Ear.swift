@@ -25,6 +25,8 @@ final class Ear {
     static let voice: Float = 0.4
     /// People, places and apps the owner speaks of, at most 100. Expected words are understood better.
     var names: [String] = []
+    /// Everything the last sentence may have been, the likeliest first: a name in another language is often not the first of them.
+    private(set) var readings: [String] = []
     #if DEBUG
     /// Pieces of sound that came from the microphone, to see in a test that it is alive.
     private(set) var pieces = 0
@@ -42,7 +44,11 @@ final class Ear {
 
     private static func transcriber() async throws -> DictationTranscriber {
         guard let locale = await DictationTranscriber.supportedLocale(equivalentTo: Locale(identifier: "tr-TR")) else { throw Failure.noTurkish }
-        let transcriber = DictationTranscriber(locale: locale, preset: .progressiveShortDictation)
+        let preset = DictationTranscriber.Preset.progressiveShortDictation
+        let transcriber = DictationTranscriber(
+            locale: locale, contentHints: preset.contentHints, transcriptionOptions: preset.transcriptionOptions,
+            reportingOptions: preset.reportingOptions.union([.alternativeTranscriptions]), attributeOptions: preset.attributeOptions
+        )
         if let missing = try await AssetInventory.assetInstallationRequest(supporting: [transcriber]) {
             try await missing.downloadAndInstall()
         }
@@ -108,13 +114,18 @@ final class Ear {
             }
         }
 
+        readings = []
         let results = transcriber.results
         return AsyncThrowingStream { continuation in
             let reading = Task {
                 var settled = ""
+                var pieces: [[String]] = []
                 do {
                     for try await result in results {
                         let piece = String(result.text.characters)
+                        let all = pieces + [result.alternatives.isEmpty ? [piece] : result.alternatives.map { String($0.characters) }]
+                        if result.isFinal { pieces = all }
+                        readings = Self.sentences(of: all)
                         if result.isFinal { settled += piece }
                         continuation.yield((result.isFinal ? settled : settled + piece).trimmingCharacters(in: .whitespacesAndNewlines))
                     }
@@ -125,6 +136,11 @@ final class Ear {
             }
             continuation.onTermination = { _ in reading.cancel() }
         }
+    }
+
+    /// The whole sentence out of the first reading of every piece, out of the second ones, and so on.
+    private static func sentences(of pieces: [[String]]) -> [String] {
+        (0..<(pieces.map(\.count).max() ?? 0)).map { rank in pieces.map { $0[min(rank, $0.count - 1)] }.joined().trimmingCharacters(in: .whitespacesAndNewlines) }
     }
 
     /// Behind other apps iOS refuses now and then although the island is there (2026-12-25, 18 s after the last answer). Asked once

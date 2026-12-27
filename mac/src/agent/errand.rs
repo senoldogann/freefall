@@ -5,6 +5,7 @@ use std::time::Duration;
 use tokio::sync::oneshot;
 
 use super::{Agent, Errand, Next, Stop, doubt, now, refuse};
+use crate::core::action::Action;
 use crate::core::ledger::State;
 use crate::core::order::{self, Order};
 use crate::ports::{Device, Mind};
@@ -12,7 +13,15 @@ use crate::ports::{Device, Mind};
 /// Taking longer than this, an order counts as failed. The weather comes from the internet.
 const HANDS_PATIENCE: Duration = Duration::from_secs(5);
 
+/// The phone may have to ask the owner whom he means, and gives him 40 s for it.
+const WHO_PATIENCE: Duration = Duration::from_secs(45);
+
 const WEATHER: &str = "com.apple.weather";
+
+/// What our app says about a name (`KnownPeople.Failure`).
+const NOT_ALLOWED: &str = "notAllowed";
+const UNKNOWN: &str = "unknown";
+const NOBODY_OF_THEM: &str = "nobodyOfThem";
 
 impl<D: Device, M: Mind> Agent<'_, D, M> {
     /// The weather from our app, or from Apple's own where Apple does not give it to ours. Whoever asked reads it there right away.
@@ -35,6 +44,36 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         Ok(Next::Instead { line, text: format!("the phone cannot tell it by itself, so {app} is open; go on there") })
     }
 
+    /// Puts whom the owner means in the place of every name in braces, as his contacts write it. The list of them stays on the phone.
+    pub(super) async fn with_people(&mut self, action: Action) -> Result<Action, Stop> {
+        for name in action.people() {
+            if !self.people.iter().any(|(said, _)| *said == name) {
+                let meant = self.who(&name).await?;
+                // what was to be proven of the one that was heard is proven of the one that was meant
+                self.task.book.call(&name, &meant)?;
+                self.people.push((name, meant));
+            }
+        }
+        let people = &self.people;
+        Ok(action.with_people(|name| people.iter().find(|(said, _)| said == name).map_or(name, |(_, meant)| meant).to_owned()))
+    }
+
+    /// Asks the phone, which asks the owner if it is not certain. Nobody goes on with a name that is in doubt.
+    async fn who(&mut self, name: &str) -> Result<String, Stop> {
+        let Some(hands) = self.task.hands.clone() else { return Ok(name.to_owned()) };
+        let (reply, answer) = oneshot::channel();
+        // an app that has gone does not answer
+        let _ = hands.send(Errand { id: format!("{:016x}", rand::random::<u64>()), order: Order::Person { text: name.to_owned() }, reply });
+        match tokio::time::timeout(WHO_PATIENCE, answer).await {
+            Ok(Ok(Ok(meant))) => Ok(meant),
+            // nobody can look there, or nobody in it sounds like that: he is looked for as he was heard
+            Ok(Ok(Err(why))) if [order::NO_APP, order::OLD_APP, NOT_ALLOWED, UNKNOWN].contains(&why.as_str()) => Ok(name.to_owned()),
+            Ok(Ok(Err(why))) if why == NOBODY_OF_THEM => refuse(format!("the owner says that by \"{name}\" he means nobody the phone thought of; end with fail and ask him for the whole name")),
+            Ok(Ok(Err(why))) => refuse(format!("it is not certain whom the owner means by \"{name}\" ({why}); end with fail")),
+            _ => refuse(format!("the phone did not say whom the owner means by \"{name}\"; end with fail")),
+        }
+    }
+
     /// Has our app do something without the screen.
     pub(super) async fn hand_over(&mut self, order: Order) -> Result<Next, Stop> {
         let is_question = order.is_question();
@@ -52,7 +91,8 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
             let (reply, answer) = oneshot::channel();
             // an app that has gone does not answer
             let _ = hands.send(Errand { id: id.clone(), order: order.clone(), reply });
-            match tokio::time::timeout(HANDS_PATIENCE, answer).await {
+            let patience = if order.names_somebody() { WHO_PATIENCE } else { HANDS_PATIENCE };
+            match tokio::time::timeout(patience, answer).await {
                 Ok(Ok(Ok(text))) => {
                     // a question says nothing about the step before it, which may be a message whose proof nobody has seen yet
                     if !leaves_nothing {

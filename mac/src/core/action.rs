@@ -11,6 +11,49 @@ pub enum Aim {
     Name(String),
 }
 
+impl Action {
+    /// The names in braces in what is looked for, pressed or written: people as the owner called them. A link keeps its own, because only the phone
+    /// has the numbers, and in the parts of a job they are values.
+    pub fn people(&self) -> Vec<String> {
+        let mut found = Vec::new();
+        self.clone().with_texts(|text| {
+            with_people(&text, |name| {
+                found.push(name.to_owned());
+                String::new()
+            })
+        });
+        found
+    }
+
+    /// The same with everybody called as `named` says.
+    pub fn with_people(self, named: impl Fn(&str) -> String) -> Self {
+        self.with_texts(|text| with_people(&text, &named))
+    }
+
+    fn with_texts(self, mut change: impl FnMut(String) -> String) -> Self {
+        let mut aim = |aim: Aim| if let Aim::Name(name) = aim { Aim::Name(change(name)) } else { aim };
+        match self {
+            Self::Tap(one) => Self::Tap(aim(one)),
+            Self::Hold(one) => Self::Hold(aim(one)),
+            Self::Set(one, value) => Self::Set(aim(one), value),
+            Self::Type(one, text) => Self::Type(aim(one), change(text)),
+            Self::Find { app, words } => Self::Find { app, words: change(words) },
+            Self::Expect(text) => Self::Expect(change(text)),
+            other => other,
+        }
+    }
+}
+
+/// The text with something else in the place of every name in braces, and of the braces.
+fn with_people(text: &str, mut named: impl FnMut(&str) -> String) -> String {
+    let mut pieces = text.split('{');
+    let first = pieces.next().unwrap_or_default().to_owned();
+    pieces.fold(first, |done, piece| match piece.split_once('}') {
+        Some((name, rest)) if !name.trim().is_empty() => done + &named(name.trim()) + rest,
+        _ => done + "{" + piece,
+    })
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Direction {

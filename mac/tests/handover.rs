@@ -341,6 +341,12 @@ async fn a_page_that_was_not_opened_is_still_to_be_opened() {
     runner.make_way(&mut owner.shelf).expect("kept");
     runner.go_on(&mut owner).await.expect("kept");
     assert_eq!((owner.led, owner.shelf.0[0].gate(1).map(|gate| gate.was_led)), (1, Some(false)));
+    // nothing goes on until the lock changes, and then it is opened
+    assert!(!runner.has_work(&owner.shelf, "", true, owner.now));
+    owner.is_locked = false;
+    runner.wake();
+    runner.go_on(&mut owner).await.expect("kept");
+    assert_eq!((owner.led, owner.shelf.0[0].gate(1).map(|gate| gate.was_led)), (2, Some(true)));
 }
 
 #[tokio::test]
