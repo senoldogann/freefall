@@ -287,17 +287,30 @@ impl<'a> Book<'a> {
         self.write(step, Some(screen), 0, now).map(|result| result.map(drop))
     }
 
-    /// The same for something our own app does. Returns the number it knows it by and what to tell it. What an earlier try had
-    /// it do is told once more just as it was, whatever words this one has for it: under its number the app does it once.
-    pub fn intend_order(&mut self, order: &Order, now: DateTime) -> Result<Result<IntendedOrder, String>, StoreError> {
+    fn is_mine(&self, entry: &Entry) -> bool {
+        entry.step.part == self.part && entry.state != ledger::State::Absent
+    }
+
+    /// What an earlier try had our own app do, if it was this.
+    fn known_order(&self, order: &Order) -> Option<IntendedOrder> {
+        let job = self.job()?;
         // for one thing of a list one of a kind is enough
         let is_single = self.page().is_some_and(|(_, part)| part.item.is_some());
         let is_same = |old: &Order| old.is_like(order) || (is_single && std::mem::discriminant(old) == std::mem::discriminant(order));
-        let ledger = self.job().map(|job| job.ledger.as_slice()).unwrap_or_default();
-        let mine = || ledger.iter().filter(|entry| entry.step.part == self.part && entry.state != ledger::State::Absent).filter_map(|entry| Some((entry, entry.step.order.as_ref()?)));
-        let known = mine().find(|(entry, old)| !self.told.contains(&entry.key) && is_same(old)).map(|(entry, old)| (entry.key.clone(), old.clone(), Some(entry.state)));
-        let before = mine().filter(|(entry, old)| self.told.contains(&entry.key) && *old == order).count();
-        let (key, order, prior) = match known {
+        let mut mine = job.ledger.iter().filter(|entry| self.is_mine(entry) && !self.told.contains(&entry.key)).filter_map(|entry| Some((entry, entry.step.order.as_ref()?)));
+        mine.find(|(_, old)| is_same(old)).map(|(entry, old)| (entry.key.clone(), old.clone(), Some(entry.state)))
+    }
+
+    /// Whether our own app would be told something that it was not told before the line broke. The owner may have done that himself meanwhile.
+    pub fn is_new_after_break(&self, order: &Order) -> bool {
+        self.is_after_break() && self.known_order(order).is_none()
+    }
+
+    /// The same for something our own app does. Returns the number it knows it by and what to tell it. What an earlier try had
+    /// it do is told once more just as it was, whatever words this one has for it: under its number the app does it once.
+    pub fn intend_order(&mut self, order: &Order, now: DateTime) -> Result<Result<IntendedOrder, String>, StoreError> {
+        let before = self.job().map_or(0, |job| job.ledger.iter().filter(|entry| self.is_mine(entry) && self.told.contains(&entry.key) && entry.step.order.as_ref() == Some(order)).count());
+        let (key, order, prior) = match self.known_order(order) {
             Some(known) => known,
             None => {
                 let step = Step { part: self.part, kind: "order".into(), app: "Freefall".into(), about: String::new(), content: order.title(), is_final: true, order: Some(order.clone()) };
