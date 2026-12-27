@@ -101,6 +101,12 @@ async fn main() -> Outcome<()> {
         return read_power(udid).await;
     }
     let start = Instant::now();
+    // `home`: only through the network at home, where the phone has to prove itself (src/neighbour.rs)
+    if steps == ["home"] {
+        let route = freefall::way::Way::new(udid, None).open().await?;
+        println!("{:?} in {:.0} ms", route.kind, ms(start));
+        return Ok(());
+    }
     let mut phone = Phone::connect(&mut freefall::way::Way::new(udid, freefall::store::anywhere(udid)?)).await?;
     println!("connected in {:.0} ms", ms(start));
     let mut opened = Vec::new();
