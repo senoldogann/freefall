@@ -9,6 +9,7 @@ use idevice::rsd::RsdHandshake;
 use idevice::tcp::handle::AdapterHandle;
 use idevice::{RemoteXpcClient, RsdService};
 
+use super::command::close_later;
 use super::{Phone, PhoneError, Stream, from, open_stream};
 use crate::ax::{self, ObjectRef};
 use crate::clipboard::{self, Clipboard, Contents};
@@ -182,6 +183,10 @@ impl Phone {
     /// Presses key combinations, for example Return.
     pub async fn press_keys(&mut self, combinations: &[&[u16]]) -> Result<(), PhoneError> {
         let service = UniversalHidServiceClient::connect_rsd(&mut self.route.tunnel, &mut self.route.services).await.map_err(from("keyboard"))?;
-        plug_in(service).await?.press(combinations).await
+        let mut keyboard = plug_in(service).await?;
+        keyboard.press(combinations).await?;
+        // gone at once, a key is lost about every other time while the screen is dark (2026-12-27, iOS 27.2)
+        close_later(keyboard);
+        Ok(())
     }
 }
