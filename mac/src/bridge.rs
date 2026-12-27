@@ -81,7 +81,7 @@ pub enum BridgeOp {
     /// The app the owner was in before he spoke, or the home screen if nobody knows it.
     BringBack,
     Touch { spot: Spot, hold_ms: u64 },
-    Drag { start: Spot, end: Spot, ms: u64 },
+    Drag { start: Spot, end: Spot, ms: u64, #[serde(default)] rests: bool },
     TypeText { field: ObjectRef, text: String },
     LetGo,
     PressReturn,
@@ -122,7 +122,7 @@ pub enum BridgeReply {
     /// Without a screen if nothing was done or nothing could be read after it.
     Acted { was_done: bool, screen: Option<Screen>, secrets: Vec<ObjectRef>, is_still: bool },
     Panel { screen: Option<Screen>, secrets: Vec<ObjectRef> },
-    Read { found: Vec<String>, screen: Screen, secrets: Vec<ObjectRef>, is_all: bool },
+    Read { found: Vec<String>, screen: Screen, secrets: Vec<ObjectRef>, is_all: bool, #[serde(default)] has_gap: bool },
     Ax { response: Response },
     Picture { image_b64: String },
     HomeScreen { layout_xml: String, installed: Vec<Installed> },
@@ -308,9 +308,9 @@ impl Device for BridgeDevice {
 
     async fn read_on(&mut self, owner: &str, _now: Screen, direction: Direction, pages: usize, most: usize) -> Result<Pages, PhoneError> {
         match self.sender.call(BridgeOp::ReadOn { direction, pages, most, asks_for_code: conceal::asks_for_code(owner) }).await? {
-            BridgeReply::Read { found, screen, secrets, is_all } => {
+            BridgeReply::Read { found, screen, secrets, is_all, has_gap } => {
                 self.record_secrets(secrets);
-                Ok(Pages { found, now: screen, is_all })
+                Ok(Pages { found, now: screen, is_all, has_gap })
             }
             BridgeReply::Error { text } => Err(PhoneError::Ax(AxError::Bridge(text))),
             _ => Err(PhoneError::OutOfReach),
@@ -374,7 +374,17 @@ impl Device for BridgeDevice {
     }
 
     async fn drag(&mut self, start: Spot, end: Spot, time: Duration) -> Result<(), PhoneError> {
-        let op = BridgeOp::Drag { start, end, ms: time.as_millis() as u64 };
+        let op = BridgeOp::Drag { start, end, ms: time.as_millis() as u64, rests: false };
+        match self.sender.call(op).await? {
+            BridgeReply::Ok => Ok(()),
+            BridgeReply::Error { text } => Err(PhoneError::Ax(AxError::Bridge(text))),
+            _ => Err(PhoneError::OutOfReach),
+        }
+    }
+
+    async fn slide(&mut self, start: Spot, end: Spot) -> Result<(), PhoneError> {
+        // an app from before 2026-12-27 does not know the rest and drags for this long
+        let op = BridgeOp::Drag { start, end, ms: 220, rests: true };
         match self.sender.call(op).await? {
             BridgeReply::Ok => Ok(()),
             BridgeReply::Error { text } => Err(PhoneError::Ax(AxError::Bridge(text))),

@@ -309,9 +309,9 @@ pub async fn perform<D: Device>(phone: &mut D, op: BridgeOp, last_app: &str) -> 
                 Err(e) => return map_ax_error(e),
             };
             match read_on(phone, owner, now, direction, pages, most).await {
-                Ok(Pages { found, now, is_all }) => {
+                Ok(Pages { found, now, is_all, has_gap }) => {
                     let secrets = now.items.iter().map(|item| item.object).filter(|object| phone.is_secret(*object)).collect();
-                    BridgeReply::Read { found, screen: now, secrets, is_all }
+                    BridgeReply::Read { found, screen: now, secrets, is_all, has_gap }
                 }
                 Err(e) => BridgeReply::Error { text: e.to_string() },
             }
@@ -336,10 +336,13 @@ pub async fn perform<D: Device>(phone: &mut D, op: BridgeOp, last_app: &str) -> 
             Ok(()) => BridgeReply::Ok,
             Err(e) => BridgeReply::Error { text: e.to_string() },
         },
-        BridgeOp::Drag { start, end, ms } => match phone.drag(start, end, Duration::from_millis(ms)).await {
-            Ok(()) => BridgeReply::Ok,
-            Err(e) => BridgeReply::Error { text: e.to_string() },
-        },
+        BridgeOp::Drag { start, end, ms, rests } => {
+            let done = if rests { phone.slide(start, end).await } else { phone.drag(start, end, Duration::from_millis(ms)).await };
+            match done {
+                Ok(()) => BridgeReply::Ok,
+                Err(e) => BridgeReply::Error { text: e.to_string() },
+            }
+        }
         BridgeOp::TypeText { field, text } => {
             let typing = match phone.prepare_typing(&text).await {
                 Ok(t) => t,
