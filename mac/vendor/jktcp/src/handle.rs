@@ -286,15 +286,6 @@ impl AdapterHandle {
                             break;
                         }
 
-                        // Forward any inbound UDP datagrams to their bound port's channel.
-                        if !udp_handles.is_empty() {
-                            for dg in adapter.udp_drain() {
-                                if let Some(tx) = udp_handles.get(&dg.destination_port) {
-                                    let _ = tx.send(dg);
-                                }
-                            }
-                        }
-
                         // An ACK in that packet may have cleared `unacked` for some
                         // connection; flush now instead of waiting up to 1ms for the tick.
                         let _ = adapter.write_buffer_flush().await;
@@ -307,6 +298,14 @@ impl AdapterHandle {
 
                 settle(&mut adapter, &mut connecting, &mut handles).await;
                 deliver(&mut adapter, &mut handles).await;
+                // In every turn: what took a datagram in may have been cancelled before its end, and nothing wakes the next turn.
+                if !udp_handles.is_empty() {
+                    for dg in adapter.udp_drain() {
+                        if let Some(tx) = udp_handles.get(&dg.destination_port) {
+                            let _ = tx.send(dg);
+                        }
+                    }
+                }
             }
         });
 
@@ -840,5 +839,41 @@ mod tests {
             };
             timeout(Duration::from_secs(90), shared).await.unwrap_or_else(|_| panic!("loss {which}, with a task"));
         }
+    }
+
+    /// The line is full when a datagram and something to acknowledge come together, and then somebody asks for something else.
+    #[tokio::test(start_paused = true)]
+    async fn a_datagram_does_not_wait_for_the_next_packet() {
+        let (ours, mut theirs) = tokio::io::duplex(128);
+        let mut handle = Adapter::new(Box::new(ours), HOST.into(), PEER.into()).to_async_handle();
+        let (socket, other) = (handle.bind_udp(7000).await.expect("bound"), handle.bind_udp(7001).await.expect("bound"));
+        let say = |to: u16, seq: u32, ack: u32, flags: TcpFlags, data: &[u8]| {
+            let tcp = TcpPacket::create(PEER.into(), HOST.into(), ECHO, to, seq, ack, flags, 60000, &[], data);
+            Ipv6Packet::create(PEER, HOST, ProtocolNumber::Tcp, 64, &tcp)
+        };
+        let mut buf = [0; 128];
+        let (stream, syn) = tokio::join!(handle.connect(ECHO), async {
+            let n = theirs.read(&mut buf).await.expect("a SYN");
+            let syn = TcpPacket::parse(&buf[40..n]).expect("tcp");
+            let flags = TcpFlags { syn: true, ack: true, ..Default::default() };
+            theirs.write_all(&say(syn.source_port, 5000, syn.sequence_number.wrapping_add(1), flags, &[])).await.expect("sent");
+            theirs.read_exact(&mut buf[..60]).await.expect("an ACK");
+            syn
+        });
+        let _stream = stream.expect("open");
+
+        socket.send_to(9, vec![0; 72]).await.expect("8 bytes are left on the line");
+        let flags = TcpFlags { psh: true, ack: true, ..Default::default() };
+        let mut both = say(syn.source_port, 5001, syn.sequence_number.wrapping_add(1), flags, b"x");
+        let datagram = crate::packets::UdpPacket::create(PEER.into(), HOST.into(), 9, 7000, b"hi");
+        both.extend(Ipv6Packet::create(PEER, HOST, ProtocolNumber::Udp, 64, &datagram));
+        theirs.write_all(&both).await.expect("sent");
+        tokio::time::sleep(Duration::from_millis(10)).await;
+        drop(other);
+        tokio::time::sleep(Duration::from_millis(10)).await;
+        theirs.read_exact(&mut [0; 120 + 60]).await.expect("the line is free again");
+
+        let got = timeout(Duration::from_secs(5), socket.recv()).await.expect("no other packet has to come first");
+        assert_eq!(got.expect("a datagram").data, b"hi");
     }
 }
