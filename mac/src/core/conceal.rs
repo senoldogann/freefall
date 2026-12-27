@@ -183,8 +183,12 @@ fn last_four(number: &[char]) -> String {
 /// How many digits stand together on a card: 4 4 4 4, or 4 6 5.
 const CARD_GROUPS: [usize; 2] = [4, 6];
 
+/// What follows after a dot may be another field, so without it the number is looked at once more.
 fn card(text: &[char]) -> Option<(usize, String)> {
-    let (number, length) = digits(text, 19, &CARD_GROUPS);
+    card_among(digits(text, 19, &CARD_GROUPS)).or_else(|| card_among(digits(text, 19, &[])))
+}
+
+fn card_among((number, length): (Vec<char>, usize)) -> Option<(usize, String)> {
     // the check digit every card number carries keeps telephone and order numbers readable
     let sum: u32 = number.iter().rev().enumerate().map(|(at, digit)| {
         let digit = digit.to_digit(10).unwrap_or(0) * if at % 2 == 1 { 2 } else { 1 };
@@ -243,6 +247,7 @@ mod tests {
         assert_eq!(shown("IBAN: TR33 0006 1005 1978 6457 8413 26 kopyala"), "IBAN: TR…1326 kopyala");
         assert_eq!(shown("FI2112345600000785"), "FI…0785");
         assert_eq!(shown("Kart 4242.4242.4242.4242."), "Kart …4242.");
+        assert_eq!(shown("Kart: 4242 4242 4242 4242.123"), "Kart: …4242.123");
         assert_eq!(shown("iban: tr33 0006 1005 1978 6457 8413 26"), "iban: TR…1326");
         assert_eq!(shown("IBAN TR33-0006-1005-1978-6457-8413-26"), "IBAN TR…1326");
         assert_eq!(shown("fi21-1234-5600-0007-85"), "FI…0785");
