@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 use tracing::info;
 
 use super::work::Wish;
-use super::{APP, ServeError, Service, shift};
+use super::{APP, ServeError, Service, now, shift};
 use crate::afar::Reach;
 use crate::companion::{Companion, ToApp};
 use crate::core::catalog::Catalog;
@@ -64,7 +64,8 @@ impl Service {
         let wish = Wish { id: &id, is_watched: false, request: &plan.task, words: &plan.words, is_new_talk: true, page: None, share: None };
         let result = self.fulfil(wish, None, Reach::Here(phone), catalog, app.as_mut()).await?;
         self.put_away(&id)?;
-        if result.is_none() {
+        let is_left_to_him = result.is_none();
+        if is_left_to_him {
             self.carry_on(false, Reach::Here(phone), catalog, app.as_mut()).await?;
         }
         // the owner hears of it from the app, which has to be in front to speak; a locked phone shows it to nobody
@@ -84,6 +85,11 @@ impl Service {
         if was_locked && !phone.ask_whether_locked().await? {
             tokio::time::sleep(TIME_TO_SAY_IT).await;
             phone.lock().await?;
+        }
+        // our app covers the page by now, or the phone is locked again: he is brought there when he comes
+        if is_left_to_him {
+            self.runner.make_way(&mut self.jobs)?;
+            self.runner.step_aside(now());
         }
         Ok(())
     }

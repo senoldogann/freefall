@@ -331,6 +331,10 @@ impl Service {
                             self.talk.start_over();
                         }
                         within_phone.seen = None;
+                        // a page that could not be opened while the phone was locked
+                        if ready {
+                            self.runner.wake();
+                        }
                     }
                     within_phone.is_ready = ready;
                     // a job that stood still goes on, or the other way round

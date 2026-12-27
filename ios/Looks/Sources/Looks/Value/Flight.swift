@@ -41,8 +41,20 @@ public struct Inquiry: Codable, Hashable, Sendable {
     /// And the one for no.
     public let no: String
 
-    /// Tells it from the question before and after it.
+    /// What the button for no says unless the question calls for another word. The Mac leaves that to the phone and sends none.
+    public static let goBack = "Vazgeç"
+
+    /// Tells it from the question before and after it. The Mac makes it the same way (`Inquiry::id`).
     public var id: String { [question, place, content].joined(separator: "\n") }
+
+    public init(from decoder: any Decoder) throws {
+        let fields = try decoder.container(keyedBy: CodingKeys.self)
+        question = try fields.decode(String.self, forKey: .question)
+        place = try fields.decode(String.self, forKey: .place)
+        content = try fields.decode(String.self, forKey: .content)
+        yes = try fields.decode(String.self, forKey: .yes)
+        no = try fields.decodeIfPresent(String.self, forKey: .no) ?? Self.goBack
+    }
 
     public init(question: String, place: String, content: String, yes: String, no: String) {
         self.question = question

@@ -5,13 +5,18 @@ public struct Person: Equatable, Sendable {
     public let id: String
     /// As the contacts show him.
     public let title: String
-    /// What he is called: first name, family name, nickname, and how the owner wrote that these are said.
-    let names: [String]
+    /// All he may be called by: every word of his names, and those that stand in a row. "Ali Can" is called Ali as well.
+    let names: Set<String>
 
+    /// Nobody is called by more words of his name than these.
+    private static let mostWords = 4
+
+    /// `names` are first name, family name, nickname, and how the owner wrote that these are said.
     public init(id: String, title: String, names: [String]) {
         self.id = id
         self.title = title
-        self.names = names.map(PersonFinder.letters).filter { !$0.isEmpty }
+        let words = names.flatMap { $0.split { $0.isWhitespace || $0 == "-" } }.map { PersonFinder.letters(String($0)) }.filter { !$0.isEmpty }
+        self.names = Set(words.indices.flatMap { start in (1...Self.mostWords).map { words[start...].prefix($0).joined() } })
     }
 }
 
@@ -26,8 +31,8 @@ public struct PersonFinder: Sendable {
         case one(Person)
         /// The one he said yes to when the same was heard before, although the contacts write him otherwise. Right as long as he does not say it again.
         case remembered(Person)
-        /// The likely ones, the nearest first. Only the owner can say.
-        case ask([Person])
+        /// The likely ones, the nearest first. Only the owner can say. `areMore`: others are called just the same, too many to ask about each.
+        case ask([Person], areMore: Bool)
         case nobody
     }
 
@@ -61,12 +66,14 @@ public struct PersonFinder: Sendable {
             let others = near.map(\.0).filter { $0.id != before.id }
             // of two called Ali he may mean the other one today, so the last one is only asked about first
             let own = Self.distance(of: before, from: heard)
-            let hasDouble = near.contains { $0.0.id != before.id && ($0.distance == 0 || $0.distance == own) }
-            return hasDouble ? .ask(Array(([before] + others).prefix(Self.mostAsked))) : .remembered(before)
+            let doubles = near.count { $0.0.id != before.id && ($0.distance == 0 || $0.distance == own) }
+            guard doubles > 0 else { return .remembered(before) }
+            return doubles < Self.mostAsked ? .ask(Array(([before] + others).prefix(Self.mostAsked)), areMore: false) : .ask([before], areMore: true)
         }
         guard let nearest = near.first else { return .nobody }
+        guard near.count(where: { $0.distance == nearest.distance }) <= Self.mostAsked else { return .ask([], areMore: true) }
         let isAlone = near.dropFirst().allSatisfy { $0.distance - nearest.distance >= Self.neighbour }
-        return nearest.distance == 0 && isAlone ? .one(nearest.0) : .ask(near.prefix(Self.mostAsked).map(\.0))
+        return nearest.distance == 0 && isAlone ? .one(nearest.0) : .ask(near.prefix(Self.mostAsked).map(\.0), areMore: false)
     }
 
     /// Under this he is remembered once the owner has said yes.
@@ -112,9 +119,10 @@ public struct PersonFinder: Sendable {
     // MARK: how near
 
     private static func distance(of person: Person, from heard: [String]) -> Double {
-        // one of his names, or two of them in a row
-        let names = person.names + zip(person.names, person.names.dropFirst()).map { $0 + $1 }
-        return heard.enumerated().flatMap { rank, heard in names.map { share($0, heard) + doubt * Double(rank) } }.min() ?? 1
+        heard.enumerated().flatMap { rank, heard in
+            // so many letters more or fewer are too far away already
+            person.names.lazy.filter { Double(abs($0.utf8.count - heard.utf8.count)) <= far * Double(max($0.utf8.count, heard.utf8.count)) }.map { share($0, heard) + doubt * Double(rank) }
+        }.min() ?? 1
     }
 
     /// How many letters have to change, as a share of the longer one.

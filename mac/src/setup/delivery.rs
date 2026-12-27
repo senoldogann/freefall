@@ -39,7 +39,7 @@ pub async fn put(udid: &str, app: &Path) -> Result<(), SetupError> {
         .map_err(|_| SetupError::Deliver { app: app.to_owned(), source: IdeviceError::Timeout })??;
     let result = transfer(route, app).await;
     eprintln!();
-    confirm(app, &bundle, result, async || verify(&mut way, &bundle.id).await).await
+    confirm(app, &bundle, result, async || verify(&mut way, &bundle.id, &bundle.build).await).await
 }
 
 async fn read_bundle(app: &Path) -> Result<Bundle, SetupError> {
@@ -173,13 +173,20 @@ async fn read_installed(way: &mut Way, id: &str) -> Result<Option<String>, Strin
         .transpose()
 }
 
-async fn verify(way: &mut Way, id: &str) -> Result<Option<String>, String> {
+/// Until the phone lists this build. After a broken line iOS may still be installing it, so another one counts only once the time is over.
+async fn verify(way: &mut Way, id: &str, expected: &str) -> Result<Option<String>, String> {
     let mut last = String::new();
+    let mut listed = None;
     let checked = timeout(VERIFY, async {
         loop {
             let attempt = timeout(CONNECT, read_installed(way, id)).await;
             last = match attempt {
-                Ok(Ok(found)) => return found,
+                Ok(Ok(found)) if found.as_deref() == Some(expected) => return found,
+                Ok(Ok(found)) => {
+                    let reason = found.as_ref().map_or_else(|| "the app is absent".to_owned(), |build| format!("the phone lists build {build}"));
+                    listed = Some(found);
+                    reason
+                }
                 Ok(Err(reason)) => reason,
                 Err(_) => format!("no reply within {} seconds", CONNECT.as_secs()),
             };
@@ -189,6 +196,9 @@ async fn verify(way: &mut Way, id: &str) -> Result<Option<String>, String> {
         }
     })
     .await;
+    if let (Err(_), Some(found)) = (&checked, listed) {
+        return Ok(found);
+    }
     checked.map_err(|_| format!("no build confirmed within {} seconds; last check: {last}", VERIFY.as_secs()))
 }
 

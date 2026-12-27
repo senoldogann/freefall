@@ -8,6 +8,7 @@ use tokio::sync::{mpsc, oneshot};
 
 use crate::brain::BrainError;
 use crate::core::guard::{self, Mode, Risk, Rule};
+use crate::core::words::fold;
 pub use crate::core::inquiry::Inquiry;
 use crate::ports::Mind;
 
@@ -72,7 +73,13 @@ fn for_judge(question: &Question) -> String {
     };
     let (trail, written) = (list("Before that it pressed", question.trail), list("The agent has written", question.written));
     let part = if question.part.is_empty() { String::new() } else { format!("\nThis takes several parts. The agent is busy with this one: {}", quoted(question.part)) };
-    let people: Vec<String> = question.people.iter().filter(|(said, meant)| said != meant).map(|(said, meant)| format!("\nBy {} he means {} of his contacts; that is certain.", quoted(said), quoted(meant))).collect();
+    // a page can bring the first model to a name, and that is not what he said
+    let has_said = |name: &str| fold(question.owner).contains(&format!(" {}", fold(name).trim()));
+    let of_person = |(said, meant): &(String, String)| match has_said(said) {
+        true => format!("\nBy {} he means {} of his contacts; that is certain.", quoted(said), quoted(meant)),
+        false => format!("\nThe agent looked for {} in his contacts and found {}. The owner did not say this name.", quoted(said), quoted(meant)),
+    };
+    let people: Vec<String> = question.people.iter().filter(|(said, meant)| said != meant).map(of_person).collect();
     let people = people.concat();
     let again = match question.times {
         0 => String::new(),
@@ -260,6 +267,15 @@ mod tests {
         assert!(for_judge(&question).contains("The agent has written: \"Geliyorum\""));
         let is_to_somebody = |risk: Risk| TO_SOMEBODY.contains(&for_owner(&Question { risk, ..question.clone() }).yes.as_str());
         assert!(is_to_somebody(Risk::Send) && is_to_somebody(Risk::Call) && !is_to_somebody(Risk::Pay) && !is_to_somebody(Risk::Publish));
+    }
+
+    #[test]
+    fn only_a_name_that_he_said_is_certain() {
+        let people = [("Ali".to_owned(), "Ali Kaya".to_owned()), ("Selin".to_owned(), "Selin Ak".to_owned())];
+        let question = Question { risk: Risk::Send, times: 0, owner: "Ali'ye olur yaz", people: &people, part: "", app: "WhatsApp", page: "Selin Ak", control: "Gönder", written: &[], trail: &[] };
+        let text = for_judge(&question);
+        assert!(text.contains("By \"Ali\" he means \"Ali Kaya\" of his contacts; that is certain."), "{text}");
+        assert!(text.contains("found \"Selin Ak\". The owner did not say this name.") && !text.contains("By \"Selin\""), "{text}");
     }
 
     #[test]

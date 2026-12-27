@@ -138,11 +138,12 @@ impl Service {
     /// Puts a question on the phone. Who does not answer has not agreed.
     async fn agrees(&mut self, app: &mut Companion, id: &str, question: &str, content: &str, yes: &str) -> Result<bool, ServeError> {
         let inquiry = Inquiry { question: question.to_owned(), place: HEADING.to_owned(), content: content.to_owned(), yes: yes.to_owned() };
+        let asked = inquiry.id();
         app.send_about(id, ToApp::Ask { inquiry });
         let answer = async {
             loop {
                 match app.incoming.recv().await {
-                    Some(FromApp::Consent { is_given }) => return Ok(is_given),
+                    Some(FromApp::Consent { about, is_given }) if about == asked => return Ok(is_given),
                     Some(FromApp::Stop { .. }) | None => return Ok(false),
                     Some(FromApp::Settings { settings }) => self.choices.change(settings)?,
                     Some(FromApp::Memory { correction }) => self.keeper.postponed.push(correction),

@@ -15,7 +15,7 @@ struct PersonFinderTests {
         switch meant {
         case let .one(person): ["=" + person.title]
         case let .remembered(person): ["~" + person.title]
-        case let .ask(people): people.map(\.title)
+        case let .ask(people, areMore): people.map(\.title) + (areMore ? ["…"] : [])
         case .nobody: []
         }
     }
@@ -31,6 +31,27 @@ struct PersonFinderTests {
         // two letters of five are another name, not the same one heard badly
         #expect(titles(meant("Deniz", ["Deniz'i ara"], among: ["Yeliz", "Defne"])) == [])
         #expect(titles(meant("", [], among: ["Ali"])) == [])
+    }
+
+    /// As the contacts have it: the first name is one field, whatever stands in it.
+    @Test func whoeverHasTwoFirstNamesIsCalledByEither() {
+        let can = Person(id: "1", title: "Ali Can Veli", names: ["Ali Can", "Veli"]), kaya = Person(id: "2", title: "Ali Kaya", names: ["Ali", "Kaya"])
+        let marie = Person(id: "3", title: "Anne-Marie Laine", names: ["Anne-Marie", "Laine"])
+        let finder = PersonFinder(people: [can, kaya, marie], known: [:])
+        let find = { (name: String) in Set(titles(finder.find(name, in: ["\(name)'i ara"]))) }
+        #expect(find("Ali") == ["Ali Can Veli", "Ali Kaya"])
+        #expect(find("Can") == ["=Ali Can Veli"] && find("Ali Can") == ["=Ali Can Veli"] && find("Ali Can Veli") == ["=Ali Can Veli"] && find("Can Veli") == ["=Ali Can Veli"])
+        #expect(find("Marie") == ["=Anne-Marie Laine"] && find("Anne Marie") == ["=Anne-Marie Laine"])
+    }
+
+    /// Nobody goes through a list of all who are called Mehmet, and nobody is told that there is none.
+    @Test func ofManyWithOneNameHeHasToSayMore() {
+        let all = ["Mehmet Kaya", "Mehmet Demir", "Mehmet Aydın", "Mehmet Yılmaz", "Zeynep"]
+        #expect(titles(meant("Mehmet", ["Mehmet'i ara"], among: all)) == ["…"])
+        #expect(titles(meant("Mehmet Yılmaz", ["Mehmet Yılmaz'ı ara"], among: all)) == ["=Mehmet Yılmaz"])
+        #expect(titles(meant("Mehmet", ["Mehmet'i ara"], among: Array(all.dropFirst()))).count == 3)
+        let known = PersonFinder(people: all.map(Self.person), known: ["mehmet": "Mehmet Aydın"])
+        #expect(titles(known.find("Mehmet", in: ["Mehmet'i ara"])) == ["Mehmet Aydın", "…"])
     }
 
     @Test func theOtherReadingsCountOnlyInThePlaceOfTheName() {
@@ -90,7 +111,7 @@ struct PersonFinderTests {
         for clip in Self.clips {
             switch all.find(clip.said, in: clip.readings) {
             case let .one(person): if PersonFinder.letters(person.title) == PersonFinder.letters(clip.name) { taken += 1 } else { wrong.append("\(clip.name) as \(person.title)") }
-            case let .ask(people): if people.contains(where: { PersonFinder.letters($0.title) == PersonFinder.letters(clip.name) }) { asked += 1 }
+            case let .ask(people, _): if people.contains(where: { PersonFinder.letters($0.title) == PersonFinder.letters(clip.name) }) { asked += 1 }
             case .remembered, .nobody: break
             }
             // and if he is not in the contacts at all

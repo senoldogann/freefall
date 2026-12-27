@@ -71,6 +71,13 @@ pub fn is_about(way: &[String], heard: &str, said: &str) -> bool {
     way.iter().filter(|line| !line.starts_with("done ") && !line.starts_with("answer ")).flat_map(|line| words(line)).any(|word| heard.contains(&word) && !said.contains(&word))
 }
 
+/// Whether a way leads to a place on the map of which he said nothing: it was heard some time before, and the next time it is another one.
+pub fn is_to_an_unsaid_place(way: &[String], said: &str) -> bool {
+    let said = fold(said);
+    let places = way.iter().filter_map(|line| line.split_once("\"maps:").map(|(_, link)| link)).flat_map(|link| link.split(['?', '&'])).filter_map(|field| field.strip_prefix("q=").or_else(|| field.strip_prefix("daddr=")));
+    places.map(|place| fold(&place.replace("%20", " "))).any(|place| !place.split_whitespace().any(|word| said.contains(&format!(" {word}"))))
+}
+
 /// The part of a way that can be known the next time: all of it, or what comes before somebody has to think again. `gap` tells after how many
 /// lines something was done that nobody saw the effect of.
 pub fn stretch(way: &[String], gap: Option<usize>) -> Result<Stretch, Nothing> {
@@ -132,6 +139,18 @@ fn straight(way: &[String]) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_place_he_did_not_say_is_not_learned() {
+        let way = |link: &str| vec![format!("open \"Harita\" at \"{link}\""), "done \"Açık.\"".to_owned()];
+        for (link, said, is_unsaid) in [
+            ("maps://?daddr=BİM, Ata Sk.", "yol tarifi aç", true), ("maps://?q=Yliopiston%20Apteekki&dirflg=w", "haritada göster", true),
+            ("maps://?daddr=Kadıköy&dirflg=d", "Kadıköy'e yol tarifi aç", false), ("maps://?q=Ayasofya, İstanbul", "Ayasofya'yı haritada göster", false),
+        ] {
+            assert_eq!(is_to_an_unsaid_place(&way(link), said), is_unsaid, "{link}");
+        }
+        assert!(!is_to_an_unsaid_place(&["open \"Saat\"".to_owned()], "saati aç"));
+    }
 
     #[test]
     fn what_he_had_only_heard_is_not_learned() {

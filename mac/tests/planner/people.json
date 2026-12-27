@@ -719,6 +719,10 @@
       "people": ["eşim"],
       "app": "",
       "why": "Saying 'not to me, to my spouse' turns 'hatırlat' from a local reminder into an outbound notification to 'eşim'."
-    }
+    },
+    { "said": "Her sabah sekizde Oskar'a günaydın yaz", "people": ["Oskar"], "app": "", "why": "A plan: whom it is about is settled while it is made." },
+    { "said": "yarın akşam yedide Leyla'ya WhatsApp'tan yola çıktım yaz", "people": ["Leyla"], "app": "", "why": "A plan: whom it is about is settled while it is made." },
+    { "said": "cuma günü saat 10'da Deniz'e kirayı yatırdım diye mesaj at", "people": ["Deniz"], "app": "", "why": "A plan: whom it is about is settled while it is made." },
+    { "said": "her akşam dokuzda hava durumunu söyle", "people": [], "app": "", "why": "A plan: whom it is about is settled while it is made." }
   ]
 }
