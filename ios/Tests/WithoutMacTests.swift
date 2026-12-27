@@ -52,6 +52,17 @@ struct WithoutMacTests {
         #expect(assistant.phase == .asking && assistant.inquiry == asked.job?.need)
     }
 
+    @Test("what a job has read is told, and not written down")
+    func jobResult() throws {
+        let job = #"{"type":"job","job":{"id":"2","request":"Örnek iş","steps":[]}}"#
+        let done = #"{"type":"done","task":"2","text":"Örnek bir sayfadan okunan"}"#
+        defer { assistant.stop() }
+        for news in [job, done] { assistant.link.onMessage(try JSONDecoder().decode(FromMac.self, from: Data(news.utf8))) }
+        #expect(assistant.status == "Örnek bir sayfadan okunan")
+        #expect(assistant.past.first?.request == "Örnek iş" && assistant.past.first?.result == "Yapıldı.")
+        #expect(assistant.past.first?.answer == "Örnek bir sayfadan okunan")
+    }
+
     @Test("what the Mac told last can be read without it")
     func lastSeen() async throws {
         let file = KeptFile<[String]>("test-\(UUID().uuidString).json")

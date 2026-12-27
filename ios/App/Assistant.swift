@@ -1065,12 +1065,14 @@ final class Assistant {
     private func close(_ job: Job, _ result: Phase, _ text: String) {
         self.job = nil
         // if the owner is busy with something else, it waits in the list
-        guard !isBusy(besides: job) else { return remember(job.request, text, kept: text, result == .landed) }
+        // what a job has read off a page is in its result, and that is told but not kept
+        let kept = result == .landed ? "Yapıldı." : text
+        guard !isBusy(besides: job) else { return remember(job.request, text, kept: kept, result == .landed) }
         heard = job.request
         phase = .working
         // he asked for that long ago
         wasSpoken = false
-        finish(result, text)
+        finish(result, text, kept: kept)
     }
 
     private func remember(_ request: String, _ text: String, kept: String, _ hasWorked: Bool) {
