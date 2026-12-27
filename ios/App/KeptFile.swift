@@ -16,6 +16,8 @@ struct KeptFile<Content: Codable & Sendable>: Sendable {
 
     init(at file: URL) { self.file = file }
 
+    var isThere: Bool { FileManager.default.fileExists(atPath: file.path) }
+
     func read() -> Reading {
         do {
             let bytes = try Data(contentsOf: file)

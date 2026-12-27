@@ -25,13 +25,14 @@ final class Orders {
     }
 
     private func load() -> [Entry]? {
-        if entries == nil {
-            entries = switch file.read() {
-            case let .content(kept): kept
-            // a file is replaced as a whole, so one that says nothing to us comes from another version. To refuse everything for it would be for ever
-            case .nothing: []
-            case .notNow: nil
-            }
+        if let entries { return entries }
+        switch file.read() {
+        case let .content(kept): entries = kept
+        case .nothing:
+            // to refuse everything because of a list that nobody can read would be for ever; something done twice can be taken back
+            if file.isThere { onProblem("the list of what was done could not be understood, and a new one begins") }
+            entries = []
+        case .notNow: break
         }
         return entries
     }

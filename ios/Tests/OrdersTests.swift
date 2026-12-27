@@ -57,8 +57,10 @@ struct OrdersTests {
         defer { try? FileManager.default.removeItem(at: directory) }
         let file = directory.appending(path: "orders.json")
         try Data("not an order list".utf8).write(to: file)
-        let orders = Orders(file: file) { _ in }
+        var problems = 0
+        let orders = Orders(file: file) { _ in problems += 1 }
         #expect(await orders.outcome(of: "new") { done }.value == done)
+        #expect(problems == 1)
     }
 
     @Test("a question never opens the receipt shelf, even for a previously seen number")
