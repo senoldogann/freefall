@@ -975,7 +975,8 @@ final class Assistant {
                 }
                 return
             }
-            guard !phase.isBusy else { return remember(message.request ?? "", text, kept: kept, message.hasWorked ?? false) }
+            // whoever holds a locked phone may be somebody else, so it is not said aloud there either
+            guard !phase.isBusy, !isLocked else { return remember(message.request ?? "", text, kept: kept, message.hasWorked ?? false) }
             wasSpoken = false
             heard = message.request ?? ""
             phase = .working

@@ -290,8 +290,7 @@ impl Service {
                         self.forget(&old);
                     }
                     self.own_up(app.as_ref())?;
-                    // a locked phone may be in somebody else's hand
-                    if is_ready && is_quiet && last_heard.elapsed() > BEFORE_OWED && !self.has_work(true) {
+                    if is_quiet && last_heard.elapsed() > BEFORE_OWED && !self.has_work(true) {
                         self.tell_owed(app.as_ref())?;
                     }
                     let is_watching = self.runner.is_watching(now());
