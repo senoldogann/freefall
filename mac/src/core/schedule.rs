@@ -153,7 +153,8 @@ pub struct Said {
 /// each time a plan comes due is owed its own sentence.
 pub fn owed(all: &[Owed], plan: &Plan, now: DateTime) -> Vec<Owed> {
     let debt = Owed { plan: plan.id, task: plan.task.clone(), words: plan.words.clone(), at: now, result: None };
-    let same_try = |debt: &Owed| debt.plan == plan.id && debt.result.is_none() && debt.at.saturating_add(LATEST.minutes()) >= now;
+    // a number is given again when the plan that had it is over
+    let same_try = |debt: &Owed| debt.plan == plan.id && debt.task == plan.task && debt.result.is_none() && debt.at.saturating_add(LATEST.minutes()) >= now;
     all.iter().filter(|debt| !same_try(debt)).cloned().chain([debt]).collect()
 }
 
@@ -268,6 +269,9 @@ mod tests {
         assert_eq!(to_tell(&debts, &plans, time("2026-12-25T08:01:00")).len(), 1, "today's may still run");
         let plans = begun(&plans, plan.id, time("2026-12-25T08:00:00"));
         assert_eq!(to_tell(&debts, &plans, time("2026-12-25T08:01:00")).len(), 2);
+        // another plan that was given the same number does not take the debt of the first away
+        let other = Plan { task: "ilaç".into(), ..plan.clone() };
+        assert_eq!(owed(&owed(&[], &plan, time("2026-12-24T08:00:00")), &other, time("2026-12-24T08:10:00")).len(), 2);
         // a debt whose plan was never begun and whose minutes are over is told as not certain, not dropped
         let waiting = owed(&[], &plan, time("2026-12-24T08:00:00"));
         let unbegun = add(&[], parse("daily 08:00").expect("valid"), "hava", "", made);

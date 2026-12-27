@@ -249,8 +249,9 @@ impl Service {
     }
 
     /// Tells what came of the last request, again as well: an app that has heard it already does not listen.
-    pub(super) fn tell_last(&self, app: Option<&Companion>) {
+    pub(super) fn tell_last(&mut self, app: Option<&Companion>) {
         if let (Some(app), Some(last)) = (app, &self.last) {
+            self.told_at = Some(Instant::now());
             app.send_about(&last.id, last.result.clone());
         }
     }

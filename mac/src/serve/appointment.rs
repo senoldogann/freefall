@@ -62,6 +62,7 @@ impl Service {
             // before. A sign that the app has it would be a new message, and that is not worth it now
             Some(result) => {
                 self.debts.told_latest(plan.id)?;
+                self.told_at = Some(Instant::now());
                 app.send(report(plan, result));
             }
             None => self.carry_on(true, reach, catalog, Some(app)).await?,
@@ -101,6 +102,7 @@ impl Service {
             // as from afar: told on the spot, the debt goes with the sending
             (Some(app), Some(result)) => {
                 self.debts.told_latest(plan.id)?;
+                self.told_at = Some(Instant::now());
                 app.send(report(plan, result));
             }
             (Some(_), None) => self.carry_on(true, Reach::Here(phone), catalog, app.as_mut()).await?,
@@ -139,13 +141,13 @@ impl Service {
                 self.debts.told(debt.plan, debt.at)?;
             }
         }
-        if self.owed_told.is_some_and(|at| at.elapsed() < TIME_TO_SAY_IT) {
+        if self.told_at.is_some_and(|at| at.elapsed() < TIME_TO_SAY_IT) {
             return Ok(());
         }
         let Some(debt) = schedule::to_tell(self.debts.all(), self.plans.all(), now()).into_iter().next() else { return Ok(()) };
         let Said { text, has_worked } = debt.result.clone().unwrap_or_else(|| Said { text: NOT_CERTAIN.into(), has_worked: false });
         self.debts.told(debt.plan, debt.at)?;
-        self.owed_told = Some(Instant::now());
+        self.told_at = Some(Instant::now());
         info!(plan = debt.plan, has_worked, "owed report told");
         app.send(ToApp::Report { request: debt.task, text, has_worked });
         Ok(())

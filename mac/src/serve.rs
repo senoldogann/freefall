@@ -101,7 +101,7 @@ pub async fn serve(udid: &str) -> Result<(), ServeError> {
         brains,
         plans: Plans::load(&seal)?,
         debts: Debts::load(&seal)?,
-        owed_told: None,
+        told_at: None,
         layouts: Layouts::load(&seal)?,
         is_passcode_wrong: false,
         is_paired: false,
@@ -253,8 +253,8 @@ struct Service {
     plans: Plans,
     /// The reports that are owed for plans that came due, until the owner has heard them.
     debts: Debts,
-    /// When an owed report was told last, so the next one does not cut it off.
-    owed_told: Option<Instant>,
+    /// When something was told last, an answer or a report. What is owed must not cut it off.
+    told_at: Option<Instant>,
     layouts: Layouts,
     /// The phone refused the passcode; trying it again could lock the owner out.
     is_passcode_wrong: bool,
