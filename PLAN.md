@@ -23,7 +23,8 @@ In this order since 2026-12-27, agreed with the owner. Nobody opens a pull reque
    While the phone is not at hand there is a lighter simulator since 2026-12-27, for every project: `tools/light-simulator.sh`, 0.67 instead of 2.79 GB, the same tests in 27
    instead of 39 s (research_notes/2026-12-27-simulator.md).
 3. A day off the charger: what the tunnel costs the battery was never measured, and on 2026-12-26 it woke 39 times in 4.5 minutes. `tools/power.sh` reads what
-   the battery has given since the last time; hours on the charger do not count. Half a day with the tunnel of the app, half a day without.
+   the battery has given since the last time; hours on the charger do not count. Half a day with the tunnel of the app, half a day without. First a look
+   whether Apple's Performance Trace (Power Profiler) can record the tunnel by itself on this beta (research_notes/2026-12-28-little-known.md).
    #75 (both lines of a resting phone fall silent, not only the first) comes after that and is measured by itself. It needs an hour of rest on mobile data and then a
    request; if the way is lost there, it is not taken.
 4. The phone goes to iOS 27.3.1 (F8) as soon as the first three are done, not only on 12 January: what breaks then has more days to be mended. Before
@@ -31,6 +32,7 @@ In this order since 2026-12-27, agreed with the owner. Nobody opens a pull reque
    (research_notes/2026-12-27-mobile-dive.md): the Mac is told the port the phone announces instead of always calling 49152 (built, #94), and a pairing that iOS has forgotten is
    told to the owner and made anew by his hand, on a cable (`freefall introduce`, open: tried once), because he may have taken the Mac off the list himself. Today both
    would close every way from outside without a word. A phone that does not know a Mac says so at once, in 50 ms, unlike one that is away (2026-12-27).
+   Before the update, too: `port` and `port_source` in the log after a few restarts, and a unit test that he is told of a pairing that went stale with a changed passcode.
 5. The owner's own requests, first what went wrong, then the slowest tenth, which take 62 % of his waiting. The log tells his requests from
    tests. First of all (J3): the agent goes on too early while he does his part. `Runner::watch` takes a page that has changed and
    holds still for done, so when iOS wanted a phrase three times it took the page back after the first (2026-12-26 18:42). Built the same

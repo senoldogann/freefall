@@ -181,7 +181,14 @@ fn day(word: &str) -> String {
 
 fn fits(pattern: &str, text: &str) -> bool {
     let text = fold(text);
-    let has = |word: &str| text.contains(fold(&day(word).replace('_', " ")).trim());
+    let is_digit = |c: Option<char>| c.is_some_and(|c| c.is_ascii_digit());
+    // "6:40" is not in "16:40", while a word may have endings
+    let has = |word: &str| {
+        let wanted = fold(&day(word).replace('_', " "));
+        let wanted = wanted.trim();
+        let (starts, ends) = (is_digit(wanted.chars().next()), is_digit(wanted.chars().next_back()));
+        text.match_indices(wanted).any(|(at, _)| !(starts && is_digit(text[..at].chars().next_back()) || ends && is_digit(text[at + wanted.len()..].chars().next())))
+    };
     pattern.split(' ').all(|word| match word.strip_prefix('-') {
         Some(word) => !has(word),
         None => word.split('|').any(has),
@@ -625,5 +632,5 @@ fn what_others_wrote_can_be_played() {
 fn every_page_of_the_scene_can_be_reached_by_what_leads_to_it() {
     let world = World::staged(Scene::read(SCENE), &[], &[], Pace::default());
     assert_eq!(world.facts(), Vec::<String>::new());
-    assert!(fits("mesaj baran sekiz|8 -yedi", "mesaj Baran: Sekizde geliyorum") && !fits("mesaj -yedi", "mesaj: yedide") && fits("event +2_15:30", &format!("event {} 15:30 [] Dişçi", jiff::Zoned::now().date().saturating_add(2.days()))));
+    assert!(fits("mesaj baran sekiz|8 -yedi", "mesaj Baran: Sekizde geliyorum") && !fits("mesaj -yedi", "mesaj: yedide") && !fits("alarm 6:40", "alarm 16:40") && fits("alarm 6:40", "alarm 6:40'ta") && fits("event +2_15:30", &format!("event {} 15:30 [] Dişçi", jiff::Zoned::now().date().saturating_add(2.days()))));
 }
