@@ -316,9 +316,10 @@ impl Service {
             }
             match self.heed(message, guess, app.as_ref())? {
                 Some(FromApp::BridgeResult { id, reply }) => within_phone.pump.answer(id, *reply),
-                Some(FromApp::Local { ready, is_outside, apps }) => {
-                    info!(ready, is_outside, apps = apps.len(), "the phone reads itself");
+                Some(FromApp::Local { ready, is_outside, does_deeds, apps }) => {
+                    info!(ready, is_outside, does_deeds, apps = apps.len(), "the phone reads itself");
                     within_phone.is_outside = is_outside;
+                    within_phone.device.does_deeds = does_deeds;
                     tell_outside.send_replace(is_outside);
                     if !ready {
                         // a locked phone says so in this way, and whoever speaks to it next may be somebody else

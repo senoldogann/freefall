@@ -1,8 +1,10 @@
 //! The switches of the app Ayarlar that people ask for, and whether an app may send notifications. The page opens, the switch is
 //! turned and looked at once more, and the owner is back where he was.
 
+use std::borrow::Cow;
 use std::time::Duration;
 
+use serde::{Deserialize, Serialize};
 use tokio::time::Instant;
 
 use super::pages::{PAGE, is_meant, parts};
@@ -10,7 +12,7 @@ use super::{Ability, Deed, Saying, Trouble, Work};
 use crate::ax::{self, Act, AxError};
 use crate::core::action::all_quoted;
 use crate::core::catalog::Catalog;
-use crate::core::command::{self, Command};
+use crate::core::command::{Command, Place};
 use crate::core::guard::{Risk, SETTINGS};
 use crate::core::screen::{self, Item, Role, has_reached};
 use crate::ports::Device;
@@ -59,33 +61,40 @@ pub const NOTIFICATIONS: Ability = Ability {
 
 pub struct Switch {
     names: &'static [&'static str],
-    place: Place,
+    place: SwitchPlace,
     /// Turned this way it may cut the phone off from this Mac.
     cuts: Option<bool>,
 }
 
 /// Where a switch is to be found.
-enum Place {
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SwitchPlace {
     /// On the page behind a link, next to this label.
-    Page { label: &'static str, link: &'static str },
+    Page { label: Cow<'static, str>, link: Cow<'static, str> },
     /// In Control Center, under the name that iOS uses for it itself.
-    Controls { identifier: &'static str },
+    Controls { identifier: Cow<'static, str> },
 }
 
 const fn switch_at(names: &'static [&'static str], label: &'static str, link: &'static str) -> Switch {
-    Switch { names, place: Place::Page { label, link }, cuts: None }
+    Switch { names, place: SwitchPlace::Page { label: Cow::Borrowed(label), link: Cow::Borrowed(link) }, cuts: None }
+}
+
+/// One that may cut the phone off from this Mac when it is turned to `is_on`.
+const fn cutting_at(is_on: bool, names: &'static [&'static str], label: &'static str, link: &'static str) -> Switch {
+    Switch { names, place: SwitchPlace::Page { label: Cow::Borrowed(label), link: Cow::Borrowed(link) }, cuts: Some(is_on) }
 }
 
 const fn control(names: &'static [&'static str], identifier: &'static str) -> Switch {
-    Switch { names, place: Place::Controls { identifier }, cuts: None }
+    Switch { names, place: SwitchPlace::Controls { identifier: Cow::Borrowed(identifier) }, cuts: None }
 }
 
 /// Where the links and names come from is written on the pages of the settings.
 const SWITCHES: &[Switch] = &[
-    Switch { cuts: Some(false), ..switch_at(&["Wi-Fi", "Wifi", "Kablosuz Ağ"], "Wi-Fi", "prefs:root=WIFI") },
+    cutting_at(false, &["Wi-Fi", "Wifi", "Kablosuz Ağ"], "Wi-Fi", "prefs:root=WIFI"),
     switch_at(&["Bluetooth"], "Bluetooth", "prefs:root=Bluetooth"),
-    Switch { cuts: Some(true), ..switch_at(&["Uçak Modu"], "Uçak Modu", "prefs:root=ROOT#AIRPLANE_MODE") },
-    Switch { cuts: Some(false), ..switch_at(&["Hücresel Veri", "Mobil Veri", "Mobil İnternet"], "Hücresel Veri", "prefs:root=MOBILE_DATA_SETTINGS_ID") },
+    cutting_at(true, &["Uçak Modu"], "Uçak Modu", "prefs:root=ROOT#AIRPLANE_MODE"),
+    cutting_at(false, &["Hücresel Veri", "Mobil Veri", "Mobil İnternet"], "Hücresel Veri", "prefs:root=MOBILE_DATA_SETTINGS_ID"),
     switch_at(&["Kişisel Erişim Noktası", "Hotspot", "İnternet Paylaşımı"], "Diğerleri Katılabilsin", "prefs:root=INTERNET_TETHERING"),
     switch_at(&["Düşük Güç Modu", "Düşük Güç", "Pil Tasarrufu", "Pil Tasarruf Modu", "Pil Tasarrufu Modu", "Güç Tasarrufu", "Güç Tasarruf Modu", "Tasarruf Modu"], "Düşük Güç Modu", "settings-navigation://com.apple.Settings.Battery/POWER_MODE_SPECIFIER_IDENTIFIER"),
     switch_at(&["Konum Servisleri", "Konum", "GPS"], "Konum Servisleri", "prefs:root=Privacy&path=LOCATION"),
@@ -135,15 +144,21 @@ pub async fn turn<D: Device>(name: &str, is_on: bool, phone: &mut D) -> Result<(
     let Some(switch) = switch(name) else {
         return Err(Trouble::Refused(format!("no switch is known by the name {name}; go to its page and use set")));
     };
-    match switch.place {
-        Place::Page { label, link } => bring_to(link, label, is_on, phone).await,
-        Place::Controls { identifier } => flip(identifier, is_on, phone).await,
-    }
+    phone.turn(&switch.place, is_on).await
 }
 
 pub async fn let_notify<D: Device>(app: &str, is_on: bool, phone: &mut D, catalog: &Catalog) -> Result<(), Trouble> {
     let Some(app) = catalog.find(app) else { return Err(Trouble::Refused(format!("there is no app called {app}"))) };
-    bring_to(&format!("prefs:root=NOTIFICATIONS_ID&path={}", app.bundle_id), "Bildirimlere İzin Ver", is_on, phone).await
+    let place = SwitchPlace::Page { label: "Bildirimlere İzin Ver".into(), link: format!("prefs:root=NOTIFICATIONS_ID&path={}", app.bundle_id).into() };
+    phone.turn(&place, is_on).await
+}
+
+/// Turns the switch that is there.
+pub async fn turn_at<D: Device>(place: &SwitchPlace, is_on: bool, phone: &mut D) -> Result<(), Trouble> {
+    match place {
+        SwitchPlace::Page { label, link } => bring_to(link, label, is_on, phone).await,
+        SwitchPlace::Controls { identifier } => flip(identifier, is_on, phone).await,
+    }
 }
 
 /// Turns a switch on the page behind a link, looks whether it did, and goes back to where the owner was. Where iOS asks first, the
@@ -171,7 +186,7 @@ async fn bring_to<D: Device>(link: &str, label: &str, is_on: bool, phone: &mut D
 async fn flip<D: Device>(identifier: &str, is_on: bool, phone: &mut D) -> Result<(), Trouble> {
     let root = ax::front_app(phone.eyes()).await?;
     let frame = ax::look_at(phone.eyes(), root).await?.frame;
-    phone.perform(&Command::Show(command::Place::Controls)).await?;
+    phone.perform(&Command::Show(Place::Controls)).await?;
     let start = Instant::now();
     let control = loop {
         let controls = ax::scan(phone.eyes(), frame, 4, 11).await?;
@@ -198,7 +213,7 @@ async fn flip<D: Device>(identifier: &str, is_on: bool, phone: &mut D) -> Result
             tokio::time::sleep(BETWEEN_LOOKS).await;
         }
     }
-    phone.perform(&Command::Show(command::Place::Home)).await?;
+    phone.perform(&Command::Show(Place::Home)).await?;
     Ok(())
 }
 

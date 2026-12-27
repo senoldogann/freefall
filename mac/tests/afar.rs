@@ -6,15 +6,26 @@ mod phone;
 
 use std::time::Instant;
 
+use freefall::abilities::{Chosen, SwitchPlace, Trouble};
 use freefall::afar::{Afar, work_without_screen};
-use freefall::agent::{Hands, Outcome};
+use freefall::agent::{Agent, AgentError, Hands, Outcome, Start, Task};
 use freefall::ax::{ObjectRef, Rect};
 use freefall::brain::{Brain, Thinker};
 use freefall::bridge::{BridgeDevice, BridgeOp, BridgeReply, BridgeSender};
+use freefall::consent::Consent;
 use freefall::core::action::kind;
+use freefall::core::atlas::Told;
+use freefall::core::guard::{Limits, Mode};
+use freefall::core::job::Job;
+use freefall::core::ledger::State;
 use freefall::core::order::Order;
 use freefall::core::prompt::{self, OUT_OF_REACH, Surroundings, View};
 use freefall::core::screen::{Item, Role, Screen};
+use freefall::jobs::Book;
+use freefall::phone::PhoneError;
+use freefall::ports::Device;
+use freefall::seal::Seal;
+use freefall::store::{Keep, Layouts, Plans, StoreError};
 use phone::request::{Team, carry_out_on};
 use tokio::sync::mpsc;
 
@@ -230,6 +241,210 @@ async fn a_step_costs_few_round_trips() {
         assert!(matches!(outcome, Outcome::Done(_)) || lines.last().is_some_and(|line| line.starts_with("read")), "{lines:?}: {outcome:?}");
         assert!(asked <= most, "{lines:?}: {asked} questions instead of {most}");
     }
+}
+
+/// How much the app on the phone knows about deeds.
+#[derive(Clone, Copy, PartialEq)]
+enum App {
+    /// It says that it does them, and does.
+    New,
+    /// It says nothing, and its engine cannot read what it does not know.
+    Old,
+    /// The line breaks after it has begun.
+    BreaksOff,
+}
+
+/// The names of all that was sent to the phone, in this order.
+type Sent = std::sync::Arc<std::sync::Mutex<Vec<String>>>;
+
+/// The Mac's end of a line to this phone. Everything goes over it in the letters in which it goes over the real one.
+fn line_to(world: &phone::World, app: App) -> (BridgeDevice, Sent) {
+    let (sender, mut pump) = BridgeSender::new();
+    let mut device = BridgeDevice::new(sender);
+    device.does_deeds = app != App::Old;
+    let (mut own, sent) = (world.phone(&phone::Fate::new(&[])), Sent::default());
+    let seen = sent.clone();
+    tokio::spawn(async move {
+        loop {
+            let (id, op) = pump.next().await;
+            let written = serde_json::to_string(&op).expect("written");
+            let name = written.split('"').nth(3).unwrap_or_default().to_owned();
+            let is_deed = ["close_apps", "turn"].contains(&name.as_str());
+            seen.lock().expect("nobody broke off").push(if is_deed { written.clone() } else { name });
+            let op = serde_json::from_str(&written).expect("read");
+            if is_deed && app == App::BreaksOff {
+                let _ = tokio::time::timeout(std::time::Duration::from_millis(900), freefall::alone::perform(&mut own, op, "")).await;
+                pump.hang_up();
+                continue;
+            }
+            let reply = if is_deed && app == App::Old { BridgeReply::AxClosed } else { freefall::alone::perform(&mut own, op, "").await };
+            pump.answer(id, serde_json::from_str(&serde_json::to_string(&reply).expect("written")).expect("read"));
+        }
+    });
+    (device, sent)
+}
+
+/// Does what one line says, without a thought.
+async fn deed(device: &mut BridgeDevice, line: &str, team: &mut Team) -> Outcome {
+    carry_out_on(device, "yap", vec![line.to_owned()], None, team).await.outcome
+}
+
+fn nobody() -> Team {
+    Team::new(&["fail \"nobody should think\""], &["asked"])
+}
+
+const CHATS: &str = "net.whatsapp.WhatsApp";
+const NOTES: &str = "com.apple.mobilenotes";
+const MAPS: &str = "com.apple.Maps";
+
+/// What the phone hears once, in ids and links and not in names. An app that says nothing about it is asked step by step, and the same comes
+/// of it.
+#[tokio::test(start_paused = true)]
+async fn a_deed_is_one_question_to_an_app_that_knows_it() {
+    for (line, sent, told) in [
+        ("close \"WhatsApp\" \"Maps\"", r#"{"op":"close_apps","chosen":{"only":["net.whatsapp.WhatsApp","com.apple.Maps"]}}"#, "WhatsApp, Maps kapandı."),
+        ("close all but \"WhatsApp\"", r#"{"op":"close_apps","chosen":{"all_but":["net.whatsapp.WhatsApp"]}}"#, "2 uygulamayı kapattım."),
+        ("switch \"Fener\" on", r#"{"op":"turn","place":{"controls":{"identifier":"flashlight"}},"is_on":true}"#, "El Feneri açık."),
+        ("notifications \"WhatsApp\" on", r#"{"op":"turn","place":{"page":{"label":"Bildirimlere İzin Ver","link":"prefs:root=NOTIFICATIONS_ID&path=net.whatsapp.WhatsApp"}},"is_on":true}"#, "WhatsApp bildirimleri açık."),
+        ("switch \"Pil tasarrufu\" on", r#"{"op":"turn","place":{"page":{"label":"Düşük Güç Modu","link":"settings-navigation://com.apple.Settings.Battery/POWER_MODE_SPECIFIER_IDENTIFIER"}},"is_on":true}"#, "Düşük Güç Modu açık."),
+    ] {
+        let mut ends = Vec::new();
+        for app in [App::New, App::Old] {
+            let world = phone::World::new();
+            world.open(&[NOTES, MAPS, CHATS]);
+            let (mut device, asked) = line_to(&world, app);
+            assert_eq!(deed(&mut device, line, &mut nobody()).await, Outcome::Done(told.into()), "{line}");
+            let asked: Vec<String> = asked.lock().expect("nobody broke off").iter().filter(|name| *name != "let_go").cloned().collect();
+            if app == App::New { assert_eq!(asked, [sent], "{line}") } else { assert!(asked.len() > 10 && !asked.iter().any(|name| name == sent), "{line}: {asked:?}") }
+            ends.push((world.apps(), ["El Feneri", "Bildirimlere İzin Ver", "Düşük Güç Modu"].map(|label| world.is_on(label))));
+        }
+        assert_eq!(ends[0], ends[1], "{line}");
+    }
+}
+
+/// Some apps are closed by then, and nobody here knows which. Neither the owner nor whoever thinks may hear that it is done.
+#[tokio::test(start_paused = true)]
+async fn a_line_that_breaks_in_the_middle_of_a_deed_leaves_it_open() {
+    let world = phone::World::new();
+    let many = [NOTES, MAPS, "com.apple.weather", "com.apple.mobilecal", "com.apple.reminders", CHATS];
+    world.open(&many);
+    let (mut device, _) = line_to(&world, App::BreaksOff);
+    let end = device.close_apps(&Chosen::AllBut(Vec::new())).await;
+    assert!(matches!(end, Err(Trouble::Phone(PhoneError::OutOfReach))), "{end:?}");
+    assert!((1..many.len()).contains(&world.apps().1.len()), "it was in the middle of it: {:?}", world.apps());
+    let place = SwitchPlace::Controls { identifier: "flashlight".into() };
+    assert!(matches!(device.turn(&place, true).await, Err(Trouble::Phone(PhoneError::OutOfReach))));
+}
+
+/// Why nothing came of it is for whoever thinks, and he sees the page on which it stopped.
+#[tokio::test(start_paused = true)]
+async fn what_ios_asks_about_in_a_deed_is_left_to_whoever_thinks() {
+    let world = phone::World::new();
+    world.switch_on(&["Konum Servisleri"]);
+    let (mut device, _) = line_to(&world, App::New);
+    let mut team = Team::new(&["tap \"Kapat\"", "expect \"Konum Servisleri\"", "done \"Konum kapalı.\""], &["asked"]);
+    assert_eq!(deed(&mut device, "switch \"Konum\" off", &mut team).await, Outcome::Done("Konum kapalı.".into()));
+    assert!(team.claude.asked[0].contains("Konum Servisleri kapatılsın mı?") && team.claude.asked[0].contains("still shows what it did before"), "{}", team.claude.asked[0]);
+}
+
+/// The phone hears nothing of it before the owner has said yes.
+#[tokio::test(start_paused = true)]
+async fn a_deed_is_sent_only_after_his_yes() {
+    for is_given in [true, false] {
+        let world = phone::World::new();
+        world.switch_on(&["Wi-Fi"]);
+        let (mut device, sent) = line_to(&world, App::New);
+        let mut team = Team::new(&["fail \"olmadı\""], &["asked"]);
+        let (ask, mut questions) = mpsc::unbounded_channel();
+        let seen = sent.clone();
+        let has_turn = move |sent: &Sent| sent.lock().expect("nobody broke off").iter().any(|name| name.contains("\"turn\""));
+        let answering = tokio::spawn(async move {
+            let (_, reply): (freefall::consent::Inquiry, tokio::sync::oneshot::Sender<bool>) = questions.recv().await.expect("a question");
+            tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+            let was_sent = has_turn(&seen);
+            reply.send(is_given).expect("somebody waits");
+            was_sent
+        });
+        team.owner = Some(ask);
+        deed(&mut device, "switch \"Wi-Fi\" off", &mut team).await;
+        assert!(!answering.await.expect("no panic"), "it was sent before he had answered");
+        assert_eq!((has_turn(&sent), world.is_on("Wi-Fi")), (is_given, !is_given));
+    }
+}
+
+/// What is written down, for a test that looks into it meanwhile.
+#[derive(Clone, Default)]
+struct Shelf {
+    jobs: Vec<Job>,
+    seen: std::sync::Arc<std::sync::Mutex<Vec<State>>>,
+}
+
+impl Keep for Shelf {
+    fn all(&self) -> &[Job] {
+        &self.jobs
+    }
+
+    fn replace(&mut self, jobs: Vec<Job>) -> Result<(), StoreError> {
+        *self.seen.lock().expect("nobody broke off") = jobs.iter().flat_map(|job| &job.ledger).map(|entry| entry.state).collect();
+        self.jobs = jobs;
+        Ok(())
+    }
+}
+
+/// The Wi-Fi goes off and takes the line along. That it was to be done stands in the book before the phone hears of it, and stays open there.
+#[tokio::test(start_paused = true)]
+async fn what_became_of_a_deed_without_an_answer_stays_open_in_the_book() {
+    let (world, mut shelf) = (phone::World::new(), Shelf::default());
+    world.switch_on(&["Wi-Fi"]);
+    let (sender, mut pump) = BridgeSender::new();
+    let mut device = BridgeDevice::new(sender);
+    device.does_deeds = true;
+    let (mut own, seen) = (world.phone(&phone::Fate::new(&[])), shelf.seen.clone());
+    let there = tokio::spawn(async move {
+        loop {
+            let (id, op) = pump.next().await;
+            let is_deed = matches!(op, BridgeOp::Turn { .. });
+            let book = seen.lock().expect("nobody broke off").clone();
+            let reply = freefall::alone::perform(&mut own, op, "").await;
+            if is_deed {
+                pump.hang_up();
+                return book;
+            }
+            pump.answer(id, reply);
+        }
+    });
+    let (ask, mut questions) = mpsc::unbounded_channel::<(freefall::consent::Inquiry, tokio::sync::oneshot::Sender<bool>)>();
+    tokio::spawn(async move { while let Some((_, reply)) = questions.recv().await { let _ = reply.send(true); } });
+    let seal = Seal::new(&[7; 32]);
+    let (mut plans, mut layouts) = (Plans::load_from(&phone::nowhere(), &seal).expect("no plans"), Layouts::load_from(&phone::nowhere(), &seal).expect("nothing kept"));
+    let (_stop, stopped) = tokio::sync::watch::channel(false);
+    let Team { mut claude, mut judge, atlas, .. } = nobody();
+    let said = "Wi-Fi'ı kapat";
+    let task = Task {
+        request: said, words: said, plans: &mut plans, layouts: &mut layouts, facts: Vec::new(), before: String::new(), atlas: &atlas, told: &mut Told::new(), his: Vec::new(), is_following: false, is_called: true,
+        known: vec!["switch \"Wi-Fi\" off".into()], limits: Limits { may_change: true, apps: None }, consent: Consent { mode: Mode::Smart, judge: Some(&mut judge), owner: Some(ask) }, book: Book::new(&mut shelf, "a1", said, None), hands: None, web: None, stopped,
+    };
+    let end = Agent::run(&mut device, &mut claude, &phone::catalog(), task, Start::Blank, &|_| {}).await;
+    assert!(matches!(end, Err(AgentError::Phone(PhoneError::OutOfReach))), "{end:?}");
+    assert_eq!((there.await.expect("no panic"), world.is_on("Wi-Fi")), (vec![State::Intended], false));
+    assert_eq!(*shelf.seen.lock().expect("nobody broke off"), [State::Intended]);
+}
+
+/// The Mac and the app wait for 20 s and then say that the phone is gone. With more cards than fit into that he hears how far it came.
+#[tokio::test(start_paused = true)]
+async fn closing_ends_before_anybody_gives_up_waiting() {
+    let world = phone::World::paced(phone::Pace { answer: std::time::Duration::from_millis(30), blank: std::time::Duration::ZERO });
+    let many: Vec<String> = (0..200).map(|number| format!("com.example.app{number}.x")).collect();
+    world.open(&many.iter().map(String::as_str).collect::<Vec<_>>());
+    let (mut device, _) = line_to(&world, App::New);
+    let start = tokio::time::Instant::now();
+    let outcome = deed(&mut device, "close all", &mut nobody()).await;
+    assert!(start.elapsed() < std::time::Duration::from_secs(16), "{:?}", start.elapsed());
+    let (front, open) = world.apps();
+    let closed = many.len() - open.len();
+    let Outcome::Done(text) = outcome else { panic!("{outcome:?}") };
+    assert!((20..180).contains(&closed) && front == phone::HOME, "{closed} closed, {front} in front");
+    assert!(text.starts_with(&format!("{closed} uygulamayı kapattım, vaktim yetmedi: en az ")), "{text}, and {closed} are closed");
 }
 
 /// How the first line has to begin, one of these.
