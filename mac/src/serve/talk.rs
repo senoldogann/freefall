@@ -3,11 +3,11 @@
 
 use std::time::{Duration, Instant};
 
-use tracing::info;
+use tracing::{info, warn};
 
 use super::{ServeError, Service, now};
 use crate::agent;
-use crate::brain::{Brain, BrainError, Thinker};
+use crate::brain::{Brain, Thinker};
 use crate::brains;
 use crate::companion::Companion;
 use crate::consent::{self, Judge};
@@ -16,6 +16,7 @@ use crate::core::catalog::Catalog;
 use crate::core::prompt;
 use crate::core::public;
 use crate::core::screen::Screen;
+use crate::core::words::fold;
 use crate::web::{Ahead, Searcher};
 
 /// After this long a new request starts a new conversation.
@@ -99,10 +100,16 @@ pub(super) struct Guess {
     pub(super) searches: u8,
 }
 
+/// Whether a pause after these words is worth a look at the page: a single word may be the beginning of anything, and what was asked already is
+/// not asked again.
+pub(super) fn may_be_all(words: &str, last: Option<&Guess>) -> bool {
+    words.split_whitespace().count() >= 2 && last.is_none_or(|last| fold(&last.words) != fold(words))
+}
+
 impl Service {
     /// The owner paused. If that was all, the answer is on its way before anybody knows; if not, it is thrown away.
     /// Without a screen nobody can enter the phone.
-    pub(super) async fn think_ahead(&mut self, words: String, screen: Option<Screen>, last: Option<Guess>, catalog: &Catalog) -> Result<Guess, BrainError> {
+    pub(super) async fn think_ahead(&mut self, words: String, screen: Option<Screen>, last: Option<Guess>, catalog: &Catalog) -> Option<Guess> {
         let begun = last.as_ref().map_or(0, |last| last.searches);
         if let Some(last) = last {
             self.forget(&last);
@@ -118,9 +125,14 @@ impl Service {
         let is_surely = begun < MOST_AHEAD && self.talk.just_now().is_none() && catalog.mentioned(&words).is_none() && public::surely(&words, &names);
         let search = self.talk.searcher.as_mut().filter(|_| is_surely).map(|searcher| Ahead::begin(searcher, words.clone()));
         let searches = begun + u8::from(search.is_some());
-        self.talk.current.ask(&message, None).await?;
+        if let Err(error) = self.talk.current.ask(&message, None).await {
+            // it was only a guess: the sentence itself gets a fresh conversation
+            warn!(%error, "thinking ahead failed");
+            self.talk.start_over();
+            return None;
+        }
         info!("thinking ahead");
-        Ok(Guess { words, screen: screen.unwrap_or_default(), is_following, search, searches })
+        Some(Guess { words, screen: screen.unwrap_or_default(), is_following, search, searches })
     }
 
     /// A wrong guess must not become part of a new talk. In one that goes on it is just one more thing that was said.
@@ -142,5 +154,19 @@ impl Service {
         }
         self.show_brains(app);
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_pause_counts_after_two_words_that_nobody_was_asked_about() {
+        assert!(may_be_all("Devam'a bas", None));
+        assert!(!may_be_all("Devam", None), "he may go on with \"eden siparişi göster\"");
+        let last = Guess { words: "Devam'a bas".into(), screen: Screen::default(), is_following: false, search: None, searches: 0 };
+        assert!(!may_be_all("devam'a bas", Some(&last)));
+        assert!(may_be_all("Devam'a bas sonra geri dön", Some(&last)), "more came after the pause");
     }
 }
