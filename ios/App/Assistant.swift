@@ -1,3 +1,4 @@
+import AVFoundation
 import Foundation
 import Looks
 import MapKit
@@ -140,6 +141,18 @@ final class Assistant {
         memory.onCorrection = { [weak self] in self?.link.send(.memory($0)) }
         brains.onWish = { [weak self] in self?.link.send(.brain($0)) }
         mouth.onNote = { [link] in link.send(.note($0)) }
+        NotificationCenter.default.addObserver(forName: AVAudioSession.didBecomeInactiveNotification, object: nil, queue: .main) { [weak self] note in
+            // only what another app interrupts has this context: not our own closing, and not what is told late to an app that was suspended
+            let context = note.userInfo?[AVAudioSession.deactivationContextKey] as? AVAudioSession.DeactivationContext
+            guard context?.interruptionContext != nil else { return }
+            MainActor.assumeIsolated { self?.soundTaken() }
+        }
+        NotificationCenter.default.addObserver(forName: AVAudioSession.routeChangeNotification, object: nil, queue: .main) { [weak self] note in
+            // opening the microphone changes the way of the sound by itself, with AirPods above all, so only a device that is gone counts
+            let reason = (note.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt).flatMap(AVAudioSession.RouteChangeReason.init)
+            guard reason == .oldDeviceUnavailable else { return }
+            MainActor.assumeIsolated { self?.soundTaken() }
+        }
         // when the first of them comes iOS may still say that it is open
         for (name, isLocked) in [(UIApplication.protectedDataWillBecomeUnavailableNotification, true), (UIApplication.protectedDataDidBecomeAvailableNotification, false)] {
             NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
@@ -149,6 +162,39 @@ final class Assistant {
                     self?.ownWayChanged()
                 }
             }
+        }
+    }
+
+    private var talk: Talk {
+        if isListeningOn { return .listeningOn }
+        switch phase {
+        case .listening: return .listening
+        case .working, .asking: return .working
+        case .idle, .landed, .failed: return telling != nil || reading != nil ? .speaking : .idle
+        }
+    }
+
+    /// A call, an alarm or Siri came in between, or the headphones are gone.
+    private func soundTaken() {
+        let cut = talk.whenCutOff
+        link.send(.note("the sound was taken away: \(cut)"))
+        switch cut {
+        case .nothing: return
+        case .unspoken: mouth.hush()
+        case .silenced:
+            fallSilent()
+            show(phase, status)
+            rest(for: Self.timeToRead)
+        case .dropped:
+            fallSilent()
+            Task { await ear.finish() }
+            // the Mac may have begun to guess
+            link.send(.hearing(""))
+            (heard, lastTurn) = ("", .now)
+            if returnToJob() { return }
+            mouth.breatheOut()
+            show(.failed, "Yarıda kaldı, bir daha söyle.")
+            island.end(after: Self.timeToRead)
         }
     }
 

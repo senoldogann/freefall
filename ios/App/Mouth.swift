@@ -19,7 +19,7 @@ final class Mouth: NSObject, AVSpeechSynthesizerDelegate {
         synthesizer.delegate = self
         return synthesizer
     }()
-    private var waiting: CheckedContinuation<Void, Never>?
+    private var waiting: (utterance: ObjectIdentifier, continuation: CheckedContinuation<Void, Never>)?
 
     static let isLoudKey = "isLoud"
 
@@ -95,6 +95,8 @@ final class Mouth: NSObject, AVSpeechSynthesizerDelegate {
         speaking = nil
         loudspeaker?.hush()
         if waiting != nil { synthesizer.stopSpeaking(at: .immediate) }
+        // iOS does not always call the delegate when it takes the sound away; whoever waits must not wait for ever
+        resume()
     }
 
     #if DEBUG
@@ -144,22 +146,30 @@ final class Mouth: NSObject, AVSpeechSynthesizerDelegate {
         #if DEBUG
         if Loudspeaker.isSilent { utterance.volume = 0 }
         #endif
+        guard !Task.isCancelled else { return }
         await withCheckedContinuation { continuation in
-            waiting = continuation
+            waiting = (ObjectIdentifier(utterance), continuation)
             synthesizer.speak(utterance)
         }
     }
 
     nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didFinish utterance: AVSpeechUtterance) {
-        Task { @MainActor in self.resume() }
+        let id = ObjectIdentifier(utterance)
+        Task { @MainActor in self.resume(id) }
     }
 
     nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didCancel utterance: AVSpeechUtterance) {
-        Task { @MainActor in self.resume() }
+        let id = ObjectIdentifier(utterance)
+        Task { @MainActor in self.resume(id) }
+    }
+
+    /// A late word about an older utterance must not end the wait for a newer one.
+    private func resume(_ utterance: ObjectIdentifier) {
+        if waiting?.utterance == utterance { resume() }
     }
 
     private func resume() {
-        waiting?.resume()
+        waiting?.continuation.resume()
         waiting = nil
     }
 
