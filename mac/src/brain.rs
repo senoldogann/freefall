@@ -174,6 +174,15 @@ impl Brain {
         }
     }
 
+    /// What its tool brought, before it says anything about it. Only Claude has one.
+    pub async fn found(&mut self) -> Result<Option<String>, BrainError> {
+        match self {
+            Self::Claude(claude) => claude.found().await,
+            Self::Other(_) => Ok(None),
+            Self::Nobody { kind, why } => Err(Self::nobody(*kind, why)),
+        }
+    }
+
     /// The whole answer, for whoever has no use for half of it.
     pub async fn whole(&mut self) -> Result<String, BrainError> {
         match self {
