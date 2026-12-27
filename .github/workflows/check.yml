@@ -121,7 +121,19 @@ jobs:
           path: ~/Library/Caches/freefall/sim-dd
           key: app-sim-dd-${{ hashFiles('ios/project.yml', 'ios/Reflex/Package.swift', 'ios/Looks/Package.swift') }}
           restore-keys: app-sim-dd-
+      # Only reuse a simulator archive built from the same sources, flags and SDK.
+      - id: sdk
+        run: |
+          sdk=$(xcrun --sdk iphonesimulator --show-sdk-build-version)
+          test -n "$sdk"
+          echo "build=$sdk" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v4
+        id: tailnet
+        with:
+          path: ~/Library/Caches/freefall/target-tailnet/iphonesimulator/libfreefall_tailnet.a
+          key: tailnet-sim-${{ runner.arch }}-${{ env.DEVELOPER_DIR }}-${{ steps.sdk.outputs.build }}-${{ hashFiles('tailnet/**', 'tools/env.sh') }}
       - uses: actions/setup-go@v5
+        if: steps.tailnet.outputs.cache-hit != 'true'
         with:
           go-version-file: tailnet/go.mod
           cache-dependency-path: tailnet/go.sum
@@ -144,7 +156,10 @@ jobs:
           CARGO_PROFILE_RELEASE_OPT_LEVEL: '0'
         run: |
           touch tools/local.env
-          zsh -c 'source tools/env.sh; trap - EXIT INT TERM; build_route aarch64-apple-ios-sim && build_tailnet iphonesimulator'
+          zsh -c 'source tools/env.sh; trap - EXIT INT TERM; build_route aarch64-apple-ios-sim'
+      - name: Build the private network for a simulator
+        if: steps.tailnet.outputs.cache-hit != 'true'
+        run: zsh -c 'source tools/env.sh; trap - EXIT INT TERM; build_tailnet iphonesimulator'
       - name: Test the app in a simulator
         # the icons to choose from take most of the build and no test looks at them; the build for the phone has all of them
         working-directory: ios
