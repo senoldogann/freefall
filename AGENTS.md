@@ -48,6 +48,8 @@ passed on the phone.
   `xcodebuild build -scheme Looks -destination generic/platform=iOS -derivedDataPath ~/Library/Caches/freefall/dd-looks -quiet`
   compiles it for the phone. How a look is added is written on `Look`. On the phone: `freefall rehearse "look:altimeter"`,
   and `"page:look"` for the page to choose from.
+- The app's own tests without a phone, in a simulator that takes a quarter of the memory and is gone afterwards: `tools/test-app.sh`. Such a simulator for
+  anything else: `tools/light-simulator.sh nothing <command>`, which finds it in `$SIMULATOR`; `widgets` instead of `nothing` leaves Live Activities on.
 - Without a phone: GitHub checks every pull request by itself, the app in a simulator with its own tests (`ios/Tests`). A branch:
   `gh workflow run check.yml --ref <branch> -f part=mac|tailnet|packages|app`. It costs nothing since the repository is public.
 - Signs, fonts and app icons: `uv run tools/looks/glyphs.py`, `fonts.py`, `icons.py`. Never edit by hand what they write.
@@ -77,6 +79,8 @@ passed on the phone.
   place would cost the owner everything that is remembered.
 - Plans and habits were plain files until 2026-12-25. A build that is only tried leaves them so, `freefall install` seals them.
   Before an older version is installed again: `freefall unseal`, or it starts without them.
+- Once an app has spoken to this Mac in sealed lines, the Mac refuses every app from before them (`companion.rs`, `check_floor`), so an old
+  branch is tried with its own service, and afterwards both are put back together.
 - Never start `claude` with settings or hooks switched off.
 - Views take colours, letters, signs and corners from the look (`.foregroundStyle(.signal)`, `.typeset(\.body)`,
   `Sign(.gear)`), never from SwiftUI. Only AlarmKit, controls and shortcuts need Apple's symbols by name.

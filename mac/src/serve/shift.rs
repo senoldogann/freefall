@@ -387,7 +387,7 @@ impl Crew for Shift<'_> {
         let answer = async {
             loop {
                 match app.incoming.recv().await? {
-                    FromApp::Did { id, is_done, text } if id == key => return Some(if is_done { Ok(text) } else { Err(text) }),
+                    FromApp::Did { id, receipt } if id == key => return receipt.answer(true),
                     message if comes_next(&message) || matches!(message, FromApp::Local { .. } | FromApp::Place { .. }) => self.service.put_off.push_back(message),
                     _ => {}
                 }
