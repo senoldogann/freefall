@@ -83,7 +83,10 @@ public enum Samples {
         ("recipe", "Mercimek çorbası nasıl yapılır?", "Mercimek çorbası 35 dakikada hazır. Malzemeler: 1,5 su bardağı kırmızı mercimek, 1 soğan, 1 havuç, 2 yemek kaşığı tereyağı, 7 su bardağı su, tuz.\nYapılışı:\n1. Soğanı ve havucu tereyağında kavur, 5 dakika.\n2. Mercimeği ve suyu koy, kapağı kapalı kısık ateşte pişir, 25 dakika.\n3. Blenderdan geçir, limonla servis et.\nKoyu gelirse sıcak su ekle. Buzdolabında kapalı kapta üç gün durur."),
         ("prose", "Kuzey ışıkları neden oluşur?", "Güneşten gelen parçacıklar havayı ısıtır. Güneş sürekli elektrik yüklü parçacıklar saçar, Dünya'nın manyetik alanı da bunları kutuplara doğru yönlendirir. Parçacıklar yüz kilometre kadar yukarıda oksijen ve azota çarpar. Yeşil ve kırmızı ışık oksijenden, mavi ve mor ışık azottan gelir. Görmek için gökyüzü karanlık ve açık olmalı, en iyi zaman eylülle mart arasında gece yarısına yakın saatlerdir."),
     ].map { name, question, text in
-        (name, HomeState(flight: Flight(phase: .landed, altitude: 0, heard: question, status: text, inquiry: nil), notices: [], needsPermission: false, hasPast: true))
+        var state = HomeState(flight: Flight(phase: .landed, altitude: 0, heard: question, status: text, inquiry: nil), notices: [], needsPermission: false, hasPast: true)
+        // what is on a map has one more key below it
+        state.hasPlaces = name == "list"
+        return (name, state)
     }
 
     /// The same, but nearly everything else is there as well.

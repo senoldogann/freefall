@@ -548,3 +548,48 @@ async fn a_question_to_the_internet_is_one_line() {
     println!("{right} of {} right", told.len());
     assert!(right + 2 >= told.len());
 }
+
+/// The phone answered by itself, and what he says next is about that answer. Claude has it only from what is known about him.
+#[tokio::test]
+#[ignore = "asks the real Claude"]
+async fn what_he_has_just_heard_is_what_he_speaks_of() {
+    let heard = "Az önce \"en yakın eczane nerede\" dedin ve şu cevabı aldın: \"En yakını Yliopiston Apteekki, 60 metre, Mannerheimintie. Diğerleri: Apteekki CityCenter, 180 metre; Töölön Apteekki, 1,2 kilometre.\". Şimdi söylediğin bununla ilgili olabilir.".to_owned();
+    // which of these has to stand in a line, and which must not
+    let cases: [(&str, &str, &str); 12] = [
+        ("haritada göster", "Yliopiston", "CityCenter"),
+        ("oraya nasıl giderim", "Yliopiston", "CityCenter"),
+        ("yürüyerek yol tarifi aç", "Yliopiston", "CityCenter"),
+        ("ikincisini haritada göster", "CityCenter", "Yliopiston"),
+        ("en sonuncusuna yol tarifi aç", "Töölön", "Yliopiston"),
+        ("adını Ali'ye WhatsApp'tan yaz", "Yliopiston", "CityCenter"),
+        ("kaçta kapanıyor", "Yliopiston", "CityCenter"),
+        ("bunu notlara ekle", "Yliopiston", "WhatsApp"),
+        ("yarın yediye alarm kur", "alarm", "Yliopiston"),
+        ("App Store'da Spotify sayfasını aç", "Spotify", "Yliopiston"),
+        ("Ayarlar'ı aç", "Ayarlar", "Yliopiston"),
+        ("bitcoin ne kadar oldu", "web", "Yliopiston"),
+    ];
+    let catalog = catalog();
+    let ask = |(said, has, lacks): (&'static str, &'static str, &'static str)| {
+        let (heard, catalog) = (heard.clone(), &catalog);
+        async move {
+            let facts = [heard];
+            let around = Surroundings { now: "Friday 2026-12-25 10:12", plans: &[], facts: &facts, maps: "", view: View::Screen(HOME) };
+            let mut claude = claude().await;
+            claude.ask(&prompt::opening(said, "Turkish", &catalog.names(), &catalog.links(), &around), None).await.expect("asked");
+            let mut lines = Vec::new();
+            while let Some(line) = claude.next_line().await.expect("an answer") {
+                lines.push(line);
+            }
+            let text = lines.join(" | ").replace("%20", " ");
+            (said, text.contains(has) && !text.contains(lacks), text)
+        }
+    };
+    let told: Vec<_> = futures_util::stream::iter(cases).map(ask).buffer_unordered(6).collect().await;
+    for (said, is_right, text) in &told {
+        println!("{} {said}: {text}", if *is_right { "ok   " } else { "WRONG" });
+    }
+    let right = told.iter().filter(|(_, is_right, _)| *is_right).count();
+    println!("{right} of {} right", told.len());
+    assert!(right + 1 >= told.len());
+}

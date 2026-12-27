@@ -1,5 +1,6 @@
 import Foundation
 import Looks
+import MapKit
 import Observation
 import Reflex
 import Speech
@@ -343,6 +344,16 @@ final class Assistant {
 
     /// Whether what came of the last request is being said.
     var isReading: Bool { reading != nil }
+
+    /// Whether what stands there are the places that were found last.
+    var hasPlaces: Bool { phase == .landed && hands.places.found?.answer == status }
+
+    /// All of them at once: which one he goes to he sees there.
+    func showOnMap() {
+        guard let found = hands.places.found else { return }
+        mouth.hush()
+        MKMapItem.openMaps(with: found.items)
+    }
 
     /// Says what came of the last request once more, also for whoever has the voice switched off.
     func readAloud() {

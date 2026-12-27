@@ -63,6 +63,7 @@ struct HomeView: View {
         )
         state.steps = assistant.shownJob?.steps ?? []
         state.isReading = assistant.isReading
+        state.hasPlaces = assistant.hasPlaces
         return state
     }
 
@@ -90,7 +91,8 @@ struct HomeView: View {
             openHistory: { sheet = .history },
             copy: Clipboard.lend,
             readAloud: assistant.readAloud,
-            hush: assistant.hush
+            hush: assistant.hush,
+            showOnMap: assistant.showOnMap
         )
     }
 

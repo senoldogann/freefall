@@ -111,6 +111,12 @@ impl Service {
         let Some(job) = outcome.as_ref().ok().and_then(made) else {
             self.runner.step_aside(now());
             let result = self.told(outcome)?;
+            if wish.is_watched
+                && let ToApp::Done { text } | ToApp::Answer { text } = &result
+                && !text.is_empty()
+            {
+                self.talk.before = Some((wish.words.to_owned(), text.clone(), Instant::now()));
+            }
             self.hear(&wish, &result, &way, approved);
             return Ok(Some(result));
         };
