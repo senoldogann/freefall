@@ -710,6 +710,7 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
             Action::Deed(Deed { work: Work::Tell(Command::Copy(text)), .. }) if !self.phone.is_in_reach() => return self.hand_over(Order::Copy { text }).await,
             Action::Open { app, link } if !self.phone.is_in_reach() => return self.visit(&app, link.as_deref()).await,
             Action::Find { app, words } if !self.phone.is_in_reach() => return self.visit_results(&app, &words).await,
+            Action::Web(question) if question == prompt::AS_HE_SAID => return self.look_up(self.task.request).await,
             Action::Web(question) => return self.look_up(&question).await,
             Action::Open { app, link: Some(link) } => return self.open_at(&app, &link).await,
             Action::Open { app, link: None } => self.open(&app, None).await?,

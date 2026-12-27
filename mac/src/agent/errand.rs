@@ -9,6 +9,8 @@ use super::{Agent, Errand, Next, Stop, doubt, now, refuse};
 use crate::core::action::Action;
 use crate::core::ledger::State;
 use crate::core::order::{self, Order};
+use crate::core::public;
+use crate::core::words::fold;
 use crate::ports::{Device, Mind};
 
 /// Taking longer than this, an order counts as failed. The weather comes from the internet.
@@ -27,6 +29,12 @@ const UNKNOWN: &str = "unknown";
 const NOBODY_OF_THEM: &str = "nobodyOfThem";
 const TOO_MANY: &str = "tooMany";
 
+/// Whether his words are the whole question about the weather there. Then they are being looked up already. Where the place came out of the
+/// memory, or the day out of the talk before, nobody who has only his words would know it.
+fn is_all_said(request: &str, place: &str, before: &str) -> bool {
+    before.is_empty() && fold(request).contains(fold(place).trim_end()) && public::surely(request, &[])
+}
+
 impl<D: Device, M: Mind> Agent<'_, D, M> {
     /// Tells the weather. Where Apple does not give it to our app, Hava Durumu has the one here; for another place it would have
     /// to be searched there first, and the internet is faster (4 instead of 14 s, 2026-12-27).
@@ -37,7 +45,8 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         };
         if let Some(place) = place.filter(|_| self.task.web.is_some()) {
             // the same that our app tells of a day; whoever wants the wind or an hour is sent to the internet by Claude itself
-            return self.look_up(&format!("{place}, {day}: hava nasıl olacak, en düşük ve en yüksek sıcaklık kaç derece, yağış bekleniyor mu?")).await;
+            let question = format!("{place}, {day}: hava nasıl olacak, en düşük ve en yüksek sıcaklık kaç derece, yağış bekleniyor mu?");
+            return self.look_up(if is_all_said(self.task.request, place, &self.task.before) { self.task.request } else { &question }).await;
         }
         let Some(app) = self.catalog.name(WEATHER).filter(|_| self.phone.is_in_reach()).map(str::to_owned) else { return Err(Stop::Refused(why)) };
         // whoever thinks without a search of the internet
@@ -135,5 +144,22 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         }
         self.task.book.settle(State::Unknown)?;
         doubt("the phone did not say whether it did this. Do not do it another way, or it may be there twice; end with fail and say that it is not certain")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn his_words_ask_for_the_weather_only_if_the_place_and_nothing_before_is_in_them() {
+        assert!(is_all_said("Ankara'da yarın hava nasıl", "Ankara", ""));
+        for (request, place, before) in [
+            ("Yarın hava nasıl", "Ankara", ""),
+            ("Ankara'da hava nasıl olacak", "Ankara", "<before>\nhe said: yarın Londra'da hava nasıl\n</before>\n"),
+            ("Ankara'da yarın hava nasılsa anneme yaz", "Ankara", ""),
+        ] {
+            assert!(!is_all_said(request, place, before), "{request}");
+        }
     }
 }
