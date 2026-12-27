@@ -328,8 +328,9 @@ pub async fn perform<D: Device>(phone: &mut D, op: BridgeOp, last_app: &str) -> 
             Ok(()) => BridgeReply::Ok,
             Err(e) => BridgeReply::Error { text: e.to_string() },
         },
-        BridgeOp::BringBack => match phone.open(last_app, None).await {
-            Ok(pid) => BridgeReply::Pid { pid },
+        // until it can be read ours is the page in front, and whoever presses next would take that for what came of it
+        BridgeOp::BringBack => match phone.go_to(last_app, None).await {
+            Ok(()) => BridgeReply::Ok,
             Err(e) => BridgeReply::Error { text: e.to_string() },
         },
         BridgeOp::Touch { spot, hold_ms } => match phone.touch(spot, Duration::from_millis(hold_ms)).await {
