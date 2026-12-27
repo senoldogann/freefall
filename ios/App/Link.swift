@@ -208,7 +208,9 @@ final class Link {
     /// Called whenever a Mac has come in and when it has gone.
     var onChange: (Bool) -> Void = { _ in }
 
-    private var key = Key.load()
+    private var storedKey = Key.read()
+    private var key: Key? { storedKey.key }
+    var pairing: MacPairing { storedKey.pairing }
     /// Whether this Mac was told the apps on this connection, so a broken line is told again on the next one. It keeps them on its disk, and the list is some 25 KB.
     private(set) var hasToldApps = false
     private var listener: NWListener?
@@ -228,10 +230,16 @@ final class Link {
     /// The Mac is on the line, but not in the phone.
     var isCall: Bool { mac != nil && mac === called }
 
+    /// Call now and then while the Mac does something: one that has gone to sleep says nothing, and iOS notices after 45 s. It answers while
+    /// it works, too, but on a slow network not at once.
+    func seeWhetherItIsThere() {
+        if let mac { ask(mac, patience: Self.timeToBelieve) }
+    }
+
     /// Call whenever the app comes to life, and now and then for as long as no Mac is there: iOS closes the door of an app that
     /// slept, and a network can go without a word.
     func open() {
-        if let mac { return ask(mac) }
+        if let mac { return ask(mac, patience: Self.timeToAnswer) }
         if let listener, case .ready = listener.state, ContinuousClock.now - opened < Self.timeToBelieve { return ring() }
         listener?.stateUpdateHandler = nil
         listener?.cancel()
@@ -253,7 +261,7 @@ final class Link {
 
     func replace(with new: Key) {
         guard new.save() else { return }
-        key = new
+        storedKey = (new, .paired)
         hasToldApps = false
         mac?.hangUp()
         ring()
@@ -312,11 +320,11 @@ final class Link {
     }
 
     /// A Mac that does not answer has gone; another one, or the same one again, may come in its place.
-    private func ask(_ mac: Caller) {
+    private func ask(_ mac: Caller, patience: Duration) {
         guard check == nil else { return }
         mac.send(.ping)
         check = Task {
-            try? await Task.sleep(for: Self.timeToAnswer)
+            try? await Task.sleep(for: patience)
             guard !Task.isCancelled else { return }
             check = nil
             mac.hangUp()
