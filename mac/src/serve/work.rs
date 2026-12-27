@@ -22,6 +22,7 @@ use crate::core::habit;
 use crate::core::inquiry::Inquiry;
 use crate::core::job::Alone;
 use crate::core::order::{self, Order};
+use crate::core::prompt;
 use crate::core::provider::Provider;
 use crate::core::screen::Screen;
 use crate::core::words::fold;
@@ -48,6 +49,8 @@ pub(super) struct Wish<'a> {
     pub(super) is_watched: bool,
     pub(super) request: &'a str,
     pub(super) words: &'a str,
+    /// Not only heard after an answer, when it may have been said to somebody else.
+    pub(super) is_called: bool,
     /// Plans have nothing to do with what was just talked about.
     pub(super) is_new_talk: bool,
     /// What he looks at while he says it, if that was read in time.
@@ -234,7 +237,7 @@ impl Service {
         // with a guess they were told already
         let facts = if is_ahead { Vec::new() } else { self.keeper.tell(wish.request, is_following, now().date()) };
         // what was planned, and a part of a job, is not about what he has just heard
-        let before = if wish.is_watched && wish.share.is_none() { self.talk.said_before() } else { String::new() };
+        let before = if wish.is_watched && wish.share.is_none() { self.talk.said_before() } else { String::new() } + if wish.is_called { "" } else { prompt::NOT_CALLED };
         let consent = Consent { mode, judge: self.judge.as_mut(), owner: (app.is_some() && wish.is_watched).then_some(ask) };
         let (hands, mut orders) = mpsc::unbounded_channel();
         let (web, mut lookups) = mpsc::unbounded_channel();

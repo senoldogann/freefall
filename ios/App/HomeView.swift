@@ -82,6 +82,7 @@ struct HomeView: View {
     private var actions: HomeActions {
         HomeActions(
             talk: { Task { await talk() } },
+            beginWriting: assistant.beginWriting,
             stop: assistant.stop,
             answer: assistant.answer,
             ask: assistant.ask,
@@ -98,6 +99,8 @@ struct HomeView: View {
     }
 
     private func talk() async {
+        // here his finger says that he is done, and never that he calls
+        if assistant.phase == .listening { return await assistant.endSentence() }
         do { try await assistant.listen() } catch { problem = Assistant.reason(for: error) }
     }
 

@@ -148,6 +148,14 @@ pub fn before(words: &str, answer: &str) -> String {
     format!("<before>\nhe said: {}\nhe heard: {}\n</before>\n", plain(words), plain(answer))
 }
 
+/// Said into a microphone that was still open after an answer.
+pub const NOT_CALLED: &str = r#"<uncalled>
+Nobody called you for this. The microphone was still open after your last answer, so it may have been said to somebody else in the room, or by a television.
+Is it a request or a question that an owner has for his phone? Then do it like any other. Does it only call you, as with a name or "hey"? Then the only line is: done ""
+In every other case, and whenever you are not sure, do nothing, and the only line is: fail ""
+</uncalled>
+"#;
+
 /// The first message of a conversation.
 pub fn opening(task: &str, language: &str, apps: &[String], links: &[String], around: &Surroundings) -> String {
     let apps = if apps.is_empty() { String::new() } else { format!("Installed apps: {}\n", apps.join(", ")) };

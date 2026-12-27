@@ -100,8 +100,12 @@ final class Assistant {
     private(set) var isListeningOn = false
     /// The request at hand was said and not written.
     @ObservationIgnored private var wasSpoken = false
-    /// It was said without a call, after an answer.
-    @ObservationIgnored private var wasFollowUp = false
+    /// How often he has gone on speaking after an answer since he called. Not 0: the request at hand came without a call.
+    @ObservationIgnored private var followUps = 0
+    /// When the first word of one came, until it is handed over.
+    @ObservationIgnored private var followUpBegan: ContinuousClock.Instant?
+    /// What stood there before it, for when it was none.
+    @ObservationIgnored private var lastAnswer: (phase: Phase, heard: String, status: String)?
 
     /// A question that only this phone waits for, and which one it is.
     @ObservationIgnored private var deciding: (id: UUID, before: String, waiting: CheckedContinuation<Bool?, Never>)?
@@ -308,7 +312,7 @@ final class Assistant {
         wake()
         lastTurn = .now
         fallSilent()
-        (wasFollowUp, wasSpoken) = (false, false)
+        (followUps, followUpBegan, wasSpoken) = (0, nil, false)
         heard = ""
         show(.listening, "")
     }
@@ -337,6 +341,7 @@ final class Assistant {
     func introduce(_ voice: Voice) async {
         guard !phase.isBusy else { return }
         fallSilent()
+        island.end(after: .zero)
         let saying = Task {
             // the one before may just have been stopped
             await mouth.finishClosing()
@@ -373,6 +378,8 @@ final class Assistant {
     func readAloud() {
         guard phase == .landed || phase == .failed, !isReading else { return }
         fallSilent()
+        // the island may just have said that it listens
+        show(phase, status)
         let id = UUID()
         reading = id
         hearing = Task {
@@ -410,7 +417,7 @@ final class Assistant {
     /// The answer is said. He may go on without calling again.
     private func listenOn(hasWorked: Bool, orRestFor time: Duration) async {
         let followUp = FollowUp(
-            wasSpoken: wasSpoken, wasInVain: wasFollowUp && !hasWorked, hasJob: job != nil, isLocked: isLocked,
+            wasSpoken: wasSpoken, count: followUps, wasInVain: !hasWorked, hasJob: job != nil, isLocked: isLocked,
             isOtherSoundPlaying: AVAudioSession.sharedInstance().isOtherAudioPlaying
         )
         // behind other apps iOS ends whoever records without an island
@@ -430,7 +437,7 @@ final class Assistant {
     }
 
     /// He calls, although he could have gone on speaking.
-    private var isCalledAgain: Bool { isListeningOn || phase == .listening && wasFollowUp && .now - lastTurn < FollowUp.timeOfACall }
+    private var isCalledAgain: Bool { isListeningOn || phase == .listening && followUpBegan.map { FollowUp.isCall(heard, after: .now - $0) } ?? false }
 
     /// `last` may still be opening the microphone, and one that is closed meanwhile leaves the app deaf.
     private func endListeningOn(_ last: Task<Void, Never>?) async {
@@ -442,10 +449,28 @@ final class Assistant {
     /// He has begun to speak after an answer, which makes way for his words.
     private func takeUp() {
         isListeningOn = false
-        (wasSpoken, wasFollowUp, heard) = (true, true, "")
+        lastAnswer = (phase, heard, status)
+        (wasSpoken, followUps, followUpBegan, heard) = (true, followUps + 1, .now, "")
         lastTurn = .now
         link.send(.listening)
         show(.listening, "")
+    }
+
+    /// That was no request: a thank-you, or not meant for us. What he had before him is there again.
+    private func giveBack() {
+        if let lastAnswer {
+            heard = lastAnswer.heard
+            show(lastAnswer.phase, lastAnswer.status)
+        }
+        (lastAnswer, followUpBegan) = (nil, nil)
+    }
+
+    /// Whoever writes does not want to be heard, and what is said in the room meanwhile must not take the field from him.
+    func beginWriting() {
+        guard isListeningOn else { return }
+        fallSilent()
+        show(phase, status)
+        rest(for: Self.timeToRead)
     }
 
     /// Everything is said. A job that went on meanwhile is shown again, and otherwise the conversation is over.
@@ -545,7 +570,8 @@ final class Assistant {
                         hear(text)
                     }
                 } catch {
-                    status = "Seni duyamadım."
+                    // the answer that stands there has nothing to do with it
+                    if isListeningOn { link.send(.note("cannot listen on: \(error)")) } else { status = "Seni duyamadım." }
                 }
                 hasEnded = true
             }
@@ -561,10 +587,14 @@ final class Assistant {
             }
             guard !Task.isCancelled else { return }
             // he said nothing more, or thanked: the answer stays where it is
-            if isListeningOn || wasFollowUp && FollowUp.isFarewell(heard) {
+            if isListeningOn {
                 isListeningOn = false
                 // the island says no longer that it listens
-                if phase == .listening { show(.landed, "Tamam") } else { show(phase, status) }
+                show(phase, status)
+                return rest(for: Self.timeToRead)
+            }
+            if followUps > 0, FollowUp.isFarewell(heard) {
+                giveBack()
                 return rest(for: Self.timeToRead)
             }
             handOver()
@@ -587,8 +617,8 @@ final class Assistant {
         #endif
         let isKnown = order(for: text).map(hands.can) ?? false
         isClear = isKnown
-        // what the phone does by itself the Mac need not think about
-        if !isKnown { link.send(.hearing(text)) }
+        // what the phone does by itself the Mac need not think about. Without a call it may not be meant for us, so nothing opens before all of it is said
+        if !isKnown, followUps == 0 { link.send(.hearing(text)) }
         island.show(IslandState(phase: .listening, text: text, altitude: altitude, inquiry: nil, outfit: Wardrobe.outfit, doing: nil))
     }
 
@@ -602,6 +632,7 @@ final class Assistant {
             return island.end(after: .seconds(2))
         }
         steps = 0
+        followUpBegan = nil
         hands.people.hear(ear.readings.first == heard ? ear.readings : [heard])
         hands.beginRequest()
         let order = order(for: heard)
@@ -632,7 +663,7 @@ final class Assistant {
 
     /// Has the Mac do it.
     private func passOn() {
-        let errand = Errand(text: heard)
+        let errand = Errand(text: heard, isCalled: followUps == 0)
         self.errand = errand
         if link.isConnected { link.send(.task(errand)) } else { waitForMac() }
         mouth.holdBreath()
@@ -722,6 +753,14 @@ final class Assistant {
             guard phase == .working || message.task == nil || message.task == job?.id else { return }
             if let id = message.id { carryOut(message.order, id: id, isOwnerThere: message.task != nil) }
         case .job: look(at: message.job)
+        // whoever thinks takes it for something that was not said to him
+        case .failed where text.isEmpty && followUps > 0 && phase == .working && job == nil:
+            errand = nil
+            waiting?.cancel()
+            let mayBeCall = FollowUp.mayBeCall(heard)
+            giveBack()
+            guard mayBeCall else { return rest(for: Self.timeToRead) }
+            hearing = Task { await listenOn(hasWorked: true, orRestFor: Self.timeToRead) }
         case .done, .answer, .failed:
             let result: Phase = message.type == .failed ? .failed : .landed
             // what was read off a page is told, but not kept

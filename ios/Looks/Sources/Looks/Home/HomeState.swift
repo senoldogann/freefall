@@ -30,6 +30,8 @@ public struct HomeState: Equatable, Sendable {
 @MainActor
 public struct HomeActions {
     let talk: () -> Void
+    /// He has touched the field to write into.
+    let beginWriting: () -> Void
     let stop: () -> Void
     /// Yes or no to the question.
     let answer: (Bool) -> Void
@@ -48,12 +50,13 @@ public struct HomeActions {
     let showOnMap: () -> Void
 
     public init(
-        talk: @escaping () -> Void, stop: @escaping () -> Void, answer: @escaping (Bool) -> Void, ask: @escaping (String) -> Void,
+        talk: @escaping () -> Void, beginWriting: @escaping () -> Void, stop: @escaping () -> Void, answer: @escaping (Bool) -> Void, ask: @escaping (String) -> Void,
         allow: @escaping () -> Void, endFullTrust: @escaping () -> Void, putAway: @escaping (Notice) -> Void, openSettings: @escaping () -> Void,
         openHistory: @escaping () -> Void, copy: @escaping (String) -> Void, readAloud: @escaping () -> Void, hush: @escaping () -> Void,
         showOnMap: @escaping () -> Void
     ) {
         self.talk = talk
+        self.beginWriting = beginWriting
         self.stop = stop
         self.answer = answer
         self.ask = ask
@@ -70,7 +73,7 @@ public struct HomeActions {
 
     /// For a picture, which nobody can press.
     public static let none = HomeActions(
-        talk: {}, stop: {}, answer: { _ in }, ask: { _ in }, allow: {}, endFullTrust: {}, putAway: { _ in }, openSettings: {}, openHistory: {}, copy: { _ in }, readAloud: {}, hush: {},
+        talk: {}, beginWriting: {}, stop: {}, answer: { _ in }, ask: { _ in }, allow: {}, endFullTrust: {}, putAway: { _ in }, openSettings: {}, openHistory: {}, copy: { _ in }, readAloud: {}, hush: {},
         showOnMap: {}
     )
 }

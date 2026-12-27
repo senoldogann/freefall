@@ -32,7 +32,8 @@ public struct Ending: Sendable {
     /// between two syllables, so a short step without a word says nothing, not even about a request that is clear: more may be
     /// on its way, as in "yarın hava nasıl olursa olsun koşuya çıkacağım".
     public var isOver: Bool {
-        if isEmpty { return sinceWord > patience }
+        // the first word is written down some tenths of a second after the voice
+        if isEmpty { return sinceWord > patience && sinceVoice > Self.pause || sinceWord > patience + Self.mostWithoutNews }
         if isClear, sinceVoice > Self.shortPause, sinceWord > Self.timeToCorrect { return true }
         return isQuiet && sinceWord > Self.pause || sinceWord > Self.mostWithoutNews
     }

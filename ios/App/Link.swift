@@ -44,6 +44,7 @@ enum ToMac: Encodable {
         case isPaired = "is_paired"
         case hasIntroduction = "has_introduction"
         case isGiven = "is_given", about
+        case isCalled = "is_called"
         case isDone = "is_done"
     }
 
@@ -96,6 +97,7 @@ enum ToMac: Encodable {
         case .ping: try fields.encode("ping", forKey: .type)
         case let .task(errand):
             try fields.encode(errand.id.uuidString, forKey: .id)
+            try fields.encode(errand.isCalled, forKey: .isCalled)
             try write("task", errand.text)
         case let .hearing(text): try write("hearing", text)
         case let .note(text): try write("note", text)
@@ -107,6 +109,8 @@ enum ToMac: Encodable {
 struct Errand: Equatable {
     let id = UUID()
     let text: String
+    /// Whether he called for it, or just went on speaking after an answer.
+    let isCalled: Bool
 }
 
 /// Work for later, as the Mac keeps it.

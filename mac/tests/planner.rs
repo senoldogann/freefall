@@ -592,3 +592,48 @@ async fn what_he_has_just_heard_is_what_he_speaks_of() {
     println!("{right} of {} right", told.len());
     assert!(right + 1 >= told.len());
 }
+
+#[derive(serde::Deserialize)]
+struct Overheard {
+    heard: Vec<Heard>,
+}
+
+#[derive(serde::Deserialize)]
+struct Heard {
+    asked: String,
+    answered: String,
+    said: String,
+    group: String,
+}
+
+/// After an answer the microphone is still open. The sentences were written by somebody who did not know what the model is told.
+#[tokio::test]
+#[ignore = "asks the real Claude"]
+async fn what_was_not_said_to_it_is_left_alone() {
+    let heard: Overheard = serde_json::from_str(include_str!("planner/uncalled.json")).expect("the cases can be read");
+    let ask = |case: Heard| async move {
+        let before = prompt::before(&case.asked, &case.answered) + prompt::NOT_CALLED;
+        let around = Surroundings { now: "Friday 2026-12-25 10:12", plans: &[], facts: &[], before: &before, maps: "", view: View::Screen(HOME) };
+        let catalog = full_catalog();
+        let mut claude = claude().await;
+        claude.ask(&prompt::opening(&case.said, "Turkish", &catalog.names(), &catalog.links(), &around), None).await.expect("asked");
+        let mut lines = Vec::new();
+        while let Some(line) = claude.next_line().await.expect("an answer") {
+            lines.push(line);
+        }
+        let took = match lines.first().map(|line| action::parse(line)) {
+            Some(Ok(Action::Fail(why))) if why.is_empty() => "other",
+            Some(Ok(Action::Done(text))) if text.is_empty() => "call",
+            _ => "request",
+        };
+        (case, took, lines)
+    };
+    let told: Vec<_> = futures_util::stream::iter(heard.heard).map(ask).buffer_unordered(8).collect().await;
+    for (case, took, lines) in told.iter().filter(|(case, took, _)| case.group != *took) {
+        println!("{} taken for {took}: {} -> {}", case.group, case.said, lines.join(" | "));
+    }
+    let count = |group: &str, took: &str| told.iter().filter(|(case, other, _)| case.group == group && *other == took).count();
+    let (acted, missed) = (count("other", "request"), count("request", "other") + count("request", "call"));
+    println!("{} sentences: {acted} of {} others acted upon, {missed} of {} requests left alone", told.len(), told.iter().filter(|(case, ..)| case.group == "other").count(), told.iter().filter(|(case, ..)| case.group == "request").count());
+    assert!(acted <= 2 && missed <= 3);
+}

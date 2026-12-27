@@ -47,6 +47,7 @@ struct ControlBar: View {
             } }
         }
         .multilineTextAlignment(.center)
+        .onChange(of: isWriting) { _, isWriting in if isWriting { actions.beginWriting() } }
         .animation(look.motion.quick, value: flight.phase)
         .animation(look.motion.quick, value: text.isEmpty)
         .padding(.horizontal, 20)

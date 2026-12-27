@@ -43,6 +43,7 @@ const BEFORE_GOING_IN: Duration = Duration::from_secs(10);
 struct Asked {
     id: String,
     text: String,
+    is_called: bool,
     since: Instant,
 }
 
@@ -212,8 +213,8 @@ impl Service {
             // what he looks at is there in a moment, and waiting for it saves a question
             let can_go_on = is_there(open) || within_phone.is_ready;
             let may_begin = if within_phone.is_ready { within_phone.reading.is_none() } else { *is_shut.borrow() };
-            if let Some(Asked { id, text, .. }) = asked.take_if(|asked| may_begin || asked.since.elapsed() >= TIME_TO_GET_IN) {
-                self.do_from_afar(&id, &text, guess.take(), can_go_on, &mut within_phone, &mut app).await?;
+            if let Some(Asked { id, text, is_called, .. }) = asked.take_if(|asked| may_begin || asked.since.elapsed() >= TIME_TO_GET_IN) {
+                self.do_from_afar((&id, &text, is_called), guess.take(), can_go_on, &mut within_phone, &mut app).await?;
                 last_heard = Instant::now();
             }
             let is_pause = async {
@@ -366,9 +367,9 @@ impl Service {
                         app.send(ToApp::Known { text });
                     }
                 }
-                Some(FromApp::Task { id, text }) => {
+                Some(FromApp::Task { id, text, is_called }) => {
                     hearing = None;
-                    asked = Some(Asked { id, text, since: Instant::now() });
+                    asked = Some(Asked { id, text, is_called, since: Instant::now() });
                 }
                 _ => {}
             }
@@ -392,12 +393,12 @@ impl Service {
     }
 
     /// `can_go_on`: what has become a job of several parts is gone on with as soon as this is over.
-    async fn do_from_afar(&mut self, id: &str, text: &str, guess: Option<Guess>, can_go_on: bool, within_phone: &mut Within, app: &mut Option<Companion>) -> Result<(), ServeError> {
+    async fn do_from_afar(&mut self, (id, text, is_called): (&str, &str, bool), guess: Option<Guess>, can_go_on: bool, within_phone: &mut Within, app: &mut Option<Companion>) -> Result<(), ServeError> {
         self.recall(id);
         if !self.is_begun(id) {
             let catalog = self.catalog.clone();
             let page = within_phone.page(text);
-            let wish = Wish { id, is_watched: true, request: text, words: text, is_new_talk: false, page: page.as_ref(), share: None };
+            let wish = Wish { id, is_watched: true, request: text, words: text, is_called, is_new_talk: false, page: page.as_ref(), share: None };
             let reach = match within_phone {
                 Within { device, pump, is_ready: true, .. } => Reach::Bridge(device, pump),
                 _ => Reach::Afar,

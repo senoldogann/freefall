@@ -3,7 +3,7 @@ import Testing
 
 @Suite("Listening on after an answer")
 struct FollowUpTests {
-    private static let usual = FollowUp(wasSpoken: true, wasInVain: false, hasJob: false, isLocked: false, isOtherSoundPlaying: false)
+    private static let usual = FollowUp(wasSpoken: true, count: 1, wasInVain: false, hasJob: false, isLocked: false, isOtherSoundPlaying: false)
 
     @Test func onlyWhoeverIsInATalkIsHeardWithoutACall() {
         #expect(Self.usual.isDue)
@@ -13,6 +13,21 @@ struct FollowUpTests {
             other[keyPath: change].toggle()
             #expect(!other.isDue, "\(other)")
         }
+        var last = Self.usual
+        last.count = 5
+        #expect(!last.isDue)
+        // whoever called and was not understood may say it in other words
+        #expect(FollowUp(wasSpoken: true, count: 0, wasInVain: true, hasJob: false, isLocked: false, isOtherSoundPlaying: false).isDue)
+    }
+
+    @Test func aPressRightAfterTheFirstWordIsHisCall() {
+        #expect(FollowUp.isCall("Hey ajan", after: .milliseconds(900)) && FollowUp.isCall("", after: .milliseconds(200)))
+        #expect(!FollowUp.isCall("Hey ajan", after: .seconds(2)) && !FollowUp.isCall("Yarın sabah yediye", after: .milliseconds(900)))
+    }
+
+    @Test func aFewWordsMayHaveBeenHisCall() {
+        #expect(["heyecan", "ajan", "ajan bir baksana"].allSatisfy(FollowUp.mayBeCall))
+        #expect(!FollowUp.mayBeCall("") && !FollowUp.mayBeCall("anne telefonumu gördün mü"))
     }
 
     @Test(arguments: ["Tamam", "Teşekkürler.", "Tamam, teşekkür ederim!", "Yok sağ ol", "HAYIR", "Bu kadar", "gerek yok"])
