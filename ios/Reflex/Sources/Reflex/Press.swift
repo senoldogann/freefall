@@ -1,4 +1,5 @@
-/// What a press on a button of the phone means: the first one begins to listen, the next one ends the sentence.
+/// What a press on a button of the phone means: the first one begins to listen, the next one ends the sentence. Whoever presses again before he has
+/// said anything did not see that it listens, and it begins anew.
 public enum Press: Equatable, Sendable {
     case begin
     case end
@@ -12,6 +13,6 @@ public enum Press: Equatable, Sendable {
     /// `time`: since the app last began or ceased to listen. `hasWords`: whether it understood anything then.
     public static func meaning(isListening: Bool, hasWords: Bool, after time: Duration) -> Press {
         if time < soon, isListening != hasWords { return .nothing }
-        return isListening ? .end : .begin
+        return isListening && hasWords ? .end : .begin
     }
 }
