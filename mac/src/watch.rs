@@ -7,6 +7,7 @@ use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 use tokio::time::Instant;
+use tracing::info;
 
 use crate::ax::{self, Act, AxError, ObjectRef};
 use crate::core::action::Direction;
@@ -97,11 +98,31 @@ pub async fn look_until(phone: &impl Device, owner: &str, last: &Screen, until: 
 
 /// Waits until an app that was opened is in front. An app that is just leaving must not be read: iOS puts it to sleep in
 /// the middle of an answer, and everybody behind it waits ten seconds (seen on the phone 2026-12-25).
-pub async fn arrive(phone: &impl Device, process: i64) {
-    let start = Instant::now();
-    while ax::front_app(phone.eyes()).await.ok().map(|app| app.pid) != Some(process) && start.elapsed() < Duration::from_secs(5) {
-        tokio::time::sleep(Duration::from_millis(20)).await;
+pub async fn arrive(phone: &mut impl Device, process: i64) {
+    let until = Instant::now() + Duration::from_secs(5);
+    let mut has_reopened = false;
+    loop {
+        let front = ax::front_app(phone.eyes()).await;
+        if front.as_ref().is_ok_and(|app| app.pid == process) || Instant::now() >= until {
+            return;
+        }
+        if !has_reopened && matches!(front, Err(AxError::Closed | AxError::Timeout(_))) {
+            has_reopened = true;
+            reopen_until(phone, until).await;
+        } else {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
     }
+}
+
+/// Opens a new screen reader while an app is opening, because one that has ended says nothing however long it is asked. Once is enough: iOS
+/// starts none twice within ten seconds. It may hold back even this one for so long, so at `until` it is given up, and whoever looks at the
+/// page next opens it as if nobody had tried.
+pub async fn reopen_until(phone: &mut impl Device, until: Instant) {
+    let start = Instant::now();
+    let opened = tokio::time::timeout_at(until, phone.reopen_eyes()).await;
+    let problem = opened.map_or_else(|late| Some(late.to_string()), |opened| opened.err().map(|error| error.to_string()));
+    info!(ms = start.elapsed().as_secs_f64() * 1000.0, ?problem, "the screen reader had ended while an app was opening");
 }
 
 /// What stood on the pages that somebody went through.

@@ -38,6 +38,8 @@ struct Waiter {
 struct Line {
     waiters: VecDeque<Waiter>,
     usual: Duration,
+    /// Nothing will come any more, so nobody may begin to wait.
+    has_ended: bool,
 }
 
 impl Line {
@@ -142,7 +144,9 @@ impl Session {
                     }
                 }
                 // dropping the waiters tells them that nothing will come
-                lock(&waiters).waiters.clear();
+                let mut line = lock(&waiters);
+                line.has_ended = true;
+                line.waiters.clear();
             }
         });
         Ok(Self { greeted: Instant::now(), outgoing, waiters, trees, is_given_up: AtomicBool::new(false), next_id: AtomicU32::new(3), tasks: [write, read] })
@@ -284,6 +288,9 @@ impl Translator for Session {
         {
             // the order of the questions and the order of those who wait must be the same
             let mut line = lock(&self.waiters);
+            if line.has_ended {
+                return Err(AxError::Closed);
+            }
             line.waiters.push_back(Waiter { kind, asked: Unanswered { since: Instant::now(), pid: request.about() }, reply });
             self.outgoing.send(call).map_err(|_| AxError::Closed)?;
         }

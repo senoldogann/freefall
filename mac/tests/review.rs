@@ -1,7 +1,7 @@
 //! What the review of 2026-12-24 asked for. No phone and no real Claude is needed.
 
-use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use freefall::ax::archive::{self, ObjectRef, Request};
@@ -236,6 +236,23 @@ async fn s3_a_session_says_goodbye_even_after_a_question_that_nobody_answered() 
     drop(session);
     wire::read(&mut phone).await.expect("the question");
     assert_eq!(need(&mut phone).await, Some(false));
+}
+
+/// The session ends on one thread while others go on asking. A question that came a moment too late waited ten seconds for nobody (2026-12-27).
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_question_asked_while_the_session_ends_is_not_left_waiting() {
+    for _ in 0..50 {
+        let (session, phone) = connect().await;
+        let session = Arc::new(session);
+        let ask_to_the_end = async |session: Arc<Session>| while session.is_open() {
+            assert!(session.ask(about(A)).await.is_err());
+        };
+        let asking: Vec<_> = (0..200).map(|_| tokio::spawn(ask_to_the_end(session.clone()))).collect();
+        tokio::time::sleep(Duration::from_millis(5)).await;
+        drop(phone);
+        let all = futures_util::future::try_join_all(asking);
+        tokio::time::timeout(Duration::from_secs(5), all).await.expect("nobody waits").expect("joined");
+    }
 }
 
 /// Of two sessions the one that gets the tree has to leave, and not before: else iOS goes on building trees.

@@ -389,6 +389,10 @@ struct State {
     query: String,
     /// Since when this page is open.
     arrived: Option<Instant>,
+    /// The screen reader ends as soon as an app is opened, and iOS holds the next one back for so long.
+    held_back: Option<Duration>,
+    /// Nobody reads the screen, and before this nobody can.
+    reader_from: Option<Instant>,
 }
 
 /// A page that makes way for another one.
@@ -880,6 +884,10 @@ impl World {
         lock(&self.0).has_password = true;
     }
 
+    pub fn end_the_reader_at_the_next_launch(&self, held_back: Duration) {
+        lock(&self.0).held_back = Some(held_back);
+    }
+
     pub fn put_out_of_sight(&self) {
         lock(&self.0).is_out_of_sight = true;
     }
@@ -980,6 +988,8 @@ impl World {
 const LAUNCH: Duration = Duration::from_millis(250);
 const TYPING: Duration = Duration::from_millis(300);
 const TOLD: Duration = Duration::from_millis(40);
+/// So long a new session asks for a screen reader that does not come before it gives up (`open_eyes` in src/phone/reader.rs).
+const GREETING: Duration = Duration::from_millis(9_600);
 
 impl Eyes {
     fn root(state: &State) -> ObjectRef {
@@ -1103,6 +1113,9 @@ impl Eyes {
 
 impl Translator for Eyes {
     async fn ask(&self, request: Request) -> Result<Response, AxError> {
+        if lock(&self.state).reader_from.is_some() {
+            return Err(AxError::Closed);
+        }
         let takes = lock(&self.state).pace.answer;
         tokio::time::sleep(takes).await;
         let (kind, object) = (request.kind, request.object);
@@ -1191,7 +1204,15 @@ impl Device for SimulatedPhone {
     }
 
     async fn reopen_eyes(&mut self) -> Result<(), PhoneError> {
-        if self.eyes.fate.is_cut() { Err(gone(Gone)) } else { Ok(()) }
+        if self.eyes.fate.is_cut() {
+            return Err(gone(Gone));
+        }
+        let from = lock(&self.eyes.state).reader_from;
+        if let Some(from) = from {
+            tokio::time::timeout(GREETING, tokio::time::sleep_until(from)).await.map_err(|_| AxError::Stuck)?;
+            lock(&self.eyes.state).reader_from = None;
+        }
+        Ok(())
     }
 
     fn conceal(&self, elements: Vec<Element>, may_show_codes: bool) -> conceal::Concealed {
@@ -1211,7 +1232,11 @@ impl Device for SimulatedPhone {
 
     async fn open(&mut self, bundle_id: &str, link: Option<&str>) -> Result<i64, PhoneError> {
         self.does(LAUNCH, |state| state.open(bundle_id, link)).await?;
-        Ok(Eyes::root(&lock(&self.eyes.state)).pid)
+        let mut state = lock(&self.eyes.state);
+        if let Some(held_back) = state.held_back.take() {
+            state.reader_from = Some(Instant::now() + held_back);
+        }
+        Ok(Eyes::root(&state).pid)
     }
 
     async fn touch(&mut self, spot: Spot, _hold: Duration) -> Result<(), PhoneError> {
