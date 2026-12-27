@@ -384,13 +384,15 @@ private struct Request {
     }
 
     var agenda: Order? {
-        let anchors: Set<String> = ["takvimimde", "takvimde", "takvimimdeki", "ajandamda", "ajandamdaki", "ajandam", "programimda", "programimdaki", "programim", "programimi", "programlarimi", "randevularim", "toplantilarim", "randevum", "toplantim", "etkinlikler", "etkinlikleri", "yaziyor", "yazar", "neyim", "seyim"]
+        let anchors: Set<String> = ["takvimimde", "takvimde", "takvimimdeki", "ajandamda", "ajandamdaki", "ajandam", "programimda", "programimdaki", "programim", "programimi", "programlarimi", "randevularim", "toplantilarim", "randevum", "toplantim", "etkinlikler", "etkinlikleri"]
+        // of the calendar only with a day: "ne yazıyor" alone is about the page in front of him
+        let open: Set<String> = ["yaziyor", "yazar", "neyim", "seyim"]
         let asking: Set<String> = ["ne", "neler", "var", "mi", "nedir", "goster", "soyle", "oku", "neymis", "diyor", "bir", "yaziyor", "yazar", "yaziyordu"]
         var left = rest
         if let last = left.last, isVerb(last, ["oku", "goster", "soyle", "anlat"]) { left.removeLast() }
         let words = left.map(\.plain)
-        guard isAboutDay, !words.isEmpty, words.contains(where: anchors.contains),
-              words.allSatisfy({ anchors.contains($0) || asking.contains($0) || Verb.is($0, among: ["oku", "goster", "soyle", "anlat"], isQuestion: isQuestion) }) else { return nil }
+        guard isAboutDay, !words.isEmpty, words.contains(where: anchors.contains) || moment.day != nil && words.contains(where: open.contains),
+              words.allSatisfy({ anchors.contains($0) || open.contains($0) || asking.contains($0) || Verb.is($0, among: ["oku", "goster", "soyle", "anlat"], isQuestion: isQuestion) }) else { return nil }
         return .agenda(day: moment.day ?? calendar.startOfDay(for: now))
     }
 
