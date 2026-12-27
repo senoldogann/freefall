@@ -58,6 +58,12 @@ pub(super) struct Wish<'a> {
     pub(super) share: Option<Share<'a>>,
 }
 
+/// The lines for what he names on this page, which is pressed without a thought. What nobody called for may have been said to somebody else, and
+/// only whoever thinks can tell.
+fn pressed_at_once(wish: &Wish<'_>, page: &Screen) -> Option<Vec<String>> {
+    wish.is_called.then(|| abilities::at_hand(wish.request, page)).flatten()
+}
+
 impl Wish<'_> {
     /// Planned work and individual job parts are independent of the owner's conversation.
     pub(super) fn recent<'a>(&self, talk: &'a super::talk::Conversation) -> Option<(&'a str, &'a str)> {
@@ -209,7 +215,7 @@ impl Service {
             _ => None,
         };
         // what he names stands on the page he looks at: then nothing else of that name is meant, and nobody has to say where it is
-        let at_hand = page.or(guess.as_ref().map(|guess| &guess.screen)).filter(|_| wish.is_called && known.as_ref().is_none_or(Known::is_page)).and_then(|page| abilities::at_hand(wish.request, page));
+        let at_hand = page.or(guess.as_ref().map(|guess| &guess.screen)).filter(|_| known.as_ref().is_none_or(Known::is_page)).and_then(|page| pressed_at_once(wish, page));
         let (known, guess) = match at_hand {
             Some(lines) => {
                 if let Some(guess) = guess {
@@ -412,5 +418,35 @@ impl Service {
             }
         }
         Ok(outcome)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ax::{ObjectRef, Rect};
+    use crate::core::screen::{Item, Role};
+
+    /// "Devam'a bas" may be said to somebody at another machine while the microphone is still open after an answer.
+    #[test]
+    fn what_nobody_called_for_presses_nothing_without_a_thought() {
+        let button = Item {
+            object: ObjectRef { pid: 1, id: 1, is_app: false },
+            role: Role::Button,
+            label: "Devam".into(),
+            value: String::new(),
+            whole: None,
+            is_selected: false,
+            is_enabled: true,
+            is_focused: false,
+            is_web: false,
+            frame: Rect::default(),
+        };
+        let page = Screen { bundle_id: "com.example.app".into(), items: vec![button], ..Screen::default() };
+        let said = |words, is_called| pressed_at_once(&Wish { id: "a1", is_watched: true, request: words, words, is_called, is_new_talk: false, page: Some(&page), share: None }, &page);
+        for words in ["Devam'a bas", "Devam"] {
+            assert_eq!(said(words, true), Some(vec!["tap \"Devam\"".to_owned(), "done \"\"".to_owned()]), "{words}");
+            assert_eq!(said(words, false), None, "{words}");
+        }
     }
 }
