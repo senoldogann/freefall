@@ -14,7 +14,7 @@ use tokio::process::{Child, ChildStderr, ChildStdin, ChildStdout, Command};
 
 use super::{BrainError, SILENCE, take_line, take_rest};
 use crate::core::account::{Allowance, SignIn};
-use crate::core::provider::Secret;
+use crate::core::provider::{self, Secret};
 
 const LONGEST_COMPLAINT: usize = 2000;
 /// Claude Code tries ten times before it says that something is wrong, waiting twice as long each time and saying nothing. Whoever
@@ -178,7 +178,13 @@ impl ClaudeCode {
                 "result" if std::mem::take(&mut self.is_interrupted) => self.is_answering = false,
                 "result" if event.is_error => {
                     let body = event.result.chars().take(400).collect();
-                    return Err(event.api_error_status.map_or_else(|| BrainError::Refused(String::clone(&body)), |status| BrainError::Status { status, body: String::clone(&body) }));
+                    return Err(event.api_error_status.map_or_else(
+                        || BrainError::Refused(String::clone(&body)),
+                        |status| {
+                            let trouble = provider::refusal(status, &body, None);
+                            BrainError::Status { status, body: String::clone(&body), trouble }
+                        },
+                    ));
                 }
                 "result" => {
                     self.is_answering = false;
@@ -231,7 +237,7 @@ mod tests {
             claude.whole().await
         };
         let refused = answer(r#"{"type":"result","is_error":true,"api_error_status":402,"result":"Credit balance is too low"}"#).await;
-        assert!(matches!(refused, Err(BrainError::Status { status: 402, body }) if body == "Credit balance is too low"));
+        assert!(matches!(refused, Err(BrainError::Status { status: 402, body, .. }) if body == "Credit balance is too low"));
         let broken = answer(r#"{"type":"result","is_error":true,"api_error_status":null,"result":"No connection"}"#).await;
         assert!(matches!(broken, Err(BrainError::Refused(why)) if why == "No connection"));
         assert!(matches!(answer(r#"{"type":"result","is_error":false,"result":"ok"}"#).await.as_deref(), Ok("ok")));
