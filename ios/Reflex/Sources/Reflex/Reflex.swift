@@ -24,11 +24,20 @@ public struct Reflex: Sendable {
         if Self.mentionsDay(cleaned), cleaned.contains(where: { Self.exclusions.contains($0.plain) }) { return nil }
         if let near = NearbyKinds.order(cleaned) { return .near(near) }
         if let distance = distance(cleaned, now: now) { return .answer(distance) }
-        guard let (moment, rest) = TimeReader(now: now, calendar: calendar).read(cleaned) else { return nil }
+        let (command, name) = Self.withoutName(cleaned)
+        guard let (moment, rest) = TimeReader(now: now, calendar: calendar).read(command) else { return nil }
         // "Müsaitsem yarın yedide alarm kur": the capital of the first word says nothing about a name
         if let first = rest.first, first == cleaned.first, first.ending == nil, Request.soundsLikeCondition(first) { return nil }
         let request = Request(moment: moment, rest: rest.filter { !["bir", "bi"].contains($0.plain) }, isQuestion: isQuestion, now: now, calendar: calendar)
-        return request.alarms ?? request.alarm ?? request.reminder ?? request.event ?? request.agenda ?? request.weather ?? request.fact ?? request.undo
+        if let name { return name.isEmpty ? nil : request.alarm(named: name) }
+        return request.alarms ?? request.alarm(named: []) ?? request.reminder ?? request.event ?? request.agenda ?? request.weather ?? request.fact ?? request.undo
+    }
+
+    /// "yarın dokuzda alarm kur adı öğle yemeği olsun": what the alarm is called says nothing about when it rings.
+    private static func withoutName(_ words: [Word]) -> (command: [Word], name: [Word]?) {
+        guard let at = words.firstIndex(where: { $0.plain == "adi" }), words[..<at].contains(where: { $0.plain.hasPrefix("alarm") }) else { return (words, nil) }
+        let name = words[(at + 1)...]
+        return (Array(words[..<at]), Array(name.last?.plain == "olsun" ? name.dropLast() : name))
     }
 
     /// "Yedideki alarmı sil", "yarınki 7 alarmını iptal et": the one at seven is the one that rings at seven.
@@ -210,19 +219,21 @@ private struct Request {
         plain.contains(where: anchors.contains) && plain.allSatisfy { anchors.contains($0) || others.contains($0) }
     }
 
-    var alarm: Order? {
+    /// With the name that was said after the command, or none.
+    func alarm(named name: [Word]) -> Order? {
+        guard name.count <= 3, Self.isPlain(name) else { return nil }
         var left = rest
         let wake = left.firstIndex { isVerb($0, ["uyandir", "kaldir"]) }
         let namedVerbs = ["kur", "ayarla", "koy", "ekle", "calsin", "olsun"]
         // "beşi yirmi geçe çalsın": a clock and the verb alone set an alarm
-        if wake == nil, left.count == 1, isVerb(left[0], ["calsin"]) {
+        if wake == nil, name.isEmpty, left.count == 1, isVerb(left[0], ["calsin"]) {
             guard let date = moment.date(after: now, calendar: calendar, for: .alarm) else { return nil }
             return .alarm(Order.Alarm(at: date, days: moment.days, label: ""))
         }
         var labelWords: [Word]
-        var trailingLabel: [Word]?
         var noun: String?
         if let wake {
+            guard name.isEmpty else { return nil }
             let verb = left[wake]
             left.remove(at: wake)
             if let me = left.firstIndex(where: { $0.plain == "beni" }) {
@@ -237,27 +248,13 @@ private struct Request {
             guard let at = left.firstIndex(where: { ["alarm", "alarmi", "alarmimi"].contains($0.plain) }) else { return nil }
             noun = left[at].plain
             let after = Array(left[(at + 1)...])
-            if let nameAt = after.firstIndex(where: { $0.plain == "adi" }) {
-                var name = Array(after[(nameAt + 1)...])
-                if name.last?.plain == "olsun" { name.removeLast() }
-                guard (1...3).contains(name.count), Self.isPlain(name) else { return nil }
-                let command = Array(after[..<nameAt])
-                guard command.count <= 1, command.allSatisfy({ isVerb($0, namedVerbs) }) else { return nil }
-                trailingLabel = name
-            } else {
-                var verbs = 0
-                for word in after {
-                    guard isVerb(word, namedVerbs) else { return nil }
-                    verbs += 1
-                }
-                guard verbs <= 1 else { return nil }
-            }
+            guard after.count <= 1, after.allSatisfy({ isVerb($0, namedVerbs) }) else { return nil }
             labelWords = Array(left[..<at])
         }
-        // a part of the day is not part of an alarm name, but it may be in a name said after the command
-        labelWords.removeAll { TimeReader.isPart($0.plain) }
-        if trailingLabel != nil, !labelWords.isEmpty { return nil }
-        guard let label = trailingLabel ?? Self.alarmLabel(labelWords, noun: noun),
+        // "dokuzda akşam yemeği için": of what, or when? In a name said after the command it is clear
+        if labelWords.contains(where: { TimeReader.isPart($0.plain) }) { return nil }
+        if !name.isEmpty, !labelWords.isEmpty { return nil }
+        guard let label = name.isEmpty ? Self.alarmLabel(labelWords, noun: noun) : name,
               let title = title(label),
               let date = moment.date(after: now, calendar: calendar, for: wake == nil ? .alarm : .waking) else { return nil }
         return .alarm(Order.Alarm(at: date, days: moment.days, label: title))
