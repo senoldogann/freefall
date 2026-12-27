@@ -6,12 +6,13 @@
 use std::time::{Duration, Instant};
 
 use tokio::net::TcpStream;
-use tokio::sync::watch;
+use tokio::sync::{mpsc, watch};
 use tokio::task::JoinHandle;
 use tracing::{info, warn};
 
 use super::appointment::BEFORE_OWED;
 use super::asleep::{go_over, reach};
+use super::early::{Early, early, still_opened};
 use super::heed::within;
 use super::talk::{Guess, may_be_all};
 use super::work::{Begun, Wish};
@@ -20,7 +21,7 @@ use crate::abilities;
 use crate::afar::{GOES_ON_LATER, Reach};
 use crate::bridge::{BridgeDevice, BridgeSender, Pump};
 use crate::companion::{Companion, FromApp, ToApp};
-use crate::core::catalog::Catalog;
+use crate::core::catalog::{Catalog, points_at_page};
 use crate::core::conceal;
 use crate::core::guard;
 use crate::core::schedule;
@@ -63,10 +64,20 @@ struct Within {
     /// The page he looks at, read while he speaks.
     reading: Option<Reading>,
     seen: Option<(Instant, Screen)>,
+    /// The app that was sent for in the middle of his sentence, unless the phone has refused it. Until that is read, `seen` is the page he spoke
+    /// in front of, and whoever has to think does not wait for more.
+    ahead: Option<String>,
+    /// The page he spoke in front of when the first of them was sent for. It cannot be read again, and he may say at any later word that he means it.
+    left: Option<(Instant, Screen)>,
+    /// The apps that came to the front while he spoke, as soon as the phone says so, and those that it did not open.
+    opened: (mpsc::UnboundedSender<Went>, mpsc::UnboundedReceiver<Went>),
 }
 
-/// When it began, and what comes of it.
-type Reading = (Instant, JoinHandle<Option<Screen>>);
+/// The app that came to the front, or the one that did not.
+type Went = Result<String, String>;
+
+/// When the page was asked for, and what stands there.
+type Reading = JoinHandle<Option<(Instant, Screen)>>;
 
 /// What a pause of his leads to.
 #[derive(Debug, PartialEq)]
@@ -87,41 +98,130 @@ fn is_speaking(hearing: Option<&(String, Instant)>, last_word: Option<Instant>) 
 
 /// Waits for the reading that goes on. Nothing is lost if somebody stops waiting.
 async fn read(reading: &mut Option<Reading>) -> Option<(Instant, Screen)> {
-    let Some((begun, page)) = reading else { return std::future::pending().await };
-    let (begun, page) = (*begun, page.await.ok().flatten());
+    let Some(page) = reading else { return std::future::pending().await };
+    let page = page.await.ok().flatten();
     *reading = None;
-    page.map(|page| (begun, page))
+    page
+}
+
+async fn shown(device: BridgeDevice) -> Option<(Instant, Screen)> {
+    let begun = Instant::now();
+    device.read_front("", &Screen::default()).await.ok().map(|page| (begun, page))
+}
+
+/// Tells of it only when it is done. If the phone refuses, his request still opens the app or says why it cannot.
+async fn go(mut device: BridgeDevice, app: String, tell: mpsc::UnboundedSender<Went>) {
+    let went = device.go_to(&app, None).await;
+    if let Err(error) = &went {
+        warn!(%error, "the app did not open early");
+    }
+    // nobody hears it any more if the app has hung up meanwhile
+    drop(tell.send(if went.is_ok() { Ok(app) } else { Err(app) }));
 }
 
 impl Within {
     fn new() -> Self {
         let (sender, pump) = BridgeSender::new();
-        Self { device: BridgeDevice::new(sender), pump, is_ready: false, is_outside: false, reading: None, seen: None }
+        Self { device: BridgeDevice::new(sender), pump, is_ready: false, is_outside: false, reading: None, seen: None, ahead: None, left: None, opened: mpsc::unbounded_channel() }
     }
 
     fn look(&mut self) {
-        if !self.is_ready || self.reading.is_some() || self.seen.as_ref().is_some_and(|(begun, _)| begun.elapsed() < AGAIN) {
+        let is_news = self.seen.as_ref().is_none_or(|(begun, page)| begun.elapsed() >= AGAIN || self.is_left(page));
+        if !self.is_ready || self.reading.is_some() || !is_news {
             return;
         }
         let device = self.device.clone();
-        self.reading = Some((Instant::now(), tokio::spawn(async move { device.read_front("", &Screen::default()).await.ok() })));
+        self.reading = Some(tokio::spawn(shown(device)));
+    }
+
+    /// Whether another app was sent for since he looked at this page.
+    fn is_left(&self, page: &Screen) -> bool {
+        self.ahead.as_ref().is_some_and(|app| page.bundle_id != *app)
+    }
+
+    /// Whether somebody who thinks has to wait for the reading that goes on. The page he spoke in front of will do: he may only want something
+    /// that needs no page of the app, or that a link leads to.
+    fn waits_for_page(&self) -> bool {
+        self.reading.is_some() && !self.seen.as_ref().is_some_and(|(_, page)| self.is_left(page) && page.bundle_id != guard::OWN)
+    }
+
+    /// Whether these words name something on the page he looks at, such as the row "Safari" in the settings, or may do so if nobody has read it.
+    fn may_be_here(&self, words: &str) -> bool {
+        self.seen.as_ref().map_or_else(|| abilities::may_name(words), |(_, page)| abilities::at_hand(words, page).is_some())
+    }
+
+    /// Opens the app for a request that is known, which needs no page.
+    fn go_ahead(&mut self, app: String) {
+        if let Some(reading) = self.reading.take() {
+            reading.abort();
+        }
+        tokio::spawn(go(self.device.clone(), app.clone(), self.opened.0.clone()));
+        self.leave_for(app);
+    }
+
+    /// Opens the app for somebody who has to think, and keeps the page in front of which he said so.
+    fn go_ahead_from_here(&mut self, app: String) {
+        let going = go(self.device.clone(), app.clone(), self.opened.0.clone());
+        let is_seen = self.reading.is_some() || self.seen.as_ref().is_some_and(|(begun, _)| begun.elapsed() < FRESH);
+        if is_seen {
+            tokio::spawn(going);
+        } else {
+            self.seen = None;
+            let page = shown(self.device.clone());
+            // the phone does one thing after the other, so the page has to be asked for first
+            self.reading = Some(tokio::spawn(async move { tokio::join!(biased; page, async { drop(tokio::spawn(going)) }).0 }));
+        }
+        self.leave_for(app);
+    }
+
+    fn leave_for(&mut self, app: String) {
+        self.left = self.left.take().or_else(|| self.seen.clone().filter(|(begun, _)| begun.elapsed() < FRESH));
+        self.ahead = Some(app);
+    }
+
+    /// What came of a reading. If nothing did, the page he spoke in front of is still better than none.
+    fn take_in(&mut self, page: Option<(Instant, Screen)>) {
+        let last = self.seen.take().filter(|(_, last)| self.is_left(last));
+        self.seen = page.or(last);
+        self.left = self.left.take().or_else(|| self.seen.clone().filter(|(_, page)| self.is_left(page)));
+    }
+
+    /// The sentence that an app was opened for is over. He looks at that app now, and at nothing that was read before.
+    fn arrive(&mut self) {
+        self.seen = self.seen.take().filter(|(_, page)| !self.is_left(page));
+        (self.ahead, self.left) = (None, None);
+    }
+
+    /// Something else is in front soon. The phone does one thing after the other, so it still ends a reading that it has begun.
+    fn forget_page(&mut self) {
+        if let Some(reading) = self.reading.take() {
+            reading.abort();
+        }
+        self.seen = None;
     }
 
     /// Nobody waits for it, but what was read before is over.
     fn bring_back(&mut self) {
-        if let Some((_, reading)) = self.reading.take() {
-            reading.abort();
-        }
-        self.seen = None;
+        self.forget_page();
         let device = self.device.clone();
         tokio::spawn(async move { device.bring_back().await });
     }
 
     /// The page and when reading it began, if that was lately and it is not our own. One he asks for a code on is read again, because codes were
-    /// taken out of it.
+    /// taken out of it. One that he has left stays as it was, and is the one he means by "bunu".
     fn page(&mut self, words: &str) -> Option<(Instant, Screen)> {
-        let is_his = |(begun, page): &(Instant, Screen)| begun.elapsed() < FRESH && page.bundle_id != guard::OWN && !conceal::asks_for_code(words);
-        self.seen.take().filter(is_his)
+        let is_his = |(begun, page): &(Instant, Screen)| (begun.elapsed() < FRESH || self.is_left(page)) && page.bundle_id != guard::OWN && !conceal::asks_for_code(words);
+        let meant = self.left.as_ref().filter(|page| points_at_page(words) && is_his(page));
+        let page = meant.or(self.seen.as_ref().filter(|page| is_his(page))).cloned();
+        self.seen = None;
+        page
+    }
+
+    /// He has said it all: the page his request begins on, and the app that was opened for it. If he means the page before that app, it is that one.
+    fn begins_on(&mut self, words: &str) -> (Option<Screen>, Option<String>) {
+        let page = self.page(words).filter(|(_, page)| !self.is_left(page) || points_at_page(words));
+        self.left = None;
+        (page.map(|(_, page)| page), self.ahead.take())
     }
 
     /// He paused after these words. A page on which they name something is kept for the press, as old as it is.
@@ -131,7 +231,8 @@ impl Within {
             return Pause::Waits;
         }
         match self.page(words) {
-            Some(seen) if abilities::at_hand(words, &seen.1).is_some() => {
+            // what he named the app for he has not seen there yet
+            Some(seen) if self.ahead.is_none() && abilities::at_hand(words, &seen.1).is_some() => {
                 self.seen = Some(seen);
                 Pause::AtHand
             }
@@ -247,6 +348,7 @@ impl Service {
         let mut hearing: Option<(String, Instant)> = None;
         let mut last_word: Option<Instant> = None;
         let mut asked: Option<Asked> = None;
+        let mut opened_early: Option<String> = None;
         let mut ticks = tokio::time::interval(TICK);
         ticks.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         let mut was_unknown = self.way.is_unknown();
@@ -258,7 +360,7 @@ impl Service {
             // then the app asks once more over there
             // what he looks at is there in a moment, and waiting for it saves a question
             let can_go_on = is_there(open) || within_phone.is_ready;
-            let may_begin = if within_phone.is_ready { within_phone.reading.is_none() } else { *is_shut.borrow() };
+            let may_begin = if within_phone.is_ready { !within_phone.waits_for_page() } else { *is_shut.borrow() };
             if let Some(Asked { id, text, is_called, .. }) = asked.take_if(|asked| may_begin || asked.since.elapsed() >= TIME_TO_GET_IN) {
                 self.do_from_afar((&id, &text, is_called), guess.take(), can_go_on, &mut within_phone, &mut app).await?;
                 last_heard = Instant::now();
@@ -270,7 +372,7 @@ impl Service {
                 }
             };
             let put_off = self.put_off.pop_front();
-            let (is_ready, is_reading) = (within_phone.is_ready, within_phone.reading.is_some());
+            let (is_ready, is_reading, waits_for_page) = (within_phone.is_ready, within_phone.reading.is_some(), within_phone.waits_for_page());
             // nobody wants anything: at home the Mac does better by itself, and outside only what the phone cannot do alone
             let has_reason = match within_phone.is_outside {
                 true => is_there(open) && self.needs_the_phone(),
@@ -279,7 +381,7 @@ impl Service {
             let is_quiet = asked.is_none() && !is_speaking(hearing.as_ref(), last_word) && guess.is_none() && !is_reading;
             let is_idle = has_reason && is_quiet;
             let has_part = is_ready && is_quiet && self.has_work(true);
-            let Within { pump, reading, .. } = &mut within_phone;
+            let Within { pump, reading, opened: (_, opened), .. } = &mut within_phone;
             let message = tokio::select! {
                 biased;
                 message = async { match put_off { Some(message) => Some(message), None => next(&mut app).await } } => message,
@@ -289,12 +391,20 @@ impl Service {
                     }
                     continue;
                 }
+                Some(went) = opened.recv() => {
+                    match went {
+                        Ok(app) => self.keeper.opened(&app),
+                        // he still looks at what he looked at
+                        Err(app) => drop(within_phone.ahead.take_if(|ahead| *ahead == app)),
+                    }
+                    continue;
+                }
                 page = read(reading), if is_reading => {
-                    within_phone.seen = page;
+                    within_phone.take_in(page);
                     continue;
                 }
                 phone = &mut search, if !is_ready || is_idle => return Ok(Some(phone)),
-                () = is_pause, if !is_reading => {
+                () = is_pause, if !waits_for_page => {
                     let Some((words, _)) = hearing.take() else { continue };
                     match within_phone.pause(&words, guess.as_ref()) {
                         Pause::Waits => {}
@@ -364,9 +474,13 @@ impl Service {
                 info!("the app hung up");
                 return Ok(None);
             };
+            opened_early = still_opened(opened_early, &message);
             // the sentence is over, whoever does what it says
             if matches!(message, FromApp::Task { .. } | FromApp::Answered) {
                 (hearing, last_word) = (None, None);
+            }
+            if matches!(message, FromApp::Listening | FromApp::Answered | FromApp::Stop { .. }) {
+                within_phone.arrive();
             }
             // what he takes back before it is begun is known to nobody else
             if let FromApp::Stop { id } = &message
@@ -391,7 +505,7 @@ impl Service {
                         if was_asked || self.talk.last_used.is_some() {
                             self.talk.start_over();
                         }
-                        within_phone.seen = None;
+                        (within_phone.seen, within_phone.ahead, within_phone.left) = (None, None, None);
                         // a page that could not be opened while the phone was locked
                         if ready {
                             self.runner.wake();
@@ -410,8 +524,9 @@ impl Service {
                     }
                 }
                 Some(FromApp::Listening) => within_phone.look(),
-                // our own app is in front, and he was somewhere else
-                Some(FromApp::StepAside) if within_phone.is_ready => within_phone.bring_back(),
+                // our own app is in front, and he was somewhere else. An app that was sent for takes its place anyway; if the phone refuses that,
+                // ours asks once more
+                Some(FromApp::StepAside) if within_phone.is_ready && within_phone.ahead.is_none() => within_phone.bring_back(),
                 // the tunnel of the app has an address of its own in the private network
                 Some(FromApp::Place { address, port }) => {
                     if let Some(port) = way::told(store::anywhere(&self.udid)?.as_ref(), address, port) {
@@ -420,10 +535,20 @@ impl Service {
                     }
                 }
                 Some(FromApp::Hearing { text }) => {
-                    let is_known = self.known(&text, &self.catalog, self.talk.just_now()).is_some();
+                    let known = self.known(&text, &self.catalog, self.talk.just_now());
+                    let is_known = known.is_some();
                     last_word = Some(Instant::now());
                     hearing = (!is_known).then(|| (text.clone(), Instant::now()));
-                    within_phone.look();
+                    match early(&text, known.as_ref(), &self.catalog, opened_early.as_deref(), self.runner.is_undisturbed(&self.jobs, now())) {
+                        Early::Opens(app) if within_phone.is_ready && (is_known || !within_phone.may_be_here(&text)) => {
+                            info!("opening early");
+                            opened_early = Some(app.clone());
+                            if is_known { within_phone.go_ahead(app) } else { within_phone.go_ahead_from_here(app) }
+                        }
+                        Early::Opens(_) if !is_known => within_phone.look(),
+                        Early::Reads => within_phone.look(),
+                        Early::Opens(_) | Early::Nothing => {}
+                    }
                     if let Some(app) = app.as_ref().filter(|_| is_known) {
                         app.send(ToApp::Known { text });
                     }
@@ -441,8 +566,8 @@ impl Service {
         self.recall(id);
         if !self.is_begun(id) {
             let catalog = self.catalog.clone();
-            let page = within_phone.page(text);
-            let wish = Wish { id, is_watched: true, request: text, words: text, is_called, is_new_talk: false, page: page.as_ref().map(|(_, page)| page), share: None };
+            let (page, opened) = within_phone.begins_on(text);
+            let wish = Wish { id, is_watched: true, request: text, words: text, is_called, is_new_talk: false, page: page.as_ref(), opened: opened.as_deref(), share: None };
             let reach = match within_phone {
                 Within { device, pump, is_ready: true, .. } => Reach::Bridge(device, pump),
                 _ => Reach::Afar,
@@ -470,6 +595,7 @@ impl Service {
 mod tests {
     use super::*;
     use crate::ax::{ObjectRef, Rect};
+    use crate::bridge::{BridgeOp, BridgeReply};
     use crate::core::screen::{Item, Role};
 
     /// A phone that reads itself and showed a page with this button so long ago.
@@ -501,6 +627,122 @@ mod tests {
         assert!(matches!(showing("Devam", Duration::ZERO).pause("Devam'a bas sonra aramaları göster", None), Pause::Asks(Some(_))), "more came");
         assert!(matches!(showing("Bitir", Duration::ZERO).pause("Devam'a bas", None), Pause::Asks(Some(_))), "it is not there");
         assert_eq!(Within::new().pause("Devam'a bas", None), Pause::Asks(None), "nobody can read the phone");
+    }
+
+    /// Does what it is told next and answers so.
+    async fn does(within_phone: &mut Within, reply: BridgeReply) -> BridgeOp {
+        let (id, op) = within_phone.pump.next().await;
+        within_phone.pump.answer(id, reply);
+        op
+    }
+
+    fn going() -> BridgeOp {
+        BridgeOp::GoTo { bundle_id: "com.example.new".into(), link: None }
+    }
+
+    fn page_of(bundle_id: &str) -> BridgeReply {
+        BridgeReply::Screen { screen: Screen { bundle_id: bundle_id.into(), ..Screen::default() }, secrets: Vec::new(), is_still: true }
+    }
+
+    #[tokio::test]
+    async fn an_app_that_opens_early_is_read_while_he_goes_on() {
+        let mut within_phone = showing("Devam", Duration::ZERO);
+        within_phone.go_ahead_from_here("com.example.new".into());
+        assert_eq!(does(&mut within_phone, BridgeReply::Ok).await, going());
+        assert_eq!(within_phone.opened.1.recv().await, Some(Ok("com.example.new".into())));
+        within_phone.look();
+        assert!(!within_phone.waits_for_page(), "he may have said it all, and what he looked at is there");
+        assert!(matches!(does(&mut within_phone, page_of("com.example.new")).await, BridgeOp::ReadFront { .. }));
+        let page = read(&mut within_phone.reading).await;
+        within_phone.take_in(page);
+        assert!(matches!(within_phone.pause("Yenide aramaları göster", None), Pause::Asks(Some(page)) if page.bundle_id == "com.example.new"));
+    }
+
+    /// Whoever thinks may only want a link, or nothing of the app at all.
+    #[tokio::test]
+    async fn nobody_waits_for_the_page_of_an_app_named_last() {
+        let mut within_phone = showing("Devam", Duration::ZERO);
+        within_phone.go_ahead_from_here("com.example.new".into());
+        assert!(within_phone.reading.is_none());
+        assert!(matches!(within_phone.pause("aramaları göster Yenide", None), Pause::Asks(Some(page)) if page.bundle_id == "com.example.app"));
+    }
+
+    #[tokio::test]
+    async fn a_page_that_nobody_has_read_yet_is_asked_for_before_the_app() {
+        let mut within_phone = showing("Devam", FRESH);
+        within_phone.go_ahead_from_here("com.example.new".into());
+        assert!(within_phone.waits_for_page());
+        assert!(matches!(does(&mut within_phone, page_of("com.example.app")).await, BridgeOp::ReadFront { .. }));
+        assert_eq!(does(&mut within_phone, BridgeReply::Ok).await, going());
+        let page = read(&mut within_phone.reading).await;
+        within_phone.take_in(page);
+        assert_eq!(within_phone.page("Yenide aramaları göster").map(|(_, page)| page.bundle_id).as_deref(), Some("com.example.app"));
+    }
+
+    #[tokio::test]
+    async fn what_is_known_already_waits_for_no_page() {
+        let mut within_phone = Within { is_ready: true, ..Within::new() };
+        within_phone.look();
+        within_phone.go_ahead("com.example.new".into());
+        assert!(within_phone.reading.is_none(), "his request begins at once");
+        while does(&mut within_phone, BridgeReply::Ok).await != going() {}
+        assert_eq!(within_phone.opened.1.recv().await, Some(Ok("com.example.new".into())));
+        assert!(within_phone.opened.1.try_recv().is_err());
+    }
+
+    #[tokio::test]
+    async fn an_opening_that_the_phone_refuses_is_none() {
+        let mut within_phone = showing("Devam", Duration::ZERO);
+        within_phone.go_ahead_from_here("com.example.new".into());
+        assert_eq!(does(&mut within_phone, BridgeReply::Error { text: "the phone is locked".into() }).await, going());
+        assert_eq!(within_phone.opened.1.recv().await, Some(Err("com.example.new".into())));
+    }
+
+    /// "WhatsApp'a gir" opens the app, and is no word about a talk in it that is called "WhatsApp Business".
+    #[tokio::test]
+    async fn nothing_is_pressed_on_a_page_that_he_has_not_seen() {
+        let mut within_phone = Within { ahead: Some("com.example.app".into()), ..showing("Yeni Uygulama", Duration::ZERO) };
+        assert!(matches!(within_phone.pause("Yeni'ye gir", None), Pause::Asks(Some(_))));
+        let mut within_phone = showing("Yeni Uygulama", Duration::ZERO);
+        assert!(within_phone.may_be_here("Yeni'ye gir"), "it stands on the page he looks at");
+        assert_eq!(within_phone.pause("Yeni'ye gir", None), Pause::AtHand);
+        assert!(!showing("Devam", Duration::ZERO).may_be_here("Yeni'ye gir"));
+        assert!(Within::new().may_be_here("Yeni'ye gir"), "nobody knows yet");
+        assert!(!Within::new().may_be_here("Yeni'de aramaları"));
+    }
+
+    /// "Yeni'den" has opened the app before anybody could know that "bunu" would follow.
+    #[tokio::test]
+    async fn the_page_he_means_is_there_until_his_sentence_is_over() {
+        let id = |page: Option<Screen>| page.map(|page| page.bundle_id);
+        let left = || {
+            let mut within_phone = showing("Devam", Duration::ZERO);
+            within_phone.go_ahead_from_here("com.example.new".into());
+            within_phone
+        };
+        let app = || Some("com.example.new".to_owned());
+        assert_eq!(left().begins_on("Yeni'den bunu Ali'ye gönder").0.map(|page| page.bundle_id).as_deref(), Some("com.example.app"), "nobody was asked in a pause");
+        assert_eq!(left().begins_on("Yeni'den Ali'ye selam gönder"), (None, app()), "the page of the app is read for that");
+
+        let mut within_phone = left();
+        assert!(matches!(within_phone.pause("Yeni'den bunu", None), Pause::Asks(Some(page)) if page.bundle_id == "com.example.app"));
+        assert!(matches!(within_phone.pause("Yeni'den bunu Ali'ye", None), Pause::Asks(Some(page)) if page.bundle_id == "com.example.app"), "he paused twice");
+        assert_eq!(id(within_phone.begins_on("Yeni'den bunu Ali'ye gönder").0).as_deref(), Some("com.example.app"), "asked about fewer words");
+
+        let mut within_phone = left();
+        within_phone.take_in(Some((Instant::now(), Screen { bundle_id: "com.example.new".into(), ..Screen::default() })));
+        assert_eq!(id(within_phone.begins_on("Yeni'den Ali'ye bunu gönder").0).as_deref(), Some("com.example.app"), "the app was read before he said it");
+        assert!(within_phone.left.is_none() && within_phone.ahead.is_none(), "the next sentence is about another page");
+    }
+
+    #[tokio::test]
+    async fn the_next_sentence_begins_where_the_last_one_has_led() {
+        let mut within_phone = Within { ahead: Some("com.example.new".into()), ..showing("Devam", Duration::ZERO) };
+        within_phone.arrive();
+        assert!(within_phone.seen.is_none(), "that page is gone");
+        let mut within_phone = Within { ahead: Some("com.example.app".into()), ..showing("Devam", Duration::ZERO) };
+        within_phone.arrive();
+        assert_eq!(within_phone.pause("Devam'a bas", None), Pause::AtHand, "now he sees it");
     }
 
     #[test]

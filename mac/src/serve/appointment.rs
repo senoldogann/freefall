@@ -53,7 +53,7 @@ impl Service {
             self.show_job(Some(app));
         }
         let id = shift::fresh_id();
-        let wish = Wish { id: &id, is_watched: false, request: &plan.task, words: &plan.words, is_called: true, is_new_talk: true, page: None, share: None };
+        let wish = Wish { id: &id, is_watched: false, request: &plan.task, words: &plan.words, is_called: true, is_new_talk: true, page: None, opened: None, share: None };
         let result = self.fulfil(wish, None, reach.again(), catalog, Some(app)).await?;
         self.write_result(plan, result.as_ref())?;
         self.put_away(&id)?;
@@ -81,7 +81,7 @@ impl Service {
             self.show_job(app.as_ref());
         }
         let id = shift::fresh_id();
-        let wish = Wish { id: &id, is_watched: false, request: &plan.task, words: &plan.words, is_called: true, is_new_talk: true, page: None, share: None };
+        let wish = Wish { id: &id, is_watched: false, request: &plan.task, words: &plan.words, is_called: true, is_new_talk: true, page: None, opened: None, share: None };
         let result = self.fulfil(wish, None, Reach::Here(phone), catalog, app.as_mut()).await?;
         self.write_result(plan, result.as_ref())?;
         self.put_away(&id)?;

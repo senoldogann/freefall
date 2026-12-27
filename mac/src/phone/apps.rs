@@ -63,6 +63,10 @@ impl Phone {
     /// Brings an app to the front and returns as soon as it can be read and pressed. The app itself answers 0.2 to 0.6 s after it was
     /// asked for, and iOS says only 0.4 to 0.7 s later that it is in front (measured on the phone 2026-12-26, twelve apps, none hung).
     pub async fn go_to(&mut self, bundle_id: &str) -> Result<(), PhoneError> {
+        // it was sent for while he was still speaking, and iOS does not say yet that it is in front
+        if on_its_way(self.opened.as_ref(), self.coming(), bundle_id, Instant::now()).is_some() {
+            return Ok(());
+        }
         let process = self.open(bundle_id, None).await?;
         self.expect(Some(Coming { process, until: Instant::now() + LONGEST_START }));
         while self.coming().is_some() {
@@ -155,5 +159,29 @@ impl Phone {
         let answer: Value = plist::from_bytes(&service.idevice.read_raw(length as usize).await?)?;
         let apps = answer.into_dictionary().and_then(|mut answer| answer.remove("LookupResult")).and_then(Value::into_dictionary);
         apps.ok_or_else(|| IdeviceError::UnexpectedResponse("no list of apps in the answer".into()))
+    }
+}
+
+/// The process of this app if it was opened last, has answered and is only not in front yet. Sent for once more, it would come 0.6 s later.
+fn on_its_way(opened: Option<&(String, i64)>, coming: Option<Coming>, bundle_id: &str, now: Instant) -> Option<i64> {
+    let (_, process) = opened.filter(|(opened, _)| opened == bundle_id)?;
+    coming.filter(|coming| coming.process == *process && now < coming.until).map(|coming| coming.process)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_app_on_its_way_is_not_sent_for_twice() {
+        let (now, opened) = (Instant::now(), ("com.example.app".to_owned(), 7));
+        let coming = |process, until| Some(Coming { process, until });
+        let soon = now + LONGEST_WAY;
+        assert_eq!(on_its_way(Some(&opened), coming(7, soon), "com.example.app", now), Some(7));
+        assert_eq!(on_its_way(Some(&opened), coming(7, soon), "com.example.other", now), None, "another app");
+        assert_eq!(on_its_way(Some(&opened), coming(8, soon), "com.example.app", now), None, "another one has been sent for since");
+        assert_eq!(on_its_way(Some(&opened), coming(7, now), "com.example.app", now), None, "it did not come");
+        assert_eq!(on_its_way(Some(&opened), None, "com.example.app", now), None, "iOS knows better which app is in front");
+        assert_eq!(on_its_way(None, coming(7, soon), "com.example.app", now), None);
     }
 }

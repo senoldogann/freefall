@@ -53,6 +53,11 @@ pub fn at_hand(said: &str, screen: &Screen) -> Option<Vec<String>> {
     only(screen, |item| is_named(item, bare)).map(press)
 }
 
+/// Whether this may be about something on a page that nobody has read yet: "Safari'ye gir" is a row of the settings, too.
+pub fn may_name(said: &str) -> bool {
+    WAYS.iter().any(|ways| habit::recall(ways, said, &[]).is_some())
+}
+
 /// What has this name, or begins with it as the row of a talk does. "Sil" is not "Sil: Helsinki": what cannot be undone is pressed only
 /// under its own name, and nothing takes the place of a button of that name that cannot be pressed now.
 fn called<'a>(name: &str, screen: &'a Screen) -> Option<&'a Item> {

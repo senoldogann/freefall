@@ -30,7 +30,7 @@ use crate::jobs::Book;
 use crate::phone::{Phone, PhoneError, Unlocking};
 use crate::ports::Device;
 use crate::store;
-use crate::web::Question;
+use crate::web::{Ahead, Question};
 
 /// "Hayır, o değil" is about something that happened no longer ago than this.
 const REGRET: Duration = Duration::from_secs(90);
@@ -55,6 +55,8 @@ pub(super) struct Wish<'a> {
     pub(super) is_new_talk: bool,
     /// What he looks at while he says it, if that was read in time.
     pub(super) page: Option<&'a Screen>,
+    /// The app that was opened for him while he said it. What he names does not stand there for him yet.
+    pub(super) opened: Option<&'a str>,
     pub(super) share: Option<Share<'a>>,
 }
 
@@ -64,7 +66,22 @@ fn pressed_at_once(wish: &Wish<'_>, page: &Screen) -> Option<Vec<String>> {
     wish.is_called.then(|| abilities::at_hand(wish.request, page)).flatten()
 }
 
+/// Where the agent begins, and what is searched beside it.
+fn begins(guess: Option<Guess>, opened: Option<&str>, page: Option<&Screen>) -> (Start, Option<Ahead>) {
+    match (guess, opened) {
+        (Some(guess), Some(app)) if guess.screen.bundle_id != app => (Start::Left(guess.screen, app.to_owned()), guess.search),
+        (Some(guess), _) => (Start::Asked(guess.screen), guess.search),
+        (None, Some(app)) => (Start::Opened(page.filter(|page| page.bundle_id == app).cloned()), None),
+        (None, None) => (page.cloned().map_or(Start::Blank, Start::Seen), None),
+    }
+}
+
 impl Wish<'_> {
+    /// The page he speaks of, if an app that was opened early has taken its place.
+    fn left_behind(&self, page: Option<&Screen>) -> Option<Screen> {
+        page.filter(|page| self.is_called && self.opened.is_some_and(|app| page.bundle_id != app)).cloned()
+    }
+
     /// Planned work and individual job parts are independent of the owner's conversation.
     pub(super) fn recent<'a>(&self, talk: &'a super::talk::Conversation) -> Option<(&'a str, &'a str)> {
         if self.is_watched && self.share.is_none() { talk.just_now() } else { None }
@@ -215,7 +232,7 @@ impl Service {
             _ => None,
         };
         // what he names stands on the page he looks at: then nothing else of that name is meant, and nobody has to say where it is
-        let at_hand = page.or(guess.as_ref().map(|guess| &guess.screen)).filter(|_| known.as_ref().is_none_or(Known::is_page)).and_then(|page| pressed_at_once(wish, page));
+        let at_hand = page.or(guess.as_ref().map(|guess| &guess.screen)).filter(|_| wish.opened.is_none() && known.as_ref().is_none_or(Known::is_page)).and_then(|page| pressed_at_once(wish, page));
         let (known, guess) = match at_hand {
             Some(lines) => {
                 if let Some(guess) = guess {
@@ -224,6 +241,11 @@ impl Service {
                 (Some(Known { from: From::Page, pattern: None, lines }), None)
             }
             None => (known, guess),
+        };
+        // nobody was asked about that page while he spoke, and the phone shows another one by now
+        let guess = match wish.left_behind(page) {
+            Some(left) if guess.is_none() && known.is_none() => self.think_ahead(wish.words.to_owned(), Some(left), None, catalog).await,
+            _ => guess,
         };
         let from = known.as_ref().map(|known| known.from);
         let (pattern, lines) = known.map_or((None, Vec::new()), |known| (known.pattern, known.lines));
@@ -254,10 +276,7 @@ impl Service {
         if wish.is_watched && wish.share.is_none() {
             self.last = Some(Begun { id: wish.id.to_owned(), result: ToApp::Failed { text: BROKE_OFF.to_owned() } });
         }
-        let (begin, mut ahead) = match guess {
-            Some(guess) => (Start::Asked(guess.screen), guess.search),
-            None => (page.cloned().map_or(Start::Blank, Start::Seen), None),
-        };
+        let (begin, mut ahead) = begins(guess, wish.opened, page);
         let start = Instant::now();
         // nobody watches planned work, so there is nobody to ask
         let (ask, mut questions) = mpsc::unbounded_channel();
@@ -443,10 +462,25 @@ mod tests {
             frame: Rect::default(),
         };
         let page = Screen { bundle_id: "com.example.app".into(), items: vec![button], ..Screen::default() };
-        let said = |words, is_called| pressed_at_once(&Wish { id: "a1", is_watched: true, request: words, words, is_called, is_new_talk: false, page: Some(&page), share: None }, &page);
+        let said = |words, is_called| pressed_at_once(&Wish { id: "a1", is_watched: true, request: words, words, is_called, is_new_talk: false, page: Some(&page), opened: None, share: None }, &page);
         for words in ["Devam'a bas", "Devam"] {
             assert_eq!(said(words, true), Some(vec!["tap \"Devam\"".to_owned(), "done \"\"".to_owned()]), "{words}");
             assert_eq!(said(words, false), None, "{words}");
         }
+    }
+
+    #[test]
+    fn whoever_thinks_is_asked_about_the_page_he_means_and_not_about_the_app_in_front_of_it() {
+        let page = |bundle_id: &str| Screen { bundle_id: bundle_id.into(), ..Screen::default() };
+        let (his, app) = (page("com.example.app"), "com.example.new");
+        let wish = |is_called, opened| Wish { id: "a1", is_watched: true, request: "Yeni'den bunu gönder", words: "Yeni'den bunu gönder", is_called, is_new_talk: false, page: Some(&his), opened, share: None };
+        assert_eq!(wish(true, Some(app)).left_behind(Some(&his)).as_ref(), Some(&his));
+        assert_eq!(wish(true, Some(app)).left_behind(Some(&page(app))), None, "it is in front");
+        assert_eq!(wish(true, None).left_behind(Some(&his)), None, "nothing has taken its place");
+        assert_eq!(wish(false, Some(app)).left_behind(Some(&his)), None, "nobody called");
+
+        let guess = Guess { words: "Yeni'den bunu gönder".into(), screen: his.clone(), is_following: false, search: None, searches: 1 };
+        assert!(matches!(begins(Some(guess), Some(app), Some(&his)).0, Start::Left(left, opened) if left == his && opened == app));
+        assert!(matches!(begins(None, Some(app), Some(&his)).0, Start::Opened(None)), "a page that is gone is not shown as the one in front");
     }
 }

@@ -5,8 +5,10 @@ mod phone;
 
 use std::time::Duration;
 
-use freefall::agent::{Errand, Outcome};
-use phone::request::{Team, carry_out, carry_out_on};
+use freefall::agent::{Errand, Outcome, Start, read};
+use freefall::core::screen::Screen;
+use freefall::ports::Device;
+use phone::request::{Team, carry_out, carry_out_from, carry_out_on};
 use phone::scene::Scene;
 use phone::{Fate, Pace, World};
 use tokio::sync::mpsc;
@@ -293,5 +295,43 @@ async fn no_picture_of_a_page_with_a_hidden_number() {
         carry_out(&world, said, Vec::new(), &mut team).await;
         assert_eq!(team.claude.pictures, [false, is_given], "{line}");
         assert_eq!(team.claude.asked[1].contains("was hidden in the list of this page"), !is_given, "{}", team.claude.asked[1]);
+    }
+}
+
+/// WhatsApp was opened while he was still speaking, and whoever thinks was asked about the page before that.
+#[tokio::test(start_paused = true)]
+async fn what_was_meant_on_the_page_before_is_not_pressed_behind_the_app() {
+    let scene = "== net.whatsapp.WhatsApp WhatsApp\n# liste\ntitle Sohbetler\nbutton Baran -> baran\n# baran\nback Geri\ntitle Baran\n== fi.pano Pano\n# pano\ntitle Pano\nbutton Yenile\nbutton Ekle -> !eklendi\n";
+    let world = World::staged(Scene::read(scene), &[], &[("fi.pano", &["pano"])], Pace { answer: Duration::from_millis(12), blank: Duration::ZERO });
+    let (whatsapp, fate) = ("net.whatsapp.WhatsApp", Fate::new(&[]));
+    let mut phone = world.phone(&fate);
+    let left = read(&phone, "", &Screen::default()).await.expect("a page");
+    phone.go_to(whatsapp, None).await.expect("it opens");
+    let mut team = Team::new(&["tap 3"], &["asked"]);
+    team.claude.then(&["tap \"Baran\"", "done \"Açık.\""]);
+    let report = carry_out_from(Start::Left(left.clone(), whatsapp.into()), &mut phone, "WhatsApp'ta Baran'ı göster", Vec::new(), None, &mut team).await;
+    // the first question was asked before this began
+    assert!(team.claude.asked[0].contains("tap 3: item 3 is gone") && team.claude.asked[0].contains("button \"Baran\""), "{}", team.claude.asked[0]);
+    assert_eq!((world.facts(), report.outcome, world.page().as_str()), (Vec::<String>::new(), Outcome::Done("Açık.".into()), "baran"));
+
+    // most often it opens the app, which is there already, and presses in the same breath
+    phone.go_to("fi.pano", None).await.expect("it opens");
+    phone.go_to(whatsapp, None).await.expect("it opens");
+    let mut team = Team::new(&["open \"WhatsApp\"", "tap \"Baran\"", "done \"Açık.\""], &["asked"]);
+    let report = carry_out_from(Start::Left(left, whatsapp.into()), &mut phone, "WhatsApp'ta Baran'ı göster", Vec::new(), None, &mut team).await;
+    assert_eq!((team.claude.asked.len(), report.way.len(), world.page().as_str()), (0, 3, "baran"));
+}
+
+/// "Baran'a gir" names a row that he sees. If the app was only just opened for him he sees none, and somebody has to think.
+#[tokio::test(start_paused = true)]
+async fn what_he_names_is_not_looked_for_in_an_app_that_he_has_not_seen() {
+    for (start, thoughts) in [(Start::Blank, 0), (Start::Opened(None), 1)] {
+        let world = world();
+        let fate = Fate::new(&[]);
+        let mut phone = world.phone(&fate);
+        phone.go_to("net.whatsapp.WhatsApp", None).await.expect("it opens");
+        let mut team = Team::new(&["done \"Açık.\""], &["harmless"]);
+        let report = carry_out_from(start, &mut phone, "Baran'a gir", Vec::new(), None, &mut team).await;
+        assert_eq!(report.thoughts, thoughts);
     }
 }

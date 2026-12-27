@@ -4,6 +4,7 @@ mod afar;
 mod ahead;
 mod appointment;
 mod asleep;
+mod early;
 mod heed;
 mod known;
 mod membership;
@@ -46,8 +47,9 @@ use crate::store::{self, Apps, Choices, Debts, Habits, Jobs, Layouts, Plans, Sto
 use crate::way::{self, Kind, Route, Way};
 use ahead::Ahead;
 use asleep::reach;
+use early::{Early, early, still_opened};
 use heed::within;
-use known::{Known, Lesson};
+use known::Lesson;
 use membership::{SignIns, watch_sign_in};
 use talk::{Conversation, Guess, judge, may_be_all};
 use work::{Begun, Unproven, Wish};
@@ -351,7 +353,7 @@ impl Service {
         }
         // the phone is on mobile data and can read and press by itself
         let mut is_outside = false;
-        let mut opened_early = None;
+        let mut opened_early: Option<String> = None;
         let mut hearing: Option<(String, Instant)> = None;
         let mut last_word: Option<Instant> = None;
         let mut guess: Option<Guess> = None;
@@ -504,10 +506,13 @@ impl Service {
                 }
             };
             let message = match message {
-                Some(Some(message)) => match self.heed(message, &mut guess, app.as_ref())? {
-                    Some(message) => Some(Some(message)),
-                    None => continue,
-                },
+                Some(Some(message)) => {
+                    opened_early = still_opened(opened_early, &message);
+                    match self.heed(message, &mut guess, app.as_ref())? {
+                        Some(message) => Some(Some(message)),
+                        None => continue,
+                    }
+                }
                 message => message,
             };
             match message {
@@ -554,36 +559,29 @@ impl Service {
                             app.send(ToApp::Known { text: text.clone() });
                         }
                     }
-                    let is_deed = known.as_ref().is_some_and(Known::needs_no_page);
-                    // on a page of this name in the settings, or on what he looks at
-                    let has_use_for_page = !is_deed || known.as_ref().is_some_and(Known::is_page);
-                    if !is_deed
-                        && let Some(named) = catalog.mentioned(&text)
-                        && opened_early.as_ref() != Some(&named.bundle_id)
-                        // he may only be telling what he is waiting for at his page
-                        && !self.runner.is_undisturbed(&self.jobs, now())
-                        && !phone.is_locked().await?
-                    {
-                        opened_early = Some(named.bundle_id.clone());
-                        info!("opening early");
-                        ahead.finish().await;
-                        phone.open(&named.bundle_id, None).await?;
-                        self.keeper.opened(&named.bundle_id);
-                    } else if opened_early.is_none() && has_use_for_page && !phone.is_locked().await? {
-                        ahead.look(|last| phone.look_ahead(last));
+                    match early(&text, known.as_ref(), &catalog, opened_early.as_deref(), self.runner.is_undisturbed(&self.jobs, now())) {
+                        Early::Opens(app) if !phone.is_locked().await? => {
+                            info!("opening early");
+                            ahead.finish().await;
+                            phone.open(&app, None).await?;
+                            self.keeper.opened(&app);
+                            opened_early = Some(app);
+                        }
+                        // an app that is just starting is read when he pauses
+                        Early::Reads if opened_early.is_none() && !phone.is_locked().await? => ahead.look(|last| phone.look_ahead(last)),
+                        _ => {}
                     }
                 }
                 Some(Some(FromApp::Task { id, text, is_called })) => {
                     if let Some(last_word) = last_word.take() {
                         info!(quiet_ms = last_word.elapsed().as_millis(), "sentence complete");
                     }
-                    opened_early = None;
                     hearing = None;
                     self.recall(&id);
                     if !self.is_begun(&id) {
                         let page = ahead.page().await.cloned().map(|page| agent::shown(&phone, page, &text));
                         ahead.forget();
-                        let wish = Wish { id: &id, is_watched: true, request: &text, words: &text, is_called, is_new_talk: false, page: page.as_ref(), share: None };
+                        let wish = Wish { id: &id, is_watched: true, request: &text, words: &text, is_called, is_new_talk: false, page: page.as_ref(), opened: None, share: None };
                         let begun = Instant::now();
                         let result = self.fulfil(wish, guess.take(), Reach::Here(&mut phone), &catalog, app.as_mut()).await?;
                         catalog = self.catalog.clone();

@@ -368,14 +368,14 @@ impl Crew for Shift<'_> {
     async fn act(&mut self, job: &Job, number: usize) -> Result<Outcome, Broken> {
         self.service.last_app = job.part(number).map(|part| part.app.clone()).unwrap_or_default();
         let (request, alone) = (job.brief(number), job.alone(number, now()));
-        self.work(&Wish { id: &job.id, is_watched: !job.is_planned, request: &request, words: &job.words, is_called: true, is_new_talk: true, page: None, share: Some(Share { part: number, proof: None, alone: alone.as_ref() }) }).await
+        self.work(&Wish { id: &job.id, is_watched: !job.is_planned, request: &request, words: &job.words, is_called: true, is_new_talk: true, page: None, opened: None, share: Some(Share { part: number, proof: None, alone: alone.as_ref() }) }).await
     }
 
     async fn check(&mut self, job: &Job, number: usize) -> Result<bool, Broken> {
         let Some(proof) = Proof::of(job, number) else { return Ok(false) };
         let (request, start) = (proof.request(), Instant::now());
         // there is nothing to ask the owner when somebody only looks
-        let outcome = self.work(&Wish { id: &job.id, is_watched: false, request: &request, words: &job.words, is_called: true, is_new_talk: true, page: None, share: Some(Share { part: number, proof: Some(&proof), alone: None }) }).await?;
+        let outcome = self.work(&Wish { id: &job.id, is_watched: false, request: &request, words: &job.words, is_called: true, is_new_talk: true, page: None, opened: None, share: Some(Share { part: number, proof: Some(&proof), alone: None }) }).await?;
         let is_seen = matches!(outcome, Outcome::Done(_));
         info!(part = number, is_seen, ms = start.elapsed().as_secs_f64() * 1000.0, "looked for its proof");
         Ok(is_seen)

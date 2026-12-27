@@ -12,7 +12,7 @@ use crate::core::catalog::Catalog;
 use crate::core::habit::Habit;
 use crate::core::job::Alone;
 use crate::core::lesson::{self, Nothing, Stretch};
-use crate::core::{fact, habit, rephrase as others};
+use crate::core::{fact, habit, links, rephrase as others};
 use crate::store::StoreError;
 use crate::{memory, teacher};
 
@@ -41,10 +41,30 @@ pub(super) struct Known {
     pub(super) lines: Vec<String>,
 }
 
+/// Where it begins.
+pub(super) enum Way {
+    /// On what he looks at.
+    FromPage,
+    /// In this app, whatever is in front.
+    ToApp(String),
+    /// On a page of the settings, or on what he looks at if a button there has its name.
+    ToPage,
+    /// The phone only has to be told, or a link leads there. An app that he wants closed does not have to come to the front first, and one that
+    /// is opened at a link would only be opened twice.
+    Nowhere,
+}
+
 impl Known {
-    /// The phone only has to be told, and an app that he wants closed does not have to come to the front first.
-    pub(super) fn needs_no_page(&self) -> bool {
-        self.lines.first().is_some_and(|line| matches!(action::parse(line), Ok(Action::Deed(_))))
+    pub(super) fn way(&self, catalog: &Catalog) -> Way {
+        let has_search_link = |app: &str, words: &str| catalog.find(app).is_some_and(|app| links::search(&app.bundle_id, words).is_some());
+        match self.lines.first().map(|line| action::parse(line)) {
+            None | Some(Ok(Action::Open { link: Some(_), .. })) => Way::Nowhere,
+            Some(Ok(Action::Find { app, words })) if has_search_link(&app, &words) => Way::Nowhere,
+            Some(Ok(Action::Open { app, .. } | Action::Find { app, .. })) => Way::ToApp(app),
+            Some(Ok(Action::Deed(_))) if self.is_page() => Way::ToPage,
+            Some(Ok(Action::Deed(_))) => Way::Nowhere,
+            Some(_) => Way::FromPage,
+        }
     }
 
     /// It only goes to a page of this name, which many apps have.

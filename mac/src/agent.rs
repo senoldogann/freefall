@@ -425,8 +425,12 @@ pub enum Start {
     Blank,
     /// He looks at this page.
     Seen(Screen),
+    /// An app was opened for him, and this is its page if that was read already. He has not seen it yet, so nothing he names is pressed there.
+    Opened(Option<Screen>),
     /// The model was asked already, and saw this page.
     Asked(Screen),
+    /// The same, but the app with this id was opened since.
+    Left(Screen, String),
 }
 
 impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
@@ -438,14 +442,21 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
         start: Start,
         notify: &'a (dyn Fn(Event) + Sync),
     ) -> Result<Report, AgentError> {
-        let is_asked = matches!(start, Start::Asked(_));
+        let is_asked = matches!(start, Start::Asked(_) | Start::Left(..));
+        let is_his_page = matches!(start, Start::Blank | Start::Seen(_));
         // where the phone is now does not matter to a known way that begins by going somewhere else, or needs no page at all
         let goes_elsewhere = task.known.first().is_some_and(|line| matches!(action::parse(line), Ok(Action::Open { .. } | Action::Find { .. } | Action::Deed(_))));
+        let mut left = None;
         let now = match start {
             Start::Asked(screen) => screen,
-            Start::Blank | Start::Seen(_) if goes_elsewhere || !phone.is_in_reach() => Screen::default(),
-            Start::Seen(screen) => screen,
-            Start::Blank => match read(phone, task.words, &Screen::default()).await {
+            Start::Left(screen, bundle_id) => {
+                let blank = Screen { app: catalog.name(&bundle_id).unwrap_or_default().to_owned(), bundle_id, frame: screen.frame, ..Screen::default() };
+                left = Some(screen);
+                blank
+            }
+            Start::Blank | Start::Seen(_) | Start::Opened(_) if goes_elsewhere || !phone.is_in_reach() => Screen::default(),
+            Start::Seen(screen) | Start::Opened(Some(screen)) => screen,
+            Start::Blank | Start::Opened(None) => match read(phone, task.words, &Screen::default()).await {
                 Err(AxError::Closed | AxError::Timeout(_)) => {
                     phone.reopen_eyes().await?;
                     read(phone, task.words, &Screen::default()).await?
@@ -454,10 +465,17 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
             },
         };
         // he looks at what he names, so nobody is asked where it is
-        if !is_asked && task.is_called && task.known.is_empty() && task.request == task.words {
+        if is_his_page && task.is_called && task.known.is_empty() && task.request == task.words {
             task.known = abilities::at_hand(task.words, &now).unwrap_or_default();
         }
-        Self::new(phone, catalog, task, now, notify).solve(brain, is_asked).await
+        let mut agent = Self::new(phone, catalog, task, now, notify);
+        if let Some(from) = left {
+            // as if this had opened it: what the model means by a number is looked for on the page that is there now
+            agent.moving = Some(Moving { from, since: Instant::now(), awaited: None });
+            agent.is_just_opened = true;
+            agent.steps.push(atlas::Step::Opened);
+        }
+        agent.solve(brain, is_asked).await
     }
 
     fn new(phone: &'a mut D, catalog: &'a Catalog, task: Task<'a, M>, now: Screen, notify: &'a (dyn Fn(Event) + Sync)) -> Self {
@@ -558,8 +576,9 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
 
     /// Carries out line after line as they come.
     async fn walk(&mut self, mut lines: Lines<'_, M>) -> Result<Walk, AgentError> {
-        let seen = self.now.clone();
-        (self.notify)(Event::Shown { screen: screen::render(&self.now) });
+        // whoever thought was shown the page that an app has taken the place of meanwhile, and every other page has come to rest before this
+        let seen = self.moving.as_ref().map_or(&self.now, |moving| &moving.from).clone();
+        (self.notify)(Event::Shown { screen: screen::render(&seen) });
         self.is_unseen = false;
         let mut asked = matches!(lines, Lines::Model(_)).then(Instant::now);
         if asked.is_some() {
