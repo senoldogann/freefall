@@ -9,6 +9,9 @@ use freefall::core::layout::Layout;
 use freefall::core::screen::Screen;
 use freefall::phone::{Phone, Spot};
 
+use idevice::RsdService;
+use idevice::os_trace_relay::OsTraceRelayClient;
+
 type Outcome<T> = Result<T, Box<dyn std::error::Error>>;
 
 fn ms(since: Instant) -> f64 {
@@ -52,10 +55,29 @@ async fn settled(phone: &Phone, before: &[Element], start: Instant) -> Outcome<S
     Ok("nothing changed in 2500 ms".into())
 }
 
+/// `log:<minutes> <file.tar>`: what iOS itself has noted in the last minutes, for `log show --archive`. It tells much about the owner, so it is
+/// fetched for one question only, stays on this Mac and is deleted afterwards.
+async fn fetch_log(udid: &str, minutes: u64, path: &str) -> Outcome<()> {
+    let mut route = freefall::way::Way::new(udid, freefall::store::anywhere(udid)?).open().await?;
+    let mut relay = OsTraceRelayClient::connect_rsd(&mut route.tunnel, &mut route.services).await?;
+    let since = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?.as_secs().saturating_sub(minutes * 60);
+    let mut file = tokio::fs::File::create(path).await?;
+    let start = Instant::now();
+    relay.create_archive(&mut file, None, None, Some(since)).await?;
+    tokio::io::AsyncWriteExt::flush(&mut file).await?;
+    println!("{} KB in {:.0} ms", file.metadata().await?.len() / 1024, ms(start));
+    Ok(())
+}
+
 #[tokio::main]
 async fn main() -> Outcome<()> {
     let arguments: Vec<String> = std::env::args().skip(1).collect();
     let (udid, steps) = arguments.split_first().ok_or("usage: lab <UDID> step...")?;
+    if let [step] = steps
+        && let Some((minutes, path)) = step.strip_prefix("log:").and_then(|rest| rest.split_once(' '))
+    {
+        return fetch_log(udid, minutes.parse()?, path).await;
+    }
     let start = Instant::now();
     let mut phone = Phone::connect(&mut freefall::way::Way::new(udid, freefall::store::anywhere(udid)?)).await?;
     println!("connected in {:.0} ms", ms(start));
