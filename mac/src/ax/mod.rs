@@ -286,8 +286,11 @@ pub async fn walk_again(translator: &impl Translator, root: ObjectRef, last: &Sk
     let mut asked = HashSet::from([(root.pid, root.id)]);
     let mut pending = FuturesUnordered::from_iter([read(root)]);
     let mut waiting: VecDeque<ObjectRef> = last.under(root).filter(|bone| asked.insert((bone.pid, bone.id))).collect();
-    pending.extend(waiting.drain(..waiting.len().min(MOST_AT_ONCE - 1)).map(read));
-    while let Some((object, response)) = pending.next().await {
+    loop {
+        // also after an answer that brought nothing, or the rest of the page would be left out without a word
+        let free = MOST_AT_ONCE - pending.len();
+        pending.extend(waiting.drain(..waiting.len().min(free)).map(read));
+        let Some((object, response)) = pending.next().await else { break };
         let element = match response {
             Ok(response) => element(object, &response.result),
             // it went away while the page was read
@@ -300,11 +303,6 @@ pub async fn walk_again(translator: &impl Translator, root: ObjectRef, last: &Sk
             }
         }
         found.insert((object.pid, object.id), element);
-        while pending.len() < MOST_AT_ONCE
-            && let Some(child) = waiting.pop_front()
-        {
-            pending.push(read(child));
-        }
     }
     Ok(in_reading_order(root, found))
 }
@@ -409,6 +407,14 @@ mod tests {
             let result = Data::Map(vec![(Data::Int(attribute::READING_ORDER.into()), Data::List(children))]);
             Ok(Response { kind: request.kind, notification: 0, error: i64::from(!is_there), object: None, result })
         }
+    }
+
+    /// Everything that was there a moment ago is refused at once, more than is asked for together, and all of the new page has to be found after it.
+    #[tokio::test(start_paused = true)]
+    async fn a_page_that_took_the_place_of_a_long_one_is_read_to_its_end() {
+        let last = Skeleton((1000..1100).map(Boxes::object).collect());
+        let page = Boxes { inside: HashMap::from([(1, (2..200).collect())]) };
+        assert_eq!(page.read(&last).await.0, (1..200).collect::<Vec<_>>());
     }
 
     #[tokio::test(start_paused = true)]
