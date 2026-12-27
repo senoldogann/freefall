@@ -18,6 +18,8 @@ In this order since 2026-12-27, agreed with the owner. Nobody opens a pull reque
 2. The owner renews the Claude sign-in on the Mac before 2027-01-01.
    Meanwhile built, on `next/2026-12-27`, and put on the phone together on 2026-12-27: a name that is nowhere (below), the day of an alarm (below), which
    step of the phone's own way in failed (needed before line 4), #68 and #69. Proof: the same three tries as on 2026-12-27, and a name that nobody has.
+   While the phone is not at hand: a lighter simulator for this and every later iOS project, moved up by the owner on 2026-12-27 (research_notes/2026-12-27-simulator.md).
+   Proof: the same tests of the app pass with and without the profile; memory, time and the number of simulators at once measured on this Mac.
 3. A day off the charger: what the tunnel costs the battery was never measured, and on 2026-12-26 it woke 39 times in 4.5 minutes. `tools/power.sh` reads what
    the battery has given since the last time; hours on the charger do not count. Half a day with the tunnel of the app, half a day without.
    #75 (both lines of a resting phone fall silent, not only the first) comes after that and is measured by itself. It needs an hour of rest on mobile data and then a
@@ -60,8 +62,6 @@ In this order since 2026-12-27, agreed with the owner. Nobody opens a pull reque
    one breath, nothing of it lost. First measured: how long from the phrase to the open microphone (after the Action button it is 0.22 s), and
    whether "Hey Siri, Freefall dinle" is shorter. iOS keeps what is said meanwhile to itself, so one breath probably needs a microphone of our own
    that is always open: tried only with its cost for the battery measured. Dictation writes "heyecan" for "hey ajan".
-9. A lighter simulator for this and every later iOS project, asked for by the owner on 2026-12-27 (research_notes/2026-12-27-simulator.md). Proof: the same tests of the app
-   pass with and without the profile, and memory, time and the number of simulators at once are measured on this Mac.
 
 ## How to work with this file
 
