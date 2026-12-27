@@ -94,7 +94,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             return Ok(freefall::serve::serve(&phone).await?);
         }
         Command::Install { phone } => return Ok(freefall::setup::install(&phone).await?),
-        Command::Put { phone, app } => return Ok(freefall::setup::put(&phone, &app).await?),
+        Command::Put { phone, app } => {
+            let Err(error) = freefall::setup::put(&phone, &app).await else { return Ok(()) };
+            eprintln!("{error}");
+            std::process::exit(if matches!(error, freefall::setup::SetupError::Unconfirmed { .. }) { 2 } else { 1 });
+        }
         Command::Unlock { phone } => {
             let passcode = store::passcode(&phone).ok_or("no passcode in the Keychain; see `freefall passcode`")?;
             println!("{:?}", Phone::connect(&mut Way::new(&phone, store::anywhere(&phone)?)).await?.unlock(&passcode).await?);

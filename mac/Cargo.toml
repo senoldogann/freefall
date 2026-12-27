@@ -6,6 +6,7 @@ publish = false
 description = "Drives an iPhone for its owner: reads the screen, decides with Claude, acts."
 
 [dependencies]
+async_zip = { version = "0.0.18", features = ["deflate", "tokio"] }
 base64 = "0.22"
 clap = { version = "4", features = ["derive"] }
 futures-util = "0.3"
