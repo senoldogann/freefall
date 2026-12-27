@@ -205,6 +205,99 @@ func leavesAnUnclearAppointmentHourToTheModel(sentence: String, expected: String
     #expect(short(Reflex(calendar: calendar).order(for: sentence, now: noon)) == expected)
 }
 
+/// Everyday weather and phone facts, including fillers, corrections and the words people really use.
+@Test(arguments: [
+    ("akşam hava serin olur mu", "weather 2026-12-24"),
+    ("bugün hava kapalı mı", "weather 2026-12-24"),
+    ("yarın kar yağacak mı", "weather 2026-12-25"),
+    ("yarın rüzgarlı mı olacak hava", "weather 2026-12-25"),
+    ("dışarısı bugün sıcak mı", "weather 2026-12-24"),
+    ("yarın dışarı çıkabilir miyim hava nasıl olacak", "weather 2026-12-25"),
+    ("cumartesi denize girilir mi hava nasıl", "weather 2026-12-26"),
+    ("yarın sabah hava soğuk mu olacak", "weather 2026-12-25"),
+    ("bugün hava durumu nasıl peki", "weather 2026-12-24"),
+    ("pardon yarın değil yarından sonra hava nasıl", "weather 2026-12-26"),
+    ("yok yok İzmir değil Ankara'da hava nasıl", "weather 2026-12-24 Ankara"),
+    ("ayın kaçındayız", "fact date"),
+    ("bugün ne günü", "fact date"),
+    ("bugünün tarihi ne", "fact date"),
+    ("yani bugün hangi gün", "fact date"),
+    ("hangi gündeyiz", "fact date"),
+    ("hafızada ne kadar yer var", "fact storage"),
+    ("kaç GB boş alanım var", "fact storage"),
+    ("telefonda boş yer kaldı mı", "fact storage"),
+    ("pardon saat kaç olmuş", "fact time"),
+    ("ıı saat kaç oldu", "fact time"),
+    ("saat kaçta kaldı", "fact time"),
+    ("ses seviyem kaç", "fact loudness"),
+    ("sürüm numarası nedir", "fact version"),
+    ("şey hangi sürüm yüklü", "fact version"),
+    ("yarın hava güzel olursa parka gideriz değil mi", "-"),
+])
+func understandsWeatherAndFacts(sentence: String, expected: String) {
+    #expect(short(Reflex(calendar: calendar).order(for: sentence, now: noon)) == expected)
+}
+
+/// Everyday alarms and reminders.
+@Test(arguments: [
+    ("ee cuma 13.30'a alarm", "alarm 2026-12-25 13:30"),
+    ("her sabah 06.15 alarmı", "alarm 2026-12-25 06:15 days [1, 2, 3, 4, 5, 6, 7]"),
+    ("yarın sabah 05:30 alarm", "alarm 2026-12-25 05:30"),
+    ("yarın sabah 6:45'e bi alarm", "alarm 2026-12-25 06:45"),
+    ("ıı yarın sabah yediye alarm", "alarm 2026-12-25 07:00"),
+    ("sabah 8'e bir alarm koyar mısın", "alarm 2026-12-25 08:00"),
+    ("sabah 7'ye bi alarm kur", "alarm 2026-12-25 07:00"),
+    ("haftaya çarşamba sabah yedide uyandır", "alarm 2026-12-30 07:00"),
+    ("yarın sabah 7'de uyandır", "alarm 2026-12-25 07:00"),
+    ("pazartesi sabah 6'da kaldır", "alarm 2026-12-28 06:00"),
+    ("pardon sekiz değil yediye alarm kur", "-"),
+    ("pardon yarın değil cumartesi sabah 7'ye alarm kur", "alarm 2026-12-26 07:00"),
+    ("yarın sabah 7'ye okul alarmı kur", "alarm 2026-12-25 07:00 Okul"),
+    ("yarın sabah 7'ye iş alarmı kur", "alarm 2026-12-25 07:00 İş"),
+    ("yarın sabah 7'ye spor alarmı kur", "alarm 2026-12-25 07:00 Spor"),
+    ("cumartesi sabah 10'da kuaför randevusunu hatırlat", "remind Kuaför randevusu 2026-12-26 10:00"),
+    ("pardon yarın değil bugün akşam ilaç almayı hatırlat", "remind İlaç al 2026-12-24 19:00"),
+    ("saat 11'de Doruk'a dönmeyi hatırlat", "remind Doruk'a dön 2026-12-25 11:00"),
+    ("yarın 7:45'te evden çıkmayı hatırlat", "remind Evden çık 2026-12-25 07:45"),
+    ("yok yok annemi değil Ayşe'yi aramayı hatırlat yarın", "remind Ayşe'yi ara 2026-12-25 09:00"),
+    ("ıı yarın saat 4'te Kerem'e kitabı vermeyi hatırlat", "remind Kerem'e kitabı ver 2026-12-25 16:00"),
+    ("doktor randevusunu hatırlat", "remind Doktor randevusu"),
+    ("kitabını hatırlat", "remind Kitabı"),
+    ("yarın 9'da anneme gitmeyi hatırlat", "remind Anneme git 2026-12-25 09:00"),
+])
+func understandsAlarmsAndReminders(sentence: String, expected: String) {
+    #expect(short(Reflex(calendar: calendar).order(for: sentence, now: noon)) == expected)
+}
+
+/// Everyday events, agenda questions and alarm silencing.
+@Test(arguments: [
+    ("perşembe saat 15.30'da sunum kaydet takvime", "event Sunum 2026-12-24 15:30"),
+    ("şey pazar 15'te doğum günü parti takvime ekle", "event Doğum günü parti 2026-12-27 15:00"),
+    ("yarın 4'te doğum günü yemeği ekle takvime", "event Doğum günü yemeği 2026-12-25 16:00"),
+    ("cuma 5'te doğum günü buluşması yaz takvime", "event Doğum günü buluşması 2026-12-25 17:00"),
+    ("şey pazartesi 8:30'da sınav ekle ajandaya", "event Sınav 2026-12-28 08:30"),
+    ("perşembe 4'te diş randevusu yaz takvime", "event Diş randevusu 2026-12-24 16:00"),
+    ("bugün takvimimdeki etkinlikleri söyle", "agenda 2026-12-24"),
+    ("ertesi gün programımda ne var", "agenda 2026-12-25"),
+    ("perşembe randevularım ne", "agenda 2026-12-24"),
+    ("yarın ajandam ne diyor", "agenda 2026-12-25"),
+    ("yarın sabah programım ne", "agenda 2026-12-25"),
+    ("alarmları temizle hepsini", "silence all"),
+    ("tüm alarmları temizle", "silence all"),
+    ("alarmları temizle", "silence all"),
+    ("alarmı temizle", "silence the only one"),
+    ("hafta içi alarmını kaldır", "silence hafta içi"),
+    ("hafta sonu alarmını kaldır", "silence hafta sonu"),
+    ("her gün alarmını kaldır", "silence her gün"),
+    ("pardon 7 değil 8'deki alarmı sil", "silence 08:00?"),
+    ("şey 10 dakikalık sayacı durdur", "silence timers"),
+    ("5 dakikalık zamanlayıcıyı iptal et", "silence timers"),
+    ("bir saatlik sayacı kapat", "silence timers"),
+])
+func understandsEventsAgendaAndSilence(sentence: String, expected: String) {
+    #expect(short(Reflex(calendar: calendar).order(for: sentence, now: noon)) == expected)
+}
+
 /// Whoever is not sure of every word has to leave it to somebody who is.
 @Test(arguments: [
     "Yediye, yok sekize alarm kur", "Alarmı kurma", "Yarın yediye alarm kur ve Ali'ye yaz", "Yarın yediye alarm kur ve yaz", "Alarm kur",

@@ -71,3 +71,24 @@ On `dev.tsv` at 2026-12-24 13:10 Istanbul time: 389 correct, 166 left to the mod
 After the first half of step 4 (part-of-day title, unclear appointment hour, closed `near` list):
 425 correct, 132 left to the model, 0 misunderstood. `near` is fully understood (33 of 33) from the
 closed word list shared with the Mac prompt. Details and label corrections are in the corpus README.
+
+After the second half of step 4 (weather, fact, alarm, reminder, event, agenda, silence; `visit`, `copy`
+and `person` untouched): `dev.tsv` has 484 correct (293 positive exact + 191 expected-`-` left alone),
+73 left to the model, 0 misunderstood. Weather, fact, reminder, event, agenda and silence have no left
+sentences on dev; the one alarm left is D0036, where the label asks for 07:00 but the existing alarm
+next-hour rule and accepted test (`Altıya alarm kur` at 13:10 → 18:00) give 19:00. It is left to the
+model rather than guessed.
+
+`held.tsv` was run once after the rules and timing measurement: 278 total, 219 correct (124 positive
+exact + 95 expected-`-` rows untouched), 59 left to the model, 0 misunderstood (empty wrong list).
+Left by intent: visit 10, weather 10, person 8, copy 8, near 5, fact 4, alarms 2, event 2, exchange 2,
+silence 1, agenda 1, alarm 1, chance 1, answer 1, timer 1, undo 1, plus one row labelled `none` that
+asks for a person.
+
+Single-sentence time (Linux only, Ubuntu 24.04 cloud VM x86_64, 2 vCPUs reported as AMD Ryzen 7 3800X,
+Swift 6.2 release build): 557 `dev.tsv` sentences, one warm-up pass, 200 repeats each (111,400 calls),
+fixed now 2026-12-24 13:10 Europe/Istanbul, `ContinuousClock` around `Reflex.order(for:now:)` only
+(includes tokenization, cleaning, TimeReader and building the Order; excludes TSV reading, startup,
+printing and warm-up): median 0.1823 ms, p95 0.8999 ms, p99 1.6218 ms, max 18.0435 ms. macOS was not
+measured. Linux Swift 6.2 `swift build` passed; `swift test` passed 65 tests in 7 suites. Mac Rust tests
+were not run because `cargo` is not available.

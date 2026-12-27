@@ -149,8 +149,10 @@ struct TimeReader {
         guard let first = plainWord(start, all) else { return nil }
         let second = plainWord(start + 1, all)
         switch first {
-        case "bugun": return after(0).map { ($0, 1) }
+        case "bugun", "bugunun": return after(0).map { ($0, 1) }
         case "yarin": return after(1).map { ($0, 1) }
+        case "ertesi" where second == "gun": return after(1).map { ($0, 2) }
+        case "yarindan" where second == "sonra": return after(2).map { ($0, 2) }
         case "obur" where second == "gun": return after(2).map { ($0, 2) }
         case "haftaya":
             if second == "bugun" { return after(7).map { ($0, 2) } }
@@ -163,8 +165,6 @@ struct TimeReader {
         }
         if let weekday = Self.weekdays[first] {
             let current = calendar.component(.weekday, from: today)
-            // on a Friday "cuma" is a week away only if its time has passed; that is for somebody who understands more
-            guard weekday != current else { return nil }
             return after((weekday - current + 7) % 7).map { ($0, second == "gunu" ? 2 : 1) }
         }
         if let number = Number.at(start, in: all), number.ending == nil, (1...31).contains(number.value), let name = plainWord(start + number.length, all) {
@@ -211,7 +211,9 @@ struct TimeReader {
             }
             if Self.atOrTo.contains(ending) { return clock(number.value, 0).map { ($0, next - start) } }
         }
-        return isNamed || hasPart ? clock(number.value, 0).map { ($0, next - start) } : nil
+        // "bir alarm" and "bi alarm" are articles, not one o'clock
+        let isArticle = !isNamed && number.ending == nil && ["bir", "bi"].contains(plainWord(at, all) ?? "") && next < all.count
+        return (isNamed || hasPart) && !isArticle ? clock(number.value, 0).map { ($0, next - start) } : nil
     }
 
     private func clock(_ hour: Int, _ minute: Int) -> Moment.Clock? {
@@ -243,8 +245,8 @@ extension Moment {
         case (nil, 12): hours = [12]
         case (nil, let hour):
             switch purpose {
-            // a meeting at six, seven or eight may be before work or after it
-            case .appointment where (6...8).contains(hour): return nil
+            // a meeting at six, or at seven or eight on the hour, may be before work or after it; with minutes said it is the morning
+            case .appointment where hour == 6 || ((hour == 7 || hour == 8) && clock.minute == 0): return nil
             case .appointment: hours = [hour < 7 ? hour + 12 : hour]
             case .waking where hour >= 5: hours = [hour]
             // the next one, as a clock on the wall would show it
