@@ -25,6 +25,22 @@ struct WithoutMacTests {
         try await Task.sleep(for: .seconds(12))
     }
 
+    @Test("half a sentence is not carried out when the recognizer fails in the middle of it")
+    func brokenOff() async throws {
+        struct Broken: Error {}
+        let before = assistant.past.count
+        defer { assistant.stop() }
+        assistant.turnToOwner()
+        // understood by itself, so it would be answered at once
+        assistant.follow(AsyncThrowingStream { words in
+            words.yield("saat kaç")
+            words.finish(throwing: Broken())
+        }, for: .seconds(8))
+        try await wait(for: "an end") { assistant.phase != .listening }
+        #expect(assistant.phase == .failed && assistant.status == "Seni duyamadım.")
+        #expect(assistant.past.count == before)
+    }
+
     @Test("whoever wants to speak reads why that does not work here")
     func spoken() async throws {
         do {

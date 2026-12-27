@@ -368,7 +368,7 @@ final class Assistant {
     func stepAside() { link.send(.stepAside) }
 
     /// Whoever speaks again does not want to hear the rest of the last answer.
-    fileprivate func turnToOwner() {
+    func turnToOwner() {
         wake()
         lastTurn = .now
         fallSilent()
@@ -649,7 +649,7 @@ final class Assistant {
         island.end(after: .zero)
     }
 
-    private func follow(_ words: AsyncThrowingStream<String, any Error>, for patience: Duration) {
+    func follow(_ words: AsyncThrowingStream<String, any Error>, for patience: Duration) {
         hearing = Task {
             var lastNews = ContinuousClock.now
             var hasEnded = false
