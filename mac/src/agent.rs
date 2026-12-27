@@ -144,7 +144,16 @@ pub struct Errand {
     /// The app carries out each number once and answers it as often as it is asked.
     pub id: String,
     pub order: Order,
-    pub reply: oneshot::Sender<Result<String, String>>,
+    pub reply: OrderReply,
+}
+
+pub struct OrderReply(pub(crate) oneshot::Sender<order::Receipt>);
+
+impl OrderReply {
+    /// An ordinary answer, including a refusal before an order could be sent.
+    pub fn send(self, answer: Result<String, String>) -> Result<(), order::Receipt> {
+        self.0.send(order::Receipt { is_done: answer.is_ok(), text: answer.unwrap_or_else(|why| why), prior_unknown: false })
+    }
 }
 
 /// How a task went.

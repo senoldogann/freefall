@@ -90,6 +90,9 @@ pub struct Book<'a> {
     told: Vec<String>,
 }
 
+/// Number, original order, and any state that number already had before this delivery.
+type IntendedOrder = (String, Order, Option<ledger::State>);
+
 impl<'a> Book<'a> {
     pub fn new(jobs: &'a mut dyn Keep, id: &'a str, words: &'a str, part: Option<usize>) -> Self {
         Self { jobs, id, words, part, is_shut: false, at_hand: None, listed_on: None, told: Vec::new() }
@@ -175,27 +178,27 @@ impl<'a> Book<'a> {
 
     /// The same for something our own app does. Returns the number it knows it by and what to tell it. What an earlier try had
     /// it do is told once more just as it was, whatever words this one has for it: under its number the app does it once.
-    pub fn intend_order(&mut self, order: &Order, now: DateTime) -> Result<Result<(String, Order), String>, StoreError> {
+    pub fn intend_order(&mut self, order: &Order, now: DateTime) -> Result<Result<IntendedOrder, String>, StoreError> {
         // for one thing of a list one of a kind is enough
         let is_single = self.page().is_some_and(|(_, part)| part.item.is_some());
         let is_same = |old: &Order| old.is_like(order) || (is_single && std::mem::discriminant(old) == std::mem::discriminant(order));
         let ledger = self.job().map(|job| job.ledger.as_slice()).unwrap_or_default();
-        let mine = || ledger.iter().filter(|entry| entry.step.part == self.part && entry.state != ledger::State::Absent).filter_map(|entry| Some((&entry.key, entry.step.order.as_ref()?)));
-        let known = mine().find(|(key, old)| !self.told.contains(key) && is_same(old)).map(|(key, old)| (key.clone(), old.clone()));
-        let before = mine().filter(|(key, old)| self.told.contains(key) && *old == order).count();
-        let (key, order) = match known {
+        let mine = || ledger.iter().filter(|entry| entry.step.part == self.part && entry.state != ledger::State::Absent).filter_map(|entry| Some((entry, entry.step.order.as_ref()?)));
+        let known = mine().find(|(entry, old)| !self.told.contains(&entry.key) && is_same(old)).map(|(entry, old)| (entry.key.clone(), old.clone(), Some(entry.state)));
+        let before = mine().filter(|(entry, old)| self.told.contains(&entry.key) && *old == order).count();
+        let (key, order, prior) = match known {
             Some(known) => known,
             None => {
                 let step = Step { part: self.part, kind: "order".into(), app: "Freefall".into(), about: String::new(), content: order.title(), is_final: true, order: Some(order.clone()) };
                 match self.write(step, None, before, now)? {
-                    Ok(key) => (key, order.clone()),
+                    Ok((key, prior)) => (key, order.clone(), prior),
                     Err(why) => return Ok(Err(why)),
                 }
             }
         };
         self.told.push(key.clone());
         self.at_hand = Some(key.clone());
-        Ok(Ok((key, order)))
+        Ok(Ok((key, order, prior)))
     }
 
     /// A text goes into a form.
@@ -220,7 +223,7 @@ impl<'a> Book<'a> {
         Ok(())
     }
 
-    fn write(&mut self, step: Step, screen: Option<&Screen>, before: usize, now: DateTime) -> Result<Result<String, String>, StoreError> {
+    fn write(&mut self, step: Step, screen: Option<&Screen>, before: usize, now: DateTime) -> Result<Result<(String, Option<ledger::State>), String>, StoreError> {
         self.at_hand = None;
         if self.is_shut {
             return Ok(Err("only look, change nothing".into()));
@@ -239,8 +242,9 @@ impl<'a> Book<'a> {
         let state = if step.is_final { ledger::State::Intended } else { ledger::State::Pressed };
         let entry = Entry { key: key.clone(), step, state, at: now, was_there, listed_on: self.listed_on.clone().unwrap_or_default() };
         self.at_hand = Some(key.clone());
+        let prior = job.ledger.iter().find(|entry| entry.key == key).map(|entry| entry.state);
         save(self.jobs, job.intended(entry))?;
-        Ok(Ok(key))
+        Ok(Ok((key, prior)))
     }
 
     /// What came of the step at hand. A control that was gone was not pressed, but the one before it may have been: iOS
@@ -722,4 +726,51 @@ async fn conclude(crew: &mut impl Crew, job: Job, number: usize, end: Result<Str
         (Ok(_), Some(name)) => job.failed(number, &format!("{name} bulunamadı")),
         (Ok(_), None) => job.failed(number, "sonucu telefonda göremedim"),
     })
+}
+
+#[cfg(test)]
+mod receipt_tests {
+    use super::*;
+    use crate::companion::FromApp;
+    use crate::store::Passing;
+
+    struct Receipts {
+        disk: Passing,
+        asked: Vec<String>,
+    }
+    impl Crew for Receipts {
+        fn jobs(&mut self) -> &mut dyn Keep { &mut self.disk }
+        fn now(&self) -> DateTime { DateTime::default() }
+        fn app(&self) -> String { unreachable!() }
+        fn is_heard(&self) -> bool { true }
+        async fn act(&mut self, _: &Job, _: usize) -> Result<Outcome, Broken> { panic!("a new order was attempted") }
+        async fn check(&mut self, _: &Job, _: usize) -> Result<bool, Broken> { panic!("no other proof was requested") }
+        async fn repeat(&mut self, key: &str, _: &Order) -> Option<Result<String, String>> {
+            self.asked.push(key.into());
+            let line = serde_json::json!({"type":"did", "id":key, "is_done":false, "text":"fixture", "prior_unknown":true});
+            let FromApp::Did { receipt, .. } = serde_json::from_value(line).expect("a receipt") else { panic!("not a receipt") };
+            receipt.answer(true)
+        }
+        fn has_word(&self) -> bool { unreachable!() }
+        async fn lead_to(&mut self, _: &Gate) -> Result<bool, Broken> { unreachable!() }
+        async fn look(&mut self) -> Option<Screen> { unreachable!() }
+        fn ask_whether_done(&mut self, _: &Job, _: &Gate, _: &Screen) { unreachable!() }
+        fn verdict(&mut self) -> Option<Verdict> { unreachable!() }
+        fn show(&mut self, _: &Job, _: Option<&Inquiry>) {}
+        fn conclude(&mut self, _: &Job, _: &str, _: bool) { unreachable!() }
+    }
+
+    #[tokio::test]
+    async fn an_unreadable_receipt_on_recovery_leaves_the_original_entry_open() {
+        let mut crew = Receipts { disk: Passing::default(), asked: Vec::new() };
+        let mut book = Book::new(&mut crew.disk, "fixture", "fixture", Some(1));
+        let now = DateTime::default();
+        let order = Order::Timer { seconds: 1 };
+        let key = book.intend_order(&order, now).expect("kept").expect("intended").0;
+        let before = find(&crew.disk, "fixture").expect("present").clone();
+        assert_eq!(before.open(1).len(), 1);
+        assert!(matches!(try_part(&mut crew, before.clone(), 1).await, Err(Broken::Off)));
+        assert_eq!(crew.asked, [key]);
+        assert_eq!(find(&crew.disk, "fixture"), Some(&before));
+    }
 }

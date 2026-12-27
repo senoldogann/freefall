@@ -33,6 +33,21 @@ pub enum Order {
     Person { text: String },
 }
 
+/// What the app says about this delivery. An unreadable history cannot settle a previous delivery.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+pub struct Receipt {
+    pub is_done: bool,
+    pub text: String,
+    #[serde(default)]
+    pub prior_unknown: bool,
+}
+
+impl Receipt {
+    pub(crate) fn answer(self, repeated: bool) -> Option<Result<String, String>> {
+        (!repeated || !self.prior_unknown).then_some(if self.is_done { Ok(self.text) } else { Err(self.text) })
+    }
+}
+
 /// Why the phone cannot do something by itself: our app is not there, or does not know this order yet.
 pub const NO_APP: &str = "the app on the phone is not there";
 pub const OLD_APP: &str = "the app on the phone is too old for that; its owner can update it";
