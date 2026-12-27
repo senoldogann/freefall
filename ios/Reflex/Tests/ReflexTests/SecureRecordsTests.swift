@@ -147,6 +147,26 @@ struct SecureRecordsTests {
         }
     }
 
+    @Test func companionHexIsTwoLowercaseASCIIDigitsPerByte() {
+        let allBytes = Data(UInt8.min...UInt8.max)
+        let text = allBytes.companionHex
+        #expect(text.utf8.count == 512)
+        #expect(text.hasPrefix("00010203"))
+        #expect(text.hasSuffix("fcfdfeff"))
+        #expect(Data(companionHex: text, byteCount: 256) == allBytes)
+        for invalid in ["", "0", "001", "0A", "+a", "-0", "g0", " 0", "٠١"] {
+            #expect(Data(companionHex: invalid, byteCount: 1) == nil)
+        }
+    }
+
+    @Test func generatedNonceHasTheWireFormatExpectedByBothEnds() throws {
+        let nonce = CompanionProof.freshNonce()
+        #expect(nonce.utf8.count == 32)
+        let bytes = try CompanionProof.nonce(nonce)
+        #expect(bytes.count == 16)
+        #expect(bytes.companionHex == nonce)
+    }
+
     @Test func rejectsInvalidKeyOrChallengeWidths() {
         for (k, a, m) in [(31, 16, 16), (33, 16, 16), (32, 15, 16), (32, 17, 16), (32, 16, 15), (32, 16, 17)] {
             #expect(throws: SecureRecords.Failure.material) {

@@ -9,16 +9,12 @@ struct Key {
     private let secret: SymmetricKey
 
     init?(hex: String) {
-        guard hex.count == 64, let bytes = Data(hex: hex) else { return nil }
+        guard hex.utf8.count == 64, let bytes = Data(companionHex: hex.lowercased(), byteCount: 32) else { return nil }
         secret = SymmetricKey(data: bytes)
     }
 
-    func proof(of side: String, for nonce: String) -> String {
-        Data(HMAC<SHA256>.authenticationCode(for: Data("\(side):\(nonce)".utf8), using: secret)).hex
-    }
-
     func accepts(_ proof: String, of side: String, for nonce: String) -> Bool {
-        guard let code = Data(hex: proof) else { return false }
+        guard proof.utf8.count == 64, let code = Data(companionHex: proof.lowercased(), byteCount: 32) else { return false }
         return HMAC<SHA256>.isValidAuthenticationCode(code, authenticating: Data("\(side):\(nonce)".utf8), using: secret)
     }
 
@@ -37,7 +33,7 @@ struct Key {
         SymmetricKey(data: HMAC<SHA256>.authenticationCode(for: Data("\(use):\(own):\(theirs)".utf8), using: secret))
     }
 
-    static func nonce() -> String { SymmetricKey(size: .bits128).withUnsafeBytes { Data($0) }.hex }
+    static func nonce() -> String { CompanionProof.freshNonce() }
 
     // MARK: Keychain
 
@@ -49,7 +45,7 @@ struct Key {
         var found: CFTypeRef?
         let query = place.merging([kSecReturnData: true]) { $1 }
         guard SecItemCopyMatching(query as CFDictionary, &found) == errSecSuccess, let data = found as? Data else { return nil }
-        return Key(hex: data.hex)
+        return Key(hex: data.companionHex)
     }
 
     func save() -> Bool {
@@ -64,18 +60,3 @@ struct Key {
 }
 
 extension Key: Equatable {}
-
-extension Data {
-    init?(hex: String) {
-        guard hex.count.isMultiple(of: 2) else { return nil }
-        self.init()
-        var rest = Substring(hex)
-        while !rest.isEmpty {
-            guard let byte = UInt8(rest.prefix(2), radix: 16) else { return nil }
-            append(byte)
-            rest = rest.dropFirst(2)
-        }
-    }
-
-    var hex: String { map { String(format: "%02x", $0) }.joined() }
-}

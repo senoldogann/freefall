@@ -481,6 +481,30 @@ final class Link {
     }
 }
 
+/// A Mac we called may still be opening its way to the phone. Once its first byte arrives, it has no more proof time than an incoming caller.
+struct CallerDeadline {
+    private static let timeToProve = Duration.seconds(3)
+    /// Includes dialing and the Mac's wait to open its way (up to 10 s); proof gets its own three seconds after the first byte.
+    private static let timeToAnswer = Duration.seconds(15)
+
+    private var waitingForFirstByte: Bool
+    private(set) var until: ContinuousClock.Instant
+
+    init(_ context: SecureRecords.Context, at start: ContinuousClock.Instant) {
+        waitingForFirstByte = context == .called
+        until = start.advanced(by: context == .called ? Self.timeToAnswer : Self.timeToProve)
+    }
+
+    mutating func acceptsBytes(at now: ContinuousClock.Instant) -> Bool {
+        guard now < until else { return false }
+        if waitingForFirstByte {
+            waitingForFirstByte = false
+            until = now.advanced(by: Self.timeToProve)
+        }
+        return true
+    }
+}
+
 /// One connection. Only its initial greeting and proof are JSON lines; everything after that is a protected record.
 @MainActor
 private final class Caller {
@@ -501,21 +525,19 @@ private final class Caller {
     private var sentHello = false
     private var sentProof = false
     private var ended = false
+    private var window: CallerDeadline
     private var deadline: Task<Void, Never>?
 
     init(_ connection: NWConnection, context: SecureRecords.Context) {
         self.connection = connection
         self.context = context
+        window = CallerDeadline(context, at: .now)
     }
 
     func start(greeting: ToMac) {
         guard let hello = try? JSONEncoder().encode(greeting), hello.count <= CompanionReader.greetingLimit else { return hangUp() }
         helloDigest = CompanionProof.digest(hello)
-        deadline = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(3))
-            guard !Task.isCancelled else { return }
-            self?.hangUp()
-        }
+        endAtDeadline()
         connection.stateUpdateHandler = { [weak self] state in
             MainActor.assumeIsolated {
                 guard let self, !self.ended else { return }
@@ -532,6 +554,16 @@ private final class Caller {
         }
         connection.start(queue: .main)
         receive()
+    }
+
+    private func endAtDeadline() {
+        deadline?.cancel()
+        let until = window.until
+        deadline = Task { [weak self] in
+            do { try await ContinuousClock().sleep(until: until) } catch { return }
+            guard !Task.isCancelled else { return }
+            self?.hangUp()
+        }
     }
 
     func prove(_ proof: String) throws {
@@ -597,7 +629,14 @@ private final class Caller {
             MainActor.assumeIsolated {
                 guard let self, !self.ended else { return }
                 do {
-                    if let data { try self.reader.receive(data, greeting: self.onGreeting, ready: self.onReady, record: self.onLine) }
+                    if let data, !data.isEmpty {
+                        if !self.isReady {
+                            let previous = self.window.until
+                            guard self.window.acceptsBytes(at: .now) else { return self.hangUp() }
+                            if self.window.until != previous { self.endAtDeadline() }
+                        }
+                        try self.reader.receive(data, greeting: self.onGreeting, ready: self.onReady, record: self.onLine)
+                    }
                     if isOver || error != nil { self.hangUp() } else { self.receive() }
                 } catch { self.hangUp() }
             }

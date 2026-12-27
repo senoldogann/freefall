@@ -102,47 +102,56 @@ private func networkBytes<T: FixedWidthInteger>(_ value: T) -> Data {
     withUnsafeBytes(of: value.bigEndian) { Data($0) }
 }
 
+public extension Data {
+    /// Hex on the companion wire is always lowercase ASCII, with two digits per byte.
+    var companionHex: String { map { String(format: "%02x", $0) }.joined() }
+
+    init?(companionHex text: String, byteCount: Int) {
+        let width = text.utf8.count
+        guard width.isMultiple(of: 2), width / 2 == byteCount else { return nil }
+        self.init(capacity: byteCount)
+        var rest = text[...]
+        while !rest.isEmpty {
+            guard let byte = UInt8(rest.prefix(2), radix: 16) else { return nil }
+            append(byte)
+            rest = rest.dropFirst(2)
+        }
+        guard count == byteCount, companionHex == text else { return nil }
+    }
+}
+
 /// Mutual proofs of the fresh challenges and the exact initial hello, before either side sends records.
 public enum CompanionProof {
     public static let version = 1
 
     public static func digest(_ hello: Data) -> String {
-        hex(Data(SHA256.hash(data: hello)))
+        Data(SHA256.hash(data: hello)).companionHex
+    }
+
+    public static func freshNonce() -> String {
+        SymmetricKey(size: .bits128).withUnsafeBytes { Data($0).companionHex }
     }
 
     public static func nonce(_ hex: String) throws -> Data {
-        guard let bytes = decode(hex, count: 16) else { throw SecureRecords.Failure.material }
+        guard let bytes = Data(companionHex: hex, byteCount: 16) else { throw SecureRecords.Failure.material }
         return bytes
     }
 
     public static func make(key: SymmetricKey, role: SecureRecords.Role, context: SecureRecords.Context, app: String, mac: String, digest: String) throws -> String {
         let message = try transcript(role: role, context: context, app: app, mac: mac, digest: digest)
-        return hex(Data(HMAC<SHA256>.authenticationCode(for: message, using: key)))
+        return Data(HMAC<SHA256>.authenticationCode(for: message, using: key)).companionHex
     }
 
     public static func accepts(_ proof: String, key: SymmetricKey, role: SecureRecords.Role, context: SecureRecords.Context, app: String, mac: String, digest: String) throws -> Bool {
-        guard let code = decode(proof, count: 32) else { return false }
+        guard let code = Data(companionHex: proof, byteCount: 32) else { return false }
         let message = try transcript(role: role, context: context, app: app, mac: mac, digest: digest)
         return HMAC<SHA256>.isValidAuthenticationCode(code, authenticating: message, using: key)
     }
 
     private static func transcript(role: SecureRecords.Role, context: SecureRecords.Context, app: String, mac: String, digest: String) throws -> Data {
-        guard decode(app, count: 16) != nil, decode(mac, count: 16) != nil, decode(digest, count: 32) != nil else { throw SecureRecords.Failure.material }
+        guard Data(companionHex: app, byteCount: 16) != nil, Data(companionHex: mac, byteCount: 16) != nil,
+              Data(companionHex: digest, byteCount: 32) != nil else { throw SecureRecords.Failure.material }
         return Data("freefall/companion/v1/\(context.rawValue)/proof/\(role.rawValue):\(app):\(mac):\(digest)".utf8)
-    }
-
-    private static func hex(_ data: Data) -> String { data.map { String(format: "%02x", $0) }.joined() }
-
-    private static func decode(_ text: String, count: Int) -> Data? {
-        guard text.utf8.count == count * 2 else { return nil }
-        var rest = text[...], result = Data()
-        while !rest.isEmpty {
-            guard let byte = UInt8(rest.prefix(2), radix: 16) else { return nil }
-            result.append(byte)
-            rest = rest.dropFirst(2)
-        }
-        guard result.count == count, hex(result) == text else { return nil }
-        return result
     }
 }
 

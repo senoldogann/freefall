@@ -31,6 +31,7 @@ use crate::core::page::{Correction, Forgotten, Page};
 use crate::core::settings::Settings;
 use crate::phone::Phone;
 use crate::secure_records::{Channel, Records, Side};
+use crate::store::StoreError;
 
 const PORT: u16 = 47811;
 /// The notification the app posts when its door is open.
@@ -193,6 +194,10 @@ pub enum Missing {
     Unpaired,
     /// Whoever answered does not know the key.
     Stranger,
+    /// The pairing already requires protected records.
+    LegacyRefused,
+    /// The version floor could not be established.
+    FloorUnavailable,
     /// It hung up in the middle of the greeting: it was closed just then, or it does not believe this Mac.
     HungUp,
 }
@@ -242,33 +247,112 @@ fn secure_version<'de, D: serde::Deserializer<'de>>(decoder: D) -> Result<Option
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum FloorFailure {
+    InvalidKey,
+    InvalidMarker,
+    Keychain(i32),
+    Storage,
+    Cache,
+}
+
+impl From<StoreError> for FloorFailure {
+    fn from(error: StoreError) -> Self {
+        match error {
+            StoreError::PairKey => Self::InvalidKey,
+            StoreError::PairVersion => Self::InvalidMarker,
+            StoreError::Keychain(error) => Self::Keychain(error.code()),
+            _ => Self::Storage,
+        }
+    }
+}
+
 trait VersionFloor: Sync {
-    fn requires(&self, key: &[u8]) -> Result<bool, ()>;
-    fn keep(&self, key: &[u8]) -> Result<(), ()>;
+    fn requires(&self, key: &[u8]) -> Result<bool, FloorFailure>;
+    fn keep(&self, key: &[u8]) -> Result<(), FloorFailure>;
 }
 
 struct StoredFloor;
 
 impl VersionFloor for StoredFloor {
-    fn requires(&self, key: &[u8]) -> Result<bool, ()> {
-        crate::store::companion_is_sealed(key).map_err(|_| ())
+    fn requires(&self, key: &[u8]) -> Result<bool, FloorFailure> {
+        crate::store::companion_is_sealed(key).map_err(Into::into)
     }
 
-    fn keep(&self, key: &[u8]) -> Result<(), ()> {
-        crate::store::seal_companion(key).map_err(|_| ())
+    fn keep(&self, key: &[u8]) -> Result<(), FloorFailure> {
+        crate::store::seal_companion(key).map_err(Into::into)
     }
 }
 
-fn floor_error(operation: &'static str) -> Missing {
-    info!(operation, "companion version floor unavailable");
-    Missing::Stranger
+/// A positive observation is permanent for this live pairing. Never cache an unset
+/// marker: it may have changed since our last read. A failed operation does not promote
+/// the cache; a later admission must consult durable storage again.
+struct PositiveFloor<F> {
+    key: [u8; 32],
+    store: F,
+    sealed: Mutex<bool>,
+}
+
+impl<F> PositiveFloor<F> {
+    fn new(key: [u8; 32], store: F) -> Self {
+        Self { key, store, sealed: Mutex::new(false) }
+    }
+
+    fn check_key(&self, key: &[u8]) -> Result<(), FloorFailure> {
+        if self.key == key { Ok(()) } else { Err(FloorFailure::InvalidKey) }
+    }
+}
+
+impl<F: VersionFloor> VersionFloor for PositiveFloor<F> {
+    fn requires(&self, key: &[u8]) -> Result<bool, FloorFailure> {
+        self.check_key(key)?;
+        let mut sealed = self.sealed.lock().map_err(|_| FloorFailure::Cache)?;
+        if !*sealed {
+            *sealed = self.store.requires(key)?;
+        }
+        Ok(*sealed)
+    }
+
+    fn keep(&self, key: &[u8]) -> Result<(), FloorFailure> {
+        self.check_key(key)?;
+        let mut sealed = self.sealed.lock().map_err(|_| FloorFailure::Cache)?;
+        if !*sealed {
+            self.store.keep(key)?;
+            *sealed = true;
+        }
+        Ok(())
+    }
+}
+
+/// The immutable pairing generation used by every companion admission during one service lifetime.
+pub(crate) struct Pairing(PositiveFloor<StoredFloor>);
+
+impl Pairing {
+    pub(crate) fn load() -> Result<Self, StoreError> {
+        let key = crate::store::shared_key()?.try_into().map_err(|_| StoreError::PairKey)?;
+        Ok(Self(PositiveFloor::new(key, StoredFloor)))
+    }
+
+    pub(crate) fn key(&self) -> &[u8] { &self.0.key }
+}
+
+fn floor_error(operation: &'static str, failure: FloorFailure) -> Missing {
+    let (category, status_code) = match failure {
+        FloorFailure::InvalidKey => ("invalid_key", None),
+        FloorFailure::InvalidMarker => ("invalid_marker", None),
+        FloorFailure::Keychain(code) => ("keychain", Some(code)),
+        FloorFailure::Storage => ("storage", None),
+        FloorFailure::Cache => ("cache", None),
+    };
+    info!(operation, category, ?status_code, "companion version floor unavailable");
+    Missing::FloorUnavailable
 }
 
 fn check_floor(floor: &impl VersionFloor, key: &[u8], legacy: bool) -> Result<(), Missing> {
-    let sealed = floor.requires(key).map_err(|_| floor_error("read"))?;
+    let sealed = floor.requires(key).map_err(|failure| floor_error("read", failure))?;
     if sealed && legacy {
         info!("legacy companion greeting refused");
-        return Err(Missing::Stranger);
+        return Err(Missing::LegacyRefused);
     }
     Ok(())
 }
@@ -310,13 +394,13 @@ async fn write_payload(writer: &mut (impl AsyncWrite + Unpin), mut json: Vec<u8>
 }
 
 impl Companion {
-    pub async fn connect(phone: &Phone, key: &[u8]) -> Result<Self, Missing> {
-        Self::meet(phone.knock(PORT).await.ok_or(Missing::Absent)?, key, &ENTERED, &StoredFloor).await
+    pub(crate) async fn connect(phone: &Phone, pairing: &Pairing) -> Result<Self, Missing> {
+        Self::meet(phone.knock(PORT).await.ok_or(Missing::Absent)?, pairing.key(), &ENTERED, &pairing.0).await
     }
 
     /// The same where the app called.
-    pub async fn answer(line: TcpStream, key: &[u8]) -> Result<Self, Missing> {
-        Self::answer_with_floor(line, key, &StoredFloor).await
+    pub(crate) async fn answer(line: TcpStream, pairing: &Pairing) -> Result<Self, Missing> {
+        Self::answer_with_floor(line, pairing.key(), &pairing.0).await
     }
 
     async fn answer_with_floor(line: TcpStream, key: &[u8], floor: &impl VersionFloor) -> Result<Self, Missing> {
@@ -372,7 +456,7 @@ impl Companion {
         }
         let records = if let Some((pair_key, app_nonce)) = secure {
             // Only a verified app may raise the floor; make it durable before any protected reply.
-            floor.keep(pair_key).map_err(|_| floor_error("write"))?;
+            floor.keep(pair_key).map_err(|failure| floor_error("write", failure))?;
             Some(Mutex::new(Records::new(pair_key, &app_nonce, &own, sides.channel, Side::Mac)))
         } else {
             // Check again at admission, rather than relying on what was read before the proof.
@@ -528,23 +612,30 @@ fn is_proof(key: &[u8], who: &str, nonce: &str, proof: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::atomic::{AtomicUsize, Ordering};
 
     #[derive(Default)]
     struct MemoryFloor {
         pinned: Mutex<std::collections::HashSet<Vec<u8>>>,
         fail_read: bool,
         fail_write: bool,
+        ambiguous_write: bool,
+        reads: AtomicUsize,
+        writes: AtomicUsize,
     }
 
     impl VersionFloor for MemoryFloor {
-        fn requires(&self, key: &[u8]) -> Result<bool, ()> {
-            if self.fail_read { return Err(()) }
-            Ok(self.pinned.lock().map_err(|_| ())?.contains(key))
+        fn requires(&self, key: &[u8]) -> Result<bool, FloorFailure> {
+            self.reads.fetch_add(1, Ordering::Relaxed);
+            if self.fail_read { return Err(FloorFailure::Keychain(-25308)) }
+            Ok(self.pinned.lock().map_err(|_| FloorFailure::Storage)?.contains(key))
         }
 
-        fn keep(&self, key: &[u8]) -> Result<(), ()> {
-            if self.fail_write { return Err(()) }
-            self.pinned.lock().map_err(|_| ())?.insert(key.to_vec());
+        fn keep(&self, key: &[u8]) -> Result<(), FloorFailure> {
+            self.writes.fetch_add(1, Ordering::Relaxed);
+            if self.fail_write { return Err(FloorFailure::Keychain(-25308)) }
+            self.pinned.lock().map_err(|_| FloorFailure::Storage)?.insert(key.to_vec());
+            if self.ambiguous_write { return Err(FloorFailure::Keychain(-25308)) }
             Ok(())
         }
     }
@@ -702,7 +793,7 @@ mod tests {
         (peer, records)
     }
 
-    async fn old_greeting(key: &[u8; 32], sides: &Sides, floor: &MemoryFloor, is_paired: bool, expected: Result<(), Missing>) {
+    async fn old_greeting(key: &[u8; 32], sides: &Sides, floor: &impl VersionFloor, is_paired: bool, expected: Result<(), Missing>) {
         let (mac, app) = tokio::io::duplex(8192);
         let peer = async {
             let mut app = BufReader::new(app);
@@ -747,15 +838,102 @@ mod tests {
                     assert_eq!(floor.requires(&key), Ok(true));
                     assert_eq!(connected.incoming.recv().await, Some(FromApp::Listening));
                     drop(connected);
-                    old_greeting(&key, other, &floor, true, Err(Missing::Stranger)).await;
+                    old_greeting(&key, other, &floor, true, Err(Missing::LegacyRefused)).await;
                 }
-                old_greeting(&key, sides, &floor, false, Err(Missing::Stranger)).await;
+                old_greeting(&key, sides, &floor, false, Err(Missing::LegacyRefused)).await;
                 old_greeting(&[8; 32], other, &floor, true, Ok(())).await;
                 assert_eq!(floor.requires(&[8; 32]), Ok(false));
                 assert_eq!(floor.requires(&key), Ok(true));
             }
         };
         tokio::time::timeout(Duration::from_secs(2), trial).await.expect("bounded synthetic conversation");
+    }
+
+    #[test]
+    fn cached_floor_remembers_only_durable_positive_for_its_pairing() {
+        let key = [7; 32];
+        let floor = PositiveFloor::new(key, MemoryFloor::default());
+        assert_eq!(floor.requires(&key), Ok(false));
+        assert_eq!(floor.requires(&key), Ok(false));
+        assert_eq!(floor.store.reads.load(Ordering::Relaxed), 2);
+
+        // The durable state may have changed since we last observed an unset marker.
+        floor.store.pinned.lock().expect("test floor").insert(key.to_vec());
+        assert_eq!(floor.requires(&key), Ok(true));
+        assert_eq!(floor.requires(&key), Ok(true));
+        assert_eq!(floor.keep(&key), Ok(()));
+        assert_eq!(floor.store.reads.load(Ordering::Relaxed), 3);
+        assert_eq!(floor.store.writes.load(Ordering::Relaxed), 0);
+        assert_eq!(floor.requires(&[8; 32]), Err(FloorFailure::InvalidKey));
+        assert_eq!(floor.keep(&[8; 32]), Err(FloorFailure::InvalidKey));
+        assert_eq!(floor.store.reads.load(Ordering::Relaxed), 3);
+        assert_eq!(floor.store.writes.load(Ordering::Relaxed), 0);
+
+        // A fresh object recovers its own state from the durable backend.
+        let same_pairing = PositiveFloor::new(key, floor.store);
+        assert_eq!(same_pairing.requires(&key), Ok(true));
+        assert_eq!(same_pairing.requires(&key), Ok(true));
+        assert_eq!(same_pairing.keep(&key), Ok(()));
+        assert_eq!(same_pairing.store.reads.load(Ordering::Relaxed), 4);
+        assert_eq!(same_pairing.store.writes.load(Ordering::Relaxed), 0);
+        let new_key = [8; 32];
+        let different_pairing = PositiveFloor::new(new_key, same_pairing.store);
+        assert_eq!(different_pairing.requires(&new_key), Ok(false));
+        assert_eq!(different_pairing.store.reads.load(Ordering::Relaxed), 5);
+    }
+
+    #[test]
+    fn failed_floor_operations_cannot_promote_the_cache() {
+        let key = [7; 32];
+        let floor = PositiveFloor::new(key, MemoryFloor { fail_write: true, ..MemoryFloor::default() });
+        assert_eq!(floor.keep(&key), Err(FloorFailure::Keychain(-25308)));
+        assert_eq!(floor.requires(&key), Ok(false));
+        assert_eq!(floor.keep(&key), Err(FloorFailure::Keychain(-25308)));
+        assert_eq!(floor.store.writes.load(Ordering::Relaxed), 2);
+
+        let floor = PositiveFloor::new(key, MemoryFloor { fail_read: true, ..MemoryFloor::default() });
+        for _ in 0..2 {
+            assert_eq!(floor.requires(&key), Err(FloorFailure::Keychain(-25308)));
+        }
+        assert_eq!(floor.store.reads.load(Ordering::Relaxed), 2);
+
+        // If a write took effect but reported an error, the next connection must
+        // consult the durable marker before deciding anything about legacy admission.
+        let floor = PositiveFloor::new(key, MemoryFloor { ambiguous_write: true, ..MemoryFloor::default() });
+        assert_eq!(floor.keep(&key), Err(FloorFailure::Keychain(-25308)));
+        assert_eq!(floor.store.reads.load(Ordering::Relaxed), 0);
+        assert_eq!(floor.requires(&key), Ok(true));
+        assert_eq!(floor.store.reads.load(Ordering::Relaxed), 1);
+        assert_eq!(floor.keep(&key), Ok(()));
+        assert_eq!(floor.store.writes.load(Ordering::Relaxed), 1);
+    }
+
+    #[tokio::test]
+    async fn protected_reconnections_across_doors_do_not_reread_or_rewrite_the_floor() {
+        let trial = async {
+            let key = [7; 32];
+            let floor = PositiveFloor::new(key, MemoryFloor::default());
+            old_greeting(&key, &ENTERED, &floor, true, Ok(())).await;
+            assert_eq!(floor.store.reads.load(Ordering::Relaxed), 2);
+            for _ in 0..2 {
+                for sides in [&CALLED, &ENTERED] {
+                    let (mac, app) = tokio::io::duplex(8192);
+                    let (connected, (_peer, _records)) = tokio::join!(
+                        Companion::meet(Box::new(mac), &key, sides, &floor),
+                        secure_peer(app, &key, sides.channel.name(), sides.channel)
+                    );
+                    let mut connected = connected.expect("protected connection");
+                    assert_eq!(connected.incoming.recv().await, Some(FromApp::Listening));
+                    drop(connected);
+                    old_greeting(&key, sides, &floor, true, Err(Missing::LegacyRefused)).await;
+                }
+            }
+            // Exactly two reads for the unset legacy admission and one for the
+            // first protected greeting. Only that first greeting must keep the marker.
+            assert_eq!(floor.store.reads.load(Ordering::Relaxed), 3);
+            assert_eq!(floor.store.writes.load(Ordering::Relaxed), 1);
+        };
+        tokio::time::timeout(Duration::from_secs(2), trial).await.expect("bounded synthetic conversations");
     }
 
     #[tokio::test]
@@ -769,7 +947,7 @@ mod tests {
                     Companion::meet(Box::new(mac), &key, &CALLED, &floor),
                     secure_peer_to_proof(app, &key, "called", Channel::Called, valid_proof)
                 );
-                assert_eq!(connected.err(), Some(Missing::Stranger));
+                assert_eq!(connected.err(), Some(if valid_proof { Missing::FloorUnavailable } else { Missing::Stranger }));
                 assert!(peer.read_u8().await.is_err(), "no Ready or application record");
                 assert_eq!(floor.requires(&key), Ok(false), "no floor without proof and successful storage");
             }
@@ -784,7 +962,7 @@ mod tests {
             let (mac, mut app) = tokio::io::duplex(8192);
             app.write_all(format!("{{\"type\":\"hello\",\"nonce\":\"03030303030303030303030303030303\",\"is_paired\":false{version}}}\n").as_bytes()).await.expect("hello");
             let result = Companion::meet(Box::new(mac), &[7; 32], &ENTERED, &floor).await;
-            assert_eq!(result.err(), Some(Missing::Stranger));
+            assert_eq!(result.err(), Some(Missing::FloorUnavailable));
             assert!(app.read_u8().await.is_err(), "no handshake reply");
         }
         assert!(floor.pinned.lock().expect("test floor").is_empty());
@@ -917,7 +1095,7 @@ mod tests {
         }
     }
 
-    /// The same words and key give this proof in the app's tests, too.
+    /// Legacy proof stays bound to its side, nonce and pairing key.
     #[test]
     fn a_proof_holds_for_one_side_and_one_nonce_only() {
         let key = [7; 32];
