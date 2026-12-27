@@ -12,7 +12,7 @@ use crate::core::catalog::Catalog;
 use crate::core::habit::Habit;
 use crate::core::job::Alone;
 use crate::core::lesson::{self, Nothing, Stretch};
-use crate::core::{fact, habit, rephrase as others};
+use crate::core::{fact, habit, links, rephrase as others};
 use crate::store::StoreError;
 use crate::{memory, teacher};
 
@@ -49,14 +49,17 @@ pub(super) enum Way {
     ToApp(String),
     /// On a page of the settings, or on what he looks at if a button there has its name.
     ToPage,
-    /// The phone only has to be told, and an app that he wants closed does not have to come to the front first.
+    /// The phone only has to be told, or a link leads there. An app that he wants closed does not have to come to the front first, and one that
+    /// is opened at a link would only be opened twice.
     Nowhere,
 }
 
 impl Known {
-    pub(super) fn way(&self) -> Way {
+    pub(super) fn way(&self, catalog: &Catalog) -> Way {
+        let has_search_link = |app: &str, words: &str| catalog.find(app).is_some_and(|app| links::search(&app.bundle_id, words).is_some());
         match self.lines.first().map(|line| action::parse(line)) {
-            None => Way::Nowhere,
+            None | Some(Ok(Action::Open { link: Some(_), .. })) => Way::Nowhere,
+            Some(Ok(Action::Find { app, words })) if has_search_link(&app, &words) => Way::Nowhere,
             Some(Ok(Action::Open { app, .. } | Action::Find { app, .. })) => Way::ToApp(app),
             Some(Ok(Action::Deed(_))) if self.is_page() => Way::ToPage,
             Some(Ok(Action::Deed(_))) => Way::Nowhere,

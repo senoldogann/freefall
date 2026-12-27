@@ -3,7 +3,7 @@
 
 use super::known::{Known, Way};
 use crate::companion::FromApp;
-use crate::core::catalog::Catalog;
+use crate::core::catalog::{Catalog, points_at_page};
 
 #[derive(Debug, PartialEq, Eq)]
 pub(super) enum Early {
@@ -17,7 +17,7 @@ pub(super) enum Early {
 /// `known`: what is to be done if that was all. `opened`: the app that was opened for this sentence already. `is_undisturbed`: a job waits for
 /// what he does at a page of his, and he may only be telling about it (`Runner::is_undisturbed`).
 pub(super) fn early(text: &str, known: Option<&Known>, catalog: &Catalog, opened: Option<&str>, is_undisturbed: bool) -> Early {
-    let (app, has_use_for_page) = match known.map(Known::way) {
+    let (app, has_use_for_page) = match known.map(|known| known.way(catalog)) {
         None | Some(Way::FromPage) => (catalog.headed_for(text), true),
         Some(Way::ToApp(app)) => (catalog.find(&app), false),
         Some(Way::ToPage) => (None, true),
@@ -25,6 +25,8 @@ pub(super) fn early(text: &str, known: Option<&Known>, catalog: &Catalog, opened
     };
     match app {
         Some(app) if !is_undisturbed && opened != Some(app.bundle_id.as_str()) => Early::Opens(app.bundle_id.clone()),
+        // "WhatsApp'tan bunu gönder": whoever thinks has to see what stood there when the app opened, and not the app
+        _ if opened.is_some() && points_at_page(text) => Early::Nothing,
         _ if has_use_for_page => Early::Reads,
         _ => Early::Nothing,
     }
@@ -62,6 +64,12 @@ mod tests {
     }
 
     #[test]
+    fn whoever_speaks_of_his_page_is_understood_from_that_page() {
+        assert_eq!(early("WhatsApp'tan bunu Ali'ye", None, &catalog(), Some(WHATSAPP), false), Early::Nothing, "the app is open already");
+        assert_eq!(early("bunu WhatsApp'tan Ali'ye", None, &catalog(), None, false), Early::Reads);
+    }
+
+    #[test]
     fn an_opening_counts_for_its_own_sentence_only() {
         let after = |message: &FromApp| still_opened(Some(WHATSAPP.into()), message);
         assert_eq!(after(&FromApp::Hearing { text: "WhatsApp'ta aramaları".into() }).as_deref(), Some(WHATSAPP));
@@ -80,7 +88,9 @@ mod tests {
     fn what_is_known_goes_where_it_begins_and_waits_for_no_page() {
         let after = |text, lines: &[&str]| early(text, Some(&doing(lines)), &catalog(), None, false);
         assert_eq!(after("WhatsApp'ı aç", &["open \"WhatsApp\"", "done \"\""]), Early::Opens(WHATSAPP.into()));
-        assert_eq!(after("yeni oyunları göster", &["find \"App Store\" \"oyun\""]), Early::Opens("com.apple.AppStore".into()), "it names no app");
+        assert_eq!(after("son mesajları göster", &["find \"WhatsApp\" \"son\""]), Early::Opens(WHATSAPP.into()), "it names no app");
+        assert_eq!(after("yeni oyunları göster", &["find \"App Store\" \"oyun\""]), Early::Nothing, "a link leads there");
+        assert_eq!(after("WhatsApp'ta Ali'yi göster", &["open \"WhatsApp\" at \"whatsapp://send?phone=1\""]), Early::Nothing, "a link leads there");
         assert_eq!(after("WhatsApp'ı kapat", &["close \"WhatsApp\""]), Early::Nothing);
         assert_eq!(after("bunu unut", &[]), Early::Nothing);
         assert_eq!(after("devam et", &["tap \"Devam\""]), Early::Reads);

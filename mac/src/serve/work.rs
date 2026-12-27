@@ -55,6 +55,8 @@ pub(super) struct Wish<'a> {
     pub(super) is_new_talk: bool,
     /// What he looks at while he says it, if that was read in time.
     pub(super) page: Option<&'a Screen>,
+    /// The app that was opened for him while he said it. What he names does not stand there for him yet.
+    pub(super) opened: Option<&'a str>,
     pub(super) share: Option<Share<'a>>,
 }
 
@@ -195,7 +197,7 @@ impl Service {
             _ => None,
         };
         // what he names stands on the page he looks at: then nothing else of that name is meant, and nobody has to say where it is
-        let at_hand = page.or(guess.as_ref().map(|guess| &guess.screen)).filter(|_| known.as_ref().is_none_or(Known::is_page)).and_then(|page| pressed_at_once(wish, page));
+        let at_hand = page.or(guess.as_ref().map(|guess| &guess.screen)).filter(|_| wish.opened.is_none() && known.as_ref().is_none_or(Known::is_page)).and_then(|page| pressed_at_once(wish, page));
         let (known, guess) = match at_hand {
             Some(lines) => {
                 if let Some(guess) = guess {
@@ -234,9 +236,11 @@ impl Service {
         if wish.is_watched && wish.share.is_none() {
             self.last = Some(Begun { id: wish.id.to_owned(), result: ToApp::Failed { text: BROKE_OFF.to_owned() } });
         }
-        let begin = match guess {
-            Some(guess) => Start::Asked(guess.screen),
-            None => page.cloned().map_or(Start::Blank, Start::Seen),
+        let begin = match (guess, wish.opened) {
+            (Some(guess), Some(app)) if guess.screen.bundle_id != app => Start::Left(guess.screen, app.to_owned()),
+            (Some(guess), _) => Start::Asked(guess.screen),
+            (None, Some(_)) => Start::Opened(page.cloned()),
+            (None, None) => page.cloned().map_or(Start::Blank, Start::Seen),
         };
         let start = Instant::now();
         // nobody watches planned work, so there is nobody to ask
@@ -403,7 +407,7 @@ mod tests {
             frame: Rect::default(),
         };
         let page = Screen { bundle_id: "com.example.app".into(), items: vec![button], ..Screen::default() };
-        let said = |words, is_called| pressed_at_once(&Wish { id: "a1", is_watched: true, request: words, words, is_called, is_new_talk: false, page: Some(&page), share: None }, &page);
+        let said = |words, is_called| pressed_at_once(&Wish { id: "a1", is_watched: true, request: words, words, is_called, is_new_talk: false, page: Some(&page), opened: None, share: None }, &page);
         for words in ["Devam'a bas", "Devam"] {
             assert_eq!(said(words, true), Some(vec!["tap \"Devam\"".to_owned(), "done \"\"".to_owned()]), "{words}");
             assert_eq!(said(words, false), None, "{words}");
