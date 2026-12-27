@@ -1,16 +1,19 @@
 //! Whether the phone is locked, opening it with the passcode, and locking it.
 
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use idevice::lockdown::LockdownClient;
 use idevice::RsdService;
 
 use super::keys::key;
 use super::{Phone, PhoneError, from};
-use crate::ax::{self, Act, ObjectRef};
+use crate::ax::{self, Act, Element, ObjectRef};
 
-/// iOS shows the keypad only a while after the keyboard has gone.
-const KEYPAD_ARRIVES: Duration = Duration::from_secs(6);
+/// For all steps from a dark screen to the keypad.
+const KEYPAD_ARRIVES: Duration = Duration::from_secs(12);
+
+/// iOS shows what a key did only a while after the keyboard has gone.
+const STEP_TIME: Duration = Duration::from_millis(800);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Unlocking {
@@ -19,6 +22,17 @@ pub enum Unlocking {
     Refused,
     /// The phone never asked for it, so nothing was typed.
     NoKeypad,
+}
+
+/// The keys from 0 to 9, if all ten are there and nothing was typed yet.
+fn empty_keypad(elements: &[Element]) -> Option<[ObjectRef; 10]> {
+    // The field says "0 / 6 değer girildi". Digits somebody left there would make a wrong passcode of the right one.
+    if elements.iter().any(|element| element.value.starts_with(|first: char| ('1'..='9').contains(&first))) {
+        return None;
+    }
+    let key = |digit: char| elements.iter().find(|element| element.label == digit.to_string() && element.children.is_empty()).map(|element| element.object);
+    // all ten have to be there, or it is something else with numbers on it
+    ('0'..='9').map(key).collect::<Option<Vec<ObjectRef>>>()?.try_into().ok()
 }
 
 impl Phone {
@@ -49,14 +63,12 @@ impl Phone {
         if !self.ask_whether_locked().await? {
             return Ok(Unlocking::Open);
         }
-        // one key wakes the phone, the next one asks for the passcode
-        self.press_keys(&[&[key::SPACE]]).await?;
-        tokio::time::sleep(Duration::from_millis(600)).await;
-        self.press_keys(&[&[key::SPACE]]).await?;
-        let Some(keys) = self.wait_for_keypad(passcode).await? else {
+        let Some(keypad) = self.ask_for_passcode().await? else {
             // Face ID may have been faster
             return Ok(if self.ask_whether_locked().await? { Unlocking::NoKeypad } else { Unlocking::Open });
         };
+        let place = |digit: char| digit.to_digit(10).and_then(|digit| keypad.get(digit as usize)).copied();
+        let Some(keys) = passcode.chars().map(place).collect::<Option<Vec<ObjectRef>>>() else { return Ok(Unlocking::NoKeypad) };
         for key in keys {
             ax::act(self.eyes(), key, Act::Press).await?;
         }
@@ -69,27 +81,79 @@ impl Phone {
         Ok(Unlocking::Refused)
     }
 
-    /// The keys to press for `passcode`, once the keypad is on the screen.
-    async fn wait_for_keypad(&self, passcode: &str) -> Result<Option<Vec<ObjectRef>>, PhoneError> {
-        let start = std::time::Instant::now();
-        while start.elapsed() < KEYPAD_ARRIVES {
-            tokio::time::sleep(Duration::from_millis(150)).await;
-            let Ok(root) = ax::front_app(self.eyes()).await else { continue };
-            let Ok(elements) = ax::walk(self.eyes(), root).await else { continue };
-            let key = |digit: char| elements.iter().find(|element| element.label == digit.to_string() && element.children.is_empty()).map(|element| element.object);
-            // The field says "0 / 6 değer girildi". Digits somebody left there would make a wrong passcode of the right one.
-            let is_empty = !elements.iter().any(|element| element.value.starts_with(|first: char| ('1'..='9').contains(&first)));
-            // all ten have to be there, or it is something else with numbers on it
-            if is_empty && ('0'..='9').all(|digit| key(digit).is_some()) {
-                return Ok(passcode.chars().map(key).collect());
+    /// Presses a key until iOS shows its keypad, and gives the keys from 0 to 9. `None` if it did not come or the phone is open.
+    ///
+    /// Each press goes one step: the screen lights up, the lock screen, the look for a face, the keypad. How many it takes depends on
+    /// how the phone was resting (2 to 5, measured on iOS 27.2), and on the keypad itself the key does nothing.
+    pub async fn ask_for_passcode(&mut self) -> Result<Option<[ObjectRef; 10]>, PhoneError> {
+        let start = Instant::now();
+        // in an open phone the key would land in whatever the owner is writing
+        while start.elapsed() < KEYPAD_ARRIVES && self.ask_whether_locked().await? {
+            self.press_keys(&[&[key::SPACE]]).await?;
+            if let Some(keypad) = self.wait_for_keypad().await {
+                return Ok(Some(keypad));
             }
         }
         Ok(None)
+    }
+
+    /// The empty keypad, if it comes within the time of one step.
+    async fn wait_for_keypad(&self) -> Option<[ObjectRef; 10]> {
+        let start = Instant::now();
+        while start.elapsed() < STEP_TIME {
+            tokio::time::sleep(Duration::from_millis(150)).await;
+            let Ok(root) = ax::front_app(self.eyes()).await else { continue };
+            let Ok(elements) = ax::walk(self.eyes(), root).await else { continue };
+            if let Some(keypad) = empty_keypad(&elements) {
+                return Some(keypad);
+            }
+        }
+        None
     }
 
     /// Puts the phone to sleep.
     pub async fn lock(&mut self) -> Result<(), PhoneError> {
         self.lock = None;
         self.press_keys(&[&[key::COMMAND, key::CONTROL, key::Q]]).await
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ax::Rect;
+
+    fn key(id: u64) -> ObjectRef {
+        ObjectRef { pid: 1, id, is_app: false }
+    }
+
+    fn element(number: u64, label: &str, value: &str) -> Element {
+        Element {
+            object: key(number),
+            parent: None,
+            depth: 1,
+            label: label.into(),
+            value: value.into(),
+            placeholder: String::new(),
+            identifier: String::new(),
+            frame: Rect::default(),
+            kind: 9,
+            traits: 0,
+            is_focused: false,
+            children: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn only_a_whole_and_empty_keypad_is_typed_on() {
+        let page = |digits: std::ops::RangeInclusive<u64>, field: &str| {
+            let keys = digits.map(|digit| element(digit, &digit.to_string(), ""));
+            keys.rev().chain([element(99, "", field)]).collect::<Vec<_>>()
+        };
+        let keys = empty_keypad(&page(0..=9, "0 / 6 değer girildi")).expect("a keypad");
+        assert_eq!(keys, std::array::from_fn(|digit| key(digit as u64)));
+        // somebody began to type, or it is something else with numbers on it
+        assert_eq!(empty_keypad(&page(0..=9, "2 / 6 değer girildi")), None);
+        assert_eq!(empty_keypad(&page(1..=9, "")), None);
     }
 }

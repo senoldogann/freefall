@@ -31,8 +31,8 @@ enum ToMac: Encodable {
     case memory(Correction)
     /// What the owner does on the page "Beyin".
     case brain(Brains.Wish)
-    /// This phone's address in a private network.
-    case place(String)
+    /// This phone's address in a private network, and where iOS last let its own tunnel in.
+    case place(String, port: UInt16?)
     /// A button brought the app to the front, where it has nothing to show. The Mac knows which app was there before.
     case stepAside
     /// Something for whoever looks after Freefall, never what the owner said.
@@ -40,7 +40,7 @@ enum ToMac: Encodable {
     case ping
 
     private enum Key: String, CodingKey {
-        case type, text, nonce, proof, id, settings, correction, wish, address, orders
+        case type, text, nonce, proof, id, settings, correction, wish, address, port, orders
         case isPaired = "is_paired"
         case hasIntroduction = "has_introduction"
         case isGiven = "is_given", about
@@ -89,9 +89,10 @@ enum ToMac: Encodable {
         case let .memory(correction):
             try fields.encode("memory", forKey: .type)
             try fields.encode(correction, forKey: .correction)
-        case let .place(address):
+        case let .place(address, port):
             try fields.encode("place", forKey: .type)
             try fields.encode(address, forKey: .address)
+            try fields.encodeIfPresent(port, forKey: .port)
         case .listening: try fields.encode("listening", forKey: .type)
         case .stepAside: try fields.encode("step_aside", forKey: .type)
         case .ping: try fields.encode("ping", forKey: .type)
@@ -207,8 +208,10 @@ final class Link {
     /// Called whenever a Mac has come in and when it has gone.
     var onChange: (Bool) -> Void = { _ in }
 
-    private var key = Key.load()
-    /// Whether this Mac was told the apps since this app was started. It keeps them on its disk, and the list is some 25 KB.
+    private var storedKey = Key.read()
+    private var key: Key? { storedKey.key }
+    var pairing: MacPairing { storedKey.pairing }
+    /// Whether this Mac was told the apps on this connection, so a broken line is told again on the next one. It keeps them on its disk, and the list is some 25 KB.
     private(set) var hasToldApps = false
     private var listener: NWListener?
     private var opened = ContinuousClock.now
@@ -227,10 +230,16 @@ final class Link {
     /// The Mac is on the line, but not in the phone.
     var isCall: Bool { mac != nil && mac === called }
 
+    /// Call now and then while the Mac does something: one that has gone to sleep says nothing, and iOS notices after 45 s. It answers while
+    /// it works, too, but on a slow network not at once.
+    func seeWhetherItIsThere() {
+        if let mac { ask(mac, patience: Self.timeToBelieve) }
+    }
+
     /// Call whenever the app comes to life, and now and then for as long as no Mac is there: iOS closes the door of an app that
     /// slept, and a network can go without a word.
     func open() {
-        if let mac { return ask(mac) }
+        if let mac { return ask(mac, patience: Self.timeToAnswer) }
         if let listener, case .ready = listener.state, ContinuousClock.now - opened < Self.timeToBelieve { return ring() }
         listener?.stateUpdateHandler = nil
         listener?.cancel()
@@ -252,7 +261,7 @@ final class Link {
 
     func replace(with new: Key) {
         guard new.save() else { return }
-        key = new
+        storedKey = (new, .paired)
         hasToldApps = false
         mac?.hangUp()
         ring()
@@ -310,11 +319,11 @@ final class Link {
     }
 
     /// A Mac that does not answer has gone; another one, or the same one again, may come in its place.
-    private func ask(_ mac: Caller) {
+    private func ask(_ mac: Caller, patience: Duration) {
         guard check == nil else { return }
         mac.send(.ping)
         check = Task {
-            try? await Task.sleep(for: Self.timeToAnswer)
+            try? await Task.sleep(for: patience)
             guard !Task.isCancelled else { return }
             check = nil
             mac.hangUp()
@@ -388,6 +397,7 @@ final class Link {
         strangers.removeAll { $0 === caller }
         let last = mac
         mac = caller
+        hasToldApps = false
         last?.hangUp()
         onChange(true)
         unsaid.forEach(caller.send)

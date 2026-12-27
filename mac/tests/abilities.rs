@@ -462,3 +462,21 @@ async fn the_home_screen_is_sorted_and_can_be_as_it_was() {
     let mut team = Team { claude: Team::new(&["fail \"Geri alınacak bir şey yok.\""], &[]).claude, ..team };
     assert_eq!(carry_out(&world, "Ana ekranı geri al", lines("Ana ekranı geri al"), &mut team).await.outcome, Outcome::Failed("Geri alınacak bir şey yok.".into()));
 }
+
+/// An app installed since the catalog was told is asked for once, then opened; one that does not exist is refused after that one question.
+#[tokio::test(start_paused = true)]
+async fn an_app_the_catalog_does_not_know_is_asked_for_once() {
+    let world = World::new();
+    world.install("fi.yeni", "Yeni");
+    let mut team = Team::new(&["open \"Yeni\"", "done \"Yeni açık.\""], &["asked"]);
+    let report = carry_out(&world, "Yeni'yi aç", Vec::new(), &mut team).await;
+    assert_eq!((report.outcome, world.apps().0.as_str(), world.apps_asked()), (told("Yeni açık."), "fi.yeni", 1));
+    assert!(report.apps.is_some_and(|apps| apps.iter().any(|app| app.bundle_id == "fi.yeni")));
+
+    let world = World::new();
+    let mut team = Team::new(&["open \"Yok\""], &["asked"]);
+    team.claude.then(&["open \"Yok\""]);
+    team.claude.then(&["fail \"Yok diye bir uygulama yok.\""]);
+    let report = carry_out(&world, "Yok'u aç", Vec::new(), &mut team).await;
+    assert_eq!((report.outcome, world.apps_asked()), (Outcome::Failed("Yok diye bir uygulama yok.".into()), 1));
+}

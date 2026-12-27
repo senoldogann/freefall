@@ -15,8 +15,7 @@ In this order since 2026-12-27, agreed with the owner. Nobody opens a pull reque
    records the phrase anew and says it ten times more, and the log counts. Built meanwhile, `feat/goes-on-listening`: for 5 s after an answer he can go on speaking without a call. Claude is told that nobody called and leaves alone
    what was not said to it: of 72 blind sentences none of 32 remarks to others was acted upon and none of 32 requests was left alone. Open, on the phone: ten talks
    of three requests each, and one evening with a television. If fewer than nine calls of ten are heard even then, line 8 moves up.
-2. The owner renews the Claude sign-in on the Mac before 2027-01-01.
-   Meanwhile built, on `next/2026-12-27`, and put on the phone together on 2026-12-27: a name that is nowhere (below), the day of an alarm (below), which
+2. Built, on `next/2026-12-27`, and put on the phone together on 2026-12-27: a name that is nowhere (below), the day of an alarm (below), which
    step of the phone's own way in failed (needed before line 4), #68 and #69. Proof: the same three tries as on 2026-12-27, and a name that nobody has.
    While the phone is not at hand: a lighter simulator for this and every later iOS project, moved up by the owner on 2026-12-27 (research_notes/2026-12-27-simulator.md).
    Proof: the same tests of the app pass with and without the profile; memory, time and the number of simulators at once measured on this Mac.
@@ -27,7 +26,8 @@ In this order since 2026-12-27, agreed with the owner. Nobody opens a pull reque
 4. The phone goes to iOS 27.3.1 (F8) as soon as the first three are done, not only on 12 January: what breaks then has more days to be mended. Before
    that the image that an update removes is taken off once, to see that the service brings it back. And two things that Mobile Dive does better
    (research_notes/2026-12-27-mobile-dive.md): the Mac is told the port the phone announces instead of always calling 49152, and a pairing that iOS has forgotten is
-   made anew at home. Today both would close every way from outside without a word.
+   told to the owner and made anew by his hand, on a cable (`freefall introduce`, open: tried once), because he may have taken the Mac off the list himself. Today both
+   would close every way from outside without a word. A phone that does not know a Mac says so at once, in 50 ms, unlike one that is away (2026-12-27).
 5. The owner's own requests, first what went wrong, then the slowest tenth, which take 62 % of his waiting. The log tells his requests from
    tests. First of all (J3): the agent goes on too early while he does his part. `Runner::watch` takes a page that has changed and
    holds still for done, so when iOS wanted a phrase three times it took the page back after the first (2026-12-26 18:42). Built the same
@@ -44,7 +44,13 @@ In this order since 2026-12-27, agreed with the owner. Nobody opens a pull reque
    two cities, the first one was of the right kind 24 of 24 times, 0.2 to 0.7 s instead of 8 to 10. On the phone 2026-12-26: 0.5 to 1.2 s without
    a thought, the way there in 4.4 s with two. What was just answered is known
    to Claude for three minutes: "haritada göster" 1.7 s and "ikincisine yol tarifi aç" 2.3 s, both the right place, instead of an empty map after 4.1. Open: behind other apps, by the Action button, where iOS may not tell the place. Then weather, and the slowest tenth, first of all questions to the internet: a second thought after the search
-   (2.3 of 12.7 s, 2026-12-26 22:14) is gone since the same evening, 20 of 20 made-up questions are one line instead of 11. Open: the search itself, 6 s.
+   (2.3 of 12.7 s, 2026-12-26 22:14) is gone since the same evening, 20 of 20 made-up questions are one line instead of 11. The search itself takes 4.0 instead of 5.6 s since 2026-12-27, 28 questions of the exam; on the phone
+   3.9 to 4.2 s from the end of the sentence, before 8 to 13. The weather of another place goes the same way, 4.6 to 5.3 s instead of 9 to 20 (#105). Since the same day a question that is
+   surely for the internet is searched as soon as he pauses, beside the thought: about 1 s less, 3.1 to 4.0 s on the phone. Open: a week of his own questions; how often it is searched for nothing is in the log.
+   Whatever Claude does waits for about 1.03 s of silence first. Since 2026-12-27 the app counts how often he goes on after a sentence that sounded complete (`pauses` in the log,
+   #121). Read from 2027-01-03 on, without the rehearsed ones: below 1 in 50 the pause is halved for such sentences, above it a cut sentence has to be taken up again first.
+   Told since 2026-12-27: what was planned and came to nothing (#115, proved on the phone by ending the service in the middle), a plan that is deleted (#113), and what became of a
+   request when the Mac goes away (#122: after 11 and 19 s instead of about 50; open: on mobile data). Open: a yes that is given while the line is broken is lost and confirmed all the same.
    An alarm "an hour before tomorrow's meeting" was set for today by the real Claude, because "14:00" alone is the next time it is two. Since 2026-12-27 a time without
    its day is sent back where he spoke of a day, and a part of a job names the date: 6 of 6 right at the first try, at night, when it had been wrong twice.
    Whoever is not found: on 2026-12-27 the phone looked 20 s for a name that was nowhere in WhatsApp. What a search has found is gone through once now, and not at all where
@@ -52,16 +58,26 @@ In this order since 2026-12-27, agreed with the owner. Nobody opens a pull reque
    From the comparison with Mobile Dive and the check before the repository becomes public: the yes on the lock screen wants an unlocked phone, and a new Mac his face (built
    2026-12-27; open: tried once on the locked phone); no picture of a page on which a card, an IBAN or a code was hidden; a finger that does not skip lines. "Durdur" now also stops a step that waits for the second opinion (`mac/tests/stop.rs`).
    Pages read with half the questions brought 2 % on made-up pages; the check for the phone lies on `perf/half-the-questions`.
-6. Without the Mac the phone does by itself what needs no thought: abilities and opening apps, nothing that has to be copied to it. Who thinks
-   then is chosen on the page "Beyin": the Claude app through its intent "Ask Claude" in Shortcuts, which counts toward the owner's
-   plan (first to be tried: does it give its text back, unseen, and how fast), the API credit of his team plan, or nobody. After a restart
-   of the phone the app leads him through the way in.
+6. No computer at all (the owner, 2026-12-27; research_notes/2026-12-27-without-a-computer.md): installed, set up and used with nothing but the iPhone. In this order, each with
+   its own proof, because the first two could end it:
+   a. A phone that never saw a Mac: does Developer Mode appear, does the app pair with the phone itself, does it bring the developer image. Needs such a phone.
+   b. A build through TestFlight: does the review let it pass. Researched 2026-12-27: it is the only way that has been seen to work, one app of this kind is there
+      openly; the App Store, other stores and a website of our own are out as Freefall works today. Tried after (a), with everything told to the review.
+      Prepared since 2026-12-27, without code: how the agent lives in the app (c, d; research_notes/2026-12-27-phone-brain-design.md: the hands need no change), what stands
+      between today's app and TestFlight (b), and how English gets in (line 9; research_notes/2026-12-27-english-inventory.md). Open: the pages for pairing and the developer image.
+   c. The brain on the phone: the agent of `mac/` runs there, Claude is asked with a key or the credits of the plan. Until then the phone does by itself what needs no
+      thought: abilities and opening apps. Who thinks is chosen on the page "Beyin"; the Claude app through its intent "Ask Claude" is tried first, because it counts
+      toward the owner's plan (does it give its text back, unseen, and how fast).
+   d. Habits, memory, plans and jobs move to the phone. The Mac stays possible and is not needed.
+   After a restart of the phone the app leads him through the way in.
 7. The Dynamic Island that stays open, in the design the owner chooses. Then the vault, if he says yes.
 8. "Hey ajan, ..." without a touch. iOS's own Vocal Shortcuts hear nothing with a dark screen off the charger (research_notes/2026-12-26-apple.md).
    The owner calls it that way since 2026-12-26 (by which of the two is to be asked): it starts Freefall, but he has to wait before he can say what he wants. Wanted: "Hey ajan, saat kaç" in
    one breath, nothing of it lost. First measured: how long from the phrase to the open microphone (after the Action button it is 0.22 s), and
    whether "Hey Siri, Freefall dinle" is shorter. iOS keeps what is said meanwhile to itself, so one breath probably needs a microphone of our own
    that is always open: tried only with its cost for the battery measured. Dictation writes "heyecan" for "hey ajan".
+9. For others than the owner (2026-12-27, after 6): English in what is shown, said and understood; a setup without help; the phones on which it is proved, by name; a look from
+   outside at its safety; a name of its own; and who pays for the thinking.
 
 ## How to work with this file
 
@@ -83,7 +99,9 @@ In this order since 2026-12-27, agreed with the owner. Nobody opens a pull reque
       the app rang and nobody could come in, because iOS had taken its listening socket away and it did not notice (#19). Open:
       that fix on the phone, then the proof.
 - [x] F4 Nothing irreversible without consent: rule plus second isolated Claude. Proof 2026-12-24: 33 of 33 cases right.
-- [x] F5 Schedules, also on a locked phone. Proof 2026-12-24: woke, unlocked, did it, spoke, locked again.
+- [x] F5 Schedules, also on a locked phone. Proof 2026-12-24: woke, unlocked, did it, spoke, locked again. Failed once on 2026-12-27: the passcode
+      page did not come, because the Mac pressed exactly two keys and iOS lost some of them. It takes two to five; since #89 it presses until the page is
+      there. Proof the same day: a planned job after 47 min of a locked phone, open after 7.8 s and done 8.9 s later.
 - [x] F6 Double Back Tap starts listening behind any app. Proof 2026-12-24: confirmed by the owner.
 - [x] F7 Work away from home. Lockdown refuses whoever comes through a VPN, RemotePairing does not: the Mac was introduced to
       the phone once (`freefall install`, nothing to see on the phone) and comes through the owner's Tailscale network, at home,
@@ -101,6 +119,7 @@ In this order since 2026-12-27, agreed with the owner. Nobody opens a pull reque
 - [x] F9 A new version reaches phone and Mac while the phone is away: `tools/deliver.sh`, over Tailscale, as soon as the phone is on some
       Wi-Fi (#31). Proof 2026-12-25: seven times into another Wi-Fi, the app answered afterwards; both parts in 53 s
       since the app is 47 instead of 62 MB (#48). If the phone leaves the Wi-Fi meanwhile, the Mac gets in again only at the next one.
+      The Mac goes first since 2026-12-27 (#88), so a phone that leaves does not end up newer than the Mac: 35 s for both.
 
 ## 2 Speed
 
