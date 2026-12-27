@@ -137,20 +137,22 @@ async fn greet_eyes(tunnel: &mut AdapterHandle, services: &RsdHandshake) -> Resu
 impl Phone {
     /// After something else read the screen, which ends our reading.
     pub async fn reopen_eyes(&mut self) -> Result<(), PhoneError> {
-        self.reopen_eyes_tracked(&mut |_, _| {}).await
+        self.reopen_eyes_tracked(&mut |_, _| {}).await?;
+        self.has_new_reader = true;
+        Ok(())
     }
 
+    /// For whoever has not begun yet: `take_new_reader` tells only of those that were replaced in the middle of something.
     pub(crate) async fn reopen_eyes_tracked(&mut self, mark: MarkService<'_>) -> Result<(), PhoneError> {
         let (eyes, companion) = open_eyes(&mut self.route.tunnel, &self.route.services, mark).await?;
         (self.eyes, self.companion) = (Arc::new(eyes), companion);
         self.calm = None;
-        self.has_new_reader = true;
         self.guard = Guard::over(&self.eyes, self.route.tunnel.clone(), self.route.services.clone());
         info!("the screen reader is a new one");
         Ok(())
     }
 
-    /// Whether the screen reader was replaced since this was asked last.
+    /// Whether the screen reader was replaced in the middle of something since this was asked last.
     pub fn take_new_reader(&mut self) -> bool {
         std::mem::take(&mut self.has_new_reader)
     }

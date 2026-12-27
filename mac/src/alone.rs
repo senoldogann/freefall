@@ -49,8 +49,8 @@ pub struct LocalPhone {
     last_app: Option<String>,
     /// Tells when the phone is locked or opened, so that nobody has to ask before every step: asking takes most of a second.
     news: Option<News>,
-    /// About the last thing that was done, if it took long or needed a new screen reader, and how much of it the question took whether the
-    /// phone is locked.
+    /// About the last thing that was done, if it took long or needed a new screen reader in the middle, and how much of it the question took
+    /// whether the phone is locked.
     slow: Option<String>,
     asked_lock: Duration,
     service_failure: Option<RouteFailure>,
@@ -178,7 +178,7 @@ impl LocalPhone {
         reply
     }
 
-    /// What took long or needed a new screen reader, for the diary.
+    /// What took long or needed a new screen reader in the middle, for the diary.
     pub fn take_slow(&mut self) -> Option<String> {
         self.slow.take()
     }

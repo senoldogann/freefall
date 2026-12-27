@@ -109,7 +109,7 @@ pub struct Phone {
     eyes: Arc<Session>,
     /// Keeps iOS from building trees for the eyes.
     companion: Companion,
-    /// The screen reader had ended and was replaced, and nobody has told yet.
+    /// The screen reader was replaced in the middle of something, and nobody has told yet.
     has_new_reader: bool,
     /// Since when the companion is gone, and how many trees had come by then.
     calm: Option<(Instant, usize)>,
