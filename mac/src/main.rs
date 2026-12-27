@@ -32,6 +32,11 @@ enum Command {
         #[arg(long)]
         phone: String,
     },
+    /// Introduces this Mac to the phone on the cable anew, when the phone does not know it any more
+    Introduce {
+        #[arg(long)]
+        phone: String,
+    },
     /// Puts an app that was built here on the phone, wherever that is. Stop the service first
     #[command(hide = true)]
     Put {
@@ -94,6 +99,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             return Ok(freefall::serve::serve(&phone).await?);
         }
         Command::Install { phone } => return Ok(freefall::setup::install(&phone).await?),
+        Command::Introduce { phone } => return Ok(freefall::setup::introduce(&phone).await?),
         Command::Put { phone, app } => {
             let Err(error) = freefall::setup::put(&phone, &app).await else { return Ok(()) };
             eprintln!("{error}");

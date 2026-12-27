@@ -69,7 +69,8 @@ passed on the phone.
   and start it again when they are done.
 - The library does not check who answers at the phone's end. RemotePairing is used only at addresses Tailscale vouches for
   (`mac/src/remote.rs`), and in the network at home the phone has to show the certificate of the pairing (`mac/src/neighbour.rs`);
-  `lab <UDID> home` tries that way alone. A new pairing is made on a cable only.
+  `lab <UDID> home` tries that way alone. A new pairing is made on a cable only: `freefall introduce --phone <UDID>` and then
+  `freefall install`, when the log says `idevice 103/5` at `PairingCheck`. The phone answers that to a Mac it does not know (measured 2026-12-27).
 - Build output lives in `~/Library/Caches/freefall`, never in the project.
 - An unsigned rebuild loses the Keychain items and the local network permission of the service.
 - Plans, habits, facts and usage are sealed with a key from the Keychain. If it is refused, sign the program; a new key in its

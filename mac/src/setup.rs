@@ -42,13 +42,20 @@ pub enum SetupError {
     Store(#[from] StoreError),
 }
 
+/// Has the phone on the cable know this Mac, and keeps what lets it in. A record from before is replaced only once the phone has taken the
+/// new one. A service that runs still has the old one until it is started anew.
+pub async fn introduce(udid: &str) -> Result<(), SetupError> {
+    let door = way::on_cable(udid).await?;
+    way::allow_network(&door).await?;
+    store::keep_introduction(udid, &remote::introduce(door.as_ref()).await?)?;
+    Ok(())
+}
+
 /// Copies this program to a place where rebuilding does not disturb it and has macOS keep it running.
 pub async fn install(udid: &str) -> Result<(), SetupError> {
     // a phone that knows this Mac does not have to be there, so a new version can be installed while its owner is away
     if store::introduction(udid).is_none() {
-        let door = way::on_cable(udid).await?;
-        way::allow_network(&door).await?;
-        store::keep_introduction(udid, &remote::introduce(door.as_ref()).await?)?;
+        introduce(udid).await?;
     }
     let (folder, agent) = (store::folder(), agent());
     let program = folder.join("freefall");
