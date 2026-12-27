@@ -258,6 +258,12 @@ final class Link {
         if case .note = message { unsaid = Array(unsaid.suffix(Self.mostUnsaid - 1)) + [message] }
     }
 
+    /// Where the Mac is called. An app that was deleted has forgotten it, and is told by a link from the Mac's own page.
+    func believe(_ address: String, _ proof: String) {
+        guard let key, key.accepts(proof, of: "bell", for: address) else { return }
+        UserDefaults.standard.set(address, forKey: Self.addressKey)
+    }
+
     /// Whether the phone can be read and pressed by its own tunnel now, and once what apps it has, as the engine wrote them.
     func tell(isReady: Bool, isOutside: Bool, apps: String?) {
         mac?.send(line: #"{"type":"local","ready":\#(isReady),"is_outside":\#(isOutside),"apps":\#(apps ?? "[]")}"#)
@@ -344,9 +350,7 @@ final class Link {
         case .pong: break
         // believed only of whoever knows the key, because he hears every call from then on
         case .bell:
-            if let address = message.address, let proof = message.proof, let key, key.accepts(proof, of: "bell", for: address) {
-                UserDefaults.standard.set(address, forKey: Self.addressKey)
-            }
+            if let address = message.address, let proof = message.proof { believe(address, proof) }
         case .introduction: if let locked = message.record, let record = caller.open(locked) { onIntroduction(record) }
         default: onMessage(message)
         }
