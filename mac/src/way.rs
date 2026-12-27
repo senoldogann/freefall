@@ -2,8 +2,8 @@
 //! network the Mac and the phone share.
 //!
 //! macOS lists phones on the Wi-Fi only if it recognises their hardware address, and an iPhone that keeps its address
-//! private is not recognised. So this looks for what iPhones announce to Macs and lets the pairing decide: a phone that
-//! was never paired with this Mac refuses it.
+//! private is not recognised. So this looks for what iPhones announce to Macs and lets the pairing decide, on both sides
+//! (`crate::neighbour`).
 
 use std::collections::BTreeSet;
 use std::fmt::Debug;
@@ -15,7 +15,7 @@ use astro_dnssd::{ServiceBrowserBuilder, ServiceEventType};
 use idevice::core_device_proxy::CoreDeviceProxy;
 use idevice::heartbeat::HeartbeatClient;
 use idevice::lockdown::LockdownClient;
-use idevice::provider::{IdeviceProvider, TcpProvider, UsbmuxdProvider};
+use idevice::provider::{IdeviceProvider, UsbmuxdProvider};
 use idevice::rsd::RsdHandshake;
 use idevice::tcp::handle::AdapterHandle;
 use idevice::usbmuxd::{Connection, UsbmuxdAddr, UsbmuxdConnection};
@@ -24,6 +24,7 @@ use tokio::task::JoinHandle;
 use tokio::time::Instant;
 use tracing::info;
 
+use crate::neighbour::Neighbour;
 use crate::remote::{self, Answer, Calls, Control, Lines, OwnedAddress, OwnerPhones};
 use crate::store::{self, StoreError};
 
@@ -56,6 +57,8 @@ const OUTSIDE: Ipv4Addr = Ipv4Addr::new(192, 0, 2, 1);
 pub enum WayError {
     #[error("the iPhone is neither on a cable nor on this network (others there: {others:?})")]
     NotFound { others: Vec<String> },
+    #[error("connect the iPhone with a cable once, to introduce this Mac to it")]
+    NoCable,
     #[error("this Mac's {service} does not answer: {source}")]
     Mac { service: &'static str, source: IdeviceError },
     #[error("cannot look for phones on the network: {0}")]
@@ -339,7 +342,7 @@ impl Way {
         })
     }
 
-    async fn search_anywhere(&mut self, there: Anywhere, usb: &mut UsbmuxdConnection) -> Result<Found<Route, TcpProvider>, WayError> {
+    async fn search_anywhere(&mut self, there: Anywhere, usb: &mut UsbmuxdConnection) -> Result<Found<Route, Neighbour>, WayError> {
         let status = match self.owned {
             Some(_) => None,
             None => Some(self.owner_phones(there.address).await),
@@ -387,22 +390,12 @@ impl Way {
         }
     }
 
-    /// The phone on a cable or in this network, as lockdown knows it.
-    pub async fn door(&mut self) -> Result<(Door, Kind), WayError> {
-        let mut usb = UsbmuxdConnection::default().await.map_err(on_mac("cable service"))?;
-        if let Some(cable) = cable(&mut usb, &self.udid).await? {
-            return Ok((Box::new(cable), Kind::Cable));
-        }
-        Ok((Box::new(self.neighbour(&mut usb).await?), Kind::Network))
-    }
-
-    /// Finds the phone in this network. Another one refuses the pairing.
-    async fn neighbour(&mut self, usb: &mut UsbmuxdConnection) -> Result<TcpProvider, WayError> {
+    /// Finds the phone in this network. Another one refuses the pairing, and whoever only pretends to be it is refused.
+    async fn neighbour(&mut self, usb: &mut UsbmuxdConnection) -> Result<Neighbour, WayError> {
         let pairing_file = usb.get_pair_record(&self.udid).await.map_err(on_mac("pairing"))?;
         let knock = async |addr: IpAddr| {
-            let door = TcpProvider { addr, scope_id: None, pairing_file: pairing_file.clone(), label: LABEL.to_owned() };
-            let session = async { LockdownClient::connect(&door).await?.start_session(&door.pairing_file).await };
-            tokio::time::timeout(TIME_TO_ANSWER, session).await.map_err(|_| "silent".to_owned())?.map_err(|error| format!("{error:?}"))?;
+            let door = Neighbour::new(addr, &pairing_file).map_err(|error| format!("{error:?}"))?;
+            tokio::time::timeout(TIME_TO_ANSWER, door.session()).await.map_err(|_| "silent".to_owned())?.map_err(|error| format!("{error:?}"))?;
             Ok::<_, String>(door)
         };
         if let Some(address) = self.last
@@ -491,6 +484,13 @@ fn on_phone(service: &'static str) -> impl Fn(IdeviceError) -> WayError {
     move |source| WayError::Phone { service, source }
 }
 
+/// The phone on a cable, where nobody else can answer. Only there this Mac is introduced to it.
+pub async fn on_cable(udid: &str) -> Result<Door, WayError> {
+    let mut usb = UsbmuxdConnection::default().await.map_err(on_mac("cable service"))?;
+    let cable = cable(&mut usb, udid).await?.ok_or(WayError::NoCable)?;
+    Ok(Box::new(cable))
+}
+
 async fn cable(usb: &mut UsbmuxdConnection, udid: &str) -> Result<Option<UsbmuxdProvider>, WayError> {
     let devices = usb.get_devices().await.map_err(on_mac("cable service"))?;
     let ours = devices.into_iter().find(|device| device.udid == udid && device.connection_type == Connection::Usb);
@@ -498,19 +498,10 @@ async fn cable(usb: &mut UsbmuxdConnection, udid: &str) -> Result<Option<Usbmuxd
 }
 
 /// The heartbeat has to be there before the tunnel, or iOS closes the tunnel at once.
-async fn enter(door: &TcpProvider) -> Result<(CoreDeviceProxy, Pulse), IdeviceError> {
-    let mut lockdown = LockdownClient::connect(door).await?;
-    let is_legacy = lockdown.start_session(&door.pairing_file).await?;
-    let mut service = async |name: std::borrow::Cow<'static, str>| {
-        let (port, is_encrypted) = lockdown.start_service(name).await?;
-        let mut stream = door.connect(port).await?;
-        if is_encrypted {
-            stream.start_session(&door.pairing_file, is_legacy).await?;
-        }
-        Ok::<_, IdeviceError>(stream)
-    };
-    let pulse = Pulse::start(HeartbeatClient::new(service(HeartbeatClient::service_name()).await?));
-    let tunnel = CoreDeviceProxy::new(service(CoreDeviceProxy::service_name()).await?).await?;
+async fn enter(door: &Neighbour) -> Result<(CoreDeviceProxy, Pulse), IdeviceError> {
+    let mut session = door.session().await?;
+    let pulse = Pulse::start(HeartbeatClient::new(session.service(&HeartbeatClient::service_name()).await?));
+    let tunnel = CoreDeviceProxy::new(session.service(&CoreDeviceProxy::service_name()).await?).await?;
     Ok((tunnel, pulse))
 }
 

@@ -10,7 +10,7 @@ use crate::core::action::Direction;
 use crate::core::atlas::Step;
 use crate::core::ledger::State;
 use crate::core::screen::{self, HOME_SCREEN, Role, Screen};
-use crate::core::{guard, links};
+use crate::core::{guard, links, prompt};
 use crate::phone::{PhoneError, Spot};
 use crate::ports::{Device, Mind};
 use crate::watch::{self, Pages};
@@ -142,7 +142,7 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
             Direction::Up => "This is not all of it. If what you look for is not here, your only line now is read up 5.",
             Direction::Down => "This is not all of it. If what you look for is not here, your only line now is read down 5.",
         };
-        Ok(format!("this stands there, from top to bottom{what}:\n{}\n{rest}", found.join("\n")))
+        Ok(format!("this stands there, from top to bottom{what}:\n<read>\n{}\n</read>\n{rest}", prompt::disarm(&found.join("\n"))))
     }
 
     pub(super) async fn back(&mut self) -> Result<bool, Stop> {

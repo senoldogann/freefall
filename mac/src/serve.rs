@@ -564,7 +564,7 @@ impl Service {
                         ahead.look(|last| phone.look_ahead(last));
                     }
                 }
-                Some(Some(FromApp::Task { id, text })) => {
+                Some(Some(FromApp::Task { id, text, is_called })) => {
                     if let Some(last_word) = last_word.take() {
                         info!(quiet_ms = last_word.elapsed().as_millis(), "sentence complete");
                     }
@@ -574,7 +574,7 @@ impl Service {
                     if !self.is_begun(&id) {
                         let page = ahead.page().await.cloned().map(|page| agent::shown(&phone, page, &text));
                         ahead.forget();
-                        let wish = Wish { id: &id, is_watched: true, request: &text, words: &text, is_new_talk: false, page: page.as_ref(), share: None };
+                        let wish = Wish { id: &id, is_watched: true, request: &text, words: &text, is_called, is_new_talk: false, page: page.as_ref(), share: None };
                         let begun = Instant::now();
                         let result = self.fulfil(wish, guess.take(), Reach::Here(&mut phone), &catalog, app.as_mut()).await?;
                         self.keeper.worked(begun);

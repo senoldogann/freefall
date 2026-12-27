@@ -8,6 +8,7 @@ use super::{ARRIVAL, Agent, PATIENCE, QUIET, QUIET_SCROLL, Stop, refuse};
 use crate::core::action::{Aim, Direction};
 use crate::core::atlas::Step;
 use crate::core::guard::{self, Risk};
+use crate::core::proof::finds_nothing;
 use crate::core::screen::{self, Found, Item, Role, Screen};
 use crate::core::words::fold;
 use crate::phone::Spot;
@@ -150,6 +151,10 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
 
     /// Scrolls down for a name, and if it is nowhere there back to the top, and down from there if the page did not begin at its top.
     pub(super) async fn search(&mut self, name: &str) -> Result<Option<Item>, Stop> {
+        let is_searched_for = screen::is_searched_for(&self.now, name);
+        if is_searched_for && finds_nothing(&self.now) {
+            return Ok(None);
+        }
         let before = self.now.clone();
         let (found, pages) = self.search_further_down(name).await?;
         // a talk opens at its end, and whoever reads it there must not find himself among old messages
@@ -162,7 +167,8 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         if let Some(item) = self.appears(name, Duration::ZERO).await? {
             return Ok(Some(item));
         }
-        if screen::reads_much_the_same(&self.now, &before) {
+        // the results of a search are what they are: nobody goes through them twice
+        if is_searched_for || screen::reads_much_the_same(&self.now, &before) {
             return Ok(None);
         }
         let (found, _) = self.search_further_down(name).await?;

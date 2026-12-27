@@ -1,0 +1,161 @@
+import Synchronization
+import Testing
+
+struct KeeperTests {
+    @Test("An opening that succeeds after cancellation is kept and watched")
+    func keepsCancelledSuccess() async throws {
+        let route = RouteProbe()
+        let keeper = Keeper(holder: route, tell: { _ in }, note: { _ in })
+        await keeper.begin(through: 1)
+        try await wait(for: "the first attempt") { await route.attempts == 1 }
+
+        await keeper.moved(to: .mobile)
+        await route.complete(1, with: .ready(ms: 0, after: []))
+
+        try await wait(for: "a watch on the open way") { await route.isWatched }
+        #expect(await route.cancelled[1] == true)
+        #expect(await keeper.state.hasWay)
+        await route.endWatch()
+    }
+
+    @Test("A network change checks the engine before cancelling an opening")
+    func checksBeforeCancelling() async throws {
+        let route = RouteProbe()
+        let keeper = Keeper(holder: route, tell: { _ in }, note: { _ in })
+        await keeper.begin(through: 1)
+        try await wait(for: "the first attempt") { await route.attempts == 1 }
+
+        await route.pauseNextCheck()
+        let movement = Task { await keeper.moved(to: .mobile) }
+        try await wait(for: "the engine check") { await route.isChecking }
+        await route.complete(1, with: .ready(ms: 0, after: []))
+        try await wait(for: "a watch while the check is pending") { await route.isWatched }
+        #expect(await route.cancelled[1] == false)
+
+        await route.finishCheck()
+        await movement.value
+        #expect(await keeper.state.hasWay)
+        #expect(await route.attempts == 1)
+        await route.endWatch()
+    }
+
+    @Test("A check that finds no open way replaces an attempt still in flight")
+    func replacesAnOpening() async throws {
+        let route = RouteProbe()
+        let keeper = Keeper(holder: route, tell: { _ in }, note: { _ in })
+        await keeper.begin(through: 1)
+        try await wait(for: "the first attempt") { await route.attempts == 1 }
+
+        await keeper.check()
+        try await wait(for: "a replacement before the first attempt finishes") { await route.attempts == 2 }
+        await route.complete(1, with: .failed([]))
+        try await wait(for: "the first attempt to return") { await route.cancelled[1] != nil }
+        await route.complete(2, with: .ready(ms: 0, after: []))
+
+        try await wait(for: "a watch on the replacement") { await route.isWatched }
+        #expect(await route.cancelled[1] == true)
+        #expect(await route.cancelled[2] == false)
+        #expect(await keeper.state.hasWay)
+        await keeper.moved(to: .mobile)
+        await route.endWatch()
+    }
+
+    @Test("Finding the engine already open leaves the pending attempt alone")
+    func findingAnOpenWayDoesNotCancel() async throws {
+        let route = RouteProbe()
+        let keeper = Keeper(holder: route, tell: { _ in }, note: { _ in })
+        await keeper.begin(through: 1)
+        try await wait(for: "the first attempt") { await route.attempts == 1 }
+
+        await route.foundOpenWay()
+        await keeper.check()
+        await route.complete(1, with: .ready(ms: 0, after: []))
+
+        try await wait(for: "the first attempt to return") { await route.cancelled[1] != nil }
+        #expect(await route.cancelled[1] == false)
+        #expect(await keeper.state.hasWay)
+        await keeper.moved(to: .mobile)
+        await route.endWatch()
+    }
+
+    @Test("An opening failure publishes a diagnostic without requesting an engine check")
+    func reportsFailurePassively() async throws {
+        let route = RouteProbe()
+        let updates = Mutex<[Keeper.Update]>([])
+        let keeper = Keeper(holder: route, tell: { update in updates.withLock { $0.append(update) } }, note: { _ in })
+        await keeper.begin(through: 1)
+        try await wait(for: "the first attempt") { await route.attempts == 1 }
+
+        let failure = RouteWire.Failure(stage: .firstTCP, ms: 1, port: 49152, portSource: .usual, service: nil, error: "ConnectionRefused")
+        await route.complete(1, with: .failed([failure]))
+
+        try await wait(for: "the diagnostic") { await keeper.state.routeFailures == [failure] }
+        let published = updates.withLock { $0 }
+        #expect(published == [.state, .diagnostics])
+        await keeper.moved(to: .mobile)
+    }
+
+    private func wait(for event: Comment, _ happened: () async -> Bool) async throws {
+        let until = ContinuousClock.now + .seconds(2)
+        while ContinuousClock.now < until {
+            if await happened() { return }
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        try #require(await happened(), event)
+    }
+}
+
+/// Holds each engine reply until the test decides which of the concurrent calls is answered first.
+private actor RouteProbe: RouteHolding {
+    private(set) var attempts = 0
+    private(set) var cancelled: [Int: Bool] = [:]
+    private(set) var isWatched = false
+    private var pending: [Int: CheckedContinuation<Holder.Opening, Never>] = [:]
+    private var check: CheckedContinuation<Void, Never>?
+    private var shouldPauseNextCheck = false
+    private var hasOpenWay = false
+    private let watch = AsyncStream<String>.makeStream()
+
+    func open() async -> Holder.Opening {
+        attempts += 1
+        let attempt = attempts
+        let answer = await withCheckedContinuation { pending[attempt] = $0 }
+        cancelled[attempt] = Task.isCancelled
+        return answer
+    }
+
+    func complete(_ attempt: Int, with answer: Holder.Opening) {
+        if case .ready = answer { hasOpenWay = true }
+        pending.removeValue(forKey: attempt)?.resume(returning: answer)
+    }
+
+    var isChecking: Bool { check != nil }
+
+    func pauseNextCheck() { shouldPauseNextCheck = true }
+
+    func finishCheck() {
+        check?.resume()
+        check = nil
+    }
+
+    func isOpen() async -> Bool {
+        if shouldPauseNextCheck {
+            shouldPauseNextCheck = false
+            await withCheckedContinuation { check = $0 }
+        }
+        return hasOpenWay
+    }
+
+    func foundOpenWay() { hasOpenWay = true }
+
+    func untilGone() async -> String {
+        isWatched = true
+        for await reason in watch.stream { return reason }
+        return "test ended"
+    }
+
+    func endWatch() { watch.continuation.finish() }
+    func drop() async { hasOpenWay = false }
+    func work(_ op: String) async -> Holder.Work? { nil }
+    func rest() async {}
+}

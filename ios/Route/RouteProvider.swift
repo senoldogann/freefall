@@ -26,6 +26,8 @@ final class RouteProvider: NEPacketTunnelProvider, @unchecked Sendable {
     private let (networks, enter) = AsyncStream<Keeper.Network>.makeStream()
     /// When the phone fell asleep.
     private let asleep = Mutex<Date?>(nil)
+    /// The sleeps that the diary has not heard of yet.
+    private let naps = Mutex(Naps.none)
     /// Whoever sleeps for longer has lost what was open to the outside, as Tailscale's own app takes it.
     private static let longSleep: TimeInterval = 600
 
@@ -71,15 +73,24 @@ final class RouteProvider: NEPacketTunnelProvider, @unchecked Sendable {
 
     override func sleep(completionHandler: @escaping () -> Void) {
         asleep.withLock { $0 = .now }
-        Diary.note("the phone falls asleep")
         completionHandler()
     }
 
     override func wake() {
         Task { await keeper.check() }
         let since = asleep.withLock { $0.take() }
-        Diary.note("the phone wakes")
-        if let since, Date.now.timeIntervalSince(since) > Self.longSleep { Self.tellNetwork(of: paths.currentPath) }
+        guard let slept = since.map({ Date.now.timeIntervalSince($0) }) else { return }
+        noteNap(of: slept)
+        if slept > Self.longSleep { Self.tellNetwork(of: paths.currentPath) }
+    }
+
+    private func noteNap(of slept: TimeInterval) {
+        let line = naps.withLock { naps in
+            let all = naps.with(slept)
+            naps = all.line == nil ? all : .none
+            return all.line
+        }
+        if let line { Diary.note(line) }
     }
 
     override func handleAppMessage(_ message: Data, completionHandler: ((Data?) -> Void)?) {
@@ -90,6 +101,8 @@ final class RouteProvider: NEPacketTunnelProvider, @unchecked Sendable {
             switch wish {
             case .state:
                 await keeper.check()
+                answer?(try? JSONEncoder().encode(await keeper.state))
+            case .diagnostics:
                 answer?(try? JSONEncoder().encode(await keeper.state))
             case .login:
                 tailnet_login()
@@ -107,8 +120,12 @@ final class RouteProvider: NEPacketTunnelProvider, @unchecked Sendable {
     }
 
     /// The app may sleep. What it missed it asks for when it wakes.
-    private static let tellApp: @Sendable () -> Void = {
-        CFNotificationCenterPostNotification(CFNotificationCenterGetDarwinNotifyCenter(), CFNotificationName(RouteWire.changed as CFString), nil, nil, true)
+    private static let tellApp: @Sendable (Keeper.Update) -> Void = { update in
+        let name = switch update {
+        case .state: RouteWire.changed
+        case .diagnostics: RouteWire.diagnosticsChanged
+        }
+        CFNotificationCenterPostNotification(CFNotificationCenterGetDarwinNotifyCenter(), CFNotificationName(name as CFString), nil, nil, true)
     }
 
     // MARK: packets

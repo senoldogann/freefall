@@ -4,7 +4,7 @@ import SwiftUI
 
 /// The iPhones that screens are tried on.
 public enum Model: String, CaseIterable, Sendable {
-    /// The owner's, iPhone 17 Pro Max.
+    /// iPhone 17 Pro Max.
     case large
     /// iPhone 17 Pro.
     case usual

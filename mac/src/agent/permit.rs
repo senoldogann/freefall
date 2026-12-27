@@ -47,9 +47,7 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         self.leave_trail(button);
         let start = Instant::now();
         while start.elapsed() < TIME_FOR_A_FACE {
-            if *self.task.stopped.borrow() {
-                return Err(Stop::Ended(Box::new(Outcome::Stopped)));
-            }
+            self.make_way()?;
             let screen = self.glance().await?;
             if signin::offer(&screen).is_none() {
                 self.moving = Some(Moving { from: std::mem::replace(&mut self.now, screen), since: Instant::now(), awaited: None });
@@ -86,6 +84,8 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         if let Verdict::Ask(risk, times) = guard::judge(risk, &self.record) {
             self.ask_consent(risk, times + self.task.book.times(risk), control).await?;
         }
+        // he may have stopped it while the control was looked for
+        self.make_way()?;
         Ok(self.task.book.pressed(&self.now, control, now())?)
     }
 
@@ -112,7 +112,10 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         let page = self.heading();
         let goal = self.task.book.goal();
         let question = Question { risk, times, owner: self.task.words, people: &self.people, part: &goal, app: &self.now.app, page: &page, control, written: &self.written, trail: &self.trail };
-        match self.task.consent.find(&question, self.task.book.answer()).await? {
+        let step = self.task.consent.find(&question, self.task.book.answer()).await?;
+        // he may have stopped it meanwhile, and what is in the book counts as done until somebody has looked
+        self.make_way()?;
+        match step {
             Step::Free => {
                 self.was_harmless = true;
                 self.denials = 0;

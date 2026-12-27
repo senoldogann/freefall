@@ -19,7 +19,7 @@ enum PrivateNetwork {
     static func ring(at address: String) {
         var there = sockaddr_in()
         (there.sin_len, there.sin_family, there.sin_port) = (UInt8(MemoryLayout<sockaddr_in>.size), sa_family_t(AF_INET), bell.bigEndian)
-        guard inet_pton(AF_INET, address, &there.sin_addr) == 1, isPrivate(there.sin_addr) else { return }
+        guard reaches(address), inet_pton(AF_INET, address, &there.sin_addr) == 1 else { return }
         let door = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP)
         guard door >= 0 else { return }
         defer { close(door) }
@@ -34,6 +34,12 @@ enum PrivateNetwork {
         guard String(cString: interface.ifa_name).hasPrefix("utun"), let socket = interface.ifa_addr, socket.pointee.sa_family == sa_family_t(AF_INET) else { return nil }
         let address = socket.withMemoryRebound(to: sockaddr_in.self, capacity: 1) { $0.pointee.sin_addr }
         return isPrivate(address) ? bytes(of: address).map(String.init).joined(separator: ".") : nil
+    }
+
+    /// Whether this is an address inside such a network.
+    static func reaches(_ address: String) -> Bool {
+        var there = in_addr()
+        return inet_pton(AF_INET, address, &there) == 1 && isPrivate(there)
     }
 
     private static func isPrivate(_ address: in_addr) -> Bool {

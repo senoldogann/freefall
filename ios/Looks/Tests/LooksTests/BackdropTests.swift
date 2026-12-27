@@ -20,9 +20,10 @@ struct BackdropTests {
                 // the words have the strong colour only for what is going on, not for what came of it
                 let roles: [KeyPath<Palette, Swatch>] = part == .ideas || phase.isBusy ? [\.ink, \.soft, \.signalText] : [\.ink, \.soft]
                 for frame in parts[part] ?? [] {
+                    let samples = pixels.samples(in: seen(frame, above: bar), every: 6)
                     for role in roles {
                         let shade = look.palette[keyPath: role].shade(variant.scheme, variant.contrast)
-                        let worst = pixels.samples(in: seen(frame, above: bar), every: 6).map { Contrast.ratio(shade, on: $0) }.min() ?? 21
+                        let worst = samples.map { Contrast.ratio(shade, on: $0) }.min() ?? 21
                         // in the list this colour only repeats what a warning sign says already
                         let least = part == .ideas && role == \.signalText ? 3 : 4.5
                         #expect(worst >= least, "\(role) in \(part), \(variant), is \(worst.formatted(.number.precision(.fractionLength(2)))) to 1, needs \(least)")
@@ -53,9 +54,10 @@ struct BackdropTests {
                     : AnyView(look.drawing.anyBackdrop(state.flight).wearing(taste))
                 let pixels = try #require(Pixels(try camera.photograph(view.environment(\._colorSchemeContrast, variant.contrast), size: Model.large.size, scale: 1, isDark: variant.scheme == .dark), scale: 1))
                 for (place, roles) in [(seen, name == "short" ? [\Palette.ink, \.soft] : [\Palette.ink, \.soft, \.signalText])] + keys.map({ ($0, [\Palette.signalText]) }) {
+                    let samples = pixels.samples(in: place, every: 6)
                     for role in roles {
                         let shade = look.palette[keyPath: role].shade(variant.scheme, variant.contrast)
-                        let worst = pixels.samples(in: place, every: 6).map { Contrast.ratio(shade, on: $0) }.min() ?? 21
+                        let worst = samples.map { Contrast.ratio(shade, on: $0) }.min() ?? 21
                         #expect(worst >= 4.5, "\(role) \(name) at \(place), \(variant), is \(worst.formatted(.number.precision(.fractionLength(2)))) to 1")
                     }
                 }

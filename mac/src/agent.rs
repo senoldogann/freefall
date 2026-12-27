@@ -111,6 +111,8 @@ pub struct Task<'a, M> {
     pub layouts: &'a mut Layouts,
     /// What is remembered about the owner and fits this.
     pub facts: Vec<String>,
+    /// He called for it. Otherwise it was heard after an answer and may have been said to somebody else (`prompt::NOT_CALLED`).
+    pub is_called: bool,
     /// What he said last and what he heard (`prompt::before`).
     pub before: String,
     /// The maps of his apps, and those that this conversation has heard.
@@ -355,12 +357,12 @@ pub async fn read(phone: &impl Device, owner: &str, last: &Screen) -> Result<Scr
 /// The same for a page that was read already.
 pub fn shown(phone: &impl Device, page: ax::Page, owner: &str) -> Screen {
     let ax::Page { elements, bundle_id } = page;
-    let (elements, has_secret) = phone.conceal(elements, conceal::asks_for_code(owner));
+    let conceal::Concealed { elements, has_secret, has_masked_number } = phone.conceal(elements, conceal::asks_for_code(owner));
     let name = elements.first().map(|root| root.label.clone()).unwrap_or_default();
     if bundle_id == guard::VAULT {
         return Screen { app: name, bundle_id, has_secret: true, ..Screen::default() };
     }
-    Screen { bundle_id, has_secret, ..screen::encode(&name, &elements) }
+    Screen { bundle_id, has_secret, has_masked_number, ..screen::encode(&name, &elements) }
 }
 
 /// How many places are asked about in Control Center, which has four columns, and in a list.
@@ -388,8 +390,8 @@ pub async fn scan_panel(phone: &impl Device, owner: &str, panel: Place) -> Resul
         return Ok(None);
     }
     let elements = std::iter::once(below).chain(elements.iter().filter(is_of_ios).cloned()).collect();
-    let (elements, has_secret) = phone.conceal(elements, conceal::asks_for_code(owner));
-    Ok(Some(Screen { bundle_id: HOME_SCREEN.into(), has_secret, ..screen::encode(name, &elements) }))
+    let conceal::Concealed { elements, has_secret, has_masked_number } = phone.conceal(elements, conceal::asks_for_code(owner));
+    Ok(Some(Screen { bundle_id: HOME_SCREEN.into(), has_secret, has_masked_number, ..screen::encode(name, &elements) }))
 }
 
 /// The map of the app a request names, or else of the one on the screen, if this conversation has not heard it yet, and which it has
@@ -447,7 +449,7 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
             },
         };
         // he looks at what he names, so nobody is asked where it is
-        if !is_asked && task.known.is_empty() && task.request == task.words {
+        if !is_asked && task.is_called && task.known.is_empty() && task.request == task.words {
             task.known = abilities::at_hand(task.words, &now).unwrap_or_default();
         }
         Self::new(phone, catalog, task, now, notify).solve(brain, is_asked).await
@@ -499,6 +501,10 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
                     walk.results.push(NO_PICTURE.into());
                     None
                 }
+                true if self.now.has_masked_number => {
+                    walk.results.push(NO_PICTURE_OF_NUMBER.into());
+                    None
+                }
                 true => match self.phone.picture().await {
                     Ok(picture) => Some(picture),
                     // most pages can be gone on with all the same, and a request must not end for this
@@ -541,11 +547,13 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
         let mut explained: Vec<String> = Vec::new();
         loop {
             let line = tokio::select! {
-                line = lines.next_whole() => line?,
+                // a line that is ready must not come before his stop
+                biased;
                 _ = self.task.stopped.wait_for(|stopped| *stopped) => {
                     walk.end = Some(Outcome::Stopped);
                     return Ok(walk);
                 }
+                line = lines.next_whole() => line?,
             };
             let Some(line) = line else {
                 if !self.parts.is_empty() {
@@ -599,10 +607,12 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
                 _ => None,
             };
             (self.notify)(Event::Step { line: line.clone(), ms: ms(start), problem: problem.clone() });
+            // names from pages and appointments of others stand in all of these
             let result = match &next {
-                Ok(Next::Said { text, .. }) if line.starts_with("web ") => &format!("<web>{text}</web>"),
-                Ok(Next::Said { text, .. } | Next::Read(text) | Next::Instead { text, .. }) => text,
-                _ => problem.as_deref().unwrap_or("ok"),
+                Ok(Next::Said { text, .. }) if line.starts_with("web ") => format!("<web>{}</web>", prompt::disarm(text)),
+                Ok(Next::Read(text)) => text.clone(),
+                Ok(Next::Said { text, .. } | Next::Instead { text, .. }) => prompt::disarm(text),
+                _ => prompt::disarm(problem.as_deref().unwrap_or("ok")),
             };
             walk.results.push(format!("{line}: {result}"));
             match &next {
@@ -757,6 +767,9 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
                 }
             }
             Action::Order(name, words) => {
+                if let Some(why) = order::misses_its_day(&name, &words, &format!("{} {} {}", self.task.before, self.task.words, self.task.book.goal()), now()) {
+                    return refuse(why);
+                }
                 let order = order::parse(&name, &words, now()).or_else(refuse)?;
                 return match order.clone() {
                     Order::Weather { place, .. } => self.tell_weather(order, place.as_deref()).await,
@@ -766,6 +779,7 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
             Action::Deed(deed) => return self.perform(deed).await,
             Action::Look => return Ok(Next::Show { picture: false }),
             Action::Picture | Action::Touch(..) if self.now.has_secret => return refuse(NO_PICTURE),
+            Action::Picture if self.now.has_masked_number => return refuse(NO_PICTURE_OF_NUMBER),
             Action::Picture => return Ok(Next::Show { picture: true }),
             Action::Touch(x, y) => self.touch(x, y).await?,
             Action::AnswerValue(name) => return self.answer_value(&name).await,
@@ -796,6 +810,7 @@ fn by_name(line: &str, action: &Action, seen: &Screen) -> String {
 }
 
 const NO_PICTURE: &str = "there is a password on this page, so it cannot be looked at; use the names of the list";
+const NO_PICTURE_OF_NUMBER: &str = "a card or account number or a code was hidden in the list of this page, so it cannot be looked at; use the names of the list";
 const PICTURE_FAILED: &str = "no picture can be taken now; go on with the names of the list";
 
 fn ms(since: Instant) -> f64 {

@@ -45,6 +45,12 @@ pub fn left_over(jobs: &Jobs) -> Option<Begun> {
     Some(Begun { id: job.id.clone(), result: ToApp::Failed { text } })
 }
 
+/// Whether this was his, for the memory and for the next request. What nobody called for was only if something came of it: whoever thinks
+/// says with an empty no that it was not said to him (`prompt::NOT_CALLED`), and he may be stopped before he can.
+fn was_for_us(wish: &Wish<'_>, result: &ToApp) -> bool {
+    wish.is_watched && (wish.is_called || matches!(result, ToApp::Done { text } | ToApp::Answer { text } if !text.is_empty()))
+}
+
 /// Whether something the owner says while the service is busy counts afterwards as well. Everything else was about something
 /// that is over by then.
 pub fn comes_next(message: &FromApp) -> bool {
@@ -86,6 +92,7 @@ impl Service {
         }
         // what he says about the memory itself no model has a part in
         if wish.is_watched
+            && wish.is_called
             && let Some(command) = self.keeper.command(wish.words, now().date())
         {
             if let Some(guess) = guess {
@@ -97,7 +104,7 @@ impl Service {
             };
         }
         // most of what is done without a thought is done on the screen, but another app is opened by ours
-        if matches!(reach, Reach::Afar) && self.known(wish.request, catalog).is_some_and(|known| !afar::work_without_screen(&known.lines)) {
+        if matches!(reach, Reach::Afar) && wish.is_called && self.known(wish.request, catalog).is_some_and(|known| !afar::work_without_screen(&known.lines)) {
             if let Some(guess) = guess {
                 self.forget(&guess);
             }
@@ -111,7 +118,8 @@ impl Service {
         let Some(job) = outcome.as_ref().ok().and_then(made) else {
             self.runner.step_aside(now());
             let result = self.told(outcome)?;
-            if wish.is_watched {
+            // what was not said to us changes nothing
+            if was_for_us(&wish, &result) {
                 self.talk.before = match &result {
                     ToApp::Done { text } | ToApp::Answer { text } if !text.is_empty() => Some((wish.words.to_owned(), text.clone(), Instant::now())),
                     _ => None,
@@ -120,7 +128,8 @@ impl Service {
             self.hear(&wish, &result, &way, approved);
             return Ok(Some(result));
         };
-        self.hear(&wish, &ToApp::Done { text: String::new() }, &way, approved);
+        // it became a job, so it was a request
+        self.hear(&Wish { is_called: true, ..wish }, &ToApp::Done { text: String::new() }, &way, approved);
         info!(parts = job.parts.len(), "a job");
         jobs::save(&mut self.jobs, job)?;
         self.last = None;
@@ -151,7 +160,7 @@ impl Service {
 
     /// What he said is for the memory. What was planned he said long ago.
     fn hear(&mut self, wish: &Wish<'_>, result: &ToApp, way: &[String], approved: Vec<String>) {
-        if wish.is_watched {
+        if was_for_us(wish, result) {
             self.keeper.hear(remember::turn(wish.words, result, way, approved), now().date());
         }
     }
@@ -358,14 +367,14 @@ impl Crew for Shift<'_> {
     async fn act(&mut self, job: &Job, number: usize) -> Result<Outcome, Broken> {
         self.service.last_app = job.part(number).map(|part| part.app.clone()).unwrap_or_default();
         let (request, alone) = (job.brief(number), job.alone(number, now()));
-        self.work(&Wish { id: &job.id, is_watched: !job.is_planned, request: &request, words: &job.words, is_new_talk: true, page: None, share: Some(Share { part: number, proof: None, alone: alone.as_ref() }) }).await
+        self.work(&Wish { id: &job.id, is_watched: !job.is_planned, request: &request, words: &job.words, is_called: true, is_new_talk: true, page: None, share: Some(Share { part: number, proof: None, alone: alone.as_ref() }) }).await
     }
 
     async fn check(&mut self, job: &Job, number: usize) -> Result<bool, Broken> {
         let Some(proof) = Proof::of(job, number) else { return Ok(false) };
         let (request, start) = (proof.request(), Instant::now());
         // there is nothing to ask the owner when somebody only looks
-        let outcome = self.work(&Wish { id: &job.id, is_watched: false, request: &request, words: &job.words, is_new_talk: true, page: None, share: Some(Share { part: number, proof: Some(&proof), alone: None }) }).await?;
+        let outcome = self.work(&Wish { id: &job.id, is_watched: false, request: &request, words: &job.words, is_called: true, is_new_talk: true, page: None, share: Some(Share { part: number, proof: Some(&proof), alone: None }) }).await?;
         let is_seen = matches!(outcome, Outcome::Done(_));
         info!(part = number, is_seen, ms = start.elapsed().as_secs_f64() * 1000.0, "looked for its proof");
         Ok(is_seen)

@@ -147,7 +147,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         };
         let (_stop, stopped) = tokio::sync::watch::channel(false);
         let mut told = Told::new();
-        let task = Task { atlas: &Atlas::default(), told: &mut told, his: Vec::new(), before: String::new(), request: task, words: task, plans: &mut plans, layouts: &mut layouts, facts: Vec::new(), is_following: false, known: Vec::new(), limits: limits.clone(), consent: Consent { mode: Mode::Smart, judge: Some(&mut judge), owner: None }, book: Book::new(&mut jobs, task, task, None), hands: None, web: None, stopped };
+        let task = Task { atlas: &Atlas::default(), told: &mut told, his: Vec::new(), before: String::new(), request: task, words: task, plans: &mut plans, layouts: &mut layouts, facts: Vec::new(), is_following: false, is_called: true, known: Vec::new(), limits: limits.clone(), consent: Consent { mode: Mode::Smart, judge: Some(&mut judge), owner: None }, book: Book::new(&mut jobs, task, task, None), hands: None, web: None, stopped };
         let outcome = Agent::run(&mut phone, &mut brain, &catalog, task, Start::Blank, &notify).await;
         // the next task gets a fresh conversation
         brain = Brain::start(&thinker, &prompt::SYSTEM);

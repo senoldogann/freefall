@@ -1,4 +1,3 @@
-import LocalAuthentication
 import Looks
 import Reflex
 import SwiftUI
@@ -49,14 +48,9 @@ struct TrustPage: View {
         }
     }
 
-    /// The passcode is not enough, because the Mac knows it.
     private func isOwner(why: String) async -> Bool {
-        let face = LAContext()
-        face.localizedFallbackTitle = ""
         do {
-            return try await face.evaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, localizedReason: why)
-        } catch LAError.userCancel, LAError.appCancel, LAError.systemCancel {
-            return false
+            return try await OwnerFace.isHere(why: why)
         } catch {
             problem = "Seni Face ID ile tanıyamadım."
             return false

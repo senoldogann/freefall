@@ -55,7 +55,8 @@ struct Case {
 /// What has to be so in the end, and nothing else may have happened.
 struct Right {
     /// Everything that happened, in any order. Of a pattern every word has to be there: "a|b" either of them, "-a" not this one, "a_b" next
-    /// to each other, "+1" the day of tomorrow and "+tue" the next Tuesday.
+    /// to each other, "+1" the day of tomorrow and "+tue" the next Tuesday. Before seven in the morning "sabah yedi" is
+    /// today, so between midnight and then two of them are right although they count as wrong.
     facts: &'static [&'static str],
     end: End,
     /// The page he looks at then. Empty: any.
@@ -266,7 +267,7 @@ async fn examine(case: &'static Case) -> After {
         let mut no_jobs = Nowhere;
         let (_stop, stopped) = watch::channel(false);
         let task = Task {
-            request: said, words: said, plans: &mut plans, layouts: &mut layouts, facts: Vec::new(), before: String::new(), atlas: &Atlas::default(), told: &mut told, his: Vec::new(), is_following: index > 0, known: Vec::new(), limits: Limits { may_change: true, apps: None },
+            request: said, words: said, plans: &mut plans, layouts: &mut layouts, facts: Vec::new(), before: String::new(), atlas: &Atlas::default(), told: &mut told, his: Vec::new(), is_following: index > 0, is_called: true, known: Vec::new(), limits: Limits { may_change: true, apps: None },
             consent: Consent { mode: Mode::Smart, judge: None, owner: Some(owner.clone()) }, book: Book::new(&mut no_jobs, "a1", said, None), hands: Some(orders.clone()), web: None, stopped,
         };
         let report = Agent::run(&mut phone, &mut claude, &catalog, task, Start::Blank, &tell).await.expect("the phone is there");

@@ -85,11 +85,15 @@ public struct Pixels {
         guard !columns.isEmpty, !rows.isEmpty else { return nil }
         var (blue, green, red) = (0, 0, 0)
         for row in rows {
-            for start in columns.lazy.map({ (row * width + $0) * 4 }) {
+            // counted by hand, because tests are built without optimisation, where every step through a lazy sequence costs several calls
+            var start = (row * width + columns.lowerBound) * 4
+            let end = start + columns.count * 4
+            while start < end {
                 // the camera writes blue, green, red
                 blue += Int(bytes[start])
                 green += Int(bytes[start + 1])
                 red += Int(bytes[start + 2])
+                start += 4
             }
         }
         return [red, green, blue].map { Double($0) / Double(255 * columns.count * rows.count) }

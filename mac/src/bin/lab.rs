@@ -9,6 +9,10 @@ use freefall::core::layout::Layout;
 use freefall::core::screen::Screen;
 use freefall::phone::{Phone, Spot};
 
+use idevice::RsdService;
+use idevice::diagnostics_relay::DiagnosticsRelayClient;
+use idevice::os_trace_relay::OsTraceRelayClient;
+
 type Outcome<T> = Result<T, Box<dyn std::error::Error>>;
 
 fn ms(since: Instant) -> f64 {
@@ -52,11 +56,57 @@ async fn settled(phone: &Phone, before: &[Element], start: Instant) -> Outcome<S
     Ok("nothing changed in 2500 ms".into())
 }
 
+/// `log:<minutes> <file.tar>`: what iOS itself has noted in the last minutes, for `log show --archive`. It tells much about the owner, so it is
+/// fetched for one question only, stays on this Mac and is deleted afterwards.
+async fn fetch_log(udid: &str, minutes: u64, path: &str) -> Outcome<()> {
+    let mut route = freefall::way::Way::new(udid, freefall::store::anywhere(udid)?).open().await?;
+    let mut relay = OsTraceRelayClient::connect_rsd(&mut route.tunnel, &mut route.services).await?;
+    let since = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?.as_secs().saturating_sub(minutes * 60);
+    let mut file = tokio::fs::File::create(path).await?;
+    let start = Instant::now();
+    relay.create_archive(&mut file, None, None, Some(since)).await?;
+    tokio::io::AsyncWriteExt::flush(&mut file).await?;
+    println!("{} KB in {:.0} ms", file.metadata().await?.len() / 1024, ms(start));
+    Ok(())
+}
+
+/// `power`: how full the battery is, whether the phone is charging, and what it has given since the phone was started: so many mW added up in so many samples, one
+/// a second and none on the charger. Two of these tell the mean between them; `tools/power.sh` does that.
+async fn read_power(udid: &str) -> Outcome<()> {
+    let mut route = freefall::way::Way::new(udid, freefall::store::anywhere(udid)?).open().await?;
+    let mut relay = DiagnosticsRelayClient::connect_rsd(&mut route.tunnel, &mut route.services).await?;
+    let battery = relay.ioregistry(None, None, Some("IOPMPowerSource")).await?.ok_or("the phone tells nothing about its battery")?;
+    let number = |from: &plist::Dictionary, name: &str| {
+        let names = || format!("the battery has no {name}, only {}", from.keys().map(String::as_str).collect::<Vec<_>>().join(" "));
+        from.get(name).and_then(plist::Value::as_signed_integer).ok_or_else(names)
+    };
+    let sums = battery.get("PowerTelemetryData").and_then(plist::Value::as_dictionary).ok_or("the battery has no PowerTelemetryData")?;
+    let is_charging = battery.get("ExternalConnected").and_then(plist::Value::as_boolean).ok_or("the battery has no ExternalConnected")?;
+    // what the battery gives is written as a negative power
+    let given = -number(sums, "AccumulatedBatteryDischarge")?;
+    println!("{}\t{}\t{given}\t{}", number(&battery, "CurrentCapacity")?, u8::from(is_charging), number(sums, "BatteryDischargeAccumulatorCount")?);
+    Ok(())
+}
+
 #[tokio::main]
 async fn main() -> Outcome<()> {
     let arguments: Vec<String> = std::env::args().skip(1).collect();
     let (udid, steps) = arguments.split_first().ok_or("usage: lab <UDID> step...")?;
+    if let [step] = steps
+        && let Some((minutes, path)) = step.strip_prefix("log:").and_then(|rest| rest.split_once(' '))
+    {
+        return fetch_log(udid, minutes.parse()?, path).await;
+    }
+    if steps == ["power"] {
+        return read_power(udid).await;
+    }
     let start = Instant::now();
+    // `home`: only through the network at home, where the phone has to prove itself (src/neighbour.rs)
+    if steps == ["home"] {
+        let route = freefall::way::Way::new(udid, None).open().await?;
+        println!("{:?} in {:.0} ms", route.kind, ms(start));
+        return Ok(());
+    }
     let mut phone = Phone::connect(&mut freefall::way::Way::new(udid, freefall::store::anywhere(udid)?)).await?;
     println!("connected in {:.0} ms", ms(start));
     let mut opened = Vec::new();

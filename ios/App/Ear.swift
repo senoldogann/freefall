@@ -182,7 +182,16 @@ final class Ear {
     private var rehearsing: Task<Void, any Error>?
     #endif
 
-    func finish() async {
+    func finish() async { try? await close()?.finalizeAndFinishThroughEndOfInput() }
+
+    /// Nobody wants to know what was said. Without a word the recognizer may never come to its end, so nobody waits for it.
+    func hangUp() async {
+        let ending = await close()
+        Task { try? await ending?.finalizeAndFinishThroughEndOfInput() }
+    }
+
+    /// The microphone is free afterwards. Returns the recognizer, which still has to end.
+    private func close() async -> SpeechAnalyzer? {
         #if DEBUG
         rehearsing?.cancel()
         rehearsal = nil
@@ -194,9 +203,8 @@ final class Ear {
         input?.finish()
         input = nil
         // the next one may begin while this one is still ending
-        let ending = analyzer
-        analyzer = nil
-        try? await ending?.finalizeAndFinishThroughEndOfInput()
+        defer { analyzer = nil }
+        return analyzer
     }
 
     private nonisolated static func loudness(of buffer: AVReadOnlyAudioPCMBuffer) -> Float {

@@ -44,6 +44,7 @@ enum ToMac: Encodable {
         case isPaired = "is_paired"
         case hasIntroduction = "has_introduction"
         case isGiven = "is_given", about
+        case isCalled = "is_called"
         case isDone = "is_done"
     }
 
@@ -96,6 +97,7 @@ enum ToMac: Encodable {
         case .ping: try fields.encode("ping", forKey: .type)
         case let .task(errand):
             try fields.encode(errand.id.uuidString, forKey: .id)
+            try fields.encode(errand.isCalled, forKey: .isCalled)
             try write("task", errand.text)
         case let .hearing(text): try write("hearing", text)
         case let .note(text): try write("note", text)
@@ -107,6 +109,8 @@ enum ToMac: Encodable {
 struct Errand: Equatable {
     let id = UUID()
     let text: String
+    /// Whether he called for it, or just went on speaking after an answer.
+    let isCalled: Bool
 }
 
 /// Work for later, as the Mac keeps it.
@@ -204,6 +208,8 @@ final class Link {
     var onChange: (Bool) -> Void = { _ in }
 
     private var key = Key.load()
+    /// Whether this Mac was told the apps since this app was started. It keeps them on its disk, and the list is some 25 KB.
+    private(set) var hasToldApps = false
     private var listener: NWListener?
     private var opened = ContinuousClock.now
     /// Whoever proved to know the key last.
@@ -220,8 +226,6 @@ final class Link {
     var isConnected: Bool { mac != nil }
     /// The Mac is on the line, but not in the phone.
     var isCall: Bool { mac != nil && mac === called }
-
-    func isPaired(with other: Key) -> Bool { key == other }
 
     /// Call whenever the app comes to life, and now and then for as long as no Mac is there: iOS closes the door of an app that
     /// slept, and a network can go without a word.
@@ -244,16 +248,12 @@ final class Link {
         opened = .now
     }
 
-    /// Returns false if another Mac is known already.
-    func pair(with new: Key) -> Bool {
-        if let key { return key == new }
-        replace(with: new)
-        return true
-    }
+    func isPaired(with other: Key) -> Bool { key == other }
 
     func replace(with new: Key) {
         guard new.save() else { return }
         key = new
+        hasToldApps = false
         mac?.hangUp()
         ring()
     }
@@ -265,12 +265,13 @@ final class Link {
 
     /// Where the Mac is called. An app that was deleted has forgotten it, and is told by a link from the Mac's own page.
     func believe(_ address: String, _ proof: String) {
-        guard let key, key.accepts(proof, of: "bell", for: address) else { return }
+        guard let key, key.accepts(proof, of: "bell", for: address), PrivateNetwork.reaches(address) else { return }
         UserDefaults.standard.set(address, forKey: Self.addressKey)
     }
 
     /// Whether the phone can be read and pressed by its own tunnel now, and once what apps it has, as the engine wrote them.
     func tell(isReady: Bool, isOutside: Bool, apps: String?) {
+        if mac != nil, apps != nil { hasToldApps = true }
         mac?.send(line: #"{"type":"local","ready":\#(isReady),"is_outside":\#(isOutside),"apps":\#(apps ?? "[]")}"#)
     }
 

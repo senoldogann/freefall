@@ -322,6 +322,10 @@ struct State {
     /// The open pages of every app, the one that is seen last. An app stays where it was left.
     pages: HashMap<String, Vec<String>>,
     scrolled: usize,
+    /// How often a page was moved, by whatever way.
+    moves: usize,
+    /// When our alarms ring, with the day.
+    rings: Vec<jiff::civil::DateTime>,
     focused: Option<String>,
     /// What stands in the fields and was not saved or sent, by the page and the name of the field.
     drafts: HashMap<(String, String), String>,
@@ -808,6 +812,16 @@ impl World {
         lock(&self.0).new_post = Some(name.to_owned());
     }
 
+    /// When our alarms ring.
+    pub fn rings(&self) -> Vec<jiff::civil::DateTime> {
+        lock(&self.0).rings.clone()
+    }
+
+    /// How often a page was moved.
+    pub fn moves(&self) -> usize {
+        lock(&self.0).moves
+    }
+
     /// How often something happened.
     pub fn count(&self, fact: &str) -> usize {
         lock(&self.0).facts.iter().filter(|other| other.contains(fact)).count()
@@ -925,6 +939,7 @@ impl World {
                         }
                         Order::Alarm { at, .. } => {
                             state.alarms.push(at.strftime("%H:%M").to_string());
+                            state.rings.push(*at);
                             format!("alarm: {}", at.strftime("%H:%M"))
                         }
                         // nobody in the contacts is called like that, so he is looked for as he was heard
@@ -1055,10 +1070,12 @@ impl Eyes {
             }
             6 if state.scrolled < last => {
                 state.scrolled = (state.scrolled + ROWS_ON_A_PAGE - 2).min(last);
+                state.moves += 1;
                 true
             }
             12 if state.scrolled > 0 => {
                 state.scrolled = state.scrolled.saturating_sub(ROWS_ON_A_PAGE - 2);
+                state.moves += 1;
                 true
             }
             _ => false,
@@ -1159,11 +1176,9 @@ impl Device for SimulatedPhone {
         if self.eyes.fate.is_cut() { Err(gone(Gone)) } else { Ok(()) }
     }
 
-    fn conceal(&self, elements: Vec<Element>, may_show_codes: bool) -> (Vec<Element>, bool) {
+    fn conceal(&self, elements: Vec<Element>, may_show_codes: bool) -> conceal::Concealed {
         let mut secrets = lock(&self.secrets);
-        let elements = conceal::conceal(elements, &mut secrets, may_show_codes);
-        let has_secret = elements.iter().any(|element| secrets.contains(&element.object));
-        (elements, has_secret)
+        conceal::conceal(elements, &mut secrets, may_show_codes)
     }
 
     fn is_secret(&self, field: ObjectRef) -> bool {
@@ -1178,7 +1193,9 @@ impl Device for SimulatedPhone {
     async fn touch(&mut self, spot: Spot, _hold: Duration) -> Result<(), PhoneError> {
         // the status bar leads to the top of a page
         if spot.y < 0.03 {
-            lock(&self.eyes.state).scrolled = 0;
+            let mut state = lock(&self.eyes.state);
+            state.moves += usize::from(state.scrolled > 0);
+            state.scrolled = 0;
         }
         Ok(())
     }

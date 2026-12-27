@@ -7,7 +7,7 @@ on:
       part:
         description: What to check
         type: choice
-        options: [all, mac, packages, app]
+        options: [all, mac, tailnet, packages, app]
         default: all
 concurrency:
   group: check-${{ github.ref }}-${{ inputs.part }}
@@ -37,16 +37,28 @@ jobs:
             ~/Library/Caches/freefall/target
           key: mac-${{ hashFiles('mac/Cargo.lock') }}
           restore-keys: mac-
-      - uses: actions/setup-go@v5
-        with:
-          go-version-file: tailnet/go.mod
-          cache-dependency-path: tailnet/go.sum
       - run: echo "CARGO_TARGET_DIR=$HOME/Library/Caches/freefall/target" >> "$GITHUB_ENV"
       - run: cargo clippy --all-targets -- -D warnings
       - run: cargo test
       - run: cargo test --manifest-path vendor/jktcp/Cargo.toml
       - run: cargo test --manifest-path ../route/Cargo.toml
-      - run: cd ../tailnet && GOTOOLCHAIN=auto go vet . && GOTOOLCHAIN=auto go test . -run TestPhone -count=1 -timeout 120s
+
+  # changes seldom, and needs a Mac: the network code under it is another one on Linux
+  tailnet:
+    if: inputs.part == 'all' || inputs.part == 'tailnet'
+    runs-on: xcode-27
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: tailnet
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: tailnet/go.mod
+          cache-dependency-path: tailnet/go.sum
+      - run: GOTOOLCHAIN=auto go vet .
+      - run: GOTOOLCHAIN=auto go test . -run TestPhone -count=1 -timeout 120s
 
   packages:
     if: inputs.part == 'all' || inputs.part == 'packages'
@@ -61,16 +73,28 @@ jobs:
             ios/Looks/.build
           key: packages-${{ hashFiles('ios/Reflex/Package.swift', 'ios/Looks/Package.swift') }}
           restore-keys: packages-
+      # The tests of the looks draw, and one process draws on one core only. The last of the three takes whatever the other two leave out,
+      # so a new test always runs. SwiftPM lets several work on one build only without its lock; nothing is built any more then.
       - name: Test Reflex and Looks in parallel
         run: |
-          swift test --package-path ios/Reflex &
-          p1=$!
-          swift test --package-path ios/Looks &
-          p2=$!
-          s1=0; s2=0
-          wait $p1 || s1=$?
-          wait $p2 || s2=$?
-          test "$s1" -eq 0 -a "$s2" -eq 0
+          swift build --build-tests --package-path ios/Reflex &
+          pids=($!)
+          swift build --build-tests --package-path ios/Looks &
+          pids+=($!)
+          failed=0
+          for pid in "${pids[@]}"; do wait "$pid" || failed=1; done
+          test "$failed" -eq 0
+          looks() { swift test --skip-build --ignore-lock --package-path ios/Looks "$@"; }
+          swift test --skip-build --package-path ios/Reflex &
+          pids=($!)
+          looks --filter 'BackdropTests/text' &
+          pids+=($!)
+          looks --filter 'BackdropTests/answers' &
+          pids+=($!)
+          looks --skip 'BackdropTests/text' --skip 'BackdropTests/answers' &
+          pids+=($!)
+          for pid in "${pids[@]}"; do wait "$pid" || failed=1; done
+          test "$failed" -eq 0
 
   app:
     if: inputs.part == 'all' || inputs.part == 'app'
@@ -110,10 +134,16 @@ jobs:
             --config 'profile.release.codegen-units=16' \
             --config 'profile.release.opt-level=0'
       - name: Build what lives in the tunnel for a simulator
+        # making it small takes most of the time, and only the tunnel on the phone has to be
+        env:
+          CARGO_PROFILE_RELEASE_LTO: 'off'
+          CARGO_PROFILE_RELEASE_CODEGEN_UNITS: '16'
+          CARGO_PROFILE_RELEASE_OPT_LEVEL: '0'
         run: |
           touch tools/local.env
           zsh -c 'source tools/env.sh; trap - EXIT INT TERM; build_route aarch64-apple-ios-sim && build_tailnet iphonesimulator'
       - name: Test the app in a simulator
+        # the icons to choose from take most of the build and no test looks at them; the build for the phone has all of them
         working-directory: ios
         run: |
           xcodegen generate --quiet
@@ -129,6 +159,7 @@ jobs:
             ONLY_ACTIVE_ARCH=YES \
             COMPILER_INDEX_STORE_ENABLE=NO \
             ASSETCATALOG_COMPILER_OPTIMIZATION=time \
+            EXCLUDED_SOURCE_FILE_NAMES='Icon-*.icon' \
             2>&1 | grep -E "error:|✔|✘|crash|\*\*"
           test "${PIPESTATUS[0]}" = 0
       - uses: actions/upload-artifact@v4

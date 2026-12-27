@@ -6,6 +6,7 @@ use super::{Agent, Moving, Next, Stop, refuse};
 use crate::abilities::{self, Deed, Told, Tools, Trouble};
 use crate::core::atlas::Step;
 use crate::core::ledger::State;
+use crate::core::prompt;
 use crate::core::screen::Screen;
 use crate::ports::{Device, Mind};
 
@@ -38,7 +39,7 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         let text = match told {
             Told::AsWritten => deed.done,
             Told::Owner(text) => text,
-            Told::Model(text) => return Ok(Next::Read(text)),
+            Told::Model(text) => return Ok(Next::Read(prompt::disarm(&text))),
         };
         if text.is_empty() {
             return Ok(Next::Line);

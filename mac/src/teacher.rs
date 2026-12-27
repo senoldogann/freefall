@@ -5,7 +5,7 @@ use crate::core::action::{self, Action, Aim};
 use crate::core::fact::{self, Fact, Name};
 use crate::core::habit;
 use crate::core::lesson::{self, Nothing};
-use crate::core::links;
+use crate::core::{links, prompt};
 use crate::core::rephrase;
 use crate::core::words::fold;
 
@@ -77,7 +77,7 @@ pub async fn learn(thinker: &Thinker, task: &Finished<'_>) -> Result<Result<(Str
     let is_reason = |fact: &&Fact| habit::is_for_one(std::slice::from_ref(*fact), task.said, "", task.way);
     let known: String = task.facts.iter().filter(is_reason).map(|fact| format!("\nRemembered, and why it went this way: {} For others the way is another one, so whoever that is about is no star and stays in the pattern as the owner said him, as in \"Elif'e * yaz\".", fact.text)).collect();
     let rest = if lesson::ends_open(task.way) { UNTIL_A_LOOK } else { "" };
-    let message = format!("The owner said: {}{names}{known}\nThese lines worked:\n{way}{rest}\nIt ended with: {}\nThe last page:\n<screen>\n{}\n</screen>", task.said, task.result, task.page);
+    let message = format!("The owner said: {}{names}{known}\nThese lines worked:\n{way}{rest}\nIt ended with: {}\nThe last page:\n<screen>\n{}\n</screen>", task.said, task.result, prompt::disarm(task.page));
     teacher.ask(&message, None).await?;
     let mut lines = Vec::new();
     while let Some(line) = teacher.next_line().await? {
