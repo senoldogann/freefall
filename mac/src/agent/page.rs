@@ -178,9 +178,8 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
     /// Whether a text stood there before the last press that something may come of for good, while what was written then still stands in its field.
     fn is_old(&self, text: &str) -> bool {
         let Some(before) = &self.pressed_on else { return false };
-        let written = |screen: &Screen| -> Vec<String> { screen.items.iter().filter(|item| item.role == Role::Field && !item.value.is_empty()).map(|item| item.full_value().to_owned()).collect() };
-        let now = written(&self.now);
-        proof::shows(before, text) && written(before).iter().any(|value| now.contains(value))
+        let now = proof::in_fields(&self.now);
+        proof::shows(before, text) && proof::in_fields(before).iter().any(|value| now.contains(value))
     }
 
     /// Whether a text on the screen shows that what was done has worked. One that stands only in the field it was written into may
@@ -190,7 +189,8 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         let is_open = || self.now.items.iter().any(|item| guard::may_finish(item, &self.now));
         let has_stayed = |(label, value): &(String, String)| self.now.items.iter().any(|item| item.role == Role::Switch && item.label == *label && !has_reached(&item.value, value));
         let before = self.pressed_on.as_ref().map(|before| proof::new_words(before, &[])).unwrap_or_default();
-        if self.is_old(text) || proof::says_it_failed(&self.now, &before) {
+        let written = self.pressed_on.as_ref().map(proof::in_fields).unwrap_or_default();
+        if self.is_old(text) || proof::says_it_failed(&self.now, &before, &written) {
             return false;
         }
         (proof::shows(&self.now, text) || self.now.bundle_id == NOTES || !is_open()) && !self.switched.iter().any(has_stayed)

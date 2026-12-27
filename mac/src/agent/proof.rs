@@ -95,7 +95,8 @@ impl Proof {
 
     /// Whether the app has said it itself, right after it was pressed, and the page does not say otherwise by now.
     fn was_said(&self, screen: &Screen, quote: &str) -> bool {
-        !self.there.is_empty() && !self.is_unsent(screen) && !proof::says_it_failed(screen, &[]) && self.said.iter().any(|(_, texts)| proof::is_from(texts, quote))
+        !self.there.is_empty() && !self.is_unsent(screen) && !proof::says_it_failed(screen, &[], &self.said.iter().map(|(written, _)| written.clone()).collect::<Vec<_>>())
+            && self.said.iter().any(|(written, texts)| proof::is_from(texts, quote, written))
     }
 
     /// Whether the page shows it. Inside the thing itself its name need not be the heading, and what stands in the fields of a

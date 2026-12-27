@@ -116,25 +116,31 @@ pub fn new_words(screen: &Screen, before: &[String]) -> Vec<String> {
     words.filter(|text| !text.is_empty() && !before.contains(text)).collect()
 }
 
-/// Whether something on the page says that it did not work, and did not say so before.
-pub fn says_it_failed(screen: &Screen, before: &[String]) -> bool {
-    new_words(screen, before).iter().any(|text| is_failure(text))
+/// Whether something on the page says that it did not work, and did not say so before. What he wrote himself may speak of failures, too: `written`.
+pub fn says_it_failed(screen: &Screen, before: &[String], written: &[String]) -> bool {
+    new_words(screen, before).iter().any(|text| is_failure(text, written))
 }
 
-fn is_failure(text: &str) -> bool {
+fn is_failure(text: &str, written: &[String]) -> bool {
     let text = fold(text);
-    FAILED.iter().any(|word| text.contains(word))
+    let is_his = written.iter().map(|own| fold(own)).any(|own| !own.trim().is_empty() && text.contains(&own));
+    !is_his && FAILED.iter().any(|word| text.contains(word))
 }
 
-/// Whether the app has said this after a press, and nothing of a failure. Only whole texts count: "was not paused" must not be quoted as "was paused".
-pub fn is_from(said: &[String], quote: &str) -> bool {
+/// What stands in the fields of a page.
+pub fn in_fields(screen: &Screen) -> Vec<String> {
+    screen.items.iter().filter(|item| item.role == Role::Field && !item.value.is_empty()).map(|item| item.full_value().to_owned()).collect()
+}
+
+/// Whether the app has said this after a press, and nothing of a failure. `written`: what he wrote then, one text after another. Only whole texts count: "was not paused" must not be quoted as "was paused".
+pub fn is_from(said: &[String], quote: &str, written: &str) -> bool {
     let texts = said.iter().map(|text| fold(text)).filter(|text| text.split_whitespace().any(|word| word.chars().count() > 2));
     let mut texts: Vec<String> = texts.collect();
     // a short one may stand inside a long one
     texts.sort_by_key(|text| std::cmp::Reverse(text.len()));
     let quote = fold(quote);
     let left = texts.iter().fold(quote.clone(), |left, text| left.replacen(text.as_str(), " ", 1));
-    left != quote && left.trim().is_empty() && !said.iter().any(|text| is_failure(text))
+    left != quote && left.trim().is_empty() && !said.iter().any(|text| is_failure(text, &written.split(" · ").map(str::to_owned).collect::<Vec<_>>()))
 }
 
 /// Whether the page alone would pass for proof that all of this is there, said about the same thing, and nothing of that.
@@ -205,12 +211,17 @@ mod tests {
         assert_eq!([search(&list, "süt"), search(&nothing, "ekmek"), search(&chat_says, "süt")], [Search::Open; 3]);
         assert!(is_about_a_bin("süt notunu Son Silinenler'den de sil") && !is_about_a_bin("süt notunu sil"));
         let failed = chat("İleti gönderilemedi, sunucu yanıt vermedi", "");
-        assert!(says_it_failed(&failed, &[]) && !says_it_failed(&failed, &new_words(&failed, &[])) && !says_it_failed(&sent, &[]));
-        assert!(is_from(&texts(&["Randevun alındı", "Onay SMS'i gönderildi"]), "Randevun alındı") && !is_from(&texts(&["Geliyorum, Gönderiliyor", "Geliyorum, İletilmedi"]), "Geliyorum"));
+        assert!(says_it_failed(&failed, &[], &[]) && !says_it_failed(&failed, &new_words(&failed, &[]), &[]) && !says_it_failed(&sent, &[], &[]));
+        assert!(is_from(&texts(&["Randevun alındı", "Onay SMS'i gönderildi"]), "Randevun alındı", "") && !is_from(&texts(&["Geliyorum, Gönderiliyor", "Geliyorum, İletilmedi"]), "Geliyorum", ""));
+        // his own words may speak of failures
+        let own = "Sınavda başarısız oldum".to_owned();
+        let bubble = chat("Sen: Sınavda başarısız oldum, 14:02", "");
+        assert!(says_it_failed(&bubble, &[], &[]) && !says_it_failed(&bubble, &[], std::slice::from_ref(&own)));
+        assert!(is_from(&texts(&["Sen: Sınavda başarısız oldum"]), "Sen: Sınavda başarısız oldum", &own));
         let order = texts(&["Siparişin alındı", "Sipariş no 88412", "Your plan was not paused"]);
-        assert!(is_from(&order, "Siparişin alındı, Sipariş no 88412") && is_from(&order, "Sipariş no 88412"));
+        assert!(is_from(&order, "Siparişin alındı, Sipariş no 88412", "") && is_from(&order, "Sipariş no 88412", ""));
         for quote in ["Your plan was paused", "Siparişin 88412", "alındı", ""] {
-            assert!(!is_from(&order, quote), "{quote}");
+            assert!(!is_from(&order, quote, ""), "{quote}");
         }
         // no text at all proves nothing
         assert!(!is_shown(&chat("", ""), &[], &[]) && !shows(&chat("", ""), " "));
