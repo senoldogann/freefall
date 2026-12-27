@@ -7,13 +7,11 @@ what has been proved. It is loaded into every session through `CLAUDE.md`.
 
 One after the other, from the top (`AGENTS.md`, the rule for every message). What is finished leaves this list.
 
-In this order since 2026-12-27, agreed with the owner. Until the first line is done nobody opens another pull request for anything new.
+In this order since 2026-12-27, agreed with the owner. Nobody opens a pull request for anything new before the line at hand is done.
 
-1. The stack from #57 on is in `main`. A neutral review of all of it (2026-12-27: four who read, four who tried to refute them) found 23 faults, 19 of
-   them confirmed; while they were mended one more was found: the app could not read the cards of a job any more. All are mended in the last of the
-   stack. No test covers what lies between app and service: which question a yes is for, and planned work that needs his hand. Not taken: an inch
-   sign inside a text that is written (action.rs, as before), and the order in which a phone at home and at a new address is looked for (way.rs). Open,
-   on the phone with the owner: a phrase said three times with pauses, a request right after the Wi-Fi is switched off, a name from his contacts.
+1. "Hey ajan" is sometimes not heard a second time after a result (the owner, 2026-12-27 02:39, everything else he tried that night worked, also
+   right after the Wi-Fi was switched off: 0.4 s). On his picture the microphone is still in use although the request is over. First found out
+   who holds it, then mended. Proof: ten times "Hey ajan" one after the other, each within some seconds of the last result.
 2. The owner renews the Claude sign-in on the Mac before 2027-01-01.
 3. A day off the charger: what the tunnel costs the battery was never measured, and on 2026-12-26 it woke 39 times in 4.5 minutes.
 4. The phone goes to iOS 27.3.1 (F8) as soon as the first three are done, not only on 12 January: what breaks then has more days to be mended. Before
@@ -35,6 +33,8 @@ In this order since 2026-12-27, agreed with the owner. Until the first line is d
    a thought, the way there in 4.4 s with two. What was just answered is known
    to Claude for three minutes: "haritada göster" 1.7 s and "ikincisine yol tarifi aç" 2.3 s, both the right place, instead of an empty map after 4.1. Open: behind other apps, by the Action button, where iOS may not tell the place. Then weather, and the slowest tenth, first of all questions to the internet: a second thought after the search
    (2.3 of 12.7 s, 2026-12-26 22:14) is gone since the same evening, 20 of 20 made-up questions are one line instead of 11. Open: the search itself, 6 s.
+   An alarm "an hour before tomorrow's meeting" was set for today first and then again for tomorrow by the real Claude, in a job at 02:30 at night
+   (tests/jobs.rs, 2026-12-27): a value that is kept for the next part has to carry its day.
    Whoever is not found: on 2026-12-27 the phone looked 20 s for a name that was nowhere in WhatsApp, in one step.
    Pages read with half the questions brought 2 % on made-up pages; the check for the phone lies on `perf/half-the-questions`.
 6. Without the Mac the phone does by itself what needs no thought: abilities and opening apps, nothing that has to be copied to it. Who thinks
