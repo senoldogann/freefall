@@ -46,6 +46,8 @@ private struct SampleCard: View {
         }
         .foregroundStyle(.white)
         .padding(18)
+        // a picture of a card, whose print does not grow with the letters of the phone
+        .dynamicTypeSize(.large)
         .frame(width: 286, height: 176)
         .background(LinearGradient(colors: [Shade(0x35548A, opacity: 1).color, Shade(0x1B2C4D, opacity: 1).color], startPoint: .top, endPoint: .bottom), in: .rect(cornerRadius: 13))
     }

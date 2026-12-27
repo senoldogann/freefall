@@ -1,17 +1,15 @@
 import SwiftUI
 
-/// The first letter of a login, or a sign, on a small plate.
+/// The first letter of a login on a small plate.
 struct VaultTile: View {
     let entry: VaultEntry
     @Environment(\.look) private var look
 
     var body: some View {
-        Group {
-            if let glyph = entry.glyph { Sign(glyph) } else { Text(entry.name.prefix(1)) }
-        }
+        Text(entry.name.prefix(1))
         .typeset(\.heading)
         .dynamicTypeSize(.large)
-        .foregroundStyle(.signalText)
+        .foregroundStyle(.soft)
         .frame(width: 38, height: 38)
         .background(.quiet, in: Plate(radius: min(look.corners.button, 11), style: look.corners.style, inset: 0))
         .accessibilityHidden(true)
@@ -27,7 +25,7 @@ struct VaultRow: View {
         Button {} label: {
             RowFrame {
                 HStack(spacing: PageMetrics.gap) {
-                    if !textSize.isAccessibilitySize { VaultTile(entry: entry) }
+                    if entry.glyph == nil, !textSize.isAccessibilitySize { VaultTile(entry: entry) }
                     RowFace(label)
                 }
             } end: {
@@ -35,17 +33,13 @@ struct VaultRow: View {
             }
         }
         .buttonStyle(RowStyle())
-        .containerValue(\.hasSign, false)
+        .containerValue(\.hasSign, entry.glyph != nil)
     }
 
     private var label: RowLabel {
-        let label = RowLabel(entry.name).detail(entry.detail?.breakingAtDots)
-        return switch entry.step {
-        // what is used without him must not look like the rest
-        case .planned: label.urgent(VaultStep.planned.title)
-        case .face: label.value(VaultStep.face.title)
-        case nil: label
-        }
+        let label = entry.glyph.map { RowLabel(entry.name).sign($0) } ?? RowLabel(entry.name)
+        // what is used without him must not look like the rest; that he is asked for all others stands once below them
+        return entry.step == .planned ? label.wrong(VaultStep.planned.title) : label.detail(entry.detail?.breakingAtDots)
     }
 }
 
@@ -69,7 +63,6 @@ struct VaultFieldRow: View {
 /// A bank card as it lies in the vault: its name and its rule, no digit of it.
 struct VaultCardFace: View {
     let entry: VaultEntry
-    let isFirst: Bool
     @Environment(\.look) private var look
 
     var body: some View {
@@ -82,16 +75,14 @@ struct VaultCardFace: View {
             }
             Spacer(minLength: 12)
             Text(entry.detail ?? "").typeset(\.detail)
-            Text("Her ödemede sorar").typeset(\.detail).opacity(0.85)
+            Text("Her ödemede sorarım").typeset(\.detail).foregroundStyle(.soft)
         }
-        .lineLimit(1)
-        .foregroundStyle(isFirst ? AnyShapeStyle(.onDeep) : AnyShapeStyle(.ink))
+        .foregroundStyle(.ink)
         .padding(16)
-        .frame(maxWidth: .infinity)
-        .frame(height: 122)
-        .background(isFirst ? AnyShapeStyle(.deep) : AnyShapeStyle(.card), in: shape)
-        .overlay { if !isFirst { shape.strokeBorder(.line, lineWidth: 1) } }
-        .dynamicTypeSize(...DynamicTypeSize.xLarge)
+        .frame(maxWidth: .infinity, minHeight: 122, alignment: .leading)
+        .fixedSize(horizontal: false, vertical: true)
+        .background(.card, in: shape)
+        .overlay { shape.strokeBorder(.line, lineWidth: 1) }
         .accessibilityElement(children: .combine)
     }
 }

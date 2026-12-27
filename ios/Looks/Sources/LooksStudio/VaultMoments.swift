@@ -16,7 +16,7 @@ public enum VaultMoments {
     public static let signIn = VaultSignIn(question: "Mercan Market'e gireyim mi?", place: "mercan.example", request: "Mercan'daki siparişim nerede?")
 
     public static var signingIn: HomeState {
-        state(.working, status: "Kasadan giriş yapılıyor", inquiry: nil, notices: [.covered], steps: [
+        state(.working, status: "Kasadan giriş yapıyorum", inquiry: nil, notices: [.covered], steps: [
             JobStep(title: "mercan.example adresini aç", state: .done),
             JobStep(title: "Mercan Market girişini yaz", state: .running),
             JobStep(title: "Siparişinin yerine bak", state: .waiting),
@@ -24,7 +24,7 @@ public enum VaultMoments {
     }
 
     private static func state(_ phase: Phase, status: String, inquiry: Inquiry?, notices: [Notice], steps: [JobStep]) -> HomeState {
-        var state = HomeState(flight: Flight(phase: phase, altitude: 0.45, heard: "Mercan'daki siparişim nerede?", status: status, inquiry: inquiry), notices: notices, needsPermission: false, past: [])
+        var state = HomeState(flight: Flight(phase: phase, altitude: 0.45, heard: "Mercan'daki siparişim nerede?", status: status, inquiry: inquiry), notices: notices, needsPermission: false, hasPast: false)
         state.steps = steps
         return state
     }

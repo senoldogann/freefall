@@ -26,16 +26,14 @@ struct VaultApproval<Title: View, Details: View>: View {
                     }
                     .padding(.horizontal, PageMetrics.inset)
                     details
+                    // very large words fill more than the page, and nobody may agree to what he has not seen
+                    if isLarge { buttons(isLarge) }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.top, 20)
                 .padding(.bottom, 24)
             }
-            let row = isLarge ? AnyLayout(VStackLayout(spacing: 10)) : AnyLayout(HStackLayout(spacing: 10))
-            row {
-                button("Vazgeç").background(.card, in: look.corners[\.control]).overlay { look.corners[\.control].strokeBorder(.line, lineWidth: 1) }.frame(maxWidth: isLarge ? .infinity : 128)
-                button(yes).foregroundStyle(.onDeep).background(.deep, in: look.corners[\.control])
-            }
+            if !isLarge { buttons(isLarge) }
         }
         .padding(.horizontal, PageMetrics.margin)
         .padding(.bottom, 12)
@@ -43,6 +41,14 @@ struct VaultApproval<Title: View, Details: View>: View {
         .background { Rectangle().fill(.page).ignoresSafeArea() }
         // the foot of a g in the last line is drawn whole in every look
         .textRenderer(InkLetters())
+    }
+
+    private func buttons(_ isLarge: Bool) -> some View {
+        let row = isLarge ? AnyLayout(VStackLayout(spacing: 10)) : AnyLayout(HStackLayout(spacing: 10))
+        return row {
+            button("Vazgeç").background(.card, in: look.corners[\.control]).overlay { look.corners[\.control].strokeBorder(.line, lineWidth: 1) }
+            button(yes).foregroundStyle(.onDeep).background(.deep, in: look.corners[\.control])
+        }
     }
 
     private static var flight: Flight { Flight(phase: .asking, altitude: 0.2, heard: "", status: "", inquiry: nil) }
@@ -61,17 +67,17 @@ public struct VaultPayScreen: View {
     public init(purchase: VaultPurchase) { self.purchase = purchase }
 
     public var body: some View {
-        VaultApproval(yes: "Yüzümle öde") {
+        VaultApproval(yes: "Face ID ile öde") {
             Text(purchase.amount).typeset(Cut(look.type.question.family, .largeTitle, .bold)).dynamicTypeSize(textSize.isAccessibilitySize ? .accessibility2 : .accessibility1).lineLimit(1).minimumScaleFactor(0.6).fixedSize(horizontal: false, vertical: true)
             PageText(purchase.shop, \.heading)
             PageText(purchase.place, \.body).foregroundStyle(.soft)
         } details: {
-            PageGroup("Sepet") { ForEach(purchase.goods, id: \.name) { ValueRow(RowLabel($0.name).value($0.price)) } }
-            PageGroup(nil, note: "Sepet, tutar, mağaza, kart ya da adres değişirse yeniden sorar.") {
+            PageGroup(nil, note: "Sepet, tutar, mağaza, kart ya da adres değişirse yeniden sorarım.") {
                 ValueRow(RowLabel("Kart").sign(.card).value("\(purchase.card) •••• \(purchase.cardEnding)"))
                 ValueRow(RowLabel("Teslimat: \(purchase.address)").sign(.house).detail(purchase.street))
                 ValueRow(RowLabel("Senin isteğin").sign(.microphone).detail("“\(purchase.request)”"))
             }
+            PageGroup("Sepet") { ForEach(purchase.goods, id: \.name) { ValueRow(RowLabel($0.name).value($0.price)) } }
         }
     }
 }
@@ -90,10 +96,10 @@ public struct VaultSignInScreen: View {
     public init(signIn: VaultSignIn) { self.signIn = signIn }
 
     public var body: some View {
-        VaultApproval(yes: "Yüzümle onayla") {
+        VaultApproval(yes: "Face ID ile onayla") {
             ApprovalQuestion(text: signIn.question)
         } details: {
-            PageGroup(nil, note: "Bir kez yüzünle onaylarsın; iş bitince izin de biter.") {
+            PageGroup(nil, note: "İzin yalnız bu iş için; iş bitince biter.") {
                 ValueRow(RowLabel("Site").sign(.globe).value(signIn.place))
                 ValueRow(RowLabel("Kasadan").sign(.key).value("Kullanıcı adı ve parola"))
                 ValueRow(RowLabel("Claude ve Mac").sign(.brain).value("Bunları görmez"))
@@ -114,15 +120,15 @@ public struct VaultFreedomScreen: View {
     }
 
     public var body: some View {
-        VaultApproval(yes: "Yüzümle izin ver") {
+        VaultApproval(yes: "Face ID ile izin ver") {
             ApprovalQuestion(text: question)
         } details: {
-            PageGroup { HeroRow(.warning, title: "Mac'ini ele geçiren de kullanabilir", detail: "Bu girişle, sana sorulmadan hesabına girebilir.", tone: .urgent) }
+            PageGroup { HeroRow(.warning, title: "Mac'in ele geçirilirse risk var", detail: "Mac'ini ele geçiren biri, sana sormadan bu hesaba girebilir.", tone: .urgent) }
             PageGroup(nil, note: "Kasa'nın en üstündeki “Hep sor” ile geri alırsın.") {
                 ValueRow(RowLabel("Site").sign(.globe).value(place))
-                ValueRow(RowLabel("Yüzünle onayladığın planlar").sign(.calendar).value("Sormaz"))
-                ValueRow(RowLabel("Başka her iş").sign(.hand).value("Sorar"))
-                ValueRow(RowLabel("Ödeme").sign(.card).value("Hep sorar"))
+                ValueRow(RowLabel("Onayladığın planlı işler").sign(.calendar).value("Sormam"))
+                ValueRow(RowLabel("Başka her iş").sign(.hand).value("Sorarım"))
+                ValueRow(RowLabel("Ödeme").sign(.card).value("Hep sorarım"))
             }
         }
     }

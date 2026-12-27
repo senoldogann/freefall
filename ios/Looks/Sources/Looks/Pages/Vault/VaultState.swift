@@ -8,8 +8,8 @@ public enum VaultStep: Hashable, Sendable, CaseIterable {
     /// The same words in the list and where it is chosen.
     var title: String {
         switch self {
-        case .face: "Hep sorar"
-        case .planned: "Planlarda sormaz"
+        case .face: "Hep sorarım"
+        case .planned: "Planlı işte sormam"
         }
     }
 }

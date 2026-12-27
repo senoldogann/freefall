@@ -18,7 +18,7 @@ public struct VaultLockedScreen: View {
                     .overlay { look.corners[\.card].strokeBorder(.line, lineWidth: 1) }
                 VStack(spacing: 6) {
                     PageText("Kilitli", \.question)
-                    PageText("Girişlerin, kartların ve kimlik bilgilerin burada. Açmak için telefona bak.", \.body).foregroundStyle(.soft)
+                    PageText("Girişlerin, kartların ve kimlik bilgilerin burada. Yalnız sen açabilirsin.", \.body).foregroundStyle(.soft)
                 }
                 .multilineTextAlignment(.center)
                 .padding(.horizontal, 28)
@@ -26,7 +26,7 @@ public struct VaultLockedScreen: View {
             .frame(maxWidth: .infinity)
             .padding(.top, 96)
             .padding(.bottom, 40)
-            MainButton("Yüzümle aç") {}
+            MainButton("Face ID ile aç") {}
         }
     }
 }
@@ -42,20 +42,20 @@ public struct VaultScreen: View {
         PageScreen("Kasa") {
             let free = state.logins.filter { $0.step == .planned }
             if !free.isEmpty {
-                PageGroup { ButtonRow(RowLabel("\(free.count) giriş planlarda sormaz").wrong(free.map(\.name).formatted(.list(type: .and))).action("Hep sor")) {} }
+                PageGroup { ButtonRow(RowLabel("\(free.count) giriş için planlı işte sormam").wrong(free.map(\.name).formatted(.list(type: .and))).action("Hep sor")) {} }
             }
             VaultSearch()
             VStack(alignment: .leading, spacing: 8) {
                 PageText("Kartlar", \.label).foregroundStyle(.soft).padding(.horizontal, PageMetrics.inset)
                 let row = textSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 10)) : AnyLayout(HStackLayout(spacing: 10))
-                row { ForEach(state.cards) { VaultCardFace(entry: $0, isFirst: $0.id == state.cards.first?.id) } }
+                row { ForEach(state.cards) { VaultCardFace(entry: $0) } }
             }
-            PageGroup("Girişler", note: "Ödemeden önce her durumda sorar.") {
+            PageGroup("Girişler", note: "Girmeden önce hep sorarım; sormamamı seçtiklerin işaretli.") {
                 ForEach(state.logins) { VaultRow(entry: $0) }
                 LinkRow(RowLabel("Tüm girişler").value("\(state.logins.count + state.otherLogins)"), to: "all")
             }
-            PageGroup("Kilitli bilgiler") { ForEach(state.locked) { VaultRow(entry: $0) } }
-            PageGroup("Kilitsiz bilgiler", note: "Claude bunları bilir ve işlerinde kullanır.") { ForEach(state.known) { VaultRow(entry: $0) } }
+            PageGroup("Claude'un görmedikleri", note: "Yazmadan önce hep sorarım.") { ForEach(state.locked) { VaultRow(entry: $0) } }
+            PageGroup("Claude'un bildikleri", note: "İşlerinde sormadan kullanırım.") { ForEach(state.known) { VaultRow(entry: $0) } }
             PageGroup { LinkRow(RowLabel("Son kullanım").sign(.clock).value(state.lastUse), to: "history") }
         }
     }
@@ -79,26 +79,25 @@ public struct VaultEntryScreen: View {
             PageGroup {
                 ValueRow(RowLabel("Kullanıcı adı").value("Gizli"))
                 ValueRow(RowLabel("Parola").value("Gizli"))
-                ButtonRow("Yüzümle göster") {}
+                ButtonRow("Face ID ile göster") {}
             }
-            PageGroup("Ne zaman sorar") {
-                ChoiceRow(RowLabel(VaultStep.face.title).detail("Her işte bir kez, yüzünle."), isChosen: entry.step == .face) {}
+            PageGroup("Ne zaman sorayım?") {
+                ChoiceRow(RowLabel(VaultStep.face.title).detail("Her işte bir kez, Face ID ile."), isChosen: entry.step == .face) {}
                 // choosing it leads to `VaultFreedomScreen`
-                ChoiceRow(RowLabel(VaultStep.planned.title).wrong("Yüzünle onayladığın planda kendi girer. Mac'ini ele geçiren biri de bu girişi kullanabilir."), isChosen: entry.step == .planned) {}
+                ChoiceRow(RowLabel(VaultStep.planned.title).wrong("Face ID ile onayladığın planlı işlerde sormadan girerim. Mac'ini ele geçiren biri de girebilir."), isChosen: entry.step == .planned) {}
             }
             PageGroup("Kim ne görür") {
-                ValueRow(RowLabel("Sen").sign(.person).value("Hepsini"))
-                ValueRow(RowLabel("Claude ve Mac").sign(.brain).value("Yalnız adını"))
-                ValueRow(RowLabel("Girdiğin site").sign(.globe).value("Kullanıcı adını ve parolayı"))
+                ValueRow(RowLabel("Sen").sign(.person).value("Hepsi"))
+                ValueRow(RowLabel("Claude ve Mac").sign(.brain).value("Yalnız adı"))
+                ValueRow(RowLabel("Girdiğin site").sign(.globe).value("Kullanıcı adı ve parola"))
             }
-            PageGroup("Nereye yazılır", note: "Başka bir adreste önce sana sorar.") {
+            PageGroup("Nereye yazılır", note: "Başka bir adreste önce sana sorarım.") {
                 ForEach(places, id: \.host) { place in ValueRow(RowLabel(place.host.breakingAtDots).detail(place.since)) }
-                ButtonRow("Yer ekle") {}
+                ButtonRow("Site ekle") {}
             }
-            PageGroup {
-                LinkRow(RowLabel("Son kullanım").sign(.clock).value(lastUse), to: "history")
-                DangerRow("Girişi sil") {}
-            }
+            PageGroup { LinkRow(RowLabel("Son kullanım").sign(.clock).value(lastUse), to: "history") }
+            // by itself, as on the other pages: a tap a little too low must not delete
+            PageGroup { DangerRow("Girişi sil") {} }
         }
     }
 }
@@ -117,10 +116,10 @@ public struct VaultCardScreen: View {
                 VaultFieldRow(name: "Üzerindeki ad", value: "DENİZ ÖRNEK")
                 VaultFieldRow(name: "Kartın adı", value: "Ana kart")
             }
-            PageGroup("Arkadaki güvenlik kodu", note: "Kilitli saklanır. İstemezsen boş bırak, ödemede sorar. Kartının şifresini buraya yazma.") {
+            PageGroup("Arkadaki güvenlik kodu", note: "Kilitli saklanır. İstersen boş bırak; öderken sana sorarım. Kartının şifresini buraya yazma.") {
                 SecretRow("Üç rakam", text: .constant(""))
             }
-            PageGroup { StatusLine(.card, "Ödemede önce Apple Pay ve Cüzdan denenir. Bu kart ikisi de yoksa kullanılır.", tone: .calm) }
+            PageGroup { StatusLine(.card, "Öderken önce Apple Pay'i ve Cüzdan'ı denerim. İkisi de olmazsa bu kartı kullanırım.", tone: .calm) }
             MainButton("Kasaya ekle") {}
         }
     }
@@ -135,14 +134,14 @@ public struct VaultStartScreen: View {
     public var body: some View {
         PageScreen("Kasanı doldur") {
             PageGroup {
-                HeroRow(.vault, title: "Kilitli olanı Claude görmez", detail: "Girişler, kartlar, kimlik numarası ve IBAN bu telefonda kilitli durur. Claude yalnız adlarını bilir.", tone: .calm)
-                StatusLine(.unlock, "Adres, telefon, plaka ve bedenler kilitsizdir. Claude bunları bilir ve işlerinde kullanır.", tone: .calm)
+                HeroRow(.vault, title: "Şifreni ve kartını Claude görmez", detail: "Bu telefonda kilitli dururlar. Claude yalnız adlarını bilir.", tone: .calm)
+                StatusLine(.unlock, "Adresini, telefonunu, plakanı ve bedenlerini Claude da bilir; işlerinde kullanırım.", tone: .calm)
             }
             PageGroup("Girişlerini getir", note: "Yalnız Freefall'un kullanacağı girişleri seç. Asılları Parolalar'da kalır.") {
                 OpeningRow(RowLabel("Parolalar'dan aktar").sign(.key), isOpen: true, toggle: {}) {
                     StepList([
                         "Parolalar'da “Verileri Başka Bir Uygulamaya Aktar”a dokun.",
-                        "Girişleri seç, yüzünle onayla.",
+                        "Girişleri seç, Face ID ile onayla.",
                         "Listeden Freefall'u seç.",
                     ])
                     StepNote("Freefall listede yoksa girişi elle yaz.")
@@ -154,7 +153,7 @@ public struct VaultStartScreen: View {
             PageGroup("Kendin ekle", note: "Cüzdan'daki kartların taşınmaz. Ödemede oradan doldurulur.") {
                 LinkRow(RowLabel("Kart tara").sign(.camera), to: "card")
                 LinkRow(RowLabel("Giriş yaz").sign(.keyboard), to: "login")
-                LinkRow(RowLabel("Adres, telefon, plaka").sign(.house).detail("Kilitsiz, Claude bilir"), to: "known")
+                LinkRow(RowLabel("Adres, telefon, plaka").sign(.house).detail("Bunları Claude da bilir"), to: "known")
             }
         }
     }

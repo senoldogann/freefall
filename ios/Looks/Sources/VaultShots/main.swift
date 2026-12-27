@@ -43,7 +43,7 @@ func screen(_ file: String, _ content: @escaping @MainActor () -> some View) -> 
 let locked = page("vault-locked", "1-kasa-kilitli"), open = page("vault", "1-kasa-acik"), entry = page("vault-entry", "2-giris")
 let card = page("vault-card", "3-kart-ekle"), start = page("vault-start", "4-ilk-acilis")
 let asking = screen("5-giris-onayi") { VaultSignInScreen(signIn: VaultMoments.signIn) }
-let freedom = screen("2-giris-planlarda-sormaz") { VaultFreedomScreen(question: "Planlarda Mercan Market'e sormadan gireyim mi?", place: "mercan.example") }
+let freedom = screen("2-giris-planlarda-sormaz") { VaultFreedomScreen(question: "Planlı işlerde Mercan Market'e sormadan gireyim mi?", place: "mercan.example") }
 let app = screen("5-girerken-uygulama") { HomeScreen(state: VaultMoments.signingIn, level: { 0 }, actions: .none) }
 let island = Shot(name: "5-girerken-ada") { taste, scheme, _, _ in
     let view = SigningInPicture(outfit: Outfit(look: taste.look, family: nil, isDark: scheme == .dark)).environment(\.frozenTime, Samples.time)
@@ -59,11 +59,11 @@ func write(_ image: CGImage, to file: URL) throws {
 }
 
 let sections: [(title: String, shots: [Shot])] = [
-    ("1  Kasa, kilitli ve açık", [locked, open]), ("2  Bir giriş, ve “Planlarda sormaz” seçilince", [entry, freedom]), ("3  Kart ekleme", [card]), ("4  İlk açılış", [start]),
+    ("1  Kasa, kilitli ve açık", [locked, open]), ("2  Bir giriş, ve “Planlı işte sormam” seçilince", [entry, freedom]), ("3  Kart ekleme", [card]), ("4  İlk açılış", [start]),
     ("5  Giriş yaparken", [asking, island, app]), ("6  Ödemeden önce", [pay]),
 ]
 var taken: [String: CGImage] = [:]
-for look in [Look.drop, .ink] {
+for look in [Look.altimeter, .drop, .ink] {
     let taste = Taste(look: look.id, family: nil, size: .system)
     for shot in sections.flatMap(\.shots) {
         for scheme in [ColorScheme.light, .dark] {
