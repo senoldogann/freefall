@@ -16,6 +16,8 @@ use super::{BrainError, SILENCE, take_line, take_rest};
 use crate::core::provider::{self, Secret, Trouble};
 
 const TIME_TO_CONNECT: Duration = Duration::from_secs(5);
+/// For the words of a refusal. Its status is there already and says the most important.
+const TIME_TO_EXPLAIN: Duration = Duration::from_secs(2);
 /// Waiting longer helps nobody who is waiting for his phone.
 const PAUSES: [Duration; 2] = [Duration::from_millis(300), Duration::from_millis(1200)];
 
@@ -269,7 +271,7 @@ async fn refusal(response: Response) -> BrainError {
             Some(reset.saturating_sub(now) / 1000)
         });
     // whoever refuses a key likes to repeat it; the body is read for its documented fields and kept out of the log
-    let body = response.text().await.unwrap_or_default();
+    let body = tokio::time::timeout(TIME_TO_EXPLAIN, response.text()).await.map(Result::unwrap_or_default).unwrap_or_default();
     let trouble = provider::refusal(status, &body, retry_after);
     let body = if [401, 403].contains(&status) { String::new() } else { body.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(400).collect() };
     BrainError::Status { status, body, trouble }
@@ -379,6 +381,22 @@ mod tests {
         assert_eq!(asked.await.expect("asked").len(), 1, "asked once");
         assert!(!error.to_string().contains("invented-account"), "the log keeps kind and status: {error}");
         assert!(matches!(error.trouble(), Trouble::Limit { .. }));
+    }
+
+    #[tokio::test]
+    async fn a_refusal_that_is_never_explained_is_told_all_the_same() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.expect("a port");
+        let base = format!("http://{}/v1", listener.local_addr().expect("an address"));
+        tokio::spawn(async move {
+            let (mut stream, _) = listener.accept().await.expect("a caller");
+            stream.write_all(b"HTTP/1.1 401 Unauthorized\r\nContent-Length: 40\r\n\r\n{").await.expect("a refusal");
+            // the rest never comes, and the line stays open
+            std::future::pending::<()>().await;
+        });
+        let mut chat = Chat::new(Endpoint { base, key: None, model: "some".into(), takes_effort: false }, "rules", None).expect("a chat");
+        chat.ask("hi", None);
+        let told = tokio::time::timeout(Duration::from_secs(5), chat.next_line()).await.expect("in time");
+        assert!(matches!(told, Err(BrainError::Status { status: 401, .. })));
     }
 
     #[tokio::test]
