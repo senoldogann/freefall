@@ -6,7 +6,7 @@ mod phone;
 
 use std::time::Instant;
 
-use freefall::abilities::{Chosen, SwitchPlace, Trouble};
+use freefall::abilities::{Chosen, Swept, SwitchPlace, Trouble};
 use freefall::afar::{Afar, work_without_screen};
 use freefall::agent::{Agent, AgentError, Hands, Outcome, Start, Task};
 use freefall::ax::{ObjectRef, Rect};
@@ -15,6 +15,7 @@ use freefall::bridge::{BridgeDevice, BridgeOp, BridgeReply, BridgeSender};
 use freefall::consent::Consent;
 use freefall::core::action::kind;
 use freefall::core::atlas::Told;
+use freefall::core::command::{Command, Place};
 use freefall::core::guard::{Limits, Mode};
 use freefall::core::job::Job;
 use freefall::core::ledger::State;
@@ -463,6 +464,26 @@ async fn a_long_list_of_apps_ends_before_anybody_gives_up_waiting() {
         let left = open.iter().filter(|app| *app != CHATS).count();
         assert_eq!((swept.closed, swept.left, swept.is_cut_short), (count - left, left, !is_enough), "{count}");
         assert!(swept.closed > 0 && (left == 0) == is_enough && front == CHATS, "{count}: {swept:?}, {front} in front");
+    }
+}
+
+/// The one app he looks at is not opened to be closed. Below Control Center its card is found at the second try only, and both tries are one
+/// question to the phone.
+#[tokio::test(start_paused = true)]
+async fn the_app_in_front_is_closed_with_one_question_whatever_lies_over_it() {
+    for panel in [None, Some(Place::Controls), Some(Place::Notifications)] {
+        let world = phone::World::new();
+        world.open(&["com.apple.mobilenotes", CHATS]);
+        if let Some(panel) = panel {
+            world.phone(&phone::Fate::new(&[])).perform(&Command::Show(panel)).await.expect("the phone is there");
+        }
+        let (mut device, sent) = line_to(&world, App::New);
+        let start = tokio::time::Instant::now();
+        let swept = device.close_apps(&Chosen::Only(vec![CHATS.to_owned()])).await.expect("an answer in time");
+        assert_eq!(swept, Swept { closed: 1, left: 0, is_cut_short: false }, "{panel:?}");
+        assert_eq!(world.apps().1, ["com.apple.mobilenotes"], "{panel:?}");
+        assert_eq!(sent.lock().expect("nobody broke off").len(), 1, "{panel:?}");
+        assert!(start.elapsed() < std::time::Duration::from_secs(3), "{panel:?}: {:?}", start.elapsed());
     }
 }
 
