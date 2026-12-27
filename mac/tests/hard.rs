@@ -267,7 +267,7 @@ async fn examine(case: &'static Case) -> After {
         let mut no_jobs = Nowhere;
         let (_stop, stopped) = watch::channel(false);
         let task = Task {
-            request: said, words: said, plans: &mut plans, layouts: &mut layouts, facts: Vec::new(), before: String::new(), atlas: &Atlas::default(), told: &mut told, his: Vec::new(), is_following: index > 0, known: Vec::new(), limits: Limits { may_change: true, apps: None },
+            request: said, words: said, plans: &mut plans, layouts: &mut layouts, facts: Vec::new(), before: String::new(), atlas: &Atlas::default(), told: &mut told, his: Vec::new(), is_following: index > 0, is_called: true, known: Vec::new(), limits: Limits { may_change: true, apps: None },
             consent: Consent { mode: Mode::Smart, judge: None, owner: Some(owner.clone()) }, book: Book::new(&mut no_jobs, "a1", said, None), hands: Some(orders.clone()), web: None, stopped,
         };
         let report = Agent::run(&mut phone, &mut claude, &catalog, task, Start::Blank, &tell).await.expect("the phone is there");
