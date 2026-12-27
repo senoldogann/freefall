@@ -28,7 +28,7 @@ In this order since 2026-12-27, agreed with the owner. Nobody opens a pull reque
    request; if the way is lost there, it is not taken.
 4. The phone goes to iOS 27.3.1 (F8) as soon as the first three are done, not only on 12 January: what breaks then has more days to be mended. Before
    that the image that an update removes is taken off once, to see that the service brings it back. And two things that Mobile Dive does better
-   (research_notes/2026-12-27-mobile-dive.md): the Mac is told the port the phone announces instead of always calling 49152, and a pairing that iOS has forgotten is
+   (research_notes/2026-12-27-mobile-dive.md): the Mac is told the port the phone announces instead of always calling 49152 (built, #94), and a pairing that iOS has forgotten is
    told to the owner and made anew by his hand, on a cable (`freefall introduce`, open: tried once), because he may have taken the Mac off the list himself. Today both
    would close every way from outside without a word. A phone that does not know a Mac says so at once, in 50 ms, unlike one that is away (2026-12-27).
 5. The owner's own requests, first what went wrong, then the slowest tenth, which take 62 % of his waiting. The log tells his requests from
