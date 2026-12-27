@@ -204,7 +204,8 @@ final class Assistant {
             locked = nil
             ownWayChanged()
         }
-        link.open()
+        // whoever looks at the app in the middle of something must not end it
+        if errand != nil, link.isConnected { link.seeWhetherItIsThere() } else { link.open() }
         ownWay.look()
     }
 
