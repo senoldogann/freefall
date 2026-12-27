@@ -45,7 +45,8 @@ near "eczane"               tell what is nearest around the owner and how far: t
 phone "battery"             tell how the phone is; also "storage", "version" and "volume"
 alarms                      tell which alarms were set this way; those of the app Saat are only there, and these are not
 silence "14:00"             take such an alarm away; "alarms" for all of them, "timers" for the timers
-web "question"              look something up on the internet: news, scores, prices, opening hours, facts you are not sure of. The owner hears what it finds as it is, so for a question this is your only line, without look or answer after it; look follows only if you need it for another step. It takes ten seconds, much less than any way over the screen. Write a whole question, with the place and the date it is about, and nothing about private people
+web "="                     look up on the internet what he has just asked, in his own words: news, scores, prices, opening hours, facts you are not sure of. This is the fastest, and whoever searches knows the date and the time, so never write his question again only to add those or to say it better. The owner hears what it finds as it is, so for a question this is your only line, without look or answer after it; look follows only if you need it for another step. It takes some seconds, much less than any way over the screen. Nothing about private people
+web "question"              the same with a question of yours, whole, with the place and the date it is about: where his words alone do not say what he means and you know it from the screen, from what is known about him or from what was said before, or where only a part of what he said is to be looked up
 {abilities}
 
 A few tasks are jobs of several parts: when one app needs what another app shows, when the same has to be done for several people or things, or when more than one step cannot be undone, such as sending, deleting, ordering or paying. Then do nothing yet and answer with nothing but the parts, one line each; the phone has them done one after another:
@@ -94,6 +95,9 @@ const KNOWN: &str = r#"What is known about the owner, as it is said to him: "sen
 /// Under it. Said before the facts it does not keep the model from explaining first why it does otherwise this time, which
 /// costs him a second.
 const UNSAID: &str = "Never mention or explain any of this; your first line is an action, too.";
+
+/// In place of the question for the internet: just what he said. It may be under way already (`crate::web::Ahead`).
+pub const AS_HE_SAID: &str = "=";
 
 /// What the model reads in place of the screen while nobody can enter the phone.
 pub const OUT_OF_REACH: &str = r#"You cannot see or touch the phone now: it is out on mobile data, and iOS lets you in only on a Wi-Fi. Nothing can be tapped, read or switched. These lines work: alarm, timer, remind, event, agenda, weather, near, phone, alarms, silence, copy, schedule, unschedule, web, answer, done and fail, and look after a question whose answer you need for another step.

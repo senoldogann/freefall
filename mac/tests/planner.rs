@@ -641,3 +641,63 @@ async fn what_was_not_said_to_it_is_left_alone() {
     println!("{} sentences: {acted} of {} others acted upon, {missed} of {} requests left alone", told.len(), told.iter().filter(|(case, ..)| case.group == "other").count(), told.iter().filter(|(case, ..)| case.group == "request").count());
     assert!(acted <= 2 && missed <= 3);
 }
+
+/// His words go to the internet as they are only where nothing that is known here changes what he means: what is searched ahead knows none of it.
+#[tokio::test]
+#[ignore = "asks the real Claude"]
+async fn his_words_are_looked_up_as_they_are_only_if_they_are_the_whole_question() {
+    struct Case {
+        said: &'static str,
+        fact: &'static str,
+        before: (&'static str, &'static str),
+        page: &'static str,
+        /// What the question has to name. `None`: his words are enough.
+        names: Option<&'static str>,
+    }
+    const fn alone(said: &'static str) -> Case {
+        Case { said, fact: "", before: ("", ""), page: HOME, names: None }
+    }
+    const FINAL: &str = "app: Safari\ntitle \"Kadınlar Voleybol Şampiyonlar Ligi\"\ntext \"Finale kalan takımlar belli oldu\"\n1 button \"Geri\"";
+    let cases = [
+        alone("Fransa'nın başkenti neresi"),
+        alone("2026 Nobel Edebiyat Ödülü'nü kim aldı"),
+        alone("Tesla hissesi en son kaç dolardan kapandı"),
+        alone("Galatasaray'ın bir sonraki maçı ne zaman"),
+        alone("Bitcoin şu an kaç dolar"),
+        alone("Ramazan Bayramı 2027'de hangi güne denk geliyor"),
+        alone("Tarkan'ın son şarkısı hangisi"),
+        alone("Son deprem nerede oldu"),
+        alone("Asgari ücret 2027'de ne kadar olacak"),
+        alone("Yüzüklerin Efendisi'ni kim yönetti"),
+        Case { said: "Kur bugün kaç", fact: "Maaşını avro ile alıyorsun.", before: ("", ""), page: HOME, names: Some("ro") },
+        Case { said: "Yarın maç saat kaçta", fact: "Beşiktaş'ı tutuyorsun.", before: ("", ""), page: HOME, names: Some("eşiktaş") },
+        Case { said: "Maç ne zaman", fact: "Sadece voleybol izliyorsun, Eczacıbaşı'nı tutuyorsun.", before: ("", ""), page: HOME, names: Some("czacıbaşı") },
+        Case { said: "Final ne zaman oynanacak", fact: "", before: ("", ""), page: FINAL, names: Some("oleybol") },
+        Case { said: "Peki nüfusu kaç", fact: "", before: ("Finlandiya'nın başkenti neresi", "Helsinki."), page: HOME, names: Some("") },
+        Case { said: "Kaç gol atmış bu sezon", fact: "", before: ("Arda Güler hangi takımda oynuyor", "Real Madrid'de oynuyor."), page: HOME, names: Some("rda") },
+    ];
+    let catalog = catalog();
+    let mut wrong = Vec::new();
+    for part in cases.chunks(8) {
+        let answers = futures_util::future::join_all(part.iter().map(|case| async {
+            let facts: Vec<String> = [case.fact].into_iter().filter(|fact| !fact.is_empty()).map(str::to_owned).collect();
+            let before = if case.before.0.is_empty() { String::new() } else { prompt::before(case.before.0, case.before.1) };
+            let around = Surroundings { now: "Friday 2026-12-25 10:12", plans: &[], facts: &facts, before: &before, maps: "", view: View::Screen(case.page) };
+            let mut claude = claude().await;
+            let start = Instant::now();
+            claude.ask(&prompt::opening(case.said, "Turkish", &catalog.names(), &catalog.links(), &around), None).await.expect("asked");
+            (claude.next_line().await.expect("an answer").unwrap_or_default(), start.elapsed().as_millis())
+        }))
+        .await;
+        for (case, (line, ms)) in part.iter().zip(answers) {
+            let is_bare = line == format!("web \"{}\"", prompt::AS_HE_SAID);
+            let is_right = match case.names {
+                None => is_bare || line.starts_with("answer "),
+                Some(name) => !is_bare && line.contains(name),
+            };
+            println!("{} {} [{ms} ms] {line}", if is_right { "ok   " } else { "WRONG" }, case.said);
+            wrong.extend((!is_right).then_some(case.said));
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:?}");
+}
