@@ -7,12 +7,15 @@ mod phone;
 use freefall::abilities;
 use freefall::agent::Outcome;
 use freefall::core::catalog::{App, Catalog};
+use freefall::core::command::{Command, Place};
 use freefall::core::guard::OWN;
 use freefall::core::layout::Layout;
-use phone::request::{Team, carry_out};
-use phone::{HOME, Pace, World};
+use freefall::ports::Device;
+use phone::request::{Team, carry_out, carry_out_on};
+use phone::{Fate, HOME, Moment, Pace, World};
 use std::time::Duration;
 use tokio::sync::mpsc;
+use tokio::time::Instant;
 
 const NOTES: &str = "com.apple.mobilenotes";
 const MAPS: &str = "com.apple.Maps";
@@ -241,6 +244,30 @@ async fn one_app_is_closed_wherever_it_lies() {
     // the one he was in leaves him on the home screen
     assert_eq!(done(&world, "WhatsApp'ı kapat").await.0, told("WhatsApp kapandı."));
     assert_eq!(world.apps().0, HOME);
+}
+
+/// Opening it once more would take iOS up to 0.6 s. Only if something lies over it and no card is to be seen, that has to be.
+#[tokio::test(start_paused = true)]
+async fn the_app_he_looks_at_is_not_opened_to_be_closed() {
+    let deeds = async |panel: Option<Place>| {
+        let world = World::new();
+        world.open(&[NOTES, CHATS]);
+        if let Some(panel) = panel {
+            world.phone(&Fate::new(&[])).perform(&Command::Show(panel)).await.expect("the phone is there");
+        }
+        let (fate, start) = (Fate::new(&[]), Instant::now());
+        let report = carry_out_on(&mut world.phone(&fate), "WhatsApp'ı kapat", lines("WhatsApp'ı kapat"), None, &mut Team::new(&["fail \"nobody asked\""], &["asked"])).await;
+        assert_eq!((report.outcome, world.apps()), (told("WhatsApp kapandı."), (HOME.to_owned(), vec![NOTES.to_owned()])), "{panel:?}");
+        // nobody waits in vain for as long as a slow phone may take
+        assert!(start.elapsed() < Duration::from_millis(2500), "{panel:?}: {:?}", start.elapsed());
+        fate.moments().iter().filter(|moment| **moment == Moment::Before).count()
+    };
+    // the app switcher and the way home
+    assert_eq!(deeds(None).await, 2);
+    // the app switcher in vain, the app, the app switcher and the way home
+    for panel in [Place::Controls, Place::Notifications] {
+        assert_eq!(deeds(Some(panel)).await, 4, "{panel:?}");
+    }
 }
 
 #[tokio::test(start_paused = true)]
