@@ -52,16 +52,23 @@ In this order since 2026-12-27, agreed with the owner. Nobody opens a pull reque
    From the comparison with Mobile Dive and the check before the repository becomes public: the yes on the lock screen wants an unlocked phone, and a new Mac his face (built
    2026-12-27; open: tried once on the locked phone); no picture of a page on which a card, an IBAN or a code was hidden; a finger that does not skip lines. "Durdur" now also stops a step that waits for the second opinion (`mac/tests/stop.rs`).
    Pages read with half the questions brought 2 % on made-up pages; the check for the phone lies on `perf/half-the-questions`.
-6. Without the Mac the phone does by itself what needs no thought: abilities and opening apps, nothing that has to be copied to it. Who thinks
-   then is chosen on the page "Beyin": the Claude app through its intent "Ask Claude" in Shortcuts, which counts toward the owner's
-   plan (first to be tried: does it give its text back, unseen, and how fast), the API credit of his team plan, or nobody. After a restart
-   of the phone the app leads him through the way in.
+6. No computer at all (the owner, 2026-12-27; research_notes/2026-12-27-without-a-computer.md): installed, set up and used with nothing but the iPhone. In this order, each with
+   its own proof, because the first two could end it:
+   a. A phone that never saw a Mac: does Developer Mode appear, does the app pair with the phone itself, does it bring the developer image. Needs such a phone.
+   b. A build through TestFlight: does the review let it pass.
+   c. The brain on the phone: the agent of `mac/` runs there, Claude is asked with a key or the credits of the plan. Until then the phone does by itself what needs no
+      thought: abilities and opening apps. Who thinks is chosen on the page "Beyin"; the Claude app through its intent "Ask Claude" is tried first, because it counts
+      toward the owner's plan (does it give its text back, unseen, and how fast).
+   d. Habits, memory, plans and jobs move to the phone. The Mac stays possible and is not needed.
+   After a restart of the phone the app leads him through the way in.
 7. The Dynamic Island that stays open, in the design the owner chooses. Then the vault, if he says yes.
 8. "Hey ajan, ..." without a touch. iOS's own Vocal Shortcuts hear nothing with a dark screen off the charger (research_notes/2026-12-26-apple.md).
    The owner calls it that way since 2026-12-26 (by which of the two is to be asked): it starts Freefall, but he has to wait before he can say what he wants. Wanted: "Hey ajan, saat kaç" in
    one breath, nothing of it lost. First measured: how long from the phrase to the open microphone (after the Action button it is 0.22 s), and
    whether "Hey Siri, Freefall dinle" is shorter. iOS keeps what is said meanwhile to itself, so one breath probably needs a microphone of our own
    that is always open: tried only with its cost for the battery measured. Dictation writes "heyecan" for "hey ajan".
+9. For others than the owner (2026-12-27, after 6): English in what is shown, said and understood; a setup without help; the phones on which it is proved, by name; a look from
+   outside at its safety; a name of its own; and who pays for the thinking.
 
 ## How to work with this file
 
