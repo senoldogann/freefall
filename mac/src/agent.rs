@@ -772,7 +772,7 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
                 }
                 let order = order::parse(&name, &words, now()).or_else(refuse)?;
                 return match order.clone() {
-                    Order::Weather { place, .. } => self.tell_weather(order, place.as_deref()).await,
+                    Order::Weather { day, place } => self.tell_weather(order, day, place.as_deref()).await,
                     _ => self.hand_over(order).await,
                 };
             }
