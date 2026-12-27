@@ -629,6 +629,7 @@ final class Assistant {
         hearing = Task {
             var lastNews = ContinuousClock.now
             var hasEnded = false
+            var isSentenceOver = false
             isClear = false
             pauses = []
             wasHeard = false
@@ -644,6 +645,8 @@ final class Assistant {
                 } catch {
                     // the answer that stands there has nothing to do with it
                     if isListeningOn { link.send(.note("cannot listen on: \(error)")) } else { status = "Seni duyamadım." }
+                    // half a sentence may ask for something else than the whole one
+                    if !isListeningOn, !isSentenceOver { heard = "" }
                 }
                 hasEnded = true
             }
@@ -658,6 +661,7 @@ final class Assistant {
                 try? await Task.sleep(for: .milliseconds(20))
             }
             if Task.isCancelled { return reading.cancel() }
+            isSentenceOver = true
             if isClear || isListeningOn || heard.isEmpty {
                 // every word is understood, or there is none; how the recognizer would still polish them does not matter
                 reading.cancel()
