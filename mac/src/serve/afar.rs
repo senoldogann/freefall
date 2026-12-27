@@ -95,18 +95,23 @@ impl Within {
         self.reading = Some((Instant::now(), tokio::spawn(async move { device.read_front("", &Screen::default()).await.ok() })));
     }
 
-    /// Reads the page once more, however lately that was done.
-    fn look_again(&mut self) {
-        self.seen = None;
-        self.look();
-    }
-
-    /// Nobody waits for it, but what was read before is over.
-    fn bring_back(&mut self) {
+    /// What was read before is over, and so is a reading that goes on: it may have begun with another app in front.
+    fn forget_page(&mut self) {
         if let Some((_, reading)) = self.reading.take() {
             reading.abort();
         }
         self.seen = None;
+    }
+
+    /// Reads the page once more, however lately that was done.
+    fn look_again(&mut self) {
+        self.forget_page();
+        self.look();
+    }
+
+    /// Nobody waits for it.
+    fn bring_back(&mut self) {
+        self.forget_page();
         let device = self.device.clone();
         tokio::spawn(async move { device.bring_back().await });
     }
@@ -371,8 +376,8 @@ impl Service {
                 // our own app is in front, and he was somewhere else
                 Some(FromApp::StepAside) if within_phone.is_ready => {
                     within_phone.bring_back();
-                    if let Some(guess) = guess.take_if(|guess| !still_counts(guess, None)) {
-                        self.forget(&guess);
+                    if guess.take_if(|guess| !still_counts(guess, None)).is_some() {
+                        self.talk.start_over();
                     }
                 }
                 // the tunnel of the app has an address of its own in the private network
@@ -426,8 +431,9 @@ impl Service {
             let catalog = self.catalog.clone();
             let page = within_phone.page(text);
             let guess = match guess {
+                // the same words are asked once more, and whoever answered them already may take for done what nobody did; what he heard last goes along
                 Some(wrong) if !still_counts(&wrong, page.as_ref()) => {
-                    self.forget(&wrong);
+                    self.talk.start_over();
                     None
                 }
                 guess => guess,
@@ -512,6 +518,19 @@ mod tests {
             sees(&mut within_phone, in_front).await;
             assert_eq!(still_counts(&asked_about(page(guard::OWN)), within_phone.page(WORDS).as_ref()), counts, "{in_front}");
         }
+    }
+
+    /// The page that is being read when he is done may be the one from before our app left.
+    #[tokio::test(start_paused = true)]
+    async fn a_reading_that_goes_on_when_he_is_done_does_not_count() {
+        let mut within_phone = Within { is_ready: true, ..Within::new() };
+        within_phone.look();
+        let (early, _) = within_phone.pump.next().await;
+        within_phone.look_again();
+        // the phone does one thing after the other, so the page from before comes first
+        within_phone.pump.answer(early, BridgeReply::Screen { screen: page(guard::OWN), secrets: Vec::new(), is_still: true });
+        tokio::time::timeout(Duration::from_secs(1), sees(&mut within_phone, OTHER)).await.expect("it is read once more");
+        assert!(!still_counts(&asked_about(page(guard::OWN)), within_phone.page(WORDS).as_ref()));
     }
 
     #[test]
