@@ -133,6 +133,8 @@ enum Sound {
 actor Loudspeaker {
     private struct State {
         var isWanted = false
+        /// The answer it is for. Of one before it a piece may still be made when the next one has begun.
+        var answer = 0
         /// When everything handed over so far will have been heard.
         var end = ContinuousClock.now
     }
@@ -209,19 +211,23 @@ actor Loudspeaker {
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
     }
 
-    /// Something is about to be said.
-    func begin() throws {
+    /// Something is about to be said. Whoever hands over the sound names it by the number that comes back.
+    func begin() throws -> Int {
         if !engine.isRunning { try openAlone() }
         #if DEBUG
         Self.spoken.withLock { $0 = Data() }
         #endif
-        state.withLock { $0 = State(isWanted: true, end: .now) }
+        let answer = state.withLock {
+            $0 = State(isWanted: true, answer: $0.answer + 1, end: .now)
+            return $0.answer
+        }
         try player.playAudio()
+        return answer
     }
 
     /// Takes the next samples. Returns false when nobody wants to hear them any more.
-    nonisolated func play(_ samples: UnsafeBufferPointer<Float>) -> Bool {
-        guard let start = samples.baseAddress, state.withLock({ $0.isWanted }),
+    nonisolated func play(_ samples: UnsafeBufferPointer<Float>, of answer: Int) -> Bool {
+        guard let start = samples.baseAddress, state.withLock({ $0.isWanted && $0.answer == answer }),
               let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(samples.count)), let channel = buffer.floatChannelData?[0]
         else { return false }
         channel.update(from: start, count: samples.count)
