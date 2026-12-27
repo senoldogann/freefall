@@ -73,7 +73,7 @@ final class Assistant {
         }
     }
 
-    @ObservationIgnored fileprivate let link = Link()
+    @ObservationIgnored let link = Link()
     @ObservationIgnored private let ear = Ear()
     /// What the phone understands and does by itself. Everything else is for the Mac.
     @ObservationIgnored private let reflex = Reflex(calendar: .current)
@@ -858,9 +858,16 @@ final class Assistant {
             link.send(.settings(WireSettings(trust.current(at: .now))))
             if let address = PrivateNetwork.address { link.send(.place(address, port: ownWay.state.port)) }
         }
-        // what the phone does or asks by itself has no need of the Mac
-        guard phase == .working || phase == .asking, errand != nil || job != nil else { return }
+        job?.need = nil
+        // what the phone does or asks by itself has no need of the Mac, even while a job of the Mac is under way
+        guard phase == .working || phase == .asking, errand != nil || shownJob != nil else { return }
         waiting?.cancel()
+        // the Mac hears a yes only on the line on which it asked; what a job needs it asks again on the next one
+        if inquiry != nil, deciding == nil {
+            mouth.hush()
+            // his own words would stand there as "Başlıyorum", and he has not said yes
+            show(.working, "Mac'ine bağlanıyorum")
+        }
         guard isThere else { return waitForMac() }
         // iOS may wake the app for the Mac before the end of the wait was noticed
         if !isOfJob, Gone.isTooLate(since: lostAt, at: .now) { return stopWaiting() }
