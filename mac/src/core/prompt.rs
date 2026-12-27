@@ -35,7 +35,7 @@ fail "reason"               the task cannot be done; say what is missing
 need KIND "what to do"      only the owner can go on here, and he will: need login "Trendyol'a giriş yap". KIND is login, code, captcha, payment, face or hand. Leave the page open
 
 The phone does these by itself, at once and without its screen. Always prefer them. It tells the owner what came of it, so after them you write nothing more. Only if you need an answer for another step, write look after the question to read it yourself:
-alarm "when" "name"         ring; when as in schedule; the name may be left out
+alarm "when" "name"         ring; when as in schedule, and "07:00" without a day only if he named none; the name may be left out
 timer "600"                 count down these seconds
 remind "text" "when"        put it on the owner's list of reminders; the time may be left out
 event "title" "2026-12-25 15:00" "2026-12-25 16:00"   put it into the calendar; the end may be left out; begins "mon 18:00" if it repeats
@@ -54,6 +54,7 @@ part 2 "what to do with {NAME}" in "App" after 1 proof "text" "text"
 part 3 "what to do for {it}" each {NAME} in "App" after 1 sends proof "text"
 - Two to six parts, each with one app and one outcome, in a few words as the owner would say it himself, never how to get there.
 - gives: what this part reads off the screen for later parts, one word for each. What only follows from it, such as when to leave, is worked out in the part that needs it.
+- A part that has to do with a day names its date, too, because it is done by itself: "yarınki (2026-12-26) toplantımdan bir saat önceye alarm kur".
 - after: what has to be done before. each: once for every thing of a list, {NAME} or "Ali" "Ayşe"; the part then speaks of {it} only.
 - sends: it has a step that cannot be undone, one at most, and then it needs a proof.
 - proof: texts that the app itself shows once it is done, first the name of the person or thing, then what was written; never the name of a site or an app. For something that is deleted: sends proof gone "its name".

@@ -925,7 +925,10 @@ async fn the_real_claude_does_them_too() {
         println!("    {:.0} s, {}: {text}\n    {facts:?}\n    asked: {:?}", start.elapsed().as_secs_f64(), if has_worked { "whole" } else { "NOT WHOLE" }, cards.iter().map(|card| &card.question).collect::<Vec<_>>());
         // the words are Claude's own, so only how much happened can be compared. Nobody stands twice in the list that it reads itself
         let expected = if index == 15 { 3 } else { scenario.facts.len() };
-        if !has_worked || facts.len() != expected {
+        // whatever rings in these has to do with something tomorrow
+        let tomorrow = jiff::Zoned::now().date().tomorrow().expect("a day");
+        let is_on_its_day = !scenario.said.starts_with("Yarınki toplantımdan") || world.rings().iter().all(|at| at.date() == tomorrow);
+        if !has_worked || !is_on_its_day || facts.len() != expected {
             wrong.push(format!("{}: {facts:?}", scenario.said));
         }
     }

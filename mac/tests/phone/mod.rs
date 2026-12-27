@@ -324,6 +324,8 @@ struct State {
     scrolled: usize,
     /// How often a page was moved, by whatever way.
     moves: usize,
+    /// When our alarms ring, with the day.
+    rings: Vec<jiff::civil::DateTime>,
     focused: Option<String>,
     /// What stands in the fields and was not saved or sent, by the page and the name of the field.
     drafts: HashMap<(String, String), String>,
@@ -810,6 +812,11 @@ impl World {
         lock(&self.0).new_post = Some(name.to_owned());
     }
 
+    /// When our alarms ring.
+    pub fn rings(&self) -> Vec<jiff::civil::DateTime> {
+        lock(&self.0).rings.clone()
+    }
+
     /// How often a page was moved.
     pub fn moves(&self) -> usize {
         lock(&self.0).moves
@@ -932,6 +939,7 @@ impl World {
                         }
                         Order::Alarm { at, .. } => {
                             state.alarms.push(at.strftime("%H:%M").to_string());
+                            state.rings.push(*at);
                             format!("alarm: {}", at.strftime("%H:%M"))
                         }
                         // nobody in the contacts is called like that, so he is looked for as he was heard

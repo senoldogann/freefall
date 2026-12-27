@@ -757,6 +757,9 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
                 }
             }
             Action::Order(name, words) => {
+                if let Some(why) = order::misses_its_day(&name, &words, &format!("{} {}", self.task.words, self.task.book.goal()), now()) {
+                    return refuse(why);
+                }
                 let order = order::parse(&name, &words, now()).or_else(refuse)?;
                 return match order.clone() {
                     Order::Weather { place, .. } => self.tell_weather(order, place.as_deref()).await,
