@@ -39,3 +39,100 @@ public enum Nearby {
         return "\(String(format: "%.1f", meters / 1_000).replacingOccurrences(of: ".0", with: "").replacingOccurrences(of: ".", with: ",")) kilometre"
     }
 }
+
+/// The closed list of kinds of place that can be asked for by word alone, and the words that mean each one.
+/// The list lives in `Resources/nearby.tsv`; the Mac's prompt reads the same file, so the phone and the model say the same word.
+enum NearbyKinds {
+    static let all: [(word: String, aliases: [String])] = {
+        guard let url = Bundle.module.url(forResource: "nearby", withExtension: "tsv"), let text = try? String(contentsOf: url, encoding: .utf8) else { return [] }
+        return text.split(whereSeparator: \.isNewline).compactMap { line in
+            let columns = line.split(separator: "\t", omittingEmptySubsequences: false)
+            guard let word = columns.first.map(String.init), !word.isEmpty else { return nil }
+            let aliases = columns.count > 1 ? columns[1].split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) } : []
+            return (word, [word] + aliases)
+        }
+    }()
+
+    /// What the phone searches for and what the model is told to write.
+    static let words: [String] = all.map(\.word)
+
+    /// "en yakın eczane nerede", "yakındaki market var mı". Nil when the kind of place is not in the list or the sentence asks
+    /// something else about it.
+    static func order(_ all: [Word]) -> String? {
+        let plain = all.map(\.plain)
+        guard let marker = marker(in: plain) else { return nil }
+        let found = forms.flatMap { form in matching(form, in: all, plain: plain) }
+        var after = found.filter { $0.start >= marker.upperBound }
+        if after.isEmpty { after = found }
+        guard let chosen = after.max(by: { one, other in
+            if one.length != other.length { return one.length < other.length }
+            return one.start < other.start
+        }) else { return nil }
+        for at in all.indices where !marker.contains(at) && !chosen.range.contains(at) {
+            let word = plain[at]
+            // a place named again, or the one in a correction: "benzinlik yani akaryakıt istasyonu", "eczane değil hastane"
+            let namesAPlace = found.contains { $0.range.contains(at) && (at < marker.lowerBound || $0.word == chosen.word) }
+            // the place one starts from: "havaalanına en yakın otopark"
+            guard frame.contains(word) || namesAPlace || (at < marker.lowerBound && isDirection(word)) else { return nil }
+        }
+        return chosen.word
+    }
+
+    private struct Form { let word: String; let tokens: [String] }
+    private struct Match { let word: String; let start: Int; let length: Int; var range: Range<Int> { start..<(start + length) } }
+
+    private static let forms: [Form] = all.flatMap { entry in
+        entry.aliases.map { Form(word: entry.word, tokens: plain($0).split(separator: " ").map(String.init)) }
+    }
+
+    private static func matching(_ form: Form, in all: [Word], plain: [String]) -> [Match] {
+        let count = form.tokens.count
+        guard count > 0, all.count >= count else { return [] }
+        return (0...(all.count - count)).compactMap { start in
+            guard (0..<(count - 1)).allSatisfy({ plain[start + $0] == form.tokens[$0] }), ends(plain[start + count - 1], like: form.tokens[count - 1]) else { return nil }
+            return Match(word: form.word, start: start, length: count)
+        }
+    }
+
+    /// A case ending after a place word: "eczane", "eczaneyi", "eczaneleri", "durağa".
+    private static let endings = [
+        "", "a", "e", "i", "u", "ya", "ye", "yi", "yu", "y", "na", "ne", "ni", "nu", "in", "un", "nin", "nun",
+        "de", "da", "te", "ta", "den", "dan", "ten", "tan", "la", "le", "yla", "yle",
+        "lar", "ler", "lari", "leri", "lara", "lere", "larin", "lerin", "larda", "lerde", "lardan", "lerden",
+        "larini", "lerini", "larindan", "lerinden", "lardaki", "lerdeki", "larindaki", "lerindeki",
+        "si", "su", "sini", "sina", "sinde", "sindeki", "sundaki", "ndaki", "ndeki", "ndakiler", "ndekiler", "daki", "deki", "taki", "teki",
+    ]
+
+    private static func ended(_ word: String, like stem: String) -> Bool {
+        // durak -> durağa, kitap -> kitaba, kanat -> kanada
+        let soft: [Character: Character] = ["k": "g", "p": "b", "t": "d"]
+        let softened = stem.last.flatMap { soft[$0] }.map { String(stem.dropLast()) + String($0) } ?? stem
+        return [stem, softened].contains { stem in endings.contains { word == stem + $0 } }
+    }
+
+    private static func ends(_ word: String, like stem: String) -> Bool { ended(word, like: stem) }
+
+    private static let frame: Set<String> = [
+        "pardon", "yani", "yok", "degil", "buyuk", "ben", "su", "an", "bir", "bi", "tane",
+        "nerede", "neredeydi", "nerde", "neresi", "neresinde", "hangisi", "hangi", "nasil", "gidilir", "gidebilirim", "giderim",
+        "kac", "metre", "km", "kilometre", "mesafe", "ne", "kadar", "var", "uzak", "uzakta", "yakin",
+        "mi", "mu", "miyim", "misin", "musun", "bakabilir", "bulur", "bulabilir", "bulunur", "goster", "sayar", "bilir", "ariyorum", "lazim", "gerek",
+        "civarinda", "etrafta", "hemen", "olur", "bulunur",
+    ]
+
+    private static func marker(in plain: [String]) -> Range<Int>? {
+        for at in plain.indices {
+            if plain[at] == "en", at + 1 < plain.count, plain[at + 1].hasPrefix("yakin") { return at..<(at + 2) }
+            if nearWords.contains(where: { plain[at] == $0 || plain[at].hasPrefix($0) }) { return at..<(at + 1) }
+        }
+        return nil
+    }
+
+    private static let nearWords = [
+        "yakinda", "yakindaki", "yakindakiler", "yakinimda", "yakinimdaki", "yakinimdakiler", "yakininda", "yakinindaki", "yakinindakiler",
+        "civarinda", "civarindaki", "civarimda", "civarimdaki", "cevremde", "cevremdeki", "cevresinde", "cevresindeki", "etrafta", "etraftaki", "etrafimda", "etraflarinda",
+    ]
+
+    /// "havaalanına": a place one starts from, not the one asked for.
+    private static func isDirection(_ word: String) -> Bool { word.count > 3 && word.last.map { "ae".contains($0) } == true }
+}

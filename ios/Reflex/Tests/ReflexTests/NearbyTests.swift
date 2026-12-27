@@ -28,4 +28,57 @@ struct NearbyTests {
         // where he is, is nobody's business who only holds a locked phone
         #expect(!Order.near("eczane").isHarmless)
     }
+
+    private static let turkish = {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "Europe/Istanbul")!
+        return Reflex(calendar: calendar)
+    }()
+
+    @Test(arguments: [
+        ("en yakın eczane nerede", "eczane"),
+        ("Yakında market var mı", "market"),
+        ("yakındaki bakkal nerede", "bakkal"),
+        ("en yakın otobüs durağı lazım", "otobüs durağı"),
+        ("en yakın durağa kaç metre", "durak"),
+        ("en yakın taksi durağı nerede", "taksi durağı"),
+        ("en yakın petrol istasyonu nerede", "benzinlik"),
+        ("yakındaki benzinlik yani akaryakıt istasyonu nerede", "benzinlik"),
+        ("pardon en yakın eczane neredeydi", "eczane"),
+        ("yok yok eczane değil en yakın hastane nerede", "hastane"),
+        ("şey yakınımda eczane var mı", "eczane"),
+        ("şu an yakınımdaki eczaneleri sayar mısın", "eczane"),
+        ("bana en yakın eczaneyi göster", "eczane"),
+        ("en yakın metro istasyonuna nasıl giderim yani nerede", "metro istasyonu"),
+        ("en yakın metro nerede", "metro"),
+        ("havaalanına en yakın otopark nerede", "otopark"),
+        ("en yakın eczaneye bakabilir misin", "eczane"),
+    ])
+    func aKindOfPlaceInTheListIsUnderstood(sentence: String, word: String) {
+        #expect(Self.turkish.order(for: sentence, now: .now) == .near(word))
+    }
+
+    @Test(arguments: [
+        "en yakın kuyumcu nerede",
+        "en yakın arkadaşım Zeynep ne yapıyormuş",
+        "en yakın eczane olmayan bir yeri bul",
+        "en yakın eczaneyi favorilere ekle",
+        "en yakın marketin telefon numarasını ver",
+        "en yakın otoparkın fiyatını söyle",
+        "en yakın durağa gitmek istiyorum yani beni oraya götür",
+        "en yakın eczane nerede ve saat kaç",
+        "saat kaç ve en yakın market nerede",
+    ])
+    func anotherKindOrAnotherRequestIsLeftToTheModel(sentence: String) {
+        #expect(Self.turkish.order(for: sentence, now: .now) == nil)
+    }
+
+    @Test func everyKindInTheListIsFoundByItsOwnWord() {
+        #expect(NearbyKinds.all.count >= 20)
+        #expect(Set(NearbyKinds.words).count == NearbyKinds.words.count)
+        for word in NearbyKinds.words {
+            #expect(Self.turkish.order(for: "en yakın \(word) nerede", now: .now) == .near(word), "\(word)")
+            #expect(Self.turkish.order(for: "yakında \(word) var mı", now: .now) == .near(word), "\(word)")
+        }
+    }
 }

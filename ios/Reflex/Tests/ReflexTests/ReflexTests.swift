@@ -169,6 +169,42 @@ func knowsWhatIsStillToCome(sentence: String, expected: String) {
     #expect(short(Reflex(calendar: calendar).order(for: sentence, now: noon)) == expected)
 }
 
+/// A word for the part of the day after the clock names the title when it is right before it.
+@Test(arguments: [
+    ("yarın 13'te öğle randevusu ekle", "event Öğle randevusu 2026-12-25 13:00"),
+    ("yarın 19'da akşam yemeği ekle takvime", "event Akşam yemeği 2026-12-25 19:00"),
+    ("yarın 8'de sabah toplantısı ekle ajandaya", "event Sabah toplantısı 2026-12-25 08:00"),
+    ("yarın öğlen 1'de öğle yemeği takvime ekle", "event Öğle yemeği 2026-12-25 13:00"),
+    ("cuma akşam 8'de akşam yemeği ekle takvime", "event Akşam yemeği 2026-12-25 20:00"),
+    ("yarın sabah 10'da toplantı kaydet", "event Toplantı 2026-12-25 10:00"),
+    ("bu akşam 7'de Elifsu'yla yemek ekle takvime", "event Elifsu'yla yemek 2026-12-24 19:00"),
+    ("pazartesi öğleden sonra 3'te görüşme takvime ekle", "event Görüşme 2026-12-28 15:00"),
+    ("salı öğlen 12'de toplantı ekle takvime", "event Toplantı 2026-12-29 12:00"),
+])
+func keepsThePartOfDayNextToTheClockInTheTitle(sentence: String, expected: String) {
+    #expect(short(Reflex(calendar: calendar).order(for: sentence, now: noon)) == expected)
+}
+
+/// An appointment at six, seven or eight without sabah or akşam can be before work or after it, so the model decides.
+@Test(arguments: [
+    ("şey yarın 6'da antrenman kaydet ajandaya", "-"),
+    ("yarın 6'da koşu ekle takvime", "-"),
+    ("yarın 7'de kahvaltı ekle takvime", "-"),
+    ("yarın 8'de toplantı ekle takvime", "-"),
+    ("yarın 8'de spor yapmayı hatırlat", "-"),
+    ("yarın 06:30'da koşu ekle takvime", "event Koşu 2026-12-25 06:30"),
+    ("yarın akşam 6'da antrenman ekle takvime", "event Antrenman 2026-12-25 18:00"),
+    ("yarın sabah 6'da antrenman ekle takvime", "event Antrenman 2026-12-25 06:00"),
+    ("yarın 2'de görüşme ekle takvime", "event Görüşme 2026-12-25 14:00"),
+    ("yarın 5'te görüşme ekle takvime", "event Görüşme 2026-12-25 17:00"),
+    ("yarın 9'da görüşme ekle takvime", "event Görüşme 2026-12-25 09:00"),
+    ("yarın 18'de antrenman ekle takvime", "event Antrenman 2026-12-25 18:00"),
+    ("yarın 6'da alarm kur", "alarm 2026-12-25 06:00"),
+])
+func leavesAnUnclearAppointmentHourToTheModel(sentence: String, expected: String) {
+    #expect(short(Reflex(calendar: calendar).order(for: sentence, now: noon)) == expected)
+}
+
 /// Whoever is not sure of every word has to leave it to somebody who is.
 @Test(arguments: [
     "Yediye, yok sekize alarm kur", "Alarmı kurma", "Yarın yediye alarm kur ve Ali'ye yaz", "Yarın yediye alarm kur ve yaz", "Alarm kur",

@@ -18,6 +18,7 @@ public struct Reflex: Sendable {
         if let answer = Sum.answer(to: sentence, all) ?? Measure.answer(to: all) { return .answer(answer) }
         if let exchange = Exchange(sentence, all) { return .exchange(exchange) }
         if let chance = Chance(all, isQuestion: isQuestion) { return .chance(chance) }
+        if let near = NearbyKinds.order(all) { return .near(near) }
         if let distance = distance(all, now: now) { return .answer(distance) }
         guard let (moment, rest) = TimeReader(now: now, calendar: calendar).read(all) else { return nil }
         let request = Request(moment: moment, rest: rest.filter { !["bir", "bi"].contains($0.plain) }, isQuestion: isQuestion, now: now, calendar: calendar)
@@ -137,6 +138,8 @@ private struct Request {
 
     var alarm: Order? {
         var left = rest
+        // a part of the day right after the clock is kept for a title; an alarm has none
+        left.removeAll { TimeReader.isPart($0.plain) }
         let wake = left.firstIndex { isVerb($0, ["uyandir", "kaldir"]) }
         if let wake {
             left.remove(at: wake)
@@ -157,6 +160,7 @@ private struct Request {
     /// "14:00 alarmını sil", "bütün alarmları kapat", "sayacı iptal et"
     var silence: Order? {
         var left = rest
+        left.removeAll { TimeReader.isPart($0.plain) }
         guard let verb = left.lastIndex(where: { isVerb($0, ["sil", "kaldir", "kapat", "durdur", "sustur", "et", "ed"]) }) else { return nil }
         // "iptal et", "iptal eder misin"
         let isHalf = isVerb(left.remove(at: verb), ["et", "ed"])
@@ -265,7 +269,7 @@ private struct Request {
     /// Words that mean there is more to it than a title: a condition, a correction, a time that was not understood.
     private static let telling: Set<String> = [
         "ve", "ama", "veya", "ya", "yok", "hayir", "degil", "pardon", "yani", "diye", "gibi", "kadar", "eger", "varsa", "yoksa", "gerektigini", "gerek", "hep", "de", "da",
-        "sonra", "once", "her", "hafta", "haftaya", "gelecek", "onumuzdeki", "ayin", "gunu", "gunleri", "saat", "saatte", "dakika", "aksama", "sabaha", "ogleye", "ogle", "geceye",
+        "sonra", "once", "her", "hafta", "haftaya", "gelecek", "onumuzdeki", "ayin", "gunu", "gunleri", "saat", "saatte", "dakika", "aksama", "sabaha", "ogleye", "geceye",
         "arasi", "rica", "etsem", "zahmet", "unutma",
     ]
     private static let calendarWords = ["pazartesi", "sali", "carsamba", "persembe", "cuma", "ocak", "ocag", "subat", "nisan", "mayis", "haziran", "temmuz", "agustos", "eylul", "ekim", "kasim", "aralik", "yarin", "bugun"]

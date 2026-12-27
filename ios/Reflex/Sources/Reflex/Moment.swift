@@ -32,6 +32,10 @@ struct TimeReader {
         "sabah": .morning, "sabahi": .morning, "sabahleyin": .morning, "ogle": .noon, "oglen": .noon, "ogleyin": .noon,
         "aksam": .evening, "aksami": .evening, "aksamleyin": .evening, "gece": .night, "gecesi": .night,
     ]
+
+    /// A word for the part of the day, as in "sabah" or "akşam".
+    static func isPart(_ plain: String) -> Bool { parts[plain] != nil }
+
     /// Endings that make a number a time: at, to.
     private static let atOrTo: Set<String> = ["de", "da", "te", "ta", "ye", "ya", "e", "a"]
 
@@ -62,8 +66,14 @@ struct TimeReader {
                 moment.day = day
                 at += length
             } else if let (part, length) = part(at, in: all) {
-                guard moment.part == nil else { return nil }
-                moment.part = part
+                // Right after a clock and before another word it is the start of the title: "13'te öğle randevusu".
+                if moment.clock != nil, at + length < all.count {
+                    if moment.part == nil { moment.part = part }
+                    rest.append(contentsOf: all[at..<(at + length)])
+                } else {
+                    guard moment.part == nil else { return nil }
+                    moment.part = part
+                }
                 at += length
             } else if let (clock, length) = clock(at, in: all, hasPart: moment.part != nil) {
                 guard moment.clock == nil else { return nil }
@@ -233,8 +243,8 @@ extension Moment {
         case (nil, 12): hours = [12]
         case (nil, let hour):
             switch purpose {
-            // a meeting at seven may be before work or after it
-            case .appointment where hour == 7 || hour == 8: return nil
+            // a meeting at six, seven or eight may be before work or after it
+            case .appointment where (6...8).contains(hour): return nil
             case .appointment: hours = [hour < 7 ? hour + 12 : hour]
             case .waking where hour >= 5: hours = [hour]
             // the next one, as a clock on the wall would show it

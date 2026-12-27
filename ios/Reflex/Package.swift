@@ -6,7 +6,7 @@ let package = Package(
     platforms: [.iOS("27.0"), .macOS(.v26)],
     products: [.library(name: "Reflex", targets: ["Reflex"])],
     targets: [
-        .target(name: "Reflex"),
+        .target(name: "Reflex", resources: [.process("Resources")]),
         .testTarget(name: "ReflexTests", dependencies: ["Reflex"], resources: [.process("Resources")]),
     ]
 )
