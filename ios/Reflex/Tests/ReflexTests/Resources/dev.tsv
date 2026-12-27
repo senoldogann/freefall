@@ -34,7 +34,7 @@ D0032	alarm	her gün 7'ye alarm kur	alarm 2026-12-25 07:00 days [1, 2, 3, 4, 5, 
 D0033	alarm	her gün 9'da alarm çalsın	alarm 2026-12-25 09:00 days [1, 2, 3, 4, 5, 6, 7]
 D0034	alarm	her sabah 06.15 alarmı	alarm 2026-12-25 06:15 days [1, 2, 3, 4, 5, 6, 7]
 D0035	alarm	her sabah yedide beni kaldır	alarm 2026-12-25 07:00 days [1, 2, 3, 4, 5, 6, 7]
-D0036	alarm	pardon sekiz değil yediye alarm kur	alarm 2026-12-25 07:00
+D0036	none	pardon sekiz değil yediye alarm kur	-
 D0037	alarm	pazar günleri dokuzda alarm kur	alarm 2026-12-27 09:00 days [1]
 D0038	alarm	pazartesi sabah 6'ya alarm kur	alarm 2026-12-28 06:00
 D0039	alarm	sabah 8'e bir alarm koyar mısın	alarm 2026-12-25 08:00
@@ -463,7 +463,7 @@ D0461	reminder	yarın 7:45'te evden çıkmayı hatırlat	-
 D0462	reminder	yarın sabah 6:30'da Mert'i aramayı hatırlat	remind Mert'i ara 2026-12-25 06:30
 D0463	reminder	yarın sabah 7'de kalkıp spor yapmayı hatırlat	remind Kalkıp spor yap 2026-12-25 07:00
 D0464	reminder	yarın öğlen ilaç almayı hatırlatır mısın	remind İlaç al 2026-12-25 12:00
-D0465	reminder	yok yok annemi değil Ayşe'yi aramayı hatırlat yarın	remind Ayşe'yi ara 2026-12-25 09:00
+D0465	none	yok yok annemi değil Ayşe'yi aramayı hatırlat yarın	-
 D0466	reminder	ıı ilaç almayı hatırlat	remind İlaç al
 D0467	reminder	ıı yarın saat 4'te Kerem'e kitabı vermeyi hatırlat	remind Kerem'e kitabı ver 2026-12-25 16:00
 D0468	reminder	şey 20 dakika sonra çayı kapatmayı hatırlat	remind Çayı kapat 2026-12-24 13:30
@@ -480,7 +480,7 @@ D0478	silence	hafta içi alarmını kaldır	-
 D0479	silence	ilaç alarmını iptal et	silence ilaç
 D0480	silence	iş alarmını kaldırır mısın	silence iş
 D0481	silence	odak alarmını iptal et	silence odak
-D0482	silence	pardon 7 değil 8'deki alarmı sil	silence 08:00?
+D0482	none	pardon 7 değil 8'deki alarmı sil	-
 D0483	silence	sayacı durdur	silence timers
 D0484	silence	sayaçi kapat	silence timers
 D0485	silence	yarınki 6.30 alarmını sil	silence 06:30? 2026-12-25
@@ -553,7 +553,7 @@ D0551	weather	yarın kar yağacak mı	weather 2026-12-25
 D0552	weather	yarın rüzgarlı mı olacak hava	weather 2026-12-25
 D0553	weather	yarın sabah hava soğuk mu olacak	weather 2026-12-25
 D0554	weather	yağmur var mı yarın	weather 2026-12-25
-D0555	weather	yok yok İzmir değil Ankara'da hava nasıl	weather 2026-12-24 Ankara
+D0555	weather	yok yok İzmir değil Ankara'da hava nasıl	-
 D0556	weather	İzmir'de yarın hava nasıl olacak acaba	weather 2026-12-25 İzmir
 D0557	weather	şey İzmir'de bugün hava kaç derece	weather 2026-12-24 İzmir
 D0558	alarm	yarın sabah yedide beni uyandır	alarm 2026-12-25 07:00
@@ -661,3 +661,106 @@ D0659	none	Elif'in telefonuna sabah altıya alarm kursana	-
 D0660	none	yarın saat 7 alarm sesi kur	-
 D0661	none	yarın 8 buçukta sinema ekle takvime	-
 D0662	none	yarın saat on birde boşsam kuaför yaz takvime	-
+D0663	none	cuma hariç her gün sabah altıda alarm kur	-
+D0664	none	yarın dışında bu hafta içi yedide alarm kur	-
+D0665	none	pazar günü haricinde hafta sonu sekizde beni uyandır	-
+D0666	none	pazartesi değil galiba sabah yedide alarm kur	-
+D0667	none	sadece yarın akşam sekizde ilaç almayı hatırlat	-
+D0668	alarm	yarın sabah yedide okul alarmı kur	alarm 2026-12-25 07:00 Okul
+D0669	alarm	cuma akşam sekizde ilaç alarmı kur	alarm 2026-12-25 20:00 İlaç
+D0670	alarm	pazartesi sabah altıda iş alarmı kur	alarm 2026-12-28 06:00 İş
+D0671	alarm	yarın yedide spor için alarm kur	alarm 2026-12-25 07:00 Spor
+D0672	none	yarın sabah yedide okul alarm kur	-
+D0673	alarm	pardon yarın değil cumartesi sabah yedide alarm kur	alarm 2026-12-26 07:00
+D0674	reminder	bugün değil yarın öğlen ilaç almayı hatırlat	remind İlaç al 2026-12-25 12:00
+D0675	near	yok yok eczane değil en yakın hastane nerede	near hastane
+D0676	weather	İzmir'de değil Ankara'da yarın hava nasıl olacak	weather 2026-12-25 Ankara
+D0677	none	iş takvimime değil aile takvimine yaz pazar on ikide kahvaltı	-
+D0678	none	annemi değil Ayşe'yi aramayı yarın akşam hatırlat	-
+D0679	none	pardon sekiz değil yediye alarm kur	-
+D0680	none	bir değil iki numaralı salonda sunum yaz takvime	-
+D0681	none	pardon Mert değil Doruk kimi gösteriyor	-
+D0682	none	Ali değil Ankara'da yarın toplantı ekle takvime	-
+D0683	none	Ayın beşinde saat üçte diş randevusu ekle takvime	-
+D0684	none	Ayın onunda akşam yedide spor salonunu ara hatırlat	-
+D0685	none	Ayın ikisinde sabah dokuzda toplantı kaydet ajandaya	-
+D0686	none	Ayın on birinde öğleden sonra dörtte Deniz'i ara hatırlat	-
+D0687	none	Ayın yedisinde sabah altıya alarm kur	-
+D0688	none	Ayın on ikisinde saat beşte kargo teslim almayı hatırlat	-
+D0689	none	Ayın on beşinde saat on birde kuaför randevusu ekle takvime	-
+D0690	none	Ayın yirmisinde akşam sekizde sinema ekle ajandaya	-
+D0691	alarm	Ayın otuz birinde sabah yedide alarm kur	alarm 2026-12-31 07:00
+D0692	none	Ayın üçünde sabah dokuzda toplantı ekle takvime	-
+D0693	none	Deniz'in mezuniyeti 12 Ocak'ta o akşam yedide hatırlat	-
+D0694	none	Kerem'in doğum günü 3 Mart'ta bu sabah onda hatırlat	-
+D0695	none	süt almayı unutmayayım yarın akşam sekizde hatırlat	-
+D0696	none	faturayı ödemeyi unutmayayım cuma sabah dokuzda hatırlat	-
+D0697	none	kargoyu teslim alacağım yarın öğleden sonra üçte takvime ekle	-
+D0698	reminder	süt almayı yarın akşam sekizde hatırlat	remind Süt al 2026-12-25 20:00
+D0699	reminder	kargoyu teslim almayı cuma sabah dokuzda hatırlat	remind Kargoyu teslim al 2026-12-25 09:00
+D0700	reminder	Deniz'in mezuniyetini 12 Ocak akşam yedide hatırlat	remind Deniz'in mezuniyeti 2027-01-12 19:00
+D0701	event	diş randevusunu cuma günü saat ikide takvime ekle	event Diş randevusu 2026-12-25 14:00
+D0702	reminder	kitabı iade etmeyi yarın öğleden sonra üçte hatırlat	remind Kitabı iade et 2026-12-25 15:00
+D0703	alarm	yarın sabah yedide alarm kur adı spor olsun	alarm 2026-12-25 07:00 Spor
+D0704	alarm	cuma sekizde alarm koy adı fırın	alarm 2026-12-25 08:00 Fırın
+D0705	alarm	her gün altı buçukta alarm ayarla adı ilaç olsun	alarm 2026-12-25 06:30 days [1, 2, 3, 4, 5, 6, 7] İlaç
+D0706	alarm	pazartesi dokuzda alarm kur adı toplantı olsun	alarm 2026-12-28 09:00 Toplantı
+D0707	alarm	yarın akşam sekizde alarm ekle adı yemek	alarm 2026-12-25 20:00 Yemek
+D0708	alarm	pazar sabah on birde alarm ayarla adı spor salonu	alarm 2026-12-27 11:00 Spor salonu
+D0709	alarm	hafta içi her sabah yedide alarm kur adı okul olsun	alarm 2026-12-25 07:00 days [2, 3, 4, 5, 6] Okul
+D0710	alarm	yarın öğlen ikide alarm koy adı öğle yemeği	alarm 2026-12-25 14:00 Öğle yemeği
+D0711	alarm	salı sabah altıda alarm kur adı erken kalkış olsun	alarm 2026-12-29 06:00 Erken kalkış
+D0712	alarm	cumartesi on buçukta alarm ayarla adı temizlik	alarm 2026-12-26 10:30 Temizlik
+D0713	alarm	pazartesi çarşamba cuma sabah yedide alarm kur	alarm 2026-12-25 07:00 days [2, 4, 6]
+D0714	alarm	salı perşembe cumartesi akşam sekizde alarm kur	alarm 2026-12-24 20:00 days [3, 5, 7]
+D0715	alarm	pazar pazartesi çarşamba sabah altı buçukta alarm kur	alarm 2026-12-27 06:30 days [1, 2, 4]
+D0716	alarm	cuma cumartesi pazar sabah dokuzda alarm kur	alarm 2026-12-25 09:00 days [1, 6, 7]
+D0717	alarm	salıları sabah yedide alarm kur	alarm 2026-12-29 07:00 days [3]
+D0718	alarm	perşembeleri akşam altıda alarm kur	alarm 2026-12-24 18:00 days [5]
+D0719	alarm	pazartesileri sabah sekizde alarm kur	alarm 2026-12-28 08:00 days [2]
+D0720	alarm	cumaları öğleden sonra üçte alarm kur	alarm 2026-12-25 15:00 days [6]
+D0721	alarm	her cumartesi ve pazar sabah yedide alarm kur	alarm 2026-12-26 07:00 days [1, 7]
+D0722	alarm	her pazartesi ve perşembe akşam dokuzda alarm kur	alarm 2026-12-24 21:00 days [2, 5]
+D0723	alarm	her salı ve cuma sabah altı kırk beşte alarm kur	alarm 2026-12-25 06:45 days [3, 6]
+D0724	alarm	beşi yirmi geçe uyandır	alarm 2026-12-25 05:20
+D0725	alarm	onu on geçe beni uyandır	alarm 2026-12-25 10:10
+D0726	alarm	yediyi çeyrek geçe uyandır	alarm 2026-12-25 07:15
+D0727	alarm	yarın altıyı yirmi beş geçe beni uyandır	alarm 2026-12-25 06:25
+D0728	alarm	sekizi on geçe kaldır beni	alarm 2026-12-25 08:10
+D0729	alarm	beşi yirmi geçe çalsın	alarm 2026-12-24 17:20
+D0730	alarm	onu on geçe alarm çalsın	alarm 2026-12-24 22:10
+D0731	alarm	yediyi çeyrek geçe çalsın	alarm 2026-12-24 19:15
+D0732	alarm	yarın dokuzu kırk geçe çalsın	alarm 2026-12-25 09:40
+D0733	alarm	her sabah sekize on kala beni uyandır	alarm 2026-12-25 07:50 days [1, 2, 3, 4, 5, 6, 7]
+D0734	silence	Bütün alarmları sil gitsin	silence all
+D0735	agenda	Yarın programımı okusana	agenda 2026-12-25
+D0736	reminder	Süt almayı hatırlat bakalım	remind Süt al
+D0737	alarm	Yarın yedide alarm kur bakayım	alarm 2026-12-25 07:00
+D0738	none	Akşam ilacımı hatırlatıver bana	-
+D0739	reminder	Süt almayı unutturma bana	remind Süt al
+D0740	reminder	Kargoyu teslim almayı unutturma	remind Kargoyu teslim al
+D0741	reminder	Yarın akşam ilacımı içmeyi unutturma	remind İlacımı iç 2026-12-25 19:00
+D0742	reminder	Cumartesi sabah dokuzda faturaları ödemeyi unutturma	remind Faturaları öde 2026-12-26 09:00
+D0743	agenda	Pazartesi günü programımı okusana	agenda 2026-12-28
+D0744	agenda	yarın takvimimde ne yazıyor	agenda 2026-12-25
+D0745	agenda	bugün neyim var	agenda 2026-12-24
+D0746	agenda	yarın bir şeyim var mı	agenda 2026-12-25
+D0747	agenda	cuma günü programımda ne yazıyor	agenda 2026-12-25
+D0748	near	en yakın benzinci neresi	near benzinlik
+D0749	near	eczane neresi	near eczane
+D0750	near	en yakını market mi	near market
+D0751	fact	hangi sürümündeyim	fact version
+D0752	fact	telefonda ne kadar boş yer kalmış	fact storage
+D0753	fact	hafızada ne kadar yer kalmış	fact storage
+D0754	none	çarşamba hariç hafta içi her sabah yedide alarm kur	-
+D0755	none	bir değil iki numaralı salonda sunum	-
+D0756	none	Berk'in doğum günü 14 Şubat'ta o sabah onda hatırlat	-
+D0757	none	kargoyu almayı unutmayayım yarın akşam altıda hatırlat	-
+D0758	none	ayın onunda saat ikide diş randevusu ekle takvime	-
+D0759	alarm	pazartesi çarşamba cuma yedide alarm kur	alarm 2026-12-25 07:00 days [2, 4, 6]
+D0760	alarm	salıları ve perşembeleri yedide alarm kur	alarm 2026-12-29 07:00 days [3, 5]
+D0761	alarm	her cumartesi ve pazar yedide alarm kur	alarm 2026-12-26 07:00 days [1, 7]
+D0762	agenda	bugün ne yazıyor	agenda 2026-12-24
+D0763	agenda	takvimimde ne yazıyor	agenda 2026-12-24
+D0764	agenda	programımı okusana	agenda 2026-12-24
+D0765	event	ayın yirmi dördünde saat üçte toplantı ekle takvime	event Toplantı 2026-12-24 15:00

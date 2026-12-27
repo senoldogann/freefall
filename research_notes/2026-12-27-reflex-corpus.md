@@ -243,3 +243,50 @@ correct, 57 left, 0 wrong. Timing (Linux only, clean release bench, 662 sentence
 calls): median 0.1875 ms, p95 0.8745 ms, p99 1.5817 ms, max 6.9004 ms; a 100-repeat run gave median 0.1911
 ms. Linux Swift 6.2 `swift build` passed; `swift test` passed 67 tests in 7 suites. Mac/iOS/Rust tests were
 not run (`cargo` not available). PR 91 stays draft on `feat/turkish-orders-dev`.
+
+## 9. Main's blind set of 180 and four rules (2026-12-27, PR 91)
+
+Main measured PR 91 on a Mac with 180 sentences from three new writers, written for Tuesday 2027-01-12 16:40:
+main understood 23 of 74 plain orders, we 34; on all 180 main made 0 wrong jobs, we 5. The five wrong
+sentences and four rules are now fixed in the parser and in `dev.tsv`:
+
+- Exclusion next to a day always goes to the model: `hariç`, `dışında`, `haricinde`, `değil`, `ama`,
+  `sadece`, `yalnız`. `çarşamba hariç hafta içi her sabah yedide alarm kur` no longer rings on Wednesday nor
+  names the alarm `Hariç`. A compound name (`okul alarmı`, `ilaç alarmı`) is allowed only before the
+  possessive noun; bare `alarm kur` takes no single-word name. Explicit `için` labels stay.
+- `X değil Y` is corrected only when both sides are days, both are listed place kinds, or both are
+  location-suffixed cities (`İzmir'de değil Ankara'da`). Other corrections (calendar name, title name,
+  number/hour) go to the model. `withoutCorrections` is gone; the narrow correction replaces it.
+- A day of the current month that has already passed (`ayın onunda` on the 12th) goes to the model; it no
+  longer rolls to the next month. Today and later days in the month work.
+- A reminder or event title that ends in `o`, `bu`, `şu`, `onu`, `bunu` or carries a second finite verb
+  goes to the model (`Berk'in doğum günü ... o`, `Kargoyu almayı unutmayayım`).
+
+Unseen classes added in frequency order: a name after the command (`alarm kur adı spor olsun`, `alarm koy
+adı fırın`); day chains without `ve`, plural weekdays and `her X ve Y` (`pazartesi çarşamba cuma`,
+`salıları ve perşembeleri`, `her cumartesi ve pazar`); spoken `geçe`/`kala` clocks with `uyandır` and
+`çalsın` (bare `uyandır` only with `beni` or a spoken `geçe`/`kala` minute, so `yarın sabah 7'de uyandır`
+stays with the model); trailing fillers `gitsin`, `bakalım`, `bakayım`, `ya`, `-sana`, `-ıver`; reminder
+verb `unutturma`; agenda `ne yazıyor`, `neyim var`, `bir şeyim var mı`; near `benzinci`, `neresi`, `en
+yakını`; fact `sürümündeyim`, `kalmış`.
+
+Rule-blind writers produced ten trigger sentences for each new rule (exclusion/compound name, narrow
+correction, past day of month, title ending, named alarm, day chains, spoken clocks, fillers/`unutturma`,
+agenda/near/fact). All were run; the one sentence that only left a noun task (`Akşam ilacımı hatırlatıver
+bana`) stays with the model instead of making a wrong job, and `Kerem'in doğum günü ...` lost a corrupted
+`günü` title after the accusative shortening was limited to longer stems.
+
+Cleanup in the same turn: two timer sets became one prefix check plus a plural test; unused `durationUnits`
+removed; `silence` returns the request directly; the long comment in `Moment.swift` split in two. Dropped
+rules: number/hour and name corrections in `X değil Y`, compound label before bare `alarm kur`, bare
+`uyandır` with a plain clock, and rolling a past day of the month to the next month.
+
+Dev labels corrected for the narrower correction: D0036, D0465, D0482, D0555 to `-`; held H0022 to `-`.
+103 new rows D0663–D0765 added: main's five wrong sentences, `ayın onunda`, 91 writer sentences for the
+nine rules, main's day-chain examples, agenda phrases and a today boundary `ayın yirmi dördünde`.
+
+Final results: `dev.tsv` 765 total, 692 correct, 73 left to model, 0 wrong. `held.tsv` 278 total, 222
+correct, 56 left, 0 wrong (run once after all changes). Timing (Linux only, clean release bench, 765
+sentences x 200 repeats = 153,000 calls): median 0.2114 ms, p95 0.8212 ms, p99 1.5545 ms, max 12.7244 ms.
+Linux Swift 6.2 `swift build` passed; `swift test` passed 68 tests in 7 suites. Mac/iOS/Rust tests were not
+run (`cargo` not available). PR 91 stays draft and gets the new commit.

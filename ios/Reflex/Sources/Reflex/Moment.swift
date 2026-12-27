@@ -8,6 +8,8 @@ struct Moment: Equatable {
         let minute: Int
         /// Said as 06.45, which can only be the morning.
         var isCertain = false
+        /// Said with "geçe" or "kala", as in "beşi yirmi geçe".
+        var spoken = false
     }
 
     var day: Date?
@@ -70,7 +72,8 @@ struct TimeReader {
                 moment.day = day
                 at += length
             } else if let (part, length) = part(at, in: all) {
-                // Right after a clock it is the start of the title only when it forms a compound noun: "13'te öğle randevusu" stays, "8'de akşam toplantı" sets the evening and leaves the title as "Toplantı".
+                // Right after a clock a part word starts the title only in a compound noun: "13'te öğle randevusu" stays.
+                // "8'de akşam toplantı" sets the evening and leaves the title as "Toplantı".
                 if moment.clock != nil, at + length < all.count {
                     if moment.part == nil { moment.part = part }
                     if Self.isCompound(all[at + length].plain) { rest.append(contentsOf: all[at..<(at + length)]) }
@@ -131,13 +134,45 @@ struct TimeReader {
         return (Int(amount * Double(size)), at + 1 - start)
     }
 
-    /// "her gün", "her sabah", "hafta içi", "hafta sonları", "her cuma", "salı günleri"
+    /// A weekday, also in its plural form: "salıları", "perşembeleri".
+    private func weekdayToken(_ word: String?) -> (day: Int, isPlural: Bool)? {
+        guard let word else { return nil }
+        if let day = Self.weekdays[word] { return (day, false) }
+        for ending in ["lari", "leri", "lar", "ler"] where word.hasSuffix(ending) {
+            if let day = Self.weekdays[String(word.dropLast(ending.count))] { return (day, true) }
+        }
+        return nil
+    }
+
+    /// "her gün", "her sabah", "hafta içi", "her cuma", "salı günleri", "pazartesi çarşamba cuma", "her cumartesi ve pazar"
     private func repeated(_ start: Int, in all: [Word]) -> (Set<Int>, Moment.Part?, Int)? {
         let first = plainWord(start, all), second = plainWord(start + 1, all), third = plainWord(start + 2, all)
-        if let first, let weekday = Self.weekdays[first], second == "gunleri" { return ([weekday], nil, 2) }
-        if let first, let weekday = Self.weekdays[first], second == "ve", let third, let other = Self.weekdays[third] {
-            let length = plainWord(start + 3, all) == "gunleri" ? 4 : 3
-            return ([weekday, other], nil, length)
+        if let first, let firstDay = weekdayToken(first) {
+            if second == "gunleri" { return ([firstDay.day], nil, 2) }
+            var days: Set<Int> = [firstDay.day]
+            var at = start + 1
+            var chained = false
+            while at < all.count {
+                let word = plainWord(at, all)
+                if word == "ve", let next = weekdayToken(plainWord(at + 1, all)) {
+                    days.insert(next.day)
+                    at += 2
+                    chained = true
+                    continue
+                }
+                if let next = weekdayToken(word) {
+                    days.insert(next.day)
+                    at += 1
+                    chained = true
+                    continue
+                }
+                break
+            }
+            if chained || firstDay.isPlural {
+                if plainWord(at, all) == "gunleri" { at += 1 }
+                return (days, nil, at - start)
+            }
+            return nil
         }
         if first == "hafta", let second, ["ici", "sonu", "sonlari"].contains(second) {
             let days: Set<Int> = second == "ici" ? [2, 3, 4, 5, 6] : [1, 7]
@@ -146,7 +181,27 @@ struct TimeReader {
         guard first == "her", let second else { return nil }
         if second == "gun" { return (Set(1...7), nil, 2) }
         if let part = Self.parts[second] { return (Set(1...7), part, 2) }
-        if let day = Self.weekdays[second] { return ([day], nil, third == "gunu" ? 3 : 2) }
+        if let firstDay = weekdayToken(second) {
+            var days: Set<Int> = [firstDay.day]
+            var at = start + 2
+            if plainWord(at, all) == "gunu" { at += 1 }
+            while at < all.count {
+                let word = plainWord(at, all)
+                if word == "ve", let next = weekdayToken(plainWord(at + 1, all)) {
+                    days.insert(next.day)
+                    at += 2
+                    continue
+                }
+                if let next = weekdayToken(word) {
+                    days.insert(next.day)
+                    at += 1
+                    continue
+                }
+                break
+            }
+            if plainWord(at, all) == "gunleri" { at += 1 }
+            return (days, nil, at - start)
+        }
         return nil
     }
 
@@ -174,12 +229,10 @@ struct TimeReader {
         if first == "ayin", start + 1 < all.count, let number = Number.at(start + 1, in: all), (1...31).contains(number.value),
            let ending = number.ending, ["unda", "unde", "sinda", "sinde", "inde", "nda", "nde"].contains(ending) {
             let year = calendar.component(.year, from: today), month = calendar.component(.month, from: today)
-            var parts = DateComponents(year: year, month: month, day: number.value)
+            let parts = DateComponents(year: year, month: month, day: number.value)
             guard let thisMonth = calendar.date(from: parts), calendar.component(.day, from: thisMonth) == number.value else { return nil }
-            if thisMonth < today {
-                parts.month = month == 12 ? 1 : month + 1
-                if month == 12 { parts.year = year + 1 }
-            }
+            // a day of this month that has gone by is left to the model
+            guard thisMonth >= today else { return nil }
             return calendar.date(from: parts).map { ($0, number.length + 1) }
         }
         if let weekday = Self.weekdays[first] {
@@ -240,8 +293,8 @@ struct TimeReader {
             let minutes = quarter ? Number.Match(value: 15, ending: nil, length: 1) : Number.at(next, in: all)
             if let minutes, minutes.ending == nil, let word = plainWord(next + minutes.length, all), (1...59).contains(minutes.value) {
                 let length = next + minutes.length + 1 - start
-                if ["gece", "geciyor"].contains(word) { return clock(number.value, minutes.value).map { ($0, length) } }
-                if word == "kala" { return clock((number.value + 23) % 24, 60 - minutes.value).map { ($0, length) } }
+                if ["gece", "geciyor"].contains(word) { return clock(number.value, minutes.value, spoken: true).map { ($0, length) } }
+                if word == "kala" { return clock((number.value + 23) % 24, 60 - minutes.value, spoken: true).map { ($0, length) } }
             }
             if Self.atOrTo.contains(ending) { return clock(number.value, 0).map { ($0, next - start) } }
         }
@@ -250,8 +303,8 @@ struct TimeReader {
         return (isNamed || hasPart) && !isArticle ? clock(number.value, 0).map { ($0, next - start) } : nil
     }
 
-    private func clock(_ hour: Int, _ minute: Int) -> Moment.Clock? {
-        (0...23).contains(hour) && (0...59).contains(minute) ? .init(hour: hour, minute: minute) : nil
+    private func clock(_ hour: Int, _ minute: Int, spoken: Bool = false) -> Moment.Clock? {
+        (0...23).contains(hour) && (0...59).contains(minute) ? .init(hour: hour, minute: minute, spoken: spoken) : nil
     }
 
     private func plainWord(_ at: Int, _ all: [Word]) -> String? { all.indices.contains(at) ? all[at].plain : nil }

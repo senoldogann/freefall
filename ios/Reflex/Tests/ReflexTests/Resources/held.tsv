@@ -20,7 +20,7 @@ H0018	alarm	her akşam 22'ye alarm kur	alarm 2026-12-24 22:00 days [1, 2, 3, 4, 
 H0019	alarm	sabah beşe çeyrek kala alarm kur	alarm 2026-12-25 04:45
 H0020	alarm	salı günleri 17.15'e alarm ayarla	alarm 2026-12-29 17:15 days [3]
 H0021	alarm	yarın sabah sekize alarm kur lütfen	alarm 2026-12-25 08:00
-H0022	alarm	yok yok 7 değil 8'e sabah alarm kur	alarm 2026-12-25 08:00
+H0022	none	yok yok 7 değil 8'e sabah alarm kur	-
 H0023	alarm	öğleden sonra üçe alarm kur	alarm 2026-12-24 15:00
 H0024	alarm	şey ilaç alarmı kur 21:00'e	alarm 2026-12-24 21:00 İlaç
 H0025	alarm	şey yarın yediyi çeyrek geçe alarm kur	alarm 2026-12-25 07:15

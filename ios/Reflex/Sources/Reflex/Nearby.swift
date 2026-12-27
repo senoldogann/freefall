@@ -56,7 +56,7 @@ enum NearbyKinds {
         ("pastane", []),
         ("fırın", []),
         ("otopark", []),
-        ("benzinlik", ["benzin istasyonu", "petrol istasyonu", "akaryakıt istasyonu"]),
+        ("benzinlik", ["benzinci", "benzin istasyonu", "petrol istasyonu", "akaryakıt istasyonu"]),
         ("otobüs durağı", []),
         ("durak", []),
         ("taksi durağı", []),
@@ -139,6 +139,14 @@ enum NearbyKinds {
         return [stem, softened].contains { stem in endings.contains { word == stem + $0 } }
     }
 
+    /// Whether a word is one of the kinds of place in this list, with any case ending.
+    static func isKind(_ word: Word) -> Bool {
+        forms.contains { form in
+            guard form.tokens.count == 1 else { return false }
+            return ended(word.plain, like: form.tokens[0])
+        }
+    }
+
     private static let frame: Set<String> = [
         "pardon", "yani", "yok", "degil", "ben", "su", "an", "bir", "bi", "tane",
         "nerede", "neredeydi", "nerde", "neresi", "neresinde", "hangisi", "hangi",
@@ -151,6 +159,7 @@ enum NearbyKinds {
         for at in plain.indices {
             if plain[at] == "en", at + 1 < plain.count, plain[at + 1].hasPrefix("yakin") { return at..<(at + 2) }
             if nearWords.contains(where: { plain[at] == $0 || plain[at].hasPrefix($0) }) { return at..<(at + 1) }
+            if ["nerede", "neresi", "nerde"].contains(plain[at]) { return at..<(at + 1) }
         }
         return nil
     }
