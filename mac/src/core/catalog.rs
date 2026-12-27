@@ -2,7 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use super::{links, words};
+use super::{endings, links, words};
 
 /// App names are written with capitals inside, such as WhatsApp, but are one word.
 fn fold(name: &str) -> String {
@@ -72,6 +72,37 @@ const APPLE: [(&str, &str); 47] = [
 const EVERYDAY: [&str; 14] =
     ["saat", "clock", "telefon", "phone", "muzik", "music", "harita", "maps", "notes", "home", "files", "watch", "tips", "games"];
 
+/// Where somebody speaks of an app, with the folded text around its name.
+struct Mention<'a> {
+    app: &'a App,
+    /// Something is done in it, or with what is there.
+    is_where: bool,
+    before: String,
+    after: String,
+}
+
+/// What is done with an app in front.
+const DONE_IN_FRONT: [&str; 20] = [
+    "ac", "ara", "bak", "baslat", "bul", "cal", "calistir", "don", "ekle", "gec", "getir", "gir", "git", "gonder", "goster", "oku", "oynat", "paylas", "sec", "yaz",
+];
+
+/// How words begin that take an app away, or are about its page in the settings.
+const NOT_IN_FRONT: [&str; 6] = ["kapa", "sil", "kaldir", "durdur", "acma", "bildirim"];
+
+/// Whether what comes after the name of an app orders something that is done in it. "Netflix ne kadar" does not.
+fn orders_it_to_front(after: &str) -> bool {
+    let is_order = |word: &str| DONE_IN_FRONT.iter().any(|order| word.strip_prefix(order).is_some_and(|ending| ["", "ip", "up", "yip", "yup"].contains(&ending)) || endings::is_asking_for(word, order));
+    after.split_whitespace().take_while(|word| !NOT_IN_FRONT.iter().any(|begin| word.starts_with(begin))).any(is_order)
+}
+
+/// Whether he speaks of what he sees: "bunu", "bu fotoğrafı", but not "bu akşam".
+fn points_at_page(before: &str) -> bool {
+    const TIMES: [&str; 8] = ["aksam", "sabah", "gece", "gun", "hafta", "ay", "yil", "sefer"];
+    let words: Vec<&str> = before.split_whitespace().collect();
+    let is_this = |at: usize| words[at] == "bu" && words.get(at + 1).is_none_or(|next| !TIMES.contains(next));
+    words.iter().any(|word| ["bunu", "sunu", "bunlari", "sunlari", "burada", "buradaki", "ekrandaki"].contains(word)) || (0..words.len()).any(is_this)
+}
+
 #[derive(Debug, Clone, Default)]
 pub struct Catalog {
     apps: Vec<(App, Option<&'static str>)>,
@@ -108,6 +139,17 @@ impl Catalog {
     /// an ending that hangs on names, as in "Haritalar'da". One that something is done in or with comes before what is
     /// looked for there: "App Store'da Netflix sayfasını aç". Else of several the last is meant: "Ayarlar değil Takvim".
     pub fn mentioned(&self, text: &str) -> Option<&App> {
+        self.mention(text).map(|mention| mention.app)
+    }
+
+    /// The app he wants in front, as far as he has spoken. "WhatsApp'ta" says so by itself. After "WhatsApp'ı" nobody knows before the order comes,
+    /// which may be "kapat". And whoever speaks of the page he looks at keeps it: "Bunu WhatsApp'tan Ali'ye gönder".
+    pub fn headed_for(&self, text: &str) -> Option<&App> {
+        let Mention { app, is_where, before, after } = self.mention(text)?;
+        ((is_where || orders_it_to_front(&after)) && !points_at_page(&before)).then_some(app)
+    }
+
+    fn mention(&self, text: &str) -> Option<Mention<'_>> {
         let names: Vec<String> = text.split_whitespace().filter_map(|word| word.split_once(['\'', '’'])).map(|(name, _)| fold(name).trim().to_owned()).collect();
         let text = fold(text);
         let place = |name: &str| {
@@ -127,9 +169,10 @@ impl Catalog {
             let has = |endings: &[&str]| endings.iter().any(|ending| rest.strip_prefix(ending).is_some_and(|after| after.starts_with(' ')));
             has(&["de", "da", "te", "ta", "deki", "daki", "teki", "taki"]) || (has(&["den", "dan", "ten", "tan"]) && ![" cik", " gec "].iter().any(|word| rest.contains(word)))
         };
-        let found = |name: &str| place(name).map(|at| (is_where(at, name), at));
-        let places = self.apps.iter().filter_map(|(app, own)| found(&app.name).max(own.and_then(found)).map(|at| (at, app)));
-        places.max_by_key(|(at, _)| *at).map(|(_, app)| app)
+        let found = |name: &str| place(name).map(|at| (is_where(at, name), at, at + fold(name).trim_end().len()));
+        let places = self.apps.iter().filter_map(|(app, own)| found(&app.name).max(own.and_then(found)).map(|place| (place, app)));
+        let ((is_where, at, end), app) = places.max_by_key(|((is_where, at, _), _)| (*is_where, *at))?;
+        Some(Mention { app, is_where, before: text[..at].to_owned(), after: text[end..].to_owned() })
     }
 
     /// The app to open when nothing but its name was said, and only by its whole name. "Müzik aç" asks for music, not for
@@ -185,5 +228,23 @@ mod tests {
 
         let maps = Catalog::new(vec![app("com.apple.Maps", "Maps"), app("net.whatsapp.WhatsApp", "WhatsApp")]);
         assert_eq!(maps.mentioned("Haritalar'da WhatsApp'ı ara").map(|app| app.name.as_str()), Some("Maps"));
+    }
+
+    #[test]
+    fn an_app_is_wanted_in_front_only_once_that_is_clear() {
+        let app = |bundle_id: &str, name: &str| App { bundle_id: bundle_id.into(), name: name.into(), schemes: Vec::new() };
+        let catalog = Catalog::new(vec![app("com.apple.Preferences", "Settings"), app("net.whatsapp.WhatsApp", "WhatsApp"), app("com.apple.mobilenotes", "Notes")]);
+        let headed_for = |text: &str| catalog.headed_for(text).map(|app| app.name.as_str());
+        for text in ["WhatsApp'ta", "whatsapptan Ahmet'e", "WhatsApp'a gir", "WhatsApp'ı aç", "whatsappı aç", "WhatsApp'ı açıp", "WhatsApp uygulamasını açar mısın", "WhatsApp mesajlarımı oku", "Ahmet'e WhatsApp'tan", "Bu akşam için WhatsApp'tan Ahmet'e"] {
+            assert_eq!(headed_for(text), Some("WhatsApp"), "{text}");
+        }
+        assert_eq!(headed_for("Notları göster"), Some("Notes"));
+        assert_eq!(headed_for("Ayarlar'da WhatsApp'ı"), Some("Settings"));
+        for text in [
+            "WhatsApp", "WhatsApp'ı", "whatsappı", "WhatsApp'ı kapat", "WhatsApp'ı lütfen kapatır mısın", "WhatsApp'ı kapat ve müzik aç", "WhatsApp uygulamasını sil", "Ayarlar'ı ve WhatsApp'ı", "WhatsApp'ı açma", "WhatsApp'tan çık",
+            "WhatsApp bildirimlerini aç", "WhatsApp aylık ücreti", "WhatsApp ne kadar yer kaplıyor", "Bunu WhatsApp'tan Ali'ye gönder", "Bu fotoğrafı WhatsApp'ta paylaş", "Ekrandaki yazıyı WhatsApp'tan Ali'ye", "saat kaç",
+        ] {
+            assert_eq!(headed_for(text), None, "{text}");
+        }
     }
 }

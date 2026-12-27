@@ -41,10 +41,27 @@ pub(super) struct Known {
     pub(super) lines: Vec<String>,
 }
 
-impl Known {
+/// Where it begins.
+pub(super) enum Way {
+    /// On what he looks at.
+    FromPage,
+    /// In this app, whatever is in front.
+    ToApp(String),
+    /// On a page of the settings, or on what he looks at if a button there has its name.
+    ToPage,
     /// The phone only has to be told, and an app that he wants closed does not have to come to the front first.
-    pub(super) fn needs_no_page(&self) -> bool {
-        self.lines.first().is_some_and(|line| matches!(action::parse(line), Ok(Action::Deed(_))))
+    Nowhere,
+}
+
+impl Known {
+    pub(super) fn way(&self) -> Way {
+        match self.lines.first().map(|line| action::parse(line)) {
+            None => Way::Nowhere,
+            Some(Ok(Action::Open { app, .. } | Action::Find { app, .. })) => Way::ToApp(app),
+            Some(Ok(Action::Deed(_))) if self.is_page() => Way::ToPage,
+            Some(Ok(Action::Deed(_))) => Way::Nowhere,
+            Some(_) => Way::FromPage,
+        }
     }
 
     /// It only goes to a page of this name, which many apps have.
