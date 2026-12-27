@@ -331,6 +331,8 @@ pub struct Agent<'a, D, M> {
     left_writing: Option<Instant>,
     /// Something was written, set or done that cannot be undone, so that the result has to be checked.
     has_changed_something: bool,
+    /// The page before the last press that something may come of for good. What stood there then shows nothing about it.
+    pressed_on: Option<Screen>,
     /// An app was just opened and may show the page the owner left it at.
     is_just_opened: bool,
     /// What was pressed last without any effect on the screen.
@@ -476,7 +478,7 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
     fn new(phone: &'a mut D, catalog: &'a Catalog, task: Task<'a, M>, now: Screen, notify: &'a (dyn Fn(Event) + Sync)) -> Self {
         let said = task.facts.iter().chain(&task.his).fold(Said::new(&[task.request, task.words]), |said, text| said.and(text));
         Self {
-            phone, catalog: catalog.clone(), has_asked_for_apps: false, fresh_apps: None, task, record: Record::default(), now, panel: None, is_unseen: false, moving: None, early: None, left_writing: None, has_changed_something: false, is_just_opened: false, unmoved: None, switched: Vec::new(), gap: None, written: Vec::new(),
+            phone, catalog: catalog.clone(), has_asked_for_apps: false, fresh_apps: None, task, record: Record::default(), now, panel: None, is_unseen: false, moving: None, early: None, left_writing: None, has_changed_something: false, pressed_on: None, is_just_opened: false, unmoved: None, switched: Vec::new(), gap: None, written: Vec::new(),
             trail: Vec::new(), way: Vec::new(), was_harmless: false, denials: 0, calls: MOST_CALLS, parts: Vec::new(), misfits: 0, told: Vec::new(), people: Vec::new(), said, steps: Vec::new(), notify,
         }
     }
@@ -713,6 +715,7 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
         if self.denials >= MOST_DENIALS {
             return Ok(Next::End(Outcome::Failed("İzin vermediğin bir adıma gelip durdum.".into())));
         }
+        self.task.book.sees(&self.now)?;
         if let Some(next) = self.job_line(&action).await? {
             return Ok(next);
         }

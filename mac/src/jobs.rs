@@ -74,6 +74,11 @@ pub fn made_of(jobs: &dyn Keep, id: &str, words: &str, is_planned: bool, outcome
     }
 }
 
+/// The kind of a step that only fills in a form.
+const WRITING: &str = "writing";
+/// So many texts that came after a press are kept.
+const MOST_WORDS: usize = 12;
+
 /// What a request has done, from what happens in it. If it breaks off, this is all that is left of it.
 #[derive(Debug, Clone, Default)]
 pub struct Trail {
@@ -161,6 +166,8 @@ pub struct Book<'a> {
     listed_on: Option<String>,
     /// The numbers of what our own app was told to do in this try.
     told: Vec<String>,
+    /// What the page said before the last press.
+    before: Vec<String>,
     /// He has just said yes to the step that comes, and knows that it may be the second of its kind.
     has_agreed: bool,
     /// That step is what was pressed when the line broke.
@@ -172,7 +179,7 @@ type IntendedOrder = (String, Order, Option<ledger::State>);
 
 impl<'a> Book<'a> {
     pub fn new(jobs: &'a mut dyn Keep, id: &'a str, words: &'a str, part: Option<usize>) -> Self {
-        Self { jobs, id, words, part, is_shut: false, at_hand: None, listed_on: None, told: Vec::new(), has_agreed: false, is_again: false }
+        Self { jobs, id, words, part, is_shut: false, at_hand: None, listed_on: None, told: Vec::new(), before: Vec::new(), has_agreed: false, is_again: false }
     }
 
     /// For somebody who only looks.
@@ -307,7 +314,7 @@ impl<'a> Book<'a> {
 
     /// A text goes into a form.
     pub fn wrote(&mut self, screen: &Screen, text: &str, now: DateTime) -> Result<(), StoreError> {
-        self.trace("writing", screen, text, now)
+        self.trace(WRITING, screen, text, now)
     }
 
     /// Something is pressed. Not every button that does something for good says so. In a part that has such a step it may be
@@ -346,11 +353,31 @@ impl<'a> Book<'a> {
         let was_seen = there.is_empty() && self.listed_on.is_some();
         let was_there = !was_seen && screen.is_some_and(|screen| proof::is_shown(screen, &there, &gone)) && job.ledger.iter().all(|entry| entry.key != key || entry.was_there || entry.state == ledger::State::Absent);
         let state = if step.is_final { ledger::State::Intended } else { ledger::State::Pressed };
-        let entry = Entry { key: key.clone(), step, state, at: now, was_there, listed_on: self.listed_on.clone().unwrap_or_default() };
+        let entry = Entry { key: key.clone(), step, state, at: now, was_there, listed_on: self.listed_on.clone().unwrap_or_default(), after: Vec::new() };
+        self.before = screen.map(|screen| proof::new_words(screen, &[])).unwrap_or_default();
         self.at_hand = Some(key.clone());
         let prior = job.ledger.iter().find(|entry| entry.key == key).map(|entry| entry.state);
         save(self.jobs, job.intended(entry))?;
         Ok(Ok((key, prior)))
+    }
+
+    /// What the app writes after the last press of a part is kept for whoever looks for the proof. It proves nothing by itself: a page that asks
+    /// once more has the same words on it as the one that says that it was done.
+    pub fn sees(&mut self, screen: &Screen) -> Result<(), StoreError> {
+        let Some((job, part)) = self.page().filter(|_| !self.is_shut) else { return Ok(()) };
+        let Some(entry) = job.ledger.iter().rfind(|entry| entry.step.part == Some(part.number)) else { return Ok(()) };
+        if entry.state != ledger::State::Pressed || entry.step.kind == WRITING || entry.step.app != screen.app {
+            return Ok(());
+        }
+        let new: Vec<String> = proof::new_words(screen, &self.before).into_iter().filter(|text| !entry.after.contains(text)).collect();
+        if new.is_empty() || entry.after.len() >= MOST_WORDS {
+            return Ok(());
+        }
+        let after = entry.after.iter().cloned().chain(new).take(MOST_WORDS).collect();
+        let seen = Entry { after, ..entry.clone() };
+        let ledger = job.ledger.iter().map(|entry| if entry.key == seen.key { seen.clone() } else { entry.clone() }).collect();
+        let job = Job { ledger, ..job.clone() };
+        save(self.jobs, job)
     }
 
     /// What came of the step at hand. A control that was gone was not pressed, but the one before it may have been: iOS

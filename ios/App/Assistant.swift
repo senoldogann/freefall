@@ -213,7 +213,8 @@ final class Assistant {
             locked = nil
             ownWayChanged()
         }
-        link.open()
+        // whoever looks at the app in the middle of something must not end it
+        if errand != nil, link.isConnected { link.seeWhetherItIsThere() } else { link.open() }
         ownWay.look()
     }
 
@@ -268,6 +269,7 @@ final class Assistant {
             guard phase == .listening else { return await giveUp() }
             follow(words, for: Ending.patience)
             Timing.mark("listening")
+            Nudge.listens()
             link.send(.note("listening, app is \(Self.place)"))
         } catch {
             link.send(.note("not listening, app is \(Self.place): \(error)"))
@@ -295,9 +297,19 @@ final class Assistant {
         case .begin:
             Timing.begin("a button behind other apps")
             try await listenBehindOthers()
-        case .end: await endSentence()
-        case .nothing: break
+        case .end:
+            link.send(.note("a press ended the sentence"))
+            await endSentence()
+        case .nothing: link.send(.note("a press was ignored"))
         }
+    }
+
+    /// He called from another app, and nobody listens to him. He feels it, and the island says why.
+    func tellWhyNot(_ error: any Error) {
+        guard !phase.isBusy else { return }
+        Nudge.failed()
+        show(.failed, Self.reason(for: error))
+        island.end(after: Self.timeToRead)
     }
 
     /// Listens after a press on a button of the phone. The app is behind others then or soon will be, and there the island has
@@ -538,7 +550,11 @@ final class Assistant {
     }
 
     /// He calls, although he could have gone on speaking.
-    private var isCalledAgain: Bool { isListeningOn || phase == .listening && followUpBegan.map { FollowUp.isCall(heard, after: .now - $0) } ?? false }
+    private var isCalledAgain: Bool {
+        guard phase == .listening else { return isListeningOn }
+        let isCall = followUpBegan.map { FollowUp.isCall(heard, after: .now - $0) } ?? false
+        return isListeningOn || isCall || Press.meaning(isListening: true, hasWords: !heard.isEmpty, after: .now - lastTurn) == .begin
+    }
 
     /// `last` may still be opening the microphone, and one that is closed meanwhile leaves the app deaf.
     private func endListeningOn(_ last: Task<Void, Never>?) async {
@@ -785,8 +801,10 @@ final class Assistant {
             if let left { return waitAgain(for: left) }
             if returnToJob() { return }
             mouth.breatheOut()
+            link.send(.note("heard nothing"))
+            Nudge.failed()
             show(.failed, status.isEmpty ? "Bir şey duymadım." : status)
-            return island.end(after: .seconds(2))
+            return island.end(after: Self.timeToRead)
         }
         steps = 0
         followUpBegan = nil

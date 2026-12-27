@@ -1,6 +1,7 @@
 //! The iPhone, through the developer services iOS itself offers to a paired Mac.
 
 mod apps;
+mod camera;
 mod command;
 mod home;
 mod keys;
@@ -13,7 +14,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use idevice::core_device::hid::{TOUCHSCREEN_STATE_CONTACT, TOUCHSCREEN_STATE_RELEASE, UniversalHidServiceClient};
-use idevice::core_device::{CoreDeviceServiceClient, ImageFormat, ScreenCaptureServiceClient};
+use idevice::core_device::CoreDeviceServiceClient;
 use idevice::rsd::RsdHandshake;
 use idevice::tcp::handle::AdapterHandle;
 use idevice::{IdeviceError, ReadWrite, RsdService};
@@ -262,13 +263,18 @@ impl Phone {
 
     /// The same as a small JPEG. Nothing but PNG can be asked for: iOS 27.2 refuses "jpeg" (2026-12-26).
     pub async fn small_picture(&mut self) -> Result<Vec<u8>, PhoneError> {
-        Ok(picture::small(&self.picture().await?)?)
+        Ok(picture::small(self.take_picture().await?.png())?)
     }
 
     /// A PNG of the screen.
     pub async fn picture(&mut self) -> Result<Vec<u8>, PhoneError> {
-        let mut camera = ScreenCaptureServiceClient::connect_rsd(&mut self.route.tunnel, &mut self.route.services).await.map_err(from("screen capture"))?;
-        camera.take_screenshot(None, ImageFormat::Png).await.map_err(from("screen capture"))
+        Ok(self.take_picture().await?.png().to_vec())
+    }
+
+    async fn take_picture(&mut self) -> Result<camera::Picture, PhoneError> {
+        let port = self.route.services.services.get(camera::SERVICE).ok_or(PhoneError::Missing(camera::SERVICE))?.port;
+        let mut stream = self.route.tunnel.connect(port).await.map_err(|error| from("screen capture")(error.into()))?;
+        camera::take(&mut stream).await.map_err(from("screen capture"))
     }
 }
 

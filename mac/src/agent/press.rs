@@ -105,6 +105,9 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
     pub(super) async fn act_once(&mut self, object: ObjectRef, risk: Option<Risk>) -> Result<(), Stop> {
         let before = self.record.clone();
         self.remember(risk);
+        if risk.is_some() {
+            self.pressed_on = Some(self.now.clone());
+        }
         // what cannot be undone is written down as soon as it is known to be done, and nobody looks before that
         let done = if risk.is_some() { ax::act(self.phone.eyes(), object, Act::Press).await } else { self.act_and_look(object, Act::Press, QUIET).await };
         match done {

@@ -36,6 +36,13 @@ struct WithoutMacTests {
         #expect(assistant.phase == .idle)
     }
 
+    @Test("whoever calls from another app reads why nobody listens, and it does not vanish at once")
+    func called() async throws {
+        await #expect(throws: Ear.Failure.self) { try await TalkIntent().perform() }
+        #expect(assistant.phase == .failed && assistant.status == Assistant.reason(for: Ear.Failure.noMicrophone))
+        assistant.stop()
+    }
+
     @Test("a question of the Mac goes with the line on which it was asked, and comes back when it is asked again")
     func question() throws {
         let news = Data(#"{"type":"job","job":{"id":"1","request":"Deneme","steps":[],"need":{"question":"Göndereyim mi?","place":"Deneme","content":"Örnek","yes":"Gönder"}}}"#.utf8)

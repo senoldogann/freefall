@@ -63,6 +63,9 @@ pub struct Entry {
     pub was_there: bool,
     /// The heading of the page on which the thing stood before it was opened.
     pub listed_on: String,
+    /// What the app wrote on the screen after it, until something else was pressed: many say only there that it worked.
+    #[serde(default)]
+    pub after: Vec<String>,
 }
 
 impl Entry {
@@ -165,7 +168,7 @@ mod tests {
     }
 
     fn entry(step: Step, state: State) -> Entry {
-        Entry { key: key("job", &step, 0), step, state, at: "2026-12-25T14:02:00".parse().unwrap_or_default(), was_there: false, listed_on: String::new() }
+        Entry { key: key("job", &step, 0), step, state, at: "2026-12-25T14:02:00".parse().unwrap_or_default(), was_there: false, listed_on: String::new(), after: Vec::new() }
     }
 
     #[test]

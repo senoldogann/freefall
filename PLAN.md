@@ -23,7 +23,8 @@ In this order since 2026-12-27, agreed with the owner. Nobody opens a pull reque
    While the phone is not at hand there is a lighter simulator since 2026-12-27, for every project: `tools/light-simulator.sh`, 0.67 instead of 2.79 GB, the same tests in 27
    instead of 39 s (research_notes/2026-12-27-simulator.md).
 3. A day off the charger: what the tunnel costs the battery was never measured, and on 2026-12-26 it woke 39 times in 4.5 minutes. `tools/power.sh` reads what
-   the battery has given since the last time; hours on the charger do not count. Half a day with the tunnel of the app, half a day without.
+   the battery has given since the last time; hours on the charger do not count. Half a day with the tunnel of the app, half a day without. First a look
+   whether Apple's Performance Trace (Power Profiler) can record the tunnel by itself on this beta (research_notes/2026-12-28-little-known.md).
    #75 (both lines of a resting phone fall silent, not only the first) comes after that and is measured by itself. It needs an hour of rest on mobile data and then a
    request; if the way is lost there, it is not taken.
 4. The phone goes to iOS 27.3.1 (F8) as soon as the first three are done, not only on 12 January: what breaks then has more days to be mended. Before
@@ -31,6 +32,7 @@ In this order since 2026-12-27, agreed with the owner. Nobody opens a pull reque
    (research_notes/2026-12-27-mobile-dive.md): the Mac is told the port the phone announces instead of always calling 49152 (built, #94), and a pairing that iOS has forgotten is
    told to the owner and made anew by his hand, on a cable (`freefall introduce`, open: tried once), because he may have taken the Mac off the list himself. Today both
    would close every way from outside without a word. A phone that does not know a Mac says so at once, in 50 ms, unlike one that is away (2026-12-27).
+   Before the update, too: `port` and `port_source` in the log after a few restarts, and a unit test that he is told of a pairing that went stale with a changed passcode.
 5. The owner's own requests, first what went wrong, then the slowest tenth, which take 62 % of his waiting. The log tells his requests from
    tests. First of all (J3): the agent goes on too early while he does his part. `Runner::watch` takes a page that has changed and
    holds still for done, so when iOS wanted a phrase three times it took the page back after the first (2026-12-26 18:42). Built the same
@@ -56,8 +58,16 @@ In this order since 2026-12-27, agreed with the owner. Nobody opens a pull reque
    #121). Read from 2027-01-03 on, without the rehearsed ones: below 1 in 50 the pause is halved for such sentences, above it a cut sentence has to be taken up again first.
    Told since 2026-12-27: what was planned and came to nothing (#115, proved on the phone by ending the service in the middle), a plan that is deleted (#113), and what became of a
    request when the Mac goes away (#122: after 11 and 19 s instead of about 50; open: on mobile data). Open: a yes that is given while the line is broken is lost and confirmed all the same.
+   Since 2026-12-28 a request that breaks off goes on by itself once the phone is back (#150), and "devam et" finds it until the next day. On the phone the same day, the
+   Mac made silent for 25 to 30 s in the middle: a request of several pages went on through two breaks and was done 9 s after the Mac was back, a note was there once.
+   In the exam of 56 requests, the line cut at the twelfth question: 49 of 56 right, nothing twice. Open: over mobile data, and with a message that waits for a yes.
    An alarm "an hour before tomorrow's meeting" was set for today by the real Claude, because "14:00" alone is the next time it is two. Since 2026-12-27 a time without
    its day is sent back where he spoke of a day, and a part of a job names the date: 6 of 6 right at the first try, at night, when it had been wrong twice.
+   Every ability in hard requests from real life (the owner, 2026-12-27): 56 of them, written by others with their own apps and pages, done by the real Claude on the
+   simulated phone, jobs to their end (`mac/tests/life`). 49 were right at first and 53 after what they found was mended. Open there: a time that was just given to
+   somebody else is asked about instead of the next one taken, and a contact who has moved to a new number is written to at the old one. Then the same kind of
+   requests on the phone. Two things broke requests off on mobile data on 2026-12-27: the app hung up after 3 s of silence (built: 10 s), and iOS ended the tunnel
+   while a picture was taken (22:35; first its report from the phone, then the cause).
    Whoever is not found: on 2026-12-27 the phone looked 20 s for a name that was nowhere in WhatsApp. What a search has found is gone through once now, and not at all where
    the app says that there is nothing. Open: the time on the phone.
    From the comparison with Mobile Dive and the check before the repository becomes public: the yes on the lock screen wants an unlocked phone, and a new Mac his face (built
