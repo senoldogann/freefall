@@ -26,7 +26,10 @@ struct KeptFile<Content: Codable & Sendable>: Sendable {
     }
 
     @concurrent
-    func write(_ content: Content) async throws {
+    func write(_ content: Content) async throws { try put(content) }
+
+    /// The same for whoever may not go on before it is on the disk.
+    func put(_ content: Content) throws {
         // iOS does not make this folder by itself
         try FileManager.default.createDirectory(at: .applicationSupportDirectory, withIntermediateDirectories: true)
         try JSONEncoder().encode(content).write(to: file, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])

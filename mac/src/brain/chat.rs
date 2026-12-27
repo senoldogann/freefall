@@ -1,5 +1,5 @@
 //! Models other than the owner's Claude plan, through the one interface nearly all of them speak: OpenAI's chat completions
-//! with a streamed answer. They remember nothing, so the whole talk goes along with every question.
+//! with a streamed answer. They remember nothing, so the text of the talk and its latest picture go with every question.
 
 use std::sync::OnceLock;
 use std::time::Duration;
@@ -15,6 +15,8 @@ use tracing::warn;
 use super::{BrainError, SILENCE, take_line, take_rest};
 use crate::core::provider::{self, Secret, Trouble};
 
+/// In the place of a picture that was sent before.
+const GONE: &str = "[there was a picture here]";
 const TIME_TO_CONNECT: Duration = Duration::from_secs(5);
 /// For the words of a refusal. Its status is there already and says the most important.
 const TIME_TO_EXPLAIN: Duration = Duration::from_secs(2);
@@ -107,13 +109,22 @@ impl Chat {
     /// Only sends the question off. Whoever waited here until the server began to answer would not hear meanwhile that the owner goes
     /// on speaking. What went wrong is told by `next_line`.
     pub fn ask(&mut self, message: &str, picture: Option<&[u8]>) {
+        let body = self.question(message, picture);
+        let asked = Asked(tokio::spawn(send(self.client.clone(), self.endpoint.clone(), body)));
+        self.answer = Some(Answer { asked: Some(asked), response: None, raw: Vec::new(), pending: String::new(), all: String::new(), is_over: false });
+    }
+
+    fn question(&mut self, message: &str, picture: Option<&[u8]>) -> Value {
         self.keep_answer();
         let content = match picture {
             None => json!(message),
-            Some(jpeg) => json!([
-                { "type": "text", "text": message },
-                { "type": "image_url", "image_url": { "url": format!("data:image/jpeg;base64,{}", BASE64.encode(jpeg)) } }
-            ]),
+            Some(jpeg) => {
+                self.forget_old_pictures();
+                json!([
+                    { "type": "text", "text": message },
+                    { "type": "image_url", "image_url": { "url": format!("data:image/jpeg;base64,{}", BASE64.encode(jpeg)) } }
+                ])
+            }
         };
         self.messages.push(json!({ "role": "user", "content": content }));
         let mut body = json!({ "model": self.endpoint.model, "messages": self.messages, "stream": true });
@@ -123,8 +134,16 @@ impl Chat {
         if let Some(form) = &self.form {
             body["response_format"] = form.clone();
         }
-        let asked = Asked(tokio::spawn(send(self.client.clone(), self.endpoint.clone(), body)));
-        self.answer = Some(Answer { asked: Some(asked), response: None, raw: Vec::new(), pending: String::new(), all: String::new(), is_over: false });
+        body
+    }
+
+    /// Of an earlier question with a picture only the words go along. A plain text is understood by those, too, that take no list of parts.
+    fn forget_old_pictures(&mut self) {
+        for message in &mut self.messages {
+            if let Some(text) = message["content"][0]["text"].as_str() {
+                message["content"] = json!(format!("{text}\n{GONE}"));
+            }
+        }
     }
 
     pub async fn next_line(&mut self) -> Result<Option<String>, BrainError> {
@@ -339,6 +358,17 @@ mod tests {
             lines.push(line);
         }
         lines
+    }
+
+    #[test]
+    fn only_the_last_picture_goes_with_the_talk() {
+        let mut chat = Chat::new(Endpoint { base: "https://example.invalid/v1".into(), key: None, model: "some".into(), takes_effort: false }, "rules", None).expect("a chat");
+        chat.question("first", Some(b"one"));
+        let second = chat.question("second", Some(b"two"));
+        assert_eq!(second["messages"][1]["content"], format!("first\n{GONE}"));
+        assert_eq!(second["messages"][2]["content"][1]["image_url"]["url"], format!("data:image/jpeg;base64,{}", BASE64.encode("two")));
+        // a question without one is still about the last
+        assert_eq!(chat.question("third", None).to_string().matches("data:image/jpeg").count(), 1);
     }
 
     #[tokio::test]

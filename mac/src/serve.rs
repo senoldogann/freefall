@@ -326,7 +326,7 @@ enum End {
 impl Service {
     async fn attend(&mut self, mut phone: Phone) -> Result<End, ServeError> {
         let apps = phone.apps().await?;
-        let catalog = Catalog::new(apps.clone());
+        let mut catalog = Catalog::new(apps.clone());
         self.apps.replace(apps)?;
         self.catalog = catalog.clone();
         self.keeper.meet(&catalog);
@@ -589,6 +589,7 @@ impl Service {
                         let wish = Wish { id: &id, is_watched: true, request: &text, words: &text, is_called, is_new_talk: false, page: page.as_ref(), share: None };
                         let begun = Instant::now();
                         let result = self.fulfil(wish, guess.take(), Reach::Here(&mut phone), &catalog, app.as_mut()).await?;
+                        catalog = self.catalog.clone();
                         self.keeper.worked(begun);
                         if let Some(result) = result {
                             self.last = Some(Begun { id: id.clone(), result });

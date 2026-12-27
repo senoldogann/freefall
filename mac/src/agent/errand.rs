@@ -33,14 +33,14 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
             Err(Stop::Refused(why)) => why,
             told => return told,
         };
-        let Some(app) = self.catalog.name(WEATHER).filter(|_| self.phone.is_in_reach()) else { return Err(Stop::Refused(why)) };
+        let Some(app) = self.catalog.name(WEATHER).filter(|_| self.phone.is_in_reach()).map(str::to_owned) else { return Err(Stop::Refused(why)) };
         let line = match place {
             Some(place) => {
-                self.find(app, place).await?;
+                self.find(&app, place).await?;
                 format!("find \"{app}\" \"{place}\"")
             }
             None => {
-                self.open(app, None).await?;
+                self.open(&app, None).await?;
                 format!("open \"{app}\"")
             }
         };
