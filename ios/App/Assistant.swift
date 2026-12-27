@@ -31,7 +31,8 @@ final class Assistant {
     /// Steps taken for the request at hand.
     private(set) var steps = 0
     private(set) var isMacThere = false
-    private(set) var plans: [Plan] = []
+    private(set) var planBook = PlanBook(saved: nil)
+    @ObservationIgnored private var planTimeout: Task<Void, Never>?
     /// What the owner has to know about the Claude on his Mac, such as that its sign-in ends.
     private(set) var notices: [String] = []
     /// What the owner has to decide right now.
@@ -72,6 +73,7 @@ final class Assistant {
     private var isLocked: Bool { locked != nil || !UIApplication.shared.isProtectedDataAvailable }
     private static let timeToLock = Duration.seconds(15)
     @ObservationIgnored private var toldAddress: String?
+    @ObservationIgnored private var toldPort: UInt16?
     /// What the Mac is doing, while it works.
     @ObservationIgnored private var doing: Doing?
     @ObservationIgnored private var wasOutside = false
@@ -84,7 +86,7 @@ final class Assistant {
     @ObservationIgnored private var lastTurn = ContinuousClock.now
     /// What the Mac was told to do and has not reported on.
     @ObservationIgnored private var errand: Errand?
-    @ObservationIgnored private lazy var orders = Orders { [link] in link.send(.note($0)) }
+    @ObservationIgnored private lazy var orders = Orders(file: .applicationSupportDirectory.appending(path: "orders.json")) { [link] in link.send(.note($0)) }
     /// The request or job that was stopped last. A Mac that did not hear it is told again.
     @ObservationIgnored private var stopped: String?
     /// The result that is being told. Nothing else is shown until that is over.
@@ -283,11 +285,12 @@ final class Assistant {
     /// The phone's own tunnel is open or gone, or the phone was locked, or it has come or gone outside.
     private func ownWayChanged() {
         link.isIntroduced = ownWay.state.isIntroduced
-        if let address = ownWay.state.address, address != toldAddress {
+        let port = ownWay.state.port
+        if let address = ownWay.state.address, address != toldAddress || port != toldPort {
             // whoever came in by the address from before does not hear this any more
-            toldAddress = address
-            link.open()
-            link.send(.place(address))
+            if address != toldAddress { link.open() }
+            (toldAddress, toldPort) = (address, port)
+            link.send(.place(address, port: port))
         }
         // the line of a Mac that was in the phone may have died with the Wi-Fi, without a word
         let hasGoneOut = ownWay.state.isShutOut && !wasOutside
@@ -331,7 +334,17 @@ final class Assistant {
 
     var isPaired: Bool { link.isPaired }
 
-    func cancel(_ plan: Plan) { link.send(.unplan(plan.id)) }
+    /// Whether the Mac was asked to.
+    func cancel(_ plan: Plan) -> Bool {
+        guard planBook.remove(plan) else { return false }
+        link.send(.unplan(plan.id))
+        planTimeout?.cancel()
+        planTimeout = Task { [weak self] in
+            guard (try? await Task.sleep(for: Self.timeToReachMac)) != nil else { return }
+            self?.planBook.timedOut()
+        }
+        return true
+    }
 
     func ask(_ request: String) {
         let request = request.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -699,6 +712,8 @@ final class Assistant {
 
     private func macCame(_ isThere: Bool) {
         isMacThere = isThere
+        planTimeout?.cancel()
+        planBook.lineChanged()
         if isThere {
             // the screen reader serves one at a time
             if !link.isCall { ownWay.rest() }
@@ -706,7 +721,7 @@ final class Assistant {
             // before anything else, because the Mac works on the app that is in front
             visitor.macCame()
             link.send(.settings(WireSettings(trust.current(at: .now))))
-            if let address = PrivateNetwork.address { link.send(.place(address)) }
+            if let address = PrivateNetwork.address { link.send(.place(address, port: ownWay.state.port)) }
         }
         guard phase == .working || phase == .asking else { return }
         waiting?.cancel()
@@ -752,8 +767,10 @@ final class Assistant {
         case .known:
             if phase == .listening, text == heard { isClear = true }
         case .plans:
-            plans = message.plans ?? []
-            lastSeen.plans = plans
+            let list = message.plans ?? []
+            planBook.receive(list)
+            if planBook.removal == nil { planTimeout?.cancel() }
+            lastSeen.record(plans: list)
         case .memory:
             memory.show(message.rows ?? [])
             lastSeen.memory = message.rows ?? []
@@ -820,8 +837,11 @@ final class Assistant {
     /// The Mac has understood what the phone can do by itself.
     private func carryOut(_ order: WireOrder?, id: String, isOwnerThere: Bool) {
         let isPlanned = errand == nil && job == nil
-        tell(id, orders.outcome(of: id) { [hands] in
-            guard let order = order?.order(in: .current) else { return .init(isDone: false, text: "unreadable") }
+        guard let order = order?.order(in: .current) else {
+            tell(id, Task { ToMac.Outcome(isDone: false, text: "unreadable") })
+            return
+        }
+        tell(id, Self.outcome(for: order, id: id, using: orders) { [hands] in
             // planned work has nothing to do with what he asked for last
             if isPlanned { hands.beginRequest() }
             hands.people.isOwnerThere = isOwnerThere
@@ -831,6 +851,12 @@ final class Assistant {
                 return .init(isDone: false, text: "\(error)")
             }
         })
+    }
+
+    /// What only asks may be asked again. Everything else is done once.
+    static func outcome(for order: Order, id: String, using orders: @autoclosure () -> Orders, doing work: @escaping @MainActor () async -> ToMac.Outcome) -> Task<ToMac.Outcome?, Never> {
+        if order.changesNothing { return Task { await work() } }
+        return orders().outcome(of: id, doing: work)
     }
 
     /// Says nothing if nobody knows what came of it: the Mac then tells the owner that it is not certain.
@@ -988,7 +1014,7 @@ final class Assistant {
     private func showLastSeen() {
         guard case let .content(seen) = LastSeen.file.read() else { return }
         lastSeen = seen
-        plans = seen.plans
+        planBook = PlanBook(saved: seen.savedPlans)
         memory.show(seen.memory)
         brains.show(seen.brain, seen.brains)
     }

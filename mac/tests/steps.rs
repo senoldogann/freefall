@@ -187,6 +187,24 @@ async fn the_weather_that_our_app_may_not_tell_is_read_in_that_of_apple() {
     assert_eq!((report.thoughts, report.outcome, report.way[0].as_str()), (2, Outcome::Answer("Bulutlu.".into()), "open \"Hava Durumu\""));
 }
 
+/// Not everybody who thinks can search the internet, and then the app of Apple is asked for another place, too.
+#[tokio::test(start_paused = true)]
+async fn the_weather_of_another_place_is_searched_in_the_app_where_nobody_can_ask_the_internet() {
+    let (hands, mut errands) = mpsc::unbounded_channel::<Errand>();
+    tokio::spawn(async move {
+        while let Some(errand) = errands.recv().await {
+            let _ = errand.reply.send(Err("no weather".into()));
+        }
+    });
+    let scene = "== com.apple.weather Hava Durumu\n# liste\ntitle Hava Durumu\nsearch Ara\n# results\nsearch Ara\nbutton Oulu, Bulutlu -> liste\n";
+    let world = World::staged(Scene::read(scene), &[], &[], Pace { answer: Duration::from_millis(12), blank: Duration::ZERO });
+    let mut team = Team::new(&["weather \"2026-12-26\" \"Oulu\""], &["harmless"]);
+    team.claude.then(&["answer \"Bulutlu.\""]);
+    let report = carry_out_on(&mut world.phone(&Fate::new(&[])), "Oulu'da hava nasıl", Vec::new(), Some(hands), &mut team).await;
+    assert!(team.claude.asked[1].contains("Oulu, Bulutlu"), "{}", team.claude.asked[1]);
+    assert_eq!(report.way[0], "find \"Hava Durumu\" \"Oulu\"");
+}
+
 /// Our app on the phone, which says this about everybody it is asked for, and how often it was asked.
 fn contacts(answer: Result<&'static str, &'static str>) -> (mpsc::UnboundedSender<Errand>, std::sync::Arc<std::sync::atomic::AtomicUsize>) {
     let (hands, mut errands) = mpsc::unbounded_channel::<Errand>();

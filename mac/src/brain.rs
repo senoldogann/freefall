@@ -29,8 +29,10 @@ pub enum BrainError {
     Silent,
     #[error("the model reported an error: {0}")]
     Refused(String),
-    #[error("the provider answered with status {status}: {body}")]
-    Status { status: u16, body: String },
+    /// The body stays in memory for what reads it; the log keeps the kind and the status, never the provider's words,
+    /// which may name the owner's account.
+    #[error("the provider answered with status {status} ({})", trouble.kind())]
+    Status { status: u16, body: String, trouble: Trouble },
     #[error("claude would have to be paid for ({0}), so it is not used")]
     Costs(String),
 }
@@ -38,7 +40,7 @@ pub enum BrainError {
 impl BrainError {
     pub fn trouble(&self) -> Trouble {
         match self {
-            Self::Status { status, .. } => Trouble::Status(*status),
+            Self::Status { trouble, .. } => trouble.clone(),
             Self::Costs(_) => Trouble::Costs,
             Self::Start(_) => Trouble::Absent,
             Self::Stopped(_) | Self::Silent | Self::Refused(_) => Trouble::Unreachable,
@@ -168,6 +170,15 @@ impl Brain {
         match self {
             Self::Claude(claude) => claude.next_line().await,
             Self::Other(chat) => chat.next_line().await,
+            Self::Nobody { kind, why } => Err(Self::nobody(*kind, why)),
+        }
+    }
+
+    /// What its tool brought, before it says anything about it. Only Claude has one.
+    pub async fn found(&mut self) -> Result<Option<String>, BrainError> {
+        match self {
+            Self::Claude(claude) => claude.found().await,
+            Self::Other(_) => Ok(None),
             Self::Nobody { kind, why } => Err(Self::nobody(*kind, why)),
         }
     }

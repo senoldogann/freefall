@@ -25,7 +25,7 @@ use crate::ax::{self, AxError, Element, ObjectRef};
 use crate::brain::BrainError;
 use crate::core::action::{self, Action, Aim, Unreadable};
 use crate::core::atlas::{self, Atlas, Said, Told};
-use crate::core::catalog::Catalog;
+use crate::core::catalog::{App, Catalog};
 use crate::core::command::{Command, Place};
 use crate::core::conceal;
 use crate::consent::Consent;
@@ -164,6 +164,8 @@ pub struct Report {
     pub gap: Option<usize>,
     /// What was seen of the apps on the way, for their maps.
     pub steps: Vec<atlas::Step>,
+    /// The apps the phone told of when a name was not in the catalog, so the next request knows them at once.
+    pub apps: Option<Vec<App>>,
 }
 
 /// Where the next line comes from.
@@ -295,7 +297,10 @@ enum Next {
 
 pub struct Agent<'a, D, M> {
     phone: &'a mut D,
-    catalog: &'a Catalog,
+    catalog: Catalog,
+    /// Whether the phone was already asked what apps it has in this request. Once is enough.
+    has_asked_for_apps: bool,
+    fresh_apps: Option<Vec<App>>,
     task: Task<'a, M>,
     record: Record,
     /// The latest reading of the screen.
@@ -476,9 +481,29 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
     fn new(phone: &'a mut D, catalog: &'a Catalog, task: Task<'a, M>, now: Screen, notify: &'a (dyn Fn(Event) + Sync)) -> Self {
         let said = task.facts.iter().chain(&task.his).fold(Said::new(&[task.request, task.words]), |said, text| said.and(text));
         Self {
-            phone, catalog, task, record: Record::default(), now, panel: None, is_unseen: false, moving: None, early: None, left_writing: None, has_changed_something: false, is_just_opened: false, unmoved: None, switched: Vec::new(), gap: None, written: Vec::new(),
+            phone, catalog: catalog.clone(), has_asked_for_apps: false, fresh_apps: None, task, record: Record::default(), now, panel: None, is_unseen: false, moving: None, early: None, left_writing: None, has_changed_something: false, is_just_opened: false, unmoved: None, switched: Vec::new(), gap: None, written: Vec::new(),
             trail: Vec::new(), way: Vec::new(), was_harmless: false, denials: 0, calls: MOST_CALLS, parts: Vec::new(), misfits: 0, told: Vec::new(), people: Vec::new(), said, steps: Vec::new(), notify,
         }
+    }
+
+    /// The app of this name. One the catalog does not know may only have been installed since it was told:
+    /// then the phone tells its apps once, and only then is the name refused.
+    async fn app_named(&mut self, name: &str) -> Option<App> {
+        if let Some(app) = self.catalog.find(name) {
+            return Some(app.clone());
+        }
+        if !self.has_asked_for_apps {
+            self.has_asked_for_apps = true;
+            match self.phone.apps().await {
+                Ok(apps) if !apps.is_empty() => {
+                    self.catalog = Catalog::new(apps.clone());
+                    self.fresh_apps = Some(apps);
+                }
+                Ok(_) => tracing::warn!("the phone told no apps at all"),
+                Err(error) => tracing::warn!(%error, "the apps could not be asked"),
+            }
+        }
+        self.catalog.find(name).cloned()
     }
 
     async fn solve(&mut self, brain: &mut M, is_asked: bool) -> Result<Report, AgentError> {
@@ -500,7 +525,7 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
         if !is_asked || has_habit {
             let maps = self.new_maps(self.task.request);
             let screen = self.phone.is_in_reach().then_some(&self.now);
-            message = Some(first_message(self.task.request, self.task.is_following, self.catalog, self.task.plans, &self.task.facts, &self.task.before, &maps, screen) + &before);
+            message = Some(first_message(self.task.request, self.task.is_following, &self.catalog, self.task.plans, &self.task.facts, &self.task.before, &maps, screen) + &before);
         }
         let mut picture = None;
         for thoughts in 1..=self.calls {
@@ -546,7 +571,7 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
 
     fn report(&mut self, outcome: Outcome, thoughts: usize, is_out_of_date: bool) -> Report {
         self.glimpse_end();
-        Report { steps: std::mem::take(&mut self.steps), outcome, way: std::mem::take(&mut self.way), page: screen::render(&self.now), thoughts, is_out_of_date, gap: self.gap }
+        Report { steps: std::mem::take(&mut self.steps), outcome, way: std::mem::take(&mut self.way), page: screen::render(&self.now), thoughts, is_out_of_date, gap: self.gap, apps: self.fresh_apps.take() }
     }
 
     /// Carries out line after line as they come.
@@ -704,6 +729,7 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
             Action::Deed(Deed { work: Work::Tell(Command::Copy(text)), .. }) if !self.phone.is_in_reach() => return self.hand_over(Order::Copy { text }).await,
             Action::Open { app, link } if !self.phone.is_in_reach() => return self.visit(&app, link.as_deref()).await,
             Action::Find { app, words } if !self.phone.is_in_reach() => return self.visit_results(&app, &words).await,
+            Action::Web(question) if question == prompt::AS_HE_SAID => return self.look_up(self.task.request).await,
             Action::Web(question) => return self.look_up(&question).await,
             Action::Open { app, link: Some(link) } => return self.open_at(&app, &link).await,
             Action::Open { app, link: None } => self.open(&app, None).await?,
@@ -791,7 +817,7 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
                 }
                 let order = order::parse(&name, &words, now()).or_else(refuse)?;
                 return match order.clone() {
-                    Order::Weather { place, .. } => self.tell_weather(order, place.as_deref()).await,
+                    Order::Weather { day, place } => self.tell_weather(order, day, place.as_deref()).await,
                     _ => self.hand_over(order).await,
                 };
             }

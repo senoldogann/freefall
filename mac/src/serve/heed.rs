@@ -80,7 +80,7 @@ impl Service {
             }
             FromApp::Stop { id } => self.runner.stop(&mut self.jobs, &id)?,
             FromApp::Note { text } => info!(text, "app note"),
-            FromApp::Answered => self.talk.before = None,
+            FromApp::Answered => (self.talk.before, self.told_at) = (None, Some(Instant::now())),
             FromApp::Settings { settings } => {
                 info!(mode = ?settings.mode, "settings");
                 self.choices.change(settings)?;

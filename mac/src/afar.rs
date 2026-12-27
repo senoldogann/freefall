@@ -113,6 +113,10 @@ impl Device for Afar {
         Err(PhoneError::OutOfReach)
     }
 
+    async fn slide(&mut self, _start: Spot, _end: Spot) -> Result<(), PhoneError> {
+        Err(PhoneError::OutOfReach)
+    }
+
     fn prepare_typing(&mut self, _text: &str) -> impl Future<Output = Result<(), PhoneError>> + use<> {
         std::future::ready(Err(PhoneError::OutOfReach))
     }

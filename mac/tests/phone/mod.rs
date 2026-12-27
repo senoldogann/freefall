@@ -37,9 +37,13 @@ const CHATS: &str = "net.whatsapp.WhatsApp";
 /// An app nobody knows, with bars of its own above and below.
 pub const BOARD: &str = "fi.pano";
 
-pub fn catalog() -> Catalog {
+fn installed_apps() -> Vec<App> {
     let app = |bundle_id: &str| App { bundle_id: bundle_id.into(), name: bundle_id.rsplit('.').next().unwrap_or_default().into(), schemes: Vec::new() };
-    Catalog::new([CLOCK, WEATHER, CALENDAR, REMINDERS, NOTES, MAPS, SAFARI, STORE, SETTINGS, CHATS, BOARD].map(app).to_vec())
+    [CLOCK, WEATHER, CALENDAR, REMINDERS, NOTES, MAPS, SAFARI, STORE, SETTINGS, CHATS, BOARD].map(app).to_vec()
+}
+
+pub fn catalog() -> Catalog {
+    Catalog::new(installed_apps())
 }
 
 /// "27 Aralık Pazar", so many days from now. The real Claude knows which day it is.
@@ -339,6 +343,9 @@ struct State {
     /// The messages of every chat, the latest last.
     chats: Vec<(String, Vec<String>)>,
     installed: Vec<String>,
+    /// What apps the phone has, and how often it was asked for them.
+    apps: Vec<App>,
+    apps_asked: usize,
     /// The apps that were opened and not closed again, the latest first.
     running: Vec<String>,
     /// What lies on the home screen, as iOS tells it.
@@ -768,6 +775,7 @@ impl World {
             notes: list(&["Alışveriş, süt, ekmek, yumurta", "Tarif, un, su, maya", "Park yeri, B2"]),
             // Ali was told the same once before
             chats: [("Ali", "Toplantı iptal"), ("Ayşe", "Görüşürüz"), ("Burak", "Tamam")].map(|(name, last)| (name.to_owned(), list(&["Selam", last]))).to_vec(),
+            apps: installed_apps(),
             pace,
             ..State::default()
         })))
@@ -830,6 +838,16 @@ impl World {
     /// Opens these apps, the last one in front.
     pub fn open(&self, apps: &[&str]) {
         apps.iter().for_each(|app| lock(&self.0).open(app, None));
+    }
+
+    /// An app that was installed since the catalog was told.
+    pub fn install(&self, bundle_id: &str, name: &str) {
+        lock(&self.0).apps.push(App { bundle_id: bundle_id.into(), name: name.into(), schemes: Vec::new() });
+    }
+
+    /// How often the phone was asked what apps it has.
+    pub fn apps_asked(&self) -> usize {
+        lock(&self.0).apps_asked
     }
 
     /// What is in front, and all that is open.
@@ -1185,6 +1203,12 @@ impl Device for SimulatedPhone {
         lock(&self.secrets).contains(&field)
     }
 
+    async fn apps(&mut self) -> Result<Vec<App>, PhoneError> {
+        let mut state = lock(&self.eyes.state);
+        state.apps_asked += 1;
+        Ok(state.apps.clone())
+    }
+
     async fn open(&mut self, bundle_id: &str, link: Option<&str>) -> Result<i64, PhoneError> {
         self.does(LAUNCH, |state| state.open(bundle_id, link)).await?;
         Ok(Eyes::root(&lock(&self.eyes.state)).pid)
@@ -1200,10 +1224,37 @@ impl Device for SimulatedPhone {
         Ok(())
     }
 
-    async fn drag(&mut self, start: Spot, _end: Spot, _time: Duration) -> Result<(), PhoneError> {
+    async fn drag(&mut self, start: Spot, end: Spot, time: Duration) -> Result<(), PhoneError> {
         if start.x == 0.0 {
             lock(&self.eyes.state).leave();
+            return Ok(());
         }
+        // straight and lifted at full speed: the page rolls on by about half that speed
+        let travel = (start.y - end.y) * 956.0;
+        let roll = travel / time.as_secs_f64().max(0.001) / 2.0;
+        let rows = ((travel + roll) / 60.0).round() as i64;
+        let mut state = lock(&self.eyes.state);
+        let last = state.rows().len().saturating_sub(ROWS_ON_A_PAGE) as i64;
+        state.scrolled = (state.scrolled as i64 + rows).clamp(0, last.max(0)) as usize;
+        state.moves += 1;
+        Ok(())
+    }
+
+    /// A page rolls on after a finger that lifts at speed, by about half that speed; one that rests first stops
+    /// where it lifted. Rows stand 60 points apart on a screen 956 points high.
+    async fn slide(&mut self, start: Spot, end: Spot) -> Result<(), PhoneError> {
+        let points = freefall::watch::movement(start, end);
+        let (Some((start, _)), Some((end, _))) = (points.first(), points.last()) else { return Ok(()) };
+        let travel = (start.y - end.y) * 956.0;
+        let lift_speed = points.windows(2).rev().find(|pair| pair[0].0.y != pair[1].0.y).map_or(0.0, |pair| {
+            (pair[0].0.y - pair[1].0.y).abs() * 956.0 / pair[0].1.as_secs_f64().max(0.001)
+        });
+        let roll = if lift_speed > 200.0 { lift_speed / 2.0 } else { 0.0 };
+        let rows = ((travel + roll.copysign(travel)) / 60.0).round() as i64;
+        let mut state = lock(&self.eyes.state);
+        let last = state.rows().len().saturating_sub(ROWS_ON_A_PAGE) as i64;
+        state.scrolled = (state.scrolled as i64 + rows).clamp(0, last.max(0)) as usize;
+        state.moves += 1;
         Ok(())
     }
 

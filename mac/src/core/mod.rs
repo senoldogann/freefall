@@ -21,6 +21,7 @@ pub mod narrate;
 pub mod order;
 pub mod page;
 pub mod prompt;
+pub mod public;
 pub mod proof;
 pub mod provider;
 pub mod rephrase;

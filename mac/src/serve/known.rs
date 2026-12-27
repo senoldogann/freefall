@@ -75,7 +75,7 @@ impl Known {
 
 impl Service {
     /// What to do for a request that was carried out before, or that anybody can understand.
-    pub(super) fn known(&self, words: &str, catalog: &Catalog) -> Option<Known> {
+    pub(super) fn known(&self, words: &str, catalog: &Catalog, before: Option<(&str, &str)>) -> Option<Known> {
         // nobody has to think about what `obey` answers
         if self.keeper.command(words, now().date()).is_some() {
             return Some(Known { from: From::Memory, pattern: None, lines: Vec::new() });
@@ -85,7 +85,7 @@ impl Service {
         if let Some(lines) = abilities::known(words, &names, catalog) {
             return Some(Known { from: From::Ability, pattern: None, lines });
         }
-        if let Some((pattern, lines)) = habit::recall(self.habits.all(), words, &names)
+        if let Some((pattern, lines)) = habit::recall_after(self.habits.all(), words, &names, before)
             && !habit::is_wrong_for(&self.keeper.about(words, now().date()), words, &pattern, &lines)
         {
             return Some(Known { from: From::Habit, pattern: Some(pattern), lines });
@@ -98,7 +98,7 @@ impl Service {
     /// The same for a part of a job.
     pub(super) fn known_part(&self, part: &Alone, catalog: &Catalog) -> Option<Known> {
         let is_its_app = |name: &str| catalog.find(name).zip(catalog.find(&part.app)).is_some_and(|(app, own)| app.bundle_id == own.bundle_id);
-        let known = |said: &str| self.known(said, catalog).map(|known| ((known.from, known.pattern), known.lines));
+        let known = |said: &str| self.known(said, catalog, None).map(|known| ((known.from, known.pattern), known.lines));
         lesson::for_part(part, is_its_app, known).map(|((from, pattern), lines)| Known { from, pattern, lines })
     }
 

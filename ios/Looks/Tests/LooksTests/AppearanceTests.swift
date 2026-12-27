@@ -42,10 +42,14 @@ struct AppearanceTests {
     func still(look: Look) async throws {
         try Fonts.register()
         let stills = Stills(), key = Stills.Key(look: look.id, family: nil, scheme: look.scheme ?? .light)
-        let picture = try #require(try await stills.drawn(look, key, scale: 2))
+        var drawn = try await stills.drawn(look, key, scale: 2)
+        // one that came out empty is drawn again by whoever looks next
+        for _ in 0..<3 where drawn == nil { drawn = try await stills.drawn(look, key, scale: 2) }
+        let picture = try #require(drawn)
         #expect(picture.width == 250 && picture.height == 300)
         #expect(try await stills.drawn(look, key, scale: 2) === picture)
         let data = try #require(picture.dataProvider?.data as Data?)
-        #expect(Set(data.prefix(picture.bytesPerRow * 200).map { $0 / 16 }).count > 3)
+        let shades = Dictionary(grouping: data.prefix(picture.bytesPerRow * 200).map { $0 / 16 }, by: \.self).mapValues(\.count)
+        #expect(shades.count > 3, "\(shades)")
     }
 }
