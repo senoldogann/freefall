@@ -50,7 +50,8 @@ the way is told to it, and does not use the lines the instructions name. Gemini 
 ### Inside the phone
 
 Freefall works behind other apps, and there iOS 27 gives an app no graphics processor and the Neural Engine only with an entitlement of its
-own (Apple's release notes); Apple's own model may be limited there on battery (Apple's developer forum). What is left is the processor.
+own (Apple's release notes); Apple's own model may be limited there on battery (Apple's developer forum). Without that entitlement the processor is left; with it others use the Neural Engine behind
+other apps, where a model of 4B chooses among names in 0.4 to 0.8 s (2026-12-27-mobile-dive.md). We have not tried it.
 86 invented requests in Turkish, "which of these rows is meant", on this Mac, not on the phone:
 
 | Model | Right | Time on the processor |

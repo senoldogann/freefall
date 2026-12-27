@@ -12,8 +12,9 @@ In this order since 2026-12-27, agreed with the owner. Nobody opens a pull reque
 1. "Hey ajan" is sometimes not heard a second time after a result (the owner, 2026-12-27 02:39; everything else he tried that night worked, also
    right after the Wi-Fi was switched off: 0.4 s). Found in the phone's own log: Freefall gives the microphone back 1 s after its answer, and the
    listener of iOS runs without a break, but did not take his words for the phrase (research_notes/2026-12-26-apple.md, 7). Next: he says it ten times, then
-   records the phrase anew and says it ten times more, and the log counts. If fewer than nine are heard, Freefall goes on listening for some seconds after
-   an answer, so that nobody has to call it again, and line 8 moves up.
+   records the phrase anew and says it ten times more, and the log counts. Built meanwhile, `feat/goes-on-listening`: for 5 s after an answer he can go on speaking without a call. Claude is told that nobody called and leaves alone
+   what was not said to it: of 72 blind sentences none of 32 remarks to others was acted upon and none of 32 requests was left alone. Open, on the phone: ten talks
+   of three requests each, and one evening with a television. If fewer than nine calls of ten are heard even then, line 8 moves up.
 2. The owner renews the Claude sign-in on the Mac before 2027-01-01.
    Meanwhile built, on `next/2026-12-27`, and to be put on the phone together once he is at home: a name that is nowhere (below), the day of an alarm (below), which
    step of the phone's own way in failed (needed before line 4), #68 and #69. Proof: the same three tries as on 2026-12-27, and a name that nobody has.
@@ -22,7 +23,9 @@ In this order since 2026-12-27, agreed with the owner. Nobody opens a pull reque
    #75 (both lines of a resting phone fall silent, not only the first) comes after that and is measured by itself. It needs an hour of rest on mobile data and then a
    request; if the way is lost there, it is not taken.
 4. The phone goes to iOS 27.3.1 (F8) as soon as the first three are done, not only on 12 January: what breaks then has more days to be mended. Before
-   that the image that an update removes is taken off once, to see that the service brings it back.
+   that the image that an update removes is taken off once, to see that the service brings it back. And two things that Mobile Dive does better
+   (research_notes/2026-12-27-mobile-dive.md): the Mac is told the port the phone announces instead of always calling 49152, and a pairing that iOS has forgotten is
+   made anew at home. Today both would close every way from outside without a word.
 5. The owner's own requests, first what went wrong, then the slowest tenth, which take 62 % of his waiting. The log tells his requests from
    tests. First of all (J3): the agent goes on too early while he does his part. `Runner::watch` takes a page that has changed and
    holds still for done, so when iOS wanted a phrase three times it took the page back after the first (2026-12-26 18:42). Built the same
@@ -44,6 +47,8 @@ In this order since 2026-12-27, agreed with the owner. Nobody opens a pull reque
    its day is sent back where he spoke of a day, and a part of a job names the date: 6 of 6 right at the first try, at night, when it had been wrong twice.
    Whoever is not found: on 2026-12-27 the phone looked 20 s for a name that was nowhere in WhatsApp. What a search has found is gone through once now, and not at all where
    the app says that there is nothing. Open: the time on the phone.
+   From the comparison with Mobile Dive, in this order: does the yes on the lock screen work without his face (tried on the locked phone, then mended); no picture of a page
+   on which a card, an IBAN or a code was hidden; a finger that does not skip lines. "Durdur" now also stops a step that waits for the second opinion (`mac/tests/stop.rs`).
    Pages read with half the questions brought 2 % on made-up pages; the check for the phone lies on `perf/half-the-questions`.
 6. Without the Mac the phone does by itself what needs no thought: abilities and opening apps, nothing that has to be copied to it. Who thinks
    then is chosen on the page "Beyin": the Claude app through its intent "Ask Claude" in Shortcuts, which counts toward the owner's
