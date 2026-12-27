@@ -817,7 +817,8 @@ final class Assistant {
         // the Mac hears a yes only on the line on which it asked; what a job needs it asks again on the next one
         if inquiry != nil, deciding == nil {
             mouth.hush()
-            show(.working, heard)
+            // his own words would stand there as "Başlıyorum", and he has not said yes
+            show(.working, "Mac'ine bağlanıyorum")
         }
         guard isThere else { return waitForMac() }
         // iOS may wake the app for the Mac before the end of the wait was noticed

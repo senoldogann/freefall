@@ -47,7 +47,7 @@ struct WithoutMacTests {
         #expect(assistant.phase == .working && assistant.inquiry == nil && assistant.job?.id == "1" && assistant.job?.need == nil)
         // a finger that was on its way presses nothing
         assistant.answer(true)
-        #expect(assistant.phase == .working && assistant.status == "Deneme")
+        #expect(assistant.phase == .working && assistant.status == "Mac'ine bağlanıyorum")
         assistant.link.onMessage(asked)
         #expect(assistant.phase == .asking && assistant.inquiry == asked.job?.need)
     }
