@@ -11,6 +11,7 @@ use freefall::ax::{AxError, Data, Element, ObjectRef, Param, Request, Response, 
 use freefall::core::catalog::{App, Catalog};
 use freefall::core::command::{Command, Place, TextSize};
 use freefall::core::conceal;
+use freefall::core::guard::OWN;
 use freefall::core::layout::Installed;
 use freefall::core::order::Order;
 use freefall::phone::{PhoneError, Spot};
@@ -395,6 +396,10 @@ struct State {
     reader_from: Option<Instant>,
     /// Whatever is opened, this app is in front afterwards.
     ends_in: Option<String>,
+    /// Our own app lies over the one in front and makes way only so long after that was opened. Until then iOS tells of ours, and what is
+    /// pressed below it does nothing.
+    makes_way_after: Option<Duration>,
+    ours_until: Option<Instant>,
 }
 
 /// A page that makes way for another one.
@@ -676,7 +681,14 @@ impl State {
         }
     }
 
+    fn is_covered(&self) -> bool {
+        self.makes_way_after.is_some() || self.ours_until.is_some_and(|until| Instant::now() < until)
+    }
+
     fn open(&mut self, bundle_id: &str, link: Option<&str>) {
+        if let Some(after) = self.makes_way_after.take() {
+            self.ours_until = Some(Instant::now() + after);
+        }
         // the way home ends below the panel
         if self.panel.take().is_some() && bundle_id == HOME {
             return;
@@ -807,6 +819,11 @@ impl World {
         }
         drop(state);
         world
+    }
+
+    /// A button of the phone has opened our own app, which makes way so long after somebody asks for the one below.
+    pub fn is_covered(&self, makes_way_after: Duration) {
+        lock(&self.0).makes_way_after = Some(makes_way_after);
     }
 
     /// Something that happened outside of the pages.
@@ -1055,6 +1072,7 @@ impl Eyes {
 
     /// iOS's own process, which draws the panels.
     const IOS: i64 = 37;
+    const OURS: ObjectRef = ObjectRef { pid: 38, id: 1, is_app: true };
 
     /// What is at a place: a row of the panel that lies over the app, or a card of the app switcher, as they lay on the owner's phone.
     fn at(state: &State, x: f64, y: f64) -> Option<u64> {
@@ -1136,6 +1154,13 @@ impl Translator for Eyes {
             return Err(AxError::Closed);
         }
         match (kind, object) {
+            (4, _) if lock(&self.state).is_covered() => {
+                let fields = HashMap::from([("pid".into(), Data::Int(Self::OURS.pid.into())), ("objectID".into(), Data::Int(Self::OURS.id.into())), ("isApplicationElement".into(), Data::Bool(true))]);
+                answer(0, Data::Object { class: "AXPTranslationObject".into(), fields })
+            }
+            (2, Some(Self::OURS)) => answer(0, Data::Text(OWN.into())),
+            (5, Some(Self::OURS)) => answer(0, Data::Map(vec![(Data::Int(33), Data::Text("Freefall".into())), (Data::Int(21), Data::Rect(0.0, 0.0, 440.0, 956.0)), (Data::Int(61), Data::Int(2)), (Data::Int(9), Data::List(Vec::new()))])),
+            (7, Some(_)) if lock(&self.state).is_covered() => answer(0, Data::Bool(false)),
             // only one app runs here, so whoever asks for one by its process means that one
             (1 | 4, _) => {
                 let state = lock(&self.state);

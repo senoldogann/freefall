@@ -85,6 +85,11 @@ pub async fn carry_out(world: &World, said: &str, known: Vec<String>, team: &mut
 
 /// The same on whatever phone, with our app on it if there is one.
 pub async fn carry_out_on(phone: &mut impl Device, said: &str, known: Vec<String>, hands: Option<Hands>, team: &mut Team) -> Report {
+    carry_out_from(Start::Blank, phone, said, known, hands, team).await
+}
+
+/// The same for somebody who may have seen the page already.
+pub async fn carry_out_from(start: Start, phone: &mut impl Device, said: &str, known: Vec<String>, hands: Option<Hands>, team: &mut Team) -> Report {
     let mut no_jobs = Nowhere;
     let mut plans = Plans::load_from(&nowhere(), &Seal::new(&[7; 32])).expect("no plans");
     let (_stop, stopped) = watch::channel(false);
@@ -93,5 +98,5 @@ pub async fn carry_out_on(phone: &mut impl Device, said: &str, known: Vec<String
         request: said, words: said, plans: &mut plans, layouts, facts: Vec::new(), before: String::new(), atlas, told: &mut Told::new(), his: Vec::new(), is_following: false, is_called: true, known, limits: Limits { may_change: true, apps: None },
         consent: Consent { mode: Mode::Smart, judge: Some(judge), owner: owner.clone() }, book: Book::new(&mut no_jobs, "a1", said, None), hands, web: None, stopped,
     };
-    Agent::run(phone, claude, &catalog(), task, Start::Blank, &|_| {}).await.expect("the phone is there")
+    Agent::run(phone, claude, &catalog(), task, start, &|_| {}).await.expect("the phone is there")
 }

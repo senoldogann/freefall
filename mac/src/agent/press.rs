@@ -3,6 +3,7 @@
 use std::time::Duration;
 
 use tokio::time::Instant;
+use tracing::info;
 
 use super::{Agent, Next, QUIET, Stop, doubt, miss, refuse};
 use crate::ax::{self, Act, AxError, ObjectRef};
@@ -36,6 +37,8 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
     /// Presses without a finger, which cannot miss. A few controls only listen to real touches; those get one when the
     /// model insists after it was told that nothing happened. Nothing is ever pressed twice by itself.
     pub(super) async fn press(&mut self, item: &Item) -> Result<(), Stop> {
+        // a page that was read before he had said all may have changed by itself since
+        let is_first = self.steps.is_empty();
         self.may_press(item)?;
         self.let_written_page_leave().await;
         self.task.book.passes(&self.now);
@@ -47,15 +50,27 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
             return refuse("it was pressed already; look what came of it");
         }
         self.consent(risk, &item.label).await?;
-        if is_repeated {
+        let was_done = if is_repeated {
             self.remember(risk);
             self.phone.touch(self.spot(item), Duration::ZERO).await?;
+            true
         } else {
-            self.act_once(item.object, risk).await?;
-        }
+            self.act_once(item.object, risk).await?
+        };
         self.steps.push(Step::Pressed(on_map));
         self.leave_trail(item);
-        if self.stir(QUIET).await? || item.role.takes_value() || item.role.takes_text() || item.is_selected {
+        let has_stirred = self.stir(QUIET).await?;
+        // nothing is ever pressed in our own app, so it is no page that a press has led to
+        if self.now.bundle_id == guard::OWN {
+            return doubt("Freefall itself is in front, so nobody saw whether it worked; look what came of it before you press it again");
+        }
+        if has_stirred && !was_done {
+            info!(is_first, "the phone says that a press did nothing, and the page has changed all the same");
+            if is_first {
+                return doubt("the phone says that it did not do it, although the page has changed; look what came of it before you press it again");
+            }
+        }
+        if has_stirred || item.role.takes_value() || item.role.takes_text() || item.is_selected {
             return Ok(());
         }
         self.unmoved = Some((item.role, item.label.clone()));
@@ -101,14 +116,14 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
     }
 
     /// Presses something that may not be pressed twice. It counts as pressed from before the phone was told, because an
-    /// answer can get lost; only if the thing was gone nothing happened for sure.
-    pub(super) async fn act_once(&mut self, object: ObjectRef, risk: Option<Risk>) -> Result<(), Stop> {
+    /// answer can get lost; only if the thing was gone nothing happened for sure. Returns whether the phone says that it did it.
+    pub(super) async fn act_once(&mut self, object: ObjectRef, risk: Option<Risk>) -> Result<bool, Stop> {
         let before = self.record.clone();
         self.remember(risk);
         // what cannot be undone is written down as soon as it is known to be done, and nobody looks before that
         let done = if risk.is_some() { ax::act(self.phone.eyes(), object, Act::Press).await } else { self.act_and_look(object, Act::Press, QUIET).await };
         match done {
-            Ok(_) => self.settle(risk, State::Pressed),
+            Ok(was_done) => self.settle(risk, State::Pressed).map(|()| was_done),
             Err(AxError::Refused { .. }) => {
                 self.record = before;
                 self.settle(risk, State::Absent)?;
@@ -216,7 +231,9 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         self.consent(risk, &label).await?;
         self.steps.push(Step::Turned);
         match self.now.return_object {
-            Some(key) => self.act_once(key, risk).await?,
+            Some(key) => {
+                self.act_once(key, risk).await?;
+            }
             None => {
                 self.remember(risk);
                 self.phone.press_return().await?;
