@@ -9,6 +9,7 @@ use std::collections::BTreeSet;
 use std::fmt::Debug;
 use std::net::{IpAddr, Ipv4Addr};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use astro_dnssd::{ServiceBrowserBuilder, ServiceEventType};
@@ -168,7 +169,17 @@ pub type Door = Box<dyn IdeviceProvider>;
 #[derive(Clone)]
 pub struct Anywhere {
     pub address: Ipv4Addr,
+    /// Where iOS last let the app in. An older app told none.
+    pub port: Option<u16>,
     pub record: Vec<u8>,
+}
+
+/// The port to keep when the app tells where the phone is, if anything of it is new. `None`: nothing to keep.
+pub fn told(known: Option<&Anywhere>, address: Ipv4Addr, port: Option<u16>) -> Option<Option<u16>> {
+    // those below belong to the system's own services; and who says none has not been let in yet, which makes the last one no worse
+    let port = port.filter(|port| *port >= 1024).or(known.and_then(|known| known.port));
+    let is_new = known.is_none_or(|known| (known.address, known.port) != (address, port));
+    (is_new && remote::is_private(address)).then_some(port)
 }
 
 /// This Mac's addresses, towards the phone and towards everything else.
@@ -237,6 +248,9 @@ pub struct Way {
     last: Option<IpAddr>,
     anywhere: Option<Anywhere>,
     owned: Option<OwnedAddress>,
+    /// Whether the phone, at the address its app has told, said that it does not know this Mac. Shared with whoever talks to the app while
+    /// this looks for the phone.
+    is_unknown: Arc<AtomicBool>,
     /// Whether Tailscale said nothing the last time. The phone is looked for every two seconds, and once is enough for the log.
     is_blind: bool,
     /// How it was reached the last time.
@@ -254,7 +268,7 @@ const MOST_DISTURBANCES: usize = 3;
 
 impl Way {
     pub fn new(udid: &str, anywhere: Option<Anywhere>) -> Self {
-        Self { udid: udid.to_owned(), last: None, anywhere, owned: None, is_blind: false, came_by: None, hope: Hope::NONE, reader_began: None, disturbances: 0 }
+        Self { udid: udid.to_owned(), last: None, anywhere, owned: None, is_unknown: Arc::default(), is_blind: false, came_by: None, hope: Hope::NONE, reader_began: None, disturbances: 0 }
     }
 
     /// Whether the phone's screen reader may be ended now without having to wait for the next one. It counts as done.
@@ -280,6 +294,16 @@ impl Way {
             self.owned = None;
         }
         self.anywhere = anywhere;
+    }
+
+    /// Whether the phone has forgotten this Mac, so that nobody gets to it from outside.
+    pub fn is_unknown(&self) -> bool {
+        self.is_unknown.load(Ordering::Relaxed)
+    }
+
+    /// One that stands here while the other looks for the phone, and hears of it when that finds out that this Mac is unknown.
+    pub fn in_place_of(other: &Self, anywhere: Option<Anywhere>) -> Self {
+        Self { is_unknown: other.is_unknown.clone(), ..Self::new(&other.udid, anywhere) }
     }
 
     /// The phone rang.
@@ -317,6 +341,10 @@ impl Way {
             let proxy = CoreDeviceProxy::connect(&cable).await.map_err(on_phone("tunnel"))?;
             return through(proxy, Kind::Cable, None).await.map_err(on_phone("tunnel"));
         }
+        if self.is_unknown() {
+            // the owner may have introduced this Mac anew
+            self.anywhere = store::anywhere(&self.udid)?;
+        }
         let found = match self.anywhere.clone() {
             Some(there) if self.hope.may_call(Instant::now()) => self.search_anywhere(there, &mut usb).await?,
             _ => Found::AtHome(self.neighbour(&mut usb).await?),
@@ -351,18 +379,20 @@ impl Way {
         let mut home = None;
         if let Some(known) = known {
             let goes_on = self.came_by == Some(Kind::Anywhere);
-            let (hope, found) = answer(self.hope, goes_on, || remote::call(known), self.neighbour(usb)).await;
+            let (hope, found) = answer(self.hope, goes_on, || remote::call(known, there.port), self.neighbour(usb)).await;
             self.hope = hope;
             self.owned = None;
             match found {
-                Ok(Found::Anywhere(stream)) => {
-                    if let Some((id, route)) = remote::identify(stream, known, &there.record).await
-                        && remote::is_phone(id.as_deref(), &self.udid)
-                    {
+                Ok(Found::Anywhere((stream, port))) => match remote::identify(stream, known, port, &there.record).await {
+                    Ok((id, route)) if remote::is_phone(id.as_deref(), &self.udid) => {
                         self.owned = Some(known);
+                        self.is_unknown.store(false, Ordering::Relaxed);
                         return Ok(Found::Anywhere(route));
                     }
-                }
+                    Ok(_) => {}
+                    // one that is only out of reach later has not learned to know it in between
+                    Err(failure) => drop(self.is_unknown.fetch_or(failure.is_unknown(), Ordering::Relaxed)),
+                },
                 Ok(Found::AtHome(door)) => home = Some(Ok(door)),
                 Err(error) => home = Some(Err(error)),
             }
@@ -373,14 +403,15 @@ impl Way {
             Some(status) => status,
             None => self.owner_phones(there.address).await,
         };
-        let probe = async |address| match remote::call(address).await {
-            Answer::Open(stream) => remote::identify(stream, address, &there.record).await,
+        let probe = async |address| match remote::call(address, there.port).await {
+            Answer::Open((stream, port)) => remote::identify(stream, address, port, &there.record).await.ok(),
             _ => None,
         };
         if let Some((address, route)) = remote::find_phone(status.others, &self.udid, probe).await {
-            store::keep_place(address.ip())?;
+            store::keep_place(address.ip(), there.port)?;
             self.anywhere = Some(Anywhere { address: address.ip(), ..there });
             self.owned = Some(address);
+            self.is_unknown.store(false, Ordering::Relaxed);
             info!("the phone's new address is saved");
             return Ok(Found::Anywhere(route));
         }
@@ -652,5 +683,26 @@ mod tests {
             assert_eq!(first_of(&mut calls, home).await, Ok(Found::Anywhere(())));
             assert!(back.elapsed() <= Duration::from_millis(500), "back after {late:?}, let in {:?} later", back.elapsed());
         }
+    }
+
+    #[test]
+    fn whoever_stands_in_hears_that_the_mac_is_unknown() {
+        let way = Way::new("phone", None);
+        let stand_in = Way::in_place_of(&way, None);
+        way.is_unknown.store(true, Ordering::Relaxed);
+        assert!(stand_in.is_unknown());
+    }
+
+    #[test]
+    fn what_the_app_tells_of_the_phone_is_kept_when_it_is_new() {
+        let (here, there) = (Ipv4Addr::new(100, 64, 0, 42), Ipv4Addr::new(100, 64, 0, 43));
+        let known = Anywhere { address: here, port: Some(58104), record: Vec::new() };
+        assert_eq!(told(None, here, None), Some(None));
+        assert_eq!(told(Some(&known), here, Some(58104)), None, "nothing new");
+        assert_eq!(told(Some(&known), here, Some(52282)), Some(Some(52282)));
+        assert_eq!(told(Some(&known), here, None), None, "an older app, or one that has not been let in yet");
+        assert_eq!(told(Some(&known), there, None), Some(Some(58104)), "the port belongs to the phone and not to its address");
+        assert_eq!(told(Some(&known), here, Some(80)), None, "not a port of this kind");
+        assert_eq!(told(None, Ipv4Addr::new(192, 168, 1, 5), Some(58104)), None, "nobody vouches for it");
     }
 }

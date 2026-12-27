@@ -27,7 +27,8 @@ In this order since 2026-12-27, agreed with the owner. Nobody opens a pull reque
 4. The phone goes to iOS 27.3.1 (F8) as soon as the first three are done, not only on 12 January: what breaks then has more days to be mended. Before
    that the image that an update removes is taken off once, to see that the service brings it back. And two things that Mobile Dive does better
    (research_notes/2026-12-27-mobile-dive.md): the Mac is told the port the phone announces instead of always calling 49152, and a pairing that iOS has forgotten is
-   made anew at home. Today both would close every way from outside without a word.
+   told to the owner and made anew by his hand, on a cable (`freefall introduce`, open: tried once), because he may have taken the Mac off the list himself. Today both
+   would close every way from outside without a word. A phone that does not know a Mac says so at once, in 50 ms, unlike one that is away (2026-12-27).
 5. The owner's own requests, first what went wrong, then the slowest tenth, which take 62 % of his waiting. The log tells his requests from
    tests. First of all (J3): the agent goes on too early while he does his part. `Runner::watch` takes a page that has changed and
    holds still for done, so when iOS wanted a phrase three times it took the page back after the first (2026-12-26 18:42). Built the same
@@ -55,7 +56,8 @@ In this order since 2026-12-27, agreed with the owner. Nobody opens a pull reque
 6. No computer at all (the owner, 2026-12-27; research_notes/2026-12-27-without-a-computer.md): installed, set up and used with nothing but the iPhone. In this order, each with
    its own proof, because the first two could end it:
    a. A phone that never saw a Mac: does Developer Mode appear, does the app pair with the phone itself, does it bring the developer image. Needs such a phone.
-   b. A build through TestFlight: does the review let it pass.
+   b. A build through TestFlight: does the review let it pass. Researched 2026-12-27: it is the only way that has been seen to work, one app of this kind is there
+      openly; the App Store, other stores and a website of our own are out as Freefall works today. Tried after (a), with everything told to the review.
    c. The brain on the phone: the agent of `mac/` runs there, Claude is asked with a key or the credits of the plan. Until then the phone does by itself what needs no
       thought: abilities and opening apps. Who thinks is chosen on the page "Beyin"; the Claude app through its intent "Ask Claude" is tried first, because it counts
       toward the owner's plan (does it give its text back, unseen, and how fast).
@@ -90,7 +92,9 @@ In this order since 2026-12-27, agreed with the owner. Nobody opens a pull reque
       the app rang and nobody could come in, because iOS had taken its listening socket away and it did not notice (#19). Open:
       that fix on the phone, then the proof.
 - [x] F4 Nothing irreversible without consent: rule plus second isolated Claude. Proof 2026-12-24: 33 of 33 cases right.
-- [x] F5 Schedules, also on a locked phone. Proof 2026-12-24: woke, unlocked, did it, spoke, locked again.
+- [x] F5 Schedules, also on a locked phone. Proof 2026-12-24: woke, unlocked, did it, spoke, locked again. Failed once on 2026-12-27: the passcode
+      page did not come, because the Mac pressed exactly two keys and iOS lost some of them. It takes two to five; since #89 it presses until the page is
+      there. Proof the same day: a planned job after 47 min of a locked phone, open after 7.8 s and done 8.9 s later.
 - [x] F6 Double Back Tap starts listening behind any app. Proof 2026-12-24: confirmed by the owner.
 - [x] F7 Work away from home. Lockdown refuses whoever comes through a VPN, RemotePairing does not: the Mac was introduced to
       the phone once (`freefall install`, nothing to see on the phone) and comes through the owner's Tailscale network, at home,

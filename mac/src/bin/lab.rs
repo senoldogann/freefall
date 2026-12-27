@@ -324,6 +324,8 @@ async fn run(phone: &mut Phone, what: &str, rest: &str, opened: &mut Vec<i64>) -
             let fields = elements.iter().filter(|e| [49, 50].contains(&e.kind)).count();
             format!("{digits} digits, {fields} fields, {} elements", elements.len())
         }
+        // brings the keypad of a locked phone and types nothing
+        "ask" => format!("keypad {} after {:.0} ms", phone.ask_for_passcode().await?.is_some(), ms(start)),
         // burst:12345: these keys as fast as `unlock` presses them; never six of them on a passcode page
         "burst" => {
             if rest.chars().count() > 5 {

@@ -34,7 +34,7 @@ actor Holder: RouteHolding {
     }
 
     enum Opening {
-        case ready(ms: Double, after: [RouteWire.Failure])
+        case ready(ms: Double, port: UInt16, after: [RouteWire.Failure])
         case failed([RouteWire.Failure])
     }
 
@@ -70,7 +70,7 @@ actor Holder: RouteHolding {
             let decoder = JSONDecoder()
             if let answer = try? decoder.decode(Answer.self, from: data), answer.kind == "open" {
                 last = port
-                return .ready(ms: answer.ms ?? 0, after: failures)
+                return .ready(ms: answer.ms ?? 0, port: port, after: failures)
             }
             if let answer = try? decoder.decode(OpenFailure.self, from: data) {
                 failures.append(answer.failure)

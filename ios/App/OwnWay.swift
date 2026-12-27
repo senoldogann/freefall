@@ -149,16 +149,22 @@ final class OwnWay {
     /// Does one thing on the phone and returns what the engine says about it.
     func work(_ op: String) async -> String {
         guard let data = try? await ask(.work(op)), !data.isEmpty else { return #"{"kind":"ax_closed"}"# }
-        return String(decoding: data, as: UTF8.self)
+        let reply = String(decoding: data, as: UTF8.self)
+        keepApps(from: reply)
+        return reply
     }
 
     /// All apps of the phone as a JSON array. Nil if they cannot be told.
     func apps() async -> String? {
-        if let knownApps { return knownApps }
-        let reply = await work(#"{"op":"apps"}"#), head = #"{"kind":"apps","apps":"#
-        guard reply.hasPrefix(head), reply.hasSuffix("}") else { return nil }
-        knownApps = String(reply.dropFirst(head.count).dropLast())
+        if knownApps == nil { _ = await work(#"{"op":"apps"}"#) }
         return knownApps
+    }
+
+    /// The Mac asks for them, too, when it is told a name it does not know. Its next greeting must not bring the older list back.
+    private func keepApps(from reply: String) {
+        let head = #"{"kind":"apps","apps":"#
+        guard reply.hasPrefix(head), reply.hasSuffix("}") else { return }
+        knownApps = String(reply.dropFirst(head.count).dropLast())
     }
 
     /// iOS does not promise that a message is ever answered.

@@ -10,7 +10,7 @@ final class Orders {
         let outcome: ToMac.Outcome?
     }
 
-    private static let file = URL.applicationSupportDirectory.appending(path: "orders.json")
+    private static let file = KeptFile<[Entry]>("orders.json")
     private static let most = 100
 
     private var running: [String: Task<ToMac.Outcome?, Never>] = [:]
@@ -20,7 +20,7 @@ final class Orders {
 
     init(onProblem: @escaping (String) -> Void) {
         self.onProblem = onProblem
-        entries = (try? JSONDecoder().decode([Entry].self, from: Data(contentsOf: Self.file))) ?? []
+        entries = if case let .content(kept) = Self.file.read() { kept } else { [] }
     }
 
     /// Does the work when a number comes for the first time. Nil: the app was ended in the middle of it.
@@ -41,8 +41,7 @@ final class Orders {
     private func keep(_ entry: Entry) {
         entries = Array(([entry] + entries.filter { $0.id != entry.id }).prefix(Self.most))
         do {
-            try FileManager.default.createDirectory(at: .applicationSupportDirectory, withIntermediateDirectories: true)
-            try JSONEncoder().encode(entries).write(to: Self.file, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+            try Self.file.put(entries)
         } catch {
             onProblem("an order was not kept: \(error)")
         }

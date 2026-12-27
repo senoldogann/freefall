@@ -85,6 +85,8 @@ enum RouteWire {
         var isIntroduced = false
         /// This phone in the owner's private network. Nil until he has let it in.
         var address: String?
+        /// Where iOS last let the tunnel in. The Mac cannot ask for it from outside.
+        var port: UInt16?
         var login: URL?
         /// Why the private network cannot be joined.
         var problem: String?
