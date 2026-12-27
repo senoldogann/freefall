@@ -395,8 +395,8 @@ mod tests {
     #[test]
     fn only_addresses_of_the_private_network_are_believed() {
         let private = |text: &str| is_private(text.parse().expect("an address"));
-        assert!(private("100.82.89.122") && private("100.64.0.1") && private("100.127.255.254"));
-        assert!(!private("100.63.0.1") && !private("100.128.0.1") && !private("192.168.1.119") && !private("10.7.0.1"));
+        assert!(private("100.64.10.20") && private("100.64.0.1") && private("100.127.255.254"));
+        assert!(!private("100.63.0.1") && !private("100.128.0.1") && !private("192.168.1.2") && !private("10.7.0.1"));
     }
 
     #[test]

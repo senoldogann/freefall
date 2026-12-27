@@ -195,7 +195,7 @@ An inference worth testing: for chat apps the new bubble is receipt enough, beca
   Source: https://arxiv.org/html/2604.04918 ; https://developers.openai.com/api/docs/guides/tools-computer-use-integration#handle-user-confirmation-and-consent
 - **An agent that never asks loses jobs with missing information, and our prompt forbids asking.** (likely, measurement, 30 Dec 2025 ; Jun 2026 ; 25 Dec 2026)
   MobileWorld tasks with a missing fact: GPT-5 62.2% with 1.11 questions per task, Claude Sonnet 4.5 37.8% with 0.76. OSWorld 2.0 lists guessing instead of asking and missing information that arrives mid-task among the main failures. Our prompt says 'Never ask the owner a question. Decide sensibly.'
-  Source: https://arxiv.org/html/2512.19432v3 ; https://arxiv.org/html/2606.29537 ; /Users/dogan/Desktop/Freefall/mac/src/core/prompt.rs
+  Source: https://arxiv.org/html/2512.19432v3 ; https://arxiv.org/html/2606.29537 ; mac/src/core/prompt.rs
 - **Agents on real phones hand CAPTCHA, login and payment to the person and then continue from what the page shows, not from memory.** (likely, code, 31 Jul 2026 ; 24 Dec 2026)
   Qwen-UI-Agent (over 100 physical phones): it hands control to the user for steps such as CAPTCHA, and 'After the required input or operation is completed, the task resumes from the updated environment state.' phoneshell reads any screen change it did not cause as the owner, looks every 0.8 s and waits 6 s after the last one. It also notes that iOS has one interactive display, so owner and agent cannot work at once.
   Source: https://arxiv.org/html/2607.28227 ; https://github.com/Blomega/pro-phoneshell (phoneshell/coexist.py)
@@ -207,13 +207,13 @@ An inference worth testing: for chat apps the new bubble is receipt enough, beca
   Source: xcrun devicectl help device process launch (Xcode 27.3)
 - **Gap 1 in today's code: an irreversible press whose answer is lost is not recorded, so a second press looks like the first one to the consent check.** (verified, code, working tree, 25 Dec 2026 00:42)
   In press(), enter() and open() remember(risk) runs after the act. When the phone's answer is lost, act() returns a refusal and the '?' leaves the function first. Record stays empty, unmoved was already cleared, and the consent judge is told 0 earlier times. Only the hint 'look what came of it' protects then. Read in the code, not reproduced on the phone.
-  Source: /Users/dogan/Desktop/Freefall/mac/src/agent.rs (press, enter, open, act)
+  Source: mac/src/agent.rs (press, enter, open, act)
 - **Gap 2 in today's code: an alarm, timer, reminder or appointment can be made twice, and a late answer can be taken for the next order's.** (verified, code, working tree, 25 Dec 2026)
   hand_over() waits 6 s and then tells Claude 'the phone did not answer; do it on the screen', although the app may have done it. ToApp::Order and FromApp::Did carry no id, and serve.rs gives any Did to whichever order is open. Read in the code, not reproduced.
-  Source: /Users/dogan/Desktop/Freefall/mac/src/agent.rs (hand_over) ; mac/src/serve.rs (open_order) ; mac/src/companion.rs ; ios/App/Assistant.swift (carryOut)
+  Source: mac/src/agent.rs (hand_over) ; mac/src/serve.rs (open_order) ; mac/src/companion.rs ; ios/App/Assistant.swift (carryOut)
 - **The present loop cannot carry a long job: one budget for everything, nothing kept on disk, and the owner cannot steer.** (verified, code, working tree, 25 Dec 2026)
   MOST_CALLS is 25 for the whole task. After a break the owner hears 'iş yarım kalmış olabilir'. While a task runs, every message except stop, consent and order results is dropped. Record starts empty with every Agent::run. A consent question counts as no after 45 s.
-  Source: /Users/dogan/Desktop/Freefall/mac/src/agent.rs ; mac/src/serve.rs ; mac/src/consent.rs
+  Source: mac/src/agent.rs ; mac/src/serve.rs ; mac/src/consent.rs
 - **A test set of dependent jobs with fake orders, payments and messages looks possible on the owner's real iPhone.** (likely, measurement, 25 Dec 2026, the plan rests on it)
   I compiled all 26 iOSWorld apps (Apache-2.0, SwiftUI) unsigned for arm64 iPhoneOS with Xcode 27.3 and IPHONEOS_DEPLOYMENT_TARGET=17.0: 26 of 26 built. They seed themselves again when their data is gone. devicectl device copy from/to knows appDataContainer and appGroupDataContainer, so state could be read and reset without the screen. 15 apps use app groups and need signing for that. Installing, reading and resetting on the phone were not tried.
   Source: https://github.com/ljang0/iOSWorld (commit c59287b) ; own build ; xcrun devicectl help device copy from

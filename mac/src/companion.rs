@@ -378,10 +378,10 @@ mod tests {
     /// The page of the link is seen by whoever is in the private network, so the key must not be on it.
     #[test]
     fn the_link_to_this_mac_proves_its_address_and_nothing_else() {
-        let (key, address) = ([7; 32], Ipv4Addr::new(100, 96, 8, 42));
+        let (key, address) = ([7; 32], Ipv4Addr::new(100, 64, 0, 42));
         let link = bell_link(&key, address);
-        let proof = link.strip_prefix("freefall://mac?address=100.96.8.42&proof=").expect("the address stands there");
-        assert!(is_proof(&key, "bell", "100.96.8.42", proof) && !is_proof(&key, "bell", "100.96.8.43", proof) && !is_proof(&key, "mac-call", "100.96.8.42", proof));
+        let proof = link.strip_prefix("freefall://mac?address=100.64.0.42&proof=").expect("the address stands there");
+        assert!(is_proof(&key, "bell", "100.64.0.42", proof) && !is_proof(&key, "bell", "100.64.0.43", proof) && !is_proof(&key, "mac-call", "100.64.0.42", proof));
         assert!(!link.contains(&hex(&key)));
     }
     use crate::core::guard::Mode;

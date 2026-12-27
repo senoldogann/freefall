@@ -16,7 +16,7 @@ In this order since 2026-12-27, agreed with the owner. Nobody opens a pull reque
    what was not said to it: of 72 blind sentences none of 32 remarks to others was acted upon and none of 32 requests was left alone. Open, on the phone: ten talks
    of three requests each, and one evening with a television. If fewer than nine calls of ten are heard even then, line 8 moves up.
 2. The owner renews the Claude sign-in on the Mac before 2027-01-01.
-   Meanwhile built, on `next/2026-12-27`, and to be put on the phone together once he is at home: a name that is nowhere (below), the day of an alarm (below), which
+   Meanwhile built, on `next/2026-12-27`, and put on the phone together on 2026-12-27: a name that is nowhere (below), the day of an alarm (below), which
    step of the phone's own way in failed (needed before line 4), #68 and #69. Proof: the same three tries as on 2026-12-27, and a name that nobody has.
 3. A day off the charger: what the tunnel costs the battery was never measured, and on 2026-12-26 it woke 39 times in 4.5 minutes. `tools/power.sh` reads what
    the battery has given since the last time; hours on the charger do not count. Half a day with the tunnel of the app, half a day without.
@@ -39,7 +39,7 @@ In this order since 2026-12-27, agreed with the owner. Nobody opens a pull reque
    of 239 names from a public list: nobody else taken for somebody who is in the contacts. Open: the app on the phone, his yes to the contacts, and
    ten names in his own voice.
    Then the nearest place without a screen, built 2026-12-26 (`near`, `Places.near`): on the Mac, for 12 kinds of places with Turkish words in the middle of
-   Helsinki and Tampere, the first one was of the right kind 24 of 24 times, 0.2 to 0.7 s instead of 8 to 10. On the phone 2026-12-26: 0.5 to 1.2 s without
+   two cities, the first one was of the right kind 24 of 24 times, 0.2 to 0.7 s instead of 8 to 10. On the phone 2026-12-26: 0.5 to 1.2 s without
    a thought, the way there in 4.4 s with two. What was just answered is known
    to Claude for three minutes: "haritada göster" 1.7 s and "ikincisine yol tarifi aç" 2.3 s, both the right place, instead of an empty map after 4.1. Open: behind other apps, by the Action button, where iOS may not tell the place. Then weather, and the slowest tenth, first of all questions to the internet: a second thought after the search
    (2.3 of 12.7 s, 2026-12-26 22:14) is gone since the same evening, 20 of 20 made-up questions are one line instead of 11. Open: the search itself, 6 s.
@@ -88,18 +88,18 @@ In this order since 2026-12-27, agreed with the owner. Nobody opens a pull reque
 - [x] F7 Work away from home. Lockdown refuses whoever comes through a VPN, RemotePairing does not: the Mac was introduced to
       the phone once (`freefall install`, nothing to see on the phone) and comes through the owner's Tailscale network, at home,
       too, so that the tunnel is open when he leaves. Proof 2026-12-25: connected in 0.7 s, the regression set 4 of 4 right in
-      0.16 to 1.34 s, not slower than in the home network. Proof 2026-12-25, in the owner's own use: the tunnel opened at home at
-      15:28 went along to mobile data and was still open 84 min later; seven requests over it, 0.3 to 9.5 s, one of 26 s because
+      0.16 to 1.34 s, not slower than in the home network. Proof 2026-12-25, in the owner's own use: the tunnel opened at home
+      went along to mobile data and was still open 84 min later; seven requests over it, 0.3 to 9.5 s, one of 26 s because
       of a hang that #2 ends. iOS opens this door only while the phone is on some Wi-Fi, so a tunnel that is lost outside stays
       lost until then.
 
-- [ ] F8 iOS 27.3.1. The phone runs 27.2 beta 4 (24B5110a), which expires on 2027-01-19 and lacks 137 and more security fixes.
+- [ ] F8 iOS 27.3.1. The phone runs a beta that expires in January.
       The owner updates it before 12 January, with beta updates off and a backup made; every proof above is from the beta. Then
       the regression set, F2, F5, F6, F7, V2 and B5 again, and the build written next to them. If Xcode's developer image is
       gone afterwards, the service has Xcode bring it back by itself. Proof: all of it on the new build.
 
 - [x] F9 A new version reaches phone and Mac while the phone is away: `tools/deliver.sh`, over Tailscale, as soon as the phone is on some
-      Wi-Fi (#31). Proof 2026-12-25: seven times that evening into a Wi-Fi in another house, the app answered afterwards; both parts in 53 s
+      Wi-Fi (#31). Proof 2026-12-25: seven times into another Wi-Fi, the app answered afterwards; both parts in 53 s
       since the app is 47 instead of 62 MB (#48). If the phone leaves the Wi-Fi meanwhile, the Mac gets in again only at the next one.
 
 ## 2 Speed

@@ -105,13 +105,13 @@ Leave planned work on a locked phone with the Mac. Repeat the route test after e
   Source: https://github.com/DIYgod/pinky/blob/e16b867/docs/notes/standalone-phone.md
 - **The phone most likely serves one accessibility client at a time, so the Mac's session has to end before the phone reads itself.** (likely, measurement, 2026-11-12 to 2026-12-21, the plan rests on it)
   Pinky: remoteAXService never answered while the desktop app held the phone, and answered in 330 to 467 ms once it was paused. Mobile Dive MD-60: 'iOS answers one accessibility client at a time. A Mac with Xcode, Device Hub or Accessibility Inspector attached can hold that place.' Our Session already sends clientNeedsAccessibility:false when dropped.
-  Source: https://github.com/DIYgod/pinky/blob/e16b867/docs/notes/iphone-app.md ; https://github.com/PallavAg/mobile-dive/blob/8d90409/Docs/Troubleshooting.md ; /Users/dogan/Desktop/Freefall/mac/src/ax/session.rs
+  Source: https://github.com/DIYgod/pinky/blob/e16b867/docs/notes/iphone-app.md ; https://github.com/PallavAg/mobile-dive/blob/8d90409/Docs/Troubleshooting.md ; mac/src/ax/session.rs
 - **After a restart the developer disk image is still there on iOS 27; what has to be redone is starting the tunnel and finding the port. A missing image can only be mounted while the phone is unlocked.** (likely, measurement, 2026-09-23 and 2026-11-08)
   Pinky, iPhone 13 mini, 27.0.1: 'The phone came back with the cryptex 27.2.52.0 already there ... nothing on the Mac mounted it'. StikDebug 3.1.11: it 'only unmounts after an update/reset' from 26.4. Pinky: 'a phone that just restarted mounts nothing until it is unlocked once'. Poki's code comment says the opposite about restarts, without a measurement.
   Source: https://github.com/DIYgod/pinky/blob/e16b867/docs/notes/ios.md ; https://github.com/StikDebug/StikDebug/releases/tag/3.1.11
 - **What the owner sees: once the VPN permission with the passcode, afterwards a VPN mark while it runs. The notice 'This device was viewed remotely from Mac' appears for apps that use the screen capture services.** (likely, community, 2026-11-16 to 2026-12-25)
   SkyPilot on 27.3 beta: VPN mark in the status bar. Pinky: adding the VPN configuration asks for the passcode. iphone-use-app, which works from screenshots, sees the notice on every run. Our PLAN.md F1 records that the owner saw nothing with accessibility only, so our 'picture' command is the one likely to trigger it.
-  Source: https://github.com/goodday1024/skypilot-iphone/blob/47d77f3/README.md ; https://github.com/EliotAndres/iphone-use-app/blob/193e111/README.md ; /Users/dogan/Desktop/Freefall/PLAN.md
+  Source: https://github.com/goodday1024/skypilot-iphone/blob/47d77f3/README.md ; https://github.com/EliotAndres/iphone-use-app/blob/193e111/README.md ; PLAN.md
 - **iCloud Private Relay should keep working for everything except the traffic inside our tunnel.** (likely, official, 2021-06)
   Apple, WWDC21: 'if your app provides a network extension to add VPN ... your extension won't use Private Relay and neither will app traffic that uses your extension.' We route only 10.7.0.1/32. I found no test of this exact combination.
   Source: https://developer.apple.com/videos/play/wwdc2021/10096/
@@ -138,7 +138,7 @@ Leave planned work on a locked phone with the Mac. Repeat the route test after e
   Source: https://github.com/PallavAg/mobile-dive/blob/8d90409/Docs/Checks.md ; https://github.com/DIYgod/pinky/blob/e16b867/docs/notes/ios.md
 - **For Freefall that saves roughly 0.1 to 0.2 s per screen read, and more on steps that read several times. The model, iOS animations and our fixed waits stay.** (likely, code, 2026-12-25)
   agent::read asks for the front app and then walks the tree; ax/mod.rs notes that a page 'costs about as many round trips as it has levels'. With 4 to 8 levels that is 5 to 9 exchanges in a row: 125 to 225 ms of network at 25 ms, about 10 to 30 ms at 2 to 3 ms (my assumption). QUIET is 650 ms, KEYBOARD_ARRIVES 250 ms.
-  Source: /Users/dogan/Desktop/Freefall/mac/src/agent.rs ; /Users/dogan/Desktop/Freefall/mac/src/ax/mod.rs
+  Source: mac/src/agent.rs ; mac/src/ax/mod.rs
 - **With the same RemotePairing code the Mac can drive the phone over Tailscale from another network, as long as the phone is on some Wi-Fi when the connection opens.** (verified, measurement, 2026-09-30 to 2026-12-10)
   iphone-cli on iOS 27.2.1, confirmed by a second person: connect 265 to 702 ms, reading and tapping work, still fine after 10 min idle. Refused on cellular only. RoamRun on iOS 27.0: a session opened on Wi-Fi stayed up 1 h 20 min on 5G. Poki on 27.3: the same Wi-Fi to 5G handover worked.
   Source: https://github.com/HyunSeob/iphone-cli/pull/13 ; https://github.com/mh-mobile/RoamRun/pull/40 ; https://github.com/JosssphZhou/poki/blob/977f749/docs/remote-iphone.md

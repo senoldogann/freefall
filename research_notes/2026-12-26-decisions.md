@@ -135,7 +135,7 @@ of the slowest tenth stays at 1.9 s instead of 1.2.
 
 ## Names the recognizer does not know
 
-The owner lives abroad, so his contacts have names of any language, and the recognizer (DictationTranscriber, tr-TR) writes them as they sound to it. Two
+Contacts have names of any language, and the recognizer (DictationTranscriber, tr-TR) writes them as they sound to it. Two
 others were asked independently, one for a design and one for what is known (Siri, Google, Alexa); both turned down the first draft, which
 respelled every sentence by a small table of letters: with a Jenni in the contacts "Dur. Yeni alarm kur" would have changed.
 
