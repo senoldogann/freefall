@@ -635,13 +635,14 @@ impl Service {
                     {
                         self.forget(&old);
                     }
-                    self.own_up()?;
+                    self.own_up(app.as_ref())?;
                     if !is_speaking && hearing.is_none() && guess.is_none() && locked.is_none() && came_in.elapsed() > appointment::BEFORE_OWED && !self.has_work(app.is_some()) {
                         self.tell_owed(app.as_ref())?;
                     }
                     while let Some(plan) = schedule::due(self.plans.all(), now()).filter(|_| locked.is_some() || !self.runner.is_undisturbed(&self.jobs, now())) {
                         self.debts.owe(&plan, now())?;
                         self.plans.begin(plan.id, now())?;
+                        self.show_plans(app.as_ref());
                         let begun = Instant::now();
                         self.keep_appointment(&plan, &mut phone, &catalog, &mut app).await?;
                         self.keeper.worked(begun);

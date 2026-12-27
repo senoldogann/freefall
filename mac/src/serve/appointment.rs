@@ -139,12 +139,13 @@ impl Service {
     }
 
     /// What could not even be begun in its time ends in a sentence, too, and is planned for the next time, if there is one.
-    pub(super) fn own_up(&mut self) -> Result<(), StoreError> {
+    pub(super) fn own_up(&mut self, app: Option<&Companion>) -> Result<(), StoreError> {
         while let Some((plan, at)) = schedule::missed(self.plans.all(), now()) {
             info!(plan = plan.id, "a plan was missed");
             self.debts.owe(&plan, at)?;
             self.debts.settle(plan.id, Said { text: MISSED.into(), has_worked: false })?;
             self.plans.begin(plan.id, now())?;
+            self.show_plans(app);
         }
         Ok(())
     }
