@@ -47,13 +47,16 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         }
         self.remember(risk);
         self.panel = None;
-        let went = self.phone.go_to(&bundle_id, link).await;
-        if matches!(went, Err(PhoneError::NotInFront)) {
-            // the phone took it all the same, and nobody can find what is there now by pressing
-            self.settle(risk, State::Pressed)?;
-            self.steps.push(Step::Turned);
+        match self.phone.go_to(&bundle_id, link).await {
+            // a call has a screen of its own, so who is in front says nothing against it, and whoever is told so may call twice
+            Err(PhoneError::NotInFront) if risk.is_some() => {}
+            Err(PhoneError::NotInFront) => {
+                // nobody can find by pressing what is there now
+                self.steps.push(Step::Turned);
+                return Err(PhoneError::NotInFront.into());
+            }
+            went => went?,
         }
-        went?;
         self.settle(risk, State::Pressed)?;
         let is_there_already = self.now.bundle_id == bundle_id;
         if !is_there_already || link.is_some() {

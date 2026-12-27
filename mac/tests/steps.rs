@@ -329,10 +329,11 @@ fn world_that_stays() -> World {
 }
 
 /// An app that never came passed for open after five seconds: "done" was believed, and its search was looked for on the page of another app,
-/// which was left for that. A link may have led there, so whoever thinks sees what is in front.
+/// which was left for that, or what stood there under the same name was pressed. A link may have led there, so whoever thinks sees what is in
+/// front.
 #[tokio::test(start_paused = true)]
 async fn an_app_that_never_comes_is_not_told_as_open() {
-    for lines in [&["open \"Pano\"", "done \"Açık.\""], &["find \"Pano\" \"kar\"", "look"], &["find \"App Store\" \"kar\"", "look"]] {
+    for lines in [&["open \"Pano\"", "done \"Açık.\""], &["open \"Pano\"", "tap \"Geri\""], &["find \"Pano\" \"kar\"", "look"], &["find \"App Store\" \"kar\"", "look"]] {
         let (world, start) = (world_that_stays(), tokio::time::Instant::now());
         let mut team = Team::new(lines, &["harmless"]);
         team.claude.then(&["fail \"Açılmadı.\""]);
@@ -363,4 +364,16 @@ async fn what_cannot_be_opened_is_not_seen() {
         assert!(matches!(report.outcome, Outcome::Failed(_)), "{part}: {:?}", report.outcome);
         assert_eq!((world.page().as_str(), world.moves()), ("baran", 0), "{part}");
     }
+}
+
+/// A link that calls has a screen of its own in front, which is not the app it was opened in. It is done all the same: told as something that
+/// did not come it would be called once more, without a question, because a second press right after the first passes for the "really?" of iOS.
+#[tokio::test(start_paused = true)]
+async fn a_call_is_not_taken_for_an_app_that_never_comes() {
+    let mut team = Team::new(&["done \"Arıyorum.\""], &["asked"]);
+    let known = ["open \"Safari\" at \"tel:5550100\"", "done \"Arıyorum.\""].map(str::to_owned).to_vec();
+    let report = carry_out(&world_that_stays(), "5550100 numarasını ara", known, &mut team).await;
+    let told = &team.claude.asked[0];
+    assert!(!told.contains("something else is in front now") && told.contains("Görüntülü ara"), "{told}");
+    assert_eq!((report.outcome, report.thoughts, report.is_out_of_date, report.gap), (Outcome::Done("Arıyorum.".into()), 1, false, None));
 }
