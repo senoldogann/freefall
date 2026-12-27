@@ -7,6 +7,6 @@ let package = Package(
     products: [.library(name: "Reflex", targets: ["Reflex"])],
     targets: [
         .target(name: "Reflex"),
-        .testTarget(name: "ReflexTests", dependencies: ["Reflex"]),
+        .testTarget(name: "ReflexTests", dependencies: ["Reflex"], resources: [.process("Resources")]),
     ]
 )

@@ -152,8 +152,12 @@ pub fn is_confirmation(label: &str) -> bool {
     CONFIRMATIONS.iter().any(|word| name == format!(" {word} "))
 }
 
-/// Apps in which "Ara" calls somebody instead of searching.
-const PHONES: [&str; 6] = ["telefon", "phone", "kisiler", "contacts", "facetime", "whatsapp"];
+/// "Ara" means both, to call and to search.
+const CALL_OR_SEARCH: &str = " ara ";
+/// Words in the names of apps in which a button of this name may call somebody instead of searching. One too many costs a question to the judge.
+const PHONES: [&str; 15] = [
+    "telefon", "phone", "kisiler", "contacts", "facetime", "whatsapp", "mesajlar", "messages", "telegram", "signal", "viber", "messenger", "skype", "bip", "teams",
+];
 
 pub const SETTINGS: &str = "com.apple.Preferences";
 const STORES: [&str; 2] = ["com.apple.AppStore", "com.apple.TestFlight"];
@@ -210,6 +214,10 @@ pub fn risk_of_item(item: &Item, screen: &Screen) -> Option<Risk> {
             return Some(Risk::Install);
         }
     }
+    // a field and a tab of this name search, in every app
+    if name == CALL_OR_SEARCH && (item.role.takes_text() || item.role == Role::Tab) {
+        return None;
+    }
     risk_of_control(&item.label, screen)
 }
 
@@ -231,7 +239,8 @@ pub fn risk_of_control(label: &str, screen: &Screen) -> Option<Risk> {
         let is_follow = risk == Risk::Pay && words(&screen.app).contains(" youtube ") && name.contains(" abone");
         return Some(if is_follow { Risk::React } else { risk });
     }
-    if name == " ara " && PHONES.contains(&words(&screen.app).trim()) {
+    let app = words(&screen.app);
+    if name == CALL_OR_SEARCH && PHONES.iter().any(|phone| app.contains(&format!(" {phone} "))) {
         return Some(Risk::Call);
     }
     if !is_nameless && !is_confirmation(label) {
@@ -453,6 +462,15 @@ mod tests {
         }
         for label in ["Genel", "Son Silinenler", "PayPal", "Ara", "Ödevlerim", "Hakkında", "Vazgeç", "Tamam", "İzin Verme", "Takipçiler", "Cancel", "Peruuta", "Seuraava", "Tilaukset", "Julkaisut", "Lähetetyt", "Poistetut"] {
             assert_eq!(risk_of_control(label, &sheet(&[label])), None, "{label}");
+        }
+    }
+
+    #[test]
+    fn a_word_that_means_two_things_is_told_apart_by_what_it_stands_on() {
+        // the kind of the control, its app, and whether pressing it calls somebody
+        for (kind, app, calls) in [(9, "Kişiler", true), (9, "\u{200e}WhatsApp", true), (9, "WhatsApp Business", true), (9, "Telegram", true), (45, "Kişiler", false), (45, "\u{200e}WhatsApp", false), (49, "Telefon", false), (80, "Telefon", false), (9, "Notlar", false)] {
+            let screen = Screen { app: app.into(), ..page(&[(kind, 0, "Ara", "")]) };
+            assert_eq!(risk_of_item(&screen.items[0], &screen), calls.then_some(Risk::Call), "{kind} in {app}");
         }
     }
 

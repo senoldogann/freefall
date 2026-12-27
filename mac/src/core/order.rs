@@ -16,6 +16,8 @@ pub enum Order {
     Event { text: String, at: DateTime, end: Option<DateTime>, days: Vec<i8> },
     Agenda { day: Date },
     Weather { day: Date, place: Option<String> },
+    /// What is nearest around the owner, by the word for a kind of place or a name.
+    Near { text: String },
     /// Which alarms our app has set.
     Alarms,
     /// Takes those away again: "14:00", "alarms" for all of them or "timers".
@@ -27,11 +29,24 @@ pub enum Order {
     /// Opens another app by the first of these links that opens anything, while nobody can enter the phone. A name in braces stands for the
     /// number the phone has for that person. `text` is what the owner calls the app.
     Visit { links: Vec<String>, text: String },
+    /// Whom the owner means by a name he said. The phone looks into his contacts, asks him if it is not certain, and tells the one name.
+    Person { text: String },
 }
 
-const WEATHER: &str = "Hava Durumu";
+/// Why the phone cannot do something by itself: our app is not there, or does not know this order yet.
+pub const NO_APP: &str = "the app on the phone is not there";
+pub const OLD_APP: &str = "the app on the phone is too old for that; its owner can update it";
 
 impl Order {
+    /// Whether the phone looks for somebody in the contacts first, and may have to ask the owner.
+    pub fn names_somebody(&self) -> bool {
+        match self {
+            Self::Person { .. } => true,
+            Self::Visit { links, .. } => links.iter().any(|link| link.contains('{')),
+            _ => false,
+        }
+    }
+
     /// What it is called on the way to the app.
     pub fn kind(&self) -> &'static str {
         match self {
@@ -41,17 +56,19 @@ impl Order {
             Self::Event { .. } => "event",
             Self::Agenda { .. } => "agenda",
             Self::Weather { .. } => "weather",
+            Self::Near { .. } => "near",
             Self::Alarms => "alarms",
             Self::Silence { .. } => "silence",
             Self::Fact { .. } => "fact",
             Self::Copy { .. } => "copy",
             Self::Visit { .. } => "visit",
+            Self::Person { .. } => "person",
         }
     }
 
     /// Whether it only tells the owner something.
     pub fn is_question(&self) -> bool {
-        matches!(self, Self::Agenda { .. } | Self::Weather { .. } | Self::Alarms | Self::Fact { .. })
+        matches!(self, Self::Agenda { .. } | Self::Weather { .. } | Self::Near { .. } | Self::Alarms | Self::Fact { .. } | Self::Person { .. })
     }
 
     /// Whether nothing is there afterwards that could be there twice.
@@ -68,16 +85,6 @@ impl Order {
         }
     }
 
-    /// The lines that lead to the same on the screen, where one app of the phone always shows it. The model wrote just these after a no.
-    pub fn on_screen(&self) -> Option<Vec<String>> {
-        let Self::Weather { place, .. } = self else { return None };
-        let start = match place.as_ref().map(|place| place.replace(['"', '\\'], "")).filter(|place| !place.trim().is_empty()) {
-            None => format!("open \"{WEATHER}\""),
-            Some(place) => format!("find \"{WEATHER}\" \"{place}\""),
-        };
-        Some(vec![start, "look".to_owned()])
-    }
-
     /// For the owner.
     pub fn title(&self) -> String {
         match self {
@@ -88,10 +95,12 @@ impl Order {
             Self::Event { text, .. } => format!("{text} etkinliği"),
             Self::Agenda { .. } => "takvim".into(),
             Self::Weather { .. } => "hava".into(),
+            Self::Near { text } => format!("yakındaki {text}"),
             Self::Alarms => "alarmlar".into(),
             Self::Fact { .. } => "telefonun durumu".into(),
             Self::Copy { .. } => "kopyalamak".into(),
             Self::Visit { text, .. } => format!("{text} uygulamasını açmak"),
+            Self::Person { text } => format!("{text} adını bulmak"),
             Self::Silence { text } => match text.as_str() {
                 "alarms" => "bütün alarmları silmek".into(),
                 "timers" => "sayacı durdurmak".into(),
@@ -112,7 +121,7 @@ pub fn parse(name: &str, words: &[String], now: DateTime) -> Result<Order, Strin
     let text = || word(0).cloned().ok_or("write what it is about in quotes".to_owned());
     match name {
         "alarm" => {
-            let (at, days) = time(word(0).ok_or("write the time in quotes")?, now)?;
+            let (at, days) = time_to_ring(word(0).ok_or("write the time in quotes")?, now)?;
             Ok(Order::Alarm { at, days, text: word(1).cloned().unwrap_or_default() })
         }
         "timer" => match word(0).and_then(|seconds| seconds.trim().parse().ok()) {
@@ -120,7 +129,7 @@ pub fn parse(name: &str, words: &[String], now: DateTime) -> Result<Order, Strin
             _ => Err("write the seconds in quotes".into()),
         },
         "remind" => {
-            let when = word(1).map(|when| time(when, now)).transpose()?;
+            let when = word(1).map(|when| time_to_ring(when, now)).transpose()?;
             let (at, days) = when.map_or((None, Vec::new()), |(at, days)| (Some(at), days));
             Ok(Order::Remind { text: text()?, at, days })
         }
@@ -131,6 +140,7 @@ pub fn parse(name: &str, words: &[String], now: DateTime) -> Result<Order, Strin
         }
         "agenda" => Ok(Order::Agenda { day: day(word(0), now)? }),
         "weather" => Ok(Order::Weather { day: day(word(0), now)?, place: word(1).cloned() }),
+        "near" => Ok(Order::Near { text: text()? }),
         "alarms" => Ok(Order::Alarms),
         "phone" => match word(0).map(|word| word.trim()) {
             Some(which @ ("battery" | "storage" | "version")) => Ok(Order::Fact { text: which.to_owned() }),
@@ -157,6 +167,12 @@ fn time(text: &str, now: DateTime) -> Result<(DateTime, Vec<i8>), String> {
     Ok((at, days))
 }
 
+/// The same for what rings or reminds. "07:00" alone is the next time it is seven, as on every alarm clock.
+fn time_to_ring(text: &str, now: DateTime) -> Result<(DateTime, Vec<i8>), String> {
+    let next = clock(text.trim()).and_then(|at| [now.date(), now.date().tomorrow().ok()?].map(|date| date.to_datetime(at)).into_iter().find(|at| *at > now));
+    next.map_or_else(|| time(text, now), |at| Ok((at, Vec::new())))
+}
+
 fn clock(text: &str) -> Option<Time> {
     let (hour, minute) = text.split_once([':', '.'])?;
     Time::new(hour.parse().ok()?, minute.parse().ok()?, 0, 0).ok()
@@ -181,10 +197,13 @@ mod tests {
             ("alarm", vec!["2026-12-25 07:00"], r#"{"kind":"alarm","at":"2026-12-25T07:00:00","days":[],"text":""}"#),
             ("alarm", vec!["weekdays 06:45", "İş"], r#"{"kind":"alarm","at":"2026-12-25T06:45:00","days":[1,2,3,4,5],"text":"İş"}"#),
             ("timer", vec!["600"], r#"{"kind":"timer","seconds":600}"#),
+            ("alarm", vec!["07:00"], r#"{"kind":"alarm","at":"2026-12-25T07:00:00","days":[],"text":""}"#),
+            ("remind", vec!["Süt al", "23:50"], r#"{"kind":"remind","text":"Süt al","at":"2026-12-24T23:50:00","days":[]}"#),
             ("remind", vec!["Süt al"], r#"{"kind":"remind","text":"Süt al","at":null,"days":[]}"#),
             ("remind", vec!["Çöpü çıkar", "tue 20:00"], r#"{"kind":"remind","text":"Çöpü çıkar","at":"2026-12-29T20:00:00","days":[2]}"#),
             ("event", vec!["Dişçi", "2026-12-25 15:00", "2026-12-25 15:30"], r#"{"kind":"event","text":"Dişçi","at":"2026-12-25T15:00:00","end":"2026-12-25T15:30:00","days":[]}"#),
             ("agenda", vec!["2026-12-25"], r#"{"kind":"agenda","day":"2026-12-25"}"#),
+            ("near", vec!["eczane"], r#"{"kind":"near","text":"eczane"}"#),
             ("weather", vec![], r#"{"kind":"weather","day":"2026-12-24","place":null}"#),
             ("alarms", vec![], r#"{"kind":"alarms"}"#),
             ("silence", vec!["7:00"], r#"{"kind":"silence","text":"07:00"}"#),
@@ -199,11 +218,7 @@ mod tests {
         let is_like = |name: &str, a: &[&str], b: &[&str]| order(name, a).zip(order(name, b)).is_some_and(|(a, b)| a.is_like(&b));
         assert!(is_like("alarm", &["2026-12-25 07:00"], &["2026-12-25 07:00", "Uyan"]) && is_like("event", &["Dişçi", "2026-12-25 15:00"], &["Dişçi randevusu", "2026-12-25 15:00", "2026-12-25 16:00"]));
         assert!(is_like("remind", &["süt"], &["Süt!"]) && !is_like("remind", &["süt"], &["ekmek"]) && !is_like("alarm", &["2026-12-25 07:00"], &["2026-12-25 07:30"]) && !is_like("timer", &["600"], &["60"]));
-        let on_screen = |name: &str, words: &[&str]| order(name, words).and_then(|order| order.on_screen());
-        assert_eq!(on_screen("weather", &["2026-12-25"]), Some(vec!["open \"Hava Durumu\"".to_owned(), "look".to_owned()]));
-        assert_eq!(on_screen("weather", &["2026-12-25", "Oulu"]), Some(vec!["find \"Hava Durumu\" \"Oulu\"".to_owned(), "look".to_owned()]));
-        assert_eq!(on_screen("agenda", &[]), None);
-        for (name, words) in [("alarm", vec![]), ("alarm", vec!["2026-12-24 07:00"]), ("alarm", vec!["yarın"]), ("timer", vec!["0"]), ("remind", vec!["", "daily 08:00"]), ("event", vec!["Dişçi"]), ("silence", vec!["okul"]), ("silence", vec![])] {
+        for (name, words) in [("near", vec![]), ("alarm", vec![]), ("alarm", vec!["2026-12-24 07:00"]), ("alarm", vec!["yarın"]), ("timer", vec!["0"]), ("remind", vec!["", "daily 08:00"]), ("event", vec!["Dişçi"]), ("event", vec!["Dişçi", "15:00"]), ("silence", vec!["okul"]), ("silence", vec![])] {
             assert!(sent(name, &words).is_err(), "{name} {words:?}");
         }
     }

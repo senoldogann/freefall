@@ -10,6 +10,8 @@ public enum Order: Equatable, Sendable {
     case event(title: String, start: Date, end: Date?, days: Set<Int>)
     case agenda(day: Date)
     case weather(day: Date, place: String?)
+    /// What is nearest around him, by the word for a kind of place or a name.
+    case near(String)
     case fact(Fact)
     /// Worked out already, from nothing but what was said and the date.
     case answer(String)
@@ -25,13 +27,15 @@ public enum Order: Equatable, Sendable {
     case visit(links: [String], app: String)
     /// Puts a text on the clipboard.
     case copy(String)
+    /// Whom the owner means by this name, as his contacts write it.
+    case person(String)
     case undo
 
     /// Whether it may be done for whoever holds a locked phone: it shows nothing of the owner and takes nothing away.
     public var isHarmless: Bool {
         switch self {
         case .alarm, .timer, .reminder, .event, .weather, .fact, .answer, .exchange, .chance, .loudness: true
-        case .agenda, .alarms, .silence, .visit, .copy, .undo: false
+        case .near, .agenda, .alarms, .silence, .visit, .copy, .person, .undo: false
         }
     }
 }

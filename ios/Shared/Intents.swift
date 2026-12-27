@@ -50,14 +50,21 @@ struct ConsentIntent: LiveActivityIntent {
     @Parameter(title: "İzin ver")
     var isGiven: Bool
 
+    /// The question under which the button stood.
+    @Parameter(title: "Soru")
+    var question: String
+
     init() {}
 
-    init(isGiven: Bool) { self.isGiven = isGiven }
+    init(isGiven: Bool, to question: String) {
+        self.isGiven = isGiven
+        self.question = question
+    }
 
     @MainActor
     func perform() async throws -> some IntentResult {
         #if FREEFALL_APP
-        Assistant.shared.answer(isGiven)
+        Assistant.shared.answer(isGiven, to: question)
         #endif
         return .result()
     }

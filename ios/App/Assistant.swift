@@ -1,5 +1,6 @@
 import Foundation
 import Looks
+import MapKit
 import Observation
 import Reflex
 import Speech
@@ -95,6 +96,8 @@ final class Assistant {
     /// The request at hand makes sense in every word.
     @ObservationIgnored fileprivate var isClear = false
 
+    /// A question that only this phone waits for, and which one it is.
+    @ObservationIgnored private var deciding: (id: UUID, before: String, waiting: CheckedContinuation<Bool?, Never>)?
     /// A phone that slept needs a moment until its Mac is back.
     private static let timeToReachMac = Duration.seconds(8)
     private static let timeToCallAgain = Duration.seconds(3)
@@ -114,6 +117,8 @@ final class Assistant {
 
     private init() {
         readPast()
+        hands.people.ask = { [weak self] in await self?.decide($0, until: $1) }
+        hands.people.onNote = { [link] in link.send(.note($0)) }
         showLastSeen()
         link.onMessage = { [weak self] in self?.take($0) }
         link.onWork = { [weak self] id, op in self?.work(id, op) }
@@ -340,6 +345,16 @@ final class Assistant {
     /// Whether what came of the last request is being said.
     var isReading: Bool { reading != nil }
 
+    /// Whether what stands there are the places that were found last.
+    var hasPlaces: Bool { phase == .landed && hands.places.found?.answer == status }
+
+    /// All of them at once: which one he goes to he sees there.
+    func showOnMap() {
+        guard hasPlaces, let found = hands.places.found else { return }
+        hush()
+        MKMapItem.openMaps(with: found.items)
+    }
+
     /// Says what came of the last request once more, also for whoever has the voice switched off.
     func readAloud() {
         guard phase == .landed || phase == .failed, !isReading else { return }
@@ -368,6 +383,7 @@ final class Assistant {
 
     /// Nothing that was being said or waited to be said is said any more.
     private func fallSilent() {
+        settle(nil)
         hearing?.cancel()
         (hearing, telling, reading) = (nil, nil, nil)
         mouth.hush()
@@ -380,11 +396,41 @@ final class Assistant {
         island.end(after: .seconds(5))
     }
 
+    /// Asks the owner something that concerns this phone alone. Nil: he did not answer, or wanted something else.
+    private func decide(_ inquiry: Inquiry, until: ContinuousClock.Instant) async -> Bool? {
+        // one question at a time: a yes must not be for another one
+        guard phase == .working, deciding == nil, until > .now else { return nil }
+        let id = UUID()
+        let limit = Task {
+            try? await Task.sleep(until: until)
+            if !Task.isCancelled, deciding?.id == id { settle(nil) }
+        }
+        defer { limit.cancel() }
+        return await withCheckedContinuation { continuation in
+            deciding = (id, status, continuation)
+            put(inquiry)
+        }
+    }
+
+    private func settle(_ answer: Bool?) {
+        guard let (_, before, waiting) = deciding else { return }
+        deciding = nil
+        if phase == .asking { show(.working, before) }
+        waiting.resume(returning: answer)
+    }
+
+    /// From the island or the lock screen, which may still show the question before this one.
+    func answer(_ isGiven: Bool, to question: String) {
+        guard inquiry?.id == question else { return }
+        answer(isGiven)
+    }
+
     /// The owner's yes or no to what was asked.
     func answer(_ isGiven: Bool) {
         guard phase == .asking else { return }
         mouth.hush()
-        link.send(.consent(isGiven))
+        if deciding != nil { return settle(isGiven) }
+        if let inquiry { link.send(.consent(isGiven, to: inquiry.id)) }
         inquiry = nil
         show(.working, isGiven ? "Tamam, yapıyorum" : "Peki, yapmıyorum")
     }
@@ -394,6 +440,12 @@ final class Assistant {
         if !link.pair(with: key) { newcomer = key }
     }
 
+    /// The same after this app was deleted and put here again.
+    func call(macAt address: String, proof: String) {
+        link.believe(address, proof)
+        link.open()
+    }
+
     func decide(onNewcomer isWelcome: Bool) {
         if isWelcome, let newcomer { link.replace(with: newcomer) }
         newcomer = nil
@@ -401,6 +453,7 @@ final class Assistant {
 
     func stop() {
         fallSilent()
+        hands.people.hear([])
         Task { await ear.finish() }
         // he only takes back what he was saying
         if phase == .listening, returnToJob() { return }
@@ -478,6 +531,7 @@ final class Assistant {
             return island.end(after: .seconds(2))
         }
         steps = 0
+        hands.people.hear(ear.readings.first == heard ? ear.readings : [heard])
         hands.beginRequest()
         let order = order(for: heard)
         // whoever speaks to a locked phone may be somebody else
@@ -494,6 +548,7 @@ final class Assistant {
                 guard !Task.isCancelled else { return }
                 phase = .working
                 finish(.landed, result)
+                link.send(.answered)
                 link.send(.note("done by itself in \((clock.now - start) / .milliseconds(1)) ms"))
             } catch {
                 guard !Task.isCancelled else { return }
@@ -587,13 +642,14 @@ final class Assistant {
             if phase == .working { show(.working, text) }
             Task { await mouth.say(text) }
         case .ask:
-            guard phase == .working else { return }
-            guard let asked = message.inquiry else { return link.send(.consent(false)) }
+            // the last question may have expired on the Mac, which does not say so
+            guard phase == .working || phase == .asking, let asked = message.inquiry else { return }
+            settle(nil)
             put(asked)
         case .order:
             // planned work comes without a request, whatever the app is doing
             guard phase == .working || message.task == nil || message.task == job?.id else { return }
-            if let id = message.id { carryOut(message.order, id: id) }
+            if let id = message.id { carryOut(message.order, id: id, isOwnerThere: message.task != nil) }
         case .job: look(at: message.job)
         case .done, .answer, .failed:
             let result: Phase = message.type == .failed ? .failed : .landed
@@ -611,12 +667,13 @@ final class Assistant {
     }
 
     /// The Mac has understood what the phone can do by itself.
-    private func carryOut(_ order: WireOrder?, id: String) {
+    private func carryOut(_ order: WireOrder?, id: String, isOwnerThere: Bool) {
         let isPlanned = errand == nil && job == nil
         tell(id, orders.outcome(of: id) { [hands] in
             guard let order = order?.order(in: .current) else { return .init(isDone: false, text: "unreadable") }
             // planned work has nothing to do with what he asked for last
             if isPlanned { hands.beginRequest() }
+            hands.people.isOwnerThere = isOwnerThere
             do {
                 return .init(isDone: true, text: try await hands.carryOut(order))
             } catch {
@@ -711,7 +768,10 @@ final class Assistant {
             mouth.holdBreath()
         }
         if let need = news.need {
-            if need != inquiry { put(need) }
+            if need != inquiry {
+                settle(nil)
+                put(need)
+            }
         } else {
             show(.working, news.progress ?? (phase == .working ? status : news.request))
             if isNew { Task { await mouth.say("Bunu \(news.steps.count) adımda yapıyorum.") } }
@@ -798,6 +858,8 @@ final class Assistant {
     }
 
     fileprivate func show(_ phase: Phase, _ text: String) {
+        // whatever takes the place of a question ends it
+        if phase != .asking { settle(nil) }
         self.phase = phase
         status = text
         if phase != .asking { inquiry = nil }
@@ -867,7 +929,7 @@ extension Assistant {
             show(.working, "WhatsApp açılıyor")
             mouth.holdBreath()
             try? await Task.sleep(for: .seconds(4))
-            put(Inquiry(question: "Göndereyim mi?", place: "Ali, WhatsApp", content: "Yarın akşam yedide sizde oluruz, gelirken bir şey getirelim mi?", yes: "Gönder"))
+            put(Inquiry(question: "Göndereyim mi?", place: "Ali, WhatsApp", content: "Yarın akşam yedide sizde oluruz, gelirken bir şey getirelim mi?", yes: "Gönder", no: "Vazgeç"))
             try? await Task.sleep(for: .seconds(25))
             stop()
         }

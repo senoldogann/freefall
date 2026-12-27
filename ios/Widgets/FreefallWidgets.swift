@@ -30,7 +30,7 @@ struct TalkControl: ControlWidget {
 struct FlightActivity: Widget {
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: FlightAttributes.self) { context in
-            LockCard(state: context.state) { StopButton() } answers: { Answers(yes: context.state.inquiry?.yes ?? "Evet") }
+            LockCard(state: context.state) { StopButton() } answers: { Answers(inquiry: context.state.inquiry) }
                 .modifier(OnLockScreen(outfit: context.state.outfit))
         } dynamicIsland: { context in
             let state = context.state
@@ -39,7 +39,7 @@ struct FlightActivity: Widget {
                 DynamicIslandExpandedRegion(.center) { IslandCenter(state: state).onIsland(wearing: state.outfit) }
                 DynamicIslandExpandedRegion(.trailing) { IslandTrailing(state: state) { StopButton() }.onIsland(wearing: state.outfit) }
                 DynamicIslandExpandedRegion(.bottom) {
-                    IslandBottom(state: state) { Answers(yes: state.inquiry?.yes ?? "Evet") }.onIsland(wearing: state.outfit)
+                    IslandBottom(state: state) { Answers(inquiry: state.inquiry) }.onIsland(wearing: state.outfit)
                 }
             } compactLeading: {
                 IslandBadge(state: state, size: 24).onIsland(wearing: state.outfit)
@@ -77,13 +77,15 @@ private struct StopButton: View {
 }
 
 private struct Answers: View {
-    let yes: String
+    let inquiry: Inquiry?
 
     var body: some View {
-        HStack(spacing: 10) {
-            Button(intent: ConsentIntent(isGiven: false)) { IslandAnswerLabel("Vazgeç", isYes: false) }
-            Button(intent: ConsentIntent(isGiven: true)) { IslandAnswerLabel(yes, isYes: true) }
+        if let inquiry {
+            HStack(spacing: 10) {
+                Button(intent: ConsentIntent(isGiven: false, to: inquiry.id)) { IslandAnswerLabel(inquiry.no, isYes: false) }
+                Button(intent: ConsentIntent(isGiven: true, to: inquiry.id)) { IslandAnswerLabel(inquiry.yes, isYes: true) }
+            }
+            .buttonStyle(.plain)
         }
-        .buttonStyle(.plain)
     }
 }

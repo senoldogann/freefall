@@ -1,4 +1,5 @@
 import AlarmKit
+import Contacts
 import CoreLocation
 import EventKit
 import Looks
@@ -16,21 +17,31 @@ final class Hands {
         /// None of the alarms that were set here is meant. It may be one of the app Saat, which no other app can read.
         case notOurs
         case noPlace
+        /// He lets this app know only roughly where he is.
+        case onlyRoughly
+        /// iOS does not count this app as being used, so it does not say where he is.
+        case notInUse
         /// Apple does not give its weather to this app.
         case noWeather
     }
 
     private let events = EKEventStore()
-    private let places = Places()
+    let places = Places()
     private let volume = Volume()
     private let rates = Rates()
-    let visits = Visits()
+    let people: KnownPeople
+    let visits: Visits
     private let calendar = Calendar.current
     private var turkish: Turkish { Turkish(calendar: calendar) }
     /// How to take back what was done for the last request, and what it was.
     private var last: [(name: String, undo: () async throws -> Void)] = []
     /// The owner has asked for something new since.
     private var isOver = false
+
+    init() {
+        people = KnownPeople()
+        visits = Visits(people: people)
+    }
 
     /// What it cannot do is work for the Mac from the first word on.
     func can(_ order: Order) -> Bool {
@@ -52,6 +63,7 @@ final class Hands {
         case let .event(title, start, end, days): try note(title, start, end, days)
         case let .agenda(day): try agenda(day)
         case let .weather(day, place): try await weather(day, place)
+        case let .near(word): try await places.near(word)
         case let .fact(fact): tell(fact)
         case let .answer(answer): answer
         case let .exchange(exchange): try await rates.answer(exchange)
@@ -61,6 +73,7 @@ final class Hands {
         case let .silence(which): try silence(which)
         case let .visit(links, app): try await visits.go(to: links, in: app)
         case let .copy(text): copy(text)
+        case let .person(name): try await people.meet(name).title
         case .undo: try await undo()
         }
     }
@@ -333,6 +346,7 @@ final class Hands {
         case .reminders: _ = try? await events.requestFullAccessToReminders()
         case .alarms: _ = try? await AlarmManager.shared.requestAuthorization()
         case .place: await places.ask()
+        case .contacts: _ = try? await CNContactStore().requestAccess(for: .contacts)
         }
     }
 }
@@ -349,7 +363,7 @@ extension String {
 
 /// What the owner can allow Freefall to do by itself.
 enum Permission: CaseIterable, Identifiable {
-    case alarms, calendar, reminders, place
+    case alarms, calendar, reminders, place, contacts
 
     var id: Self { self }
 
@@ -358,7 +372,8 @@ enum Permission: CaseIterable, Identifiable {
         case .alarms: "Alarm ve sayaç"
         case .calendar: "Takvim"
         case .reminders: "Anımsatıcılar"
-        case .place: "Bulunduğun yerin havası"
+        case .place: "Bulunduğun yer"
+        case .contacts: "Kişilerin adları"
         }
     }
 
@@ -368,6 +383,7 @@ enum Permission: CaseIterable, Identifiable {
         case .calendar: .calendar
         case .reminders: .list
         case .place: .weather
+        case .contacts: .person
         }
     }
 
@@ -377,6 +393,7 @@ enum Permission: CaseIterable, Identifiable {
         case .calendar: EKEventStore.authorizationStatus(for: .event) == .fullAccess
         case .reminders: EKEventStore.authorizationStatus(for: .reminder) == .fullAccess
         case .place: [.authorizedWhenInUse, .authorizedAlways].contains(CLLocationManager().authorizationStatus)
+        case .contacts: KnownPeople.isAllowed
         }
     }
 
@@ -387,6 +404,7 @@ enum Permission: CaseIterable, Identifiable {
         case .calendar: EKEventStore.authorizationStatus(for: .event) == .notDetermined
         case .reminders: EKEventStore.authorizationStatus(for: .reminder) == .notDetermined
         case .place: CLLocationManager().authorizationStatus == .notDetermined
+        case .contacts: CNContactStore.authorizationStatus(for: .contacts) == .notDetermined
         }
     }
 }

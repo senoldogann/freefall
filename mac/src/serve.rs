@@ -19,7 +19,7 @@ use std::time::{Duration, Instant};
 use jiff::Zoned;
 use jiff::civil::DateTime;
 use tokio::net::TcpStream;
-use tokio::sync::mpsc;
+use tokio::sync::{mpsc, oneshot};
 use tracing::{info, warn};
 
 use crate::abilities;
@@ -38,6 +38,7 @@ use crate::core::catalog::Catalog;
 use crate::core::schedule::{self};
 use crate::core::screen::Screen;
 use crate::core::words::fold;
+use crate::handover::Verdict;
 use crate::jobs::Runner;
 use crate::keeper::Keeper;
 use crate::phone::{self, Phone, PhoneError};
@@ -118,6 +119,7 @@ pub async fn serve(udid: &str) -> Result<(), ServeError> {
         looked_at_limit: Instant::now(),
         jobs,
         runner: Runner::default(),
+        verdict: None,
         put_off: VecDeque::new(),
         catalog: Catalog::new(apps.all().to_vec()),
         apps,
@@ -160,6 +162,7 @@ pub async fn serve(udid: &str) -> Result<(), ServeError> {
         match found {
             Ok(phone) => {
                 was_missing = false;
+                service.hang_bell().await;
                 let route = phone.way().clone();
                 info!(way = ?route.kind, "phone connected");
                 open = route.lasts().then(|| route.clone());
@@ -277,6 +280,8 @@ struct Service {
     /// What takes several parts, and how far it is.
     jobs: Jobs,
     runner: Runner,
+    /// Whether the owner is done with what only he can do, as soon as whoever looks at the page has told.
+    verdict: Option<oneshot::Receiver<Verdict>>,
     /// What the owner wanted while something was being done. It comes next.
     put_off: VecDeque<FromApp>,
     /// The apps that were on the phone when it was last here, as they are kept and as they are looked for.
@@ -420,6 +425,10 @@ impl Service {
                             // asked now, so that nobody has to wait for it later
                             let is_locked = phone.is_locked().await?;
                             locked = is_locked.then(|| locked.unwrap_or_else(Instant::now));
+                            if is_locked {
+                                // whoever speaks to it next may be somebody else
+                                self.talk.before = None;
+                            }
                             info!(is_locked, "lock changed");
                         }
                         phone::FRONT_CHANGED => ahead.forget(),
@@ -551,6 +560,8 @@ impl Service {
                     if !is_deed
                         && let Some(named) = catalog.mentioned(&text)
                         && opened_early.as_ref() != Some(&named.bundle_id)
+                        // he may only be telling what he is waiting for at his page
+                        && !self.runner.is_undisturbed(&self.jobs, now())
                         && !phone.is_locked().await?
                     {
                         opened_early = Some(named.bundle_id.clone());
@@ -608,7 +619,7 @@ impl Service {
                     }
                     self.watch(Reach::Here(&mut phone), &catalog, app.as_mut()).await?;
                     self.lock_again(&mut phone, app.is_some()).await?;
-                    while let Some(plan) = schedule::due(self.plans.all(), now()) {
+                    while let Some(plan) = schedule::due(self.plans.all(), now()).filter(|_| locked.is_some() || !self.runner.is_undisturbed(&self.jobs, now())) {
                         self.plans.begin(plan.id, now())?;
                         let begun = Instant::now();
                         self.keep_appointment(&plan, &mut phone, &catalog, &mut app).await?;

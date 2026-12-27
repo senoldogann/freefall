@@ -42,7 +42,7 @@ pub const PAGE: Ability = Ability {
     verb: "page",
     manual: &[(
         "page \"Pil Sağlığı\"",
-        "go straight to a page by its name alone, without open and without a link: any page of Ayarlar, the one about an app such as page \"WhatsApp\", and also \"Ekran Resimleri\", \"Son Fotoğraf\", \"Ön Kamera\", \"Son Aramalar\", \"Güncellemeler\", \"Adım Sayısı\"",
+        "go straight to a page by its name alone, never with open, find or a link: any page of Ayarlar, the one about an app such as page \"WhatsApp\", and also \"Ekran Resimleri\", \"Son Fotoğraf\", \"Ön Kamera\", \"Son Aramalar\", \"Güncellemeler\", \"Adım Sayısı\"",
     )],
     read: |rest| match &all_quoted(rest)[..] {
         [name] => {

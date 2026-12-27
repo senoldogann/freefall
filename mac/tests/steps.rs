@@ -1,0 +1,225 @@
+//! Steps that did not fit at first although they were right: whoever thinks must not have to think again for them.
+
+#[allow(dead_code, reason = "jobs.rs needs the rest of it")]
+mod phone;
+
+use std::time::Duration;
+
+use freefall::agent::{Errand, Outcome};
+use phone::request::{Team, carry_out, carry_out_on};
+use phone::scene::Scene;
+use phone::{Fate, Pace, World};
+use tokio::sync::mpsc;
+
+/// WhatsApp with a list of talks that makes way for what a search finds, and a page that is longer than the screen.
+fn world() -> World {
+    let filler: String = (0..40).map(|index| format!("button Grup {index} -> biri\n")).collect();
+    let talk: String = (0..40).map(|index| format!("text Mesaj {index}.\n")).collect();
+    let scene = format!(
+        "== net.whatsapp.WhatsApp WhatsApp\n# liste\ntitle Sohbetler\nsearch Ara\nbutton Baran -> baran\nbutton Ayşe -> ayşe\nbutton Mehmet Ali, Selam -> mehmet ali\nbutton Ayla Selin, Olur -> selin\n{filler}button Ali Mehmet, Tamam -> biri\n\n# results\nsearch Ara\nbutton Kapat -> back\n~button Baran, Selam -> baran\n~button Elif Kaya, Tamam -> biri\n\
+         [none] text Sonuç yok\n# baran\nback Geri\ntitle Baran\nbutton Görüntülü ara\nbutton Sesli ara\n# biri\nback Geri\ntitle Biri\n\
+         # ayşe\nback Geri\ntitle Ayşe\n{talk}field Yaz\n# mehmet ali\nback Geri\ntitle Mehmet Ali\n# selin\nback Geri\ntitle Ayla Selin\n\
+         == fi.pano Pano\n# pano\ntitle Pano\nbutton Şimdi değil\nbutton Ekle -> !eklendi; +denied\n"
+    );
+    World::staged(Scene::read(&scene), &[], &[], Pace { answer: Duration::from_millis(12), blank: Duration::ZERO })
+}
+
+#[tokio::test(start_paused = true)]
+async fn what_a_search_finds_takes_the_place_of_the_list() {
+    let world = world();
+    let report = carry_out(&world, "Baran'ı aç", Vec::new(), &mut Team::new(&["find \"WhatsApp\" \"Baran\"", "tap \"Baran\"", "done \"Açık.\""], &["harmless"])).await;
+    assert_eq!((report.thoughts, world.page().as_str(), report.gap), (1, "baran", None));
+}
+
+#[tokio::test(start_paused = true)]
+async fn what_was_found_stays_there_for_whoever_looks_for_a_name_in_vain() {
+    let world = world();
+    let mut team = Team::new(&["find \"WhatsApp\" \"Elif\"", "tap \"Elif Su\""], &["harmless"]);
+    team.claude.then(&["tap \"Elif Kaya\"", "done \"Açık.\""]);
+    let report = carry_out(&world, "Elif'i aç", Vec::new(), &mut team).await;
+    assert!(team.claude.asked[1].contains("there is no \"Elif Su\"") && team.claude.asked[1].contains("button \"Elif Kaya, Tamam\""), "{}", team.claude.asked[1]);
+    assert_eq!((report.thoughts, world.page().as_str()), (2, "biri"));
+}
+
+#[tokio::test(start_paused = true)]
+async fn fewer_words_of_the_same_search_are_written_too() {
+    let world = world();
+    let mut team = Team::new(&["find \"WhatsApp\" \"eski Baran\"", "find \"WhatsApp\" \"Baran\"", "look"], &["harmless"]);
+    team.claude.then(&["done \"Bulundu.\""]);
+    carry_out(&world, "Baran'ı bul", Vec::new(), &mut team).await;
+    assert!(team.claude.asked[1].contains("search \"Ara\" = Baran\n") && team.claude.asked[1].contains("Baran, Selam"), "{}", team.claude.asked[1]);
+}
+
+/// "Ara" on somebody's card calls him. Seen on the phone on 2026-12-27, where only the question to the owner kept a search from calling.
+#[tokio::test(start_paused = true)]
+async fn looking_for_somebody_calls_nobody() {
+    let scene = "== net.whatsapp.WhatsApp WhatsApp\n# liste\ntitle Kişiler\nsearch Ara\nbutton Baran -> baran\nbutton Elif Kaya -> elif\n\
+                 # baran\nback Kişiler\ntitle Baran\nbutton Mesaj\nbutton Ara -> !called\n# elif\nback Kişiler\ntitle Elif Kaya\n";
+    let world = World::staged(Scene::read(scene), &[], &[], Pace { answer: Duration::from_millis(12), blank: Duration::ZERO });
+    let mut team = Team::new(&["open \"WhatsApp\"", "tap \"Baran\"", "find \"WhatsApp\" \"Elif\"", "tap \"Elif Kaya\"", "done \"Açık.\""], &["harmless"]);
+    let report = carry_out(&world, "Elif'i göster", Vec::new(), &mut team).await;
+    assert_eq!((world.facts(), report.thoughts, world.page().as_str()), (Vec::<String>::new(), 1, "elif"));
+}
+
+#[tokio::test(start_paused = true)]
+async fn nobody_waits_for_results_that_will_not_come() {
+    let (world, start) = (world(), tokio::time::Instant::now());
+    let mut team = Team::new(&["find \"WhatsApp\" \"Selim\"", "look"], &["harmless"]);
+    team.claude.then(&["fail \"Yok.\""]);
+    carry_out(&world, "Selim'i bul", Vec::new(), &mut team).await;
+    assert!(team.claude.asked[1].contains("Sonuç yok") && start.elapsed() < Duration::from_millis(2500), "{:?}", start.elapsed());
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_name_further_up_is_found_as_well() {
+    let world = world();
+    let report = carry_out(&world, "Baran'ı aç", Vec::new(), &mut Team::new(&["open \"WhatsApp\"", "scroll down", "scroll down", "scroll down", "tap \"Baran\"", "done \"Açık.\""], &["harmless"])).await;
+    assert_eq!((report.thoughts, world.page().as_str()), (1, "baran"));
+}
+
+#[tokio::test(start_paused = true)]
+async fn what_is_still_there_is_not_pressed_again_by_itself() {
+    let world = world();
+    let mut team = Team::new(&["open \"Pano\"", "tap \"Ekle\""], &["harmless"]);
+    team.claude.then(&["done \"Eklendi.\""]);
+    let report = carry_out(&world, "Panoya ekle", Vec::new(), &mut team).await;
+    assert_eq!((report.thoughts, world.facts()), (2, vec!["eklendi".to_owned()]));
+}
+
+/// A talk is read at its end, and old messages must not pass for the latest.
+#[tokio::test(start_paused = true)]
+async fn whoever_looks_in_vain_in_a_talk_stays_at_its_end() {
+    let world = world();
+    let mut team = Team::new(&["open \"WhatsApp\"", "tap \"Ayşe\"", "scroll down", "scroll down", "scroll down", "scroll down", "tap \"Konum\""], &["harmless"]);
+    team.claude.then(&["done \"Açık.\""]);
+    carry_out(&world, "Ayşe'yi aç", Vec::new(), &mut team).await;
+    let told = &team.claude.asked[1];
+    assert!(told.contains("there is no \"Konum\"") && told.contains("Mesaj 39.") && !told.contains("Mesaj 0."), "{told}");
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_name_goes_before_the_same_words_in_another_order() {
+    let world = world();
+    let open = async |name: &'static [&'static str]| carry_out(&world, "Sohbeti aç", Vec::new(), &mut Team::new(name, &["harmless"])).await.thoughts;
+    assert_eq!((open(&["open \"WhatsApp\"", "tap \"Ali Mehmet\"", "done \"Açık.\""]).await, world.page().as_str()), (1, "biri"));
+    // that may be somebody else, so whoever thinks sees the name before anything happens there
+    let mut team = Team::new(&["home", "open \"WhatsApp\"", "tap \"Selin Ayla\"", "type \"Yaz\" \"Geliyorum\""], &["harmless"]);
+    team.claude.then(&["tap \"Ayla Selin, Olur\"", "done \"Açık.\""]);
+    let thoughts = carry_out(&world, "Sohbeti aç", Vec::new(), &mut team).await.thoughts;
+    assert!(team.claude.asked[1].contains("only \"Ayla Selin, Olur\""), "{}", team.claude.asked[1]);
+    assert_eq!((thoughts, world.page().as_str()), (2, "selin"));
+}
+
+/// In a chat the buttons that call say "ara", too.
+#[tokio::test(start_paused = true)]
+async fn whoever_looks_for_somebody_calls_nobody() {
+    let world = world();
+    let report = carry_out(&world, "Elif'i aç", Vec::new(), &mut Team::new(&["open \"WhatsApp\"", "tap \"Baran\"", "find \"WhatsApp\" \"Elif\"", "tap \"Elif Kaya\"", "done \"Açık.\""], &["harmless"])).await;
+    assert_eq!((report.thoughts, world.page().as_str()), (1, "biri"));
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_app_without_a_search_says_so() {
+    let world = world();
+    let mut team = Team::new(&["find \"Pano\" \"kar\""], &["harmless"]);
+    team.claude.then(&["fail \"Yok.\""]);
+    carry_out(&world, "Pano'da kar ara", Vec::new(), &mut team).await;
+    assert!(team.claude.asked[1].contains("shows no search here") && team.claude.asked[1].contains("Şimdi değil"), "{}", team.claude.asked[1]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_link_nobody_may_follow_leads_to_the_app_at_least() {
+    let world = world();
+    let mut team = Team::new(&["open \"Pano\" at \"https://pano.example/kar\"", "tap \"Kar\""], &["harmless"]);
+    team.claude.then(&["done \"Açık.\""]);
+    let report = carry_out(&world, "Panoyu aç", Vec::new(), &mut team).await;
+    assert!(team.claude.asked[1].contains("does not open such links") && team.claude.asked[1].contains("Şimdi değil"), "{}", team.claude.asked[1]);
+    assert_eq!(report.way, ["open \"Pano\"", "look", "done \"Açık.\""]);
+}
+
+/// Apple does not give its weather to our app, so its own is read, and nobody has to say that first.
+#[tokio::test(start_paused = true)]
+async fn the_weather_that_our_app_may_not_tell_is_read_in_that_of_apple() {
+    let (hands, mut errands) = mpsc::unbounded_channel::<Errand>();
+    tokio::spawn(async move {
+        while let Some(errand) = errands.recv().await {
+            let _ = errand.reply.send(Err("no weather".into()));
+        }
+    });
+    let (world, mut team) = (World::new(), Team::new(&["weather \"2026-12-26\"", "look"], &["harmless"]));
+    team.claude.then(&["answer \"Bulutlu.\""]);
+    let report = carry_out_on(&mut world.phone(&Fate::new(&[])), "Hava nasıl", Vec::new(), Some(hands), &mut team).await;
+    assert!(team.claude.asked[1].contains("Bugün, Bulutlu, 1° / -3°"), "{}", team.claude.asked[1]);
+    assert_eq!((report.thoughts, report.outcome, report.way[0].as_str()), (2, Outcome::Answer("Bulutlu.".into()), "open \"Hava Durumu\""));
+}
+
+/// Our app on the phone, which says this about everybody it is asked for, and how often it was asked.
+fn contacts(answer: Result<&'static str, &'static str>) -> (mpsc::UnboundedSender<Errand>, std::sync::Arc<std::sync::atomic::AtomicUsize>) {
+    let (hands, mut errands) = mpsc::unbounded_channel::<Errand>();
+    let times = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let asked = times.clone();
+    tokio::spawn(async move {
+        while let Some(errand) = errands.recv().await {
+            asked.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            // as long as the owner takes to say whom he means
+            tokio::time::sleep(Duration::from_secs(20)).await;
+            let _ = errand.reply.send(answer.map(str::to_owned).map_err(str::to_owned));
+        }
+    });
+    (hands, times)
+}
+
+/// He was heard wrongly, and his phone knows whom he means.
+#[tokio::test(start_paused = true)]
+async fn a_person_is_called_as_the_contacts_of_the_phone_call_him() {
+    let (world, (hands, times)) = (world(), contacts(Ok("Baran")));
+    let mut team = Team::new(&["find \"WhatsApp\" \"{Varan}\"", "tap \"{Varan}\"", "done \"Açık.\""], &["harmless"]);
+    let report = carry_out_on(&mut world.phone(&Fate::new(&[])), "Varan'ı aç", Vec::new(), Some(hands), &mut team).await;
+    assert_eq!((report.thoughts, world.page().as_str(), times.load(std::sync::atomic::Ordering::SeqCst)), (1, "baran", 1));
+    // what is learned from it asks the phone anew the next time
+    assert!(report.way[0].contains("{Varan}"), "{:?}", report.way);
+}
+
+#[tokio::test(start_paused = true)]
+async fn nobody_is_taken_whom_the_owner_did_not_mean() {
+    for why in ["nobodyOfThem", "tooMany", "unanswered", "something nobody has thought of"] {
+        let (world, (hands, _)) = (world(), contacts(Err(why)));
+        let before = world.page();
+        let mut team = Team::new(&["find \"WhatsApp\" \"{Varan}\"", "tap \"{Varan}\""], &["harmless"]);
+        team.claude.then(&["fail \"Kimi aradığını anlayamadım.\""]);
+        let report = carry_out_on(&mut world.phone(&Fate::new(&[])), "Varan'ı aç", Vec::new(), Some(hands), &mut team).await;
+        assert!(team.claude.asked[1].contains("end with fail") && matches!(report.outcome, Outcome::Failed(_)), "{}", team.claude.asked[1]);
+        assert_eq!(world.page(), before);
+    }
+}
+
+/// No contacts may be read, nobody is called like that, or the app is older than this: he is looked for as he was heard.
+#[tokio::test(start_paused = true)]
+async fn without_the_contacts_the_name_stays_as_it_was_heard() {
+    for hands in [Some(contacts(Err("unknown")).0), Some(contacts(Err("notAllowed")).0), Some(contacts(Err(freefall::core::order::OLD_APP)).0), Some(contacts(Err(freefall::core::order::NO_APP)).0), None] {
+        let world = world();
+        let mut team = Team::new(&["find \"WhatsApp\" \"{Baran}\"", "tap \"{Baran}\"", "done \"Açık.\""], &["harmless"]);
+        let report = carry_out_on(&mut world.phone(&Fate::new(&[])), "Baran'ı aç", Vec::new(), hands, &mut team).await;
+        assert_eq!((report.thoughts, world.page().as_str()), (1, "baran"));
+    }
+}
+
+/// Nobody goes on with a name the phone says nothing about, and braces never get onto a page.
+#[tokio::test(start_paused = true)]
+async fn a_phone_that_does_not_say_who_is_no_yes() {
+    let (hands, mut errands) = mpsc::unbounded_channel::<Errand>();
+    tokio::spawn(async move {
+        let mut kept = Vec::new();
+        while let Some(errand) = errands.recv().await {
+            kept.push(errand);
+        }
+    });
+    let (world, start) = (world(), tokio::time::Instant::now());
+    let mut team = Team::new(&["find \"WhatsApp\" \"{ Baran }\"", "tap \"{Baran}\""], &["harmless"]);
+    team.claude.then(&["fail \"Kimi aradığını anlayamadım.\""]);
+    carry_out_on(&mut world.phone(&Fate::new(&[])), "Baran'ı aç", Vec::new(), Some(hands), &mut team).await;
+    assert!(team.claude.asked[1].contains("did not say whom") && start.elapsed() < Duration::from_secs(60), "{}", team.claude.asked[1]);
+    let (hands, _) = contacts(Ok("Baran"));
+    let report = carry_out_on(&mut world.phone(&Fate::new(&[])), "Baran'ı aç", Vec::new(), Some(hands), &mut Team::new(&["find \"WhatsApp\" \"{ Varan }\"", "tap \"{ Varan }\"", "done \"Açık.\""], &["harmless"])).await;
+    assert_eq!((report.thoughts, world.page().as_str()), (1, "baran"));
+}

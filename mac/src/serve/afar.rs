@@ -281,7 +281,7 @@ impl Service {
                         if is_watching {
                             self.watch(reach.again(), &catalog, Some(line)).await?;
                         }
-                        while let Some(plan) = schedule::due(self.plans.all(), now()) {
+                        while let Some(plan) = schedule::due(self.plans.all(), now()).filter(|_| !self.runner.is_undisturbed(&self.jobs, now())) {
                             self.plans.begin(plan.id, now())?;
                             self.keep_appointment_from_afar(&plan, reach.again(), &catalog, line).await?;
                             last_heard = Instant::now();
@@ -320,6 +320,10 @@ impl Service {
                     info!(ready, is_outside, apps = apps.len(), "the phone reads itself");
                     within_phone.is_outside = is_outside;
                     tell_outside.send_replace(is_outside);
+                    if !ready {
+                        // a locked phone says so in this way, and whoever speaks to it next may be somebody else
+                        self.talk.before = None;
+                    }
                     // whoever was told that there is a screen, or none, would go on believing it
                     if ready != within_phone.is_ready {
                         let was_asked = guess.take().is_some();
@@ -327,6 +331,10 @@ impl Service {
                             self.talk.start_over();
                         }
                         within_phone.seen = None;
+                        // a page that could not be opened while the phone was locked
+                        if ready {
+                            self.runner.wake();
+                        }
                     }
                     within_phone.is_ready = ready;
                     // a job that stood still goes on, or the other way round

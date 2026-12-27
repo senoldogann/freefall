@@ -10,11 +10,13 @@ public struct HomeState: Equatable, Sendable {
     public var hasPast: Bool
     /// Whether the answer is being said right now.
     public var isReading: Bool
+    /// Whether the answer names places that can be shown on a map.
+    public var hasPlaces: Bool
     /// Of a request that takes several.
     public var steps: [JobStep]
 
     public init(flight: Flight, notices: [Notice], needsPermission: Bool, hasPast: Bool) {
-        (steps, isReading) = ([], false)
+        (steps, isReading, hasPlaces) = ([], false, false)
         self.flight = flight
         self.notices = notices
         self.needsPermission = needsPermission
@@ -41,11 +43,13 @@ public struct HomeActions {
     /// Says the answer again, and stops saying it.
     let readAloud: () -> Void
     let hush: () -> Void
+    let showOnMap: () -> Void
 
     public init(
         talk: @escaping () -> Void, stop: @escaping () -> Void, answer: @escaping (Bool) -> Void, ask: @escaping (String) -> Void,
         allow: @escaping () -> Void, endFullTrust: @escaping () -> Void, putAway: @escaping (Notice) -> Void, openSettings: @escaping () -> Void,
-        openHistory: @escaping () -> Void, copy: @escaping (String) -> Void, readAloud: @escaping () -> Void, hush: @escaping () -> Void
+        openHistory: @escaping () -> Void, copy: @escaping (String) -> Void, readAloud: @escaping () -> Void, hush: @escaping () -> Void,
+        showOnMap: @escaping () -> Void
     ) {
         self.talk = talk
         self.stop = stop
@@ -59,10 +63,12 @@ public struct HomeActions {
         self.copy = copy
         self.readAloud = readAloud
         self.hush = hush
+        self.showOnMap = showOnMap
     }
 
     /// For a picture, which nobody can press.
     public static let none = HomeActions(
-        talk: {}, stop: {}, answer: { _ in }, ask: { _ in }, allow: {}, endFullTrust: {}, putAway: { _ in }, openSettings: {}, openHistory: {}, copy: { _ in }, readAloud: {}, hush: {}
+        talk: {}, stop: {}, answer: { _ in }, ask: { _ in }, allow: {}, endFullTrust: {}, putAway: { _ in }, openSettings: {}, openHistory: {}, copy: { _ in }, readAloud: {}, hush: {},
+        showOnMap: {}
     )
 }

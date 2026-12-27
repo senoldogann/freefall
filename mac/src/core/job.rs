@@ -13,7 +13,7 @@ use super::guard::Risk;
 use super::inquiry::Inquiry;
 use super::ledger::{self, Entry};
 use super::schedule::TURKISH_MONTHS;
-use super::screen::{HOME_SCREEN, Screen};
+use super::screen::{self, HOME_SCREEN, Screen};
 use super::words::fold;
 
 /// A job in more parts than this is cut too fine.
@@ -90,6 +90,9 @@ pub struct Part {
     pub calls: usize,
     /// What he was asked for it last and what he said, so that nobody asks him the same once more.
     pub answer: Option<(Inquiry, bool)>,
+    /// What he has done for it with his own hand.
+    #[serde(default)]
+    pub by_hand: Vec<String>,
     /// What did not work, for whoever tries next.
     pub notes: Vec<String>,
     /// What came of it, for the owner.
@@ -138,7 +141,14 @@ pub struct Gate {
     pub apps: Vec<String>,
     pub page: Vec<String>,
     pub since: DateTime,
+    /// He was brought to the page and is not taken there again, not even after a new start of this Mac.
+    #[serde(default)]
+    pub was_led: bool,
 }
+
+/// What stands under what he has to do, as long as it is noticed that he is done, and when only he can say so.
+const NOTICED: &str = "Bitince devam ederim.";
+const ON_HIS_WORD: &str = "Bitince “devam” de.";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Next {
@@ -238,7 +248,7 @@ impl Part {
     fn new(number: usize, goal: &str, app: &str) -> Self {
         Self {
             number, goal: goal.to_owned(), app: app.to_owned(), after: Vec::new(), gives: Vec::new(), each: Vec::new(), item: None, about: String::new(), there: Vec::new(), gone: Vec::new(),
-            is_final: false, state: State::Waiting, tries: 0, breaks: 0, was_left: false, calls: 0, answer: None, notes: Vec::new(), said: String::new(),
+            is_final: false, state: State::Waiting, tries: 0, breaks: 0, was_left: false, calls: 0, answer: None, by_hand: Vec::new(), notes: Vec::new(), said: String::new(),
         }
     }
 
@@ -340,6 +350,20 @@ fn circle(parts: &[Part]) -> Vec<usize> {
 
 // Where only the owner can go on
 
+/// The text with one name in the place of another, where that stands as a word of its own.
+fn renamed(text: &str, said: &str, meant: &str) -> String {
+    let is_edge = |c: Option<char>| c.is_none_or(|c| !c.is_alphanumeric());
+    let mut done = String::new();
+    let mut rest = text;
+    while let Some(at) = rest.find(said).filter(|_| !said.is_empty()) {
+        let (before, after) = (&rest[..at], &rest[at + said.len()..]);
+        let is_word = is_edge(before.chars().next_back().or(done.chars().next_back())) && is_edge(after.chars().next());
+        done = done + before + if is_word { meant } else { said };
+        rest = after;
+    }
+    done + rest
+}
+
 impl Need {
     /// Any other word means his hand.
     pub fn read(word: &str) -> Self {
@@ -376,44 +400,49 @@ impl Need {
         if is_one_of(&["vazgec", "vazgectim", "iptal", "iptal et", "hayir", "bos ver", "birak", "dur", "durdur", "yeter", "istemiyorum"]) {
             return Some(false);
         }
-        let is_done = is_one_of(&["devam", "devam et", "tamam", "tamam devam et", "oldu", "bitti", "yaptim", "hallettim", "girdim", "giris yaptim"]);
-        // "oldu" is no answer to "bir daha yapayım mı"
-        if is_one_of(&["evet"]) || (is_done && self.is_by_hand()) { Some(true) } else { None }
+        // only what can mean nothing else. "Tamam" may say that he has heard it: whoever can weigh that is asked (`handover::understand`)
+        let is_done = is_one_of(&["devam", "devam et", "bitti", "yaptim", "hallettim"]);
+        // "evet" is no news from somebody who is to do something, and "devam" no answer to "bir daha yapayım mı"
+        if self.is_by_hand() { is_done.then_some(true) } else { is_one_of(&["evet"]).then_some(true) }
     }
 }
 
-/// What a page says, to tell it from another one.
-fn labels(screen: &Screen) -> Vec<String> {
-    screen.items.iter().map(|item| item.label.clone()).filter(|label| !label.is_empty()).take(40).collect()
+/// What a page says, to tell it from another one, with what stands in its fields and which of its buttons can be pressed.
+fn lines(screen: &Screen) -> Vec<String> {
+    screen::lines(screen).into_iter().take(40).collect()
 }
 
 impl Gate {
     /// `what` is what the owner has to do, in his language. When he is done, the work goes on in the app of this name.
     pub fn by_hand(need: Need, what: &str, name: &str, bundle_id: &str, screen: &Screen, now: DateTime) -> Self {
         let what = what.trim().trim_end_matches('.');
-        let content = if what.is_empty() { "Bitince devam ederim.".to_owned() } else { format!("{what}. Bitince devam ederim.") };
+        let content = if what.is_empty() { NOTICED.to_owned() } else { format!("{what}. {NOTICED}") };
         let card = Inquiry { question: need.question().into(), place: name.to_owned(), content, yes: "Devam".into() };
         // a sign-in can be a page in the browser. A sheet of iOS itself comes back with its app
         let front = if screen.bundle_id == HOME_SCREEN { bundle_id } else { &screen.bundle_id };
-        Self { need, card, apps: vec![front.to_owned(), bundle_id.to_owned()], page: labels(screen), since: now }
+        Self { need, card, apps: vec![front.to_owned(), bundle_id.to_owned()], page: lines(screen), since: now, was_led: false }
     }
 
     /// A question the owner did not answer in time. It is asked again when there is nothing else to do.
     pub fn answer(card: Inquiry, now: DateTime) -> Self {
-        Self { need: Need::Answer, card, apps: Vec::new(), page: Vec::new(), since: now }
+        Self { need: Need::Answer, card, apps: Vec::new(), page: Vec::new(), since: now, was_led: false }
     }
 
     fn doubt(title: &str, entry: &Entry, now: DateTime) -> Self {
         let content = format!("Bunu yapmış olabilirim ama sonucunu göremedim: {}", sentence(title));
-        Self { need: Need::Doubt, card: Inquiry { question: "Bir daha yapayım mı?".into(), place: entry.step.place(), content, yes: "Bir daha yap".into() }, apps: Vec::new(), page: Vec::new(), since: now }
+        Self { need: Need::Doubt, card: Inquiry { question: "Bir daha yapayım mı?".into(), place: entry.step.place(), content, yes: "Bir daha yap".into() }, apps: Vec::new(), page: Vec::new(), since: now, was_led: false }
     }
 
-    /// Whether the screen shows that the owner is done: the app has gone on to another page and asks for nothing secret.
-    pub fn is_over(&self, screen: &Screen) -> bool {
+    /// Whether the owner may be done: the app shows something else than when he was called, and asks for nothing secret.
+    pub fn may_be_over(&self, screen: &Screen) -> bool {
         let is_there = self.need.is_by_hand() && self.apps.contains(&screen.bundle_id) && !screen.has_secret && !screen.is_loading && !screen.items.is_empty();
-        let now = labels(screen);
-        let shared = now.iter().filter(|label| self.page.contains(label)).count();
-        is_there && shared * 2 < now.len().max(self.page.len())
+        is_there && lines(screen) != self.page
+    }
+
+    /// Nobody looks any more whether he is done, and he has to know that.
+    fn on_his_word(self) -> Self {
+        let content = self.card.content.replace(NOTICED, ON_HIS_WORD);
+        Self { card: Inquiry { content, ..self.card }, ..self }
     }
 
     /// A code runs out and a payment sheet closes when somebody looks elsewhere, so for a while nothing else is done.
@@ -664,7 +693,42 @@ impl Job {
     /// Whoever has to sign in or to be asked first has not done yet what he is there for. With a payment that is not certain.
     pub fn parked(&self, number: usize, gate: Gate) -> Self {
         let job = if matches!(gate.need, Need::Login | Need::Code | Need::Captcha | Need::Answer) { self.without_traces(number) } else { self.clone() };
-        job.change(number, |part| Part { state: State::Parked { gate: gate.clone() }, calls: part.calls + 1, ..part })
+        let parked = job.change(number, |part| Part { state: State::Parked { gate: gate.clone() }, calls: part.calls + 1, ..part });
+        if parked.is_noticed(number) { parked } else { parked.on_his_word(number) }
+    }
+
+    /// Whether somebody looks at the page to see that the owner is done.
+    fn is_noticed(&self, number: usize) -> bool {
+        self.part(number).is_some_and(|part| part.calls <= MOST_CALLS)
+    }
+
+    /// From now on only he says that he is done.
+    pub fn on_his_word(&self, number: usize) -> Self {
+        self.change_gate(number, Gate::on_his_word)
+    }
+
+    /// Whoever was heard under one name in this part is looked for under the other when it is proven what was done. What the owner said stays, and
+    /// other parts may be about somebody else of that name. A second try says it again, and what has its new name already keeps it.
+    pub fn called(&self, number: usize, said: &str, meant: &str) -> Self {
+        let anew = |text: &String| text.split(meant).map(|piece| renamed(piece, said, meant)).collect::<Vec<_>>().join(meant);
+        let texts = |texts: &[String]| if meant.is_empty() { texts.to_vec() } else { texts.iter().map(anew).collect() };
+        self.change(number, |part| Part { there: texts(&part.there), gone: texts(&part.gone), ..part })
+    }
+
+    /// He was brought to the page.
+    pub fn led(&self, number: usize) -> Self {
+        self.change_gate(number, |gate| Gate { was_led: true, ..gate })
+    }
+
+    /// The phone was used for something else, so whatever page he was brought to is not in front any more.
+    pub fn left(&self) -> Self {
+        self.parts.iter().fold(self.clone(), |job, part| job.change_gate(part.number, |gate| Gate { was_led: false, ..gate }))
+    }
+
+    fn change_gate(&self, number: usize, change: impl Fn(Gate) -> Gate) -> Self {
+        let Some(gate) = self.gate(number).cloned() else { return self.clone() };
+        let state = State::Parked { gate: change(gate) };
+        self.change(number, |part| Part { state: state.clone(), ..part })
     }
 
     /// It was looked for what a part did, and it could not be seen.
@@ -695,12 +759,13 @@ impl Job {
         };
         let ledger = if gate.need == Need::Doubt && is_yes { ledger::closed(&self.ledger, Some(number), ledger::State::Absent) } else { self.ledger.clone() };
         let answer = (gate.need == Need::Answer).then(|| (gate.card.clone(), is_yes));
-        Self { ledger, ..self.clone() }.change(number, |part| Part { state: state.clone(), answer: answer.clone().or(part.answer), ..part })
+        let by_hand: Vec<String> = (gate.need.is_by_hand() && is_yes).then(|| gate.card.content.clone()).into_iter().collect();
+        Self { ledger, ..self.clone() }.change(number, |part| Part { state: state.clone(), answer: answer.clone().or(part.answer), by_hand: [part.by_hand, by_hand.clone()].concat(), ..part })
     }
 
-    /// Whether the owner has gone on by himself, as far as the screen tells.
-    pub fn is_past(&self, number: usize, screen: &Screen) -> bool {
-        self.gate(number).is_some_and(|gate| gate.is_over(screen)) && self.part(number).is_some_and(|part| part.calls <= MOST_CALLS)
+    /// Whether the owner may have gone on by himself, as far as the screen tells.
+    pub fn may_be_past(&self, number: usize, screen: &Screen) -> bool {
+        self.gate(number).is_some_and(|gate| gate.may_be_over(screen)) && self.is_noticed(number)
     }
 
     /// Leaves out what cannot be done any more, and makes a part for each thing of a list as soon as the list is known.
@@ -853,6 +918,9 @@ impl Job {
         let done: Vec<String> = done.map(|entry| format!("\n- {} {}: \"{}\" ({})", entry.at.strftime("%H:%M"), entry.step.kind, entry.step.content, entry.step.place())).collect();
         if !done.is_empty() {
             text += &format!("\nThis was done already and must never be done again:{}", done.concat());
+        }
+        for done in &part.by_hand {
+            text += &format!("\nThe owner was called for this and has done it with his own hand: \"{}\" Look first and go on from where he left the page. Never do it again or take it back. If the page shows that he is not done after all, end with need once more.", done.replace('"', "'"));
         }
         for note in &part.notes {
             text += &format!("\nAn earlier try did not work: {note}. Look how far it came and find another way.");
@@ -1092,6 +1160,13 @@ mod tests {
     }
 
     #[test]
+    fn a_second_try_does_not_rename_what_has_its_name_already() {
+        let write = job(&["part 1 \"Baran'a yaz\" in \"WhatsApp\" proof \"Baran\""]);
+        let named = write.called(1, "Baran", "Baran Yılmaz");
+        assert_eq!((named.parts[0].there.as_slice(), &named.called(1, "Baran", "Baran Yılmaz")), (&["Baran Yılmaz".to_owned()][..], &named));
+    }
+
+    #[test]
     fn while_one_part_waits_for_the_owner_the_others_go_on() {
         let sheet = page(&[(48, 0, "Trendyol", ""), (49, 0, "E-posta", ""), (9, 1, "Giriş Yap", "")]);
         let gate = |need| Gate::by_hand(need, "Giriş yap", "WhatsApp", "net.whatsapp", &sheet, at("10:02:00"));
@@ -1123,27 +1198,37 @@ mod tests {
     }
 
     #[test]
+    fn what_is_proven_is_proven_of_the_one_that_was_meant() {
+        for (text, expected) in [("Varan", "Baran"), ("Varan'a yazıldı", "Baran'a yazıldı"), ("Varanlar, Varan", "Varanlar, Baran"), ("Kar", "Kar"), ("", "")] {
+            assert_eq!(super::renamed(text, "Varan", "Baran"), expected);
+        }
+        assert_eq!(super::renamed("Ali", "", "x"), "Ali");
+    }
+
+    #[test]
     fn the_screen_tells_when_the_owner_is_done() {
         let there = |bundle_id: &str, labels: &[&str]| Screen { bundle_id: bundle_id.into(), ..page(&labels.iter().map(|label| (9, 1, *label, "")).collect::<Vec<_>>()) };
         let login = there("com.trendyol", &["E-posta", "Şifre", "Giriş Yap", "Üye Ol"]);
         let gate = Gate::by_hand(Need::Login, "Trendyol'a giriş yap.", "Trendyol", "com.trendyol", &login, at("10:00:00"));
         assert_eq!(gate.card.content, "Trendyol'a giriş yap. Bitince devam ederim.");
         let home = there("com.trendyol", &["Siparişlerim", "Sepetim", "Ara"]);
-        assert!(gate.is_over(&home));
-        // the same page with an error on it, another app, a code that is asked for, a page that is still coming in
+        assert!(gate.may_be_over(&home));
+        // the same page with an error on it is worth a look, too
+        assert!(gate.may_be_over(&there("com.trendyol", &["Hatalı şifre", "E-posta", "Şifre", "Giriş Yap", "Üye Ol"])));
+        // the same page, another app, a code that is asked for, a page that is still coming in
         for other in [
-            there("com.trendyol", &["Hatalı şifre", "E-posta", "Şifre", "Giriş Yap", "Üye Ol"]),
+            login.clone(),
             there("com.apple.MobileSMS", &["Siparişlerim", "Sepetim"]),
             Screen { has_secret: true, ..home.clone() },
             Screen { is_loading: true, ..home.clone() },
             there("com.trendyol", &[]),
         ] {
-            assert!(!gate.is_over(&other));
+            assert!(!gate.may_be_over(&other));
         }
-        assert!(!Gate::answer(gate.card.clone(), at("10:00:00")).is_over(&home));
+        assert!(!Gate::answer(gate.card.clone(), at("10:00:00")).may_be_over(&home));
         // a page that never stops changing must not start the part again and again
         let parked = |calls| informed().begun(3).parked(3, gate.clone()).change(3, |part| Part { calls, ..part });
-        assert!(parked(3).is_past(3, &home) && !parked(4).is_past(3, &home));
+        assert!(parked(3).may_be_past(3, &home) && !parked(4).may_be_past(3, &home));
     }
 
     #[test]

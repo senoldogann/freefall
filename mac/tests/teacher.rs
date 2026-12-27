@@ -19,7 +19,7 @@ struct Case {
     pattern: Option<&'static str>,
 }
 
-const CASES: [Case; 10] = [
+const CASES: [Case; 12] = [
     Case { said: "Haritalar'da Helsinki katedralini göster", way: &["find \"Harita\" \"Helsinki katedrali\"", "done \"Helsinki Katedrali haritada açık.\""], result: "Helsinki Katedrali haritada açık.", pattern: Some("Haritalar'da *'yi göster") },
     Case { said: "App Store'da Duolingo sayfasını aç", way: &["find \"App Store\" \"Duolingo\"", "tap \"Duolingo\"", "done \"Duolingo sayfası açık.\""], result: "Duolingo sayfası açık.", pattern: Some("App Store'da * sayfasını aç") },
     Case { said: "YouTube'da Barış Manço ara", way: &["find \"YouTube\" \"Barış Manço\"", "done \"Barış Manço videoları açık.\""], result: "Barış Manço videoları açık.", pattern: Some("YouTube'da * ara") },
@@ -28,6 +28,9 @@ const CASES: [Case; 10] = [
     Case { said: "Instagram'da Ronaldo'yu takip et", way: &["open \"Instagram\" at \"instagram://user?username=cristiano\"", "tap \"Takip Et\"", "expect \"Takip\"", "done \"Cristiano Ronaldo takip edildi.\""], result: "Cristiano Ronaldo takip edildi.", pattern: None },
     Case { said: "Haritalar'da en yakın eczaneyi göster", way: &["find \"Harita\" \"eczane\"", "look", "tap \"Kastellin apteekki, Eczane · 2,6 km\" (chosen after looking at the page)", "done \"En yakın eczane açık.\""], result: "En yakın eczane açık.", pattern: Some("Haritalar'da en yakın *'yi göster") },
     Case { said: "Şimdi onu kapat", way: &["tap \"Koyu\"", "done \"Kapattım.\""], result: "Kapattım.", pattern: None },
+    // what he had just heard is not in his words, and is another place the next time
+    Case { said: "haritada göster", way: &["open \"Harita\" at \"maps://?q=Yliopiston Apteekki, Mannerheimintie\"", "done \"Yliopiston Apteekki haritada açık.\""], result: "Yliopiston Apteekki haritada açık.", pattern: None },
+    Case { said: "ikincisine yol tarifi aç", way: &["open \"Harita\" at \"maps://?daddr=Apteekki CityCenter\"", "done \"Yol tarifi açık.\""], result: "Yol tarifi açık.", pattern: None },
     Case { said: "Son gelen mesajı oku", way: &["open \"Mesajlar\"", "look", "answer \"Annen: akşam yemeğe gel.\""], result: "Annen: akşam yemeğe gel.", pattern: Some("Son gelen mesajı oku") },
     Case { said: "Spotify'da Sezen Aksu çal", way: &["find \"Spotify\" \"Sezen Aksu\"", "tap \"Oynat\"", "done \"Sezen Aksu çalıyor.\""], result: "Sezen Aksu çalıyor.", pattern: Some("Spotify'da * çal") },
 ];
@@ -237,4 +240,27 @@ async fn a_request_is_known_in_other_words() {
     println!("known in other words: {before} of {all} before, {after} now; {wrong} taken for something else");
     assert_eq!(wrong, 0);
     assert!(after * 2 >= all && after > before);
+}
+
+/// The phone looks up in the contacts whom he means, the next time as well.
+#[tokio::test]
+#[ignore = "asks the real Claude"]
+async fn a_person_stays_somebody_the_phone_looks_up() {
+    let cases: [(&str, &[&str]); 4] = [
+        ("WhatsApp'tan Ali'ye geç kalacağım yaz", &["find \"WhatsApp\" \"{Ali}\"", "tap \"{Ali}\"", "type \"Mesaj\" \"geç kalacağım\"", "tap \"Gönder\"", "expect \"geç kalacağım\"", "done \"Yazdım.\""]),
+        ("Telefon'dan Yanne'yi ara", &["find \"Telefon\" \"{Yanne}\"", "tap \"{Yanne}\"", "tap \"Ara\"", "done \"Arıyorum.\""]),
+        ("Kişiler'de Mehmet'i göster", &["find \"Kişiler\" \"{Mehmet}\"", "tap \"{Mehmet}\"", "done \"Mehmet açık.\""]),
+        ("Elif'e Mesajlar'dan yoldayım yaz", &["find \"Mesajlar\" \"{Elif}\"", "tap \"{Elif}\"", "type \"iMessage\" \"yoldayım\"", "tap \"Gönder\"", "expect \"yoldayım\"", "done \"Yazdım.\""]),
+    ];
+    let mut wrong = Vec::new();
+    for (said, way) in &cases {
+        let way = known_part(way);
+        let learned = learn(&Thinker::plan(MODEL), &Finished { said, way: &way, result: "Tamam.", page: "app \"X\"\n1 title \"X\"", names: &[], facts: &[] }).await.expect("the teacher answers");
+        let is_right = learned.as_ref().is_ok_and(|(pattern, lines)| pattern.contains('*') && lines.iter().filter(|line| line.contains("{*")).count() == 2 && !lines.iter().any(|line| line.contains("Ali") || line.contains("Yanne")));
+        println!("{} {said} -> {learned:?}", if is_right { "ok   " } else { "WRONG" });
+        if !is_right {
+            wrong.push(said);
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:?}");
 }

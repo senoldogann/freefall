@@ -12,9 +12,11 @@ if [ -n "$FAR" ]; then
 fi
 if [ -n "$LIGHT" ]; then only+=("EXCLUDED_SOURCE_FILE_NAMES=$(cd $ROOT/ios/App/Icons && echo Icon-*.icon)"); fi
 build_voice --release --lib --target aarch64-apple-ios && build_route aarch64-apple-ios && build_tailnet iphoneos || exit 1
+# iOS takes no app from a link that has the number of the one it installed from there before, and does not say so (2026-12-26)
+version=$(date +%y).$((10#$(date +%m%d))).$((10#$(date +%H%M)))
 cd $ROOT/ios && xcodegen generate --quiet --spec ${2:-project.yml} || exit 1
 xcodebuild build -project Freefall.xcodeproj -scheme Freefall -configuration $kind -destination $place \
-  -derivedDataPath $CACHE/ios -allowProvisioningUpdates DEVELOPMENT_TEAM=$FREEFALL_TEAM "${only[@]}" -quiet > $log 2>&1
+  -derivedDataPath $CACHE/ios -allowProvisioningUpdates DEVELOPMENT_TEAM=$FREEFALL_TEAM CURRENT_PROJECT_VERSION=$version "${only[@]}" -quiet > $log 2>&1
 result=$?
 grep -E 'error|warning: ' $log | sort -u | cut -c1-240 | head -24
 [ $result = 0 ] || exit $result

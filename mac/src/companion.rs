@@ -68,8 +68,11 @@ pub enum FromApp {
     Hearing { text: String },
     /// Sent again with the same `id` if the connection broke before anything came of it.
     Task { id: String, text: String },
-    /// The owner's answer to `ToApp::Ask`.
-    Consent { is_given: bool },
+    /// The owner's answer to `ToApp::Ask` or to what a job needs. `about` is the `Inquiry::id` of what he had before him: one that has expired
+    /// must not answer the next.
+    Consent { about: String, is_given: bool },
+    /// The app has answered him by itself, so what was said here before that is not the last thing any more.
+    Answered,
     /// What came of `ToApp::Order`: what to tell the owner, or why it did not work.
     Did { id: String, is_done: bool, text: String },
     /// Sent after every greeting and whenever the owner changes something.
@@ -331,6 +334,12 @@ pub fn pairing_link(key: &[u8]) -> String {
     format!("freefall://pair?key={}", hex(key))
 }
 
+/// The link that tells an app where this Mac is called, after it was deleted and put on the phone again away from home. The app has kept the key in
+/// the Keychain, and believes the address only with this proof, which is good for nothing else.
+pub fn bell_link(key: &[u8], address: Ipv4Addr) -> String {
+    format!("freefall://mac?address={address}&proof={}", proof(key, "bell", &address.to_string()))
+}
+
 /// For tests: has a debug build of the app hear these words.
 pub fn rehearsal_link(key: &[u8], words: &str) -> String {
     let words: String = url::form_urlencoded::byte_serialize(words.as_bytes()).collect();
@@ -364,6 +373,16 @@ fn is_proof(key: &[u8], who: &str, nonce: &str, proof: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The page of the link is seen by whoever is in the private network, so the key must not be on it.
+    #[test]
+    fn the_link_to_this_mac_proves_its_address_and_nothing_else() {
+        let (key, address) = ([7; 32], Ipv4Addr::new(100, 96, 8, 42));
+        let link = bell_link(&key, address);
+        let proof = link.strip_prefix("freefall://mac?address=100.96.8.42&proof=").expect("the address stands there");
+        assert!(is_proof(&key, "bell", "100.96.8.42", proof) && !is_proof(&key, "bell", "100.96.8.43", proof) && !is_proof(&key, "mac-call", "100.96.8.42", proof));
+        assert!(!link.contains(&hex(&key)));
+    }
     use crate::core::guard::Mode;
     use crate::core::page::{Kind, Row};
 
@@ -371,7 +390,7 @@ mod tests {
     fn both_sides_speak_the_same_lines() {
         let read = |line: &str| serde_json::from_str::<FromApp>(line).ok();
         assert_eq!(read(r#"{"type":"task","id":"a1","text":"saat kaç"}"#), Some(FromApp::Task { id: "a1".into(), text: "saat kaç".into() }));
-        assert_eq!(read(r#"{"type":"consent","is_given":true}"#), Some(FromApp::Consent { is_given: true }));
+        assert_eq!(read(r#"{"type":"consent","about":"Göndereyim mi?\nAli, WhatsApp\nGeliyorum","is_given":true}"#), Some(FromApp::Consent { about: "Göndereyim mi?\nAli, WhatsApp\nGeliyorum".into(), is_given: true }));
         assert_eq!(read(r#"{"type":"stop","id":"a1"}"#), Some(FromApp::Stop { id: "a1".into() }));
         assert_eq!(read(r#"{"type":"step_aside"}"#), Some(FromApp::StepAside));
         assert_eq!(read(r#"{"type":"listening"}"#), Some(FromApp::Listening));

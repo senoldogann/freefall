@@ -5,11 +5,12 @@
 use std::time::Instant;
 
 use freefall::brain::{Brain, Thinker};
-use freefall::core::action::kind;
+use freefall::core::action::{self, Action, Aim, kind};
 use freefall::core::atlas;
 use freefall::core::catalog::{App, Catalog};
 use freefall::core::job::{self, Part};
 use freefall::core::prompt::{self, Surroundings, View};
+use futures_util::StreamExt;
 
 struct Case {
     said: &'static str,
@@ -35,11 +36,22 @@ const CASES: [Case; 13] = [
     Case { said: "WhatsApp'tan Ali, Ayşe ve Mehmet'e yarınki yemek iptal yaz", apps: &["WhatsApp*"], times: 3 },
 ];
 
-fn catalog() -> Catalog {
+fn apps() -> Vec<App> {
     let ids = ["AppStore", "DocumentsApp", "Health", "Maps", "MobileAddressBook", "MobileSMS", "Music", "Passbook", "Preferences", "calculator", "camera", "mobilecal", "mobilemail", "mobilenotes", "mobilephone", "mobilesafari", "mobileslideshow", "mobiletimer", "reminders", "stocks", "weather"];
     let apple = ids.iter().map(|id| App { bundle_id: format!("com.apple.{id}"), name: (*id).into(), schemes: Vec::new() });
     let others = [("net.whatsapp.WhatsApp", "WhatsApp"), ("com.burbn.instagram", "Instagram"), ("com.spotify.client", "Spotify"), ("com.google.ios.youtube", "YouTube"), ("com.trendyol", "Trendyol"), ("com.duolingo", "Duolingo")];
-    Catalog::new(apple.chain(others.map(|(id, name)| App { bundle_id: id.into(), name: name.into(), schemes: Vec::new() })).collect())
+    apple.chain(others.map(|(id, name)| App { bundle_id: id.into(), name: name.into(), schemes: Vec::new() })).collect()
+}
+
+fn catalog() -> Catalog {
+    Catalog::new(apps())
+}
+
+/// The same with whatever the requests of others speak of.
+fn full_catalog() -> Catalog {
+    let more = ["Slack", "Signal", "Telegram", "Discord", "Teams", "LinkedIn", "FaceTime", "Bul", "Netflix", "Uber", "Audible", "Google Maps"];
+    let more = more.iter().map(|name| App { bundle_id: format!("app.{}", name.replace(' ', "")), name: (*name).into(), schemes: Vec::new() });
+    Catalog::new(apps().into_iter().chain(more).collect())
 }
 
 const HOME: &str = "app \"SpringBoard\"\n1 icon \"Telefon\"\n2 icon \"Safari\"\n3 icon \"WhatsApp\"\n4 icon \"Takvim\"\n5 icon \"Notlar\"\n6 icon \"Harita\"";
@@ -54,8 +66,11 @@ async fn claude() -> Brain {
 }
 
 async fn answer(case: &Case) -> (Vec<String>, u128, u128) {
-    let catalog = catalog();
-    let around = Surroundings { now: "Friday 2026-12-25 10:12", plans: &[], facts: &[], maps: "", view: View::Screen(HOME) };
+    answer_on(case, &catalog()).await
+}
+
+async fn answer_on(case: &Case, catalog: &Catalog) -> (Vec<String>, u128, u128) {
+    let around = Surroundings { now: "Friday 2026-12-25 10:12", plans: &[], facts: &[], before: "", maps: "", view: View::Screen(HOME) };
     let mut claude = claude().await;
     let start = Instant::now();
     claude.ask(&prompt::opening(case.said, "Turkish", &catalog.names(), &catalog.links(), &around), None).await.expect("asked");
@@ -244,7 +259,7 @@ fn gap(way: &Way, lines: &[String]) -> Option<String> {
 async fn first_answer(way: &Way, has_map: bool) -> (Vec<String>, u128) {
     let apps = [catalog().names(), WAYS.iter().map(|way| way.app.to_owned()).collect()].concat();
     let maps = if has_map { format!("<map>\n{}\n{}\n{}\n</map>\n", way.app, way.map, atlas::NOT_ALL) } else { String::new() };
-    let around = Surroundings { now: "Friday 2026-12-25 10:12", plans: &[], facts: &[], maps: &maps, view: View::Screen(HOME) };
+    let around = Surroundings { now: "Friday 2026-12-25 10:12", plans: &[], facts: &[], before: "", maps: &maps, view: View::Screen(HOME) };
     let mut claude = claude().await;
     let start = Instant::now();
     claude.ask(&prompt::opening(way.said, "Turkish", &apps, &catalog().links(), &around), None).await.expect("asked");
@@ -349,7 +364,7 @@ async fn a_map_does_not_hold_up_the_first_line() {
 
 async fn lines(said: &str, before: &str) -> (Vec<String>, u128) {
     let catalog = catalog();
-    let around = Surroundings { now: "Friday 2026-12-25 10:12", plans: &[], facts: &[], maps: "", view: View::Screen(HOME) };
+    let around = Surroundings { now: "Friday 2026-12-25 10:12", plans: &[], facts: &[], before: "", maps: "", view: View::Screen(HOME) };
     let mut claude = claude().await;
     let start = Instant::now();
     claude.ask(&(prompt::opening(said, "Turkish", &catalog.names(), &catalog.links(), &around) + before), None).await.expect("asked");
@@ -399,4 +414,181 @@ async fn every_app_finds_its_folder() {
     let forgotten: Vec<&str> = PAGES.iter().flat_map(|page| page.split(", ")).filter(|app| inside.matches(&format!("\"{app}\"")).count() != 1).collect();
     println!("{folders} folders, forgotten or twice: {forgotten:?}");
     assert!((4..=12).contains(&folders) && forgotten.is_empty() && !inside.contains("\"Telefon\"") && !inside.contains("\"Pusula\""));
+}
+
+/// Requests that somebody wrote who knew neither the code nor its prompts, with the people in them who are to be looked up in the contacts.
+#[derive(serde::Deserialize)]
+struct Requests {
+    requests: Vec<Named>,
+}
+
+#[derive(serde::Deserialize)]
+struct Named {
+    said: String,
+    people: Vec<String>,
+}
+
+/// The same name, whatever ending either of them was left with.
+fn is_one_name(a: &str, b: &str) -> bool {
+    let (a, b) = (freefall::core::words::fold(a).replace(' ', ""), freefall::core::words::fold(b).replace(' ', ""));
+    let shared = a.chars().zip(b.chars()).take_while(|(a, b)| a == b).count();
+    shared + 1 >= a.chars().count().min(b.chars().count()) && shared >= 2
+}
+
+/// Only whom he wants to reach is looked up: a shop, a singer or a name in a message is not.
+#[tokio::test]
+#[ignore = "asks the real Claude"]
+async fn people_are_told_from_everything_else() {
+    let cases: Requests = serde_json::from_str(include_str!("planner/people.json")).expect("the cases can be read");
+    let ask = |case: Named| async move {
+        let said: &'static str = case.said.leak();
+        let (lines, _, _) = answer_on(&Case { said, apps: &[], times: 1 }, &full_catalog()).await;
+        let marked: Vec<String> = lines.iter().filter_map(|line| action::parse(line).ok()).flat_map(|action| action.people()).fold(Vec::new(), |found, name| if found.contains(&name) { found } else { [found, vec![name]].concat() });
+        (said, case.people, marked, lines)
+    };
+    let told: Vec<_> = futures_util::stream::iter(cases.requests).map(ask).buffer_unordered(8).collect().await;
+    // whoever has to be found out about first is looked up in the part that needs him
+    let (jobs, plain): (Vec<_>, Vec<_>) = told.into_iter().partition(|(_, _, _, lines)| lines.iter().any(|line| line.starts_with("part ")));
+    // where he looks first, he has not come to the name yet
+    let is_open = |lines: &[String]| lines.last().is_some_and(|line| line == "look" || line == "picture");
+    // a person who is looked for as he was heard, without the contacts
+    let is_bare = |name: &str, lines: &[String]| lines.iter().filter(|line| !line.contains('{')).any(|line| match action::parse(line) {
+        Ok(Action::Find { words, .. }) => is_one_name(name, &words),
+        Ok(Action::Tap(Aim::Name(other))) => is_one_name(name, &other),
+        _ => false,
+    });
+    let is_marked = |name: &str, marked: &[String]| marked.iter().any(|other| is_one_name(name, other));
+    let missed: Vec<_> = plain.iter().filter(|(_, people, marked, lines)| people.iter().any(|name| is_bare(name, lines) || (!is_marked(name, marked) && !is_open(lines)))).collect();
+    let extra: Vec<_> = plain.iter().filter(|(_, people, marked, _)| marked.iter().any(|name| !people.iter().any(|other| is_one_name(name, other)))).collect();
+    for (what, cases) in [("NOT LOOKED UP", &missed), ("LOOKED UP FOR NOTHING", &extra)] {
+        for (said, people, marked, lines) in cases {
+            println!("{what}  {said}: {people:?}, marked {marked:?}: {}", lines.join(" | "));
+        }
+    }
+    println!("{} requests: {} not looked up, {} looked up for nothing, {} became jobs", plain.len(), missed.len(), extra.len(), jobs.len());
+    assert!((missed.len() + extra.len()) * 10 <= plain.len());
+}
+
+/// What is around him the phone knows by itself, but not when it opens, what others think of it, or what is around somebody else.
+#[tokio::test]
+#[ignore = "asks the real Claude"]
+async fn the_nearest_place_needs_no_screen() {
+    // what has to stand in the first line, and whether something else follows
+    let cases: [(&str, &str, bool); 16] = [
+        ("en yakın eczane nerede", "near \"eczane\"", false),
+        ("buralarda bankamatik var mı", "near \"bankamatik\"", false),
+        ("yakında bi market bul", "near \"market\"", false),
+        ("en yakın benzinlik kaç kilometre", "near \"benzin", false),
+        ("etrafta berber var mı ya", "near \"berber\"", false),
+        ("en yakın Lidl nerede", "near \"Lidl\"", false),
+        ("canım kahve çekti yakında nerede içebilirim", "near \"ka", false),
+        ("en yakın otobüs durağı", "near \"otobüs", false),
+        ("en yakın eczaneye yol tarifi aç", "near \"eczane\"", true),
+        ("en yakın hastaneye yürüyerek nasıl giderim", "near \"hastane\"", true),
+        ("şu an açık olan en yakın eczane hangisi", "", true),
+        ("yakındaki en yüksek puanlı restoran", "", true),
+        ("Eiffel Kulesi'ne en yakın otel", "", true),
+        ("en yakın alarmım kaçta", "", true),
+        ("en yakın toplantım ne zaman", "", true),
+        ("Yakındaki eczane adında bir not yaz", "", true),
+    ];
+    let ask = |(said, first, goes_on): (&'static str, &'static str, bool)| async move {
+        let (lines, _, _) = answer(&Case { said, apps: &[], times: 1 }).await;
+        let is_near = lines.first().is_some_and(|line| line.starts_with("near "));
+        let is_right = if first.is_empty() { !is_near } else { lines.first().is_some_and(|line| line.starts_with(first)) && (lines.len() > 1) == goes_on };
+        (said, is_right, lines)
+    };
+    let told: Vec<_> = futures_util::stream::iter(cases).map(ask).buffer_unordered(8).collect().await;
+    for (said, is_right, lines) in &told {
+        println!("{} {said}: {}", if *is_right { "ok   " } else { "WRONG" }, lines.join(" | "));
+    }
+    let right = told.iter().filter(|(_, is_right, _)| *is_right).count();
+    println!("{right} of {} right", told.len());
+    assert!(right + 2 >= told.len());
+}
+
+/// What the internet says goes straight to the owner. A look after it costs a second thought of two seconds, and only another step is worth that.
+#[tokio::test]
+#[ignore = "asks the real Claude"]
+async fn a_question_to_the_internet_is_one_line() {
+    let cases: [(&str, bool); 20] = [
+        ("dün akşamki maçta kaleci kimdi", false),
+        ("galatasaray fenerbahçe derbisi kaç kaç bitti", false),
+        ("bitcoin ne kadar oldu", false),
+        ("louvre müzesi pazar günü kaçta kapanıyor", false),
+        ("finlandiya başbakanı kim şu an", false),
+        ("bugün dünyada ne oldu bi özet geç", false),
+        ("iphone 18 pro kaç para türkiyede", false),
+        ("formula 1 şampiyonu kim oldu bu sene", false),
+        ("helsinkide bu hafta sonu ne etkinlik var", false),
+        ("asgari ücret kaç lira oldu 2027de", false),
+        ("nobel edebiyat ödülünü kim aldı", false),
+        ("tarkanın yeni albümü çıktı mı", false),
+        ("en son ios sürümü hangisi yayınlandı", false),
+        ("elon musk bugün ne dedi yine", false),
+        ("türkiyede enflasyon yüzde kaç açıklandı son", false),
+        ("dün gece kim kazandı lakers mı celtics mi", false),
+        ("dolar kaç liraysa notlara yaz", true),
+        ("galatasarayın bir sonraki maçını bul takvime ekle", true),
+        ("bitcoin 100 bin doların üstündeyse Ali'ye WhatsApp'tan sat yaz", true),
+        ("istanbulda akşam ezanı kaçtaysa o saate alarm kur", true),
+    ];
+    let ask = |(said, goes_on): (&'static str, bool)| async move {
+        let (lines, _, _) = answer(&Case { said, apps: &[], times: 1 }).await;
+        let is_web = lines.first().is_some_and(|line| line.starts_with("web "));
+        // more than one step may as well be a job
+        let is_right = if goes_on { lines.len() > 1 || lines.iter().any(|line| line.starts_with("part ")) } else { is_web && lines.len() == 1 };
+        (said, is_right, lines)
+    };
+    let told: Vec<_> = futures_util::stream::iter(cases).map(ask).buffer_unordered(8).collect().await;
+    for (said, is_right, lines) in &told {
+        println!("{} {said}: {}", if *is_right { "ok   " } else { "WRONG" }, lines.join(" | "));
+    }
+    let right = told.iter().filter(|(_, is_right, _)| *is_right).count();
+    println!("{right} of {} right", told.len());
+    assert!(right + 2 >= told.len());
+}
+
+/// The phone answered by itself, and what he says next is about that answer. Claude has it from <before>.
+#[tokio::test]
+#[ignore = "asks the real Claude"]
+async fn what_he_has_just_heard_is_what_he_speaks_of() {
+    let heard = prompt::before("en yakın eczane nerede", "En yakını Yliopiston Apteekki, 60 metre, Mannerheimintie. Diğerleri: Apteekki CityCenter, 180 metre; Töölön Apteekki, 1,2 kilometre.");
+    // which of these has to stand in a line, and which must not
+    let cases: [(&str, &str, &str); 12] = [
+        ("haritada göster", "Yliopiston", "CityCenter"),
+        ("oraya nasıl giderim", "Yliopiston", "CityCenter"),
+        ("yürüyerek yol tarifi aç", "Yliopiston", "CityCenter"),
+        ("ikincisini haritada göster", "CityCenter", "Yliopiston"),
+        ("en sonuncusuna yol tarifi aç", "Töölön", "Yliopiston"),
+        ("adını Ali'ye WhatsApp'tan yaz", "Yliopiston", "CityCenter"),
+        ("kaçta kapanıyor", "Yliopiston", "CityCenter"),
+        ("bunu notlara ekle", "Yliopiston", "WhatsApp"),
+        ("yarın yediye alarm kur", "alarm", "Yliopiston"),
+        ("App Store'da Spotify sayfasını aç", "Spotify", "Yliopiston"),
+        ("Ayarlar'ı aç", "Ayarlar", "Yliopiston"),
+        ("bitcoin ne kadar oldu", "web", "Yliopiston"),
+    ];
+    let catalog = catalog();
+    let ask = |(said, has, lacks): (&'static str, &'static str, &'static str)| {
+        let (heard, catalog) = (heard.clone(), &catalog);
+        async move {
+            let around = Surroundings { now: "Friday 2026-12-25 10:12", plans: &[], facts: &[], before: &heard, maps: "", view: View::Screen(HOME) };
+            let mut claude = claude().await;
+            claude.ask(&prompt::opening(said, "Turkish", &catalog.names(), &catalog.links(), &around), None).await.expect("asked");
+            let mut lines = Vec::new();
+            while let Some(line) = claude.next_line().await.expect("an answer") {
+                lines.push(line);
+            }
+            let text = lines.join(" | ").replace("%20", " ");
+            (said, text.contains(has) && !text.contains(lacks), text)
+        }
+    };
+    let told: Vec<_> = futures_util::stream::iter(cases).map(ask).buffer_unordered(6).collect().await;
+    for (said, is_right, text) in &told {
+        println!("{} {said}: {text}", if *is_right { "ok   " } else { "WRONG" });
+    }
+    let right = told.iter().filter(|(_, is_right, _)| *is_right).count();
+    println!("{right} of {} right", told.len());
+    assert!(right + 1 >= told.len());
 }

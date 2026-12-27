@@ -133,6 +133,29 @@ pub fn encoded(words: &str) -> String {
     url::form_urlencoded::byte_serialize(words.as_bytes()).collect::<String>().replace('+', "%20")
 }
 
+/// A link that ends with a message written as it is: what would cut the message off there, such as the & in "Tom & Jerry", is written in
+/// code. Where the number comes after the message nothing is changed. A text with spaces in it was not written in code, so its % is one, as in
+/// "%50 indirim"; only for a new line there is no other way. In a link to the maps the same goes for a place such as "H&M".
+pub fn with_whole_text(link: &str) -> String {
+    let start = ["?text=", "&text=", "?body=", "&body="].iter().filter_map(|name| link.find(name).map(|at| at + name.len())).min();
+    match start.map(|at| link.split_at(at)) {
+        Some((before, text)) if !text.contains("&phone=") => {
+            let text = if text.contains(' ') { text.replace('%', "%25").replace("%250A", "%0A").replace("%250a", "%0A") } else { text.to_owned() };
+            format!("{before}{}", text.replace('&', "%26").replace('#', "%23").replace('+', "%2B"))
+        }
+        None if link.starts_with("maps:") => with_whole_places(link),
+        _ => link.to_owned(),
+    }
+}
+
+/// Only an & before the name of a field begins a new one.
+fn with_whole_places(link: &str) -> String {
+    let is_field = |piece: &str| piece.split_once('=').is_some_and(|(name, _)| !name.is_empty() && name.chars().all(|c| c.is_ascii_lowercase()));
+    let mut pieces = link.split('&');
+    let first = pieces.next().unwrap_or_default().to_owned();
+    pieces.fold(first, |done, piece| done + if is_field(piece) { "&" } else { "%26" } + piece)
+}
+
 /// A link with the words in it as people write them.
 pub fn readable(link: &str) -> String {
     let as_form = link.replace('+', "%2B").replace('&', "%26").replace('=', "%3D");
@@ -142,6 +165,21 @@ pub fn readable(link: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_message_is_not_cut_off_in_its_link() {
+        for (link, expected) in [
+            ("whatsapp://send?phone={Ayşe}&text=Tom & Jerry, 3+1", "whatsapp://send?phone={Ayşe}&text=Tom %26 Jerry, 3%2B1"),
+            ("sms:{Ali}&body=C# https://ornek.fi/a?text=1&c=2", "sms:{Ali}&body=C%23 https://ornek.fi/a?text=1%26c=2"),
+            ("whatsapp://send?phone={Ayşe}&text=%50 indirim var%0Ayarın", "whatsapp://send?phone={Ayşe}&text=%2550 indirim var%0Ayarın"),
+            ("whatsapp://send?text=yar%C4%B1n%20gel", "whatsapp://send?text=yar%C4%B1n%20gel"),
+            ("maps://?q=H&M, Aleksanterinkatu&dirflg=w", "maps://?q=H%26M, Aleksanterinkatu&dirflg=w"),
+            ("whatsapp://send?text=Geliyorum&phone={Ayşe}", "whatsapp://send?text=Geliyorum&phone={Ayşe}"),
+            ("maps://?daddr=Kadıköy&dirflg=d", "maps://?daddr=Kadıköy&dirflg=d"),
+        ] {
+            assert_eq!(with_whole_text(link), expected);
+        }
+    }
 
     #[test]
     fn words_become_part_of_the_link() {

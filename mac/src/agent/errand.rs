@@ -5,6 +5,7 @@ use std::time::Duration;
 use tokio::sync::oneshot;
 
 use super::{Agent, Errand, Next, Stop, doubt, now, refuse};
+use crate::core::action::Action;
 use crate::core::ledger::State;
 use crate::core::order::{self, Order};
 use crate::ports::{Device, Mind};
@@ -12,7 +13,74 @@ use crate::ports::{Device, Mind};
 /// Taking longer than this, an order counts as failed. The weather comes from the internet.
 const HANDS_PATIENCE: Duration = Duration::from_secs(5);
 
+/// The phone may have to ask the owner whom he means, and gives him 40 s for it.
+const WHO_PATIENCE: Duration = Duration::from_secs(45);
+/// The phone gives itself 5 s to find out where the owner is and 6 s for the places.
+const NEAR_PATIENCE: Duration = Duration::from_secs(13);
+
+const WEATHER: &str = "com.apple.weather";
+
+/// What our app says about a name (`KnownPeople.Failure`).
+const NOT_ALLOWED: &str = "notAllowed";
+const UNKNOWN: &str = "unknown";
+const NOBODY_OF_THEM: &str = "nobodyOfThem";
+const TOO_MANY: &str = "tooMany";
+
 impl<D: Device, M: Mind> Agent<'_, D, M> {
+    /// The weather from our app, or from Apple's own where Apple does not give it to ours. Whoever asked reads it there right away.
+    pub(super) async fn tell_weather(&mut self, order: Order, place: Option<&str>) -> Result<Next, Stop> {
+        let why = match self.hand_over(order).await {
+            Err(Stop::Refused(why)) => why,
+            told => return told,
+        };
+        let Some(app) = self.catalog.name(WEATHER).filter(|_| self.phone.is_in_reach()) else { return Err(Stop::Refused(why)) };
+        let line = match place {
+            Some(place) => {
+                self.find(app, place).await?;
+                format!("find \"{app}\" \"{place}\"")
+            }
+            None => {
+                self.open(app, None).await?;
+                format!("open \"{app}\"")
+            }
+        };
+        Ok(Next::Instead { line, text: format!("the phone cannot tell it by itself, so {app} is open; go on there") })
+    }
+
+    /// Puts whom the owner means in the place of every name in braces, as his contacts write it. The list of them stays on the phone.
+    pub(super) async fn with_people(&mut self, action: Action) -> Result<Action, Stop> {
+        for name in action.people() {
+            if !self.people.iter().any(|(said, _)| *said == name) {
+                let meant = self.who(&name).await?;
+                // what was to be proven of the one that was heard is proven of the one that was meant
+                self.task.book.call(&name, &meant)?;
+                self.people.push((name, meant));
+            }
+        }
+        let people = &self.people;
+        Ok(action.with_people(|name| people.iter().find(|(said, _)| said == name).map_or(name, |(_, meant)| meant).to_owned()))
+    }
+
+    /// Asks the phone, which asks the owner if it is not certain. Nobody goes on with a name that is in doubt.
+    async fn who(&mut self, name: &str) -> Result<String, Stop> {
+        let Some(hands) = self.task.hands.clone() else { return Ok(name.to_owned()) };
+        let (reply, answer) = oneshot::channel();
+        // an app that has gone does not answer
+        let _ = hands.send(Errand { id: format!("{:016x}", rand::random::<u64>()), order: Order::Person { text: name.to_owned() }, reply });
+        match tokio::time::timeout(WHO_PATIENCE, answer).await {
+            Ok(Ok(Ok(meant))) => Ok(meant),
+            // nobody can look there, or nobody in it sounds like that: he is looked for as he was heard
+            Ok(Ok(Err(why))) if [order::NO_APP, order::OLD_APP, NOT_ALLOWED, UNKNOWN].contains(&why.as_str()) => {
+                tracing::info!(why, "a name stays as it was heard");
+                Ok(name.to_owned())
+            }
+            Ok(Ok(Err(why))) if why == NOBODY_OF_THEM => refuse(format!("the owner says that by \"{name}\" he means nobody the phone thought of; end with fail, say that nobody in his contacts is written like that and ask how the contacts write the name")),
+            Ok(Ok(Err(why))) if why == TOO_MANY => refuse(format!("several people in the owner's contacts are called \"{name}\"; end with fail and ask him for the family name, too")),
+            Ok(Ok(Err(why))) => refuse(format!("it is not certain whom the owner means by \"{name}\" ({why}); end with fail")),
+            _ => refuse(format!("the phone did not say whom the owner means by \"{name}\"; end with fail")),
+        }
+    }
+
     /// Has our app do something without the screen.
     pub(super) async fn hand_over(&mut self, order: Order) -> Result<Next, Stop> {
         let is_question = order.is_question();
@@ -23,40 +91,42 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         if matches!(order, Order::Silence { .. }) && !order::speaks_of_alarms(self.task.words) {
             return refuse("only the owner himself has an alarm taken away, and he did not speak of one");
         }
-        let Some(hands) = self.task.hands.clone() else { return self.otherwise(&order, "the phone cannot do this by itself now") };
+        let other_way = if self.phone.is_in_reach() { "do it on the screen" } else { "end with fail" };
+        let Some(hands) = self.task.hands.clone() else { return refuse(format!("the phone cannot do this by itself now; {other_way}")) };
         let (id, order) = if leaves_nothing { (format!("{:016x}", rand::random::<u64>()), order) } else { self.task.book.intend_order(&order, now())?.or_else(refuse)? };
-        for _ in 0..2 {
+        // whatever takes long on the phone has its own limit there, and asking the same again would only wait for it twice
+        let tries = if order.names_somebody() || matches!(order, Order::Near { .. }) { 1 } else { 2 };
+        for _ in 0..tries {
             let (reply, answer) = oneshot::channel();
             // an app that has gone does not answer
             let _ = hands.send(Errand { id: id.clone(), order: order.clone(), reply });
-            match tokio::time::timeout(HANDS_PATIENCE, answer).await {
+            let patience = match &order {
+                order if order.names_somebody() => WHO_PATIENCE,
+                Order::Near { .. } => NEAR_PATIENCE,
+                _ => HANDS_PATIENCE,
+            };
+            match tokio::time::timeout(patience, answer).await {
                 Ok(Ok(Ok(text))) => {
-                    self.task.book.settle(State::Confirmed)?;
+                    // a question says nothing about the step before it, which may be a message whose proof nobody has seen yet
+                    if !leaves_nothing {
+                        self.task.book.settle(State::Confirmed)?;
+                    }
                     self.told.push(text.clone());
                     return Ok(Next::Said { text, is_question });
                 }
                 Ok(Ok(Err(why))) => {
-                    self.task.book.settle(State::Absent)?;
-                    return self.otherwise(&order, &format!("the phone cannot do this by itself ({why})"));
+                    if !leaves_nothing {
+                        self.task.book.settle(State::Absent)?;
+                    }
+                    return refuse(format!("the phone cannot do this by itself ({why}); {other_way}"));
                 }
                 _ => {}
             }
         }
         if leaves_nothing {
-            return self.otherwise(&order, "the phone did not answer");
+            return refuse(format!("the phone did not answer; {other_way}"));
         }
         self.task.book.settle(State::Unknown)?;
         doubt("the phone did not say whether it did this. Do not do it another way, or it may be there twice; end with fail and say that it is not certain")
-    }
-
-    /// Where the screen always leads to the same, nobody has to think about the way there.
-    fn otherwise(&self, order: &Order, why: &str) -> Result<Next, Stop> {
-        if !self.phone.is_in_reach() {
-            return refuse(format!("{why}; end with fail"));
-        }
-        match order.on_screen() {
-            Some(lines) => Ok(Next::Instead { why: format!("{why}, so it was looked up on the screen"), lines }),
-            None => refuse(format!("{why}; do it on the screen")),
-        }
     }
 }
