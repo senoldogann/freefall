@@ -8,10 +8,11 @@ use jiff::ToSpan;
 use jiff::civil::DateTime;
 use tracing::info;
 
-use crate::agent::Outcome;
+use crate::agent::{Event, Outcome, UNCERTAIN};
+use crate::core::action::{self, Action, Aim};
 use crate::core::guard::Risk;
 use crate::core::inquiry::Inquiry;
-use crate::core::job::{Gate, Job, Need, Next, Part};
+use crate::core::job::{self, Gate, Job, Need, Next, Part};
 use crate::core::ledger::{self, Entry, Step};
 use crate::core::order::Order;
 use crate::core::proof;
@@ -73,6 +74,68 @@ pub fn made_of(jobs: &dyn Keep, id: &str, words: &str, is_planned: bool, outcome
     }
 }
 
+/// What a request has done, from what happens in it. If it breaks off, this is all that is left of it.
+#[derive(Debug, Clone, Default)]
+pub struct Trail {
+    /// The app it was in.
+    app: String,
+    lines: Vec<String>,
+    /// When the step at hand began, and the last one that the phone answered.
+    begun: Option<DateTime>,
+    seen: Option<DateTime>,
+    /// Nobody has seen yet what came of the last line.
+    is_open: bool,
+}
+
+impl Trail {
+    pub fn hear(&mut self, event: &Event, now: DateTime) {
+        match event {
+            Event::Shown { screen } => {
+                let app = screen.strip_prefix("app \"").and_then(|rest| rest.split_once('"')).map(|(app, _)| app);
+                self.app = app.filter(|app| !app.is_empty()).unwrap_or(&self.app).to_owned();
+                self.is_open = false;
+            }
+            Event::Starting { .. } => self.begun = Some(now),
+            Event::Step { named, problem, .. } if problem.is_none() || problem.as_deref() == Some(UNCERTAIN) => {
+                let parsed = action::parse(named);
+                if let Ok(Action::Open { app, .. } | Action::Find { app, .. }) = &parsed {
+                    self.app.clone_from(app);
+                }
+                if problem.is_none() {
+                    self.seen = self.begun;
+                }
+                if !matches!(parsed, Ok(Action::Look | Action::Picture | Action::Wait)) {
+                    self.lines.push(named.clone());
+                    self.is_open = true;
+                }
+            }
+            _ => {}
+        }
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.lines.is_empty()
+    }
+
+    fn told(&self) -> Vec<String> {
+        let last = self.lines.len().saturating_sub(1);
+        self.lines.iter().enumerate().map(|(at, line)| if self.is_open && at == last { format!("{line} ({UNCERTAIN})") } else { line.clone() }).collect()
+    }
+}
+
+/// The job that a plain request becomes when the phone went away in the middle of it, with what its book has. `before`: what he had heard until then.
+pub fn broken_off(jobs: &dyn Keep, id: &str, words: &str, before: &str, trail: &Trail, now: DateTime) -> Job {
+    let ledger = find(jobs, id).map(|job| ledger::broken_off(&job.ledger, trail.seen)).unwrap_or_default();
+    let app = if trail.app.is_empty() { "iPhone" } else { &trail.app };
+    Job::broken(id, words, app, (before, &trail.told()), ledger, now)
+}
+
+/// He wants something else now. What broke off asks him before it goes on, or it might do what he has just asked for in other words.
+pub fn give_way(jobs: &mut dyn Keep, now: DateTime) -> Result<(), StoreError> {
+    let after: Vec<Job> = jobs.all().iter().map(|job| job.gives_way(now)).collect();
+    if after == jobs.all() { Ok(()) } else { jobs.replace(after) }
+}
+
 /// Where whoever does something on the phone writes down what cannot be undone, before he does it. A plain request has a
 /// book, too: if this Mac stops in the middle of it and the app asks again, it must not be done twice.
 pub struct Book<'a> {
@@ -88,6 +151,8 @@ pub struct Book<'a> {
     listed_on: Option<String>,
     /// The numbers of what our own app was told to do in this try.
     told: Vec<String>,
+    /// He has just said yes to the step that comes, and knows that it may be the second of its kind.
+    has_agreed: bool,
 }
 
 /// Number, original order, and any state that number already had before this delivery.
@@ -95,7 +160,7 @@ type IntendedOrder = (String, Order, Option<ledger::State>);
 
 impl<'a> Book<'a> {
     pub fn new(jobs: &'a mut dyn Keep, id: &'a str, words: &'a str, part: Option<usize>) -> Self {
-        Self { jobs, id, words, part, is_shut: false, at_hand: None, listed_on: None, told: Vec::new() }
+        Self { jobs, id, words, part, is_shut: false, at_hand: None, listed_on: None, told: Vec::new(), has_agreed: false }
     }
 
     /// For somebody who only looks.
@@ -115,6 +180,22 @@ impl<'a> Book<'a> {
 
     pub fn is_of_job(&self) -> bool {
         self.part.is_some()
+    }
+
+    /// Whether this goes on with a request that broke off.
+    pub fn is_after_break(&self) -> bool {
+        self.page().is_some_and(|(job, _)| job.broke.is_some())
+    }
+
+    /// Whether this was pressed right before the line broke, so that nobody has seen what came of it.
+    pub fn was_pressed_last(&self, control: &str) -> bool {
+        let line = self.page().and_then(|(job, _)| job.broke.as_ref()?.lines.last()).and_then(|line| line.strip_suffix(&format!(" ({UNCERTAIN})")));
+        matches!(line.map(action::parse), Some(Ok(Action::Tap(Aim::Name(name)) | Action::Hold(Aim::Name(name)))) if fold(&name) == fold(control))
+    }
+
+    /// He said yes to the step that comes next.
+    pub fn agreed(&mut self) {
+        self.has_agreed = true;
     }
 
     /// What the owner was asked for the part at hand, and what he said.
@@ -230,7 +311,9 @@ impl<'a> Book<'a> {
         }
         let plain = || Job::new(self.id, self.words, false, Vec::new(), now);
         let job = self.job().cloned().unwrap_or_else(plain);
-        if step.is_final && let Some(why) = self.doubt().or_else(|| ledger::objection(&job.ledger, &step)) {
+        let has_agreed = std::mem::take(&mut self.has_agreed);
+        let objection = if has_agreed { ledger::objection_after_a_yes } else { ledger::objection };
+        if step.is_final && let Some(why) = self.doubt().or_else(|| objection(&job.ledger, &step)) {
             return Ok(Err(why));
         }
         let (there, gone) = self.part.map(|part| job.proof(part)).unwrap_or_default();
@@ -378,7 +461,8 @@ impl Runner {
         if self.pause.is_some_and(|(_, until)| now < until) {
             return None;
         }
-        for job in jobs.all().iter().rev().filter(|job| !job.parts.is_empty()).map(Job::picked_up) {
+        // what broke off goes on only while he can stop it: he may have done that while the line was gone
+        for job in jobs.all().iter().rev().filter(|job| !job.parts.is_empty() && (is_heard || job.broke.is_none())).map(Job::picked_up) {
             let next = job.next(app, now);
             // the screen is his until he is done, or until there is something else to do in this job
             let has_page = |number: usize| job.gate(number).is_some_and(|gate| gate.need.is_by_hand());
@@ -538,6 +622,19 @@ impl Runner {
     /// could not be opened he is not at.
     pub fn is_undisturbed(&self, jobs: &dyn Keep, now: DateTime) -> bool {
         self.open_gate(jobs).is_some() && self.waiting.as_ref().is_some_and(|call| !call.is_left && !call.is_closed && !call.is_on_his_word && now < call.since.saturating_add(WATCH.minutes()))
+    }
+
+    /// Whether he says that what stands still is to go on, however long ago that was, or says a request that broke off once more. Not while he was
+    /// called for something: then it is about that.
+    pub fn take_up(&mut self, jobs: &mut dyn Keep, said: &str, now: DateTime) -> Result<bool, StoreError> {
+        if self.waiting.is_some() {
+            return Ok(false);
+        }
+        let is_same = |job: &&Job| job.broke.is_some() && fold(&job.words) == fold(said);
+        let job = jobs.all().iter().rfind(|job| !job.parts.is_empty() && !job.is_planned && (job::goes_on(said) || is_same(job))).map(|job| job.renewed(now));
+        let Some(job) = job else { return Ok(false) };
+        self.wake();
+        save(jobs, job).map(|()| true)
     }
 
     /// If what the owner says is only about a job, this is what he hears: it goes on, it stops, or it is on its way already.

@@ -58,6 +58,13 @@ pub enum PhoneError {
     Ax(#[from] AxError),
 }
 
+impl PhoneError {
+    /// Whether the phone went away, and did not only fail to do something.
+    pub fn is_far(&self) -> bool {
+        matches!(self, Self::OutOfReach | Self::Way(_) | Self::Slow(_) | Self::Ax(AxError::Closed))
+    }
+}
+
 fn from(service: &'static str) -> impl Fn(IdeviceError) -> PhoneError {
     move |source| match source {
         // iOS does not list it any more: the developer image has gone, as after every update

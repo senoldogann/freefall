@@ -32,7 +32,7 @@ enum Gone {
 
     static func text(isJob: Bool, wasSent: Bool, hasMac: Bool) -> String {
         if isJob { return "Mac'inle bağlantı koptu. Bağlanınca kaldığım yerden sürdüreceğim." }
-        if wasSent { return "Mac'inle bağlantı koptu. Yapıldı mı, bilmiyorum." }
+        if wasSent { return "Mac'inle bağlantı koptu. Gelince bakıp kaldığım yerden sürdüreceğim." }
         return hasMac ? "Mac'ine ulaşamadım, isteğini göndermedim. Bir daha söyle." : "Bunun için Mac'in gerekiyor. Mac'inde Freefall'ı aç, telefonunu tanısın."
     }
 
@@ -236,7 +236,7 @@ final class Assistant {
     /// Returns as soon as the microphone is open; the rest happens by itself. Asked again, it stops waiting for more.
     func listen() async throws {
         if phase == .listening, !isCalledAgain { return await endSentence() }
-        if phase == .working || phase == .asking, shownJob == nil { stop() }
+        if phase == .working || phase == .asking, shownJob == nil, !isLeftWithMac { stop() }
         // whoever calls again begins anew: what was heard since the answer is his call. The turn is his at once, or a second press would begin it again
         let last = isCalledAgain ? hearing : nil
         let isStillOpen = isCalledAgain
@@ -832,6 +832,10 @@ final class Assistant {
             }
         }
     }
+
+    /// The Mac has the request, and the line to it is gone. It goes on when it is back, so whoever calls meanwhile, perhaps to say "devam et",
+    /// does not end it.
+    private var isLeftWithMac: Bool { errand != nil && wasSent && !link.isConnected }
 
     /// Whether this is about the job that the Mac keeps, and goes on with when it is back.
     private var isOfJob: Bool { job != nil && (errand == nil || errand?.id.uuidString == job?.id) }

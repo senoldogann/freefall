@@ -29,6 +29,10 @@ const MOST_CALLS: usize = 3;
 const OLD: i64 = 12;
 /// How many minutes a code or a payment sheet is worth waiting for before something else is done.
 const HOLD: i64 = 3;
+/// Minutes for which a request that broke off goes on by itself. Later he may have done it himself, or be at something else.
+const FRESH: i64 = 3;
+/// So many of its last lines are told to whoever goes on.
+const MOST_LINES: usize = 20;
 /// Seconds after which something that was not to be seen is looked for once more. Pages from the internet can be slow.
 const SECOND_LOOK: i64 = 10;
 
@@ -50,6 +54,21 @@ pub struct Job {
     /// How it ended. That is kept for a while: an app that has not heard it asks again, and nothing is done twice for that.
     #[serde(default)]
     pub end: Option<End>,
+    /// It began as a plain request and broke off.
+    #[serde(default)]
+    pub broke: Option<Broke>,
+}
+
+/// What whoever goes on with a plain request that broke off has to know. A plain request keeps nothing of itself: Claude's conversation is gone
+/// with the line.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Broke {
+    /// It goes on by itself until then, and only after a yes later.
+    pub until: DateTime,
+    /// What he had said and heard before it, for a request that means nothing without that.
+    pub before: String,
+    /// What was done, line by line.
+    pub lines: Vec<String>,
 }
 
 /// What the owner was told in the end.
@@ -364,6 +383,14 @@ fn renamed(text: &str, said: &str, meant: &str) -> String {
     done + rest
 }
 
+/// Whether he says no more than that it is to go on: "kaldığın yerden devam et". "Şarkıya devam et" is something else.
+pub fn goes_on(said: &str) -> bool {
+    const AROUND: [&str; 17] = ["et", "etsene", "edebilirsin", "edelim", "eder", "misin", "kaldigin", "kaldigimiz", "yerden", "ise", "goreve", "isine", "hadi", "haydi", "lutfen", "simdi", "sen"];
+    let said = fold(said);
+    let mut words = said.split_whitespace();
+    said.contains(" devam ") && words.all(|word| word == "devam" || AROUND.contains(&word))
+}
+
 impl Need {
     /// Any other word means his hand.
     pub fn read(word: &str) -> Self {
@@ -401,7 +428,7 @@ impl Need {
             return Some(false);
         }
         // only what can mean nothing else. "Tamam" may say that he has heard it: whoever can weigh that is asked (`handover::understand`)
-        let is_done = is_one_of(&["devam", "devam et", "bitti", "yaptim", "hallettim"]);
+        let is_done = goes_on(&said) || is_one_of(&["bitti", "yaptim", "hallettim"]);
         // "evet" is no news from somebody who is to do something, and "devam" no answer to "bir daha yapayım mı"
         if self.is_by_hand() { is_done.then_some(true) } else { is_one_of(&["evet"]).then_some(true) }
     }
@@ -455,12 +482,12 @@ impl Gate {
 
 impl Job {
     pub fn new(id: &str, words: &str, is_planned: bool, parts: Vec<Part>, now: DateTime) -> Self {
-        Self { id: id.to_owned(), words: words.to_owned(), since: now, is_planned, parts, values: BTreeMap::new(), ledger: Vec::new(), end: None }.tidy()
+        Self { id: id.to_owned(), words: words.to_owned(), since: now, is_planned, parts, values: BTreeMap::new(), ledger: Vec::new(), end: None, broke: None }.tidy()
     }
 
     /// Nothing is left of it but how it ended.
     pub fn ended(&self, text: &str, has_worked: bool) -> Self {
-        Self { parts: Vec::new(), values: BTreeMap::new(), ledger: Vec::new(), end: Some(End { text: text.to_owned(), has_worked }), ..self.clone() }
+        Self { parts: Vec::new(), values: BTreeMap::new(), ledger: Vec::new(), end: Some(End { text: text.to_owned(), has_worked }), broke: None, ..self.clone() }
     }
 
     /// A plain request that only the owner can go on with, and what it has done until then.
@@ -468,6 +495,20 @@ impl Job {
         let app = gate.card.place.clone();
         let part = Part { state: State::Parked { gate }, calls: 1, ..Part::new(1, words, &app) };
         Self { ledger: ledger::handed_over(ledger), ..Self::new(id, words, is_planned, vec![part], now) }
+    }
+
+    /// A plain request that broke off because the phone went away. It goes on as soon as the phone is back.
+    pub fn broken(id: &str, words: &str, app: &str, trail: (&str, &[String]), ledger: Vec<Entry>, now: DateTime) -> Self {
+        let (before, lines) = trail;
+        let broke = Broke { until: now.saturating_add(FRESH.minutes()), before: before.to_owned(), lines: lines[lines.len().saturating_sub(MOST_LINES)..].to_vec() };
+        let part = Part { breaks: 1, ..Part::new(1, words, app) };
+        Self { ledger, broke: Some(broke), ..Self::new(id, words, false, vec![part], now) }
+    }
+
+    /// He has wanted something else since, so it asks before it goes on.
+    pub fn gives_way(&self, now: DateTime) -> Self {
+        let broke = self.broke.as_ref().map(|broke| Broke { until: broke.until.min(now), ..broke.clone() });
+        Self { broke, ..self.clone() }
     }
 
     pub fn part(&self, number: usize) -> Option<&Part> {
@@ -484,7 +525,7 @@ impl Job {
 
     /// Whether so much time has passed that the owner may not want it any more.
     pub fn is_old(&self, now: DateTime) -> bool {
-        self.since < now.saturating_sub(OLD.hours())
+        self.since < now.saturating_sub(OLD.hours()) || self.broke.as_ref().is_some_and(|broke| broke.until <= now)
     }
 
     /// Asks whether to go on with something from yesterday.
@@ -494,7 +535,8 @@ impl Job {
 
     pub fn renewed(&self, now: DateTime) -> Self {
         let parts = self.parts.iter().map(|part| Part { was_left: true, ..part.clone() }).collect();
-        Self { since: now, parts, ..self.clone() }
+        let broke = self.broke.as_ref().map(|broke| Broke { until: now.saturating_add(OLD.hours()), ..broke.clone() });
+        Self { since: now, parts, broke, ..self.clone() }
     }
 
     /// What to do now. `app` was used last: staying in it is quicker. What cannot be undone comes as late as it can.
@@ -927,6 +969,14 @@ impl Job {
         }
         if part.breaks > 0 {
             text += "\nThe connection broke in the middle of your part. Look how far it came before you go on.";
+        }
+        if let Some(Broke { before, lines, .. }) = &self.broke {
+            if !lines.is_empty() {
+                text += &format!("\nBefore that these lines were carried out:\n{}\nHe may have gone on by himself since. Go on from the page that is there, and begin again only if nothing is left of it.", lines.join("\n"));
+            }
+            if !before.is_empty() {
+                text += &format!("\nHis words may be about what came before them:\n{before}");
+            }
         }
         text
     }

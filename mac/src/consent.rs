@@ -230,20 +230,23 @@ impl<M: Mind> Consent<'_, M> {
         };
         Ok(match step {
             Step::Go if is_harmless => Step::Free,
-            Step::AskOwner => {
-                let card = for_owner(question);
-                let answer = match before {
-                    Some((asked, is_yes)) if *asked == card => Some(*is_yes),
-                    _ => self.ask_owner(card).await,
-                };
-                match answer {
-                    Some(true) => Step::Go,
-                    Some(false) => Step::Declined,
-                    None => Step::AskOwner,
-                }
-            }
+            Step::AskOwner => self.ask(question, before).await,
             step => step,
         })
+    }
+
+    /// Asks him, whatever the mode is and anybody else thinks.
+    pub async fn ask(&self, question: &Question<'_>, before: Option<&(Inquiry, bool)>) -> Step {
+        let card = for_owner(question);
+        let answer = match before {
+            Some((asked, is_yes)) if *asked == card => Some(*is_yes),
+            _ => self.ask_owner(card).await,
+        };
+        match answer {
+            Some(true) => Step::Go,
+            Some(false) => Step::Declined,
+            None => Step::AskOwner,
+        }
     }
 
     /// `None` if nobody is there or nobody answers.

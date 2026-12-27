@@ -6,6 +6,7 @@ use jiff::civil::DateTime;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
+use super::guard::Risk;
 use super::order::Order;
 
 /// The kind of a step nobody can tell more about than that something was pressed.
@@ -106,8 +107,18 @@ pub fn doubt(ledger: &[Entry], part: Option<usize>) -> Option<String> {
 /// Why this step must not be taken although nothing is in doubt: it was taken already. A press is confirmed only after a try is
 /// over, so whoever takes such a step again is a later one that begins anew. Our own app does an order once by itself.
 pub fn objection(ledger: &[Entry], step: &Step) -> Option<String> {
+    object(ledger, step, |_| true)
+}
+
+/// The same for a step that he has just said yes to, because a request that broke off goes on. A sign-in has several pages of one kind, and he
+/// may want three things deleted; but what was done on the same page he cannot tell from what is to come, so it is not done again even then.
+pub fn objection_after_a_yes(ledger: &[Entry], step: &Step) -> Option<String> {
+    object(ledger, step, |done| done.about == step.about && (done.kind != Risk::Delete.name() || done.content == step.content))
+}
+
+fn object(ledger: &[Entry], step: &Step, is_same: impl Fn(&Step) -> bool) -> Option<String> {
     let is_done = |entry: &&Entry| entry.step.is_final && entry.state == State::Confirmed && entry.step.order.is_none();
-    let done = ledger.iter().filter(is_done).find(|entry| entry.step.part == step.part && entry.step.kind == step.kind)?;
+    let done = ledger.iter().filter(is_done).find(|entry| entry.step.part == step.part && entry.step.kind == step.kind && is_same(&entry.step))?;
     Some(format!("{} was done already at {}: {}. Do not do it again", done.step.kind, done.at.strftime("%H:%M"), done.title()))
 }
 
@@ -119,6 +130,18 @@ pub fn intended(ledger: &[Entry], entry: Entry) -> Vec<Entry> {
 /// The ledger of a plain request that becomes the first part of a job. It went on after what the phone took, so that is done.
 pub fn handed_over(ledger: &[Entry]) -> Vec<Entry> {
     let state = |entry: &Entry| if entry.state == State::Pressed { State::Confirmed } else { entry.state };
+    ledger.iter().map(|entry| Entry { step: Step { part: Some(1), ..entry.step.clone() }, state: state(entry), ..entry.clone() }).collect()
+}
+
+/// The same for one that broke off. `seen` is when the last step began that the phone answered: what was pressed before that is done, and what
+/// was pressed last nobody knows.
+pub fn broken_off(ledger: &[Entry], seen: Option<DateTime>) -> Vec<Entry> {
+    let is_followed = |entry: &Entry| entry.state == State::Pressed && seen.is_some_and(|seen| entry.at < seen);
+    let state = |entry: &Entry| match entry.state {
+        State::Pressed if is_followed(entry) => State::Confirmed,
+        State::Pressed => State::Unknown,
+        state => state,
+    };
     ledger.iter().map(|entry| Entry { step: Step { part: Some(1), ..entry.step.clone() }, state: state(entry), ..entry.clone() }).collect()
 }
 
@@ -190,6 +213,25 @@ mod tests {
         assert!(objection(&job, &send(1, "Ali", "Geliyorum")).is_some());
         // what nobody is sure of stays that way
         assert!(doubt(&handed_over(&[plain(State::Unknown)]), Some(1)).is_some());
+    }
+
+    #[test]
+    fn after_a_break_his_yes_is_for_another_page_or_thing() {
+        let step = |kind: Risk, about: &str, content: &str| Step { kind: kind.name().into(), ..send(1, about, content) };
+        let done = [entry(step(Risk::Send, "İletişim", "Geliyorum"), State::Confirmed), entry(step(Risk::Delete, "Notlar", "Süt: Sil"), State::Confirmed)];
+        let is_refused = |step: &Step| objection_after_a_yes(&done, step).is_some();
+        assert!(is_refused(&step(Risk::Send, "İletişim", "Geliyorum.")) && is_refused(&step(Risk::Delete, "Notlar", "Süt: Sil")));
+        assert!(!is_refused(&step(Risk::Send, "Kodu gir", "Devam")) && !is_refused(&step(Risk::Delete, "Notlar", "Ekmek: Sil")));
+        assert!(objection(&done, &step(Risk::Delete, "Notlar", "Ekmek: Sil")).is_some());
+    }
+
+    #[test]
+    fn what_was_pressed_last_before_a_break_nobody_knows() {
+        let at = |time: &str, state| Entry { at: time.parse().expect("a time"), ..entry(Step { part: None, ..send(1, "Ali", time) }, state) };
+        let ledger = [at("2026-12-27T22:20:10", State::Pressed), at("2026-12-27T22:20:30", State::Pressed), at("2026-12-27T22:20:20", State::Absent)];
+        let states = |seen: Option<&str>| broken_off(&ledger, seen.map(|seen| seen.parse().expect("a time"))).iter().map(|entry| (entry.step.part, entry.state)).collect::<Vec<_>>();
+        assert_eq!(states(Some("2026-12-27T22:20:25")), [(Some(1), State::Confirmed), (Some(1), State::Unknown), (Some(1), State::Absent)]);
+        assert_eq!(states(None)[0].1, State::Unknown);
     }
 
     #[test]

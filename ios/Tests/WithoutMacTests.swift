@@ -73,12 +73,12 @@ struct GoneTests {
         #expect(!Gone.isTooLate(since: nil, at: lost))
     }
 
-    @Test("only a job is gone on with, and only what was never sent is surely not done")
+    @Test("what the Mac has is gone on with, and only what was never sent is surely not done")
     func texts() {
         for (wasSent, hasMac) in [(true, true), (false, true), (true, false)] {
             #expect(Gone.text(isJob: true, wasSent: wasSent, hasMac: hasMac).contains("sürdüreceğim"))
         }
-        #expect(Gone.text(isJob: false, wasSent: true, hasMac: true).contains("bilmiyorum"))
+        #expect(Gone.text(isJob: false, wasSent: true, hasMac: true).contains("sürdüreceğim"))
         #expect(Gone.text(isJob: false, wasSent: false, hasMac: true).contains("göndermedim"))
         #expect(Gone.text(isJob: false, wasSent: false, hasMac: false).contains("Mac'in gerekiyor"))
     }

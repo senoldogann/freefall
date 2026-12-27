@@ -51,6 +51,11 @@ fn was_for_us(wish: &Wish<'_>, result: &ToApp) -> bool {
     wish.is_watched && (wish.is_called || matches!(result, ToApp::Done { text } | ToApp::Answer { text } if !text.is_empty()))
 }
 
+/// The same before anybody is told: an empty no says that it was not for us.
+fn was_asked_for(wish: &Wish<'_>, report: Option<&Report>) -> bool {
+    wish.is_watched && (wish.is_called || report.is_some_and(|report| !matches!(&report.outcome, Outcome::Failed(why) if why.is_empty())))
+}
+
 /// Whether something the owner says while the service is busy counts afterwards as well. Everything else was about something
 /// that is over by then.
 pub fn comes_next(message: &FromApp) -> bool {
@@ -78,6 +83,10 @@ impl Service {
         let is_refused = wish.is_watched && !self.choices.now().opens_when_asked && reach.is_locked().await?;
         let answer = match is_refused {
             true => Some(ToApp::Failed { text: "Telefon kilitli. Kilidini açıp yeniden söyle.".into() }),
+            false if wish.is_watched && self.runner.take_up(&mut self.jobs, wish.words, now())? => {
+                info!("what broke off is taken up again");
+                Some(ToApp::Done { text: if matches!(reach, Reach::Afar) { afar::GOES_ON_LATER } else { "Kaldığım yerden devam ediyorum." }.into() })
+            }
             false if wish.is_watched => match self.runner.hear(&mut self.jobs, wish.words, now())? {
                 Some(text) => Some(ToApp::Done { text: text.into() }),
                 None => self.hear_while_called(wish.words, catalog).await?,
@@ -114,6 +123,19 @@ impl Service {
         self.approved.clear();
         let outcome = self.work(&wish, guess, &mut reach, catalog, app).await?;
         let (way, approved) = (outcome.as_ref().map(|report| report.way.clone()).unwrap_or_default(), std::mem::take(&mut self.approved));
+        if let Some((before, trail)) = self.broke.take() {
+            let job = jobs::broken_off(&self.jobs, wish.id, wish.words, &before, &trail, now());
+            info!("the phone went away, and this goes on when it is back");
+            jobs::save(&mut self.jobs, job)?;
+            self.last = None;
+            self.talk.start_over();
+            self.talk.before = None;
+            return Ok(None);
+        }
+        // what broke off before may be just what he has asked for now, in other words
+        if was_asked_for(&wish, outcome.as_ref().ok()) {
+            jobs::give_way(&mut self.jobs, now())?;
+        }
         let made = |report: &Report| jobs::made_of(&self.jobs, wish.id, wish.words, !wish.is_watched, &report.outcome, now());
         let Some(job) = outcome.as_ref().ok().and_then(made) else {
             self.runner.step_aside(now());
@@ -253,6 +275,15 @@ impl Service {
         if let (Some(app), Some(last)) = (app, &self.last) {
             self.told_at = Some(Instant::now());
             app.send_about(&last.id, last.result.clone());
+        }
+    }
+
+    /// Out of reach nothing goes on. He reads that where the steps stand; it is no result, and nobody says it aloud.
+    pub(super) fn say_that_it_waits(&self, app: Option<&Companion>) {
+        if let Some(app) = app.filter(|_| self.is_afar)
+            && let Some(job) = self.jobs.all().iter().rfind(|job| !job.parts.is_empty())
+        {
+            app.send_about(&job.id, ToApp::Working { text: "Telefona ulaşınca kaldığım yerden devam ederim".into(), doing: Doing::Waiting });
         }
     }
 

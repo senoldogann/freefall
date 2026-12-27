@@ -256,7 +256,7 @@ async fn examine(case: &'static Case) -> After {
                 writeln!(log, "  [{ms:.0} ms]")
             }
             Event::Shown { screen } => writeln!(log, "    | {}", screen.replace('\n', "\n    | ")),
-            Event::Step { line, ms, problem } => {
+            Event::Step { line, ms, problem, .. } => {
                 let problem = problem.map(|why| format!(" REFUSED: {why}")).unwrap_or_default();
                 if !problem.is_empty() {
                     refused.lock().expect("the list").push(format!("{line}{problem}"));

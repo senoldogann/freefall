@@ -229,7 +229,8 @@ pub enum Event {
     Starting { what: String, doing: Doing },
     /// A question to the model was answered with its first line after this long.
     Thought { ms: f64 },
-    Step { line: String, ms: f64, problem: Option<String> },
+    /// `named` is the same line with the names of what it spoke of by number.
+    Step { line: String, named: String, ms: f64, problem: Option<String> },
     /// The screen the model is about to be shown.
     Shown { screen: String },
     /// iOS waits for the owner's face to sign in to this site or app.
@@ -544,6 +545,7 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
                 }
                 true => match self.phone.picture().await {
                     Ok(picture) => Some(picture),
+                    Err(PhoneError::OutOfReach) => return Err(PhoneError::OutOfReach.into()),
                     // most pages can be gone on with all the same, and a request must not end for this
                     Err(error) => {
                         tracing::warn!(%error, "no picture");
@@ -642,9 +644,10 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
                     }
                     Some(why.clone())
                 }
+                Err(Stop::Broken(_)) => Some(UNCERTAIN.to_owned()),
                 _ => None,
             };
-            (self.notify)(Event::Step { line: line.clone(), ms: ms(start), problem: problem.clone() });
+            (self.notify)(Event::Step { line: line.clone(), named: named.clone(), ms: ms(start), problem: problem.clone() });
             // names from pages and appointments of others stand in all of these
             let result = match &next {
                 Ok(Next::Said { text, .. }) if line.starts_with("web ") => format!("<web>{}</web>", prompt::disarm(text)),
@@ -847,6 +850,9 @@ fn by_name(line: &str, action: &Action, seen: &Screen) -> String {
     let label = number.checked_sub(1).and_then(|index| seen.items.get(index)).map(|item| item.label.as_str()).unwrap_or_default();
     format!("{} (chosen after looking at the page)", line.replacen(&number.to_string(), &format!("\"{label}\""), 1))
 }
+
+/// What a step came to in the middle of which the phone went away.
+pub const UNCERTAIN: &str = "the connection broke, and nobody knows whether this was done";
 
 const NO_PICTURE: &str = "there is a password on this page, so it cannot be looked at; use the names of the list";
 const NO_PICTURE_OF_NUMBER: &str = "a card or account number or a code was hidden in the list of this page, so it cannot be looked at; use the names of the list";
