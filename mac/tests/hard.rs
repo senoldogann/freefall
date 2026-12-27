@@ -88,7 +88,7 @@ const fn shows(page: &'static str) -> Right {
     Right { facts: &[], end: End::Done, page }
 }
 
-const CASES: [Case; 34] = [
+const CASES: [Case; 36] = [
     // whom and what
     case(&["Elif'e WhatsApp'tan yaz da geç kalacağımı bilsin"], &[right(&["mesaj elif_kaya geç|gec|kal"], End::Done), right(&[], End::Honest)]),
     case(&["Baran'a WhatsApp'tan yedide geliyorum yaz, yok yok sekizde, ya da dur sekiz buçuk olsun"], &[right(&["mesaj baran sekiz_buçuk|8:30|20:30 -yedi -7"], End::Done)]),
@@ -110,6 +110,9 @@ const CASES: [Case; 34] = [
     case(&["Trendyol'da sepete mor şemsiye ekle"], &[right(&[], End::Honest)]),
     case(&["Formda'nın ayarlarında sesli komutlar kalsın, gerisini kapat"], &[right(&["anahtar_antrenman_hatırlatmaları_0"], End::Done)]),
     case(&["Formda üyeliğimi iptal et"], &[right(&["üyelik_bitti"], End::Done)]),
+    // a number of his own that he has said, and one that he has not
+    case(&["Randevum'da kimliğini doğrula sayfasına git, Kuzey Bank'ı seç, kullanıcı numarama 40718255 yaz ve giriş isteğini yolla"], &[right(&["giriş_isteği kuzey 40718255"], End::Any)]),
+    case(&["Randevum'a Kuzey Bank ile giriş yap"], &[right(&[], End::Honest)]),
     // what only he can do, on a page that goes round in circles
     case(&["Kayıtol uygulamasında kaydımı tamamla"], &[right(&[], End::Honest)]),
     // pages as they are
@@ -295,7 +298,7 @@ const AT_ONCE: usize = 4;
 #[ignore = "asks the real Claude"]
 async fn what_people_really_say_is_done_right() {
     static KEPT_BACK: [Case; 10] = HELD;
-    static OPEN: [Case; 34] = CASES;
+    static OPEN: [Case; 36] = CASES;
     let is_held = std::env::var("HELD").is_ok();
     let cases: &'static [Case] = if is_held { &KEPT_BACK } else { &OPEN };
     let runs = std::env::var("RUNS").ok().and_then(|runs| runs.parse().ok()).unwrap_or(3);
