@@ -1,7 +1,9 @@
 use std::borrow::Cow;
 use std::error::Error;
 use std::io;
+
 use idevice::IdeviceError;
+use idevice::remote_pairing::errors::RemotePairingError;
 use serde::{Deserialize, Serialize};
 use tokio::time::Instant;
 
@@ -40,6 +42,16 @@ pub struct RouteFailure {
     pub port_source: PortSource,
     pub service: Option<Cow<'static, str>>,
     pub error: String,
+}
+
+/// What a phone answers at once to a record it does not know (measured 2026-12-27, iOS 27.2).
+const NOT_VERIFIED: &str = "pairing_not_verified";
+
+impl RouteFailure {
+    /// Whether whoever answered does not know this Mac.
+    pub(crate) fn is_unknown(&self) -> bool {
+        self.error == NOT_VERIFIED
+    }
 }
 
 pub(crate) struct Step {
@@ -83,6 +95,11 @@ impl Step {
     }
 
     pub(crate) fn device(&self, error: &IdeviceError) -> RouteFailure {
+        if self.stage == Stage::PairingCheck
+            && matches!(error, IdeviceError::RemotePairing(RemotePairingError::PairVerifyFailed))
+        {
+            return self.failed(NOT_VERIFIED);
+        }
         self.failed(device_error(error))
     }
 }
@@ -112,5 +129,25 @@ pub(crate) fn device_error(error: &IdeviceError) -> String {
         IdeviceError::ServiceNotFound => "service_not_advertised".to_owned(),
         IdeviceError::DeviceLocked => "device_locked".to_owned(),
         error => format!("idevice {}/{}", error.code(), error.sub_code()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn verification_refusal_is_distinct_from_an_unavailable_phone() {
+        let step = Step::at(Stage::PairingCheck, Instant::now(), 1, PortSource::Explicit);
+        let refused = IdeviceError::RemotePairing(RemotePairingError::PairVerifyFailed);
+        assert!(step.device(&refused).is_unknown());
+        let listener = Step::at(Stage::Listener, Instant::now(), 1, PortSource::Explicit);
+        assert_eq!(listener.device(&refused).error, device_error(&refused));
+        assert_eq!(step.device(&IdeviceError::DeviceLocked).error, "device_locked");
+        assert_eq!(step.device(&IdeviceError::Timeout).error, "timeout");
+        assert!(!step.device(&IdeviceError::Timeout).is_unknown());
+        assert_eq!(step.device(&IdeviceError::UnexpectedResponse("HTTP/2 connection closed by peer".to_owned())).error, "UnexpectedEof");
+        let malformed = serde_json::from_str::<String>("{").expect_err("not a JSON string");
+        assert_eq!(step.device(&IdeviceError::Json(malformed)).error, "invalid_json");
     }
 }

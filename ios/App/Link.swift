@@ -209,7 +209,7 @@ final class Link {
     var onChange: (Bool) -> Void = { _ in }
 
     private var key = Key.load()
-    /// Whether this Mac was told the apps since this app was started. It keeps them on its disk, and the list is some 25 KB.
+    /// Whether this Mac was told the apps on this connection, so a broken line is told again on the next one. It keeps them on its disk, and the list is some 25 KB.
     private(set) var hasToldApps = false
     private var listener: NWListener?
     private var opened = ContinuousClock.now
@@ -390,6 +390,7 @@ final class Link {
         strangers.removeAll { $0 === caller }
         let last = mac
         mac = caller
+        hasToldApps = false
         last?.hangUp()
         onChange(true)
         unsaid.forEach(caller.send)

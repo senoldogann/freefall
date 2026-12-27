@@ -9,6 +9,7 @@ use crate::ax::session::Session;
 use crate::ax::{Act, AxError, Element, ObjectRef, Translator};
 use crate::brain::{Brain, BrainError};
 use crate::core::action::Direction;
+use crate::core::catalog::App;
 use crate::core::command::{Command, Place};
 use crate::core::conceal::Concealed;
 use crate::core::layout::Installed;
@@ -65,6 +66,10 @@ pub trait Device: Sized {
     fn turn(&mut self, place: &SwitchPlace, is_on: bool) -> impl Future<Output = Result<(), Trouble>> {
         abilities::turn_at(place, is_on, self)
     }
+    /// What apps the phone has. Asked only when a name is not in the catalog: it takes a second.
+    fn apps(&mut self) -> impl Future<Output = Result<Vec<App>, PhoneError>> {
+        async { Err(PhoneError::OutOfReach) }
+    }
     fn open(&mut self, bundle_id: &str, link: Option<&str>) -> impl Future<Output = Result<i64, PhoneError>>;
     fn touch(&mut self, spot: Spot, hold: Duration) -> impl Future<Output = Result<(), PhoneError>>;
     fn drag(&mut self, start: Spot, end: Spot, time: Duration) -> impl Future<Output = Result<(), PhoneError>>;
@@ -119,6 +124,10 @@ impl Device for Phone {
 
     fn is_secret(&self, field: ObjectRef) -> bool {
         self.is_secret(field)
+    }
+
+    async fn apps(&mut self) -> Result<Vec<App>, PhoneError> {
+        self.apps().await
     }
 
     async fn open(&mut self, bundle_id: &str, link: Option<&str>) -> Result<i64, PhoneError> {

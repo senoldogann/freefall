@@ -301,6 +301,14 @@ impl Device for BridgeDevice {
         }
     }
 
+    async fn apps(&mut self) -> Result<Vec<crate::core::catalog::App>, PhoneError> {
+        match self.sender.call(BridgeOp::Apps).await? {
+            BridgeReply::Apps { apps } => Ok(apps),
+            BridgeReply::Error { text } => Err(PhoneError::Keyboard(text)),
+            _ => Err(PhoneError::OutOfReach),
+        }
+    }
+
     fn conceal(&self, elements: Vec<Element>, _may_show_codes: bool) -> Concealed {
         // Secrets are concealed on the phone before any screen leaves it; what was cut out of a text still shows its mark.
         let secrets = self.secrets.lock().unwrap_or_else(PoisonError::into_inner);

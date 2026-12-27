@@ -135,7 +135,8 @@ impl Service {
         if !is_another {
             self.ask_anew();
         }
-        self.try_to_work(wish, None, None, reach, catalog, app).await
+        let catalog = self.catalog.clone();
+        self.try_to_work(wish, None, None, reach, &catalog, app).await
     }
 
     async fn try_to_work(&mut self, wish: &Wish<'_>, guess: Option<Guess>, page: Option<&Screen>, reach: &mut Reach<'_>, catalog: &Catalog, app: Option<&mut Companion>) -> Result<Result<Report, AgentError>, ServeError> {
@@ -148,13 +149,22 @@ impl Service {
         // what was read before that is the lock screen
         let page = if reach.is_locked().await? { None } else { page };
         if let Err(why) = self.open_up(reach).await? {
-            return Ok(Ok(Report { outcome: Outcome::Failed(why.to_owned()), way: Vec::new(), page: String::new(), thoughts: 0, is_out_of_date: false, gap: None, steps: Vec::new() }));
+            return Ok(Ok(Report { outcome: Outcome::Failed(why.to_owned()), way: Vec::new(), page: String::new(), thoughts: 0, is_out_of_date: false, gap: None, steps: Vec::new(), apps: None }));
         }
-        match reach {
+        let result = match reach {
             Reach::Here(phone) => self.have_it_done(wish, guess, page, *phone, None, catalog, app).await,
             Reach::Bridge(device, pump) => self.have_it_done(wish, guess, page, *device, Some(pump), catalog, app).await,
             Reach::Afar => self.have_it_done(wish, guess, page, &mut Afar, None, catalog, app).await,
+        }?;
+        // an app installed since the catalog was told is known from the next request on
+        if let Ok(report) = &result
+            && let Some(apps) = &report.apps
+        {
+            self.apps.replace(apps.clone())?;
+            self.catalog = Catalog::new(apps.clone());
+            self.keeper.meet(&self.catalog);
         }
+        Ok(result)
     }
 
     #[allow(clippy::too_many_arguments)]
