@@ -114,11 +114,13 @@ final class Mouth: NSObject, AVSpeechSynthesizerDelegate {
         let clock = ContinuousClock()
         let start = clock.now
         do {
-            try await loudspeaker.begin()
+            let answer = try await loudspeaker.begin()
+            // it may have been stopped before it began
+            try Task.checkCancellation()
             let opened = clock.now
             let (firsts, first) = AsyncStream<ContinuousClock.Instant>.makeStream(bufferingPolicy: .bufferingOldest(1))
             try await speaker.say(text, as: voice.rawValue) { samples in
-                let isHeard = loudspeaker.play(samples)
+                let isHeard = loudspeaker.play(samples, of: answer)
                 first.yield(.now)
                 return isHeard
             }

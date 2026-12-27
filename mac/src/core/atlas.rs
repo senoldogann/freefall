@@ -19,6 +19,7 @@ pub use sketch::{Pressed, Sketch, Step, pressed, sketch, sketch_arriving};
 
 use self::names::is_of_interfaces;
 use self::sketch::{Named, Stand};
+use super::prompt::disarm;
 use super::words::fold;
 
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -798,9 +799,9 @@ pub const NOT_ALL: &str = "(not in this map: filters, lists and buttons inside t
 /// The map of an app as the model reads it, the pages that were used most first. `None` if there is nothing to tell yet.
 pub fn describe(atlas: &Atlas, app: &str, app_name: &str) -> Option<String> {
     let map = atlas.maps.iter().find(|map| map.app == app)?;
-    let tabs: Vec<String> = map.tabs.iter().map(|tab| format!("\"{}\"", tab.name)).collect();
+    let tabs: Vec<String> = map.tabs.iter().map(|tab| format!("\"{}\"", disarm(&tab.name))).collect();
     let tabs = if tabs.is_empty() { String::new() } else { format!("\ntabs: {}", tabs.join(", ")) };
-    let (start, end) = (format!("<map>\n{app_name}{tabs}"), format!("\n{NOT_ALL}\n</map>"));
+    let (start, end) = (format!("<map>\n{}{tabs}", disarm(app_name)), format!("\n{NOT_ALL}\n</map>"));
     let mut places: Vec<&Place> = map.places.iter().filter(|place| place.controls.iter().any(Control::is_told)).collect();
     places.sort_by_key(|place| std::cmp::Reverse(place.visits));
     let text = places.iter().fold(start, |text, place| {
@@ -808,7 +809,7 @@ pub fn describe(atlas: &Atlas, app: &str, app_name: &str) -> Option<String> {
         controls.sort_by_key(|control| std::cmp::Reverse((control.is_proven, control.visits)));
         let room = LONGEST_TOLD.saturating_sub(text.chars().count() + end.chars().count());
         // what does not fit is left out, the least used first
-        let lines = (1..=controls.len()).rev().map(|many| format!("\n{}: {}", place.called.name(), controls[..many].iter().map(|control| control.describe()).collect::<Vec<_>>().join("; ")));
+        let lines = (1..=controls.len()).rev().map(|many| format!("\n{}: {}", disarm(&place.called.name()), controls[..many].iter().map(|control| disarm(&control.describe())).collect::<Vec<_>>().join("; ")));
         match lines.into_iter().find(|line| line.chars().count() <= room) {
             Some(line) => text + &line,
             None => text,

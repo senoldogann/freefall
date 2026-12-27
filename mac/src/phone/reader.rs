@@ -10,7 +10,7 @@ use idevice::tcp::handle::AdapterHandle;
 use tokio::task::AbortHandle;
 use tracing::{info, warn};
 
-use super::{APPS_SERVICE, Phone, PhoneError, Stream, from};
+use super::{APPS_SERVICE, MarkService, Phone, PhoneError, Stream, from, mark_service};
 use crate::ax::AxError;
 use crate::ax::session::{self, Companion, SERVICE, Session, Unanswered, Waiting};
 use crate::front;
@@ -107,14 +107,17 @@ pub(super) async fn end_reader(tunnel: &mut AdapterHandle, services: &RsdHandsha
     Ok(())
 }
 
-pub(super) async fn open_eyes(tunnel: &mut AdapterHandle, services: &mut RsdHandshake) -> Result<(Session, Companion), PhoneError> {
+pub(super) async fn open_eyes(tunnel: &mut AdapterHandle, services: &RsdHandshake, mark: MarkService<'_>) -> Result<(Session, Companion), PhoneError> {
+    mark_service(mark, services, SERVICE);
     // it also keeps silent while the app in front is busy, as one that is just starting; ending it then only makes things
     // worse (github.com/Derrors/iphone-control/issues/416)
     let first = greet_eyes(tunnel, services).await;
     let second = if let Err(PhoneError::Ax(AxError::Stuck)) = first { greet_eyes(tunnel, services).await } else { first };
     match second {
         Err(PhoneError::Ax(AxError::Stuck)) => {
+            mark_service(mark, services, APPS_SERVICE);
             end_reader(tunnel, services).await?;
+            mark_service(mark, services, SERVICE);
             tokio::time::sleep(Duration::from_millis(600)).await;
             greet_eyes(tunnel, services).await
         }
@@ -134,7 +137,11 @@ async fn greet_eyes(tunnel: &mut AdapterHandle, services: &RsdHandshake) -> Resu
 impl Phone {
     /// After something else read the screen, which ends our reading.
     pub async fn reopen_eyes(&mut self) -> Result<(), PhoneError> {
-        let (eyes, companion) = open_eyes(&mut self.route.tunnel, &mut self.route.services).await?;
+        self.reopen_eyes_tracked(&mut |_, _| {}).await
+    }
+
+    pub(crate) async fn reopen_eyes_tracked(&mut self, mark: MarkService<'_>) -> Result<(), PhoneError> {
+        let (eyes, companion) = open_eyes(&mut self.route.tunnel, &self.route.services, mark).await?;
         (self.eyes, self.companion) = (Arc::new(eyes), companion);
         self.calm = None;
         self.guard = Guard::over(&self.eyes, self.route.tunnel.clone(), self.route.services.clone());

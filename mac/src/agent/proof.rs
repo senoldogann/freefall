@@ -123,8 +123,8 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
         Ok(Report { outcome: verdict(found)?, ..report })
     }
 
-    /// Whoever only looks makes way at once when the owner wants something else.
-    fn make_way(&self) -> Result<(), Stop> {
+    /// Whoever only looks, or has not pressed yet, makes way at once when the owner wants something else.
+    pub(super) fn make_way(&self) -> Result<(), Stop> {
         if *self.task.stopped.borrow() { Err(Stop::Ended(Box::new(Outcome::Stopped))) } else { Ok(()) }
     }
 

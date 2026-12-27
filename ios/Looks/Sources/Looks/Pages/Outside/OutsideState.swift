@@ -6,6 +6,7 @@ public struct OutsideState: Equatable, Sendable {
     /// The way into this phone from within.
     public enum Door: Equatable, Sendable {
         case open, opening
+        case failed(String)
         /// Mobile data is the only network, where iOS opens no new way.
         case shutOut
         /// The Mac has not told yet what to go in with.
@@ -60,6 +61,7 @@ public struct OutsideState: Equatable, Sendable {
     private var missingDoor: String? {
         switch door {
         case .open, .opening: nil
+        case .failed: "Telefonun bağlantısı tamamlanmadı"
         case .shutOut: "Telefonun kapısı kapalı"
         case .waitingForMac: "Telefonun kapısı Mac'i bekliyor"
         }

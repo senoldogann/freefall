@@ -115,6 +115,21 @@ pub fn speaks_of_alarms(words: &str) -> bool {
     [" alarm", " sayac", " zamanlayici", " timer", " uyandir"].iter().any(|start| fold(words).contains(start))
 }
 
+/// What to say about a time that stands there without its day although `said` speaks of one. "14:00" alone is the next time it is two, and an hour
+/// before tomorrow's meeting that would be today (the real Claude, 2026-12-27).
+pub fn misses_its_day(name: &str, words: &[String], said: &str, now: DateTime) -> Option<String> {
+    const DAYS: [&str; 27] = [" yarin", " obur gun", " ertesi gun", " gun sonra", " ayin ", " hafta", " ocak ", " subat ", " mart ", " nisan ", " mayis ", " haziran ", " temmuz ", " agustos ", " eylul ", " ekim ", " kasim ", " aralik ", " pazartesi", " sali ", " salin", " saliy", " carsamba", " persembe", " cuma", " cumartesi", " pazar"];
+    let when = match name {
+        "alarm" => words.first(),
+        "remind" => words.get(1),
+        _ => None,
+    }?;
+    let time = clock(when.trim())?;
+    let said = fold(said);
+    let speaks_of_a_day = DAYS.iter().any(|day| said.contains(day));
+    speaks_of_a_day.then(|| format!("it is {} now; write the day before the time, like \"{} {}\"", now.strftime("%A %Y-%m-%d %H:%M"), now.date(), time.strftime("%H:%M")))
+}
+
 /// Reads an order from its name and what stands in quotes after it. `Err` tells the model what is wrong with it.
 pub fn parse(name: &str, words: &[String], now: DateTime) -> Result<Order, String> {
     let word = |at: usize| words.get(at).filter(|word| !word.trim().is_empty());
@@ -185,6 +200,16 @@ fn day(text: Option<&String>, now: DateTime) -> Result<Date, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_time_alone_is_not_enough_where_he_spoke_of_a_day() {
+        let now: DateTime = "2026-12-27 02:30".parse().unwrap_or_default();
+        let misses = |name: &str, words: &[&str], said: &str| misses_its_day(name, &words.iter().map(|word| (*word).to_owned()).collect::<Vec<_>>(), said, now).is_some();
+        assert!(misses("alarm", &["14:00", "Toplantı"], "Yarınki toplantımdan bir saat önceye alarm kur") && misses("remind", &["Süt al", "9:00"], "Salıya süt almayı hatırlat"));
+        assert!(!misses("alarm", &["07:00"], "Sabah yediye alarm kur") && !misses("alarm", &["07:00"], "Salih için yediye alarm kur") && !misses("remind", &["Süt al"], "yarın süt al"));
+        assert!(!misses("alarm", &["2026-12-28 14:00"], "yarın ikiye alarm kur") && !misses("alarm", &["weekdays 06:45"], "pazartesiden cumaya") && !misses("silence", &["14:00"], "yarınki alarmı sil"));
+        assert!(misses("alarm", &["07:00"], "iki gün sonra yediye alarm kur") && misses("alarm", &["07:00"], "ayın 29'unda yediye alarm kur") && misses("alarm", &["07:00"], "29 Aralık'ta yediye"));
+    }
 
     #[test]
     fn orders_are_read_and_sent_as_the_app_expects_them() {

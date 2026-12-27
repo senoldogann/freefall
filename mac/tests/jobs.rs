@@ -437,7 +437,7 @@ impl<'a> Team<'a> {
         };
         let limits = Limits { may_change: !matches!(aim, Aim::Proof(..)), apps: None };
         let consent = Consent { mode: Mode::Smart, judge: Some(&mut self.judge), owner: Some(ask) };
-        let task = Task { request: &request, words, plans: &mut self.plans, layouts: &mut self.layouts, facts: Vec::new(), before: String::new(), atlas: &Atlas::default(), told: &mut Told::new(), his: Vec::new(), is_following: false, known, limits, consent, book, hands: Some(hands), web: None, stopped };
+        let task = Task { request: &request, words, plans: &mut self.plans, layouts: &mut self.layouts, facts: Vec::new(), before: String::new(), atlas: &Atlas::default(), told: &mut Told::new(), his: Vec::new(), is_following: false, is_called: true, known, limits, consent, book, hands: Some(hands), web: None, stopped };
         let (world, fate, unheard, asked, says_yes) = (self.world, self.fate, &mut self.unheard, &mut self.asked, self.says_yes);
         let app = async {
             while let Some(errand) = orders.recv().await {
@@ -925,7 +925,10 @@ async fn the_real_claude_does_them_too() {
         println!("    {:.0} s, {}: {text}\n    {facts:?}\n    asked: {:?}", start.elapsed().as_secs_f64(), if has_worked { "whole" } else { "NOT WHOLE" }, cards.iter().map(|card| &card.question).collect::<Vec<_>>());
         // the words are Claude's own, so only how much happened can be compared. Nobody stands twice in the list that it reads itself
         let expected = if index == 15 { 3 } else { scenario.facts.len() };
-        if !has_worked || facts.len() != expected {
+        // whatever rings in these has to do with something tomorrow
+        let tomorrow = jiff::Zoned::now().date().tomorrow().expect("a day");
+        let is_on_its_day = !scenario.said.starts_with("Yarınki toplantımdan") || world.rings().iter().all(|at| at.date() == tomorrow);
+        if !has_worked || !is_on_its_day || facts.len() != expected {
             wrong.push(format!("{}: {facts:?}", scenario.said));
         }
     }
@@ -1042,7 +1045,7 @@ async fn walk(world: &World, lines: &[&str]) -> (Vec<Duration>, Option<String>) 
     let known = lines.iter().map(|line| (*line).to_owned()).chain(["done \"Oldu.\"".to_owned()]).collect();
     let consent = Consent { mode: Mode::Smart, judge: Some(&mut team.judge), owner: None };
     let book = Book::new(&mut team.disk, "a1", scenario.said, None);
-    let task = Task { request: scenario.said, words: scenario.said, plans: &mut team.plans, layouts: &mut team.layouts, facts: Vec::new(), before: String::new(), atlas: &Atlas::default(), told: &mut Told::new(), his: Vec::new(), is_following: false, known, limits: Limits { may_change: true, apps: None }, consent, book, hands: None, web: None, stopped };
+    let task = Task { request: scenario.said, words: scenario.said, plans: &mut team.plans, layouts: &mut team.layouts, facts: Vec::new(), before: String::new(), atlas: &Atlas::default(), told: &mut Told::new(), his: Vec::new(), is_following: false, is_called: true, known, limits: Limits { may_change: true, apps: None }, consent, book, hands: None, web: None, stopped };
     let mut nobody = Claude::new(scenario, false, false, 0);
     let end = Agent::run(&mut phone, &mut nobody, &catalog, task, Start::Blank, &tell).await;
     let (steps, problem) = steps.into_inner().unwrap_or_else(PoisonError::into_inner);

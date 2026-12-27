@@ -50,7 +50,8 @@ the way is told to it, and does not use the lines the instructions name. Gemini 
 ### Inside the phone
 
 Freefall works behind other apps, and there iOS 27 gives an app no graphics processor and the Neural Engine only with an entitlement of its
-own (Apple's release notes); Apple's own model may be limited there on battery (Apple's developer forum). What is left is the processor.
+own (Apple's release notes); Apple's own model may be limited there on battery (Apple's developer forum). Without that entitlement the processor is left; with it others use the Neural Engine behind
+other apps, where a model of 4B chooses among names in 0.4 to 0.8 s (2026-12-27-mobile-dive.md). We have not tried it.
 86 invented requests in Turkish, "which of these rows is meant", on this Mac, not on the phone:
 
 | Model | Right | Time on the processor |
@@ -134,7 +135,7 @@ of the slowest tenth stays at 1.9 s instead of 1.2.
 
 ## Names the recognizer does not know
 
-The owner lives abroad, so his contacts have names of any language, and the recognizer (DictationTranscriber, tr-TR) writes them as they sound to it. Two
+Contacts have names of any language, and the recognizer (DictationTranscriber, tr-TR) writes them as they sound to it. Two
 others were asked independently, one for a design and one for what is known (Siri, Google, Alexa); both turned down the first draft, which
 respelled every sentence by a small table of letters: with a Jenni in the contacts "Dur. Yeni alarm kur" would have changed.
 

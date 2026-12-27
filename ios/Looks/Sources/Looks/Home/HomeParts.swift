@@ -56,7 +56,7 @@ public struct HomeParts {
 
     /// Text field, stop, or yes and no. Under an answer also what can be done with it, and a second talk button, because the first one shows
     /// what came of it then, and no microphone.
-    public var controls: some View { ControlBar(flight: flight, actions: actions, answer: openAnswer).placed(.controls).besideStage() }
+    public var controls: some View { ControlBar(flight: flight, actions: actions, answer: openAnswer, isListeningOn: state.isListeningOn).placed(.controls).besideStage() }
 
     /// "Açtım." nobody wants to copy, and what went wrong neither.
     private var openAnswer: OpenAnswer? {

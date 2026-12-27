@@ -46,6 +46,8 @@ struct StopIntent: LiveActivityIntent {
 struct ConsentIntent: LiveActivityIntent {
     static let title: LocalizedStringResource = "Freefall'a cevap ver"
     static let isDiscoverable = false
+    /// Whoever holds the locked phone sees the question, too.
+    static let authenticationPolicy: IntentAuthenticationPolicy = .requiresAuthentication
 
     @Parameter(title: "İzin ver")
     var isGiven: Bool

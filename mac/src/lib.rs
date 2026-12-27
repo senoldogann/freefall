@@ -22,6 +22,7 @@ pub mod jobs;
 pub mod keeper;
 pub mod log;
 pub mod memory;
+mod neighbour;
 pub mod phone;
 pub mod picture;
 pub mod ports;

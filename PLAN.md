@@ -9,13 +9,25 @@ One after the other, from the top (`AGENTS.md`, the rule for every message). Wha
 
 In this order since 2026-12-27, agreed with the owner. Nobody opens a pull request for anything new before the line at hand is done.
 
-1. "Hey ajan" is sometimes not heard a second time after a result (the owner, 2026-12-27 02:39, everything else he tried that night worked, also
-   right after the Wi-Fi was switched off: 0.4 s). On his picture the microphone is still in use although the request is over. First found out
-   who holds it, then mended. Proof: ten times "Hey ajan" one after the other, each within some seconds of the last result.
+1. "Hey ajan" is sometimes not heard a second time after a result (the owner, 2026-12-27 02:39; everything else he tried that night worked, also
+   right after the Wi-Fi was switched off: 0.4 s). Found in the phone's own log: Freefall gives the microphone back 1 s after its answer, and the
+   listener of iOS runs without a break, but did not take his words for the phrase (research_notes/2026-12-26-apple.md, 7). Next: he says it ten times, then
+   records the phrase anew and says it ten times more, and the log counts. Built meanwhile, `feat/goes-on-listening`: for 5 s after an answer he can go on speaking without a call. Claude is told that nobody called and leaves alone
+   what was not said to it: of 72 blind sentences none of 32 remarks to others was acted upon and none of 32 requests was left alone. Open, on the phone: ten talks
+   of three requests each, and one evening with a television. If fewer than nine calls of ten are heard even then, line 8 moves up.
 2. The owner renews the Claude sign-in on the Mac before 2027-01-01.
-3. A day off the charger: what the tunnel costs the battery was never measured, and on 2026-12-26 it woke 39 times in 4.5 minutes.
+   Meanwhile built, on `next/2026-12-27`, and put on the phone together on 2026-12-27: a name that is nowhere (below), the day of an alarm (below), which
+   step of the phone's own way in failed (needed before line 4), #68 and #69. Proof: the same three tries as on 2026-12-27, and a name that nobody has.
+   While the phone is not at hand: a lighter simulator for this and every later iOS project, moved up by the owner on 2026-12-27 (research_notes/2026-12-27-simulator.md).
+   Proof: the same tests of the app pass with and without the profile; memory, time and the number of simulators at once measured on this Mac.
+3. A day off the charger: what the tunnel costs the battery was never measured, and on 2026-12-26 it woke 39 times in 4.5 minutes. `tools/power.sh` reads what
+   the battery has given since the last time; hours on the charger do not count. Half a day with the tunnel of the app, half a day without.
+   #75 (both lines of a resting phone fall silent, not only the first) comes after that and is measured by itself. It needs an hour of rest on mobile data and then a
+   request; if the way is lost there, it is not taken.
 4. The phone goes to iOS 27.3.1 (F8) as soon as the first three are done, not only on 12 January: what breaks then has more days to be mended. Before
-   that the image that an update removes is taken off once, to see that the service brings it back.
+   that the image that an update removes is taken off once, to see that the service brings it back. And two things that Mobile Dive does better
+   (research_notes/2026-12-27-mobile-dive.md): the Mac is told the port the phone announces instead of always calling 49152, and a pairing that iOS has forgotten is
+   made anew at home. Today both would close every way from outside without a word.
 5. The owner's own requests, first what went wrong, then the slowest tenth, which take 62 % of his waiting. The log tells his requests from
    tests. First of all (J3): the agent goes on too early while he does his part. `Runner::watch` takes a page that has changed and
    holds still for done, so when iOS wanted a phrase three times it took the page back after the first (2026-12-26 18:42). Built the same
@@ -29,13 +41,16 @@ In this order since 2026-12-27, agreed with the owner. Nobody opens a pull reque
    of 239 names from a public list: nobody else taken for somebody who is in the contacts. Open: the app on the phone, his yes to the contacts, and
    ten names in his own voice.
    Then the nearest place without a screen, built 2026-12-26 (`near`, `Places.near`): on the Mac, for 12 kinds of places with Turkish words in the middle of
-   Helsinki and Tampere, the first one was of the right kind 24 of 24 times, 0.2 to 0.7 s instead of 8 to 10. On the phone 2026-12-26: 0.5 to 1.2 s without
+   two cities, the first one was of the right kind 24 of 24 times, 0.2 to 0.7 s instead of 8 to 10. On the phone 2026-12-26: 0.5 to 1.2 s without
    a thought, the way there in 4.4 s with two. What was just answered is known
    to Claude for three minutes: "haritada göster" 1.7 s and "ikincisine yol tarifi aç" 2.3 s, both the right place, instead of an empty map after 4.1. Open: behind other apps, by the Action button, where iOS may not tell the place. Then weather, and the slowest tenth, first of all questions to the internet: a second thought after the search
    (2.3 of 12.7 s, 2026-12-26 22:14) is gone since the same evening, 20 of 20 made-up questions are one line instead of 11. Open: the search itself, 6 s.
-   An alarm "an hour before tomorrow's meeting" was set for today first and then again for tomorrow by the real Claude, in a job at 02:30 at night
-   (tests/jobs.rs, 2026-12-27): a value that is kept for the next part has to carry its day.
-   Whoever is not found: on 2026-12-27 the phone looked 20 s for a name that was nowhere in WhatsApp, in one step.
+   An alarm "an hour before tomorrow's meeting" was set for today by the real Claude, because "14:00" alone is the next time it is two. Since 2026-12-27 a time without
+   its day is sent back where he spoke of a day, and a part of a job names the date: 6 of 6 right at the first try, at night, when it had been wrong twice.
+   Whoever is not found: on 2026-12-27 the phone looked 20 s for a name that was nowhere in WhatsApp. What a search has found is gone through once now, and not at all where
+   the app says that there is nothing. Open: the time on the phone.
+   From the comparison with Mobile Dive and the check before the repository becomes public: the yes on the lock screen wants an unlocked phone, and a new Mac his face (built
+   2026-12-27; open: tried once on the locked phone); no picture of a page on which a card, an IBAN or a code was hidden; a finger that does not skip lines. "Durdur" now also stops a step that waits for the second opinion (`mac/tests/stop.rs`).
    Pages read with half the questions brought 2 % on made-up pages; the check for the phone lies on `perf/half-the-questions`.
 6. Without the Mac the phone does by itself what needs no thought: abilities and opening apps, nothing that has to be copied to it. Who thinks
    then is chosen on the page "Beyin": the Claude app through its intent "Ask Claude" in Shortcuts, which counts toward the owner's
@@ -73,18 +88,18 @@ In this order since 2026-12-27, agreed with the owner. Nobody opens a pull reque
 - [x] F7 Work away from home. Lockdown refuses whoever comes through a VPN, RemotePairing does not: the Mac was introduced to
       the phone once (`freefall install`, nothing to see on the phone) and comes through the owner's Tailscale network, at home,
       too, so that the tunnel is open when he leaves. Proof 2026-12-25: connected in 0.7 s, the regression set 4 of 4 right in
-      0.16 to 1.34 s, not slower than in the home network. Proof 2026-12-25, in the owner's own use: the tunnel opened at home at
-      15:28 went along to mobile data and was still open 84 min later; seven requests over it, 0.3 to 9.5 s, one of 26 s because
+      0.16 to 1.34 s, not slower than in the home network. Proof 2026-12-25, in the owner's own use: the tunnel opened at home
+      went along to mobile data and was still open 84 min later; seven requests over it, 0.3 to 9.5 s, one of 26 s because
       of a hang that #2 ends. iOS opens this door only while the phone is on some Wi-Fi, so a tunnel that is lost outside stays
       lost until then.
 
-- [ ] F8 iOS 27.3.1. The phone runs 27.2 beta 4 (24B5110a), which expires on 2027-01-19 and lacks 137 and more security fixes.
+- [ ] F8 iOS 27.3.1. The phone runs a beta that expires in January.
       The owner updates it before 12 January, with beta updates off and a backup made; every proof above is from the beta. Then
       the regression set, F2, F5, F6, F7, V2 and B5 again, and the build written next to them. If Xcode's developer image is
       gone afterwards, the service has Xcode bring it back by itself. Proof: all of it on the new build.
 
 - [x] F9 A new version reaches phone and Mac while the phone is away: `tools/deliver.sh`, over Tailscale, as soon as the phone is on some
-      Wi-Fi (#31). Proof 2026-12-25: seven times that evening into a Wi-Fi in another house, the app answered afterwards; both parts in 53 s
+      Wi-Fi (#31). Proof 2026-12-25: seven times into another Wi-Fi, the app answered afterwards; both parts in 53 s
       since the app is 47 instead of 62 MB (#48). If the phone leaves the Wi-Fi meanwhile, the Mac gets in again only at the next one.
 
 ## 2 Speed

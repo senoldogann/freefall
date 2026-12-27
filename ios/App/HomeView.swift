@@ -37,7 +37,7 @@ struct HomeView: View {
             Button("İzin ver") { assistant.decide(onNewcomer: true) }
             Button("Reddet", role: .cancel) { assistant.decide(onNewcomer: false) }
         } message: {
-            Text("Başka bir Mac bu iPhone'u yönetmek istiyor. Bunu sen başlatmadıysan reddet.")
+            Text("Bir Mac bu iPhone'u yönetmek istiyor. Bunu sen başlatmadıysan reddet.")
         }
         .alert("Dinleyemiyorum", isPresented: .constant(problem != nil), presenting: problem) { _ in
             Button("Tamam") { problem = nil }
@@ -64,6 +64,7 @@ struct HomeView: View {
         state.steps = assistant.shownJob?.steps ?? []
         state.isReading = assistant.isReading
         state.hasPlaces = assistant.hasPlaces
+        state.isListeningOn = assistant.isListeningOn
         return state
     }
 
@@ -81,6 +82,7 @@ struct HomeView: View {
     private var actions: HomeActions {
         HomeActions(
             talk: { Task { await talk() } },
+            beginWriting: assistant.beginWriting,
             stop: assistant.stop,
             answer: assistant.answer,
             ask: assistant.ask,
@@ -97,6 +99,8 @@ struct HomeView: View {
     }
 
     private func talk() async {
+        // here his finger says that he is done, and never that he calls
+        if assistant.phase == .listening { return await assistant.endSentence() }
         do { try await assistant.listen() } catch { problem = Assistant.reason(for: error) }
     }
 

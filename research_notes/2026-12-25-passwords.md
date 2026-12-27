@@ -109,7 +109,7 @@ RULES TAKEN OVER
   Source: tr.lproj files of SafariServices, SafariFoundation, TextInput, AuthenticationServices, PasswordManagerUI and LocalAuthenticationUIService in the iOS 27.2 runtime (searchable with /private/tmp/claude-501/-Users-dogan-Desktop-Freefall/e522ca43-8eee-4b06-b705-e01352dee215/scratchpad/bin/loc.py)
 - **The password, passkey, passcode and Sign in with Apple windows belong to their own system processes, so they can probably be recognised by bundle id instead of by words.** (likely, code, iOS 27.2 build 24B8117)
   System apps in iOS 27.2: com.apple.AuthenticationServicesUI, com.apple.AutoFillSuggestions, com.apple.LocalAuthenticationUIService, com.apple.AuthKitUIService, com.apple.AccountAuthenticationDialog, com.apple.AMSUIAuthenticationViewService, com.apple.CredentialSharingService, com.apple.Passwords. `ax::bundle_id` in Freefall can already ask any element for its app.
-  Source: Info.plist files under RuntimeRoot/Applications of the iOS 27.2 runtime; /Users/dogan/Desktop/Freefall/mac/src/ax/mod.rs
+  Source: Info.plist files under RuntimeRoot/Applications of the iOS 27.2 runtime; mac/src/ax/mod.rs
 - **An attached hardware keyboard hides the on-screen keyboard and with it the suggestion bar. The virtual keyboard has to be detached before a login field is focused. Whether Safari's own login panel still appears with it is unclear.** (likely, community, 2026-07-26)
   Flutter's AutoFill report: "make sure Connect Hardware Keyboard is unchecked so the software keyboard and its QuickType bar are shown". Apple: the on-screen keyboard has to be called back with the Eject key. WebKit opens the keyboard only if the user is interacting, or if a hardware keyboard is attached, so an accessibility press alone may not be enough.
   Source: https://github.com/flutter/flutter/issues/190037 ; https://support.apple.com/guide/iphone/switch-between-keyboards-iph5948b3f2e/27/ios/27 ; WebKit WKContentViewInteraction.mm
@@ -175,7 +175,7 @@ RULES TAKEN OVER
   Source: /Applications/Xcode.app/Contents/Developer/Platforms/iPhoneOS.platform/Developer/SDKs/iPhoneOS.sdk/System/Library/Frameworks/AuthenticationServices.framework/Modules/AuthenticationServices.swiftmodule/arm64e-apple-ios.swiftinterface
 - **Freefall has no protection for passwords today. Field values go to Claude, Claude may type into password fields, pictures of any page are allowed, and most of iOS's login buttons are not recognised as a risk.** (verified, code, working tree of 2026-12-25, about 01:00, the plan rests on it)
   `screen::render` prints every field's value, `agent::write` checks only `takes_text()`, which includes Role::Password, and `agent::read` also feeds the early thinking. In guard.rs Risk::SignIn becomes Rule::Trust in Mode::Full. None of its phrases match "Sürdür", "Kullan: …", "… parolası", "Parolayı Doldur", "Parolayı Otomatik Doldur", "Parola ile Sürdür" or "Parolayı Göster".
-  Source: /Users/dogan/Desktop/Freefall/mac/src/agent.rs, /Users/dogan/Desktop/Freefall/mac/src/core/screen.rs, /Users/dogan/Desktop/Freefall/mac/src/core/guard.rs, /Users/dogan/Desktop/Freefall/mac/src/serve.rs
+  Source: mac/src/agent.rs, mac/src/core/screen.rs, mac/src/core/guard.rs, mac/src/serve.rs
 
 ## Options
 
