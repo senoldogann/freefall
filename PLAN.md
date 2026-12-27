@@ -16,7 +16,8 @@ In this order since 2026-12-27, agreed with the owner. Nobody opens a pull reque
    what was not said to it: of 72 blind sentences none of 32 remarks to others was acted upon and none of 32 requests was left alone. Open, on the phone: ten talks
    of three requests each, and one evening with a television. If fewer than nine calls of ten are heard even then, line 8 moves up.
    On 2026-12-27 nobody listened after three of nine answers behind other apps, all of them long: iOS 27.2 opens no microphone there that was closed more
-   than 3 s ago. It stays open from his last word until he could go on (#128); with that, three of three long answers, 8 to 10 s, over mobile data. Open: seven more.
+   than 3 s ago. It stays open from his last word until he could go on (#128); with that, seven of seven long answers, up to 21 s, over mobile data and in his own use. Open: three more, and a call
+   during an answer, which was refused twice and uses the open microphone now.
 2. Built, on `next/2026-12-27`, and put on the phone together on 2026-12-27: a name that is nowhere (below), the day of an alarm (below), which
    step of the phone's own way in failed (needed before line 4), #68 and #69. Proof: the same three tries as on 2026-12-27, and a name that nobody has.
    While the phone is not at hand: a lighter simulator for this and every later iOS project, moved up by the owner on 2026-12-27 (research_notes/2026-12-27-simulator.md).
