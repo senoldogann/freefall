@@ -54,7 +54,7 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         if !self.phone.is_in_reach() {
             return String::new();
         }
-        let (maps, told) = maps(request, self.catalog, self.task.atlas, self.task.told, &self.now);
+        let (maps, told) = maps(request, &self.catalog, self.task.atlas, self.task.told, &self.now);
         *self.task.told = told;
         maps
     }
