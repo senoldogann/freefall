@@ -22,8 +22,29 @@ env:
   DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
 
 jobs:
+  changes:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      mac: ${{ steps.parts.outputs.mac }}
+      tailnet: ${{ steps.parts.outputs.tailnet }}
+      packages: ${{ steps.parts.outputs.packages }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 2
+          sparse-checkout: .github
+      - id: parts
+        # Compare the tested merge with its base, including deleted paths.
+        shell: bash
+        run: git diff --no-renames --name-only -z HEAD^1 HEAD | bash .github/check-parts.sh >> "$GITHUB_OUTPUT"
+
   mac:
-    if: github.event_name == 'pull_request' || inputs.part == 'all' || inputs.part == 'mac'
+    needs: changes
+    if: >-
+      !cancelled() && (needs.changes.result == 'failure' || needs.changes.outputs.mac == 'true' ||
+      inputs.part == 'all' || inputs.part == 'mac')
     runs-on: xcode-27
     timeout-minutes: 20
     defaults:
@@ -47,7 +68,10 @@ jobs:
 
   # changes seldom, and needs a Mac: the network code under it is another one on Linux
   tailnet:
-    if: github.event_name == 'pull_request' || inputs.part == 'all' || inputs.part == 'tailnet'
+    needs: changes
+    if: >-
+      !cancelled() && (needs.changes.result == 'failure' || needs.changes.outputs.tailnet == 'true' ||
+      inputs.part == 'all' || inputs.part == 'tailnet')
     runs-on: xcode-27
     timeout-minutes: 10
     defaults:
@@ -63,7 +87,10 @@ jobs:
       - run: GOTOOLCHAIN=auto go test . -run TestPhone -count=1 -timeout 120s
 
   packages:
-    if: github.event_name == 'pull_request' || inputs.part == 'all' || inputs.part == 'packages'
+    needs: changes
+    if: >-
+      !cancelled() && (needs.changes.result == 'failure' || needs.changes.outputs.packages == 'true' ||
+      inputs.part == 'all' || inputs.part == 'packages')
     runs-on: xcode-27
     timeout-minutes: 20
     steps:
