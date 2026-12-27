@@ -37,7 +37,6 @@ use crate::core::account::SignIn;
 use crate::core::catalog::Catalog;
 use crate::core::schedule::{self};
 use crate::core::screen::Screen;
-use crate::core::words::fold;
 use crate::handover::Verdict;
 use crate::jobs::Runner;
 use crate::keeper::Keeper;
@@ -51,7 +50,7 @@ use asleep::reach;
 use heed::within;
 use known::{Known, Lesson};
 use membership::{SignIns, watch_sign_in};
-use talk::{Conversation, Guess, judge};
+use talk::{Conversation, Guess, judge, may_be_all};
 use work::{Begun, Unproven, Wish};
 
 const TICK: Duration = Duration::from_secs(1);
@@ -377,7 +376,7 @@ impl Service {
                     if !self.choices.now().opens_when_asked && phone.is_locked().await? {
                         continue;
                     }
-                    if words.split_whitespace().count() < 2 || guess.as_ref().is_some_and(|last| fold(&last.words) == fold(&words)) {
+                    if !may_be_all(&words, guess.as_ref()) {
                         continue;
                     }
                     let nothing = Screen::default();
@@ -404,15 +403,7 @@ impl Service {
                         app.send(ToApp::Known { text: words });
                         continue;
                     }
-                    guess = match self.think_ahead(words, Some(screen), guess.take(), &catalog).await {
-                        // it was only a guess: the sentence itself gets a fresh conversation
-                        Err(error) => {
-                            warn!(%error, "thinking ahead failed");
-                            self.talk.start_over();
-                            None
-                        }
-                        Ok(guess) => Some(guess),
-                    };
+                    guess = self.think_ahead(words, Some(screen), guess.take(), &catalog).await;
                     continue;
                 }
                 told = news.next() => {

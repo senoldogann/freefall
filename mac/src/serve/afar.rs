@@ -8,13 +8,14 @@ use std::time::{Duration, Instant};
 use tokio::net::TcpStream;
 use tokio::sync::watch;
 use tokio::task::JoinHandle;
-use tracing::{info, warn};
+use tracing::info;
 
 use super::asleep::{go_over, reach};
 use super::heed::within;
-use super::talk::Guess;
+use super::talk::{Guess, may_be_all};
 use super::work::{Begun, Wish};
-use super::{now, BETWEEN_SEARCHES, SHORT_PAUSE, ServeError, Service, TICK, may_repair, next, repair, rest};
+use super::{now, BETWEEN_SEARCHES, SENTENCE, SHORT_PAUSE, ServeError, Service, TICK, may_repair, next, repair, rest};
+use crate::abilities;
 use crate::afar::{GOES_ON_LATER, Reach};
 use crate::bridge::{BridgeDevice, BridgeSender, Pump};
 use crate::companion::{Companion, FromApp, ToApp};
@@ -23,7 +24,6 @@ use crate::core::conceal;
 use crate::core::guard;
 use crate::core::schedule;
 use crate::core::screen::Screen;
-use crate::core::words::fold;
 use crate::phone::{Phone, PhoneError};
 use crate::ports::Device;
 use crate::remote;
@@ -99,10 +99,11 @@ impl Within {
         tokio::spawn(async move { device.bring_back().await });
     }
 
-    /// The page, if it was read lately and is not our own. One he asks for a code on is read again, because codes were taken out of it.
-    fn page(&mut self, words: &str) -> Option<Screen> {
+    /// The page and when reading it began, if that was lately and it is not our own. One he asks for a code on is read again, because codes were
+    /// taken out of it.
+    fn page(&mut self, words: &str) -> Option<(Instant, Screen)> {
         let is_his = |(begun, page): &(Instant, Screen)| begun.elapsed() < FRESH && page.bundle_id != guard::OWN && !conceal::asks_for_code(words);
-        self.seen.take().filter(is_his).map(|(_, page)| page)
+        self.seen.take().filter(is_his)
     }
 }
 
@@ -203,6 +204,7 @@ impl Service {
         let mut within_phone = Within::new();
         let mut last_heard = Instant::now();
         let mut hearing: Option<(String, Instant)> = None;
+        let mut last_word: Option<Instant> = None;
         let mut asked: Option<Asked> = None;
         let mut ticks = tokio::time::interval(TICK);
         ticks.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
@@ -229,7 +231,9 @@ impl Service {
                 true => is_there(open) && self.needs_the_phone(),
                 false => last_heard.elapsed() >= BEFORE_GOING_IN,
             };
-            let is_quiet = asked.is_none() && hearing.is_none() && guess.is_none() && !is_reading;
+            // what was understood at once is not asked about, and nothing else may begin before he has it
+            let is_speaking = last_word.is_some_and(|last| last.elapsed() < SENTENCE);
+            let is_quiet = asked.is_none() && hearing.is_none() && !is_speaking && guess.is_none() && !is_reading;
             let is_idle = has_reason && is_quiet;
             let has_part = is_ready && is_quiet && self.has_work(true);
             let Within { pump, reading, .. } = &mut within_phone;
@@ -248,11 +252,21 @@ impl Service {
                 }
                 phone = &mut search, if !is_ready || is_idle => return Ok(Some(phone)),
                 () = is_pause, if !is_reading => {
-                    if let Some((words, _)) = hearing.take() {
-                        let page = within_phone.page(&words);
+                    let Some((words, _)) = hearing.take() else { continue };
+                    match within_phone.page(&words) {
+                        _ if !may_be_all(&words, guess.as_ref()) => {}
+                        Some(seen) if abilities::at_hand(&words, &seen.1).is_some() => {
+                            // he sees what he names, so nobody has to think, and nobody waits whether more comes
+                            within_phone.seen = Some(seen);
+                            if let Some(app) = &app {
+                                app.send(ToApp::Known { text: words });
+                            }
+                        }
                         // without the page he would be told that there is none
-                        if page.is_some() || !within_phone.is_ready {
-                            *guess = self.guess_from_afar(words, page, guess.take()).await;
+                        None if within_phone.is_ready => {}
+                        seen => {
+                            let catalog = self.catalog.clone();
+                            *guess = self.think_ahead(words, seen.map(|(_, page)| page), guess.take(), &catalog).await;
                         }
                     }
                     continue;
@@ -360,6 +374,7 @@ impl Service {
                 }
                 Some(FromApp::Hearing { text }) => {
                     let is_known = self.known(&text, &self.catalog).is_some();
+                    last_word = Some(Instant::now());
                     hearing = (!is_known).then(|| (text.clone(), Instant::now()));
                     within_phone.look();
                     if let Some(app) = app.as_ref().filter(|_| is_known) {
@@ -368,25 +383,10 @@ impl Service {
                 }
                 Some(FromApp::Task { id, text }) => {
                     hearing = None;
+                    last_word = None;
                     asked = Some(Asked { id, text, since: Instant::now() });
                 }
                 _ => {}
-            }
-        }
-    }
-
-    /// He paused, so whoever thinks is asked already.
-    async fn guess_from_afar(&mut self, words: String, page: Option<Screen>, last: Option<Guess>) -> Option<Guess> {
-        if words.split_whitespace().count() < 2 || last.as_ref().is_some_and(|last| fold(&last.words) == fold(&words)) {
-            return last;
-        }
-        let catalog = self.catalog.clone();
-        match self.think_ahead(words, page, last, &catalog).await {
-            Ok(guess) => Some(guess),
-            Err(error) => {
-                warn!(%error, "thinking ahead failed");
-                self.talk.start_over();
-                None
             }
         }
     }
@@ -397,7 +397,7 @@ impl Service {
         if !self.is_begun(id) {
             let catalog = self.catalog.clone();
             let page = within_phone.page(text);
-            let wish = Wish { id, is_watched: true, request: text, words: text, is_new_talk: false, page: page.as_ref(), share: None };
+            let wish = Wish { id, is_watched: true, request: text, words: text, is_new_talk: false, page: page.as_ref().map(|(_, page)| page), share: None };
             let reach = match within_phone {
                 Within { device, pump, is_ready: true, .. } => Reach::Bridge(device, pump),
                 _ => Reach::Afar,
@@ -418,5 +418,25 @@ impl Service {
             app.send_about(id, ToApp::Failed { text: GOES_ON_LATER.into() });
         }
         self.tell_all(id, app.as_ref())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// What he names is pressed on the page that was read before he paused, so that page must not look newer than it is.
+    #[test]
+    fn a_page_keeps_its_age_until_it_is_too_old() {
+        let mut within_phone = Within::new();
+        let begun = Instant::now();
+        let page = |bundle_id: &str| Screen { bundle_id: bundle_id.into(), ..Screen::default() };
+        within_phone.seen = Some((begun, page("com.example.app")));
+        assert_eq!(within_phone.page("Devam'a bas").map(|(begun, _)| begun), Some(begun));
+        assert!(within_phone.page("Devam'a bas").is_none(), "nobody has put it back");
+        within_phone.seen = Some((begun.checked_sub(FRESH).expect("this Mac has run for longer"), page("com.example.app")));
+        assert!(within_phone.page("Devam'a bas").is_none(), "too old");
+        within_phone.seen = Some((begun, page(guard::OWN)));
+        assert!(within_phone.page("Devam'a bas").is_none(), "our own");
     }
 }
