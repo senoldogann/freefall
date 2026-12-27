@@ -104,8 +104,10 @@ actor Keeper {
     func moved(to network: Network) async {
         guard network != self.network || !state.hasWay else { return }
         if network != self.network { note("network \(network.rawValue)") }
+        let hasMoved = network != self.network
         self.network = network
-        change { $0.isShutOut = network == .mobile }
+        // what failed in the last network is no news about this one
+        change { ($0.isShutOut, $0.routeFailures) = (network == .mobile, hasMoved && !$0.hasWay ? nil : $0.routeFailures) }
         await check()
     }
 

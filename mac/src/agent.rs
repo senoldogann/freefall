@@ -111,6 +111,8 @@ pub struct Task<'a, M> {
     pub layouts: &'a mut Layouts,
     /// What is remembered about the owner and fits this.
     pub facts: Vec<String>,
+    /// He called for it. Otherwise it was heard after an answer and may have been said to somebody else (`prompt::NOT_CALLED`).
+    pub is_called: bool,
     /// What he said last and what he heard (`prompt::before`).
     pub before: String,
     /// The maps of his apps, and those that this conversation has heard.
@@ -447,7 +449,7 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
             },
         };
         // he looks at what he names, so nobody is asked where it is
-        if !is_asked && task.known.is_empty() && task.request == task.words {
+        if !is_asked && task.is_called && task.known.is_empty() && task.request == task.words {
             task.known = abilities::at_hand(task.words, &now).unwrap_or_default();
         }
         Self::new(phone, catalog, task, now, notify).solve(brain, is_asked).await
@@ -601,10 +603,12 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
                 _ => None,
             };
             (self.notify)(Event::Step { line: line.clone(), ms: ms(start), problem: problem.clone() });
+            // names from pages and appointments of others stand in all of these
             let result = match &next {
-                Ok(Next::Said { text, .. }) if line.starts_with("web ") => &format!("<web>{}</web>", prompt::disarm(text)),
-                Ok(Next::Said { text, .. } | Next::Read(text) | Next::Instead { text, .. }) => text,
-                _ => problem.as_deref().unwrap_or("ok"),
+                Ok(Next::Said { text, .. }) if line.starts_with("web ") => format!("<web>{}</web>", prompt::disarm(text)),
+                Ok(Next::Read(text)) => text.clone(),
+                Ok(Next::Said { text, .. } | Next::Instead { text, .. }) => prompt::disarm(text),
+                _ => prompt::disarm(problem.as_deref().unwrap_or("ok")),
             };
             walk.results.push(format!("{line}: {result}"));
             match &next {
@@ -759,7 +763,7 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
                 }
             }
             Action::Order(name, words) => {
-                if let Some(why) = order::misses_its_day(&name, &words, &format!("{} {}", self.task.words, self.task.book.goal()), now()) {
+                if let Some(why) = order::misses_its_day(&name, &words, &format!("{} {} {}", self.task.before, self.task.words, self.task.book.goal()), now()) {
                     return refuse(why);
                 }
                 let order = order::parse(&name, &words, now()).or_else(refuse)?;

@@ -40,7 +40,6 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         // asked each time, with the place: that a page to sign in was opened before says nothing about where this one signs in
         let title = format!("{} ({})", button.label, offer.title());
         self.ask_consent(Risk::SignIn, self.task.book.times(Risk::SignIn), &title).await?;
-        self.make_way()?;
         self.task.book.pressed(&self.now, &title, now())?;
         self.steps.push(atlas::Step::Turned);
         (self.notify)(Event::Look { place: offer.place.clone() });
@@ -85,7 +84,7 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         if let Verdict::Ask(risk, times) = guard::judge(risk, &self.record) {
             self.ask_consent(risk, times + self.task.book.times(risk), control).await?;
         }
-        // he may have stopped it while the second opinion was being formed
+        // he may have stopped it while the control was looked for
         self.make_way()?;
         Ok(self.task.book.pressed(&self.now, control, now())?)
     }
@@ -113,7 +112,10 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         let page = self.heading();
         let goal = self.task.book.goal();
         let question = Question { risk, times, owner: self.task.words, people: &self.people, part: &goal, app: &self.now.app, page: &page, control, written: &self.written, trail: &self.trail };
-        match self.task.consent.find(&question, self.task.book.answer()).await? {
+        let step = self.task.consent.find(&question, self.task.book.answer()).await?;
+        // he may have stopped it meanwhile, and what is in the book counts as done until somebody has looked
+        self.make_way()?;
+        match step {
             Step::Free => {
                 self.was_harmless = true;
                 self.denials = 0;

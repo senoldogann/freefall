@@ -78,10 +78,11 @@ extension OwnWay {
     }
 
     private var door: OutsideState.Door {
-        if let routeProblem { return .failed(routeProblem) }
         if state.hasWay { return .open }
         if !state.isIntroduced { return .waitingForMac }
-        return state.isShutOut ? .shutOut : .opening
+        // on mobile data nobody tries, and what failed before says nothing about the one thing that helps there
+        if state.isShutOut { return .shutOut }
+        return routeProblem.map { .failed($0) } ?? .opening
     }
 
     private var routeProblem: String? {

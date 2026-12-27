@@ -37,6 +37,11 @@ const TIME_TO_GREET: Duration = Duration::from_secs(3);
 /// A phone that has gone says nothing, so it is asked now and then while the app is on the line.
 const KNOCKS: TcpKeepalive = TcpKeepalive::new().with_time(Duration::from_secs(20)).with_interval(Duration::from_secs(5)).with_retries(4);
 
+/// Apps from before 2026-12-27 listen only after a call and do not say so.
+fn was_called() -> bool {
+    true
+}
+
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum FromApp {
@@ -68,7 +73,12 @@ pub enum FromApp {
     Hearing { text: String },
     /// Sent again with the same `id` if the connection broke before anything came of it.
     /// `is_called`: he called for it. Otherwise the microphone was still open after an answer, and it may have been said to somebody else.
-    Task { id: String, text: String, is_called: bool },
+    Task {
+        id: String,
+        text: String,
+        #[serde(default = "was_called")]
+        is_called: bool,
+    },
     /// The owner's answer to `ToApp::Ask` or to what a job needs. `about` is the `Inquiry::id` of what he had before him: one that has expired
     /// must not answer the next.
     Consent { about: String, is_given: bool },
@@ -390,6 +400,7 @@ mod tests {
     #[test]
     fn both_sides_speak_the_same_lines() {
         let read = |line: &str| serde_json::from_str::<FromApp>(line).ok();
+        assert_eq!(read(r#"{"type":"task","id":"a1","text":"saat kaç"}"#), Some(FromApp::Task { id: "a1".into(), text: "saat kaç".into(), is_called: true }), "an app from before");
         assert_eq!(read(r#"{"type":"task","id":"a1","text":"saat kaç","is_called":false}"#), Some(FromApp::Task { id: "a1".into(), text: "saat kaç".into(), is_called: false }));
         assert_eq!(read(r#"{"type":"consent","about":"Göndereyim mi?\nAli, WhatsApp\nGeliyorum","is_given":true}"#), Some(FromApp::Consent { about: "Göndereyim mi?\nAli, WhatsApp\nGeliyorum".into(), is_given: true }));
         assert_eq!(read(r#"{"type":"stop","id":"a1"}"#), Some(FromApp::Stop { id: "a1".into() }));

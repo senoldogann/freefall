@@ -159,15 +159,16 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         let (found, pages) = self.search_further_down(name).await?;
         // a talk opens at its end, and whoever reads it there must not find himself among old messages
         let is_talk = pages == 0 && self.now.items.iter().any(|item| item.role.takes_text() && item.role != Role::Search);
-        // a finger on the bar above closes many a menu, so none goes there before something has moved. What a search has found was begun at its top
-        if found.is_some() || is_talk || is_searched_for || !(pages > 0 || self.scroll(Direction::Up, false).await?) {
+        // a finger on the bar above closes many a menu, so none goes there before something has moved
+        if found.is_some() || is_talk || !(pages > 0 || self.scroll(Direction::Up, false).await?) {
             return Ok(found);
         }
         self.scroll_to_top().await?;
         if let Some(item) = self.appears(name, Duration::ZERO).await? {
             return Ok(Some(item));
         }
-        if screen::reads_much_the_same(&self.now, &before) {
+        // the results of a search are what they are: nobody goes through them twice
+        if is_searched_for || screen::reads_much_the_same(&self.now, &before) {
             return Ok(None);
         }
         let (found, _) = self.search_further_down(name).await?;

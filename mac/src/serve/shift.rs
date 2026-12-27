@@ -45,9 +45,10 @@ pub fn left_over(jobs: &Jobs) -> Option<Begun> {
     Some(Begun { id: job.id.clone(), result: ToApp::Failed { text } })
 }
 
-/// Whoever thinks says with an empty no that this was not said to him (`prompt::NOT_CALLED`).
-fn is_not_for_us(result: &ToApp) -> bool {
-    matches!(result, ToApp::Failed { text } if text.is_empty())
+/// Whether this was his, for the memory and for the next request. What nobody called for was only if something came of it: whoever thinks
+/// says with an empty no that it was not said to him (`prompt::NOT_CALLED`), and he may be stopped before he can.
+fn was_for_us(wish: &Wish<'_>, result: &ToApp) -> bool {
+    wish.is_watched && (wish.is_called || matches!(result, ToApp::Done { text } | ToApp::Answer { text } if !text.is_empty()))
 }
 
 /// Whether something the owner says while the service is busy counts afterwards as well. Everything else was about something
@@ -91,6 +92,7 @@ impl Service {
         }
         // what he says about the memory itself no model has a part in
         if wish.is_watched
+            && wish.is_called
             && let Some(command) = self.keeper.command(wish.words, now().date())
         {
             if let Some(guess) = guess {
@@ -102,7 +104,7 @@ impl Service {
             };
         }
         // most of what is done without a thought is done on the screen, but another app is opened by ours
-        if matches!(reach, Reach::Afar) && self.known(wish.request, catalog).is_some_and(|known| !afar::work_without_screen(&known.lines)) {
+        if matches!(reach, Reach::Afar) && wish.is_called && self.known(wish.request, catalog).is_some_and(|known| !afar::work_without_screen(&known.lines)) {
             if let Some(guess) = guess {
                 self.forget(&guess);
             }
@@ -117,7 +119,7 @@ impl Service {
             self.runner.step_aside(now());
             let result = self.told(outcome)?;
             // what was not said to us changes nothing
-            if wish.is_watched && !is_not_for_us(&result) {
+            if was_for_us(&wish, &result) {
                 self.talk.before = match &result {
                     ToApp::Done { text } | ToApp::Answer { text } if !text.is_empty() => Some((wish.words.to_owned(), text.clone(), Instant::now())),
                     _ => None,
@@ -126,7 +128,8 @@ impl Service {
             self.hear(&wish, &result, &way, approved);
             return Ok(Some(result));
         };
-        self.hear(&wish, &ToApp::Done { text: String::new() }, &way, approved);
+        // it became a job, so it was a request
+        self.hear(&Wish { is_called: true, ..wish }, &ToApp::Done { text: String::new() }, &way, approved);
         info!(parts = job.parts.len(), "a job");
         jobs::save(&mut self.jobs, job)?;
         self.last = None;
@@ -157,7 +160,7 @@ impl Service {
 
     /// What he said is for the memory. What was planned he said long ago.
     fn hear(&mut self, wish: &Wish<'_>, result: &ToApp, way: &[String], approved: Vec<String>) {
-        if wish.is_watched && !is_not_for_us(result) {
+        if was_for_us(wish, result) {
             self.keeper.hear(remember::turn(wish.words, result, way, approved), now().date());
         }
     }

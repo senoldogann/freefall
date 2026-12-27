@@ -13,18 +13,20 @@ public struct FollowUp: Equatable, Sendable {
     var hasJob: Bool
     /// Whoever speaks to a locked phone may be somebody else.
     var isLocked: Bool
+    /// Whether what he said was meant for us only the Mac can have judged, and without that a television would set the alarms.
+    var isJudgeThere: Bool
     /// Music or a video, perhaps what he has just asked for: its words are not his, and it would become quieter under an open microphone.
     var isOtherSoundPlaying: Bool
 
-    public init(wasSpoken: Bool, count: Int, wasInVain: Bool, hasJob: Bool, isLocked: Bool, isOtherSoundPlaying: Bool) {
+    public init(wasSpoken: Bool, count: Int, wasInVain: Bool, hasJob: Bool, isLocked: Bool, isJudgeThere: Bool, isOtherSoundPlaying: Bool) {
         (self.wasSpoken, self.count, self.wasInVain) = (wasSpoken, count, wasInVain)
-        (self.hasJob, self.isLocked, self.isOtherSoundPlaying) = (hasJob, isLocked, isOtherSoundPlaying)
+        (self.hasJob, self.isLocked, self.isJudgeThere, self.isOtherSoundPlaying) = (hasJob, isLocked, isJudgeThere, isOtherSoundPlaying)
     }
 
     /// After so many he calls again.
     static let most = 5
 
-    public var isDue: Bool { wasSpoken && count < Self.most && !(count > 0 && wasInVain) && !hasJob && !isLocked && !isOtherSoundPlaying }
+    public var isDue: Bool { wasSpoken && count < Self.most && !(count > 0 && wasInVain) && !hasJob && !isLocked && isJudgeThere && !isOtherSoundPlaying }
 
     /// How long he has to begin. Alexa waits five seconds and Google eight; every second more is one in which others are heard.
     public static let patience = Duration.seconds(5)

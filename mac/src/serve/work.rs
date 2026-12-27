@@ -17,7 +17,7 @@ use crate::companion::{Companion, FromApp, ToApp};
 use crate::consent::Consent;
 use crate::core::action;
 use crate::core::catalog::Catalog;
-use crate::core::guard::Limits;
+use crate::core::guard::{Limits, Mode};
 use crate::core::habit;
 use crate::core::inquiry::Inquiry;
 use crate::core::job::Alone;
@@ -175,6 +175,7 @@ impl Service {
         };
         // whoever says "hayır, o değil" does not want the same again, but he says it once and not for every part of the job that it becomes
         if wish.share.is_none()
+            && wish.is_called
             && let Some((pattern, _)) = self.last_habit.take_if(|(_, since)| habit::is_correction(wish.words) || since.elapsed() > REGRET)
             && habit::is_correction(wish.words)
         {
@@ -182,12 +183,13 @@ impl Service {
             self.habits.forget(&pattern)?;
         }
         let known = match &wish.share {
-            None if guess.is_none() => self.known(wish.request, catalog),
+            // a way that is known is gone without a thought, and nobody would ask whether this was said to us
+            None if guess.is_none() && wish.is_called => self.known(wish.request, catalog),
             Some(Share { alone: Some(alone), .. }) => self.known_part(alone, catalog),
             _ => None,
         };
         // what he names stands on the page he looks at: then nothing else of that name is meant, and nobody has to say where it is
-        let at_hand = page.or(guess.as_ref().map(|guess| &guess.screen)).filter(|_| known.as_ref().is_none_or(Known::is_page)).and_then(|page| abilities::at_hand(wish.request, page));
+        let at_hand = page.or(guess.as_ref().map(|guess| &guess.screen)).filter(|_| wish.is_called && known.as_ref().is_none_or(Known::is_page)).and_then(|page| abilities::at_hand(wish.request, page));
         let (known, guess) = match at_hand {
             Some(lines) => {
                 if let Some(guess) = guess {
@@ -233,7 +235,12 @@ impl Service {
         let start = Instant::now();
         // nobody watches planned work, so there is nobody to ask
         let (ask, mut questions) = mpsc::unbounded_channel();
-        let mode = if wish.is_watched { self.choices.now().mode(now()) } else { self.choices.now().mode_for_plans(now()) };
+        let mode = match (wish.is_watched, wish.is_called) {
+            // whoever judges knows only the words, and they may have been said to somebody else
+            (true, false) => Mode::Ask,
+            (true, true) => self.choices.now().mode(now()),
+            (false, _) => self.choices.now().mode_for_plans(now()),
+        };
         // with a guess they were told already
         let facts = if is_ahead { Vec::new() } else { self.keeper.tell(wish.request, is_following, now().date()) };
         // what was planned, and a part of a job, is not about what he has just heard
@@ -250,7 +257,7 @@ impl Service {
             Some(Share { part, proof: None, .. }) => Book::new(&mut self.jobs, wish.id, wish.words, Some(*part)),
             Some(Share { part, proof: Some(_), .. }) => Book::shut(&mut self.jobs, wish.id, wish.words, *part),
         };
-        let task = Task { request: wish.request, words: wish.words, plans: &mut self.plans, layouts: &mut self.layouts, facts, before, atlas: self.keeper.maps.now(), told: &mut self.talk.told, his: self.keeper.his(), is_following, known: lines, limits, consent, book, hands, web, stopped };
+        let task = Task { request: wish.request, words: wish.words, plans: &mut self.plans, layouts: &mut self.layouts, facts, before, atlas: self.keeper.maps.now(), told: &mut self.talk.told, his: self.keeper.his(), is_following, is_called: wish.is_called, known: lines, limits, consent, book, hands, web, stopped };
         let mut open_question: Option<(Inquiry, oneshot::Sender<bool>)> = None;
         let mut open_order: Option<(String, oneshot::Sender<Result<String, String>>)> = None;
         let is_bridged = pump.is_some();

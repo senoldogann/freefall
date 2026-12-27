@@ -76,7 +76,7 @@ async fn what_a_search_has_found_is_gone_through_once_at_most() {
     let ideas = (0..60).map(|index| format!("button Grup {index}\n")).collect::<String>();
     let scene = |results: &str| format!("== net.whatsapp.WhatsApp WhatsApp\n# liste\ntitle Sohbetler\nsearch Ara\nbutton Baran -> baran\n# results\nsearch Ara\nbutton Kapat -> back\n{results}# baran\nback Geri\ntitle Baran\n");
     // the results, whether he is among them, and how often the page is moved for that
-    let cases = [(format!("[none] text Sonuç yok\n{ideas}"), false, 0), (ideas.clone(), false, 5), (format!("{ideas}~button Selim Su -> baran\n"), true, 5)];
+    let cases = [(format!("[none] text Sonuç yok\n{ideas}"), false, 0), (ideas.clone(), false, 6), (format!("{ideas}~button Selim Su -> baran\n"), true, 5)];
     for (results, is_there, moves) in cases {
         let world = World::staged(Scene::read(&scene(&results)), &[], &[], Pace { answer: Duration::from_millis(12), blank: Duration::ZERO });
         let mut team = Team::new(&["find \"WhatsApp\" \"Selim Su\"", "tap \"Selim Su\"", "done \"Açık.\""], &["harmless"]);
@@ -84,6 +84,22 @@ async fn what_a_search_has_found_is_gone_through_once_at_most() {
         carry_out(&world, "Selim'i bul", Vec::new(), &mut team).await;
         assert_eq!((world.page().as_str() == "baran", team.claude.asked.len(), world.moves()), (is_there, if is_there { 1 } else { 2 }, moves));
     }
+}
+
+/// Whoever read on in the results is below the first of them, and the first may have the name in another order.
+#[tokio::test(start_paused = true)]
+async fn the_first_results_of_a_search_are_seen_again() {
+    let ideas = (0..60).map(|index| format!("button Grup {index}\n")).collect::<String>();
+    let scene = |first: &str| format!("== net.whatsapp.WhatsApp WhatsApp\n# liste\ntitle Sohbetler\nsearch Ara\n# results\nsearch Ara\nbutton Kapat -> back\nbutton {first} -> baran\n{ideas}# baran\nback Geri\ntitle Baran\n");
+    let world = |first: &str| World::staged(Scene::read(&scene(first)), &[], &[], Pace { answer: Duration::from_millis(12), blank: Duration::ZERO });
+    let above = world("Selim Su");
+    let mut team = Team::new(&["find \"WhatsApp\" \"Selim Su\"", "scroll down", "scroll down", "tap \"Selim Su\"", "done \"Açık.\""], &["harmless"]);
+    carry_out(&above, "Selim'i bul", Vec::new(), &mut team).await;
+    assert_eq!(above.page().as_str(), "baran");
+    let mut team = Team::new(&["find \"WhatsApp\" \"Selim Su\"", "tap \"Selim Su\""], &["harmless"]);
+    team.claude.then(&["fail \"Yok.\""]);
+    carry_out(&world("Su Selim"), "Selim'i bul", Vec::new(), &mut team).await;
+    assert!(team.claude.asked[1].contains("only \"Su Selim\""), "{}", team.claude.asked[1]);
 }
 
 #[tokio::test(start_paused = true)]

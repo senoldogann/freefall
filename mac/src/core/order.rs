@@ -118,7 +118,7 @@ pub fn speaks_of_alarms(words: &str) -> bool {
 /// What to say about a time that stands there without its day although `said` speaks of one. "14:00" alone is the next time it is two, and an hour
 /// before tomorrow's meeting that would be today (the real Claude, 2026-12-27).
 pub fn misses_its_day(name: &str, words: &[String], said: &str, now: DateTime) -> Option<String> {
-    const DAYS: [&str; 13] = [" yarin", " obur gun", " ertesi gun", " hafta", " pazartesi", " sali ", " salin", " saliy", " carsamba", " persembe", " cuma", " cumartesi", " pazar"];
+    const DAYS: [&str; 27] = [" yarin", " obur gun", " ertesi gun", " gun sonra", " ayin ", " hafta", " ocak ", " subat ", " mart ", " nisan ", " mayis ", " haziran ", " temmuz ", " agustos ", " eylul ", " ekim ", " kasim ", " aralik ", " pazartesi", " sali ", " salin", " saliy", " carsamba", " persembe", " cuma", " cumartesi", " pazar"];
     let when = match name {
         "alarm" => words.first(),
         "remind" => words.get(1),
@@ -208,6 +208,7 @@ mod tests {
         assert!(misses("alarm", &["14:00", "Toplantı"], "Yarınki toplantımdan bir saat önceye alarm kur") && misses("remind", &["Süt al", "9:00"], "Salıya süt almayı hatırlat"));
         assert!(!misses("alarm", &["07:00"], "Sabah yediye alarm kur") && !misses("alarm", &["07:00"], "Salih için yediye alarm kur") && !misses("remind", &["Süt al"], "yarın süt al"));
         assert!(!misses("alarm", &["2026-12-28 14:00"], "yarın ikiye alarm kur") && !misses("alarm", &["weekdays 06:45"], "pazartesiden cumaya") && !misses("silence", &["14:00"], "yarınki alarmı sil"));
+        assert!(misses("alarm", &["07:00"], "iki gün sonra yediye alarm kur") && misses("alarm", &["07:00"], "ayın 29'unda yediye alarm kur") && misses("alarm", &["07:00"], "29 Aralık'ta yediye"));
     }
 
     #[test]
