@@ -91,9 +91,9 @@ In this order since 2026-12-27, agreed with the owner. Nobody opens a pull reque
       the app rang and nobody could come in, because iOS had taken its listening socket away and it did not notice (#19). Open:
       that fix on the phone, then the proof.
 - [x] F4 Nothing irreversible without consent: rule plus second isolated Claude. Proof 2026-12-24: 33 of 33 cases right.
-- [~] F5 Schedules, also on a locked phone. Proof 2026-12-24: woke, unlocked, did it, spoke, locked again. Failed once on 2026-12-27: the passcode
+- [x] F5 Schedules, also on a locked phone. Proof 2026-12-24: woke, unlocked, did it, spoke, locked again. Failed once on 2026-12-27: the passcode
       page did not come, because the Mac pressed exactly two keys and iOS lost some of them. It takes two to five; since #89 it presses until the page is
-      there, 4 of 4 times from a dark screen (4.9 to 7.8 s). Open: a planned job on the locked phone with it.
+      there. Proof the same day: a planned job after 47 min of a locked phone, open after 7.8 s and done 8.9 s later.
 - [x] F6 Double Back Tap starts listening behind any app. Proof 2026-12-24: confirmed by the owner.
 - [x] F7 Work away from home. Lockdown refuses whoever comes through a VPN, RemotePairing does not: the Mac was introduced to
       the phone once (`freefall install`, nothing to see on the phone) and comes through the owner's Tailscale network, at home,
