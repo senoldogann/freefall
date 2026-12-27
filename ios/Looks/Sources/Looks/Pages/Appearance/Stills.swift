@@ -95,12 +95,15 @@ struct StillPicture: View {
 }
 
 private extension CGImage {
-    /// A part of it with a memory of its own; that of `cropping(to:)` keeps the whole picture alive.
+    /// A part of it with a memory of its own; that of `cropping(to:)` keeps the whole picture alive. Nil if nothing was drawn: now and then the
+    /// renderer gives back a picture that is all transparent (twice on the machines of GitHub, 2026-12-27), and that must not be kept.
     func cut(to part: CGRect) -> CGImage? {
         guard let window = cropping(to: part), let space = window.colorSpace,
               let context = CGContext(data: nil, width: window.width, height: window.height, bitsPerComponent: 8, bytesPerRow: 0, space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
         else { return nil }
         context.draw(window, in: CGRect(x: 0, y: 0, width: window.width, height: window.height))
+        // every look covers its whole ground, so one point tells
+        guard let first = context.data?.assumingMemoryBound(to: UInt8.self), first[3] > 0 else { return nil }
         return context.makeImage()
     }
 }
