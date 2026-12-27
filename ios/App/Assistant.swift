@@ -97,6 +97,12 @@ final class Assistant {
     @ObservationIgnored private var saving: Task<Void, Never>?
     /// The request at hand makes sense in every word.
     @ObservationIgnored fileprivate var isClear = false
+    /// How the words so far end, counted once for each change of them, never for each poll.
+    @ObservationIgnored private var closing = Closing.unknown
+    /// Pauses longer than the clear path's, after which he went on: what stood there, and how long.
+    @ObservationIgnored private var pauses: [(Closing, Int)] = []
+    /// The words of this request were spoken and not typed.
+    @ObservationIgnored private var wasHeard = false
 
     /// The microphone is open after an answer, which stays on the screen until he says something.
     private(set) var isListeningOn = false
@@ -351,7 +357,7 @@ final class Assistant {
         guard !request.isEmpty, !phase.isBusy else { return }
         turnToOwner()
         mouth.holdBreath()
-        heard = request
+        (heard, wasHeard) = (request, false)
         hearing = Task { handOver() }
     }
 
@@ -599,6 +605,9 @@ final class Assistant {
             var lastNews = ContinuousClock.now
             var hasEnded = false
             isClear = false
+            pauses = []
+            wasHeard = false
+            var lastVoice = ear.lastVoice
             let reading = Task {
                 do {
                     var last = ""
@@ -613,7 +622,16 @@ final class Assistant {
                 }
                 hasEnded = true
             }
-            while !hasEnded, !Task.isCancelled, !isOver(since: lastNews, patience: patience) { try? await Task.sleep(for: .milliseconds(20)) }
+            while !hasEnded, !Task.isCancelled, !isOver(since: lastNews, patience: patience) {
+                // he went on after a pause: the words lag the voice by some 0.2 s, so what stands
+                // written now is what stood at the pause, settled; his new words are not written yet
+                if ear.lastVoice > lastVoice {
+                    let pause = ear.lastVoice - lastVoice
+                    if pause > .milliseconds(400), !heard.isEmpty, !isListeningOn { pauses.append((closing, Int(pause / .milliseconds(1)))) }
+                    lastVoice = ear.lastVoice
+                }
+                try? await Task.sleep(for: .milliseconds(20))
+            }
             if Task.isCancelled { return reading.cancel() }
             if isClear || isListeningOn || heard.isEmpty {
                 // every word is understood, or there is none; how the recognizer would still polish them does not matter
@@ -650,6 +668,7 @@ final class Assistant {
         // the last words of a sentence can come after its end, and would bring its island back
         guard phase == .listening else { return }
         heard = text
+        (closing, wasHeard) = (Closing.of(text), true)
         #if DEBUG
         if ear.rehearsal != nil { link.send(.note("heard \(text)")) }
         #endif
@@ -662,6 +681,15 @@ final class Assistant {
 
     fileprivate func handOver() {
         tellTimes()
+        // counted for a week before any pause is shortened: numbers and classes, never a word of his
+        if !heard.isEmpty, wasHeard {
+            wasHeard = false
+            let counted = [Closing.closed, .open, .unknown].compactMap { kind -> String? in
+                let mine = pauses.filter { $0.0 == kind }
+                return mine.isEmpty ? nil : "\(kind.rawValue)=\(mine.count)/\(mine.reduce(0) { $0 + $1.1 })"
+            }
+            link.send(.note("pauses \(counted.joined(separator: " "))\(counted.isEmpty ? "" : " ")end=\(closing.rawValue) clear=\(isClear) quiet=\(Int((ContinuousClock.now - ear.lastVoice) / .milliseconds(1)))"))
+        }
         lastTurn = .now
         guard !heard.isEmpty else {
             if returnToJob() { return }
