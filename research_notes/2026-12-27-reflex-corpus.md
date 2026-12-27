@@ -290,3 +290,16 @@ correct, 56 left, 0 wrong (run once after all changes). Timing (Linux only, clea
 sentences x 200 repeats = 153,000 calls): median 0.2114 ms, p95 0.8212 ms, p99 1.5545 ms, max 12.7244 ms.
 Linux Swift 6.2 `swift build` passed; `swift test` passed 68 tests in 7 suites. Mac/iOS/Rust tests were not
 run (`cargo` not available). PR 91 stays draft and gets the new commit.
+
+## Three exams by writers who knew nothing of it (Mac, 2026-12-27)
+
+`dev.tsv` and `held.tsv` come from the same writers, and rules that passed both still did wrong things. So three times three new writers wrote 180 sentences each, for
+another day and hour, without having seen the rules, the corpus or the talk. They are kept out of this repository, so that nobody aims at them.
+
+| | Plain orders understood, before and after | Acted upon wrongly, before and after |
+|---|---|---|
+| First (25 December 13:10) | 23 and 36 of 45 | 1 and 0 |
+| Second (12 January 16:40) | 23 and 46 of 74 | 0 and 0 |
+| Third (18 March 09:20), run once before the last two small rules | 23 and 33 of 85 | 3 and 0 |
+
+The third is the honest one: nobody had been told anything of it. Four sentences of it came into `dev.tsv` afterwards with "-".

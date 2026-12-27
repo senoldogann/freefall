@@ -79,7 +79,7 @@ struct CorpusTests {
             else if actual != "-" { wrong.append("\(columns[0]): \(sentence): expected \(expected), got \(actual)") }
         }
         #expect(wrong.isEmpty, "misunderstood: \(wrong.joined(separator: " | "))")
-        #expect(correct >= 440, "correct \(correct), expected at least 440")
+        #expect(correct >= 690, "correct \(correct), expected at least 690")
     }
 
     @Test func theKnownMistakesAreInTheDevelopmentSet() throws {

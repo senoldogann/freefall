@@ -356,6 +356,8 @@ private struct Request {
             return word.plain.count > 3 && ["a", "e", "ya", "ye"].contains { word.plain.hasSuffix($0) }
         }
         if hasDative && !isOwn { return nil }
+        // "cuma raporunu hatırlat": the report of every Friday, or on Friday
+        if left.count == 1, !isOwn, moment.clock == nil, moment.day != nil || moment.part != nil { return nil }
         let action: Word?
         if ["mak", "mek"].contains(where: lastPlain.hasSuffix), lastPlain.count > 4, !["yemek", "ekmek"].contains(lastPlain) {
             action = Word(said: String(last.said.dropLast(3)), plain: String(lastPlain.dropLast(3)), ending: nil)
@@ -434,6 +436,7 @@ private struct Request {
         "ve", "ama", "veya", "ya", "yok", "hayir", "degil", "pardon", "yani", "diye", "gibi", "kadar", "eger", "varsa", "yoksa", "gerektigini", "gerek", "hep", "de", "da",
         "sonra", "once", "her", "hafta", "haftaya", "gelecek", "onumuzdeki", "ayin", "gunleri", "saat", "saatte", "dakika", "aksama", "sabaha", "ogleye", "geceye",
         "arasi", "rica", "etsem", "zahmet", "unutma", "haric", "haricinde", "disinda", "sadece", "yalniz", "gitsin", "bakalim", "bakayim",
+        "dun", "dunku", "onceden", "zamandi",
     ]
     private static let calendarWords = ["pazartesi", "sali", "carsamba", "persembe", "cuma", "ocak", "ocag", "subat", "nisan", "mayis", "haziran", "temmuz", "agustos", "eylul", "ekim", "kasim", "aralik", "yarin", "bugun"]
     /// "varınca", "binince", "arayacağım": something has to happen first, or is a sentence of its own.
