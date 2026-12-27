@@ -117,7 +117,9 @@ pub async fn close<D: Device>(which: &Which, phone: &mut D, catalog: &Catalog) -
     }
     let root = ax::front_app(phone.eyes()).await?;
     let before = ax::bundle_id(phone.eyes(), root).await?;
-    if matches!(which, Which::Only(_)) {
+    // the card of the one app he looks at is the first one already
+    let is_first = matches!(which, Which::Only(_)) && apps == [before.as_str()];
+    if matches!(which, Which::Only(_)) && !is_first {
         // then its card is the first one, however many are open
         for app in &apps {
             phone.open(app, None).await?;
@@ -125,7 +127,13 @@ pub async fn close<D: Device>(which: &Which, phone: &mut D, catalog: &Catalog) -
     }
     phone.perform(&Command::Show(Place::Apps)).await?;
     let enough = if matches!(which, Which::Only(_)) { apps.len() } else { usize::MAX };
-    let swept = sweep(phone, &is_wanted, enough).await;
+    let mut swept = sweep(phone, &is_wanted, enough).await;
+    // below Control Center and the notifications it is called the app in front, too. Opening it takes away what lies over it
+    if is_first && matches!(swept, Err(Trouble::Refused(_)) | Ok(Swept { closed: 0, left: 0 })) {
+        phone.open(&before, None).await?;
+        phone.perform(&Command::Show(Place::Apps)).await?;
+        swept = sweep(phone, &is_wanted, enough).await;
+    }
     // nobody wants to be left in the app switcher, whatever came of it
     let back = if matches!(which, Which::AllBut(_)) || is_wanted(&before) { HOME_SCREEN } else { &before };
     phone.open(back, None).await?;
