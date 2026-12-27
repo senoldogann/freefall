@@ -14,7 +14,7 @@ use super::asleep::{go_over, reach};
 use super::heed::within;
 use super::talk::Guess;
 use super::work::{Begun, Wish};
-use super::{now, BETWEEN_SEARCHES, SHORT_PAUSE, ServeError, Service, TICK, may_repair, next, repair, rest};
+use super::{now, BETWEEN_SEARCHES, SENTENCE, SHORT_PAUSE, ServeError, Service, TICK, may_repair, next, repair, rest};
 use crate::afar::{GOES_ON_LATER, Reach};
 use crate::bridge::{BridgeDevice, BridgeSender, Pump};
 use crate::companion::{Companion, FromApp, ToApp};
@@ -75,6 +75,12 @@ async fn read(reading: &mut Option<Reading>) -> Option<(Instant, Screen)> {
     page.map(|page| (begun, page))
 }
 
+/// Whether what was asked ahead still counts, with this page in front. Our own app makes way for the one he was in, so a question about our page
+/// counts only as long as that is seen to be there.
+fn still_counts(guess: &Guess, page: Option<&Screen>) -> bool {
+    guess.screen.bundle_id != guard::OWN || page.is_some_and(|page| page.bundle_id == guard::OWN)
+}
+
 impl Within {
     fn new() -> Self {
         let (sender, pump) = BridgeSender::new();
@@ -89,6 +95,12 @@ impl Within {
         self.reading = Some((Instant::now(), tokio::spawn(async move { device.read_front("", &Screen::default()).await.ok() })));
     }
 
+    /// Reads the page once more, however lately that was done.
+    fn look_again(&mut self) {
+        self.seen = None;
+        self.look();
+    }
+
     /// Nobody waits for it, but what was read before is over.
     fn bring_back(&mut self) {
         if let Some((_, reading)) = self.reading.take() {
@@ -99,9 +111,9 @@ impl Within {
         tokio::spawn(async move { device.bring_back().await });
     }
 
-    /// The page, if it was read lately and is not our own. One he asks for a code on is read again, because codes were taken out of it.
+    /// The page, if it was read lately. One he asks for a code on is read again, because codes were taken out of it.
     fn page(&mut self, words: &str) -> Option<Screen> {
-        let is_his = |(begun, page): &(Instant, Screen)| begun.elapsed() < FRESH && page.bundle_id != guard::OWN && !conceal::asks_for_code(words);
+        let is_his = |(begun, _): &(Instant, Screen)| begun.elapsed() < FRESH && !conceal::asks_for_code(words);
         self.seen.take().filter(is_his).map(|(_, page)| page)
     }
 }
@@ -272,6 +284,13 @@ impl Service {
                 _ = ticks.tick() => {
                     self.look_at_limit();
                     self.catch_up(guess, app.as_ref())?;
+                    // nobody has finished that sentence, and everything else would wait for it
+                    if asked.is_none()
+                        && last_heard.elapsed() >= SENTENCE
+                        && let Some(guess) = guess.take()
+                    {
+                        self.forget(&guess);
+                    }
                     let is_watching = self.runner.is_watching(now());
                     if is_ready && is_quiet
                         && let Some(line) = app.as_mut()
@@ -350,7 +369,12 @@ impl Service {
                 }
                 Some(FromApp::Listening) => within_phone.look(),
                 // our own app is in front, and he was somewhere else
-                Some(FromApp::StepAside) if within_phone.is_ready => within_phone.bring_back(),
+                Some(FromApp::StepAside) if within_phone.is_ready => {
+                    within_phone.bring_back();
+                    if let Some(guess) = guess.take_if(|guess| !still_counts(guess, None)) {
+                        self.forget(&guess);
+                    }
+                }
                 // the tunnel of the app has an address of its own in the private network
                 Some(FromApp::Place { address, port }) => {
                     if let Some(port) = way::told(store::anywhere(&self.udid)?.as_ref(), address, port) {
@@ -368,6 +392,10 @@ impl Service {
                 }
                 Some(FromApp::Task { id, text, is_called }) => {
                     hearing = None;
+                    // whoever was asked is thinking meanwhile, so this look seldom costs any time
+                    if guess.as_ref().is_some_and(|guess| !still_counts(guess, None) && fold(&guess.words) == fold(&text)) {
+                        within_phone.look_again();
+                    }
                     asked = Some(Asked { id, text, is_called, since: Instant::now() });
                 }
                 _ => {}
@@ -397,6 +425,15 @@ impl Service {
         if !self.is_begun(id) {
             let catalog = self.catalog.clone();
             let page = within_phone.page(text);
+            let guess = match guess {
+                Some(wrong) if !still_counts(&wrong, page.as_ref()) => {
+                    self.forget(&wrong);
+                    None
+                }
+                guess => guess,
+            };
+            // our own page may have been read before our app made way, so without a guess it is read again
+            let page = page.filter(|page| page.bundle_id != guard::OWN);
             let wish = Wish { id, is_watched: true, request: text, words: text, is_called, is_new_talk: false, page: page.as_ref(), share: None };
             let reach = match within_phone {
                 Within { device, pump, is_ready: true, .. } => Reach::Bridge(device, pump),
@@ -418,5 +455,68 @@ impl Service {
             app.send_about(id, ToApp::Failed { text: GOES_ON_LATER.into() });
         }
         self.tell_all(id, app.as_ref())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::bridge::{BridgeOp, BridgeReply};
+
+    const WORDS: &str = "bu sayfada ne yazıyor";
+    const OTHER: &str = "com.example.app";
+
+    fn page(bundle_id: &str) -> Screen {
+        Screen { bundle_id: bundle_id.into(), ..Screen::default() }
+    }
+
+    fn asked_about(screen: Screen) -> Guess {
+        Guess { words: WORDS.into(), screen, is_following: false }
+    }
+
+    /// The phone reads the page, and this app is in front.
+    async fn sees(within_phone: &mut Within, bundle_id: &str) {
+        let (id, op) = within_phone.pump.next().await;
+        assert!(matches!(op, BridgeOp::ReadFront { .. }), "{op:?}");
+        within_phone.pump.answer(id, BridgeReply::Screen { screen: page(bundle_id), secrets: Vec::new(), is_still: true });
+        within_phone.seen = read(&mut within_phone.reading).await;
+    }
+
+    /// He pressed a button in another app, and ours comes to the front for a moment. What was asked in that moment is about the wrong page.
+    #[tokio::test]
+    async fn a_question_about_our_page_ends_when_our_app_makes_way() {
+        let mut within_phone = Within { is_ready: true, ..Within::new() };
+        within_phone.look();
+        sees(&mut within_phone, guard::OWN).await;
+        let guess = asked_about(within_phone.page(WORDS).expect("while he speaks our page is as good as any"));
+        within_phone.bring_back();
+        assert!(!still_counts(&guess, None), "nobody knows yet what is there now");
+        let (id, op) = within_phone.pump.next().await;
+        assert_eq!(op, BridgeOp::BringBack);
+        within_phone.pump.answer(id, BridgeReply::Ok);
+        within_phone.look();
+        sees(&mut within_phone, OTHER).await;
+        let now = within_phone.page(WORDS);
+        assert_eq!(now.as_ref().map(|page| page.bundle_id.as_str()), Some(OTHER));
+        assert!(!still_counts(&guess, now.as_ref()));
+    }
+
+    /// Our app may also leave by itself, and then nobody says so.
+    #[tokio::test]
+    async fn our_page_is_looked_for_once_more_when_he_is_done() {
+        for (in_front, counts) in [(guard::OWN, true), (OTHER, false)] {
+            let mut within_phone = Within { is_ready: true, seen: Some((Instant::now(), page(guard::OWN))), ..Within::new() };
+            within_phone.look();
+            assert!(within_phone.reading.is_none(), "it was read just now");
+            within_phone.look_again();
+            sees(&mut within_phone, in_front).await;
+            assert_eq!(still_counts(&asked_about(page(guard::OWN)), within_phone.page(WORDS).as_ref()), counts, "{in_front}");
+        }
+    }
+
+    #[test]
+    fn a_question_about_another_app_needs_no_second_look() {
+        assert!(still_counts(&asked_about(page(OTHER)), None));
+        assert!(still_counts(&asked_about(Screen::default()), None), "nobody can read the phone");
     }
 }
