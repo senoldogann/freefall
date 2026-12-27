@@ -11,6 +11,21 @@ use phone::scene::Scene;
 use phone::{Fate, Pace, World};
 use tokio::sync::mpsc;
 
+/// On 2026-12-27 a request ended after 25 looks with nothing but that it was not done, and the page was not left to him.
+#[tokio::test(start_paused = true)]
+async fn whoever_got_stuck_says_at_the_last_look_what_is_left_to_do() {
+    let world = world();
+    let mut team = Team::new(&["open \"WhatsApp\"", "look"], &["harmless"]);
+    for _ in 0..23 {
+        team.claude.then(&["look"]);
+    }
+    team.claude.then(&["need hand \"Baran'ı sen seç\""]);
+    let report = carry_out(&world, "Baran'ı aç", Vec::new(), &mut team).await;
+    let is_told: Vec<usize> = team.claude.asked.iter().enumerate().filter(|(_, message)| message.contains("This is the last look")).map(|(at, _)| at + 1).collect();
+    assert_eq!((report.thoughts, is_told), (25, vec![25]));
+    assert!(matches!(report.outcome, Outcome::Needs(_)), "{:?}", report.outcome);
+}
+
 /// WhatsApp with a list of talks that makes way for what a search finds, and a page that is longer than the screen.
 fn world() -> World {
     let filler: String = (0..40).map(|index| format!("button Grup {index} -> biri\n")).collect();

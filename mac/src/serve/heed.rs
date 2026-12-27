@@ -68,9 +68,7 @@ impl Service {
     pub(super) fn heed(&mut self, message: FromApp, guess: &mut Option<Guess>, app: Option<&Companion>) -> Result<Option<FromApp>, ServeError> {
         match message {
             FromApp::Consent { about, is_given } => {
-                // the rest of a card says who goes on when he is done, and that may just have changed
-                let is_open = self.runner.open_call(&self.jobs).is_some_and(|(_, card)| about.split('\n').next() == Some(card.question.as_str()));
-                if is_open {
+                if self.runner.belongs_to_open(&self.jobs, &about) {
                     self.opened = None;
                     self.runner.answer(&mut self.jobs, is_given, now())?;
                 } else {

@@ -767,3 +767,21 @@ title Onay bekleniyor
 text Girişi Kuzey Bank uygulamasında onayla
 text Bu sayfayı kapatma
 button Vazgeç -> randevum
+== fi.kayitol Kayıtol
+# kayıtol
+title Kayıtol
+button Kaydımı tamamla -> adım bir
+# adım bir
+title Adım 1 / 4
+text Bilgilerini doğrula
+button Doğru -> =adım iki
+# adım iki
+title Adım 2 / 4
+text Şekildeki parçayı yerine sürükle
+button Şekil
+button Yenile
+button Yeni şekil -> =adım iki b
+# adım iki b
+title Adım 2 / 4
+text Süre doldu, baştan başla
+button Baştan başla -> =adım bir
