@@ -10,6 +10,7 @@ use tokio::sync::watch;
 use tokio::task::JoinHandle;
 use tracing::{info, warn};
 
+use super::appointment::BEFORE_OWED;
 use super::asleep::{go_over, reach};
 use super::heed::within;
 use super::talk::Guess;
@@ -78,7 +79,7 @@ async fn read(reading: &mut Option<Reading>) -> Option<(Instant, Screen)> {
 /// Whether what was asked ahead still counts, with this page in front. Our own app makes way for the one he was in, so a question about our page
 /// counts only as long as that is seen to be there.
 fn still_counts(guess: &Guess, page: Option<&Screen>) -> bool {
-    guess.screen.bundle_id != guard::OWN || page.is_some_and(|page| page.bundle_id == guard::OWN)
+    guess.thought.as_ref().is_none_or(|thought| thought.screen.bundle_id != guard::OWN) || page.is_some_and(|page| page.bundle_id == guard::OWN)
 }
 
 impl Within {
@@ -306,6 +307,9 @@ impl Service {
                     {
                         self.forget(&guess);
                     }
+                    if is_quiet && last_heard.elapsed() > BEFORE_OWED && !self.has_work(true) {
+                        self.tell_owed(app.as_ref())?;
+                    }
                     let is_watching = self.runner.is_watching(now());
                     if is_ready && is_quiet
                         && let Some(line) = app.as_mut()
@@ -316,6 +320,7 @@ impl Service {
                             self.watch(reach.again(), &catalog, Some(line)).await?;
                         }
                         while let Some(plan) = schedule::due(self.plans.all(), now()).filter(|_| !self.runner.is_undisturbed(&self.jobs, now())) {
+                            self.debts.owe(&plan, now())?;
                             self.plans.begin(plan.id, now())?;
                             self.keep_appointment_from_afar(&plan, reach.again(), &catalog, line).await?;
                             last_heard = Instant::now();
@@ -386,8 +391,9 @@ impl Service {
                 // our own app is in front, and he was somewhere else
                 Some(FromApp::StepAside) if within_phone.is_ready => {
                     within_phone.bring_back();
-                    if guess.take_if(|guess| !still_counts(guess, None)).is_some() {
+                    if let Some(wrong) = guess.take_if(|guess| !still_counts(guess, None)) {
                         self.talk.start_over();
+                        *guess = wrong.without_thought();
                     }
                 }
                 // the tunnel of the app has an address of its own in the private network
@@ -398,7 +404,7 @@ impl Service {
                     }
                 }
                 Some(FromApp::Hearing { text }) => {
-                    let is_known = self.known(&text, &self.catalog).is_some();
+                    let is_known = self.known(&text, &self.catalog, self.talk.just_now()).is_some();
                     hearing = (!is_known).then(|| (text.clone(), Instant::now()));
                     within_phone.look();
                     if let Some(app) = app.as_ref().filter(|_| is_known) {
@@ -420,7 +426,7 @@ impl Service {
 
     /// He paused, so whoever thinks is asked already.
     async fn guess_from_afar(&mut self, words: String, page: Option<Screen>, last: Option<Guess>) -> Option<Guess> {
-        if words.split_whitespace().count() < 2 || last.as_ref().is_some_and(|last| fold(&last.words) == fold(&words)) {
+        if words.split_whitespace().count() < 2 || last.as_ref().is_some_and(|last| last.thought.is_some() && fold(&last.words) == fold(&words)) {
             return last;
         }
         let catalog = self.catalog.clone();
@@ -444,7 +450,7 @@ impl Service {
                 // the same words are asked once more, and whoever answered them already may take for done what nobody did; what he heard last goes along
                 Some(wrong) if !still_counts(&wrong, page.as_ref()) => {
                     self.talk.start_over();
-                    None
+                    wrong.without_thought()
                 }
                 guess => guess,
             };
@@ -478,6 +484,8 @@ impl Service {
 mod tests {
     use super::*;
     use crate::bridge::{BridgeOp, BridgeReply};
+    use crate::serve::talk::Thought;
+    use crate::web::Ahead;
 
     const WORDS: &str = "bu sayfada ne yazıyor";
     const OTHER: &str = "com.example.app";
@@ -487,7 +495,7 @@ mod tests {
     }
 
     fn asked_about(screen: Screen) -> Guess {
-        Guess { words: WORDS.into(), screen, is_following: false }
+        Guess { words: WORDS.into(), thought: Some(Thought { screen, is_following: false }), search: None, searches: 0 }
     }
 
     /// The phone reads the page, and this app is in front.
@@ -541,6 +549,32 @@ mod tests {
         within_phone.pump.answer(early, BridgeReply::Screen { screen: page(guard::OWN), secrets: Vec::new(), is_still: true });
         tokio::time::timeout(Duration::from_secs(1), sees(&mut within_phone, OTHER)).await.expect("it is read once more");
         assert!(!still_counts(&asked_about(page(guard::OWN)), within_phone.page(WORDS).as_ref()));
+    }
+
+    /// What is searched for is the same on every page: it is neither begun a second time nor left running when nobody wants it any more.
+    #[tokio::test]
+    async fn a_search_outlives_the_thought_about_the_wrong_page_but_not_the_sentence() {
+        let with_search = || {
+            let (answer, running) = tokio::sync::oneshot::channel();
+            let search = Some(Ahead::waits_for(WORDS.into(), running));
+            (Guess { search, searches: 1, ..asked_about(page(guard::OWN)) }, answer)
+        };
+        let (guess, answer) = with_search();
+        let left = guess.without_thought().expect("the search is left");
+        assert!(left.thought.is_none());
+        assert!(still_counts(&left, None), "nothing in it is about a page");
+        let (begun, search) = left.search_for(WORDS);
+        assert_eq!(begun, 1);
+        answer.send("cevap".into()).expect("it goes on");
+        assert_eq!(search.expect("the same words").answer().await.expect("an answer"), "cevap");
+
+        let (guess, mut answer) = with_search();
+        let (begun, search) = guess.search_for("başka bir soru");
+        assert_eq!(begun, 1, "the one that ends counts, too");
+        assert!(search.is_none());
+        tokio::time::timeout(Duration::from_secs(1), answer.closed()).await.expect("nobody searches for what he did not say");
+
+        assert!(asked_about(page(guard::OWN)).without_thought().is_none(), "nothing was searched for");
     }
 
     #[test]

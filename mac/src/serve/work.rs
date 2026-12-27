@@ -58,6 +58,13 @@ pub(super) struct Wish<'a> {
     pub(super) share: Option<Share<'a>>,
 }
 
+impl Wish<'_> {
+    /// Planned work and individual job parts are independent of the owner's conversation.
+    pub(super) fn recent<'a>(&self, talk: &'a super::talk::Conversation) -> Option<(&'a str, &'a str)> {
+        if self.is_watched && self.share.is_none() { talk.just_now() } else { None }
+    }
+}
+
 /// The part of a job that a wish is about.
 pub(super) struct Share<'a> {
     pub(super) part: usize,
@@ -96,6 +103,9 @@ pub(super) struct Unproven {
     pub(super) pattern: Option<String>,
     pub(super) report: Report,
 }
+
+/// What was looked up longer ago than this is looked up again: he may have paused, turned away and come back hours later.
+const STILL_TRUE: Duration = Duration::from_secs(60);
 
 impl Service {
     pub(super) async fn open_up(&mut self, reach: &mut Reach<'_>) -> Result<Result<(), &'static str>, PhoneError> {
@@ -194,12 +204,12 @@ impl Service {
         }
         let known = match &wish.share {
             // a way that is known is gone without a thought, and nobody would ask whether this was said to us
-            None if guess.is_none() && wish.is_called => self.known(wish.request, catalog),
+            None if guess.as_ref().is_none_or(|guess| guess.thought.is_none()) && wish.is_called => self.known(wish.request, catalog, wish.recent(&self.talk)),
             Some(Share { alone: Some(alone), .. }) => self.known_part(alone, catalog),
             _ => None,
         };
         // what he names stands on the page he looks at: then nothing else of that name is meant, and nobody has to say where it is
-        let at_hand = page.or(guess.as_ref().map(|guess| &guess.screen)).filter(|_| wish.is_called && known.as_ref().is_none_or(Known::is_page)).and_then(|page| abilities::at_hand(wish.request, page));
+        let at_hand = page.or(guess.as_ref().and_then(|guess| guess.thought.as_ref()).map(|thought| &thought.screen)).filter(|_| wish.is_called && known.as_ref().is_none_or(Known::is_page)).and_then(|page| abilities::at_hand(wish.request, page));
         let (known, guess) = match at_hand {
             Some(lines) => {
                 if let Some(guess) = guess {
@@ -211,9 +221,11 @@ impl Service {
         };
         let from = known.as_ref().map(|known| known.from);
         let (pattern, lines) = known.map_or((None, Vec::new()), |known| (known.pattern, known.lines));
-        let is_ahead = guess.is_some();
-        let is_following = match &guess {
-            Some(guess) => guess.is_following,
+        // of a guess about the wrong page only the search is left
+        let (thought, mut ahead) = guess.map_or((None, None), |guess| (guess.thought, guess.search));
+        let is_ahead = thought.is_some();
+        let is_following = match &thought {
+            Some(thought) => thought.is_following,
             None => self.talk.goes_on(),
         };
         let (stop, stopped) = watch::channel(false);
@@ -238,8 +250,8 @@ impl Service {
         if wish.is_watched && wish.share.is_none() {
             self.last = Some(Begun { id: wish.id.to_owned(), result: ToApp::Failed { text: BROKE_OFF.to_owned() } });
         }
-        let begin = match guess {
-            Some(guess) => Start::Asked(guess.screen),
+        let begin = match thought {
+            Some(thought) => Start::Asked(thought.screen),
             None => page.cloned().map_or(Start::Blank, Start::Seen),
         };
         let start = Instant::now();
@@ -254,10 +266,11 @@ impl Service {
         // with a guess they were told already
         let facts = if is_ahead { Vec::new() } else { self.keeper.tell(wish.request, is_following, now().date()) };
         // what was planned, and a part of a job, is not about what he has just heard
-        let before = if wish.is_watched && wish.share.is_none() { self.talk.said_before() } else { String::new() } + if wish.is_called { "" } else { prompt::NOT_CALLED };
+        let before = wish.recent(&self.talk).map(|(words, answer)| prompt::before(words, answer)).unwrap_or_default() + if wish.is_called { "" } else { prompt::NOT_CALLED };
         let consent = Consent { mode, judge: self.judge.as_mut(), owner: (app.is_some() && wish.is_watched).then_some(ask) };
         let (hands, mut orders) = mpsc::unbounded_channel();
         let (web, mut lookups) = mpsc::unbounded_channel();
+        let again = web.clone();
         let web = self.talk.searcher.is_some().then_some(web);
         let hands = app.is_some().then_some(hands);
         let proof = wish.share.as_ref().and_then(|share| share.proof);
@@ -310,9 +323,25 @@ impl Service {
                             if let Some(app) = app { tell(app, ToApp::Order { id, order }) }
                         }
                     },
-                    Some(Question { text, reply }) = lookups.recv() => if let Some(searcher) = &mut self.talk.searcher {
-                        let answer = searcher.look_up(text);
-                        tokio::spawn(async move { reply.send(answer.await.map_err(|error| error.to_string())) });
+                    Some(Question { text, reply }) = lookups.recv() => {
+                        let begun = ahead.take();
+                        let is_taken = begun.as_ref().is_some_and(|ahead| ahead.started.elapsed() < STILL_TRUE && fold(&text) == fold(&ahead.words));
+                        if let Some(ahead) = &begun {
+                            info!(is_taken, ms = ahead.started.elapsed().as_millis(), "searched ahead");
+                        }
+                        if let Some(ahead) = begun.filter(|_| is_taken) {
+                            let again = again.clone();
+                            tokio::spawn(async move {
+                                match ahead.answer().await {
+                                    // it was not for the internet as he said it; as the thought has written it, it may be
+                                    Err(BrainError::Refused(_)) => drop(again.send(Question { text, reply })),
+                                    answer => drop(reply.send(answer.map_err(|error| error.to_string()))),
+                                }
+                            });
+                        } else if let Some(searcher) = &mut self.talk.searcher {
+                            let answer = searcher.look_up(text);
+                            tokio::spawn(async move { reply.send(answer.await.map_err(|error| error.to_string())) });
+                        }
                     },
                     message = heard(&mut app, is_bridged) => match message {
                         // without the app nobody reaches the phone
@@ -354,6 +383,9 @@ impl Service {
                 }
             }
         };
+        if ahead.is_some() {
+            info!("searched ahead for nothing");
+        }
         info!(ms = start.elapsed().as_millis(), is_ahead, "finished");
         // where nobody asked Claude, he has heard nothing that could go on
         if is_ahead || outcome.as_ref().map_or(true, |report| report.thoughts > 0) {

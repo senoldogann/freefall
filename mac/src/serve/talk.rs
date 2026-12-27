@@ -14,11 +14,16 @@ use crate::consent::{self, Judge};
 use crate::core::atlas::Told;
 use crate::core::catalog::Catalog;
 use crate::core::prompt;
+use crate::core::public;
 use crate::core::screen::Screen;
-use crate::web::Searcher;
+use crate::core::words::fold;
+use crate::web::{Ahead, Searcher};
 
 /// After this long a new request starts a new conversation.
 const MEMORY: Duration = Duration::from_secs(180);
+
+/// So many searches are begun for one request at most: he may pause, go on and pause again.
+const MOST_AHEAD: u8 = 2;
 
 /// Nobody but Claude judges.
 pub(super) fn judge(thinker: &Thinker) -> Option<Judge<Brain>> {
@@ -87,31 +92,60 @@ impl Conversation {
 /// A question that was put to the model before the owner had finished speaking.
 pub(super) struct Guess {
     pub(super) words: String,
+    /// `None`: it was about the wrong page, and what was searched for is all that is left.
+    pub(super) thought: Option<Thought>,
+    /// A search begun beside the thought, if the sentence was surely for the web.
+    pub(super) search: Option<Ahead>,
+    /// How many were begun for this request, dropped ones counted.
+    pub(super) searches: u8,
+}
+
+/// The page that was thought about, and whether that went on with the talk from before.
+pub(super) struct Thought {
     pub(super) screen: Screen,
     pub(super) is_following: bool,
+}
+
+impl Guess {
+    /// Another page is in front than the one that was thought about. A search has nothing to do with the page and goes on.
+    pub(super) fn without_thought(self) -> Option<Self> {
+        (self.searches > 0).then_some(Self { thought: None, ..self })
+    }
+
+    /// How many searches were begun, and the one for these words. Any other ends here.
+    pub(super) fn search_for(self, words: &str) -> (u8, Option<Ahead>) {
+        (self.searches, self.search.filter(|ahead| fold(&ahead.words) == fold(words)))
+    }
 }
 
 impl Service {
     /// The owner paused. If that was all, the answer is on its way before anybody knows; if not, it is thrown away.
     /// Without a screen nobody can enter the phone.
     pub(super) async fn think_ahead(&mut self, words: String, screen: Option<Screen>, last: Option<Guess>, catalog: &Catalog) -> Result<Guess, BrainError> {
-        if let Some(last) = last {
-            self.forget(&last);
+        if let Some(last) = &last {
+            self.forget(last);
         }
+        let (begun, running) = last.map_or((0, None), |last| last.search_for(&words));
         let is_following = self.talk.goes_on();
         let facts = self.keeper.tell(&words, is_following, now().date());
         // without a screen he goes nowhere
         let (maps, told) = screen.as_ref().map(|screen| agent::maps(&words, catalog, self.keeper.maps.now(), &self.talk.told, screen)).unwrap_or_default();
         self.talk.told.extend(told);
         let message = agent::first_message(&words, is_following, catalog, &self.plans, &facts, &self.talk.said_before(), &maps, screen.as_ref());
+        // the app sends what it hears only of a sentence he has called for. While he may still speak of what was before, the thought may add out of that
+        let names: Vec<String> = self.keeper.names(now().date()).into_iter().flat_map(|name| [name.said, name.means]).collect();
+        let is_surely = running.is_none() && begun < MOST_AHEAD && self.talk.just_now().is_none() && catalog.mentioned(&words).is_none() && public::surely(&words, &names);
+        let new = self.talk.searcher.as_mut().filter(|_| is_surely).map(|searcher| Ahead::begin(searcher, words.clone()));
+        let searches = begun + u8::from(new.is_some());
+        let search = running.or(new);
         self.talk.current.ask(&message, None).await?;
         info!("thinking ahead");
-        Ok(Guess { words, screen: screen.unwrap_or_default(), is_following })
+        Ok(Guess { words, thought: Some(Thought { screen: screen.unwrap_or_default(), is_following }), search, searches })
     }
 
     /// A wrong guess must not become part of a new talk. In one that goes on it is just one more thing that was said.
     pub(super) fn forget(&mut self, guess: &Guess) {
-        if !guess.is_following {
+        if guess.thought.as_ref().is_some_and(|thought| !thought.is_following) {
             self.talk.start_over();
         }
     }

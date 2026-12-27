@@ -37,6 +37,25 @@ struct Event {
     #[serde(rename = "apiKeySource")]
     key: Option<String>,
     rate_limit_info: Option<Allowance>,
+    #[serde(default)]
+    message: Message,
+}
+
+/// Of what is said between the model and its tools only what a tool brought is read.
+#[derive(Deserialize, Default)]
+struct Message {
+    #[serde(default)]
+    content: Vec<Part>,
+}
+
+#[derive(Deserialize)]
+struct Part {
+    #[serde(rename = "type")]
+    kind: String,
+    #[serde(default)]
+    is_error: bool,
+    #[serde(default)]
+    content: String,
 }
 
 #[derive(Deserialize, Default)]
@@ -63,6 +82,8 @@ pub struct ClaudeCode {
     pending: String,
     /// The last answer as a whole, once it is over.
     result: String,
+    /// What a tool brought last.
+    found: Option<String>,
     /// Whether the owner chose to pay by use.
     is_paid: bool,
     is_answering: bool,
@@ -109,7 +130,7 @@ impl ClaudeCode {
         let output = BufReader::with_capacity(1 << 16, output).lines();
         let complaints = Arc::new(Mutex::new(String::new()));
         tokio::spawn(listen(errors, complaints.clone()));
-        Ok(Self { process, input, output, complaints, pending: String::new(), result: String::new(), is_paid, is_answering: false, is_interrupted: false, allowance: Allowance::default() })
+        Ok(Self { process, input, output, complaints, pending: String::new(), result: String::new(), found: None, is_paid, is_answering: false, is_interrupted: false, allowance: Allowance::default() })
     }
 
     /// Claude Code ends by itself now and then, for example when the owner signs in with another account.
@@ -121,6 +142,15 @@ impl ClaudeCode {
     pub async fn whole(&mut self) -> Result<String, BrainError> {
         while self.next_line().await?.is_some() {}
         Ok(std::mem::take(&mut self.result))
+    }
+
+    /// What its tool brings first, as soon as it is there, for whoever does not need the model's own words about it. `None` if it brings
+    /// nothing; `whole` has the answer in any case.
+    pub async fn found(&mut self) -> Result<Option<String>, BrainError> {
+        while self.is_answering && self.found.is_none() {
+            self.take_in().await?;
+        }
+        Ok(self.found.take())
     }
 
     pub async fn ask(&mut self, message: &str, picture: Option<&[u8]>) -> Result<(), BrainError> {
@@ -159,40 +189,47 @@ impl ClaudeCode {
             if !self.is_answering {
                 return Ok(take_rest(&mut self.pending));
             }
-            let raw = tokio::time::timeout(SILENCE, self.output.next_line()).await.map_err(|_| BrainError::Silent)?;
-            let Some(raw) = raw.map_err(|error| BrainError::Stopped(error.to_string()))? else {
-                return Err(BrainError::Stopped(self.complaints.lock().unwrap_or_else(PoisonError::into_inner).clone()));
-            };
-            let Ok(event) = serde_json::from_str::<Event>(&raw) else { continue };
-            if let Some(key) = event.key.filter(|key| !self.is_paid && key != "none") {
-                return Err(BrainError::Costs(key));
-            }
-            if let Some(allowance) = event.rate_limit_info {
-                self.allowance = allowance;
-                if self.allowance.is_using_overage && !self.is_paid {
-                    return Err(BrainError::Costs("beyond the plan".into()));
-                }
-            }
-            match event.kind.as_str() {
-                "stream_event" if event.event.delta.kind == "text_delta" => self.pending += &event.event.delta.text,
-                "result" if std::mem::take(&mut self.is_interrupted) => self.is_answering = false,
-                "result" if event.is_error => {
-                    let body = event.result.chars().take(400).collect();
-                    return Err(event.api_error_status.map_or_else(
-                        || BrainError::Refused(String::clone(&body)),
-                        |status| {
-                            let trouble = provider::refusal(status, &body, None);
-                            BrainError::Status { status, body: String::clone(&body), trouble }
-                        },
-                    ));
-                }
-                "result" => {
-                    self.is_answering = false;
-                    self.result = event.result;
-                }
-                _ => {}
+            self.take_in().await?;
+        }
+    }
+
+    /// The next thing it says, whatever that is.
+    async fn take_in(&mut self) -> Result<(), BrainError> {
+        let raw = tokio::time::timeout(SILENCE, self.output.next_line()).await.map_err(|_| BrainError::Silent)?;
+        let Some(raw) = raw.map_err(|error| BrainError::Stopped(error.to_string()))? else {
+            return Err(BrainError::Stopped(self.complaints.lock().unwrap_or_else(PoisonError::into_inner).clone()));
+        };
+        let Ok(event) = serde_json::from_str::<Event>(&raw) else { return Ok(()) };
+        if let Some(key) = event.key.filter(|key| !self.is_paid && key != "none") {
+            return Err(BrainError::Costs(key));
+        }
+        if let Some(allowance) = event.rate_limit_info {
+            self.allowance = allowance;
+            if self.allowance.is_using_overage && !self.is_paid {
+                return Err(BrainError::Costs("beyond the plan".into()));
             }
         }
+        match event.kind.as_str() {
+            "stream_event" if event.event.delta.kind == "text_delta" => self.pending += &event.event.delta.text,
+            "result" if std::mem::take(&mut self.is_interrupted) => self.is_answering = false,
+            "result" if event.is_error => {
+                let body = event.result.chars().take(400).collect();
+                return Err(event.api_error_status.map_or_else(
+                    || BrainError::Refused(String::clone(&body)),
+                    |status| {
+                        let trouble = provider::refusal(status, &body, None);
+                        BrainError::Status { status, body: String::clone(&body), trouble }
+                    },
+                ));
+            }
+            "result" => {
+                self.is_answering = false;
+                self.result = event.result;
+            }
+            "user" => self.found = event.message.content.into_iter().find(|part| part.kind == "tool_result" && !part.is_error).map(|part| part.content).or(self.found.take()),
+            _ => {}
+        }
+        Ok(())
     }
 }
 
@@ -241,5 +278,19 @@ mod tests {
         let broken = answer(r#"{"type":"result","is_error":true,"api_error_status":null,"result":"No connection"}"#).await;
         assert!(matches!(broken, Err(BrainError::Refused(why)) if why == "No connection"));
         assert!(matches!(answer(r#"{"type":"result","is_error":false,"result":"ok"}"#).await.as_deref(), Ok("ok")));
+    }
+
+    #[tokio::test]
+    async fn what_a_tool_brought_is_there_before_the_answer() {
+        let mut command = Command::new("sh");
+        let tool = r#"{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"a","content":"on dört"}]}}"#;
+        // it says nothing more until somebody asks again
+        command.args(["-c", "read -r question; printf '%s\\n' \"$1\"; read -r question; printf '%s\\n' \"$2\"", "sh", tool, r#"{"type":"result","result":"Saat on dört."}"#]);
+        let mut claude = ClaudeCode::run(command, true).expect("started");
+        claude.ask("ne zaman?", None).await.expect("asked");
+        assert_eq!(claude.found().await.expect("found").as_deref(), Some("on dört"));
+        claude.write(&json!({})).await.expect("goes on");
+        assert_eq!(claude.found().await.expect("nothing more"), None);
+        assert_eq!(claude.whole().await.expect("the answer"), "Saat on dört.");
     }
 }

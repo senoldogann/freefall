@@ -33,7 +33,7 @@ func plain(_ text: String) -> String {
 enum Number {
     private static let ones = ["sifir": 0, "bir": 1, "iki": 2, "uc": 3, "dort": 4, "dord": 4, "bes": 5, "alti": 6, "yedi": 7, "sekiz": 8, "dokuz": 9]
     private static let tens = ["on": 10, "yirmi": 20, "otuz": 30, "kirk": 40, "elli": 50]
-    private static let endings = ["ye", "ya", "e", "a", "de", "da", "te", "ta", "yi", "yu", "i", "u"]
+    private static let endings = ["unda", "unde", "sinda", "sinde", "inde", "nda", "nde", "ye", "ya", "e", "a", "de", "da", "te", "ta", "yi", "yu", "i", "u"]
 
     struct Match: Equatable {
         let value: Int
