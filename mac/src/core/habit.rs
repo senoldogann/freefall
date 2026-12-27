@@ -402,6 +402,37 @@ pub fn recall(habits: &[Habit], said: &str, names: &[Name]) -> Option<(String, V
     }
 }
 
+/// The same after somebody has just been answered, `before` being what he had said and what he heard.
+pub fn recall_after(habits: &[Habit], said: &str, names: &[Name], before: Option<(&str, &str)>) -> Option<(String, Vec<String>)> {
+    recall(habits, said, names).filter(|(_, lines)| !before.is_some_and(|before| leaves_out_a_name(lines, said, before)))
+}
+
+/// "İkincisini", "ötekini", "soldakini", "mavi olanı": one of several that were just named.
+fn chooses(word: &Word) -> bool {
+    let plain = word.plain.as_str();
+    ["ikinci", "ucuncu", "ilkini", "oteki", "diger", "sonuncu"].iter().any(|start| plain.starts_with(start)) || ["dakini", "dekini", "takini", "tekini"].iter().any(|ending| plain.ends_with(ending)) || ["olani", "onu", "bunu", "sunu", "o"].contains(&plain)
+}
+
+/// "Yarın hava nasıl" after "Londra'da bugün hava nasıl": a question that names nothing may still be about what was named before, and the way
+/// that is known for it leads to where he is himself. What he wants done stands for itself, and so does what names something. Where this is
+/// wrong somebody thinks for a second.
+fn leaves_out_a_name(way: &[String], said: &str, before: (&str, &str)) -> bool {
+    let is_told = way.last().is_some_and(|line| line == "look" || line.starts_with("answer "));
+    // an app is where, and not what
+    let after_the_app = |line: &String| if line.starts_with("open ") { usize::MAX } else { usize::from(line.starts_with("find ")) };
+    let is_named = way.iter().flat_map(|line| line.split('"').skip(1).step_by(2).skip(after_the_app(line))).map(fold).any(|name| !name.trim().is_empty() && fold(said).contains(&name));
+    let said_words = words(said);
+    let is_done = said_words.iter().rfind(|word| !word.is_courtesy).is_some_and(|word| word.is_asked || ORDERS.contains(&word.plain.as_str()));
+    let asks_without_a_name = is_told && !is_named && !is_done && !names_something(said) && (names_something(before.0) || names_something(before.1));
+    asks_without_a_name || !is_named && said_words.iter().any(chooses)
+}
+
+/// By its capital, which dictation gives to the first word as well, or by the apostrophe that only names have.
+fn names_something(said: &str) -> bool {
+    let is_name = |(at, word): (usize, &str)| word.starts_with(char::is_uppercase) && (at > 0 || word.contains(['\'', '’']));
+    said.split_whitespace().enumerate().any(is_name)
+}
+
 /// What a line writes for somebody to read, in a field or by a link.
 fn written(line: &str) -> Vec<String> {
     match action::parse(line) {
