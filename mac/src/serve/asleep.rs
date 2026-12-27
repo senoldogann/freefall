@@ -26,7 +26,7 @@ const HEAD_START: Duration = Duration::from_secs(8);
 
 /// Everything is opened again within half a second at home. Over a slow network it takes a good deal longer, and a phone that is in
 /// a lift says nothing for a while.
-const TIME_TO_OPEN: Duration = Duration::from_secs(10);
+pub(super) const TIME_TO_OPEN: Duration = Duration::from_secs(10);
 
 /// While something planned is due so soon the phone is not left to itself.
 const SOON: Duration = Duration::from_secs(60);

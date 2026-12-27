@@ -13,7 +13,6 @@ use crate::agent;
 use crate::ax::{self, AxError, ObjectRef, Skeleton, Translator};
 use crate::bridge::{BridgeOp, BridgeReply};
 use crate::core::catalog::App;
-use crate::core::guard;
 use crate::core::screen::Screen;
 use crate::phone::{KnownSecrets, LOCK_CHANGED, News, Phone, PhoneError};
 use crate::ports::Device;
@@ -195,10 +194,8 @@ impl LocalPhone {
         }
         let last_app = self.last_app.clone().unwrap_or_else(|| HOME_SCREEN.to_owned());
         let reply = self.carry_out(op, &last_app).await;
-        if let BridgeReply::Screen { screen, .. } | BridgeReply::Acted { screen: Some(screen), .. } = &reply
-            && ![guard::OWN, HOME_SCREEN, ""].contains(&screen.bundle_id.as_str())
-        {
-            self.last_app = Some(screen.bundle_id.clone());
+        if let Some(app) = reply.app() {
+            self.last_app = Some(app.to_owned());
         }
         reply
     }

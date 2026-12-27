@@ -15,8 +15,9 @@ use crate::ax::{self, Act, AxError, Element, ObjectRef, Param, Request, Response
 use crate::core::action::Direction;
 use crate::core::command::{Command, Place};
 use crate::core::conceal::{self, Concealed};
+use crate::core::guard;
 use crate::core::layout::Installed;
-use crate::core::screen::Screen;
+use crate::core::screen::{HOME_SCREEN, Screen};
 use crate::phone::{PhoneError, Spot};
 use crate::ports::Device;
 use crate::watch::{Looked, Pages, Until, Wait};
@@ -134,6 +135,16 @@ pub enum BridgeReply {
     Error { text: String },
 }
 
+impl BridgeReply {
+    /// The app whose page this is, if it is one that may be brought back: neither ours nor the home screen.
+    pub fn app(&self) -> Option<&str> {
+        match self {
+            Self::Screen { screen, .. } | Self::Acted { screen: Some(screen), .. } => Some(screen.bundle_id.as_str()).filter(|app| ![guard::OWN, HOME_SCREEN, ""].contains(app)),
+            _ => None,
+        }
+    }
+}
+
 /// One pending call from `BridgeDevice`.
 struct BridgeCall {
     id: u64,
@@ -148,6 +159,7 @@ const LONGEST_CALL: Duration = Duration::from_secs(20);
 pub struct Pump {
     calls: mpsc::UnboundedReceiver<BridgeCall>,
     open: HashMap<u64, oneshot::Sender<BridgeReply>>,
+    has_shown_an_app: bool,
 }
 
 impl Pump {
@@ -164,7 +176,13 @@ impl Pump {
         }
     }
 
+    /// Whether the engine has read a page of an app since the app is on the line, and so knows by itself which one to bring back.
+    pub fn has_shown_an_app(&self) -> bool {
+        self.has_shown_an_app
+    }
+
     pub fn answer(&mut self, id: u64, reply: BridgeReply) {
+        self.has_shown_an_app |= reply.app().is_some();
         if let Some(waiting) = self.open.remove(&id) {
             let _ = waiting.send(reply);
         }
@@ -189,7 +207,7 @@ impl BridgeSender {
     pub fn new() -> (Self, Pump) {
         let (tx, calls) = mpsc::unbounded_channel();
         let first = SystemTime::now().duration_since(UNIX_EPOCH).map_or(1, |since| u64::try_from(since.as_micros()).unwrap_or(1));
-        (Self { next_id: Arc::new(AtomicU64::new(first)), tx }, Pump { calls, open: HashMap::new() })
+        (Self { next_id: Arc::new(AtomicU64::new(first)), tx }, Pump { calls, open: HashMap::new(), has_shown_an_app: false })
     }
 
     pub async fn call(&self, op: BridgeOp) -> Result<BridgeReply, PhoneError> {

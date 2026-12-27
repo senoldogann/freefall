@@ -10,7 +10,7 @@ use tokio::sync::watch;
 use tokio::task::JoinHandle;
 use tracing::{info, warn};
 
-use super::asleep::{go_over, reach};
+use super::asleep::{TIME_TO_OPEN, go_over, reach};
 use super::heed::within;
 use super::talk::Guess;
 use super::work::{Begun, Wish};
@@ -93,14 +93,25 @@ impl Within {
         self.reading = Some((Instant::now(), tokio::spawn(async move { device.read_front("", &Screen::default()).await.ok() })));
     }
 
-    /// Nobody waits for it, but what was read before is over.
-    fn bring_back(&mut self) {
+    /// Whether the phone knows better than this Mac which app the owner was in before he spoke. At home the Mac was in it until the call, and
+    /// what the phone read last by itself may be days old.
+    fn knows_the_app_before(&self) -> bool {
+        self.is_outside || self.pump.has_shown_an_app()
+    }
+
+    /// Nobody waits for it, but what was read before is over. `app`: the one before ours, if this Mac knows better than the phone.
+    fn bring_back(&mut self, app: Option<String>) {
         if let Some((_, reading)) = self.reading.take() {
             reading.abort();
         }
         self.seen = None;
-        let device = self.device.clone();
-        tokio::spawn(async move { device.bring_back().await });
+        let mut device = self.device.clone();
+        tokio::spawn(async move {
+            match app {
+                Some(app) => device.open(&app, None).await.map(drop),
+                None => device.bring_back().await,
+            }
+        });
     }
 
     /// The page, if it was read lately and is not our own. One he asks for a code on is read again, because codes were taken out of it.
@@ -134,6 +145,23 @@ async fn whenever<T>(mut may: watch::Receiver<bool>, mut work: impl AsyncFnMut()
             done = work() => return done,
         }
     }
+}
+
+/// Has the search stop and waits until it has let go of what it had begun, because nobody looks after it while something is done. Returns
+/// what it found if it was just done.
+async fn stop<T>(may_go_in: &watch::Sender<bool>, search: impl Future<Output = T>) -> Option<T> {
+    tell_news(may_go_in, false);
+    tokio::select! {
+        biased;
+        found = search => Some(found),
+        () = std::future::ready(()) => None,
+    }
+}
+
+/// How long a request waits for this Mac to get in. If somebody answers over the way that was there it takes as long as the screen reader
+/// takes, and whoever gives up sooner tells the owner that iOS lets nobody in.
+fn time_to_get_in(is_answered: bool) -> Duration {
+    if is_answered { TIME_TO_OPEN } else { TIME_TO_GET_IN }
 }
 
 /// The same as before is no news.
@@ -209,7 +237,7 @@ impl Service {
                 return Ok(None);
             }
         };
-        info!("the app is on the line, the phone is out of reach");
+        info!(is_way_open = is_there(open), "the app is on the line, and this Mac is not in the phone");
         self.is_called_in_vain = false;
         self.is_afar = true;
         self.welcome(&app).await;
@@ -245,8 +273,16 @@ impl Service {
     ) -> Result<Option<Phone>, ServeError> {
         let mut app = Some(app);
         let time_to_say = tokio::time::sleep(TIME_TO_SAY);
-        tokio::pin!(phone, time_to_say);
+        let sign_of_life = async {
+            match open {
+                Some(route) if !route.is_gone() => route.answers().await,
+                _ => false,
+            }
+        };
+        tokio::pin!(phone, time_to_say, sign_of_life);
         let mut had_time_to_say = false;
+        // whether anybody answers over the way that was there, as soon as that is known
+        let mut is_answered: Option<bool> = None;
         let mut within_phone = Within::new();
         let mut last_heard = Instant::now();
         let mut hearing: Option<(String, Instant)> = None;
@@ -263,9 +299,11 @@ impl Service {
             // what he looks at is there in a moment, and waiting for it saves a question
             let can_go_on = is_there(open) || within_phone.is_ready;
             let may_begin = if within_phone.is_ready { within_phone.reading.is_none() } else { *search.is_shut.borrow() };
-            if let Some(Asked { id, text, is_called, .. }) = asked.take_if(|asked| may_begin || asked.since.elapsed() >= TIME_TO_GET_IN) {
-                // nobody goes on looking for the phone meanwhile
-                tell_news(&search.may_go_in, false);
+            if let Some(Asked { id, text, is_called, .. }) = asked.take_if(|asked| may_begin || asked.since.elapsed() >= time_to_get_in(is_answered == Some(true))) {
+                // nobody goes on looking for the phone meanwhile. If it was just found, the app asks once more over there
+                if let Some(phone) = stop(&search.may_go_in, phone.as_mut()).await {
+                    return Ok(Some(phone));
+                }
                 self.do_from_afar((&id, &text, is_called), guess.take(), can_go_on, &mut within_phone, &mut app).await?;
                 last_heard = Instant::now();
             }
@@ -303,6 +341,10 @@ impl Service {
                 phone = &mut phone => return Ok(Some(phone)),
                 () = &mut time_to_say, if !had_time_to_say => {
                     had_time_to_say = true;
+                    continue;
+                }
+                is_there = &mut sign_of_life, if had_time_to_say && !is_ready && asked.is_some() && is_answered.is_none() => {
+                    is_answered = Some(is_there);
                     continue;
                 }
                 () = is_pause, if !is_reading => {
@@ -408,7 +450,10 @@ impl Service {
                 }
                 Some(FromApp::Listening) => within_phone.look(),
                 // our own app is in front, and he was somewhere else
-                Some(FromApp::StepAside) if within_phone.is_ready => within_phone.bring_back(),
+                Some(FromApp::StepAside) if within_phone.is_ready => {
+                    let is_known_here = is_there(open) && !within_phone.knows_the_app_before();
+                    within_phone.bring_back(is_known_here.then(|| self.behind.app().to_owned()));
+                }
                 // the tunnel of the app has an address of its own in the private network
                 Some(FromApp::Place { address, port }) => {
                     if let Some(port) = way::told(store::anywhere(&self.udid)?.as_ref(), address, port) {
@@ -488,6 +533,8 @@ mod tests {
     use idevice::tcp::adapter::Adapter;
 
     use super::*;
+    use crate::bridge::{BridgeOp, BridgeReply};
+    use crate::core::screen::HOME_SCREEN;
     use crate::way::Kind;
 
     #[test]
@@ -534,6 +581,47 @@ mod tests {
         assert_eq!((is_in, begun.get(), over.get(), start.elapsed().as_secs()), (true, 3, 1, 70));
     }
 
+    #[tokio::test]
+    async fn a_stopped_search_has_let_go_before_anything_is_done() {
+        let (allow, may) = watch::channel(true);
+        let held = std::rc::Rc::new(());
+        let search = whenever(may, async || {
+            let _session = held.clone();
+            std::future::pending::<()>().await;
+        });
+        tokio::pin!(search);
+        assert!(tokio::time::timeout(Duration::from_millis(10), search.as_mut()).await.is_err());
+        assert_eq!(std::rc::Rc::strong_count(&held), 2, "it goes in");
+        assert!(stop(&allow, search.as_mut()).await.is_none());
+        assert_eq!(std::rc::Rc::strong_count(&held), 1);
+    }
+
+    #[test]
+    fn a_request_waits_as_long_as_going_in_may_take_if_somebody_answers() {
+        // greeting the reader twice, ending it and greeting the next one
+        assert!(time_to_get_in(true) > Duration::from_secs(9) && time_to_get_in(true) >= TIME_TO_OPEN);
+        assert!(time_to_get_in(false) < Duration::from_secs(4), "nobody waits for a way that is dead");
+    }
+
+    #[tokio::test]
+    async fn the_app_from_before_comes_from_whoever_was_in_the_phone_last() {
+        let mut phone = Within::new();
+        assert!(!phone.knows_the_app_before());
+        phone.bring_back(Some("com.example.before".to_owned()));
+        assert!(matches!(phone.pump.next().await.1, BridgeOp::Open { bundle_id, link: None } if bundle_id == "com.example.before"));
+        phone.bring_back(None);
+        assert!(matches!(phone.pump.next().await.1, BridgeOp::BringBack));
+        // our own page and the home screen tell nothing about it
+        let page = |app: &str| BridgeReply::Screen { screen: Screen { bundle_id: app.to_owned(), ..Screen::default() }, secrets: Vec::new(), is_still: true };
+        for (app, knows) in [(guard::OWN, false), (HOME_SCREEN, false), ("com.example.before", true)] {
+            phone.pump.answer(1, page(app));
+            assert_eq!(phone.knows_the_app_before(), knows, "{app}");
+        }
+        let mut outside = Within::new();
+        outside.is_outside = true;
+        assert!(outside.knows_the_app_before());
+    }
+
     /// A way at whose other end nobody answers is given up, but not sooner because the search was stopped before.
     #[tokio::test(start_paused = true)]
     async fn a_way_that_is_dead_is_given_up_after_its_whole_time() {
@@ -543,6 +631,7 @@ mod tests {
         let apps = RsdService { entitlement: String::new(), port: 1000, uses_remote_xpc: true, features: None, service_version: None };
         let services = RsdHandshake { services: HashMap::from([("com.apple.coredevice.appservice".to_owned(), apps)]), protocol_version: 7, properties: HashMap::new(), uuid: String::new() };
         let route = Route { tunnel, services, kind: Kind::Anywhere, pulse: None, held: None };
+        assert!(!route.answers().await, "so a request does not wait for it");
         let start = tokio::time::Instant::now();
         assert!(go_over(Some(&route), &mut Way::new("TEST", None)).await.is_none());
         let whole = start.elapsed();

@@ -37,6 +37,11 @@ impl Behind {
         self.in_front = apps.to_vec();
     }
 
+    /// The home screen if nobody knows it.
+    pub fn app(&self) -> &str {
+        &self.app
+    }
+
     /// If this fails our app stays in front, asks again and in the end leaves by itself.
     pub async fn bring_back(&self, phone: &mut Phone) {
         let start = Instant::now();
