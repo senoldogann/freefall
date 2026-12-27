@@ -272,15 +272,15 @@ async fn call_at(address: Ipv4Addr, announced: Option<u16>, usual: u16) -> Answe
     }
 }
 
-pub(crate) async fn identify(door: TcpStream, address: OwnedAddress, port: (u16, PortSource), record: &[u8]) -> Option<(Option<String>, Route)> {
+pub(crate) async fn identify(door: TcpStream, address: OwnedAddress, port: (u16, PortSource), record: &[u8]) -> Result<(Option<String>, Route), RouteFailure> {
     match enter_at(door, address.ip(), record, None, port, Instant::now()).await {
         Ok(route) => {
             let id = route.services.properties.get("UniqueDeviceID").and_then(plist::Value::as_string).map(str::to_owned);
-            Some((id, route))
+            Ok((id, route))
         }
         Err(error) => {
             tracing::info!(address = %address.ip(), %error, "not let in from anywhere");
-            None
+            Err(error)
         }
     }
 }
