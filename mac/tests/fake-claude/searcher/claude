@@ -1,0 +1,15 @@
+#!/usr/bin/python3
+import json, os, sys, time
+home = os.environ.get("HOME", "")
+for line in sys.stdin:
+    if json.loads(line).get("type") != "user":
+        continue
+    with open(os.path.join(home, "fake-search-count"), "a") as count:
+        count.write("asked\n")
+    with open(os.path.join(home, "fake-search-pid"), "w") as pid:
+        pid.write(str(os.getpid()))
+    # slow enough that a dropped search is still searching when it is dropped
+    time.sleep(2)
+    found = 'Web search results for query: "x"\n\nLinks: [{"title":"a","url":"https://ornek.fi"}]\n\nCevap budur.\n\nREMINDER: You MUST include the sources above.'
+    print(json.dumps({"type": "user", "message": {"content": [{"type": "tool_result", "content": found}]}}), flush=True)
+    print(json.dumps({"type": "result", "result": "Cevap budur."}), flush=True)

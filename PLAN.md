@@ -45,7 +45,8 @@ In this order since 2026-12-27, agreed with the owner. Nobody opens a pull reque
    a thought, the way there in 4.4 s with two. What was just answered is known
    to Claude for three minutes: "haritada göster" 1.7 s and "ikincisine yol tarifi aç" 2.3 s, both the right place, instead of an empty map after 4.1. Open: behind other apps, by the Action button, where iOS may not tell the place. Then weather, and the slowest tenth, first of all questions to the internet: a second thought after the search
    (2.3 of 12.7 s, 2026-12-26 22:14) is gone since the same evening, 20 of 20 made-up questions are one line instead of 11. The search itself takes 4.0 instead of 5.6 s since 2026-12-27, 28 questions of the exam; on the phone
-   3.9 to 4.2 s from the end of the sentence, before 8 to 13. The weather of another place goes the same way, 4.6 to 5.3 s instead of 9 to 20 (#105). Open: that the search begins while he still speaks.
+   3.9 to 4.2 s from the end of the sentence, before 8 to 13. The weather of another place goes the same way, 4.6 to 5.3 s instead of 9 to 20 (#105). Since the same day a question that is
+   surely for the internet is searched as soon as he pauses, beside the thought: about 1 s less, 3.1 to 4.0 s on the phone. Open: a week of his own questions; how often it is searched for nothing is in the log.
    An alarm "an hour before tomorrow's meeting" was set for today by the real Claude, because "14:00" alone is the next time it is two. Since 2026-12-27 a time without
    its day is sent back where he spoke of a day, and a part of a job names the date: 6 of 6 right at the first try, at night, when it had been wrong twice.
    Whoever is not found: on 2026-12-27 the phone looked 20 s for a name that was nowhere in WhatsApp. What a search has found is gone through once now, and not at all where
