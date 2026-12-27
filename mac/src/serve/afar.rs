@@ -163,10 +163,10 @@ async fn look_for(open: Option<&Route>, way: &mut Way, udid: &str, brought_back:
 impl Service {
     /// Serves the app that called until the phone can be entered directly, and returns that. `None`: the app hung up, or is not ours.
     pub(super) async fn attend_from_afar(&mut self, line: TcpStream, open: Option<&Route>, brought_back: &mut Option<Instant>) -> Result<Option<Phone>, ServeError> {
-        let app = match Companion::answer(line, &self.key).await {
+        let app = match Companion::answer(line, &self.pairing).await {
             Ok(app) => app,
             Err(missing) => {
-                info!(?missing, "whoever called has nothing to say");
+                info!(?missing, "app call admission ended");
                 return Ok(None);
             }
         };
