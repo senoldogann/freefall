@@ -350,6 +350,19 @@ async fn nothing_is_done_in_our_own_app_after_it_has_covered_the_one_that_was_op
     }
 }
 
+/// The app that was sent for is read before it is in front, and something else came in its place. A finger would land on that.
+#[tokio::test(start_paused = true)]
+async fn a_finger_that_does_not_reach_the_app_is_told_and_does_not_end_the_request() {
+    let scene = "== fi.pano Pano\n# pano\ntitle Pano\nbutton Devam -> !devam\n";
+    let world = World::staged(Scene::read(scene), &[], &[("fi.pano", &["pano"])], Pace { answer: Duration::from_millis(12), blank: Duration::ZERO });
+    world.cover();
+    let mut team = Team::new(&["hold \"Devam\""], &["harmless"]);
+    team.claude.then(&["fail \"Olmadı.\""]);
+    let report = carry_out(&world, "Bas şuna", Vec::new(), &mut team).await;
+    assert!(team.claude.asked[1].contains("the phone could not do that"), "{}", team.claude.asked[1]);
+    assert_eq!((world.facts(), report.outcome), (Vec::<String>::new(), Outcome::Failed("Olmadı.".into())));
+}
+
 /// "Baran'a gir" names a row that he sees. If the app was only just opened for him he sees none, and somebody has to think.
 #[tokio::test(start_paused = true)]
 async fn what_he_names_is_not_looked_for_in_an_app_that_he_has_not_seen() {

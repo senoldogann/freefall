@@ -197,15 +197,15 @@ impl LocalPhone {
             }
         }
         let last_app = self.last_app.clone().unwrap_or_else(|| HOME_SCREEN.to_owned());
+        let sent_for = match &op {
+            BridgeOp::GoTo { bundle_id, .. } | BridgeOp::Open { bundle_id, .. } => Some(bundle_id.clone()),
+            _ => None,
+        };
         let reply = match op {
             op @ (BridgeOp::CloseApps { .. } | BridgeOp::Turn { .. }) => self.carry_out_unless_locked(op, &last_app).await,
             op => self.carry_out(op, &last_app).await,
         };
-        if let BridgeReply::Screen { screen, .. } | BridgeReply::Acted { screen: Some(screen), .. } = &reply
-            && ![guard::OWN, HOME_SCREEN, ""].contains(&screen.bundle_id.as_str())
-        {
-            self.last_app = Some(screen.bundle_id.clone());
-        }
+        self.last_app = app_after(sent_for, &reply).or(self.last_app.take());
         reply
     }
 
@@ -283,6 +283,17 @@ pub async fn unless_locked<T>(deed: impl Future<Output = T>, mut has_changed: im
             done = &mut deed => return Some(done),
         }
     }
+}
+
+/// The app he is in after this, if it is one that is brought back to him: the one that was read, or the one that was sent for and that nobody has read
+/// yet. "X'i aç" is over before anybody reads X, and a button of the phone may bring ours over it.
+fn app_after(sent_for: Option<String>, reply: &BridgeReply) -> Option<String> {
+    let app = match reply {
+        BridgeReply::Screen { screen, .. } | BridgeReply::Acted { screen: Some(screen), .. } => Some(screen.bundle_id.clone()),
+        BridgeReply::Ok | BridgeReply::Pid { .. } => sent_for,
+        _ => None,
+    };
+    app.filter(|app| ![guard::OWN, HOME_SCREEN, ""].contains(&app.as_str()))
 }
 
 fn service_error(error: &PhoneError) -> String {
@@ -531,6 +542,20 @@ mod tests {
                     None => assert_eq!(presses.len(), 20, "{question:?}, {news:?}"),
                 }
             }
+        }
+    }
+
+    #[test]
+    fn the_app_he_is_brought_back_to_is_also_one_that_was_only_opened() {
+        let (app, other) = (|name: &str| Some(name.to_owned()), "com.example.app");
+        let seen = BridgeReply::Screen { screen: Screen { bundle_id: other.into(), ..Screen::default() }, secrets: Vec::new(), is_still: true };
+        assert_eq!(app_after(None, &seen), app(other));
+        assert_eq!(app_after(app(other), &BridgeReply::Ok), app(other), "gone to");
+        assert_eq!(app_after(app(other), &BridgeReply::Pid { pid: 7 }), app(other), "opened");
+        assert_eq!(app_after(app(other), &BridgeReply::Error { text: "no".into() }), None, "the phone refused it");
+        assert_eq!(app_after(None, &BridgeReply::Pid { pid: 7 }), None, "brought back, so it is known already");
+        for never in [guard::OWN, HOME_SCREEN] {
+            assert_eq!(app_after(app(never), &BridgeReply::Ok), None, "{never}");
         }
     }
 

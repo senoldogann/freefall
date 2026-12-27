@@ -356,6 +356,8 @@ struct State {
     wants_his_face: bool,
     /// The phone lies somewhere else.
     is_out_of_sight: bool,
+    /// Something else lies over the app that was sent for, so a finger does not reach it.
+    is_covered: bool,
     /// The orders our app has carried out, by their numbers.
     orders: HashMap<String, String>,
     /// Everything that happened and stays, in its order.
@@ -880,6 +882,10 @@ impl World {
         lock(&self.0).has_password = true;
     }
 
+    pub fn cover(&self) {
+        lock(&self.0).is_covered = true;
+    }
+
     pub fn put_out_of_sight(&self) {
         lock(&self.0).is_out_of_sight = true;
     }
@@ -1215,6 +1221,9 @@ impl Device for SimulatedPhone {
     }
 
     async fn touch(&mut self, spot: Spot, _hold: Duration) -> Result<(), PhoneError> {
+        if lock(&self.eyes.state).is_covered {
+            return Err(PhoneError::NotInFront);
+        }
         // the status bar leads to the top of a page
         if spot.y < 0.03 {
             let mut state = lock(&self.eyes.state);

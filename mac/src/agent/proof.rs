@@ -289,6 +289,7 @@ fn verdict(found: Result<bool, Stop>) -> Result<Outcome, AgentError> {
         Ok(true) => Ok(Outcome::Done(String::new())),
         Ok(false) | Err(Stop::Refused(_)) => Ok(Outcome::Failed("not seen".into())),
         Err(Stop::Ended(outcome)) => Ok(*outcome),
+        Err(Stop::Broken(error)) if error.is_of_the_step() => Ok(Outcome::Failed("not seen".into())),
         Err(Stop::Broken(error)) => Err(error),
     }
 }

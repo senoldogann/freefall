@@ -100,7 +100,9 @@ impl Device for Phone {
     }
 
     async fn read_front(&self, owner: &str, last: &Screen) -> Result<Screen, AxError> {
-        let page = crate::ax::read_under(self.eyes(), self.root().await?, &last.skeleton).await?;
+        let root = self.root().await?;
+        let page = crate::ax::read_under(self.eyes(), root, &last.skeleton).await?;
+        self.know(&page.bundle_id, root.pid);
         Ok(crate::agent::shown(self, page, owner))
     }
 
@@ -135,17 +137,17 @@ impl Device for Phone {
     }
 
     async fn touch(&mut self, spot: Spot, hold: Duration) -> Result<(), PhoneError> {
-        self.be_there().await;
+        self.be_there().await?;
         self.touch(spot, hold).await
     }
 
     async fn drag(&mut self, start: Spot, end: Spot, time: Duration) -> Result<(), PhoneError> {
-        self.be_there().await;
+        self.be_there().await?;
         self.drag(start, end, time).await
     }
 
     async fn slide(&mut self, start: Spot, end: Spot) -> Result<(), PhoneError> {
-        self.be_there().await;
+        self.be_there().await?;
         self.slide(start, end).await
     }
 
@@ -154,7 +156,10 @@ impl Device for Phone {
     }
 
     async fn paste(&mut self, typing: Typing, field: ObjectRef, text: &str) -> Result<(), PhoneError> {
-        self.be_there().await;
+        if let Err(error) = self.be_there().await {
+            typing.take_back().await?;
+            return Err(error);
+        }
         self.paste(typing, field, text).await
     }
 
@@ -167,17 +172,18 @@ impl Device for Phone {
     }
 
     async fn press_return(&mut self) -> Result<(), PhoneError> {
-        self.be_there().await;
+        self.be_there().await?;
         self.press_return().await
     }
 
     async fn picture(&mut self) -> Result<Vec<u8>, PhoneError> {
-        self.be_there().await;
+        self.be_there().await?;
         self.small_picture().await
     }
 
     async fn perform(&mut self, command: &Command) -> Result<bool, PhoneError> {
-        self.be_there().await;
+        // what iOS itself does, it does whichever app is in front
+        self.be_there().await.ok();
         self.perform(command).await
     }
 

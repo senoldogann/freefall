@@ -9,6 +9,7 @@ mod news;
 mod reader;
 
 use std::borrow::Cow;
+use std::collections::HashSet;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -50,6 +51,8 @@ pub enum PhoneError {
     Keyboard(String),
     #[error("the text did not arrive in the field")]
     NotTyped,
+    #[error("the app did not come to the front, something else is there")]
+    NotInFront,
     #[error("nobody can enter the phone now")]
     OutOfReach,
     #[error("the way is open, but the services over it did not come within {0:?}")]
@@ -122,6 +125,8 @@ pub struct Phone {
     opened: Option<(String, i64)>,
     /// The app that was sent for and has not come to the front yet.
     coming: Mutex<Option<Coming>>,
+    /// The processes of apps that are not ours, as far as they were opened by name or read.
+    others: Mutex<HashSet<i64>>,
     /// Still attached after a search was typed, in case Return comes next.
     keyboard: Option<Keyboard>,
     /// Whether it is locked, until it says that this changed.
@@ -165,7 +170,7 @@ impl Phone {
         mark_service(mark, &services, APPS_SERVICE);
         let apps = open_service(&mut tunnel, &services, APPS_SERVICE).await?;
         let tools = Some(tokio::spawn(open_tools(tunnel.clone(), services.clone())));
-        Ok(Self { route, eyes, companion, calm: None, guard, fingers, apps, tools, opened: None, coming: Mutex::default(), keyboard: None, lock: None, secrets })
+        Ok(Self { route, eyes, companion, calm: None, guard, fingers, apps, tools, opened: None, coming: Mutex::default(), others: Mutex::default(), keyboard: None, lock: None, secrets })
     }
 
     pub fn way(&self) -> &Route {

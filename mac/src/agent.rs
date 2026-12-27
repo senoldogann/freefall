@@ -258,7 +258,7 @@ enum Stop {
 impl AgentError {
     /// Whether the phone is there and only could not do this one thing. A request does not end for that: there may be another way.
     fn is_of_the_step(&self) -> bool {
-        matches!(self, Self::Phone(PhoneError::Keyboard(_) | PhoneError::Picture(_) | PhoneError::Ax(AxError::Bridge(_))))
+        matches!(self, Self::Phone(PhoneError::Keyboard(_) | PhoneError::Picture(_) | PhoneError::NotInFront | PhoneError::Ax(AxError::Bridge(_))))
     }
 }
 
