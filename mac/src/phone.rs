@@ -12,7 +12,7 @@ use std::borrow::Cow;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
-use idevice::core_device::hid::UniversalHidServiceClient;
+use idevice::core_device::hid::{TOUCHSCREEN_STATE_CONTACT, TOUCHSCREEN_STATE_RELEASE, UniversalHidServiceClient};
 use idevice::core_device::{CoreDeviceServiceClient, ImageFormat, ScreenCaptureServiceClient};
 use idevice::rsd::RsdHandshake;
 use idevice::tcp::handle::AdapterHandle;
@@ -23,7 +23,7 @@ use tracing::warn;
 
 use crate::ax::session::{Companion, Session};
 use crate::ax::{self, AxError, Element, ObjectRef, Skeleton};
-use crate::core::conceal::{self, Secrets};
+use crate::core::conceal::{self, Concealed, Secrets};
 use crate::front::Front;
 use crate::picture;
 use crate::way::{Route, Way, WayError};
@@ -201,12 +201,10 @@ impl Phone {
         Some(Box::new(stream))
     }
 
-    /// The page without its secrets, and whether it has any.
-    pub fn conceal(&self, elements: Vec<Element>, may_show_codes: bool) -> (Vec<Element>, bool) {
+    /// The page without its secrets, and what was hidden in it.
+    pub fn conceal(&self, elements: Vec<Element>, may_show_codes: bool) -> Concealed {
         let mut secrets = self.secrets.lock().unwrap_or_else(PoisonError::into_inner);
-        let elements = conceal::conceal(elements, &mut secrets, may_show_codes);
-        let has_secret = elements.iter().any(|element| secrets.contains(&element.object));
-        (elements, has_secret)
+        conceal::conceal(elements, &mut secrets, may_show_codes)
     }
 
     pub fn is_secret(&self, field: ObjectRef) -> bool {
@@ -232,6 +230,26 @@ impl Phone {
         let ((x1, y1), (x2, y2)) = (start.panel(), end.panel());
         let steps = (time.as_millis() / 8).max(2) as u32;
         self.fingers.drag(x1, y1, x2, y2, steps, 8).await.map_err(from("touch service"))
+    }
+
+    pub async fn slide(&mut self, start: Spot, end: Spot) -> Result<(), PhoneError> {
+        let points = crate::watch::movement(start, end);
+        let mut sent = Ok(());
+        for (spot, wait) in &points {
+            let (x, y) = spot.panel();
+            sent = self.fingers.send_touchscreen(TOUCHSCREEN_STATE_CONTACT, x, y, None).await.map_err(from("touch service"));
+            if sent.is_err() {
+                break;
+            }
+            tokio::time::sleep(*wait).await;
+        }
+        // the finger lifts even if a step failed, or it stays on the page
+        if let Some((spot, _)) = points.last() {
+            let (x, y) = spot.panel();
+            let lifted = self.fingers.send_touchscreen(TOUCHSCREEN_STATE_RELEASE, x, y, None).await.map_err(from("touch service"));
+            sent = sent.and(lifted);
+        }
+        sent
     }
 
     /// The same as a small JPEG. Nothing but PNG can be asked for: iOS 27.2 refuses "jpeg" (2026-12-26).

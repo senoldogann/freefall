@@ -9,6 +9,7 @@ use crate::ax::{Act, AxError, Element, ObjectRef, Translator};
 use crate::brain::{Brain, BrainError};
 use crate::core::action::Direction;
 use crate::core::command::{Command, Place};
+use crate::core::conceal::Concealed;
 use crate::core::layout::Installed;
 use crate::core::screen::{HOME_SCREEN, Screen};
 use crate::phone::{Phone, PhoneError, Spot, Typing};
@@ -24,7 +25,7 @@ pub trait Device: Sized {
     fn is_in_reach(&self) -> bool;
     fn eyes(&self) -> &Self::Eyes;
     fn reopen_eyes(&mut self) -> impl Future<Output = Result<(), PhoneError>>;
-    fn conceal(&self, elements: Vec<Element>, may_show_codes: bool) -> (Vec<Element>, bool);
+    fn conceal(&self, elements: Vec<Element>, may_show_codes: bool) -> Concealed;
     fn is_secret(&self, field: ObjectRef) -> bool;
     /// Reads the screen in front without its secrets. Overridden by `BridgeDevice` so the whole AX tree walk and secret
     /// redaction happen locally on the phone in one round trip.
@@ -58,6 +59,8 @@ pub trait Device: Sized {
     fn open(&mut self, bundle_id: &str, link: Option<&str>) -> impl Future<Output = Result<i64, PhoneError>>;
     fn touch(&mut self, spot: Spot, hold: Duration) -> impl Future<Output = Result<(), PhoneError>>;
     fn drag(&mut self, start: Spot, end: Spot, time: Duration) -> impl Future<Output = Result<(), PhoneError>>;
+    /// A finger from here to there that slows down and rests before it lifts, so the page does not roll on.
+    fn slide(&mut self, start: Spot, end: Spot) -> impl Future<Output = Result<(), PhoneError>>;
     fn prepare_typing(&mut self, text: &str) -> impl Future<Output = Result<Self::Typing, PhoneError>> + use<Self>;
     fn paste(&mut self, typing: Self::Typing, field: ObjectRef, text: &str) -> impl Future<Output = Result<(), PhoneError>>;
     fn take_back(&mut self, typing: Self::Typing) -> impl Future<Output = Result<(), PhoneError>>;
@@ -101,7 +104,7 @@ impl Device for Phone {
         self.reopen_eyes().await
     }
 
-    fn conceal(&self, elements: Vec<Element>, may_show_codes: bool) -> (Vec<Element>, bool) {
+    fn conceal(&self, elements: Vec<Element>, may_show_codes: bool) -> Concealed {
         self.conceal(elements, may_show_codes)
     }
 
@@ -121,6 +124,11 @@ impl Device for Phone {
     async fn drag(&mut self, start: Spot, end: Spot, time: Duration) -> Result<(), PhoneError> {
         self.be_there().await;
         self.drag(start, end, time).await
+    }
+
+    async fn slide(&mut self, start: Spot, end: Spot) -> Result<(), PhoneError> {
+        self.be_there().await;
+        self.slide(start, end).await
     }
 
     fn prepare_typing(&mut self, text: &str) -> impl Future<Output = Result<Typing, PhoneError>> + use<> {

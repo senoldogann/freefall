@@ -101,11 +101,18 @@ pub struct Screen {
     pub frame: Rect,
     /// What the keyboard's Return key says, while a keyboard is up.
     pub return_key: Option<String>,
+    /// Where the keyboard begins, in points from the top, while it is up.
+    #[serde(default)]
+    pub keyboard_top: Option<f64>,
     /// The return key itself, to press it.
     pub return_object: Option<ObjectRef>,
     pub is_loading: bool,
     /// There is a field for a password or code on it.
     pub has_secret: bool,
+    /// A card or account number or a code was cut out of its texts, so a picture of it would show what the list hides.
+    /// A phone with an app from before 2026-12-27 does not say.
+    #[serde(default)]
+    pub has_masked_number: bool,
     pub back: Option<ObjectRef>,
     pub items: Vec<Item>,
     /// How the page is built, for whoever reads it again.
@@ -202,8 +209,10 @@ pub fn encode(app: &str, elements: &[Element]) -> Screen {
         bundle_id: String::new(),
         frame,
         return_key: keyboard.map(|_| return_key.map(|key| key.label.clone()).unwrap_or_default()),
+        keyboard_top: keyboard,
         return_object: return_key.map(|key| key.object),
         has_secret: false,
+        has_masked_number: false,
         is_loading: elements.iter().any(|element| is_visible(element) && (element.kind == kind::SPINNER || LOADING.contains(&fold(&element.label).as_str()))),
         back: elements.iter().find(|element| element.has(traits::BACK_BUTTON) && is_visible(element)).map(|element| element.object),
         items,
@@ -304,9 +313,11 @@ pub fn lines(screen: &Screen) -> Vec<String> {
     screen.items.iter().filter(|item| !(item.label.is_empty() && item.value.is_empty())).map(|item| line(item, screen, true)).collect()
 }
 
-/// What stands on a page now that it was moved and did not stand on it before, line by line. What is written twice was moved
-/// together with its neighbours or is something else, so the way they moved tells one from the other.
-pub fn came(before: &Screen, now: &Screen) -> Vec<String> {
+/// What stands on a page now that it was moved and did not stand on it before, line by line, and whether the two
+/// readings share a line that moved. Without a shared line the page went on by more than a screen, so lines between
+/// them may have been skipped unseen. What is written twice was moved together with its neighbours or is something
+/// else, so the way they moved tells one from the other.
+pub fn came(before: &Screen, now: &Screen) -> (Vec<String>, bool) {
     const NEAR: f64 = 3.0;
     let is_same = |a: &Item, b: &Item| a.role == b.role && a.label == b.label && a.value == b.value;
     let moves = |item: &Item| before.items.iter().filter(|old| is_same(old, item)).map(|old| old.frame.y - item.frame.y).collect::<Vec<_>>();
@@ -315,7 +326,9 @@ pub fn came(before: &Screen, now: &Screen) -> Vec<String> {
     let agree = |by: f64| moving.iter().filter(|(_, moves)| moves.iter().any(|other| (other - by).abs() < NEAR)).count();
     let moved = moving.iter().flat_map(|(_, moves)| moves).copied().max_by_key(|by| agree(*by));
     let is_new = |moves: &[f64]| moved.is_none_or(|by| !moves.iter().any(|other| (other - by).abs() < NEAR));
-    moving.iter().filter(|(item, moves)| is_new(moves) && !(item.label.is_empty() && item.value.is_empty())).map(|(item, _)| line(item, now, true)).collect()
+    // nothing moved, or a line that moved is shared: either way nothing was skipped unseen
+    let overlaps = moving.is_empty() || moved.is_some();
+    (moving.iter().filter(|(item, moves)| is_new(moves) && !(item.label.is_empty() && item.value.is_empty())).map(|(item, _)| line(item, now, true)).collect(), overlaps)
 }
 
 fn shown(text: &str, limit: usize) -> String {
@@ -620,13 +633,13 @@ pub(crate) mod tests {
             rows.push((49, 0, "Mesaj", ""));
             page(&rows)
         };
-        assert_eq!(came(&shown(0), &shown(2)), ["text \"Saat kaçta\"", "text \"Yedide\""]);
+        assert_eq!(came(&shown(0), &shown(2)), (vec!["text \"Saat kaçta\"".to_owned(), "text \"Yedide\"".to_owned()], true));
         // the same word again is another message
-        assert_eq!(came(&shown(2), &shown(4)), ["text \"Tamam\"", "text \"Görüşürüz\""]);
-        assert_eq!(came(&shown(4), &shown(2)), ["text \"Yarın mı?\"", "text \"Tamam\""]);
-        assert_eq!(came(&shown(3), &shown(3)), [""; 0]);
+        assert_eq!(came(&shown(2), &shown(4)).0, ["text \"Tamam\"", "text \"Görüşürüz\""]);
+        assert_eq!(came(&shown(4), &shown(2)).0, ["text \"Yarın mı?\"", "text \"Tamam\""]);
+        assert_eq!(came(&shown(3), &shown(3)).0, [""; 0]);
         // nothing of the page before is left
-        assert_eq!(came(&page(&[(48, 0, "Bir", "")]), &page(&[(48, 0, "İki", ""), (48, 0, "Üç", "")])).len(), 2);
+        assert_eq!(came(&page(&[(48, 0, "Bir", "")]), &page(&[(48, 0, "İki", ""), (48, 0, "Üç", "")])), (vec!["text \"İki\"".to_owned(), "text \"Üç\"".to_owned()], false));
     }
 
     #[test]
