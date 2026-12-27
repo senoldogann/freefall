@@ -2,6 +2,7 @@
 
 use std::time::Duration;
 
+use jiff::civil::Date;
 use tokio::sync::oneshot;
 
 use super::{Agent, Errand, Next, Stop, doubt, now, refuse};
@@ -27,13 +28,19 @@ const NOBODY_OF_THEM: &str = "nobodyOfThem";
 const TOO_MANY: &str = "tooMany";
 
 impl<D: Device, M: Mind> Agent<'_, D, M> {
-    /// The weather from our app, or from Apple's own where Apple does not give it to ours. Whoever asked reads it there right away.
-    pub(super) async fn tell_weather(&mut self, order: Order, place: Option<&str>) -> Result<Next, Stop> {
+    /// Tells the weather. Where Apple does not give it to our app, Hava Durumu has the one here; for another place it would have
+    /// to be searched there first, and the internet is faster (4 instead of 14 s, 2026-12-27).
+    pub(super) async fn tell_weather(&mut self, order: Order, day: Date, place: Option<&str>) -> Result<Next, Stop> {
         let why = match self.hand_over(order).await {
             Err(Stop::Refused(why)) => why,
             told => return told,
         };
+        if let Some(place) = place.filter(|_| self.task.web.is_some()) {
+            // the same that our app tells of a day; whoever wants the wind or an hour is sent to the internet by Claude itself
+            return self.look_up(&format!("{place}, {day}: hava nasıl olacak, en düşük ve en yüksek sıcaklık kaç derece, yağış bekleniyor mu?")).await;
+        }
         let Some(app) = self.catalog.name(WEATHER).filter(|_| self.phone.is_in_reach()).map(str::to_owned) else { return Err(Stop::Refused(why)) };
+        // whoever thinks without a search of the internet
         let line = match place {
             Some(place) => {
                 self.find(&app, place).await?;
