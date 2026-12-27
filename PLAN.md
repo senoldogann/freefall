@@ -47,8 +47,8 @@ In this order since 2026-12-27, agreed with the owner. Nobody opens a pull reque
    its day is sent back where he spoke of a day, and a part of a job names the date: 6 of 6 right at the first try, at night, when it had been wrong twice.
    Whoever is not found: on 2026-12-27 the phone looked 20 s for a name that was nowhere in WhatsApp. What a search has found is gone through once now, and not at all where
    the app says that there is nothing. Open: the time on the phone.
-   From the comparison with Mobile Dive, in this order: does the yes on the lock screen work without his face (tried on the locked phone, then mended); no picture of a page
-   on which a card, an IBAN or a code was hidden; a finger that does not skip lines. "Durdur" now also stops a step that waits for the second opinion (`mac/tests/stop.rs`).
+   From the comparison with Mobile Dive and the check before the repository becomes public: the yes on the lock screen wants an unlocked phone, and a new Mac his face (built
+   2026-12-27; open: tried once on the locked phone); no picture of a page on which a card, an IBAN or a code was hidden; a finger that does not skip lines. "Durdur" now also stops a step that waits for the second opinion (`mac/tests/stop.rs`).
    Pages read with half the questions brought 2 % on made-up pages; the check for the phone lies on `perf/half-the-questions`.
 6. Without the Mac the phone does by itself what needs no thought: abilities and opening apps, nothing that has to be copied to it. Who thinks
    then is chosen on the page "Beyin": the Claude app through its intent "Ask Claude" in Shortcuts, which counts toward the owner's

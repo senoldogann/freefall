@@ -330,7 +330,7 @@ impl Companion {
     }
 }
 
-/// The link that tells the app the key, once. Only a paired Mac can open an app at a link from outside.
+/// The link that tells the app the key, once. Every page can open such a link, so the app asks the owner for his face before it believes a new key.
 pub fn pairing_link(key: &[u8]) -> String {
     format!("freefall://pair?key={}", hex(key))
 }

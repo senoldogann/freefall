@@ -227,8 +227,6 @@ final class Link {
     /// The Mac is on the line, but not in the phone.
     var isCall: Bool { mac != nil && mac === called }
 
-    func isPaired(with other: Key) -> Bool { key == other }
-
     /// Call whenever the app comes to life, and now and then for as long as no Mac is there: iOS closes the door of an app that
     /// slept, and a network can go without a word.
     func open() {
@@ -250,12 +248,7 @@ final class Link {
         opened = .now
     }
 
-    /// Returns false if another Mac is known already.
-    func pair(with new: Key) -> Bool {
-        if let key { return key == new }
-        replace(with: new)
-        return true
-    }
+    func isPaired(with other: Key) -> Bool { key == other }
 
     func replace(with new: Key) {
         guard new.save() else { return }
@@ -272,7 +265,7 @@ final class Link {
 
     /// Where the Mac is called. An app that was deleted has forgotten it, and is told by a link from the Mac's own page.
     func believe(_ address: String, _ proof: String) {
-        guard let key, key.accepts(proof, of: "bell", for: address) else { return }
+        guard let key, key.accepts(proof, of: "bell", for: address), PrivateNetwork.reaches(address) else { return }
         UserDefaults.standard.set(address, forKey: Self.addressKey)
     }
 

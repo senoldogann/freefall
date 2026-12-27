@@ -37,7 +37,7 @@ struct HomeView: View {
             Button("İzin ver") { assistant.decide(onNewcomer: true) }
             Button("Reddet", role: .cancel) { assistant.decide(onNewcomer: false) }
         } message: {
-            Text("Başka bir Mac bu iPhone'u yönetmek istiyor. Bunu sen başlatmadıysan reddet.")
+            Text("Bir Mac bu iPhone'u yönetmek istiyor. Bunu sen başlatmadıysan reddet.")
         }
         .alert("Dinleyemiyorum", isPresented: .constant(problem != nil), presenting: problem) { _ in
             Button("Tamam") { problem = nil }

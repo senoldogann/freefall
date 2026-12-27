@@ -508,7 +508,8 @@ final class Assistant {
 
     /// From the island or the lock screen, which may still show the question before this one.
     func answer(_ isGiven: Bool, to question: String) {
-        guard inquiry?.id == question else { return }
+        // Apple does not say clearly whether iOS asks for his face before a button on the lock screen acts
+        guard inquiry?.id == question, !(isGiven && isLocked) else { return }
         answer(isGiven)
     }
 
@@ -522,9 +523,9 @@ final class Assistant {
         show(.working, isGiven ? "Tamam, yapıyorum" : "Peki, yapmıyorum")
     }
 
-    /// Comes from the Mac itself, which can open the app at a link.
+    /// A Mac opens the app at a link to introduce itself, but so can every page and every other app: the owner decides.
     func meet(_ key: Key) {
-        if !link.pair(with: key) { newcomer = key }
+        if !link.isPaired(with: key) { newcomer = key }
     }
 
     /// The same after this app was deleted and put here again.
@@ -534,8 +535,16 @@ final class Assistant {
     }
 
     func decide(onNewcomer isWelcome: Bool) {
-        if isWelcome, let newcomer { link.replace(with: newcomer) }
+        let key = newcomer
         newcomer = nil
+        guard isWelcome, let key else { return }
+        Task {
+            do {
+                if try await OwnerFace.isHere(why: "Bu Mac'in iPhone'unu yönetmesine izin vermek için") { link.replace(with: key) }
+            } catch {
+                link.send(.note("a new Mac was not let in: \(error)"))
+            }
+        }
     }
 
     func stop() {
