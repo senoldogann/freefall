@@ -315,6 +315,7 @@ impl Service {
                             self.approved.extend(person.filter(|_| is_given));
                             let _ = reply.send(is_given);
                         },
+                        Some(FromApp::Note { text }) => info!(text, "app note"),
                         Some(FromApp::Memory { correction }) => self.keeper.postponed.push(correction),
                         Some(FromApp::Brain { wish }) => self.brains.postponed.push(wish),
                         // how the phone is reached from now on is heeded after this

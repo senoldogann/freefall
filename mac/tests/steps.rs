@@ -50,6 +50,17 @@ async fn fewer_words_of_the_same_search_are_written_too() {
     assert!(team.claude.asked[1].contains("search \"Ara\" = Baran\n") && team.claude.asked[1].contains("Baran, Selam"), "{}", team.claude.asked[1]);
 }
 
+/// "Ara" on somebody's card calls him. Seen on the phone on 2026-12-27, where only the question to the owner kept a search from calling.
+#[tokio::test(start_paused = true)]
+async fn looking_for_somebody_calls_nobody() {
+    let scene = "== net.whatsapp.WhatsApp WhatsApp\n# liste\ntitle Kişiler\nsearch Ara\nbutton Baran -> baran\nbutton Elif Kaya -> elif\n\
+                 # baran\nback Kişiler\ntitle Baran\nbutton Mesaj\nbutton Ara -> !called\n# elif\nback Kişiler\ntitle Elif Kaya\n";
+    let world = World::staged(Scene::read(scene), &[], &[], Pace { answer: Duration::from_millis(12), blank: Duration::ZERO });
+    let mut team = Team::new(&["open \"WhatsApp\"", "tap \"Baran\"", "find \"WhatsApp\" \"Elif\"", "tap \"Elif Kaya\"", "done \"Açık.\""], &["harmless"]);
+    let report = carry_out(&world, "Elif'i göster", Vec::new(), &mut team).await;
+    assert_eq!((world.facts(), report.thoughts, world.page().as_str()), (Vec::<String>::new(), 1, "elif"));
+}
+
 #[tokio::test(start_paused = true)]
 async fn nobody_waits_for_results_that_will_not_come() {
     let (world, start) = (world(), tokio::time::Instant::now());

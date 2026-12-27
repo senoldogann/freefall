@@ -82,7 +82,7 @@ private struct Answers: View {
     var body: some View {
         if let inquiry {
             HStack(spacing: 10) {
-                Button(intent: ConsentIntent(isGiven: false, to: inquiry.id)) { IslandAnswerLabel("Vazgeç", isYes: false) }
+                Button(intent: ConsentIntent(isGiven: false, to: inquiry.id)) { IslandAnswerLabel(inquiry.no, isYes: false) }
                 Button(intent: ConsentIntent(isGiven: true, to: inquiry.id)) { IslandAnswerLabel(inquiry.yes, isYes: true) }
             }
             .buttonStyle(.plain)

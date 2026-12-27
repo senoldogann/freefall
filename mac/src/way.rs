@@ -24,7 +24,7 @@ use tokio::task::JoinHandle;
 use tokio::time::Instant;
 use tracing::info;
 
-use crate::remote::{self, Answer, Calls, Control, Lines, OwnedAddress};
+use crate::remote::{self, Answer, Calls, Control, Lines, OwnedAddress, OwnerPhones};
 use crate::store::{self, StoreError};
 
 const LABEL: &str = "freefall";
@@ -234,6 +234,8 @@ pub struct Way {
     last: Option<IpAddr>,
     anywhere: Option<Anywhere>,
     owned: Option<OwnedAddress>,
+    /// Whether Tailscale said nothing the last time. The phone is looked for every two seconds, and once is enough for the log.
+    is_blind: bool,
     /// How it was reached the last time.
     came_by: Option<Kind>,
     hope: Hope,
@@ -249,7 +251,7 @@ const MOST_DISTURBANCES: usize = 3;
 
 impl Way {
     pub fn new(udid: &str, anywhere: Option<Anywhere>) -> Self {
-        Self { udid: udid.to_owned(), last: None, anywhere, owned: None, came_by: None, hope: Hope::NONE, reader_began: None, disturbances: 0 }
+        Self { udid: udid.to_owned(), last: None, anywhere, owned: None, is_blind: false, came_by: None, hope: Hope::NONE, reader_began: None, disturbances: 0 }
     }
 
     /// Whether the phone's screen reader may be ended now without having to wait for the next one. It counts as done.
@@ -325,10 +327,22 @@ impl Way {
         through(proxy, Kind::Network, Some(Arc::new(pulse))).await.map_err(on_phone("tunnel"))
     }
 
+    /// Without Tailscale's word nobody is called anywhere: this library does not check who answers.
+    async fn owner_phones(&mut self, known: Ipv4Addr) -> OwnerPhones {
+        let found = remote::owner_phones(known).await;
+        let was_blind = std::mem::replace(&mut self.is_blind, found.is_err());
+        found.unwrap_or_else(|error| {
+            if !was_blind {
+                tracing::warn!(%error, "cannot look up the owner's phones in Tailscale");
+            }
+            OwnerPhones::default()
+        })
+    }
+
     async fn search_anywhere(&mut self, there: Anywhere, usb: &mut UsbmuxdConnection) -> Result<Found<Route, TcpProvider>, WayError> {
         let status = match self.owned {
             Some(_) => None,
-            None => Some(remote::owner_phones(there.address).await),
+            None => Some(self.owner_phones(there.address).await),
         };
         let known = self.owned.or_else(|| status.as_ref().and_then(|status| status.known));
         let mut home = None;
@@ -354,7 +368,7 @@ impl Way {
         }
         let status = match status {
             Some(status) => status,
-            None => remote::owner_phones(there.address).await,
+            None => self.owner_phones(there.address).await,
         };
         let probe = async |address| match remote::call(address).await {
             Answer::Open(stream) => remote::identify(stream, address, &there.record).await,

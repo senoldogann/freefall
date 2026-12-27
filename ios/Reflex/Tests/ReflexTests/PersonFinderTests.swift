@@ -28,6 +28,8 @@ struct PersonFinderTests {
         #expect(titles(meant("Johanna", ["Johanna'yı ara"], among: ["Johanna", "Yohanna"])) == ["Johanna", "Yohanna"])
         #expect(titles(meant("Ali Kaya", ["Ali Kaya'yı ara"], among: ["Ali Demir", "Ali Kaya", "Zeynep"])).first?.hasSuffix("Ali Kaya") == true)
         #expect(titles(meant("Zeynep", ["Zeynep'i ara"], among: ["Ali", "Mehmet"])) == [])
+        // two letters of five are another name, not the same one heard badly
+        #expect(titles(meant("Deniz", ["Deniz'i ara"], among: ["Yeliz", "Defne"])) == [])
         #expect(titles(meant("", [], among: ["Ali"])) == [])
     }
 

@@ -118,7 +118,7 @@ final class Assistant {
     private init() {
         readPast()
         hands.people.ask = { [weak self] in await self?.decide($0, until: $1) }
-        hands.people.onProblem = { [link] in link.send(.note($0)) }
+        hands.people.onNote = { [link] in link.send(.note($0)) }
         showLastSeen()
         link.onMessage = { [weak self] in self?.take($0) }
         link.onWork = { [weak self] id, op in self?.work(id, op) }
@@ -928,7 +928,7 @@ extension Assistant {
             show(.working, "WhatsApp açılıyor")
             mouth.holdBreath()
             try? await Task.sleep(for: .seconds(4))
-            put(Inquiry(question: "Göndereyim mi?", place: "Ali, WhatsApp", content: "Yarın akşam yedide sizde oluruz, gelirken bir şey getirelim mi?", yes: "Gönder"))
+            put(Inquiry(question: "Göndereyim mi?", place: "Ali, WhatsApp", content: "Yarın akşam yedide sizde oluruz, gelirken bir şey getirelim mi?", yes: "Gönder", no: "Vazgeç"))
             try? await Task.sleep(for: .seconds(25))
             stop()
         }

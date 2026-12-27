@@ -23,7 +23,7 @@ struct ControlBar: View {
             GlassEffectContainer(spacing: 10) { row {
                 switch flight.phase {
                 case .asking:
-                    wide("Vazgeç", nil) { actions.answer(false) }.surface(.control, in: shape).glassEffectID("first", in: glass)
+                    wide(flight.inquiry?.no ?? "Vazgeç", nil) { actions.answer(false) }.surface(.control, in: shape).glassEffectID("first", in: glass)
                     wide(flight.inquiry?.yes ?? "Evet", nil) { actions.answer(true) }
                         .foregroundStyle(.onDeep)
                         .surface(.main, in: shape)

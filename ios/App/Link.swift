@@ -156,7 +156,7 @@ struct FromMac: Decodable {
 
     var inquiry: Inquiry? {
         guard let question, let place, let content, let yes else { return nil }
-        return Inquiry(question: question, place: place, content: content, yes: yes)
+        return Inquiry(question: question, place: place, content: content, yes: yes, no: "Vazgeç")
     }
 
     private enum CodingKeys: String, CodingKey {
