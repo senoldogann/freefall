@@ -42,6 +42,7 @@ mod tests {
     use super::super::known::From;
     use super::*;
     use crate::core::catalog::App;
+    use crate::core::public;
 
     const WHATSAPP: &str = "net.whatsapp.WhatsApp";
 
@@ -94,6 +95,21 @@ mod tests {
         assert_eq!(after("WhatsApp'ı kapat", &["close \"WhatsApp\""]), Early::Nothing);
         assert_eq!(after("bunu unut", &[]), Early::Nothing);
         assert_eq!(after("devam et", &["tap \"Devam\""]), Early::Reads);
+    }
+
+    /// A search begins beside the thought only where no app is named, so none ever goes on beside an app that opens for the same words.
+    #[test]
+    fn a_question_for_the_internet_opens_only_an_app_it_is_asked_in() {
+        let catalog = catalog();
+        for (text, is_searched_ahead, then) in [
+            ("ligde lider kim", true, Early::Reads),
+            ("WhatsApp'ın hissesi kaç dolar", false, Early::Reads),
+            ("App Store'da en ucuz film hangisi", false, Early::Opens("com.apple.AppStore".into())),
+        ] {
+            assert!(public::surely(text, &[]), "{text}");
+            assert_eq!(catalog.mentioned(text).is_none(), is_searched_ahead, "{text}");
+            assert_eq!(early(text, None, &catalog, None, false), then, "{text}");
+        }
     }
 
     #[test]
