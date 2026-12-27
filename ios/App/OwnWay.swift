@@ -71,7 +71,7 @@ final class OwnWay {
         (self.isOn, self.state) = (isOn, state)
         if isOn, let record {
             self.record = nil
-            introduce(record)
+            introduce(record, isCurrent: { true })
         }
         onChange()
     }
@@ -126,10 +126,13 @@ final class OwnWay {
 
     // MARK: for the Mac
 
-    func introduce(_ record: Data) {
+    func introduce(_ record: Data, isCurrent: @escaping @MainActor () -> Bool) {
+        guard isCurrent() else { return }
         guard isOn else { return self.record = record }
         Task {
+            guard isCurrent() else { return }
             _ = try? await ask(.introduce(record))
+            guard isCurrent() else { return }
             await refresh()
         }
     }
