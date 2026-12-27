@@ -114,6 +114,7 @@ jobs:
           touch tools/local.env
           zsh -c 'source tools/env.sh; trap - EXIT INT TERM; build_route aarch64-apple-ios-sim && build_tailnet iphonesimulator'
       - name: Test the app in a simulator
+        # the icons to choose from take most of the build and no test looks at them; the build for the phone has all of them
         working-directory: ios
         run: |
           xcodegen generate --quiet
@@ -129,6 +130,7 @@ jobs:
             ONLY_ACTIVE_ARCH=YES \
             COMPILER_INDEX_STORE_ENABLE=NO \
             ASSETCATALOG_COMPILER_OPTIMIZATION=time \
+            EXCLUDED_SOURCE_FILE_NAMES='Icon-*.icon' \
             2>&1 | grep -E "error:|✔|✘|crash|\*\*"
           test "${PIPESTATUS[0]}" = 0
       - uses: actions/upload-artifact@v4
