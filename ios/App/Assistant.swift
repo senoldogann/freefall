@@ -238,7 +238,11 @@ final class Assistant {
         let turn = lastTurn
         do {
             guard island.isShown || UIApplication.shared.applicationState != .background else { throw Ear.Failure.unseen }
-            if isStillOpen { await endListeningOn(last) }
+            if isStillOpen {
+                last?.cancel()
+                await last?.value
+                await ear.dropWords()
+            }
             guard turn == lastTurn, phase == .listening else { return }
             let words = try await openMicrophone()
             // the owner can change his mind while it opens, and then change it back
@@ -402,6 +406,8 @@ final class Assistant {
         let request = request.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !request.isEmpty, !phase.isBusy else { return }
         turnToOwner()
+        // whoever writes does not want to be heard
+        ear.release()
         mouth.holdBreath()
         (heard, wasHeard) = (request, false)
         hearing = Task { handOver() }
@@ -411,6 +417,7 @@ final class Assistant {
     func introduce(_ voice: Voice) async {
         guard !phase.isBusy else { return }
         fallSilent()
+        ear.release()
         island.end(after: .zero)
         let saying = Task {
             // the one before may just have been stopped
@@ -448,6 +455,7 @@ final class Assistant {
     func readAloud() {
         guard phase == .landed || phase == .failed, !isReading else { return }
         fallSilent()
+        ear.release()
         // the island may just have said that it listens
         show(phase, status)
         let id = UUID()
@@ -482,7 +490,6 @@ final class Assistant {
         hearing?.cancel()
         (hearing, telling, reading) = (nil, nil, nil)
         mouth.hush()
-        ear.release()
     }
 
     /// The answer is said. He may go on without calling again.

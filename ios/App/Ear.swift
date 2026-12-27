@@ -58,7 +58,11 @@ final class Ear {
 
     /// Everything understood so far, again and again as it grows. Ends when `finish` is called.
     func listen() async throws -> AsyncThrowingStream<String, any Error> {
-        try await listen { [self] take in try await openMicrophone(Microphone.takeSession, take) }
+        // he calls again while he is being answered: behind another app iOS lets nobody make the session active anew ("cannot interrupt others",
+        // seen on 2026-12-27), and the microphone of the talk is still open
+        try await listen { [self] take in
+            if await !microphone.goOn(take) { try await openMicrophone(Microphone.takeSession, take) }
+        }
     }
 
     /// The same right after an answer to what was spoken. The microphone is still open then, unless headphones came or went meanwhile. The session
@@ -202,6 +206,13 @@ final class Ear {
     func pause() async {
         await microphone.pause()
         try? await letGo()?.finalizeAndFinishThroughEndOfInput()
+    }
+
+    /// What was heard so far was only his call. The microphone stays open for what he says now.
+    func dropWords() async {
+        await microphone.pause()
+        let ending = letGo()
+        Task { try? await ending?.finalizeAndFinishThroughEndOfInput() }
     }
 
     /// The talk does not go on. One that somebody listens to stays open.
