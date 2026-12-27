@@ -102,7 +102,12 @@ async fn a_name_goes_before_the_same_words_in_another_order() {
     let world = world();
     let open = async |name: &'static [&'static str]| carry_out(&world, "Sohbeti aç", Vec::new(), &mut Team::new(name, &["harmless"])).await.thoughts;
     assert_eq!((open(&["open \"WhatsApp\"", "tap \"Ali Mehmet\"", "done \"Açık.\""]).await, world.page().as_str()), (1, "biri"));
-    assert_eq!((open(&["home", "open \"WhatsApp\"", "tap \"Selin Ayla\"", "done \"Açık.\""]).await, world.page().as_str()), (1, "selin"));
+    // that may be somebody else, so whoever thinks sees the name before anything happens there
+    let mut team = Team::new(&["home", "open \"WhatsApp\"", "tap \"Selin Ayla\"", "type \"Yaz\" \"Geliyorum\""], &["harmless"]);
+    team.claude.then(&["tap \"Ayla Selin, Olur\"", "done \"Açık.\""]);
+    let thoughts = carry_out(&world, "Sohbeti aç", Vec::new(), &mut team).await.thoughts;
+    assert!(team.claude.asked[1].contains("only \"Ayla Selin, Olur\""), "{}", team.claude.asked[1]);
+    assert_eq!((thoughts, world.page().as_str()), (2, "selin"));
 }
 
 /// In a chat the buttons that call say "ara", too.
@@ -177,7 +182,7 @@ async fn a_person_is_called_as_the_contacts_of_the_phone_call_him() {
 
 #[tokio::test(start_paused = true)]
 async fn nobody_is_taken_whom_the_owner_did_not_mean() {
-    for why in ["nobodyOfThem", "unanswered", "something nobody has thought of"] {
+    for why in ["nobodyOfThem", "tooMany", "unanswered", "something nobody has thought of"] {
         let (world, (hands, _)) = (world(), contacts(Err(why)));
         let before = world.page();
         let mut team = Team::new(&["find \"WhatsApp\" \"{Varan}\"", "tap \"{Varan}\""], &["harmless"]);

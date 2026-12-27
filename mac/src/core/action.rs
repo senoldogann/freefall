@@ -39,6 +39,8 @@ impl Action {
             Self::Type(one, text) => Self::Type(aim(one), change(text)),
             Self::Find { app, words } => Self::Find { app, words: change(words) },
             Self::Expect(text) => Self::Expect(change(text)),
+            // when it is time nobody may be there to say which of two he meant
+            Self::Schedule { when, task } => Self::Schedule { when, task: change(task) },
             other => other,
         }
     }
@@ -150,7 +152,7 @@ pub fn parse(line: &str) -> Result<Action, Unreadable> {
     Ok(match verb.to_lowercase().as_str() {
         "open" | "launch" => {
             let (app, after) = quoted(rest).ok_or_else(unreadable)?;
-            let link = after.trim().strip_prefix("at").and_then(|link| quoted(link)).map(|(link, _)| link);
+            let link = after.trim().strip_prefix("at").and_then(last_quoted);
             Action::Open { app, link }
         }
         "find" => {
@@ -307,6 +309,14 @@ mod tests {
     }
 
     #[test]
+    fn whom_a_plan_is_about_is_settled_while_it_is_made() {
+        let plan = parse("schedule \"daily 08:00\" \"{Ali}'ye günaydın yaz\"").expect("a plan");
+        assert_eq!(plan.people(), ["Ali"]);
+        let settled = Action::Schedule { when: "daily 08:00".into(), task: "Ali Kaya'ye günaydın yaz".into() };
+        assert_eq!(plan.with_people(|_| "Ali Kaya".to_owned()), settled);
+    }
+
+    #[test]
     fn lines_are_read() {
         let name = |text: &str| Aim::Name(text.into());
         for (line, expected) in [
@@ -323,6 +333,7 @@ mod tests {
             ("set 7 \"0\"", Action::Set(Aim::Number(7), "0".into())),
             ("open \"Ayarlar\" at \"prefs:root=General\"", Action::Open { app: "Ayarlar".into(), link: Some("prefs:root=General".into()) }),
             ("open \"Saat\"", Action::Open { app: "Saat".into(), link: None }),
+            ("open \"WhatsApp\" at \"whatsapp://send?phone={Ayşe}&text=Filmin adı \"Dune\", yarın gidelim\"", Action::Open { app: "WhatsApp".into(), link: Some("whatsapp://send?phone={Ayşe}&text=Filmin adı \"Dune\", yarın gidelim".into()) }),
             ("find \"App Store\" \"Duolingo\"", Action::Find { app: "App Store".into(), words: "Duolingo".into() }),
             ("answer value of \"iOS Sürümü\"", Action::AnswerValue("iOS Sürümü".into())),
             ("answer \"27.2\"", Action::Answer("27.2".into())),

@@ -24,6 +24,14 @@ struct OutfitTests {
         #expect(note.isTimer && note.outfit == .first)
     }
 
+    @Test("a question of the Mac, which leaves the word for no to the phone, can be read")
+    func questionOfTheMac() throws {
+        let need = try decode(Inquiry.self, #"{"question":"Giriş yapman gerekiyor","place":"Trendyol","content":"Bitince devam ederim.","yes":"Devam"}"#)
+        #expect(need.no == "Vazgeç" && need.yes == "Devam")
+        let own = Inquiry(question: "Onu mu dedin?", place: "", content: "Ali", yes: "Evet", no: "Hayır")
+        #expect(try JSONDecoder().decode(Inquiry.self, from: JSONEncoder().encode(own)) == own)
+    }
+
     @Test("the state fits comfortably inside Apple's 4 KB Live Activity limit")
     func payloadBudget() throws {
         let inquiry = Inquiry(question: "Göndereyim mi?", place: "Ali, WhatsApp", content: "Geliyorum", yes: "Gönder", no: "Vazgeç")

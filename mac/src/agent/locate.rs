@@ -55,7 +55,7 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
                     return Ok(item);
                 }
                 match screen::find_in_other_order(name, &self.now) {
-                    Some(item) if guard::risk_of_item(item, &self.now).is_none() => Ok(item.clone()),
+                    Some(item) => refuse(format!("there is no \"{name}\", only \"{}\"; use its number if that is who or what is meant", item.label)),
                     _ => {
                         self.steps.push(Step::Missed(name.clone()));
                         refuse(format!("there is no \"{name}\" on this page, not even further down"))

@@ -12,3 +12,10 @@ pub struct Inquiry {
     /// What the button for yes says.
     pub yes: String,
 }
+
+impl Inquiry {
+    /// Tells it from the question before and after it. The app says the same with every answer (`Inquiry.id` in `ios/Looks`).
+    pub fn id(&self) -> String {
+        [self.question.as_str(), &self.place, &self.content].join("\n")
+    }
+}

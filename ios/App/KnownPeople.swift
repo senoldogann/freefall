@@ -9,6 +9,8 @@ final class KnownPeople {
         case notAllowed, unknown
         /// He said that it is none of them.
         case nobodyOfThem
+        /// So many are called like that that he has to say more of the name.
+        case tooMany
         /// Only he could say, and he did not, or nobody is there.
         case unanswered
         case noNumber, noCountry
@@ -28,7 +30,7 @@ final class KnownPeople {
     /// For all questions about one name together. The Mac waits a little longer (`WHO_PATIENCE` in `mac/src/agent/errand.rs`).
     private static let timeToAnswer = Duration.seconds(40)
     /// Who was taken from memory last. If he says the same again right away, it was the wrong one.
-    private var last: (key: String?, at: ContinuousClock.Instant)?
+    private var last: (key: String?, request: Int, at: ContinuousClock.Instant)?
     private static let rightAway = Duration.seconds(60)
 
     /// Whom he meant by what was heard, once he has said yes.
@@ -58,18 +60,19 @@ final class KnownPeople {
         // where iOS shows a part of the contacts only, somebody else of that name may be missing
         let isWhole = CNContactStore.authorizationStatus(for: .contacts) == .authorized
         let key = PersonFinder.key(name, in: readings)
-        let isSaidAgain = last.map { $0.key == key && .now - $0.at < Self.rightAway } ?? false
+        // the next part of the same job asks for him again, and that is not the owner's word
+        let isSaidAgain = last.map { $0.key == key && $0.request != request && .now - $0.at < Self.rightAway } ?? false
         last = nil
         let everybody = try await Self.everybody()
         onNote("looks for a name among \(everybody.count) contacts, all of them: \(isWhole)")
-        let likely: [Person]
+        let (likely, areMore): ([Person], Bool)
         switch PersonFinder(people: everybody, known: isSaidAgain ? [:] : known).find(name, in: readings) {
         case let .one(person) where isWhole: return person
         case let .remembered(person):
-            last = (key, .now)
+            last = (key, request, .now)
             return person
-        case let .one(person): likely = [person]
-        case let .ask(people): likely = people
+        case let .one(person): (likely, areMore) = ([person], false)
+        case let .ask(people, more): (likely, areMore) = (people, more)
         case .nobody: throw Failure.unknown
         }
         guard isOwnerThere else { throw Failure.unanswered }
@@ -82,7 +85,7 @@ final class KnownPeople {
             case nil: throw Failure.unanswered
             }
         }
-        throw Failure.nobodyOfThem
+        throw areMore ? Failure.tooMany : Failure.nobodyOfThem
     }
 
     /// The next time nobody asks.

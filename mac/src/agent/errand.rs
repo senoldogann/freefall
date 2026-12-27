@@ -24,6 +24,7 @@ const WEATHER: &str = "com.apple.weather";
 const NOT_ALLOWED: &str = "notAllowed";
 const UNKNOWN: &str = "unknown";
 const NOBODY_OF_THEM: &str = "nobodyOfThem";
+const TOO_MANY: &str = "tooMany";
 
 impl<D: Device, M: Mind> Agent<'_, D, M> {
     /// The weather from our app, or from Apple's own where Apple does not give it to ours. Whoever asked reads it there right away.
@@ -74,6 +75,7 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
                 Ok(name.to_owned())
             }
             Ok(Ok(Err(why))) if why == NOBODY_OF_THEM => refuse(format!("the owner says that by \"{name}\" he means nobody the phone thought of; end with fail, say that nobody in his contacts is written like that and ask how the contacts write the name")),
+            Ok(Ok(Err(why))) if why == TOO_MANY => refuse(format!("several people in the owner's contacts are called \"{name}\"; end with fail and ask him for the family name, too")),
             Ok(Ok(Err(why))) => refuse(format!("it is not certain whom the owner means by \"{name}\" ({why}); end with fail")),
             _ => refuse(format!("the phone did not say whom the owner means by \"{name}\"; end with fail")),
         }

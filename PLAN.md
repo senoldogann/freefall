@@ -7,12 +7,16 @@ what has been proved. It is loaded into every session through `CLAUDE.md`.
 
 One after the other, from the top (`AGENTS.md`, the rule for every message). What is finished leaves this list.
 
-1. What was begun is finished: the last branches are together in #57 and on the Mac since 2026-12-26 19:44. Now it is seen on the phone
-   and measured against the owner's own requests of a day, off the charger: what the tunnel costs the battery was never measured,
-   and on 2026-12-26 it woke 39 times in 4.5 minutes.
-2. Nothing ends by surprise: the owner renews the Claude sign-in on the Mac before 2027-01-01, and before 12 January the phone goes to iOS
-   27.3.1 (F8). Before that the image that an update removes is taken off once, to see that the service brings it back.
-3. The owner's own requests, first what went wrong, then the slowest tenth, which take 62 % of his waiting. The log tells his requests from
+In this order since 2026-12-27, agreed with the owner. Nobody opens a pull request for anything new before the line at hand is done.
+
+1. "Hey ajan" is sometimes not heard a second time after a result (the owner, 2026-12-27 02:39, everything else he tried that night worked, also
+   right after the Wi-Fi was switched off: 0.4 s). On his picture the microphone is still in use although the request is over. First found out
+   who holds it, then mended. Proof: ten times "Hey ajan" one after the other, each within some seconds of the last result.
+2. The owner renews the Claude sign-in on the Mac before 2027-01-01.
+3. A day off the charger: what the tunnel costs the battery was never measured, and on 2026-12-26 it woke 39 times in 4.5 minutes.
+4. The phone goes to iOS 27.3.1 (F8) as soon as the first three are done, not only on 12 January: what breaks then has more days to be mended. Before
+   that the image that an update removes is taken off once, to see that the service brings it back.
+5. The owner's own requests, first what went wrong, then the slowest tenth, which take 62 % of his waiting. The log tells his requests from
    tests. First of all (J3): the agent goes on too early while he does his part. `Runner::watch` takes a page that has changed and
    holds still for done, so when iOS wanted a phrase three times it took the page back after the first (2026-12-26 18:42). Built the same
    day: a second Claude that only reads tells whether he is done (`mac/src/handover.rs`), and until then the page is his; "devam", "bitti"
@@ -29,13 +33,16 @@ One after the other, from the top (`AGENTS.md`, the rule for every message). Wha
    a thought, the way there in 4.4 s with two. What was just answered is known
    to Claude for three minutes: "haritada göster" 1.7 s and "ikincisine yol tarifi aç" 2.3 s, both the right place, instead of an empty map after 4.1. Open: behind other apps, by the Action button, where iOS may not tell the place. Then weather, and the slowest tenth, first of all questions to the internet: a second thought after the search
    (2.3 of 12.7 s, 2026-12-26 22:14) is gone since the same evening, 20 of 20 made-up questions are one line instead of 11. Open: the search itself, 6 s.
+   An alarm "an hour before tomorrow's meeting" was set for today first and then again for tomorrow by the real Claude, in a job at 02:30 at night
+   (tests/jobs.rs, 2026-12-27): a value that is kept for the next part has to carry its day.
+   Whoever is not found: on 2026-12-27 the phone looked 20 s for a name that was nowhere in WhatsApp, in one step.
    Pages read with half the questions brought 2 % on made-up pages; the check for the phone lies on `perf/half-the-questions`.
-4. Without the Mac the phone does by itself what needs no thought: abilities and opening apps, nothing that has to be copied to it. Who thinks
+6. Without the Mac the phone does by itself what needs no thought: abilities and opening apps, nothing that has to be copied to it. Who thinks
    then is chosen on the page "Beyin": the Claude app through its intent "Ask Claude" in Shortcuts, which counts toward the owner's
    plan (first to be tried: does it give its text back, unseen, and how fast), the API credit of his team plan, or nobody. After a restart
    of the phone the app leads him through the way in.
-5. The Dynamic Island that stays open, in the design the owner chooses. Then the vault, if he says yes.
-6. "Hey ajan, ..." without a touch. iOS's own Vocal Shortcuts hear nothing with a dark screen off the charger (research_notes/2026-12-26-apple.md).
+7. The Dynamic Island that stays open, in the design the owner chooses. Then the vault, if he says yes.
+8. "Hey ajan, ..." without a touch. iOS's own Vocal Shortcuts hear nothing with a dark screen off the charger (research_notes/2026-12-26-apple.md).
    The owner calls it that way since 2026-12-26 (by which of the two is to be asked): it starts Freefall, but he has to wait before he can say what he wants. Wanted: "Hey ajan, saat kaç" in
    one breath, nothing of it lost. First measured: how long from the phrase to the open microphone (after the Action button it is 0.22 s), and
    whether "Hey Siri, Freefall dinle" is shorter. iOS keeps what is said meanwhile to itself, so one breath probably needs a microphone of our own

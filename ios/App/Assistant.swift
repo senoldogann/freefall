@@ -430,7 +430,7 @@ final class Assistant {
         guard phase == .asking else { return }
         mouth.hush()
         if deciding != nil { return settle(isGiven) }
-        link.send(.consent(isGiven))
+        if let inquiry { link.send(.consent(isGiven, to: inquiry.id)) }
         inquiry = nil
         show(.working, isGiven ? "Tamam, yapıyorum" : "Peki, yapmıyorum")
     }
@@ -548,6 +548,7 @@ final class Assistant {
                 guard !Task.isCancelled else { return }
                 phase = .working
                 finish(.landed, result)
+                link.send(.answered)
                 link.send(.note("done by itself in \((clock.now - start) / .milliseconds(1)) ms"))
             } catch {
                 guard !Task.isCancelled else { return }
@@ -641,8 +642,8 @@ final class Assistant {
             if phase == .working { show(.working, text) }
             Task { await mouth.say(text) }
         case .ask:
-            guard phase == .working else { return }
-            guard let asked = message.inquiry else { return link.send(.consent(false)) }
+            // the last question may have expired on the Mac, which does not say so
+            guard phase == .working || phase == .asking, let asked = message.inquiry else { return }
             settle(nil)
             put(asked)
         case .order:

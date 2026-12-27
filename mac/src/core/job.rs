@@ -708,9 +708,10 @@ impl Job {
     }
 
     /// Whoever was heard under one name in this part is looked for under the other when it is proven what was done. What the owner said stays, and
-    /// other parts may be about somebody else of that name.
+    /// other parts may be about somebody else of that name. A second try says it again, and what has its new name already keeps it.
     pub fn called(&self, number: usize, said: &str, meant: &str) -> Self {
-        let texts = |texts: &[String]| texts.iter().map(|text| renamed(text, said, meant)).collect::<Vec<_>>();
+        let anew = |text: &String| text.split(meant).map(|piece| renamed(piece, said, meant)).collect::<Vec<_>>().join(meant);
+        let texts = |texts: &[String]| if meant.is_empty() { texts.to_vec() } else { texts.iter().map(anew).collect() };
         self.change(number, |part| Part { there: texts(&part.there), gone: texts(&part.gone), ..part })
     }
 
@@ -1156,6 +1157,13 @@ mod tests {
         let prices = job(&["part 1 \"{it} fiyatı\" each \"Kırmızı\" \"Mavi\" in \"Notlar\" gives fiyat", "part 2 \"{fiyat} karşılaştır\" in \"Notlar\""]);
         let both = prices.begun(2).kept(2, "fiyat", &["10 TL".into()]).proven(2).begun(3).kept(3, "fiyat", &["12 TL".into()]).proven(3);
         assert_eq!(both.fill("{fiyat} karşılaştır"), "10 TL, 12 TL karşılaştır");
+    }
+
+    #[test]
+    fn a_second_try_does_not_rename_what_has_its_name_already() {
+        let write = job(&["part 1 \"Baran'a yaz\" in \"WhatsApp\" proof \"Baran\""]);
+        let named = write.called(1, "Baran", "Baran Yılmaz");
+        assert_eq!((named.parts[0].there.as_slice(), &named.called(1, "Baran", "Baran Yılmaz")), (&["Baran Yılmaz".to_owned()][..], &named));
     }
 
     #[test]

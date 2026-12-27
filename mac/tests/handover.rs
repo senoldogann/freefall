@@ -5,7 +5,7 @@ use freefall::agent::Outcome;
 use freefall::ax::archive::ObjectRef;
 use freefall::ax::{Element, Rect, traits};
 use freefall::core::inquiry::Inquiry;
-use freefall::core::job::{Gate, Job, Need};
+use freefall::core::job::{self, Gate, Job, Need};
 use freefall::core::order::Order;
 use freefall::core::screen::{Screen, encode};
 use freefall::handover::Verdict;
@@ -147,9 +147,13 @@ struct Owner {
     /// Seconds it takes, and whether nobody can tell for now.
     slowness: i64,
     is_silent: bool,
+    /// He is done on every page that says this.
+    is_done_at: Option<&'static str>,
     led: usize,
     is_locked: bool,
     has_word: bool,
+    /// Whether another part may be done meanwhile.
+    may_work: bool,
     cards: Vec<String>,
 }
 
@@ -171,7 +175,8 @@ impl Crew for Owner {
     }
 
     async fn act(&mut self, _job: &Job, _number: usize) -> Result<Outcome, Broken> {
-        panic!("nobody has said that he is done")
+        assert!(self.may_work, "nobody has said that he is done");
+        Ok(Outcome::Done("Tamam.".into()))
     }
 
     async fn check(&mut self, _job: &Job, _number: usize) -> Result<bool, Broken> {
@@ -200,7 +205,8 @@ impl Crew for Owner {
 
     fn ask_whether_done(&mut self, _job: &Job, _gate: &Gate, page: &Screen) {
         self.asked += 1;
-        let is_done = self.errand.then.iter().any(|(is_done, labels)| *is_done && screen(self.errand.app, labels) == *page);
+        let is_last = self.is_done_at.is_some_and(|text| page.items.iter().any(|item| item.label == text));
+        let is_done = is_last || self.errand.then.iter().any(|(is_done, labels)| *is_done && screen(self.errand.app, labels) == *page);
         let verdict = if self.is_silent { Verdict::Unknown } else if is_done { Verdict::Done } else { Verdict::Busy };
         self.coming = Some((verdict, self.now.saturating_add(self.slowness.seconds())));
     }
@@ -218,7 +224,7 @@ impl Crew for Owner {
 
 async fn called(errand: &'static Errand) -> (Runner, Owner) {
     let now = date(2026, 12, 26).at(18, 42, 0, 0);
-    let mut owner = Owner { errand, shelf: Shelf::default(), now, page: screen(errand.app, errand.page), asked: 0, coming: None, slowness: 2, is_silent: false, led: 0, is_locked: false, has_word: false, cards: Vec::new() };
+    let mut owner = Owner { errand, shelf: Shelf::default(), now, page: screen(errand.app, errand.page), asked: 0, coming: None, slowness: 2, is_silent: false, is_done_at: None, led: 0, is_locked: false, has_word: false, may_work: false, cards: Vec::new() };
     jobs::save(&mut owner.shelf, Job::of_one("a1", errand.said, false, gate(errand, now), &[], now)).expect("kept");
     let mut runner = Runner::default();
     runner.go_on(&mut owner).await.expect("kept");
@@ -269,6 +275,41 @@ async fn a_count_that_runs_is_no_new_page_and_his_word_counts_at_once() {
     assert_eq!(runner.hear(&mut owner.shelf, "Tamam", now).expect("kept"), None);
     assert_eq!(runner.hear(&mut owner.shelf, "Bitti", now).expect("kept"), Some("Tamam."));
     assert!(runner.open_call(&owner.shelf).is_none());
+}
+
+/// A shop shows how long he can still cancel, so the page is never the same again.
+#[tokio::test]
+async fn a_clock_on_the_last_page_does_not_keep_it_open() {
+    static PAID: Errand = Errand { said: "Siparişi ver", need: Need::Hand, what: "Ödemeyi onayla", app: "Trendyol", page: &["Ödeme", "Kart", "Onayla"], then: &[] };
+    let (mut runner, mut owner) = called(&PAID).await;
+    owner.is_done_at = Some("Siparişin alındı");
+    for left in (0..60).rev() {
+        owner.page = screen("Trendyol", &["Siparişin alındı", "Teslimat", "Adres", "Kargo", "Fatura", "Yardım", "Alışverişe devam et", "Siparişlerim", "Kampanyalar", "Hesabım", &format!("İptal için kalan 29:{left:02}")]);
+        wait(&mut runner, &mut owner, 1).await;
+        if runner.open_call(&owner.shelf).is_none() {
+            break;
+        }
+    }
+    assert!(runner.open_call(&owner.shelf).is_none() && owner.asked == 2, "{}", owner.asked);
+}
+
+/// The code comes late, and another part of the job goes on meanwhile. After that he is at his page again.
+#[tokio::test]
+async fn whoever_takes_the_page_for_another_part_brings_him_back() {
+    let (_, mut owner) = called(&ERRANDS[1]).await;
+    let lines = ["part 1 \"kodu gir\" in \"Trendyol\"", "part 2 \"not al\" in \"Notlar\""].map(str::to_owned);
+    let parts = job::read(&lines, &|_| true).expect("parts");
+    let code = Gate { need: Need::Code, ..gate(&ERRANDS[1], owner.now) };
+    owner.shelf.0 = vec![Job::new("b2", "kodu gir ve not al", false, parts, owner.now).begun(1).parked(1, code)];
+    (owner.led, owner.may_work) = (0, true);
+    let mut runner = Runner::default();
+    runner.go_on(&mut owner).await.expect("kept");
+    assert_eq!(owner.led, 1);
+    owner.now = owner.now.saturating_add(4.minutes());
+    runner.go_on(&mut owner).await.expect("kept");
+    assert_eq!((owner.led, owner.shelf.0[0].gate(1).map(|gate| gate.was_led)), (1, Some(false)));
+    runner.go_on(&mut owner).await.expect("kept");
+    assert_eq!(owner.led, 2);
 }
 
 /// While somebody looks at the page he may go on, or back.
@@ -341,6 +382,8 @@ async fn a_page_that_was_not_opened_is_still_to_be_opened() {
     runner.make_way(&mut owner.shelf).expect("kept");
     runner.go_on(&mut owner).await.expect("kept");
     assert_eq!((owner.led, owner.shelf.0[0].gate(1).map(|gate| gate.was_led)), (1, Some(false)));
+    // he is not at a page that could not be opened, so what is planned does not wait for him
+    assert!(!runner.is_undisturbed(&owner.shelf, owner.now));
     // nothing goes on until the lock changes, and then it is opened
     assert!(!runner.has_work(&owner.shelf, "", true, owner.now));
     owner.is_locked = false;

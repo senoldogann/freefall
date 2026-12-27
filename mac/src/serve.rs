@@ -560,6 +560,8 @@ impl Service {
                     if !is_deed
                         && let Some(named) = catalog.mentioned(&text)
                         && opened_early.as_ref() != Some(&named.bundle_id)
+                        // he may only be telling what he is waiting for at his page
+                        && !self.runner.is_undisturbed(&self.jobs, now())
                         && !phone.is_locked().await?
                     {
                         opened_early = Some(named.bundle_id.clone());
@@ -617,7 +619,7 @@ impl Service {
                     }
                     self.watch(Reach::Here(&mut phone), &catalog, app.as_mut()).await?;
                     self.lock_again(&mut phone, app.is_some()).await?;
-                    while let Some(plan) = schedule::due(self.plans.all(), now()).filter(|_| !self.runner.is_undisturbed(&self.jobs, now())) {
+                    while let Some(plan) = schedule::due(self.plans.all(), now()).filter(|_| locked.is_some() || !self.runner.is_undisturbed(&self.jobs, now())) {
                         self.plans.begin(plan.id, now())?;
                         let begun = Instant::now();
                         self.keep_appointment(&plan, &mut phone, &catalog, &mut app).await?;

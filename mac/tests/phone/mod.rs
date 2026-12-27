@@ -927,6 +927,8 @@ impl World {
                             state.alarms.push(at.strftime("%H:%M").to_string());
                             format!("alarm: {}", at.strftime("%H:%M"))
                         }
+                        // nobody in the contacts is called like that, so he is looked for as he was heard
+                        Order::Person { .. } => return Some(Err("unknown".to_owned())),
                         other => return Some(Err(format!("{other:?} is not simulated"))),
                     };
                     state.facts.push(said.clone());

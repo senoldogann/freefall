@@ -19,6 +19,7 @@ use crate::core::action;
 use crate::core::catalog::Catalog;
 use crate::core::guard::Limits;
 use crate::core::habit;
+use crate::core::inquiry::Inquiry;
 use crate::core::job::Alone;
 use crate::core::order::{self, Order};
 use crate::core::provider::Provider;
@@ -247,7 +248,7 @@ impl Service {
             Some(Share { part, proof: Some(_), .. }) => Book::shut(&mut self.jobs, wish.id, wish.words, *part),
         };
         let task = Task { request: wish.request, words: wish.words, plans: &mut self.plans, layouts: &mut self.layouts, facts, before, atlas: self.keeper.maps.now(), told: &mut self.talk.told, his: self.keeper.his(), is_following, known: lines, limits, consent, book, hands, web, stopped };
-        let mut open_question: Option<(Option<String>, oneshot::Sender<bool>)> = None;
+        let mut open_question: Option<(Inquiry, oneshot::Sender<bool>)> = None;
         let mut open_order: Option<(String, oneshot::Sender<Result<String, String>>)> = None;
         let is_bridged = pump.is_some();
         let outcome = {
@@ -269,7 +270,7 @@ impl Service {
                     Some(message) = news.recv() => if let Some(app) = &app && (wish.share.is_none() || matches!(message, ToApp::Look { .. })) { tell(app, message) },
                     Some((inquiry, reply)) = questions.recv() => {
                         info!("the owner is asked");
-                        open_question = Some((remember::person(&inquiry), reply));
+                        open_question = Some((inquiry.clone(), reply));
                         if let Some(app) = &app { tell(app, ToApp::Ask { inquiry }) }
                     }
                     Some(Errand { id, order, reply }) = orders.recv() => match &app {
@@ -311,8 +312,8 @@ impl Service {
                             if let Some((_, reply)) = open_order.take_if(|(open, _)| *open == id) { let _ = reply.send(if is_done { Ok(text) } else { Err(text) }); }
                         }
                         Some(FromApp::Settings { settings }) => self.choices.change(settings)?,
-                        Some(FromApp::Consent { is_given }) => if let Some((person, reply)) = open_question.take() {
-                            self.approved.extend(person.filter(|_| is_given));
+                        Some(FromApp::Consent { about, is_given }) => if let Some((inquiry, reply)) = open_question.take_if(|(inquiry, _)| inquiry.id() == about) {
+                            self.approved.extend(remember::person(&inquiry).filter(|_| is_given));
                             let _ = reply.send(is_given);
                         },
                         Some(FromApp::Note { text }) => info!(text, "app note"),

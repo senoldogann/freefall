@@ -17,7 +17,10 @@ enum ToMac: Encodable {
     /// What has been understood so far, so that the Mac can get ready before the sentence ends.
     case hearing(String)
     case task(Errand)
-    case consent(Bool)
+    /// `to` is the `Inquiry.id` of the question that stood above the button.
+    case consent(Bool, to: String)
+    /// This app has answered the owner by itself.
+    case answered
     /// What came of the order with this number: what to tell the owner, or why it did not work.
     case did(String, Outcome)
     case settings(WireSettings)
@@ -40,7 +43,7 @@ enum ToMac: Encodable {
         case type, text, nonce, proof, id, settings, correction, wish, address, orders
         case isPaired = "is_paired"
         case hasIntroduction = "has_introduction"
-        case isGiven = "is_given"
+        case isGiven = "is_given", about
         case isDone = "is_done"
     }
 
@@ -61,8 +64,10 @@ enum ToMac: Encodable {
         case let .proof(proof):
             try fields.encode("proof", forKey: .type)
             try fields.encode(proof, forKey: .proof)
-        case let .consent(isGiven):
+        case .answered: try fields.encode("answered", forKey: .type)
+        case let .consent(isGiven, question):
             try fields.encode("consent", forKey: .type)
+            try fields.encode(question, forKey: .about)
             try fields.encode(isGiven, forKey: .isGiven)
         case let .did(id, outcome):
             try fields.encode(id, forKey: .id)
@@ -156,7 +161,7 @@ struct FromMac: Decodable {
 
     var inquiry: Inquiry? {
         guard let question, let place, let content, let yes else { return nil }
-        return Inquiry(question: question, place: place, content: content, yes: yes, no: "Vazgeç")
+        return Inquiry(question: question, place: place, content: content, yes: yes, no: Inquiry.goBack)
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -339,10 +344,24 @@ final class Link {
         return address.rawValue.first == 0xFD && !address.rawValue.starts(with: [0xFD, 0x7A, 0x11, 0x5C, 0xA1, 0xE0])
     }
 
+    private static func place(of error: any Error) -> String {
+        let path: [any CodingKey] = switch error {
+        case let DecodingError.keyNotFound(key, context): context.codingPath + [key]
+        case let DecodingError.typeMismatch(_, context), let DecodingError.valueNotFound(_, context), let DecodingError.dataCorrupted(context): context.codingPath
+        default: []
+        }
+        return path.map(\.stringValue).joined(separator: ".")
+    }
+
     private func take(_ line: Data, from caller: Caller) {
         // only a Mac that this app has called itself wants anything done by it; one that is in the phone does that alone
         if caller === mac, caller === called, let (id, op) = Self.work(in: line) { return onWork(id, op) }
-        guard let message = try? JSONDecoder().decode(FromMac.self, from: line) else { return }
+        let message: FromMac
+        do { message = try JSONDecoder().decode(FromMac.self, from: line) } catch {
+            // where it could not be read, never what stood there
+            if caller === mac { send(.note("cannot read what the Mac says: \(Self.place(of: error))")) }
+            return
+        }
         guard caller === mac else { return greet(message, from: caller) }
         check?.cancel()
         check = nil

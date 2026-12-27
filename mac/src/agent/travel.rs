@@ -23,7 +23,7 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
     pub(super) async fn open_at(&mut self, name: &str, link: &str) -> Result<Next, Stop> {
         let is_open_to_us = self.catalog.find(name).is_none_or(|app| guard::may_open(link, &app.bundle_id, &app.schemes, self.task.words));
         if is_open_to_us {
-            self.open(name, Some(link)).await?;
+            self.open(name, Some(&links::with_whole_text(link))).await?;
             return Ok(Next::Line);
         }
         self.open(name, None).await?;

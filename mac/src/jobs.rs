@@ -412,7 +412,12 @@ impl Runner {
                 self.waiting = Some(Call { job: job.id.clone(), part: None, since: now, is_left: false, is_on_his_word: false, is_closed: false });
                 Ok(())
             }
-            Next::Part(number) => do_part(crew, job, number).await,
+            Next::Part(number) => {
+                // another part or job may have him at a page
+                self.make_way(crew.jobs())?;
+                let job = find(crew.jobs(), &job.id).cloned().unwrap_or(job);
+                do_part(crew, job, number).await
+            }
             Next::Owner(number) => self.call_owner(crew, job, number).await,
             Next::Later => Ok(()),
         };
@@ -433,9 +438,13 @@ impl Runner {
         let Some(gate) = job.gate(number).cloned() else { return Ok(()) };
         let steps: Vec<_> = job.traces(number).iter().map(|entry| (entry.step.kind.clone(), entry.step.is_final, entry.state, entry.was_there)).collect();
         info!(part = number, need = ?gate.need, ?steps, "the owner is needed");
-        if gate.need == Need::Doubt && is_done(crew, &job, number).await? {
-            save(crew.jobs(), job.proven(number))?;
-            return Ok(());
+        if gate.need == Need::Doubt {
+            self.make_way(crew.jobs())?;
+            job = find(crew.jobs(), &job.id).cloned().unwrap_or(job);
+            if is_done(crew, &job, number).await? {
+                save(crew.jobs(), job.proven(number))?;
+                return Ok(());
+            }
         }
         // once: if he goes elsewhere by himself after that, he fetches what the page asks for
         let is_to_be_led = gate.need.is_by_hand() && !gate.was_led;
@@ -509,9 +518,10 @@ impl Runner {
         }
     }
 
-    /// Whether he is at a page now from which nothing that was planned may take him: as long as somebody looks whether he is done.
+    /// Whether he is at a page now from which nothing that was planned may take him: as long as somebody looks whether he is done. A page that
+    /// could not be opened he is not at.
     pub fn is_undisturbed(&self, jobs: &dyn Keep, now: DateTime) -> bool {
-        self.open_gate(jobs).is_some() && self.waiting.as_ref().is_some_and(|call| !call.is_left && !call.is_on_his_word && now < call.since.saturating_add(WATCH.minutes()))
+        self.open_gate(jobs).is_some() && self.waiting.as_ref().is_some_and(|call| !call.is_left && !call.is_closed && !call.is_on_his_word && now < call.since.saturating_add(WATCH.minutes()))
     }
 
     /// If what the owner says is only about a job, this is what he hears: it goes on, it stops, or it is on its way already.
@@ -571,13 +581,16 @@ impl Runner {
             };
             // to the last number: "3/3" may have become "1/3"
             let is_there = screen.as_ref().is_some_and(|screen| asked.bundle_id == screen.bundle_id && lines(&asked) == lines(screen));
-            if verdict == Verdict::Done && is_there {
+            // with a clock on it the page is never the same again, so there he has to be done on it twice
+            let is_alike = screen.as_ref().is_some_and(|screen| reads_the_same_but_for_numbers(&asked, screen));
+            let was_done = self.watch.last.as_ref().is_some_and(|(last, verdict)| *verdict == Verdict::Done && reads_the_same_but_for_numbers(last, &asked));
+            if verdict == Verdict::Done && (is_there || is_alike && was_done) {
                 return self.answer(crew.jobs(), true, now);
             }
             // what was seen of a page that is gone says nothing about this one
             let pause = self.watch.pause.map_or(FIRST_LOOK_AGAIN, |(pause, _)| (pause * 2).min(LAST_LOOK_AGAIN));
             self.watch.pause = Some((pause, now.saturating_add(pause.seconds())));
-            self.watch.last = (verdict != Verdict::Done).then_some((asked, verdict));
+            self.watch.last = (verdict != Verdict::Done || is_alike).then_some((asked, verdict));
         }
         let Some(screen) = screen else {
             self.watch.still = None;
@@ -604,7 +617,7 @@ impl Watch {
     fn is_worth_a_look(&self, screen: &Screen, now: DateTime) -> bool {
         let is_rested = self.pause.is_none_or(|(_, until)| now >= until);
         match &self.last {
-            Some((last, verdict)) if reads_the_same_but_for_numbers(last, screen) => is_rested && (*verdict == Verdict::Unknown || lines(last) != lines(screen)),
+            Some((last, verdict)) if reads_the_same_but_for_numbers(last, screen) => is_rested && (*verdict != Verdict::Busy || lines(last) != lines(screen)),
             _ => is_rested || self.looks < MANY_LOOKS,
         }
     }
