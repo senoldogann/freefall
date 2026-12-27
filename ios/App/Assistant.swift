@@ -165,9 +165,14 @@ final class Assistant {
         hands.people.onNote = { [link] in link.send(.note($0)) }
         showLastSeen()
         link.onMessage = { [weak self] in self?.take($0) }
-        link.onWork = { [weak self] id, op in self?.work(id, op) }
-        link.onIntroduction = { [ownWay] in ownWay.introduce($0) }
+        link.onWork = { [weak self] origin, id, op in self?.work(id, op, from: origin) }
+        link.onIntroduction = { [weak self] record in
+            guard let self else { return }
+            let pairing = self.link.pairingID
+            self.ownWay.introduce(record) { [weak self] in self?.link.pairingID == pairing }
+        }
         link.onChange = { [weak self] in self?.macCame($0) }
+        link.onReplacement = { [weak self] in self?.pairingChanged() }
         ownWay.onChange = { [weak self] in self?.ownWayChanged() }
         memory.onCorrection = { [weak self] in self?.link.send(.memory($0)) }
         brains.onWish = { [weak self] in self?.link.send(.brain($0)) }
@@ -333,14 +338,30 @@ final class Assistant {
         if link.isConnected, !willLeave { tellDiary() }
         guard link.isCall, canWork, !link.hasToldApps else { return }
         // they take a while, and it may have changed again by then
-        Task { if let apps = await ownWay.apps() { link.tell(isReady: canWork, isOutside: ownWay.state.isShutOut, apps: apps) } }
+        let pairing = link.pairingID
+        Task {
+            if let apps = await ownWay.apps(), link.pairingID == pairing, link.isCall {
+                link.tell(isReady: canWork, isOutside: ownWay.state.isShutOut, apps: apps)
+            }
+        }
     }
 
     /// What became of the tunnel since the last time, for the log of the Mac.
-    func tellDiary() { Task { for line in await ownWay.diary() { link.send(.note("tunnel: \(line)")) } } }
+    func tellDiary() {
+        let pairing = link.pairingID
+        Task {
+            let diary = await ownWay.diary()
+            guard link.pairingID == pairing else { return }
+            for line in diary { link.send(.note("tunnel: \(line)")) }
+        }
+    }
 
-    private func work(_ id: Int, _ op: String) {
-        Task { link.answer(id, with: canWork ? await ownWay.work(op) : #"{"kind":"error","text":"the phone is locked, and only its owner can open it"}"#) }
+    private func work(_ id: Int, _ op: String, from origin: UUID) {
+        Task {
+            guard link.serves(origin) else { return }
+            let reply = canWork ? await ownWay.work(op) : #"{"kind":"error","text":"the phone is locked, and only its owner can open it"}"#
+            link.answer(id, with: reply, from: origin)
+        }
     }
 
     /// The Mac knows which app was in front before this one.
@@ -598,7 +619,10 @@ final class Assistant {
         Task {
             do {
                 guard try await OwnerFace.isHere(why: "Bu Mac'in iPhone'unu yönetmesine izin vermek için") else { return newcomer = key }
-                link.replace(with: key)
+                if !link.replace(with: key) {
+                    status = "Mac eşleştirmesi kaydedilemedi."
+                    newcomer = key
+                }
             } catch {
                 link.send(.note("a new Mac was not let in: \(error)"))
                 // the Mac does not ask again by itself
@@ -767,6 +791,7 @@ final class Assistant {
         waiting?.cancel()
         let errand = Errand(text: heard, isCalled: followUps == 0)
         (self.errand, wasSent, lostAt) = (errand, false, nil)
+        link.forgetMismatch()
         mouth.holdBreath()
         show(.working, heard)
         if link.isConnected { hand(errand) } else if link.pairing == .missing { stopWaiting() } else { waitForMac() }
@@ -794,7 +819,30 @@ final class Assistant {
             errand = nil
             return dropFollowUp()
         }
+        guard !link.secureVersionMismatch || isOfJob || wasSent else { return finish(.failed, "Güvenli bağlantı kurulamadı. Mac'indeki Freefall sürümünü güncelle.") }
         finish(.failed, Gone.text(isJob: isOfJob, wasSent: wasSent, hasMac: link.pairing != .missing))
+    }
+
+    private func pairingChanged() {
+        let hadOldWork = shownJob != nil || (errand != nil && wasSent) || (phase == .asking && deciding == nil)
+        job = nil
+        stopped = nil
+        toldAddress = nil
+        doing = nil
+        planTimeout?.cancel()
+        planBook = PlanBook(saved: nil)
+        notices = []
+        memory.show([])
+        brains.show(nil, [])
+        ear.names = []
+        lastSeen = LastSeen()
+        if hadOldWork {
+            waiting?.cancel()
+            errand = nil
+            // The former Mac may have executed the request; do not make a new Mac do it again.
+            finish(.failed, "Önceki Mac'teki işlemin sonucu bilinmiyor. Gerekirse yeniden iste.")
+        }
+        // An errand not yet given to any Mac stays here, as does locally composed text.
     }
 
     private func macCame(_ isThere: Bool) {
@@ -915,8 +963,10 @@ final class Assistant {
             if isListeningOn {
                 // nobody has begun to speak, and the loudspeaker needs the microphone closed
                 isListeningOn = false
+                let pairing = link.pairingID
                 Task { [hearing] in
                     await endListeningOn(hearing)
+                    guard link.pairingID == pairing else { return }
                     take(message)
                 }
                 return
@@ -932,11 +982,13 @@ final class Assistant {
     /// The Mac has understood what the phone can do by itself.
     private func carryOut(_ order: WireOrder?, id: String, isOwnerThere: Bool) {
         let isPlanned = errand == nil && job == nil
+        let pairing = link.pairingID
         guard let order = order?.order(in: .current) else {
             tell(id, Task { ToMac.Outcome(isDone: false, text: "unreadable") })
             return
         }
-        tell(id, Self.outcome(for: order, id: id, using: orders) { [hands] in
+        tell(id, Self.outcome(for: order, id: id, using: orders) { [hands, link] in
+            guard link.pairingID == pairing else { return .init(isDone: false, text: "pairing changed") }
             // planned work has nothing to do with what he asked for last
             if isPlanned { hands.beginRequest() }
             hands.people.isOwnerThere = isOwnerThere
@@ -962,8 +1014,9 @@ final class Assistant {
             return
         }
         #endif
+        let pairing = link.pairingID
         Task {
-            if let outcome = await task.value { link.send(.did(id, outcome)) }
+            if let outcome = await task.value, link.pairingID == pairing { link.send(.did(id, outcome)) }
         }
     }
 

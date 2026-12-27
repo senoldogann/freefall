@@ -30,7 +30,7 @@ use crate::awake;
 use crate::bell::Bell;
 use crate::brain::{Brain, BrainError};
 use crate::brains::Brains;
-use crate::companion::{self, Companion, FromApp, ToApp};
+use crate::companion::{self, Companion, FromApp, Pairing, ToApp};
 use crate::consent::Judge;
 use crate::control;
 use crate::core::account::SignIn;
@@ -95,7 +95,7 @@ pub async fn serve(udid: &str) -> Result<(), ServeError> {
     let mut service = Service {
         udid: udid.to_owned(),
         way: Way::new(udid, store::anywhere(udid)?),
-        key: store::shared_key()?,
+        pairing: Pairing::load()?,
         talk: Conversation::new(&thinker),
         judge: judge(&thinker),
         brains,
@@ -244,7 +244,7 @@ struct Service {
     udid: String,
     way: Way,
     /// Known to the app on the phone and to nobody else.
-    key: Vec<u8>,
+    pairing: Pairing,
     talk: Conversation,
     /// The second opinion on steps that cannot be undone.
     judge: Option<Judge<Brain>>,
@@ -657,7 +657,7 @@ impl Service {
     /// What makes the app hear these words.
     fn rehearsal(&mut self, words: &str) -> String {
         words.strip_prefix("say:").unwrap_or(words).clone_into(&mut self.last_rehearsed);
-        companion::rehearsal_link(&self.key, words)
+        companion::rehearsal_link(self.pairing.key(), words)
     }
 
     /// Whether the phone, which can do everything by itself, is to do so from now on. Over a cable the Mac is faster, and an app that cannot
