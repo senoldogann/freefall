@@ -255,23 +255,20 @@ impl<'a> Book<'a> {
         Ok(Ok((key, prior)))
     }
 
-    /// The page after the last press of a part. A message that stands in its chat now, and did not before, was sent, and nobody has to open the
-    /// app once more for it. What else the app says is kept for whoever looks for the proof.
+    /// What the app writes after the last press of a part is kept for whoever looks for the proof. It proves nothing by itself: a page that asks
+    /// once more has the same words on it as the one that says that it was done.
     pub fn sees(&mut self, screen: &Screen) -> Result<(), StoreError> {
         let Some((job, part)) = self.page().filter(|_| !self.is_shut) else { return Ok(()) };
         let Some(entry) = job.ledger.iter().rfind(|entry| entry.step.part == Some(part.number)) else { return Ok(()) };
         if entry.state != ledger::State::Pressed || entry.step.kind == WRITING || entry.step.app != screen.app {
             return Ok(());
         }
-        let (there, gone) = job.proof(part.number);
-        let is_seen = entry.step.is_final && !entry.was_there && !there.is_empty() && proof::is_shown(screen, &there, &gone) && !proof::is_left(screen, &there) && !proof::says_it_failed(screen, &self.before);
-        let state = if is_seen { ledger::State::Confirmed } else { entry.state };
-        let new = proof::new_words(screen, &self.before).into_iter().filter(|text| !entry.after.contains(text));
-        let after: Vec<String> = entry.after.iter().cloned().chain(new).take(MOST_WORDS).collect();
-        if state == entry.state && after == entry.after {
+        let new: Vec<String> = proof::new_words(screen, &self.before).into_iter().filter(|text| !entry.after.contains(text)).collect();
+        if new.is_empty() || entry.after.len() >= MOST_WORDS {
             return Ok(());
         }
-        let seen = Entry { state, after, ..entry.clone() };
+        let after = entry.after.iter().cloned().chain(new).take(MOST_WORDS).collect();
+        let seen = Entry { after, ..entry.clone() };
         let ledger = job.ledger.iter().map(|entry| if entry.key == seen.key { seen.clone() } else { entry.clone() }).collect();
         let job = Job { ledger, ..job.clone() };
         save(self.jobs, job)

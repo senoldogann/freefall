@@ -53,12 +53,16 @@ impl Proof {
         let (there, gone) = job.proof(number);
         let last = job.traces(number).into_iter().rfind(|entry| entry.step.is_final);
         // not every button that does something for good says so: then whoever did it has said that he is done
-        let is_pressed = last.map_or(part.is_final && !part.said.is_empty(), |entry| matches!(entry.state, State::Pressed | State::Confirmed));
+        let traces = job.traces(number);
+        let is_certain = !traces.is_empty() && traces.iter().all(|entry| matches!(entry.state, State::Pressed | State::Confirmed));
+        let is_pressed = last.map_or(part.is_final && !part.said.is_empty() && !there.is_empty() && is_certain, |entry| matches!(entry.state, State::Pressed | State::Confirmed));
         // the page of the last press is no more than a guess
         let place = last.map(|entry| if entry.listed_on.is_empty() && is_pressed { entry.step.about.clone() } else { entry.listed_on.clone() }).unwrap_or_default();
-        let (goal, traces) = (job.fill(&part.goal), job.traces(number));
+        let goal = job.fill(&part.goal);
         let is_searched_for = (traces.is_empty() || traces.iter().any(|entry| !entry.listed_on.is_empty())) && !proof::is_about_a_bin(&goal);
-        let said = job.traces(number).into_iter().filter(|entry| !entry.after.is_empty()).map(|entry| (entry.step.content.clone(), entry.after.clone())).collect();
+        // once an answer got lost, what was read before shows nothing about it, and nor does what came before the step for good
+        let first = traces.iter().rposition(|entry| entry.step.is_final).unwrap_or_default();
+        let said = traces.iter().skip(if is_certain { first } else { traces.len() }).filter(|entry| !entry.after.is_empty()).map(|entry| (entry.step.content.clone(), entry.after.clone())).collect();
         Some(Self { app: part.app.clone(), goal, there, gone, place, is_kept: !part.is_final && last.is_none(), is_pressed, is_searched_for, said })
     }
 

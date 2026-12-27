@@ -463,10 +463,10 @@ const EXACT: i32 = 5;
 /// The same words with other endings.
 const ALIKE: i32 = 2;
 
-/// "Sepete Ekle" does something else than "Sepetim", although both begin with the cart. What a row says after its name does not count.
+/// "Sepete Ekle" does something else than "Sepetim", although both begin with the cart. What a row says after its name, such as how many there are, does not count.
 fn says_more(name: &str, label: &str) -> bool {
     let count = |text: &str| fold(text).split_whitespace().count();
-    label.split(',').next().is_some_and(|label| count(label) > count(name))
+    label.split(|c: char| c == ',' || c.is_ascii_digit()).next().is_some_and(|label| count(label) > count(name))
 }
 
 /// How well a name fits an item: 0 is not at all.
@@ -733,9 +733,10 @@ pub(crate) mod tests {
         assert!(matches!(find_to_press("Arkaya Dokunma", &screen), Found::One(item) if item.label == "Arkaya Dokun"));
         assert!(matches!(find_to_read("Arkaya Dokunma", &screen), Found::One(item) if item.role == Role::Text));
         assert_eq!(find_to_press("Bluetooth", &screen), Found::None);
-        let shop = page(&[(9, 1, "Sepete Ekle", ""), (9, 1, "Favorilere ekle", ""), (9, 1, "Siparişlerim, 2 yeni", "")]);
+        let shop = page(&[(9, 1, "Sepete Ekle", ""), (9, 1, "Favorilere ekle", ""), (9, 1, "Siparişlerim, 2 yeni", ""), (9, 1, "Bildirimler (4)", "")]);
         assert_eq!([find_to_press("Sepetim", &shop), find_to_press("Favorilerim", &shop)], [Found::None, Found::None]);
         assert!(matches!(find_to_press("Siparişler", &shop), Found::One(item) if item.label.starts_with("Siparişlerim")));
+        assert!(matches!(find_to_press("Bildirimlerim", &shop), Found::One(item) if item.label.starts_with("Bildirimler")));
         let settings = page(&[(9, 1, "Depolama ve veriler", ""), (9, 1, "Verici", "")]);
         assert!(matches!(find_to_press("Depolama ve veri", &settings), Found::One(item) if item.label == "Depolama ve veriler"));
         assert_eq!(find_to_press("Depo", &page(&[(9, 1, "Leylak", "")])), Found::None);

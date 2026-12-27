@@ -118,12 +118,17 @@ pub fn new_words(screen: &Screen, before: &[String]) -> Vec<String> {
 
 /// Whether something on the page says that it did not work, and did not say so before.
 pub fn says_it_failed(screen: &Screen, before: &[String]) -> bool {
-    new_words(screen, before).iter().any(|text| FAILED.iter().any(|word| fold(text).contains(word)))
+    new_words(screen, before).iter().any(|text| is_failure(text))
 }
 
-/// Whether the app has said this after a press. Every word has to be from one page.
+fn is_failure(text: &str) -> bool {
+    let text = fold(text);
+    FAILED.iter().any(|word| text.contains(word))
+}
+
+/// Whether the app has said this after a press, and nothing of a failure.
 pub fn is_from(said: &[String], quote: &str) -> bool {
-    is_read_in(said, quote)
+    is_read_in(said, quote) && !said.iter().any(|text| is_failure(text))
 }
 
 /// Whether the page alone would pass for proof that all of this is there, said about the same thing, and nothing of that.
@@ -195,6 +200,7 @@ mod tests {
         assert!(is_about_a_bin("süt notunu Son Silinenler'den de sil") && !is_about_a_bin("süt notunu sil"));
         let failed = chat("İleti gönderilemedi, sunucu yanıt vermedi", "");
         assert!(says_it_failed(&failed, &[]) && !says_it_failed(&failed, &new_words(&failed, &[])) && !says_it_failed(&sent, &[]));
+        assert!(is_from(&texts(&["Randevun alındı", "Onay SMS'i gönderildi"]), "Randevun alındı") && !is_from(&texts(&["Geliyorum, Gönderiliyor", "Geliyorum, İletilmedi"]), "Geliyorum"));
         // no text at all proves nothing
         assert!(!is_shown(&chat("", ""), &[], &[]) && !shows(&chat("", ""), " "));
     }
