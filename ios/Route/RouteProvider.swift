@@ -91,6 +91,8 @@ final class RouteProvider: NEPacketTunnelProvider, @unchecked Sendable {
             case .state:
                 await keeper.check()
                 answer?(try? JSONEncoder().encode(await keeper.state))
+            case .diagnostics:
+                answer?(try? JSONEncoder().encode(await keeper.state))
             case .login:
                 tailnet_login()
                 answer?(Data())
@@ -107,8 +109,12 @@ final class RouteProvider: NEPacketTunnelProvider, @unchecked Sendable {
     }
 
     /// The app may sleep. What it missed it asks for when it wakes.
-    private static let tellApp: @Sendable () -> Void = {
-        CFNotificationCenterPostNotification(CFNotificationCenterGetDarwinNotifyCenter(), CFNotificationName(RouteWire.changed as CFString), nil, nil, true)
+    private static let tellApp: @Sendable (Keeper.Update) -> Void = { update in
+        let name = switch update {
+        case .state: RouteWire.changed
+        case .diagnostics: RouteWire.diagnosticsChanged
+        }
+        CFNotificationCenterPostNotification(CFNotificationCenterGetDarwinNotifyCenter(), CFNotificationName(name as CFString), nil, nil, true)
     }
 
     // MARK: packets

@@ -8,6 +8,7 @@ mod lock;
 mod news;
 mod reader;
 
+use std::borrow::Cow;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -81,6 +82,14 @@ impl Spot {
 
 const APPS_SERVICE: &str = "com.apple.coredevice.appservice";
 
+type MarkService<'a> = &'a mut (dyn FnMut(Cow<'static, str>, Option<u16>) + Send);
+
+fn mark_service(mark: MarkService<'_>, services: &RsdHandshake, name: impl Into<Cow<'static, str>>) {
+    let name = name.into();
+    let port = services.services.get(name.as_ref()).map(|service| service.port);
+    mark(name, port);
+}
+
 async fn open_stream(tunnel: &AdapterHandle, services: &RsdHandshake, name: &'static str) -> Result<Stream, PhoneError> {
     let port = services.services.get(name).ok_or(PhoneError::Missing(name))?.port;
     Ok(Box::new(tunnel.clone().connect(port).await.map_err(|error| from(name)(error.into()))?))
@@ -132,7 +141,12 @@ impl Phone {
 
     /// Goes to work over a way that is open.
     pub async fn over(route: Route, way: &mut Way, secrets: KnownSecrets) -> Result<Self, PhoneError> {
+        Self::over_tracked(route, way, secrets, &mut |_, _| {}).await
+    }
+
+    pub(crate) async fn over_tracked(route: Route, way: &mut Way, secrets: KnownSecrets, mark: MarkService<'_>) -> Result<Self, PhoneError> {
         let Route { mut tunnel, mut services, .. } = route.clone();
+        mark_service(mark, &services, APPS_SERVICE);
         // A connection that broke could not say goodbye, and iOS goes on building trees for whoever has not. Nobody hears of
         // them, but every question waits behind them. Without this everything works, only not as fast.
         if way.may_renew_reader()
@@ -140,13 +154,15 @@ impl Phone {
         {
             warn!(%error, "the screen reader goes on as it was left");
         }
-        let (eyes, companion) = open_eyes(&mut tunnel, &mut services).await?;
+        let (eyes, companion) = open_eyes(&mut tunnel, &services, mark).await?;
         let eyes = Arc::new(eyes);
         if companion.is_refused() {
             warn!("iOS lets only one session in, so it goes on building trees of the screen");
         }
         let guard = Guard::over(&eyes, tunnel.clone(), services.clone());
+        mark_service(mark, &services, UniversalHidServiceClient::<Stream>::rsd_service_name());
         let fingers = UniversalHidServiceClient::connect_rsd(&mut tunnel, &mut services).await.map_err(from("touch service"))?;
+        mark_service(mark, &services, APPS_SERVICE);
         let apps = open_service(&mut tunnel, &services, APPS_SERVICE).await?;
         let tools = Some(tokio::spawn(open_tools(tunnel.clone(), services.clone())));
         Ok(Self { route, eyes, companion, calm: None, guard, fingers, apps, tools, opened: None, coming: Mutex::default(), keyboard: None, lock: None, secrets })

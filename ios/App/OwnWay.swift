@@ -44,6 +44,11 @@ final class OwnWay {
             let way = Unmanaged<OwnWay>.fromOpaque(observer).takeUnretainedValue()
             Task { @MainActor in way.look() }
         }, RouteWire.changed as CFString, nil, .deliverImmediately)
+        CFNotificationCenterAddObserver(center, Unmanaged.passUnretained(self).toOpaque(), { _, observer, _, _, _ in
+            guard let observer else { return }
+            let way = Unmanaged<OwnWay>.fromOpaque(observer).takeUnretainedValue()
+            Task { @MainActor in await way.refreshDiagnostics() }
+        }, RouteWire.diagnosticsChanged as CFString, nil, .deliverImmediately)
         NotificationCenter.default.addObserver(forName: .NEVPNStatusDidChange, object: nil, queue: .main) { [weak self] _ in
             Task { @MainActor in self?.look() }
         }
@@ -69,6 +74,15 @@ final class OwnWay {
             introduce(record)
         }
         onChange()
+    }
+
+    private func refreshDiagnostics() async {
+        guard let data = try? await ask(.diagnostics), let news = try? JSONDecoder().decode(RouteWire.State.self, from: data),
+              isOn, manager?.connection.status == .connected else { return }
+        var current = state
+        current.routeFailures = news.routeFailures
+        guard current == news, current != state else { return }
+        state = current
     }
 
     // MARK: for the owner

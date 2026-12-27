@@ -7,6 +7,7 @@ use std::net::{IpAddr, Ipv4Addr};
 use std::time::{Duration, Instant};
 
 use base64::Engine as _;
+use tokio::time::Instant as Clock;
 
 use crate::agent;
 use crate::ax::{self, AxError, ObjectRef, Skeleton, Translator};
@@ -16,7 +17,7 @@ use crate::core::guard;
 use crate::core::screen::Screen;
 use crate::phone::{KnownSecrets, LOCK_CHANGED, News, Phone, PhoneError};
 use crate::ports::Device;
-use crate::remote::{self, Answer, Through};
+use crate::remote::{self, PortSource, RouteFailure, Stage, Step, Through};
 use crate::watch::{Looked, Pages, Until, look_until, read_on};
 use crate::way::{Route, Way};
 
@@ -26,12 +27,8 @@ const CALLER: Ipv4Addr = Ipv4Addr::new(10, 7, 0, 2);
 
 #[derive(Debug, thiserror::Error)]
 pub enum AloneError {
-    #[error("the tunnel of the app is not there")]
-    NoTunnel,
-    #[error("the phone did not open: {0}")]
-    Shut(String),
-    #[error("the phone did not let itself in: {0}")]
-    Refused(#[from] idevice::IdeviceError),
+    #[error(transparent)]
+    Entry(#[from] RouteFailure),
     #[error(transparent)]
     Phone(#[from] PhoneError),
     #[error("the screen cannot be read: {0}")]
@@ -55,6 +52,7 @@ pub struct LocalPhone {
     /// About the last thing that was done, if it took long, and how much of it the question took whether the phone is locked.
     slow: Option<String>,
     asked_lock: Duration,
+    service_failure: Option<RouteFailure>,
 }
 
 /// How a page was read, without what is on it.
@@ -75,17 +73,24 @@ const SLOW: Duration = Duration::from_millis(400);
 impl LocalPhone {
     /// Goes in over `10.7.0.1:<port>` (0 = 49152). Only this needs mobile data to be off for a moment where there is no Wi-Fi; nothing is
     /// opened yet.
-    pub async fn enter(record: &[u8], port: u16, through: Through) -> Result<Self, AloneError> {
-        // whoever is the tunnel himself names it, and everybody else can see whether there is one
+    pub async fn enter(record: &[u8], port: u16, source: PortSource, through: Through) -> Result<Self, RouteFailure> {
+        let start = Clock::now();
+        let (port, source) = if port == 0 { (remote::PORT, PortSource::Usual) } else { (port, source) };
+        // Whoever is the tunnel names it. Everybody else can see whether there is one.
         if through.is_none() && remote::own_address(ITSELF).await != Some(IpAddr::V4(CALLER)) {
-            return Err(AloneError::NoTunnel);
+            return Err(Step::at(Stage::TunnelInterface, start, port, source).failed("interface_unavailable"));
         }
-        let door = match remote::dial_itself(ITSELF, port, through).await {
-            Answer::Open(door) => door,
-            other => return Err(AloneError::Shut(format!("{other:?}"))),
-        };
-        let route = remote::enter(door, ITSELF, record, through).await?;
-        Ok(Self { route, way: Way::new("", None), phone: None, secrets: KnownSecrets::default(), last_app: None, news: None, slow: None, asked_lock: Duration::ZERO })
+        let tcp = Step::at(Stage::FirstTcp, start, port, source);
+        let door = remote::dial_itself(ITSELF, port, through, tcp).await?;
+        let route = remote::enter_at(door, ITSELF, record, through, (port, source), start).await?;
+        Ok(Self::holding(route))
+    }
+
+    fn holding(route: Route) -> Self {
+        Self {
+            route, way: Way::new("", None), phone: None, secrets: KnownSecrets::default(), last_app: None, news: None,
+            slow: None, asked_lock: Duration::ZERO, service_failure: None,
+        }
     }
 
     /// Whether the way in is still open, whatever became of the services.
@@ -112,18 +117,39 @@ impl LocalPhone {
 
     /// The phone with its services open.
     async fn at_work(&mut self) -> Result<&mut Phone, PhoneError> {
-        let phone = match self.phone.take() {
-            Some(phone) if phone.eyes().is_open() => phone,
-            Some(mut phone) => {
-                phone.reopen_eyes().await?;
-                phone
-            }
+        let start = Clock::now();
+        self.service_failure = None;
+        let mut service = None;
+        let mut mark = |name, port| service = Some(Step::service(start, name, port));
+        let opened = match self.phone.take() {
+            Some(phone) if phone.eyes().is_open() => Ok(phone),
+            Some(mut phone) => phone.reopen_eyes_tracked(&mut mark).await.map(|()| phone),
             None => {
-                let open = Phone::over(self.route.clone(), &mut self.way, self.secrets.clone());
-                tokio::time::timeout(TIME_TO_OPEN, open).await.map_err(|_| PhoneError::Slow(TIME_TO_OPEN))??
+                let open = Phone::over_tracked(self.route.clone(), &mut self.way, self.secrets.clone(), &mut mark);
+                match tokio::time::timeout(TIME_TO_OPEN, open).await {
+                    Ok(result) => result,
+                    Err(_) => Err(PhoneError::Slow(TIME_TO_OPEN)),
+                }
             }
         };
-        Ok(self.phone.insert(phone))
+        match opened {
+            Ok(phone) => Ok(self.phone.insert(phone)),
+            Err(error) => {
+                if let Some(step) = service {
+                    let cause = match remote::transport_error(&self.route.tunnel) {
+                        Some(cause) => cause,
+                        None => service_error(&error),
+                    };
+                    self.service_failure = Some(step.failed(cause));
+                }
+                Err(error)
+            }
+        }
+    }
+
+    /// The last failure to open a service during this operation.
+    pub fn take_service_failure(&mut self) -> Option<RouteFailure> {
+        self.service_failure.take()
     }
 
     /// Reads the page in front, for a test that must not tell what is on it.
@@ -217,6 +243,19 @@ impl LocalPhone {
             },
             op => perform(phone, op, last_app).await,
         }
+    }
+}
+
+fn service_error(error: &PhoneError) -> String {
+    match error {
+        PhoneError::Service { source, .. } => remote::device_error(source),
+        PhoneError::Missing(_) => "service_not_advertised".to_owned(),
+        PhoneError::Slow(_) | PhoneError::Ax(AxError::Stuck | AxError::Timeout(_)) => "timeout".to_owned(),
+        PhoneError::Ax(AxError::Io(error)) => remote::io_error(error),
+        PhoneError::Ax(AxError::Closed) => "closed".to_owned(),
+        PhoneError::Ax(AxError::Archive(_)) => "invalid_accessibility_reply".to_owned(),
+        PhoneError::Ax(AxError::Refused { error, .. }) => format!("accessibility {error}"),
+        _ => "service_failed".to_owned(),
     }
 }
 
@@ -367,11 +406,51 @@ fn map_ax_error(e: AxError) -> BridgeReply {
 pub async fn try_out(record: &[u8], port: u16, tell: &(dyn Fn(&str) + Sync)) -> Result<(), AloneError> {
     let start = Instant::now();
     let after = |what: &str| tell(&format!("{:.0} ms: {what}", start.elapsed().as_secs_f64() * 1000.0));
-    let mut local = LocalPhone::enter(record, port, None).await?;
+    let mut local = LocalPhone::enter(record, port, PortSource::Explicit, None).await?;
     after("let in");
     let front = ax::front_app(local.at_work().await?.eyes()).await?;
     after(&format!("process {} is in front", front.pid));
     let Look { things, took, .. } = local.look().await?;
     after(&format!("a page of {things} things read in {:.0} ms", took.as_secs_f64() * 1000.0));
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use idevice::rsd::{RsdHandshake, RsdService};
+    use idevice::tcp::adapter::Adapter;
+    use socket2::SockRef;
+    use tokio::io::AsyncReadExt;
+    use tokio::net::{TcpListener, TcpStream};
+
+    use super::*;
+    use crate::ax::session::SERVICE;
+    use crate::way::Kind;
+
+    #[tokio::test]
+    async fn a_reset_during_a_developer_service_reports_its_advertised_port() {
+        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.expect("listen on loopback");
+        let port = listener.local_addr().expect("local address").port();
+        let server = tokio::spawn(async move {
+            let (mut socket, _) = listener.accept().await.expect("accept on loopback");
+            let mut syn = [0; 60];
+            socket.read_exact(&mut syn).await.expect("read the first tunneled TCP header");
+            assert_eq!(u16::from_be_bytes([syn[42], syn[43]]), port);
+            SockRef::from(&socket).set_linger(Some(Duration::ZERO)).expect("reset on drop");
+        });
+        let stream = TcpStream::connect((Ipv4Addr::LOCALHOST, port)).await.expect("connect on loopback");
+        let place = |text: &str| text.parse().expect("IPv6 address");
+        let tunnel = Adapter::new(Box::new(stream), place("fd00::1"), place("fd00::2")).to_async_handle();
+        let service = RsdService { entitlement: String::new(), port, uses_remote_xpc: false, features: None, service_version: None };
+        let services = RsdHandshake { services: [(SERVICE.to_owned(), service)].into(), protocol_version: 0, properties: Default::default(), uuid: String::new() };
+        let route = Route { tunnel, services, kind: Kind::Anywhere, pulse: None, held: None };
+        let mut phone = LocalPhone::holding(route);
+        let reply = phone.execute(BridgeOp::Apps).await;
+        assert!(matches!(reply, BridgeReply::Error { .. }));
+        let failure = phone.take_service_failure().expect("developer service failed");
+        assert_eq!((failure.stage, failure.port, failure.port_source), (Stage::Service, Some(port), PortSource::ServiceDirectory));
+        assert_eq!(failure.service.as_deref(), Some(SERVICE));
+        assert!(failure.error.starts_with("ConnectionReset (errno "), "{failure}");
+        server.await.expect("peer finished");
+    }
 }

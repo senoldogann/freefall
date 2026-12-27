@@ -78,9 +78,22 @@ extension OwnWay {
     }
 
     private var door: OutsideState.Door {
+        if let routeProblem { return .failed(routeProblem) }
         if state.hasWay { return .open }
         if !state.isIntroduced { return .waitingForMac }
         return state.isShutOut ? .shutOut : .opening
+    }
+
+    private var routeProblem: String? {
+        switch state.routeFailure?.stage {
+        case nil: nil
+        case .engine, .tunnelInterface:
+            "Freefall VPN'ini kapatıp tekrar aç."
+        case .firstTCP, .listener, .secondTCP:
+            "Wi-Fi'ye bağlanıp Freefall'ı yeniden aç."
+        case .pairingCheck, .tls, .serviceDirectory, .service:
+            "iPhone'un kilidini aç, Wi-Fi'ye bağlanıp yeniden dene."
+        }
     }
 
     private var network: OutsideState.Network {

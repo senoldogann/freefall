@@ -58,6 +58,7 @@ private struct DoorRow: View {
         switch door {
         case .open: DoneRow(label.value("Açık"))
         case .opening: WaitingRow(label.value("Açılıyor"))
+        case let .failed(reason): ValueRow(label.urgent("Açılamadı").detail(reason))
         case .shutOut: ValueRow(label.urgent("Kapalı").detail("Uçak modunu birkaç saniye aç, sonra kapat. iOS kapıyı mobil veri açıkken açmıyor; bir kez açılınca açık kalır."))
         case .waitingForMac: ValueRow(label.urgent("Mac'i bekliyor").detail("Mac'ine bir kez bağlanınca kapıyı nasıl açacağımı öğrenirim."))
         }

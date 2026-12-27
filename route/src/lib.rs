@@ -11,6 +11,7 @@ use std::time::Instant;
 
 use freefall::alone::{LocalPhone, Look};
 use freefall::bridge::{BridgeOp, BridgeReply};
+use freefall::remote::{PortSource, RouteFailure};
 use serde::{Deserialize, Serialize};
 use tokio::sync::mpsc;
 
@@ -20,7 +21,7 @@ type Tell = extern "C" fn(*const c_char, *mut c_void);
 #[serde(tag = "do", rename_all = "snake_case")]
 enum Wish {
     /// Goes in at `port`, 0 for the usual one, out by the interface with the number `through`. A way that is open stays as it is.
-    Open { port: u16, through: u32 },
+    Open { port: u16, through: u32, port_source: Option<PortSource> },
     /// Whether the way is open and somebody answers at its other end.
     Ask,
     /// Reads the page in front and tells how much is on it.
@@ -45,9 +46,14 @@ enum Answer {
     Resting,
     Gone { why: String },
     Dropped,
-    /// Swift takes both out as they stand here, so their order counts (`ios/Route/Holder.swift`).
-    Worked { slow: String, reply: Box<BridgeReply> },
-    Failed { why: String, is_open: bool },
+    /// Swift takes these out as they stand here, so their order counts (`ios/Route/Holder.swift`).
+    Worked { slow: String, failure: Option<RouteFailure>, reply: Box<BridgeReply> },
+    Failed {
+        why: String,
+        is_open: bool,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        failure: Option<RouteFailure>,
+    },
 }
 
 /// Who is told, and with what. Swift promises that it may be used from any thread until it was called.
@@ -115,22 +121,26 @@ async fn gone(held: Option<&LocalPhone>) -> String {
 }
 
 fn failed(why: impl ToString, held: Option<&LocalPhone>) -> Answer {
-    Answer::Failed { why: why.to_string(), is_open: held.is_some_and(LocalPhone::is_open) }
+    Answer::Failed { why: why.to_string(), is_open: held.is_some_and(LocalPhone::is_open), failure: None }
 }
 
 async fn fulfil(wish: Wish, record: &[u8], held: &mut Option<LocalPhone>) -> Answer {
     let start = Instant::now();
     let ms = || start.elapsed().as_secs_f64() * 1000.0;
-    if let Wish::Open { port, through } = wish {
+    if let Wish::Open { port, through, port_source } = wish {
         if held.as_ref().is_some_and(LocalPhone::is_open) {
             return Answer::Open { was_open: true, ms: ms() };
         }
-        return match LocalPhone::enter(record, port, NonZeroU32::new(through)).await {
+        return match LocalPhone::enter(record, port, port_source.unwrap_or(PortSource::Explicit), NonZeroU32::new(through)).await {
             Ok(phone) => {
                 *held = Some(phone);
                 Answer::Open { was_open: false, ms: ms() }
             }
-            Err(error) => failed(error, held.as_ref()),
+            Err(failure) => Answer::Failed {
+                why: failure.to_string(),
+                is_open: held.as_ref().is_some_and(LocalPhone::is_open),
+                failure: Some(failure),
+            },
         };
     }
     if matches!(wish, Wish::Drop) {
@@ -154,7 +164,7 @@ async fn fulfil(wish: Wish, record: &[u8], held: &mut Option<LocalPhone>) -> Ans
         },
         Wish::Work { op } => {
             let reply = Box::new(phone.execute(*op).await);
-            Answer::Worked { slow: phone.take_slow().unwrap_or_default(), reply }
+            Answer::Worked { slow: phone.take_slow().unwrap_or_default(), failure: phone.take_service_failure(), reply }
         }
     }
 }
@@ -209,6 +219,12 @@ mod tests {
         }
         assert_eq!(ask(r#"{"do":"gone"}"#)["kind"], "gone");
         // there is no tunnel on this Mac, and a record that is none is not even looked at
-        assert_eq!(ask(r#"{"do":"open","port":0,"through":0}"#)["why"], "the tunnel of the app is not there");
+        let answer = ask(r#"{"do":"open","port":0,"through":0}"#);
+        assert_eq!((answer["kind"].as_str(), answer["is_open"].as_bool()), (Some("failed"), Some(false)));
+        assert_eq!(answer["failure"]["stage"], "tunnel_interface");
+        assert_eq!(answer["failure"]["port"], 49152);
+        assert_eq!(answer["failure"]["port_source"], "usual");
+        assert_eq!(answer["failure"]["error"], "interface_unavailable");
+        assert!(answer["failure"]["ms"].is_u64());
     }
 }

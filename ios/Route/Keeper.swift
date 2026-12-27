@@ -1,5 +1,14 @@
 import Foundation
-import Network
+
+/// The engine operations that affect whether the way is held.
+protocol RouteHolding: Actor {
+    func open() async -> Holder.Opening
+    func isOpen() async -> Bool
+    func drop() async
+    func work(_ op: String) async -> Holder.Work?
+    func rest() async
+    func untilGone() async -> String
+}
 
 /// Opens the way into this phone whenever iOS allows it, and has it ready for whoever wants something done.
 actor Keeper {
@@ -17,10 +26,11 @@ actor Keeper {
     private static let signsOfLoss = ["error", "ax_closed", "ax_timeout"].map { #"{"kind":"\#($0)""# }
 
     enum Network: String { case none, wifi, mobile }
+    enum Update: Sendable { case state, diagnostics }
 
     private(set) var state = RouteWire.State()
     private var interface: Int?
-    private var holder: Holder?
+    private var holder: (any RouteHolding)?
     private var network = Network.none
     private var opening: Task<Void, Never>?
     private var resting: Task<Void, Never>?
@@ -28,12 +38,19 @@ actor Keeper {
     private var opened = ContinuousClock.now
     private var losses = 0
     private var notBefore = ContinuousClock.now
-    /// Why it was not opened the last time.
-    private var why = ""
     /// Told whenever the state has changed.
-    private let tell: @Sendable () -> Void
+    private let tell: @Sendable (Update) -> Void
+    private let note: @Sendable (String) -> Void
 
-    init(tell: @escaping @Sendable () -> Void) { self.tell = tell }
+    init(tell: @escaping @Sendable (Update) -> Void) {
+        self.init(holder: nil, tell: tell, note: Diary.note)
+    }
+
+    init(holder: (any RouteHolding)?, tell: @escaping @Sendable (Update) -> Void, note: @escaping @Sendable (String) -> Void) {
+        self.holder = holder
+        self.tell = tell
+        self.note = note
+    }
 
     /// The tunnel is up, as this interface.
     func begin(through interface: Int?) {
@@ -60,22 +77,33 @@ actor Keeper {
         opening?.cancel()
         await opening?.value
         watching?.cancel()
-        if state.hasWay { Diary.note("given up: \(reason)") }
+        if state.hasWay { note("given up: \(reason)") }
         await holder?.drop()
-        change { $0.hasWay = false }
+        change { ($0.hasWay, $0.routeFailures) = (false, nil) }
     }
 
     /// The phone was locked since it was started, and only now anything can be read.
     private func takeUp() {
         if holder == nil, let interface, let record = Known.introduction() { holder = Holder(interface: interface, record: record) }
-        change { $0.isIntroduced = holder != nil }
-        if holder == nil { Diary.note(interface == nil ? "iOS does not say which interface the tunnel is" : "nobody has introduced this phone to itself") }
+        change {
+            $0.isIntroduced = holder != nil
+            if interface != nil, $0.routeFailure?.portSource == .notSelected { $0.routeFailures = nil }
+        }
+        if holder == nil {
+            if interface == nil {
+                let failure = RouteWire.Failure(stage: .tunnelInterface, ms: 0, port: nil, portSource: .notSelected, service: nil, error: "interface_unavailable")
+                let recorded = record([failure])
+                change { $0.routeFailures = recorded }
+            } else {
+                note("nobody has introduced this phone to itself")
+            }
+        }
         open()
     }
 
     func moved(to network: Network) async {
         guard network != self.network || !state.hasWay else { return }
-        if network != self.network { Diary.note("network \(network.rawValue)") }
+        if network != self.network { note("network \(network.rawValue)") }
         self.network = network
         change { $0.isShutOut = network == .mobile }
         await check()
@@ -85,7 +113,7 @@ actor Keeper {
     func check() async {
         guard let holder else { return takeUp() }
         // whoever watches it hears of its end and why
-        if await holder.state().isOpen == true { isOpen(holder, "found open") } else if !state.hasWay { open() }
+        if await holder.isOpen() { isOpen(holder, "found open") } else if !state.hasWay { open() }
     }
 
     func joined(_ place: Known.Place?, login: URL?, problem: String?) {
@@ -96,10 +124,22 @@ actor Keeper {
     func work(_ op: String) async -> String {
         guard let holder else { return #"{"kind":"error","text":"this phone has not been introduced to itself yet"}"# }
         resting?.cancel()
+        let attemptedOn = network
         let answer = await holder.work(op)
         rest(in: Self.beforeRest)
-        if answer.map({ answer in Self.signsOfLoss.contains { answer.hasPrefix($0) } }) ?? true { Task { await check() } }
-        return answer ?? #"{"kind":"ax_closed"}"#
+        if let failure = answer?.failure {
+            if state.routeFailure?.sameCause(as: failure) != true {
+                note("network \(attemptedOn.rawValue) \(failure.logLine)")
+                // The tunnel may have closed before the reply about its service arrived.
+                if holder === self.holder, state.hasWay || state.routeFailures == nil {
+                    change { $0.routeFailures = [failure] }
+                }
+            }
+        } else if answer != nil, holder === self.holder, state.hasWay, state.routeFailure?.stage == .service {
+            change { $0.routeFailures = nil }
+        }
+        if answer.map({ answer in Self.signsOfLoss.contains { answer.reply.hasPrefix($0) } }) ?? true { Task { await check() } }
+        return answer?.reply ?? #"{"kind":"ax_closed"}"#
     }
 
     func rest(in time: Duration) {
@@ -107,7 +147,7 @@ actor Keeper {
         resting = Task { [holder] in
             try? await Task.sleep(for: time)
             guard !Task.isCancelled else { return }
-            _ = await holder?.rest()
+            await holder?.rest()
         }
     }
 
@@ -131,38 +171,47 @@ actor Keeper {
         }
     }
 
-    private func tries(_ holder: Holder, after pause: Duration) async -> Bool {
+    private func tries(_ holder: any RouteHolding, after pause: Duration) async -> Bool {
         try? await Task.sleep(for: pause)
         guard !Task.isCancelled else { return true }
         let answer = await holder.open()
-        guard answer.kind == "open" else {
-            if let why = answer.why, why != self.why {
-                Diary.note("not opened, network \(network.rawValue): \(why)")
-                self.why = why
-            }
+        switch answer {
+        case let .ready(ms, failures):
+            _ = record(failures)
+            // Keep it even if this attempt was cancelled. It may be the last one for a long time.
+            isOpen(holder, "open after \(Int(ms)) ms")
+            return true
+        case let .failed(failures):
+            let recorded = record(failures)
+            if !state.hasWay { change { $0.routeFailures = recorded } }
             return false
         }
-        // also if nobody wants to know any more: it may be the last one for a long time
-        isOpen(holder, "open after \(Int(answer.ms ?? 0)) ms")
-        return true
     }
 
-    private func isOpen(_ holder: Holder, _ how: String) {
+    private func record(_ failures: [RouteWire.Failure]) -> [RouteWire.Failure] {
+        failures.map { failure in
+            if let known = state.routeFailures?.first(where: { $0.sameCause(as: failure) }) { return known }
+            note("network \(network.rawValue) \(failure.logLine)")
+            return failure
+        }
+    }
+
+    private func isOpen(_ holder: any RouteHolding, _ how: String) {
         guard !state.hasWay else { return }
-        Diary.note("\(how), network \(network.rawValue)")
-        (why, opened) = ("", .now)
-        change { $0.hasWay = true }
+        note("\(how), network \(network.rawValue)")
+        opened = .now
+        change { ($0.hasWay, $0.routeFailures) = (true, nil) }
         watch(holder)
     }
 
     /// iOS may close it at home, where it can be opened again. Whoever notices only outside is too late.
-    private func watch(_ holder: Holder) {
+    private func watch(_ holder: any RouteHolding) {
         watching?.cancel()
         watching = Task {
             let why = await holder.untilGone()
             guard !Task.isCancelled else { return }
             let held = ContinuousClock.now - opened
-            Diary.note("gone after \(held.components.seconds) s, network \(network.rawValue): \(why)")
+            note("gone after \(held.components.seconds) s, network \(network.rawValue): \(why)")
             losses = held > Self.timeToHold ? 0 : min(losses + 1, Self.afterLosses.count - 1)
             notBefore = .now + Self.afterLosses[losses]
             change { $0.hasWay = false }
@@ -174,7 +223,10 @@ actor Keeper {
         var new = state
         how(&new)
         guard new != state else { return }
+        var previousWithNewDiagnostics = state
+        previousWithNewDiagnostics.routeFailures = new.routeFailures
         state = new
-        tell()
+        // The app checks the engine on a regular state update; diagnostics must only refresh the text.
+        tell(new == previousWithNewDiagnostics ? .diagnostics : .state)
     }
 }

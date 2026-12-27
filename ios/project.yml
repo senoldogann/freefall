@@ -169,14 +169,23 @@ targets:
   FreefallTests:
     type: bundle.unit-test
     platform: iOS
-    sources: [Tests]
+    sources:
+      - Tests
+      - Route/Keeper.swift
+      - Route/Holder.swift
+      - Route/Known.swift
+      - Route/Diary.swift
+      - RouteWire
     dependencies:
       - target: Freefall
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: dev.freefall.app.tests
         GENERATE_INFOPLIST_FILE: YES
-        SWIFT_INCLUDE_PATHS: $(SRCROOT)/../voice/include
+        SWIFT_INCLUDE_PATHS: $(SRCROOT)/../voice/include $(SRCROOT)/../route/include $(SRCROOT)/../tailnet/include
+        LIBRARY_SEARCH_PATHS[sdk=iphonesimulator*]: $(HOME)/Library/Caches/freefall/target-route/aarch64-apple-ios-sim/release $(HOME)/Library/Caches/freefall/target-tailnet/iphonesimulator
+        LIBRARY_SEARCH_PATHS[sdk=iphoneos*]: $(HOME)/Library/Caches/freefall/target-route/aarch64-apple-ios/release $(HOME)/Library/Caches/freefall/target-tailnet/iphoneos
+        OTHER_LDFLAGS: $(inherited) -lfreefall_route -lfreefall_tailnet -lresolv -framework CoreFoundation -framework Security -framework SystemConfiguration
 schemes:
   Freefall:
     build:
