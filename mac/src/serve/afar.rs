@@ -281,7 +281,7 @@ impl Service {
                         if is_watching {
                             self.watch(reach.again(), &catalog, Some(line)).await?;
                         }
-                        while let Some(plan) = schedule::due(self.plans.all(), now()) {
+                        while let Some(plan) = schedule::due(self.plans.all(), now()).filter(|_| !self.runner.is_undisturbed(&self.jobs, now())) {
                             self.plans.begin(plan.id, now())?;
                             self.keep_appointment_from_afar(&plan, reach.again(), &catalog, line).await?;
                             last_heard = Instant::now();

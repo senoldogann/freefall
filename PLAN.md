@@ -14,8 +14,11 @@ One after the other, from the top (`AGENTS.md`, the rule for every message). Wha
    27.3.1 (F8). Before that the image that an update removes is taken off once, to see that the service brings it back.
 3. The owner's own requests, first what went wrong, then the slowest tenth, which take 62 % of his waiting. The log tells his requests from
    tests. First of all (J3): the agent goes on too early while he does his part. `Runner::watch` takes a page that has changed and
-   holds still for done, so when iOS wanted a phrase three times it took the page back after the first (2026-12-26 18:42). It has to
-   know what shows that he is done, and wait for that or for his word. Proof: three phrases, a sign-in and a code, each with pauses.
+   holds still for done, so when iOS wanted a phrase three times it took the page back after the first (2026-12-26 18:42). Built the same
+   day: a second Claude that only reads tells whether he is done (`mac/src/handover.rs`), and until then the page is his; "devam", "bitti"
+   or "hazır" counts at once. An independent review and pages and replies that another model wrote without knowing the code (`mac/tests/handover/cases.json`): 59 of 60
+   pages and 58 of 60 replies right, no page taken too early, 1.2 s each. Open, on the phone: three phrases, a sign-in and a code, each
+   with pauses.
    Then names that sound alike: "Yulia'yı ara" has to find Julia in the contacts. `People.number` (ios/App/Visits.swift) takes only the same
    spelling today. On the phone alone, because the list of contacts never leaves it: nobody spelled like that, but one person who sounds like it, is
    meant; of several he is asked. Proof: ten names of his contacts as he says them, and none taken for somebody else.
