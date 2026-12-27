@@ -275,7 +275,7 @@ final class Assistant {
         // a Mac that is told to leave hears nothing after it, and the diary is told once. It is called up again in a moment
         let willLeave = !link.isCall && canWork && ownWay.state.isShutOut
         if link.isConnected, !willLeave { tellDiary() }
-        guard link.isCall, canWork else { return }
+        guard link.isCall, canWork, !link.hasToldApps else { return }
         // they take a while, and it may have changed again by then
         Task { if let apps = await ownWay.apps() { link.tell(isReady: canWork, isOutside: ownWay.state.isShutOut, apps: apps) } }
     }
