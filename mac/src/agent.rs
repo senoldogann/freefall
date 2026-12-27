@@ -14,6 +14,7 @@ mod proof;
 mod travel;
 mod write;
 
+use std::collections::VecDeque;
 use std::time::Duration;
 
 use tokio::sync::{mpsc, oneshot, watch};
@@ -44,6 +45,7 @@ use crate::ports::{Device, Mind};
 use crate::store::{Layouts, Plans, StoreError};
 use crate::watch::Looked;
 use crate::web::Web;
+use lookup::Answer;
 pub use proof::Proof;
 
 /// A task that is not done after this many looks at the screen will not get done.
@@ -165,25 +167,57 @@ pub struct Report {
 }
 
 /// Where the next line comes from.
-enum Lines<'a, M> {
-    Known(std::vec::IntoIter<String>),
-    Model(&'a mut M),
+struct Lines<'a, M> {
+    /// The lines that are there and nobody has carried out yet: all of a known way, or what was read ahead of the model's answer.
+    written: VecDeque<String>,
+    /// Who writes the ones after them, if anybody does.
+    model: Option<&'a mut M>,
+    /// Why he wrote no more while somebody read ahead. It counts once a line of his is needed.
+    broken: Option<BrainError>,
 }
 
-impl<M: Mind> Lines<'_, M> {
+impl<'a, M: Mind> Lines<'a, M> {
+    fn known(lines: Vec<String>) -> Self {
+        Self { written: lines.into(), model: None, broken: None }
+    }
+
+    fn of(model: &'a mut M) -> Self {
+        Self { written: VecDeque::new(), model: Some(model), broken: None }
+    }
+
     async fn next(&mut self) -> Result<Option<String>, BrainError> {
-        match self {
-            Self::Known(lines) => Ok(lines.next()),
-            Self::Model(brain) => brain.next_line().await,
+        if let Some(line) = self.written.pop_front() {
+            return Ok(Some(line));
+        }
+        if let Some(error) = self.broken.take() {
+            return Err(error);
+        }
+        match &mut self.model {
+            Some(model) => model.next_line().await,
+            None => Ok(None),
+        }
+    }
+
+    /// The question of the line after the next `count` ones, if that line asks the internet. The model is waited for, and whatever it writes
+    /// is kept for `next`, also if nobody waits to the end.
+    async fn question_after(&mut self, count: usize) -> Option<String> {
+        while self.written.len() <= count && self.broken.is_none() {
+            match self.model.as_mut()?.next_line().await {
+                Ok(Some(line)) => self.written.push_back(line),
+                // it is given as long once more when its line is needed, as if nobody had read ahead
+                Ok(None) | Err(BrainError::Silent) => return None,
+                Err(error) => self.broken = Some(error),
+            }
+        }
+        match action::parse(self.written.get(count)?) {
+            Ok(Action::Web(question)) => Some(question),
+            _ => None,
         }
     }
 
     /// The lines after this one, as far as they are known. What the model is about to write nobody knows.
-    fn coming(&self) -> &[String] {
-        match self {
-            Self::Known(lines) => lines.as_slice(),
-            Self::Model(_) => &[],
-        }
+    fn coming(&mut self) -> &[String] {
+        self.written.make_contiguous()
     }
 
     /// A text of several lines, such as a list that goes into a note, is written as it is, over several lines.
@@ -342,6 +376,8 @@ pub struct Agent<'a, D, M> {
     /// Whatever he said and had written, so that nothing of it gets into a map.
     said: Said,
     steps: Vec<atlas::Step>,
+    /// The answers from the internet that are awaited already, in the order of the lines that come next and ask for them.
+    lookups: VecDeque<Answer>,
     notify: &'a (dyn Fn(Event) + Sync),
 }
 
@@ -457,7 +493,7 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
         let said = task.facts.iter().chain(&task.his).fold(Said::new(&[task.request, task.words]), |said, text| said.and(text));
         Self {
             phone, catalog, task, record: Record::default(), now, panel: None, is_unseen: false, moving: None, early: None, left_writing: None, has_changed_something: false, is_just_opened: false, unmoved: None, switched: Vec::new(), gap: None, written: Vec::new(),
-            trail: Vec::new(), way: Vec::new(), was_harmless: false, denials: 0, calls: MOST_CALLS, parts: Vec::new(), misfits: 0, told: Vec::new(), people: Vec::new(), said, steps: Vec::new(), notify,
+            trail: Vec::new(), way: Vec::new(), was_harmless: false, denials: 0, calls: MOST_CALLS, parts: Vec::new(), misfits: 0, told: Vec::new(), people: Vec::new(), said, steps: Vec::new(), lookups: VecDeque::new(), notify,
         }
     }
 
@@ -467,7 +503,7 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
         let mut before = String::new();
         let mut is_out_of_date = false;
         if has_habit {
-            let walk = self.walk(Lines::Known(known.into_iter())).await?;
+            let walk = self.walk(Lines::known(known)).await?;
             if let Some(outcome) = walk.end {
                 return Ok(self.report(outcome, 0, false));
             }
@@ -487,7 +523,7 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
             if let Some(message) = message.take() {
                 brain.ask(&message, picture.take().as_deref()).await?;
             }
-            let mut walk = self.walk(Lines::Model(brain)).await?;
+            let mut walk = self.walk(Lines::of(brain)).await?;
             if let Some(outcome) = walk.end {
                 return Ok(self.report(outcome, thoughts, is_out_of_date));
             }
@@ -530,7 +566,7 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
         let seen = self.now.clone();
         (self.notify)(Event::Shown { screen: screen::render(&self.now) });
         self.is_unseen = false;
-        let mut asked = matches!(lines, Lines::Model(_)).then(Instant::now);
+        let mut asked = lines.model.is_some().then(Instant::now);
         if asked.is_some() {
             (self.notify)(Event::Starting { what: "Düşünüyorum".into(), doing: Doing::Thinking });
         }
@@ -573,7 +609,7 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
                 Ok(action) => {
                     (self.notify)(Event::Starting { what: narrate(&action, &seen), doing: doing(&action) });
                     named = by_name(&line, &action, &seen);
-                    self.take(action, &seen, lines.coming()).await
+                    self.take(action, &seen, &mut lines).await
                 }
                 // whoever does otherwise than what is remembered sometimes explains that first; his way follows all the same
                 Err(Unreadable::Talk(words)) if walk.results.is_empty() => {
@@ -639,6 +675,10 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
                 }
                 Err(Stop::Refused(_)) => {
                     walk.does_not_fit = self.denials == denials && self.phone.is_in_reach();
+                    for (line, found) in self.found_meanwhile(&mut lines) {
+                        walk.results.push(format!("{line}: <web>{found}</web>"));
+                        self.way.push(line);
+                    }
                     return Ok(walk);
                 }
                 Err(Stop::Broken(error)) => return Err(error),
@@ -646,8 +686,8 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
         }
     }
 
-    /// `coming` are the lines after this one, as far as they are known.
-    async fn take(&mut self, action: Action, seen: &Screen, coming: &[String]) -> Result<Next, Stop> {
+    /// `lines` are the ones after this one.
+    async fn take(&mut self, action: Action, seen: &Screen, lines: &mut Lines<'_, M>) -> Result<Next, Stop> {
         if !self.phone.is_in_reach() && !afar::works_without_screen(&action) {
             return refuse("nobody can enter the phone now, so this line does not work");
         }
@@ -675,7 +715,7 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
             Action::Deed(Deed { work: Work::Tell(Command::Copy(text)), .. }) if !self.phone.is_in_reach() => return self.hand_over(Order::Copy { text }).await,
             Action::Open { app, link } if !self.phone.is_in_reach() => return self.visit(&app, link.as_deref()).await,
             Action::Find { app, words } if !self.phone.is_in_reach() => return self.visit_results(&app, &words).await,
-            Action::Web(question) => return self.look_up(&question).await,
+            Action::Web(question) => return self.look_up(question, lines).await,
             Action::Open { app, link: Some(link) } => return self.open_at(&app, &link).await,
             Action::Open { app, link: None } => self.open(&app, None).await?,
             Action::Find { app, words } => self.find(&app, &words).await?,
@@ -702,7 +742,7 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
                     Some(item) => item,
                     None => self.locate(&aim, seen, was_just_opened).await?,
                 };
-                self.write(&item, &text, coming).await?;
+                self.write(&item, &text, lines.coming()).await?;
             }
             Action::Set(aim, value) => {
                 let item = self.locate(&aim, seen, was_just_opened).await?;

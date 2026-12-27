@@ -2,22 +2,36 @@
 
 use tokio::sync::oneshot;
 
-use super::{Agent, Next, Outcome, Stop, refuse};
+use super::{Agent, Lines, Next, Outcome, Stop, refuse};
 use crate::core::catalog::App;
 use crate::core::order::Order;
 use crate::core::{guard, links};
 use crate::ports::{Device, Mind};
-use crate::web::Question;
+use crate::web::{Question, Web};
+
+/// Everybody who searches is a program of his own, of some 45 MB.
+const MOST_AT_ONCE: usize = 3;
+
+/// What was found, or why nothing was.
+pub(super) type Answer = oneshot::Receiver<Result<String, String>>;
 
 impl<D: Device, M: Mind> Agent<'_, D, M> {
-    /// Has somebody look it up. What he says counts like something that was read.
-    pub(super) async fn look_up(&mut self, question: &str) -> Result<Next, Stop> {
-        let Some(web) = &self.task.web else { return refuse("nobody can search the internet now") };
-        let (reply, answer) = oneshot::channel();
-        let _ = web.send(Question { text: question.to_owned(), reply });
-        let answer = tokio::select! {
-            answer = answer => answer,
-            _ = self.task.stopped.wait_for(|stopped| *stopped) => return Err(Stop::Ended(Box::new(Outcome::Stopped))),
+    /// Has somebody look it up, and together with it whatever the lines right after this one ask. Nothing but such lines lies between them,
+    /// so what allowed this one allows them, too. What was found counts like something that was read.
+    pub(super) async fn look_up(&mut self, question: String, lines: &mut Lines<'_, M>) -> Result<Next, Stop> {
+        let Some(web) = self.task.web.clone() else { return refuse("nobody can search the internet now") };
+        let mut answer = self.lookups.pop_front().unwrap_or_else(|| ask(&web, question));
+        let mut may_follow = true;
+        let answer = loop {
+            let has_room = 1 + self.lookups.len() < MOST_AT_ONCE;
+            tokio::select! {
+                answer = &mut answer => break answer,
+                _ = self.task.stopped.wait_for(|stopped| *stopped) => return Err(Stop::Ended(Box::new(Outcome::Stopped))),
+                next = lines.question_after(self.lookups.len()), if may_follow && has_room => match next {
+                    Some(question) => self.lookups.push_back(ask(&web, question)),
+                    None => may_follow = false,
+                },
+            }
         };
         match answer {
             Ok(Ok(text)) if !text.is_empty() => {
@@ -27,6 +41,14 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
             Ok(Err(why)) => refuse(format!("nobody could look that up ({why})")),
             _ => refuse("nobody could look that up"),
         }
+    }
+
+    /// After a line that failed: which of the next ones are answered already, so that the model does not ask them again. Nobody waits for the others.
+    pub(super) fn found_meanwhile(&mut self, lines: &mut Lines<'_, M>) -> Vec<(String, String)> {
+        let answers = std::mem::take(&mut self.lookups).into_iter().map(|mut answer| answer.try_recv());
+        let found: Vec<_> = lines.coming().iter().cloned().zip(answers).filter_map(|(line, answer)| Some((line, answer.ok()?.ok().filter(|text| !text.is_empty())?))).collect();
+        self.told.extend(found.iter().map(|(_, text)| text.clone()));
+        found
     }
 
     /// Has our app open another one while nobody can enter the phone, by whichever of the links works. The owner goes on there himself.
@@ -58,6 +80,13 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
             None => refuse(format!("{name} takes no search from outside; it can only be opened")),
         }
     }
+}
+
+fn ask(web: &Web, text: String) -> Answer {
+    let (reply, answer) = oneshot::channel();
+    // whoever is not there any more does not answer
+    let _ = web.send(Question { text, reply });
+    answer
 }
 
 /// A link with a number in the place of every name in braces, so that it can be read like any other.

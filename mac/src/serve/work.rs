@@ -29,7 +29,7 @@ use crate::jobs::Book;
 use crate::phone::{Phone, PhoneError, Unlocking};
 use crate::ports::Device;
 use crate::store;
-use crate::web::Question;
+use crate::web::{Question, hand_on};
 
 /// "Hayır, o değil" is about something that happened no longer ago than this.
 const REGRET: Duration = Duration::from_secs(90);
@@ -291,8 +291,7 @@ impl Service {
                         }
                     },
                     Some(Question { text, reply }) = lookups.recv() => if let Some(searcher) = &mut self.talk.searcher {
-                        let answer = searcher.look_up(text);
-                        tokio::spawn(async move { reply.send(answer.await.map_err(|error| error.to_string())) });
+                        tokio::spawn(hand_on(searcher.look_up(text), reply));
                     },
                     message = heard(&mut app, is_bridged) => match message {
                         // without the app nobody reaches the phone

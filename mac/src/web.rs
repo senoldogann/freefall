@@ -67,6 +67,14 @@ impl Searcher {
     }
 }
 
+/// Gives the answer to whoever waits for it. Once he does not wait any more nobody searches on.
+pub async fn hand_on(answer: impl Future<Output = Result<String, BrainError>>, mut reply: oneshot::Sender<Result<String, String>>) {
+    tokio::select! {
+        answer = answer => drop(reply.send(answer.map_err(|error| error.to_string()))),
+        () = reply.closed() => {}
+    }
+}
+
 async fn ask(mut searcher: Brain, question: &str) -> Result<String, BrainError> {
     searcher.ask(question, None).await?;
     searcher.whole().await
@@ -74,4 +82,20 @@ async fn ask(mut searcher: Brain, question: &str) -> Result<String, BrainError> 
 
 fn start(thinker: &Thinker) -> Brain {
     Brain::start_searcher(thinker, SEARCHER)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn nobody_searches_on_for_somebody_who_has_gone() {
+        let (reply, answer) = oneshot::channel();
+        drop(answer);
+        let searching = hand_on(std::future::pending(), reply);
+        tokio::time::timeout(Duration::from_secs(5), searching).await.expect("it is over");
+        let (reply, answer) = oneshot::channel();
+        hand_on(std::future::ready(Ok("4,2".into())), reply).await;
+        assert_eq!(answer.await, Ok(Ok("4,2".into())));
+    }
 }
