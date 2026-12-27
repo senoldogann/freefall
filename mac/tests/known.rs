@@ -248,3 +248,32 @@ async fn a_no_of_the_owner_costs_no_habit() {
     let (world, fate) = (World::new(), Fate::new(&[]));
     assert!(is_out_of_date(&mut world.phone(&fate), &["open \"Notlar\"", "tap \"Artık olmayan düğme\""]).await, "a button that is gone");
 }
+
+/// Matching the exact learned words is not evidence that the city from a recent conversation may be dropped.
+#[tokio::test(start_paused = true)]
+async fn the_next_days_forecast_is_considered_before_opening_the_local_forecast() {
+    use freefall::core::{habit, prompt};
+
+    let said = "yarın hava nasıl";
+    let (asked, heard) = ("Londra'da bugün hava nasıl?", "Londra'da bugün bulutlu.");
+    let lines = vec!["open \"Hava Durumu\"".to_owned(), "look".to_owned()];
+    let habits = [habit::Habit::new(said, lines.clone(), jiff::civil::DateTime::default())];
+    assert_eq!(habit::recall(&habits, said, &[]), Some((said.to_owned(), lines)));
+    let known = habit::recall_after(&habits, said, &[], Some((asked, heard))).map(|(_, lines)| lines).unwrap_or_default();
+
+    let (world, fate, catalog) = (World::new(), Fate::new(&[]), catalog());
+    let initial_apps = world.apps();
+    let mut phone = world.phone(&fate);
+    let mut mind = Voice::new(&["fail \"No forecast in this fixture.\""], Duration::ZERO);
+    let seal = Seal::new(&[7; 32]);
+    let (mut jobs, mut plans, mut layouts) = (Passing::default(), Plans::load_from(&phone::nowhere(), &seal).expect("no plans"), Layouts::load_from(&phone::nowhere(), &seal).expect("no layouts"));
+    let (_stop, stopped) = watch::channel(false);
+    let task = Task {
+        request: said, words: said, plans: &mut plans, layouts: &mut layouts, facts: Vec::new(), before: prompt::before(asked, heard), atlas: &Atlas::default(), told: &mut Told::new(), his: Vec::new(), is_following: false, is_called: true, known,
+        limits: Limits { may_change: false, apps: None }, consent: Consent { mode: Mode::Ask, judge: None::<&mut Judge<Voice>>, owner: None }, book: Book::new(&mut jobs, "forecast", said, None), hands: None, web: None, stopped,
+    };
+    let report = Agent::run(&mut phone, &mut mind, &catalog, task, Start::Blank, &|_| ()).await.expect("simulated report");
+    assert!(matches!(report.outcome, Outcome::Failed(_)));
+    assert!(mind.asked.first().is_some_and(|question| question.contains(asked) && question.contains(heard) && question.contains(said)));
+    assert_eq!(world.apps(), initial_apps, "the habit must not open the local forecast before asking");
+}

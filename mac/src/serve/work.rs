@@ -58,6 +58,13 @@ pub(super) struct Wish<'a> {
     pub(super) share: Option<Share<'a>>,
 }
 
+impl Wish<'_> {
+    /// Planned work and individual job parts are independent of the owner's conversation.
+    pub(super) fn recent<'a>(&self, talk: &'a super::talk::Conversation) -> Option<(&'a str, &'a str)> {
+        if self.is_watched && self.share.is_none() { talk.just_now() } else { None }
+    }
+}
+
 /// The part of a job that a wish is about.
 pub(super) struct Share<'a> {
     pub(super) part: usize,
@@ -197,7 +204,7 @@ impl Service {
         }
         let known = match &wish.share {
             // a way that is known is gone without a thought, and nobody would ask whether this was said to us
-            None if guess.is_none() && wish.is_called => self.known(wish.request, catalog),
+            None if guess.is_none() && wish.is_called => self.known(wish.request, catalog, wish.recent(&self.talk)),
             Some(Share { alone: Some(alone), .. }) => self.known_part(alone, catalog),
             _ => None,
         };
@@ -257,7 +264,7 @@ impl Service {
         // with a guess they were told already
         let facts = if is_ahead { Vec::new() } else { self.keeper.tell(wish.request, is_following, now().date()) };
         // what was planned, and a part of a job, is not about what he has just heard
-        let before = if wish.is_watched && wish.share.is_none() { self.talk.said_before() } else { String::new() } + if wish.is_called { "" } else { prompt::NOT_CALLED };
+        let before = wish.recent(&self.talk).map(|(words, answer)| prompt::before(words, answer)).unwrap_or_default() + if wish.is_called { "" } else { prompt::NOT_CALLED };
         let consent = Consent { mode, judge: self.judge.as_mut(), owner: (app.is_some() && wish.is_watched).then_some(ask) };
         let (hands, mut orders) = mpsc::unbounded_channel();
         let (web, mut lookups) = mpsc::unbounded_channel();

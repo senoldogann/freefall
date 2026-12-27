@@ -369,7 +369,7 @@ impl Service {
                     }
                 }
                 Some(FromApp::Hearing { text }) => {
-                    let is_known = self.known(&text, &self.catalog).is_some();
+                    let is_known = self.known(&text, &self.catalog, self.talk.just_now()).is_some();
                     hearing = (!is_known).then(|| (text.clone(), Instant::now()));
                     within_phone.look();
                     if let Some(app) = app.as_ref().filter(|_| is_known) {

@@ -550,7 +550,7 @@ impl Service {
                 Some(Some(FromApp::Hearing { text })) => {
                     last_word = Some(Instant::now());
                     hearing = Some((text.clone(), Instant::now()));
-                    let known = self.known(&text, &catalog);
+                    let known = self.known(&text, &catalog, self.talk.just_now());
                     if known.is_some() {
                         hearing = None;
                         if let Some(app) = &app {
