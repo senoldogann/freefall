@@ -44,7 +44,7 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         self.task.book.passes(&self.now);
         self.survey();
         let on_map = self.touched_on_map(item);
-        let risk = guard::risk_of_item(item, &self.now);
+        let risk = self.risk_after_a_break(guard::risk_of_item(item, &self.now), &item.label);
         let is_repeated = self.unmoved.take() == Some((item.role, item.label.clone()));
         if is_repeated && risk.is_some() {
             return refuse("it was pressed already; look what came of it");
@@ -84,7 +84,7 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
             return refuse("iOS signs in with this; tap it");
         }
         self.task.book.passes(&self.now);
-        let risk = guard::risk_of_item(item, &self.now);
+        let risk = self.risk_after_a_break(guard::risk_of_item(item, &self.now), &item.label);
         self.consent(risk, &item.label).await?;
         self.remember(risk);
         self.steps.push(Step::Turned);
@@ -120,10 +120,16 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
     pub(super) async fn act_once(&mut self, object: ObjectRef, risk: Option<Risk>) -> Result<bool, Stop> {
         let before = self.record.clone();
         self.remember(risk);
+        if risk.is_some() {
+            self.pressed_on = Some(self.now.clone());
+        }
         // what cannot be undone is written down as soon as it is known to be done, and nobody looks before that
         let done = if risk.is_some() { ax::act(self.phone.eyes(), object, Act::Press).await } else { self.act_and_look(object, Act::Press, QUIET).await };
         match done {
-            Ok(was_done) => self.settle(risk, State::Pressed).map(|()| was_done),
+            Ok(was_done) => {
+                self.task.book.took()?;
+                self.settle(risk, State::Pressed).map(|()| was_done)
+            }
             Err(AxError::Refused { .. }) => {
                 self.record = before;
                 self.settle(risk, State::Absent)?;

@@ -20,10 +20,11 @@ use crate::bridge::Pump;
 use crate::companion::{Companion, FromApp, JobLine, ToApp};
 use crate::core::catalog::Catalog;
 use crate::core::inquiry::Inquiry;
-use crate::core::job::{End, Gate, Job, State};
+use crate::core::job::{self, End, Gate, Job, State};
 use crate::core::narrate::Doing;
 use crate::core::order::Order;
 use crate::core::screen::Screen;
+use crate::core::words::fold;
 use crate::handover::{self, Reply, Verdict};
 use crate::jobs::{self, Broken, Crew};
 use crate::phone::{Phone, PhoneError};
@@ -32,6 +33,9 @@ use crate::store::{Jobs, Keep, StoreError};
 
 /// Our app answers an order it knows at once, and one it has to carry out soon.
 const TIME_TO_REPEAT: Duration = Duration::from_secs(8);
+
+/// So much of a request is said when it is taken up again.
+const MOST_LETTERS: usize = 60;
 
 pub fn fresh_id() -> String {
     format!("{:016x}", rand::random::<u64>())
@@ -51,10 +55,20 @@ fn was_for_us(wish: &Wish<'_>, result: &ToApp) -> bool {
     wish.is_watched && (wish.is_called || matches!(result, ToApp::Done { text } | ToApp::Answer { text } if !text.is_empty()))
 }
 
+/// Whether this may have done what broke off before, in other words. A question that was answered has not, and nor has what did not work.
+fn may_have_done_it(wish: &Wish<'_>, report: Option<&Report>) -> bool {
+    wish.is_watched && report.is_some_and(|report| matches!(report.outcome, Outcome::Done(_) | Outcome::Parts(_) | Outcome::Needs(_)))
+}
+
 /// Whether something the owner says while the service is busy counts afterwards as well. Everything else was about something
 /// that is over by then.
 pub fn comes_next(message: &FromApp) -> bool {
-    matches!(message, FromApp::Task { .. } | FromApp::Stop { .. } | FromApp::Unplan { .. } | FromApp::Settings { .. })
+    matches!(message, FromApp::Task { .. } | FromApp::Stop { .. } | FromApp::Unplan { .. } | FromApp::Settings { .. } | FromApp::Answered { has_changed: true })
+}
+
+/// Whether what is being done makes way for it. What the phone has done by itself, or a plan taken off the list, is only noted afterwards.
+pub fn ends_the_work(message: &FromApp) -> bool {
+    comes_next(message) && !matches!(message, FromApp::Unplan { .. } | FromApp::Answered { .. })
 }
 
 /// The same while somebody only looks whether the owner is done: then his yes or no is about the call that is open.
@@ -78,8 +92,8 @@ impl Service {
         let is_refused = wish.is_watched && !self.choices.now().opens_when_asked && reach.is_locked().await?;
         let answer = match is_refused {
             true => Some(ToApp::Failed { text: "Telefon kilitli. Kilidini açıp yeniden söyle.".into() }),
-            false if wish.is_watched => match self.runner.hear(&mut self.jobs, wish.words, now())? {
-                Some(text) => Some(ToApp::Done { text: text.into() }),
+            false if wish.is_watched => match self.take_up(&wish, matches!(reach, Reach::Afar))?.map_or_else(|| self.runner.hear(&mut self.jobs, wish.words, now()).map(|said| said.map(str::to_owned)), |said| Ok(Some(said)))? {
+                Some(text) => Some(ToApp::Done { text }),
                 None => self.hear_while_called(wish.words, catalog).await?,
             },
             false => None,
@@ -114,6 +128,20 @@ impl Service {
         self.approved.clear();
         let outcome = self.work(&wish, guess, &mut reach, catalog, app).await?;
         let (way, approved) = (outcome.as_ref().map(|report| report.way.clone()).unwrap_or_default(), std::mem::take(&mut self.approved));
+        if let Some((before, trail)) = self.broke.take() {
+            let job = jobs::broken_off(&self.jobs, wish.id, wish.words, &before, &trail, now());
+            info!("the phone went away, and this goes on when it is back");
+            self.runner.give_way(&mut self.jobs, now())?;
+            jobs::save(&mut self.jobs, job)?;
+            self.last = None;
+            self.talk.start_over();
+            self.talk.before = None;
+            return Ok(None);
+        }
+        // what broke off before may be just what he has asked for now, in other words
+        if may_have_done_it(&wish, outcome.as_ref().ok()) {
+            self.runner.give_way(&mut self.jobs, now())?;
+        }
         let made = |report: &Report| jobs::made_of(&self.jobs, wish.id, wish.words, !wish.is_watched, &report.outcome, now());
         let Some(job) = outcome.as_ref().ok().and_then(made) else {
             self.runner.step_aside(now());
@@ -138,6 +166,18 @@ impl Service {
         self.talk.start_over();
         self.talk.before = None;
         Ok(None)
+    }
+
+    /// "Devam et" after an answer may be about that answer, and what nobody called for about something in the room.
+    fn take_up(&mut self, wish: &Wish<'_>, is_afar: bool) -> Result<Option<String>, StoreError> {
+        let is_about_the_answer = job::goes_on(wish.words) && self.talk.just_now().is_some() && !fold(wish.words).contains(" yerden ");
+        if !wish.is_called || is_about_the_answer {
+            return Ok(None);
+        }
+        let Some(words) = self.runner.take_up(&mut self.jobs, wish.words, now())? else { return Ok(None) };
+        info!("what broke off is taken up again");
+        let words: String = words.chars().take(MOST_LETTERS).collect();
+        Ok(Some(if is_afar { afar::GOES_ON_LATER.to_owned() } else { format!("Kaldığım yerden devam ediyorum: {words}") }))
     }
 
     /// He says something while he is called to do something himself. Whether that is about it no list of words can tell.
@@ -256,13 +296,22 @@ impl Service {
         }
     }
 
+    /// Out of reach nothing goes on. He reads that where the steps stand; it is no result, and nobody says it aloud.
+    pub(super) fn say_that_it_waits(&self, app: Option<&Companion>) {
+        if let Some(app) = app.filter(|_| self.is_afar)
+            && let Some(job) = self.jobs.all().iter().rfind(|job| !job.parts.is_empty() && !job.is_quiet())
+        {
+            app.send_about(&job.id, ToApp::Working { text: "Telefona ulaşınca kaldığım yerden devam ederim".into(), doing: Doing::Waiting });
+        }
+    }
+
     /// Shows the app what there is to do, also that there is nothing any more.
     pub(super) fn show_job(&self, app: Option<&Companion>) {
         // out of reach a job stands still, and the app says so by itself
         let Some(app) = app.filter(|_| !self.is_afar) else { return };
         let job = match self.runner.open_call(&self.jobs) {
             Some((job, card)) => Some(line(job, Some(card))),
-            None => self.jobs.all().iter().rfind(|job| !job.parts.is_empty()).map(|job| line(job, None)),
+            None => self.jobs.all().iter().rfind(|job| !job.parts.is_empty() && !job.is_quiet()).map(|job| line(job, None)),
         };
         app.send(ToApp::Job { job });
     }
@@ -460,5 +509,18 @@ impl Crew for Shift<'_> {
         // an app that has not seen this one yet would not know what it is about
         self.show(job, None);
         self.service.tell_last(self.app.as_deref());
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn what_the_phone_did_meanwhile_is_heard_afterwards_and_stops_nothing() {
+        let changed = FromApp::Answered { has_changed: true };
+        assert!(comes_next(&changed) && !ends_the_work(&changed));
+        assert!(!comes_next(&FromApp::Answered { has_changed: false }));
+        assert!(ends_the_work(&FromApp::Stop { id: "1".into() }));
     }
 }

@@ -14,7 +14,7 @@ use freefall::ports::Mind;
 use freefall::seal::Seal;
 use freefall::store::{Keep, Layouts, Plans, StoreError};
 use phone::{Fate, World, catalog, nowhere};
-use tokio::sync::watch;
+use tokio::sync::{mpsc, watch};
 
 const MESSAGE: &[&str] = &["open \"WhatsApp\"", "tap \"Ali\"", "type \"Mesaj\" \"Geliyorum\"", "tap \"Gönder\"", "expect \"Geliyorum\"", "done \"Yazdım.\""];
 
@@ -106,4 +106,30 @@ async fn a_line_that_is_ready_does_not_come_before_his_stop() {
         let left = carry_out(&World::new(), MESSAGE, Some(1), None).await;
         assert_eq!((left.outcome, left.said), (Outcome::Stopped, 2));
     }
+}
+
+/// Whatever stands open in the book is told to our app once more when the Mac is back, without a question. So nothing may stand there before his yes.
+#[tokio::test(start_paused = true)]
+async fn an_order_is_not_written_down_before_he_has_agreed() {
+    let (world, fate, seal, mut shelf) = (World::new(), Fate::new(&[]), Seal::new(&[7; 32]), Shelf::default());
+    let (mut plans, mut layouts) = (Plans::load_from(&nowhere(), &seal).expect("no plans"), Layouts::load_from(&nowhere(), &seal).expect("nothing kept"));
+    let said = "10 dakikalık sayaç kur";
+    let broken = freefall::jobs::broken_off(&shelf, "a1", said, "", &freefall::jobs::Trail::default(), jiff::Zoned::now().datetime());
+    freefall::jobs::save(&mut shelf, broken).expect("memory works");
+    let (_stop, stopped) = watch::channel(false);
+    let (mut claude, mut judge) = (phone::request::Voice::new(&["timer 600", "done \"Kurdum.\""]), Judge::new(phone::request::Voice::new(&["asked"])));
+    let (hands, mut orders) = mpsc::unbounded_channel();
+    let (ask, mut cards) = mpsc::unbounded_channel();
+    let task = Task {
+        request: said, words: said, plans: &mut plans, layouts: &mut layouts, facts: Vec::new(), before: String::new(), atlas: &Atlas::default(), told: &mut Told::new(), his: Vec::new(), is_following: false, is_called: true, known: Vec::new(), limits: Limits { may_change: true, apps: None },
+        consent: Consent { mode: Mode::Smart, judge: Some(&mut judge), owner: Some(ask) }, book: Book::new(&mut shelf, "a1", said, Some(1)), hands: Some(hands), web: None, stopped,
+    };
+    // the Mac stops while the card is on the phone
+    let (mut phone, catalog) = (world.phone(&fate), catalog());
+    let card = tokio::select! {
+        report = Agent::run(&mut phone, &mut claude, &catalog, task, Start::Blank, &|_| {}) => panic!("nobody was asked: {:?}", report.map(|report| report.outcome)),
+        card = cards.recv() => card,
+    };
+    assert!(card.is_some_and(|(card, _)| card.question == "Planlayayım mı?") && orders.try_recv().is_err());
+    assert!(shelf.0[0].open(1).is_empty(), "{:?}", shelf.0[0].ledger);
 }

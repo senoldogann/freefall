@@ -38,7 +38,7 @@ use crate::core::catalog::Catalog;
 use crate::core::schedule::{self};
 use crate::core::screen::Screen;
 use crate::handover::Verdict;
-use crate::jobs::Runner;
+use crate::jobs::{Runner, Trail};
 use crate::keeper::Keeper;
 use crate::phone::{self, Phone, PhoneError};
 use crate::setup;
@@ -129,6 +129,7 @@ pub async fn serve(udid: &str) -> Result<(), ServeError> {
         last_app: String::new(),
         opened: None,
         approved: Vec::new(),
+        broke: None,
         behind: Behind::unknown(),
         rehearsed: None,
         last_rehearsed: String::new(),
@@ -303,6 +304,8 @@ struct Service {
     opened: Option<Instant>,
     /// Whom the steps of the request at hand were about that he agreed to, such as "Fatma Hanım".
     approved: Vec<String>,
+    /// What the request at hand had done when the phone went away, and what he had heard before it.
+    broke: Option<(String, Trail)>,
     /// Kept while the phone is away: whoever presses the button of a phone that slept wants the app from before, too.
     behind: Behind,
     /// What is to be tried on the phone as soon as it is taken up again.
@@ -521,6 +524,8 @@ impl Service {
                     ahead.forget();
                 }
                 Some(Some(FromApp::Listening)) => {
+                    // he may be about to say "vazgeç", so nothing goes on until he has said something
+                    last_word = Some(Instant::now());
                     ahead.forget();
                     if !phone.is_locked().await? {
                         ahead.look(|last| phone.look_ahead(last));

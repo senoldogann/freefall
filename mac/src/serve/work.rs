@@ -1,5 +1,6 @@
 //! One request from the owner's words to what came of it, with the app and the owner at hand while it is worked on.
 
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use tokio::sync::{mpsc, oneshot, watch};
@@ -26,7 +27,7 @@ use crate::core::prompt;
 use crate::core::provider::Provider;
 use crate::core::screen::Screen;
 use crate::core::words::fold;
-use crate::jobs::Book;
+use crate::jobs::{self, Book, Trail};
 use crate::phone::{Phone, PhoneError, Unlocking};
 use crate::ports::Device;
 use crate::store;
@@ -230,11 +231,15 @@ impl Service {
             Some(thought) => thought.is_following,
             None => self.talk.goes_on(),
         };
+        let trail = Arc::new(Mutex::new(Trail::default()));
+        let walked = trail.clone();
         let (stop, stopped) = watch::channel(false);
         let (steps, mut news) = mpsc::unbounded_channel();
         // what the owner wrote or read stays out of the log unless it is asked for
         let is_traced = std::env::var_os("FREEFALL_TRACE").is_some() && fold(wish.words) == fold(&self.last_rehearsed);
-        let notify = move |event: Event| match event {
+        let notify = move |event: Event| {
+            walked.lock().unwrap_or_else(PoisonError::into_inner).hear(&event, now());
+            match event {
             Event::Starting { what, doing } => {
                 let _ = steps.send(ToApp::Working { text: what, doing });
             }
@@ -242,11 +247,12 @@ impl Service {
                 info!("iOS waits for the owner's face");
                 let _ = steps.send(ToApp::Look { text: format!("Telefona bakar mısın? {place} için yüzün gerekiyor.") });
             }
-            Event::Step { line, ms, problem } if is_traced => info!(line, ms = ms.round(), problem, "step"),
+            Event::Step { line, ms, problem, .. } if is_traced => info!(line, ms = ms.round(), problem, "step"),
             Event::Thought { ms } => info!(ms = ms.round(), "thought"),
             // where the time goes may be read there, but not what was done
-            Event::Step { line, ms, problem } => info!(kind = action::kind(&line), ms = ms.round(), fits = problem.is_none(), "step"),
+            Event::Step { line, ms, problem, .. } => info!(kind = action::kind(&line), ms = ms.round(), fits = problem.is_none(), "step"),
             Event::Shown { screen } => info!(lines = screen.lines().count(), "page"),
+            }
         };
         let tell = |app: &Companion, message: ToApp| if wish.is_watched { app.send_about(wish.id, message) } else { app.send(message) };
         if wish.is_watched && wish.share.is_none() {
@@ -268,7 +274,8 @@ impl Service {
         // with a guess they were told already
         let facts = if is_ahead { Vec::new() } else { self.keeper.tell(wish.request, is_following, now().date()) };
         // what was planned, and a part of a job, is not about what he has just heard
-        let before = wish.recent(&self.talk).map(|(words, answer)| prompt::before(words, answer)).unwrap_or_default() + if wish.is_called { "" } else { prompt::NOT_CALLED };
+        let earlier = wish.recent(&self.talk).map(|(words, answer)| prompt::before(words, answer)).unwrap_or_default();
+        let before = earlier.clone() + if wish.is_called { "" } else { prompt::NOT_CALLED };
         let consent = Consent { mode, judge: self.judge.as_mut(), owner: (app.is_some() && wish.is_watched).then_some(ask) };
         let (hands, mut orders) = mpsc::unbounded_channel();
         let (web, mut lookups) = mpsc::unbounded_channel();
@@ -371,7 +378,7 @@ impl Service {
                         Some(message @ (FromApp::Local { .. } | FromApp::Place { .. })) => self.put_off.push_back(message),
                         Some(message) if shift::comes_next(&message) => {
                             // makes way as soon as the step at hand is over; a job goes on later, and planned work is finished first
-                            if !matches!(message, FromApp::Unplan { .. }) && (wish.is_watched || wish.share.is_some()) {
+                            if shift::ends_the_work(&message) && (wish.is_watched || wish.share.is_some()) {
                                 open_question = None;
                                 let _ = stop.send(true);
                             }
@@ -389,6 +396,16 @@ impl Service {
         // where nobody asked Claude, he has heard nothing that could go on
         if is_ahead || outcome.as_ref().map_or(true, |report| report.thoughts > 0) {
             self.talk.last_used = Some(Instant::now());
+        }
+        // what is known without a thought is said again as fast, and starting the phone anew ends the line by itself
+        let is_deed = matches!(from, Some(From::Ability | From::App | From::Page | From::Memory));
+        let trail = trail.lock().unwrap_or_else(PoisonError::into_inner).clone();
+        if matches!(&outcome, Err(AgentError::Phone(error)) if error.is_far()) {
+            match &wish.share {
+                None if wish.is_watched && wish.is_called && !is_deed => self.broke = Some((earlier, trail)),
+                Some(Share { proof: None, .. }) => jobs::broken_again(&mut self.jobs, wish.id, &trail)?,
+                _ => {}
+            }
         }
         if let Ok(report) = &outcome {
             if is_traced {

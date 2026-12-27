@@ -230,20 +230,32 @@ impl<M: Mind> Consent<'_, M> {
         };
         Ok(match step {
             Step::Go if is_harmless => Step::Free,
-            Step::AskOwner => {
-                let card = for_owner(question);
-                let answer = match before {
-                    Some((asked, is_yes)) if *asked == card => Some(*is_yes),
-                    _ => self.ask_owner(card).await,
-                };
-                match answer {
-                    Some(true) => Step::Go,
-                    Some(false) => Step::Declined,
-                    None => Step::AskOwner,
-                }
-            }
+            Step::AskOwner => self.ask(question, before).await,
             step => step,
         })
+    }
+
+    /// Asks him whatever the mode is, unless whoever judges is sure that it does no harm, as with "Devam" on a page to sign in.
+    pub async fn ask_unless_harmless(&mut self, question: &Question<'_>, before: Option<&(Inquiry, bool)>) -> Result<Step, BrainError> {
+        if let Some(judge) = self.judge.as_deref_mut()
+            && judge.opinion(question).await? == Opinion::Harmless
+        {
+            return Ok(Step::Free);
+        }
+        Ok(self.ask(question, before).await)
+    }
+
+    pub async fn ask(&self, question: &Question<'_>, before: Option<&(Inquiry, bool)>) -> Step {
+        let card = for_owner(question);
+        let answer = match before {
+            Some((asked, is_yes)) if *asked == card => Some(*is_yes),
+            _ => self.ask_owner(card).await,
+        };
+        match answer {
+            Some(true) => Step::Go,
+            Some(false) => Step::Declined,
+            None => Step::AskOwner,
+        }
     }
 
     /// `None` if nobody is there or nobody answers.

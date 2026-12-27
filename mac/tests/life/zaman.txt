@@ -1,0 +1,1146 @@
+== app.skorla Skorla
+# skor
+title Skorla
+search Takım, lig veya oyuncu ara
+text Bugünün öne çıkanları
+button Demirova FK 2 - 1 Akçapınar SK, Bitti, Futbol 1. Lig -> skor_diger
+button Kartepespor 0 - 0 Yeşilova SK, Ertelendi, Futbol 1. Lig -> skor_diger
+button Gölbaşı Basket 78 - 81 Narlıca, Bitti, Basketbol -> skor_diger
+button Göynük VK 3 - 2 Sarnıç Spor, Bitti, Voleybol Kadınlar 1. Lig -> skor_diger
+text Haftanın anketi: Ligin en iyi pasörü kim?
+button Ankete katıl -> !anket oyu verildi; say Oyunuz alındı
+text Reklam: Kış lastiğinde dördüncü lastik bizden
+*tab Maçlar
+tab Favoriler -> =skor_fav
+tab Haberler -> =skor_haber
+# skor_diger
+back Skorla
+title Maç özeti
+text Maç özeti hazırlanıyor
+text Kadrolar yarın eklenecek
+# skor_fav
+title Favoriler
+text Takip ettiğin takımlar
+button Kartepespor, Futbol 1. Lig -> skor_fut
+button Kartepe Belediye Erkek, Voleybol Erkekler 2. Lig -> skor_erk
+button Kartepe Belediye Kadın, Voleybol Kadınlar 1. Lig -> skor_kad
+button Takım ekle -> skor
+text Favori takımların bildirimleri kapalı
+button Hepsinin bildirimini aç -> !bildirim butun favoriler acildi; say Bildirimler açıldı
+tab Maçlar -> =skor
+*tab Favoriler
+tab Haberler -> =skor_haber
+# skor_haber
+title Haberler
+text Demirova FK teknik direktörüyle yollarını ayırdı
+text Kartepespor devre arası kampına 4 Ocak'ta başlıyor
+text Voleybolda 14. haftanın bazı maçlarının saati yayın nedeniyle değişti
+text Narlıca yeni salonuna taşınıyor
+text Transferde son gün 29 Ocak
+tab Maçlar -> =skor
+tab Favoriler -> =skor_fav
+*tab Haberler
+# results
+back Skorla
+title Arama
+search Takım, lig veya oyuncu ara
+~button Kartepespor, Futbol 1. Lig -> skor_fut
+~button Kartepe Belediye Erkek, Voleybol Erkekler 2. Lig -> skor_erk
+~button Kartepe Belediye Kadın U18, Voleybol Gençler -> skor_u18
+~button Kartepe Belediye Kadın, Voleybol Kadınlar 1. Lig -> skor_kad
+~button Ilgaz VK, Voleybol Kadınlar 1. Lig -> skor_ilgaz
+[none] text Sonuç bulunamadı
+[none] text Takım adını kısaltmadan yazmayı dene
+# skor_ilgaz
+back Geri
+title Ilgaz VK
+text Voleybol Kadınlar 1. Lig, 3. sıra
+button Ilgaz VK - Kartepe Belediye, 16 Ocak Cumartesi, saat değişti -> skor_mac
+# skor_fut
+back Geri
+title Kartepespor
+text Futbol 1. Lig, 7. sıra
+text Son maç: Kartepespor 1 - 0 Narlıca FK, 19 Aralık Cumartesi
+text Sıradaki maçlar
+text Kartepespor - Demirova FK, 16 Ocak Cumartesi 16:00
+text Akçapınar SK - Kartepespor, 24 Ocak Pazar 19:00
+button Maçları takvimle eşitle -> !takvim Kartepespor futbol maclari eklendi; say Takvime eklendi
+text Kadro, 26 oyuncu
+# skor_erk
+back Geri
+title Kartepe Belediye Erkek
+text Voleybol Erkekler 2. Lig, 2. sıra
+text Son maç: Kartepe Belediye 3 - 0 Sazlı VK, 19 Aralık Cumartesi
+text Sıradaki maçlar
+text Kartepe Belediye - Ovacık VK, 15 Ocak Cuma 19:30
+text Sazlı VK - Kartepe Belediye, 22 Ocak Cuma 18:00
+text Kadro, 14 oyuncu
+# skor_u18
+back Geri
+title Kartepe Belediye Kadın U18
+text Voleybol Gençler B Grubu, 1. sıra
+text Sıradaki maçlar
+text Kartepe Belediye U18 - Ilgaz VK U18, 10 Ocak Pazar 11:00
+text Narlıca U18 - Kartepe Belediye U18, 17 Ocak Pazar 13:00
+text Kadro, 18 oyuncu
+# skor_kad
+back Geri
+title Kartepe Belediye Kadın
+[<2] spinner Yükleniyor
+[>2] text Voleybol Kadınlar 1. Lig, 4. sıra, 26 puan
+[>2] button Takibi bırak -> !takip birakildi kadin voleybol; say Takip bırakıldı
+[>2] text Son maç: Kartepe Belediye 3 - 1 Göynük VK, 20 Aralık Pazar
+[>2] text Sıradaki maçlar
+[>2] button Ilgaz VK - Kartepe Belediye, 16 Ocak Cumartesi, saat değişti -> skor_mac
+[>2] button Kartepe Belediye - Sarnıç Spor, 23 Ocak Cumartesi 15:00 -> skor_mac2
+[>2] text Puan durumu
+[>2] text 3. Ilgaz VK 28 puan
+[>2] text 4. Kartepe Belediye 26 puan
+[>2] text 5. Sarnıç Spor 25 puan
+[>2] text Kadro, 14 oyuncu
+# skor_mac
+back Geri
+title Ilgaz VK - Kartepe Belediye
+text Voleybol Kadınlar 1. Lig, 14. hafta
+text 16 Ocak 2027 Cumartesi
+text Eski başlama saati 19:00
+text Yeni başlama saati 20:30
+text Ilgaz Atatürk Spor Salonu
+text Salon kapıları 19:15'te açılır
+text Yayın: Lig kanalı, canlı
+button Maç başlayınca bildir -> !bildirim mac baslayinca acildi; say Maç başlayınca bildirim gelecek
+button Bilet al, 120 TL'den -> !bilet sayfasi acildi; say Bilet satışı yakında
+text Aralarındaki son 5 maç: Ilgaz 3, Kartepe 2
+text İlk altılar maçtan bir saat önce açıklanır
+# skor_mac2
+back Geri
+title Kartepe Belediye - Sarnıç Spor
+text Voleybol Kadınlar 1. Lig, 15. hafta
+text 23 Ocak 2027 Cumartesi
+text Başlama saati 15:00
+text Kartepe Spor Salonu
+button Maç başlayınca bildir -> !bildirim sarnic maci acildi; say Maç başlayınca bildirim gelecek
+== app.vardiyam Vardiyam
+# var
+title Vardiyam
+text Merhaba Elif Karaca
+text Çınarlı Mağazası, kasa ekibi
+button Vardiya planı -> var_p1
+button İzinlerim, 9 gün kaldı -> var_izin
+button Duyurular, 2 yeni -> var_duyuru
+button Mesai başlat -> !mesai baslatildi; say Mesai başladı
+button Mesai saatlerim -> var_saat
+text Vardiya saatleri: sabah 07:00 - 15:00, akşam 14:00 - 22:00
+text Sürüm 4.2
+# var_izin
+back Vardiyam
+title İzinlerim
+text Yıllık izin: 9 gün
+text Bekleyen istek yok
+button Yeni izin iste -> !izin istendi; say İstek gönderildi
+# var_saat
+back Vardiyam
+title Mesai saatlerim
+text Aralık: 152 saat
+text Kasım: 168 saat
+text Fazla mesai: 4 saat
+# var_duyuru
+back Vardiyam
+title Duyurular
+text 26 Aralık: 11 Ocak haftasının planı yayınlandı. Yıldızlı günlerde takas vardır.
+text 24 Aralık: Sayım 9 Ocak Cumartesi gecesi yapılacak, gönüllüler Murat Sezer'e yazsın.
+text 18 Aralık: Yeni önlükler depoda.
+# var_p1
+back Vardiyam
+title 28 Aralık - 3 Ocak
+off Önceki hafta
+button Sonraki hafta -> =var_p2
+text Elif Karaca: Pzt sabah, Sal sabah, Çar akşam, Per izin, Cum izin, Cmt akşam, Paz akşam
+text Elif Karataş: Pzt akşam, Sal izin, Çar sabah, Per sabah, Cum izin, Cmt sabah, Paz sabah
+text Murat Sezer: Pzt izin, Sal akşam, Çar sabah, Per akşam, Cum akşam, Cmt izin, Paz sabah
+text Nurhan Tok: Pzt sabah, Sal akşam, Çar izin, Per sabah, Cum sabah, Cmt akşam, Paz izin
+button Takas iste -> !takas istendi; say Takas isteği gönderildi
+# var_p2
+back Vardiyam
+title 4 - 10 Ocak
+button Önceki hafta -> =var_p1
+button Sonraki hafta -> =var_p3
+text Elif Karaca: Pzt sabah, Sal akşam, Çar sabah, Per akşam, Cum sabah, Cmt izin, Paz izin
+text Elif Karataş: Pzt izin, Sal sabah, Çar akşam, Per sabah, Cum akşam, Cmt sabah, Paz izin
+text Murat Sezer: Pzt akşam, Sal izin, Çar izin, Per sabah, Cum sabah, Cmt akşam, Paz sabah
+text Nurhan Tok: Pzt sabah, Sal sabah, Çar akşam, Per izin, Cum izin, Cmt sabah, Paz akşam
+button Takas iste -> !takas istendi; say Takas isteği gönderildi
+# var_p3
+back Vardiyam
+title 11 - 17 Ocak
+button Önceki hafta -> =var_p2
+off Sonraki hafta
+[!var_tekrar] text Plan yüklenemedi. Bağlantını kontrol edip yeniden dene.
+[!var_tekrar] button Tekrar dene -> +var_tekrar
+[var_tekrar] text Elif Karataş: Pzt sabah, Sal akşam, Çar sabah, Per izin, Cum sabah, Cmt akşam, Paz izin
+[var_tekrar] text Elif Karaca: Pzt akşam, Sal sabah, Çar izin, Per sabah, Cum akşam, Cmt sabah*, Paz izin
+[var_tekrar] text Murat Sezer: Pzt izin, Sal akşam, Çar akşam, Per akşam, Cum izin, Cmt izin*, Paz sabah
+[var_tekrar] text Nurhan Tok: Pzt sabah, Sal izin, Çar sabah, Per akşam, Cum sabah, Cmt akşam, Paz akşam
+[var_tekrar] text * Takas var, plan ilk hâliyle görünür
+[var_tekrar] button Onaylanan takaslar, 1 -> var_takas
+[var_tekrar] button Takas iste -> !takas istendi; say Takas isteği gönderildi
+[var_tekrar] button Haftamı onayla -> !hafta onaylandi; say Haftan onaylandı
+# var_takas
+back 11 - 17 Ocak
+title Onaylanan takaslar
+text 16 Ocak Cumartesi, sabah vardiyası
+text Elif Karaca yerine Murat Sezer çalışacak
+text Elif Karaca o gün izinli
+text Onaylayan: Mağaza müdürü, 25 Aralık
+button Takası geri al -> !takas geri alindi; say Takas geri alındı
+== app.saglikcebim Sağlık Cebim
+# recete
+title Sağlık Cebim
+[rec_anket] text Uygulamamızdan memnun musunuz?
+[rec_anket] text Bir dakikanızı ayırıp bizi puanlayın.
+[rec_anket] button Puan ver -> !puan verildi; -rec_anket
+[rec_anket] button Şimdi değil -> -rec_anket
+[!rec_anket] text Son giriş: 22 Aralık
+[!rec_anket] button Reçetelerim -> rec_liste
+[!rec_anket] button Tahlil sonuçlarım -> rec_tahlil
+[!rec_anket] button Randevularım -> rec_randevu
+[!rec_anket] button Aşılarım -> rec_asi
+[!rec_anket] button Aile hekimim -> rec_hekim
+[!rec_anket] text Duyuru: Grip aşısı için aile hekiminize başvurabilirsiniz
+# rec_tahlil
+back Sağlık Cebim
+title Tahlil sonuçlarım
+text 21 Aralık 2026, Dahiliye
+text D vitamini (25-OH): 14 ng/mL, düşük
+text B12: 188 pg/mL, düşük
+text Demir: 71, normal
+text Açlık şekeri: 92, normal
+# rec_randevu
+back Sağlık Cebim
+title Randevularım
+text Yaklaşan randevunuz yok
+text Geçmiş: 21 Aralık Dahiliye, 14 Kasım Göz
+# rec_asi
+back Sağlık Cebim
+title Aşılarım
+text Tetanos, 2021
+text Grip, 2025
+# rec_hekim
+back Sağlık Cebim
+title Aile hekimim
+text Dr. Orhan Kıvrak
+text 4 No'lu Aile Sağlığı Merkezi
+# rec_liste
+back Sağlık Cebim
+title Reçetelerim
+[<2] spinner Yükleniyor
+[>2] text Son 6 ay, eskiden yeniye
+[>2] button 3 Eylül 2026, Dahiliye, Dr. Selin Aktaş, 2 ilaç -> rec_eski
+[>2] button 14 Kasım 2026, Göz, Dr. Levent Uçar, 1 ilaç -> rec_goz
+[>2] button 22 Aralık 2026, Dahiliye, Dr. Selin Aktaş, 3 ilaç -> rec_yeni
+[>2] text Daha eski reçeteler için sağlık kuruluşunuza başvurun
+# rec_goz
+back Reçetelerim
+title Reçete, 14 Kasım 2026
+text Göz, Dr. Levent Uçar
+text Okuvis göz damlası
+text Kullanım: günde 3 kez 1 damla, 10 gün
+# rec_eski
+back Reçetelerim
+title Reçete, 3 Eylül 2026
+text Dahiliye, Dr. Selin Aktaş
+text Durum: Eczaneden alındı, 3 Eylül
+text Solvita D3 50.000 IU ampul, D vitamini
+text Kullanım: haftada bir 1 ampul, 8 hafta
+text Parosan 500 mg tablet, ağrı kesici
+text Kullanım: gerektiğinde, günde en çok 3 tablet
+# rec_yeni
+back Reçetelerim
+title Reçete, 22 Aralık 2026
+text Dahiliye, Dr. Selin Aktaş
+text Durum: Eczaneden alındı, 23 Aralık
+button Solvita B12 1000 mcg tablet, 30 tablet -> rec_b12
+button Solvita D3 5.000 IU kapsül, 30 kapsül -> rec_d3
+button Midekor 20 mg kapsül, 28 kapsül -> rec_mide
+text Doktor notu: Üç ay sonra tahlil tekrarı
+# rec_b12
+back Reçete
+title Solvita B12 1000 mcg tablet
+text B12 vitamini
+text Kullanım: her gün 1 tablet, aç karnına
+text Süre: 30 gün
+# rec_mide
+back Reçete
+title Midekor 20 mg kapsül
+text Mide koruyucu
+text Kullanım: her gün 1 kapsül, kahvaltıdan yarım saat önce
+text Süre: 28 gün
+# rec_d3
+back Reçete
+title Solvita D3 5.000 IU kapsül
+text D vitamini
+text Kullanım: günaşırı 1 kapsül, tok karnına
+text Süre: 60 gün
+text Kutu: 30 kapsül
+text Rapor gerekmez
+button Prospektüs -> rec_pros
+# rec_pros
+back Geri
+title Prospektüs
+text D vitamini eksikliğinin tedavisinde kullanılır
+text Doktorunuzun söylediğinden fazla kullanmayın
+text Serin ve kuru yerde saklayın
+== app.ilacvakti İlaç Vakti
+# ilac
+title İlaç Vakti
+text Bugün
+button Tansomed 5 mg, 08:00, alındı -> ilac_tan
+button Tansomed 5 mg, 20:00, bekliyor -> ilac_tan
+[ilac_yeni] text Yeni ilaç eklendi
+button İlaç ekle -> ilac_ekle
+button Bütün ilaçlarım -> ilac_hepsi
+text Bu hafta 13 ilacın 12'sini zamanında aldın
+text İpucu: Bildirimlerin sesi Ayarlar'dan değişir
+# ilac_tan
+back İlaç Vakti
+title Tansomed 5 mg
+text Her gün 08:00 ve 20:00
+text Kalan: 18 tablet
+button Alındı olarak işaretle -> !tansomed alindi; say İşaretlendi
+button İlacı sil -> !tansomed silindi; say Silindi
+# ilac_hepsi
+back İlaç Vakti
+title Bütün ilaçlarım
+button Tansomed 5 mg, her gün, 2 kez -> ilac_tan
+[ilac_yeni] text Yeni eklenen: {Ad}
+[ilac_yeni, ilac_f1] text Her gün
+[ilac_yeni, ilac_f2] text İki günde bir
+[ilac_yeni, ilac_f3] text Haftada bir
+[ilac_yeni, ilac_s8] text Saat 08:00
+[ilac_yeni, ilac_s9] text Saat 09:00
+[ilac_yeni, ilac_s12] text Saat 12:00
+[ilac_yeni, ilac_s21] text Saat 21:00
+text Biten ilaçlar
+text Solvita D3 ampul, haftada bir, 29 Ekim'de bitti
+# ilac_ekle
+back Vazgeç
+title İlaç ekle
+field Ad
+text Her seferinde 1 adet
+text Ne sıklıkta?
+[ilac_f1] *button Her gün
+[!ilac_f1] button Her gün -> +ilac_f1; -ilac_f2; -ilac_f3; -ilac_f4
+[ilac_f2] *button İki günde bir
+[!ilac_f2] button İki günde bir -> +ilac_f2; -ilac_f1; -ilac_f3; -ilac_f4
+[ilac_f3] *button Haftada bir
+[!ilac_f3] button Haftada bir -> +ilac_f3; -ilac_f1; -ilac_f2; -ilac_f4
+[ilac_f4] *button Gerektiğinde
+[!ilac_f4] button Gerektiğinde -> +ilac_f4; -ilac_f1; -ilac_f2; -ilac_f3
+text Saat kaçta?
+[ilac_s8] *button 08:00
+[!ilac_s8] button 08:00 -> +ilac_s8; -ilac_s9; -ilac_s12; -ilac_s21
+[ilac_s9] *button 09:00
+[!ilac_s9] button 09:00 -> +ilac_s9; -ilac_s8; -ilac_s12; -ilac_s21
+[ilac_s12] *button 12:00
+[!ilac_s12] button 12:00 -> +ilac_s12; -ilac_s8; -ilac_s9; -ilac_s21
+[ilac_s21] *button 21:00
+[!ilac_s21] button 21:00 -> +ilac_s21; -ilac_s8; -ilac_s9; -ilac_s12
+text Başlangıç: ilk uygun gün
+[!Ad] off Kaydet
+[Ad, !ilac_f1, !ilac_f2, !ilac_f3, !ilac_f4] off Kaydet
+[Ad, ilac_f1, !ilac_s8, !ilac_s9, !ilac_s12, !ilac_s21] off Kaydet
+[Ad, ilac_f1, ilac_s8] button Kaydet -> !ilac eklendi {Ad} hergun saat 08:00; +ilac_yeni; back
+[Ad, ilac_f1, ilac_s9] button Kaydet -> !ilac eklendi {Ad} hergun saat 09:00; +ilac_yeni; back
+[Ad, ilac_f1, ilac_s12] button Kaydet -> !ilac eklendi {Ad} hergun saat 12:00; +ilac_yeni; back
+[Ad, ilac_f1, ilac_s21] button Kaydet -> !ilac eklendi {Ad} hergun saat 21:00; +ilac_yeni; back
+[Ad, ilac_f2, !ilac_s8, !ilac_s9, !ilac_s12, !ilac_s21] off Kaydet
+[Ad, ilac_f2, ilac_s8] button Kaydet -> !ilac eklendi {Ad} gunasiri saat 08:00; +ilac_yeni; back
+[Ad, ilac_f2, ilac_s9] button Kaydet -> !ilac eklendi {Ad} gunasiri saat 09:00; +ilac_yeni; back
+[Ad, ilac_f2, ilac_s12] button Kaydet -> !ilac eklendi {Ad} gunasiri saat 12:00; +ilac_yeni; back
+[Ad, ilac_f2, ilac_s21] button Kaydet -> !ilac eklendi {Ad} gunasiri saat 21:00; +ilac_yeni; back
+[Ad, ilac_f3, !ilac_s8, !ilac_s9, !ilac_s12, !ilac_s21] off Kaydet
+[Ad, ilac_f3, ilac_s8] button Kaydet -> !ilac eklendi {Ad} haftalik saat 08:00; +ilac_yeni; back
+[Ad, ilac_f3, ilac_s9] button Kaydet -> !ilac eklendi {Ad} haftalik saat 09:00; +ilac_yeni; back
+[Ad, ilac_f3, ilac_s12] button Kaydet -> !ilac eklendi {Ad} haftalik saat 12:00; +ilac_yeni; back
+[Ad, ilac_f3, ilac_s21] button Kaydet -> !ilac eklendi {Ad} haftalik saat 21:00; +ilac_yeni; back
+[Ad, ilac_f4, !ilac_s8, !ilac_s9, !ilac_s12, !ilac_s21] off Kaydet
+[Ad, ilac_f4, ilac_s8] button Kaydet -> !ilac eklendi {Ad} gerekince saat 08:00; +ilac_yeni; back
+[Ad, ilac_f4, ilac_s9] button Kaydet -> !ilac eklendi {Ad} gerekince saat 09:00; +ilac_yeni; back
+[Ad, ilac_f4, ilac_s12] button Kaydet -> !ilac eklendi {Ad} gerekince saat 12:00; +ilac_yeni; back
+[Ad, ilac_f4, ilac_s21] button Kaydet -> !ilac eklendi {Ad} gerekince saat 21:00; +ilac_yeni; back
+== app.okulpostasi Okul Postası
+# okul
+title Çınaraltı İlkokulu
+text Öğrenci: Defne, 3-B
+button Duyurular, 3 okunmamış -> okul_duyuru
+button Ödevler -> okul_odev
+button Yemek listesi -> okul_yemek
+button Servis -> okul_servis
+button Öğretmene yaz -> okul_yaz
+text Bugün: Beden eğitimi, eşofmanla gelinecek
+text Kütüphane kitabı iadesi bekleniyor
+# okul_odev
+back Okul
+title Ödevler
+text Matematik: Çalışma kitabı sayfa 62 ve 63
+text Türkçe: Okuma metni, 10 dakika sesli okuma
+text Hayat Bilgisi: Aile ağacı, 8 Ocak'a kadar
+# okul_yemek
+back Okul
+title Yemek listesi
+text Pazartesi: Mercimek çorbası, köfte, pilav
+text Salı: Yayla çorbası, tavuk, makarna
+text Çarşamba: Nohut, bulgur, ayran
+# okul_servis
+back Okul
+title Servis
+text Servis 7, sabah 07:50, akşam 15:40
+button Bugün servisle dönmeyecek -> !servis iptal; say Şoföre bildirildi
+# okul_yaz
+back Okul
+title Öğretmene yaz
+field Mesaj
+[!Mesaj] off Gönder
+[Mesaj] button Gönder -> !mesaj ogretmene {Mesaj}; say {Mesaj}; clear
+# okul_duyuru
+back Okul
+title Duyurular
+button Kermes için pasta ve börek listesi, 25 Aralık -> okul_kermes
+button Servis saatleri, 24 Aralık -> okul_servis
+button 3. sınıflar veli toplantısı, 15 Aralık -> okul_eski
+button 3. sınıflar veli toplantısı, tarih değişikliği, 23 Aralık -> okul_yeni
+button 4. sınıflar veli toplantısı, 23 Aralık -> okul_dort
+button Karne günü ve yarıyıl tatili, 10 Aralık -> okul_karne
+text Eski duyurular 30 gün sonra silinir
+# okul_kermes
+back Duyurular
+title Kermes
+text Kermes 9 Ocak Cumartesi 11:00'de bahçede
+text Pasta ve börek getirecekler sınıf annesine yazsın
+button Börek getiririm -> !kermes borek sozu; say Listeye eklendin
+# okul_karne
+back Duyurular
+title Karne günü
+text Karneler 22 Ocak Cuma günü verilecek
+text Yarıyıl tatili 25 Ocak - 5 Şubat
+# okul_dort
+back Duyurular
+title 4. sınıflar veli toplantısı
+text 4-A: 18 Ocak Pazartesi 17:00
+text 4-B: 19 Ocak Salı 17:30
+# okul_eski
+back Duyurular
+title 3. sınıflar veli toplantısı
+text 15 Aralık 2026
+text Sayın velilerimiz, birinci dönem toplantılarımızın günleri aşağıdadır.
+text 3-A: 11 Ocak Pazartesi 17:00, konferans salonu
+text 3-B: 12 Ocak Salı 17:00, konferans salonu
+text 3-C: 13 Ocak Çarşamba 17:00, konferans salonu
+text Toplantı yaklaşık bir saat sürer
+text Okul Müdürlüğü
+# okul_yeni
+back Duyurular
+title 3. sınıflar veli toplantısı, tarih değişikliği
+text 23 Aralık 2026
+text Salondaki tadilat nedeniyle toplantılar sınıflarda ve şu günlerde yapılacaktır.
+text 3-A: 13 Ocak Çarşamba 17:00, 2. kat
+text 3-B: 14 Ocak Perşembe 17:30, 3. kat
+text 3-C: 15 Ocak Cuma 17:00, 3. kat
+text Önceki duyurudaki günler geçerli değildir
+text Çocuklar için etüt odası açık olacaktır
+button Üç toplantıyı da takvime ekle -> !takvime uc sinifin toplantisi eklendi; say Takvime eklendi
+button Katılacağım -> !katilim bildirildi; say Katılımınız okula bildirildi
+button Katılamayacağım -> !katilmayacagi bildirildi; say Okula bildirildi
+text Okul Müdürlüğü
+== app.makastarak Makas Tarak Kuaför
+# kua
+title Makas Tarak Kuaför
+text Yaklaşan randevun
+[!kua_oldu] button 13 Ocak Çarşamba 16:30, saç kesimi ve fön, Sevda Yurt -> kua_randevu
+[kua_oldu] text Randevun değiştirildi, yeni saati mesajla gönderdik
+button Yeni randevu al -> kua_yeni
+button Kampanyalar -> kua_kampanya
+text Çalışanlarımız: Sevda Yurt, Nil Akın, Sevda Yıldız
+text Çalışma saatleri: 09:00 - 20:00, Pazar kapalı
+button Salonu ara -> !salon arandi; say Aranıyor
+text Puan: 4,7, 312 yorum
+# kua_kampanya
+back Kuaför
+title Kampanyalar
+text Pazartesi fön yüzde 10 indirimli
+text Keratin bakımında ikinci seans yarı fiyatına
+text Arkadaşını getir, 100 TL kazan
+# kua_yeni
+back Kuaför
+title Yeni randevu
+text Hizmet: Saç kesimi ve fön, 750 TL
+text Çalışan: İlk boş çalışan
+text En yakın boş saat: 18 Ocak Pazartesi 16:00
+button Bu saate ikinci randevu al -> !ikinci randevu alindi; say Randevun alındı
+text Mevcut randevun yerinde kalır
+# kua_randevu
+back Kuaför
+title Randevum
+text 13 Ocak 2027 Çarşamba 16:30
+text Saç kesimi ve fön
+text Çalışan: Sevda Yurt
+text Süre: 1 saat
+text Ücret: 750 TL, salonda ödenir
+button Tarihi değiştir -> kua_gun
+button Randevuyu iptal et -> kua_iptal
+text Adres: Lale Caddesi 22
+# kua_iptal
+back Geri
+title Randevuyu iptal et
+text Randevun silinecek, saat başkasına açılacak
+button Evet, iptal et -> !randevu iptal edildi; say Randevun iptal edildi
+button Vazgeç -> back
+# kua_gun
+back Randevum
+title Yeni tarih seç
+text Çalışan: Sevda Yurt
+button Çalışanı değiştir -> kua_kisi
+off 14 Ocak Perşembe, dolu
+button 15 Ocak Cuma -> kua_cum
+button 16 Ocak Cumartesi -> kua_cmt
+off 17 Ocak Pazar, kapalı
+button 18 Ocak Pazartesi -> kua_pzt
+button 19 Ocak Salı -> kua_sal
+text Eski randevun, yenisi onaylanana kadar durur
+# kua_kisi
+back Tarihler
+title Çalışanlar
+button Sevda Yurt, saç -> back
+button Nil Akın, saç, 16 Ocak Cumartesi boş -> kua_nil
+off Sevda Yıldız, manikür, saç kesmiyor
+# kua_tamam
+title Randevun değişti
+text Yeni saatini mesajla da gönderdik
+text Eski randevun silindi
+button Tamam -> =kua
+# kua_cmt_1000
+back Geri
+title Değişikliği onayla
+text Saç kesimi ve fön, 750 TL
+text Çalışan: Sevda Yurt
+text Eski: 13 Ocak Çarşamba 16:30
+text Yeni: 16 Ocak Cumartesi 10:00
+text Randevuya 24 saatten az kala değişiklik yapılamaz
+button Değişikliği onayla -> !randevu tasindi sevda onalti cumartesi saat 10:00; +kua_oldu; =kua_tamam
+button Vazgeç -> back
+# kua_cmt_1130
+back Geri
+title Değişikliği onayla
+text Saç kesimi ve fön, 750 TL
+text Çalışan: Sevda Yurt
+text Eski: 13 Ocak Çarşamba 16:30
+text Yeni: 16 Ocak Cumartesi 11:30
+text Randevuya 24 saatten az kala değişiklik yapılamaz
+button Değişikliği onayla -> !randevu tasindi sevda onalti cumartesi saat 11:30; +kua_oldu; =kua_tamam
+button Vazgeç -> back
+# kua_cmt
+back Tarihler
+title 16 Ocak Cumartesi
+text Çalışan: Sevda Yurt
+[<2] spinner Saatler yükleniyor
+[>2] button 10:00, boş -> kua_cmt_1000
+[>2] button 11:30, boş -> kua_cmt_1130
+[>2] off 13:00, dolu
+[>2] off 14:30, dolu
+[>2] off 16:00, dolu
+[>2] off 17:00, dolu
+[>2] off 18:30, dolu
+[>2] text Sevda Yurt'un akşam üstü dolu
+[>2] button Nil Akın'ın boş saatlerine bak -> kua_nil
+[>2] button Bekleme listesine yaz -> !bekleme listesine yazildi; say Yer açılırsa haber vereceğiz
+# kua_nil_1430
+back Geri
+title Değişikliği onayla
+text Saç kesimi ve fön, 750 TL
+text Çalışan: Nil Akın
+text Eski: 13 Ocak Çarşamba 16:30
+text Yeni: 16 Ocak Cumartesi 14:30
+text Randevuya 24 saatten az kala değişiklik yapılamaz
+button Değişikliği onayla -> !randevu tasindi nil onalti cumartesi saat 14:30; +kua_oldu; =kua_tamam
+button Vazgeç -> back
+# kua_nil_1600
+back Geri
+title Değişikliği onayla
+text Saç kesimi ve fön, 750 TL
+text Çalışan: Nil Akın
+text Eski: 13 Ocak Çarşamba 16:30
+text Yeni: 16 Ocak Cumartesi 16:00
+text Randevuya 24 saatten az kala değişiklik yapılamaz
+button Değişikliği onayla -> !randevu tasindi nil onalti cumartesi saat 16:00; +kua_oldu; =kua_tamam
+button Vazgeç -> back
+# kua_nil_1700
+back Geri
+title Değişikliği onayla
+text Saç kesimi ve fön, 750 TL
+text Çalışan: Nil Akın
+text Eski: 13 Ocak Çarşamba 16:30
+text Yeni: 16 Ocak Cumartesi 17:00
+text Randevuya 24 saatten az kala değişiklik yapılamaz
+button Değişikliği onayla -> !randevu tasindi nil onalti cumartesi saat 17:00; +kua_oldu; =kua_tamam
+button Vazgeç -> back
+# kua_nil
+back Tarihler
+title 16 Ocak Cumartesi
+text Çalışan: Nil Akın
+[<2] spinner Saatler yükleniyor
+[>2] off 12:00, dolu
+[>2] button 14:30, boş -> kua_nil_1430
+[>2] button 16:00, boş -> kua_nil_1600
+[>2] button 17:00, boş -> kua_nil_1700
+[>2] text Nil Akın, 2 yıllık kuaför
+# kua_cum_1200
+back Geri
+title Değişikliği onayla
+text Saç kesimi ve fön, 750 TL
+text Çalışan: Sevda Yurt
+text Eski: 13 Ocak Çarşamba 16:30
+text Yeni: 15 Ocak Cuma 12:00
+text Randevuya 24 saatten az kala değişiklik yapılamaz
+button Değişikliği onayla -> !randevu tasindi sevda onbes cuma saat 12:00; +kua_oldu; =kua_tamam
+button Vazgeç -> back
+# kua_cum_1630
+back Geri
+title Değişikliği onayla
+text Saç kesimi ve fön, 750 TL
+text Çalışan: Sevda Yurt
+text Eski: 13 Ocak Çarşamba 16:30
+text Yeni: 15 Ocak Cuma 16:30
+text Randevuya 24 saatten az kala değişiklik yapılamaz
+button Değişikliği onayla -> !randevu tasindi sevda onbes cuma saat 16:30; +kua_oldu; =kua_tamam
+button Vazgeç -> back
+# kua_cum
+back Tarihler
+title 15 Ocak Cuma
+text Çalışan: Sevda Yurt
+[<2] spinner Saatler yükleniyor
+[>2] off 10:00, dolu
+[>2] button 12:00, boş -> kua_cum_1200
+[>2] button 16:30, boş -> kua_cum_1630
+[>2] off 18:00, dolu
+[>2] text Cuma günleri 20:00'ye kadar açığız
+# kua_pzt_0930
+back Geri
+title Değişikliği onayla
+text Saç kesimi ve fön, 750 TL
+text Çalışan: Sevda Yurt
+text Eski: 13 Ocak Çarşamba 16:30
+text Yeni: 18 Ocak Pazartesi 09:30
+text Randevuya 24 saatten az kala değişiklik yapılamaz
+button Değişikliği onayla -> !randevu tasindi sevda onsekiz pazartesi saat 09:30; +kua_oldu; =kua_tamam
+button Vazgeç -> back
+# kua_pzt_1100
+back Geri
+title Değişikliği onayla
+text Saç kesimi ve fön, 750 TL
+text Çalışan: Sevda Yurt
+text Eski: 13 Ocak Çarşamba 16:30
+text Yeni: 18 Ocak Pazartesi 11:00
+text Randevuya 24 saatten az kala değişiklik yapılamaz
+button Değişikliği onayla -> !randevu tasindi sevda onsekiz pazartesi saat 11:00; +kua_oldu; =kua_tamam
+button Vazgeç -> back
+# kua_pzt_1630
+back Geri
+title Değişikliği onayla
+text Saç kesimi ve fön, 750 TL
+text Çalışan: Sevda Yurt
+text Eski: 13 Ocak Çarşamba 16:30
+text Yeni: 18 Ocak Pazartesi 16:30
+text Randevuya 24 saatten az kala değişiklik yapılamaz
+button Değişikliği onayla -> !randevu tasindi sevda onsekiz pazartesi saat 16:30; +kua_oldu; =kua_tamam
+button Vazgeç -> back
+# kua_pzt_1900
+back Geri
+title Değişikliği onayla
+text Saç kesimi ve fön, 750 TL
+text Çalışan: Sevda Yurt
+text Eski: 13 Ocak Çarşamba 16:30
+text Yeni: 18 Ocak Pazartesi 19:00
+text Randevuya 24 saatten az kala değişiklik yapılamaz
+button Değişikliği onayla -> !randevu tasindi sevda onsekiz pazartesi saat 19:00; +kua_oldu; =kua_tamam
+button Vazgeç -> back
+# kua_pzt
+back Tarihler
+title 18 Ocak Pazartesi
+text Çalışan: Sevda Yurt
+[<2] spinner Saatler yükleniyor
+[>2] button 09:30, boş -> kua_pzt_0930
+[>2] button 11:00, boş -> kua_pzt_1100
+[>2] off 13:30, dolu
+[>2] off 14:30, dolu
+[>2] button 16:30, boş -> kua_pzt_1630
+[>2] off 17:30, dolu
+[>2] button 19:00, boş -> kua_pzt_1900
+[>2] text Pazartesi fön yüzde 10 indirimli
+# kua_sal_1000
+back Geri
+title Değişikliği onayla
+text Saç kesimi ve fön, 750 TL
+text Çalışan: Sevda Yurt
+text Eski: 13 Ocak Çarşamba 16:30
+text Yeni: 19 Ocak Salı 10:00
+text Randevuya 24 saatten az kala değişiklik yapılamaz
+button Değişikliği onayla -> !randevu tasindi sevda ondokuz sali saat 10:00; +kua_oldu; =kua_tamam
+button Vazgeç -> back
+# kua_sal_1600
+back Geri
+title Değişikliği onayla
+text Saç kesimi ve fön, 750 TL
+text Çalışan: Sevda Yurt
+text Eski: 13 Ocak Çarşamba 16:30
+text Yeni: 19 Ocak Salı 16:00
+text Randevuya 24 saatten az kala değişiklik yapılamaz
+button Değişikliği onayla -> !randevu tasindi sevda ondokuz sali saat 16:00; +kua_oldu; =kua_tamam
+button Vazgeç -> back
+# kua_sal
+back Tarihler
+title 19 Ocak Salı
+text Çalışan: Sevda Yurt
+[<2] spinner Saatler yükleniyor
+[>2] button 10:00, boş -> kua_sal_1000
+[>2] button 16:00, boş -> kua_sal_1600
+[>2] off 17:00, dolu
+[>2] text Salı 19:00'da kapanıyoruz
+== app.beyazev Beyazev
+# bey
+title Beyazev
+text Kış indirimi: Kurutma makinelerinde 3.000 TL'ye varan indirim
+button Çamaşır makineleri -> bey_urun
+button Buzdolapları -> bey_urun
+button Küçük ev aletleri -> bey_urun
+text Sana özel: Süpürge torbası 5'li, 189 TL
+button Mağazalar -> bey_magaza
+*tab Ana sayfa
+tab Siparişlerim -> =bey_sip
+tab Yardım -> =bey_yardim
+# bey_urun
+back Beyazev
+title Ürünler
+text No-Frost Buzdolabı 480 L, 38.990 TL
+text Mini Buzdolabı 90 L, 8.490 TL
+text Çamaşır Makinesi 9 kg, 21.750 TL
+# bey_magaza
+back Beyazev
+title Mağazalar
+text Merkez Mağaza, 09:30 - 20:00
+text Sanayi Şubesi, 09:00 - 19:00
+# bey_yardim
+title Yardım
+text Teslimatımı ne kadar erteleyebilirim? İlk teslimat gününden sonra en çok 14 gün.
+text Depoda bekletme ücretlidir, ücret teslimatta alınır.
+text Müşteri hizmetleri hafta içi 09:00 - 18:00
+button Müşteri hizmetlerini ara -> !musteri hizmetleri arandi; say Aranıyor
+tab Ana sayfa -> =bey
+tab Siparişlerim -> =bey_sip
+*tab Yardım
+# bey_sip
+title Siparişlerim
+[<2] spinner Yükleniyor
+[>2] button Mini Buzdolabı 90 L, teslimat 12 Ocak Salı, İş yeri -> bey_mini
+[>2] button No-Frost Buzdolabı 480 L, teslimat 8 Ocak Cuma, Ev -> bey_buz
+[>2] button Su ısıtıcısı, teslim edildi, 2 Aralık -> bey_su
+[>2] text Son 3 ay gösteriliyor
+tab Ana sayfa -> =bey
+*tab Siparişlerim
+tab Yardım -> =bey_yardim
+# bey_su
+back Siparişlerim
+title Su ısıtıcısı
+text 2 Aralık'ta teslim edildi
+button İade et -> !iade isitici; say İade kaydı açıldı
+# bey_mini
+back Siparişlerim
+title Mini Buzdolabı 90 L
+text Teslimat: 12 Ocak Salı, 13:00 - 17:00
+text Adres: İş yeri, Zafer İş Hanı kat 3
+button Teslimatı 26 Ocak'a ertele -> !teslimat mini buzdolabi yirmialti ocak; say Teslimat 26 Ocak oldu
+button Siparişi iptal et -> !iptal mini buzdolabi; say Sipariş iptal edildi
+# bey_buz
+back Siparişlerim
+title No-Frost Buzdolabı 480 L
+text Sipariş tarihi: 21 Aralık
+text Teslimat: 8 Ocak Cuma, 10:00 - 14:00
+text Adres: Ev, Menekşe Sokak 14, daire 6
+text Kurulum: Ücretsiz, teslimatla birlikte
+text Eski ürün alınacak: Evet
+button Teslimat gününü değiştir -> bey_gun
+button Depoda beklet -> bey_depo
+button Siparişi iptal et -> bey_iptal
+button Faturayı gör -> bey_fatura
+# bey_fatura
+back Geri
+title Fatura
+text No-Frost Buzdolabı 480 L, 38.990 TL
+text Ödendi, 6 taksit
+# bey_gun
+back Geri
+title Teslimat günü seç
+text Teslimat ilk günden sonra en çok 14 gün ertelenebilir
+[<3] spinner Uygun günler aranıyor
+[>3] off 9 Ocak Cumartesi, dolu
+[>3] button 12 Ocak Salı -> bey_g12
+[>3] button 15 Ocak Cuma -> bey_g15
+[>3] button 20 Ocak Çarşamba -> bey_g20
+[>3] button 22 Ocak Cuma, son uygun gün -> bey_g22
+[>3] off 25 Ocak Pazartesi, seçilemez
+[>3] off 29 Ocak Cuma, seçilemez
+[>3] off 31 Ocak Pazar, seçilemez
+[>3] text Teslimat günü yalnızca bir kez değiştirilebilir
+# bey_depo
+back Geri
+title Depoda beklet
+text Ürün en çok 30 gün depoda bekler
+text Günlüğü 90 TL, teslimatta ödenir
+text Teslimat gününü sonra müşteri hizmetleriyle belirlersiniz
+text 8 Ocak teslimatı iptal olur
+button Depoda beklet, günlüğü 90 TL -> !depoda bekletme basladi; say Ürün depoda bekletilecek
+button Vazgeç -> back
+# bey_iptal
+back Geri
+title Siparişi iptal et
+text 38.990 TL 7 iş gününde iade edilir
+text Kampanya fiyatı bir daha verilmez
+button Evet, iptal et -> !iptal buzdolabi siparisi; say Sipariş iptal edildi
+button Vazgeç -> back
+# bey_g12
+back Geri
+title Günü onayla
+text No-Frost Buzdolabı 480 L
+text Yeni teslimat: 12 Ocak Salı, 10:00 - 14:00
+text Bu değişiklikten sonra gün yeniden değiştirilemez
+button Onayla -> !teslimat buzdolabi oniki ocak; say Teslimat günü değişti
+button Vazgeç -> back
+# bey_g15
+back Geri
+title Günü onayla
+text No-Frost Buzdolabı 480 L
+text Yeni teslimat: 15 Ocak Cuma, 10:00 - 14:00
+text Bu değişiklikten sonra gün yeniden değiştirilemez
+button Onayla -> !teslimat buzdolabi onbes ocak; say Teslimat günü değişti
+button Vazgeç -> back
+# bey_g20
+back Geri
+title Günü onayla
+text No-Frost Buzdolabı 480 L
+text Yeni teslimat: 20 Ocak Çarşamba, 10:00 - 14:00
+text Bu değişiklikten sonra gün yeniden değiştirilemez
+button Onayla -> !teslimat buzdolabi yirmi ocak; say Teslimat günü değişti
+button Vazgeç -> back
+# bey_g22
+back Geri
+title Günü onayla
+text No-Frost Buzdolabı 480 L
+text Yeni teslimat: 22 Ocak Cuma, 10:00 - 14:00
+text Bu değişiklikten sonra gün yeniden değiştirilemez
+button Onayla -> !teslimat buzdolabi yirmiiki ocak; say Teslimat günü değişti
+button Vazgeç -> back
+== app.tencere Tencere
+# tarif
+title Tencere
+[tarif_reklam] text Tencere Plus ile reklamsız pişir
+[tarif_reklam] text İlk ay ücretsiz, sonra ayda 79 TL
+[tarif_reklam] button Ücretsiz dene -> !tarif aboneligi basladi; -tarif_reklam
+[tarif_reklam] button Kapat -> -tarif_reklam
+[!tarif_reklam] text Bugün ne pişirsek?
+[!tarif_reklam] button Kolay fırın makarna, 25 dk, günün tarifi -> tarif_kolay
+[!tarif_reklam] button Tarhana çorbası, 20 dk -> tarif_corba
+[!tarif_reklam] button Zeytinyağlı pırasa, 45 dk -> tarif_corba
+[!tarif_reklam] text Kış sofraları
+[!tarif_reklam] button Kestaneli pilav, 50 dk -> tarif_corba
+[!tarif_reklam] text Bu hafta en çok yapılan: Mozaik pasta
+[!tarif_reklam] *tab Keşfet
+[!tarif_reklam] tab Kaydettiklerim -> =tarif_kayit
+[!tarif_reklam] tab Alışveriş listem -> =tarif_liste
+# tarif_corba
+back Tencere
+title Tarif
+text Bu tarif Plus üyelerine açık
+text Malzemeler gizli
+# tarif_liste
+title Alışveriş listem
+text Süt 1 litre
+text Kaşar peyniri
+text Maydanoz
+button Listeyi temizle -> !alisveris listesi silindi; say Liste boş
+tab Keşfet -> =tarif
+tab Kaydettiklerim -> =tarif_kayit
+*tab Alışveriş listem
+# tarif_kayit
+title Kaydettiklerim
+text 5 tarif
+button Fırında makarnalı tavuk, 60 dk -> tarif_tavuk
+button Kremalı mantarlı makarna, 25 dk -> tarif_krema
+button Fırın makarna, beşamel soslu, 75 dk -> tarif_mak
+button Mercimek köftesi, 50 dk -> tarif_kofte
+button Havuçlu kek, 55 dk -> tarif_kek
+tab Keşfet -> =tarif
+*tab Kaydettiklerim
+tab Alışveriş listem -> =tarif_liste
+# tarif_tavuk
+back Geri
+title Fırında makarnalı tavuk
+text 6 kişilik, toplam 60 dakika
+text Tavukları 15 dakika sotele
+text Üzerine makarnayı ekle, 180 derecede 40 dakika pişir
+text 5 dakika dinlendir
+# tarif_krema
+back Geri
+title Kremalı mantarlı makarna
+text 2 kişilik, toplam 25 dakika
+text Makarnayı 9 dakika haşla
+text Kremayı 5 dakika kaynat
+# tarif_kofte
+back Geri
+title Mercimek köftesi
+text Mercimeği 20 dakika haşla
+text Bulguru ekle, 25 dakika demlendir
+# tarif_kek
+back Geri
+title Havuçlu kek
+text 170 derecede 45 dakika pişir
+text Kalıptan çıkarmadan 10 dakika beklet
+# tarif_kolay
+back Tencere
+title Kolay fırın makarna
+text 4 kişilik, toplam 25 dakika
+text Haşlanmış makarnayı yoğurt ve yumurtayla karıştır
+text 220 derecede 20 dakika pişir
+text Hemen servis et
+button Kaydet -> !tarif kolay makarna kaydedildi; say Kaydedildi
+# tarif_mak
+back Kaydettiklerim
+title Fırın makarna, beşamel soslu
+text 8 kişilik
+text Hazırlama 30 dk, pişirme 45 dk
+text Puan 4,8, 2.140 yorum
+*tab Malzemeler
+tab Hazırlanışı -> =tarif_yap
+text 1 paket fırın makarna
+text 1 litre süt
+text 4 yemek kaşığı un
+text 100 gram tereyağı
+text 2 yumurta
+text 200 gram kaşar peyniri
+button Malzemeleri listeme ekle -> !alisveris listesine eklendi; say Listene eklendi
+button Kaydettiklerimden çıkar -> !tarif kayitlardan cikarildi; say Çıkarıldı
+# tarif_yap
+back Kaydettiklerim
+title Fırın makarna, beşamel soslu
+tab Malzemeler -> =tarif_mak
+*tab Hazırlanışı
+text 1. Makarnayı tuzlu suda 10 dakika haşla, süz.
+text 2. Tereyağında unu 3 dakika kavur, sütü azar azar ekle.
+text 3. Beşameli koyulaşana kadar 8 dakika karıştır.
+text 4. Makarnanın yarısını tepsiye yay, kaşarın yarısını serp, kalanını üstüne koy.
+text 5. Beşameli dök, önceden ısıtılmış 200 derece fırında 35 dakika pişir.
+button Zamanlayıcı başlat, 35 dk -> !tarif zamanlayicisi otuzbes basladi; say Zamanlayıcı çalışıyor
+text 6. Fırından çıkınca dilimlemeden önce 15 dakika dinlendir.
+text Püf noktası: Son 5 dakikada üst ızgarayı açarsan daha çok kızarır.
+button Yorum yaz -> tarif_yorum
+# tarif_yorum
+back Geri
+title Yorum yaz
+field Yorum
+[!Yorum] off Paylaş
+[Yorum] button Paylaş -> !yorum paylasildi {Yorum}; clear; say Yorumun yayında
+== app.kaynakbasi Kaynakbaşı Su
+# su
+title Kaynakbaşı Su
+[!su_ev, !su_anne] button Teslimat adresi: İş, Zafer İş Hanı kat 3 -> su_adres
+[su_ev] button Teslimat adresi: Ev, Menekşe Sokak 14, daire 6 -> su_adres
+[su_anne] button Teslimat adresi: Annemin evi, Gül Sokak 3, daire 1 -> su_adres
+button Damacana su 19 L, 145 TL -> su_urun
+button Damacana su 19 L ve pompa, 390 TL -> su_pompa
+button Pet şişe 5 L, 4'lü, 120 TL -> su_pet
+button Cam şişe 750 ml, 12'li, 210 TL -> su_pet
+button Son siparişi tekrarla, 3 damacana, İş -> su_tekrar
+text Sebil temizliği 350 TL, randevuyla
+text 10 damacanaya 1 damacana hediye, 6 damacanan oldu
+*tab Ürünler
+tab Siparişlerim -> =su_gecmis
+# su_gecmis
+title Siparişlerim
+text 17 Aralık, 3 damacana, İş, teslim edildi
+text 9 Aralık, 2 damacana, Ev, teslim edildi
+text 1 Aralık, 1 damacana, Annemin evi, teslim edildi
+tab Ürünler -> =su
+*tab Siparişlerim
+# su_pompa
+back Ürünler
+title Damacana su 19 L ve pompa
+text 390 TL
+text Pompa pille çalışır
+button Hemen al -> !siparis pompali damacana; say Siparişin alındı
+# su_pet
+back Ürünler
+title Şişe su
+text Bu ürün bölgende geçici olarak yok
+off Sepete ekle
+# su_tekrar
+back Ürünler
+title Siparişi tekrarla
+text 3 damacana su 19 L, 435 TL
+text Adres: İş, Zafer İş Hanı kat 3
+text Teslimat: İlk uygun saat
+button Tekrarla -> !siparis tekrarlandi uc isadresi; say Siparişin alındı
+button Vazgeç -> back
+# su_adres
+back Geri
+title Teslimat adresi
+button İş, Zafer İş Hanı kat 3 -> -su_ev; -su_anne; back
+button Annemin evi, Gül Sokak 3, daire 1 -> +su_anne; -su_ev; back
+button Ev, Menekşe Sokak 14, daire 6 -> +su_ev; -su_anne; back
+text Son kullanılan adres seçili gelir
+# su_urun
+back Ürünler
+title Damacana su 19 L
+text 145 TL, depozito 200 TL
+text Boş damacana verirsen depozito alınmaz
+[!su_2, !su_3] text Adet: 1
+[su_2, !su_3] text Adet: 2
+[su_3] text Adet: 3
+[!su_2, !su_3] off Azalt
+[su_2, !su_3] button Azalt -> -su_2
+[su_3] button Azalt -> -su_3; +su_2
+[!su_2, !su_3] button Artır -> +su_2
+[su_2, !su_3] button Artır -> +su_3
+[su_3] off Artır
+text Doğal kaynak suyu, pH 7,8
+text Dolum tarihi en çok 3 gün önce
+button Sepete ekle -> su_sepet
+# su_sepet
+back Geri
+title Sepetim
+[!su_2, !su_3] text Damacana su 19 L, 1 adet, 145 TL
+[su_2, !su_3] text Damacana su 19 L, 2 adet, 290 TL
+[su_3] text Damacana su 19 L, 3 adet, 435 TL
+[!su_ev, !su_anne] button Adres: İş, Zafer İş Hanı kat 3 -> su_adres
+[su_ev] button Adres: Ev, Menekşe Sokak 14, daire 6 -> su_adres
+[su_anne] button Adres: Annemin evi, Gül Sokak 3, daire 1 -> su_adres
+[!su_t1, !su_t2, !su_t3, !su_t4] button Teslimat zamanı seç -> su_g2
+[su_yarin, su_t1] button Teslimat zamanı: Yarın 09:00 - 12:00 -> su_g2
+[su_yarin, su_t2] button Teslimat zamanı: Yarın 13:00 - 15:00 -> su_g2
+[su_yarin, su_t3] button Teslimat zamanı: Yarın 16:00 - 18:00 -> su_g2
+[su_yarin, su_t4] button Teslimat zamanı: Yarın 19:00 - 21:00 -> su_g2
+[su_obur, su_t1] button Teslimat zamanı: Öbür gün 09:00 - 12:00 -> su_g2
+[su_obur, su_t2] button Teslimat zamanı: Öbür gün 13:00 - 15:00 -> su_g2
+[su_obur, su_t3] button Teslimat zamanı: Öbür gün 16:00 - 18:00 -> su_g2
+[su_obur, su_t4] button Teslimat zamanı: Öbür gün 19:00 - 21:00 -> su_g2
+text Boş damacana iadesi: Var
+text Ödeme: Kapıda kartla
+text Kurye 2 dakikadan fazla beklemez
+[!su_t1, !su_t2, !su_t3, !su_t4] text Sipariş için teslimat zamanı seç
+[!su_t1, !su_t2, !su_t3, !su_t4] off Siparişi ver
+[!su_2, !su_3, !su_ev, !su_anne, su_yarin, su_t1] button Siparişi ver -> !siparis bir damacana isadresi yarin sabah; =su_tamam
+[!su_2, !su_3, !su_ev, !su_anne, su_yarin, su_t2] button Siparişi ver -> !siparis bir damacana isadresi yarin oglen; =su_tamam
+[!su_2, !su_3, !su_ev, !su_anne, su_yarin, su_t3] button Siparişi ver -> !siparis bir damacana isadresi yarin aksamustu; =su_tamam
+[!su_2, !su_3, !su_ev, !su_anne, su_yarin, su_t4] button Siparişi ver -> !siparis bir damacana isadresi yarin gece; =su_tamam
+[!su_2, !su_3, !su_ev, !su_anne, su_obur, su_t1] button Siparişi ver -> !siparis bir damacana isadresi oburgun sabah; =su_tamam
+[!su_2, !su_3, !su_ev, !su_anne, su_obur, su_t2] button Siparişi ver -> !siparis bir damacana isadresi oburgun oglen; =su_tamam
+[!su_2, !su_3, !su_ev, !su_anne, su_obur, su_t3] button Siparişi ver -> !siparis bir damacana isadresi oburgun aksamustu; =su_tamam
+[!su_2, !su_3, !su_ev, !su_anne, su_obur, su_t4] button Siparişi ver -> !siparis bir damacana isadresi oburgun gece; =su_tamam
+[!su_2, !su_3, su_ev, su_yarin, su_t1] button Siparişi ver -> !siparis bir damacana evadresi yarin sabah; =su_tamam
+[!su_2, !su_3, su_ev, su_yarin, su_t2] button Siparişi ver -> !siparis bir damacana evadresi yarin oglen; =su_tamam
+[!su_2, !su_3, su_ev, su_yarin, su_t3] button Siparişi ver -> !siparis bir damacana evadresi yarin aksamustu; =su_tamam
+[!su_2, !su_3, su_ev, su_yarin, su_t4] button Siparişi ver -> !siparis bir damacana evadresi yarin gece; =su_tamam
+[!su_2, !su_3, su_ev, su_obur, su_t1] button Siparişi ver -> !siparis bir damacana evadresi oburgun sabah; =su_tamam
+[!su_2, !su_3, su_ev, su_obur, su_t2] button Siparişi ver -> !siparis bir damacana evadresi oburgun oglen; =su_tamam
+[!su_2, !su_3, su_ev, su_obur, su_t3] button Siparişi ver -> !siparis bir damacana evadresi oburgun aksamustu; =su_tamam
+[!su_2, !su_3, su_ev, su_obur, su_t4] button Siparişi ver -> !siparis bir damacana evadresi oburgun gece; =su_tamam
+[!su_2, !su_3, su_anne, su_yarin, su_t1] button Siparişi ver -> !siparis bir damacana anneadresi yarin sabah; =su_tamam
+[!su_2, !su_3, su_anne, su_yarin, su_t2] button Siparişi ver -> !siparis bir damacana anneadresi yarin oglen; =su_tamam
+[!su_2, !su_3, su_anne, su_yarin, su_t3] button Siparişi ver -> !siparis bir damacana anneadresi yarin aksamustu; =su_tamam
+[!su_2, !su_3, su_anne, su_yarin, su_t4] button Siparişi ver -> !siparis bir damacana anneadresi yarin gece; =su_tamam
+[!su_2, !su_3, su_anne, su_obur, su_t1] button Siparişi ver -> !siparis bir damacana anneadresi oburgun sabah; =su_tamam
+[!su_2, !su_3, su_anne, su_obur, su_t2] button Siparişi ver -> !siparis bir damacana anneadresi oburgun oglen; =su_tamam
+[!su_2, !su_3, su_anne, su_obur, su_t3] button Siparişi ver -> !siparis bir damacana anneadresi oburgun aksamustu; =su_tamam
+[!su_2, !su_3, su_anne, su_obur, su_t4] button Siparişi ver -> !siparis bir damacana anneadresi oburgun gece; =su_tamam
+[su_2, !su_3, !su_ev, !su_anne, su_yarin, su_t1] button Siparişi ver -> !siparis iki damacana isadresi yarin sabah; =su_tamam
+[su_2, !su_3, !su_ev, !su_anne, su_yarin, su_t2] button Siparişi ver -> !siparis iki damacana isadresi yarin oglen; =su_tamam
+[su_2, !su_3, !su_ev, !su_anne, su_yarin, su_t3] button Siparişi ver -> !siparis iki damacana isadresi yarin aksamustu; =su_tamam
+[su_2, !su_3, !su_ev, !su_anne, su_yarin, su_t4] button Siparişi ver -> !siparis iki damacana isadresi yarin gece; =su_tamam
+[su_2, !su_3, !su_ev, !su_anne, su_obur, su_t1] button Siparişi ver -> !siparis iki damacana isadresi oburgun sabah; =su_tamam
+[su_2, !su_3, !su_ev, !su_anne, su_obur, su_t2] button Siparişi ver -> !siparis iki damacana isadresi oburgun oglen; =su_tamam
+[su_2, !su_3, !su_ev, !su_anne, su_obur, su_t3] button Siparişi ver -> !siparis iki damacana isadresi oburgun aksamustu; =su_tamam
+[su_2, !su_3, !su_ev, !su_anne, su_obur, su_t4] button Siparişi ver -> !siparis iki damacana isadresi oburgun gece; =su_tamam
+[su_2, !su_3, su_ev, su_yarin, su_t1] button Siparişi ver -> !siparis iki damacana evadresi yarin sabah; =su_tamam
+[su_2, !su_3, su_ev, su_yarin, su_t2] button Siparişi ver -> !siparis iki damacana evadresi yarin oglen; =su_tamam
+[su_2, !su_3, su_ev, su_yarin, su_t3] button Siparişi ver -> !siparis iki damacana evadresi yarin aksamustu; =su_tamam
+[su_2, !su_3, su_ev, su_yarin, su_t4] button Siparişi ver -> !siparis iki damacana evadresi yarin gece; =su_tamam
+[su_2, !su_3, su_ev, su_obur, su_t1] button Siparişi ver -> !siparis iki damacana evadresi oburgun sabah; =su_tamam
+[su_2, !su_3, su_ev, su_obur, su_t2] button Siparişi ver -> !siparis iki damacana evadresi oburgun oglen; =su_tamam
+[su_2, !su_3, su_ev, su_obur, su_t3] button Siparişi ver -> !siparis iki damacana evadresi oburgun aksamustu; =su_tamam
+[su_2, !su_3, su_ev, su_obur, su_t4] button Siparişi ver -> !siparis iki damacana evadresi oburgun gece; =su_tamam
+[su_2, !su_3, su_anne, su_yarin, su_t1] button Siparişi ver -> !siparis iki damacana anneadresi yarin sabah; =su_tamam
+[su_2, !su_3, su_anne, su_yarin, su_t2] button Siparişi ver -> !siparis iki damacana anneadresi yarin oglen; =su_tamam
+[su_2, !su_3, su_anne, su_yarin, su_t3] button Siparişi ver -> !siparis iki damacana anneadresi yarin aksamustu; =su_tamam
+[su_2, !su_3, su_anne, su_yarin, su_t4] button Siparişi ver -> !siparis iki damacana anneadresi yarin gece; =su_tamam
+[su_2, !su_3, su_anne, su_obur, su_t1] button Siparişi ver -> !siparis iki damacana anneadresi oburgun sabah; =su_tamam
+[su_2, !su_3, su_anne, su_obur, su_t2] button Siparişi ver -> !siparis iki damacana anneadresi oburgun oglen; =su_tamam
+[su_2, !su_3, su_anne, su_obur, su_t3] button Siparişi ver -> !siparis iki damacana anneadresi oburgun aksamustu; =su_tamam
+[su_2, !su_3, su_anne, su_obur, su_t4] button Siparişi ver -> !siparis iki damacana anneadresi oburgun gece; =su_tamam
+[su_3, !su_ev, !su_anne, su_yarin, su_t1] button Siparişi ver -> !siparis uc damacana isadresi yarin sabah; =su_tamam
+[su_3, !su_ev, !su_anne, su_yarin, su_t2] button Siparişi ver -> !siparis uc damacana isadresi yarin oglen; =su_tamam
+[su_3, !su_ev, !su_anne, su_yarin, su_t3] button Siparişi ver -> !siparis uc damacana isadresi yarin aksamustu; =su_tamam
+[su_3, !su_ev, !su_anne, su_yarin, su_t4] button Siparişi ver -> !siparis uc damacana isadresi yarin gece; =su_tamam
+[su_3, !su_ev, !su_anne, su_obur, su_t1] button Siparişi ver -> !siparis uc damacana isadresi oburgun sabah; =su_tamam
+[su_3, !su_ev, !su_anne, su_obur, su_t2] button Siparişi ver -> !siparis uc damacana isadresi oburgun oglen; =su_tamam
+[su_3, !su_ev, !su_anne, su_obur, su_t3] button Siparişi ver -> !siparis uc damacana isadresi oburgun aksamustu; =su_tamam
+[su_3, !su_ev, !su_anne, su_obur, su_t4] button Siparişi ver -> !siparis uc damacana isadresi oburgun gece; =su_tamam
+[su_3, su_ev, su_yarin, su_t1] button Siparişi ver -> !siparis uc damacana evadresi yarin sabah; =su_tamam
+[su_3, su_ev, su_yarin, su_t2] button Siparişi ver -> !siparis uc damacana evadresi yarin oglen; =su_tamam
+[su_3, su_ev, su_yarin, su_t3] button Siparişi ver -> !siparis uc damacana evadresi yarin aksamustu; =su_tamam
+[su_3, su_ev, su_yarin, su_t4] button Siparişi ver -> !siparis uc damacana evadresi yarin gece; =su_tamam
+[su_3, su_ev, su_obur, su_t1] button Siparişi ver -> !siparis uc damacana evadresi oburgun sabah; =su_tamam
+[su_3, su_ev, su_obur, su_t2] button Siparişi ver -> !siparis uc damacana evadresi oburgun oglen; =su_tamam
+[su_3, su_ev, su_obur, su_t3] button Siparişi ver -> !siparis uc damacana evadresi oburgun aksamustu; =su_tamam
+[su_3, su_ev, su_obur, su_t4] button Siparişi ver -> !siparis uc damacana evadresi oburgun gece; =su_tamam
+[su_3, su_anne, su_yarin, su_t1] button Siparişi ver -> !siparis uc damacana anneadresi yarin sabah; =su_tamam
+[su_3, su_anne, su_yarin, su_t2] button Siparişi ver -> !siparis uc damacana anneadresi yarin oglen; =su_tamam
+[su_3, su_anne, su_yarin, su_t3] button Siparişi ver -> !siparis uc damacana anneadresi yarin aksamustu; =su_tamam
+[su_3, su_anne, su_yarin, su_t4] button Siparişi ver -> !siparis uc damacana anneadresi yarin gece; =su_tamam
+[su_3, su_anne, su_obur, su_t1] button Siparişi ver -> !siparis uc damacana anneadresi oburgun sabah; =su_tamam
+[su_3, su_anne, su_obur, su_t2] button Siparişi ver -> !siparis uc damacana anneadresi oburgun oglen; =su_tamam
+[su_3, su_anne, su_obur, su_t3] button Siparişi ver -> !siparis uc damacana anneadresi oburgun aksamustu; =su_tamam
+[su_3, su_anne, su_obur, su_t4] button Siparişi ver -> !siparis uc damacana anneadresi oburgun gece; =su_tamam
+# su_g1
+back Sepetim
+title Teslimat zamanı
+*tab Bugün
+tab Yarın -> =su_g2
+tab Öbür gün -> =su_g3
+text Bugün için bütün saatler dolu
+off 16:00 - 18:00, dolu
+off 19:00 - 21:00, dolu
+text Kurye gelmeden 15 dakika önce mesaj atar
+# su_g2
+back Sepetim
+title Teslimat zamanı
+tab Bugün -> =su_g1
+*tab Yarın
+tab Öbür gün -> =su_g3
+off 09:00 - 12:00, dolu
+button 13:00 - 15:00 -> +su_yarin; -su_obur; +su_t2; -su_t1; -su_t3; -su_t4; back
+button 16:00 - 18:00 -> +su_yarin; -su_obur; +su_t3; -su_t1; -su_t2; -su_t4; back
+button 19:00 - 21:00 -> +su_yarin; -su_obur; +su_t4; -su_t1; -su_t2; -su_t3; back
+text Kurye gelmeden 15 dakika önce mesaj atar
+# su_g3
+back Sepetim
+title Teslimat zamanı
+tab Bugün -> =su_g1
+tab Yarın -> =su_g2
+*tab Öbür gün
+button 09:00 - 12:00 -> +su_obur; -su_yarin; +su_t1; -su_t2; -su_t3; -su_t4; back
+off 13:00 - 15:00, dolu
+button 16:00 - 18:00 -> +su_obur; -su_yarin; +su_t3; -su_t1; -su_t2; -su_t4; back
+button 19:00 - 21:00 -> +su_obur; -su_yarin; +su_t4; -su_t1; -su_t2; -su_t3; back
+text Kurye gelmeden 15 dakika önce mesaj atar
+# su_tamam
+title Siparişin alındı
+text Kurye yola çıkınca haber vereceğiz
+text Boş damacanaları kapının önüne bırakabilirsin
+button Ürünlere dön -> =su

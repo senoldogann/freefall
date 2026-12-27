@@ -95,7 +95,8 @@ pub enum FromApp {
     /// must not answer the next.
     Consent { about: String, is_given: bool },
     /// The app has answered him by itself, so what was said here before that is not the last thing any more.
-    Answered,
+    /// `has_changed`: it set, wrote or deleted something. An app that is older does not say so.
+    Answered { #[serde(default)] has_changed: bool },
     /// What came of `ToApp::Order`: what to tell the owner, or why it did not work.
     Did { id: String, #[serde(flatten)] receipt: Receipt },
     /// Sent after every greeting and whenever the owner changes something.

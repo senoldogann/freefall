@@ -78,7 +78,13 @@ impl Service {
             }
             FromApp::Stop { id } => self.runner.stop(&mut self.jobs, &id)?,
             FromApp::Note { text } => info!(text, "app note"),
-            FromApp::Answered => (self.talk.before, self.told_at) = (None, Some(Instant::now())),
+            FromApp::Answered { has_changed } => {
+                (self.talk.before, self.told_at) = (None, Some(Instant::now()));
+                // what broke off may be just that, in other words
+                if has_changed {
+                    self.runner.give_way(&mut self.jobs, now())?;
+                }
+            }
             FromApp::Settings { settings } => {
                 info!(mode = ?settings.mode, "settings");
                 self.choices.change(settings)?;

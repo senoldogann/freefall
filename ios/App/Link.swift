@@ -22,7 +22,7 @@ enum ToMac: Encodable {
     /// `to` is the `Inquiry.id` of the question that stood above the button.
     case consent(Bool, to: String)
     /// This app has answered the owner by itself.
-    case answered
+    case answered(hasChanged: Bool)
     /// What came of the order with this number: what to tell the owner, or why it did not work.
     case did(String, Outcome)
     case settings(WireSettings)
@@ -49,6 +49,7 @@ enum ToMac: Encodable {
         case isGiven = "is_given", about
         case isCalled = "is_called"
         case isDone = "is_done"
+        case hasChanged = "has_changed"
         case priorUnknown = "prior_unknown"
     }
 
@@ -70,7 +71,9 @@ enum ToMac: Encodable {
         case let .proof(proof):
             try fields.encode("proof", forKey: .type)
             try fields.encode(proof, forKey: .proof)
-        case .answered: try fields.encode("answered", forKey: .type)
+        case let .answered(hasChanged):
+            try fields.encode("answered", forKey: .type)
+            try fields.encode(hasChanged, forKey: .hasChanged)
         case let .consent(isGiven, question):
             try fields.encode("consent", forKey: .type)
             try fields.encode(question, forKey: .about)
@@ -209,6 +212,8 @@ final class Link {
     /// While an app sleeps, iOS takes its door away and lets it go on saying that it is open. So it is not believed for longer
     /// than a Mac far away needs to come in.
     private static let timeToBelieve = Duration.seconds(3)
+    /// While something is being done, hanging up ends it. Mobile data stood still for 5 s once, and the answer was 40 ms late (2026-12-27).
+    private static let timeToFindBack = Duration.seconds(10)
     private static let secondsToPickUp = 5
     private static let addressKey = "macAddress"
     private static let mostStrangers = 4
@@ -243,6 +248,8 @@ final class Link {
     /// The Mac this app has called itself, whether it has answered or not.
     private var called: Caller?
     private var check: Task<Void, Never>?
+    /// When whoever is being asked is given up.
+    private var checkEnds = ContinuousClock.now
     /// Notes from before the Mac was there.
     private var unsaid: [ToMac] = []
 
@@ -257,7 +264,7 @@ final class Link {
     /// Call now and then while the Mac does something: one that has gone to sleep says nothing, and iOS notices after 45 s. It answers while
     /// it works, too, but on a slow network not at once.
     func seeWhetherItIsThere() {
-        if let mac { ask(mac, patience: Self.timeToBelieve) }
+        if let mac { ask(mac, patience: Self.timeToFindBack) }
     }
 
     /// Call whenever the app comes to life, and now and then for as long as no Mac is there: iOS closes the door of an app that
@@ -380,9 +387,13 @@ final class Link {
 
     /// A Mac that does not answer has gone; another one, or the same one again, may come in its place.
     private func ask(_ mac: Caller, patience: Duration) {
-        guard check == nil else { return }
+        // whoever has less patience than the one before does not wait for that one
+        let ends = ContinuousClock.now + patience
+        guard check == nil || ends < checkEnds else { return }
+        check?.cancel()
+        checkEnds = ends
         check = Task { [weak self, weak mac] in
-            try? await Task.sleep(for: patience)
+            try? await Task.sleep(until: ends)
             guard !Task.isCancelled, let self, let mac, self.mac === mac else { return }
             self.check = nil
             mac.hangUp()
