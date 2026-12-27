@@ -17,6 +17,10 @@ struct Turn: Identifiable, Codable, Equatable {
     var answer: String?
 
     private enum CodingKeys: CodingKey { case id, request, result, hasWorked, date }
+
+    static func leaving(_ turns: [Turn], after forgotten: [Forgotten]) -> [Turn] {
+        turns.filter { turn in !forgotten.contains { $0.concerns(turn.request) || $0.concerns(turn.answer ?? turn.result) } }
+    }
 }
 
 /// What he hears when the Mac is not there for a request.
@@ -63,6 +67,8 @@ final class Assistant {
     private(set) var past: [Turn] = []
     /// What was not read must not be written over.
     @ObservationIgnored private var isPastUnread = true
+    /// Only for the unread rows. A restart before the scrub is saved, or a failed write, can bring them back.
+    @ObservationIgnored private var forgottenWhileUnread: [Forgotten] = []
     @ObservationIgnored private var lastSeen = LastSeen() { didSet { if lastSeen != oldValue { keepLastSeen() } } }
     /// How much it may do without asking.
     var trust = Trust.load() {
@@ -191,6 +197,7 @@ final class Assistant {
 
     /// Lets the Mac in. Call whenever the app comes to life.
     func wake() {
+        if !forgottenWhileUnread.isEmpty { readPast() }
         if let since = locked, ContinuousClock.now - since > Self.timeToLock, UIApplication.shared.isProtectedDataAvailable {
             locked = nil
             ownWayChanged()
@@ -1143,9 +1150,11 @@ final class Assistant {
 
     /// What the Mac has forgotten is not to be read here either.
     private func forget(_ forgotten: Forgotten) {
-        readPast()
-        past.removeAll { forgotten.concerns($0.request) || forgotten.concerns($0.answer ?? $0.result) }
-        keepPast()
+        past = Turn.leaving(past, after: [forgotten])
+        if isPastUnread {
+            forgottenWhileUnread.append(forgotten)
+            readPast()
+        } else { keepPast() }
         hands.people.forget(forgotten)
     }
 
@@ -1153,11 +1162,15 @@ final class Assistant {
     private func readPast() {
         guard isPastUnread else { return }
         switch Self.file.read() {
-        case let .content(turns): past += turns
+        case let .content(turns): past += Turn.leaving(turns, after: forgottenWhileUnread)
         case .nothing: break
         case .notNow: return
         }
         isPastUnread = false
+        if !forgottenWhileUnread.isEmpty {
+            forgottenWhileUnread = []
+            keepPast()
+        }
     }
 
     private func keepPast() {
