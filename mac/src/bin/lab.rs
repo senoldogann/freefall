@@ -70,17 +70,21 @@ async fn fetch_log(udid: &str, minutes: u64, path: &str) -> Outcome<()> {
     Ok(())
 }
 
-/// `power`: what the battery holds now in mAh and percent, whether the phone is charging, and what iOS has added up of its own power: so many mW in so many
-/// samples. Two of these tell the mean between them. `tools/power.sh` does that.
+/// `power`: how full the battery is, whether the phone is charging, and what it has given since the phone was started: so many mW added up in so many samples, one
+/// a second and none on the charger. Two of these tell the mean between them; `tools/power.sh` does that.
 async fn read_power(udid: &str) -> Outcome<()> {
     let mut route = freefall::way::Way::new(udid, freefall::store::anywhere(udid)?).open().await?;
     let mut relay = DiagnosticsRelayClient::connect_rsd(&mut route.tunnel, &mut route.services).await?;
     let battery = relay.ioregistry(None, None, Some("IOPMPowerSource")).await?.ok_or("the phone tells nothing about its battery")?;
-    let number = |from: &plist::Dictionary, name: &str| from.get(name).and_then(|value| value.as_unsigned_integer().or_else(|| value.as_signed_integer().and_then(|value| value.try_into().ok()))).ok_or_else(|| format!("the battery has no {name}"));
-    let telemetry = battery.get("PowerTelemetryData").and_then(plist::Value::as_dictionary).ok_or("the battery has no PowerTelemetryData")?;
+    let number = |from: &plist::Dictionary, name: &str| {
+        let names = || format!("the battery has no {name}, only {}", from.keys().map(String::as_str).collect::<Vec<_>>().join(" "));
+        from.get(name).and_then(plist::Value::as_signed_integer).ok_or_else(names)
+    };
+    let sums = battery.get("PowerTelemetryData").and_then(plist::Value::as_dictionary).ok_or("the battery has no PowerTelemetryData")?;
     let is_charging = battery.get("ExternalConnected").and_then(plist::Value::as_boolean).ok_or("the battery has no ExternalConnected")?;
-    let (held, percent) = (number(&battery, "AppleRawCurrentCapacity")?, number(&battery, "CurrentCapacity")?);
-    println!("{held}\t{percent}\t{}\t{}\t{}", u8::from(is_charging), number(telemetry, "AccumulatedSystemLoad")?, number(telemetry, "SystemLoadAccumulatorCount")?);
+    // what the battery gives is written as a negative power
+    let given = -number(sums, "AccumulatedBatteryDischarge")?;
+    println!("{}\t{}\t{given}\t{}", number(&battery, "CurrentCapacity")?, u8::from(is_charging), number(sums, "BatteryDischargeAccumulatorCount")?);
     Ok(())
 }
 
