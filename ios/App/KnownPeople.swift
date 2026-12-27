@@ -111,9 +111,27 @@ final class KnownPeople {
     /// whole: to be asked once more is the whole cost, and a name left behind cannot be taken back.
     func forget(_ forgotten: Forgotten) {
         let left = load().map(forgotten.leaving)
-        guard left == nil || left != known || left?.isEmpty == true else { return }
-        known = left ?? [:]
-        last = nil
+        if left == nil || left != known || left?.isEmpty == true {
+            known = left ?? [:]
+            last = nil
+            write()
+        }
+        // Whom a misheard name meant is looked up in the contacts, without holding anything up. Only the
+        // entries that were there are judged, so what is remembered meanwhile is neither lost nor brought back.
+        guard let left, !left.isEmpty else { return }
+        Task { [weak self] in
+            let names = (try? await Self.everybody()).map { Dictionary($0.map { ($0.id, $0.title) }, uniquingKeysWith: { first, _ in first }) }
+            guard let self, let known = load() else { return }
+            let judged = known.filter { left[$0.key] == $0.value }
+            let kept = known.filter { left[$0.key] != $0.value }.merging(forgotten.leaving(judged, called: names)) { _, new in new }
+            guard kept != known else { return }
+            self.known = kept
+            last = nil
+            write()
+        }
+    }
+
+    private func write() {
         do {
             if known?.isEmpty == true { try file.erase() } else if let known { try file.put(known) }
         } catch { known = nil; onNote("a name was not forgotten: \(error)") }

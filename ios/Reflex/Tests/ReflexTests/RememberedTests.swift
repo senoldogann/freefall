@@ -46,3 +46,12 @@ func writesWhatTheOwnerWants(correction: Correction, line: String) throws {
     let everything = try JSONDecoder().decode(Forgotten.self, from: Data(#"{"words":[],"is_everything":true}"#.utf8))
     #expect(everything.leaving(known).isEmpty)
 }
+
+@Test func misheardNamesLeaveWithWhomTheyMean() throws {
+    let known = ["fetma": "1", "mehmet": "2"]
+    let forgotten = try JSONDecoder().decode(Forgotten.self, from: Data(#"{"words":["Fatma"],"is_everything":false}"#.utf8))
+    #expect(forgotten.leaving(known) == known)
+    #expect(forgotten.leaving(known, called: ["1": "Fatma Yılmaz", "2": "Mehmet Kaya"]) == ["mehmet": "2"])
+    #expect(forgotten.leaving(known, called: nil).isEmpty)
+    #expect(forgotten.leaving(known, called: ["2": "Mehmet Kaya"]) == ["mehmet": "2"])
+}

@@ -107,6 +107,13 @@ public struct Forgotten: Decodable, Equatable, Sendable {
         return known.filter { key, _ in !gone.contains { $0.hasPrefix(key) || key.hasPrefix($0) } }
     }
 
+    /// What is left once the people behind the entries are looked up: a misheard name goes with whom it meant.
+    /// No names (the contacts may not be read), or a contact not among them: the entry goes, to be asked once more.
+    public func leaving(_ known: [String: String], called names: [String: String]?) -> [String: String] {
+        guard let names else { return [:] }
+        return known.filter { _, id in names[id].map { !concerns($0) } ?? false }
+    }
+
     private static func isForm(_ said: String, of name: String) -> Bool {
         // before an ending "ortak" is "ortağ", and "oğul" is "oğl"
         let soft: [Character: Character] = ["k": "g", "p": "b", "t": "d"]
