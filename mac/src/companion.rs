@@ -96,8 +96,12 @@ pub enum FromApp {
     Memory { correction: Correction },
     /// The owner gives a key, examines a model or lets somebody else think on the page "Beyin".
     Brain { wish: brains::Wish },
-    /// The phone's address in a private network, through which it can be reached from anywhere.
-    Place { address: Ipv4Addr },
+    /// The phone's address in a private network, through which it can be reached from anywhere, and the port at which iOS last let the
+    /// app in. An older app knows none.
+    Place {
+        address: Ipv4Addr,
+        port: Option<u16>,
+    },
     /// A button of the phone brought the app to the front, where it has nothing to show. Said again until the app from
     /// before is back.
     StepAside,
@@ -404,6 +408,8 @@ mod tests {
         assert_eq!(read(r#"{"type":"task","id":"a1","text":"saat kaç","is_called":false}"#), Some(FromApp::Task { id: "a1".into(), text: "saat kaç".into(), is_called: false }));
         assert_eq!(read(r#"{"type":"consent","about":"Göndereyim mi?\nAli, WhatsApp\nGeliyorum","is_given":true}"#), Some(FromApp::Consent { about: "Göndereyim mi?\nAli, WhatsApp\nGeliyorum".into(), is_given: true }));
         assert_eq!(read(r#"{"type":"stop","id":"a1"}"#), Some(FromApp::Stop { id: "a1".into() }));
+        assert_eq!(read(r#"{"type":"place","address":"100.64.0.42"}"#), Some(FromApp::Place { address: Ipv4Addr::new(100, 64, 0, 42), port: None }), "an app from before");
+        assert_eq!(read(r#"{"type":"place","address":"100.64.0.42","port":58104}"#), Some(FromApp::Place { address: Ipv4Addr::new(100, 64, 0, 42), port: Some(58104) }));
         assert_eq!(read(r#"{"type":"step_aside"}"#), Some(FromApp::StepAside));
         assert_eq!(read(r#"{"type":"listening"}"#), Some(FromApp::Listening));
         let settings = Settings { mode: Mode::Full, until: "2026-12-25T10:30:00".parse().ok(), opens_when_asked: true };

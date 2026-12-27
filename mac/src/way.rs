@@ -168,7 +168,17 @@ pub type Door = Box<dyn IdeviceProvider>;
 #[derive(Clone)]
 pub struct Anywhere {
     pub address: Ipv4Addr,
+    /// Where iOS last let the app in. An older app told none.
+    pub port: Option<u16>,
     pub record: Vec<u8>,
+}
+
+/// The port to keep when the app tells where the phone is, if anything of it is new. `None`: nothing to keep.
+pub fn told(known: Option<&Anywhere>, address: Ipv4Addr, port: Option<u16>) -> Option<Option<u16>> {
+    // those below belong to the system's own services; and who says none has not been let in yet, which makes the last one no worse
+    let port = port.filter(|port| *port >= 1024).or(known.and_then(|known| known.port));
+    let is_new = known.is_none_or(|known| (known.address, known.port) != (address, port));
+    (is_new && remote::is_private(address)).then_some(port)
 }
 
 /// This Mac's addresses, towards the phone and towards everything else.
@@ -351,12 +361,12 @@ impl Way {
         let mut home = None;
         if let Some(known) = known {
             let goes_on = self.came_by == Some(Kind::Anywhere);
-            let (hope, found) = answer(self.hope, goes_on, || remote::call(known), self.neighbour(usb)).await;
+            let (hope, found) = answer(self.hope, goes_on, || remote::call(known, there.port), self.neighbour(usb)).await;
             self.hope = hope;
             self.owned = None;
             match found {
-                Ok(Found::Anywhere(stream)) => {
-                    if let Some((id, route)) = remote::identify(stream, known, &there.record).await
+                Ok(Found::Anywhere((stream, port))) => {
+                    if let Some((id, route)) = remote::identify(stream, known, port, &there.record).await
                         && remote::is_phone(id.as_deref(), &self.udid)
                     {
                         self.owned = Some(known);
@@ -373,12 +383,12 @@ impl Way {
             Some(status) => status,
             None => self.owner_phones(there.address).await,
         };
-        let probe = async |address| match remote::call(address).await {
-            Answer::Open(stream) => remote::identify(stream, address, &there.record).await,
+        let probe = async |address| match remote::call(address, there.port).await {
+            Answer::Open((stream, port)) => remote::identify(stream, address, port, &there.record).await,
             _ => None,
         };
         if let Some((address, route)) = remote::find_phone(status.others, &self.udid, probe).await {
-            store::keep_place(address.ip())?;
+            store::keep_place(address.ip(), there.port)?;
             self.anywhere = Some(Anywhere { address: address.ip(), ..there });
             self.owned = Some(address);
             info!("the phone's new address is saved");
@@ -652,5 +662,18 @@ mod tests {
             assert_eq!(first_of(&mut calls, home).await, Ok(Found::Anywhere(())));
             assert!(back.elapsed() <= Duration::from_millis(500), "back after {late:?}, let in {:?} later", back.elapsed());
         }
+    }
+
+    #[test]
+    fn what_the_app_tells_of_the_phone_is_kept_when_it_is_new() {
+        let (here, there) = (Ipv4Addr::new(100, 64, 0, 42), Ipv4Addr::new(100, 64, 0, 43));
+        let known = Anywhere { address: here, port: Some(58104), record: Vec::new() };
+        assert_eq!(told(None, here, None), Some(None));
+        assert_eq!(told(Some(&known), here, Some(58104)), None, "nothing new");
+        assert_eq!(told(Some(&known), here, Some(52282)), Some(Some(52282)));
+        assert_eq!(told(Some(&known), here, None), None, "an older app, or one that has not been let in yet");
+        assert_eq!(told(Some(&known), there, None), Some(Some(58104)), "the port belongs to the phone and not to its address");
+        assert_eq!(told(Some(&known), here, Some(80)), None, "not a port of this kind");
+        assert_eq!(told(None, Ipv4Addr::new(192, 168, 1, 5), Some(58104)), None, "nobody vouches for it");
     }
 }

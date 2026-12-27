@@ -239,22 +239,47 @@ pub enum Answer<S> {
     Spared,
 }
 
-pub(crate) async fn call(address: OwnedAddress) -> Answer<TcpStream> {
+impl<S> Answer<S> {
+    fn map_open<T>(self, open: impl FnOnce(S) -> T) -> Answer<T> {
+        match self {
+            Answer::Open(stream) => Answer::Open(open(stream)),
+            Answer::Refused => Answer::Refused,
+            Answer::Silent => Answer::Silent,
+            Answer::NoWay(error) => Answer::NoWay(error),
+            Answer::Spared => Answer::Spared,
+        }
+    }
+}
+
+pub(crate) async fn call(address: OwnedAddress, announced: Option<u16>) -> Answer<(TcpStream, (u16, PortSource))> {
     let address = address.ip();
     if !is_reachable(address).await {
         return Answer::NoWay(IdeviceError::NoEstablishedConnection);
     }
-    knock_at(address, PORT, None).await
+    call_at(address, announced, PORT).await
 }
 
-pub(crate) async fn identify(door: TcpStream, address: OwnedAddress, record: &[u8]) -> Option<(Option<String>, Route)> {
-    match enter(door, address.ip(), record, None).await {
+/// The announced port first, and where the phone is there but keeps that one shut, the usual one: iOS may have chosen anew since. Where nobody
+/// says anything, nobody would at the other port either. This runs twice a second for as long as the phone is away, so it notes nothing.
+async fn call_at(address: Ipv4Addr, announced: Option<u16>, usual: u16) -> Answer<(TcpStream, (u16, PortSource))> {
+    let Some(port) = announced.filter(|port| *port != usual) else {
+        return knock_at(address, usual, None).await.map_open(|stream| (stream, (usual, PortSource::Usual)));
+    };
+    match knock_at(address, port, None).await {
+        Answer::Open(stream) => Answer::Open((stream, (port, PortSource::Announced))),
+        Answer::Refused => knock_at(address, usual, None).await.map_open(|stream| (stream, (usual, PortSource::Usual))),
+        other => other.map_open(|stream| (stream, (port, PortSource::Announced))),
+    }
+}
+
+pub(crate) async fn identify(door: TcpStream, address: OwnedAddress, port: (u16, PortSource), record: &[u8]) -> Option<(Option<String>, Route)> {
+    match enter_at(door, address.ip(), record, None, port, Instant::now()).await {
         Ok(route) => {
             let id = route.services.properties.get("UniqueDeviceID").and_then(plist::Value::as_string).map(str::to_owned);
             Some((id, route))
         }
         Err(error) => {
-            tracing::info!(%error, "not let in from anywhere");
+            tracing::info!(address = %address.ip(), %error, "not let in from anywhere");
             None
         }
     }
@@ -306,11 +331,6 @@ impl<S, F: Future<Output = Answer<S>>, A: FnMut() -> F> Calls<A, F> {
             }
         }
     }
-}
-
-/// Goes in where the Mac called from anywhere.
-pub async fn enter(door: TcpStream, address: Ipv4Addr, record: &[u8], through: Through) -> Result<Route, RouteFailure> {
-    enter_at(door, address, record, through, (PORT, PortSource::Usual), Instant::now()).await
 }
 
 /// The 6 s budget starts after the first TCP connection and is shared by all remaining steps.
