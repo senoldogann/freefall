@@ -10,7 +10,7 @@ use super::talk::{Guess, judge};
 use super::{BROKE_OFF, ServeError, Service, now, remember, shift};
 use crate::abilities;
 use crate::afar::{Afar, Reach};
-use crate::agent::{Agent, AgentError, Errand, Event, Outcome, Proof, Report, Start, Task};
+use crate::agent::{Agent, AgentError, Errand, Event, OrderReply, Outcome, Proof, Report, Start, Task};
 use crate::brain::{self, BrainError};
 use crate::bridge::{BridgeOp, Pump};
 use crate::companion::{Companion, FromApp, ToApp};
@@ -280,7 +280,7 @@ impl Service {
         };
         let task = Task { request: wish.request, words: wish.words, plans: &mut self.plans, layouts: &mut self.layouts, facts, before, atlas: self.keeper.maps.now(), told: &mut self.talk.told, his: self.keeper.his(), is_following, is_called: wish.is_called, known: lines, limits, consent, book, hands, web, stopped };
         let mut open_question: Option<(Inquiry, oneshot::Sender<bool>)> = None;
-        let mut open_order: Option<(String, oneshot::Sender<Result<String, String>>)> = None;
+        let mut open_order: Option<(String, OrderReply)> = None;
         let is_bridged = pump.is_some();
         let outcome = {
             let work = async {
@@ -352,11 +352,11 @@ impl Service {
                         Some(FromApp::BridgeResult { id, reply }) => if let Some(pump) = &mut pump { pump.answer(id, *reply) },
                         // it asks once more after its line broke, and this is being done
                         Some(FromApp::Task { id, .. }) if wish.is_watched && id == wish.id => {}
-                        Some(FromApp::Did { id, is_done, text }) => {
+                        Some(FromApp::Did { id, receipt }) => {
                             if self.weather_order.take_if(|order| *order == id).is_some() {
-                                self.is_weather_refused = !is_done;
+                                self.is_weather_refused = !receipt.is_done;
                             }
-                            if let Some((_, reply)) = open_order.take_if(|(open, _)| *open == id) { let _ = reply.send(if is_done { Ok(text) } else { Err(text) }); }
+                            if let Some((_, reply)) = open_order.take_if(|(open, _)| *open == id) { let _ = reply.0.send(receipt); }
                         }
                         Some(FromApp::Settings { settings }) => self.choices.change(settings)?,
                         Some(FromApp::Consent { about, is_given }) => if let Some((inquiry, reply)) = open_question.take_if(|(inquiry, _)| inquiry.id() == about) {
