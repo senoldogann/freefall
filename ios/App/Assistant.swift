@@ -31,7 +31,8 @@ final class Assistant {
     /// Steps taken for the request at hand.
     private(set) var steps = 0
     private(set) var isMacThere = false
-    private(set) var plans: [Plan] = []
+    private(set) var planBook = PlanBook(saved: nil)
+    @ObservationIgnored private var planTimeout: Task<Void, Never>?
     /// What the owner has to know about the Claude on his Mac, such as that its sign-in ends.
     private(set) var notices: [String] = []
     /// What the owner has to decide right now.
@@ -333,7 +334,17 @@ final class Assistant {
 
     var isPaired: Bool { link.isPaired }
 
-    func cancel(_ plan: Plan) { link.send(.unplan(plan.id)) }
+    /// Whether the Mac was asked to.
+    func cancel(_ plan: Plan) -> Bool {
+        guard planBook.remove(plan) else { return false }
+        link.send(.unplan(plan.id))
+        planTimeout?.cancel()
+        planTimeout = Task { [weak self] in
+            guard (try? await Task.sleep(for: Self.timeToReachMac)) != nil else { return }
+            self?.planBook.timedOut()
+        }
+        return true
+    }
 
     func ask(_ request: String) {
         let request = request.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -701,6 +712,8 @@ final class Assistant {
 
     private func macCame(_ isThere: Bool) {
         isMacThere = isThere
+        planTimeout?.cancel()
+        planBook.lineChanged()
         if isThere {
             // the screen reader serves one at a time
             if !link.isCall { ownWay.rest() }
@@ -754,8 +767,10 @@ final class Assistant {
         case .known:
             if phase == .listening, text == heard { isClear = true }
         case .plans:
-            plans = message.plans ?? []
-            lastSeen.plans = plans
+            let list = message.plans ?? []
+            planBook.receive(list)
+            if planBook.removal == nil { planTimeout?.cancel() }
+            lastSeen.record(plans: list)
         case .memory:
             memory.show(message.rows ?? [])
             lastSeen.memory = message.rows ?? []
@@ -999,7 +1014,7 @@ final class Assistant {
     private func showLastSeen() {
         guard case let .content(seen) = LastSeen.file.read() else { return }
         lastSeen = seen
-        plans = seen.plans
+        planBook = PlanBook(saved: seen.savedPlans)
         memory.show(seen.memory)
         brains.show(seen.brain, seen.brains)
     }

@@ -32,8 +32,8 @@ public struct SettingsScreen: View {
                 if missing.isEmpty { LinkRow(RowLabel("İzinler").sign(.key).value(state.permissions.summary), to: SettingsPlace.permissions) }
             }
             PageGroup("Zamanı gelince") {
-                LinkRow(RowLabel("Alarmlar").sign(.alarm).value(count(state.alarms)).detail(state.alarms.first?.title), to: SettingsPlace.alarms)
-                LinkRow(RowLabel("Planlananlar").sign(.calendar).value(count(state.plans)).detail(state.plans.first?.title), to: SettingsPlace.plans)
+                LinkRow(RowLabel("Alarmlar").sign(.alarm).value(state.alarms.summary).detail(state.alarms.rows.first?.title), to: SettingsPlace.alarms)
+                LinkRow(RowLabel("Planlananlar").sign(.calendar).value(state.plans.summary).detail(state.plans.rows.first?.title), to: SettingsPlace.plans)
             }
         }
     }
@@ -43,7 +43,6 @@ public struct SettingsScreen: View {
         return state.asking.isFullTrust ? label.urgent(state.asking.mode) : label.value(state.asking.mode)
     }
 
-    private func count(_ entries: [ForLater]) -> String { entries.isEmpty ? "Yok" : "\(entries.count)" }
 }
 
 /// Stands where it is seen for as long as something is missing, and folds into one row afterwards.
