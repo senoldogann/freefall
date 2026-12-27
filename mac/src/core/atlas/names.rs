@@ -110,7 +110,7 @@ const SEEKING: [&str; 9] = ["ac", "ara", "arat", "bul", "goster", "cal", "dinle"
 pub fn is_seeking(request: &str, app_name: &str) -> bool {
     let app = endings::words(app_name);
     let words = endings::words(request);
-    let is_order = |word: &str| SEEKING.iter().flat_map(|order| endings::words(order)).any(|order| order == word || endings::is_asking_for(word, &order));
+    let is_order = |word: &str| SEEKING.iter().flat_map(|order| endings::words(order)).any(|order| endings::is_order(word, &order));
     let ends_so = words.iter().rev().take(2).any(|word| is_order(word));
     let is_common = |word: &String| THINGS.iter().any(|thing| endings::words(thing).iter().any(|thing| endings::is_same_word(thing, word))) || DEEDS.contains(word.as_str());
     let is_of_app = |word: &String| app.iter().any(|name| endings::is_same_word(name, word));
@@ -160,7 +160,7 @@ mod tests {
 
     #[test]
     fn whoever_only_seeks_something_needs_no_map() {
-        for (request, app) in [("App Store'da Duolingo sayfasını aç", "App Store"), ("Spotify'da Tarkan çal", "Spotify"), ("YouTube'da kedi videosu bul", "YouTube"), ("Haritalar'da Kauppatori'yi gösterir misin", "Haritalar")] {
+        for (request, app) in [("App Store'da Duolingo sayfasını aç", "App Store"), ("Spotify'da Tarkan çal", "Spotify"), ("Spotify'da Tarkan çalsana", "Spotify"), ("YouTube'da kedi videosu bul", "YouTube"), ("Haritalar'da Kauppatori'yi gösterir misin", "Haritalar")] {
             assert!(is_seeking(request, app), "{request}");
         }
         for (request, app) in [("Spotify'da çalma listelerimi aç", "Spotify"), ("X'te kar yağdı diye gönderi paylaş", "X"), ("Reddit'te bildirimlerimi göster", "Reddit"), ("Spotify'da Tarkan'ı takip et", "Spotify")] {
