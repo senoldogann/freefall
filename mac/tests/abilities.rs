@@ -15,6 +15,7 @@ use phone::request::{Team, carry_out, carry_out_on};
 use phone::{Fate, HOME, Moment, Pace, World};
 use std::time::Duration;
 use tokio::sync::mpsc;
+use tokio::time::Instant;
 
 const NOTES: &str = "com.apple.mobilenotes";
 const MAPS: &str = "com.apple.Maps";
@@ -254,9 +255,11 @@ async fn the_app_he_looks_at_is_not_opened_to_be_closed() {
         if let Some(panel) = panel {
             world.phone(&Fate::new(&[])).perform(&Command::Show(panel)).await.expect("the phone is there");
         }
-        let fate = Fate::new(&[]);
+        let (fate, start) = (Fate::new(&[]), Instant::now());
         let report = carry_out_on(&mut world.phone(&fate), "WhatsApp'ı kapat", lines("WhatsApp'ı kapat"), None, &mut Team::new(&["fail \"nobody asked\""], &["asked"])).await;
         assert_eq!((report.outcome, world.apps()), (told("WhatsApp kapandı."), (HOME.to_owned(), vec![NOTES.to_owned()])), "{panel:?}");
+        // nobody waits in vain for as long as a slow phone may take
+        assert!(start.elapsed() < Duration::from_millis(2500), "{panel:?}: {:?}", start.elapsed());
         fate.moments().iter().filter(|moment| **moment == Moment::Before).count()
     };
     // the app switcher and the way home

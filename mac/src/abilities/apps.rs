@@ -65,6 +65,9 @@ impl Which {
 
 /// So long the app switcher may take to appear.
 const TIME_TO_APPEAR: Duration = Duration::from_millis(2500);
+/// The same where something that lies over the app may be why it does not. On the phone all of closing one app took 2.5 s, 1.2 s of it for
+/// opening the app and for the finger (2026-12-25), so the app switcher is hardly ever later than this. If it is, that costs a second try.
+const TIME_TO_APPEAR_AT_FIRST: Duration = Duration::from_secs(1);
 /// Nobody has so many apps open that this is not enough.
 const LONGEST: Duration = Duration::from_secs(30);
 /// A card that was closed is still flying away for so long, and one that comes to the middle is still on its way.
@@ -127,12 +130,12 @@ pub async fn close<D: Device>(which: &Which, phone: &mut D, catalog: &Catalog) -
     }
     phone.perform(&Command::Show(Place::Apps)).await?;
     let enough = if matches!(which, Which::Only(_)) { apps.len() } else { usize::MAX };
-    let mut swept = sweep(phone, &is_wanted, enough).await;
+    let mut swept = sweep(phone, &is_wanted, enough, if is_first { TIME_TO_APPEAR_AT_FIRST } else { TIME_TO_APPEAR }).await;
     // below Control Center and the notifications it is called the app in front, too. Opening it takes away what lies over it
     if is_first && matches!(swept, Err(Trouble::Refused(_)) | Ok(Swept { closed: 0, left: 0 })) {
         phone.open(&before, None).await?;
         phone.perform(&Command::Show(Place::Apps)).await?;
-        swept = sweep(phone, &is_wanted, enough).await;
+        swept = sweep(phone, &is_wanted, enough, TIME_TO_APPEAR).await;
     }
     // nobody wants to be left in the app switcher, whatever came of it
     let back = if matches!(which, Which::AllBut(_)) || is_wanted(&before) { HOME_SCREEN } else { &before };
@@ -158,7 +161,7 @@ struct Swept {
 
 /// Closes the cards until none that is wanted is left, or until so many apps are closed: two at a time where two can be reached, and
 /// then on to those further back.
-async fn sweep<D: Device>(phone: &mut D, is_wanted: &impl Fn(&str) -> bool, enough: usize) -> Result<Swept, Trouble> {
+async fn sweep<D: Device>(phone: &mut D, is_wanted: &impl Fn(&str) -> bool, enough: usize, time_to_appear: Duration) -> Result<Swept, Trouble> {
     let root = ax::front_app(phone.eyes()).await?;
     let frame = ax::look_at(phone.eyes(), root).await?.frame;
     let start = Instant::now();
@@ -167,7 +170,7 @@ async fn sweep<D: Device>(phone: &mut D, is_wanted: &impl Fn(&str) -> bool, enou
     let mut has_opened = false;
     loop {
         let cards = cards(phone, (frame.width, frame.height)).await?;
-        if cards.is_empty() && !has_opened && start.elapsed() < TIME_TO_APPEAR {
+        if cards.is_empty() && !has_opened && start.elapsed() < time_to_appear {
             tokio::time::sleep(BETWEEN_LOOKS).await;
             continue;
         }
