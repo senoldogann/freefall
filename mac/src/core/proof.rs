@@ -126,9 +126,15 @@ fn is_failure(text: &str) -> bool {
     FAILED.iter().any(|word| text.contains(word))
 }
 
-/// Whether the app has said this after a press, and nothing of a failure.
+/// Whether the app has said this after a press, and nothing of a failure. Only whole texts count: "was not paused" must not be quoted as "was paused".
 pub fn is_from(said: &[String], quote: &str) -> bool {
-    is_read_in(said, quote) && !said.iter().any(|text| is_failure(text))
+    let texts = said.iter().map(|text| fold(text)).filter(|text| text.split_whitespace().any(|word| word.chars().count() > 2));
+    let mut texts: Vec<String> = texts.collect();
+    // a short one may stand inside a long one
+    texts.sort_by_key(|text| std::cmp::Reverse(text.len()));
+    let quote = fold(quote);
+    let left = texts.iter().fold(quote.clone(), |left, text| left.replacen(text.as_str(), " ", 1));
+    left != quote && left.trim().is_empty() && !said.iter().any(|text| is_failure(text))
 }
 
 /// Whether the page alone would pass for proof that all of this is there, said about the same thing, and nothing of that.
@@ -201,6 +207,11 @@ mod tests {
         let failed = chat("İleti gönderilemedi, sunucu yanıt vermedi", "");
         assert!(says_it_failed(&failed, &[]) && !says_it_failed(&failed, &new_words(&failed, &[])) && !says_it_failed(&sent, &[]));
         assert!(is_from(&texts(&["Randevun alındı", "Onay SMS'i gönderildi"]), "Randevun alındı") && !is_from(&texts(&["Geliyorum, Gönderiliyor", "Geliyorum, İletilmedi"]), "Geliyorum"));
+        let order = texts(&["Siparişin alındı", "Sipariş no 88412", "Your plan was not paused"]);
+        assert!(is_from(&order, "Siparişin alındı, Sipariş no 88412") && is_from(&order, "Sipariş no 88412"));
+        for quote in ["Your plan was paused", "Siparişin 88412", "alındı", ""] {
+            assert!(!is_from(&order, quote), "{quote}");
+        }
         // no text at all proves nothing
         assert!(!is_shown(&chat("", ""), &[], &[]) && !shows(&chat("", ""), " "));
     }
