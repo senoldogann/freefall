@@ -14,11 +14,15 @@ use crate::consent::{self, Judge};
 use crate::core::atlas::Told;
 use crate::core::catalog::Catalog;
 use crate::core::prompt;
+use crate::core::public;
 use crate::core::screen::Screen;
-use crate::web::Searcher;
+use crate::web::{Ahead, Searcher};
 
 /// After this long a new request starts a new conversation.
 const MEMORY: Duration = Duration::from_secs(180);
+
+/// So many searches are begun for one request at most: he may pause, go on and pause again.
+const MOST_AHEAD: u8 = 2;
 
 /// Nobody but Claude judges.
 pub(super) fn judge(thinker: &Thinker) -> Option<Judge<Brain>> {
@@ -89,12 +93,17 @@ pub(super) struct Guess {
     pub(super) words: String,
     pub(super) screen: Screen,
     pub(super) is_following: bool,
+    /// A search begun beside the thought, if the sentence was surely for the web.
+    pub(super) search: Option<Ahead>,
+    /// How many were begun for this request, dropped ones counted.
+    pub(super) searches: u8,
 }
 
 impl Service {
     /// The owner paused. If that was all, the answer is on its way before anybody knows; if not, it is thrown away.
     /// Without a screen nobody can enter the phone.
     pub(super) async fn think_ahead(&mut self, words: String, screen: Option<Screen>, last: Option<Guess>, catalog: &Catalog) -> Result<Guess, BrainError> {
+        let begun = last.as_ref().map_or(0, |last| last.searches);
         if let Some(last) = last {
             self.forget(&last);
         }
@@ -104,9 +113,14 @@ impl Service {
         let (maps, told) = screen.as_ref().map(|screen| agent::maps(&words, catalog, self.keeper.maps.now(), &self.talk.told, screen)).unwrap_or_default();
         self.talk.told.extend(told);
         let message = agent::first_message(&words, is_following, catalog, &self.plans, &facts, &self.talk.said_before(), &maps, screen.as_ref());
+        // the app sends what it hears only of a sentence he has called for. While he may still speak of what was before, the thought may add out of that
+        let names: Vec<String> = self.keeper.names(now().date()).into_iter().flat_map(|name| [name.said, name.means]).collect();
+        let is_surely = begun < MOST_AHEAD && self.talk.just_now().is_none() && catalog.mentioned(&words).is_none() && public::surely(&words, &names);
+        let search = self.talk.searcher.as_mut().filter(|_| is_surely).map(|searcher| Ahead::begin(searcher, words.clone()));
+        let searches = begun + u8::from(search.is_some());
         self.talk.current.ask(&message, None).await?;
         info!("thinking ahead");
-        Ok(Guess { words, screen: screen.unwrap_or_default(), is_following })
+        Ok(Guess { words, screen: screen.unwrap_or_default(), is_following, search, searches })
     }
 
     /// A wrong guess must not become part of a new talk. In one that goes on it is just one more thing that was said.
