@@ -6,6 +6,9 @@ use super::words::fold;
 /// Words with which a message says about itself that it did not get through.
 const UNSENT: [&str; 6] = [" taslak ", " draft ", " gonderilemedi ", " iletilmedi ", " gonderilmedi ", " not delivered "];
 
+/// With which an app says that something did not work.
+const FAILED: [&str; 10] = [" gonderilemedi ", " iletilemedi ", " iletilmedi ", " gonderilmedi ", " kaydedilemedi ", " basarisiz ", " hata olustu ", " not delivered ", " failed ", " couldn t "];
+
 /// Where things are kept for a while after somebody has thrown them away. A search finds them there, too.
 const BINS: [&str; 5] = [" son silinenler ", " son silinen ", " cop kutusu ", " recently deleted ", " trash "];
 
@@ -98,10 +101,29 @@ pub fn is_left(screen: &Screen, texts: &[String]) -> bool {
 pub fn is_quote(screen: &Screen, quote: &str, may_be_in_field: bool) -> bool {
     let is_readable = |item: &&Item| item.role != Role::Search && !is_found_nothing(screen, item) && (may_be_in_field || !item.role.takes_text());
     let readable = screen.items.iter().filter(is_readable);
-    let page = fold(&readable.map(Item::text).collect::<Vec<_>>().join(" . "));
-    let quote = fold(quote);
+    is_read_in(&readable.map(Item::text).collect::<Vec<_>>(), quote)
+}
+
+fn is_read_in(texts: &[String], quote: &str) -> bool {
+    let (page, quote) = (fold(&texts.join(" . ")), fold(quote));
     let says_something = quote.split_whitespace().any(|word| word.chars().count() > 2);
     says_something && quote.split_whitespace().all(|word| page.contains(&format!(" {word} "))) && !UNSENT.iter().any(|word| quote.contains(word))
+}
+
+/// What the app says on a page and was not there before.
+pub fn new_words(screen: &Screen, before: &[String]) -> Vec<String> {
+    let words = screen.items.iter().filter(|item| item.role.is_passive()).map(|item| item.text().trim().to_owned());
+    words.filter(|text| !text.is_empty() && !before.contains(text)).collect()
+}
+
+/// Whether something on the page says that it did not work, and did not say so before.
+pub fn says_it_failed(screen: &Screen, before: &[String]) -> bool {
+    new_words(screen, before).iter().any(|text| FAILED.iter().any(|word| fold(text).contains(word)))
+}
+
+/// Whether the app has said this after a press. Every word has to be from one page.
+pub fn is_from(said: &[String], quote: &str) -> bool {
+    is_read_in(said, quote)
 }
 
 /// Whether the page alone would pass for proof that all of this is there, said about the same thing, and nothing of that.
@@ -171,6 +193,8 @@ mod tests {
         assert_eq!((search(&bin, "süt"), search(&nothing, "süt"), shows(&bin, "süt")), (Search::ThrownAway, Search::Nothing, false));
         assert_eq!([search(&list, "süt"), search(&nothing, "ekmek"), search(&chat_says, "süt")], [Search::Open; 3]);
         assert!(is_about_a_bin("süt notunu Son Silinenler'den de sil") && !is_about_a_bin("süt notunu sil"));
+        let failed = chat("İleti gönderilemedi, sunucu yanıt vermedi", "");
+        assert!(says_it_failed(&failed, &[]) && !says_it_failed(&failed, &new_words(&failed, &[])) && !says_it_failed(&sent, &[]));
         // no text at all proves nothing
         assert!(!is_shown(&chat("", ""), &[], &[]) && !shows(&chat("", ""), " "));
     }
