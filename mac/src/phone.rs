@@ -23,7 +23,7 @@ use tracing::warn;
 
 use crate::ax::session::{Companion, Session};
 use crate::ax::{self, AxError, Element, ObjectRef, Skeleton};
-use crate::core::conceal::{self, Secrets};
+use crate::core::conceal::{self, Concealed, Secrets};
 use crate::front::Front;
 use crate::picture;
 use crate::way::{Route, Way, WayError};
@@ -201,12 +201,10 @@ impl Phone {
         Some(Box::new(stream))
     }
 
-    /// The page without its secrets, and whether it has any.
-    pub fn conceal(&self, elements: Vec<Element>, may_show_codes: bool) -> (Vec<Element>, bool) {
+    /// The page without its secrets, and what was hidden in it.
+    pub fn conceal(&self, elements: Vec<Element>, may_show_codes: bool) -> Concealed {
         let mut secrets = self.secrets.lock().unwrap_or_else(PoisonError::into_inner);
-        let elements = conceal::conceal(elements, &mut secrets, may_show_codes);
-        let has_secret = elements.iter().any(|element| secrets.contains(&element.object));
-        (elements, has_secret)
+        conceal::conceal(elements, &mut secrets, may_show_codes)
     }
 
     pub fn is_secret(&self, field: ObjectRef) -> bool {

@@ -9,6 +9,7 @@ use crate::ax::{AxError, Element, ObjectRef, Request, Response, Translator};
 use crate::bridge::{BridgeDevice, Pump};
 use crate::core::action::{self, Action};
 use crate::core::command::Command;
+use crate::core::conceal::Concealed;
 use crate::core::layout::Installed;
 use crate::phone::{Phone, PhoneError, Spot};
 use crate::ports::Device;
@@ -92,8 +93,8 @@ impl Device for Afar {
         Err(PhoneError::OutOfReach)
     }
 
-    fn conceal(&self, elements: Vec<Element>, _may_show_codes: bool) -> (Vec<Element>, bool) {
-        (elements, false)
+    fn conceal(&self, elements: Vec<Element>, _may_show_codes: bool) -> Concealed {
+        Concealed { elements, has_secret: false, has_masked_number: false }
     }
 
     fn is_secret(&self, _field: ObjectRef) -> bool {

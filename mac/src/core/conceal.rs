@@ -13,6 +13,9 @@ use crate::ax::{Element, ObjectRef, Rect, traits};
 const PASSWORD: i64 = 50;
 const INPUTS: [i64; 4] = [45, 49, PASSWORD, 52];
 
+/// Stands for a code, and for a piece of an account number.
+const HIDDEN: &str = "••••";
+
 /// What a secret field shows instead of its content. Whether there is something in it is all anybody needs to know.
 pub const FILLED: &str = "(filled)";
 
@@ -48,8 +51,16 @@ impl Secrets {
     }
 }
 
+/// A page after concealing: its elements, whether it holds a secret field, and whether a number or a code was cut out of
+/// its texts. The last two are not the same: a masked number stands there as plain text, with no field at all.
+pub struct Concealed {
+    pub elements: Vec<Element>,
+    pub has_secret: bool,
+    pub has_masked_number: bool,
+}
+
 /// The page without its secrets. `known` are fields that were secret before; the new ones are added to it.
-pub fn conceal(elements: Vec<Element>, known: &mut Secrets, may_show_codes: bool) -> Vec<Element> {
+pub fn conceal(elements: Vec<Element>, known: &mut Secrets, may_show_codes: bool) -> Concealed {
     let is_input = |element: &Element| INPUTS.contains(&element.kind) || element.has(traits::TEXT_FIELD) || element.has(traits::SEARCH_FIELD);
     let is_secret = |element: &&Element| element.kind == PASSWORD || known.contains(&element.object) || (is_input(element) && (speaks_of_secret(element) || known.stood_at(&element.frame)));
     let secrets: Vec<(ObjectRef, Rect)> = elements.iter().filter(is_secret).map(|element| (element.object, element.frame)).collect();
@@ -58,16 +69,19 @@ pub fn conceal(elements: Vec<Element>, known: &mut Secrets, may_show_codes: bool
     known.fields.extend(secrets.into_iter().map(|(field, _)| field));
     let hide = |element: Element| {
         let is_hidden = known.contains(&element.object) || (has_secret && is_input(&element) && !(is_address(&element) && is_site(&element.value)));
-        let value = match (is_hidden, element.value.is_empty()) {
-            (true, false) => FILLED.to_owned(),
-            (true, true) => String::new(),
-            (false, _) => without_numbers(&element.value, may_show_codes),
+        let (value, value_masked) = match (is_hidden, element.value.is_empty()) {
+            (true, false) => (FILLED.to_owned(), false),
+            (true, true) => (String::new(), false),
+            (false, _) => masked_numbers(&element.value, may_show_codes),
         };
         // iOS puts the content of some fields into their name
         let label = if is_hidden && !element.value.is_empty() { element.label.replace(&element.value, "") } else { element.label };
-        Element { label: without_numbers(&label, may_show_codes), value, ..element }
+        let (label, label_masked) = masked_numbers(&label, may_show_codes);
+        (Element { label, value, ..element }, value_masked || label_masked)
     };
-    joined(elements.into_iter().map(hide).collect())
+    let (elements, masked): (Vec<Element>, Vec<bool>) = elements.into_iter().map(hide).unzip();
+    let (elements, joined_masked) = joined(elements);
+    Concealed { elements, has_secret, has_masked_number: joined_masked || masked.into_iter().any(|masked| masked) }
 }
 
 /// Where a browser shows the address of the page.
@@ -83,20 +97,21 @@ fn is_site(value: &str) -> bool {
 
 /// Safari takes the middle of an account number for a telephone number and makes a link of it, so that the number
 /// stands in several pieces.
-fn joined(mut elements: Vec<Element>) -> Vec<Element> {
-    let mut is_inside = false;
+fn joined(mut elements: Vec<Element>) -> (Vec<Element>, bool) {
+    let (mut is_inside, mut masked) = (false, false);
     for element in &mut elements {
         let label = element.label.trim_end();
         let digits = label.chars().filter(char::is_ascii_digit).count();
         let is_digits_only = digits > 0 && label.chars().all(|c| c.is_ascii_digit() || c.is_whitespace());
         if is_inside && is_digits_only {
-            element.label = "••••".to_owned();
+            element.label = HIDDEN.to_owned();
+            masked = true;
             continue;
         }
         let end: Vec<char> = label.chars().rev().take(4).collect();
         is_inside = end.len() == 4 && end[0].is_ascii_digit() && end[1].is_ascii_digit() && end[2].is_ascii_uppercase() && end[3].is_ascii_uppercase();
     }
-    elements
+    (elements, masked)
 }
 
 fn speaks_of_secret(element: &Element) -> bool {
@@ -106,25 +121,38 @@ fn speaks_of_secret(element: &Element) -> bool {
 
 /// A text with card and account numbers cut down to their last four digits, and without codes.
 pub fn without_numbers(text: &str, may_show_codes: bool) -> String {
+    masked_numbers(text, may_show_codes).0
+}
+
+/// Whether something was cut out of this text before it came here. An ordinary "Daha fazla…" is no such mark.
+pub fn shows_a_mask(text: &str) -> bool {
+    let is_number = |rest: &str| rest.chars().take_while(char::is_ascii_digit).count() == 4;
+    text.contains(HIDDEN) || text.split('…').skip(1).any(is_number)
+}
+
+/// The same, and whether anything was cut out. A code the owner asked for is shown, so nothing is cut and it counts for
+/// nothing here; a card or account number is cut either way.
+fn masked_numbers(text: &str, may_show_codes: bool) -> (String, bool) {
     if !text.bytes().any(|byte| byte.is_ascii_digit()) {
-        return text.to_owned();
+        return (text.to_owned(), false);
     }
     let folded = fold(text);
     let is_about_code = !may_show_codes && CODE_WORDS.iter().any(|word| folded.contains(word));
     let characters: Vec<char> = text.chars().collect();
     let mut shown = String::with_capacity(text.len());
-    let mut at = 0;
+    let (mut at, mut masked) = (0, false);
     while at < characters.len() {
         let is_start = at == 0 || !characters[at - 1].is_alphanumeric();
         if is_start && let Some((length, instead)) = iban(&characters[at..]).or_else(|| card(&characters[at..])).or_else(|| if is_about_code { code(&characters[at..]) } else { None }) {
             shown.push_str(&instead);
             at += length;
+            masked = true;
         } else {
             shown.push(characters[at]);
             at += 1;
         }
     }
-    shown
+    (shown, masked)
 }
 
 /// The run of digits at the beginning, spaces and dashes between them left out, and how many characters it takes.
@@ -183,7 +211,7 @@ fn code(text: &[char]) -> Option<(usize, String)> {
     let (number, length) = digits(&text[start..], 9);
     let is_alone = text.get(start + length).is_none_or(|next| !next.is_alphanumeric() && !matches!(next, ':' | '.' | '/' | ','))
         || text.get(start + length + 1).is_none_or(|next| next.is_whitespace());
-    ((4..=8).contains(&number.len()) && is_alone).then(|| (start + length, "••••".to_owned()))
+    ((4..=8).contains(&number.len()) && is_alone).then(|| (start + length, HIDDEN.to_owned()))
 }
 
 #[cfg(test)]
@@ -197,6 +225,8 @@ mod tests {
         assert_eq!(shown("Kart 4242 4242 4242 4242, son 04/29"), "Kart …4242, son 04/29");
         assert_eq!(shown("IBAN: TR33 0006 1005 1978 6457 8413 26 kopyala"), "IBAN: TR…1326 kopyala");
         assert_eq!(shown("FI2112345600000785"), "FI…0785");
+        assert!(["Kart …4242, son 04/29", "FI…0785", "Kod: ••••"].into_iter().all(shows_a_mask));
+        assert!(!["Daha fazla…", "Yükleniyor… 12", "24.12.2026"].into_iter().any(shows_a_mask));
         // what only looks similar stays
         for text in ["0532 123 45 67", "Sipariş 1234567890123", "24.12.2026 14:30", "1.250,00 TL", "iOS 27.2", "2 yeni mesaj"] {
             assert_eq!(shown(text), text);
@@ -218,24 +248,24 @@ mod tests {
         let mut known = Secrets::default();
         let field = |kind: i64, label: &str, value: &str, y: f64| element(kind, 0, label, value, y);
         let page = conceal(vec![field(49, "E-posta", "a@b.c", 1.0), field(50, "Parola", "••••••", 2.0), field(9, "Giriş Yap", "", 3.0)], &mut known, false);
-        assert_eq!(page.iter().map(|element| element.value.as_str()).collect::<Vec<_>>(), [FILLED, FILLED, ""]);
+        assert_eq!(page.elements.iter().map(|element| element.value.as_str()).collect::<Vec<_>>(), [FILLED, FILLED, ""]);
         // the same field after "show password" is an ordinary one with the text in it
         let page = conceal(vec![field(49, "", "gizli-Parola1", 2.0)], &mut known, false);
-        assert_eq!(page[0].value, FILLED);
+        assert_eq!(page.elements[0].value, FILLED);
         // so is another one in its place, whatever it is called, but not one elsewhere on the next page
         let shown = |kind: i64, id: u64, y: f64| Element { object: ObjectRef { pid: 9, id, is_app: false }, ..field(kind, "", "kedi.kopek.99", y) };
         conceal(vec![shown(50, 70, 300.0)], &mut known, false);
-        assert_eq!(conceal(vec![shown(49, 71, 300.0)], &mut known, false)[0].value, FILLED);
-        assert_eq!(conceal(vec![shown(49, 72, 500.0)], &mut known, false)[0].value, "kedi.kopek.99");
+        assert_eq!(conceal(vec![shown(49, 71, 300.0)], &mut known, false).elements[0].value, FILLED);
+        assert_eq!(conceal(vec![shown(49, 72, 500.0)], &mut known, false).elements[0].value, "kedi.kopek.99");
         // and one that iOS filled calls itself a password
         let page = conceal(vec![field(49, "Yeni şifre", "hyfGo2-xevmap", 9.0)], &mut Secrets::default(), false);
-        assert_eq!(page[0].value, FILLED);
+        assert_eq!(page.elements[0].value, FILLED);
         // the site is no secret, and an account number in pieces still is one
         let page = conceal(vec![field(50, "Parola", "••", 1.0), field(49, "Adres", "trendyol.com", 2.0), field(48, "IBAN TR33", "", 3.0), field(42, "0006 1005 1978 6457", "", 4.0), field(48, "8413 26", "", 5.0), field(48, "3 gün", "", 6.0)], &mut Secrets::default(), false);
-        assert_eq!(page[1].value, "trendyol.com");
-        assert_eq!(page[2..].iter().map(|element| element.label.as_str()).collect::<Vec<_>>(), ["IBAN TR33", "••••", "••••", "3 gün"]);
+        assert_eq!(page.elements[1].value, "trendyol.com");
+        assert_eq!(page.elements[2..].iter().map(|element| element.label.as_str()).collect::<Vec<_>>(), ["IBAN TR33", "••••", "••••", "3 gün"]);
         // where there is no secret, nothing is hidden
         let page = conceal(vec![field(49, "Mesaj", "Geliyorum", 1.0)], &mut Secrets::default(), false);
-        assert_eq!(page[0].value, "Geliyorum");
+        assert_eq!(page.elements[0].value, "Geliyorum");
     }
 }

@@ -255,3 +255,25 @@ async fn a_phone_that_does_not_say_who_is_no_yes() {
     let report = carry_out_on(&mut world.phone(&Fate::new(&[])), "Baran'ı aç", Vec::new(), Some(hands), &mut Team::new(&["find \"WhatsApp\" \"{ Varan }\"", "tap \"{ Varan }\"", "done \"Açık.\""], &["harmless"])).await;
     assert_eq!((report.thoughts, world.page().as_str()), (1, "baran"));
 }
+
+/// A number that stands on the page as plain text is cut out of the list, so no picture of that page may go to the model
+/// either. A code the owner asked for himself, and an ordinary page, may be looked at.
+#[tokio::test(start_paused = true)]
+async fn no_picture_of_a_page_with_a_hidden_number() {
+    let cases = [
+        ("IBAN: FI21 1234 5600 0007 85", "Sayfaya bak", false),
+        ("Kart 4242 4242 4242 4242", "Sayfaya bak", false),
+        ("Doğrulama kodunuz 482913", "Sayfaya bak", false),
+        ("Doğrulama kodunuz 482913", "Son gelen kodu söyle", true),
+        ("Fiyat 1.250,00 TL, 24.12.2026, telefon 0532 123 45 67", "Sayfaya bak", true),
+    ];
+    for (line, said, is_given) in cases {
+        let scene = format!("== fi.pano Pano\n# sayfa\ntitle Hesap\ntext {line}\n");
+        let world = World::staged(Scene::read(&scene), &[], &[("fi.pano", &["sayfa"])], Pace { answer: Duration::from_millis(12), blank: Duration::ZERO });
+        let mut team = Team::new(&["picture"], &["harmless"]);
+        team.claude.then(&["done \"Baktım.\""]);
+        carry_out(&world, said, Vec::new(), &mut team).await;
+        assert_eq!(team.claude.pictures, [false, is_given], "{line}");
+        assert_eq!(team.claude.asked[1].contains("was hidden in the list of this page"), !is_given, "{}", team.claude.asked[1]);
+    }
+}

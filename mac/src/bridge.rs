@@ -14,7 +14,7 @@ use tokio::sync::{mpsc, oneshot};
 use crate::ax::{self, Act, AxError, Element, ObjectRef, Param, Request, Response, Skeleton, Translator};
 use crate::core::action::Direction;
 use crate::core::command::{Command, Place};
-use crate::core::conceal;
+use crate::core::conceal::{self, Concealed};
 use crate::core::layout::Installed;
 use crate::core::screen::Screen;
 use crate::phone::{PhoneError, Spot};
@@ -275,11 +275,12 @@ impl Device for BridgeDevice {
         }
     }
 
-    fn conceal(&self, elements: Vec<Element>, _may_show_codes: bool) -> (Vec<Element>, bool) {
-        // Secrets are concealed on the phone before any screen leaves it.
+    fn conceal(&self, elements: Vec<Element>, _may_show_codes: bool) -> Concealed {
+        // Secrets are concealed on the phone before any screen leaves it; what was cut out of a text still shows its mark.
         let secrets = self.secrets.lock().unwrap_or_else(PoisonError::into_inner);
-        let has_secret = elements.iter().any(|e| secrets.contains(&e.object));
-        (elements, has_secret)
+        let has_secret = elements.iter().any(|element| secrets.contains(&element.object));
+        let has_masked_number = elements.iter().any(|element| [&element.label, &element.value].iter().any(|text| conceal::shows_a_mask(text)));
+        Concealed { elements, has_secret, has_masked_number }
     }
 
     fn is_secret(&self, field: ObjectRef) -> bool {
