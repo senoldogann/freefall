@@ -77,6 +77,8 @@ passed on the phone.
   place would cost the owner everything that is remembered.
 - Plans and habits were plain files until 2026-12-25. A build that is only tried leaves them so, `freefall install` seals them.
   Before an older version is installed again: `freefall unseal`, or it starts without them.
+- Once an app has spoken to this Mac in sealed lines, the Mac refuses every app from before them (`companion.rs`, `check_floor`), so an old
+  branch is tried with its own service, and afterwards both are put back together.
 - Never start `claude` with settings or hooks switched off.
 - Views take colours, letters, signs and corners from the look (`.foregroundStyle(.signal)`, `.typeset(\.body)`,
   `Sign(.gear)`), never from SwiftUI. Only AlarmKit, controls and shortcuts need Apple's symbols by name.

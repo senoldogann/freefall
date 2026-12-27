@@ -28,6 +28,7 @@ pub mod picture;
 pub mod ports;
 pub mod remote;
 pub mod seal;
+pub mod secure_records;
 pub mod serve;
 pub mod setup;
 pub mod store;
