@@ -185,6 +185,23 @@ func keepsThePartOfDayNextToTheClockInTheTitle(sentence: String, expected: Strin
     #expect(short(Reflex(calendar: calendar).order(for: sentence, now: noon)) == expected)
 }
 
+/// A part word after a clock is time unless it makes a compound noun with the next word: "akşam toplantı" vs "akşam yemeği".
+@Test(arguments: [
+    ("saat 8'de akşam toplantı ekle", "event Toplantı 2026-12-24 20:00"),
+    ("saat 7'de akşam yemeği ekle", "event Akşam yemeği 2026-12-24 19:00"),
+    ("yarın saat 9'da sabah toplantısı ekle", "event Sabah toplantısı 2026-12-25 09:00"),
+    ("yarın saat 8'de sabah dersi ekle", "event Sabah dersi 2026-12-25 08:00"),
+    ("yarın saat 9'da sabah kahvaltı ekle takvime", "event Kahvaltı 2026-12-25 09:00"),
+    ("yarın saat 12'de öğle yemeği ekle", "event Öğle yemeği 2026-12-25 12:00"),
+    ("yarın saat 13'te öğle randevusu ekle", "event Öğle randevusu 2026-12-25 13:00"),
+    ("yarın saat 4'te öğleden sonra görüşme ekle", "event Görüşme 2026-12-25 16:00"),
+    ("yarın saat 9'da gece vardiyası ekle takvime", "event Gece vardiyası 2026-12-25 21:00"),
+    ("yarın saat 10'da gece nöbeti ekle takvime", "event Gece nöbeti 2026-12-25 22:00"),
+])
+func treatsThePartOfDayAsTimeWhenItIsNotACompound(sentence: String, expected: String) {
+    #expect(short(Reflex(calendar: calendar).order(for: sentence, now: noon)) == expected)
+}
+
 /// An appointment at six, seven or eight without sabah or akşam can be before work or after it, so the model decides.
 @Test(arguments: [
     ("şey yarın 6'da antrenman kaydet ajandaya", "-"),

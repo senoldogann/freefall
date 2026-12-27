@@ -257,14 +257,14 @@ D0255	near	en yakın eczaneye uzak mıyım	near eczane
 D0256	near	en yakın hastaneye ne kadar var	near hastane
 D0257	near	en yakın kafe nerede acaba	near kafe
 D0258	near	en yakın lokanta nerede	near lokanta
-D0259	near	en yakın market nerede pardon büyük market	near market
+D0259	near	en yakın market nerede pardon büyük market	-
 D0260	near	en yakın markete ne kadar uzak	near market
-D0261	near	en yakın metro istasyonuna nasıl giderim yani nerede	near metro istasyonu
+D0261	near	en yakın metro istasyonuna nasıl giderim yani nerede	-
 D0262	near	en yakın pastane nerede	near pastane
 D0263	near	en yakın petrol istasyonu nerede	near benzinlik
 D0264	near	en yakın polis merkezi nerede	near polis merkezi
 D0265	near	en yakın taksi durağı nerede	near taksi durağı
-D0266	near	havaalanına en yakın otopark nerede	near otopark
+D0266	near	havaalanına en yakın otopark nerede	-
 D0267	near	pardon en yakın eczane neredeydi	near eczane
 D0268	near	yakındaki bakkal nerede	near bakkal
 D0269	near	yakındaki benzinlik yani akaryakıt istasyonu nerede	near benzinlik

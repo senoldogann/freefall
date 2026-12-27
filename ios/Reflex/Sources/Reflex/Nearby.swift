@@ -40,20 +40,49 @@ public enum Nearby {
     }
 }
 
-/// The closed list of kinds of place that can be asked for by word alone, and the words that mean each one.
-/// The list lives in `Resources/nearby.tsv`; the Mac's prompt reads the same file, so the phone and the model say the same word.
+/// The closed list of kinds of place that the parser can ask the phone for by word alone, and the words that mean each one.
+/// The Mac's model is free to ask for any kind; this list belongs only to the parser.
 enum NearbyKinds {
-    static let all: [(word: String, aliases: [String])] = {
-        guard let url = Bundle.module.url(forResource: "nearby", withExtension: "tsv"), let text = try? String(contentsOf: url, encoding: .utf8) else { return [] }
-        return text.split(whereSeparator: \.isNewline).compactMap { line in
-            let columns = line.split(separator: "\t", omittingEmptySubsequences: false)
-            guard let word = columns.first.map(String.init), !word.isEmpty else { return nil }
-            let aliases = columns.count > 1 ? columns[1].split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) } : []
-            return (word, [word] + aliases)
-        }
-    }()
+    static let all: [(word: String, aliases: [String])] = [
+        ("eczane", []),
+        ("hastane", []),
+        ("sağlık ocağı", []),
+        ("banka", []),
+        ("bankamatik", ["atm"]),
+        ("market", ["süpermarket", "süper market"]),
+        ("bakkal", []),
+        ("kafe", []),
+        ("lokanta", ["restoran"]),
+        ("pastane", []),
+        ("fırın", []),
+        ("otopark", []),
+        ("benzinlik", ["benzin istasyonu", "petrol istasyonu", "akaryakıt istasyonu"]),
+        ("otobüs durağı", []),
+        ("durak", []),
+        ("taksi durağı", []),
+        ("metro", []),
+        ("metro istasyonu", []),
+        ("tren istasyonu", []),
+        ("otogar", []),
+        ("havaalanı", []),
+        ("polis merkezi", ["karakol"]),
+        ("itfaiye", []),
+        ("cami", []),
+        ("okul", []),
+        ("üniversite", []),
+        ("kütüphane", []),
+        ("spor salonu", []),
+        ("kuaför", []),
+        ("berber", []),
+        ("otel", []),
+        ("sinema", []),
+        ("tiyatro", []),
+        ("alışveriş merkezi", ["avm"]),
+        ("park", []),
+        ("veteriner", []),
+    ]
 
-    /// What the phone searches for and what the model is told to write.
+    /// What the phone searches for when the parser emits a near order.
     static let words: [String] = all.map(\.word)
 
     /// "en yakın eczane nerede", "yakındaki market var mı". Nil when the kind of place is not in the list or the sentence asks
@@ -70,10 +99,10 @@ enum NearbyKinds {
         }) else { return nil }
         for at in all.indices where !marker.contains(at) && !chosen.range.contains(at) {
             let word = plain[at]
-            // a place named again, or the one in a correction: "benzinlik yani akaryakıt istasyonu", "eczane değil hastane"
-            let namesAPlace = found.contains { $0.range.contains(at) && (at < marker.lowerBound || $0.word == chosen.word) }
-            // the place one starts from: "havaalanına en yakın otopark"
-            guard frame.contains(word) || namesAPlace || (at < marker.lowerBound && isDirection(word)) else { return nil }
+            // the same place with another name after the marker: "benzinlik yani akaryakıt istasyonu"
+            let namesAPlace = found.contains { $0.range.contains(at) && $0.word == chosen.word }
+            // Any other word before or after the marker means the sentence is about something else, such as a place to start from or a route.
+            guard frame.contains(word) || namesAPlace else { return nil }
         }
         return chosen.word
     }
@@ -82,14 +111,14 @@ enum NearbyKinds {
     private struct Match { let word: String; let start: Int; let length: Int; var range: Range<Int> { start..<(start + length) } }
 
     private static let forms: [Form] = all.flatMap { entry in
-        entry.aliases.map { Form(word: entry.word, tokens: plain($0).split(separator: " ").map(String.init)) }
+        ([entry.word] + entry.aliases).map { Form(word: entry.word, tokens: plain($0).split(separator: " ").map(String.init)) }
     }
 
     private static func matching(_ form: Form, in all: [Word], plain: [String]) -> [Match] {
         let count = form.tokens.count
         guard count > 0, all.count >= count else { return [] }
         return (0...(all.count - count)).compactMap { start in
-            guard (0..<(count - 1)).allSatisfy({ plain[start + $0] == form.tokens[$0] }), ends(plain[start + count - 1], like: form.tokens[count - 1]) else { return nil }
+            guard (0..<(count - 1)).allSatisfy({ plain[start + $0] == form.tokens[$0] }), ended(plain[start + count - 1], like: form.tokens[count - 1]) else { return nil }
             return Match(word: form.word, start: start, length: count)
         }
     }
@@ -110,14 +139,12 @@ enum NearbyKinds {
         return [stem, softened].contains { stem in endings.contains { word == stem + $0 } }
     }
 
-    private static func ends(_ word: String, like stem: String) -> Bool { ended(word, like: stem) }
-
     private static let frame: Set<String> = [
-        "pardon", "yani", "yok", "degil", "buyuk", "ben", "su", "an", "bir", "bi", "tane",
-        "nerede", "neredeydi", "nerde", "neresi", "neresinde", "hangisi", "hangi", "nasil", "gidilir", "gidebilirim", "giderim",
+        "pardon", "yani", "yok", "degil", "ben", "su", "an", "bir", "bi", "tane",
+        "nerede", "neredeydi", "nerde", "neresi", "neresinde", "hangisi", "hangi",
         "kac", "metre", "km", "kilometre", "mesafe", "ne", "kadar", "var", "uzak", "uzakta", "yakin",
         "mi", "mu", "miyim", "misin", "musun", "bakabilir", "bulur", "bulabilir", "bulunur", "goster", "sayar", "bilir", "ariyorum", "lazim", "gerek",
-        "civarinda", "etrafta", "hemen", "olur", "bulunur",
+        "etrafta", "hemen", "olur",
     ]
 
     private static func marker(in plain: [String]) -> Range<Int>? {
@@ -132,7 +159,4 @@ enum NearbyKinds {
         "yakinda", "yakindaki", "yakindakiler", "yakinimda", "yakinimdaki", "yakinimdakiler", "yakininda", "yakinindaki", "yakinindakiler",
         "civarinda", "civarindaki", "civarimda", "civarimdaki", "cevremde", "cevremdeki", "cevresinde", "cevresindeki", "etrafta", "etraftaki", "etrafimda", "etraflarinda",
     ]
-
-    /// "havaalanına": a place one starts from, not the one asked for.
-    private static func isDirection(_ word: String) -> Bool { word.count > 3 && word.last.map { "ae".contains($0) } == true }
 }

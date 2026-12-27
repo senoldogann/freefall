@@ -49,9 +49,8 @@ struct NearbyTests {
         ("şey yakınımda eczane var mı", "eczane"),
         ("şu an yakınımdaki eczaneleri sayar mısın", "eczane"),
         ("bana en yakın eczaneyi göster", "eczane"),
-        ("en yakın metro istasyonuna nasıl giderim yani nerede", "metro istasyonu"),
         ("en yakın metro nerede", "metro"),
-        ("havaalanına en yakın otopark nerede", "otopark"),
+        ("en yakın otel nerede", "otel"),
         ("en yakın eczaneye bakabilir misin", "eczane"),
     ])
     func aKindOfPlaceInTheListIsUnderstood(sentence: String, word: String) {
@@ -68,6 +67,20 @@ struct NearbyTests {
         "en yakın durağa gitmek istiyorum yani beni oraya götür",
         "en yakın eczane nerede ve saat kaç",
         "saat kaç ve en yakın market nerede",
+        "Ankara'ya en yakın otel nerede",
+        "işyerime en yakın spor salonu hangisi",
+        "otele en yakın eczane nerede",
+        "havaalanına en yakın otopark nerede",
+        "Zeynep'in evine en yakın bakkal nerede",
+        "en yakın eczaneye nasıl giderim",
+        "en yakın eczaneye nasıl gidilir",
+        "en yakın metro istasyonuna nasıl giderim yani nerede",
+        "en yakın büyük market nerede",
+        "en yakın market nerede pardon büyük market",
+        "en yakın ucuz otopark nerede",
+        "en yakın açık eczane nerede",
+        "en yakın kafeye yürüyerek kaç dakika",
+        "en yakın markete yol tarifi ver",
     ])
     func anotherKindOrAnotherRequestIsLeftToTheModel(sentence: String) {
         #expect(Self.turkish.order(for: sentence, now: .now) == nil)

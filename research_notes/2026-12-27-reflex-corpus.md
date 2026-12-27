@@ -92,3 +92,101 @@ fixed now 2026-12-24 13:10 Europe/Istanbul, `ContinuousClock` around `Reflex.ord
 printing and warm-up): median 0.1823 ms, p95 0.8999 ms, p99 1.6218 ms, max 18.0435 ms. macOS was not
 measured. Linux Swift 6.2 `swift build` passed; `swift test` passed 65 tests in 7 suites. Mac Rust tests
 were not run because `cargo` is not available.
+
+## 6. How the corpus was made (moved out of the data README)
+
+Five subagents wrote the raw lists from intent descriptions only: each got the meaning of the `Order`
+cases in plain words and was told not to read repository files. Four reported that they did not read any
+repository file. One subagent also merged all lists, wrote the expected labels and ran the parser; it had
+seen the parser source, so the labeling and the merge were **not** rule-blind. The subagents also share
+this conversation, where the parser source appeared, so blind generation cannot be fully proved. No
+sentence was copied from the existing tests. If strict blindness is needed later, a fresh session should
+re-check with writers who cannot see the code. The corpus has 625 positive sentences and 210 negatives,
+all unique; no real names, addresses, phone numbers or real-life times.
+
+Label corrections before the first run (2026-12-27): one ambiguous appointment label changed to `-`
+(`şey yarın 6'da antrenman kaydet ajandaya`); two labels for casing/`?` only; D0446's title fixed (it
+repeated `hatırlat`). Blind check of `held.tsv` before its first run: one subagent read all 278 rows
+without parser rules, dev rows or earlier messages (limited because the subagent shares this chat). It
+found 7 wrong labels, all corrected before any run: H0018 (`her akşam 22'ye alarm kur` → today 22:00),
+H0190 (`rehberimdeki Zeynep kim` → `person Zeynep`), H0233 (`yarın sekizde spor yapmayı hatırlat` → `-`),
+H0236 (`6:00 alarmını iptal et` → `silence 06:00?`), H0239 (`bugün sabah 7'deki alarmı sil` → `silence
+07:00 2026-12-24`), H0240 (`gece dokuzdaki alarmı sil` → `silence 21:00`), H0276 (`şey Ankara ertesi gün
+hava kaç derece` → `weather 2026-12-25 Ankara`). Five were uncertain and left unchanged: H0034, H0038,
+H0068, H0144, H0145.
+
+Baseline on `dev.tsv` (2026-12-24 13:10 Europe/Istanbul): 389 correct (249 positives exact + 140
+near-misses left alone), 166 left to the model, 2 misunderstood: D0127 (`yarın 13'te öğle randevusu ekle`
+expected `Öğle randevusu`, got `Randevusu`) and D0140 (`şey yarın 6'da antrenman kaydet ajandaya`
+expected `-`, got `event Antrenman`). Baseline left by intent: agenda 5, alarm 9, alarms 1, answer 2,
+chance 7, copy 17, event 4, exchange 4, fact 14, loudness 1, near 33, person 17, reminder 6, silence 4,
+timer 2, undo 1, visit 20, weather 19.
+
+Step 4 first half: a part of day right after a clock joins an event title only in the old rule (`13'te
+öğle randevusu` → `Öğle randevusu`, `19'da akşam yemeği` → `Akşam yemeği`, `8'de sabah toplantısı` →
+`Sabah toplantısı`); an appointment or reminder at hour 6, 7 or 8 with no part word and no leading zero
+goes to the model; `near` used a closed list shared with the Mac prompt. Result: 425 correct, 132 left,
+0 misunderstood; `near` 33/33. Dropped: leaving all ambiguous hours 1–11 to the model (would break 2, 3,
+5); making alarm leave hour 6–8 to the model (alarm's next-hour rule is accepted behaviour).
+
+Step 4 second half: `visit`, `copy`, `person` untouched. Dev left-to-model classes before the rules:
+weather 19 (D0531–D0538, D0541, D0543–D0547, D0549, D0551–D0553, D0555: `mı/mu` frames, weather words,
+part+day, corrections), fact 14 (D0158, D0161, D0162, D0165, D0166, D0168, D0169, D0174, D0175, D0178,
+D0179, D0182, D0183, D0187: date/time/storage/loudness/version), alarm 9 (D0025, D0030, D0034, D0036,
+D0039, D0044, D0045, D0046, D0048: verbless noun, waking without `beni`, bare `bir/bi`, label before
+noun, corrected hour), reminder 6 (D0446, D0451, D0453, D0461, D0465, D0467: `-nu/-ni`, earlier dative,
+filler/correction, 7:45 key), event 3 (D0123, D0138, D0139: same weekday, `günü` in title, 8:30 minutes),
+agenda 5 (D0002, D0007, D0010, D0012, D0016: new anchors, `ertesi gün`, same weekday, `diyor`, part+day),
+silence 4 (D0473, D0478, D0482, D0487: `temizle`, repeated-day name, correction, duration timer).
+
+Rules added: shared `withoutCorrections` (`pardon`, leading `yok`, `X değil Y`; `değil mi` stays a
+question); `bugünün`, `ertesi gün`, `yarından sonra`, same weekday = today; clock `bir/bi` and
+`7:45`/`8:30` refinement; part+day counts as about a day; alarm verb optional, `beni` optional, label
+before noun; reminder dative guard narrowed and `-nu/-ni` stripped, original last word checked so
+`gerektiğini` rejected; event `günü` no longer blocks title; agenda anchors + `diyor`; weather anchors +
+frame words with `mı/mu`; fact date/time/storage/loudness/version frames; silence `temizle`, duration
+timers, repeated names, corrections. Dropped: alarm hour correction with no day/part (D0036 left to
+model because existing next-hour rule and `Altıya alarm kur` test give 19:00 while label says 07:00);
+morning for bare hours 7–11 (same conflict); `dışarı` as anchor (frame word only); old broad reminder
+dative guard (blocked `Doruk'a dönmeyi`). Result then: dev 484 correct, 73 left, 0 wrong; held 219
+correct, 59 left, 0 wrong; timing median 0.1823 ms (old build); tests 65 in 7 suites.
+
+## 7. Follow-up after Mac run (2026-12-27, PR 91)
+
+1. **Named place is not the phone's place.** Removed `isDirection` from `Nearby.swift`: any word before
+the marker that is not a frame word now sends the sentence to the model, even if it matches a place
+kind. Dev labels corrected: D0266 `havaalanına en yakın otopark nerede` `near otopark` → `-`; NearbyTests
+updated. Held labels checked without running: H0125 (`en yakın Zeynep Kafe`), H0130 (`postane` not in
+the closed list) and H0133 (`yakındaki Alev Fırın`) changed from near to `-`.
+2. **Route is not where.** Removed `nasil`, `gidilir`, `gidebilirim`, `giderim` and `buyuk` from the near
+frame. A frame word stays only when removing it leaves the same answer. Dev labels corrected: D0259
+(`... pardon büyük market`) and D0261 (`... nasıl giderim yani nerede`) from near to `-`; tests add
+main's four sentences and similar negative cases (reference place, route, quality, two requests).
+3. **Mac prompt restored.** `mac/src/core/prompt.rs` is back to the old `near` wording (any bare Turkish
+kind or name, no closed list, no `web` instruction). The list now lives only in `NearbyKinds` in
+`Nearby.swift`; `Resources/nearby.tsv` and the Swift package resource are gone, and there is no silent
+`try?` fallback.
+4. **Part of day in a title.** A part word after a clock joins the title only when it forms a compound
+noun with the next word (a third-person possessive ending: `yemeği`, `toplantısı`, `randevusu`, `dersi`,
+`vardiyası`, `nöbeti`), not for bare nouns (`saat 8'de akşam toplantı` → `Toplantı` at 20:00; `akşam
+yemeği` stays). Bare words ending i/u (`toplantı`, `parti`, `kahvaltı`, `randevu`, `menü`) are excluded.
+The rule holds in the title tests, dev and held labels. It is a suffix check without a dictionary, so a
+rare bare title noun ending in i/u outside that small list could be read as compound; no such case is in
+the corpus. A subagent wrote 10 sentences for each of the three sentence classes (reference place,
+route/quality, part of day/title) from meaning only, without reading the code; the useful ones are in
+the tests.
+
+Small fixes: `ended`/`ends` merged into one function; duplicate `bulunur` and `civarında` entries
+removed; `CorpusTests` no longer counts rows/columns, runs the parser on `dev.tsv`, asserts zero
+misunderstood and at least 484 correct; the data README now only describes the data (40 lines).
+
+Final results: `dev.tsv` 484 correct (290 positive exact + 194 expected-`-` left alone), 73 left to the
+model, 0 misunderstood. `held.tsv` run once after the fixes: 222 correct (124 positive exact + 98
+expected-`-` left alone), 56 left, 0 misunderstood (wrong list empty); left by intent: visit 10, weather
+10, person 8, copy 8, fact 4, alarms 2, event 2, exchange 2, near 2, silence 1, agenda 1, alarm 1, chance
+1, answer 1, timer 1, undo 1, plus one `none` row.
+
+Final single-sentence time (same Linux-only method, clean build): 557 `dev.tsv` sentences × 200 repeats =
+111,400 calls, median 0.1778 ms, p95 0.8721 ms, p99 1.5442 ms, max 22.4939 ms; macOS not measured. Linux
+Swift 6.2 `swift build` passed; `swift test` passed 66 tests in 7 suites. Mac Rust tests were not run
+(`cargo` not available).

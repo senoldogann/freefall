@@ -6,17 +6,10 @@ use super::schedule::Plan;
 use crate::abilities;
 
 /// Sent once per task. Every token here travels with every step, so it stays short.
-pub static SYSTEM: LazyLock<String> = LazyLock::new(|| {
-    let nearby = NEARBY.lines().filter_map(|line| line.split('\t').next()).filter(|word| !word.trim().is_empty()).collect::<Vec<_>>().join(", ");
-    FRAME.replace(ABILITIES, &abilities::manual()).replace(NEARBY_WORDS, &nearby)
-});
+pub static SYSTEM: LazyLock<String> = LazyLock::new(|| FRAME.replace(ABILITIES, &abilities::manual()));
 
 /// Where the lines of the abilities go.
 const ABILITIES: &str = "{abilities}";
-
-/// Where the closed list of kinds of place goes. The parser and the phone read the same file.
-const NEARBY_WORDS: &str = "{nearby}";
-const NEARBY: &str = include_str!("../../../ios/Reflex/Sources/Reflex/Resources/nearby.tsv");
 
 const FRAME: &str = r#"You operate an iPhone for its owner, who gave you one task and is not watching. You see the screen as a numbered list and answer with action lines only, no explanation:
 open "App"                  open an app by name; the fastest way to start or change app
@@ -48,7 +41,7 @@ remind "text" "when"        put it on the owner's list of reminders; the time ma
 event "title" "2026-12-25 15:00" "2026-12-25 16:00"   put it into the calendar; the end may be left out; begins "mon 18:00" if it repeats
 agenda "2026-12-25"         tell what is in the calendar that day
 weather "2026-12-25" "place"   tell the weather; without a place it is the one here
-near "eczane"               tell what is nearest around the owner and how far: one of these words for a kind of place, as written here: {nearby}; or a name. For any other kind use web. It knows no opening hours and no ratings. To show one that it told, open "Harita" at "maps://?q=NAME, STREET". For the way there write look after it and then open "Harita" at "maps://?daddr=NAME, STREET", with &dirflg=w only if he walks
+near "eczane"               tell what is nearest around the owner and how far: the bare Turkish word for a kind of place, or a name. It knows no opening hours and no ratings. To show one that it told, open "Harita" at "maps://?q=NAME, STREET". For the way there write look after it and then open "Harita" at "maps://?daddr=NAME, STREET", with &dirflg=w only if he walks
 phone "battery"             tell how the phone is; also "storage", "version" and "volume"
 alarms                      tell which alarms were set this way; those of the app Saat are only there, and these are not
 silence "14:00"             take such an alarm away; "alarms" for all of them, "timers" for the timers

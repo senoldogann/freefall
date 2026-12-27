@@ -66,10 +66,10 @@ struct TimeReader {
                 moment.day = day
                 at += length
             } else if let (part, length) = part(at, in: all) {
-                // Right after a clock and before another word it is the start of the title: "13'te öğle randevusu".
+                // Right after a clock it is the start of the title only when it forms a compound noun: "13'te öğle randevusu" stays, "8'de akşam toplantı" sets the evening and leaves the title as "Toplantı".
                 if moment.clock != nil, at + length < all.count {
                     if moment.part == nil { moment.part = part }
-                    rest.append(contentsOf: all[at..<(at + length)])
+                    if Self.isCompound(all[at + length].plain) { rest.append(contentsOf: all[at..<(at + length)]) }
                 } else {
                     guard moment.part == nil else { return nil }
                     moment.part = part
@@ -183,6 +183,13 @@ struct TimeReader {
         // "bu akşam" is today's; the day follows from the clock
         if plainWord(start, all) == "bu", let part = plainWord(start + 1, all).flatMap({ Self.parts[$0] }) { return (part, 2) }
         return plainWord(start, all).flatMap { Self.parts[$0] }.map { ($0, 1) }
+    }
+
+    /// A noun with a third-person possessive suffix makes a compound with the part word: "yemeği", "toplantısı", "randevusu".
+    /// Bare words that end in i/u and stay time words are left out: "akşam toplantı", "akşam kahvaltı".
+    private static func isCompound(_ plain: String) -> Bool {
+        let bare: Set<String> = ["toplanti", "parti", "kahvalti", "randevu", "menu"]
+        return (plain.hasSuffix("i") || plain.hasSuffix("u")) && !bare.contains(plain)
     }
 
     /// "yediye", "saat 15.30'da", "sekiz buçukta", "dokuza çeyrek kala", "yediyi yirmi geçe"
