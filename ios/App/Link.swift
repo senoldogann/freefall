@@ -208,7 +208,9 @@ final class Link {
     /// Called whenever a Mac has come in and when it has gone.
     var onChange: (Bool) -> Void = { _ in }
 
-    private var key = Key.load()
+    private var storedKey = Key.read()
+    private var key: Key? { storedKey.key }
+    var pairing: MacPairing { storedKey.pairing }
     /// Whether this Mac was told the apps on this connection, so a broken line is told again on the next one. It keeps them on its disk, and the list is some 25 KB.
     private(set) var hasToldApps = false
     private var listener: NWListener?
@@ -253,7 +255,7 @@ final class Link {
 
     func replace(with new: Key) {
         guard new.save() else { return }
-        key = new
+        storedKey = (new, .paired)
         hasToldApps = false
         mac?.hangUp()
         ring()

@@ -19,6 +19,25 @@ struct Turn: Identifiable, Codable, Equatable {
     private enum CodingKeys: CodingKey { case id, request, result, hasWorked, date }
 }
 
+/// What he hears when the Mac is not there for a request.
+enum Gone {
+    /// One that waits longer is out of date. The clock goes on while iOS has put the app to sleep, so nothing is carried out an hour later.
+    static let patience = Duration.seconds(8)
+
+    static func isTooLate(since lost: ContinuousClock.Instant?, at now: ContinuousClock.Instant) -> Bool { lost.map { now - $0 >= patience } ?? false }
+
+    static func text(isJob: Bool, wasSent: Bool, hasMac: Bool) -> String {
+        if isJob { return "Mac'inle bağlantı koptu. Bağlanınca kaldığım yerden sürdüreceğim." }
+        if wasSent { return "Mac'inle bağlantı koptu. Yapıldı mı, bilmiyorum." }
+        return hasMac ? "Mac'ine ulaşamadım, isteğini göndermedim. Bir daha söyle." : "Bunun için Mac'in gerekiyor. Mac'inde Freefall'ı aç, telefonunu tanısın."
+    }
+
+    /// The weather needs no Mac, so whoever has none hears what was missing here.
+    static func weather(_ why: Hands.Failure?) -> String {
+        why == .notAllowed(.place) ? "Hava durumu için iPhone'un konumunu alamadım." : "Hava durumunu iPhone'da alamadım."
+    }
+}
+
 /// One conversation at a time: listen, pass it to the Mac, say what came of it.
 @MainActor
 @Observable
@@ -86,6 +105,10 @@ final class Assistant {
     @ObservationIgnored private var lastTurn = ContinuousClock.now
     /// What the Mac was told to do and has not reported on.
     @ObservationIgnored private var errand: Errand?
+    /// Whether a Mac may have it already.
+    @ObservationIgnored private var wasSent = false
+    /// Since when it waits for a Mac.
+    @ObservationIgnored private var lostAt: ContinuousClock.Instant?
     @ObservationIgnored private lazy var orders = Orders(file: .applicationSupportDirectory.appending(path: "orders.json")) { [link] in link.send(.note($0)) }
     /// The request or job that was stopped last. A Mac that did not hear it is told again.
     @ObservationIgnored private var stopped: String?
@@ -681,7 +704,8 @@ final class Assistant {
             return finish(.failed, "Telefon kilitli. Kilidini açıp yeniden söyle.")
         }
         // what may have been said to somebody else is judged first, unless nothing comes of it
-        guard let order, hands.can(order), followUps == 0 || order.changesNothing else { return passOn() }
+        guard let order, followUps == 0 || order.changesNothing else { return passOn() }
+        guard hands.can(order) else { return passOn(order, nil) }
         hearing = Task {
             let clock = ContinuousClock()
             let start = clock.now
@@ -696,18 +720,43 @@ final class Assistant {
                 guard !Task.isCancelled else { return }
                 // what is not allowed or does not work here can still be done on the screen
                 link.send(.note("not done by itself: \(error)"))
-                passOn()
+                passOn(order, error as? Hands.Failure)
             }
         }
     }
 
+    /// The phone could not do it by itself.
+    private func passOn(_ order: Order, _ why: Hands.Failure?) {
+        guard case .weather = order, link.pairing == .missing else { return passOn() }
+        phase = .working
+        finish(.failed, Gone.weather(why))
+    }
+
     /// Has the Mac do it.
     private func passOn() {
+        waiting?.cancel()
         let errand = Errand(text: heard, isCalled: followUps == 0)
-        self.errand = errand
-        if link.isConnected { link.send(.task(errand)) } else { waitForMac() }
+        (self.errand, wasSent, lostAt) = (errand, false, nil)
         mouth.holdBreath()
         show(.working, heard)
+        if link.isConnected { hand(errand) } else if link.pairing == .missing { stopWaiting() } else { waitForMac() }
+    }
+
+    private func hand(_ errand: Errand) {
+        wasSent = true
+        link.send(.task(errand))
+    }
+
+    /// Whether this is about the job that the Mac keeps, and goes on with when it is back.
+    private var isOfJob: Bool { job != nil && (errand == nil || errand?.id.uuidString == job?.id) }
+
+    private func stopWaiting() {
+        lostAt = nil
+        if followUps > 0, job == nil {
+            errand = nil
+            return dropFollowUp()
+        }
+        finish(.failed, Gone.text(isJob: isOfJob, wasSent: wasSent, hasMac: link.pairing != .missing))
     }
 
     private func macCame(_ isThere: Bool) {
@@ -726,17 +775,21 @@ final class Assistant {
         guard phase == .working || phase == .asking else { return }
         waiting?.cancel()
         guard isThere else { return waitForMac() }
+        // iOS may wake the app for the Mac before the end of the wait was noticed
+        if !isOfJob, Gone.isTooLate(since: lostAt, at: .now) { return stopWaiting() }
+        lostAt = nil
         // told again if the connection broke; the Mac knows whether it has done it
-        if let errand, isScreenInReach || errand.id.uuidString != job?.id { return link.send(.task(errand)) }
+        if let errand, isScreenInReach || errand.id.uuidString != job?.id { return hand(errand) }
         // the parts of a job need the screen
         if !isScreenInReach { finish(.failed, "Ekrana şu an ulaşamıyorum. Ulaşınca kaldığım yerden devam ederim.") }
     }
 
     private func waitForMac() {
+        let start = lostAt ?? .now
+        lostAt = start
         waiting = Task {
-            let start = ContinuousClock.now
             var isTold = false
-            while ContinuousClock.now - start < Self.timeToReachMac {
+            while !Gone.isTooLate(since: start, at: .now) {
                 // a bell can get lost, and a Mac that was busy when it rang does not come by itself
                 link.open()
                 try? await Task.sleep(for: .milliseconds(700))
@@ -746,11 +799,7 @@ final class Assistant {
                     show(.working, "Mac'ine bağlanıyorum")
                 }
             }
-            if followUps > 0, job == nil {
-                errand = nil
-                return dropFollowUp()
-            }
-            finish(.failed, job != nil ? "Mac'ine ulaşamıyorum. Geri gelince kaldığım yerden devam ederim." : link.isPaired ? "Mac'ine ulaşamıyorum. Uyuyor ya da başka bir ağda olabilir." : "Önce Mac'inde Freefall'ı başlat, telefonu tanısın.")
+            stopWaiting()
         }
     }
 

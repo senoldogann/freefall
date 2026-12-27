@@ -2,6 +2,8 @@ import CryptoKit
 import Foundation
 import Security
 
+enum MacPairing { case missing, paired, unavailable }
+
 /// What this app and the owner's Mac know and nobody else. Any app on the phone could knock at our door, only the Mac
 /// can prove who it is.
 struct Key {
@@ -34,11 +36,14 @@ struct Key {
         [kSecClass: kSecClassGenericPassword, kSecAttrService: "dev.freefall.key", kSecAttrAccount: "mac"]
     }
 
-    static func load() -> Key? {
+    /// Before the first unlock the Keychain refuses, and that does not mean that there is no Mac.
+    static func read() -> (key: Key?, pairing: MacPairing) {
         var found: CFTypeRef?
         let query = place.merging([kSecReturnData: true]) { $1 }
-        guard SecItemCopyMatching(query as CFDictionary, &found) == errSecSuccess, let data = found as? Data else { return nil }
-        return Key(hex: data.hex)
+        let status = SecItemCopyMatching(query as CFDictionary, &found)
+        if status == errSecItemNotFound { return (nil, .missing) }
+        guard status == errSecSuccess, let data = found as? Data, let key = Key(hex: data.hex) else { return (nil, .unavailable) }
+        return (key, .paired)
     }
 
     func save() -> Bool {
