@@ -60,6 +60,8 @@ In this order since 2026-12-27, agreed with the owner. Nobody opens a pull reque
    one breath, nothing of it lost. First measured: how long from the phrase to the open microphone (after the Action button it is 0.22 s), and
    whether "Hey Siri, Freefall dinle" is shorter. iOS keeps what is said meanwhile to itself, so one breath probably needs a microphone of our own
    that is always open: tried only with its cost for the battery measured. Dictation writes "heyecan" for "hey ajan".
+9. A lighter simulator for this and every later iOS project, asked for by the owner on 2026-12-27 (research_notes/2026-12-27-simulator.md). Proof: the same tests of the app
+   pass with and without the profile, and memory, time and the number of simulators at once are measured on this Mac.
 
 ## How to work with this file
 
