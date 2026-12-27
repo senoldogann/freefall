@@ -25,6 +25,8 @@ public struct Reflex: Sendable {
         if let near = NearbyKinds.order(cleaned) { return .near(near) }
         if let distance = distance(cleaned, now: now) { return .answer(distance) }
         guard let (moment, rest) = TimeReader(now: now, calendar: calendar).read(cleaned) else { return nil }
+        // "Müsaitsem yarın yedide alarm kur": the capital of the first word says nothing about a name
+        if let first = rest.first, first == cleaned.first, first.ending == nil, Request.soundsLikeCondition(first) { return nil }
         let request = Request(moment: moment, rest: rest.filter { !["bir", "bi"].contains($0.plain) }, isQuestion: isQuestion, now: now, calendar: calendar)
         return request.alarms ?? request.alarm ?? request.reminder ?? request.event ?? request.agenda ?? request.weather ?? request.fact ?? request.undo
     }
@@ -319,7 +321,7 @@ private struct Request {
         var before = Array(left[..<noun])
         // "7 alarmını": a bare number is no time anywhere else
         var moment = moment
-        if moment.clock == nil, before.count == 1, let number = Number.at(0, in: before), number.ending == nil, number.value < 24 {
+        if moment.clock == nil, let number = Number.at(0, in: before), number.length == before.count, number.ending == nil, number.value < 24 {
             moment.clock = .init(hour: number.value, minute: 0)
             before = []
         }
@@ -446,7 +448,11 @@ private struct Request {
 
     /// "boşsam", "gelirsen", "biterse": a condition the model has to read. Names and common nouns keep their letters.
     private static func isCondition(_ word: Word) -> Bool {
-        guard word.said.first?.isUppercase != true, !["aksam", "masa", "kasa", "pasta", "ayse"].contains(word.plain) else { return false }
+        word.said.first?.isUppercase != true && soundsLikeCondition(word)
+    }
+
+    static func soundsLikeCondition(_ word: Word) -> Bool {
+        guard !["aksam", "masa", "kasa", "pasta", "ayse"].contains(word.plain) else { return false }
         return ["sam", "sem", "san", "sen", "sa", "se"].contains { word.plain.hasSuffix($0) }
     }
 
