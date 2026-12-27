@@ -177,6 +177,8 @@ impl ClaudeCode {
                 "stream_event" if event.event.delta.kind == "text_delta" => self.pending += &event.event.delta.text,
                 "result" if std::mem::take(&mut self.is_interrupted) => self.is_answering = false,
                 "result" if event.is_error => {
+                    // nothing more comes, so there is nothing to interrupt before the next question
+                    self.is_answering = false;
                     let body = event.result.chars().take(400).collect();
                     return Err(event.api_error_status.map_or_else(|| BrainError::Refused(String::clone(&body)), |status| BrainError::Status { status, body: String::clone(&body) }));
                 }
@@ -235,5 +237,23 @@ mod tests {
         let broken = answer(r#"{"type":"result","is_error":true,"api_error_status":null,"result":"No connection"}"#).await;
         assert!(matches!(broken, Err(BrainError::Refused(why)) if why == "No connection"));
         assert!(matches!(answer(r#"{"type":"result","is_error":false,"result":"ok"}"#).await.as_deref(), Ok("ok")));
+    }
+
+    #[tokio::test]
+    async fn after_an_error_the_next_question_does_not_wait_for_the_end_of_the_last() {
+        // an interrupt is not answered with a result when nothing is being answered
+        let play = r#"read -r question; echo '{"type":"result","is_error":true,"result":"No connection"}'
+            while read -r message; do case "$message" in *control_request*) ;; *) echo '{"type":"result","result":"ok"}' ;; esac; done"#;
+        let mut command = Command::new("sh");
+        command.args(["-c", play]);
+        let mut claude = ClaudeCode::run(command, true).expect("started");
+        claude.ask("ok?", None).await.expect("asked");
+        assert!(matches!(claude.next_line().await, Err(BrainError::Refused(_))));
+        let again = async {
+            claude.ask("and now?", None).await?;
+            claude.whole().await
+        };
+        let answer = tokio::time::timeout(std::time::Duration::from_secs(5), again).await.expect("nobody waits");
+        assert_eq!(answer.expect("answered"), "ok");
     }
 }

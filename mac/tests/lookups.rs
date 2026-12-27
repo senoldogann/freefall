@@ -31,8 +31,10 @@ enum Turn {
     Rests(u64),
     /// The connection is gone, which is told once.
     Breaks,
+    /// Going on would cost the owner money, which is told once.
+    Costs,
 }
-use Turn::{Breaks, Rests, Says};
+use Turn::{Breaks, Costs, Rests, Says};
 
 struct Voice {
     answers: std::vec::IntoIter<Vec<Turn>>,
@@ -64,6 +66,7 @@ impl Mind for Voice {
         match self.now.pop_front() {
             Some(Says(line)) => Ok(Some(line.to_owned())),
             Some(Breaks) => Err(BrainError::Stopped("the line broke".into())),
+            Some(Costs) => Err(BrainError::Costs("beyond the plan".into())),
             Some(Rests(_)) | None => Ok(None),
         }
     }
@@ -196,6 +199,42 @@ async fn what_was_found_is_kept_when_an_earlier_search_failed() {
     assert!(run.asked[1].starts_with(results) && !run.asked[1].contains("altın"), "{}", run.asked[1]);
     // and nobody waits for one that is not there yet
     assert!(is_after(&run, 5), "{:?}", run.took);
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_owner_hears_what_was_found_beside_a_search_that_failed() {
+    let second_found = vec![Says("web \"sterlin 5 yok\""), Says("web \"bitcoin 2\"")];
+    let first_found = vec![Says("web \"bitcoin 2\""), Says("web \"sterlin 5 yok\"")];
+    let (again, nothing, ends) = (vec![Says("web \"sterlin 4\"")], vec![], vec![Says("answer \"Tamam.\"")]);
+    let both = "bitcoin 2: bulundu sterlin 4: bulundu";
+    for (answers, heard) in [
+        (vec![second_found.clone(), again.clone()], both),
+        (vec![first_found, again.clone()], both),
+        // whatever is asked once more is heard once, and what fails twice loses nothing
+        (vec![second_found.clone(), vec![Says("web \"sterlin 4\""), Says("web \"bitcoin 2\"")]], "sterlin 4: bulundu bitcoin 2: bulundu"),
+        (vec![second_found.clone(), vec![Says("web \"sterlin 3 yok\"")], again.clone()], both),
+        // half of it is not taken for all of it, and what he writes himself is all there is to hear
+        (vec![second_found.clone(), nothing.clone(), again.clone()], both),
+        (vec![second_found.clone(), nothing, ends.clone()], "Tamam."),
+        // after a step it was looked up for that step
+        (vec![second_found, vec![Says("home"), Says("web \"sterlin 4\"")]], "sterlin 4: bulundu"),
+    ] {
+        let run = run(answers, None, None).await;
+        assert!(matches!(&run.outcome, Ok(Outcome::Answer(text)) if text == heard), "{:?} instead of {heard}", run.outcome);
+        assert!(run.asked[1].contains("has not heard"), "{}", run.asked[1]);
+    }
+    let nothing_found = run(vec![vec![Says("web \"sterlin 5 yok\"")], ends], None, None).await;
+    assert!(!nothing_found.asked[1].contains("has not heard"), "{}", nothing_found.asked[1]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn what_ended_an_answer_meanwhile_counts_after_a_failed_search_only_if_it_costs() {
+    let (first, again) = (Says("web \"sterlin 5 yok\""), vec![Says("web \"sterlin 4\"")]);
+    let costs = run(vec![vec![first, Rests(1), Costs], again.clone()], None, None).await;
+    assert!(matches!(costs.outcome, Err(AgentError::Brain(BrainError::Costs(_)))), "{:?}", costs.outcome);
+    assert_eq!((costs.left.len(), costs.asked.len()), (1, 1), "nothing more is asked");
+    let broke = run(vec![vec![first, Rests(1), Breaks], again], None, None).await;
+    assert!(matches!(&broke.outcome, Ok(Outcome::Answer(text)) if text == "sterlin 4: bulundu") && is_after(&broke, 9), "{:?} after {:?}", broke.outcome, broke.took);
 }
 
 #[tokio::test(start_paused = true)]

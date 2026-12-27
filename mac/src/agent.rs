@@ -378,6 +378,8 @@ pub struct Agent<'a, D, M> {
     steps: Vec<atlas::Step>,
     /// The answers from the internet that are awaited already, in the order of the lines that come next and ask for them.
     lookups: VecDeque<Answer>,
+    /// What he would have been told if a question beside it had not failed, with the line it came of. He hears it with the next answer.
+    unheard: Vec<(String, String)>,
     notify: &'a (dyn Fn(Event) + Sync),
 }
 
@@ -493,7 +495,7 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
         let said = task.facts.iter().chain(&task.his).fold(Said::new(&[task.request, task.words]), |said, text| said.and(text));
         Self {
             phone, catalog, task, record: Record::default(), now, panel: None, is_unseen: false, moving: None, early: None, left_writing: None, has_changed_something: false, is_just_opened: false, unmoved: None, switched: Vec::new(), gap: None, written: Vec::new(),
-            trail: Vec::new(), way: Vec::new(), was_harmless: false, denials: 0, calls: MOST_CALLS, parts: Vec::new(), misfits: 0, told: Vec::new(), people: Vec::new(), said, steps: Vec::new(), lookups: VecDeque::new(), notify,
+            trail: Vec::new(), way: Vec::new(), was_harmless: false, denials: 0, calls: MOST_CALLS, parts: Vec::new(), misfits: 0, told: Vec::new(), people: Vec::new(), said, steps: Vec::new(), lookups: VecDeque::new(), unheard: Vec::new(), notify,
         }
     }
 
@@ -571,8 +573,8 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
             (self.notify)(Event::Starting { what: "Düşünüyorum".into(), doing: Doing::Thinking });
         }
         let mut walk = Walk { results: Vec::new(), end: None, wants_picture: false, does_not_fit: false };
-        // what our app said, as long as nothing else came after it
-        let mut said: Vec<String> = Vec::new();
+        // what our app said and to which line, as long as nothing else came after it
+        let mut said: Vec<(String, String)> = Vec::new();
         let mut is_question = false;
         let mut explained: Vec<String> = Vec::new();
         loop {
@@ -590,7 +592,7 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
                 }
                 // the app has told everything there is to tell
                 if !said.is_empty() && self.task.book.missing().is_none() {
-                    let text = said.join(" ");
+                    let text = self.unheard.drain(..).chain(said).map(|(_, text)| text).collect::<Vec<_>>().join(" ");
                     walk.end = Some(if is_question { Outcome::Answer(text) } else { Outcome::Done(text) });
                 }
                 return Ok(walk);
@@ -647,10 +649,15 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
                 Ok(_) => self.way.push(named),
                 Err(_) => {}
             }
+            if !matches!(next, Ok(Next::Said { .. }) | Err(_)) {
+                self.unheard.clear();
+            }
             match next {
                 Ok(Next::Line) => said.clear(),
                 Ok(Next::Said { text, is_question: asked }) => {
-                    said.push(text);
+                    // asked once more, it is told once
+                    self.unheard.retain(|(before, _)| *before != line);
+                    said.push((line, text));
                     is_question = asked;
                 }
                 Ok(Next::End(outcome)) => {
@@ -674,10 +681,22 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
                     return Ok(walk);
                 }
                 Err(Stop::Refused(_)) => {
+                    // whatever else went wrong while somebody read ahead ended an answer that nobody needs any more
+                    if let Some(error @ BrainError::Costs(_)) = lines.broken.take() {
+                        return Err(error.into());
+                    }
                     walk.does_not_fit = self.denials == denials && self.phone.is_in_reach();
-                    for (line, found) in self.found_meanwhile(&mut lines) {
-                        walk.results.push(format!("{line}: <web>{found}</web>"));
-                        self.way.push(line);
+                    if line.starts_with("web ") {
+                        for (line, found) in self.found_meanwhile(&mut lines) {
+                            (self.notify)(Event::Step { line: line.clone(), ms: 0.0, problem: None });
+                            walk.results.push(format!("{line}: <web>{found}</web>"));
+                            self.way.push(line.clone());
+                            said.push((line, found));
+                        }
+                        self.unheard.append(&mut said);
+                        if !self.unheard.is_empty() {
+                            walk.results.push(UNHEARD.into());
+                        }
                     }
                     return Ok(walk);
                 }
@@ -836,6 +855,7 @@ fn by_name(line: &str, action: &Action, seen: &Screen) -> String {
 }
 
 const NO_PICTURE: &str = "there is a password on this page, so it cannot be looked at; use the names of the list";
+const UNHEARD: &str = "The owner has not heard the answers above yet. If only web lines follow now, he hears them together with what those find; otherwise say them in your answer.";
 const PICTURE_FAILED: &str = "no picture can be taken now; go on with the names of the list";
 
 fn ms(since: Instant) -> f64 {
