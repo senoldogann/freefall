@@ -345,8 +345,9 @@ private struct Request {
 
     var reminder: Order? {
         // Only the owner's own task: a dative recipient alone, -masını or an imperative is somebody else's job.
-        guard let verb = rest.firstIndex(where: isReminderWord), verb == rest.count - 1, moment.days.isEmpty else { return nil }
-        var left = Array(rest[..<verb])
+        guard let verb = rest.firstIndex(where: isReminderWord), verb == 0 || verb == rest.count - 1, moment.days.isEmpty else { return nil }
+        var left = rest
+        left.remove(at: verb)
         if left.last?.plain == "var" { left.removeLast() }
         guard let last = left.last else { return nil }
         let lastPlain = last.plain
@@ -357,7 +358,8 @@ private struct Request {
             if let ending = word.ending { return ["a", "e", "ya", "ye"].contains(ending) }
             return word.plain.count > 3 && ["a", "e", "ya", "ye"].contains { word.plain.hasSuffix($0) }
         }
-        if hasDative && !isOwn { return nil }
+        // "hatırlat Ali'ye süt almayı" may be Ali's task, "Ali'ye süt almayı hatırlat" is his own
+        if hasDative && (!isOwn || verb == 0) { return nil }
         // "cuma raporunu hatırlat": the report of every Friday, or on Friday
         if left.count == 1, !isOwn, moment.clock == nil, moment.day != nil || moment.part != nil { return nil }
         let action: Word?

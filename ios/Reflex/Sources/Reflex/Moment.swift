@@ -65,6 +65,8 @@ struct TimeReader {
                     moment.days.formIntersection(days)
                     guard !moment.days.isEmpty else { return nil }
                 }
+                // "her sabah her akşam" are two alarms
+                guard part == nil || moment.part == nil || moment.part == part else { return nil }
                 moment.part = part ?? moment.part
                 at += length
             } else if let (day, length) = day(at, in: all) {
