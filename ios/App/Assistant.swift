@@ -878,7 +878,14 @@ final class Assistant {
     private func isAboutLeft() -> Bool {
         guard let left else { return false }
         switch LeftBehind.meaning(of: heard) {
-        case .goOn: waitAgain(for: left)
+        case .goOn:
+            // the Mac takes it up by these words, also after he has had something else done
+            if link.isConnected {
+                self.left = nil
+                return false
+            }
+            hasMovedOn = false
+            waitAgain(for: left)
         case .drop:
             (stopped, self.left) = (left.id.uuidString, nil)
             if link.isConnected { link.send(.stop(left.id.uuidString)) }
@@ -903,9 +910,11 @@ final class Assistant {
     }
 
     private func pairingChanged() {
-        let hadOldWork = shownJob != nil || (errand != nil && wasSent) || (phase == .asking && deciding == nil)
+        let hadOldWork = shownJob != nil || left != nil || (errand != nil && wasSent) || (phase == .asking && deciding == nil)
         job = nil
         stopped = nil
+        // another Mac must not do again what the one before may have done
+        (left, hasMovedOn) = (nil, false)
         toldAddress = nil
         doing = nil
         planTimeout?.cancel()
