@@ -70,11 +70,10 @@ jobs:
       - uses: actions/checkout@v5
       - uses: actions/cache@v4
         with:
-          path: |
-            ios/Reflex/.build
-            ios/Looks/.build
-          key: packages-${{ hashFiles('ios/Reflex/Package.swift', 'ios/Looks/Package.swift') }}
-          restore-keys: packages-
+          # not that of the looks: it remembers where the Metal compiler was mounted, which is another place on the next machine
+          path: ios/Reflex/.build
+          key: reflex-${{ hashFiles('ios/Reflex/Package.swift') }}
+          restore-keys: reflex-
       # The tests of the looks draw, and one process draws on one core only. The last of the three takes whatever the other two leave out,
       # so a new test always runs. SwiftPM lets several work on one build only without its lock; nothing is built any more then.
       - name: Test Reflex and Looks in parallel
