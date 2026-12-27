@@ -45,7 +45,7 @@ pub struct LocalPhone {
     /// Open only while something is done.
     phone: Option<Phone>,
     secrets: KnownSecrets,
-    /// The app the owner was in last, besides ours.
+    /// Where the owner was last, besides our app: another one, or the home screen.
     last_app: Option<String>,
     /// Tells when the phone is locked or opened, so that nobody has to ask before every step: asking takes most of a second.
     news: Option<News>,
@@ -196,7 +196,7 @@ impl LocalPhone {
         let last_app = self.last_app.clone().unwrap_or_else(|| HOME_SCREEN.to_owned());
         let reply = self.carry_out(op, &last_app).await;
         if let BridgeReply::Screen { screen, .. } | BridgeReply::Acted { screen: Some(screen), .. } = &reply
-            && ![guard::OWN, HOME_SCREEN, ""].contains(&screen.bundle_id.as_str())
+            && ![guard::OWN, ""].contains(&screen.bundle_id.as_str())
         {
             self.last_app = Some(screen.bundle_id.clone());
         }
