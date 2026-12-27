@@ -9,6 +9,7 @@ use std::collections::BTreeSet;
 use std::fmt::Debug;
 use std::net::{IpAddr, Ipv4Addr};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use astro_dnssd::{ServiceBrowserBuilder, ServiceEventType};
@@ -247,8 +248,9 @@ pub struct Way {
     last: Option<IpAddr>,
     anywhere: Option<Anywhere>,
     owned: Option<OwnedAddress>,
-    /// Whether the phone, at the address its app has told, said that it does not know this Mac.
-    is_unknown: bool,
+    /// Whether the phone, at the address its app has told, said that it does not know this Mac. Shared with whoever talks to the app while
+    /// this looks for the phone.
+    is_unknown: Arc<AtomicBool>,
     /// Whether Tailscale said nothing the last time. The phone is looked for every two seconds, and once is enough for the log.
     is_blind: bool,
     /// How it was reached the last time.
@@ -266,7 +268,7 @@ const MOST_DISTURBANCES: usize = 3;
 
 impl Way {
     pub fn new(udid: &str, anywhere: Option<Anywhere>) -> Self {
-        Self { udid: udid.to_owned(), last: None, anywhere, owned: None, is_unknown: false, is_blind: false, came_by: None, hope: Hope::NONE, reader_began: None, disturbances: 0 }
+        Self { udid: udid.to_owned(), last: None, anywhere, owned: None, is_unknown: Arc::default(), is_blind: false, came_by: None, hope: Hope::NONE, reader_began: None, disturbances: 0 }
     }
 
     /// Whether the phone's screen reader may be ended now without having to wait for the next one. It counts as done.
@@ -296,7 +298,12 @@ impl Way {
 
     /// Whether the phone has forgotten this Mac, so that nobody gets to it from outside.
     pub fn is_unknown(&self) -> bool {
-        self.is_unknown
+        self.is_unknown.load(Ordering::Relaxed)
+    }
+
+    /// One that stands here while the other looks for the phone, and hears of it when that finds out that this Mac is unknown.
+    pub fn in_place_of(other: &Self, anywhere: Option<Anywhere>) -> Self {
+        Self { is_unknown: other.is_unknown.clone(), ..Self::new(&other.udid, anywhere) }
     }
 
     /// The phone rang.
@@ -334,7 +341,7 @@ impl Way {
             let proxy = CoreDeviceProxy::connect(&cable).await.map_err(on_phone("tunnel"))?;
             return through(proxy, Kind::Cable, None).await.map_err(on_phone("tunnel"));
         }
-        if self.is_unknown {
+        if self.is_unknown() {
             // the owner may have introduced this Mac anew
             self.anywhere = store::anywhere(&self.udid)?;
         }
@@ -379,12 +386,12 @@ impl Way {
                 Ok(Found::Anywhere((stream, port))) => match remote::identify(stream, known, port, &there.record).await {
                     Ok((id, route)) if remote::is_phone(id.as_deref(), &self.udid) => {
                         self.owned = Some(known);
-                        self.is_unknown = false;
+                        self.is_unknown.store(false, Ordering::Relaxed);
                         return Ok(Found::Anywhere(route));
                     }
                     Ok(_) => {}
                     // one that is only out of reach later has not learned to know it in between
-                    Err(failure) => self.is_unknown |= failure.is_unknown(),
+                    Err(failure) => drop(self.is_unknown.fetch_or(failure.is_unknown(), Ordering::Relaxed)),
                 },
                 Ok(Found::AtHome(door)) => home = Some(Ok(door)),
                 Err(error) => home = Some(Err(error)),
@@ -404,7 +411,7 @@ impl Way {
             store::keep_place(address.ip(), there.port)?;
             self.anywhere = Some(Anywhere { address: address.ip(), ..there });
             self.owned = Some(address);
-            self.is_unknown = false;
+            self.is_unknown.store(false, Ordering::Relaxed);
             info!("the phone's new address is saved");
             return Ok(Found::Anywhere(route));
         }
@@ -676,6 +683,14 @@ mod tests {
             assert_eq!(first_of(&mut calls, home).await, Ok(Found::Anywhere(())));
             assert!(back.elapsed() <= Duration::from_millis(500), "back after {late:?}, let in {:?} later", back.elapsed());
         }
+    }
+
+    #[test]
+    fn whoever_stands_in_hears_that_the_mac_is_unknown() {
+        let way = Way::new("phone", None);
+        let stand_in = Way::in_place_of(&way, None);
+        way.is_unknown.store(true, Ordering::Relaxed);
+        assert!(stand_in.is_unknown());
     }
 
     #[test]
