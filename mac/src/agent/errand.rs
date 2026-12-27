@@ -38,10 +38,19 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         if let Some(place) = place.filter(|_| self.task.web.is_some()) {
             return self.look_up(&format!("{place}, {day}: hava nasıl olacak, en düşük ve en yüksek sıcaklık kaç derece?")).await;
         }
-        let app = self.catalog.name(WEATHER).filter(|_| place.is_none() && self.phone.is_in_reach()).map(str::to_owned);
-        let Some(app) = app else { return Err(Stop::Refused(why)) };
-        self.open(&app, None).await?;
-        Ok(Next::Instead { line: format!("open \"{app}\""), text: format!("the phone cannot tell it by itself, so {app} is open; go on there") })
+        let Some(app) = self.catalog.name(WEATHER).filter(|_| self.phone.is_in_reach()).map(str::to_owned) else { return Err(Stop::Refused(why)) };
+        // whoever thinks without a search of the internet
+        let line = match place {
+            Some(place) => {
+                self.find(&app, place).await?;
+                format!("find \"{app}\" \"{place}\"")
+            }
+            None => {
+                self.open(&app, None).await?;
+                format!("open \"{app}\"")
+            }
+        };
+        Ok(Next::Instead { line, text: format!("the phone cannot tell it by itself, so {app} is open; go on there") })
     }
 
     /// Puts whom the owner means in the place of every name in braces, as his contacts write it. The list of them stays on the phone.
