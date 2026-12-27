@@ -429,13 +429,14 @@ final class Assistant {
         guard followUp.isDue, island.isShown || UIApplication.shared.applicationState == .active else { return rest(for: time) }
         isListeningOn = true
         do {
-            let words = try await ear.listen()
+            let words = try await ear.listenOn()
             guard !Task.isCancelled else { return await ear.finish() }
+            link.send(.note("listens on, app is \(Self.place)"))
             island.show(IslandState(phase: .listening, text: status, altitude: altitude, inquiry: nil, outfit: Wardrobe.outfit, doing: nil))
             follow(words, for: FollowUp.patience)
         } catch {
             guard !Task.isCancelled else { return }
-            link.send(.note("does not listen on: \(error)"))
+            link.send(.note("does not listen on, app is \(Self.place): \(error)"))
             isListeningOn = false
             rest(for: time)
         }

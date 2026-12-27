@@ -56,7 +56,13 @@ final class Ear {
     }
 
     /// Everything understood so far, again and again as it grows. Ends when `finish` is called.
-    func listen() async throws -> AsyncThrowingStream<String, any Error> {
+    func listen() async throws -> AsyncThrowingStream<String, any Error> { try await listen(Microphone.takeSession) }
+
+    /// The same right after an answer to what was spoken: the session of that talk is still ours. Behind another app iOS lets nobody make one active
+    /// again ("cannot interrupt others", 2026-12-27), so it is not asked.
+    func listenOn() async throws -> AsyncThrowingStream<String, any Error> { try await listen {} }
+
+    private func listen(_ takeSession: @escaping @Sendable () throws -> Void) async throws -> AsyncThrowingStream<String, any Error> {
         guard Sound.canBeHeard(by: .sharedInstance()) else { throw Failure.noMicrophone }
         if AVAudioApplication.shared.recordPermission == .undetermined, UIApplication.shared.applicationState == .background {
             // iOS gives a button 30 seconds, and the owner may think about its question for longer
@@ -68,16 +74,16 @@ final class Ear {
         // what is said before the recognizer is ready waits in the stream
         #if DEBUG
         if let rehearsal {
-            try await microphone.open { _ in }
+            try await microphone.open(takeSession) { _ in }
             try rehearse(rehearsal.speech, into: sound, end: rehearsal.end)
         } else {
-            try await openMicrophone {
+            try await openMicrophone(takeSession) {
                 sound.yield($0)
                 Timing.mark("first sound")
             }
         }
         #else
-        try await openMicrophone { sound.yield($0) }
+        try await openMicrophone(takeSession) { sound.yield($0) }
         #endif
         let transcriber: DictationTranscriber
         let (stream, input) = AsyncStream<AnalyzerInput>.makeStream()
@@ -145,13 +151,13 @@ final class Ear {
 
     /// Behind other apps iOS refuses now and then although the island is there (2026-12-25, 18 s after the last answer). Asked once
     /// more it may agree; otherwise the app has to come to the front for it, which takes a second and a half and is seen.
-    private func openMicrophone(_ take: @escaping @Sendable (AVReadOnlyAudioPCMBuffer) -> Void) async throws(Failure) {
+    private func openMicrophone(_ takeSession: @escaping @Sendable () throws -> Void, _ take: @escaping @Sendable (AVReadOnlyAudioPCMBuffer) -> Void) async throws(Failure) {
         do {
-            try await microphone.open(take)
+            try await microphone.open(takeSession, take)
         } catch {
             guard case .closed = error, UIApplication.shared.applicationState == .background else { throw error }
             try? await Task.sleep(for: Self.beforeSecondTry)
-            try await microphone.open(take)
+            try await microphone.open(takeSession, take)
             Timing.mark("microphone at the second try")
         }
     }
@@ -238,13 +244,17 @@ private actor Microphone {
     /// and what is said in that time is lost (iPhone 17 Pro Max, iOS 27.2, 2026-12-25).
     private var engine: AVAudioEngine?
 
-    func open(_ take: @escaping @Sendable (AVReadOnlyAudioPCMBuffer) -> Void) throws(Ear.Failure) {
+    static func takeSession() throws {
+        let session = AVAudioSession.sharedInstance()
+        try session.setCategory(.playAndRecord, mode: .spokenAudio, options: [.defaultToSpeaker, .allowBluetoothHFP, .duckOthers])
+        try session.setActive(true)
+    }
+
+    func open(_ takeSession: @Sendable () throws -> Void, _ take: @escaping @Sendable (AVReadOnlyAudioPCMBuffer) -> Void) throws(Ear.Failure) {
         // one that is still open, because the owner changed their mind twice while it opened, ends first
         close()
         do {
-            let session = AVAudioSession.sharedInstance()
-            try session.setCategory(.playAndRecord, mode: .spokenAudio, options: [.defaultToSpeaker, .allowBluetoothHFP, .duckOthers])
-            try session.setActive(true)
+            try takeSession()
             let engine = AVAudioEngine()
             self.engine = engine
             let format = engine.inputNode.outputFormat(forBus: 0)
