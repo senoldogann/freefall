@@ -4,6 +4,7 @@
 use std::time::{Duration, Instant};
 
 use freefall::ax::{self, Act, Element, ObjectRef};
+use freefall::core::action::Direction;
 use freefall::core::command::{Command, Place};
 use freefall::core::layout::Layout;
 use freefall::core::screen::Screen;
@@ -133,6 +134,19 @@ fn built(element: &Element) -> String {
     format!("kind {kind} traits {traits:x} id {identifier:?} label of {} at {:.0},{:.0} {:.0}x{:.0}, {} children", element.label.chars().count(), frame.x, frame.y, frame.width, frame.height, element.children.len())
 }
 
+/// By how many points most of what stands on both pages has moved. No text of it is printed.
+fn went(before: &Screen, after: &Screen) -> String {
+    let mut moves: Vec<i64> = after.items.iter().filter(|item| !item.label.is_empty()).filter_map(|item| {
+        let mut same = before.items.iter().filter(|old| old.label == item.label && old.role == item.role);
+        same.next().filter(|_| same.next().is_none()).map(|old| (old.frame.y - item.frame.y).round() as i64)
+    }).filter(|by| by.abs() > 2).collect();
+    moves.sort_unstable();
+    match moves.get(moves.len() / 2) {
+        Some(by) => format!("went {by} points ({} on both of {} and {})", moves.len(), before.items.len(), after.items.len()),
+        None => format!("shares nothing that moved (items {} and {})", before.items.len(), after.items.len()),
+    }
+}
+
 async fn run(phone: &mut Phone, what: &str, rest: &str, opened: &mut Vec<i64>) -> Outcome<String> {
     let start = Instant::now();
     Ok(match what {
@@ -233,6 +247,22 @@ async fn run(phone: &mut Phone, what: &str, rest: &str, opened: &mut Vec<i64>) -
             first.sort_by(f64::total_cmp);
             again.sort_by(f64::total_cmp);
             format!("{lines} lines, first {:.0} ({:.0} to {:.0}), again {:.0} ({:.0} to {:.0})", first[times / 2], first[0], first[times - 1], again[times / 2], again[0], again[times - 1])
+        }
+        // finger:flick or finger:slide, with " up" for the other way: how far the page has gone when the finger is off it and when it rests
+        "finger" => {
+            let (how, direction) = if let Some(how) = rest.strip_suffix(" up") { (how, Direction::Up) } else { (rest, Direction::Down) };
+            let before = freefall::agent::read(phone, "", &Screen::default()).await?;
+            let (from, to) = freefall::watch::finger(&before, direction);
+            let start = Instant::now();
+            match how {
+                "flick" => phone.drag(from, to, Duration::from_millis(220)).await?,
+                "slide" => phone.slide(from, to).await?,
+                _ => return Err("flick or slide?".into()),
+            }
+            let took = ms(start);
+            tokio::time::sleep(Duration::from_millis(1800)).await;
+            let after = freefall::agent::read(phone, "", &before).await?;
+            format!("finger {:.0} points in {took:.0} ms, page {}", (from.y - to.y) * before.frame.height, went(&before, &after))
         }
         // to the top, by touching the status bar
         "top" => {

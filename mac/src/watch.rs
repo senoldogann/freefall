@@ -211,7 +211,8 @@ pub fn finger(now: &Screen, direction: Direction) -> (Spot, Spot) {
 
 /// How a finger moves a page it reads: it slows down and rests before it lifts, because a page rolls on by about
 /// half the speed at which the finger left it. The last steps are tiny and apart, which is what stops the roll;
-/// resting alone does not. Each point with the wait after it; the whole takes about 298 ms.
+/// resting alone does not. Each point with the wait after it; the whole takes about 298 ms. On a long page in Safari
+/// (2026-12-27, iOS 27.2) the page kept lines of the one before 7 of 7 times, with a straight finger 2 of 7.
 pub fn movement(start: Spot, end: Spot) -> Vec<(Spot, Duration)> {
     let at = |part: f64| Spot { x: start.x + (end.x - start.x) * part, y: start.y + (end.y - start.y) * part };
     // steady, then each step half the one before, so the speed only ever falls
