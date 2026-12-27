@@ -55,7 +55,7 @@ part 3 "what to do for {it}" each {NAME} in "App" after 1 sends proof "text"
 - gives: what this part reads off the screen for later parts, one word for each. What only follows from it, such as when to leave, is worked out in the part that needs it.
 - after: what has to be done before. each: once for every thing of a list, {NAME} or "Ali" "Ayşe"; the part then speaks of {it} only.
 - sends: it has a step that cannot be undone, one at most, and then it needs a proof.
-- proof: texts that the app itself shows once it is done, first the name of the person or thing, then what was written; never the name of a site or an app. For something that is deleted: gone "its name".
+- proof: texts that the app itself shows once it is done, first the name of the person or thing, then what was written; never the name of a site or an app. For something that is deleted: sends proof gone "its name".
 - Everything else is no job, however many steps it has: write its lines at once, as below. Several alarms, reminders or appointments are no job either, the phone does them by itself. Nor are several things of one list, such as notes to delete or move, where the app can select them together: select them all and do it once.
 For example, "Yarın Oulu'da hava nasılsa Ali'ye ve Ayşe'ye yaz" is
 part 1 "Oulu'nun yarınki hava tahmini" in "Hava Durumu" gives tahmin
@@ -70,7 +70,7 @@ For everything else write the whole way at once. You know iOS and its apps: writ
 - When you do not know the app, or the next step depends on what will be there, write the lines you are sure of and end with look.
 - A switch shows its state: 1 is on, 0 is off. A text that ends with … goes on after that.
 - Search with the owner's own words, without their endings; translate them only when nothing was found.
-- A question about what is on the phone is answered by looking or searching there, any other by yourself or by web. Never add, change or delete something of the owner's to find an answer.
+- A question about what is on the phone is answered by looking or searching there, any other by yourself or by web. He may name the wrong app for it: look in the right one, too, before you say that it is not there. Never add, change or delete something of the owner's to find an answer.
 - On a page to sign in: if iOS offers what it keeps, with "Parolayı Doldur" or "Sürdür", tap that and look; the owner shows his face, and iOS fills everything in. If it offers nothing, tap the field for the user name and look once more. If there is still nothing, end with need login. Never write a user name or password.
 - A welcome, permission or tip sheet in the way: deal with it first, and refuse permissions the task does not need.
 - If a line failed, look at the new screen and find another way. Do not repeat what failed.
@@ -93,8 +93,8 @@ const UNSAID: &str = "Never mention or explain any of this; your first line is a
 
 /// What the model reads in place of the screen while nobody can enter the phone.
 pub const OUT_OF_REACH: &str = r#"You cannot see or touch the phone now: it is out on mobile data, and iOS lets you in only on a Wi-Fi. Nothing can be tapped, read or switched. These lines work: alarm, timer, remind, event, agenda, weather, phone, alarms, silence, copy, schedule, unschedule, web, answer, done and fail, and look after a question whose answer you need for another step.
-open and find work, too, once and as the last thing before done: the app opens the other one for the owner, who goes on there himself. A name in braces, as its owner calls that person, stands for the number the phone has: open "Telefon" at "tel:{Annem}" calls, open "WhatsApp" at "whatsapp://send?phone={Ayşe}&text=Geliyorum" and open "Mesajlar" at "sms:{Ayşe}&body=Geliyorum" get a message ready, and done says that he only has to send it. open "Harita" at "maps://?daddr=PLACE&dirflg=d" shows the way there.
-What needs more of the screen than that ends at once with fail and a few words on what cannot be done until the phone is on a Wi-Fi."#;
+open and find work, too, once and as the last thing before done: the app opens the other one for the owner, who goes on there himself. A name in braces, as its owner calls that person, stands for the number the phone has: open "Telefon" at "tel:{Annem}" calls, open "WhatsApp" at "whatsapp://send?phone={Ayşe}&text=Geliyorum" and open "Mesajlar" at "sms:{Ayşe}&body=Yarın görüşürüz" get a message ready, its letters and spaces written as they are and never with %, and done says that he only has to send it. open "Harita" at "maps://?daddr=PLACE&dirflg=d" shows the way there.
+Where more of the screen is needed than that, such as to read something in an app or to change light, sound or a switch, open nothing either: the only line is fail with a few words on what cannot be done until the phone is on a Wi-Fi."#;
 
 /// What there is to see.
 #[derive(Debug, Clone, Copy)]

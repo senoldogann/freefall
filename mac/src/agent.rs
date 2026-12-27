@@ -21,7 +21,7 @@ use tokio::time::Instant;
 
 use crate::abilities::{self, Deed, Work};
 use crate::afar;
-use crate::ax::{self, AxError, Element};
+use crate::ax::{self, AxError, Element, ObjectRef};
 use crate::brain::BrainError;
 use crate::core::action::{self, Action, Aim, Unreadable};
 use crate::core::atlas::{self, Atlas, Said, Told};
@@ -229,8 +229,17 @@ struct Moving {
 /// Why a step was not taken. The model reads it.
 struct Refusal {
     why: String,
+    trace: Trace,
+}
+
+/// What a step that was not taken has left behind.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Trace {
+    Nothing,
     /// The phone was told to do something, and nobody knows whether anything came of it.
-    may_have_worked: bool,
+    Unknown,
+    /// Nothing, if this has just made way for something else. The phone gives the same answer when it could not do something.
+    Gone(ObjectRef),
 }
 
 enum Stop {
@@ -254,12 +263,17 @@ impl<E: Into<AgentError>> From<E> for Stop {
 }
 
 fn refuse<T>(why: impl Into<String>) -> Result<T, Stop> {
-    Err(Stop::Refused(Refusal { why: why.into(), may_have_worked: false }))
+    Err(Stop::Refused(Refusal { why: why.into(), trace: Trace::Nothing }))
 }
 
 /// The same after the phone was told to do it.
 fn doubt<T>(why: impl Into<String>) -> Result<T, Stop> {
-    Err(Stop::Refused(Refusal { why: why.into(), may_have_worked: true }))
+    Err(Stop::Refused(Refusal { why: why.into(), trace: Trace::Unknown }))
+}
+
+/// The same for something that does not seem to be there any more.
+fn miss<T>(object: ObjectRef) -> Result<T, Stop> {
+    Err(Stop::Refused(Refusal { why: "it is gone".into(), trace: Trace::Gone(object) }))
 }
 
 enum Next {
@@ -268,8 +282,8 @@ enum Next {
     Said { text: String, is_question: bool },
     /// The model has to read this before it goes on.
     Read(String),
-    /// It could not be done like this, and these lines lead there all the same.
-    Instead { why: String, lines: Vec<String> },
+    /// The same after something else was done that leads there, too. That line is the one that worked.
+    Instead { line: String, text: String },
     /// The model has to see the screen, with a picture or without.
     Show { picture: bool },
     End(Outcome),
@@ -519,6 +533,7 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
         // what our app said, as long as nothing else came after it
         let mut said: Vec<String> = Vec::new();
         let mut is_question = false;
+        let mut explained: Vec<String> = Vec::new();
         loop {
             let line = tokio::select! {
                 line = lines.next_whole() => line?,
@@ -545,13 +560,21 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
             let (start, denials) = (Instant::now(), self.denials);
             let mut named = line.clone();
             let next = match action::parse(&line) {
+                // a step may be hidden in what was passed over; what came before it is done all the same and must not be done twice
+                Ok(Action::Done(_)) if walk.results.is_empty() && !explained.is_empty() => refuse(format!(
+                    "not ended yet, because this was no action line and nothing came of it: {}\nIf a step was meant by it, write that step alone on its line. Everything that was ok before is done and must not be repeated. If nothing is missing, write only done.",
+                    explained.join("\n")
+                )),
                 Ok(action) => {
                     (self.notify)(Event::Starting { what: narrate(&action, &seen), doing: doing(&action) });
                     named = by_name(&line, &action, &seen);
                     self.take(action, &seen, lines.coming()).await
                 }
                 // whoever does otherwise than what is remembered sometimes explains that first; his way follows all the same
-                Err(Unreadable::Talk(_)) if walk.results.is_empty() => continue,
+                Err(Unreadable::Talk(words)) if walk.results.is_empty() => {
+                    explained.push(words);
+                    continue;
+                }
                 Err(error) => refuse(error.to_string()),
             };
             let next = match next {
@@ -562,24 +585,26 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
                 next => next,
             };
             let problem = match &next {
-                Err(Stop::Refused(Refusal { why, may_have_worked })) => {
-                    if *may_have_worked && self.gap.is_none() {
+                Err(Stop::Refused(Refusal { why, trace })) => {
+                    if *trace == Trace::Unknown && self.gap.is_none() {
                         self.gap = Some(self.way.len());
                     }
                     Some(why.clone())
                 }
-                Ok(Next::Instead { why, .. }) => Some(why.clone()),
                 _ => None,
             };
             (self.notify)(Event::Step { line: line.clone(), ms: ms(start), problem: problem.clone() });
             let result = match &next {
                 Ok(Next::Said { text, .. }) if line.starts_with("web ") => &format!("<web>{text}</web>"),
-                Ok(Next::Said { text, .. } | Next::Read(text)) => text,
+                Ok(Next::Said { text, .. } | Next::Read(text) | Next::Instead { text, .. }) => text,
                 _ => problem.as_deref().unwrap_or("ok"),
             };
             walk.results.push(format!("{line}: {result}"));
-            if next.is_ok() && !matches!(next, Ok(Next::Instead { .. })) {
-                self.way.push(named);
+            match &next {
+                // what stands there is read by the model, and is another thing the next time
+                Ok(Next::Instead { line, .. }) => self.way.extend([line.clone(), "look".to_owned()]),
+                Ok(_) => self.way.push(named),
+                Err(_) => {}
             }
             match next {
                 Ok(Next::Line) => said.clear(),
@@ -596,7 +621,13 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
                     return Ok(walk);
                 }
                 Ok(Next::Read(_)) => return Ok(walk),
-                Ok(Next::Instead { lines: others, .. }) => lines = Lines::Known(others.into_iter()),
+                Ok(Next::Instead { .. }) => {
+                    // the page is seen before the next line, so nobody goes back from it for a name
+                    self.is_just_opened = false;
+                    // whoever knew this line learns the other one
+                    walk.does_not_fit = true;
+                    return Ok(walk);
+                }
                 Ok(Next::Show { picture }) => {
                     walk.wants_picture = picture;
                     return Ok(walk);
@@ -639,19 +670,22 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
             Action::Open { app, link } if !self.phone.is_in_reach() => return self.visit(&app, link.as_deref()).await,
             Action::Find { app, words } if !self.phone.is_in_reach() => return self.visit_results(&app, &words).await,
             Action::Web(question) => return self.look_up(&question).await,
-            Action::Open { app, link } => self.open(&app, link.as_deref()).await?,
+            Action::Open { app, link: Some(link) } => return self.open_at(&app, &link).await,
+            Action::Open { app, link: None } => self.open(&app, None).await?,
             Action::Find { app, words } => self.find(&app, &words).await?,
             Action::Tap(aim) => {
-                let item = self.locate(&aim, seen, was_just_opened).await?;
-                if let Some(offer) = self.offer_behind(&item) {
-                    self.sign_in(&item, &offer).await?;
-                    // whatever stands on the page now, nobody may go on without having seen it
-                    return Ok(Next::Show { picture: false });
+                let tapped = self.tap(&aim, seen, was_just_opened).await;
+                let Err(Stop::Refused(Refusal { trace: Trace::Gone(object), .. })) = &tapped else { return tapped };
+                if matches!(aim, Aim::Number(_)) {
+                    return tapped;
                 }
-                // the heading of a page: the way leads through a page that is open already
-                if item.role != Role::Title {
-                    self.press(&item).await?;
+                self.now = self.glance().await?;
+                // what is still there may have been pressed all the same
+                if self.now.items.iter().any(|item| item.object == *object) {
+                    return tapped;
                 }
+                // results took the place of the list it stood in: by its name it is found among them
+                return self.tap(&aim, seen, false).await;
             }
             Action::Hold(aim) => {
                 let item = self.locate(&aim, seen, was_just_opened).await?;
@@ -690,7 +724,11 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
                 self.stir(QUIET).await?;
             }
             Action::Wait => {
+                let start = Instant::now();
                 self.stir(PATIENCE).await?;
+                while self.now.is_loading && start.elapsed() < ARRIVAL {
+                    self.stir(ARRIVAL.saturating_sub(start.elapsed())).await?;
+                }
             }
             Action::Expect(text) => {
                 self.expect(&text).await?;
@@ -714,7 +752,10 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
             }
             Action::Order(name, words) => {
                 let order = order::parse(&name, &words, now()).or_else(refuse)?;
-                return self.hand_over(order).await;
+                return match order.clone() {
+                    Order::Weather { place, .. } => self.tell_weather(order, place.as_deref()).await,
+                    _ => self.hand_over(order).await,
+                };
             }
             Action::Deed(deed) => return self.perform(deed).await,
             Action::Look => return Ok(Next::Show { picture: false }),

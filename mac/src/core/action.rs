@@ -103,7 +103,7 @@ pub fn parse(line: &str) -> Result<Action, Unreadable> {
     let (verb, rest) = line.split_once(char::is_whitespace).unwrap_or((line, ""));
     let rest = rest.trim();
     let unreadable = || Unreadable::Action(line.to_owned());
-    let words = || quoted(rest).map(|(text, _)| text).unwrap_or_else(|| rest.to_owned());
+    let words = || last_quoted(rest).unwrap_or_else(|| rest.to_owned());
     Ok(match verb.to_lowercase().as_str() {
         "open" | "launch" => {
             let (app, after) = quoted(rest).ok_or_else(unreadable)?;
@@ -118,14 +118,16 @@ pub fn parse(line: &str) -> Result<Action, Unreadable> {
         "hold" => Action::Hold(aim(rest).ok_or_else(unreadable)?.0),
         "type" => {
             let (aim, after) = aim(rest).ok_or_else(unreadable)?;
-            Action::Type(aim, quoted(after).ok_or_else(unreadable)?.0)
+            Action::Type(aim, last_quoted(after).ok_or_else(unreadable)?)
         }
         "set" => {
             let (aim, after) = aim(rest).ok_or_else(unreadable)?;
-            Action::Set(aim, quoted(after).ok_or_else(unreadable)?.0)
+            // numbers are often written without quotes
+            let bare = || Some(after.trim()).filter(|value| value.parse::<f64>().is_ok()).map(str::to_owned);
+            Action::Set(aim, quoted(after).map(|(value, _)| value).or_else(bare).ok_or_else(unreadable)?)
         }
         "enter" => Action::Enter,
-        "web" => Action::Web(quoted(rest).ok_or_else(unreadable)?.0),
+        "web" => Action::Web(last_quoted(rest).ok_or_else(unreadable)?),
         "scroll" if rest == "top" => Action::Top,
         "scroll" => Action::Scroll(direction(rest).ok_or_else(unreadable)?),
         "read" => {
@@ -146,7 +148,7 @@ pub fn parse(line: &str) -> Result<Action, Unreadable> {
         }
         "schedule" => {
             let (when, after) = quoted(rest).ok_or_else(unreadable)?;
-            Action::Schedule { when, task: quoted(after).ok_or_else(unreadable)?.0 }
+            Action::Schedule { when, task: last_quoted(after).ok_or_else(unreadable)? }
         }
         "unschedule" => Action::Unschedule(rest.parse().map_err(|_| unreadable())?),
         "part" => Action::Part(line.to_owned()),
@@ -214,6 +216,16 @@ pub fn all_quoted(text: &str) -> Vec<String> {
     found
 }
 
+/// The quoted text that a line ends with. Quotes inside it are sometimes not written as \", and it must not be cut off there: half of
+/// a message would be sent.
+pub fn last_quoted(text: &str) -> Option<String> {
+    let (words, after) = quoted(text)?;
+    let after = after.trim_end();
+    let Some(rest) = after.strip_suffix('"').filter(|rest| !rest.is_empty()) else { return Some(words) };
+    let (more, _) = quoted(&format!("\"{}\"", rest.replace("\\\"", "\"").replace('"', "\\\"")))?;
+    Some(format!("{words}\"{more}"))
+}
+
 /// The first quoted text and what follows it. A quote inside it is written \".
 pub fn quoted(text: &str) -> Option<(String, &str)> {
     let start = text.find('"')? + 1;
@@ -258,7 +270,14 @@ mod tests {
             ("tap 12", Action::Tap(Aim::Number(12))),
             ("tap \"Hakkında\"", Action::Tap(name("Hakkında"))),
             ("type 3 \"Ahmet \\\"Can\\\"\"", Action::Type(Aim::Number(3), "Ahmet \"Can\"".into())),
+            ("set 3 0", Action::Set(Aim::Number(3), "0".into())),
             ("type \"Ara\" \"pil\"", Action::Type(name("Ara"), "pil".into())),
+            ("type 3 \"Yarınki \"Toplantı\" iptal, \\\"Yemek\\\" \"kaldı\"\"", Action::Type(Aim::Number(3), "Yarınki \"Toplantı\" iptal, \"Yemek\" \"kaldı\"".into())),
+            ("schedule \"daily 08:00\" \"Ali'ye \"günaydın\" yaz\"", Action::Schedule { when: "daily 08:00".into(), task: "Ali'ye \"günaydın\" yaz".into() }),
+            ("web \"\"Dune\" filmi kaçta\"", Action::Web("\"Dune\" filmi kaçta".into())),
+            ("done \"Saat\" ", Action::Done("Saat".into())),
+            ("set \"Wi-Fi\" 0", Action::Set(name("Wi-Fi"), "0".into())),
+            ("set 7 \"0\"", Action::Set(Aim::Number(7), "0".into())),
             ("open \"Ayarlar\" at \"prefs:root=General\"", Action::Open { app: "Ayarlar".into(), link: Some("prefs:root=General".into()) }),
             ("open \"Saat\"", Action::Open { app: "Saat".into(), link: None }),
             ("find \"App Store\" \"Duolingo\"", Action::Find { app: "App Store".into(), words: "Duolingo".into() }),
@@ -286,7 +305,7 @@ mod tests {
 
     #[test]
     fn anything_else_is_refused() {
-        for line in ["tap", "tap now", "scroll left", "I will tap 3", "type 3 no quotes", "touch 2000 1", "open Saat", "keep saat", "keep \"15:00\""] {
+        for line in ["tap", "tap now", "scroll left", "I will tap 3", "type 3 no quotes", "set 7", "set 7 off", "set 3 to 1", "touch 2000 1", "open Saat", "keep saat", "keep \"15:00\""] {
             assert!(parse(line).is_err(), "{line}");
         }
         // who forgot the quotes meant to do something, who explains himself did not

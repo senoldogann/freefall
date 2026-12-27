@@ -174,6 +174,9 @@ const SHOWN: usize = 600;
 /// On a page with more than this of long texts it sees only their beginnings, or it would read for seconds.
 const MOST_SHOWN: usize = 6000;
 
+/// What a page says of itself while it has nothing else to say yet.
+const LOADING: [&str; 4] = [" yukleniyor ", " lutfen bekleyin ", " loading ", " ladataan "];
+
 /// Turns the elements of the app in front, its root first, into the list. `app` is its name.
 pub fn encode(app: &str, elements: &[Element]) -> Screen {
     let frame = elements.first().map(|root| root.frame).unwrap_or_default();
@@ -201,7 +204,7 @@ pub fn encode(app: &str, elements: &[Element]) -> Screen {
         return_key: keyboard.map(|_| return_key.map(|key| key.label.clone()).unwrap_or_default()),
         return_object: return_key.map(|key| key.object),
         has_secret: false,
-        is_loading: elements.iter().any(|element| element.kind == kind::SPINNER && is_visible(element)),
+        is_loading: elements.iter().any(|element| is_visible(element) && (element.kind == kind::SPINNER || LOADING.contains(&fold(&element.label).as_str()))),
         back: elements.iter().find(|element| element.has(traits::BACK_BUTTON) && is_visible(element)).map(|element| element.object),
         items,
     }
@@ -345,12 +348,54 @@ pub enum Found<'a> {
 
 /// Finds something to press by the name the model expects it to have. A mere text counts only if it says exactly that.
 pub fn find_to_press<'a>(name: &str, screen: &'a Screen) -> Found<'a> {
+    let is_search = PURPOSES[0].contains(&fold(name).trim());
     let found = best(screen, |item| {
         let fit = fit(name, item);
         // of a heading and a row with the same words, the row is meant
-        if item.role.is_passive() { if fit >= EXACT { 1 } else { 0 } } else { fit * 2 }
+        match fit {
+            _ if item.role.is_passive() => i32::from(fit >= EXACT),
+            _ if is_search && is_call(&item.label) => 0,
+            fit => fit * 2,
+        }
     });
-    if found == Found::None { by_purpose(name, screen) } else { found }
+    match found {
+        Found::None => by_purpose(name, screen),
+        Found::One(item) => rows_like(item, screen).map_or(Found::One(item), Found::Several),
+        found => found,
+    }
+}
+
+/// "Ara" alone searches, but a button in a chat calls somebody with the same word.
+fn is_call(label: &str) -> bool {
+    [" goruntulu ara ", " sesli ara ", " acil ara "].iter().any(|call| fold(label).contains(call))
+}
+
+/// The one thing with the words of a name in another order. "Ali Mehmet" may be somebody else than "Mehmet Ali", so it counts only where the
+/// name itself is nowhere.
+pub fn find_in_other_order<'a>(name: &str, screen: &'a Screen) -> Option<&'a Item> {
+    let mut fitting = screen.items.iter().filter(|item| !item.role.is_passive() && is_in_other_order(name, &item.label));
+    fitting.next().filter(|_| fitting.next().is_none())
+}
+
+/// "Kapıcı Hasan" is "Hasan Kapıcı". What a row says after its name does not count.
+fn is_in_other_order(name: &str, label: &str) -> bool {
+    let sorted = |text: &str| {
+        let mut words: Vec<String> = fold(text).split_whitespace().map(str::to_owned).collect();
+        words.sort_unstable();
+        words
+    };
+    let wanted = sorted(name);
+    wanted.len() > 1 && label.split(',').next().is_some_and(|label| sorted(label) == wanted)
+}
+
+/// All buttons of this name, if one stands below the other: then each belongs to a row of its own, such as "Uzat" to every book, and
+/// the name does not tell which is meant.
+fn rows_like<'a>(item: &Item, screen: &'a Screen) -> Option<Vec<&'a Item>> {
+    let is_near = |a: f64, b: f64| (a - b).abs() < 1.0;
+    let is_like = |other: &&Item| other.role == Role::Button && other.label == item.label && is_near(other.frame.x, item.frame.x) && is_near(other.frame.width, item.frame.width) && is_near(other.frame.height, item.frame.height);
+    let alike: Vec<&Item> = screen.items.iter().filter(is_like).collect();
+    let is_below = alike.first().zip(alike.last()).is_some_and(|(first, last)| last.frame.y >= first.frame.y + first.frame.height);
+    (item.role == Role::Button && !item.label.is_empty() && is_below).then_some(alike)
 }
 
 /// Controls every app has and names in its own way or language.
@@ -607,6 +652,8 @@ pub(crate) mod tests {
         let map = page(&[(45, traits::SEARCH_FIELD, "Apple Haritalar", ""), (9, 1, "Rehberler", "")]);
         assert_eq!(label("Haritalarda Ara", &map), "Apple Haritalar");
         assert_eq!(label("Rehber", &map), "Rehberler");
+        let chat = page(&[(9, 1, "Görüntülü ara", ""), (9, 1, "Ürün ara", "")]);
+        assert_eq!((label("Ara", &chat), label("Görüntülü ara", &chat)), ("Ürün ara".into(), "Görüntülü ara".into()));
     }
 
     #[test]
@@ -614,6 +661,31 @@ pub(crate) mod tests {
         let screen = page(&[(9, 1, "Sil: Helsinki, Bugün", ""), (9, 1, "çöp sepeti", "")]);
         assert!(matches!(find_to_press("Sil", &screen), Found::One(item) if !is_named(item, "Sil")));
         assert!(matches!(find_to_press("Çöp Sepeti", &screen), Found::One(item) if is_named(item, "Çöp Sepeti")));
+    }
+
+    #[test]
+    fn a_name_that_every_row_has_does_not_tell_which_is_meant() {
+        let books = page(&[(48, 0, "Ay", ""), (9, 1, "Uzat", ""), (48, 0, "Kum", ""), (9, 1, "Uzat", ""), (9, 1, "Geri", "")]);
+        assert!(matches!(find_to_press("Uzat", &books), Found::Several(items) if items.len() == 2));
+        assert!(matches!(find_to_press("Geri", &books), Found::One(_)));
+        // the same thing twice, in the bar above and on the page
+        let mut twice = page(&[(9, 1, "Ekle", ""), (9, 1, "Ekle", "")]);
+        twice.items[0].frame.width = 60.0;
+        assert!(matches!(find_to_press("Ekle", &twice), Found::One(item) if item.frame.width == 60.0));
+    }
+
+    #[test]
+    fn the_words_of_a_name_may_stand_in_another_order() {
+        let chats = page(&[(9, 1, "Apartman, Hasan: Kapıcı geldi", ""), (9, 1, "Hasan Kapıcı, Tamam abi", ""), (9, 1, "Hasan", "")]);
+        assert!(find_in_other_order("Kapıcı Hasan", &chats).is_some_and(|item| item.label.starts_with("Hasan Kapıcı")));
+        assert_eq!(find_in_other_order("Kapıcı Osman", &chats), None);
+        let two = page(&[(9, 1, "Mehmet Ali, Selam", ""), (9, 1, "Mehmet Ali, Tamam", "")]);
+        assert_eq!(find_in_other_order("Ali Mehmet", &two), None);
+    }
+
+    #[test]
+    fn a_page_says_itself_that_it_is_loading() {
+        assert!(page(&[(48, 0, "Yükleniyor…", "")]).is_loading && !page(&[(48, 0, "Fotoğraflar yükleniyor, 3 kaldı", "")]).is_loading);
     }
 
     #[test]

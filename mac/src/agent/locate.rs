@@ -15,6 +15,9 @@ use crate::ports::{Device, Mind};
 
 pub(super) const MOST_PAGES: usize = 12;
 
+/// What the search of an app is asked for by; every other name for it is found, too.
+const SEARCH: &str = "Ara";
+
 /// How long a name may take to appear where something else can be tried if it does not.
 const GLIMPSE: Duration = Duration::from_millis(300);
 
@@ -45,25 +48,52 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
                     // what has not come by now is not waited for once more
                     self.moving = None;
                 }
-                // an app opens where it was left, so its first page may be a few steps back
-                for _ in 0..if may_go_back { 4 } else { 0 } {
-                    if !self.back().await? {
-                        break;
-                    }
-                    if let Some(item) = self.appears(name, GLIMPSE).await? {
-                        return Ok(item);
-                    }
-                    self.survey();
+                if may_go_back && let Some(item) = self.further_back(name).await? {
+                    return Ok(item);
                 }
-                match self.search(name).await? {
-                    Some(item) => Ok(item),
-                    None => {
+                if let Some(item) = self.search(name).await? {
+                    return Ok(item);
+                }
+                match screen::find_in_other_order(name, &self.now) {
+                    Some(item) if guard::risk_of_item(item, &self.now).is_none() => Ok(item.clone()),
+                    _ => {
                         self.steps.push(Step::Missed(name.clone()));
                         refuse(format!("there is no \"{name}\" on this page, not even further down"))
                     }
                 }
             }
         }
+    }
+
+    /// An app opens where it was left, so its first page may be a few steps back.
+    async fn further_back(&mut self, name: &str) -> Result<Option<Item>, Stop> {
+        for _ in 0..4 {
+            if !self.back().await? {
+                break;
+            }
+            if let Some(item) = self.appears(name, GLIMPSE).await? {
+                return Ok(Some(item));
+            }
+            self.survey();
+        }
+        Ok(None)
+    }
+
+    /// The search of an app, or what leads to it. It stands in a bar or above a list, so nobody has to go through all that is further down.
+    pub(super) async fn way_to_search(&mut self) -> Result<Item, Stop> {
+        if let Some(item) = self.appears(SEARCH, GLIMPSE).await? {
+            return Ok(item);
+        }
+        self.survey();
+        if let Some(item) = self.further_back(SEARCH).await? {
+            return Ok(item);
+        }
+        self.scroll_to_top().await?;
+        if let Some(item) = self.appears(SEARCH, GLIMPSE).await? {
+            return Ok(item);
+        }
+        self.steps.push(Step::Missed(SEARCH.into()));
+        refuse(format!("{} shows no search here; look on its pages", self.now.app))
     }
 
     /// Where there is one place to write, that is the one the model means, however it calls it. A list with a search field is
@@ -98,6 +128,9 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
                 Found::One(item) => return Ok(Some(item.clone())),
                 Found::Several(_) if is_sliding => {}
                 Found::Several(items) => {
+                    if items.iter().all(|item| item.label == items[0].label) {
+                        return refuse(format!("\"{}\" stands there {} times; find the one in the right row and use its number", items[0].label, items.len()));
+                    }
                     let names: Vec<String> = items.iter().take(6).map(|item| format!("\"{}\"", item.label)).collect();
                     return refuse(format!("several things fit: {}", names.join(", ")));
                 }
@@ -113,20 +146,41 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         }
     }
 
-    /// Scrolls down for a name, and back to the top if it is nowhere.
+    /// Scrolls down for a name, and if it is nowhere there back to the top, and down from there if the page did not begin at its top.
     pub(super) async fn search(&mut self, name: &str) -> Result<Option<Item>, Stop> {
+        let before = self.now.clone();
+        let (found, pages) = self.search_further_down(name).await?;
+        // a talk opens at its end, and whoever reads it there must not find himself among old messages
+        let is_talk = pages == 0 && self.now.items.iter().any(|item| item.role.takes_text() && item.role != Role::Search);
+        // a finger on the bar above closes many a menu, so none goes there before something has moved
+        if found.is_some() || is_talk || !(pages > 0 || self.scroll(Direction::Up, false).await?) {
+            return Ok(found);
+        }
+        self.scroll_to_top().await?;
+        if let Some(item) = self.appears(name, Duration::ZERO).await? {
+            return Ok(Some(item));
+        }
+        if screen::reads_much_the_same(&self.now, &before) {
+            return Ok(None);
+        }
+        let (found, _) = self.search_further_down(name).await?;
+        if found.is_none() {
+            self.scroll_to_top().await?;
+        }
+        Ok(found)
+    }
+
+    /// Returns on how many pages it was, too.
+    async fn search_further_down(&mut self, name: &str) -> Result<(Option<Item>, usize), Stop> {
         let start = Instant::now();
         let mut pages = 0;
         while pages < MOST_PAGES && start.elapsed() < LONGEST_SEARCH && self.scroll(Direction::Down, pages == 0).await? {
             pages += 1;
             if let Some(item) = self.appears(name, Duration::ZERO).await? {
-                return Ok(Some(item));
+                return Ok((Some(item), pages));
             }
         }
-        if pages > 0 {
-            self.scroll_to_top().await?;
-        }
-        Ok(None)
+        Ok((None, pages))
     }
 
     /// iOS scrolls to the top when the status bar is touched.
