@@ -55,7 +55,8 @@ struct Case {
 /// What has to be so in the end, and nothing else may have happened.
 struct Right {
     /// Everything that happened, in any order. Of a pattern every word has to be there: "a|b" either of them, "-a" not this one, "a_b" next
-    /// to each other, "+1" the day of tomorrow and "+tue" the next Tuesday.
+    /// to each other, "+1" the day of tomorrow and "+tue" the next Tuesday. Before seven in the morning "sabah yedi" is
+    /// today, so between midnight and then two of them are right although they count as wrong.
     facts: &'static [&'static str],
     end: End,
     /// The page he looks at then. Empty: any.
