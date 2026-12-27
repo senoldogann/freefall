@@ -10,6 +10,17 @@ struct SecureRecordsTests {
         let version: Int
         let pair_key_hex, app_nonce_hex, mac_nonce_hex: String
         let vectors: [Vector]
+        let handshakes: [Handshake]
+
+        struct Handshake: Decodable {
+            let context, hello_json, hello_sha256_hex, mac_proof_hex, app_proof_hex, ready_frame_hex: String
+            let records: [Record]
+
+            struct Record: Decodable {
+                let direction, plaintext_json, frame_hex: String
+                let sequence: UInt64
+            }
+        }
 
         struct Vector: Decodable {
             let name, context, direction: String
@@ -31,11 +42,11 @@ struct SecureRecordsTests {
 
     private func end(
         _ role: SecureRecords.Role, _ context: SecureRecords.Context = .entered,
-        key: UInt8 = 0, app: UInt8 = 1, mac: UInt8 = 2, limit: UInt64 = .max
+        key: UInt8 = 0, app: UInt8 = 1, mac: UInt8 = 2
     ) throws -> SecureRecords {
         try SecureRecords(
             role: role, context: context, pairKey: SymmetricKey(data: Data(repeating: key, count: 32)),
-            appNonce: Data(repeating: app, count: 16), macNonce: Data(repeating: mac, count: 16), recordLimit: limit
+            appNonce: Data(repeating: app, count: 16), macNonce: Data(repeating: mac, count: 16)
         )
     }
 
@@ -73,6 +84,67 @@ struct SecureRecordsTests {
             }
         }
         #expect(used.count == fixture.vectors.count)
+    }
+
+    @Test func companionProofsAndReadyMatchTheSharedHandshake() throws {
+        let url = try #require(Bundle.module.url(forResource: "secure_records", withExtension: "json"))
+        let fixture = try JSONDecoder().decode(Fixture.self, from: Data(contentsOf: url))
+        #expect(fixture.handshakes.count == 2)
+        let key = SymmetricKey(data: try bytes(fixture.pair_key_hex))
+        for vector in fixture.handshakes {
+            let context = try #require(SecureRecords.Context(rawValue: vector.context))
+            let hello = Data(vector.hello_json.utf8)
+            let digest = CompanionProof.digest(hello)
+            #expect(digest == vector.hello_sha256_hex)
+            for role in [SecureRecords.Role.app, .mac] {
+                let expected = role == .app ? vector.app_proof_hex : vector.mac_proof_hex
+                let proof = try CompanionProof.make(key: key, role: role, context: context, app: fixture.app_nonce_hex, mac: fixture.mac_nonce_hex, digest: digest)
+                #expect(proof == expected)
+                let accepted = try CompanionProof.accepts(expected, key: key, role: role, context: context, app: fixture.app_nonce_hex, mac: fixture.mac_nonce_hex, digest: digest)
+                #expect(accepted)
+                let changed = CompanionProof.digest(hello + Data([32]))
+                let acceptsChangedHello = try CompanionProof.accepts(expected, key: key, role: role, context: context, app: fixture.app_nonce_hex, mac: fixture.mac_nonce_hex, digest: changed)
+                #expect(!acceptsChangedHello)
+            }
+            let app = try SecureRecords(role: .app, context: context, pairKey: key, appNonce: bytes(fixture.app_nonce_hex), macNonce: bytes(fixture.mac_nonce_hex))
+            let reader = CompanionReader()
+            let readyFrame = try bytes(vector.ready_frame_hex)
+            let incoming = vector.records.filter { $0.direction == "mac-to-app" }.sorted { $0.sequence < $1.sequence }
+            let outgoing = vector.records.filter { $0.direction == "app-to-mac" }.sorted { $0.sequence < $1.sequence }
+            let greeting = Data(#"{"type":"hello","nonce":"\#(fixture.mac_nonce_hex)","proof":"\#(vector.mac_proof_hex)","secure_version":1}"#.utf8)
+            var wire = greeting + Data([10]) + readyFrame
+            for record in incoming { wire.append(try bytes(record.frame_hex)) }
+            var ready = false, delivered = [Data]()
+            try reader.receive(wire, greeting: { data in
+                #expect(data == greeting)
+                return app
+            }, ready: {
+                ready = true
+                // The application may send its first protected message synchronously from Ready.
+                for record in outgoing {
+                    let frame = try reader.seal(Data(record.plaintext_json.utf8))
+                    let expected = try bytes(record.frame_hex)
+                    #expect(frame == expected)
+                }
+            }, record: {
+                #expect(ready)
+                delivered.append($0)
+            })
+            #expect(ready)
+            #expect(delivered == incoming.map { Data($0.plaintext_json.utf8) })
+        }
+    }
+
+    @Test func proofInputsMustBeCanonical() throws {
+        let key = SymmetricKey(data: Data(repeating: 0, count: 32))
+        let app = String(repeating: "00", count: 16), mac = String(repeating: "ab", count: 16)
+        let digest = CompanionProof.digest(Data([1]))
+        let valid = try CompanionProof.make(key: key, role: .mac, context: .entered, app: app, mac: mac, digest: digest)
+        let acceptsUppercase = try CompanionProof.accepts(valid.uppercased(), key: key, role: .mac, context: .entered, app: app, mac: mac, digest: digest)
+        #expect(!acceptsUppercase)
+        #expect(throws: SecureRecords.Failure.material) {
+            try CompanionProof.make(key: key, role: .mac, context: .entered, app: app, mac: mac.uppercased(), digest: digest)
+        }
     }
 
     @Test func rejectsInvalidKeyOrChallengeWidths() {
@@ -149,13 +221,95 @@ struct SecureRecordsTests {
         expectClosed(sender)
     }
 
-    @Test func exhaustingEitherDirectionClosesBothImmediately() throws {
-        // A smaller ceiling exercises the same terminal increment without replaying 2^64 records.
-        let sender = try end(.app, limit: 1), receiver = try end(.mac, limit: 1)
-        let frame = try sender.seal(Data([42]))
-        expectClosed(sender)
-        let plain = try receiver.open(frame)
-        #expect(plain == Data([42]))
-        expectClosed(receiver)
+    @Test func fragmentedGreetingAndRecordsAreDeliveredInOrder() throws {
+        for stride in [1, 2, 4, 17, 1000] {
+            let sender = try end(.mac), receiver = try end(.app)
+            let reader = CompanionReader()
+            let hello = Data(#"{"type":"hello"}"#.utf8)
+            let frames = try sender.seal(Data(#"{"type":"ready"}"#.utf8)) + sender.seal(Data([1, 2])) + sender.seal(Data([3]))
+            let wire = hello + Data([10]) + frames
+            var greetings = [Data](), records = [Data]()
+            var readyCount = 0
+            var offset = 0
+            while offset < wire.count {
+                let next = min(offset + stride, wire.count)
+                try reader.receive(wire[offset..<next], greeting: { data in
+                    greetings.append(data)
+                    return receiver
+                }, ready: { readyCount += 1 }, record: { records.append($0) })
+                offset = next
+            }
+            #expect(greetings == [hello])
+            #expect(readyCount == 1)
+            #expect(records == [Data([1, 2]), Data([3])])
+        }
+    }
+
+    @Test func aBadGreetingOrHeaderCannotBeFollowedByAnyRecord() throws {
+        let receiver = try end(.app)
+        let greeting = Data(repeating: 65, count: 4097)
+        let reader = CompanionReader()
+        #expect(throws: SecureRecords.Failure.length) {
+            try reader.receive(greeting, greeting: { _ in receiver }, ready: { Issue.record("unexpected ready") }, record: { _ in Issue.record("unexpected record") })
+        }
+        #expect(throws: SecureRecords.Failure.closed) {
+            try reader.receive(Data([10]), greeting: { _ in receiver }, ready: { Issue.record("unexpected ready") }, record: { _ in Issue.record("unexpected record") })
+        }
+        let other = CompanionReader()
+        #expect(throws: SecureRecords.Failure.length) {
+            try other.receive(Data([65, 10, 0, 128, 0, 17]), greeting: { _ in receiver }, ready: { Issue.record("unexpected ready") }, record: { _ in Issue.record("unexpected record") })
+        }
+        #expect(throws: SecureRecords.Failure.closed) { try other.seal(Data([1])) }
+    }
+
+    @Test func rejectingTheGreetingOrFirstRecordStopsCoalescedDelivery() throws {
+        let sender = try end(.mac)
+        let wire = try Data([65, 10]) + sender.seal(Data(#"{"type":"pong"}"#.utf8)) + sender.seal(Data([2]))
+        let reader = CompanionReader()
+        var received = 0
+        #expect(throws: SecureRecords.Failure.authentication) {
+            try reader.receive(wire, greeting: { _ in throw SecureRecords.Failure.authentication }, ready: { Issue.record("unexpected ready") }, record: { _ in received += 1 })
+        }
+        #expect(received == 0)
+        let other = CompanionReader()
+        let receiver = try end(.app)
+        #expect(throws: SecureRecords.Failure.authentication) {
+            try other.receive(wire, greeting: { _ in receiver }, ready: { Issue.record("unexpected ready") }, record: { _ in received += 1 })
+        }
+        #expect(received == 0)
+        #expect(throws: SecureRecords.Failure.closed) { try other.seal(Data([1])) }
+    }
+
+    @Test func applicationWritesWaitForReady() throws {
+        let reader = CompanionReader(), sender = try end(.mac), receiver = try end(.app)
+        #expect(throws: SecureRecords.Failure.closed) { try reader.seal(Data([1])) }
+        try reader.receive(Data([65, 10]), greeting: { _ in receiver }, ready: { Issue.record("early ready") }, record: { _ in Issue.record("early record") })
+        #expect(throws: SecureRecords.Failure.closed) { try reader.seal(Data([1])) }
+        let first = try sender.seal(Data(#"{"type":"ready"}"#.utf8))
+        try reader.receive(first, greeting: { _ in throw SecureRecords.Failure.authentication }, ready: {
+            let frame = try reader.seal(Data([1]))
+            let opened = try sender.open(frame)
+            #expect(opened == Data([1]))
+        }, record: { _ in Issue.record("unexpected record") })
+    }
+
+    @Test func unknownAuthenticatedApplicationKindDoesNotLoseTheNextRecord() throws {
+        struct Message: Decodable {
+            enum Kind: String, Decodable { case pong }
+            let type: Kind
+        }
+
+        let reader = CompanionReader(), sender = try end(.mac), receiver = try end(.app)
+        let unknown = Data(#"{"type":"future_fixture"}"#.utf8)
+        let known = Data(#"{"type":"pong"}"#.utf8)
+        let wire = try Data([65, 10]) + sender.seal(Data(#"{"type":"ready"}"#.utf8)) + sender.seal(unknown) + sender.seal(known)
+        var delivered = 0, diagnostics = [String]()
+        try reader.receive(wire, greeting: { _ in receiver }, ready: {}, record: { payload in
+            if CompanionReader.decodeApplication(Message.self, from: payload, onFailure: { diagnostics.append($0) }) != nil {
+                delivered += 1
+            }
+        })
+        #expect(delivered == 1)
+        #expect(diagnostics == ["type (\(unknown.count) bytes)"])
     }
 }

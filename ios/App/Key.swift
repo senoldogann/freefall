@@ -1,6 +1,7 @@
 import CryptoKit
 import Foundation
 import Security
+import Reflex
 
 /// What this app and the owner's Mac know and nobody else. Any app on the phone could knock at our door, only the Mac
 /// can prove who it is.
@@ -19,6 +20,16 @@ struct Key {
     func accepts(_ proof: String, of side: String, for nonce: String) -> Bool {
         guard let code = Data(hex: proof) else { return false }
         return HMAC<SHA256>.isValidAuthenticationCode(code, authenticating: Data("\(side):\(nonce)".utf8), using: secret)
+    }
+
+    /// The versioned greeting authenticates both challenges and the exact hello before opening the record layer.
+    func protect(app: String, mac: String, digest: String, proof: String, context: SecureRecords.Context) throws -> (String, SecureRecords) {
+        guard try CompanionProof.accepts(proof, key: secret, role: .mac, context: context, app: app, mac: mac, digest: digest) else {
+            throw SecureRecords.Failure.authentication
+        }
+        let reply = try CompanionProof.make(key: secret, role: .app, context: context, app: app, mac: mac, digest: digest)
+        let records = try SecureRecords(role: .app, context: context, pairKey: secret, appNonce: CompanionProof.nonce(app), macNonce: CompanionProof.nonce(mac))
+        return (reply, records)
     }
 
     /// A key for one line only, made of what both sides have said there. Whoever only passes that on cannot make it.
@@ -43,7 +54,9 @@ struct Key {
 
     func save() -> Bool {
         let bytes = secret.withUnsafeBytes { Data($0) }
-        SecItemDelete(Self.place as CFDictionary)
+        let updated = SecItemUpdate(Self.place as CFDictionary, [kSecValueData: bytes] as CFDictionary)
+        if updated == errSecSuccess { return true }
+        guard updated == errSecItemNotFound else { return false }
         // the double tap has to work while the phone is locked, too
         let item = Self.place.merging([kSecValueData: bytes, kSecAttrAccessible: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly]) { $1 }
         return SecItemAdd(item as CFDictionary, nil) == errSecSuccess

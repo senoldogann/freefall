@@ -4,23 +4,18 @@ import Foundation
 /// One authenticated companion connection, owned by a single executor. References share their counters.
 /// Start a fresh instance only after a new authenticated handshake with fresh challenges.
 /// This pre-shared-key construction does not provide forward secrecy.
+/// Rustls 0.23.49 supports resumption tickets but not an external PSK for the first handshake.
 public final class SecureRecords {
-    public enum Role { case app, mac }
+    public enum Role: String { case app, mac }
     public enum Context: String { case entered, called }
     public enum Failure: Error, Equatable { case material, length, authentication, closed }
 
     private static let maximum = 8 * 1024 * 1024
     private static let tagLength = 16
-    private let recordLimit: UInt64
     private var active: (sending: Direction, receiving: Direction)?
 
-    public convenience init(role: Role, context: Context, pairKey: SymmetricKey, appNonce: Data, macNonce: Data) throws {
-        try self.init(role: role, context: context, pairKey: pairKey, appNonce: appNonce, macNonce: macNonce, recordLimit: .max)
-    }
-
-    /// A smaller record limit can only close the connection sooner; neither counter can be set or rewound.
-    init(role: Role, context: Context, pairKey: SymmetricKey, appNonce: Data, macNonce: Data, recordLimit: UInt64) throws {
-        guard pairKey.bitCount == 256, appNonce.count == 16, macNonce.count == 16, recordLimit > 0 else { throw Failure.material }
+    public init(role: Role, context: Context, pairKey: SymmetricKey, appNonce: Data, macNonce: Data) throws {
+        guard pairKey.bitCount == 256, appNonce.count == 16, macNonce.count == 16 else { throw Failure.material }
         let salt = appNonce + macNonce
         let up = Direction("app-to-mac", context, pairKey, salt)
         let down = Direction("mac-to-app", context, pairKey, salt)
@@ -28,7 +23,6 @@ public final class SecureRecords {
         case .app: active = (up, down)
         case .mac: active = (down, up)
         }
-        self.recordLimit = recordLimit
     }
 
     private struct Direction {
@@ -49,9 +43,11 @@ public final class SecureRecords {
         }
 
         /// The last permitted record succeeds, but reaching the reserved ceiling retires the session.
-        mutating func exhausted(at limit: UInt64) -> Bool {
-            next += 1
-            return next == limit
+        mutating func exhausted() -> Bool {
+            let (advanced, overflow) = next.addingReportingOverflow(1)
+            guard !overflow else { return true }
+            next = advanced
+            return next == .max
         }
     }
 
@@ -81,7 +77,7 @@ public final class SecureRecords {
             frame.reserveCapacity(4 + length)
             frame.append(box.ciphertext)
             frame.append(box.tag)
-            self.active = active.sending.exhausted(at: recordLimit) ? nil : active
+            self.active = active.sending.exhausted() ? nil : active
             return frame
         } catch { throw stop(.authentication) }
     }
@@ -96,7 +92,7 @@ public final class SecureRecords {
             let (nonce, aad) = try active.receiving.parameters(header)
             let box = try ChaChaPoly.SealedBox(nonce: nonce, ciphertext: frame.dropFirst(4).dropLast(Self.tagLength), tag: frame.suffix(Self.tagLength))
             let plain = try ChaChaPoly.open(box, using: active.receiving.key, authenticating: aad)
-            self.active = active.receiving.exhausted(at: recordLimit) ? nil : active
+            self.active = active.receiving.exhausted() ? nil : active
             return plain
         } catch { throw stop(.authentication) }
     }
@@ -104,4 +100,140 @@ public final class SecureRecords {
 
 private func networkBytes<T: FixedWidthInteger>(_ value: T) -> Data {
     withUnsafeBytes(of: value.bigEndian) { Data($0) }
+}
+
+/// Mutual proofs of the fresh challenges and the exact initial hello, before either side sends records.
+public enum CompanionProof {
+    public static let version = 1
+
+    public static func digest(_ hello: Data) -> String {
+        hex(Data(SHA256.hash(data: hello)))
+    }
+
+    public static func nonce(_ hex: String) throws -> Data {
+        guard let bytes = decode(hex, count: 16) else { throw SecureRecords.Failure.material }
+        return bytes
+    }
+
+    public static func make(key: SymmetricKey, role: SecureRecords.Role, context: SecureRecords.Context, app: String, mac: String, digest: String) throws -> String {
+        let message = try transcript(role: role, context: context, app: app, mac: mac, digest: digest)
+        return hex(Data(HMAC<SHA256>.authenticationCode(for: message, using: key)))
+    }
+
+    public static func accepts(_ proof: String, key: SymmetricKey, role: SecureRecords.Role, context: SecureRecords.Context, app: String, mac: String, digest: String) throws -> Bool {
+        guard let code = decode(proof, count: 32) else { return false }
+        let message = try transcript(role: role, context: context, app: app, mac: mac, digest: digest)
+        return HMAC<SHA256>.isValidAuthenticationCode(code, authenticating: message, using: key)
+    }
+
+    private static func transcript(role: SecureRecords.Role, context: SecureRecords.Context, app: String, mac: String, digest: String) throws -> Data {
+        guard decode(app, count: 16) != nil, decode(mac, count: 16) != nil, decode(digest, count: 32) != nil else { throw SecureRecords.Failure.material }
+        return Data("freefall/companion/v1/\(context.rawValue)/proof/\(role.rawValue):\(app):\(mac):\(digest)".utf8)
+    }
+
+    private static func hex(_ data: Data) -> String { data.map { String(format: "%02x", $0) }.joined() }
+
+    private static func decode(_ text: String, count: Int) -> Data? {
+        guard text.utf8.count == count * 2 else { return nil }
+        var rest = text[...], result = Data()
+        while !rest.isEmpty {
+            guard let byte = UInt8(rest.prefix(2), radix: 16) else { return nil }
+            result.append(byte)
+            rest = rest.dropFirst(2)
+        }
+        guard result.count == count, hex(result) == text else { return nil }
+        return result
+    }
+}
+
+/// Consumes the single bounded greeting and then authenticated records, keeping bytes across the transition.
+/// Callbacks are synchronous: rejection or closure prevents delivery of any following record in the same chunk.
+public final class CompanionReader {
+    public static let greetingLimit = 4096
+    private var records: SecureRecords?
+    private var buffer = Data()
+    private var frameLength: Int?
+    private var isReady = false
+    private var closed = false
+
+    public init() {}
+
+    public func close() {
+        closed = true
+        records = nil
+        isReady = false
+        frameLength = nil
+        buffer = Data()
+    }
+
+    public func seal(_ data: Data) throws -> Data {
+        guard !closed, isReady, let records else { throw SecureRecords.Failure.closed }
+        do { return try records.seal(data) } catch { close(); throw error }
+    }
+
+    public func receive(_ data: Data, greeting: (Data) throws -> SecureRecords, ready: () throws -> Void, record: (Data) throws -> Void) throws {
+        guard !closed else { throw SecureRecords.Failure.closed }
+        var rest = data
+        do {
+            while !rest.isEmpty, !closed {
+                if let records {
+                    if frameLength == nil {
+                        take(min(4 - buffer.count, rest.count), from: &rest)
+                        guard buffer.count == 4 else { break }
+                        frameLength = 4 + (try records.bodyLength(header: buffer))
+                    }
+                    guard let length = frameLength else { throw SecureRecords.Failure.length }
+                    take(min(length - buffer.count, rest.count), from: &rest)
+                    guard buffer.count == length else { break }
+                    let frame = buffer
+                    buffer = Data()
+                    frameLength = nil
+                    let payload = try records.open(frame)
+                    if isReady {
+                        try record(payload)
+                    } else {
+                        struct Ready: Decodable { let type: String }
+                        guard try JSONDecoder().decode(Ready.self, from: payload).type == "ready" else { throw SecureRecords.Failure.authentication }
+                        isReady = true
+                        try ready()
+                    }
+                } else {
+                    let end = rest.firstIndex(of: 10)
+                    let length = end.map { rest.distance(from: rest.startIndex, to: $0) } ?? rest.count
+                    guard length <= Self.greetingLimit - buffer.count else { throw SecureRecords.Failure.length }
+                    take(length, from: &rest)
+                    guard end != nil else { break }
+                    let hello = buffer
+                    buffer = Data()
+                    rest = rest.dropFirst()
+                    let proved = try greeting(hello)
+                    guard !closed else { throw SecureRecords.Failure.closed }
+                    records = proved
+                }
+            }
+        } catch { close(); throw error }
+    }
+
+    /// Application messages can gain new kinds without changing record authentication.
+    /// A failure tells the names of the fields that lead to it, never what stood there.
+    public static func decodeApplication<Message: Decodable>(_ type: Message.Type, from data: Data, onFailure: (String) -> Void) -> Message? {
+        do { return try JSONDecoder().decode(type, from: data) } catch {
+            onFailure("\(place(of: error)) (\(data.count) bytes)")
+            return nil
+        }
+    }
+
+    private static func place(of error: any Error) -> String {
+        let path: [any CodingKey] = switch error {
+        case let DecodingError.keyNotFound(key, context): context.codingPath + [key]
+        case let DecodingError.typeMismatch(_, context), let DecodingError.valueNotFound(_, context), let DecodingError.dataCorrupted(context): context.codingPath
+        default: []
+        }
+        return path.map(\.stringValue).joined(separator: ".")
+    }
+
+    private func take(_ count: Int, from rest: inout Data) {
+        buffer.append(rest.prefix(count))
+        rest = rest.dropFirst(count)
+    }
 }

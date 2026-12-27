@@ -669,6 +669,24 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn unknown_authenticated_application_message_does_not_end_the_connection() {
+        let trial = async {
+            let key = [7; 32];
+            let (mac, app) = tokio::io::duplex(8192);
+            let (connected, (mut peer, mut records)) = tokio::join!(Companion::meet(Box::new(mac), &key, &CALLED), secure_peer(app, &key, "called", Channel::Called));
+            let mut connected = connected.expect("mutual greeting");
+            assert_eq!(connected.incoming.recv().await, Some(FromApp::Listening));
+            let mut frames = records.seal(br#"{"type":"future_fixture"}"#).expect("unknown application type");
+            frames.extend(records.seal(br#"{"type":"note","text":"fixture known"}"#).expect("known application type"));
+            peer.write_all(&frames).await.expect("both authenticated records");
+            assert_eq!(connected.incoming.recv().await, Some(FromApp::Note { text: "fixture known".into() }));
+            peer.write_all(&records.seal(br#"{"type":"ping"}"#).expect("ping")).await.expect("ping record");
+            assert_eq!(read_secure(&mut peer, &mut records).await["type"], "pong");
+        };
+        tokio::time::timeout(Duration::from_secs(2), trial).await.expect("bounded synthetic conversation");
+    }
+
+    #[tokio::test]
     async fn protected_record_failure_ends_the_connection_without_dispatching() {
         let trial = async {
             let key = [7; 32];
