@@ -791,6 +791,7 @@ final class Assistant {
         waiting?.cancel()
         let errand = Errand(text: heard, isCalled: followUps == 0)
         (self.errand, wasSent, lostAt) = (errand, false, nil)
+        link.forgetMismatch()
         mouth.holdBreath()
         show(.working, heard)
         if link.isConnected { hand(errand) } else if link.pairing == .missing { stopWaiting() } else { waitForMac() }

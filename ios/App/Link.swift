@@ -233,6 +233,9 @@ final class Link {
     /// Notes from before the Mac was there.
     private var unsaid: [ToMac] = []
 
+    /// Only what is heard while he waits says why nobody comes in: the Mac may have been updated since the last time.
+    func forgetMismatch() { secureVersionMismatch = false }
+
     var isPaired: Bool { key != nil }
     var isConnected: Bool { mac != nil }
     /// The Mac is on the line, but not in the phone.

@@ -18,7 +18,7 @@ use socket2::{SockRef, TcpKeepalive};
 use tokio::io::{AsyncBufRead, AsyncBufReadExt, AsyncReadExt, AsyncWrite, AsyncWriteExt, BufReader};
 use tokio::net::TcpStream;
 use tokio::sync::{Semaphore, mpsc};
-use tracing::info;
+use tracing::{info, warn};
 
 use crate::brains;
 use crate::bridge::{BridgeOp, BridgeReply};
@@ -355,7 +355,7 @@ fn floor_error(operation: &'static str, failure: FloorFailure) -> Missing {
 fn check_floor(floor: &impl VersionFloor, key: &[u8], legacy: bool) -> Result<(), Missing> {
     let sealed = floor.requires(key).map_err(|failure| floor_error("read", failure))?;
     if sealed && legacy {
-        info!("legacy companion greeting refused");
+        warn!("the app on the phone is from before the sealed lines and is not let in: put a current one there");
         return Err(Missing::LegacyRefused);
     }
     Ok(())
