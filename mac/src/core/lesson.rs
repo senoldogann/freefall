@@ -1,7 +1,7 @@
 //! What there is to learn from a way that worked, before anybody is asked to make a habit of it.
 
 use super::action::{self, Action};
-use super::job::Alone;
+use super::job::Alone; use super::words::fold;
 
 /// Why nothing is learned from something that was done.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -25,6 +25,8 @@ pub enum Nothing {
     ForOne,
     /// They would do it for requests that nobody has made, such as "* sayfasını aç" for one app that he did not name.
     TooWide,
+    /// They speak of something he had only heard just before.
+    Elsewhere,
     /// It is known already, and better than this.
     Worse,
 }
@@ -43,6 +45,7 @@ impl Nothing {
             Self::Unproven => "unproven",
             Self::ForOne => "for one",
             Self::TooWide => "too wide",
+            Self::Elsewhere => "about what he heard before",
             Self::Worse => "worse",
         }
     }
@@ -58,7 +61,15 @@ pub struct Stretch {
 
 /// What our app or somebody else does by itself carries a date that will be over the next time or asks for what is new, and what is handed on
 /// was read that day.
-const NEW_EACH_TIME: [&str; 9] = ["alarm ", "timer ", "remind ", "event ", "agenda ", "weather ", "schedule ", "web ", "keep "];
+const NEW_EACH_TIME: [&str; 10] = ["alarm ", "timer ", "remind ", "event ", "agenda ", "weather ", "near ", "schedule ", "web ", "keep "];
+
+/// Whether a way does something with a word that he had only heard before and did not say: the next time it would be another one.
+pub fn is_about(way: &[String], heard: &str, said: &str) -> bool {
+    const SHORT: usize = 4;
+    let words = |text: &str| fold(&text.replace("%20", " ")).split_whitespace().filter(|word| word.chars().count() >= SHORT).map(str::to_owned).collect::<Vec<_>>();
+    let (heard, said) = (words(heard), words(said));
+    way.iter().filter(|line| !line.starts_with("done ") && !line.starts_with("answer ")).flat_map(|line| words(line)).any(|word| heard.contains(&word) && !said.contains(&word))
+}
 
 /// The part of a way that can be known the next time: all of it, or what comes before somebody has to think again. `gap` tells after how many
 /// lines something was done that nobody saw the effect of.
@@ -121,6 +132,14 @@ fn straight(way: &[String]) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn what_he_had_only_heard_is_not_learned() {
+        let heard = "En yakını Yliopiston Apteekki, 60 metre, Mannerheimintie.";
+        let map = list(&["open \"Harita\" at \"maps://?q=Yliopiston%20Apteekki\"", "done \"Açık.\""]);
+        assert!(is_about(&map, heard, "haritada göster") && !is_about(&map, heard, "Yliopiston Apteekki sayfasını haritada göster") && !is_about(&map, "Saat 12.40.", "haritada göster"));
+        assert!(!is_about(&list(&["find \"App Store\" \"Spotify\"", "done \"Yliopiston\""]), heard, "Spotify sayfasını aç"));
+    }
 
     fn list(lines: &[&str]) -> Vec<String> {
         lines.iter().map(|line| (*line).to_owned()).collect()

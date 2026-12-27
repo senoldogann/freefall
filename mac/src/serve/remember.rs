@@ -77,6 +77,7 @@ impl Service {
         if is_thinking || self.talk.last_used.is_some() {
             self.talk.start_over();
         }
+        self.talk.before = None;
         self.judge = judge(&self.talk.thinker);
         self.lessons = mpsc::unbounded_channel();
         self.last_habit = None;

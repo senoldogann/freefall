@@ -110,6 +110,9 @@ impl Service {
         if memory::is_telling(said) {
             return Err(Nothing::Telling);
         }
+        if self.talk.just_now().is_some_and(|(_, heard)| lesson::is_about(&report.way, heard, said)) {
+            return Err(Nothing::Elsewhere);
+        }
         let Stretch { lines: way, is_cut } = lesson::stretch(&report.way, report.gap)?;
         let (said, page, tell) = (said.to_owned(), report.page.clone(), self.lessons.0.clone());
         let (thinker, names, facts) = (self.talk.thinker.clone(), self.keeper.names(now().date()), self.keeper.about(&said, now().date()));

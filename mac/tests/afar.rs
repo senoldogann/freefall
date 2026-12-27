@@ -269,7 +269,7 @@ async fn claude_does_what_can_be_done_and_says_what_cannot() {
             let mut claude = Brain::start(&Thinker::plan("claude-sonnet-5-6"), &prompt::SYSTEM);
             tokio::time::sleep(std::time::Duration::from_secs(3)).await;
             let start = Instant::now();
-            claude.ask(&prompt::opening(said, "Turkish", &[], &[], &Surroundings { now: "Friday 2026-12-25 10:12", plans: &[], facts: &[], maps: "", view: View::Nothing }), None).await.expect("asked");
+            claude.ask(&prompt::opening(said, "Turkish", &[], &[], &Surroundings { now: "Friday 2026-12-25 10:12", plans: &[], facts: &[], before: "", maps: "", view: View::Nothing }), None).await.expect("asked");
             let (mut lines, mut first) = (Vec::new(), 0);
             while let Some(line) = claude.next_line().await.expect("an answer") {
                 if lines.is_empty() {

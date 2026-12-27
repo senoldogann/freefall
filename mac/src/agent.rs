@@ -111,6 +111,8 @@ pub struct Task<'a, M> {
     pub layouts: &'a mut Layouts,
     /// What is remembered about the owner and fits this.
     pub facts: Vec<String>,
+    /// What he said last and what he heard (`prompt::before`).
+    pub before: String,
     /// The maps of his apps, and those that this conversation has heard.
     pub atlas: &'a Atlas,
     pub told: &'a mut Told,
@@ -401,10 +403,11 @@ pub fn maps(request: &str, catalog: &Catalog, atlas: &Atlas, told: &Told, screen
 }
 
 /// What the model is told first. Without a screen nobody can enter the phone, and then its apps do not matter either.
-pub fn first_message(request: &str, is_following: bool, catalog: &Catalog, plans: &Plans, facts: &[String], maps: &str, screen: Option<&Screen>) -> String {
+#[allow(clippy::too_many_arguments)]
+pub fn first_message(request: &str, is_following: bool, catalog: &Catalog, plans: &Plans, facts: &[String], before: &str, maps: &str, screen: Option<&Screen>) -> String {
     let (shown, now) = (screen.map(screen::render), now().strftime("%A %Y-%m-%d %H:%M").to_string());
     let view = shown.as_deref().map_or(View::Nothing, View::Screen);
-    let around = prompt::Surroundings { now: &now, plans: plans.all(), facts, maps, view };
+    let around = prompt::Surroundings { now: &now, plans: plans.all(), facts, before, maps, view };
     let (apps, links) = if shown.is_some() { (catalog.names(), catalog.links()) } else { (Vec::new(), Vec::new()) };
     if is_following { prompt::following(request, &around) } else { prompt::opening(request, "Turkish", &apps, &links, &around) }
 }
@@ -477,7 +480,7 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
         if !is_asked || has_habit {
             let maps = self.new_maps(self.task.request);
             let screen = self.phone.is_in_reach().then_some(&self.now);
-            message = Some(first_message(self.task.request, self.task.is_following, self.catalog, self.task.plans, &self.task.facts, &maps, screen) + &before);
+            message = Some(first_message(self.task.request, self.task.is_following, self.catalog, self.task.plans, &self.task.facts, &self.task.before, &maps, screen) + &before);
         }
         let mut picture = None;
         for thoughts in 1..=self.calls {

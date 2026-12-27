@@ -111,11 +111,11 @@ impl Service {
         let Some(job) = outcome.as_ref().ok().and_then(made) else {
             self.runner.step_aside(now());
             let result = self.told(outcome)?;
-            if wish.is_watched
-                && let ToApp::Done { text } | ToApp::Answer { text } = &result
-                && !text.is_empty()
-            {
-                self.talk.before = Some((wish.words.to_owned(), text.clone(), Instant::now()));
+            if wish.is_watched {
+                self.talk.before = match &result {
+                    ToApp::Done { text } | ToApp::Answer { text } if !text.is_empty() => Some((wish.words.to_owned(), text.clone(), Instant::now())),
+                    _ => None,
+                };
             }
             self.hear(&wish, &result, &way, approved);
             return Ok(Some(result));
@@ -127,6 +127,7 @@ impl Service {
         self.runner.wake();
         // the next request is not about its parts
         self.talk.start_over();
+        self.talk.before = None;
         Ok(None)
     }
 

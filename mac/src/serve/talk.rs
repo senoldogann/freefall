@@ -19,8 +19,6 @@ use crate::web::Searcher;
 
 /// After this long a new request starts a new conversation.
 const MEMORY: Duration = Duration::from_secs(180);
-/// So many letters of an answer are enough to know what "oraya" or "ikincisi" is.
-const LONGEST_ANSWER: usize = 600;
 
 /// Nobody but Claude judges.
 pub(super) fn judge(thinker: &Thinker) -> Option<Judge<Brain>> {
@@ -46,11 +44,13 @@ impl Conversation {
         Self { thinker: thinker.clone(), current: Brain::start(thinker, &prompt::SYSTEM), spare: Brain::start(thinker, &prompt::SYSTEM), searcher: Searcher::new(thinker), last_used: None, before: None, told: Told::new() }
     }
 
-    /// That, as it is said to him, as long as he may still be speaking of it.
-    fn just_now(&self) -> Option<String> {
-        let (words, answer, _) = self.before.as_ref().filter(|(_, _, at)| at.elapsed() < MEMORY)?;
-        let quoted = |text: &str| format!("\"{}\"", text.replace(['"', '\n'], " ").chars().take(LONGEST_ANSWER).collect::<String>());
-        Some(format!("Az önce {} dedin ve şu cevabı aldın: {}. Şimdi söylediğin bununla ilgili olabilir.", quoted(words), quoted(answer)))
+    /// That, as long as he may still be speaking of it.
+    pub(super) fn just_now(&self) -> Option<(&str, &str)> {
+        self.before.as_ref().filter(|(_, _, at)| at.elapsed() < MEMORY).map(|(words, answer, _)| (words.as_str(), answer.as_str()))
+    }
+
+    pub(super) fn said_before(&self) -> String {
+        self.just_now().map(|(words, answer)| prompt::before(words, answer)).unwrap_or_default()
     }
 
     /// Whether the next request belongs to what was just talked about. If not, or if nobody is left who heard it, a new
@@ -92,11 +92,6 @@ pub(super) struct Guess {
 }
 
 impl Service {
-    /// What Claude has to know for this: what is remembered of the owner, and what he has just heard.
-    pub(super) fn known_now(&mut self, words: &str, is_following: bool) -> Vec<String> {
-        self.keeper.tell(words, is_following, now().date()).into_iter().chain(self.talk.just_now()).collect()
-    }
-
     /// The owner paused. If that was all, the answer is on its way before anybody knows; if not, it is thrown away.
     /// Without a screen nobody can enter the phone.
     pub(super) async fn think_ahead(&mut self, words: String, screen: Option<Screen>, last: Option<Guess>, catalog: &Catalog) -> Result<Guess, BrainError> {
@@ -104,11 +99,11 @@ impl Service {
             self.forget(&last);
         }
         let is_following = self.talk.goes_on();
-        let facts = self.known_now(&words, is_following);
+        let facts = self.keeper.tell(&words, is_following, now().date());
         // without a screen he goes nowhere
         let (maps, told) = screen.as_ref().map(|screen| agent::maps(&words, catalog, self.keeper.maps.now(), &self.talk.told, screen)).unwrap_or_default();
         self.talk.told.extend(told);
-        let message = agent::first_message(&words, is_following, catalog, &self.plans, &facts, &maps, screen.as_ref());
+        let message = agent::first_message(&words, is_following, catalog, &self.plans, &facts, &self.talk.said_before(), &maps, screen.as_ref());
         self.talk.current.ask(&message, None).await?;
         info!("thinking ahead");
         Ok(Guess { words, screen: screen.unwrap_or_default(), is_following })

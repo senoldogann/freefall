@@ -350,8 +350,8 @@ final class Assistant {
 
     /// All of them at once: which one he goes to he sees there.
     func showOnMap() {
-        guard let found = hands.places.found else { return }
-        mouth.hush()
+        guard hasPlaces, let found = hands.places.found else { return }
+        hush()
         MKMapItem.openMaps(with: found.items)
     }
 
