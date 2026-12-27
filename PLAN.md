@@ -9,9 +9,11 @@ One after the other, from the top (`AGENTS.md`, the rule for every message). Wha
 
 In this order since 2026-12-27, agreed with the owner. Nobody opens a pull request for anything new before the line at hand is done.
 
-1. "Hey ajan" is sometimes not heard a second time after a result (the owner, 2026-12-27 02:39, everything else he tried that night worked, also
-   right after the Wi-Fi was switched off: 0.4 s). On his picture the microphone is still in use although the request is over. First found out
-   who holds it, then mended. Proof: ten times "Hey ajan" one after the other, each within some seconds of the last result.
+1. "Hey ajan" is sometimes not heard a second time after a result (the owner, 2026-12-27 02:39; everything else he tried that night worked, also
+   right after the Wi-Fi was switched off: 0.4 s). Found in the phone's own log: Freefall gives the microphone back 1 s after its answer, and the
+   listener of iOS runs without a break, but did not take his words for the phrase (research_notes/2026-12-26-apple.md, 7). Next: he says it ten times, then
+   records the phrase anew and says it ten times more, and the log counts. If fewer than nine are heard, Freefall goes on listening for some seconds after
+   an answer, so that nobody has to call it again, and line 8 moves up.
 2. The owner renews the Claude sign-in on the Mac before 2027-01-01.
 3. A day off the charger: what the tunnel costs the battery was never measured, and on 2026-12-26 it woke 39 times in 4.5 minutes.
 4. The phone goes to iOS 27.3.1 (F8) as soon as the first three are done, not only on 12 January: what breaks then has more days to be mended. Before
