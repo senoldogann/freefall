@@ -40,6 +40,7 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         // asked each time, with the place: that a page to sign in was opened before says nothing about where this one signs in
         let title = format!("{} ({})", button.label, offer.title());
         self.ask_consent(Risk::SignIn, self.task.book.times(Risk::SignIn), &title).await?;
+        self.make_way()?;
         self.task.book.pressed(&self.now, &title, now())?;
         self.steps.push(atlas::Step::Turned);
         (self.notify)(Event::Look { place: offer.place.clone() });
@@ -47,9 +48,7 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         self.leave_trail(button);
         let start = Instant::now();
         while start.elapsed() < TIME_FOR_A_FACE {
-            if *self.task.stopped.borrow() {
-                return Err(Stop::Ended(Box::new(Outcome::Stopped)));
-            }
+            self.make_way()?;
             let screen = self.glance().await?;
             if signin::offer(&screen).is_none() {
                 self.moving = Some(Moving { from: std::mem::replace(&mut self.now, screen), since: Instant::now(), awaited: None });
@@ -86,6 +85,8 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         if let Verdict::Ask(risk, times) = guard::judge(risk, &self.record) {
             self.ask_consent(risk, times + self.task.book.times(risk), control).await?;
         }
+        // he may have stopped it while the second opinion was being formed
+        self.make_way()?;
         Ok(self.task.book.pressed(&self.now, control, now())?)
     }
 

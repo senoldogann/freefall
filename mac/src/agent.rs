@@ -541,11 +541,13 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
         let mut explained: Vec<String> = Vec::new();
         loop {
             let line = tokio::select! {
-                line = lines.next_whole() => line?,
+                // a line that is ready must not come before his stop
+                biased;
                 _ = self.task.stopped.wait_for(|stopped| *stopped) => {
                     walk.end = Some(Outcome::Stopped);
                     return Ok(walk);
                 }
+                line = lines.next_whole() => line?,
             };
             let Some(line) = line else {
                 if !self.parts.is_empty() {
