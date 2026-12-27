@@ -77,8 +77,11 @@ struct TimeReader {
                 // Right after a clock a part word starts the title only in a compound noun: "13'te öğle randevusu" stays.
                 // "8'de akşam toplantı" sets the evening and leaves the title as "Toplantı".
                 if moment.clock != nil, at + length < all.count {
+                    let isTitle = Self.isCompound(all[at + length].plain)
+                    // "yedide sabah akşam" are two alarms
+                    guard isTitle || moment.part == nil || moment.part == part else { return nil }
                     if moment.part == nil { moment.part = part }
-                    if Self.isCompound(all[at + length].plain) { rest.append(contentsOf: all[at..<(at + length)]) }
+                    if isTitle { rest.append(contentsOf: all[at..<(at + length)]) }
                 } else {
                     guard moment.part == nil else { return nil }
                     moment.part = part
@@ -94,6 +97,8 @@ struct TimeReader {
             }
         }
         if moment.exact != nil, moment != Moment(exact: moment.exact) { return nil }
+        // "her gün cuma raporu": one of the two is no time
+        if moment.day != nil, !moment.days.isEmpty { return nil }
         return (moment, rest)
     }
 
@@ -262,7 +267,7 @@ struct TimeReader {
     /// A noun with a third-person possessive suffix makes a compound with the part word: "yemeği", "toplantısı", "randevusu".
     /// Bare words that end in i/u and stay time words are left out: "akşam toplantı", "akşam kahvaltı".
     private static func isCompound(_ plain: String) -> Bool {
-        let bare: Set<String> = ["toplanti", "parti", "kahvalti", "randevu", "menu"]
+        let bare: Set<String> = ["toplanti", "parti", "kahvalti", "randevu", "menu", "beni", "alarmi"]
         return (plain.hasSuffix("i") || plain.hasSuffix("u")) && !bare.contains(plain)
     }
 
@@ -326,6 +331,8 @@ extension Moment {
         case (_, 13...23), (_, 0): hours = [clock.hour]
         case (.morning, _): hours = [clock.hour]
         case (.noon, 11), (.noon, 12): hours = [clock.hour]
+        // "yedide öğle yemeği": nobody eats that late, so something else was meant or heard
+        case (.noon, 4...10), (.afternoon, 8...12): return nil
         case (.noon, _), (.afternoon, _), (.evening, 1...11): hours = [clock.hour % 12 + 12]
         case (.night, 7...11): hours = [clock.hour + 12]
         case (.night, 12): hours = [0]

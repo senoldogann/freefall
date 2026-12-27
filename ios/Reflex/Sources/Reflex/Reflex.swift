@@ -450,9 +450,16 @@ private struct Request {
         word.said.first?.isUppercase != true && soundsLikeCondition(word)
     }
 
+    /// Nouns that end like a condition.
+    private static let noConditions: Set<String> = [
+        "aksam", "ayse", "masa", "kasa", "elbise", "lise", "kilise", "hisse", "borsa", "bursa", "fransa", "hadise", "salsa", "musa", "isa", "kase", "kese", "ense", "buse", "kise", "posa", "kisa", "yasa", "tasa", "arsa",
+        "asa", "elsa", "melisa", "lisa", "vanessa", "insan", "nisan", "lisan", "desen", "kapsam", "balsam", "susam", "ihsan", "hasan", "noksan", "ruhsan",
+    ]
+
+    /// Said with an s: in "şişe" and "köşe" it is another letter.
     static func soundsLikeCondition(_ word: Word) -> Bool {
-        guard !["aksam", "masa", "kasa", "pasta", "ayse"].contains(word.plain) else { return false }
-        return ["sam", "sem", "san", "sen", "sa", "se"].contains { word.plain.hasSuffix($0) }
+        let said = word.said.lowercased(with: Locale(identifier: "tr_TR"))
+        return !noConditions.contains(word.plain) && ["sam", "sem", "san", "sen", "sa", "se"].contains(where: said.hasSuffix)
     }
 
     private static func isPlain(_ words: [Word]) -> Bool {
