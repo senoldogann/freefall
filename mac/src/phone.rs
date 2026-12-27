@@ -59,6 +59,14 @@ pub enum PhoneError {
     Ax(#[from] AxError),
 }
 
+impl PhoneError {
+    /// Whether the phone may have gone away, and did not only fail to do one thing. Over a dead tunnel every service fails in a way of its own, so
+    /// whatever ends a request counts, unless it says that the phone is there.
+    pub fn is_far(&self) -> bool {
+        !matches!(self, Self::Missing(_) | Self::Picture(_) | Self::Keyboard(_) | Self::NotTyped)
+    }
+}
+
 fn from(service: &'static str) -> impl Fn(IdeviceError) -> PhoneError {
     move |source| match source {
         // iOS does not list it any more: the developer image has gone, as after every update

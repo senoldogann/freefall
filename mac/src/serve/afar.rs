@@ -211,6 +211,7 @@ impl Service {
         let mut last_heard = Instant::now();
         let mut hearing: Option<(String, Instant)> = None;
         let mut asked: Option<Asked> = None;
+        let mut listening: Option<Instant> = None;
         let mut ticks = tokio::time::interval(TICK);
         ticks.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         let mut was_unknown = self.way.is_unknown();
@@ -242,7 +243,9 @@ impl Service {
             };
             let is_quiet = asked.is_none() && hearing.is_none() && guess.is_none() && !is_reading;
             let is_idle = has_reason && is_quiet;
-            let has_part = is_ready && is_quiet && self.has_work(true);
+            // he presses the button to say "vazgeç", and until he has said something nothing goes on
+            let is_heard_out = listening.is_none_or(|since| since.elapsed() > SENTENCE);
+            let has_part = is_ready && is_quiet && is_heard_out && self.has_work(true);
             let Within { pump, reading, .. } = &mut within_phone;
             let message = tokio::select! {
                 biased;
@@ -365,13 +368,17 @@ impl Service {
                         self.is_afar = !ready;
                         self.show_job(app.as_ref());
                     }
+                    self.say_that_it_waits(app.as_ref());
                     if !apps.is_empty() {
                         self.catalog = Catalog::new(apps.clone());
                         self.apps.replace(apps)?;
                         self.keeper.meet(&self.catalog);
                     }
                 }
-                Some(FromApp::Listening) => within_phone.look(),
+                Some(FromApp::Listening) => {
+                    listening = Some(Instant::now());
+                    within_phone.look();
+                }
                 // our own app is in front, and he was somewhere else
                 Some(FromApp::StepAside) if within_phone.is_ready => within_phone.bring_back(),
                 // the tunnel of the app has an address of its own in the private network
@@ -390,7 +397,7 @@ impl Service {
                     }
                 }
                 Some(FromApp::Task { id, text, is_called }) => {
-                    hearing = None;
+                    (hearing, listening) = (None, None);
                     asked = Some(Asked { id, text, is_called, since: Instant::now() });
                 }
                 _ => {}

@@ -8,10 +8,11 @@ use jiff::ToSpan;
 use jiff::civil::DateTime;
 use tracing::info;
 
-use crate::agent::Outcome;
+use crate::agent::{Event, Outcome, UNCERTAIN};
+use crate::core::action::{self, Action, Aim};
 use crate::core::guard::Risk;
 use crate::core::inquiry::Inquiry;
-use crate::core::job::{Gate, Job, Need, Next, Part};
+use crate::core::job::{self, Gate, Job, Need, Next, Part};
 use crate::core::ledger::{self, Entry, Step};
 use crate::core::order::Order;
 use crate::core::proof;
@@ -78,6 +79,78 @@ const WRITING: &str = "writing";
 /// So many texts that came after a press are kept.
 const MOST_WORDS: usize = 12;
 
+/// What a request has done, from what happens in it. If it breaks off, this is all that is left of it.
+#[derive(Debug, Clone, Default)]
+pub struct Trail {
+    /// The app it was in.
+    app: String,
+    lines: Vec<String>,
+    /// When the step at hand began, and the last one that the phone answered.
+    begun: Option<DateTime>,
+    seen: Option<DateTime>,
+    /// Nobody has seen yet what came of the last line.
+    is_open: bool,
+    /// What was pressed since a page was shown.
+    pressed: Vec<String>,
+}
+
+impl Trail {
+    pub fn hear(&mut self, event: &Event, now: DateTime) {
+        match event {
+            Event::Shown { screen } => {
+                let app = screen.strip_prefix("app \"").and_then(|rest| rest.split_once('"')).map(|(app, _)| app);
+                self.app = app.filter(|app| !app.is_empty()).unwrap_or(&self.app).to_owned();
+                self.is_open = false;
+                self.pressed.clear();
+            }
+            Event::Starting { .. } => self.begun = Some(now),
+            Event::Step { named, problem, .. } if problem.is_none() || problem.as_deref() == Some(UNCERTAIN) => {
+                let parsed = action::parse(named);
+                if let Ok(Action::Open { app, .. } | Action::Find { app, .. }) = &parsed {
+                    self.app.clone_from(app);
+                }
+                if problem.is_none() {
+                    self.seen = self.begun;
+                }
+                if let Ok(Action::Tap(Aim::Name(name)) | Action::Hold(Aim::Name(name))) = &parsed {
+                    self.pressed.push(name.clone());
+                }
+                if !matches!(parsed, Ok(Action::Look | Action::Picture | Action::Wait | Action::Done(_) | Action::Answer(_) | Action::AnswerValue(_) | Action::Fail(_))) {
+                    self.lines.push(named.clone());
+                    self.is_open = true;
+                }
+            }
+            _ => {}
+        }
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.lines.is_empty()
+    }
+
+    /// The lines, and what was pressed last.
+    fn told(&self) -> (Vec<String>, Vec<String>) {
+        let last = self.lines.len().saturating_sub(1);
+        let lines = self.lines.iter().enumerate().map(|(at, line)| if self.is_open && at == last { format!("{line} ({UNCERTAIN})") } else { line.clone() }).collect();
+        (lines, self.pressed.clone())
+    }
+}
+
+/// The job that a plain request becomes when the phone went away in the middle of it, with what its book has. `before`: what he had heard until then.
+pub fn broken_off(jobs: &dyn Keep, id: &str, words: &str, before: &str, trail: &Trail, now: DateTime) -> Job {
+    let ledger = find(jobs, id).map(|job| ledger::broken_off(&job.ledger, trail.seen)).unwrap_or_default();
+    let app = if trail.app.is_empty() { "iPhone" } else { &trail.app };
+    Job::broken(id, words, app, before, trail.told(), ledger, now)
+}
+
+/// The same for a job that was made of one and broke off again. One of several parts has the traces of each part in its book.
+pub fn broken_again(jobs: &mut dyn Keep, id: &str, trail: &Trail) -> Result<(), StoreError> {
+    match find(jobs, id).filter(|job| job.broke.is_some()).map(|job| job.broken_again(trail.told())) {
+        Some(job) => save(jobs, job),
+        None => Ok(()),
+    }
+}
+
 /// Where whoever does something on the phone writes down what cannot be undone, before he does it. A plain request has a
 /// book, too: if this Mac stops in the middle of it and the app asks again, it must not be done twice.
 pub struct Book<'a> {
@@ -95,6 +168,10 @@ pub struct Book<'a> {
     told: Vec<String>,
     /// What the page said before the last press.
     before: Vec<String>,
+    /// He has just said yes to the step that comes, and knows that it may be the second of its kind.
+    has_agreed: bool,
+    /// That step is what was pressed when the line broke.
+    is_again: bool,
 }
 
 /// Number, original order, and any state that number already had before this delivery.
@@ -102,7 +179,7 @@ type IntendedOrder = (String, Order, Option<ledger::State>);
 
 impl<'a> Book<'a> {
     pub fn new(jobs: &'a mut dyn Keep, id: &'a str, words: &'a str, part: Option<usize>) -> Self {
-        Self { jobs, id, words, part, is_shut: false, at_hand: None, listed_on: None, told: Vec::new(), before: Vec::new() }
+        Self { jobs, id, words, part, is_shut: false, at_hand: None, listed_on: None, told: Vec::new(), before: Vec::new(), has_agreed: false, is_again: false }
     }
 
     /// For somebody who only looks.
@@ -122,6 +199,33 @@ impl<'a> Book<'a> {
 
     pub fn is_of_job(&self) -> bool {
         self.part.is_some()
+    }
+
+    /// Whether this goes on with a request that broke off.
+    pub fn is_after_break(&self) -> bool {
+        self.page().is_some_and(|(job, _)| job.broke.is_some())
+    }
+
+    /// Whether this was pressed right before the line broke, so that nobody has seen what came of it.
+    pub fn was_pressed_last(&self, control: &str) -> bool {
+        self.page().and_then(|(job, _)| job.broke.as_ref()).is_some_and(|broke| broke.pressed.iter().any(|name| fold(name) == fold(control)))
+    }
+
+    /// He said yes to the step that comes next.
+    pub fn agreed(&mut self, control: &str) {
+        self.has_agreed = true;
+        self.is_again = self.was_pressed_last(control);
+    }
+
+    /// The phone took a press.
+    pub fn took(&mut self) -> Result<(), StoreError> {
+        if std::mem::take(&mut self.is_again) { self.forget_pressed() } else { Ok(()) }
+    }
+
+    /// What was pressed when the line broke was pressed again, or it does no harm. The next "Devam" is another one.
+    pub fn forget_pressed(&mut self) -> Result<(), StoreError> {
+        let job = self.page().filter(|(job, _)| job.broke.as_ref().is_some_and(|broke| !broke.pressed.is_empty())).map(|(job, _)| job.without_pressed());
+        job.map_or(Ok(()), |job| save(self.jobs, job))
     }
 
     /// What the owner was asked for the part at hand, and what he said.
@@ -183,17 +287,30 @@ impl<'a> Book<'a> {
         self.write(step, Some(screen), 0, now).map(|result| result.map(drop))
     }
 
-    /// The same for something our own app does. Returns the number it knows it by and what to tell it. What an earlier try had
-    /// it do is told once more just as it was, whatever words this one has for it: under its number the app does it once.
-    pub fn intend_order(&mut self, order: &Order, now: DateTime) -> Result<Result<IntendedOrder, String>, StoreError> {
+    fn is_mine(&self, entry: &Entry) -> bool {
+        entry.step.part == self.part && entry.state != ledger::State::Absent
+    }
+
+    /// What an earlier try had our own app do, if it was this.
+    fn known_order(&self, order: &Order) -> Option<IntendedOrder> {
+        let job = self.job()?;
         // for one thing of a list one of a kind is enough
         let is_single = self.page().is_some_and(|(_, part)| part.item.is_some());
         let is_same = |old: &Order| old.is_like(order) || (is_single && std::mem::discriminant(old) == std::mem::discriminant(order));
-        let ledger = self.job().map(|job| job.ledger.as_slice()).unwrap_or_default();
-        let mine = || ledger.iter().filter(|entry| entry.step.part == self.part && entry.state != ledger::State::Absent).filter_map(|entry| Some((entry, entry.step.order.as_ref()?)));
-        let known = mine().find(|(entry, old)| !self.told.contains(&entry.key) && is_same(old)).map(|(entry, old)| (entry.key.clone(), old.clone(), Some(entry.state)));
-        let before = mine().filter(|(entry, old)| self.told.contains(&entry.key) && *old == order).count();
-        let (key, order, prior) = match known {
+        let mut mine = job.ledger.iter().filter(|entry| self.is_mine(entry) && !self.told.contains(&entry.key)).filter_map(|entry| Some((entry, entry.step.order.as_ref()?)));
+        mine.find(|(_, old)| is_same(old)).map(|(entry, old)| (entry.key.clone(), old.clone(), Some(entry.state)))
+    }
+
+    /// Whether our own app would be told something that it was not told before the line broke. The owner may have done that himself meanwhile.
+    pub fn is_new_after_break(&self, order: &Order) -> bool {
+        self.is_after_break() && self.known_order(order).is_none()
+    }
+
+    /// The same for something our own app does. Returns the number it knows it by and what to tell it. What an earlier try had
+    /// it do is told once more just as it was, whatever words this one has for it: under its number the app does it once.
+    pub fn intend_order(&mut self, order: &Order, now: DateTime) -> Result<Result<IntendedOrder, String>, StoreError> {
+        let before = self.job().map_or(0, |job| job.ledger.iter().filter(|entry| self.is_mine(entry) && self.told.contains(&entry.key) && entry.step.order.as_ref() == Some(order)).count());
+        let (key, order, prior) = match self.known_order(order) {
             Some(known) => known,
             None => {
                 let step = Step { part: self.part, kind: "order".into(), app: "Freefall".into(), about: String::new(), content: order.title(), is_final: true, order: Some(order.clone()) };
@@ -237,7 +354,9 @@ impl<'a> Book<'a> {
         }
         let plain = || Job::new(self.id, self.words, false, Vec::new(), now);
         let job = self.job().cloned().unwrap_or_else(plain);
-        if step.is_final && let Some(why) = self.doubt().or_else(|| ledger::objection(&job.ledger, &step)) {
+        let has_agreed = std::mem::take(&mut self.has_agreed);
+        let objection = if has_agreed { ledger::objection_after_a_yes } else { ledger::objection };
+        if step.is_final && let Some(why) = self.doubt().or_else(|| objection(&job.ledger, &step)) {
             return Ok(Err(why));
         }
         let (there, gone) = self.part.map(|part| job.proof(part)).unwrap_or_default();
@@ -405,7 +524,8 @@ impl Runner {
         if self.pause.is_some_and(|(_, until)| now < until) {
             return None;
         }
-        for job in jobs.all().iter().rev().filter(|job| !job.parts.is_empty()).map(Job::picked_up) {
+        // what broke off goes on only while he can stop it: he may have done that while the line was gone
+        for job in jobs.all().iter().rev().filter(|job| !job.parts.is_empty() && (job.broke.is_none() || is_heard && !job.is_quiet())).map(Job::picked_up) {
             let next = job.next(app, now);
             // the screen is his until he is done, or until there is something else to do in this job
             let has_page = |number: usize| job.gate(number).is_some_and(|gate| gate.need.is_by_hand());
@@ -567,11 +687,38 @@ impl Runner {
         self.open_gate(jobs).is_some() && self.waiting.as_ref().is_some_and(|call| !call.is_left && !call.is_closed && !call.is_on_his_word && now < call.since.saturating_add(WATCH.minutes()))
     }
 
+    /// Whether he says that what stands still is to go on, however long ago that was, or says a request that broke off once more: then its words.
+    /// Not while he was called for something, because it is about that.
+    pub fn take_up(&mut self, jobs: &mut dyn Keep, said: &str, now: DateTime) -> Result<Option<String>, StoreError> {
+        // whether he still wants it at all he may answer with the request itself
+        if self.waiting.as_ref().is_some_and(|call| call.part.is_some()) {
+            return Ok(None);
+        }
+        let is_same = |job: &&Job| job.broke.is_some() && fold(&job.words) == fold(said);
+        let job = jobs.all().iter().rfind(|job| !job.parts.is_empty() && !job.is_planned && (job::goes_on(said) || is_same(job))).map(|job| job.renewed(now));
+        let Some(job) = job else { return Ok(None) };
+        self.waiting = None;
+        self.wake();
+        let words = job.words.clone();
+        save(jobs, job).map(|()| Some(words))
+    }
+
+    /// He wants something else now, perhaps the same in other words. What broke off neither goes on by itself nor asks any more.
+    pub fn give_way(&mut self, jobs: &mut dyn Keep, now: DateTime) -> Result<(), StoreError> {
+        let after: Vec<Job> = jobs.all().iter().filter(|job| !job.is_forgotten(now)).map(|job| job.gives_way(now)).collect();
+        self.waiting.take_if(|call| after.iter().any(|job| job.id == call.job && job.is_quiet()));
+        if after == jobs.all() { Ok(()) } else { jobs.replace(after) }
+    }
+
     /// If what the owner says is only about a job, this is what he hears: it goes on, it stops, or it is on its way already.
     pub fn hear(&mut self, jobs: &mut dyn Keep, said: &str, now: DateTime) -> Result<Option<&'static str>, StoreError> {
         if let Some(is_yes) = self.answered(jobs, said) {
             self.answer(jobs, is_yes, now)?;
             return Ok(Some("Tamam."));
+        }
+        // a question of a job is open, and that is no answer to it
+        if job::goes_on(said) && self.waiting.as_ref().is_some_and(|call| call.part.is_some()) {
+            return Ok(Some("Önce sorduğum soruya cevap ver: evet ya da hayır."));
         }
         // done a second time it would be there twice
         if unfinished(jobs, said, false).is_some() {

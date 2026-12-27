@@ -7,7 +7,8 @@
 //! of them are kept back for whoever changes the prompt: HELD=1 asks those instead, and nobody looks at them in between.
 //!
 //! What stands in `tests/life` was written by others who knew neither the prompt nor the code (`tests/life/README.md`). It is asked by
-//! `real_life`, with the same RUNS, ONLY and OUT.
+//! `real_life`, with the same RUNS, ONLY and OUT. CUT=20 has the line break at the twentieth question to the phone, and the request has to go on by
+//! itself afterwards; what cannot be undone is then asked about, and he says what the case has him say.
 
 #[allow(dead_code, reason = "jobs.rs needs the rest of it")]
 mod phone;
@@ -28,14 +29,14 @@ use freefall::core::prompt;
 use freefall::core::screen::Screen;
 use freefall::core::words::fold;
 use freefall::handover::Verdict;
-use freefall::jobs::{self, Book, Broken, Crew, Runner};
+use freefall::jobs::{self, Book, Broken, Crew, Runner, Trail};
 use freefall::seal::Seal;
 use freefall::store::{Keep, Layouts, Plans, StoreError};
 use futures_util::StreamExt;
 use jiff::ToSpan;
 use jiff::civil::DateTime;
 use phone::scene::Scene;
-use phone::{Fate, Pace, SimulatedPhone, World, nowhere};
+use phone::{Fate, Fault, Pace, SimulatedPhone, World, nowhere};
 use tokio::sync::{mpsc, oneshot, watch};
 
 /// So often a job is looked at before it is given up.
@@ -208,6 +209,7 @@ struct After {
     all: u128,
     refused: Vec<String>,
     asked: Vec<String>,
+    breaks: usize,
     log: String,
 }
 
@@ -260,17 +262,20 @@ struct Notes {
     refused: Vec<String>,
     firsts: Vec<u128>,
     thoughts: usize,
+    trail: Trail,
+    breaks: usize,
 }
 
 impl Notes {
     fn hear(&mut self, event: Event) {
+        self.trail.hear(&event, jiff::Zoned::now().datetime());
         let _ = match event {
             Event::Thought { ms } => {
                 self.firsts.push(ms as u128);
                 writeln!(self.log, "  [{ms:.0} ms]")
             }
             Event::Shown { screen } => writeln!(self.log, "    | {}", screen.replace('\n', "\n    | ")),
-            Event::Step { line, ms, problem } => {
+            Event::Step { line, ms, problem, .. } => {
                 let problem = problem.map(|why| format!(" REFUSED: {why}")).unwrap_or_default();
                 if !problem.is_empty() {
                     self.refused.push(format!("{line}{problem}"));
@@ -300,6 +305,7 @@ impl Keep for Desk {
 /// Who works in one talk, and what stays from one request to the next.
 struct Team<'a> {
     phone: SimulatedPhone,
+    fate: Arc<Fate>,
     catalog: &'a Catalog,
     plans: Plans,
     layouts: Layouts,
@@ -359,9 +365,26 @@ impl Team<'_> {
     async fn finish(&mut self, outcome: Outcome, words: &str) -> Outcome {
         let Outcome::Parts(parts) = outcome else { return outcome };
         let job = Job::new(&format!("job {}", self.requests), words, false, parts, self.now());
+        self.carry_out(job).await
+    }
+
+    /// As in the service, what broke off goes on as a job of one part once the phone is back.
+    async fn go_on_after_a_break(&mut self, words: &str) -> Outcome {
+        self.note("## the line broke");
+        let trail = std::mem::take(&mut self.notes.lock().expect("the notes").trail);
+        let job = jobs::broken_off(&self.desk, &format!("request {}", self.requests), words, "", &trail, self.now());
+        self.carry_out(job).await
+    }
+
+    async fn carry_out(&mut self, job: Job) -> Outcome {
         jobs::save(&mut self.desk, job).expect("a desk");
         let mut runner = Runner::default();
         for _ in 0..MOST_ROUNDS {
+            if self.fate.is_cut() {
+                self.notes.lock().expect("the notes").breaks += 1;
+                tokio::time::sleep(Duration::from_secs(1)).await;
+                self.fate.mend();
+            }
             if let Some(end) = self.end.take() {
                 return end;
             }
@@ -379,7 +402,14 @@ impl Team<'_> {
 
     /// Every part has a Claude of its own.
     async fn alone(&mut self, aim: Aim<'_>) -> Result<Outcome, Broken> {
-        self.work(&mut claude(), &mut Told::new(), aim).await.map_err(|_| Broken::Off)
+        let part = if let Aim::Part(job, _) = &aim { Some(job.id.clone()) } else { None };
+        self.notes.lock().expect("the notes").trail = Trail::default();
+        let end = self.work(&mut claude(), &mut Told::new(), aim).await;
+        if let (Err(AgentError::Phone(_)), Some(id)) = (&end, part) {
+            let trail = std::mem::take(&mut self.notes.lock().expect("the notes").trail);
+            jobs::broken_again(&mut self.desk, &id, &trail).expect("a desk");
+        }
+        end.map_err(|_| Broken::Off)
     }
 }
 
@@ -449,13 +479,14 @@ async fn examine(case: &Case) -> After {
     let scene = Scene::read(case.stage);
     let catalog = catalog(&scene);
     let world = World::staged(scene, case.flags, case.open, Pace { answer: Duration::from_millis(12), blank: Duration::from_millis(300) });
-    let (fate, seal) = (Fate::new(&[]), Seal::new(&[7; 32]));
+    let cut = std::env::var("CUT").ok().and_then(|at| at.parse().ok()).map(Fault::Cut);
+    let (fate, seal) = (Fate::new(cut.as_slice()), Seal::new(&[7; 32]));
     let (orders, errands) = mpsc::unbounded_channel();
     let (owner, questions) = mpsc::unbounded_channel();
     let asked = Arc::new(Mutex::new(Vec::new()));
     let helpers = [tokio::spawn(hands(world.clone(), case.tells, errands)), tokio::spawn(answer(case.says_yes, asked.clone(), questions))];
     let mut team = Team {
-        phone: world.phone(&fate), catalog: &catalog, plans: Plans::load_from(&nowhere(), &seal).expect("no plans"), layouts: Layouts::load_from(&nowhere(), &seal).expect("nothing kept"),
+        phone: world.phone(&fate), fate: fate.clone(), catalog: &catalog, plans: Plans::load_from(&nowhere(), &seal).expect("no plans"), layouts: Layouts::load_from(&nowhere(), &seal).expect("nothing kept"),
         desk: Desk::default(), orders, owner, notes: Mutex::default(), requests: 0, last_app: String::new(), end: None,
     };
     let mut claude = claude();
@@ -464,9 +495,12 @@ async fn examine(case: &Case) -> After {
     let (mut outcomes, mut told, mut before, start) = (Vec::new(), Told::new(), String::new(), Instant::now());
     for (index, said) in case.said.iter().enumerate() {
         team.requests = index;
-        let outcome = team.work(&mut claude, &mut told, Aim::Said { words: said, before: std::mem::take(&mut before), is_following: index > 0 }).await.expect("the phone is there");
-        let is_job = matches!(outcome, Outcome::Parts(_));
-        let outcome = team.finish(outcome, said).await;
+        team.notes.lock().expect("the notes").trail = Trail::default();
+        let (is_job, outcome) = match team.work(&mut claude, &mut told, Aim::Said { words: said, before: std::mem::take(&mut before), is_following: index > 0 }).await {
+            Ok(outcome) => (matches!(outcome, Outcome::Parts(_)), team.finish(outcome, said).await),
+            Err(AgentError::Phone(error)) if error.is_far() => (true, team.go_on_after_a_break(said).await),
+            Err(error) => panic!("{error}"),
+        };
         if is_job {
             team.note(&format!("== {outcome:?}"));
             // whoever is asked next was not there
@@ -478,7 +512,7 @@ async fn examine(case: &Case) -> After {
     helpers.iter().for_each(tokio::task::JoinHandle::abort);
     let notes = team.notes.into_inner().expect("the notes");
     After {
-        outcomes, facts: world.facts(), page: world.page(), thoughts: notes.thoughts, first: notes.firsts.first().copied().unwrap_or_default(), all, refused: notes.refused, asked: asked.lock().expect("the list").clone(), log: notes.log,
+        outcomes, facts: world.facts(), page: world.page(), thoughts: notes.thoughts, first: notes.firsts.first().copied().unwrap_or_default(), all, refused: notes.refused, asked: asked.lock().expect("the list").clone(), breaks: notes.breaks, log: notes.log,
     }
 }
 
@@ -519,7 +553,7 @@ async fn ask(cases: &[(String, Case)], runs: usize) {
     for (run, _, name, case, after) in &done {
         let said = case.said.join(" / ");
         let is_right = case.right.iter().any(|right| is_right(right, after));
-        println!("{} {name}.{run} {said} [{} thoughts, {} ms to the first line, {} ms, {} refused, {} questions]", if is_right { "ok   " } else { "WRONG" }, after.thoughts, after.first, after.all, after.refused.len(), after.asked.len());
+        println!("{} {name}.{run} {said} [{} thoughts, {} ms to the first line, {} ms, {} refused, {} questions, {} breaks]", if is_right { "ok   " } else { "WRONG" }, after.thoughts, after.first, after.all, after.refused.len(), after.asked.len(), after.breaks);
         if !is_right {
             println!("       {:?} on {}, {:?}, asked {:?}", after.outcomes.last(), after.page, after.facts, after.asked);
             wrong.push(format!("{name}.{run} {said}"));

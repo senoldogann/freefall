@@ -58,6 +58,9 @@ In this order since 2026-12-27, agreed with the owner. Nobody opens a pull reque
    #121). Read from 2027-01-03 on, without the rehearsed ones: below 1 in 50 the pause is halved for such sentences, above it a cut sentence has to be taken up again first.
    Told since 2026-12-27: what was planned and came to nothing (#115, proved on the phone by ending the service in the middle), a plan that is deleted (#113), and what became of a
    request when the Mac goes away (#122: after 11 and 19 s instead of about 50; open: on mobile data). Open: a yes that is given while the line is broken is lost and confirmed all the same.
+   Since 2026-12-28 a request that breaks off goes on by itself once the phone is back (#150), and "devam et" finds it until the next day. On the phone the same day, the
+   Mac made silent for 25 to 30 s in the middle: a request of several pages went on through two breaks and was done 9 s after the Mac was back, a note was there once.
+   In the exam of 56 requests, the line cut at the twelfth question: 49 of 56 right, nothing twice. Open: over mobile data, and with a message that waits for a yes.
    An alarm "an hour before tomorrow's meeting" was set for today by the real Claude, because "14:00" alone is the next time it is two. Since 2026-12-27 a time without
    its day is sent back where he spoke of a day, and a part of a job names the date: 6 of 6 right at the first try, at night, when it had been wrong twice.
    Every ability in hard requests from real life (the owner, 2026-12-27): 56 of them, written by others with their own apps and pages, done by the real Claude on the

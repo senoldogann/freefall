@@ -22,7 +22,7 @@ enum ToMac: Encodable {
     /// `to` is the `Inquiry.id` of the question that stood above the button.
     case consent(Bool, to: String)
     /// This app has answered the owner by itself.
-    case answered
+    case answered(hasChanged: Bool)
     /// What came of the order with this number: what to tell the owner, or why it did not work.
     case did(String, Outcome)
     case settings(WireSettings)
@@ -49,6 +49,7 @@ enum ToMac: Encodable {
         case isGiven = "is_given", about
         case isCalled = "is_called"
         case isDone = "is_done"
+        case hasChanged = "has_changed"
         case priorUnknown = "prior_unknown"
     }
 
@@ -70,7 +71,9 @@ enum ToMac: Encodable {
         case let .proof(proof):
             try fields.encode("proof", forKey: .type)
             try fields.encode(proof, forKey: .proof)
-        case .answered: try fields.encode("answered", forKey: .type)
+        case let .answered(hasChanged):
+            try fields.encode("answered", forKey: .type)
+            try fields.encode(hasChanged, forKey: .hasChanged)
         case let .consent(isGiven, question):
             try fields.encode("consent", forKey: .type)
             try fields.encode(question, forKey: .about)

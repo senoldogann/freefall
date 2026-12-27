@@ -73,21 +73,23 @@ struct WithoutMacTests {
 
 @Suite("What he hears when the Mac is not there for a request")
 struct GoneTests {
-    @Test("a request waits for eight seconds, however long the app has slept meanwhile", arguments: [(0, false), (7, false), (8, true), (3600, true)])
+    @Test("a request waits for eight seconds and one that the Mac has for two minutes, however long the app has slept meanwhile", arguments: [(0, false), (7, false), (8, true), (3600, true)])
     func waits(seconds: Int, isOver: Bool) {
         let lost = ContinuousClock.now
-        #expect(Gone.isTooLate(since: lost, at: lost.advanced(by: .seconds(seconds))) == isOver)
-        #expect(!Gone.isTooLate(since: nil, at: lost))
+        #expect(Gone.isTooLate(since: lost, at: lost.advanced(by: .seconds(seconds)), wasSent: false) == isOver)
+        #expect(Gone.isTooLate(since: lost, at: lost.advanced(by: .seconds(seconds)), wasSent: true) == (seconds >= 120))
+        #expect(!Gone.isTooLate(since: nil, at: lost, wasSent: true))
     }
 
-    @Test("only a job is gone on with, and only what was never sent is surely not done")
+    @Test("what the Mac has is gone on with, and only what was never sent is surely not done")
     func texts() {
         for (wasSent, hasMac) in [(true, true), (false, true), (true, false)] {
-            #expect(Gone.text(isJob: true, wasSent: wasSent, hasMac: hasMac).contains("sürdüreceğim"))
+            #expect(Gone.text(isJob: true, wasSent: wasSent, wasTaken: false, hasMac: hasMac).contains("sürdüreceğim"))
         }
-        #expect(Gone.text(isJob: false, wasSent: true, hasMac: true).contains("bilmiyorum"))
-        #expect(Gone.text(isJob: false, wasSent: false, hasMac: true).contains("göndermedim"))
-        #expect(Gone.text(isJob: false, wasSent: false, hasMac: false).contains("Mac'in gerekiyor"))
+        #expect(Gone.text(isJob: false, wasSent: true, wasTaken: true, hasMac: true).contains("sürdüreceğim"))
+        #expect(Gone.text(isJob: false, wasSent: true, wasTaken: false, hasMac: true).contains("bilmiyorum"))
+        #expect(Gone.text(isJob: false, wasSent: false, wasTaken: false, hasMac: true).contains("göndermedim"))
+        #expect(Gone.text(isJob: false, wasSent: false, wasTaken: false, hasMac: false).contains("Mac'in gerekiyor"))
     }
 
     @Test("the weather says what was missing on the phone")

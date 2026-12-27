@@ -27,11 +27,16 @@ struct Turn: Identifiable, Codable, Equatable {
 enum Gone {
     /// One that waits longer is out of date. The clock goes on while iOS has put the app to sleep, so nothing is carried out an hour later.
     static let patience = Duration.seconds(8)
+    /// One that the Mac has goes on there when the line is back. So long the app stays awake for it and calls.
+    static let patienceForTheMac = Duration.seconds(120)
 
-    static func isTooLate(since lost: ContinuousClock.Instant?, at now: ContinuousClock.Instant) -> Bool { lost.map { now - $0 >= patience } ?? false }
+    static func isTooLate(since lost: ContinuousClock.Instant?, at now: ContinuousClock.Instant, wasSent: Bool) -> Bool {
+        lost.map { now - $0 >= (wasSent ? patienceForTheMac : patience) } ?? false
+    }
 
-    static func text(isJob: Bool, wasSent: Bool, hasMac: Bool) -> String {
-        if isJob { return "Mac'inle bağlantı koptu. Bağlanınca kaldığım yerden sürdüreceğim." }
+    /// `wasTaken`: the Mac has said something about it, so it is certain that it came there.
+    static func text(isJob: Bool, wasSent: Bool, wasTaken: Bool, hasMac: Bool) -> String {
+        if isJob || wasTaken { return "Mac'inle bağlantı koptu. Bağlanınca kaldığım yerden sürdüreceğim." }
         if wasSent { return "Mac'inle bağlantı koptu. Yapıldı mı, bilmiyorum." }
         return hasMac ? "Mac'ine ulaşamadım, isteğini göndermedim. Bir daha söyle." : "Bunun için Mac'in gerekiyor. Mac'inde Freefall'ı aç, telefonunu tanısın."
     }
@@ -122,6 +127,10 @@ final class Assistant {
     @ObservationIgnored private lazy var orders = Orders(file: .applicationSupportDirectory.appending(path: "orders.json")) { [link] in link.send(.note($0)) }
     /// The request or job that was stopped last. A Mac that did not hear it is told again.
     @ObservationIgnored private var stopped: String?
+    /// The request that the Mac has while the line to it is gone. What he says next may be about it, and its result may come later.
+    @ObservationIgnored private var left: Errand?
+    /// He has had something else done since, and no Mac has heard of it.
+    @ObservationIgnored private var hasMovedOn = false
     /// The result that is being told. Nothing else is shown until that is over.
     @ObservationIgnored private var telling: UUID?
     /// What is being said right now: a result, or an answer once more because the owner asked for it.
@@ -237,7 +246,7 @@ final class Assistant {
     /// Returns as soon as the microphone is open; the rest happens by itself. Asked again, it stops waiting for more.
     func listen() async throws {
         if phase == .listening, !isCalledAgain { return await endSentence() }
-        if phase == .working || phase == .asking, shownJob == nil { stop() }
+        if phase == .working || phase == .asking, shownJob == nil, !leaveWithMac() { stop() }
         // whoever calls again begins anew: what was heard since the answer is his call. The turn is his at once, or a second press would begin it again
         let last = isCalledAgain ? hearing : nil
         let isStillOpen = isCalledAgain
@@ -322,7 +331,11 @@ final class Assistant {
     /// iOS ends an app whose button returns while the audio is still open and no island is shown.
     private func giveUp() async {
         tellTimes()
+        // he only could not say what he wanted; what the Mac has stays there
+        let kept = left
+        left = nil
         stop()
+        left = kept
         await mouth.finishClosing()
     }
 
@@ -667,6 +680,11 @@ final class Assistant {
     }
 
     func stop() {
+        // while he spoke about it, or after nobody could tell what became of it
+        if let left {
+            (stopped, self.left) = (left.id.uuidString, nil)
+            link.send(.stop(left.id.uuidString))
+        }
         fallSilent()
         hands.people.hear([])
         Task { await ear.finish() }
@@ -780,6 +798,7 @@ final class Assistant {
         lastTurn = .now
         guard !heard.isEmpty else {
             ear.release()
+            if let left { return waitAgain(for: left) }
             if returnToJob() { return }
             mouth.breatheOut()
             link.send(.note("heard nothing"))
@@ -789,6 +808,7 @@ final class Assistant {
         }
         steps = 0
         followUpBegan = nil
+        if isAboutLeft() { return }
         hands.people.hear(ear.readings.first == heard ? ear.readings : [heard])
         hands.beginRequest()
         let order = order(for: heard)
@@ -809,7 +829,8 @@ final class Assistant {
                 guard !Task.isCancelled else { return }
                 phase = .working
                 finish(.landed, result)
-                link.send(.answered)
+                link.send(.answered(hasChanged: !order.changesNothing))
+                if !link.isConnected, !order.changesNothing { hasMovedOn = true }
                 link.send(.note("done by itself in \((clock.now - start) / .milliseconds(1)) ms"))
             } catch {
                 guard !Task.isCancelled else { return }
@@ -854,7 +875,48 @@ final class Assistant {
     /// Whether this is about the job that the Mac keeps, and goes on with when it is back.
     private var isOfJob: Bool { job != nil && (errand == nil || errand?.id.uuidString == job?.id) }
 
+    /// The Mac has the request, and the line to it is gone. It goes on there when the line is back, so whoever calls meanwhile does not end it: he may
+    /// want to say "devam et" as well as "vazgeç". False if there is none.
+    private func leaveWithMac() -> Bool {
+        guard let errand, wasSent, !link.isConnected else { return false }
+        waiting?.cancel()
+        (left, self.errand) = (errand, nil)
+        return true
+    }
+
+    /// He said nothing else, so it is waited for as before.
+    private func waitAgain(for errand: Errand) {
+        (self.errand, left, wasSent, heard) = (errand, nil, true, errand.text)
+        mouth.holdBreath()
+        show(.working, "Mac'ine bağlanıyorum")
+        if link.isConnected { hand(errand) } else { waitForMac() }
+    }
+
+    /// Whether what he said is about the request that was left with the Mac.
+    private func isAboutLeft() -> Bool {
+        guard let left else { return false }
+        switch LeftBehind.meaning(of: heard) {
+        case .goOn:
+            // the Mac takes it up by these words, also after he has had something else done
+            if link.isConnected {
+                self.left = nil
+                return false
+            }
+            hasMovedOn = false
+            waitAgain(for: left)
+        case .drop:
+            (stopped, self.left) = (left.id.uuidString, nil)
+            if link.isConnected { link.send(.stop(left.id.uuidString)) }
+            phase = .working
+            finish(.landed, "Tamam, bıraktım.")
+        case .other: return false
+        }
+        return true
+    }
+
     private func stopWaiting() {
+        // what comes of it is told later
+        if wasTaken { left = errand }
         lostAt = nil
         // without a call, and nobody can tell any more whether it was one. What was begun he hears of
         if followUps > 0, job == nil, !wasTaken {
@@ -862,13 +924,15 @@ final class Assistant {
             return dropFollowUp()
         }
         guard !link.secureVersionMismatch || isOfJob || wasSent else { return finish(.failed, "Güvenli bağlantı kurulamadı. Mac'indeki Freefall sürümünü güncelle.") }
-        finish(.failed, Gone.text(isJob: isOfJob, wasSent: wasSent, hasMac: link.pairing != .missing))
+        finish(.failed, Gone.text(isJob: isOfJob, wasSent: wasSent, wasTaken: wasTaken, hasMac: link.pairing != .missing))
     }
 
     private func pairingChanged() {
-        let hadOldWork = shownJob != nil || (errand != nil && wasSent) || (phase == .asking && deciding == nil)
+        let hadOldWork = shownJob != nil || left != nil || (errand != nil && wasSent) || (phase == .asking && deciding == nil)
         job = nil
         stopped = nil
+        // another Mac must not do again what the one before may have done
+        (left, hasMovedOn) = (nil, false)
         toldAddress = nil
         doing = nil
         planTimeout?.cancel()
@@ -901,6 +965,11 @@ final class Assistant {
             if let address = PrivateNetwork.address { link.send(.place(address, port: ownWay.state.port)) }
             // before what he has asked for since, or it would end that
             if let stopped { link.send(.stop(stopped)) }
+            // what broke off does not go on by itself then: it may be what the phone has done meanwhile, in other words
+            if hasMovedOn { link.send(.answered(hasChanged: true)) }
+            hasMovedOn = false
+            // nothing goes on while he speaks
+            if phase == .listening { link.send(.listening) }
         }
         job?.need = nil
         // what the phone does or asks by itself has no need of the Mac, even while a job of the Mac is under way
@@ -914,7 +983,7 @@ final class Assistant {
         }
         guard isThere else { return waitForMac() }
         // iOS may wake the app for the Mac before the end of the wait was noticed
-        if !isOfJob, Gone.isTooLate(since: lostAt, at: .now) { return stopWaiting() }
+        if !isOfJob, Gone.isTooLate(since: lostAt, at: .now, wasSent: wasSent) { return stopWaiting() }
         lostAt = nil
         // told again if the connection broke; the Mac knows whether it has done it
         if let errand, isScreenInReach || errand.id.uuidString != job?.id { return hand(errand) }
@@ -926,8 +995,8 @@ final class Assistant {
         let start = lostAt ?? .now
         lostAt = start
         waiting = Task {
-            var isTold = false
-            while !Gone.isTooLate(since: start, at: .now) {
+            var (isTold, isPromised) = (false, false)
+            while !Gone.isTooLate(since: start, at: .now, wasSent: wasSent) {
                 // a bell can get lost, and a Mac that was busy when it rang does not come by itself
                 link.open()
                 try? await Task.sleep(for: .milliseconds(700))
@@ -936,15 +1005,35 @@ final class Assistant {
                     isTold = true
                     show(.working, "Mac'ine bağlanıyorum")
                 }
+                // only what the Mac is known to have goes on by itself
+                if !isPromised, isOfJob || wasTaken, ContinuousClock.now - start > Gone.patience {
+                    isPromised = true
+                    show(.working, "Bağlantı koptu, gelince sürdüreceğim")
+                    await mouth.say("Bağlantı koptu. Gelince sürdüreceğim.")
+                }
             }
             stopWaiting()
         }
     }
 
+    /// What came of a request that was left with the Mac. True if it is told now like any other; while he speaks or hears something else it only
+    /// goes into the list.
+    private func takeLate(_ message: FromMac, for task: String) -> Bool {
+        guard let left, task == left.id.uuidString, [.done, .answer, .failed].contains(message.type), let text = message.text, !text.isEmpty else { return false }
+        self.left = nil
+        guard errand == nil, !phase.isBusy, telling == nil, reading == nil, !isListeningOn else {
+            remember(left.text, text, kept: message.type == .answer ? "Cevapladım." : text, message.type != .failed)
+            return false
+        }
+        (errand, heard) = (left, left.text)
+        phase = .working
+        return true
+    }
+
     private func take(_ message: FromMac) {
         let text = message.text ?? ""
         // late news of something that was stopped
-        if let task = message.task, task != errand?.id.uuidString, task != job?.id { return }
+        if let task = message.task, task != errand?.id.uuidString, task != job?.id, !takeLate(message, for: task) { return }
         if message.isWork, message.task != nil, message.task == errand?.id.uuidString { wasTaken = true }
         switch message.type {
         case .hello, .ready, .pong, .bell, .introduction: break
@@ -1132,6 +1221,7 @@ final class Assistant {
         // nobody goes on speaking without a call while there is a job
         ear.release()
         // it was stopped while the Mac could not hear it
+        if news.id == left?.id.uuidString { left = nil }
         guard news.id != stopped else {
             // while the Mac does what he asked for since, a stop would end that. It tells of the job once more afterwards
             if errand == nil { link.send(.stop(news.id)) }
