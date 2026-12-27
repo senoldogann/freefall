@@ -1,7 +1,9 @@
-# Everything that can be checked without the owner's phone. It is started by hand, because a minute on one of GitHub's Macs
-# counts ten times and the plan has 2,000 a month: gh workflow run check.yml --ref <branch>
+# Everything that can be checked without the owner's phone. Standard machines of GitHub, Macs too, cost a public repository nothing; five Macs run
+# at once. It runs for every pull request, and for a branch by hand: gh workflow run check.yml --ref <branch>
 name: check
 on:
+  pull_request:
+    paths-ignore: ["**.md", "LICENSE", "licenses/**"]
   workflow_dispatch:
     inputs:
       part:
@@ -21,7 +23,7 @@ env:
 
 jobs:
   mac:
-    if: inputs.part == 'all' || inputs.part == 'mac'
+    if: github.event_name == 'pull_request' || inputs.part == 'all' || inputs.part == 'mac'
     runs-on: xcode-27
     timeout-minutes: 20
     defaults:
@@ -45,7 +47,7 @@ jobs:
 
   # changes seldom, and needs a Mac: the network code under it is another one on Linux
   tailnet:
-    if: inputs.part == 'all' || inputs.part == 'tailnet'
+    if: github.event_name == 'pull_request' || inputs.part == 'all' || inputs.part == 'tailnet'
     runs-on: xcode-27
     timeout-minutes: 10
     defaults:
@@ -61,7 +63,7 @@ jobs:
       - run: GOTOOLCHAIN=auto go test . -run TestPhone -count=1 -timeout 120s
 
   packages:
-    if: inputs.part == 'all' || inputs.part == 'packages'
+    if: github.event_name == 'pull_request' || inputs.part == 'all' || inputs.part == 'packages'
     runs-on: xcode-27
     timeout-minutes: 20
     steps:
@@ -97,7 +99,7 @@ jobs:
           test "$failed" -eq 0
 
   app:
-    if: inputs.part == 'all' || inputs.part == 'app'
+    if: github.event_name == 'pull_request' || inputs.part == 'all' || inputs.part == 'app'
     runs-on: xcode-27
     timeout-minutes: 30
     steps:
