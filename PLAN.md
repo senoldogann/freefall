@@ -15,7 +15,10 @@ In this order since 2026-12-27, agreed with the owner. Nobody opens a pull reque
    records the phrase anew and says it ten times more, and the log counts. If fewer than nine are heard, Freefall goes on listening for some seconds after
    an answer, so that nobody has to call it again, and line 8 moves up.
 2. The owner renews the Claude sign-in on the Mac before 2027-01-01.
-3. A day off the charger: what the tunnel costs the battery was never measured, and on 2026-12-26 it woke 39 times in 4.5 minutes.
+   Meanwhile built, on `next/2026-12-27`, and to be put on the phone together once he is at home: a name that is nowhere (below), the day of an alarm (below), which
+   step of the phone's own way in failed (needed before line 4), #68 and #69. Proof: the same three tries as on 2026-12-27, and a name that nobody has.
+3. A day off the charger: what the tunnel costs the battery was never measured, and on 2026-12-26 it woke 39 times in 4.5 minutes. `tools/power.sh` reads what
+   the battery has given since the last time; hours on the charger do not count. Half a day with the tunnel of the app, half a day without.
 4. The phone goes to iOS 27.3.1 (F8) as soon as the first three are done, not only on 12 January: what breaks then has more days to be mended. Before
    that the image that an update removes is taken off once, to see that the service brings it back.
 5. The owner's own requests, first what went wrong, then the slowest tenth, which take 62 % of his waiting. The log tells his requests from
@@ -35,9 +38,10 @@ In this order since 2026-12-27, agreed with the owner. Nobody opens a pull reque
    a thought, the way there in 4.4 s with two. What was just answered is known
    to Claude for three minutes: "haritada göster" 1.7 s and "ikincisine yol tarifi aç" 2.3 s, both the right place, instead of an empty map after 4.1. Open: behind other apps, by the Action button, where iOS may not tell the place. Then weather, and the slowest tenth, first of all questions to the internet: a second thought after the search
    (2.3 of 12.7 s, 2026-12-26 22:14) is gone since the same evening, 20 of 20 made-up questions are one line instead of 11. Open: the search itself, 6 s.
-   An alarm "an hour before tomorrow's meeting" was set for today first and then again for tomorrow by the real Claude, in a job at 02:30 at night
-   (tests/jobs.rs, 2026-12-27): a value that is kept for the next part has to carry its day.
-   Whoever is not found: on 2026-12-27 the phone looked 20 s for a name that was nowhere in WhatsApp, in one step.
+   An alarm "an hour before tomorrow's meeting" was set for today by the real Claude, because "14:00" alone is the next time it is two. Since 2026-12-27 a time without
+   its day is sent back where he spoke of a day, and a part of a job names the date: 6 of 6 right at the first try, at night, when it had been wrong twice.
+   Whoever is not found: on 2026-12-27 the phone looked 20 s for a name that was nowhere in WhatsApp. What a search has found is gone through once now, and not at all where
+   the app says that there is nothing. Open: the time on the phone.
    Pages read with half the questions brought 2 % on made-up pages; the check for the phone lies on `perf/half-the-questions`.
 6. Without the Mac the phone does by itself what needs no thought: abilities and opening apps, nothing that has to be copied to it. Who thinks
    then is chosen on the page "Beyin": the Claude app through its intent "Ask Claude" in Shortcuts, which counts toward the owner's

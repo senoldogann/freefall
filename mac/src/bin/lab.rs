@@ -10,6 +10,7 @@ use freefall::core::screen::Screen;
 use freefall::phone::{Phone, Spot};
 
 use idevice::RsdService;
+use idevice::diagnostics_relay::DiagnosticsRelayClient;
 use idevice::os_trace_relay::OsTraceRelayClient;
 
 type Outcome<T> = Result<T, Box<dyn std::error::Error>>;
@@ -69,6 +70,24 @@ async fn fetch_log(udid: &str, minutes: u64, path: &str) -> Outcome<()> {
     Ok(())
 }
 
+/// `power`: how full the battery is, whether the phone is charging, and what it has given since the phone was started: so many mW added up in so many samples, one
+/// a second and none on the charger. Two of these tell the mean between them; `tools/power.sh` does that.
+async fn read_power(udid: &str) -> Outcome<()> {
+    let mut route = freefall::way::Way::new(udid, freefall::store::anywhere(udid)?).open().await?;
+    let mut relay = DiagnosticsRelayClient::connect_rsd(&mut route.tunnel, &mut route.services).await?;
+    let battery = relay.ioregistry(None, None, Some("IOPMPowerSource")).await?.ok_or("the phone tells nothing about its battery")?;
+    let number = |from: &plist::Dictionary, name: &str| {
+        let names = || format!("the battery has no {name}, only {}", from.keys().map(String::as_str).collect::<Vec<_>>().join(" "));
+        from.get(name).and_then(plist::Value::as_signed_integer).ok_or_else(names)
+    };
+    let sums = battery.get("PowerTelemetryData").and_then(plist::Value::as_dictionary).ok_or("the battery has no PowerTelemetryData")?;
+    let is_charging = battery.get("ExternalConnected").and_then(plist::Value::as_boolean).ok_or("the battery has no ExternalConnected")?;
+    // what the battery gives is written as a negative power
+    let given = -number(sums, "AccumulatedBatteryDischarge")?;
+    println!("{}\t{}\t{given}\t{}", number(&battery, "CurrentCapacity")?, u8::from(is_charging), number(sums, "BatteryDischargeAccumulatorCount")?);
+    Ok(())
+}
+
 #[tokio::main]
 async fn main() -> Outcome<()> {
     let arguments: Vec<String> = std::env::args().skip(1).collect();
@@ -77,6 +96,9 @@ async fn main() -> Outcome<()> {
         && let Some((minutes, path)) = step.strip_prefix("log:").and_then(|rest| rest.split_once(' '))
     {
         return fetch_log(udid, minutes.parse()?, path).await;
+    }
+    if steps == ["power"] {
+        return read_power(udid).await;
     }
     let start = Instant::now();
     let mut phone = Phone::connect(&mut freefall::way::Way::new(udid, freefall::store::anywhere(udid)?)).await?;

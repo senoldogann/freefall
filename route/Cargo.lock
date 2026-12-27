@@ -1089,6 +1089,7 @@ dependencies = [
  "async-stream",
  "async_zip",
  "base64 0.22.1",
+ "bytes",
  "cbc",
  "chacha20poly1305",
  "chrono",
