@@ -6,7 +6,7 @@ use tokio::sync::{mpsc, oneshot, watch};
 use tracing::{info, warn};
 
 use super::known::{From, Known};
-use super::talk::{Guess, judge};
+use super::talk::{Guess, Thought, judge};
 use super::{BROKE_OFF, ServeError, Service, now, remember, shift};
 use crate::abilities;
 use crate::afar::{Afar, Reach};
@@ -30,7 +30,7 @@ use crate::jobs::Book;
 use crate::phone::{Phone, PhoneError, Unlocking};
 use crate::ports::Device;
 use crate::store;
-use crate::web::{Ahead, Question};
+use crate::web::Question;
 
 /// "Hayır, o değil" is about something that happened no longer ago than this.
 const REGRET: Duration = Duration::from_secs(90);
@@ -66,13 +66,13 @@ fn pressed_at_once(wish: &Wish<'_>, page: &Screen) -> Option<Vec<String>> {
     wish.is_called.then(|| abilities::at_hand(wish.request, page)).flatten()
 }
 
-/// Where the agent begins, and what is searched beside it.
-fn begins(guess: Option<Guess>, opened: Option<&str>, page: Option<&Screen>) -> (Start, Option<Ahead>) {
-    match (guess, opened) {
-        (Some(guess), Some(app)) if guess.screen.bundle_id != app => (Start::Left(guess.screen, app.to_owned()), guess.search),
-        (Some(guess), _) => (Start::Asked(guess.screen), guess.search),
-        (None, Some(app)) => (Start::Opened(page.filter(|page| page.bundle_id == app).cloned()), None),
-        (None, None) => (page.cloned().map_or(Start::Blank, Start::Seen), None),
+/// Where the agent begins.
+fn begins(thought: Option<Thought>, opened: Option<&str>, page: Option<&Screen>) -> Start {
+    match (thought, opened) {
+        (Some(thought), Some(app)) if thought.screen.bundle_id != app => Start::Left(thought.screen, app.to_owned()),
+        (Some(thought), _) => Start::Asked(thought.screen),
+        (None, Some(app)) => Start::Opened(page.filter(|page| page.bundle_id == app).cloned()),
+        (None, None) => page.cloned().map_or(Start::Blank, Start::Seen),
     }
 }
 
@@ -227,12 +227,12 @@ impl Service {
         }
         let known = match &wish.share {
             // a way that is known is gone without a thought, and nobody would ask whether this was said to us
-            None if guess.is_none() && wish.is_called => self.known(wish.request, catalog, wish.recent(&self.talk)),
+            None if guess.as_ref().is_none_or(|guess| guess.thought.is_none()) && wish.is_called => self.known(wish.request, catalog, wish.recent(&self.talk)),
             Some(Share { alone: Some(alone), .. }) => self.known_part(alone, catalog),
             _ => None,
         };
         // what he names stands on the page he looks at: then nothing else of that name is meant, and nobody has to say where it is
-        let at_hand = page.or(guess.as_ref().map(|guess| &guess.screen)).filter(|_| wish.opened.is_none() && known.as_ref().is_none_or(Known::is_page)).and_then(|page| pressed_at_once(wish, page));
+        let at_hand = page.or(guess.as_ref().and_then(|guess| guess.thought.as_ref()).map(|thought| &thought.screen)).filter(|_| wish.opened.is_none() && known.as_ref().is_none_or(Known::is_page)).and_then(|page| pressed_at_once(wish, page));
         let (known, guess) = match at_hand {
             Some(lines) => {
                 if let Some(guess) = guess {
@@ -244,14 +244,16 @@ impl Service {
         };
         // nobody was asked about that page while he spoke, and the phone shows another one by now
         let guess = match wish.left_behind(page) {
-            Some(left) if guess.is_none() && known.is_none() => self.think_ahead(wish.words.to_owned(), Some(left), None, catalog).await,
+            Some(left) if known.is_none() && guess.as_ref().is_none_or(|guess| guess.thought.is_none()) => self.think_ahead(wish.words.to_owned(), Some(left), guess, catalog).await,
             _ => guess,
         };
         let from = known.as_ref().map(|known| known.from);
         let (pattern, lines) = known.map_or((None, Vec::new()), |known| (known.pattern, known.lines));
-        let is_ahead = guess.is_some();
-        let is_following = match &guess {
-            Some(guess) => guess.is_following,
+        // of a guess about the wrong page only the search is left
+        let (thought, mut ahead) = guess.map_or((None, None), |guess| (guess.thought, guess.search));
+        let is_ahead = thought.is_some();
+        let is_following = match &thought {
+            Some(thought) => thought.is_following,
             None => self.talk.goes_on(),
         };
         let (stop, stopped) = watch::channel(false);
@@ -276,7 +278,7 @@ impl Service {
         if wish.is_watched && wish.share.is_none() {
             self.last = Some(Begun { id: wish.id.to_owned(), result: ToApp::Failed { text: BROKE_OFF.to_owned() } });
         }
-        let (begin, mut ahead) = begins(guess, wish.opened, page);
+        let begin = begins(thought, wish.opened, page);
         let start = Instant::now();
         // nobody watches planned work, so there is nobody to ask
         let (ask, mut questions) = mpsc::unbounded_channel();
@@ -479,8 +481,8 @@ mod tests {
         assert_eq!(wish(true, None).left_behind(Some(&his)), None, "nothing has taken its place");
         assert_eq!(wish(false, Some(app)).left_behind(Some(&his)), None, "nobody called");
 
-        let guess = Guess { words: "Yeni'den bunu gönder".into(), screen: his.clone(), is_following: false, search: None, searches: 1 };
-        assert!(matches!(begins(Some(guess), Some(app), Some(&his)).0, Start::Left(left, opened) if left == his && opened == app));
-        assert!(matches!(begins(None, Some(app), Some(&his)).0, Start::Opened(None)), "a page that is gone is not shown as the one in front");
+        let thought = Thought { screen: his.clone(), is_following: false };
+        assert!(matches!(begins(Some(thought), Some(app), Some(&his)), Start::Left(left, opened) if left == his && opened == app));
+        assert!(matches!(begins(None, Some(app), Some(&his)), Start::Opened(None)), "a page that is gone is not shown as the one in front");
     }
 }

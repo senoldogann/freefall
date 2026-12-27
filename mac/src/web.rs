@@ -36,6 +36,12 @@ impl Ahead {
         Self { search: tokio::spawn(searcher.look_up(words.clone())), words, started: Instant::now() }
     }
 
+    /// A search that a test answers.
+    #[cfg(test)]
+    pub(crate) fn waits_for(words: String, answer: oneshot::Receiver<String>) -> Self {
+        Self { search: tokio::spawn(async move { answer.await.map_err(|error| BrainError::Stopped(error.to_string())) }), words, started: Instant::now() }
+    }
+
     pub async fn answer(mut self) -> Result<String, BrainError> {
         (&mut self.search).await.unwrap_or_else(|error| Err(BrainError::Stopped(error.to_string())))
     }

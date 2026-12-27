@@ -26,6 +26,7 @@ use crate::core::conceal;
 use crate::core::guard;
 use crate::core::schedule;
 use crate::core::screen::Screen;
+use crate::core::words::fold;
 use crate::phone::{Phone, PhoneError};
 use crate::ports::Device;
 use crate::store;
@@ -119,6 +120,13 @@ async fn go(mut device: BridgeDevice, app: String, tell: mpsc::UnboundedSender<W
     drop(tell.send(if went.is_ok() { Ok(app) } else { Err(app) }));
 }
 
+/// Whether what was asked ahead still counts, with this page in front. Our own app makes way for the one he was in, so a question about our page
+/// counts only as long as that is seen to be there, or if he goes to the app that was `opened` for him and does not speak of what he sees.
+fn still_counts(guess: &Guess, page: Option<&Screen>, opened: Option<&str>) -> bool {
+    let is_ours = guess.thought.as_ref().is_some_and(|thought| thought.screen.bundle_id == guard::OWN);
+    !is_ours || page.is_some_and(|page| page.bundle_id == guard::OWN) || (opened.is_some() && !points_at_page(&guess.words))
+}
+
 impl Within {
     fn new() -> Self {
         let (sender, pump) = BridgeSender::new();
@@ -140,7 +148,7 @@ impl Within {
     }
 
     /// Whether somebody who thinks has to wait for the reading that goes on. The page he spoke in front of will do: he may only want something
-    /// that needs no page of the app, or that a link leads to.
+    /// that needs no page of the app, or that a link leads to. Our own page says less than the one that is there in a moment.
     fn waits_for_page(&self) -> bool {
         self.reading.is_some() && !self.seen.as_ref().is_some_and(|(_, page)| self.is_left(page) && page.bundle_id != guard::OWN)
     }
@@ -200,6 +208,12 @@ impl Within {
         self.seen = None;
     }
 
+    /// Reads the page once more, however lately that was done.
+    fn look_again(&mut self) {
+        self.forget_page();
+        self.look();
+    }
+
     /// Nobody waits for it, but what was read before is over.
     fn bring_back(&mut self) {
         self.forget_page();
@@ -207,11 +221,13 @@ impl Within {
         tokio::spawn(async move { device.bring_back().await });
     }
 
-    /// The page and when reading it began, if that was lately and it is not our own. One he asks for a code on is read again, because codes were
-    /// taken out of it. One that he has left stays as it was, and is the one he means by "bunu".
+    /// The page and when reading it began, if that was lately. One he asks for a code on is read again, because codes were taken out of it. One
+    /// that he has left stays as it was, and is the one he means by "bunu", unless it is ours: our app may only have been passing.
     fn page(&mut self, words: &str) -> Option<(Instant, Screen)> {
-        let is_his = |(begun, page): &(Instant, Screen)| (begun.elapsed() < FRESH || self.is_left(page)) && page.bundle_id != guard::OWN && !conceal::asks_for_code(words);
-        let meant = self.left.as_ref().filter(|page| points_at_page(words) && is_his(page));
+        let is_meant = points_at_page(words);
+        let is_passing = |page: &Screen| is_meant && page.bundle_id == guard::OWN && self.is_left(page);
+        let is_his = |(begun, page): &(Instant, Screen)| (begun.elapsed() < FRESH || self.is_left(page)) && !is_passing(page) && !conceal::asks_for_code(words);
+        let meant = self.left.as_ref().filter(|page| is_meant && is_his(page));
         let page = meant.or(self.seen.as_ref().filter(|page| is_his(page))).cloned();
         self.seen = None;
         page
@@ -435,6 +451,13 @@ impl Service {
                 _ = ticks.tick() => {
                     self.look_at_limit();
                     self.catch_up(guess, app.as_ref())?;
+                    // nobody has finished that sentence, and everything else would wait for it
+                    if asked.is_none()
+                        && last_heard.elapsed() >= SENTENCE
+                        && let Some(guess) = guess.take()
+                    {
+                        self.forget(&guess);
+                    }
                     if is_quiet && last_heard.elapsed() > BEFORE_OWED && !self.has_work(true) {
                         self.tell_owed(app.as_ref())?;
                     }
@@ -526,7 +549,13 @@ impl Service {
                 Some(FromApp::Listening) => within_phone.look(),
                 // our own app is in front, and he was somewhere else. An app that was sent for takes its place anyway; if the phone refuses that,
                 // ours asks once more
-                Some(FromApp::StepAside) if within_phone.is_ready && within_phone.ahead.is_none() => within_phone.bring_back(),
+                Some(FromApp::StepAside) if within_phone.is_ready && within_phone.ahead.is_none() => {
+                    within_phone.bring_back();
+                    if let Some(wrong) = guess.take_if(|guess| !still_counts(guess, None, None)) {
+                        self.talk.start_over();
+                        *guess = wrong.without_thought();
+                    }
+                }
                 // the tunnel of the app has an address of its own in the private network
                 Some(FromApp::Place { address, port }) => {
                     if let Some(port) = way::told(store::anywhere(&self.udid)?.as_ref(), address, port) {
@@ -554,6 +583,10 @@ impl Service {
                     }
                 }
                 Some(FromApp::Task { id, text, is_called }) => {
+                    // whoever was asked is thinking meanwhile, so this look seldom costs any time
+                    if guess.as_ref().is_some_and(|guess| !still_counts(guess, None, within_phone.ahead.as_deref()) && fold(&guess.words) == fold(&text)) {
+                        within_phone.look_again();
+                    }
                     asked = Some(Asked { id, text, is_called, since: Instant::now() });
                 }
                 _ => {}
@@ -567,6 +600,16 @@ impl Service {
         if !self.is_begun(id) {
             let catalog = self.catalog.clone();
             let (page, opened) = within_phone.begins_on(text);
+            let guess = match guess {
+                // the same words are asked once more, and whoever answered them already may take for done what nobody did; what he heard last goes along
+                Some(wrong) if !still_counts(&wrong, page.as_ref(), opened.as_deref()) => {
+                    self.talk.start_over();
+                    wrong.without_thought()
+                }
+                guess => guess,
+            };
+            // our own page may have been read before our app made way, so without a guess it is read again
+            let page = page.filter(|page| page.bundle_id != guard::OWN);
             let wish = Wish { id, is_watched: true, request: text, words: text, is_called, is_new_talk: false, page: page.as_ref(), opened: opened.as_deref(), share: None };
             let reach = match within_phone {
                 Within { device, pump, is_ready: true, .. } => Reach::Bridge(device, pump),
@@ -597,6 +640,11 @@ mod tests {
     use crate::ax::{ObjectRef, Rect};
     use crate::bridge::{BridgeOp, BridgeReply};
     use crate::core::screen::{Item, Role};
+    use crate::serve::talk::Thought;
+    use crate::web::Ahead;
+
+    const WORDS: &str = "bu sayfada ne yazıyor";
+    const OTHER: &str = "com.example.app";
 
     /// A phone that reads itself and showed a page with this button so long ago.
     fn showing(label: &str, age: Duration) -> Within {
@@ -759,13 +807,172 @@ mod tests {
     fn a_page_keeps_its_age_until_it_is_too_old() {
         let mut within_phone = Within::new();
         let begun = Instant::now();
-        let page = |bundle_id: &str| Screen { bundle_id: bundle_id.into(), ..Screen::default() };
         within_phone.seen = Some((begun, page("com.example.app")));
         assert_eq!(within_phone.page("Devam'a bas").map(|(begun, _)| begun), Some(begun));
         assert!(within_phone.page("Devam'a bas").is_none(), "nobody has put it back");
         within_phone.seen = Some((begun.checked_sub(FRESH).expect("this Mac has run for longer"), page("com.example.app")));
         assert!(within_phone.page("Devam'a bas").is_none(), "too old");
-        within_phone.seen = Some((begun, page(guard::OWN)));
-        assert!(within_phone.page("Devam'a bas").is_none(), "our own");
+    }
+
+    fn page(bundle_id: &str) -> Screen {
+        Screen { bundle_id: bundle_id.into(), ..Screen::default() }
+    }
+
+    fn asked_about(screen: Screen) -> Guess {
+        Guess { words: WORDS.into(), thought: Some(Thought { screen, is_following: false }), search: None, searches: 0 }
+    }
+
+    /// The phone reads the page, and this app is in front.
+    async fn sees(within_phone: &mut Within, bundle_id: &str) {
+        let (id, op) = within_phone.pump.next().await;
+        assert!(matches!(op, BridgeOp::ReadFront { .. }), "{op:?}");
+        within_phone.pump.answer(id, BridgeReply::Screen { screen: page(bundle_id), secrets: Vec::new(), is_still: true });
+        let page = read(&mut within_phone.reading).await;
+        within_phone.take_in(page);
+    }
+
+    /// He pressed a button in another app, and ours comes to the front for a moment. What was asked in that moment is about the wrong page.
+    #[tokio::test]
+    async fn a_question_about_our_page_ends_when_our_app_makes_way() {
+        let mut within_phone = Within { is_ready: true, ..Within::new() };
+        within_phone.look();
+        sees(&mut within_phone, guard::OWN).await;
+        let guess = asked_about(within_phone.page(WORDS).expect("while he speaks our page is as good as any").1);
+        within_phone.bring_back();
+        assert!(!still_counts(&guess, None, None), "nobody knows yet what is there now");
+        let (id, op) = within_phone.pump.next().await;
+        assert_eq!(op, BridgeOp::BringBack);
+        within_phone.pump.answer(id, BridgeReply::Ok);
+        within_phone.look();
+        sees(&mut within_phone, OTHER).await;
+        let (now, opened) = within_phone.begins_on(WORDS);
+        assert_eq!(now.as_ref().map(|page| page.bundle_id.as_str()), Some(OTHER));
+        assert!(!still_counts(&guess, now.as_ref(), opened.as_deref()));
+    }
+
+    /// Our app may also leave by itself, and then nobody says so.
+    #[tokio::test]
+    async fn our_page_is_looked_for_once_more_when_he_is_done() {
+        for (in_front, counts) in [(guard::OWN, true), (OTHER, false)] {
+            let mut within_phone = Within { is_ready: true, seen: Some((Instant::now(), page(guard::OWN))), ..Within::new() };
+            within_phone.look();
+            assert!(within_phone.reading.is_none(), "it was read just now");
+            within_phone.look_again();
+            sees(&mut within_phone, in_front).await;
+            assert_eq!(still_counts(&asked_about(page(guard::OWN)), within_phone.begins_on(WORDS).0.as_ref(), None), counts, "{in_front}");
+        }
+    }
+
+    /// The page that is being read when he is done may be the one from before our app left.
+    #[tokio::test(start_paused = true)]
+    async fn a_reading_that_goes_on_when_he_is_done_does_not_count() {
+        let mut within_phone = Within { is_ready: true, ..Within::new() };
+        within_phone.look();
+        let (early, _) = within_phone.pump.next().await;
+        within_phone.look_again();
+        // the phone does one thing after the other, so the page from before comes first
+        within_phone.pump.answer(early, BridgeReply::Screen { screen: page(guard::OWN), secrets: Vec::new(), is_still: true });
+        tokio::time::timeout(Duration::from_secs(1), sees(&mut within_phone, OTHER)).await.expect("it is read once more");
+        assert!(!still_counts(&asked_about(page(guard::OWN)), within_phone.begins_on(WORDS).0.as_ref(), None));
+    }
+
+    /// What is searched for is the same on every page: it is neither begun a second time nor left running when nobody wants it any more.
+    #[tokio::test]
+    async fn a_search_outlives_the_thought_about_the_wrong_page_but_not_the_sentence() {
+        let with_search = || {
+            let (answer, running) = tokio::sync::oneshot::channel();
+            let search = Some(Ahead::waits_for(WORDS.into(), running));
+            (Guess { search, searches: 1, ..asked_about(page(guard::OWN)) }, answer)
+        };
+        let (guess, answer) = with_search();
+        let left = guess.without_thought().expect("the search is left");
+        assert!(left.thought.is_none());
+        assert!(still_counts(&left, None, None), "nothing in it is about a page");
+        let (begun, search) = left.search_for(WORDS);
+        assert_eq!(begun, 1);
+        answer.send("cevap".into()).expect("it goes on");
+        assert_eq!(search.expect("the same words").answer().await.expect("an answer"), "cevap");
+
+        let (guess, mut answer) = with_search();
+        let (begun, search) = guess.search_for("başka bir soru");
+        assert_eq!(begun, 1, "the one that ends counts, too");
+        assert!(search.is_none());
+        tokio::time::timeout(Duration::from_secs(1), answer.closed()).await.expect("nobody searches for what he did not say");
+
+        assert!(asked_about(page(guard::OWN)).without_thought().is_none(), "nothing was searched for");
+    }
+
+    #[test]
+    fn a_question_about_another_app_needs_no_second_look() {
+        assert!(still_counts(&asked_about(page(OTHER)), None, None));
+        assert!(still_counts(&asked_about(Screen::default()), None, None), "nobody can read the phone");
+    }
+    /// Our own page is in front, and he names another app: nobody has to see our page once more, because he leaves it anyway.
+    #[tokio::test]
+    async fn a_question_about_our_page_goes_along_to_the_app_he_names() {
+        let words = "aramaları göster Yenide";
+        let mut within_phone = Within { is_ready: true, seen: Some((Instant::now(), page(guard::OWN))), ..Within::new() };
+        within_phone.go_ahead_from_here("com.example.new".into());
+        assert!(!within_phone.waits_for_page(), "nobody reads the app he named last");
+        let Pause::Asks(Some(ours)) = within_phone.pause(words, None) else { panic!("whoever thinks is asked while the app opens") };
+        assert_eq!(ours.bundle_id, guard::OWN);
+        let guess = Guess { words: words.into(), ..asked_about(*ours) };
+        assert!(still_counts(&guess, None, within_phone.ahead.as_deref()), "so nobody looks once more");
+        let (page, opened) = within_phone.begins_on(words);
+        assert_eq!((page.as_ref(), opened.as_deref()), (None, Some("com.example.new")));
+        assert!(still_counts(&guess, page.as_ref(), opened.as_deref()));
+    }
+
+    #[tokio::test]
+    async fn a_question_about_our_page_is_looked_after_again_if_the_phone_refuses_the_app() {
+        for (in_front, counts) in [(guard::OWN, true), (OTHER, false)] {
+            let mut within_phone = Within { is_ready: true, seen: Some((Instant::now(), page(guard::OWN))), ..Within::new() };
+            within_phone.go_ahead_from_here("com.example.new".into());
+            assert_eq!(does(&mut within_phone, BridgeReply::Error { text: "no".into() }).await, going());
+            within_phone.ahead = None;
+            let guess = Guess { words: "aramaları göster Yenide".into(), ..asked_about(page(guard::OWN)) };
+            assert!(!still_counts(&guess, None, within_phone.ahead.as_deref()));
+            within_phone.look_again();
+            sees(&mut within_phone, in_front).await;
+            let (page, opened) = within_phone.begins_on(&guess.words);
+            assert_eq!(still_counts(&guess, page.as_ref(), opened.as_deref()), counts, "{in_front}");
+        }
+    }
+
+    /// "Yeni'den bunu gönder", said while our app only passes: what he means stood in the app before it, and never on our page.
+    #[tokio::test]
+    async fn our_page_is_never_the_one_he_means_once_another_app_was_sent_for() {
+        let words = "Yeni'den bunu Ali'ye gönder";
+        let mut within_phone = Within { is_ready: true, seen: Some((Instant::now(), page(guard::OWN))), ..Within::new() };
+        within_phone.go_ahead_from_here("com.example.new".into());
+        assert_eq!(within_phone.pause(words, None), Pause::Waits);
+        assert!(!still_counts(&Guess { words: words.into(), ..asked_about(page(guard::OWN)) }, None, within_phone.ahead.as_deref()));
+        assert_eq!(within_phone.begins_on(words), (None, Some("com.example.new".to_owned())));
+    }
+
+    /// Our page tells nobody anything about the app he goes on to speak of, and that one is there in a moment.
+    #[tokio::test]
+    async fn the_page_of_the_app_is_waited_for_if_only_ours_was_seen() {
+        let mut within_phone = Within { is_ready: true, seen: Some((Instant::now(), page(guard::OWN))), ..Within::new() };
+        within_phone.go_ahead_from_here("com.example.new".into());
+        within_phone.look();
+        assert!(within_phone.waits_for_page());
+        assert_eq!(does(&mut within_phone, BridgeReply::Ok).await, going());
+        sees(&mut within_phone, "com.example.new").await;
+        assert!(matches!(within_phone.pause("Yenide aramaları göster", None), Pause::Asks(Some(page)) if page.bundle_id == "com.example.new"));
+    }
+
+    /// In our own app only he presses, so what he names there is thought about, and a button of the app he was in is pressed after ours has left.
+    #[tokio::test]
+    async fn a_button_is_never_at_hand_on_our_own_page() {
+        let mut within_phone = showing("Devam", Duration::ZERO);
+        let button = within_phone.seen.take().expect("a page").1;
+        within_phone.seen = Some((Instant::now(), Screen { bundle_id: guard::OWN.into(), ..button.clone() }));
+        let Pause::Asks(Some(ours)) = within_phone.pause("Devam'a bas", None) else { panic!("whoever thinks is asked") };
+        let guess = Guess { words: "Devam'a bas".into(), ..asked_about(*ours) };
+        within_phone.bring_back();
+        within_phone.seen = Some((Instant::now(), button));
+        assert!(!still_counts(&guess, None, None));
+        assert_eq!(within_phone.pause("Devam'a bas", guess.without_thought().as_ref()), Pause::AtHand);
     }
 }

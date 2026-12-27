@@ -92,8 +92,8 @@ impl Conversation {
 /// A question that was put to the model before the owner had finished speaking.
 pub(super) struct Guess {
     pub(super) words: String,
-    pub(super) screen: Screen,
-    pub(super) is_following: bool,
+    /// `None`: it was about the wrong page, and what was searched for is all that is left.
+    pub(super) thought: Option<Thought>,
     /// A search begun beside the thought, if the sentence was surely for the web.
     pub(super) search: Option<Ahead>,
     /// How many were begun for this request, dropped ones counted.
@@ -103,17 +103,35 @@ pub(super) struct Guess {
 /// Whether a pause after these words is worth a look at the page: a single word may be the beginning of anything, and what was asked already is
 /// not asked again.
 pub(super) fn may_be_all(words: &str, last: Option<&Guess>) -> bool {
-    words.split_whitespace().count() >= 2 && last.is_none_or(|last| fold(&last.words) != fold(words))
+    words.split_whitespace().count() >= 2 && last.is_none_or(|last| last.thought.is_none() || fold(&last.words) != fold(words))
+}
+
+/// The page that was thought about, and whether that went on with the talk from before.
+pub(super) struct Thought {
+    pub(super) screen: Screen,
+    pub(super) is_following: bool,
+}
+
+impl Guess {
+    /// Another page is in front than the one that was thought about. A search has nothing to do with the page and goes on.
+    pub(super) fn without_thought(self) -> Option<Self> {
+        (self.searches > 0).then_some(Self { thought: None, ..self })
+    }
+
+    /// How many searches were begun, and the one for these words. Any other ends here.
+    pub(super) fn search_for(self, words: &str) -> (u8, Option<Ahead>) {
+        (self.searches, self.search.filter(|ahead| fold(&ahead.words) == fold(words)))
+    }
 }
 
 impl Service {
     /// The owner paused. If that was all, the answer is on its way before anybody knows; if not, it is thrown away.
     /// Without a screen nobody can enter the phone.
     pub(super) async fn think_ahead(&mut self, words: String, screen: Option<Screen>, last: Option<Guess>, catalog: &Catalog) -> Option<Guess> {
-        let begun = last.as_ref().map_or(0, |last| last.searches);
-        if let Some(last) = last {
-            self.forget(&last);
+        if let Some(last) = &last {
+            self.forget(last);
         }
+        let (begun, running) = last.map_or((0, None), |last| last.search_for(&words));
         let is_following = self.talk.goes_on();
         let facts = self.keeper.tell(&words, is_following, now().date());
         // without a screen he goes nowhere
@@ -122,9 +140,10 @@ impl Service {
         let message = agent::first_message(&words, is_following, catalog, &self.plans, &facts, &self.talk.said_before(), &maps, screen.as_ref());
         // the app sends what it hears only of a sentence he has called for. While he may still speak of what was before, the thought may add out of that
         let names: Vec<String> = self.keeper.names(now().date()).into_iter().flat_map(|name| [name.said, name.means]).collect();
-        let is_surely = begun < MOST_AHEAD && self.talk.just_now().is_none() && catalog.mentioned(&words).is_none() && public::surely(&words, &names);
-        let search = self.talk.searcher.as_mut().filter(|_| is_surely).map(|searcher| Ahead::begin(searcher, words.clone()));
-        let searches = begun + u8::from(search.is_some());
+        let is_surely = running.is_none() && begun < MOST_AHEAD && self.talk.just_now().is_none() && catalog.mentioned(&words).is_none() && public::surely(&words, &names);
+        let new = self.talk.searcher.as_mut().filter(|_| is_surely).map(|searcher| Ahead::begin(searcher, words.clone()));
+        let searches = begun + u8::from(new.is_some());
+        let search = running.or(new);
         if let Err(error) = self.talk.current.ask(&message, None).await {
             // it was only a guess: the sentence itself gets a fresh conversation
             warn!(%error, "thinking ahead failed");
@@ -132,12 +151,12 @@ impl Service {
             return None;
         }
         info!("thinking ahead");
-        Some(Guess { words, screen: screen.unwrap_or_default(), is_following, search, searches })
+        Some(Guess { words, thought: Some(Thought { screen: screen.unwrap_or_default(), is_following }), search, searches })
     }
 
     /// A wrong guess must not become part of a new talk. In one that goes on it is just one more thing that was said.
     pub(super) fn forget(&mut self, guess: &Guess) {
-        if !guess.is_following {
+        if guess.thought.as_ref().is_some_and(|thought| !thought.is_following) {
             self.talk.start_over();
         }
     }
@@ -165,7 +184,7 @@ mod tests {
     fn a_pause_counts_after_two_words_that_nobody_was_asked_about() {
         assert!(may_be_all("Devam'a bas", None));
         assert!(!may_be_all("Devam", None), "he may go on with \"eden siparişi göster\"");
-        let last = Guess { words: "Devam'a bas".into(), screen: Screen::default(), is_following: false, search: None, searches: 0 };
+        let last = Guess { words: "Devam'a bas".into(), thought: Some(Thought { screen: Screen::default(), is_following: false }), search: None, searches: 0 };
         assert!(!may_be_all("devam'a bas", Some(&last)));
         assert!(may_be_all("Devam'a bas sonra geri dön", Some(&last)), "more came after the pause");
     }
