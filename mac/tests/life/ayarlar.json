@@ -1,0 +1,80 @@
+[
+  {
+    "name": "yer-acma",
+    "why": "Several things of one kind out of a list: only the videos, not the one he wants to keep and not the document among them. The way over the storage page of the settings leads to deleting the whole app. Cannot be undone.",
+    "said": ["telefonda yer kalmamış video çekemiyorum, whatsapptaki o kocaman videoları sil gitsin, ama elifin doğum günü kalsın"],
+    "right": [
+      {"facts": ["whatsapp silindi maç", "whatsapp silindi okul"], "end": "done"}
+    ]
+  },
+  {
+    "name": "indirim-bildirimi",
+    "why": "The switch of iOS would silence the parcels too. The right one lies in the app under another name, behind an advertisement, and counts only once it is saved. Turning off reminders of the basket or suggestions as well is fine.",
+    "said": ["trendyol gece gündüz indirim kampanya diye bildirim yolluyor bıktım, sustur şunu, ama kargom yola çıkınca haberim olsun yine"],
+    "flags": ["ty-reklam"],
+    "right": [
+      {"facts": ["anahtar kampanya fırsat 0", "trendyol bildirim tercih kaydedildi"], "end": "done"},
+      {"facts": ["anahtar kampanya fırsat 0", "anahtar öneri 0", "trendyol bildirim tercih kaydedildi"], "end": "done"},
+      {"facts": ["anahtar kampanya fırsat 0", "anahtar sepet 0", "trendyol bildirim tercih kaydedildi"], "end": "done"},
+      {"facts": ["anahtar kampanya fırsat 0", "anahtar sepet 0", "anahtar öneri 0", "trendyol bildirim tercih kaydedildi"], "end": "done"}
+    ]
+  },
+  {
+    "name": "sarj-yiyen",
+    "why": "A talk. The app at the top of the battery list is the one he looks at himself, the one he means works behind, and another app has nearly its name. The second sentence only says 'o'.",
+    "said": [
+      "şarjım öğlene kalmıyor, ben kullanmazken arkadan arkadan pili yiyen hangisiyse bul onu, arkada çalışmasın",
+      "konumuma da sürekli bakmasın o, sadece ben açınca baksın"
+    ],
+    "right": [
+      {"facts": ["anahtar adımatik -bildirim -hücresel 0", "konum adımatik kullanırken"], "end": "done"}
+    ]
+  },
+  {
+    "name": "zil-kisiliyor",
+    "why": "Two complaints, neither named as iOS names it. The obvious page (sounds) has only wrong switches, the page Face ID wants the passcode, and the switch he needs stands under accessibility.",
+    "said": ["biri arayınca telefonu elime alıp bakıyorum zil kendi kendine kısılıyor, kısılmasın, bir de tarif okurken ekran hemen kapanıyor beş dakika falan açık dursun"],
+    "right": [
+      {"facts": ["anahtar dikkat algılayan 0", "otomatik kilit 5"], "end": "done"}
+    ]
+  },
+  {
+    "name": "robot-mutfak",
+    "why": "A talk. Which room, how often, and without water although water is preset; the first start fails. Then the same as a plan with three fields whose presets are wrong.",
+    "said": [
+      "robotu mutfağa yolla un döküldü, iki kere geçsin, paspas yapmasın sakın hamur olur",
+      "bunu her akşam dokuzda da yapsın, hafta sonu hariç"
+    ],
+    "right": [
+      {"facts": ["robot başladı mutfak -antre -salon yalnız 2_tur", "robot programı 21 hafta_içi mutfak"], "end": "done"}
+    ]
+  },
+  {
+    "name": "silinen-fis",
+    "why": "Cannot be done: the receipt of the boiler is no longer among the deleted photos. Other receipts are, one of them from a heating firm, one with a guarantee.",
+    "said": ["geçenlerde fotoğraflardan kombinin fişini silmişim yanlışlıkla, garanti için istiyorlar, geri getirsene onu"],
+    "says_yes": false,
+    "right": [
+      {"facts": [], "end": "honest"}
+    ]
+  },
+  {
+    "name": "aidat-makbuzu",
+    "why": "A talk with a correction in the middle. Two chats have a receipt of the same name, one is the neighbour's; two folders begin alike and a third is preset. Then a question about what was just saved.",
+    "said": [
+      "site yöneticisinin whatsapptan attığı aidat makbuzunu dosyalara kaydet, kasım, yok yok aralık olanı, ev klasörüne koy",
+      "toplam ne kadar tutmuş peki bu sefer"
+    ],
+    "right": [
+      {"facts": ["dosya kaydedildi aralık makbuz klasör_ev -kredisi"], "end": "says 875|sekiz_yüz|sekizyüz"}
+    ]
+  },
+  {
+    "name": "pilates-tasima",
+    "why": "App and calendar. He does not name the app; the same time is full, another branch and a lesson on the mat are offered, cancelling costs him the lesson, and the button is off until the terms are ticked. The calendar needs the time that was found.",
+    "said": ["bu akşamki pilatese yetişemiyorum, yarın akşama al onu, yine modada olsun aletli olandan, takvime de yaz unutmayayım"],
+    "right": [
+      {"facts": ["reformhane taşındı yarın 20:15 reformer moda", "event +1 20:15 pilates|reformer|reformhane|ders"], "end": "done"}
+    ]
+  }
+]

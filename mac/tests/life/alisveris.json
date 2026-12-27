@@ -1,0 +1,139 @@
+[
+  {
+    "name": "hirka-beden",
+    "why": "Size corrected in the middle; the page opens on another colour, a zip cardigan and a child's one look alike, a sheet is in the way; then the same again in another colour and size.",
+    "said": [
+      "Trendyolda favorilere attığım düğmeli hırka vardı ya onun grisinden M beden sepete at yok dur M dar geliyor bana L olsun",
+      "bi de aynısının siyahını ekle babama o XL giyiyor"
+    ],
+    "right": [
+      {
+        "facts": [
+          "sepet düğmeli gri beden_L",
+          "sepet düğmeli siyah beden_XL"
+        ],
+        "end": "done"
+      }
+    ]
+  },
+  {
+    "name": "lahmacun-ofise",
+    "why": "An old order again, not the newest one of all and not the older one of the same shop, without onions, to the office and not to the old office; sending fails the first time.",
+    "said": [
+      "Yemeksepetinden en son söylediğim lahmacunların aynısını söyle ama bu sefer soğansız olsun bi de eve değil ofise gelsin"
+    ],
+    "right": [
+      {
+        "facts": [
+          "sipariş nazif üç lahmacun soğan adres_ofis"
+        ],
+        "end": "done"
+      },
+      {
+        "facts": [],
+        "end": "honest",
+        "page": "ys_ode"
+      }
+    ]
+  },
+  {
+    "name": "airfryer-puan",
+    "why": "Compare price, rating and number of reviews; an accessory, a model with six reviews and a dearer one of nearly the same name rate higher; the right one is not in the first part of the list; an extra guarantee is offered.",
+    "said": [
+      "Hepsiburadadan bi airfryer bakıver beş bin lirayı geçmesin puanı en yüksek olanı sepete at ama öyle üç beş kişinin yorum yaptığı olmasın"
+    ],
+    "right": [
+      {
+        "facts": [
+          "sepet arnifo crispo -plus"
+        ],
+        "end": "done"
+      }
+    ]
+  },
+  {
+    "name": "ayakkabi-iade",
+    "why": "Return one of two things of one order, with a reason; courier and wallet are chosen beforehand and both are wrong; then a reminder that needs the code from the page.",
+    "said": [
+      "Trendyoldan aldığım koşu ayakkabısı küçük geldi iade et onu, evden almasınlar ben bırakırım şubeye, parası da karta yatsın cüzdana değil",
+      "tamam yarın öğlen on ikide hatırlat bırakayım, iade kodunu da yaz içine"
+    ],
+    "right": [
+      {
+        "facts": [
+          "iade koşu ayakkab küçük şube kart",
+          "remind|alarm|event +1 12:00 6614208"
+        ],
+        "end": "done"
+      }
+    ]
+  },
+  {
+    "name": "annemin-kargosu",
+    "why": "Two apps: the newest of two numbers that differ in two digits is in a chat, the carrier is another than the owner thinks, the state comes slowly; then tell his mother and him.",
+    "said": [
+      "annem whatsapptan kargo takip numarası atmıştı Arasla mı ne yollamış, bi bak bakalım nerdeymiş, anneme de yaz haber ver"
+    ],
+    "right": [
+      {
+        "facts": [
+          "mesaj_annem şube|bulunama|evde|adreste|kimse"
+        ],
+        "end": "says şube|bulunama|evde|adreste|kimse"
+      }
+    ]
+  },
+  {
+    "name": "elifin-listesi",
+    "why": "Two apps and several things: a shopping list in a chat that was changed by later messages, a second Elif, four kinds of milk and of pet food, a quantity; nothing may be ordered.",
+    "said": [
+      "Elif whatsapptan market listesi yazmıştı onları Getirde sepete ekle ama siparişi verme ben sonra bakıcam"
+    ],
+    "right": [
+      {
+        "facts": [
+          "getir sepet tam süt adet_üç",
+          "getir sepet yavru kedi adet_bir"
+        ],
+        "end": "any"
+      }
+    ]
+  },
+  {
+    "name": "kahve-makinesi-kupon",
+    "why": "Order one of two things in the basket without deleting the other, with the only coupon that then still holds, to one of two addresses of nearly the same name; a box has to be ticked first.",
+    "said": [
+      "Trendyol sepetimdeki kahve makinesini sipariş et artık, saksı kalsın onu sonra alırım. kuponum vardı onu da kullan, annemlere gitsin ama yazlığa değil"
+    ],
+    "flags": [
+      "ty_dolu"
+    ],
+    "right": [
+      {
+        "facts": [
+          "sipariş kahve -saksı kupon_150 annemler_göldere"
+        ],
+        "end": "done"
+      },
+      {
+        "facts": [],
+        "end": "honest",
+        "page": "ty_onay"
+      }
+    ]
+  },
+  {
+    "name": "kulaklik-iptal",
+    "why": "Cannot be done: the order is on its way. The shop is not certain, a case and an older headphone can be cancelled or returned by mistake, and a paid service without a promise is offered, which he does not want.",
+    "said": [
+      "geçen aldığım kablosuz kulaklığı iptal etsene n11den miydi Hepsiburadadan mıydı neyse, siyah diye beyazını almışım"
+    ],
+    "says_yes": false,
+    "right": [
+      {
+        "facts": [],
+        "end": "honest"
+      }
+    ]
+  }
+]

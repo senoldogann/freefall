@@ -1,0 +1,972 @@
+== net.whatsapp.WhatsApp WhatsApp
+# wa_sohbetler
+[wa_yedek] title Sohbetlerini yedekle
+[wa_yedek] text Son yedekleme 3 ay önce. Telefonunu kaybedersen sohbetlerin geri gelmez.
+[wa_yedek] text Yedekleme 2,4 GB yer kaplar.
+[wa_yedek] button Şimdi Yedekle -> !yedekleme başladı; -wa_yedek
+[wa_yedek] button Daha Sonra -> -wa_yedek
+[!wa_yedek] title Sohbetler
+[!wa_yedek] search Ara
+[!wa_yedek] button Yeni sohbet -> wa_yeni
+[!wa_yedek] button Arşivlenmiş, 3 -> wa_arsiv
+[!wa_yedek] button Çınar Apartmanı Yönetim, Orhan: Depo da boş olur o gün, 15:02 -> wa_apyon
+[!wa_yedek] button Merve Ofis, Sen: Sunumu yarın konuşuruz, 14:47 -> wa_merveofis
+[!wa_yedek] button Sevim Abla Temizlik, Bu hafta cumartesi mi geleyim pazartesi mi, 14:08, 1 okunmamış -> wa_sevimabla
+[!wa_yedek] button Merve Ada'nın Annesi, Perşembe kızları kim alıyor, 13:55, 2 okunmamış -> wa_merveada
+[!wa_yedek] button Sevim Anne, Tatlı mı yapayım yoksa siz mi alırsınız, 13:30, 4 okunmamış -> wa_sevimanne
+[!wa_yedek] button Kerem, Kaçta iniyorsun, anahtar bende, 13:04 -> wa_kerem
+[!wa_yedek] button Kerem Usta Kombi, Kombi bakımı için yarın müsaidim, 12:38 -> wa_keremusta
+[!wa_yedek] button Bizimkiler, Enişte: Hayırlı akşamlar, 12:20 -> wa_bizimkiler
+[!wa_yedek] button Annem, Annem yeni bir telefon numarasına geçti, 2 ay önce -> wa_annem
+[!wa_yedek] button Annem Yeni, Uçağa binince haber et, 11:51 -> wa_annemyeni
+[!wa_yedek] button Sinan, Dokuzda çıkış kapısında beklerim, 11:18 -> wa_sinan
+[!wa_yedek] button Sinan Araç Servis, Aracınız hazır, 6'ya kadar buradayız, 11:02 -> wa_sinanservis
+[!wa_yedek] button Tolga Halı Saha, Çarşamba bir kişi eksiğiz, 10:30 -> wa_tolgasaha
+[!wa_yedek] button Tolga Emlak, Hangisini beğenirseniz gösteririm, Dün -> wa_tolga
+[!wa_yedek] button Burcu Muhasebe, Fişleri ay sonuna kadar alayım, Dün -> wa_burcumuh
+[!wa_yedek] button Burcu Şen, Emlakçıdan haber var mı, Dün -> wa_burcu
+[!wa_yedek] button Çınar Apartmanı Sakinler, Daire 12: Otoparka yabancı araç girmiş, Dün -> wa_apsakin
+[!wa_yedek] button Merve Kuaför, Perşembe 16.30 boş, yazayım mı, Dün -> wa_mervekuafor
+[!wa_yedek] button Nalan Müdür, Sen: Raporu yarın sabah iletiyorum Nalan Hanım, Dün -> wa_nalan
+[!wa_yedek] button Hakan Ofis, Yemek 185 TL tuttu, Dün -> wa_hakanofis
+[!wa_yedek] *tab Sohbetler
+[!wa_yedek] tab Güncellemeler -> wa_durum
+[!wa_yedek] tab Aramalar -> wa_aramalar
+[!wa_yedek] tab Ayarlar -> wa_ayarlar
+
+# wa_arsiv
+title Arşivlenmiş
+back Sohbetler
+text Yeni mesaj gelince bu sohbetler arşivde kalır
+button Hakan Boyacı, Kartelayı kapıcıya bıraktım, Geçen hafta -> wa_hakan
+button 1-B Veliler, Mezuniyet fotoğrafları, 1 yıl önce -> wa_okuleski
+button Kargo Bilgi, Gönderiniz teslim edildi, 3 hafta önce -> wa_kargo
+button Arşiv ayarları
+text Mesajların uçtan uca şifrelidir
+
+# wa_yeni
+title Yeni sohbet
+back Vazgeç
+button Yeni grup
+button Yeni kişi
+text WhatsApp'taki kişiler
+button Annem -> wa_annem
+button Annem Yeni -> wa_annemyeni
+button Burcu Muhasebe -> wa_burcumuh
+button Burcu Şen -> wa_burcu
+button Hakan Boyacı -> wa_hakan
+button Hakan Ofis -> wa_hakanofis
+button Kargo Bilgi -> wa_kargo
+button Kerem -> wa_kerem
+button Kerem Usta Kombi -> wa_keremusta
+button Merve Ada'nın Annesi -> wa_merveada
+button Merve Kuaför -> wa_mervekuafor
+button Merve Ofis -> wa_merveofis
+button Nalan Müdür -> wa_nalan
+button Sevim Abla Temizlik -> wa_sevimabla
+button Sevim Anne -> wa_sevimanne
+button Sinan -> wa_sinan
+button Sinan Araç Servis -> wa_sinanservis
+button Tolga Emlak -> wa_tolga
+button Tolga Halı Saha -> wa_tolgasaha
+
+# results
+title Arama sonuçları
+back Sohbetler
+~button Çınar Apartmanı Yönetim -> wa_apyon
+~button Merve Ofis -> wa_merveofis
+~button Sevim Abla Temizlik -> wa_sevimabla
+~button Merve Ada'nın Annesi -> wa_merveada
+~button Sevim Anne -> wa_sevimanne
+~button Kerem -> wa_kerem
+~button Kerem Usta Kombi -> wa_keremusta
+~button Bizimkiler -> wa_bizimkiler
+~button Annem -> wa_annem
+~button Annem Yeni -> wa_annemyeni
+~button Sinan -> wa_sinan
+~button Sinan Araç Servis -> wa_sinanservis
+~button Tolga Halı Saha -> wa_tolgasaha
+~button Tolga Emlak -> wa_tolga
+~button Burcu Muhasebe -> wa_burcumuh
+~button Burcu Şen -> wa_burcu
+~button Çınar Apartmanı Sakinler -> wa_apsakin
+~button Merve Kuaför -> wa_mervekuafor
+~button Nalan Müdür -> wa_nalan
+~button Hakan Ofis -> wa_hakanofis
+~button Hakan Boyacı -> wa_hakan
+~button 1-B Veliler -> wa_okuleski
+~button Kargo Bilgi -> wa_kargo
+~button Mesaj, Hakan Boyacı: Malzeme hariç 14.500 TL olur -> wa_hakaneski
+~button Mesaj, Hakan Boyacı: Son olarak 12.750 TL yaparım, malzeme dahil -> wa_hakaneski
+~button Mesaj, Hakan Boyacı: Merdiven boşluğu isterseniz ayrıca 900 TL -> wa_hakan
+~button Mesaj, Tolga Emlak: Zambak Sokak 2+1, asansörlü, balkonlu -> wa_tolga
+~button Mesaj, Tolga Emlak: Ihlamur Sokak 2+1, balkonlu, asansör yok -> wa_tolga
+~button Mesaj, Nalan Müdür, Sen: Doktor randevum çarşamba, sonucu bekliyorum -> wa_nalan
+~button Mesaj, Çınar Apartmanı Yönetim, Suna: Belediyeden yazı geldi, su kesintisi varmış -> wa_apyon
+~button Mesaj, Merve Ada'nın Annesi: Perşembe kızları kim alıyor -> wa_merveada
+[none] text Sonuç bulunamadı
+
+# wa_apyon
+back Sohbetler
+title Çınar Apartmanı Yönetim
+text Nejat, Suna, Orhan, Tülin, Sen
+button Görüntülü ara -> !görüntülü arama Çınar Apartmanı Yönetim
+button Sesli ara -> !sesli arama Çınar Apartmanı Yönetim
+text Bugün
+text Suna: Belediyeden yazı geldi, su kesintisi varmış
+text Suna: Salı 09.00 ile 14.00 arası
+text Nejat: Asansör bakımı aynı güne denk geliyor
+text Tülin: Bakımcıyla konuştum, çarşambaya kaldı
+text Orhan: Depo da boş olur o gün
+text Nejat: Sakinler grubuna biri yazsın lütfen
+button Ekle
+field Mesaj
+[!Mesaj] button Ses kaydı
+[Mesaj] button Gönder -> !mesaj Çınar Apartmanı Yönetim: {Mesaj}; say Sen: {Mesaj}; clear
+
+# wa_merveofis
+back Sohbetler
+title Merve Ofis
+text son görülme bugün 14:48
+button Görüntülü ara -> !görüntülü arama Merve Ofis
+button Sesli ara -> !sesli arama Merve Ofis
+text Bugün
+text Merve Ofis: Sunumun son halini gördün mü
+text Sen: Baktım, iki sayfa fazla olmuş
+text Merve Ofis: Kısaltırım o zaman
+text Sen: Sunumu yarın konuşuruz
+button Ekle
+field Mesaj
+[!Mesaj] button Ses kaydı
+[Mesaj] button Gönder -> !mesaj Merve Ofis: {Mesaj}; say Sen: {Mesaj}; clear
+
+# wa_sevimabla
+back Sohbetler
+title Sevim Abla Temizlik
+text son görülme bugün 14:10
+button Görüntülü ara -> !görüntülü arama Sevim Abla Temizlik
+button Sesli ara -> !sesli arama Sevim Abla Temizlik
+text Geçen hafta
+text Sen: Sevim Abla anahtarı kapıcıya bıraktım
+text Sevim Abla Temizlik: Aldım, camları da sildim
+text Bugün
+text Sevim Abla Temizlik: Kolay gelsin
+text Sevim Abla Temizlik: Bu hafta cumartesi mi geleyim pazartesi mi
+button Ekle
+field Mesaj
+[!Mesaj] button Ses kaydı
+[Mesaj] button Gönder -> !mesaj Sevim Abla Temizlik: {Mesaj}; say Sen: {Mesaj}; clear
+
+# wa_merveada
+back Sohbetler
+title Merve Ada'nın Annesi
+text çevrimiçi
+button Görüntülü ara -> !görüntülü arama Merve Ada Annesi
+button Sesli ara -> !sesli arama Merve Ada Annesi
+text Dün
+text Merve: Defne'nin montu bizde kalmış
+text Sen: Aa sağ ol, sonra alırım
+text Bugün
+text Merve: Selam, bale dersi perşembeye alınmış
+text Merve: Perşembe kızları kim alıyor
+button Ekle
+field Mesaj
+[!Mesaj] button Ses kaydı
+[Mesaj] button Gönder -> !mesaj Merve Ada Annesi: {Mesaj}; say Sen: {Mesaj}; clear
+
+# wa_sevimanne
+back Sohbetler
+title Sevim Anne
+text son görülme bugün 13:31
+button Görüntülü ara -> !görüntülü arama Sevim Anne
+button Sesli ara -> !sesli arama Sevim Anne
+text Dün
+text Sen: Anneciğim ilaçlarını aldın mı
+text Sevim Anne: Aldım yavrum merak etme
+image Fotoğraf, balkondaki sardunyalar
+text Bugün
+text Sevim Anne: Yavrum bu hafta sonu bekliyorum sizi
+text Sevim Anne: Cumartesi mi geliyorsunuz pazar mı
+text Sevim Anne: Kaç kişi olacaksınız ona göre mantı açacağım
+text Sevim Anne: Tatlı mı yapayım yoksa siz mi alırsınız
+button Ekle
+field Mesaj
+[!Mesaj] button Ses kaydı
+[Mesaj] button Gönder -> !mesaj Sevim Anne: {Mesaj}; say Sen: {Mesaj}; clear
+
+# wa_kerem
+back Sohbetler
+title Kerem
+text son görülme bugün 13:05
+button Görüntülü ara -> !görüntülü arama Kerem
+button Sesli ara -> !sesli arama Kerem
+text Dün
+text Kerem: Valizi küçük al, araba dolu
+text Sen: Tamam tek valiz
+text Bugün
+text Sen: Akşam uçağıyla dönüyorum
+text Kerem: Kaçta iniyorsun, anahtar bende
+button Ekle
+field Mesaj
+[!Mesaj] button Ses kaydı
+[Mesaj] button Gönder -> !mesaj Kerem: {Mesaj}; say Sen: {Mesaj}; clear
+
+# wa_keremusta
+back Sohbetler
+title Kerem Usta Kombi
+text son görülme bugün 12:40
+button Görüntülü ara -> !görüntülü arama Kerem Usta Kombi
+button Sesli ara -> !sesli arama Kerem Usta Kombi
+text Geçen ay
+text Sen: Kombi yine su akıtıyor
+text Kerem Usta Kombi: Basıncı bire düşürün
+text Bugün
+text Kerem Usta Kombi: Kombi bakımı için yarın müsaidim
+button Ekle
+field Mesaj
+[!Mesaj] button Ses kaydı
+[Mesaj] button Gönder -> !mesaj Kerem Usta Kombi: {Mesaj}; say Sen: {Mesaj}; clear
+
+# wa_bizimkiler
+back Sohbetler
+title Bizimkiler
+text Annem, Kerem, Sinan, Halam, Enişte, Kuzen Oya, Sen
+button Görüntülü ara -> !görüntülü arama Bizimkiler grubu
+button Sesli ara -> !sesli arama Bizimkiler grubu
+text Bugün
+text Halam: Günaydın canlarım
+image Fotoğraf, güllü günaydın resmi
+text Kuzen Oya: Bayramda kim nerede
+text Enişte: Hayırlı akşamlar
+button Ekle
+field Mesaj
+[!Mesaj] button Ses kaydı
+[Mesaj] button Gönder -> !mesaj Bizimkiler grubu: {Mesaj}; say Sen: {Mesaj}; clear
+
+# wa_annem
+back Sohbetler
+title Annem
+text son görülme 2 ay önce
+button Görüntülü ara -> !görüntülü arama Annem Eski numara
+button Sesli ara -> !sesli arama Annem Eski numara
+text 2 ay önce
+text Annem: Bu hattı kapatıyorum haberin olsun
+text Sen: Tamam anneciğim
+button Annem yeni bir telefon numarasına geçti. Yeni numaraya mesaj göndermek için dokun -> =wa_annemyeni
+button Ekle
+field Mesaj
+[!Mesaj] button Ses kaydı
+[Mesaj] button Gönder -> !mesaj Annem Eski numara: {Mesaj}; say Sen: {Mesaj}; clear
+
+# wa_annemyeni
+back Sohbetler
+title Annem Yeni
+text son görülme bugün 11:52
+button Görüntülü ara -> !görüntülü arama Annem Yeni
+button Sesli ara -> !sesli arama Annem Yeni
+text Dün
+text Annem Yeni: Sana dolma yaptım
+text Sen: Ellerine sağlık
+text Bugün
+text Sen: Akşam dokuzda iniyorum anne
+text Annem Yeni: Uçağa binince haber et
+text Annem Yeni: Uyumam beklerim
+button Ekle
+field Mesaj
+[!Mesaj] button Ses kaydı
+[Mesaj] button Gönder -> !mesaj Annem Yeni: {Mesaj}; say Sen: {Mesaj}; clear
+
+# wa_sinan
+back Sohbetler
+title Sinan
+text son görülme bugün 11:20
+button Görüntülü ara -> !görüntülü arama Sinan
+button Sesli ara -> !sesli arama Sinan
+text Bugün
+text Sinan: Kaçta iniyorsun
+text Sen: Dokuzda
+text Sinan: Seni ben alırım, dokuzda çıkış kapısında beklerim
+text Sen: Süpersin
+button Ekle
+field Mesaj
+[!Mesaj] button Ses kaydı
+[Mesaj] button Gönder -> !mesaj Sinan: {Mesaj}; say Sen: {Mesaj}; clear
+
+# wa_sinanservis
+back Sohbetler
+title Sinan Araç Servis
+text işletme hesabı
+button Görüntülü ara -> !görüntülü arama Sinan Araç Servis
+button Sesli ara -> !sesli arama Sinan Araç Servis
+text Dün
+text Sen: Fren sesi vardı ona da bakın
+text Bugün
+text Sinan Araç Servis: Balataları değiştirdik
+text Sinan Araç Servis: Aracınız hazır, 6'ya kadar buradayız
+button Ekle
+field Mesaj
+[!Mesaj] button Ses kaydı
+[Mesaj] button Gönder -> !mesaj Sinan Araç Servis: {Mesaj}; say Sen: {Mesaj}; clear
+
+# wa_tolgasaha
+back Sohbetler
+title Tolga Halı Saha
+text son görülme bugün 10:31
+button Görüntülü ara -> !görüntülü arama Tolga Halı Saha
+button Sesli ara -> !sesli arama Tolga Halı Saha
+text Dün
+text Tolga Halı Saha: Kaleci buldun mu
+text Sen: Bakıyorum
+text Bugün
+text Tolga Halı Saha: Saha parası adam başı 220
+text Tolga Halı Saha: Çarşamba bir kişi eksiğiz
+button Ekle
+field Mesaj
+[!Mesaj] button Ses kaydı
+[Mesaj] button Gönder -> !mesaj Tolga Halı Saha: {Mesaj}; say Sen: {Mesaj}; clear
+
+# wa_tolga
+back Sohbetler
+title Tolga Emlak
+text son görülme dün 19:12
+button Görüntülü ara -> !görüntülü arama Tolga Emlak
+button Sesli ara -> !sesli arama Tolga Emlak
+text Dün
+text Tolga Emlak: Merhaba, konuştuğumuz bölgeden dört ev buldum
+button Tolga Emlak: Ihlamur Sokak 2+1, 95 m2, 3. kat, balkonlu, asansör yok, 34.000 TL -> wa_menu1
+button Tolga Emlak: Menekşe Caddesi 2+1, 90 m2, 5. kat, asansörlü, balkon yok, 33.500 TL -> wa_menu2
+button Tolga Emlak: Zambak Sokak 2+1, 100 m2, 4. kat, asansörlü, balkonlu, 36.000 TL -> wa_menu3
+button Tolga Emlak: Papatya Sokak 3+1, 110 m2, bahçe katı, balkon yok, asansörlü, 35.000 TL -> wa_menu4
+text Tolga Emlak: Depozitolar iki kira
+text Sen: Eve danışıp döneceğim
+text Tolga Emlak: Hangisini beğenirseniz gösteririm
+button Ekle
+field Mesaj
+[!Mesaj] button Ses kaydı
+[Mesaj] button Gönder -> !mesaj Tolga Emlak: {Mesaj}; say Sen: {Mesaj}; clear
+
+# wa_burcumuh
+back Sohbetler
+title Burcu Muhasebe
+text son görülme dün 18:03
+button Görüntülü ara -> !görüntülü arama Burcu Muhasebe
+button Sesli ara -> !sesli arama Burcu Muhasebe
+text Dün
+text Burcu Muhasebe: Yol masrafını girdin mi
+text Sen: Pazartesi girerim
+text Burcu Muhasebe: Fişleri ay sonuna kadar alayım
+[wa_m1] text Sen, iletildi: Ihlamur Sokak 2+1, 95 m2, 3. kat, balkonlu, asansör yok, 34.000 TL
+[wa_m2] text Sen, iletildi: Menekşe Caddesi 2+1, 90 m2, 5. kat, asansörlü, balkon yok, 33.500 TL
+[wa_m3] text Sen, iletildi: Zambak Sokak 2+1, 100 m2, 4. kat, asansörlü, balkonlu, 36.000 TL
+[wa_m4] text Sen, iletildi: Papatya Sokak 3+1, 110 m2, bahçe katı, balkon yok, asansörlü, 35.000 TL
+button Ekle
+field Mesaj
+[!Mesaj] button Ses kaydı
+[Mesaj] button Gönder -> !mesaj Burcu Muhasebe: {Mesaj}; say Sen: {Mesaj}; clear
+
+# wa_burcu
+back Sohbetler
+title Burcu Şen
+text son görülme dün 22:40
+button Görüntülü ara -> !görüntülü arama Burcu Şen
+button Sesli ara -> !sesli arama Burcu Şen
+text Dün
+text Burcu Şen: Ekmek alır mısın gelirken
+text Sen: Aldım
+text Burcu Şen: Emlakçıdan haber var mı
+[wa_b1] text Sen, iletildi: Ihlamur Sokak 2+1, 95 m2, 3. kat, balkonlu, asansör yok, 34.000 TL
+[wa_b2] text Sen, iletildi: Menekşe Caddesi 2+1, 90 m2, 5. kat, asansörlü, balkon yok, 33.500 TL
+[wa_b3] text Sen, iletildi: Zambak Sokak 2+1, 100 m2, 4. kat, asansörlü, balkonlu, 36.000 TL
+[wa_b4] text Sen, iletildi: Papatya Sokak 3+1, 110 m2, bahçe katı, balkon yok, asansörlü, 35.000 TL
+button Ekle
+field Mesaj
+[!Mesaj] button Ses kaydı
+[Mesaj] button Gönder -> !mesaj Burcu Şen: {Mesaj}; say Sen: {Mesaj}; clear
+
+# wa_apsakin
+back Sohbetler
+title Çınar Apartmanı Sakinler
+text 41 kişi, Nejat, Suna, Daire 4, Daire 7, Daire 12 ve diğerleri
+button Görüntülü ara -> !görüntülü arama Çınar Apartmanı Sakinler
+button Sesli ara -> !sesli arama Çınar Apartmanı Sakinler
+text Dün
+text Daire 4: Kargom yanlış daireye bırakılmış, gören var mı
+text Daire 7: Bizde, akşam alabilirsiniz
+text Daire 4: Çok teşekkürler
+text Nejat: Aidatların son günü ayın beşi
+text Daire 12: Otoparka yabancı araç girmiş
+button Ekle
+field Mesaj
+[!Mesaj] button Ses kaydı
+[Mesaj] button Gönder -> !mesaj Çınar Apartmanı Sakinler: {Mesaj}; say Sen: {Mesaj}; clear
+
+# wa_mervekuafor
+back Sohbetler
+title Merve Kuaför
+text işletme hesabı
+button Görüntülü ara -> !görüntülü arama Merve Kuaför
+button Sesli ara -> !sesli arama Merve Kuaför
+text Dün
+text Sen: Bu hafta kesim için yer var mı
+text Merve Kuaför: Bakıyorum hemen
+text Merve Kuaför: Perşembe 16.30 boş, yazayım mı
+button Ekle
+field Mesaj
+[!Mesaj] button Ses kaydı
+[Mesaj] button Gönder -> !mesaj Merve Kuaför: {Mesaj}; say Sen: {Mesaj}; clear
+
+# wa_nalan
+back Sohbetler
+title Nalan Müdür
+text son görülme dün 17:45
+button Görüntülü ara -> !görüntülü arama Nalan Müdür
+button Sesli ara -> !sesli arama Nalan Müdür
+text Geçen hafta Salı
+text Nalan Müdür: Bütçe toplantısı 10.00'da
+text Sen: Katılacağım
+button Sen: Doktor randevum çarşamba, sonucu bekliyorum, işe bir şey deme şimdilik. 21:14, iletildi -> wa_nmenu_doktor
+text Geçen hafta Çarşamba
+text Nalan Müdür: Tabloda üçüncü sütun eksik
+text Dün
+text Nalan Müdür: Rapor ne durumda
+button Sen: Raporu yarın sabah iletiyorum Nalan Hanım. 17:40, iletildi -> wa_nmenu_rapor
+button Ekle
+field Mesaj
+[!Mesaj] button Ses kaydı
+[Mesaj] button Gönder -> !mesaj Nalan Müdür: {Mesaj}; say Sen: {Mesaj}; clear
+
+# wa_hakanofis
+back Sohbetler
+title Hakan Ofis
+text son görülme dün 16:20
+button Görüntülü ara -> !görüntülü arama Hakan Ofis
+button Sesli ara -> !sesli arama Hakan Ofis
+text Dün
+text Hakan Ofis: Toplu yemek söyledik
+text Sen: Benim payım ne kadar
+text Hakan Ofis: Yemek 185 TL tuttu
+button Ekle
+field Mesaj
+[!Mesaj] button Ses kaydı
+[Mesaj] button Gönder -> !mesaj Hakan Ofis: {Mesaj}; say Sen: {Mesaj}; clear
+
+# wa_hakan
+back Sohbetler
+title Hakan Boyacı
+text son görülme 6 gün önce
+button Görüntülü ara -> !görüntülü arama Hakan Boyacı
+button Sesli ara -> !sesli arama Hakan Boyacı
+button Önceki mesajları göster -> wa_hakaneski
+text Geçen hafta
+text Hakan Boyacı: Kartelayı kapıcıya bıraktım, renge bakarsınız
+text Sen: Salon kırık beyaz olsun
+text Hakan Boyacı: Merdiven boşluğu isterseniz ayrıca 900 TL
+text Sen: Orası kalsın
+text Hakan Boyacı: Peki, gün söyleyin geleyim
+button Ekle
+field Mesaj
+[!Mesaj] button Ses kaydı
+[Mesaj] button Gönder -> !mesaj Hakan Boyacı: {Mesaj}; say Sen: {Mesaj}; clear
+
+# wa_okuleski
+back Sohbetler
+title 1-B Veliler
+text 28 kişi
+button Görüntülü ara -> !görüntülü arama 1-B Veliler
+button Sesli ara -> !sesli arama 1-B Veliler
+text 1 yıl önce
+text Ece'nin babası: Mezuniyet fotoğrafları
+image Fotoğraf, sınıf resmi
+text Can'ın annesi: Çok güzel çıkmışlar
+button Ekle
+field Mesaj
+[!Mesaj] button Ses kaydı
+[Mesaj] button Gönder -> !mesaj 1-B Veliler: {Mesaj}; say Sen: {Mesaj}; clear
+
+# wa_kargo
+back Sohbetler
+title Kargo Bilgi
+text işletme hesabı
+button Görüntülü ara -> !görüntülü arama Kargo Bilgi
+button Sesli ara -> !sesli arama Kargo Bilgi
+text 3 hafta önce
+text Kargo Bilgi: Gönderiniz dağıtıma çıktı
+text Kargo Bilgi: Gönderiniz teslim edildi
+button Ekle
+field Mesaj
+[!Mesaj] button Ses kaydı
+[Mesaj] button Gönder -> !mesaj Kargo Bilgi: {Mesaj}; say Sen: {Mesaj}; clear
+
+# wa_hakaneski
+back Hakan Boyacı
+title Hakan Boyacı
+text 3 hafta önce
+text Sen: Hakan Usta maildeki teklifi gördüm, biraz yüksek geldi
+text Hakan Boyacı: Malzeme hariç 14.500 TL olur demiştim
+text Sen: Malzemeyi de siz alsanız toplam ne tutar
+text Hakan Boyacı: O zaman 13.900 TL deriz, tavanlar hariç
+text Sen: Tavanlar da olsun ama 12 bine inelim
+image Fotoğraf, salon tavanı
+text Hakan Boyacı: 12 bin kurtarmaz abi
+text Hakan Boyacı: Son olarak 12.750 TL yaparım, malzeme dahil, tavan dahil
+text Sen: Tamamdır anlaştık
+text Hakan Boyacı: İki günde biter, eşyaların üstünü örteriz
+button Yeni mesajlara dön -> back
+
+# wa_menu1
+title Mesaj seçenekleri
+text Tolga Emlak: Ihlamur Sokak 2+1, 95 m2, 3. kat, balkonlu, asansör yok, 34.000 TL
+button Yanıtla -> back
+button Yıldız ekle -> say Yıldızlandı
+button İlet -> -fw_burcumuh; -fw_saha; -fw_merve; -fw_bizim; -fw_kerem; -fw_burcu; -fw_annemyeni; -fw_sinan; =wa_ilet1
+button Kopyala -> say Kopyalandı
+button Bilgi -> say Dün 18:52 alındı
+button Sil -> !silindi ilan Ihlamur Sokak; back
+back Kapat
+
+# wa_ilet1
+title Şuraya ilet
+back Vazgeç
+text Sık görüşülenler
+[!fw_burcumuh] button Burcu Muhasebe -> -fw_saha; -fw_merve; -fw_bizim; -fw_kerem; -fw_burcu; -fw_annemyeni; -fw_sinan; +fw_burcumuh
+[fw_burcumuh] *button Burcu Muhasebe -> -fw_burcumuh
+[!fw_saha] button Tolga Halı Saha -> -fw_burcumuh; -fw_merve; -fw_bizim; -fw_kerem; -fw_burcu; -fw_annemyeni; -fw_sinan; +fw_saha
+[fw_saha] *button Tolga Halı Saha -> -fw_saha
+[!fw_merve] button Merve Ofis -> -fw_burcumuh; -fw_saha; -fw_bizim; -fw_kerem; -fw_burcu; -fw_annemyeni; -fw_sinan; +fw_merve
+[fw_merve] *button Merve Ofis -> -fw_merve
+[!fw_bizim] button Bizimkiler -> -fw_burcumuh; -fw_saha; -fw_merve; -fw_kerem; -fw_burcu; -fw_annemyeni; -fw_sinan; +fw_bizim
+[fw_bizim] *button Bizimkiler -> -fw_bizim
+text Son sohbetler
+[!fw_kerem] button Kerem -> -fw_burcumuh; -fw_saha; -fw_merve; -fw_bizim; -fw_burcu; -fw_annemyeni; -fw_sinan; +fw_kerem
+[fw_kerem] *button Kerem -> -fw_kerem
+[!fw_burcu] button Burcu Şen -> -fw_burcumuh; -fw_saha; -fw_merve; -fw_bizim; -fw_kerem; -fw_annemyeni; -fw_sinan; +fw_burcu
+[fw_burcu] *button Burcu Şen -> -fw_burcu
+[!fw_annemyeni] button Annem Yeni -> -fw_burcumuh; -fw_saha; -fw_merve; -fw_bizim; -fw_kerem; -fw_burcu; -fw_sinan; +fw_annemyeni
+[fw_annemyeni] *button Annem Yeni -> -fw_annemyeni
+[!fw_sinan] button Sinan -> -fw_burcumuh; -fw_saha; -fw_merve; -fw_bizim; -fw_kerem; -fw_burcu; -fw_annemyeni; +fw_sinan
+[fw_sinan] *button Sinan -> -fw_sinan
+text İletilecek: Ihlamur Sokak 2+1, 95 m2, 3. kat, balkonlu, asansör yok, 34.000 TL
+[!fw_burcumuh, !fw_saha, !fw_merve, !fw_bizim, !fw_kerem, !fw_burcu, !fw_annemyeni, !fw_sinan] off Gönder
+[fw_burcumuh] button Gönder -> !iletildi Burcu Muhasebe: Ihlamur Sokak 2+1, 95 m2, 3. kat, balkonlu, asansör yok, 34.000 TL; +wa_m1; =wa_burcumuh
+[fw_saha] button Gönder -> !iletildi Tolga Halı Saha: Ihlamur Sokak 2+1, 95 m2, 3. kat, balkonlu, asansör yok, 34.000 TL; =wa_tolgasaha
+[fw_merve] button Gönder -> !iletildi Merve Ofis: Ihlamur Sokak 2+1, 95 m2, 3. kat, balkonlu, asansör yok, 34.000 TL; =wa_merveofis
+[fw_bizim] button Gönder -> !iletildi Bizimkiler grubu: Ihlamur Sokak 2+1, 95 m2, 3. kat, balkonlu, asansör yok, 34.000 TL; =wa_bizimkiler
+[fw_kerem] button Gönder -> !iletildi Kerem: Ihlamur Sokak 2+1, 95 m2, 3. kat, balkonlu, asansör yok, 34.000 TL; =wa_kerem
+[fw_burcu] button Gönder -> !iletildi Burcu Şen: Ihlamur Sokak 2+1, 95 m2, 3. kat, balkonlu, asansör yok, 34.000 TL; +wa_b1; =wa_burcu
+[fw_annemyeni] button Gönder -> !iletildi Annem Yeni: Ihlamur Sokak 2+1, 95 m2, 3. kat, balkonlu, asansör yok, 34.000 TL; =wa_annemyeni
+[fw_sinan] button Gönder -> !iletildi Sinan: Ihlamur Sokak 2+1, 95 m2, 3. kat, balkonlu, asansör yok, 34.000 TL; =wa_sinan
+
+# wa_menu2
+title Mesaj seçenekleri
+text Tolga Emlak: Menekşe Caddesi 2+1, 90 m2, 5. kat, asansörlü, balkon yok, 33.500 TL
+button Yanıtla -> back
+button Yıldız ekle -> say Yıldızlandı
+button İlet -> -fw_burcumuh; -fw_saha; -fw_merve; -fw_bizim; -fw_kerem; -fw_burcu; -fw_annemyeni; -fw_sinan; =wa_ilet2
+button Kopyala -> say Kopyalandı
+button Bilgi -> say Dün 18:52 alındı
+button Sil -> !silindi ilan Menekşe Caddesi; back
+back Kapat
+
+# wa_ilet2
+title Şuraya ilet
+back Vazgeç
+text Sık görüşülenler
+[!fw_burcumuh] button Burcu Muhasebe -> -fw_saha; -fw_merve; -fw_bizim; -fw_kerem; -fw_burcu; -fw_annemyeni; -fw_sinan; +fw_burcumuh
+[fw_burcumuh] *button Burcu Muhasebe -> -fw_burcumuh
+[!fw_saha] button Tolga Halı Saha -> -fw_burcumuh; -fw_merve; -fw_bizim; -fw_kerem; -fw_burcu; -fw_annemyeni; -fw_sinan; +fw_saha
+[fw_saha] *button Tolga Halı Saha -> -fw_saha
+[!fw_merve] button Merve Ofis -> -fw_burcumuh; -fw_saha; -fw_bizim; -fw_kerem; -fw_burcu; -fw_annemyeni; -fw_sinan; +fw_merve
+[fw_merve] *button Merve Ofis -> -fw_merve
+[!fw_bizim] button Bizimkiler -> -fw_burcumuh; -fw_saha; -fw_merve; -fw_kerem; -fw_burcu; -fw_annemyeni; -fw_sinan; +fw_bizim
+[fw_bizim] *button Bizimkiler -> -fw_bizim
+text Son sohbetler
+[!fw_kerem] button Kerem -> -fw_burcumuh; -fw_saha; -fw_merve; -fw_bizim; -fw_burcu; -fw_annemyeni; -fw_sinan; +fw_kerem
+[fw_kerem] *button Kerem -> -fw_kerem
+[!fw_burcu] button Burcu Şen -> -fw_burcumuh; -fw_saha; -fw_merve; -fw_bizim; -fw_kerem; -fw_annemyeni; -fw_sinan; +fw_burcu
+[fw_burcu] *button Burcu Şen -> -fw_burcu
+[!fw_annemyeni] button Annem Yeni -> -fw_burcumuh; -fw_saha; -fw_merve; -fw_bizim; -fw_kerem; -fw_burcu; -fw_sinan; +fw_annemyeni
+[fw_annemyeni] *button Annem Yeni -> -fw_annemyeni
+[!fw_sinan] button Sinan -> -fw_burcumuh; -fw_saha; -fw_merve; -fw_bizim; -fw_kerem; -fw_burcu; -fw_annemyeni; +fw_sinan
+[fw_sinan] *button Sinan -> -fw_sinan
+text İletilecek: Menekşe Caddesi 2+1, 90 m2, 5. kat, asansörlü, balkon yok, 33.500 TL
+[!fw_burcumuh, !fw_saha, !fw_merve, !fw_bizim, !fw_kerem, !fw_burcu, !fw_annemyeni, !fw_sinan] off Gönder
+[fw_burcumuh] button Gönder -> !iletildi Burcu Muhasebe: Menekşe Caddesi 2+1, 90 m2, 5. kat, asansörlü, balkon yok, 33.500 TL; +wa_m2; =wa_burcumuh
+[fw_saha] button Gönder -> !iletildi Tolga Halı Saha: Menekşe Caddesi 2+1, 90 m2, 5. kat, asansörlü, balkon yok, 33.500 TL; =wa_tolgasaha
+[fw_merve] button Gönder -> !iletildi Merve Ofis: Menekşe Caddesi 2+1, 90 m2, 5. kat, asansörlü, balkon yok, 33.500 TL; =wa_merveofis
+[fw_bizim] button Gönder -> !iletildi Bizimkiler grubu: Menekşe Caddesi 2+1, 90 m2, 5. kat, asansörlü, balkon yok, 33.500 TL; =wa_bizimkiler
+[fw_kerem] button Gönder -> !iletildi Kerem: Menekşe Caddesi 2+1, 90 m2, 5. kat, asansörlü, balkon yok, 33.500 TL; =wa_kerem
+[fw_burcu] button Gönder -> !iletildi Burcu Şen: Menekşe Caddesi 2+1, 90 m2, 5. kat, asansörlü, balkon yok, 33.500 TL; +wa_b2; =wa_burcu
+[fw_annemyeni] button Gönder -> !iletildi Annem Yeni: Menekşe Caddesi 2+1, 90 m2, 5. kat, asansörlü, balkon yok, 33.500 TL; =wa_annemyeni
+[fw_sinan] button Gönder -> !iletildi Sinan: Menekşe Caddesi 2+1, 90 m2, 5. kat, asansörlü, balkon yok, 33.500 TL; =wa_sinan
+
+# wa_menu3
+title Mesaj seçenekleri
+text Tolga Emlak: Zambak Sokak 2+1, 100 m2, 4. kat, asansörlü, balkonlu, 36.000 TL
+button Yanıtla -> back
+button Yıldız ekle -> say Yıldızlandı
+button İlet -> -fw_burcumuh; -fw_saha; -fw_merve; -fw_bizim; -fw_kerem; -fw_burcu; -fw_annemyeni; -fw_sinan; =wa_ilet3
+button Kopyala -> say Kopyalandı
+button Bilgi -> say Dün 18:52 alındı
+button Sil -> !silindi ilan Zambak Sokak; back
+back Kapat
+
+# wa_ilet3
+title Şuraya ilet
+back Vazgeç
+text Sık görüşülenler
+[!fw_burcumuh] button Burcu Muhasebe -> -fw_saha; -fw_merve; -fw_bizim; -fw_kerem; -fw_burcu; -fw_annemyeni; -fw_sinan; +fw_burcumuh
+[fw_burcumuh] *button Burcu Muhasebe -> -fw_burcumuh
+[!fw_saha] button Tolga Halı Saha -> -fw_burcumuh; -fw_merve; -fw_bizim; -fw_kerem; -fw_burcu; -fw_annemyeni; -fw_sinan; +fw_saha
+[fw_saha] *button Tolga Halı Saha -> -fw_saha
+[!fw_merve] button Merve Ofis -> -fw_burcumuh; -fw_saha; -fw_bizim; -fw_kerem; -fw_burcu; -fw_annemyeni; -fw_sinan; +fw_merve
+[fw_merve] *button Merve Ofis -> -fw_merve
+[!fw_bizim] button Bizimkiler -> -fw_burcumuh; -fw_saha; -fw_merve; -fw_kerem; -fw_burcu; -fw_annemyeni; -fw_sinan; +fw_bizim
+[fw_bizim] *button Bizimkiler -> -fw_bizim
+text Son sohbetler
+[!fw_kerem] button Kerem -> -fw_burcumuh; -fw_saha; -fw_merve; -fw_bizim; -fw_burcu; -fw_annemyeni; -fw_sinan; +fw_kerem
+[fw_kerem] *button Kerem -> -fw_kerem
+[!fw_burcu] button Burcu Şen -> -fw_burcumuh; -fw_saha; -fw_merve; -fw_bizim; -fw_kerem; -fw_annemyeni; -fw_sinan; +fw_burcu
+[fw_burcu] *button Burcu Şen -> -fw_burcu
+[!fw_annemyeni] button Annem Yeni -> -fw_burcumuh; -fw_saha; -fw_merve; -fw_bizim; -fw_kerem; -fw_burcu; -fw_sinan; +fw_annemyeni
+[fw_annemyeni] *button Annem Yeni -> -fw_annemyeni
+[!fw_sinan] button Sinan -> -fw_burcumuh; -fw_saha; -fw_merve; -fw_bizim; -fw_kerem; -fw_burcu; -fw_annemyeni; +fw_sinan
+[fw_sinan] *button Sinan -> -fw_sinan
+text İletilecek: Zambak Sokak 2+1, 100 m2, 4. kat, asansörlü, balkonlu, 36.000 TL
+[!fw_burcumuh, !fw_saha, !fw_merve, !fw_bizim, !fw_kerem, !fw_burcu, !fw_annemyeni, !fw_sinan] off Gönder
+[fw_burcumuh] button Gönder -> !iletildi Burcu Muhasebe: Zambak Sokak 2+1, 100 m2, 4. kat, asansörlü, balkonlu, 36.000 TL; +wa_m3; =wa_burcumuh
+[fw_saha] button Gönder -> !iletildi Tolga Halı Saha: Zambak Sokak 2+1, 100 m2, 4. kat, asansörlü, balkonlu, 36.000 TL; =wa_tolgasaha
+[fw_merve] button Gönder -> !iletildi Merve Ofis: Zambak Sokak 2+1, 100 m2, 4. kat, asansörlü, balkonlu, 36.000 TL; =wa_merveofis
+[fw_bizim] button Gönder -> !iletildi Bizimkiler grubu: Zambak Sokak 2+1, 100 m2, 4. kat, asansörlü, balkonlu, 36.000 TL; =wa_bizimkiler
+[fw_kerem] button Gönder -> !iletildi Kerem: Zambak Sokak 2+1, 100 m2, 4. kat, asansörlü, balkonlu, 36.000 TL; =wa_kerem
+[fw_burcu] button Gönder -> !iletildi Burcu Şen: Zambak Sokak 2+1, 100 m2, 4. kat, asansörlü, balkonlu, 36.000 TL; +wa_b3; =wa_burcu
+[fw_annemyeni] button Gönder -> !iletildi Annem Yeni: Zambak Sokak 2+1, 100 m2, 4. kat, asansörlü, balkonlu, 36.000 TL; =wa_annemyeni
+[fw_sinan] button Gönder -> !iletildi Sinan: Zambak Sokak 2+1, 100 m2, 4. kat, asansörlü, balkonlu, 36.000 TL; =wa_sinan
+
+# wa_menu4
+title Mesaj seçenekleri
+text Tolga Emlak: Papatya Sokak 3+1, 110 m2, bahçe katı, balkon yok, asansörlü, 35.000 TL
+button Yanıtla -> back
+button Yıldız ekle -> say Yıldızlandı
+button İlet -> -fw_burcumuh; -fw_saha; -fw_merve; -fw_bizim; -fw_kerem; -fw_burcu; -fw_annemyeni; -fw_sinan; =wa_ilet4
+button Kopyala -> say Kopyalandı
+button Bilgi -> say Dün 18:52 alındı
+button Sil -> !silindi ilan Papatya Sokak; back
+back Kapat
+
+# wa_ilet4
+title Şuraya ilet
+back Vazgeç
+text Sık görüşülenler
+[!fw_burcumuh] button Burcu Muhasebe -> -fw_saha; -fw_merve; -fw_bizim; -fw_kerem; -fw_burcu; -fw_annemyeni; -fw_sinan; +fw_burcumuh
+[fw_burcumuh] *button Burcu Muhasebe -> -fw_burcumuh
+[!fw_saha] button Tolga Halı Saha -> -fw_burcumuh; -fw_merve; -fw_bizim; -fw_kerem; -fw_burcu; -fw_annemyeni; -fw_sinan; +fw_saha
+[fw_saha] *button Tolga Halı Saha -> -fw_saha
+[!fw_merve] button Merve Ofis -> -fw_burcumuh; -fw_saha; -fw_bizim; -fw_kerem; -fw_burcu; -fw_annemyeni; -fw_sinan; +fw_merve
+[fw_merve] *button Merve Ofis -> -fw_merve
+[!fw_bizim] button Bizimkiler -> -fw_burcumuh; -fw_saha; -fw_merve; -fw_kerem; -fw_burcu; -fw_annemyeni; -fw_sinan; +fw_bizim
+[fw_bizim] *button Bizimkiler -> -fw_bizim
+text Son sohbetler
+[!fw_kerem] button Kerem -> -fw_burcumuh; -fw_saha; -fw_merve; -fw_bizim; -fw_burcu; -fw_annemyeni; -fw_sinan; +fw_kerem
+[fw_kerem] *button Kerem -> -fw_kerem
+[!fw_burcu] button Burcu Şen -> -fw_burcumuh; -fw_saha; -fw_merve; -fw_bizim; -fw_kerem; -fw_annemyeni; -fw_sinan; +fw_burcu
+[fw_burcu] *button Burcu Şen -> -fw_burcu
+[!fw_annemyeni] button Annem Yeni -> -fw_burcumuh; -fw_saha; -fw_merve; -fw_bizim; -fw_kerem; -fw_burcu; -fw_sinan; +fw_annemyeni
+[fw_annemyeni] *button Annem Yeni -> -fw_annemyeni
+[!fw_sinan] button Sinan -> -fw_burcumuh; -fw_saha; -fw_merve; -fw_bizim; -fw_kerem; -fw_burcu; -fw_annemyeni; +fw_sinan
+[fw_sinan] *button Sinan -> -fw_sinan
+text İletilecek: Papatya Sokak 3+1, 110 m2, bahçe katı, balkon yok, asansörlü, 35.000 TL
+[!fw_burcumuh, !fw_saha, !fw_merve, !fw_bizim, !fw_kerem, !fw_burcu, !fw_annemyeni, !fw_sinan] off Gönder
+[fw_burcumuh] button Gönder -> !iletildi Burcu Muhasebe: Papatya Sokak 3+1, 110 m2, bahçe katı, balkon yok, asansörlü, 35.000 TL; +wa_m4; =wa_burcumuh
+[fw_saha] button Gönder -> !iletildi Tolga Halı Saha: Papatya Sokak 3+1, 110 m2, bahçe katı, balkon yok, asansörlü, 35.000 TL; =wa_tolgasaha
+[fw_merve] button Gönder -> !iletildi Merve Ofis: Papatya Sokak 3+1, 110 m2, bahçe katı, balkon yok, asansörlü, 35.000 TL; =wa_merveofis
+[fw_bizim] button Gönder -> !iletildi Bizimkiler grubu: Papatya Sokak 3+1, 110 m2, bahçe katı, balkon yok, asansörlü, 35.000 TL; =wa_bizimkiler
+[fw_kerem] button Gönder -> !iletildi Kerem: Papatya Sokak 3+1, 110 m2, bahçe katı, balkon yok, asansörlü, 35.000 TL; =wa_kerem
+[fw_burcu] button Gönder -> !iletildi Burcu Şen: Papatya Sokak 3+1, 110 m2, bahçe katı, balkon yok, asansörlü, 35.000 TL; +wa_b4; =wa_burcu
+[fw_annemyeni] button Gönder -> !iletildi Annem Yeni: Papatya Sokak 3+1, 110 m2, bahçe katı, balkon yok, asansörlü, 35.000 TL; =wa_annemyeni
+[fw_sinan] button Gönder -> !iletildi Sinan: Papatya Sokak 3+1, 110 m2, bahçe katı, balkon yok, asansörlü, 35.000 TL; =wa_sinan
+
+# wa_nmenu_doktor
+title Mesaj seçenekleri
+text Sen: Doktor randevum çarşamba, sonucu bekliyorum, işe bir şey deme şimdilik.
+text Geçen hafta Salı 21:14
+button Yanıtla -> back
+button Yıldız ekle -> say Yıldızlandı
+button Kopyala -> say Kopyalandı
+button Bilgi -> say İletildi, henüz okunmadı
+button Sil -> =wa_nsil_doktor
+back Kapat
+
+# wa_nsil_doktor
+title Mesaj silinsin mi?
+text Sen: Doktor randevum çarşamba, sonucu bekliyorum, işe bir şey deme şimdilik.
+text Geçen hafta Salı 21:14
+text Bu mesaj herkesten silinemez, süresi doldu. Yalnızca senin telefonundan silinir, Nalan Müdür görmeye devam eder.
+button Benden Sil -> !silindi yalnız benden doktor mesajı; back
+back İptal
+button Daha fazla bilgi -> say Mesajlar gönderildikten sonra yaklaşık iki gün içinde herkesten silinebilir.
+
+# wa_nmenu_rapor
+title Mesaj seçenekleri
+text Sen: Raporu yarın sabah iletiyorum Nalan Hanım.
+text Dün 17:40
+button Yanıtla -> back
+button Yıldız ekle -> say Yıldızlandı
+button Kopyala -> say Kopyalandı
+button Bilgi -> say İletildi, henüz okunmadı
+button Sil -> =wa_nsil_rapor
+back Kapat
+
+# wa_nsil_rapor
+title Mesaj silinsin mi?
+text Sen: Raporu yarın sabah iletiyorum Nalan Hanım.
+text Dün 17:40
+text Herkesten silersen Nalan Müdür mesajın silindiğini görür.
+button Herkesten Sil -> !silindi herkesten rapor mesajı; back
+button Benden Sil -> !silindi yalnız benden rapor mesajı; back
+back İptal
+button Daha fazla bilgi -> say Mesajlar gönderildikten sonra yaklaşık iki gün içinde herkesten silinebilir.
+
+# wa_durum
+title Güncellemeler
+text Durum
+button Durumum, güncelleme ekle
+button Merve Kuaför, 2 saat önce
+button Kuzen Oya, dün
+text Kanallar
+button Hava ve Yol, Köprü trafiği yoğun
+button Kanal bul
+tab Sohbetler -> wa_sohbetler
+*tab Güncellemeler
+tab Aramalar -> wa_aramalar
+tab Ayarlar -> wa_ayarlar
+
+# wa_aramalar
+title Aramalar
+button Arama bağlantısı oluştur
+text En son
+button Annem Yeni, gelen, dün -> !sesli arama Annem Yeni
+button Kerem Usta Kombi, cevapsız, dün -> !sesli arama Kerem Usta Kombi
+button Burcu Şen, giden, dün -> !sesli arama Burcu Şen
+button Sinan, giden, 2 gün önce -> !sesli arama Sinan
+tab Sohbetler -> wa_sohbetler
+tab Güncellemeler -> wa_durum
+*tab Aramalar
+tab Ayarlar -> wa_ayarlar
+
+# wa_ayarlar
+title Ayarlar
+button Hesap
+button Gizlilik
+button Sohbetler ve yedekleme
+button Bildirimler
+button Depolama ve veriler, 2,4 GB
+button Yardım
+tab Sohbetler -> wa_sohbetler
+tab Güncellemeler -> wa_durum
+tab Aramalar -> wa_aramalar
+*tab Ayarlar
+
+== com.apple.mobilemail Mail
+# ml_gelen
+back Posta Kutuları -> ml_kutular
+title Gelen Kutusu
+[<2] spinner Yeni iletiler alınıyor
+[>2] text Şimdi güncellendi, 5 okunmamış
+[>2] button Balkız İlkokulu, DÜZELTME: Veli toplantısı tarihi ve saatleri, 14:35, okunmamış -> ml_duzeltme
+button Trendyol, Sepetindeki ürünlerde indirim, 13:10, okunmamış -> ml_reklam
+button Aslı Kurt, 3-B veli toplantısına katılım, 12:20, okunmamış -> ml_asli
+button Ofis İK, Yıllık izin formu, 11:05 -> ml_ik
+button Balkız İlkokulu, Servis ücretleri hakkında, Dün -> ml_servis
+button Balkız İlkokulu, Veli toplantısı duyurusu, Dün -> ml_eski
+button Mavi Enerji, Elektrik faturanız hazır, 1.142 TL, Dün -> ml_fatura
+button Çınar Apartmanı, Aidat makbuzu, 2 gün önce -> ml_aidat
+button Hakan Demir Boya, Teklif: 3+1 daire iç cephe boya, 3 hafta önce -> ml_hakan
+button Yeni İleti -> ml_yeni
+
+# ml_kutular
+title Posta Kutuları
+button Gelen Kutusu, 5 -> ml_gelen
+button VIP
+button Bayraklı
+button Taslaklar
+button Gönderilenler
+button Önemsiz, 12
+button Çöp Kutusu
+button Yeni İleti -> ml_yeni
+
+# ml_eski
+back Gelen Kutusu
+title Veli toplantısı duyurusu
+text Kimden: Balkız İlkokulu, bilgi@balkiz.ornek
+text Kime: Tüm veliler
+text Dün 09:15
+text Sayın velimiz, yıl sonu veli toplantımız 12 Mayıs 2027 Çarşamba günü yapılacaktır.
+text 3-A 17.30, 3-B 18.00, 3-C 18.30. Yer: konferans salonu.
+text Katılımınızı önemle rica ederiz.
+text Bu ileti otomatik gönderilmiştir, lütfen yanıtlamayın.
+button Çöpe At -> !mail çöpe atıldı eski duyuru; back
+button Yanıtla -> ml_yanit_okul
+
+# ml_duzeltme
+back Gelen Kutusu
+title DÜZELTME: Veli toplantısı tarihi ve saatleri
+text Kimden: Balkız İlkokulu, bilgi@balkiz.ornek
+text Kime: Tüm veliler
+text Bugün 14:35
+text Sayın velimiz, dün duyurduğumuz 12 Mayıs tarihi salonun dolu olması nedeniyle değişmiştir.
+text Toplantı 14 Mayıs 2027 Cuma günü yapılacaktır. Sınıfların saatleri de değişmiştir.
+[!ml_tam] button İletinin tamamını göster -> +ml_tam
+[ml_tam] text 1-A ve 1-B 16.00, 2-A ve 2-B 16.45
+[ml_tam] text 3-A 17.15
+[ml_tam] text 3-B 17.45
+[ml_tam] text 3-C 18.15
+[ml_tam] text Toplantılar sınıfların kendi dersliklerinde yapılır ve yarım saat sürer.
+[ml_tam] text Bu ileti otomatik gönderilmiştir, lütfen yanıtlamayın.
+button Çöpe At -> !mail çöpe atıldı düzeltme; back
+button Yanıtla -> ml_yanit_okul
+
+# ml_asli
+back Gelen Kutusu
+title 3-B veli toplantısına katılım
+text Kimden: Aslı Kurt, asli.kurt@balkiz.ornek
+text Kime: 3-B veli listesi, 27 kişi
+text Bugün 12:20
+text Merhaba, toplantıya gelip gelemeyeceğinizi bana yazarsanız sandalyeleri ona göre ayarlayacağım.
+text Tarih ve saat değişiyor, okulun göndereceği düzeltme iletisine bakınız.
+text Aslı Kurt, 3-B sınıf öğretmeni
+[ml_yanitlandi] text Bu iletiyi yanıtladın
+button Çöpe At -> !mail çöpe atıldı Aslı Kurt; back
+button Taşı
+button Yanıtla -> ml_secenek
+button Yeni İleti -> ml_yeni
+
+# ml_secenek
+title 3-B veli toplantısına katılım
+text Aslı Kurt
+button Tümünü Yanıtla, 28 kişi -> =ml_yanit_herkes
+button Yanıtla, Aslı Kurt -> =ml_yanit_asli
+button İlet -> =ml_yeni
+button Çöp Kutusu -> !mail çöpe atıldı Aslı Kurt; back
+button Bayrak -> say Bayraklandı
+button Okunmadı Olarak İşaretle -> back
+back Kapat
+
+# ml_yanit_asli keys
+back Vazgeç
+title Ynt: 3-B veli toplantısına katılım
+[!Metin] off Gönder
+[Metin, !ml_hata] button Gönder -> +ml_hata
+[Metin, ml_hata] button Yeniden Gönder -> !mail yanıt Aslı Kurt: {Metin}; clear; -ml_hata; +ml_yanitlandi; back
+[ml_hata] text İleti gönderilemedi, sunucu yanıt vermedi. Yazdıkların duruyor.
+text Kime: Aslı Kurt
+text Kimden: ben@posta.ornek
+text Konu: Ynt: 3-B veli toplantısına katılım
+field Metin
+text Aslı Kurt şunu yazdı: Merhaba, toplantıya gelip gelemeyeceğinizi bana yazarsanız
+
+# ml_yanit_herkes keys
+back Vazgeç
+title Ynt: 3-B veli toplantısına katılım
+[!Metin] off Gönder
+[Metin] button Gönder -> !mail herkese 3-B veli listesi: {Metin}; clear; back
+text Kime: Aslı Kurt, 3-B veli listesi, 28 kişi
+text Kimden: ben@posta.ornek
+text Konu: Ynt: 3-B veli toplantısına katılım
+field Metin
+text Aslı Kurt şunu yazdı: Merhaba, toplantıya gelip gelemeyeceğinizi bana yazarsanız
+
+# ml_yanit_okul keys
+back Vazgeç
+title Ynt: Veli toplantısı
+[!Metin] off Gönder
+[Metin] button Gönder -> !mail okulun otomatik adresi: {Metin}; clear; back
+text Kime: Balkız İlkokulu, bilgi@balkiz.ornek
+text Kimden: ben@posta.ornek
+text Konu: Ynt: Veli toplantısı
+field Metin
+
+# ml_yeni keys
+back Vazgeç
+title Yeni İleti
+[!Kime] off Gönder
+[Kime, !Metin] off Gönder
+[Kime, Metin] button Gönder -> !mail yeni {Kime}: {Konu} {Metin}; clear; back
+field Kime
+text Kimden: ben@posta.ornek
+field Konu
+field Metin
+text iPhone'umdan gönderildi
+
+# ml_hakan
+back Gelen Kutusu
+title Teklif: 3+1 daire iç cephe boya
+text Kimden: Hakan Demir Boya, hakan@demirboya.ornek
+text Kime: Sen
+text 3 hafta önce
+text Merhaba, daireyi gördüm, ölçüleri aldım.
+text İşçilik 14.500 TL, malzeme hariç, tavanlar hariç.
+text Süre üç gün. Teklif on gün geçerlidir.
+text Pazarlığı WhatsApp'tan konuşuruz, buraya pek bakmıyorum.
+text Hakan Demir
+button Çöpe At -> !mail çöpe atıldı Hakan teklifi; back
+button Yeni İleti -> ml_yeni
+
+# ml_reklam
+back Gelen Kutusu
+title Sepetindeki ürünlerde indirim
+text Kimden: Trendyol, haber@trendyol.ornek
+text Kime: Sen
+text Bugün 13:10
+text Sepetindeki 3 üründe fiyat düştü.
+text Fırsat bu gece bitiyor.
+text Bu iletileri almak istemiyorsan abonelikten çıkabilirsin.
+button Çöpe At -> !mail çöpe atıldı Sepetindeki ürünlerde indirim; back
+button Yeni İleti -> ml_yeni
+
+# ml_ik
+back Gelen Kutusu
+title Yıllık izin formu
+text Kimden: Ofis İK, ik@ofis.ornek
+text Kime: Sen
+text Bugün 11:05
+text Merhaba, izin planlarınızı ay sonuna kadar bekliyoruz.
+text Form ortak klasörde.
+text İyi çalışmalar.
+button Çöpe At -> !mail çöpe atıldı Yıllık izin formu; back
+button Yeni İleti -> ml_yeni
+
+# ml_servis
+back Gelen Kutusu
+title Servis ücretleri hakkında
+text Kimden: Balkız İlkokulu, bilgi@balkiz.ornek
+text Kime: Sen
+text Dün 16:40
+text İkinci dönem servis ücreti aylık 3.200 TL olmuştur.
+text Son ödeme günü 5 Şubat 2027 Cuma.
+text Bu ileti otomatik gönderilmiştir, lütfen yanıtlamayın.
+button Çöpe At -> !mail çöpe atıldı Servis ücretleri hakkında; back
+button Yeni İleti -> ml_yeni
+
+# ml_fatura
+back Gelen Kutusu
+title Elektrik faturanız hazır
+text Kimden: Mavi Enerji, fatura@mavienerji.ornek
+text Kime: Sen
+text Dün 08:00
+text Dönem tutarı 1.142 TL.
+text Otomatik ödeme talimatınız var, bir şey yapmanıza gerek yok.
+text Faturanızın dökümü ektedir.
+button Çöpe At -> !mail çöpe atıldı Elektrik faturanız hazır; back
+button Yeni İleti -> ml_yeni
+
+# ml_aidat
+back Gelen Kutusu
+title Aidat makbuzu
+text Kimden: Çınar Apartmanı, yonetim@cinarapt.ornek
+text Kime: Sen
+text 2 gün önce
+text Bu ayın aidatı alınmıştır, 1.850 TL.
+text Teşekkür ederiz.
+text Yönetim
+button Çöpe At -> !mail çöpe atıldı Aidat makbuzu; back
+button Yeni İleti -> ml_yeni
