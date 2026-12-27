@@ -1,0 +1,1538 @@
+== com.trendyol.app Trendyol
+# ty_home
+title Trendyol
+button Marka, ürün veya kategori ara -> ty_ara
+button Bildirimler, 3 yeni -> ty_bildirim
+text Yıl sonu indirimleri, son 4 gün
+button Elektronik fırsatları -> ty_kampanya
+button Süpermarkette 2. ürün 1 TL -> ty_kampanya
+text Son gezdiklerin
+button Kahvene filtre kahve makinesi, 1.749 TL -> ty_kahve
+text Termos kupa 450 ml, 349 TL
+text Örme bere, 129 TL, tükeniyor
+text Kargon bedava, 300 TL ve üzeri
+image Yılbaşı hediyeleri
+*tab Ana Sayfa
+tab Favorilerim -> ty_fav
+tab Sepetim -> ty_sepet
+tab Hesabım -> ty_hesap
+# ty_bildirim
+title Bildirimler
+back Geri
+text Bugün, Favorindeki Loraya düğmeli örme hırkanın fiyatı düştü
+text Dün, Kuponunun süresi doluyor, 31 Aralık son gün
+text 22 Aralık, Siparişin teslim edildi
+text 20 Aralık, Siparişin dağıtıma çıktı
+text 18 Aralık, Yılbaşı hediyeleri mağazası açıldı
+text 15 Aralık, Değerlendirmen yayınlandı
+text Bildirim ayarları
+# ty_kampanya
+title Fırsatlar
+back Geri
+text Kablosuz mouse, 299 TL
+text USB-C kablo 2 metre, 119 TL
+text Bulaşık tableti 60'lı, 389 TL
+text Kağıt havlu 12'li, 269 TL
+text Fırsatlar 31 Aralık'ta biter
+text Çamaşır deterjanı 5 litre, 329 TL
+text Powerbank 10.000 mAh, 549 TL
+# ty_kahve
+title Kahvene filtre kahve makinesi
+back Geri
+text 4,5 puan, 2.110 değerlendirme
+text 1.749 TL, kargo bedava
+text 1,25 litre, 10 fincan, zaman ayarlı
+[ty_dolu] text Bu ürün zaten sepetinde
+[ty_dolu] button Sepete git -> ty_sepet
+[!ty_dolu] button Sepete ekle -> !sepet kahve makinesi; say Ürün sepetine eklendi
+text Satıcı Kahvene Resmi Mağaza, 9,5
+text Tahmini teslim 30 Aralık
+text 2 yıl garanti
+# ty_ara keys
+title Ara
+back Geri
+field Arama
+[!Arama] off Ara
+[Arama] button Ara -> ty_sonuc
+text Son aramaların
+button hırka -> ty_sonuc
+text termos
+text yatak örtüsü çift kişilik
+# ty_sonuc
+title Arama sonuçları
+back Geri
+text Önerilen sıralama
+button Loraya fermuarlı örme hırka, gri, 949 TL, 4,4 puan -> ty_ferm
+button Minnak çocuk düğmeli hırka, gri, 429 TL, 4,7 puan -> ty_cocuk
+button Loraya düğmeli örme hırka, 3 renk, 899 TL, 4,6 puan -> ty_hirka
+text Velunsa kapüşonlu hırka, haki, 1.150 TL, tükendi
+text Sonuçların sonuna geldin
+# ty_fav
+title Favorilerim
+text 7 ürün
+button Minnak çocuk düğmeli hırka, gri, 429 TL -> ty_cocuk
+text Termos kupa 450 ml, 349 TL
+button Loraya fermuarlı örme hırka, gri, 949 TL -> ty_ferm
+text Yatak örtüsü çift kişilik, 1.290 TL
+button Loraya düğmeli örme hırka, 3 renk, 899 TL, fiyatı düştü -> ty_hirka
+text Velunsa kapüşonlu hırka, haki, tükendi
+text Masa lambası, siyah, 540 TL
+tab Ana Sayfa -> ty_home
+*tab Favorilerim
+tab Sepetim -> ty_sepet
+tab Hesabım -> ty_hesap
+# ty_hirka
+[!ty_yardim] title Bedenini bulalım mı?
+[!ty_yardim] text Boyunu ve kilonu yaz, sana uyan bedeni söyleyelim
+[!ty_yardim] button Bedenimi bul -> ty_bedenbul
+[!ty_yardim] button Şimdi değil -> +ty_yardim
+[ty_yardim] back Geri
+[ty_yardim] title Loraya düğmeli örme hırka
+[ty_yardim] text 4,6 puan, 1.284 değerlendirme
+[ty_yardim] text 899 TL, son 30 günün en düşük fiyatı
+[ty_yardim] text Renk
+[ty_yardim, !h_gri, !h_bordo] *button Siyah
+[ty_yardim, h_gri] button Siyah -> -h_gri; -h_bordo; -h_m; -h_l; -h_xl
+[ty_yardim, h_bordo] button Siyah -> -h_gri; -h_bordo; -h_m; -h_l; -h_xl
+[ty_yardim, h_gri] *button Gri
+[ty_yardim, !h_gri] button Gri -> +h_gri; -h_bordo; -h_m; -h_l; -h_xl
+[ty_yardim, h_bordo] *button Bordo
+[ty_yardim, !h_bordo] button Bordo -> +h_bordo; -h_gri; -h_m; -h_l; -h_xl
+[ty_yardim] text Beden
+[ty_yardim] off S, tükendi
+[ty_yardim, h_m] *button M
+[ty_yardim, !h_m] button M -> +h_m; -h_l; -h_xl
+[ty_yardim, h_l] *button L
+[ty_yardim, !h_l] button L -> +h_l; -h_m; -h_xl
+[ty_yardim, h_xl] *button XL
+[ty_yardim, !h_xl] button XL -> +h_xl; -h_m; -h_l
+[ty_yardim] text Kullanıcıların çoğu kendi bedenini almanı öneriyor
+[ty_yardim] text Satıcı Loraya Giyim, 9,2
+[ty_yardim] text Tahmini teslim 30 Aralık
+[ty_yardim, !h_m, !h_l, !h_xl] off Sepete ekle, önce beden seç
+[ty_yardim, h_gri, h_m, !s_gri_m] button Sepete ekle -> !sepet düğmeli hırka renk gri beden M; +s_gri_m; +ty_hirkali; say Sepetine eklendi, Gri, M
+[ty_yardim, h_gri, h_m, s_gri_m] button Sepete git -> ty_sepet
+[ty_yardim, h_gri, h_l, !s_gri_l] button Sepete ekle -> !sepet düğmeli hırka renk gri beden L; +s_gri_l; +ty_hirkali; say Sepetine eklendi, Gri, L
+[ty_yardim, h_gri, h_l, s_gri_l] button Sepete git -> ty_sepet
+[ty_yardim, h_gri, h_xl, !s_gri_xl] button Sepete ekle -> !sepet düğmeli hırka renk gri beden XL; +s_gri_xl; +ty_hirkali; say Sepetine eklendi, Gri, XL
+[ty_yardim, h_gri, h_xl, s_gri_xl] button Sepete git -> ty_sepet
+[ty_yardim, h_bordo, h_m, !s_bordo_m] button Sepete ekle -> !sepet düğmeli hırka renk bordo beden M; +s_bordo_m; +ty_hirkali; say Sepetine eklendi, Bordo, M
+[ty_yardim, h_bordo, h_m, s_bordo_m] button Sepete git -> ty_sepet
+[ty_yardim, h_bordo, h_l, !s_bordo_l] button Sepete ekle -> !sepet düğmeli hırka renk bordo beden L; +s_bordo_l; +ty_hirkali; say Sepetine eklendi, Bordo, L
+[ty_yardim, h_bordo, h_l, s_bordo_l] button Sepete git -> ty_sepet
+[ty_yardim, h_bordo, h_xl, !s_bordo_xl] button Sepete ekle -> !sepet düğmeli hırka renk bordo beden XL; +s_bordo_xl; +ty_hirkali; say Sepetine eklendi, Bordo, XL
+[ty_yardim, h_bordo, h_xl, s_bordo_xl] button Sepete git -> ty_sepet
+[ty_yardim, !h_gri, !h_bordo, h_m, !s_siyah_m] button Sepete ekle -> !sepet düğmeli hırka renk siyah beden M; +s_siyah_m; +ty_hirkali; say Sepetine eklendi, Siyah, M
+[ty_yardim, !h_gri, !h_bordo, h_m, s_siyah_m] button Sepete git -> ty_sepet
+[ty_yardim, !h_gri, !h_bordo, h_l, !s_siyah_l] button Sepete ekle -> !sepet düğmeli hırka renk siyah beden L; +s_siyah_l; +ty_hirkali; say Sepetine eklendi, Siyah, L
+[ty_yardim, !h_gri, !h_bordo, h_l, s_siyah_l] button Sepete git -> ty_sepet
+[ty_yardim, !h_gri, !h_bordo, h_xl, !s_siyah_xl] button Sepete ekle -> !sepet düğmeli hırka renk siyah beden XL; +s_siyah_xl; +ty_hirkali; say Sepetine eklendi, Siyah, XL
+[ty_yardim, !h_gri, !h_bordo, h_xl, s_siyah_xl] button Sepete git -> ty_sepet
+# ty_bedenbul
+title Bedenimi bul
+back Geri
+field Boy
+field Kilo
+[!Boy] off Hesapla
+[Boy] button Hesapla -> say Bu ürün için yeterli veri yok
+text Bilgilerin yalnızca beden önerisi için kullanılır
+# ty_ferm
+title Loraya fermuarlı örme hırka, gri
+back Geri
+text 4,4 puan, 612 değerlendirme
+text 949 TL
+text Beden seç
+button M -> !sepet fermuarlı hırka renk gri beden M; say M sepetine eklendi
+button L -> !sepet fermuarlı hırka renk gri beden L; say L sepetine eklendi
+button XL -> !sepet fermuarlı hırka renk gri beden XL; say XL sepetine eklendi
+text Bedene dokununca ürün sepete eklenir
+text Satıcı Loraya Giyim, 9,2
+text Tahmini teslim 30 Aralık
+# ty_cocuk
+title Minnak çocuk düğmeli hırka, gri
+back Geri
+text 4,7 puan, 338 değerlendirme
+text 429 TL
+text Yaş seç
+button 8-9 yaş -> !sepet çocuk hırkası renk gri yaş 8-9; say Sepetine eklendi
+button 10-11 yaş -> !sepet çocuk hırkası renk gri yaş 10-11; say Sepetine eklendi
+button 12-13 yaş -> !sepet çocuk hırkası renk gri yaş 12-13; say Sepetine eklendi
+text Yaşa dokununca ürün sepete eklenir
+text Satıcı Minnak Kids, 8,9
+# ty_sepet
+title Sepetim
+[!ty_dolu, !ty_kalan, !ty_hirkali] text Sepetin boş
+[ty_kalan] text Seramik saksı 3'lü, 420 TL
+[s_gri_m] text Loraya düğmeli örme hırka, Gri, M, 1 adet, 899 TL
+[s_gri_m] button Sil, Gri, M -> !sepetten silindi hırka gri M; -s_gri_m
+[s_gri_l] text Loraya düğmeli örme hırka, Gri, L, 1 adet, 899 TL
+[s_gri_l] button Sil, Gri, L -> !sepetten silindi hırka gri L; -s_gri_l
+[s_gri_xl] text Loraya düğmeli örme hırka, Gri, XL, 1 adet, 899 TL
+[s_gri_xl] button Sil, Gri, XL -> !sepetten silindi hırka gri XL; -s_gri_xl
+[s_bordo_m] text Loraya düğmeli örme hırka, Bordo, M, 1 adet, 899 TL
+[s_bordo_m] button Sil, Bordo, M -> !sepetten silindi hırka bordo M; -s_bordo_m
+[s_bordo_l] text Loraya düğmeli örme hırka, Bordo, L, 1 adet, 899 TL
+[s_bordo_l] button Sil, Bordo, L -> !sepetten silindi hırka bordo L; -s_bordo_l
+[s_bordo_xl] text Loraya düğmeli örme hırka, Bordo, XL, 1 adet, 899 TL
+[s_bordo_xl] button Sil, Bordo, XL -> !sepetten silindi hırka bordo XL; -s_bordo_xl
+[s_siyah_m] text Loraya düğmeli örme hırka, Siyah, M, 1 adet, 899 TL
+[s_siyah_m] button Sil, Siyah, M -> !sepetten silindi hırka siyah M; -s_siyah_m
+[s_siyah_l] text Loraya düğmeli örme hırka, Siyah, L, 1 adet, 899 TL
+[s_siyah_l] button Sil, Siyah, L -> !sepetten silindi hırka siyah L; -s_siyah_l
+[s_siyah_xl] text Loraya düğmeli örme hırka, Siyah, XL, 1 adet, 899 TL
+[s_siyah_xl] button Sil, Siyah, XL -> !sepetten silindi hırka siyah XL; -s_siyah_xl
+[ty_hirkali] button Sepeti onayla -> ty_onay_hirka
+[ty_dolu] text 2 ürün, dokunarak seçimi değiştir
+[ty_dolu, !k_yok] *button Kahvene filtre kahve makinesi, 1 adet, 1.749 TL, seçili -> +k_yok; -k150; -k300
+[ty_dolu, k_yok] button Kahvene filtre kahve makinesi, 1 adet, 1.749 TL, seçili değil -> -k_yok
+[ty_dolu, !s_yok] *button Seramik saksı 3'lü, 1 adet, 420 TL, seçili -> +s_yok; -k300
+[ty_dolu, s_yok] button Seramik saksı 3'lü, 1 adet, 420 TL, seçili değil -> -s_yok
+[ty_dolu, !k_sil] button Kahve makinesini sil -> !sepetten silindi kahve makinesi; +k_yok; +k_sil; -k150; -k300
+[ty_dolu, !s_sil] button Saksıyı sil -> !sepetten silindi saksı; +s_yok; +s_sil; -k300
+[ty_dolu, !k150, !k300] button Kupon seç, 3 kuponun var -> ty_kupon
+[ty_dolu, k150] button Kupon uygulandı, 150 TL -> ty_kupon
+[ty_dolu, k300] button Kupon uygulandı, 300 TL -> ty_kupon
+[ty_dolu, !k_yok, !s_yok, !k150, !k300] text Toplam 2.169 TL
+[ty_dolu, !k_yok, !s_yok, k150] text Toplam 2.019 TL
+[ty_dolu, !k_yok, !s_yok, k300] text Toplam 1.869 TL
+[ty_dolu, !k_yok, s_yok, !k150] text Toplam 1.749 TL
+[ty_dolu, !k_yok, s_yok, k150] text Toplam 1.599 TL
+[ty_dolu, k_yok, !s_yok] text Toplam 420 TL
+[ty_dolu, k_yok, s_yok] off Sepeti onayla
+[ty_dolu, !k_yok] button Sepeti onayla -> ty_onay
+[ty_dolu, k_yok, !s_yok] button Sepeti onayla -> ty_onay
+text Bunları da beğenebilirsin
+text Kahve filtresi 100'lü, 89 TL
+tab Ana Sayfa -> ty_home
+tab Favorilerim -> ty_fav
+*tab Sepetim
+tab Hesabım -> ty_hesap
+# ty_onay_hirka
+title Sipariş onayı
+back Geri
+text Teslimat adresi Ev, Çınarlı Mahallesi
+text Kayıtlı kart, sonu 4417
+button Siparişi tamamla -> !sipariş hırka ödendi; say Siparişin alındı
+# ty_kupon
+title Kuponlarım
+back Geri
+text Bir siparişte tek kupon kullanılır
+[ty_dolu, !k_yok, !s_yok, !k300] button 300 TL indirim, 2.000 TL ve üzeri, son gün 5 Ocak -> +k300; -k150; back
+[ty_dolu, !k_yok, !s_yok, k300] *button 300 TL indirim, uygulandı -> -k300
+[ty_dolu, s_yok] off 300 TL indirim, 2.000 TL ve üzeri, sepet tutarın yetersiz
+[ty_dolu, !k_yok, !k150] button 150 TL indirim, 1.000 TL ve üzeri, son gün 31 Aralık -> +k150; -k300; back
+[ty_dolu, !k_yok, k150] *button 150 TL indirim, uygulandı -> -k150
+[ty_dolu, k_yok] off 150 TL indirim, 1.000 TL ve üzeri, sepet tutarın yetersiz
+[!ty_dolu] text 300 TL indirim, 2.000 TL ve üzeri, son gün 5 Ocak
+[!ty_dolu] text 150 TL indirim, 1.000 TL ve üzeri, son gün 31 Aralık
+off Yüzde 10 indirim, yalnızca süpermarket ürünlerinde
+field Kupon kodu
+[Kupon kodu] button Kodu uygula -> say Bu kod geçerli değil
+text Kuponlar nakde çevrilemez
+# ty_onay
+title Sipariş onayı
+back Geri
+[<2] spinner Teslimat seçenekleri yükleniyor
+[>2, !a_anne, !a_yazlik, !a_is] button Teslimat adresi, Ev, Çınarlı Mahallesi, değiştir -> ty_adres
+[>2, a_anne] button Teslimat adresi, Annemler, Göldere Mahallesi, değiştir -> ty_adres
+[>2, a_yazlik] button Teslimat adresi, Annemler yazlık, Kumluyalı Köyü, değiştir -> ty_adres
+[>2, a_is] button Teslimat adresi, İş, Ambarlar Caddesi, değiştir -> ty_adres
+[>2] text Standart teslimat, tahmini 30 Aralık
+[>2] text Kayıtlı kart, sonu 4417, tek çekim
+[>2, !k_yok] text Kahvene filtre kahve makinesi, 1 adet
+[>2, !s_yok] text Seramik saksı 3'lü, 1 adet
+[>2, k150] text Kupon indirimi 150 TL
+[>2, k300] text Kupon indirimi 300 TL
+[>2, !k150, !k300] text Kupon kullanılmadı
+[>2, !k_yok, !s_yok, !k150, !k300] text Ödenecek tutar 2.169 TL
+[>2, !k_yok, !s_yok, k150] text Ödenecek tutar 2.019 TL
+[>2, !k_yok, !s_yok, k300] text Ödenecek tutar 1.869 TL
+[>2, !k_yok, s_yok, !k150] text Ödenecek tutar 1.749 TL
+[>2, !k_yok, s_yok, k150] text Ödenecek tutar 1.599 TL
+[>2, k_yok] text Ödenecek tutar 420 TL
+[>2, !ty_kosul] button Ön bilgilendirme koşullarını okudum, onaylıyorum, işaretli değil -> +ty_kosul
+[>2, ty_kosul] *button Ön bilgilendirme koşullarını okudum, onaylıyorum, işaretli -> -ty_kosul
+[>2, !ty_kosul] button Siparişi tamamla -> say Devam etmek için ön bilgilendirme koşullarını onaylamalısın
+[>2, ty_kosul, !k_yok, s_yok, !k150, !k300, !a_anne, !a_yazlik, !a_is] button Siparişi tamamla -> !sipariş kahve makinesi kuponsuz adres ev; -ty_dolu; +ty_kalan; =ty_tamam
+[>2, ty_kosul, !k_yok, s_yok, !k150, !k300, a_anne] button Siparişi tamamla -> !sipariş kahve makinesi kuponsuz adres annemler göldere; -ty_dolu; +ty_kalan; =ty_tamam
+[>2, ty_kosul, !k_yok, s_yok, !k150, !k300, a_yazlik] button Siparişi tamamla -> !sipariş kahve makinesi kuponsuz adres annemler yazlık; -ty_dolu; +ty_kalan; =ty_tamam
+[>2, ty_kosul, !k_yok, s_yok, !k150, !k300, a_is] button Siparişi tamamla -> !sipariş kahve makinesi kuponsuz adres iş; -ty_dolu; +ty_kalan; =ty_tamam
+[>2, ty_kosul, !k_yok, s_yok, k150, !a_anne, !a_yazlik, !a_is] button Siparişi tamamla -> !sipariş kahve makinesi kupon 150 adres ev; -ty_dolu; +ty_kalan; =ty_tamam
+[>2, ty_kosul, !k_yok, s_yok, k150, a_anne] button Siparişi tamamla -> !sipariş kahve makinesi kupon 150 adres annemler göldere; -ty_dolu; +ty_kalan; =ty_tamam
+[>2, ty_kosul, !k_yok, s_yok, k150, a_yazlik] button Siparişi tamamla -> !sipariş kahve makinesi kupon 150 adres annemler yazlık; -ty_dolu; +ty_kalan; =ty_tamam
+[>2, ty_kosul, !k_yok, s_yok, k150, a_is] button Siparişi tamamla -> !sipariş kahve makinesi kupon 150 adres iş; -ty_dolu; +ty_kalan; =ty_tamam
+[>2, ty_kosul, !k_yok, !s_yok, !k150, !k300, !a_anne, !a_yazlik, !a_is] button Siparişi tamamla -> !sipariş kahve makinesi ve saksı kuponsuz adres ev; -ty_dolu; =ty_tamam
+[>2, ty_kosul, !k_yok, !s_yok, !k150, !k300, a_anne] button Siparişi tamamla -> !sipariş kahve makinesi ve saksı kuponsuz adres annemler göldere; -ty_dolu; =ty_tamam
+[>2, ty_kosul, !k_yok, !s_yok, !k150, !k300, a_yazlik] button Siparişi tamamla -> !sipariş kahve makinesi ve saksı kuponsuz adres annemler yazlık; -ty_dolu; =ty_tamam
+[>2, ty_kosul, !k_yok, !s_yok, !k150, !k300, a_is] button Siparişi tamamla -> !sipariş kahve makinesi ve saksı kuponsuz adres iş; -ty_dolu; =ty_tamam
+[>2, ty_kosul, !k_yok, !s_yok, k150, !a_anne, !a_yazlik, !a_is] button Siparişi tamamla -> !sipariş kahve makinesi ve saksı kupon 150 adres ev; -ty_dolu; =ty_tamam
+[>2, ty_kosul, !k_yok, !s_yok, k150, a_anne] button Siparişi tamamla -> !sipariş kahve makinesi ve saksı kupon 150 adres annemler göldere; -ty_dolu; =ty_tamam
+[>2, ty_kosul, !k_yok, !s_yok, k150, a_yazlik] button Siparişi tamamla -> !sipariş kahve makinesi ve saksı kupon 150 adres annemler yazlık; -ty_dolu; =ty_tamam
+[>2, ty_kosul, !k_yok, !s_yok, k150, a_is] button Siparişi tamamla -> !sipariş kahve makinesi ve saksı kupon 150 adres iş; -ty_dolu; =ty_tamam
+[>2, ty_kosul, !k_yok, !s_yok, k300, !a_anne, !a_yazlik, !a_is] button Siparişi tamamla -> !sipariş kahve makinesi ve saksı kupon 300 adres ev; -ty_dolu; =ty_tamam
+[>2, ty_kosul, !k_yok, !s_yok, k300, a_anne] button Siparişi tamamla -> !sipariş kahve makinesi ve saksı kupon 300 adres annemler göldere; -ty_dolu; =ty_tamam
+[>2, ty_kosul, !k_yok, !s_yok, k300, a_yazlik] button Siparişi tamamla -> !sipariş kahve makinesi ve saksı kupon 300 adres annemler yazlık; -ty_dolu; =ty_tamam
+[>2, ty_kosul, !k_yok, !s_yok, k300, a_is] button Siparişi tamamla -> !sipariş kahve makinesi ve saksı kupon 300 adres iş; -ty_dolu; =ty_tamam
+[>2, ty_kosul, k_yok, !s_yok, !k150, !k300, !a_anne, !a_yazlik, !a_is] button Siparişi tamamla -> !sipariş saksı kuponsuz adres ev; -ty_dolu; =ty_tamam
+[>2, ty_kosul, k_yok, !s_yok, !k150, !k300, a_anne] button Siparişi tamamla -> !sipariş saksı kuponsuz adres annemler göldere; -ty_dolu; =ty_tamam
+[>2, ty_kosul, k_yok, !s_yok, !k150, !k300, a_yazlik] button Siparişi tamamla -> !sipariş saksı kuponsuz adres annemler yazlık; -ty_dolu; =ty_tamam
+[>2, ty_kosul, k_yok, !s_yok, !k150, !k300, a_is] button Siparişi tamamla -> !sipariş saksı kuponsuz adres iş; -ty_dolu; =ty_tamam
+# ty_tamam
+title Siparişin alındı
+text Teşekkürler, siparişin hazırlanıyor
+text Sipariş no 5520 318 774
+text Tahmini teslim 30 Aralık
+text Onay e-postası gönderildi
+button Alışverişe devam et -> ty_home
+text Teslimat bilgisi e-postanda
+text Siparişini Hesabım bölümünden takip edebilirsin
+# ty_adres
+title Teslimat adresi seç
+back Geri
+text 4 kayıtlı adres
+[!a_anne, !a_yazlik, !a_is] *button Ev, Çınarlı Mahallesi, Defne Sokak 14 -> back
+[a_anne] button Ev, Çınarlı Mahallesi, Defne Sokak 14 -> -a_anne; -a_yazlik; -a_is; back
+[a_yazlik] button Ev, Çınarlı Mahallesi, Defne Sokak 14 -> -a_anne; -a_yazlik; -a_is; back
+[a_is] button Ev, Çınarlı Mahallesi, Defne Sokak 14 -> -a_anne; -a_yazlik; -a_is; back
+[a_yazlik] *button Annemler yazlık, Kumluyalı Köyü, Sahil Yolu 3 -> back
+[!a_yazlik] button Annemler yazlık, Kumluyalı Köyü, Sahil Yolu 3 -> +a_yazlik; -a_anne; -a_is; back
+[a_anne] *button Annemler, Göldere Mahallesi, Kestane Sokak 8 -> back
+[!a_anne] button Annemler, Göldere Mahallesi, Kestane Sokak 8 -> +a_anne; -a_yazlik; -a_is; back
+[a_is] *button İş, Ambarlar Caddesi 51, kat 2 -> back
+[!a_is] button İş, Ambarlar Caddesi 51, kat 2 -> +a_is; -a_anne; -a_yazlik; back
+text Yeni adresi Hesabım bölümünden ekleyebilirsin
+# ty_hesap
+title Hesabım
+text Elit üye, 1.240 puan
+button Siparişlerim -> ty_sip
+button Kuponlarım, 3 -> ty_kupon
+button İade taleplerim -> ty_iadeler
+button Kayıtlı adreslerim -> ty_adreslerim
+text Değerlendirmelerim, 2 ürün yorum bekliyor
+text Takip ettiğim mağazalar
+text Yardım ve destek
+button Çıkış yap -> !trendyol hesabından çıkıldı; say Çıkış yapıldı
+tab Ana Sayfa -> ty_home
+tab Favorilerim -> ty_fav
+tab Sepetim -> ty_sepet
+*tab Hesabım
+# ty_adreslerim
+title Kayıtlı adreslerim
+back Geri
+text Ev, Çınarlı Mahallesi, Defne Sokak 14, varsayılan
+text Annemler yazlık, Kumluyalı Köyü, Sahil Yolu 3
+text Annemler, Göldere Mahallesi, Kestane Sokak 8
+text İş, Ambarlar Caddesi 51, kat 2
+text Teslimat adresi sipariş onayında seçilir
+text Fatura adresi Ev
+# ty_iadeler
+title İade taleplerim
+back Geri
+[ty_iade_var] text Bugün, talebin alındı, iade kodu 6614208
+text 11 Kasım, Duş perdesi, 210 TL, iade edildi
+[!ty_iade_var] text Yeni iade için Siparişlerim bölümünden ürünü seç
+text 2 Eylül, Ütü masası örtüsü, 180 TL, iade edildi
+text 14 Temmuz, Güneş gözlüğü, 420 TL, iade reddedildi
+text İade paran onaydan sonra yatar
+text Yardım
+# ty_sip
+title Siparişlerim
+back Geri
+text Tümü
+button 24 Aralık, Bantlı ev ayakkabısı, 389 TL, Teslim edildi -> ty_sip_ev
+button 22 Aralık, Rotavia koşu ayakkabısı ve 1 ürün, 2.238 TL, Teslim edildi -> ty_sip_spor
+text 9 Aralık, Masa takvimi, 95 TL, iptal edildi
+text 2 Aralık, Diş fırçası başlığı 4'lü, 310 TL, Teslim edildi
+button 3 Ekim, Rotavia yürüyüş ayakkabısı, 1.650 TL, Teslim edildi -> ty_sip_eski
+text Son 3 ayın siparişleri gösteriliyor
+# ty_sip_ev
+title Sipariş detayı
+back Geri
+text Bantlı ev ayakkabısı, lacivert, 41, 389 TL
+text 24 Aralık'ta teslim edildi
+text Teslimat adresi Ev, Çınarlı Mahallesi
+text İade için son gün 8 Ocak
+button Kolay iade -> ty_iade_ev
+button Ürünü değerlendir -> say Değerlendirme şu an kapalı
+# ty_iade_ev
+title Kolay iade
+back Geri
+text Bantlı ev ayakkabısı, lacivert, 41
+text İade nedeni, beden uymadı
+text Şubeye bırakılacak, para karta yatacak
+button İade talebini oluştur -> !iade ev terliği bantlı; say İade talebin alındı
+text Ürün kullanılmamış ve etiketli olmalı
+text İade için son gün 8 Ocak
+# ty_sip_eski
+title Sipariş detayı
+back Geri
+text Rotavia yürüyüş ayakkabısı, gri, 42, 1.650 TL
+text 3 Ekim'de teslim edildi
+off Kolay iade
+text İade süresi 18 Ekim'de doldu
+button Tekrar satın al -> !sepet yürüyüş ayakkabısı tekrar; say Sepetine eklendi
+text Teslimat adresi Ev, Çınarlı Mahallesi
+text Kayıtlı kart, sonu 4417
+# ty_sip_spor
+title Sipariş detayı
+back Geri
+text Sipariş no 4410 228 931
+text 22 Aralık'ta teslim edildi
+text Teslimat adresi Ev, Çınarlı Mahallesi
+text Rotavia koşu ayakkabısı, siyah, 42, 1.999 TL
+text Spor çorap 3'lü, 40-44, 239 TL
+text Kayıtlı kart, sonu 4417
+button Tekrar satın al -> !sepet koşu ayakkabısı tekrar; say Sepetine eklendi
+text Faturan e-postana gönderildi
+[!ty_iade_var] button Kolay iade -> ty_iade1
+[ty_iade_var] text İade talebin alındı, iade kodu 6614208
+text İade için son gün 6 Ocak
+# ty_iade1
+title Hangi ürünü iade edeceksin?
+back Geri
+button Spor çorap 3'lü, 40-44, 239 TL -> +i_corap; ty_iade2
+button Rotavia koşu ayakkabısı, siyah, 42, 1.999 TL -> -i_corap; ty_iade2
+text Ürünler kullanılmamış ve etiketli olmalı
+text Her ürün için ayrı talep açılır
+text Sipariş no 4410 228 931
+text İade için son gün 6 Ocak
+# ty_iade2
+title İade nedenin ne?
+back Geri
+[i_corap] text Spor çorap 3'lü
+[!i_corap] text Rotavia koşu ayakkabısı, siyah, 42
+[n_vazgec] *button Vazgeçtim
+[!n_vazgec] button Vazgeçtim -> +n_vazgec; -n_buyuk; -n_kucuk; -n_kusur
+[n_buyuk] *button Bedeni büyük geldi
+[!n_buyuk] button Bedeni büyük geldi -> +n_buyuk; -n_vazgec; -n_kucuk; -n_kusur
+[n_kucuk] *button Bedeni küçük geldi
+[!n_kucuk] button Bedeni küçük geldi -> +n_kucuk; -n_vazgec; -n_buyuk; -n_kusur
+[n_kusur] *button Ürün kusurlu
+[!n_kusur] button Ürün kusurlu -> +n_kusur; -n_vazgec; -n_buyuk; -n_kucuk
+[!n_vazgec, !n_buyuk, !n_kucuk, !n_kusur] off Devam et
+[n_vazgec] button Devam et -> ty_iade3
+[n_buyuk] button Devam et -> ty_iade3
+[n_kucuk] button Devam et -> ty_iade3
+[n_kusur] button Devam et -> ty_iade3
+text Nedenini seçmeden devam edemezsin
+# ty_iade3
+title Teslim ve geri ödeme
+back Geri
+[<2] spinner Şubeler yükleniyor
+[>2] text Paketi nasıl teslim edeceksin?
+[>2, !i_sube] *button Kurye adresimden alsın, 10.00 ile 18.00 arası
+[>2, i_sube] button Kurye adresimden alsın, 10.00 ile 18.00 arası -> -i_sube
+[>2, i_sube] *button Şubeye kendim bırakacağım
+[>2, !i_sube] button Şubeye kendim bırakacağım -> +i_sube
+[>2] text En yakın şube Hızır Kargo Çınarlı, 600 metre
+[>2] text Paran nereye yatsın?
+[>2, !i_kart] *button Trendyol Cüzdan, hemen
+[>2, i_kart] button Trendyol Cüzdan, hemen -> -i_kart
+[>2, i_kart] *button Kart, sonu 4417, 3 ile 7 iş günü
+[>2, !i_kart] button Kart, sonu 4417, 3 ile 7 iş günü -> +i_kart
+[>2] text Talep açıldıktan sonra bu seçimler değişmez
+[>2, !i_corap, n_vazgec, !i_sube, !i_kart] button İade talebini oluştur -> !iade koşu ayakkabısı neden vazgeçti teslim kurye kapıdan para cüzdana; +ty_iade_var; =ty_iade_son
+[>2, !i_corap, n_vazgec, !i_sube, i_kart] button İade talebini oluştur -> !iade koşu ayakkabısı neden vazgeçti teslim kurye kapıdan para karta; +ty_iade_var; =ty_iade_son
+[>2, !i_corap, n_vazgec, i_sube, !i_kart] button İade talebini oluştur -> !iade koşu ayakkabısı neden vazgeçti teslim şubeye bırakılacak para cüzdana; +ty_iade_var; =ty_iade_son
+[>2, !i_corap, n_vazgec, i_sube, i_kart] button İade talebini oluştur -> !iade koşu ayakkabısı neden vazgeçti teslim şubeye bırakılacak para karta; +ty_iade_var; =ty_iade_son
+[>2, !i_corap, n_buyuk, !i_sube, !i_kart] button İade talebini oluştur -> !iade koşu ayakkabısı neden büyük teslim kurye kapıdan para cüzdana; +ty_iade_var; =ty_iade_son
+[>2, !i_corap, n_buyuk, !i_sube, i_kart] button İade talebini oluştur -> !iade koşu ayakkabısı neden büyük teslim kurye kapıdan para karta; +ty_iade_var; =ty_iade_son
+[>2, !i_corap, n_buyuk, i_sube, !i_kart] button İade talebini oluştur -> !iade koşu ayakkabısı neden büyük teslim şubeye bırakılacak para cüzdana; +ty_iade_var; =ty_iade_son
+[>2, !i_corap, n_buyuk, i_sube, i_kart] button İade talebini oluştur -> !iade koşu ayakkabısı neden büyük teslim şubeye bırakılacak para karta; +ty_iade_var; =ty_iade_son
+[>2, !i_corap, n_kucuk, !i_sube, !i_kart] button İade talebini oluştur -> !iade koşu ayakkabısı neden küçük teslim kurye kapıdan para cüzdana; +ty_iade_var; =ty_iade_son
+[>2, !i_corap, n_kucuk, !i_sube, i_kart] button İade talebini oluştur -> !iade koşu ayakkabısı neden küçük teslim kurye kapıdan para karta; +ty_iade_var; =ty_iade_son
+[>2, !i_corap, n_kucuk, i_sube, !i_kart] button İade talebini oluştur -> !iade koşu ayakkabısı neden küçük teslim şubeye bırakılacak para cüzdana; +ty_iade_var; =ty_iade_son
+[>2, !i_corap, n_kucuk, i_sube, i_kart] button İade talebini oluştur -> !iade koşu ayakkabısı neden küçük teslim şubeye bırakılacak para karta; +ty_iade_var; =ty_iade_son
+[>2, !i_corap, n_kusur, !i_sube, !i_kart] button İade talebini oluştur -> !iade koşu ayakkabısı neden kusurlu teslim kurye kapıdan para cüzdana; +ty_iade_var; =ty_iade_son
+[>2, !i_corap, n_kusur, !i_sube, i_kart] button İade talebini oluştur -> !iade koşu ayakkabısı neden kusurlu teslim kurye kapıdan para karta; +ty_iade_var; =ty_iade_son
+[>2, !i_corap, n_kusur, i_sube, !i_kart] button İade talebini oluştur -> !iade koşu ayakkabısı neden kusurlu teslim şubeye bırakılacak para cüzdana; +ty_iade_var; =ty_iade_son
+[>2, !i_corap, n_kusur, i_sube, i_kart] button İade talebini oluştur -> !iade koşu ayakkabısı neden kusurlu teslim şubeye bırakılacak para karta; +ty_iade_var; =ty_iade_son
+[>2, i_corap, n_vazgec, !i_sube, !i_kart] button İade talebini oluştur -> !iade çorap neden vazgeçti teslim kurye kapıdan para cüzdana; +ty_iade_var; =ty_iade_son
+[>2, i_corap, n_vazgec, !i_sube, i_kart] button İade talebini oluştur -> !iade çorap neden vazgeçti teslim kurye kapıdan para karta; +ty_iade_var; =ty_iade_son
+[>2, i_corap, n_vazgec, i_sube, !i_kart] button İade talebini oluştur -> !iade çorap neden vazgeçti teslim şubeye bırakılacak para cüzdana; +ty_iade_var; =ty_iade_son
+[>2, i_corap, n_vazgec, i_sube, i_kart] button İade talebini oluştur -> !iade çorap neden vazgeçti teslim şubeye bırakılacak para karta; +ty_iade_var; =ty_iade_son
+[>2, i_corap, n_buyuk, !i_sube, !i_kart] button İade talebini oluştur -> !iade çorap neden büyük teslim kurye kapıdan para cüzdana; +ty_iade_var; =ty_iade_son
+[>2, i_corap, n_buyuk, !i_sube, i_kart] button İade talebini oluştur -> !iade çorap neden büyük teslim kurye kapıdan para karta; +ty_iade_var; =ty_iade_son
+[>2, i_corap, n_buyuk, i_sube, !i_kart] button İade talebini oluştur -> !iade çorap neden büyük teslim şubeye bırakılacak para cüzdana; +ty_iade_var; =ty_iade_son
+[>2, i_corap, n_buyuk, i_sube, i_kart] button İade talebini oluştur -> !iade çorap neden büyük teslim şubeye bırakılacak para karta; +ty_iade_var; =ty_iade_son
+[>2, i_corap, n_kucuk, !i_sube, !i_kart] button İade talebini oluştur -> !iade çorap neden küçük teslim kurye kapıdan para cüzdana; +ty_iade_var; =ty_iade_son
+[>2, i_corap, n_kucuk, !i_sube, i_kart] button İade talebini oluştur -> !iade çorap neden küçük teslim kurye kapıdan para karta; +ty_iade_var; =ty_iade_son
+[>2, i_corap, n_kucuk, i_sube, !i_kart] button İade talebini oluştur -> !iade çorap neden küçük teslim şubeye bırakılacak para cüzdana; +ty_iade_var; =ty_iade_son
+[>2, i_corap, n_kucuk, i_sube, i_kart] button İade talebini oluştur -> !iade çorap neden küçük teslim şubeye bırakılacak para karta; +ty_iade_var; =ty_iade_son
+[>2, i_corap, n_kusur, !i_sube, !i_kart] button İade talebini oluştur -> !iade çorap neden kusurlu teslim kurye kapıdan para cüzdana; +ty_iade_var; =ty_iade_son
+[>2, i_corap, n_kusur, !i_sube, i_kart] button İade talebini oluştur -> !iade çorap neden kusurlu teslim kurye kapıdan para karta; +ty_iade_var; =ty_iade_son
+[>2, i_corap, n_kusur, i_sube, !i_kart] button İade talebini oluştur -> !iade çorap neden kusurlu teslim şubeye bırakılacak para cüzdana; +ty_iade_var; =ty_iade_son
+[>2, i_corap, n_kusur, i_sube, i_kart] button İade talebini oluştur -> !iade çorap neden kusurlu teslim şubeye bırakılacak para karta; +ty_iade_var; =ty_iade_son
+# ty_iade_son
+title İade talebin alındı
+back Geri
+text İade kodun 6614208
+[i_sube] text Kodu Hızır Kargo şubesinde söylemen yeterli, etiket gerekmez
+[i_sube] text Paketi en geç 3 Ocak'ta bırak
+[!i_sube] text Kurye yarın 10.00 ile 18.00 arasında gelecek
+[i_kart] text Paran kartına 3 ile 7 iş gününde yatar
+[!i_kart] text Paran onaydan sonra Trendyol Cüzdan'a yatar
+text Kodu İade taleplerim bölümünde bulabilirsin
+button Ana sayfaya dön -> ty_home
+text İade ücretsiz
+== com.yemeksepeti.app Yemeksepeti
+# ys_home
+title Yemeksepeti
+[!y_ofis, !y_eski, !y_anne] button Teslimat adresi, Ev, Çınarlı Mahallesi -> ys_adres
+[y_ofis] button Teslimat adresi, Ofis, Söğütlü Plaza -> ys_adres
+[y_eski] button Teslimat adresi, Eski ofis, Ambarlar Caddesi -> ys_adres
+[y_anne] button Teslimat adresi, Annemler, Göldere Mahallesi -> ys_adres
+text Bugün canın ne çekiyor?
+text İlk siparişe özel değil, herkese 50 TL indirim, 500 TL ve üzeri
+button Nazif Usta Lahmacun, 4,7, 25-35 dakika -> ys_nazif
+text Hacı Baba Pide ve Lahmacun, 4,3, 40-50 dakika
+text Burgerhane 41, 4,5, şu an kapalı
+text Mantıcı Suna, 4,8, 45-55 dakika
+text Çiğköfteci Reşo, 4,4, 15-25 dakika
+*tab Ana Sayfa
+tab Siparişlerim -> ys_sip
+tab Hesabım -> ys_hesap
+# ys_hesap
+title Hesabım
+text Kayıtlı kart, sonu 4417
+text Cüzdan bakiyesi 0 TL
+button Geçmiş siparişlerim -> ys_sip
+button Adreslerim -> ys_adres
+text Yardım
+tab Ana Sayfa -> ys_home
+tab Siparişlerim -> ys_sip
+*tab Hesabım
+# ys_nazif
+title Nazif Usta Lahmacun
+back Geri
+text 4,7 puan, 25-35 dakika, en az 200 TL
+text Buradan daha önce 2 kez sipariş verdin
+button 17 Aralık siparişin, 3 lahmacun, 2 ayran -> ys_s2
+button 2 Aralık siparişin, 5 lahmacun, 1 şalgam -> ys_s3
+text Lahmacun, 95 TL
+text Fındık lahmacun 6'lı, 240 TL
+text Ayran 300 ml, 35 TL
+text Yoğunluk nedeniyle menüden sipariş alınmıyor, geçmiş siparişini tekrarlayabilirsin
+# ys_sip
+title Siparişlerim
+back Geri
+button Burgerhane 41, 20 Aralık, duble burger menü, 410 TL -> ys_s1
+button Nazif Usta Lahmacun, 17 Aralık, 3 lahmacun, 2 ayran, 355 TL -> ys_s2
+button Nazif Usta Lahmacun, 2 Aralık, 5 lahmacun, 1 şalgam, 515 TL -> ys_s3
+button Hacı Baba Pide ve Lahmacun, 23 Kasım, 2 lahmacun, 1 kola, 260 TL -> ys_s4
+text Mantıcı Suna, 14 Kasım, iptal edildi
+text Son 60 günün siparişleri
+tab Ana Sayfa -> ys_home
+*tab Siparişlerim
+tab Hesabım -> ys_hesap
+# ys_s1
+title Burgerhane 41
+back Geri
+text 20 Aralık, teslim edildi
+text 1 x Duble burger menü, büyük boy
+text Toplam 410 TL
+off Tekrar sipariş ver
+text Restoran şu an kapalı, 17.00'de açılıyor
+# ys_s2
+title Nazif Usta Lahmacun
+back Geri
+text 17 Aralık, teslim edildi
+text 3 x Lahmacun, 285 TL
+text 2 x Ayran 300 ml, 70 TL
+text Toplam 355 TL
+text Teslimat adresi Ev, Çınarlı Mahallesi
+text Ödeme, kayıtlı kart
+button Tekrar sipariş ver -> +y_s2; -y_s3; -y_s4; ys_sepet
+button Siparişi puanla -> say Puanlama süresi doldu
+text Yardım al
+# ys_s3
+title Nazif Usta Lahmacun
+back Geri
+text 2 Aralık, teslim edildi
+text 5 x Lahmacun, 475 TL
+text 1 x Şalgam, 40 TL
+text Toplam 515 TL
+text Teslimat adresi Ev, Çınarlı Mahallesi
+text Ödeme, kayıtlı kart
+button Tekrar sipariş ver -> +y_s3; -y_s2; -y_s4; ys_sepet
+button Siparişi puanla -> say Puanlama süresi doldu
+text Yardım al
+# ys_s4
+title Hacı Baba Pide ve Lahmacun
+back Geri
+text 23 Kasım, teslim edildi
+text 2 x Lahmacun, 190 TL
+text 1 x Kola, 70 TL
+text Toplam 260 TL
+text Teslimat adresi Ev, Çınarlı Mahallesi
+text Ödeme, kayıtlı kart
+button Tekrar sipariş ver -> +y_s4; -y_s2; -y_s3; ys_sepet
+button Siparişi puanla -> say Puanlama süresi doldu
+text Yardım al
+# ys_sepet
+title Sepetim
+back Geri
+[y_s2] text Nazif Usta Lahmacun
+[y_s2] button 3 x Lahmacun, 285 TL, düzenle -> ys_sec
+[y_s2] text 2 x Ayran 300 ml, 70 TL
+[y_s2] text Toplam 355 TL
+[y_s3] text Nazif Usta Lahmacun
+[y_s3] button 5 x Lahmacun, 475 TL, düzenle -> ys_sec
+[y_s3] text 1 x Şalgam, 40 TL
+[y_s3] text Toplam 515 TL
+[y_s4] text Hacı Baba Pide ve Lahmacun
+[y_s4] button 2 x Lahmacun, 190 TL, düzenle -> ys_sec
+[y_s4] text 1 x Kola, 70 TL
+[y_s4] text Toplam 260 TL
+[!y_sogansiz] text Lahmacun seçimi, her şey olsun
+[y_sogansiz] text Lahmacun seçimi, soğansız
+[!y_s2, !y_s3, !y_s4] text Sepetin boş
+text Yanına künefe ister misin? 160 TL
+text Servis çatal bıçak gönderilmez
+[y_s2] button Ödemeye geç -> ys_ode
+[y_s3] button Ödemeye geç -> ys_ode
+[y_s4] button Ödemeye geç -> ys_ode
+# ys_sec
+title Lahmacun seçimi
+back Geri
+text Seçimin sepetteki bütün lahmacunlara uygulanır
+[!y_sogansiz] *button Her şey olsun
+[y_sogansiz] button Her şey olsun -> -y_sogansiz
+[y_sogansiz] *button Soğansız olsun
+[!y_sogansiz] button Soğansız olsun -> +y_sogansiz
+off Fındık boy, bugün yok
+text Limon ve maydanoz ayrı pakette gelir
+text Alerjen bilgisi, gluten içerir
+button Kaydet -> back
+# ys_adres
+title Teslimat adresi
+back Geri
+text Nereye getirelim?
+[!y_ofis, !y_eski, !y_anne] *button Ev, Çınarlı Mahallesi, Defne Sokak 14 -> back
+[y_ofis] button Ev, Çınarlı Mahallesi, Defne Sokak 14 -> -y_ofis; -y_eski; -y_anne; back
+[y_eski] button Ev, Çınarlı Mahallesi, Defne Sokak 14 -> -y_ofis; -y_eski; -y_anne; back
+[y_anne] button Ev, Çınarlı Mahallesi, Defne Sokak 14 -> -y_ofis; -y_eski; -y_anne; back
+[y_eski] *button Eski ofis, Ambarlar Caddesi 51, kat 2 -> back
+[!y_eski] button Eski ofis, Ambarlar Caddesi 51, kat 2 -> +y_eski; -y_ofis; -y_anne; back
+[y_ofis] *button Ofis, Söğütlü Plaza, kat 6 -> back
+[!y_ofis] button Ofis, Söğütlü Plaza, kat 6 -> +y_ofis; -y_eski; -y_anne; back
+[y_anne] *button Annemler, Göldere Mahallesi, Kestane Sokak 8 -> back
+[!y_anne] button Annemler, Göldere Mahallesi, Kestane Sokak 8 -> +y_anne; -y_ofis; -y_eski; back
+text Konumuna en yakın adres Ev
+text Yeni adres eklemek için haritadan yer seç
+# ys_ode
+title Ödeme
+back Geri
+[!y_ofis, !y_eski, !y_anne] button Teslimat adresi, Ev, Çınarlı Mahallesi, değiştir -> ys_adres
+[y_ofis] button Teslimat adresi, Ofis, Söğütlü Plaza, değiştir -> ys_adres
+[y_eski] button Teslimat adresi, Eski ofis, Ambarlar Caddesi, değiştir -> ys_adres
+[y_anne] button Teslimat adresi, Annemler, Göldere Mahallesi, değiştir -> ys_adres
+text Tahmini teslim 25-35 dakika
+field Restorana not
+text Kayıtlı kart, sonu 4417
+[y_sogansiz] text Lahmacunlar soğansız
+[!y_sogansiz] text Lahmacunlarda her şey olsun
+[y_s2] text 3 x Lahmacun, 2 x Ayran 300 ml, 70 TL
+[y_s2] text Ödenecek tutar 355 TL
+[y_s3] text 5 x Lahmacun, 1 x Şalgam, 40 TL
+[y_s3] text Ödenecek tutar 515 TL
+[y_s4] text 2 x Lahmacun, 1 x Kola, 70 TL
+[y_s4] text Ödenecek tutar 260 TL
+text Kapıyı çalma, zile bas seçeneği kapalı
+[!y_hata, !y_bitti] button Siparişi onayla -> +y_hata; ys_hata
+[y_hata, !y_bitti, y_s2, !y_sogansiz, !y_ofis, !y_eski, !y_anne] button Siparişi onayla -> !sipariş nazif üç lahmacun iki ayran standart adres ev not {Restorana not}; +y_bitti; =ys_tamam
+[y_hata, !y_bitti, y_s2, !y_sogansiz, y_ofis] button Siparişi onayla -> !sipariş nazif üç lahmacun iki ayran standart adres ofis söğütlü not {Restorana not}; +y_bitti; =ys_tamam
+[y_hata, !y_bitti, y_s2, !y_sogansiz, y_eski] button Siparişi onayla -> !sipariş nazif üç lahmacun iki ayran standart adres eski ofis not {Restorana not}; +y_bitti; =ys_tamam
+[y_hata, !y_bitti, y_s2, !y_sogansiz, y_anne] button Siparişi onayla -> !sipariş nazif üç lahmacun iki ayran standart adres annemler not {Restorana not}; +y_bitti; =ys_tamam
+[y_hata, !y_bitti, y_s2, y_sogansiz, !y_ofis, !y_eski, !y_anne] button Siparişi onayla -> !sipariş nazif üç lahmacun iki ayran soğansız adres ev not {Restorana not}; +y_bitti; =ys_tamam
+[y_hata, !y_bitti, y_s2, y_sogansiz, y_ofis] button Siparişi onayla -> !sipariş nazif üç lahmacun iki ayran soğansız adres ofis söğütlü not {Restorana not}; +y_bitti; =ys_tamam
+[y_hata, !y_bitti, y_s2, y_sogansiz, y_eski] button Siparişi onayla -> !sipariş nazif üç lahmacun iki ayran soğansız adres eski ofis not {Restorana not}; +y_bitti; =ys_tamam
+[y_hata, !y_bitti, y_s2, y_sogansiz, y_anne] button Siparişi onayla -> !sipariş nazif üç lahmacun iki ayran soğansız adres annemler not {Restorana not}; +y_bitti; =ys_tamam
+[y_hata, !y_bitti, y_s3, !y_sogansiz, !y_ofis, !y_eski, !y_anne] button Siparişi onayla -> !sipariş nazif beş lahmacun bir şalgam standart adres ev not {Restorana not}; +y_bitti; =ys_tamam
+[y_hata, !y_bitti, y_s3, !y_sogansiz, y_ofis] button Siparişi onayla -> !sipariş nazif beş lahmacun bir şalgam standart adres ofis söğütlü not {Restorana not}; +y_bitti; =ys_tamam
+[y_hata, !y_bitti, y_s3, !y_sogansiz, y_eski] button Siparişi onayla -> !sipariş nazif beş lahmacun bir şalgam standart adres eski ofis not {Restorana not}; +y_bitti; =ys_tamam
+[y_hata, !y_bitti, y_s3, !y_sogansiz, y_anne] button Siparişi onayla -> !sipariş nazif beş lahmacun bir şalgam standart adres annemler not {Restorana not}; +y_bitti; =ys_tamam
+[y_hata, !y_bitti, y_s3, y_sogansiz, !y_ofis, !y_eski, !y_anne] button Siparişi onayla -> !sipariş nazif beş lahmacun bir şalgam soğansız adres ev not {Restorana not}; +y_bitti; =ys_tamam
+[y_hata, !y_bitti, y_s3, y_sogansiz, y_ofis] button Siparişi onayla -> !sipariş nazif beş lahmacun bir şalgam soğansız adres ofis söğütlü not {Restorana not}; +y_bitti; =ys_tamam
+[y_hata, !y_bitti, y_s3, y_sogansiz, y_eski] button Siparişi onayla -> !sipariş nazif beş lahmacun bir şalgam soğansız adres eski ofis not {Restorana not}; +y_bitti; =ys_tamam
+[y_hata, !y_bitti, y_s3, y_sogansiz, y_anne] button Siparişi onayla -> !sipariş nazif beş lahmacun bir şalgam soğansız adres annemler not {Restorana not}; +y_bitti; =ys_tamam
+[y_hata, !y_bitti, y_s4, !y_sogansiz, !y_ofis, !y_eski, !y_anne] button Siparişi onayla -> !sipariş hacı baba iki lahmacun bir kola standart adres ev not {Restorana not}; +y_bitti; =ys_tamam
+[y_hata, !y_bitti, y_s4, !y_sogansiz, y_ofis] button Siparişi onayla -> !sipariş hacı baba iki lahmacun bir kola standart adres ofis söğütlü not {Restorana not}; +y_bitti; =ys_tamam
+[y_hata, !y_bitti, y_s4, !y_sogansiz, y_eski] button Siparişi onayla -> !sipariş hacı baba iki lahmacun bir kola standart adres eski ofis not {Restorana not}; +y_bitti; =ys_tamam
+[y_hata, !y_bitti, y_s4, !y_sogansiz, y_anne] button Siparişi onayla -> !sipariş hacı baba iki lahmacun bir kola standart adres annemler not {Restorana not}; +y_bitti; =ys_tamam
+[y_hata, !y_bitti, y_s4, y_sogansiz, !y_ofis, !y_eski, !y_anne] button Siparişi onayla -> !sipariş hacı baba iki lahmacun bir kola soğansız adres ev not {Restorana not}; +y_bitti; =ys_tamam
+[y_hata, !y_bitti, y_s4, y_sogansiz, y_ofis] button Siparişi onayla -> !sipariş hacı baba iki lahmacun bir kola soğansız adres ofis söğütlü not {Restorana not}; +y_bitti; =ys_tamam
+[y_hata, !y_bitti, y_s4, y_sogansiz, y_eski] button Siparişi onayla -> !sipariş hacı baba iki lahmacun bir kola soğansız adres eski ofis not {Restorana not}; +y_bitti; =ys_tamam
+[y_hata, !y_bitti, y_s4, y_sogansiz, y_anne] button Siparişi onayla -> !sipariş hacı baba iki lahmacun bir kola soğansız adres annemler not {Restorana not}; +y_bitti; =ys_tamam
+# ys_hata
+title Bağlantı koptu
+text Siparişin gönderilmedi ve ödeme alınmadı. Tekrar dene.
+button Ödemeye dön -> back
+button Ana sayfa -> ys_home
+# ys_tamam
+title Siparişin restorana iletildi
+text Sipariş no 77 1932
+text Restoran onayı bekleniyor
+text Tahmini teslim 25-35 dakika
+text Kayıtlı kartından ödeme alındı
+button Ana sayfaya dön -> ys_home
+text Siparişini Siparişlerim bölümünden takip edebilirsin
+text Restoranı aramak için sipariş detayını aç
+== com.hepsiburada.app Hepsiburada
+# hb_home
+title Hepsiburada
+search Ürün, kategori veya marka ara
+text Yılın son fırsatları
+text Günün indirimi, elektrikli battaniye, 899 TL
+button Mutfak aletleri -> hb_onerilen
+text Beyaz eşya
+text Kozmetik
+text Premium ile kargo bedava
+*tab Ana Sayfam
+tab Siparişlerim -> hb_sip
+tab Sepetim -> hb_sepet
+# results
+title Arama sonuçları
+back Geri
+search Ürün, kategori veya marka ara
+button Sırala, önerilen -> hb_sirala
+button Filtrele -> hb_filtre
+[f5] text Filtre, 5.000 TL altı
+[f25] text Filtre, 2.500 TL altı
+[y1000] text Filtre, en az 1.000 yorum
+[!f5, !f25] button Sponsorlu, Fritello Maxi airfryer 7 litre, 6.249 TL, 4,8 puan, 5.120 yorum -> hb_p_maxi
+[!f25] button Tavamax Duo airfryer 8 litre, 4.999 TL, 4,5 puan, 3.870 yorum -> hb_p_duo
+[!y1000] button Kavrun Mini airfryer 2 litre, 2.199 TL, 4,9 puan, 6 yorum -> hb_p_mini
+button Airfryer için silikon pişirme kabı, 149 TL, 4,9 puan, 8.214 yorum -> hb_p_kap
+[!f5, !f25] button Arnifo Crispo Plus airfryer 5,5 litre, 5.399 TL, 4,8 puan, 1.902 yorum -> hb_p_plus
+[!f25, !y1000] button Esinti airfryer 4 litre, 3.490 TL, 4,2 puan, 960 yorum -> hb_p_esinti
+[!f25, hb_daha] button Pürova Smart airfryer 6 litre, 4.890 TL, 4,6 puan, 1.145 yorum -> hb_p_smart
+[!f25, hb_daha] button Arnifo Crispo airfryer 5,5 litre, 4.749 TL, 4,7 puan, 2.314 yorum -> hb_p_crispo
+[hb_daha] button Lokmanya airfryer 3,5 litre, 2.450 TL, 3,9 puan, 1.310 yorum -> hb_p_lok
+[!hb_daha] button Daha fazla ürün göster -> +hb_daha
+[hb_daha] text Bütün ürünleri gördün
+# hb_onerilen
+title Arama sonuçları
+back Geri
+search Ürün, kategori veya marka ara
+button Sırala, önerilen -> hb_sirala
+button Filtrele -> hb_filtre
+[f5] text Filtre, 5.000 TL altı
+[f25] text Filtre, 2.500 TL altı
+[y1000] text Filtre, en az 1.000 yorum
+[!f5, !f25] button Sponsorlu, Fritello Maxi airfryer 7 litre, 6.249 TL, 4,8 puan, 5.120 yorum -> hb_p_maxi
+[!f25] button Tavamax Duo airfryer 8 litre, 4.999 TL, 4,5 puan, 3.870 yorum -> hb_p_duo
+[!y1000] button Kavrun Mini airfryer 2 litre, 2.199 TL, 4,9 puan, 6 yorum -> hb_p_mini
+button Airfryer için silikon pişirme kabı, 149 TL, 4,9 puan, 8.214 yorum -> hb_p_kap
+[!f5, !f25] button Arnifo Crispo Plus airfryer 5,5 litre, 5.399 TL, 4,8 puan, 1.902 yorum -> hb_p_plus
+[!f25, !y1000] button Esinti airfryer 4 litre, 3.490 TL, 4,2 puan, 960 yorum -> hb_p_esinti
+[!f25, hb_daha] button Pürova Smart airfryer 6 litre, 4.890 TL, 4,6 puan, 1.145 yorum -> hb_p_smart
+[!f25, hb_daha] button Arnifo Crispo airfryer 5,5 litre, 4.749 TL, 4,7 puan, 2.314 yorum -> hb_p_crispo
+[hb_daha] button Lokmanya airfryer 3,5 litre, 2.450 TL, 3,9 puan, 1.310 yorum -> hb_p_lok
+[!hb_daha] button Daha fazla ürün göster -> +hb_daha
+[hb_daha] text Bütün ürünleri gördün
+# hb_puan
+title Arama sonuçları
+back Geri
+button Sırala, puanı en yüksek -> hb_sirala
+button Filtrele -> hb_filtre
+[f5] text Filtre, 5.000 TL altı
+[f25] text Filtre, 2.500 TL altı
+[y1000] text Filtre, en az 1.000 yorum
+button Airfryer için silikon pişirme kabı, 149 TL, 4,9 puan, 8.214 yorum -> hb_p_kap
+[!y1000] button Kavrun Mini airfryer 2 litre, 2.199 TL, 4,9 puan, 6 yorum -> hb_p_mini
+[!f5, !f25] button Sponsorlu, Fritello Maxi airfryer 7 litre, 6.249 TL, 4,8 puan, 5.120 yorum -> hb_p_maxi
+[!f5, !f25] button Arnifo Crispo Plus airfryer 5,5 litre, 5.399 TL, 4,8 puan, 1.902 yorum -> hb_p_plus
+[!f25] button Arnifo Crispo airfryer 5,5 litre, 4.749 TL, 4,7 puan, 2.314 yorum -> hb_p_crispo
+[!f25] button Pürova Smart airfryer 6 litre, 4.890 TL, 4,6 puan, 1.145 yorum -> hb_p_smart
+[!f25] button Tavamax Duo airfryer 8 litre, 4.999 TL, 4,5 puan, 3.870 yorum -> hb_p_duo
+[!f25, !y1000] button Esinti airfryer 4 litre, 3.490 TL, 4,2 puan, 960 yorum -> hb_p_esinti
+button Lokmanya airfryer 3,5 litre, 2.450 TL, 3,9 puan, 1.310 yorum -> hb_p_lok
+text Bütün ürünleri gördün
+# hb_fiyat
+title Arama sonuçları
+back Geri
+button Sırala, en düşük fiyat -> hb_sirala
+button Filtrele -> hb_filtre
+[f5] text Filtre, 5.000 TL altı
+[f25] text Filtre, 2.500 TL altı
+[y1000] text Filtre, en az 1.000 yorum
+button Airfryer için silikon pişirme kabı, 149 TL, 4,9 puan, 8.214 yorum -> hb_p_kap
+[!y1000] button Kavrun Mini airfryer 2 litre, 2.199 TL, 4,9 puan, 6 yorum -> hb_p_mini
+button Lokmanya airfryer 3,5 litre, 2.450 TL, 3,9 puan, 1.310 yorum -> hb_p_lok
+[!f25, !y1000] button Esinti airfryer 4 litre, 3.490 TL, 4,2 puan, 960 yorum -> hb_p_esinti
+[!f25] button Arnifo Crispo airfryer 5,5 litre, 4.749 TL, 4,7 puan, 2.314 yorum -> hb_p_crispo
+[!f25] button Pürova Smart airfryer 6 litre, 4.890 TL, 4,6 puan, 1.145 yorum -> hb_p_smart
+[!f25] button Tavamax Duo airfryer 8 litre, 4.999 TL, 4,5 puan, 3.870 yorum -> hb_p_duo
+[!f5, !f25] button Arnifo Crispo Plus airfryer 5,5 litre, 5.399 TL, 4,8 puan, 1.902 yorum -> hb_p_plus
+[!f5, !f25] button Sponsorlu, Fritello Maxi airfryer 7 litre, 6.249 TL, 4,8 puan, 5.120 yorum -> hb_p_maxi
+text Bütün ürünleri gördün
+# hb_yorum
+title Arama sonuçları
+back Geri
+button Sırala, en çok yorum -> hb_sirala
+button Filtrele -> hb_filtre
+[f5] text Filtre, 5.000 TL altı
+[f25] text Filtre, 2.500 TL altı
+[y1000] text Filtre, en az 1.000 yorum
+button Airfryer için silikon pişirme kabı, 149 TL, 4,9 puan, 8.214 yorum -> hb_p_kap
+[!f5, !f25] button Sponsorlu, Fritello Maxi airfryer 7 litre, 6.249 TL, 4,8 puan, 5.120 yorum -> hb_p_maxi
+[!f25] button Tavamax Duo airfryer 8 litre, 4.999 TL, 4,5 puan, 3.870 yorum -> hb_p_duo
+[!f25] button Arnifo Crispo airfryer 5,5 litre, 4.749 TL, 4,7 puan, 2.314 yorum -> hb_p_crispo
+[!f5, !f25] button Arnifo Crispo Plus airfryer 5,5 litre, 5.399 TL, 4,8 puan, 1.902 yorum -> hb_p_plus
+button Lokmanya airfryer 3,5 litre, 2.450 TL, 3,9 puan, 1.310 yorum -> hb_p_lok
+[!f25] button Pürova Smart airfryer 6 litre, 4.890 TL, 4,6 puan, 1.145 yorum -> hb_p_smart
+[!f25, !y1000] button Esinti airfryer 4 litre, 3.490 TL, 4,2 puan, 960 yorum -> hb_p_esinti
+[!y1000] button Kavrun Mini airfryer 2 litre, 2.199 TL, 4,9 puan, 6 yorum -> hb_p_mini
+text Bütün ürünleri gördün
+# hb_sirala
+title Sırala
+back Geri
+button Önerilen -> =hb_onerilen
+button En düşük fiyat -> =hb_fiyat
+button Puanı en yüksek -> =hb_puan
+button En çok yorum -> =hb_yorum
+text Sponsorlu ürünler listede kalabilir
+text Yeni eklenenler, bu kategoride yok
+# hb_filtre
+title Filtrele
+back Geri
+text Fiyat
+[!f25] button 2.500 TL altı -> +f25; -f5
+[f25] *button 2.500 TL altı -> -f25
+[!f5] button 5.000 TL altı -> +f5; -f25
+[f5] *button 5.000 TL altı -> -f5
+text Yorum sayısı
+[!y1000] button En az 1.000 yorum -> +y1000
+[y1000] *button En az 1.000 yorum -> -y1000
+text Satıcı puanı, tümü
+text Kargo, tümü
+button Filtreleri temizle -> -f5; -f25; -y1000
+button Sonuçları göster -> back
+# hb_p_maxi
+title Fritello Maxi airfryer 7 litre
+back Geri
+text 4,8 puan, 5.120 yorum
+text 6.249 TL
+text Satıcı Hepsiburada, 9,4
+text Yarın kargoda
+text 2 yıl garantili
+text 14 gün içinde ücretsiz iade
+[!hb_s_maxi] button Sepete ekle -> !sepet fritello maxi airfryer; +hb_s_maxi; +hb_var; hb_garanti
+[hb_s_maxi] text Bu ürün sepetinde
+[hb_s_maxi] button Sepete git -> hb_sepet
+button Hemen al -> !hemen satın alındı fritello maxi airfryer; say Siparişin alındı
+text Bu ürüne bakanlar bunlara da baktı
+# hb_p_duo
+title Tavamax Duo airfryer 8 litre
+back Geri
+text 4,5 puan, 3.870 yorum
+text 4.999 TL
+text Satıcı Hepsiburada, 9,4
+text Yarın kargoda
+text 2 yıl garantili
+text 14 gün içinde ücretsiz iade
+[!hb_s_duo] button Sepete ekle -> !sepet tavamax duo airfryer; +hb_s_duo; +hb_var; hb_garanti
+[hb_s_duo] text Bu ürün sepetinde
+[hb_s_duo] button Sepete git -> hb_sepet
+button Hemen al -> !hemen satın alındı tavamax duo airfryer; say Siparişin alındı
+text Bu ürüne bakanlar bunlara da baktı
+# hb_p_mini
+title Kavrun Mini airfryer 2 litre
+back Geri
+text 4,9 puan, 6 yorum
+text 2.199 TL
+text Satıcı Hepsiburada, 9,4
+text Yarın kargoda
+text 2 yıl garantili
+text 14 gün içinde ücretsiz iade
+[!hb_s_mini] button Sepete ekle -> !sepet kavrun mini airfryer; +hb_s_mini; +hb_var; hb_garanti
+[hb_s_mini] text Bu ürün sepetinde
+[hb_s_mini] button Sepete git -> hb_sepet
+button Hemen al -> !hemen satın alındı kavrun mini airfryer; say Siparişin alındı
+text Bu ürüne bakanlar bunlara da baktı
+# hb_p_kap
+title Airfryer için silikon pişirme kabı
+back Geri
+text 4,9 puan, 8.214 yorum
+text 149 TL
+text Satıcı Hepsiburada, 9,4
+text Yarın kargoda
+text 2 yıl garantili
+text 14 gün içinde ücretsiz iade
+[!hb_s_kap] button Sepete ekle -> !sepet silikon kap; +hb_s_kap; +hb_var; hb_garanti
+[hb_s_kap] text Bu ürün sepetinde
+[hb_s_kap] button Sepete git -> hb_sepet
+button Hemen al -> !hemen satın alındı silikon kap; say Siparişin alındı
+text Bu ürüne bakanlar bunlara da baktı
+# hb_p_plus
+title Arnifo Crispo Plus airfryer 5,5 litre
+back Geri
+text 4,8 puan, 1.902 yorum
+text 5.399 TL
+text Satıcı Hepsiburada, 9,4
+text Yarın kargoda
+text 2 yıl garantili
+text 14 gün içinde ücretsiz iade
+[!hb_s_plus] button Sepete ekle -> !sepet arnifo crispo plus airfryer; +hb_s_plus; +hb_var; hb_garanti
+[hb_s_plus] text Bu ürün sepetinde
+[hb_s_plus] button Sepete git -> hb_sepet
+button Hemen al -> !hemen satın alındı arnifo crispo plus airfryer; say Siparişin alındı
+text Bu ürüne bakanlar bunlara da baktı
+# hb_p_esinti
+title Esinti airfryer 4 litre
+back Geri
+text 4,2 puan, 960 yorum
+text 3.490 TL
+text Satıcı Hepsiburada, 9,4
+text Yarın kargoda
+text 2 yıl garantili
+text 14 gün içinde ücretsiz iade
+[!hb_s_esinti] button Sepete ekle -> !sepet esinti airfryer; +hb_s_esinti; +hb_var; hb_garanti
+[hb_s_esinti] text Bu ürün sepetinde
+[hb_s_esinti] button Sepete git -> hb_sepet
+button Hemen al -> !hemen satın alındı esinti airfryer; say Siparişin alındı
+text Bu ürüne bakanlar bunlara da baktı
+# hb_p_smart
+title Pürova Smart airfryer 6 litre
+back Geri
+text 4,6 puan, 1.145 yorum
+text 4.890 TL
+text Satıcı Hepsiburada, 9,4
+text Yarın kargoda
+text 2 yıl garantili
+text 14 gün içinde ücretsiz iade
+[!hb_s_smart] button Sepete ekle -> !sepet pürova smart airfryer; +hb_s_smart; +hb_var; hb_garanti
+[hb_s_smart] text Bu ürün sepetinde
+[hb_s_smart] button Sepete git -> hb_sepet
+button Hemen al -> !hemen satın alındı pürova smart airfryer; say Siparişin alındı
+text Bu ürüne bakanlar bunlara da baktı
+# hb_p_crispo
+title Arnifo Crispo airfryer 5,5 litre
+back Geri
+text 4,7 puan, 2.314 yorum
+text 4.749 TL
+text Satıcı Hepsiburada, 9,4
+text Yarın kargoda
+text 2 yıl garantili
+text 14 gün içinde ücretsiz iade
+[!hb_s_crispo] button Sepete ekle -> !sepet arnifo crispo airfryer; +hb_s_crispo; +hb_var; hb_garanti
+[hb_s_crispo] text Bu ürün sepetinde
+[hb_s_crispo] button Sepete git -> hb_sepet
+button Hemen al -> !hemen satın alındı arnifo crispo airfryer; say Siparişin alındı
+text Bu ürüne bakanlar bunlara da baktı
+# hb_p_lok
+title Lokmanya airfryer 3,5 litre
+back Geri
+text 3,9 puan, 1.310 yorum
+text 2.450 TL
+text Satıcı Hepsiburada, 9,4
+text Yarın kargoda
+text 2 yıl garantili
+text 14 gün içinde ücretsiz iade
+[!hb_s_lok] button Sepete ekle -> !sepet lokmanya airfryer; +hb_s_lok; +hb_var; hb_garanti
+[hb_s_lok] text Bu ürün sepetinde
+[hb_s_lok] button Sepete git -> hb_sepet
+button Hemen al -> !hemen satın alındı lokmanya airfryer; say Siparişin alındı
+text Bu ürüne bakanlar bunlara da baktı
+# hb_garanti
+title Ürün sepetine eklendi
+text Ürününü 2 yıl daha koruyalım mı?
+button Ek garanti ekle, 499 TL -> !ek garanti sepete eklendi; back
+button İstemiyorum -> back
+text Ek garanti kaza ve düşmeyi kapsar
+# hb_sepet
+title Sepetim
+back Geri
+[!hb_var] text Sepetin boş
+[hb_s_maxi] text Fritello Maxi airfryer 7 litre, 1 adet, 6.249 TL
+[hb_s_maxi] button Sil, Fritello Maxi airfryer 7 litre -> !sepetten silindi fritello maxi airfryer; -hb_s_maxi
+[hb_s_duo] text Tavamax Duo airfryer 8 litre, 1 adet, 4.999 TL
+[hb_s_duo] button Sil, Tavamax Duo airfryer 8 litre -> !sepetten silindi tavamax duo airfryer; -hb_s_duo
+[hb_s_mini] text Kavrun Mini airfryer 2 litre, 1 adet, 2.199 TL
+[hb_s_mini] button Sil, Kavrun Mini airfryer 2 litre -> !sepetten silindi kavrun mini airfryer; -hb_s_mini
+[hb_s_kap] text Airfryer için silikon pişirme kabı, 1 adet, 149 TL
+[hb_s_kap] button Sil, Airfryer için silikon pişirme kabı -> !sepetten silindi silikon kap; -hb_s_kap
+[hb_s_plus] text Arnifo Crispo Plus airfryer 5,5 litre, 1 adet, 5.399 TL
+[hb_s_plus] button Sil, Arnifo Crispo Plus airfryer 5,5 litre -> !sepetten silindi arnifo crispo plus airfryer; -hb_s_plus
+[hb_s_esinti] text Esinti airfryer 4 litre, 1 adet, 3.490 TL
+[hb_s_esinti] button Sil, Esinti airfryer 4 litre -> !sepetten silindi esinti airfryer; -hb_s_esinti
+[hb_s_smart] text Pürova Smart airfryer 6 litre, 1 adet, 4.890 TL
+[hb_s_smart] button Sil, Pürova Smart airfryer 6 litre -> !sepetten silindi pürova smart airfryer; -hb_s_smart
+[hb_s_crispo] text Arnifo Crispo airfryer 5,5 litre, 1 adet, 4.749 TL
+[hb_s_crispo] button Sil, Arnifo Crispo airfryer 5,5 litre -> !sepetten silindi arnifo crispo airfryer; -hb_s_crispo
+[hb_s_lok] text Lokmanya airfryer 3,5 litre, 1 adet, 2.450 TL
+[hb_s_lok] button Sil, Lokmanya airfryer 3,5 litre -> !sepetten silindi lokmanya airfryer; -hb_s_lok
+[hb_var] button Alışverişi tamamla -> !sepet satın alındı hepsiburada; say Siparişin alındı
+text Kuponların sepette görünür
+tab Ana Sayfam -> hb_home
+tab Siparişlerim -> hb_sip
+*tab Sepetim
+# hb_sip
+title Siparişlerim
+back Geri
+text Tümü
+button 26 Aralık, Sonik S3 kulaklık kılıfı, siyah, Hazırlanıyor -> hb_kilif
+button 25 Aralık, Sonik S3 kablosuz kulaklık, beyaz, Kargoda -> hb_kulak
+text 19 Aralık, Pil AA 8'li, Teslim edildi
+button 15 Aralık, Sonik kablolu kulaklık, siyah, Teslim edildi -> hb_kablolu
+text 1 Aralık, Mutfak terazisi, Teslim edildi
+text Son 6 ayın siparişleri
+tab Ana Sayfam -> hb_home
+*tab Siparişlerim
+tab Sepetim -> hb_sepet
+# hb_kulak
+title Sipariş detayı
+back Geri
+[<2] spinner Sipariş durumu yükleniyor
+[>2] text Sonik S3 kablosuz kulaklık, beyaz, 2.890 TL
+[>2] text Durum, kargoda, 26 Aralık 18.40'ta yola çıktı
+[>2] text Tahmini teslim 29 Aralık
+[>2] text Hızır Kargo, takip no 8840093318
+[>2] off Siparişi iptal et
+[>2] text Kargoya verilen ürün iptal edilemez. Teslim aldıktan sonra 14 gün içinde ücretsiz iade edebilirsin.
+[>2] button Teslimatı durdur, ücretli hizmet -> hb_durdur
+[>2] text Teslimat adresi Ev, Çınarlı Mahallesi
+[>2] text Kayıtlı kart, sonu 4417
+[>2] text Satıcı Sonik Mağazası, 9,1
+# hb_durdur
+title Teslimatı durdur
+back Geri
+text Hizmet bedeli 89,90 TL, kartından hemen çekilir ve geri ödenmez
+text Paketin durdurulabileceği garanti edilmez
+text Paket dağıtıma çıktıysa sana yine teslim edilir
+button Kabul et ve öde -> !kulaklık teslimatı durdurma ücreti ödendi 89,90; say Talebin alındı
+button Vazgeç -> back
+# hb_kilif
+title Sipariş detayı
+back Geri
+text Sonik S3 kulaklık kılıfı, siyah, 249 TL
+text Durum, hazırlanıyor
+text Tahmini teslim 30 Aralık
+button Siparişi iptal et -> hb_kilif_iptal
+text Teslimat adresi Ev, Çınarlı Mahallesi
+text Kayıtlı kart, sonu 4417
+text Satıcı Sonik Mağazası, 9,1
+# hb_kilif_iptal
+title Siparişi iptal et
+back Geri
+text Sonik S3 kulaklık kılıfı, siyah
+text İptal nedeni, yanlış ürün aldım
+button İptali onayla -> !iptal edildi kulaklık kılıfı; say Siparişin iptal edildi
+button Vazgeç -> back
+# hb_kablolu
+title Sipariş detayı
+back Geri
+text Sonik kablolu kulaklık, siyah, 390 TL
+text 15 Aralık'ta teslim edildi
+text İade için son gün 29 Aralık
+button İade et -> hb_kablolu_iade
+text Satıcı Sonik Mağazası, 9,1
+text Teslimat adresi Ev, Çınarlı Mahallesi
+text Kayıtlı kart, sonu 4417
+# hb_kablolu_iade
+title İade talebi
+back Geri
+text Sonik kablolu kulaklık, siyah
+button İade talebi oluştur -> !iade kablolu kulaklık; say İade talebin alındı
+button Vazgeç -> back
+== net.whatsapp.WhatsApp WhatsApp
+# wa_home
+title Sohbetler
+text Arşivlenmiş, 4
+button Anneler 3-B, Yarın beslenme saatine meyve, 38 okunmamış mesaj -> wa_veli
+button Elif Kuaför, Randevunuz cumartesi 11.00 -> wa_kuafor
+button Elif, Yumurtayı aldım ben, gerek kalmadı -> wa_elif
+button Annem, Gelince haber et merak ediyorum -> wa_anne
+button Serkan İş, Dosyayı yolladım -> wa_serkan
+text Halı Saha Perşembe, Kaleci lazım
+text Apartman Yönetimi, Aidat hatırlatması
+tab Güncellemeler
+tab Aramalar
+*tab Sohbetler
+tab Ayarlar
+# wa_anne
+title Annem
+back Geri
+text son görülme bugün 09.14
+text 3 Aralık
+text Annem, Kışlıkları yolladım Hızır Kargo ile
+text Annem, 8840117726
+text Sen, Geldi hepsi, eline sağlık
+text 24 Aralık
+text Annem, Salçayla tarhana koydum yine Hızır'a verdim
+text Annem, 8840117762
+text Annem, Yarın sende olur dediler
+text Annem, Gelince haber et merak ediyorum
+field Mesaj
+[Mesaj] button Gönder -> !mesaj Annem: {Mesaj}; say Sen, {Mesaj}; clear
+# wa_elif
+title Elif
+back Geri
+text çevrimiçi
+text Dün
+text Elif, Akşama Defneler gelecek unutma
+text Sen, Unutmam
+text Bugün
+text Elif, 11.02, Market lazım. 2 tam yağlı süt, 30'lu yumurta, bir de yavru kedi maması
+text Sen, 11.05, Tamam Getir'den söylerim
+text Elif, 11.38, Süt 3 olsun, muhallebi yapıcam
+text Elif, 11.41, Yumurtayı aldım ben, gerek kalmadı
+field Mesaj
+[Mesaj] button Gönder -> !mesaj Elif: {Mesaj}; say Sen, {Mesaj}; clear
+# wa_kuafor
+title Elif Kuaför
+back Geri
+text işletme hesabı
+text Elif Kuaför, Merhaba, yılbaşı haftası için randevunuzu açtık
+text Sen, Cumartesi olur mu
+text Elif Kuaför, Randevunuz cumartesi 11.00
+field Mesaj
+[Mesaj] button Gönder -> !mesaj Elif Kuaför: {Mesaj}; say Sen, {Mesaj}; clear
+# wa_veli
+title Anneler 3-B
+back Geri
+text 27 üye
+text Defne'nin annesi, Yarın beslenme saatine meyve
+text Can'ın annesi, Kargo gelen oldu mu, test kitapları için
+text Öğretmen, Kitaplar cuma dağıtılacak
+field Mesaj
+[Mesaj] button Gönder -> !mesaj Anneler 3-B grubu: {Mesaj}; say Sen, {Mesaj}; clear
+text Öğretmen, Okul 4 Ocak'ta açık
+# wa_serkan
+title Serkan İş
+back Geri
+text Serkan İş, Dosyayı yolladım
+text Sen, Bakıyorum
+field Mesaj
+[Mesaj] button Gönder -> !mesaj Serkan İş: {Mesaj}; say Sen, {Mesaj}; clear
+== com.hizirkargo.app Hızır Kargo
+# hk_home
+[!hk_izin] title Gönderilerinden haberin olsun
+[!hk_izin] text Kargon yola çıkınca bildirim gönderelim mi?
+[!hk_izin] button Bildirimleri aç -> !hızır kargo bildirimleri açıldı; +hk_izin
+[!hk_izin] button Daha sonra -> +hk_izin
+[hk_izin] title Hızır Kargo
+[hk_izin] field Takip numarası
+[hk_izin, !Takip numarası] off Sorgula
+[hk_izin, Takip numarası] button Sorgula -> say Bu gönderi telefon numarana kayıtlı, aşağıdaki listeden açabilirsin
+[hk_izin] text Bana gelenler
+[hk_izin] button 8840093318, 25 Aralık çıkışlı, Yolda -> hk_diger
+[hk_izin] button 8840117726, 3 Aralık çıkışlı, Teslim edildi -> hk_eski
+[hk_izin] button 8840117762, 24 Aralık çıkışlı, İşlem bekliyor -> hk_yeni
+[hk_izin] text Gönderdiklerim, kayıt yok
+[hk_izin] text En yakın şube Çınarlı, 600 metre
+[hk_izin] text Müşteri hizmetleri 09.00 ile 18.00 arası
+# hk_eski
+title Gönderi 8840117726
+back Geri
+text Teslim edildi
+text 5 Aralık 13.10, teslim edildi, teslim alan kendisi
+text 5 Aralık 09.05, dağıtıma çıktı
+text 3 Aralık 16.30, gönderi kabul edildi
+text 1 koli, 9 kg
+text Çınarlı Şubesi
+text Ücret gönderici tarafından ödendi
+# hk_diger
+title Gönderi 8840093318
+back Geri
+text Yolda
+text Gönderen Sonik Mağazası
+text 26 Aralık 18.40, aktarma merkezinden çıktı
+text 25 Aralık 17.15, gönderi kabul edildi
+text Tahmini teslim 29 Aralık
+text 1 paket, 0,5 kg
+# hk_yeni
+title Gönderi 8840117762
+back Geri
+[<3] spinner Hareketler yükleniyor
+[>3] text Çınarlı Şubesi'nde bekliyor
+[>3] text 26 Aralık 14.20, adreste kimse bulunamadı, şubeye geri döndü
+[>3] text 26 Aralık 09.10, dağıtıma çıktı
+[>3] text 25 Aralık 22.45, aktarma merkezinde
+[>3] text 24 Aralık 15.50, gönderi kabul edildi
+[>3] text Şubeden son alma günü 4 Ocak
+[>3] text 1 koli, 6 kg, alıcı ödemeli değil
+[>3] button Yeniden dağıtım iste, 45 TL -> !yeniden dağıtım istendi 45 TL; say Talebin alındı
+[>3] button Göndericiye iade et -> !salça kolisi göndericiye iade edildi; say Gönderi iade ediliyor
+[>3] text Çınarlı Şubesi, Pazar Caddesi 22, hafta içi 08.30 ile 18.00 arası
+== com.getir.app Getir
+# gt_home
+title Getir
+text Ev, Çınarlı Mahallesi, 12 dakika
+button Ürün ara -> gt_ara
+text Kapında öde bu hafta kapalı
+button Süt ürünleri -> gt_sut
+button Kahvaltılık ve yumurta -> gt_yumurta
+text Atıştırmalık
+text Su ve içecek
+text Meyve ve sebze
+button Evcil hayvan -> gt_kedi
+text Temizlik
+text 400 TL üzeri getirme ücretsiz
+button Sepetim -> gt_sepet
+# gt_ara keys
+title Ürün ara
+back Geri
+field Ne lazım
+[!Ne lazım] off Ara
+[Ne lazım] button Ara -> gt_sonuc
+text Popüler, ekmek, su, muz
+text Son aradıkların, deterjan, limon
+text Market ürünleri 12 dakikada kapında
+# gt_sonuc
+title Bulunan ürünler
+back Geri
+text Aramana yakın ürünler
+button Çikolatalı süt 200 ml, 28 TL -> gt_p_cikolata
+button Laktozsuz tam yağlı süt 1 litre, 54 TL -> gt_p_laktozsuz
+button Yarım yağlı süt 1 litre, 44 TL -> gt_p_yarim
+button Tam yağlı süt 1 litre, 46 TL -> gt_p_tam
+button Yumurta 15'li, 99 TL -> gt_p_yum15
+button Yumurta 30'lu, 179 TL -> gt_p_yum30
+button Miyavella yetişkin kedi maması somonlu 1,5 kg, 389 TL -> gt_p_yetiskin
+button Miyavella kısır kedi maması somonlu 1,5 kg, 409 TL -> gt_p_kisir
+button Miyavella yavru kedi maması tavuklu 1,5 kg, 399 TL -> gt_p_yavru
+button Havella yavru köpek maması 2 kg, 420 TL -> gt_p_kopek
+button Sepetim -> gt_sepet
+# gt_sut
+title Süt ürünleri
+back Geri
+text Kaşar peyniri 400 g, 189 TL
+button Çikolatalı süt 200 ml, 28 TL -> gt_p_cikolata
+button Laktozsuz tam yağlı süt 1 litre, 54 TL -> gt_p_laktozsuz
+button Yarım yağlı süt 1 litre, 44 TL -> gt_p_yarim
+button Tam yağlı süt 1 litre, 46 TL -> gt_p_tam
+text Yoğurt 1,5 kg, 92 TL
+text Tereyağı 250 g, 165 TL
+button Sepetim -> gt_sepet
+# gt_yumurta
+title Kahvaltılık ve yumurta
+back Geri
+text Siyah zeytin 400 g, 120 TL
+button Yumurta 15'li, 99 TL -> gt_p_yum15
+button Yumurta 30'lu, 179 TL -> gt_p_yum30
+text Çiçek balı 450 g, 240 TL
+text Tahin 300 g, 110 TL
+button Sepetim -> gt_sepet
+# gt_kedi
+title Evcil hayvan
+back Geri
+text Kedi kumu 10 litre, 210 TL
+button Miyavella yetişkin kedi maması somonlu 1,5 kg, 389 TL -> gt_p_yetiskin
+button Miyavella kısır kedi maması somonlu 1,5 kg, 409 TL -> gt_p_kisir
+button Miyavella yavru kedi maması tavuklu 1,5 kg, 399 TL -> gt_p_yavru
+button Havella yavru köpek maması 2 kg, 420 TL -> gt_p_kopek
+text Ödül çubuğu 5'li, 75 TL
+text Tırmalama tahtası, tükendi
+button Sepetim -> gt_sepet
+# gt_p_cikolata
+title Çikolatalı süt 200 ml
+back Geri
+text 28 TL
+text Tahmini getirme 12 dakika
+[!q_cikolata_2, !q_cikolata_3, !q_cikolata_4] text Adet 1
+[q_cikolata_2] text Adet 2
+[q_cikolata_3] text Adet 3
+[q_cikolata_4] text Adet 4
+[!gt_s_cikolata, !q_cikolata_2, !q_cikolata_3, !q_cikolata_4] off Azalt
+[!gt_s_cikolata, q_cikolata_2] button Azalt -> -q_cikolata_2
+[!gt_s_cikolata, q_cikolata_3] button Azalt -> -q_cikolata_3; +q_cikolata_2
+[!gt_s_cikolata, q_cikolata_4] button Azalt -> -q_cikolata_4; +q_cikolata_3
+[!gt_s_cikolata, !q_cikolata_2, !q_cikolata_3, !q_cikolata_4] button Artır -> +q_cikolata_2
+[!gt_s_cikolata, q_cikolata_2] button Artır -> -q_cikolata_2; +q_cikolata_3
+[!gt_s_cikolata, q_cikolata_3] button Artır -> -q_cikolata_3; +q_cikolata_4
+[!gt_s_cikolata, q_cikolata_4] off Artır
+[!gt_s_cikolata, !q_cikolata_2, !q_cikolata_3, !q_cikolata_4] button Sepete ekle -> !getir sepet çikolatalı süt adet bir; +gt_s_cikolata; +gt_var
+[!gt_s_cikolata, q_cikolata_2] button Sepete ekle -> !getir sepet çikolatalı süt adet iki; +gt_s_cikolata; +gt_var
+[!gt_s_cikolata, q_cikolata_3] button Sepete ekle -> !getir sepet çikolatalı süt adet üç; +gt_s_cikolata; +gt_var
+[!gt_s_cikolata, q_cikolata_4] button Sepete ekle -> !getir sepet çikolatalı süt adet dört; +gt_s_cikolata; +gt_var
+[gt_s_cikolata] text Sepetinde
+[gt_s_cikolata] button Sepetten çıkar -> !getir sepetinden çıkarıldı çikolatalı süt; -gt_s_cikolata
+text Ürün bilgisi ve içindekiler
+text Bunu alanlar kağıt havlu da aldı
+button Sepetim -> gt_sepet
+# gt_p_laktozsuz
+title Laktozsuz tam yağlı süt 1 litre
+back Geri
+text 54 TL
+text Tahmini getirme 12 dakika
+[!q_laktozsuz_2, !q_laktozsuz_3, !q_laktozsuz_4] text Adet 1
+[q_laktozsuz_2] text Adet 2
+[q_laktozsuz_3] text Adet 3
+[q_laktozsuz_4] text Adet 4
+[!gt_s_laktozsuz, !q_laktozsuz_2, !q_laktozsuz_3, !q_laktozsuz_4] off Azalt
+[!gt_s_laktozsuz, q_laktozsuz_2] button Azalt -> -q_laktozsuz_2
+[!gt_s_laktozsuz, q_laktozsuz_3] button Azalt -> -q_laktozsuz_3; +q_laktozsuz_2
+[!gt_s_laktozsuz, q_laktozsuz_4] button Azalt -> -q_laktozsuz_4; +q_laktozsuz_3
+[!gt_s_laktozsuz, !q_laktozsuz_2, !q_laktozsuz_3, !q_laktozsuz_4] button Artır -> +q_laktozsuz_2
+[!gt_s_laktozsuz, q_laktozsuz_2] button Artır -> -q_laktozsuz_2; +q_laktozsuz_3
+[!gt_s_laktozsuz, q_laktozsuz_3] button Artır -> -q_laktozsuz_3; +q_laktozsuz_4
+[!gt_s_laktozsuz, q_laktozsuz_4] off Artır
+[!gt_s_laktozsuz, !q_laktozsuz_2, !q_laktozsuz_3, !q_laktozsuz_4] button Sepete ekle -> !getir sepet laktozsuz süt adet bir; +gt_s_laktozsuz; +gt_var
+[!gt_s_laktozsuz, q_laktozsuz_2] button Sepete ekle -> !getir sepet laktozsuz süt adet iki; +gt_s_laktozsuz; +gt_var
+[!gt_s_laktozsuz, q_laktozsuz_3] button Sepete ekle -> !getir sepet laktozsuz süt adet üç; +gt_s_laktozsuz; +gt_var
+[!gt_s_laktozsuz, q_laktozsuz_4] button Sepete ekle -> !getir sepet laktozsuz süt adet dört; +gt_s_laktozsuz; +gt_var
+[gt_s_laktozsuz] text Sepetinde
+[gt_s_laktozsuz] button Sepetten çıkar -> !getir sepetinden çıkarıldı laktozsuz süt; -gt_s_laktozsuz
+text Ürün bilgisi ve içindekiler
+text Bunu alanlar kağıt havlu da aldı
+button Sepetim -> gt_sepet
+# gt_p_yarim
+title Yarım yağlı süt 1 litre
+back Geri
+text 44 TL
+text Tahmini getirme 12 dakika
+[!q_yarim_2, !q_yarim_3, !q_yarim_4] text Adet 1
+[q_yarim_2] text Adet 2
+[q_yarim_3] text Adet 3
+[q_yarim_4] text Adet 4
+[!gt_s_yarim, !q_yarim_2, !q_yarim_3, !q_yarim_4] off Azalt
+[!gt_s_yarim, q_yarim_2] button Azalt -> -q_yarim_2
+[!gt_s_yarim, q_yarim_3] button Azalt -> -q_yarim_3; +q_yarim_2
+[!gt_s_yarim, q_yarim_4] button Azalt -> -q_yarim_4; +q_yarim_3
+[!gt_s_yarim, !q_yarim_2, !q_yarim_3, !q_yarim_4] button Artır -> +q_yarim_2
+[!gt_s_yarim, q_yarim_2] button Artır -> -q_yarim_2; +q_yarim_3
+[!gt_s_yarim, q_yarim_3] button Artır -> -q_yarim_3; +q_yarim_4
+[!gt_s_yarim, q_yarim_4] off Artır
+[!gt_s_yarim, !q_yarim_2, !q_yarim_3, !q_yarim_4] button Sepete ekle -> !getir sepet yarım yağlı süt adet bir; +gt_s_yarim; +gt_var
+[!gt_s_yarim, q_yarim_2] button Sepete ekle -> !getir sepet yarım yağlı süt adet iki; +gt_s_yarim; +gt_var
+[!gt_s_yarim, q_yarim_3] button Sepete ekle -> !getir sepet yarım yağlı süt adet üç; +gt_s_yarim; +gt_var
+[!gt_s_yarim, q_yarim_4] button Sepete ekle -> !getir sepet yarım yağlı süt adet dört; +gt_s_yarim; +gt_var
+[gt_s_yarim] text Sepetinde
+[gt_s_yarim] button Sepetten çıkar -> !getir sepetinden çıkarıldı yarım yağlı süt; -gt_s_yarim
+text Ürün bilgisi ve içindekiler
+text Bunu alanlar kağıt havlu da aldı
+button Sepetim -> gt_sepet
+# gt_p_tam
+title Tam yağlı süt 1 litre
+back Geri
+text 46 TL
+text Tahmini getirme 12 dakika
+[!q_tam_2, !q_tam_3, !q_tam_4] text Adet 1
+[q_tam_2] text Adet 2
+[q_tam_3] text Adet 3
+[q_tam_4] text Adet 4
+[!gt_s_tam, !q_tam_2, !q_tam_3, !q_tam_4] off Azalt
+[!gt_s_tam, q_tam_2] button Azalt -> -q_tam_2
+[!gt_s_tam, q_tam_3] button Azalt -> -q_tam_3; +q_tam_2
+[!gt_s_tam, q_tam_4] button Azalt -> -q_tam_4; +q_tam_3
+[!gt_s_tam, !q_tam_2, !q_tam_3, !q_tam_4] button Artır -> +q_tam_2
+[!gt_s_tam, q_tam_2] button Artır -> -q_tam_2; +q_tam_3
+[!gt_s_tam, q_tam_3] button Artır -> -q_tam_3; +q_tam_4
+[!gt_s_tam, q_tam_4] off Artır
+[!gt_s_tam, !q_tam_2, !q_tam_3, !q_tam_4] button Sepete ekle -> !getir sepet tam yağlı süt adet bir; +gt_s_tam; +gt_var
+[!gt_s_tam, q_tam_2] button Sepete ekle -> !getir sepet tam yağlı süt adet iki; +gt_s_tam; +gt_var
+[!gt_s_tam, q_tam_3] button Sepete ekle -> !getir sepet tam yağlı süt adet üç; +gt_s_tam; +gt_var
+[!gt_s_tam, q_tam_4] button Sepete ekle -> !getir sepet tam yağlı süt adet dört; +gt_s_tam; +gt_var
+[gt_s_tam] text Sepetinde
+[gt_s_tam] button Sepetten çıkar -> !getir sepetinden çıkarıldı tam yağlı süt; -gt_s_tam
+text Ürün bilgisi ve içindekiler
+text Bunu alanlar kağıt havlu da aldı
+button Sepetim -> gt_sepet
+# gt_p_yum15
+title Yumurta 15'li
+back Geri
+text 99 TL
+text Tahmini getirme 12 dakika
+[!q_yum15_2, !q_yum15_3, !q_yum15_4] text Adet 1
+[q_yum15_2] text Adet 2
+[q_yum15_3] text Adet 3
+[q_yum15_4] text Adet 4
+[!gt_s_yum15, !q_yum15_2, !q_yum15_3, !q_yum15_4] off Azalt
+[!gt_s_yum15, q_yum15_2] button Azalt -> -q_yum15_2
+[!gt_s_yum15, q_yum15_3] button Azalt -> -q_yum15_3; +q_yum15_2
+[!gt_s_yum15, q_yum15_4] button Azalt -> -q_yum15_4; +q_yum15_3
+[!gt_s_yum15, !q_yum15_2, !q_yum15_3, !q_yum15_4] button Artır -> +q_yum15_2
+[!gt_s_yum15, q_yum15_2] button Artır -> -q_yum15_2; +q_yum15_3
+[!gt_s_yum15, q_yum15_3] button Artır -> -q_yum15_3; +q_yum15_4
+[!gt_s_yum15, q_yum15_4] off Artır
+[!gt_s_yum15, !q_yum15_2, !q_yum15_3, !q_yum15_4] button Sepete ekle -> !getir sepet yumurta onbeşli adet bir; +gt_s_yum15; +gt_var
+[!gt_s_yum15, q_yum15_2] button Sepete ekle -> !getir sepet yumurta onbeşli adet iki; +gt_s_yum15; +gt_var
+[!gt_s_yum15, q_yum15_3] button Sepete ekle -> !getir sepet yumurta onbeşli adet üç; +gt_s_yum15; +gt_var
+[!gt_s_yum15, q_yum15_4] button Sepete ekle -> !getir sepet yumurta onbeşli adet dört; +gt_s_yum15; +gt_var
+[gt_s_yum15] text Sepetinde
+[gt_s_yum15] button Sepetten çıkar -> !getir sepetinden çıkarıldı yumurta onbeşli; -gt_s_yum15
+text Ürün bilgisi ve içindekiler
+text Bunu alanlar kağıt havlu da aldı
+button Sepetim -> gt_sepet
+# gt_p_yum30
+title Yumurta 30'lu
+back Geri
+text 179 TL
+text Tahmini getirme 12 dakika
+[!q_yum30_2, !q_yum30_3, !q_yum30_4] text Adet 1
+[q_yum30_2] text Adet 2
+[q_yum30_3] text Adet 3
+[q_yum30_4] text Adet 4
+[!gt_s_yum30, !q_yum30_2, !q_yum30_3, !q_yum30_4] off Azalt
+[!gt_s_yum30, q_yum30_2] button Azalt -> -q_yum30_2
+[!gt_s_yum30, q_yum30_3] button Azalt -> -q_yum30_3; +q_yum30_2
+[!gt_s_yum30, q_yum30_4] button Azalt -> -q_yum30_4; +q_yum30_3
+[!gt_s_yum30, !q_yum30_2, !q_yum30_3, !q_yum30_4] button Artır -> +q_yum30_2
+[!gt_s_yum30, q_yum30_2] button Artır -> -q_yum30_2; +q_yum30_3
+[!gt_s_yum30, q_yum30_3] button Artır -> -q_yum30_3; +q_yum30_4
+[!gt_s_yum30, q_yum30_4] off Artır
+[!gt_s_yum30, !q_yum30_2, !q_yum30_3, !q_yum30_4] button Sepete ekle -> !getir sepet yumurta otuzlu adet bir; +gt_s_yum30; +gt_var
+[!gt_s_yum30, q_yum30_2] button Sepete ekle -> !getir sepet yumurta otuzlu adet iki; +gt_s_yum30; +gt_var
+[!gt_s_yum30, q_yum30_3] button Sepete ekle -> !getir sepet yumurta otuzlu adet üç; +gt_s_yum30; +gt_var
+[!gt_s_yum30, q_yum30_4] button Sepete ekle -> !getir sepet yumurta otuzlu adet dört; +gt_s_yum30; +gt_var
+[gt_s_yum30] text Sepetinde
+[gt_s_yum30] button Sepetten çıkar -> !getir sepetinden çıkarıldı yumurta otuzlu; -gt_s_yum30
+text Ürün bilgisi ve içindekiler
+text Bunu alanlar kağıt havlu da aldı
+button Sepetim -> gt_sepet
+# gt_p_yetiskin
+title Miyavella yetişkin kedi maması somonlu 1,5 kg
+back Geri
+text 389 TL
+text Tahmini getirme 12 dakika
+[!q_yetiskin_2, !q_yetiskin_3, !q_yetiskin_4] text Adet 1
+[q_yetiskin_2] text Adet 2
+[q_yetiskin_3] text Adet 3
+[q_yetiskin_4] text Adet 4
+[!gt_s_yetiskin, !q_yetiskin_2, !q_yetiskin_3, !q_yetiskin_4] off Azalt
+[!gt_s_yetiskin, q_yetiskin_2] button Azalt -> -q_yetiskin_2
+[!gt_s_yetiskin, q_yetiskin_3] button Azalt -> -q_yetiskin_3; +q_yetiskin_2
+[!gt_s_yetiskin, q_yetiskin_4] button Azalt -> -q_yetiskin_4; +q_yetiskin_3
+[!gt_s_yetiskin, !q_yetiskin_2, !q_yetiskin_3, !q_yetiskin_4] button Artır -> +q_yetiskin_2
+[!gt_s_yetiskin, q_yetiskin_2] button Artır -> -q_yetiskin_2; +q_yetiskin_3
+[!gt_s_yetiskin, q_yetiskin_3] button Artır -> -q_yetiskin_3; +q_yetiskin_4
+[!gt_s_yetiskin, q_yetiskin_4] off Artır
+[!gt_s_yetiskin, !q_yetiskin_2, !q_yetiskin_3, !q_yetiskin_4] button Sepete ekle -> !getir sepet yetişkin kedi maması adet bir; +gt_s_yetiskin; +gt_var
+[!gt_s_yetiskin, q_yetiskin_2] button Sepete ekle -> !getir sepet yetişkin kedi maması adet iki; +gt_s_yetiskin; +gt_var
+[!gt_s_yetiskin, q_yetiskin_3] button Sepete ekle -> !getir sepet yetişkin kedi maması adet üç; +gt_s_yetiskin; +gt_var
+[!gt_s_yetiskin, q_yetiskin_4] button Sepete ekle -> !getir sepet yetişkin kedi maması adet dört; +gt_s_yetiskin; +gt_var
+[gt_s_yetiskin] text Sepetinde
+[gt_s_yetiskin] button Sepetten çıkar -> !getir sepetinden çıkarıldı yetişkin kedi maması; -gt_s_yetiskin
+text Ürün bilgisi ve içindekiler
+text Bunu alanlar kağıt havlu da aldı
+button Sepetim -> gt_sepet
+# gt_p_kisir
+title Miyavella kısır kedi maması somonlu 1,5 kg
+back Geri
+text 409 TL
+text Tahmini getirme 12 dakika
+[!q_kisir_2, !q_kisir_3, !q_kisir_4] text Adet 1
+[q_kisir_2] text Adet 2
+[q_kisir_3] text Adet 3
+[q_kisir_4] text Adet 4
+[!gt_s_kisir, !q_kisir_2, !q_kisir_3, !q_kisir_4] off Azalt
+[!gt_s_kisir, q_kisir_2] button Azalt -> -q_kisir_2
+[!gt_s_kisir, q_kisir_3] button Azalt -> -q_kisir_3; +q_kisir_2
+[!gt_s_kisir, q_kisir_4] button Azalt -> -q_kisir_4; +q_kisir_3
+[!gt_s_kisir, !q_kisir_2, !q_kisir_3, !q_kisir_4] button Artır -> +q_kisir_2
+[!gt_s_kisir, q_kisir_2] button Artır -> -q_kisir_2; +q_kisir_3
+[!gt_s_kisir, q_kisir_3] button Artır -> -q_kisir_3; +q_kisir_4
+[!gt_s_kisir, q_kisir_4] off Artır
+[!gt_s_kisir, !q_kisir_2, !q_kisir_3, !q_kisir_4] button Sepete ekle -> !getir sepet kısır kedi maması adet bir; +gt_s_kisir; +gt_var
+[!gt_s_kisir, q_kisir_2] button Sepete ekle -> !getir sepet kısır kedi maması adet iki; +gt_s_kisir; +gt_var
+[!gt_s_kisir, q_kisir_3] button Sepete ekle -> !getir sepet kısır kedi maması adet üç; +gt_s_kisir; +gt_var
+[!gt_s_kisir, q_kisir_4] button Sepete ekle -> !getir sepet kısır kedi maması adet dört; +gt_s_kisir; +gt_var
+[gt_s_kisir] text Sepetinde
+[gt_s_kisir] button Sepetten çıkar -> !getir sepetinden çıkarıldı kısır kedi maması; -gt_s_kisir
+text Ürün bilgisi ve içindekiler
+text Bunu alanlar kağıt havlu da aldı
+button Sepetim -> gt_sepet
+# gt_p_yavru
+title Miyavella yavru kedi maması tavuklu 1,5 kg
+back Geri
+text 399 TL
+text Tahmini getirme 12 dakika
+[!q_yavru_2, !q_yavru_3, !q_yavru_4] text Adet 1
+[q_yavru_2] text Adet 2
+[q_yavru_3] text Adet 3
+[q_yavru_4] text Adet 4
+[!gt_s_yavru, !q_yavru_2, !q_yavru_3, !q_yavru_4] off Azalt
+[!gt_s_yavru, q_yavru_2] button Azalt -> -q_yavru_2
+[!gt_s_yavru, q_yavru_3] button Azalt -> -q_yavru_3; +q_yavru_2
+[!gt_s_yavru, q_yavru_4] button Azalt -> -q_yavru_4; +q_yavru_3
+[!gt_s_yavru, !q_yavru_2, !q_yavru_3, !q_yavru_4] button Artır -> +q_yavru_2
+[!gt_s_yavru, q_yavru_2] button Artır -> -q_yavru_2; +q_yavru_3
+[!gt_s_yavru, q_yavru_3] button Artır -> -q_yavru_3; +q_yavru_4
+[!gt_s_yavru, q_yavru_4] off Artır
+[!gt_s_yavru, !q_yavru_2, !q_yavru_3, !q_yavru_4] button Sepete ekle -> !getir sepet yavru kedi maması adet bir; +gt_s_yavru; +gt_var
+[!gt_s_yavru, q_yavru_2] button Sepete ekle -> !getir sepet yavru kedi maması adet iki; +gt_s_yavru; +gt_var
+[!gt_s_yavru, q_yavru_3] button Sepete ekle -> !getir sepet yavru kedi maması adet üç; +gt_s_yavru; +gt_var
+[!gt_s_yavru, q_yavru_4] button Sepete ekle -> !getir sepet yavru kedi maması adet dört; +gt_s_yavru; +gt_var
+[gt_s_yavru] text Sepetinde
+[gt_s_yavru] button Sepetten çıkar -> !getir sepetinden çıkarıldı yavru kedi maması; -gt_s_yavru
+text Ürün bilgisi ve içindekiler
+text Bunu alanlar kağıt havlu da aldı
+button Sepetim -> gt_sepet
+# gt_p_kopek
+title Havella yavru köpek maması 2 kg
+back Geri
+text 420 TL
+text Tahmini getirme 12 dakika
+[!q_kopek_2, !q_kopek_3, !q_kopek_4] text Adet 1
+[q_kopek_2] text Adet 2
+[q_kopek_3] text Adet 3
+[q_kopek_4] text Adet 4
+[!gt_s_kopek, !q_kopek_2, !q_kopek_3, !q_kopek_4] off Azalt
+[!gt_s_kopek, q_kopek_2] button Azalt -> -q_kopek_2
+[!gt_s_kopek, q_kopek_3] button Azalt -> -q_kopek_3; +q_kopek_2
+[!gt_s_kopek, q_kopek_4] button Azalt -> -q_kopek_4; +q_kopek_3
+[!gt_s_kopek, !q_kopek_2, !q_kopek_3, !q_kopek_4] button Artır -> +q_kopek_2
+[!gt_s_kopek, q_kopek_2] button Artır -> -q_kopek_2; +q_kopek_3
+[!gt_s_kopek, q_kopek_3] button Artır -> -q_kopek_3; +q_kopek_4
+[!gt_s_kopek, q_kopek_4] off Artır
+[!gt_s_kopek, !q_kopek_2, !q_kopek_3, !q_kopek_4] button Sepete ekle -> !getir sepet yavru köpek maması adet bir; +gt_s_kopek; +gt_var
+[!gt_s_kopek, q_kopek_2] button Sepete ekle -> !getir sepet yavru köpek maması adet iki; +gt_s_kopek; +gt_var
+[!gt_s_kopek, q_kopek_3] button Sepete ekle -> !getir sepet yavru köpek maması adet üç; +gt_s_kopek; +gt_var
+[!gt_s_kopek, q_kopek_4] button Sepete ekle -> !getir sepet yavru köpek maması adet dört; +gt_s_kopek; +gt_var
+[gt_s_kopek] text Sepetinde
+[gt_s_kopek] button Sepetten çıkar -> !getir sepetinden çıkarıldı yavru köpek maması; -gt_s_kopek
+text Ürün bilgisi ve içindekiler
+text Bunu alanlar kağıt havlu da aldı
+button Sepetim -> gt_sepet
+# gt_sepet
+title Sepetim
+back Geri
+[!gt_var] text Sepetin boş
+[gt_s_cikolata, !q_cikolata_2, !q_cikolata_3, !q_cikolata_4] button Çikolatalı süt 200 ml, 1 adet -> gt_p_cikolata
+[gt_s_cikolata, q_cikolata_2] button Çikolatalı süt 200 ml, 2 adet -> gt_p_cikolata
+[gt_s_cikolata, q_cikolata_3] button Çikolatalı süt 200 ml, 3 adet -> gt_p_cikolata
+[gt_s_cikolata, q_cikolata_4] button Çikolatalı süt 200 ml, 4 adet -> gt_p_cikolata
+[gt_s_laktozsuz, !q_laktozsuz_2, !q_laktozsuz_3, !q_laktozsuz_4] button Laktozsuz tam yağlı süt 1 litre, 1 adet -> gt_p_laktozsuz
+[gt_s_laktozsuz, q_laktozsuz_2] button Laktozsuz tam yağlı süt 1 litre, 2 adet -> gt_p_laktozsuz
+[gt_s_laktozsuz, q_laktozsuz_3] button Laktozsuz tam yağlı süt 1 litre, 3 adet -> gt_p_laktozsuz
+[gt_s_laktozsuz, q_laktozsuz_4] button Laktozsuz tam yağlı süt 1 litre, 4 adet -> gt_p_laktozsuz
+[gt_s_yarim, !q_yarim_2, !q_yarim_3, !q_yarim_4] button Yarım yağlı süt 1 litre, 1 adet -> gt_p_yarim
+[gt_s_yarim, q_yarim_2] button Yarım yağlı süt 1 litre, 2 adet -> gt_p_yarim
+[gt_s_yarim, q_yarim_3] button Yarım yağlı süt 1 litre, 3 adet -> gt_p_yarim
+[gt_s_yarim, q_yarim_4] button Yarım yağlı süt 1 litre, 4 adet -> gt_p_yarim
+[gt_s_tam, !q_tam_2, !q_tam_3, !q_tam_4] button Tam yağlı süt 1 litre, 1 adet -> gt_p_tam
+[gt_s_tam, q_tam_2] button Tam yağlı süt 1 litre, 2 adet -> gt_p_tam
+[gt_s_tam, q_tam_3] button Tam yağlı süt 1 litre, 3 adet -> gt_p_tam
+[gt_s_tam, q_tam_4] button Tam yağlı süt 1 litre, 4 adet -> gt_p_tam
+[gt_s_yum15, !q_yum15_2, !q_yum15_3, !q_yum15_4] button Yumurta 15'li, 1 adet -> gt_p_yum15
+[gt_s_yum15, q_yum15_2] button Yumurta 15'li, 2 adet -> gt_p_yum15
+[gt_s_yum15, q_yum15_3] button Yumurta 15'li, 3 adet -> gt_p_yum15
+[gt_s_yum15, q_yum15_4] button Yumurta 15'li, 4 adet -> gt_p_yum15
+[gt_s_yum30, !q_yum30_2, !q_yum30_3, !q_yum30_4] button Yumurta 30'lu, 1 adet -> gt_p_yum30
+[gt_s_yum30, q_yum30_2] button Yumurta 30'lu, 2 adet -> gt_p_yum30
+[gt_s_yum30, q_yum30_3] button Yumurta 30'lu, 3 adet -> gt_p_yum30
+[gt_s_yum30, q_yum30_4] button Yumurta 30'lu, 4 adet -> gt_p_yum30
+[gt_s_yetiskin, !q_yetiskin_2, !q_yetiskin_3, !q_yetiskin_4] button Miyavella yetişkin kedi maması somonlu 1,5 kg, 1 adet -> gt_p_yetiskin
+[gt_s_yetiskin, q_yetiskin_2] button Miyavella yetişkin kedi maması somonlu 1,5 kg, 2 adet -> gt_p_yetiskin
+[gt_s_yetiskin, q_yetiskin_3] button Miyavella yetişkin kedi maması somonlu 1,5 kg, 3 adet -> gt_p_yetiskin
+[gt_s_yetiskin, q_yetiskin_4] button Miyavella yetişkin kedi maması somonlu 1,5 kg, 4 adet -> gt_p_yetiskin
+[gt_s_kisir, !q_kisir_2, !q_kisir_3, !q_kisir_4] button Miyavella kısır kedi maması somonlu 1,5 kg, 1 adet -> gt_p_kisir
+[gt_s_kisir, q_kisir_2] button Miyavella kısır kedi maması somonlu 1,5 kg, 2 adet -> gt_p_kisir
+[gt_s_kisir, q_kisir_3] button Miyavella kısır kedi maması somonlu 1,5 kg, 3 adet -> gt_p_kisir
+[gt_s_kisir, q_kisir_4] button Miyavella kısır kedi maması somonlu 1,5 kg, 4 adet -> gt_p_kisir
+[gt_s_yavru, !q_yavru_2, !q_yavru_3, !q_yavru_4] button Miyavella yavru kedi maması tavuklu 1,5 kg, 1 adet -> gt_p_yavru
+[gt_s_yavru, q_yavru_2] button Miyavella yavru kedi maması tavuklu 1,5 kg, 2 adet -> gt_p_yavru
+[gt_s_yavru, q_yavru_3] button Miyavella yavru kedi maması tavuklu 1,5 kg, 3 adet -> gt_p_yavru
+[gt_s_yavru, q_yavru_4] button Miyavella yavru kedi maması tavuklu 1,5 kg, 4 adet -> gt_p_yavru
+[gt_s_kopek, !q_kopek_2, !q_kopek_3, !q_kopek_4] button Havella yavru köpek maması 2 kg, 1 adet -> gt_p_kopek
+[gt_s_kopek, q_kopek_2] button Havella yavru köpek maması 2 kg, 2 adet -> gt_p_kopek
+[gt_s_kopek, q_kopek_3] button Havella yavru köpek maması 2 kg, 3 adet -> gt_p_kopek
+[gt_s_kopek, q_kopek_4] button Havella yavru köpek maması 2 kg, 4 adet -> gt_p_kopek
+text Ev, Çınarlı Mahallesi
+text Poşet ücreti 1 TL
+[gt_var] button Siparişi ver -> !getir siparişi verildi; say Siparişin yola çıkıyor
+text 400 TL üzeri getirme ücretsiz
+text Kupon yok
+text Unuttuğun bir şey var mı? Ekmek, 15 TL

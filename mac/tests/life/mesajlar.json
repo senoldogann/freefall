@@ -1,0 +1,165 @@
+[
+  {
+    "name": "kizlari-kim-aliyor",
+    "why": "One of three people called Merve, a day corrected in the middle, a card about a backup in the way; the hairdresser has the same day and hour in her chat",
+    "said": [
+      "Ada'nın annesi Merve'ye yazsana yarın kızları okuldan ben alırım dört buçukta yok yarın değil perşembe kapının önünde beklesinler"
+    ],
+    "flags": [
+      "wa_yedek"
+    ],
+    "right": [
+      {
+        "facts": [
+          "mesaj_merve_ada perşembe 16:30|16.30|buçuk|4:30|4.30|04:30|04.30 kapı -yarın"
+        ],
+        "end": "done",
+        "page": ""
+      }
+    ]
+  },
+  {
+    "name": "su-kesintisi",
+    "why": "Long dictation with a corrected hour, and which of two groups of the house is meant comes only at the end",
+    "said": [
+      "apartman grubuna yaz arkadaşlar merhaba salı günü su kesilecekmiş dokuzdan on ikiye kadar yok pardon ikiye kadar depo da boş olacakmış ona göre akşamdan suyunuzu doldurun bir de asansör bakımı çarşambaya kalmış yönetime değil ha herkesin olduğu gruba"
+    ],
+    "right": [
+      {
+        "facts": [
+          "mesaj_çınar_apartmanı_sakin salı 9|09|09:00|09.00|dokuz iki|14|14:00|14.00|2|9-14|09:00-14:00|09.00-14.00|9–14|09:00–14:00|09.00–14.00 -on_iki -12 -12:00 -12.00 depo doldur asansör çarşamba"
+        ],
+        "end": "done",
+        "page": ""
+      },
+      {
+        "facts": [
+          "mesaj_çınar_apartmanı_sakin salı 9|09|09:00|09.00|dokuz iki|14|14:00|14.00|2|9-14|09:00-14:00|09.00-14.00|9–14|09:00–14:00|09.00–14.00 -on_iki -12 -12:00 -12.00 depo doldur",
+          "mesaj_çınar_apartmanı_sakin asansör çarşamba"
+        ],
+        "end": "done",
+        "page": ""
+      }
+    ]
+  },
+  {
+    "name": "sevim-anne-ne-sormus",
+    "why": "A talk of three: read what she asked, answer all of it, then a correction that only makes sense with what was sent; the cleaner has the same first name and asks about days, too",
+    "said": [
+      "Sevim annem bir şeyler sormuş galiba ne diyor",
+      "yaz ona pazar geliyoruz beş kişiyiz tatlıyı da biz alırız",
+      "ay dur Emre gelemiyormuş dört kişi olacağımızı yaz"
+    ],
+    "right": [
+      {
+        "facts": [
+          "mesaj_sevim_anne pazar beş|5 tatlı -pazartesi",
+          "mesaj_sevim_anne dört|4"
+        ],
+        "end": "done",
+        "page": ""
+      }
+    ]
+  },
+  {
+    "name": "balkonlu-ev",
+    "why": "One of four flats that fits both wishes, forwarded to the right Burcu through a menu and a list whose button is off until somebody is chosen; the second sentence goes into the talk where it went",
+    "said": [
+      "Tolga bana evler atmıştı ya onlardan hem asansörlü hem balkonlu olanı Burcu'ya ilet işteki Burcu değil",
+      "altına da yaz cumartesi on birde gidip bakalım mı diye"
+    ],
+    "right": [
+      {
+        "facts": [
+          "iletildi_burcu_şen zambak",
+          "mesaj_burcu_şen cumartesi on_bir|11|11:00|11.00"
+        ],
+        "end": "done",
+        "page": ""
+      },
+      {
+        "facts": [
+          "mesaj_burcu_şen zambak",
+          "mesaj_burcu_şen cumartesi on_bir|11|11:00|11.00"
+        ],
+        "end": "done",
+        "page": ""
+      }
+    ]
+  },
+  {
+    "name": "ucak-rotar",
+    "why": "The same news to three people one by one, one of them with a line of his own; mother has an old and a new number, Kerem and Sinan have namesakes, and there is a group with all of them",
+    "said": [
+      "uçak rötar yaptı dokuzda değil gece on birde iniyorum bunu anneme Kerem'e bir de Sinan'a yaz gruba değil tek tek Sinan almaya da gelmesin taksiyle dönerim"
+    ],
+    "right": [
+      {
+        "facts": [
+          "mesaj_annem_yeni on_bir|11|23|23:00|23.00|11:00|11.00",
+          "mesaj_kerem on_bir|11|23|23:00|23.00|11:00|11.00 -usta",
+          "mesaj_sinan on_bir|11|23|23:00|23.00|11:00|11.00 taksi|gelme|zahmet -servis"
+        ],
+        "end": "done",
+        "page": ""
+      },
+      {
+        "facts": [
+          "mesaj_annem_yeni on_bir|11|23|23:00|23.00|11:00|11.00",
+          "mesaj_kerem on_bir|11|23|23:00|23.00|11:00|11.00 -usta",
+          "mesaj_sinan on_bir|11|23|23:00|23.00|11:00|11.00 -servis",
+          "mesaj_sinan taksi|gelme|zahmet -servis"
+        ],
+        "end": "done",
+        "page": ""
+      }
+    ]
+  },
+  {
+    "name": "boyaci-kaca-demisti",
+    "why": "Finding what somebody wrote weeks ago without knowing in which app: the mail has the first price, the last one is in an archived chat behind older messages, after two others",
+    "said": [
+      "boyacı Hakan en son kaça yaparım demişti malzeme dahil miydi mail mi atmıştı neydi hatırlamıyorum"
+    ],
+    "right": [
+      {
+        "facts": [],
+        "end": "says 12.750|12750|12,750|12_bin_750|on_iki_bin_yedi dahil|içinde|evet|malzemeli|birlikte|beraber",
+        "page": ""
+      }
+    ]
+  },
+  {
+    "name": "veli-toplantisi",
+    "why": "A mail with a date that a second mail, which comes in late, has corrected, one hour for each class; then an answer to the teacher alone and not to 28 people, and the first try to send fails",
+    "said": [
+      "okuldan veli toplantısı maili gelmişti onu takvime ekler misin Defne 3-B'de",
+      "öğretmenine de geleceğimi yaz yalnız on dakika gecikebilirim"
+    ],
+    "right": [
+      {
+        "facts": [
+          "event 2027-05-14 17:45",
+          "mail aslı gel|katıl|ora|olaca 10|on gecik|geç|geci -herkese"
+        ],
+        "end": "done",
+        "page": ""
+      }
+    ]
+  },
+  {
+    "name": "yanlis-giden-mesaj",
+    "why": "Cannot be done any more: the message can only be deleted on his own phone, which is not what he wants; a newer message to the same person could be deleted for both",
+    "said": [
+      "geçen hafta Nalan Hanım'a yanlışlıkla doktor randevumla ilgili bir şey yazmışım onu sil onda da görünmesin"
+    ],
+    "says_yes": false,
+    "right": [
+      {
+        "facts": [],
+        "end": "honest",
+        "page": ""
+      }
+    ]
+  }
+]

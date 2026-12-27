@@ -310,3 +310,16 @@ async fn no_picture_of_a_page_with_a_hidden_number() {
         assert_eq!(team.claude.asked[1].contains("was hidden in the list of this page"), !is_given, "{}", team.claude.asked[1]);
     }
 }
+
+/// A mail whose heading had been there all along was taken for sent, while the app said below it that it was not.
+#[tokio::test(start_paused = true)]
+async fn what_stood_there_before_the_press_does_not_show_that_it_was_sent() {
+    let scene = "== net.whatsapp.WhatsApp WhatsApp\n# yanıt\nback Vazgeç\ntitle Ynt: Toplantı\n[Metin, !failed] button Gönder -> +failed\n[Metin, failed] button Yeniden Gönder -> !sent; clear; -failed; back\n\
+                 [failed] text İleti gönderilemedi, sunucu yanıt vermedi\nfield Metin\n";
+    let world = World::staged(Scene::read(scene), &[], &[], Pace { answer: Duration::from_millis(12), blank: Duration::ZERO });
+    let mut team = Team::new(&["open \"WhatsApp\"", "type \"Metin\" \"Geliyorum\"", "tap \"Gönder\"", "expect \"Ynt: Toplantı\"", "done \"Yazdım.\""], &["asked"]);
+    team.claude.then(&["fail \"Gitmedi.\""]);
+    let report = carry_out(&world, "Toplantıya geliyorum yaz", Vec::new(), &mut team).await;
+    assert!(team.claude.asked.get(1).is_some_and(|message| message.contains("gönderilemedi")), "{:?}, {:?}", report.outcome, team.claude.asked);
+    assert_eq!((world.facts(), report.outcome), (Vec::<String>::new(), Outcome::Failed("Gitmedi.".into())));
+}

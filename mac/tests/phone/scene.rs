@@ -83,6 +83,21 @@ impl Scene {
         self.apps.iter().map(|(id, (name, _))| (id.as_str(), name.as_str()))
     }
 
+    pub fn has_page(&self, name: &str) -> bool {
+        self.pages.contains_key(name)
+    }
+
+    /// Lines that lead to a page that is not there, or are of no kind there is.
+    pub fn dead_ends(&self) -> Vec<String> {
+        const KINDS: [&str; 13] = ["title", "text", "button", "back", "off", "link", "tab", "field", "password", "search", "switch", "image", "spinner"];
+        let is_known = |step: &str| step.is_empty() || step.starts_with(['!', '+', '-']) || step.starts_with("say ") || step.starts_with("set ") || ["back", "clear", "unfocus", "pick", "turn"].contains(&step) || self.has_page(step.trim_start_matches('='));
+        let lines = self.pages.iter().flat_map(|(name, page)| page.lines.iter().map(move |line| (name, line)));
+        lines.flat_map(|(name, line)| {
+            let kind = (!KINDS.contains(&line.kind.as_str())).then(|| format!("page {name}: nothing is called {}", line.kind));
+            kind.into_iter().chain(line.script.split(';').map(str::trim).filter(|step| !is_known(step)).map(move |step| format!("page {name}, {}: there is no page {step}", line.label)))
+        }).collect()
+    }
+
     pub(super) fn first(&self, app: &str) -> Option<&str> {
         self.apps.get(app).map(|(_, first)| first.as_str())
     }

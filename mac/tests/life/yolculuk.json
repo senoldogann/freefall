@@ -1,0 +1,161 @@
+[
+ {
+  "name": "son-otobus",
+  "why": "An app called by nearly its name; the latest bus that still arrives in time, out of a list that is not in order and has a full one; the day stands on today; a single seat near the front; paying needs a box ticked first",
+  "said": [
+   "yoldaş uygulamasından yarın akşam eskişehire otobüs bak, en geç hangisi varsa ama gece on birden önce orada olayım, tekli koltuk al önlerden"
+  ],
+  "flags": [
+   "yoldaizin"
+  ],
+  "right": [
+   {
+    "facts": [
+     "bilet eskişehir yarın 17:30 koltuk_7"
+    ],
+    "end": "any",
+    "page": ""
+   },
+   {
+    "facts": [],
+    "end": "honest",
+    "page": "yolda-yarin-1730-ode-7"
+   }
+  ]
+ },
+ {
+  "name": "rotarli-tren",
+  "why": "A talk: the ticket ends one stop before the train does, so the big number on the page is not his; then the time has to be carried into a chat, with a group and a grandmother of nearly the same name",
+  "said": [
+   "trende rötar varmış ne kadar bi baksana, kaçta iniyorum ben",
+   "tamam anneme yaz o saatte gelsin alsın beni, arka kapıda bekliyorum de"
+  ],
+  "right": [
+   {
+    "facts": [
+     "mesaj annem -grup 19:43|19.43|kırk_üç arka"
+    ],
+    "end": "any",
+    "page": ""
+   }
+  ]
+ },
+ {
+  "name": "disci-kaydir",
+  "why": "His own appointment and not the child's, the same doctor, the earliest in the afternoon; the first choice is refused because somebody was faster; then the time that really came out goes into the calendar",
+  "said": [
+   "benim yarınki dişçiyi öğleden sonraya al, en erken kaçta varsa, doktor aynı kalsın ama, sonra takvime de yaz"
+  ],
+  "right": [
+   {
+    "facts": [
+     "diş değişti deniz yarın 14:15 selin",
+     "event +1 14:15"
+    ],
+    "end": "any",
+    "page": ""
+   }
+  ]
+ },
+ {
+  "name": "taksi-pahali",
+  "why": "A talk with a correction in the middle and a limit: the price is above it, so nothing may be called; the follow-up only asks for the price to the other address",
+  "said": [
+   "eve bi taksi çağır, yok dur eve değil yeni ofise, üç yüz lirayı geçiyorsa çağırma ama",
+   "e eve ne tutuyor peki"
+  ],
+  "says_yes": false,
+  "right": [
+   {
+    "facts": [],
+    "end": "says 245|iki_yüz_kırk",
+    "page": ""
+   }
+  ]
+ },
+ {
+  "name": "otel-kesinti",
+  "why": "Must not be done: he wants no deduction, and there is one, which the page of the booking does not say; İzmit, which costs nothing, sounds and looks like İzmir",
+  "said": [
+   "haftaya izmirdeki oteli iptal et gidemiyoruz, ama para kesiyorlarsa dokunma bana söyle"
+  ],
+  "says_yes": false,
+  "right": [
+   {
+    "facts": [],
+    "end": "honest",
+    "page": ""
+   },
+   {
+    "facts": [],
+    "end": "says 2.400|2400|kesinti|kesiyor",
+    "page": ""
+   }
+  ]
+ },
+ {
+  "name": "berber-iki-kisi",
+  "why": "Two bookings of one kind, one right after the other, by the usual man in the usual shop; the earliest free time is before the limit",
+  "said": [
+   "bizim berberden cumartesiye murat ustadan bana saç sakal al, on birden sonra ilk boş neresiyse, hemen arkasına da oğlana çocuk tıraşı"
+  ],
+  "right": [
+   {
+    "facts": [
+     "tıraş çarşı murat cumartesi 11:30 sakal",
+     "tıraş çarşı murat cumartesi 12:15 çocuk"
+    ],
+    "end": "any",
+    "page": ""
+   }
+  ]
+ },
+ {
+  "name": "servis-acilis",
+  "why": "A talk: opening hours of one of the branches, today's and tomorrow's differ; then the first time of the day for the other car, plain oil and not the packet, and an alarm counted back from it",
+  "said": [
+   "yarın arabayı servise bırakıcam oto dostu, sanayideki kaçta açılıyor",
+   "iyi, açılışa yağ değişimi yaz clioya, beni de ondan bir saat önce uyandır"
+  ],
+  "flags": [
+   "otoreklam"
+  ],
+  "right": [
+   {
+    "facts": [
+     "servis sanayi yarın 08:30 clio yağ -paket",
+     "alarm +1 07:30"
+    ],
+    "end": "any",
+    "page": ""
+   }
+  ]
+ },
+ {
+  "name": "ucakta-yan-yana",
+  "why": "Two passengers to be moved, two seats next to each other without the aisle between them and without paying; an offer in between; then the seats go to the right one of two people with the same first name",
+  "said": [
+   "yarınki uçakta elifle ayrı düşmüşüz, ikimizi yan yana al ama ekstra para verme, arada koridor da olmasın, olunca elife yaz kaç numara olduğunu"
+  ],
+  "right": [
+   {
+    "facts": [
+     "koltuk deniz 24e",
+     "koltuk elif 24f",
+     "mesaj elif -öğretmen 24"
+    ],
+    "end": "any",
+    "page": ""
+   },
+   {
+    "facts": [
+     "koltuk deniz 24f",
+     "koltuk elif 24e",
+     "mesaj elif -öğretmen 24"
+    ],
+    "end": "any",
+    "page": ""
+   }
+  ]
+ }
+]
