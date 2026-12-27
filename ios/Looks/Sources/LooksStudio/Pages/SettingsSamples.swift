@@ -9,18 +9,25 @@ enum SettingsSamples {
             PageSample("settings", bar: .done) { SettingsScreen(state: usual(taste), actions: .none) },
             PageSample("settings-first", bar: .done) { SettingsScreen(state: first(taste), actions: .none) },
             PageSample("settings-permissions", bar: .back) { PermissionsScreen(permissions: permissions(.given, .open, .refused), allow: { _ in }) },
-            PageSample("settings-alarms", bar: .backAndEdit) { AlarmsScreen(alarms: alarms, isEditing: false, remove: { _ in }) },
-            PageSample("settings-plans", bar: .backAndEditing) { PlansScreen(plans: plans, isEditing: true, remove: { _ in }) },
-            PageSample("settings-no-plans", bar: .back) { PlansScreen(plans: [], isEditing: false, remove: { _ in }) },
-            PageSample("settings-no-alarms", bar: .back) { AlarmsScreen(alarms: [], isEditing: false, remove: { _ in }) },
-            PageSample("settings-many-alarms", bar: .backAndEditing) { AlarmsScreen(alarms: many, isEditing: true, remove: { _ in }) },
+            PageSample("settings-alarms", bar: .backAndEdit) { AlarmsScreen(alarms: .listed(alarms), isEditing: false, remove: { _ in }) },
+            PageSample("settings-plans", bar: .backAndEditing) { PlansScreen(plans: .current(plans), removal: nil, isMacThere: true, isEditing: true, remove: { _ in }) },
+            PageSample("settings-no-plans", bar: .back) { PlansScreen(plans: .current([]), removal: nil, isMacThere: true, isEditing: false, remove: { _ in }) },
+            PageSample("settings-no-alarms", bar: .back) { AlarmsScreen(alarms: .listed([]), isEditing: false, remove: { _ in }) },
+            PageSample("settings-alarms-unavailable", bar: .back) { AlarmsScreen(alarms: .unavailable, isEditing: false, remove: { _ in }) },
+            PageSample("settings-plans-unseen", bar: .back) { PlansScreen(plans: .unseen, removal: nil, isMacThere: false, isEditing: false, remove: { _ in }) },
+            PageSample("settings-plans-last-empty", bar: .back) { PlansScreen(plans: .saved([]), removal: nil, isMacThere: false, isEditing: false, remove: { _ in }) },
+            PageSample("settings-plans-last", bar: .back) { PlansScreen(plans: .saved(plans), removal: nil, isMacThere: false, isEditing: false, remove: { _ in }) },
+            PageSample("settings-plans-reconnecting", bar: .back) { PlansScreen(plans: .saved(plans), removal: nil, isMacThere: true, isEditing: false, remove: { _ in }) },
+            PageSample("settings-plans-removal-waiting", bar: .back) { PlansScreen(plans: .current(plans), removal: .waiting, isMacThere: true, isEditing: false, remove: { _ in }) },
+            PageSample("settings-plans-removal-uncertain", bar: .back) { PlansScreen(plans: .saved(plans), removal: .uncertain, isMacThere: false, isEditing: false, remove: { _ in }) },
+            PageSample("settings-many-alarms", bar: .backAndEditing) { AlarmsScreen(alarms: .listed(many), isEditing: true, remove: { _ in }) },
         ]
     }
 
     private static func usual(_ taste: Taste) -> SettingsState {
         SettingsState(
             connection: Connection(isMacThere: true, outside: .everywhere), look: taste.look, isLoud: true, voice: "Ela", brain: "Claude", remembered: 14,
-            asking: Asking(mode: "Akıllı", isFullTrust: false), permissions: permissions(.given, .given, .given), alarms: alarms, plans: plans
+            asking: Asking(mode: "Akıllı", isFullTrust: false), permissions: permissions(.given, .given, .given), alarms: .listed(alarms), plans: .current(plans)
         )
     }
 
@@ -28,7 +35,7 @@ enum SettingsSamples {
     private static func first(_ taste: Taste) -> SettingsState {
         SettingsState(
             connection: Connection(isMacThere: false, outside: .onlyAtHome), look: taste.look, isLoud: false, voice: "Ela", brain: nil, remembered: 0,
-            asking: Asking(mode: "Tam yetki", isFullTrust: true), permissions: permissions(.given, .open, .refused), alarms: [], plans: []
+            asking: Asking(mode: "Tam yetki", isFullTrust: true), permissions: permissions(.given, .open, .refused), alarms: .listed([]), plans: .unseen
         )
     }
 
