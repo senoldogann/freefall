@@ -32,6 +32,11 @@ struct KeptFile<Content: Codable & Sendable>: Sendable {
     @concurrent
     func write(_ content: Content) async throws { try put(content) }
 
+    /// Gone from the disk, not only emptied. Nothing there is already gone.
+    func erase() throws {
+        do { try FileManager.default.removeItem(at: file) } catch CocoaError.fileNoSuchFile {}
+    }
+
     /// The same for whoever may not go on before it is on the disk.
     func put(_ content: Content) throws {
         // iOS does not make this folder by itself

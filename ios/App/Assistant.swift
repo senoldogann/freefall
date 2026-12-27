@@ -857,6 +857,8 @@ final class Assistant {
             visitor.macCame()
             link.send(.settings(WireSettings(trust.current(at: .now))))
             if let address = PrivateNetwork.address { link.send(.place(address, port: ownWay.state.port)) }
+            // before what he has asked for since, or it would end that
+            if let stopped { link.send(.stop(stopped)) }
         }
         job?.need = nil
         // what the phone does or asks by itself has no need of the Mac, even while a job of the Mac is under way
@@ -1084,7 +1086,11 @@ final class Assistant {
             return
         }
         // it was stopped while the Mac could not hear it
-        guard news.id != stopped else { return link.send(.stop(news.id)) }
+        guard news.id != stopped else {
+            // while the Mac does what he asked for since, a stop would end that. It tells of the job once more afterwards
+            if errand == nil { link.send(.stop(news.id)) }
+            return
+        }
         let isNew = job?.id != news.id && news.hasJustBegun
         job = news
         guard !isBusy(besides: news) else { return }
@@ -1140,6 +1146,7 @@ final class Assistant {
         readPast()
         past.removeAll { forgotten.concerns($0.request) || forgotten.concerns($0.answer ?? $0.result) }
         keepPast()
+        hands.people.forget(forgotten)
     }
 
     /// If it cannot be read now, the next time it can.

@@ -96,6 +96,17 @@ public struct Forgotten: Decodable, Equatable, Sendable {
         }
     }
 
+    /// What is left of whom the phone has learned to mean by a name, kept under the name as it was heard, joined up:
+    /// "fatmahanim". A name that is forgotten takes its longer and shorter forms with it; to ask once more is the
+    /// whole cost of taking one too many.
+    public func leaving(_ known: [String: String]) -> [String: String] {
+        guard !isEverything else { return [:] }
+        // as the keys were made, whole and word by word; under three letters it is another word, not a name
+        let gone = traces.flatMap { [PersonFinder.letters($0)] + words(in: $0).map { PersonFinder.letters($0.said) } }
+            .filter { $0.count >= 3 }
+        return known.filter { key, _ in !gone.contains { $0.hasPrefix(key) || key.hasPrefix($0) } }
+    }
+
     private static func isForm(_ said: String, of name: String) -> Bool {
         // before an ending "ortak" is "ortağ", and "oğul" is "oğl"
         let soft: [Character: Character] = ["k": "g", "p": "b", "t": "d"]
