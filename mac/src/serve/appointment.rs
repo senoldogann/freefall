@@ -9,9 +9,10 @@ use super::{APP, ServeError, Service, now, shift};
 use crate::afar::Reach;
 use crate::companion::{Companion, ToApp};
 use crate::core::catalog::Catalog;
-use crate::core::schedule::Plan;
+use crate::core::schedule::{self, Plan, Said};
 use crate::jobs;
 use crate::phone::Phone;
+use crate::store::StoreError;
 
 /// How often to look for an app that was just opened.
 const GLANCE: Duration = Duration::from_millis(250);
@@ -19,15 +20,27 @@ const GLANCE: Duration = Duration::from_millis(250);
 /// Long enough for the app to say what came of a plan before the phone goes back to sleep.
 pub(super) const TIME_TO_SAY_IT: Duration = Duration::from_secs(12);
 
+/// Whoever opens the app wants to say something himself. What is owed to him waits until he has been quiet for so long.
+pub(super) const BEFORE_OWED: Duration = Duration::from_secs(5);
+
 const TIME_TO_APPEAR: Duration = Duration::from_secs(6);
 
+/// Begun, and it is not certain what became of it.
+const NOT_CERTAIN: &str = "Planladığın şeyi başlattım ama ne olduğunu bilmiyorum.";
+
 /// What the owner hears of it.
-fn report(plan: &Plan, result: ToApp) -> ToApp {
+fn said(result: &ToApp) -> Said {
     let (text, has_worked) = match result {
-        ToApp::Done { text } | ToApp::Answer { text } => (text, true),
-        ToApp::Failed { text } => (text, false),
-        _ => (String::new(), false),
+        // what was done and shows by itself has no words
+        ToApp::Done { text } | ToApp::Answer { text } => (text.clone(), true),
+        ToApp::Failed { text } if !text.is_empty() => (text.clone(), false),
+        _ => (NOT_CERTAIN.into(), false),
     };
+    Said { text, has_worked }
+}
+
+fn report(plan: &Plan, result: ToApp) -> ToApp {
+    let Said { text, has_worked } = said(&result);
     ToApp::Report { request: plan.task.clone(), text, has_worked }
 }
 
@@ -42,9 +55,15 @@ impl Service {
         let id = shift::fresh_id();
         let wish = Wish { id: &id, is_watched: false, request: &plan.task, words: &plan.words, is_called: true, is_new_talk: true, page: None, share: None };
         let result = self.fulfil(wish, None, reach.again(), catalog, Some(app)).await?;
+        self.write_result(plan, result.as_ref())?;
         self.put_away(&id)?;
         match result {
-            Some(result) => app.send(report(plan, result)),
+            // the debt goes in the same moment the report is sent; if the line breaks just then, it is lost, as
+            // before. A sign that the app has it would be a new message, and that is not worth it now
+            Some(result) => {
+                self.debts.told_latest(plan.id)?;
+                app.send(report(plan, result));
+            }
             None => self.carry_on(true, reach, catalog, Some(app)).await?,
         }
         Ok(())
@@ -63,6 +82,7 @@ impl Service {
         let id = shift::fresh_id();
         let wish = Wish { id: &id, is_watched: false, request: &plan.task, words: &plan.words, is_called: true, is_new_talk: true, page: None, share: None };
         let result = self.fulfil(wish, None, Reach::Here(phone), catalog, app.as_mut()).await?;
+        self.write_result(plan, result.as_ref())?;
         self.put_away(&id)?;
         let is_left_to_him = result.is_none();
         if is_left_to_him {
@@ -78,8 +98,13 @@ impl Service {
             }
         }
         match (&*app, result) {
-            (Some(app), Some(result)) => app.send(report(plan, result)),
+            // as from afar: told on the spot, the debt goes with the sending
+            (Some(app), Some(result)) => {
+                self.debts.told_latest(plan.id)?;
+                app.send(report(plan, result));
+            }
             (Some(_), None) => self.carry_on(true, Reach::Here(phone), catalog, app.as_mut()).await?,
+            // nobody to tell: the debt stands until the app is there again
             (None, _) => {}
         }
         if was_locked && !phone.ask_whether_locked().await? {
@@ -91,6 +116,38 @@ impl Service {
             self.runner.make_way(&mut self.jobs)?;
             self.runner.step_aside(now());
         }
+        Ok(())
+    }
+
+    /// What became of a plan is written to its debt as soon as it is known. A plan that became a job is told by the
+    /// job, so its debt goes when the job has it.
+    fn write_result(&mut self, plan: &Plan, result: Option<&ToApp>) -> Result<(), StoreError> {
+        match result {
+            Some(result) => self.debts.settle(plan.id, said(result)),
+            None => self.debts.told_latest(plan.id),
+        }
+    }
+
+    /// Tells what is owed, oldest first and one at a time, when the app is there and nothing else is being said.
+    /// The debt goes in the same moment the report is sent, as on the spot.
+    pub(super) fn tell_owed(&mut self, app: Option<&Companion>) -> Result<(), ServeError> {
+        let Some(app) = app else { return Ok(()) };
+        self.debts.keep(now())?;
+        // a plan that became a job is told by the job; if the service ended before its debt could go, it goes now
+        for debt in schedule::to_tell(self.debts.all(), self.plans.all(), now()) {
+            if debt.result.is_none() && jobs::unfinished(&self.jobs, &debt.words, true).is_some() {
+                self.debts.told(debt.plan, debt.at)?;
+            }
+        }
+        if self.owed_told.is_some_and(|at| at.elapsed() < TIME_TO_SAY_IT) {
+            return Ok(());
+        }
+        let Some(debt) = schedule::to_tell(self.debts.all(), self.plans.all(), now()).into_iter().next() else { return Ok(()) };
+        let Said { text, has_worked } = debt.result.clone().unwrap_or_else(|| Said { text: NOT_CERTAIN.into(), has_worked: false });
+        self.debts.told(debt.plan, debt.at)?;
+        self.owed_told = Some(Instant::now());
+        info!(plan = debt.plan, has_worked, "owed report told");
+        app.send(ToApp::Report { request: debt.task, text, has_worked });
         Ok(())
     }
 }

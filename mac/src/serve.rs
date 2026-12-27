@@ -43,7 +43,7 @@ use crate::jobs::Runner;
 use crate::keeper::Keeper;
 use crate::phone::{self, Phone, PhoneError};
 use crate::setup;
-use crate::store::{self, Apps, Choices, Habits, Jobs, Layouts, Plans, StoreError};
+use crate::store::{self, Apps, Choices, Debts, Habits, Jobs, Layouts, Plans, StoreError};
 use crate::way::{self, Kind, Route, Way};
 use ahead::Ahead;
 use asleep::reach;
@@ -100,6 +100,8 @@ pub async fn serve(udid: &str) -> Result<(), ServeError> {
         judge: judge(&thinker),
         brains,
         plans: Plans::load(&seal)?,
+        debts: Debts::load(&seal)?,
+        owed_told: None,
         layouts: Layouts::load(&seal)?,
         is_passcode_wrong: false,
         is_paired: false,
@@ -249,6 +251,10 @@ struct Service {
     /// Whom the owner lets think.
     brains: Brains,
     plans: Plans,
+    /// The reports that are owed for plans that came due, until the owner has heard them.
+    debts: Debts,
+    /// When an owed report was told last, so the next one does not cut it off.
+    owed_told: Option<Instant>,
     layouts: Layouts,
     /// The phone refused the passcode; trying it again could lock the owner out.
     is_passcode_wrong: bool,
@@ -623,7 +629,11 @@ impl Service {
                     }
                     self.watch(Reach::Here(&mut phone), &catalog, app.as_mut()).await?;
                     self.lock_again(&mut phone, app.is_some()).await?;
+                    if !is_speaking && hearing.is_none() && guess.is_none() && locked.is_none() && came_in.elapsed() > appointment::BEFORE_OWED && !self.has_work(app.is_some()) {
+                        self.tell_owed(app.as_ref())?;
+                    }
                     while let Some(plan) = schedule::due(self.plans.all(), now()).filter(|_| locked.is_some() || !self.runner.is_undisturbed(&self.jobs, now())) {
+                        self.debts.owe(&plan, now())?;
                         self.plans.begin(plan.id, now())?;
                         let begun = Instant::now();
                         self.keep_appointment(&plan, &mut phone, &catalog, &mut app).await?;

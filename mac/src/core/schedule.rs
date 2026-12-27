@@ -125,6 +125,75 @@ pub fn add(plans: &[Plan], when: When, task: &str, words: &str, now: DateTime) -
     plans.iter().cloned().chain([plan]).collect()
 }
 
+/// A report that is owed for a plan that came due. It is no plan any more, so it stands on a shelf of its own beside
+/// the plans: a daily plan is planned again and owes a report at the same time, and a plan for once is over and must
+/// not stand on the page of plans, in what the model is told, or in `due`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Owed {
+    pub plan: u32,
+    pub task: String,
+    /// What the owner said, to know the job this plan became, if it became one.
+    #[serde(default)]
+    pub words: String,
+    /// When it came due.
+    pub at: DateTime,
+    /// `None` as long as nobody knows what became of it.
+    pub result: Option<Said>,
+}
+
+/// What the owner is to hear of a plan.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Said {
+    pub text: String,
+    pub has_worked: bool,
+}
+
+/// A debt for this plan. If the service ends between the debt and `plans.begin`, `due` finds the plan again within
+/// its minutes and that debt is replaced, not doubled. An older debt that is still owed, settled or not, stands:
+/// each time a plan comes due is owed its own sentence.
+pub fn owed(all: &[Owed], plan: &Plan, now: DateTime) -> Vec<Owed> {
+    let debt = Owed { plan: plan.id, task: plan.task.clone(), words: plan.words.clone(), at: now, result: None };
+    let same_try = |debt: &Owed| debt.plan == plan.id && debt.result.is_none() && debt.at.saturating_add(LATEST.minutes()) >= now;
+    all.iter().filter(|debt| !same_try(debt)).cloned().chain([debt]).collect()
+}
+
+/// The newest debt of this plan once what became of it is known.
+pub fn settled(all: &[Owed], plan: u32, result: Said) -> Vec<Owed> {
+    let newest = all.iter().filter(|debt| debt.plan == plan && debt.result.is_none()).map(|debt| debt.at).max();
+    all.iter().map(|debt| if debt.plan == plan && Some(debt.at) == newest { Owed { result: Some(result.clone()), ..debt.clone() } } else { debt.clone() }).collect()
+}
+
+/// The debts once this one has been told.
+pub fn told(all: &[Owed], plan: u32, at: DateTime) -> Vec<Owed> {
+    all.iter().filter(|debt| !(debt.plan == plan && debt.at == at)).cloned().collect()
+}
+
+/// The debts once the newest of this plan has been told, or has become a job that tells it itself.
+pub fn told_latest(all: &[Owed], plan: u32) -> Vec<Owed> {
+    match all.iter().filter(|debt| debt.plan == plan).map(|debt| debt.at).max() {
+        Some(at) => told(all, plan, at),
+        None => all.to_vec(),
+    }
+}
+
+/// After this long a debt is dropped without a word: nobody wants to hear on Friday of Monday's weather.
+const TOO_OLD: i64 = 2;
+
+/// The debts that are still worth telling.
+pub fn kept(all: &[Owed], now: DateTime) -> Vec<Owed> {
+    all.iter().filter(|debt| debt.at.saturating_add(TOO_OLD.days()) > now).cloned().collect()
+}
+
+/// What is to be told now, oldest first. A debt nobody knows the end of is told as begun and not certain, unless its
+/// plan still waits to be begun (`since` before the debt): then the plan may yet run and tell its own end.
+pub fn to_tell(all: &[Owed], plans: &[Plan], now: DateTime) -> Vec<Owed> {
+    let mut debts = kept(all, now);
+    // waiting to be begun only counts while `due` would still take it; after its minutes it is begun and not certain
+    debts.retain(|debt| debt.result.is_some() || !plans.iter().any(|plan| plan.id == debt.plan && plan.since < debt.at && debt.at.saturating_add(LATEST.minutes()) >= now));
+    debts.sort_by_key(|debt| debt.at);
+    debts
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -167,5 +236,42 @@ mod tests {
         let plans = begun(&plans, 1, time("2026-12-25T08:01:00"));
         assert_eq!(task(&plans, "2026-12-26T08:01:00"), None);
         assert_eq!(task(&plans, "2026-12-28T08:01:00").as_deref(), Some("hava"));
+    }
+
+    #[test]
+    fn a_plan_that_came_due_owes_exactly_one_sentence() {
+        let made = time("2026-12-24T07:00:00");
+        let plans = add(&[], parse("daily 08:00").expect("valid"), "hava", "", made);
+        let plan = due(&plans, time("2026-12-24T08:00:00")).expect("due");
+        // the debt stands before the plan is begun, and a second try replaces it instead of doubling it
+        let debts = owed(&[], &plan, time("2026-12-24T08:00:00"));
+        let debts = owed(&debts, &plan, time("2026-12-24T08:01:00"));
+        assert_eq!(debts.len(), 1);
+        // while the plan still waits to be begun, nothing is told: it may yet run
+        assert!(to_tell(&debts, &plans, time("2026-12-24T08:02:00")).is_empty());
+        // begun and then cut off, by an error or the end of the service: begun, and not certain
+        let plans = begun(&plans, plan.id, time("2026-12-24T08:01:00"));
+        let tell = to_tell(&debts, &plans, time("2026-12-24T08:02:00"));
+        assert_eq!(tell.len(), 1);
+        assert_eq!(tell[0].result, None);
+        // known at last, and told: nothing is owed any more
+        let debts = settled(&debts, plan.id, Said { text: "Güneşli.".into(), has_worked: true });
+        assert_eq!(to_tell(&debts, &plans, time("2026-12-24T08:03:00"))[0].result.as_ref().map(|said| said.text.as_str()), Some("Güneşli."));
+        assert!(told_latest(&debts, plan.id).is_empty());
+        // two days after its time a debt is dropped without a word, settled or not
+        assert!(kept(&debts, time("2026-12-26T08:02:00")).is_empty());
+        assert!(to_tell(&debts, &plans, time("2026-12-26T08:02:00")).is_empty());
+        assert_eq!(kept(&debts, time("2026-12-26T08:00:00")).len(), 1);
+        // the next day owes its own sentence and does not take yesterday's away
+        let debts = owed(&debts, &plan, time("2026-12-25T08:00:00"));
+        assert_eq!(debts.len(), 2);
+        assert_eq!(to_tell(&debts, &plans, time("2026-12-25T08:01:00")).len(), 1, "today's may still run");
+        let plans = begun(&plans, plan.id, time("2026-12-25T08:00:00"));
+        assert_eq!(to_tell(&debts, &plans, time("2026-12-25T08:01:00")).len(), 2);
+        // a debt whose plan was never begun and whose minutes are over is told as not certain, not dropped
+        let waiting = owed(&[], &plan, time("2026-12-24T08:00:00"));
+        let unbegun = add(&[], parse("daily 08:00").expect("valid"), "hava", "", made);
+        assert!(to_tell(&waiting, &unbegun, time("2026-12-24T08:20:00")).is_empty());
+        assert_eq!(to_tell(&waiting, &unbegun, time("2026-12-24T09:00:00")).len(), 1);
     }
 }

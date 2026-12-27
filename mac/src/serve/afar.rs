@@ -10,6 +10,7 @@ use tokio::sync::watch;
 use tokio::task::JoinHandle;
 use tracing::{info, warn};
 
+use super::appointment::BEFORE_OWED;
 use super::asleep::{go_over, reach};
 use super::heed::within;
 use super::talk::Guess;
@@ -282,6 +283,9 @@ impl Service {
                 _ = ticks.tick() => {
                     self.look_at_limit();
                     self.catch_up(guess, app.as_ref())?;
+                    if is_quiet && last_heard.elapsed() > BEFORE_OWED && !self.has_work(true) {
+                        self.tell_owed(app.as_ref())?;
+                    }
                     let is_watching = self.runner.is_watching(now());
                     if is_ready && is_quiet
                         && let Some(line) = app.as_mut()
@@ -292,6 +296,7 @@ impl Service {
                             self.watch(reach.again(), &catalog, Some(line)).await?;
                         }
                         while let Some(plan) = schedule::due(self.plans.all(), now()).filter(|_| !self.runner.is_undisturbed(&self.jobs, now())) {
+                            self.debts.owe(&plan, now())?;
                             self.plans.begin(plan.id, now())?;
                             self.keep_appointment_from_afar(&plan, reach.again(), &catalog, line).await?;
                             last_heard = Instant::now();
