@@ -1,4 +1,5 @@
-# jktcp 0.1.8 from crates.io, changed in one point: a port that does not answer holds up nobody else (`begin_connect`).
+# jktcp 0.1.8 from crates.io, changed so that a port that does not answer holds up nobody else (`begin_connect`), the peer may
+# send large pieces, a busy line sends nothing twice, and an idle tunnel sets no timer (`process_tcp_packet`).
 # Its two tests that need root and a TUN device are left out.
 
 [package]

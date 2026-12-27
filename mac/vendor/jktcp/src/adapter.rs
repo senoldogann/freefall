@@ -296,13 +296,15 @@ impl Adapter {
 
         loop {
             self.process_tcp_packet().await?;
+            // Before the status is read: once this has given up, nothing wakes the next turn.
+            self.check_syns().await?;
             match self.get_status(host_port)? {
                 ConnectionStatus::Connected => break,
                 ConnectionStatus::Error(e) => {
                     self.abandon(host_port);
                     return Err(std::io::Error::new(e, "failed to connect"));
                 }
-                ConnectionStatus::WaitingForSyn => self.check_syns().await?,
+                ConnectionStatus::WaitingForSyn => {}
             }
         }
 
@@ -641,6 +643,8 @@ impl Adapter {
     // -----------------------------------------------------------------------
 
     pub(crate) async fn process_tcp_packet(&mut self) -> Result<(), std::io::Error> {
+        // Only what is under way can have to be repeated, so an idle tunnel wakes nobody.
+        let has_pending_work = self.has_pending_work();
         tokio::select! {
             ip_packet = self.read_ip_packet() => {
                 let (protocol, payload) = ip_packet?;
@@ -657,7 +661,7 @@ impl Adapter {
             }
             // Short timeout so retransmissions fire in the AdapterStream case
             // (the AdapterHandle has a 1ms tick that calls write_buffer_flush directly).
-            _ = crate::time::sleep(std::time::Duration::from_millis(500)) => {
+            _ = crate::time::sleep(std::time::Duration::from_millis(500)), if has_pending_work => {
                 self.check_retransmissions().await
             }
         }
@@ -1335,6 +1339,25 @@ mod tests {
         });
         assert_eq!(got.len(), sent.len());
         assert!(got == sent, "every byte in its order");
+    }
+
+    /// The peer repeats a FIN that was lost. It is heard whenever it comes, though nothing here looks for it.
+    #[tokio::test(start_paused = true)]
+    async fn a_late_fin_ends_an_idle_connection() {
+        let (adapter_end, test_end) = tokio::io::duplex(1 << 16);
+        let (mut test_rx, mut test_tx) = tokio::io::split(test_end);
+        let mut adapter = Adapter::new(Box::new(TestTransport(adapter_end)), IpAddr::V6(HOST_IP), IpAddr::V6(PEER_IP));
+        let hp = handshake(&mut adapter, &mut test_rx, &mut test_tx).await;
+
+        let start = Instant::now();
+        let (end, ()) = tokio::join!(adapter.recv(hp), async {
+            tokio::time::sleep(Duration::from_secs(60)).await;
+            let fin = TcpFlags { fin: true, ack: true, ..Default::default() };
+            test_tx.write_all(&peer_ipv6_pkt(hp, PEER_ISN + 1, 0, fin, &[])).await.unwrap();
+        });
+        assert_eq!(end.unwrap_err().kind(), ErrorKind::UnexpectedEof);
+        assert_eq!(start.elapsed(), Duration::from_secs(60));
+        assert_eq!(read_pkt(&mut test_rx).await.acknowledgment_number, PEER_ISN + 2);
     }
 
     /// After the RTO elapses without an ACK, the same segment is retransmitted
