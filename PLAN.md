@@ -88,6 +88,9 @@ line 3 is one day of his and runs beside it, and line 4 keeps its date, because 
    a. The way in made by the phone itself. Others walk it since the autumn (research_notes/2026-12-28-no-computer-news.md): an app offers itself as a host, iOS lists it under
       Developer Mode, and the switch itself is said to appear while the app waits, also on a phone that never saw a computer. First on the owner's phone: Freefall pairs with it, goes in with
       that pairing instead of the Mac's, and brings the developer image. Proof: a request done with the Mac's pairing taken away. Then the same on a phone that never saw a Mac.
+      The pairing is proved on the phone, 2026-12-28 (#157): "Pair with Freefall" stood in Settings at the first try, one tap, "Eşle" and the passcode, the way in open 0.07 to 0.15 s
+      later with the phone's own record; with the Mac kept out (`tools/alone.sh`) four of four requests done, 0.5 to 3.2 s. The tunnel offers it, so nothing has to keep the app awake.
+      Open: the page in the app, first as a picture, with a number in the name, so that nobody taps somebody else's; the developer image; a phone that never saw a Mac.
    b. A build through TestFlight: does the review let it pass. Researched 2026-12-27: it is the only way that has been seen to work, one app of this kind is there
       openly; the App Store, other stores and a website of our own are out as Freefall works today. Tried after (a), with everything told to the review.
       Prepared since 2026-12-27, without code: how the agent lives in the app (c, d; research_notes/2026-12-27-phone-brain-design.md: the hands need no change), what stands

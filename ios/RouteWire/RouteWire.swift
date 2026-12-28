@@ -15,6 +15,8 @@ enum RouteWire {
         case login
         /// What this phone lets a Mac in with (`mac/src/remote.rs`).
         case introduce(Data)
+        /// Offers the phone to pair with itself: it stands in Settings under Developer Mode for some minutes, until the owner has agreed.
+        case invite
         /// One thing the Mac wants done, as it wrote it (`mac/src/bridge.rs`). The answer is that of the engine.
         case work(String)
         /// Lets the Mac have the screen reader, which serves one at a time.
