@@ -179,6 +179,14 @@ In every other case, and whenever you are not sure, do nothing, and the only lin
 </uncalled>
 "#;
 
+/// He called with a phrase that iOS listens for, and iOS hears that phrase in other talk, too (2026-12-28).
+pub const BY_PHRASE: &str = r#"<called_by_voice>
+The phone heard the phrase that calls you. It takes ordinary talk for that phrase now and then, so this may have been said to somebody else in the room, or by a television.
+Is it a request or a question that an owner has for his phone, also one in few words? Then do it like any other.
+Is it people talking to each other, or a television, or no request at all? Then do nothing and ask nothing back, and the only line is: fail ""
+</called_by_voice>
+"#;
+
 /// The first message of a conversation.
 pub fn opening(task: &str, language: &str, apps: &[String], links: &[String], around: &Surroundings) -> String {
     let apps = if apps.is_empty() { String::new() } else { format!("Installed apps; one he has just installed may be missing, so open it all the same: {}\n", apps.join(", ")) };

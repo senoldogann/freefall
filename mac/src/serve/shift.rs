@@ -50,9 +50,10 @@ pub fn left_over(jobs: &Jobs) -> Option<Begun> {
 }
 
 /// Whether this was his, for the memory and for the next request. What nobody called for was only if something came of it: whoever thinks
-/// says with an empty no that it was not said to him (`prompt::NOT_CALLED`), and he may be stopped before he can.
-fn was_for_us(wish: &Wish<'_>, result: &ToApp) -> bool {
-    wish.is_watched && (wish.is_called || matches!(result, ToApp::Done { text } | ToApp::Answer { text } if !text.is_empty()))
+/// says with an empty no that it was not said to him (`prompt::NOT_CALLED`), and he may be stopped before he can. After a phrase only that no counts.
+fn was_for_us(wish: &Wish<'_>, by_phrase: bool, result: &ToApp) -> bool {
+    let is_refused = by_phrase && matches!(result, ToApp::Failed { text } if text.is_empty());
+    wish.is_watched && ((wish.is_called && !is_refused) || matches!(result, ToApp::Done { text } | ToApp::Answer { text } if !text.is_empty()))
 }
 
 /// Whether this may have done what broke off before, in other words. A question that was answered has not, and nor has what did not work.
@@ -152,7 +153,7 @@ impl Service {
             self.runner.step_aside(now());
             let result = self.told(outcome)?;
             // what was not said to us changes nothing
-            if was_for_us(&wish, &result) {
+            if was_for_us(&wish, self.talk.by_phrase, &result) {
                 self.talk.before = match &result {
                     ToApp::Done { text } | ToApp::Answer { text } if !text.is_empty() => Some((wish.words.to_owned(), text.clone(), Instant::now())),
                     _ => None,
@@ -205,7 +206,7 @@ impl Service {
 
     /// What he said is for the memory. What was planned he said long ago.
     fn hear(&mut self, wish: &Wish<'_>, result: &ToApp, way: &[String], approved: Vec<String>) {
-        if was_for_us(wish, result) {
+        if was_for_us(wish, self.talk.by_phrase, result) {
             self.keeper.hear(remember::turn(wish.words, result, way, approved), now().date());
         }
     }

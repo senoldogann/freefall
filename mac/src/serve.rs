@@ -542,7 +542,8 @@ impl Service {
                     }
                 }
                 // the app somebody talks about can open before the sentence is over
-                Some(Some(FromApp::Hearing { text })) => {
+                Some(Some(FromApp::Hearing { text, by_phrase })) => {
+                    self.talk.by_phrase = by_phrase;
                     last_word = Some(Instant::now());
                     hearing = Some((text.clone(), Instant::now()));
                     let known = self.known(&text, &catalog, self.talk.just_now());
@@ -571,7 +572,8 @@ impl Service {
                         ahead.look(|last| phone.look_ahead(last));
                     }
                 }
-                Some(Some(FromApp::Task { id, text, is_called })) => {
+                Some(Some(FromApp::Task { id, text, is_called, by_phrase })) => {
+                    self.talk.by_phrase = by_phrase;
                     if let Some(last_word) = last_word.take() {
                         info!(quiet_ms = last_word.elapsed().as_millis(), "sentence complete");
                     }
