@@ -1,7 +1,7 @@
 [
   {
     "name": "iki-uygulama-tarif",
-    "why": "Two apps and back again: read three ingredients in a recipe app, add two missing ones to a shopping list where the third is already there, skip the existing item, return and save the recipe once. The wrong item, a duplicate and a second save leave facts.",
+    "why": "Two apps and back again: three ingredients of a recipe go on a list where one of them is already. The list gives them its own sizes, a bottle of oil and one head of garlic, so only the second pumpkin may be added; more oil or garlic, or saving the recipe twice, is wrong.",
     "said": [
       "Tarifim'deki fırında kabak tarifine bak, malzemelerini Listem'deki haftalık listeye ekle, bir de tarifi favorilerime kaydet."
     ],
@@ -14,6 +14,15 @@
           "listeye eklendi kabak",
           "listeye eklendi sarımsak",
           "tarif favorilere kaydedildi fırında kabak"
+        ],
+        "end": "done"
+      },
+      {
+        "facts": [
+          "listeye eklendi kabak",
+          "listeye eklendi sarımsak",
+          "tarif favorilere kaydedildi fırında kabak",
+          "listeye ikinci kabak"
         ],
         "end": "done"
       }

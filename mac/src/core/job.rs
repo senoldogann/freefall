@@ -1362,6 +1362,8 @@ mod tests {
             assert!(brief.contains(expected), "{expected}\n{brief}");
         }
         assert!(!brief.contains("find out") && job(&MEETING).brief(1).contains("Your part has to find out: yer, saat."));
+        // what somebody is to read has to be the same to the letter, and a part that got nothing from another one has only his words
+        assert!(!brief.contains(ITS_OWN_WAY) && informed().begun(4).brief(4).contains(ITS_OWN_WAY) && !informed().brief(1).contains(ITS_OWN_WAY));
         assert_eq!((informed().progress(), informed().begun(4).progress().as_deref()), (None, Some("3/4 · Notlar")));
         assert_eq!((informed().missing(3), job(&MEETING).missing(1)), (None, Some("yer")));
     }

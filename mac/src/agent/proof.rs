@@ -332,4 +332,10 @@ mod tests {
         assert!(!proof.was_said(&page(&[(48, 0, "İleti gönderilemedi", "")]), quote));
         assert!(!proof.was_said(&page(&[(48, 0, "Ali", ""), (49, 0, "Metin", "Geliyorum")]), quote));
     }
+
+    #[test]
+    fn only_what_was_not_done_for_good_may_be_there_in_its_own_way() {
+        let proof = |is_kept| Proof { app: "Listem".into(), goal: "ekle".into(), there: vec!["Zeytinyağı, 2 yemek kaşığı".into()], gone: Vec::new(), place: String::new(), is_kept, is_pressed: false, is_searched_for: false, said: Vec::new() };
+        assert!(proof(true).request().contains(ITS_OWN_WAY) && !proof(false).request().contains(ITS_OWN_WAY));
+    }
 }
