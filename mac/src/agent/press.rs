@@ -49,7 +49,7 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         self.task.book.passes(&self.now);
         self.survey();
         let on_map = self.touched_on_map(item);
-        let risk = self.risk_after_a_break(guard::risk_of_item(item, &self.now), &item.label);
+        let risk = self.risk_after_a_break(self.risk_of(item), &item.label);
         let is_repeated = self.unmoved.take() == Some((item.role, item.label.clone()));
         if is_repeated && risk.is_some() {
             return refuse("it was pressed already; look what came of it");
@@ -79,7 +79,7 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         }
         self.wait_for_what_it_confirms(stakes::name_of(item)).await?;
         self.task.book.passes(&self.now);
-        let risk = self.risk_after_a_break(guard::risk_of_item(item, &self.now), &item.label);
+        let risk = self.risk_after_a_break(self.risk_of(item), &item.label);
         let risk = self.consent(risk, shown(item), Some(Pressed::on(item))).await?;
         self.remember(risk);
         self.steps.push(Step::Turned);
@@ -106,6 +106,10 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
             self.unfinished += 1;
             // some pages never stop: then whoever judges is told so
             if self.unfinished > MOST_WAITS {
+                return Ok(());
+            }
+            // the menu of a bank says no sum, however long anybody waits
+            if stakes::may_only_open(name) {
                 return Ok(());
             }
             return refuse("the page is still loading and does not say yet what this confirms, so this press did not happen: look again and press it once the page is there");
@@ -146,9 +150,6 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         let before = self.record.clone();
         let written = risk.map(|_| std::mem::take(&mut self.written));
         self.remember(risk);
-        if risk.is_some() {
-            self.pressed_on = Some(self.now.clone());
-        }
         // what cannot be undone is written down as soon as it is known to be done, and nobody looks before that
         let done = if risk.is_some() { ax::act(self.phone.eyes(), object, Act::Press).await } else { self.act_and_look(object, Act::Press, QUIET).await };
         if let Some(written) = written {
@@ -233,8 +234,7 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
             return self.press(item).await;
         }
         let name = stakes::name_of(item);
-        // "Kaydırarak onayla", "Slide to pay"
-        let slid = Some(name).filter(|name| stakes::is_slid(name)).and_then(|name| guard::risk_of_control(name, &self.now).or_else(|| stakes::beside_a_total(name, Some(item.object), &self.now).map(|_| Risk::Pay)));
+        let slid = self.risk_of_slide(item);
         if !stakes::is_grave(name) && slid.is_none() {
             return self.turn(item, value).await;
         }
@@ -246,6 +246,26 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         let turned = self.turn(item, value).await;
         self.settle(risk, if turned.is_ok() { State::Pressed } else { State::Unknown })?;
         turned
+    }
+
+    /// What it may be to draw this aside: "Kaydırarak onayla", "Slide to pay", or one without a name where the page says what is to be paid.
+    fn risk_of_slide(&self, item: &Item) -> Option<Risk> {
+        let name = stakes::name_of(item);
+        match () {
+            () if !item.role.takes_value() || item.role == Role::Switch => None,
+            () if stakes::is_slid(name) => guard::risk_of_control(name, &self.now).or_else(|| self.may_take_a_total().then_some(Risk::Pay)),
+            () if matches!(item.role, Role::Slider | Role::Wheel) && item.full_label().trim().is_empty() => stakes::beside_a_total("", None, &self.now).map(|_| Risk::Pay),
+            () => None,
+        }
+    }
+
+    /// Whether something that says nothing of itself may pay: the page says what is to be paid, or did before it was scrolled away.
+    fn may_take_a_total(&self) -> bool {
+        stakes::beside_a_total("", None, &self.now).is_some() || !self.passed.taken_by("", true, &self.now).is_empty()
+    }
+
+    fn risk_of(&self, item: &Item) -> Option<Risk> {
+        self.risk_of_slide(item).or_else(|| guard::risk_of_item(item, &self.now))
     }
 
     async fn turn(&mut self, item: &Item, value: &str) -> Result<(), Stop> {
@@ -310,13 +330,15 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
             // the same as for a press, so that no finger does what a press may not
             Some(item) => {
                 self.may_press(item)?;
-                guard::risk_of_item(item, &self.now)
+                self.risk_of(item)
             }
-            // what the list does not know may be the button that pays, also if the sum was scrolled away
-            None => guard::risk_of_control("", &self.now).or_else(|| (stakes::beside_a_total("", None, &self.now).is_some() || !self.passed.taken_by("", true, &self.now).is_empty()).then_some(Risk::Pay)),
+            None => guard::risk_of_control("", &self.now),
         };
+        // what the list does not know may be the button that pays, and so may a picture that is all the list knows of it
+        let named = found.as_ref().filter(|item| known.is_some() || !item.role.is_passive());
+        let known = known.or_else(|| (named.is_none() && self.may_take_a_total()).then_some(Risk::Pay));
         let risk = self.risk_after_a_break(known, &label);
-        let risk = self.consent(risk, &label, Some(found.as_ref().map_or(Pressed { name: "", object: None }, Pressed::on))).await?;
+        let risk = self.consent(risk, &label, Some(named.map_or(Pressed { name: "", object: None }, Pressed::on))).await?;
         self.remember(risk);
         self.steps.push(Step::Turned);
         let touched = self.phone.touch(spot, Duration::ZERO).await;

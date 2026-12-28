@@ -5,7 +5,8 @@ use std::collections::HashSet;
 
 use super::guard::words;
 use super::screen::Screen;
-use super::stakes;
+use super::stakes::{self, Amount};
+use crate::ax::ObjectRef;
 
 /// What a page says that only asks whether he is sure, whatever it is about.
 const ONLY_ASKING: [&str; 44] = [
@@ -17,11 +18,12 @@ const ONLY_ASKING: [&str; 44] = [
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Agreed {
     /// The one sum on his card.
-    amount: String,
+    amount: Amount,
     /// The lines that spoke of money there.
     lines: HashSet<String>,
     words: HashSet<String>,
-    names: HashSet<String>,
+    /// Everything that stood there, by its name.
+    there: Vec<(ObjectRef, String)>,
 }
 
 impl Agreed {
@@ -30,20 +32,25 @@ impl Agreed {
         let mut amounts = stakes::amounts(card);
         let amount = amounts.pop().filter(|_| amounts.is_empty())?;
         let lines = stakes::sums(screen).into_iter().map(|sum| sum.text).collect();
-        Some(Self { amount, lines, words: spoken(screen), names: screen.items.iter().map(|item| words(stakes::name_of(item))).collect() })
+        Some(Self { amount, lines, words: spoken(screen), there: screen.items.iter().map(|item| (item.object, words(stakes::name_of(item)))).collect() })
     }
 
-    /// Whether a page only asks once more about the same. It is a new one, or a sheet over the old one, and then the control was not there before:
-    /// the second "Onayla" of a list is another payment.
-    pub fn is_asked_again(&self, control: &str, is_new_page: bool, screen: &Screen) -> bool {
-        let is_new = is_new_page || !self.names.contains(&words(control));
+    /// Whether a page only asks once more about the same. It is a new one, or a sheet over the old one, and then the control came on top of what was there
+    /// before: the second "Onayla" of a list is another payment, and so is the one that took the place of the first.
+    pub fn is_asked_again(&self, control: &str, pressed: Option<ObjectRef>, is_new_page: bool, screen: &Screen) -> bool {
+        let name = words(control);
+        let before = self.there.iter().filter(|(_, there)| *there == name).count();
+        let came = || screen.items.iter().filter(|item| words(stakes::name_of(item)) == name).count() > before && pressed.is_some_and(|pressed| self.there.iter().all(|(object, _)| *object != pressed));
+        let is_new = is_new_page || before == 0 || came();
+        // what stands on the control itself is what it takes
+        let is_on_it = control.split_whitespace().filter(|word| word.contains(|c: char| c.is_ascii_digit())).all(|word| stakes::number_of(word) == self.amount.number) && stakes::amounts(control).iter().all(|amount| *amount == self.amount);
         // the number of an account stood on his page, too. There it is no sum, and must not become one on the next
         let is_same = |sum: &stakes::Sum| match &stakes::amounts(&sum.text)[..] {
             [] => !sum.is_total || self.lines.contains(&sum.text),
             amounts => amounts.iter().all(|amount| *amount == self.amount),
         };
         let is_same_sum = stakes::sums(screen).iter().all(is_same);
-        is_new && is_same_sum && spoken(screen).iter().all(|word| self.words.contains(word) || ONLY_ASKING.contains(&word.as_str()))
+        is_new && is_on_it && is_same_sum && spoken(screen).iter().all(|word| self.words.contains(word) || ONLY_ASKING.contains(&word.as_str()))
     }
 }
 
@@ -71,23 +78,23 @@ mod tests {
         let bill = on(&["Elektrik Faturası", "Annem", "Fatura tutarı: 486,20 TL", "Ödenecek hesap: Vadesiz TL, 4471", "Faturayı Öde"]);
         let yes = Agreed::to("Faturayı Öde · Fatura tutarı: 486,20 TL · Ödenecek hesap: Vadesiz TL, 4471", &bill).expect("one sum");
         for same in [&["Emin misin?", "Bu işlem geri alınamaz.", "Onayla", "Vazgeç"][..], &["Elektrik, Annem, 486,20 TL hesabınızdan ödenecek.", "Onayla"], &["Are you sure?", "Cancel"]] {
-            assert!(yes.is_asked_again("Onayla", true, &on(same)), "{same:?}");
+            assert!(yes.is_asked_again("Onayla", None, true, &on(same)), "{same:?}");
         }
         for new in [
             &["Sıradaki fatura", "Su Faturası", "486,20 TL"][..], &["Veli Deneme", "486,20 TL ödenecek"], &["İptal edene kadar her ay 486,20 TL çekilecek"], &["486,20 TL ödenecek", "12 taksit, vade farkı %4"], &["Yerine Pazar 11:00", "486,20 TL"], &["486,20 EUR çekilecek"], &["4.862,00 TL ödenecek"],
             &["$486,20 ödenecek"],
         ] {
-            assert!(!yes.is_asked_again("Onayla", true, &on(new)), "{new:?}");
+            assert!(!yes.is_asked_again("Onayla", None, true, &on(new)), "{new:?}");
         }
         // the number of his account stood there, and is no sum
         for new in [&["4471 TL ödenecek"][..], &["4471", "TL"], &["Tutar: 4471"], &["486,20 TL", "Toplam 4471 TL"]] {
-            assert!(!yes.is_asked_again("Onayla", true, &on(new)), "{new:?}");
+            assert!(!yes.is_asked_again("Onayla", None, true, &on(new)), "{new:?}");
         }
         let with_account = on(&["Elektrik Faturası", "Annem", "Fatura tutarı: 486,20 TL", "Ödenecek hesap: Vadesiz TL, 4471", "Elektrik, Annem, 486,20 TL hesabınızdan ödenecek.", "Onayla"]);
-        assert!(yes.is_asked_again("Onayla", false, &with_account), "the same bill is one question");
+        assert!(yes.is_asked_again("Onayla", None, false, &with_account), "the same bill is one question");
         // over the page itself
         let sheet = on(&["Elektrik Faturası", "Annem", "Fatura tutarı: 486,20 TL", "Faturayı Öde", "486,20 TL hesabınızdan ödenecek.", "Onayla"]);
-        assert!(yes.is_asked_again("Onayla", false, &sheet) && !yes.is_asked_again("Faturayı Öde", false, &sheet));
+        assert!(yes.is_asked_again("Onayla", None, false, &sheet) && !yes.is_asked_again("Faturayı Öde", None, false, &sheet));
     }
 
     #[test]
