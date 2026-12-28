@@ -59,3 +59,10 @@ the one the Mac brought. Then the developer image is fetched by the app. A phone
 - Personal data that goes to somebody else's AI needs the owner's explicit yes first (5.1.2(i)). The app needs that page for others in any case.
 - Of LocalDevVPN only its maker's word is public that it was taken down; Apple's reason is not. No refusal of a named app since October was found with its rule.
 - **What this means:** for the owner nothing changes, his own team signs the app and no review is asked. For others the question to Apple comes before any work that is only for them.
+
+## What Anthropic keeps, with the plan and with a key (read 2026-12-28)
+
+The same either way: requests and answers normally up to 30 days, no training with them unless somebody allows it or sends feedback. What was flagged as misuse is kept for up to two
+years. Zero retention is a contract of its own and comes with neither a Team plan nor a key (code.claude.com/docs/en/data-usage; privacy.claude.com, articles 7996866 of
+2026-07-01 and 7996868 of 2026-08-18). Claude Code also keeps its conversations on the Mac, as plain files, for 30 days unless it is set otherwise. So moving the thinking from the
+plan to a key changes who pays and not what is kept.
