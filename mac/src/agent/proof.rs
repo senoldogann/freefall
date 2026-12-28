@@ -343,7 +343,7 @@ mod tests {
         assert!(proof(true, oil).is_quoted(&list, "Zeytinyağı, 1 şişe"));
         assert!(!proof(false, oil).is_quoted(&list, "Zeytinyağı, 1 şişe"), "what is done for good has to be there to the letter");
         assert!(!proof(true, &["Zeytinyağı, 2 yemek kaşığı", "Kabak, 2 adet"]).is_quoted(&list, "Zeytinyağı, 1 şişe"), "one of them is missing");
-        for exact in ["12.500 TL", "Kira, 12.500 TL", "Kira, 15:00", "Kira, 29 Aralık", "Kira 7, 2 adet"] {
+        for exact in ["12.500 TL", "Kira, 12.500 TL", "Kira, 15:00", "Kira, 29 Aralık", "Kira 7, 2 adet", "Kira, 2 adet, 15:00", "Kira, 2 adet 90 TL", "Kira, 2 adet salı"] {
             assert!(!proof(true, &[exact]).is_quoted(&list, "Kira, 12.000 TL"), "{exact}");
         }
     }

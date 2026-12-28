@@ -47,7 +47,12 @@ const MEASURES: [&str; 27] = [
 /// "Zeytinyağı" of "Zeytinyağı, 2 yemek kaşığı": the list of another app may have a bottle of it.
 pub fn without_amount(text: &str) -> &str {
     let Some((name, amount)) = text.split_once(',') else { return text };
-    let is_amount = amount.trim().starts_with(|sign: char| sign.is_ascii_digit()) && fold(amount).split_whitespace().any(|word| MEASURES.iter().any(|measure| word == *measure || (measure.len() > 3 && word.starts_with(measure))));
+    let amount_words = fold(amount);
+    let words: Vec<&str> = amount_words.split_whitespace().collect();
+    let is_measure = |word: &str| MEASURES.iter().any(|measure| word == *measure || (measure.len() > 3 && word.starts_with(measure)));
+    // one number and one measure, "2 yemek kaşığı", and nothing behind them: "2 adet, 15:00" says more than how much
+    let is_number = |word: &str| word.chars().all(|sign| sign.is_ascii_digit());
+    let is_amount = !amount.contains([',', ':', '.']) && words.first().is_some_and(|word| is_number(word)) && words.iter().filter(|word| is_number(word)).count() == 1 && words.last().is_some_and(|word| is_measure(word));
     if is_amount && !name.contains(|sign: char| sign.is_ascii_digit()) { name } else { text }
 }
 
