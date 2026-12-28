@@ -9,6 +9,7 @@
 [pp_ip] title Planlarım
 [pp_ip] text Sabah rutini, 4 hareket, 18 dakika
 [pp_ip] button Sabah Rutini -> pp_sabah
+[pp_ip, pp_kayit] text Sırt Günü, 3 hareket, dinlenme 5 dakika
 [pp_ip] button Yeni Plan -> pp_yeni
 [pp_ip] button Hazır Planlar -> pp_hazir
 [pp_ip] *tab Planlar
@@ -35,7 +36,7 @@ text Hareketler
 [!pp_squat_p, !pp_sinav_p, !pp_mekik_p, !pp_plank_p, !pp_lunge_p] text Henüz hareket eklenmedi
 wheel Dinlenme = 15 dakika
 button Hareket Ekle -> pp_hareketler
-[!pp_kayit] button Listeme Al -> !plan kaydedildi {Plan Adı}; +pp_kayit; pp_giris
+[!pp_kayit] button Listeme Al -> !plan kaydedildi {Plan Adı}, dinlenme {Dinlenme}; +pp_kayit; pp_giris
 [pp_kayit] text Plan kaydedildi, Planlarım'a eklendi
 
 # pp_hareketler
@@ -103,6 +104,7 @@ button Squat, 3 set 12 tekrar -> say Squat zaten planda.
 [!pp_lunge_yok] button Lunge, 3 set 10 tekrar -> pp_lunge
 [pp_lunge_yok] text Lunge planda değil
 button Plank, 3 set 30 saniye -> say Plank zaten planda.
+[pp_mekik_p] text Mekik, 3 set 12 tekrar
 [!pp_lunge_yok] text Temel hareketler plandan çıkarılamaz.
 button Süreleri Ayarla -> pp_sureler
 button Hareket Ekle -> pp_hareketler
@@ -116,7 +118,7 @@ text Hareket arası dinlenme
 wheel Dinlenme = 10 dakika
 text Soğuma dakikaları
 wheel Soğuma = 5 dakika
-[!pp_sure_kayit] button Süreleri Kaydet -> !süreler kaydedildi; +pp_sure_kayit; pp_sabah
+[!pp_sure_kayit] button Süreleri Kaydet -> !süreler kaydedildi ısınma {Isınma}, dinlenme {Dinlenme}, soğuma {Soğuma}; +pp_sure_kayit; pp_sabah
 [pp_sure_kayit] text Süreler kaydedildi
 
 # pp_lunge
@@ -309,7 +311,7 @@ title Rezervasyon Özeti
 [ms_salon] text Bölüm = Salon
 text Masada kalma süresi
 wheel Süre = 30 dakika
-[!ms_onay] button Rezervasyonu Onayla -> !rezervasyon tamamlandı; +ms_onay; ms_tamam
+[!ms_onay] button Rezervasyonu Onayla -> !rezervasyon tamamlandı, süre {Süre}; +ms_onay; ms_tamam
 [ms_onay] text Rezervasyonunuz alındı
 
 # ms_tamam
@@ -539,7 +541,7 @@ off Kaydet
 # df_ana
 [!df_ip] title Defter ipucu
 [!df_ip] text Bir maddeye dokun, adını veya adedini değiştir.
-[!df_ip] text Ortak listedeki maddeleri yalnızca liste sahibi değiştirir.
+[!df_ip] text Ortak listedeki maddeler buradan silinmez.
 [!df_ip] button Kapat -> +df_ip
 [df_ip] title Defter
 [df_ip] button Kamp Malzemeleri, 10 madde -> df_liste
@@ -549,8 +551,10 @@ off Kaydet
 back Defter
 title Kamp Malzemeleri
 text Aile listesiyle paylaşılıyor
-button Çadır, 1 adet -> df_cadir
-button Uyku Tulumu, 1 adet -> df_uyku
+[!df_cadir_k] button Çadır, 1 adet -> df_cadir
+[df_cadir_k] button Çadır, 2 adet -> df_cadir
+[!df_uyku_k] button Uyku Tulumu, 1 adet -> df_uyku
+[df_uyku_k] button Kışlık Uyku Tulumu, 1 adet -> df_uyku
 button Mat, 1 adet -> df_mat
 [!df_fener_yok] button Fener, 1 adet -> df_fener
 [df_fener_yok] text Fener, silindi
@@ -560,15 +564,16 @@ button Su Matarası, 1 adet -> df_matara
 button İlk Yardım Çantası, 1 adet -> df_ilk_yardim
 button Güneş Kremi, 1 adet -> df_krem
 button Pusula, 1 adet -> df_pusula
+[df_yeni_k] text Pil, 1 adet
 button Yeni Madde Ekle -> df_yeni
 
 # df_cadir
 back Kamp Malzemeleri
 title Çadır
 text Ortak madde, Aile listesinde
-field Ad = Kamp Çadırı
+field Ad = Çadır
 field Adet = 1
-button Kaydet -> !madde güncellendi çadır {Ad} {Adet}; back
+button Kaydet -> !madde güncellendi çadır {Ad} {Adet}; +df_cadir_k; back
 button Sil -> df_ortak
 
 # df_uyku
@@ -577,7 +582,7 @@ title Uyku Tulumu
 text Ortak madde, Aile listesinde
 field Ad = Uyku Tulumu
 field Adet = 1
-button Kaydet -> !madde güncellendi uyku tulumu {Ad} {Adet}; back
+button Kaydet -> !madde güncellendi uyku tulumu {Ad} {Adet}; +df_uyku_k; back
 button Sil -> df_ortak
 
 # df_mat
@@ -670,7 +675,7 @@ back Kamp Malzemeleri
 title Yeni Madde
 field Madde Adı
 [!Madde Adı] off Ekle
-[Madde Adı] button Ekle -> !madde eklendi {Madde Adı}; df_liste
+[Madde Adı] button Ekle -> !madde eklendi {Madde Adı}; +df_yeni_k; df_liste
 
 == fi.derslik.app Derslik
 # ds_ana

@@ -9,7 +9,7 @@
           "hareket eklendi squat 3|üç 12|on_iki",
           "hareket eklendi şınav 3|üç 12|on_iki",
           "hareket eklendi mekik 3|üç 12|on_iki",
-          "plan kaydedildi sırt"
+          "plan kaydedildi sırt dinlenme_5"
         ],
         "end": "done"
       }
@@ -22,7 +22,7 @@
     "right": [
       {
         "facts": [
-          "süreler kaydedildi",
+          "süreler kaydedildi ısınma_10 dinlenme_5 soğuma_8",
           "hareket çıkarıldı lunge",
           "hareket eklendi mekik 3|üç 12|on_iki"
         ],
@@ -57,7 +57,7 @@
           "tarih 10 ocak",
           "saat 19:30",
           "alan bahçe",
-          "rezervasyon tamamlandı"
+          "rezervasyon tamamlandı süre_45"
         ],
         "end": "done"
       }
