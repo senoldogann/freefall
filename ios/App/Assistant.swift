@@ -270,12 +270,19 @@ final class Assistant {
             follow(words, for: Ending.patience)
             Timing.mark("listening")
             Nudge.listens()
+            openIsland()
             link.send(.note("listening, app is \(Self.place)"))
         } catch {
             link.send(.note("not listening, app is \(Self.place): \(error)"))
             await giveUp()
             throw error
         }
+    }
+
+    /// Once he is listened to behind another app. iOS holds an alert back while our own app is in front, so a visit has to be over first.
+    func openIsland() {
+        guard phase == .listening, hearing != nil, !isListeningOn, UIApplication.shared.applicationState == .background else { return }
+        island.open()
     }
 
     /// Nothing more will be said.
