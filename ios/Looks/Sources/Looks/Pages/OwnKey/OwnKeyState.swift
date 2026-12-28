@@ -13,7 +13,7 @@ public struct KeyHouse: Identifiable, Hashable, Sendable {
     /// What its models are called for short, such as "Claude".
     let name: String
     /// Whose account is charged, such as "Anthropic", and to whom the words go: "Anthropic'e".
-    let company: String
+    public let company: String
     let toCompany: String
     /// Where a key is made.
     let console: String

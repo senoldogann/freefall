@@ -4,7 +4,7 @@ import Looks
 
 extension OwnMind.Engine {
     /// The one inside this app (`engine/`).
-    static let here = Self(
+    static var here: Self { Self(
         check: { provider, key in
             let line = await withCheckedContinuation { answer in
                 let context = Unmanaged.passRetained(Waiting(answer))
@@ -17,7 +17,7 @@ extension OwnMind.Engine {
         keep: { provider, key in key.withUnsafeBytes { freefall_here_key(provider.rawValue, $0.bindMemory(to: UInt8.self).baseAddress, $0.count) } },
         drop: { _ = freefall_here_key(nil, nil, 0) },
         spent: { let cents = freefall_here_spent(); return cents < 0 ? nil : Int(cents) }
-    )
+    ) }
 }
 
 extension OwnMind.Answer {
