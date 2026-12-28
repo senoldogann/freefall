@@ -863,6 +863,11 @@ async fn what_broke_off_is_not_taken_up_beside_its_double_or_an_open_question() 
     jobs::save(&mut team.disk, Job { id: "new".into(), words: words.into(), ..job(scenario, "new", now) }).expect("the disk works");
     assert_eq!((runner.take_up(&mut team.disk, words, now).expect("the disk works"), is_left(&team.disk)), (None, true));
     assert_eq!((runner.hear(&mut team.disk, words, now).expect("the disk works"), is_left(&team.disk)), (Some("Bunu zaten yapıyorum."), true));
+    // nor with other words, also when the old one was written down last
+    jobs::remove(&mut team.disk, "old").expect("the disk works");
+    jobs::save(&mut team.disk, broken.clone()).expect("the disk works");
+    runner.take_up(&mut team.disk, "Devam et", now).expect("the disk works");
+    assert!(is_left(&team.disk), "the old one stays where it is");
     jobs::remove(&mut team.disk, "new").expect("the disk works");
     // he is called to sign in somewhere, and that call stays open
     freefall::ports::Device::open(&mut team.phone, "com.apple.mobilesafari", Some("https://www.ornek.fi/sepet")).await.expect("opened");

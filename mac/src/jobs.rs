@@ -700,12 +700,10 @@ impl Runner {
         if self.waiting.as_ref().is_some_and(|call| call.part.is_some()) {
             return Ok(None);
         }
-        // done a second time it would be there twice
-        if same(jobs, said).any(|job| job.broke.is_none()) {
-            return Ok(None);
-        }
+        // done a second time it would be there twice, whether he says its words or "devam et"
+        let has_double = |job: &&Job| job.broke.is_some() && same(jobs, &job.words).any(|other| other.broke.is_none());
         let is_same = |job: &&Job| job.broke.is_some() && fold(&job.words) == fold(said);
-        let job = jobs.all().iter().rfind(|job| !job.parts.is_empty() && !job.is_planned && (job::goes_on(said) || is_same(job))).map(|job| job.renewed(now));
+        let job = jobs.all().iter().rfind(|job| !job.parts.is_empty() && !job.is_planned && (job::goes_on(said) || is_same(job)) && !has_double(job)).map(|job| job.renewed(now));
         let Some(job) = job else { return Ok(None) };
         self.waiting = None;
         self.wake();
