@@ -283,7 +283,8 @@ async fn work<M: Mind>(wish: &Wish<'_>, mode: Mode, catalog: &Catalog, minds: Mi
         request: wish.words, words: wish.words, plans: &mut plans, layouts: &mut layouts, facts: Vec::new(), is_called: wish.is_called, before: before.to_owned(), atlas: &Atlas::default(), told: &mut heard, his: Vec::new(), is_following: false,
         known: if wish.is_called { known(wish.words, mode, catalog).unwrap_or_default() } else { Vec::new() },
         limits: Limits { may_change: true, apps: None },
-        consent: Consent { mode, judge, owner: Some(ask) },
+        // what nobody called for is always asked about, however harmless it looks
+        consent: Consent { mode, judge: judge.filter(|_| wish.is_called), owner: Some(ask) },
         book: Book::here(jobs, wish.id, wish.words, lasting), hands: Some(hands), web, stopped,
     };
     let mut asked = Asked { question: None, at: Duration::ZERO };

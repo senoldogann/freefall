@@ -37,17 +37,20 @@ pub(super) const UNKNOWN: Prices = Prices { usual: Price { input: 4_000, write: 
 /// `None` if nothing of that is in it.
 pub(super) fn told(usage: &serde_json::Value) -> Option<u64> {
     // ten thousand million ticks are a dollar (docs.grok.com, chat completions, read 2026-12-28)
-    if let Some(ticks) = usage["cost_in_usd_ticks"].as_u64() {
+    if let Some(ticks) = usage["cost_in_usd_ticks"].as_u64().filter(|ticks| *ticks > 0) {
         return Some(ticks.div_ceil(10));
     }
-    // "in credits" (openrouter.ai/docs, usage accounting, read 2026-12-28). That a credit is a dollar is a guess
-    if let Some(credits) = usage["cost"].as_f64().filter(|credits| credits.is_finite() && *credits >= 0.0) {
+    // "in credits" (openrouter.ai/docs, usage accounting, read 2026-12-28). That a credit is a dollar is a guess. With a key of his own behind OpenRouter somebody else
+    // takes the money, and this is not the sum
+    let is_by_another = usage["is_byok"].as_bool() == Some(true);
+    if let Some(credits) = usage["cost"].as_f64().filter(|credits| credits.is_finite() && *credits > 0.0 && !is_by_another) {
         return Some((credits * 1e9).ceil() as u64);
     }
     let (question, answer) = (usage["prompt_tokens"].as_u64()?, usage["completion_tokens"].as_u64()?);
     // Gemini counts what it thought into the total only, as far as is known
     let answer = answer.max(usage["total_tokens"].as_u64().unwrap_or_default().saturating_sub(question));
-    Some(question * UNKNOWN.usual.input + answer * UNKNOWN.usual.answer)
+    // nonsense counts as nothing told, and then all that is held is spent
+    question.checked_mul(UNKNOWN.usual.input)?.checked_add(answer.checked_mul(UNKNOWN.usual.answer)?).filter(|cost| *cost > 0)
 }
 
 impl Prices {
@@ -136,6 +139,15 @@ mod tests {
         assert_eq!(told(&json!({ "prompt_tokens": 1_000, "completion_tokens": 100, "total_tokens": 1_300 })), Some(1_000 * 4_000 + 300 * 20_000));
         assert_eq!(told(&json!({ "prompt_tokens": 1_000, "completion_tokens": 100, "cost": -1.0 })), Some(1_000 * 4_000 + 100 * 20_000));
         assert_eq!((told(&json!({})), told(&json!(null))), (None, None));
+        // somebody else is paid, or nobody knows
+        let tokens = Some(1_000 * 4_000 + 100 * 20_000);
+        for free in [json!({ "cost": 0 }), json!({ "cost_in_usd_ticks": 0 }), json!({ "cost": 0.0001, "is_byok": true })] {
+            let mut usage = free;
+            (usage["prompt_tokens"], usage["completion_tokens"]) = (json!(1_000), json!(100));
+            assert_eq!(told(&usage), tokens, "{usage}");
+        }
+        assert_eq!(told(&json!({ "prompt_tokens": 0, "completion_tokens": 0 })), None);
+        assert_eq!(told(&json!({ "prompt_tokens": u64::MAX, "completion_tokens": 1_000 })), None);
         let dearest = TABLE.iter().map(|(_, prices)| prices.usual.answer).max();
         assert_eq!(Some(UNKNOWN.usual.answer), dearest);
     }

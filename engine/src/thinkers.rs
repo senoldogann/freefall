@@ -3,8 +3,7 @@
 
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, MutexGuard, PoisonError};
-use std::time::{Duration, Instant};
+use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError};
 
 use freefall::brain::{self, Brain, DOLLAR, Endpoint, Limits, Place, Purse, Thinker, Till};
 use freefall::consent::{self, Judge};
@@ -13,13 +12,20 @@ use freefall::core::provider::{Provider, Secret, Trouble, explain_on_the_phone};
 use freefall::seal::Seal;
 use freefall::store::Spent;
 use freefall::web::{Question, Searcher, Web};
+use tokio::runtime::Runtime;
 use tokio::sync::mpsc;
 use tracing::warn;
 
+/// Stands in every key of a test.
+const INVENTED: &str = "invented";
 const CENT: u64 = DOLLAR / 100;
-/// What the last answer cost stands at its end, a moment after the last word of it.
-const TIME_TO_SETTLE: Duration = Duration::from_secs(10);
-const GLANCE: Duration = Duration::from_millis(20);
+
+/// Everything that is asked goes on in this one, also after the request is over: a line to a server belongs to the runtime in which it was opened, and the clients keep
+/// their lines for the next request.
+pub fn runtime() -> Option<&'static Runtime> {
+    static RUNTIME: OnceLock<Option<Runtime>> = OnceLock::new();
+    RUNTIME.get_or_init(|| tokio::runtime::Builder::new_multi_thread().worker_threads(1).thread_name("thinkers").enable_all().build().ok()).as_ref()
+}
 
 /// Whom the owner chose, as the app tells it with each request. The key is not in it.
 #[derive(serde::Deserialize)]
@@ -28,7 +34,7 @@ pub struct Choice {
     model: String,
     request_cents: u32,
     day_cents: u32,
-    /// Where a made-up server of a test listens on this very device, in place of the provider.
+    /// Where a made-up server of a test listens on this very device, in place of the provider. Only an invented key is ever sent there.
     rehearsed_port: Option<u16>,
 }
 
@@ -108,8 +114,7 @@ pub fn check_key(provider: &str, key: Option<&str>, port: Option<u16>, tell: imp
             };
             models.map_err(|error| error.trouble())
         };
-        let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build();
-        let checked = catch_unwind(AssertUnwindSafe(|| runtime.map_or(Err(Trouble::Unreachable), |runtime| runtime.block_on(ask)))).unwrap_or(Err(Trouble::Unreachable));
+        let checked = catch_unwind(AssertUnwindSafe(|| runtime().map_or(Err(Trouble::Unreachable), |runtime| runtime.block_on(ask)))).unwrap_or(Err(Trouble::Unreachable));
         let line = match checked {
             Ok(models) => Checked::Models { models },
             Err(trouble) => Checked::Refused { kind: trouble.kind(), status: if let Trouble::Status(status) = trouble { Some(status) } else { None }, text: explain_on_the_phone(provider, trouble) },
@@ -120,41 +125,41 @@ pub fn check_key(provider: &str, key: Option<&str>, port: Option<u16>, tell: imp
 }
 
 /// Everybody who thinks about one request.
-pub struct Thinkers {
-    thinker: Thinker,
-    purse: Purse,
-}
+pub struct Thinkers(Thinker);
 
 impl Thinkers {
     /// `None` without a key of this provider, or if it cannot be asked from here. Every model is told to think only a little until it says that it does not take that.
     pub fn new(choice: &Choice) -> Option<Self> {
         let key = locked(&KEY).as_ref().filter(|(provider, _)| *provider == choice.provider).map(|(_, key)| key.clone())?;
+        if choice.rehearsed_port.is_some() && !key.reveal().contains(INVENTED) {
+            return None;
+        }
         let limits = Limits { request: u64::from(choice.request_cents) * CENT, day: u64::from(choice.day_cents) * CENT };
         let purse = Purse::of(limits, &locked(&TILL).as_ref().map_or_else(Till::shut, |(_, till)| till.clone()));
         let model = choice.model.clone();
         let thinker = match choice.provider {
-            Provider::ClaudeKey => Thinker::Direct { model, key, place: choice.rehearsed_port.map_or(Place::Anthropic, Place::Here), purse: purse.clone() },
+            Provider::ClaudeKey => Thinker::Direct { model, key, place: choice.rehearsed_port.map_or(Place::Anthropic, Place::Here), purse },
             provider => {
                 let base = choice.rehearsed_port.map_or_else(|| provider.base().map(str::to_owned), |port| Some(format!("http://127.0.0.1:{port}/v1")))?;
-                Thinker::Metered(Endpoint { base, key: Some(key), model, takes_effort: true }, purse.clone())
+                Thinker::Metered(Endpoint { base, key: Some(key), model, takes_effort: true }, purse)
             }
         };
-        Some(Self { thinker, purse })
+        Some(Self(thinker))
     }
 
     /// A talk of its own each time, out of the same purse.
     pub fn mind(&self) -> Brain {
-        Brain::start(&self.thinker, &prompt::SYSTEM)
+        Brain::start(&self.0, &prompt::SYSTEM)
     }
 
     /// Only Claude has shown that he can judge. Without a judge the owner is asked.
     pub fn judge(&self) -> Option<Judge<Brain>> {
-        self.thinker.is_claude().then(|| Judge::new(Brain::start(&self.thinker.with_claude(consent::JUDGE_MODEL), consent::JUDGE)))
+        self.0.is_claude().then(|| Judge::giving_way_to_the_owner(Brain::start(&self.0.with_claude(consent::JUDGE_MODEL), consent::JUDGE)))
     }
 
-    /// Looks up what is asked for as long as the runtime goes on in which this is called. Only Claude searches.
+    /// Looks up what is asked for until nobody can ask any more. Only Claude searches.
     pub fn web(&self) -> Option<Web> {
-        let mut searcher = Searcher::new(&self.thinker)?;
+        let mut searcher = Searcher::new(&self.0)?;
         let (web, mut questions) = mpsc::unbounded_channel::<Question>();
         tokio::spawn(async move {
             while let Some(Question { text, reply }) = questions.recv().await {
@@ -164,20 +169,13 @@ impl Thinkers {
         });
         Some(web)
     }
-
-    /// Waits until it is known what the last answers have cost. Until then the most counts.
-    pub async fn settle(&self) {
-        let start = Instant::now();
-        while self.purse.is_open() && start.elapsed() < TIME_TO_SETTLE {
-            tokio::time::sleep(GLANCE).await;
-        }
-    }
 }
 
 #[cfg(test)]
 mod tests {
     use std::io::{Read, Write};
     use std::sync::mpsc::channel;
+    use std::time::Duration;
 
     use serde_json::{Value, json};
 
