@@ -4,7 +4,16 @@ import Testing
 @Suite("Pages Dışarıda and Düğmelerle başlat")
 struct OutsideTests {
     private func state(_ power: OutsideState.Power, _ door: OutsideState.Door, _ network: OutsideState.Network, isMacThere: Bool) -> OutsideState {
-        OutsideState(power: power, door: door, network: network, isMacThere: isMacThere, hasOtherNetwork: false, problem: nil)
+        OutsideState(power: power, offBecause: .hisChoice, door: door, network: network, isMacThere: isMacThere, hasOtherNetwork: false, problem: nil)
+    }
+
+    @Test("off by his own hand is calm, and off because another VPN came or iOS stopped it is not")
+    func off() {
+        let hero = { (reason: OutsideState.OffReason) in
+            OutsideState(power: .off, offBecause: reason, door: .opening, network: .loginNeeded, isMacThere: true, hasOtherNetwork: true, problem: nil).hero
+        }
+        #expect(hero(.hisChoice).tone == .calm && hero(.otherVPN).tone == .urgent && hero(.stopped).tone == .urgent)
+        #expect(Set([hero(.hisChoice), hero(.otherVPN), hero(.stopped)].map(\.title)).count == 3)
     }
 
     @Test("it is ready only when nothing is missing")
