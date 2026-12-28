@@ -513,7 +513,7 @@ mod tests {
         let mut home = home();
         let walk = |home: &mut Home, outcome: Outcome, app: &str| {
             let steps = atlas::tests::a_way_through(app);
-            home.keeper.walked(&Report { outcome, way: Vec::new(), page: String::new(), thoughts: 1, is_out_of_date: false, gap: None, steps, apps: None }, NOW.date());
+            home.keeper.walked(&Report { outcome, way: Vec::new(), page: String::new(), thoughts: 1, is_out_of_date: false, gap: None, steps, apps: None, sources: Vec::new() }, NOW.date());
             home.keeper.maps.write_down().expect("written");
         };
         let rows = |home: &Home| home.keeper.page(&home.habits, NOW.date()).rows.into_iter().map(|row| (row.id, row.text)).collect::<Vec<_>>();
@@ -539,7 +539,7 @@ mod tests {
         let walk = |home: &mut Home, app: &str| {
             for _ in 0..2 {
                 let steps = atlas::tests::a_way_past(app, "Destek grubu");
-                home.keeper.walked(&Report { outcome: Outcome::Done(String::new()), way: Vec::new(), page: String::new(), thoughts: 1, is_out_of_date: false, gap: None, steps, apps: None }, NOW.date());
+                home.keeper.walked(&Report { outcome: Outcome::Done(String::new()), way: Vec::new(), page: String::new(), thoughts: 1, is_out_of_date: false, gap: None, steps, apps: None, sources: Vec::new() }, NOW.date());
             }
             home.keeper.maps.write_down().expect("written");
         };

@@ -78,6 +78,24 @@ impl Provider {
     }
 }
 
+/// What a limit of ours is for.
+#[cfg(feature = "direct")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Span {
+    Request,
+    Day,
+}
+
+#[cfg(feature = "direct")]
+impl Span {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Request => "request",
+            Self::Day => "day",
+        }
+    }
+}
+
 /// What went wrong with a question.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Trouble {
@@ -96,6 +114,9 @@ pub enum Trouble {
     Absent,
     /// It would have to be paid for, although the owner chose his plan.
     Costs,
+    /// As much is spent as may be. That is a limit of ours and not of the provider's.
+    #[cfg(feature = "direct")]
+    Spent(Span),
 }
 
 impl Trouble {
@@ -110,6 +131,8 @@ impl Trouble {
             Self::Declined => "declined",
             Self::Absent => "absent",
             Self::Costs => "costs",
+            #[cfg(feature = "direct")]
+            Self::Spent(_) => "spent",
         }
     }
 
@@ -201,6 +224,8 @@ pub fn explain(provider: Provider, trouble: Trouble) -> String {
     let (name, to) = (provider.name(), provider.dative());
     match trouble {
         Trouble::Costs => "Mac'teki Claude artık aboneliğinle çalışmıyor, para harcamamak için durdum. Terminal'de claude auth login yaz.".into(),
+        #[cfg(feature = "direct")]
+        Trouble::Spent(span) => spent(span).into(),
         Trouble::Absent => "Mac'inde Claude Code açılmıyor. Terminal'de claude yazıp çalıştığına bak.".into(),
         Trouble::Wait { seconds: Some(seconds) } => format!("{name} şu an çok istek aldığımı söylüyor. {seconds} saniye sonra yeniden dene."),
         Trouble::Wait { seconds: None } => format!("{name} şu an çok istek aldığımı söylüyor. Biraz sonra yeniden dene."),
@@ -219,6 +244,15 @@ pub fn explain(provider: Provider, trouble: Trouble) -> String {
         Trouble::Declined => format!("{name} kendi güvenlik kuralı yüzünden buna cevap vermedi. Başka sözlerle yeniden söyle."),
         Trouble::Unreachable if provider == Provider::Ollama => "Ollama Mac'inde çalışmıyor. Aç ve yeniden dene.".into(),
         Trouble::Unreachable => format!("{to} ulaşamadım. Mac'in internete bağlı mı?"),
+    }
+}
+
+/// The same for a limit of ours, whoever thinks.
+#[cfg(feature = "direct")]
+pub fn spent(span: Span) -> &'static str {
+    match span {
+        Span::Request => "Bu iş için düşünme sınırına geldim, yarım kalmış olabilir.",
+        Span::Day => "Bugünkü düşünme sınırına geldim. Yarın yeniden dene.",
     }
 }
 

@@ -8,7 +8,7 @@ use crate::core::order::Order;
 use crate::core::action::with_people;
 use crate::core::{guard, links};
 use crate::ports::{Device, Mind};
-use crate::web::Question;
+use crate::web::{Found, Question};
 
 impl<D: Device, M: Mind> Agent<'_, D, M> {
     /// Has somebody look it up. What he says counts like something that was read.
@@ -21,8 +21,9 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
             _ = self.task.stopped.wait_for(|stopped| *stopped) => return Err(Stop::Ended(Box::new(Outcome::Stopped))),
         };
         match answer {
-            Ok(Ok(text)) if !text.is_empty() => {
+            Ok(Ok(Found { text, sources })) if !text.is_empty() => {
                 self.told.push(text.clone());
+                self.sources.extend(sources);
                 Ok(Next::Said { text, is_question: true })
             }
             Ok(Err(why)) => refuse(format!("nobody could look that up ({why})")),
