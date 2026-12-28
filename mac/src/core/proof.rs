@@ -167,7 +167,7 @@ impl Rejection {
 
 /// What can be chosen or pressed on a page.
 pub fn offers(screen: &Screen) -> Vec<String> {
-    screen.items.iter().filter(|item| item.is_enabled && !item.role.is_passive()).map(Item::text).collect()
+    screen.items.iter().filter(|item| item.is_enabled && !item.role.is_passive() && !item.role.takes_text()).map(Item::text).collect()
 }
 
 /// What the app says that did not work, and did not say before.
@@ -307,5 +307,8 @@ mod tests {
     fn what_an_app_still_offers_is_not_gone() {
         let refusal = |offers: &[&str]| Rejection { said: "13:30 alınamadı, tekrar deneyin".into(), offers: offers.iter().map(|offer| (*offer).to_owned()).collect() };
         assert!(refusal(&["14:15", "Onayla"]).is_of("13:30") && !refusal(&["13:30", "14:15"]).is_of("13:30") && !refusal(&[]).is_of("14:15"));
+        // what he looked for himself is offered by nobody
+        let page = page(&[(45, 0, "Ara", "13:30"), (49, 0, "Not", "13:30"), (9, 0, "14:15", ""), (48, 0, "13:30 az önce doldu", "")]);
+        assert_eq!(offers(&page), ["14:15"]);
     }
 }
