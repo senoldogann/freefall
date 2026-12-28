@@ -48,7 +48,7 @@ All pages are on platform.claude.com/docs/en and were read on 2026-12-28.
    4,784 for a picture, 1,000 for what the server adds, all of the talk written to the cache, and the answer, which is not allowed to be longer than what is left.
    When the answer is over, the cost of the server's own numbers counts. If the line breaks in the middle of an answer, all that was held counts. A question that
    got lost before its answer began counts without an answer, one that was refused or never sent not at all. Because so much is held, a limit below about two of
-   the longest answers (16,000 tokens, $0.16 on Sonnet 5.6) ends a request that has cost next to nothing.
+   the longest answers (8,000 tokens, $0.08 on Sonnet 5.6) ends a request that has cost next to nothing.
 5. **The prices** (`mac/src/brain/price.rs`) are one table for the three Claudes that can be chosen, from `about-claude/pricing`. Any other cannot be asked. Haiku
    5.5 costs five times as much for a question of more than 100,000 tokens, those from the cache included, and so does the answer to it.
    An account may be set to work in the USA only, which costs a tenth more (`manage-claude/data-residency`). So every question says `inference_geo: global`, which

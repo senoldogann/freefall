@@ -23,7 +23,7 @@ use crate::core::provider::{self, Secret, Span, Trouble};
 /// The only place the key and the owner's words go to. No setting, message or variable of the system changes it.
 const ADDRESS: &str = "https://api.anthropic.com";
 /// Tokens of one answer, what Claude thinks before it included.
-const LONGEST_ANSWER: u64 = 16_000;
+const LONGEST_ANSWER: u64 = 8_000;
 /// With less than this left there is no use in asking.
 const LEAST_ANSWER: u64 = 1_000;
 /// The most that a picture takes on Claude 4.7 and later (platform.claude.com, build-with-claude/vision, read 2026-12-28).

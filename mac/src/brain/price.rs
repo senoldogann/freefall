@@ -116,7 +116,7 @@ mod tests {
         for (model, prices) in TABLE {
             for question in [1, 2_412, 99_999, 100_000, 100_001, 900_000] {
                 let purse = Purse::new(Limits { request: 100 * DOLLAR, day: 100 * DOLLAR }, 0);
-                let held = purse.hold(prices.question(question), prices.answer(question), 0, 16_000).expect("enough");
+                let held = purse.hold(prices.question(question), prices.answer(question), 0, 8_000).expect("enough");
                 // as long as it may be or shorter, and read in every way
                 for length in [question, question.min(100_000), question / 2] {
                     for (input, write) in [(length, 0), (0, length), (0, 0), (length / 3, length / 3)] {

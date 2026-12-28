@@ -9,7 +9,7 @@ use crate::core::provider::Span;
 /// Every sum here is in billionths of a dollar, without tax.
 pub const DOLLAR: u64 = 1_000_000_000;
 
-/// As long as an answer is coming in, the longest one is held for it: 16,000 tokens, $0.16 with Sonnet 5.6. The next question may be asked before that is
+/// As long as an answer is coming in, the longest one is held for it: 8,000 tokens, $0.08 with Sonnet 5.6. The next question may be asked before that is
 /// over, so a limit below two of them is reached although little was spent.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Limits {
