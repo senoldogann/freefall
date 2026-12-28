@@ -965,3 +965,73 @@ mod receipt_tests {
         assert_eq!(find(&crew.disk, "fixture"), Some(&before));
     }
 }
+
+#[cfg(test)]
+mod record_tests {
+    use super::*;
+    use crate::store::Passing;
+
+    #[derive(Default)]
+    struct Counted {
+        disk: Passing,
+        writes: usize,
+    }
+
+    impl Keep for Counted {
+        fn all(&self) -> &[Job] { self.disk.all() }
+        fn replace(&mut self, jobs: Vec<Job>) -> Result<(), StoreError> {
+            self.disk.replace(jobs)?;
+            self.writes += 1;
+            Ok(())
+        }
+    }
+
+    fn ongoing(id: &str) -> Job {
+        Job::broken(id, "fixture request", "Freefall", "", (Vec::new(), Vec::new()), Vec::new(), DateTime::default())
+    }
+
+    #[test]
+    fn record_identity_and_missing_updates_are_noops() {
+        let mut jobs = Counted::default();
+        let first = ongoing("first");
+        let other = ongoing("other");
+        save(&mut jobs, first.clone()).expect("saved first");
+        save(&mut jobs, other.clone()).expect("saved other");
+        save(&mut jobs, first.clone()).expect("same record");
+        remove(&mut jobs, "missing").expect("missing record");
+        end(&mut jobs, "missing", "fixture", false).expect("missing record");
+        assert_eq!(jobs.writes, 2);
+        assert_eq!(jobs.all(), &[first.clone(), other.clone()]);
+
+        end(&mut jobs, "first", "fixture result", false).expect("ended first");
+        let ended = first.ended("fixture result", false);
+        assert_eq!(jobs.writes, 3);
+        assert_eq!(jobs.all(), &[ended, other.clone()]);
+        let outcome = find(&jobs, "first").and_then(|job| job.end.as_ref()).expect("terminal");
+        assert_eq!((outcome.text.as_str(), outcome.has_worked), ("fixture result", false));
+        end(&mut jobs, "first", "fixture result", false).expect("same result");
+        assert_eq!(jobs.writes, 3);
+
+        remove(&mut jobs, "first").expect("removed first");
+        assert_eq!(jobs.writes, 4);
+        assert_eq!(jobs.all(), &[other]);
+    }
+
+    #[test]
+    fn twenty_completed_records_and_ongoing_work_are_kept() {
+        let mut jobs = Passing::default();
+        let ongoing = ongoing("ongoing");
+        let ended: Vec<Job> = (0..21).map(|n| {
+            Job::new(&format!("completed-{n}"), "fixture request", false, Vec::new(), DateTime::default())
+                .ended(&format!("fixture result {n}"), n % 2 == 0)
+        }).collect();
+
+        save(&mut jobs, ended[0].clone()).expect("saved oldest");
+        save(&mut jobs, ongoing.clone()).expect("saved ongoing");
+        for finished in &ended[1..] {
+            save(&mut jobs, finished.clone()).expect("saved completed");
+        }
+        let expected: Vec<Job> = std::iter::once(ongoing).chain(ended.into_iter().skip(1)).collect();
+        assert_eq!(jobs.all(), expected.as_slice());
+    }
+}
