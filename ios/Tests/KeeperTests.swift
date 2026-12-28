@@ -105,6 +105,42 @@ struct KeeperTests {
         await keeper.moved(to: .mobile)
     }
 
+    @Test("On Wi-Fi a missing image is brought, and the way is opened anew for its services")
+    func bringsTheImage() async throws {
+        let route = RouteProbe()
+        await route.willSay([.hasCome, .isThere])
+        await route.foundOpenWay()
+        let keeper = Keeper(holder: route, tell: { _ in }, note: { _ in })
+        await keeper.moved(to: .wifi)
+        try await wait(for: "a second way") { await route.attempts == 1 }
+        #expect(await !keeper.state.hasWay)
+        await route.complete(1, with: .ready(ms: 0, port: 58104, after: []))
+        try await wait(for: "the way with its services") { await keeper.state.hasWay }
+        // whether it is really there is looked at after a pause, or a phone that forgets it would go in and out for ever
+        #expect(await route.images == 1)
+        await route.endWatch()
+    }
+
+    @Test("On mobile data nobody asks for the image, and back on Wi-Fi somebody does")
+    func leavesTheImageOnMobileData() async throws {
+        let route = RouteProbe()
+        await route.foundOpenWay()
+        let keeper = Keeper(holder: route, tell: { _ in }, note: { _ in })
+        await keeper.moved(to: .mobile)
+        #expect(await keeper.state.hasWay)
+        #expect(await route.images == 0)
+        await keeper.moved(to: .wifi)
+        try await wait(for: "the image") { await route.images == 1 }
+        await route.endWatch()
+    }
+
+    @Test("Apple's answer gives the ticket or the number of the refusal")
+    func readsTheTicket() throws {
+        let list = try PropertyListSerialization.data(fromPropertyList: ["Cryptex1,Ticket": Data([1, 2, 3])], format: .xml, options: 0)
+        #expect(try DeveloperImage.ticket(in: Data("STATUS=0&MESSAGE=SUCCESS&REQUEST_STRING=".utf8) + list) == Data([1, 2, 3]))
+        #expect(throws: DeveloperImage.Trouble.self) { try DeveloperImage.ticket(in: Data("STATUS=94&MESSAGE=This device isn't eligible for the requested build.".utf8)) }
+    }
+
     private func wait(for event: Comment, _ happened: () async -> Bool) async throws {
         let until = ContinuousClock.now + .seconds(2)
         while ContinuousClock.now < until {
@@ -124,7 +160,10 @@ private actor RouteProbe: RouteHolding {
     private var check: CheckedContinuation<Void, Never>?
     private var shouldPauseNextCheck = false
     private var hasOpenWay = false
-    private let watch = AsyncStream<String>.makeStream()
+    private(set) var images = 0
+    private var says: [Holder.Imaged] = []
+    /// One for each way that was open.
+    private var watches: [AsyncStream<String>.Continuation] = []
 
     func open() async -> Holder.Opening {
         attempts += 1
@@ -137,6 +176,13 @@ private actor RouteProbe: RouteHolding {
     func complete(_ attempt: Int, with answer: Holder.Opening) {
         if case .ready = answer { hasOpenWay = true }
         pending.removeValue(forKey: attempt)?.resume(returning: answer)
+    }
+
+    func willSay(_ images: [Holder.Imaged]) { says = images }
+
+    func seeToImage() async -> Holder.Imaged {
+        images += 1
+        return says.isEmpty ? .isThere : says.removeFirst()
     }
 
     var isChecking: Bool { check != nil }
@@ -160,11 +206,13 @@ private actor RouteProbe: RouteHolding {
 
     func untilGone() async -> String {
         isWatched = true
-        for await reason in watch.stream { return reason }
+        let (watch, end) = AsyncStream<String>.makeStream()
+        watches.append(end)
+        for await reason in watch { return reason }
         return "test ended"
     }
 
-    func endWatch() { watch.continuation.finish() }
+    func endWatch() { watches.forEach { $0.finish() } }
     func drop() async { hasOpenWay = false }
     func work(_ op: String) async -> Holder.Work? { nil }
     func rest() async {}

@@ -175,6 +175,7 @@ targets:
       - Route/Holder.swift
       - Route/Known.swift
       - Route/Diary.swift
+      - Route/DeveloperImage.swift
       - RouteWire
     dependencies:
       - target: Freefall

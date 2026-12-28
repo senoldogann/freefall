@@ -90,7 +90,9 @@ line 3 is one day of his and runs beside it, and line 4 keeps its date, because 
       that pairing instead of the Mac's, and brings the developer image. Proof: a request done with the Mac's pairing taken away. Then the same on a phone that never saw a Mac.
       The pairing is proved on the phone, 2026-12-28 (#157): "Pair with Freefall" stood in Settings at the first try, one tap, "Eşle" and the passcode, the way in open 0.07 to 0.15 s
       later with the phone's own record; with the Mac kept out (`tools/alone.sh`) four of four requests done, 0.5 to 3.2 s. The tunnel offers it, so nothing has to keep the app awake.
-      Open: the page in the app, first as a picture, with a number in the name, so that nobody taps somebody else's; the developer image; a phone that never saw a Mac.
+      Built 2026-12-28, not tried on the phone yet: it brings Apple's developer image by itself (`mac/src/image.rs`, `ios/Route/DeveloperImage.swift`), on Wi-Fi only, 20 MB, with a
+      ticket that Apple makes out for this phone. Proof: the image taken off (`lab <UDID> no-image`), the Mac kept out, a request done, and the most memory the tunnel took, of 50 MB.
+      Open: that proof; the page in the app, first as a picture, with a number in the name, so that nobody taps somebody else's; a phone that never saw a Mac.
    b. A build through TestFlight: does the review let it pass. Researched 2026-12-27: it is the only way that has been seen to work, one app of this kind is there
       openly; the App Store, other stores and a website of our own are out as Freefall works today. Tried after (a), with everything told to the review.
       Prepared since 2026-12-27, without code: how the agent lives in the app (c, d; research_notes/2026-12-27-phone-brain-design.md: the hands need no change), what stands

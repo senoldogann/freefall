@@ -15,6 +15,7 @@ use crate::bridge::{BridgeOp, BridgeReply};
 use crate::core::catalog::App;
 use crate::core::guard;
 use crate::core::screen::Screen;
+use crate::image::{self, Image, ImageError};
 use crate::phone::{KnownSecrets, LOCK_CHANGED, News, Phone, PhoneError};
 use crate::ports::Device;
 use crate::remote::{self, PortSource, RouteFailure, Stage, Step, Through};
@@ -66,6 +67,9 @@ pub struct Look {
 
 /// So long the services may take to open over a way that is there.
 const TIME_TO_OPEN: Duration = Duration::from_secs(12);
+/// So long iOS may take for a question about Apple's image, and for the 20 MB of it.
+const TIME_TO_ASK: Duration = Duration::from_secs(15);
+const TIME_TO_MOUNT: Duration = Duration::from_secs(90);
 const HOME_SCREEN: &str = "com.apple.springboard";
 /// What takes longer than this is told.
 const SLOW: Duration = Duration::from_millis(400);
@@ -106,6 +110,16 @@ impl LocalPhone {
     /// Whether anybody at its other end still answers.
     pub async fn answers(&self) -> bool {
         self.route.answers().await
+    }
+
+    /// Whether Apple's developer image is there, without which nothing else here works.
+    pub async fn image(&mut self) -> Result<Image, ImageError> {
+        tokio::time::timeout(TIME_TO_ASK, image::ask(&mut self.route)).await.map_err(|_| ImageError::Slow(TIME_TO_ASK))?
+    }
+
+    /// Its services are open to whoever goes in afterwards.
+    pub async fn mount(&mut self, disk: &[u8], ticket: &[u8]) -> Result<(), ImageError> {
+        tokio::time::timeout(TIME_TO_MOUNT, image::mount(&mut self.route, disk, ticket)).await.map_err(|_| ImageError::Slow(TIME_TO_MOUNT))?
     }
 
     /// Lets go of the screen reader, so that the Mac or nobody can have it, and of everything that would knock at this phone.

@@ -8,6 +8,7 @@ protocol RouteHolding: Actor {
     func work(_ op: String) async -> Holder.Work?
     func rest() async
     func untilGone() async -> String
+    func seeToImage() async -> Holder.Imaged
 }
 
 /// Opens the way into this phone whenever iOS allows it, and has it ready for whoever wants something done.
@@ -22,6 +23,8 @@ actor Keeper {
     private static let timeToHold = Duration.seconds(60)
     /// So long after the last work the screen reader is let go, or it would keep the phone busy.
     private static let beforeRest = Duration.seconds(60)
+    /// Between two tries to have Apple's developer image mounted, for which iOS may want an open phone.
+    private static let betweenImages = [Duration.zero, .seconds(5), .seconds(60), .seconds(600)]
     /// How the engine says that something may be broken. A refusal of iOS is not among it: that came over a way that works.
     private static let signsOfLoss = ["error", "ax_closed", "ax_timeout"].map { #"{"kind":"\#($0)""# }
 
@@ -35,6 +38,8 @@ actor Keeper {
     private var opening: Task<Void, Never>?
     private var resting: Task<Void, Never>?
     private var watching: Task<Void, Never>?
+    private var imaging: Task<Void, Never>?
+    private var imageTries = 0
     private var opened = ContinuousClock.now
     private var losses = 0
     private var notBefore = ContinuousClock.now
@@ -106,6 +111,7 @@ actor Keeper {
         opening?.cancel()
         await opening?.value
         watching?.cancel()
+        imaging?.cancel()
         if state.hasWay { note("given up: \(reason)") }
         await holder?.drop()
         change { ($0.hasWay, $0.routeFailures) = (false, nil) }
@@ -137,7 +143,12 @@ actor Keeper {
         self.network = network
         // what failed in the last network is no news about this one
         change { ($0.isShutOut, $0.routeFailures) = (network == .mobile, hasMoved && !$0.hasWay ? nil : $0.routeFailures) }
+        let hadWay = state.hasWay
         await check()
+        // one that was found just now has begun it by itself
+        guard hadWay, hasMoved, state.hasWay, let holder else { return }
+        imageTries = 0
+        seeToImage(over: holder)
     }
 
     /// Whether the way is still there. Only iOS wakes this process now and then, so it is asked when something has happened and not by the clock.
@@ -235,6 +246,34 @@ actor Keeper {
         opened = .now
         change { ($0.hasWay, $0.routeFailures) = (true, nil) }
         watch(holder)
+        seeToImage(over: holder)
+    }
+
+    /// Without the image a way that is open leads to nobody. Its 20 MB are fetched on Wi-Fi only, where one can also go in anew afterwards.
+    private func seeToImage(over holder: any RouteHolding) {
+        imaging?.cancel()
+        guard network == .wifi else { return }
+        imaging = Task {
+            var told: String?
+            while true {
+                try? await Task.sleep(for: Self.betweenImages[min(imageTries, Self.betweenImages.count - 1)])
+                guard !Task.isCancelled else { return }
+                imageTries += 1
+                let image = await holder.seeToImage()
+                guard !Task.isCancelled else { return }
+                switch image {
+                case .isThere:
+                    imageTries = 0
+                    return
+                case .hasCome:
+                    await giveUp(because: "Apple's image has come")
+                    return takeUp()
+                case let .failed(why):
+                    if why != told { note("Apple's image is missing: \(why)") }
+                    told = why
+                }
+            }
+        }
     }
 
     /// iOS may close it at home, where it can be opened again. Whoever notices only outside is too late.
@@ -247,6 +286,7 @@ actor Keeper {
             note("gone after \(held.components.seconds) s, network \(network.rawValue): \(why)")
             losses = held > Self.timeToHold ? 0 : min(losses + 1, Self.afterLosses.count - 1)
             notBefore = .now + Self.afterLosses[losses]
+            imaging?.cancel()
             change { $0.hasWay = false }
             open()
         }

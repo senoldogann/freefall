@@ -45,6 +45,7 @@ actor Holder: RouteHolding {
 
     /// Where iOS mostly opens the door for whoever wants in.
     private static let usual: UInt16 = 49152
+    private static let afterBrokenMount: TimeInterval = 3600
 
     /// The interface of the tunnel. iOS leads what a tunnel sends past itself unless it names it.
     private let interface: Int
@@ -119,6 +120,58 @@ actor Holder: RouteHolding {
         let answer = Data(await tell(#"{"do":"invite"}"#, with: nil).utf8)
         if let accepted = try? JSONDecoder().decode(Accepted.self, from: answer) { return .accepted(accepted.record) }
         return .failed((try? JSONDecoder().decode(Answer.self, from: answer))?.why ?? "unreadable")
+    }
+
+    /// What the engine says about Apple's developer image.
+    private struct Image: Decodable {
+        let isListed: Bool
+        let question: Data?
+
+        private enum CodingKeys: String, CodingKey {
+            case question
+            case isListed = "is_listed"
+        }
+    }
+
+    private struct Mount: Encodable {
+        let `do` = "mount"
+        let path: String
+    }
+
+    enum Imaged {
+        case isThere
+        /// Its services are open to whoever goes in from now on.
+        case hasCome
+        case failed(String)
+    }
+
+    /// Sees to it that Apple's developer image is mounted.
+    func seeToImage() async -> Imaged {
+        let answer = Data(await Self.tell(#"{"do":"image"}"#, with: nil).utf8)
+        guard let image = try? JSONDecoder().decode(Image.self, from: answer) else {
+            return .failed((try? JSONDecoder().decode(Answer.self, from: answer))?.why ?? "unreadable")
+        }
+        guard !image.isListed else { return .isThere }
+        guard let question = image.question else { return .hasCome }
+        // whoever was ended by iOS in the middle of it would be so again and again
+        guard Known.mountBegan.map({ Date.now.timeIntervalSince($0) > Self.afterBrokenMount }) ?? true else { return .failed("the last time was not finished") }
+        do {
+            let ticket = try await DeveloperImage.ticket(for: question)
+            let disk = try await DeveloperImage.fetched()
+            let wish = try JSONEncoder().encode(Mount(path: disk.path(percentEncoded: false)))
+            Diary.note("mounts Apple's image")
+            Known.mountBegan = .now
+            let mounted = await ask(String(decoding: wish, as: UTF8.self), with: ticket)
+            Known.mountBegan = nil
+            // it is needed again only if the phone could not take it
+            if mounted.kind != "failed" { DeveloperImage.forget() }
+            return mounted.kind == "mounted" ? .hasCome : .failed(mounted.why ?? "what was fetched is not Apple's image")
+        } catch let error as DeveloperImage.Trouble {
+            return .failed("\(error)")
+        } catch {
+            let error = error as NSError
+            return .failed("\(error.domain) \(error.code)")
+        }
     }
 
     /// Whether the phone lets one in with this record.

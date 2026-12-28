@@ -108,6 +108,12 @@ async fn main() -> Outcome<()> {
         println!("{:?} in {:.0} ms", route.kind, ms(start));
         return Ok(());
     }
+    // `no-image`: takes Apple's developer image away, as an update of iOS does, to see that the phone brings it back
+    if steps == ["no-image"] {
+        let mut route = freefall::way::Way::new(udid, freefall::store::anywhere(udid)?).open().await?;
+        println!("taken off: {}", freefall::image::take_off(&mut route).await?);
+        return Ok(());
+    }
     let mut phone = Phone::connect(&mut freefall::way::Way::new(udid, freefall::store::anywhere(udid)?)).await?;
     println!("connected in {:.0} ms", ms(start));
     let mut opened = Vec::new();

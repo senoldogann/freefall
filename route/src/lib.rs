@@ -6,11 +6,13 @@
 use std::ffi::{CStr, CString, c_char, c_void};
 use std::num::NonZeroU32;
 use std::panic::AssertUnwindSafe;
+use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 use std::time::Instant;
 
 use freefall::alone::{LocalPhone, Look};
 use freefall::bridge::{BridgeOp, BridgeReply};
+use freefall::image::{Image, ImageError};
 use freefall::invitation::Invitation;
 use freefall::remote::{PortSource, RouteFailure};
 use base64::Engine as _;
@@ -40,6 +42,10 @@ enum Wish {
     Invite,
     /// Whether one is let in with a record: goes in as `Open` does and out again. What is open stays as it is.
     Try { port: u16, through: u32, port_source: PortSource },
+    /// Whether Apple's developer image is there.
+    Image,
+    /// Mounts the image that lies at `path`. Its ticket comes in the place of the record.
+    Mount { path: PathBuf },
 }
 
 #[derive(Debug, Serialize)]
@@ -55,6 +61,11 @@ enum Answer {
     /// `record`: what lets one in, in Base64.
     Accepted { record: String },
     LetIn,
+    /// `question`: what Apple is to be asked for a ticket with, in Base64, if the image is missing.
+    Image { is_listed: bool, #[serde(skip_serializing_if = "Option::is_none")] question: Option<String> },
+    Mounted,
+    /// What lies there is not Apple's image.
+    Foreign,
     /// Swift takes these out as they stand here, so their order counts (`ios/Route/Holder.swift`).
     Worked { slow: String, failure: Option<RouteFailure>, reply: Box<BridgeReply> },
     Failed {
@@ -155,6 +166,13 @@ async fn invite() -> Answer {
     }
 }
 
+/// iOS ends a tunnel that takes more than 50 MB, and what is mapped does not count.
+fn mapped(path: &Path) -> std::io::Result<memmap2::Mmap> {
+    let file = std::fs::File::open(path)?;
+    // SAFETY: the file is our own, in the folder of the tunnel, and nobody writes to it once it has been fetched (`ios/Route/DeveloperImage.swift`).
+    unsafe { memmap2::Mmap::map(&file) }
+}
+
 fn failed(why: impl ToString, held: Option<&LocalPhone>) -> Answer {
     Answer::Failed { why: why.to_string(), is_open: held.is_some_and(LocalPhone::is_open), failure: None }
 }
@@ -198,6 +216,20 @@ async fn fulfil(wish: Wish, record: &[u8], held: &mut Option<LocalPhone>) -> Ans
         Wish::Look => match phone.look().await {
             Ok(Look { things, took, was_anew, is_locked }) => Answer::Looked { things, is_locked, was_anew, ms: took.as_secs_f64() * 1000.0 },
             Err(error) => failed(error, Some(phone)),
+        },
+        Wish::Image => match phone.image().await {
+            Ok(Image::Listed) => Answer::Image { is_listed: true, question: None },
+            Ok(Image::Unlisted) => Answer::Image { is_listed: false, question: None },
+            Ok(Image::Missing { question }) => Answer::Image { is_listed: false, question: Some(base64::engine::general_purpose::STANDARD.encode(question)) },
+            Err(error) => failed(error, Some(phone)),
+        },
+        Wish::Mount { path } => match mapped(&path) {
+            Ok(disk) => match phone.mount(&disk, record).await {
+                Ok(()) => Answer::Mounted,
+                Err(ImageError::Foreign) => Answer::Foreign,
+                Err(error) => failed(error, Some(phone)),
+            },
+            Err(error) => failed(format!("the image cannot be read: {}", error.kind()), Some(phone)),
         },
         Wish::Rest => match phone.rest() {
             Ok(()) => Answer::Resting,
@@ -266,7 +298,7 @@ mod tests {
 
     #[test]
     fn everybody_is_answered_also_without_a_way() {
-        for wish in ["nonsense", r#"{"do":"fly"}"#, r#"{"do":"ask"}"#, r#"{"do":"look"}"#, r#"{"do":"rest"}"#, r#"{"do":"work","op":{"op":"press_return"}}"#] {
+        for wish in ["nonsense", r#"{"do":"fly"}"#, r#"{"do":"ask"}"#, r#"{"do":"look"}"#, r#"{"do":"rest"}"#, r#"{"do":"image"}"#, r#"{"do":"mount","path":"/nowhere"}"#, r#"{"do":"work","op":{"op":"press_return"}}"#] {
             let answer = ask(wish);
             assert_eq!((answer["kind"].as_str(), answer["is_open"].as_bool()), (Some("failed"), Some(false)), "{wish}: {answer}");
         }
