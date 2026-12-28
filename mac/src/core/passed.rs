@@ -18,6 +18,8 @@ pub struct Passed {
     pub may_be_old: bool,
     /// Whoever thinks was told that, and has pressed again without reading them anew.
     pub is_told: bool,
+    /// The page was left at its top before it had time to say what it costs.
+    pub is_hurried: bool,
     /// The page on which something was pressed last. What came of it is known only when somebody looks for the next thing.
     left: Option<Left>,
 }
@@ -29,14 +31,26 @@ struct Left {
 }
 
 impl Passed {
-    /// Before the page is scrolled on. `read`: what was read further down without looking at it page by page.
-    pub fn scrolled(self, screen: &Screen, read: &[String]) -> Self {
+    /// Of a page that was just opened.
+    pub fn opened() -> Self {
+        Self { is_fresh: true, ..Self::default() }
+    }
+
+    /// Whether nobody has read the page yet that came of the last press.
+    pub fn is_unread(&self) -> bool {
+        self.left.is_some()
+    }
+
+    /// Before the page is scrolled on. `read`: what was read further down without looking at it page by page. `is_hurried`: something
+    /// was opened or pressed only just now.
+    pub fn scrolled(self, screen: &Screen, read: &[String], is_hurried: bool) -> Self {
         let turned = self.turned(screen);
         let found: Vec<Sum> = stakes::sums(screen).into_iter().chain(read.iter().filter_map(|line| stakes::sum_in(line))).collect();
+        let is_hurried = found.is_empty() && (is_hurried && turned.is_fresh || turned.is_hurried);
         if turned.is_before {
-            return if found.is_empty() { turned } else { Self { sums: joined(Vec::new(), found), ..Self::default() } };
+            return if found.is_empty() { Self { is_hurried, ..turned } } else { Self { sums: joined(Vec::new(), found), ..Self::default() } };
         }
-        Self { may_be_old: turned.may_be_old && found.is_empty(), is_told: turned.is_told && found.is_empty(), sums: joined(turned.sums, found), ..turned }
+        Self { may_be_old: turned.may_be_old && found.is_empty(), is_told: turned.is_told && found.is_empty(), sums: joined(turned.sums, found), is_hurried, ..turned }
     }
 
     /// Before something is pressed.
@@ -98,7 +112,7 @@ mod tests {
 
     #[test]
     fn a_total_that_was_scrolled_away_belongs_to_the_button() {
-        let passed = Passed::default().scrolled(&on(&["Sepet", "Ödenecek tutar 1.250 TL", "Kazak 900 TL"]), &[]);
+        let passed = Passed::default().scrolled(&on(&["Sepet", "Ödenecek tutar 1.250 TL", "Kazak 900 TL"]), &[], false);
         let end = on(&["Madde 1", "Madde 2"]);
         assert_eq!(passed.taken_by("Onayla", false, &end), ["Ödenecek tutar 1.250 TL"]);
         assert_eq!(passed.taken_by("Öde", true, &end), ["Ödenecek tutar 1.250 TL"]);
@@ -106,11 +120,11 @@ mod tests {
         // another total by the button does not hide it, and the same line read again does
         assert_eq!(passed.taken_by("Onayla", false, &on(&["Toplam kazancın 50 TL"])), ["Ödenecek tutar 1.250 TL"]);
         assert!(passed.taken_by("Onayla", false, &on(&["Ödenecek tutar 9.250 TL"])).is_empty());
-        assert_eq!(passed.scrolled(&on(&["Ödenecek tutar 9.250 TL"]), &[]).taken_by("Onayla", false, &end), ["Ödenecek tutar 9.250 TL"]);
+        assert_eq!(passed.scrolled(&on(&["Ödenecek tutar 9.250 TL"]), &[], false).taken_by("Onayla", false, &end), ["Ödenecek tutar 9.250 TL"]);
         // without a word for a total it is told only where nothing else is
-        let bare = Passed::default().scrolled(&on(&["1.250 TL"]), &[]);
+        let bare = Passed::default().scrolled(&on(&["1.250 TL"]), &[], false);
         assert_eq!((bare.taken_by("Onayla", false, &end).len(), bare.taken_by("Onayla", false, &on(&["340 TL"])).len()), (1, 0));
-        let read = Passed::default().scrolled(&on(&["Sepet"]), &["text \"Toplam 340 TL\"".to_owned()]);
+        let read = Passed::default().scrolled(&on(&["Sepet"]), &["text \"Toplam 340 TL\"".to_owned()], false);
         assert_eq!(read.taken_by("Onayla", false, &end), ["Toplam 340 TL"]);
     }
 
@@ -138,9 +152,9 @@ mod tests {
         assert!(pressed.taken_by("E-postayı onayla", false, &sure).is_empty());
         assert!(pressed.clone().pressed(&sure).taken_by("Onayla", false, &on(&["Profil", "Bildirimler"])).is_empty(), "two pages later it is over");
         // the same page after a press may have another total
-        let scrolled = Passed::default().scrolled(&basket, &[]);
+        let scrolled = Passed::default().scrolled(&basket, &[], false);
         let (end, ticked) = (on(&["Hızlı teslimat", "Onayla", "Madde 9"]), on(&["Hızlı teslimat", "Onayla", "Madde 9", "Seçildi"]));
         assert!(!scrolled.may_be_old && scrolled.clone().pressed(&end).pressed(&ticked).may_be_old);
-        assert!(!scrolled.pressed(&end).scrolled(&basket, &[]).may_be_old);
+        assert!(!scrolled.pressed(&end).scrolled(&basket, &[], false).may_be_old);
     }
 }

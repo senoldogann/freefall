@@ -4,6 +4,7 @@ use std::time::Duration;
 
 use tokio::time::Instant;
 
+use super::press::WRITES_ITS_SUM;
 use super::{Agent, Moving, Next, QUIET, QUIET_SCROLL, Stop, refuse};
 use crate::ax::Act;
 use crate::core::action::Direction;
@@ -49,11 +50,12 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         }
         self.remember(risk);
         self.panel = None;
-        self.passed = Passed::default();
         self.phone.go_to(&bundle_id, link).await?;
         self.settle(risk, State::Pressed)?;
         let is_there_already = self.now.bundle_id == bundle_id;
         if !is_there_already || link.is_some() {
+            // not before, and not if it was in front: then it stands where it was scrolled to
+            (self.passed, self.agreed, self.did_last) = (Passed::opened(), None, Some(Instant::now()));
             // a link leads to a page that nobody can find by pressing
             self.steps.push(if link.is_some() { Step::Turned } else { Step::Opened });
             // the page is read when somebody needs it: it may take long to load, and often this was all there was to do
@@ -101,10 +103,22 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         Ok(())
     }
 
+    /// A page that was only opened, or that came of a press, is read before it is scrolled away: what it costs may stand at its top. Returns whether
+    /// that was only just now, for some write it a moment later.
+    async fn read_what_came(&mut self) -> Result<bool, Stop> {
+        // what he said yes to was all of a page, not what is left of it
+        self.agreed = None;
+        if self.moving.is_some() && (self.now.items.is_empty() || self.passed.is_unread()) {
+            self.rest().await?;
+        }
+        Ok(self.did_last.take().is_some_and(|since| since.elapsed() < WRITES_ITS_SUM))
+    }
+
     /// Moves by a page. The phone says itself when a list has ended; where it knows no list, a finger may still move
     /// the page if `may_drag`.
     pub(super) async fn scroll(&mut self, direction: Direction, may_drag: bool) -> Result<bool, Stop> {
-        self.passed = std::mem::take(&mut self.passed).scrolled(&self.now, &[]);
+        let is_hurried = self.read_what_came().await?;
+        self.passed = std::mem::take(&mut self.passed).scrolled(&self.now, &[], is_hurried);
         let act = if direction == Direction::Down { Act::PageDown } else { Act::PageUp };
         if let Some(anchor) = watch::anchor(&self.now)
             && self.act_seen(anchor, act, QUIET_SCROLL).await?
@@ -128,6 +142,7 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
     /// Goes on page by page and returns all that stands there and was not seen yet, without anybody thinking in between.
     pub(super) async fn read_on(&mut self, direction: Direction, pages: usize) -> Result<String, Stop> {
         let is_seen = !self.is_unseen;
+        let is_hurried = self.read_what_came().await?;
         self.rest().await?;
         let here = if is_seen { Vec::new() } else { screen::lines(&self.now) };
         let Pages { found, now, is_all, has_gap } = match self.phone.read_on(self.task.words, self.now.clone(), direction, pages, MOST_READ).await {
@@ -140,7 +155,7 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
             Err(error) => return Err(error.into()),
         };
         self.steps.push(Step::Scrolled);
-        self.passed = std::mem::take(&mut self.passed).scrolled(&self.now, &found);
+        self.passed = std::mem::take(&mut self.passed).scrolled(&self.now, &found, is_hurried);
         self.is_unseen |= !screen::reads_the_same(&self.now, &now);
         self.now = now;
         let found = if direction == Direction::Down { [here, found].concat() } else { [found, here].concat() };
@@ -160,7 +175,16 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
     }
 
     pub(super) async fn back(&mut self) -> Result<bool, Stop> {
-        self.passed = Passed::default();
+        let (before, since) = (self.now.clone(), Instant::now());
+        let has_moved = self.go_back().await?;
+        if has_moved {
+            // often only a sheet closes, and it is still the page whose sum was scrolled away
+            (self.passed, self.did_last) = (std::mem::take(&mut self.passed).pressed(&before), Some(since));
+        }
+        Ok(has_moved)
+    }
+
+    async fn go_back(&mut self) -> Result<bool, Stop> {
         if self.moving.is_some() {
             self.rest().await?;
         }
