@@ -72,10 +72,14 @@ struct PlanBookTests {
         #expect(book.removal == nil)
     }
 
-    @Test("an empty list that was told is kept as told, and one never told is not")
-    func emptyListTold() throws {
-        #expect(LastSeen().savedPlans == nil)
-        var seen = LastSeen()
+    @Test("a file from before says only with plans in it that a list was told")
+    func fileFromBefore() throws {
+        func read(_ plans: String) throws -> LastSeen {
+            try JSONDecoder().decode(LastSeen.self, from: Data("{\"plans\":\(plans),\"memory\":[],\"brains\":[]}".utf8))
+        }
+        #expect(try read("[]").savedPlans == nil)
+        #expect(try read(#"[{"id":1,"when":"daily 08:00","task":"Birinci deneme"}]"#).savedPlans == [one])
+        var seen = try read("[]")
         seen.record(plans: [])
         #expect(try JSONDecoder().decode(LastSeen.self, from: JSONEncoder().encode(seen)).savedPlans == [])
     }
