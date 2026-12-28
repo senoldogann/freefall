@@ -36,3 +36,15 @@ Adds to `2026-12-27-without-a-computer.md`. Read on GitHub and the web on 2026-1
 
 The first step can be built and tried on the owner's own phone: Freefall offers itself as a host, the phone pairs with it, and the tunnel goes in with that pairing instead of
 the one the Mac brought. Then the developer image is fetched by the app. A phone that never saw a computer is needed only for the last proof.
+
+## Who pays for the thinking on the phone (read 2026-12-28, evening)
+
+- **A key with the monthly API credits of the plan is the allowed way.** Max gets 100 and Ultra 200 dollars a month; Team 20 for each standard and 100 for each premium
+  seat, in one pot of at most 500. Free, Pro and Enterprise get none. "Use them to build Claude into your own apps and agents with the Claude API." They expire at the end of
+  each month, and without other credits requests simply stop then. A Team's owner links a Console organization once, on claude.ai in a browser, and the link can be changed
+  only by support (support.claude.com, article 17154008; platform.claude.com, "API credits for subscribers").
+- **"Ask Claude" is not a way for an agent.** The page of the intent speaks of processing Claude's responses in a shortcut, runs without opening the app and counts toward the
+  plan (article 10263469, iOS 18 and later), but says nothing about what it gives back, about files, or about choosing a model: it takes the one the Claude app shows. And the consumer
+  terms forbid access "through automated or non-human means" except with an API key or where Anthropic permits it (section 3, item 7, in force since 2025-10-08). A shortcut that the
+  owner starts by hand is one thing, an agent that asks twenty times for each request another. Whether Anthropic would permit it was not asked.
+- How long an answer of "Ask Claude" takes, nobody has published.
