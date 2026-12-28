@@ -82,9 +82,6 @@ enum NearbyKinds {
         ("veteriner", []),
     ]
 
-    /// What the phone searches for when the parser emits a near order.
-    static let words: [String] = all.map(\.word)
-
     /// "en yakın eczane nerede", "yakındaki market var mı". Nil when the kind of place is not in the list or the sentence asks
     /// something else about it.
     static func order(_ all: [Word]) -> String? {
@@ -158,14 +155,11 @@ enum NearbyKinds {
     private static func marker(in plain: [String]) -> Range<Int>? {
         for at in plain.indices {
             if plain[at] == "en", at + 1 < plain.count, plain[at + 1].hasPrefix("yakin") { return at..<(at + 2) }
-            if nearWords.contains(where: { plain[at] == $0 || plain[at].hasPrefix($0) }) { return at..<(at + 1) }
+            if nearWords.contains(where: { plain[at].hasPrefix($0) }) { return at..<(at + 1) }
             if ["nerede", "neresi", "nerde"].contains(plain[at]) { return at..<(at + 1) }
         }
         return nil
     }
 
-    private static let nearWords = [
-        "yakinda", "yakindaki", "yakindakiler", "yakinimda", "yakinimdaki", "yakinimdakiler", "yakininda", "yakinindaki", "yakinindakiler",
-        "civarinda", "civarindaki", "civarimda", "civarimdaki", "cevremde", "cevremdeki", "cevresinde", "cevresindeki", "etrafta", "etraftaki", "etrafimda", "etraflarinda",
-    ]
+    private static let nearWords = ["yakinda", "yakinimda", "yakininda", "civarinda", "civarimda", "cevremde", "cevresinde", "etrafta", "etrafimda", "etraflarinda"]
 }

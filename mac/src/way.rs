@@ -288,6 +288,16 @@ impl Way {
         is_rested
     }
 
+    /// Whether the reader is so new that iOS would let whoever ends it wait for the next one.
+    pub fn has_young_reader(&self) -> bool {
+        self.reader_began.is_some_and(|began| began.elapsed() <= BETWEEN_READERS)
+    }
+
+    /// Somebody else has just had it started anew.
+    pub fn spare_reader(&mut self) {
+        self.reader_began = Some(Instant::now());
+    }
+
     /// The same where that is to keep iOS from building trees of the screen. A later iOS may not mind the two sessions any more,
     /// so this gives up soon.
     pub fn may_quieten(&mut self) -> bool {
@@ -311,7 +321,7 @@ impl Way {
 
     /// One that stands here while the other looks for the phone, and hears of it when that finds out that this Mac is unknown.
     pub fn in_place_of(other: &Self, anywhere: Option<Anywhere>) -> Self {
-        Self { is_unknown: other.is_unknown.clone(), ..Self::new(&other.udid, anywhere) }
+        Self { is_unknown: other.is_unknown.clone(), reader_began: other.reader_began, ..Self::new(&other.udid, anywhere) }
     }
 
     /// The phone rang.
@@ -611,6 +621,18 @@ mod tests {
         let refusing = (60..=180).step_by(3).fold(missing, |hope, minute| hope.refused(after(minute)));
         assert_eq!(refusing.began, Some(after(60)));
         assert!(elsewhere(refusing, after(181)).is_fresh(after(181)) && lost(refusing, after(181)).is_fresh(after(181)));
+    }
+
+    /// The Mac and the phone itself each had the reader started anew, and he waited 8 s for the second one (2026-12-28).
+    #[tokio::test(start_paused = true)]
+    async fn a_reader_that_somebody_else_has_just_started_is_not_ended() {
+        let (mut mac, mut phone) = (Way::new("", None), Way::new("", None));
+        assert!(!mac.has_young_reader() && mac.may_renew_reader());
+        assert!(Way::in_place_of(&mac, None).has_young_reader());
+        phone.spare_reader();
+        assert!(!phone.may_renew_reader());
+        tokio::time::advance(Duration::from_secs(12)).await;
+        assert!(!mac.has_young_reader() && phone.may_renew_reader());
     }
 
     #[tokio::test(start_paused = true)]

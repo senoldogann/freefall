@@ -50,7 +50,7 @@ impl Service {
     /// The same on a phone that does it by itself, with the app on the line. That one is in the owner's hand and open.
     pub(super) async fn keep_appointment_from_afar(&mut self, plan: &Plan, mut reach: Reach<'_>, catalog: &Catalog, app: &mut Companion) -> Result<(), ServeError> {
         info!(plan = plan.id, "plan due");
-        if let Some(id) = jobs::unfinished(&self.jobs, &plan.words, true).map(|job| job.id.clone()) {
+        if let Some(id) = jobs::unfinished(&self.jobs, &plan.words).map(|job| job.id.clone()) {
             self.runner.stop(&mut self.jobs, &id)?;
             self.show_job(Some(app));
         }
@@ -80,7 +80,7 @@ impl Service {
         phone.forget_lock();
         let was_locked = phone.is_locked().await?;
         // what is left of the last time is out of date
-        if let Some(id) = jobs::unfinished(&self.jobs, &plan.words, true).map(|job| job.id.clone()) {
+        if let Some(id) = jobs::unfinished(&self.jobs, &plan.words).map(|job| job.id.clone()) {
             self.runner.stop(&mut self.jobs, &id)?;
             self.show_job(app.as_ref());
         }
@@ -157,7 +157,7 @@ impl Service {
         self.debts.keep(now())?;
         // a plan that became a job is told by the job; if the service ended before its debt could go, it goes now
         for debt in schedule::to_tell(self.debts.all(), self.plans.all(), now()) {
-            if debt.result.is_none() && jobs::unfinished(&self.jobs, &debt.words, true).is_some() {
+            if debt.result.is_none() && jobs::unfinished(&self.jobs, &debt.words).is_some() {
                 self.debts.told(debt.plan, debt.at)?;
             }
         }

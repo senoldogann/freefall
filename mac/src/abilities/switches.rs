@@ -179,12 +179,12 @@ async fn flip<D: Device>(identifier: &str, is_on: bool, phone: &mut D) -> Result
             break control;
         }
         if start.elapsed() > TIME_TO_APPEAR {
-            return Err(Trouble::Refused("Control Center shows no such switch; look".into()));
+            return refuse(phone, "Control Center shows no such switch").await;
         }
         tokio::time::sleep(BETWEEN_LOOKS).await;
     };
     if control.value.is_empty() {
-        return Err(Trouble::Refused("Control Center does not say whether it is on; look".into()));
+        return refuse(phone, "Control Center does not say whether it is on").await;
     }
     // of a torch that is on it says how bright it is, "Soluk", so whatever is not off is on
     let is_so = |value: &str| !["0", "Kapalı", "Off"].iter().any(|off| has_reached(value, off));
@@ -193,13 +193,20 @@ async fn flip<D: Device>(identifier: &str, is_on: bool, phone: &mut D) -> Result
         let start = Instant::now();
         while is_so(&ax::look_at(phone.eyes(), control.object).await?.value) != is_on {
             if start.elapsed() > TIME_TO_TURN {
-                return Err(Trouble::Refused("it was pressed in Control Center and still shows what it did before".into()));
+                return refuse(phone, "it was pressed in Control Center and still shows what it did before").await;
             }
             tokio::time::sleep(BETWEEN_LOOKS).await;
         }
     }
     phone.perform(&Command::Show(command::Place::Home)).await?;
     Ok(())
+}
+
+/// Closes Control Center before saying that a switch could not be turned, so the owner is back where he was and whoever thinks
+/// knows how to look again.
+async fn refuse<D: Device>(phone: &mut D, reason: &str) -> Result<(), Trouble> {
+    phone.perform(&Command::Show(command::Place::Home)).await?;
+    Err(Trouble::Refused(format!("{reason}; write show controls to look there")))
 }
 
 /// The first switch like this on the page of the process, as soon as there is one. The app is asked itself: it has its page 0.4 s before

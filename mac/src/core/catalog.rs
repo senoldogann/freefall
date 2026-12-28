@@ -99,9 +99,10 @@ impl Catalog {
         self.apps.iter().find(|(app, _)| app.bundle_id == bundle_id).map(|(app, own)| own.unwrap_or(&app.name))
     }
 
-    /// Whether that is the whole name of this app, or what the owner calls it, in capitals or not.
-    pub fn is_called(&self, app: &App, name: &str) -> bool {
-        [Some(app.name.as_str()), self.name(&app.bundle_id)].into_iter().flatten().any(|whole| fold(whole) == fold(name))
+    /// Every app with this whole name, whether by its display name or the name the owner uses.
+    pub(crate) fn exactly_called(&self, name: &str) -> impl Iterator<Item = &App> {
+        let wanted = fold(name);
+        self.apps.iter().filter(move |(app, own)| fold(&app.name) == wanted || own.is_some_and(|own| fold(own) == wanted)).map(|(app, _)| app)
     }
 
     /// Links the model can use, one line for each app.

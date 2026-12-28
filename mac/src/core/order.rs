@@ -133,7 +133,14 @@ pub fn speaks_of_alarms(words: &str) -> bool {
 /// What to say about a time that stands there without its day although `said` speaks of one. "14:00" alone is the next time it is two, and an hour
 /// before tomorrow's meeting that would be today (the real Claude, 2026-12-27).
 pub fn misses_its_day(name: &str, words: &[String], said: &str, now: DateTime) -> Option<String> {
-    const DAYS: [&str; 27] = [" yarin", " obur gun", " ertesi gun", " gun sonra", " ayin ", " hafta", " ocak ", " subat ", " mart ", " nisan ", " mayis ", " haziran ", " temmuz ", " agustos ", " eylul ", " ekim ", " kasim ", " aralik ", " pazartesi", " sali ", " salin", " saliy", " carsamba", " persembe", " cuma", " cumartesi", " pazar"];
+    const DAYS: [&str; 12] = [" yarin", " obur gun", " ertesi gun", " gun sonra", " ayin ", " hafta", " pazartesi", " carsamba", " persembe", " cuma", " cumartesi", " pazar"];
+    // the beginning of other words, too, such as Salih, so only with the endings of the phone's parser (`dayEndings` in ios/Reflex)
+    const SHORT: [&str; 15] = ["sali", "ocak", "ocag", "subat", "mart", "nisan", "mayis", "haziran", "temmuz", "agustos", "eylul", "ekim", "kasim", "aralik", "aralig"];
+    const ENDINGS: [&str; 30] = [
+        "", "a", "e", "ya", "ye", "da", "de", "ta", "te", "dan", "den", "tan", "ten", "i", "u", "yi", "yu", "in", "un", "nin", "nun", "lar", "ler", "lari", "leri", "ki", "daki", "deki", "taki", "teki",
+    ];
+    // "martı" is a bird
+    let is_short = |word: &str| word != "marti" && SHORT.iter().any(|day| word.strip_prefix(day).is_some_and(|ending| ENDINGS.contains(&ending)));
     let when = match name {
         "alarm" => words.first(),
         "remind" => words.get(1),
@@ -141,7 +148,7 @@ pub fn misses_its_day(name: &str, words: &[String], said: &str, now: DateTime) -
     }?;
     let time = clock(when.trim())?;
     let said = fold(said);
-    let speaks_of_a_day = DAYS.iter().any(|day| said.contains(day));
+    let speaks_of_a_day = DAYS.iter().any(|day| said.contains(day)) || said.split_whitespace().any(is_short);
     speaks_of_a_day.then(|| format!("it is {} now; write the day before the time, like \"{} {}\"", now.strftime("%A %Y-%m-%d %H:%M"), now.date(), time.strftime("%H:%M")))
 }
 
@@ -224,6 +231,8 @@ mod tests {
         assert!(!misses("alarm", &["07:00"], "Sabah yediye alarm kur") && !misses("alarm", &["07:00"], "Salih için yediye alarm kur") && !misses("remind", &["Süt al"], "yarın süt al"));
         assert!(!misses("alarm", &["2026-12-28 14:00"], "yarın ikiye alarm kur") && !misses("alarm", &["weekdays 06:45"], "pazartesiden cumaya") && !misses("silence", &["14:00"], "yarınki alarmı sil"));
         assert!(misses("alarm", &["07:00"], "iki gün sonra yediye alarm kur") && misses("alarm", &["07:00"], "ayın 29'unda yediye alarm kur") && misses("alarm", &["07:00"], "29 Aralık'ta yediye"));
+        assert!(misses("alarm", &["07:00"], "Salıdaki toplantıya yediye alarm kur") && misses("alarm", &["07:00"], "ocakta yediye alarm kur") && misses("alarm", &["07:00"], "martta yediye alarm kur"));
+        assert!(misses("alarm", &["07:00"], "Aralığın 29'unda yediye alarm kur") && misses("alarm", &["07:00"], "ocağın ikisinde yediye alarm kur") && !misses("alarm", &["07:00"], "Martı için yediye alarm kur"));
     }
 
     #[test]

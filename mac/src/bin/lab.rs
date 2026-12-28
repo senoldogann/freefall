@@ -291,6 +291,8 @@ async fn run(phone: &mut Phone, what: &str, rest: &str, opened: &mut Vec<i64>) -
             std::fs::write(rest, &png)?;
             format!("{} KB in {:.0} ms", png.len() / 1024, ms(start))
         }
+        // where the time of a small picture goes; nothing of it is kept
+        "develop" => phone.small_picture().await?.1.to_string(),
         // only the headings of the page and how much is on it
         "title" => {
             let screen = freefall::agent::read(phone, "", &Screen::default()).await?;
