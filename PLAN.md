@@ -12,15 +12,19 @@ On 2026-12-28 he made "no computer at all" the main goal: whatever is built from
 line 3 is one day of his and runs beside it, and line 4 keeps its date, because the beta ends in January. Line 5 is mended as his use shows it.
 
 **First of all, since 2026-12-28 22:55 (the owner): the computer goes.** "The phone does everything faster, so take the computer away and let the agent think over an interface, with whatever
-provider we want." The phone's own hands are two to three times as fast as the Mac's from afar (scroll 0.29 against 1.04 s, a long page 2.3 against 4.7), and whoever has no Mac in
-between needs none that is awake. Everything below waits for it, but for faults in what he uses. In this order; each is done when it was seen on his phone with the Mac's service ended:
+provider we want." The phone's own hands are three to five times as fast as the Mac's from afar (a tap 0.55 against 2.1 s, the page after a step 0.34 against 1.6; few of the Mac's were counted) and about
+as fast as the Mac at home, and whoever has no Mac in between needs none that is awake. Everything below waits for it, but for faults in what he uses. In this order; each is done when it was seen on his phone with the Mac's service ended:
    1. The agent in the app thinks with a key of his: Claude first, then every provider that the page "Beyin" knows, by the same interface. A limit for a request and a day. Whoever judges
-      a step thinks the same way.
+      a step thinks the same way. Built 2026-12-28: #232 (the engine, the money of a day on the disk before a question goes) and #233 (the page "Kendi anahtarın", the key in the Keychain);
+      all of it with made-up keys. Open: his own key, typed by him, and how long a thought takes on the phone.
    2. A switch "Mac olmadan çalış". While it is on the Mac stays out of the phone altogether; off, everything is as today. No pairing is lost by it.
-   3. What it does must last: the book (#221), jobs of several parts, then the ways of long requests, what it remembers, and what is planned for later.
-   4. The way in by itself after a restart and after an update: the tunnel, the pairing (#157, #207), Apple's image (#161).
+      Built the same day, #231, on the page "Dışarıda"; three reviewers found some twenty faults, mended in #233. Open: seen on the phone, the Mac leaving and coming back.
+   3. What it does must last: the book (#221), jobs of several parts, then the ways of long requests, what it remembers, and what is planned for later. Until then the page says that these wait on the Mac, and "bunu unutma" is refused.
+   4. The way in by itself after a restart and after an update: the tunnel, the pairing (#157, #207), Apple's image (#161). After a restart without any Wi-Fi iOS opens no
+      new way on mobile data: he switches airplane mode on for some seconds, and is told so.
    5. Twenty requests of his own from the log, done with the Mac switched off, beside the same ones with it: how many right, how long, what they cost.
-   What stays open until it is measured: what only the Mac can do today (a locked phone is opened with the passcode for something planned; a list is being made), and whether iOS keeps the
+   What stays open until it is measured: what only the Mac can do today (a locked phone is opened with the passcode for something planned: the phone's own engine has the same eyes and keys, but nobody has tried it on a locked phone, and the
+   passcode would have to lie on the phone, which is his decision), and whether iOS keeps the
    app awake for minutes behind others. The app itself is still built and signed on a computer; TestFlight is the way out of that (line 6b).
 
 0. Long requests, before everything else (the owner, 2026-12-28, after some at the gym): "much too slow", and they have to be finished; that the time or the battery is told quickly
