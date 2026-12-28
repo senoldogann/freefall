@@ -89,7 +89,7 @@ struct OwnKeyTests {
     @Test("what goes where is said straight, and never by way of the Mac")
     func facts() {
         let facts = state().facts
-        #expect(facts.map(\.text) == ["Söylediklerin ve okuduğum sayfalardaki yazılar telefondan doğrudan Anthropic'e gider. Parola, kart ve kodları göndermem."])
+        #expect(facts.map(\.text) == ["Söylediklerin, okuduğum sayfalar ve gerekirse ekranın görüntüsü telefondan doğrudan Anthropic'e gider. Parola ve kart göndermem, kodu yalnızca sen istersen."])
         #expect(!facts.contains { $0.text.contains("Mac") })
     }
 }

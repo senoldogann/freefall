@@ -360,13 +360,16 @@ final class Link {
 
     /// A Mac that is connected to the phone hears the last, one that lets it sleep only the first two.
     private func ring() {
-        guard !isLeftAlone() else { return }
-        if let address = UserDefaults.standard.string(forKey: Self.addressKey) {
+        if !isLeftAlone(), let address = UserDefaults.standard.string(forKey: Self.addressKey) {
             PrivateNetwork.ring(at: address)
             call(address)
         }
+        // only a Mac that is in this phone hears it, and one that should not be there is to come and be told
         CFNotificationCenterPostNotification(CFNotificationCenterGetDarwinNotifyCenter(), CFNotificationName(Self.bell as CFString), nil, nil, true)
     }
+
+    /// Whether a Mac that is not in this phone can be called at all.
+    var canCall: Bool { UserDefaults.standard.string(forKey: Self.addressKey) != nil && PrivateNetwork.address != nil }
 
     /// Without the private network the address may be somebody else's, who could not prove anything, but need not be asked either.
     private func call(_ address: String) {

@@ -1,41 +1,43 @@
 import Foundation
 import FreefallHere
 import Looks
+import Observation
 
 /// The agent inside this app (`mac/src/here.rs`), for a phone that no Mac has ever been paired with. It speaks the lines of the Mac, so the
 /// assistant hears from it as it hears from a Mac, and its hands are the tunnel. One request at a time.
 @MainActor
+@Observable
 final class Here {
     /// Whether it is certain that no Mac was ever paired. Two of them must not press on one screen.
-    var isAlone: () -> Bool = { false }
+    @ObservationIgnored var isAlone: () -> Bool = { false }
     /// Whether the hands can do anything now.
-    var isReady: () -> Bool = { false }
+    @ObservationIgnored var isReady: () -> Bool = { false }
     /// Does one thing on the phone (`BridgeOp`) and returns what the engine of the tunnel says.
-    var work: (String) async -> String = { _ in "" }
+    @ObservationIgnored var work: (String) async -> String = { _ in "" }
     /// All apps of the phone as a JSON array. Nil if they cannot be told.
-    var apps: () async -> String? = { nil }
-    var onMessage: (FromMac) -> Void = { _ in }
+    @ObservationIgnored var apps: () async -> String? = { nil }
+    @ObservationIgnored var onMessage: (FromMac) -> Void = { _ in }
     /// Nobody has to think about these words, which he may still be saying.
-    var onKnown: (String) -> Void = { _ in }
+    @ObservationIgnored var onKnown: (String) -> Void = { _ in }
     /// Where it writes down what it does. Without that it does nothing that must not happen twice.
-    var place: () throws -> BookPlace = { throw BookPlace.Trouble.noFolder("none") }
+    @ObservationIgnored var place: () throws -> BookPlace = { throw BookPlace.Trouble.noFolder("none") }
     /// Gives the engine the key and says who is to think. Nil if nobody can be asked.
-    var thinker: () -> OwnMind.Wire? = { nil }
+    @ObservationIgnored var thinker: () -> OwnMind.Wire? = { nil }
     /// For the log. Nothing of a request is in it.
-    var onNote: (String) -> Void = { _ in }
+    @ObservationIgnored var onNote: (String) -> Void = { _ in }
     /// Where the made-up model of a test answers. Nobody else is asked yet.
-    var rehearsedModel: String?
+    @ObservationIgnored var rehearsedModel: String?
 
     /// Whose turn it is, from the moment it was asked to begin. Until its last line nobody else gets this request, and it takes no other.
     private(set) var request: String?
     /// Whether the engine has it. Before that it can still be taken back without a word.
-    private var hasBegun = false
-    private var hasBook = false
+    @ObservationIgnored private var hasBegun = false
+    @ObservationIgnored private var hasBook = false
     /// What the hands did last. One thing after the other, also from one request to the next.
-    private var hands: Task<Void, Never>?
+    @ObservationIgnored private var hands: Task<Void, Never>?
     /// What was done for the sentence that is being said.
-    private var ahead = Ahead()
-    private var isLooking = false
+    @ObservationIgnored private var ahead = Ahead()
+    @ObservationIgnored private var isLooking = false
 
     private struct Ahead {
         /// The page he looks at as the tunnel tells it, and when reading it began.

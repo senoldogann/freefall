@@ -71,7 +71,9 @@ struct HomeView: View {
     private func notices(at date: Date) -> [Notice] {
         var notices: [Notice] = []
         if !assistant.phase.isBusy {
-            if !assistant.isMacThere { notices.append(.noMac) } else if !assistant.isScreenInReach { notices.append(.afar) }
+            if assistant.alone.isOn {
+                // no Mac is missed
+            } else if !assistant.isMacThere { notices.append(.noMac) } else if !assistant.isScreenInReach { notices.append(.afar) }
             notices += assistant.notices.map(Notice.warning)
         }
         let trust = assistant.trust.current(at: date)

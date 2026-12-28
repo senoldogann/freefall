@@ -15,6 +15,8 @@ struct OwnMindTests {
         var kept: [Provider: Data] = [:]
         var isShut = false
         private(set) var asked: [(Provider, Data)] = []
+        /// What happens while the provider is being asked.
+        var meanwhile: () async -> Void = {}
         private(set) var inEngine: (Provider, Data)?
         let defaults: UserDefaults
 
@@ -27,7 +29,9 @@ struct OwnMindTests {
                 engine: .init(
                     check: { provider, key in
                         await self.note(provider, key)
-                        return await self.answer
+                        let answer = await self.answer
+                        await self.meanwhile()
+                        return answer
                     },
                     keep: { provider, key in MainActor.assumeIsolated { self.inEngine = (provider, key) }; return true },
                     drop: { MainActor.assumeIsolated { self.inEngine = nil } },
@@ -96,6 +100,33 @@ struct OwnMindTests {
         _ = mind.prepare()
         mind.dropKey()
         #expect(bench.kept.isEmpty && bench.inEngine == nil && !mind.canThink && mind.prepare() == nil)
+    }
+
+    @Test("what is thought with a deleted key ends, and a late answer about it says nothing about the next one")
+    func replaced() async throws {
+        let bench = try Bench(), mind = bench.mind()
+        await mind.keep(typed: "invented-old")
+        var ended = 0
+        mind.onDrop = { ended += 1 }
+        bench.answer = .refused(.refused)
+        bench.meanwhile = {
+            // while the old one is asked about he takes another
+            bench.meanwhile = {}
+            bench.answer = .models(["claude-sonnet-5-6"])
+            mind.dropKey()
+            await mind.keep(typed: "invented-new")
+        }
+        await mind.lookAgain()
+        #expect(ended == 1 && mind.trouble == nil && mind.canThink && bench.kept[.claudeKey] == Data("invented-new".utf8))
+    }
+
+    @Test("a day that is used up is told, although the key is good")
+    func spent() async throws {
+        let bench = try Bench(), mind = bench.mind()
+        await mind.keep(typed: "invented-6")
+        #expect(!mind.isDaySpent)
+        mind.limit(day: 45)
+        #expect(mind.isDaySpent && mind.trouble == nil)
     }
 
     @Test("a Keychain that is shut neither loses the key nor claims that one was kept")
