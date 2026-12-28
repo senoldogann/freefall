@@ -1,15 +1,14 @@
 import SwiftUI
 
 public extension Look {
-    /// Beyaz galeride prizmadan kırılan ses ışığı.
     static let prism = Look(
         id: "prism",
         name: "Prizma",
         motto: "Beyaz galeride prizmadan kırılan ses ışığı.",
         palette: KitPalette.paper(ground: 0xF7F7F5, page: 0xFFFFFF, card: 0xFFFFFF, signal: 0x5B4B8A, signalText: 0x3F3266, glow: 0xC7B6FF, alert: .red, deep: 0x3F3266),
-        type: .kit(display: .newYork),
+        type: .usual(reading: .sanFrancisco, display: .newYork),
         corners: Corners(style: .smooth, chip: 14, button: 16, control: 18, card: 20, island: 14),
-        motion: .kit(),
+        motion: .kit,
         glyphs: .lucide,
         surface: .clearGlass,
         titleBar: .own,

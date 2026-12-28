@@ -1,15 +1,14 @@
 import SwiftUI
 
 public extension Look {
-    /// Siyah camda mor ve camgöbeği bir ses şeridi.
     static let obsidian = Look(
         id: "obsidian",
         name: "Obsidyen Çekirdek",
         motto: "Siyah camda mor ve camgöbeği bir ses şeridi.",
         palette: KitPalette.night(ground: 0x050507, page: 0x0B0B10, card: 0x14141C, signal: 0xC084FC, signalText: 0xE9D5FF, alert: .amber, deep: 0x7C3AED, onDeep: 0xFFFFFF, onSignal: 0x1A1028),
-        type: .kit(display: .wide),
+        type: .usual(reading: .sanFrancisco, display: .wide),
         corners: Corners(style: .smooth, chip: 16, button: 18, control: 22, card: 24, island: 15),
-        motion: .kit(),
+        motion: .kit,
         glyphs: .lucide,
         surface: .clearGlass,
         titleBar: .own,

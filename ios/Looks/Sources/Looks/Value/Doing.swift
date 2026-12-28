@@ -1,5 +1,5 @@
 /// What is being done while the owner waits (`mac/src/core/narrate.rs`), as a sign.
-public enum Doing: String, Codable, CaseIterable, Hashable, Sendable {
+public enum Doing: String, Codable, Hashable, Sendable {
     case thinking, searching, opening, pressing, writing, reading, waiting, planning, phone
 
     var glyph: Glyph {

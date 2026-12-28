@@ -1,15 +1,14 @@
 import SwiftUI
 
 public extension Look {
-    /// Kehribar ışık dalgası, ince bir işaret yuvası.
     static let glow = Look(
         id: "glow",
         name: "Saf Işık",
         motto: "Kehribar ışık dalgası, ince bir işaret yuvası.",
         palette: KitPalette.night(ground: 0x120E0A, page: 0x1A140E, card: 0x241C14, signal: 0xF5C16C, signalText: 0xF8D9A0, alert: .red, deep: 0xC4842A, onDeep: 0x120E0A, onSignal: 0x120E0A),
-        type: .kit(display: .newYork),
+        type: .usual(reading: .sanFrancisco, display: .newYork),
         corners: Corners(style: .smooth, chip: 18, button: 22, control: 26, card: 28, island: 16),
-        motion: .kit(),
+        motion: .kit,
         glyphs: .lucide,
         surface: .clearGlass,
         titleBar: .own,
