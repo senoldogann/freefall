@@ -389,7 +389,8 @@ pub fn shown(phone: &impl Device, page: ax::Page, owner: &str) -> Screen {
 pub(crate) const CONTROLS: (u32, u32) = (4, 11);
 const LIST: (u32, u32) = (2, 18);
 
-/// Default implementation of `Device::read_panel` over raw `Translator` calls.
+/// Default implementation of `Device::read_panel` over raw `Translator` calls. It stands in no list; only who asks what is at a place finds it. `None` if
+/// nothing lies there. Over the home screen it is a part of that page.
 pub async fn scan_panel(phone: &impl Device, owner: &str, panel: Place) -> Result<Option<Screen>, AxError> {
     let root = ax::front_app(phone.eyes()).await?;
     let (below, app) = tokio::join!(ax::look_at(phone.eyes(), root), ax::bundle_id(phone.eyes(), root));

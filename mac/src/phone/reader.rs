@@ -97,7 +97,7 @@ async fn watch_over(waiting: Waiting, mut tunnel: AdapterHandle, services: RsdHa
 }
 
 pub(super) async fn end_reader(tunnel: &mut AdapterHandle, services: &RsdHandshake) -> Result<(), PhoneError> {
-            let mut service = AppServiceClient::new(super::open_stream(tunnel, services, APPS_SERVICE).await?).await.map_err(from("app service"))?;
+    let mut service = AppServiceClient::new(super::open_stream(tunnel, services, APPS_SERVICE).await?).await.map_err(from("app service"))?;
     let running = service.list_processes().await.map_err(from("app service"))?;
     for process in running.iter().filter(|process| process.executable_url.as_ref().is_some_and(|path| path.relative.ends_with(READER))) {
         service.send_signal(process.pid, KILL).await.map_err(from("app service"))?;

@@ -48,7 +48,8 @@ impl Behind {
 /// Returns whether it was there in time. Waiting for it matters: whoever reads the screen next means that app, not ours.
 async fn open(phone: &mut Phone, app: &str) -> Result<bool, PhoneError> {
     let process = phone.open(app, None).await?;
-    Ok(crate::watch::arrive(phone, process, PATIENCE).await)
+    // a question that hangs is cut off, too, because nothing he says is heard meanwhile
+    Ok(tokio::time::timeout(PATIENCE, crate::watch::arrive(phone, process, PATIENCE)).await.unwrap_or(false))
 }
 
 #[cfg(test)]

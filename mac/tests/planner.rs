@@ -131,7 +131,7 @@ async fn only_jobs_become_parts_and_the_parts_are_right() {
     let start = Instant::now();
     let mut wrong = Vec::new();
     for some in CASES.chunks(5) {
-        for (case, (lines, first, all)) in some.iter().zip(futures_util::future::join_all(some.iter().map(answer)).await) {
+        for (case, (lines, first, all)) in some.iter().zip(futures_util::future::join_all(some.iter().map(|case| answer(case.said))).await) {
             let flaw = flaw(case, &lines);
             println!("{} {} [{first} ms to the first line, {all} ms]\n     {}", flaw.as_ref().map_or("ok   ".to_owned(), |flaw| format!("WRONG ({flaw})")), case.said, lines.join("\n     "));
             wrong.extend(flaw.map(|flaw| format!("{}: {flaw}", case.said)));

@@ -108,8 +108,14 @@ impl Order {
             Self::Timer { seconds } => format!("{seconds} saniyelik sayaç"),
             Self::Remind { text, .. } => format!("{text} anımsatıcısı"),
             Self::Event { text, .. } => format!("{text} etkinliği"),
-            // a title is only asked of an order that leaves something behind
-            Self::Agenda { .. } | Self::Weather { .. } | Self::Near { .. } | Self::Alarms | Self::Fact { .. } | Self::Copy { .. } | Self::Visit { .. } | Self::Person { .. } => unreachable!("no title for a question"),
+            Self::Agenda { .. } => "takvim".into(),
+            Self::Weather { .. } => "hava".into(),
+            Self::Near { text } => format!("yakındaki {text}"),
+            Self::Alarms => "alarmlar".into(),
+            Self::Fact { .. } => "telefonun durumu".into(),
+            Self::Copy { .. } => "kopyalamak".into(),
+            Self::Visit { text, .. } => format!("{text} uygulamasını açmak"),
+            Self::Person { text } => format!("{text} adını bulmak"),
             Self::Silence { text } => match text.as_str() {
                 "alarms" => "bütün alarmları silmek".into(),
                 "timers" => "sayacı durdurmak".into(),

@@ -187,9 +187,15 @@ async fn a_link_nobody_may_follow_leads_to_the_app_at_least() {
 /// Apple does not give its weather to our app, so its own is read, and nobody has to say that first.
 #[tokio::test(start_paused = true)]
 async fn the_weather_that_our_app_may_not_tell_is_read_in_that_of_apple() {
+    let (hands, mut errands) = mpsc::unbounded_channel::<Errand>();
+    tokio::spawn(async move {
+        while let Some(errand) = errands.recv().await {
+            let _ = errand.reply.send(Err("no weather".into()));
+        }
+    });
     let (world, mut team) = (World::new(), Team::new(&["weather \"2026-12-26\"", "look"], &["harmless"]));
     team.claude.then(&["answer \"Bulutlu.\""]);
-    let report = carry_out(&world, "Hava nasıl", Vec::new(), &mut team).await;
+    let report = carry_out_on(&mut world.phone(&Fate::new(&[])), "Hava nasıl", Vec::new(), Some(hands), &mut team).await;
     assert!(team.claude.asked[1].contains("Bugün, Bulutlu, 1° / -3°"), "{}", team.claude.asked[1]);
     assert_eq!((report.thoughts, report.outcome), (2, Outcome::Answer("Bulutlu.".into())));
     assert_eq!(report.way, ["open \"Hava Durumu\"", "look", "answer \"Bulutlu.\""]);

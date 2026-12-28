@@ -770,6 +770,14 @@ pub(crate) mod tests {
         }
     }
 
+    #[test]
+    fn a_keychain_that_refuses_is_not_an_empty_one() {
+        let refused = |code| if_kept(Err(security_framework::base::Error::from_code(code)));
+        assert!(matches!(refused(-25300), Ok(None)));
+        assert!(matches!(refused(-25308), Err(StoreError::Keychain(error)) if error.code() == -25308), "locked");
+        assert!(matches!(if_kept(Ok(vec![1])), Ok(Some(kept)) if kept == [1]));
+    }
+
     /// A folder of its own for a test, gone afterwards.
     pub struct Folder(pub PathBuf);
 

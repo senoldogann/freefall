@@ -100,10 +100,15 @@ pub async fn look_until(phone: &impl Device, owner: &str, last: &Screen, until: 
 pub async fn arrive(phone: &impl Device, process: i64, limit: Duration) -> bool {
     let start = Instant::now();
     let is_there = async || ax::front_app(phone.eyes()).await.is_ok_and(|app| app.pid == process);
-    while !is_there().await && start.elapsed() < limit {
+    loop {
+        if is_there().await {
+            return true;
+        }
+        if start.elapsed() >= limit {
+            return false;
+        }
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
-    is_there().await
 }
 
 /// What stood on the pages that somebody went through.
