@@ -31,16 +31,22 @@ struct Left {
 }
 
 impl Passed {
+    /// Of a page that was just opened.
+    pub fn opened() -> Self {
+        Self { is_fresh: true, ..Self::default() }
+    }
+
     /// Whether nobody has read the page yet that came of the last press.
     pub fn is_unread(&self) -> bool {
         self.left.is_some()
     }
 
-    /// Before the page is scrolled on. `read`: what was read further down without looking at it page by page. `is_hurried`: it has only just come.
+    /// Before the page is scrolled on. `read`: what was read further down without looking at it page by page. `is_hurried`: something
+    /// was opened or pressed only just now.
     pub fn scrolled(self, screen: &Screen, read: &[String], is_hurried: bool) -> Self {
         let turned = self.turned(screen);
         let found: Vec<Sum> = stakes::sums(screen).into_iter().chain(read.iter().filter_map(|line| stakes::sum_in(line))).collect();
-        let is_hurried = found.is_empty() && (is_hurried || turned.is_hurried);
+        let is_hurried = found.is_empty() && (is_hurried && turned.is_fresh || turned.is_hurried);
         if turned.is_before {
             return if found.is_empty() { Self { is_hurried, ..turned } } else { Self { sums: joined(Vec::new(), found), ..Self::default() } };
         }
