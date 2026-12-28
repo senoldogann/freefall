@@ -96,6 +96,7 @@ struct FreefallApp: App {
             if let voice = Voice.allCases.first(where: { "voice:\($0)" == words }) { UserDefaults.standard.set(voice.rawValue, forKey: Voice.key); return }
             if words.hasPrefix("say:") { return Assistant.shared.rehearseHearing(words.replacing("say:", with: "")) }
             if words.hasPrefix("state:") { return Assistant.shared.rehearseState(words.replacing("state:", with: "")) }
+            if words == "words" { return Assistant.shared.rehearseWords() }
             if words.hasPrefix("here:") { return Assistant.shared.rehearseHere(String(words.dropFirst("here:".count))) }
             // stands in for his finger on the card, for steps of a test that have to be asked for
             if ["yes", "no"].contains(words) { return Assistant.shared.answer(words == "yes") }

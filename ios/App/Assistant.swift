@@ -1557,6 +1557,12 @@ extension Assistant {
         }
     }
 
+    /// Whether English words are heard better with a language model of our own.
+    func rehearseWords() {
+        guard !phase.isBusy else { return }
+        Task { await RehearsedWords.run(record: { try await mouth.record($0, as: .mert) }, tell: { link.send(.note($0)) }) }
+    }
+
     /// Has the agent in this app do it, although there is a Mac, which has to stay out meanwhile (`tools/here.sh`). `words`: the sentence and what a
     /// made-up model answers, one after the other, parted by "|"; within an answer " // " begins a new line.
     func rehearseHere(_ words: String) {
