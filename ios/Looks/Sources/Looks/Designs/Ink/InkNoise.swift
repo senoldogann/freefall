@@ -43,6 +43,4 @@ extension InkPlane {
         }
         return result
     }
-
-    func enlarged(to side: Int) -> InkPlane { InkPlane(side: side, Self.stretched(values, (self.side, self.side), to: (side, side))) }
 }

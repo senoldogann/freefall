@@ -174,7 +174,7 @@ async fn flip<D: Device>(identifier: &str, is_on: bool, phone: &mut D) -> Result
     phone.perform(&Command::Show(command::Place::Controls)).await?;
     let start = Instant::now();
     let control = loop {
-        let controls = ax::scan(phone.eyes(), frame, 4, 11).await?;
+        let controls = ax::scan(phone.eyes(), frame, crate::agent::CONTROLS.0, crate::agent::CONTROLS.1).await?;
         if let Some(control) = controls.into_iter().find(|control| control.identifier == identifier) {
             break control;
         }

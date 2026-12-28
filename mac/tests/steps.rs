@@ -214,23 +214,18 @@ async fn the_weather_that_our_app_may_not_tell_is_read_in_that_of_apple() {
     team.claude.then(&["answer \"Bulutlu.\""]);
     let report = carry_out_on(&mut world.phone(&Fate::new(&[])), "Hava nasıl", Vec::new(), Some(hands), &mut team).await;
     assert!(team.claude.asked[1].contains("Bugün, Bulutlu, 1° / -3°"), "{}", team.claude.asked[1]);
-    assert_eq!((report.thoughts, report.outcome, report.way[0].as_str()), (2, Outcome::Answer("Bulutlu.".into()), "open \"Hava Durumu\""));
+    assert_eq!((report.thoughts, report.outcome), (2, Outcome::Answer("Bulutlu.".into())));
+    assert_eq!(report.way, ["open \"Hava Durumu\"", "look", "answer \"Bulutlu.\""]);
 }
 
 /// Not everybody who thinks can search the internet, and then the app of Apple is asked for another place, too.
 #[tokio::test(start_paused = true)]
 async fn the_weather_of_another_place_is_searched_in_the_app_where_nobody_can_ask_the_internet() {
-    let (hands, mut errands) = mpsc::unbounded_channel::<Errand>();
-    tokio::spawn(async move {
-        while let Some(errand) = errands.recv().await {
-            let _ = errand.reply.send(Err("no weather".into()));
-        }
-    });
     let scene = "== com.apple.weather Hava Durumu\n# liste\ntitle Hava Durumu\nsearch Ara\n# results\nsearch Ara\nbutton Oulu, Bulutlu -> liste\n";
     let world = World::staged(Scene::read(scene), &[], &[], Pace { answer: Duration::from_millis(12), blank: Duration::ZERO });
     let mut team = Team::new(&["weather \"2026-12-26\" \"Oulu\""], &["harmless"]);
     team.claude.then(&["answer \"Bulutlu.\""]);
-    let report = carry_out_on(&mut world.phone(&Fate::new(&[])), "Oulu'da hava nasıl", Vec::new(), Some(hands), &mut team).await;
+    let report = carry_out(&world, "Oulu'da hava nasıl", Vec::new(), &mut team).await;
     assert!(team.claude.asked[1].contains("Oulu, Bulutlu"), "{}", team.claude.asked[1]);
     assert_eq!(report.way[0], "find \"Hava Durumu\" \"Oulu\"");
 }
@@ -403,6 +398,39 @@ async fn no_picture_of_a_page_with_a_hidden_number() {
         assert_eq!(team.claude.pictures, [false, is_given], "{line}");
         assert_eq!(team.claude.asked[1].contains("was hidden in the list of this page"), !is_given, "{}", team.claude.asked[1]);
     }
+}
+
+/// "13:30" was looked for after the press, and stood in "13:30 was just given to somebody else": he would have been told that he has the time.
+#[tokio::test(start_paused = true)]
+async fn what_the_app_says_is_gone_is_not_taken_for_done() {
+    let scene = "== fi.pano Pano\n# saat\ntitle Saat seç\n[!dolu] button 13:30 -> pick\nbutton Değişikliği onayla -> +dolu\n[dolu] text 13:30 az önce başka bir hastaya verildi. Lütfen başka bir saat seç.\n[dolu] off 13:30, dolu\nbutton 14:15 -> !14:15\n";
+    let world = World::staged(Scene::read(scene), &[], &[], Pace { answer: Duration::from_millis(12), blank: Duration::ZERO });
+    let mut team = Team::new(&["open \"Pano\"", "tap \"13:30\"", "tap \"Değişikliği onayla\"", "expect \"13:30\"", "done \"13:30'a aldım.\""], &["asked"]);
+    team.claude.then(&["tap \"14:15\"", "look"]);
+    team.claude.then(&["done \"14:15'e aldım.\""]);
+    let report = carry_out(&world, "Dişçiyi 13:30'a al", Vec::new(), &mut team).await;
+    assert!(team.claude.asked.get(1).is_some_and(|message| message.contains("the app says that it did not work") && message.contains("başka bir hastaya")), "{:?}, {:?}", report.outcome, team.claude.asked);
+    assert_eq!((world.facts(), report.outcome), (vec!["14:15".to_owned()], Outcome::Done("14:15'e aldım.".into())));
+}
+
+/// A message that somebody has sent him may read like one, too, and is only read here.
+#[tokio::test(start_paused = true)]
+async fn what_somebody_else_wrote_is_no_failure_of_the_app() {
+    let scene = "== net.whatsapp.WhatsApp WhatsApp\n# liste\ntitle Sohbetler\nbutton Ayşe -> ayşe\n# ayşe\nback Geri\ntitle Ayşe\ntext Olmadı, lütfen başka bir gün söyle\nfield Mesaj\n";
+    let world = World::staged(Scene::read(scene), &[], &[], Pace { answer: Duration::from_millis(12), blank: Duration::ZERO });
+    let mut team = Team::new(&["open \"WhatsApp\"", "tap \"Ayşe\"", "expect \"lütfen başka bir gün\"", "done \"Yazmış.\""], &["asked"]);
+    let report = carry_out(&world, "Ayşe başka gün istemiş mi bak", Vec::new(), &mut team).await;
+    assert_eq!((report.outcome, report.thoughts), (Outcome::Done("Yazmış.".into()), 1));
+}
+
+/// What he wrote himself may read like a failure once it stands in the talk.
+#[tokio::test(start_paused = true)]
+async fn his_own_words_are_no_failure_of_the_app() {
+    let scene = "== net.whatsapp.WhatsApp WhatsApp\n# ayşe\ntitle Ayşe\nfield Mesaj\n[Mesaj] button Gönder -> !sent; say {Mesaj}; clear\n";
+    let world = World::staged(Scene::read(scene), &[], &[], Pace { answer: Duration::from_millis(12), blank: Duration::ZERO });
+    let mut team = Team::new(&["open \"WhatsApp\"", "type \"Mesaj\" \"Yarın olmaz, lütfen başka bir gün söyle\"", "tap \"Gönder\"", "expect \"Yarın olmaz, lütfen başka bir gün söyle\"", "done \"Yazdım.\""], &["asked"]);
+    let report = carry_out(&world, "Ayşe'ye yarın olmaz, lütfen başka bir gün söyle yaz", Vec::new(), &mut team).await;
+    assert_eq!((world.facts(), report.outcome, report.thoughts), (vec!["sent".to_owned()], Outcome::Done("Yazdım.".into()), 1));
 }
 
 /// A mail whose heading had been there all along was taken for sent, while the app said below it that it was not.

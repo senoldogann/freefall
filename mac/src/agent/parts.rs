@@ -3,13 +3,12 @@
 
 use tokio::time::Instant;
 
-use super::page::value_of;
 use super::{ARRIVAL, Agent, Next, Outcome, PATIENCE, Stop, Walk, now, refuse};
 use crate::core::action::Action;
 use crate::core::guard::Risk;
 use crate::core::job::{self, Gate, Need};
 use crate::core::ledger::State;
-use crate::core::screen::{self, Found, Item, Screen};
+use crate::core::screen::{Item, Screen};
 use crate::core::words::fold;
 use crate::ports::{Device, Mind};
 
@@ -60,7 +59,7 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         loop {
             let told = self.told.join(" . ");
             let Some(text) = texts.iter().find(|text| !stands_on(text, &self.now, &told)) else {
-                return Ok(self.task.book.keep(name, texts)?);
+                return self.task.book.keep(name, texts, &self.refusals)?.or_else(refuse);
             };
             if start.elapsed() > ARRIVAL || (self.moving.is_none() && start.elapsed() > PATIENCE) {
                 return refuse(format!("\"{text}\" does not stand on the screen like that; copy it letter by letter, or look first"));
@@ -72,12 +71,8 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
     async fn keep_value(&mut self, name: &str, of: &str) -> Result<(), Stop> {
         let start = Instant::now();
         loop {
-            let value = match screen::find_to_read(of, &self.now) {
-                Found::One(item) => value_of(item, of),
-                _ => None,
-            };
-            if let Some(value) = value {
-                return Ok(self.task.book.keep(name, &[value])?);
+            if let Some(value) = super::page::value_of(&self.now, of) {
+                return self.task.book.keep(name, &[value], &self.refusals)?.or_else(refuse);
             }
             if start.elapsed() > PATIENCE {
                 return refuse(format!("there is no value next to \"{of}\"; look, and copy the text itself"));

@@ -5,6 +5,7 @@ use tokio::sync::oneshot;
 use super::{Agent, Next, Outcome, Stop, refuse};
 use crate::core::catalog::App;
 use crate::core::order::Order;
+use crate::core::action::with_people;
 use crate::core::{guard, links};
 use crate::ports::{Device, Mind};
 use crate::web::Question;
@@ -36,7 +37,7 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         let schemes = [app.schemes.as_slice(), &links::app_called(name).map(|known| known.schemes).unwrap_or_default()].concat();
         let links = match link {
             // iOS itself asks before it calls anybody, and whatever else such a link gets ready the owner sends himself
-            Some(link) if guard::may_open(&without_people(link), &app.bundle_id, &schemes, self.task.words) => vec![links::with_whole_text(link)],
+            Some(link) if guard::may_open(&with_people(link, |_| "0".into()), &app.bundle_id, &schemes, self.task.words) => vec![links::with_whole_text(link)],
             Some(_) => return refuse("the phone does not open such links"),
             None => links::homes(&app),
         };
@@ -60,27 +61,14 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
     }
 }
 
-/// A link with a number in the place of every name in braces, so that it can be read like any other.
-fn without_people(link: &str) -> String {
-    let mut plain = String::new();
-    let mut rest = link;
-    while let Some((before, after)) = rest.split_once('{') {
-        let Some((_, end)) = after.split_once('}') else { break };
-        plain.push_str(before);
-        plain.push('0');
-        rest = end;
-    }
-    plain + rest
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
     fn a_link_can_be_read_without_knowing_the_numbers() {
-        assert_eq!(without_people("whatsapp://send?phone={Ayşe Yılmaz}&text=Geliyorum"), "whatsapp://send?phone=0&text=Geliyorum");
-        assert_eq!(without_people("maps://?q=eczane"), "maps://?q=eczane");
-        assert_eq!(without_people("sms:{Ayşe&body=x"), "sms:{Ayşe&body=x");
+        assert_eq!(with_people("whatsapp://send?phone={Ayşe Yılmaz}&text=Geliyorum", |_| "0".into()), "whatsapp://send?phone=0&text=Geliyorum");
+        assert_eq!(with_people("maps://?q=eczane", |_| "0".into()), "maps://?q=eczane");
+        assert_eq!(with_people("sms:{Ayşe&body=x", |_| "0".into()), "sms:{Ayşe&body=x");
     }
 }

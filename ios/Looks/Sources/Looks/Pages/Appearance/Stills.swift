@@ -31,7 +31,6 @@ final class Stills {
 
     /// The part of the main screen around its stage, which stands somewhere else in every look. Without the words, or the edge
     /// would cut through them.
-    @discardableResult
     func draw(_ look: Look, _ key: Key, scale: CGFloat) -> CGImage? {
         let found = Found(), screen = HomePicture.screen
         let view = HomePicture(look: look, family: key.family, state: Rehearsal.still)

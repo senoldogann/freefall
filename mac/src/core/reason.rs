@@ -1,7 +1,7 @@
 //! Why a step was refused, in one word for the log.
 
 /// What our own sentences to the model have in common, and the word for it. The first that fits counts.
-const REASONS: [(&str, &str); 37] = [
+const REASONS: &[(&str, &str)] = &[
     ("the connection broke", "line_broke"),
     ("the phone could not do that", "phone_failed"),
     ("did not say whether", "no_answer"),
@@ -38,6 +38,7 @@ const REASONS: [(&str, &str); 37] = [
     ("this is Freefall itself", "closed"),
     ("the owner closed", "closed"),
     ("refused by the phone", "not_allowed"),
+    ("the app says that it did not work", "app_says_no"),
     ("not an action line", "unreadable"),
 ];
 

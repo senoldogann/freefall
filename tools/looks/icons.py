@@ -26,7 +26,7 @@ and while somebody speaks, and this cuts a square of `side` around `x` and `y` o
 
 The square of `badge`, mostly a smaller one, stands for the look in the Dynamic Island.
 
-Writes ios/App/Icons/<name>.icon for Xcode, two pictures for the page "Görünüm", and a sheet with all six appearances into
+Writes ios/App/Icons/<name>.icon for Xcode, one or two pictures for the page "Görünüm", and a sheet with all six appearances into
 ~/Library/Caches/freefall/looks-work/shots/<look>/icon.png. Xcode finds a new icon by itself.
 """
 import json
@@ -148,7 +148,7 @@ def render(icon: Path, appearance: str, points: int, scale: int, target: Path) -
 
 
 def write_pictures(look: str, icon: Path) -> None:
-    """Light and dark in the size of the page, because an app cannot get at the pictures inside its icons."""
+    """In the size of the page, because an app cannot get at the pictures inside its icons. A dark one only where it is another picture."""
     folder = PICTURES / f"icon.{look}.imageset"
     shutil.rmtree(folder, ignore_errors=True)
     images = []
@@ -157,7 +157,10 @@ def write_pictures(look: str, icon: Path) -> None:
         picture = Image.open(file)
         # Pillow keeps 8 of the 16 bits, a quarter of the size
         picture.save(file, optimize=True, icc_profile=picture.info.get("icc_profile"))
-        images.append({"idiom": "universal", "filename": file.name, **extra})
+        if images and file.read_bytes() == (folder / images[0]["filename"]).read_bytes():
+            file.unlink()
+        else:
+            images.append({"idiom": "universal", "filename": file.name, **extra})
     contents = {"images": images, "info": {"author": "xcode", "version": 1}}
     (folder / "Contents.json").write_text(json.dumps(contents, indent=1) + "\n")
 

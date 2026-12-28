@@ -4,12 +4,12 @@ use std::time::Duration;
 
 use tokio::time::Instant;
 
-use super::{ARRIVAL, Agent, AgentError, Moving, Next, Outcome, PATIENCE, QUIET, Stop, read_panel, refuse};
+use super::{ARRIVAL, Agent, AgentError, Moving, Next, Outcome, PATIENCE, QUIET, Stop, refuse};
 use crate::ax::AxError;
 use crate::core::action::Direction;
 use crate::core::atlas::Step;
 use crate::core::guard;
-use crate::core::proof::{self, finds_nothing};
+use crate::core::proof::{self, Rejection, finds_nothing};
 use crate::core::screen::{self, Found, Item, Role, Screen, has_reached};
 use crate::core::words::fold;
 use crate::ports::{Device, Mind};
@@ -33,7 +33,8 @@ fn contains_page(new: &Screen, old: &Screen) -> bool {
 }
 
 /// The value next to a name; some rows read "iOS Sürümü, 27.2" as one label.
-pub(super) fn value_of(item: &Item, name: &str) -> Option<String> {
+pub(super) fn value_of(screen: &Screen, name: &str) -> Option<String> {
+    let Found::One(item) = screen::find_to_read(name, screen) else { return None };
     if item.role == Role::Switch && ["0", "1"].contains(&item.value.as_str()) {
         return Some(if item.value == "1" { "Açık" } else { "Kapalı" }.to_owned());
     }
@@ -42,6 +43,10 @@ pub(super) fn value_of(item: &Item, name: &str) -> Option<String> {
     }
     let rest = item.full_label().split_once(", ").filter(|(label, _)| fold(label) == fold(name)).map(|(_, rest)| rest.trim());
     rest.filter(|rest| !rest.is_empty()).map(str::to_owned)
+}
+
+fn headings(screen: &Screen) -> Vec<&str> {
+    screen.items.iter().filter(|item| item.role == Role::Title).map(|item| item.label.as_str()).collect()
 }
 
 impl<D: Device, M: Mind> Agent<'_, D, M> {
@@ -64,7 +69,7 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         let (start, mut has_reopened) = (Instant::now(), false);
         loop {
             let screen = match self.panel {
-                Some(panel) => match read_panel(self.phone, self.task.words, panel).await {
+                Some(panel) => match self.phone.read_panel(self.task.words, panel).await {
                     // it has not come yet, or has gone by itself
                     Ok(None) if start.elapsed() < PATIENCE => continue,
                     Ok(None) => {
@@ -100,12 +105,13 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
             };
             if !screen::reads_the_same(&screen, &self.now) {
                 let is_writing = |screen: &Screen| screen.items.iter().any(|item| item.is_focused && item.role.takes_text() && item.role != Role::Search);
-                let headings = |screen: &Screen| screen.items.iter().filter(|item| item.role == Role::Title).map(|item| item.label.clone()).collect::<Vec<_>>();
                 // for a moment both pages can be read
                 if is_writing(&self.now) && (!is_writing(&screen) || headings(&screen) != headings(&self.now)) {
                     self.left_writing = Some(since);
                 }
-                self.moving = Some(Moving { from: std::mem::replace(&mut self.now, screen), since, awaited: None });
+                let from = std::mem::replace(&mut self.now, screen);
+                self.refusals.extend(self.refused_since(&from));
+                self.moving = Some(Moving { from, since, awaited: None });
                 self.is_unseen = true;
                 return Ok(true);
             }
@@ -119,6 +125,9 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
     pub(super) async fn rest(&mut self) -> Result<(), AgentError> {
         let Some(Moving { from, since, awaited }) = self.moving.take() else {
             self.now = self.glance().await?;
+            // after a press for good nobody looks before this, and some apps think for longer than anybody waits for a page
+            let refused: Vec<Rejection> = [&self.pressed_on, &self.came_from].into_iter().flatten().flat_map(|from| self.refused_since(from)).collect();
+            self.refusals.extend(refused);
             return Ok(());
         };
         let start = Instant::now();
@@ -129,12 +138,13 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
             let is_there = !self.now.is_loading && !self.now.items.is_empty();
             let is_awaited = awaited.as_ref().is_some_and(|words| since.elapsed() < ARRIVAL && !screen::mentions(&self.now, words) && !(since.elapsed() > QUIET && finds_nothing(&self.now)));
             if (is_there && !is_sliding && !is_awaited && (is_still || screen::reads_much_the_same(&self.now, &last))) || start.elapsed() > if is_awaited { ARRIVAL } else { LONGEST_SETTLE } {
+                // an app may think for a while before it says no
+                self.refusals.extend(self.refused_since(&from));
+                self.came_from = Some(from);
                 return Ok(());
             }
         }
     }
-
-
 
     pub(super) fn await_results(&mut self, words: &str) {
         let from = self.moving.take().map_or_else(|| self.now.clone(), |moving| moving.from);
@@ -175,6 +185,26 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         }
     }
 
+    /// Whether the app says of this that it did not work, on the page on which something was just pressed. On another page it is only read.
+    pub(super) fn is_refused(&self, text: &str) -> bool {
+        let before = self.moving.as_ref().map(|moving| &moving.from).or(self.pressed_on.as_ref());
+        before.is_some_and(|before| self.refused_since(before).iter().any(|refusal| fold(&refusal.said).contains(&fold(text))))
+    }
+
+    /// What the app says now that did not work, if this is still the page on which something was pressed.
+    fn refused_since(&self, before: &Screen) -> Vec<Rejection> {
+        if headings(before) != headings(&self.now) {
+            return Vec::new();
+        }
+        let said = proof::failures(&self.now, &proof::new_words(before, &[]), &self.wrote());
+        said.into_iter().map(|said| Rejection { said, offers: proof::offers(&self.now) }).collect()
+    }
+
+    /// What was written before the last press that something may come of for good, and since.
+    pub(super) fn wrote(&self) -> Vec<String> {
+        self.pressed_on.as_ref().map(proof::in_fields).unwrap_or_default().into_iter().chain(self.written.iter().cloned()).collect()
+    }
+
     /// Whether a text stood there before the last press that something may come of for good, while what was written then still stands in its field.
     fn is_old(&self, text: &str) -> bool {
         let Some(before) = &self.pressed_on else { return false };
@@ -189,7 +219,7 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         let is_open = || self.now.items.iter().any(|item| guard::may_finish(item, &self.now));
         let has_stayed = |(label, value): &(String, String)| self.now.items.iter().any(|item| item.role == Role::Switch && item.label == *label && !has_reached(&item.value, value));
         let before = self.pressed_on.as_ref().map(|before| proof::new_words(before, &[])).unwrap_or_default();
-        let written = self.pressed_on.as_ref().map(proof::in_fields).unwrap_or_default();
+        let written = self.wrote();
         if self.is_old(text) || proof::says_it_failed(&self.now, &before, &written) {
             return false;
         }
@@ -200,11 +230,7 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
     pub(super) async fn answer_value(&mut self, name: &str) -> Result<Next, Stop> {
         let start = Instant::now();
         loop {
-            let value = match screen::find_to_read(name, &self.now) {
-                Found::One(item) => value_of(item, name),
-                _ => None,
-            };
-            if let Some(value) = value {
+            if let Some(value) = value_of(&self.now, name) {
                 return Ok(Next::End(Outcome::Answer(value)));
             }
             if start.elapsed() > PATIENCE && !(start.elapsed() < PATIENCE * 6 && self.scroll(Direction::Down, false).await?) {
