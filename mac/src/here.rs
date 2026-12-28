@@ -117,14 +117,27 @@ pub async fn carry_out<'a, 'm, 'j, M: Mind>(wish: &'a Wish<'a>, mode: Mode, cata
     if let Some(job) = jobs::find(jobs, wish.id) {
         return left_over(job);
     }
-    // a job that stands still is not begun on top of unseen
-    if let Some(job) = jobs.all().iter().rev().find(|job| !job.parts.is_empty() && job.end.is_none()) {
-        return standing(job);
-    }
     let Line { incoming, outgoing } = line;
+    // a job that stands still: the same words want it to go on, and an open final step is asked about once
+    let mut resume: Option<String> = None;
+    if let Some(job) = jobs.all().iter().rev().find(|job| !job.parts.is_empty() && job.end.is_none()).cloned() {
+        let open = job.ledger.iter().rev().find_map(|entry| (entry.step.is_final && entry.is_open()).then_some(entry.step.part?));
+        if lasting == Lasting::Kept && fold(&job.words) == fold(wish.words) && let Some(number) = open {
+            let title = job.ledger.iter().rev().find(|entry| entry.step.part == Some(number) && entry.step.is_final && entry.is_open()).map(Entry::title).unwrap_or_default();
+            let inquiry = Inquiry { question: ASK_AGAIN.into(), place: ASK_AGAIN_PLACE.into(), content: title.clone(), yes: ASK_AGAIN_YES.into() };
+            if ask_again(wish.id, inquiry, &mut *incoming, outgoing, clock).await {
+                resume = Some(job.id.clone());
+            } else {
+                return ToApp::Failed { text: not_done(&title) };
+            }
+        } else {
+            return standing(&job);
+        }
+    }
     let mut page = wish.seen.as_ref();
     // the same words again may be what was done already, before the app could hear of it
-    if lasting == Lasting::Kept
+    if resume.is_none()
+        && lasting == Lasting::Kept
         && let Some((old_id, title)) = may_have_done(jobs, wish.words)
     {
         let inquiry = Inquiry { question: ASK_AGAIN.into(), place: ASK_AGAIN_PLACE.into(), content: title.clone(), yes: ASK_AGAIN_YES.into() };
@@ -140,13 +153,25 @@ pub async fn carry_out<'a, 'm, 'j, M: Mind>(wish: &'a Wish<'a>, mode: Mode, cata
         }
     }
     let base = jiff::Zoned::now().datetime();
+    if let Some(id) = resume.as_deref() {
+        let Some(job) = jobs::find(jobs, id).cloned() else { return ToApp::Failed { text: BROKE_OFF.into() } };
+        let number = job.ledger.iter().rev().find_map(|entry| (entry.step.is_final && entry.is_open()).then_some(entry.step.part?)).unwrap_or(1);
+        let job = job.doubted(number, base).answered(number, true);
+        if let Err(error) = jobs::save(jobs, job) {
+            warn!(%error, "the job that goes on is not in the book");
+            return ToApp::Failed { text: BROKE_OFF.into() };
+        }
+    }
     let (sender, pump) = BridgeSender::new();
     let (stop, stopped) = watch::channel(false);
     let mut app = App {
-        id: wish.id, words: wish.words, mode, catalog, minds, page, jobs, lasting,
+        id: resume.as_deref().unwrap_or(wish.id), request_id: wish.id, words: wish.words, mode, catalog, minds, page, jobs, lasting,
         incoming, outgoing, clock, base, sender, pump, stop, stopped,
         is_heard: true, mind: None, last_app: String::new(), was_told_locked: false, terminal: None, result: None, pending: VecDeque::new(),
     };
+    if resume.is_some() {
+        return app.run_job().await;
+    }
     let Some(first) = (app.minds.mind)() else { return ToApp::Failed { text: ABSENT.into() } };
     app.mind = Some(first);
     let effective = if wish.is_called { mode } else { Mode::Ask };
@@ -328,7 +353,10 @@ enum Scope {
 
 /// The request, the job it became and the way to the app. It is also the `Crew` that `jobs::Runner` drives.
 struct App<'a, 'm, 'j, M: Mind> {
+    /// The id of the job in the book, or of the request when no job stands.
     id: &'a str,
+    /// The id the app gave this request; a standing job may be another one.
+    request_id: &'a str,
     words: &'a str,
     mode: Mode,
     catalog: &'a Catalog,
@@ -396,8 +424,8 @@ impl<'a, 'm, 'j, M: Mind> App<'a, 'm, 'j, M> {
         if !self.is_heard {
             return Err(PhoneError::OutOfReach);
         }
-        let App { sender, pump, incoming, outgoing, stop, id, is_heard, pending, .. } = self;
-        let id = *id;
+        let App { sender, pump, incoming, outgoing, stop, id, request_id, is_heard, pending, .. } = self;
+        let (id, request_id) = (*id, *request_id);
         let call = sender.call(op);
         tokio::pin!(call);
         loop {
@@ -411,7 +439,7 @@ impl<'a, 'm, 'j, M: Mind> App<'a, 'm, 'j, M> {
                         pump.hang_up();
                     }
                     Some(FromApp::BridgeResult { id: number, reply }) => pump.answer(number, *reply),
-                    Some(FromApp::Stop { id: stop_id }) if stop_id == id => { stop.send_replace(true); }
+                    Some(FromApp::Stop { id: stop_id }) if stop_id == id || stop_id == request_id => { stop.send_replace(true); }
                     Some(other) => pending.push_back(other),
                 },
             }
@@ -426,8 +454,8 @@ impl<'a, 'm, 'j, M: Mind> App<'a, 'm, 'j, M> {
             Scope::Part(number) | Scope::Proof(number) => Some(number),
         };
         let is_shut = matches!(scope, Scope::Proof(_));
-        let App { id, words, mode, catalog, jobs, lasting, incoming, outgoing, clock, base: _, sender, pump, stop, stopped, is_heard, mind, minds, page, pending, .. } = self;
-        let id = *id;
+        let App { id, request_id, words, mode, catalog, jobs, lasting, incoming, outgoing, clock, base: _, sender, pump, stop, stopped, is_heard, mind, minds, page, pending, .. } = self;
+        let (id, request_id) = (*id, *request_id);
         let words = *words;
         let effective = if is_called { *mode } else { Mode::Ask };
         let catalog: &Catalog = catalog;
@@ -524,7 +552,7 @@ impl<'a, 'm, 'j, M: Mind> App<'a, 'm, 'j, M> {
                                 tell(ToApp::Expired { about });
                             }
                         }
-                        Some(FromApp::Stop { id: stop_id }) if stop_id == id => {
+                        Some(FromApp::Stop { id: stop_id }) if stop_id == id || stop_id == request_id => {
                             asked.question = None;
                             stop.send_replace(true);
                         }
@@ -566,7 +594,7 @@ impl<'a, 'm, 'j, M: Mind> App<'a, 'm, 'j, M> {
                         self.show_job(runner);
                     }
                 }
-                                    FromApp::Stop { id } if id == self.id => { self.stop.send_replace(true); }
+                                    FromApp::Stop { id } if id == self.id || id == self.request_id => { self.stop.send_replace(true); }
                 _ => {}
             }
         }
@@ -739,14 +767,14 @@ impl<'m, 'j, M: Mind> Crew for App<'_, 'm, 'j, M> {
         if !self.is_heard {
             return None;
         }
-        let app_id = self.id;
+        let (job_id, request_id) = (self.id, self.request_id);
         let App { incoming, outgoing, stop, pending, .. } = self;
         let _ = outgoing.send(ToApp::Order { id: key.to_owned(), order: order.clone() });
         let answer = async {
             loop {
                 match incoming.recv().await? {
                     FromApp::Did { id, receipt } if id == key => return receipt.answer(true),
-                    FromApp::Stop { id } if id == app_id => { stop.send_replace(true); }
+                    FromApp::Stop { id } if id == job_id || id == request_id => { stop.send_replace(true); }
                     other => pending.push_back(other),
                 }
             }
