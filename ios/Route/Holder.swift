@@ -122,15 +122,9 @@ actor Holder: RouteHolding {
         return .failed((try? JSONDecoder().decode(Answer.self, from: answer))?.why ?? "unreadable")
     }
 
-    /// What the engine says about Apple's developer image.
+    /// What the engine says about Apple's developer image. Without a question it is there.
     private struct Image: Decodable {
-        let isListed: Bool
         let question: Data?
-
-        private enum CodingKeys: String, CodingKey {
-            case question
-            case isListed = "is_listed"
-        }
     }
 
     private struct Mount: Encodable {
@@ -140,38 +134,50 @@ actor Holder: RouteHolding {
 
     enum Imaged {
         case isThere
-        /// Its services are open to whoever goes in from now on.
-        case hasCome
         case failed(String)
     }
 
-    /// Sees to it that Apple's developer image is mounted.
+    /// Sees to it that Apple's developer image is mounted. The way stays open meanwhile and afterwards.
     func seeToImage() async -> Imaged {
         let answer = Data(await Self.tell(#"{"do":"image"}"#, with: nil).utf8)
-        guard let image = try? JSONDecoder().decode(Image.self, from: answer) else {
+        guard let said = try? JSONDecoder().decode(Answer.self, from: answer), said.kind == "image", let image = try? JSONDecoder().decode(Image.self, from: answer) else {
             return .failed((try? JSONDecoder().decode(Answer.self, from: answer))?.why ?? "unreadable")
         }
-        guard !image.isListed else { return .isThere }
-        guard let question = image.question else { return .hasCome }
+        guard let question = image.question else { return .isThere }
         // whoever was ended by iOS in the middle of it would be so again and again
         guard Known.mountBegan.map({ Date.now.timeIntervalSince($0) > Self.afterBrokenMount }) ?? true else { return .failed("the last time was not finished") }
         do {
-            let ticket = try await DeveloperImage.ticket(for: question)
             let disk = try await DeveloperImage.fetched()
+            let ticket = try await DeveloperImage.ticket(for: question)
             let wish = try JSONEncoder().encode(Mount(path: disk.path(percentEncoded: false)))
-            Diary.note("mounts Apple's image")
-            Known.mountBegan = .now
-            let mounted = await ask(String(decoding: wish, as: UTF8.self), with: ticket)
-            Known.mountBegan = nil
-            // it is needed again only if the phone could not take it
-            if mounted.kind != "failed" { DeveloperImage.forget() }
-            return mounted.kind == "mounted" ? .hasCome : .failed(mounted.why ?? "what was fetched is not Apple's image")
+            return await mount(String(decoding: wish, as: UTF8.self), with: ticket)
         } catch let error as DeveloperImage.Trouble {
             return .failed("\(error)")
         } catch {
             let error = error as NSError
             return .failed("\(error.domain) \(error.code)")
         }
+    }
+
+    private func mount(_ wish: String, with ticket: Data) async -> Imaged {
+        Diary.note("mounts Apple's image")
+        Known.mountBegan = .now
+        // iOS ends the tunnel at 50 MB, and this takes more than anything else
+        let watch = Task {
+            var most = 0
+            while !Task.isCancelled {
+                most = max(most, Diary.megabytes)
+                try? await Task.sleep(for: .milliseconds(20))
+            }
+            return most
+        }
+        let mounted = await ask(wish, with: ticket)
+        watch.cancel()
+        Known.mountBegan = nil
+        Diary.note("Apple's image: \(mounted.kind), at most \(await watch.value) MB")
+        // it is needed again only if the phone could not take it
+        if mounted.kind != "failed" { DeveloperImage.forget() }
+        return mounted.kind == "mounted" ? .isThere : .failed(mounted.why ?? "what was fetched is not Apple's image")
     }
 
     /// Whether the phone lets one in with this record.

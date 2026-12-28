@@ -66,6 +66,8 @@ final class RouteProvider: NEPacketTunnelProvider, @unchecked Sendable {
     /// another one when the tunnel is wanted again.
     override func stopTunnel(with reason: NEProviderStopReason, completionHandler: @escaping () -> Void) {
         Diary.note("stopped by iOS, reason \(reason.rawValue)")
+        // it was not the memory that ended it
+        Known.mountBegan = nil
         paths.cancel()
         completionHandler()
         exit(0)

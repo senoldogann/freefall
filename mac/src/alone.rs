@@ -15,7 +15,7 @@ use crate::bridge::{BridgeOp, BridgeReply};
 use crate::core::catalog::App;
 use crate::core::guard;
 use crate::core::screen::Screen;
-use crate::image::{self, Image, ImageError};
+use crate::image::{self, ImageError};
 use crate::phone::{KnownSecrets, LOCK_CHANGED, News, Phone, PhoneError};
 use crate::ports::Device;
 use crate::remote::{self, PortSource, RouteFailure, Stage, Step, Through};
@@ -112,13 +112,14 @@ impl LocalPhone {
         self.route.answers().await
     }
 
-    /// Whether Apple's developer image is there, without which nothing else here works.
-    pub async fn image(&mut self) -> Result<Image, ImageError> {
-        tokio::time::timeout(TIME_TO_ASK, image::ask(&mut self.route)).await.map_err(|_| ImageError::Slow(TIME_TO_ASK))?
+    /// If Apple's developer image is missing, without which nothing else here works: what Apple has to be asked for a ticket with.
+    pub async fn missing_image(&mut self) -> Result<Option<Vec<u8>>, ImageError> {
+        tokio::time::timeout(TIME_TO_ASK, image::missing(&mut self.route)).await.map_err(|_| ImageError::Slow(TIME_TO_ASK))?
     }
 
-    /// Its services are open to whoever goes in afterwards.
     pub async fn mount(&mut self, disk: &[u8], ticket: &[u8]) -> Result<(), ImageError> {
+        // what is open knows only the services from before
+        (self.phone, self.news) = (None, None);
         tokio::time::timeout(TIME_TO_MOUNT, image::mount(&mut self.route, disk, ticket)).await.map_err(|_| ImageError::Slow(TIME_TO_MOUNT))?
     }
 
@@ -460,7 +461,7 @@ mod tests {
         let tunnel = Adapter::new(Box::new(stream), place("fd00::1"), place("fd00::2")).to_async_handle();
         let service = RsdService { entitlement: String::new(), port, uses_remote_xpc: false, features: None, service_version: None };
         let services = RsdHandshake { services: [(SERVICE.to_owned(), service)].into(), protocol_version: 0, properties: Default::default(), uuid: String::new() };
-        let route = Route { tunnel, services, kind: Kind::Anywhere, pulse: None, held: None };
+        let route = Route { tunnel, services, directory: 0, kind: Kind::Anywhere, pulse: None, held: None };
         let mut phone = LocalPhone::holding(route);
         let reply = phone.execute(BridgeOp::Apps).await;
         assert!(matches!(reply, BridgeReply::Error { .. }));

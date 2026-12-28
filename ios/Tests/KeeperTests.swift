@@ -105,18 +105,17 @@ struct KeeperTests {
         await keeper.moved(to: .mobile)
     }
 
-    @Test("On Wi-Fi a missing image is brought, and the way is opened anew for its services")
-    func bringsTheImage() async throws {
+    @Test("Whoever leaves the Wi-Fi while the image is brought keeps the way that is open")
+    func keepsTheWayWithoutAnImage() async throws {
         let route = RouteProbe()
-        await route.willSay([.hasCome, .isThere])
+        await route.willSay([.failed("no network")])
         await route.foundOpenWay()
         let keeper = Keeper(holder: route, tell: { _ in }, note: { _ in })
         await keeper.moved(to: .wifi)
-        try await wait(for: "a second way") { await route.attempts == 1 }
-        #expect(await !keeper.state.hasWay)
-        await route.complete(1, with: .ready(ms: 0, port: 58104, after: []))
-        try await wait(for: "the way with its services") { await keeper.state.hasWay }
-        // whether it is really there is looked at after a pause, or a phone that forgets it would go in and out for ever
+        try await wait(for: "the first try") { await route.images == 1 }
+        await keeper.moved(to: .mobile)
+        #expect(await keeper.state.hasWay)
+        #expect(await route.attempts == 0)
         #expect(await route.images == 1)
         await route.endWatch()
     }

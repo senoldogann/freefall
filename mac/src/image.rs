@@ -23,7 +23,7 @@ const VOLUME: &[u8] = include_bytes!("image/root_hash");
 /// Listed only while the image is there.
 const SHOWS_IT: &str = "com.apple.coredevice.appservice";
 
-/// What Apple signs of a request for a ticket, and nothing else of what the library puts together.
+/// What is not a part of the image in a request for a ticket. The library keeps what it has put together to itself, so it is taken out by name.
 const ASKED: [&str; 16] = [
     "@HostPlatformInfo", "@VersionInfo", "@UUID", "@Cryptex1,Ticket", "Cryptex1,ChipID", "Cryptex1,ProductClass", "Cryptex1,Type", "Cryptex1,SubType", "Cryptex1,UseProductClass",
     "Cryptex1,NonceDomain", "Cryptex1,Version", "Cryptex1,PreauthorizationVersion", "Cryptex1,Nonce", "Cryptex1,ProductionMode", "Cryptex1,UDID", "Cryptex1,UniqueTagList",
@@ -48,24 +48,28 @@ impl From<IdeviceError> for ImageError {
     }
 }
 
-/// How the phone stands with the image.
-pub enum Image {
-    /// Its services were open when we came in, which iOS tells without being asked.
-    Listed,
-    /// It has come since, and whoever goes in anew finds the services.
-    Unlisted,
-    /// What Apple has to be asked for its ticket with.
-    Missing { question: Vec<u8> },
+/// So often and with this pause iOS is asked whether the services of an image that was just mounted have come.
+const LOOKS: usize = 20;
+const BETWEEN_LOOKS: Duration = Duration::from_millis(250);
+
+fn is_listed(route: &Route) -> bool {
+    route.services.services.contains_key(SHOWS_IT)
 }
 
-pub async fn ask(route: &mut Route) -> Result<Image, ImageError> {
-    if route.services.services.contains_key(SHOWS_IT) {
-        return Ok(Image::Listed);
+/// What Apple has to be asked for a ticket with, or nothing if the image is there. iOS has told that when it let us in, so it costs nothing then.
+pub async fn missing(route: &mut Route) -> Result<Option<Vec<u8>>, ImageError> {
+    if is_listed(route) {
+        return Ok(None);
+    }
+    // a Mac may have brought it since
+    route.read_services().await?;
+    if is_listed(route) {
+        return Ok(None);
     }
     if installed_ddi(&mut route.tunnel, &mut route.services).await?.is_some() {
-        return Ok(Image::Unlisted);
+        return Err(ImageError::Phone("the image is there, but not its services".into()));
     }
-    Ok(Image::Missing { question: question(route).await? })
+    question(route).await.map(Some)
 }
 
 fn identity() -> Result<plist::Dictionary, ImageError> {
@@ -124,12 +128,21 @@ pub async fn mount(route: &mut Route, disk: &[u8], ticket: &[u8]) -> Result<(), 
         line.send_file_transfer(number, part).await?;
     }
     let reply = line.recv().await?;
-    let reply = reply.as_dictionary().ok_or(ImageError::Broken("reply"))?;
+    let reply = reply.as_dictionary().ok_or(ImageError::Phone("its reply is not a list".into()))?;
     if reply.contains_key("cferr") || reply.get("error").and_then(plist::Value::as_signed_integer).unwrap_or(0) != 0 {
-        let code = reply.get("cferr").and_then(plist::Value::as_dictionary).and_then(|error| error.get("cferr_code")).or_else(|| reply.get("error")).and_then(plist::Value::as_signed_integer);
-        return Err(ImageError::Phone(format!("refused, code {}", code.unwrap_or_default())));
+        let error = reply.get("cferr").and_then(plist::Value::as_dictionary);
+        let domain = error.and_then(|error| error.get("cferr_domain")?.as_string()).unwrap_or("no domain");
+        let code = error.map_or_else(|| reply.get("error"), |error| error.get("cferr_code")).and_then(plist::Value::as_signed_integer);
+        return Err(ImageError::Phone(format!("it refuses the image: {domain} {}", code.map_or_else(|| "without a number".to_owned(), |code| code.to_string()))));
     }
-    installed_ddi(&mut route.tunnel, &mut route.services).await?.map(drop).ok_or(ImageError::Phone("it is not there afterwards".into()))
+    for _ in 0..LOOKS {
+        route.read_services().await?;
+        if is_listed(route) {
+            return Ok(());
+        }
+        tokio::time::sleep(BETWEEN_LOOKS).await;
+    }
+    Err(ImageError::Phone("the image was taken, but its services do not come".into()))
 }
 
 /// Whether these are the bytes that the identity names.

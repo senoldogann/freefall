@@ -23,8 +23,8 @@ actor Keeper {
     private static let timeToHold = Duration.seconds(60)
     /// So long after the last work the screen reader is let go, or it would keep the phone busy.
     private static let beforeRest = Duration.seconds(60)
-    /// Between two tries to have Apple's developer image mounted, for which iOS may want an open phone.
-    private static let betweenImages = [Duration.zero, .seconds(5), .seconds(60), .seconds(600)]
+    /// Before each try to have Apple's developer image mounted. After the last one the next Wi-Fi or the next way begins anew.
+    private static let betweenImages = [Duration.zero, .seconds(5), .seconds(60), .seconds(600), .seconds(3600)]
     /// How the engine says that something may be broken. A refusal of iOS is not among it: that came over a way that works.
     private static let signsOfLoss = ["error", "ax_closed", "ax_timeout"].map { #"{"kind":"\#($0)""# }
 
@@ -39,7 +39,6 @@ actor Keeper {
     private var resting: Task<Void, Never>?
     private var watching: Task<Void, Never>?
     private var imaging: Task<Void, Never>?
-    private var imageTries = 0
     private var opened = ContinuousClock.now
     private var losses = 0
     private var notBefore = ContinuousClock.now
@@ -147,7 +146,6 @@ actor Keeper {
         await check()
         // one that was found just now has begun it by itself
         guard hadWay, hasMoved, state.hasWay, let holder else { return }
-        imageTries = 0
         seeToImage(over: holder)
     }
 
@@ -249,29 +247,21 @@ actor Keeper {
         seeToImage(over: holder)
     }
 
-    /// Without the image a way that is open leads to nobody. Its 20 MB are fetched on Wi-Fi only, where one can also go in anew afterwards.
+    /// Without the image a way that is open leads to nobody. Its 20 MB are fetched on Wi-Fi only.
     private func seeToImage(over holder: any RouteHolding) {
-        imaging?.cancel()
+        let before = imaging
+        before?.cancel()
         guard network == .wifi else { return }
         imaging = Task {
+            // two at once would be in each other's way
+            await before?.value
             var told: String?
-            while true {
-                try? await Task.sleep(for: Self.betweenImages[min(imageTries, Self.betweenImages.count - 1)])
+            for pause in Self.betweenImages {
+                try? await Task.sleep(for: pause)
                 guard !Task.isCancelled else { return }
-                imageTries += 1
-                let image = await holder.seeToImage()
-                guard !Task.isCancelled else { return }
-                switch image {
-                case .isThere:
-                    imageTries = 0
-                    return
-                case .hasCome:
-                    await giveUp(because: "Apple's image has come")
-                    return takeUp()
-                case let .failed(why):
-                    if why != told { note("Apple's image is missing: \(why)") }
-                    told = why
-                }
+                guard case let .failed(why) = await holder.seeToImage() else { return }
+                if why != told { note("Apple's image is missing: \(why)") }
+                told = why
             }
         }
     }

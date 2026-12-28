@@ -12,7 +12,7 @@ use std::time::Instant;
 
 use freefall::alone::{LocalPhone, Look};
 use freefall::bridge::{BridgeOp, BridgeReply};
-use freefall::image::{Image, ImageError};
+use freefall::image::ImageError;
 use freefall::invitation::Invitation;
 use freefall::remote::{PortSource, RouteFailure};
 use base64::Engine as _;
@@ -62,7 +62,7 @@ enum Answer {
     Accepted { record: String },
     LetIn,
     /// `question`: what Apple is to be asked for a ticket with, in Base64, if the image is missing.
-    Image { is_listed: bool, #[serde(skip_serializing_if = "Option::is_none")] question: Option<String> },
+    Image { question: Option<String> },
     Mounted,
     /// What lies there is not Apple's image.
     Foreign,
@@ -217,10 +217,8 @@ async fn fulfil(wish: Wish, record: &[u8], held: &mut Option<LocalPhone>) -> Ans
             Ok(Look { things, took, was_anew, is_locked }) => Answer::Looked { things, is_locked, was_anew, ms: took.as_secs_f64() * 1000.0 },
             Err(error) => failed(error, Some(phone)),
         },
-        Wish::Image => match phone.image().await {
-            Ok(Image::Listed) => Answer::Image { is_listed: true, question: None },
-            Ok(Image::Unlisted) => Answer::Image { is_listed: false, question: None },
-            Ok(Image::Missing { question }) => Answer::Image { is_listed: false, question: Some(base64::engine::general_purpose::STANDARD.encode(question)) },
+        Wish::Image => match phone.missing_image().await {
+            Ok(question) => Answer::Image { question: question.map(|question| base64::engine::general_purpose::STANDARD.encode(question)) },
             Err(error) => failed(error, Some(phone)),
         },
         Wish::Mount { path } => match mapped(&path) {
