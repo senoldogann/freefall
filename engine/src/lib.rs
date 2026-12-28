@@ -231,13 +231,9 @@ pub unsafe extern "C" fn freefall_here_open(folder: *const c_char, key: *const u
     .unwrap_or(false)
 }
 
-/// Joins what a Mac has sent with what is here. No request is done meanwhile, and none is begun before it is over.
+/// Joins what a Mac has sent with what is here. Nothing else opens or writes the files meanwhile; a request that is under way holds only the jobs, which are not among them.
 fn take_in(package: &along::Package) -> Option<Vec<String>> {
-    let slot = book();
-    if matches!(&*slot, Slot::Held) {
-        warn!(reason = "busy", "what the Mac has learned is not taken");
-        return None;
-    }
+    let _book = book();
     let place = PLACE.lock().unwrap_or_else(PoisonError::into_inner);
     let Some((folder, seal)) = place.as_ref() else {
         warn!(reason = "not_open", "what the Mac has learned is not taken");
@@ -422,6 +418,18 @@ pub unsafe extern "C" fn freefall_here_take_along(line: *const c_char, tell: Tel
         Listener(tell, context).say(&take(piece).line());
         true
     }))
+    .unwrap_or(false)
+}
+
+/// Takes away the habits, facts and maps in the folder of the book.
+#[unsafe(no_mangle)]
+pub extern "C" fn freefall_here_forget_everything() -> bool {
+    catch_unwind(|| {
+        let _book = book();
+        let place = PLACE.lock().unwrap_or_else(PoisonError::into_inner);
+        let Some((folder, _)) = place.as_ref() else { return false };
+        freefall::store::forget_what_came_along(folder).inspect_err(|error| warn!(reason = reason(error), "what the Mac had learned is still here")).is_ok()
+    })
     .unwrap_or(false)
 }
 

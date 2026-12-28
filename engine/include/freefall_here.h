@@ -55,5 +55,9 @@ bool freefall_here_ahead(const char *hearing, freefall_here_tell tell, void *con
 /// from a thread where nobody waits, and one piece after the other. Nothing of what was sent goes into a log line.
 bool freefall_here_take_along(const char *line, freefall_here_tell tell, void *context);
 
+/// The owner has everything forgotten that was learned about him: takes away the habits, facts and maps in the folder of `freefall_here_open`. False: the book was not
+/// opened yet, or the disk refuses, and some of it may still be there. It may be called again.
+bool freefall_here_forget_everything(void);
+
 /// What the app has to say to the request that is being done, as JSON (`FromApp`). False: nobody listens any more, or it was not understood.
 bool freefall_here_hear(const char *line);

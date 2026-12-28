@@ -1535,6 +1535,7 @@ final class Assistant {
             readPast()
         } else { keepPast() }
         hands.people.forget(forgotten)
+        if forgotten.isEverything { here.forgetEverything() }
     }
 
     /// If it cannot be read now, the next time it can.

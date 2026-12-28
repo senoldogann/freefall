@@ -72,7 +72,7 @@ public enum Correction: Encodable, Equatable, Sendable {
 public struct Forgotten: Decodable, Equatable, Sendable {
     /// Whatever says one of these speaks of it.
     let traces: [String]
-    let isEverything: Bool
+    public let isEverything: Bool
 
     private enum CodingKeys: String, CodingKey {
         case traces = "words"

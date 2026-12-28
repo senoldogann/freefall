@@ -46,8 +46,22 @@ impl Ink {
         self.print(&["fact", &fold(&fact.text), &fact.until.map(|day| day.to_string()).unwrap_or_default()])
     }
 
+    /// The same sentence as one that has ceased to hold, and as one that he has fixed.
+    fn of_over(&self, fact: &Fact) -> String {
+        self.print(&["over", &self.of_fact(fact)])
+    }
+
+    fn of_lock(&self, fact: &Fact) -> String {
+        self.print(&["lock", &self.of_fact(fact)])
+    }
+
     fn of_map(&self, map: &Map) -> String {
         self.print(&["map", &map.app])
+    }
+
+    /// With all that is in it, to see on which side it has changed.
+    fn of_content(&self, map: &Map) -> String {
+        self.print(&["content", &serde_json::to_string(map).unwrap_or_default()])
     }
 
     pub fn of_habits(&self, habits: &[Habit]) -> Prints {
@@ -55,11 +69,12 @@ impl Ink {
     }
 
     pub fn of_facts(&self, memory: &Memory, today: Date) -> Prints {
-        memory.facts.iter().filter(|fact| fact::is_live(fact, today)).map(|fact| self.of_fact(fact)).collect()
+        let of_one = |fact: &Fact| [if fact::is_live(fact, today) { self.of_fact(fact) } else { self.of_over(fact) }].into_iter().chain(fact.is_locked.then(|| self.of_lock(fact)));
+        memory.facts.iter().flat_map(of_one).collect()
     }
 
     pub fn of_maps(&self, atlas: &Atlas) -> Prints {
-        atlas.maps.iter().map(|map| self.of_map(map)).collect()
+        atlas.maps.iter().flat_map(|map| [self.of_map(map), self.of_content(map)]).collect()
     }
 }
 
@@ -67,19 +82,27 @@ impl Ink {
 pub struct Before<'a> {
     pub ink: &'a Ink,
     pub prints: &'a Prints,
+    /// What a joining that did not come to its end was about to write on this phone. It is from the Mac as well if it lies here; if it is missing nobody has forgotten it.
+    pub begun: &'a Prints,
+}
+
+/// Which of the two sides something is on.
+#[derive(Clone, Copy, PartialEq)]
+enum Side {
+    /// This phone.
+    Own,
+    /// The Mac that sends.
+    New,
 }
 
 impl Before<'_> {
-    fn had_habit(&self, habit: &Habit) -> bool {
-        self.prints.contains(&self.ink.of_habit(habit))
+    /// Whether the Mac had this, of something that lies on that side now.
+    fn had(&self, side: Side, print: &String) -> bool {
+        self.prints.contains(print) || (side == Side::Own && self.begun.contains(print))
     }
 
-    fn had_fact(&self, fact: &Fact) -> bool {
-        self.prints.contains(&self.ink.of_fact(fact))
-    }
-
-    fn had_map(&self, map: &Map) -> bool {
-        self.prints.contains(&self.ink.of_map(map))
+    fn had_habit(&self, side: Side, habit: &Habit) -> bool {
+        self.had(side, &self.ink.of_habit(habit))
     }
 }
 
@@ -90,38 +113,49 @@ struct Family<'a> {
     origin: &'a Habit,
     words: Vec<Word>,
     others: Vec<&'a Habit>,
+    is_rephrased: bool,
 }
 
 fn families(habits: &[Habit]) -> Vec<Family<'_>> {
     let others = |origin: &Habit| habits.iter().filter(|habit| habit.of.as_ref() == Some(&origin.pattern)).collect();
-    habits.iter().filter(|habit| habit.of.is_none()).map(|origin| Family { origin, words: habit::wanted(&origin.pattern), others: others(origin) }).collect()
+    habits.iter().filter(|habit| habit.of.is_none()).map(|origin| Family { origin, words: habit::wanted(&origin.pattern), others: others(origin), is_rephrased: origin.is_rephrased }).collect()
 }
 
 /// The habits of one side without those that were forgotten on the other.
-fn wanted_still(habits: &[Habit], other_side: &[Habit], before: &Before<'_>) -> Vec<Habit> {
+fn wanted_still(side: Side, habits: &[Habit], other_side: &[Habit], before: &Before<'_>) -> Vec<Habit> {
     let known: Vec<Vec<Word>> = other_side.iter().map(|habit| habit::wanted(&habit.pattern)).collect();
     let is_there = |habit: &Habit| {
         let words = habit::wanted(&habit.pattern);
         known.iter().any(|other| habit::are_same(&words, other))
     };
-    habit::whole(habits.iter().filter(|habit| !before.had_habit(habit) || is_there(habit)).cloned().collect())
+    habit::whole(habits.iter().filter(|habit| !before.had_habit(side, habit) || is_there(habit)).cloned().collect())
 }
 
-/// Of two for the same request the one that was changed since, and if that says nothing, the one that was used later.
+/// The habits of both sides without what was forgotten on one of them since the Mac had it. To be asked before anything else is done with them: whatever is missing on
+/// one side then was forgotten there.
+pub fn still(own: &[Habit], new: &[Habit], before: &Before<'_>) -> (Vec<Habit>, Vec<Habit>) {
+    (wanted_still(Side::Own, own, new, before), wanted_still(Side::New, new, own, before))
+}
+
+/// Of two for the same request the one that was changed since, and if that says nothing, the one that was used later. If both do the same, all ways of saying it stay.
 fn later<'a>(own: Family<'a>, new: Family<'a>, before: &Before<'_>) -> Family<'a> {
-    match (before.had_habit(own.origin), before.had_habit(new.origin)) {
-        (true, false) => new,
-        (false, true) => own,
-        _ if new.origin.last > own.origin.last => new,
-        _ => own,
+    let is_newer = match (before.had_habit(Side::Own, own.origin), before.had_habit(Side::New, new.origin)) {
+        (true, false) => true,
+        (false, true) => false,
+        _ => new.origin.last > own.origin.last,
+    };
+    let (kept, other) = if is_newer { (new, own) } else { (own, new) };
+    if kept.origin.lines != other.origin.lines {
+        return kept;
     }
+    Family { is_rephrased: kept.is_rephrased || other.is_rephrased, others: [kept.others, other.others].concat(), ..kept }
 }
 
+/// The habits of both sides after `still`.
 pub fn habits(own: &[Habit], new: &[Habit], before: &Before<'_>) -> Vec<Habit> {
-    let (own, new) = (wanted_still(own, new, before), wanted_still(new, own, before));
-    let mut coming = families(&new);
+    let mut coming = families(new);
     let mut joined: Vec<Family<'_>> = Vec::new();
-    for family in families(&own) {
+    for family in families(own) {
         let same = coming.iter().position(|other| habit::are_same(&other.words, &family.words)).map(|at| coming.remove(at));
         joined.push(match same {
             Some(other) => later(family, other, before),
@@ -134,14 +168,17 @@ pub fn habits(own: &[Habit], new: &[Habit], before: &Before<'_>) -> Vec<Habit> {
     // another way of saying one thing must not become a second meaning of the other
     let mut said: Vec<Vec<Word>> = joined.iter().map(|family| family.words.clone()).collect();
     let mut others = Vec::new();
-    for habit in joined.iter().flat_map(|family| &family.others) {
-        let words = habit::wanted(&habit.pattern);
-        if !said.iter().any(|known| habit::are_same(known, &words)) {
-            said.push(words);
-            others.push((*habit).clone());
+    for family in &joined {
+        for habit in &family.others {
+            let words = habit::wanted(&habit.pattern);
+            if !said.iter().any(|known| habit::are_same(known, &words)) {
+                said.push(words);
+                // the two sides may write the same request differently
+                others.push(Habit { of: Some(family.origin.pattern.clone()), is_rephrased: family.is_rephrased, ..(*habit).clone() });
+            }
         }
     }
-    joined.iter().map(|family| family.origin.clone()).chain(others).collect()
+    joined.iter().map(|family| Habit { is_rephrased: family.is_rephrased, ..family.origin.clone() }).chain(others).collect()
 }
 
 // Facts
@@ -155,17 +192,27 @@ fn weight(fact: &Fact) -> (bool, u8, Date) {
     (fact.is_locked, fact.source.weight(), fact.since)
 }
 
-/// Whether this was forgotten in that memory after it was learned.
+/// Whether this was forgotten in that memory after it was learned. What he tells again on the very day is newer.
 fn is_gone(fact: &Fact, memory: &Memory) -> bool {
     let marks = fact::marks(fact.slot.as_deref(), fact.name.as_ref(), &fact.text);
     let day = |gone: &Gone| gone.until.saturating_sub(fact::DAYS_TO_GO.days());
-    memory.gone.iter().any(|gone| marks.contains(&gone.mark) && fact.since <= day(gone))
+    memory.gone.iter().any(|gone| marks.contains(&gone.mark) && fact.since < day(gone))
+}
+
+/// The memory of one side without the locks that he has taken off on the other.
+fn unlocked(side: Side, memory: &Memory, other_side: &Memory, before: &Before<'_>) -> Memory {
+    let is_off = |fact: &Fact| fact.is_locked && before.had(side, &before.ink.of_lock(fact)) && other_side.facts.iter().any(|other| is_one(other, fact) && !other.is_locked);
+    Memory { facts: memory.facts.iter().map(|fact| Fact { is_locked: fact.is_locked && !is_off(fact), ..fact.clone() }).collect(), ..memory.clone() }
 }
 
 /// The memory of one side without what the other had and has no more. Of what was forgotten there no word stays; what is only over there is taken out alone.
-fn believed_still(memory: &Memory, other_side: &Memory, before: &Before<'_>, today: Date) -> Memory {
+fn believed_still(side: Side, memory: &Memory, other_side: &Memory, before: &Before<'_>, today: Date) -> Memory {
     let is_there = |fact: &Fact, is_live: bool| other_side.facts.iter().any(|other| fact::is_live(other, today) == is_live && is_one(other, fact));
-    let is_lost = |fact: &&Fact| fact::is_live(fact, today) && !is_there(fact, true) && before.had_fact(fact);
+    let was_over = |fact: &Fact| before.had(side, &before.ink.of_over(fact));
+    let is_lost = |fact: &&Fact| match fact::is_live(fact, today) {
+        true => !is_there(fact, true) && before.had(side, &before.ink.of_fact(fact)),
+        false => !is_there(fact, true) && !is_there(fact, false) && (was_over(fact) || before.had(side, &before.ink.of_fact(fact))),
+    };
     let (over, forgotten): (Vec<&Fact>, Vec<&Fact>) = memory.facts.iter().filter(is_lost).partition(|fact| is_there(fact, false));
     // it was not over for him, or he would not have fixed it here
     let over: Vec<u32> = over.iter().filter(|fact| !fact.is_locked).map(|fact| fact.id).collect();
@@ -175,31 +222,35 @@ fn believed_still(memory: &Memory, other_side: &Memory, before: &Before<'_>, tod
     Memory { gone: memory.gone.clone(), ..fact::forgotten(&left, &forgotten, today) }
 }
 
-/// The memory with a fact of the other side, which is what it was there: as old, and as certain.
+/// The memory with a fact of the other side, which is what it was there: as old, and as certain. Of all that is known about the same thing only the one that weighs
+/// most stays.
 fn with(memory: Memory, new: &Fact, today: Date) -> Memory {
-    if let Some(at) = memory.facts.iter().position(|fact| fact::is_live(fact, today) && is_one(fact, new)) {
-        let known = &memory.facts[at];
-        let is_locked = known.is_locked || new.is_locked;
-        let fact = if weight(new) >= weight(known) { Fact { id: known.id, is_locked, ..new.clone() } } else { Fact { is_locked, ..known.clone() } };
-        return Memory { facts: memory.facts.iter().enumerate().map(|(other, known)| if other == at { fact.clone() } else { known.clone() }).collect(), ..memory };
-    }
-    let is_rival = |fact: &Fact| fact::is_live(fact, today) && fact::is_about_the_same(fact, new.slot.as_deref(), new.name.as_ref());
-    if memory.facts.iter().any(|fact| is_rival(fact) && weight(fact) >= weight(new)) {
+    let known = memory.facts.iter().find(|fact| fact::is_live(fact, today) && is_one(fact, new)).cloned();
+    let (fact, last_id) = match &known {
+        Some(known) => (if weight(new) >= weight(known) { Fact { id: known.id, is_locked: known.is_locked || new.is_locked, ..new.clone() } } else { known.clone() }, memory.last_id),
+        None => (Fact { id: memory.last_id + 1, ..new.clone() }, memory.last_id + 1),
+    };
+    let is_rival = |other: &Fact| other.id != fact.id && fact::is_live(other, today) && fact::is_about_the_same(other, fact.slot.as_deref(), fact.name.as_ref());
+    let is_beaten = memory.facts.iter().any(|other| is_rival(other) && weight(other) >= weight(&fact));
+    if is_beaten && known.is_none() {
         return memory;
     }
-    let id = memory.last_id + 1;
-    let after = |fact: Fact| match is_rival(&fact) {
-        // what was only counted has no past worth keeping
-        true => (fact.source != Source::Counted).then_some(Fact { ended: Some(today), ..fact }),
-        false => Some(fact),
+    // what was only counted has no past worth keeping
+    let over = |fact: Fact| (fact.source != Source::Counted).then_some(Fact { ended: Some(today), ..fact });
+    let after = |other: Fact| match () {
+        () if other.id == fact.id => if is_beaten { over(fact.clone()) } else { Some(fact.clone()) },
+        () if !is_beaten && is_rival(&other) => over(other),
+        () => Some(other),
     };
-    let facts = memory.facts.into_iter().filter_map(after).chain([Fact { id, ..new.clone() }]).collect();
-    Memory { facts: fact::newest(facts), gone: memory.gone, last_id: id }
+    let facts = memory.facts.into_iter().filter_map(after).chain(known.is_none().then(|| fact.clone())).collect();
+    Memory { facts: fact::newest(facts), gone: memory.gone, last_id }
 }
 
 pub fn facts(own: &Memory, new: &Memory, before: &Before<'_>, today: Date) -> Memory {
-    let coming = believed_still(new, own, before, today);
-    let start = believed_still(own, new, before, today);
+    // nobody else throws away on this phone what has been over for long
+    let own = &unlocked(Side::Own, &fact::tidied(own, today), new, before);
+    let new = &unlocked(Side::New, new, own, before);
+    let (start, coming) = (believed_still(Side::Own, own, new, before, today), believed_still(Side::New, new, own, before, today));
     let is_coming = |fact: &&Fact| fact::is_live(fact, today) && !is_gone(fact, own);
     let joined = coming.facts.iter().filter(is_coming).fold(start, |memory, fact| with(memory, fact, today));
     // what he has told again since may stay
@@ -211,16 +262,22 @@ pub fn facts(own: &Memory, new: &Memory, before: &Before<'_>, today: Date) -> Me
 
 // Maps
 
-/// Of two maps of an app the newer one if one has grown from the other, and otherwise the one that has seen more.
+/// Of two maps of an app that have grown from one the one that was changed since, or else the newer one. If both sides have learned it by themselves, the one that
+/// has seen more.
 pub fn maps(own: &Atlas, new: &Atlas, before: &Before<'_>) -> Atlas {
     let find = |atlas: &Atlas, app: &str| atlas.maps.iter().find(|map| map.app == app).cloned();
-    let rank = |map: &Map| (if before.had_map(map) { 0 } else { atlas::visits_of(map) }, map.last);
+    let had = |side: Side, map: &Map| before.had(side, &before.ink.of_map(map));
+    let is_newer = |new: &Map, own: &Map| match (before.had(Side::Own, &before.ink.of_content(own)), before.had(Side::New, &before.ink.of_content(new))) {
+        _ if !had(Side::Own, own) => (atlas::visits_of(new), new.last) > (atlas::visits_of(own), own.last),
+        (true, false) => true,
+        (false, true) => false,
+        _ => new.last > own.last,
+    };
     let kept = own.maps.iter().filter_map(|map| match find(new, &map.app) {
-        Some(other) if rank(&other) > rank(map) => Some(other),
-        Some(_) => Some(map.clone()),
-        None => (!before.had_map(map)).then(|| map.clone()),
+        Some(other) => Some(if is_newer(&other, map) { other } else { map.clone() }),
+        None => (!had(Side::Own, map)).then(|| map.clone()),
     });
-    let coming = new.maps.iter().filter(|map| find(own, &map.app).is_none() && !before.had_map(map)).cloned();
+    let coming = new.maps.iter().filter(|map| find(own, &map.app).is_none() && !had(Side::New, map)).cloned();
     let mut maps: Vec<Map> = kept.chain(coming).collect();
     if maps.len() > atlas::MOST_MAPS {
         maps.sort_by_key(|map| std::cmp::Reverse(map.last));

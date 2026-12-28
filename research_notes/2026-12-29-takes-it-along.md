@@ -5,25 +5,28 @@ the phone it was not tried.
 
 ## The way
 
-- `mac/src/serve/farewell.rs`: when he turns the switch on, and before the last word to the app (`ToApp::Leaving`), the Mac sends habits, facts and maps in pieces of 48 KB
+- `mac/src/serve/farewell.rs`: when he turns the switch on, and before the last word to the app (`ToApp::Leaving`), the Mac sends habits, facts and maps in pieces of 16 KB
   over the sealed line, the next one after the answer to the last. A ping of the app is answered between two pieces.
 - The app passes each piece unread to `freefall_here_take_along`, and the answer back. The engine keeps them in memory; after the last one it checks the digest of the whole and
   joins it with the files in the folder of the book, under the names and in the form of `mac/src/store.rs`. A line that ends in the middle changes nothing.
 - An app that cannot do it does not say `takes_along` when it greets, and the Mac leaves at once. Otherwise it leaves after 20 s at the latest, says so in the log
   (counts and bytes, nothing else), and tries again the next time it leaves. If the line ended twice in the middle of it, it leaves without: it may be the taking that ends the app.
-- What he forgets or changes on the page "Hafıza" while the pieces are on their way is done first, and the sending begins anew. If he turns the switch off, the Mac stays.
+- What he forgets or changes on the page "Hafıza" while the pieces are on their way, or while the Mac was still at work, is done first, and the sending begins anew. If he turns the switch off, the Mac stays.
+- Has he had everything forgotten on the Mac, `freefall_here_forget_everything` takes it from the phone as well, at once.
 
 ## How two sides are joined (`mac/src/core/along.rs`)
 
-- Habits: one request, one habit, with its other ways of saying it. The side that has changed it since the last time wins; if none or both have, the newer use.
+- Habits: one request, one habit, with its other ways of saying it. The side that has changed it since the last time wins; if none or both have, the newer use. If both do the same, all other ways of saying it stay.
 - Facts: as `fact::learned` decides. What he has locked counts more than what he said, that more than what was counted, and after that the newer one. The loser is over from today.
-  Then each side loses what it had made of a fact that is not believed any more, as in `Keeper::change`.
-- Maps: app by app the newer one. If both have learned an app by themselves, the one that has seen more.
+  A lock that he has taken off on one side is off. Then each side loses what it had made of a fact that is not believed any more, as in `Keeper::change`.
+- Maps: app by app the one that was changed since the last time, or else the newer one. If both have learned an app by themselves, the one that has seen more.
 - Forgotten things stay forgotten, on both sides. The file `taken` on the phone keeps prints of what the Mac had the last time (HMAC, with a key made of the key of the folder).
   What was in it and is missing on one side now was forgotten there. It counts only for the same memory: the Mac keeps a random number for that in `origin`, which is lost together with
   everything else if its key is lost, so a Mac that begins anew takes nothing away.
 - A file on the phone that cannot be read stays as it is, and the other kinds are taken.
-- Order of writing: habits, maps, facts, `taken`. A stop after any of them, and the next try, lead to the same end as one try without a stop (tested for each).
+- Order of writing: first into `taken` what is about to be written, then habits, maps, facts, and after each of them that this kind was taken. The next try after a stop at any of them
+  leads to the same end as one try without a stop, also if he has forgotten something meanwhile. Tested for each, and with 20 made-up stories (once with 150) of 25 days in which both sides learn and
+  forget by chance and the disk refuses now and then.
 
 ## What does not go along
 
@@ -31,6 +34,18 @@ the phone it was not tried.
 - The diary of which app he used when (`usage`). `Keeper::recount` with an empty diary would delete all facts that were counted, so nobody may call it on the phone.
 - What was said in the last three minutes and not looked through yet. The Mac learns it after it has left, and it comes the next time.
 - The ways of long requests (`ways`): the store is not on this branch. It has the form of the habits; on the merge it becomes one more kind in `Package` and `take_in`.
+
+## Open
+
+- One sentence that he has forgotten on the Mac while it works for him again stays in the sealed files of the phone until the switch is turned on the next time.
+- If the phone refuses it or the 20 s are over, nobody tells him; it stands in the Mac's log, and it is tried the next time the switch is turned on.
+- For whoever lets a request on the phone learn (task 60): these files are written under the lock of the book. A request that has read them before has to read them again before it
+  writes, or it puts the old ones back.
+
+## Read by others
+
+Three read it to break it, three others tried to refute them: 14 of 17 claims held and are mended, each with a test that failed before where one was possible. The largest: a habit that both
+sides have was lost when a counted fact went away, and other ways of saying a habit that were found after the first taking never came.
 
 ## Back to the Mac (not built)
 

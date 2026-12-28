@@ -2,7 +2,9 @@
 
 use std::ffi::{CStr, CString, c_char, c_void};
 use std::path::{Path, PathBuf};
+use std::sync::mpsc::{Sender, channel};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::Duration;
 
 use freefall::along::{Load, Package};
 use freefall::companion::ToApp;
@@ -11,7 +13,7 @@ use freefall::core::fact::{self, Memory, New, Source};
 use freefall::core::habit::Habit;
 use freefall::seal::Seal;
 use freefall::store::Habits;
-use freefall_engine::{freefall_here_open, freefall_here_take_along};
+use freefall_engine::{freefall_here_begin, freefall_here_forget_everything, freefall_here_hear, freefall_here_open, freefall_here_take_along};
 use serde_json::{Value, json};
 
 const SEAL: [u8; 32] = [7; 32];
@@ -143,4 +145,55 @@ fn whatever_cannot_be_taken_is_refused_at_once() {
     for line in ["", "{}", r#"{"type":"leaving"}"#] {
         assert_eq!(answer(line), None);
     }
+}
+
+extern "C" fn pass_on(line: *const c_char, context: *mut c_void) {
+    // SAFETY: the sender is never freed, and lines come one after the other.
+    let (told, line) = unsafe { (&*context.cast::<Sender<String>>(), CStr::from_ptr(line)) };
+    drop(told.send(line.to_string_lossy().into_owned()));
+}
+
+/// The phone works alone since he said so, and does a request of his while the Mac comes to hear it.
+#[test]
+fn a_request_that_is_being_done_does_not_keep_it_away() {
+    let _serial = one_at_a_time();
+    let folder = Folder::new("busy");
+    assert!(open(&folder.0));
+    // whoever thinks takes the question and never answers
+    let model = std::net::TcpListener::bind("127.0.0.1:0").expect("a port");
+    let request = json!({ "id": "a1", "words": "Bu sayfada ne yazıyor", "is_called": true, "by_phrase": false, "mode": "smart", "local_time": jiff::Zoned::now().datetime(),
+        "rehearsed_model": format!("http://{}/v1", model.local_addr().expect("an address")), "apps": [] });
+    let (request, (told, lines)) = (CString::new(request.to_string()).expect("no zero"), channel::<String>());
+    let told = Box::leak(Box::new(told));
+    // SAFETY: the sender is never freed.
+    assert!(unsafe { freefall_here_begin(request.as_ptr(), pass_on, std::ptr::from_ref(told).cast_mut().cast()) });
+    assert_eq!(sent(&self::lines(400)), "kept");
+    let stop = CString::new(r#"{"type":"stop","id":"a1"}"#).expect("no zero");
+    // SAFETY: it lives until this returns.
+    assert!(unsafe { freefall_here_hear(stop.as_ptr()) }, "it was still being done");
+    loop {
+        let line: Value = serde_json::from_str(&lines.recv_timeout(Duration::from_secs(30)).expect("a last line")).expect("json");
+        if matches!(line["type"].as_str(), Some("done" | "answer" | "failed")) {
+            break;
+        }
+        if line["type"] == "bridge" {
+            let reply = CString::new(json!({ "type": "bridge_result", "id": line["id"], "reply": { "kind": "error", "text": "no phone here" } }).to_string()).expect("no zero");
+            // SAFETY: it lives until this returns.
+            unsafe { freefall_here_hear(reply.as_ptr()) };
+        }
+    }
+}
+
+#[test]
+fn what_he_has_forgotten_altogether_is_gone_from_the_disk_and_can_come_again() {
+    let _serial = one_at_a_time();
+    let folder = Folder::new("forgotten");
+    assert!(open(&folder.0));
+    let before = folder.files();
+    assert_eq!(sent(&lines(3)), "kept");
+    assert_ne!(folder.files(), before);
+    assert!(freefall_here_forget_everything() && freefall_here_forget_everything());
+    assert_eq!(folder.files(), before);
+    assert_eq!(sent(&lines(3)), "kept");
+    assert_eq!(Habits::load_from(&folder.0, &Seal::new(&SEAL)).expect("opened").all().len(), 3);
 }

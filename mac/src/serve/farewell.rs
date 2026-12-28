@@ -20,6 +20,10 @@ impl Service {
     /// back meanwhile.
     pub(super) async fn take_leave(&mut self, app: Option<&mut Companion>) -> Result<bool, ServeError> {
         let Some(app) = app else { return Ok(true) };
+        // what he has forgotten while something was being done must not go along, nor wait here until he wants this Mac again
+        for correction in std::mem::take(&mut self.keeper.postponed) {
+            self.correct(&correction, &mut None, Some(app))?;
+        }
         if app.takes_along && self.breaks < MOST_BREAKS && !self.hand_over(app).await? {
             return Ok(false);
         }
@@ -54,7 +58,6 @@ impl Service {
                         self.put_off.push_back(message);
                     }
                     if !self.choices.now().works_alone {
-                        self.breaks = 0;
                         return Ok(false);
                     }
                     if is_about_memory {

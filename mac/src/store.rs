@@ -560,12 +560,15 @@ pub(crate) fn origin(folder: &Path, seal: &Seal) -> Result<String, StoreError> {
 /// What the Mac had when the phone took it over last (`crate::along`), in prints of which nobody learns what it was.
 pub(crate) struct Taken(Shelf<Last>);
 
-#[derive(Debug, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 struct Last {
     /// Of `origin`
     from: String,
     /// By the name of their file.
     prints: BTreeMap<String, Prints>,
+    /// What a taking was about to write and did not come to its end with.
+    #[serde(default)]
+    begun: BTreeMap<String, Prints>,
 }
 
 impl Taken {
@@ -575,17 +578,51 @@ impl Taken {
 
     /// Of one kind. Nothing if it was another memory, or never.
     pub fn of(&self, origin: &str, kind: &str) -> Prints {
-        let Last { from, prints } = &self.0.content;
-        prints.get(kind).filter(|_| from == origin).cloned().unwrap_or_default()
+        self.last(origin).prints.get(kind).cloned().unwrap_or_default()
     }
 
-    /// Other kinds stay as they were if it is the same memory.
-    pub fn keep(&mut self, origin: &str, news: BTreeMap<String, Prints>) -> Result<(), StoreError> {
-        let Last { from, prints } = &self.0.content;
-        let old = prints.iter().filter(|_| from == origin).map(|(kind, prints)| (kind.clone(), prints.clone()));
-        let last = Last { from: origin.to_owned(), prints: old.chain(news).collect() };
+    /// The same of a taking that did not come to its end.
+    pub fn begun(&self, origin: &str, kind: &str) -> Prints {
+        self.last(origin).begun.get(kind).cloned().unwrap_or_default()
+    }
+
+    /// Call before anything of this is written: whatever of it lies here if that stops is from the Mac.
+    pub fn begin(&mut self, origin: &str, news: &BTreeMap<String, Prints>) -> Result<(), StoreError> {
+        let mut last = self.last(origin);
+        for (kind, prints) in news {
+            let known = last.prints.get(kind).cloned().unwrap_or_default();
+            last.begun.entry(kind.clone()).or_default().extend(prints.difference(&known).cloned());
+        }
+        last.begun.retain(|_, prints| !prints.is_empty());
+        self.write(last)
+    }
+
+    /// Call when all of this kind is written. The others stay as they were.
+    pub fn keep(&mut self, origin: &str, kind: &str, news: &BTreeMap<String, Prints>) -> Result<(), StoreError> {
+        let mut last = self.last(origin);
+        last.begun.remove(kind);
+        last.prints.insert(kind.to_owned(), news.get(kind).cloned().unwrap_or_default());
+        self.write(last)
+    }
+
+    /// What is known of this memory, which is nothing if it was another one.
+    fn last(&self, origin: &str) -> Last {
+        if self.0.content.from == origin { self.0.content.clone() } else { Last { from: origin.to_owned(), ..Last::default() } }
+    }
+
+    fn write(&mut self, last: Last) -> Result<(), StoreError> {
         if last == self.0.content { Ok(()) } else { self.0.replace(last) }
     }
+}
+
+/// Takes away all that the phone has of a memory that was forgotten altogether. That it was ever taken goes first: without it nothing counts as forgotten on this side.
+pub fn forget_what_came_along(folder: &Path) -> Result<(), StoreError> {
+    for name in ["taken", "facts", "habits", "maps"] {
+        let (plain, sealed) = places(folder, name);
+        remove(&sealed)?;
+        remove(&plain)?;
+    }
+    Ok(())
 }
 
 /// Which app he used when.

@@ -35,6 +35,8 @@ final class Here {
     @ObservationIgnored private var hasBook = false
     /// What the hands did last. One thing after the other, also from one request to the next.
     @ObservationIgnored private var hands: Task<Void, Never>?
+    /// What was done last with what a Mac has learned.
+    @ObservationIgnored private var files: Task<Void, Never>?
     /// What was done for the sentence that is being said.
     @ObservationIgnored private var ahead = Ahead()
     /// Which one that is. What was begun for another one does nothing any more and leaves nothing behind.
@@ -223,9 +225,24 @@ final class Here {
     func takeAlong(_ piece: String) async -> String? {
         openBook()
         // the last one writes to the disk
-        return await Task.detached {
-            Self.told { tell, context in freefall_here_take_along(piece, tell, context) }
-        }.value
+        return await inOrder { Self.told { tell, context in freefall_here_take_along(piece, tell, context) } }
+    }
+
+    /// Takes away what came along, because he has had everything forgotten on the Mac.
+    func forgetEverything() {
+        openBook()
+        Task { if await !inOrder({ freefall_here_forget_everything() }) { onNote("what the Mac had learned may still be here") } }
+    }
+
+    /// Beside the main thread, after whatever was asked for before: an old piece must not come after a new one.
+    private func inOrder<Result: Sendable>(_ work: @escaping @Sendable () -> Result) async -> Result {
+        let before = files
+        let mine = Task.detached {
+            await before?.value
+            return work()
+        }
+        files = Task { _ = await mine.value }
+        return await mine.value
     }
 
     /// The one line that the engine tells before such a call returns.

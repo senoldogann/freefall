@@ -322,5 +322,9 @@ struct HereTests {
         let answer = try #require(await here.takeAlong(piece))
         #expect(answer.contains(#""went":"kept""#) && answer.contains(#""type":"took""#) && answer.contains(id), "\(answer)")
         #expect(await here.takeAlong(#"{"type":"leaving"}"#) == nil)
+        // he has everything forgotten, and it can come again
+        here.forgetEverything()
+        let again = try #require(await here.takeAlong(piece))
+        #expect(again.contains(#""went":"kept""#), "\(again)")
     }
 }

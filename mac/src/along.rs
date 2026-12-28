@@ -19,16 +19,16 @@ use serde_json::Value;
 use sha2::{Digest, Sha256};
 
 use crate::companion::{Companion, FromApp, ToApp};
-use crate::core::along::{self, Before, Prints};
+use crate::core::along::{self, Before, Ink, Prints};
 use crate::core::atlas::Atlas;
-use crate::core::fact::{self, Fact, Memory, Traces};
+use crate::core::fact::{self, Fact, Memory, Source, Traces};
 use crate::core::habit::{self, Habit};
 use crate::keeper;
 use crate::seal::Seal;
 use crate::store::{Facts, Habits, Maps, StoreError, Taken};
 
-/// Half a second at 1 Mbit/s.
-const PIECE: usize = 48 << 10;
+/// 22 KB on the line. A slow one, 260 kbit/s, has it over within the 0.7 s in which the app wants an answer to its ping (`Link.timeToAnswer`), which waits behind it.
+const PIECE: usize = 16 << 10;
 /// Several times all that is ever kept (`MOST_HABITS`, `MOST_FACTS`, `MOST_MAPS`).
 const MOST_PIECES: u32 = 256;
 
@@ -217,7 +217,10 @@ struct Change {
 }
 
 impl Change {
+    /// What was only counted comes and goes with every week, and nothing was made of it.
     fn new(own: &Memory, joined: &Memory, today: Date) -> Self {
+        let told = |memory: &Memory| Memory { facts: memory.facts.iter().filter(|fact| fact.source != Source::Counted).cloned().collect(), ..memory.clone() };
+        let (own, joined) = (&told(own), &told(joined));
         let missing = |of: &Memory, from: &Memory| -> Vec<Fact> {
             let is_there = |fact: &Fact| from.facts.iter().any(|other| fact::is_live(other, today) && other.text == fact.text);
             of.facts.iter().filter(|fact| fact::is_live(fact, today) && !is_there(fact)).cloned().collect()
@@ -240,34 +243,47 @@ fn both<S, T: DeserializeOwned>(shelf: Result<S, StoreError>, sent: &Value) -> O
     shelf.ok().zip(T::deserialize(sent).ok())
 }
 
-/// Joins what a Mac has sent with what lies in this folder now, and tells which kinds were left out because they cannot be read. After an error, or if the app
-/// ends in the middle, the same once more leads to the same end: what depends on the facts is written before them, and that it was taken at the very last.
-pub fn take_in(folder: &Path, seal: &Seal, package: &Package, today: Date) -> Result<Vec<String>, StoreError> {
-    let (mut taken, ink) = (Taken::at(folder, seal)?, seal.ink());
-    let last = |kind: &str| taken.of(&package.origin, kind);
-    let (had_habits, had_facts, had_maps) = (last(HABITS), last(FACTS), last(MAPS));
-    let mut kept: BTreeMap<String, Prints> = BTreeMap::new();
+fn before<'a>(ink: &'a Ink, (prints, begun): &'a (Prints, Prints)) -> Before<'a> {
+    Before { ink, prints, begun }
+}
 
+/// Joins what a Mac has sent with what lies in this folder now, and tells which kinds were left out because they cannot be read. After an error, or if the app
+/// ends in the middle, the next try leads to the same end: what depends on the facts is written before them, what is about to be taken at the very first, and that a
+/// kind was taken right after it, so that what he forgets here meanwhile is not taken once more.
+pub fn take_in(folder: &Path, seal: &Seal, package: &Package, today: Date) -> Result<Vec<String>, StoreError> {
+    let (mut taken, ink, origin) = (Taken::at(folder, seal)?, seal.ink(), package.origin.as_str());
     let facts = both::<_, Memory>(Facts::load_from(folder, seal), &package.facts);
-    let joined = facts.as_ref().map(|(own, sent)| along::facts(own.now(), sent, &Before { ink, prints: &had_facts }, today));
+    let habits = both::<_, Vec<Habit>>(Habits::load_from(folder, seal), &package.habits);
+    let maps = both::<_, Atlas>(Maps::load_from(folder, seal), &package.maps);
+    let sent_prints: BTreeMap<String, Prints> = [
+        (HABITS, habits.as_ref().map(|(_, sent)| ink.of_habits(sent))),
+        (MAPS, maps.as_ref().map(|(_, sent)| ink.of_maps(sent))),
+        (FACTS, facts.as_ref().map(|(_, sent)| ink.of_facts(sent, today))),
+    ].into_iter().filter_map(|(kind, prints)| Some((kind.to_owned(), prints?))).collect();
+    let last = |kind: &str| (taken.of(origin, kind), taken.begun(origin, kind));
+    let (had_habits, had_maps, had_facts) = (last(HABITS), last(MAPS), last(FACTS));
+    taken.begin(origin, &sent_prints)?;
+
+    let joined = facts.as_ref().map(|(own, sent)| along::facts(own.now(), sent, &before(ink, &had_facts), today));
     let (here, there) = match facts.as_ref().zip(joined.as_ref()) {
         Some(((own, sent), joined)) => (Change::new(own.now(), joined, today), Change::new(sent, joined, today)),
         None => Default::default(),
     };
-    if let Some((mut own, sent)) = both::<_, Vec<Habit>>(Habits::load_from(folder, seal), &package.habits) {
-        own.take_over(along::habits(&here.habits(own.all()), &there.habits(&sent), &Before { ink, prints: &had_habits }))?;
-        kept.insert(HABITS.into(), ink.of_habits(&sent));
+    if let Some((mut own, sent)) = habits {
+        let before = before(ink, &had_habits);
+        let (mine, theirs) = along::still(own.all(), &sent, &before);
+        own.take_over(along::habits(&here.habits(&mine), &there.habits(&theirs), &before))?;
+        taken.keep(origin, HABITS, &sent_prints)?;
     }
-    if let Some((mut own, sent)) = both::<_, Atlas>(Maps::load_from(folder, seal), &package.maps) {
-        own.forget_if_changed(along::maps(&here.maps(own.now()), &there.maps(&sent), &Before { ink, prints: &had_maps }))?;
-        kept.insert(MAPS.into(), ink.of_maps(&sent));
+    if let Some((mut own, sent)) = maps {
+        own.forget_if_changed(along::maps(&here.maps(own.now()), &there.maps(&sent), &before(ink, &had_maps)))?;
+        taken.keep(origin, MAPS, &sent_prints)?;
     }
-    if let Some(((mut own, sent), joined)) = facts.zip(joined) {
+    if let Some(((mut own, _), joined)) = facts.zip(joined) {
         own.change(joined)?;
-        kept.insert(FACTS.into(), ink.of_facts(&sent, today));
+        taken.keep(origin, FACTS, &sent_prints)?;
     }
-    let left = [HABITS, FACTS, MAPS].into_iter().filter(|kind| !kept.contains_key(*kind)).map(str::to_owned).collect();
-    taken.keep(&package.origin, kept)?;
+    let left = [HABITS, FACTS, MAPS].into_iter().filter(|kind| !sent_prints.contains_key(*kind)).map(str::to_owned).collect();
     Ok(left)
 }
 

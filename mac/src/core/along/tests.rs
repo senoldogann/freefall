@@ -25,7 +25,10 @@ fn other(pattern: &str, of: &Habit) -> Habit {
 }
 
 fn joined(own: &[Habit], new: &[Habit], had: &[Habit]) -> Vec<Habit> {
-    habits(own, new, &Before { ink: &ink(), prints: &ink().of_habits(had) })
+    let (ink, prints) = (ink(), ink().of_habits(had));
+    let before = Before { ink: &ink, prints: &prints, begun: &Prints::new() };
+    let (own, new) = still(own, new, &before);
+    habits(&own, &new, &before)
 }
 
 fn lines(habits: &[Habit]) -> Vec<(&str, &str)> {
@@ -114,7 +117,7 @@ fn memory(told: &[Told]) -> Memory {
 }
 
 fn all_facts(own: &Memory, new: &Memory, had: &Memory) -> Memory {
-    facts(own, new, &Before { ink: &ink(), prints: &ink().of_facts(had, TODAY) }, TODAY)
+    facts(own, new, &Before { ink: &ink(), prints: &ink().of_facts(had, TODAY), begun: &Prints::new() }, TODAY)
 }
 
 fn live(memory: &Memory) -> Vec<&str> {
@@ -214,7 +217,7 @@ fn seen(app: &str, times: usize, last: i8) -> Atlas {
 }
 
 fn all_maps(own: &Atlas, new: &Atlas, had: &Atlas) -> Atlas {
-    maps(own, new, &Before { ink: &ink(), prints: &ink().of_maps(had) })
+    maps(own, new, &Before { ink: &ink(), prints: &ink().of_maps(had), begun: &Prints::new() })
 }
 
 #[test]
@@ -248,4 +251,75 @@ fn nobody_can_try_out_what_a_print_is_of_without_the_key() {
     let habit = [habit("müzik aç", "open \"Spotify\"", 20)];
     assert_ne!(ink().of_habits(&habit), Ink::new([6; 32]).of_habits(&habit));
     assert_ne!(ink().print(&["ab", "c"]), ink().print(&["a", "bc"]));
+}
+
+// Found by whoever read it to break it
+
+#[test]
+fn another_way_of_saying_it_that_was_found_later_comes_along() {
+    let music = habit("müzik aç", "open \"Spotify\"", 20);
+    let mac = habit::rephrased(std::slice::from_ref(&music), "müzik aç", &["şarkı çal".to_owned()]);
+    for (own, new) in [(std::slice::from_ref(&music), &mac[..]), (&mac[..], std::slice::from_ref(&music))] {
+        let all = joined(own, new, std::slice::from_ref(&music));
+        assert_eq!(lines(&all), [("müzik aç", "open \"Spotify\""), ("şarkı çal", "open \"Spotify\"")]);
+        assert!(all[0].is_rephrased, "nobody has to think about it again");
+    }
+}
+
+#[test]
+fn what_is_over_on_the_phone_goes_when_the_mac_has_forgotten_it() {
+    let mac = Memory { facts: memory(&[COFFEE]).facts.into_iter().map(|fact| Fact { until: Some(date(2026, 12, 27)), ..fact }).collect(), last_id: 1, ..Memory::default() };
+    let nothing = Memory { last_id: 1, ..Memory::default() };
+    let on_the = |day: Date, own: &Memory, new: &Memory, prints: &Prints| (facts(own, new, &Before { ink: &ink(), prints, begun: &Prints::new() }, day), ink().of_facts(new, day));
+    // it was live when it came
+    let (phone, prints) = on_the(date(2026, 12, 26), &Memory::default(), &mac, &Prints::new());
+    assert_eq!(phone.facts.len(), 1);
+    assert!(on_the(TODAY, &phone, &nothing, &prints).0.facts.is_empty());
+    // and the same with a round in between, in which it was over on both sides
+    let (phone, prints) = on_the(TODAY, &phone, &mac, &prints);
+    assert_eq!(phone.facts.len(), 1);
+    assert!(on_the(TODAY, &phone, &nothing, &prints).0.facts.is_empty());
+    // told again on the phone, while it is over on the Mac
+    let over = fact::learned(&memory(&[SPOTIFY]), &fact(DEEZER.0, DEEZER.1, None), date(2026, 12, 20));
+    let (phone, prints) = on_the(TODAY, &Memory::default(), &over, &Prints::new());
+    let again = fact::learned(&phone, &fact(SPOTIFY.0, SPOTIFY.1, None), TODAY);
+    assert_eq!(live(&on_the(TODAY, &again, &over, &prints).0), [SPOTIFY.0]);
+}
+
+#[test]
+fn a_lock_that_was_taken_off_is_off_on_both_sides() {
+    let fixed = fact::locked(&memory(&[SPOTIFY]), 1, true);
+    let free = fact::locked(&fixed, 1, false);
+    for (own, new) in [(&fixed, &free), (&free, &fixed)] {
+        assert!(!all_facts(own, new, &fixed).facts[0].is_locked);
+    }
+    // and then he said something else
+    let after = fact::learned(&free, &fact(DEEZER.0, DEEZER.1, None), date(2026, 12, 20));
+    assert_eq!(live(&all_facts(&fixed, &after, &fixed)), [DEEZER.0]);
+    assert_eq!(live(&all_facts(&after, &fixed, &fixed)), [DEEZER.0]);
+}
+
+#[test]
+fn what_was_cleaned_or_learned_in_a_map_on_the_same_day_counts() {
+    let had = seen(PANO, 2, 28);
+    let changed = atlas::learned(&had, &a_way_past(PANO, "Yeni"), date(2026, 12, 28));
+    assert_ne!(had, changed);
+    for (own, new) in [(&had, &changed), (&changed, &had)] {
+        assert_eq!(all_maps(own, new, &had), changed);
+    }
+}
+
+#[test]
+fn what_he_tells_again_on_the_day_he_forgot_it_comes_along() {
+    let mac = forget(&memory(&[SPOTIFY]), SPOTIFY.0, 28);
+    let phone = all_facts(&memory(&[SPOTIFY]), &mac, &memory(&[SPOTIFY]));
+    let again = fact::learned(&mac, &fact(DEEZER.0, DEEZER.1, None), date(2026, 12, 28));
+    assert_eq!(live(&all_facts(&phone, &again, &mac)), [DEEZER.0]);
+}
+
+#[test]
+fn a_sentence_that_got_its_slot_later_leaves_one_fact_in_it() {
+    let plain = memory(&[(SPOTIFY.0, "", None, 10)]);
+    let (phone, mac) = (fact::learned(&plain, &fact(DEEZER.0, DEEZER.1, None), date(2026, 12, 20)), memory(&[SPOTIFY]));
+    assert_eq!(live(&all_facts(&phone, &mac, &plain)), [DEEZER.0]);
 }

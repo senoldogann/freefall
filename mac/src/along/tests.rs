@@ -216,6 +216,105 @@ fn a_store_from_an_older_version_and_a_kind_from_a_newer_one() {
     assert_eq!(texts(&there(&phone)), before);
 }
 
+/// `Keeper::recount` leaves the habits alone when what was only counted comes or goes, and so does this.
+#[test]
+fn a_habit_that_both_sides_have_outlives_a_guess() {
+    let guess = |text: &str| Memory { facts: vec![Fact { id: 1, text: text.into(), slot: Some("music app".into()), name: None, quote: "son 7 günde 5 gün".into(), source: Source::Counted, since: date(2026, 12, 10), until: None, ended: None, is_locked: false }], gone: Vec::new(), last_id: 1 };
+    let habits = vec![habit("müzik aç", "open \"Spotify\"", 20)];
+    for (first, then) in [(guess("Müzik için çoğunlukla Spotify açıyorsun."), Memory::default()), (Memory::default(), guess("Müzik için çoğunlukla Deezer açıyorsun."))] {
+        let phone = Folder::new();
+        for facts in [first, then] {
+            take(&phone, &package("a", &Known { habits: habits.clone(), facts, ..Known::default() }));
+            assert_eq!(there(&phone).habits, habits);
+        }
+    }
+}
+
+/// A round that stopped, and only then he forgets it on the Mac.
+#[test]
+fn what_he_forgets_after_a_round_that_stopped_does_not_stay() {
+    let mac = on_the_mac();
+    for name in ["habits", "maps", "facts", "taken"] {
+        let phone = Folder::new();
+        put(&phone, &on_the_phone());
+        let in_the_way = phone.0.join(name).with_extension("new");
+        std::fs::create_dir(&in_the_way).expect("made");
+        assert!(take_in(&phone.0, &seal(), &package("a", &mac), TODAY).is_err());
+        std::fs::remove_dir(&in_the_way).expect("gone");
+        let nothing = Known { facts: fact::forgotten(&mac.facts, &[1, 2], TODAY), ..Known::default() };
+        take(&phone, &package("a", &nothing));
+        let (habits, facts, maps) = texts(&there(&phone));
+        assert!(!habits.iter().any(|habit| habit.starts_with("* ara")) && !facts.iter().any(|fact| fact.contains("sütlü")) && maps == ["fi.bir"], "stopped at {name}: {habits:?} {facts:?} {maps:?}");
+    }
+}
+
+/// Two sides that learn and forget by chance, with the switch turned on now and then and a disk that refuses now and then. What he forgot anywhere is nowhere after the
+/// next whole round, and what nobody forgot is on the phone.
+#[test]
+fn whatever_happens_in_any_order_nothing_comes_back_and_nothing_is_lost() {
+    const THINGS: usize = 5;
+    const NAMES: [&str; THINGS] = ["elma", "kalem", "defter", "çorap", "şemsiye"];
+    let (text, pattern) = (|thing: usize| format!("Listende {} var.", NAMES[thing]), |thing: usize| format!("{} listesini göster", NAMES[thing]));
+    let learn = |known: &Known, thing: usize, day: i8| Known { habits: habit::learned(&known.habits, &pattern(thing), vec![format!("look {thing}")], at(day)), facts: told(&known.facts, &text(thing), None, day), ..known.clone() };
+    let forget = |known: &Known, thing: usize, day: i8| {
+        let ids: Vec<u32> = known.facts.facts.iter().filter(|fact| fact.text == text(thing)).map(|fact| fact.id).collect();
+        Known { habits: habit::forgotten(&known.habits, &pattern(thing)), facts: fact::forgotten(&known.facts, &ids, date(2026, 12, day)), ..known.clone() }
+    };
+    // the habit and the fact of a thing
+    let has = |known: &Known, thing: usize| [known.habits.iter().any(|habit| habit.pattern == pattern(thing)), known.facts.facts.iter().any(|fact| fact.text == text(thing))];
+    for seed in 0..20_u64 {
+        let mut state = seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1;
+        let mut chance = |of: usize| {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            usize::try_from(state % of as u64).expect("small")
+        };
+        let (phone, mut mac, mut story) = (Folder::new(), Known::default(), Vec::new());
+        // whether it is to be there after the next whole round. Nobody teaches the Mac again what he has forgotten here
+        let mut is_wanted = [[false; 2]; THINGS];
+        let mut was_forgotten = [false; THINGS];
+        for day in 1..=25 {
+            let thing = chance(THINGS);
+            match chance(6) {
+                0 | 1 if !was_forgotten[thing] => {
+                    (mac, is_wanted[thing]) = (learn(&mac, thing, day), [true; 2]);
+                    story.push(format!("Mac learns {thing}"));
+                }
+                2 if has(&mac, thing) == [true; 2] => {
+                    (mac, is_wanted[thing], was_forgotten[thing]) = (forget(&mac, thing, day), [false; 2], true);
+                    story.push(format!("Mac forgets {thing}"));
+                }
+                3 if has(&there(&phone), thing) != [false; 2] => {
+                    let known = there(&phone);
+                    for (is_wanted, was_there) in is_wanted[thing].iter_mut().zip(has(&known, thing)) {
+                        *is_wanted &= !was_there;
+                    }
+                    was_forgotten[thing] = true;
+                    put(&phone, &forget(&known, thing, day));
+                    story.push(format!("phone forgets {thing}"));
+                }
+                4 => {
+                    let name = ["habits", "facts", "taken"][chance(3)];
+                    let in_the_way = phone.0.join(name).with_extension("new");
+                    std::fs::create_dir(&in_the_way).expect("made");
+                    let is_whole = take_in(&phone.0, &seal(), &package("a", &mac), date(2026, 12, day)).is_ok();
+                    std::fs::remove_dir(&in_the_way).expect("gone");
+                    story.push(format!("a round that may stop at {name}, whole: {is_whole}"));
+                }
+                _ => {
+                    take_in(&phone.0, &seal(), &package("a", &mac), date(2026, 12, day)).expect("taken");
+                    story.push("a round".into());
+                    let known = there(&phone);
+                    for (thing, is_wanted) in is_wanted.iter().enumerate() {
+                        assert_eq!(has(&known, thing), *is_wanted, "{thing}, seed {seed}: {story:?}");
+                    }
+                }
+            }
+        }
+    }
+}
+
 // On the way
 
 fn long() -> Known {

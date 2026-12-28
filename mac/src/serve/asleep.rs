@@ -187,6 +187,9 @@ impl Service {
     /// Keeps what the owner has chosen in the app.
     pub(super) fn change(&mut self, settings: Settings) -> Result<(), StoreError> {
         self.is_sent_away = settings.works_alone;
+        if !settings.works_alone {
+            self.breaks = 0;
+        }
         self.choices.change(settings)
     }
 }
