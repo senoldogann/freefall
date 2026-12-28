@@ -1,0 +1,52 @@
+# Claude asked directly (2026-12-28)
+
+For the agent inside the app (2026-12-28-agent-in-the-app.md): the app cannot start the program `claude`, so `mac/src/brain/direct.rs` asks over HTTP with a key,
+behind the cargo feature `direct`. Whether there will be a key is the owner's to say and not decided. No real server was asked for any of this.
+
+## What the documentation says
+
+All pages are on platform.claude.com/docs/en and were read on 2026-12-28.
+
+- **The talk may only grow.** A block of thinking is tied to everything before it. Sonnet 5.6 and Opus 5.6 answer with 400 if an earlier message, the instructions
+  or the tools have changed (`build-with-claude/preserved-thinking/prefix-checks`). So old pictures stay in the talk, where the chat with other providers takes
+  them out.
+- **Answers go back to the letter**, with blocks of thinking whose text is empty, because the sealed form holds the thought
+  (`preserved-thinking/change-tools-or-instructions`). The library keeps fields that it does not know; a test holds it to that.
+- **An answer that was broken off.** Half a block of thinking cannot be given back (`build-with-claude/streaming`, Error recovery). The oldest blocks, the newest
+  or all of them may be left out, none in between (`change-tools-or-instructions`, Leave out thinking). So the text that came goes back as Claude's own turn,
+  without the thought. A turn of plain text from somebody else is allowed at the end and leaves earlier thinking valid (`preserved-thinking`, A turn from another
+  provider's model). That it holds in the same way for a half answer of Claude's own is concluded from these two and is said nowhere.
+- **If nothing had come yet**, two questions stand in a row. The server joins them (`api/messages/create`).
+- **Cache.** One mark behind the instructions, and one field for the whole request, with which the server marks the end of the talk each time. It looks back 20
+  blocks for what was written before; a thought of ours adds four at most (`build-with-claude/prompt-caching`). It lasts five minutes from the last use. A
+  read costs a twentieth of a fresh token on Sonnet 5.6, a write a quarter more (`about-claude/pricing`).
+- **Thinking cannot be switched off on Sonnet 5.6**, only made small with `effort: low`, as on the Mac (`models/sonnet-5-6/migration-guide`).
+- **Troubles.** 401, 402 `billing_error`, 429 with `retry-after`, 429 with the code `enforced_spend_limit_reached`, 529 (`api/errors`). A limit that somebody set
+  for his own account is a 400 that only its sentence tells apart (`api/rate-limits`). A refusal by a safety rule is a 200 with `stop_reason: refusal`; so is an
+  answer that does not fit its form, `schema_enforcement_failed` (`build-with-claude/handling-stop-reasons`).
+
+## Decided
+
+1. **Anthropic's own library** (`anthropic` 0.5.0, 2026-12-22, a beta) instead of our own reader: putting the sealed thoughts together again is its work. Read in
+   its source before it was used:
+   - It writes whole questions and answers into a log of the level TRACE (`telemetry/log.rs`). Every call runs with logging switched off, and a test reads the
+     most detailed log there is.
+   - It waits as long as the server says before it asks again, without an end, and follows up to ten redirects. Both are switched off; `send` asks again by the
+     rules of the chat with other providers.
+   - `Client::builder` reads no variable of the system, `from_env` does and is not used.
+   - It needs Rust 1.94.1. The app and the engine are built with rustup's Rust, which is newer. Homebrew's 1.94.0 builds everything but this feature.
+2. **No other Claude in its place after a refusal.** The server offers that (`fallbacks`). It would be a second way that nobody has asked for.
+3. **The purse** (`mac/src/brain/purse.rs`): a limit for one request of the owner and one for the day, both given by whoever starts it, shared by everybody who
+   thinks about that request. Before each question the most it can take is held: one token for each byte that is new, 4,784 for a picture, and the answer, which is
+   not allowed to be longer than what is left. When the answer is over, the server's own numbers count. Of one that is broken off, its question counts as the server
+   told it, and one token for each byte that came. A question that got lost counts in full, a refused one not at all.
+4. **All kinds of tokens count alike.** So the limit is no sum of money: most tokens of a long request are read from the cache and cost little. Every answer
+   writes the four numbers into the log, from which the cost can be worked out.
+
+## What is not known
+
+- Whether the real server takes the talk after an answer that was broken off. One question with a key shows it.
+- Whether the cache is hit: `from_cache` in the log.
+- How a refused question is billed. Some refusals are (`build-with-claude/refusals-and-fallback`); what the server tells counts.
+- How long the way there is on mobile data. The whole talk goes up again with every question, pictures included. The server can keep it
+  (`message-threads`, a beta), which was not built.

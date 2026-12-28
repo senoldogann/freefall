@@ -123,6 +123,8 @@ fn told(outcome: Result<Outcome, AgentError>) -> ToApp {
 fn silent(error: &BrainError) -> &'static str {
     match error.trouble() {
         Trouble::Absent => "Bunun için düşünmem gerekiyor, telefon tek başına henüz düşünemiyor.",
+        #[cfg(feature = "direct")]
+        Trouble::Spent(span) => crate::core::provider::spent(span),
         _ => "Düşünürken yanıt alamadım, işi tamamlayamadım.",
     }
 }

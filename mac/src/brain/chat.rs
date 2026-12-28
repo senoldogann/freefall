@@ -23,7 +23,7 @@ const TIME_TO_BEGIN: Duration = Duration::from_secs(300);
 /// For the words of a refusal. Its status is there already and says the most important.
 const TIME_TO_EXPLAIN: Duration = Duration::from_secs(2);
 /// Waiting longer helps nobody who is waiting for his phone.
-const PAUSES: [Duration; 2] = [Duration::from_millis(300), Duration::from_millis(1200)];
+pub(super) const PAUSES: [Duration; 2] = [Duration::from_millis(300), Duration::from_millis(1200)];
 
 /// The status of an error that comes in the middle of an answer without one.
 const UNSAID: u16 = 500;
