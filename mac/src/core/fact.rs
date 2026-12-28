@@ -487,7 +487,7 @@ pub fn is_secret(text: &str, slot: Option<&str>) -> bool {
 }
 
 /// How many digits stand in a row, single spaces and dashes between them left out. "2026-12-25" is a day and no number.
-fn longest_number(text: &str) -> usize {
+pub(super) fn longest_number(text: &str) -> usize {
     let runs = text.split(|c: char| !c.is_ascii_digit() && !matches!(c, ' ' | '-' | '\u{a0}')).flat_map(|run| run.split("  "));
     let digits = |run: &str| run.chars().filter(char::is_ascii_digit).count();
     runs.filter(|run| run.trim().parse::<Date>().is_err()).map(digits).max().unwrap_or(0)

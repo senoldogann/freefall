@@ -121,6 +121,8 @@ pub struct Task<'a, M> {
     pub is_called: bool,
     /// What he said last and what he heard (`prompt::before`).
     pub before: String,
+    /// How a request like this was done another day (`prompt::way`), or nothing.
+    pub way: String,
     /// The maps of his apps, and those that this conversation has heard.
     pub atlas: &'a Atlas,
     pub told: &'a mut Told,
@@ -524,7 +526,7 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
         if !is_asked || has_habit {
             let maps = self.new_maps(self.task.request);
             let screen = self.phone.is_in_reach().then_some(&self.now);
-            message = Some(first_message(self.task.request, self.task.is_following, &self.catalog, self.task.plans, &self.task.facts, &self.task.before, &maps, screen) + &before);
+            message = Some(first_message(self.task.request, self.task.is_following, &self.catalog, self.task.plans, &self.task.facts, &self.task.before, &maps, screen) + &before + &self.task.way);
         }
         let mut picture = None;
         let (mut seen, mut in_vain) = (HashSet::from([screen::render(&self.now)]), 0);

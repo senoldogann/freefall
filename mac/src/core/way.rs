@@ -1,0 +1,189 @@
+//! How a long request was done, for whoever thinks about one like it another day.
+//!
+//! A habit runs by itself and needs a pattern for what changes. A request over many pages has none: of eight the teacher made a habit of one, and
+//! kept three lines of it (2026-12-28). But whoever has the old lines before him writes the new ones at once, with today's names and numbers: 17
+//! instead of 75 thoughts for seven requests in other words. They are his lines then, and go through every check like any others.
+
+use super::action::{self, Action, Aim};
+use super::catalog::Catalog;
+use super::habit::Habit;
+use super::words::fold;
+use super::{conceal, endings, fact, guard, links, usage};
+
+/// Whoever needed fewer thoughts is not helped by a way.
+pub const LONG: usize = 6;
+/// So many words that say something have to be the same, beside the name of the app.
+const SHARED: usize = 3;
+/// A longer row of digits is the number of somebody or something.
+const LONGEST_NUMBER: usize = 4;
+/// What only closes a page that an app shows once, after it was opened.
+const CLOSING: [&str; 5] = ["Kapat", "Close", "Anladım", "Tamam", "OK"];
+const CHOSEN: &str = " (chosen after looking at the page)";
+const LOOK: &str = "look";
+
+/// The lines of a way that worked, as they help another day, or in one word why they are not kept. Nothing is masked: a way with something private in it
+/// is not kept at all.
+pub fn kept(said: &str, way: &[String], catalog: &Catalog) -> Result<Vec<String>, &'static str> {
+    let is_step = |line: &&str| !["look", "read ", "picture", "expect ", "done"].iter().any(|word| line.starts_with(word));
+    let mut lines: Vec<&str> = way.iter().map(|line| line.strip_suffix(CHOSEN).unwrap_or(line)).filter(is_step).collect();
+    if lines.get(1).is_some_and(|line| matches!(action::parse(line), Ok(Action::Tap(Aim::Name(name))) if CLOSING.iter().any(|word| fold(word) == fold(&name)))) {
+        lines.remove(1);
+    }
+    let steps: Vec<Action> = lines.iter().map(|line| action::parse(line).ok().filter(is_plain).ok_or("another kind of line")).collect::<Result<_, _>>()?;
+    if !matches!(steps.first(), Some(Action::Open { .. } | Action::Find { .. })) {
+        return Err("no beginning");
+    }
+    if !steps.iter().filter_map(app).all(|name| catalog.find(name).is_some_and(|app| !usage::is_private(&app.bundle_id, &app.name) && !guard::is_browser(&app.bundle_id))) {
+        return Err("a private app");
+    }
+    if lines.iter().any(|line| ["{", "text=", "body="].iter().any(|sign| line.contains(sign))) {
+        return Err("to somebody");
+    }
+    let is_private = |text: &str| fact::is_secret(text, None) || fact::longest_number(text) > LONGEST_NUMBER || conceal::shows_a_mask(text);
+    if is_private(said) || lines.iter().any(|line| is_private(&links::readable(line))) || steps.iter().filter_map(field).any(guard::is_of_account) {
+        return Err("something private");
+    }
+    // the last press may order, book or send under a name nobody knows as a risk, so the page before it is looked at
+    let last = steps.iter().rposition(|step| !matches!(step, Action::Back | Action::Home | Action::Wait | Action::Scroll(_) | Action::Top));
+    let looks_at = last.filter(|at| *at > 0 && matches!(steps[*at], Action::Tap(_)));
+    let with_look = lines.iter().enumerate().flat_map(|(at, line)| (looks_at == Some(at)).then_some(LOOK).into_iter().chain([*line]));
+    Ok(with_look.chain(["done"]).map(str::to_owned).collect())
+}
+
+/// What is the same another day. An alarm, a question for the internet or a place on a picture is not.
+fn is_plain(step: &Action) -> bool {
+    match step {
+        Action::Tap(aim) | Action::Hold(aim) | Action::Type(aim, _) | Action::Set(aim, _) => matches!(aim, Aim::Name(_)),
+        Action::Open { .. } | Action::Find { .. } | Action::Enter | Action::Scroll(_) | Action::Top | Action::Back | Action::Home | Action::Wait => true,
+        _ => false,
+    }
+}
+
+fn app(step: &Action) -> Option<&str> {
+    match step {
+        Action::Open { app, .. } | Action::Find { app, .. } => Some(app),
+        _ => None,
+    }
+}
+
+fn field(step: &Action) -> Option<&str> {
+    match step {
+        Action::Type(Aim::Name(name), _) | Action::Set(Aim::Name(name), _) => Some(name),
+        _ => None,
+    }
+}
+
+/// The way of a request like this one: in the app he names, with enough of the same words. Of several the one with the most, and then the newest.
+pub fn most_like<'a>(ways: &'a [Habit], said: &str, catalog: &Catalog) -> Option<&'a Habit> {
+    let app_named = catalog.mentioned(said)?;
+    let of_app = endings::words(&app_named.name);
+    let words: Vec<String> = fact::telling_words(said).into_iter().filter(|word| !of_app.iter().any(|name| endings::is_same_word(name, word))).collect();
+    let begins_there = |way: &&Habit| {
+        let first = way.lines.first().and_then(|line| action::parse(line).ok());
+        first.as_ref().and_then(app).and_then(|name| catalog.find(name)).is_some_and(|app| app.bundle_id == app_named.bundle_id)
+    };
+    let shared = |way: &Habit| {
+        let known = endings::words(&way.pattern);
+        words.iter().filter(|word| known.iter().any(|other| endings::is_same_word(word, other))).count()
+    };
+    ways.iter().filter(begins_there).map(|way| (shared(way), way.last, way)).filter(|(count, ..)| *count >= SHARED).max_by_key(|(count, last, _)| (*count, *last)).map(|(.., way)| way)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::catalog::App;
+    use super::*;
+
+    const GONE: &str = include_str!("../../tests/ways/gone.json");
+
+    #[derive(serde::Deserialize)]
+    struct Gone {
+        name: String,
+        said: String,
+        way: Vec<String>,
+    }
+
+    fn gone() -> Vec<Gone> {
+        serde_json::from_str(GONE).expect("ways")
+    }
+
+    fn catalog() -> Catalog {
+        let apps = [("fi.pushplan.app", "İtme Planı"), ("fi.formla.app", "Formla"), ("fi.masam.app", "Masam"), ("fi.sepet.app", "Tazem"), ("fi.sakin.app", "Sakin"), ("fi.defter.app", "Defter"), ("fi.derslik.app", "Derslik"), ("fi.raf.app", "Raf"), ("com.apple.mobilesafari", "Safari"), ("fi.kuzey.pankki", "Kuzey Bank")];
+        Catalog::new(apps.map(|(id, name)| App { bundle_id: id.into(), name: name.into(), schemes: Vec::new() }).to_vec())
+    }
+
+    #[test]
+    fn a_long_way_is_kept_without_what_belonged_to_that_day() {
+        for Gone { name, said, way } in gone() {
+            let lines = kept(&said, &way, &catalog()).unwrap_or_else(|why| panic!("{name}: {why}"));
+            assert!(lines[0].starts_with("open ") && lines.last().is_some_and(|line| line == "done"), "{name}: {lines:?}");
+            assert!(!lines.iter().any(|line| line.contains("(chosen") || line.contains("4821") || line == "tap \"Kapat\"" || line == "tap \"Anladım\""), "{name}: {lines:?}");
+            // one look, before the press that ends it, and none where a switch does
+            let looks: Vec<&str> = lines.windows(2).filter(|pair| pair[0] == LOOK).map(|pair| pair[1].as_str()).collect();
+            let expected: &[&str] = match name.as_str() {
+                "antrenman-plani" => &["tap \"Listeme Al\""],
+                "ders-secimi" => &["tap \"Kaydı Onayla\""],
+                "kamp-listesi" => &["tap \"Ekle\""],
+                "masa-ayirtma" => &["tap \"Rezervasyonu Onayla\""],
+                "ogrenim-basvurusu" => &["tap \"Başvuruyu Gönder\""],
+                "sepet-siparisi" => &["tap \"Ödemeyi Tamamla\""],
+                "ucuz-kulaklik" => &["tap \"Sepete At\""],
+                _ => &looks,
+            };
+            assert_eq!(looks, expected, "{name}");
+            assert!(looks.len() <= 1, "{name}: {lines:?}");
+        }
+    }
+
+    #[test]
+    fn nothing_private_and_nothing_to_somebody_is_kept() {
+        let why = |said: &str, lines: &[&str]| kept(said, &lines.iter().map(|line| (*line).to_owned()).collect::<Vec<_>>(), &catalog()).err();
+        let way = ["open \"Formla\"", "type \"Ad Soyad\" \"Nil Kaya\"", "tap \"Devam\"", "done \"Tamam.\""];
+        assert_eq!(why("Formla'yı doldur", &way), None);
+        for (said, lines, expected) in [
+            ("Formla'ya FI21 1234 5600 0007 85 yaz", &way[..], "something private"),
+            ("Formla'da numaram 48213", &way, "something private"),
+            ("Formla'da şifremi değiştir", &way, "something private"),
+            ("Formla'yı doldur", &["open \"Formla\"", "type \"Müşteri numarası\" \"4821\""], "something private"),
+            ("Formla'yı doldur", &["open \"Formla\"", "tap \"Kart …4821\""], "something private"),
+            ("Tazem'den Ayşe'ye yaz", &["open \"Tazem\"", "tap \"{Ayşe}\"", "type \"Mesaj\" \"geldim\""], "to somebody"),
+            ("Masam'dan yaz", &["open \"Masam\" at \"masam://send?text=geldim\"", "tap \"Gönder\""], "to somebody"),
+            ("Kuzey Bank'ta bak", &["open \"Kuzey Bank\"", "tap \"Hesaplar\""], "a private app"),
+            ("Safari'de bak", &["open \"Safari\"", "tap \"Ara\""], "a private app"),
+            ("Bilinmeyen'de bak", &["open \"Bilinmeyen\"", "tap \"Ara\""], "a private app"),
+            ("Formla'yı doldur", &["open \"Formla\"", "alarm \"07:00\""], "another kind of line"),
+            ("Formla'yı doldur", &["open \"Formla\"", "touch 500 500"], "another kind of line"),
+            ("Formla'yı doldur", &["open \"Formla\"", "tap 7"], "another kind of line"),
+            ("Formla'yı doldur", &["tap \"Devam\"", "tap \"Gönder\""], "no beginning"),
+            ("Formla'yı doldur", &["done \"Tamam.\""], "no beginning"),
+        ] {
+            assert_eq!(why(said, lines), Some(expected), "{said}: {lines:?}");
+        }
+    }
+
+    #[test]
+    fn only_a_request_like_it_gets_a_way() {
+        let ways: Vec<Habit> = gone().into_iter().map(|Gone { name, said, .. }| Habit::new(&said, vec![format!("open \"{}\"", match name.as_str() {
+            "antrenman-plani" | "sabah-rutini-ayari" => "İtme Planı",
+            "ogrenim-basvurusu" => "Formla",
+            "masa-ayirtma" => "Masam",
+            "sepet-siparisi" => "Tazem",
+            "sakin-ayarlari" => "Sakin",
+            "kamp-listesi" => "Defter",
+            "ucuz-kulaklik" => "Raf",
+            _ => "Derslik",
+        })], jiff::civil::DateTime::default())).collect();
+        let like = |said: &str| most_like(&ways, said, &catalog()).map(|way| way.pattern.chars().take(24).collect::<String>());
+        for (said, begins) in [
+            ("Masam'dan on altı ocak cumartesi iki kişilik masa ayırt, saat sekiz buçukta, salonda olsun, otuz beş dakika kalırız.", Some("Masam'dan")),
+            ("İtme Planı'nda sabah rutinimin ısınmasını beş, dinlenmesini üç, soğumasını dört dakika yap.", Some("İtme Planı'ndaki sabah")),
+            ("Sakin'de günlük hedefi yirmi dakikaya çıkar, haftalık özeti de aç.", Some("Sakin'in")),
+            ("Masam rezervasyonunu iptal et", None),
+            ("İtme Planı'ndaki sırt günü planını sil", None),
+            ("Saat yedi buçuğa alarm kur", None),
+        ] {
+            let found = like(said);
+            assert!(found.as_deref().is_some_and(|found| begins.is_some_and(|begins| found.starts_with(begins))) || (found.is_none() && begins.is_none()), "{said}: {found:?}");
+        }
+    }
+}
