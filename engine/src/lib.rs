@@ -146,6 +146,10 @@ fn is_here(address: &str) -> bool {
 
 /// Whoever thinks for this request, and with a key also who made him. `None` if it cannot be begun.
 fn mind(request: &Request, catalog: &Catalog) -> Option<(Brain, Option<Thinkers>)> {
+    // a test that names a made-up model must never reach a real one
+    if request.thinker.is_some() && request.rehearsed_model.is_some() {
+        return None;
+    }
     if let Some(thinkers) = request.thinker.as_ref().and_then(Thinkers::new) {
         return Some((thinkers.mind(), Some(thinkers)));
     }
@@ -223,9 +227,8 @@ fn begin(request: Request, listener: Listener) -> bool {
     let guard = BookGuard(held);
     let done = std::thread::Builder::new().name("agent".into()).spawn(move || {
         let mut held = guard;
-        let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().ok();
         let last = catch_unwind(AssertUnwindSafe(|| {
-            Some(runtime.as_ref()?.block_on(async {
+            Some(thinkers::runtime()?.block_on(async {
                 let (outgoing, mut lines) = mpsc::unbounded_channel();
                 let wish = Wish { id: &request.id, words: &request.words, is_called: request.is_called, by_phrase: request.by_phrase };
                 let mut passing = Passing::default();
@@ -255,13 +258,9 @@ fn begin(request: Request, listener: Listener) -> bool {
         // whoever hears the last line may begin the next request at once
         incoming.close();
         listener.end(last.ok().flatten().as_ref());
-        // nobody waits for this, and the next request may begin meanwhile
-        if let (Some(runtime), Some(thinkers)) = (runtime, thinkers) {
-            runtime.block_on(async move {
-                drop(brain);
-                thinkers.settle().await;
-            });
-        }
+        // what its last answer cost is heard to its end in there
+        let _runtime = thinkers::runtime().map(tokio::runtime::Runtime::enter);
+        drop(brain);
     });
     done.is_ok()
 }
@@ -291,11 +290,11 @@ pub unsafe extern "C" fn freefall_here_key(provider: *const c_char, key: *const 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn freefall_here_models(provider: *const c_char, key: *const u8, length: usize, tell: Tell, context: *mut c_void) -> bool {
     catch_unwind(AssertUnwindSafe(|| {
-        if provider.is_null() || key.is_null() {
+        if provider.is_null() {
             return false;
         }
-        // SAFETY: both pointers were checked, and the caller keeps them readable until this returns.
-        let (provider, bytes) = unsafe { (CStr::from_ptr(provider), std::slice::from_raw_parts(key, length)) };
+        // SAFETY: both pointers were checked, and the caller keeps them readable until this returns. An empty field may come without a place.
+        let (provider, bytes) = unsafe { (CStr::from_ptr(provider), if key.is_null() { &[] } else { std::slice::from_raw_parts(key, length) }) };
         let listener = Listener(tell, context);
         provider.to_str().is_ok_and(|provider| thinkers::check_key(provider, std::str::from_utf8(bytes).ok(), None, move |line| listener.say(line)))
     }))

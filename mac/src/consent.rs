@@ -5,6 +5,7 @@
 use std::time::Duration;
 
 use tokio::sync::{mpsc, oneshot};
+use tracing::warn;
 
 use crate::brain::BrainError;
 use crate::core::guard::{self, Mode, Risk, Rule};
@@ -171,6 +172,8 @@ pub struct Judge<M> {
     pub mind: M,
     /// With whether it reached him.
     early: Option<(String, Result<(), BrainError>)>,
+    /// Whether the owner is asked in his place when he cannot answer. On the Mac somebody else is asked instead, who may be signed in otherwise.
+    gives_way: bool,
 }
 
 /// Stands over the question after one that came to nothing.
@@ -178,7 +181,22 @@ const NOT_TAKEN: &str = "The step you were asked about just before was not taken
 
 impl<M: Mind> Judge<M> {
     pub fn new(mind: M) -> Self {
-        Self { mind, early: None }
+        Self { mind, early: None, gives_way: false }
+    }
+
+    pub fn giving_way_to_the_owner(mind: M) -> Self {
+        Self { gives_way: true, ..Self::new(mind) }
+    }
+
+    /// `None` if the owner has to decide.
+    async fn verdict(&mut self, question: &Question<'_>) -> Result<Option<Opinion>, BrainError> {
+        match self.opinion(question).await {
+            Err(error) if self.gives_way => {
+                warn!(%error, "whoever judges cannot answer, so the owner is asked");
+                Ok(None)
+            }
+            opinion => opinion.map(Some),
+        }
     }
 
     /// Asks about a step that is about to come, without waiting for the answer. If he cannot be asked, `opinion` says so.
@@ -242,11 +260,12 @@ impl<M: Mind> Consent<'_, M> {
         if rule == Rule::Free {
             return Ok(Step::Free);
         }
-        let (step, is_harmless) = match self.judge.as_deref_mut() {
-            Some(judge) => {
-                let opinion = judge.opinion(question).await?;
-                (decide(rule, opinion), opinion == Opinion::Harmless)
-            }
+        let opinion = match self.judge.as_deref_mut() {
+            Some(judge) => judge.verdict(question).await?,
+            None => None,
+        };
+        let (step, is_harmless) = match opinion {
+            Some(opinion) => (decide(rule, opinion), opinion == Opinion::Harmless),
             None if rule == Rule::HandOver => (Step::ByHand, false),
             None => (Step::AskOwner, false),
         };
@@ -266,7 +285,7 @@ impl<M: Mind> Consent<'_, M> {
             });
         }
         if let Some(judge) = self.judge.as_deref_mut()
-            && judge.opinion(question).await? == Opinion::Harmless
+            && judge.verdict(question).await? == Some(Opinion::Harmless)
         {
             return Ok(Step::Free);
         }

@@ -47,7 +47,7 @@ pub struct Endpoint {
 #[cfg(not(feature = "direct"))]
 enum Held {}
 
-/// So much is held for an answer. Only OpenAI promises to end it there; with the others it is an estimate, and what it really cost is counted.
+/// So much is held for an answer, and it is told to end there. Only OpenAI promises that; with the others it is an estimate, and what it really cost is counted.
 #[cfg(feature = "direct")]
 const LONGEST_ANSWER: u64 = 8_000;
 #[cfg(feature = "direct")]
@@ -72,6 +72,7 @@ struct Chunk {
 struct Choice {
     #[serde(default)]
     delta: Delta,
+    finish_reason: Option<String>,
 }
 
 #[derive(Deserialize, Default)]
@@ -125,7 +126,11 @@ struct Answer {
     all: String,
     is_over: bool,
     held: Option<Held>,
+    /// What it has cost so far, as the provider told last. It counts only once the answer has come to its end.
+    #[cfg(feature = "direct")]
+    told: Option<u64>,
     /// Only the end of it is heard, for what it cost.
+    #[cfg(feature = "direct")]
     is_rest: bool,
 }
 
@@ -145,22 +150,24 @@ impl Chat {
 
     /// Holds what the question may cost, and has the provider tell at the end what it did cost.
     #[cfg(feature = "direct")]
-    fn hold(&self, body: &mut Value, has_picture: bool) -> Result<Option<Held>, BrainError> {
+    fn hold(&self, body: &mut Value) -> Result<Option<Held>, BrainError> {
         let Some(purse) = &self.purse else { return Ok(None) };
         // no token is shorter than a byte, and a picture is told in tokens and not in its letters
         let letters = |message: &Value| message["content"].as_str().or_else(|| message["content"][0]["text"].as_str()).map_or(0, str::len) as u64;
+        // the last picture goes along with every question after it
+        let has_picture = self.messages.iter().any(|message| message["content"][1].is_object());
         let size = self.messages.iter().map(letters).sum::<u64>() + self.form.as_ref().map_or(0, |form| form.to_string().len() as u64) + if has_picture { PICTURE } else { 0 };
         let held = purse.hold(price::UNKNOWN.question(size), price::UNKNOWN.answer(size), LEAST_ANSWER, LONGEST_ANSWER)?;
         body["stream_options"] = json!({ "include_usage": true });
-        if self.endpoint.base == crate::core::provider::OPENAI {
-            // what it thinks before it included (developers.openai.com, api/reference/resources/chat, read 2026-12-28)
-            body["max_completion_tokens"] = json!(held.answer);
-        }
+        // OpenAI counts into it what it thinks before the answer (developers.openai.com, api/reference/resources/chat, read 2026-12-28) and refuses the older name with
+        // models that think. The others do not say which name they take, so they get the one that all of these interfaces began with
+        let longest = if self.endpoint.base == crate::core::provider::OPENAI { "max_completion_tokens" } else { "max_tokens" };
+        body[longest] = json!(held.answer);
         Ok(Some(held))
     }
 
     #[cfg(not(feature = "direct"))]
-    fn hold(&self, _: &mut Value, _: bool) -> Result<Option<Held>, BrainError> {
+    fn hold(&self, _: &mut Value) -> Result<Option<Held>, BrainError> {
         Ok(None)
     }
 
@@ -168,10 +175,10 @@ impl Chat {
     /// on speaking. What went wrong is told by `next_line`.
     pub fn ask(&mut self, message: &str, picture: Option<&[u8]>) {
         let mut body = self.question(message, picture);
-        let held = self.hold(&mut body, picture.is_some());
+        let held = self.hold(&mut body);
         let (client, endpoint) = (self.client.clone(), self.endpoint.clone());
         let asked = Asked(tokio::spawn(async move { send(client, endpoint, body, held?).await }));
-        self.answer = Some(Answer { asked: Some(asked), response: None, raw: Vec::new(), pending: String::new(), all: String::new(), is_over: false, held: None, is_rest: false });
+        self.answer = Some(Answer { asked: Some(asked), response: None, raw: Vec::new(), pending: String::new(), all: String::new(), is_over: false, held: None, #[cfg(feature = "direct")] told: None, #[cfg(feature = "direct")] is_rest: false });
     }
 
     fn question(&mut self, message: &str, picture: Option<&[u8]>) -> Value {
@@ -238,7 +245,7 @@ impl Drop for Answer {
     fn drop(&mut self) {
         // without a program to hear it in, it counts as much as it may have cost
         let (false, Ok(program)) = (self.is_over || self.is_rest || self.held.is_none(), tokio::runtime::Handle::try_current()) else { return };
-        let mut rest = Self { asked: None, response: self.response.take(), raw: std::mem::take(&mut self.raw), pending: String::new(), all: String::new(), is_over: false, held: self.held.take(), is_rest: true };
+        let mut rest = Self { asked: None, response: self.response.take(), raw: std::mem::take(&mut self.raw), pending: String::new(), all: String::new(), is_over: false, held: self.held.take(), told: self.told, is_rest: true };
         program.spawn(async move { tokio::time::timeout(REST_OF_ANSWER, async { while let Ok(Some(_)) = rest.next_line().await {} }).await });
     }
 }
@@ -258,12 +265,22 @@ impl Answer {
             };
             match tokio::time::timeout(SILENCE, response.chunk()).await.map_err(|_| BrainError::Silent)?.map_err(stopped)? {
                 Some(bytes) => self.raw.extend(bytes),
-                None => self.is_over = true,
+                // a line that broke looks the same as an answer that is over, so what was told until then is not taken for all of it
+                None => (self.is_over, self.held) = (true, None),
             }
             while let Some(end) = self.raw.iter().position(|byte| *byte == b'\n') {
                 let line: Vec<u8> = self.raw.drain(..=end).collect();
                 self.take(String::from_utf8_lossy(&line).trim())?;
             }
+        }
+    }
+
+    /// The provider says that it is over, so what it told of the cost is all of it.
+    fn end(&mut self) {
+        self.is_over = true;
+        #[cfg(feature = "direct")]
+        if let (Some(mut held), Some(cost)) = (self.held.take(), self.told) {
+            held.counts = cost;
         }
     }
 
@@ -287,7 +304,7 @@ impl Answer {
     fn take(&mut self, line: &str) -> Result<(), BrainError> {
         let Some(data) = line.strip_prefix("data:").map(str::trim) else { return Ok(()) };
         if data == "[DONE]" {
-            self.is_over = true;
+            self.end();
             return Ok(());
         }
         let Ok(chunk) = serde_json::from_str::<Chunk>(data) else { return Ok(()) };
@@ -298,8 +315,13 @@ impl Answer {
             return Err(BrainError::Status { status, body: String::new(), trouble });
         }
         #[cfg(feature = "direct")]
-        if let (Some(held), Some(cost)) = (&mut self.held, chunk.usage.as_ref().and_then(price::told)) {
-            held.counts = cost;
+        if let Some(cost) = chunk.usage.as_ref().and_then(price::told) {
+            self.told = Some(cost);
+        }
+        // half a line must not be carried out
+        if chunk.choices.iter().any(|choice| choice.finish_reason.as_deref() == Some("length")) {
+            self.pending.clear();
+            return Err(BrainError::Stopped("the answer was cut off".into()));
         }
         for text in chunk.choices.into_iter().filter_map(|choice| choice.delta.content) {
             self.pending += &text;
@@ -422,13 +444,13 @@ async fn send(client: Client, endpoint: Endpoint, mut body: Value, held: Option<
     }
 }
 
-/// One for all talks, so that a new one goes on over the line that is open already.
+/// One for all talks, so that a new one goes on over the line that is open already. It goes nowhere else, whatever the server answers.
 fn client() -> Result<Client, BrainError> {
     static SHARED: OnceLock<Client> = OnceLock::new();
     if let Some(client) = SHARED.get() {
         return Ok(client.clone());
     }
-    let client = Client::builder().connect_timeout(TIME_TO_CONNECT).build().map_err(stopped)?;
+    let client = Client::builder().connect_timeout(TIME_TO_CONNECT).redirect(reqwest::redirect::Policy::none()).build().map_err(stopped)?;
     Ok(SHARED.get_or_init(|| client).clone())
 }
 

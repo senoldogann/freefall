@@ -67,10 +67,14 @@ struct Day {
 }
 
 impl Day {
-    /// Begins a new day. A clock that was put back makes none: the money of the later day is spent all the same.
+    /// Begins a new day. A clock that was put back makes none: the money of the later day is spent all the same. If it was wrong by more than a journey
+    /// can explain, the days go on from today, with what was spent.
     fn turn(&mut self) {
-        if let Some(today) = self.count.as_ref().map(|count| count.today()).filter(|today| *today > self.day) {
+        let Some(today) = self.count.as_ref().map(|count| count.today()) else { return };
+        if today > self.day {
             (self.day, self.used) = (today, 0);
+        } else if today.tomorrow().is_ok_and(|tomorrow| self.day > tomorrow) {
+            self.day = today;
         }
     }
 
@@ -108,12 +112,26 @@ impl Till {
         day.used
     }
 
-    /// Returns the day it is counted on.
-    fn take(&self, sum: u64) -> Result<Date, Empty> {
+    /// Returns the day it is counted on. Two requests may ask at the same moment, so the limit is looked at here.
+    fn take(&self, sum: u64, limit: u64) -> Result<Date, Empty> {
         let mut day = self.day();
         day.turn();
         let used = day.used.saturating_add(sum);
+        if used > limit {
+            return Err(Empty::Limit(Span::Day));
+        }
         if day.write(used) { Ok(day.day) } else { Err(Empty::NotKept) }
+    }
+
+    /// What is spent already counts whether there is enough or not, and also if it can be written down only the next time.
+    fn add(&self, sum: u64) {
+        let mut day = self.day();
+        day.turn();
+        day.used = day.used.saturating_add(sum);
+        let used = day.used;
+        if !day.write(used) {
+            warn!("less was written down than was spent");
+        }
     }
 
     /// Of a day that is over nothing comes back.
@@ -157,17 +175,12 @@ impl Purse {
     /// What this request has cost. As long as an answer is still coming in, that is as much as it may become.
     pub fn used(&self) -> u64 {
         let book = self.book();
-        book.used + book.held
-    }
-
-    /// Whether what the last answer cost is not known yet.
-    pub fn is_open(&self) -> bool {
-        self.book().held > 0
+        book.used.saturating_add(book.held)
     }
 
     /// What is left, and which of the two limits it is up to.
     fn left(&self, book: &Book) -> (u64, Span) {
-        let (request, day) = (book.limits.request.saturating_sub(book.used + book.held), book.limits.day.saturating_sub(self.till.used()));
+        let (request, day) = (book.limits.request.saturating_sub(book.used.saturating_add(book.held)), book.limits.day.saturating_sub(self.till.used()));
         if day <= request { (day, Span::Day) } else { (request, Span::Request) }
     }
 
@@ -176,12 +189,12 @@ impl Purse {
     pub(super) fn hold(&self, question: u64, token: u64, least: u64, most: u64) -> Result<Held, Empty> {
         let mut book = self.book();
         let (left, span) = self.left(&book);
-        if left < question + least * token {
+        if left < question.saturating_add(least.saturating_mul(token)) {
             return Err(Empty::Limit(span));
         }
         let answer = ((left - question) / token).min(most);
         let sum = question + answer * token;
-        let day = self.till.take(sum)?;
+        let day = self.till.take(sum, book.limits.day)?;
         book.held += sum;
         Ok(Held { purse: self.clone(), day, sum, answer, counts: question, span })
     }
@@ -208,7 +221,8 @@ impl PartialEq for Purse {
 impl Eq for Purse {}
 
 /// What is held for one question. When it goes, what was really used is counted and the rest is free again, also if nobody hears the end of
-/// the answer. Until an answer begins that is the question.
+/// the answer. Until an answer begins that is the question. Whether a provider takes something for a thought that was broken off before its first sign, none of them
+/// says; the question is counted by its bytes, three to four times its tokens, which leaves room for that.
 pub(super) struct Held {
     purse: Purse,
     day: Date,
@@ -228,8 +242,8 @@ impl Held {
         if left < self.counts {
             return Err(Empty::Limit(span));
         }
-        self.purse.till.take(self.counts)?;
-        book.used += self.counts;
+        self.purse.till.take(self.counts, book.limits.day)?;
+        book.used = book.used.saturating_add(self.counts);
         self.counts = 0;
         Ok(())
     }
@@ -244,12 +258,9 @@ impl Drop for Held {
     fn drop(&mut self) {
         let mut book = self.purse.book();
         book.held -= self.sum;
-        book.used += self.counts;
+        book.used = book.used.saturating_add(self.counts);
         if self.counts > self.sum {
-            // it cost more than anybody thought, and that is spent whether it can be written or not
-            if self.purse.till.take(self.counts - self.sum).is_err() {
-                warn!("less was written down than was spent");
-            }
+            self.purse.till.add(self.counts - self.sum);
         } else {
             self.purse.till.give_back(self.day, self.sum - self.counts);
         }
@@ -374,6 +385,15 @@ mod tests {
         disk.is_whole(false);
         drop(held);
         assert_eq!((till.used(), disk.last()), (400, Some((day(28), 400))), "too much is counted then, and never too little");
+        // what an answer cost beyond that is not forgotten because the disk was full just then
+        disk.is_whole(true);
+        let mut held = purse.hold(100, 10, 5, 30).expect("enough");
+        held.counts = 700;
+        disk.is_whole(false);
+        drop(held);
+        disk.is_whole(true);
+        drop(Purse::of(LIMITS, &till).hold(100, 10, 0, 0).expect("enough"));
+        assert_eq!(disk.last(), Some((day(28), 1200)));
         assert_eq!(Purse::of(LIMITS, &Till::shut()).hold(1, 1, 0, 0).err(), Some(Empty::NotKept));
     }
 
@@ -390,5 +410,10 @@ mod tests {
         drop(held);
         assert_eq!((till.used(), disk.last()), (700, Some((day(29), 700))), "what was held yesterday does not come back today");
         drop(other);
+        // a clock that was months ahead once must not make one day of them
+        let far = Till::new(Date::constant(2027, 6, 1), 1400, disk.clone());
+        assert_eq!(far.used(), 1400);
+        disk.set(day(30));
+        assert_eq!(far.used(), 0);
     }
 }
