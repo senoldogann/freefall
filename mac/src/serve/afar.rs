@@ -398,7 +398,7 @@ impl Service {
                 return Ok(None);
             };
             // the sentence is over, whoever does what it says
-            if matches!(message, FromApp::Task { .. } | FromApp::Answered) {
+            if matches!(message, FromApp::Task { .. } | FromApp::Answered { .. }) {
                 (hearing, last_word) = (None, None);
             }
             // what he takes back before it is begun is known to nobody else
