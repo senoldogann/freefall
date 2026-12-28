@@ -91,7 +91,7 @@ impl Invitation {
             }
         };
         let in_time = tokio::time::timeout(TIME_TO_AGREE, accepted).await;
-        in_time.unwrap_or_else(|_| Err(InvitationError::TooLate(last)))
+        in_time.unwrap_or(Err(InvitationError::TooLate(last)))
     }
 
     async fn pair(&self, caller: TcpStream) -> Result<RpPairingFile, String> {
