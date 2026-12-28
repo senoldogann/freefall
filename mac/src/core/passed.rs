@@ -10,8 +10,10 @@ const MOST: usize = 3;
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Passed {
     sums: Vec<Sum>,
-    /// They stood on the page before this one, which came of the last press.
-    pub is_before: bool,
+    /// They stood on the page before this one.
+    is_before: bool,
+    /// This page is what came of the last press, and nothing was pressed on it yet.
+    pub is_fresh: bool,
     /// Something was pressed since they were read, and that may have changed them.
     pub may_be_old: bool,
     /// Whoever thinks was told that, and has pressed again without reading them anew.
@@ -49,10 +51,11 @@ impl Passed {
         let Some(left) = self.left.clone().filter(|_| !now.is_empty()) else { return self };
         let kept = left.texts.iter().filter(|text| now.contains(text)).count();
         if kept * 3 > left.texts.len() {
-            return Self { left: None, may_be_old: !self.sums.is_empty() && !self.is_before, ..self };
+            // a form that becomes its own question keeps most of its lines, but not the sum that was written into it
+            return Self { left: None, is_fresh: false, may_be_old: !self.sums.is_empty() && !self.is_before, sums: joined(self.sums, left.sums), ..self };
         }
         let older = if self.is_before { Vec::new() } else { self.sums };
-        Self { sums: joined(older, left.sums), is_before: true, ..Self::default() }
+        Self { sums: joined(older, left.sums), is_before: true, is_fresh: true, ..Self::default() }
     }
 
     /// Those that a control may take, beside what stands on the page at hand. `is_payment`: its name alone says that it pays.
@@ -61,7 +64,7 @@ impl Passed {
         let visible = stakes::sums(screen);
         let is_told = match is_before {
             // "E-postayı onayla" on the next page is about something else
-            true => visible.is_empty() && stakes::is_bare(name),
+            true => !visible.iter().any(|sum| sum.is_total) && stakes::is_bare(name),
             false => is_payment || stakes::confirms(name),
         };
         if !is_told {
@@ -109,6 +112,21 @@ mod tests {
         assert_eq!((bare.taken_by("Onayla", false, &end).len(), bare.taken_by("Onayla", false, &on(&["340 TL"])).len()), (1, 0));
         let read = Passed::default().scrolled(&on(&["Sepet"]), &["text \"Toplam 340 TL\"".to_owned()]);
         assert_eq!(read.taken_by("Onayla", false, &end), ["Toplam 340 TL"]);
+    }
+
+    /// The bank asks "Onayla ve Gönder" without the sum (an invented one in tests/life/para.txt did).
+    #[test]
+    fn a_sum_that_was_written_is_not_forgotten_when_the_form_becomes_a_question() {
+        let form = page(&[(48, 0, "Para Gönder", ""), (48, 0, "Alıcı", "Deniz Örnek"), (48, 0, "Günlük kalan sınır", "100.000 TL"), (49, 0, "Tutar", "18500"), (9, 1, "Devam", "")]);
+        let same = page(&[(48, 0, "Para Gönder", ""), (48, 0, "Alıcı", "Deniz Örnek"), (48, 0, "Günlük kalan sınır", "100.000 TL"), (9, 1, "Onayla ve Gönder", "")]);
+        let other = on(&["Son adım", "Gönderilen para geri alınamaz.", "Hesabında 40.000 TL var", "Onayla ve Gönder"]);
+        for (question, is_fresh) in [(same, false), (other, true)] {
+            let passed = Passed::default().pressed(&form).turned(&question);
+            assert_eq!(passed.taken_by("Onayla ve Gönder", false, &question), ["Tutar: 18500"]);
+            assert_eq!((passed.is_fresh, passed.may_be_old), (is_fresh, false));
+            // a box that is ticked on it does not make it new again
+            assert!(!passed.pressed(&question).turned(&question).is_fresh);
+        }
     }
 
     #[test]

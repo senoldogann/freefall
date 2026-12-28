@@ -166,7 +166,7 @@ fn is_mild(name: &str) -> bool {
 
 /// "Onayla" and nothing else, which is about whatever was said last.
 pub fn is_bare(name: &str) -> bool {
-    confirms(name) && words(name).split_whitespace().all(|word| VERBS.contains(&word) || FILLERS.contains(&word))
+    confirms(name) && words(name).split_whitespace().all(|word| VERBS.contains(&word) || FILLERS.contains(&word) || SENDS.contains(&word))
 }
 
 /// "Evet" below "Hesabından 1.250 TL çekilecek".

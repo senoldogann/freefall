@@ -116,7 +116,7 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
             // no press like this rides on the consent of the one before: that may have been for another sum or another day. But a page that came
             // of his yes and has no other number on it only asks whether he is sure
             let is_said = agreed.is_some_and(|agreed| seen.numbers().is_some_and(|numbers| !numbers.is_empty() && numbers.iter().all(|number| agreed.contains(number))));
-            if is_said && risk == Risk::Pay && self.passed.is_before && !self.task.book.is_after_break() {
+            if is_said && risk == Risk::Pay && self.passed.is_fresh && !self.task.book.is_after_break() {
                 self.make_way()?;
                 return Ok(self.task.book.pressed(&self.now, control, now())?);
             }

@@ -112,6 +112,10 @@ async fn whether_he_is_sure_is_asked_once() {
         let seen = press(&bill(sure), &[PAY, END], SOON).await;
         assert_eq!((seen.cards.len(), seen.facts.len()), (cards, 1), "{sure}: {:?}", seen.cards);
     }
+    // a box in between: the page is not what came of his yes any more
+    let box_first = "# bir\ntitle Sepet\ntext Toplam 500 TL\nbutton Sepeti onayla -> iki\n# iki\ntitle Ödeme\ntext Toplam 500 TL\n[!kabul] button Hediye paketi -> +kabul\nbutton Onayla -> !ödendi; =son\n# son\ntitle Tamam\n";
+    let seen = press(box_first, &[&["open \"Saat\"", "tap \"Sepeti onayla\"", "tap \"Hediye paketi\"", "tap \"Onayla\"", "done \"Oldu.\""], END], SOON).await;
+    assert_eq!((seen.cards.len(), seen.facts.len()), (2, 1), "{:?}", seen.cards);
     let same = "# bir\ntitle Liste\ntext Aidat 500 TL\n[!ilk] button Onayla -> !500; +ilk\n[ilk, !ikinci] button Onayla -> !500; +ikinci\ntext Aidatlar\ntext Bekleyenler\n";
     let seen = press(same, &[AGAIN, PRESS, END], SOON).await;
     assert!(seen.cards.len() == seen.facts.len() && !seen.facts.is_empty(), "{:?} {:?}", seen.cards, seen.facts);
