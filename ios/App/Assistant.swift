@@ -398,7 +398,7 @@ final class Assistant {
     func explain(_ error: any Error) { status = Self.reason(for: error) }
 
     /// Whether anybody can bring another app to the front: a Mac that is in the phone, or the phone's own tunnel.
-    var isScreenInReach: Bool { isMacThere && (!link.isCall || canWork) }
+    var isScreenInReach: Bool { isByItself ? canWork : isMacThere && (!link.isCall || canWork) }
 
     /// Whether the phone's own tunnel can do anything now. Whoever holds a locked phone is not let in by this way either.
     private var canWork: Bool { ownWay.isReady && !isLocked }
@@ -450,7 +450,10 @@ final class Assistant {
     }
 
     /// The Mac knows which app was in front before this one.
-    func stepAside() { link.send(.stepAside) }
+    func stepAside() {
+        guard isByItself else { return link.send(.stepAside) }
+        Task { _ = await ownWay.work(#"{"op":"bring_back"}"#) }
+    }
 
     /// Whoever speaks again does not want to hear the rest of the last answer.
     fileprivate func turnToOwner() {
