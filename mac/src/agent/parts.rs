@@ -59,7 +59,7 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         loop {
             let told = self.told.join(" . ");
             let Some(text) = texts.iter().find(|text| !stands_on(text, &self.now, &told)) else {
-                return Ok(self.task.book.keep(name, texts)?);
+                return self.task.book.keep(name, texts, &self.refusals)?.or_else(refuse);
             };
             if start.elapsed() > ARRIVAL || (self.moving.is_none() && start.elapsed() > PATIENCE) {
                 return refuse(format!("\"{text}\" does not stand on the screen like that; copy it letter by letter, or look first"));
@@ -72,7 +72,7 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         let start = Instant::now();
         loop {
             if let Some(value) = super::page::value_of(&self.now, of) {
-                return Ok(self.task.book.keep(name, &[value])?);
+                return self.task.book.keep(name, &[value], &self.refusals)?.or_else(refuse);
             }
             if start.elapsed() > PATIENCE {
                 return refuse(format!("there is no value next to \"{of}\"; look, and copy the text itself"));
