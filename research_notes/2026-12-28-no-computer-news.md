@@ -37,49 +37,19 @@ Adds to `2026-12-27-without-a-computer.md`. Read on GitHub and the web on 2026-1
 The first step can be built and tried on the owner's own phone: Freefall offers itself as a host, the phone pairs with it, and the tunnel goes in with that pairing instead of
 the one the Mac brought. Then the developer image is fetched by the app. A phone that never saw a computer is needed only for the last proof.
 
-## Who pays for the thinking on the phone (read 2026-12-28, evening)
+## What lasts, and what the store took down (evening of 2026-12-28)
 
-- **A key with the monthly API credits of the plan is the allowed way.** Max gets 100 and Ultra 200 dollars a month; Team 20 for each standard and 100 for each premium
-  seat, in one pot of at most 500. Free, Pro and Enterprise get none. "Use them to build Claude into your own apps and agents with the Claude API." They expire at the end of
-  each month, and without other credits requests simply stop then. A Team's owner links a Console organization once, on claude.ai in a browser, and the link can be changed
-  only by support (support.claude.com, article 17154008; platform.claude.com, "API credits for subscribers").
-- **"Ask Claude" is not a way for an agent.** The page of the intent speaks of processing Claude's responses in a shortcut, runs without opening the app and counts toward the
-  plan (article 10263469, iOS 18 and later), but says nothing about what it gives back, about files, or about choosing a model: it takes the one the Claude app shows. And the consumer
-  terms forbid access "through automated or non-human means" except with an API key or where Anthropic permits it (section 3, item 7, in force since 2025-10-08). A shortcut that the
-  owner starts by hand is one thing, an agent that asks twenty times for each request another. Whether Anthropic would permit it was not asked.
-- How long an answer of "Ask Claude" takes, nobody has published.
+Read again at the source unless it says otherwise.
 
-## What Apple's review says to an app like this (read 2026-12-28, evening)
+| What | A restart | An update of iOS | A changed passcode |
+|---|---|---|---|
+| The pairing of the phone with itself | Nobody writes that it is lost; the guides only name the image as what comes back. Not tried by us | "may expire" (SideStore's help, not read again) | Lost: "resetting or changing your device's passcode will invalidate its pairing file" (StikDebug, PAIRING.md) |
+| Apple's image for developers | Stays since iOS 26.4: "now the DDI only unmounts after an update/reset, no more reboots" (StikDebug 3.1.11, 23 September) | Gone, to be fetched again | Unknown |
 
-- **TestFlight is not outside the rules.** "Any app submitted for beta distribution via TestFlight should be intended for public distribution and should comply with the App Review
-  Guidelines" (2.2), and "Apps may only use public APIs ... for their intended purposes" (2.5.1). What Freefall reads and presses with, the pairing and the developer services, is no
-  public API. So a refusal is likely enough to plan for, although one app of this kind is openly there; what its maker told the review is not public.
-- Since 2026-10-16 a rule of its own forbids "hidden, dormant, or undocumented features"; hiding them can cost the developer account (2.5.19,
-  developer.apple.com/news/?id=92th7e5i). So everything is told to the review, or nothing is submitted. A paid build to testers is not allowed there either (2.2).
-- Personal data that goes to somebody else's AI needs the owner's explicit yes first (5.1.2(i)). The app needs that page for others in any case.
-- Of LocalDevVPN only its maker's word is public that it was taken down; Apple's reason is not. No refusal of a named app since October was found with its rule.
-- **What this means:** for the owner nothing changes, his own team signs the app and no review is asked. For others the question to Apple comes before any work that is only for them.
-
-## What Anthropic keeps, with the plan and with a key (read 2026-12-28)
-
-The same either way: requests and answers normally up to 30 days, no training with them unless somebody allows it or sends feedback. What was flagged as misuse is kept for up to two
-years. Zero retention is a contract of its own and comes with neither a Team plan nor a key (code.claude.com/docs/en/data-usage; privacy.claude.com, articles 7996866 of
-2026-07-01 and 7996868 of 2026-08-18). Claude Code would also keep its conversations on the Mac as plain files; Freefall starts it with `--no-session-persistence`, so it does not. So moving the thinking from the
-plan to a key changes who pays and not what is kept.
-
-## What the pairing survives (read 2026-12-28)
-
-Apple writes only of pairing with a computer; that the same holds for a phone paired with itself is assumed, not proved.
-
-| What happens | The pairing | Who says so |
-|---|---|---|
-| A restart | stays, but nobody gets in before the phone was unlocked once | Apple, Platform Security, "Pairing model security in iOS" (support.apple.com/guide/security/secadb5b6434) |
-| The passcode is changed | ends | the makers of pymobiledevice3 and StikDebug, from use; Apple says nothing |
-| The passcode is removed | probably ends | nobody says it for the owner's own settings |
-| "Reset Location & Privacy" or "Reset Network Settings" | ends | Apple, same page |
-| 30 days without use | ends | Apple, same page; what counts as use is written nowhere |
-| An update of iOS | may end | users of SideStore; Apple says nothing. Seen by ourselves at the next update |
-| Erasing the phone | ends | Apple, deployment guide |
-
-So the page for the pairing has to be there not only for the first day: after a new passcode and after an update the app looks whether it is still let in, and leads him to
-"Pair with Freefall" again if not.
+- LocalDevVPN and Swipterm were removed from the App Store at the same time in December (Swipterm's own page). Its page gives no reason. One report names the guidelines 2.5.1,
+  2.5.2 and 4.3; its page could not be opened, so that is not checked.
+- StikDebug left the helper apps for a tunnel twice in December (3.3.0 and 3.4.0): whoever leans on the tunnel of somebody else has to move whenever that one falls. Ours is our own.
+- Swipterm has struck out TestFlight on its page as well; why is not said. Of others that pair a phone with itself, LocSim and Mobile Dive had new public builds there in December,
+  after those removals (their own pages, not read again).
+- TestFlight for testers inside the team, 100 at most (developer.apple.com/testflight): Apple's page names a review for testers outside only, and there the first build has to be approved.
+  Whether an account of one person can take that many is not said on the pages that were read.
