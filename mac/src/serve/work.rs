@@ -358,7 +358,11 @@ impl Service {
                             }
                             if let Some((_, reply)) = open_order.take_if(|(open, _)| *open == id) { let _ = reply.0.send(receipt); }
                         }
-                        Some(FromApp::Settings { settings }) => self.choices.change(settings)?,
+                        Some(FromApp::Settings { settings }) => {
+                            // he may want no Mac any more, and this is finished before it leaves
+                            self.is_sent_away = settings.works_alone;
+                            self.choices.change(settings)?;
+                        }
                         Some(FromApp::Consent { about, is_given }) => if let Some(question) = open_question.take_if(|question| question.inquiry.id() == about) {
                             match question.answer(is_given) {
                                 Ok(person) => self.approved.extend(person),

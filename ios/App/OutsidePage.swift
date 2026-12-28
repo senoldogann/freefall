@@ -11,7 +11,7 @@ struct OutsidePage: View {
     @Environment(\.openURL) private var openURL
 
     var body: some View {
-        OutsideScreen(state: state, actions: OutsideActions(turnOn: turnOn, turnOff: turnOff, logIn: logIn))
+        OutsideScreen(state: state, actions: OutsideActions(turnOn: turnOn, turnOff: turnOff, logIn: logIn, workAlone: { $0 ? Assistant.shared.leaveMac() : Assistant.shared.takeMacBack() }))
             // ends with the page, so that no browser opens long after the owner has left it
             .task(id: isAskingForLogin) {
                 guard isAskingForLogin else { return }
@@ -21,7 +21,7 @@ struct OutsidePage: View {
     }
 
     private var state: OutsideState {
-        var state = ownWay.shown(isMacThere: Assistant.shared.isMacThere)
+        var state = ownWay.shown(isMacThere: Assistant.shared.isMacThere, alone: Assistant.shared.shownAlone)
         if let change { state.power = change }
         if isAskingForLogin, state.network != .joined { state.network = .loginComing }
         state.problem = problem
@@ -66,10 +66,18 @@ struct OutsidePage: View {
     }
 }
 
+extension Assistant {
+    /// How the switch "Mac olmadan çalış" stands.
+    var shownAlone: OutsideState.Alone {
+        if alone.isOn { return isMacThere ? .beginning : .on }
+        return whyNotAlone.map { .impossible($0) } ?? .off
+    }
+}
+
 extension OwnWay {
     /// How it is doing, for the page "Dışarıda" and for the line about it on the page "Ayarlar".
-    func shown(isMacThere: Bool) -> OutsideState {
-        OutsideState(power: isOn ? .on : .off, door: door, network: network, isMacThere: isMacThere, hasOtherNetwork: hasOtherNetwork, problem: nil)
+    func shown(isMacThere: Bool, alone: OutsideState.Alone) -> OutsideState {
+        OutsideState(power: isOn ? .on : .off, door: door, network: network, isMacThere: isMacThere, hasOtherNetwork: hasOtherNetwork, alone: alone, problem: nil)
     }
 
     private var door: OutsideState.Door {

@@ -26,7 +26,7 @@ enum SettingsSamples {
 
     private static func usual(_ taste: Taste) -> SettingsState {
         SettingsState(
-            connection: Connection(isMacThere: true, outside: .everywhere), look: taste.look, isLoud: true, voice: "Ela", brain: "Claude", remembered: 14,
+            connection: Connection(isMacThere: true, isAlone: false, outside: .everywhere), look: taste.look, isLoud: true, voice: "Ela", brain: "Claude", remembered: 14,
             asking: Asking(mode: "Akıllı", isFullTrust: false), permissions: permissions(.given, .given, .given), alarms: .listed(alarms), plans: .current(plans)
         )
     }
@@ -34,7 +34,7 @@ enum SettingsSamples {
     /// Nothing is connected, permissions are missing, and full trust is on.
     private static func first(_ taste: Taste) -> SettingsState {
         SettingsState(
-            connection: Connection(isMacThere: false, outside: .onlyAtHome), look: taste.look, isLoud: false, voice: "Ela", brain: nil, remembered: 0,
+            connection: Connection(isMacThere: false, isAlone: false, outside: .onlyAtHome), look: taste.look, isLoud: false, voice: "Ela", brain: nil, remembered: 0,
             asking: Asking(mode: "Tam yetki", isFullTrust: true), permissions: permissions(.given, .open, .refused), alarms: .listed([]), plans: .unseen
         )
     }

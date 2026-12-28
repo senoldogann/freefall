@@ -14,10 +14,18 @@ enum OutsideSamples {
             PageSample("outside-airplane", bar: .back) { page(.on, .shutOut, .joined, isMacThere: true, nil) },
             // everything is missing at once
             PageSample("outside-missing", bar: .back) { page(.on, .waitingForMac, .failed("Tailscale'in yönetim sayfasında bu telefonu onaylaman gerekiyor."), isMacThere: false, nil) },
+            PageSample("outside-alone", bar: .back) { alone(.on, .open, .on) },
+            PageSample("outside-alone-beginning", bar: .back) { alone(.on, .open, .beginning) },
+            PageSample("outside-alone-impossible", bar: .back) { alone(.on, .shutOut, .impossible("Önce telefonun kapısı açılmalı.")) },
+            PageSample("outside-alone-shut", bar: .back) { alone(.off, .opening, .on) },
         ]
     }
 
     private static func page(_ power: OutsideState.Power, _ door: OutsideState.Door, _ network: OutsideState.Network, isMacThere: Bool, _ problem: String?) -> OutsideScreen {
-        OutsideScreen(state: OutsideState(power: power, door: door, network: network, isMacThere: isMacThere, hasOtherNetwork: isMacThere, problem: problem), actions: .none)
+        OutsideScreen(state: OutsideState(power: power, door: door, network: network, isMacThere: isMacThere, hasOtherNetwork: isMacThere, alone: .off, problem: problem), actions: .none)
+    }
+
+    private static func alone(_ power: OutsideState.Power, _ door: OutsideState.Door, _ alone: OutsideState.Alone) -> OutsideScreen {
+        OutsideScreen(state: OutsideState(power: power, door: door, network: .joined, isMacThere: false, hasOtherNetwork: false, alone: alone, problem: nil), actions: .none)
     }
 }

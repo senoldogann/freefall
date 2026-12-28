@@ -55,7 +55,7 @@ struct SettingsView: View {
     private func state(at date: Date) -> SettingsState {
         let trust = assistant.trust.current(at: date)
         return SettingsState(
-            connection: Connection(assistant.ownWay.shown(isMacThere: assistant.isMacThere)),
+            connection: Connection(assistant.ownWay.shown(isMacThere: assistant.isMacThere, alone: assistant.shownAlone)),
             look: look, isLoud: isLoud, voice: voice.name,
             brain: assistant.brains.used?.provider.name,
             remembered: assistant.memory.rows.count,

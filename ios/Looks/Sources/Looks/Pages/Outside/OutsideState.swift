@@ -22,33 +22,58 @@ public struct OutsideState: Equatable, Sendable {
         case failed(String)
     }
 
+    /// Whether the owner wants no Mac at all.
+    public enum Alone: Equatable, Sendable {
+        case off, on
+        /// It is wanted, and the Mac is still on its way out of the phone.
+        case beginning
+        /// Why it cannot be switched on now.
+        case impossible(String)
+    }
+
     public var power: Power
     public var door: Door
     public var network: Network
     public var isMacThere: Bool
     /// Whether Tailscale's app brings this phone and the Mac together at the moment.
     public var hasOtherNetwork: Bool
+    public var alone: Alone
     /// What went wrong with the last thing the owner did here.
     public var problem: String?
 
-    public init(power: Power, door: Door, network: Network, isMacThere: Bool, hasOtherNetwork: Bool, problem: String?) {
+    public init(power: Power, door: Door, network: Network, isMacThere: Bool, hasOtherNetwork: Bool, alone: Alone, problem: String?) {
         self.power = power
         self.door = door
         self.network = network
         self.isMacThere = isMacThere
         self.hasOtherNetwork = hasOtherNetwork
+        self.alone = alone
         self.problem = problem
     }
 
     /// What is wrong with the three things that are needed, in the order in which they help. What to do about it is told in their
     /// rows.
-    var missing: [String] { [missingNetwork, isMacThere ? nil : "Mac'ine bağlı değilim", missingDoor].compactMap(\.self) }
+    var missing: [String] { (isAlone ? [missingDoor] : [missingNetwork, isMacThere ? nil : "Mac'ine bağlı değilim", missingDoor]).compactMap(\.self) }
 
-    /// Whether it works on mobile data as well, as soon as the Mac is there.
-    var isReady: Bool { power == .on && door == .open && network == .joined }
+    /// The private network leads to the Mac, so whoever wants none can do without it.
+    var isAlone: Bool { alone == .on || alone == .beginning }
+
+    /// Whether it works on mobile data as well, as soon as the Mac is there if one is wanted.
+    var isReady: Bool { power == .on && door == .open && (isAlone || network == .joined) }
 
     /// Whether it cannot become ready by itself. A Mac that is away for a while is another matter.
-    var isWaitingForOwner: Bool { missingNetwork != nil || missingDoor != nil }
+    var isWaitingForOwner: Bool { (!isAlone && missingNetwork != nil) || missingDoor != nil }
+
+    var canChangeAlone: Bool { if case .impossible = alone { false } else { true } }
+
+    /// What stands under the switch "Mac olmadan çalış".
+    var aloneNote: String? {
+        switch alone {
+        case .off, .on: nil
+        case .beginning: "Mac'in telefondan çıkıyor."
+        case let .impossible(why): why
+        }
+    }
 
     private var missingNetwork: String? {
         switch network {
@@ -69,14 +94,17 @@ public struct OutsideState: Equatable, Sendable {
 
     var hero: Hero {
         switch power {
+        case .off where isAlone: Hero(glyph: .exclamation, title: "Ekrana ulaşamıyorum", detail: "Mac olmadan çalışmam için “Dışarıda da çalış” açık olmalı.", tone: .urgent)
         case .off: Hero(glyph: .place, title: "Dışarıda çalışma kapalı", detail: hasOtherNetwork ? "Şimdi Tailscale uygulamasıyla ulaşıyorum. Dışarıda koparsa Wi-Fi beklerim." : "Şimdi yalnızca Mac'inle aynı Wi-Fi'de çalışırım.", tone: .calm)
         case .turningOn: Hero(glyph: .place, title: "Açılıyor", detail: "iOS sorarsa “İzin Ver”i seç.", tone: .calm)
         case .turningOff: Hero(glyph: .place, title: "Kapanıyor", detail: "Birkaç saniye sürebilir.", tone: .calm)
         case .on:
             if !missing.isEmpty {
                 Hero(glyph: .exclamation, title: "\(missing.count) eksik var", detail: missing.joined(separator: "\n"), tone: .urgent)
-            } else if door == .opening || network == .loginComing {
+            } else if door == .opening || (!isAlone && network == .loginComing) {
                 Hero(glyph: .place, title: "Hazırlanıyor", detail: "Birkaç saniye sürebilir.", tone: .calm)
+            } else if isAlone {
+                Hero(glyph: .phone, title: "Mac olmadan çalışıyorum", detail: "Ekranı bu telefon kendisi okuyor ve dokunuyor.", tone: .calm)
             } else {
                 Hero(glyph: .place, title: "Dışarıda da hazırım", detail: "Wi-Fi olmadan da ekranı okur ve dokunurum.", tone: .calm)
             }
@@ -98,13 +126,16 @@ public struct OutsideActions {
     let turnOff: () -> Void
     /// Opens the page on which he lets this phone into his private network.
     let logIn: () -> Void
+    /// Sends the Mac away, or has it back.
+    let workAlone: (Bool) -> Void
 
-    public init(turnOn: @escaping () -> Void, turnOff: @escaping () -> Void, logIn: @escaping () -> Void) {
+    public init(turnOn: @escaping () -> Void, turnOff: @escaping () -> Void, logIn: @escaping () -> Void, workAlone: @escaping (Bool) -> Void) {
         self.turnOn = turnOn
         self.turnOff = turnOff
         self.logIn = logIn
+        self.workAlone = workAlone
     }
 
     /// For a picture, which nobody can press.
-    public static let none = OutsideActions(turnOn: {}, turnOff: {}, logIn: {})
+    public static let none = OutsideActions(turnOn: {}, turnOff: {}, logIn: {}, workAlone: { _ in })
 }

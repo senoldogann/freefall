@@ -11,8 +11,11 @@ use super::heed::within;
 use super::{ServeError, Service, TICK, now};
 use crate::aside::Behind;
 use crate::bell::{Bell, Place};
+use crate::companion::{Companion, ToApp};
 use crate::core::schedule;
+use crate::core::settings::Settings;
 use crate::phone::{Phone, PhoneError};
+use crate::store::StoreError;
 use crate::way::{Route, Way};
 
 /// A phone that was locked for so long and has nothing to do is let go.
@@ -142,6 +145,44 @@ impl Service {
         // whatever the owner did meanwhile, nobody saw it
         self.behind = Behind::unknown();
         Ok(())
+    }
+
+    /// The owner wants no Mac. The phone is neither looked for nor opened, and nothing planned is begun, until the app calls: it does that only
+    /// when he wants one again. A ring alone proves nothing and is not heard.
+    pub(super) async fn stay_out(&mut self) -> Result<(), ServeError> {
+        self.hang_bell().await;
+        info!("the phone works alone, and this Mac stays out of it");
+        // whatever the owner does meanwhile, nobody sees it
+        self.behind = Behind::unknown();
+        loop {
+            tokio::select! {
+                line = self.bell.call() => {
+                    self.called = Some(line);
+                    break;
+                }
+                Some(words) = self.rehearsals.recv() => {
+                    self.rehearsed = Some(words);
+                    self.is_sent_away = false;
+                    break;
+                }
+                news = within(&mut self.keeper, &mut self.lessons.1, &mut self.brains, &mut self.sign_ins.1) => self.take_in(news, &mut None, None)?,
+            }
+        }
+        info!("this Mac is wanted again");
+        Ok(())
+    }
+
+    /// The last word to the app before this Mac stays out. Only after it the app is sure that nobody else presses.
+    pub(super) fn take_leave(&self, app: Option<&Companion>) {
+        if let Some(app) = app {
+            app.send(ToApp::Leaving);
+        }
+    }
+
+    /// Keeps what the owner has chosen in the app.
+    pub(super) fn change(&mut self, settings: Settings) -> Result<(), StoreError> {
+        self.is_sent_away = settings.works_alone;
+        self.choices.change(settings)
     }
 }
 
