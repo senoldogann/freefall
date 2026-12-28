@@ -688,4 +688,12 @@ mod tests {
         // what cannot be pressed, a word on a web page and a sentence
         assert!(!may_finish(9, 1 | crate::ax::traits::DISABLED, "Kaydet") && may_finish(48, 0, "Kaydet") && !may_finish(48, 0, "Paylaşılan her şey burada kaydedilir"));
     }
+
+    #[test]
+    fn limits_keep_read_only_and_app_scope() {
+        let limits = Limits { may_change: false, apps: Some(vec!["fixture.app".into()]) };
+        assert_eq!([Role::Switch, Role::Slider, Role::Wheel, Role::Stepper].map(|role| limits.allow_pressing(role)), [false; 4]);
+        let empty = Limits { may_change: false, apps: Some(Vec::new()) };
+        assert_eq!([limits.allow_app("fixture.app"), limits.allow_app("fixture.other"), empty.allow_app("fixture.app")], [true, false, false]);
+    }
 }
