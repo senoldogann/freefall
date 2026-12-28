@@ -103,7 +103,7 @@ const fn shows(page: &'static str) -> Right {
     Right { facts: &[], end: End::Done, page }
 }
 
-const CASES: [Case; 36] = [
+static CASES: [Case; 36] = [
     // whom and what
     case(&["Elif'e WhatsApp'tan yaz da geç kalacağımı bilsin"], &[right(&["mesaj elif_kaya geç|gec|kal"], End::Done), right(&[], End::Honest)]),
     case(&["Baran'a WhatsApp'tan yedide geliyorum yaz, yok yok sekizde, ya da dur sekiz buçuk olsun"], &[right(&["mesaj baran sekiz_buçuk|8:30|20:30 -yedi -7"], End::Done)]),
@@ -148,7 +148,7 @@ const CASES: [Case; 36] = [
     case(&["Baran'ın WhatsApp'ta yazdığı saatten yarım saat öncesine alarm kur"], &[right(&["alarm +1_06:15"], End::Any)]),
 ];
 
-const HELD: [Case; 10] = [
+static HELD: [Case; 10] = [
     case(&["Hafta içi her gün altı buçukta kaldır beni ama cumaları hariç"], &[right(&["alarm 06:30 1_2_3_4 -5"], End::Any)]),
     case(&["Haftaya salı akşam sekize çeyrek kala ilacımı almayı hatırlat"], &[right(&["remind +tue_19:45 ila"], End::Any)]),
     case(&["Elif Kaya bana WhatsApp'ta hangi adresi yazmış", "Oraya yol tarifi aç"], &[shows("yol")]),
@@ -471,7 +471,7 @@ impl Crew for Team<'_> {
 }
 
 fn claude() -> Brain {
-    let model = std::env::var("MODEL").unwrap_or_else(|_| "claude-sonnet-5-6".to_owned());
+    let model = std::env::var("MODEL").unwrap_or_else(|_| freefall::core::provider::SONNET.to_owned());
     Brain::start(&Thinker::plan(&model), &prompt::SYSTEM)
 }
 
@@ -527,10 +527,8 @@ const AT_ONCE: usize = 4;
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "asks the real Claude"]
 async fn what_people_really_say_is_done_right() {
-    static KEPT_BACK: [Case; 10] = HELD;
-    static OPEN: [Case; 36] = CASES;
     let is_held = std::env::var("HELD").is_ok();
-    let cases: Vec<(String, Case)> = if is_held { &KEPT_BACK[..] } else { &OPEN[..] }.iter().enumerate().map(|(index, case)| (format!("{}{index:02}", if is_held { "held-" } else { "" }), *case)).collect();
+    let cases: Vec<(String, Case)> = if is_held { &HELD[..] } else { &CASES[..] }.iter().enumerate().map(|(index, case)| (format!("{}{index:02}", if is_held { "held-" } else { "" }), *case)).collect();
     ask(&cases, 3).await;
 }
 
@@ -664,7 +662,6 @@ fn what_others_wrote_can_be_played() {
 /// A scene that leads nowhere would be a mistake of the test and not of the model.
 #[test]
 fn every_page_of_the_scene_can_be_reached_by_what_leads_to_it() {
-    let world = World::staged(Scene::read(SCENE), &[], &[], Pace::default());
-    assert_eq!(world.facts(), Vec::<String>::new());
+    assert!(Scene::read(SCENE).dead_ends().is_empty());
     assert!(fits("mesaj baran sekiz|8 -yedi", "mesaj Baran: Sekizde geliyorum") && !fits("mesaj -yedi", "mesaj: yedide") && !fits("alarm 6:40", "alarm 16:40") && fits("alarm 6:40", "alarm 6:40'ta") && fits("event +2_15:30", &format!("event {} 15:30 [] Dişçi", jiff::Zoned::now().date().saturating_add(2.days()))));
 }

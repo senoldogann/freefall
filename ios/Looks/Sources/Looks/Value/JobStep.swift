@@ -1,6 +1,6 @@
 /// One step of a request that takes several, as the Mac tells about it.
 public struct JobStep: Codable, Hashable, Sendable {
-    public enum State: String, Codable, Hashable, Sendable, CaseIterable {
+    public enum State: String, Codable, Hashable, Sendable {
         case waiting, running, done
         /// Only the owner can go on.
         case parked

@@ -144,7 +144,6 @@ pub async fn serve(udid: &str) -> Result<(), ServeError> {
     let mut brought_back: Option<Instant> = None;
     loop {
         let started = Instant::now();
-        let mut was_attended = false;
         // it may ring or call while it is searched for
         service.hang_bell().await;
         let is_shut_out = was_missing || open.as_ref().is_none_or(Route::is_gone);
@@ -191,7 +190,7 @@ pub async fn serve(udid: &str) -> Result<(), ServeError> {
                         continue;
                     }
                 }
-                was_attended = connected.elapsed() >= ATTENDED;
+                let was_attended = connected.elapsed() >= ATTENDED;
                 tokio::time::sleep(rest(was_attended, service.way.is_hopeful(), started.elapsed())).await;
                 continue;
             }
@@ -207,7 +206,7 @@ pub async fn serve(udid: &str) -> Result<(), ServeError> {
             continue;
         }
         tokio::select! {
-            () = tokio::time::sleep(rest(was_attended, service.way.is_hopeful(), started.elapsed())) => {}
+            () = tokio::time::sleep(rest(false, service.way.is_hopeful(), started.elapsed())) => {}
             () = service.bell.rings() => {
                 info!("the phone rings");
                 service.rang = Some(Instant::now());
@@ -368,19 +367,13 @@ impl Service {
             if came.is_none() {
                 came = self.put_off.pop_front().map(Some);
             }
-            let is_pause = async {
-                match &hearing {
-                    Some((_, last)) => tokio::time::sleep_until((*last + SHORT_PAUSE).into()).await,
-                    None => std::future::pending().await,
-                }
-            };
             let is_speaking = last_word.is_some_and(|last| last.elapsed() < SENTENCE);
             let message = tokio::select! {
                 // what the owner says comes before the next part of a job, which is the last of these
                 biased;
                 () = phone.settle() => None,
-                message = async { match came.take() { Some(message) => message, None => next(&mut app).await } } => Some(message),
-                () = is_pause => {
+                message = async { match came.take() { Some(message) => message, None => next(app.as_mut()).await } } => Some(message),
+                () = pause(&hearing) => {
                     let Some((words, since)) = hearing.take() else { continue };
                     if !self.choices.now().opens_when_asked && phone.is_locked().await? {
                         continue;
@@ -392,7 +385,7 @@ impl Service {
                     let screen = tokio::select! {
                         biased;
                         // an app that is just starting shows nothing for a second or two, and what the owner says goes first
-                        message = next(&mut app) => {
+                        message = next(app.as_mut()) => {
                             came = Some(message);
                             hearing = Some((words, since));
                             continue;
@@ -412,15 +405,7 @@ impl Service {
                         app.send(ToApp::Known { text: words });
                         continue;
                     }
-                    guess = match self.think_ahead(words, Some(screen), guess.take(), &catalog).await {
-                        // it was only a guess: the sentence itself gets a fresh conversation
-                        Err(error) => {
-                            warn!(%error, "thinking ahead failed");
-                            self.talk.start_over();
-                            None
-                        }
-                        Ok(guess) => Some(guess),
-                    };
+                    guess = self.guess_ahead(words, Some(screen), guess.take(), &catalog).await;
                     continue;
                 }
                 told = news.next() => {
@@ -508,9 +493,7 @@ impl Service {
                 }
                 () = std::future::ready(()), if !is_speaking && self.has_work(app.is_some()) => {
                     // whoever does the part takes the place of the Claude that was asked too early
-                    if let Some(guess) = guess.take() {
-                        self.forget(&guess);
-                    }
+                    self.forget(guess.take());
                     self.go_on(Reach::Here(&mut phone), &catalog, app.as_mut()).await?;
                     continue;
                 }
@@ -597,7 +580,7 @@ impl Service {
                     if !self.is_begun(&id) {
                         let page = ahead.page().await.cloned().map(|page| agent::shown(&phone, page, &text));
                         ahead.forget();
-                        let wish = Wish { id: &id, is_watched: true, request: &text, words: &text, is_called, is_new_talk: false, page: page.as_ref(), share: None };
+                        let wish = Wish { id: &id, is_watched: true, request: &text, words: &text, is_called, page: page.as_ref(), share: None };
                         let begun = Instant::now();
                         let result = self.fulfil(wish, guess.take(), Reach::Here(&mut phone), &catalog, app.as_mut()).await?;
                         catalog = self.catalog.clone();
@@ -635,10 +618,8 @@ impl Service {
                     self.watch(Reach::Here(&mut phone), &catalog, app.as_mut()).await?;
                     self.lock_again(&mut phone, app.is_some()).await?;
                     // the phone did it by itself, or he said no more: such a guess must not hold anything up, nor be taken for the same words later
-                    if !is_speaking && hearing.is_none()
-                        && let Some(old) = guess.take()
-                    {
-                        self.forget(&old);
+                    if !is_speaking && hearing.is_none() {
+                        self.forget(guess.take());
                     }
                     self.own_up(app.as_ref())?;
                     if !is_speaking && hearing.is_none() && guess.is_none() && locked.is_none() && came_in.elapsed() > appointment::BEFORE_OWED && !self.has_work(app.is_some()) {
@@ -681,10 +662,32 @@ impl Service {
 }
 
 /// The app's next message, `None` when it has gone. Without an app this never ends.
-async fn next(app: &mut Option<Companion>) -> Option<FromApp> {
+async fn next(app: Option<&mut Companion>) -> Option<FromApp> {
     match app {
         Some(app) => app.incoming.recv().await,
         None => std::future::pending().await,
+    }
+}
+
+/// Waits until the owner has paused long enough that his sentence is over.
+async fn pause(hearing: &Option<(String, Instant)>) {
+    match hearing {
+        Some((_, last)) => tokio::time::sleep_until((*last + SHORT_PAUSE).into()).await,
+        None => std::future::pending().await,
+    }
+}
+
+impl Service {
+    /// Asks whoever thinks early, and starts the talk over when it fails: it was only a guess.
+    async fn guess_ahead(&mut self, words: String, screen: Option<Screen>, last: Option<Guess>, catalog: &Catalog) -> Option<Guess> {
+        match self.think_ahead(words, screen, last, catalog).await {
+            Ok(guess) => Some(guess),
+            Err(error) => {
+                warn!(%error, "thinking ahead failed");
+                self.talk.start_over();
+                None
+            }
+        }
     }
 }
 

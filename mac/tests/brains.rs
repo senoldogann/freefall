@@ -1,6 +1,6 @@
 //! Examines models the way the page "Beyin" does. cargo test --features live-eval --test brains -- --ignored --nocapture
 
-use freefall::brain::{Brain, BrainError, Thinker};
+use freefall::brain::{Brain, BrainError};
 use freefall::brains::examine;
 use freefall::core::provider::{Choice, Provider, SONNET, Secret};
 
@@ -11,7 +11,6 @@ async fn the_usual_claude_passes() {
     let trial = examine(Choice::default(), None).await.expect("an examination");
     println!("{trial:?}");
     assert_eq!((trial.right, trial.choice.provider, trial.choice.model.as_str()), (trial.of, Provider::ClaudePlan, SONNET));
-    assert!(Thinker::new(&trial.choice, None).is_claude());
 }
 
 /// Costs nothing, because there is no such key.

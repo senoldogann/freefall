@@ -1,4 +1,3 @@
-import Foundation
 import Looks
 
 /// How well one colour can be read on another, from 1 to 21, as the Web Content Accessibility Guidelines measure it.

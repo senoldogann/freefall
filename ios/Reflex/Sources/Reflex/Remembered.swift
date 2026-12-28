@@ -1,5 +1,3 @@
-import Foundation
-
 /// One thing the Mac remembers about the owner, said to him.
 public struct Remembered: Codable, Identifiable, Equatable, Sendable {
     public enum Kind: String, Codable, CaseIterable, Sendable {

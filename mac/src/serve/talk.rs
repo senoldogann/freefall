@@ -104,9 +104,7 @@ impl Service {
     /// Without a screen nobody can enter the phone.
     pub(super) async fn think_ahead(&mut self, words: String, screen: Option<Screen>, last: Option<Guess>, catalog: &Catalog) -> Result<Guess, BrainError> {
         let begun = last.as_ref().map_or(0, |last| last.searches);
-        if let Some(last) = last {
-            self.forget(&last);
-        }
+        self.forget(last);
         let is_following = self.talk.goes_on();
         let facts = self.keeper.tell(&words, is_following, now().date());
         // without a screen he goes nowhere
@@ -124,8 +122,8 @@ impl Service {
     }
 
     /// A wrong guess must not become part of a new talk. In one that goes on it is just one more thing that was said.
-    pub(super) fn forget(&mut self, guess: &Guess) {
-        if !guess.is_following {
+    pub(super) fn forget(&mut self, guess: Option<Guess>) {
+        if guess.is_some_and(|guess| !guess.is_following) {
             self.talk.start_over();
         }
     }

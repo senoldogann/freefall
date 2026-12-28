@@ -79,33 +79,14 @@ extension Swatch {
     fileprivate var atNight: Swatch { Swatch(night: dark, contrast: darkContrast) }
 }
 
-extension TypeStyle {
-    static func kit(display: Family, reading: Family = .sanFrancisco) -> TypeStyle {
-        TypeStyle(
-            wordmark: Cut(display, .headline, .semibold),
-            state: Cut(reading, .headline, .semibold),
-            sentence: Cut(display, .title2, .semibold),
-            question: Cut(display, .title, .semibold),
-            place: Cut(reading, .title3, .regular),
-            heading: Cut(reading, .headline, .semibold),
-            body: Cut(reading, .body, .regular),
-            detail: Cut(reading, .subheadline, .regular),
-            label: Cut(reading, .subheadline, .semibold),
-            number: Cut(display, .largeTitle, .semibold)
-        )
-    }
-}
-
 extension Motion {
-    static func kit(settle: Animation = .spring(duration: 0.7, bounce: 0.22), entrance: Entrance = .rise(18), listening: Double? = 30, working: Double? = 24) -> Motion {
-        Motion(
-            settle: settle,
-            flow: .smooth(duration: 0.45),
-            quick: .smooth(duration: 0.28),
-            drift: .smooth(duration: 1.1),
-            entrance: entrance,
-            wording: .fade,
-            stageRate: StageRate(listening: listening, working: working, asking: 12)
-        )
-    }
+    static let kit = Motion(
+        settle: .spring(duration: 0.7, bounce: 0.22),
+        flow: .smooth(duration: 0.45),
+        quick: .smooth(duration: 0.28),
+        drift: .smooth(duration: 1.1),
+        entrance: .rise(18),
+        wording: .fade,
+        stageRate: StageRate(listening: 30, working: 24, asking: 12)
+    )
 }

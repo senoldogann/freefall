@@ -59,7 +59,8 @@ public extension Look {
 
 enum DotsDrawing: Drawing {
     static func stage(_ flight: Flight) -> some View { DotsStage(flight: flight) }
-    static func backdrop(_ flight: Flight) -> some View { DotsBackdrop() }
+    /// The housing, which shows between the tiles.
+    static func backdrop(_ flight: Flight) -> some View { Rectangle().fill(.ground) }
     static func badge(_ flight: Flight) -> some View { DotsBadge(flight: flight) }
     static func mark(_ flight: Flight) -> some View { DotsMark(flight: flight) }
     static func home(_ parts: HomeParts) -> some View { DotsHome(parts: parts) }

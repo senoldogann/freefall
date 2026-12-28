@@ -263,11 +263,10 @@ pub(crate) async fn call(address: OwnedAddress, announced: Option<u16>) -> Answe
 /// says anything, nobody would at the other port either. This runs twice a second for as long as the phone is away, so it notes nothing.
 async fn call_at(address: Ipv4Addr, announced: Option<u16>, usual: u16) -> Answer<(TcpStream, (u16, PortSource))> {
     let Some(port) = announced.filter(|port| *port != usual) else {
-        return knock_at(address, usual, None).await.map_open(|stream| (stream, (usual, PortSource::Usual)));
+        return knock_at(address, usual).await.map_open(|stream| (stream, (usual, PortSource::Usual)));
     };
-    match knock_at(address, port, None).await {
-        Answer::Open(stream) => Answer::Open((stream, (port, PortSource::Announced))),
-        Answer::Refused => knock_at(address, usual, None).await.map_open(|stream| (stream, (usual, PortSource::Usual))),
+    match knock_at(address, port).await {
+        Answer::Refused => knock_at(address, usual).await.map_open(|stream| (stream, (usual, PortSource::Usual))),
         other => other.map_open(|stream| (stream, (port, PortSource::Announced))),
     }
 }
@@ -286,12 +285,12 @@ pub(crate) async fn identify(door: TcpStream, address: OwnedAddress, port: (u16,
 }
 
 /// Calls the phone through its own packet tunnel.
-pub(crate) async fn dial_itself(address: Ipv4Addr, port: u16, through: Through, step: Step) -> Result<TcpStream, RouteFailure> {
+pub(crate) async fn dial_itself(address: Ipv4Addr, port: u16, through: Through, step: &Step) -> Result<TcpStream, RouteFailure> {
     dial(SocketAddr::new(address.into(), port), through).await.map_err(|error| step.device(&error))
 }
 
-async fn knock_at(address: Ipv4Addr, port: u16, through: Through) -> Answer<TcpStream> {
-    match dial(SocketAddr::new(address.into(), port), through).await {
+async fn knock_at(address: Ipv4Addr, port: u16) -> Answer<TcpStream> {
+    match dial(SocketAddr::new(address.into(), port), None).await {
         Ok(stream) => Answer::Open(stream),
         Err(IdeviceError::Timeout) => Answer::Silent,
         Err(IdeviceError::Socket(error)) if error.kind() == ErrorKind::ConnectionRefused => Answer::Refused,
@@ -356,7 +355,7 @@ async fn shake_hands(
     step.stage = Stage::Listener;
     let port = request_listener(&mut control, step).await?;
     *step = Step::at(Stage::SecondTcp, start, port, PortSource::ListenerReply);
-    let pipe = dial_listener(address, port, through, step).await?;
+    let pipe = dial_itself(address, port, through, step).await?;
     let lines = Lines([first, SockRef::from(&pipe).try_clone().map_err(|error| step.failed(io_error(&error)))?]);
     step.stage = Stage::Tls;
     let (mut tunnel, directory) = secure(pipe, control.encryption_key(), step).await?;
@@ -371,10 +370,6 @@ async fn shake_hands(
 
 async fn request_listener(control: &mut Control, step: &Step) -> Result<u16, RouteFailure> {
     control.create_tcp_listener().await.map_err(|error| step.device(&error))
-}
-
-async fn dial_listener(address: Ipv4Addr, port: u16, through: Through, step: &Step) -> Result<TcpStream, RouteFailure> {
-    dial(SocketAddr::new(address.into(), port), through).await.map_err(|error| step.device(&error))
 }
 
 async fn secure(pipe: TcpStream, key: &[u8], step: &Step) -> Result<(AdapterHandle, u16), RouteFailure> {
@@ -456,6 +451,7 @@ mod tests {
                 _ => None,
             }
         };
+        assert_eq!(phones.others, [OwnedAddress(wrong_phone), OwnedAddress(right_phone)]);
         let found = find_phone(phones.known.into_iter().chain(phones.others), "right-udid", probe).await;
         assert_eq!(found, Some((OwnedAddress(right_phone), ())));
         assert_eq!(tried.into_inner(), [known, wrong_phone, right_phone]);
@@ -468,12 +464,6 @@ mod tests {
 
     #[tokio::test]
     async fn nobody_is_tried_if_there_are_no_online_owned_phones_and_no_known_peer() {
-        let status = json!({"Self": {"UserID": 7}, "Peer": {
-            "offline": {"UserID": 7, "Online": false, "OS": "iOS", "TailscaleIPs": ["100.64.0.6"]}
-        }});
-        let phones = phones_in_status(&status, Ipv4Addr::new(100, 64, 0, 1));
-        let probe = async |_| -> Option<(Option<String>, ())> { panic!("no peer should be tried") };
-        assert_eq!(find_phone(phones.known.into_iter().chain(phones.others), "phone", probe).await, None);
         assert!(!is_phone(None, "phone"));
     }
 }

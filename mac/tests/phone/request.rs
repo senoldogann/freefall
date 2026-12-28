@@ -5,11 +5,10 @@ use freefall::brain::BrainError;
 use freefall::consent::{AskOwner, Consent, Judge};
 use freefall::core::atlas::{Atlas, Told};
 use freefall::core::guard::{Limits, Mode};
-use freefall::core::job::Job;
 use freefall::jobs::Book;
 use freefall::ports::{Device, Mind};
 use freefall::seal::Seal;
-use freefall::store::{Keep, Layouts, Plans, StoreError};
+use freefall::store::{Layouts, Passing, Plans};
 use tokio::sync::watch;
 
 use super::{Fate, World, catalog, nowhere};
@@ -48,19 +47,6 @@ impl Mind for Voice {
     }
 }
 
-/// No job is kept here.
-pub struct Nowhere;
-
-impl Keep for Nowhere {
-    fn all(&self) -> &[Job] {
-        &[]
-    }
-
-    fn replace(&mut self, _jobs: Vec<Job>) -> Result<(), StoreError> {
-        Ok(())
-    }
-}
-
 /// Who works on a request, and what stays from one to the next.
 pub struct Team {
     pub claude: Voice,
@@ -85,7 +71,7 @@ pub async fn carry_out(world: &World, said: &str, known: Vec<String>, team: &mut
 
 /// The same on whatever phone, with our app on it if there is one.
 pub async fn carry_out_on(phone: &mut impl Device, said: &str, known: Vec<String>, hands: Option<Hands>, team: &mut Team) -> Report {
-    let mut no_jobs = Nowhere;
+    let mut no_jobs = Passing::default();
     let mut plans = Plans::load_from(&nowhere(), &Seal::new(&[7; 32])).expect("no plans");
     let (_stop, stopped) = watch::channel(false);
     let Team { claude, judge, owner, layouts, atlas } = team;

@@ -139,9 +139,8 @@ pub fn handed_over(ledger: &[Entry]) -> Vec<Entry> {
 /// The same for one that broke off. `seen` is when the last step began that the phone answered: what was pressed before that is done, and what
 /// was pressed last nobody knows.
 pub fn broken_off(ledger: &[Entry], seen: Option<DateTime>) -> Vec<Entry> {
-    let is_followed = |entry: &Entry| entry.state == State::Pressed && seen.is_some_and(|seen| entry.at < seen);
     let state = |entry: &Entry| match entry.state {
-        State::Pressed if is_followed(entry) => State::Confirmed,
+        State::Pressed if seen.is_some_and(|seen| entry.at < seen) => State::Confirmed,
         State::Pressed => State::Unknown,
         state => state,
     };

@@ -1,4 +1,3 @@
-import Foundation
 import Looks
 
 /// Invented moments of the app, one for every phase. All names and texts are made up.
