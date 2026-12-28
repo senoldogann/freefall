@@ -10,6 +10,8 @@ final class Ear {
     enum Failure: Error {
         /// iOS did not open the microphone, usually because the app is not in front.
         case closed(String)
+        /// Something that goes before us has it, as a phone call does. In front it is no different (four of four tries, 2026-12-28).
+        case busy
         case notAllowed
         case noTurkish
         /// The app would have to come to the front for it, which iOS does not allow on a locked phone.
@@ -277,11 +279,20 @@ final class Ear {
     }
 }
 
+extension Ear.Failure {
+    /// Why iOS did not open the microphone.
+    init(opening error: any Error) {
+        let error = error as NSError
+        self = error.domain == NSOSStatusErrorDomain && error.code == AVAudioSession.ErrorCode.insufficientPriority.rawValue ? .busy : .closed("\(error)")
+    }
+}
+
 /// What the owner reads, in the app and from iOS after a press on a button.
 extension Ear.Failure: CustomLocalizedStringResourceConvertible {
     var localizedStringResource: LocalizedStringResource {
         switch self {
         case .closed: "Mikrofon şu an başka bir uygulamada olabilir."
+        case .busy: "Mikrofon şu an bir görüşmede. Bitince yeniden söyle."
         case .notAllowed: "Mikrofona izin vermen gerekiyor: Ayarlar, Uygulamalar, Freefall, Mikrofon."
         case .noTurkish: "Bu iPhone'da Türkçe dikte bulunamadı."
         case .locked: "Telefonun kilidini açıp yeniden dene."
@@ -327,7 +338,7 @@ private actor Microphone {
             try engine.start()
         } catch {
             close()
-            throw .closed("\(error)")
+            throw Ear.Failure(opening: error)
         }
     }
 
