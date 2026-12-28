@@ -100,6 +100,8 @@ final class Assistant {
     @ObservationIgnored let visitor = Visitor()
     /// Into this phone by its own tunnel, where the Mac cannot come in.
     @ObservationIgnored let ownWay = OwnWay()
+    /// Where no Mac was ever paired, the agent works in this app.
+    @ObservationIgnored let here = Here()
     @ObservationIgnored private var locked: ContinuousClock.Instant?
     /// iOS says so a moment before it is so. Asked each time and not kept from the start: this is made in `App.init`, where there is no
     /// `UIApplication` yet, and nobody answers no (OneSignal-iOS-SDK #1677). So every phone counted as locked (2026-12-26).
@@ -201,6 +203,11 @@ final class Assistant {
         link.onChange = { [weak self] in self?.macCame($0) }
         link.onReplacement = { [weak self] in self?.pairingChanged() }
         ownWay.onChange = { [weak self] in self?.ownWayChanged() }
+        here.onMessage = { [weak self] in self?.take($0) }
+        here.isAlone = { [link] in link.pairing == .missing }
+        here.isReady = { [weak self] in self?.canWork == true }
+        here.work = { [ownWay] in await ownWay.work($0) }
+        here.apps = { [ownWay] in await ownWay.apps() }
         memory.onCorrection = { [weak self] in self?.link.send(.memory($0)) }
         brains.onWish = { [weak self] in self?.link.send(.brain($0)) }
         mouth.onNote = { [link] in link.send(.note($0)) }
@@ -209,6 +216,8 @@ final class Assistant {
             NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
                 MainActor.assumeIsolated {
                     self?.locked = isLocked ? .now : nil
+                    // whoever finds the locked phone must not agree to what its owner was asked
+                    if isLocked, self?.here.request != nil, self?.phase == .asking { self?.answer(false) }
                     self?.link.send(.note("iOS says that it is \(isLocked ? "about to be locked" : "open"), its lock state is \(LockState.raw.map(String.init) ?? "not told")"))
                     self?.ownWayChanged()
                 }
@@ -686,7 +695,7 @@ final class Assistant {
         guard phase == .asking else { return }
         mouth.hush()
         if deciding != nil { return settle(isGiven) }
-        if let inquiry { link.send(.consent(isGiven, to: inquiry.id)) }
+        if let inquiry { tellWhoeverWorks(.consent(isGiven, to: inquiry.id)) }
         agreedTo = isGiven ? inquiry?.id : nil
         inquiry = nil
         show(.working, isGiven ? "Tamam, yapıyorum" : "Peki, yapmıyorum")
@@ -735,7 +744,7 @@ final class Assistant {
         if phase == .listening, returnToJob() { return }
         if phase == .working || phase == .asking, let id = shownJob?.id ?? errand?.id.uuidString {
             stopped = id
-            link.send(.stop(id))
+            tellWhoeverWorks(.stop(id))
         }
         if shownJob != nil { job = nil }
         errand = nil
@@ -936,7 +945,23 @@ final class Assistant {
         (self.errand, wasSent, wasTaken, lostAt) = (errand, false, false, nil)
         mouth.holdBreath()
         show(.working, heard)
-        if link.isConnected { hand(errand) } else if link.pairing == .missing { stopWaiting() } else { waitForMac() }
+        if link.isConnected { hand(errand) } else if here.isAlone() { doHere(errand) } else { waitForMac() }
+    }
+
+    /// Without any Mac. What the phone cannot do alone yet is told as before.
+    private func doHere(_ errand: Errand) {
+        let mode = trust.current(at: .now).mode
+        Task {
+            let hasBegun = await here.begin(errand, mode: mode)
+            // he may have stopped it meanwhile
+            guard self.errand == errand else { return here.hear(.stop(errand.id.uuidString)) }
+            if !hasBegun { stopWaiting() }
+        }
+    }
+
+    /// The agent in this app if it has a request, and otherwise the Mac.
+    private func tellWhoeverWorks(_ message: ToMac) {
+        if here.request != nil { here.hear(message) } else { link.send(message) }
     }
 
     private func hand(_ errand: Errand) {
@@ -1010,7 +1035,8 @@ final class Assistant {
     }
 
     private func pairingChanged() {
-        let hadOldWork = shownJob != nil || left != nil || (errand != nil && wasSent) || (phase == .asking && deciding == nil)
+        // what is being done in this app has nothing to do with a Mac, and no Mac may do it once more
+        let hadOldWork = here.request == nil && (shownJob != nil || left != nil || (errand != nil && wasSent) || (phase == .asking && deciding == nil))
         job = nil
         stopped = nil
         // another Mac must not do again what the one before may have done
@@ -1055,7 +1081,7 @@ final class Assistant {
         }
         job?.need = nil
         // what the phone does or asks by itself has no need of the Mac, even while a job of the Mac is under way
-        guard phase == .working || phase == .asking, errand != nil || shownJob != nil else { return }
+        guard here.request == nil, phase == .working || phase == .asking, errand != nil || shownJob != nil else { return }
         waiting?.cancel()
         // the Mac hears a yes only on the line on which it asked; what a job needs it asks again on the next one
         if inquiry != nil, deciding == nil {
@@ -1243,7 +1269,7 @@ final class Assistant {
     private func tell(_ id: String, _ task: Task<ToMac.Outcome?, Never>) {
         let pairing = link.pairingID
         Task {
-            if let outcome = await task.value, link.pairingID == pairing { link.send(.did(id, outcome)) }
+            if let outcome = await task.value, link.pairingID == pairing { tellWhoeverWorks(.did(id, outcome)) }
         }
     }
 

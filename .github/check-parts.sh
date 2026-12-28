@@ -11,7 +11,7 @@ while IFS= read -r -d '' file; do
     tailnet/*) tailnet=true ;;
     ios/Reflex/*) packages=true; mac=true ;; # shared Rust test fixture
     ios/*) packages=true ;; # Looks reads project.yml and the app icons
-    voice/*) ;; # built by the app job
+    voice/*|engine/*) ;; # built by the app job
     *) mac=true; tailnet=true; packages=true ;;
   esac
 done

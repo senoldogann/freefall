@@ -4,8 +4,7 @@ source ${0:A:h}/env.sh
 trap - EXIT INT TERM
 log=$CACHE/test-app.log
 # as on GitHub: quickly built is enough for tests
-(cd $ROOT/voice && PATH=~/.cargo/bin:$PATH IPHONEOS_DEPLOYMENT_TARGET=27.0 CARGO_TARGET_DIR=$CACHE/target-voice \
-  cargo +stable build --quiet --release --lib --target aarch64-apple-ios-sim --config 'profile.release.lto=false' --config 'profile.release.codegen-units=16' --config 'profile.release.opt-level=0') || exit 1
+(build_engine aarch64-apple-ios-sim --config 'profile.release.lto=false' --config 'profile.release.codegen-units=16' --config 'profile.release.opt-level=0') || exit 1
 # Only the phone needs the smallest possible tunnel. Keep these settings local to this build.
 CARGO_PROFILE_RELEASE_LTO=off CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16 CARGO_PROFILE_RELEASE_OPT_LEVEL=0 \
   build_route aarch64-apple-ios-sim || exit 1

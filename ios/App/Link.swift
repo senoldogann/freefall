@@ -156,8 +156,8 @@ struct FromMac: Decodable {
     let text: String?
     /// What is being done just now, for its sign.
     let doing: Doing?
-    /// The errand this is about.
-    let task: String?
+    /// The errand this is about. The agent in the app does only one and does not say so (`Here`).
+    var task: String?
     let nonce: String?
     let proof: String?
     let secureVersion: Int?
