@@ -22,6 +22,9 @@ const SEARCH: &str = "Ara";
 /// How long a name may take to appear where something else can be tried if it does not.
 const GLIMPSE: Duration = Duration::from_millis(300);
 
+/// How long a page that stays in place still counts as sliding: a list row can be selected for a moment before its page is pushed, which looks the same. The number is a guess until a phone has shown it.
+const IN_PLACE_QUIET: Duration = Duration::from_millis(250);
+
 /// Scrolling for a name ends after this long: a list of settings is through by then, and a feed has no end.
 pub(super) const LONGEST_SEARCH: Duration = Duration::from_millis(2500);
 
@@ -116,20 +119,27 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         let start = Instant::now();
         let mut still_since = start;
         loop {
-            // while one page slides over the other, both can be read
-            let is_sliding = self.moving.as_ref().is_some_and(|moving| moving.since.elapsed() < QUIET);
-            let is_leaving = |item: &Item| is_sliding && self.moving.as_ref().is_some_and(|moving| moving.from.items.iter().any(|old| old.object == item.object));
+            // while one page slides over the other, both can be read; one that stayed in place is sliding only for a moment, unless what was found cannot be undone
+            let in_place = self.moving.as_ref().is_some_and(|moving| Self::stays_in_place(&self.now, &moving.from));
+            let is_sliding_for = |wait: Duration| self.moving.as_ref().is_some_and(|moving| moving.since.elapsed() < wait);
+            let stays_short = |item: &Item| in_place && guard::risk_of_item(item, &self.now).is_none();
+            let is_leaving = |item: &Item| {
+                let wait = if stays_short(item) { IN_PLACE_QUIET } else { QUIET };
+                is_sliding_for(wait) && self.moving.as_ref().is_some_and(|moving| moving.from.items.iter().any(|old| old.object == item.object))
+            };
             // an app that is still starting shows nothing, which does not mean that something is missing on its page
             let is_blank = self.now.items.is_empty() && self.moving.as_ref().is_some_and(|moving| moving.since.elapsed() < ARRIVAL);
             let is_over = (still_since.elapsed() >= hold && !self.now.is_loading && !is_blank) || start.elapsed() >= ARRIVAL;
-            match screen::find_to_press(name, &self.now) {
-                Found::One(item) if is_leaving(item) => {}
+            let wait = match screen::find_to_press(name, &self.now) {
+                Found::One(item) if is_leaving(item) => {
+                    if stays_short(item) { IN_PLACE_QUIET } else { QUIET }
+                }
                 // "Sil" is not "Sil: Helsinki": what cannot be undone is pressed only under its own name
                 Found::One(item) if !screen::is_named(item, name) && guard::risk_of_item(item, &self.now).is_some_and(|risk| risk != Risk::Setting) => {
                     return refuse(format!("there is no \"{name}\", only \"{}\"; use its number or its full name if you mean that", item.label));
                 }
                 Found::One(item) => return Ok(Some(item.clone())),
-                Found::Several(_) if is_sliding => {}
+                Found::Several(_) if is_sliding_for(QUIET) => QUIET,
                 Found::Several(items) => {
                     if items.iter().all(|item| item.label == items[0].label) {
                         return refuse(format!("\"{}\" stands there {} times; find the one in the right row and use its number", items[0].label, items.len()));
@@ -138,9 +148,12 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
                     return refuse(format!("several things fit: {}", names.join(", ")));
                 }
                 Found::None if is_over => return Ok(None),
-                Found::None => {}
-            }
-            let left = if is_sliding { QUIET.saturating_sub(self.moving.as_ref().map_or(QUIET, |moving| moving.since.elapsed())) } else { hold.saturating_sub(still_since.elapsed()) };
+                Found::None => {
+                    if in_place { IN_PLACE_QUIET } else { QUIET }
+                }
+            };
+            let is_sliding = is_sliding_for(wait);
+            let left = if is_sliding { wait.saturating_sub(self.moving.as_ref().map_or(wait, |moving| moving.since.elapsed())) } else { hold.saturating_sub(still_since.elapsed()) };
             let next = self.glance_on(left).await?;
             let last = std::mem::replace(&mut self.now, next);
             if !screen::reads_the_same(&self.now, &last) {
@@ -196,6 +209,12 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         self.phone.touch(Spot { x: 0.25, y: 0.012 }, Duration::ZERO).await?;
         self.steps.push(Step::Top);
         Ok(self.stir(QUIET_SCROLL).await?)
+    }
+
+    fn stays_in_place(now: &Screen, before: &Screen) -> bool {
+        now.items.len() == before.items.len()
+            && now.items.iter().all(|item| before.items.iter().any(|old| old.object == item.object))
+            && before.items.iter().all(|item| now.items.iter().any(|new| new.object == item.object))
     }
 
     pub(super) fn spot(&self, item: &Item) -> Spot {

@@ -10,7 +10,7 @@
 //! [reklam, >2] *button Kapat -> -reklam    only with this flag and after two seconds; the star: it is selected
 //! ```
 //!
-//! What a press does, one after another between ";": the name of a page, `back`, `=page` in place of this one, `+flag`, `-flag`, `!fact`
+//! What a press does, one after another between ";": the name of a page, `back`, `=page` in place of this one, `later 200 page` to push it after 200 ms at the next read or before the next press, `+flag`, `-flag`, `!fact`
 //! that happened, `say text` that stands there from then on, `set name = value` on whichever page, `pick` to select it, `clear` to
 //! empty the fields. `{Name}` is what stands in that field. A flag can be the name of a field that has something in it, and `none` means
 //! that nothing was found.
@@ -90,7 +90,10 @@ impl Scene {
     /// Lines that lead to a page that is not there, or are of no kind there is.
     pub fn dead_ends(&self) -> Vec<String> {
         const KINDS: [&str; 13] = ["title", "text", "button", "back", "off", "link", "tab", "field", "password", "search", "switch", "image", "spinner"];
-        let is_known = |step: &str| step.is_empty() || step.starts_with(['!', '+', '-']) || step.starts_with("say ") || step.starts_with("set ") || ["back", "clear", "unfocus", "pick", "turn"].contains(&step) || self.has_page(step.trim_start_matches('='));
+        let is_known = |step: &str| {
+            let is_later = step.strip_prefix("later ").and_then(|rest| rest.split_once(' ')).is_some_and(|(ms, page)| ms.parse::<u64>().is_ok() && self.has_page(page));
+            is_later || step.is_empty() || step.starts_with(['!', '+', '-']) || step.starts_with("say ") || step.starts_with("set ") || ["back", "clear", "unfocus", "pick", "turn"].contains(&step) || self.has_page(step.trim_start_matches('='))
+        };
         let lines = self.pages.iter().flat_map(|(name, page)| page.lines.iter().map(move |line| (name, line)));
         lines.flat_map(|(name, line)| {
             let kind = (!KINDS.contains(&line.kind.as_str())).then(|| format!("page {name}: nothing is called {}", line.kind));
@@ -243,6 +246,8 @@ impl State {
                 self.said_there.entry(page.clone()).or_default().push(said.to_owned());
             } else if let Some((name, value)) = step.strip_prefix("set ").and_then(|step| step.split_once(" = ")) {
                 self.turned.insert(name.to_owned(), value.to_owned());
+            } else if let Some((ms, page)) = step.strip_prefix("later ").and_then(|step| step.split_once(' ')) {
+                self.go_later(ms.parse().expect("milliseconds"), page);
             } else {
                 match step {
                     "back" => drop(self.leave()),
