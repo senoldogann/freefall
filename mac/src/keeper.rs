@@ -71,9 +71,9 @@ impl Keeper {
 
     fn at(folder: &Path, seal: &Seal, thinker: Thinker) -> Result<Self, StoreError> {
         Ok(Self {
-            facts: Facts::at(folder, seal)?,
+            facts: Facts::load_from(folder, seal)?,
             usage: Usage::at(folder, seal)?,
-            maps: Maps::at(folder, seal)?,
+            maps: Maps::load_from(folder, seal)?,
             catalog: Catalog::default(),
             talk: Vec::new(),
             looked_through: 0,
@@ -120,6 +120,11 @@ impl Keeper {
     /// The model was not needed after all, so it has heard nothing.
     pub fn untell(&mut self) {
         self.told = std::mem::take(&mut self.told_before);
+    }
+
+    /// All that is remembered about him, and the maps of his apps.
+    pub fn everything(&self) -> (&Memory, &Atlas) {
+        (self.facts.now(), self.maps.now())
     }
 
     pub fn page(&self, habits: &Habits, today: Date) -> Page {
@@ -416,7 +421,7 @@ impl Keeper {
 }
 
 /// The maps without what is called like something that is not known any more.
-fn unmarked(atlas: &Atlas, traces: &Traces, texts: &[&str]) -> Atlas {
+pub(crate) fn unmarked(atlas: &Atlas, traces: &Traces, texts: &[&str]) -> Atlas {
     let words: Vec<&str> = traces.names.iter().chain(&traces.things).map(String::as_str).chain(texts.iter().copied()).collect();
     atlas::without(atlas, &Said::new(&words))
 }
@@ -454,7 +459,7 @@ mod tests {
         let mut keeper = Keeper::at(&folder.0, &seal(), Thinker::plan("")).expect("empty");
         let app = |bundle_id: &str, name: &str| App { bundle_id: bundle_id.into(), name: name.into(), schemes: Vec::new() };
         keeper.meet(&Catalog::new(vec![app("com.spotify.client", "Spotify"), app("net.whatsapp.WhatsApp", "WhatsApp"), app("com.apple.Health", "Health"), app("fi.op.mobiili.universal", "OP")]));
-        let habits = Habits::at(&folder.0, &seal()).expect("empty");
+        let habits = Habits::load_from(&folder.0, &seal()).expect("empty");
         Home { folder, keeper, habits }
     }
 

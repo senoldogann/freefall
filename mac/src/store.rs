@@ -4,6 +4,7 @@
 //! Plans and habits were in plain files before there were sealed ones. They stay there, where the version before finds
 //! them, until this one is installed in its place (`seal_up`), and go back there for a version before it (`unseal`).
 
+use std::collections::BTreeMap;
 use std::io::Write;
 use std::os::unix::fs::OpenOptionsExt;
 use std::net::Ipv4Addr;
@@ -19,6 +20,7 @@ use sha2::Sha256;
 use crate::brains::Kept;
 #[cfg(feature = "direct")]
 use crate::brain::{Count, Till};
+use crate::core::along::Prints;
 use crate::core::atlas::Atlas;
 use crate::core::catalog::App;
 use crate::core::fact::Memory;
@@ -374,10 +376,10 @@ pub struct Habits(Shelf<Vec<Habit>>);
 
 impl Habits {
     pub fn load(seal: &Seal) -> Result<Self, StoreError> {
-        Self::at(&folder(), seal)
+        Self::load_from(&folder(), seal)
     }
 
-    pub(crate) fn at(folder: &Path, seal: &Seal) -> Result<Self, StoreError> {
+    pub fn load_from(folder: &Path, seal: &Seal) -> Result<Self, StoreError> {
         Shelf::unseal(folder, "habits", seal).map(Self)
     }
 
@@ -403,6 +405,11 @@ impl Habits {
 
     pub fn forget(&mut self, pattern: &str) -> Result<(), StoreError> {
         self.0.replace(habit::forgotten(self.all(), pattern))
+    }
+
+    /// Puts these in the place of all.
+    pub fn take_over(&mut self, habits: Vec<Habit>) -> Result<(), StoreError> {
+        if habits == self.all() { Ok(()) } else { self.0.replace(habits) }
     }
 
     /// Leaves only these.
@@ -486,7 +493,7 @@ impl Apps {
 pub struct Facts(Shelf<Memory>);
 
 impl Facts {
-    pub(crate) fn at(folder: &Path, seal: &Seal) -> Result<Self, StoreError> {
+    pub fn load_from(folder: &Path, seal: &Seal) -> Result<Self, StoreError> {
         Shelf::sealed(folder, "facts", seal).map(Self)
     }
 
@@ -506,7 +513,7 @@ pub struct Maps {
 }
 
 impl Maps {
-    pub(crate) fn at(folder: &Path, seal: &Seal) -> Result<Self, StoreError> {
+    pub fn load_from(folder: &Path, seal: &Seal) -> Result<Self, StoreError> {
         Ok(Self { shelf: Shelf::sealed(folder, "maps", seal)?, is_written: true })
     }
 
@@ -535,6 +542,49 @@ impl Maps {
         // this must not stay there, so it is tried once more
         self.is_written = done.is_ok();
         done
+    }
+}
+
+/// Which memory of his this is: a number made up the first time somebody asks. Files that begin anew, because their key is lost, are another one, and what is not
+/// in them was not forgotten.
+pub(crate) fn origin(folder: &Path, seal: &Seal) -> Result<String, StoreError> {
+    let mut shelf = Shelf::<Option<String>>::sealed(folder, "origin", seal)?;
+    if let Some(origin) = &shelf.content {
+        return Ok(origin.clone());
+    }
+    let origin = format!("{:032x}", rand::random::<u128>());
+    shelf.replace(Some(origin.clone()))?;
+    Ok(origin)
+}
+
+/// What the Mac had when the phone took it over last (`crate::along`), in prints of which nobody learns what it was.
+pub(crate) struct Taken(Shelf<Last>);
+
+#[derive(Debug, Default, PartialEq, Serialize, Deserialize)]
+struct Last {
+    /// Of `origin`
+    from: String,
+    /// By the name of their file.
+    prints: BTreeMap<String, Prints>,
+}
+
+impl Taken {
+    pub fn at(folder: &Path, seal: &Seal) -> Result<Self, StoreError> {
+        Shelf::sealed(folder, "taken", seal).map(Self)
+    }
+
+    /// Of one kind. Nothing if it was another memory, or never.
+    pub fn of(&self, origin: &str, kind: &str) -> Prints {
+        let Last { from, prints } = &self.0.content;
+        prints.get(kind).filter(|_| from == origin).cloned().unwrap_or_default()
+    }
+
+    /// Other kinds stay as they were if it is the same memory.
+    pub fn keep(&mut self, origin: &str, news: BTreeMap<String, Prints>) -> Result<(), StoreError> {
+        let Last { from, prints } = &self.0.content;
+        let old = prints.iter().filter(|_| from == origin).map(|(kind, prints)| (kind.clone(), prints.clone()));
+        let last = Last { from: origin.to_owned(), prints: old.chain(news).collect() };
+        if last == self.0.content { Ok(()) } else { self.0.replace(last) }
     }
 }
 
@@ -868,7 +918,7 @@ pub(crate) mod tests {
     }
 
     fn known(folder: &Folder) -> Vec<Habit> {
-        Habits::at(&folder.0, &seal()).expect("opened").all().to_vec()
+        Habits::load_from(&folder.0, &seal()).expect("opened").all().to_vec()
     }
 
     fn file(folder: &Folder, name: &str) -> Vec<u8> {
@@ -878,7 +928,7 @@ pub(crate) mod tests {
     #[test]
     fn a_version_that_is_only_tried_leaves_the_files_to_the_one_before() {
         let folder = before();
-        let mut tried = Habits::at(&folder.0, &seal()).expect("opened");
+        let mut tried = Habits::load_from(&folder.0, &seal()).expect("opened");
         assert_eq!(tried.all(), habits());
         tried.learn("müzik aç", vec!["open \"Spotify\"".into()], DateTime::default()).expect("written");
         assert_eq!(folder.files(), PLAIN);
@@ -923,7 +973,7 @@ pub(crate) mod tests {
     #[test]
     fn what_is_replaced_is_gone_from_the_file() {
         let folder = Folder::new();
-        let mut kept = Habits::at(&folder.0, &seal()).expect("empty");
+        let mut kept = Habits::load_from(&folder.0, &seal()).expect("empty");
         assert!(kept.all().is_empty() && folder.files().is_empty());
         kept.keep(habits()).expect("written");
         kept.keep(Vec::new()).expect("written");
@@ -954,7 +1004,7 @@ pub(crate) mod tests {
         let (folder, other) = (before(), Seal::new(&[8; 32]));
         seal_up(&folder.0, &seal()).expect("sealed");
         let sealed = file(&folder, "habits.sealed");
-        assert!(matches!(Habits::at(&folder.0, &other), Err(StoreError::Sealed { .. })));
+        assert!(matches!(Habits::load_from(&folder.0, &other), Err(StoreError::Sealed { .. })));
         assert!(matches!(unseal(&folder.0, &other), Err(StoreError::Sealed { .. })));
         assert_eq!((file(&folder, "habits.sealed"), folder.files()), (sealed, SEALED.map(str::to_owned).to_vec()));
         // only when the key is lost for good they step aside
@@ -962,6 +1012,6 @@ pub(crate) mod tests {
         assert_eq!(folder.files(), ["habits.lost", "plans.lost"]);
         // a damaged plain file is no reason to begin anew either
         std::fs::write(folder.0.join("habits.json"), "[{").expect("written");
-        assert!(matches!(Habits::at(&folder.0, &seal()), Err(StoreError::Damaged { .. })) && folder.files().contains(&"habits.json".to_owned()));
+        assert!(matches!(Habits::load_from(&folder.0, &seal()), Err(StoreError::Damaged { .. })) && folder.files().contains(&"habits.json".to_owned()));
     }
 }

@@ -198,14 +198,7 @@ final class Here {
     private static func age(of since: ContinuousClock.Instant) -> Int { Int((ContinuousClock.now - since) / .milliseconds(1)) }
 
     private static func next(after hearing: String) -> String? {
-        var line = ""
-        let isTold = withUnsafeMutablePointer(to: &line) { line in
-            freefall_here_ahead(hearing, { told, line in
-                guard let told, let line else { return }
-                line.assumingMemoryBound(to: String.self).pointee = String(cString: told)
-            }, line)
-        }
-        return isTold ? line : nil
+        told { tell, context in freefall_here_ahead(hearing, tell, context) }
     }
 
     /// As it stands there, for the tunnel. It is the last thing in the line.
@@ -224,6 +217,27 @@ final class Here {
         } catch {
             onNote("the book of the agent has no place: \(error)")
         }
+    }
+
+    /// Has the engine take over a piece of what a Mac has learned, and tells what to answer. Nil if it was none. The Mac sends the next one only after that.
+    func takeAlong(_ piece: String) async -> String? {
+        openBook()
+        // the last one writes to the disk
+        return await Task.detached {
+            Self.told { tell, context in freefall_here_take_along(piece, tell, context) }
+        }.value
+    }
+
+    /// The one line that the engine tells before such a call returns.
+    private nonisolated static func told(_ call: (freefall_here_tell, UnsafeMutableRawPointer) -> Bool) -> String? {
+        var line = ""
+        let isTold = withUnsafeMutablePointer(to: &line) { line in
+            call({ told, line in
+                guard let told, let line else { return }
+                line.assumingMemoryBound(to: String.self).pointee = String(cString: told)
+            }, line)
+        }
+        return isTold ? line : nil
     }
 
     /// What the owner or this app has to say to the request that is being done.

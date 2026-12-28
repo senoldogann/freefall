@@ -210,6 +210,11 @@ final class Assistant {
             }
         }
         link.onWork = { [weak self] origin, id, op in self?.work(id, op, from: origin) }
+        link.onAlong = { [weak self] origin, piece in
+            // he may have turned it off again meanwhile, and the Mac hears that
+            guard let self, self.alone.isOn else { return }
+            Task { if let reply = await self.here.takeAlong(piece) { self.link.answer(along: reply, from: origin) } }
+        }
         link.onIntroduction = { [weak self] record in
             guard let self else { return }
             let pairing = self.link.pairingID

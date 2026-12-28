@@ -4,6 +4,7 @@ mod afar;
 mod ahead;
 mod appointment;
 mod asleep;
+mod farewell;
 mod heed;
 mod known;
 mod membership;
@@ -44,6 +45,7 @@ use crate::here::speaking;
 use crate::jobs::{Runner, Trail};
 use crate::keeper::Keeper;
 use crate::phone::{self, Phone, PhoneError};
+use crate::seal::Seal;
 use crate::setup;
 use crate::store::{self, Apps, Choices, Debts, Habits, Jobs, Layouts, Plans, StoreError};
 use crate::way::{self, Kind, Route, Way};
@@ -113,6 +115,8 @@ pub async fn serve(udid: &str) -> Result<(), ServeError> {
         habits: Habits::load(&seal)?,
         keeper: Keeper::load(&seal, thinker)?,
         is_sent_away: choices.now().works_alone,
+        breaks: 0,
+        seal: seal.clone(),
         choices,
         lessons: mpsc::unbounded_channel(),
         last_habit: None,
@@ -278,6 +282,9 @@ struct Service {
     choices: Choices,
     /// The app has said that the phone works alone, and has not called since.
     is_sent_away: bool,
+    /// How often in a row the line ended while what was learned was handed over (`farewell`).
+    breaks: u32,
+    seal: Seal,
     /// Habits come in from here when they are ready; nobody waits for them.
     lessons: (mpsc::UnboundedSender<Lesson>, mpsc::UnboundedReceiver<Lesson>),
     /// The habit that was used or learned last, in case it was the wrong one.
@@ -380,8 +387,10 @@ impl Service {
         ticks.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         loop {
             if self.is_sent_away {
-                self.take_leave(app.as_ref());
-                return Ok(End::SentAway);
+                if self.take_leave(app.as_mut()).await? {
+                    return Ok(End::SentAway);
+                }
+                continue;
             }
             if came.is_none() {
                 came = self.put_off.pop_front().map(Some);

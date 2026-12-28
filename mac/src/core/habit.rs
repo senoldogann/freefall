@@ -42,7 +42,7 @@ impl Habit {
 /// A habit that failed this often in a row is forgotten.
 const MOST_FAILURES: u32 = 2;
 /// Other ways of saying the same do not count.
-const MOST_HABITS: usize = 400;
+pub(super) const MOST_HABITS: usize = 400;
 /// A star that stands for more words than this has swallowed a second request.
 const LONGEST_STAR: usize = 12;
 const LONGEST_NAME: usize = 4;
@@ -243,8 +243,12 @@ fn matches(pattern: &[Word], said: &[Word]) -> Option<Vec<Star>> {
 
 /// Whether two patterns are for the same requests, however they are written.
 pub(super) fn is_same(a: &str, b: &str) -> bool {
-    let (a, b) = (wanted(a), wanted(b));
-    a.len() == b.len() && a.iter().zip(&b).all(|(a, b)| (a.said == "*") == (b.said == "*") && is_same_word(a, b))
+    are_same(&wanted(a), &wanted(b))
+}
+
+/// The same with the words of both patterns.
+pub(super) fn are_same(a: &[Word], b: &[Word]) -> bool {
+    a.len() == b.len() && a.iter().zip(b).all(|(a, b)| (a.said == "*") == (b.said == "*") && is_same_word(a, b))
 }
 
 /// How much of a pattern is said word for word. Of two that fit, the one that knows more words is meant.
@@ -481,7 +485,7 @@ pub fn is_correction(said: &str) -> bool {
 }
 
 /// Without other ways of saying what is not known any more.
-fn whole(habits: Vec<Habit>) -> Vec<Habit> {
+pub(super) fn whole(habits: Vec<Habit>) -> Vec<Habit> {
     let has_origin = |habit: &Habit| habit.of.as_ref().is_none_or(|of| habits.iter().any(|other| other.of.is_none() && other.pattern == *of));
     habits.iter().filter(|habit| has_origin(habit)).cloned().collect()
 }

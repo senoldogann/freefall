@@ -11,7 +11,7 @@ use super::heed::within;
 use super::{ServeError, Service, TICK, now};
 use crate::aside::Behind;
 use crate::bell::{Bell, Place};
-use crate::companion::{Companion, ToApp};
+use crate::companion::Companion;
 use crate::core::schedule;
 use crate::core::settings::Settings;
 use crate::phone::{Phone, PhoneError};
@@ -182,13 +182,6 @@ impl Service {
     /// nobody stays in the phone for long.
     pub(super) fn is_unwanted(&self, app: Option<&Companion>) -> bool {
         self.choices.now().works_alone && app.is_none() && self.rang.is_none_or(|at| at.elapsed() >= super::TIME_TO_FIND)
-    }
-
-    /// The last word to the app before this Mac stays out. Only after it the app is sure that nobody else presses.
-    pub(super) fn take_leave(&self, app: Option<&Companion>) {
-        if let Some(app) = app {
-            app.send(ToApp::Leaving);
-        }
     }
 
     /// Keeps what the owner has chosen in the app.

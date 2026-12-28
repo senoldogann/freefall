@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import Testing
 
@@ -304,5 +305,22 @@ struct HereTests {
             try await wait(for: "an end") { !assistant.phase.isBusy }
             #expect(assistant.phase == .failed)
         }
+    }
+
+    /// Everything in it is made up.
+    @Test("what a Mac has learned is taken over, and the Mac hears that")
+    func takesAlong() async throws {
+        let here = assistant.here, real = here.place
+        let folder = URL.temporaryDirectory.appending(path: "along-\(UUID().uuidString)")
+        defer { here.place = real }
+        here.place = { BookPlace(folder: folder, key: Data(repeating: 7, count: 32)) }
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let package = Data(#"{"origin":"a","habits":[{"pattern":"radyo aç","lines":["open \"Radyo\""],"failed":0,"last":"2026-12-01T09:00:00"}],"facts":{"facts":[],"gone":[],"last_id":0},"maps":{"maps":[]}}"#.utf8)
+        let id = SHA256.hash(data: package).map { String(format: "%02x", $0) }.joined()
+        let piece = #"{"type":"along","id":"\#(id)","part":0,"of":1,"text":"\#(package.base64EncodedString())"}"#
+        #expect(Link.isAlong(Data(piece.utf8)) && !Link.isAlong(Data(#"{"type":"leaving"}"#.utf8)))
+        let answer = try #require(await here.takeAlong(piece))
+        #expect(answer.contains(#""went":"kept""#) && answer.contains(#""type":"took""#) && answer.contains(id), "\(answer)")
+        #expect(await here.takeAlong(#"{"type":"leaving"}"#) == nil)
     }
 }

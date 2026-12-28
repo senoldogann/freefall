@@ -46,6 +46,7 @@ enum ToMac: Encodable {
         case secureVersion = "secure_version"
         case isPaired = "is_paired"
         case hasIntroduction = "has_introduction"
+        case takesAlong = "takes_along"
         case isGiven = "is_given", about
         case isCalled = "is_called"
         case byPhrase = "by_phrase"
@@ -67,6 +68,8 @@ enum ToMac: Encodable {
             try fields.encode(CompanionProof.version, forKey: .secureVersion)
             try fields.encode(isPaired, forKey: .isPaired)
             try fields.encode(hasIntroduction, forKey: .hasIntroduction)
+            // one from before it would be waited for in vain
+            try fields.encode(true, forKey: .takesAlong)
             // the Mac may be newer than this app
             try fields.encode(WireOrder.kinds, forKey: .orders)
         case let .proof(proof):
@@ -231,6 +234,8 @@ final class Link {
     var onMessage: (FromMac) -> Void = { _ in }
     /// The Mac wants something done on the phone itself: a number, and what, as it wrote it. Passed on unread.
     var onWork: (UUID, Int, String) -> Void = { _, _, _ in }
+    /// A piece of what the Mac has learned, for a phone that works alone from now on, and the number of the line it came on. Passed on unread.
+    var onAlong: (UUID, String) -> Void = { _, _ in }
     /// What this phone lets the Mac in with, for the tunnel of this app.
     var onIntroduction: (Data) -> Void = { _ in }
     /// Whether the tunnel of this app can go in by itself, so that the Mac need not tell it again how.
@@ -350,6 +355,14 @@ final class Link {
         guard serves(origin), isCall else { return }
         mac?.send(line: #"{"type":"bridge_result","id":\#(id),"reply":\#(reply)}"#)
     }
+
+    /// What the engine says to a piece, as it said it.
+    func answer(along reply: String, from origin: UUID) {
+        if serves(origin) { mac?.send(line: reply) }
+    }
+
+    /// `{"type":"along","id":"…","part":0,…}`
+    static func isAlong(_ line: Data) -> Bool { line.starts(with: Data(#"{"type":"along","#.utf8)) }
 
     /// `{"type":"bridge","id":7,"op":{…}}`. What is asked may be long and is the engine's business, so only its beginning is looked at.
     static func work(in line: Data) -> (Int, String)? {
@@ -480,6 +493,7 @@ final class Link {
         check = nil
         // Only a Mac that this app has called itself wants anything done by it.
         if caller === called, let (id, op) = Self.work(in: line) { return onWork(caller.id, id, op) }
+        if Self.isAlong(line) { return onAlong(caller.id, String(decoding: line, as: UTF8.self)) }
         // Authenticated application messages may have kinds we do not know yet.
         guard let message = CompanionReader.decodeApplication(FromMac.self, from: line, onFailure: {
             caller.send(.note("cannot read what the Mac says: \($0)"))

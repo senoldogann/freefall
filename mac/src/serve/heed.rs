@@ -95,7 +95,7 @@ impl Service {
             }
             FromApp::Memory { correction } => self.correct(&correction, guess, app)?,
             FromApp::Brain { wish } => self.choose(wish, guess, app)?,
-            FromApp::Hello { .. } | FromApp::Proof { .. } | FromApp::Did { .. } | FromApp::Ping => {}
+            FromApp::Hello { .. } | FromApp::Proof { .. } | FromApp::Did { .. } | FromApp::Took(_) | FromApp::Ping => {}
             FromApp::Task { .. } | FromApp::Hearing { .. } | FromApp::Listening | FromApp::StepAside | FromApp::Place { .. } | FromApp::Local { .. } | FromApp::BridgeResult { .. } => return Ok(Some(message)),
         }
         Ok(None)
