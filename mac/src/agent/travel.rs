@@ -49,7 +49,6 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         }
         self.remember(risk);
         self.panel = None;
-        self.passed = Passed::default();
         match self.phone.go_to(&bundle_id, link).await {
             // a call has a screen of its own, so who is in front says nothing against it, and whoever is told so may call twice
             Err(PhoneError::NotInFront) if risk.is_some() => {}
@@ -60,6 +59,8 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
             }
             went => went?,
         }
+        // not before: with an app that never came he is still on the page whose sum was scrolled away
+        self.passed = Passed::default();
         self.settle(risk, State::Pressed)?;
         let is_there_already = self.now.bundle_id == bundle_id;
         if !is_there_already || link.is_some() {
