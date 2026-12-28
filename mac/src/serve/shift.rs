@@ -153,7 +153,7 @@ impl Service {
             self.runner.step_aside(now());
             let result = self.told(outcome)?;
             // what was not said to us changes nothing
-            if was_for_us(&wish, self.talk.by_phrase, &result) {
+            if was_for_us(&wish, wish.by_phrase(&self.talk), &result) {
                 self.talk.before = match &result {
                     ToApp::Done { text } | ToApp::Answer { text } if !text.is_empty() => Some((wish.words.to_owned(), text.clone(), Instant::now())),
                     _ => None,
@@ -206,7 +206,7 @@ impl Service {
 
     /// What he said is for the memory. What was planned he said long ago.
     fn hear(&mut self, wish: &Wish<'_>, result: &ToApp, way: &[String], approved: Vec<String>) {
-        if was_for_us(wish, self.talk.by_phrase, result) {
+        if was_for_us(wish, wish.by_phrase(&self.talk), result) {
             self.keeper.hear(remember::turn(wish.words, result, way, approved), now().date());
         }
     }
