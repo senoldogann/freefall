@@ -66,3 +66,20 @@ The same either way: requests and answers normally up to 30 days, no training wi
 years. Zero retention is a contract of its own and comes with neither a Team plan nor a key (code.claude.com/docs/en/data-usage; privacy.claude.com, articles 7996866 of
 2026-07-01 and 7996868 of 2026-08-18). Claude Code would also keep its conversations on the Mac as plain files; Freefall starts it with `--no-session-persistence`, so it does not. So moving the thinking from the
 plan to a key changes who pays and not what is kept.
+
+## What the pairing survives (read 2026-12-28)
+
+Apple writes only of pairing with a computer; that the same holds for a phone paired with itself is assumed, not proved.
+
+| What happens | The pairing | Who says so |
+|---|---|---|
+| A restart | stays, but nobody gets in before the phone was unlocked once | Apple, Platform Security, "Pairing model security in iOS" (support.apple.com/guide/security/secadb5b6434) |
+| The passcode is changed | ends | the makers of pymobiledevice3 and StikDebug, from use; Apple says nothing |
+| The passcode is removed | probably ends | nobody says it for the owner's own settings |
+| "Reset Location & Privacy" or "Reset Network Settings" | ends | Apple, same page |
+| 30 days without use | ends | Apple, same page; what counts as use is written nowhere |
+| An update of iOS | may end | users of SideStore; Apple says nothing. Seen by ourselves at the next update |
+| Erasing the phone | ends | Apple, deployment guide |
+
+So the page for the pairing has to be there not only for the first day: after a new passcode and after an update the app looks whether it is still let in, and leads him to
+"Pair with Freefall" again if not.
