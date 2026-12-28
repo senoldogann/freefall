@@ -116,8 +116,8 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         if let (Some(risk), Some(seen)) = (risk, &confirmed) {
             // no press like this rides on the consent of the one before: that may have been for another sum or another day. But a page that came
             // of his yes and says nothing new only asks whether he is sure
-            let is_said = seen.is_money() && agreed.is_some_and(|agreed| agreed.is_all_there_is(&self.now));
-            if is_said && risk == Risk::Pay && self.passed.is_fresh && !self.task.book.is_after_break() {
+            let is_said = seen.is_money() && agreed.is_some_and(|agreed| agreed.is_asked_again(seen.pressed.name, self.passed.is_fresh, &self.now));
+            if is_said && risk == Risk::Pay && !self.task.book.is_after_break() {
                 self.make_way()?;
                 return Ok(self.task.book.pressed(&self.now, control, now())?);
             }

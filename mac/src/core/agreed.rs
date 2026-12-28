@@ -13,19 +13,24 @@ const ONLY_ASKING: [&str; 44] = [
     "tutar", "toplam", "odeme", "odemeyi", "onay", "onayla", "vazgec", "hayir", "kapat", "are", "you", "sure", "this", "cannot", "be", "undone", "cancel", "confirm", "no", "close", "back", "from", "your",
 ];
 
-/// The words of the page on which he said yes to one sum.
+/// The page on which he said yes to one sum.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Agreed(HashSet<String>);
+pub struct Agreed {
+    words: HashSet<String>,
+    names: HashSet<String>,
+}
 
 impl Agreed {
     /// None if the card named no sum, or more than one: then nobody knows which of them he meant.
     pub fn to(card: &str, screen: &Screen) -> Option<Self> {
-        (stakes::amounts(card).len() == 1).then(|| Self(spoken(screen)))
+        (stakes::amounts(card).len() == 1).then(|| Self { words: spoken(screen), names: screen.items.iter().map(|item| words(stakes::name_of(item))).collect() })
     }
 
-    /// Whether a page only asks once more about the same.
-    pub fn is_all_there_is(&self, screen: &Screen) -> bool {
-        spoken(screen).iter().all(|word| self.0.contains(word) || ONLY_ASKING.contains(&word.as_str()))
+    /// Whether a page only asks once more about the same. It is a new one, or a sheet over the old one, and then the control was not there before:
+    /// the second "Onayla" of a list is another payment.
+    pub fn is_asked_again(&self, control: &str, is_new_page: bool, screen: &Screen) -> bool {
+        let is_new = is_new_page || !self.names.contains(&words(control));
+        is_new && spoken(screen).iter().all(|word| self.words.contains(word) || ONLY_ASKING.contains(&word.as_str()))
     }
 }
 
@@ -53,14 +58,17 @@ mod tests {
         let bill = on(&["Elektrik Faturası", "Annem", "Fatura tutarı: 486,20 TL", "Ödenecek hesap: Vadesiz TL, 4471", "Faturayı Öde"]);
         let yes = Agreed::to("Faturayı Öde · Fatura tutarı: 486,20 TL · Ödenecek hesap: Vadesiz TL, 4471", &bill).expect("one sum");
         for same in [&["Emin misin?", "Bu işlem geri alınamaz.", "Onayla", "Vazgeç"][..], &["Elektrik, Annem, 486,20 TL hesabınızdan ödenecek.", "Onayla"], &["Are you sure?", "Cancel"]] {
-            assert!(yes.is_all_there_is(&on(same)), "{same:?}");
+            assert!(yes.is_asked_again("Onayla", true, &on(same)), "{same:?}");
         }
         for new in [
             &["Sıradaki fatura", "Su Faturası", "486,20 TL"][..], &["Veli Deneme", "486,20 TL ödenecek"], &["İptal edene kadar her ay 486,20 TL çekilecek"], &["486,20 TL ödenecek", "12 taksit, vade farkı %4"], &["Yerine Pazar 11:00", "486,20 TL"], &["486,20 EUR çekilecek"], &["4.862,00 TL ödenecek"],
             &["$486,20 ödenecek"],
         ] {
-            assert!(!yes.is_all_there_is(&on(new)), "{new:?}");
+            assert!(!yes.is_asked_again("Onayla", true, &on(new)), "{new:?}");
         }
+        // over the page itself
+        let sheet = on(&["Elektrik Faturası", "Annem", "Fatura tutarı: 486,20 TL", "Faturayı Öde", "486,20 TL hesabınızdan ödenecek.", "Onayla"]);
+        assert!(yes.is_asked_again("Onayla", false, &sheet) && !yes.is_asked_again("Faturayı Öde", false, &sheet));
     }
 
     #[test]
