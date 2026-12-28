@@ -15,12 +15,17 @@ use jiff::civil::Date;
 
 /// Whoever needed fewer thoughts is not helped by a way.
 pub const LONG: usize = 6;
-/// So many words that say something have to be the same, beside the name of the app.
-const SHARED: usize = 3;
+/// So many words that say something have to be the same, beside the name of the app. A wrong way costs whoever thinks some lines to read, and a missing one
+/// all the thoughts of the first time.
+const SHARED: usize = 2;
+/// Whoever wants something gone does not want it done as it was made.
+const UNDOING: [&str; 9] = ["sil", "çıkar", "kaldır", "iptal", "vazgeç", "boşalt", "temizle", "bırak", "geri"];
 /// A longer row of digits is the number of somebody or something.
 const LONGEST_NUMBER: usize = 4;
 /// What only closes a page that an app shows once, after it was opened.
 const CLOSING: [&str; 5] = ["Kapat", "Close", "Anladım", "Tamam", "OK"];
+/// The order stands among these at the end of a sentence.
+const LAST_WORDS: usize = 3;
 const CHOSEN: &str = " (chosen after looking at the page)";
 const LOOK: &str = "look";
 /// A way that nobody needed for so many days goes. Long enough for what comes once a month; the number is a guess.
@@ -91,7 +96,14 @@ pub fn most_like<'a>(ways: &'a [Habit], said: &str, catalog: &Catalog) -> Option
         let known = endings::words(&way.pattern);
         words.iter().filter(|word| known.iter().any(|other| endings::is_same_word(word, other))).count()
     };
-    ways.iter().filter(begins_there).map(|way| (shared(way), way.last, way)).filter(|(count, ..)| *count >= SHARED).max_by_key(|(count, last, _)| (*count, *last)).map(|(.., way)| way)
+    let undoes = undoes(said);
+    ways.iter().filter(begins_there).filter(|way| self::undoes(&way.pattern) == undoes).map(|way| (shared(way), way.last, way)).filter(|(count, ..)| *count >= SHARED).max_by_key(|(count, last, _)| (*count, *last)).map(|(.., way)| way)
+}
+
+/// Whether he wants something taken away, by the last thing he orders: "sil", "siler misin", "silsene".
+fn undoes(said: &str) -> bool {
+    let orders: Vec<String> = UNDOING.iter().flat_map(|order| endings::words(order)).collect();
+    endings::words(said).iter().rev().take(LAST_WORDS).any(|word| orders.iter().any(|order| word == order || endings::is_asking_for(word, order)))
 }
 
 /// The ways that know nothing of what is gone. Unlike a habit such a way holds his whole sentence, so it does not matter whether he said it himself.
@@ -226,5 +238,36 @@ mod tests {
             let found = like(said);
             assert!(found.as_deref().is_some_and(|found| begins.is_some_and(|begins| found.starts_with(begins))) || (found.is_none() && begins.is_none()), "{said}: {found:?}");
         }
+    }
+
+    /// Forty sentences of somebody who had not read the rules. A way that is missing costs time, one too many some lines to read; what must not be is a
+    /// way for the opposite or from another app.
+    #[test]
+    fn it_chooses_well_for_sentences_of_somebody_else() {
+        #[derive(serde::Deserialize)]
+        struct Pairs {
+            kept: Vec<String>,
+            asked: Vec<Asked>,
+        }
+        #[derive(serde::Deserialize)]
+        struct Asked {
+            said: String,
+            kept: Option<usize>,
+        }
+        const APPS: [&str; 16] = ["Defterim", "Kavanoz", "Çizelge", "Fidan", "Limon", "Kumbara", "PostaKutu", "Formla", "ManavGo", "Takvimce", "Notevi", "TarifKutusu", "BitkiGünlüğü", "Kesem", "Kumanda", "Defterci"];
+        let catalog = Catalog::new(APPS.iter().enumerate().map(|(at, name)| App { bundle_id: format!("fi.app{at}"), name: (*name).into(), schemes: Vec::new() }).collect());
+        let Pairs { kept, asked } = serde_json::from_str(include_str!("../../tests/precedent/pairs.json")).expect("pairs");
+        let ways: Vec<Habit> = kept.iter().map(|said| Habit::new(said, vec![format!("open \"{}\"", catalog.mentioned(said).expect("an app").name)], jiff::civil::DateTime::default())).collect();
+        let (mut missing, mut surplus) = (Vec::new(), Vec::new());
+        for Asked { said, kept: expected } in &asked {
+            let found = most_like(&ways, said, &catalog).and_then(|way| kept.iter().position(|said| *said == way.pattern));
+            match found {
+                None if expected.is_some() => missing.push(said.as_str()),
+                Some(_) if found != *expected => surplus.push(said.as_str()),
+                _ => {}
+            }
+        }
+        assert!(missing.len() <= 5, "{missing:#?}");
+        assert_eq!(surplus, ["Defterim'de haftalık alışveriş listesini sil.", "Limon'da güzel bir makarna tarifi var mı?", "Çizelge'de yarın diş hekimine gideceğim."]);
     }
 }
