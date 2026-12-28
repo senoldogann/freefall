@@ -9,22 +9,23 @@ use std::panic::AssertUnwindSafe;
 use std::sync::OnceLock;
 use std::time::Instant;
 
-use freefall::alone::{LocalPhone, Look};
+use freefall::alone::LocalPhone;
 use freefall::bridge::{BridgeOp, BridgeReply};
+use freefall::invitation::Invitation;
+use freefall::remote::{PortSource, RouteFailure};
+use base64::Engine as _;
 use serde::{Deserialize, Serialize};
-use tokio::sync::mpsc;
+use tokio::sync::{mpsc, oneshot};
 
 type Tell = extern "C" fn(*const c_char, *mut c_void);
 
 #[derive(Debug, Deserialize)]
 #[serde(tag = "do", rename_all = "snake_case")]
 enum Wish {
-    /// Goes in at `port`, 0 for the usual one, out by the interface with the number `through`. A way that is open stays as it is.
-    Open { port: u16, through: u32 },
+    /// Goes in at `port`, out by the interface with the number `through`. A way that is open stays as it is.
+    Open { port: u16, through: u32, port_source: PortSource },
     /// Whether the way is open and somebody answers at its other end.
     Ask,
-    /// Reads the page in front and tells how much is on it.
-    Look,
     /// Lets go of everything but the way.
     Rest,
     /// Answered when the way that is open now has ended.
@@ -33,6 +34,10 @@ enum Wish {
     Drop,
     /// What the Mac wants done.
     Work { op: Box<BridgeOp> },
+    /// Offers the phone to pair with itself, and is answered once the owner has agreed. A new one ends the one before.
+    Invite,
+    /// Whether one is let in with a record: goes in as `Open` does and out again. What is open stays as it is.
+    Try { port: u16, through: u32, port_source: PortSource },
 }
 
 #[derive(Debug, Serialize)]
@@ -41,13 +46,20 @@ enum Answer {
     /// `was_open`: nothing had to be done for it.
     Open { was_open: bool, ms: f64 },
     State { is_open: bool, answers: bool, ms: f64 },
-    Looked { things: usize, is_locked: bool, was_anew: bool, ms: f64 },
     Resting,
     Gone { why: String },
     Dropped,
-    /// Swift takes both out as they stand here, so their order counts (`ios/Route/Holder.swift`).
-    Worked { slow: String, reply: Box<BridgeReply> },
-    Failed { why: String, is_open: bool },
+    /// `record`: what lets one in, in Base64.
+    Accepted { record: String },
+    LetIn,
+    /// Swift takes these out as they stand here, so their order counts (`ios/Route/Holder.swift`).
+    Worked { slow: String, failure: Option<RouteFailure>, reply: Box<BridgeReply> },
+    Failed {
+        why: String,
+        is_open: bool,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        failure: Option<RouteFailure>,
+    },
 }
 
 /// Who is told, and with what. Swift promises that it may be used from any thread until it was called.
@@ -87,6 +99,8 @@ fn worker() -> &'static mpsc::UnboundedSender<Asked> {
 async fn work(mut asked: mpsc::UnboundedReceiver<Asked>) {
     let mut held: Option<LocalPhone> = None;
     let mut waiting: Vec<Caller> = Vec::new();
+    // whoever is invited is told as soon as this is dropped
+    let mut _invited: Option<oneshot::Sender<()>> = None;
     loop {
         let next = tokio::select! {
             next = asked.recv() => next,
@@ -98,6 +112,19 @@ async fn work(mut asked: mpsc::UnboundedReceiver<Asked>) {
         let Some(Asked { wish, record, caller }) = next else { return };
         if matches!(wish, Wish::Gone) {
             waiting.push(caller);
+            continue;
+        }
+        if matches!(wish, Wish::Invite) {
+            let (end, ended) = oneshot::channel();
+            _invited = Some(end);
+            // he takes minutes for it, and nobody else has to wait meanwhile
+            tokio::spawn(async move {
+                let answer = tokio::select! {
+                    answer = futures_util::FutureExt::catch_unwind(AssertUnwindSafe(invite())) => answer.unwrap_or_else(|_| failed("it broke", None)),
+                    _ = ended => failed("begun anew", None),
+                };
+                caller.tell(&answer);
+            });
             continue;
         }
         // a panic must neither run into Swift nor leave somebody waiting for ever
@@ -114,23 +141,44 @@ async fn gone(held: Option<&LocalPhone>) -> String {
     }
 }
 
+async fn invite() -> Answer {
+    let accepted = match Invitation::open().await {
+        Ok(invitation) => invitation.accepted().await,
+        Err(error) => Err(error),
+    };
+    match accepted {
+        Ok(record) => Answer::Accepted { record: base64::engine::general_purpose::STANDARD.encode(record) },
+        Err(error) => failed(error, None),
+    }
+}
+
 fn failed(why: impl ToString, held: Option<&LocalPhone>) -> Answer {
-    Answer::Failed { why: why.to_string(), is_open: held.is_some_and(LocalPhone::is_open) }
+    Answer::Failed { why: why.to_string(), is_open: held.is_some_and(LocalPhone::is_open), failure: None }
 }
 
 async fn fulfil(wish: Wish, record: &[u8], held: &mut Option<LocalPhone>) -> Answer {
     let start = Instant::now();
     let ms = || start.elapsed().as_secs_f64() * 1000.0;
-    if let Wish::Open { port, through } = wish {
+    if let Wish::Open { port, through, port_source } = wish {
         if held.as_ref().is_some_and(LocalPhone::is_open) {
             return Answer::Open { was_open: true, ms: ms() };
         }
-        return match LocalPhone::enter(record, port, NonZeroU32::new(through)).await {
+        return match LocalPhone::enter(record, port, port_source, NonZeroU32::new(through)).await {
             Ok(phone) => {
                 *held = Some(phone);
                 Answer::Open { was_open: false, ms: ms() }
             }
-            Err(error) => failed(error, held.as_ref()),
+            Err(failure) => Answer::Failed {
+                why: failure.to_string(),
+                is_open: held.as_ref().is_some_and(LocalPhone::is_open),
+                failure: Some(failure),
+            },
+        };
+    }
+    if let Wish::Try { port, through, port_source } = wish {
+        return match LocalPhone::enter(record, port, port_source, NonZeroU32::new(through)).await {
+            Ok(_) => Answer::LetIn,
+            Err(failure) => Answer::Failed { why: failure.to_string(), is_open: held.as_ref().is_some_and(LocalPhone::is_open), failure: Some(failure) },
         };
     }
     if matches!(wish, Wish::Drop) {
@@ -139,22 +187,18 @@ async fn fulfil(wish: Wish, record: &[u8], held: &mut Option<LocalPhone>) -> Ans
     }
     let Some(phone) = held.as_mut() else { return failed("nobody has gone in yet", None) };
     match wish {
-        Wish::Open { .. } | Wish::Drop | Wish::Gone => failed("answered above", Some(phone)),
+        Wish::Open { .. } | Wish::Drop | Wish::Gone | Wish::Invite | Wish::Try { .. } => failed("answered above", Some(phone)),
         Wish::Ask => {
             let answers = phone.answers().await;
             Answer::State { is_open: phone.is_open(), answers, ms: ms() }
         }
-        Wish::Look => match phone.look().await {
-            Ok(Look { things, took, was_anew, is_locked }) => Answer::Looked { things, is_locked, was_anew, ms: took.as_secs_f64() * 1000.0 },
-            Err(error) => failed(error, Some(phone)),
-        },
         Wish::Rest => match phone.rest() {
             Ok(()) => Answer::Resting,
             Err(error) => failed(error, Some(phone)),
         },
         Wish::Work { op } => {
             let reply = Box::new(phone.execute(*op).await);
-            Answer::Worked { slow: phone.take_slow().unwrap_or_default(), reply }
+            Answer::Worked { slow: phone.take_slow().unwrap_or_default(), failure: phone.take_service_failure(), reply }
         }
     }
 }
@@ -193,22 +237,40 @@ mod tests {
         let _ = tell.send(unsafe { CStr::from_ptr(line) }.to_string_lossy().into_owned());
     }
 
-    fn ask(wish: &str) -> serde_json::Value {
+    fn begin(wish: &str) -> std::sync::mpsc::Receiver<String> {
         let (tell, told) = std::sync::mpsc::channel::<String>();
         let wish = CString::new(wish).expect("a wish");
         // SAFETY: both live long enough.
         unsafe { freefall_route_ask(wish.as_ptr(), std::ptr::null(), 0, keep, Box::into_raw(Box::new(tell)).cast()) };
-        serde_json::from_str(&told.recv_timeout(std::time::Duration::from_secs(10)).expect("an answer")).expect("json")
+        told
+    }
+
+    fn ask(wish: &str) -> serde_json::Value {
+        serde_json::from_str(&begin(wish).recv_timeout(std::time::Duration::from_secs(10)).expect("an answer")).expect("json")
+    }
+
+    #[test]
+    fn an_invitation_ends_when_another_begins_and_keeps_nobody_waiting() {
+        let first = begin(r#"{"do":"invite"}"#);
+        let _second = begin(r#"{"do":"invite"}"#);
+        assert!(first.recv_timeout(std::time::Duration::from_secs(10)).expect("an answer").contains("begun anew"));
+        assert_eq!(ask(r#"{"do":"ask"}"#)["kind"], "failed");
     }
 
     #[test]
     fn everybody_is_answered_also_without_a_way() {
-        for wish in ["nonsense", r#"{"do":"fly"}"#, r#"{"do":"ask"}"#, r#"{"do":"look"}"#, r#"{"do":"rest"}"#, r#"{"do":"work","op":{"op":"press_return"}}"#] {
+        for wish in ["nonsense", r#"{"do":"fly"}"#, r#"{"do":"ask"}"#, r#"{"do":"rest"}"#, r#"{"do":"work","op":{"op":"press_return"}}"#] {
             let answer = ask(wish);
             assert_eq!((answer["kind"].as_str(), answer["is_open"].as_bool()), (Some("failed"), Some(false)), "{wish}: {answer}");
         }
         assert_eq!(ask(r#"{"do":"gone"}"#)["kind"], "gone");
         // there is no tunnel on this Mac, and a record that is none is not even looked at
-        assert_eq!(ask(r#"{"do":"open","port":0,"through":0}"#)["why"], "the tunnel of the app is not there");
+        let answer = ask(r#"{"do":"open","port":49152,"through":0,"port_source":"usual"}"#);
+        assert_eq!((answer["kind"].as_str(), answer["is_open"].as_bool()), (Some("failed"), Some(false)));
+        assert_eq!(answer["failure"]["stage"], "tunnel_interface");
+        assert_eq!(answer["failure"]["port"], 49152);
+        assert_eq!(answer["failure"]["port_source"], "usual");
+        assert_eq!(answer["failure"]["error"], "interface_unavailable");
+        assert!(answer["failure"]["ms"].is_u64());
     }
 }

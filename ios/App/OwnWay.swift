@@ -44,6 +44,11 @@ final class OwnWay {
             let way = Unmanaged<OwnWay>.fromOpaque(observer).takeUnretainedValue()
             Task { @MainActor in way.look() }
         }, RouteWire.changed as CFString, nil, .deliverImmediately)
+        CFNotificationCenterAddObserver(center, Unmanaged.passUnretained(self).toOpaque(), { _, observer, _, _, _ in
+            guard let observer else { return }
+            let way = Unmanaged<OwnWay>.fromOpaque(observer).takeUnretainedValue()
+            Task { @MainActor in await way.refreshDiagnostics() }
+        }, RouteWire.diagnosticsChanged as CFString, nil, .deliverImmediately)
         NotificationCenter.default.addObserver(forName: .NEVPNStatusDidChange, object: nil, queue: .main) { [weak self] _ in
             Task { @MainActor in self?.look() }
         }
@@ -66,9 +71,18 @@ final class OwnWay {
         (self.isOn, self.state) = (isOn, state)
         if isOn, let record {
             self.record = nil
-            introduce(record)
+            introduce(record, isCurrent: { true })
         }
         onChange()
+    }
+
+    private func refreshDiagnostics() async {
+        guard let data = try? await ask(.diagnostics), let news = try? JSONDecoder().decode(RouteWire.State.self, from: data),
+              isOn, manager?.connection.status == .connected else { return }
+        var current = state
+        current.routeFailures = news.routeFailures
+        guard current == news, current != state else { return }
+        state = current
     }
 
     // MARK: for the owner
@@ -110,12 +124,18 @@ final class OwnWay {
     /// Asks for the page on which he lets this phone into his private network. It arrives in `state`.
     func askForLogin() async throws { _ = try await ask(.login) }
 
+    /// Has the phone pair with itself, so that nobody has to bring what lets the tunnel in. The owner agrees in Settings.
+    func invite() async throws { _ = try await ask(.invite) }
+
     // MARK: for the Mac
 
-    func introduce(_ record: Data) {
+    func introduce(_ record: Data, isCurrent: @escaping @MainActor () -> Bool) {
+        guard isCurrent() else { return }
         guard isOn else { return self.record = record }
         Task {
+            guard isCurrent() else { return }
             _ = try? await ask(.introduce(record))
+            guard isCurrent() else { return }
             await refresh()
         }
     }
@@ -135,16 +155,22 @@ final class OwnWay {
     /// Does one thing on the phone and returns what the engine says about it.
     func work(_ op: String) async -> String {
         guard let data = try? await ask(.work(op)), !data.isEmpty else { return #"{"kind":"ax_closed"}"# }
-        return String(decoding: data, as: UTF8.self)
+        let reply = String(decoding: data, as: UTF8.self)
+        keepApps(from: reply)
+        return reply
     }
 
     /// All apps of the phone as a JSON array. Nil if they cannot be told.
     func apps() async -> String? {
-        if let knownApps { return knownApps }
-        let reply = await work(#"{"op":"apps"}"#), head = #"{"kind":"apps","apps":"#
-        guard reply.hasPrefix(head), reply.hasSuffix("}") else { return nil }
-        knownApps = String(reply.dropFirst(head.count).dropLast())
+        if knownApps == nil { _ = await work(#"{"op":"apps"}"#) }
         return knownApps
+    }
+
+    /// The Mac asks for them, too, when it is told a name it does not know. Its next greeting must not bring the older list back.
+    private func keepApps(from reply: String) {
+        let head = #"{"kind":"apps","apps":"#
+        guard reply.hasPrefix(head), reply.hasSuffix("}") else { return }
+        knownApps = String(reply.dropFirst(head.count).dropLast())
     }
 
     /// iOS does not promise that a message is ever answered.

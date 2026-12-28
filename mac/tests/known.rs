@@ -105,7 +105,7 @@ async fn walk(case: &Case, faults: &[Fault], thinker: &'static [&'static str], j
     let (mut plans, mut layouts) = (Plans::load_from(&phone::nowhere(), &seal).expect("no plans"), Layouts::load_from(&phone::nowhere(), &seal).expect("nothing kept"));
     let (stop, stopped) = watch::channel(false);
     let task = Task {
-        request: case.said, words: case.said, plans: &mut plans, layouts: &mut layouts, facts: Vec::new(), before: String::new(), atlas: &Atlas::default(), told: &mut Told::new(), his: Vec::new(), is_following: false, known: case.way.iter().map(|line| (*line).to_owned()).collect(), limits: Limits { may_change: true, apps: None },
+        request: case.said, words: case.said, plans: &mut plans, layouts: &mut layouts, facts: Vec::new(), before: String::new(), atlas: &Atlas::default(), told: &mut Told::new(), his: Vec::new(), is_following: false, is_called: true, known: case.way.iter().map(|line| (*line).to_owned()).collect(), limits: Limits { may_change: true, apps: None },
         consent: Consent { mode: Mode::Smart, judge: Some(judge), owner: None }, book: Book::new(&mut jobs, "a1", case.said, None), hands: None, web: None, stopped,
     };
     let start = Instant::now();
@@ -228,7 +228,7 @@ async fn is_out_of_date<D: Device>(phone: &mut D, way: &[&str]) -> bool {
     let (ask, mut questions) = mpsc::unbounded_channel();
     let (mut thinks, catalog, atlas, mut told) = (Voice::new(&["fail \"Olmadı.\""], THINKS), catalog(), Atlas::default(), Told::new());
     let consent = Consent { mode: Mode::Smart, judge: None::<&mut Judge<Voice>>, owner: Some(ask) };
-    let task = Task { request: "Ali'ye geliyorum yaz", words: "Ali'ye geliyorum yaz", plans: &mut plans, layouts: &mut layouts, facts: Vec::new(), before: String::new(), atlas: &atlas, told: &mut told, his: Vec::new(), is_following: false, known: way.iter().map(|line| (*line).to_owned()).collect(), limits: Limits { may_change: true, apps: None }, consent, book: Book::new(&mut jobs, "a1", "Ali'ye geliyorum yaz", None), hands: None, web: None, stopped };
+    let task = Task { request: "Ali'ye geliyorum yaz", words: "Ali'ye geliyorum yaz", plans: &mut plans, layouts: &mut layouts, facts: Vec::new(), before: String::new(), atlas: &atlas, told: &mut told, his: Vec::new(), is_following: false, is_called: true, known: way.iter().map(|line| (*line).to_owned()).collect(), limits: Limits { may_change: true, apps: None }, consent, book: Book::new(&mut jobs, "a1", "Ali'ye geliyorum yaz", None), hands: None, web: None, stopped };
     let work = Agent::run(phone, &mut thinks, &catalog, task, Start::Blank, &|_| ());
     tokio::pin!(work);
     loop {
@@ -247,4 +247,27 @@ async fn a_no_of_the_owner_costs_no_habit() {
     assert!(!is_out_of_date(&mut Afar, &message).await, "nobody can enter the phone");
     let (world, fate) = (World::new(), Fate::new(&[]));
     assert!(is_out_of_date(&mut world.phone(&fate), &["open \"Notlar\"", "tap \"Artık olmayan düğme\""]).await, "a button that is gone");
+}
+
+/// Matching the exact learned words is not evidence that the city from a recent conversation may be dropped.
+#[tokio::test(start_paused = true)]
+async fn the_next_days_forecast_is_considered_before_opening_the_local_forecast() {
+    use freefall::core::prompt;
+
+    let said = "yarın hava nasıl";
+    let (asked, heard) = ("Londra'da bugün hava nasıl?", "Londra'da bugün bulutlu.");
+
+    let (world, fate, catalog) = (World::new(), Fate::new(&[]), catalog());
+    let mut phone = world.phone(&fate);
+    let mut mind = Voice::new(&["fail \"No forecast in this fixture.\""], Duration::ZERO);
+    let seal = Seal::new(&[7; 32]);
+    let (mut jobs, mut plans, mut layouts) = (Passing::default(), Plans::load_from(&phone::nowhere(), &seal).expect("no plans"), Layouts::load_from(&phone::nowhere(), &seal).expect("no layouts"));
+    let (_stop, stopped) = watch::channel(false);
+    let task = Task {
+        request: said, words: said, plans: &mut plans, layouts: &mut layouts, facts: Vec::new(), before: prompt::before(asked, heard), atlas: &Atlas::default(), told: &mut Told::new(), his: Vec::new(), is_following: false, is_called: true, known: Vec::new(),
+        limits: Limits { may_change: false, apps: None }, consent: Consent { mode: Mode::Ask, judge: None::<&mut Judge<Voice>>, owner: None }, book: Book::new(&mut jobs, "forecast", said, None), hands: None, web: None, stopped,
+    };
+    let report = Agent::run(&mut phone, &mut mind, &catalog, task, Start::Blank, &|_| ()).await.expect("simulated report");
+    assert!(matches!(report.outcome, Outcome::Failed(_)));
+    assert!(mind.asked.first().is_some_and(|question| question.contains(asked) && question.contains(heard) && question.contains(said)));
 }

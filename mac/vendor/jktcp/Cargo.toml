@@ -1,4 +1,4 @@
-# jktcp 0.1.8 from crates.io, changed in one point: a port that does not answer holds up nobody else (`begin_connect`).
+# jktcp 0.1.8 from crates.io, changed in several points: a port that does not answer holds up nobody else (`begin_connect`), the MSS option in the SYN, one ACK for packets that came together, a cancel-safe flush, and is_closed/closed with the reason of the end. NOTICE.md names the changes.
 # Its two tests that need root and a TUN device are left out.
 
 [package]

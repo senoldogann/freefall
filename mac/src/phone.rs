@@ -1,6 +1,7 @@
 //! The iPhone, through the developer services iOS itself offers to a paired Mac.
 
 mod apps;
+mod camera;
 mod command;
 mod home;
 mod keys;
@@ -8,11 +9,12 @@ mod lock;
 mod news;
 mod reader;
 
+use std::borrow::Cow;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
-use idevice::core_device::hid::UniversalHidServiceClient;
-use idevice::core_device::{CoreDeviceServiceClient, ImageFormat, ScreenCaptureServiceClient};
+use idevice::core_device::hid::{TOUCHSCREEN_STATE_CONTACT, TOUCHSCREEN_STATE_RELEASE, UniversalHidServiceClient};
+use idevice::core_device::CoreDeviceServiceClient;
 use idevice::rsd::RsdHandshake;
 use idevice::tcp::handle::AdapterHandle;
 use idevice::{IdeviceError, ReadWrite, RsdService};
@@ -22,8 +24,8 @@ use tracing::warn;
 
 use crate::ax::session::{Companion, Session};
 use crate::ax::{self, AxError, Element, ObjectRef, Skeleton};
-use crate::core::conceal::{self, Secrets};
-use crate::front::Front;
+use crate::core::conceal::{self, Concealed, Secrets};
+use crate::front::{Front, HUB};
 use crate::picture;
 use crate::way::{Route, Way, WayError};
 use keys::{Tools, open_tools};
@@ -57,6 +59,14 @@ pub enum PhoneError {
     Ax(#[from] AxError),
 }
 
+impl PhoneError {
+    /// Whether the phone may have gone away, and did not only fail to do one thing. Over a dead tunnel every service fails in a way of its own, so
+    /// whatever ends a request counts, unless it says that the phone is there.
+    pub fn is_far(&self) -> bool {
+        !matches!(self, Self::Missing(_) | Self::Picture(_) | Self::Keyboard(_) | Self::NotTyped)
+    }
+}
+
 fn from(service: &'static str) -> impl Fn(IdeviceError) -> PhoneError {
     move |source| match source {
         // iOS does not list it any more: the developer image has gone, as after every update
@@ -81,6 +91,14 @@ impl Spot {
 
 const APPS_SERVICE: &str = "com.apple.coredevice.appservice";
 
+type MarkService<'a> = &'a mut (dyn FnMut(Cow<'static, str>, Option<u16>) + Send);
+
+fn mark_service(mark: MarkService<'_>, services: &RsdHandshake, name: impl Into<Cow<'static, str>>) {
+    let name = name.into();
+    let port = services.services.get(name.as_ref()).map(|service| service.port);
+    mark(name, port);
+}
+
 async fn open_stream(tunnel: &AdapterHandle, services: &RsdHandshake, name: &'static str) -> Result<Stream, PhoneError> {
     let port = services.services.get(name).ok_or(PhoneError::Missing(name))?.port;
     Ok(Box::new(tunnel.clone().connect(port).await.map_err(|error| from(name)(error.into()))?))
@@ -102,7 +120,6 @@ pub struct Phone {
     companion: Companion,
     /// Since when the companion is gone, and how many trees had come by then.
     calm: Option<(Instant, usize)>,
-    /// How often trees came all the same.
     /// Looks after the eyes for as long as they are in use.
     guard: Guard,
     fingers: UniversalHidServiceClient<Stream>,
@@ -121,18 +138,39 @@ pub struct Phone {
     secrets: KnownSecrets,
 }
 
+/// Where the time of a small picture went.
+#[derive(Debug, Clone, Copy)]
+pub struct Development {
+    /// Until iOS began to send it.
+    pub made: Duration,
+    pub came: Duration,
+    pub bytes: usize,
+    pub shrunk: Duration,
+}
+
+impl std::fmt::Display for Development {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "iOS made it in {} ms, {} KB came in {} ms, made small in {} ms", self.made.as_millis(), self.bytes >> 10, self.came.as_millis(), self.shrunk.as_millis())
+    }
+}
+
 /// What held a secret once is remembered for as long as the way is open, whatever becomes of the services over it.
 pub type KnownSecrets = Arc<Mutex<Secrets>>;
 
 impl Phone {
     pub async fn connect(way: &mut Way) -> Result<Self, PhoneError> {
         let route = way.open().await?;
-        Self::over(route, way, KnownSecrets::default()).await
+        Self::over(route, way).await
     }
 
     /// Goes to work over a way that is open.
-    pub async fn over(route: Route, way: &mut Way, secrets: KnownSecrets) -> Result<Self, PhoneError> {
+    pub async fn over(route: Route, way: &mut Way) -> Result<Self, PhoneError> {
+        Self::over_tracked(route, way, KnownSecrets::default(), &mut |_, _| {}).await
+    }
+
+    pub(crate) async fn over_tracked(route: Route, way: &mut Way, secrets: KnownSecrets, mark: MarkService<'_>) -> Result<Self, PhoneError> {
         let Route { mut tunnel, mut services, .. } = route.clone();
+        mark_service(mark, &services, APPS_SERVICE);
         // A connection that broke could not say goodbye, and iOS goes on building trees for whoever has not. Nobody hears of
         // them, but every question waits behind them. Without this everything works, only not as fast.
         if way.may_renew_reader()
@@ -140,13 +178,15 @@ impl Phone {
         {
             warn!(%error, "the screen reader goes on as it was left");
         }
-        let (eyes, companion) = open_eyes(&mut tunnel, &mut services).await?;
+        let (eyes, companion) = open_eyes(&mut tunnel, &services, mark).await?;
         let eyes = Arc::new(eyes);
         if companion.is_refused() {
             warn!("iOS lets only one session in, so it goes on building trees of the screen");
         }
         let guard = Guard::over(&eyes, tunnel.clone(), services.clone());
+        mark_service(mark, &services, UniversalHidServiceClient::<Stream>::rsd_service_name());
         let fingers = UniversalHidServiceClient::connect_rsd(&mut tunnel, &mut services).await.map_err(from("touch service"))?;
+        mark_service(mark, &services, APPS_SERVICE);
         let apps = open_service(&mut tunnel, &services, APPS_SERVICE).await?;
         let tools = Some(tokio::spawn(open_tools(tunnel.clone(), services.clone())));
         Ok(Self { route, eyes, companion, calm: None, guard, fingers, apps, tools, opened: None, coming: Mutex::default(), keyboard: None, lock: None, secrets })
@@ -185,12 +225,10 @@ impl Phone {
         Some(Box::new(stream))
     }
 
-    /// The page without its secrets, and whether it has any.
-    pub fn conceal(&self, elements: Vec<Element>, may_show_codes: bool) -> (Vec<Element>, bool) {
+    /// The page without its secrets, and what was hidden in it.
+    pub fn conceal(&self, elements: Vec<Element>, may_show_codes: bool) -> Concealed {
         let mut secrets = self.secrets.lock().unwrap_or_else(PoisonError::into_inner);
-        let elements = conceal::conceal(elements, &mut secrets, may_show_codes);
-        let has_secret = elements.iter().any(|element| secrets.contains(&element.object));
-        (elements, has_secret)
+        conceal::conceal(elements, &mut secrets, may_show_codes)
     }
 
     pub fn is_secret(&self, field: ObjectRef) -> bool {
@@ -218,26 +256,49 @@ impl Phone {
         self.fingers.drag(x1, y1, x2, y2, steps, 8).await.map_err(from("touch service"))
     }
 
+    pub async fn slide(&mut self, start: Spot, end: Spot) -> Result<(), PhoneError> {
+        let points = crate::watch::movement(start, end);
+        let mut sent = Ok(());
+        for (spot, wait) in &points {
+            let (x, y) = spot.panel();
+            sent = self.fingers.send_touchscreen(TOUCHSCREEN_STATE_CONTACT, x, y, None).await.map_err(from("touch service"));
+            if sent.is_err() {
+                break;
+            }
+            tokio::time::sleep(*wait).await;
+        }
+        // the finger lifts even if a step failed, or it stays on the page
+        let (x, y) = end.panel();
+        let lifted = self.fingers.send_touchscreen(TOUCHSCREEN_STATE_RELEASE, x, y, None).await.map_err(from("touch service"));
+        sent.and(lifted)
+    }
+
     /// The same as a small JPEG. Nothing but PNG can be asked for: iOS 27.2 refuses "jpeg" (2026-12-26).
-    pub async fn small_picture(&mut self) -> Result<Vec<u8>, PhoneError> {
-        Ok(picture::small(&self.picture().await?)?)
+    pub async fn small_picture(&mut self) -> Result<(Vec<u8>, Development), PhoneError> {
+        let picture = self.take_picture().await?;
+        let start = Instant::now();
+        let small = picture::small(picture.png())?;
+        let development = Development { made: picture.made, came: picture.came, bytes: picture.png().len(), shrunk: start.elapsed() };
+        Ok((small, development))
     }
 
     /// A PNG of the screen.
     pub async fn picture(&mut self) -> Result<Vec<u8>, PhoneError> {
-        let mut camera = ScreenCaptureServiceClient::connect_rsd(&mut self.route.tunnel, &mut self.route.services).await.map_err(from("screen capture"))?;
-        camera.take_screenshot(None, ImageFormat::Png).await.map_err(from("screen capture"))
+        Ok(self.take_picture().await?.png().to_vec())
+    }
+
+    async fn take_picture(&mut self) -> Result<camera::Picture, PhoneError> {
+        let mut stream = open_stream(&self.route.tunnel, &self.route.services, HUB).await?;
+        camera::take(&mut stream).await.map_err(from("screen capture"))
     }
 }
 
-fn dictionary(entries: Vec<(&str, Value)>) -> Value {
+pub(crate) fn dictionary(entries: Vec<(&str, Value)>) -> Value {
     Value::Dictionary(entries.into_iter().map(|(key, value)| (key.to_owned(), value)).collect())
 }
 
 async fn open_service(tunnel: &mut AdapterHandle, services: &RsdHandshake, name: &'static str) -> Result<CoreDeviceServiceClient<Stream>, PhoneError> {
-    let port = services.services.get(name).ok_or(PhoneError::Missing(name))?.port;
-    let stream = tunnel.connect(port).await.map_err(|error| from(name)(error.into()))?;
-    CoreDeviceServiceClient::new(Box::new(stream) as Stream).await.map_err(from(name))
+    CoreDeviceServiceClient::new(open_stream(tunnel, services, name).await?).await.map_err(from(name))
 }
 
 

@@ -32,6 +32,11 @@ enum Command {
         #[arg(long)]
         phone: String,
     },
+    /// Introduces this Mac to the phone on the cable anew, when the phone does not know it any more
+    Introduce {
+        #[arg(long)]
+        phone: String,
+    },
     /// Puts an app that was built here on the phone, wherever that is. Stop the service first
     #[command(hide = true)]
     Put {
@@ -70,11 +75,6 @@ enum Command {
     Run {
         #[arg(long)]
         phone: String,
-        #[arg(long, default_value = "claude-sonnet-5-6")]
-        model: String,
-        /// Open and read pages, but change nothing
-        #[arg(long)]
-        look_only: bool,
         /// Stay in these apps, by bundle id
         #[arg(long, value_delimiter = ',')]
         only: Option<Vec<String>>,
@@ -88,12 +88,13 @@ enum Command {
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let (phone, model, limits, trace, tasks) = match Cli::parse().command {
+    let (phone, limits, trace, tasks) = match Cli::parse().command {
         Command::Serve { phone } => {
             freefall::log::start();
             return Ok(freefall::serve::serve(&phone).await?);
         }
         Command::Install { phone } => return Ok(freefall::setup::install(&phone).await?),
+        Command::Introduce { phone } => return Ok(freefall::setup::introduce(&phone).await?),
         Command::Put { phone, app } => {
             let Err(error) = freefall::setup::put(&phone, &app).await else { return Ok(()) };
             eprintln!("{error}");
@@ -119,13 +120,13 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             std::io::stdin().read_line(&mut passcode)?;
             return Ok(store::keep_passcode(&phone, passcode.trim_end_matches(['\r', '\n']))?);
         }
-        Command::Run { phone, model, look_only, only, trace, tasks } => {
+        Command::Run { phone, only, trace, tasks } => {
             // the home screen and Freefall itself are always fine
             let apps = only.map(|apps| apps.into_iter().chain(["com.apple.springboard".into(), "dev.freefall.app".into()]).collect());
-            (phone, model, Limits { may_change: !look_only, apps }, trace, tasks)
+            (phone, Limits { may_change: true, apps }, trace, tasks)
         }
     };
-    let thinker = Thinker::plan(&model);
+    let thinker = Thinker::plan("claude-sonnet-5-6");
     let mut brain = Brain::start(&thinker, &prompt::SYSTEM);
     let mut judge = Judge::new(Brain::start(&thinker.with_claude(consent::JUDGE_MODEL), consent::JUDGE));
     let start = Instant::now();
@@ -143,11 +144,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             Event::Shown { .. } | Event::Starting { .. } => {}
             Event::Look { .. } => println!("    the owner has to look at the phone"),
             Event::Thought { ms } => println!("  thought {ms:.0} ms"),
-            Event::Step { line, ms, problem } => println!("    {line}  {ms:.0} ms{}", problem.map(|why| format!("  -> {why}")).unwrap_or_default()),
+            Event::Step { line, ms, problem, .. } => println!("    {line}  {ms:.0} ms{}", problem.map(|why| format!("  -> {why}")).unwrap_or_default()),
         };
         let (_stop, stopped) = tokio::sync::watch::channel(false);
         let mut told = Told::new();
-        let task = Task { atlas: &Atlas::default(), told: &mut told, his: Vec::new(), before: String::new(), request: task, words: task, plans: &mut plans, layouts: &mut layouts, facts: Vec::new(), is_following: false, known: Vec::new(), limits: limits.clone(), consent: Consent { mode: Mode::Smart, judge: Some(&mut judge), owner: None }, book: Book::new(&mut jobs, task, task, None), hands: None, web: None, stopped };
+        let task = Task { atlas: &Atlas::default(), told: &mut told, his: Vec::new(), before: String::new(), request: task, words: task, plans: &mut plans, layouts: &mut layouts, facts: Vec::new(), is_following: false, is_called: true, known: Vec::new(), limits: limits.clone(), consent: Consent { mode: Mode::Smart, judge: Some(&mut judge), owner: None }, book: Book::new(&mut jobs, task, task, None), hands: None, web: None, stopped };
         let outcome = Agent::run(&mut phone, &mut brain, &catalog, task, Start::Blank, &notify).await;
         // the next task gets a fresh conversation
         brain = Brain::start(&thinker, &prompt::SYSTEM);

@@ -8,7 +8,7 @@ use std::time::Duration;
 use serde::{Deserialize, Serialize};
 use tokio::time::Instant;
 
-use crate::ax::{self, Act, AxError, ObjectRef};
+use crate::ax::{self, Act, AxError, ObjectRef, Translator};
 use crate::core::action::Direction;
 use crate::core::screen::{self, Item, Screen};
 use crate::phone::{PhoneError, Spot};
@@ -97,11 +97,56 @@ pub async fn look_until(phone: &impl Device, owner: &str, last: &Screen, until: 
 
 /// Waits until an app that was opened is in front. An app that is just leaving must not be read: iOS puts it to sleep in
 /// the middle of an answer, and everybody behind it waits ten seconds (seen on the phone 2026-12-25).
-pub async fn arrive(phone: &impl Device, process: i64) {
+pub async fn arrive(phone: &impl Device, process: i64, limit: Duration) -> bool {
     let start = Instant::now();
-    while ax::front_app(phone.eyes()).await.ok().map(|app| app.pid) != Some(process) && start.elapsed() < Duration::from_secs(5) {
+    let is_there = async || ax::front_app(phone.eyes()).await.is_ok_and(|app| app.pid == process);
+    loop {
+        if is_there().await {
+            return true;
+        }
+        if start.elapsed() >= limit {
+            return false;
+        }
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
+}
+
+/// A wheel that is not there after this long is told where it stands. On the phone a step takes some hundredths of a second, and the Mac waits
+/// 20 s for an answer.
+const LONGEST_TURN: Duration = Duration::from_secs(15);
+const MOST_STEPS: usize = 75;
+
+/// Which way a wheel is turned first.
+pub fn toward(from: &str, wanted: &str) -> Act {
+    let number = |text: &str| text.chars().skip_while(|c| !c.is_ascii_digit()).take_while(char::is_ascii_digit).collect::<String>().parse::<i64>().ok();
+    match (number(wanted), number(from)) {
+        (Some(wanted), Some(now)) if wanted < now => Act::Decrement,
+        _ => Act::Increment,
+    }
+}
+
+/// Turns a wheel, slider or stepper step by step until it shows the value or goes on neither way, and returns what it shows then.
+pub async fn turn(eyes: &impl Translator, object: ObjectRef, from: &str, wanted: &str) -> Result<String, AxError> {
+    let start = Instant::now();
+    let mut act = toward(from, wanted);
+    let mut last = from.to_owned();
+    let mut has_turned_back = false;
+    for _ in 0..MOST_STEPS {
+        ax::act(eyes, object, act).await?;
+        let now = ax::look_at(eyes, object).await?.value;
+        if screen::has_reached(&now, wanted) || start.elapsed() > LONGEST_TURN {
+            return Ok(now);
+        }
+        if now == last {
+            if has_turned_back {
+                break;
+            }
+            has_turned_back = true;
+            act = if act == Act::Increment { Act::Decrement } else { Act::Increment };
+        }
+        last = now;
+    }
+    Ok(last)
 }
 
 /// What stood on the pages that somebody went through.
@@ -113,6 +158,8 @@ pub struct Pages {
     pub now: Screen,
     /// There was nothing more in that direction.
     pub is_all: bool,
+    /// A page went on by more than a screen, so lines between two readings may have been skipped unseen.
+    pub has_gap: bool,
 }
 
 /// The longest wait for a page that was pushed on to change, and to come to rest.
@@ -124,7 +171,7 @@ pub async fn read_on<D: Device>(phone: &mut D, owner: &str, now: Screen, directi
     let mut read = Pages { now, ..Pages::default() };
     for _ in 0..pages {
         let next = match push(phone, owner, &read.now, direction).await {
-            Ok(Some(next)) => next,
+            Ok(Some(pushed)) => pushed,
             Ok(None) => {
                 read.is_all = true;
                 return Ok(read);
@@ -133,7 +180,10 @@ pub async fn read_on<D: Device>(phone: &mut D, owner: &str, now: Screen, directi
             Err(_) if !read.found.is_empty() => return Ok(read),
             Err(error) => return Err(error),
         };
-        let came = screen::came(&read.now, &next);
+        let Pushed { screen: next, by_finger } = next;
+        let (came, overlaps) = screen::came(&read.now, &next);
+        // a list that is asked goes on by a page and leaves nothing out, also where no line is on both
+        read.has_gap |= by_finger && !overlaps && !came.is_empty();
         read.is_all = came.is_empty();
         let found = std::mem::take(&mut read.found);
         read.found = if direction == Direction::Down { [found, came].concat() } else { [came, found].concat() };
@@ -145,8 +195,14 @@ pub async fn read_on<D: Device>(phone: &mut D, owner: &str, now: Screen, directi
     Ok(read)
 }
 
+/// A page that was moved, and how.
+struct Pushed {
+    screen: Screen,
+    by_finger: bool,
+}
+
 /// The next page once it holds still, `None` if there is none.
-async fn push<D: Device>(phone: &mut D, owner: &str, now: &Screen, direction: Direction) -> Result<Option<Screen>, PhoneError> {
+async fn push<D: Device>(phone: &mut D, owner: &str, now: &Screen, direction: Direction) -> Result<Option<Pushed>, PhoneError> {
     let unlike = Until::of(Wait::ForChange(PUSHED), now);
     let act = if direction == Direction::Down { Act::PageDown } else { Act::PageUp };
     let changed = |screen: &Screen| !screen::reads_the_same(screen, now);
@@ -155,17 +211,18 @@ async fn push<D: Device>(phone: &mut D, owner: &str, now: &Screen, direction: Di
         Some(anchor) => matches!(ax::act(phone.eyes(), anchor, act).await, Ok(true)),
         None => false,
     };
-    let mut has_moved = pushed && changed(&look_until(phone, owner, now, &unlike).await?.screen);
-    if !has_moved {
+    let has_moved = pushed && changed(&look_until(phone, owner, now, &unlike).await?.screen);
+    let by_finger = !has_moved;
+    if by_finger {
         // where the phone knows no list, a finger may still move the page
-        let (start, end) = drag(direction);
-        phone.drag(start, end, DRAG).await?;
-        has_moved = changed(&look_until(phone, owner, now, &unlike).await?.screen);
+        let (start, end) = finger(now, direction);
+        phone.slide(start, end).await?;
+        if !changed(&look_until(phone, owner, now, &unlike).await?.screen) {
+            return Ok(None);
+        }
     }
-    if !has_moved {
-        return Ok(None);
-    }
-    Ok(Some(look_until(phone, owner, now, &Until::of(Wait::ForRest(COMES_TO_REST), now)).await?.screen))
+    let screen = look_until(phone, owner, now, &Until::of(Wait::ForRest(COMES_TO_REST), now)).await?.screen;
+    Ok(Some(Pushed { screen, by_finger }))
 }
 
 /// What is pushed to move the page: it holds most of the screen, not the bar above or below it.
@@ -175,10 +232,56 @@ pub fn anchor(now: &Screen) -> Option<ObjectRef> {
     now.items.iter().min_by(|a, b| from_middle(a).total_cmp(&from_middle(b))).map(|item| item.object)
 }
 
-pub const DRAG: Duration = Duration::from_millis(220);
+/// From where to where a finger moves the page: above an open keyboard, which would swallow it, and not on a field,
+/// a switch or a slider, which it would move instead of the page.
+pub fn finger(now: &Screen, direction: Direction) -> (Spot, Spot) {
+    let height = now.frame.height.max(1.0);
+    let above_keyboard = now.keyboard_top.map_or(0.95, |top| (top / height - 0.05).clamp(0.35, 0.95));
+    let (from, to) = if direction == Direction::Down {
+        let from = 0.72_f64.min(above_keyboard);
+        (from, (from - 0.42).max(0.15))
+    } else {
+        (0.30, 0.72_f64.min(above_keyboard))
+    };
+    let is_in_the_way = |x: f64| {
+        now.items.iter().any(|item| {
+            matches!(item.role, screen::Role::Field | screen::Role::Password | screen::Role::Search | screen::Role::Switch | screen::Role::Slider | screen::Role::Wheel | screen::Role::Stepper)
+                && (item.frame.x..item.frame.x + item.frame.width).contains(&(x * now.frame.width.max(1.0)))
+                && (item.frame.y..item.frame.y + item.frame.height).contains(&(from * height))
+        })
+    };
+    let x = [0.5, 0.85, 0.15].into_iter().find(|x| !is_in_the_way(*x)).unwrap_or(0.5);
+    (Spot { x, y: from }, Spot { x, y: to })
+}
 
-/// From where to where a finger moves the page.
-pub fn drag(direction: Direction) -> (Spot, Spot) {
-    let (from, to) = if direction == Direction::Down { (0.72, 0.30) } else { (0.30, 0.72) };
-    (Spot { x: 0.5, y: from }, Spot { x: 0.5, y: to })
+/// How a finger moves a page it reads: it slows down and rests before it lifts, because a page rolls on by about
+/// half the speed at which the finger left it. The last steps are tiny and apart, which is what stops the roll;
+/// resting alone does not. Each point with the wait after it; the whole takes about 298 ms. On a long page in Safari
+/// (2026-12-27, iOS 27.2) the page kept lines of the one before 7 of 7 times, with a straight finger 2 of 7.
+pub fn movement(start: Spot, end: Spot) -> Vec<(Spot, Duration)> {
+    let at = |part: f64| Spot { x: start.x + (end.x - start.x) * part, y: start.y + (end.y - start.y) * part };
+    // steady, then each step half the one before, so the speed only ever falls
+    let main = (0..=21).map(|step| (at(0.88 * f64::from(step) / 21.0), Duration::from_millis(if step == 21 { 16 } else { 8 })));
+    let tail = [(0.94, 16), (0.97, 16), (0.985, 16), (0.995, 16), (1.0, 50)].into_iter().map(|(part, ms)| (at(part), Duration::from_millis(ms)));
+    main.chain(tail).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_finger_that_reads_lifts_at_rest() {
+        let (start, end) = (Spot { x: 0.5, y: 0.72 }, Spot { x: 0.5, y: 0.30 });
+        let points = movement(start, end);
+        assert_eq!(points.first().map(|(spot, _)| *spot), Some(start));
+        assert_eq!(points.last().map(|(spot, _)| *spot), Some(end));
+        assert!(points.windows(2).all(|pair| pair[1].0.y <= pair[0].0.y));
+        let total: Duration = points.iter().map(|(_, wait)| *wait).sum();
+        assert!(total <= Duration::from_millis(370), "{total:?}");
+        // the speed only ever falls, and the last step is slow enough that the page does not roll on
+        let speeds: Vec<f64> = points.windows(2).map(|pair| (pair[0].0.y - pair[1].0.y).abs() / pair[0].1.as_secs_f64()).collect();
+        assert!(speeds.windows(2).all(|pair| pair[1] <= pair[0] + 1e-9), "{speeds:?}");
+        assert!(*speeds.last().expect("a last step") < 0.35);
+    }
 }

@@ -65,7 +65,7 @@ struct SettingsView: View {
             asking: Asking(mode: trust.mode.name, isFullTrust: trust.mode == .full),
             permissions: phone.permissions,
             alarms: phone.alarms.map { $0.forLater(told: phone.hands) },
-            plans: assistant.plans.map(\.forLater)
+            plans: assistant.planBook.listing
         )
     }
 }
@@ -97,13 +97,13 @@ private struct EditingItem: ToolbarContent {
 @Observable
 private final class OnPhone {
     let hands: Hands
-    private(set) var alarms: [SetAlarm] = []
+    private(set) var alarms: AlarmListing<SetAlarm> = .loading
     private(set) var permissions = Permission.states
 
     init(hands: Hands) { self.hands = hands }
 
     func look() {
-        alarms = (try? hands.alarms()) ?? []
+        alarms = AlarmListing(read: hands.alarms)
         permissions = Permission.states
     }
 
@@ -120,9 +120,13 @@ private final class OnPhone {
         }
     }
 
-    func silence(_ one: ForLater) throws {
-        for alarm in alarms where alarm.id.uuidString == one.id { try hands.silence(alarm) }
+    func silence(_ one: ForLater) throws -> Bool {
+        // it may have rung while he was asked
+        alarms = AlarmListing(read: hands.alarms)
+        guard let alarm = alarms.rows.first(where: { $0.id.uuidString == one.id }), alarm.forLater(told: hands) == one else { return false }
+        try hands.silence(alarm)
         look()
+        return true
     }
 }
 
@@ -142,43 +146,64 @@ private struct AlarmsPage: View {
 
     var body: some View {
         AlarmsScreen(alarms: phone.alarms.map { $0.forLater(told: phone.hands) }, isEditing: isEditing) { doomed = $0 }
-            .toolbar { EditingItem(isEmpty: phone.alarms.isEmpty, isEditing: $isEditing) }
-            .modifier(Removal(title: "Alarm silinsin mi?", doomed: $doomed, remove: remove))
+            .toolbar { EditingItem(isEmpty: phone.alarms.rows.isEmpty, isEditing: $isEditing) }
+            .modifier(Removal(title: "Alarm silinsin mi?", doomed: $doomed, name: { $0.confirmation }, remove: remove))
             .alert("Alarm silinmedi", isPresented: .constant(problem != nil), presenting: problem) { _ in
                 Button("Tamam") { problem = nil }
             } message: { Text($0) }
     }
 
     private func remove(_ one: ForLater) {
-        do { try phone.silence(one) } catch { problem = error.localizedDescription }
+        do {
+            if try !phone.silence(one) { problem = "Bu alarm artık yok ya da değişti. Bir daha bak." }
+        } catch { problem = error.localizedDescription }
     }
 }
 
 private struct PlansPage: View {
     let assistant: Assistant
-    @State private var doomed: ForLater?
+    @State private var doomed: Plan?
     @State private var isEditing = false
+    @State private var hasChanged = false
 
     var body: some View {
-        PlansScreen(plans: assistant.plans.map(\.forLater), isEditing: isEditing) { doomed = $0 }
-            .toolbar { EditingItem(isEmpty: assistant.plans.isEmpty, isEditing: $isEditing) }
-            .modifier(Removal(title: "Plan silinsin mi?", doomed: $doomed) { one in
-                assistant.plans.filter { $0.forLater.id == one.id }.forEach(assistant.cancel)
-            })
+        let book = assistant.planBook
+        PlansScreen(plans: book.listing, removal: book.note, isMacThere: assistant.isMacThere, isEditing: isEditing) { one in
+            doomed = book.rows.first { $0.forLater == one }
+        }
+        .toolbar { EditingItem(isEmpty: book.rows.isEmpty || !book.canRemove, isEditing: $isEditing) }
+        .modifier(Removal(title: "Plan silinsin mi?", doomed: $doomed, name: { $0.forLater.confirmation }) { hasChanged = !assistant.cancel($0) })
+        .alert("Plan silinmedi", isPresented: $hasChanged) { Button("Tamam") {} } message: { Text("Bu sırada liste değişti ya da Mac'inle bağlantı koptu. Bir daha bak.") }
+    }
+}
+
+private extension PlanBook {
+    var listing: PlanListing {
+        let plans = rows.map(\.forLater)
+        return isCurrent ? .current(plans) : hasSeenList ? .saved(plans) : .unseen
+    }
+
+    var note: PlanRemovalNote? {
+        switch removal {
+        case .waiting: .waiting
+        case .uncertain: .uncertain
+        case nil: nil
+        }
     }
 }
 
 /// Asks before something is taken away.
-private struct Removal: ViewModifier {
+private struct Removal<Item>: ViewModifier {
     let title: String
-    @Binding var doomed: ForLater?
-    let remove: (ForLater) -> Void
+    @Binding var doomed: Item?
+    let name: (Item) -> String
+    let remove: (Item) -> Void
 
     func body(content: Content) -> some View {
         content.alert(title, isPresented: Binding { doomed != nil } set: { if !$0 { doomed = nil } }, presenting: doomed) { one in
             Button("Sil", role: .destructive) { remove(one) }
             Button("Vazgeç", role: .cancel) {}
-        } message: { Text($0.title) }
+        } message: { Text(name($0)) }
     }
 }
 

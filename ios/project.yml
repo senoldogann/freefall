@@ -47,15 +47,15 @@ targets:
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationPortraitUpsideDown, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
         UIBackgroundModes: [audio, location]
         NSSupportsLiveActivities: true
-        NSMicrophoneUsageDescription: Ne yapmasını istediğini duymak için. Ses telefonda yazıya çevrilir, kaydedilmez.
+        NSMicrophoneUsageDescription: Ne yapmasını istediğini duymak için. Ses telefonda yazıya çevrilir, kaydedilmez. Yazısı Mac'ine ve gerekirse seçtiğin yapay zekâya gider.
         NSCameraUsageDescription: &camera Kamera Denetimi düğmesiyle dinleyebilmem için iOS bu izni istiyor. Kamerayı hiç açmam.
         NSSpeechRecognitionUsageDescription: Söylediğini telefonda yazıya çevirmek için.
         NSAlarmKitUsageDescription: "\"Yarın yediye alarm kur\" dediğinde alarmı hemen kurmak için."
-        NSCalendarsFullAccessUsageDescription: Randevularını hemen eklemek ve sorduğunda okumak için. Takvimin telefonda kalır.
+        NSCalendarsFullAccessUsageDescription: Randevularını hemen eklemek ve sorduğunda okumak için. Okunanlar Mac'ine ve gerekirse seçtiğin yapay zekâya gider.
         NSRemindersFullAccessUsageDescription: Hatırlatmanı istediklerini hemen listene yazmak için.
-        NSContactsUsageDescription: Adını söylediğin kişiyi tanımak, aramak ya da ona mesaj hazırlamak için. Rehberin bu telefonda kalır.
+        NSContactsUsageDescription: Adını söylediğin kişiyi tanımak, aramak ya da ona mesaj hazırlamak için. Yalnızca onun adı Mac'ine ve gerekirse seçtiğin yapay zekâya, numarası da açılan uygulamaya gider.
         NSFaceIDUsageDescription: Sormadan iş yapmama yalnızca sen izin verebil diye.
-        NSLocationWhenInUseUsageDescription: Bulunduğun yerin havasını ve en yakın yerleri sorduğunda söylemek için.
+        NSLocationWhenInUseUsageDescription: Bulunduğun yerin havasını ve en yakın yerleri sorduğunda söylemek için. Yerin bunun için Apple'a, bulunanlar Mac'ine ve gerekirse seçtiğin yapay zekâya gider.
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: dev.freefall.app
@@ -154,7 +154,7 @@ targets:
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         NSLocalNetworkUsageDescription: Bu telefonun kendi kapısını bulmak için.
-        NSBonjourServices: [_remotepairing._tcp]
+        NSBonjourServices: [_remotepairing._tcp, _remotepairing-pairable-host._tcp]
         NSExtension:
           NSExtensionPointIdentifier: com.apple.networkextension.packet-tunnel
           NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).RouteProvider
@@ -169,14 +169,23 @@ targets:
   FreefallTests:
     type: bundle.unit-test
     platform: iOS
-    sources: [Tests]
+    sources:
+      - Tests
+      - Route/Keeper.swift
+      - Route/Holder.swift
+      - Route/Known.swift
+      - Route/Diary.swift
+      - RouteWire
     dependencies:
       - target: Freefall
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: dev.freefall.app.tests
         GENERATE_INFOPLIST_FILE: YES
-        SWIFT_INCLUDE_PATHS: $(SRCROOT)/../voice/include
+        SWIFT_INCLUDE_PATHS: $(SRCROOT)/../voice/include $(SRCROOT)/../route/include $(SRCROOT)/../tailnet/include
+        LIBRARY_SEARCH_PATHS[sdk=iphonesimulator*]: $(HOME)/Library/Caches/freefall/target-route/aarch64-apple-ios-sim/release $(HOME)/Library/Caches/freefall/target-tailnet/iphonesimulator
+        LIBRARY_SEARCH_PATHS[sdk=iphoneos*]: $(HOME)/Library/Caches/freefall/target-route/aarch64-apple-ios/release $(HOME)/Library/Caches/freefall/target-tailnet/iphoneos
+        OTHER_LDFLAGS: $(inherited) -lfreefall_route -lfreefall_tailnet -lresolv -framework CoreFoundation -framework Security -framework SystemConfiguration
 schemes:
   Freefall:
     build:

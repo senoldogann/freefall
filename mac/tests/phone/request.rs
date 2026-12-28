@@ -5,11 +5,10 @@ use freefall::brain::BrainError;
 use freefall::consent::{AskOwner, Consent, Judge};
 use freefall::core::atlas::{Atlas, Told};
 use freefall::core::guard::{Limits, Mode};
-use freefall::core::job::Job;
 use freefall::jobs::Book;
 use freefall::ports::{Device, Mind};
 use freefall::seal::Seal;
-use freefall::store::{Keep, Layouts, Plans, StoreError};
+use freefall::store::{Layouts, Passing, Plans};
 use tokio::sync::watch;
 
 use super::{Fate, World, catalog, nowhere};
@@ -19,11 +18,13 @@ pub struct Voice {
     answers: Vec<&'static [&'static str]>,
     at: usize,
     pub asked: Vec<String>,
+    /// Whether a picture came with each thing that was asked.
+    pub pictures: Vec<bool>,
 }
 
 impl Voice {
     pub fn new(lines: &'static [&'static str]) -> Self {
-        Self { answers: vec![lines], at: 0, asked: Vec::new() }
+        Self { answers: vec![lines], at: 0, asked: Vec::new(), pictures: Vec::new() }
     }
 
     pub fn then(&mut self, lines: &'static [&'static str]) {
@@ -32,8 +33,9 @@ impl Voice {
 }
 
 impl Mind for Voice {
-    async fn ask(&mut self, message: &str, _picture: Option<&[u8]>) -> Result<(), BrainError> {
+    async fn ask(&mut self, message: &str, picture: Option<&[u8]>) -> Result<(), BrainError> {
         self.asked.push(message.to_owned());
+        self.pictures.push(picture.is_some());
         self.at = 0;
         Ok(())
     }
@@ -42,19 +44,6 @@ impl Mind for Voice {
         self.at += 1;
         let lines = self.answers.get(self.asked.len().saturating_sub(1)).or(self.answers.last());
         Ok(lines.and_then(|lines| lines.get(self.at - 1)).map(|line| (*line).to_owned()))
-    }
-}
-
-/// No job is kept here.
-pub struct Nowhere;
-
-impl Keep for Nowhere {
-    fn all(&self) -> &[Job] {
-        &[]
-    }
-
-    fn replace(&mut self, _jobs: Vec<Job>) -> Result<(), StoreError> {
-        Ok(())
     }
 }
 
@@ -82,12 +71,12 @@ pub async fn carry_out(world: &World, said: &str, known: Vec<String>, team: &mut
 
 /// The same on whatever phone, with our app on it if there is one.
 pub async fn carry_out_on(phone: &mut impl Device, said: &str, known: Vec<String>, hands: Option<Hands>, team: &mut Team) -> Report {
-    let mut no_jobs = Nowhere;
+    let mut no_jobs = Passing::default();
     let mut plans = Plans::load_from(&nowhere(), &Seal::new(&[7; 32])).expect("no plans");
     let (_stop, stopped) = watch::channel(false);
     let Team { claude, judge, owner, layouts, atlas } = team;
     let task = Task {
-        request: said, words: said, plans: &mut plans, layouts, facts: Vec::new(), before: String::new(), atlas, told: &mut Told::new(), his: Vec::new(), is_following: false, known, limits: Limits { may_change: true, apps: None },
+        request: said, words: said, plans: &mut plans, layouts, facts: Vec::new(), before: String::new(), atlas, told: &mut Told::new(), his: Vec::new(), is_following: false, is_called: true, known, limits: Limits { may_change: true, apps: None },
         consent: Consent { mode: Mode::Smart, judge: Some(judge), owner: owner.clone() }, book: Book::new(&mut no_jobs, "a1", said, None), hands, web: None, stopped,
     };
     Agent::run(phone, claude, &catalog(), task, Start::Blank, &|_| {}).await.expect("the phone is there")

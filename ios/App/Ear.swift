@@ -1,5 +1,6 @@
 import AVFoundation
 import Speech
+import Synchronization
 import UIKit
 
 /// Turns what the owner says into text, on the phone. Nothing is recorded.
@@ -23,6 +24,14 @@ final class Ear {
     /// When somebody was last heard speaking. The words come a fifth of a second later than this.
     private(set) var lastVoice = ContinuousClock.now
     static let voice: Float = 0.4
+    /// How loud the loudest and the quietest piece of this sentence were. Whoever speaks softly may stay below `voice`.
+    private var loudest: Float = 0
+    private var quietest: Float = 1
+    /// For the log: numbers and the kind of microphone, never what was said.
+    var loudnessNote: String {
+        let microphone = AVAudioSession.sharedInstance().currentRoute.inputs.first?.portType.rawValue ?? "none"
+        return "loudest=\(Int(loudest * 100)) quietest=\(Int(quietest * 100)) voice=\(Int(Self.voice * 100)) microphone=\(microphone)"
+    }
     /// People, places and apps the owner speaks of, at most 100. Expected words are understood better.
     var names: [String] = []
     /// Everything the last sentence may have been, the likeliest first: a name in another language is often not the first of them.
@@ -57,6 +66,22 @@ final class Ear {
 
     /// Everything understood so far, again and again as it grows. Ends when `finish` is called.
     func listen() async throws -> AsyncThrowingStream<String, any Error> {
+        // he calls again while he is being answered: behind another app iOS lets nobody make the session active anew ("cannot interrupt others",
+        // seen on 2026-12-27), and the microphone of the talk is still open
+        try await listen { [self] take in
+            if await !microphone.goOn(take) { try await openMicrophone(Microphone.takeSession, take) }
+        }
+    }
+
+    /// The same right after an answer to what was spoken. The microphone is still open then, unless headphones came or went meanwhile. The session
+    /// of that talk is ours, and behind another app iOS lets nobody make one active again ("cannot interrupt others", 2026-12-27), so it is not asked.
+    func listenOn() async throws -> AsyncThrowingStream<String, any Error> {
+        try await listen { [self] take in
+            if await !microphone.goOn(take) { try await openMicrophone({}, take) }
+        }
+    }
+
+    private func listen(_ open: (@escaping @Sendable (AVReadOnlyAudioPCMBuffer) -> Void) async throws -> Void) async throws -> AsyncThrowingStream<String, any Error> {
         guard Sound.canBeHeard(by: .sharedInstance()) else { throw Failure.noMicrophone }
         if AVAudioApplication.shared.recordPermission == .undetermined, UIApplication.shared.applicationState == .background {
             // iOS gives a button 30 seconds, and the owner may think about its question for longer
@@ -65,19 +90,20 @@ final class Ear {
         guard await AVAudioApplication.requestRecordPermission() else { throw Failure.notAllowed }
         let (sounds, sound) = AsyncStream<AVReadOnlyAudioPCMBuffer>.makeStream()
         lastVoice = .now
+        (loudest, quietest) = (0, 1)
         // what is said before the recognizer is ready waits in the stream
         #if DEBUG
         if let rehearsal {
-            try await microphone.open { _ in }
+            try await open { _ in }
             try rehearse(rehearsal.speech, into: sound, end: rehearsal.end)
         } else {
-            try await openMicrophone {
+            try await open {
                 sound.yield($0)
                 Timing.mark("first sound")
             }
         }
         #else
-        try await openMicrophone { sound.yield($0) }
+        try await open { sound.yield($0) }
         #endif
         let transcriber: DictationTranscriber
         let (stream, input) = AsyncStream<AnalyzerInput>.makeStream()
@@ -105,6 +131,7 @@ final class Ear {
                 let loudness = Self.loudness(of: buffer)
                 Task { @MainActor in
                     self?.level = loudness
+                    self?.count(loudness)
                     if loudness > Self.voice { self?.lastVoice = .now }
                     #if DEBUG
                     self?.pieces += 1
@@ -138,6 +165,8 @@ final class Ear {
         }
     }
 
+    private func count(_ loudness: Float) { (loudest, quietest) = (max(loudest, loudness), min(quietest, loudness)) }
+
     /// The whole sentence out of the first reading of every piece, out of the second ones, and so on.
     private static func sentences(of pieces: [[String]]) -> [String] {
         (0..<(pieces.map(\.count).max() ?? 0)).map { rank in pieces.map { $0[min(rank, $0.count - 1)] }.joined().trimmingCharacters(in: .whitespacesAndNewlines) }
@@ -145,13 +174,13 @@ final class Ear {
 
     /// Behind other apps iOS refuses now and then although the island is there (2026-12-25, 18 s after the last answer). Asked once
     /// more it may agree; otherwise the app has to come to the front for it, which takes a second and a half and is seen.
-    private func openMicrophone(_ take: @escaping @Sendable (AVReadOnlyAudioPCMBuffer) -> Void) async throws(Failure) {
+    private func openMicrophone(_ takeSession: @escaping @Sendable () throws -> Void, _ take: @escaping @Sendable (AVReadOnlyAudioPCMBuffer) -> Void) async throws(Failure) {
         do {
-            try await microphone.open(take)
+            try await microphone.open(takeSession, take)
         } catch {
             guard case .closed = error, UIApplication.shared.applicationState == .background else { throw error }
             try? await Task.sleep(for: Self.beforeSecondTry)
-            try await microphone.open(take)
+            try await microphone.open(takeSession, take)
             Timing.mark("microphone at the second try")
         }
     }
@@ -182,21 +211,50 @@ final class Ear {
     private var rehearsing: Task<Void, any Error>?
     #endif
 
-    func finish() async {
+    func finish() async { try? await close()?.finalizeAndFinishThroughEndOfInput() }
+
+    /// His sentence is over, but the talk may go on after the answer. Until then the microphone stays open and nobody gets what it hears: behind
+    /// other apps iOS opens none again that was closed more than 3 s ago (`_CMSUtility_IsAllowedToStartRecording`, iOS 27.2; seen on 2026-12-27).
+    func pause() async {
+        await microphone.pause()
+        try? await letGo()?.finalizeAndFinishThroughEndOfInput()
+    }
+
+    /// What was heard so far was only his call. The microphone stays open for what he says now.
+    func dropWords() async {
+        await microphone.pause()
+        let ending = letGo()
+        Task { try? await ending?.finalizeAndFinishThroughEndOfInput() }
+    }
+
+    /// The talk does not go on. One that somebody listens to stays open.
+    func release() { Task { await microphone.closeIfPaused() } }
+
+    /// Nobody wants to know what was said. Without a word the recognizer may never come to its end, so nobody waits for it.
+    func hangUp() async {
+        let ending = await close()
+        Task { try? await ending?.finalizeAndFinishThroughEndOfInput() }
+    }
+
+    /// The microphone is free afterwards. Returns the recognizer, which still has to end.
+    private func close() async -> SpeechAnalyzer? {
+        await microphone.close()
+        return letGo()
+    }
+
+    private func letGo() -> SpeechAnalyzer? {
         #if DEBUG
         rehearsing?.cancel()
         rehearsal = nil
         #endif
-        await microphone.close()
         converting?.cancel()
         converting = nil
         level = 0
         input?.finish()
         input = nil
         // the next one may begin while this one is still ending
-        let ending = analyzer
-        analyzer = nil
-        try? await ending?.finalizeAndFinishThroughEndOfInput()
+        defer { analyzer = nil }
+        return analyzer
     }
 
     private nonisolated static func loudness(of buffer: AVReadOnlyAudioPCMBuffer) -> Float {
@@ -229,19 +287,32 @@ private actor Microphone {
     /// Made anew for every conversation. One that ran before hands over nothing until half a second after it was started again,
     /// and what is said in that time is lost (iPhone 17 Pro Max, iOS 27.2, 2026-12-25).
     private var engine: AVAudioEngine?
+    /// Who gets what it hears. Nil: nobody.
+    private final class Taker: Sendable { let take = Mutex<(@Sendable (AVReadOnlyAudioPCMBuffer) -> Void)?>(nil) }
+    private let taker = Taker()
+    private var limit: Task<Void, Never>?
+    /// Whatever else happens, one that nobody listens to does not stay open for longer.
+    private static let longestPause = Duration.seconds(60)
 
-    func open(_ take: @escaping @Sendable (AVReadOnlyAudioPCMBuffer) -> Void) throws(Ear.Failure) {
+    static func takeSession() throws {
+        let session = AVAudioSession.sharedInstance()
+        try session.setCategory(.playAndRecord, mode: .spokenAudio, options: [.defaultToSpeaker, .allowBluetoothHFP, .duckOthers])
+        // without it he does not feel that he can speak now; he is heard all the same
+        try? session.setAllowHapticsAndSystemSoundsDuringRecording(true)
+        try session.setActive(true)
+    }
+
+    func open(_ takeSession: @Sendable () throws -> Void, _ take: @escaping @Sendable (AVReadOnlyAudioPCMBuffer) -> Void) throws(Ear.Failure) {
         // one that is still open, because the owner changed their mind twice while it opened, ends first
         close()
         do {
-            let session = AVAudioSession.sharedInstance()
-            try session.setCategory(.playAndRecord, mode: .spokenAudio, options: [.defaultToSpeaker, .allowBluetoothHFP, .duckOthers])
-            try session.setActive(true)
+            try takeSession()
+            taker.take.withLock { $0 = take }
             let engine = AVAudioEngine()
             self.engine = engine
             let format = engine.inputNode.outputFormat(forBus: 0)
             guard format.sampleRate > 0 else { throw Ear.Failure.closed("no input") }
-            try engine.inputNode.installAudioTap(onBus: 0, bufferSize: 2048, format: format) { buffer, _ in take(buffer) }
+            try engine.inputNode.installAudioTap(onBus: 0, bufferSize: 2048, format: format) { [taker] buffer, _ in taker.take.withLock { $0 }?(buffer) }
             try engine.start()
         } catch {
             close()
@@ -249,7 +320,30 @@ private actor Microphone {
         }
     }
 
+    func pause() {
+        taker.take.withLock { $0 = nil }
+        limit?.cancel()
+        limit = Task {
+            try? await Task.sleep(for: Self.longestPause)
+            if !Task.isCancelled { closeIfPaused() }
+        }
+    }
+
+    /// False if it is not open any more.
+    func goOn(_ take: @escaping @Sendable (AVReadOnlyAudioPCMBuffer) -> Void) -> Bool {
+        guard let engine, engine.isRunning else { return false }
+        limit?.cancel()
+        taker.take.withLock { $0 = take }
+        return true
+    }
+
+    func closeIfPaused() {
+        if taker.take.withLock({ $0 == nil }) { close() }
+    }
+
     func close() {
+        limit?.cancel()
+        taker.take.withLock { $0 = nil }
         engine?.inputNode.removeTap(onBus: 0)
         engine?.stop()
         engine = nil

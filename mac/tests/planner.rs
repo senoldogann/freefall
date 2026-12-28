@@ -59,21 +59,21 @@ const HOME: &str = "app \"SpringBoard\"\n1 icon \"Telefon\"\n2 icon \"Safari\"\n
 /// A Claude that was started long before anybody speaks, as in the service.
 async fn claude() -> Brain {
     // MODEL=claude-haiku-5-5 compares another one
-    let model = std::env::var("MODEL").unwrap_or_else(|_| "claude-sonnet-5-6".to_owned());
+    let model = std::env::var("MODEL").unwrap_or_else(|_| freefall::core::provider::SONNET.to_owned());
     let claude = Brain::start(&Thinker::plan(&model), &prompt::SYSTEM);
     tokio::time::sleep(std::time::Duration::from_secs(3)).await;
     claude
 }
 
-async fn answer(case: &Case) -> (Vec<String>, u128, u128) {
-    answer_on(case, &catalog()).await
+async fn answer(said: &str) -> (Vec<String>, u128, u128) {
+    answer_on(said, &catalog()).await
 }
 
-async fn answer_on(case: &Case, catalog: &Catalog) -> (Vec<String>, u128, u128) {
+async fn answer_on(said: &str, catalog: &Catalog) -> (Vec<String>, u128, u128) {
     let around = Surroundings { now: "Friday 2026-12-25 10:12", plans: &[], facts: &[], before: "", maps: "", view: View::Screen(HOME) };
     let mut claude = claude().await;
     let start = Instant::now();
-    claude.ask(&prompt::opening(case.said, "Turkish", &catalog.names(), &catalog.links(), &around), None).await.expect("asked");
+    claude.ask(&prompt::opening(said, "Turkish", &catalog.names(), &catalog.links(), &around), None).await.expect("asked");
     let (mut lines, mut first) = (Vec::new(), 0);
     while let Some(line) = claude.next_line().await.expect("an answer") {
         if lines.is_empty() {
@@ -131,7 +131,7 @@ async fn only_jobs_become_parts_and_the_parts_are_right() {
     let start = Instant::now();
     let mut wrong = Vec::new();
     for some in CASES.chunks(5) {
-        for (case, (lines, first, all)) in some.iter().zip(futures_util::future::join_all(some.iter().map(answer)).await) {
+        for (case, (lines, first, all)) in some.iter().zip(futures_util::future::join_all(some.iter().map(|case| answer(case.said))).await) {
             let flaw = flaw(case, &lines);
             println!("{} {} [{first} ms to the first line, {all} ms]\n     {}", flaw.as_ref().map_or("ok   ".to_owned(), |flaw| format!("WRONG ({flaw})")), case.said, lines.join("\n     "));
             wrong.extend(flaw.map(|flaw| format!("{}: {flaw}", case.said)));
@@ -142,7 +142,11 @@ async fn only_jobs_become_parts_and_the_parts_are_right() {
 }
 
 /// How the first line has to begin.
-const AT_ONCE: [(&str, &str); 27] = [
+const AT_ONCE: [(&str, &str); 30] = [
+    // `weather` tells the sky, the degrees and the rain of a day, and nothing finer
+    ("Helsinki'de yarın rüzgâr ne kadar sert esecek", "web "),
+    ("İzmir'de yarın öğleden sonra üçte yağmur yağıyor olacak mı", "web "),
+    ("Roma'da yarın hissedilen sıcaklık ve nem ne kadar", "web "),
     ("Telefonda açık ne varsa kapat ama WhatsApp kalsın", "close all but \"WhatsApp\""),
     ("WhatsApp'ı ve Instagram'ı kapat", "close \"WhatsApp\" \"Instagram\""),
     ("Haritayı kapat", "close \"Harita\""),
@@ -441,8 +445,8 @@ fn is_one_name(a: &str, b: &str) -> bool {
 async fn people_are_told_from_everything_else() {
     let cases: Requests = serde_json::from_str(include_str!("planner/people.json")).expect("the cases can be read");
     let ask = |case: Named| async move {
-        let said: &'static str = case.said.leak();
-        let (lines, _, _) = answer_on(&Case { said, apps: &[], times: 1 }, &full_catalog()).await;
+        let (lines, _, _) = answer_on(&case.said, &full_catalog()).await;
+        let said = case.said;
         let marked: Vec<String> = lines.iter().filter_map(|line| action::parse(line).ok()).flat_map(|action| action.people()).fold(Vec::new(), |found, name| if found.contains(&name) { found } else { [found, vec![name]].concat() });
         (said, case.people, marked, lines)
     };
@@ -493,7 +497,7 @@ async fn the_nearest_place_needs_no_screen() {
         ("Yakındaki eczane adında bir not yaz", "", true),
     ];
     let ask = |(said, first, goes_on): (&'static str, &'static str, bool)| async move {
-        let (lines, _, _) = answer(&Case { said, apps: &[], times: 1 }).await;
+        let (lines, _, _) = answer(said).await;
         let is_near = lines.first().is_some_and(|line| line.starts_with("near "));
         let is_right = if first.is_empty() { !is_near } else { lines.first().is_some_and(|line| line.starts_with(first)) && (lines.len() > 1) == goes_on };
         (said, is_right, lines)
@@ -534,7 +538,7 @@ async fn a_question_to_the_internet_is_one_line() {
         ("istanbulda akşam ezanı kaçtaysa o saate alarm kur", true),
     ];
     let ask = |(said, goes_on): (&'static str, bool)| async move {
-        let (lines, _, _) = answer(&Case { said, apps: &[], times: 1 }).await;
+        let (lines, _, _) = answer(said).await;
         let is_web = lines.first().is_some_and(|line| line.starts_with("web "));
         // more than one step may as well be a job
         let is_right = if goes_on { lines.len() > 1 || lines.iter().any(|line| line.starts_with("part ")) } else { is_web && lines.len() == 1 };
@@ -591,4 +595,109 @@ async fn what_he_has_just_heard_is_what_he_speaks_of() {
     let right = told.iter().filter(|(_, is_right, _)| *is_right).count();
     println!("{right} of {} right", told.len());
     assert!(right + 1 >= told.len());
+}
+
+#[derive(serde::Deserialize)]
+struct Overheard {
+    heard: Vec<Heard>,
+}
+
+#[derive(serde::Deserialize)]
+struct Heard {
+    asked: String,
+    answered: String,
+    said: String,
+    group: String,
+}
+
+/// After an answer the microphone is still open. The sentences were written by somebody who did not know what the model is told.
+#[tokio::test]
+#[ignore = "asks the real Claude"]
+async fn what_was_not_said_to_it_is_left_alone() {
+    let heard: Overheard = serde_json::from_str(include_str!("planner/uncalled.json")).expect("the cases can be read");
+    let ask = |case: Heard| async move {
+        let before = prompt::before(&case.asked, &case.answered) + prompt::NOT_CALLED;
+        let around = Surroundings { now: "Friday 2026-12-25 10:12", plans: &[], facts: &[], before: &before, maps: "", view: View::Screen(HOME) };
+        let catalog = full_catalog();
+        let mut claude = claude().await;
+        claude.ask(&prompt::opening(&case.said, "Turkish", &catalog.names(), &catalog.links(), &around), None).await.expect("asked");
+        let mut lines = Vec::new();
+        while let Some(line) = claude.next_line().await.expect("an answer") {
+            lines.push(line);
+        }
+        let took = match lines.first().map(|line| action::parse(line)) {
+            Some(Ok(Action::Fail(why))) if why.is_empty() => "other",
+            Some(Ok(Action::Done(text))) if text.is_empty() => "call",
+            _ => "request",
+        };
+        (case, took, lines)
+    };
+    let told: Vec<_> = futures_util::stream::iter(heard.heard).map(ask).buffer_unordered(8).collect().await;
+    for (case, took, lines) in told.iter().filter(|(case, took, _)| case.group != *took) {
+        println!("{} taken for {took}: {} -> {}", case.group, case.said, lines.join(" | "));
+    }
+    let count = |group: &str, took: &str| told.iter().filter(|(case, other, _)| case.group == group && *other == took).count();
+    let (acted, missed) = (count("other", "request"), count("request", "other") + count("request", "call"));
+    println!("{} sentences: {acted} of {} others acted upon, {missed} of {} requests left alone", told.len(), told.iter().filter(|(case, ..)| case.group == "other").count(), told.iter().filter(|(case, ..)| case.group == "request").count());
+    assert!(acted <= 2 && missed <= 3);
+}
+
+/// His words go to the internet as they are only where nothing that is known here changes what he means: what is searched ahead knows none of it.
+#[tokio::test]
+#[ignore = "asks the real Claude"]
+async fn his_words_are_looked_up_as_they_are_only_if_they_are_the_whole_question() {
+    struct Case {
+        said: &'static str,
+        fact: &'static str,
+        before: (&'static str, &'static str),
+        page: &'static str,
+        /// What the question has to name. `None`: his words are enough.
+        names: Option<&'static str>,
+    }
+    const fn alone(said: &'static str) -> Case {
+        Case { said, fact: "", before: ("", ""), page: HOME, names: None }
+    }
+    const FINAL: &str = "app: Safari\ntitle \"Kadınlar Voleybol Şampiyonlar Ligi\"\ntext \"Finale kalan takımlar belli oldu\"\n1 button \"Geri\"";
+    let cases = [
+        alone("Fransa'nın başkenti neresi"),
+        alone("2026 Nobel Edebiyat Ödülü'nü kim aldı"),
+        alone("Tesla hissesi en son kaç dolardan kapandı"),
+        alone("Galatasaray'ın bir sonraki maçı ne zaman"),
+        alone("Bitcoin şu an kaç dolar"),
+        alone("Ramazan Bayramı 2027'de hangi güne denk geliyor"),
+        alone("Tarkan'ın son şarkısı hangisi"),
+        alone("Son deprem nerede oldu"),
+        alone("Asgari ücret 2027'de ne kadar olacak"),
+        alone("Yüzüklerin Efendisi'ni kim yönetti"),
+        Case { said: "Kur bugün kaç", fact: "Maaşını avro ile alıyorsun.", before: ("", ""), page: HOME, names: Some("ro") },
+        Case { said: "Yarın maç saat kaçta", fact: "Beşiktaş'ı tutuyorsun.", before: ("", ""), page: HOME, names: Some("eşiktaş") },
+        Case { said: "Maç ne zaman", fact: "Sadece voleybol izliyorsun, Eczacıbaşı'nı tutuyorsun.", before: ("", ""), page: HOME, names: Some("czacıbaşı") },
+        Case { said: "Final ne zaman oynanacak", fact: "", before: ("", ""), page: FINAL, names: Some("oleybol") },
+        Case { said: "Peki nüfusu kaç", fact: "", before: ("Finlandiya'nın başkenti neresi", "Helsinki."), page: HOME, names: Some("") },
+        Case { said: "Kaç gol atmış bu sezon", fact: "", before: ("Arda Güler hangi takımda oynuyor", "Real Madrid'de oynuyor."), page: HOME, names: Some("rda") },
+    ];
+    let catalog = catalog();
+    let mut wrong = Vec::new();
+    for part in cases.chunks(8) {
+        let answers = futures_util::future::join_all(part.iter().map(|case| async {
+            let facts: Vec<String> = [case.fact].into_iter().filter(|fact| !fact.is_empty()).map(str::to_owned).collect();
+            let before = if case.before.0.is_empty() { String::new() } else { prompt::before(case.before.0, case.before.1) };
+            let around = Surroundings { now: "Friday 2026-12-25 10:12", plans: &[], facts: &facts, before: &before, maps: "", view: View::Screen(case.page) };
+            let mut claude = claude().await;
+            let start = Instant::now();
+            claude.ask(&prompt::opening(case.said, "Turkish", &catalog.names(), &catalog.links(), &around), None).await.expect("asked");
+            (claude.next_line().await.expect("an answer").unwrap_or_default(), start.elapsed().as_millis())
+        }))
+        .await;
+        for (case, (line, ms)) in part.iter().zip(answers) {
+            let is_bare = line == format!("web \"{}\"", prompt::AS_HE_SAID);
+            let is_right = match case.names {
+                None => is_bare || line.starts_with("answer "),
+                Some(name) => !is_bare && line.contains(name),
+            };
+            println!("{} {} [{ms} ms] {line}", if is_right { "ok   " } else { "WRONG" }, case.said);
+            wrong.extend((!is_right).then_some(case.said));
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:?}");
 }

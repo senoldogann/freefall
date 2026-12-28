@@ -31,6 +31,14 @@ public enum Order: Equatable, Sendable {
     case person(String)
     case undo
 
+    /// Whether nothing is different afterwards. Only that the phone does for words that may have been said to somebody else.
+    public var changesNothing: Bool {
+        switch self {
+        case .agenda, .weather, .near, .fact, .answer, .exchange, .chance, .alarms, .person: true
+        case .alarm, .timer, .reminder, .event, .loudness, .silence, .visit, .copy, .undo: false
+        }
+    }
+
     /// Whether it may be done for whoever holds a locked phone: it shows nothing of the owner and takes nothing away.
     public var isHarmless: Bool {
         switch self {
@@ -71,13 +79,6 @@ public enum Silenced: Equatable, Sendable {
         public let isOpen: Bool
         /// Midnight of the day, if one was said.
         public let day: Date?
-
-        public init(hour: Int, minute: Int, isOpen: Bool, day: Date?) {
-            self.hour = hour
-            self.minute = minute
-            self.isOpen = isOpen
-            self.day = day
-        }
     }
 }
 
@@ -122,6 +123,6 @@ extension Silenced {
 }
 
 /// What the phone knows about itself.
-public enum Fact: String, Equatable, Sendable, CaseIterable {
+public enum Fact: String, Equatable, Sendable {
     case time, date, battery, version, storage, loudness
 }

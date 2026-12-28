@@ -1,0 +1,279 @@
+id	intent	sentence	expected	actual
+H0001	agenda	bu hafta sonu randevularım neler	agenda 2026-12-26	-
+H0002	agenda	bugün randevum var mı	agenda 2026-12-24	agenda 2026-12-24
+H0003	agenda	bugün takvimimde ne var	agenda 2026-12-24	agenda 2026-12-24
+H0004	agenda	ee yarın takvimde ne var	agenda 2026-12-25	agenda 2026-12-25
+H0005	agenda	randevularım ne	agenda 2026-12-24	agenda 2026-12-24
+H0006	agenda	yarın toplantım var mı	agenda 2026-12-25	agenda 2026-12-25
+H0007	agenda	ıı bu akşam programım ne	agenda 2026-12-24	agenda 2026-12-24
+H0008	agenda	şey yarın takvimimde neler var	agenda 2026-12-25	agenda 2026-12-25
+H0009	alarm	9'a alarm kur yarın için	alarm 2026-12-25 09:00	-
+H0010	alarm	beni yarın 6'da uyandırır mısın	alarm 2026-12-25 06:00	alarm 2026-12-25 06:00
+H0011	alarm	beni yarın sabah 9'da uyandırır mısın	alarm 2026-12-25 09:00	alarm 2026-12-25 09:00
+H0012	alarm	bu akşam dokuzda alarm kur	alarm 2026-12-24 21:00	alarm 2026-12-24 21:00
+H0013	alarm	bugün akşam 6'ya alarm kur	alarm 2026-12-24 18:00	alarm 2026-12-24 18:00
+H0014	alarm	cuma günü öğlen birde alarm kur	alarm 2026-12-25 13:00	alarm 2026-12-25 13:00
+H0015	alarm	cumartesi 10'a bi alarm koy	alarm 2026-12-26 10:00	alarm 2026-12-26 10:00
+H0016	alarm	cumartesi sabah 8'de beni kaldır	alarm 2026-12-26 08:00	alarm 2026-12-26 08:00
+H0017	alarm	hafta içi 7'ye alarm kur	alarm 2026-12-25 07:00 days [2, 3, 4, 5, 6]	alarm 2026-12-25 07:00 days [2, 3, 4, 5, 6]
+H0018	alarm	her akşam 22'ye alarm kur	alarm 2026-12-24 22:00 days [1, 2, 3, 4, 5, 6, 7]	alarm 2026-12-24 22:00 days [1, 2, 3, 4, 5, 6, 7]
+H0019	alarm	sabah beşe çeyrek kala alarm kur	alarm 2026-12-25 04:45	alarm 2026-12-25 04:45
+H0020	alarm	salı günleri 17.15'e alarm ayarla	alarm 2026-12-29 17:15 days [3]	alarm 2026-12-29 17:15 days [3]
+H0021	alarm	yarın sabah sekize alarm kur lütfen	alarm 2026-12-25 08:00	alarm 2026-12-25 08:00
+H0022	none	yok yok 7 değil 8'e sabah alarm kur	-	-
+H0023	alarm	öğleden sonra üçe alarm kur	alarm 2026-12-24 15:00	alarm 2026-12-24 15:00
+H0024	alarm	şey ilaç alarmı kur 21:00'e	alarm 2026-12-24 21:00 İlaç	alarm 2026-12-24 21:00 İlaç
+H0025	alarm	şey yarın yediyi çeyrek geçe alarm kur	alarm 2026-12-25 07:15	alarm 2026-12-25 07:15
+H0026	alarms	ee şu an hangi alarmlarim var	alarms	alarms
+H0027	alarms	kaç tane alarm kurulu	alarms	-
+H0028	alarms	şu anda kurulu olan alarmları göster	alarms	-
+H0029	answer	100 gün sonra günlerden ne	3 Nisan 2027, cumartesi.	3 Nisan 2027, cumartesi.
+H0030	answer	1000'den 375'i çıkar	625 eder.	625 eder.
+H0031	answer	12'nin karesi kaç	144 eder.	144 eder.
+H0032	answer	15 çarpı 23 kaç	345 eder.	345 eder.
+H0033	answer	2,5 çarpı 4 kaç eder	10 eder.	10 eder.
+H0034	answer	200 Celsius kaç fahrenheit	200 derece, 392 fahrenheit eder.	200 derece, 392 fahrenheit eder.
+H0035	answer	3 gün kaç saat	3 gün, 72 saat eder.	3 gün, 72 saat eder.
+H0036	answer	80'e 20 ekle	100 eder.	100 eder.
+H0037	answer	90'ın üçte biri kaç	30 eder.	30 eder.
+H0038	answer	yılbaşına kaç hafta kaldı	1 Ocak 2027, cuma: 1 hafta 1 gün var.	1 Ocak 2027, cuma: 1 hafta 1 gün var.
+H0039	answer	şey 10 bölü 3 kaç	3,33 eder.	-
+H0040	answer	şey 19 Mayıs hangi gün	19 Mayıs 2027, çarşamba.	19 Mayıs 2027, çarşamba.
+H0041	chance	1 ile 6 arasında bir sayı söyle	any of 1...6	any of 1...6
+H0042	chance	5 ile 15 arasında bir sayı seç	any of 5...15	any of 5...15
+H0043	chance	bir ile elli arasında sayı tut	any of 1...50	any of 1...50
+H0044	chance	ee 20 ile 40 arası bir sayı söyle	any of 20...40	-
+H0045	chance	yazı tura at lütfen	coin	coin
+H0046	chance	zar at	dice	dice
+H0047	chance	şey zar atar mısın	dice	dice
+H0048	copy	Ali'nin adını panoya kopyala	copy Ali	-
+H0049	copy	Deneme Apartmanı yazısını panoya kopyala	copy Deneme Apartmanı	-
+H0050	copy	Kerem'e gideceğim yazısını panoya al	copy Kerem'e gideceğim	-
+H0051	copy	Zeynep diye kopyala	copy Zeynep	-
+H0052	copy	ee Papatya Sokak 14 yazısını panoya kopyala	copy Papatya Sokak 14	-
+H0053	copy	merhaba yazısını panoya kopyala	copy merhaba	-
+H0054	copy	şey Deneme toplantısı yazısını panoya al	copy Deneme toplantısı	-
+H0055	copy	şu metni panoya al: Deneme toplantısı saat üçte	copy Deneme toplantısı saat üçte	-
+H0056	event	bugün 18'de antrenman ekle takvime	event Antrenman 2026-12-24 18:00	event Antrenman 2026-12-24 18:00
+H0057	event	cuma 10'da sınav ekle ajandaya	event Sınav 2026-12-25 10:00	event Sınav 2026-12-25 10:00
+H0058	event	cuma günü saat 14'te Kerem'le toplantı kaydet	event Kerem'le toplantı 2026-12-25 14:00	event Kerem'le toplantı 2026-12-25 14:00
+H0059	event	ee haftaya pazartesi 9'da iş görüşmesi ekle	event İş görüşmesi 2026-12-28 09:00	event İş görüşmesi 2026-12-28 09:00
+H0060	event	ee yarın sabah 11:15'te muayene ekle ajandaya	event Muayene 2026-12-25 11:15	event Muayene 2026-12-25 11:15
+H0061	event	hafta içi salı 9'da ders kaydet	event Ders 2026-12-29 09:00	-
+H0062	event	pardon salı değil çarşamba 9'da toplantı ekle	event Toplantı 2026-12-30 09:00	event Toplantı 2026-12-30 09:00
+H0063	event	pazar 11'de tiyatro ekle takvime	event Tiyatro 2026-12-27 11:00	event Tiyatro 2026-12-27 11:00
+H0064	event	perşembe 14'te kontrol randevusu ekle	event Kontrol randevusu 2026-12-24 14:00	event Kontrol randevusu 2026-12-24 14:00
+H0065	event	yarın 10'da noter randevusu ekle takvime	event Noter randevusu 2026-12-25 10:00	event Noter randevusu 2026-12-25 10:00
+H0066	event	yarın 16:00'da muayene ekle	event Muayene 2026-12-25 16:00	event Muayene 2026-12-25 16:00
+H0067	event	yarın 17'de Doruk'la buluşma ekle	event Doruk'la buluşma 2026-12-25 17:00	event Doruk'la buluşma 2026-12-25 17:00
+H0068	event	yarın 8'de kahvaltı buluşması ekle	event Kahvaltı buluşması 2026-12-25 08:00	-
+H0069	event	şey cumartesi 19'da akşam yemeği ekle takvime	event Akşam yemeği 2026-12-26 19:00	event Akşam yemeği 2026-12-26 19:00
+H0070	event	şey yarın 11'de Zeynep'le görüşme ekle takvime	event Zeynep'le görüşme 2026-12-25 11:00	event Zeynep'le görüşme 2026-12-25 11:00
+H0071	exchange	100 Kanada doları kaç TL	100 CAD TRY	100 CAD TRY
+H0072	exchange	100 dolar kaç lira	100 USD TRY	100 USD TRY
+H0073	exchange	100 euroyu TL'ye çevir	100 EUR TRY	-
+H0074	exchange	25 euro ne kadar eder	25 EUR TRY	25 EUR TRY
+H0075	exchange	5 bin yuan kaç dolar	5000 CNY USD	5000 CNY USD
+H0076	exchange	50 doları liraya çevir	50 USD TRY	50 USD TRY
+H0077	exchange	5000 TL kaç dolar yapar	5000 TRY USD	5000 TRY USD
+H0078	exchange	pardon 100 değil 150 dolar kaç lira	150 USD TRY	-
+H0079	fact	bugün ayın kaçı acaba	fact date	fact date
+H0080	fact	bugün tarih kaç	fact date	fact date
+H0081	fact	cihaz sürümü ne	fact version	-
+H0082	fact	ee batarya seviyesi ne	fact battery	fact battery
+H0083	fact	ee hafızam ne kadar boş	fact storage	fact storage
+H0084	fact	iOS sürümü ne	fact version	fact version
+H0085	fact	ne kadar boş alan var	fact storage	fact storage
+H0086	fact	ses yüzde kaç açık	fact loudness	fact loudness
+H0087	fact	telefon şarjı yüzde kaç	fact battery	-
+H0088	fact	telefonumun hafızasında ne kadar boş yer var	fact storage	-
+H0089	fact	telefonun şarjı kaç kaldı	fact battery	fact battery
+H0090	fact	versiyon kaç	fact version	fact version
+H0091	fact	şarjım kaç	fact battery	fact battery
+H0092	fact	şey tarih ne	fact date	fact date
+H0093	fact	şimdi saat kaç peki	fact time	-
+H0094	loudness	sesi aç	louder	louder
+H0095	loudness	sesi kapat	loud 0	loud 0
+H0096	loudness	sesi yüzde 40 yap	loud 40	loud 40
+H0097	loudness	sesi yüzde altmış yap	loud 60	loud 60
+H0098	loudness	sesi yüzde kırk beşe getir	loud 45	loud 45
+H0099	mixed	100 fahrenheit kaç derece ve 5 mil kaç kilometre	-	-
+H0100	mixed	15 çarpı 23 kaç ve saat kaç	-	-
+H0101	mixed	2 litre kaç mililitre ve 3 kilogram kaç gram	-	-
+H0102	mixed	5 mil kaç kilometre ve 100 fahrenheit kaç derece	-	-
+H0103	mixed	7'ye alarm kur ve sesi biraz aç	-	-
+H0104	mixed	8'e alarm kur ve ilaç almayı hatırlat	-	-
+H0105	mixed	Zeynep'i aramayı hatırlat yarın 9'da ve en yakın eczane nerede	-	-
+H0106	mixed	bugün tarih ne ve saat kaç	-	-
+H0107	mixed	ee yarın takvimde ne var ve günlerden ne	-	-
+H0108	mixed	en yakın otopark nerede ve bugün ayın kaçı	-	-
+H0109	mixed	en yakın postane nerede ve saat kaç	-	-
+H0110	mixed	pilim kaç ve saat kaç	-	-
+H0111	mixed	saat kaç ve en yakın eczane nerede	-	-
+H0112	mixed	saat kaç ve en yakın fırın nerede	-	-
+H0113	mixed	sesi aç ve saat kaç söyle	-	-
+H0114	mixed	sesi aç ve yarın hava nasıl	-	-
+H0115	mixed	sesi kapat ve saat kaç	-	-
+H0116	mixed	sesi kıs ve 3 dakika sayaç başlat	-	-
+H0117	mixed	yarın 11'de ders ekle ve 10'a alarm kur	-	-
+H0118	mixed	yarın 14'te toplantı ekle takvime ve 13:30'da alarm kur	-	-
+H0119	mixed	yarın hava nasıl ve 5 dakika sayaç	-	-
+H0120	mixed	yarın hava nasıl ve en yakın otopark nerede	-	-
+H0121	mixed	yarın hava nasıl ve ses seviyesi kaç	-	-
+H0122	mixed	şey 8'e alarm kur ve sesi kıs	-	-
+H0123	mixed	şey yarın 7'ye alarm kur ve sesi kıs	-	-
+H0124	near	bana yakın bir eczane söyle	near eczane	-
+H0125	near	ee en yakın Zeynep Kafe nerede	-	-
+H0126	near	ee yakınımda otopark var mı	near otopark	near otopark
+H0127	near	en yakın Migros yani market nerede	near market	-
+H0128	near	en yakın eczane nerede	near eczane	near eczane
+H0129	near	en yakın otel nerede	near otel	near otel
+H0130	near	en yakın postane nerede peki	-	-
+H0131	near	en yakın spor salonu nerede	near spor salonu	near spor salonu
+H0132	near	yakında eczane var mı	near eczane	near eczane
+H0133	near	yakındaki Alev Fırın nerede	-	-
+H0134	near	yakındaki hastane nerede	near hastane	near hastane
+H0135	near	yakınımda benzinlik var mı	near benzinlik	near benzinlik
+H0136	near	yakınımda bir eczane bulur musun	near eczane	near eczane
+H0137	near	yakınımda cami var mı	near cami	near cami
+H0138	near	yakınımda fırın var mı	near fırın	near fırın
+H0139	near	yakınımda kafe var mı	near kafe	near kafe
+H0140	near	yakınımda market var mı acaba	near market	near market
+H0141	none	1 Ocak tatil mi	-	-
+H0142	none	1 ile 10 arasında bir sayı seçip Ali'ye yaz	-	-
+H0143	none	10 bin yen biriktirdim	-	-
+H0144	none	100 doların üstüne 20 dolar ekle kaç eder	-	-
+H0145	none	12'nin karesi kaç ettiğini hesapla bak	-	-
+H0146	none	15 Haziran doğum günüm	-	-
+H0147	none	19 Mayıs hangi gün olduğunu öğrendim	-	-
+H0148	none	200 Celsius suyu kaynatır mı	-	-
+H0149	none	200 lira harçlık aldım	-	-
+H0150	none	3 artı 5 kaç diye sormuştum	-	-
+H0151	none	5 mil yürüdüm bugün	-	-
+H0152	none	Ali'nin telefonunun şarjı kaç	-	-
+H0153	none	Ali'yle WhatsApp sohbetini arşivle	-	-
+H0154	none	Deneme toplantısı saat üçte	-	-
+H0155	none	Elifsu'ya mesaj kopyala	-	-
+H0156	none	Instagram'da Ayşe'yi takip et	-	-
+H0157	none	Mert'in numarasını kopyala değil ara	-	-
+H0158	none	WhatsApp'ta Ayşe'yi bul	-	-
+H0159	none	Zeynep diye kimse yok	-	-
+H0160	none	Zeynep'e kopyala	-	-
+H0161	none	Zeynep'i rehbere kaydet	-	-
+H0162	none	alarmı ertele	-	-
+H0163	none	alarmı ertesi güne al	-	-
+H0164	none	alarmın sesini kapat	-	-
+H0165	none	annem hep yarın şemsiye almayı hatırlatır bana	-	-
+H0166	none	bana bir hikaye anlat	-	-
+H0167	none	bu telefonun fiyatı kaç	-	-
+H0168	none	dün akşam sesi çok açıktı	-	-
+H0169	none	en yakın arkadaşımın numarasını ver	-	-
+H0170	none	en yakın eczane hangi saatte kapanıyor	-	-
+H0171	none	en yakın eczaneye nasıl gidilir yol tarifi ver	-	-
+H0172	none	en yakın eczaneye yol tarifi ver adım adım yani navigasyon aç	-	-
+H0173	none	geri dön	-	-
+H0174	none	geri kalanını sonra söylerim	-	-
+H0175	none	geçen yıl euro kaçtı	-	-
+H0176	none	her gün yedide çöpü çıkarmayı hatırlat	-	-
+H0177	none	iptal etme sakın	-	-
+H0178	none	kaç kardeşsin	-	-
+H0179	none	kaç yaşındasın	-	-
+H0180	none	komşuya hava nasıl diye sor	-	-
+H0181	none	kulaklık sesi çok az geliyor	-	-
+H0182	none	listeye süt ekle	-	-
+H0183	none	metni seç ve sil	-	-
+H0184	none	not tut: yarın toplantı var	-	-
+H0185	none	panoda ne var oku	-	-
+H0186	none	panoya kopyaladıktan sonra Ali'ye at	-	-
+H0187	none	panoya kopyalama yapma	-	-
+H0188	none	pencereyi aç hava gelsin	-	-
+H0189	none	rehberimde kaç kişi var	-	-
+H0190	none	rehberimdeki Zeynep kim	person Zeynep	-
+H0191	none	saat 14:00'te toplantı var mı	-	-
+H0192	none	saat kaçta kalkmam lazım	-	-
+H0193	none	saat kaçta uyandım	-	-
+H0194	none	saat kaçta yatmalıyım	-	-
+H0195	none	sabahtan beri telefonda alarm sesi var	-	-
+H0196	none	ses kaydını dinle	-	-
+H0197	none	ses seviyesi yüksek olsun	-	-
+H0198	none	sesli kitap aç	-	-
+H0199	none	takvimimdeki toplantıyı sil	-	-
+H0200	none	telefonumun sürümünü Ali'ye söyle	-	-
+H0201	none	yakında eczane açılacak mı diye bak	-	-
+H0202	none	yarın 7'ye alarm kurmam gerek mi	-	-
+H0203	none	yarın hava nasıl olursa olsun toplantıya gidiyorum	-	-
+H0204	none	yarın yedide alarm kursam mı acaba	-	-
+H0205	none	zil sesini değiştir	-	-
+H0206	none	çalar saat çalışmıyor	-	-
+H0207	none	çocuk alarmı istiyor musun diye sordu	-	-
+H0208	none	ölçüm yapmam lazım 10 dakika	-	-
+H0209	none	şarjım yüzde kaç diye sorma	-	-
+H0210	none	şu yazıyı Ali'ye gönder	-	-
+H0211	person	Ayşe diye kim var rehberimde	person Ayşe	-
+H0212	person	Ayşe kayıtlı mı	person Ayşe	-
+H0213	person	Elifsu kayıtlı mı rehberde	person Elifsu	-
+H0214	person	Kerem diye kim var	person Kerem	-
+H0215	person	Mert hangi kişi	person Mert	-
+H0216	person	rehberimde Elifsu kayıtlı mı acaba	person Elifsu	-
+H0217	person	şey Mert diye kimi kastediyorum	person Mert	-
+H0218	person	şey rehberde Zeynep nasıl kayıtlı	person Zeynep	-
+H0219	reminder	45 dakika sonra fırını kapatmayı hatırlat	remind Fırını kapat 2026-12-24 13:55	remind Fırını kapat 2026-12-24 13:55
+H0220	reminder	akşam altıda markete uğramayı hatırlat	remind Markete uğra 2026-12-24 18:00	remind Markete uğra 2026-12-24 18:00
+H0221	reminder	akşam dokuzda dişlerimi fırçalamayı hatırlat	remind Dişlerimi fırçala 2026-12-24 21:00	remind Dişlerimi fırçala 2026-12-24 21:00
+H0222	reminder	bu akşam çöpleri dışarı çıkarmayı hatırlat	remind Çöpleri dışarı çıkar 2026-12-24 19:00	remind Çöpleri dışarı çıkar 2026-12-24 19:00
+H0223	reminder	ee yarın 15.30'da belgeyi imzalamayı hatırlat	remind Belgeyi imzala 2026-12-25 15:30	remind Belgeyi imzala 2026-12-25 15:30
+H0224	reminder	ee yarın sabah ilacımı içmeyi hatırlat	remind İlacımı iç 2026-12-25 09:00	remind İlacımı iç 2026-12-25 09:00
+H0225	reminder	yarın 09.30'da sunumu göndermeyi hatırlat	remind Sunumu gönder 2026-12-25 09:30	remind Sunumu gönder 2026-12-25 09:30
+H0226	reminder	yarın 13'te Zeynep'i ders için aramayı hatırlat	remind Zeynep'i ders için ara 2026-12-25 13:00	remind Zeynep'i ders için ara 2026-12-25 13:00
+H0227	reminder	yarın akşam 6'da Ayşe'yi aramayı hatırlat	remind Ayşe'yi ara 2026-12-25 18:00	remind Ayşe'yi ara 2026-12-25 18:00
+H0228	reminder	yarın akşam annemi aramayı hatırlat	remind Annemi ara 2026-12-25 19:00	remind Annemi ara 2026-12-25 19:00
+H0229	reminder	yarın dokuzda Zeynep'i aramayı hatırlat	remind Zeynep'i ara 2026-12-25 09:00	remind Zeynep'i ara 2026-12-25 09:00
+H0230	reminder	yarın sabah 7'de kalkmayı hatırlatır mısın	remind Kalk 2026-12-25 07:00	remind Kalk 2026-12-25 07:00
+H0231	reminder	yarın sabah 8'de Elifsu'ya mesaj atmayı hatırlat	remind Elifsu'ya mesaj at 2026-12-25 08:00	remind Elifsu'ya mesaj at 2026-12-25 08:00
+H0232	reminder	yarın sabah 9'da bankayı aramayı hatırlat	remind Bankayı ara 2026-12-25 09:00	remind Bankayı ara 2026-12-25 09:00
+H0233	reminder	yarın sekizde spor yapmayı hatırlat	-	-
+H0234	reminder	şey pazartesi on birde bankaya gitmeyi hatırlat	remind Bankaya git 2026-12-28 11:00	remind Bankaya git 2026-12-28 11:00
+H0235	reminder	şey süt almayı hatırlat bana akşam	remind Süt al 2026-12-24 19:00	remind Süt al 2026-12-24 19:00
+H0236	silence	6:00 alarmını iptal et	silence 06:00?	silence 06:00?
+H0237	silence	7'deki alarmı kaldır	silence 07:00?	silence 07:00?
+H0238	silence	akşam yedideki alarmı sil	silence 19:00	silence 19:00
+H0239	silence	bugün sabah 7'deki alarmı sil	silence 07:00 2026-12-24	-
+H0240	silence	gece dokuzdaki alarmı sil	silence 21:00	silence 21:00
+H0241	silence	okul alarmını sil	silence okul	silence okul
+H0242	silence	üç saatlik sayacı iptal et	-	-
+H0243	silence	şey yarın 7'deki alarmı iptal et	silence 07:00? 2026-12-25	silence 07:00? 2026-12-25
+H0244	timer	25 dakikalık zamanlayıcı koyar mısın	timer 1500	timer 1500
+H0245	timer	30 dakika geri sayım	timer 1800	timer 1800
+H0246	timer	45 dakikalık bir sayaç başlar mısın	timer 2700	-
+H0247	timer	45 dakikalık sayaç başlat	timer 2700	timer 2700
+H0248	timer	bir buçuk saatlik zamanlayıcı kur	timer 5400	timer 5400
+H0249	timer	bir saat yirmi dakikalık sayaç başlat	timer 4800	timer 4800
+H0250	timer	üç buçuk dakika say	timer 210	timer 210
+H0251	timer	şey zamanlayıcıyı 5 dakikaya ayarla	timer 300	timer 300
+H0252	undo	iptal et	undo	undo
+H0253	undo	yaptığımı geri al	undo	-
+H0254	visit	Ali'yle WhatsApp konuşmasını açar mısın	visit WhatsApp	-
+H0255	visit	Doruk'un Instagram sayfasını aç	visit Instagram	-
+H0256	visit	Elifsu ile WhatsApp sohbetini açar mısın	visit WhatsApp	-
+H0257	visit	Instagram'da Zeynep'in sayfasını aç	visit Instagram	-
+H0258	visit	Kerem ile olan mesajları göster aç	visit WhatsApp	-
+H0259	visit	WhatsApp'ta Doruk'la konuşmayı aç	visit WhatsApp	-
+H0260	visit	YouTube'da Elifsu'nun kanalına git	visit YouTube	-
+H0261	visit	YouTube'da Mert'in son videosunu aç	visit YouTube	-
+H0262	visit	YouTube'da Zeynep'in kanalını aç	visit YouTube	-
+H0263	visit	ee Kerem'in YouTube videosunu aç	visit YouTube	-
+H0264	weather	Bursa'da bugün yağmur var mı	weather 2026-12-24 Bursa	weather 2026-12-24 Bursa
+H0265	weather	ee hafta sonu yağmur yağar mı	weather 2026-12-26	-
+H0266	weather	ee yarın yağmur yağacak mı acaba	weather 2026-12-25	weather 2026-12-25
+H0267	weather	hafta sonu hava nasıl olur	weather 2026-12-26	-
+H0268	weather	hava durumu nasıl olacak yarın acaba	weather 2026-12-25	weather 2026-12-25
+H0269	weather	hava durumu ne diyor bugün için	weather 2026-12-24	-
+H0270	weather	pazar günü hava nasıl olacak	weather 2026-12-27	weather 2026-12-27
+H0271	weather	sabaha karşı don olur mu	weather 2026-12-25	-
+H0272	weather	yarın hava iyi mi olacak	weather 2026-12-25	-
+H0273	weather	yarın sabah hava ayaz mı olacak	weather 2026-12-25	-
+H0274	weather	yarın öğlen hava nasıl olacak	weather 2026-12-25	weather 2026-12-25
+H0275	weather	ıı cumartesi hava güzel mi olacak	weather 2026-12-26	-
+H0276	weather	şey Ankara ertesi gün hava kaç derece	weather 2026-12-25 Ankara	-
+H0277	weather	şey hava durumuna bakar mısın yarın için	weather 2026-12-25	-
+H0278	weather	şu an hava nasıl dışarıda	weather 2026-12-24	-

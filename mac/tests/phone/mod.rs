@@ -13,10 +13,11 @@ use freefall::core::command::{Command, Place, TextSize};
 use freefall::core::conceal;
 use freefall::core::layout::Installed;
 use freefall::core::order::Order;
+use freefall::core::screen::Screen;
 use freefall::phone::{PhoneError, Spot};
 use freefall::ports::Device;
 use scene::Scene;
-use tokio::sync::{Notify, watch};
+use tokio::sync::watch;
 use tokio::time::Instant;
 
 mod home;
@@ -37,9 +38,13 @@ const CHATS: &str = "net.whatsapp.WhatsApp";
 /// An app nobody knows, with bars of its own above and below.
 pub const BOARD: &str = "fi.pano";
 
-pub fn catalog() -> Catalog {
+fn installed_apps() -> Vec<App> {
     let app = |bundle_id: &str| App { bundle_id: bundle_id.into(), name: bundle_id.rsplit('.').next().unwrap_or_default().into(), schemes: Vec::new() };
-    Catalog::new([CLOCK, WEATHER, CALENDAR, REMINDERS, NOTES, MAPS, SAFARI, STORE, SETTINGS, CHATS, BOARD].map(app).to_vec())
+    [CLOCK, WEATHER, CALENDAR, REMINDERS, NOTES, MAPS, SAFARI, STORE, SETTINGS, CHATS, BOARD].map(app).to_vec()
+}
+
+pub fn catalog() -> Catalog {
+    Catalog::new(installed_apps())
 }
 
 /// "27 Aralık Pazar", so many days from now. The real Claude knows which day it is.
@@ -114,8 +119,7 @@ impl Moment {
 pub struct Fate {
     faults: Vec<Fault>,
     moments: Mutex<Vec<Moment>>,
-    is_dead: AtomicBool,
-    dead: Notify,
+    is_dead: watch::Sender<bool>,
     is_cut: AtomicBool,
     is_silent: AtomicBool,
     is_interrupted: watch::Sender<bool>,
@@ -137,7 +141,7 @@ struct Gone;
 
 impl Fate {
     pub fn new(faults: &[Fault]) -> Arc<Self> {
-        Arc::new(Self { faults: faults.to_vec(), moments: Mutex::default(), is_dead: AtomicBool::new(false), dead: Notify::new(), is_cut: AtomicBool::new(false), is_silent: AtomicBool::new(false), is_interrupted: watch::Sender::new(false) })
+        Arc::new(Self { faults: faults.to_vec(), moments: Mutex::default(), is_dead: watch::Sender::new(false), is_cut: AtomicBool::new(false), is_silent: AtomicBool::new(false), is_interrupted: watch::Sender::new(false) })
     }
 
     pub fn faults(&self) -> &[Fault] {
@@ -151,19 +155,15 @@ impl Fate {
 
     /// Resolves when this Mac stops.
     pub async fn death(&self) {
-        while !self.is_dead.load(Ordering::SeqCst) {
-            self.dead.notified().await;
-        }
+        let _ = self.is_dead.subscribe().wait_for(|is_dead| *is_dead).await;
     }
 
     fn die(&self) {
-        self.is_dead.store(true, Ordering::SeqCst);
-        self.dead.notify_waiters();
-        self.dead.notify_one();
+        self.is_dead.send_replace(true);
     }
 
     pub fn is_dead(&self) -> bool {
-        self.is_dead.load(Ordering::SeqCst)
+        *self.is_dead.borrow()
     }
 
     /// For what does not wait, such as writing to the disk. Returns the number of the moment.
@@ -322,6 +322,13 @@ struct State {
     /// The open pages of every app, the one that is seen last. An app stays where it was left.
     pages: HashMap<String, Vec<String>>,
     scrolled: usize,
+    /// How often a page was moved, by whatever way.
+    moves: usize,
+    /// How often the screen was read, and how often something was pressed or a page moved.
+    looks: usize,
+    presses: usize,
+    /// When our alarms ring, with the day.
+    rings: Vec<jiff::civil::DateTime>,
     focused: Option<String>,
     /// What stands in the fields and was not saved or sent, by the page and the name of the field.
     drafts: HashMap<(String, String), String>,
@@ -335,6 +342,9 @@ struct State {
     /// The messages of every chat, the latest last.
     chats: Vec<(String, Vec<String>)>,
     installed: Vec<String>,
+    /// What apps the phone has, and how often it was asked for them.
+    apps: Vec<App>,
+    apps_asked: usize,
     /// The apps that were opened and not closed again, the latest first.
     running: Vec<String>,
     /// What lies on the home screen, as iOS tells it.
@@ -366,6 +376,10 @@ struct State {
     middle: usize,
     /// What lies over the app in front. iOS goes on telling of the app only.
     panel: Option<Place>,
+    /// Switches of Control Center that a test takes away, leaves empty, or makes not turn.
+    missing_controls: HashSet<String>,
+    blank_controls: HashSet<String>,
+    stuck_controls: HashSet<String>,
     /// What stands on the page ornek.fi/kosullar.
     article: Vec<String>,
     /// Pages that a test has brought, and what has become of them: its flags, the switches, what was chosen and what was said there, and what
@@ -433,11 +447,11 @@ impl State {
         match command {
             Command::Show(Place::Home) => self.open(HOME, None),
             Command::Show(panel @ (Place::Controls | Place::Notifications)) => self.panel = Some(*panel),
-            Command::Show(place) => {
+            Command::Show(Place::Apps) => {
                 self.front = HOME.to_owned();
                 // the app that was in front lies to the right, and the one from before it in the middle
                 self.middle = usize::from(self.running.len() > 1);
-                self.go(if *place == Place::Apps { SWITCHER } else { "denetim" });
+                self.go(SWITCHER);
             }
             other => self.facts.push(format!("komut: {other:?}")),
         }
@@ -653,7 +667,19 @@ impl State {
     fn on_panel(&self) -> Vec<(&'static str, Row)> {
         let switch = |label: &str| Row { kind: 40, traits: traits::SWITCH, value: if self.on.contains(label) { "Açık" } else { "Kapalı" }.into(), ..button(label, Does::Turns) };
         match self.panel {
-            Some(Place::Controls) => vec![("cc-brightness-slider", Row { value: "%45".into(), ..text("Parlaklık") }), ("flashlight", Row { value: if self.on.contains("El Feneri") { "Soluk" } else { "Kapalı" }.into(), ..switch("El Feneri") }), ("orientation-lock", switch("Yönü Kilitle")), ("Ekran Kaydı", button("Ekran Kaydı", Does::Orders))],
+            Some(Place::Controls) => {
+                let mut rows = vec![("cc-brightness-slider", Row { value: "%45".into(), ..text("Parlaklık") }), ("flashlight", Row { value: if self.on.contains("El Feneri") { "Soluk" } else { "Kapalı" }.into(), ..switch("El Feneri") }), ("orientation-lock", switch("Yönü Kilitle")), ("Ekran Kaydı", button("Ekran Kaydı", Does::Orders))];
+                rows.retain(|(identifier, _)| !self.missing_controls.contains(*identifier));
+                for (identifier, row) in &mut rows {
+                    if self.blank_controls.contains(*identifier) {
+                        row.value.clear();
+                    }
+                    if self.stuck_controls.contains(*identifier) {
+                        row.does = Does::Nothing;
+                    }
+                }
+                rows
+            }
             Some(_) => vec![("ListCell", button("WhatsApp, Ali, Yemek hazır", Does::Nothing)), ("ListCell", button("Takvim, Dişçi, 15:00", Does::Nothing))],
             None => Vec::new(),
         }
@@ -691,7 +717,7 @@ impl State {
             (_, Some(link)) if link.contains("/randevu") => Some("randevu".into()),
             (_, Some(link)) if link.contains("/kasa") => Some("kasa".into()),
             (SAFARI, Some(link)) if link.contains("/kosullar") => Some("kosullar".into()),
-            (SAFARI, Some(link)) if link.contains("ornek.fi") && !link.contains("/iletisim") && !link.contains("/sepet") && !link.contains("/kasa") => Some("ornek.fi".into()),
+            (SAFARI, Some(link)) if link.contains("ornek.fi") && !link.contains("/iletisim") && !link.contains("/sepet") => Some("ornek.fi".into()),
             (_, Some(link)) if link.contains("/iletisim") => Some("form".into()),
             (_, Some(link)) if link.contains("/sepet") => Some("sepet".into()),
             (SETTINGS, Some(link)) if SWITCHES.iter().any(|(part, ..)| link.contains(part)) => SWITCHES.iter().find(|(part, ..)| link.contains(part)).map(|(part, ..)| format!("anahtar:{part}")),
@@ -764,6 +790,7 @@ impl World {
             notes: list(&["Alışveriş, süt, ekmek, yumurta", "Tarif, un, su, maya", "Park yeri, B2"]),
             // Ali was told the same once before
             chats: [("Ali", "Toplantı iptal"), ("Ayşe", "Görüşürüz"), ("Burak", "Tamam")].map(|(name, last)| (name.to_owned(), list(&["Selam", last]))).to_vec(),
+            apps: installed_apps(),
             pace,
             ..State::default()
         })))
@@ -808,6 +835,26 @@ impl World {
         lock(&self.0).new_post = Some(name.to_owned());
     }
 
+    /// When our alarms ring.
+    pub fn rings(&self) -> Vec<jiff::civil::DateTime> {
+        lock(&self.0).rings.clone()
+    }
+
+    /// How often a page was moved.
+    pub fn moves(&self) -> usize {
+        lock(&self.0).moves
+    }
+
+    /// How often the screen was read.
+    pub fn looks(&self) -> usize {
+        lock(&self.0).looks
+    }
+
+    /// How often something was pressed or a page was scrolled.
+    pub fn presses(&self) -> usize {
+        lock(&self.0).presses
+    }
+
     /// How often something happened.
     pub fn count(&self, fact: &str) -> usize {
         lock(&self.0).facts.iter().filter(|other| other.contains(fact)).count()
@@ -816,6 +863,16 @@ impl World {
     /// Opens these apps, the last one in front.
     pub fn open(&self, apps: &[&str]) {
         apps.iter().for_each(|app| lock(&self.0).open(app, None));
+    }
+
+    /// An app that was installed since the catalog was told.
+    pub fn install(&self, bundle_id: &str, name: &str) {
+        lock(&self.0).apps.push(App { bundle_id: bundle_id.into(), name: name.into(), schemes: Vec::new() });
+    }
+
+    /// How often the phone was asked what apps it has.
+    pub fn apps_asked(&self) -> usize {
+        lock(&self.0).apps_asked
     }
 
     /// What is in front, and all that is open.
@@ -888,6 +945,26 @@ impl World {
         lock(&self.0).on.contains(label)
     }
 
+    /// Control Center no longer shows this switch.
+    pub fn hide_control(&self, identifier: &str) {
+        lock(&self.0).missing_controls.insert(identifier.to_owned());
+    }
+
+    /// Control Center shows this switch without saying whether it is on.
+    pub fn blank_control(&self, identifier: &str) {
+        lock(&self.0).blank_controls.insert(identifier.to_owned());
+    }
+
+    /// Pressing this switch in Control Center does nothing.
+    pub fn stick_control(&self, identifier: &str) {
+        lock(&self.0).stuck_controls.insert(identifier.to_owned());
+    }
+
+    /// Whether Control Center or the notifications lie over the app in front.
+    pub fn panel_open(&self) -> bool {
+        lock(&self.0).panel.is_some()
+    }
+
     /// Whatever he wanted in between is in front now.
     pub fn look_elsewhere(&self) {
         lock(&self.0).open(SETTINGS, Some("prefs:root=BATTERY_USAGE"));
@@ -925,6 +1002,7 @@ impl World {
                         }
                         Order::Alarm { at, .. } => {
                             state.alarms.push(at.strftime("%H:%M").to_string());
+                            state.rings.push(*at);
                             format!("alarm: {}", at.strftime("%H:%M"))
                         }
                         // nobody in the contacts is called like that, so he is looked for as he was heard
@@ -1034,12 +1112,15 @@ impl Eyes {
         Some(match action {
             5 => {
                 let rows = state.rows();
+                state.presses += 1;
                 let did = state.press(row.does, &row.label);
                 if page != state.page() {
                     state.leaving = Some(Leaving { page, rows, since: Instant::now() });
                 }
                 did
             }
+            1 if row.traits & traits::ADJUSTABLE != 0 => state.roll(&row, -1),
+            3 if row.traits & traits::ADJUSTABLE != 0 => state.roll(&row, 1),
             6 if page == SWITCHER => {
                 let at = state.running.iter().position(|app| *app == row.label).unwrap_or_default();
                 // the card to the right does not hear it
@@ -1055,10 +1136,14 @@ impl Eyes {
             }
             6 if state.scrolled < last => {
                 state.scrolled = (state.scrolled + ROWS_ON_A_PAGE - 2).min(last);
+                state.moves += 1;
+                state.presses += 1;
                 true
             }
             12 if state.scrolled > 0 => {
                 state.scrolled = state.scrolled.saturating_sub(ROWS_ON_A_PAGE - 2);
+                state.moves += 1;
+                state.presses += 1;
                 true
             }
             _ => false,
@@ -1071,7 +1156,7 @@ impl Translator for Eyes {
         let takes = lock(&self.state).pace.answer;
         tokio::time::sleep(takes).await;
         let (kind, object) = (request.kind, request.object);
-        let answer = |error: i64, result: Data| Ok(Response { kind, notification: 0, error, object: None, result });
+        let answer = |error: i64, result: Data| Ok(Response { kind, notification: 0, error, result });
         if self.fate.is_dead() {
             std::future::pending::<()>().await;
         }
@@ -1147,6 +1232,11 @@ impl Device for SimulatedPhone {
     type Eyes = Eyes;
     type Typing = String;
 
+    async fn read_front(&self, owner: &str, last: &Screen) -> Result<Screen, AxError> {
+        lock(&self.eyes.state).looks += 1;
+        Ok(freefall::agent::shown(self, freefall::ax::read_front(self.eyes(), &last.skeleton).await?, owner))
+    }
+
     fn is_in_reach(&self) -> bool {
         true
     }
@@ -1159,15 +1249,19 @@ impl Device for SimulatedPhone {
         if self.eyes.fate.is_cut() { Err(gone(Gone)) } else { Ok(()) }
     }
 
-    fn conceal(&self, elements: Vec<Element>, may_show_codes: bool) -> (Vec<Element>, bool) {
+    fn conceal(&self, elements: Vec<Element>, may_show_codes: bool) -> conceal::Concealed {
         let mut secrets = lock(&self.secrets);
-        let elements = conceal::conceal(elements, &mut secrets, may_show_codes);
-        let has_secret = elements.iter().any(|element| secrets.contains(&element.object));
-        (elements, has_secret)
+        conceal::conceal(elements, &mut secrets, may_show_codes)
     }
 
     fn is_secret(&self, field: ObjectRef) -> bool {
         lock(&self.secrets).contains(&field)
+    }
+
+    async fn apps(&mut self) -> Result<Vec<App>, PhoneError> {
+        let mut state = lock(&self.eyes.state);
+        state.apps_asked += 1;
+        Ok(state.apps.clone())
     }
 
     async fn open(&mut self, bundle_id: &str, link: Option<&str>) -> Result<i64, PhoneError> {
@@ -1178,15 +1272,44 @@ impl Device for SimulatedPhone {
     async fn touch(&mut self, spot: Spot, _hold: Duration) -> Result<(), PhoneError> {
         // the status bar leads to the top of a page
         if spot.y < 0.03 {
-            lock(&self.eyes.state).scrolled = 0;
+            let mut state = lock(&self.eyes.state);
+            state.moves += usize::from(state.scrolled > 0);
+            state.scrolled = 0;
         }
         Ok(())
     }
 
-    async fn drag(&mut self, start: Spot, _end: Spot, _time: Duration) -> Result<(), PhoneError> {
+    async fn drag(&mut self, start: Spot, end: Spot, time: Duration) -> Result<(), PhoneError> {
         if start.x == 0.0 {
             lock(&self.eyes.state).leave();
+            return Ok(());
         }
+        // straight and lifted at full speed: the page rolls on by about half that speed
+        let travel = (start.y - end.y) * 956.0;
+        let roll = travel / time.as_secs_f64().max(0.001) / 2.0;
+        let rows = ((travel + roll) / 60.0).round() as i64;
+        let mut state = lock(&self.eyes.state);
+        let last = state.rows().len().saturating_sub(ROWS_ON_A_PAGE) as i64;
+        state.scrolled = (state.scrolled as i64 + rows).clamp(0, last.max(0)) as usize;
+        state.moves += 1;
+        Ok(())
+    }
+
+    /// A page rolls on after a finger that lifts at speed, by about half that speed; one that rests first stops
+    /// where it lifted. Rows stand 60 points apart on a screen 956 points high.
+    async fn slide(&mut self, start: Spot, end: Spot) -> Result<(), PhoneError> {
+        let points = freefall::watch::movement(start, end);
+        let (Some((start, _)), Some((end, _))) = (points.first(), points.last()) else { return Ok(()) };
+        let travel = (start.y - end.y) * 956.0;
+        let lift_speed = points.windows(2).rev().find(|pair| pair[0].0.y != pair[1].0.y).map_or(0.0, |pair| {
+            (pair[0].0.y - pair[1].0.y).abs() * 956.0 / pair[0].1.as_secs_f64().max(0.001)
+        });
+        let roll = if lift_speed > 200.0 { lift_speed / 2.0 } else { 0.0 };
+        let rows = ((travel + roll.copysign(travel)) / 60.0).round() as i64;
+        let mut state = lock(&self.eyes.state);
+        let last = state.rows().len().saturating_sub(ROWS_ON_A_PAGE) as i64;
+        state.scrolled = (state.scrolled as i64 + rows).clamp(0, last.max(0)) as usize;
+        state.moves += 1;
         Ok(())
     }
 

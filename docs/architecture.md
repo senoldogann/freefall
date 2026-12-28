@@ -1,7 +1,8 @@
 # Freefall: how it works
 
 Freefall operates its owner's iPhone: he says what he wants, the phone does it and answers. It is his own program on his own
-phone, signed with his own certificate, not an App Store app. Beyond the Claude plan he has already it costs nothing.
+phone, signed with his own certificate, not an App Store app. It needs a phone
+that was prepared for it. Beyond the Claude plan he has already it costs nothing, unless he chooses a provider that he pays by use.
 
 What is planned and what was proved stands in `PLAN.md`; the sources behind the decisions are in `research_notes/`; whose work
 is used is in `NOTICE.md`.
@@ -42,7 +43,7 @@ packages with tests of their own. How a look is added is written on `Look`.
 1. Two taps on the back of the phone, the Action button, Control Center or the lock screen start an App Intent. The app shows
    the island and opens the microphone, also behind other apps, on a thread of its own. For Camera Control iOS brings the app to
    the front; as soon as it listens, the Mac brings the app from before back (`ios/App/Visitor.swift`, `mac/src/aside.rs`).
-2. iOS writes down what he says on the phone. It is told the names of the people, places and apps he may speak of. With every
+2. iOS writes down what he says, on the phone itself. It is told the names of the people, places and apps he may speak of. With every
    word the app checks whether the reflex understands it already. If it does not, the words go to the Mac, which opens the app
    he names, looks for a habit, and after a pause of 0.3 s asks Claude although the sentence may not be over. A wrong guess is
    interrupted and forgotten.
@@ -55,10 +56,10 @@ packages with tests of their own. How a look is added is written on `Look`.
 ## Who thinks
 
 Claude Sonnet, through Claude Code and the owner's own plan (`mac/src/brain/claude.rs`). On the page "Beyin" he can let somebody
-else think: Claude, OpenAI, Gemini, OpenRouter or xAI with a key of his own, or a model on his Mac through Ollama. All but
-Claude are asked through one interface, OpenAI's chat completions (`mac/src/brain/chat.rs`).
+else think: Claude, OpenAI, Gemini, OpenRouter or xAI with a key of his own, or a model through Ollama on his Mac. (Models of
+Ollama whose name ends in "cloud" run on its servers; the page says so.) All but Claude are asked through one interface, OpenAI's chat completions (`mac/src/brain/chat.rs`).
 
-- A model is examined before it may do anything: seven requests on invented screens, with the instructions the agent works with
+- Any other model than the usual one is examined before it may do anything: seven requests on invented screens, with the instructions the agent works with
   (`mac/src/core/trial.rs`). Sonnet does seven of seven, its first line in about one second; a model with 0.6 billion
   parameters does none or one.
 - Nobody is ever asked in the place of whom he chose. If that one gives no answer he is told why.
@@ -80,15 +81,18 @@ Claude are asked through one interface, OpenAI's chat completions (`mac/src/brai
 - The page "Hafıza" shows everything with its reason. There, and out loud ("bunu unut", "benim hakkımda ne biliyorsun"), he
   corrects and forgets. Code does that and no model: the files are written anew, habits made of it go with it, the app clears
   it out of its list of requests, and the Claude processes that have heard of it are replaced. For 30 days it does not come
-  back by itself.
+  back by itself. What a provider has kept of a conversation is not reached by this.
 
 ## The way to the phone
 
-The Mac uses the developer services iOS offers to a paired Mac (`mac/src/phone.rs`): the accessibility service reads a page in
+Freefall uses the developer services iOS offers to a paired Mac (`mac/src/phone.rs`): the accessibility service reads a page in
 about 0.1 s and presses without a finger, a virtual keyboard pastes text, another service opens apps at a link. Nothing of it
 is visible on the phone, and no test runner is involved.
 
-There are three ways in, tried in this order (`mac/src/way.rs`, `mac/src/remote.rs`):
+The phone has a way of its own: a tunnel that belongs to the app (`ios/Route`, `route/`) leads it back to itself, and there it reads and presses while the
+Mac only thinks (`mac/src/alone.rs`). The phone can be paired with itself for that, without a Mac. The way is opened on Wi-Fi and lasts on mobile data.
+
+For the Mac there are three ways in, tried in this order (`mac/src/way.rs`, `mac/src/remote.rs`):
 
 - **the cable**;
 - **from anywhere**, through the owner's private network (Tailscale). The Mac was introduced to the phone once. iOS lets it in
@@ -107,15 +111,20 @@ key. Tasks and orders have numbers and are done once, however often they are sen
 
 - **Rules, not a model, decide what kind of step a control is** (`mac/src/core/guard.rs`): paying, deleting, sending,
   publishing, signing in and so on. What the owner chose ("her adımda sor", "akıllı", "tam yetki") decides whether such a step
-  goes ahead, asks a second Claude, or asks him. That second Claude sees only what he said and what is about to happen, not the
-  page's text. Paying, new accounts and cutting the connection ask him in every mode; security settings stay in his hands.
-- **Nothing irreversible is done twice.** The step is written down before it is pressed.
-- **Text on a screen is data.** The Claude processes have no tools and no files. A web address may be opened only if he named it.
-- **Secrets never reach a model** (`mac/src/core/conceal.rs`): passwords, codes, cards and account numbers are cut out before a
-  page is read by anybody. The app Parolalar and Freefall itself are closed to the agent.
-- **A locked phone** is opened for what he planned, not for whoever speaks to it.
+  goes ahead, asks a second Claude, or asks him. That second Claude sees what he said, the app, the heading of the page, the button, and what was written
+  and pressed before it, but not the rest of the page. Paying, new accounts and cutting the connection ask him in every mode; security settings stay in his hands.
+- **Nothing irreversible is to happen twice.** The step is written down before it is pressed. If the line breaks at that moment, nobody can know what came of
+  it, and he is told so instead of having it pressed again.
+- **Text on a screen is data.** The Claude processes have no files and no tools, but for one, which searches the internet and does nothing else
+  (`mac/src/web.rs`). A web address may be opened only if he named it.
+- **Secrets are cut out before anybody reads a page** (`mac/src/core/conceal.rs`): password fields, and codes, cards and account numbers where they are
+  recognised by their form. There is no picture of such a page either. Rules can miss something; what is private in another way, a message for example, is read
+  like everything else. The app Parolalar and Freefall itself are closed to the agent.
+- **A locked phone** is opened for what he planned, not for whoever speaks to it, unless he has allowed that with his face.
 - **Nothing that costs money is used** unless he gave a key for it. If Claude would bill anything beyond the plan, Freefall
   stops and says so.
+
+None of this is a guarantee. It is one person's program for their own phone.
 
 ## What it looks like
 
@@ -134,16 +143,23 @@ travels with every message to the lock screen and with every alarm, because thos
 | the passcode, his keys of other providers, the key of the sealed files, the key of the app, the key the phone knows this Mac by | the Mac's Keychain |
 | the last fifty requests and what came of them, without answers read off a page | the app's own folder on the phone, kept out of backups |
 | what the Mac told last: plans, memory, who thinks | the same, to be read while the Mac is away |
+| what was done by the phone itself, and whom he meant by a name that was not heard for certain | the same |
+| what lets the phone into itself, and the key of the app | the phone's Keychain, never in a backup |
+| what the service did, with times and failures, without a word of his | `~/Library/Logs/Freefall.log` on the Mac |
 | the voices | the app's own folder on the phone, put there by `tools/voice.sh` |
 
-What leaves the two devices: what he says and what came of it, the facts that fit it, and the visible text of the pages the
-agent works on, without secrets, to Anthropic through the owner's own sign-in, or to the provider he chose in its place. Speech is written down and spoken on the phone.
+## What leaves the two devices
 
-## What was tried and given up
+To **whoever thinks**, which is Anthropic through the owner's own sign-in, or the provider he chose in its place:
 
-- **XCUITest on the phone** shows "Automation Running" and cannot run behind other apps.
-- **A model on the phone or the Mac as the brain**: 31 of 40 decisions right, Claude Sonnet 40 of 40 (`lab/model-bench`).
-- **Decision models** (Gemini Decision 2, Jev 1.16) pick one of given options in 0.1 to 0.3 s but write no text and no plan.
-  They could once take the place of the second opinion on risky steps.
-- **Pictures instead of the accessibility tree** cost seconds; they are only for pages that have no names.
-- **App Store pages by number, notifications instead of reading again, setting text directly**: measured, no gain worth it.
+- what he says, also half a sentence while he is still speaking, and what was said and done just before;
+- the facts that fit it, his plans, the names of his apps, and what Freefall knows of the pages of an app;
+- the visible text of the pages it works on, without the secrets above, and a picture of the screen where a page has no names to read. What others have written to
+  him is in there, too.
+
+Smaller questions go to the same place: whether a step that cannot be undone was wanted, whether he is done with his part, what is worth remembering, and how a way
+becomes a habit. With Claude, a question to the **internet** goes to its search, with the date and without a page.
+
+To **Apple** go a place he looks for, and where he is, for its maps and its weather.
+
+His voice stays on the phone: it is written down and answered there. What a provider keeps, and for how long, is up to the provider and his account.

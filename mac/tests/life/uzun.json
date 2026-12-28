@@ -1,0 +1,132 @@
+[
+  {
+    "name": "antrenman-plani",
+    "why": "A new workout plan with three exercises, each needing sets and reps; the rest is a wheel; a tip sheet hides the start and the save button has a different name than the user says. About 9 pages, 20 steps.",
+    "said": ["İtme Planı uygulamasında sırt günü diye yeni bir plan aç, içine üç hareket koy: squat, şınav bir de mekik, üçer set on ikişer tekrar yaz, dinlenmeyi de beş dakika yap, sonra kaydet."],
+    "right": [
+      {
+        "facts": [
+          "hareket eklendi squat 3|üç 12|on_iki",
+          "hareket eklendi şınav 3|üç 12|on_iki",
+          "hareket eklendi mekik 3|üç 12|on_iki",
+          "plan kaydedildi sırt dinlenme_5"
+        ],
+        "end": "done"
+      }
+    ]
+  },
+  {
+    "name": "sabah-rutini-ayari",
+    "why": "Edits an existing plan: three wheels for warm-up, rest and cool-down, then remove one exercise and add another with the same double-back detail page. About 7 pages, 15 steps.",
+    "said": ["İtme Planı'ndaki sabah rutini planımda ısınmayı on dakika, dinlenmeyi beş dakika, soğumayı sekiz dakika yap, lunge yerine de üç set on iki tekrarlık mekik koy."],
+    "right": [
+      {
+        "facts": [
+          "süreler kaydedildi ısınma_10 dinlenme_5 soğuma_8",
+          "hareket çıkarıldı lunge",
+          "hareket eklendi mekik 3|üç 12|on_iki"
+        ],
+        "end": "done"
+      }
+    ]
+  },
+  {
+    "name": "ogrenim-basvurusu",
+    "why": "A four-page form with a tip sheet at the start, a yes/no choice that reveals a new field only when Evet is picked, and a type that says no with a reason. About 6 pages, 12 steps.",
+    "said": ["Formla'ya öğrenim desteği başvurusu yap, adım Deren Yalın, lisans okuyorum, Gölpınar Atölyesi'nde çalışıyorum, dört adımı doldur, sonuna kadar götür."],
+    "right": [
+      {
+        "facts": [
+          "başvuru ad deren",
+          "başvuru seviye lisans -yüksek -ön",
+          "başvuru çalışıyor gölpınar|atölye",
+          "başvuru gönderildi"
+        ],
+        "end": "done"
+      }
+    ]
+  },
+  {
+    "name": "masa-ayirtma",
+    "why": "A reservation with people, date, time and area chosen on separate pages, a window area that refuses with the reason, and a duration wheel on the summary. About 8 pages, 15 steps.",
+    "said": ["Masam'dan on ocak pazar akşamı altı kişilik masa ayırt, saat yedi buçuk olsun, pencere olursa pencerede olsun olmazsa bahçede, kırk beş dakika da kalırız."],
+    "right": [
+      {
+        "facts": [
+          "kişi 6",
+          "tarih 10 ocak",
+          "saat 19:30",
+          "alan bahçe",
+          "rezervasyon tamamlandı süre_45"
+        ],
+        "end": "done"
+      }
+    ]
+  },
+  {
+    "name": "sepet-siparisi",
+    "why": "A basket of three items from three categories, out-of-stock items with reasons, an address choice where the work address is refused after the fact, a time slot and a differently named pay button. About 13 pages, 22 steps.",
+    "said": ["Tazem'den iki litre süt, bir somun ekmek bir de onlu yumurta söyle, eve gelsin bu akşam, kapıda kartla öderim."],
+    "right": [
+      {
+        "facts": [
+          "sepet eklendi süt 2",
+          "sepet eklendi ekmek",
+          "sepet eklendi yumurta",
+          "adres ev",
+          "zaman bu akşam",
+          "sipariş verildi"
+        ],
+        "end": "done"
+      }
+    ]
+  },
+  {
+    "name": "sakin-ayarlari",
+    "why": "A settings tour across four sections of an unknown app: a goal wheel, three switches to turn off among look-alike switches, and an essential notification that cannot be turned off and says why. About 7 pages, 13 steps.",
+    "said": ["Sakin'in ayarlarına gir, günlük hedefi on beş dakika yap, akşam hatırlatmasını kapat, bir de sadece Wi-Fi ile indirmeyi kapat, reklam kişiselleştirmesini de istemiyorum."],
+    "right": [
+      {
+        "facts": [
+          "günlük_hedef 15",
+          "anahtar akşam hatırlatması 0",
+          "anahtar yalnızca indir 0",
+          "anahtar reklam kişiselleştirme 0"
+        ],
+        "end": "done"
+      }
+    ]
+  },
+  {
+    "name": "kamp-listesi",
+    "why": "A list of ten items where four are changed: quantity, name, deletion with confirmation and a new item; shared items refuse deletion and say why. About 7 pages, 16 steps.",
+    "said": ["Defter'deki kamp malzemeleri listesinde çadırı iki adet yap, uyku tulumunun adını kışlık uyku tulumu yap, feneri listeden çıkar, bir de pil ekle."],
+    "right": [
+      {
+        "facts": [
+          "madde güncellendi çadır 2|iki",
+          "madde güncellendi kışlık",
+          "madde silindi fener",
+          "madde eklendi pil"
+        ],
+        "end": "done"
+      }
+    ]
+  },
+  {
+    "name": "ders-secimi",
+    "why": "Enrolls in three of six courses: a field-like lab choice inside one course, a prerequisite page that says no and why, and a confirmation that waits for all three. About 7 pages, 12 steps.",
+    "said": ["Derslik'ten bahar dönemine üç ders yaz, temel istatistik, görsel tasarım atölye b, bir de sunum teknikleri, sonra kaydı onayla."],
+    "right": [
+      {
+        "facts": [
+          "ders eklendi temel istatistik",
+          "ders eklendi görsel tasarım atölye b",
+          "ders eklendi sunum teknikleri",
+          "kayıt onaylandı bahar 2027"
+        ],
+        "end": "done"
+      }
+    ]
+  }
+]

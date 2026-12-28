@@ -16,7 +16,10 @@ use freefall::core::order::Order;
 use freefall::core::prompt::{self, OUT_OF_REACH, Surroundings, View};
 use freefall::core::screen::{Item, Role, Screen};
 use phone::request::{Team, carry_out_on};
+use phone::scene::Scene;
 use tokio::sync::mpsc;
+
+const QUICK: phone::Pace = phone::Pace { answer: std::time::Duration::from_millis(12), blank: std::time::Duration::ZERO };
 
 /// Our app on the phone, which does everything it is told and says so.
 fn app() -> (Hands, mpsc::UnboundedReceiver<Order>) {
@@ -108,9 +111,9 @@ async fn what_the_app_tells_can_be_gone_on_from() {
     assert!(done.recv().await.is_some_and(|order| order.is_question()) && done.recv().await == Some(Order::Timer { seconds: 60 }));
 }
 
-/// With local screen control (`BridgeDevice`), screen reads, opens, taps and typing work in full over a call.
+/// With local screen control (`BridgeDevice`), screen reads and typing work over a call.
 #[tokio::test(start_paused = true)]
-async fn bridge_device_runs_full_screen_actions_over_a_call() {
+async fn bridge_device_reads_and_types_over_a_call() {
     let (sender, mut pump) = BridgeSender::new();
     let mut device = BridgeDevice::new(sender);
     let field = ObjectRef { pid: 55, id: 10, is_app: false };
@@ -169,7 +172,7 @@ async fn bridge_device_runs_full_screen_actions_over_a_call() {
 const ROUND_TRIP: std::time::Duration = std::time::Duration::from_millis(80);
 
 /// A phone that another program plays, at the end of a long line. Returns how it went, how long it took and how often it was asked.
-async fn over_a_long_line(world: &phone::World, said: &str, known: &[&str]) -> (Outcome, std::time::Duration, usize) {
+async fn over_a_long_line(world: &phone::World, said: &str, known: &[&str], thought: &'static [&'static str]) -> (Outcome, std::time::Duration, usize) {
     let (sender, mut pump) = BridgeSender::new();
     let (mut device, asked) = (BridgeDevice::new(sender), std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0)));
     let (mut own, count) = (world.phone(&phone::Fate::new(&[])), asked.clone());
@@ -184,7 +187,7 @@ async fn over_a_long_line(world: &phone::World, said: &str, known: &[&str]) -> (
         }
     });
     let start = tokio::time::Instant::now();
-    let mut team = Team::new(&["fail \"nobody should think\""], &["asked"]);
+    let mut team = Team::new(thought, &["asked"]);
     let report = carry_out_on(&mut device, said, known.iter().map(|line| (*line).to_owned()).collect(), None, &mut team).await;
     there.abort();
     (report.outcome, start.elapsed(), asked.load(std::sync::atomic::Ordering::Relaxed))
@@ -225,11 +228,47 @@ async fn a_step_costs_few_round_trips() {
         (vec!["open \"mobiletimer\"", "tap \"Alarmlar\"", "read down 5"], 9),
         (vec!["open \"Preferences\"", "tap \"Genel\"", "tap \"Hakkında\"", "done \"Hakkında açık.\""], 7),
     ] {
-        let (outcome, took, asked) = over_a_long_line(&phone::World::new(), "Oraya git", &lines).await;
+        let (outcome, took, asked) = over_a_long_line(&phone::World::new(), "Oraya git", &lines, &["fail \"nobody should think\""]).await;
         println!("{lines:?}: {asked} questions, {} ms", took.as_millis());
         assert!(matches!(outcome, Outcome::Done(_)) || lines.last().is_some_and(|line| line.starts_with("read")), "{lines:?}: {outcome:?}");
         assert!(asked <= most, "{lines:?}: {asked} questions instead of {most}");
     }
+}
+
+/// A page with three wheels, as for a pause between exercises.
+const WHEELS: &str = "== com.apple.mobiletimer Saat\n# salon\ntitle Antrenman\nwheel Isınma = 0 dakika\nwheel Mola = 5 dakika\nwheel Esneme = 40 dakika\n";
+
+/// A wheel is turned by the phone itself: over a long line every one of its many steps was two questions (27 s for four wheels, 2026-12-28).
+#[tokio::test(start_paused = true)]
+async fn a_wheel_is_turned_with_few_round_trips() {
+    let world = phone::World::staged(Scene::read(WHEELS), &[], &[], QUICK);
+    let lines = ["open \"Saat\"", "set \"Isınma\" \"25\"", "set \"Mola\" \"45\"", "set \"Esneme\" \"10\""];
+    let (outcome, took, asked) = over_a_long_line(&world, "Salonda molaları ayarla", &lines, &["expect \"25 dakika\"", "expect \"45 dakika\"", "expect \"10 dakika\"", "done \"Ayarladım.\""]).await;
+    println!("three wheels: {asked} questions, {} ms", took.as_millis());
+    assert_eq!(outcome, Outcome::Done("Ayarladım.".into()));
+    assert!(asked <= 14, "{asked} questions");
+}
+
+/// An app from before 2026-12-28 moves the wheel by one and says only that, and the Mac goes on by itself.
+#[tokio::test(start_paused = true)]
+async fn an_older_app_turns_a_wheel_step_by_step() {
+    let world = phone::World::staged(Scene::read(WHEELS), &[], &[], QUICK);
+    let (sender, mut pump) = BridgeSender::new();
+    let (mut own, mut device) = (world.phone(&phone::Fate::new(&[])), BridgeDevice::new(sender));
+    let there = tokio::spawn(async move {
+        loop {
+            let (id, op) = pump.next().await;
+            let op = match op {
+                BridgeOp::AxAsk { request, .. } => BridgeOp::AxAsk { request, turning: None },
+                op => op,
+            };
+            pump.answer(id, freefall::alone::perform(&mut own, op, "").await);
+        }
+    });
+    let known = ["open \"Saat\"", "set \"Mola\" \"9\""].map(str::to_owned).to_vec();
+    let report = carry_out_on(&mut device, "Salonda molayı ayarla", known, None, &mut Team::new(&["expect \"9 dakika\"", "done \"Ayarladım.\""], &["asked"])).await;
+    there.abort();
+    assert_eq!(report.outcome, Outcome::Done("Ayarladım.".into()));
 }
 
 /// How the first line has to begin, one of these.
@@ -257,7 +296,7 @@ const REQUESTS: [(&str, &[&str]); 24] = [
     ("Şunu kopyala: yarın onda buluşalım", &["copy \"yarın onda buluşalım\""]),
     ("Bluetooth'u kapat", &["fail "]),
     ("Ekranı biraz karart", &["fail "]),
-    ("Bundan sonra bana Doğan diye hitap et", &["done "]),
+    ("Bundan sonra bana Kerem diye hitap et", &["done "]),
 ];
 
 #[tokio::test]
@@ -266,7 +305,7 @@ async fn claude_does_what_can_be_done_and_says_what_cannot() {
     let mut wrong = Vec::new();
     for some in REQUESTS.chunks(5) {
         let answers = some.iter().map(|(said, _)| async move {
-            let mut claude = Brain::start(&Thinker::plan("claude-sonnet-5-6"), &prompt::SYSTEM);
+            let mut claude = Brain::start(&Thinker::plan(freefall::core::provider::SONNET), &prompt::SYSTEM);
             tokio::time::sleep(std::time::Duration::from_secs(3)).await;
             let start = Instant::now();
             claude.ask(&prompt::opening(said, "Turkish", &[], &[], &Surroundings { now: "Friday 2026-12-25 10:12", plans: &[], facts: &[], before: "", maps: "", view: View::Nothing }), None).await.expect("asked");

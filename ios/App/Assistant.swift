@@ -17,6 +17,37 @@ struct Turn: Identifiable, Codable, Equatable {
     var answer: String?
 
     private enum CodingKeys: CodingKey { case id, request, result, hasWorked, date }
+
+    static func leaving(_ turns: [Turn], after forgotten: [Forgotten]) -> [Turn] {
+        turns.filter { turn in !forgotten.contains { $0.concerns(turn.request) || $0.concerns(turn.answer ?? turn.result) } }
+    }
+}
+
+/// What he hears when the Mac is not there for a request.
+enum Gone {
+    /// One that waits longer is out of date. The clock goes on while iOS has put the app to sleep, so nothing is carried out an hour later.
+    static let patience = Duration.seconds(8)
+    /// One that the Mac has goes on there when the line is back. So long the app stays awake for it and calls.
+    static let patienceForTheMac = Duration.seconds(120)
+
+    static func isTooLate(since lost: ContinuousClock.Instant?, at now: ContinuousClock.Instant, wasSent: Bool) -> Bool {
+        lost.map { now - $0 >= (wasSent ? patienceForTheMac : patience) } ?? false
+    }
+
+    /// Outside the line comes and goes. That a request goes on later he hears once, and `told` is the one for which he has heard it last.
+    static func isNews(_ request: String?, after told: String?) -> Bool { request == nil || request != told }
+
+    /// `wasTaken`: the Mac has said something about it, so it is certain that it came there.
+    static func text(isJob: Bool, wasSent: Bool, wasTaken: Bool, hasMac: Bool) -> String {
+        if isJob || wasTaken { return "Mac'inle bağlantı koptu. Bağlanınca kaldığım yerden sürdüreceğim." }
+        if wasSent { return "Mac'inle bağlantı koptu. Yapıldı mı, bilmiyorum." }
+        return hasMac ? "Mac'ine ulaşamadım, isteğini göndermedim. Bir daha söyle." : "Bunun için Mac'in gerekiyor. Mac'inde Freefall'ı aç, telefonunu tanısın."
+    }
+
+    /// The weather needs no Mac, so whoever has none hears what was missing here.
+    static func weather(_ why: Hands.Failure?) -> String {
+        why == .notAllowed(.place) ? "Hava durumu için iPhone'un konumunu alamadım." : "Hava durumunu iPhone'da alamadım."
+    }
 }
 
 /// One conversation at a time: listen, pass it to the Mac, say what came of it.
@@ -31,7 +62,8 @@ final class Assistant {
     /// Steps taken for the request at hand.
     private(set) var steps = 0
     private(set) var isMacThere = false
-    private(set) var plans: [Plan] = []
+    private(set) var planBook = PlanBook(saved: nil)
+    @ObservationIgnored private var planTimeout: Task<Void, Never>?
     /// What the owner has to know about the Claude on his Mac, such as that its sign-in ends.
     private(set) var notices: [String] = []
     /// What the owner has to decide right now.
@@ -43,6 +75,8 @@ final class Assistant {
     private(set) var past: [Turn] = []
     /// What was not read must not be written over.
     @ObservationIgnored private var isPastUnread = true
+    /// Only for the unread rows. A restart before the scrub is saved, or a failed write, can bring them back.
+    @ObservationIgnored private var forgottenWhileUnread: [Forgotten] = []
     @ObservationIgnored private var lastSeen = LastSeen() { didSet { if lastSeen != oldValue { keepLastSeen() } } }
     /// How much it may do without asking.
     var trust = Trust.load() {
@@ -53,7 +87,7 @@ final class Assistant {
         }
     }
 
-    @ObservationIgnored fileprivate let link = Link()
+    @ObservationIgnored let link = Link()
     @ObservationIgnored private let ear = Ear()
     /// What the phone understands and does by itself. Everything else is for the Mac.
     @ObservationIgnored private let reflex = Reflex(calendar: .current)
@@ -72,6 +106,7 @@ final class Assistant {
     private var isLocked: Bool { locked != nil || !UIApplication.shared.isProtectedDataAvailable }
     private static let timeToLock = Duration.seconds(15)
     @ObservationIgnored private var toldAddress: String?
+    @ObservationIgnored private var toldPort: UInt16?
     /// What the Mac is doing, while it works.
     @ObservationIgnored private var doing: Doing?
     @ObservationIgnored private var wasOutside = false
@@ -83,10 +118,22 @@ final class Assistant {
     /// When it last began or ceased to listen.
     @ObservationIgnored private var lastTurn = ContinuousClock.now
     /// What the Mac was told to do and has not reported on.
-    @ObservationIgnored private var errand: Errand?
-    @ObservationIgnored private lazy var orders = Orders { [link] in link.send(.note($0)) }
+    @ObservationIgnored private var errand: Errand? { didSet { if errand == nil { lostAt = nil } } }
+    /// Asks now and then whether the Mac that has it is still there.
+    @ObservationIgnored private var watching: Task<Void, Never>?
+    /// Whether a Mac may have it already.
+    @ObservationIgnored private var wasSent = false
+    /// Whether it has done or asked anything for it, so that it was surely meant for us.
+    @ObservationIgnored private var wasTaken = false
+    /// Since when it waits for a Mac.
+    @ObservationIgnored private var lostAt: ContinuousClock.Instant?
+    @ObservationIgnored private lazy var orders = Orders(file: .applicationSupportDirectory.appending(path: "orders.json")) { [link] in link.send(.note($0)) }
     /// The request or job that was stopped last. A Mac that did not hear it is told again.
     @ObservationIgnored private var stopped: String?
+    /// The request that the Mac has while the line to it is gone. What he says next may be about it, and its result may come later.
+    @ObservationIgnored private var left: Errand?
+    /// He has had something else done since, and no Mac has heard of it.
+    @ObservationIgnored private var hasMovedOn = false
     /// The result that is being told. Nothing else is shown until that is over.
     @ObservationIgnored private var telling: UUID?
     /// What is being said right now: a result, or an answer once more because the owner asked for it.
@@ -95,6 +142,23 @@ final class Assistant {
     @ObservationIgnored private var saving: Task<Void, Never>?
     /// The request at hand makes sense in every word.
     @ObservationIgnored fileprivate var isClear = false
+    /// How the words so far end, counted once for each change of them, never for each poll.
+    @ObservationIgnored private var closing = Closing.unknown
+    /// Pauses longer than the clear path's, after which he went on: what stood there, and how long.
+    @ObservationIgnored private var pauses: [(Closing, Int)] = []
+    /// The words of this request were spoken and not typed.
+    @ObservationIgnored private var wasHeard = false
+
+    /// The microphone is open after an answer, which stays on the screen until he says something.
+    private(set) var isListeningOn = false
+    /// The request at hand was said and not written.
+    @ObservationIgnored private var wasSpoken = false
+    /// How often he has gone on speaking after an answer since he called. Not 0: the request at hand came without a call.
+    @ObservationIgnored private var followUps = 0
+    /// When the first word of one came, until it is handed over.
+    @ObservationIgnored private var followUpBegan: ContinuousClock.Instant?
+    /// What stood there before it, for when it was none.
+    @ObservationIgnored private var lastAnswer: (phase: Phase, heard: String, status: String)?
 
     /// A question that only this phone waits for, and which one it is.
     @ObservationIgnored private var deciding: (id: UUID, before: String, waiting: CheckedContinuation<Bool?, Never>)?
@@ -121,9 +185,14 @@ final class Assistant {
         hands.people.onNote = { [link] in link.send(.note($0)) }
         showLastSeen()
         link.onMessage = { [weak self] in self?.take($0) }
-        link.onWork = { [weak self] id, op in self?.work(id, op) }
-        link.onIntroduction = { [ownWay] in ownWay.introduce($0) }
+        link.onWork = { [weak self] origin, id, op in self?.work(id, op, from: origin) }
+        link.onIntroduction = { [weak self] record in
+            guard let self else { return }
+            let pairing = self.link.pairingID
+            self.ownWay.introduce(record) { [weak self] in self?.link.pairingID == pairing }
+        }
         link.onChange = { [weak self] in self?.macCame($0) }
+        link.onReplacement = { [weak self] in self?.pairingChanged() }
         ownWay.onChange = { [weak self] in self?.ownWayChanged() }
         memory.onCorrection = { [weak self] in self?.link.send(.memory($0)) }
         brains.onWish = { [weak self] in self?.link.send(.brain($0)) }
@@ -142,11 +211,13 @@ final class Assistant {
 
     /// Lets the Mac in. Call whenever the app comes to life.
     func wake() {
+        if !forgottenWhileUnread.isEmpty { readPast() }
         if let since = locked, ContinuousClock.now - since > Self.timeToLock, UIApplication.shared.isProtectedDataAvailable {
             locked = nil
             ownWayChanged()
         }
-        link.open()
+        // whoever looks at the app in the middle of something must not end it
+        if errand != nil, link.isConnected { link.seeWhetherItIsThere() } else { link.open() }
         ownWay.look()
     }
 
@@ -177,19 +248,32 @@ final class Assistant {
 
     /// Returns as soon as the microphone is open; the rest happens by itself. Asked again, it stops waiting for more.
     func listen() async throws {
-        if phase == .listening { return await endSentence() }
-        if phase == .working || phase == .asking, shownJob == nil { stop() }
+        if phase == .listening, !isCalledAgain { return await endSentence() }
+        if phase == .working || phase == .asking, shownJob == nil, !leaveWithMac() { stop() }
+        // whoever calls again begins anew: what was heard since the answer is his call. The turn is his at once, or a second press would begin it again
+        let last = isCalledAgain ? hearing : nil
+        let isStillOpen = isCalledAgain
+        isListeningOn = false
         turnToOwner()
+        wasSpoken = true
         link.send(.listening)
         let turn = lastTurn
         do {
             guard island.isShown || UIApplication.shared.applicationState != .background else { throw Ear.Failure.unseen }
+            if isStillOpen {
+                last?.cancel()
+                await last?.value
+                await ear.dropWords()
+            }
+            guard turn == lastTurn, phase == .listening else { return }
             let words = try await openMicrophone()
             // the owner can change his mind while it opens, and then change it back
             guard turn == lastTurn else { return }
             guard phase == .listening else { return await giveUp() }
-            follow(words)
+            follow(words, for: Ending.patience)
             Timing.mark("listening")
+            Nudge.listens()
+            openIsland()
             link.send(.note("listening, app is \(Self.place)"))
         } catch {
             link.send(.note("not listening, app is \(Self.place): \(error)"))
@@ -198,14 +282,24 @@ final class Assistant {
         }
     }
 
+    /// Once he is listened to behind another app. iOS holds an alert back while our own app is in front, so a visit has to be over first.
+    func openIsland() {
+        guard phase == .listening, hearing != nil, !isListeningOn, UIApplication.shared.applicationState == .background else { return }
+        island.open()
+    }
+
     /// Nothing more will be said.
     func endSentence() async {
         // a microphone that is closed while it opens leaves the app deaf
-        if hearing != nil { await ear.finish() }
+        if hearing != nil { await ear.pause() }
     }
 
     /// What a press on a button of the phone means now.
-    var press: Press { Press.meaning(isListening: phase == .listening, hasWords: !heard.isEmpty, after: .now - lastTurn) }
+    var press: Press {
+        let meaning = Press.meaning(isListening: phase == .listening, hasWords: !heard.isEmpty, after: .now - lastTurn)
+        // silence may have ended the sentence a moment before the press that was to do so
+        return isCalledAgain && !(isListeningOn && meaning == .nothing) ? .begin : meaning
+    }
 
     /// A press on a button that leaves the app where it is.
     func pressBehindOthers() async throws {
@@ -213,16 +307,26 @@ final class Assistant {
         case .begin:
             Timing.begin("a button behind other apps")
             try await listenBehindOthers()
-        case .end: await endSentence()
-        case .nothing: break
+        case .end:
+            link.send(.note("a press ended the sentence"))
+            await endSentence()
+        case .nothing: link.send(.note("a press was ignored"))
         }
+    }
+
+    /// He called from another app, and nobody listens to him. He feels it, and the island says why.
+    func tellWhyNot(_ error: any Error) {
+        guard !phase.isBusy else { return }
+        Nudge.failed()
+        show(.failed, Self.reason(for: error))
+        island.end(after: Self.timeToRead)
     }
 
     /// Listens after a press on a button of the phone. The app is behind others then or soon will be, and there the island has
     /// to show that it listens.
     func listenBehindOthers() async throws {
         // a second button may have been quicker
-        if phase != .listening { try await listen() }
+        if phase != .listening || isCalledAgain { try await listen() }
         // that one may still be opening the microphone, and an app that has just come to the front may not show an island yet
         for _ in 0..<10 where phase == .listening && (hearing == nil || !island.isShown) {
             island.show(IslandState(phase: .listening, text: heard, altitude: altitude, inquiry: nil, outfit: Wardrobe.outfit, doing: nil))
@@ -237,7 +341,11 @@ final class Assistant {
     /// iOS ends an app whose button returns while the audio is still open and no island is shown.
     private func giveUp() async {
         tellTimes()
+        // he only could not say what he wanted; what the Mac has stays there
+        let kept = left
+        left = nil
         stop()
+        left = kept
         await mouth.finishClosing()
     }
 
@@ -261,11 +369,12 @@ final class Assistant {
     /// The phone's own tunnel is open or gone, or the phone was locked, or it has come or gone outside.
     private func ownWayChanged() {
         link.isIntroduced = ownWay.state.isIntroduced
-        if let address = ownWay.state.address, address != toldAddress {
+        let port = ownWay.state.port
+        if let address = ownWay.state.address, address != toldAddress || port != toldPort {
             // whoever came in by the address from before does not hear this any more
-            toldAddress = address
-            link.open()
-            link.send(.place(address))
+            if address != toldAddress { link.open() }
+            (toldAddress, toldPort) = (address, port)
+            link.send(.place(address, port: port))
         }
         // the line of a Mac that was in the phone may have died with the Wi-Fi, without a word
         let hasGoneOut = ownWay.state.isShutOut && !wasOutside
@@ -275,16 +384,32 @@ final class Assistant {
         // a Mac that is told to leave hears nothing after it, and the diary is told once. It is called up again in a moment
         let willLeave = !link.isCall && canWork && ownWay.state.isShutOut
         if link.isConnected, !willLeave { tellDiary() }
-        guard link.isCall, canWork else { return }
+        guard link.isCall, canWork, !link.hasToldApps else { return }
         // they take a while, and it may have changed again by then
-        Task { if let apps = await ownWay.apps() { link.tell(isReady: canWork, isOutside: ownWay.state.isShutOut, apps: apps) } }
+        let pairing = link.pairingID
+        Task {
+            if let apps = await ownWay.apps(), link.pairingID == pairing, link.isCall {
+                link.tell(isReady: canWork, isOutside: ownWay.state.isShutOut, apps: apps)
+            }
+        }
     }
 
     /// What became of the tunnel since the last time, for the log of the Mac.
-    func tellDiary() { Task { for line in await ownWay.diary() { link.send(.note("tunnel: \(line)")) } } }
+    func tellDiary() {
+        let pairing = link.pairingID
+        Task {
+            let diary = await ownWay.diary()
+            guard link.pairingID == pairing else { return }
+            for line in diary { link.send(.note("tunnel: \(line)")) }
+        }
+    }
 
-    private func work(_ id: Int, _ op: String) {
-        Task { link.answer(id, with: canWork ? await ownWay.work(op) : #"{"kind":"error","text":"the phone is locked, and only its owner can open it"}"#) }
+    private func work(_ id: Int, _ op: String, from origin: UUID) {
+        Task {
+            guard link.serves(origin) else { return }
+            let reply = canWork ? await ownWay.work(op) : #"{"kind":"error","text":"the phone is locked, and only its owner can open it"}"#
+            link.answer(id, with: reply, from: origin)
+        }
     }
 
     /// The Mac knows which app was in front before this one.
@@ -295,6 +420,7 @@ final class Assistant {
         wake()
         lastTurn = .now
         fallSilent()
+        (followUps, followUpBegan, wasSpoken) = (0, nil, false)
         heard = ""
         show(.listening, "")
     }
@@ -308,14 +434,26 @@ final class Assistant {
 
     var isPaired: Bool { link.isPaired }
 
-    func cancel(_ plan: Plan) { link.send(.unplan(plan.id)) }
+    /// Whether the Mac was asked to.
+    func cancel(_ plan: Plan) -> Bool {
+        guard planBook.remove(plan) else { return false }
+        link.send(.unplan(plan.id))
+        planTimeout?.cancel()
+        planTimeout = Task { [weak self] in
+            guard (try? await Task.sleep(for: Self.timeToReachMac)) != nil else { return }
+            self?.planBook.timedOut()
+        }
+        return true
+    }
 
     func ask(_ request: String) {
         let request = request.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !request.isEmpty, !phase.isBusy else { return }
         turnToOwner()
+        // whoever writes does not want to be heard
+        ear.release()
         mouth.holdBreath()
-        heard = request
+        (heard, wasHeard) = (request, false)
         hearing = Task { handOver() }
     }
 
@@ -323,6 +461,8 @@ final class Assistant {
     func introduce(_ voice: Voice) async {
         guard !phase.isBusy else { return }
         fallSilent()
+        ear.release()
+        island.end(after: .zero)
         let saying = Task {
             // the one before may just have been stopped
             await mouth.finishClosing()
@@ -359,6 +499,9 @@ final class Assistant {
     func readAloud() {
         guard phase == .landed || phase == .failed, !isReading else { return }
         fallSilent()
+        ear.release()
+        // the island may just have said that it listens
+        show(phase, status)
         let id = UUID()
         reading = id
         hearing = Task {
@@ -368,7 +511,7 @@ final class Assistant {
             await mouth.say(status, as: Voice.chosen)
             guard !Task.isCancelled, reading == id else { return }
             reading = nil
-            rest()
+            rest(for: Self.timeToRead)
         }
     }
 
@@ -378,23 +521,103 @@ final class Assistant {
         // an answer that is said once more may not have begun yet, and would begin after this
         guard telling == nil, reading != nil else { return }
         fallSilent()
-        rest()
+        rest(for: Self.timeToRead)
     }
 
     /// Nothing that was being said or waited to be said is said any more.
     private func fallSilent() {
         settle(nil)
+        if isListeningOn {
+            isListeningOn = false
+            Task { [hearing] in await endListeningOn(hearing) }
+        }
         hearing?.cancel()
         (hearing, telling, reading) = (nil, nil, nil)
         mouth.hush()
     }
 
+    /// The answer is said. He may go on without calling again.
+    private func listenOn(hasWorked: Bool, orRestFor time: Duration) async {
+        let followUp = FollowUp(
+            wasSpoken: wasSpoken, count: followUps, wasInVain: !hasWorked, hasJob: job != nil, isLocked: isLocked,
+            isJudgeThere: link.isConnected, isOtherSoundPlaying: AVAudioSession.sharedInstance().isOtherAudioPlaying
+        )
+        // behind other apps iOS ends whoever records without an island
+        guard followUp.isDue, island.isShown || UIApplication.shared.applicationState == .active else { return rest(for: time) }
+        isListeningOn = true
+        do {
+            let words = try await ear.listenOn()
+            guard !Task.isCancelled else { return await ear.finish() }
+            link.send(.note("listens on, app is \(Self.place)"))
+            island.show(IslandState(phase: .listening, text: status, altitude: altitude, inquiry: nil, outfit: Wardrobe.outfit, doing: nil))
+            follow(words, for: FollowUp.patience)
+        } catch {
+            guard !Task.isCancelled else { return }
+            link.send(.note("does not listen on, app is \(Self.place): \(error)"))
+            isListeningOn = false
+            rest(for: time)
+        }
+    }
+
+    /// He calls, although he could have gone on speaking.
+    private var isCalledAgain: Bool {
+        guard phase == .listening else { return isListeningOn }
+        let isCall = followUpBegan.map { FollowUp.isCall(heard, after: .now - $0) } ?? false
+        return isListeningOn || isCall || Press.meaning(isListening: true, hasWords: !heard.isEmpty, after: .now - lastTurn) == .begin
+    }
+
+    /// `last` may still be opening the microphone, and one that is closed meanwhile leaves the app deaf.
+    private func endListeningOn(_ last: Task<Void, Never>?) async {
+        last?.cancel()
+        await last?.value
+        await ear.hangUp()
+    }
+
+    /// He has begun to speak after an answer, which makes way for his words.
+    private func takeUp() {
+        isListeningOn = false
+        lastAnswer = (phase, heard, status)
+        (wasSpoken, followUps, followUpBegan, heard) = (true, followUps + 1, .now, "")
+        lastTurn = .now
+        link.send(.listening)
+        show(.listening, "")
+    }
+
+    /// That was no request: a thank-you, or not meant for us. What he had before him is there again.
+    private func giveBack() {
+        if let lastAnswer {
+            heard = lastAnswer.heard
+            show(lastAnswer.phase, lastAnswer.status)
+        }
+        (lastAnswer, followUpBegan) = (nil, nil)
+    }
+
+    /// Nobody can judge whether this was said to us, so nothing is said about it either.
+    private func dropFollowUp() {
+        giveBack()
+        rest(for: Self.timeToRead)
+    }
+
+    /// Whoever writes does not want to be heard, and what is said in the room meanwhile must not take the field from him.
+    func beginWriting() {
+        // the answer may still be spoken, and nobody listens on after it then
+        wasSpoken = false
+        guard isListeningOn else { return }
+        fallSilent()
+        show(phase, status)
+        rest(for: Self.timeToRead)
+    }
+
     /// Everything is said. A job that went on meanwhile is shown again, and otherwise the conversation is over.
-    private func rest() {
+    private func rest(for time: Duration) {
+        ear.release()
         guard !returnToJob() else { return }
         mouth.breatheOut()
-        island.end(after: .seconds(5))
+        island.end(after: time)
     }
+
+    /// So long an answer stays in the island after its last word.
+    private static let timeToRead = Duration.seconds(5)
 
     /// Asks the owner something that concerns this phone alone. Nil: he did not answer, or wanted something else.
     private func decide(_ inquiry: Inquiry, until: ContinuousClock.Instant) async -> Bool? {
@@ -421,7 +644,8 @@ final class Assistant {
 
     /// From the island or the lock screen, which may still show the question before this one.
     func answer(_ isGiven: Bool, to question: String) {
-        guard inquiry?.id == question else { return }
+        // Apple does not say clearly whether iOS asks for his face before a button on the lock screen acts
+        guard inquiry?.id == question, !isGiven || UIApplication.shared.isProtectedDataAvailable else { return }
         answer(isGiven)
     }
 
@@ -435,9 +659,9 @@ final class Assistant {
         show(.working, isGiven ? "Tamam, yapıyorum" : "Peki, yapmıyorum")
     }
 
-    /// Comes from the Mac itself, which can open the app at a link.
+    /// A Mac opens the app at a link to introduce itself, but so can every page and every other app: the owner decides.
     func meet(_ key: Key) {
-        if !link.pair(with: key) { newcomer = key }
+        if !link.isPaired(with: key) { newcomer = key }
     }
 
     /// The same after this app was deleted and put here again.
@@ -447,11 +671,30 @@ final class Assistant {
     }
 
     func decide(onNewcomer isWelcome: Bool) {
-        if isWelcome, let newcomer { link.replace(with: newcomer) }
+        let key = newcomer
         newcomer = nil
+        guard isWelcome, let key else { return }
+        Task {
+            do {
+                guard try await OwnerFace.isHere(why: "Bu Mac'in iPhone'unu yönetmesine izin vermek için") else { return newcomer = key }
+                if !link.replace(with: key) {
+                    status = "Mac eşleştirmesi kaydedilemedi."
+                    newcomer = key
+                }
+            } catch {
+                link.send(.note("a new Mac was not let in: \(error)"))
+                // the Mac does not ask again by itself
+                newcomer = key
+            }
+        }
     }
 
     func stop() {
+        // while he spoke about it, or after nobody could tell what became of it
+        if let left {
+            (stopped, self.left) = (left.id.uuidString, nil)
+            link.send(.stop(left.id.uuidString))
+        }
         fallSilent()
         hands.people.hear([])
         Task { await ear.finish() }
@@ -469,41 +712,70 @@ final class Assistant {
         island.end(after: .zero)
     }
 
-    private func follow(_ words: AsyncThrowingStream<String, any Error>) {
+    private func follow(_ words: AsyncThrowingStream<String, any Error>, for patience: Duration) {
         hearing = Task {
             var lastNews = ContinuousClock.now
             var hasEnded = false
             isClear = false
+            pauses = []
+            wasHeard = false
+            var lastVoice = ear.lastVoice
             let reading = Task {
                 do {
-                    for try await text in words where text != heard {
-                        lastNews = .now
+                    var last = ""
+                    for try await text in words where text != last {
+                        (last, lastNews) = (text, .now)
+                        if isListeningOn { takeUp() }
                         hear(text)
                     }
                 } catch {
-                    status = "Seni duyamadım."
+                    // the answer that stands there has nothing to do with it
+                    if isListeningOn { link.send(.note("cannot listen on: \(error)")) } else { status = "Seni duyamadım." }
                 }
                 hasEnded = true
             }
-            while !hasEnded, !Task.isCancelled, !isOver(since: lastNews) { try? await Task.sleep(for: .milliseconds(20)) }
+            while !hasEnded, !Task.isCancelled, !isOver(since: lastNews, patience: patience) {
+                // he went on after a pause: the words lag the voice by some 0.2 s, so what stands
+                // written now is what stood at the pause, settled; his new words are not written yet
+                if ear.lastVoice > lastVoice {
+                    let pause = ear.lastVoice - lastVoice
+                    if pause > .milliseconds(400), !heard.isEmpty, !isListeningOn { pauses.append((closing, Int(pause / .milliseconds(1)))) }
+                    lastVoice = ear.lastVoice
+                }
+                try? await Task.sleep(for: .milliseconds(20))
+            }
             if Task.isCancelled { return reading.cancel() }
-            if isClear || heard.isEmpty {
-                // every word is understood, or there is none; how the recognizer would still polish them does not matter
+            if isListeningOn || heard.isEmpty {
                 reading.cancel()
                 Task { await ear.finish() }
+            } else if isClear {
+                // every word is understood; how the recognizer would still polish them does not matter
+                reading.cancel()
+                Task { await ear.pause() }
             } else {
-                await ear.finish()
+                await ear.pause()
                 await reading.value
             }
             guard !Task.isCancelled else { return }
+            // he said nothing more, or thanked: the answer stays where it is
+            if isListeningOn {
+                isListeningOn = false
+                // the island says no longer that it listens
+                show(phase, status)
+                return rest(for: Self.timeToRead)
+            }
+            if followUps > 0, FollowUp.isFarewell(heard) {
+                giveBack()
+                return rest(for: Self.timeToRead)
+            }
             handOver()
         }
     }
 
     /// Whether the owner has said what he wanted to say.
-    private func isOver(since lastNews: ContinuousClock.Instant) -> Bool {
+    private func isOver(since lastNews: ContinuousClock.Instant, patience: Duration) -> Bool {
         let now = ContinuousClock.now
-        return Ending(isEmpty: heard.isEmpty, isClear: isClear, sinceWord: now - lastNews, sinceVoice: now - ear.lastVoice, isQuiet: ear.level < Ear.voice).isOver
+        return Ending(isEmpty: isListeningOn || heard.isEmpty, isClear: isClear, sinceWord: now - lastNews, sinceVoice: now - ear.lastVoice, isQuiet: ear.level < Ear.voice, patience: patience).isOver
     }
 
     /// Everything that happens with every new word.
@@ -511,35 +783,55 @@ final class Assistant {
         // the last words of a sentence can come after its end, and would bring its island back
         guard phase == .listening else { return }
         heard = text
+        (closing, wasHeard) = (Closing.of(text), true)
         #if DEBUG
         if ear.rehearsal != nil { link.send(.note("heard \(text)")) }
         #endif
         let isKnown = order(for: text).map(hands.can) ?? false
         isClear = isKnown
-        // what the phone does by itself the Mac need not think about
-        if !isKnown { link.send(.hearing(text)) }
+        // what the phone does by itself the Mac need not think about. Without a call it may not be meant for us, so nothing opens before all of it is said
+        if !isKnown, followUps == 0 { link.send(.hearing(text)) }
         island.show(IslandState(phase: .listening, text: text, altitude: altitude, inquiry: nil, outfit: Wardrobe.outfit, doing: nil))
     }
 
     fileprivate func handOver() {
         tellTimes()
+        if wasSpoken { link.send(.note(ear.loudnessNote)) }
+        // counted for a week before any pause is shortened: numbers and classes, never a word of his
+        if !heard.isEmpty, wasHeard {
+            wasHeard = false
+            let counted = [Closing.closed, .open, .unknown].compactMap { kind -> String? in
+                let mine = pauses.filter { $0.0 == kind }
+                return mine.isEmpty ? nil : "\(kind.rawValue)=\(mine.count)/\(mine.reduce(0) { $0 + $1.1 })"
+            }
+            link.send(.note("pauses \(counted.joined(separator: " "))\(counted.isEmpty ? "" : " ")end=\(closing.rawValue) clear=\(isClear) quiet=\(Int((ContinuousClock.now - ear.lastVoice) / .milliseconds(1)))"))
+        }
         lastTurn = .now
         guard !heard.isEmpty else {
+            ear.release()
+            if let left { return waitAgain(for: left) }
             if returnToJob() { return }
             mouth.breatheOut()
+            link.send(.note("heard nothing"))
+            Nudge.failed()
             show(.failed, status.isEmpty ? "Bir şey duymadım." : status)
-            return island.end(after: .seconds(2))
+            return island.end(after: Self.timeToRead)
         }
         steps = 0
+        followUpBegan = nil
+        if isAboutLeft() { return }
         hands.people.hear(ear.readings.first == heard ? ear.readings : [heard])
         hands.beginRequest()
         let order = order(for: heard)
         // whoever speaks to a locked phone may be somebody else
         if isLocked, trust.opensWhenAsked != true, order?.isHarmless != true {
+            if followUps > 0 { return dropFollowUp() }
             phase = .working
             return finish(.failed, "Telefon kilitli. Kilidini açıp yeniden söyle.")
         }
-        guard let order, hands.can(order) else { return passOn() }
+        // what may have been said to somebody else is judged first, unless nothing comes of it
+        guard let order, followUps == 0 || order.changesNothing else { return passOn() }
+        guard hands.can(order) else { return passOn(order, nil) }
         hearing = Task {
             let clock = ContinuousClock()
             let start = clock.now
@@ -548,28 +840,135 @@ final class Assistant {
                 guard !Task.isCancelled else { return }
                 phase = .working
                 finish(.landed, result)
-                link.send(.answered)
+                link.send(.answered(hasChanged: !order.changesNothing))
+                if !link.isConnected, !order.changesNothing { hasMovedOn = true }
                 link.send(.note("done by itself in \((clock.now - start) / .milliseconds(1)) ms"))
             } catch {
                 guard !Task.isCancelled else { return }
                 // what is not allowed or does not work here can still be done on the screen
                 link.send(.note("not done by itself: \(error)"))
-                passOn()
+                passOn(order, error as? Hands.Failure)
             }
         }
     }
 
+    /// The phone could not do it by itself.
+    private func passOn(_ order: Order, _ why: Hands.Failure?) {
+        guard case .weather = order, link.pairing == .missing else { return passOn() }
+        phase = .working
+        finish(.failed, Gone.weather(why))
+    }
+
     /// Has the Mac do it.
     private func passOn() {
-        let errand = Errand(text: heard)
-        self.errand = errand
-        if link.isConnected { link.send(.task(errand)) } else { waitForMac() }
+        waiting?.cancel()
+        let errand = Errand(text: heard, isCalled: followUps == 0)
+        (self.errand, wasSent, wasTaken, lostAt) = (errand, false, false, nil)
+        link.forgetMismatch()
         mouth.holdBreath()
         show(.working, heard)
+        if link.isConnected { hand(errand) } else if link.pairing == .missing { stopWaiting() } else { waitForMac() }
+    }
+
+    private func hand(_ errand: Errand) {
+        wasSent = true
+        link.send(.task(errand))
+        watching?.cancel()
+        watching = Task {
+            while true {
+                try? await Task.sleep(for: .seconds(5))
+                guard !Task.isCancelled, self.errand == errand else { return }
+                link.seeWhetherItIsThere()
+            }
+        }
+    }
+
+    /// The request for which he has heard that it goes on once the Mac is back.
+    @ObservationIgnored private var promised: String?
+
+    /// Whether this is about the job that the Mac keeps, and goes on with when it is back.
+    private var isOfJob: Bool { job != nil && (errand == nil || errand?.id.uuidString == job?.id) }
+
+    /// The Mac has the request, and the line to it is gone. It goes on there when the line is back, so whoever calls meanwhile does not end it: he may
+    /// want to say "devam et" as well as "vazgeç". False if there is none.
+    private func leaveWithMac() -> Bool {
+        guard let errand, wasSent, !link.isConnected else { return false }
+        waiting?.cancel()
+        (left, self.errand) = (errand, nil)
+        return true
+    }
+
+    /// He said nothing else, so it is waited for as before.
+    private func waitAgain(for errand: Errand) {
+        (self.errand, left, wasSent, heard) = (errand, nil, true, errand.text)
+        mouth.holdBreath()
+        show(.working, "Mac'ine bağlanıyorum")
+        if link.isConnected { hand(errand) } else { waitForMac() }
+    }
+
+    /// Whether what he said is about the request that was left with the Mac.
+    private func isAboutLeft() -> Bool {
+        guard let left else { return false }
+        switch LeftBehind.meaning(of: heard) {
+        case .goOn:
+            // the Mac takes it up by these words, also after he has had something else done
+            if link.isConnected {
+                self.left = nil
+                return false
+            }
+            hasMovedOn = false
+            waitAgain(for: left)
+        case .drop:
+            (stopped, self.left) = (left.id.uuidString, nil)
+            if link.isConnected { link.send(.stop(left.id.uuidString)) }
+            phase = .working
+            finish(.landed, "Tamam, bıraktım.")
+        case .other: return false
+        }
+        return true
+    }
+
+    private func stopWaiting() {
+        // what comes of it is told later
+        if wasTaken { left = errand }
+        lostAt = nil
+        // without a call, and nobody can tell any more whether it was one. What was begun he hears of
+        if followUps > 0, job == nil, !wasTaken {
+            errand = nil
+            return dropFollowUp()
+        }
+        guard !link.secureVersionMismatch || isOfJob || wasSent else { return finish(.failed, "Güvenli bağlantı kurulamadı. Mac'indeki Freefall sürümünü güncelle.") }
+        finish(.failed, Gone.text(isJob: isOfJob, wasSent: wasSent, wasTaken: wasTaken, hasMac: link.pairing != .missing))
+    }
+
+    private func pairingChanged() {
+        let hadOldWork = shownJob != nil || left != nil || (errand != nil && wasSent) || (phase == .asking && deciding == nil)
+        job = nil
+        stopped = nil
+        // another Mac must not do again what the one before may have done
+        (left, hasMovedOn) = (nil, false)
+        toldAddress = nil
+        doing = nil
+        planTimeout?.cancel()
+        planBook = PlanBook(saved: nil)
+        notices = []
+        memory.show([])
+        brains.show(nil, [])
+        ear.names = []
+        lastSeen = LastSeen()
+        if hadOldWork {
+            waiting?.cancel()
+            errand = nil
+            // The former Mac may have executed the request; do not make a new Mac do it again.
+            finish(.failed, "Önceki Mac'teki işlemin sonucu bilinmiyor. Gerekirse yeniden iste.")
+        }
+        // An errand not yet given to any Mac stays here, as does locally composed text.
     }
 
     private func macCame(_ isThere: Bool) {
         isMacThere = isThere
+        planTimeout?.cancel()
+        planBook.lineChanged()
         if isThere {
             // the screen reader serves one at a time
             if !link.isCall { ownWay.rest() }
@@ -577,22 +976,42 @@ final class Assistant {
             // before anything else, because the Mac works on the app that is in front
             visitor.macCame()
             link.send(.settings(WireSettings(trust.current(at: .now))))
-            if let address = PrivateNetwork.address { link.send(.place(address)) }
+            if let address = PrivateNetwork.address { link.send(.place(address, port: ownWay.state.port)) }
+            // before what he has asked for since, or it would end that
+            if let stopped { link.send(.stop(stopped)) }
+            // what broke off does not go on by itself then: it may be what the phone has done meanwhile, in other words
+            if hasMovedOn { link.send(.answered(hasChanged: true)) }
+            hasMovedOn = false
+            // nothing goes on while he speaks
+            if phase == .listening { link.send(.listening) }
         }
-        guard phase == .working || phase == .asking else { return }
+        job?.need = nil
+        // what the phone does or asks by itself has no need of the Mac, even while a job of the Mac is under way
+        guard phase == .working || phase == .asking, errand != nil || shownJob != nil else { return }
         waiting?.cancel()
+        // the Mac hears a yes only on the line on which it asked; what a job needs it asks again on the next one
+        if inquiry != nil, deciding == nil {
+            mouth.hush()
+            // his own words would stand there as "Başlıyorum", and he has not said yes
+            show(.working, "Mac'ine bağlanıyorum")
+        }
         guard isThere else { return waitForMac() }
+        // iOS may wake the app for the Mac before the end of the wait was noticed
+        if !isOfJob, Gone.isTooLate(since: lostAt, at: .now, wasSent: wasSent) { return stopWaiting() }
+        lostAt = nil
         // told again if the connection broke; the Mac knows whether it has done it
-        if let errand, isScreenInReach || errand.id.uuidString != job?.id { return link.send(.task(errand)) }
+        if let errand, isScreenInReach || errand.id.uuidString != job?.id { return hand(errand) }
         // the parts of a job need the screen
         if !isScreenInReach { finish(.failed, "Ekrana şu an ulaşamıyorum. Ulaşınca kaldığım yerden devam ederim.") }
     }
 
     private func waitForMac() {
+        let start = lostAt ?? .now
+        lostAt = start
         waiting = Task {
-            let start = ContinuousClock.now
-            var isTold = false
-            while ContinuousClock.now - start < Self.timeToReachMac {
+            var (isTold, isPromised) = (false, false)
+            // a job is with the Mac, however this phone came to wait for it
+            while !Gone.isTooLate(since: start, at: .now, wasSent: wasSent || isOfJob) {
                 // a bell can get lost, and a Mac that was busy when it rang does not come by itself
                 link.open()
                 try? await Task.sleep(for: .milliseconds(700))
@@ -601,15 +1020,41 @@ final class Assistant {
                     isTold = true
                     show(.working, "Mac'ine bağlanıyorum")
                 }
+                // only what the Mac is known to have goes on by itself
+                if !isPromised, isOfJob || wasTaken, ContinuousClock.now - start > Gone.patience {
+                    isPromised = true
+                    show(.working, "Bağlantı koptu, gelince sürdüreceğim")
+                    let request = errand?.id.uuidString ?? job?.id
+                    guard Gone.isNews(request, after: promised) else { continue }
+                    promised = request
+                    await mouth.say("Bağlantı koptu. Gelince sürdüreceğim.")
+                }
             }
-            finish(.failed, job != nil ? "Mac'ine ulaşamıyorum. Geri gelince kaldığım yerden devam ederim." : link.isPaired ? "Mac'ine ulaşamıyorum. Uyuyor ya da başka bir ağda olabilir." : "Önce Mac'inde Freefall'ı başlat, telefonu tanısın.")
+            // whoever ended the wait while that was said speaks next
+            guard !Task.isCancelled else { return }
+            stopWaiting()
         }
+    }
+
+    /// What came of a request that was left with the Mac. True if it is told now like any other; while he speaks or hears something else it only
+    /// goes into the list.
+    private func takeLate(_ message: FromMac, for task: String) -> Bool {
+        guard let left, task == left.id.uuidString, [.done, .answer, .failed].contains(message.type), let text = message.text, !text.isEmpty else { return false }
+        self.left = nil
+        guard errand == nil, !phase.isBusy, telling == nil, reading == nil, !isListeningOn else {
+            remember(left.text, text, kept: message.type == .answer ? "Cevapladım." : text, message.type != .failed)
+            return false
+        }
+        (errand, heard) = (left, left.text)
+        phase = .working
+        return true
     }
 
     private func take(_ message: FromMac) {
         let text = message.text ?? ""
         // late news of something that was stopped
-        if let task = message.task, task != errand?.id.uuidString, task != job?.id { return }
+        if let task = message.task, task != errand?.id.uuidString, task != job?.id, !takeLate(message, for: task) { return }
+        if message.isWork, message.task != nil, message.task == errand?.id.uuidString { wasTaken = true }
         switch message.type {
         case .hello, .ready, .pong, .bell, .introduction: break
         #if DEBUG
@@ -619,8 +1064,10 @@ final class Assistant {
         case .known:
             if phase == .listening, text == heard { isClear = true }
         case .plans:
-            plans = message.plans ?? []
-            lastSeen.plans = plans
+            let list = message.plans ?? []
+            planBook.receive(list)
+            if planBook.removal == nil { planTimeout?.cancel() }
+            lastSeen.record(plans: list)
         case .memory:
             memory.show(message.rows ?? [])
             lastSeen.memory = message.rows ?? []
@@ -651,6 +1098,14 @@ final class Assistant {
             guard phase == .working || message.task == nil || message.task == job?.id else { return }
             if let id = message.id { carryOut(message.order, id: id, isOwnerThere: message.task != nil) }
         case .job: look(at: message.job)
+        // whoever thinks takes it for something that was not said to him
+        case .failed where text.isEmpty && followUps > 0 && phase == .working && job == nil:
+            errand = nil
+            waiting?.cancel()
+            let mayBeCall = FollowUp.mayBeCall(heard)
+            giveBack()
+            guard mayBeCall else { return rest(for: Self.timeToRead) }
+            hearing = Task { await listenOn(hasWorked: true, orRestFor: Self.timeToRead) }
         case .done, .answer, .failed:
             let result: Phase = message.type == .failed ? .failed : .landed
             // what was read off a page is told, but not kept
@@ -659,7 +1114,20 @@ final class Assistant {
         case .report:
             // something that was planned; if the owner is talking to us right now, it waits in the list
             let kept = message.hasWorked == true ? "Yapıldı." : text
-            guard !phase.isBusy else { return remember(message.request ?? "", text, kept: kept, message.hasWorked ?? false) }
+            if isListeningOn {
+                // nobody has begun to speak, and the loudspeaker needs the microphone closed
+                isListeningOn = false
+                let pairing = link.pairingID
+                Task { [hearing] in
+                    await endListeningOn(hearing)
+                    guard link.pairingID == pairing else { return }
+                    take(message)
+                }
+                return
+            }
+            // whoever holds a locked phone may be somebody else, so it is not said aloud there either
+            guard !phase.isBusy, !isLocked else { return remember(message.request ?? "", text, kept: kept, message.hasWorked ?? false) }
+            wasSpoken = false
             heard = message.request ?? ""
             phase = .working
             finish(message.hasWorked == true ? .landed : .failed, text, kept: kept)
@@ -669,8 +1137,13 @@ final class Assistant {
     /// The Mac has understood what the phone can do by itself.
     private func carryOut(_ order: WireOrder?, id: String, isOwnerThere: Bool) {
         let isPlanned = errand == nil && job == nil
-        tell(id, orders.outcome(of: id) { [hands] in
-            guard let order = order?.order(in: .current) else { return .init(isDone: false, text: "unreadable") }
+        let pairing = link.pairingID
+        guard let order = order?.order(in: .current) else {
+            tell(id, Task { ToMac.Outcome(isDone: false, text: "unreadable") })
+            return
+        }
+        tell(id, Self.outcome(for: order, id: id, using: orders) { [hands, link] in
+            guard link.pairingID == pairing else { return .init(isDone: false, text: "pairing changed") }
             // planned work has nothing to do with what he asked for last
             if isPlanned { hands.beginRequest() }
             hands.people.isOwnerThere = isOwnerThere
@@ -682,6 +1155,12 @@ final class Assistant {
         })
     }
 
+    /// What only asks may be asked again. Everything else is done once.
+    static func outcome(for order: Order, id: String, using orders: @autoclosure () -> Orders, doing work: @escaping @MainActor () async -> ToMac.Outcome) -> Task<ToMac.Outcome?, Never> {
+        if order.changesNothing { return Task { await work() } }
+        return orders().outcome(of: id, doing: work)
+    }
+
     /// Says nothing if nobody knows what came of it: the Mac then tells the owner that it is not certain.
     private func tell(_ id: String, _ task: Task<ToMac.Outcome?, Never>) {
         #if DEBUG
@@ -690,8 +1169,9 @@ final class Assistant {
             return
         }
         #endif
+        let pairing = link.pairingID
         Task {
-            if let outcome = await task.value { link.send(.did(id, outcome)) }
+            if let outcome = await task.value, link.pairingID == pairing { link.send(.did(id, outcome)) }
         }
     }
 
@@ -721,7 +1201,7 @@ final class Assistant {
             if job != nil { try? await Task.sleep(for: .seconds(3)) }
             guard !Task.isCancelled, telling == id else { return }
             telling = nil
-            rest()
+            await listenOn(hasWorked: result == .landed, orRestFor: Self.timeToRead)
         }
     }
 
@@ -732,8 +1212,8 @@ final class Assistant {
         waiting?.cancel()
         show(.landed, "Tamam")
         guard !returnToJob() else { return }
-        mouth.breatheOut()
-        island.end(after: .seconds(1))
+        // "aşağı kaydır" is mostly said more than once
+        hearing = Task { await listenOn(hasWorked: true, orRestFor: .seconds(1)) }
     }
 
     // MARK: jobs
@@ -749,7 +1229,7 @@ final class Assistant {
 
     /// Whether the owner is talking to us, waits for something else or is being told something.
     private func isBusy(besides job: Job) -> Bool {
-        phase == .listening || telling != nil || reading != nil || (errand != nil && errand?.id.uuidString != job.id)
+        phase == .listening || isListeningOn || telling != nil || reading != nil || (errand != nil && errand?.id.uuidString != job.id)
     }
 
     /// How far a job is now, and what the owner has to do for it to go on. Nil: there is none any more.
@@ -758,8 +1238,15 @@ final class Assistant {
             if shownJob != nil { stop() } else { job = nil }
             return
         }
+        // nobody goes on speaking without a call while there is a job
+        ear.release()
         // it was stopped while the Mac could not hear it
-        guard news.id != stopped else { return link.send(.stop(news.id)) }
+        if news.id == left?.id.uuidString { left = nil }
+        guard news.id != stopped else {
+            // while the Mac does what he asked for since, a stop would end that. It tells of the job once more afterwards
+            if errand == nil { link.send(.stop(news.id)) }
+            return
+        }
         let isNew = job?.id != news.id && news.hasJustBegun
         job = news
         guard !isBusy(besides: news) else { return }
@@ -792,6 +1279,8 @@ final class Assistant {
         guard !isBusy(besides: job) else { return remember(job.request, text, kept: text, result == .landed) }
         heard = job.request
         phase = .working
+        // he asked for that long ago
+        wasSpoken = false
         finish(result, text)
     }
 
@@ -810,20 +1299,27 @@ final class Assistant {
 
     /// What the Mac has forgotten is not to be read here either.
     private func forget(_ forgotten: Forgotten) {
-        readPast()
-        past.removeAll { forgotten.concerns($0.request) || forgotten.concerns($0.answer ?? $0.result) }
-        keepPast()
+        past = Turn.leaving(past, after: [forgotten])
+        if isPastUnread {
+            forgottenWhileUnread.append(forgotten)
+            readPast()
+        } else { keepPast() }
+        hands.people.forget(forgotten)
     }
 
     /// If it cannot be read now, the next time it can.
     private func readPast() {
         guard isPastUnread else { return }
         switch Self.file.read() {
-        case let .content(turns): past += turns
+        case let .content(turns): past += Turn.leaving(turns, after: forgottenWhileUnread)
         case .nothing: break
         case .notNow: return
         }
         isPastUnread = false
+        if !forgottenWhileUnread.isEmpty {
+            forgottenWhileUnread = []
+            keepPast()
+        }
     }
 
     private func keepPast() {
@@ -835,7 +1331,7 @@ final class Assistant {
     private func showLastSeen() {
         guard case let .content(seen) = LastSeen.file.read() else { return }
         lastSeen = seen
-        plans = seen.plans
+        planBook = PlanBook(saved: seen.savedPlans)
         memory.show(seen.memory)
         brains.show(seen.brain, seen.brains)
     }
@@ -961,6 +1457,12 @@ extension Assistant {
         }
     }
 
+    /// The same for the next time it listens, however that begins.
+    func rehearseNext(_ sentence: String, for key: Key) async {
+        guard link.isPaired(with: key), !phase.isBusy, let speech = try? await mouth.record(sentence, as: .mert) else { return }
+        ear.rehearsal = (speech, { [link] in link.send(.note("last word said")) })
+    }
+
     /// Has one of the voices say a sentence and listens to it as if it came from the microphone: the whole way from the
     /// first word to the answer. For tests, and only for our own Mac.
     func rehearseHearing(_ sentence: String, for key: Key) {
@@ -999,7 +1501,7 @@ extension Assistant {
             // as in `follow`: the Mac may say meanwhile that it knows this
             let clock = ContinuousClock()
             let lastWord = clock.now
-            while case let time = clock.now - lastWord, !Ending(isEmpty: false, isClear: isClear, sinceWord: time, sinceVoice: time, isQuiet: true).isOver {
+            while case let time = clock.now - lastWord, !Ending(isEmpty: false, isClear: isClear, sinceWord: time, sinceVoice: time, isQuiet: true, patience: Ending.patience).isOver {
                 try? await Task.sleep(for: .milliseconds(100))
             }
             if isMicrophoneOpen {

@@ -10,7 +10,7 @@ use idevice::tcp::handle::AdapterHandle;
 use tokio::task::AbortHandle;
 use tracing::{info, warn};
 
-use super::{APPS_SERVICE, Phone, PhoneError, Stream, from};
+use super::{APPS_SERVICE, MarkService, Phone, PhoneError, from, mark_service};
 use crate::ax::AxError;
 use crate::ax::session::{self, Companion, SERVICE, Session, Unanswered, Waiting};
 use crate::front;
@@ -97,9 +97,7 @@ async fn watch_over(waiting: Waiting, mut tunnel: AdapterHandle, services: RsdHa
 }
 
 pub(super) async fn end_reader(tunnel: &mut AdapterHandle, services: &RsdHandshake) -> Result<(), PhoneError> {
-    let port = services.services.get(APPS_SERVICE).ok_or(PhoneError::Missing(APPS_SERVICE))?.port;
-    let stream = tunnel.connect(port).await.map_err(|error| from("app service")(error.into()))?;
-    let mut service = AppServiceClient::new(Box::new(stream) as Stream).await.map_err(from("app service"))?;
+    let mut service = AppServiceClient::new(super::open_stream(tunnel, services, APPS_SERVICE).await?).await.map_err(from("app service"))?;
     let running = service.list_processes().await.map_err(from("app service"))?;
     for process in running.iter().filter(|process| process.executable_url.as_ref().is_some_and(|path| path.relative.ends_with(READER))) {
         service.send_signal(process.pid, KILL).await.map_err(from("app service"))?;
@@ -107,14 +105,17 @@ pub(super) async fn end_reader(tunnel: &mut AdapterHandle, services: &RsdHandsha
     Ok(())
 }
 
-pub(super) async fn open_eyes(tunnel: &mut AdapterHandle, services: &mut RsdHandshake) -> Result<(Session, Companion), PhoneError> {
+pub(super) async fn open_eyes(tunnel: &mut AdapterHandle, services: &RsdHandshake, mark: MarkService<'_>) -> Result<(Session, Companion), PhoneError> {
+    mark_service(mark, services, SERVICE);
     // it also keeps silent while the app in front is busy, as one that is just starting; ending it then only makes things
     // worse (github.com/Derrors/iphone-control/issues/416)
     let first = greet_eyes(tunnel, services).await;
     let second = if let Err(PhoneError::Ax(AxError::Stuck)) = first { greet_eyes(tunnel, services).await } else { first };
     match second {
         Err(PhoneError::Ax(AxError::Stuck)) => {
+            mark_service(mark, services, APPS_SERVICE);
             end_reader(tunnel, services).await?;
+            mark_service(mark, services, SERVICE);
             tokio::time::sleep(Duration::from_millis(600)).await;
             greet_eyes(tunnel, services).await
         }
@@ -123,18 +124,18 @@ pub(super) async fn open_eyes(tunnel: &mut AdapterHandle, services: &mut RsdHand
 }
 
 async fn greet_eyes(tunnel: &mut AdapterHandle, services: &RsdHandshake) -> Result<(Session, Companion), PhoneError> {
-    let port = services.services.get(SERVICE).ok_or(PhoneError::Missing(SERVICE))?.port;
-    let greet = async || {
-        let stream = tunnel.clone().connect(port).await.map_err(|error| from(SERVICE)(error.into()))?;
-        Ok::<Session, PhoneError>(Session::open(stream).await?)
-    };
+    let greet = async || Ok::<Session, PhoneError>(Session::open(super::open_stream(tunnel, services, SERVICE).await?).await?);
     session::pair(greet).await
 }
 
 impl Phone {
     /// After something else read the screen, which ends our reading.
     pub async fn reopen_eyes(&mut self) -> Result<(), PhoneError> {
-        let (eyes, companion) = open_eyes(&mut self.route.tunnel, &mut self.route.services).await?;
+        self.reopen_eyes_tracked(&mut |_, _| {}).await
+    }
+
+    pub(crate) async fn reopen_eyes_tracked(&mut self, mark: MarkService<'_>) -> Result<(), PhoneError> {
+        let (eyes, companion) = open_eyes(&mut self.route.tunnel, &self.route.services, mark).await?;
         (self.eyes, self.companion) = (Arc::new(eyes), companion);
         self.calm = None;
         self.guard = Guard::over(&self.eyes, self.route.tunnel.clone(), self.route.services.clone());
@@ -148,6 +149,13 @@ impl Phone {
         if let Some(successor) = self.companion.successor().await {
             self.eyes = Arc::new(successor);
             self.guard = Guard::over(&self.eyes, self.route.tunnel.clone(), self.route.services.clone());
+        }
+    }
+
+    /// The same for whoever has no time to wait for it.
+    pub async fn settle_if_left(&mut self) {
+        if self.companion.has_left() {
+            self.settle().await;
         }
     }
 

@@ -11,10 +11,13 @@ use crate::core::schedule::{self, Plan};
 use crate::phone::{Phone, PhoneError};
 use crate::store;
 
+/// He may have taken this Mac off the phone's list himself, so it is not put there again without him.
+const FORGOTTEN: &str = "iPhone bu Mac'i artık tanımıyor, evin dışından bağlanamam. iPhone'u kabloyla bağla ve Mac'te Freefall'u yeniden tanıt: freefall introduce";
+
 impl Service {
     /// The app on the phone, if it is running and is what it says it is.
     pub(super) async fn find_app(&mut self, phone: &mut Phone) -> Result<Option<Companion>, PhoneError> {
-        match Companion::connect(phone, &self.key).await {
+        match Companion::connect(phone, &self.pairing).await {
             Ok(app) => {
                 info!("app connected");
                 self.welcome(&app).await;
@@ -26,9 +29,11 @@ impl Service {
             Err(Missing::Unpaired) => {
                 info!("introducing this Mac to the app");
                 self.is_paired = true;
-                phone.open(APP, Some(&companion::pairing_link(&self.key))).await?;
+                phone.open(APP, Some(&companion::pairing_link(self.pairing.key()))).await?;
             }
             Err(Missing::Stranger) => warn!("something on the phone answers in the app's place"),
+            // These have their own diagnostic from the floor check.
+            Err(Missing::LegacyRefused | Missing::FloorUnavailable) => {}
             Err(Missing::HungUp) => info!("the app hung up while they greeted each other"),
         }
         Ok(None)
@@ -37,7 +42,7 @@ impl Service {
     /// The app that has called, if it is what it says it is.
     pub(super) async fn answer(&mut self, line: TcpStream) -> Option<Companion> {
         info!("the app calls, and nobody finds it on the phone");
-        let app = Companion::answer(line, &self.key).await.inspect_err(|missing| info!(?missing, "whoever called has nothing to say")).ok()?;
+        let app = Companion::answer(line, &self.pairing).await.inspect_err(|missing| info!(?missing, "app call admission ended")).ok()?;
         self.welcome(&app).await;
         Some(app)
     }
@@ -55,8 +60,10 @@ impl Service {
         self.show_brains(Some(app));
         self.show_memory(Some(app));
         self.show_bell(Some(app)).await;
-        if let Some(record) = store::introduction(&self.udid) {
-            app.introduce(&record);
+        match store::introduction(&self.udid) {
+            Ok(Some(record)) => app.introduce(&record),
+            Ok(None) => {}
+            Err(error) => warn!(%error, "the app is not told what lets this Mac in"),
         }
     }
 
@@ -65,7 +72,7 @@ impl Service {
         if let (Some(app), Some(phone)) = (app, self.way.address())
             && let Some(Place { own, .. }) = Place::towards(phone).await
         {
-            app.send(companion::bell(&self.key, own));
+            app.send(companion::bell(self.pairing.key(), own));
         }
     }
 
@@ -78,7 +85,8 @@ impl Service {
 
     pub(super) fn show_notices(&self, app: Option<&Companion>) {
         if let Some(app) = app {
-            app.send(ToApp::Notices { notices: self.notices() });
+            let forgotten = self.way.is_unknown().then(|| FORGOTTEN.to_owned());
+            app.send(ToApp::Notices { notices: self.notices().into_iter().chain(forgotten).collect() });
         }
     }
 

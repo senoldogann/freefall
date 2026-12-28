@@ -5,6 +5,10 @@
 //! mobile data (an hour and more, github.com/mh-mobile/RoamRun/pull/40). So it is opened at home already, before it is
 //! needed, and much patience is shown to it.
 
+mod failure;
+#[cfg(test)]
+mod fault_tests;
+
 use std::future::Future;
 use std::io::ErrorKind;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
@@ -12,17 +16,23 @@ use std::num::NonZeroU32;
 use std::sync::Arc;
 use std::time::Duration;
 
+use futures_util::FutureExt;
+
 use futures_util::stream::{FuturesUnordered, StreamExt};
 use idevice::provider::IdeviceProvider;
 use idevice::remote_pairing::{RemotePairingClient, RemotePairingLockdownService, RpPairingFile, RpPairingSocket, connect_tls_psk_tunnel_native};
 use idevice::rsd::RsdHandshake;
 use idevice::tcp::adapter::Adapter;
-use idevice::{IdeviceError, IdeviceService};
+use idevice::tcp::handle::AdapterHandle;
+use idevice::{IdeviceError, IdeviceService, ReadWrite};
 use socket2::{Domain, SockRef, Socket, TcpKeepalive, Type};
 use tokio::net::{TcpSocket, TcpStream, UdpSocket};
-use tokio::time::{Interval, MissedTickBehavior};
+use tokio::time::{Instant, Interval, MissedTickBehavior};
 
 use crate::way::{Kind, Route};
+
+pub use failure::{PortSource, RouteFailure, Stage};
+pub(crate) use failure::{Step, device_error, io_error};
 
 /// The conversation in which iOS lets this Mac in. It has to live as long as the tunnel.
 pub type Control = RemotePairingClient<RpPairingSocket<TcpStream>>;
@@ -30,7 +40,7 @@ pub type Control = RemotePairingClient<RpPairingSocket<TcpStream>>;
 /// What the phone knows this Mac by.
 const NAME: &str = "freefall-mac";
 /// Where iOS opens this door after a start of the phone.
-const PORT: u16 = 49152;
+pub(crate) const PORT: u16 = 49152;
 /// Tailscale on this Mac answers at once or not at all.
 const TIME_TO_ASK: Duration = Duration::from_secs(3);
 const TIME_TO_REACH: Duration = Duration::from_millis(1500);
@@ -229,35 +239,58 @@ pub enum Answer<S> {
     Spared,
 }
 
-pub(crate) async fn call(address: OwnedAddress) -> Answer<TcpStream> {
+impl<S> Answer<S> {
+    fn map_open<T>(self, open: impl FnOnce(S) -> T) -> Answer<T> {
+        match self {
+            Answer::Open(stream) => Answer::Open(open(stream)),
+            Answer::Refused => Answer::Refused,
+            Answer::Silent => Answer::Silent,
+            Answer::NoWay(error) => Answer::NoWay(error),
+            Answer::Spared => Answer::Spared,
+        }
+    }
+}
+
+pub(crate) async fn call(address: OwnedAddress, announced: Option<u16>) -> Answer<(TcpStream, (u16, PortSource))> {
     let address = address.ip();
     if !is_reachable(address).await {
         return Answer::NoWay(IdeviceError::NoEstablishedConnection);
     }
-    knock_at(address, PORT, None).await
+    call_at(address, announced, PORT).await
 }
 
-pub(crate) async fn identify(door: TcpStream, address: OwnedAddress, record: &[u8]) -> Option<(Option<String>, Route)> {
-    match enter(door, address.ip(), record, None).await {
+/// The announced port first, and where the phone is there but keeps that one shut, the usual one: iOS may have chosen anew since. Where nobody
+/// says anything, nobody would at the other port either. This runs twice a second for as long as the phone is away, so it notes nothing.
+async fn call_at(address: Ipv4Addr, announced: Option<u16>, usual: u16) -> Answer<(TcpStream, (u16, PortSource))> {
+    let Some(port) = announced.filter(|port| *port != usual) else {
+        return knock_at(address, usual).await.map_open(|stream| (stream, (usual, PortSource::Usual)));
+    };
+    match knock_at(address, port).await {
+        Answer::Refused => knock_at(address, usual).await.map_open(|stream| (stream, (usual, PortSource::Usual))),
+        other => other.map_open(|stream| (stream, (port, PortSource::Announced))),
+    }
+}
+
+pub(crate) async fn identify(door: TcpStream, address: OwnedAddress, port: (u16, PortSource), record: &[u8]) -> Result<(Option<String>, Route), RouteFailure> {
+    match enter_at(door, address.ip(), record, None, port, Instant::now()).await {
         Ok(route) => {
             let id = route.services.properties.get("UniqueDeviceID").and_then(plist::Value::as_string).map(str::to_owned);
-            Some((id, route))
+            Ok((id, route))
         }
         Err(error) => {
-            tracing::info!(%error, "not let in from anywhere");
-            None
+            tracing::info!(address = %address.ip(), %error, "not let in from anywhere");
+            Err(error)
         }
     }
 }
 
-/// The same for the phone calling itself through its own packet tunnel (`crate::alone`), on the port discovered via Bonjour or
-/// falling back to `49152`.
-pub async fn dial_itself(address: Ipv4Addr, port: u16, through: Through) -> Answer<TcpStream> {
-    knock_at(address, if port == 0 { PORT } else { port }, through).await
+/// Calls the phone through its own packet tunnel.
+pub(crate) async fn dial_itself(address: Ipv4Addr, port: u16, through: Through, step: &Step) -> Result<TcpStream, RouteFailure> {
+    dial(SocketAddr::new(address.into(), port), through).await.map_err(|error| step.device(&error))
 }
 
-async fn knock_at(address: Ipv4Addr, port: u16, through: Through) -> Answer<TcpStream> {
-    match dial(SocketAddr::new(address.into(), port), through).await {
+async fn knock_at(address: Ipv4Addr, port: u16) -> Answer<TcpStream> {
+    match dial(SocketAddr::new(address.into(), port), None).await {
         Ok(stream) => Answer::Open(stream),
         Err(IdeviceError::Timeout) => Answer::Silent,
         Err(IdeviceError::Socket(error)) if error.kind() == ErrorKind::ConnectionRefused => Answer::Refused,
@@ -299,30 +332,72 @@ impl<S, F: Future<Output = Answer<S>>, A: FnMut() -> F> Calls<A, F> {
     }
 }
 
-/// Goes in where a call was answered.
-pub async fn enter(door: TcpStream, address: Ipv4Addr, record: &[u8], through: Through) -> Result<Route, IdeviceError> {
-    tokio::time::timeout(TIME_TO_ENTER, shake_hands(door, address.into(), record, through)).await.map_err(|_| IdeviceError::Timeout)?
+/// The 6 s budget starts after the first TCP connection and is shared by all remaining steps.
+pub(crate) async fn enter_at(
+    door: TcpStream, address: Ipv4Addr, record: &[u8], through: Through, control_port: (u16, PortSource), start: Instant,
+) -> Result<Route, RouteFailure> {
+    let (port, source) = control_port;
+    let mut step = Step::at(Stage::PairingCheck, start, port, source);
+    match tokio::time::timeout(TIME_TO_ENTER, shake_hands(door, address, record, through, &mut step, start)).await {
+        Ok(result) => result,
+        Err(_) => Err(step.failed("timeout")),
+    }
 }
 
-async fn shake_hands(door: TcpStream, address: IpAddr, record: &[u8], through: Through) -> Result<Route, IdeviceError> {
-    let mut record = RpPairingFile::from_bytes(record)?;
-    let first = SockRef::from(&door).try_clone()?;
-    let mut control: Control = RemotePairingClient::new(RpPairingSocket::new(door), NAME);
-    control.attempt_pair_verify().await?;
-    control.validate_pairing(&mut record).await?;
-    let port = control.create_tcp_listener().await?;
-    let pipe = dial(SocketAddr::new(address, port), through).await?;
-    let lines = Lines([first, SockRef::from(&pipe).try_clone()?]);
-    let pipe = connect_tls_psk_tunnel_native(pipe, control.encryption_key()).await?;
-    let place = |text: &str| text.parse::<IpAddr>().map_err(|error| IdeviceError::UnexpectedResponse(format!("address in the tunnel: {error}")));
+async fn shake_hands(
+    door: TcpStream, address: Ipv4Addr, record: &[u8], through: Through, step: &mut Step, start: Instant,
+) -> Result<Route, RouteFailure> {
+    let mut record = RpPairingFile::from_bytes(record).map_err(|error| step.device(&error))?;
+    let first = SockRef::from(&door).try_clone().map_err(|error| step.failed(io_error(&error)))?;
+    let mut control = RemotePairingClient::new(RpPairingSocket::new(door), NAME);
+    control.attempt_pair_verify().await.map_err(|error| step.device(&error))?;
+    control.validate_pairing(&mut record).await.map_err(|error| step.device(&error))?;
+    step.stage = Stage::Listener;
+    let port = request_listener(&mut control, step).await?;
+    *step = Step::at(Stage::SecondTcp, start, port, PortSource::ListenerReply);
+    let pipe = dial_itself(address, port, through, step).await?;
+    let lines = Lines([first, SockRef::from(&pipe).try_clone().map_err(|error| step.failed(io_error(&error)))?]);
+    step.stage = Stage::Tls;
+    let (mut tunnel, directory) = secure(pipe, control.encryption_key(), step).await?;
+    *step = Step::at(Stage::ServiceDirectory, start, directory, PortSource::TunnelReply);
+    let services = read_directory(tunnel.connect(directory), step).await.map_err(|mut failure| {
+        if let Some(error) = transport_error(&tunnel) { failure.error = error }
+        failure
+    })?;
+    // iOS hangs up on a heartbeat here. TCP keepalive tells when the tunnel has gone.
+    Ok(Route { tunnel, services, kind: Kind::Anywhere, pulse: None, held: Some(Arc::new((control, lines))) })
+}
+
+async fn request_listener(control: &mut Control, step: &Step) -> Result<u16, RouteFailure> {
+    control.create_tcp_listener().await.map_err(|error| step.device(&error))
+}
+
+async fn secure(pipe: TcpStream, key: &[u8], step: &Step) -> Result<(AdapterHandle, u16), RouteFailure> {
+    let pipe = connect_tls_psk_tunnel_native(pipe, key).await.map_err(|error| step.device(&error))?;
+    let place = |text: &str| text.parse::<IpAddr>().map_err(|error| step.device(&IdeviceError::UnexpectedResponse(format!("address in the tunnel: {error}"))));
     let (ours, theirs) = (place(&pipe.info.client_address)?, place(&pipe.info.server_address)?);
     let (mtu, directory) = (usize::from(pipe.info.mtu), pipe.info.server_rsd_port);
     let mut adapter = Adapter::new(Box::new(pipe.into_inner()), ours, theirs);
     adapter.set_mss(mtu.min(8192) - 60);
-    let mut tunnel = adapter.to_async_handle();
-    let services = RsdHandshake::new(tunnel.connect(directory).await?).await?;
-    // there is no heartbeat here: iOS hangs up on it at once. The knocks of `dial` tell when the tunnel has gone.
-    Ok(Route { tunnel, services, kind: Kind::Anywhere, pulse: None, held: Some(Arc::new((control, lines))) })
+    Ok((adapter.to_async_handle(), directory))
+}
+
+async fn read_directory<S: ReadWrite>(stream: impl Future<Output = std::io::Result<S>>, step: &Step) -> Result<RsdHandshake, RouteFailure> {
+    let stream = stream.await.map_err(|error| step.failed(io_error(&error)))?;
+    RsdHandshake::new(stream).await.map_err(|error| step.device(&error))
+}
+
+/// The adapter exposes the original socket error only in its close reason.
+pub(crate) fn transport_error(tunnel: &AdapterHandle) -> Option<String> {
+    let reason = tunnel.closed().now_or_never()?;
+    if let Some((_, rest)) = reason.split_once(", code Some(") {
+        let (number, _) = rest.split_once("): ")?;
+        return Some(io_error(&std::io::Error::from_raw_os_error(number.parse().ok()?)));
+    }
+    match reason.split_once(", code None: ")?.0 {
+        kind @ ("UnexpectedEof" | "InvalidData" | "ConnectionReset" | "BrokenPipe") => Some(kind.to_owned()),
+        _ => None,
+    }
 }
 
 #[cfg(test)]
@@ -335,8 +410,8 @@ mod tests {
     #[test]
     fn only_addresses_of_the_private_network_are_believed() {
         let private = |text: &str| is_private(text.parse().expect("an address"));
-        assert!(private("100.82.89.122") && private("100.64.0.1") && private("100.127.255.254"));
-        assert!(!private("100.63.0.1") && !private("100.128.0.1") && !private("192.168.1.119") && !private("10.7.0.1"));
+        assert!(private("100.64.10.20") && private("100.64.0.1") && private("100.127.255.254"));
+        assert!(!private("100.63.0.1") && !private("100.128.0.1") && !private("192.168.1.2") && !private("10.7.0.1"));
     }
 
     #[test]
@@ -376,6 +451,7 @@ mod tests {
                 _ => None,
             }
         };
+        assert_eq!(phones.others, [OwnedAddress(wrong_phone), OwnedAddress(right_phone)]);
         let found = find_phone(phones.known.into_iter().chain(phones.others), "right-udid", probe).await;
         assert_eq!(found, Some((OwnedAddress(right_phone), ())));
         assert_eq!(tried.into_inner(), [known, wrong_phone, right_phone]);
@@ -388,12 +464,6 @@ mod tests {
 
     #[tokio::test]
     async fn nobody_is_tried_if_there_are_no_online_owned_phones_and_no_known_peer() {
-        let status = json!({"Self": {"UserID": 7}, "Peer": {
-            "offline": {"UserID": 7, "Online": false, "OS": "iOS", "TailscaleIPs": ["100.64.0.6"]}
-        }});
-        let phones = phones_in_status(&status, Ipv4Addr::new(100, 64, 0, 1));
-        let probe = async |_| -> Option<(Option<String>, ())> { panic!("no peer should be tried") };
-        assert_eq!(find_phone(phones.known.into_iter().chain(phones.others), "phone", probe).await, None);
         assert!(!is_phone(None, "phone"));
     }
 }

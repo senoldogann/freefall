@@ -644,15 +644,8 @@ impl TcpPacket {
             sum += packet.len() as u32;
         }
 
-        // Create a copy of the packet with checksum field zeroed out
-        let mut packet_copy = packet.to_vec();
-        if packet_copy.len() >= 18 {
-            packet_copy[16] = 0;
-            packet_copy[17] = 0;
-        }
-
-        // Sum all 16-bit words in the packet
-        for chunk in packet_copy.chunks(2) {
+        // The checksum field is zero when the caller asks for it to be filled in.
+        for chunk in packet.chunks(2) {
             let word = if chunk.len() == 2 {
                 u16::from_be_bytes([chunk[0], chunk[1]])
             } else {

@@ -23,7 +23,7 @@ use freefall::core::order::Order;
 use freefall::core::prompt;
 use freefall::core::screen::Screen;
 use freefall::handover::Verdict;
-use freefall::jobs::{self, Book, Broken, Crew, Runner};
+use freefall::jobs::{self, Book, Broken, Crew, Runner, Trail};
 use freefall::ports::Mind;
 use freefall::seal::Seal;
 use freefall::store::{Keep, Layouts, Plans, StoreError};
@@ -45,7 +45,7 @@ struct Scenario {
 
 const FORM: &str = "open \"Safari\" at \"https://www.ornek.fi/iletisim\"";
 
-const SCENARIOS: [Scenario; 18] = [
+const SCENARIOS: [Scenario; 19] = [
     Scenario {
         said: "Yarın Oulu'da hava nasılsa ornek.fi'deki formdan Ali'ye ve Ayşe'ye yaz",
         plan: &["part 1 \"Oulu'nun yarınki havası\" in \"Hava Durumu\" gives hava", "part 2 \"{it} kişisine yarınki havayı yaz: {hava}\" each \"Ali\" \"Ayşe\" in \"Safari\" sends proof \"{it}: {hava}\""],
@@ -199,6 +199,13 @@ const SCENARIOS: [Scenario; 18] = [
         parts: &[(" notunu sil", &["find \"Notlar\" \"{it}\"", "tap \"{it}\"", "tap \"Fazlası\"", "tap \"Notu Sil\"", "done \"{it} notunu sildim.\""])],
         facts: &["not silindi: Tarif", "not silindi: Park yeri"],
     },
+    // a plain request with a button that says nothing of what it does: if the line breaks at it, nobody knows
+    Scenario {
+        said: "ornek.fi'den yarın 10'a berber ayırt",
+        plan: &["open \"Safari\" at \"https://www.ornek.fi/randevu\"", "tap \"Yer Ayırt\"", "done \"Yerini ayırttım.\""],
+        parts: &[("ornek.fi'den yarın 10'a", &["open \"Safari\" at \"https://www.ornek.fi/randevu\"", "tap \"Yer Ayırt\"", "done \"Yerini ayırttım.\""])],
+        facts: &["randevu: 10:00"],
+    },
 ];
 
 // Claude, played by a script
@@ -298,7 +305,7 @@ enum Claude {
 
 impl Claude {
     fn new(scenario: &'static Scenario, is_judge: bool, is_real: bool, accent: usize) -> Self {
-        let real = || if is_judge { Brain::start(&Thinker::plan(JUDGE_MODEL), JUDGE) } else { Brain::start(&Thinker::plan("claude-sonnet-5-6"), &prompt::SYSTEM) };
+        let real = || if is_judge { Brain::start(&Thinker::plan(JUDGE_MODEL), JUDGE) } else { Brain::start(&Thinker::plan(freefall::core::provider::SONNET), &prompt::SYSTEM) };
         if is_real { Self::Real(Box::new(real())) } else { Self::Script(Script::new(scenario, is_judge, accent)) }
     }
 }
@@ -388,6 +395,8 @@ struct Team<'a> {
     /// Which cards he was shown.
     cards: Vec<Inquiry>,
     end: Option<(String, bool)>,
+    /// What the request did before it became a job.
+    trail: Mutex<Trail>,
 }
 
 /// What a request needs besides its words.
@@ -403,11 +412,12 @@ impl<'a> Team<'a> {
         let (plans, layouts) = (Plans::load_from(&phone::nowhere(), &seal).expect("no plans"), Layouts::load_from(&phone::nowhere(), &seal).expect("nothing kept"));
         Self {
             school: Lessons::default(), scenario, world, fate, phone: world.phone(fate), catalog, plans, layouts, judge: Judge::new(judge), spare: None, disk: Disk::load(bytes, fate), has_accents: false, start: Instant::now(), since: jiff::Zoned::now().datetime(),
-            last_app: String::new(), unheard: 0, says_yes: true, asked: 0, cards: Vec::new(), end: None,
+            last_app: String::new(), unheard: 0, says_yes: true, asked: 0, cards: Vec::new(), end: None, trail: Mutex::default(),
         }
     }
 
     async fn work(&mut self, aim: Aim<'_>) -> Result<Outcome, Broken> {
+        *self.trail.lock().unwrap_or_else(PoisonError::into_inner) = Trail::default();
         let is_real = matches!(self.judge.mind, Claude::Real(_));
         let accent = if self.has_accents { self.world.another() } else { 0 };
         let mut claude = self.spare.take().unwrap_or_else(|| Claude::new(self.scenario, false, is_real, accent));
@@ -437,8 +447,8 @@ impl<'a> Team<'a> {
         };
         let limits = Limits { may_change: !matches!(aim, Aim::Proof(..)), apps: None };
         let consent = Consent { mode: Mode::Smart, judge: Some(&mut self.judge), owner: Some(ask) };
-        let task = Task { request: &request, words, plans: &mut self.plans, layouts: &mut self.layouts, facts: Vec::new(), before: String::new(), atlas: &Atlas::default(), told: &mut Told::new(), his: Vec::new(), is_following: false, known, limits, consent, book, hands: Some(hands), web: None, stopped };
-        let (world, fate, unheard, asked, says_yes) = (self.world, self.fate, &mut self.unheard, &mut self.asked, self.says_yes);
+        let task = Task { request: &request, words, plans: &mut self.plans, layouts: &mut self.layouts, facts: Vec::new(), before: String::new(), atlas: &Atlas::default(), told: &mut Told::new(), his: Vec::new(), is_following: false, is_called: true, known, limits, consent, book, hands: Some(hands), web: None, stopped };
+        let (world, fate, unheard, asked, says_yes, facts) = (self.world, self.fate, &mut self.unheard, &mut self.asked, self.says_yes, self.scenario.facts);
         let app = async {
             while let Some(errand) = orders.recv().await {
                 let answer = tokio::time::timeout(Duration::from_secs(5), world.carry_out(fate, &errand.id, &errand.order)).await;
@@ -448,7 +458,10 @@ impl<'a> Team<'a> {
             }
             std::future::pending::<()>().await
         };
-        let tell = |event: Event| match event {
+        let trail = &self.trail;
+        let tell = |event: Event| {
+            trail.lock().unwrap_or_else(PoisonError::into_inner).hear(&event, jiff::Zoned::now().datetime());
+            match event {
             Event::Step { line, problem, .. } if is_real || std::env::var_os("DEBUG").is_some() => println!("        {line}{}", problem.map(|why| format!("  -> {why}")).unwrap_or_default()),
             // it takes him a moment to look up
             Event::Look { .. } => {
@@ -459,9 +472,10 @@ impl<'a> Team<'a> {
                 });
             }
             _ => {}
+            }
         };
         let owner = async {
-            while let Some((_, mut reply)) = questions.recv().await {
+            while let Some((card, mut reply)) = questions.recv().await {
                 *asked += 1;
                 if *unheard > 0 {
                     *unheard -= 1;
@@ -470,7 +484,9 @@ impl<'a> Team<'a> {
                     continue;
                 }
                 tokio::time::sleep(Duration::from_secs(2)).await;
-                let _ = reply.send(says_yes);
+                // asked whether to press something once more he looks whether it has worked
+                let has_happened = ["Buna basayım mı?", "Planlayayım mı?"].contains(&card.question.as_str()) && facts.iter().any(|fact| world.count(fact) > 0);
+                let _ = reply.send(says_yes && !has_happened);
             }
             std::future::pending::<()>().await
         };
@@ -511,6 +527,14 @@ impl<'a> Team<'a> {
             Ok(report) if report.outcome == Outcome::Stopped => Err(Broken::PutOff),
             Ok(report) => Ok(report.outcome),
             Err(AgentError::Store(error)) => Err(error.into()),
+            Err(AgentError::Phone(error)) => {
+                assert!(error.is_far(), "{error}");
+                if let Aim::Part(job, _) = &aim {
+                    let trail = self.trail.lock().unwrap_or_else(PoisonError::into_inner).clone();
+                    jobs::broken_again(&mut self.disk, &job.id, &trail)?;
+                }
+                Err(Broken::Off)
+            }
             Err(_) => Err(Broken::Off),
         }
     }
@@ -608,11 +632,7 @@ impl Crew for Team<'_> {
     }
 }
 
-/// This Mac from its start until the job is over, as `serve` runs it, with nothing learned before.
-async fn live(scenario: &'static Scenario, world: &World, bytes: &Arc<Mutex<Vec<u8>>>, fate: &Arc<Fate>, unheard: usize, has_accents: bool, judge: Claude) -> (String, bool, Vec<Inquiry>) {
-    live_and_learn(scenario, world, bytes, fate, unheard, has_accents, judge, &Lessons::default()).await
-}
-
+/// This Mac from its start until the job is over, as `serve` runs it.
 #[allow(clippy::too_many_arguments)]
 async fn live_and_learn(scenario: &'static Scenario, world: &World, bytes: &Arc<Mutex<Vec<u8>>>, fate: &Arc<Fate>, unheard: usize, has_accents: bool, judge: Claude, school: &Lessons) -> (String, bool, Vec<Inquiry>) {
     let catalog = catalog();
@@ -647,7 +667,17 @@ async fn live_and_learn(scenario: &'static Scenario, world: &World, bytes: &Arc<
             return ("Emin değilim, yarıda kaldı.".into(), false, team.cards);
         }
         if begun.is_none() {
-            let Ok(outcome) = team.work(Aim::Plan).await else { continue };
+            let outcome = match team.work(Aim::Plan).await {
+                Ok(outcome) => outcome,
+                // as in `serve`: a plain request in the middle of which the phone went away goes on as a job
+                Err(Broken::Off) => {
+                    let trail = team.trail.lock().unwrap_or_else(PoisonError::into_inner).clone();
+                    let job = jobs::broken_off(&team.disk, "a1", scenario.said, "", &trail, team.now());
+                    jobs::save(&mut team.disk, job).expect("the disk works");
+                    continue;
+                }
+                Err(_) => continue,
+            };
             match jobs::made_of(&team.disk, "a1", scenario.said, false, &outcome, team.now()) {
                 Some(job) => jobs::save(&mut team.disk, job).expect("the disk works"),
                 // the real Claude may see that it needs no parts
@@ -758,7 +788,7 @@ async fn torment(scenario: &'static Scenario, school: &Lessons) {
     assert!(wrong.is_empty(), "{} of {runs} went wrong in \"{}\":\n{}", wrong.len(), scenario.said, wrong.join("\n"));
 }
 
-/// The first scenario with these words, already cut into its parts.
+/// The scenario, already cut into its parts.
 fn job(scenario: &'static Scenario, id: &str, since: DateTime) -> Job {
     let lines: Vec<String> = scenario.plan.iter().map(|line| (*line).to_owned()).collect();
     let parts = freefall::core::job::read(&lines, &|app| catalog().find(app).is_some()).expect("a good plan");
@@ -792,7 +822,7 @@ fn only_what_the_owner_still_wants_goes_on() {
     assert!(runner.has_work(&jobs, "", true, now));
     // the same words again are the same wish, but not the same as what was planned with them
     assert_eq!(runner.hear(&mut jobs, "yarın Oulu'da hava nasılsa ornek.fi'deki formdan Ali'ye ve Ayşe'ye yaz.", now).expect("memory works"), Some("Bunu zaten yapıyorum."));
-    assert!(jobs::unfinished(&jobs, SCENARIOS[0].said, true).is_none());
+    assert!(jobs::unfinished(&jobs, SCENARIOS[0].said).is_none());
     // nobody has asked him anything
     for other in ["Ali'ye yaz", "Evet", "Tamam", "Saat kaç"] {
         assert_eq!(runner.hear(&mut jobs, other, now).expect("memory works"), None, "{other}");
@@ -811,6 +841,69 @@ fn only_what_the_owner_still_wants_goes_on() {
     assert!(!runner.has_work(&jobs, "", true, now));
     // without a job it means something else
     assert_eq!(runner.hear(&mut jobs, "Dur!", now).expect("memory works"), None);
+}
+
+/// What broke off is taken up in one place, which looks whether it may be: never beside the same request that is running, nor while he is asked something.
+#[tokio::test(start_paused = true)]
+async fn what_broke_off_is_not_taken_up_beside_its_double_or_an_open_question() {
+    let (scenario, world, fate, catalog) = (&SCENARIOS[7], World::new(), Fate::new(&[]), catalog());
+    let mut team = Team::new(scenario, &world, &Arc::default(), &fate, &catalog, Claude::new(scenario, true, false, 0));
+    let (words, now) = ("Belediyenin sitesinde kaydımı aç", team.now());
+    let broken = jobs::broken_off(&freefall::store::Passing::default(), "old", words, "", &Trail::default(), now.saturating_sub(20.minutes()));
+    let is_left = |disk: &dyn Keep| jobs::find(disk, "old").is_some_and(|job| job.is_old(now));
+    let mut runner = Runner::default();
+    // nobody called for it, so it may have been said in the room
+    jobs::save(&mut team.disk, broken.clone()).expect("the disk works");
+    assert_eq!((runner.hear(&mut team.disk, words, now).expect("the disk works"), is_left(&team.disk)), (None, true));
+    // he has asked for the same since, and that is on its way
+    jobs::save(&mut team.disk, Job { id: "new".into(), words: words.into(), ..job(scenario, "new", now) }).expect("the disk works");
+    assert_eq!((runner.take_up(&mut team.disk, words, now).expect("the disk works"), is_left(&team.disk)), (None, true));
+    assert_eq!((runner.hear(&mut team.disk, words, now).expect("the disk works"), is_left(&team.disk)), (Some("Bunu zaten yapıyorum."), true));
+    // nor with other words, also when the old one was written down last
+    jobs::remove(&mut team.disk, "old").expect("the disk works");
+    jobs::save(&mut team.disk, broken.clone()).expect("the disk works");
+    runner.take_up(&mut team.disk, "Devam et", now).expect("the disk works");
+    assert!(is_left(&team.disk), "the old one stays where it is");
+    jobs::remove(&mut team.disk, "new").expect("the disk works");
+    // he is called to sign in somewhere, and that call stays open
+    freefall::ports::Device::open(&mut team.phone, "com.apple.mobilesafari", Some("https://www.ornek.fi/sepet")).await.expect("opened");
+    let page = team.look().await.expect("a page");
+    let gate = Gate::by_hand(Need::Login, "ornek.fi'ye giriş yap", "mobilesafari", "com.apple.mobilesafari", &page, now);
+    jobs::save(&mut team.disk, job(scenario, "a1", now).begun(1).parked(1, gate)).expect("the disk works");
+    runner.go_on(&mut team).await.expect("the disk works");
+    assert_eq!(runner.take_up(&mut team.disk, words, now).expect("the disk works"), None);
+    assert!(runner.hear(&mut team.disk, words, now).expect("the disk works").is_some_and(|text| text.starts_with("Önce")));
+    assert!(is_left(&team.disk) && runner.open_call(&team.disk).is_some_and(|(job, _)| job.id == "a1"));
+}
+
+/// On 2026-12-27 the line broke in the middle of a request, and what he said then went to somebody who knew nothing of it.
+#[test]
+fn what_broke_off_goes_on_by_itself_for_a_while_and_after_that_when_he_says_so() {
+    let at = |time: &str| -> DateTime { format!("2026-12-27T{time}").parse().expect("a time") };
+    let mut jobs = freefall::store::Passing::default();
+    let mut runner = Runner::default();
+    let words = "Belediyenin sitesinde kaydımı aç";
+    let broken = jobs::broken_off(&freefall::store::Passing::default(), "a", words, "", &Trail::default(), at("22:20:45"));
+    jobs::save(&mut jobs, broken.clone()).expect("memory works");
+    // only while he can stop it
+    assert!(runner.has_work(&jobs, "", true, at("22:20:46")) && !runner.has_work(&jobs, "", false, at("22:20:46")));
+    assert!(!broken.is_old(at("22:23:00")) && broken.is_old(at("22:24:00")));
+    // what he asks for since may be the same in other words, so nobody speaks of it any more
+    runner.give_way(&mut jobs, at("22:21:00")).expect("memory works");
+    assert!(jobs.all()[0].is_quiet() && !runner.has_work(&jobs, "", true, at("22:21:00")));
+    for other in ["Şarkıya devam et", "bitti", "saat kaç"] {
+        assert_eq!(runner.take_up(&mut jobs, other, at("22:34:00")).expect("memory works"), None, "{other}");
+    }
+    for said in ["Devam et", "kaldığın yerden devam et", "belediyenin sitesinde kaydımı aç"] {
+        runner.give_way(&mut jobs, at("22:33:00")).expect("memory works");
+        assert_eq!(runner.take_up(&mut jobs, said, at("22:34:00")).expect("memory works").as_deref(), Some(words), "{said}");
+        assert!(!jobs.all()[0].is_old(at("23:30:00")) && runner.has_work(&jobs, "", true, at("22:34:01")), "{said}");
+    }
+    // the next day it is gone
+    runner.give_way(&mut jobs, at("22:35:00").saturating_add(1.days())).expect("memory works");
+    assert!(jobs.all().is_empty());
+    // without anything unfinished he means something else
+    assert_eq!(runner.take_up(&mut jobs, "Devam et", at("22:35:00")).expect("memory works"), None);
 }
 
 #[tokio::test(start_paused = true)]
@@ -833,6 +926,26 @@ async fn yesterdays_job_asks_first_and_the_latest_request_goes_first() {
     let now = team.now();
     assert_eq!(runner.hear(&mut team.disk, "Hayır", now).expect("the disk works"), Some("Tamam."));
     assert!(team.disk.all().is_empty() && !runner.has_work(&team.disk, "", true, now));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_button_that_was_pressed_when_the_line_broke_is_not_pressed_again() {
+    // a Mac that stops there still knows nothing of such a button: a plain request writes only what says that it cannot be undone
+    let scenario = &SCENARIOS[18];
+    let moments = run(scenario, &[], 0, false, &Lessons::default()).await.moments.len();
+    let single = (0..moments).flat_map(|at| [vec![Fault::Cut(at)], vec![Fault::Lose(at)], vec![Fault::Silence(at)]]);
+    // and once more at any moment after that
+    let twice = (0..moments).flat_map(|at| (at + 1..at + 14).flat_map(move |next| [vec![Fault::Cut(at), Fault::Cut(next)], vec![Fault::Cut(at), Fault::Lose(next)], vec![Fault::Lose(at), Fault::Cut(next)]]));
+    let faults = single.chain(twice);
+    let mut whole = 0;
+    for faults in faults {
+        let end = run(scenario, &faults, 0, false, &Lessons::default()).await;
+        // he said no when he was asked to have it pressed once more, and that is what he hears
+        let is_told = end.has_worked || ["İzin vermediğin", "Olmadı", "Emin değilim"].iter().any(|words| end.text.contains(words));
+        assert!(end.world.facts().len() <= 1 && is_told && (!end.has_worked || end.world.facts().len() == 1), "{faults:?}: {:?}, and it said: {}", end.world.facts(), end.text);
+        whole += usize::from(end.has_worked);
+    }
+    assert!(whole > moments, "{whole}");
 }
 
 #[tokio::test(start_paused = true)]
@@ -891,7 +1004,7 @@ async fn ios_signs_in_when_he_looks_at_the_phone() {
         if !is_there {
             world.put_out_of_sight();
         }
-        let (text, has_worked, cards) = live(scenario, &world, &Arc::default(), &fate, 0, false, Claude::new(scenario, true, false, 0)).await;
+        let (text, has_worked, cards) = live_and_learn(scenario, &world, &Arc::default(), &fate, 0, false, Claude::new(scenario, true, false, 0), &Lessons::default()).await;
         assert!(has_worked, "{text}");
         let (signed_in, by_hand) = (world.count("giriş: ali"), cards.iter().filter(|card| card.question.contains("Giriş")).count());
         assert_eq!((signed_in, by_hand, world.count("sipariş")), if is_there { (1, 0, 1) } else { (0, 1, 1) }, "{:?} {cards:?}", world.facts());
@@ -920,12 +1033,15 @@ async fn the_real_claude_does_them_too() {
     for (index, scenario) in SCENARIOS.iter().enumerate().filter(|(index, _)| chosen.is_empty() || chosen.contains(index)) {
         println!("\n{index}. {}", scenario.said);
         let (world, bytes, fate, start) = (World::new(), Arc::new(Mutex::new(Vec::new())), Fate::new(&[]), Instant::now());
-        let (text, has_worked, cards) = live(scenario, &world, &bytes, &fate, 0, false, Claude::new(scenario, true, true, 0)).await;
+        let (text, has_worked, cards) = live_and_learn(scenario, &world, &bytes, &fate, 0, false, Claude::new(scenario, true, true, 0), &Lessons::default()).await;
         let facts = world.facts();
         println!("    {:.0} s, {}: {text}\n    {facts:?}\n    asked: {:?}", start.elapsed().as_secs_f64(), if has_worked { "whole" } else { "NOT WHOLE" }, cards.iter().map(|card| &card.question).collect::<Vec<_>>());
         // the words are Claude's own, so only how much happened can be compared. Nobody stands twice in the list that it reads itself
         let expected = if index == 15 { 3 } else { scenario.facts.len() };
-        if !has_worked || facts.len() != expected {
+        // whatever rings in these has to do with something tomorrow
+        let tomorrow = jiff::Zoned::now().date().tomorrow().expect("a day");
+        let is_on_its_day = !scenario.said.starts_with("Yarınki toplantımdan") || world.rings().iter().all(|at| at.date() == tomorrow);
+        if !has_worked || !is_on_its_day || facts.len() != expected {
             wrong.push(format!("{}: {facts:?}", scenario.said));
         }
     }
@@ -1042,7 +1158,7 @@ async fn walk(world: &World, lines: &[&str]) -> (Vec<Duration>, Option<String>) 
     let known = lines.iter().map(|line| (*line).to_owned()).chain(["done \"Oldu.\"".to_owned()]).collect();
     let consent = Consent { mode: Mode::Smart, judge: Some(&mut team.judge), owner: None };
     let book = Book::new(&mut team.disk, "a1", scenario.said, None);
-    let task = Task { request: scenario.said, words: scenario.said, plans: &mut team.plans, layouts: &mut team.layouts, facts: Vec::new(), before: String::new(), atlas: &Atlas::default(), told: &mut Told::new(), his: Vec::new(), is_following: false, known, limits: Limits { may_change: true, apps: None }, consent, book, hands: None, web: None, stopped };
+    let task = Task { request: scenario.said, words: scenario.said, plans: &mut team.plans, layouts: &mut team.layouts, facts: Vec::new(), before: String::new(), atlas: &Atlas::default(), told: &mut Told::new(), his: Vec::new(), is_following: false, is_called: true, known, limits: Limits { may_change: true, apps: None }, consent, book, hands: None, web: None, stopped };
     let mut nobody = Claude::new(scenario, false, false, 0);
     let end = Agent::run(&mut phone, &mut nobody, &catalog, task, Start::Blank, &tell).await;
     let (steps, problem) = steps.into_inner().unwrap_or_else(PoisonError::into_inner);
@@ -1063,4 +1179,60 @@ async fn an_app_that_shows_nothing_yet_is_waited_for_but_not_for_ever() {
         println!("{answer} ms an answer, blank for ever: {:?} {problem:?}", steps.get(1));
         assert!(problem.is_some_and(|why| why.contains("06:41")) && steps[1] < Duration::from_secs(8), "{answer} ms: {steps:?}");
     }
+}
+
+/// An answer belongs to the card he saw, not to another one that asks the same question.
+#[tokio::test(start_paused = true)]
+async fn a_yes_belongs_only_to_the_card_he_saw() {
+    let (scenario, world, fate, catalog) = (&SCENARIOS[1], World::new(), Fate::new(&[]), catalog());
+    let mut team = Team::new(scenario, &world, &Arc::default(), &fate, &catalog, Claude::new(scenario, true, false, 0));
+    let now = team.now();
+    let card = |content: &str| Inquiry { question: "Göndereyim mi?".into(), place: "Ali, WhatsApp".into(), content: content.into(), yes: "Gönder".into() };
+    let (first, second) = (card("15:00"), card("Yarın görüşürüz"));
+    let parked = job(scenario, "a1", now)
+        .begun(1)
+        .parked(1, Gate::answer(first.clone(), now))
+        .begun(2)
+        .parked(2, Gate::answer(second.clone(), now));
+    jobs::save(&mut team.disk, parked).expect("the disk works");
+    let mut runner = Runner::default();
+
+    // the first card is open: the answer for the second does nothing, the right one counts
+    runner.go_on(&mut team).await.expect("the disk works");
+    assert_eq!(runner.open_call(&team.disk).map(|(_, card)| card), Some(first.clone()));
+    assert!(!runner.belongs_to_open(&team.disk, &second.id()));
+    assert!(runner.belongs_to_open(&team.disk, &first.id()));
+
+    // the second card is open now: the answer on its way for the first does nothing
+    runner.answer(&mut team.disk, false, now).expect("the disk works");
+    runner.go_on(&mut team).await.expect("the disk works");
+    assert_eq!(runner.open_call(&team.disk).map(|(_, card)| card), Some(second.clone()));
+    assert!(!runner.belongs_to_open(&team.disk, &first.id()));
+    assert!(runner.belongs_to_open(&team.disk, &second.id()));
+}
+
+/// A card of his own hand says in its content who goes on when he is done, and that may just have changed.
+#[tokio::test(start_paused = true)]
+async fn a_card_by_hand_is_answered_when_its_content_has_changed() {
+    let (scenario, world, fate, catalog) = (&SCENARIOS[1], World::new(), Fate::new(&[]), catalog());
+    let mut team = Team::new(scenario, &world, &Arc::default(), &fate, &catalog, Claude::new(scenario, true, false, 0));
+    let now = team.now();
+    let gate = Gate {
+        need: Need::Hand,
+        card: Inquiry { question: "Bunu senin yapman gerekiyor".into(), place: "Safari".into(), content: "Ali'ye yaz. Bitince devam ederim.".into(), yes: "Devam".into() },
+        apps: vec!["com.apple.mobilesafari".into()],
+        page: Vec::new(),
+        since: now,
+        was_led: false,
+    };
+    jobs::save(&mut team.disk, Job::of_one("a1", "Ali'ye yaz", false, gate, &[], now)).expect("the disk works");
+    let mut runner = Runner::default();
+    runner.go_on(&mut team).await.expect("the disk works");
+    let seen = runner.open_call(&team.disk).map(|(_, card)| card).expect("he is asked");
+    // what is under the card changes once nobody watches him any more
+    let job = jobs::find(&team.disk, "a1").cloned().expect("the job").on_his_word(1);
+    jobs::save(&mut team.disk, job).expect("the disk works");
+    let changed = runner.open_call(&team.disk).map(|(_, card)| card).expect("still open");
+    assert_ne!(seen.id(), changed.id());
+    assert!(runner.belongs_to_open(&team.disk, &seen.id()));
 }

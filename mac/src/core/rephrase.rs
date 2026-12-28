@@ -52,14 +52,14 @@ fn is_clear_what_is_written(pattern: &[Word], other: &[Word], lines: &[String]) 
         index += 1;
         !is_written(lines, index - 1) || other.get(at + 1).is_some_and(|next| next.plain == "diye")
     });
-    is_said_by_him || is_quoted || !(0..stars(pattern).len()).any(|index| is_written(lines, index))
+    is_said_by_him || is_quoted
 }
 
 /// Whether every name that he said is in it, too: the app, the person, the thing.
 fn has_the_names(pattern: &[Word], other: &[Word], lines: &[String]) -> bool {
     let done = fold(&habit::readable(lines));
     let is_name = |word: &&Word| word.said != "*" && !habit::is_order(word) && (word.case.is_some() || done.contains(&format!(" {}", word.plain)));
-    let is_like = |a: &str, b: &str| a == b || a.chars().zip(b.chars()).take_while(|(a, b)| a == b).count() >= 4;
+    let is_like = |a: &str, b: &str| crate::memory::begins_alike(a, b, 4);
     pattern.iter().filter(is_name).all(|name| other.iter().any(|word| is_like(&word.plain, &name.plain)))
 }
 
@@ -79,8 +79,7 @@ fn is_another_way(pattern: &str, other: &str, lines: &[String]) -> bool {
     let has_ending_left_out = |a: &Option<&Case>, b: &Option<&Case>| a.is_none() && *b == Some(&Case::Object);
     let has_same_stars = ends.len() == other_ends.len()
         && ends.iter().zip(&other_ends).enumerate().all(|(index, (a, b))| a == b || (has_ending_left_out(a, b) && !is_written(lines, index)));
-    let literals = |words: &[Word]| words.iter().filter(|word| word.said != "*").count();
-    let is_narrow = literals(&others) >= literals(&words) || (literals(&others) > 0 && others.iter().any(|word| word.said != "*" && habit::is_order(word)));
+    let is_narrow = habit::weight(&others) >= habit::weight(&words) || (habit::weight(&others) > 0 && others.iter().any(|word| word.said != "*" && habit::is_order(word)));
     !habit::is_same(pattern, other)
         && has_same_stars
         && is_narrow
@@ -140,7 +139,6 @@ mod tests {
     use jiff::civil::DateTime;
 
     use super::*;
-    use crate::core::habit::Habit;
 
     fn list(lines: &[&str]) -> Vec<String> {
         lines.iter().map(|line| (*line).to_owned()).collect()

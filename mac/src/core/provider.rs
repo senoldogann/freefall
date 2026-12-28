@@ -3,7 +3,10 @@
 
 use std::fmt;
 
+use jiff::civil::Date;
 use serde::{Deserialize, Serialize};
+
+use super::schedule::TURKISH_MONTHS;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -76,15 +79,121 @@ impl Provider {
 }
 
 /// What went wrong with a question.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Trouble {
     /// It answered with this status instead of an answer.
     Status(u16),
+    /// Too many requests just now; waiting a little helps, this many seconds if it said so.
+    Wait { seconds: Option<u64> },
+    /// A limit of the day, the month or the plan; waiting a little does not help. Until when, if it said so.
+    Limit { until: Option<Date> },
+    /// No credit left to think with.
+    NoCredit,
     Unreachable,
+    /// It was reached and would not answer this, because a rule of its own stands against it.
+    Declined,
     /// Its program is not on this Mac.
     Absent,
     /// It would have to be paid for, although the owner chose his plan.
     Costs,
+}
+
+impl Trouble {
+    /// For the log, which keeps the kind and the status and never the provider's own words.
+    pub fn kind(&self) -> &'static str {
+        match self {
+            Self::Status(_) => "status",
+            Self::Wait { .. } => "wait",
+            Self::Limit { .. } => "limit",
+            Self::NoCredit => "no_credit",
+            Self::Unreachable => "unreachable",
+            Self::Declined => "declined",
+            Self::Absent => "absent",
+            Self::Costs => "costs",
+        }
+    }
+
+    /// Whether asking again in a moment may pass.
+    pub fn may_pass(&self) -> bool {
+        // a wait longer than anybody waits for his phone is not retried early against a closed window
+        matches!(self, Self::Wait { seconds: None | Some(..=5) } | Self::Status(500..=599))
+    }
+}
+
+/// What a refusal means, from the fields the providers document: `error.code`, `error.type`,
+/// `error.details.error_code`, OpenRouter's `error.metadata.limit_source` and `resets_at`, Gemini's quota id and
+/// retry delay, and the `retry-after` header. Where a provider documents nothing, the words of its English sentence
+/// are all there is; those are read last and only for a limit that lasts.
+pub fn refusal(status: u16, body: &str, retry_after: Option<u64>) -> Trouble {
+    let mut fields: Vec<(String, String)> = Vec::new();
+    fn gather(value: &serde_json::Value, fields: &mut Vec<(String, String)>) {
+        match value {
+            serde_json::Value::Object(map) => {
+                for (key, value) in map {
+                    if let Some(text) = value.as_str() {
+                        fields.push((key.clone(), text.to_owned()));
+                    }
+                    gather(value, fields);
+                }
+            }
+            serde_json::Value::Array(items) => items.iter().for_each(|item| gather(item, fields)),
+            _ => {}
+        }
+    }
+    if let Ok(value) = serde_json::from_str::<serde_json::Value>(body) {
+        gather(&value, &mut fields);
+    }
+    let has = |names: &[&str], values: &[&str]| fields.iter().any(|(key, value)| names.contains(&key.as_str()) && values.contains(&value.as_str()));
+    let field = |name: &str| fields.iter().find(|(key, _)| key == name).map(|(_, value)| value.clone());
+    let message = field("message").or_else(|| field("error")).unwrap_or_else(|| body.to_owned()).to_lowercase();
+    let day = |text: &str| text.get(..10)?.parse::<Date>().ok();
+    // Anthropic puts the day in its sentence only: "You will regain access on 2027-02-01 at 00:00 UTC"
+    let until = field("resets_at").and_then(|text| day(&text)).or_else(|| day(message.split("regain access on ").nth(1)?));
+    if has(&["code", "type", "error_type", "error_code"], &["credit_balance_exhausted", "payment_required", "billing_error"])
+        || has(&["limit_source"], &["openrouter_credits"])
+    {
+        return Trouble::NoCredit;
+    }
+    let lasting = [
+        "enforced_spend_limit_reached",
+        "organization_spend_limit_exceeded",
+        "project_spend_limit_exceeded",
+        "api_key_spend_limit_exceeded",
+        "organization_usage_limit_exceeded",
+        "insufficient_quota",
+        "quota_exceeded",
+    ];
+    if has(&["code", "type", "error_type", "error_code"], &lasting)
+        || has(&["limit_source"], &["openrouter_guardrail_budget", "openrouter_workspace_budget", "openrouter_key_limit"])
+        || fields.iter().any(|(key, value)| key == "quotaId" && value.contains("PerDay"))
+    {
+        return Trouble::Limit { until };
+    }
+    // words only, where nothing documented is sent: Ollama's and xAI's monthly limits, Claude Code's sentence
+    if [429, 402, 403].contains(&status)
+        && ["monthly usage limit", "usage limit exceeded", "monthly spending limit", "spend limit", "regain access"].iter().any(|words| message.contains(words))
+    {
+        return Trouble::Limit { until };
+    }
+    if [429, 402, 403].contains(&status) && (message.contains("used all available credits") || message.contains("credit balance is too low")) {
+        return Trouble::NoCredit;
+    }
+    if status == 402 && retry_after.is_none() {
+        return Trouble::NoCredit;
+    }
+    if status == 429 || status == 402 {
+        let delay = retry_after.or_else(|| field("retryDelay").and_then(|text| text.trim_end_matches('s').parse::<f64>().ok()).map(|seconds| seconds as u64));
+        return match delay {
+            Some(seconds) if seconds > 3600 => Trouble::Limit { until },
+            seconds => Trouble::Wait { seconds },
+        };
+    }
+    Trouble::Status(status)
+}
+
+/// Whether this is how Claude Code says that it was not allowed to answer. It has no code for that, only these sentences.
+pub fn is_declined(why: &str) -> bool {
+    ["safeguards flagged this message", "violate our Usage Policy"].iter().any(|words| why.contains(words))
 }
 
 /// The same for the owner, with what he can do about it.
@@ -93,12 +202,21 @@ pub fn explain(provider: Provider, trouble: Trouble) -> String {
     match trouble {
         Trouble::Costs => "Mac'teki Claude artık aboneliğinle çalışmıyor, para harcamamak için durdum. Terminal'de claude auth login yaz.".into(),
         Trouble::Absent => "Mac'inde Claude Code açılmıyor. Terminal'de claude yazıp çalıştığına bak.".into(),
+        Trouble::Wait { seconds: Some(seconds) } => format!("{name} şu an çok istek aldığımı söylüyor. {seconds} saniye sonra yeniden dene."),
+        Trouble::Wait { seconds: None } => format!("{name} şu an çok istek aldığımı söylüyor. Biraz sonra yeniden dene."),
+        Trouble::Limit { until: Some(until) } => {
+            let month = TURKISH_MONTHS[usize::from(until.month().unsigned_abs()) - 1];
+            format!("{name} hesabının limiti dolmuş. Yeniden açılacağı gün: {} {month} {}. O zamana kadar Ayarlar'da Beyin sayfasından başka birini seçebilirsin.", until.day(), until.year())
+        }
+        Trouble::Limit { until: None } => {
+            format!("{name} hesabının limiti dolmuş, biraz beklemek yetmez. Limitin ne zaman yenilendiğine hesabından bak ya da Ayarlar'da Beyin sayfasından başka birini seç.")
+        }
+        Trouble::NoCredit => format!("{name} hesabında bakiye kalmamış. Bakiye ekle ya da Ayarlar'da Beyin sayfasından başka birini seç."),
         Trouble::Status(401 | 403) => format!("{name} anahtarını kabul etmedi. Ayarlar'da Beyin sayfasından yenile."),
-        Trouble::Status(402) => format!("{name} hesabında bakiye kalmamış."),
         Trouble::Status(404) => format!("{name} bu modeli tanımıyor. Ayarlar'da Beyin sayfasından başka bir model seç."),
-        Trouble::Status(429) => format!("{name} şu an çok istek aldığımı söylüyor. Biraz sonra yeniden dene."),
         Trouble::Status(529) => format!("{name} şu an çok yoğun. Biraz sonra yeniden dene."),
         Trouble::Status(status) => format!("{name} hata verdi ({status}). Biraz sonra yeniden dene."),
+        Trouble::Declined => format!("{name} kendi güvenlik kuralı yüzünden buna cevap vermedi. Başka sözlerle yeniden söyle."),
         Trouble::Unreachable if provider == Provider::Ollama => "Ollama Mac'inde çalışmıyor. Aç ve yeniden dene.".into(),
         Trouble::Unreachable => format!("{to} ulaşamadım. Mac'in internete bağlı mı?"),
     }
@@ -160,8 +278,42 @@ mod tests {
 
     #[test]
     fn trouble_says_who_and_what_to_do() {
+        assert!(explain(Provider::ClaudePlan, Trouble::Declined).starts_with("Claude kendi güvenlik kuralı"));
+        assert!(is_declined("API Error: Sonnet 5.6's safeguards flagged this message (https://example.com)") && !is_declined("API Error: Connection error."));
         assert_eq!(explain(Provider::OpenAi, Trouble::Unreachable), "OpenAI'ye ulaşamadım. Mac'in internete bağlı mı?");
         assert_eq!(explain(Provider::Gemini, Trouble::Status(401)), "Gemini anahtarını kabul etmedi. Ayarlar'da Beyin sayfasından yenile.");
         assert_eq!(explain(Provider::Ollama, Trouble::Unreachable), "Ollama Mac'inde çalışmıyor. Aç ve yeniden dene.");
+    }
+
+    #[test]
+    fn a_limit_that_lasts_is_not_a_short_wait() {
+        let said = |provider, status, body, retry_after| explain(provider, refusal(status, body, retry_after));
+        // OpenAI names the monthly limit in a documented code, with an invented account in the message
+        let monthly = r#"{"error":{"message":"org invented-account reached its limit","type":"insufficient_quota","code":"organization_spend_limit_exceeded"}}"#;
+        assert!(said(Provider::OpenAi, 429, monthly, None).contains("limiti dolmuş"));
+        assert!(!said(Provider::OpenAi, 429, monthly, None).contains("invented-account"));
+        // a short wait, with the time it gave
+        assert!(said(Provider::OpenAi, 429, r#"{"error":{"code":"slow_down"}}"#, Some(20)).contains("20 saniye"));
+        // Anthropic's monthly cap carries the day in its sentence and no retry-after
+        let cap = r#"{"type":"error","error":{"type":"rate_limit_error","message":"You will regain access on 2027-02-01 at 00:00 UTC.","details":{"error_code":"enforced_spend_limit_reached"}}}"#;
+        assert!(said(Provider::ClaudeKey, 429, cap, None).contains("1 Şubat 2027"));
+        // OpenRouter's budget says when it resets; its empty balance is no credit
+        let budget = r#"{"error":{"code":403,"message":"budget","metadata":{"limit_source":"openrouter_key_limit","resets_at":"2027-02-01T00:00:00Z"}}}"#;
+        assert!(said(Provider::OpenRouter, 403, budget, None).contains("1 Şubat 2027"));
+        assert!(said(Provider::OpenRouter, 402, r#"{"error":{"code":402,"message":"Insufficient credits"}}"#, None).contains("bakiye kalmamış"));
+        // Ollama documents no code for its monthly limit, only the sentence, with a name in it
+        let ollama = r#"{"error":"you (invented-name) have reached your monthly usage limit"}"#;
+        assert!(said(Provider::Ollama, 429, ollama, None).contains("limiti dolmuş"));
+        assert!(!said(Provider::Ollama, 429, ollama, None).contains("invented-name"));
+        // Gemini's daily quota and per-minute quota differ only in the quota id
+        let daily = r#"{"error":{"code":429,"status":"RESOURCE_EXHAUSTED","details":[{"violations":[{"quotaId":"GenerateRequestsPerDay"}]}]}}"#;
+        assert!(said(Provider::Gemini, 429, daily, None).contains("limiti dolmuş"));
+        let minute = r#"{"error":{"code":429,"status":"RESOURCE_EXHAUSTED","details":[{"retryDelay":"53s"}]}}"#;
+        assert!(said(Provider::Gemini, 429, minute, None).contains("53 saniye"));
+        // a wrong key and an unknown model stay what they were
+        assert!(said(Provider::Xai, 401, "{}", None).contains("anahtarını kabul etmedi"));
+        assert!(said(Provider::OpenAi, 404, r#"{"error":{"code":"model_not_found"}}"#, None).contains("bu modeli tanımıyor"));
+        assert!(!refusal(429, monthly, None).may_pass());
+        assert!(refusal(429, "{}", Some(5)).may_pass());
     }
 }

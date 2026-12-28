@@ -3,12 +3,6 @@ import Testing
 
 @testable import Reflex
 
-private let calendar = {
-    var calendar = Calendar(identifier: .gregorian)
-    calendar.timeZone = TimeZone(identifier: "Europe/Istanbul")!
-    return calendar
-}()
-
 /// Friday evening, 25 December 2026.
 private let evening = calendar.date(from: DateComponents(year: 2026, month: 12, day: 25, hour: 20))!
 

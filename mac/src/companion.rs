@@ -4,6 +4,7 @@
 //! know the same key.
 
 use std::net::Ipv4Addr;
+use std::sync::Mutex;
 use std::time::Duration;
 
 use base64::Engine as _;
@@ -12,12 +13,12 @@ use chacha20poly1305::{ChaCha20Poly1305, Nonce};
 use hmac::{Hmac, Mac};
 use idevice::ReadWrite;
 use serde::{Deserialize, Serialize};
-use sha2::Sha256;
+use sha2::{Digest, Sha256};
 use socket2::{SockRef, TcpKeepalive};
-use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
+use tokio::io::{AsyncBufRead, AsyncBufReadExt, AsyncReadExt, AsyncWrite, AsyncWriteExt, BufReader};
 use tokio::net::TcpStream;
-use tokio::sync::mpsc;
-use tracing::info;
+use tokio::sync::{Semaphore, mpsc};
+use tracing::{info, warn};
 
 use crate::brains;
 use crate::bridge::{BridgeOp, BridgeReply};
@@ -25,17 +26,28 @@ use crate::consent::Inquiry;
 use crate::core::catalog::App;
 use crate::core::job;
 use crate::core::narrate::Doing;
-use crate::core::order::Order;
+use crate::core::order::{Order, Receipt};
 use crate::core::page::{Correction, Forgotten, Page};
 use crate::core::settings::Settings;
 use crate::phone::Phone;
+use crate::secure_records::{Channel, Records, Side};
+use crate::store::StoreError;
 
 const PORT: u16 = 47811;
 /// The notification the app posts when its door is open.
 pub const AWAKE: &str = "dev.freefall.app.awake";
 const TIME_TO_GREET: Duration = Duration::from_secs(3);
+const TIME_TO_DRAIN: Duration = Duration::from_secs(3);
+// 4 KiB of JSON and exactly one newline, as on the phone.
+const LONGEST_GREETING: u64 = 4096 + 1;
+static GREETING_SLOTS: Semaphore = Semaphore::const_new(4);
 /// A phone that has gone says nothing, so it is asked now and then while the app is on the line.
 const KNOCKS: TcpKeepalive = TcpKeepalive::new().with_time(Duration::from_secs(20)).with_interval(Duration::from_secs(5)).with_retries(4);
+
+/// Apps from before 2026-12-27 listen only after a call and do not say so.
+fn was_called() -> bool {
+    true
+}
 
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
@@ -49,6 +61,8 @@ pub enum FromApp {
         orders: Vec<String>,
         #[serde(default)]
         has_introduction: bool,
+        #[serde(default, deserialize_with = "secure_version")]
+        secure_version: Option<u8>,
     },
     Proof { proof: String },
     /// Whether the phone can read and press by itself, through the tunnel of the app (`ios/Route`), and what apps it has.
@@ -67,14 +81,21 @@ pub enum FromApp {
     /// What was understood so far of a sentence that is still being said.
     Hearing { text: String },
     /// Sent again with the same `id` if the connection broke before anything came of it.
-    Task { id: String, text: String },
+    /// `is_called`: he called for it. Otherwise the microphone was still open after an answer, and it may have been said to somebody else.
+    Task {
+        id: String,
+        text: String,
+        #[serde(default = "was_called")]
+        is_called: bool,
+    },
     /// The owner's answer to `ToApp::Ask` or to what a job needs. `about` is the `Inquiry::id` of what he had before him: one that has expired
     /// must not answer the next.
     Consent { about: String, is_given: bool },
     /// The app has answered him by itself, so what was said here before that is not the last thing any more.
-    Answered,
+    /// `has_changed`: it set, wrote or deleted something. An app that is older does not say so.
+    Answered { #[serde(default)] has_changed: bool },
     /// What came of `ToApp::Order`: what to tell the owner, or why it did not work.
-    Did { id: String, is_done: bool, text: String },
+    Did { id: String, #[serde(flatten)] receipt: Receipt },
     /// Sent after every greeting and whenever the owner changes something.
     Settings { settings: Settings },
     /// The owner does not want the task or job with this number any more.
@@ -85,8 +106,12 @@ pub enum FromApp {
     Memory { correction: Correction },
     /// The owner gives a key, examines a model or lets somebody else think on the page "Beyin".
     Brain { wish: brains::Wish },
-    /// The phone's address in a private network, through which it can be reached from anywhere.
-    Place { address: Ipv4Addr },
+    /// The phone's address in a private network, through which it can be reached from anywhere, and the port at which iOS last let the
+    /// app in. An older app knows none.
+    Place {
+        address: Ipv4Addr,
+        port: Option<u16>,
+    },
     /// A button of the phone brought the app to the front, where it has nothing to show. Said again until the app from
     /// before is back.
     StepAside,
@@ -99,7 +124,7 @@ pub enum FromApp {
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum ToApp {
-    Hello { nonce: String, proof: String },
+    Hello { nonce: String, proof: String, #[serde(skip_serializing_if = "Option::is_none")] secure_version: Option<u8> },
     Ready,
     Pong,
     Working { text: String, doing: Doing },
@@ -174,6 +199,10 @@ pub enum Missing {
     Unpaired,
     /// Whoever answered does not know the key.
     Stranger,
+    /// The pairing already requires protected records.
+    LegacyRefused,
+    /// The version floor could not be established.
+    FloorUnavailable,
     /// It hung up in the middle of the greeting: it was closed just then, or it does not believe this Mac.
     HungUp,
 }
@@ -207,98 +236,300 @@ const LONGEST_LINE: u64 = 8 << 20;
 /// What the two sides call themselves in their proofs. A call has names of its own, or another app on the phone could knock at the app
 /// and call here at the same time, and pass on what each of the two says to prove itself.
 struct Sides {
+    channel: Channel,
     mac: &'static str,
     app: &'static str,
 }
 
-const ENTERED: Sides = Sides { mac: "mac", app: "app" };
-const CALLED: Sides = Sides { mac: "mac-call", app: "app-call" };
+const ENTERED: Sides = Sides { channel: Channel::Entered, mac: "mac", app: "app" };
+const CALLED: Sides = Sides { channel: Channel::Called, mac: "mac-call", app: "app-call" };
+
+// Absence selects the private migration's legacy path. A present null, wrong type or unknown version is a refusal.
+fn secure_version<'de, D: serde::Deserializer<'de>>(decoder: D) -> Result<Option<u8>, D::Error> {
+    match u8::deserialize(decoder)? {
+        1 => Ok(Some(1)),
+        _ => Err(serde::de::Error::custom("unknown secure version")),
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum FloorFailure {
+    InvalidKey,
+    InvalidMarker,
+    Keychain(i32),
+    Storage,
+    Cache,
+}
+
+impl From<StoreError> for FloorFailure {
+    fn from(error: StoreError) -> Self {
+        match error {
+            StoreError::PairKey => Self::InvalidKey,
+            StoreError::PairVersion => Self::InvalidMarker,
+            StoreError::Keychain(error) => Self::Keychain(error.code()),
+            _ => Self::Storage,
+        }
+    }
+}
+
+trait VersionFloor: Sync {
+    fn requires(&self, key: &[u8]) -> Result<bool, FloorFailure>;
+    fn keep(&self, key: &[u8]) -> Result<(), FloorFailure>;
+}
+
+struct StoredFloor;
+
+impl VersionFloor for StoredFloor {
+    fn requires(&self, key: &[u8]) -> Result<bool, FloorFailure> {
+        crate::store::companion_is_sealed(key).map_err(Into::into)
+    }
+
+    fn keep(&self, key: &[u8]) -> Result<(), FloorFailure> {
+        crate::store::seal_companion(key).map_err(Into::into)
+    }
+}
+
+/// A positive observation is permanent for this live pairing. Never cache an unset
+/// marker: it may have changed since our last read. A failed operation does not promote
+/// the cache; a later admission must consult durable storage again.
+struct PositiveFloor<F> {
+    key: [u8; 32],
+    store: F,
+    sealed: Mutex<bool>,
+}
+
+impl<F> PositiveFloor<F> {
+    fn new(key: [u8; 32], store: F) -> Self {
+        Self { key, store, sealed: Mutex::new(false) }
+    }
+
+    fn check_key(&self, key: &[u8]) -> Result<(), FloorFailure> {
+        if self.key == key { Ok(()) } else { Err(FloorFailure::InvalidKey) }
+    }
+}
+
+impl<F: VersionFloor> VersionFloor for PositiveFloor<F> {
+    fn requires(&self, key: &[u8]) -> Result<bool, FloorFailure> {
+        self.check_key(key)?;
+        let mut sealed = self.sealed.lock().map_err(|_| FloorFailure::Cache)?;
+        if !*sealed {
+            *sealed = self.store.requires(key)?;
+        }
+        Ok(*sealed)
+    }
+
+    fn keep(&self, key: &[u8]) -> Result<(), FloorFailure> {
+        self.check_key(key)?;
+        let mut sealed = self.sealed.lock().map_err(|_| FloorFailure::Cache)?;
+        if !*sealed {
+            self.store.keep(key)?;
+            *sealed = true;
+        }
+        Ok(())
+    }
+}
+
+/// The immutable pairing generation used by every companion admission during one service lifetime.
+pub(crate) struct Pairing(PositiveFloor<StoredFloor>);
+
+impl Pairing {
+    pub(crate) fn load() -> Result<Self, StoreError> {
+        let key = crate::store::shared_key()?.try_into().map_err(|_| StoreError::PairKey)?;
+        Ok(Self(PositiveFloor::new(key, StoredFloor)))
+    }
+
+    pub(crate) fn key(&self) -> &[u8] { &self.0.key }
+}
+
+fn floor_error(operation: &'static str, failure: FloorFailure) -> Missing {
+    let (category, status_code) = match failure {
+        FloorFailure::InvalidKey => ("invalid_key", None),
+        FloorFailure::InvalidMarker => ("invalid_marker", None),
+        FloorFailure::Keychain(code) => ("keychain", Some(code)),
+        FloorFailure::Storage => ("storage", None),
+        FloorFailure::Cache => ("cache", None),
+    };
+    info!(operation, category, ?status_code, "companion version floor unavailable");
+    Missing::FloorUnavailable
+}
+
+fn check_floor(floor: &impl VersionFloor, key: &[u8], legacy: bool) -> Result<(), Missing> {
+    let sealed = floor.requires(key).map_err(|failure| floor_error("read", failure))?;
+    if sealed && legacy {
+        warn!("the app on the phone is from before the sealed lines and is not let in: put a current one there");
+        return Err(Missing::LegacyRefused);
+    }
+    Ok(())
+}
+
+struct Greeting {
+    orders: Vec<String>,
+    has_introduction: bool,
+    seal: [u8; 32],
+    records: Option<Mutex<Records>>,
+}
+
+async fn newline(reader: &mut (impl AsyncBufRead + Unpin), limit: u64) -> Option<Vec<u8>> {
+    let mut line = if limit == LONGEST_GREETING { Vec::with_capacity(limit as usize) } else { Vec::new() };
+    reader.take(limit).read_until(b'\n', &mut line).await.ok()?;
+    (line.pop()? == b'\n').then_some(line)
+}
+
+// The same buffered reader retains any records already received with the final greeting line.
+async fn read_payload(reader: &mut (impl AsyncBufRead + Unpin), records: Option<&Mutex<Records>>) -> Option<Vec<u8>> {
+    let Some(records) = records else { return newline(reader, LONGEST_LINE).await };
+    let mut header = [0; 4];
+    reader.read_exact(&mut header).await.ok()?;
+    let len = records.lock().ok()?.body_len(&header).ok()?;
+    let mut frame = header.to_vec();
+    frame.resize(4 + len, 0);
+    reader.read_exact(&mut frame[4..]).await.ok()?;
+    records.lock().ok()?.open(&frame).ok()
+}
+
+async fn write_payload(writer: &mut (impl AsyncWrite + Unpin), mut json: Vec<u8>, records: Option<&Mutex<Records>>) -> Option<()> {
+    let frame = if let Some(records) = records {
+        records.lock().ok()?.seal(&json).ok()?
+    } else {
+        json.push(b'\n');
+        json
+    };
+    writer.write_all(&frame).await.ok()?;
+    writer.flush().await.ok()
+}
 
 impl Companion {
-    pub async fn connect(phone: &Phone, key: &[u8]) -> Result<Self, Missing> {
-        Self::meet(phone.knock(PORT).await.ok_or(Missing::Absent)?, key, &ENTERED).await
+    pub(crate) async fn connect(phone: &Phone, pairing: &Pairing) -> Result<Self, Missing> {
+        Self::meet(phone.knock(PORT).await.ok_or(Missing::Absent)?, pairing.key(), &ENTERED, &pairing.0).await
     }
 
     /// The same where the app called.
-    pub async fn answer(line: TcpStream, key: &[u8]) -> Result<Self, Missing> {
+    pub(crate) async fn answer(line: TcpStream, pairing: &Pairing) -> Result<Self, Missing> {
+        Self::answer_with_floor(line, pairing.key(), &pairing.0).await
+    }
+
+    async fn answer_with_floor(line: TcpStream, key: &[u8], floor: &impl VersionFloor) -> Result<Self, Missing> {
+        let _admission = GREETING_SLOTS.try_acquire().map_err(|_| Missing::Absent)?;
         // without this the phone waits a moment before every line; with it everything works, only not as fast
         let _ = line.set_nodelay(true);
         let _ = SockRef::from(&line).set_tcp_keepalive(&KNOCKS);
-        Self::meet(Box::new(line), key, &CALLED).await
+        Self::meet(Box::new(line), key, &CALLED, floor).await
     }
 
-    async fn meet(stream: Box<dyn ReadWrite>, key: &[u8], sides: &Sides) -> Result<Self, Missing> {
-        let mut app = Self::over(stream);
-        tokio::time::timeout(TIME_TO_GREET, app.greet(key, sides)).await.map_err(|_| Missing::Absent)??;
-        Ok(app)
+    async fn meet(stream: Box<dyn ReadWrite>, key: &[u8], sides: &Sides, floor: &impl VersionFloor) -> Result<Self, Missing> {
+        let (reader, mut writer) = tokio::io::split(stream);
+        let mut reader = BufReader::new(reader);
+        let greeting = tokio::time::timeout(TIME_TO_GREET, Self::greet(&mut reader, &mut writer, key, sides, floor)).await.map_err(|_| Missing::Absent)??;
+        Ok(Self::over(reader, writer, greeting))
     }
 
-    async fn greet(&mut self, key: &[u8], sides: &Sides) -> Result<(), Missing> {
-        let Some(FromApp::Hello { nonce, is_paired, orders, has_introduction }) = self.incoming.recv().await else { return Err(Missing::Absent) };
-        self.orders = if orders.is_empty() { FIRST_ORDERS.map(str::to_owned).to_vec() } else { orders };
-        self.has_introduction = has_introduction;
+    async fn greet(reader: &mut (impl AsyncBufRead + Unpin), writer: &mut (impl AsyncWrite + Unpin), key: &[u8], sides: &Sides, floor: &impl VersionFloor) -> Result<Greeting, Missing> {
+        let hello = newline(reader, LONGEST_GREETING).await.ok_or(Missing::Absent)?;
+        let FromApp::Hello { nonce, is_paired, orders, has_introduction, secure_version } = serde_json::from_slice(&hello).map_err(|_| Missing::Stranger)? else {
+            return Err(Missing::Stranger)
+        };
+        let secure = if secure_version.is_some() {
+            let pair_key: &[u8; 32] = key.try_into().map_err(|_| Missing::Stranger)?;
+            Some((pair_key, challenge(&nonce).ok_or(Missing::Stranger)?))
+        } else { None };
+        // A storage fault is not an invitation to pair again. Even an unpaired legacy greeting
+        // cannot lower an already protected pairing's version.
+        check_floor(floor, key, secure.is_none())?;
         if !is_paired {
             return Err(Missing::Unpaired);
         }
+
         let own: [u8; 16] = rand::random();
-        let own = hex(&own);
-        self.seal = code(key, "introduction", &format!("{nonce}:{own}")).finalize().into_bytes().into();
-        self.send(ToApp::Hello { nonce: own.clone(), proof: proof(key, sides.mac, &nonce) });
-        match self.incoming.recv().await {
-            Some(FromApp::Proof { proof: theirs }) if is_proof(key, sides.app, &own, &theirs) => {
-                self.send(ToApp::Ready);
-                Ok(())
-            }
-            Some(_) => Err(Missing::Stranger),
-            None => Err(Missing::HungUp),
+        let own_hex = hex(&own);
+        let seal = code(key, "introduction", &format!("{nonce}:{own_hex}")).finalize().into_bytes().into();
+        let transcript = format!("{nonce}:{own_hex}:{}", hex(&Sha256::digest(&hello)));
+        // A secure greeting never tries the old proof or newline format after selecting v1.
+        let (mac_role, app_role, mac_input, app_input) = if secure_version.is_some() {
+            (secure_role(sides.channel, Side::Mac), secure_role(sides.channel, Side::App), transcript.as_str(), transcript.as_str())
+        } else {
+            (sides.mac.to_owned(), sides.app.to_owned(), nonce.as_str(), own_hex.as_str())
+        };
+        let reply = ToApp::Hello { nonce: own_hex.clone(), proof: proof(key, &mac_role, mac_input), secure_version };
+        let json = serde_json::to_vec(&reply).map_err(|_| Missing::HungUp)?;
+        write_payload(writer, json, None).await.ok_or(Missing::HungUp)?;
+        let line = newline(reader, LONGEST_GREETING).await.ok_or(Missing::HungUp)?;
+        let FromApp::Proof { proof: theirs } = serde_json::from_slice(&line).map_err(|_| Missing::Stranger)? else {
+            return Err(Missing::Stranger)
+        };
+        if !is_proof(key, &app_role, app_input, &theirs) {
+            return Err(Missing::Stranger);
         }
+        let records = if let Some((pair_key, app_nonce)) = secure {
+            // Only a verified app may raise the floor; make it durable before any protected reply.
+            floor.keep(pair_key).map_err(|failure| floor_error("write", failure))?;
+            Some(Mutex::new(Records::new(pair_key, &app_nonce, &own, sides.channel, Side::Mac)))
+        } else {
+            // Check again at admission, rather than relying on what was read before the proof.
+            check_floor(floor, key, true)?;
+            None
+        };
+        // Ready is the first authenticated record, before callers or queues can see this Companion.
+        let ready = serde_json::to_vec(&ToApp::Ready).map_err(|_| Missing::HungUp)?;
+        write_payload(writer, ready, records.as_ref()).await.ok_or(Missing::HungUp)?;
+        let orders = if orders.is_empty() { FIRST_ORDERS.map(str::to_owned).to_vec() } else { orders };
+        Ok(Greeting { orders, has_introduction, seal, records })
     }
 
-    fn over(stream: Box<dyn ReadWrite>) -> Self {
-        let (reader, mut writer) = tokio::io::split(stream);
+    fn over(mut reader: impl AsyncBufRead + Unpin + Send + 'static, mut writer: impl AsyncWrite + Unpin + Send + 'static, greeting: Greeting) -> Self {
+        let Greeting { orders, has_introduction, seal, records } = greeting;
         let (heard, incoming) = mpsc::unbounded_channel();
         let (outgoing, mut queue) = mpsc::unbounded_channel::<Line>();
         // whoever only listens does not keep the connection open
         let answers = outgoing.downgrade();
         tokio::spawn(async move {
-            let mut reader = BufReader::new(reader);
-            loop {
-                let mut line = Vec::new();
-                let mut rest = (&mut reader).take(LONGEST_LINE);
-                let read = tokio::select! {
-                    read = rest.read_until(b'\n', &mut line) => read,
-                    // nobody listens any more, whatever is still to come
-                    () = heard.closed() => break,
-                };
-                if !read.is_ok_and(|length| length > 0) || (rest.limit() == 0 && !line.ends_with(b"\n")) {
-                    break;
-                }
-                let is_over = match serde_json::from_slice(&line) {
-                    // answered here, because whoever reads the rest may be busy
-                    Ok(FromApp::Ping) => answers.upgrade().is_none_or(|answers| answers.send(Line { message: ToApp::Pong, task: None }).is_err()),
-                    Ok(message) => heard.send(message).is_err(),
-                    // what it was about is the owner's business, but not that nobody understood it
-                    Err(error) => {
-                        info!(kind = ?error.classify(), column = error.column(), length = line.len(), "a line of the app was not understood");
-                        false
+            let receive = async {
+                loop {
+                    let line = tokio::select! {
+                        line = read_payload(&mut reader, records.as_ref()) => line,
+                        () = heard.closed() => return true, // local close; the writer can drain
+                    };
+                    let Some(line) = line else { return false };
+                    match serde_json::from_slice(&line) {
+                        Ok(FromApp::Ping) => {
+                            if answers.upgrade().is_none_or(|answers| answers.send(Line { message: ToApp::Pong, task: None }).is_err()) {
+                                return true;
+                            }
+                        }
+                        Ok(FromApp::Hello { .. } | FromApp::Proof { .. }) => return false,
+                        Ok(message) => {
+                            if heard.send(message).is_err() {
+                                return true;
+                            }
+                        }
+                        // what it was about is the owner's business, but not that nobody understood it
+                        Err(error) => {
+                            info!(kind = ?error.classify(), column = error.column(), length = line.len(), "a line of the app was not understood");
+                        }
                     }
-                };
-                if is_over {
-                    break;
                 }
-            }
-        });
-        tokio::spawn(async move {
-            while let Some(line) = queue.recv().await {
-                let Ok(line) = serde_json::to_string(&line) else { continue };
-                if writer.write_all(format!("{line}\n").as_bytes()).await.is_err() || writer.flush().await.is_err() {
-                    break;
+            };
+            let send = async {
+                while let Some(line) = queue.recv().await {
+                    let Ok(json) = serde_json::to_vec(&line) else { continue };
+                    if write_payload(&mut writer, json, records.as_ref()).await.is_none() {
+                        break;
+                    }
                 }
+            };
+            // On local completion only, let accepted replies finish. A failed record or connection
+            // cancels the writer instead; a peer that stops reading cannot hold a local close forever.
+            tokio::pin!(send);
+            tokio::select! {
+                graceful = receive => {
+                    if graceful {
+                        let _ = tokio::time::timeout(TIME_TO_DRAIN, &mut send).await;
+                    }
+                },
+                () = &mut send => {}
             }
-            // whoever is not talked to any more is told so, or he would go on waiting
-            let _ = writer.shutdown().await;
+            // Drop both halves even if the stream would not finish a shutdown.
         });
-        Self { incoming, outgoing, orders: Vec::new(), has_introduction: false, seal: [0; 32] }
+        Self { incoming, outgoing, orders, has_introduction, seal }
     }
 
     /// Tells the tunnel of the app what the phone lets this Mac in with, unless it knows. Another app on the phone may stand in between and
@@ -311,6 +542,11 @@ impl Companion {
         if let Ok(locked) = ChaCha20Poly1305::new((&self.seal).into()).encrypt(&Nonce::from(nonce), record) {
             self.send(ToApp::Introduction { record: base64::engine::general_purpose::STANDARD.encode([&nonce[..], &locked].concat()) });
         }
+    }
+
+    /// Whether the line is known to have ended. One that died without a word is found out later.
+    pub fn is_gone(&self) -> bool {
+        self.incoming.is_closed()
     }
 
     /// Whether the app on the phone is new enough for this.
@@ -329,7 +565,7 @@ impl Companion {
     }
 }
 
-/// The link that tells the app the key, once. Only a paired Mac can open an app at a link from outside.
+/// The link that tells the app the key, once. Every page can open such a link, so the app asks the owner for his face before it believes a new key.
 pub fn pairing_link(key: &[u8]) -> String {
     format!("freefall://pair?key={}", hex(key))
 }
@@ -342,12 +578,24 @@ pub fn bell_link(key: &[u8], address: Ipv4Addr) -> String {
 
 /// For tests: has a debug build of the app hear these words.
 pub fn rehearsal_link(key: &[u8], words: &str) -> String {
-    let words: String = url::form_urlencoded::byte_serialize(words.as_bytes()).collect();
-    format!("freefall://rehearse?key={}&words={}", hex(key), words.replace('+', "%20"))
+    format!("freefall://rehearse?key={}&words={}", hex(key), crate::core::links::encoded(words))
 }
 
 pub fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
+fn challenge(text: &str) -> Option<[u8; 16]> {
+    if text.len() != 32 || !text.bytes().all(|b| b.is_ascii_digit() || matches!(b, b'a'..=b'f')) {
+        return None;
+    }
+    let bytes: Option<Vec<_>> = (0..32).step_by(2).map(|at| u8::from_str_radix(&text[at..at + 2], 16).ok()).collect();
+    bytes?.try_into().ok()
+}
+
+fn secure_role(channel: Channel, side: Side) -> String {
+    let role = match side { Side::Mac => "mac", Side::App => "app" };
+    format!("freefall/companion/v1/{}/proof/{role}", channel.name())
 }
 
 fn code(key: &[u8], who: &str, nonce: &str) -> Hmac<Sha256> {
@@ -373,25 +621,75 @@ fn is_proof(key: &[u8], who: &str, nonce: &str, proof: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    #[derive(Default)]
+    struct MemoryFloor {
+        pinned: Mutex<std::collections::HashSet<Vec<u8>>>,
+        fail_read: bool,
+        fail_write: bool,
+        ambiguous_write: bool,
+        reads: AtomicUsize,
+        writes: AtomicUsize,
+    }
+
+    impl VersionFloor for MemoryFloor {
+        fn requires(&self, key: &[u8]) -> Result<bool, FloorFailure> {
+            self.reads.fetch_add(1, Ordering::Relaxed);
+            if self.fail_read { return Err(FloorFailure::Keychain(-25308)) }
+            Ok(self.pinned.lock().map_err(|_| FloorFailure::Storage)?.contains(key))
+        }
+
+        fn keep(&self, key: &[u8]) -> Result<(), FloorFailure> {
+            self.writes.fetch_add(1, Ordering::Relaxed);
+            if self.fail_write { return Err(FloorFailure::Keychain(-25308)) }
+            self.pinned.lock().map_err(|_| FloorFailure::Storage)?.insert(key.to_vec());
+            if self.ambiguous_write { return Err(FloorFailure::Keychain(-25308)) }
+            Ok(())
+        }
+    }
+
+
+    #[tokio::test]
+    async fn a_line_that_has_ended_is_known_before_anything_is_sent_on_it() {
+        let (own, theirs) = tokio::io::duplex(64);
+        let (reader, writer) = tokio::io::split(own);
+        let mut app = Companion::over(BufReader::new(reader), writer, Greeting { orders: Vec::new(), has_introduction: false, seal: [0; 32], records: None });
+        assert!(!app.is_gone());
+        drop(theirs);
+        assert!(app.incoming.recv().await.is_none());
+        assert!(app.is_gone());
+    }
 
     /// The page of the link is seen by whoever is in the private network, so the key must not be on it.
     #[test]
     fn the_link_to_this_mac_proves_its_address_and_nothing_else() {
-        let (key, address) = ([7; 32], Ipv4Addr::new(100, 96, 8, 42));
+        let (key, address) = ([7; 32], Ipv4Addr::new(100, 64, 0, 42));
         let link = bell_link(&key, address);
-        let proof = link.strip_prefix("freefall://mac?address=100.96.8.42&proof=").expect("the address stands there");
-        assert!(is_proof(&key, "bell", "100.96.8.42", proof) && !is_proof(&key, "bell", "100.96.8.43", proof) && !is_proof(&key, "mac-call", "100.96.8.42", proof));
+        let proof = link.strip_prefix("freefall://mac?address=100.64.0.42&proof=").expect("the address stands there");
+        assert!(is_proof(&key, "bell", "100.64.0.42", proof) && !is_proof(&key, "bell", "100.64.0.43", proof) && !is_proof(&key, "mac-call", "100.64.0.42", proof));
         assert!(!link.contains(&hex(&key)));
     }
     use crate::core::guard::Mode;
     use crate::core::page::{Kind, Row};
 
     #[test]
+    fn receipt_history_survives_the_wire() {
+        let read = |extra: &str| serde_json::from_str::<FromApp>(&format!(r#"{{"type":"did","id":"fixture","is_done":false,"text":"fixture"{extra}}}"#)).expect("an answer");
+        let old = read("");
+        assert_eq!(old, read(r#","prior_unknown":false"#));
+        assert_ne!(old, read(r#","prior_unknown":true"#));
+    }
+
+    #[test]
     fn both_sides_speak_the_same_lines() {
         let read = |line: &str| serde_json::from_str::<FromApp>(line).ok();
-        assert_eq!(read(r#"{"type":"task","id":"a1","text":"saat kaç"}"#), Some(FromApp::Task { id: "a1".into(), text: "saat kaç".into() }));
+        assert_eq!(read(r#"{"type":"task","id":"a1","text":"saat kaç"}"#), Some(FromApp::Task { id: "a1".into(), text: "saat kaç".into(), is_called: true }), "an app from before");
+        assert_eq!(read(r#"{"type":"task","id":"a1","text":"saat kaç","is_called":false}"#), Some(FromApp::Task { id: "a1".into(), text: "saat kaç".into(), is_called: false }));
         assert_eq!(read(r#"{"type":"consent","about":"Göndereyim mi?\nAli, WhatsApp\nGeliyorum","is_given":true}"#), Some(FromApp::Consent { about: "Göndereyim mi?\nAli, WhatsApp\nGeliyorum".into(), is_given: true }));
         assert_eq!(read(r#"{"type":"stop","id":"a1"}"#), Some(FromApp::Stop { id: "a1".into() }));
+        assert_eq!(read(r#"{"type":"place","address":"100.64.0.42"}"#), Some(FromApp::Place { address: Ipv4Addr::new(100, 64, 0, 42), port: None }), "an app from before");
+        assert_eq!(read(r#"{"type":"place","address":"100.64.0.42","port":58104}"#), Some(FromApp::Place { address: Ipv4Addr::new(100, 64, 0, 42), port: Some(58104) }));
         assert_eq!(read(r#"{"type":"step_aside"}"#), Some(FromApp::StepAside));
         assert_eq!(read(r#"{"type":"listening"}"#), Some(FromApp::Listening));
         let settings = Settings { mode: Mode::Full, until: "2026-12-25T10:30:00".parse().ok(), opens_when_asked: true };
@@ -433,7 +731,7 @@ mod tests {
         let key = [7; 32];
         let bell = tokio::net::TcpListener::bind("127.0.0.1:0").await.expect("bound");
         let at = bell.local_addr().expect("bound");
-        let mac = async { Companion::answer(bell.accept().await.expect("called").0, &key).await };
+        let mac = async { Companion::answer_with_floor(bell.accept().await.expect("called").0, &key, &MemoryFloor::default()).await };
         let (app, mut lines) = tokio::join!(mac, call(at, &key));
         assert_eq!(lines.next_line().await.expect("a line").as_deref(), Some(r#"{"type":"ready"}"#));
         let app = app.expect("our app");
@@ -463,7 +761,7 @@ mod tests {
             other.write_all(format!("{{\"type\":\"proof\",\"proof\":\"{passed_on}\"}}\n").as_bytes()).await.expect("said");
             other
         };
-        let mac = async { Companion::answer(bell.accept().await.expect("called").0, &key).await };
+        let mac = async { Companion::answer_with_floor(bell.accept().await.expect("called").0, &key, &MemoryFloor::default()).await };
         let (app, mut other) = tokio::join!(mac, relayed);
         assert_eq!(app.err(), Some(Missing::Stranger));
         // and the line is closed on this side in both directions, so writing on fails
@@ -471,7 +769,363 @@ mod tests {
         tokio::time::timeout(std::time::Duration::from_secs(2), endless).await.expect("it was hung up on");
     }
 
-    /// The same words and key give this proof in the app's tests, too.
+    use tokio::io::DuplexStream;
+
+    async fn read_secure(reader: &mut BufReader<DuplexStream>, records: &mut Records) -> serde_json::Value {
+        let mut header = [0; 4];
+        reader.read_exact(&mut header).await.expect("record header");
+        let length = records.body_len(&header).expect("record length");
+        let mut frame = header.to_vec();
+        frame.resize(4 + length, 0);
+        reader.read_exact(&mut frame[4..]).await.expect("record body");
+        serde_json::from_slice(&records.open(&frame).expect("authenticated record")).expect("json")
+    }
+
+    /// The peer is in memory; no device, pairing store or real account is involved.
+    async fn secure_peer_to_proof(stream: DuplexStream, key: &[u8; 32], context: &str, channel: Channel, valid_proof: bool) -> (BufReader<DuplexStream>, Records) {
+        let mut peer = BufReader::new(stream);
+        let app_nonce = [3; 16];
+        let app_hex = hex(&app_nonce);
+        let greeting = format!("{{\"type\":\"hello\",\"nonce\":\"{app_hex}\",\"is_paired\":true,\"orders\":[\"fixture\"],\"has_introduction\":true,\"secure_version\":1}}");
+        peer.write_all(&greeting.as_bytes()[..9]).await.expect("fragment");
+        tokio::task::yield_now().await;
+        peer.write_all(&greeting.as_bytes()[9..]).await.expect("remainder");
+        peer.write_all(b"\n").await.expect("newline");
+        let mut line = Vec::new();
+        peer.read_until(b'\n', &mut line).await.expect("greeting");
+        let hello: serde_json::Value = serde_json::from_slice(&line).expect("json hello");
+        assert_eq!(hello["secure_version"], 1);
+        let mac_hex = hello["nonce"].as_str().expect("challenge");
+        let mac_nonce: Vec<u8> = (0..mac_hex.len()).step_by(2).map(|i| u8::from_str_radix(&mac_hex[i..i+2],16).expect("hex nonce")).collect();
+        let mac_nonce: [u8; 16] = mac_nonce.try_into().expect("16 bytes");
+        let digest = hex(&Sha256::digest(greeting.as_bytes()));
+        let peer_proof = |role: &str| {
+            let context = format!("freefall/companion/v1/{context}/proof/{role}:{app_hex}:{mac_hex}:{digest}");
+            let mut hmac = <Hmac<Sha256> as Mac>::new_from_slice(key).expect("fixture key");
+            hmac.update(context.as_bytes());
+            hex(&hmac.finalize().into_bytes())
+        };
+        assert_eq!(hello["proof"], peer_proof("mac"));
+        let app_proof = if valid_proof { peer_proof("app") } else { "00".repeat(32) };
+        let proof = format!("{{\"type\":\"proof\",\"proof\":\"{app_proof}\"}}\n");
+        let mut records = Records::new(key, &app_nonce, &mac_nonce, channel, Side::App);
+        // Proof and first record share one write, while the greeting and another record are fragmented.
+        let mut final_bytes = proof.into_bytes();
+        final_bytes.extend(records.seal(br#"{"type":"listening"}"#).expect("first record"));
+        peer.write_all(&final_bytes).await.expect("proof and record");
+        (peer, records)
+    }
+
+    async fn secure_peer(stream: DuplexStream, key: &[u8; 32], context: &str, channel: Channel) -> (BufReader<DuplexStream>, Records) {
+        let (mut peer, mut records) = secure_peer_to_proof(stream, key, context, channel, true).await;
+        let ready = read_secure(&mut peer, &mut records).await;
+        assert_eq!(ready["type"], "ready");
+        (peer, records)
+    }
+
+    async fn old_greeting(key: &[u8; 32], sides: &Sides, floor: &impl VersionFloor, is_paired: bool, expected: Result<(), Missing>) {
+        let (mac, app) = tokio::io::duplex(8192);
+        let peer = async {
+            let mut app = BufReader::new(app);
+            app.write_all(format!("{{\"type\":\"hello\",\"nonce\":\"00ff\",\"is_paired\":{is_paired}}}\n").as_bytes()).await.expect("legacy hello");
+            let mut line = Vec::new();
+            app.read_until(b'\n', &mut line).await.expect("legacy response");
+            if expected.is_err() {
+                assert!(line.is_empty(), "refused before replying");
+                return;
+            }
+            let hello: serde_json::Value = serde_json::from_slice(&line).expect("legacy hello");
+            assert!(hello["secure_version"].is_null());
+            assert!(is_proof(key, sides.mac, "00ff", hello["proof"].as_str().expect("proof")));
+            let app_proof = proof(key, sides.app, hello["nonce"].as_str().expect("nonce"));
+            app.write_all(format!("{{\"type\":\"proof\",\"proof\":\"{app_proof}\"}}\n").as_bytes()).await.expect("legacy proof");
+            line.clear();
+            app.read_until(b'\n', &mut line).await.expect("legacy Ready");
+            assert_eq!(line, b"{\"type\":\"ready\"}\n");
+        };
+        let (result, ()) = tokio::join!(Companion::meet(Box::new(mac), key, sides, floor), peer);
+        assert_eq!(result.map(|_| ()), expected);
+    }
+
+    #[tokio::test]
+    async fn protected_floor_follows_the_pairing_across_both_doors() {
+        let trial = async {
+            for (sides, other, context, channel) in [
+                (&ENTERED, &CALLED, "entered", Channel::Entered),
+                (&CALLED, &ENTERED, "called", Channel::Called),
+            ] {
+                let key = [7; 32];
+                let floor = MemoryFloor::default();
+                old_greeting(&key, other, &floor, true, Ok(())).await;
+                assert_eq!(floor.requires(&key), Ok(false));
+
+                // The first protected connection pins the version, and a protected reconnect through
+                // the other door still works with the same already-pinned pairing.
+                for (door, context, channel) in [(sides, context, channel), (other, other.channel.name(), other.channel)] {
+                    let (mac, app) = tokio::io::duplex(8192);
+                    let (connected, (_peer, _records)) = tokio::join!(Companion::meet(Box::new(mac), &key, door, &floor), secure_peer(app, &key, context, channel));
+                    let mut connected = connected.expect("protected connection");
+                    assert_eq!(floor.requires(&key), Ok(true));
+                    assert_eq!(connected.incoming.recv().await, Some(FromApp::Listening));
+                    drop(connected);
+                    old_greeting(&key, other, &floor, true, Err(Missing::LegacyRefused)).await;
+                }
+                old_greeting(&key, sides, &floor, false, Err(Missing::LegacyRefused)).await;
+                old_greeting(&[8; 32], other, &floor, true, Ok(())).await;
+                assert_eq!(floor.requires(&[8; 32]), Ok(false));
+                assert_eq!(floor.requires(&key), Ok(true));
+            }
+        };
+        tokio::time::timeout(Duration::from_secs(2), trial).await.expect("bounded synthetic conversation");
+    }
+
+    #[test]
+    fn cached_floor_remembers_only_durable_positive_for_its_pairing() {
+        let key = [7; 32];
+        let floor = PositiveFloor::new(key, MemoryFloor::default());
+        assert_eq!(floor.requires(&key), Ok(false));
+        assert_eq!(floor.requires(&key), Ok(false));
+        assert_eq!(floor.store.reads.load(Ordering::Relaxed), 2);
+
+        // The durable state may have changed since we last observed an unset marker.
+        floor.store.pinned.lock().expect("test floor").insert(key.to_vec());
+        assert_eq!(floor.requires(&key), Ok(true));
+        assert_eq!(floor.requires(&key), Ok(true));
+        assert_eq!(floor.keep(&key), Ok(()));
+        assert_eq!(floor.store.reads.load(Ordering::Relaxed), 3);
+        assert_eq!(floor.store.writes.load(Ordering::Relaxed), 0);
+        assert_eq!(floor.requires(&[8; 32]), Err(FloorFailure::InvalidKey));
+        assert_eq!(floor.keep(&[8; 32]), Err(FloorFailure::InvalidKey));
+        assert_eq!(floor.store.reads.load(Ordering::Relaxed), 3);
+        assert_eq!(floor.store.writes.load(Ordering::Relaxed), 0);
+
+        // A fresh object recovers its own state from the durable backend.
+        let same_pairing = PositiveFloor::new(key, floor.store);
+        assert_eq!(same_pairing.requires(&key), Ok(true));
+        assert_eq!(same_pairing.requires(&key), Ok(true));
+        assert_eq!(same_pairing.keep(&key), Ok(()));
+        assert_eq!(same_pairing.store.reads.load(Ordering::Relaxed), 4);
+        assert_eq!(same_pairing.store.writes.load(Ordering::Relaxed), 0);
+        let new_key = [8; 32];
+        let different_pairing = PositiveFloor::new(new_key, same_pairing.store);
+        assert_eq!(different_pairing.requires(&new_key), Ok(false));
+        assert_eq!(different_pairing.store.reads.load(Ordering::Relaxed), 5);
+    }
+
+    #[test]
+    fn failed_floor_operations_cannot_promote_the_cache() {
+        let key = [7; 32];
+        let floor = PositiveFloor::new(key, MemoryFloor { fail_write: true, ..MemoryFloor::default() });
+        assert_eq!(floor.keep(&key), Err(FloorFailure::Keychain(-25308)));
+        assert_eq!(floor.requires(&key), Ok(false));
+        assert_eq!(floor.keep(&key), Err(FloorFailure::Keychain(-25308)));
+        assert_eq!(floor.store.writes.load(Ordering::Relaxed), 2);
+
+        let floor = PositiveFloor::new(key, MemoryFloor { fail_read: true, ..MemoryFloor::default() });
+        for _ in 0..2 {
+            assert_eq!(floor.requires(&key), Err(FloorFailure::Keychain(-25308)));
+        }
+        assert_eq!(floor.store.reads.load(Ordering::Relaxed), 2);
+
+        // If a write took effect but reported an error, the next connection must
+        // consult the durable marker before deciding anything about legacy admission.
+        let floor = PositiveFloor::new(key, MemoryFloor { ambiguous_write: true, ..MemoryFloor::default() });
+        assert_eq!(floor.keep(&key), Err(FloorFailure::Keychain(-25308)));
+        assert_eq!(floor.store.reads.load(Ordering::Relaxed), 0);
+        assert_eq!(floor.requires(&key), Ok(true));
+        assert_eq!(floor.store.reads.load(Ordering::Relaxed), 1);
+        assert_eq!(floor.keep(&key), Ok(()));
+        assert_eq!(floor.store.writes.load(Ordering::Relaxed), 1);
+    }
+
+    #[tokio::test]
+    async fn protected_reconnections_across_doors_do_not_reread_or_rewrite_the_floor() {
+        let trial = async {
+            let key = [7; 32];
+            let floor = PositiveFloor::new(key, MemoryFloor::default());
+            old_greeting(&key, &ENTERED, &floor, true, Ok(())).await;
+            assert_eq!(floor.store.reads.load(Ordering::Relaxed), 2);
+            for _ in 0..2 {
+                for sides in [&CALLED, &ENTERED] {
+                    let (mac, app) = tokio::io::duplex(8192);
+                    let (connected, (_peer, _records)) = tokio::join!(
+                        Companion::meet(Box::new(mac), &key, sides, &floor),
+                        secure_peer(app, &key, sides.channel.name(), sides.channel)
+                    );
+                    let mut connected = connected.expect("protected connection");
+                    assert_eq!(connected.incoming.recv().await, Some(FromApp::Listening));
+                    drop(connected);
+                    old_greeting(&key, sides, &floor, true, Err(Missing::LegacyRefused)).await;
+                }
+            }
+            // Exactly two reads for the unset legacy admission and one for the
+            // first protected greeting. Only that first greeting must keep the marker.
+            assert_eq!(floor.store.reads.load(Ordering::Relaxed), 3);
+            assert_eq!(floor.store.writes.load(Ordering::Relaxed), 1);
+        };
+        tokio::time::timeout(Duration::from_secs(2), trial).await.expect("bounded synthetic conversations");
+    }
+
+    #[tokio::test]
+    async fn no_protected_ready_when_proof_or_floor_write_fails() {
+        let trial = async {
+            for valid_proof in [false, true] {
+                let floor = MemoryFloor { fail_write: valid_proof, ..MemoryFloor::default() };
+                let key = [7; 32];
+                let (mac, app) = tokio::io::duplex(8192);
+                let (connected, (mut peer, _records)) = tokio::join!(
+                    Companion::meet(Box::new(mac), &key, &CALLED, &floor),
+                    secure_peer_to_proof(app, &key, "called", Channel::Called, valid_proof)
+                );
+                assert_eq!(connected.err(), Some(if valid_proof { Missing::FloorUnavailable } else { Missing::Stranger }));
+                assert!(peer.read_u8().await.is_err(), "no Ready or application record");
+                assert_eq!(floor.requires(&key), Ok(false), "no floor without proof and successful storage");
+            }
+        };
+        tokio::time::timeout(Duration::from_secs(2), trial).await.expect("bounded synthetic conversation");
+    }
+
+    #[tokio::test]
+    async fn floor_read_failure_never_requests_pairing() {
+        let floor = MemoryFloor { fail_read: true, ..MemoryFloor::default() };
+        for version in ["", ",\"secure_version\":1"] {
+            let (mac, mut app) = tokio::io::duplex(8192);
+            app.write_all(format!("{{\"type\":\"hello\",\"nonce\":\"03030303030303030303030303030303\",\"is_paired\":false{version}}}\n").as_bytes()).await.expect("hello");
+            let result = Companion::meet(Box::new(mac), &[7; 32], &ENTERED, &floor).await;
+            assert_eq!(result.err(), Some(Missing::FloorUnavailable));
+            assert!(app.read_u8().await.is_err(), "no handshake reply");
+        }
+        assert!(floor.pinned.lock().expect("test floor").is_empty());
+    }
+
+    #[tokio::test]
+    async fn protected_connection_preserves_buffered_bytes_and_full_duplex_records() {
+        let trial = async {
+            for (sides, name, channel) in [(&ENTERED, "entered", Channel::Entered), (&CALLED, "called", Channel::Called)] {
+                let key = [7; 32];
+                let (mac, app) = tokio::io::duplex(8192);
+                let floor = MemoryFloor::default();
+                let (connected, (mut peer, mut records)) = tokio::join!(Companion::meet(Box::new(mac), &key, sides, &floor), secure_peer(app, &key, name, channel));
+                let mut connected = connected.expect("mutual greeting");
+                assert_eq!(connected.incoming.recv().await, Some(FromApp::Listening));
+                assert_eq!(connected.orders, ["fixture"]);
+                assert!(connected.has_introduction);
+
+                let record = records.seal(br#"{"type":"ping"}"#).expect("ping");
+                peer.write_all(&record[..2]).await.expect("fragment of header");
+                connected.send_about("fixture", ToApp::Answer {text: "fixture answer".into()});
+                let answer = read_secure(&mut peer, &mut records).await;
+                assert_eq!(answer["type"], "answer");
+                assert_eq!(answer["task"], "fixture");
+                peer.write_all(&record[2..6]).await.expect("header and part of body");
+                tokio::task::yield_now().await;
+                peer.write_all(&record[6..]).await.expect("remaining body");
+                assert_eq!(read_secure(&mut peer, &mut records).await["type"], "pong");
+                // The first queued reply cannot fit in the duplex buffer. Drop the owner before
+                // reading either accepted reply; ordinary local completion still drains them in order.
+                let pending = "x".repeat(12_000);
+                connected.send(ToApp::Answer {text: pending.clone()});
+                connected.send_about("last", ToApp::Answer {text: "last reply".into()});
+                tokio::task::yield_now().await;
+                drop(connected);
+                assert!(read_secure(&mut peer, &mut records).await["text"] == pending);
+                assert_eq!(read_secure(&mut peer, &mut records).await["task"], "last");
+                assert!(peer.read_u8().await.is_err(), "both halves end");
+            }
+        };
+        tokio::time::timeout(Duration::from_secs(2), trial).await.expect("bounded synthetic conversation");
+    }
+
+    #[tokio::test]
+    async fn unknown_authenticated_application_message_does_not_end_the_connection() {
+        let trial = async {
+            let key = [7; 32];
+            let (mac, app) = tokio::io::duplex(8192);
+            let floor = MemoryFloor::default();
+            let (connected, (mut peer, mut records)) = tokio::join!(Companion::meet(Box::new(mac), &key, &CALLED, &floor), secure_peer(app, &key, "called", Channel::Called));
+            let mut connected = connected.expect("mutual greeting");
+            assert_eq!(connected.incoming.recv().await, Some(FromApp::Listening));
+            let mut frames = records.seal(br#"{"type":"future_fixture"}"#).expect("unknown application type");
+            frames.extend(records.seal(br#"{"type":"note","text":"fixture known"}"#).expect("known application type"));
+            peer.write_all(&frames).await.expect("both authenticated records");
+            assert_eq!(connected.incoming.recv().await, Some(FromApp::Note { text: "fixture known".into() }));
+            peer.write_all(&records.seal(br#"{"type":"ping"}"#).expect("ping")).await.expect("ping record");
+            assert_eq!(read_secure(&mut peer, &mut records).await["type"], "pong");
+        };
+        tokio::time::timeout(Duration::from_secs(2), trial).await.expect("bounded synthetic conversation");
+    }
+
+    #[tokio::test]
+    async fn protected_record_failure_ends_the_connection_without_dispatching() {
+        let trial = async {
+            let key = [7; 32];
+            let (mac, app) = tokio::io::duplex(8192);
+            let floor = MemoryFloor::default();
+            let (connected, (mut peer, mut records)) = tokio::join!(Companion::meet(Box::new(mac), &key, &CALLED, &floor), secure_peer(app, &key, "called", Channel::Called));
+            let mut connected = connected.expect("mutual greeting");
+            assert_eq!(connected.incoming.recv().await, Some(FromApp::Listening));
+            let mut record = records.seal(br#"{"type":"listening"}"#).expect("test record");
+            *record.last_mut().expect("tag") ^= 1;
+            peer.write_all(&record).await.expect("invalid record");
+            assert_eq!(connected.incoming.recv().await, None);
+            assert!(peer.read_u8().await.is_err(), "failed authentication closes both halves");
+        };
+        tokio::time::timeout(Duration::from_secs(2), trial).await.expect("bounded synthetic conversation");
+    }
+
+    #[tokio::test]
+    async fn greeting_rejects_oversize_and_invalid_versions_before_answering() {
+        for size in [4096, 4097] {
+            let (mut writer, reader) = tokio::io::duplex(8192);
+            let mut input = vec![b' '; size];
+            input.push(b'\n');
+            writer.write_all(&input).await.expect("fixture");
+            let line = newline(&mut BufReader::new(reader), LONGEST_GREETING).await;
+            assert_eq!(line.map(|bytes| bytes.len()), (size == 4096).then_some(size));
+        }
+        for line in [
+            format!("{{\"type\":\"hello\",\"nonce\":\"{}\",\"is_paired\":true}}\n", "0".repeat(4096)),
+            r#"{"type":"hello","nonce":"03030303030303030303030303030303","is_paired":true,"secure_version":null}"#.to_owned() + "\n",
+            r#"{"type":"hello","nonce":"03030303030303030303030303030303","is_paired":true,"secure_version":2}"#.to_owned() + "\n",
+            r#"{"type":"hello","nonce":"03030303030303030303030303030303","is_paired":true,"secure_version":"1"}"#.to_owned() + "\n",
+        ] {
+            let (mac, mut app) = tokio::io::duplex(8192);
+            app.write_all(line.as_bytes()).await.expect("greeting");
+            let result = tokio::time::timeout(Duration::from_millis(100), Companion::meet(Box::new(mac), &[7; 32], &ENTERED, &MemoryFloor::default())).await.expect("immediate rejection");
+            assert!(result.is_err());
+            assert!(app.read_u8().await.is_err(), "rejected before responding");
+        }
+    }
+
+    #[test]
+    fn protected_proofs_and_ready_match_shared_handshake_vectors() {
+        let fixture: serde_json::Value = serde_json::from_str(include_str!("../../ios/Reflex/Tests/ReflexTests/Resources/secure_records.json")).expect("shared fixture");
+        let text = |value: &serde_json::Value, field: &str| value[field].as_str().expect("fixture text").to_owned();
+        let key_text = text(&fixture, "pair_key_hex");
+        let key: [u8; 32] = (0..key_text.len()).step_by(2).map(|i| u8::from_str_radix(&key_text[i..i+2],16).expect("fixture hex")).collect::<Vec<_>>().try_into().expect("fixture key");
+        let app = text(&fixture, "app_nonce_hex");
+        let mac = text(&fixture, "mac_nonce_hex");
+        let (app_nonce, mac_nonce) = (challenge(&app).expect("fixture nonce"), challenge(&mac).expect("fixture nonce"));
+        let handshakes = fixture["handshakes"].as_array().expect("handshake fixtures");
+        assert_eq!(handshakes.len(), 2);
+        for case in handshakes {
+            let channel = match text(case, "context").as_str() {
+                "entered" => Channel::Entered,
+                "called" => Channel::Called,
+                _ => panic!("fixture context"),
+            };
+            let digest = hex(&Sha256::digest(text(case, "hello_json").as_bytes()));
+            assert_eq!(digest, text(case, "hello_sha256_hex"));
+            let transcript = format!("{app}:{mac}:{digest}");
+            assert_eq!(proof(&key, &secure_role(channel, Side::Mac), &transcript), text(case, "mac_proof_hex"));
+            assert_eq!(proof(&key, &secure_role(channel, Side::App), &transcript), text(case, "app_proof_hex"));
+            let mut records = Records::new(&key, &app_nonce, &mac_nonce, channel, Side::Mac);
+            let frame = records.seal(&serde_json::to_vec(&ToApp::Ready).expect("Ready JSON")).expect("Ready record");
+            assert_eq!(hex(&frame), text(case, "ready_frame_hex"));
+        }
+    }
+
+    /// Legacy proof stays bound to its side, nonce and pairing key.
     #[test]
     fn a_proof_holds_for_one_side_and_one_nonce_only() {
         let key = [7; 32];

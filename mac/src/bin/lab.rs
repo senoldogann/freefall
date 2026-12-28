@@ -9,6 +9,10 @@ use freefall::core::layout::Layout;
 use freefall::core::screen::Screen;
 use freefall::phone::{Phone, Spot};
 
+use idevice::RsdService;
+use idevice::diagnostics_relay::DiagnosticsRelayClient;
+use idevice::os_trace_relay::OsTraceRelayClient;
+
 type Outcome<T> = Result<T, Box<dyn std::error::Error>>;
 
 fn ms(since: Instant) -> f64 {
@@ -52,19 +56,64 @@ async fn settled(phone: &Phone, before: &[Element], start: Instant) -> Outcome<S
     Ok("nothing changed in 2500 ms".into())
 }
 
+/// `log:<minutes> <file.tar>`: what iOS itself has noted in the last minutes, for `log show --archive`. It tells much about the owner, so it is
+/// fetched for one question only, stays on this Mac and is deleted afterwards.
+async fn fetch_log(udid: &str, minutes: u64, path: &str) -> Outcome<()> {
+    let mut route = freefall::way::Way::new(udid, freefall::store::anywhere(udid)?).open().await?;
+    let mut relay = OsTraceRelayClient::connect_rsd(&mut route.tunnel, &mut route.services).await?;
+    let since = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?.as_secs().saturating_sub(minutes * 60);
+    let mut file = tokio::fs::File::create(path).await?;
+    let start = Instant::now();
+    relay.create_archive(&mut file, None, None, Some(since)).await?;
+    tokio::io::AsyncWriteExt::flush(&mut file).await?;
+    println!("{} KB in {:.0} ms", file.metadata().await?.len() / 1024, ms(start));
+    Ok(())
+}
+
+/// `power`: how full the battery is, whether the phone is charging, and what it has given since the phone was started: so many mW added up in so many samples, one
+/// a second and none on the charger. Two of these tell the mean between them; `tools/power.sh` does that.
+async fn read_power(udid: &str) -> Outcome<()> {
+    let mut route = freefall::way::Way::new(udid, freefall::store::anywhere(udid)?).open().await?;
+    let mut relay = DiagnosticsRelayClient::connect_rsd(&mut route.tunnel, &mut route.services).await?;
+    let battery = relay.ioregistry(None, None, Some("IOPMPowerSource")).await?.ok_or("the phone tells nothing about its battery")?;
+    let number = |from: &plist::Dictionary, name: &str| {
+        let names = || format!("the battery has no {name}, only {}", from.keys().map(String::as_str).collect::<Vec<_>>().join(" "));
+        from.get(name).and_then(plist::Value::as_signed_integer).ok_or_else(names)
+    };
+    let sums = battery.get("PowerTelemetryData").and_then(plist::Value::as_dictionary).ok_or("the battery has no PowerTelemetryData")?;
+    let is_charging = battery.get("ExternalConnected").and_then(plist::Value::as_boolean).ok_or("the battery has no ExternalConnected")?;
+    // what the battery gives is written as a negative power
+    let given = -number(sums, "AccumulatedBatteryDischarge")?;
+    println!("{}\t{}\t{given}\t{}", number(&battery, "CurrentCapacity")?, u8::from(is_charging), number(sums, "BatteryDischargeAccumulatorCount")?);
+    Ok(())
+}
+
 #[tokio::main]
 async fn main() -> Outcome<()> {
     let arguments: Vec<String> = std::env::args().skip(1).collect();
     let (udid, steps) = arguments.split_first().ok_or("usage: lab <UDID> step...")?;
+    if let [step] = steps
+        && let Some((minutes, path)) = step.strip_prefix("log:").and_then(|rest| rest.split_once(' '))
+    {
+        return fetch_log(udid, minutes.parse()?, path).await;
+    }
+    if steps == ["power"] {
+        return read_power(udid).await;
+    }
     let start = Instant::now();
+    // `home`: only through the network at home, where the phone has to prove itself (src/neighbour.rs)
+    if steps == ["home"] {
+        let route = freefall::way::Way::new(udid, None).open().await?;
+        println!("{:?} in {:.0} ms", route.kind, ms(start));
+        return Ok(());
+    }
     let mut phone = Phone::connect(&mut freefall::way::Way::new(udid, freefall::store::anywhere(udid)?)).await?;
     println!("connected in {:.0} ms", ms(start));
-    let mut opened = Vec::new();
     // "-" takes the steps from the standard input, so that one connection serves for all of them
     let told: Box<dyn Iterator<Item = String>> = if steps == ["-"] { Box::new(std::io::stdin().lines().map_while(Result::ok)) } else { Box::new(steps.iter().cloned()) };
     for step in told {
         let (what, rest) = step.split_once(':').unwrap_or((&step, ""));
-        let result = run(&mut phone, what, rest, &mut opened).await;
+        let result = run(&mut phone, what, rest).await;
         println!("{step}: {}", result.unwrap_or_else(|error| format!("FAILED {error}")));
     }
     Ok(())
@@ -83,62 +132,15 @@ fn built(element: &Element) -> String {
     format!("kind {kind} traits {traits:x} id {identifier:?} label of {} at {:.0},{:.0} {:.0}x{:.0}, {} children", element.label.chars().count(), frame.x, frame.y, frame.width, frame.height, element.children.len())
 }
 
-async fn run(phone: &mut Phone, what: &str, rest: &str, opened: &mut Vec<i64>) -> Outcome<String> {
+async fn run(phone: &mut Phone, what: &str, rest: &str) -> Outcome<String> {
     let start = Instant::now();
     Ok(match what {
         "open" => {
             let (bundle, link) = rest.split_once(' ').map_or((rest, None), |(bundle, link)| (bundle, Some(link)));
             let before = page(phone, None).await.unwrap_or_default();
             let start = Instant::now();
-            let pid = phone.open(bundle, link).await?;
-            opened.push(pid);
+            phone.open(bundle, link).await?;
             format!("asked in {:.0} ms, {}", ms(start), settled(phone, &before, start).await?)
-        }
-        // early:<bundle>[ <name>]: when iOS says that this app is in front, and when the app itself answers and has <name> on its page
-        "early" => {
-            let (bundle, name) = rest.split_once(' ').ok_or("early:bundle name")?;
-            let pid = phone.open(bundle, None).await?;
-            let asked = ms(start);
-            let (mut answered, mut had, mut front, mut tries) = (None, None, None, 0);
-            while ms(start) < 4000.0 && (had.is_none() || front.is_none()) {
-                tries += 1;
-                if had.is_none()
-                    && let Ok(Ok(elements)) = tokio::time::timeout(Duration::from_millis(1500), page(phone, Some(pid))).await
-                {
-                    answered.get_or_insert(ms(start));
-                    had = find(&elements, name).ok().map(|_| ms(start));
-                }
-                if front.is_none() && ax::front_app(phone.eyes()).await.ok().map(|app| app.pid) == Some(pid) {
-                    front = Some(ms(start));
-                }
-            }
-            let told = |time: Option<f64>| time.map_or("never".to_owned(), |time| format!("{time:.0} ms"));
-            format!("asked in {asked:.0} ms, answers itself after {}, has {name:?} after {}, in front after {}, {tries} rounds", told(answered), told(had), told(front))
-        }
-        // soon:<bundle> <name>: opens the app and presses <name> as soon as the app itself has it, whatever iOS says is in front
-        "soon" => {
-            let (bundle, name) = rest.split_once(' ').ok_or("soon:bundle name")?;
-            let pid = phone.open(bundle, None).await?;
-            let mut before = Vec::new();
-            while ms(start) < 4000.0 && find(&before, name).is_err() {
-                before = page(phone, Some(pid)).await.unwrap_or_default();
-            }
-            let (target, had) = (find(&before, name)?, ms(start));
-            let mut pressed = Vec::new();
-            while pressed.len() < 4 {
-                let did = ax::act(phone.eyes(), target.object, Act::Press).await?;
-                pressed.push(format!("{did} at {:.0}", ms(start)));
-                let until = ms(start) + 500.0;
-                while ms(start) < until {
-                    let now = page(phone, Some(pid)).await?;
-                    if labels(&now) != labels(&before) {
-                        let changed = ms(start);
-                        while ms(start) < 4000.0 && ax::front_app(phone.eyes()).await?.pid != pid {}
-                        return Ok(format!("had it after {had:.0} ms, pressed {pressed:?}, page changed after {changed:.0} ms, in front after {:.0} ms", ms(start)));
-                    }
-                }
-            }
-            format!("had it after {had:.0} ms, pressed {pressed:?}, the page never changed")
         }
         // type:<name>=<text>: focus and paste
         "type" => {
@@ -205,26 +207,13 @@ async fn run(phone: &mut Phone, what: &str, rest: &str, opened: &mut Vec<i64>) -
             std::fs::write(rest, &png)?;
             format!("{} KB in {:.0} ms", png.len() / 1024, ms(start))
         }
+        // where the time of a small picture goes; nothing of it is kept
+        "develop" => phone.small_picture().await?.1.to_string(),
         // only the headings of the page and how much is on it
         "title" => {
             let screen = freefall::agent::read(phone, "", &Screen::default()).await?;
             let titles: Vec<&str> = screen.items.iter().filter(|item| item.role.name() == "title").map(|item| item.label.as_str()).take(2).collect();
             format!("{titles:?}, {} items", screen.items.len())
-        }
-        // how long each part of one reading takes, without waiting for anything first
-        "race" => {
-            let now = || std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() % 1_000_000);
-            println!("   asked at {:?}", now());
-            phone.open(rest, None).await?;
-            for _ in 0..12 {
-                tokio::time::sleep(Duration::from_millis(400)).await;
-                let start = Instant::now();
-                let root = ax::front_app(phone.eyes()).await?;
-                let front = ms(start);
-                let elements = ax::walk(phone.eyes(), root).await.map(|e| e.len());
-                println!("   pid {} front {front:.0} ms, walk {:.0} ms, {elements:?} at {:?}", root.pid, ms(start) - front, now());
-            }
-            "ok".into()
         }
         "lock" => {
             phone.lock().await?;
@@ -244,18 +233,8 @@ async fn run(phone: &mut Phone, what: &str, rest: &str, opened: &mut Vec<i64>) -
             let fields = elements.iter().filter(|e| [49, 50].contains(&e.kind)).count();
             format!("{digits} digits, {fields} fields, {} elements", elements.len())
         }
-        // burst:12345: these keys as fast as `unlock` presses them; never six of them on a passcode page
-        "burst" => {
-            if rest.chars().count() > 5 {
-                return Err("that could count as a try".into());
-            }
-            let elements = page(phone, None).await?;
-            let start = Instant::now();
-            for digit in rest.chars() {
-                ax::act(phone.eyes(), find(&elements, &digit.to_string())?.object, Act::Press).await?;
-            }
-            format!("in {:.0} ms", ms(start))
-        }
+        // brings the keypad of a locked phone and types nothing
+        "ask" => format!("keypad {} after {:.0} ms", phone.ask_for_passcode().await?.is_some(), ms(start)),
         "locked" => format!("{} in {:.0} ms", phone.is_locked().await?, ms(start)),
         // the page as the model reads it
         "show" => freefall::core::screen::render(&freefall::agent::read(phone, "", &Screen::default()).await?),
@@ -301,58 +280,6 @@ async fn run(phone: &mut Phone, what: &str, rest: &str, opened: &mut Vec<i64>) -
             phone.hold_button(u64::from_str_radix(page, 16)?, u64::from_str_radix(number, 16)?, Duration::from_millis(time.parse()?)).await?;
             "held".into()
         }
-        // calm:<on|off>: less motion in every app
-        "calm" => {
-            phone.perform(&Command::Look(freefall::core::command::Look::LessMotion, rest == "on")).await?;
-            format!("in {:.0} ms", ms(start))
-        }
-        // pushes:<times>,<name>,<heading>: opens a row of Ayarlar and goes back, and tells when the new heading is there and when the page holds still
-        "pushes" => {
-            let parts: Vec<&str> = rest.split(',').collect();
-            let &[times, name, heading] = parts.as_slice() else { return Err("pushes:times,name,heading".into()) };
-            let mut told = [Vec::new(), Vec::new(), Vec::new(), Vec::new()];
-            for _ in 0..times.parse()? {
-                for (at, (press, wait)) in [(name, heading), ("BackButton", name)].into_iter().enumerate() {
-                    let before = page(phone, None).await?;
-                    let target = find(&before, press)?;
-                    let start = Instant::now();
-                    ax::act(phone.eyes(), target.object, Act::Press).await?;
-                    let (mut there, mut last) = (None, Vec::new());
-                    while ms(start) < 3000.0 {
-                        let Ok(now) = page(phone, None).await else { continue };
-                        let is_new = find(&now, wait).is_ok_and(|item| !before.iter().any(|old| old.object == item.object));
-                        if is_new && there.is_none() {
-                            there = Some(ms(start));
-                        }
-                        if is_new && labels(&now) == labels(&last) {
-                            break;
-                        }
-                        last = now;
-                    }
-                    told[at * 2].push(there.unwrap_or(9999.0) as u64);
-                    told[at * 2 + 1].push(ms(start) as u64);
-                    tokio::time::sleep(Duration::from_millis(500)).await;
-                }
-            }
-            told.iter_mut().for_each(|times| times.sort_unstable());
-            format!("in: there {:?}, still {:?}; back: there {:?}, still {:?}", told[0], told[1], told[2], told[3])
-        }
-        // reach:<link> <name>: when a page behind a link has something, asked of its own process and as soon as it is in front
-        "reach" => {
-            let (link, name) = rest.split_once(' ').ok_or("reach:link name")?;
-            let pid = phone.open("com.apple.Preferences", Some(link)).await?;
-            let asked = ms(start);
-            let (mut own, mut front) = (None, None);
-            while ms(start) < 4000.0 && (own.is_none() || front.is_none()) {
-                if own.is_none() && tokio::time::timeout(Duration::from_millis(1500), page(phone, Some(pid))).await.is_ok_and(|page| page.is_ok_and(|page| find(&page, name).is_ok())) {
-                    own = Some(ms(start) as u64);
-                }
-                if ax::front_app(phone.eyes()).await.ok().map(|app| app.pid) == Some(pid) && page(phone, None).await.is_ok_and(|page| find(&page, name).is_ok()) {
-                    front = Some(ms(start) as u64);
-                }
-            }
-            format!("asked in {asked:.0} ms, {name} by itself after {own:?}, in front after {front:?}")
-        }
         // drag:<x1>,<y1>,<x2>,<y2>,<ms>: a finger that moves, in thousandths of the screen
         "drag" => {
             let numbers: Vec<u32> = rest.split(',').map(str::parse).collect::<Result<_, _>>()?;
@@ -360,28 +287,6 @@ async fn run(phone: &mut Phone, what: &str, rest: &str, opened: &mut Vec<i64>) -
             let spot = |x: u32, y: u32| Spot { x: f64::from(x) / 1000.0, y: f64::from(y) / 1000.0 };
             phone.drag(spot(x1, y1), spot(x2, y2), Duration::from_millis(time.into())).await?;
             "moved".into()
-        }
-        "set" => {
-            let (name, text) = rest.split_once('=').ok_or("set:name=text")?;
-            let before = page(phone, None).await?;
-            let target = find(&before, name)?;
-            let start = Instant::now();
-            ax::set_value(phone.eyes(), target.object, text).await?;
-            format!("done in {:.0} ms, {}", ms(start), settled(phone, &before, start).await?)
-        }
-        // behind:<n>[:press:<name>]: the nth app opened here, while another one is in front
-        "behind" => {
-            let (n, press) = rest.split_once(':').map_or((rest, None), |(n, press)| (n, Some(press)));
-            let pid = *opened.get(n.parse::<usize>()?).ok_or("not opened")?;
-            let elements = tokio::time::timeout(Duration::from_secs(3), page(phone, Some(pid))).await.map_err(|_| "no answer in 3 s")??;
-            let read = ms(start);
-            let Some(name) = press else { return Ok(format!("{} elements in {read:.0} ms", elements.len())) };
-            let target = find(&elements, name)?;
-            let start = Instant::now();
-            let did = ax::act(phone.eyes(), target.object, Act::Press).await?;
-            tokio::time::sleep(Duration::from_millis(700)).await;
-            let after = page(phone, Some(pid)).await?;
-            format!("read in {read:.0} ms, pressed ({did}) in {:.0} ms, page changed: {}", ms(start) - 700.0, labels(&after) != labels(&elements))
         }
         // panel:<home|controls|notifications|apps>: what iOS lays over whatever is open, and how much of it can be read
         "panel" => {
@@ -412,12 +317,6 @@ async fn run(phone: &mut Phone, what: &str, rest: &str, opened: &mut Vec<i64>) -
                 Some(object) => format!("{} in {:.0} ms", built(&ax::look_at(phone.eyes(), object).await?), ms(start)),
                 None => "nothing".into(),
             }
-        }
-        // blur:<file>: how the screen is laid out, too small for anybody to read anything on it
-        "blur" => {
-            let small = image::load_from_memory(&phone.picture().await?)?.resize_exact(44, 96, image::imageops::FilterType::Triangle);
-            small.resize_exact(264, 576, image::imageops::FilterType::Nearest).save(rest)?;
-            format!("in {:.0} ms", ms(start))
         }
         // how the home screen is told, and whether it would come back the same. Nothing is changed
         "icons" => {

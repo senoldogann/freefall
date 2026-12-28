@@ -2,20 +2,21 @@
 //! network the Mac and the phone share.
 //!
 //! macOS lists phones on the Wi-Fi only if it recognises their hardware address, and an iPhone that keeps its address
-//! private is not recognised. So this looks for what iPhones announce to Macs and lets the pairing decide: a phone that
-//! was never paired with this Mac refuses it.
+//! private is not recognised. So this looks for what iPhones announce to Macs and lets the pairing decide, on both sides
+//! (`crate::neighbour`).
 
 use std::collections::BTreeSet;
 use std::fmt::Debug;
 use std::net::{IpAddr, Ipv4Addr};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use astro_dnssd::{ServiceBrowserBuilder, ServiceEventType};
 use idevice::core_device_proxy::CoreDeviceProxy;
 use idevice::heartbeat::HeartbeatClient;
 use idevice::lockdown::LockdownClient;
-use idevice::provider::{IdeviceProvider, TcpProvider, UsbmuxdProvider};
+use idevice::provider::{IdeviceProvider, UsbmuxdProvider};
 use idevice::rsd::RsdHandshake;
 use idevice::tcp::handle::AdapterHandle;
 use idevice::usbmuxd::{Connection, UsbmuxdAddr, UsbmuxdConnection};
@@ -24,6 +25,7 @@ use tokio::task::JoinHandle;
 use tokio::time::Instant;
 use tracing::info;
 
+use crate::neighbour::Neighbour;
 use crate::remote::{self, Answer, Calls, Control, Lines, OwnedAddress, OwnerPhones};
 use crate::store::{self, StoreError};
 
@@ -56,6 +58,8 @@ const OUTSIDE: Ipv4Addr = Ipv4Addr::new(192, 0, 2, 1);
 pub enum WayError {
     #[error("the iPhone is neither on a cable nor on this network (others there: {others:?})")]
     NotFound { others: Vec<String> },
+    #[error("connect the iPhone with a cable once, to introduce this Mac to it")]
+    NoCable,
     #[error("this Mac's {service} does not answer: {source}")]
     Mac { service: &'static str, source: IdeviceError },
     #[error("cannot look for phones on the network: {0}")]
@@ -158,14 +162,21 @@ impl Drop for Pulse {
     }
 }
 
-/// What a paired Mac may ask of the phone directly.
-pub type Door = Box<dyn IdeviceProvider>;
-
 /// What the way from anywhere needs: the phone's address in a private network and the key it knows this Mac by.
 #[derive(Clone)]
 pub struct Anywhere {
     pub address: Ipv4Addr,
+    /// Where iOS last let the app in. `None` until it has let the app in.
+    pub port: Option<u16>,
     pub record: Vec<u8>,
+}
+
+/// The port to keep when the app tells where the phone is, if anything of it is new. `None`: nothing to keep.
+pub fn told(known: Option<&Anywhere>, address: Ipv4Addr, port: Option<u16>) -> Option<Option<u16>> {
+    // those below belong to the system's own services; and who says none has not been let in yet, which makes the last one no worse
+    let port = port.filter(|port| *port >= 1024).or(known.and_then(|known| known.port));
+    let is_new = known.is_none_or(|known| (known.address, known.port) != (address, port));
+    (is_new && remote::is_private(address)).then_some(port)
 }
 
 /// This Mac's addresses, towards the phone and towards everything else.
@@ -234,6 +245,9 @@ pub struct Way {
     last: Option<IpAddr>,
     anywhere: Option<Anywhere>,
     owned: Option<OwnedAddress>,
+    /// Whether the phone, at the address its app has told, said that it does not know this Mac. Shared with whoever talks to the app while
+    /// this looks for the phone.
+    is_unknown: Arc<AtomicBool>,
     /// Whether Tailscale said nothing the last time. The phone is looked for every two seconds, and once is enough for the log.
     is_blind: bool,
     /// How it was reached the last time.
@@ -251,7 +265,7 @@ const MOST_DISTURBANCES: usize = 3;
 
 impl Way {
     pub fn new(udid: &str, anywhere: Option<Anywhere>) -> Self {
-        Self { udid: udid.to_owned(), last: None, anywhere, owned: None, is_blind: false, came_by: None, hope: Hope::NONE, reader_began: None, disturbances: 0 }
+        Self { udid: udid.to_owned(), last: None, anywhere, owned: None, is_unknown: Arc::default(), is_blind: false, came_by: None, hope: Hope::NONE, reader_began: None, disturbances: 0 }
     }
 
     /// Whether the phone's screen reader may be ended now without having to wait for the next one. It counts as done.
@@ -261,6 +275,16 @@ impl Way {
             self.reader_began = Some(Instant::now());
         }
         is_rested
+    }
+
+    /// Whether the reader is so new that iOS would let whoever ends it wait for the next one.
+    pub fn has_young_reader(&self) -> bool {
+        self.reader_began.is_some_and(|began| began.elapsed() <= BETWEEN_READERS)
+    }
+
+    /// Somebody else has just had it started anew.
+    pub fn spare_reader(&mut self) {
+        self.reader_began = Some(Instant::now());
     }
 
     /// The same where that is to keep iOS from building trees of the screen. A later iOS may not mind the two sessions any more,
@@ -277,6 +301,16 @@ impl Way {
             self.owned = None;
         }
         self.anywhere = anywhere;
+    }
+
+    /// Whether the phone has forgotten this Mac, so that nobody gets to it from outside.
+    pub fn is_unknown(&self) -> bool {
+        self.is_unknown.load(Ordering::Relaxed)
+    }
+
+    /// One that stands here while the other looks for the phone, and hears of it when that finds out that this Mac is unknown.
+    pub fn in_place_of(other: &Self, anywhere: Option<Anywhere>) -> Self {
+        Self { is_unknown: other.is_unknown.clone(), reader_began: other.reader_began, ..Self::new(&other.udid, anywhere) }
     }
 
     /// The phone rang.
@@ -314,6 +348,10 @@ impl Way {
             let proxy = CoreDeviceProxy::connect(&cable).await.map_err(on_phone("tunnel"))?;
             return through(proxy, Kind::Cable, None).await.map_err(on_phone("tunnel"));
         }
+        if self.is_unknown() {
+            // the owner may have introduced this Mac anew
+            self.anywhere = store::anywhere(&self.udid)?;
+        }
         let found = match self.anywhere.clone() {
             Some(there) if self.hope.may_call(Instant::now()) => self.search_anywhere(there, &mut usb).await?,
             _ => Found::AtHome(self.neighbour(&mut usb).await?),
@@ -339,7 +377,7 @@ impl Way {
         })
     }
 
-    async fn search_anywhere(&mut self, there: Anywhere, usb: &mut UsbmuxdConnection) -> Result<Found<Route, TcpProvider>, WayError> {
+    async fn search_anywhere(&mut self, there: Anywhere, usb: &mut UsbmuxdConnection) -> Result<Found<Route, Neighbour>, WayError> {
         let status = match self.owned {
             Some(_) => None,
             None => Some(self.owner_phones(there.address).await),
@@ -348,18 +386,20 @@ impl Way {
         let mut home = None;
         if let Some(known) = known {
             let goes_on = self.came_by == Some(Kind::Anywhere);
-            let (hope, found) = answer(self.hope, goes_on, || remote::call(known), self.neighbour(usb)).await;
+            let (hope, found) = answer(self.hope, goes_on, || remote::call(known, there.port), self.neighbour(usb)).await;
             self.hope = hope;
             self.owned = None;
             match found {
-                Ok(Found::Anywhere(stream)) => {
-                    if let Some((id, route)) = remote::identify(stream, known, &there.record).await
-                        && remote::is_phone(id.as_deref(), &self.udid)
-                    {
+                Ok(Found::Anywhere((stream, port))) => match remote::identify(stream, known, port, &there.record).await {
+                    Ok((id, route)) if remote::is_phone(id.as_deref(), &self.udid) => {
                         self.owned = Some(known);
+                        self.is_unknown.store(false, Ordering::Relaxed);
                         return Ok(Found::Anywhere(route));
                     }
-                }
+                    Ok(_) => {}
+                    // one that is only out of reach later has not learned to know it in between
+                    Err(failure) => drop(self.is_unknown.fetch_or(failure.is_unknown(), Ordering::Relaxed)),
+                },
                 Ok(Found::AtHome(door)) => home = Some(Ok(door)),
                 Err(error) => home = Some(Err(error)),
             }
@@ -370,14 +410,15 @@ impl Way {
             Some(status) => status,
             None => self.owner_phones(there.address).await,
         };
-        let probe = async |address| match remote::call(address).await {
-            Answer::Open(stream) => remote::identify(stream, address, &there.record).await,
+        let probe = async |address| match remote::call(address, there.port).await {
+            Answer::Open((stream, port)) => remote::identify(stream, address, port, &there.record).await.ok(),
             _ => None,
         };
         if let Some((address, route)) = remote::find_phone(status.others, &self.udid, probe).await {
-            store::keep_place(address.ip())?;
+            store::keep_place(address.ip(), there.port)?;
             self.anywhere = Some(Anywhere { address: address.ip(), ..there });
             self.owned = Some(address);
+            self.is_unknown.store(false, Ordering::Relaxed);
             info!("the phone's new address is saved");
             return Ok(Found::Anywhere(route));
         }
@@ -387,22 +428,12 @@ impl Way {
         }
     }
 
-    /// The phone on a cable or in this network, as lockdown knows it.
-    pub async fn door(&mut self) -> Result<(Door, Kind), WayError> {
-        let mut usb = UsbmuxdConnection::default().await.map_err(on_mac("cable service"))?;
-        if let Some(cable) = cable(&mut usb, &self.udid).await? {
-            return Ok((Box::new(cable), Kind::Cable));
-        }
-        Ok((Box::new(self.neighbour(&mut usb).await?), Kind::Network))
-    }
-
-    /// Finds the phone in this network. Another one refuses the pairing.
-    async fn neighbour(&mut self, usb: &mut UsbmuxdConnection) -> Result<TcpProvider, WayError> {
+    /// Finds the phone in this network. Another one refuses the pairing, and whoever only pretends to be it is refused.
+    async fn neighbour(&mut self, usb: &mut UsbmuxdConnection) -> Result<Neighbour, WayError> {
         let pairing_file = usb.get_pair_record(&self.udid).await.map_err(on_mac("pairing"))?;
         let knock = async |addr: IpAddr| {
-            let door = TcpProvider { addr, scope_id: None, pairing_file: pairing_file.clone(), label: LABEL.to_owned() };
-            let session = async { LockdownClient::connect(&door).await?.start_session(&door.pairing_file).await };
-            tokio::time::timeout(TIME_TO_ANSWER, session).await.map_err(|_| "silent".to_owned())?.map_err(|error| format!("{error:?}"))?;
+            let door = Neighbour::new(addr, &pairing_file).map_err(|error| format!("{error:?}"))?;
+            tokio::time::timeout(TIME_TO_ANSWER, door.session()).await.map_err(|_| "silent".to_owned())?.map_err(|error| format!("{error:?}"))?;
             Ok::<_, String>(door)
         };
         if let Some(address) = self.last
@@ -491,6 +522,12 @@ fn on_phone(service: &'static str) -> impl Fn(IdeviceError) -> WayError {
     move |source| WayError::Phone { service, source }
 }
 
+/// The phone on a cable, where nobody else can answer. Only there this Mac is introduced to it.
+pub async fn on_cable(udid: &str) -> Result<UsbmuxdProvider, WayError> {
+    let mut usb = UsbmuxdConnection::default().await.map_err(on_mac("cable service"))?;
+    cable(&mut usb, udid).await?.ok_or(WayError::NoCable)
+}
+
 async fn cable(usb: &mut UsbmuxdConnection, udid: &str) -> Result<Option<UsbmuxdProvider>, WayError> {
     let devices = usb.get_devices().await.map_err(on_mac("cable service"))?;
     let ours = devices.into_iter().find(|device| device.udid == udid && device.connection_type == Connection::Usb);
@@ -498,19 +535,10 @@ async fn cable(usb: &mut UsbmuxdConnection, udid: &str) -> Result<Option<Usbmuxd
 }
 
 /// The heartbeat has to be there before the tunnel, or iOS closes the tunnel at once.
-async fn enter(door: &TcpProvider) -> Result<(CoreDeviceProxy, Pulse), IdeviceError> {
-    let mut lockdown = LockdownClient::connect(door).await?;
-    let is_legacy = lockdown.start_session(&door.pairing_file).await?;
-    let mut service = async |name: std::borrow::Cow<'static, str>| {
-        let (port, is_encrypted) = lockdown.start_service(name).await?;
-        let mut stream = door.connect(port).await?;
-        if is_encrypted {
-            stream.start_session(&door.pairing_file, is_legacy).await?;
-        }
-        Ok::<_, IdeviceError>(stream)
-    };
-    let pulse = Pulse::start(HeartbeatClient::new(service(HeartbeatClient::service_name()).await?));
-    let tunnel = CoreDeviceProxy::new(service(CoreDeviceProxy::service_name()).await?).await?;
+async fn enter(door: &Neighbour) -> Result<(CoreDeviceProxy, Pulse), IdeviceError> {
+    let mut session = door.session().await?;
+    let pulse = Pulse::start(HeartbeatClient::new(session.service(&HeartbeatClient::service_name()).await?));
+    let tunnel = CoreDeviceProxy::new(session.service(&CoreDeviceProxy::service_name()).await?).await?;
     Ok((tunnel, pulse))
 }
 
@@ -538,9 +566,9 @@ async fn neighbours() -> Result<Vec<IpAddr>, WayError> {
 
 /// Lets this Mac, and only a Mac the phone is paired with, use the phone without a cable. The same as "Show this iPhone
 /// when on Wi-Fi" in the Finder and "Connect via network" in Xcode.
-pub async fn allow_network(door: &Door) -> Result<(), WayError> {
+pub async fn allow_network(door: &UsbmuxdProvider) -> Result<(), WayError> {
     let failed = on_phone("settings service");
-    let mut settings = LockdownClient::connect(door.as_ref()).await.map_err(&failed)?;
+    let mut settings = LockdownClient::connect(door).await.map_err(&failed)?;
     settings.start_session(&door.get_pairing_file().await.map_err(&failed)?).await.map_err(&failed)?;
     for permission in ["EnableWifiConnections", "EnableWifiDebugging"] {
         settings.set_value(permission, true.into(), Some("com.apple.mobile.wireless_lockdown")).await.map_err(on_phone("settings service"))?;
@@ -581,6 +609,18 @@ mod tests {
         let refusing = (60..=180).step_by(3).fold(missing, |hope, minute| hope.refused(after(minute)));
         assert_eq!(refusing.began, Some(after(60)));
         assert!(elsewhere(refusing, after(181)).is_fresh(after(181)) && lost(refusing, after(181)).is_fresh(after(181)));
+    }
+
+    /// The Mac and the phone itself each had the reader started anew, and he waited 8 s for the second one (2026-12-28).
+    #[tokio::test(start_paused = true)]
+    async fn a_reader_that_somebody_else_has_just_started_is_not_ended() {
+        let (mut mac, mut phone) = (Way::new("", None), Way::new("", None));
+        assert!(!mac.has_young_reader() && mac.may_renew_reader());
+        assert!(Way::in_place_of(&mac, None).has_young_reader());
+        phone.spare_reader();
+        assert!(!phone.may_renew_reader());
+        tokio::time::advance(Duration::from_secs(12)).await;
+        assert!(!mac.has_young_reader() && phone.may_renew_reader());
     }
 
     #[tokio::test(start_paused = true)]
@@ -661,5 +701,26 @@ mod tests {
             assert_eq!(first_of(&mut calls, home).await, Ok(Found::Anywhere(())));
             assert!(back.elapsed() <= Duration::from_millis(500), "back after {late:?}, let in {:?} later", back.elapsed());
         }
+    }
+
+    #[test]
+    fn whoever_stands_in_hears_that_the_mac_is_unknown() {
+        let way = Way::new("phone", None);
+        let stand_in = Way::in_place_of(&way, None);
+        way.is_unknown.store(true, Ordering::Relaxed);
+        assert!(stand_in.is_unknown());
+    }
+
+    #[test]
+    fn what_the_app_tells_of_the_phone_is_kept_when_it_is_new() {
+        let (here, there) = (Ipv4Addr::new(100, 64, 0, 42), Ipv4Addr::new(100, 64, 0, 43));
+        let known = Anywhere { address: here, port: Some(58104), record: Vec::new() };
+        assert_eq!(told(None, here, None), Some(None));
+        assert_eq!(told(Some(&known), here, Some(58104)), None, "nothing new");
+        assert_eq!(told(Some(&known), here, Some(52282)), Some(Some(52282)));
+        assert_eq!(told(Some(&known), here, None), None, "an older app, or one that has not been let in yet");
+        assert_eq!(told(Some(&known), there, None), Some(Some(58104)), "the port belongs to the phone and not to its address");
+        assert_eq!(told(Some(&known), here, Some(80)), None, "not a port of this kind");
+        assert_eq!(told(None, Ipv4Addr::new(192, 168, 1, 5), Some(58104)), None, "nobody vouches for it");
     }
 }

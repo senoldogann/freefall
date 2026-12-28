@@ -95,12 +95,12 @@ Run experiment 3 first. Only if it passes, offer 'Hızlı güvenlik kontrolü' a
 - **The route Anthropic names for plan users is `--safe-mode` with `-p` and `--system-prompt`. It switches off CLAUDE.md, memory, skills, hooks and MCP servers but keeps the plan sign-in.** (verified, official, 2026-08-17, the plan rests on it)
   Boris Cherny (collaborator) on issue 38022: '--safe-mode starts Claude Code with CLAUDE.md, auto memory, rules, skills, hooks, plugins, and MCP servers all disabled while authentication (including OAuth/keychain sign-in) works normally. Combine it with -p and, if you want a fully controlled prompt, --system-prompt.' It also disables the owner's guard hooks for that process, so this needs the owner's yes.
   Source: https://github.com/anthropics/claude-code/issues/38022
-- **The sign-in Freefall uses on this Mac ends between 2026-12-29 and 2027-01-01, and it belongs to a Claude Team account, not a personal Pro or Max plan.** (verified, measurement, 2026-12-25, the plan rests on it)
-  `claude auth status --text` on this Mac: 'Login method: Claude Team account ... Sign-in ends: between 2026-12-29 and 2027-01-01'. The JSON form says subscriptionType 'team'. The docs say 'Using Claude Code doesn't extend the login.'
-  Source: Local command on 2026-12-25; https://code.claude.com/docs/en/authentication#check-when-a-stored-login-ends
+- **A stored sign-in ends on a day of its own and does not get longer by being used.** (verified, official and measured, 2026-12-25, the plan rests on it)
+  The service reads the day every day (B4).
+  Source: https://code.claude.com/docs/en/authentication#check-when-a-stored-login-ends
 - **`claude setup-token` creates a one-year token for scripts that uses the plan. It is passed as CLAUDE_CODE_OAUTH_TOKEN and outranks the normal login. It fits an always-on service better than the short browser login.** (verified, official, read 2026-12-25)
   'For CI pipelines, scripts, or other environments where interactive browser login isn't available, generate a one-year OAuth token with claude setup-token ... requires a Pro, Max, Ultra, Team, or Enterprise plan.' `mac/src/brain.rs` clears the environment, so the variable would have to be passed on explicitly.
-  Source: https://code.claude.com/docs/en/authentication#generate-a-long-lived-token ; /Users/dogan/Desktop/Freefall/mac/src/brain.rs
+  Source: https://code.claude.com/docs/en/authentication#generate-a-long-lived-token ; mac/src/brain.rs
 - **The running `claude -p` process already reports what a settings screen needs: plan limit warnings with a reset time, and whether an API key or the plan is in use. `brain.rs` ignores both today.** (verified, sdk, read 2026-12-25)
   SDKRateLimitEvent: type 'rate_limit_event' with rate_limit_info { status: 'allowed' | 'allowed_warning' | 'rejected', resetsAt, utilization, errorCode }. The init message carries apiKeySource; 'none' means 'No API key. The session authenticates another way, such as a claude.ai login'.
   Source: https://code.claude.com/docs/en/agent-sdk/typescript
@@ -133,7 +133,7 @@ Run experiment 3 first. Only if it passes, offer 'Hızlı güvenlik kontrolü' a
   Source: https://developer.apple.com/private-cloud-compute/ ; https://developer.apple.com/documentation/foundationmodels/adding-server-side-intelligence-with-private-cloud-compute ; https://support.apple.com/en-us/121115 ; FoundationModels.swiftinterface in Xcode
 - **The project's own tests are the best speed evidence for this exact use. Sonnet 5.6 at low effort chose right in 40 of 40 Turkish decisions in 0.69 s, Haiku 5.5 in 40 of 40 in 0.59 s. Local Qwen3.5 4B reached 31 and Gemma 4 E2B 30 of 40. Haiku failed one of ten multi-step tasks and as judge let a wrong alarm be deleted.** (verified, code, 2026-12-24, the plan rests on it)
   docs/architecture.md, decision table; 'Claude's decision, network included: 0.8 s'. Comment in mac/src/consent.rs: 'The smaller Haiku was faster, but let the 09:50 alarm be deleted when the owner had said 06:41.' I tried to time first token separately; the Mac's bash-guard hook blocked that run, so I did not repeat it.
-  Source: /Users/dogan/Desktop/Freefall/docs/architecture.md ; /Users/dogan/Desktop/Freefall/mac/src/consent.rs
+  Source: docs/architecture.md ; mac/src/consent.rs
 - **Market-wide median time to first token, useful for ranking only because it mixes long prompts and all effort levels: Gemini 3.5 Flash-Lite 0.45 s, Gemini 3.1 Flash-Lite 0.51 s, Grok 4.7 0.90 s, Haiku 5.5 1.18 s, GPT-6 Luna 1.29 s, Sonnet 5.6 2.14 s, GPT-6.1 Sol 2.26 s, gpt-oss-120b on Groq 0.13 s.** (verified, measurement, 2026-12-25)
   P50 values shown on OpenRouter's model pages, with throughput of 203, 150, 66, 154, 112, 106, 46 and 544 tokens per second. A 30-token answer adds about 0.05 to 0.65 s. Freefall's own Sonnet figure is about three times better than the market median, which shows how much prompt size and effort matter.
   Source: https://openrouter.ai/google/gemini-3.5-flash-lite ; https://openrouter.ai/anthropic/claude-sonnet-5.6 ; https://openrouter.ai/anthropic/claude-haiku-5.5 ; https://openrouter.ai/openai/gpt-6-luna ; https://openrouter.ai/x-ai/grok-4.7
@@ -199,7 +199,7 @@ Run experiment 3 first. Only if it passes, offer 'Hızlı güvenlik kontrolü' a
   Source: https://support.apple.com/en-us/108411 ; https://support.apple.com/en-us/120340
 - **Today's gate has four holes. (1) Freefall's own app is not off limits to the agent. (2) `touch X Y` on a place without a label carries no risk unless a text field is filled. (3) Settings switches pass without a question. (4) There are no words for follow, like, join, install, sign up, sign in, sign out or grant.** (verified, code, 2026-12-25, the plan rests on it)
   main.rs: 'the home screen and Freefall itself are always fine'. serve.rs runs every task with Limits { may_change: true, apps: None }. agent.rs `touch` falls back to an empty label, and guard.rs returns a risk for an empty name only when a field has text. `set` on a switch only calls `press`. The phrase and stem lists in guard.rs cover paying, sending, deleting and calling. The files were being edited while I read them.
-  Source: /Users/dogan/Desktop/Freefall/mac/src/agent.rs ; /Users/dogan/Desktop/Freefall/mac/src/core/guard.rs ; /Users/dogan/Desktop/Freefall/mac/src/serve.rs ; /Users/dogan/Desktop/Freefall/mac/src/main.rs
+  Source: mac/src/agent.rs ; mac/src/core/guard.rs ; mac/src/serve.rs ; mac/src/main.rs
 
 ## Options
 
@@ -229,13 +229,10 @@ Run experiment 3 first. Only if it passes, offer 'Hızlı güvenlik kontrolü' a
 
 ## Open questions
 
-- Is it acceptable to run a personal phone agent on the company's Team seat? The commercial terms that cover Team say the services are 'not for consumer use', and I found no statement on this exact case. A personal Pro or Max sign-in in its own CLAUDE_CONFIG_DIR would avoid the question.
-- Is the owner an Owner or Primary Owner of that Team organization, and does he have a Standard or Premium seat? That decides whether the monthly API credits can be claimed and how large they are.
-- Which ChatGPT plan is behind the Codex login on this Mac? Only Go, Plus, Pro and Business are named for use in other apps. I found no statement about regional limits for Finland.
 - When will `--bare` become the default for `claude -p`? Anthropic names no date or version.
 - Does using Freefall as its only user count as 'making API Clients available to users in the EEA' under Google's terms? The text does not say. It decides whether the free quota of Gemini Decision 2 may be used.
 - Can a new Typesafe account be opened now, and does it need a card? Sources from December contradict each other.
-- How fast is GPT-6 Luna or Sol through a ChatGPT plan for a 2,500-token prompt from Finland? I found only market medians for mixed traffic.
+- How fast is GPT-6 Luna or Sol through a ChatGPT plan for a 2,500-token prompt? I found only market medians for mixed traffic.
 - Exact time to first token of `claude -p` for this prompt size: my measurement was blocked by the Mac's bash-guard hook. The existing lab/model-bench harness can record it if the owner agrees.
 - Is Stolen Device Protection on, and set to 'Always', on this phone? With it, iOS would enforce more of the handover rules itself.
 - How often does the current gate miss a risky control in the apps the owner really uses? Nobody has counted unlabeled buttons per app yet.

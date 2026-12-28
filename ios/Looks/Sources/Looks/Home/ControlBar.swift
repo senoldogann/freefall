@@ -6,6 +6,7 @@ struct ControlBar: View {
     let actions: HomeActions
     /// Nil if there is none, or nothing that can be done with it.
     let answer: OpenAnswer?
+    let isListeningOn: Bool
     @Environment(\.look) private var look
     @Environment(\.dynamicTypeSize) private var textSize
     @Namespace private var glass
@@ -31,7 +32,7 @@ struct ControlBar: View {
                 case .listening, .working:
                     wide("Durdur", .stop, action: actions.stop).surface(.control, in: shape).glassEffectID("first", in: glass)
                 case .idle, .landed, .failed:
-                    WritingField(text: $text, send: send, isWriting: $isWriting)
+                    WritingField(text: $text, isListeningOn: isListeningOn, send: send, isWriting: $isWriting)
                         .padding(.horizontal, 18)
                         .padding(.vertical, 6)
                         .frame(maxWidth: .infinity, minHeight: Self.height, alignment: .leading)
@@ -46,6 +47,7 @@ struct ControlBar: View {
             } }
         }
         .multilineTextAlignment(.center)
+        .onChange(of: isWriting) { _, isWriting in if isWriting { actions.beginWriting() } }
         .animation(look.motion.quick, value: flight.phase)
         .animation(look.motion.quick, value: text.isEmpty)
         .padding(.horizontal, 20)
@@ -89,6 +91,7 @@ struct ControlBar: View {
 
 private struct WritingField: View {
     @Binding var text: String
+    let isListeningOn: Bool
     let send: () -> Void
     var isWriting: FocusState<Bool>.Binding
     #if os(macOS)
@@ -99,7 +102,7 @@ private struct WritingField: View {
     #endif
 
     var body: some View {
-        let hint = Text("Ya da yaz").foregroundStyle(.soft)
+        let hint = Text(isListeningOn ? "Dinliyorum, devam et" : "Ya da yaz").foregroundStyle(.soft)
         if isPicture {
             hint
         } else {

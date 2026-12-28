@@ -19,6 +19,7 @@ pub use sketch::{Pressed, Sketch, Step, pressed, sketch, sketch_arriving};
 
 use self::names::is_of_interfaces;
 use self::sketch::{Named, Stand};
+use super::prompt::disarm;
 use super::words::fold;
 
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -241,7 +242,6 @@ struct Visit<'a> {
 }
 
 /// What led to the page that is seen next.
-#[derive(Clone)]
 enum Came<'a> {
     Opened,
     Found,
@@ -338,9 +338,6 @@ impl Finder<'_, '_> {
 
     /// Nobody pressed anything, but the page may have changed by itself, or its heading comes only now.
     fn stayed(&self, place: &Called) -> Option<Arrival> {
-        if let Some(tab) = self.tab() {
-            return surely(tab);
-        }
         let Some(heading) = &self.sketch.heading else { return surely(place.clone()) };
         match place {
             Called::Page(name) if fold(name) == fold(&heading.name) => surely(place.clone()),
@@ -388,24 +385,22 @@ impl Finder<'_, '_> {
 
     /// Which page this is. `None` if that cannot be told without saying more than allowed.
     fn arrival(&self, came: &Came<'_>) -> Option<Arrival> {
-        if let Came::Stayed(place) = came {
-            return self.stayed(place);
-        }
         if let Some(tab) = self.tab() {
             return surely(tab);
         }
         match came {
+            Came::Stayed(place) => self.stayed(place),
             Came::Opened if self.sketch.has_exit => self.known_heading().and_then(surely),
             Came::Opened => self.own_heading().map_or_else(|| self.first(), surely),
             Came::Found => surely(Called::Found),
             Came::Pressed(from, Pressed::Own(sign)) => match sign.kind {
                 Kind::Tab => surely(Called::Page(sign.name.clone())),
-                Kind::Search | Kind::Button if !sign.name.is_empty() => self.behind(from, sign),
+                Kind::Search | Kind::Button => self.behind(from, sign),
                 _ => self.stayed(from),
             },
             Came::Pressed(from, Pressed::Row) => self.of_row(from),
             Came::Pressed(from, _) if self.looks_like(from) => surely(from.clone()),
-            Came::Pressed(..) | Came::Unknown | Came::Stayed(_) => self.again().and_then(surely),
+            Came::Pressed(..) | Came::Unknown => self.again().and_then(surely),
         }
     }
 }
@@ -629,7 +624,7 @@ fn grown(place: Option<&Place>, visit: &Visit<'_>) -> Place {
         }
     });
     let kept = old.controls.iter().filter(|control| !there.contains(&control.sign)).cloned();
-    let mut controls: Vec<Control> = controls.collect::<Vec<_>>().into_iter().chain(kept).collect();
+    let mut controls: Vec<Control> = controls.chain(kept).collect();
     // what is new comes before what only stood there once before, or a full page would never learn
     controls.sort_by_key(|control| std::cmp::Reverse((control.is_proven, there.contains(&control.sign), control.visits)));
     controls.truncate(MOST_CONTROLS);
@@ -798,9 +793,9 @@ pub const NOT_ALL: &str = "(not in this map: filters, lists and buttons inside t
 /// The map of an app as the model reads it, the pages that were used most first. `None` if there is nothing to tell yet.
 pub fn describe(atlas: &Atlas, app: &str, app_name: &str) -> Option<String> {
     let map = atlas.maps.iter().find(|map| map.app == app)?;
-    let tabs: Vec<String> = map.tabs.iter().map(|tab| format!("\"{}\"", tab.name)).collect();
+    let tabs: Vec<String> = map.tabs.iter().map(|tab| format!("\"{}\"", disarm(&tab.name))).collect();
     let tabs = if tabs.is_empty() { String::new() } else { format!("\ntabs: {}", tabs.join(", ")) };
-    let (start, end) = (format!("<map>\n{app_name}{tabs}"), format!("\n{NOT_ALL}\n</map>"));
+    let (start, end) = (format!("<map>\n{}{tabs}", disarm(app_name)), format!("\n{NOT_ALL}\n</map>"));
     let mut places: Vec<&Place> = map.places.iter().filter(|place| place.controls.iter().any(Control::is_told)).collect();
     places.sort_by_key(|place| std::cmp::Reverse(place.visits));
     let text = places.iter().fold(start, |text, place| {
@@ -808,7 +803,7 @@ pub fn describe(atlas: &Atlas, app: &str, app_name: &str) -> Option<String> {
         controls.sort_by_key(|control| std::cmp::Reverse((control.is_proven, control.visits)));
         let room = LONGEST_TOLD.saturating_sub(text.chars().count() + end.chars().count());
         // what does not fit is left out, the least used first
-        let lines = (1..=controls.len()).rev().map(|many| format!("\n{}: {}", place.called.name(), controls[..many].iter().map(|control| control.describe()).collect::<Vec<_>>().join("; ")));
+        let lines = (1..=controls.len()).rev().map(|many| format!("\n{}: {}", disarm(&place.called.name()), controls[..many].iter().map(|control| disarm(&control.describe())).collect::<Vec<_>>().join("; ")));
         match lines.into_iter().find(|line| line.chars().count() <= room) {
             Some(line) => text + &line,
             None => text,

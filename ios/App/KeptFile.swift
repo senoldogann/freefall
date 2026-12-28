@@ -14,6 +14,10 @@ struct KeptFile<Content: Codable & Sendable>: Sendable {
 
     init(_ name: String) { file = .applicationSupportDirectory.appending(path: name) }
 
+    init(at file: URL) { self.file = file }
+
+    var isThere: Bool { FileManager.default.fileExists(atPath: file.path) }
+
     func read() -> Reading {
         do {
             let bytes = try Data(contentsOf: file)
@@ -26,9 +30,17 @@ struct KeptFile<Content: Codable & Sendable>: Sendable {
     }
 
     @concurrent
-    func write(_ content: Content) async throws {
+    func write(_ content: Content) async throws { try put(content) }
+
+    /// Gone from the disk, not only emptied. Nothing there is already gone.
+    func erase() throws {
+        do { try FileManager.default.removeItem(at: file) } catch CocoaError.fileNoSuchFile {}
+    }
+
+    /// The same for whoever may not go on before it is on the disk.
+    func put(_ content: Content) throws {
         // iOS does not make this folder by itself
-        try FileManager.default.createDirectory(at: .applicationSupportDirectory, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
         try JSONEncoder().encode(content).write(to: file, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
         // every writing makes a new file
         var (file, values) = (file, URLResourceValues())

@@ -13,11 +13,10 @@ use freefall::brain::BrainError;
 use freefall::consent::{Consent, Inquiry, Judge};
 use freefall::core::atlas::{Atlas, Told};
 use freefall::core::guard::{Limits, Mode};
-use freefall::core::job::Job;
 use freefall::jobs::Book;
 use freefall::ports::Mind;
 use freefall::seal::Seal;
-use freefall::store::{Keep, Layouts, Plans, StoreError};
+use freefall::store::{Layouts, Passing, Plans};
 use phone::{Fate, World};
 use tokio::sync::{mpsc, oneshot, watch};
 
@@ -34,19 +33,6 @@ impl Mind for Script {
     }
 }
 
-#[derive(Default)]
-struct Shelf(Vec<Job>);
-
-impl Keep for Shelf {
-    fn all(&self) -> &[Job] {
-        &self.0
-    }
-
-    fn replace(&mut self, jobs: Vec<Job>) -> Result<(), StoreError> {
-        self.0 = jobs;
-        Ok(())
-    }
-}
 
 struct Case {
     mode: Mode,
@@ -59,14 +45,14 @@ struct Case {
 
 /// How it ended and what the owner was asked. He says no to everything, but shows his face when he is told to.
 async fn run(case: Case, world: &World) -> (Outcome, Vec<Inquiry>) {
-    let (fate, catalog, mut shelf) = (Fate::new(&[]), phone::catalog(), Shelf::default());
+    let (fate, catalog, mut shelf) = (Fate::new(&[]), phone::catalog(), Passing::default());
     let seal = Seal::new(&[7; 32]);
     let (mut plans, mut layouts) = (Plans::load_from(&phone::nowhere(), &seal).expect("no plans"), Layouts::load_from(&phone::nowhere(), &seal).expect("nothing kept"));
     let (mut brain, mut judge) = (Script(case.lines.iter().copied().collect()), Judge::new(Script(case.opinions.iter().copied().collect())));
     let (ask, mut questions) = mpsc::unbounded_channel::<(Inquiry, oneshot::Sender<bool>)>();
     let (_stop, stopped) = watch::channel(false);
     let task = Task {
-        request: case.said, words: case.said, plans: &mut plans, layouts: &mut layouts, facts: Vec::new(), before: String::new(), atlas: &Atlas::default(), told: &mut Told::new(), his: Vec::new(), is_following: false, known: Vec::new(), limits: Limits { may_change: true, apps: None },
+        request: case.said, words: case.said, plans: &mut plans, layouts: &mut layouts, facts: Vec::new(), before: String::new(), atlas: &Atlas::default(), told: &mut Told::new(), his: Vec::new(), is_following: false, is_called: true, known: Vec::new(), limits: Limits { may_change: true, apps: None },
         consent: Consent { mode: case.mode, judge: Some(&mut judge), owner: case.is_somebody_there.then_some(ask) }, book: Book::new(&mut shelf, "a1", case.said, None), hands: None, web: None, stopped,
     };
     let watching = world.clone();

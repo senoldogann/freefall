@@ -10,13 +10,15 @@ public struct Ending: Sendable {
     var sinceVoice: Duration
     /// It is quiet at this very moment.
     var isQuiet: Bool
+    /// How long he has to begin.
+    var patience: Duration
 
-    public init(isEmpty: Bool, isClear: Bool, sinceWord: Duration, sinceVoice: Duration, isQuiet: Bool) {
-        (self.isEmpty, self.isClear, self.sinceWord, self.sinceVoice, self.isQuiet) = (isEmpty, isClear, sinceWord, sinceVoice, isQuiet)
+    public init(isEmpty: Bool, isClear: Bool, sinceWord: Duration, sinceVoice: Duration, isQuiet: Bool, patience: Duration) {
+        (self.isEmpty, self.isClear, self.sinceWord, self.sinceVoice, self.isQuiet, self.patience) = (isEmpty, isClear, sinceWord, sinceVoice, isQuiet, patience)
     }
 
-    /// Whoever begins to listen and hears nothing waits this long.
-    static let mostSilence = Duration.seconds(8)
+    /// Whoever was called and hears nothing waits this long.
+    public static let patience = Duration.seconds(8)
     /// A request that makes sense in every word is complete; nobody has to wait whether more comes.
     static let shortPause = Duration.milliseconds(400)
     /// The words follow the voice, and the last ones sometimes change once more.
@@ -30,7 +32,8 @@ public struct Ending: Sendable {
     /// between two syllables, so a short step without a word says nothing, not even about a request that is clear: more may be
     /// on its way, as in "yarın hava nasıl olursa olsun koşuya çıkacağım".
     public var isOver: Bool {
-        if isEmpty { return sinceWord > Self.mostSilence }
+        // the first word is written down some tenths of a second after the voice
+        if isEmpty { return sinceWord > patience && sinceVoice > Self.pause || sinceWord > patience + Self.mostWithoutNews }
         if isClear, sinceVoice > Self.shortPause, sinceWord > Self.timeToCorrect { return true }
         return isQuiet && sinceWord > Self.pause || sinceWord > Self.mostWithoutNews
     }

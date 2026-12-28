@@ -9,7 +9,7 @@ use idevice::IdeviceError;
 
 use crate::remote;
 use crate::store::{self, StoreError};
-use crate::way::{self, Kind, Way, WayError};
+use crate::way::{self, WayError};
 
 mod delivery;
 pub use delivery::put;
@@ -42,16 +42,20 @@ pub enum SetupError {
     Store(#[from] StoreError),
 }
 
+/// Has the phone on the cable know this Mac, and keeps what lets it in. A record from before is replaced only once the phone has taken the
+/// new one.
+pub async fn introduce(udid: &str) -> Result<(), SetupError> {
+    let door = way::on_cable(udid).await?;
+    way::allow_network(&door).await?;
+    store::keep_introduction(udid, &remote::introduce(&door).await?)?;
+    Ok(())
+}
+
 /// Copies this program to a place where rebuilding does not disturb it and has macOS keep it running.
 pub async fn install(udid: &str) -> Result<(), SetupError> {
     // a phone that knows this Mac does not have to be there, so a new version can be installed while its owner is away
-    if store::introduction(udid).is_none() {
-        let (door, kind) = Way::new(udid, None).door().await?;
-        // a phone that answers over the network allows it already
-        if kind == Kind::Cable {
-            way::allow_network(&door).await?;
-        }
-        store::keep_introduction(udid, &remote::introduce(door.as_ref()).await?)?;
+    if store::introduction(udid)?.is_none() {
+        introduce(udid).await?;
     }
     let (folder, agent) = (store::folder(), agent());
     let program = folder.join("freefall");

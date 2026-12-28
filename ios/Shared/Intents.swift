@@ -18,10 +18,15 @@ struct TalkIntent: AudioRecordingIntent, LiveActivityIntent {
     func perform() async throws -> some IntentResult {
         #if FREEFALL_APP
         do {
-            try await Assistant.shared.pressBehindOthers()
-        } catch Ear.Failure.closed {
-            try await continueInForeground(alwaysConfirm: false)
-            try await Assistant.shared.visitor.press(on: "a button, in front")
+            do {
+                try await Assistant.shared.pressBehindOthers()
+            } catch Ear.Failure.closed {
+                try await continueInForeground(alwaysConfirm: false)
+                try await Assistant.shared.visitor.press(on: "a button, in front")
+            }
+        } catch {
+            Assistant.shared.tellWhyNot(error)
+            throw error
         }
         #endif
         return .result()
@@ -46,6 +51,8 @@ struct StopIntent: LiveActivityIntent {
 struct ConsentIntent: LiveActivityIntent {
     static let title: LocalizedStringResource = "Freefall'a cevap ver"
     static let isDiscoverable = false
+    /// Whoever holds the locked phone sees the question, too.
+    static let authenticationPolicy: IntentAuthenticationPolicy = .requiresAuthentication
 
     @Parameter(title: "İzin ver")
     var isGiven: Bool

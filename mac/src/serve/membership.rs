@@ -73,7 +73,21 @@ impl Service {
 
     /// Why whoever thinks did not answer, for the owner.
     pub(super) fn why_silent(&self, error: &BrainError) -> String {
-        let notice = self.notices().into_iter().next().filter(|_| error.trouble() != Trouble::Costs);
-        notice.unwrap_or_else(|| explain(self.brains.provider(), error.trouble()))
+        let trouble = error.trouble();
+        if !matches!(trouble, Trouble::Costs | Trouble::Declined) {
+            // a limit on his own plan is told with the time it comes back; a closed session is told first, waiting fixes nothing there
+            let closed = self.sign_in.as_ref().is_some_and(|sign_in| !sign_in.logged_in);
+            if !closed
+                && self.brains.provider() == Provider::ClaudePlan
+                && matches!(trouble, Trouble::Limit { .. } | Trouble::Wait { .. })
+                && let Some(sentence) = self.talk.current.allowance().used_up_sentence(&Zoned::now())
+            {
+                return sentence;
+            }
+            if let Some(notice) = self.notices().into_iter().next() {
+                return notice;
+            }
+        }
+        explain(self.brains.provider(), trouble)
     }
 }

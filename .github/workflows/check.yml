@@ -1,13 +1,15 @@
-# Everything that can be checked without the owner's phone. It is started by hand, because a minute on one of GitHub's Macs
-# counts ten times and the plan has 2,000 a month: gh workflow run check.yml --ref <branch>
+# Everything that can be checked without the owner's phone. Standard machines of GitHub, Macs too, cost a public repository nothing; five Macs run
+# at once. It runs for every pull request, and for a branch by hand: gh workflow run check.yml --ref <branch>
 name: check
 on:
+  pull_request:
+    paths-ignore: ["**.md", "LICENSE", "licenses/**"]
   workflow_dispatch:
     inputs:
       part:
         description: What to check
         type: choice
-        options: [all, mac, packages, app]
+        options: [all, mac, tailnet, packages, app]
         default: all
 concurrency:
   group: check-${{ github.ref }}-${{ inputs.part }}
@@ -20,8 +22,29 @@ env:
   DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
 
 jobs:
+  changes:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      mac: ${{ steps.parts.outputs.mac }}
+      tailnet: ${{ steps.parts.outputs.tailnet }}
+      packages: ${{ steps.parts.outputs.packages }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 2
+          sparse-checkout: .github
+      - id: parts
+        # Compare the tested merge with its base, including deleted paths.
+        shell: bash
+        run: git diff --no-renames --name-only -z HEAD^1 HEAD | bash .github/check-parts.sh >> "$GITHUB_OUTPUT"
+
   mac:
-    if: inputs.part == 'all' || inputs.part == 'mac'
+    needs: changes
+    if: >-
+      !cancelled() && (needs.changes.result == 'failure' || needs.changes.outputs.mac == 'true' ||
+      inputs.part == 'all' || inputs.part == 'mac')
     runs-on: xcode-27
     timeout-minutes: 20
     defaults:
@@ -37,43 +60,74 @@ jobs:
             ~/Library/Caches/freefall/target
           key: mac-${{ hashFiles('mac/Cargo.lock') }}
           restore-keys: mac-
-      - uses: actions/setup-go@v5
-        with:
-          go-version-file: tailnet/go.mod
-          cache-dependency-path: tailnet/go.sum
       - run: echo "CARGO_TARGET_DIR=$HOME/Library/Caches/freefall/target" >> "$GITHUB_ENV"
       - run: cargo clippy --all-targets -- -D warnings
       - run: cargo test
       - run: cargo test --manifest-path vendor/jktcp/Cargo.toml
       - run: cargo test --manifest-path ../route/Cargo.toml
-      - run: cd ../tailnet && GOTOOLCHAIN=auto go vet . && GOTOOLCHAIN=auto go test . -run TestPhone -count=1 -timeout 120s
+
+  # changes seldom, and needs a Mac: the network code under it is another one on Linux
+  tailnet:
+    needs: changes
+    if: >-
+      !cancelled() && (needs.changes.result == 'failure' || needs.changes.outputs.tailnet == 'true' ||
+      inputs.part == 'all' || inputs.part == 'tailnet')
+    runs-on: xcode-27
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: tailnet
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: tailnet/go.mod
+          cache-dependency-path: tailnet/go.sum
+      - run: GOTOOLCHAIN=auto go vet .
+      - run: GOTOOLCHAIN=auto go test . -run TestPhone -count=1 -timeout 120s
 
   packages:
-    if: inputs.part == 'all' || inputs.part == 'packages'
+    needs: changes
+    if: >-
+      !cancelled() && (needs.changes.result == 'failure' || needs.changes.outputs.packages == 'true' ||
+      inputs.part == 'all' || inputs.part == 'packages')
     runs-on: xcode-27
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v5
       - uses: actions/cache@v4
         with:
-          path: |
-            ios/Reflex/.build
-            ios/Looks/.build
-          key: packages-${{ hashFiles('ios/Reflex/Package.swift', 'ios/Looks/Package.swift') }}
-          restore-keys: packages-
+          # not that of the looks: it remembers where the Metal compiler was mounted, which is another place on the next machine
+          path: ios/Reflex/.build
+          key: reflex-${{ hashFiles('ios/Reflex/Package.swift') }}
+          restore-keys: reflex-
+      # The tests of the looks draw, and one process draws on one core only. The last of the three takes whatever the other two leave out,
+      # so a new test always runs. SwiftPM lets several work on one build only without its lock; nothing is built any more then.
       - name: Test Reflex and Looks in parallel
         run: |
-          swift test --package-path ios/Reflex &
-          p1=$!
-          swift test --package-path ios/Looks &
-          p2=$!
-          s1=0; s2=0
-          wait $p1 || s1=$?
-          wait $p2 || s2=$?
-          test "$s1" -eq 0 -a "$s2" -eq 0
+          # on 2026-12-27 the first of all Metal files failed twice without a word. A guess: Xcode loads the Metal toolchain when it is first used
+          xcrun metal --version
+          swift build --build-tests --package-path ios/Reflex &
+          pids=($!)
+          swift build --build-tests --package-path ios/Looks &
+          pids+=($!)
+          failed=0
+          for pid in "${pids[@]}"; do wait "$pid" || failed=1; done
+          test "$failed" -eq 0
+          looks() { swift test --skip-build --ignore-lock --package-path ios/Looks "$@"; }
+          swift test --skip-build --package-path ios/Reflex &
+          pids=($!)
+          looks --filter 'BackdropTests/text' &
+          pids+=($!)
+          looks --filter 'BackdropTests/answers' &
+          pids+=($!)
+          looks --skip 'BackdropTests/text' --skip 'BackdropTests/answers' &
+          pids+=($!)
+          for pid in "${pids[@]}"; do wait "$pid" || failed=1; done
+          test "$failed" -eq 0
 
   app:
-    if: inputs.part == 'all' || inputs.part == 'app'
+    if: github.event_name == 'pull_request' || inputs.part == 'all' || inputs.part == 'app'
     runs-on: xcode-27
     timeout-minutes: 30
     steps:
@@ -94,7 +148,19 @@ jobs:
           path: ~/Library/Caches/freefall/sim-dd
           key: app-sim-dd-${{ hashFiles('ios/project.yml', 'ios/Reflex/Package.swift', 'ios/Looks/Package.swift') }}
           restore-keys: app-sim-dd-
+      # Only reuse a simulator archive built from the same sources, flags and SDK.
+      - id: sdk
+        run: |
+          sdk=$(xcrun --sdk iphonesimulator --show-sdk-build-version)
+          test -n "$sdk"
+          echo "build=$sdk" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v4
+        id: tailnet
+        with:
+          path: ~/Library/Caches/freefall/target-tailnet/iphonesimulator/libfreefall_tailnet.a
+          key: tailnet-sim-${{ runner.arch }}-${{ env.DEVELOPER_DIR }}-${{ steps.sdk.outputs.build }}-${{ hashFiles('tailnet/**', 'tools/env.sh') }}
       - uses: actions/setup-go@v5
+        if: steps.tailnet.outputs.cache-hit != 'true'
         with:
           go-version-file: tailnet/go.mod
           cache-dependency-path: tailnet/go.sum
@@ -110,10 +176,19 @@ jobs:
             --config 'profile.release.codegen-units=16' \
             --config 'profile.release.opt-level=0'
       - name: Build what lives in the tunnel for a simulator
+        # making it small takes most of the time, and only the tunnel on the phone has to be
+        env:
+          CARGO_PROFILE_RELEASE_LTO: 'off'
+          CARGO_PROFILE_RELEASE_CODEGEN_UNITS: '16'
+          CARGO_PROFILE_RELEASE_OPT_LEVEL: '0'
         run: |
           touch tools/local.env
-          zsh -c 'source tools/env.sh; trap - EXIT INT TERM; build_route aarch64-apple-ios-sim && build_tailnet iphonesimulator'
+          zsh -c 'source tools/env.sh; trap - EXIT INT TERM; build_route aarch64-apple-ios-sim'
+      - name: Build the private network for a simulator
+        if: steps.tailnet.outputs.cache-hit != 'true'
+        run: zsh -c 'source tools/env.sh; trap - EXIT INT TERM; build_tailnet iphonesimulator'
       - name: Test the app in a simulator
+        # the icons to choose from take most of the build and no test looks at them; the build for the phone has all of them
         working-directory: ios
         run: |
           xcodegen generate --quiet
@@ -129,6 +204,7 @@ jobs:
             ONLY_ACTIVE_ARCH=YES \
             COMPILER_INDEX_STORE_ENABLE=NO \
             ASSETCATALOG_COMPILER_OPTIMIZATION=time \
+            EXCLUDED_SOURCE_FILE_NAMES='Icon-*.icon' \
             2>&1 | grep -E "error:|✔|✘|crash|\*\*"
           test "${PIPESTATUS[0]}" = 0
       - uses: actions/upload-artifact@v4

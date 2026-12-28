@@ -99,6 +99,12 @@ impl Catalog {
         self.apps.iter().find(|(app, _)| app.bundle_id == bundle_id).map(|(app, own)| own.unwrap_or(&app.name))
     }
 
+    /// Every app with this whole name, whether by its display name or the name the owner uses.
+    pub(crate) fn exactly_called(&self, name: &str) -> impl Iterator<Item = &App> {
+        let wanted = fold(name);
+        self.apps.iter().filter(move |(app, own)| fold(&app.name) == wanted || own.is_some_and(|own| fold(own) == wanted)).map(|(app, _)| app)
+    }
+
     /// Links the model can use, one line for each app.
     pub fn links(&self) -> Vec<String> {
         links::known(self.apps.iter().map(|(app, own)| (own.unwrap_or(&app.name), app)))

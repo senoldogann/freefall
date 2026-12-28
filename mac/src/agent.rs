@@ -14,6 +14,7 @@ mod proof;
 mod travel;
 mod write;
 
+use std::collections::HashSet;
 use std::time::Duration;
 
 use tokio::sync::{mpsc, oneshot, watch};
@@ -25,7 +26,7 @@ use crate::ax::{self, AxError, Element, ObjectRef};
 use crate::brain::BrainError;
 use crate::core::action::{self, Action, Aim, Unreadable};
 use crate::core::atlas::{self, Atlas, Said, Told};
-use crate::core::catalog::Catalog;
+use crate::core::catalog::{App, Catalog};
 use crate::core::command::{Command, Place};
 use crate::core::conceal;
 use crate::consent::Consent;
@@ -46,8 +47,13 @@ use crate::watch::Looked;
 use crate::web::Web;
 pub use proof::Proof;
 
-/// A task that is not done after this many looks at the screen will not get done.
-const MOST_CALLS: usize = 25;
+/// So many looks in a row without a page that was not seen before, and a task will not get done.
+const MOST_IN_VAIN: usize = 12;
+/// A task ends after so many looks, whatever it found: a page that moves by itself is always a new one.
+const MOST_CALLS: usize = 80;
+/// Stands under the page of the last look, so that a request that got stuck is not just over: he hears where it stands, and what he can do himself
+/// he does, and it goes on after him.
+const LAST_LOOK: &str = "\nThis is the last look. Write one line and nothing after it: done only if all of it is done; need hand \"...\", or need with another KIND, if the owner can take the next step himself, and you go on after him; else fail. Say in it to him, in a few plain words of his language (\"sen\" and not \"siz\"), how far it came and what is missing.";
 const MOST_DENIALS: usize = 2;
 /// How long something may take to appear by itself on a page that holds still.
 const PATIENCE: Duration = Duration::from_millis(900);
@@ -111,6 +117,8 @@ pub struct Task<'a, M> {
     pub layouts: &'a mut Layouts,
     /// What is remembered about the owner and fits this.
     pub facts: Vec<String>,
+    /// He called for it. Otherwise it was heard after an answer and may have been said to somebody else (`prompt::NOT_CALLED`).
+    pub is_called: bool,
     /// What he said last and what he heard (`prompt::before`).
     pub before: String,
     /// The maps of his apps, and those that this conversation has heard.
@@ -142,7 +150,16 @@ pub struct Errand {
     /// The app carries out each number once and answers it as often as it is asked.
     pub id: String,
     pub order: Order,
-    pub reply: oneshot::Sender<Result<String, String>>,
+    pub reply: OrderReply,
+}
+
+pub struct OrderReply(pub(crate) oneshot::Sender<order::Receipt>);
+
+impl OrderReply {
+    /// An ordinary answer, including a refusal before an order could be sent.
+    pub fn send(self, answer: Result<String, String>) -> Result<(), order::Receipt> {
+        self.0.send(order::Receipt { is_done: answer.is_ok(), text: answer.unwrap_or_else(|why| why), prior_unknown: false })
+    }
 }
 
 /// How a task went.
@@ -162,6 +179,8 @@ pub struct Report {
     pub gap: Option<usize>,
     /// What was seen of the apps on the way, for their maps.
     pub steps: Vec<atlas::Step>,
+    /// The apps the phone told of when a name was not in the catalog, so the next request knows them at once.
+    pub apps: Option<Vec<App>>,
 }
 
 /// Where the next line comes from.
@@ -213,7 +232,8 @@ pub enum Event {
     Starting { what: String, doing: Doing },
     /// A question to the model was answered with its first line after this long.
     Thought { ms: f64 },
-    Step { line: String, ms: f64, problem: Option<String> },
+    /// `named` is the same line with the names of what it spoke of by number.
+    Step { line: String, named: String, ms: f64, problem: Option<String> },
     /// The screen the model is about to be shown.
     Shown { screen: String },
     /// iOS waits for the owner's face to sign in to this site or app.
@@ -293,7 +313,10 @@ enum Next {
 
 pub struct Agent<'a, D, M> {
     phone: &'a mut D,
-    catalog: &'a Catalog,
+    catalog: Catalog,
+    /// Whether the phone was already asked what apps it has in this request. Once is enough.
+    has_asked_for_apps: bool,
+    fresh_apps: Option<Vec<App>>,
     task: Task<'a, M>,
     record: Record,
     /// The latest reading of the screen.
@@ -311,6 +334,8 @@ pub struct Agent<'a, D, M> {
     left_writing: Option<Instant>,
     /// Something was written, set or done that cannot be undone, so that the result has to be checked.
     has_changed_something: bool,
+    /// The page before the last press that something may come of for good. What stood there then shows nothing about it.
+    pressed_on: Option<Screen>,
     /// An app was just opened and may show the page the owner left it at.
     is_just_opened: bool,
     /// What was pressed last without any effect on the screen.
@@ -339,6 +364,10 @@ pub struct Agent<'a, D, M> {
     told: Vec<String>,
     /// Whom the owner means by the names he said, once the phone has told.
     people: Vec<(String, String)>,
+    /// Those of them whom his contacts do not know: the app is searched once for them, and its list is not gone through.
+    strangers: Vec<String>,
+    /// Searches already written into an app and the words they were for, so the same are not written twice.
+    searches: Vec<(String, String)>,
     /// Whatever he said and had written, so that nothing of it gets into a map.
     said: Said,
     steps: Vec<atlas::Step>,
@@ -355,25 +384,20 @@ pub async fn read(phone: &impl Device, owner: &str, last: &Screen) -> Result<Scr
 /// The same for a page that was read already.
 pub fn shown(phone: &impl Device, page: ax::Page, owner: &str) -> Screen {
     let ax::Page { elements, bundle_id } = page;
-    let (elements, has_secret) = phone.conceal(elements, conceal::asks_for_code(owner));
+    let conceal::Concealed { elements, has_secret, has_masked_number } = phone.conceal(elements, conceal::asks_for_code(owner));
     let name = elements.first().map(|root| root.label.clone()).unwrap_or_default();
     if bundle_id == guard::VAULT {
         return Screen { app: name, bundle_id, has_secret: true, ..Screen::default() };
     }
-    Screen { bundle_id, has_secret, ..screen::encode(&name, &elements) }
+    Screen { bundle_id, has_secret, has_masked_number, ..screen::encode(&name, &elements) }
 }
 
 /// How many places are asked about in Control Center, which has four columns, and in a list.
-const CONTROLS: (u32, u32) = (4, 11);
+pub(crate) const CONTROLS: (u32, u32) = (4, 11);
 const LIST: (u32, u32) = (2, 18);
 
-/// Reads what iOS has laid over an app. It stands in no list; only who asks what is at a place finds it. `None` if nothing lies there.
-/// Over the home screen it is a part of that page.
-async fn read_panel(phone: &impl Device, owner: &str, panel: Place) -> Result<Option<Screen>, AxError> {
-    phone.read_panel(owner, panel).await
-}
-
-/// Default implementation of `Device::read_panel` over raw `Translator` calls.
+/// Default implementation of `Device::read_panel` over raw `Translator` calls. It stands in no list; only who asks what is at a place finds it. `None` if
+/// nothing lies there. Over the home screen it is a part of that page.
 pub async fn scan_panel(phone: &impl Device, owner: &str, panel: Place) -> Result<Option<Screen>, AxError> {
     let root = ax::front_app(phone.eyes()).await?;
     let (below, app) = tokio::join!(ax::look_at(phone.eyes(), root), ax::bundle_id(phone.eyes(), root));
@@ -388,8 +412,8 @@ pub async fn scan_panel(phone: &impl Device, owner: &str, panel: Place) -> Resul
         return Ok(None);
     }
     let elements = std::iter::once(below).chain(elements.iter().filter(is_of_ios).cloned()).collect();
-    let (elements, has_secret) = phone.conceal(elements, conceal::asks_for_code(owner));
-    Ok(Some(Screen { bundle_id: HOME_SCREEN.into(), has_secret, ..screen::encode(name, &elements) }))
+    let conceal::Concealed { elements, has_secret, has_masked_number } = phone.conceal(elements, conceal::asks_for_code(owner));
+    Ok(Some(Screen { bundle_id: HOME_SCREEN.into(), has_secret, has_masked_number, ..screen::encode(name, &elements) }))
 }
 
 /// The map of the app a request names, or else of the one on the screen, if this conversation has not heard it yet, and which it has
@@ -447,7 +471,7 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
             },
         };
         // he looks at what he names, so nobody is asked where it is
-        if !is_asked && task.known.is_empty() && task.request == task.words {
+        if !is_asked && task.is_called && task.known.is_empty() && task.request == task.words {
             task.known = abilities::at_hand(task.words, &now).unwrap_or_default();
         }
         Self::new(phone, catalog, task, now, notify).solve(brain, is_asked).await
@@ -456,9 +480,29 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
     fn new(phone: &'a mut D, catalog: &'a Catalog, task: Task<'a, M>, now: Screen, notify: &'a (dyn Fn(Event) + Sync)) -> Self {
         let said = task.facts.iter().chain(&task.his).fold(Said::new(&[task.request, task.words]), |said, text| said.and(text));
         Self {
-            phone, catalog, task, record: Record::default(), now, panel: None, is_unseen: false, moving: None, early: None, left_writing: None, has_changed_something: false, is_just_opened: false, unmoved: None, switched: Vec::new(), gap: None, written: Vec::new(),
-            trail: Vec::new(), way: Vec::new(), was_harmless: false, denials: 0, calls: MOST_CALLS, parts: Vec::new(), misfits: 0, told: Vec::new(), people: Vec::new(), said, steps: Vec::new(), notify,
+            phone, catalog: catalog.clone(), has_asked_for_apps: false, fresh_apps: None, task, record: Record::default(), now, panel: None, is_unseen: false, moving: None, early: None, left_writing: None, has_changed_something: false, pressed_on: None, is_just_opened: false, unmoved: None, switched: Vec::new(), gap: None, written: Vec::new(),
+            trail: Vec::new(), way: Vec::new(), was_harmless: false, denials: 0, calls: MOST_CALLS, parts: Vec::new(), misfits: 0, told: Vec::new(), people: Vec::new(), strangers: Vec::new(), searches: Vec::new(), said, steps: Vec::new(), notify,
         }
+    }
+
+    /// The app of this name. One the catalog does not know may only have been installed since it was told:
+    /// then the phone tells its apps once, and only then is the name refused.
+    async fn app_named(&mut self, name: &str) -> Option<App> {
+        if let Some(app) = self.catalog.find(name) {
+            return Some(app.clone());
+        }
+        if !self.has_asked_for_apps {
+            self.has_asked_for_apps = true;
+            match self.phone.apps().await {
+                Ok(apps) if !apps.is_empty() => {
+                    self.catalog = Catalog::new(apps.clone());
+                    self.fresh_apps = Some(apps);
+                }
+                Ok(_) => tracing::warn!("the phone told no apps at all"),
+                Err(error) => tracing::warn!(%error, "the apps could not be asked"),
+            }
+        }
+        self.catalog.find(name).cloned()
     }
 
     async fn solve(&mut self, brain: &mut M, is_asked: bool) -> Result<Report, AgentError> {
@@ -480,16 +524,23 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
         if !is_asked || has_habit {
             let maps = self.new_maps(self.task.request);
             let screen = self.phone.is_in_reach().then_some(&self.now);
-            message = Some(first_message(self.task.request, self.task.is_following, self.catalog, self.task.plans, &self.task.facts, &self.task.before, &maps, screen) + &before);
+            message = Some(first_message(self.task.request, self.task.is_following, &self.catalog, self.task.plans, &self.task.facts, &self.task.before, &maps, screen) + &before);
         }
         let mut picture = None;
-        for thoughts in 1..=self.calls {
+        let (mut seen, mut in_vain) = (HashSet::from([screen::render(&self.now)]), 0);
+        let mut is_last = false;
+        let mut thoughts = 0;
+        loop {
+            thoughts += 1;
             if let Some(message) = message.take() {
                 brain.ask(&message, picture.take().as_deref()).await?;
             }
             let mut walk = self.walk(Lines::Model(brain)).await?;
             if let Some(outcome) = walk.end {
                 return Ok(self.report(outcome, thoughts, is_out_of_date));
+            }
+            if is_last {
+                return Ok(self.report(Outcome::Failed(format!("{thoughts} kez baktım, tamamlayamadım")), thoughts, is_out_of_date));
             }
             self.rest().await?;
             self.survey();
@@ -499,8 +550,13 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
                     walk.results.push(NO_PICTURE.into());
                     None
                 }
+                true if self.now.has_masked_number => {
+                    walk.results.push(NO_PICTURE_OF_NUMBER.into());
+                    None
+                }
                 true => match self.phone.picture().await {
                     Ok(picture) => Some(picture),
+                    Err(PhoneError::OutOfReach) => return Err(PhoneError::OutOfReach.into()),
                     // most pages can be gone on with all the same, and a request must not end for this
                     Err(error) => {
                         tracing::warn!(%error, "no picture");
@@ -515,14 +571,16 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
             }
             let (shown, maps) = (screen::render(&self.now), self.new_maps(""));
             let view = if self.phone.is_in_reach() { View::Screen(&shown) } else { View::Nothing };
-            message = Some(format!("{}\n{maps}{}", walk.results.join("\n"), view.text()));
+            in_vain = if seen.insert(shown.clone()) { 0 } else { in_vain + 1 };
+            is_last = in_vain == MOST_IN_VAIN || thoughts + 1 == self.calls;
+            let end = if is_last { LAST_LOOK } else { "" };
+            message = Some(format!("{}\n{maps}{}{end}", walk.results.join("\n"), view.text()));
         }
-        Ok(self.report(Outcome::Failed(format!("{} kez baktım, tamamlayamadım", self.calls)), self.calls, is_out_of_date))
     }
 
     fn report(&mut self, outcome: Outcome, thoughts: usize, is_out_of_date: bool) -> Report {
         self.glimpse_end();
-        Report { steps: std::mem::take(&mut self.steps), outcome, way: std::mem::take(&mut self.way), page: screen::render(&self.now), thoughts, is_out_of_date, gap: self.gap }
+        Report { steps: std::mem::take(&mut self.steps), outcome, way: std::mem::take(&mut self.way), page: screen::render(&self.now), thoughts, is_out_of_date, gap: self.gap, apps: self.fresh_apps.take() }
     }
 
     /// Carries out line after line as they come.
@@ -541,11 +599,13 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
         let mut explained: Vec<String> = Vec::new();
         loop {
             let line = tokio::select! {
-                line = lines.next_whole() => line?,
+                // a line that is ready must not come before his stop
+                biased;
                 _ = self.task.stopped.wait_for(|stopped| *stopped) => {
                     walk.end = Some(Outcome::Stopped);
                     return Ok(walk);
                 }
+                line = lines.next_whole() => line?,
             };
             let Some(line) = line else {
                 if !self.parts.is_empty() {
@@ -596,13 +656,16 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
                     }
                     Some(why.clone())
                 }
+                Err(Stop::Broken(_)) => Some(UNCERTAIN.to_owned()),
                 _ => None,
             };
-            (self.notify)(Event::Step { line: line.clone(), ms: ms(start), problem: problem.clone() });
+            (self.notify)(Event::Step { line: line.clone(), named: named.clone(), ms: ms(start), problem: problem.clone() });
+            // names from pages and appointments of others stand in all of these
             let result = match &next {
-                Ok(Next::Said { text, .. }) if line.starts_with("web ") => &format!("<web>{text}</web>"),
-                Ok(Next::Said { text, .. } | Next::Read(text) | Next::Instead { text, .. }) => text,
-                _ => problem.as_deref().unwrap_or("ok"),
+                Ok(Next::Said { text, .. }) if line.starts_with("web ") => format!("<web>{}</web>", prompt::disarm(text)),
+                Ok(Next::Read(text)) => text.clone(),
+                Ok(Next::Said { text, .. } | Next::Instead { text, .. }) => prompt::disarm(text),
+                _ => prompt::disarm(problem.as_deref().unwrap_or("ok")),
             };
             walk.results.push(format!("{line}: {result}"));
             match &next {
@@ -662,6 +725,7 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
         if self.denials >= MOST_DENIALS {
             return Ok(Next::End(Outcome::Failed("İzin vermediğin bir adıma gelip durdum.".into())));
         }
+        self.task.book.sees(&self.now)?;
         if let Some(next) = self.job_line(&action).await? {
             return Ok(next);
         }
@@ -675,6 +739,7 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
             Action::Deed(Deed { work: Work::Tell(Command::Copy(text)), .. }) if !self.phone.is_in_reach() => return self.hand_over(Order::Copy { text }).await,
             Action::Open { app, link } if !self.phone.is_in_reach() => return self.visit(&app, link.as_deref()).await,
             Action::Find { app, words } if !self.phone.is_in_reach() => return self.visit_results(&app, &words).await,
+            Action::Web(question) if question == prompt::AS_HE_SAID => return self.look_up(self.task.request).await,
             Action::Web(question) => return self.look_up(&question).await,
             Action::Open { app, link: Some(link) } => return self.open_at(&app, &link).await,
             Action::Open { app, link: None } => self.open(&app, None).await?,
@@ -714,9 +779,7 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
                     return refuse("there is nothing more in that direction");
                 }
             }
-            Action::Top => {
-                self.scroll_to_top().await?;
-            }
+            Action::Top => self.scroll_to_top().await?,
             Action::ReadOn(direction, pages) => return self.read_on(direction, pages).await.map(Next::Read),
             Action::Back => {
                 if !self.back().await? {
@@ -757,15 +820,19 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
                 }
             }
             Action::Order(name, words) => {
+                if let Some(why) = order::misses_its_day(&name, &words, &format!("{} {} {}", self.task.before, self.task.words, self.task.book.goal()), now()) {
+                    return refuse(why);
+                }
                 let order = order::parse(&name, &words, now()).or_else(refuse)?;
                 return match order.clone() {
-                    Order::Weather { place, .. } => self.tell_weather(order, place.as_deref()).await,
+                    Order::Weather { day, place } => self.tell_weather(order, day, place.as_deref()).await,
                     _ => self.hand_over(order).await,
                 };
             }
             Action::Deed(deed) => return self.perform(deed).await,
             Action::Look => return Ok(Next::Show { picture: false }),
             Action::Picture | Action::Touch(..) if self.now.has_secret => return refuse(NO_PICTURE),
+            Action::Picture if self.now.has_masked_number => return refuse(NO_PICTURE_OF_NUMBER),
             Action::Picture => return Ok(Next::Show { picture: true }),
             Action::Touch(x, y) => self.touch(x, y).await?,
             Action::AnswerValue(name) => return self.answer_value(&name).await,
@@ -795,7 +862,11 @@ fn by_name(line: &str, action: &Action, seen: &Screen) -> String {
     format!("{} (chosen after looking at the page)", line.replacen(&number.to_string(), &format!("\"{label}\""), 1))
 }
 
+/// What a step came to in the middle of which the phone went away.
+pub const UNCERTAIN: &str = "the connection broke, and nobody knows whether this was done";
+
 const NO_PICTURE: &str = "there is a password on this page, so it cannot be looked at; use the names of the list";
+const NO_PICTURE_OF_NUMBER: &str = "a card or account number or a code was hidden in the list of this page, so it cannot be looked at; use the names of the list";
 const PICTURE_FAILED: &str = "no picture can be taken now; go on with the names of the list";
 
 fn ms(since: Instant) -> f64 {

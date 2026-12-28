@@ -5,11 +5,43 @@ mod phone;
 
 use std::time::Duration;
 
+use std::sync::atomic::Ordering;
+
 use freefall::agent::{Errand, Outcome};
+use freefall::core::habit;
 use phone::request::{Team, carry_out, carry_out_on};
 use phone::scene::Scene;
 use phone::{Fate, Pace, World};
 use tokio::sync::mpsc;
+
+/// On 2026-12-27 a request ended after 25 looks with nothing but that it was not done, and the page was not left to him.
+#[tokio::test(start_paused = true)]
+async fn whoever_got_stuck_says_at_the_last_look_what_is_left_to_do() {
+    let world = world();
+    let mut team = Team::new(&["open \"WhatsApp\"", "look"], &["harmless"]);
+    for _ in 0..12 {
+        team.claude.then(&["look"]);
+    }
+    team.claude.then(&["need hand \"Baran'ı sen seç\""]);
+    let report = carry_out(&world, "Baran'ı aç", Vec::new(), &mut team).await;
+    let is_told: Vec<usize> = team.claude.asked.iter().enumerate().filter(|(_, message)| message.contains("This is the last look")).map(|(at, _)| at + 1).collect();
+    assert_eq!((report.thoughts, is_told), (14, vec![14]));
+    assert!(matches!(report.outcome, Outcome::Needs(_)), "{:?}", report.outcome);
+}
+
+/// A request that goes on from page to page is not cut off because it is long: three of the owner's ended at the 25th look (2026-12-28).
+#[tokio::test(start_paused = true)]
+async fn whoever_gets_on_may_look_as_often_as_it_takes() {
+    let pages: String = (0..40).map(|page| format!("# sayfa {page}\ntitle Sayfa {page}\nbutton İleri -> sayfa {}\n", page + 1)).collect();
+    let world = World::staged(Scene::read(&format!("== com.apple.mobiletimer Saat\n{pages}# sayfa 40\ntitle Sayfa 40\n")), &[], &[], Pace { answer: Duration::from_millis(12), blank: Duration::ZERO });
+    let mut team = Team::new(&["open \"Saat\"", "look"], &["harmless"]);
+    for _ in 0..40 {
+        team.claude.then(&["tap \"İleri\"", "look"]);
+    }
+    team.claude.then(&["done \"Bitti.\""]);
+    let report = carry_out(&world, "Kursu sonuna kadar götür", Vec::new(), &mut team).await;
+    assert_eq!((report.outcome, report.thoughts, world.page().as_str()), (Outcome::Done("Bitti.".into()), 42, "sayfa 40"));
+}
 
 /// WhatsApp with a list of talks that makes way for what a search finds, and a page that is longer than the screen.
 fn world() -> World {
@@ -68,6 +100,38 @@ async fn nobody_waits_for_results_that_will_not_come() {
     team.claude.then(&["fail \"Yok.\""]);
     carry_out(&world, "Selim'i bul", Vec::new(), &mut team).await;
     assert!(team.claude.asked[1].contains("Sonuç yok") && start.elapsed() < Duration::from_millis(2500), "{:?}", start.elapsed());
+}
+
+/// On 2026-12-27 a name that was nowhere in WhatsApp was looked for in all that stood below the empty results, twice, for 20 s.
+#[tokio::test(start_paused = true)]
+async fn what_a_search_has_found_is_gone_through_once_at_most() {
+    let ideas = (0..60).map(|index| format!("button Grup {index}\n")).collect::<String>();
+    let scene = |results: &str| format!("== net.whatsapp.WhatsApp WhatsApp\n# liste\ntitle Sohbetler\nsearch Ara\nbutton Baran -> baran\n# results\nsearch Ara\nbutton Kapat -> back\n{results}# baran\nback Geri\ntitle Baran\n");
+    // the results, whether he is among them, and how often the page is moved for that
+    let cases = [(format!("[none] text Sonuç yok\n{ideas}"), false, 0), (ideas.clone(), false, 6), (format!("{ideas}~button Selim Su -> baran\n"), true, 5)];
+    for (results, is_there, moves) in cases {
+        let world = World::staged(Scene::read(&scene(&results)), &[], &[], Pace { answer: Duration::from_millis(12), blank: Duration::ZERO });
+        let mut team = Team::new(&["find \"WhatsApp\" \"Selim Su\"", "tap \"Selim Su\"", "done \"Açık.\""], &["harmless"]);
+        team.claude.then(&["fail \"Yok.\""]);
+        carry_out(&world, "Selim'i bul", Vec::new(), &mut team).await;
+        assert_eq!((world.page().as_str() == "baran", team.claude.asked.len(), world.moves()), (is_there, if is_there { 1 } else { 2 }, moves));
+    }
+}
+
+/// Whoever read on in the results is below the first of them, and the first may have the name in another order.
+#[tokio::test(start_paused = true)]
+async fn the_first_results_of_a_search_are_seen_again() {
+    let ideas = (0..60).map(|index| format!("button Grup {index}\n")).collect::<String>();
+    let scene = |first: &str| format!("== net.whatsapp.WhatsApp WhatsApp\n# liste\ntitle Sohbetler\nsearch Ara\n# results\nsearch Ara\nbutton Kapat -> back\nbutton {first} -> baran\n{ideas}# baran\nback Geri\ntitle Baran\n");
+    let world = |first: &str| World::staged(Scene::read(&scene(first)), &[], &[], Pace { answer: Duration::from_millis(12), blank: Duration::ZERO });
+    let above = world("Selim Su");
+    let mut team = Team::new(&["find \"WhatsApp\" \"Selim Su\"", "scroll down", "scroll down", "tap \"Selim Su\"", "done \"Açık.\""], &["harmless"]);
+    carry_out(&above, "Selim'i bul", Vec::new(), &mut team).await;
+    assert_eq!(above.page().as_str(), "baran");
+    let mut team = Team::new(&["find \"WhatsApp\" \"Selim Su\"", "tap \"Selim Su\""], &["harmless"]);
+    team.claude.then(&["fail \"Yok.\""]);
+    carry_out(&world("Su Selim"), "Selim'i bul", Vec::new(), &mut team).await;
+    assert!(team.claude.asked[1].contains("only \"Su Selim\""), "{}", team.claude.asked[1]);
 }
 
 #[tokio::test(start_paused = true)]
@@ -150,7 +214,20 @@ async fn the_weather_that_our_app_may_not_tell_is_read_in_that_of_apple() {
     team.claude.then(&["answer \"Bulutlu.\""]);
     let report = carry_out_on(&mut world.phone(&Fate::new(&[])), "Hava nasıl", Vec::new(), Some(hands), &mut team).await;
     assert!(team.claude.asked[1].contains("Bugün, Bulutlu, 1° / -3°"), "{}", team.claude.asked[1]);
-    assert_eq!((report.thoughts, report.outcome, report.way[0].as_str()), (2, Outcome::Answer("Bulutlu.".into()), "open \"Hava Durumu\""));
+    assert_eq!((report.thoughts, report.outcome), (2, Outcome::Answer("Bulutlu.".into())));
+    assert_eq!(report.way, ["open \"Hava Durumu\"", "look", "answer \"Bulutlu.\""]);
+}
+
+/// Not everybody who thinks can search the internet, and then the app of Apple is asked for another place, too.
+#[tokio::test(start_paused = true)]
+async fn the_weather_of_another_place_is_searched_in_the_app_where_nobody_can_ask_the_internet() {
+    let scene = "== com.apple.weather Hava Durumu\n# liste\ntitle Hava Durumu\nsearch Ara\n# results\nsearch Ara\nbutton Oulu, Bulutlu -> liste\n";
+    let world = World::staged(Scene::read(scene), &[], &[], Pace { answer: Duration::from_millis(12), blank: Duration::ZERO });
+    let mut team = Team::new(&["weather \"2026-12-26\" \"Oulu\""], &["harmless"]);
+    team.claude.then(&["answer \"Bulutlu.\""]);
+    let report = carry_out(&world, "Oulu'da hava nasıl", Vec::new(), &mut team).await;
+    assert!(team.claude.asked[1].contains("Oulu, Bulutlu"), "{}", team.claude.asked[1]);
+    assert_eq!(report.way[0], "find \"Hava Durumu\" \"Oulu\"");
 }
 
 /// Our app on the phone, which says this about everybody it is asked for, and how often it was asked.
@@ -222,4 +299,116 @@ async fn a_phone_that_does_not_say_who_is_no_yes() {
     let (hands, _) = contacts(Ok("Baran"));
     let report = carry_out_on(&mut world.phone(&Fate::new(&[])), "Baran'ı aç", Vec::new(), Some(hands), &mut Team::new(&["find \"WhatsApp\" \"{ Varan }\"", "tap \"{ Varan }\"", "done \"Açık.\""], &["harmless"])).await;
     assert_eq!((report.thoughts, world.page().as_str()), (1, "baran"));
+}
+
+/// A way taught today keeps the braces, so the phone is asked who he means before the first tap.
+#[tokio::test(start_paused = true)]
+async fn a_person_in_a_taught_way_is_asked_before_the_first_tap() {
+    let taught = habit::Habit::new(
+        "WhatsApp'ta *'yi aç",
+        ["find \"WhatsApp\" \"{*1}\"", "tap \"{*1}\"", "done \"*1 açık.\""].map(str::to_owned).to_vec(),
+        jiff::civil::DateTime::default(),
+    );
+    let (_, way) = habit::recall(&[taught], "WhatsApp'ta Varan'ı aç", &[]).expect("the way is known");
+    assert!(way[0].contains("{Varan}"), "{way:?}");
+    let (hands, times) = contacts(Ok("Baran"));
+    let world = world();
+    let report = carry_out_on(&mut world.phone(&Fate::new(&[])), "WhatsApp'ta Varan'ı aç", way, Some(hands), &mut Team::new(&[], &["harmless"])).await;
+    assert_eq!((times.load(Ordering::SeqCst), report.thoughts, world.page().as_str()), (1, 0, "baran"));
+}
+
+/// A name his contacts do not know is searched once in the app, not walked through its list.
+#[tokio::test(start_paused = true)]
+async fn a_name_the_contacts_do_not_know_is_searched_once_in_the_app() {
+    let (hands, times) = contacts(Err("unknown"));
+    let world = world();
+    let mut team = Team::new(&["open \"WhatsApp\"", "tap \"{Varan}\""], &["harmless"]);
+    team.claude.then(&["fail \"Yok.\""]);
+    let report = carry_out_on(&mut world.phone(&Fate::new(&[])), "Varan'ı aç", Vec::new(), Some(hands), &mut team).await;
+    let message = team.claude.asked.get(1).cloned().unwrap_or_default();
+    assert!(message.contains("contacts") && message.contains("search of WhatsApp"), "looks {} presses {} moves {} asked {message:?}", world.looks(), world.presses(), world.moves());
+    // before it were five moves, four presses and 37 looks
+    assert_eq!((times.load(Ordering::SeqCst), report.thoughts, world.moves(), world.presses()), (1, 2, 0, 1));
+    assert!(world.looks() < 37, "{}", world.looks());
+}
+
+/// Who stands in what the search found with his names the other way round is shown, and not called unknown.
+#[tokio::test(start_paused = true)]
+async fn a_stranger_whose_names_are_turned_round_is_not_told_as_missing() {
+    let world = world();
+    let mut team = Team::new(&["find \"WhatsApp\" \"{Kaya Elif}\"", "tap \"{Kaya Elif}\""], &["harmless"]);
+    team.claude.then(&["tap \"Elif Kaya\"", "done \"Açık.\""]);
+    let report = carry_out_on(&mut world.phone(&Fate::new(&[])), "Kaya Elif'i aç", Vec::new(), Some(contacts(Err("unknown")).0), &mut team).await;
+    assert!(team.claude.asked[1].contains("only \"Elif Kaya, Tamam\""), "{}", team.claude.asked[1]);
+    assert_eq!((report.thoughts, world.page().as_str()), (2, "biri"));
+}
+
+/// A group or a shop is no contact either, and an app without a search has only its list.
+#[tokio::test(start_paused = true)]
+async fn whoever_is_no_contact_is_found_in_the_list_of_an_app_without_a_search() {
+    let filler: String = (0..40).map(|index| format!("button Grup {index} -> biri\n")).collect();
+    let scene = format!("== fi.pano Pano\n# pano\ntitle Pano\n{filler}button Komşular -> komsular\n# biri\nback Geri\ntitle Biri\n# komsular\nback Geri\ntitle Komşular\n");
+    let world = World::staged(Scene::read(&scene), &[], &[], Pace { answer: Duration::from_millis(12), blank: Duration::ZERO });
+    let mut team = Team::new(&["open \"Pano\"", "tap \"{Komşular}\"", "done \"Açık.\""], &["harmless"]);
+    let report = carry_out_on(&mut world.phone(&Fate::new(&[])), "Pano'da Komşular'ı aç", Vec::new(), Some(contacts(Err("unknown")).0), &mut team).await;
+    assert_eq!((report.thoughts, world.page().as_str()), (1, "komsular"), "{}", team.claude.asked.get(1).cloned().unwrap_or_default());
+}
+
+/// Only "unknown" shortens the way. Nobody looked, so everything stays as it was.
+#[tokio::test(start_paused = true)]
+async fn only_a_name_the_contacts_do_not_know_shortens_the_way() {
+    for hands in [Some(contacts(Err("notAllowed")).0), Some(contacts(Err(freefall::core::order::OLD_APP)).0), Some(contacts(Err(freefall::core::order::NO_APP)).0), None] {
+        let world = world();
+        let mut team = Team::new(&["open \"WhatsApp\"", "tap \"{Varan}\""], &["harmless"]);
+        team.claude.then(&["fail \"Yok.\""]);
+        carry_out_on(&mut world.phone(&Fate::new(&[])), "Varan'ı aç", Vec::new(), hands, &mut team).await;
+        assert!(world.moves() > 0, "looks {} presses {} moves {}", world.looks(), world.presses(), world.moves());
+    }
+}
+
+/// The same words are not searched twice, while another spelling is another search.
+#[tokio::test(start_paused = true)]
+async fn the_same_words_are_searched_once_and_another_spelling_again() {
+    let (hands, times) = contacts(Err("unknown"));
+    let world = world();
+    let mut team = Team::new(&["open \"WhatsApp\"", "tap \"{Varan}\""], &["harmless"]);
+    team.claude.then(&["tap \"{Varan}\""]);
+    team.claude.then(&["tap \"{Elif Kaya}\"", "done \"Açık.\""]);
+    let report = carry_out_on(&mut world.phone(&Fate::new(&[])), "Varan'ı aç", Vec::new(), Some(hands), &mut team).await;
+    assert_eq!((times.load(Ordering::SeqCst), report.thoughts, world.page().as_str()), (2, 3, "biri"));
+}
+
+/// A number that stands on the page as plain text is cut out of the list, so no picture of that page may go to the model
+/// either. A code the owner asked for himself, and an ordinary page, may be looked at.
+#[tokio::test(start_paused = true)]
+async fn no_picture_of_a_page_with_a_hidden_number() {
+    let cases = [
+        ("IBAN: FI21 1234 5600 0007 85", "Sayfaya bak", false),
+        ("Kart 4242 4242 4242 4242", "Sayfaya bak", false),
+        ("Doğrulama kodunuz 482913", "Sayfaya bak", false),
+        ("Doğrulama kodunuz 482913", "Son gelen kodu söyle", true),
+        ("Fiyat 1.250,00 TL, 24.12.2026, telefon 0532 123 45 67", "Sayfaya bak", true),
+    ];
+    for (line, said, is_given) in cases {
+        let scene = format!("== fi.pano Pano\n# sayfa\ntitle Hesap\ntext {line}\n");
+        let world = World::staged(Scene::read(&scene), &[], &[("fi.pano", &["sayfa"])], Pace { answer: Duration::from_millis(12), blank: Duration::ZERO });
+        let mut team = Team::new(&["picture"], &["harmless"]);
+        team.claude.then(&["done \"Baktım.\""]);
+        carry_out(&world, said, Vec::new(), &mut team).await;
+        assert_eq!(team.claude.pictures, [false, is_given], "{line}");
+        assert_eq!(team.claude.asked[1].contains("was hidden in the list of this page"), !is_given, "{}", team.claude.asked[1]);
+    }
+}
+
+/// A mail whose heading had been there all along was taken for sent, while the app said below it that it was not.
+#[tokio::test(start_paused = true)]
+async fn what_stood_there_before_the_press_does_not_show_that_it_was_sent() {
+    let scene = "== net.whatsapp.WhatsApp WhatsApp\n# yanıt\nback Vazgeç\ntitle Ynt: Toplantı\n[Metin, !failed] button Gönder -> +failed\n[Metin, failed] button Yeniden Gönder -> !sent; clear; -failed; back\n\
+                 [failed] text İleti gönderilemedi, sunucu yanıt vermedi\nfield Metin\n";
+    let world = World::staged(Scene::read(scene), &[], &[], Pace { answer: Duration::from_millis(12), blank: Duration::ZERO });
+    let mut team = Team::new(&["open \"WhatsApp\"", "type \"Metin\" \"Geliyorum\"", "tap \"Gönder\"", "expect \"Ynt: Toplantı\"", "done \"Yazdım.\""], &["asked"]);
+    team.claude.then(&["fail \"Gitmedi.\""]);
+    let report = carry_out(&world, "Toplantıya geliyorum yaz", Vec::new(), &mut team).await;
+    assert!(team.claude.asked.get(1).is_some_and(|message| message.contains("gönderilemedi")), "{:?}, {:?}", report.outcome, team.claude.asked);
+    assert_eq!((world.facts(), report.outcome), (Vec::<String>::new(), Outcome::Failed("Gitmedi.".into())));
 }
