@@ -24,10 +24,20 @@ use crate::store::{Keep, StoreError};
 /// So many of those that are over are kept. An app asks again within seconds, or when somebody opens it the next time.
 const MOST_ENDED: usize = 20;
 
+/// So many hours the same words may be the same request once more.
+pub const ASKED_AGAIN_WITHIN: i64 = 1;
+
+/// The last step of a job that must not happen twice and may have happened.
+pub fn may_have_done(job: &Job) -> Option<&Entry> {
+    job.ledger.iter().rfind(|entry| entry.step.is_final && (entry.is_open() || entry.state == ledger::State::Confirmed))
+}
+
 /// Puts a job back after something happened to it. Of plain requests only the last one is worth keeping.
 pub fn save(jobs: &mut dyn Keep, job: Job) -> Result<(), StoreError> {
     let is_plain = |job: &Job| job.parts.is_empty() && job.end.is_none();
-    let is_kept = |other: &&Job| other.id == job.id || !(is_plain(other) && is_plain(&job));
+    // what a request that broke off may have done for good is known only from it, and he may ask for the same again
+    let may_be_asked_again = |other: &Job| may_have_done(other).is_some() && other.since >= job.since.saturating_sub(ASKED_AGAIN_WITHIN.hours());
+    let is_kept = |other: &&Job| other.id == job.id || !(is_plain(other) && is_plain(&job)) || may_be_asked_again(other);
     let mut all: Vec<Job> = jobs.all().iter().filter(is_kept).cloned().collect();
     match all.iter_mut().find(|other| other.id == job.id) {
         Some(place) if *place == job => return Ok(()),

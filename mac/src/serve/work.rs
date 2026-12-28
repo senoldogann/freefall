@@ -360,7 +360,7 @@ impl Service {
                         }
                         Some(FromApp::Settings { settings }) => {
                             // he may want no Mac any more, and this is finished before it leaves
-                            self.is_sent_away = settings.works_alone;
+                            self.wanted = super::Wanted::by(&settings);
                             self.choices.change(settings)?;
                         }
                         Some(FromApp::Consent { about, is_given }) => if let Some(question) = open_question.take_if(|question| question.inquiry.id() == about) {

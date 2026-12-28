@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 use tracing::info;
 
 use super::heed::within;
-use super::{ServeError, Service, TICK, now};
+use super::{ServeError, Service, TICK, Wanted, now};
 use crate::aside::Behind;
 use crate::bell::{Bell, Place};
 use crate::companion::{Companion, ToApp};
@@ -168,7 +168,7 @@ impl Service {
                 Some(words) = self.rehearsals.recv() => {
                     self.rehearsed = Some(words);
                     // the app is opened for it, and tells again what holds
-                    (self.is_sent_away, self.rang) = (false, Some(Instant::now()));
+                    (self.wanted, self.rang) = (Wanted::Yes, Some(Instant::now()));
                     break;
                 }
                 news = within(&mut self.keeper, &mut self.lessons.1, &mut self.brains, &mut self.sign_ins.1) => self.take_in(news, &mut None, None)?,
@@ -193,7 +193,7 @@ impl Service {
 
     /// Keeps what the owner has chosen in the app.
     pub(super) fn change(&mut self, settings: Settings) -> Result<(), StoreError> {
-        self.is_sent_away = settings.works_alone;
+        self.wanted = Wanted::by(&settings);
         self.choices.change(settings)
     }
 }

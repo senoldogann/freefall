@@ -123,6 +123,8 @@ pub async fn carry_out<M: Mind>(wish: &Wish<'_>, mode: Mode, catalog: &Catalog, 
     let last = told(work(wish, page, mode, catalog, minds, Shelf { jobs: &mut *jobs, lasting }, Line { incoming, outgoing }, clock).await);
     let ended = match &last {
         ToApp::Done { text } | ToApp::Answer { text } => jobs::end(jobs, wish.id, text, true),
+        // something was done for good before that. He hears that it failed and may say it again, so the book goes on knowing of it
+        ToApp::Failed { .. } if jobs::find(jobs, wish.id).is_some_and(|job| jobs::may_have_done(job).is_some()) => Ok(()),
         ToApp::Failed { text } => jobs::end(jobs, wish.id, text, false),
         _ => jobs::remove(jobs, wish.id),
     };
@@ -138,10 +140,9 @@ pub async fn carry_out<M: Mind>(wish: &Wish<'_>, mode: Mode, catalog: &Catalog, 
 fn may_have_done(jobs: &dyn Keep, words: &str) -> Option<(String, String)> {
     let folded = fold(words);
     let now = jiff::Zoned::now().datetime();
-    let leaves_a_trace = |entry: &&Entry| entry.step.is_final && (entry.is_open() || entry.state == State::Confirmed);
     jobs.all().iter().rev().find_map(|job| {
-        let entry = job.ledger.iter().rfind(leaves_a_trace)?;
-        (job.end.is_none() && fold(&job.words) == folded && job.since >= now.saturating_sub(1.hours())).then(|| (job.id.clone(), entry.title()))
+        let entry = jobs::may_have_done(job)?;
+        (job.end.is_none() && fold(&job.words) == folded && job.since >= now.saturating_sub(jobs::ASKED_AGAIN_WITHIN.hours())).then(|| (job.id.clone(), entry.title()))
     })
 }
 

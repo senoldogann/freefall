@@ -89,7 +89,10 @@ final class OwnMind {
     /// Finds out how things are, without asking anybody outside. A locked Keychain says nothing about whether there is a key.
     func look() {
         switch shelf.read(choice.provider) {
-        case .found: hasKey = true
+        case let .found(key):
+            hasKey = true
+            // the engine tells of a trouble only with the key it came with, and may have none after a start or another provider
+            _ = engine.keep(choice.provider, key)
         case .nothing: hasKey = false
         case .refused: break
         }
