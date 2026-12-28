@@ -12,9 +12,8 @@ use tokio::time::Instant as Clock;
 use crate::agent;
 use crate::ax::{self, AxError, ObjectRef, Skeleton, Translator};
 use crate::bridge::{BridgeOp, BridgeReply};
-use crate::core::catalog::App;
 use crate::core::guard;
-use crate::core::screen::Screen;
+use crate::core::screen::{HOME_SCREEN, Screen};
 use crate::phone::{KnownSecrets, LOCK_CHANGED, News, Phone, PhoneError};
 use crate::ports::Device;
 use crate::remote::{self, PortSource, RouteFailure, Stage, Step, Through};
@@ -24,16 +23,6 @@ use crate::way::{Route, Way};
 /// Where the tunnel of the app leads, and where the phone seems to be when it calls itself (`ios/Route`).
 pub const ITSELF: Ipv4Addr = Ipv4Addr::new(10, 7, 0, 1);
 const CALLER: Ipv4Addr = Ipv4Addr::new(10, 7, 0, 2);
-
-#[derive(Debug, thiserror::Error)]
-pub enum AloneError {
-    #[error(transparent)]
-    Entry(#[from] RouteFailure),
-    #[error(transparent)]
-    Phone(#[from] PhoneError),
-    #[error("the screen cannot be read: {0}")]
-    Blind(#[from] AxError),
-}
 
 /// The phone, reached from within itself. The way in is kept apart from what goes over it: outside a new way is not to be had, while a
 /// screen reader that broke is opened anew over the old one in a moment.
@@ -55,27 +44,16 @@ pub struct LocalPhone {
     service_failure: Option<RouteFailure>,
 }
 
-/// How a page was read, without what is on it.
-pub struct Look {
-    pub things: usize,
-    pub took: Duration,
-    /// The services had to be opened for it.
-    pub was_anew: bool,
-    pub is_locked: bool,
-}
-
 /// So long the services may take to open over a way that is there.
 const TIME_TO_OPEN: Duration = Duration::from_secs(12);
-const HOME_SCREEN: &str = "com.apple.springboard";
 /// What takes longer than this is told.
 const SLOW: Duration = Duration::from_millis(400);
 
 impl LocalPhone {
-    /// Goes in over `10.7.0.1:<port>` (0 = 49152). Only this needs mobile data to be off for a moment where there is no Wi-Fi; nothing is
+    /// Goes in over `10.7.0.1:<port>`. Only this needs mobile data to be off for a moment where there is no Wi-Fi; nothing is
     /// opened yet.
     pub async fn enter(record: &[u8], port: u16, source: PortSource, through: Through) -> Result<Self, RouteFailure> {
         let start = Clock::now();
-        let (port, source) = if port == 0 { (remote::PORT, PortSource::Usual) } else { (port, source) };
         // Whoever is the tunnel names it. Everybody else can see whether there is one.
         if through.is_none() && remote::own_address(ITSELF).await != Some(IpAddr::V4(CALLER)) {
             return Err(Step::at(Stage::TunnelInterface, start, port, source).failed("interface_unavailable"));
@@ -150,20 +128,6 @@ impl LocalPhone {
     /// The last failure to open a service during this operation.
     pub fn take_service_failure(&mut self) -> Option<RouteFailure> {
         self.service_failure.take()
-    }
-
-    /// Reads the page in front, for a test that must not tell what is on it.
-    pub async fn look(&mut self) -> Result<Look, AloneError> {
-        let was_anew = self.phone.is_none();
-        let start = Instant::now();
-        let phone = self.at_work().await?;
-        let things = agent::read(phone, "", &Screen::default()).await?.items.len();
-        let took = start.elapsed();
-        Ok(Look { things, took, was_anew, is_locked: phone.ask_whether_locked().await? })
-    }
-
-    pub async fn apps(&mut self) -> Result<Vec<App>, PhoneError> {
-        self.at_work().await?.apps().await
     }
 
     /// Executes one `BridgeOp` locally on the iPhone and returns the wire reply.
@@ -403,19 +367,6 @@ fn map_ax_error(e: AxError) -> BridgeReply {
         AxError::Closed => BridgeReply::AxClosed,
         other => BridgeReply::Error { text: other.to_string() },
     }
-}
-
-/// Goes the whole way once and tells how long each step took. Nothing on the screen is told, only how much of it there is.
-pub async fn try_out(record: &[u8], port: u16, tell: &(dyn Fn(&str) + Sync)) -> Result<(), AloneError> {
-    let start = Instant::now();
-    let after = |what: &str| tell(&format!("{:.0} ms: {what}", start.elapsed().as_secs_f64() * 1000.0));
-    let mut local = LocalPhone::enter(record, port, PortSource::Explicit, None).await?;
-    after("let in");
-    let front = ax::front_app(local.at_work().await?.eyes()).await?;
-    after(&format!("process {} is in front", front.pid));
-    let Look { things, took, .. } = local.look().await?;
-    after(&format!("a page of {things} things read in {:.0} ms", took.as_secs_f64() * 1000.0));
-    Ok(())
 }
 
 #[cfg(test)]

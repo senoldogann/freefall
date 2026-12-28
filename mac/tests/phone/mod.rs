@@ -1142,7 +1142,7 @@ impl Translator for Eyes {
         let takes = lock(&self.state).pace.answer;
         tokio::time::sleep(takes).await;
         let (kind, object) = (request.kind, request.object);
-        let answer = |error: i64, result: Data| Ok(Response { kind, notification: 0, error, object: None, result });
+        let answer = |error: i64, result: Data| Ok(Response { kind, notification: 0, error, result });
         if self.fate.is_dead() {
             std::future::pending::<()>().await;
         }

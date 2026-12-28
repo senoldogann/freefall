@@ -72,7 +72,6 @@ mod attribute {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Act {
     Decrement = 1,
-    Cancel = 2,
     Increment = 3,
     Press = 5,
     PageDown = 6,
@@ -86,7 +85,6 @@ pub mod traits {
     pub const LINK: u64 = 1 << 1;
     pub const IMAGE: u64 = 1 << 2;
     pub const SELECTED: u64 = 1 << 3;
-    pub const KEY: u64 = 1 << 5;
     pub const TEXT: u64 = 1 << 6;
     pub const DISABLED: u64 = 1 << 8;
     pub const SEARCH_FIELD: u64 = 1 << 10;
@@ -119,7 +117,7 @@ impl Rect {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Element {
     pub object: ObjectRef,
     pub parent: Option<usize>,
@@ -394,7 +392,7 @@ mod tests {
             };
             let children = self.inside.get(&id).map(|inside| inside.iter().map(reference).collect()).unwrap_or_default();
             let result = Data::Map(vec![(Data::Int(attribute::READING_ORDER.into()), Data::List(children))]);
-            Ok(Response { kind: request.kind, notification: 0, error: i64::from(!is_there), object: None, result })
+            Ok(Response { kind: request.kind, notification: 0, error: i64::from(!is_there), result })
         }
     }
 

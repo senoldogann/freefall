@@ -242,7 +242,6 @@ struct Visit<'a> {
 }
 
 /// What led to the page that is seen next.
-#[derive(Clone)]
 enum Came<'a> {
     Opened,
     Found,

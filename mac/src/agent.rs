@@ -769,9 +769,7 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
                     return refuse("there is nothing more in that direction");
                 }
             }
-            Action::Top => {
-                self.scroll_to_top().await?;
-            }
+            Action::Top => self.scroll_to_top().await?,
             Action::ReadOn(direction, pages) => return self.read_on(direction, pages).await.map(Next::Read),
             Action::Back => {
                 if !self.back().await? {
