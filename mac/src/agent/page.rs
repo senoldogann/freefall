@@ -45,6 +45,10 @@ pub(super) fn value_of(screen: &Screen, name: &str) -> Option<String> {
     rest.filter(|rest| !rest.is_empty()).map(str::to_owned)
 }
 
+fn headings(screen: &Screen) -> Vec<&str> {
+    screen.items.iter().filter(|item| item.role == Role::Title).map(|item| item.label.as_str()).collect()
+}
+
 impl<D: Device, M: Mind> Agent<'_, D, M> {
     /// One reading of the screen, however long the phone needs to have something to show.
     pub(super) async fn glance(&mut self) -> Result<Screen, AgentError> {
@@ -101,15 +105,13 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
             };
             if !screen::reads_the_same(&screen, &self.now) {
                 let is_writing = |screen: &Screen| screen.items.iter().any(|item| item.is_focused && item.role.takes_text() && item.role != Role::Search);
-                let headings = |screen: &Screen| screen.items.iter().filter(|item| item.role == Role::Title).map(|item| item.label.clone()).collect::<Vec<_>>();
                 // for a moment both pages can be read
                 if is_writing(&self.now) && (!is_writing(&screen) || headings(&screen) != headings(&self.now)) {
                     self.left_writing = Some(since);
                 }
-                if headings(&screen) == headings(&self.now) {
-                    self.refusals.extend(proof::failures(&screen, &proof::new_words(&self.now, &[]), &self.wrote()));
-                }
-                self.moving = Some(Moving { from: std::mem::replace(&mut self.now, screen), since, awaited: None });
+                let from = std::mem::replace(&mut self.now, screen);
+                self.refusals.extend(self.refused_since(&from));
+                self.moving = Some(Moving { from, since, awaited: None });
                 self.is_unseen = true;
                 return Ok(true);
             }
@@ -123,6 +125,9 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
     pub(super) async fn rest(&mut self) -> Result<(), AgentError> {
         let Some(Moving { from, since, awaited }) = self.moving.take() else {
             self.now = self.glance().await?;
+            // after a press for good nobody looks before this, and some apps think for longer than anybody waits for a page
+            let refused: Vec<String> = [&self.pressed_on, &self.came_from].into_iter().flatten().flat_map(|from| self.refused_since(from)).collect();
+            self.refusals.extend(refused);
             return Ok(());
         };
         let start = Instant::now();
@@ -133,6 +138,9 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
             let is_there = !self.now.is_loading && !self.now.items.is_empty();
             let is_awaited = awaited.as_ref().is_some_and(|words| since.elapsed() < ARRIVAL && !screen::mentions(&self.now, words) && !(since.elapsed() > QUIET && finds_nothing(&self.now)));
             if (is_there && !is_sliding && !is_awaited && (is_still || screen::reads_much_the_same(&self.now, &last))) || start.elapsed() > if is_awaited { ARRIVAL } else { LONGEST_SETTLE } {
+                // an app may think for a while before it says no
+                self.refusals.extend(self.refused_since(&from));
+                self.came_from = Some(from);
                 return Ok(());
             }
         }
@@ -179,9 +187,16 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
 
     /// Whether the app says of this that it did not work, on the page on which something was just pressed. On another page it is only read.
     pub(super) fn is_refused(&self, text: &str) -> bool {
-        let headings = |screen: &Screen| screen.items.iter().filter(|item| item.role == Role::Title).map(|item| item.label.clone()).collect::<Vec<_>>();
         let before = self.moving.as_ref().map(|moving| &moving.from).or(self.pressed_on.as_ref());
-        before.is_some_and(|before| headings(before) == headings(&self.now) && proof::says_it_failed_with(&self.now, &proof::new_words(before, &[]), text, &self.wrote()))
+        before.is_some_and(|before| self.refused_since(before).iter().any(|said| fold(said).contains(&fold(text))))
+    }
+
+    /// What the app says now that did not work, if this is still the page on which something was pressed.
+    fn refused_since(&self, before: &Screen) -> Vec<String> {
+        if headings(before) != headings(&self.now) {
+            return Vec::new();
+        }
+        proof::failures(&self.now, &proof::new_words(before, &[]), &self.wrote())
     }
 
     /// What was written before the last press that something may come of for good, and since.
