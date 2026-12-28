@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use tokio::time::Instant;
 
-use super::{Agent, Event, Moving, Outcome, Stop, doubt, now, refuse};
+use super::{Agent, Event, MOST_DENIALS, Moving, Outcome, Stop, doubt, now, refuse};
 use crate::consent::{self, Question, Step};
 use crate::core::action::{self, Action, Aim};
 use crate::core::atlas;
@@ -114,6 +114,11 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
     }
 
     pub(super) async fn ask_consent(&mut self, risk: Risk, times: usize, control: &str) -> Result<(), Stop> {
+        // before he is asked, or he would agree to something that is not done
+        if self.task.book.may_be_lost() && !risk.may_be_repeated() {
+            self.denials += 1;
+            return if self.denials < MOST_DENIALS { refuse(unkept(risk, control)) } else { Err(Stop::Ended(Box::new(Outcome::Failed(LEFT_TO_HIM.into())))) };
+        }
         let page = self.heading();
         let goal = self.task.book.goal();
         let question = Question { risk, times, owner: self.task.words, people: &self.people, part: &goal, app: &self.now.app, page: &page, control, written: &self.written, trail: &self.trail };
@@ -158,6 +163,14 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
             }
         }
     }
+}
+
+/// What he hears where whoever thinks tries it another way all the same.
+const LEFT_TO_HIM: &str = "Geri alınamayacak bir adıma gelip durdum. Telefon bunu tek başına henüz yapamıyor, o adım sende.";
+
+/// Nobody would know afterwards whether this was done.
+fn unkept(risk: Risk, control: &str) -> String {
+    format!("refused by the phone, so this press did not happen: {} cannot be undone, and nothing here would remember that it was done. The owner was not asked. Do not press {control:?} again and do not try another way. Leave the page open and end with need hand \"what he has to do\"", risk.name())
 }
 
 fn unwanted(risk: Risk) -> String {

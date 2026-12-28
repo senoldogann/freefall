@@ -150,6 +150,14 @@ pub fn broken_again(jobs: &mut dyn Keep, id: &str, trail: &Trail) -> Result<(), 
     find(jobs, id).filter(|job| job.broke.is_some()).map(|job| job.broken_again(trail.told())).map_or(Ok(()), |job| save(jobs, job))
 }
 
+/// Whether a book inside the app of the phone is still there after iOS has ended the app.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Lasting {
+    Kept,
+    /// Then nobody would know afterwards what was done, so nothing is done that must not happen twice.
+    Lost,
+}
+
 /// Where whoever does something on the phone writes down what cannot be undone, before he does it. A plain request has a
 /// book, too: if this Mac stops in the middle of it and the app asks again, it must not be done twice.
 pub struct Book<'a> {
@@ -159,6 +167,8 @@ pub struct Book<'a> {
     part: Option<usize>,
     /// Somebody only looks whether something is done, so nothing may be written.
     is_shut: bool,
+    /// The request is done inside the app of the phone (`crate::here`), where there are no plans and no jobs. `None` on this Mac.
+    here: Option<Lasting>,
     /// The step that is being taken.
     at_hand: Option<String>,
     /// The heading of the page that shows what is to be deleted, before it is opened.
@@ -178,12 +188,26 @@ type IntendedOrder = (String, Order, Option<ledger::State>);
 
 impl<'a> Book<'a> {
     pub fn new(jobs: &'a mut dyn Keep, id: &'a str, words: &'a str, part: Option<usize>) -> Self {
-        Self { jobs, id, words, part, is_shut: false, at_hand: None, listed_on: None, told: Vec::new(), before: Vec::new(), has_agreed: false, is_again: false }
+        Self { jobs, id, words, part, is_shut: false, here: None, at_hand: None, listed_on: None, told: Vec::new(), before: Vec::new(), has_agreed: false, is_again: false }
     }
 
     /// For somebody who only looks.
     pub fn shut(jobs: &'a mut dyn Keep, id: &'a str, words: &'a str, part: usize) -> Self {
         Self { is_shut: true, ..Self::new(jobs, id, words, Some(part)) }
+    }
+
+    /// For a request that is done inside the app of the phone.
+    pub fn here(jobs: &'a mut dyn Keep, id: &'a str, words: &'a str, lasting: Lasting) -> Self {
+        Self { here: Some(lasting), ..Self::new(jobs, id, words, None) }
+    }
+
+    pub fn is_here(&self) -> bool {
+        self.here.is_some()
+    }
+
+    /// Whether nobody may know afterwards what is written down now.
+    pub fn may_be_lost(&self) -> bool {
+        self.here == Some(Lasting::Lost)
     }
 
     fn job(&self) -> Option<&Job> {

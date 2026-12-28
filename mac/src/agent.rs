@@ -732,6 +732,11 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
         if action != Action::Enter {
             self.phone.let_go();
         }
+        if self.task.book.is_here()
+            && let Some(why) = not_here(&action)
+        {
+            return Ok(Next::End(Outcome::Failed(why.into())));
+        }
         // somebody who got no yes twice is on a wrong way, or on a page that wants something of him
         if self.denials >= MOST_DENIALS {
             return Ok(Next::End(Outcome::Failed("Onayın olmadan yapamayacağım bir adıma gelip durdum.".into())));
@@ -860,6 +865,17 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
             Action::Part(_) | Action::Keep(..) | Action::KeepValue(..) | Action::Need(..) => {}
         }
         Ok(Next::Line)
+    }
+}
+
+/// What the owner hears of a line for which the app of the phone has nobody yet: it would have to keep a plan or how his home screen was, or search
+/// the internet. It is said before anything is asked, and nothing of it is done.
+fn not_here(action: &Action) -> Option<&'static str> {
+    match action {
+        Action::Schedule { .. } | Action::Unschedule(_) => Some("Telefon tek başına henüz plan tutamıyor, planlarına dokunmadım."),
+        Action::Deed(Deed { work: Work::Icons(_), .. }) => Some("Telefon tek başına henüz ana ekranı düzenleyemiyor, ona dokunmadım."),
+        Action::Web(_) => Some("Telefon tek başına henüz internette arama yapamıyor, buna bakamadım."),
+        _ => None,
     }
 }
 

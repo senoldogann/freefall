@@ -49,6 +49,11 @@ struct WireSettings: Encodable {
     init(_ trust: Trust) {
         mode = trust.mode
         opensWhenAsked = trust.opensWhenAsked ?? false
-        until = trust.until?.formatted(.verbatim("\(year: .padded(4))-\(month: .twoDigits)-\(day: .twoDigits)T\(hour: .twoDigits(clock: .twentyFourHour, hourCycle: .zeroBased)):\(minute: .twoDigits):\(second: .twoDigits)", timeZone: .current, calendar: Calendar(identifier: .gregorian)))
+        until = trust.until.map(Self.local)
+    }
+
+    /// What the clock of this phone shows then.
+    static func local(_ date: Date) -> String {
+        date.formatted(.verbatim("\(year: .padded(4))-\(month: .twoDigits)-\(day: .twoDigits)T\(hour: .twoDigits(clock: .twentyFourHour, hourCycle: .zeroBased)):\(minute: .twoDigits):\(second: .twoDigits)", timeZone: .current, calendar: Calendar(identifier: .gregorian)))
     }
 }

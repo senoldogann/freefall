@@ -11,7 +11,7 @@ if [ -n "$FAR" ]; then
   place=generic/platform=iOS only=("ASSETCATALOG_OTHER_FLAGS=--filter-for-device-model $FREEFALL_MODEL --filter-for-device-os-version 27.0")
 fi
 if [ -n "$LIGHT" ]; then only+=("EXCLUDED_SOURCE_FILE_NAMES=$(cd $ROOT/ios/App/Icons && echo Icon-*.icon)"); fi
-build_voice --release --lib --target aarch64-apple-ios && build_route aarch64-apple-ios && build_tailnet iphoneos || exit 1
+build_engine aarch64-apple-ios && build_route aarch64-apple-ios && build_tailnet iphoneos || exit 1
 # iOS takes no app from a link that has the number of the one it installed from there before, and does not say so (2026-12-26)
 version=$(date +%y).$((10#$(date +%m%d))).$((10#$(date +%H%M)))
 cd $ROOT/ios && xcodegen generate --quiet --spec ${2:-project.yml} || exit 1

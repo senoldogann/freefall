@@ -6,21 +6,21 @@ use super::remember;
 use crate::core::inquiry::Inquiry;
 
 /// Whoever asked waits at the other end of `reply`, and only for `consent::TIME_TO_ANSWER`.
-pub(super) struct OpenQuestion {
-    pub(super) inquiry: Inquiry,
-    pub(super) reply: oneshot::Sender<bool>,
+pub(crate) struct OpenQuestion {
+    pub(crate) inquiry: Inquiry,
+    pub(crate) reply: oneshot::Sender<bool>,
 }
 
 impl OpenQuestion {
     /// Hands over what he said, and tells whom he has agreed to write to or call. If nobody waits for it any more it counts for nothing: then the
     /// id of the question, because he has to hear that. His app has just said "Tamam".
-    pub(super) fn answer(self, is_given: bool) -> Result<Option<String>, String> {
+    pub(crate) fn answer(self, is_given: bool) -> Result<Option<String>, String> {
         self.reply.send(is_given).map(|()| remember::person(&self.inquiry).filter(|_| is_given)).map_err(|_| self.inquiry.id())
     }
 }
 
 /// Resolves with the id of the question once nobody waits for the answer any more. It is closed then.
-pub(super) async fn expired(open: &mut Option<OpenQuestion>) -> String {
+pub(crate) async fn expired(open: &mut Option<OpenQuestion>) -> String {
     let about = match open {
         Some(question) => {
             question.reply.closed().await;
