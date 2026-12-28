@@ -258,7 +258,7 @@ impl<'a> Book<'a> {
     }
 
     /// Hands something on, or says why it may not take the place of what an earlier part gave.
-    pub fn keep(&mut self, name: &str, texts: &[String], refusals: &[String]) -> Result<Result<(), String>, StoreError> {
+    pub fn keep(&mut self, name: &str, texts: &[String], refusals: &[proof::Rejection]) -> Result<Result<(), String>, StoreError> {
         match self.page().map(|(job, part)| job.handed_on(part.number, name, texts, refusals)) {
             Some(Ok(job)) => save(self.jobs, job).map(Ok),
             Some(Err(why)) => Ok(Err(why)),

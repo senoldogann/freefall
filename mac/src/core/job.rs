@@ -12,6 +12,7 @@ use super::action::quoted;
 use super::guard::Risk;
 use super::inquiry::Inquiry;
 use super::ledger::{self, Entry};
+use super::proof::Rejection;
 use super::schedule::TURKISH_MONTHS;
 use super::screen::{self, HOME_SCREEN, Screen};
 use super::words::fold;
@@ -712,18 +713,21 @@ impl Job {
 
     /// The same for whoever may have found something else in the place of what an earlier part gave. `refusals`: what the app said that did not work
     /// while this part was done. Only what the app itself says is gone gives way, and only as long as nobody was told of it.
-    pub fn handed_on(&self, number: usize, name: &str, texts: &[String], refusals: &[String]) -> Result<Self, String> {
+    pub fn handed_on(&self, number: usize, name: &str, texts: &[String], refusals: &[Rejection]) -> Result<Self, String> {
         let Some(part) = self.part(number).filter(|part| !part.gives.iter().any(|given| given == name)) else { return Ok(self.kept(number, name, texts)) };
         let old = self.look_up(name);
         if old.is_empty() || old == texts {
             return Ok(self.kept(number, name, texts));
         }
-        let is_in = |said: &str| old.iter().any(|old| fold(said).contains(&fold(old)));
+        let has_named = old.iter().any(|old| fold(&self.words).contains(&fold(old)));
         let is_used = |other: &&Part| other.number != number && other.uses().contains(&name) && other.state != State::Waiting;
         let why = match () {
             () if part.item.is_some() => "several parts share it",
-            () if is_in(&self.words) => "he named it himself",
-            () if !refusals.iter().any(|said| is_in(said)) => "the app did not say that it is gone",
+            // "Klinik A 15:00 dolu" does not let anybody take another clinic
+            () if old.len() != 1 || !old[0].contains(|sign: char| sign.is_ascii_digit()) => "only a time or a day gives way to the next",
+            () if has_named => "he named it himself",
+            () if !old.iter().any(|old| refusals.iter().any(|refusal| refusal.is_of(old))) => "the app did not say that it is gone",
+            () if texts.iter().any(|text| refusals.iter().any(|refusal| refusal.is_of(text))) => "the app has neither",
             () if self.parts.iter().any(|other| is_used(&other)) => "another part has gone by it already",
             () => return Ok(self.kept(number, name, texts)),
         };
@@ -1396,7 +1400,7 @@ mod tests {
         }
         assert!(brief.contains("Found out before: saat, sure.") && !informed().brief(1).contains("Found out before"));
         // the time was gone, and whoever did it took the next one: everything after it goes by that
-        let later = informed().begun(3).handed_on(3, "saat", &["16:00".into()], &["15:00 az önce doldu".into()]).unwrap_or_else(|why| panic!("{why}"));
+        let later = informed().begun(3).handed_on(3, "saat", &["16:00".into()], &[Rejection { said: "15:00 az önce doldu".into(), offers: vec!["16:00".into()] }]).unwrap_or_else(|why| panic!("{why}"));
         assert!(later.brief(4).contains("saat = \"16:00\"") && later.proof(3).0 == ["Ali", "16:00"]);
         assert!(!brief.contains("find out") && job(&MEETING).brief(1).contains("Your part has to find out: yer, saat."));
         // what somebody is to read has to be the same to the letter, and a part that got nothing from another one has only his words
@@ -1467,14 +1471,21 @@ mod tests {
     #[test]
     fn a_value_gives_way_only_if_the_app_says_that_it_is_gone() {
         let next = ["16:00".to_owned()];
-        let gone = ["15:00 az önce başka bir hastaya verildi. Lütfen başka bir saat seç.".to_owned()];
+        let refusal = |said: &str, offers: &[&str]| [Rejection { said: said.into(), offers: offers.iter().map(|offer| (*offer).to_owned()).collect() }];
+        let gone = refusal("15:00 az önce başka bir hastaya verildi. Lütfen başka bir saat seç.", &["16:00", "Onayla"]);
         let lines = ["part 1 \"Boş saati bul\" in \"Takvim\" gives saat", "part 2 \"Randevuyu {saat} yap\" in \"Takvim\" after 1 sends proof \"{saat}\"", "part 3 \"{it} kişisine {saat} yaz\" each \"Ali\" \"Ayşe\" in \"WhatsApp\" after 1 sends proof \"{it}\""];
         let found = |words: &str| Job::new("a", words, false, parts(&lines).unwrap_or_default(), at("10:00:00")).begun(1).kept(1, "saat", &["15:00".into()]).told(1, "15:00.").proven(1);
-        let why = |job: &Job, number: usize, refusals: &[String]| job.handed_on(number, "saat", &next, refusals).err().unwrap_or_default();
+        let why = |job: &Job, number: usize, refusals: &[Rejection]| job.handed_on(number, "saat", &next, refusals).err().unwrap_or_default();
         let job = found("En erken saate al");
         assert_eq!(job.handed_on(2, "saat", &next, &gone).map(|job| job.fill("{saat}")), Ok("16:00".into()));
-        assert!(why(&job, 2, &[]).contains("did not say that it is gone") && why(&job, 2, &["11:00 dolu, tekrar deneyin".into()]).contains("did not say that it is gone"));
+        assert!(why(&job, 2, &[]).contains("did not say that it is gone") && why(&job, 2, &refusal("11:00 dolu, tekrar deneyin", &["16:00"])).contains("did not say that it is gone"));
         assert!(why(&found("Randevuyu 15:00'e al"), 2, &gone).contains("named it himself"));
+        assert!(why(&job, 2, &refusal("15:00 ve 16:00 az önce doldu", &["17:00"])).contains("neither"), "the next one is gone, too");
+        // "Klinik A 15:00 dolu" speaks of a time there, and not of another place or doctor
+        let place = job.kept(1, "saat", &["Klinik A".into()]);
+        assert!(why(&place, 2, &refusal("Klinik A bugün doldu, lütfen başka bir saat seç", &["16:00"])).contains("only a time or a day"));
+        // it failed once and can still be chosen
+        assert!(why(&job, 2, &refusal("Bir sorun oluştu, 15:00 için tekrar deneyin", &["15:00, boş", "16:00"])).contains("did not say that it is gone"));
         // one of them has heard the old one already
         let ali = job.parts.iter().find(|part| part.about == "Ali").map_or(0, |part| part.number);
         assert!(why(&job.begun(ali).told(ali, "Yazdım").proven(ali), 2, &gone).contains("gone by it already"));

@@ -9,7 +9,7 @@ use crate::ax::AxError;
 use crate::core::action::Direction;
 use crate::core::atlas::Step;
 use crate::core::guard;
-use crate::core::proof::{self, finds_nothing};
+use crate::core::proof::{self, Rejection, finds_nothing};
 use crate::core::screen::{self, Found, Item, Role, Screen, has_reached};
 use crate::core::words::fold;
 use crate::ports::{Device, Mind};
@@ -126,7 +126,7 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         let Some(Moving { from, since, awaited }) = self.moving.take() else {
             self.now = self.glance().await?;
             // after a press for good nobody looks before this, and some apps think for longer than anybody waits for a page
-            let refused: Vec<String> = [&self.pressed_on, &self.came_from].into_iter().flatten().flat_map(|from| self.refused_since(from)).collect();
+            let refused: Vec<Rejection> = [&self.pressed_on, &self.came_from].into_iter().flatten().flat_map(|from| self.refused_since(from)).collect();
             self.refusals.extend(refused);
             return Ok(());
         };
@@ -188,15 +188,16 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
     /// Whether the app says of this that it did not work, on the page on which something was just pressed. On another page it is only read.
     pub(super) fn is_refused(&self, text: &str) -> bool {
         let before = self.moving.as_ref().map(|moving| &moving.from).or(self.pressed_on.as_ref());
-        before.is_some_and(|before| self.refused_since(before).iter().any(|said| fold(said).contains(&fold(text))))
+        before.is_some_and(|before| self.refused_since(before).iter().any(|refusal| fold(&refusal.said).contains(&fold(text))))
     }
 
     /// What the app says now that did not work, if this is still the page on which something was pressed.
-    fn refused_since(&self, before: &Screen) -> Vec<String> {
+    fn refused_since(&self, before: &Screen) -> Vec<Rejection> {
         if headings(before) != headings(&self.now) {
             return Vec::new();
         }
-        proof::failures(&self.now, &proof::new_words(before, &[]), &self.wrote())
+        let said = proof::failures(&self.now, &proof::new_words(before, &[]), &self.wrote());
+        said.into_iter().map(|said| Rejection { said, offers: proof::offers(&self.now) }).collect()
     }
 
     /// What was written before the last press that something may come of for good, and since.
