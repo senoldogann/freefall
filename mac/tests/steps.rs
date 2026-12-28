@@ -214,23 +214,18 @@ async fn the_weather_that_our_app_may_not_tell_is_read_in_that_of_apple() {
     team.claude.then(&["answer \"Bulutlu.\""]);
     let report = carry_out_on(&mut world.phone(&Fate::new(&[])), "Hava nasıl", Vec::new(), Some(hands), &mut team).await;
     assert!(team.claude.asked[1].contains("Bugün, Bulutlu, 1° / -3°"), "{}", team.claude.asked[1]);
-    assert_eq!((report.thoughts, report.outcome, report.way[0].as_str()), (2, Outcome::Answer("Bulutlu.".into()), "open \"Hava Durumu\""));
+    assert_eq!((report.thoughts, report.outcome), (2, Outcome::Answer("Bulutlu.".into())));
+    assert_eq!(report.way, ["open \"Hava Durumu\"", "look", "answer \"Bulutlu.\""]);
 }
 
 /// Not everybody who thinks can search the internet, and then the app of Apple is asked for another place, too.
 #[tokio::test(start_paused = true)]
 async fn the_weather_of_another_place_is_searched_in_the_app_where_nobody_can_ask_the_internet() {
-    let (hands, mut errands) = mpsc::unbounded_channel::<Errand>();
-    tokio::spawn(async move {
-        while let Some(errand) = errands.recv().await {
-            let _ = errand.reply.send(Err("no weather".into()));
-        }
-    });
     let scene = "== com.apple.weather Hava Durumu\n# liste\ntitle Hava Durumu\nsearch Ara\n# results\nsearch Ara\nbutton Oulu, Bulutlu -> liste\n";
     let world = World::staged(Scene::read(scene), &[], &[], Pace { answer: Duration::from_millis(12), blank: Duration::ZERO });
     let mut team = Team::new(&["weather \"2026-12-26\" \"Oulu\""], &["harmless"]);
     team.claude.then(&["answer \"Bulutlu.\""]);
-    let report = carry_out_on(&mut world.phone(&Fate::new(&[])), "Oulu'da hava nasıl", Vec::new(), Some(hands), &mut team).await;
+    let report = carry_out(&world, "Oulu'da hava nasıl", Vec::new(), &mut team).await;
     assert!(team.claude.asked[1].contains("Oulu, Bulutlu"), "{}", team.claude.asked[1]);
     assert_eq!(report.way[0], "find \"Hava Durumu\" \"Oulu\"");
 }

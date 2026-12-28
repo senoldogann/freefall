@@ -16,7 +16,7 @@ serde_json = "1"
 futures-util = "0.3"
 # Apple's image has 20 MB, and iOS ends a tunnel that takes more than 50 (src/lib.rs, `mapped`)
 memmap2 = "0.9"
-tokio = { version = "1", features = ["rt", "time", "sync"] }
+tokio = { version = "1", features = ["rt", "macros", "sync"] }
 
 # as in ../mac
 [patch.crates-io]

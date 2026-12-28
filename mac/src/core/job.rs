@@ -52,10 +52,8 @@ pub struct Job {
     pub values: BTreeMap<String, Vec<String>>,
     pub ledger: Vec<Entry>,
     /// How it ended. That is kept for a while: an app that has not heard it asks again, and nothing is done twice for that.
-    #[serde(default)]
     pub end: Option<End>,
     /// It began as a plain request and broke off.
-    #[serde(default)]
     pub broke: Option<Broke>,
 }
 
@@ -815,12 +813,8 @@ impl Job {
     }
 
     /// Our own app says that it did not do what it was told.
-    pub fn withdrawn(&self, key: &str) -> Self {
-        Self { ledger: ledger::settled(&self.ledger, key, ledger::State::Absent), ..self.clone() }
-    }
-
-    pub fn confirmed(&self, key: &str) -> Self {
-        Self { ledger: ledger::settled(&self.ledger, key, ledger::State::Confirmed), ..self.clone() }
+    pub fn settled(&self, key: &str, state: ledger::State) -> Self {
+        Self { ledger: ledger::settled(&self.ledger, key, state), ..self.clone() }
     }
 
     /// The owner decided, or did what only he can do.

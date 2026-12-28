@@ -6,7 +6,6 @@ publish = false
 description = "Drives an iPhone for its owner: reads the screen, decides with Claude, acts."
 
 [dependencies]
-async_zip = { version = "0.0.18", features = ["deflate", "tokio"] }
 base64 = "0.22"
 clap = { version = "4", features = ["derive"] }
 futures-util = "0.3"
@@ -26,7 +25,7 @@ sha2 = "0.10"
 socket2 = { version = "0.6", features = ["all"] }
 thiserror = "2"
 url = "2"
-tokio = { version = "1", features = ["fs", "io-util", "macros", "net", "process", "rt-multi-thread", "signal", "sync", "time"] }
+tokio = { version = "1", features = ["fs", "io-util", "macros", "net", "process", "rt-multi-thread", "sync", "time"] }
 astro-dnssd = "0.3.12"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt", "std"] }
@@ -39,7 +38,7 @@ png = "0.18.1"
 tokio = { version = "1", features = ["test-util"] }
 
 [features]
-# Manual live-Claude eval suites (all #[ignore]); gated so CI and default `cargo test` do not compile/link 5 zero-active-test binaries.
+# Manual live-Claude eval suites (all #[ignore] except two active tests in hard); gated so CI and default `cargo test` skip all seven eval binaries.
 live-eval = []
 
 [[test]]
@@ -70,7 +69,7 @@ required-features = ["live-eval"]
 name = "web"
 required-features = ["live-eval"]
 
-# the user space TCP stack of the tunnel, changed so that a port that keeps silent holds up nobody else
+# the user space TCP stack of the tunnel, patched; NOTICE.md names the changes
 [patch.crates-io]
 jktcp = { path = "vendor/jktcp" }
 

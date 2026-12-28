@@ -195,8 +195,7 @@ impl Layout {
     /// With these apps in folders of these names. A folder that is there already gets them in addition, the dock stays as it
     /// is, and so does whatever nobody named.
     pub fn sorted(&self, folders: &[Wanted], installed: &[Installed]) -> Self {
-        let dock: HashSet<&str> = self.dock.iter().flat_map(Thing::ids).collect();
-        let mut taken: HashSet<&str> = dock;
+        let mut taken: HashSet<&str> = self.dock.iter().flat_map(Thing::ids).collect();
         let mut sorted = self.without(&folders.iter().flat_map(|(_, ids)| ids).map(String::as_str).collect());
         for (name, ids) in folders {
             // whoever names an app twice means the first folder

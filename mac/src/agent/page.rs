@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use tokio::time::Instant;
 
-use super::{ARRIVAL, Agent, AgentError, Moving, Next, Outcome, PATIENCE, QUIET, Stop, read_panel, refuse};
+use super::{ARRIVAL, Agent, AgentError, Moving, Next, Outcome, PATIENCE, QUIET, Stop, refuse};
 use crate::ax::AxError;
 use crate::core::action::Direction;
 use crate::core::atlas::Step;
@@ -33,7 +33,8 @@ fn contains_page(new: &Screen, old: &Screen) -> bool {
 }
 
 /// The value next to a name; some rows read "iOS Sürümü, 27.2" as one label.
-pub(super) fn value_of(item: &Item, name: &str) -> Option<String> {
+pub(super) fn value_of(screen: &Screen, name: &str) -> Option<String> {
+    let Found::One(item) = screen::find_to_read(name, screen) else { return None };
     if item.role == Role::Switch && ["0", "1"].contains(&item.value.as_str()) {
         return Some(if item.value == "1" { "Açık" } else { "Kapalı" }.to_owned());
     }
@@ -64,7 +65,7 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         let (start, mut has_reopened) = (Instant::now(), false);
         loop {
             let screen = match self.panel {
-                Some(panel) => match read_panel(self.phone, self.task.words, panel).await {
+                Some(panel) => match self.phone.read_panel(self.task.words, panel).await {
                     // it has not come yet, or has gone by itself
                     Ok(None) if start.elapsed() < PATIENCE => continue,
                     Ok(None) => {
@@ -134,8 +135,6 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         }
     }
 
-
-
     pub(super) fn await_results(&mut self, words: &str) {
         let from = self.moving.take().map_or_else(|| self.now.clone(), |moving| moving.from);
         self.moving = Some(Moving { from, since: Instant::now(), awaited: Some(words.to_owned()) });
@@ -200,11 +199,7 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
     pub(super) async fn answer_value(&mut self, name: &str) -> Result<Next, Stop> {
         let start = Instant::now();
         loop {
-            let value = match screen::find_to_read(name, &self.now) {
-                Found::One(item) => value_of(item, name),
-                _ => None,
-            };
-            if let Some(value) = value {
+            if let Some(value) = value_of(&self.now, name) {
                 return Ok(Next::End(Outcome::Answer(value)));
             }
             if start.elapsed() > PATIENCE && !(start.elapsed() < PATIENCE * 6 && self.scroll(Direction::Down, false).await?) {

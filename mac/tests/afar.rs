@@ -111,9 +111,9 @@ async fn what_the_app_tells_can_be_gone_on_from() {
     assert!(done.recv().await.is_some_and(|order| order.is_question()) && done.recv().await == Some(Order::Timer { seconds: 60 }));
 }
 
-/// With local screen control (`BridgeDevice`), screen reads, opens, taps and typing work in full over a call.
+/// With local screen control (`BridgeDevice`), screen reads and typing work over a call.
 #[tokio::test(start_paused = true)]
-async fn bridge_device_runs_full_screen_actions_over_a_call() {
+async fn bridge_device_reads_and_types_over_a_call() {
     let (sender, mut pump) = BridgeSender::new();
     let mut device = BridgeDevice::new(sender);
     let field = ObjectRef { pid: 55, id: 10, is_app: false };
@@ -296,7 +296,7 @@ const REQUESTS: [(&str, &[&str]); 24] = [
     ("Şunu kopyala: yarın onda buluşalım", &["copy \"yarın onda buluşalım\""]),
     ("Bluetooth'u kapat", &["fail "]),
     ("Ekranı biraz karart", &["fail "]),
-    ("Bundan sonra bana Doğan diye hitap et", &["done "]),
+    ("Bundan sonra bana Kerem diye hitap et", &["done "]),
 ];
 
 #[tokio::test]
@@ -305,7 +305,7 @@ async fn claude_does_what_can_be_done_and_says_what_cannot() {
     let mut wrong = Vec::new();
     for some in REQUESTS.chunks(5) {
         let answers = some.iter().map(|(said, _)| async move {
-            let mut claude = Brain::start(&Thinker::plan("claude-sonnet-5-6"), &prompt::SYSTEM);
+            let mut claude = Brain::start(&Thinker::plan(freefall::core::provider::SONNET), &prompt::SYSTEM);
             tokio::time::sleep(std::time::Duration::from_secs(3)).await;
             let start = Instant::now();
             claude.ask(&prompt::opening(said, "Turkish", &[], &[], &Surroundings { now: "Friday 2026-12-25 10:12", plans: &[], facts: &[], before: "", maps: "", view: View::Nothing }), None).await.expect("asked");

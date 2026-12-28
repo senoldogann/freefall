@@ -181,7 +181,7 @@ pub fn refusal(status: u16, body: &str, retry_after: Option<u64>) -> Trouble {
     if status == 402 && retry_after.is_none() {
         return Trouble::NoCredit;
     }
-    if status == 429 || (status == 402 && retry_after.is_some()) {
+    if status == 429 || status == 402 {
         let delay = retry_after.or_else(|| field("retryDelay").and_then(|text| text.trim_end_matches('s').parse::<f64>().ok()).map(|seconds| seconds as u64));
         return match delay {
             Some(seconds) if seconds > 3600 => Trouble::Limit { until },

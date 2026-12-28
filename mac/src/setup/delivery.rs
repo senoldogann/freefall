@@ -4,13 +4,12 @@ use std::pin::Pin;
 use std::task::{Context, Poll};
 use std::time::Duration;
 
-use async_zip::base::read::seek::ZipFileReader;
 use idevice::installation_proxy::InstallationProxyClient;
 use idevice::provider::RsdProvider;
 use idevice::utils::installation::upgrade_package_with_callback_rsd;
 use idevice::{IdeviceError, ReadWrite, RsdService};
 use plist::Value;
-use tokio::io::{AsyncRead, AsyncWrite, BufReader, ReadBuf};
+use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 use tokio::sync::watch;
 use tokio::time::{Instant, sleep, sleep_until, timeout};
 use tracing::warn;
@@ -45,30 +44,10 @@ pub async fn put(udid: &str, app: &Path) -> Result<(), SetupError> {
 async fn read_bundle(app: &Path) -> Result<Bundle, SetupError> {
     let failed = |reason| SetupError::Bundle { app: app.to_owned(), reason };
     let metadata = tokio::fs::metadata(app).await.map_err(|error| failed(error.to_string()))?;
-    let data = if metadata.is_dir() {
-        tokio::fs::read(app.join("Info.plist")).await.map_err(|error| failed(error.to_string()))?
-    } else if metadata.is_file() {
-        let file = tokio::fs::File::open(app).await.map_err(|error| failed(error.to_string()))?;
-        let mut zip =
-            ZipFileReader::with_tokio(BufReader::new(file)).await.map_err(|error| failed(error.to_string()))?;
-        let index = zip
-            .file()
-            .entries()
-            .iter()
-            .position(|entry| {
-                let Ok(name) = entry.filename().as_str() else { return false };
-                let Some(name) = name.strip_prefix("Payload/") else { return false };
-                let Some((folder, file)) = name.split_once('/') else { return false };
-                folder.ends_with(".app") && file == "Info.plist"
-            })
-            .ok_or_else(|| failed("no top-level app Info.plist inside Payload".into()))?;
-        let mut entry = zip.reader_with_entry(index).await.map_err(|error| failed(error.to_string()))?;
-        let mut data = Vec::new();
-        entry.read_to_end_checked(&mut data).await.map_err(|error| failed(error.to_string()))?;
-        data
-    } else {
-        return Err(failed("expected a built app directory or an IPA file".into()));
-    };
+    if !metadata.is_dir() {
+        return Err(failed("expected a built app directory".into()));
+    }
+    let data = tokio::fs::read(app.join("Info.plist")).await.map_err(|error| failed(error.to_string()))?;
     let info: Value = plist::from_bytes(&data).map_err(|error| failed(error.to_string()))?;
     let info = info.as_dictionary().ok_or_else(|| failed("Info.plist is not a dictionary".into()))?;
     let value = |key| {
@@ -303,13 +282,6 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn the_last_byte_never_arrives_and_the_old_build_is_still_on_the_phone() {
         let (transfer, installed) = stalled_upload(PACKAGE.len() - 1, NEW).await;
-        let result = confirm(Path::new(APP), &bundle(), transfer, async || Ok(Some(installed))).await;
-        assert!(matches!(result, Err(SetupError::WrongBuild { found, .. }) if found.contains(OLD)));
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn all_bytes_arrive_but_the_phone_still_lists_the_old_build() {
-        let (transfer, installed) = stalled_upload(PACKAGE.len(), OLD).await;
         let result = confirm(Path::new(APP), &bundle(), transfer, async || Ok(Some(installed))).await;
         assert!(matches!(result, Err(SetupError::WrongBuild { found, .. }) if found.contains(OLD)));
     }

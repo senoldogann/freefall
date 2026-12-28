@@ -57,7 +57,6 @@ pub struct Shown {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Running {
     pub pid: i64,
-    pub name: String,
     pub is_in_front: bool,
 }
 
@@ -181,7 +180,6 @@ fn process(value: &Value) -> Option<Running> {
     let fields = value.as_dictionary()?;
     Some(Running {
         pid: fields.get("pid")?.as_signed_integer()?,
-        name: fields.get("name").and_then(Value::as_string).unwrap_or_default().to_owned(),
         is_in_front: fields.get("foregroundRunning").and_then(Value::as_boolean).unwrap_or(false),
     })
 }
@@ -200,7 +198,7 @@ mod tests {
     const HOME: &str = "com.apple.springboard";
 
     fn process(bundle_id: Option<&str>, pid: i64, is_in_front: bool) -> Value {
-        let mut fields = Dictionary::from_iter([("pid".to_owned(), Value::from(pid)), ("name".to_owned(), Value::from("x")), ("foregroundRunning".to_owned(), Value::from(is_in_front))]);
+        let mut fields = Dictionary::from_iter([("pid".to_owned(), Value::from(pid)), ("foregroundRunning".to_owned(), Value::from(is_in_front))]);
         fields.extend(bundle_id.map(|id| ("bundleIdentifier".to_owned(), Value::from(id))));
         Value::Dictionary(fields)
     }
@@ -216,7 +214,7 @@ mod tests {
                 return std::future::pending().await;
             }
             let fields = HashMap::from([("pid".into(), Data::Int(pid.into())), ("objectID".into(), Data::Int(1)), ("isApplicationElement".into(), Data::Bool(true))]);
-            Ok(Response { kind: request.kind, notification: 0, error: 0, object: None, result: Data::Object { class: "AXPTranslationObject".into(), fields } })
+            Ok(Response { kind: request.kind, notification: 0, error: 0, result: Data::Object { class: "AXPTranslationObject".into(), fields } })
         }
     }
 

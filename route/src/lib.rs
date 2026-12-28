@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 use std::time::Instant;
 
-use freefall::alone::{LocalPhone, Look};
+use freefall::alone::LocalPhone;
 use freefall::bridge::{BridgeOp, BridgeReply};
 use freefall::image::ImageError;
 use freefall::invitation::Invitation;
@@ -24,12 +24,10 @@ type Tell = extern "C" fn(*const c_char, *mut c_void);
 #[derive(Debug, Deserialize)]
 #[serde(tag = "do", rename_all = "snake_case")]
 enum Wish {
-    /// Goes in at `port`, 0 for the usual one, out by the interface with the number `through`. A way that is open stays as it is.
-    Open { port: u16, through: u32, port_source: Option<PortSource> },
+    /// Goes in at `port`, out by the interface with the number `through`. A way that is open stays as it is.
+    Open { port: u16, through: u32, port_source: PortSource },
     /// Whether the way is open and somebody answers at its other end.
     Ask,
-    /// Reads the page in front and tells how much is on it.
-    Look,
     /// Lets go of everything but the way.
     Rest,
     /// Answered when the way that is open now has ended.
@@ -54,7 +52,6 @@ enum Answer {
     /// `was_open`: nothing had to be done for it.
     Open { was_open: bool, ms: f64 },
     State { is_open: bool, answers: bool, ms: f64 },
-    Looked { things: usize, is_locked: bool, was_anew: bool, ms: f64 },
     Resting,
     Gone { why: String },
     Dropped,
@@ -184,7 +181,7 @@ async fn fulfil(wish: Wish, record: &[u8], held: &mut Option<LocalPhone>) -> Ans
         if held.as_ref().is_some_and(LocalPhone::is_open) {
             return Answer::Open { was_open: true, ms: ms() };
         }
-        return match LocalPhone::enter(record, port, port_source.unwrap_or(PortSource::Explicit), NonZeroU32::new(through)).await {
+        return match LocalPhone::enter(record, port, port_source, NonZeroU32::new(through)).await {
             Ok(phone) => {
                 *held = Some(phone);
                 Answer::Open { was_open: false, ms: ms() }
@@ -213,10 +210,6 @@ async fn fulfil(wish: Wish, record: &[u8], held: &mut Option<LocalPhone>) -> Ans
             let answers = phone.answers().await;
             Answer::State { is_open: phone.is_open(), answers, ms: ms() }
         }
-        Wish::Look => match phone.look().await {
-            Ok(Look { things, took, was_anew, is_locked }) => Answer::Looked { things, is_locked, was_anew, ms: took.as_secs_f64() * 1000.0 },
-            Err(error) => failed(error, Some(phone)),
-        },
         Wish::Image => match phone.missing_image().await {
             Ok(question) => Answer::Image { question: question.map(|question| base64::engine::general_purpose::STANDARD.encode(question)) },
             Err(error) => failed(error, Some(phone)),
@@ -296,13 +289,13 @@ mod tests {
 
     #[test]
     fn everybody_is_answered_also_without_a_way() {
-        for wish in ["nonsense", r#"{"do":"fly"}"#, r#"{"do":"ask"}"#, r#"{"do":"look"}"#, r#"{"do":"rest"}"#, r#"{"do":"image"}"#, r#"{"do":"mount","path":"/nowhere"}"#, r#"{"do":"work","op":{"op":"press_return"}}"#] {
+        for wish in ["nonsense", r#"{"do":"fly"}"#, r#"{"do":"ask"}"#, r#"{"do":"rest"}"#, r#"{"do":"image"}"#, r#"{"do":"mount","path":"/nowhere"}"#, r#"{"do":"work","op":{"op":"press_return"}}"#] {
             let answer = ask(wish);
             assert_eq!((answer["kind"].as_str(), answer["is_open"].as_bool()), (Some("failed"), Some(false)), "{wish}: {answer}");
         }
         assert_eq!(ask(r#"{"do":"gone"}"#)["kind"], "gone");
         // there is no tunnel on this Mac, and a record that is none is not even looked at
-        let answer = ask(r#"{"do":"open","port":0,"through":0}"#);
+        let answer = ask(r#"{"do":"open","port":49152,"through":0,"port_source":"usual"}"#);
         assert_eq!((answer["kind"].as_str(), answer["is_open"].as_bool()), (Some("failed"), Some(false)));
         assert_eq!(answer["failure"]["stage"], "tunnel_interface");
         assert_eq!(answer["failure"]["port"], 49152);

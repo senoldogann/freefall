@@ -1,2 +1,2 @@
 #!/bin/sh
-exec sleep 15
+exec sleep 40
