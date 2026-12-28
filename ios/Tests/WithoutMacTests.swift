@@ -165,6 +165,14 @@ struct GoneTests {
         #expect(Gone.text(isJob: false, wasSent: false, wasTaken: false, hasMac: false).contains("Mac'in gerekiyor"))
     }
 
+    @Test("a tunnel that another VPN has replaced is told from one that he switched off")
+    @MainActor func standing() {
+        #expect(OwnWay.Standing(isOn: true, isEnabled: true, isOnDemand: true) == .on)
+        #expect(OwnWay.Standing(isOn: false, isEnabled: false, isOnDemand: false) == .switchedOff)
+        #expect(OwnWay.Standing(isOn: false, isEnabled: false, isOnDemand: true) == .replaced)
+        #expect(OwnWay.Standing(isOn: false, isEnabled: true, isOnDemand: true) == .notStarted)
+    }
+
     @Test("the weather says what was missing on the phone")
     @MainActor func weather() {
         #expect(Gone.weather(.notAllowed(.place)).contains("konumunu"))

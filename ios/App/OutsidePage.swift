@@ -77,7 +77,15 @@ extension Assistant {
 extension OwnWay {
     /// How it is doing, for the page "Dışarıda" and for the line about it on the page "Ayarlar".
     func shown(isMacThere: Bool, alone: OutsideState.Alone) -> OutsideState {
-        OutsideState(power: isOn ? .on : .off, door: door, isPairedWithItself: state.isPairedWithItself == true, network: network, isMacThere: isMacThere, hasOtherNetwork: hasOtherNetwork, alone: alone, problem: nil)
+        OutsideState(power: isOn ? .on : .off, offBecause: offBecause, door: door, isPairedWithItself: state.isPairedWithItself == true, network: network, isMacThere: isMacThere, hasOtherNetwork: hasOtherNetwork, alone: alone, problem: nil)
+    }
+
+    private var offBecause: OutsideState.OffReason {
+        switch standing {
+        case .replaced: .otherVPN
+        case .notStarted: .stopped
+        case nil, .on, .switchedOff, .neverSetUp: .hisChoice
+        }
     }
 
     private var door: OutsideState.Door {
