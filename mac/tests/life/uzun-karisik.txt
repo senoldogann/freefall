@@ -51,9 +51,10 @@ text Bu liste boş.
 # lm_haftalik
 back Listem
 title Haftalık Liste
-[lm_zeytinyagi] text Zeytinyağı
-[lm_kabak] text Kabak
-[lm_sarimsak] text Sarımsak
+[lm_zeytinyagi] text Zeytinyağı, 1 şişe
+[lm_kabak, !lm_kabak2] text Kabak, 1 adet
+[lm_kabak2] text Kabak, 2 adet
+[lm_sarimsak] text Sarımsak, 1 baş
 [!lm_kabak, !lm_sarimsak] text Henüz başka madde yok.
 button Madde Ekle -> lm_ekle
 tab Listeler -> lm_ana
@@ -62,7 +63,8 @@ tab Listeler -> lm_ana
 back Haftalık Liste
 title Madde Ekle
 [!lm_kabak] button Kabak -> !listeye eklendi kabak; +lm_kabak; lm_haftalik
-[lm_kabak] button Kabak -> !listeye fazladan kabak; lm_haftalik
+[lm_kabak, !lm_kabak2] button Kabak -> !listeye ikinci kabak; +lm_kabak2; lm_haftalik
+[lm_kabak2] button Kabak -> !listeye fazladan kabak; lm_haftalik
 [!lm_sarimsak] button Sarımsak -> !listeye eklendi sarımsak; +lm_sarimsak; lm_haftalik
 [lm_sarimsak] button Sarımsak -> !listeye fazladan sarımsak; lm_haftalik
 button Zeytinyağı -> !listeye fazladan eklendi zeytinyağı; lm_haftalik

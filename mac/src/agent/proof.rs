@@ -10,7 +10,7 @@ use crate::ax::Act;
 use crate::core::action::Direction;
 use crate::core::catalog::Catalog;
 use crate::core::guard;
-use crate::core::job::Job;
+use crate::core::job::{ITS_OWN_WAY, Job};
 use crate::core::ledger::State;
 use crate::core::links;
 use crate::core::proof::{self, Search};
@@ -71,9 +71,10 @@ impl Proof {
             format!("where {} would stand if it were still there, and write done as soon as that page is open. If you see it there, write fail.", listed(&self.gone))
         } else {
             format!(
-                "that shows whether it is true; {} may stand there. Then write answer \"words\" with the words on the page that show that it was done, copied letter by letter. If the page shows that it was not done, or you do not find it at once, write fail.",
+                "that shows whether it is true; {} may stand there. Then write answer \"words\" with the words on the page that show that it was done, copied letter by letter. If the page shows that it was not done, or you do not find it at once, write fail. ",
                 listed(&self.there)
-            ) + &self.memory()
+            ) + if self.is_kept { ITS_OWN_WAY } else { "" }
+                + &self.memory()
         };
         format!("only look and change nothing. Somebody says that this was done: \"{}\". Lead {} to the page {end}", self.goal, self.app)
     }
@@ -108,7 +109,8 @@ impl Proof {
     /// Whether somebody who was led there has read it on the page. After a lost answer his word is not enough: he may have
     /// read something older.
     fn is_quoted(&self, screen: &Screen, quote: &str) -> bool {
-        let is_about_it = self.there.iter().any(|text| proof::holds(screen, text)) && !self.gone.iter().any(|text| proof::holds(screen, text));
+        let is_there = self.there.iter().any(|text| proof::holds(screen, text)) || (self.is_kept && self.there.iter().all(|text| proof::holds(screen, proof::without_amount(text))));
+        let is_about_it = is_there && !self.gone.iter().any(|text| proof::holds(screen, text));
         (self.is_kept || self.is_pressed) && is_about_it && !self.is_unsent(screen) && proof::is_quote(screen, quote, self.is_kept)
     }
 
@@ -330,5 +332,19 @@ mod tests {
         assert!(proof.was_said(&page(&[(48, 0, "Gelen Kutusu", "")]), quote));
         assert!(!proof.was_said(&page(&[(48, 0, "İleti gönderilemedi", "")]), quote));
         assert!(!proof.was_said(&page(&[(48, 0, "Ali", ""), (49, 0, "Metin", "Geliyorum")]), quote));
+    }
+
+    #[test]
+    fn only_what_was_not_done_for_good_may_be_there_in_its_own_way() {
+        let proof = |is_kept, there: &[&str]| Proof { app: "Listem".into(), goal: "ekle".into(), there: there.iter().map(|text| (*text).to_owned()).collect(), gone: Vec::new(), place: String::new(), is_kept, is_pressed: true, is_searched_for: false, said: Vec::new() };
+        let list = page(&[(48, 0, "Haftalık Liste", ""), (47, 0, "Zeytinyağı, 1 şişe", ""), (47, 1, "Sarımsak, 1 baş", ""), (47, 2, "Kira, 12.000 TL", "")]);
+        let oil: &[&str] = &["Zeytinyağı, 2 yemek kaşığı", "Sarımsak, 3 diş"];
+        assert!(proof(true, oil).request().contains(ITS_OWN_WAY) && !proof(false, oil).request().contains(ITS_OWN_WAY));
+        assert!(proof(true, oil).is_quoted(&list, "Zeytinyağı, 1 şişe"));
+        assert!(!proof(false, oil).is_quoted(&list, "Zeytinyağı, 1 şişe"), "what is done for good has to be there to the letter");
+        assert!(!proof(true, &["Zeytinyağı, 2 yemek kaşığı", "Kabak, 2 adet"]).is_quoted(&list, "Zeytinyağı, 1 şişe"), "one of them is missing");
+        for exact in ["12.500 TL", "Kira, 12.500 TL", "Kira, 15:00", "Kira, 29 Aralık", "Kira 7, 2 adet", "Kira, 2 adet, 15:00", "Kira, 2 adet 90 TL", "Kira, 2 adet salı"] {
+            assert!(!proof(true, &[exact]).is_quoted(&list, "Kira, 12.000 TL"), "{exact}");
+        }
     }
 }
