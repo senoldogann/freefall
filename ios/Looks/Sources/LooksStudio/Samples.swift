@@ -22,7 +22,7 @@ public enum Samples {
     public static let used = HomeState(flight: flight(.idle), notices: [], needsPermission: false, hasPast: true)
 
     /// Another VPN has switched the phone's own way off.
-    public static let replaced = HomeState(flight: flight(.idle), notices: [.replaced], needsPermission: false, hasPast: true)
+    public static let replaced = HomeState(flight: flight(.idle), notices: [.replaced(worksOutside: true)], needsPermission: false, hasPast: true)
 
     /// Everything at once, and an answer that takes many lines. It has to be read by scrolling, not cut off.
     public static let crowded = HomeState(

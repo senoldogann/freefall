@@ -6,8 +6,8 @@ public enum Notice: Hashable, Sendable {
     case noMac
     /// The Mac thinks and has the app do things, but nobody can touch the screen.
     case afar
-    /// Another VPN runs in place of ours. A touch takes the place back, which ends the other one.
-    case replaced
+    /// Another VPN runs in place of ours. The page "Dışarıda" says what that means, and a touch opens it.
+    case replaced(worksOutside: Bool)
     /// Something that will stop everything if nobody sees to it, in the words of the Mac.
     case warning(String)
     /// Nothing is asked at the moment, and until when, in words. A touch ends it.
@@ -25,7 +25,7 @@ struct Notices: View {
     let endFullTrust: () -> Void
     let putAway: (Notice) -> Void
     // a draft for the pictures: nothing in the app calls it yet
-    var takePlaceBack: () -> Void = {}
+    var openOutside: () -> Void = {}
     @Environment(\.look) private var look
     @Environment(\.multilineTextAlignment) private var alignment
 
@@ -37,11 +37,18 @@ struct Notices: View {
                     switch notice {
                     case .noMac: closing(notice) { chip("Mac'ine bağlı değil", .warning).foregroundStyle(.alert) }.surface(.card, in: shape)
                     case .afar: closing(notice) { chip("Mobil veri: ekrana dokunamam", .globe).foregroundStyle(.signalText) }.surface(.card, in: shape)
-                    case .replaced:
+                    case let .replaced(worksOutside):
                         closing(notice) {
-                            Button(action: takePlaceBack) { chip("Başka VPN yerimi aldı · Geri aç", .place).foregroundStyle(.alert).frame(minHeight: 44).contentShape(.rect) }
-                                .buttonStyle(.plain)
-                                .accessibilityHint("Öbür VPN'i kapatır")
+                            Button(action: openOutside) {
+                                HStack(spacing: 0) {
+                                    chip(worksOutside ? "Dışarıda yavaş çalışırım" : "Dışarıda çalışamam", .place).foregroundStyle(.signalText).padding(.trailing, -6)
+                                    Sign(.forward).typeset(\.label).foregroundStyle(.soft).dynamicTypeSize(...DynamicTypeSize.large).padding(.trailing, 26)
+                                }
+                                .frame(minHeight: 44)
+                                .contentShape(.rect)
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityHint("Dışarıda sayfasını açar")
                         }
                         .surface(.control, in: shape)
                     // what fits into one line takes no more room than that

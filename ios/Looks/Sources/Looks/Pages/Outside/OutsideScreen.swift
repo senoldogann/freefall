@@ -33,7 +33,7 @@ public struct OutsideScreen: View {
             } else {
                 PageGroup("Açarsan") {
                     StatusLine(.phone, "Ekranı telefonun içinden okur ve dokunurum, Wi-Fi gerekmez.", tone: .calm)
-                    StatusLine(.warning, "Tailscale uygulaması kapanır. Onun işini de ben görürüm.", tone: .urgent)
+                    StatusLine(.warning, "Açık olan öbür VPN kapanır. Tailscale ise onun işini de ben görürüm.", tone: .urgent)
                     Self.privacy
                 }
                 PageGroup("Gerekenler") {
