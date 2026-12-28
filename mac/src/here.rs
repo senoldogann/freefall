@@ -620,7 +620,13 @@ impl<'a, 'm, 'j, M: Mind> App<'a, 'm, 'j, M> {
             if self.is_stopped() {
                 return self.finish_stopped(&mut runner);
             }
-            if let Some(last) = self.terminal.take() {
+            if let Some(mut last) = self.terminal.take() {
+                if let ToApp::Failed { text } = &mut last {
+                    let (done, _) = jobs::find(self.jobs, self.id).map(Job::result).unwrap_or_default();
+                    if !done.trim().is_empty() {
+                        *text = format!("{done} {text}");
+                    }
+                }
                 self.tell(ToApp::Job { job: None });
                 return last;
             }
