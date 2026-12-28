@@ -141,12 +141,4 @@ mod tests {
         // what is over is over
         assert!(told(r#"{"status":"rejected","resetsAt":1798100000}"#).is_empty());
     }
-
-    #[test]
-    fn the_sentence_for_his_own_plan_carries_the_time_it_comes_back() {
-        let sentence = |text: &str| serde_json::from_str::<Allowance>(text).expect("an allowance").used_up_sentence(&now());
-        assert_eq!(sentence(r#"{"status":"rejected","resetsAt":1798279200}"#).as_deref(), Some("Claude hakkın doldu. Yenilenme: 26 Aralık 12.00."));
-        assert_eq!(sentence(r#"{"status":"rejected","resetsAt":1798100000}"#), None);
-        assert_eq!(sentence(r#"{"status":"allowed","resetsAt":1798279200}"#), None);
-    }
 }

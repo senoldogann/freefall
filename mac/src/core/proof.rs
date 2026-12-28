@@ -68,7 +68,7 @@ pub fn search(screen: &Screen, text: &str) -> Search {
     let is_asked = |item: &Item| item.role == Role::Search && fold(item.full_value()) == fold(text);
     if !screen.items.iter().any(is_asked) || holds(screen, text) {
         Search::Open
-    } else if screen.items.iter().any(|item| is_found_nothing(screen, item)) {
+    } else if finds_nothing(screen) {
         Search::Nothing
     } else if screen.items.iter().any(|item| is_thrown_away(item) && mentions(item, text)) {
         Search::ThrownAway
@@ -153,7 +153,6 @@ pub fn is_shown(screen: &Screen, there: &[String], gone: &[String]) -> bool {
 mod tests {
     use super::*;
     use crate::core::screen::tests::page;
-    use crate::core::screen::tests::page as page_of;
 
     #[test]
     fn the_name_of_one_and_the_time_of_another_prove_nothing() {
@@ -183,8 +182,8 @@ mod tests {
         for (bubble, field) in [("Neredesin?", "geç kalacağım"), ("Taslak: geç kalacağım", ""), ("Geç kalacağım, İletilmedi", ""), ("Vazgeç kalacağım", "")] {
             assert!(!shows(&chat(bubble, field), "geç kalacağım"), "{bubble}, {field}");
         }
-        let page = chat("Annem, saat 15:00'te", "");
-        assert!(shows(&page, "Anne") && shows(&page, "15:00") && !shows(&page, "15:0") && !shows(&page, "nnem"));
+        let screen = chat("Annem, saat 15:00'te", "");
+        assert!(shows(&screen, "Anne") && shows(&screen, "15:00") && !shows(&screen, "15:0") && !shows(&screen, "nnem"));
         assert!(holds(&chat("Neredesin?", "geç kalacağım"), "geç kalacağım"));
         assert!(!is_shown(&chat("", ""), &[], &texts(&["Ali"])) && is_shown(&chat("", ""), &[], &texts(&["Ayşe"])));
         // a quote counts if it was read and not made up
@@ -195,17 +194,17 @@ mod tests {
         }
         assert!(!is_quote(&chat("Geç kalacağım, İletilmedi", ""), "Geç kalacağım, İletilmedi", false));
         // that somebody looked for it does not mean that it is there
-        let asked = page_of(&[(45, 0, "Arayın", "süt"), (48, 0, "Sonuç Yok", "")]);
+        let asked = page(&[(45, 0, "Arayın", "süt"), (48, 0, "Sonuç Yok", "")]);
         assert!(!holds(&asked, "süt") && is_shown(&asked, &[], &texts(&["süt"])) && !is_quote(&asked, "süt", true));
-        let nothing = page_of(&[(45, 0, "Arayın", "süt"), (48, 0, "“süt” için sonuç yok", "")]);
+        let nothing = page(&[(45, 0, "Arayın", "süt"), (48, 0, "“süt” için sonuç yok", "")]);
         assert!(is_shown(&nothing, &[], &texts(&["süt"])));
         // nor was it written because a search for it found nothing
         assert!(!is_shown(&nothing, &texts(&["süt"]), &[]) && !shows(&nothing, "süt") && !is_quote(&nothing, "süt", true));
         // but somebody may have written the same words
-        let chat_says = page_of(&[(48, 0, "Ali", ""), (48, 0, "Süt için sonuç yok", "")]);
+        let chat_says = page(&[(48, 0, "Ali", ""), (48, 0, "Süt için sonuç yok", "")]);
         assert!(holds(&chat_says, "süt"));
         // what lies in the bin is found for weeks, and says where it is
-        let found = |row: &str| page_of(&[(45, 0, "Arayın", "süt"), (48, 1 << 16, "En İyi Eşleşenler", "1 Tane Bulundu"), (9, 1, row, "")]);
+        let found = |row: &str| page(&[(45, 0, "Arayın", "süt"), (48, 1 << 16, "En İyi Eşleşenler", "1 Tane Bulundu"), (9, 1, row, "")]);
         let (bin, list) = (found("süt, değişiklik: 05:12, iki litre, Son Silinenler"), found("süt, değişiklik: 05:12, iki litre, Notlar"));
         assert_eq!((search(&bin, "süt"), search(&nothing, "süt"), shows(&bin, "süt")), (Search::ThrownAway, Search::Nothing, false));
         assert_eq!([search(&list, "süt"), search(&nothing, "ekmek"), search(&chat_says, "süt")], [Search::Open; 3]);

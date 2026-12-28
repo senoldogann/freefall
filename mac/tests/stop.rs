@@ -8,30 +8,15 @@ use freefall::brain::BrainError;
 use freefall::consent::{Consent, Judge};
 use freefall::core::atlas::{Atlas, Told};
 use freefall::core::guard::{Limits, Mode};
-use freefall::core::job::Job;
 use freefall::jobs::Book;
 use freefall::ports::Mind;
 use freefall::seal::Seal;
-use freefall::store::{Keep, Layouts, Plans, StoreError};
+use freefall::store::{Keep, Layouts, Passing, Plans};
 use phone::{Fate, World, catalog, nowhere};
 use tokio::sync::{mpsc, watch};
 
 const MESSAGE: &[&str] = &["open \"WhatsApp\"", "tap \"Ali\"", "type \"Mesaj\" \"Geliyorum\"", "tap \"Gönder\"", "expect \"Geliyorum\"", "done \"Yazdım.\""];
 
-/// The book of what was done and cannot be undone.
-#[derive(Default)]
-struct Shelf(Vec<Job>);
-
-impl Keep for Shelf {
-    fn all(&self) -> &[Job] {
-        &self.0
-    }
-
-    fn replace(&mut self, jobs: Vec<Job>) -> Result<(), StoreError> {
-        self.0 = jobs;
-        Ok(())
-    }
-}
 
 /// Says one line after the other. The owner stops everything while it thinks about the line with this number.
 struct Interrupted<'a> {
@@ -69,7 +54,7 @@ async fn carry_out(world: &World, lines: &'static [&'static str], claude_stops_a
     let (stop, stopped) = watch::channel(false);
     let mut claude = Interrupted { lines, said: 0, stops_at: claude_stops_at, stop: &stop };
     let mut judge = Judge::new(Interrupted { lines: &["asked"], said: 0, stops_at: judge_stops_at, stop: &stop });
-    let (fate, seal, mut shelf) = (Fate::new(&[]), Seal::new(&[7; 32]), Shelf::default());
+    let (fate, seal, mut shelf) = (Fate::new(&[]), Seal::new(&[7; 32]), Passing::default());
     let (mut plans, mut layouts) = (Plans::load_from(&nowhere(), &seal).expect("no plans"), Layouts::load_from(&nowhere(), &seal).expect("nothing kept"));
     let said = "WhatsApp'tan Ali'ye geliyorum yaz";
     let task = Task {
@@ -77,7 +62,7 @@ async fn carry_out(world: &World, lines: &'static [&'static str], claude_stops_a
         consent: Consent { mode: Mode::Smart, judge: Some(&mut judge), owner: None }, book: Book::new(&mut shelf, "a1", said, None), hands: None, web: None, stopped,
     };
     let report = Agent::run(&mut world.phone(&fate), &mut claude, &catalog(), task, Start::Blank, &|_| {}).await.expect("the phone is there");
-    Left { outcome: report.outcome, said: claude.said, plans: plans.all().len(), is_written_down: !shelf.0.is_empty() }
+    Left { outcome: report.outcome, said: claude.said, plans: plans.all().len(), is_written_down: !shelf.all().is_empty() }
 }
 
 #[tokio::test(start_paused = true)]
@@ -111,7 +96,7 @@ async fn a_line_that_is_ready_does_not_come_before_his_stop() {
 /// Whatever stands open in the book is told to our app once more when the Mac is back, without a question. So nothing may stand there before his yes.
 #[tokio::test(start_paused = true)]
 async fn an_order_is_not_written_down_before_he_has_agreed() {
-    let (world, fate, seal, mut shelf) = (World::new(), Fate::new(&[]), Seal::new(&[7; 32]), Shelf::default());
+    let (world, fate, seal, mut shelf) = (World::new(), Fate::new(&[]), Seal::new(&[7; 32]), Passing::default());
     let (mut plans, mut layouts) = (Plans::load_from(&nowhere(), &seal).expect("no plans"), Layouts::load_from(&nowhere(), &seal).expect("nothing kept"));
     let said = "10 dakikalık sayaç kur";
     let broken = freefall::jobs::broken_off(&shelf, "a1", said, "", &freefall::jobs::Trail::default(), jiff::Zoned::now().datetime());
@@ -131,5 +116,5 @@ async fn an_order_is_not_written_down_before_he_has_agreed() {
         card = cards.recv() => card,
     };
     assert!(card.is_some_and(|(card, _)| card.question == "Planlayayım mı?") && orders.try_recv().is_err());
-    assert!(shelf.0[0].open(1).is_empty(), "{:?}", shelf.0[0].ledger);
+    assert!(shelf.all()[0].open(1).is_empty(), "{:?}", shelf.all()[0].ledger);
 }

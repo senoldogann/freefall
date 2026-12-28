@@ -39,10 +39,6 @@ fn case_of_mine<'a>(base: &str, ending: &'a str) -> Option<&'a str> {
     mine.iter().find_map(|own| ending.strip_prefix(own).filter(|case| is_case(own, case)))
 }
 
-fn is_case_of_mine(base: &str, ending: &str) -> bool {
-    case_of_mine(base, ending).is_some()
-}
-
 /// The ending of a word that speaks of one of the owner's `people`: nothing for "annem", "e" for "anneme".
 pub fn of_mine<'a>(word: &'a str, people: &[&str]) -> Option<&'a str> {
     people.iter().find_map(|person| case_of_mine(person, word.strip_prefix(person)?))
@@ -69,7 +65,7 @@ fn shortened(word: &str) -> Option<String> {
 pub fn is_form_of(said: &[String], name: &[String], is_proper: bool) -> bool {
     let (Some((last, before)), Some((base, start))) = (said.split_last(), name.split_last()) else { return false };
     let is_its = |ending: &str| name.len() > 1 && ends_in_vowel(base) && AFTER_ITS.contains(&ending);
-    let is_it = |base: &str, ending: &str| is_case(base, ending) || is_its(ending) || (!is_proper && is_case_of_mine(base, ending));
+    let is_it = |base: &str, ending: &str| is_case(base, ending) || is_its(ending) || (!is_proper && case_of_mine(base, ending).is_some());
     let is_short = |base: String| last.strip_prefix(base.as_str()).is_some_and(|ending| !ending.is_empty() && is_it(&base, ending));
     before == start && (last.strip_prefix(base.as_str()).is_some_and(|ending| is_it(base, ending)) || (!is_proper && shortened(base).is_some_and(is_short)))
 }

@@ -126,8 +126,6 @@ fn known_of(page: &Screen, said: &Said) -> String {
 #[test]
 fn nothing_that_belongs_to_the_owner_gets_in() {
     let nobody = Said::default();
-    let button = |at: At, label: &str| item(at, Role::Button, label, "");
-    let title = |label: &str| item(At::Heading, Role::Title, label, "");
     let pages = [
         // a list of chats, with people in the bars as well
         (vec![title("Sohbetler"), button(At::Row(0), "Ali Usta, Geliyorum, 12:30"), button(At::Row(1), "Fatma"), button(At::Above, "Ayşe Kaya"), button(At::Above, "Deniz"), button(At::Below, "Mehmet"), button(At::Middle, "Burak"), button(At::Above, "ali.usta"), item(At::Row(2), Role::Link, "Aile grubu", "")], &["ali", "usta", "fatma", "ayşe", "deniz", "mehmet", "burak", "aile", "geliyorum"][..]),
