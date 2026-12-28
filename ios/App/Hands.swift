@@ -85,11 +85,13 @@ final class Hands {
 
     // MARK: alarms
 
+    /// Sunday first, as the numbers of a day of the week count.
+    private static let week: [Locale.Weekday] = [.sunday, .monday, .tuesday, .wednesday, .thursday, .friday, .saturday]
+
     private func set(_ alarm: Order.Alarm) async throws -> String {
         try require(.alarms)
         let time = calendar.dateComponents([.hour, .minute], from: alarm.at)
-        let week = [Locale.Weekday.sunday, .monday, .tuesday, .wednesday, .thursday, .friday, .saturday]
-        let weekdays = week.enumerated().filter { alarm.days.contains($0.offset + 1) }.map(\.element)
+        let weekdays = Self.week.enumerated().filter { alarm.days.contains($0.offset + 1) }.map(\.element)
         let schedule: AlarmKit.Alarm.Schedule = weekdays.isEmpty
             ? .fixed(alarm.at)
             : .relative(.init(time: .init(hour: time.hour ?? 0, minute: time.minute ?? 0), repeats: .weekly(weekdays)))
@@ -131,14 +133,13 @@ final class Hands {
     /// Those that were set here and have not rung yet, the next one first. The ones of the app Saat no other app can read.
     func alarms() throws -> [SetAlarm] {
         let known = names
-        let week: [Locale.Weekday] = [.sunday, .monday, .tuesday, .wednesday, .thursday, .friday, .saturday]
         let set = try AlarmManager.shared.alarms.compactMap { alarm -> SetAlarm? in
             let name = known[alarm.id.uuidString] ?? ""
             switch alarm.schedule {
             case let .fixed(date): return SetAlarm(id: alarm.id, alarm: .init(at: date, days: [], label: name))
             case let .relative(relative):
                 guard case let .weekly(weekdays) = relative.repeats else { return nil }
-                let days = Set(weekdays.compactMap { week.firstIndex(of: $0) }.map { $0 + 1 })
+                let days = Set(weekdays.compactMap { Self.week.firstIndex(of: $0) }.map { $0 + 1 })
                 let next = days.compactMap { calendar.nextDate(after: .now, matching: DateComponents(hour: relative.time.hour, minute: relative.time.minute, weekday: $0), matchingPolicy: .nextTime) }.min()
                 return next.map { SetAlarm(id: alarm.id, alarm: .init(at: $0, days: days, label: name)) }
             case nil: return nil
@@ -362,10 +363,8 @@ extension String {
 }
 
 /// What the owner can allow Freefall to do by itself.
-enum Permission: CaseIterable, Identifiable {
+enum Permission: CaseIterable {
     case alarms, calendar, reminders, place, contacts
-
-    var id: Self { self }
 
     var title: LocalizedStringResource {
         switch self {

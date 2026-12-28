@@ -1,9 +1,9 @@
+import AVFAudio
 import Foundation
 import Looks
 import MapKit
 import Observation
 import Reflex
-import Speech
 import UIKit
 
 /// What the owner asked for and what came of it.
@@ -143,9 +143,6 @@ final class Assistant {
     @ObservationIgnored private var closing = Closing.unknown
     /// Pauses longer than the clear path's, after which he went on: what stood there, and how long.
     @ObservationIgnored private var pauses: [(Closing, Int)] = []
-    /// The words of this request were spoken and not typed.
-    @ObservationIgnored private var wasHeard = false
-
     /// The microphone is open after an answer, which stays on the screen until he says something.
     private(set) var isListeningOn = false
     /// The request at hand was said and not written.
@@ -450,7 +447,7 @@ final class Assistant {
         // whoever writes does not want to be heard
         ear.release()
         mouth.holdBreath()
-        (heard, wasHeard) = (request, false)
+        heard = request
         hearing = Task { handOver() }
     }
 
@@ -715,7 +712,6 @@ final class Assistant {
             var hasEnded = false
             isClear = false
             pauses = []
-            wasHeard = false
             var lastVoice = ear.lastVoice
             let reading = Task {
                 do {
@@ -780,7 +776,7 @@ final class Assistant {
         // the last words of a sentence can come after its end, and would bring its island back
         guard phase == .listening else { return }
         heard = text
-        (closing, wasHeard) = (Closing.of(text), true)
+        closing = Closing.of(text)
         #if DEBUG
         if ear.rehearsal != nil { link.send(.note("heard \(text)")) }
         #endif
@@ -795,8 +791,7 @@ final class Assistant {
         tellTimes()
         if wasSpoken { link.send(.note(ear.loudnessNote)) }
         // counted for a week before any pause is shortened: numbers and classes, never a word of his
-        if !heard.isEmpty, wasHeard {
-            wasHeard = false
+        if !heard.isEmpty, wasSpoken {
             let counted = [Closing.closed, .open, .unknown].compactMap { kind -> String? in
                 let mine = pauses.filter { $0.0 == kind }
                 return mine.isEmpty ? nil : "\(kind.rawValue)=\(mine.count)/\(mine.reduce(0) { $0 + $1.1 })"
@@ -861,7 +856,6 @@ final class Assistant {
         waiting?.cancel()
         let errand = Errand(text: heard, isCalled: followUps == 0)
         (self.errand, wasSent, wasTaken, lostAt) = (errand, false, false, nil)
-        link.forgetMismatch()
         mouth.holdBreath()
         show(.working, heard)
         if link.isConnected { hand(errand) } else if link.pairing == .missing { stopWaiting() } else { waitForMac() }
@@ -931,7 +925,6 @@ final class Assistant {
             errand = nil
             return dropFollowUp()
         }
-        guard !link.secureVersionMismatch || isOfJob || wasSent else { return finish(.failed, "Güvenli bağlantı kurulamadı. Mac'indeki Freefall sürümünü güncelle.") }
         finish(.failed, Gone.text(isJob: isOfJob, wasSent: wasSent, wasTaken: wasTaken, hasMac: link.pairing != .missing))
     }
 
@@ -1151,22 +1144,11 @@ final class Assistant {
 
     /// Says nothing if nobody knows what came of it: the Mac then tells the owner that it is not certain.
     private func tell(_ id: String, _ task: Task<ToMac.Outcome?, Never>) {
-        #if DEBUG
-        if losesNextAnswer {
-            losesNextAnswer = false
-            return
-        }
-        #endif
         let pairing = link.pairingID
         Task {
             if let outcome = await task.value, link.pairingID == pairing { link.send(.did(id, outcome)) }
         }
     }
-
-    #if DEBUG
-    /// For tests: the next answer to the Mac gets lost, as it can on a bad network.
-    @ObservationIgnored var losesNextAnswer = false
-    #endif
 
     private func finish(_ result: Phase, _ text: String) { finish(result, text, kept: text) }
 
@@ -1367,17 +1349,10 @@ final class Assistant {
 
 #if DEBUG
 extension Assistant {
-    /// Shows a result of nothing.
-    func rehearseResult(for key: Key) {
-        guard link.isPaired(with: key), !phase.isBusy else { return }
-        heard = "Yarın hava nasıl olacak?"
-        show(.landed, "Yarın Oulu'da kar var. En yüksek 2°, en düşük -1°.")
-    }
-
     /// Stays in one state for a while, to see what it looks like behind other apps, too. With a "+" after its name the island
     /// opens after some seconds, with a "!" it is to stay open.
-    func rehearseState(_ name: String, for key: Key) {
-        guard link.isPaired(with: key), let state = Phase(rawValue: name.trimmingCharacters(in: ["+", "!"])) else { return }
+    func rehearseState(_ name: String) {
+        guard let state = Phase(rawValue: name.trimmingCharacters(in: ["+", "!"])) else { return }
         fallSilent()
         heard = "App Store'da Spotify sayfasını aç"
         mouth.holdBreath()
@@ -1404,8 +1379,8 @@ extension Assistant {
     }
 
     /// Shows a question that nobody asked, to see what it looks like.
-    func rehearseInquiry(for key: Key) {
-        guard link.isPaired(with: key), !phase.isBusy else { return }
+    func rehearseInquiry() {
+        guard !phase.isBusy else { return }
         heard = "Ali'ye geliyorum yaz"
         hearing = Task {
             // a Live Activity can only begin once the app is really in front
@@ -1419,32 +1394,6 @@ extension Assistant {
         }
     }
 
-    /// What the recognizers of this iOS know.
-    func tellLanguages() {
-        Task {
-            let new = await SpeechTranscriber.supportedLocales.map { $0.identifier(.bcp47) }.sorted().joined(separator: " ")
-            let old = await DictationTranscriber.supportedLocales.map { $0.identifier(.bcp47) }.sorted().joined(separator: " ")
-            link.send(.note("speech \(SpeechTranscriber.isAvailable): \(new)"))
-            link.send(.note("dictation: \(old)"))
-        }
-    }
-
-    /// Tells when the main thread did not answer for longer than anybody should notice.
-    private func watchForStalls(for time: Duration) {
-        Task.detached { [link] in
-            let clock = ContinuousClock()
-            let end = clock.now + time
-            while clock.now < end {
-                let asked = clock.now
-                await MainActor.run {
-                    let late = clock.now - asked
-                    if late > .milliseconds(100) { link.send(.note("the main thread was busy for \(late / .milliseconds(1)) ms")) }
-                }
-                try? await Task.sleep(for: .milliseconds(20))
-            }
-        }
-    }
-
     /// The same for the next time it listens, however that begins.
     func rehearseNext(_ sentence: String, for key: Key) async {
         guard link.isPaired(with: key), !phase.isBusy, let speech = try? await mouth.record(sentence, as: .mert) else { return }
@@ -1453,9 +1402,8 @@ extension Assistant {
 
     /// Has one of the voices say a sentence and listens to it as if it came from the microphone: the whole way from the
     /// first word to the answer. For tests, and only for our own Mac.
-    func rehearseHearing(_ sentence: String, for key: Key) {
-        guard link.isPaired(with: key), !phase.isBusy else { return }
-        watchForStalls(for: .seconds(12))
+    func rehearseHearing(_ sentence: String) {
+        guard !phase.isBusy else { return }
         Task {
             do {
                 let speech = try await mouth.record(sentence, as: .mert)
@@ -1471,17 +1419,11 @@ extension Assistant {
     }
 
     /// Hears a sentence that nobody says, word by word at the speed of speech. For tests, and only for our own Mac.
-    func rehearse(_ sentence: String, for key: Key) {
-        guard link.isPaired(with: key), !phase.isBusy else { return }
-        let isMicrophoneOpen = sentence.hasPrefix("mic:")
-        let sentence = sentence.replacing("mic:", with: "")
+    func rehearse(_ sentence: String) {
+        guard !phase.isBusy else { return }
         turnToOwner()
-        if !isMicrophoneOpen { mouth.holdBreath() }
+        mouth.holdBreath()
         hearing = Task {
-            if isMicrophoneOpen {
-                _ = try? await openMicrophone()
-                link.send(.note("pieces before \(ear.pieces)"))
-            }
             for word in sentence.split(separator: " ") {
                 try? await Task.sleep(for: .milliseconds(220))
                 hear(heard + (heard.isEmpty ? "" : " ") + word)
@@ -1491,10 +1433,6 @@ extension Assistant {
             let lastWord = clock.now
             while case let time = clock.now - lastWord, !Ending(isEmpty: false, isClear: isClear, sinceWord: time, sinceVoice: time, isQuiet: true, patience: Ending.patience).isOver {
                 try? await Task.sleep(for: .milliseconds(100))
-            }
-            if isMicrophoneOpen {
-                link.send(.note("pieces after \(ear.pieces)"))
-                await ear.finish()
             }
             handOver()
         }

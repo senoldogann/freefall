@@ -35,8 +35,6 @@ struct Key {
         SymmetricKey(data: HMAC<SHA256>.authenticationCode(for: Data("\(use):\(own):\(theirs)".utf8), using: secret))
     }
 
-    static func nonce() -> String { CompanionProof.freshNonce() }
-
     // MARK: Keychain
 
     private static var place: [CFString: Any] {

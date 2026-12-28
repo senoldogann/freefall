@@ -37,8 +37,6 @@ final class Ear {
     /// Everything the last sentence may have been, the likeliest first: a name in another language is often not the first of them.
     private(set) var readings: [String] = []
     #if DEBUG
-    /// Pieces of sound that came from the microphone, to see in a test that it is alive.
-    private(set) var pieces = 0
     /// Speech that is taken for what the microphone hears, as a voice made it, and what to do once it is over.
     var rehearsal: (speech: [Float], end: () -> Void)?
     #endif
@@ -133,9 +131,6 @@ final class Ear {
                     self?.level = loudness
                     self?.count(loudness)
                     if loudness > Self.voice { self?.lastVoice = .now }
-                    #if DEBUG
-                    self?.pieces += 1
-                    #endif
                 }
                 for piece in (try? converter.convert(AVAudioPCMBuffer(copying: buffer), at: nil)) ?? [] { input.yield(piece) }
             }

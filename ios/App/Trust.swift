@@ -1,14 +1,9 @@
 import Foundation
+import Looks
 
 /// How much the owner lets Freefall do without asking him. Only he changes it, here on the phone.
 struct Trust: Codable, Equatable {
-    enum Mode: String, Codable, CaseIterable, Identifiable {
-        case ask, smart, full
-
-        var id: Self { self }
-    }
-
-    var mode: Mode
+    var mode: TrustMode
     /// When full trust ends by itself. Nil: when the owner ends it.
     var until: Date?
     /// Whether a request said to the locked phone may open it. Nil, as before there was a choice, is no.
@@ -17,7 +12,7 @@ struct Trust: Codable, Equatable {
     static let usual = Trust(mode: .smart, until: nil, opensWhenAsked: false)
 
     /// The same with another mode.
-    func with(_ mode: Mode, until end: Date?) -> Trust { Trust(mode: mode, until: end, opensWhenAsked: opensWhenAsked) }
+    func with(_ mode: TrustMode, until end: Date?) -> Trust { Trust(mode: mode, until: end, opensWhenAsked: opensWhenAsked) }
 
     /// What counts right now: full trust that has run out is the usual one again.
     func current(at date: Date) -> Trust {
@@ -42,7 +37,7 @@ struct Trust: Codable, Equatable {
 
 /// As the Mac reads it: times are the clock on the wall.
 struct WireSettings: Encodable {
-    let mode: Trust.Mode
+    let mode: TrustMode
     let until: String?
     let opensWhenAsked: Bool
 
