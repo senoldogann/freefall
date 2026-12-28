@@ -1,8 +1,9 @@
 //! The agent inside the app of the phone (`freefall::here`), one request at a time, and the voice (`../voice`) beside it. Swift reaches it through
-//! the two C calls at the end; `include/freefall_here.h` describes them.
+//! the three C calls at the end; `include/freefall_here.h` describes them.
 
 use std::ffi::{CStr, CString, c_char, c_void};
 use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::path::Path;
 use std::sync::{Mutex, PoisonError};
 use std::time::Duration;
 
@@ -13,9 +14,11 @@ use freefall::core::guard::Mode;
 use freefall::core::prompt;
 use freefall::here::{self, Line, Shelf, Wish};
 use freefall::jobs::Lasting;
-use freefall::store::Passing;
+use freefall::seal::Seal;
+use freefall::store::{Jobs, Keep, Passing, StoreError};
 use jiff::civil::DateTime;
 use tokio::sync::mpsc::{self, UnboundedSender};
+use tracing::warn;
 
 pub use freefall_voice::*;
 
@@ -81,6 +84,43 @@ fn open() -> std::sync::MutexGuard<'static, Option<UnboundedSender<FromApp>>> {
     OPEN.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
+/// The book between requests. `Held` while one request is done: that request has taken the jobs out, and another `open` must wait for its last line.
+enum Slot {
+    Empty,
+    Loaded(Jobs),
+    Held,
+}
+
+static BOOK: Mutex<Slot> = Mutex::new(Slot::Empty);
+
+fn book() -> std::sync::MutexGuard<'static, Slot> {
+    BOOK.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Puts the book back if a request ends, also when it ends through a caught panic.
+struct BookGuard(Option<Jobs>);
+
+impl Drop for BookGuard {
+    fn drop(&mut self) {
+        let mut slot = book();
+        *slot = match self.0.take() {
+            Some(jobs) => Slot::Loaded(jobs),
+            None => Slot::Empty,
+        };
+    }
+}
+
+/// A word of a fixed list for a book that did not open, never the text of an error.
+fn reason(error: &StoreError) -> &'static str {
+    match error {
+        StoreError::Sealed { .. } => "sealed",
+        StoreError::Damaged { .. } => "damaged",
+        StoreError::File { .. } => "file",
+        StoreError::Key(_) | StoreError::PairKey | StoreError::PairVersion => "key",
+        StoreError::Layout(_) | StoreError::Keychain(_) => "other",
+    }
+}
+
 /// Since the phone was started, also while it slept.
 fn clock() -> Duration {
     let mut time = libc::timespec { tv_sec: 0, tv_nsec: 0 };
@@ -110,6 +150,39 @@ fn mind(request: &Request, catalog: &Catalog) -> Option<Brain> {
     }
 }
 
+/// # Safety
+/// `folder` ends with a zero and is UTF-8; `key` points to `key_length` readable bytes and lives until this returns.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn freefall_here_open(folder: *const c_char, key: *const u8, key_length: usize) -> bool {
+    catch_unwind(AssertUnwindSafe(|| {
+        if folder.is_null() || key.is_null() || key_length != 32 {
+            return false;
+        }
+        // SAFETY: both pointers were checked, and the caller keeps them readable until this returns.
+        let Ok(folder) = (unsafe { CStr::from_ptr(folder) }).to_str() else { return false };
+        // SAFETY: `key` has 32 readable bytes. They are copied at once and never kept, logged or written out.
+        let bytes = unsafe { std::slice::from_raw_parts(key, key_length) };
+        let Ok(secret) = <[u8; 32]>::try_from(bytes) else { return false };
+        let mut slot = book();
+        if matches!(&*slot, Slot::Held) {
+            return false;
+        }
+        match Jobs::load_from(Path::new(folder), &Seal::new(&secret)) {
+            Ok(jobs) => {
+                *slot = Slot::Loaded(jobs);
+                true
+            }
+            Err(error) => {
+                warn!(reason = reason(&error), "the book did not open");
+                // A book that cannot be read is left on disk, and no request may use one that did not open.
+                *slot = Slot::Empty;
+                false
+            }
+        }
+    }))
+    .unwrap_or(false)
+}
+
 fn begin(request: Request, listener: Listener) -> bool {
     if !is_same_time(request.local_time, jiff::Zoned::now().datetime()) {
         return false;
@@ -117,22 +190,37 @@ fn begin(request: Request, listener: Listener) -> bool {
     let catalog = Catalog::new(request.apps.clone());
     let Some(mut brain) = mind(&request, &catalog) else { return false };
     let (say, mut incoming) = mpsc::unbounded_channel();
-    {
+    let held = {
         let mut open = open();
         // its receiver is gone as soon as the last request is over
         if open.as_ref().is_some_and(|open| !open.is_closed()) {
             return false;
         }
+        let mut slot = book();
+        let held = match std::mem::replace(&mut *slot, Slot::Held) {
+            Slot::Loaded(jobs) => Some(jobs),
+            Slot::Empty => None,
+            Slot::Held => return false,
+        };
         *open = Some(say);
+        held
+    };
+    if held.is_none() {
+        warn!(reason = "not_open", "the book is not open");
     }
+    let guard = BookGuard(held);
     let done = std::thread::Builder::new().name("agent".into()).spawn(move || {
+        let mut held = guard;
         let last = catch_unwind(AssertUnwindSafe(|| {
             let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().ok()?;
             Some(runtime.block_on(async {
                 let (outgoing, mut lines) = mpsc::unbounded_channel();
                 let wish = Wish { id: &request.id, words: &request.words, is_called: request.is_called, by_phrase: request.by_phrase };
-                let mut jobs = Passing::default();
-                let shelf = Shelf { jobs: &mut jobs, lasting: Lasting::Lost };
+                let mut passing = Passing::default();
+                let shelf = match held.0.as_mut() {
+                    Some(jobs) => Shelf { jobs: jobs as &mut dyn Keep, lasting: Lasting::Kept },
+                    None => Shelf { jobs: &mut passing, lasting: Lasting::Lost },
+                };
                 let work = here::carry_out(&wish, request.mode, &catalog, &mut brain, shelf, Line { incoming: &mut incoming, outgoing: &outgoing }, &clock);
                 tokio::pin!(work);
                 let last = loop {
@@ -148,6 +236,8 @@ fn begin(request: Request, listener: Listener) -> bool {
                 last
             }))
         }));
+        // the book is back before the app may begin the next request with the last line
+        drop(held);
         // whoever hears the last line may begin the next request at once
         incoming.close();
         listener.end(last.ok().flatten().as_ref());
@@ -178,6 +268,33 @@ pub unsafe extern "C" fn freefall_here_hear(line: *const c_char) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use freefall::consent::Inquiry;
+    use freefall::core::job::Job;
+    use freefall::core::ledger::{Entry, State, Step};
+    use freefall::core::screen::Screen;
+    use freefall::jobs;
+    use serde_json::Value;
+    use std::io::{Read, Write};
+    use std::path::{Path, PathBuf};
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    const ALARM: &str = "Sabah yediye alarm kur";
+    const ALARM_LINE: &str = "alarm \"06:41\"";
+
+    static SERIAL: Mutex<()> = Mutex::new(());
+    static FOLDERS: AtomicU64 = AtomicU64::new(0);
+
+    fn one_at_a_time() -> std::sync::MutexGuard<'static, ()> {
+        SERIAL.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    fn temp_folder() -> PathBuf {
+        let number = FOLDERS.fetch_add(1, Ordering::SeqCst);
+        let time = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |time| time.as_nanos());
+        let folder = std::env::temp_dir().join(format!("freefall-engine-{}-{time}-{number}", std::process::id()));
+        std::fs::create_dir_all(&folder).expect("a folder");
+        folder
+    }
 
     extern "C" fn keep(line: *const c_char, context: *mut c_void) {
         // SAFETY: the sender lives as long as the test, and lines come one after the other.
@@ -187,6 +304,11 @@ mod tests {
 
     fn request(words: &str, local_time: DateTime, model: Option<&str>) -> String {
         serde_json::json!({ "id": "a1", "words": words, "is_called": true, "by_phrase": false, "mode": "smart", "local_time": local_time, "rehearsed_model": model,
+            "apps": [{ "bundle_id": "com.apple.Preferences", "name": "Settings", "schemes": [] }] }).to_string()
+    }
+
+    fn task(id: &str, words: &str, model: Option<&str>) -> String {
+        serde_json::json!({ "id": id, "words": words, "is_called": true, "by_phrase": false, "mode": "smart", "local_time": jiff::Zoned::now().datetime(), "rehearsed_model": model,
             "apps": [{ "bundle_id": "com.apple.Preferences", "name": "Settings", "schemes": [] }] }).to_string()
     }
 
@@ -202,9 +324,108 @@ mod tests {
         unsafe { freefall_here_hear(line.as_ptr()) }
     }
 
+    fn open_book(folder: &Path, key: &[u8]) -> bool {
+        let folder = CString::new(folder.to_str().expect("a UTF-8 folder")).expect("no zero");
+        // SAFETY: both live until this returns.
+        unsafe { freefall_here_open(folder.as_ptr(), key.as_ptr(), key.len()) }
+    }
+
+    /// A local model that answers each request with this one line.
+    fn model_answers(answer: &str) -> String {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("a port");
+        let base = format!("http://{}/v1", listener.local_addr().expect("an address"));
+        let answer = answer.to_owned();
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                let Ok(mut stream) = stream else { break };
+                let mut request = Vec::new();
+                let mut buffer = [0u8; 4096];
+                loop {
+                    let count = match stream.read(&mut buffer) {
+                        Ok(0) | Err(_) => break,
+                        Ok(count) => count,
+                    };
+                    request.extend_from_slice(&buffer[..count]);
+                    let text = String::from_utf8_lossy(&request).into_owned();
+                    if let Some((head, body)) = text.split_once("\r\n\r\n") {
+                        let length = head.lines().find_map(|line| line.to_lowercase().strip_prefix("content-length:").and_then(|value| value.trim().parse::<usize>().ok())).unwrap_or(0);
+                        if body.len() >= length {
+                            break;
+                        }
+                    }
+                }
+                if stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n").is_err() {
+                    continue;
+                }
+                let chunk = serde_json::json!({ "choices": [{ "delta": { "content": answer } }] });
+                let _ = writeln!(stream, "data: {chunk}\n");
+                let _ = stream.write_all(b"data: [DONE]\n\n");
+            }
+        });
+        base
+    }
+
+    /// Answers the hands of the app, and counts the orders that reached it.
+    fn answer_phone(line: &Value, orders: &mut usize) {
+        match line["type"].as_str() {
+            Some("bridge") => match line["op"]["op"].as_str() {
+                Some("is_locked") => {
+                    let reply = serde_json::json!({ "type": "bridge_result", "id": line["id"], "reply": { "kind": "bool", "value": false } });
+                    assert!(hear(&reply.to_string()), "{reply}");
+                }
+                Some("read_front") => {
+                    let reply = serde_json::json!({ "type": "bridge_result", "id": line["id"], "reply": { "kind": "screen", "screen": Screen::default(), "secrets": [], "is_still": true } });
+                    assert!(hear(&reply.to_string()), "{reply}");
+                }
+                Some("let_go") => {}
+                other => panic!("unexpected bridge operation: {other:?}"),
+            },
+            Some("order") => {
+                *orders += 1;
+                let reply = serde_json::json!({ "type": "did", "id": line["id"], "is_done": true, "text": "Kuruldu." });
+                assert!(hear(&reply.to_string()), "{reply}");
+            }
+            _ => {}
+        }
+    }
+
+    fn run(request: String, mut on: impl FnMut(&Value)) -> (Value, Vec<Value>) {
+        let (told, lines) = std::sync::mpsc::channel::<String>();
+        assert!(ask(&request, &told), "the request begins");
+        let mut seen = Vec::new();
+        loop {
+            let text = lines.recv_timeout(Duration::from_secs(30)).expect("a line");
+            let line: Value = serde_json::from_str(&text).expect("json");
+            on(&line);
+            if matches!(line["type"].as_str(), Some("done" | "answer" | "failed")) {
+                seen.push(line.clone());
+                return (line, seen);
+            }
+            seen.push(line);
+        }
+    }
+
+    fn seed_open_job(folder: &Path, key: &[u8; 32], words: &str) {
+        let seal = Seal::new(key);
+        let mut book = Jobs::load_from(folder, &seal).expect("an empty book");
+        let now = jiff::Zoned::now().datetime();
+        let mut job = Job::new("a1", words, false, Vec::new(), now);
+        job.ledger = vec![Entry {
+            key: "k1".into(),
+            step: Step { part: None, kind: "order".into(), app: "Freefall".into(), about: String::new(), content: "06:41 alarmı".into(), is_final: true, order: None },
+            state: State::Pressed,
+            at: now,
+            was_there: false,
+            listed_on: String::new(),
+            after: Vec::new(),
+        }];
+        jobs::save(&mut book, job).expect("written");
+    }
+
     /// All in one, because there is one agent for the whole app.
     #[test]
     fn one_request_after_the_other_is_done_over_two_calls() {
+        let _serial = one_at_a_time();
         let (told, lines) = std::sync::mpsc::channel::<String>();
         let now = jiff::Zoned::now().datetime();
         let next = || serde_json::from_str::<serde_json::Value>(&lines.recv_timeout(Duration::from_secs(10)).expect("a line")).expect("json");
@@ -238,5 +459,189 @@ mod tests {
         }
         assert!(lines.recv_timeout(Duration::from_millis(300)).is_err(), "the last line is the last one");
         assert!(!hear(r#"{"type":"stop","id":"a1"}"#), "it is over");
+    }
+
+    #[test]
+    fn the_book_is_kept_over_a_restart_and_answers_the_same_id() {
+        let _serial = one_at_a_time();
+        let folder = temp_folder();
+        let key = [7u8; 32];
+        assert!(open_book(&folder, &key), "an empty folder opens");
+        let base = model_answers(ALARM_LINE);
+        let mut orders = 0;
+        let (last, _) = run(task("a1", ALARM, Some(&base)), |line| answer_phone(line, &mut orders));
+        assert_eq!((last["type"].as_str(), orders), (Some("done"), 1), "{last}");
+        assert_eq!(last["text"], "Kuruldu.", "{last}");
+        // the app was ended and opened again: the same folder and key open the book on the disk
+        assert!(open_book(&folder, &key), "the book opens again");
+        let mut again = 0;
+        let (last, seen) = run(task("a1", ALARM, Some("http://127.0.0.1:1/v1")), |line| answer_phone(line, &mut again));
+        assert_eq!((last["type"].as_str(), again), (Some("done"), 0), "{last}");
+        assert_eq!(last["text"], "Kuruldu.", "{last}");
+        assert!(seen.iter().all(|line| line["type"] != "order"), "{seen:?}");
+        let _ = std::fs::remove_dir_all(&folder);
+    }
+
+    #[test]
+    fn two_requests_share_the_book_and_the_second_sees_what_the_first_left() {
+        let _serial = one_at_a_time();
+        let folder = temp_folder();
+        let key = [7u8; 32];
+        assert!(open_book(&folder, &key));
+        let base = model_answers(ALARM_LINE);
+        let mut orders = 0;
+        let (last, _) = run(task("a1", ALARM, Some(&base)), |line| answer_phone(line, &mut orders));
+        assert_eq!((last["type"].as_str(), orders), (Some("done"), 1), "{last}");
+        // no second open: the next request uses the same book
+        let mut again = 0;
+        let (last, seen) = run(task("a1", ALARM, Some("http://127.0.0.1:1/v1")), |line| answer_phone(line, &mut again));
+        assert_eq!((last["type"].as_str(), again), (Some("done"), 0), "{last}");
+        assert_eq!(last["text"], "Kuruldu.", "{last}");
+        assert!(seen.iter().all(|line| line["type"] != "order"), "{seen:?}");
+        let _ = std::fs::remove_dir_all(&folder);
+    }
+
+    #[test]
+    fn a_book_with_another_key_is_refused_and_left_untouched() {
+        let _serial = one_at_a_time();
+        let folder = temp_folder();
+        let key = [7u8; 32];
+        let other = [8u8; 32];
+        let sealed = Seal::new(&key).close("jobs", b"[]").expect("sealed");
+        let path = folder.join("jobs.sealed");
+        std::fs::write(&path, &sealed).expect("written");
+        assert!(!open_book(&folder, &other), "another key must not open the book");
+        let base = model_answers(ALARM_LINE);
+        let mut orders = 0;
+        let (last, seen) = run(task("a1", ALARM, Some(&base)), |line| answer_phone(line, &mut orders));
+        assert_eq!(orders, 0, "{seen:?}");
+        assert!(seen.iter().all(|line| line["type"] != "order"), "{seen:?}");
+        assert_eq!(last["type"], "failed", "{last}");
+        let text = last["text"].as_str().expect("a text");
+        assert!(!text.trim().is_empty() && !text.contains('\n'), "{text:?}");
+        assert_eq!(std::fs::read(&path).expect("still there"), sealed, "the book on disk must not be overwritten or emptied");
+        assert!(open_book(&folder, &key), "the key that fits still opens the same book");
+        let _ = std::fs::remove_dir_all(&folder);
+    }
+
+    #[test]
+    fn a_half_book_is_refused_and_left_untouched() {
+        let _serial = one_at_a_time();
+        let folder = temp_folder();
+        let key = [7u8; 32];
+        let whole = Seal::new(&key).close("jobs", b"[]").expect("sealed");
+        let half = &whole[..whole.len() / 2];
+        let path = folder.join("jobs.sealed");
+        std::fs::write(&path, half).expect("written");
+        assert!(!open_book(&folder, &key), "a half file must not open as a whole book");
+        let base = model_answers(ALARM_LINE);
+        let mut orders = 0;
+        let (last, seen) = run(task("a1", ALARM, Some(&base)), |line| answer_phone(line, &mut orders));
+        assert_eq!(orders, 0, "{seen:?}");
+        assert!(seen.iter().all(|line| line["type"] != "order"), "{seen:?}");
+        assert_eq!(last["type"], "failed", "{last}");
+        let text = last["text"].as_str().expect("a text");
+        assert!(!text.trim().is_empty() && !text.contains('\n'), "{text:?}");
+        assert_eq!(std::fs::read(&path).expect("still there"), half, "the half book must not be overwritten or emptied");
+        let _ = std::fs::remove_dir_all(&folder);
+    }
+
+    #[test]
+    fn a_folder_that_is_not_there_opens_as_a_new_book() {
+        let _serial = one_at_a_time();
+        let folder = temp_folder();
+        std::fs::remove_dir_all(&folder).expect("gone");
+        let key = [7u8; 32];
+        assert!(open_book(&folder, &key), "a folder that is not there yet opens empty");
+        let base = model_answers(ALARM_LINE);
+        let mut orders = 0;
+        let (last, _) = run(task("a1", ALARM, Some(&base)), |line| answer_phone(line, &mut orders));
+        assert_eq!((last["type"].as_str(), orders), (Some("done"), 1), "{last}");
+        assert!(folder.join("jobs.sealed").is_file(), "the book is written where there was no folder");
+        let _ = std::fs::remove_dir_all(&folder);
+    }
+
+    #[test]
+    fn the_book_can_be_opened_twice_but_not_while_a_request_holds_it() {
+        let _serial = one_at_a_time();
+        let folder = temp_folder();
+        let other = temp_folder();
+        let key = [7u8; 32];
+        assert!(open_book(&folder, &key));
+        assert!(open_book(&folder, &key), "a second call without a request opens it again");
+        let base = model_answers(ALARM_LINE);
+        let mut orders = 0;
+        let (last, _) = run(task("a1", ALARM, Some(&base)), |line| {
+            if line["type"] == "order" {
+                assert!(!open_book(&other, &key), "a request holds the book until its last line");
+            }
+            answer_phone(line, &mut orders);
+        });
+        assert_eq!((last["type"].as_str(), orders), (Some("done"), 1), "{last}");
+        assert!(open_book(&other, &key), "after the request the book can be opened again");
+        let _ = std::fs::remove_dir_all(&folder);
+        let _ = std::fs::remove_dir_all(&other);
+    }
+
+    #[test]
+    fn the_same_words_are_asked_about_first() {
+        let _serial = one_at_a_time();
+        let folder = temp_folder();
+        let key = [7u8; 32];
+        seed_open_job(&folder, &key, ALARM);
+        assert!(open_book(&folder, &key));
+        let mut asked: Option<Inquiry> = None;
+        let mut orders = 0;
+        let (last, seen) = run(task("b2", ALARM, Some("http://127.0.0.1:1/v1")), |line| {
+            if line["type"] == "ask" {
+                let inquiry: Inquiry = serde_json::from_value(line.clone()).expect("a question");
+                assert_eq!(inquiry.question, "Bunu daha önce yapmış olabilirim. Yine de yapayım mı?");
+                assert!(inquiry.content.contains("06:41 alarmı"), "{inquiry:?}");
+                let reply = serde_json::json!({ "type": "consent", "about": inquiry.id(), "is_given": false });
+                assert!(hear(&reply.to_string()), "{reply}");
+                asked = Some(inquiry);
+            }
+            answer_phone(line, &mut orders);
+        });
+        assert!(asked.is_some(), "the owner is asked before anything is done");
+        assert_eq!(orders, 0, "{seen:?}");
+        assert_eq!(last["type"], "failed", "{last}");
+        assert!(last["text"].as_str().is_some_and(|text| text.contains("bir daha yapmadım")), "{last}");
+        let _ = std::fs::remove_dir_all(&folder);
+    }
+
+    #[test]
+    fn a_step_that_cannot_be_written_down_is_not_done() {
+        let _serial = one_at_a_time();
+        let folder = temp_folder();
+        let key = [7u8; 32];
+        // the book opens empty, but the fresh file it writes first cannot be made
+        std::fs::create_dir_all(folder.join("jobs.new")).expect("a folder in place of the new file");
+        assert!(open_book(&folder, &key), "an empty book opens");
+        let base = model_answers(ALARM_LINE);
+        let mut orders = 0;
+        let (last, seen) = run(task("a1", ALARM, Some(&base)), |line| answer_phone(line, &mut orders));
+        assert_eq!(orders, 0, "{seen:?}");
+        assert!(seen.iter().all(|line| line["type"] != "order"), "{seen:?}");
+        assert_eq!(last["type"], "failed", "{last}");
+        let text = last["text"].as_str().expect("a text");
+        assert!(!text.trim().is_empty() && !text.contains('\n'), "{text:?}");
+        assert!(!folder.join("jobs.sealed").exists());
+        let _ = std::fs::remove_dir_all(&folder);
+    }
+
+    #[test]
+    fn open_answers_no_to_bad_arguments_without_crashing() {
+        let _serial = one_at_a_time();
+        let folder = temp_folder();
+        let folder = CString::new(folder.to_str().expect("a UTF-8 folder")).expect("no zero");
+        let key = [7u8; 32];
+        // SAFETY: the pointers that are not null live until the calls return.
+        assert!(!unsafe { freefall_here_open(std::ptr::null(), key.as_ptr(), 32) }, "a null folder");
+        assert!(!unsafe { freefall_here_open(folder.as_ptr(), std::ptr::null(), 32) }, "a null key");
+        assert!(!unsafe { freefall_here_open(folder.as_ptr(), key.as_ptr(), 31) }, "a short key");
+        assert!(!unsafe { freefall_here_open(folder.as_ptr(), key.as_ptr(), 33) }, "a long key");
+        let not_utf8 = CString::new(vec![0xffu8]).expect("no zero");
+        assert!(!unsafe { freefall_here_open(not_utf8.as_ptr(), key.as_ptr(), 32) }, "a folder that is no UTF-8");
     }
 }
