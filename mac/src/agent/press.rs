@@ -104,12 +104,16 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
     /// answer can get lost; only if the thing was gone nothing happened for sure.
     pub(super) async fn act_once(&mut self, object: ObjectRef, risk: Option<Risk>) -> Result<(), Stop> {
         let before = self.record.clone();
+        let written = risk.map(|_| std::mem::take(&mut self.written));
         self.remember(risk);
         if risk.is_some() {
             self.pressed_on = Some(self.now.clone());
         }
         // what cannot be undone is written down as soon as it is known to be done, and nobody looks before that
         let done = if risk.is_some() { ax::act(self.phone.eyes(), object, Act::Press).await } else { self.act_and_look(object, Act::Press, QUIET).await };
+        if let Some(written) = written {
+            self.written = written_after_press(written, &done);
+        }
         match done {
             Ok(_) => {
                 self.task.book.took()?;
@@ -218,7 +222,7 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         // in a search field Return searches, whatever stands on the key
         let is_search = self.now.items.iter().any(|item| item.is_focused && item.role == Role::Search);
         let label = self.now.return_key.clone().unwrap_or_default();
-        let risk = if is_search { None } else { guard::risk_of_control(&label, &self.now) };
+        let risk = if is_search { None } else { self.risk_after_a_break(guard::risk_of_control(&label, &self.now), &label) };
         self.consent(risk, &label).await?;
         self.steps.push(Step::Turned);
         match self.now.return_object {
@@ -242,7 +246,7 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         let spot = Spot { x: f64::from(x) / 1000.0, y: f64::from(y) / 1000.0 };
         let point = (spot.x * self.now.frame.width, spot.y * self.now.frame.height);
         let label = self.now.items.iter().rfind(|item| item.frame.contains(point)).map(|item| item.label.clone()).unwrap_or_default();
-        let risk = guard::risk_of_control(&label, &self.now);
+        let risk = self.risk_after_a_break(guard::risk_of_control(&label, &self.now), &label);
         self.consent(risk, &label).await?;
         self.remember(risk);
         self.steps.push(Step::Turned);
@@ -251,5 +255,27 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         // pages that need a picture often show no change to those who only read
         self.stir(QUIET_PICTURE).await?;
         Ok(())
+    }
+}
+
+/// A definite refusal did not use what was written. Every other outcome may have used it.
+fn written_after_press(written: Vec<String>, done: &Result<bool, AxError>) -> Vec<String> {
+    match done {
+        Err(AxError::Refused { .. }) => written,
+        _ => Vec::new(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_a_press_that_surely_did_not_happen_keeps_what_was_written() {
+        let written = || vec!["Fixture title".to_owned(), "Örnek metin".to_owned()];
+        assert_eq!(written_after_press(written(), &Err(AxError::Refused { kind: 0, error: 0 })), written());
+        for done in [Ok(true), Ok(false), Err(AxError::Closed), Err(AxError::Timeout(0)), Err(AxError::Archive(String::new()))] {
+            assert!(written_after_press(written(), &done).is_empty());
+        }
     }
 }
