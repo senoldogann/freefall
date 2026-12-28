@@ -369,10 +369,10 @@ async fn what_cannot_be_kept_ends_in_plain_words() {
     }
 }
 
-/// Our own app knows every order by its number, so it may be told with any book.
+/// An alarm or a timer goes to our own app, which has no need of the screen for it.
 #[tokio::test(start_paused = true)]
 async fn the_app_does_by_itself_what_needs_no_screen() {
-    let end = done(&World::new(), &Request { lasting: Lasting::Lost, ..said("Çayı koydum, on dakika sonra çal") }, &mut Voice::new(&["timer \"600\""]), &mut Passing::default()).await;
+    let end = done(&World::new(), &said("Çayı koydum, on dakika sonra çal"), &mut Voice::new(&["timer \"600\""]), &mut Passing::default()).await;
     assert!(end.is("done", "Kuruldu.") && end.lines("order") == 1, "{end:?}");
 }
 

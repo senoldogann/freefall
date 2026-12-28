@@ -205,10 +205,11 @@ async fn work<M: Mind>(wish: &Wish<'_>, mode: Mode, catalog: &Catalog, mind: &mu
             tokio::select! {
                 outcome = &mut work => break outcome,
                 (id, op) = pump.next() => if is_heard { tell(ToApp::Bridge { id, op }) } else { pump.hang_up() },
-                Some((inquiry, reply)) = questions.recv() => {
+                // without an app `reply` is dropped, and whoever asks hears at once that there is nobody
+                Some((inquiry, reply)) = questions.recv() => if is_heard {
                     asked = Asked { question: Some(OpenQuestion { inquiry: inquiry.clone(), reply }), at: clock() };
                     tell(ToApp::Ask { inquiry });
-                }
+                },
                 about = asked.over(clock), if asked.question.is_some() => tell(ToApp::Expired { about }),
                 Some(Errand { id, order, reply }) = orders.recv() => if is_heard {
                     open_order = Some((id.clone(), reply));
