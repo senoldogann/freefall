@@ -137,8 +137,19 @@ struct TimerIntent: LiveActivityIntent {
         switch action {
         case .pause: try AlarmManager.shared.pause(id: id)
         case .resume: try AlarmManager.shared.resume(id: id)
-        case .stop: try AlarmManager.shared.cancel(id: id)
+        case .stop:
+            // snoozed and then stopped, an alarm for every morning is over for today: `cancel` would delete the other mornings, too
+            let comesAgain = try AlarmManager.shared.alarms.first { $0.id == id }?.schedule?.comesAgain ?? false
+            if comesAgain { try AlarmManager.shared.stop(id: id) } else { try AlarmManager.shared.cancel(id: id) }
         }
         return .result()
+    }
+}
+
+extension AlarmKit.Alarm.Schedule {
+    /// Whether it rings on other days, too.
+    var comesAgain: Bool {
+        guard case let .relative(relative) = self, case .weekly = relative.repeats else { return false }
+        return true
     }
 }

@@ -25,6 +25,22 @@ struct WithoutMacTests {
         try await Task.sleep(for: .seconds(12))
     }
 
+    @Test("half a sentence is not carried out when the recognizer fails in the middle of it")
+    func brokenOff() async throws {
+        struct Broken: Error {}
+        let before = assistant.past.count
+        defer { assistant.stop() }
+        assistant.turnToOwner()
+        // understood by itself, so it would be answered at once
+        assistant.follow(AsyncThrowingStream { words in
+            words.yield("saat kaç")
+            words.finish(throwing: Broken())
+        }, for: .seconds(8))
+        try await wait(for: "an end") { assistant.phase != .listening }
+        #expect(assistant.phase == .failed && assistant.status == "Seni duyamadım.")
+        #expect(assistant.past.count == before)
+    }
+
     @Test("whoever wants to speak reads why that does not work here")
     func spoken() async throws {
         do {
@@ -86,6 +102,17 @@ struct WithoutMacTests {
         assistant.answer(false)
         try tell(expired)
         #expect(assistant.status == "Peki, yapmıyorum")
+    }
+
+    @Test("what a job has read is told, and not written down")
+    func jobResult() throws {
+        let job = #"{"type":"job","job":{"id":"2","request":"Örnek iş","steps":[]}}"#
+        let done = #"{"type":"done","task":"2","text":"Örnek bir sayfadan okunan"}"#
+        defer { assistant.stop() }
+        for news in [job, done] { assistant.link.onMessage(try JSONDecoder().decode(FromMac.self, from: Data(news.utf8))) }
+        #expect(assistant.status == "Örnek bir sayfadan okunan")
+        #expect(assistant.past.first?.request == "Örnek iş" && assistant.past.first?.result == "Yapıldı.")
+        #expect(assistant.past.first?.answer == "Örnek bir sayfadan okunan")
     }
 
     @Test("what the Mac told last can be read without it")

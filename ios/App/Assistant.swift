@@ -431,7 +431,7 @@ final class Assistant {
     func stepAside() { link.send(.stepAside) }
 
     /// Whoever speaks again does not want to hear the rest of the last answer.
-    fileprivate func turnToOwner() {
+    func turnToOwner() {
         wake()
         lastTurn = .now
         fallSilent()
@@ -745,10 +745,11 @@ final class Assistant {
         island.end(after: .zero)
     }
 
-    private func follow(_ words: AsyncThrowingStream<String, any Error>, for patience: Duration) {
+    func follow(_ words: AsyncThrowingStream<String, any Error>, for patience: Duration) {
         hearing = Task {
             var lastNews = ContinuousClock.now
             var hasEnded = false
+            var isSentenceOver = false
             isClear = false
             pauses = []
             (voiceStretches, voiceSince, lastWordAt) = ([], nil, nil)
@@ -766,6 +767,8 @@ final class Assistant {
                 } catch {
                     // the answer that stands there has nothing to do with it
                     if isListeningOn { link.send(.note("cannot listen on: \(error)")) } else { status = "Seni duyamadım." }
+                    // half a sentence may ask for something else than the whole one
+                    if !isListeningOn, !isSentenceOver { heard = "" }
                 }
                 hasEnded = true
             }
@@ -788,6 +791,7 @@ final class Assistant {
                 try? await Task.sleep(for: .milliseconds(20))
             }
             if Task.isCancelled { return reading.cancel() }
+            isSentenceOver = true
             if isListeningOn || heard.isEmpty {
                 reading.cancel()
                 Task { await ear.finish() }
@@ -1343,12 +1347,14 @@ final class Assistant {
     private func close(_ job: Job, _ result: Phase, _ text: String) {
         self.job = nil
         // if the owner is busy with something else, it waits in the list
-        guard !isBusy(besides: job) else { return remember(job.request, text, kept: text, result == .landed) }
+        // what a job has read off a page is in its result, and that is told but not kept
+        let kept = result == .landed ? "Yapıldı." : text
+        guard !isBusy(besides: job) else { return remember(job.request, text, kept: kept, result == .landed) }
         heard = job.request
         phase = .working
         // he asked for that long ago
         wasSpoken = false
-        finish(result, text)
+        finish(result, text, kept: kept)
     }
 
     private func remember(_ request: String, _ text: String, kept: String, _ hasWorked: Bool) {
