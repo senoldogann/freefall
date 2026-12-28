@@ -160,6 +160,8 @@ final class Assistant {
     @ObservationIgnored private var wasSpoken = false
     /// How often he has gone on speaking after an answer since he called. Not 0: the request at hand came without a call.
     @ObservationIgnored private var followUps = 0
+    /// He called with a phrase and not with a button. iOS hears it in other talk, too.
+    @ObservationIgnored private var byPhrase = false
     /// When the first word of one came, until it is handed over.
     @ObservationIgnored private var followUpBegan: ContinuousClock.Instant?
     /// What stood there before it, for when it was none.
@@ -319,6 +321,14 @@ final class Assistant {
         }
     }
 
+    static let hearsPhraseKey = "hearsPhrase"
+
+    /// In a room full of talk iOS hears his phrase again and again, and he can switch it off.
+    var hearsPhrase: Bool { UserDefaults.standard.object(forKey: Self.hearsPhraseKey) as? Bool ?? true }
+
+    /// What began just now was not a press on a button.
+    func wasCalledByPhrase() { if phase == .listening { byPhrase = true } }
+
     /// He called from another app, and nobody listens to him. He feels it, and the island says why.
     func tellWhyNot(_ error: any Error) {
         guard !phase.isBusy else { return }
@@ -425,7 +435,7 @@ final class Assistant {
         wake()
         lastTurn = .now
         fallSilent()
-        (followUps, followUpBegan, wasSpoken) = (0, nil, false)
+        (followUps, followUpBegan, wasSpoken, byPhrase) = (0, nil, false, false)
         heard = ""
         show(.listening, "")
     }
@@ -598,6 +608,14 @@ final class Assistant {
             show(lastAnswer.phase, lastAnswer.status)
         }
         (lastAnswer, followUpBegan) = (nil, nil)
+    }
+
+    /// iOS heard his phrase in talk that was not for us.
+    private func leaveAlone() {
+        ear.release()
+        mouth.breatheOut()
+        show(.idle, "")
+        island.end(after: .zero)
     }
 
     /// Nobody can judge whether this was said to us, so nothing is said about it either.
@@ -808,7 +826,7 @@ final class Assistant {
         let isKnown = order(for: text).map(hands.can) ?? false
         isClear = isKnown
         // what the phone does by itself the Mac need not think about. Without a call it may not be meant for us, so nothing opens before all of it is said
-        if !isKnown, followUps == 0 { link.send(.hearing(text)) }
+        if !isKnown, followUps == 0 { link.send(.hearing(text, byPhrase: byPhrase)) }
         island.show(IslandState(phase: .listening, text: text, altitude: altitude, inquiry: nil, outfit: Wardrobe.outfit, doing: nil))
     }
 
@@ -855,7 +873,9 @@ final class Assistant {
             if let left { return waitAgain(for: left) }
             if returnToJob() { return }
             mouth.breatheOut()
-            link.send(.note("heard nothing: \(ear.hearing.note)\(ear.loss.map { " first lost: \($0)" } ?? "")"))
+            link.send(.note("heard nothing\(byPhrase ? " after the phrase" : ""): \(ear.hearing.note)\(ear.loss.map { " first lost: \($0)" } ?? "")"))
+            // iOS may have taken other talk for his call, and then he does not want to hear of it
+            if byPhrase { return leaveAlone() }
             Nudge.failed()
             show(.failed, status.isEmpty ? "Bir şey duymadım." : status)
             return island.end(after: Self.timeToRead)
@@ -905,7 +925,7 @@ final class Assistant {
     /// Has the Mac do it.
     private func passOn() {
         waiting?.cancel()
-        let errand = Errand(text: heard, isCalled: followUps == 0)
+        let errand = Errand(text: heard, isCalled: followUps == 0, byPhrase: byPhrase)
         (self.errand, wasSent, wasTaken, lostAt) = (errand, false, false, nil)
         mouth.holdBreath()
         show(.working, heard)
@@ -1147,6 +1167,10 @@ final class Assistant {
             giveBack()
             guard mayBeCall else { return rest(for: Self.timeToRead) }
             hearing = Task { await listenOn(hasWorked: true, orRestFor: Self.timeToRead) }
+        case .failed where text.isEmpty && byPhrase && phase == .working && job == nil:
+            errand = nil
+            waiting?.cancel()
+            leaveAlone()
         case .done, .answer, .failed:
             let result: Phase = message.type == .failed ? .failed : .landed
             // what was read off a page is told, but not kept

@@ -614,9 +614,23 @@ struct Heard {
 #[tokio::test]
 #[ignore = "asks the real Claude"]
 async fn what_was_not_said_to_it_is_left_alone() {
+    let (acted, missed) = overheard(prompt::NOT_CALLED).await;
+    assert!(acted <= 2 && missed <= 3);
+}
+
+/// iOS hears his phrase in talk that is not for the phone.
+#[tokio::test]
+#[ignore = "asks the real Claude"]
+async fn a_phrase_that_ios_misheard_is_no_call() {
+    let (acted, missed) = overheard(prompt::BY_PHRASE).await;
+    assert!(acted <= 2 && missed == 0);
+}
+
+/// How many remarks to others were acted upon, and how many requests were left alone.
+async fn overheard(told_before: &'static str) -> (usize, usize) {
     let heard: Overheard = serde_json::from_str(include_str!("planner/uncalled.json")).expect("the cases can be read");
     let ask = |case: Heard| async move {
-        let before = prompt::before(&case.asked, &case.answered) + prompt::NOT_CALLED;
+        let before = prompt::before(&case.asked, &case.answered) + told_before;
         let around = Surroundings { now: "Friday 2026-12-25 10:12", plans: &[], facts: &[], before: &before, maps: "", view: View::Screen(HOME) };
         let catalog = full_catalog();
         let mut claude = claude().await;
@@ -639,7 +653,7 @@ async fn what_was_not_said_to_it_is_left_alone() {
     let count = |group: &str, took: &str| told.iter().filter(|(case, other, _)| case.group == group && *other == took).count();
     let (acted, missed) = (count("other", "request"), count("request", "other") + count("request", "call"));
     println!("{} sentences: {acted} of {} others acted upon, {missed} of {} requests left alone", told.len(), told.iter().filter(|(case, ..)| case.group == "other").count(), told.iter().filter(|(case, ..)| case.group == "request").count());
-    assert!(acted <= 2 && missed <= 3);
+    (acted, missed)
 }
 
 /// His words go to the internet as they are only where nothing that is known here changes what he means: what is searched ahead knows none of it.

@@ -15,8 +15,9 @@ public struct VoiceScreen: View {
             PageGroup(nil, note: state.isLoud ? nil : "Kapalıyken konuşmam, sonucu yalnızca yazarım.") {
                 SwitchRow("Sonucu sesli söyle", isOn: Binding { state.isLoud } set: { actions.setLoud($0) })
             }
-            PageGroup("Dinleme", note: state.listensOn ? "Cevaptan sonra 5 saniye daha dinlerim." : "Cevaptan sonra mikrofonu kapatırım, yeni istek için beni yeniden çağırırsın.") {
-                SwitchRow("Cevaptan sonra da dinle", isOn: Binding { state.listensOn } set: { actions.setListensOn($0) })
+            PageGroup("Ne zaman dinleyeyim", note: state.listeningNote) {
+                SwitchRow("Seslendiğinde", isOn: Binding { state.hearsPhrase } set: { actions.setHearsPhrase($0) })
+                SwitchRow("Cevaptan sonra 5 saniye", isOn: Binding { state.listensOn } set: { actions.setListensOn($0) })
             }
             if let problem = state.problem { PageGroup { StatusLine(.warning, problem, tone: .urgent) } }
             PageGroup("Kimin sesiyle", note: state.note) {

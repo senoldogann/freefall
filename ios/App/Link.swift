@@ -17,7 +17,7 @@ enum ToMac: Encodable {
     /// The owner may speak now, about whatever he looks at.
     case listening
     /// What has been understood so far, so that the Mac can get ready before the sentence ends.
-    case hearing(String)
+    case hearing(String, byPhrase: Bool)
     case task(Errand)
     /// `to` is the `Inquiry.id` of the question that stood above the button.
     case consent(Bool, to: String)
@@ -48,6 +48,7 @@ enum ToMac: Encodable {
         case hasIntroduction = "has_introduction"
         case isGiven = "is_given", about
         case isCalled = "is_called"
+        case byPhrase = "by_phrase"
         case isDone = "is_done"
         case hasChanged = "has_changed"
         case priorUnknown = "prior_unknown"
@@ -108,8 +109,11 @@ enum ToMac: Encodable {
         case let .task(errand):
             try fields.encode(errand.id.uuidString, forKey: .id)
             try fields.encode(errand.isCalled, forKey: .isCalled)
+            try fields.encode(errand.byPhrase, forKey: .byPhrase)
             try write("task", errand.text)
-        case let .hearing(text): try write("hearing", text)
+        case let .hearing(text, byPhrase):
+            try fields.encode(byPhrase, forKey: .byPhrase)
+            try write("hearing", text)
         case let .note(text): try write("note", text)
         }
     }
@@ -121,6 +125,8 @@ struct Errand: Equatable {
     let text: String
     /// Whether he called for it, or just went on speaking after an answer.
     let isCalled: Bool
+    /// Whether he called with a phrase. iOS hears it in other talk, too, so whoever thinks looks first whether this was meant for us.
+    let byPhrase: Bool
 }
 
 /// Work for later, as the Mac keeps it.

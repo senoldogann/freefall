@@ -29,7 +29,7 @@ public struct ButtonsState: Equatable, Sendable {
 /// The names are those of iOS 27.2 in Turkish, taken from its own text files. Only the minus and the plus on the lock screen are
 /// not in there.
 public enum PhoneButton: CaseIterable, Identifiable, Sendable {
-    case action, controlCenter, lockScreen, camera, backTap
+    case action, controlCenter, lockScreen, camera, backTap, phrase
 
     public var id: Self { self }
 
@@ -43,6 +43,7 @@ public enum PhoneButton: CaseIterable, Identifiable, Sendable {
         case .lockScreen: "Kilitli Ekran"
         case .camera: "Kamera Denetimi"
         case .backTap: "Arkaya Dokun"
+        case .phrase: "Bir söz"
         }
     }
 
@@ -53,6 +54,7 @@ public enum PhoneButton: CaseIterable, Identifiable, Sendable {
         case .lockScreen: .lock
         case .camera: .camera
         case .backTap: .hand
+        case .phrase: .voice
         }
     }
 
@@ -63,6 +65,7 @@ public enum PhoneButton: CaseIterable, Identifiable, Sendable {
         case .controlCenter: ["Denetim Merkezi'ni aç, + işaretine dokun", "“Denetim Ekle”ye dokun", "“Freefall'a söyle” denetimini seç"]
         case .lockScreen: ["Kilitli ekrana basılı tut, “Özelleştir”e, sonra “Kilitli Ekran”a dokun", "Alttaki düğmelerden birini − ile kaldır", "+ işaretine dokun, “Freefall'a söyle” denetimini seç"]
         case .camera: ["Ayarlar'da “Kamera”yı, sonra “Kamera Denetimi”ni aç", "“Kamera'yı Başlat” seçeneğine dokun", "Freefall'ı seç"]
+        case .phrase: ["Ayarlar'da “Erişilebilirlik”i, sonra “Vokal Kestirmeler”i aç", "“Freefall'a seslen” kestirmesini seç", "Sözünü üç kez söyle"]
         case .backTap: ["Ayarlar'da “Erişilebilirlik”i, sonra “Dokunma”yı aç", "“Arkaya Dokun”a, sonra “Çift Dokunma”ya dokun", "“Freefall'a söyle” kestirmesini seç"]
         }
     }
@@ -72,6 +75,7 @@ public enum PhoneButton: CaseIterable, Identifiable, Sendable {
         case .action: "Telefon kilitliyken de dinler, uygulama açılmaz."
         case .controlCenter, .lockScreen: nil
         case .camera: "Freefall bir an görünür, sonra önceki uygulamana dönersin. Kamerayı hiç açmam."
+        case .phrase: "Telefon başka konuşmaları da bu söz sanabilir. Bana söylenmediyse sessiz kalırım. “Ses” sayfasında kapatabilirsin."
         case .backTap: "İstersen bana “arkaya dokunmayı ayarla” de, ben yaparım."
         }
     }

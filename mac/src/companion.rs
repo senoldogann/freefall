@@ -79,14 +79,21 @@ pub enum FromApp {
     /// The owner may speak now, about whatever he looks at.
     Listening,
     /// What was understood so far of a sentence that is still being said.
-    Hearing { text: String },
+    Hearing {
+        text: String,
+        #[serde(default)]
+        by_phrase: bool,
+    },
     /// Sent again with the same `id` if the connection broke before anything came of it.
     /// `is_called`: he called for it. Otherwise the microphone was still open after an answer, and it may have been said to somebody else.
+    /// `by_phrase`: he called with a phrase and not with a button, and iOS takes other talk for that phrase now and then.
     Task {
         id: String,
         text: String,
         #[serde(default = "was_called")]
         is_called: bool,
+        #[serde(default)]
+        by_phrase: bool,
     },
     /// The owner's answer to `ToApp::Ask` or to what a job needs. `about` is the `Inquiry::id` of what he had before him: one that has expired
     /// must not answer the next.
@@ -685,8 +692,10 @@ mod tests {
     #[test]
     fn both_sides_speak_the_same_lines() {
         let read = |line: &str| serde_json::from_str::<FromApp>(line).ok();
-        assert_eq!(read(r#"{"type":"task","id":"a1","text":"saat kaç"}"#), Some(FromApp::Task { id: "a1".into(), text: "saat kaç".into(), is_called: true }), "an app from before");
-        assert_eq!(read(r#"{"type":"task","id":"a1","text":"saat kaç","is_called":false}"#), Some(FromApp::Task { id: "a1".into(), text: "saat kaç".into(), is_called: false }));
+        assert_eq!(read(r#"{"type":"task","id":"a1","text":"saat kaç"}"#), Some(FromApp::Task { id: "a1".into(), text: "saat kaç".into(), is_called: true, by_phrase: false }), "an app from before");
+        assert_eq!(read(r#"{"type":"task","id":"a1","text":"saat kaç","is_called":false}"#), Some(FromApp::Task { id: "a1".into(), text: "saat kaç".into(), is_called: false, by_phrase: false }));
+        assert_eq!(read(r#"{"type":"task","id":"a1","text":"saat kaç","by_phrase":true}"#), Some(FromApp::Task { id: "a1".into(), text: "saat kaç".into(), is_called: true, by_phrase: true }));
+        assert_eq!(read(r#"{"type":"hearing","text":"saat"}"#), Some(FromApp::Hearing { text: "saat".into(), by_phrase: false }), "an app from before");
         assert_eq!(read(r#"{"type":"consent","about":"Göndereyim mi?\nAli, WhatsApp\nGeliyorum","is_given":true}"#), Some(FromApp::Consent { about: "Göndereyim mi?\nAli, WhatsApp\nGeliyorum".into(), is_given: true }));
         assert_eq!(read(r#"{"type":"stop","id":"a1"}"#), Some(FromApp::Stop { id: "a1".into() }));
         assert_eq!(read(r#"{"type":"place","address":"100.64.0.42"}"#), Some(FromApp::Place { address: Ipv4Addr::new(100, 64, 0, 42), port: None }), "an app from before");

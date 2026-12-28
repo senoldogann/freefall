@@ -268,7 +268,12 @@ impl Service {
         let facts = if is_ahead { Vec::new() } else { self.keeper.tell(wish.request, is_following, now().date()) };
         // what was planned, and a part of a job, is not about what he has just heard
         let earlier = wish.recent(&self.talk).map(|(words, answer)| prompt::before(words, answer)).unwrap_or_default();
-        let before = earlier.clone() + if wish.is_called { "" } else { prompt::NOT_CALLED };
+        let before = earlier.clone()
+            + match wish.is_called {
+                false => prompt::NOT_CALLED,
+                true if wish.is_new_talk => "",
+                true => self.talk.call(),
+            };
         let consent = Consent { mode, judge: self.judge.as_mut(), owner: (app.is_some() && wish.is_watched).then_some(ask) };
         let (hands, mut orders) = mpsc::unbounded_channel();
         let (web, mut lookups) = mpsc::unbounded_channel();

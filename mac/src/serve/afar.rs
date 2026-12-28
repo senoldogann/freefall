@@ -391,7 +391,8 @@ impl Service {
                         store::keep_place(address, port)?;
                     }
                 }
-                Some(FromApp::Hearing { text }) => {
+                Some(FromApp::Hearing { text, by_phrase }) => {
+                    self.talk.by_phrase = by_phrase;
                     let is_known = self.known(&text, &self.catalog, self.talk.just_now()).is_some();
                     hearing = (!is_known).then(|| (text.clone(), Instant::now()));
                     within_phone.look();
@@ -399,7 +400,8 @@ impl Service {
                         app.send(ToApp::Known { text });
                     }
                 }
-                Some(FromApp::Task { id, text, is_called }) => {
+                Some(FromApp::Task { id, text, is_called, by_phrase }) => {
+                    self.talk.by_phrase = by_phrase;
                     (hearing, listening) = (None, None);
                     asked = Some(Asked { id, text, is_called, since: Instant::now() });
                 }

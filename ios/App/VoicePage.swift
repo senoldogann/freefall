@@ -7,14 +7,15 @@ struct VoicePage: View {
     @AppStorage(Voice.key) private var chosen = Voice.chosen
     @AppStorage(Mouth.isLoudKey) private var isLoud = true
     @AppStorage(Assistant.listensOnKey) private var listensOn = true
+    @AppStorage(Assistant.hearsPhraseKey) private var hearsPhrase = true
     /// The one that is saying who it is.
     @State private var speaking: Voice?
 
     var body: some View {
         VoiceScreen(
-            state: VoiceState(isLoud: isLoud, listensOn: listensOn, voices: Voice.all.map(\.entry), chosen: chosen.entry, speaking: speaking?.rawValue, isBusy: assistant.phase.isBusy),
+            state: VoiceState(isLoud: isLoud, listensOn: listensOn, hearsPhrase: hearsPhrase, voices: Voice.all.map(\.entry), chosen: chosen.entry, speaking: speaking?.rawValue, isBusy: assistant.phase.isBusy),
             actions: VoiceActions(
-                setLoud: { isLoud = $0 }, setListensOn: { listensOn = $0 }, choose: choose, listen: { speaking = Voice(rawValue: $0.id) }, hush: hush
+                setLoud: { isLoud = $0 }, setListensOn: { listensOn = $0 }, setHearsPhrase: { hearsPhrase = $0 }, choose: choose, listen: { speaking = Voice(rawValue: $0.id) }, hush: hush
             )
         )
         // begins anew with another voice

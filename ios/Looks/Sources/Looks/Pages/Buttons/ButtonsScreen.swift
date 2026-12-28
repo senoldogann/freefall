@@ -27,6 +27,7 @@ public struct ButtonsScreen: View {
             PageGroup("Başka yollar") {
                 row(.camera, RowLabel(PhoneButton.camera.title).sign(PhoneButton.camera.glyph).value(state.camera == .given ? nil : "İzin gerekiyor"))
                 row(.backTap, RowLabel(PhoneButton.backTap.title).sign(PhoneButton.backTap.glyph))
+                row(.phrase, RowLabel(PhoneButton.phrase.title).sign(PhoneButton.phrase.glyph))
             }
             PageGroup("Telefon kilitliyken") {
                 if state.opensWhenLocked {

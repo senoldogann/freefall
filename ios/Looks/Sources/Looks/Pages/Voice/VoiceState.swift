@@ -4,6 +4,8 @@ public struct VoiceState: Equatable, Sendable {
     public var isLoud: Bool
     /// Whether he can go on speaking after an answer without calling again.
     public var listensOn: Bool
+    /// Whether the phrase that iOS listens for starts Freefall.
+    public var hearsPhrase: Bool
     /// Those that are on this phone.
     public var voices: [VoiceEntry]
     /// The chosen one, which may have gone from the phone.
@@ -13,9 +15,10 @@ public struct VoiceState: Equatable, Sendable {
     /// While Freefall works or listens, no voice can introduce itself.
     public var isBusy: Bool
 
-    public init(isLoud: Bool, listensOn: Bool, voices: [VoiceEntry], chosen: VoiceEntry, speaking: VoiceEntry.ID?, isBusy: Bool) {
+    public init(isLoud: Bool, listensOn: Bool, hearsPhrase: Bool, voices: [VoiceEntry], chosen: VoiceEntry, speaking: VoiceEntry.ID?, isBusy: Bool) {
         self.isLoud = isLoud
         self.listensOn = listensOn
+        self.hearsPhrase = hearsPhrase
         self.voices = voices
         self.chosen = chosen
         self.speaking = speaking
@@ -26,6 +29,15 @@ public struct VoiceState: Equatable, Sendable {
     var problem: String? {
         guard !voices.contains(where: { $0.id == chosen.id }) else { return nil }
         return "Seçtiğin ses bu telefonda yok: \(chosen.name). Başka birini seç."
+    }
+
+    var listeningNote: String {
+        switch (hearsPhrase, listensOn) {
+        case (true, true): "Bir sözle çağırmak için “Freefall'a seslen” kestirmesini kur: Düğmelerle başlat."
+        case (true, false): "Cevaptan sonra mikrofonu kapatırım, yeni istek için beni yeniden çağırırsın."
+        case (false, true): "Yalnızca düğmeyle başlarım, cevaptan sonra 5 saniye daha dinlerim."
+        case (false, false): "Yalnızca düğmeye bastığında dinlerim."
+        }
     }
 
     var note: String {
@@ -53,22 +65,24 @@ public struct VoiceEntry: Identifiable, Hashable, Sendable {
 public struct VoiceActions {
     let setLoud: (Bool) -> Void
     let setListensOn: (Bool) -> Void
+    let setHearsPhrase: (Bool) -> Void
     let choose: (VoiceEntry) -> Void
     /// Lets a voice say who it is, without choosing it.
     let listen: (VoiceEntry) -> Void
     let hush: () -> Void
 
     public init(
-        setLoud: @escaping (Bool) -> Void, setListensOn: @escaping (Bool) -> Void, choose: @escaping (VoiceEntry) -> Void,
-        listen: @escaping (VoiceEntry) -> Void, hush: @escaping () -> Void
+        setLoud: @escaping (Bool) -> Void, setListensOn: @escaping (Bool) -> Void, setHearsPhrase: @escaping (Bool) -> Void,
+        choose: @escaping (VoiceEntry) -> Void, listen: @escaping (VoiceEntry) -> Void, hush: @escaping () -> Void
     ) {
         self.setLoud = setLoud
         self.setListensOn = setListensOn
+        self.setHearsPhrase = setHearsPhrase
         self.choose = choose
         self.listen = listen
         self.hush = hush
     }
 
     /// For a picture, which nobody can press.
-    public static let none = VoiceActions(setLoud: { _ in }, setListensOn: { _ in }, choose: { _ in }, listen: { _ in }, hush: {})
+    public static let none = VoiceActions(setLoud: { _ in }, setListensOn: { _ in }, setHearsPhrase: { _ in }, choose: { _ in }, listen: { _ in }, hush: {})
 }
