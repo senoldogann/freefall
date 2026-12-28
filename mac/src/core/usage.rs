@@ -110,7 +110,6 @@ pub fn tidied(diary: &Diary, today: Date) -> Diary {
     Diary { uses: diary.uses.iter().filter(|used| used.at.date() >= first).cloned().collect(), counted: diary.counted }
 }
 
-/// The diary without this app.
 pub fn without(diary: &Diary, app: &str) -> Diary {
     Diary { uses: diary.uses.iter().filter(|used| used.app != app).cloned().collect(), counted: diary.counted }
 }

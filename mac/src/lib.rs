@@ -18,6 +18,7 @@ pub mod control;
 pub mod core;
 pub mod front;
 pub mod handover;
+pub mod invitation;
 pub mod jobs;
 pub mod keeper;
 pub mod log;

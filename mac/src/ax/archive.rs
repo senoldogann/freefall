@@ -52,7 +52,6 @@ pub struct Response {
     /// Not 0 when the phone reports something by itself instead of answering.
     pub notification: i64,
     pub error: i64,
-    pub object: Option<ObjectRef>,
     pub result: Data,
 }
 
@@ -325,7 +324,6 @@ pub fn decode_response(bytes: &[u8]) -> Result<Response, AxError> {
         kind,
         notification,
         error,
-        object: fields.get("associatedTranslationObject").and_then(Data::object),
         result: fields.remove("resultData").unwrap_or(Data::Null),
     })
 }

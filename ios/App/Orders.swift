@@ -41,11 +41,11 @@ final class Orders {
     func outcome(of id: String, doing work: @escaping @MainActor () async -> ToMac.Outcome) -> Task<ToMac.Outcome?, Never> {
         if let task = running[id] { return task }
         guard let entries = load() else {
-            return refused("what was done before cannot be read now")
+            return refused("what was done before cannot be read now", priorUnknown: true)
         }
         if let entry = entries.first(where: { $0.id == id }) { return Task { entry.outcome } }
         guard keep(Entry(id: id, outcome: nil), with: entries) else {
-            return refused("it could not be written down")
+            return refused("it could not be written down", priorUnknown: nil)
         }
         let task = Task { () -> ToMac.Outcome? in
             let outcome = await work()
@@ -57,9 +57,9 @@ final class Orders {
         return task
     }
 
-    private func refused(_ why: String) -> Task<ToMac.Outcome?, Never> {
+    private func refused(_ why: String, priorUnknown: Bool?) -> Task<ToMac.Outcome?, Never> {
         onProblem("an order was refused: \(why)")
-        return Task { ToMac.Outcome(isDone: false, text: why) }
+        return Task { ToMac.Outcome(isDone: false, text: why, priorUnknown: priorUnknown) }
     }
 
     /// Whether it is on the disk. This takes a millisecond, and nobody else can say later what was begun.

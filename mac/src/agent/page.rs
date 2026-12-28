@@ -4,12 +4,12 @@ use std::time::Duration;
 
 use tokio::time::Instant;
 
-use super::{ARRIVAL, Agent, AgentError, Moving, Next, Outcome, PATIENCE, QUIET, Stop, read_panel, refuse};
+use super::{ARRIVAL, Agent, AgentError, Moving, Next, Outcome, PATIENCE, QUIET, Stop, refuse};
 use crate::ax::AxError;
 use crate::core::action::Direction;
 use crate::core::atlas::Step;
 use crate::core::guard;
-use crate::core::proof::finds_nothing;
+use crate::core::proof::{self, finds_nothing};
 use crate::core::screen::{self, Found, Item, Role, Screen, has_reached};
 use crate::core::words::fold;
 use crate::ports::{Device, Mind};
@@ -33,7 +33,8 @@ fn contains_page(new: &Screen, old: &Screen) -> bool {
 }
 
 /// The value next to a name; some rows read "iOS Sürümü, 27.2" as one label.
-pub(super) fn value_of(item: &Item, name: &str) -> Option<String> {
+pub(super) fn value_of(screen: &Screen, name: &str) -> Option<String> {
+    let Found::One(item) = screen::find_to_read(name, screen) else { return None };
     if item.role == Role::Switch && ["0", "1"].contains(&item.value.as_str()) {
         return Some(if item.value == "1" { "Açık" } else { "Kapalı" }.to_owned());
     }
@@ -64,7 +65,7 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         let (start, mut has_reopened) = (Instant::now(), false);
         loop {
             let screen = match self.panel {
-                Some(panel) => match read_panel(self.phone, self.task.words, panel).await {
+                Some(panel) => match self.phone.read_panel(self.task.words, panel).await {
                     // it has not come yet, or has gone by itself
                     Ok(None) if start.elapsed() < PATIENCE => continue,
                     Ok(None) => {
@@ -134,8 +135,6 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         }
     }
 
-
-
     pub(super) fn await_results(&mut self, words: &str) {
         let from = self.moving.take().map_or_else(|| self.now.clone(), |moving| moving.from);
         self.moving = Some(Moving { from, since: Instant::now(), awaited: Some(words.to_owned()) });
@@ -162,34 +161,45 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         let patience = if self.moving.is_some() { ARRIVAL } else { PATIENCE };
         loop {
             let items = self.now.items.iter().map(Item::text);
-            if fold(&items.collect::<Vec<_>>().join(" . ")).contains(&wanted) {
+            let is_there = fold(&items.collect::<Vec<_>>().join(" . ")).contains(&wanted);
+            // the same words may stand there from before, and what came of the press is seen a moment later
+            if is_there && (start.elapsed() > QUIET || !self.is_old(text)) {
                 return Ok(());
             }
-            if start.elapsed() > patience {
+            if !is_there && start.elapsed() > patience {
                 return refuse(format!("\"{text}\" is not on the screen"));
             }
-            self.now = self.glance_on(patience.saturating_sub(start.elapsed())).await?;
+            let longest = if is_there { QUIET } else { patience };
+            self.now = self.glance_on(longest.saturating_sub(start.elapsed())).await?;
         }
+    }
+
+    /// Whether a text stood there before the last press that something may come of for good, while what was written then still stands in its field.
+    fn is_old(&self, text: &str) -> bool {
+        let Some(before) = &self.pressed_on else { return false };
+        let now = proof::in_fields(&self.now);
+        proof::shows(before, text) && proof::in_fields(before).iter().any(|value| now.contains(value))
     }
 
     /// Whether a text on the screen shows that what was done has worked. One that stands only in the field it was written into may
     /// still wait to be sent or saved, except in a note, which has nothing to press for that. And the name of a switch stands there
-    /// whether it has moved or not.
+    /// whether it has moved or not. What stood there before the press shows nothing either as long as nothing has left its field, nor does anything where the app says that it failed.
     pub(super) fn is_evident(&self, text: &str) -> bool {
         let is_open = || self.now.items.iter().any(|item| guard::may_finish(item, &self.now));
         let has_stayed = |(label, value): &(String, String)| self.now.items.iter().any(|item| item.role == Role::Switch && item.label == *label && !has_reached(&item.value, value));
-        (crate::core::proof::shows(&self.now, text) || self.now.bundle_id == NOTES || !is_open()) && !self.switched.iter().any(has_stayed)
+        let before = self.pressed_on.as_ref().map(|before| proof::new_words(before, &[])).unwrap_or_default();
+        let written = self.pressed_on.as_ref().map(proof::in_fields).unwrap_or_default();
+        if self.is_old(text) || proof::says_it_failed(&self.now, &before, &written) {
+            return false;
+        }
+        (proof::shows(&self.now, text) || self.now.bundle_id == NOTES || !is_open()) && !self.switched.iter().any(has_stayed)
     }
 
     /// Reads the answer off the screen without asking the model once more. If it cannot be told apart, the model looks.
     pub(super) async fn answer_value(&mut self, name: &str) -> Result<Next, Stop> {
         let start = Instant::now();
         loop {
-            let value = match screen::find_to_read(name, &self.now) {
-                Found::One(item) => value_of(item, name),
-                _ => None,
-            };
-            if let Some(value) = value {
+            if let Some(value) = value_of(&self.now, name) {
                 return Ok(Next::End(Outcome::Answer(value)));
             }
             if start.elapsed() > PATIENCE && !(start.elapsed() < PATIENCE * 6 && self.scroll(Direction::Down, false).await?) {

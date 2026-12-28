@@ -74,7 +74,7 @@ async fn questions_are_answered_right_and_soon() {
 }
 
 // A search begun ahead, with Claude played by a script in front of the real one on PATH:
-// PATH=$PWD/tests/fake-claude/searcher:$PATH HOME=$(mktemp -d) cargo test --test web -- --ignored ahead
+// PATH=$PWD/tests/fake-claude/searcher:$PATH HOME=$(mktemp -d) cargo test --features live-eval --test web -- --ignored ahead
 #[tokio::test]
 #[ignore = "needs a fake claude on PATH and a fresh HOME"]
 async fn what_was_searched_ahead_is_told_and_what_is_dropped_ends() {

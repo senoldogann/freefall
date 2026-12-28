@@ -72,6 +72,11 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         }
     }
 
+    /// What was pressed when the line broke may have worked, whatever stands on it.
+    pub(super) fn risk_after_a_break(&self, risk: Option<Risk>, control: &str) -> Option<Risk> {
+        risk.or_else(|| self.task.book.was_pressed_last(control).then_some(Risk::React))
+    }
+
     /// Passes if the step can be undone or the owner wants it.
     pub(super) async fn consent(&mut self, risk: Option<Risk>, control: &str) -> Result<(), Stop> {
         self.was_harmless = false;
@@ -112,7 +117,17 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         let page = self.heading();
         let goal = self.task.book.goal();
         let question = Question { risk, times, owner: self.task.words, people: &self.people, part: &goal, app: &self.now.app, page: &page, control, written: &self.written, trail: &self.trail };
-        let step = self.task.consent.find(&question, self.task.book.answer()).await?;
+        // he may have gone on by himself while the line was gone, so nothing is done for good without his yes, and with it once more
+        let is_new_ground = self.task.book.is_after_break() && !risk.may_be_repeated() && risk != Risk::Security;
+        let step = match is_new_ground {
+            true => self.task.consent.ask_unless_harmless(&question, self.task.book.answer()).await?,
+            false => self.task.consent.find(&question, self.task.book.answer()).await?,
+        };
+        match step {
+            Step::Go if is_new_ground => self.task.book.agreed(control),
+            Step::Free if is_new_ground && self.task.book.was_pressed_last(control) => self.task.book.forget_pressed()?,
+            _ => {}
+        }
         // he may have stopped it meanwhile, and what is in the book counts as done until somebody has looked
         self.make_way()?;
         match step {
@@ -134,8 +149,35 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
                     self.task.book.decline(consent::for_owner(&question))?;
                 }
                 self.denials += 1;
-                refuse(format!("refused by the phone: the owner does not want {} here. Do not try again", risk.name()))
+                // his own no is about this very press
+                refuse(if step == Step::Declined { unwanted(risk) } else { refusal(risk, times, control) })
             }
         }
+    }
+}
+
+fn unwanted(risk: Risk) -> String {
+    format!("refused by the phone: the owner does not want {} here. Do not try again", risk.name())
+}
+
+/// An app goes on showing what was deleted for a while. Whoever sees it there and is refused would tell the owner that it was not deleted (Takvim,
+/// iOS 27.2, 2026-12-28).
+fn refusal(risk: Risk, times: usize, control: &str) -> String {
+    if risk != Risk::Delete || times == 0 {
+        return unwanted(risk);
+    }
+    format!("refused by the phone, so this press did not happen. Do not press {control:?} again. In this request the phone already took a press that deletes: if that was for the same thing, the page may be from before it; look with the app's own search or open the page anew, and if it is still not clear, end by saying that it is not certain whether it was deleted. If it was for something else, this one is not deleted")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn whoever_has_deleted_is_not_told_that_the_owner_does_not_want_it() {
+        let after = refusal(Risk::Delete, 1, "Etkinliği Sil");
+        assert!(after.contains("this press did not happen") && after.contains("already took a press") && after.contains("Do not press \"Etkinliği Sil\" again") && after.contains("not certain") && !after.contains("does not want"), "{after}");
+        assert_eq!(refusal(Risk::Delete, 0, "Etkinliği Sil"), "refused by the phone: the owner does not want deleting here. Do not try again");
+        assert_eq!(refusal(Risk::Send, 2, "Gönder"), unwanted(Risk::Send));
     }
 }

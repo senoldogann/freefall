@@ -18,6 +18,8 @@ use crate::core::provider::{self, Secret, Trouble};
 /// In the place of a picture that was sent before.
 const GONE: &str = "[there was a picture here]";
 const TIME_TO_CONNECT: Duration = Duration::from_secs(5);
+/// Until the server begins its answer. Ollama loads a model before that and gives itself five minutes for it (its envconfig/config.go, read 2026-12-28).
+const TIME_TO_BEGIN: Duration = Duration::from_secs(300);
 /// For the words of a refusal. Its status is there already and says the most important.
 const TIME_TO_EXPLAIN: Duration = Duration::from_secs(2);
 /// Waiting longer helps nobody who is waiting for his phone.
@@ -196,10 +198,13 @@ impl Answer {
         }
     }
 
-    /// Waits until the server begins to answer.
+    /// Waits until the server begins to answer, but not forever.
     async fn begin(&mut self) -> Result<(), BrainError> {
-        let begun = match &mut self.asked {
-            Some(Asked(asked)) => asked.await.unwrap_or_else(|error| Err(BrainError::Stopped(error.to_string()))),
+        let begun = match self.asked.as_mut() {
+            Some(Asked(asked)) => match tokio::time::timeout(TIME_TO_BEGIN, asked).await {
+                Ok(begun) => begun.unwrap_or_else(|error| Err(BrainError::Stopped(error.to_string()))),
+                Err(_) => Err(BrainError::Silent),
+            },
             None => Err(BrainError::Stopped("nothing was asked".into())),
         };
         self.asked = None;
@@ -427,6 +432,25 @@ mod tests {
         chat.ask("hi", None);
         let told = tokio::time::timeout(Duration::from_secs(5), chat.next_line()).await.expect("in time");
         assert!(matches!(told, Err(BrainError::Status { status: 401, .. })));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_server_that_never_begins_its_answer_is_given_up_on() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.expect("a port");
+        let base = format!("http://{}/v1", listener.local_addr().expect("an address"));
+        tokio::spawn(async move {
+            let (mut stream, _) = listener.accept().await.expect("a caller");
+            let mut buffer = [0; 4096];
+            while stream.read(&mut buffer).await.is_ok_and(|count| count > 0) {}
+            std::future::pending::<()>().await;
+        });
+        let mut chat = Chat::new(Endpoint { base, key: None, model: "some".into(), takes_effort: false }, "rules", None).expect("a chat");
+        chat.ask("hi", None);
+        assert!(tokio::time::timeout(Duration::from_secs(290), chat.next_line()).await.is_err(), "a model that is being loaded is waited for");
+        let told = tokio::time::timeout(Duration::from_secs(310), chat.next_line()).await.expect("a limit before the server begins");
+        assert!(matches!(told, Err(BrainError::Silent)), "{told:?}");
+        // it is told once, and nobody waits for that answer again
+        assert!(matches!(tokio::time::timeout(Duration::from_secs(1), chat.next_line()).await, Ok(Ok(None))));
     }
 
     #[tokio::test]

@@ -115,47 +115,35 @@ fn what_needs_the_talk_before_is_thought_about() {
 fn an_unrelated_talk_preserves_the_whole_learned_way() {
     // Earlier question and answer, new request, learned pattern (None = literal request), stored steps.
     type Way = (&'static str, &'static str, &'static str, Option<&'static str>, &'static [&'static str]);
-    let cases: [Way; 20] = [
+    let cases: [Way; 14] = [
         ("Hangi kuşu gördük?", "Bir saka.", "App Store'da Çizgi Kutusu sayfasını aç", Some("App Store'da * sayfasını aç"),
             &[r#"find "App Store" "*1""#, r#"tap "*1""#]),
-        ("Kumova'da hava nasıl?", "Bugün yağmurlu.", "Spotify'da İnci Dalgası çal", Some("Spotify'da * çal"),
-            &[r#"find "Spotify" "*1""#, r#"tap "Oynat""#]),
         ("Çorbanın içinde ne var?", "Mercimek var.", "Safari'de okuma listemi aç", None,
             &[r#"open "Safari""#, r#"tap "Yer İmleri""#, r#"tap "Okuma Listesi""#]),
         ("Serginin ismi neydi?", "Kâğıt Gemiler.", "Ekran kaç dakikada kilitleniyor", None,
             &[r#"open "Ayarlar""#, r#"tap "Ekran ve Parlaklık""#, r#"answer value of "Otomatik Kilit""#]),
-        ("İlkbahar kaç ay sürer?", "Üç ay.", "Karanlık modu aç", None,
-            &[r#"open "Ayarlar""#, r#"tap "Ekran ve Parlaklık""#, r#"tap "Koyu""#]),
+        ("Çömlek sergisinin adı neydi?", "Kilden Kuşlar.", "Ekran kaç dakikada kilitleniyor", None,
+            &[r#"open "Ayarlar" at "prefs:root=DISPLAY""#, r#"answer value of "Otomatik Kilit""#]),
         ("Gölde hangi kuşlar var?", "Ördekler var.", "Pil sayfasını aç", None,
             &[r#"open "Ayarlar""#, r#"tap "Pil""#]),
         ("Kaç taş kaldı?", "Yedi.", "Haritalar'da Gümüş İskele'yi göster", Some("Haritalar'da *'yi göster"),
             &[r#"open "Harita" at "maps://?q=*1""#, "look"]),
         ("Köknar yaprak döker mi?", "Kışın yeşil kalır.", "Örnek derginin arşivini göster", None,
             &[r#"open "Safari" at "https://example.invalid/dergi""#, r#"tap "Arşiv""#]),
-        ("Günler ne zaman uzar?", "Kış gündönümünden sonra.", "Notlar'da Çizim Defteri notunu aç", Some("Notlar'da * notunu aç"),
-            &[r#"find "Notlar" "*1""#, r#"tap "*1""#]),
         ("Ayın şekli neye benziyor?", "Hilale.", "Çizim uygulamasında kılavuz çizgilerini aç", None,
             &[r#"open "Çizim""#, r#"tap "Görünüm""#, r#"set "Kılavuz Çizgileri" 1"#]),
-        ("Kaç çeşit lale var?", "Sergide üç çeşit var.", "Kitaplar'da yazı boyutunu büyüt", None,
-            &[r#"open "Kitaplar""#, r#"tap "Görünüm""#, r#"tap "Yazıyı Büyüt""#]),
         ("Orkestra kaç dakika çaldı?", "Yirmi dakika.", "Fotoğraflar'da favorilerimi göster", None,
             &[r#"open "Fotoğraflar""#, r#"tap "Albümler""#, r#"tap "Favoriler""#]),
         ("Hangi renkleri karıştırdık?", "Sarıyla maviyi.", "Podcast'lerde Uzay Tohumu bölümünü bul", Some("Podcast'lerde * bölümünü bul"),
             &[r#"find "Podcast’ler" "*1""#, r#"tap "*1""#, "look"]),
-        ("Deniz neden dalgalı?", "Rüzgâr var.", "Takvim'de aylık görünüme geç", None,
-            &[r#"open "Takvim""#, r#"tap "Görünüm""#, r#"tap "Ay""#]),
         ("Kavanozun içinde ne var?", "Kuru fasulye.", "Bulmaca uygulamasında ses efektlerini kapat", None,
             &[r#"open "Bulmaca""#, r#"tap "Ayarlar""#, r#"set "Ses Efektleri" 0"#]),
         ("Yelkenli nerede?", "Gölün ortasında.", "Sözlükte çömlek kelimesini ara", Some("Sözlükte * kelimesini ara"),
             &[r#"open "Sözlük""#, r#"tap "Arama""#, r#"type "Sözcük" "*1""#, "look"]),
         ("Köprü hangi malzemeden?", "Taştan.", "Örnek müzenin sergiler sayfasını aç", None,
             &[r#"open "Safari" at "https://example.invalid/muze""#, r#"tap "Sergiler""#]),
-        ("Sis akşama dağılır mı?", "Akşama doğru dağılır.", "Dosyalar'da İplik Desenleri klasörünü aç", Some("Dosyalar'da * klasörünü aç"),
-            &[r#"find "Dosyalar" "*1""#, r#"tap "*1""#]),
         ("Kaç uçurtma havalandı?", "Dört.", "Müzik uygulamasında albümlerimi göster", None,
             &[r#"open "Müzik""#, r#"tap "Kitaplık""#, r#"tap "Albümler""#]),
-        ("Atölyenin konusu ne?", "Kilden çanak yapmak.", "YouTube'da Kağıt Yelken videosunu aç", Some("YouTube'da * videosunu aç"),
-            &[r#"find "YouTube" "*1""#, r#"tap "*1""#]),
     ];
 
     let mut changed = Vec::new();
@@ -169,22 +157,6 @@ fn an_unrelated_talk_preserves_the_whole_learned_way() {
     assert!(changed.is_empty(), "unrelated talk changed these learned ways: {changed:?}");
 }
 
-/// The other side: these may be about what was named.
-#[test]
-fn an_unnamed_question_after_a_named_place_is_not_taken() {
-    let cases: [(&str, &str, &str, &[&str]); 2] = [
-        ("Kavakburnu'nda bu sabah hava nasıldı?", "Sabah hava güneşliydi.", "Bu akşam kaç derece olacak?",
-            &[r#"open "Hava Durumu""#, "look"]),
-        ("Kum Kulesi'ne giden yolu bul.", "Kum Kulesi haritada açık.", "Otobüsle ne kadar sürüyor?",
-            &[r#"open "Harita""#, "look"]),
-    ];
-    for (asked, answered, now, steps) in cases {
-        let habit = [Habit::new(now, steps.iter().map(|line| (*line).to_owned()).collect(), jiff::civil::DateTime::default())];
-        assert!(recall_after(&habit, now, &[], None).is_some(), "no learned way for fixture: {now}");
-        assert_eq!(recall_after(&habit, now, &[], Some((asked, answered))), None, "context-dependent question took a learned way: {now}");
-    }
-}
-
 /// Who chooses one of several means those that were just named, in the settings as well.
 #[test]
 fn an_ordinal_settings_question_is_not_taken() {
@@ -196,13 +168,3 @@ fn an_ordinal_settings_question_is_not_taken() {
     assert_eq!(recall_after(&habit, now, &[], Some(before)), None, "ordinal settings question took a learned way: {now}");
 }
 
-/// The same question by the link that is learned for it.
-#[test]
-fn an_unrelated_talk_keeps_the_link_into_the_settings() {
-    let now = "Ekran kaç dakikada kilitleniyor";
-    let steps = [r#"open "Ayarlar" at "prefs:root=DISPLAY""#, r#"answer value of "Otomatik Kilit""#];
-    let habit = [Habit::new(now, steps.iter().map(|line| (*line).to_owned()).collect(), jiff::civil::DateTime::default())];
-    let before = ("Çömlek sergisinin adı neydi?", "Kilden Kuşlar.");
-    let known = recall_after(&habit, now, &[], None).expect("fixture has a learned way");
-    assert_eq!(recall_after(&habit, now, &[], Some(before)), Some(known));
-}

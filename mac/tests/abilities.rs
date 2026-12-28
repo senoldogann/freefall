@@ -311,6 +311,21 @@ async fn the_phone_starts_anew_only_if_the_owner_agrees() {
     }
 }
 
+/// Nothing asks "really?" after an app was removed, so each of them needs a word of its own, and the one that goes is the one in the question.
+#[tokio::test(start_paused = true)]
+async fn every_app_that_goes_was_asked_about_by_its_name() {
+    let gone = |lines: &'static [&'static str]| async move {
+        let (world, mut team) = (World::new(), Team::new(lines, &["asked"]));
+        carry_out(&world, "Bunları sil", Vec::new(), &mut team).await;
+        (world.facts().len(), team.judge.mind.asked.len())
+    };
+    assert_eq!(gone(&["uninstall \"Maps\"", "done \"Sildim.\""]).await, (1, 1));
+    assert_eq!(gone(&["uninstall \"Maps\"", "uninstall \"WhatsApp\"", "done \"Sildim.\""]).await, (2, 2));
+    assert_eq!(gone(&["uninstall \"whatsapp\"", "done \"Sildim.\""]).await, (1, 1));
+    // only WhatsApp is there, and nobody is asked about something else
+    assert_eq!(gone(&["uninstall \"WhatsApp Business\"", "fail \"Yok.\""]).await, (0, 0));
+}
+
 /// A line of the model is as good as a sentence of the owner's.
 #[tokio::test(start_paused = true)]
 async fn the_model_has_the_same_done() {
@@ -385,6 +400,24 @@ async fn control_center_is_used_over_the_app_he_is_in() {
     assert_eq!(report.outcome, Outcome::Answer("Ali yemeğin hazır olduğunu yazmış.".into()));
     let mut team = Team::new(&["show controls", "back", "done \"Kapattım.\""], &["asked"]);
     assert_eq!((carry_out(&world, "Bakıp kapat", Vec::new(), &mut team).await.outcome, world.apps().0.as_str()), (told("Kapattım."), MAPS));
+}
+
+/// A switch in Control Center that cannot be turned closes the panel and tells him to look there.
+#[tokio::test(start_paused = true)]
+async fn control_center_is_closed_when_a_switch_cannot_be_turned() {
+    for (how, expected) in [("missing", "shows no such switch"), ("blank", "does not say whether it is on"), ("stuck", "still shows what it did before")] {
+        let world = World::new();
+        world.open(&[MAPS]);
+        match how {
+            "missing" => world.hide_control("flashlight"),
+            "blank" => world.blank_control("flashlight"),
+            _ => world.stick_control("flashlight"),
+        }
+        let mut team = Team::new(&["fail \"Olmadı.\""], &["asked"]);
+        carry_out(&world, "Feneri aç", lines("Feneri aç"), &mut team).await;
+        assert!(team.claude.asked[0].contains(expected) && team.claude.asked[0].contains("write show controls to look there"), "{how}: {}", team.claude.asked[0]);
+        assert!(!world.panel_open() && world.apps().0 == MAPS, "{how}: the panel is closed and the app is back");
+    }
 }
 
 /// Where a switch does not turn by itself, whoever thinks sees the page as it is then.

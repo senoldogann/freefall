@@ -22,7 +22,7 @@ struct Lesson {
     others: &'static [&'static str],
 }
 
-const LESSONS: [Lesson; 53] = [
+const LESSONS: [Lesson; 52] = [
     Lesson {
         pattern: "Karanlık modu aç",
         lines: &["tap \"Tamam\""],
@@ -183,6 +183,7 @@ const LESSONS: [Lesson; 53] = [
             "Akşam Ali'yi arar mısın", "Yarın annemi arar mısın", "Eve gidince annemi arar mısın", "Yarın sabah Can'ı arar mısın", "Toplantıdan çıkınca Mehmet'i arar mısın", "Uyanınca annemi arar mısın", "aliyi yani veliyi ara",
             "aliyi boşver veliyi ara", "Telefonu sessize al Ali'yi arar mısın", "Annemin doktorunu arar mısın", "Beni arar mısın", "Şunu ara", "Kimi arayabilir misin", "Onu geri ara", "Son arayanı ara",
             "Az önce arayan numarayı arar mısın", "Aliye söyle beni arasın", "Aliye söyle beni ara",
+            "Annemi arama", "Işıkları kapat ve annemi ara", "Ali'ye annemi ara yaz", "Lütfü'yü arama",
         ],
     },
     Lesson {
@@ -229,7 +230,6 @@ const LESSONS: [Lesson; 53] = [
     Lesson { pattern: "Akşam 9'da Rahatsız Etme'yi aç", lines: &["tap \"Tamam\""], known: &[], others: &["Akşam 10'da Rahatsız Etme'yi aç"] },
     Lesson { pattern: "Wi-Fi'yi aç", lines: &["tap \"Tamam\""], known: &[], others: &["Wi-Fi'yi açma", "Wi-Fi açık mı"] },
     Lesson { pattern: "Alarmı sil", lines: &["tap \"Tamam\""], known: &[], others: &["Alarmı silme"] },
-    Lesson { pattern: "*'yi ara", lines: &["open \"Telefon\"", "tap \"*1\""], known: &[], others: &["Annemi arama", "Işıkları kapat ve annemi ara", "Ali'ye annemi ara yaz", "Lütfü'yü arama"] },
     Lesson { pattern: "Alarmı kapat", lines: &["tap \"Tamam\""], known: &[], others: &["Alarmı kapatmış mıydım"] },
     Lesson { pattern: "Uçak modunu aç", lines: &["tap \"Tamam\""], known: &[], others: &["Uçak modunu açınca ne olur"] },
     Lesson { pattern: "Harita'yı aç", lines: &["tap \"Tamam\""], known: &[], others: &["Yandex Harita'yı aç"] },

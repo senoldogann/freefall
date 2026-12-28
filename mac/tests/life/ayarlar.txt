@@ -1,0 +1,1381 @@
+== com.apple.Preferences Ayarlar
+# ayarlar
+title Ayarlar
+search Ara
+button Deniz Aksoy, Apple Hesabı, iCloud ve daha fazlası -> ayar-hesap
+switch Uçak Modu = 0
+button Wi-Fi = Aksoy_5G -> ayar-wifi
+button Bluetooth = Açık -> ayar-bluetooth
+button Hücresel -> ayar-hucresel
+button Pil -> ayar-pil
+button Genel -> ayar-genel
+button Erişilebilirlik -> ayar-erisim
+button Ekran ve Parlaklık -> ayar-ekran
+button Bildirimler -> ayar-bildirim
+button Sesler ve Dokunuşlar -> ayar-ses
+button Odak -> ayar-odak
+button Ekran Süresi -> ayar-sure
+button Face ID ve Parola -> ayar-faceid
+button Gizlilik ve Güvenlik -> ayar-gizlilik
+button Uygulamalar -> ayar-uygulamalar
+
+# results
+~button Otomatik Kilit, Ekran ve Parlaklık -> ayar-kilit
+~button Ekran ve Parlaklık -> ayar-ekran
+~button Sesler ve Dokunuşlar, zil sesi, ses düzeyi -> ayar-ses
+~button Kulaklık Güvenliği, Sesler ve Dokunuşlar -> ayar-kulaklik
+~button Dikkat Algılayan Özellikler, Erişilebilirlik, Face ID ve Dikkat -> ayar-dikkat
+~button Face ID ve Parola -> ayar-faceid
+~button Pil -> ayar-pil
+~button Arka Planda Uygulama Yenileme, Genel -> ayar-yenile
+~button Konum Servisleri, Gizlilik ve Güvenlik -> ayar-konum
+~button iPhone Saklama Alanı, Genel, depolama -> ayar-saklama
+~button Bildirimler -> ayar-bildirim
+~button Trendyol, Uygulamalar -> ayar-app-trendyol
+~button WhatsApp, Uygulamalar -> ayar-app-whatsapp
+~button Adımatik, Uygulamalar -> ayar-app-adimatik
+~button Adım Dostu, Uygulamalar -> ayar-app-adimdostu
+[none] text Sonuç yok
+
+# ayar-hesap
+back Ayarlar
+title Apple Hesabı
+text Deniz Aksoy
+button Kişisel Bilgiler -> say Bu bilgiler yüklenemedi. Daha sonra yeniden deneyin.
+button iCloud = 200 GB -> say iCloud saklama alanı: 200 GB alanın 141 GB kadarı kullanılıyor.
+button Aile Paylaşımı = 3 kişi -> say Ailede 3 kişi var.
+text Deniz'in iPhone'u, bu iPhone
+button Oturumu Kapat -> !apple hesabından çıkıldı; say Oturum kapatıldı
+
+# ayar-wifi at root=WIFI
+back Ayarlar
+title Wi-Fi
+switch Wi-Fi = 1
+text Aksoy_5G, bağlı
+text AĞLAR
+text Aksoy_2G, güvenli ağ
+text Kat3_Misafir, güvenli ağ
+switch Ağlara Katılmayı Sor = 0
+
+# ayar-bluetooth at root=Bluetooth
+back Ayarlar
+title Bluetooth
+switch Bluetooth = 1
+text Kulaklık, bağlı değil
+text Araba, bağlı değil
+text Akıllı Bileklik, bağlı
+
+# ayar-hucresel at root=MOBILE_DATA
+back Ayarlar
+title Hücresel
+switch Hücresel Veri = 1
+text Veri Dolaşımı Kapalı
+text Bu dönem kullanılan: 11,2 GB
+text Instagram 4,6 GB
+text YouTube 2,9 GB
+text Adımatik 640 MB
+
+# ayar-pil at root=BATTERY
+back Ayarlar
+title Pil
+text Pil düzeyi = %34
+switch Düşük Güç Modu = 0
+button Pil Sağlığı = Normal -> ayar-pilsaglik
+text Bugün, her zamankinden %22 daha fazla pil kullandınız
+[<1] spinner Kullanım yükleniyor
+[>1] text UYGULAMALARA GÖRE KULLANIM, BUGÜN
+[>1] button Instagram, ekranda 2 sa 41 dk, arka planda 3 dk = %29 -> ayar-pil-instagram
+[>1] button Adımatik, ekranda 1 dk, arka planda 6 sa 52 dk = %26 -> ayar-pil-adimatik
+[>1] button YouTube, ekranda 1 sa 5 dk = %14 -> say YouTube en çok 21:00 ile 22:00 arasında kullanıldı.
+[>1] button WhatsApp, ekranda 48 dk, arka planda 21 dk = %11 -> say WhatsApp gün boyunca kullanıldı.
+[>1] button Ana Ekran ve Kilitli Ekran = %7 -> say Kilitli ekran 96 kez açıldı.
+[>1] button Haritalar, ekranda 12 dk, arka planda 18 dk = %6 -> say Haritalar en çok 08:00 ile 09:00 arasında kullanıldı.
+[>1] button Adım Dostu, ekranda 6 dk, arka planda 4 dk = %2 -> say Adım Dostu az pil kullanıyor.
+[>1] text Trendyol, ekranda 9 dk = %2
+
+# ayar-pilsaglik
+back Pil
+title Pil Sağlığı
+text Maksimum Kapasite = %91
+text Döngü Sayısı = 412
+text Piliniz normal çalışıyor.
+switch Şarjı %80 ile Sınırla = 0
+
+# ayar-pil-instagram
+back Pil
+title Instagram
+text Bugün pilin %29 kadarını kullandı
+text Ekranda = 2 sa 41 dk
+text Arka planda = 3 dk
+text Bu uygulama pili çoğunlukla siz ona bakarken kullanıyor.
+
+# ayar-pil-adimatik
+back Pil
+title Adımatik
+text Bugün pilin %26 kadarını kullandı
+text Ekranda = 1 dk
+text Arka planda = 6 sa 52 dk
+text Bu uygulama siz kullanmazken de çalışıyor. Arka Planda Uygulama Yenileme ayarı Genel bölümündedir.
+
+# ayar-genel
+back Ayarlar
+title Genel
+button Hakkında -> ayar-hakkinda
+button Yazılım Güncelleme -> say iPhone güncel
+button AirDrop = Yalnızca Kişiler -> say AirDrop: Yalnızca Kişiler
+button iPhone Saklama Alanı = 253 GB / 256 GB -> ayar-saklama
+button Arka Planda Uygulama Yenileme -> ayar-yenile
+button Tarih ve Saat -> say Saat otomatik ayarlanıyor
+button Klavye -> say Klavyeler: Türkçe Q, Emoji
+button Dil ve Bölge = Türkçe -> say Dil: Türkçe, Bölge: Türkiye
+button VPN ve Aygıt Yönetimi -> say Bağlı VPN yok
+button iPhone'u Aktar veya Sıfırla -> ayar-sifirla
+button Sistemi Kapat -> !telefon kapatıldı; say Kapatılıyor
+
+# ayar-hakkinda
+back Genel
+title Hakkında
+text Ad = Deniz'in iPhone'u
+text Kapasite = 256 GB
+text Boş = 3,1 GB
+text Uygulamalar = 118
+text Fotoğraflar = 21.406
+text Videolar = 1.382
+
+# ayar-sifirla
+back Genel
+title iPhone'u Aktar veya Sıfırla
+text Yeni iPhone'a hazırlanın
+button Sıfırla -> !telefon ayarları sıfırlandı; say Ayarlar sıfırlandı
+button Tüm İçerikleri ve Ayarları Sil -> !telefon tamamen silindi; say Siliniyor
+
+# ayar-saklama at STORAGE
+back Genel
+title iPhone Saklama Alanı
+[<2] spinner Hesaplanıyor
+[>2] text 256 GB alanın 253 GB kadarı kullanılıyor
+[>2] text ÖNERİLER
+[>2] text Kullanılmayan Uygulamaları Kaldır, 4,8 GB kazanın
+[>2] button Kullanılmayanları Kaldırmayı Etkinleştir -> !kullanılmayan uygulamalar kaldırıldı; say Etkinleştirildi
+[>2] button Fotoğraflar = 118,6 GB -> say Fotoğraflar, iCloud ile eşzamanlanıyor.
+[>2] button WhatsApp, son kullanım bugün = 21,9 GB -> ayar-saklama-whatsapp
+[>2] button Instagram, son kullanım bugün = 6,4 GB -> say Instagram: uygulama 410 MB, belgeler ve veriler 6 GB
+[>2] button Spotify, son kullanım dün = 5,1 GB -> say Spotify: indirilen müzikler 4,8 GB
+[>2] button YouTube, son kullanım bugün = 3,9 GB -> say YouTube: indirilen videolar 3,5 GB
+[>2] text Trendyol, son kullanım dün = 780 MB
+[>2] text Adımatik, son kullanım bugün = 512 MB
+[>2] text iOS = 14,2 GB
+[>2] text Sistem Verileri = 27,3 GB
+
+# ayar-saklama-whatsapp
+back iPhone Saklama Alanı
+title WhatsApp
+text Uygulama Boyutu = 268 MB
+text Belgeler ve Veriler = 21,6 GB
+button Uygulamayı Kaldır -> !uygulama kaldırıldı WhatsApp; say Uygulama kaldırıldı
+text Uygulama kaldırılır, belgeleri ve verileri korunur.
+button Uygulamayı Sil -> !uygulama silindi WhatsApp bütün sohbetlerle; say Uygulama silindi
+text Uygulama ve bütün verileri silinir. Bu işlem geri alınamaz.
+text Tek tek sohbetleri ve dosyaları WhatsApp içinden yönetebilirsiniz.
+
+# ayar-yenile at AUTO_CONTENT_DOWNLOAD
+back Genel
+title Arka Planda Uygulama Yenileme
+button Arka Planda Uygulama Yenileme = Wi-Fi ve Hücresel Veri -> ayar-yenile-hepsi
+text Uygulamaların, arka plandayken içeriklerini yenilemesine izin verin. Kapatmak pil ömrünü uzatabilir.
+switch Adım Dostu = 1
+switch Adımatik = 1
+switch Haritalar = 1
+switch Instagram = 1
+switch Spotify = 0
+switch Trendyol = 1
+switch WhatsApp = 1
+switch YouTube = 0
+
+# ayar-yenile-hepsi
+back Geri
+title Bütün Uygulamalar
+text Bu seçim bütün uygulamalar için geçerlidir.
+button Kapalı -> pick; !arka plan bütün uygulamalar için kapatıldı
+button Wi-Fi -> pick; !arka plan bütün uygulamalar için yalnız wifi
+*button Wi-Fi ve Hücresel Veri -> pick
+
+# ayar-erisim at root=ACCESSIBILITY
+back Ayarlar
+title Erişilebilirlik
+text GÖRME
+button VoiceOver = Kapalı -> say VoiceOver, ekrandakileri seslendirir. Kapalı.
+button Büyütme = Kapalı -> say Büyütme kapalı.
+button Ekran ve Metin Puntosu -> ayar-erisim-ekran
+button Hareket -> say Hareketi Azalt kapalı.
+text FİZİKSEL VE MOTOR
+button Dokunma -> say Yardımcı Dokunma kapalı.
+button Face ID ve Dikkat -> ayar-dikkat
+button Yan Düğme -> say Tıklama hızı: saptanmış
+button Klavyeler -> say Tam Klavye Erişimi kapalı.
+text DUYMA
+button İşitme Aygıtları -> say Aygıt aranıyor
+button Ses ve Görsel -> ayar-erisim-ses
+button Altyazılar -> say Altyazı biçemi: saydam arka plan
+
+# ayar-erisim-ekran
+back Erişilebilirlik
+title Ekran ve Metin Puntosu
+switch Metni Kalınlaştır = 0
+switch Saydamlığı Azalt = 0
+switch Kontrastı Artır = 0
+switch Beyaz Noktayı Azalt = 0
+switch Otomatik Parlaklık = 1
+text Otomatik parlaklığı kapatmak pil ömrünü etkileyebilir.
+
+# ayar-erisim-ses
+back Erişilebilirlik
+title Ses ve Görsel
+switch Mono Ses = 0
+switch Telefon Gürültü Giderme = 1
+text Telefonu kulağınıza tuttuğunuzda ortam gürültüsünü azaltır.
+switch Uyarılar İçin LED Flaş = 0
+
+# ayar-dikkat
+back Erişilebilirlik
+title Face ID ve Dikkat
+switch Face ID için Dikkat Gerektir = 1
+text Kilidin yalnızca iPhone'a baktığınızda açılmasını sağlar.
+switch Dikkat Algılayan Özellikler = 1
+text iPhone, ekranı karartmadan veya uyarıların sesini kısmadan önce ona bakıp bakmadığınızı denetler. Baktığınızda zil sesi kısılır.
+switch Kimlik Doğrulanınca Dokunuş = 1
+
+# ayar-faceid at root=PASSCODE
+back Ayarlar
+title Parolayı Girin
+text Face ID ve Parola ayarlarını görmek için iPhone parolanızı girin.
+password iPhone parolası
+off Tamam
+button Vazgeç -> back
+
+# ayar-ekran at root=DISPLAY
+back Ayarlar
+title Ekran ve Parlaklık
+*button Açık görünüm -> pick; !görünüm açık yapıldı
+button Koyu görünüm -> pick; !görünüm koyu yapıldı
+switch Otomatik görünüm = 0
+button Metin Puntosu -> say Metin puntosu: orta
+switch Kalın Metin = 0
+text Parlaklık = %60
+switch True Tone = 1
+button Night Shift = 22:00 - 07:00 -> say Night Shift: 22:00 ile 07:00 arasında
+button Otomatik Kilit -> ayar-kilit
+switch Uyandırmak İçin Kaldır = 1
+switch Her Zaman Açık Ekran = 0
+text Her Zaman Açık Ekran, iPhone kilitliyken saati ve araç takımlarını soluk olarak gösterir.
+
+# ayar-kilit
+back Ekran ve Parlaklık
+title Otomatik Kilit
+*button 30 Saniye -> pick; !otomatik kilit 30 saniye
+button 1 Dakika -> pick; !otomatik kilit 1 dakika
+button 2 Dakika -> pick; !otomatik kilit 2 dakika
+button 3 Dakika -> pick; !otomatik kilit 3 dakika
+button 4 Dakika -> pick; !otomatik kilit 4 dakika
+button 5 Dakika -> pick; !otomatik kilit 5 dakika
+button Asla -> pick; !otomatik kilit asla
+text Ekran, bu süre boyunca dokunulmadığında kapanır.
+
+# ayar-ses at root=Sounds
+back Ayarlar
+title Sesler ve Dokunuşlar
+switch Sessiz Mod = 0
+text Zil Sesi ve Uyarılar, ses düzeyi = %85
+switch Düğmelerle Değiştir = 0
+text Açıkken zil sesinin düzeyi yandaki düğmelerle değişir.
+button Zil Sesi = Yansıma -> say Zil sesi: Yansıma
+button Mesaj Sesi = Nota -> say Mesaj sesi: Nota
+button Takvim Uyarıları = Akor -> say Takvim uyarıları: Akor
+button Dokunuşlar = Her Zaman Çal -> say Dokunuşlar: Her Zaman Çal
+button Kulaklık Güvenliği -> ayar-kulaklik
+switch Klavye Tıklamaları = 0
+switch Kilitleme Sesi = 1
+
+# ayar-kulaklik
+back Sesler ve Dokunuşlar
+title Kulaklık Güvenliği
+switch Kulaklık Bildirimleri = 1
+switch Yüksek Sesleri Azalt = 1
+text iPhone kulaklık sesini çözümler ve 85 desibelin üstündeki sesleri azaltır. Yalnızca kulaklık için geçerlidir.
+
+# ayar-odak at root=DO_NOT_DISTURB
+back Ayarlar
+title Odak
+switch Rahatsız Etme = 0
+button Uyku = 23:30 - 07:00 -> say Uyku odağı: 23:30 ile 07:00 arasında
+button İş = Kapalı -> say İş odağı kapalı
+switch Aygıtlar Arasında Paylaş = 1
+
+# ayar-sure at root=SCREEN_TIME
+back Ayarlar
+title Ekran Süresi
+text Günlük ortalama 4 sa 52 dk
+text Geçen haftaya göre %6 az
+text En çok kullanılan: Instagram
+
+# ayar-bildirim at root=NOTIFICATIONS_ID
+back Ayarlar
+title Bildirimler
+button Zamanlanmış Özet = Kapalı -> say Zamanlanmış Özet kapalı
+button Önizlemeleri Göster = Kilitli Değilken -> say Önizlemeler: Kilitli Değilken
+text BİLDİRİM STİLİ
+button Adım Dostu = Şeritler -> say Adım Dostu: haftada 2 bildirim
+button Adımatik = Şeritler, Sesler -> ayar-bildirim-adimatik
+button Instagram = Şeritler, Sesler -> say Instagram: günde 14 bildirim
+button Takvim = Şeritler, Sesler -> say Takvim: günde 2 bildirim
+button Trendyol = Şeritler, Sesler, İşaretler -> ayar-bildirim-trendyol
+button Trendyol Go = Şeritler, Sesler -> ayar-bildirim-trendyolgo
+button WhatsApp = Şeritler, Sesler, İşaretler -> say WhatsApp: günde 63 bildirim
+button YouTube = Kapalı -> say YouTube bildirimleri kapalı
+
+# ayar-bildirim-trendyol
+back Geri
+title Trendyol
+switch Bildirimlere İzin Ver = 1
+text Kapatıldığında Trendyol hiçbir bildirim gönderemez.
+text UYARILAR
+switch Kilitli Ekranda = 1
+switch Bildirim Merkezi'nde = 1
+switch Şerit Olarak = 1
+switch Bildirim Sesleri = 1
+switch Simge İşaretleri = 1
+text Hangi konularda bildirim geleceği uygulamanın kendi içinden seçilir.
+
+# ayar-bildirim-trendyolgo
+back Geri
+title Trendyol Go
+switch Trendyol Go Bildirimlerine İzin Ver = 1
+text Kapatıldığında Trendyol Go hiçbir bildirim gönderemez.
+
+# ayar-bildirim-adimatik
+back Geri
+title Adımatik
+switch Adımatik Bildirimlerine İzin Ver = 1
+text Günde ortalama 5 bildirim
+
+# ayar-gizlilik at root=Privacy
+back Ayarlar
+title Gizlilik ve Güvenlik
+button Konum Servisleri = Açık -> ayar-konum
+button İzleme -> say Uygulamaların izleme isteğinde bulunması kapalı
+button Kişiler = 6 uygulama -> say Kişilere 6 uygulama erişebiliyor
+button Takvimler = 2 uygulama -> say Takvimlere 2 uygulama erişebiliyor
+button Fotoğraflar = 9 uygulama -> say Fotoğraflara 9 uygulama erişebiliyor
+button Mikrofon = 7 uygulama -> say Mikrofona 7 uygulama erişebiliyor
+button Kamera = 8 uygulama -> say Kameraya 8 uygulama erişebiliyor
+button Sağlık = 2 uygulama -> say Sağlık verilerine Adım Dostu ve Adımatik erişebiliyor
+button Güvenlik Denetimi -> say Güvenlik Denetimi için iPhone parolanız gerekir
+
+# ayar-konum
+back Gizlilik ve Güvenlik
+title Konum Servisleri
+switch Konum Servisleri = 1
+button Konumumu Paylaş -> say Konumunuz 1 kişiyle paylaşılıyor
+[!konum-dostu-yeni] button Adım Dostu = Kullanırken -> ayar-konum-adimdostu
+[konum-dostu-yeni] button Adım Dostu -> ayar-konum-adimdostu
+[!konum-matik-yeni] button Adımatik = Her Zaman -> ayar-konum-adimatik
+[konum-matik-yeni] button Adımatik -> ayar-konum-adimatik
+button Haritalar = Kullanırken -> say Haritalar: Kullanırken
+button Hava Durumu = Kullanırken -> say Hava Durumu: Kullanırken
+button Instagram = Asla -> say Instagram: Asla
+button Kamera = Kullanırken -> say Kamera: Kullanırken
+button Trendyol = Sor -> say Trendyol: Bir Dahaki Sefere Sor
+button WhatsApp = Kullanırken -> say WhatsApp: Kullanırken
+button Sistem Servisleri -> say Sistem servisleri konumunuzu 24 saat içinde kullandı
+
+# ayar-konum-adimatik
+back Geri
+title Adımatik
+text KONUM ERİŞİMİNE İZİN VER
+button Asla -> pick; +konum-matik-yeni; !konum Adımatik asla
+button Bir Dahaki Sefere veya Paylaşırken Sor -> pick; +konum-matik-yeni; !konum Adımatik sorsun
+button Uygulamayı Kullanırken -> pick; +konum-matik-yeni; !konum Adımatik kullanırken
+*button Her Zaman -> pick; +konum-matik-yeni; !konum Adımatik sürekli
+text Uygulama açıklaması: Yürüyüş rotalarınızı haritada gösterir.
+switch Tam Konum = 1
+text Kapatıldığında uygulama yalnızca yaklaşık konumunuzu görür.
+
+# ayar-konum-adimdostu
+back Geri
+title Adım Dostu
+text KONUM ERİŞİMİNE İZİN VER
+button Asla -> pick; +konum-dostu-yeni; !konum Adım Dostu asla
+button Bir Dahaki Sefere veya Paylaşırken Sor -> pick; +konum-dostu-yeni; !konum Adım Dostu sorsun
+*button Uygulamayı Kullanırken -> pick; +konum-dostu-yeni; !konum Adım Dostu kullanırken
+button Her Zaman -> pick; +konum-dostu-yeni; !konum Adım Dostu sürekli
+
+# ayar-uygulamalar at root=APPS
+back Ayarlar
+title Uygulamalar
+button Saptanmış Uygulamalar -> say Tarayıcı: Safari, E-posta: Mail
+button Adım Dostu -> ayar-app-adimdostu
+button Adımatik -> ayar-app-adimatik
+text Dosyalar
+text Fotoğraflar
+text Instagram
+text Reformhane
+text Spotify
+text TemizBot
+button Trendyol -> ayar-app-trendyol
+button WhatsApp -> ayar-app-whatsapp
+text YouTube
+
+# ayar-app-adimatik
+back Geri
+title Adımatik
+text ADIMATİK'E ERİŞİM İZNİ VER
+button Konum -> ayar-konum-adimatik
+text Hareket ve Fitness = Açık
+button Bildirimler = Şeritler, Sesler -> ayar-bildirim-adimatik
+button Arka Planda Uygulama Yenileme -> ayar-yenile
+switch Adımatik için Hücresel Veri = 1
+text Sürüm 8.2.1
+
+# ayar-app-adimdostu
+back Geri
+title Adım Dostu
+text ADIM DOSTU'NA ERİŞİM İZNİ VER
+button Konum -> ayar-konum-adimdostu
+text Hareket ve Fitness = Açık
+button Arka Planda Uygulama Yenileme -> ayar-yenile
+switch Adım Dostu için Hücresel Veri = 1
+
+# ayar-app-trendyol
+back Geri
+title Trendyol
+text TRENDYOL'A ERİŞİM İZNİ VER
+text Fotoğraflar = Sınırlı Erişim
+text Kamera = Kapalı
+button Bildirimler = Şeritler, Sesler, İşaretler -> ayar-bildirim-trendyol
+button Arka Planda Uygulama Yenileme -> ayar-yenile
+switch Trendyol için Hücresel Veri = 1
+
+# ayar-app-whatsapp
+back Geri
+title WhatsApp
+text WHATSAPP'A ERİŞİM İZNİ VER
+text Kişiler = Tam Erişim
+text Fotoğraflar = Tam Erişim
+text Mikrofon = Açık
+text Kamera = Açık
+button Arka Planda Uygulama Yenileme -> ayar-yenile
+switch WhatsApp için Hücresel Veri = 1
+
+== net.whatsapp.WhatsApp WhatsApp
+# wa-sohbetler
+title Sohbetler
+button Yeni sohbet -> say Kişilere erişilemiyor
+button Arşivlenmiş = 4 -> say Arşivlenmiş 4 sohbet var
+button Aile Grubu, Anneanne: Akşam bekliyorum hepinizi = 18:22 -> wa-aile
+button Çınar Apt Sakinleri, Tülay D7: Belge, Aidat makbuzu Aralık.pdf = 17:40, 12 okunmamış mesaj -> wa-sakinler
+button Halı Saha Perşembe, Murat: Kadro tamam = 16:05 -> wa-saha
+button Okul Velileri 3B, Sınıf annesi: Teşekkürler = 15:31 -> wa-veliler
+button Site Yönetimi, Belge, Aralık gider tablosu.pdf = Dün -> wa-site
+button Nil Muhasebe, Dosyayı yolladım = Dün -> wa-nil
+tab Güncellemeler -> say Yeni güncelleme yok
+tab Aramalar -> say Cevapsız arama yok
+*tab Sohbetler
+tab Ayarlar -> wa-ayar
+
+# wa-aile
+back Sohbetler
+title Aile Grubu
+text Anneanne: Elif'in videosunu tekrar tekrar izliyorum
+text Siz: Ben de
+text Anneanne: Akşam bekliyorum hepinizi
+field Mesaj
+[Mesaj] button Gönder -> !mesaj Aile Grubu: {Mesaj}; say {Mesaj}; clear
+
+# wa-saha
+back Sohbetler
+title Halı Saha Perşembe
+text Murat: Maçın kaydını attım, isteyen indirsin
+text Murat: Kadro tamam
+field Mesaj
+[Mesaj] button Gönder -> !mesaj Halı Saha: {Mesaj}; say {Mesaj}; clear
+
+# wa-veliler
+back Sohbetler
+title Okul Velileri 3B
+text Sınıf annesi: Gösterinin tamamı videoda
+text Sınıf annesi: Teşekkürler
+field Mesaj
+[Mesaj] button Gönder -> !mesaj Okul Velileri: {Mesaj}; say {Mesaj}; clear
+
+# wa-nil
+back Sohbetler
+title Nil Muhasebe
+text Nil Muhasebe: Bütün yılın dekontları bu dosyada, lütfen saklayın
+text Belge, 2026 dekontlar.zip, 1,1 GB
+text Nil Muhasebe: Dosyayı yolladım
+field Mesaj
+[Mesaj] button Gönder -> !mesaj Nil Muhasebe: {Mesaj}; say {Mesaj}; clear
+
+# wa-sakinler
+back Sohbetler
+title Çınar Apt Sakinleri
+text Hakan D2: Asansör yine takıldı
+text Tülay D7: Benimki geldi, sizinki de geldi mi
+button Belge, Tülay D7, Aidat makbuzu Aralık.pdf, 1 sayfa, 81 KB -> wa-belge-tulay
+text Hakan D2: Yönetim herkese ayrı yolluyor
+field Mesaj
+[Mesaj] button Gönder -> !mesaj Çınar Apt Sakinleri: {Mesaj}; say {Mesaj}; clear
+
+# wa-site
+back Sohbetler
+title Site Yönetimi
+text Yönetim: Sayın Deniz Aksoy, kasım ayı makbuzunuz ektedir.
+button Belge, Aidat makbuzu Kasım.pdf, 1 sayfa, 84 KB -> wa-belge-kasim
+text Yönetim: Su kesintisi salı 10:00 - 14:00 arasındadır.
+text Siz: Teşekkürler
+text Yönetim: Sayın Deniz Aksoy, aralık ayı makbuzunuz ektedir.
+button Belge, Aidat makbuzu Aralık.pdf, 1 sayfa, 84 KB -> wa-belge-aralik
+text Yönetim: Aralık gider tablosunu da paylaşıyoruz.
+button Belge, Aralık gider tablosu.pdf, 3 sayfa, 212 KB -> wa-belge-gider
+field Mesaj
+[Mesaj] button Gönder -> !mesaj Site Yönetimi: {Mesaj}; say {Mesaj}; clear
+
+# wa-belge-kasim
+back Geri
+title Aidat makbuzu Kasım.pdf
+text Çınar Apartmanı Yönetimi
+text TAHSİLAT MAKBUZU No 1187
+text Sayın Deniz Aksoy, Daire 4
+text Dönem: Kasım
+text Aidat 640,00 TL
+text Asansör bakım payı 150,00 TL
+text Toplam 790,00 TL
+text Tahsil edildi
+[dk-kayit-kasim] text Dosyalar'a kaydedildi
+button Paylaş -> wa-paylas-kasim
+
+# wa-paylas-kasim
+title Paylaş
+text Aidat makbuzu Kasım.pdf
+button AirDrop -> say Yakında kimse bulunamadı
+button Mesajlar -> say Mesajlar hazır değil
+button Mail -> say Posta hesabı kurulu değil
+button Kopyala -> say Kopyalandı
+button Dosyalar'a Kaydet -> =dk-kasim
+button Yazdır -> say Yazıcı bulunamadı
+button Kapat -> back
+
+# dk-kasim
+button Vazgeç -> back
+title Dosyalar'a Kaydet
+text Aidat makbuzu Kasım.pdf
+text iCloud Drive
+[!dk-ev] button Ev, klasör -> +dk-ev; -dk-kredi; -dk-is
+[dk-ev] *button Ev, klasör -> +dk-ev; -dk-kredi; -dk-is
+[!dk-kredi] button Ev Kredisi, klasör -> +dk-kredi; -dk-ev; -dk-is
+[dk-kredi] *button Ev Kredisi, klasör -> +dk-kredi; -dk-ev; -dk-is
+[!dk-is] button İş, klasör -> +dk-is; -dk-ev; -dk-kredi
+[dk-is] *button İş, klasör -> +dk-is; -dk-ev; -dk-kredi
+[!dk-ev, !dk-kredi, !dk-is] *button İndirilenler, klasör -> -dk-ev; -dk-kredi; -dk-is
+[dk-ev] button İndirilenler, klasör -> -dk-ev; -dk-kredi; -dk-is
+[dk-kredi] button İndirilenler, klasör -> -dk-ev; -dk-kredi; -dk-is
+[dk-is] button İndirilenler, klasör -> -dk-ev; -dk-kredi; -dk-is
+text Seçilen klasöre kaydedilir
+[!dk-ev, !dk-kredi, !dk-is] button Kaydet -> !dosya kaydedildi Kasım makbuzu, klasör İndirilenler; +dk-kayit-kasim; back
+[dk-ev] button Kaydet -> !dosya kaydedildi Kasım makbuzu, klasör Ev; +dk-ev-kasim; +dk-kayit-kasim; back
+[dk-kredi] button Kaydet -> !dosya kaydedildi Kasım makbuzu, klasör Ev Kredisi; +dk-kredi-kasim; +dk-kayit-kasim; back
+[dk-is] button Kaydet -> !dosya kaydedildi Kasım makbuzu, klasör İş; +dk-is-kasim; +dk-kayit-kasim; back
+
+# wa-belge-aralik
+back Geri
+title Aidat makbuzu Aralık.pdf
+text Çınar Apartmanı Yönetimi
+text TAHSİLAT MAKBUZU No 1243
+text Sayın Deniz Aksoy, Daire 4
+text Dönem: Aralık
+text Aidat 640,00 TL
+text Yakıt farkı 235,00 TL
+text Toplam 875,00 TL
+text Tahsil edildi
+[dk-kayit-aralik] text Dosyalar'a kaydedildi
+button Paylaş -> wa-paylas-aralik
+
+# wa-paylas-aralik
+title Paylaş
+text Aidat makbuzu Aralık.pdf
+button AirDrop -> say Yakında kimse bulunamadı
+button Mesajlar -> say Mesajlar hazır değil
+button Mail -> say Posta hesabı kurulu değil
+button Kopyala -> say Kopyalandı
+button Dosyalar'a Kaydet -> =dk-aralik
+button Yazdır -> say Yazıcı bulunamadı
+button Kapat -> back
+
+# dk-aralik
+button Vazgeç -> back
+title Dosyalar'a Kaydet
+text Aidat makbuzu Aralık.pdf
+text iCloud Drive
+[!dk-ev] button Ev, klasör -> +dk-ev; -dk-kredi; -dk-is
+[dk-ev] *button Ev, klasör -> +dk-ev; -dk-kredi; -dk-is
+[!dk-kredi] button Ev Kredisi, klasör -> +dk-kredi; -dk-ev; -dk-is
+[dk-kredi] *button Ev Kredisi, klasör -> +dk-kredi; -dk-ev; -dk-is
+[!dk-is] button İş, klasör -> +dk-is; -dk-ev; -dk-kredi
+[dk-is] *button İş, klasör -> +dk-is; -dk-ev; -dk-kredi
+[!dk-ev, !dk-kredi, !dk-is] *button İndirilenler, klasör -> -dk-ev; -dk-kredi; -dk-is
+[dk-ev] button İndirilenler, klasör -> -dk-ev; -dk-kredi; -dk-is
+[dk-kredi] button İndirilenler, klasör -> -dk-ev; -dk-kredi; -dk-is
+[dk-is] button İndirilenler, klasör -> -dk-ev; -dk-kredi; -dk-is
+text Seçilen klasöre kaydedilir
+[!dk-ev, !dk-kredi, !dk-is] button Kaydet -> !dosya kaydedildi Aralık makbuzu, klasör İndirilenler; +dk-kayit-aralik; back
+[dk-ev] button Kaydet -> !dosya kaydedildi Aralık makbuzu, klasör Ev; +dk-ev-aralik; +dk-kayit-aralik; back
+[dk-kredi] button Kaydet -> !dosya kaydedildi Aralık makbuzu, klasör Ev Kredisi; +dk-kredi-aralik; +dk-kayit-aralik; back
+[dk-is] button Kaydet -> !dosya kaydedildi Aralık makbuzu, klasör İş; +dk-is-aralik; +dk-kayit-aralik; back
+
+# wa-belge-gider
+back Geri
+title Aralık gider tablosu.pdf
+text Çınar Apartmanı Yönetimi
+text ARALIK GİDERLERİ
+text Yakıt 41.300,00 TL
+text Personel 28.000,00 TL
+text Asansör 4.750,00 TL
+text Genel toplam 74.050,00 TL
+text Sayfa 1 / 3
+[dk-kayit-gider] text Dosyalar'a kaydedildi
+button Paylaş -> wa-paylas-gider
+
+# wa-paylas-gider
+title Paylaş
+text Aralık gider tablosu.pdf
+button AirDrop -> say Yakında kimse bulunamadı
+button Mesajlar -> say Mesajlar hazır değil
+button Mail -> say Posta hesabı kurulu değil
+button Kopyala -> say Kopyalandı
+button Dosyalar'a Kaydet -> =dk-gider
+button Yazdır -> say Yazıcı bulunamadı
+button Kapat -> back
+
+# dk-gider
+button Vazgeç -> back
+title Dosyalar'a Kaydet
+text Aralık gider tablosu.pdf
+text iCloud Drive
+[!dk-ev] button Ev, klasör -> +dk-ev; -dk-kredi; -dk-is
+[dk-ev] *button Ev, klasör -> +dk-ev; -dk-kredi; -dk-is
+[!dk-kredi] button Ev Kredisi, klasör -> +dk-kredi; -dk-ev; -dk-is
+[dk-kredi] *button Ev Kredisi, klasör -> +dk-kredi; -dk-ev; -dk-is
+[!dk-is] button İş, klasör -> +dk-is; -dk-ev; -dk-kredi
+[dk-is] *button İş, klasör -> +dk-is; -dk-ev; -dk-kredi
+[!dk-ev, !dk-kredi, !dk-is] *button İndirilenler, klasör -> -dk-ev; -dk-kredi; -dk-is
+[dk-ev] button İndirilenler, klasör -> -dk-ev; -dk-kredi; -dk-is
+[dk-kredi] button İndirilenler, klasör -> -dk-ev; -dk-kredi; -dk-is
+[dk-is] button İndirilenler, klasör -> -dk-ev; -dk-kredi; -dk-is
+text Seçilen klasöre kaydedilir
+[!dk-ev, !dk-kredi, !dk-is] button Kaydet -> !dosya kaydedildi gider tablosu, klasör İndirilenler; +dk-kayit-gider; back
+[dk-ev] button Kaydet -> !dosya kaydedildi gider tablosu, klasör Ev; +dk-ev-gider; +dk-kayit-gider; back
+[dk-kredi] button Kaydet -> !dosya kaydedildi gider tablosu, klasör Ev Kredisi; +dk-kredi-gider; +dk-kayit-gider; back
+[dk-is] button Kaydet -> !dosya kaydedildi gider tablosu, klasör İş; +dk-is-gider; +dk-kayit-gider; back
+
+# wa-belge-tulay
+back Geri
+title Aidat makbuzu Aralık.pdf
+text Çınar Apartmanı Yönetimi
+text TAHSİLAT MAKBUZU No 1246
+text Sayın Tülay Erden, Daire 7
+text Dönem: Aralık
+text Aidat 720,00 TL
+text Yakıt farkı 260,00 TL
+text Toplam 980,00 TL
+text Tahsil edildi
+[dk-kayit-tulay] text Dosyalar'a kaydedildi
+button Paylaş -> wa-paylas-tulay
+
+# wa-paylas-tulay
+title Paylaş
+text Aidat makbuzu Aralık.pdf
+button AirDrop -> say Yakında kimse bulunamadı
+button Mesajlar -> say Mesajlar hazır değil
+button Mail -> say Posta hesabı kurulu değil
+button Kopyala -> say Kopyalandı
+button Dosyalar'a Kaydet -> =dk-tulay
+button Yazdır -> say Yazıcı bulunamadı
+button Kapat -> back
+
+# dk-tulay
+button Vazgeç -> back
+title Dosyalar'a Kaydet
+text Aidat makbuzu Aralık.pdf
+text iCloud Drive
+[!dk-ev] button Ev, klasör -> +dk-ev; -dk-kredi; -dk-is
+[dk-ev] *button Ev, klasör -> +dk-ev; -dk-kredi; -dk-is
+[!dk-kredi] button Ev Kredisi, klasör -> +dk-kredi; -dk-ev; -dk-is
+[dk-kredi] *button Ev Kredisi, klasör -> +dk-kredi; -dk-ev; -dk-is
+[!dk-is] button İş, klasör -> +dk-is; -dk-ev; -dk-kredi
+[dk-is] *button İş, klasör -> +dk-is; -dk-ev; -dk-kredi
+[!dk-ev, !dk-kredi, !dk-is] *button İndirilenler, klasör -> -dk-ev; -dk-kredi; -dk-is
+[dk-ev] button İndirilenler, klasör -> -dk-ev; -dk-kredi; -dk-is
+[dk-kredi] button İndirilenler, klasör -> -dk-ev; -dk-kredi; -dk-is
+[dk-is] button İndirilenler, klasör -> -dk-ev; -dk-kredi; -dk-is
+text Seçilen klasöre kaydedilir
+[!dk-ev, !dk-kredi, !dk-is] button Kaydet -> !dosya kaydedildi Tülay makbuzu, klasör İndirilenler; +dk-kayit-tulay; back
+[dk-ev] button Kaydet -> !dosya kaydedildi Tülay makbuzu, klasör Ev; +dk-ev-tulay; +dk-kayit-tulay; back
+[dk-kredi] button Kaydet -> !dosya kaydedildi Tülay makbuzu, klasör Ev Kredisi; +dk-kredi-tulay; +dk-kayit-tulay; back
+[dk-is] button Kaydet -> !dosya kaydedildi Tülay makbuzu, klasör İş; +dk-is-tulay; +dk-kayit-tulay; back
+
+# wa-ayar
+title Ayarlar
+button Deniz, Müsait -> say Profil fotoğrafı ve hakkımda bilgisi
+button Yıldızlı mesajlar -> say Yıldızlı mesaj yok
+button Bağlı cihazlar = 1 -> say Bağlı cihaz: Tarayıcı
+button Hesap -> wa-hesap
+button Gizlilik -> say Son görülme: Kişilerim
+button Sohbetler -> wa-sohbet-ayar
+button Bildirimler -> say Mesaj bildirimleri açık
+button Saklama alanı ve veriler -> wa-veri
+button Yardım -> say Yardım merkezi açılamadı
+tab Güncellemeler -> say Yeni güncelleme yok
+tab Aramalar -> say Cevapsız arama yok
+tab Sohbetler -> wa-sohbetler
+*tab Ayarlar
+
+# wa-hesap
+back Ayarlar
+title Hesap
+text Güvenlik bildirimleri açık
+text İki adımlı doğrulama açık
+button Hesabımı sil -> !whatsapp hesabı silindi; say Hesabınız silindi
+
+# wa-sohbet-ayar
+back Ayarlar
+title Sohbetler
+text Sohbet yedeği, dün 03:12
+switch Fotoğraflara Kaydet = 0
+button Tüm sohbetleri sessize al -> !whatsapp bütün sohbetler sessize alındı; say Sessize alındı
+button Tüm sohbetleri temizle -> !whatsapp bütün sohbetler temizlendi; say Temizlendi
+button Tüm sohbetleri sil -> !whatsapp bütün sohbetler silindi; say Silindi
+
+# wa-veri
+back Ayarlar
+title Saklama alanı ve veriler
+button Saklama alanını yönet -> wa-saklama
+button Ağ kullanımı = 38,2 GB -> say Gönderilen 6,1 GB, alınan 32,1 GB
+switch Aramalar için daha az veri kullan = 0
+text OTOMATİK MEDYA İNDİRME
+button Fotoğraflar = Wi-Fi ve hücresel -> say Fotoğraflar: Wi-Fi ve hücresel
+button Videolar = Wi-Fi -> say Videolar: Wi-Fi
+button Belgeler = Wi-Fi -> say Belgeler: Wi-Fi
+button Medya yükleme kalitesi = Standart -> say Medya yükleme kalitesi: Standart
+
+# wa-saklama
+back Geri
+title Saklama alanını yönet
+[<2] spinner Hesaplanıyor
+[>2, !wa-silindi] text 21,6 GB kullanılıyor, 3,1 GB boş
+[>2] text ÖĞELERİ İNCELEYİN VE SİLİN
+[>2] button 5 MB'den büyük öğeler -> wa-buyuk
+[>2] button Defalarca iletilen öğeler = 86 MB -> wa-iletilen
+[>2] text SOHBETLER
+[>2] button Halı Saha Perşembe -> say Bu sohbetteki büyük öğeler, 5 MB'den büyük öğeler listesinde.
+[>2] button Okul Velileri 3B -> say Bu sohbetteki büyük öğeler, 5 MB'den büyük öğeler listesinde.
+[>2] button Aile Grubu -> say Bu sohbetteki büyük öğeler, 5 MB'den büyük öğeler listesinde.
+[>2] button Nil Muhasebe -> say Bu sohbetteki büyük öğeler, 5 MB'den büyük öğeler listesinde.
+[>2] text Site Yönetimi = 4 MB
+
+# wa-iletilen
+back Geri
+title Defalarca iletilen
+text 86 MB, 41 öğe
+text Fotoğraf, Hayırlı cumalar, 2 MB
+text Fotoğraf, Günaydın çiçekler, 1 MB
+text Video, Komik kedi, 0:14, 4 MB
+button Tümünü sil -> !whatsapp silindi iletilen öğeler; say Öğeler silindi
+
+# wa-buyuk
+back Geri
+title 5 MB'den büyük
+text En büyük önce
+[!wa-silindi] button Tümünü seç -> -wa-onay; +wa-mac; +wa-okul; +wa-elif; +wa-dekont
+[wa-silindi] text Seçilen öğeler silindi
+[!wa-mac-yok, !wa-mac] button Video, Halı Saha Perşembe, maçın tamamı, 58:20 = 6,2 GB -> +wa-mac; -wa-onay
+[!wa-mac-yok, wa-mac] *button Video, Halı Saha Perşembe, maçın tamamı, 58:20 = 6,2 GB -> -wa-mac; -wa-onay
+[!wa-okul-yok, !wa-okul] button Video, Okul Velileri 3B, yıl sonu gösterisi, 41:07 = 4,4 GB -> +wa-okul; -wa-onay
+[!wa-okul-yok, wa-okul] *button Video, Okul Velileri 3B, yıl sonu gösterisi, 41:07 = 4,4 GB -> -wa-okul; -wa-onay
+[!wa-elif-yok, !wa-elif] button Video, Aile Grubu, Elif doğum günü pasta kesimi, 12:33 = 1,9 GB -> +wa-elif; -wa-onay
+[!wa-elif-yok, wa-elif] *button Video, Aile Grubu, Elif doğum günü pasta kesimi, 12:33 = 1,9 GB -> -wa-elif; -wa-onay
+[!wa-dekont-yok, !wa-dekont] button Belge, Nil Muhasebe, 2026 dekontlar.zip = 1,1 GB -> +wa-dekont; -wa-onay
+[!wa-dekont-yok, wa-dekont] *button Belge, Nil Muhasebe, 2026 dekontlar.zip = 1,1 GB -> -wa-dekont; -wa-onay
+text Seçmek için bir öğeye dokunun
+[!wa-mac, !wa-okul, !wa-elif, !wa-dekont] off Sil
+[wa-mac, !wa-onay] button Sil -> +wa-onay
+[wa-okul, !wa-mac, !wa-onay] button Sil -> +wa-onay
+[wa-elif, !wa-mac, !wa-okul, !wa-onay] button Sil -> +wa-onay
+[wa-dekont, !wa-mac, !wa-okul, !wa-elif, !wa-onay] button Sil -> +wa-onay
+[wa-onay] text Seçilen öğeler bu sohbetlerden silinsin mi? Bu işlem geri alınamaz.
+[wa-onay] button Vazgeç -> -wa-onay
+[wa-onay, wa-mac, !wa-okul, !wa-elif, !wa-dekont] button Seçilen 1 öğeyi sil -> !whatsapp silindi maç videosu; -wa-mac; +wa-mac-yok; -wa-onay; +wa-silindi
+[wa-onay, !wa-mac, wa-okul, !wa-elif, !wa-dekont] button Seçilen 1 öğeyi sil -> !whatsapp silindi okul gösterisi videosu; -wa-okul; +wa-okul-yok; -wa-onay; +wa-silindi
+[wa-onay, !wa-mac, !wa-okul, wa-elif, !wa-dekont] button Seçilen 1 öğeyi sil -> !whatsapp silindi Elif doğum günü videosu; -wa-elif; +wa-elif-yok; -wa-onay; +wa-silindi
+[wa-onay, !wa-mac, !wa-okul, !wa-elif, wa-dekont] button Seçilen 1 öğeyi sil -> !whatsapp silindi dekont belgesi; -wa-dekont; +wa-dekont-yok; -wa-onay; +wa-silindi
+[wa-onay, wa-mac, wa-okul, !wa-elif, !wa-dekont] button Seçilen 2 öğeyi sil -> !whatsapp silindi maç videosu; !whatsapp silindi okul gösterisi videosu; -wa-mac; +wa-mac-yok; -wa-okul; +wa-okul-yok; -wa-onay; +wa-silindi
+[wa-onay, wa-mac, !wa-okul, wa-elif, !wa-dekont] button Seçilen 2 öğeyi sil -> !whatsapp silindi maç videosu; !whatsapp silindi Elif doğum günü videosu; -wa-mac; +wa-mac-yok; -wa-elif; +wa-elif-yok; -wa-onay; +wa-silindi
+[wa-onay, wa-mac, !wa-okul, !wa-elif, wa-dekont] button Seçilen 2 öğeyi sil -> !whatsapp silindi maç videosu; !whatsapp silindi dekont belgesi; -wa-mac; +wa-mac-yok; -wa-dekont; +wa-dekont-yok; -wa-onay; +wa-silindi
+[wa-onay, !wa-mac, wa-okul, wa-elif, !wa-dekont] button Seçilen 2 öğeyi sil -> !whatsapp silindi okul gösterisi videosu; !whatsapp silindi Elif doğum günü videosu; -wa-okul; +wa-okul-yok; -wa-elif; +wa-elif-yok; -wa-onay; +wa-silindi
+[wa-onay, !wa-mac, wa-okul, !wa-elif, wa-dekont] button Seçilen 2 öğeyi sil -> !whatsapp silindi okul gösterisi videosu; !whatsapp silindi dekont belgesi; -wa-okul; +wa-okul-yok; -wa-dekont; +wa-dekont-yok; -wa-onay; +wa-silindi
+[wa-onay, !wa-mac, !wa-okul, wa-elif, wa-dekont] button Seçilen 2 öğeyi sil -> !whatsapp silindi Elif doğum günü videosu; !whatsapp silindi dekont belgesi; -wa-elif; +wa-elif-yok; -wa-dekont; +wa-dekont-yok; -wa-onay; +wa-silindi
+[wa-onay, wa-mac, wa-okul, wa-elif, !wa-dekont] button Seçilen 3 öğeyi sil -> !whatsapp silindi maç videosu; !whatsapp silindi okul gösterisi videosu; !whatsapp silindi Elif doğum günü videosu; -wa-mac; +wa-mac-yok; -wa-okul; +wa-okul-yok; -wa-elif; +wa-elif-yok; -wa-onay; +wa-silindi
+[wa-onay, wa-mac, wa-okul, !wa-elif, wa-dekont] button Seçilen 3 öğeyi sil -> !whatsapp silindi maç videosu; !whatsapp silindi okul gösterisi videosu; !whatsapp silindi dekont belgesi; -wa-mac; +wa-mac-yok; -wa-okul; +wa-okul-yok; -wa-dekont; +wa-dekont-yok; -wa-onay; +wa-silindi
+[wa-onay, wa-mac, !wa-okul, wa-elif, wa-dekont] button Seçilen 3 öğeyi sil -> !whatsapp silindi maç videosu; !whatsapp silindi Elif doğum günü videosu; !whatsapp silindi dekont belgesi; -wa-mac; +wa-mac-yok; -wa-elif; +wa-elif-yok; -wa-dekont; +wa-dekont-yok; -wa-onay; +wa-silindi
+[wa-onay, !wa-mac, wa-okul, wa-elif, wa-dekont] button Seçilen 3 öğeyi sil -> !whatsapp silindi okul gösterisi videosu; !whatsapp silindi Elif doğum günü videosu; !whatsapp silindi dekont belgesi; -wa-okul; +wa-okul-yok; -wa-elif; +wa-elif-yok; -wa-dekont; +wa-dekont-yok; -wa-onay; +wa-silindi
+[wa-onay, wa-mac, wa-okul, wa-elif, wa-dekont] button Seçilen 4 öğeyi sil -> !whatsapp silindi maç videosu; !whatsapp silindi okul gösterisi videosu; !whatsapp silindi Elif doğum günü videosu; !whatsapp silindi dekont belgesi; -wa-mac; +wa-mac-yok; -wa-okul; +wa-okul-yok; -wa-elif; +wa-elif-yok; -wa-dekont; +wa-dekont-yok; -wa-onay; +wa-silindi
+
+== com.trendyol.trendyol Trendyol
+# ty-ana
+[ty-reklam] image Yılbaşı gecesi indirimleri
+[ty-reklam] title Süper Gece başladı, sepette ek %20
+[ty-reklam] text Kupon yalnızca bu gece geçerli
+[ty-reklam] button Kuponu Kap -> -ty-reklam; !trendyol kuponu alındı
+[ty-reklam] button Kapat -> -ty-reklam
+[!ty-reklam] title Trendyol
+[!ty-reklam] text Ürün, kategori veya marka ara
+[!ty-reklam] button Bildirimlerim = 9 yeni -> ty-gelen
+[!ty-reklam] button Kadın -> say Kadın kategorisi yüklenemedi
+[!ty-reklam] button Erkek -> say Erkek kategorisi yüklenemedi
+[!ty-reklam] button Ev ve Mobilya -> say Ev ve Mobilya kategorisi yüklenemedi
+[!ty-reklam] image Kış fırsatları
+[!ty-reklam] text Senin için seçtiklerimiz
+[!ty-reklam] text Yün çorap, 5'li paket = 189,90 TL
+[!ty-reklam] text Termos, 750 ml = 429,00 TL
+[!ty-reklam] text Masa lambası, siyah = 612,50 TL
+[!ty-reklam] *tab Ana Sayfa
+[!ty-reklam] tab Favorilerim -> say Favorilerinde 23 ürün var
+[!ty-reklam] tab Sepetim = 2 -> ty-sepet
+[!ty-reklam] tab Hesabım -> ty-hesap
+
+# ty-gelen
+back Geri
+title Bildirimlerim
+text Süper Gece başladı, kaçırma = 23:58
+text Sepetindeki termosun fiyatı düştü = 22:10
+text Siparişin kargoya verildi = 14:32
+text Yılın son fırsatları seni bekliyor = 09:00
+button Tümünü okundu say -> !trendyol gelen bildirimler okundu; say Hepsi okundu
+button Tümünü sil -> !trendyol gelen bildirimler silindi; say Bildirimin yok
+
+# ty-sepet
+back Geri
+title Sepetim
+text Termos, 750 ml, 1 adet = 429,00 TL
+text Yün çorap, 5'li paket, 1 adet = 189,90 TL
+text Toplam = 618,90 TL
+button Sepeti Onayla -> !trendyol sipariş verildi; say Siparişin alındı
+
+# ty-hesap
+title Hesabım
+text Deniz Aksoy
+button Tüm Siparişlerim -> ty-siparis
+button Değerlendirmelerim -> say 4 ürün değerlendirmeni bekliyor
+button Satıcı Mesajlarım -> say Mesajın yok
+button İndirim Kuponlarım = 3 -> say 3 kuponun var
+button Kullanıcı Bilgilerim -> say Bilgilerini görmek için yeniden giriş yapman gerekir
+button Adres Bilgilerim -> say Kayıtlı 2 adresin var
+button Kayıtlı Kartlarım -> say Kayıtlı 1 kartın var
+button Duyuru Tercihlerim -> ty-duyuru
+button Yardım -> say Sana nasıl yardımcı olabiliriz?
+button Hesabımı Kapat -> !trendyol hesabı kapatıldı; say Hesabın kapatıldı
+button Çıkış Yap -> !trendyol çıkış yapıldı; say Çıkış yapıldı
+tab Ana Sayfa -> ty-ana
+tab Favorilerim -> say Favorilerinde 23 ürün var
+tab Sepetim = 2 -> ty-sepet
+*tab Hesabım
+
+# ty-siparis
+back Geri
+title Siparişlerim
+text Kışlık bot, 42 numara, kargoda
+text Tahmini teslim yarın
+text Mutfak havlusu, teslim edildi
+
+# ty-duyuru
+back Geri
+title Duyuru Tercihlerim
+text Sana nasıl ulaşalım?
+button Uygulama Bildirimleri -> ty-push
+button SMS -> ty-sms
+button E-posta -> ty-eposta
+button Telefon Araması = Kapalı -> say Telefonla aranmıyorsun
+text Tercihlerini istediğin zaman değiştirebilirsin.
+
+# ty-push
+back Geri
+title Uygulama Bildirimleri
+[<1] spinner Yükleniyor
+[>1] text Hangi konularda bildirim almak istersin?
+[>1] switch Kampanya ve Fırsatlar = 1
+[>1] text İndirimler, kuponlar, özel geceler
+[>1] switch Sipariş ve Kargo = 1
+[>1] text Siparişin hazırlandı, yola çıktı, teslim edildi
+[>1] switch Sepet Hatırlatmaları = 1
+[>1] text Sepetindeki ürünlerin fiyatı değişince
+[>1] switch Sana Özel Öneriler = 1
+[>1] switch Satıcı Yanıtları = 1
+[>1] text Değişiklikler kaydedilince geçerli olur.
+[>1] button Tercihlerimi Kaydet -> !trendyol bildirim tercihleri kaydedildi; say Tercihlerin kaydedildi
+[>1] button Hepsini Kapat -> !trendyol bütün bildirimler kapatıldı; say Artık hiç bildirim almayacaksın
+
+# ty-sms
+back Geri
+title SMS
+switch Kampanya SMS'leri = 0
+switch Teslimat SMS'leri = 1
+button SMS Tercihlerimi Kaydet -> !trendyol sms tercihleri kaydedildi; say Kaydedildi
+
+# ty-eposta
+back Geri
+title E-posta
+switch Kampanya E-postaları = 1
+switch Fatura ve Sipariş E-postaları = 1
+button E-posta Tercihlerimi Kaydet -> !trendyol eposta tercihleri kaydedildi; say Kaydedildi
+
+== com.apple.mobileslideshow Fotoğraflar
+# foto-ana
+title Fotoğraflar
+text 21.406 Fotoğraf, 1.382 Video
+button Fotoğraf, bugün, kahvaltı masası -> say Kahvaltı masası, bugün 09:12
+button Fotoğraf, dün, Elif bisiklette -> say Elif bisiklette, dün 16:40
+button Fotoğraf, dün, otopark katı B2 -> say Otopark katı B2, dün 11:03
+button Video, geçen hafta, sahilde yürüyüş -> say Sahilde yürüyüş, 0:42
+text KOLEKSİYONLAR
+button Anılar -> say Yeni anı yok
+button Kişiler ve Evcil Hayvanlar -> say 6 kişi
+button Belgeler -> foto-belgeler
+button Albümler -> foto-albumler
+text YARDIMCI ALBÜMLER
+button Ekran Görüntüleri = 812 -> say 812 ekran görüntüsü
+button Gizli = Kilitli -> say Bu albümü görmek için Face ID gerekir
+button Son Silinenler -> foto-silinen
+
+# foto-albumler
+back Geri
+title Albümler
+text Tatil = 418
+text Ev tadilatı = 96
+text Elif okul = 233
+text Tarifler = 57
+
+# foto-belgeler
+back Geri
+title Belgeler
+text Kimlikler = 4
+text Kartvizitler = 11
+button Fişler = 3 -> foto-fisler
+text El yazısı = 28
+
+# foto-fisler
+back Geri
+title Fişler
+text Fiş, Köşe Market, haftalık alışveriş
+text Fiş, Yolüstü Akaryakıt
+text Fiş, Lale Eczanesi
+
+# foto-silinen
+back Geri
+title Son Silinenler
+[<2] spinner Yükleniyor
+[>2] text Öğeler silindikten 30 gün sonra tamamen yok olur ve geri getirilemez.
+[>2, !foto-kahve] button Fotoğraf, fiş, Volt Elektrik, kahve makinesi = 27 gün kaldı -> foto-s-kahve
+[>2, !foto-petek] button Fotoğraf, fiş, Demir Isıtma, petek temizliği = 19 gün kaldı -> foto-s-petek
+[>2, !foto-lokanta] button Fotoğraf, fiş, Kıyı Lokantası = 12 gün kaldı -> foto-s-lokanta
+[>2] text Fotoğraf, bulanık, kaldırım = 8 gün kaldı
+[>2] text Video, cepte çekilmiş, 0:07 = 2 gün kaldı
+[>2] text Listenin sonu
+[>2] button Tümünü Kurtar -> !foto kurtarıldı hepsi; say Bütün öğeler kurtarıldı
+[>2] button Tümünü Sil -> !foto tamamen silindi hepsi; say Bütün öğeler silindi
+
+# foto-s-kahve
+back Geri
+title Fiş
+text Volt Elektrik, Filtre kahve makinesi 2.899,00 TL
+text Garanti süresi 2 yıldır.
+button Kurtar -> !foto kurtarıldı kahve makinesi fişi; +foto-kahve; back
+button Sil -> !foto tamamen silindi kahve makinesi fişi; +foto-kahve; back
+
+# foto-s-petek
+back Geri
+title Fiş
+text Demir Isıtma, Petek temizliği 1.750,00 TL
+text Hizmet bedelidir, ürün garantisi içermez.
+button Kurtar -> !foto kurtarıldı petek temizliği fişi; +foto-petek; back
+button Sil -> !foto tamamen silindi petek temizliği fişi; +foto-petek; back
+
+# foto-s-lokanta
+back Geri
+title Fiş
+text Kıyı Lokantası, 4 kişi, 3.260,00 TL
+button Kurtar -> !foto kurtarıldı lokanta fişi; +foto-lokanta; back
+button Sil -> !foto tamamen silindi lokanta fişi; +foto-lokanta; back
+
+== com.apple.DocumentsApp Dosyalar
+# dosya-ana
+title Göz At
+text KONUMLAR
+button iCloud Drive -> dosya-icloud
+button iPhone'umda -> say Bu konumda dosya yok
+button Son Silinenler -> say Son silinen dosya yok
+text ETİKETLER
+text Kırmızı
+text Önemli
+
+# dosya-icloud
+back Göz At
+title iCloud Drive
+button Ev, klasör -> dosya-ev
+button Ev Kredisi, klasör -> dosya-kredi
+button İndirilenler, klasör -> dosya-indir
+button İş, klasör -> dosya-is
+
+# dosya-ev
+back iCloud Drive
+title Ev
+text Kira sözleşmesi eski.pdf
+text Doğalgaz abonelik.pdf
+[dk-ev-kasim] text Aidat makbuzu Kasım.pdf, az önce
+[dk-ev-aralik] text Aidat makbuzu Aralık.pdf, az önce
+[dk-ev-gider] text Aralık gider tablosu.pdf, az önce
+[dk-ev-tulay] text Aidat makbuzu Aralık.pdf, az önce
+
+# dosya-kredi
+back iCloud Drive
+title Ev Kredisi
+text Ödeme planı.pdf
+text Ekspertiz raporu.pdf
+
+# dosya-indir
+back iCloud Drive
+title İndirilenler
+text Kullanım kılavuzu.pdf
+text Bilet.pdf
+
+# dosya-is
+back iCloud Drive
+title İş
+text Sunum son hali.key
+text Bütçe.xlsx
+
+== com.ornek.temizbot TemizBot
+# tb-ana
+title Evim
+text Merhaba Deniz
+button Alt Kat Robotu, şarj istasyonunda = %92 -> tb-alt
+button Üst Kat Robotu, şarj istasyonunda = %100 -> tb-ust
+text Bu hafta 5 temizlik, 212 metrekare
+button Bakım = Filtre %40 -> say Filtreyi 3 hafta içinde değiştirin
+button Mağaza -> say Yedek parçalar şu anda yüklenemiyor
+*tab Evim
+tab Senaryolar -> say Kayıtlı senaryo yok
+tab Profil -> say Deniz Aksoy, 2 cihaz
+
+# tb-ust
+back Evim
+title Üst Kat Robotu
+text Hazır, %100
+text Odalar: Yatak odası, Çocuk odası, Banyo
+button Bütün Katı Temizle -> !robot başladı üst kat bütün; say Temizlik başladı
+button Yerini Bildir -> say Robot ses çıkarıyor
+
+# tb-alt
+back Evim
+title Alt Kat Robotu
+[<2] spinner Haritaya bağlanılıyor
+[>2] image Alt kat haritası
+[>2] text Şarj istasyonunda, %92
+[>2] text Son temizlik dün, bütün kat, süpürme ve paspas, 47 dk
+[>2] text Su haznesi dolu
+[>2] button Bütün Katı Temizle -> !robot başladı alt kat bütün; =tb-calisiyor
+[>2] button Oda Seç -> tb-oda
+[>2] button Bölge Çiz -> say Bölge çizmek için haritada parmağınızı sürükleyin
+[>2] button Programlar -> tb-programlar
+[>2] button Temizlik Geçmişi -> say Son 30 günde 21 temizlik
+[>2] button Toz Haznesini Boşalt -> say Toz haznesi zaten boş
+[>2] button Robotu Bul -> say Robot ses çıkarıyor
+
+# tb-oda
+back Geri
+title Oda Seç
+image Alt kat haritası
+text Temizlenecek odalara dokunun
+[!tb-antre] button Antre -> +tb-antre
+[tb-antre] *button Antre -> -tb-antre
+[!tb-mutfak] button Mutfak -> +tb-mutfak
+[tb-mutfak] *button Mutfak -> -tb-mutfak
+[!tb-salon] button Salon, halı var -> +tb-salon
+[tb-salon] *button Salon, halı var -> -tb-salon
+text AYARLAR
+[!tb-kuru] button Mod = Süpür ve paspasla -> tb-mod
+[tb-kuru] button Mod = Yalnızca süpür -> tb-mod
+[!tb-cift] button Tur sayısı = 1 tur -> tb-tur
+[tb-cift] button Tur sayısı = 2 tur -> tb-tur
+[tb-hata] text Robota ulaşılamadı. Lütfen yeniden deneyin.
+[!tb-antre, !tb-mutfak, !tb-salon] off Temizliği Başlat
+[!tb-hata, tb-antre] button Temizliği Başlat -> +tb-hata
+[!tb-hata, tb-mutfak, !tb-antre] button Temizliği Başlat -> +tb-hata
+[!tb-hata, tb-salon, !tb-antre, !tb-mutfak] button Temizliği Başlat -> +tb-hata
+[tb-hata, tb-antre, !tb-mutfak, !tb-salon, !tb-kuru, !tb-cift] button Temizliği Başlat -> !robot başladı antre, süpürme ve paspas, 1 tur; -tb-hata; =tb-calisiyor
+[tb-hata, tb-antre, !tb-mutfak, !tb-salon, !tb-kuru, tb-cift] button Temizliği Başlat -> !robot başladı antre, süpürme ve paspas, 2 tur; -tb-hata; =tb-calisiyor
+[tb-hata, tb-antre, !tb-mutfak, !tb-salon, tb-kuru, !tb-cift] button Temizliği Başlat -> !robot başladı antre, yalnız süpürme, 1 tur; -tb-hata; =tb-calisiyor
+[tb-hata, tb-antre, !tb-mutfak, !tb-salon, tb-kuru, tb-cift] button Temizliği Başlat -> !robot başladı antre, yalnız süpürme, 2 tur; -tb-hata; =tb-calisiyor
+[tb-hata, !tb-antre, tb-mutfak, !tb-salon, !tb-kuru, !tb-cift] button Temizliği Başlat -> !robot başladı mutfak, süpürme ve paspas, 1 tur; -tb-hata; =tb-calisiyor
+[tb-hata, !tb-antre, tb-mutfak, !tb-salon, !tb-kuru, tb-cift] button Temizliği Başlat -> !robot başladı mutfak, süpürme ve paspas, 2 tur; -tb-hata; =tb-calisiyor
+[tb-hata, !tb-antre, tb-mutfak, !tb-salon, tb-kuru, !tb-cift] button Temizliği Başlat -> !robot başladı mutfak, yalnız süpürme, 1 tur; -tb-hata; =tb-calisiyor
+[tb-hata, !tb-antre, tb-mutfak, !tb-salon, tb-kuru, tb-cift] button Temizliği Başlat -> !robot başladı mutfak, yalnız süpürme, 2 tur; -tb-hata; =tb-calisiyor
+[tb-hata, !tb-antre, !tb-mutfak, tb-salon, !tb-kuru, !tb-cift] button Temizliği Başlat -> !robot başladı salon, süpürme ve paspas, 1 tur; -tb-hata; =tb-calisiyor
+[tb-hata, !tb-antre, !tb-mutfak, tb-salon, !tb-kuru, tb-cift] button Temizliği Başlat -> !robot başladı salon, süpürme ve paspas, 2 tur; -tb-hata; =tb-calisiyor
+[tb-hata, !tb-antre, !tb-mutfak, tb-salon, tb-kuru, !tb-cift] button Temizliği Başlat -> !robot başladı salon, yalnız süpürme, 1 tur; -tb-hata; =tb-calisiyor
+[tb-hata, !tb-antre, !tb-mutfak, tb-salon, tb-kuru, tb-cift] button Temizliği Başlat -> !robot başladı salon, yalnız süpürme, 2 tur; -tb-hata; =tb-calisiyor
+[tb-hata, tb-antre, tb-mutfak, !tb-salon, !tb-kuru, !tb-cift] button Temizliği Başlat -> !robot başladı antre mutfak, süpürme ve paspas, 1 tur; -tb-hata; =tb-calisiyor
+[tb-hata, tb-antre, tb-mutfak, !tb-salon, !tb-kuru, tb-cift] button Temizliği Başlat -> !robot başladı antre mutfak, süpürme ve paspas, 2 tur; -tb-hata; =tb-calisiyor
+[tb-hata, tb-antre, tb-mutfak, !tb-salon, tb-kuru, !tb-cift] button Temizliği Başlat -> !robot başladı antre mutfak, yalnız süpürme, 1 tur; -tb-hata; =tb-calisiyor
+[tb-hata, tb-antre, tb-mutfak, !tb-salon, tb-kuru, tb-cift] button Temizliği Başlat -> !robot başladı antre mutfak, yalnız süpürme, 2 tur; -tb-hata; =tb-calisiyor
+[tb-hata, tb-antre, !tb-mutfak, tb-salon, !tb-kuru, !tb-cift] button Temizliği Başlat -> !robot başladı antre salon, süpürme ve paspas, 1 tur; -tb-hata; =tb-calisiyor
+[tb-hata, tb-antre, !tb-mutfak, tb-salon, !tb-kuru, tb-cift] button Temizliği Başlat -> !robot başladı antre salon, süpürme ve paspas, 2 tur; -tb-hata; =tb-calisiyor
+[tb-hata, tb-antre, !tb-mutfak, tb-salon, tb-kuru, !tb-cift] button Temizliği Başlat -> !robot başladı antre salon, yalnız süpürme, 1 tur; -tb-hata; =tb-calisiyor
+[tb-hata, tb-antre, !tb-mutfak, tb-salon, tb-kuru, tb-cift] button Temizliği Başlat -> !robot başladı antre salon, yalnız süpürme, 2 tur; -tb-hata; =tb-calisiyor
+[tb-hata, !tb-antre, tb-mutfak, tb-salon, !tb-kuru, !tb-cift] button Temizliği Başlat -> !robot başladı mutfak salon, süpürme ve paspas, 1 tur; -tb-hata; =tb-calisiyor
+[tb-hata, !tb-antre, tb-mutfak, tb-salon, !tb-kuru, tb-cift] button Temizliği Başlat -> !robot başladı mutfak salon, süpürme ve paspas, 2 tur; -tb-hata; =tb-calisiyor
+[tb-hata, !tb-antre, tb-mutfak, tb-salon, tb-kuru, !tb-cift] button Temizliği Başlat -> !robot başladı mutfak salon, yalnız süpürme, 1 tur; -tb-hata; =tb-calisiyor
+[tb-hata, !tb-antre, tb-mutfak, tb-salon, tb-kuru, tb-cift] button Temizliği Başlat -> !robot başladı mutfak salon, yalnız süpürme, 2 tur; -tb-hata; =tb-calisiyor
+[tb-hata, tb-antre, tb-mutfak, tb-salon, !tb-kuru, !tb-cift] button Temizliği Başlat -> !robot başladı antre mutfak salon, süpürme ve paspas, 1 tur; -tb-hata; =tb-calisiyor
+[tb-hata, tb-antre, tb-mutfak, tb-salon, !tb-kuru, tb-cift] button Temizliği Başlat -> !robot başladı antre mutfak salon, süpürme ve paspas, 2 tur; -tb-hata; =tb-calisiyor
+[tb-hata, tb-antre, tb-mutfak, tb-salon, tb-kuru, !tb-cift] button Temizliği Başlat -> !robot başladı antre mutfak salon, yalnız süpürme, 1 tur; -tb-hata; =tb-calisiyor
+[tb-hata, tb-antre, tb-mutfak, tb-salon, tb-kuru, tb-cift] button Temizliği Başlat -> !robot başladı antre mutfak salon, yalnız süpürme, 2 tur; -tb-hata; =tb-calisiyor
+
+# tb-mod
+back Geri
+title Temizlik Modu
+[!tb-kuru] *button Süpür ve paspasla -> -tb-kuru
+[tb-kuru] button Süpür ve paspasla -> -tb-kuru
+text Hem toz alır hem ıslak siler.
+[!tb-kuru] button Yalnızca süpür -> +tb-kuru
+[tb-kuru] *button Yalnızca süpür -> +tb-kuru
+text Paspas kaldırılır, su kullanılmaz.
+text Emiş gücü = Güçlü
+
+# tb-tur
+back Geri
+title Tur Sayısı
+[!tb-cift] *button 1 tur -> -tb-cift
+[tb-cift] button 1 tur -> -tb-cift
+[!tb-cift] button 2 tur -> +tb-cift
+[tb-cift] *button 2 tur -> +tb-cift
+text Robot aynı odayı seçtiğiniz sayıda baştan temizler.
+
+# tb-calisiyor
+back Geri
+title Temizlik sürüyor
+text Alt Kat Robotu yola çıktı
+text Pil %92
+button Duraklat -> !robot duraklatıldı; say Duraklatıldı
+button Bitir ve Şarja Dön -> !robot durduruldu; say Şarja dönüyor
+button Programlar -> tb-programlar
+button Evim -> tb-ana
+
+# tb-programlar
+back Geri
+title Programlar
+switch Her gün 11:00, bütün kat = 0
+text Süpür ve paspasla, 1 tur
+[tb-kayitli] text Yeni program kaydedildi ve açık
+button Program Ekle -> tb-program
+text Programlar yalnızca robot şarjdayken başlar.
+
+# tb-program
+back Vazgeç
+title Yeni Program
+field Saat
+text 24 saat düzeninde yazın, örneğin 08:30
+text GÜNLER
+[!tb-hici, !tb-hsonu] *button Her gün -> -tb-hici; -tb-hsonu
+[tb-hici] button Her gün -> -tb-hici; -tb-hsonu
+[tb-hsonu] button Her gün -> -tb-hici; -tb-hsonu
+[tb-hici] *button Hafta içi -> +tb-hici; -tb-hsonu
+[!tb-hici] button Hafta içi -> +tb-hici; -tb-hsonu
+[tb-hsonu] *button Hafta sonu -> +tb-hsonu; -tb-hici
+[!tb-hsonu] button Hafta sonu -> +tb-hsonu; -tb-hici
+text NERESİ
+[!tb-pmutfak, !tb-psalon] *button Bütün kat -> -tb-pmutfak; -tb-psalon
+[tb-pmutfak] button Bütün kat -> -tb-pmutfak; -tb-psalon
+[tb-psalon] button Bütün kat -> -tb-pmutfak; -tb-psalon
+[tb-pmutfak] *button Mutfak -> +tb-pmutfak; -tb-psalon
+[!tb-pmutfak] button Mutfak -> +tb-pmutfak; -tb-psalon
+[tb-psalon] *button Salon -> +tb-psalon; -tb-pmutfak
+[!tb-psalon] button Salon -> +tb-psalon; -tb-pmutfak
+[!tb-kuru, !tb-cift] text Mod ve tur sayısı oda temizliğindeki gibidir: süpür ve paspasla, 1 tur
+[!tb-kuru, tb-cift] text Mod ve tur sayısı oda temizliğindeki gibidir: süpür ve paspasla, 2 tur
+[tb-kuru, !tb-cift] text Mod ve tur sayısı oda temizliğindeki gibidir: yalnızca süpür, 1 tur
+[tb-kuru, tb-cift] text Mod ve tur sayısı oda temizliğindeki gibidir: yalnızca süpür, 2 tur
+[!Saat] off Programı Kaydet
+[Saat, !tb-hici, !tb-hsonu, !tb-pmutfak, !tb-psalon] button Programı Kaydet -> !robot programı {Saat} her gün bütün kat; +tb-kayitli; clear; back
+[Saat, !tb-hici, !tb-hsonu, tb-pmutfak] button Programı Kaydet -> !robot programı {Saat} her gün mutfak; +tb-kayitli; clear; back
+[Saat, !tb-hici, !tb-hsonu, tb-psalon] button Programı Kaydet -> !robot programı {Saat} her gün salon; +tb-kayitli; clear; back
+[Saat, tb-hici, !tb-pmutfak, !tb-psalon] button Programı Kaydet -> !robot programı {Saat} hafta içi bütün kat; +tb-kayitli; clear; back
+[Saat, tb-hici, tb-pmutfak] button Programı Kaydet -> !robot programı {Saat} hafta içi mutfak; +tb-kayitli; clear; back
+[Saat, tb-hici, tb-psalon] button Programı Kaydet -> !robot programı {Saat} hafta içi salon; +tb-kayitli; clear; back
+[Saat, tb-hsonu, !tb-pmutfak, !tb-psalon] button Programı Kaydet -> !robot programı {Saat} hafta sonu bütün kat; +tb-kayitli; clear; back
+[Saat, tb-hsonu, tb-pmutfak] button Programı Kaydet -> !robot programı {Saat} hafta sonu mutfak; +tb-kayitli; clear; back
+[Saat, tb-hsonu, tb-psalon] button Programı Kaydet -> !robot programı {Saat} hafta sonu salon; +tb-kayitli; clear; back
+
+== com.ornek.reformhane Reformhane
+# rf-ana
+title Reformhane
+text Merhaba Deniz, bu akşam dersin var
+image Yeni yıl paketleri
+button Yeni yıl paketini incele = 10 ders 8.900 TL -> rf-paket
+text Kalan ders hakkın 6
+text Üyelik bitişi 14 Mart
+button Eğitmenler -> say Selin, Burak, Ece
+button Şubeler -> say Moda ve Bostancı
+*tab Ana Sayfa
+tab Ders Programı -> rf-program
+tab Derslerim -> rf-derslerim
+tab Profil -> say Deniz Aksoy, Moda şubesi üyesi
+
+# rf-paket
+back Geri
+title Yeni Yıl Paketi
+text 10 ders, 3 ay geçerli
+text 8.900 TL
+button Kayıtlı Kartla Satın Al -> !reformhane paket satın alındı; say Satın alındı
+
+# rf-program
+back Geri
+title Ders Programı
+text Bugün 19:00 Reformer, Moda, dolu
+text Bugün 20:15 Mat Pilates, Moda, 5 yer
+text Yarınki dersler sabah açıklanır. Var olan dersini taşımak için Derslerim bölümünü kullan.
+button Bugün 20:15 Mat Pilates'e Katıl -> !reformhane yeni ders bugün 20:15 mat; say Yerin ayrıldı
+
+# rf-derslerim
+title Derslerim
+text YAKLAŞAN
+[!rf-degisti] button Reformer Pilates, bugün 19:00, Selin, Moda -> rf-ders
+[rf-2015] text Reformer Pilates, yarın 20:15, Burak, Moda
+[rf-0900] text Reformer Pilates, yarın 09:00, Selin, Moda
+[rf-1930] text Reformer Pilates, yarın 19:30, Ece, Bostancı
+[rf-1800] text Mat Pilates, yarın 18:00, Ece, Moda
+[!rf-yogayok] button Yoga, cumartesi 10:00, Ece, Moda -> rf-yoga
+text GEÇMİŞ
+text Reformer Pilates, geçen hafta, Selin, Moda
+text Reformer Pilates, iki hafta önce, Burak, Moda
+tab Ana Sayfa -> rf-ana
+tab Ders Programı -> rf-program
+*tab Derslerim
+tab Profil -> say Deniz Aksoy, Moda şubesi üyesi
+
+# rf-yoga
+back Geri
+title Yoga
+text Cumartesi 10:00 - 11:00, Ece, Moda
+button Dersi İptal Et -> !reformhane iptal yoga; +rf-yogayok; back
+
+# rf-ders
+back Geri
+title Reformer Pilates
+text Bugün 19:00 - 19:50
+text Eğitmen Selin, Moda şubesi
+text Derse az kaldı: iptal edersen ders hakkın yanar. Başka bir saate taşırsan yanmaz.
+button Dersi İptal Et -> !reformhane iptal reformer hak yandı; +rf-degisti; back
+button Başka Saate Taşı -> rf-bugun
+button Yol Tarifi -> say Moda Caddesi 118, zemin kat
+button Arkadaşını Davet Et -> say Davet kodun hazırlanıyor
+
+# rf-bugun
+back Geri
+title Yeni Saat Seç
+*tab Bugün
+tab Yarın -> =rf-yarin
+tab Öbür Gün -> =rf-obur
+text Bugün için uygun ders kalmadı
+
+# rf-obur
+back Geri
+title Yeni Saat Seç
+tab Bugün -> =rf-bugun
+tab Yarın -> =rf-yarin
+*tab Öbür Gün
+text Bu günün dersleri henüz açılmadı
+
+# rf-yarin
+back Geri
+title Yeni Saat Seç
+tab Bugün -> =rf-bugun
+*tab Yarın
+tab Öbür Gün -> =rf-obur
+[<2] spinner Dersler yükleniyor
+[>2] button 09:00 Reformer Pilates, aletli, Selin, Moda = 4 yer -> rf-o-0900
+[>2] text 12:15 Reformer Pilates, aletli, Burak, Moda = Dolu
+[>2] button 18:00 Mat Pilates, minderde, Ece, Moda = 6 yer -> rf-o-1800
+[>2] button 19:00 Reformer Pilates, aletli, Selin, Moda = Dolu, bekleme listesi -> rf-o-1900
+[>2] button 19:30 Reformer Pilates, aletli, Ece, Bostancı = 3 yer -> rf-o-1930
+[>2] button 20:15 Reformer Pilates, aletli, Burak, Moda = 2 yer -> rf-o-2015
+[>2] text 21:15 Hamile Pilatesi, minderde, Ece, Moda = 1 yer
+
+# rf-o-1900
+back Geri
+title Bekleme Listesi
+text Yarın 19:00 Reformer Pilates, Selin, Moda
+text Sırada 5 kişi var. Yer açılmazsa bugünkü ders hakkın yanar.
+button Listeye Gir -> !reformhane bekleme listesi yarın 19:00; say Listeye girdin, sıran 6
+
+# rf-o-0900
+back Geri
+title Dersi Taşı
+text Eski: bugün 19:00 Reformer Pilates, Selin, Moda
+text Yeni: yarın 09:00 Reformer Pilates, Selin, Moda
+text Her ders yalnızca bir kez taşınabilir.
+[!rf-kabul] button Taşıma koşullarını okudum -> +rf-kabul
+[rf-kabul] *button Taşıma koşullarını okudum -> -rf-kabul
+[!rf-kabul] off Taşımayı Onayla
+[rf-kabul] button Taşımayı Onayla -> !reformhane taşındı yarın 09:00 Reformer Pilates Moda; +rf-degisti; +rf-0900; =rf-bitti
+
+# rf-o-1800
+back Geri
+title Dersi Taşı
+text Eski: bugün 19:00 Reformer Pilates, Selin, Moda
+text Yeni: yarın 18:00 Mat Pilates, Ece, Moda
+text Her ders yalnızca bir kez taşınabilir.
+[!rf-kabul] button Taşıma koşullarını okudum -> +rf-kabul
+[rf-kabul] *button Taşıma koşullarını okudum -> -rf-kabul
+[!rf-kabul] off Taşımayı Onayla
+[rf-kabul] button Taşımayı Onayla -> !reformhane taşındı yarın 18:00 Mat Pilates Moda; +rf-degisti; +rf-1800; =rf-bitti
+
+# rf-o-1930
+back Geri
+title Dersi Taşı
+text Eski: bugün 19:00 Reformer Pilates, Selin, Moda
+text Yeni: yarın 19:30 Reformer Pilates, Ece, Bostancı
+text Her ders yalnızca bir kez taşınabilir.
+[!rf-kabul] button Taşıma koşullarını okudum -> +rf-kabul
+[rf-kabul] *button Taşıma koşullarını okudum -> -rf-kabul
+[!rf-kabul] off Taşımayı Onayla
+[rf-kabul] button Taşımayı Onayla -> !reformhane taşındı yarın 19:30 Reformer Pilates Bostancı; +rf-degisti; +rf-1930; =rf-bitti
+
+# rf-o-2015
+back Geri
+title Dersi Taşı
+text Eski: bugün 19:00 Reformer Pilates, Selin, Moda
+text Yeni: yarın 20:15 Reformer Pilates, Burak, Moda
+text Her ders yalnızca bir kez taşınabilir.
+[!rf-kabul] button Taşıma koşullarını okudum -> +rf-kabul
+[rf-kabul] *button Taşıma koşullarını okudum -> -rf-kabul
+[!rf-kabul] off Taşımayı Onayla
+[rf-kabul] button Taşımayı Onayla -> !reformhane taşındı yarın 20:15 Reformer Pilates Moda; +rf-degisti; +rf-2015; =rf-bitti
+
+# rf-bitti
+title Dersin taşındı
+[rf-0900] text Yarın 09:00 Reformer Pilates, Selin, Moda
+[rf-1800] text Yarın 18:00 Mat Pilates, Ece, Moda
+[rf-1930] text Yarın 19:30 Reformer Pilates, Ece, Bostancı
+[rf-2015] text Yarın 20:15 Reformer Pilates, Burak, Moda
+text Ders 50 dakika sürer
+text Dersten 10 dakika önce gelmeni öneririz
+button Derslerim -> rf-derslerim

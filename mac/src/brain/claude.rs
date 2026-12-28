@@ -214,13 +214,13 @@ impl ClaudeCode {
             "result" if std::mem::take(&mut self.is_interrupted) => self.is_answering = false,
             "result" if event.is_error => {
                 let body = event.result.chars().take(400).collect();
-                return Err(event.api_error_status.map_or_else(
-                    || BrainError::Refused(String::clone(&body)),
-                    |status| {
+                return Err(match event.api_error_status {
+                    None => BrainError::Refused(body),
+                    Some(status) => {
                         let trouble = provider::refusal(status, &body, None);
-                        BrainError::Status { status, body: String::clone(&body), trouble }
-                    },
-                ));
+                        BrainError::Status { status, body, trouble }
+                    }
+                });
             }
             "result" => {
                 self.is_answering = false;

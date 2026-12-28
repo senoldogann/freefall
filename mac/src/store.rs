@@ -575,17 +575,15 @@ pub(crate) fn seal_companion(key: &[u8]) -> Result<(), StoreError> {
 /// still, and a new one in its place would cost the owner everything that is remembered.
 pub fn seal() -> Result<Seal, StoreError> {
     const SERVICE: &str = "dev.freefall.files";
-    const NOT_FOUND: i32 = -25300;
-    let key = match security_framework::passwords::get_generic_password(SERVICE, "mac") {
-        Ok(key) => <[u8; 32]>::try_from(key.as_slice()).map_err(|_| StoreError::Key(key.len()))?,
-        Err(error) if error.code() == NOT_FOUND => {
+    let key = match if_kept(security_framework::passwords::get_generic_password(SERVICE, "mac"))? {
+        Some(key) => <[u8; 32]>::try_from(key.as_slice()).map_err(|_| StoreError::Key(key.len()))?,
+        None => {
             // before there is a new key, or a crash in between would leave files that nothing opens
             set_aside(&folder())?;
             let key: [u8; 32] = rand::random();
             security_framework::passwords::set_generic_password(SERVICE, "mac", &key)?;
             key
         }
-        Err(error) => return Err(error.into()),
     };
     Ok(Seal::new(&key))
 }
@@ -666,10 +664,17 @@ pub fn keep_brain_key(provider: Provider, key: &Secret) -> Result<(), StoreError
 }
 
 pub fn drop_brain_key(provider: Provider) -> Result<(), StoreError> {
-    if brain_key(provider).is_none() {
-        return Ok(());
+    drop_key(security_framework::passwords::delete_generic_password(BRAIN, &account(provider)))
+}
+
+/// A key that is already gone is dropped. A Keychain that could not be read or locked the item is not called a success.
+fn drop_key(removed: security_framework::base::Result<()>) -> Result<(), StoreError> {
+    const NOT_FOUND: i32 = -25300;
+    match removed {
+        Ok(()) => Ok(()),
+        Err(error) if error.code() == NOT_FOUND => Ok(()),
+        Err(error) => Err(error.into()),
     }
-    Ok(security_framework::passwords::delete_generic_password(BRAIN, &account(provider))?)
 }
 
 const KEYCHAIN_SERVICE: &str = "dev.freefall.passcode";
@@ -752,6 +757,17 @@ pub(crate) mod tests {
         assert_eq!(account, companion_account(&[7; 32]).expect("same account"));
         assert_ne!(account, companion_account(&[8; 32]).expect("new account"));
         assert!(matches!(companion_account(&[7; 31]), Err(StoreError::PairKey)));
+    }
+
+    #[test]
+    fn dropping_a_key_ignores_only_a_missing_one() {
+        use security_framework::base::Error;
+
+        assert!(drop_key(Ok(())).is_ok());
+        assert!(drop_key(Err(Error::from_code(-25300))).is_ok(), "already gone");
+        for code in [-25308, -25293] {
+            assert!(matches!(drop_key(Err(Error::from_code(code))), Err(StoreError::Keychain(error)) if error.code() == code));
+        }
     }
 
     #[test]

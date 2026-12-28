@@ -261,7 +261,7 @@ pub(super) fn is_same(a: &str, b: &str) -> bool {
 }
 
 /// How much of a pattern is said word for word. Of two that fit, the one that knows more words is meant.
-fn weight(pattern: &[Word]) -> usize {
+pub(super) fn weight(pattern: &[Word]) -> usize {
     pattern.iter().filter(|word| word.said != "*").count()
 }
 

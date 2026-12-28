@@ -48,6 +48,8 @@ passed on the phone.
   `xcodebuild build -scheme Looks -destination generic/platform=iOS -derivedDataPath ~/Library/Caches/freefall/dd-looks -quiet`
   compiles it for the phone. How a look is added is written on `Look`. On the phone: `freefall rehearse "look:altimeter"`,
   and `"page:look"` for the page to choose from.
+- The app's own tests without a phone, in a simulator that takes a quarter of the memory and is gone afterwards: `tools/test-app.sh`. Such a simulator for
+  anything else: `tools/light-simulator.sh nothing <command>`, which finds it in `$SIMULATOR`; `widgets` instead of `nothing` leaves Live Activities on.
 - Without a phone: GitHub checks every pull request by itself, the app in a simulator with its own tests (`ios/Tests`). A branch:
   `gh workflow run check.yml --ref <branch> -f part=mac|tailnet|packages|app`. It costs nothing since the repository is public.
 - Signs, fonts and app icons: `uv run tools/looks/glyphs.py`, `fonts.py`, `icons.py`. Never edit by hand what they write.
@@ -55,6 +57,7 @@ passed on the phone.
   `voice/` (Rust, its own crate), tried on the Mac with its `try` program.
 - What the phone does at once (closing apps, sound, sorting the home screen) is one file for each ability in
   `mac/src/abilities`; how one is added is written there on `mod.rs`. `cargo test --test abilities` tries all of them.
+- The phone pairs with itself: `freefall rehearse invite`, then Settings, Privacy & Security, Developer Mode, "Pair with Freefall" within ten minutes; `rehearse diary` tells what came of it.
 - Service: `freefall install --phone <UDID>` replaces and starts it, log in `~/Library/Logs/Freefall.log`.
 - Buttons: `freefall rehearse button` acts as if Camera Control had opened the app; `"page:buttons"` shows where iOS lets the
   owner choose Freefall for each of them.

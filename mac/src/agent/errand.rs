@@ -5,13 +5,18 @@ use std::time::Duration;
 use jiff::civil::Date;
 use tokio::sync::oneshot;
 
-use super::{Agent, Errand, Next, Stop, doubt, now, refuse};
+use super::{Agent, Errand, Hands, Next, OrderReply, Outcome, Stop, doubt, now, refuse};
+use crate::consent::{self, Question, Step};
 use crate::core::action::Action;
+use crate::core::guard::Risk;
+use crate::core::job::Gate;
 use crate::core::ledger::State;
 use crate::core::order::{self, Order};
 use crate::core::public;
 use crate::core::words::fold;
+use crate::jobs::Book;
 use crate::ports::{Device, Mind};
+use crate::store::StoreError;
 
 /// Taking longer than this, an order counts as failed. The weather comes from the internet.
 const HANDS_PATIENCE: Duration = Duration::from_secs(5);
@@ -67,32 +72,35 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
     pub(super) async fn with_people(&mut self, action: Action) -> Result<Action, Stop> {
         for name in action.people() {
             if !self.people.iter().any(|(said, _)| *said == name) {
-                let meant = self.who(&name).await?;
+                let (meant, is_stranger) = self.who(&name).await?;
                 // what was to be proven of the one that was heard is proven of the one that was meant
                 self.task.book.call(&name, &meant)?;
-                self.people.push((name, meant));
+                self.people.push((name.clone(), meant));
+                if is_stranger {
+                    self.strangers.push(name);
+                }
             }
         }
         let people = &self.people;
         Ok(action.with_people(|name| people.iter().find(|(said, _)| said == name).map_or(name, |(_, meant)| meant).to_owned()))
     }
 
-    /// Asks the phone, which asks the owner if it is not certain. Nobody goes on with a name that is in doubt.
-    async fn who(&mut self, name: &str) -> Result<String, Stop> {
-        let Some(hands) = self.task.hands.clone() else { return Ok(name.to_owned()) };
-        let (reply, answer) = oneshot::channel();
-        // an app that has gone does not answer
-        let _ = hands.send(Errand { id: format!("{:016x}", rand::random::<u64>()), order: Order::Person { text: name.to_owned() }, reply });
-        match tokio::time::timeout(WHO_PATIENCE, answer).await {
-            Ok(Ok(Ok(meant))) => Ok(meant),
+    /// Asks the phone, which asks the owner if it is not certain. Nobody goes on with a name that is in doubt. The answer says
+    /// whether the contacts know nobody of that name, which is the one answer that shortens the way.
+    async fn who(&mut self, name: &str) -> Result<(String, bool), Stop> {
+        let Some(hands) = self.task.hands.clone() else { return Ok((name.to_owned(), false)) };
+        let id = format!("{:016x}", rand::random::<u64>());
+        let answer = deliver(&hands, &mut self.task.book, &id, &Order::Person { text: name.to_owned() }, None).await.map_err(|error| Stop::Broken(error.into()))?;
+        match answer {
+            Some(Ok(meant)) => Ok((meant, false)),
             // nobody can look there, or nobody in it sounds like that: he is looked for as he was heard
-            Ok(Ok(Err(why))) if [order::NO_APP, order::OLD_APP, NOT_ALLOWED, UNKNOWN].contains(&why.as_str()) => {
+            Some(Err(why)) if [order::NO_APP, order::OLD_APP, NOT_ALLOWED, UNKNOWN].contains(&why.as_str()) => {
                 tracing::info!(why, "a name stays as it was heard");
-                Ok(name.to_owned())
+                Ok((name.to_owned(), why == UNKNOWN))
             }
-            Ok(Ok(Err(why))) if why == NOBODY_OF_THEM => refuse(format!("the owner says that by \"{name}\" he means nobody the phone thought of; end with fail, say that nobody in his contacts is written like that and ask how the contacts write the name")),
-            Ok(Ok(Err(why))) if why == TOO_MANY => refuse(format!("several people in the owner's contacts are called \"{name}\"; end with fail and ask him for the family name, too")),
-            Ok(Ok(Err(why))) => refuse(format!("it is not certain whom the owner means by \"{name}\" ({why}); end with fail")),
+            Some(Err(why)) if why == NOBODY_OF_THEM => refuse(format!("the owner says that by \"{name}\" he means nobody the phone thought of; end with fail, say that nobody in his contacts is written like that and ask how the contacts write the name")),
+            Some(Err(why)) if why == TOO_MANY => refuse(format!("several people in the owner's contacts are called \"{name}\"; end with fail and ask him for the family name, too")),
+            Some(Err(why)) => refuse(format!("it is not certain whom the owner means by \"{name}\" ({why}); end with fail")),
             _ => refuse(format!("the phone did not say whom the owner means by \"{name}\"; end with fail")),
         }
     }
@@ -109,47 +117,126 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         }
         let other_way = if self.phone.is_in_reach() { "do it on the screen" } else { "end with fail" };
         let Some(hands) = self.task.hands.clone() else { return refuse(format!("the phone cannot do this by itself now; {other_way}")) };
-        let (id, order) = if leaves_nothing { (format!("{:016x}", rand::random::<u64>()), order) } else { self.task.book.intend_order(&order, now())?.or_else(refuse)? };
-        // whatever takes long on the phone has its own limit there, and asking the same again would only wait for it twice
-        let tries = if order.names_somebody() || matches!(order, Order::Near { .. }) { 1 } else { 2 };
-        for _ in 0..tries {
-            let (reply, answer) = oneshot::channel();
-            // an app that has gone does not answer
-            let _ = hands.send(Errand { id: id.clone(), order: order.clone(), reply });
-            let patience = match &order {
-                order if order.names_somebody() => WHO_PATIENCE,
-                Order::Near { .. } => NEAR_PATIENCE,
-                _ => HANDS_PATIENCE,
-            };
-            match tokio::time::timeout(patience, answer).await {
-                Ok(Ok(Ok(text))) => {
-                    // a question says nothing about the step before it, which may be a message whose proof nobody has seen yet
-                    if !leaves_nothing {
-                        self.task.book.settle(State::Confirmed)?;
-                    }
-                    self.told.push(text.clone());
-                    return Ok(Next::Said { text, is_question });
-                }
-                Ok(Ok(Err(why))) => {
-                    if !leaves_nothing {
-                        self.task.book.settle(State::Absent)?;
-                    }
-                    return refuse(format!("the phone cannot do this by itself ({why}); {other_way}"));
-                }
-                _ => {}
+        // he may have set it himself while the line was gone. It is written down only after his yes: what stands open in the book is told to our app
+        // without a question if this Mac stops now. What was told before the break only gets its number again
+        if !leaves_nothing && self.task.book.is_new_after_break(&order) {
+            if let Some(why) = self.task.book.doubt() {
+                return refuse(why);
             }
+            // the page that is open has nothing to do with it, and another one would make it another card
+            let (title, goal) = (order.title(), self.task.book.goal());
+            let question = Question { risk: Risk::Plan, times: 0, owner: self.task.words, people: &self.people, part: &goal, app: "Freefall", page: "", control: &title, written: &[], trail: &[] };
+            let step = self.task.consent.ask(&question, self.task.book.answer()).await;
+            self.make_way()?;
+            match step {
+                Step::Go => {}
+                Step::AskOwner => return Err(Stop::Ended(Box::new(Outcome::Needs(Gate::answer(consent::for_owner(&question), now()))))),
+                _ => {
+                    self.task.book.decline(consent::for_owner(&question))?;
+                    return refuse("the owner does not want this now; perhaps he has done it himself. End with done and say so");
+                }
+            }
+        }
+        let (id, order, prior) = if leaves_nothing { (format!("{:016x}", rand::random::<u64>()), order, None) } else { self.task.book.intend_order(&order, now())?.or_else(refuse)? };
+        match deliver(&hands, &mut self.task.book, &id, &order, prior).await? {
+            Some(Ok(text)) => {
+                self.told.push(text.clone());
+                return Ok(Next::Said { text, is_question });
+            }
+            Some(Err(why)) => return refuse(format!("the phone cannot do this by itself ({why}); {other_way}")),
+            None => {}
         }
         if leaves_nothing {
             return refuse(format!("the phone did not answer; {other_way}"));
         }
-        self.task.book.settle(State::Unknown)?;
         doubt("the phone did not say whether it did this. Do not do it another way, or it may be there twice; end with fail and say that it is not certain")
     }
+}
+
+/// Only a newly issued number on its first delivery can treat an unreadable history as a definite refusal.
+async fn deliver(hands: &Hands, book: &mut Book<'_>, id: &str, order: &Order, prior: Option<State>) -> Result<Option<Result<String, String>>, StoreError> {
+    // whatever takes long on the phone has its own limit there, and asking the same again would only wait for it twice
+    let tries = if order.names_somebody() || matches!(order, Order::Near { .. }) { 1 } else { 2 };
+    let mut result = None;
+    for attempt in 0..tries {
+        let (reply, answer) = oneshot::channel();
+        // an app that has gone does not answer
+        let _ = hands.send(Errand { id: id.to_owned(), order: order.clone(), reply: OrderReply(reply) });
+        let patience = match order {
+            order if order.names_somebody() => WHO_PATIENCE,
+            Order::Near { .. } => NEAR_PATIENCE,
+            _ => HANDS_PATIENCE,
+        };
+        if let Ok(Ok(receipt)) = tokio::time::timeout(patience, answer).await {
+            result = receipt.answer(!order.leaves_nothing() && (prior.is_some() || attempt != 0));
+            break;
+        }
+    }
+    // A question says nothing about the preceding action. A missing receipt cannot undo an earlier positive one.
+    if !order.leaves_nothing() {
+        match &result {
+            Some(Ok(_)) => book.settle(State::Confirmed)?,
+            Some(Err(_)) => book.settle(State::Absent)?,
+            None if prior != Some(State::Confirmed) => book.settle(State::Unknown)?,
+            None => {}
+        }
+    }
+    Ok(result)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test(start_paused = true)]
+    async fn an_unreadable_receipt_refuses_only_a_new_keys_first_delivery() {
+        use crate::companion::FromApp;
+        use crate::jobs::find;
+        use crate::store::Passing;
+        use tokio::sync::mpsc;
+
+        let now = jiff::civil::DateTime::default();
+        for (old, miss_first, flag, expected) in [
+            (None, false, true, State::Absent),
+            (None, true, true, State::Unknown),
+            (Some(State::Intended), false, true, State::Unknown),
+            (Some(State::Unknown), false, true, State::Unknown),
+            (Some(State::Confirmed), false, true, State::Confirmed),
+            (Some(State::Absent), false, true, State::Unknown),
+            (None, true, false, State::Absent),
+        ] {
+            let mut store = Passing::default();
+            let order = Order::Timer { seconds: 1 };
+            if let Some(state) = old {
+                let mut first = Book::new(&mut store, "fixture", "fixture", None);
+                first.intend_order(&order, now).expect("kept").expect("intended");
+                first.settle(state).expect("kept");
+            }
+            let mut book = Book::new(&mut store, "fixture", "fixture", None);
+            let (id, order, prior) = book.intend_order(&order, now).expect("kept").expect("intended");
+            assert_eq!(prior, old);
+            let (hands, mut incoming) = mpsc::unbounded_channel::<Errand>();
+            let app = async {
+                // Hold the first reply past the timeout, as when a receipt got lost after the phone acted.
+                let _lost = if miss_first {
+                    let first = incoming.recv().await.expect("first delivery");
+                    assert_eq!(first.id, id);
+                    Some(first.reply)
+                } else { None };
+                let heard = incoming.recv().await.expect("expected delivery");
+                assert_eq!(heard.id, id);
+                let mut line = serde_json::json!({"type":"did", "id":id, "is_done":false, "text":"fixture"});
+                if flag { line["prior_unknown"] = true.into(); }
+                let FromApp::Did { receipt, .. } = serde_json::from_value(line).expect("receipt") else { panic!("not a receipt") };
+                heard.reply.0.send(receipt).expect("waiting");
+            };
+            let (answer, ()) = tokio::join!(deliver(&hands, &mut book, &id, &order, prior), app);
+            let expected_answer = (expected == State::Absent).then(|| Err("fixture".to_owned()));
+            assert_eq!(answer.expect("kept"), expected_answer);
+            assert!(incoming.try_recv().is_err(), "nothing is sent after the receipt");
+            assert_eq!(find(&store, "fixture").expect("present").ledger[0].state, expected);
+        }
+    }
 
     #[test]
     fn his_words_ask_for_the_weather_only_if_the_place_and_nothing_before_is_in_them() {

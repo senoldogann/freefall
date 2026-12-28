@@ -74,7 +74,7 @@ impl Service {
     /// Why whoever thinks did not answer, for the owner.
     pub(super) fn why_silent(&self, error: &BrainError) -> String {
         let trouble = error.trouble();
-        if trouble != Trouble::Costs {
+        if !matches!(trouble, Trouble::Costs | Trouble::Declined) {
             // a limit on his own plan is told with the time it comes back; a closed session is told first, waiting fixes nothing there
             let closed = self.sign_in.as_ref().is_some_and(|sign_in| !sign_in.logged_in);
             if !closed
