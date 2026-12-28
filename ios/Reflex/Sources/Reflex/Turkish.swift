@@ -114,7 +114,8 @@ public struct Turkish: Sendable {
                 var group = group, said: [String] = []
                 if group.hasPrefix("+") { said.append("artı"); group.removeFirst() }
                 while group.hasPrefix("0") { said.append("sıfır"); group.removeFirst() }
-                if !group.isEmpty { said.append(words(Int(group) ?? 0)) }
+                // nobody hears billions in a number that was written without a gap
+                if !group.isEmpty { said.append(group.count > 4 ? Self.digits(group) : words(Int(group) ?? 0)) }
                 return said.joined(separator: " ")
             }.joined(separator: ", ")
         }
@@ -149,13 +150,12 @@ public struct Turkish: Sendable {
         text = text.replacing(/(^|\s)[-−–](\d)/) { "\($0.1)eksi \($0.2)" }
         text = text.replacing(/(^|[\s(])\+(\d)/) { "\($0.1)artı \($0.2)" }
         text = text.replacing(/(\d+)\s?°C?/) { "\($0.1) derece" }
-        // a version only after sürüm, iOS, macOS or a word with an inner capital, and never with an apostrophe
-        // ending after it: "Saat 13.05" and "Alarm 07.00'de" stay times
-        text = text.replacing(/(^|[^\p{L}])(\p{L}+)\s(\d+(?:\.\d+)+)(?!\.\d|['’]\p{L})/) { match in
+        // a version only after sürüm, iOS, macOS or a word with an inner capital. After the last an ending makes a time of it: "WhatsApp 07.00'de"
+        text = text.replacing(/(^|[^\p{L}])(\p{L}+)(:?)\s(\d+(?:\.\d+)+)(?:['’](\p{L}+))?(?!\d|\.\d|['’]\p{L})/) { match in
             let word = String(match.2)
-            guard word.lowercased() == "sürüm" || word == "iOS" || word == "macOS"
-                || word.dropFirst().contains(where: \.isUppercase) else { return String(match.0) }
-            return "\(match.1)\(word) \(match.3.split(separator: ".").map(number).joined(separator: " nokta "))"
+            let isSurely = word.lowercased().hasPrefix("sürüm") || word == "iOS" || word == "macOS"
+            guard isSurely || (match.5 == nil && word.dropFirst().contains(where: \.isUppercase)) else { return String(match.0) }
+            return "\(match.1)\(word)\(match.3) \(match.4.split(separator: ".").map(number).joined(separator: " nokta "))\(match.5 ?? "")"
         }
         // a day and month with no year is a date only when the day cannot be an hour: 29.12'de, but 07.05'te is a time
         text = text.replacing(/(^|[^\d.,])(2[4-9]|3[01])\.(0?[1-9]|1[0-2])(['’](\p{L}+))?(?!\.\d|\d)/) { match in
