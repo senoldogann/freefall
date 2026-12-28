@@ -48,6 +48,7 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         }
         self.remember(risk);
         self.panel = None;
+        self.above.clear();
         self.phone.go_to(&bundle_id, link).await?;
         self.settle(risk, State::Pressed)?;
         let is_there_already = self.now.bundle_id == bundle_id;
@@ -102,6 +103,7 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
     /// Moves by a page. The phone says itself when a list has ended; where it knows no list, a finger may still move
     /// the page if `may_drag`.
     pub(super) async fn scroll(&mut self, direction: Direction, may_drag: bool) -> Result<bool, Stop> {
+        self.keep_totals(&[]);
         let act = if direction == Direction::Down { Act::PageDown } else { Act::PageUp };
         if let Some(anchor) = watch::anchor(&self.now)
             && self.act_seen(anchor, act, QUIET_SCROLL).await?
@@ -137,6 +139,7 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
             Err(error) => return Err(error.into()),
         };
         self.steps.push(Step::Scrolled);
+        self.keep_totals(&found);
         self.is_unseen |= !screen::reads_the_same(&self.now, &now);
         self.now = now;
         let found = if direction == Direction::Down { [here, found].concat() } else { [found, here].concat() };
@@ -156,6 +159,7 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
     }
 
     pub(super) async fn back(&mut self) -> Result<bool, Stop> {
+        self.above.clear();
         if self.moving.is_some() {
             self.rest().await?;
         }

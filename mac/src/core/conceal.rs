@@ -20,8 +20,8 @@ const HIDDEN: &str = "••••";
 /// What a secret field shows instead of its content. Whether there is something in it is all anybody needs to know.
 pub const FILLED: &str = "(filled)";
 
-const SECRET_WORDS: [&str; 14] =
-    ["parola", "sifre", "password", "passwort", "salasana", "losenord", "pin", "tunnusluku", "cvv", "cvc", "guvenlik kodu", "security code", "dogrulama kodu", "verification code"];
+const SECRET_WORDS: [&str; 16] =
+    ["parola", "sifre", "password", "passwort", "salasana", "losenord", "pin ", "pinkoodi", "pincode", "tunnusluku", "cvv", "cvc", "guvenlik kodu", "security code", "dogrulama kodu", "verification code"];
 
 /// Words next to which a short number is a code.
 const CODE_WORDS: [&str; 9] = [" kod", " code", " sifre", " parola", " otp", " pin ", " dogrulama", " onay kod", " tek kullanimlik"];
@@ -69,7 +69,7 @@ pub fn conceal(elements: Vec<Element>, known: &mut Secrets, may_show_codes: bool
     known.places = secrets.iter().map(|(_, frame)| *frame).collect();
     known.fields.extend(secrets.into_iter().map(|(field, _)| field));
     let hide = |element: Element| {
-        let is_hidden = known.contains(&element.object) || (has_secret && is_input(&element) && !(is_address(&element) && is_site(&element.value)));
+        let is_hidden = known.contains(&element.object) || (has_secret && is_input(&element) && !(is_address(&element) && is_site(&element.value)) && !stakes::is_amount(&element.label, &element.value));
         let (value, value_masked) = match (is_hidden, element.value.is_empty()) {
             (true, false) => (FILLED.to_owned(), false),
             (true, true) => (String::new(), false),

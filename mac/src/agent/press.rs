@@ -18,6 +18,8 @@ use crate::phone::Spot;
 use crate::ports::{Device, Mind};
 
 const QUIET_PICTURE: Duration = Duration::from_millis(120);
+/// So long after a page came it may still write what it costs.
+const WRITES_ITS_SUM: Duration = Duration::from_millis(1500);
 
 impl<D: Device, M: Mind> Agent<'_, D, M> {
     /// Presses what a line speaks of, whatever that takes.
@@ -40,8 +42,9 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
     pub(super) async fn press(&mut self, item: &Item) -> Result<(), Stop> {
         self.may_press(item)?;
         self.let_written_page_leave().await;
-        self.wait_for_what_it_confirms(item).await?;
+        self.wait_for_what_it_confirms(stakes::name_of(item)).await?;
         self.task.book.passes(&self.now);
+        let title = self.heading();
         self.survey();
         let on_map = self.touched_on_map(item);
         let risk = self.risk_after_a_break(guard::risk_of_item(item, &self.now), &item.label);
@@ -58,7 +61,11 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         }
         self.steps.push(Step::Pressed(on_map));
         self.leave_trail(item);
-        if self.stir(QUIET).await? || item.role.takes_value() || item.role.takes_text() || item.is_selected {
+        let has_moved = self.stir(QUIET).await?;
+        if self.heading() != title {
+            self.above.clear();
+        }
+        if has_moved || item.role.takes_value() || item.role.takes_text() || item.is_selected {
             return Ok(());
         }
         self.unmoved = Some((item.role, item.label.clone()));
@@ -71,7 +78,7 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         if self.offer_behind(item).is_some() {
             return refuse("iOS signs in with this; tap it");
         }
-        self.wait_for_what_it_confirms(item).await?;
+        self.wait_for_what_it_confirms(stakes::name_of(item)).await?;
         self.task.book.passes(&self.now);
         let risk = self.risk_after_a_break(guard::risk_of_item(item, &self.now), &item.label);
         self.consent(risk, shown(item), Some(Pressed::on(item))).await?;
@@ -85,10 +92,27 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
     }
 
     /// The sum often comes later than the button under it.
-    async fn wait_for_what_it_confirms(&mut self, item: &Item) -> Result<(), Stop> {
+    async fn wait_for_what_it_confirms(&mut self, name: &str) -> Result<(), Stop> {
+        if !stakes::confirms(name) {
+            return Ok(());
+        }
         let start = Instant::now();
-        while self.now.is_loading && stakes::confirms(stakes::name_of(item)) && start.elapsed() < ARRIVAL {
+        while self.now.is_loading && start.elapsed() < ARRIVAL {
             self.now = self.glance_on(ARRIVAL.saturating_sub(start.elapsed())).await?;
+        }
+        if !stakes::is_grave(name) || !stakes::totals(&self.now).is_empty() || stakes::of(name, None, &self.now).is_some_and(|stakes| stakes.is_money) {
+            return Ok(());
+        }
+        if self.now.is_loading {
+            return refuse("the page is still loading and does not say yet what this confirms, so this press did not happen: look again and press it once the page is there");
+        }
+        // some pages write the sum a moment later, and nothing on them says that they are still loading
+        if let Some(moving) = &self.moving {
+            let left = WRITES_ITS_SUM.saturating_sub(moving.since.elapsed());
+            if !left.is_zero() {
+                tokio::time::sleep(left).await;
+                self.now = self.glance().await?;
+            }
         }
         Ok(())
     }
@@ -195,7 +219,19 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
             self.switched.push((item.label.clone(), value.to_owned()));
             return self.press(item).await;
         }
-        self.turn(item, value).await
+        let name = stakes::name_of(item);
+        if !stakes::is_grave(name) {
+            return self.turn(item, value).await;
+        }
+        // "Kaydırarak onayla"
+        self.wait_for_what_it_confirms(name).await?;
+        self.task.book.passes(&self.now);
+        let risk = guard::risk_of_stakes(name, Some(item.object), &self.now).or_else(|| self.risk_after_a_break(None, name));
+        self.consent(risk, shown(item), Some(Pressed::on(item))).await?;
+        self.remember(risk);
+        let turned = self.turn(item, value).await;
+        self.settle(risk, State::Pressed)?;
+        turned
     }
 
     async fn turn(&mut self, item: &Item, value: &str) -> Result<(), Stop> {
@@ -216,8 +252,9 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         // in a search field Return searches, whatever stands on the key
         let is_search = self.now.items.iter().any(|item| item.is_focused && item.role == Role::Search);
         let label = self.now.return_key.clone().unwrap_or_default();
+        self.wait_for_what_it_confirms(&label).await?;
         let risk = if is_search { None } else { self.risk_after_a_break(guard::risk_of_control(&label, &self.now), &label) };
-        self.consent(risk, &label, Some(Pressed { name: &label, object: None })).await?;
+        self.consent(risk, &label, (!label.is_empty()).then_some(Pressed { name: &label, object: None })).await?;
         self.steps.push(Step::Turned);
         match self.now.return_object {
             Some(key) => self.act_once(key, risk).await?,
@@ -239,11 +276,22 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         }
         let spot = Spot { x: f64::from(x) / 1000.0, y: f64::from(y) / 1000.0 };
         let point = (spot.x * self.now.frame.width, spot.y * self.now.frame.height);
-        let found = self.now.items.iter().rfind(|item| item.frame.contains(point)).cloned();
+        let lies_there = |screen: &Screen| screen.items.iter().rfind(|item| item.frame.contains(point)).cloned();
+        let aimed_at = lies_there(&self.now).map(|item| stakes::name_of(&item).to_owned()).unwrap_or_default();
+        self.wait_for_what_it_confirms(&aimed_at).await?;
+        let found = lies_there(&self.now);
+        let name = found.as_ref().map(|item| stakes::name_of(item).to_owned()).unwrap_or_default();
+        if name != aimed_at {
+            return refuse("something else stands at this place now; look again");
+        }
         let label = found.as_ref().map(|item| item.label.clone()).unwrap_or_default();
-        let by_name = found.as_ref().and_then(|item| guard::risk_of_stakes(stakes::name_of(item), Some(item.object), &self.now));
+        let by_name = match &found {
+            Some(item) => guard::risk_of_stakes(&name, Some(item.object), &self.now),
+            // what the list does not know may be the button that pays
+            None => stakes::beside_a_total("", None, &self.now).map(|_| Risk::Pay),
+        };
         let risk = self.risk_after_a_break(guard::risk_of_control(&label, &self.now).or(by_name), &label);
-        self.consent(risk, &label, found.as_ref().map(Pressed::on)).await?;
+        self.consent(risk, &label, Some(found.as_ref().map_or(Pressed { name: "", object: None }, Pressed::on))).await?;
         self.remember(risk);
         self.steps.push(Step::Turned);
         self.phone.touch(spot, Duration::ZERO).await?;

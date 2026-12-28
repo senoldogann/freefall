@@ -339,6 +339,8 @@ pub struct Agent<'a, D, M> {
     pressed_on: Option<Screen>,
     /// An app was just opened and may show the page the owner left it at.
     is_just_opened: bool,
+    /// What the page said that is to be paid, before it was scrolled on.
+    above: Vec<String>,
     /// What was pressed last without any effect on the screen.
     unmoved: Option<(Role, String)>,
     /// The switches that were pressed, and what each of them was to show then.
@@ -485,7 +487,7 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
     fn new(phone: &'a mut D, catalog: &'a Catalog, task: Task<'a, M>, now: Screen, notify: &'a (dyn Fn(Event) + Sync)) -> Self {
         let said = task.facts.iter().chain(&task.his).fold(Said::new(&[task.request, task.words]), |said, text| said.and(text));
         Self {
-            phone, catalog: catalog.clone(), has_asked_for_apps: false, fresh_apps: None, task, record: Record::default(), now, panel: None, is_unseen: false, moving: None, early: None, left_writing: None, has_changed_something: false, pressed_on: None, is_just_opened: false, unmoved: None, switched: Vec::new(), gap: None, came_from: None, refusals: Vec::new(), written: Vec::new(),
+            phone, catalog: catalog.clone(), has_asked_for_apps: false, fresh_apps: None, task, record: Record::default(), now, panel: None, is_unseen: false, moving: None, early: None, left_writing: None, has_changed_something: false, pressed_on: None, is_just_opened: false, unmoved: None, above: Vec::new(), switched: Vec::new(), gap: None, came_from: None, refusals: Vec::new(), written: Vec::new(),
             trail: Vec::new(), way: Vec::new(), was_harmless: false, denials: 0, calls: MOST_CALLS, parts: Vec::new(), misfits: 0, told: Vec::new(), people: Vec::new(), strangers: Vec::new(), searches: Vec::new(), said, steps: Vec::new(), notify,
         }
     }
