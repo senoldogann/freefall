@@ -75,6 +75,7 @@ final class Visitor {
         inFrontSince = nil
         stay?.cancel()
         stay = nil
+        Assistant.shared.openIsland()
     }
 
     private func leaveSoon(isReady: Bool) {
