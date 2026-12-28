@@ -22,7 +22,18 @@ public struct OutsideState: Equatable, Sendable {
         case failed(String)
     }
 
+    /// Why the tunnel is off.
+    public enum OffReason: Equatable, Sendable {
+        case hisChoice
+        /// iOS runs one VPN at a time and switched ours off for another one.
+        case otherVPN
+        /// It is wanted, and iOS does not run it.
+        case stopped
+    }
+
     public var power: Power
+    /// Only looked at while it is off.
+    public var offBecause: OffReason
     public var door: Door
     public var network: Network
     public var isMacThere: Bool
@@ -31,8 +42,9 @@ public struct OutsideState: Equatable, Sendable {
     /// What went wrong with the last thing the owner did here.
     public var problem: String?
 
-    public init(power: Power, door: Door, network: Network, isMacThere: Bool, hasOtherNetwork: Bool, problem: String?) {
+    public init(power: Power, offBecause: OffReason, door: Door, network: Network, isMacThere: Bool, hasOtherNetwork: Bool, problem: String?) {
         self.power = power
+        self.offBecause = offBecause
         self.door = door
         self.network = network
         self.isMacThere = isMacThere
@@ -69,7 +81,7 @@ public struct OutsideState: Equatable, Sendable {
 
     var hero: Hero {
         switch power {
-        case .off: Hero(glyph: .place, title: "Dışarıda çalışma kapalı", detail: hasOtherNetwork ? "Şimdi Tailscale uygulamasıyla ulaşıyorum. Dışarıda koparsa Wi-Fi beklerim." : "Şimdi yalnızca Mac'inle aynı Wi-Fi'de çalışırım.", tone: .calm)
+        case .off: off
         case .turningOn: Hero(glyph: .place, title: "Açılıyor", detail: "iOS sorarsa “İzin Ver”i seç.", tone: .calm)
         case .turningOff: Hero(glyph: .place, title: "Kapanıyor", detail: "Birkaç saniye sürebilir.", tone: .calm)
         case .on:
@@ -80,6 +92,15 @@ public struct OutsideState: Equatable, Sendable {
             } else {
                 Hero(glyph: .place, title: "Dışarıda da hazırım", detail: "Wi-Fi olmadan da ekranı okur ve dokunurum.", tone: .calm)
             }
+        }
+    }
+
+    private var off: Hero {
+        let now = hasOtherNetwork ? "Şimdi Tailscale uygulamasıyla ulaşıyorum. Dışarıda koparsa Wi-Fi beklerim." : "Şimdi yalnızca Mac'inle aynı Wi-Fi'de çalışırım."
+        return switch offBecause {
+        case .hisChoice: Hero(glyph: .place, title: "Dışarıda çalışma kapalı", detail: now, tone: .calm)
+        case .otherVPN: Hero(glyph: .exclamation, title: "Yerimi başka bir VPN aldı", detail: "iOS aynı anda tek VPN çalıştırıyor. \(now)", tone: .urgent)
+        case .stopped: Hero(glyph: .exclamation, title: "Dışarıda çalışma durdu", detail: "iOS tünelimi çalıştırmıyor, yeniden aç. \(now)", tone: .urgent)
         }
     }
 

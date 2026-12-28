@@ -194,6 +194,7 @@ final class Assistant {
         link.onChange = { [weak self] in self?.macCame($0) }
         link.onReplacement = { [weak self] in self?.pairingChanged() }
         ownWay.onChange = { [weak self] in self?.ownWayChanged() }
+        ownWay.onStanding = { [link] in link.send(.note("own way: \($0.rawValue)")) }
         memory.onCorrection = { [weak self] in self?.link.send(.memory($0)) }
         brains.onWish = { [weak self] in self?.link.send(.brain($0)) }
         mouth.onNote = { [link] in link.send(.note($0)) }
