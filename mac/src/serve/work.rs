@@ -176,7 +176,7 @@ impl Service {
         let guess = match guess {
             Some(guess) if fold(&guess.words) == fold(wish.words) => Some(guess),
             Some(wrong) => {
-                self.forget(&wrong);
+                self.forget(Some(wrong));
                 None
             }
             None => None,
@@ -200,9 +200,7 @@ impl Service {
         let at_hand = page.or(guess.as_ref().map(|guess| &guess.screen)).filter(|_| wish.is_called && known.as_ref().is_none_or(Known::is_page)).and_then(|page| abilities::at_hand(wish.request, page));
         let (known, guess) = match at_hand {
             Some(lines) => {
-                if let Some(guess) = guess {
-                    self.forget(&guess);
-                }
+                self.forget(guess);
                 (Some(Known { from: From::Page, pattern: None, lines }), None)
             }
             None => (known, guess),

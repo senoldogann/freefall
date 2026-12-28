@@ -124,10 +124,6 @@ impl Trail {
         }
     }
 
-    pub fn is_empty(&self) -> bool {
-        self.lines.is_empty()
-    }
-
     /// The lines, and what was pressed last.
     fn told(&self) -> (Vec<String>, Vec<String>) {
         let last = self.lines.len().saturating_sub(1);
@@ -145,10 +141,7 @@ pub fn broken_off(jobs: &dyn Keep, id: &str, words: &str, before: &str, trail: &
 
 /// The same for a job that was made of one and broke off again. One of several parts has the traces of each part in its book.
 pub fn broken_again(jobs: &mut dyn Keep, id: &str, trail: &Trail) -> Result<(), StoreError> {
-    match find(jobs, id).filter(|job| job.broke.is_some()).map(|job| job.broken_again(trail.told())) {
-        Some(job) => save(jobs, job),
-        None => Ok(()),
-    }
+    find(jobs, id).filter(|job| job.broke.is_some()).map(|job| job.broken_again(trail.told())).map_or(Ok(()), |job| save(jobs, job))
 }
 
 /// Where whoever does something on the phone writes down what cannot be undone, before he does it. A plain request has a
@@ -235,10 +228,7 @@ impl<'a> Book<'a> {
 
     /// He said no.
     pub fn decline(&mut self, card: Inquiry) -> Result<(), StoreError> {
-        match self.page().map(|(job, part)| job.declined(part.number, &card)) {
-            Some(job) => save(self.jobs, job),
-            None => Ok(()),
-        }
+        self.page().map(|(job, part)| job.declined(part.number, &card)).map_or(Ok(()), |job| save(self.jobs, job))
     }
 
     /// What the part at hand is about, for whoever judges its steps.
@@ -262,10 +252,7 @@ impl<'a> Book<'a> {
     }
 
     pub fn keep(&mut self, name: &str, texts: &[String]) -> Result<(), StoreError> {
-        match self.page().map(|(job, part)| job.kept(part.number, name, texts)) {
-            Some(job) => save(self.jobs, job),
-            None => Ok(()),
-        }
+        self.page().map(|(job, part)| job.kept(part.number, name, texts)).map_or(Ok(()), |job| save(self.jobs, job))
     }
 
     /// Somebody presses something on this page. If it lists what is to be deleted, this is where it will be missed.

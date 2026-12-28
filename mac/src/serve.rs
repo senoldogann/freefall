@@ -493,9 +493,7 @@ impl Service {
                 }
                 () = std::future::ready(()), if !is_speaking && self.has_work(app.is_some()) => {
                     // whoever does the part takes the place of the Claude that was asked too early
-                    if let Some(guess) = guess.take() {
-                        self.forget(&guess);
-                    }
+                    self.forget(guess.take());
                     self.go_on(Reach::Here(&mut phone), &catalog, app.as_mut()).await?;
                     continue;
                 }
@@ -620,10 +618,8 @@ impl Service {
                     self.watch(Reach::Here(&mut phone), &catalog, app.as_mut()).await?;
                     self.lock_again(&mut phone, app.is_some()).await?;
                     // the phone did it by itself, or he said no more: such a guess must not hold anything up, nor be taken for the same words later
-                    if !is_speaking && hearing.is_none()
-                        && let Some(old) = guess.take()
-                    {
-                        self.forget(&old);
+                    if !is_speaking && hearing.is_none() {
+                        self.forget(guess.take());
                     }
                     self.own_up(app.as_ref())?;
                     if !is_speaking && hearing.is_none() && guess.is_none() && locked.is_none() && came_in.elapsed() > appointment::BEFORE_OWED && !self.has_work(app.is_some()) {

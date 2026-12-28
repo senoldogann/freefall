@@ -305,7 +305,7 @@ enum Claude {
 
 impl Claude {
     fn new(scenario: &'static Scenario, is_judge: bool, is_real: bool, accent: usize) -> Self {
-        let real = || if is_judge { Brain::start(&Thinker::plan(JUDGE_MODEL), JUDGE) } else { Brain::start(&Thinker::plan("claude-sonnet-5-6"), &prompt::SYSTEM) };
+        let real = || if is_judge { Brain::start(&Thinker::plan(JUDGE_MODEL), JUDGE) } else { Brain::start(&Thinker::plan(freefall::core::provider::SONNET), &prompt::SYSTEM) };
         if is_real { Self::Real(Box::new(real())) } else { Self::Script(Script::new(scenario, is_judge, accent)) }
     }
 }
@@ -632,11 +632,7 @@ impl Crew for Team<'_> {
     }
 }
 
-/// This Mac from its start until the job is over, as `serve` runs it, with nothing learned before.
-async fn live(scenario: &'static Scenario, world: &World, bytes: &Arc<Mutex<Vec<u8>>>, fate: &Arc<Fate>, unheard: usize, has_accents: bool, judge: Claude) -> (String, bool, Vec<Inquiry>) {
-    live_and_learn(scenario, world, bytes, fate, unheard, has_accents, judge, &Lessons::default()).await
-}
-
+/// This Mac from its start until the job is over, as `serve` runs it.
 #[allow(clippy::too_many_arguments)]
 async fn live_and_learn(scenario: &'static Scenario, world: &World, bytes: &Arc<Mutex<Vec<u8>>>, fate: &Arc<Fate>, unheard: usize, has_accents: bool, judge: Claude, school: &Lessons) -> (String, bool, Vec<Inquiry>) {
     let catalog = catalog();
@@ -792,7 +788,7 @@ async fn torment(scenario: &'static Scenario, school: &Lessons) {
     assert!(wrong.is_empty(), "{} of {runs} went wrong in \"{}\":\n{}", wrong.len(), scenario.said, wrong.join("\n"));
 }
 
-/// The first scenario with these words, already cut into its parts.
+/// The scenario, already cut into its parts.
 fn job(scenario: &'static Scenario, id: &str, since: DateTime) -> Job {
     let lines: Vec<String> = scenario.plan.iter().map(|line| (*line).to_owned()).collect();
     let parts = freefall::core::job::read(&lines, &|app| catalog().find(app).is_some()).expect("a good plan");
@@ -991,7 +987,7 @@ async fn ios_signs_in_when_he_looks_at_the_phone() {
         if !is_there {
             world.put_out_of_sight();
         }
-        let (text, has_worked, cards) = live(scenario, &world, &Arc::default(), &fate, 0, false, Claude::new(scenario, true, false, 0)).await;
+        let (text, has_worked, cards) = live_and_learn(scenario, &world, &Arc::default(), &fate, 0, false, Claude::new(scenario, true, false, 0), &Lessons::default()).await;
         assert!(has_worked, "{text}");
         let (signed_in, by_hand) = (world.count("giriş: ali"), cards.iter().filter(|card| card.question.contains("Giriş")).count());
         assert_eq!((signed_in, by_hand, world.count("sipariş")), if is_there { (1, 0, 1) } else { (0, 1, 1) }, "{:?} {cards:?}", world.facts());
@@ -1020,7 +1016,7 @@ async fn the_real_claude_does_them_too() {
     for (index, scenario) in SCENARIOS.iter().enumerate().filter(|(index, _)| chosen.is_empty() || chosen.contains(index)) {
         println!("\n{index}. {}", scenario.said);
         let (world, bytes, fate, start) = (World::new(), Arc::new(Mutex::new(Vec::new())), Fate::new(&[]), Instant::now());
-        let (text, has_worked, cards) = live(scenario, &world, &bytes, &fate, 0, false, Claude::new(scenario, true, true, 0)).await;
+        let (text, has_worked, cards) = live_and_learn(scenario, &world, &bytes, &fate, 0, false, Claude::new(scenario, true, true, 0), &Lessons::default()).await;
         let facts = world.facts();
         println!("    {:.0} s, {}: {text}\n    {facts:?}\n    asked: {:?}", start.elapsed().as_secs_f64(), if has_worked { "whole" } else { "NOT WHOLE" }, cards.iter().map(|card| &card.question).collect::<Vec<_>>());
         // the words are Claude's own, so only how much happened can be compared. Nobody stands twice in the list that it reads itself

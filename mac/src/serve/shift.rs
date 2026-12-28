@@ -110,9 +110,7 @@ impl Service {
             false => None,
         };
         if answer.is_some() {
-            if let Some(guess) = guess {
-                self.forget(&guess);
-            }
+            self.forget(guess);
             return Ok(answer);
         }
         // what he says about the memory itself no model has a part in
@@ -120,9 +118,7 @@ impl Service {
             && wish.is_called
             && let Some(command) = self.keeper.command(wish.words, now().date())
         {
-            if let Some(guess) = guess {
-                self.forget(&guess);
-            }
+            self.forget(guess);
             return match self.open_up(&mut reach).await? {
                 Ok(()) => self.obey(command, wish.id, reach, app).await.map(Some),
                 Err(why) => Ok(Some(ToApp::Failed { text: why.to_owned() })),
@@ -130,9 +126,7 @@ impl Service {
         }
         // most of what is done without a thought is done on the screen, but another app is opened by ours
         if matches!(reach, Reach::Afar) && wish.is_called && self.known(wish.request, catalog, wish.recent(&self.talk)).is_some_and(|known| !afar::work_without_screen(&known.lines)) {
-            if let Some(guess) = guess {
-                self.forget(&guess);
-            }
+            self.forget(guess);
             return Ok(Some(ToApp::Failed { text: afar::FOR_OWNER.into() }));
         }
         self.runner.make_way(&mut self.jobs)?;

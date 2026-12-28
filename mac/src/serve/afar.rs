@@ -280,10 +280,8 @@ impl Service {
                     self.look_at_limit();
                     self.catch_up(guess, app.as_ref())?;
                     // the phone did it by itself, or he said no more: such a guess must not hold anything up, nor be taken for the same words later
-                    if asked.is_none() && hearing.is_none() && last_heard.elapsed() > SENTENCE
-                        && let Some(old) = guess.take()
-                    {
-                        self.forget(&old);
+                    if asked.is_none() && hearing.is_none() && last_heard.elapsed() > SENTENCE {
+                        self.forget(guess.take());
                     }
                     self.own_up(app.as_ref())?;
                     if is_quiet && last_heard.elapsed() > BEFORE_OWED && !self.has_work(true) {
@@ -329,9 +327,8 @@ impl Service {
             // what he takes back before it is begun is known to nobody else
             if let FromApp::Stop { id } = &message
                 && asked.take_if(|asked| asked.id == *id).is_some()
-                && let Some(guess) = guess.take()
             {
-                self.forget(&guess);
+                self.forget(guess.take());
             }
             match self.heed(message, guess, app.as_ref())? {
                 Some(FromApp::BridgeResult { id, reply }) => within_phone.pump.answer(id, *reply),
