@@ -5,10 +5,12 @@
 //! (`JETSAM_REASON_MEMORY_PERPROCESSLIMIT`), and nobody gets in again on mobile data. So the answer is read straight into one buffer here.
 
 use std::ops::Range;
+use std::time::Duration;
 
 use idevice::IdeviceError;
 use idevice::xpc::{Dictionary, XPCMessage, XPCObject};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
+use tokio::time::Instant;
 
 pub const SERVICE: &str = "com.apple.coredevice.screencaptureservice";
 
@@ -38,6 +40,9 @@ const PNG: [u8; 8] = [0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A];
 pub struct Picture {
     answer: Vec<u8>,
     at: Range<usize>,
+    /// From the question to the beginning of the picture, which iOS makes meanwhile, and from there to its end.
+    pub made: Duration,
+    pub came: Duration,
 }
 
 impl Picture {
@@ -101,6 +106,8 @@ pub async fn take<S: AsyncRead + AsyncWrite + Unpin>(stream: &mut S) -> Result<P
     ];
     stream.write_all(&opening.concat()).await?;
     stream.flush().await?;
+    let asked = Instant::now();
+    let mut began = asked;
     let mut answer: Vec<u8> = Vec::new();
     loop {
         let mut head = [0; 9];
@@ -109,11 +116,14 @@ pub async fn take<S: AsyncRead + AsyncWrite + Unpin>(stream: &mut S) -> Result<P
         let (kind, flags, source) = (head[3], head[4], u32::from_be_bytes([head[5], head[6], head[7], head[8]]));
         match kind {
             DATA if source == REPLY => {
+                if answer.is_empty() {
+                    began = Instant::now();
+                }
                 read_on(stream, &mut answer, length).await?;
                 more(stream, source, length).await?;
                 while let Some(end) = end(&answer)? {
                     if let Some(at) = picture(&answer[..end])? {
-                        return Ok(Picture { answer, at });
+                        return Ok(Picture { answer, at, made: began - asked, came: began.elapsed() });
                     }
                     answer.drain(..end);
                 }

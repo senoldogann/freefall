@@ -16,10 +16,10 @@ use crate::core::action::Direction;
 use crate::core::command::{Command, Place};
 use crate::core::conceal::{self, Concealed};
 use crate::core::layout::Installed;
-use crate::core::screen::Screen;
+use crate::core::screen::{Screen, has_reached};
 use crate::phone::{PhoneError, Spot};
 use crate::ports::Device;
-use crate::watch::{Looked, Pages, Until, Wait};
+use crate::watch::{self, Looked, Pages, Until, Wait};
 
 /// Serializable form of `ax::Request` (`params` uses `String` keys instead of `&'static str`).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -63,6 +63,13 @@ impl WireRequest {
     }
 }
 
+/// What a wheel shows and what it is to show.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Turning {
+    pub from: String,
+    pub wanted: String,
+}
+
 /// One operation the Mac asks the phone's local Rust engine to execute.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "op", rename_all = "snake_case")]
@@ -71,7 +78,9 @@ pub enum BridgeOp {
     /// Does something, and looks if it was done.
     Act { request: WireRequest, skeleton: Skeleton, asks_for_code: bool, until: Until },
     ReadPanel { panel: Place, asks_for_code: bool },
-    AxAsk { request: WireRequest },
+    /// With `turning` the request is the first step of a wheel, and the phone goes on until it is there. An app from before 2026-12-28 does
+    /// that one step only.
+    AxAsk { request: WireRequest, #[serde(default, skip_serializing_if = "Option::is_none")] turning: Option<Turning> },
     ReopenEyes,
     /// Reads on from the page in front, at most so many pages and letters.
     ReadOn { direction: Direction, pages: usize, most: usize, asks_for_code: bool },
@@ -106,6 +115,8 @@ impl BridgeOp {
             Self::GoTo { .. } => "going to an app",
             Self::TypeText { .. } => "typing",
             Self::Perform { .. } => "a command",
+            Self::Picture => "a picture",
+            Self::AxAsk { turning: Some(_), .. } => "turning a wheel",
             _ => "something else",
         }
     }
@@ -124,6 +135,8 @@ pub enum BridgeReply {
     Panel { screen: Option<Screen>, secrets: Vec<ObjectRef> },
     Read { found: Vec<String>, screen: Screen, secrets: Vec<ObjectRef>, is_all: bool, #[serde(default)] has_gap: bool },
     Ax { response: Response },
+    /// What a wheel shows after it was turned.
+    Turned { value: String },
     Picture { image_b64: String },
     HomeScreen { layout_xml: String, installed: Vec<Installed> },
     Apps { apps: Vec<crate::core::catalog::App> },
@@ -208,7 +221,7 @@ pub struct BridgeEyes {
 
 impl Translator for BridgeEyes {
     async fn ask(&self, request: Request) -> Result<Response, AxError> {
-        match self.sender.call(BridgeOp::AxAsk { request: request.into() }).await {
+        match self.sender.call(BridgeOp::AxAsk { request: request.into(), turning: None }).await {
             Ok(BridgeReply::Ax { response }) => Ok(response),
             Ok(BridgeReply::AxRefused { req_kind, error }) => Err(AxError::Refused { kind: req_kind, error }),
             Ok(BridgeReply::AxTimeout { req_kind }) => Err(AxError::Timeout(req_kind)),
@@ -312,6 +325,22 @@ impl Device for BridgeDevice {
             Ok(BridgeReply::AxClosed) | Err(_) => Err(AxError::Closed),
             Ok(BridgeReply::Error { text }) => Err(AxError::Bridge(text)),
             Ok(_) => Err(AxError::Closed),
+        }
+    }
+
+    async fn turn(&self, object: ObjectRef, from: &str, wanted: &str) -> Result<String, AxError> {
+        let first = ax::acting(object, watch::toward(from, wanted));
+        let turning = Turning { from: from.to_owned(), wanted: wanted.to_owned() };
+        match self.sender.call(BridgeOp::AxAsk { request: first.into(), turning: Some(turning) }).await {
+            Ok(BridgeReply::Turned { value }) => Ok(value),
+            Ok(BridgeReply::Ax { .. }) => {
+                let now = ax::look_at(&self.eyes, object).await?.value;
+                if has_reached(&now, wanted) { Ok(now) } else { watch::turn(&self.eyes, object, &now, wanted).await }
+            }
+            Ok(BridgeReply::AxRefused { req_kind, error }) => Err(AxError::Refused { kind: req_kind, error }),
+            Ok(BridgeReply::AxTimeout { req_kind }) => Err(AxError::Timeout(req_kind)),
+            Ok(BridgeReply::Error { text }) => Err(AxError::Bridge(text)),
+            Ok(_) | Err(_) => Err(AxError::Closed),
         }
     }
 

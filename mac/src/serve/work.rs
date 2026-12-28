@@ -25,6 +25,7 @@ use crate::core::job::Alone;
 use crate::core::order::{self, Order};
 use crate::core::prompt;
 use crate::core::provider::Provider;
+use crate::core::reason;
 use crate::core::screen::Screen;
 use crate::core::words::fold;
 use crate::jobs::{self, Book, Trail};
@@ -242,7 +243,7 @@ impl Service {
             Event::Step { line, ms, problem, .. } if is_traced => info!(line, ms = ms.round(), problem, "step"),
             Event::Thought { ms } => info!(ms = ms.round(), "thought"),
             // where the time goes may be read there, but not what was done
-            Event::Step { line, ms, problem, .. } => info!(kind = action::kind(&line), ms = ms.round(), fits = problem.is_none(), "step"),
+            Event::Step { line, ms, problem, .. } => info!(kind = action::kind(&line), ms = ms.round(), fits = problem.is_none(), why = problem.as_deref().map(reason::word), "step"),
             Event::Shown { screen } => info!(lines = screen.lines().count(), "page"),
             }
         };
