@@ -72,6 +72,7 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         self.record = std::mem::take(&mut self.record).after(counts);
         if risk.is_some() {
             self.written.clear();
+            self.pressed_on = Some(self.now.clone());
         }
         self.passed = std::mem::take(&mut self.passed).pressed(&self.now);
         self.did_last = Some(Instant::now());
@@ -133,7 +134,7 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         if let (Some(risk), Some(seen)) = (risk, &confirmed) {
             // no press like this rides on the consent of the one before: that may have been for another sum or another day. But a page that came
             // of his yes and says nothing new only asks whether he is sure
-            let is_said = seen.is_money() && agreed.is_some_and(|agreed| agreed.is_asked_again(seen.pressed.name, self.passed.is_fresh, &self.now));
+            let is_said = seen.is_money() && agreed.is_some_and(|agreed| agreed.is_asked_again(seen.pressed.name, seen.pressed.object, self.passed.is_fresh, &self.now));
             if is_said && risk == Risk::Pay && !self.task.book.is_after_break() {
                 self.make_way()?;
                 self.task.book.pressed(&self.now, control, now())?;
@@ -151,11 +152,12 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         Ok(risk)
     }
 
-    /// Whether he is asked. The step after one of the same kind may be the "really?" of iOS, which has a button that was not there before. A link is
-    /// none, and no yes to one sum is a yes to the next.
+    /// Whether he is asked. The step after one of the same kind may be the "really?" of iOS, which has a button that was not there before. A link and a key
+    /// are none, and no yes to one sum is a yes to the next.
     fn verdict(&self, risk: Option<Risk>, pressed: Option<Pressed<'_>>) -> Verdict {
-        let was_there = |object: ObjectRef| self.pressed_on.as_ref().is_some_and(|before| before.items.iter().any(|item| item.object == object));
-        let is_first = |risk: Risk| risk == Risk::Pay || !risk.may_be_repeated() && pressed.is_none_or(|pressed| pressed.object.is_some_and(was_there));
+        let object = pressed.and_then(|pressed| pressed.object);
+        let is_meant = || object.zip(self.pressed_on.as_ref()).is_some_and(|(object, before)| before.items.iter().all(|item| item.object != object) && guard::asks_whether_sure(before, &self.now));
+        let is_first = |risk: Risk| risk == Risk::Pay || !risk.may_be_repeated() && !is_meant();
         match risk.filter(|risk| is_first(*risk)) {
             Some(risk) => Verdict::Ask(risk, self.record.times(risk)),
             None => guard::judge(risk, &self.record),

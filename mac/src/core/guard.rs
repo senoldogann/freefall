@@ -148,6 +148,9 @@ impl Risk {
     }
 }
 
+/// What a switch can do beside setting something. That it agrees to terms or signs in counts only once a button is pressed.
+const SWITCHED: [Risk; 5] = [Risk::Pay, Risk::Delete, Risk::Send, Risk::Publish, Risk::React];
+
 /// Words that only confirm what the page says. The page itself then has to be read for the risk.
 const CONFIRMATIONS: [&str; 25] = [
     "tamam", "onayla", "onayliyorum", "evet", "devam", "devam et", "surdur", "ilerle", "kabul et", "uygula", "bitti", "ok", "okay", "confirm", "yes", "continue",
@@ -220,14 +223,16 @@ pub fn risk_of_stakes(name: &str, pressed: Option<ObjectRef>, screen: &Screen) -
 
 fn risk_by_label(item: &Item, screen: &Screen) -> Option<Risk> {
     // what somebody wrote into a field is no name, and a switch has only "1" there
-    let label = if item.role.takes_text() || item.role.takes_value() { item.label.as_str() } else { stakes::name_of(item) };
+    let label = if item.role.takes_text() || item.role.takes_value() { item.full_label() } else { stakes::name_of(item) };
     let name = words(label);
     if item.role.takes_value() {
         let speaks_of = |list: &[&str]| list.iter().any(|word| name.contains(&format!(" {word} ")) || name.contains(&format!(" {word}n")));
         let is_switch = item.role == Role::Switch;
         return Some(match () {
             () if is_switch && speaks_of(&CONNECTIONS) => Risk::Connection,
-            () if is_switch && screen.bundle_id == SETTINGS && speaks_of(&LOCKS) => Risk::Security,
+            () if is_switch && screen.bundle_id == SETTINGS => if speaks_of(&LOCKS) { Risk::Security } else { Risk::Setting },
+            // "Otomatik ödeme" in the app of a shop is no setting
+            () if is_switch => SWITCHED.into_iter().find(|risk| risk.is_in(&name) && !LISTS.contains(&name.trim())).or_else(|| risk_of_stakes(label, Some(item.object), screen).filter(|_| stakes::is_grave(label))).unwrap_or(Risk::Setting),
             () => Risk::Setting,
         });
     }
@@ -247,7 +252,7 @@ fn risk_by_label(item: &Item, screen: &Screen) -> Option<Risk> {
         return risk_of_control(label, screen);
     }
     // of a row that tells a whole message only the beginning and what is hung on its end speak of the row itself
-    let end = label.rsplit_once(", ").map(|(_, end)| end).filter(|end| end.split_whitespace().count() <= 3);
+    let end = [", ", " - ", " – ", " · ", " | "].iter().filter_map(|between| label.rsplit_once(between)).map(|(_, end)| end).min_by_key(|end| end.len()).filter(|end| end.split_whitespace().count() <= 4);
     risk_of_control(&item.label, screen).or_else(|| end.and_then(|end| risk_of_control(end, screen)))
 }
 
@@ -504,6 +509,19 @@ pub fn judge(risk: Option<Risk>, record: &Record) -> Verdict {
         [.., last] if last == record.steps => Verdict::Allowed,
         _ => Verdict::Ask(risk, times.len()),
     }
+}
+
+/// They close the question whether he is sure.
+const NO: [&str; 9] = ["vazgec", "iptal", "hayir", "cancel", "no", "not now", "keep", "kumoa", "ei"];
+/// A question of iOS has no more on it than this.
+const MOST_ON_A_QUESTION: usize = 8;
+
+/// Whether what came of a press only asks if it was meant: there is a "Vazgeç" that was not there before, or hardly more than the question itself. The next
+/// mail that opens by itself after one was deleted has its own "Sil", and that is another step.
+pub fn asks_whether_sure(before: &Screen, now: &Screen) -> bool {
+    let mut new = now.items.iter().filter(|item| before.items.iter().all(|old| old.object != item.object));
+    let is_question = |item: &Item| now.items.len() <= MOST_ON_A_QUESTION && item.role.is_passive() && item.full_label().contains('?');
+    new.any(|item| !item.role.is_passive() && NO.contains(&words(&item.label).trim()) || is_question(item))
 }
 
 /// How much the agent may do in a session.

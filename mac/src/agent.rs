@@ -833,9 +833,12 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
             }
             Action::Unschedule(id) => {
                 self.may_change()?;
-                if !self.task.plans.remove(id)? {
+                let Some(plan) = self.task.plans.all().iter().find(|plan| plan.id == id).map(|plan| format!("{}: {}", plan.when.describe(), plan.task)) else {
                     return refuse(format!("there is no scheduled task {id}"));
-                }
+                };
+                self.ask_consent(Risk::Delete, self.task.book.times(Risk::Delete), &plan, None).await?;
+                self.task.plans.remove(id)?;
+                self.task.book.settle(State::Pressed)?;
             }
             Action::Order(name, words) => {
                 if let Some(why) = order::misses_its_day(&name, &words, &format!("{} {} {}", self.task.before, self.task.words, self.task.book.goal()), now()) {

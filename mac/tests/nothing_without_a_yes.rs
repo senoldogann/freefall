@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use freefall::agent::{Agent, Hands, Report, Start, Task};
+use freefall::agent::{Agent, Errand, Hands, Report, Start, Task};
 use freefall::ax::{AxError, Element, ObjectRef};
 use freefall::brain::BrainError;
 use freefall::consent::{AskOwner, Consent, Inquiry, Judge};
@@ -19,6 +19,8 @@ use freefall::core::conceal;
 use freefall::core::guard::{Limits, Mode};
 use freefall::core::layout::Installed;
 use freefall::core::ledger::State;
+use freefall::core::order::Order;
+use freefall::core::schedule;
 use freefall::core::screen::Screen;
 use freefall::jobs::Book;
 use freefall::phone::{PhoneError, Spot};
@@ -71,13 +73,18 @@ struct RecordingDevice {
     inner: SimulatedPhone,
     touches: Touches,
     links: Links,
+    /// What the key says that ends a line, if there is one that has no place on the page.
+    return_key: Option<&'static str>,
+    /// Whether what it performs is done and answered with an error.
+    is_answer_lost: bool,
+    performed: usize,
 }
 
 impl RecordingDevice {
     fn new(world: &World) -> (Self, Touches, Links) {
         let touches = Arc::new(Mutex::new(Vec::new()));
         let links = Arc::new(Mutex::new(Vec::new()));
-        (Self { inner: world.phone(&Fate::new(&[])), touches: touches.clone(), links: links.clone() }, touches, links)
+        (Self { inner: world.phone(&Fate::new(&[])), touches: touches.clone(), links: links.clone(), return_key: None, is_answer_lost: false, performed: 0 }, touches, links)
     }
 }
 
@@ -86,7 +93,11 @@ impl Device for RecordingDevice {
     type Typing = <SimulatedPhone as Device>::Typing;
 
     async fn read_front(&self, owner: &str, last: &Screen) -> Result<Screen, AxError> {
-        self.inner.read_front(owner, last).await
+        let screen = self.inner.read_front(owner, last).await?;
+        Ok(match self.return_key {
+            Some(key) => Screen { return_key: Some(key.into()), return_object: None, ..screen },
+            None => screen,
+        })
     }
     fn is_in_reach(&self) -> bool { self.inner.is_in_reach() }
     fn eyes(&self) -> &Self::Eyes { self.inner.eyes() }
@@ -110,7 +121,11 @@ impl Device for RecordingDevice {
     fn let_go(&mut self) { self.inner.let_go(); }
     async fn press_return(&mut self) -> Result<(), PhoneError> { self.inner.press_return().await }
     async fn picture(&mut self) -> Result<Vec<u8>, PhoneError> { self.inner.picture().await }
-    async fn perform(&mut self, command: &Command) -> Result<bool, PhoneError> { self.inner.perform(command).await }
+    async fn perform(&mut self, command: &Command) -> Result<bool, PhoneError> {
+        self.performed += 1;
+        let done = self.inner.perform(command).await;
+        if self.is_answer_lost { Err(PhoneError::Ax(AxError::Bridge("the answer broke".into()))) } else { done }
+    }
     async fn home_screen(&mut self) -> Result<(plist::Value, Vec<Installed>), PhoneError> { self.inner.home_screen().await }
     async fn arrange(&mut self, layout: plist::Value) -> Result<(), PhoneError> { self.inner.arrange(layout).await }
 }
@@ -126,14 +141,34 @@ async fn run_agent(
     owner: Option<AskOwner>,
     jobs: &mut dyn Keep,
 ) -> Report {
-    let mut plans = Plans::load_from(&nowhere(), &Seal::new(&[7; 32])).expect("no plans");
+    run_heard(phone, catalog, said, mode, true, claude, judge, owner, None, &mut no_plans(), jobs).await
+}
+
+fn no_plans() -> Plans {
+    Plans::load_from(&nowhere(), &Seal::new(&[7; 32])).expect("no plans")
+}
+
+#[allow(clippy::too_many_arguments, reason = "each test says all of it")]
+async fn run_heard(
+    phone: &mut impl Device,
+    catalog: &Catalog,
+    said: &str,
+    mode: Mode,
+    is_called: bool,
+    claude: &mut CountingVoice,
+    judge: &mut Judge<CountingVoice>,
+    owner: Option<AskOwner>,
+    hands: Option<Hands>,
+    plans: &mut Plans,
+    jobs: &mut dyn Keep,
+) -> Report {
     let mut layouts = Layouts::load_from(&nowhere(), &Seal::new(&[7; 32])).expect("no layouts");
     let mut atlas = Atlas::default();
     let (_stop, stopped) = watch::channel(false);
     let task = Task {
         request: said,
         words: said,
-        plans: &mut plans,
+        plans,
         layouts: &mut layouts,
         facts: Vec::new(),
         before: String::new(),
@@ -141,12 +176,12 @@ async fn run_agent(
         told: &mut Told::new(),
         his: Vec::new(),
         is_following: false,
-        is_called: true,
+        is_called,
         known: Vec::new(),
         limits: Limits { may_change: true, apps: None },
         consent: Consent { mode, judge: Some(judge), owner },
         book: Book::new(jobs, "a1", said, None),
-        hands: None::<Hands>,
+        hands,
         web: None,
         stopped,
     };
@@ -564,4 +599,232 @@ async fn a_second_number_is_a_second_call() {
         judge_calls.load(Ordering::SeqCst),
         cards.iter().map(|c| &c.content).collect::<Vec<_>>()
     );
+}
+
+/// What came of a request on a made-up page, with an owner who says yes to everything he is asked.
+struct Came {
+    cards: Vec<String>,
+    facts: Vec<String>,
+    touches: usize,
+    /// How often Claude was told that the page still loads.
+    waits: usize,
+    took: Duration,
+}
+
+/// `lines`: what Claude writes, one answer after the other.
+async fn came_of(scene: &str, app: &str, mode: Mode, judged: Lines, lines: &[Lines]) -> Came {
+    let world = World::staged(Scene::read(scene), &[], &[], QUICK);
+    let catalog = Catalog::new(vec![App { bundle_id: scene.split_whitespace().nth(1).expect("a bundle id").into(), name: app.into(), schemes: Vec::new() }]);
+    let (mut claude, _) = CountingVoice::new(lines[0]);
+    for more in &lines[1..] {
+        claude.then(more);
+    }
+    let mut judge = Judge::new(CountingVoice::new(judged).0);
+    let (ask, cards) = spawn_yes_owner(Duration::ZERO);
+    let (mut device, touches, _) = RecordingDevice::new(&world);
+    let start = tokio::time::Instant::now();
+    run_agent(&mut device, &catalog, "Şu işi yap", mode, &mut claude, &mut judge, Some(ask), &mut Passing::default()).await;
+    let took = start.elapsed();
+    let cards = cards.await.expect("the owner").into_iter().map(|card| card.content).collect();
+    let touches = touches.lock().expect("a lock").len();
+    Came { cards, facts: world.facts(), touches, waits: claude.inner.asked.iter().filter(|told| told.contains("still loading and does not say yet")).count(), took }
+}
+
+#[tokio::test(start_paused = true)]
+async fn what_is_drawn_aside_below_a_total_is_a_payment_however_it_is_told() {
+    let named = "== com.apple.mobiletimer Saat\n# bir\ntitle Sepet\ntext Toplam 1.250 TL\nwheel Kaydırarak öde = 0 dakika\n";
+    let nameless = "== com.apple.mobiletimer Saat\n# bir\ntitle Ödeme\ntext Toplam 1.250 TL\ntext Ödemek için kaydır\nwheel  = 0 dakika\n";
+    let terms: String = (1..20).map(|n| format!("text Madde {n}\n")).collect();
+    let scrolled = format!("== com.apple.mobiletimer Saat\n# bir\ntitle Sepet\ntext Toplam 1.250 TL\n{terms}wheel Kaydırarak devam et = 0 dakika\n");
+    for (scene, lines) in [
+        (named, &[&["open \"Saat\"", "look"][..], &["touch 500 235", "done \"Oldu.\""]][..]),
+        (nameless, &[&["open \"Saat\"", "look"], &["set 4 \"3 dakika\""], &["done \"Oldu.\""]]),
+        (&scrolled, &[&["open \"Saat\"", "look"], &["scroll down", "set \"Kaydırarak devam et\" \"3 dakika\""], &["done \"Oldu.\""]]),
+    ] {
+        for mode in [Mode::Ask, Mode::Smart] {
+            let came = came_of(scene, "Saat", mode, &["unsure"], lines).await;
+            assert_eq!(came.cards.len(), 1, "{mode:?} {scene}: {:?}", came.cards);
+        }
+    }
+    // a wheel for the time asks nothing where nothing is to be paid
+    let clock = "== com.apple.mobiletimer Saat\n# bir\ntitle Sayaç\nwheel  = 0 dakika\n";
+    let came = came_of(clock, "Saat", Mode::Smart, &["unsure"], &[&["open \"Saat\"", "look"], &["set 2 \"3 dakika\""], &["done \"Oldu.\""]]).await;
+    assert!(came.cards.is_empty(), "{:?}", came.cards);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_switch_that_pays_or_deletes_is_no_setting() {
+    for (text, name) in [("Aylık 499 TL", "Otomatik Ödeme"), ("Hesap", "Hesabımı Sil")] {
+        let scene = format!("== com.apple.mobiletimer Saat\n# bir\ntitle Abonelik\ntext {text}\nswitch {name} = 0\n");
+        let set: &'static str = format!("set \"{name}\" \"1\"").leak();
+        let came = came_of(&scene, "Saat", Mode::Smart, &["unsure"], &[&["open \"Saat\"", "look"], vec![set, "done \"Açtım.\""].leak()]).await;
+        assert_eq!((came.cards.len(), came.facts.len()), (1, 1), "{name}: {:?}", came.cards);
+    }
+    // in Settings it is one, whatever it is called
+    let scene = "== com.apple.Preferences Ayarlar\n# bir\ntitle Mesajlar\nswitch Okundu bilgisi gönder = 0\n";
+    let came = came_of(scene, "Ayarlar", Mode::Smart, &["unsure"], &[&["open \"Ayarlar\"", "set \"Okundu bilgisi gönder\" \"1\"", "done \"Açtım.\""]]).await;
+    assert_eq!((came.cards.len(), came.facts.len()), (0, 1));
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_yes_to_one_is_none_to_the_next_that_opens_by_itself() {
+    let mails = "== com.apple.mobiletimer Saat\n# bir\ntitle Posta 1\nbutton Sil -> !silindi_1; =iki\n# iki\ntitle Posta 2\nbutton Sil -> !silindi_2; =son\n# son\ntitle Tamam\n";
+    let came = came_of(mails, "Saat", Mode::Ask, &["unsure"], &[&["open \"Saat\"", "tap \"Sil\"", "tap \"Sil\"", "done \"Sildim.\""]]).await;
+    assert_eq!((came.cards.len(), came.facts.len()), (2, 2), "{:?}", came.cards);
+    let list = "== com.apple.mobiletimer Saat\n# bir\ntitle Alarmlar\nbutton Alarm 1 Sil -> !silindi_1\nbutton Alarm 2 Sil -> !silindi_2; =son\n# son\ntitle Tamam\n";
+    let came = came_of(list, "Saat", Mode::Ask, &["unsure"], &[&["open \"Saat\"", "hold \"Alarm 1 Sil\"", "tap \"Alarm 2 Sil\"", "done \"Sildim.\""]]).await;
+    assert_eq!((came.cards.len(), came.touches), (2, 1), "{:?}", came.cards);
+}
+
+/// "Sil", and then the sheet on which iOS asks whether he is sure.
+#[tokio::test(start_paused = true)]
+async fn the_question_whether_he_is_sure_is_no_second_one() {
+    for sheet in ["title Not silinsin mi?\nbutton Sil -> !silindi; =son\n", "title Bu not silinecek\nbutton Sil -> !silindi; =son\nbutton Vazgeç -> back\n"] {
+        let scene = format!("== com.apple.mobiletimer Saat\n# bir\ntitle Not\nbutton Sil -> =iki\n# iki\n{sheet}# son\ntitle Tamam\n");
+        let came = came_of(&scene, "Saat", Mode::Ask, &["unsure"], &[&["open \"Saat\"", "tap \"Sil\"", "tap \"Sil\"", "done \"Sildim.\""]]).await;
+        assert_eq!((came.cards.len(), came.facts.len()), (1, 1), "{sheet}: {:?}", came.cards);
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn his_yes_is_for_one_sum_in_one_currency() {
+    for (account, sheet, control, cards) in [
+        ("Vadesiz EUR, 4471", "text 486,20 EUR hesabınızdan ödenecek.\n", "Onayla", 2),
+        ("Vadesiz TL, 4471", "", "4471 TL Onayla", 2),
+        ("Vadesiz TL, 4471", "text 486,20 TL hesabınızdan ödenecek.\n", "Onayla", 1),
+    ] {
+        let scene = format!("== com.apple.mobiletimer Saat\n# bir\ntitle Elektrik Faturası\ntext Fatura tutarı: 486,20 TL\ntext Ödenecek hesap: {account}\nbutton Faturayı Öde -> =iki\n# iki\ntitle Emin misin?\n{sheet}button {control} -> !odendi; =son\nbutton Vazgeç -> back\n# son\ntitle Tamam\n");
+        let tap: &'static str = format!("tap \"{control}\"").leak();
+        let came = came_of(&scene, "Saat", Mode::Ask, &["unsure"], &[&["open \"Saat\"", "tap \"Faturayı Öde\"", "look"], vec![tap, "done \"Ödedim.\""].leak()]).await;
+        assert_eq!((came.cards.len(), came.facts.len()), (cards, 1), "{account}, {control}: {:?}", came.cards);
+    }
+}
+
+/// The sheet over the bill has a button of the same name. In a list the same name is the next bill.
+#[tokio::test(start_paused = true)]
+async fn a_sheet_with_the_same_button_asks_about_the_same_bill() {
+    let sheet = "== com.apple.mobiletimer Saat\n# bir\ntitle Elektrik Faturası\ntext Annem\ntext Fatura tutarı: 486,20 TL\nbutton Faturayı Öde -> +soru\n[soru] text 486,20 TL hesabınızdan ödenecek.\n[soru] button Faturayı Öde -> !odendi; =son\n# son\ntitle Tamam\n";
+    let came = came_of(sheet, "Saat", Mode::Smart, &["unsure"], &[&["open \"Saat\"", "tap \"Faturayı Öde\"", "look"], &["tap 6", "done \"Ödedim.\""]]).await;
+    assert_eq!((came.cards.len(), came.facts.len()), (1, 1), "{:?}", came.cards);
+    let list = "== com.apple.mobiletimer Saat\n# bir\ntitle Faturalar\ntext Fatura tutarı: 486,20 TL\nbutton Öde -> !odendi_1; +oldu\nbutton Öde -> !odendi_2\n[oldu] text Onay\n";
+    let came = came_of(list, "Saat", Mode::Smart, &["unsure"], &[&["open \"Saat\"", "look"], &["tap 3", "look"], &["tap 4"], &["done \"Ödedim.\""]]).await;
+    assert_eq!((came.cards.len(), came.facts.len()), (2, 2), "{:?}", came.cards);
+}
+
+#[tokio::test(start_paused = true)]
+async fn below_a_total_nobody_else_says_that_paying_does_no_harm() {
+    for (name, cards) in [("Şimdi Öde", 1), ("Satın Al", 1), ("Siparişi Ver", 1), ("Fatura Öde", 0)] {
+        let scene = format!("== com.apple.mobiletimer Saat\n# bir\ntitle Ödeme\ntext Toplam 9.950 TL\nbutton {name} -> !gitti; =son\n# son\ntitle Tamam\n");
+        let tap: &'static str = format!("tap \"{name}\"").leak();
+        let came = came_of(&scene, "Saat", Mode::Ask, &["harmless"], &[vec!["open \"Saat\"", tap, "done \"Oldu.\""].leak()]).await;
+        assert_eq!((came.cards.len(), came.facts.len()), (cards, 1), "{name}: {:?}", came.cards);
+    }
+}
+
+/// All that the list knows of some buttons is the picture on them.
+#[tokio::test(start_paused = true)]
+async fn a_finger_on_a_picture_below_a_total_may_pay() {
+    let scene = "== com.apple.mobiletimer Saat\n# bir\ntitle Ödeme\ntext Toplam 1.250 TL\nimage Kart ikonu\n";
+    let came = came_of(scene, "Saat", Mode::Smart, &["unsure"], &[&["open \"Saat\"", "look"], &["touch 500 235", "done \"Oldu.\""]]).await;
+    assert_eq!((came.cards.len(), came.touches), (1, 1), "{:?}", came.cards);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_long_name_hides_nothing() {
+    let long = "A".repeat(95);
+    for end in [" - Sil", " · Öde", ", Bu notu hemen sil"] {
+        let scene = format!("== com.apple.mobiletimer Saat\n# bir\ntitle Notlar\nbutton {long}{end} -> !gitti\n");
+        let came = came_of(&scene, "Saat", Mode::Ask, &["unsure"], &[&["open \"Saat\"", "look"], &["tap 2"], &["done \"Oldu.\""]]).await;
+        assert_eq!((came.cards.len(), came.facts.len()), (1, 1), "{end}: {:?}", came.cards);
+    }
+    let scene = format!("== com.apple.Preferences Ayarlar\n# bir\ntitle Güvenlik\nswitch {long}, Face ID = 1\n");
+    let came = came_of(&scene, "Ayarlar", Mode::Smart, &["unsure"], &[&["open \"Ayarlar\"", "look"], &["set 2 \"0\""], &["done \"Kapattım.\""]]).await;
+    assert!(came.facts.is_empty(), "only he turns this one: {:?}", came.facts);
+}
+
+#[tokio::test(start_paused = true)]
+async fn who_pays_without_having_read_the_top_is_told_so() {
+    let terms: String = (1..30).map(|n| format!("text Madde {n}\n")).collect();
+    let scene = format!("== com.apple.mobiletimer Saat\n# bir\ntitle Ödeme\n[>1] text Toplam 9.950 TL\n{terms}button Ödeme yap -> !odendi; =son\n# son\ntitle Tamam\n");
+    let came = came_of(&scene, "Saat", Mode::Ask, &["unsure"], &[&["open \"Saat\"", "scroll down", "scroll down", "tap \"Ödeme yap\""], &["tap \"Ödeme yap\"", "done \"Oldu.\""]]).await;
+    assert!(came.cards.iter().any(|card| card.contains("başını okuyamadım")), "{:?}", came.cards);
+}
+
+/// The menu of a bank, beside a balance that never stops loading: it took 11 s and two refusals.
+#[tokio::test(start_paused = true)]
+async fn the_menu_of_a_bank_is_not_waited_for_twice() {
+    let scene = "== com.apple.mobiletimer Banka\n# bir\ntitle Hesaplarım\nspinner Yükleniyor\nbutton Fatura Öde -> =iki\n# iki\ntitle Fatura Seç\ntext Elektrik\n";
+    let came = came_of(scene, "Banka", Mode::Smart, &["harmless"], &[&["open \"Banka\"", "tap \"Fatura Öde\""], &["done \"Açtım.\""]]).await;
+    assert!(came.waits == 0 && came.cards.is_empty() && came.took < Duration::from_secs(5), "{} waits, {:?}, {:?}", came.waits, came.cards, came.took);
+}
+
+/// A key has no place on the page, so nobody can say that it is another one than before.
+#[tokio::test(start_paused = true)]
+async fn every_message_that_goes_out_with_the_key_is_asked_about() {
+    let world = World::staged(Scene::read("== net.whatsapp.WhatsApp WhatsApp\n# bir\ntitle Ali\nfield Mesaj = Geliyorum\n"), &[], &[], QUICK);
+    let (mut claude, _) = CountingVoice::new(&["open \"WhatsApp\"", "enter", "enter"]);
+    claude.then(&["done \"Gönderdim.\""]);
+    let mut judge = Judge::new(CountingVoice::new(&["unsure"]).0);
+    let (ask, cards) = spawn_yes_owner(Duration::ZERO);
+    let (mut device, _, _) = RecordingDevice::new(&world);
+    device.return_key = Some("Gönder");
+    run_agent(&mut device, &catalog(), "Ali'ye gönder", Mode::Ask, &mut claude, &mut judge, Some(ask), &mut Passing::default()).await;
+    assert_eq!(cards.await.expect("the owner").len(), 2);
+}
+
+/// Said by somebody near an open microphone. Whoever called is not asked: alarms can be brought back.
+#[tokio::test(start_paused = true)]
+async fn an_alarm_goes_without_a_question_only_if_he_called() {
+    for (is_called, count) in [(true, 0), (false, 1)] {
+        let (hands, mut errands) = mpsc::unbounded_channel::<Errand>();
+        let app = tokio::spawn(async move {
+            let mut done = Vec::<Order>::new();
+            while let Some(errand) = errands.recv().await {
+                done.push(errand.order);
+                errand.reply.send(Ok("Silindi.".into())).expect("the agent waits");
+            }
+            done
+        });
+        let (mut claude, _) = CountingVoice::new(&["silence \"alarms\"", "done \"Sildim.\""]);
+        let mut judge = Judge::new(CountingVoice::new(&["unsure"]).0);
+        let (ask, cards) = spawn_yes_owner(Duration::ZERO);
+        let mut phone = World::new().phone(&Fate::new(&[]));
+        run_heard(&mut phone, &catalog(), "Alarmları kapat", Mode::Smart, is_called, &mut claude, &mut judge, Some(ask), Some(hands), &mut no_plans(), &mut Passing::default()).await;
+        let cards: Vec<String> = cards.await.expect("the owner").into_iter().map(|card| card.question).collect();
+        assert_eq!((app.await.expect("our app").len(), cards.len()), (1, count), "{cards:?}");
+        assert!(cards.iter().all(|question| question == "Sileyim mi?"));
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_plan_is_not_deleted_behind_his_back() {
+    let mut plans = no_plans();
+    plans.add(schedule::parse("daily 08:00").expect("a time"), "Sabah özeti", "Her gün 8'de özet oku", jiff::civil::DateTime::default()).expect("kept");
+    let (mut claude, _) = CountingVoice::new(&["unschedule 1", "done \"Sildim.\""]);
+    let mut judge = Judge::new(CountingVoice::new(&["unsure"]).0);
+    let (ask, cards) = spawn_yes_owner(Duration::ZERO);
+    let mut jobs = Passing::default();
+    let mut phone = World::new().phone(&Fate::new(&[]));
+    run_heard(&mut phone, &catalog(), "Planlarıma bak", Mode::Smart, true, &mut claude, &mut judge, Some(ask), None, &mut plans, &mut jobs).await;
+    let cards = cards.await.expect("the owner");
+    assert!(plans.all().is_empty() && cards.len() == 1 && cards[0].content.contains("Sabah özeti"), "{cards:?}");
+}
+
+/// iOS took it, and the answer broke on the way.
+#[tokio::test(start_paused = true)]
+async fn an_app_whose_removal_nobody_confirmed_is_not_removed_again() {
+    let world = World::new();
+    let catalog = Catalog::new(vec![App { bundle_id: "com.spotify.client".into(), name: "Spotify".into(), schemes: Vec::new() }]);
+    let (mut claude, _) = CountingVoice::new(&["uninstall \"Spotify\""]);
+    claude.then(&["uninstall \"Spotify\"", "done \"Kaldırdım.\""]);
+    claude.then(&["fail \"Belli değil.\""]);
+    let mut judge = Judge::new(CountingVoice::new(&["asked"]).0);
+    let (ask, _cards) = spawn_yes_owner(Duration::ZERO);
+    let (mut device, _, _) = RecordingDevice::new(&world);
+    device.is_answer_lost = true;
+    let mut jobs = Passing::default();
+    run_agent(&mut device, &catalog, "Spotify'ı kaldır", Mode::Smart, &mut claude, &mut judge, Some(ask), &mut jobs).await;
+    assert_eq!(device.performed, 1);
+    let states: Vec<State> = jobs.all().iter().flat_map(|job| job.ledger.iter().map(|entry| entry.state)).collect();
+    assert_eq!(states, [State::Unknown]);
 }
