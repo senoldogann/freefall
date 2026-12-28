@@ -575,18 +575,14 @@ pub(crate) mod tests {
 
     pub fn element(kind: i64, bits: u64, label: &str, value: &str, y: f64) -> Element {
         Element {
-            object: ObjectRef { pid: 1, id: y as u64, is_app: false },
             parent: Some(0),
             depth: 1,
             label: label.into(),
             value: value.into(),
-            placeholder: String::new(),
-            identifier: String::new(),
             frame: Rect { x: 20.0, y, width: 400.0, height: 50.0 },
             kind,
             traits: bits,
-            is_focused: false,
-            children: Vec::new(),
+            ..crate::ax::blank(ObjectRef { pid: 1, id: y as u64, is_app: false })
         }
     }
 

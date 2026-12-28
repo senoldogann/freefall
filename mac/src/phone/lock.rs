@@ -121,27 +121,14 @@ impl Phone {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ax::Rect;
+    use crate::ax::blank;
 
     fn key(id: u64) -> ObjectRef {
         ObjectRef { pid: 1, id, is_app: false }
     }
 
     fn element(number: u64, label: &str, value: &str) -> Element {
-        Element {
-            object: key(number),
-            parent: None,
-            depth: 1,
-            label: label.into(),
-            value: value.into(),
-            placeholder: String::new(),
-            identifier: String::new(),
-            frame: Rect::default(),
-            kind: 9,
-            traits: 0,
-            is_focused: false,
-            children: Vec::new(),
-        }
+        Element { depth: 1, label: label.into(), value: value.into(), kind: 9, ..blank(key(number)) }
     }
 
     #[test]

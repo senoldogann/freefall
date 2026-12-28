@@ -3,14 +3,14 @@
 
 use freefall::agent::Outcome;
 use freefall::ax::archive::ObjectRef;
-use freefall::ax::{Element, Rect, traits};
+use freefall::ax::{Element, Rect, blank, traits};
 use freefall::core::inquiry::Inquiry;
 use freefall::core::job::{self, Gate, Job, Need};
 use freefall::core::order::Order;
 use freefall::core::screen::{Screen, encode};
 use freefall::handover::Verdict;
 use freefall::jobs::{self, Broken, Crew, Runner};
-use freefall::store::{Keep, StoreError};
+use freefall::store::{Keep, Passing};
 use jiff::ToSpan;
 use jiff::civil::{DateTime, date};
 
@@ -99,18 +99,11 @@ const ERRANDS: [Errand; 8] = [
 
 fn screen(app: &str, labels: &[&str]) -> Screen {
     let element = |label: &str, y: f64, height: f64| Element {
-        object: ObjectRef { pid: 1, id: y as u64, is_app: false },
-        parent: None,
-        depth: 0,
         label: label.into(),
-        value: String::new(),
-        placeholder: String::new(),
-        identifier: String::new(),
         frame: Rect { x: 0.0, y, width: 440.0, height },
         kind: 9,
         traits: traits::BUTTON,
-        is_focused: false,
-        children: Vec::new(),
+        ..blank(ObjectRef { pid: 1, id: y as u64, is_app: false })
     };
     let rows = labels.iter().enumerate().map(|(i, label)| element(label, 100.0 + 60.0 * i as f64, 50.0));
     let page = encode(app, &std::iter::once(element(app, 0.0, 956.0)).chain(rows).collect::<Vec<_>>());
@@ -121,24 +114,10 @@ fn gate(errand: &Errand, now: DateTime) -> Gate {
     Gate::by_hand(errand.need, errand.what, errand.app, "test.app", &screen(errand.app, errand.page), now)
 }
 
-#[derive(Default)]
-struct Shelf(Vec<Job>);
-
-impl Keep for Shelf {
-    fn all(&self) -> &[Job] {
-        &self.0
-    }
-
-    fn replace(&mut self, jobs: Vec<Job>) -> Result<(), StoreError> {
-        self.0 = jobs;
-        Ok(())
-    }
-}
-
 /// An owner who does one step after the other, and somebody who tells rightly how far he is, after a while.
 struct Owner {
     errand: &'static Errand,
-    shelf: Shelf,
+    shelf: Passing,
     now: DateTime,
     page: Screen,
     asked: usize,
@@ -224,7 +203,7 @@ impl Crew for Owner {
 
 async fn called(errand: &'static Errand) -> (Runner, Owner) {
     let now = date(2026, 12, 26).at(18, 42, 0, 0);
-    let mut owner = Owner { errand, shelf: Shelf::default(), now, page: screen(errand.app, errand.page), asked: 0, coming: None, slowness: 2, is_silent: false, is_done_at: None, led: 0, is_locked: false, has_word: false, may_work: false, cards: Vec::new() };
+    let mut owner = Owner { errand, shelf: Passing::default(), now, page: screen(errand.app, errand.page), asked: 0, coming: None, slowness: 2, is_silent: false, is_done_at: None, led: 0, is_locked: false, has_word: false, may_work: false, cards: Vec::new() };
     jobs::save(&mut owner.shelf, Job::of_one("a1", errand.said, false, gate(errand, now), &[], now)).expect("kept");
     let mut runner = Runner::default();
     runner.go_on(&mut owner).await.expect("kept");
@@ -256,7 +235,7 @@ async fn a_pause_between_two_steps_is_not_the_end() {
             }
         }
         // whoever goes on knows what he did
-        let brief = owner.shelf.0[0].brief(1);
+        let brief = owner.shelf.all()[0].brief(1);
         assert!(brief.contains(errand.what) && brief.contains("with his own hand"), "{brief}");
     }
 }
@@ -300,14 +279,14 @@ async fn whoever_takes_the_page_for_another_part_brings_him_back() {
     let lines = ["part 1 \"kodu gir\" in \"Trendyol\"", "part 2 \"not al\" in \"Notlar\""].map(str::to_owned);
     let parts = job::read(&lines, &|_| true).expect("parts");
     let code = Gate { need: Need::Code, ..gate(&ERRANDS[1], owner.now) };
-    owner.shelf.0 = vec![Job::new("b2", "kodu gir ve not al", false, parts, owner.now).begun(1).parked(1, code)];
+    owner.shelf.replace(vec![Job::new("b2", "kodu gir ve not al", false, parts, owner.now).begun(1).parked(1, code)]).expect("written");
     (owner.led, owner.may_work) = (0, true);
     let mut runner = Runner::default();
     runner.go_on(&mut owner).await.expect("kept");
     assert_eq!(owner.led, 1);
     owner.now = owner.now.saturating_add(4.minutes());
     runner.go_on(&mut owner).await.expect("kept");
-    assert_eq!((owner.led, owner.shelf.0[0].gate(1).map(|gate| gate.was_led)), (1, Some(false)));
+    assert_eq!((owner.led, owner.shelf.all()[0].gate(1).map(|gate| gate.was_led)), (1, Some(false)));
     runner.go_on(&mut owner).await.expect("kept");
     assert_eq!(owner.led, 2);
 }
@@ -337,9 +316,9 @@ async fn his_word_comes_before_a_verdict_that_is_on_its_way() {
     wait(&mut runner, &mut owner, 7).await;
     let now = owner.now;
     assert_eq!((owner.asked, runner.hear(&mut owner.shelf, "Vazgeç", now).expect("kept")), (1, Some("Tamam.")));
-    let after = owner.shelf.0.clone();
+    let after = owner.shelf.all().to_vec();
     wait(&mut runner, &mut owner, 30).await;
-    assert_eq!(owner.shelf.0, after);
+    assert_eq!(owner.shelf.all(), after);
 }
 
 /// "3 / 3" was seen, and by the time that is told he has begun again.
@@ -377,11 +356,11 @@ async fn nobody_goes_on_over_a_word_of_his_that_waits() {
 #[tokio::test]
 async fn a_page_that_was_not_opened_is_still_to_be_opened() {
     let (mut runner, mut owner) = called(&ERRANDS[1]).await;
-    assert!(owner.shelf.0[0].gate(1).is_some_and(|gate| gate.was_led));
+    assert!(owner.shelf.all()[0].gate(1).is_some_and(|gate| gate.was_led));
     owner.is_locked = true;
     runner.make_way(&mut owner.shelf).expect("kept");
     runner.go_on(&mut owner).await.expect("kept");
-    assert_eq!((owner.led, owner.shelf.0[0].gate(1).map(|gate| gate.was_led)), (1, Some(false)));
+    assert_eq!((owner.led, owner.shelf.all()[0].gate(1).map(|gate| gate.was_led)), (1, Some(false)));
     // he is not at a page that could not be opened, so what is planned does not wait for him
     assert!(!runner.is_undisturbed(&owner.shelf, owner.now));
     // nothing goes on until the lock changes, and then it is opened
@@ -389,7 +368,7 @@ async fn a_page_that_was_not_opened_is_still_to_be_opened() {
     owner.is_locked = false;
     runner.wake();
     runner.go_on(&mut owner).await.expect("kept");
-    assert_eq!((owner.led, owner.shelf.0[0].gate(1).map(|gate| gate.was_led)), (2, Some(true)));
+    assert_eq!((owner.led, owner.shelf.all()[0].gate(1).map(|gate| gate.was_led)), (2, Some(true)));
 }
 
 #[tokio::test]

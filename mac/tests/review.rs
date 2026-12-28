@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use freefall::ax::archive::{self, ObjectRef, Request};
 use freefall::ax::session::{self, Companion, Session};
-use freefall::ax::{AxError, Element, Rect, Translator, traits, wire};
+use freefall::ax::{AxError, Element, Rect, Translator, blank, traits, wire};
 use freefall::brain::{Brain, BrainError, Thinker};
 use freefall::core::guard::{Record, Verdict, judge, risk_of_control};
 use freefall::core::provider::SONNET;
@@ -16,18 +16,11 @@ use tokio::io::{AsyncWriteExt, DuplexStream};
 
 fn button(label: &str, y: f64, height: f64) -> Element {
     Element {
-        object: ObjectRef { pid: 1, id: y as u64, is_app: false },
-        parent: None,
-        depth: 0,
         label: label.into(),
-        value: String::new(),
-        placeholder: String::new(),
-        identifier: String::new(),
         frame: Rect { x: 0.0, y, width: 440.0, height },
         kind: 9,
         traits: traits::BUTTON,
-        is_focused: false,
-        children: Vec::new(),
+        ..blank(ObjectRef { pid: 1, id: y as u64, is_app: false })
     }
 }
 

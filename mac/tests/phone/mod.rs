@@ -16,7 +16,7 @@ use freefall::core::order::Order;
 use freefall::phone::{PhoneError, Spot};
 use freefall::ports::Device;
 use scene::Scene;
-use tokio::sync::{Notify, watch};
+use tokio::sync::watch;
 use tokio::time::Instant;
 
 mod home;
@@ -118,8 +118,7 @@ impl Moment {
 pub struct Fate {
     faults: Vec<Fault>,
     moments: Mutex<Vec<Moment>>,
-    is_dead: AtomicBool,
-    dead: Notify,
+    is_dead: watch::Sender<bool>,
     is_cut: AtomicBool,
     is_silent: AtomicBool,
     is_interrupted: watch::Sender<bool>,
@@ -141,7 +140,7 @@ struct Gone;
 
 impl Fate {
     pub fn new(faults: &[Fault]) -> Arc<Self> {
-        Arc::new(Self { faults: faults.to_vec(), moments: Mutex::default(), is_dead: AtomicBool::new(false), dead: Notify::new(), is_cut: AtomicBool::new(false), is_silent: AtomicBool::new(false), is_interrupted: watch::Sender::new(false) })
+        Arc::new(Self { faults: faults.to_vec(), moments: Mutex::default(), is_dead: watch::Sender::new(false), is_cut: AtomicBool::new(false), is_silent: AtomicBool::new(false), is_interrupted: watch::Sender::new(false) })
     }
 
     pub fn faults(&self) -> &[Fault] {
@@ -155,19 +154,15 @@ impl Fate {
 
     /// Resolves when this Mac stops.
     pub async fn death(&self) {
-        while !self.is_dead.load(Ordering::SeqCst) {
-            self.dead.notified().await;
-        }
+        let _ = self.is_dead.subscribe().wait_for(|is_dead| *is_dead).await;
     }
 
     fn die(&self) {
-        self.is_dead.store(true, Ordering::SeqCst);
-        self.dead.notify_waiters();
-        self.dead.notify_one();
+        self.is_dead.send_replace(true);
     }
 
     pub fn is_dead(&self) -> bool {
-        self.is_dead.load(Ordering::SeqCst)
+        *self.is_dead.borrow()
     }
 
     /// For what does not wait, such as writing to the disk. Returns the number of the moment.
@@ -448,11 +443,11 @@ impl State {
         match command {
             Command::Show(Place::Home) => self.open(HOME, None),
             Command::Show(panel @ (Place::Controls | Place::Notifications)) => self.panel = Some(*panel),
-            Command::Show(place) => {
+            Command::Show(Place::Apps) => {
                 self.front = HOME.to_owned();
                 // the app that was in front lies to the right, and the one from before it in the middle
                 self.middle = usize::from(self.running.len() > 1);
-                self.go(if *place == Place::Apps { SWITCHER } else { "denetim" });
+                self.go(SWITCHER);
             }
             other => self.facts.push(format!("komut: {other:?}")),
         }
@@ -718,7 +713,7 @@ impl State {
             (_, Some(link)) if link.contains("/randevu") => Some("randevu".into()),
             (_, Some(link)) if link.contains("/kasa") => Some("kasa".into()),
             (SAFARI, Some(link)) if link.contains("/kosullar") => Some("kosullar".into()),
-            (SAFARI, Some(link)) if link.contains("ornek.fi") && !link.contains("/iletisim") && !link.contains("/sepet") && !link.contains("/kasa") => Some("ornek.fi".into()),
+            (SAFARI, Some(link)) if link.contains("ornek.fi") && !link.contains("/iletisim") && !link.contains("/sepet") => Some("ornek.fi".into()),
             (_, Some(link)) if link.contains("/iletisim") => Some("form".into()),
             (_, Some(link)) if link.contains("/sepet") => Some("sepet".into()),
             (SETTINGS, Some(link)) if SWITCHES.iter().any(|(part, ..)| link.contains(part)) => SWITCHES.iter().find(|(part, ..)| link.contains(part)).map(|(part, ..)| format!("anahtar:{part}")),

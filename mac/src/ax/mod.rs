@@ -332,7 +332,7 @@ fn element(object: ObjectRef, answer: &Data) -> Element {
     }
 }
 
-fn blank(object: ObjectRef) -> Element {
+pub fn blank(object: ObjectRef) -> Element {
     Element {
         object,
         parent: None,

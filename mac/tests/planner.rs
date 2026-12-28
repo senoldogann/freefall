@@ -65,15 +65,15 @@ async fn claude() -> Brain {
     claude
 }
 
-async fn answer(case: &Case) -> (Vec<String>, u128, u128) {
-    answer_on(case, &catalog()).await
+async fn answer(said: &str) -> (Vec<String>, u128, u128) {
+    answer_on(said, &catalog()).await
 }
 
-async fn answer_on(case: &Case, catalog: &Catalog) -> (Vec<String>, u128, u128) {
+async fn answer_on(said: &str, catalog: &Catalog) -> (Vec<String>, u128, u128) {
     let around = Surroundings { now: "Friday 2026-12-25 10:12", plans: &[], facts: &[], before: "", maps: "", view: View::Screen(HOME) };
     let mut claude = claude().await;
     let start = Instant::now();
-    claude.ask(&prompt::opening(case.said, "Turkish", &catalog.names(), &catalog.links(), &around), None).await.expect("asked");
+    claude.ask(&prompt::opening(said, "Turkish", &catalog.names(), &catalog.links(), &around), None).await.expect("asked");
     let (mut lines, mut first) = (Vec::new(), 0);
     while let Some(line) = claude.next_line().await.expect("an answer") {
         if lines.is_empty() {
@@ -445,8 +445,8 @@ fn is_one_name(a: &str, b: &str) -> bool {
 async fn people_are_told_from_everything_else() {
     let cases: Requests = serde_json::from_str(include_str!("planner/people.json")).expect("the cases can be read");
     let ask = |case: Named| async move {
-        let said: &'static str = case.said.leak();
-        let (lines, _, _) = answer_on(&Case { said, apps: &[], times: 1 }, &full_catalog()).await;
+        let (lines, _, _) = answer_on(&case.said, &full_catalog()).await;
+        let said = case.said;
         let marked: Vec<String> = lines.iter().filter_map(|line| action::parse(line).ok()).flat_map(|action| action.people()).fold(Vec::new(), |found, name| if found.contains(&name) { found } else { [found, vec![name]].concat() });
         (said, case.people, marked, lines)
     };
@@ -497,7 +497,7 @@ async fn the_nearest_place_needs_no_screen() {
         ("Yakındaki eczane adında bir not yaz", "", true),
     ];
     let ask = |(said, first, goes_on): (&'static str, &'static str, bool)| async move {
-        let (lines, _, _) = answer(&Case { said, apps: &[], times: 1 }).await;
+        let (lines, _, _) = answer(said).await;
         let is_near = lines.first().is_some_and(|line| line.starts_with("near "));
         let is_right = if first.is_empty() { !is_near } else { lines.first().is_some_and(|line| line.starts_with(first)) && (lines.len() > 1) == goes_on };
         (said, is_right, lines)
@@ -538,7 +538,7 @@ async fn a_question_to_the_internet_is_one_line() {
         ("istanbulda akşam ezanı kaçtaysa o saate alarm kur", true),
     ];
     let ask = |(said, goes_on): (&'static str, bool)| async move {
-        let (lines, _, _) = answer(&Case { said, apps: &[], times: 1 }).await;
+        let (lines, _, _) = answer(said).await;
         let is_web = lines.first().is_some_and(|line| line.starts_with("web "));
         // more than one step may as well be a job
         let is_right = if goes_on { lines.len() > 1 || lines.iter().any(|line| line.starts_with("part ")) } else { is_web && lines.len() == 1 };

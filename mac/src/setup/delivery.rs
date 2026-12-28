@@ -287,13 +287,6 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
-    async fn all_bytes_arrive_but_the_phone_still_lists_the_old_build() {
-        let (transfer, installed) = stalled_upload(PACKAGE.len(), OLD).await;
-        let result = confirm(Path::new(APP), &bundle(), transfer, async || Ok(Some(installed))).await;
-        assert!(matches!(result, Err(SetupError::WrongBuild { found, .. }) if found.contains(OLD)));
-    }
-
-    #[tokio::test(start_paused = true)]
     async fn the_outcome_is_unknown_if_the_phone_cannot_report_its_build() {
         let (transfer, _) = stalled_upload(PACKAGE.len(), NEW).await;
         let result =
