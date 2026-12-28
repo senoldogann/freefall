@@ -160,6 +160,11 @@ pub fn is_confirmation(label: &str) -> bool {
     CONFIRMATIONS.iter().any(|word| name == format!(" {word} "))
 }
 
+/// They open a list of what was paid or ordered, if nothing else stands on them.
+const LISTS: [&str; 15] = [
+    "odemeler", "odemelerim", "odeme gecmisi", "siparisler", "siparislerim", "siparis gecmisi", "abonelikler", "aboneliklerim", "orders", "my orders", "order history", "payments", "payment history", "subscriptions", "tilaukset",
+];
+
 /// "Ara" means both, to call and to search.
 const CALL_OR_SEARCH: &str = " ara ";
 /// Words in the names of apps in which a button of this name may call somebody instead of searching. One too many costs a question to the judge.
@@ -256,6 +261,9 @@ pub fn risk_of_control(label: &str, screen: &Screen) -> Option<Risk> {
     }
     // "İzin Verme" gives nothing
     if [" izin verme ", " don t allow "].iter().any(|no| name.contains(no)) {
+        return None;
+    }
+    if LISTS.contains(&name.trim()) {
         return None;
     }
     if let Some(risk) = ALL.into_iter().find(|risk| risk.is_in(&name)) {
@@ -730,5 +738,16 @@ mod tests {
         assert_eq!([Role::Switch, Role::Slider, Role::Wheel, Role::Stepper].map(|role| limits.allow_pressing(role)), [false; 4]);
         let empty = Limits { may_change: false, apps: Some(Vec::new()) };
         assert_eq!([limits.allow_app("fixture.app"), limits.allow_app("fixture.other"), empty.allow_app("fixture.app")], [true, false, false]);
+    }
+
+    /// Whoever only looks whether something was paid could not open the page that shows it, and nobody has to agree to a list.
+    #[test]
+    fn a_list_of_payments_is_no_payment() {
+        for name in ["Ödemeler", "Siparişlerim", "SİPARİŞLER", "Aboneliklerim", "Ödeme Geçmişi", "Orders", "My orders", "Payment history"] {
+            assert_eq!(risk_of_control(name, &Screen::default()), None, "{name}");
+        }
+        for name in ["Ödeme yap", "Ödemeyi tamamla", "Siparişi ver", "Ödemeleri onayla", "Siparişlerimi öde", "Abone ol", "Order", "Pay", "Transfer"] {
+            assert_eq!(risk_of_control(name, &Screen::default()), Some(Risk::Pay), "{name}");
+        }
     }
 }
