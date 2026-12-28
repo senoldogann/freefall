@@ -4,6 +4,7 @@ use std::time::Duration;
 
 use tokio::time::Instant;
 
+use super::press::WRITES_ITS_SUM;
 use super::{Agent, Moving, Next, QUIET, QUIET_SCROLL, Stop, refuse};
 use crate::ax::Act;
 use crate::core::action::Direction;
@@ -101,10 +102,19 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         Ok(())
     }
 
+    /// A page that was only opened, or that came of a press, is read before it is scrolled away: what it costs may stand at its top. Returns whether
+    /// it has only just come, for some write that a moment later.
+    async fn read_what_came(&mut self) -> Result<bool, Stop> {
+        let Some(since) = self.moving.as_ref().map(|moving| moving.since).filter(|_| self.now.items.is_empty() || self.passed.is_unread()) else { return Ok(false) };
+        self.rest().await?;
+        Ok(since.elapsed() < WRITES_ITS_SUM)
+    }
+
     /// Moves by a page. The phone says itself when a list has ended; where it knows no list, a finger may still move
     /// the page if `may_drag`.
     pub(super) async fn scroll(&mut self, direction: Direction, may_drag: bool) -> Result<bool, Stop> {
-        self.passed = std::mem::take(&mut self.passed).scrolled(&self.now, &[]);
+        let is_hurried = self.read_what_came().await?;
+        self.passed = std::mem::take(&mut self.passed).scrolled(&self.now, &[], is_hurried);
         let act = if direction == Direction::Down { Act::PageDown } else { Act::PageUp };
         if let Some(anchor) = watch::anchor(&self.now)
             && self.act_seen(anchor, act, QUIET_SCROLL).await?
@@ -128,6 +138,7 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
     /// Goes on page by page and returns all that stands there and was not seen yet, without anybody thinking in between.
     pub(super) async fn read_on(&mut self, direction: Direction, pages: usize) -> Result<String, Stop> {
         let is_seen = !self.is_unseen;
+        let is_hurried = self.read_what_came().await?;
         self.rest().await?;
         let here = if is_seen { Vec::new() } else { screen::lines(&self.now) };
         let Pages { found, now, is_all, has_gap } = match self.phone.read_on(self.task.words, self.now.clone(), direction, pages, MOST_READ).await {
@@ -140,7 +151,7 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
             Err(error) => return Err(error.into()),
         };
         self.steps.push(Step::Scrolled);
-        self.passed = std::mem::take(&mut self.passed).scrolled(&self.now, &found);
+        self.passed = std::mem::take(&mut self.passed).scrolled(&self.now, &found, is_hurried);
         self.is_unseen |= !screen::reads_the_same(&self.now, &now);
         self.now = now;
         let found = if direction == Direction::Down { [here, found].concat() } else { [found, here].concat() };

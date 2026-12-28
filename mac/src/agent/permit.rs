@@ -79,7 +79,17 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
     /// What was pressed when the line broke may have worked, whatever stands on it. And what a button takes may stand where nobody sees it any more.
     pub(super) fn risk_after_a_break(&self, risk: Option<Risk>, control: &str) -> Option<Risk> {
         let is_paid = || !self.passed.taken_by(control, false, &self.now).is_empty();
-        risk.or_else(|| self.task.book.was_pressed_last(control).then_some(Risk::React)).or_else(|| is_paid().then_some(Risk::Pay)).or_else(|| self.is_unfinished(control).then_some(Risk::Commit))
+        risk.or_else(|| self.task.book.was_pressed_last(control).then_some(Risk::React)).or_else(|| is_paid().then_some(Risk::Pay)).or_else(|| self.nothing_known(control).map(|_| Risk::Commit))
+    }
+
+    /// Why nobody can say what a press of this name confirms, if it may be something. He reads it on his card, too.
+    fn nothing_known(&self, name: &str) -> Option<&'static str> {
+        let is_unknown = || stakes::is_grave(name) && stakes::of(name, None, &self.now).is_none() && self.passed.taken_by(name, false, &self.now).is_empty();
+        match () {
+            () if self.is_unfinished(name) => Some("sayfa hâlâ yükleniyor, tutarı göremedim"),
+            () if self.passed.is_hurried && is_unknown() => Some("sayfanın başını okuyamadım, orada bir tutar olabilir"),
+            () => None,
+        }
     }
 
     /// Whether the page still loads and does not say what a press of this name confirms.
@@ -95,14 +105,19 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
             // a place on a picture of which the list knows nothing may be the button
             let is_unknown = pressed.name.trim().is_empty() && pressed.object.is_none();
             let read: Reading = if is_unknown { stakes::beside_a_total } else { stakes::of };
-            let (stakes, above, is_unfinished) = (read(pressed.name, pressed.object, &self.now), self.passed.taken_by(pressed.name, risk == Some(Risk::Pay), &self.now), self.is_unfinished(pressed.name));
+            let (stakes, above, missing) = (read(pressed.name, pressed.object, &self.now), self.passed.taken_by(pressed.name, risk == Some(Risk::Pay), &self.now), self.nothing_known(pressed.name));
             let above = above.into_iter().map(|sum| if self.passed.may_be_old { format!("{sum} (yukarıda, değişmiş olabilir)") } else { sum }).collect::<Vec<_>>();
-            (stakes.is_some() || !above.is_empty() || is_unfinished).then_some(Seen { stakes, above, is_unfinished, pressed, read })
+            (stakes.is_some() || !above.is_empty() || missing.is_some()).then_some(Seen { stakes, above, missing, pressed, read })
         });
         if self.passed.may_be_old && !self.passed.is_told && confirmed.as_ref().is_some_and(|seen| !seen.above.is_empty()) {
             // once: then he is asked about what is known, and hears that it may be old
             self.passed.is_told = true;
             return refuse("this press did not happen: what it takes stands further up on the page, and something was pressed since, so that may be another sum now. Scroll up until you see it, then come back and press again");
+        }
+        if self.passed.is_hurried && !self.passed.is_told && confirmed.as_ref().is_some_and(|seen| seen.missing.is_some()) {
+            // once: then whoever judges is told that nobody has read it
+            self.passed.is_told = true;
+            return refuse("this press did not happen: the page was scrolled away before anybody could read its top, and what this confirms may stand there. Scroll up to the top and look, then come back and press again");
         }
         let risk = risk.or(confirmed.as_ref().map(|seen| if seen.is_money() { Risk::Pay } else { Risk::Commit }));
         // a second press after a lost answer must not pass for the "really?" of iOS
@@ -124,7 +139,7 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
             self.ask_consent(risk, self.task.book.times(risk), control, confirmed).await?;
         } else if let Verdict::Ask(risk, times) = guard::judge(risk, &self.record) {
             // "Öde" says itself what it does, and he sees how much
-            let around = pressed.filter(|_| risk == Risk::Pay).map(|pressed| Seen { stakes: stakes::around(pressed.name, pressed.object, &self.now), above: Vec::new(), is_unfinished: false, pressed, read: stakes::around }).filter(Seen::is_money);
+            let around = pressed.filter(|_| risk == Risk::Pay).map(|pressed| Seen { stakes: stakes::around(pressed.name, pressed.object, &self.now), above: Vec::new(), missing: None, pressed, read: stakes::around }).filter(Seen::is_money);
             self.ask_consent(risk, times + self.task.book.times(risk), control, around).await?;
         }
         // he may have stopped it while the control was looked for
@@ -244,7 +259,7 @@ pub(super) struct Seen<'a> {
     stakes: Option<Stakes>,
     /// Sums that stood further up, or on the page before.
     above: Vec<String>,
-    is_unfinished: bool,
+    missing: Option<&'static str>,
     pressed: Pressed<'a>,
     read: Reading,
 }
@@ -265,8 +280,8 @@ impl Seen<'_> {
     }
 
     fn text(&self) -> String {
-        if self.is_unfinished {
-            return "nothing yet, the page is still loading".into();
+        if let Some(missing) = self.missing {
+            return missing.into();
         }
         self.above.iter().cloned().chain(self.stakes.as_ref().map(Stakes::text)).collect::<Vec<_>>().join(" · ")
     }
