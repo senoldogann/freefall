@@ -117,12 +117,12 @@ line 3 is one day of his and runs beside it, and line 4 keeps its date, because 
       between today's app and TestFlight (b), and how English gets in (line 9; research_notes/2026-12-27-english-inventory.md). In December 2026
       Apple took down two apps that gave such tools their tunnel, for a reason nobody could show us; ours is part of the app. That makes the question to the review more urgent, not another way.
    c. The brain on the phone: the agent of `mac/` runs there, Claude is asked with a key or the credits of the plan. Until then the phone does by itself what needs no
-      thought: abilities and opening apps. Who thinks is chosen on the page "Beyin"; the Claude app through its intent "Ask Claude" is tried first, because it counts
-      toward the owner's plan (does it give its text back, unseen, and how fast).
+      thought: abilities and opening apps. Who thinks is chosen on the page "Beyin". The Claude app through its intent "Ask Claude" is dropped: the consumer terms
+      forbid it to an app, and a key of the owner's can use the credits of his plan (research_notes/2026-12-28-who-thinks-on-the-phone.md).
       Built 2026-12-28 (research_notes/2026-12-28-agent-in-the-app.md on #206): the agent runs inside the app over the hands of the tunnel, where no Mac was ever paired. Requests that need no
       thought are done in a simulator, and those that do with a made-up model. Nobody thinks there yet. No sanctioned way was found for an app to think on the subscription; Max, Ultra and Team
       plans carry monthly credits for the interface with a key. In this order: on the phone with a made-up model (time, memory, awake behind another app), a book that lasts inside the app,
-      then Claude with a key of the owner's and a limit: he said yes on 2026-12-28, the sums are still his to name.
+      then Claude with a key of the owner's and a limit: he said yes on 2026-12-28, $0.50 for a request and $5 for a day to begin with.
    d. Habits, memory, plans and jobs move to the phone. The Mac stays possible and is not needed.
    After a restart of the phone the app leads him through the way in.
 7. The Dynamic Island that stays open, in the design the owner chooses. Then the vault: he said yes to its pages on 2026-12-27, if they fit the look of the app and
