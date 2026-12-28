@@ -13,6 +13,7 @@ use freefall::core::command::{Command, Place, TextSize};
 use freefall::core::conceal;
 use freefall::core::layout::Installed;
 use freefall::core::order::Order;
+use freefall::core::screen::Screen;
 use freefall::phone::{PhoneError, Spot};
 use freefall::ports::Device;
 use scene::Scene;
@@ -323,6 +324,9 @@ struct State {
     scrolled: usize,
     /// How often a page was moved, by whatever way.
     moves: usize,
+    /// How often the screen was read, and how often something was pressed or a page moved.
+    looks: usize,
+    presses: usize,
     /// When our alarms ring, with the day.
     rings: Vec<jiff::civil::DateTime>,
     focused: Option<String>,
@@ -841,6 +845,16 @@ impl World {
         lock(&self.0).moves
     }
 
+    /// How often the screen was read.
+    pub fn looks(&self) -> usize {
+        lock(&self.0).looks
+    }
+
+    /// How often something was pressed or a page was scrolled.
+    pub fn presses(&self) -> usize {
+        lock(&self.0).presses
+    }
+
     /// How often something happened.
     pub fn count(&self, fact: &str) -> usize {
         lock(&self.0).facts.iter().filter(|other| other.contains(fact)).count()
@@ -1098,12 +1112,15 @@ impl Eyes {
         Some(match action {
             5 => {
                 let rows = state.rows();
+                state.presses += 1;
                 let did = state.press(row.does, &row.label);
                 if page != state.page() {
                     state.leaving = Some(Leaving { page, rows, since: Instant::now() });
                 }
                 did
             }
+            1 if row.traits & traits::ADJUSTABLE != 0 => state.roll(&row, -1),
+            3 if row.traits & traits::ADJUSTABLE != 0 => state.roll(&row, 1),
             6 if page == SWITCHER => {
                 let at = state.running.iter().position(|app| *app == row.label).unwrap_or_default();
                 // the card to the right does not hear it
@@ -1120,11 +1137,13 @@ impl Eyes {
             6 if state.scrolled < last => {
                 state.scrolled = (state.scrolled + ROWS_ON_A_PAGE - 2).min(last);
                 state.moves += 1;
+                state.presses += 1;
                 true
             }
             12 if state.scrolled > 0 => {
                 state.scrolled = state.scrolled.saturating_sub(ROWS_ON_A_PAGE - 2);
                 state.moves += 1;
+                state.presses += 1;
                 true
             }
             _ => false,
@@ -1212,6 +1231,11 @@ impl SimulatedPhone {
 impl Device for SimulatedPhone {
     type Eyes = Eyes;
     type Typing = String;
+
+    async fn read_front(&self, owner: &str, last: &Screen) -> Result<Screen, AxError> {
+        lock(&self.eyes.state).looks += 1;
+        Ok(freefall::agent::shown(self, freefall::ax::read_front(self.eyes(), &last.skeleton).await?, owner))
+    }
 
     fn is_in_reach(&self) -> bool {
         true

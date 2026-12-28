@@ -73,6 +73,14 @@ struct WithoutMacTests {
 
 @Suite("What he hears when the Mac is not there for a request")
 struct GoneTests {
+    @Test("that a request goes on later is said once for it, however often the line goes")
+    func promise() {
+        #expect(Gone.isNews("a", after: nil))
+        #expect(!Gone.isNews("a", after: "a"))
+        #expect(Gone.isNews("b", after: "a"))
+        #expect(Gone.isNews(nil, after: nil))
+    }
+
     @Test("a request waits for eight seconds and one that the Mac has for two minutes, however long the app has slept meanwhile", arguments: [(0, false), (7, false), (8, true), (3600, true)])
     func waits(seconds: Int, isOver: Bool) {
         let lost = ContinuousClock.now

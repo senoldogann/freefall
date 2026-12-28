@@ -31,9 +31,7 @@ impl Phone {
     pub async fn open(&mut self, bundle_id: &str, link: Option<&str>) -> Result<i64, PhoneError> {
         self.expect(None);
         // while apps change places questions get stuck behind a tree, and nobody else sorts the sessions out during a job
-        if self.companion.has_left() {
-            self.settle().await;
-        }
+        self.settle_if_left().await;
         if link.is_none()
             && let Some(process) = self.is_open(bundle_id).await
         {

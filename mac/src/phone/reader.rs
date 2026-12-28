@@ -152,6 +152,13 @@ impl Phone {
         }
     }
 
+    /// The same for whoever has no time to wait for it.
+    pub async fn settle_if_left(&mut self) {
+        if self.companion.has_left() {
+            self.settle().await;
+        }
+    }
+
     /// Call now and then while nobody waits for anything, because the eyes may be exchanged for others. If iOS builds trees of
     /// the screen all the same, a new pair of sessions ends that.
     pub async fn quieten(&mut self, way: &mut Way) -> Result<(), PhoneError> {

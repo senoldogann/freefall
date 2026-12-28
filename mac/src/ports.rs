@@ -42,6 +42,10 @@ pub trait Device: Sized {
     fn act(&self, object: ObjectRef, act: Act, _owner: &str, _last: &Screen, _quiet: Duration) -> impl Future<Output = Result<(bool, Option<Looked>), AxError>> {
         async move { Ok((crate::ax::act(self.eyes(), object, act).await?, None)) }
     }
+    /// Turns a wheel, slider or stepper that shows `from` until it shows `wanted`, and returns what it shows in the end.
+    fn turn(&self, object: ObjectRef, from: &str, wanted: &str) -> impl Future<Output = Result<String, AxError>> {
+        crate::watch::turn(self.eyes(), object, from, wanted)
+    }
     /// Reads on from the page `now`, page by page.
     fn read_on(&mut self, owner: &str, now: Screen, direction: Direction, pages: usize, most: usize) -> impl Future<Output = Result<Pages, PhoneError>> {
         crate::watch::read_on(self, owner, now, direction, pages, most)
@@ -165,7 +169,7 @@ impl Device for Phone {
 
     async fn picture(&mut self) -> Result<Vec<u8>, PhoneError> {
         self.be_there().await;
-        self.small_picture().await
+        Ok(self.small_picture().await?.0)
     }
 
     async fn perform(&mut self, command: &Command) -> Result<bool, PhoneError> {

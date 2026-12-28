@@ -16,10 +16,10 @@ use crate::core::action::Direction;
 use crate::core::command::{Command, Place};
 use crate::core::conceal::{self, Concealed};
 use crate::core::layout::Installed;
-use crate::core::screen::Screen;
+use crate::core::screen::{Screen, has_reached};
 use crate::phone::{PhoneError, Spot};
 use crate::ports::Device;
-use crate::watch::{Looked, Pages, Until, Wait};
+use crate::watch::{self, Looked, Pages, Until, Wait};
 
 /// Serializable form of `ax::Request` (`params` uses `String` keys instead of `&'static str`).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -63,6 +63,13 @@ impl WireRequest {
     }
 }
 
+/// What a wheel shows and what it is to show.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Turning {
+    pub from: String,
+    pub wanted: String,
+}
+
 /// One operation the Mac asks the phone's local Rust engine to execute.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "op", rename_all = "snake_case")]
@@ -71,7 +78,9 @@ pub enum BridgeOp {
     /// Does something, and looks if it was done.
     Act { request: WireRequest, skeleton: Skeleton, asks_for_code: bool, until: Until },
     ReadPanel { panel: Place, asks_for_code: bool },
-    AxAsk { request: WireRequest },
+    /// With `turning` the request is the first step of a wheel, and the phone goes on until it is there. An app from before 2026-12-28 does
+    /// that one step only.
+    AxAsk { request: WireRequest, #[serde(default, skip_serializing_if = "Option::is_none")] turning: Option<Turning> },
     ReopenEyes,
     /// Reads on from the page in front, at most so many pages and letters.
     ReadOn { direction: Direction, pages: usize, most: usize, asks_for_code: bool },
@@ -91,6 +100,8 @@ pub enum BridgeOp {
     Arrange { layout_xml: String },
     IsLocked,
     Apps,
+    /// The Mac has just had the screen reader started anew, and iOS starts none twice within ten seconds. Nobody waits for the answer.
+    SpareReader,
 }
 
 impl BridgeOp {
@@ -106,6 +117,8 @@ impl BridgeOp {
             Self::GoTo { .. } => "going to an app",
             Self::TypeText { .. } => "typing",
             Self::Perform { .. } => "a command",
+            Self::Picture => "a picture",
+            Self::AxAsk { turning: Some(_), .. } => "turning a wheel",
             _ => "something else",
         }
     }
@@ -124,6 +137,8 @@ pub enum BridgeReply {
     Panel { screen: Option<Screen>, secrets: Vec<ObjectRef> },
     Read { found: Vec<String>, screen: Screen, secrets: Vec<ObjectRef>, is_all: bool, #[serde(default)] has_gap: bool },
     Ax { response: Response },
+    /// What a wheel shows after it was turned.
+    Turned { value: String },
     Picture { image_b64: String },
     HomeScreen { layout_xml: String, installed: Vec<Installed> },
     Apps { apps: Vec<crate::core::catalog::App> },
@@ -235,7 +250,7 @@ fn ax_bridge(text: String) -> PhoneError {
 
 impl Translator for BridgeEyes {
     async fn ask(&self, request: Request) -> Result<Response, AxError> {
-        decode_ax(self.sender.call(BridgeOp::AxAsk { request: request.into() }).await, |reply| match reply {
+        decode_ax(self.sender.call(BridgeOp::AxAsk { request: request.into(), turning: None }).await, |reply| match reply {
             BridgeReply::Ax { response } => Some(response),
             _ => None,
         })
@@ -324,6 +339,22 @@ impl Device for BridgeDevice {
             self.record_secrets(secrets);
             Some((was_done, screen.map(|screen| Looked { screen, is_still })))
         })
+    }
+
+    async fn turn(&self, object: ObjectRef, from: &str, wanted: &str) -> Result<String, AxError> {
+        let first = ax::acting(object, watch::toward(from, wanted));
+        let turning = Turning { from: from.to_owned(), wanted: wanted.to_owned() };
+        let turned = decode_ax(self.sender.call(BridgeOp::AxAsk { request: first.into(), turning: Some(turning) }).await, |reply| match reply {
+            BridgeReply::Turned { value } => Some(Some(value)),
+            BridgeReply::Ax { .. } => Some(None),
+            _ => None,
+        })?;
+        if let Some(value) = turned {
+            return Ok(value);
+        }
+        // an app from before has made the first step only
+        let now = ax::look_at(&self.eyes, object).await?.value;
+        if has_reached(&now, wanted) { Ok(now) } else { watch::turn(&self.eyes, object, &now, wanted).await }
     }
 
     async fn read_on(&mut self, owner: &str, _now: Screen, direction: Direction, pages: usize, most: usize) -> Result<Pages, PhoneError> {

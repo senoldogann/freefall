@@ -89,7 +89,7 @@ impl Scene {
 
     /// Lines that lead to a page that is not there, or are of no kind there is.
     pub fn dead_ends(&self) -> Vec<String> {
-        const KINDS: [&str; 13] = ["title", "text", "button", "back", "off", "link", "tab", "field", "password", "search", "switch", "image", "spinner"];
+        const KINDS: [&str; 14] = ["title", "text", "button", "back", "off", "link", "tab", "field", "password", "search", "switch", "wheel", "image", "spinner"];
         let is_known = |step: &str| step.is_empty() || step.starts_with(['!', '+', '-']) || step.starts_with("say ") || step.starts_with("set ") || ["back", "clear", "unfocus", "pick", "turn"].contains(&step) || self.has_page(step.trim_start_matches('='));
         let lines = self.pages.iter().flat_map(|(name, page)| page.lines.iter().map(move |line| (name, line)));
         lines.flat_map(|(name, line)| {
@@ -145,6 +145,7 @@ fn nature(kind: &str) -> (i64, u64) {
         "password" => (50, traits::TEXT_FIELD),
         "search" => (45, traits::SEARCH_FIELD),
         "switch" => (40, traits::SWITCH),
+        "wheel" => (48, traits::ADJUSTABLE),
         "image" => (43, traits::IMAGE),
         "spinner" => (36, 0),
         other => panic!("nothing is called {other}"),
@@ -264,6 +265,13 @@ impl State {
         let value = if is_on { "0" } else { "1" };
         self.facts.push(format!("anahtar {label}: {value}"));
         self.turned.insert(label.to_owned(), value.into());
+    }
+
+    /// Moves a wheel by one, all the way round from 59 to 0.
+    pub(super) fn roll(&mut self, row: &Row, by: i64) -> bool {
+        let Some(now) = row.value.split_whitespace().next().and_then(|number| number.parse::<i64>().ok()) else { return false };
+        self.turned.insert(row.label.clone(), format!("{} dakika", (now + by).rem_euclid(60)));
+        true
     }
 
     /// Takes what is written into a field of the scene. False if this page is none of it.
