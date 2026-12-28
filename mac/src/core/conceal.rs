@@ -304,11 +304,13 @@ mod tests {
         let page = conceal(vec![field(50, "Parola", "••", 1.0), field(49, "Adres", "trendyol.com", 2.0), field(48, "IBAN TR33", "", 3.0), field(42, "0006 1005 1978 6457", "", 4.0), field(48, "8413 26", "", 5.0), field(48, "3 gün", "", 6.0)], &mut Secrets::default(), false);
         assert_eq!(page.elements[1].value, "trendyol.com");
         assert_eq!(page.elements[2..].iter().map(|element| element.label.as_str()).collect::<Vec<_>>(), ["IBAN TR33", "••••", "••••", "3 gün"]);
+        assert!(page.has_secret && page.has_masked_number, "both privacy indicators must follow the concealed page");
         let labels = |first: &str, second: &str| conceal(vec![field(48, first, "", 1.0), field(48, second, "", 2.0)], &mut Secrets::default(), false).elements[1].label.clone();
         assert_eq!((labels("iban tr33", "0006 1005"), labels("IBAN TR33-", "0006-1005")), ("••••".into(), "••••".into()));
         assert_eq!(labels("Kanal24", "12"), "12");
         // where there is no secret, nothing is hidden
         let page = conceal(vec![field(49, "Mesaj", "Geliyorum", 1.0)], &mut Secrets::default(), false);
         assert_eq!(page.elements[0].value, "Geliyorum");
+        assert!(!page.has_secret && !page.has_masked_number, "an ordinary message must not carry a privacy indicator");
     }
 }

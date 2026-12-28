@@ -201,10 +201,10 @@ impl Answer {
     /// Waits until the server begins to answer, but not forever.
     async fn begin(&mut self) -> Result<(), BrainError> {
         let begun = match self.asked.as_mut() {
-            Some(Asked(asked)) => tokio::time::timeout(TIME_TO_BEGIN, asked)
-                .await
-                .map_err(|_| BrainError::Silent)?
-                .unwrap_or_else(|error| Err(BrainError::Stopped(error.to_string()))),
+            Some(Asked(asked)) => match tokio::time::timeout(TIME_TO_BEGIN, asked).await {
+                Ok(begun) => begun.unwrap_or_else(|error| Err(BrainError::Stopped(error.to_string()))),
+                Err(_) => Err(BrainError::Silent),
+            },
             None => Err(BrainError::Stopped("nothing was asked".into())),
         };
         self.asked = None;
@@ -446,8 +446,11 @@ mod tests {
         });
         let mut chat = Chat::new(Endpoint { base, key: None, model: "some".into(), takes_effort: false }, "rules", None).expect("a chat");
         chat.ask("hi", None);
+        assert!(tokio::time::timeout(Duration::from_secs(290), chat.next_line()).await.is_err(), "a model that is being loaded is waited for");
         let told = tokio::time::timeout(Duration::from_secs(310), chat.next_line()).await.expect("a limit before the server begins");
         assert!(matches!(told, Err(BrainError::Silent)), "{told:?}");
+        // it is told once, and nobody waits for that answer again
+        assert!(matches!(tokio::time::timeout(Duration::from_secs(1), chat.next_line()).await, Ok(Ok(None))));
     }
 
     #[tokio::test]

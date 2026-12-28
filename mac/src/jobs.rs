@@ -57,9 +57,15 @@ pub fn find<'a>(jobs: &'a dyn Keep, id: &str) -> Option<&'a Job> {
     jobs.all().iter().find(|job| job.id == id)
 }
 
-/// The job that began with the same words and is not done yet.
-pub fn unfinished<'a>(jobs: &'a dyn Keep, words: &str, is_planned: bool) -> Option<&'a Job> {
-    jobs.all().iter().find(|job| !job.parts.is_empty() && job.is_planned == is_planned && fold(&job.words) == fold(words))
+/// The plan that began with the same words and is not done yet.
+pub fn unfinished<'a>(jobs: &'a dyn Keep, words: &str) -> Option<&'a Job> {
+    jobs.all().iter().find(|job| !job.parts.is_empty() && job.is_planned && fold(&job.words) == fold(words))
+}
+
+/// All that he asked for with these words and that is not done yet.
+fn same<'a>(jobs: &'a dyn Keep, words: &str) -> impl Iterator<Item = &'a Job> {
+    let words = fold(words);
+    jobs.all().iter().filter(move |job| !job.parts.is_empty() && !job.is_planned && fold(&job.words) == words)
 }
 
 /// The job that a request becomes if it takes several parts or the owner's own hand.
@@ -694,8 +700,10 @@ impl Runner {
         if self.waiting.as_ref().is_some_and(|call| call.part.is_some()) {
             return Ok(None);
         }
+        // done a second time it would be there twice, whether he says its words or "devam et"
+        let has_double = |job: &&Job| job.broke.is_some() && same(jobs, &job.words).any(|other| other.broke.is_none());
         let is_same = |job: &&Job| job.broke.is_some() && fold(&job.words) == fold(said);
-        let job = jobs.all().iter().rfind(|job| !job.parts.is_empty() && !job.is_planned && (job::goes_on(said) || is_same(job))).map(|job| job.renewed(now));
+        let job = jobs.all().iter().rfind(|job| !job.parts.is_empty() && !job.is_planned && (job::goes_on(said) || is_same(job)) && !has_double(job)).map(|job| job.renewed(now));
         let Some(job) = job else { return Ok(None) };
         self.waiting = None;
         self.wake();
@@ -716,19 +724,14 @@ impl Runner {
             self.answer(jobs, is_yes, now)?;
             return Ok(Some("Tamam."));
         }
-        // a question of a job is open, and that is no answer to it
-        if job::goes_on(said) && self.waiting.as_ref().is_some_and(|call| call.part.is_some()) {
-            return Ok(Some("Önce sorduğum soruya cevap ver: evet ya da hayır."));
-        }
-        // done a second time it would be there twice
-        if let Some(job) = unfinished(jobs, said, false) {
-            let renewed = (job.broke.is_some() && job.is_old(now)).then(|| job.renewed(now));
+        // done a second time it would be there twice; what broke off long ago goes on only by `take_up`
+        if same(jobs, said).any(|job| job.broke.is_none() || !job.is_old(now)) {
             self.wake();
-            if let Some(job) = renewed {
-                save(jobs, job)?;
-                return Ok(Some("Kaldığım yerden devam ediyorum."));
-            }
             return Ok(Some("Bunu zaten yapıyorum."));
+        }
+        // a question of a job is open, and that is no answer to it
+        if (job::goes_on(said) || same(jobs, said).next().is_some()) && self.waiting.as_ref().is_some_and(|call| call.part.is_some()) {
+            return Ok(Some("Önce sorduğum soruya cevap ver: evet ya da hayır."));
         }
         let last = jobs.all().iter().rfind(|job| !job.parts.is_empty()).map(|job| job.id.clone());
         match last.filter(|_| Need::Hand.answer(said) == Some(false)) {
@@ -963,5 +966,75 @@ mod receipt_tests {
         assert!(matches!(try_part(&mut crew, before.clone(), 1).await, Err(Broken::Off)));
         assert_eq!(crew.asked, [key]);
         assert_eq!(find(&crew.disk, "fixture"), Some(&before));
+    }
+}
+
+#[cfg(test)]
+mod record_tests {
+    use super::*;
+    use crate::store::Passing;
+
+    #[derive(Default)]
+    struct Counted {
+        disk: Passing,
+        writes: usize,
+    }
+
+    impl Keep for Counted {
+        fn all(&self) -> &[Job] { self.disk.all() }
+        fn replace(&mut self, jobs: Vec<Job>) -> Result<(), StoreError> {
+            self.disk.replace(jobs)?;
+            self.writes += 1;
+            Ok(())
+        }
+    }
+
+    fn ongoing(id: &str) -> Job {
+        Job::broken(id, "fixture request", "Freefall", "", (Vec::new(), Vec::new()), Vec::new(), DateTime::default())
+    }
+
+    #[test]
+    fn record_identity_and_missing_updates_are_noops() {
+        let mut jobs = Counted::default();
+        let first = ongoing("first");
+        let other = ongoing("other");
+        save(&mut jobs, first.clone()).expect("saved first");
+        save(&mut jobs, other.clone()).expect("saved other");
+        save(&mut jobs, first.clone()).expect("same record");
+        remove(&mut jobs, "missing").expect("missing record");
+        end(&mut jobs, "missing", "fixture", false).expect("missing record");
+        assert_eq!(jobs.writes, 2);
+        assert_eq!(jobs.all(), &[first.clone(), other.clone()]);
+
+        end(&mut jobs, "first", "fixture result", false).expect("ended first");
+        let ended = first.ended("fixture result", false);
+        assert_eq!(jobs.writes, 3);
+        assert_eq!(jobs.all(), &[ended, other.clone()]);
+        let outcome = find(&jobs, "first").and_then(|job| job.end.as_ref()).expect("terminal");
+        assert_eq!((outcome.text.as_str(), outcome.has_worked), ("fixture result", false));
+        end(&mut jobs, "first", "fixture result", false).expect("same result");
+        assert_eq!(jobs.writes, 3);
+
+        remove(&mut jobs, "first").expect("removed first");
+        assert_eq!(jobs.writes, 4);
+        assert_eq!(jobs.all(), &[other]);
+    }
+
+    #[test]
+    fn twenty_completed_records_and_ongoing_work_are_kept() {
+        let mut jobs = Passing::default();
+        let ongoing = ongoing("ongoing");
+        let ended: Vec<Job> = (0..21).map(|n| {
+            Job::new(&format!("completed-{n}"), "fixture request", false, Vec::new(), DateTime::default())
+                .ended(&format!("fixture result {n}"), n % 2 == 0)
+        }).collect();
+
+        save(&mut jobs, ended[0].clone()).expect("saved oldest");
+        save(&mut jobs, ongoing.clone()).expect("saved ongoing");
+        for finished in &ended[1..] {
+            save(&mut jobs, finished.clone()).expect("saved completed");
+        }
+        let expected: Vec<Job> = std::iter::once(ongoing).chain(ended.into_iter().skip(1)).collect();
+        assert_eq!(jobs.all(), expected.as_slice());
     }
 }

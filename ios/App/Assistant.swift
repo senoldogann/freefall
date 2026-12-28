@@ -34,6 +34,9 @@ enum Gone {
         lost.map { now - $0 >= (wasSent ? patienceForTheMac : patience) } ?? false
     }
 
+    /// Outside the line comes and goes. That a request goes on later he hears once, and `told` is the one for which he has heard it last.
+    static func isNews(_ request: String?, after told: String?) -> Bool { request == nil || request != told }
+
     /// `wasTaken`: the Mac has said something about it, so it is certain that it came there.
     static func text(isJob: Bool, wasSent: Bool, wasTaken: Bool, hasMac: Bool) -> String {
         if isJob || wasTaken { return "Mac'inle bağlantı koptu. Bağlanınca kaldığım yerden sürdüreceğim." }
@@ -874,6 +877,9 @@ final class Assistant {
         }
     }
 
+    /// The request for which he has heard that it goes on once the Mac is back.
+    @ObservationIgnored private var promised: String?
+
     /// Whether this is about the job that the Mac keeps, and goes on with when it is back.
     private var isOfJob: Bool { job != nil && (errand == nil || errand?.id.uuidString == job?.id) }
 
@@ -997,7 +1003,8 @@ final class Assistant {
         lostAt = start
         waiting = Task {
             var (isTold, isPromised) = (false, false)
-            while !Gone.isTooLate(since: start, at: .now, wasSent: wasSent) {
+            // a job is with the Mac, however this phone came to wait for it
+            while !Gone.isTooLate(since: start, at: .now, wasSent: wasSent || isOfJob) {
                 // a bell can get lost, and a Mac that was busy when it rang does not come by itself
                 link.open()
                 try? await Task.sleep(for: .milliseconds(700))
@@ -1010,9 +1017,14 @@ final class Assistant {
                 if !isPromised, isOfJob || wasTaken, ContinuousClock.now - start > Gone.patience {
                     isPromised = true
                     show(.working, "Bağlantı koptu, gelince sürdüreceğim")
+                    let request = errand?.id.uuidString ?? job?.id
+                    guard Gone.isNews(request, after: promised) else { continue }
+                    promised = request
                     await mouth.say("Bağlantı koptu. Gelince sürdüreceğim.")
                 }
             }
+            // whoever ended the wait while that was said speaks next
+            guard !Task.isCancelled else { return }
             stopWaiting()
         }
     }
