@@ -64,7 +64,8 @@ private let noon = format.date(from: "2026-12-24 13:10")!
     ("Yarın 07.30'a alarm kurar mısın", "alarm 2026-12-25 07:30"),
     ("Beni altı buçukta uyandır", "alarm 2026-12-25 06:30"),
     ("Beni yarın sekize çeyrek kala uyandır lütfen", "alarm 2026-12-25 07:45"),
-    ("Bire çeyrek kala alarm kur", "alarm 2026-12-25 12:45"),
+    ("Bire çeyrek kala alarm kur", "alarm 2026-12-25 00:45"),
+    ("Yarın bire çeyrek kala alarm kur", "alarm 2026-12-25 12:45"),
     ("Öğlen bire çeyrek kala alarm kur", "alarm 2026-12-25 12:45"),
     ("Gece bire çeyrek kala alarm kur", "alarm 2026-12-25 00:45"),
     ("Sabah bire çeyrek kala alarm kur", "alarm 2026-12-25 00:45"),
@@ -194,6 +195,12 @@ func understands(sentence: String, expected: String) {
 ])
 func knowsWhatIsStillToCome(sentence: String, expected: String) {
     #expect(short(Reflex(calendar: calendar).order(for: sentence, now: noon)) == expected)
+}
+
+/// The next one, as a clock on the wall would show it.
+@Test(arguments: [("2026-12-25 00:10", "2026-12-25 00:45"), ("2026-12-25 10:00", "2026-12-25 12:45"), ("2026-12-25 13:10", "2026-12-26 00:45")])
+func aQuarterToOneIsTheNextOne(now: String, expected: String) {
+    #expect(short(Reflex(calendar: calendar).order(for: "Bire çeyrek kala alarm kur", now: format.date(from: now)!)) == "alarm \(expected)")
 }
 
 /// 29 February asked for after February of a leap year is left to the model, not moved to 1 March of the next year.

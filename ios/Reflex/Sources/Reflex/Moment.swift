@@ -348,6 +348,8 @@ extension Moment {
         case (.night, 12): hours = [0]
         case (.night, _): hours = [clock.hour]
         case (.evening, _): hours = [clock.hour]
+        // "bire çeyrek kala": the next one, as with "bire"
+        case (nil, 12) where clock.spoken && purpose != .appointment && day == nil && days.isEmpty: hours = [0, 12]
         case (nil, 12): hours = [12]
         case (nil, let hour):
             switch purpose {
