@@ -41,7 +41,6 @@ pub trait Translator: Send + Sync {
 mod kind {
     pub const APP_BY_PROCESS: i64 = 1;
     pub const ATTRIBUTE: i64 = 2;
-    pub const SET_ATTRIBUTE: i64 = 3;
     pub const FRONT_APP: i64 = 4;
     pub const ATTRIBUTES: i64 = 5;
     /// What is at a point: `-[AXPTranslator processHitTest:]`.
@@ -191,16 +190,6 @@ pub async fn scan(translator: &impl Translator, frame: Rect, columns: u32, rows:
 pub async fn app_by_process(translator: &impl Translator, pid: i64) -> Result<ObjectRef, AxError> {
     let request = Request { params: vec![("pid", Param::Int(pid))], ..plain(kind::APP_BY_PROCESS, None) };
     ask(translator, request).await?.result.object().ok_or_else(|| AxError::Archive(format!("process {pid} shows nothing")))
-}
-
-/// Replaces an element's value, for example a field's text, without a keyboard.
-pub async fn set_value(translator: &impl Translator, object: ObjectRef, text: &str) -> Result<(), AxError> {
-    let request = Request {
-        attribute: attribute::VALUE,
-        params: vec![("value", Param::Text(text.to_owned()))],
-        ..plain(kind::SET_ATTRIBUTE, Some(object))
-    };
-    ask(translator, request).await.map(drop)
 }
 
 /// Returns whether the element says it did it.
