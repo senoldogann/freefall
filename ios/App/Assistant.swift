@@ -217,7 +217,7 @@ final class Assistant {
                 MainActor.assumeIsolated {
                     self?.locked = isLocked ? .now : nil
                     // whoever finds the locked phone must not agree to what its owner was asked
-                    if isLocked, let self, self.askedBy != nil, self.askedBy == self.here.request, self.phase == .asking { self.answer(false) }
+                    if isLocked, let self, self.isAskedHere, self.phase == .asking { self.answer(false) }
                     self?.link.send(.note("iOS says that it is \(isLocked ? "about to be locked" : "open"), its lock state is \(LockState.raw.map(String.init) ?? "not told")"))
                     self?.ownWayChanged()
                 }
@@ -686,6 +686,8 @@ final class Assistant {
 
     /// The request for which the question at hand was asked, if it was one.
     @ObservationIgnored private var askedBy: String?
+    /// The agent in this app has asked it. A question of the Mac may belong to no request, and then nobody here has one either.
+    private var isAskedHere: Bool { askedBy != nil && askedBy == here.request }
 
     /// The question of the Mac to which he said yes last. The yes can come too late there.
     @ObservationIgnored private var agreedTo: String?
@@ -1204,7 +1206,7 @@ final class Assistant {
             settle(nil)
             askedBy = message.task
             // whoever holds a locked phone neither reads nor hears what its owner is asked
-            if isLocked, askedBy == here.request { return send(.consent(false, to: asked.id), about: askedBy) }
+            if isLocked, isAskedHere { return send(.consent(false, to: asked.id), about: askedBy) }
             inquire(asked)
         case .expired:
             // his yes may have been on its way, and then he has read that it is being done
