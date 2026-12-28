@@ -20,7 +20,8 @@ public extension Look {
 
 enum GlacierDrawing: Drawing {
     static func stage(_ flight: Flight) -> some View { GlacierStage(flight: flight) }
-    static func backdrop(_ flight: Flight) -> some View { GlacierBackdrop() }
-    static func badge(_ flight: Flight) -> some View { GlacierBadge(flight: flight) }
+    /// Under the ice that `GlacierSlab` draws.
+    static func backdrop(_ flight: Flight) -> some View { Rectangle().fill(.ground) }
+    static func badge(_ flight: Flight) -> some View { KitBadge(flight: flight, isRound: true) }
     static func home(_ parts: HomeParts) -> some View { KitHome(parts: parts, plan: KitPlan(order: [.stage, .words], alignment: .center, share: 0.42, keys: .rail, ideas: nil, margin: 14, calm: 0.62)) { GlacierSlab(flight: $0, stage: $1) } }
 }
