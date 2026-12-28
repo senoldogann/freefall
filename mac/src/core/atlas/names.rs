@@ -128,8 +128,8 @@ mod tests {
         for deed in DEEDS.iter() {
             assert!(is_judged(deed) || halves.contains(deed), "{deed}");
         }
-        for whole in ["Takip et", "Kabul et", "İzin ver", "Sign in", "Log out", "Kirjaudu sisään"] {
-            assert!(is_judged(whole) && is_of_interfaces(whole) || whole.starts_with("Kirjaudu"), "{whole}");
+        for whole in ["Takip et", "Kabul et", "İzin ver", "Sign in", "Log out"] {
+            assert!(is_judged(whole) && is_of_interfaces(whole), "{whole}");
         }
         assert!(HARMLESS.iter().chain(&HARMLESS_ALONE).all(|word| DEEDS.contains(word)));
     }

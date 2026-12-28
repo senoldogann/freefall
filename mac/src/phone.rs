@@ -1,6 +1,7 @@
 //! The iPhone, through the developer services iOS itself offers to a paired Mac.
 
 mod apps;
+mod camera;
 mod command;
 mod home;
 mod keys;
@@ -13,7 +14,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use idevice::core_device::hid::{TOUCHSCREEN_STATE_CONTACT, TOUCHSCREEN_STATE_RELEASE, UniversalHidServiceClient};
-use idevice::core_device::{CoreDeviceServiceClient, ImageFormat, ScreenCaptureServiceClient};
+use idevice::core_device::CoreDeviceServiceClient;
 use idevice::rsd::RsdHandshake;
 use idevice::tcp::handle::AdapterHandle;
 use idevice::{IdeviceError, ReadWrite, RsdService};
@@ -24,7 +25,7 @@ use tracing::warn;
 use crate::ax::session::{Companion, Session};
 use crate::ax::{self, AxError, Element, ObjectRef, Skeleton};
 use crate::core::conceal::{self, Concealed, Secrets};
-use crate::front::Front;
+use crate::front::{Front, HUB};
 use crate::picture;
 use crate::way::{Route, Way, WayError};
 use keys::{Tools, open_tools};
@@ -56,6 +57,14 @@ pub enum PhoneError {
     Slow(Duration),
     #[error(transparent)]
     Ax(#[from] AxError),
+}
+
+impl PhoneError {
+    /// Whether the phone may have gone away, and did not only fail to do one thing. Over a dead tunnel every service fails in a way of its own, so
+    /// whatever ends a request counts, unless it says that the phone is there.
+    pub fn is_far(&self) -> bool {
+        !matches!(self, Self::Missing(_) | Self::Picture(_) | Self::Keyboard(_) | Self::NotTyped)
+    }
 }
 
 fn from(service: &'static str) -> impl Fn(IdeviceError) -> PhoneError {
@@ -111,7 +120,6 @@ pub struct Phone {
     companion: Companion,
     /// Since when the companion is gone, and how many trees had come by then.
     calm: Option<(Instant, usize)>,
-    /// How often trees came all the same.
     /// Looks after the eyes for as long as they are in use.
     guard: Guard,
     fingers: UniversalHidServiceClient<Stream>,
@@ -130,18 +138,34 @@ pub struct Phone {
     secrets: KnownSecrets,
 }
 
+/// Where the time of a small picture went.
+#[derive(Debug, Clone, Copy)]
+pub struct Development {
+    /// Until iOS began to send it.
+    pub made: Duration,
+    pub came: Duration,
+    pub bytes: usize,
+    pub shrunk: Duration,
+}
+
+impl std::fmt::Display for Development {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "iOS made it in {} ms, {} KB came in {} ms, made small in {} ms", self.made.as_millis(), self.bytes >> 10, self.came.as_millis(), self.shrunk.as_millis())
+    }
+}
+
 /// What held a secret once is remembered for as long as the way is open, whatever becomes of the services over it.
 pub type KnownSecrets = Arc<Mutex<Secrets>>;
 
 impl Phone {
     pub async fn connect(way: &mut Way) -> Result<Self, PhoneError> {
         let route = way.open().await?;
-        Self::over(route, way, KnownSecrets::default()).await
+        Self::over(route, way).await
     }
 
     /// Goes to work over a way that is open.
-    pub async fn over(route: Route, way: &mut Way, secrets: KnownSecrets) -> Result<Self, PhoneError> {
-        Self::over_tracked(route, way, secrets, &mut |_, _| {}).await
+    pub async fn over(route: Route, way: &mut Way) -> Result<Self, PhoneError> {
+        Self::over_tracked(route, way, KnownSecrets::default(), &mut |_, _| {}).await
     }
 
     pub(crate) async fn over_tracked(route: Route, way: &mut Way, secrets: KnownSecrets, mark: MarkService<'_>) -> Result<Self, PhoneError> {
@@ -244,34 +268,37 @@ impl Phone {
             tokio::time::sleep(*wait).await;
         }
         // the finger lifts even if a step failed, or it stays on the page
-        if let Some((spot, _)) = points.last() {
-            let (x, y) = spot.panel();
-            let lifted = self.fingers.send_touchscreen(TOUCHSCREEN_STATE_RELEASE, x, y, None).await.map_err(from("touch service"));
-            sent = sent.and(lifted);
-        }
-        sent
+        let (x, y) = end.panel();
+        let lifted = self.fingers.send_touchscreen(TOUCHSCREEN_STATE_RELEASE, x, y, None).await.map_err(from("touch service"));
+        sent.and(lifted)
     }
 
     /// The same as a small JPEG. Nothing but PNG can be asked for: iOS 27.2 refuses "jpeg" (2026-12-26).
-    pub async fn small_picture(&mut self) -> Result<Vec<u8>, PhoneError> {
-        Ok(picture::small(&self.picture().await?)?)
+    pub async fn small_picture(&mut self) -> Result<(Vec<u8>, Development), PhoneError> {
+        let picture = self.take_picture().await?;
+        let start = Instant::now();
+        let small = picture::small(picture.png())?;
+        let development = Development { made: picture.made, came: picture.came, bytes: picture.png().len(), shrunk: start.elapsed() };
+        Ok((small, development))
     }
 
     /// A PNG of the screen.
     pub async fn picture(&mut self) -> Result<Vec<u8>, PhoneError> {
-        let mut camera = ScreenCaptureServiceClient::connect_rsd(&mut self.route.tunnel, &mut self.route.services).await.map_err(from("screen capture"))?;
-        camera.take_screenshot(None, ImageFormat::Png).await.map_err(from("screen capture"))
+        Ok(self.take_picture().await?.png().to_vec())
+    }
+
+    async fn take_picture(&mut self) -> Result<camera::Picture, PhoneError> {
+        let mut stream = open_stream(&self.route.tunnel, &self.route.services, HUB).await?;
+        camera::take(&mut stream).await.map_err(from("screen capture"))
     }
 }
 
-fn dictionary(entries: Vec<(&str, Value)>) -> Value {
+pub(crate) fn dictionary(entries: Vec<(&str, Value)>) -> Value {
     Value::Dictionary(entries.into_iter().map(|(key, value)| (key.to_owned(), value)).collect())
 }
 
 async fn open_service(tunnel: &mut AdapterHandle, services: &RsdHandshake, name: &'static str) -> Result<CoreDeviceServiceClient<Stream>, PhoneError> {
-    let port = services.services.get(name).ok_or(PhoneError::Missing(name))?.port;
-    let stream = tunnel.connect(port).await.map_err(|error| from(name)(error.into()))?;
-    CoreDeviceServiceClient::new(Box::new(stream) as Stream).await.map_err(from(name))
+    CoreDeviceServiceClient::new(open_stream(tunnel, services, name).await?).await.map_err(from(name))
 }
 
 

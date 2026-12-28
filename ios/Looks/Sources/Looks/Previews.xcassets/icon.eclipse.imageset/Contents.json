@@ -3,16 +3,6 @@
   {
    "idiom": "universal",
    "filename": "eclipse-default.png"
-  },
-  {
-   "idiom": "universal",
-   "filename": "eclipse-dark.png",
-   "appearances": [
-    {
-     "appearance": "luminosity",
-     "value": "dark"
-    }
-   ]
   }
  ],
  "info": {

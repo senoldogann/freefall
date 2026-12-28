@@ -47,7 +47,7 @@ impl Action {
 }
 
 /// The text with something else in the place of every name in braces, and of the braces.
-fn with_people(text: &str, mut named: impl FnMut(&str) -> String) -> String {
+pub(crate) fn with_people(text: &str, mut named: impl FnMut(&str) -> String) -> String {
     let mut pieces = text.split('{');
     let first = pieces.next().unwrap_or_default().to_owned();
     pieces.fold(first, |done, piece| match piece.split_once('}') {
@@ -140,7 +140,13 @@ pub fn is_unfinished(line: &str) -> bool {
         is_escaped = letter == '\\' && !is_escaped;
         is_quote
     });
-    has_text && quotes.count() % 2 == 1
+    if !has_text || quotes.count() % 2 == 0 {
+        return false;
+    }
+    // a quote right after a word ends the text, although one inside it was not written as \"; after a space it begins another one
+    let Some(before) = line.trim_end().strip_suffix('"') else { return true };
+    let is_escaped = before.chars().rev().take_while(|letter| *letter == '\\').count() % 2 == 1;
+    is_escaped || before.ends_with(char::is_whitespace)
 }
 
 pub fn parse(line: &str) -> Result<Action, Unreadable> {
@@ -150,7 +156,7 @@ pub fn parse(line: &str) -> Result<Action, Unreadable> {
     let unreadable = || Unreadable::Action(line.to_owned());
     let words = || last_quoted(rest).unwrap_or_else(|| rest.to_owned());
     Ok(match verb.to_lowercase().as_str() {
-        "open" | "launch" => {
+        "open" => {
             let (app, after) = quoted(rest).ok_or_else(unreadable)?;
             let link = after.trim().strip_prefix("at").and_then(last_quoted);
             Action::Open { app, link }
@@ -218,7 +224,7 @@ pub fn parse(line: &str) -> Result<Action, Unreadable> {
             Action::Order(verb.to_lowercase(), words)
         }
         "expect" => Action::Expect(quoted(rest).ok_or_else(unreadable)?.0),
-        "answer" => match rest.strip_prefix("value of").or_else(|| rest.strip_prefix('=')) {
+                    "answer" => match rest.strip_prefix("value of") {
             Some(name) => Action::AnswerValue(quoted(name).ok_or_else(unreadable)?.0),
             None => Action::Answer(words()),
         },
@@ -275,7 +281,7 @@ pub fn last_quoted(text: &str) -> Option<String> {
 pub fn quoted(text: &str) -> Option<(String, &str)> {
     let start = text.find('"')? + 1;
     let mut found = String::new();
-    let mut characters = text[start..].char_indices().peekable();
+    let mut characters = text[start..].char_indices();
     while let Some((at, character)) = characters.next() {
         match character {
             '\\' => match characters.next()? {
@@ -302,7 +308,7 @@ mod tests {
 
     #[test]
     fn a_text_may_go_over_several_lines() {
-        for (line, expected) in [("type 6 \"süt", true), ("type \"Not\" \"süt", true), ("type 6 \"süt\"", false), ("type 6 \"5\\\" vida", true), ("type 6 \"5\\\" vida\"", false), ("tap \"Ali", false), ("done", false)] {
+        for (line, expected) in [("type 6 \"süt", true), ("type \"Not\" \"süt", true), ("type 6 \"süt\"", false), ("type 6 \"5\\\" vida", true), ("type 6 \"5\\\" vida\"", false), ("type 3 \"5\" vida\"", false), ("type \"Not\" \"", true), ("remind \"Süt al\" \"", true), ("type 6 \"", true), ("tap \"Ali", false), ("done", false)] {
             assert_eq!(is_unfinished(line), expected, "{line}");
         }
         assert_eq!(parse("type 6 \"süt\nekmek\""), Ok(Action::Type(Aim::Number(6), "süt\nekmek".into())));

@@ -30,14 +30,7 @@ struct SecureRecordsTests {
     }
 
     private func bytes(_ hex: String) throws -> Data {
-        enum BadHex: Error { case invalid }
-        var rest = hex[...], data = Data()
-        while !rest.isEmpty {
-            guard rest.count >= 2, let byte = UInt8(rest.prefix(2), radix: 16) else { throw BadHex.invalid }
-            data.append(byte)
-            rest = rest.dropFirst(2)
-        }
-        return data
+        try #require(Data(companionHex: hex, byteCount: hex.utf8.count / 2))
     }
 
     private func end(

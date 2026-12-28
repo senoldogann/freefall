@@ -162,14 +162,11 @@ impl Drop for Pulse {
     }
 }
 
-/// What a paired Mac may ask of the phone directly.
-pub type Door = Box<dyn IdeviceProvider>;
-
 /// What the way from anywhere needs: the phone's address in a private network and the key it knows this Mac by.
 #[derive(Clone)]
 pub struct Anywhere {
     pub address: Ipv4Addr,
-    /// Where iOS last let the app in. An older app told none.
+    /// Where iOS last let the app in. `None` until it has let the app in.
     pub port: Option<u16>,
     pub record: Vec<u8>,
 }
@@ -280,6 +277,16 @@ impl Way {
         is_rested
     }
 
+    /// Whether the reader is so new that iOS would let whoever ends it wait for the next one.
+    pub fn has_young_reader(&self) -> bool {
+        self.reader_began.is_some_and(|began| began.elapsed() <= BETWEEN_READERS)
+    }
+
+    /// Somebody else has just had it started anew.
+    pub fn spare_reader(&mut self) {
+        self.reader_began = Some(Instant::now());
+    }
+
     /// The same where that is to keep iOS from building trees of the screen. A later iOS may not mind the two sessions any more,
     /// so this gives up soon.
     pub fn may_quieten(&mut self) -> bool {
@@ -303,7 +310,7 @@ impl Way {
 
     /// One that stands here while the other looks for the phone, and hears of it when that finds out that this Mac is unknown.
     pub fn in_place_of(other: &Self, anywhere: Option<Anywhere>) -> Self {
-        Self { is_unknown: other.is_unknown.clone(), ..Self::new(&other.udid, anywhere) }
+        Self { is_unknown: other.is_unknown.clone(), reader_began: other.reader_began, ..Self::new(&other.udid, anywhere) }
     }
 
     /// The phone rang.
@@ -516,10 +523,9 @@ fn on_phone(service: &'static str) -> impl Fn(IdeviceError) -> WayError {
 }
 
 /// The phone on a cable, where nobody else can answer. Only there this Mac is introduced to it.
-pub async fn on_cable(udid: &str) -> Result<Door, WayError> {
+pub async fn on_cable(udid: &str) -> Result<UsbmuxdProvider, WayError> {
     let mut usb = UsbmuxdConnection::default().await.map_err(on_mac("cable service"))?;
-    let cable = cable(&mut usb, udid).await?.ok_or(WayError::NoCable)?;
-    Ok(Box::new(cable))
+    cable(&mut usb, udid).await?.ok_or(WayError::NoCable)
 }
 
 async fn cable(usb: &mut UsbmuxdConnection, udid: &str) -> Result<Option<UsbmuxdProvider>, WayError> {
@@ -560,9 +566,9 @@ async fn neighbours() -> Result<Vec<IpAddr>, WayError> {
 
 /// Lets this Mac, and only a Mac the phone is paired with, use the phone without a cable. The same as "Show this iPhone
 /// when on Wi-Fi" in the Finder and "Connect via network" in Xcode.
-pub async fn allow_network(door: &Door) -> Result<(), WayError> {
+pub async fn allow_network(door: &UsbmuxdProvider) -> Result<(), WayError> {
     let failed = on_phone("settings service");
-    let mut settings = LockdownClient::connect(door.as_ref()).await.map_err(&failed)?;
+    let mut settings = LockdownClient::connect(door).await.map_err(&failed)?;
     settings.start_session(&door.get_pairing_file().await.map_err(&failed)?).await.map_err(&failed)?;
     for permission in ["EnableWifiConnections", "EnableWifiDebugging"] {
         settings.set_value(permission, true.into(), Some("com.apple.mobile.wireless_lockdown")).await.map_err(on_phone("settings service"))?;
@@ -603,6 +609,18 @@ mod tests {
         let refusing = (60..=180).step_by(3).fold(missing, |hope, minute| hope.refused(after(minute)));
         assert_eq!(refusing.began, Some(after(60)));
         assert!(elsewhere(refusing, after(181)).is_fresh(after(181)) && lost(refusing, after(181)).is_fresh(after(181)));
+    }
+
+    /// The Mac and the phone itself each had the reader started anew, and he waited 8 s for the second one (2026-12-28).
+    #[tokio::test(start_paused = true)]
+    async fn a_reader_that_somebody_else_has_just_started_is_not_ended() {
+        let (mut mac, mut phone) = (Way::new("", None), Way::new("", None));
+        assert!(!mac.has_young_reader() && mac.may_renew_reader());
+        assert!(Way::in_place_of(&mac, None).has_young_reader());
+        phone.spare_reader();
+        assert!(!phone.may_renew_reader());
+        tokio::time::advance(Duration::from_secs(12)).await;
+        assert!(!mac.has_young_reader() && phone.may_renew_reader());
     }
 
     #[tokio::test(start_paused = true)]

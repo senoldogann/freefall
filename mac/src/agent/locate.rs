@@ -49,21 +49,50 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
                     // what has not come by now is not waited for once more
                     self.moving = None;
                 }
+                // somebody his contacts do not know is searched once in the app, and only where it has no search its list is gone through
+                let has_search = self.now.items.iter().any(|item| item.role == Role::Search);
+                if (may_go_back || has_search) && self.strangers.contains(name) {
+                    match self.search_a_stranger(name).await {
+                        Ok(Some(item)) => return Ok(item),
+                        Ok(None) => {
+                            self.only_in_other_order(name)?;
+                            self.steps.push(Step::Missed(name.clone()));
+                            return refuse(format!("neither the contacts this phone may look into nor the search of {} have anybody called \"{name}\"; end with fail and say that nobody of that name was found", self.now.app));
+                        }
+                        Err(Stop::Refused(_)) => {}
+                        Err(stop) => return Err(stop),
+                    }
+                }
                 if may_go_back && let Some(item) = self.further_back(name, |_, _| true).await? {
                     return Ok(item);
                 }
                 if let Some(item) = self.search(name).await? {
                     return Ok(item);
                 }
-                match screen::find_in_other_order(name, &self.now) {
-                    Some(item) => refuse(format!("there is no \"{name}\", only \"{}\"; use its number if that is who or what is meant", item.label)),
-                    _ => {
-                        self.steps.push(Step::Missed(name.clone()));
-                        refuse(format!("there is no \"{name}\" on this page, not even further down"))
-                    }
-                }
+                self.only_in_other_order(name)?;
+                self.steps.push(Step::Missed(name.clone()));
+                refuse(format!("there is no \"{name}\" on this page, not even further down"))
             }
         }
+    }
+
+    /// "Kapıcı Hasan" may stand there as "Hasan Kapıcı", which only whoever thinks can tell to be the same.
+    fn only_in_other_order(&self, name: &str) -> Result<(), Stop> {
+        match screen::find_in_other_order(name, &self.now) {
+            Some(item) => refuse(format!("there is no \"{name}\", only \"{}\"; use its number if that is who or what is meant", item.label)),
+            None => Ok(()),
+        }
+    }
+
+    /// For somebody the contacts do not know: the app's own search is tried once for that name instead of its list being walked.
+    /// The same words are not searched twice; another spelling is another search.
+    async fn search_a_stranger(&mut self, name: &str) -> Result<Option<Item>, Stop> {
+        if self.searches.iter().any(|(app, words)| *app == self.now.bundle_id && *words == fold(name)) {
+            return Ok(None);
+        }
+        self.search_here(name).await?;
+        self.rest().await?;
+        self.appears(name, Duration::ZERO).await
     }
 
     /// An app opens where it was left, so its first page may be a few steps back.
@@ -192,10 +221,11 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
     }
 
     /// iOS scrolls to the top when the status bar is touched.
-    pub(super) async fn scroll_to_top(&mut self) -> Result<bool, Stop> {
+    pub(super) async fn scroll_to_top(&mut self) -> Result<(), Stop> {
         self.phone.touch(Spot { x: 0.25, y: 0.012 }, Duration::ZERO).await?;
         self.steps.push(Step::Top);
-        Ok(self.stir(QUIET_SCROLL).await?)
+        self.stir(QUIET_SCROLL).await?;
+        Ok(())
     }
 
     pub(super) fn spot(&self, item: &Item) -> Spot {

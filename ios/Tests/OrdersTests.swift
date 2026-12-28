@@ -15,6 +15,10 @@ struct OrdersTests {
         return directory
     }
 
+    private func wire(_ outcome: ToMac.Outcome?) throws -> String {
+        String(decoding: try JSONEncoder().encode(ToMac.did("fixture", try #require(outcome))), as: UTF8.self)
+    }
+
     @Test("a failed first write refuses the order without calling the work")
     func writeRefused() async throws {
         let directory = try folder()
@@ -30,6 +34,7 @@ struct OrdersTests {
         try FileManager.default.createDirectory(at: file, withIntermediateDirectories: false)
         let result = await orders.outcome(of: "new") { calls += 1; return done }.value
         #expect(result?.isDone == false)
+        #expect(try !wire(result).contains("prior_unknown"))
         #expect(calls == 0)
     }
 
@@ -43,6 +48,7 @@ struct OrdersTests {
         var calls = 0
         let refused = await orders.outcome(of: "old") { calls += 1; return done }.value
         #expect(refused?.isDone == false)
+        #expect(try wire(refused).contains(#""prior_unknown":true"#))
         try FileManager.default.removeItem(at: file)
         try previous.write(to: file)
         let restored = await orders.outcome(of: "old") { calls += 1; return done }.value

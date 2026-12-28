@@ -1,4 +1,3 @@
-import Foundation
 import SwiftUI
 
 /// Water that runs on from the tip of the brush, along the way that is still to be painted.

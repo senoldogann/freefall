@@ -102,14 +102,15 @@ fn joined(mut elements: Vec<Element>) -> (Vec<Element>, bool) {
     for element in &mut elements {
         let label = element.label.trim_end();
         let digits = label.chars().filter(char::is_ascii_digit).count();
-        let is_digits_only = digits > 0 && label.chars().all(|c| c.is_ascii_digit() || c.is_whitespace());
+        let is_digits_only = digits > 0 && label.chars().all(|c| c.is_ascii_digit() || c.is_whitespace() || c == '-');
         if is_inside && is_digits_only {
             element.label = HIDDEN.to_owned();
             masked = true;
             continue;
         }
-        let end: Vec<char> = label.chars().rev().take(4).collect();
-        is_inside = end.len() == 4 && end[0].is_ascii_digit() && end[1].is_ascii_digit() && end[2].is_ascii_uppercase() && end[3].is_ascii_uppercase();
+        let end: Vec<char> = label.strip_suffix('-').unwrap_or(label).chars().rev().take(5).collect();
+        let is_country = |letters: &[char]| letters.iter().all(char::is_ascii_uppercase) || (letters.iter().all(char::is_ascii_lowercase) && end.get(4).is_none_or(|before| !before.is_alphanumeric()));
+        is_inside = end.len() >= 4 && end[0].is_ascii_digit() && end[1].is_ascii_digit() && is_country(&end[2..4]);
     }
     (elements, masked)
 }
@@ -155,29 +156,44 @@ fn masked_numbers(text: &str, may_show_codes: bool) -> (String, bool) {
     (shown, masked)
 }
 
-/// The run of digits at the beginning, spaces and dashes between them left out, and how many characters it takes.
-fn digits(text: &[char], most: usize) -> (Vec<char>, usize) {
-    let (mut found, mut length) = (Vec::new(), 0);
+/// The runs of digits at the beginning, spaces and dashes between them left out, and how many characters each takes: all of it first, then the
+/// shorter ones that end at a separator, because another number may follow, such as the date behind a card. A dot counts only after one of the
+/// groups that `dotted` names, so that dates and prices stay what they are.
+fn digits(text: &[char], most: usize, dotted: &[usize]) -> Vec<(Vec<char>, usize)> {
+    let (mut found, mut length, mut group) = (Vec::new(), 0, 0);
+    let mut shorter = Vec::new();
     for (at, character) in text.iter().enumerate() {
         match character {
             digit if digit.is_ascii_digit() && found.len() < most => {
+                if length != at {
+                    shorter.push((found.clone(), length));
+                }
+                group = if length == at { group + 1 } else { 1 };
                 found.push(*digit);
                 length = at + 1;
             }
             // one separator at a time
             ' ' | '-' | '\u{a0}' if length == at && !found.is_empty() => {}
+            '.' if length == at && dotted.contains(&group) => {}
             _ => break,
         }
     }
-    (found, length)
+    std::iter::once((found, length)).chain(shorter.into_iter().rev()).collect()
 }
 
 fn last_four(number: &[char]) -> String {
     format!("…{}", number[number.len().saturating_sub(4)..].iter().collect::<String>())
 }
 
+/// How many digits stand together on a card: 4 4 4 4, or 4 6 5.
+const CARD_GROUPS: [usize; 2] = [4, 6];
+
+/// What follows after a dot may be another field, so without it the number is looked at once more.
 fn card(text: &[char]) -> Option<(usize, String)> {
-    let (number, length) = digits(text, 19);
+    digits(text, 19, &CARD_GROUPS).into_iter().chain(digits(text, 19, &[])).find_map(card_among)
+}
+
+fn card_among((number, length): (Vec<char>, usize)) -> Option<(usize, String)> {
     // the check digit every card number carries keeps telephone and order numbers readable
     let sum: u32 = number.iter().rev().enumerate().map(|(at, digit)| {
         let digit = digit.to_digit(10).unwrap_or(0) * if at % 2 == 1 { 2 } else { 1 };
@@ -187,31 +203,42 @@ fn card(text: &[char]) -> Option<(usize, String)> {
 }
 
 fn iban(text: &[char]) -> Option<(usize, String)> {
-    let is_country = text.len() > 14 && text[0].is_ascii_uppercase() && text[1].is_ascii_uppercase() && text[2].is_ascii_digit() && text[3].is_ascii_digit();
+    let is_country = text.len() > 14 && text[0].is_ascii_alphabetic() && text[1].is_ascii_alphabetic() && text[2].is_ascii_digit() && text[3].is_ascii_digit();
     if !is_country {
         return None;
     }
-    let (mut found, mut length) = (Vec::new(), 0);
+    let (mut found, mut ends) = (Vec::new(), Vec::new());
     for (at, character) in text.iter().enumerate() {
         match character {
-            c if (c.is_ascii_uppercase() || c.is_ascii_digit()) && found.len() < 34 => {
-                found.push(*c);
-                length = at + 1;
+            c if (c.is_ascii_alphabetic() || c.is_ascii_digit()) && found.len() < 34 => {
+                found.push(c.to_ascii_uppercase());
+                ends.push(at + 1);
             }
-            ' ' | '\u{a0}' if length == at => {}
+            ' ' | '-' | '\u{a0}' if ends.last() == Some(&at) => {}
             _ => break,
         }
     }
-    (found.len() >= 15).then(|| (length, format!("{}{}{}", found[0], found[1], last_four(&found))))
+    // In small letters a word with digits in it would be taken for an account, so there the check digits decide; and a
+    // word after the number is no part of it, so a shorter run that ends at a separator may be the account.
+    let check = |number: &[char]| number.iter().skip(4).chain(&number[..4]).fold(0, |rest, c| {
+        let value = c.to_digit(36).unwrap_or(0);
+        if value < 10 { (rest * 10 + value) % 97 } else { (rest * 100 + value) % 97 }
+    });
+    let is_small = |count: usize| text[..ends[count - 1]].iter().any(char::is_ascii_lowercase);
+    // small letters right behind capitals are a word that sticks to the number
+    let is_boundary = |count: usize| count == 34 || text.get(ends[count - 1]).is_none_or(|next| !next.is_ascii_alphanumeric() || (next.is_ascii_lowercase() && !is_small(count)));
+    let count = (15..=found.len()).rev().find(|&count| is_boundary(count) && (!is_small(count) || check(&found[..count]) == 1))?;
+    Some((ends[count - 1], format!("{}{}{}", found[0], found[1], last_four(&found[..count]))))
 }
 
 /// Four to eight digits on their own, "123-456" and "G-123456" too.
 fn code(text: &[char]) -> Option<(usize, String)> {
     let start = if text.len() > 2 && text[0].is_ascii_uppercase() && text[1] == '-' { 2 } else { 0 };
-    let (number, length) = digits(&text[start..], 9);
-    let is_alone = text.get(start + length).is_none_or(|next| !next.is_alphanumeric() && !matches!(next, ':' | '.' | '/' | ','))
-        || text.get(start + length + 1).is_none_or(|next| next.is_whitespace());
-    ((4..=8).contains(&number.len()) && is_alone).then(|| (start + length, HIDDEN.to_owned()))
+    let is_alone = |length: usize| {
+        text.get(start + length).is_none_or(|next| !next.is_alphanumeric() && !matches!(next, ':' | '.' | '/' | ',')) || text.get(start + length + 1).is_none_or(|next| next.is_whitespace())
+    };
+    let mut runs = digits(&text[start..], 9, &[]).into_iter();
+    runs.find(|(number, length)| (4..=8).contains(&number.len()) && is_alone(*length)).map(|(_, length)| (start + length, HIDDEN.to_owned()))
 }
 
 #[cfg(test)]
@@ -223,12 +250,23 @@ mod tests {
     fn numbers_of_cards_and_accounts_are_cut_down() {
         let shown = |text: &str| without_numbers(text, false);
         assert_eq!(shown("Kart 4242 4242 4242 4242, son 04/29"), "Kart …4242, son 04/29");
+        assert_eq!(shown("Kart 4242 4242 4242 4242 04/29"), "Kart …4242 04/29");
+        assert_eq!(shown("4242 4242 4242 4242 123"), "…4242 123");
+        assert_eq!(shown("4242424242424242 04 29"), "…4242 04 29");
+        assert_eq!(shown("3782 822463 10005 12/28"), "…0005 12/28");
         assert_eq!(shown("IBAN: TR33 0006 1005 1978 6457 8413 26 kopyala"), "IBAN: TR…1326 kopyala");
         assert_eq!(shown("FI2112345600000785"), "FI…0785");
+        assert_eq!(shown("Kart 4242.4242.4242.4242."), "Kart …4242.");
+        assert_eq!(shown("Kart: 4242 4242 4242 4242.123"), "Kart: …4242.123");
+        assert_eq!(shown("iban: tr33 0006 1005 1978 6457 8413 26"), "iban: TR…1326");
+        assert_eq!(shown("IBAN TR33-0006-1005-1978-6457-8413-26"), "IBAN TR…1326");
+        assert_eq!(shown("fi21-1234-5600-0007-85"), "FI…0785");
+        assert_eq!(shown("tr33 0006 1005 1978 6457 8413 26 kopyala"), "TR…1326 kopyala");
+        assert_eq!(shown("TR330006100519786457841326kopyala"), "TR…1326kopyala");
         assert!(["Kart …4242, son 04/29", "FI…0785", "Kod: ••••"].into_iter().all(shows_a_mask));
         assert!(!["Daha fazla…", "Yükleniyor… 12", "24.12.2026"].into_iter().any(shows_a_mask));
         // what only looks similar stays
-        for text in ["0532 123 45 67", "Sipariş 1234567890123", "24.12.2026 14:30", "1.250,00 TL", "iOS 27.2", "2 yeni mesaj"] {
+        for text in ["0532 123 45 67", "+358 40 123 4567", "Sipariş 1234567890123", "Sipariş 9876.5432.10", "24.12.2026 14:30", "12.03.2027", "Saat 09.45", "1.250,00 TL", "1.299,99 €", "iOS 27.2", "Sürüm 3.14.159", "1234.5678.9012.3456", "ab12 c345 6789 0123", "2 yeni mesaj", "30.06.2027 01.07.2027"] {
             assert_eq!(shown(text), text);
         }
     }
@@ -238,6 +276,8 @@ mod tests {
         assert_eq!(without_numbers("Doğrulama kodunuz 482913. Kimseyle paylaşmayın.", false), "Doğrulama kodunuz ••••. Kimseyle paylaşmayın.");
         assert_eq!(without_numbers("G-482913 is your Google verification code", false), "•••• is your Google verification code");
         assert_eq!(without_numbers("Kod: 482 913", false), "Kod: ••••");
+        assert_eq!(without_numbers("Kodunuz 482913 14:30'a kadar geçerli", false), "Kodunuz •••• 14:30'a kadar geçerli");
+        assert_eq!(without_numbers("Kodunuz 482913 0850 222 00 00", false).matches("482913").count(), 0);
         assert_eq!(without_numbers("Doğrulama kodunuz 482913", true), "Doğrulama kodunuz 482913");
         assert_eq!(without_numbers("Toplantı 1430'da", false), "Toplantı 1430'da");
         assert!(asks_for_code("Son gelen kodu söyle") && !asks_for_code("Son gelen mesajı oku"));
@@ -264,8 +304,13 @@ mod tests {
         let page = conceal(vec![field(50, "Parola", "••", 1.0), field(49, "Adres", "trendyol.com", 2.0), field(48, "IBAN TR33", "", 3.0), field(42, "0006 1005 1978 6457", "", 4.0), field(48, "8413 26", "", 5.0), field(48, "3 gün", "", 6.0)], &mut Secrets::default(), false);
         assert_eq!(page.elements[1].value, "trendyol.com");
         assert_eq!(page.elements[2..].iter().map(|element| element.label.as_str()).collect::<Vec<_>>(), ["IBAN TR33", "••••", "••••", "3 gün"]);
+        assert!(page.has_secret && page.has_masked_number, "both privacy indicators must follow the concealed page");
+        let labels = |first: &str, second: &str| conceal(vec![field(48, first, "", 1.0), field(48, second, "", 2.0)], &mut Secrets::default(), false).elements[1].label.clone();
+        assert_eq!((labels("iban tr33", "0006 1005"), labels("IBAN TR33-", "0006-1005")), ("••••".into(), "••••".into()));
+        assert_eq!(labels("Kanal24", "12"), "12");
         // where there is no secret, nothing is hidden
         let page = conceal(vec![field(49, "Mesaj", "Geliyorum", 1.0)], &mut Secrets::default(), false);
         assert_eq!(page.elements[0].value, "Geliyorum");
+        assert!(!page.has_secret && !page.has_masked_number, "an ordinary message must not carry a privacy indicator");
     }
 }

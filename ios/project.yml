@@ -154,7 +154,7 @@ targets:
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         NSLocalNetworkUsageDescription: Bu telefonun kendi kapısını bulmak için.
-        NSBonjourServices: [_remotepairing._tcp]
+        NSBonjourServices: [_remotepairing._tcp, _remotepairing-pairable-host._tcp]
         NSExtension:
           NSExtensionPointIdentifier: com.apple.networkextension.packet-tunnel
           NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).RouteProvider

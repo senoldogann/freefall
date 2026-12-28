@@ -49,13 +49,15 @@ final class Island {
         Task { [state] in await Self.update(current, to: ActivityContent(state: state, staleDate: nil), alert: nil) }
     }
 
-    #if DEBUG
-    /// Opens the island as a question does, to see its large form.
+    /// Opens the large island for some seconds, about six on iOS 27.2, so that he sees at a glance that he is heard: another app may have taken the
+    /// island, and then only a dot of ours is there. Without a sound, which the open microphone would hear.
     func open() {
         guard let current, let shown else { return }
-        Task { await Self.update(current, to: ActivityContent(state: shown, staleDate: nil), alert: AlertConfiguration(title: "Freefall", body: "deneme", sound: Self.sound)) }
+        let alert = AlertConfiguration(title: "Freefall", body: "Seni dinliyorum", sound: .named("silence.caf"))
+        Task { await Self.update(current, to: ActivityContent(state: shown, staleDate: nil), alert: alert) }
     }
 
+    #if DEBUG
     /// Opens the island so that it stays open, and changes its words twice a second for `seconds`. Tells how the alert was coded.
     func stay(for seconds: Int) async -> String {
         guard let current, var state = shown else { return "there is no island" }

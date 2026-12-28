@@ -7,7 +7,7 @@ use std::time::Duration;
 use idevice::core_device::hid::{KeyboardUsage, MainKeyboardService, UniversalHidServiceClient};
 use idevice::rsd::RsdHandshake;
 use idevice::tcp::handle::AdapterHandle;
-use idevice::{RemoteXpcClient, RsdService};
+use idevice::RsdService;
 
 use super::command::close_later;
 use super::{Phone, PhoneError, Stream, from, open_stream};
@@ -67,9 +67,8 @@ pub(super) async fn open_clipboard(tunnel: &AdapterHandle, services: &RsdHandsha
 
 pub(super) async fn open_tools(tunnel: AdapterHandle, services: RsdHandshake) -> Result<Tools, PhoneError> {
     let keys = async {
-        let mut service = RemoteXpcClient::new(open_stream(&tunnel, &services, KEYS_SERVICE).await?).await.map_err(from("keyboard"))?;
-        service.do_handshake().await.map_err(from("keyboard"))?;
-        Ok(UniversalHidServiceClient::new(service))
+        let stream = open_stream(&tunnel, &services, KEYS_SERVICE).await?;
+        UniversalHidServiceClient::from_stream(stream).await.map_err(from("keyboard"))
     };
     let (clipboard, keys) = tokio::try_join!(open_clipboard(&tunnel, &services), keys)?;
     Ok(Tools { clipboard, keys })
@@ -90,7 +89,10 @@ async fn take_up(tools: Tools, text: &str) -> Result<Typing, PhoneError> {
             if let Some(contents) = kept {
                 clipboard.restore(contents).await.map_err(from("clipboard"))?;
             }
-            Err(filled.err().or(keyboard.err()).unwrap_or(PhoneError::NotTyped))
+            Err(match (filled, keyboard) {
+                (Err(error), _) | (_, Err(error)) => error,
+                _ => return Err(PhoneError::NotTyped),
+            })
         }
     }
 }

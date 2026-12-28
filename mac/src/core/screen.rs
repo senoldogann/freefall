@@ -78,8 +78,7 @@ pub struct Item {
 impl Item {
     /// Its name and its value in full, for whoever looks for words in them.
     pub fn text(&self) -> String {
-        let (label, value) = self.whole.as_ref().map_or((&self.label, &self.value), |(label, value)| (label, value));
-        format!("{label} {value}")
+        format!("{} {}", self.full_label(), self.full_value())
     }
 
     pub fn full_value(&self) -> &str {
@@ -368,6 +367,7 @@ pub fn find_to_press<'a>(name: &str, screen: &'a Screen) -> Found<'a> {
         match fit {
             _ if item.role.is_passive() => i32::from(fit >= EXACT),
             _ if is_search && is_call(&item.label) => 0,
+            ALIKE if says_more(name, &item.label) => 0,
             fit => fit * 2,
         }
     });
@@ -442,7 +442,6 @@ fn by_purpose<'a>(name: &str, screen: &'a Screen) -> Found<'a> {
     })
 }
 
-/// Finds something to read by its name.
 pub fn find_to_read<'a>(name: &str, screen: &'a Screen) -> Found<'a> {
     best(screen, |item| fit(name, item) * 2 + i32::from(fit(name, item) > 0 && !item.value.is_empty()))
 }
@@ -459,6 +458,14 @@ pub fn begins_with(item: &Item, name: &str) -> bool {
 }
 
 const EXACT: i32 = 5;
+/// The same words with other endings.
+const ALIKE: i32 = 2;
+
+/// "Sepete Ekle" does something else than "Sepetim", although both begin with the cart. What a row says after its name, such as how many there are, does not count.
+fn says_more(name: &str, label: &str) -> bool {
+    let count = |text: &str| fold(text).split_whitespace().count();
+    label.split(|c: char| c == ',' || c.is_ascii_digit()).next().is_some_and(|label| count(label) > count(name))
+}
 
 /// How well a name fits an item: 0 is not at all.
 fn fit(name: &str, item: &Item) -> i32 {
@@ -474,7 +481,7 @@ fn fit(name: &str, item: &Item) -> i32 {
     } else if label.contains(&wanted) {
         3
     } else if words_alike(&wanted, &label) {
-        2
+        ALIKE
     } else if label.trim().len() >= 4 && wanted.contains(&label) {
         1
     } else {
@@ -568,18 +575,14 @@ pub(crate) mod tests {
 
     pub fn element(kind: i64, bits: u64, label: &str, value: &str, y: f64) -> Element {
         Element {
-            object: ObjectRef { pid: 1, id: y as u64, is_app: false },
             parent: Some(0),
             depth: 1,
             label: label.into(),
             value: value.into(),
-            placeholder: String::new(),
-            identifier: String::new(),
             frame: Rect { x: 20.0, y, width: 400.0, height: 50.0 },
             kind,
             traits: bits,
-            is_focused: false,
-            children: Vec::new(),
+            ..crate::ax::blank(ObjectRef { pid: 1, id: y as u64, is_app: false })
         }
     }
 
@@ -724,6 +727,10 @@ pub(crate) mod tests {
         assert!(matches!(find_to_press("Arkaya Dokunma", &screen), Found::One(item) if item.label == "Arkaya Dokun"));
         assert!(matches!(find_to_read("Arkaya Dokunma", &screen), Found::One(item) if item.role == Role::Text));
         assert_eq!(find_to_press("Bluetooth", &screen), Found::None);
+        let shop = page(&[(9, 1, "Sepete Ekle", ""), (9, 1, "Favorilere ekle", ""), (9, 1, "Siparişlerim, 2 yeni", ""), (9, 1, "Bildirimler (4)", "")]);
+        assert_eq!([find_to_press("Sepetim", &shop), find_to_press("Favorilerim", &shop)], [Found::None, Found::None]);
+        assert!(matches!(find_to_press("Siparişler", &shop), Found::One(item) if item.label.starts_with("Siparişlerim")));
+        assert!(matches!(find_to_press("Bildirimlerim", &shop), Found::One(item) if item.label.starts_with("Bildirimler")));
         let settings = page(&[(9, 1, "Depolama ve veriler", ""), (9, 1, "Verici", "")]);
         assert!(matches!(find_to_press("Depolama ve veri", &settings), Found::One(item) if item.label == "Depolama ve veriler"));
         assert_eq!(find_to_press("Depo", &page(&[(9, 1, "Leylak", "")])), Found::None);

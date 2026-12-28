@@ -28,7 +28,7 @@ pub enum AxError {
     Refused { kind: i64, error: i64 },
     #[error("accessibility connection: {0}")]
     Io(#[from] std::io::Error),
-    #[error("simulator bridge: {0}")]
+    #[error("the app bridge: {0}")]
     Bridge(String),
 }
 
@@ -41,7 +41,6 @@ pub trait Translator: Send + Sync {
 mod kind {
     pub const APP_BY_PROCESS: i64 = 1;
     pub const ATTRIBUTE: i64 = 2;
-    pub const SET_ATTRIBUTE: i64 = 3;
     pub const FRONT_APP: i64 = 4;
     pub const ATTRIBUTES: i64 = 5;
     /// What is at a point: `-[AXPTranslator processHitTest:]`.
@@ -73,7 +72,6 @@ mod attribute {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Act {
     Decrement = 1,
-    Cancel = 2,
     Increment = 3,
     Press = 5,
     PageDown = 6,
@@ -87,7 +85,6 @@ pub mod traits {
     pub const LINK: u64 = 1 << 1;
     pub const IMAGE: u64 = 1 << 2;
     pub const SELECTED: u64 = 1 << 3;
-    pub const KEY: u64 = 1 << 5;
     pub const TEXT: u64 = 1 << 6;
     pub const DISABLED: u64 = 1 << 8;
     pub const SEARCH_FIELD: u64 = 1 << 10;
@@ -120,7 +117,7 @@ impl Rect {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Element {
     pub object: ObjectRef,
     pub parent: Option<usize>,
@@ -191,16 +188,6 @@ pub async fn scan(translator: &impl Translator, frame: Rect, columns: u32, rows:
 pub async fn app_by_process(translator: &impl Translator, pid: i64) -> Result<ObjectRef, AxError> {
     let request = Request { params: vec![("pid", Param::Int(pid))], ..plain(kind::APP_BY_PROCESS, None) };
     ask(translator, request).await?.result.object().ok_or_else(|| AxError::Archive(format!("process {pid} shows nothing")))
-}
-
-/// Replaces an element's value, for example a field's text, without a keyboard.
-pub async fn set_value(translator: &impl Translator, object: ObjectRef, text: &str) -> Result<(), AxError> {
-    let request = Request {
-        attribute: attribute::VALUE,
-        params: vec![("value", Param::Text(text.to_owned()))],
-        ..plain(kind::SET_ATTRIBUTE, Some(object))
-    };
-    ask(translator, request).await.map(drop)
 }
 
 /// Returns whether the element says it did it.
@@ -278,10 +265,7 @@ pub async fn walk(translator: &impl Translator, root: ObjectRef) -> Result<Vec<E
 /// together with its root, and it takes two round trips however many levels it has. Away from home each of them takes up to a
 /// quarter of a second. What is not there any more is left out, and what is new is found as in `walk`.
 pub async fn walk_again(translator: &impl Translator, root: ObjectRef, last: &Skeleton) -> Result<Vec<Element>, AxError> {
-    let read = |object: ObjectRef| async move {
-        let request = Request { params: vec![("attributes", Param::Ints(attribute::ALL.to_vec()))], ..plain(kind::ATTRIBUTES, Some(object)) };
-        (object, ask(translator, request).await)
-    };
+    let read = |object: ObjectRef| async move { (object, look_at(translator, object).await) };
     let mut found: HashMap<(i64, u64), Element> = HashMap::new();
     let mut asked = HashSet::from([(root.pid, root.id)]);
     let mut pending = FuturesUnordered::from_iter([read(root)]);
@@ -292,7 +276,7 @@ pub async fn walk_again(translator: &impl Translator, root: ObjectRef, last: &Sk
         pending.extend(waiting.drain(..waiting.len().min(free)).map(read));
         let Some((object, response)) = pending.next().await else { break };
         let element = match response {
-            Ok(response) => element(object, &response.result),
+            Ok(element) => element,
             // it went away while the page was read
             Err(AxError::Refused { .. }) if object != root => continue,
             Err(error) => return Err(error),
@@ -348,7 +332,7 @@ fn element(object: ObjectRef, answer: &Data) -> Element {
     }
 }
 
-fn blank(object: ObjectRef) -> Element {
+pub fn blank(object: ObjectRef) -> Element {
     Element {
         object,
         parent: None,
@@ -405,7 +389,7 @@ mod tests {
             };
             let children = self.inside.get(&id).map(|inside| inside.iter().map(reference).collect()).unwrap_or_default();
             let result = Data::Map(vec![(Data::Int(attribute::READING_ORDER.into()), Data::List(children))]);
-            Ok(Response { kind: request.kind, notification: 0, error: i64::from(!is_there), object: None, result })
+            Ok(Response { kind: request.kind, notification: 0, error: i64::from(!is_there), result })
         }
     }
 

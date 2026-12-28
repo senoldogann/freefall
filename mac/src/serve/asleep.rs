@@ -12,7 +12,7 @@ use super::{ServeError, Service, TICK, now};
 use crate::aside::Behind;
 use crate::bell::{Bell, Place};
 use crate::core::schedule;
-use crate::phone::{KnownSecrets, Phone, PhoneError};
+use crate::phone::{Phone, PhoneError};
 use crate::way::{Route, Way};
 
 /// A phone that was locked for so long and has nothing to do is let go.
@@ -48,7 +48,7 @@ pub(super) async fn reach(open: Option<&Route>, way: &mut Way) -> Result<Phone, 
 /// The phone over the way that is open already, and no other.
 pub(super) async fn go_over(open: Option<&Route>, way: &mut Way) -> Option<Phone> {
     let route = open.filter(|route| !route.is_gone())?;
-    match tokio::time::timeout(TIME_TO_OPEN, Phone::over(route.clone(), way, KnownSecrets::default())).await {
+    match tokio::time::timeout(TIME_TO_OPEN, Phone::over(route.clone(), way)).await {
         Ok(Ok(phone)) => return Some(phone),
         Ok(Err(error)) => info!(%error, "nothing opens over the way that was there"),
         Err(_) => info!("nobody answers over the way that was there"),

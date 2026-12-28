@@ -33,8 +33,8 @@ struct KitKeys: View {
 
     var body: some View {
         switch form {
-        case .bare: row(spacing: 0).padding(.bottom, 2)
-        case .dock: row(spacing: 0).padding(.horizontal, 6).surface(.control, in: look.corners[\.card])
+        case .bare: row().padding(.bottom, 2)
+        case .dock: row().padding(.horizontal, 6).surface(.control, in: look.corners[\.card])
         case .squares:
             HStack(spacing: 10) {
                 ForEach(QuickRequest.usual) { parts.namedKey($0).surface(.control, in: look.corners[\.button]) }
@@ -77,8 +77,8 @@ struct KitKeys: View {
         }
     }
 
-    private func row(spacing: CGFloat) -> some View {
-        HStack(spacing: spacing) { ForEach(QuickRequest.usual) { parts.namedKey($0) } }
+    private func row() -> some View {
+        HStack(spacing: 0) { ForEach(QuickRequest.usual) { parts.namedKey($0) } }
     }
 
     /// The signs are on their way around the stage.

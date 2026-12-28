@@ -52,6 +52,13 @@ struct WithoutMacTests {
         #expect(assistant.phase == .idle)
     }
 
+    @Test("whoever calls from another app reads why nobody listens, and it does not vanish at once")
+    func called() async throws {
+        await #expect(throws: Ear.Failure.self) { try await TalkIntent().perform() }
+        #expect(assistant.phase == .failed && assistant.status == Assistant.reason(for: Ear.Failure.noMicrophone))
+        assistant.stop()
+    }
+
     @Test("a question of the Mac goes with the line on which it was asked, and comes back when it is asked again")
     func question() throws {
         let news = Data(#"{"type":"job","job":{"id":"1","request":"Deneme","steps":[],"need":{"question":"Göndereyim mi?","place":"Deneme","content":"Örnek","yes":"Gönder"}}}"#.utf8)
@@ -93,21 +100,31 @@ struct WithoutMacTests {
 
 @Suite("What he hears when the Mac is not there for a request")
 struct GoneTests {
-    @Test("a request waits for eight seconds, however long the app has slept meanwhile", arguments: [(0, false), (7, false), (8, true), (3600, true)])
-    func waits(seconds: Int, isOver: Bool) {
-        let lost = ContinuousClock.now
-        #expect(Gone.isTooLate(since: lost, at: lost.advanced(by: .seconds(seconds))) == isOver)
-        #expect(!Gone.isTooLate(since: nil, at: lost))
+    @Test("that a request goes on later is said once for it, however often the line goes")
+    func promise() {
+        #expect(Gone.isNews("a", after: nil))
+        #expect(!Gone.isNews("a", after: "a"))
+        #expect(Gone.isNews("b", after: "a"))
+        #expect(Gone.isNews(nil, after: nil))
     }
 
-    @Test("only a job is gone on with, and only what was never sent is surely not done")
+    @Test("a request waits for eight seconds and one that the Mac has for two minutes, however long the app has slept meanwhile", arguments: [(0, false), (7, false), (8, true), (3600, true)])
+    func waits(seconds: Int, isOver: Bool) {
+        let lost = ContinuousClock.now
+        #expect(Gone.isTooLate(since: lost, at: lost.advanced(by: .seconds(seconds)), wasSent: false) == isOver)
+        #expect(Gone.isTooLate(since: lost, at: lost.advanced(by: .seconds(seconds)), wasSent: true) == (seconds >= 120))
+        #expect(!Gone.isTooLate(since: nil, at: lost, wasSent: true))
+    }
+
+    @Test("what the Mac has is gone on with, and only what was never sent is surely not done")
     func texts() {
         for (wasSent, hasMac) in [(true, true), (false, true), (true, false)] {
-            #expect(Gone.text(isJob: true, wasSent: wasSent, hasMac: hasMac).contains("sürdüreceğim"))
+            #expect(Gone.text(isJob: true, wasSent: wasSent, wasTaken: false, hasMac: hasMac).contains("sürdüreceğim"))
         }
-        #expect(Gone.text(isJob: false, wasSent: true, hasMac: true).contains("bilmiyorum"))
-        #expect(Gone.text(isJob: false, wasSent: false, hasMac: true).contains("göndermedim"))
-        #expect(Gone.text(isJob: false, wasSent: false, hasMac: false).contains("Mac'in gerekiyor"))
+        #expect(Gone.text(isJob: false, wasSent: true, wasTaken: true, hasMac: true).contains("sürdüreceğim"))
+        #expect(Gone.text(isJob: false, wasSent: true, wasTaken: false, hasMac: true).contains("bilmiyorum"))
+        #expect(Gone.text(isJob: false, wasSent: false, wasTaken: false, hasMac: true).contains("göndermedim"))
+        #expect(Gone.text(isJob: false, wasSent: false, wasTaken: false, hasMac: false).contains("Mac'in gerekiyor"))
     }
 
     @Test("the weather says what was missing on the phone")

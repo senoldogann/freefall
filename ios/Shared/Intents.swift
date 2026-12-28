@@ -18,10 +18,15 @@ struct TalkIntent: AudioRecordingIntent, LiveActivityIntent {
     func perform() async throws -> some IntentResult {
         #if FREEFALL_APP
         do {
-            try await Assistant.shared.pressBehindOthers()
-        } catch Ear.Failure.closed {
-            try await continueInForeground(alwaysConfirm: false)
-            try await Assistant.shared.visitor.press(on: "a button, in front")
+            do {
+                try await Assistant.shared.pressBehindOthers()
+            } catch Ear.Failure.closed {
+                try await continueInForeground(alwaysConfirm: false)
+                try await Assistant.shared.visitor.press(on: "a button, in front")
+            }
+        } catch {
+            Assistant.shared.tellWhyNot(error)
+            throw error
         }
         #endif
         return .result()

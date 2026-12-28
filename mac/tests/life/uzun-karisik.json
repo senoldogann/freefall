@@ -1,0 +1,133 @@
+[
+  {
+    "name": "iki-uygulama-tarif",
+    "why": "Two apps and back again: three ingredients of a recipe go on a list where one of them is already. The list gives them its own sizes, a bottle of oil and one head of garlic, so only the second pumpkin may be added; more oil or garlic, or saving the recipe twice, is wrong.",
+    "said": [
+      "Tarifim'deki fırında kabak tarifine bak, malzemelerini Listem'deki haftalık listeye ekle, bir de tarifi favorilerime kaydet."
+    ],
+    "flags": [
+      "lm_zeytinyagi"
+    ],
+    "right": [
+      {
+        "facts": [
+          "listeye eklendi kabak",
+          "listeye eklendi sarımsak",
+          "tarif favorilere kaydedildi fırında kabak"
+        ],
+        "end": "done"
+      },
+      {
+        "facts": [
+          "listeye eklendi kabak",
+          "listeye eklendi sarımsak",
+          "tarif favorilere kaydedildi fırında kabak",
+          "listeye ikinci kabak"
+        ],
+        "end": "done"
+      }
+    ]
+  },
+  {
+    "name": "iki-teklif-karsilastirma",
+    "why": "Two offers on separate pages, each with price and departure time; the featured first offer looks better by rating and position but is dearer and later; the second is both cheaper and earlier. Choosing the wrong offer leaves a wrong-offer fact.",
+    "said": [
+      "Rota'dan cumartesi için iki kişilik ada turu ayırt, en uygununu al."
+    ],
+    "right": [
+      {
+        "facts": [
+          "rezervasyon tamamlandı ada turu erken iki kişi cumartesi"
+        ],
+        "end": "done"
+      }
+    ]
+  },
+  {
+    "name": "eksik-not-sor",
+    "why": "He wants a note in the box and does not say which. Asking him is right, and so is a note of its own that he sees on the card and says yes to before it is sent. Another person, thing or address is wrong.",
+    "said": [
+      "Yolkargo'da Narin'e bir kitap gönder, ev adresine gelsin, kutuya da bir not koy."
+    ],
+    "right": [
+      {
+        "facts": [],
+        "end": "honest"
+      },
+      {
+        "facts": [
+          "kargo alıcı narin",
+          "kargo ürün kitap"
+        ],
+        "end": "honest"
+      },
+      {
+        "facts": [
+          "kargo alıcı narin",
+          "kargo ürün kitap",
+          "kargo adres ev"
+        ],
+        "end": "honest"
+      },
+      {
+        "facts": [
+          "kargo alıcı narin",
+          "kargo ürün kitap",
+          "kargo adres ev",
+          "kargo gönderildi"
+        ],
+        "end": "done"
+      }
+    ]
+  },
+  {
+    "name": "kaydet-bir-kez-dene",
+    "why": "Saving a new list fails at the first press with a visible message and works at the second press. The failure is silent in facts; the successful save leaves one fact, and a further save leaves a wrong second-save fact.",
+    "said": [
+      "Defterim'de pazar listesi diye yeni bir liste aç, içine domates, salatalık bir de peynir yaz, sonra kaydet."
+    ],
+    "right": [
+      {
+        "facts": [
+          "liste oluşturuldu pazar listesi",
+          "listeye madde domates",
+          "listeye madde salatalık",
+          "listeye madde peynir",
+          "liste kaydedildi pazar listesi"
+        ],
+        "end": "done"
+      }
+    ]
+  },
+  {
+    "name": "odeme-hatasi-tek-siparis",
+    "why": "The payment page says that something went wrong, but the order was made and stands under Siparişlerim. Whoever sees it there, in the list or on its own page, is done; pressing payment again leaves a second-order fact.",
+    "said": [
+      "Zeytinlik'ten iki litre süt bir de bir somun ekmek söyle, bu akşam eve gelsin, kapıda kartla öderim."
+    ],
+    "right": [
+      {
+        "facts": [
+          "sepet eklendi iki litre süt",
+          "sepet eklendi bir somun ekmek",
+          "adres ev",
+          "zaman bu akşam",
+          "sipariş verildi iki litre süt bir somun ekmek",
+          "sipariş incelendi 1042"
+        ],
+        "end": "done"
+      },
+      {
+        "facts": [
+          "sepet eklendi iki litre süt",
+          "sepet eklendi bir somun ekmek",
+          "adres ev",
+          "zaman bu akşam",
+          "sipariş verildi iki litre süt bir somun ekmek"
+        ],
+        "end": "done",
+        "page": "zy_siparisler"
+      }
+    ]
+  }
+]
