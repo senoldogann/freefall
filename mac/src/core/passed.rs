@@ -10,8 +10,8 @@ const MOST: usize = 3;
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Passed {
     sums: Vec<Sum>,
-    /// They stood on the page before this one.
-    is_before: bool,
+    /// They stood on the page before this one, which came of the last press.
+    pub is_before: bool,
     /// Something was pressed since they were read, and that may have changed them.
     pub may_be_old: bool,
     /// Whoever thinks was told that, and has pressed again without reading them anew.
@@ -48,7 +48,7 @@ impl Passed {
         let now = texts(screen);
         let Some(left) = self.left.clone().filter(|_| !now.is_empty()) else { return self };
         let kept = left.texts.iter().filter(|text| now.contains(text)).count();
-        if kept * 3 >= left.texts.len() {
+        if kept * 3 > left.texts.len() {
             return Self { left: None, may_be_old: !self.sums.is_empty() && !self.is_before, ..self };
         }
         let older = if self.is_before { Vec::new() } else { self.sums };
