@@ -99,6 +99,11 @@ impl Catalog {
         self.apps.iter().find(|(app, _)| app.bundle_id == bundle_id).map(|(app, own)| own.unwrap_or(&app.name))
     }
 
+    /// Whether that is the whole name of this app, or what the owner calls it, in capitals or not.
+    pub fn is_called(&self, app: &App, name: &str) -> bool {
+        [Some(app.name.as_str()), self.name(&app.bundle_id)].into_iter().flatten().any(|whole| fold(whole) == fold(name))
+    }
+
     /// Links the model can use, one line for each app.
     pub fn links(&self) -> Vec<String> {
         links::known(self.apps.iter().map(|(app, own)| (own.unwrap_or(&app.name), app)))
