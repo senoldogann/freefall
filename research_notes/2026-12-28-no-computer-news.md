@@ -49,4 +49,7 @@ Read again at the source unless it says otherwise.
 - LocalDevVPN and Swipterm were removed from the App Store at the same time in December (Swipterm's own page). Its page gives no reason. One report names the guidelines 2.5.1,
   2.5.2 and 4.3; its page could not be opened, so that is not checked.
 - StikDebug left the helper apps for a tunnel twice in December (3.3.0 and 3.4.0): whoever leans on the tunnel of somebody else has to move whenever that one falls. Ours is our own.
-- Swipterm's page still links a TestFlight beta. Whether it takes testers is not known.
+- Swipterm has struck out TestFlight on its page as well; why is not said. Of others that pair a phone with itself, LocSim and Mobile Dive had new public builds there in December,
+  after those removals (their own pages, not read again).
+- TestFlight for testers inside the team, 100 at most (developer.apple.com/testflight): Apple's page names a review for testers outside only, and there the first build has to be approved.
+  Whether an account of one person can take that many is not said on the pages that were read.
