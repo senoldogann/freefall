@@ -361,6 +361,8 @@ impl Service {
         } else {
             phone.look_who_is_in_front(&front, Instant::now());
         }
+        // later only changes are written, and whoever wants to try something has to know whether the phone is in use
+        info!(is_locked = locked.is_some(), "lock at the start");
         if let Some(words) = self.rehearsed.take() {
             phone.open(APP, Some(&self.rehearsal(&words))).await?;
         }
