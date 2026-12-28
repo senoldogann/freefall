@@ -20,8 +20,8 @@ const HIDDEN: &str = "••••";
 /// What a secret field shows instead of its content. Whether there is something in it is all anybody needs to know.
 pub const FILLED: &str = "(filled)";
 
-const SECRET_WORDS: [&str; 16] =
-    ["parola", "sifre", "password", "passwort", "salasana", "losenord", "pin ", "pinkoodi", "pincode", "tunnusluku", "cvv", "cvc", "guvenlik kodu", "security code", "dogrulama kodu", "verification code"];
+const SECRET_WORDS: [&str; 17] =
+    ["parola", "sifre", "password", "passwort", "salasana", "losenord", "pin ", "pinin", "pinkoodi", "pincode", "tunnusluku", "cvv", "cvc", "guvenlik kodu", "security code", "dogrulama kodu", "verification code"];
 
 /// Words next to which a short number is a code.
 const CODE_WORDS: [&str; 9] = [" kod", " code", " sifre", " parola", " otp", " pin ", " dogrulama", " onay kod", " tek kullanimlik"];
