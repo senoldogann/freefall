@@ -2,6 +2,8 @@
 //! questions are those of the service. The hands are the tunnel of the app, which is told a `BridgeOp` in the same words as by a Mac, and
 //! what the service keeps besides, such as plans, habits and jobs, is not there.
 
+pub mod speaking;
+
 use std::time::Duration;
 
 use jiff::ToSpan;
@@ -37,6 +39,8 @@ pub struct Wish<'a> {
     pub words: &'a str,
     pub is_called: bool,
     pub by_phrase: bool,
+    /// What was read while he spoke.
+    pub seen: Option<speaking::Seen>,
 }
 
 /// Where it is written down what cannot be undone, and whether that is still there after iOS has ended the app.
@@ -99,12 +103,15 @@ pub async fn carry_out<M: Mind>(wish: &Wish<'_>, mode: Mode, catalog: &Catalog, 
         return left_over(job);
     }
     let Line { incoming, outgoing } = line;
+    let mut page = wish.seen.as_ref();
     // the same words again may be what was done already, before the app could hear of it
     if lasting == Lasting::Kept
         && let Some((old_id, title)) = may_have_done(jobs, wish.words)
     {
         let inquiry = Inquiry { question: ASK_AGAIN.into(), place: ASK_AGAIN_PLACE.into(), content: title.clone(), yes: ASK_AGAIN_YES.into() };
         if ask_again(wish.id, inquiry, &mut *incoming, outgoing, clock).await {
+            // he may have gone anywhere while he was asked
+            page = None;
             if let Err(error) = jobs::end(jobs, &old_id, REPLACED, false) {
                 warn!(%error, "how it ended is not in the book");
             }
@@ -113,7 +120,7 @@ pub async fn carry_out<M: Mind>(wish: &Wish<'_>, mode: Mode, catalog: &Catalog, 
             return ToApp::Failed { text: not_done(&title) };
         }
     }
-    let last = told(work(wish, mode, catalog, minds, Shelf { jobs: &mut *jobs, lasting }, Line { incoming, outgoing }, clock).await);
+    let last = told(work(wish, page, mode, catalog, minds, Shelf { jobs: &mut *jobs, lasting }, Line { incoming, outgoing }, clock).await);
     let ended = match &last {
         ToApp::Done { text } | ToApp::Answer { text } => jobs::end(jobs, wish.id, text, true),
         ToApp::Failed { text } => jobs::end(jobs, wish.id, text, false),
@@ -259,7 +266,8 @@ impl Asked {
     }
 }
 
-async fn work<M: Mind>(wish: &Wish<'_>, mode: Mode, catalog: &Catalog, minds: Minds<'_, M>, shelf: Shelf<'_>, line: Line<'_>, clock: &dyn Fn() -> Duration) -> Result<Outcome, AgentError> {
+#[allow(clippy::too_many_arguments)]
+async fn work<M: Mind>(wish: &Wish<'_>, seen: Option<&speaking::Seen>, mode: Mode, catalog: &Catalog, minds: Minds<'_, M>, shelf: Shelf<'_>, line: Line<'_>, clock: &dyn Fn() -> Duration) -> Result<Outcome, AgentError> {
     let Minds { mind, judge, web } = minds;
     let Shelf { jobs, lasting } = shelf;
     let Line { incoming, outgoing } = line;
@@ -296,7 +304,14 @@ async fn work<M: Mind>(wish: &Wish<'_>, mode: Mode, catalog: &Catalog, minds: Mi
             if device.is_locked().await? {
                 return Ok(Outcome::Failed(LOCKED.into()));
             }
-            Agent::run(&mut device, mind, catalog, task, Start::Blank, &notify).await.map(|report| report.outcome)
+            let start = match seen.and_then(|seen| Some((seen, seen.page(wish.words)?))) {
+                Some((seen, page)) => {
+                    device.saw(&seen.reply);
+                    Start::Seen(page.clone())
+                }
+                None => Start::Blank,
+            };
+            Agent::run(&mut device, mind, catalog, task, start, &notify).await.map(|report| report.outcome)
         };
         tokio::pin!(work);
         loop {

@@ -40,6 +40,7 @@ use crate::core::schedule::{self};
 use crate::core::screen::Screen;
 use crate::core::words::fold;
 use crate::handover::Verdict;
+use crate::here::speaking;
 use crate::jobs::{Runner, Trail};
 use crate::keeper::Keeper;
 use crate::phone::{self, Phone, PhoneError};
@@ -49,7 +50,7 @@ use crate::way::{self, Kind, Route, Way};
 use ahead::Ahead;
 use asleep::reach;
 use heed::within;
-use known::{Known, Lesson};
+use known::Lesson;
 use membership::{SignIns, watch_sign_in};
 use talk::{Conversation, Guess, judge};
 use work::{Begun, Unproven, Wish};
@@ -570,12 +571,8 @@ impl Service {
                             app.send(ToApp::Known { text: text.clone() });
                         }
                     }
-                    let is_deed = known.as_ref().is_some_and(Known::needs_no_page);
-                    // on a page of this name in the settings, or on what he looks at
-                    let has_use_for_page = !is_deed || known.as_ref().is_some_and(Known::is_page);
-                    if !is_deed
-                        && let Some(named) = catalog.mentioned(&text)
-                        && opened_early.as_ref() != Some(&named.bundle_id)
+                    let lines = known.as_ref().map(|known| known.lines.as_slice());
+                    if let Some(named) = speaking::to_open(&text, lines, opened_early.as_deref(), &catalog)
                         // he may only be telling what he is waiting for at his page
                         && !self.runner.is_undisturbed(&self.jobs, now())
                         && !phone.is_locked().await?
@@ -585,7 +582,7 @@ impl Service {
                         ahead.finish().await;
                         phone.open(&named.bundle_id, None).await?;
                         self.keeper.opened(&named.bundle_id);
-                    } else if opened_early.is_none() && has_use_for_page && !phone.is_locked().await? {
+                    } else if opened_early.is_none() && speaking::has_use_for_page(lines) && !phone.is_locked().await? {
                         ahead.look(|last| phone.look_ahead(last));
                     }
                 }

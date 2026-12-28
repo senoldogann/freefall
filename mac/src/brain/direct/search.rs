@@ -288,7 +288,7 @@ mod tests {
 
         // the server does not go on by itself after a pause, and with one search there is none
         let (client, _) = server(vec![ended(&[searches("srvtoolu_1")], "pause_turn", 0)]).await;
-        assert!(matches!(talk(client, &rich()).look_up(ASKED).await, Err(BrainError::Stopped(_))));
+        assert!(matches!(talk(client, &rich()).look_up(ASKED).await, Err(BrainError::CutOff)));
     }
 
     #[tokio::test]

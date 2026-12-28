@@ -14,10 +14,11 @@ use freefall::consent::{Inquiry, TIME_TO_ANSWER};
 use freefall::core::catalog::{App, Catalog};
 use freefall::core::guard::Mode;
 use freefall::core::prompt;
-use freefall::here::{Line, Minds, Shelf, Wish, carry_out, known};
+use freefall::here::{Line, Minds, Shelf, Wish, carry_out, known, speaking};
 use freefall::jobs::Lasting;
 use freefall::ports::{Device, Mind};
 use freefall::store::{Keep, Passing};
+use freefall::watch::Until;
 use phone::request::Voice;
 use phone::{Fate, World};
 use serde_json::{Value, json};
@@ -167,7 +168,7 @@ struct Request<'a> {
 
 /// He called for it in the usual mode, and his yes is needed for nothing.
 fn said(words: &str) -> Request<'_> {
-    Request { wish: Wish { id: "a1", words, is_called: true, by_phrase: false }, mode: Mode::Smart, lasting: Lasting::Kept, owner: Owner::Nothing, trouble: Trouble::Nothing }
+    Request { wish: Wish { id: "a1", words, is_called: true, by_phrase: false, seen: None }, mode: Mode::Smart, lasting: Lasting::Kept, owner: Owner::Nothing, trouble: Trouble::Nothing }
 }
 
 async fn done<M: Mind>(world: &World, request: &Request<'_>, mind: &mut M, book: &mut dyn Keep) -> End {
@@ -233,6 +234,97 @@ async fn on_a_locked_phone_nothing_is_done() {
     let world = World::new();
     let end = done(&world, &Request { trouble: Trouble::Locked, ..said("Feneri aç") }, &mut nobody(), &mut Passing::default()).await;
     assert!(end.is("failed", "kilitli") && end.seen.ops == 1 && !world.is_on("El Feneri"), "{end:?}");
+}
+
+// While he speaks
+
+/// What comes of it after so many milliseconds since the last look, with this page before him.
+fn ahead(words: &str, seen: Option<&speaking::Seen>, looked_ms: Option<u64>, opened: Option<&str>) -> speaking::Next {
+    speaking::next(&speaking::Hearing { words, mode: Mode::Smart, seen, since_look: looked_ms.map(Duration::from_millis), opened }, &apps())
+}
+
+fn looks(next: &speaking::Next) -> bool {
+    next.opens.is_none() && matches!(next.op, Some(BridgeOp::ReadFront { .. }))
+}
+
+#[test]
+fn the_app_he_names_opens_once_and_what_he_looks_at_is_read_now_and_then() {
+    assert!(looks(&ahead("", None, None, None)), "he has only just called");
+    assert!(looks(&ahead("bunu", None, Some(900), None)) && ahead("bunu", None, Some(899), None).op.is_none());
+    let next = ahead("WhatsApp'tan Ali'ye", None, Some(100), None);
+    assert!(!next.is_known && next.opens.as_deref() == Some("net.whatsapp.WhatsApp") && matches!(next.op, Some(BridgeOp::Open { link: None, .. })), "{next:?}");
+    // it is open, and what is on its page is read once he is done
+    assert_eq!(ahead("WhatsApp'tan Ali'ye geliyorum", None, None, Some("net.whatsapp.WhatsApp")), speaking::Next::default());
+    // nothing has to come to the front for these, whether he is asked first or not
+    for words in ["Telefonu kilitle", "Spotify'ı kapat", "Spotify uygulamasını sil"] {
+        let next = ahead(words, None, None, None);
+        assert!(next.op.is_none(), "{words}: {next:?}");
+    }
+    assert!(ahead("Telefonu kilitle", None, None, None).is_known && !ahead("Spotify uygulamasını sil", None, None, None).is_known);
+}
+
+/// What opens while the sentence grows word by word, as the app hears it, with this page before him.
+fn opened(sentence: &str, seen: Option<&speaking::Seen>) -> Option<(String, String)> {
+    let words: Vec<&str> = sentence.split_whitespace().collect();
+    (1..=words.len()).find_map(|count| {
+        let said = words[..count].join(" ");
+        ahead(&said, seen, Some(100), None).opens.map(|app| (said, app))
+    })
+}
+
+#[test]
+fn a_growing_sentence_opens_only_what_it_is_about_whatever_the_verb_will_be() {
+    let whatsapp = "net.whatsapp.WhatsApp";
+    for (sentence, at, app) in [
+        ("WhatsApp'tan Ali'ye geliyorum yaz", "WhatsApp'tan", whatsapp),
+        ("Spotify'da caz çal", "Spotify'da", "com.spotify.client"),
+        ("Notlar'da alışveriş listesini bul", "Notlar'da", "com.apple.mobilenotes"),
+        ("Spotify'ı aç", "Spotify'ı aç", "com.spotify.client"),
+        ("Bana WhatsApp mesajlarını oku", "Bana WhatsApp mesajlarını", whatsapp),
+    ] {
+        assert_eq!(opened(sentence, None), Some((at.to_owned(), app.to_owned())), "{sentence}");
+    }
+    // closing it would bring him home instead of back to where he was, and what he points at would be gone
+    for sentence in ["Spotify'ı kapat", "Spotify uygulamasını sil", "WhatsApp'ı kapat", "Buna WhatsApp'ta gördüm diye cevap yaz", "Bu fotoğrafı WhatsApp'tan Ali'ye gönder"] {
+        assert_eq!(opened(sentence, None), None, "{sentence}");
+    }
+}
+
+#[test]
+fn something_on_his_page_with_the_name_of_an_app_is_not_that_app() {
+    let tab = |label: &str| {
+        let item = json!({ "object": { "pid": 1, "id": 7, "is_app": false }, "role": "tab", "label": label, "value": "", "whole": null, "is_selected": false, "is_enabled": true, "is_focused": false, "is_web": false,
+            "frame": { "x": 0.0, "y": 0.0, "width": 80.0, "height": 40.0 } });
+        let mut screen = serde_json::to_value(freefall::core::screen::Screen::default()).expect("written");
+        (screen["bundle_id"], screen["items"]) = (json!("com.example.office"), json!([item]));
+        speaking::Seen { reply: BridgeReply::Screen { screen: serde_json::from_value(screen).expect("a page"), secrets: Vec::new(), is_still: true }, age: Duration::from_millis(300) }
+    };
+    let seen = tab("Notlar");
+    assert_eq!(opened("Notlar sekmesine geç", Some(&seen)), None);
+    assert!(ahead("Notlar sekmesine geç", Some(&seen), Some(300), None).is_known);
+    assert!(opened("Notlar sekmesine geç", None).is_some(), "nobody has seen his page");
+    // a name alone may be the beginning of anything
+    assert!(!ahead("Ekran Süresi", Some(&tab("Ekran Süresi")), Some(300), None).is_known);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_page_that_was_read_while_he_spoke_is_not_read_again() {
+    let world = World::new();
+    world.open(&["com.apple.mobiletimer"]);
+    let page = async |age: u64| {
+        let reply = freefall::alone::perform(&mut world.phone(&Fate::new(&[])), BridgeOp::ReadFront { skeleton: Default::default(), asks_for_code: false, until: Until::Now }, phone::HOME).await;
+        speaking::Seen { reply, age: Duration::from_millis(age) }
+    };
+    // he names what stands there, and that is known before he is done
+    let seen = page(300).await;
+    assert!(ahead("06:41 düğmesine bas", Some(&seen), Some(300), None).is_known);
+    assert!(!ahead("06:41 düğmesine bas", Some(&page(1_600).await), Some(300), None).is_known, "he may be somewhere else by now");
+    for (age, reads) in [(300, 0), (1_600, 1)] {
+        let request = Request { wish: Wish { seen: Some(page(age).await), ..said("Burada ne yazıyor").wish }, ..said("Burada ne yazıyor") };
+        let end = done(&world, &request, &mut Voice::new(&["answer \"Bir alarm.\""]), &mut Passing::default()).await;
+        let count = end.seen.lines.iter().filter(|line| line["op"]["op"] == "read_front").count();
+        assert!(end.kind == "answer" && count == reads, "{age}: {end:?}");
+    }
 }
 
 // With somebody who thinks
@@ -381,7 +473,7 @@ async fn whoever_thinks_hears_how_it_was_called_for() {
     for (is_called, by_phrase, addition) in [(true, true, prompt::BY_PHRASE), (false, false, prompt::NOT_CALLED), (true, false, "Now: ")] {
         let world = World::new();
         let mut mind = Voice::new(&["fail \"\""]);
-        let wish = Wish { id: "a1", words: "Oraya bir bak", is_called, by_phrase };
+        let wish = Wish { id: "a1", words: "Oraya bir bak", is_called, by_phrase, seen: None };
         let end = done(&world, &Request { wish, ..said("") }, &mut mind, &mut Passing::default()).await;
         assert_eq!((end.kind.as_str(), end.text.as_str()), ("failed", ""));
         assert!(mind.asked[0].contains(addition));
@@ -391,7 +483,7 @@ async fn whoever_thinks_hears_how_it_was_called_for() {
     // nobody called for it, so it is thought about, and he is asked for what would be free otherwise
     let world = World::new();
     let mut mind = Voice::new(&["switch \"El Feneri\" on"]);
-    let wish = Wish { id: "a1", words: "Feneri aç", is_called: false, by_phrase: false };
+    let wish = Wish { id: "a1", words: "Feneri aç", is_called: false, by_phrase: false, seen: None };
     let end = done(&world, &Request { wish, mode: Mode::Full, owner: Owner::Yes, ..said("") }, &mut mind, &mut Passing::default()).await;
     assert!(end.seen.asked.len() == 1 && mind.asked.len() == 1 && world.is_on("El Feneri"), "{end:?}");
 }

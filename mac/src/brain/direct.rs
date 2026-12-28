@@ -83,7 +83,7 @@ pub struct Direct {
 impl Direct {
     fn at(place: Place, key: &Secret) -> Result<Client, BrainError> {
         match place {
-            Place::Anthropic => client(key),
+            Place::Anthropic => with_key(shared()?, key),
             Place::Here(port) => with_key(&line(&format!("http://127.0.0.1:{port}"), SILENCE)?, key),
         }
     }
@@ -262,7 +262,7 @@ fn finished(message: &Message, (longest, span): (u64, Span), usual: u64) -> Resu
         Some(StopReason::Refusal) => Err(BrainError::Status { status: 200, body: String::new(), trouble: Trouble::Declined }),
         Some(StopReason::SchemaEnforcementFailed) => Err(BrainError::Refused("the answer did not fit its form".into())),
         Some(StopReason::MaxTokens) if longest < usual => Err(BrainError::Spent(span)),
-        _ => Err(BrainError::Stopped("the answer was cut off".into())),
+        _ => Err(BrainError::CutOff),
     }
 }
 
@@ -364,17 +364,30 @@ async fn send(client: &Client, params: &MessageCreateParams, held: &mut Held, by
     }
 }
 
-fn client(key: &Secret) -> Result<Client, BrainError> {
-    // one for all talks, so that a new one goes on over the line that is open already
+/// One for all talks, so that a new one goes on over the line that is open already. It has no key.
+fn shared() -> Result<&'static Client, BrainError> {
     static SHARED: OnceLock<Client> = OnceLock::new();
-    let shared = match SHARED.get() {
-        Some(shared) => shared,
+    match SHARED.get() {
+        Some(shared) => Ok(shared),
         None => {
             let shared = line(ADDRESS, SILENCE)?;
-            SHARED.get_or_init(|| shared)
+            Ok(SHARED.get_or_init(|| shared))
         }
-    };
-    with_key(shared, key)
+    }
+}
+
+/// Opens the line to Anthropic before there is a question. The library has no call for that alone, so it asks for something and is refused, because
+/// it sends no key.
+pub async fn dial() -> Result<(), BrainError> {
+    knock(shared()?).await
+}
+
+/// An answer that is read to its end leaves the line open, whatever it says.
+async fn knock(line: &Client) -> Result<(), BrainError> {
+    match unheard(async { line.models().list(ModelListParams::new().limit(1)).await }).await {
+        Ok(_) | Err(CallError::Api(_)) => Ok(()),
+        Err(_) => Err(BrainError::Stopped("nobody answered".into())),
+    }
 }
 
 /// Goes nowhere else, whatever the server answers. Asking again is left to `send`, which waits no longer than the owner would.
@@ -633,6 +646,31 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_question_goes_over_the_line_that_was_opened_before_it() {
+        let door = TcpListener::bind("127.0.0.1:0").await.expect("a port");
+        let line = line(&format!("http://{}", door.local_addr().expect("an address")), SILENCE).expect("a line");
+        let asked = tokio::spawn(async move {
+            // only one caller is let in
+            let (mut caller, _) = door.accept().await.expect("a caller");
+            let first = question(&mut caller).await;
+            let refusal = error("authentication_error", "x-api-key header is required").to_string();
+            let refusal = format!("HTTP/1.1 401 Unauthorized\r\ncontent-type: application/json\r\ncontent-length: {}\r\n\r\n{refusal}", refusal.len());
+            caller.write_all(refusal.as_bytes()).await.expect("answered");
+            let second = tokio::time::timeout(Duration::from_secs(5), question(&mut caller)).await.expect("on the same line");
+            let Play::Says(answer) = says("look") else { panic!("it says something") };
+            caller.write_all(answer.as_bytes()).await.expect("answered");
+            (first, second)
+        });
+        knock(&line).await.expect("the line is open");
+        let mut claude = talk(with_key(&line, &Secret::new(KEY)).expect("a client"), &plenty());
+        claude.ask("Sayfa", None).expect("asked");
+        assert_eq!(lines(&mut claude).await, ["look"]);
+        let (first, second) = asked.await.expect("asked twice");
+        assert!(!first.head.contains("authorization") && !first.head.contains(KEY) && first.body.is_empty(), "{}", first.head);
+        assert!(second.head.contains(KEY) && second.body.contains("Sayfa"));
+    }
+
+    #[tokio::test]
     async fn ten_questions_in_a_row_begin_with_the_same_bytes() {
         let texts: Vec<String> = (0..10).map(|number| format!("open \"Uygulama {number}\"\nlook")).collect();
         let plays = texts.iter().enumerate().map(|(number, text)| ended(&format!("thought-{number}"), &[&text[..9], &text[9..]], "end_turn", 9)).collect();
@@ -730,6 +768,7 @@ mod tests {
         let cases = [
             (vec![reply("401 Unauthorized", "", &error("authentication_error", &format!("{KEY} is wrong, {WORDS}")).to_string())], Trouble::Status(401)),
             (vec![reply("402 Payment Required", "", &error("billing_error", "private").to_string())], Trouble::NoCredit),
+            (vec![reply("400 Bad Request", "", &error("invalid_request_error", "Your credit balance is too low to access the Anthropic API. Please go to Plans & Billing to upgrade or purchase credits.").to_string())], Trouble::NoCredit),
             (vec![reply("404 Not Found", "", &error("not_found_error", "private").to_string())], Trouble::Status(404)),
             (vec![reply("429 Too Many Requests", "", &spend.to_string())], Trouble::Limit { until: None }),
             (vec![reply("400 Bad Request", "", &error("invalid_request_error", own).to_string())], limit("2027-02-01")),
@@ -781,7 +820,7 @@ mod tests {
 
     #[tokio::test]
     async fn the_line_goes_nowhere_but_to_its_address() {
-        assert_eq!(client(&Secret::new(KEY)).expect("a client").base_url(), "https://api.anthropic.com");
+        assert_eq!(Direct::at(Place::Anthropic, &Secret::new(KEY)).expect("a client").base_url(), "https://api.anthropic.com");
         let elsewhere = TcpListener::bind("127.0.0.1:0").await.expect("a port");
         let moved = format!("location: http://{}/v1/messages\r\n", elsewhere.local_addr().expect("an address"));
         let (client, asked) = server(vec![reply("307 Temporary Redirect", &moved, "")]).await;

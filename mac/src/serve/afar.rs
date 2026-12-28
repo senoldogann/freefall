@@ -20,11 +20,10 @@ use crate::afar::{GOES_ON_LATER, Reach};
 use crate::bridge::{BridgeDevice, BridgeOp, BridgeSender, Pump};
 use crate::companion::{Companion, FromApp, ToApp};
 use crate::core::catalog::Catalog;
-use crate::core::conceal;
-use crate::core::guard;
 use crate::core::schedule;
 use crate::core::screen::Screen;
 use crate::core::words::fold;
+use crate::here::speaking::{AGAIN, is_his};
 use crate::phone::{Phone, PhoneError};
 use crate::ports::Device;
 use crate::store;
@@ -46,11 +45,6 @@ struct Asked {
     is_called: bool,
     since: Instant,
 }
-
-/// A page that was read no longer ago than this is what he looks at while he speaks.
-const FRESH: Duration = Duration::from_millis(1500);
-/// While he goes on speaking it is read again after this long.
-const AGAIN: Duration = Duration::from_millis(900);
 
 /// The phone as its own tunnel reads it, for as long as the app is on the line.
 struct Within {
@@ -100,10 +94,9 @@ impl Within {
         tokio::spawn(async move { device.bring_back().await });
     }
 
-    /// The page, if it was read lately and is not our own. One he asks for a code on is read again, because codes were taken out of it.
+    /// The page, if it is still what he looks at.
     fn page(&mut self, words: &str) -> Option<Screen> {
-        let is_his = |(begun, page): &(Instant, Screen)| begun.elapsed() < FRESH && page.bundle_id != guard::OWN && !conceal::asks_for_code(words);
-        self.seen.take().filter(is_his).map(|(_, page)| page)
+        self.seen.take().filter(|(begun, page)| is_his(page, begun.elapsed(), words)).map(|(_, page)| page)
     }
 }
 

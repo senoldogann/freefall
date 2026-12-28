@@ -8,6 +8,7 @@ mod phone;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 use freefall::bridge::{BridgeOp, BridgeReply};
 use freefall::companion::{FromApp, ToApp};
 use freefall::consent::Inquiry;
@@ -261,7 +262,7 @@ async fn replay(action: Action, cut: Cut, next_id: &str, again_yes: bool) -> Exa
         let mut book = Jobs::load_from(&folder, &seal).expect("a new book");
         let mut mind = Voice::new(action.lines());
         let trip = Trip::new(cut);
-        let request = Wish { id: "a1", words: action.words(), is_called: true, by_phrase: false };
+        let request = Wish { id: "a1", words: action.words(), is_called: true, by_phrase: false, seen: None };
         run(&world, actions.clone(), &request, &mut mind, &mut book, Lasting::Kept, trip, true).await
     };
     let done_at_first = match action {
@@ -273,7 +274,7 @@ async fn replay(action: Action, cut: Cut, next_id: &str, again_yes: bool) -> Exa
     // The book is read again from the folder, with the same made-up key.
     let mut book = Jobs::load_from(&folder, &seal).expect("the lasting book opens again");
     let mut mind = Voice::new(action.lines());
-    let request = Wish { id: next_id, words: action.words(), is_called: true, by_phrase: false };
+    let request = Wish { id: next_id, words: action.words(), is_called: true, by_phrase: false, seen: None };
     let last = run(&world, actions.clone(), &request, &mut mind, &mut book, Lasting::Kept, Trip::new(Cut::Never), again_yes).await.expect("the last line");
     let (end_kind, end_text, inquiries) = last;
 
@@ -481,7 +482,7 @@ async fn the_owner_repeats_only_after_the_book_was_written_and_nothing_was_press
 async fn without_a_book(world: &World, actions: Arc<Actions>, action: Action) -> (usize, String, String) {
     let mut book = Passing::default();
     let mut mind = Voice::new(action.lines());
-    let wish = Wish { id: "a1", words: action.words(), is_called: true, by_phrase: false };
+    let wish = Wish { id: "a1", words: action.words(), is_called: true, by_phrase: false, seen: None };
     let (kind, text, _) = run(world, actions.clone(), &wish, &mut mind, &mut book, Lasting::Lost, Trip::new(Cut::Never), true).await.expect("one honest line");
     let total = match action {
         Action::Sending => world.count(SENT),
@@ -543,7 +544,7 @@ async fn a_folder_that_cannot_be_written_stops_both_actions_with_one_honest_sent
         let world = World::new();
         let actions = Arc::new(Actions::default());
         let mut mind = Voice::new(action.lines());
-        let wish = Wish { id: "a1", words: action.words(), is_called: true, by_phrase: false };
+        let wish = Wish { id: "a1", words: action.words(), is_called: true, by_phrase: false, seen: None };
         let (kind, text, _) = run(&world, actions.clone(), &wish, &mut mind, &mut book, Lasting::Kept, Trip::new(Cut::Never), true).await.expect("one honest line");
         let total = match action {
             Action::Sending => world.count(SENT),
@@ -583,6 +584,20 @@ fn irreversible(action: Action) -> Entry {
 }
 
 #[tokio::test(start_paused = true)]
+async fn what_he_looked_at_before_the_question_is_not_what_he_looks_at_after_it() {
+    let world = World::new();
+    let mut book = Passing::default();
+    book.replace(vec![left_open(SENDING, vec![irreversible(Action::Sending)], jiff::Zoned::now().datetime())]).expect("written");
+    let mut mind = Voice::new(SENDING_LINES);
+    let screen = freefall::core::screen::Screen { app: "Eski Sayfa".into(), bundle_id: "com.example.old".into(), ..Default::default() };
+    let seen = freefall::here::speaking::Seen { reply: BridgeReply::Screen { screen, secrets: Vec::new(), is_still: true }, age: Duration::from_millis(300) };
+    let wish = Wish { id: "b2", words: SENDING, is_called: true, by_phrase: false, seen: Some(seen) };
+    let (kind, text, inquiries) = run(&world, Arc::new(Actions::default()), &wish, &mut mind, &mut book, Lasting::Kept, Trip::new(Cut::Never), true).await.expect("a last line");
+    assert!(inquiries.iter().any(|inquiry| inquiry.yes == "Yine de yap"), "{inquiries:?}");
+    assert!(kind == "done" && !mind.asked[0].contains("Eski Sayfa"), "{kind} {text}: {}", mind.asked[0]);
+}
+
+#[tokio::test(start_paused = true)]
 async fn an_unfinished_request_older_than_an_hour_is_not_asked_about() {
     let world = World::new();
     let actions = Arc::new(Actions::default());
@@ -590,7 +605,7 @@ async fn an_unfinished_request_older_than_an_hour_is_not_asked_about() {
     let mut book = Passing::default();
     book.replace(vec![old]).expect("written");
     let mut mind = Voice::new(SENDING_LINES);
-    let wish = Wish { id: "b2", words: SENDING, is_called: true, by_phrase: false };
+    let wish = Wish { id: "b2", words: SENDING, is_called: true, by_phrase: false, seen: None };
     let (kind, text, inquiries) = run(&world, actions.clone(), &wish, &mut mind, &mut book, Lasting::Kept, Trip::new(Cut::Never), false).await.expect("a last line");
     assert!(inquiries.iter().all(|inquiry| inquiry.yes != "Yine de yap"), "an old request must not be asked about: {inquiries:?}");
     assert_eq!((kind.as_str(), world.count(SENT)), ("done", 1), "it is done like any other request: {text:?}");
@@ -605,7 +620,7 @@ async fn an_unfinished_request_with_nothing_irreversible_is_not_asked_about() {
         let mut book = Passing::default();
         book.replace(vec![old]).expect("written");
         let mut mind = Voice::new(SENDING_LINES);
-        let wish = Wish { id: "b2", words: SENDING, is_called: true, by_phrase: false };
+        let wish = Wish { id: "b2", words: SENDING, is_called: true, by_phrase: false, seen: None };
         let (kind, text, inquiries) = run(&world, actions.clone(), &wish, &mut mind, &mut book, Lasting::Kept, Trip::new(Cut::Never), false).await.expect("a last line");
         assert!(inquiries.iter().all(|inquiry| inquiry.yes != "Yine de yap"), "nothing irreversible stands: {ledger:?}, {inquiries:?}");
         assert_eq!((kind.as_str(), world.count(SENT)), ("done", 1), "{ledger:?}: it is done like any other request: {text:?}");
@@ -621,7 +636,7 @@ async fn the_lost_book_behaves_as_before() {
         let mut book = Passing::default();
         book.replace(vec![old]).expect("written");
         let mut mind = Voice::new(action.lines());
-        let wish = Wish { id: "b2", words: action.words(), is_called: true, by_phrase: false };
+        let wish = Wish { id: "b2", words: action.words(), is_called: true, by_phrase: false, seen: None };
         let (kind, text, inquiries) = run(&world, actions.clone(), &wish, &mut mind, &mut book, Lasting::Lost, Trip::new(Cut::Never), true).await.expect("a last line");
         assert!(inquiries.iter().all(|inquiry| inquiry.yes != "Yine de yap"), "{action:?}: the lost book asks nothing: {inquiries:?}");
         let total = match action {
@@ -642,7 +657,7 @@ async fn a_question_that_was_not_answered_with_yes_is_asked_again() {
         let actions = Arc::new(Actions::default());
         let mut book = Passing::default();
         book.replace(vec![left_open(action.words(), vec![irreversible(action)], jiff::Zoned::now().datetime())]).expect("written");
-        let wish = Wish { id: "b2", words: action.words(), is_called: true, by_phrase: false };
+        let wish = Wish { id: "b2", words: action.words(), is_called: true, by_phrase: false, seen: None };
         for round in 0..2 {
             let mut mind = Voice::new(action.lines());
             let (kind, text, inquiries) = run(&world, actions.clone(), &wish, &mut mind, &mut book, Lasting::Kept, Trip::new(Cut::Never), false).await.expect("a last line");

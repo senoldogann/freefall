@@ -131,7 +131,7 @@ impl Service {
         let Err(AgentError::Brain(error)) = &first else { return Ok(first) };
         let is_plan = self.brains.provider() == Provider::ClaudePlan;
         let is_another = is_plan && brain::sign_in().await.is_ok_and(|sign_in| self.meet(sign_in));
-        if !is_another && !was_guess && !matches!(error, BrainError::Stopped(_)) {
+        if !is_another && !was_guess && !matches!(error, BrainError::Stopped(_) | BrainError::CutOff) {
             return Ok(first);
         }
         warn!(%error, is_another, "somebody else is asked");

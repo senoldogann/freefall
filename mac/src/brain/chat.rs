@@ -321,7 +321,7 @@ impl Answer {
         // half a line must not be carried out
         if chunk.choices.iter().any(|choice| choice.finish_reason.as_deref() == Some("length")) {
             self.pending.clear();
-            return Err(BrainError::Stopped("the answer was cut off".into()));
+            return Err(BrainError::CutOff);
         }
         for text in chunk.choices.into_iter().filter_map(|choice| choice.delta.content) {
             self.pending += &text;
@@ -480,6 +480,12 @@ async fn refusal(response: Response) -> BrainError {
     let trouble = provider::refusal(status, &body, retry_after);
     let body = if [401, 403].contains(&status) { String::new() } else { body.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(400).collect() };
     BrainError::Status { status, body, trouble }
+}
+
+/// Opens the line to a provider before there is a question, without a key and whatever is answered.
+#[cfg(feature = "direct")]
+pub async fn dial(base: &str) -> Result<(), BrainError> {
+    client()?.head(base).timeout(SILENCE).send().await.map(drop).map_err(stopped)
 }
 
 /// The names of the models a key may use, which also shows whether the key is right.

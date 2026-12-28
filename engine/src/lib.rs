@@ -10,10 +10,12 @@ use std::sync::{Mutex, PoisonError};
 use std::time::Duration;
 
 use freefall::brain::{Brain, Endpoint, Thinker};
+use freefall::bridge::BridgeReply;
 use freefall::companion::{FromApp, ToApp};
 use freefall::core::catalog::{App, Catalog};
 use freefall::core::guard::Mode;
 use freefall::core::prompt;
+use freefall::here::speaking::{self, Seen};
 use freefall::here::{self, Line, Minds, Shelf, Wish};
 use freefall::jobs::Lasting;
 use freefall::seal::Seal;
@@ -22,7 +24,7 @@ use jiff::civil::DateTime;
 use tokio::sync::mpsc::{self, UnboundedSender};
 use tracing::warn;
 
-use thinkers::Thinkers;
+use thinkers::{Thinkers, Watched};
 
 pub use freefall_voice::*;
 
@@ -48,6 +50,28 @@ struct Request {
     rehearsed_model: Option<String>,
     /// Whom the owner chose to think with a key of his (`freefall_here_key`).
     thinker: Option<thinkers::Choice>,
+    /// The page that was read while he spoke, as the tunnel told it, and how many milliseconds ago that began.
+    seen: Option<BridgeReply>,
+    seen_ms: Option<u64>,
+}
+
+/// A sentence that is still being said.
+#[derive(serde::Deserialize)]
+struct Hearing {
+    words: String,
+    mode: Mode,
+    apps: Vec<App>,
+    seen: Option<BridgeReply>,
+    seen_ms: Option<u64>,
+    /// So many milliseconds ago the last look began, whatever came of it.
+    looked_ms: Option<u64>,
+    /// The app that was opened for this sentence.
+    opened: Option<String>,
+}
+
+/// Without its age nobody knows whether he still looks at it.
+fn seen(reply: Option<BridgeReply>, ms: Option<u64>) -> Option<Seen> {
+    reply.zip(ms).map(|(reply, ms)| Seen { reply, age: Duration::from_millis(ms) })
 }
 
 /// Where the lines go. Swift promises that the context may be used from any thread until the last line.
@@ -145,7 +169,7 @@ fn is_here(address: &str) -> bool {
 }
 
 /// Whoever thinks for this request, and with a key also who made him. `None` if it cannot be begun.
-fn mind(request: &Request, catalog: &Catalog) -> Option<(Brain, Option<Thinkers>)> {
+fn mind(request: &Request, catalog: &Catalog) -> Option<(Watched, Option<Thinkers>)> {
     // a test that names a made-up model must never reach a real one
     if request.thinker.is_some() && request.rehearsed_model.is_some() {
         return None;
@@ -161,7 +185,7 @@ fn mind(request: &Request, catalog: &Catalog) -> Option<(Brain, Option<Thinkers>
         Some(_) => None,
         None => (request.is_called && here::known(&request.words, request.mode, catalog).is_some()).then(|| Brain::Nobody { why: "nobody thinks on the phone yet".into() }),
     };
-    brain.map(|brain| (brain, None))
+    brain.map(|brain| (Watched::without_key(brain), None))
 }
 
 /// # Safety
@@ -230,7 +254,7 @@ fn begin(request: Request, listener: Listener) -> bool {
         let last = catch_unwind(AssertUnwindSafe(|| {
             Some(thinkers::runtime()?.block_on(async {
                 let (outgoing, mut lines) = mpsc::unbounded_channel();
-                let wish = Wish { id: &request.id, words: &request.words, is_called: request.is_called, by_phrase: request.by_phrase };
+                let wish = Wish { id: &request.id, words: &request.words, is_called: request.is_called, by_phrase: request.by_phrase, seen: seen(request.seen, request.seen_ms) };
                 let mut passing = Passing::default();
                 let shelf = match held.0.as_mut() {
                     Some(jobs) => Shelf { jobs: jobs as &mut dyn Keep, lasting: Lasting::Kept },
@@ -301,6 +325,19 @@ pub unsafe extern "C" fn freefall_here_models(provider: *const c_char, key: *con
     .unwrap_or(false)
 }
 
+/// # Safety
+/// `tell` can be called with `context` until this returns.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn freefall_here_trouble(tell: Tell, context: *mut c_void) -> bool {
+    catch_unwind(AssertUnwindSafe(|| thinkers::trouble().map(|line| Listener(tell, context).say(&line)).is_some())).unwrap_or(false)
+}
+
+/// Returns at once.
+#[unsafe(no_mangle)]
+pub extern "C" fn freefall_here_dial() -> bool {
+    catch_unwind(thinkers::dial).unwrap_or(false)
+}
+
 /// Whole cents of today, or -1.
 #[unsafe(no_mangle)]
 pub extern "C" fn freefall_here_spent() -> i64 {
@@ -315,6 +352,23 @@ pub unsafe extern "C" fn freefall_here_begin(request: *const c_char, tell: Tell,
     let request = unsafe { CStr::from_ptr(request) };
     // a panic must not run into Swift: it would end the app
     catch_unwind(AssertUnwindSafe(|| serde_json::from_slice(request.to_bytes()).is_ok_and(|request| begin(request, Listener(tell, context))))).unwrap_or(false)
+}
+
+/// # Safety
+/// `hearing` ends with a zero; `tell` can be called with `context` until this returns.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn freefall_here_ahead(hearing: *const c_char, tell: Tell, context: *mut c_void) -> bool {
+    // SAFETY: see above.
+    let hearing = unsafe { CStr::from_ptr(hearing) };
+    catch_unwind(AssertUnwindSafe(|| {
+        let Ok(Hearing { words, mode, apps, seen: reply, seen_ms, looked_ms, opened }) = serde_json::from_slice(hearing.to_bytes()) else { return false };
+        let seen = seen(reply, seen_ms);
+        let hearing = speaking::Hearing { words: &words, mode, seen: seen.as_ref(), since_look: looked_ms.map(Duration::from_millis), opened: opened.as_deref() };
+        let Ok(line) = serde_json::to_string(&speaking::next(&hearing, &Catalog::new(apps))) else { return false };
+        Listener(tell, context).say(&line);
+        true
+    }))
+    .unwrap_or(false)
 }
 
 /// # Safety

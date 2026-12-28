@@ -15,6 +15,8 @@ use std::time::Duration;
 use tracing::warn;
 
 use crate::core::account::Allowance;
+#[cfg(feature = "direct")]
+use crate::core::provider::Provider;
 use crate::core::provider::{Choice, Secret, Trouble};
 
 pub use chat::{Endpoint, models};
@@ -35,6 +37,9 @@ pub enum BrainError {
     Start(std::io::Error),
     #[error("the model stopped before answering: {0}")]
     Stopped(String),
+    /// It answered, and was not done when it had said as much as it may.
+    #[error("the answer was cut off")]
+    CutOff,
     #[error("the model went silent")]
     Silent,
     #[error("the model reported an error: {0}")]
@@ -66,7 +71,7 @@ impl BrainError {
             #[cfg(feature = "direct")]
             Self::NotKept => Trouble::NotKept,
             Self::Refused(why) if crate::core::provider::is_declined(why) => Trouble::Declined,
-            Self::Stopped(_) | Self::Silent | Self::Refused(_) => Trouble::Unreachable,
+            Self::Stopped(_) | Self::CutOff | Self::Silent | Self::Refused(_) => Trouble::Unreachable,
         }
     }
 }
@@ -171,6 +176,15 @@ impl Brain {
             Self::Direct(_) => true,
             Self::Other(_) => true,
             Self::Nobody { .. } => false,
+        }
+    }
+
+    /// Opens the line to this provider while nobody has a question yet, which costs nothing. A question within the next minute goes over it.
+    #[cfg(feature = "direct")]
+    pub async fn dial(provider: Provider) -> Result<(), BrainError> {
+        match provider.base() {
+            None => direct::dial().await,
+            Some(base) => chat::dial(base).await,
         }
     }
 

@@ -26,6 +26,17 @@ bool freefall_here_key(const char *provider, const uint8_t *key, size_t length);
 /// status, wait, limit, no_credit, unreachable, declined; `status` is null for all but the first. Of Claude only the models are named whose price is known.
 bool freefall_here_models(const char *provider, const uint8_t *key, size_t length, freefall_here_tell tell, void *context);
 
+/// The owner has begun to speak: opens the line to the provider of the kept key, so that the first question does not wait for that. The key is not sent, nor anything
+/// of his, and it costs nothing. It returns at once and may be called again and again: a line that is open is used again. False, and nobody is called: there is no
+/// key, or nobody can read or write down what was spent.
+bool freefall_here_dial(void);
+
+/// Why the provider of the kept key did not answer the last time it was asked for a thought, a judgement or a search. True: `tell` was called exactly once before this
+/// returns, with {"kind":"no_credit","status":null} or {"kind":"status","status":401}. `kind` is one of status, wait, limit, no_credit, unreachable. False, and
+/// nothing was told: it answered, was not asked yet, or no key is kept. It is over with the next answer, and with another key; the same key kept again changes nothing.
+/// It is in memory only. Our own limits (`freefall_here_spent`) are no trouble with the provider.
+bool freefall_here_trouble(freefall_here_tell tell, void *context);
+
 /// What thinking has cost today in whole cents, rounded up. An answer that is still coming in counts as much as it may cost. -1: nobody can read
 /// that, or the book is not open. It returns at once.
 int64_t freefall_here_spent(void);
@@ -33,6 +44,10 @@ int64_t freefall_here_spent(void);
 /// Has the agent do one request inside this app (`Request` in src/lib.rs, as JSON). False: nothing was begun, and `tell` is never called.
 /// Otherwise lines come until one of the type done, answer or failed, which is the last one; `context` is needed until then.
 bool freefall_here_begin(const char *request, freefall_here_tell tell, void *context);
+
+/// What can be done while he still speaks (`Hearing` in src/lib.rs, as JSON). It returns at once, and only decides: `tell` is called exactly once before that, with
+/// {"is_known":false,"opens":null,"op":{"op":"read_front",...}}. `op` is for the tunnel, or null. False: it was not understood, and nothing was told.
+bool freefall_here_ahead(const char *hearing, freefall_here_tell tell, void *context);
 
 /// What the app has to say to the request that is being done, as JSON (`FromApp`). False: nobody listens any more, or it was not understood.
 bool freefall_here_hear(const char *line);

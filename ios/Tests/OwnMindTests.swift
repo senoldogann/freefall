@@ -14,6 +14,7 @@ struct OwnMindTests {
         var answer = OwnMind.Answer.models(["claude-haiku-5-5", "claude-sonnet-5-6"])
         var kept: [Provider: Data] = [:]
         var isShut = false
+        var lastRequest: OwnKeyState.Trouble?
         private(set) var asked: [(Provider, Data)] = []
         /// What happens while the provider is being asked.
         var meanwhile: () async -> Void = {}
@@ -35,7 +36,8 @@ struct OwnMindTests {
                     },
                     keep: { provider, key in MainActor.assumeIsolated { self.inEngine = (provider, key) }; return true },
                     drop: { MainActor.assumeIsolated { self.inEngine = nil } },
-                    spent: { 42 }
+                    spent: { 42 },
+                    trouble: { MainActor.assumeIsolated { self.lastRequest } }
                 ),
                 shelf: KeyShelf(
                     read: { provider in MainActor.assumeIsolated { self.isShut ? .refused : self.kept[provider].map { .found($0) } ?? .nothing } },
@@ -118,6 +120,20 @@ struct OwnMindTests {
         }
         await mind.lookAgain()
         #expect(ended == 1 && mind.trouble == nil && mind.canThink && bench.kept[.claudeKey] == Data("invented-new".utf8))
+    }
+
+    @Test("an account without money is told although its key is good, and no longer once another key is kept", arguments: [
+        (#"{"kind":"no_credit","status":null}"#, OwnKeyState.Trouble?.some(.noCredit)), (#"{"kind":"status","status":401}"#, .refused), (#"{"kind":"status","status":529}"#, nil), (#"{"kind":"unreachable","status":null}"#, nil),
+    ])
+    func request(line: String, trouble: OwnKeyState.Trouble?) async throws {
+        let bench = try Bench(), mind = bench.mind()
+        await mind.keep(typed: "invented-7")
+        bench.lastRequest = OwnKeyState.Trouble(ofRequest: line)
+        await mind.lookAgain()
+        #expect(mind.trouble == nil && mind.shownTrouble == trouble)
+        bench.lastRequest = nil
+        mind.look()
+        #expect(mind.shownTrouble == nil)
     }
 
     @Test("a day that is used up is told, although the key is good")
