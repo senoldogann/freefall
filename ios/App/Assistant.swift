@@ -1475,11 +1475,19 @@ final class Assistant {
         }
     }
 
+    /// What of a question is said aloud. Whoever holds a locked phone may be somebody else, so there only that there is a question is
+    /// said: no place, no content, no name. The island still shows the whole question.
+    nonisolated static func spoken(_ inquiry: Inquiry, isLocked: Bool) -> String {
+        guard !isLocked else { return "Sana bir sorum var." }
+        let content = inquiry.content.trimmingCharacters(in: ["."])
+        return "\(inquiry.place). \(content). \(inquiry.question)"
+    }
+
     fileprivate func put(_ inquiry: Inquiry) {
         self.inquiry = inquiry
         show(.asking, inquiry.question)
-        let content = inquiry.content.trimmingCharacters(in: ["."])
-        asking = Task { await mouth.say("\(inquiry.place). \(content). \(inquiry.question)") }
+        // the lock is read when the words are about to be said, not when the question arrived
+        asking = Task { await mouth.say(Self.spoken(inquiry, isLocked: isLocked)) }
     }
 
     /// The question being said, and what follows if he does not answer.
@@ -1502,7 +1510,7 @@ final class Assistant {
             // what he listens to is not talked into, and he has felt it
             let isOtherSoundPlaying = AVAudioSession.sharedInstance().isOtherAudioPlaying
             link.send(.note("asked once more, \(isOtherSoundPlaying ? "without a word, because something else is playing" : "aloud")"))
-            if !isOtherSoundPlaying { await mouth.say(inquiry.question) }
+            if !isOtherSoundPlaying { await mouth.say(isLocked ? Self.spoken(inquiry, isLocked: true) : inquiry.question) }
         }
     }
 
