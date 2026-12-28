@@ -4,7 +4,7 @@ Data for measuring plain Turkish orders in `ios/Reflex`. Sentences are data, not
 ## Files
 
 - `dev.tsv` — 772 sentences used to read the baseline and fix classes.
-- `held.tsv` — 278 sentences held back. Run once after the rules are fixed.
+- `held.golden.tsv` — 278 sentences held back, with the answer the parser gave for each. Run once after the rules are fixed.
 - `README.md` — this file. How the corpus and rules were made, label corrections, counts, timing and tests are in `research_notes/2026-12-27-reflex-corpus.md`.
 
 ## Columns
