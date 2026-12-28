@@ -1,31 +1,47 @@
 //! The phone pairs with itself, so that no computer has to bring what lets one in (`alone.rs`).
 //!
-//! Since iOS 27 the page Settings, Privacy & Security, Developer Mode lists every host nearby that offers itself over Bonjour, and pairs with the one the
+//! Since iOS 27 the page Settings, Privacy & Security, Developer Mode lists every host that offers itself over Bonjour, and pairs with the one the
 //! owner taps. The tunnel of the app offers itself there, because it does not fall asleep while he is in Settings. That a phone takes itself for such
 //! a host was learned from Mobile Dive (github.com/PallavAg/mobile-dive), BariStore and siboot; the conversation is that of `idevice`.
 
-use std::io;
 use std::net::{IpAddr, Ipv6Addr, SocketAddr, SocketAddrV6, UdpSocket};
 use std::time::Duration;
 
 use astro_dnssd::{DNSServiceBuilder, RegisteredDnsService};
+use futures_util::stream::{FuturesUnordered, StreamExt};
+use idevice::IdeviceError;
 use idevice::remote_pairing::{PairableHost, PairableHostInfo, RpPairingFile, RpPairingSocket};
 use tokio::net::{TcpListener, TcpStream};
+use tokio::time::MissedTickBehavior;
+
+use crate::remote::{device_error, io_error};
 
 /// What Settings calls it.
 const NAME: &str = "Freefall";
 /// iOS takes a host for a computer and wants to hear of a Mac.
 const MODEL: &str = "Mac17,7";
 const SERVICE: &str = "_remotepairing-pairable-host._tcp";
+/// `kDNSServiceInterfaceIndexLocalOnly`: only this very device finds it, and nobody else in the network.
+const THIS_DEVICE: u32 = u32::MAX;
+/// He has to find the page, and iOS may start the phone anew before it lets him.
+const TIME_TO_AGREE: Duration = Duration::from_secs(600);
 /// From his tap to the end he only types his passcode.
 const TIME_TO_PAIR: Duration = Duration::from_secs(120);
+/// So often it is looked whether the notice still stands: iOS may take it down while the phone sleeps, and nothing brings it back.
+const BETWEEN_LOOKS: Duration = Duration::from_secs(5);
+const AFTER_A_FAILURE: Duration = Duration::from_millis(200);
 
-#[derive(Debug, thiserror::Error)]
+/// Fixed words and numbers only, because they are written into the log.
+#[derive(Debug, PartialEq, Eq, thiserror::Error)]
 pub enum InvitationError {
     #[error("nobody can knock: {0}")]
-    Listen(#[from] io::Error),
-    #[error("the phone cannot be told: {0}")]
-    Announce(String),
+    Listen(String),
+    #[error("the notice cannot be put up")]
+    Announce,
+    #[error("the notice was taken down")]
+    TakenDown,
+    #[error("nobody agreed in time, last: {0}")]
+    TooLate(String),
 }
 
 /// Stands on the page of the settings for as long as this is held.
@@ -33,44 +49,58 @@ pub struct Invitation {
     listener: TcpListener,
     record: RpPairingFile,
     host: PairableHostInfo,
-    _notice: RegisteredDnsService,
+    notice: RegisteredDnsService,
 }
 
 impl Invitation {
     pub async fn open() -> Result<Self, InvitationError> {
-        let listener = TcpListener::bind((Ipv6Addr::UNSPECIFIED, 0)).await?;
+        let listener = TcpListener::bind((Ipv6Addr::UNSPECIFIED, 0)).await.map_err(|error| InvitationError::Listen(io_error(&error)))?;
+        let port = listener.local_addr().map_err(|error| InvitationError::Listen(io_error(&error)))?.port();
         let record = RpPairingFile::generate(NAME);
         let mut host = PairableHostInfo::generate(NAME, MODEL);
-        // iOS asks for the passcode itself, and nobody but this phone is listened to, so a code to copy from one page to the other protects nothing
+        // iOS asks for the passcode itself, and nobody but this phone is listened to
         host.allows_pinless_pairing = true;
-        let notice = DNSServiceBuilder::new(SERVICE, listener.local_addr()?.port())
+        let notice = DNSServiceBuilder::new(SERVICE, port)
             .with_name(record.identifier())
             .with_txt_record(host.mdns_txt_records(record.identifier()).into_iter().collect())
-            .register()
-            .map_err(|error| InvitationError::Announce(error.to_string()))?;
-        Ok(Self { listener, record, host, _notice: notice })
+            .with_interface_index(THIS_DEVICE);
+        // it waits for iOS, and the way into the phone must not stand still meanwhile
+        let notice = tokio::task::spawn_blocking(|| notice.register()).await.ok().and_then(Result::ok).ok_or(InvitationError::Announce)?;
+        Ok(Self { listener, record, host, notice })
     }
 
-    /// Returns what lets one in, once the owner has agreed. Whoever breaks off may begin again.
-    pub async fn accepted(mut self) -> Result<Vec<u8>, InvitationError> {
-        loop {
-            let (caller, address) = self.listener.accept().await?;
-            // the notice is seen in the whole network
-            if !is_own(address) {
-                tracing::info!("somebody else knocked");
-                continue;
+    /// Returns what lets one in, once the owner has agreed. Whoever breaks off may begin again. Whether iOS has kept its part has to be tried.
+    pub async fn accepted(self) -> Result<Vec<u8>, InvitationError> {
+        let mut last = "nobody knocked".to_owned();
+        let accepted = async {
+            // one that says nothing must not keep the others waiting
+            let mut callers = FuturesUnordered::new();
+            let mut looks = tokio::time::interval(BETWEEN_LOOKS);
+            looks.set_missed_tick_behavior(MissedTickBehavior::Delay);
+            loop {
+                tokio::select! {
+                    caller = self.listener.accept() => match caller {
+                        Ok((caller, address)) if is_own(address) => callers.push(self.pair(caller)),
+                        Ok(_) => {}
+                        Err(_) => tokio::time::sleep(AFTER_A_FAILURE).await,
+                    },
+                    Some(paired) = callers.next() => match paired {
+                        Ok(record) => return Ok(record.to_bytes()),
+                        Err(why) => last = why,
+                    },
+                    _ = looks.tick() => if !self.notice.is_alive() { return Err(InvitationError::TakenDown) },
+                }
             }
-            match tokio::time::timeout(TIME_TO_PAIR, self.pair(caller)).await {
-                Ok(Ok(())) => return Ok(self.record.to_bytes()),
-                Ok(Err(error)) => tracing::info!(%error, "the phone did not pair with itself"),
-                Err(_) => tracing::info!("the phone began to pair with itself and did not go on"),
-            }
-        }
+        };
+        let in_time = tokio::time::timeout(TIME_TO_AGREE, accepted).await;
+        in_time.unwrap_or_else(|_| Err(InvitationError::TooLate(last)))
     }
 
-    async fn pair(&mut self, caller: TcpStream) -> Result<(), idevice::IdeviceError> {
+    async fn pair(&self, caller: TcpStream) -> Result<RpPairingFile, String> {
+        let mut record = self.record.clone();
         let mut host = PairableHost::new(RpPairingSocket::new_device(caller), self.host.clone());
-        host.accept(&mut self.record, |_| async {}).await.map(drop)
+        let paired = tokio::time::timeout(TIME_TO_PAIR, host.accept(&mut record, |_| async {})).await;
+        paired.unwrap_or(Err(IdeviceError::Timeout)).map(|_| record).map_err(|error| device_error(&error))
     }
 }
 

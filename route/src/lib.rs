@@ -38,8 +38,8 @@ enum Wish {
     Work { op: Box<BridgeOp> },
     /// Offers the phone to pair with itself, and is answered once the owner has agreed. A new one ends the one before.
     Invite,
-    /// The phone does not have to pair with itself any more.
-    CallOff,
+    /// Whether one is let in with a record: goes in as `Open` does and out again. What is open stays as it is.
+    Try { port: u16, through: u32, port_source: PortSource },
 }
 
 #[derive(Debug, Serialize)]
@@ -54,7 +54,7 @@ enum Answer {
     Dropped,
     /// `record`: what lets one in, in Base64.
     Accepted { record: String },
-    CalledOff,
+    LetIn,
     /// Swift takes these out as they stand here, so their order counts (`ios/Route/Holder.swift`).
     Worked { slow: String, failure: Option<RouteFailure>, reply: Box<BridgeReply> },
     Failed {
@@ -118,20 +118,16 @@ async fn work(mut asked: mpsc::UnboundedReceiver<Asked>) {
             continue;
         }
         if matches!(wish, Wish::Invite) {
-            let (call_off, called_off) = oneshot::channel();
-            _invited = Some(call_off);
+            let (end, ended) = oneshot::channel();
+            _invited = Some(end);
             // he takes minutes for it, and nobody else has to wait meanwhile
             tokio::spawn(async move {
-                caller.tell(&tokio::select! {
-                    answer = invite() => answer,
-                    _ = called_off => failed("called off", None),
-                });
+                let answer = tokio::select! {
+                    answer = futures_util::FutureExt::catch_unwind(AssertUnwindSafe(invite())) => answer.unwrap_or_else(|_| failed("it broke", None)),
+                    _ = ended => failed("begun anew", None),
+                };
+                caller.tell(&answer);
             });
-            continue;
-        }
-        if matches!(wish, Wish::CallOff) {
-            _invited = None;
-            caller.tell(&Answer::CalledOff);
             continue;
         }
         // a panic must neither run into Swift nor leave somebody waiting for ever
@@ -182,13 +178,19 @@ async fn fulfil(wish: Wish, record: &[u8], held: &mut Option<LocalPhone>) -> Ans
             },
         };
     }
+    if let Wish::Try { port, through, port_source } = wish {
+        return match LocalPhone::enter(record, port, port_source, NonZeroU32::new(through)).await {
+            Ok(_) => Answer::LetIn,
+            Err(failure) => Answer::Failed { why: failure.to_string(), is_open: held.as_ref().is_some_and(LocalPhone::is_open), failure: Some(failure) },
+        };
+    }
     if matches!(wish, Wish::Drop) {
         *held = None;
         return Answer::Dropped;
     }
     let Some(phone) = held.as_mut() else { return failed("nobody has gone in yet", None) };
     match wish {
-        Wish::Open { .. } | Wish::Drop | Wish::Gone | Wish::Invite | Wish::CallOff => failed("answered above", Some(phone)),
+        Wish::Open { .. } | Wish::Drop | Wish::Gone | Wish::Invite | Wish::Try { .. } => failed("answered above", Some(phone)),
         Wish::Ask => {
             let answers = phone.answers().await;
             Answer::State { is_open: phone.is_open(), answers, ms: ms() }
@@ -255,15 +257,11 @@ mod tests {
     }
 
     #[test]
-    fn whoever_is_invited_is_told_when_it_is_called_off_or_begun_anew() {
+    fn an_invitation_ends_when_another_begins_and_keeps_nobody_waiting() {
         let first = begin(r#"{"do":"invite"}"#);
-        let second = begin(r#"{"do":"invite"}"#);
-        let told = |answer: std::sync::mpsc::Receiver<String>| answer.recv_timeout(std::time::Duration::from_secs(10)).expect("an answer");
-        assert!(told(first).contains("called off"));
-        // others are served meanwhile
+        let _second = begin(r#"{"do":"invite"}"#);
+        assert!(first.recv_timeout(std::time::Duration::from_secs(10)).expect("an answer").contains("begun anew"));
         assert_eq!(ask(r#"{"do":"ask"}"#)["kind"], "failed");
-        assert_eq!(ask(r#"{"do":"call_off"}"#)["kind"], "called_off");
-        assert!(told(second).contains("called off"));
     }
 
     #[test]

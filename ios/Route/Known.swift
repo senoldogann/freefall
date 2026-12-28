@@ -18,19 +18,27 @@ enum Known {
         set { UserDefaults.standard.set(try? JSONEncoder().encode(newValue), forKey: placeKey) }
     }
 
-    /// Whoever has it can operate this phone from its network, so it never leaves it, not even in a backup.
-    private static var item: [CFString: Any] {
-        [kSecClass: kSecClassGenericPassword, kSecAttrService: "dev.freefall.introduction", kSecAttrAccount: "itself"]
+    /// Who has seen to it that the tunnel is let in. The names are those of the Keychain; the Mac was there first.
+    enum Introducer: String {
+        case mac = "itself"
+        case itself = "own"
     }
 
-    static func introduction() -> Data? {
+    /// Whoever has it can operate this phone from its network, so it never leaves it, not even in a backup.
+    private static func item(by whom: Introducer) -> [CFString: Any] {
+        [kSecClass: kSecClassGenericPassword, kSecAttrService: "dev.freefall.introduction", kSecAttrAccount: whom.rawValue]
+    }
+
+    static func introduction(by whom: Introducer) -> Data? {
         var found: CFTypeRef?
-        guard SecItemCopyMatching(item.merging([kSecReturnData: true]) { $1 } as CFDictionary, &found) == errSecSuccess else { return nil }
+        guard SecItemCopyMatching(item(by: whom).merging([kSecReturnData: true]) { $1 } as CFDictionary, &found) == errSecSuccess else { return nil }
         return found as? Data
     }
 
-    static func keep(introduction: Data) {
-        SecItemDelete(item as CFDictionary)
-        SecItemAdd(item.merging([kSecValueData: introduction, kSecAttrAccessible: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly]) { $1 } as CFDictionary, nil)
+    /// Whether it was kept. The one before stays until then.
+    static func keep(introduction: Data, by whom: Introducer) -> Bool {
+        let value: [CFString: Any] = [kSecValueData: introduction, kSecAttrAccessible: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly]
+        if SecItemUpdate(item(by: whom) as CFDictionary, value as CFDictionary) == errSecSuccess { return true }
+        return SecItemAdd(item(by: whom).merging(value) { $1 } as CFDictionary, nil) == errSecSuccess
     }
 }

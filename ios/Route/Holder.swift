@@ -58,14 +58,10 @@ actor Holder: RouteHolding {
 
     /// Goes in once, unless the way is open. Tries again are up to whoever asks: he knows whether mobile data is off just now.
     func open() async -> Opening {
-        let announced = await Door.announced()
-        let candidates: [(UInt16?, RouteWire.Failure.PortSource)] = [(announced, .bonjour), (last, .lastGood), (Self.usual, .usual)]
-        var tried = Set<UInt16>()
         var failures: [RouteWire.Failure] = []
-        for (port, source) in candidates {
-            guard let port, tried.insert(port).inserted else { continue }
+        for (port, source) in await doors() {
             let start = ContinuousClock.now
-            let line = await Self.tell(#"{"do":"open","port":\#(port),"port_source":"\#(source.rawValue)","through":\#(interface)}"#, with: record)
+            let line = await Self.tell(Self.wish("open", at: port, source, through: interface), with: record)
             let data = Data(line.utf8)
             let decoder = JSONDecoder()
             if let answer = try? decoder.decode(Answer.self, from: data), answer.kind == "open" {
@@ -113,12 +109,34 @@ actor Holder: RouteHolding {
         let record: Data
     }
 
-    /// Returns what lets one in, once the owner has let the phone pair with itself. Nil if it came to nothing.
-    static func invite() async -> Data? {
-        try? JSONDecoder().decode(Accepted.self, from: Data(await tell(#"{"do":"invite"}"#, with: nil).utf8)).record
+    enum Invited {
+        case accepted(Data)
+        case failed(String)
     }
 
-    static func callOff() async { _ = await tell(#"{"do":"call_off"}"#, with: nil) }
+    /// Returns what lets one in, once the owner has let the phone pair with itself.
+    static func invite() async -> Invited {
+        let answer = Data(await tell(#"{"do":"invite"}"#, with: nil).utf8)
+        if let accepted = try? JSONDecoder().decode(Accepted.self, from: answer) { return .accepted(accepted.record) }
+        return .failed((try? JSONDecoder().decode(Answer.self, from: answer))?.why ?? "unreadable")
+    }
+
+    /// Whether the phone lets one in with this record.
+    func isLetIn() async -> Bool {
+        for (port, source) in await doors() where await ask(Self.wish("try", at: port, source, through: interface), with: record).kind == "let_in" { return true }
+        return false
+    }
+
+    /// Where the phone may let one in, the likeliest first, each port once.
+    private func doors() async -> [(UInt16, RouteWire.Failure.PortSource)] {
+        var tried = Set<UInt16>()
+        let candidates: [(UInt16?, RouteWire.Failure.PortSource)] = [(await Door.announced(), .bonjour), (last, .lastGood), (Self.usual, .usual)]
+        return candidates.compactMap { port, source in port.flatMap { tried.insert($0).inserted ? ($0, source) : nil } }
+    }
+
+    private static func wish(_ what: String, at port: UInt16, _ source: RouteWire.Failure.PortSource, through interface: Int) -> String {
+        #"{"do":"\#(what)","port":\#(port),"port_source":"\#(source.rawValue)","through":\#(interface)}"#
+    }
 
     private func ask(_ wish: String, with record: Data?) async -> Answer {
         (try? JSONDecoder().decode(Answer.self, from: Data(await Self.tell(wish, with: record).utf8))) ?? .failed("unreadable")

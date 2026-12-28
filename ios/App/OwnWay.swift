@@ -127,8 +127,6 @@ final class OwnWay {
     /// Has the phone pair with itself, so that nobody has to bring what lets the tunnel in. The owner agrees in Settings.
     func invite() async throws { _ = try await ask(.invite) }
 
-    func callOff() async throws { _ = try await ask(.callOff) }
-
     // MARK: for the Mac
 
     func introduce(_ record: Data, isCurrent: @escaping @MainActor () -> Bool) {
