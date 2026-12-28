@@ -7,7 +7,12 @@ use super::words::fold;
 const UNSENT: [&str; 6] = [" taslak ", " draft ", " gonderilemedi ", " iletilmedi ", " gonderilmedi ", " not delivered "];
 
 /// With which an app says that something did not work.
-const FAILED: [&str; 10] = [" gonderilemedi ", " iletilemedi ", " iletilmedi ", " gonderilmedi ", " kaydedilemedi ", " basarisiz ", " hata olustu ", " not delivered ", " failed ", " couldn t "];
+const FAILED: [&str; 14] = [
+    " iletilmedi ", " gonderilmedi ", " basarisiz ", " hata olustu ", " sorun olustu ", " tekrar deneyin ", " lutfen baska ", " not delivered ", " failed ", " couldn t ", " could not ", " try again ", " no longer available ",
+    " choose another ",
+];
+/// The end of "could not be done": "gönderilemedi", "alınamadı".
+const COULD_NOT: [&str; 2] = ["emedi", "amadi"];
 
 /// Where things are kept for a while after somebody has thrown them away. A search finds them there, too.
 const BINS: [&str; 5] = [" son silinenler ", " son silinen ", " cop kutusu ", " recently deleted ", " trash "];
@@ -141,7 +146,7 @@ pub fn says_it_failed(screen: &Screen, before: &[String], written: &[String]) ->
 fn is_failure(text: &str, written: &[String]) -> bool {
     let text = fold(text);
     let is_his = written.iter().map(|own| fold(own)).any(|own| !own.trim().is_empty() && text.contains(&own));
-    !is_his && FAILED.iter().any(|word| text.contains(word))
+    !is_his && (FAILED.iter().any(|word| text.contains(word)) || text.split_whitespace().any(|word| COULD_NOT.iter().any(|end| word.ends_with(end))))
 }
 
 /// What stands in the fields of a page.
@@ -241,5 +246,16 @@ mod tests {
         }
         // no text at all proves nothing
         assert!(!is_shown(&chat("", ""), &[], &[]) && !shows(&chat("", ""), " "));
+    }
+
+    #[test]
+    fn an_app_says_in_many_words_that_it_did_not_work() {
+        let fails = |text: &str| says_it_failed(&page(&[(48, 0, text, "")]), &[], &[]);
+        for text in ["13:30 az önce başka bir hastaya verildi. Lütfen başka bir saat seç.", "Ödeme alınamadı", "Randevu oluşturulamadı.", "Bir sorun oluştu, tekrar deneyin", "This time is no longer available", "Please try again later"] {
+            assert!(fails(text), "{text}");
+        }
+        for text in ["Randevun alındı", "13:30, Dt. Selin Uyar", "Sipariş verildi", "Başka bir randevu al", "Onay SMS'i gönderildi", "Adana'da hava"] {
+            assert!(!fails(text), "{text}");
+        }
     }
 }
