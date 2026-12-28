@@ -11,6 +11,18 @@ In this order since 2026-12-27, agreed with the owner. Nobody opens a pull reque
 On 2026-12-28 he made "no computer at all" the main goal: whatever is built from now on has to work without a Mac or bring that nearer. So line 6 comes right after line 2;
 line 3 is one day of his and runs beside it, and line 4 keeps its date, because the beta ends in January. Line 5 is mended as his use shows it.
 
+**First of all, since 2026-12-28 22:55 (the owner): the computer goes.** "The phone does everything faster, so take the computer away and let the agent think over an interface, with whatever
+provider we want." The phone's own hands are two to three times as fast as the Mac's from afar (scroll 0.29 against 1.04 s, a long page 2.3 against 4.7), and whoever has no Mac in
+between needs none that is awake. Everything below waits for it, but for faults in what he uses. In this order; each is done when it was seen on his phone with the Mac's service ended:
+   1. The agent in the app thinks with a key of his: Claude first, then every provider that the page "Beyin" knows, by the same interface. A limit for a request and a day. Whoever judges
+      a step thinks the same way.
+   2. A switch "Mac olmadan çalış". While it is on the Mac stays out of the phone altogether; off, everything is as today. No pairing is lost by it.
+   3. What it does must last: the book (#221), jobs of several parts, then the ways of long requests, what it remembers, and what is planned for later.
+   4. The way in by itself after a restart and after an update: the tunnel, the pairing (#157, #207), Apple's image (#161).
+   5. Twenty requests of his own from the log, done with the Mac switched off, beside the same ones with it: how many right, how long, what they cost.
+   What stays open until it is measured: what only the Mac can do today (a locked phone is opened with the passcode for something planned; a list is being made), and whether iOS keeps the
+   app awake for minutes behind others. The app itself is still built and signed on a computer; TestFlight is the way out of that (line 6b).
+
 0. Long requests, before everything else (the owner, 2026-12-28, after some at the gym): "much too slow", and they have to be finished; that the time or the battery is told quickly
    is worth nothing to him. Two of them were cut off at exactly 25 looks, after 144 and 138 s. Of the 138 s went 47 to 25 thoughts, 36 to 14 pictures, 27 to four wheels. Built: whoever
    gets on is not cut off, and the phone turns a wheel by itself (#179); the first request after a rest does not wait 8 s for the screen reader (#182); a picture takes 0.5 instead of 1.9 s
