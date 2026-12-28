@@ -371,5 +371,8 @@ mod tests {
         assert!(proof(&["part 1 \"malzemeleri bul\" in \"Tarifim\" gives malzeme", "part 2 \"listeye {malzeme} ekle\" in \"Listem\" after 1 proof \"{malzeme}\""]).is_quoted(&list, "Süt, 1 litre"), "a recipe did");
         let suggested = Proof { found: vec!["Zeytinyağı, 2 yemek kaşığı".into()], there: vec!["Zeytinyağı, 2 yemek kaşığı".into()], ..proof(&["part 1 \"listeye Süt, 2 litre ekle\" in \"Listem\" proof \"Süt, 2 litre\""]) };
         assert!(!suggested.is_quoted(&list, "Bunları da sevebilirsin: Zeytinyağı"));
+        // the name was looked up, the amount is his
+        let his = proof(&["part 1 \"ürünü bul\" in \"Tarifim\" gives malzeme", "part 2 \"listeye {malzeme}, 3 paket ekle\" in \"Listem\" after 1 proof \"{malzeme}, 3 paket\""]);
+        assert!(his.found.is_empty(), "{:?}", his.found);
     }
 }

@@ -628,9 +628,9 @@ impl Job {
         self.part(number).map(|part| (self.fill_each(&part.there), self.fill_each(&part.gone))).unwrap_or_default()
     }
 
-    /// What of the first was read by an earlier part. The rest stands in his own words, or in those of whoever made the plan of them.
+    /// What of the first was read by an earlier part, all of it. The rest stands in his own words, or in those of whoever made the plan of them.
     pub fn found(&self, number: usize) -> Vec<String> {
-        let texts = self.part(number).map(|part| part.there.iter().filter(|text| !named(text).is_empty()).cloned().collect::<Vec<_>>()).unwrap_or_default();
+        let texts = self.part(number).map(|part| part.there.iter().filter(|text| matches!(named(text)[..], [name] if text.trim() == format!("{{{name}}}"))).cloned().collect::<Vec<_>>()).unwrap_or_default();
         self.fill_each(&texts)
     }
 

@@ -39,9 +39,11 @@ pub fn holds(screen: &Screen, text: &str) -> bool {
     screen.items.iter().any(|item| item.role != Role::Search && !is_found_nothing(screen, item) && says(item, text))
 }
 
-/// Whether something of this name is a thing on the page and not only spoken of there: "Bunları da sevebilirsin: Süt" is no milk.
+/// Whether something of this name is a thing on the page and not only spoken of there: "Bunları da sevebilirsin: Süt" is no milk, nor is
+/// "Süt ürünleri" or "Süt tükendi".
 pub fn lists(screen: &Screen, name: &str) -> bool {
-    screen.items.iter().any(|item| item.role != Role::Search && fold(&item.text()).starts_with(&fold(name)))
+    let is_it = |item: &Item| fold(&item.text()).strip_prefix(&fold(name)).is_some_and(|rest| rest.is_empty() || rest.starts_with(|sign: char| sign.is_ascii_digit()));
+    screen.items.iter().any(|item| item.role != Role::Search && !is_found_nothing(screen, item) && !is_thrown_away(item) && is_it(item))
 }
 
 /// How much of something, as recipes and lists have it. Anything else behind a name, such as a time, a day or a sum of money, belongs to it.
@@ -246,5 +248,16 @@ mod tests {
         }
         // no text at all proves nothing
         assert!(!is_shown(&chat("", ""), &[], &[]) && !shows(&chat("", ""), " "));
+    }
+
+    #[test]
+    fn a_thing_is_listed_only_under_its_own_name() {
+        let row = |text: &str| page(&[(48, 0, text, "")]);
+        for text in ["Süt", "Süt, 1 litre", "süt 2 paket"] {
+            assert!(lists(&row(text), "Süt"), "{text}");
+        }
+        for text in ["Süt ürünleri", "Süt tükendi", "Süt için sonuç yok", "Süt, 1 litre, Son Silinenler", "Sütlaç, 1 kase", "Bunları da sevebilirsin: Süt"] {
+            assert!(!lists(&row(text), "Süt"), "{text}");
+        }
     }
 }
