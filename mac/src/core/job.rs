@@ -1068,11 +1068,15 @@ impl Job {
         (texts.join(" "), is_done)
     }
 
-    /// What was done for good in parts that did not work out, and what the phone took without anybody seeing what came of it.
+    /// What was done for good in parts that did not work out, what the phone took without anybody seeing what came of it, and what nobody knows.
     fn remains(&self) -> Option<String> {
         let is_lost = |entry: &&Entry| entry.step.is_final && self.parts.iter().any(|part| Some(part.number) == entry.step.part && matches!(part.state, State::Failed { .. }));
-        let titles = |state: ledger::State| self.ledger.iter().filter(is_lost).filter(|entry| entry.state == state).map(Entry::title).collect::<Vec<_>>().join(", ");
-        let told = [("Ama şunu yaptım", titles(ledger::State::Confirmed)), ("Ama şuna bastım, sonucunu göremedim", titles(ledger::State::Pressed))];
+        let titles = |states: &[ledger::State]| self.ledger.iter().filter(is_lost).filter(|entry| states.contains(&entry.state)).map(Entry::title).collect::<Vec<_>>().join(", ");
+        let told = [
+            ("Ama şunu yaptım", titles(&[ledger::State::Confirmed])),
+            ("Ama şuna bastım, sonucunu göremedim", titles(&[ledger::State::Pressed])),
+            ("Şunun olup olmadığını bilmiyorum", titles(&[ledger::State::Intended, ledger::State::Unknown])),
+        ];
         let texts: Vec<String> = told.into_iter().filter(|(_, titles)| !titles.is_empty()).map(|(what, titles)| format!("{what}: {titles}.")).collect();
         (!texts.is_empty()).then(|| texts.join(" "))
     }
@@ -1394,8 +1398,11 @@ mod tests {
         for (entries, expected) in [
             (vec![confirmed.clone()], "Olmadı. Ama şunu yaptım: \"Kayıt A\" (Örnek)."),
             (vec![pressed.clone()], "Olmadı. Ama şuna bastım, sonucunu göremedim: \"Kayıt B\" (Örnek)."),
-            ([vec![pressed, confirmed], other.to_vec()].concat(), "Olmadı. Ama şunu yaptım: \"Kayıt A\" (Örnek). Ama şuna bastım, sonucunu göremedim: \"Kayıt B\" (Örnek)."),
-            (other.to_vec(), "Olmadı."),
+            ([vec![pressed, confirmed], other.to_vec()].concat(), "Olmadı. Ama şunu yaptım: \"Kayıt A\" (Örnek). Ama şuna bastım, sonucunu göremedim: \"Kayıt B\" (Örnek). Şunun olup olmadığını bilmiyorum: \"Kayıt C\" (Örnek), \"Kayıt D\" (Örnek)."),
+            (other.to_vec(), "Olmadı. Şunun olup olmadığını bilmiyorum: \"Kayıt C\" (Örnek), \"Kayıt D\" (Örnek)."),
+            (vec![other[0].clone()], "Olmadı. Şunun olup olmadığını bilmiyorum: \"Kayıt C\" (Örnek)."),
+            (vec![other[1].clone()], "Olmadı. Şunun olup olmadığını bilmiyorum: \"Kayıt D\" (Örnek)."),
+            (vec![other[2].clone()], "Olmadı."),
         ] {
             job.ledger = entries;
             assert_eq!(job.result(), (expected.into(), false));
