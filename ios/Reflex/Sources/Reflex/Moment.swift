@@ -158,26 +158,8 @@ struct TimeReader {
         let first = plainWord(start, all), second = plainWord(start + 1, all), third = plainWord(start + 2, all)
         if let first, let firstDay = weekdayToken(first) {
             if second == "gunleri" { return ([firstDay.day], nil, 2) }
-            var days: Set<Int> = [firstDay.day]
-            var at = start + 1
-            var chained = false
-            while at < all.count {
-                let word = plainWord(at, all)
-                if word == "ve", let next = weekdayToken(plainWord(at + 1, all)) {
-                    days.insert(next.day)
-                    at += 2
-                    chained = true
-                    continue
-                }
-                if let next = weekdayToken(word) {
-                    days.insert(next.day)
-                    at += 1
-                    chained = true
-                    continue
-                }
-                break
-            }
-            if chained || firstDay.isPlural {
+            var (days, at) = chain([firstDay.day], from: start + 1, in: all)
+            if at > start + 1 || firstDay.isPlural {
                 if plainWord(at, all) == "gunleri" { at += 1 }
                 return (days, nil, at - start)
             }
@@ -191,27 +173,34 @@ struct TimeReader {
         if second == "gun" { return (Set(1...7), nil, 2) }
         if let part = Self.parts[second] { return (Set(1...7), part, 2) }
         if let firstDay = weekdayToken(second) {
-            var days: Set<Int> = [firstDay.day]
             var at = start + 2
             if plainWord(at, all) == "gunu" { at += 1 }
-            while at < all.count {
-                let word = plainWord(at, all)
-                if word == "ve", let next = weekdayToken(plainWord(at + 1, all)) {
-                    days.insert(next.day)
-                    at += 2
-                    continue
-                }
-                if let next = weekdayToken(word) {
-                    days.insert(next.day)
-                    at += 1
-                    continue
-                }
-                break
-            }
+            let (days, end) = chain([firstDay.day], from: at, in: all)
+            at = end
             if plainWord(at, all) == "gunleri" { at += 1 }
             return (days, nil, at - start)
         }
         return nil
+    }
+
+    /// Further weekdays after the first, with or without "ve" between them, until something else is said.
+    private func chain(_ days: Set<Int>, from start: Int, in all: [Word]) -> (Set<Int>, Int) {
+        var days = days, at = start
+        while at < all.count {
+            let word = plainWord(at, all)
+            if word == "ve", let next = weekdayToken(plainWord(at + 1, all)) {
+                days.insert(next.day)
+                at += 2
+                continue
+            }
+            if let next = weekdayToken(word) {
+                days.insert(next.day)
+                at += 1
+                continue
+            }
+            break
+        }
+        return (days, at)
     }
 
     /// "bugün", "yarın", "öbür gün", "cuma günü", "haftaya salı", "15 Ocak"
@@ -235,14 +224,14 @@ struct TimeReader {
             return after(7 - current + (weekday + 5) % 7).map { ($0, length) }
         default: break
         }
-        if first == "ayin", start + 1 < all.count, let number = Number.at(start + 1, in: all), (1...31).contains(number.value),
+        if first == "ayin", let number = Number.at(start + 1, in: all), (1...31).contains(number.value),
            let ending = number.ending, ["unda", "unde", "sinda", "sinde", "inde", "nda", "nde"].contains(ending) {
             let year = calendar.component(.year, from: today), month = calendar.component(.month, from: today)
             let parts = DateComponents(year: year, month: month, day: number.value)
             guard let thisMonth = calendar.date(from: parts), calendar.component(.day, from: thisMonth) == number.value else { return nil }
             // a day of this month that has gone by is left to the model
             guard thisMonth >= today else { return nil }
-            return calendar.date(from: parts).map { ($0, number.length + 1) }
+            return (thisMonth, number.length + 1)
         }
         if let weekday = Self.weekdays[first] {
             let current = calendar.component(.weekday, from: today)

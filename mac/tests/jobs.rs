@@ -847,6 +847,22 @@ fn only_what_the_owner_still_wants_goes_on() {
     assert_eq!(runner.hear(&mut jobs, "Dur!", now).expect("memory works"), None);
 }
 
+#[test]
+fn he_can_take_up_a_broken_request_that_has_gone_quiet_by_saying_it_again() {
+    let at = |time: &str| -> DateTime { format!("2026-12-27T{time}").parse().expect("a time") };
+    let mut jobs = freefall::store::Passing::default();
+    let mut runner = Runner::default();
+    let words = "Belediyenin sitesinde kaydımı aç";
+    let broken = jobs::broken_off(&freefall::store::Passing::default(), "a", words, "", &Trail::default(), at("22:20:45"));
+    jobs::save(&mut jobs, broken).expect("memory works");
+    runner.give_way(&mut jobs, at("22:21:00")).expect("memory works");
+    assert!(jobs.all()[0].is_quiet() && !runner.has_work(&jobs, "", true, at("22:34:00")));
+    let said = runner.hear(&mut jobs, words, at("22:34:00")).expect("memory works");
+    assert!(said.is_some_and(|text| text != "Bunu zaten yapıyorum."), "{said:?}");
+    assert!(!jobs.all()[0].is_old(at("22:34:00")) && !jobs.all()[0].is_quiet(), "the job is renewed");
+    assert!(runner.has_work(&jobs, "", true, at("22:34:01")), "the job goes on");
+}
+
 /// On 2026-12-27 the line broke in the middle of a request, and what he said then went to somebody who knew nothing of it.
 #[test]
 fn what_broke_off_goes_on_by_itself_for_a_while_and_after_that_when_he_says_so() {

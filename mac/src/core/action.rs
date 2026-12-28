@@ -140,7 +140,13 @@ pub fn is_unfinished(line: &str) -> bool {
         is_escaped = letter == '\\' && !is_escaped;
         is_quote
     });
-    has_text && quotes.count() % 2 == 1
+    if !has_text || quotes.count() % 2 == 0 {
+        return false;
+    }
+    // a quote right after a word ends the text, although one inside it was not written as \"; after a space it begins another one
+    let Some(before) = line.trim_end().strip_suffix('"') else { return true };
+    let is_escaped = before.chars().rev().take_while(|letter| *letter == '\\').count() % 2 == 1;
+    is_escaped || before.ends_with(char::is_whitespace)
 }
 
 pub fn parse(line: &str) -> Result<Action, Unreadable> {
@@ -302,7 +308,7 @@ mod tests {
 
     #[test]
     fn a_text_may_go_over_several_lines() {
-        for (line, expected) in [("type 6 \"süt", true), ("type \"Not\" \"süt", true), ("type 6 \"süt\"", false), ("type 6 \"5\\\" vida", true), ("type 6 \"5\\\" vida\"", false), ("tap \"Ali", false), ("done", false)] {
+        for (line, expected) in [("type 6 \"süt", true), ("type \"Not\" \"süt", true), ("type 6 \"süt\"", false), ("type 6 \"5\\\" vida", true), ("type 6 \"5\\\" vida\"", false), ("type 3 \"5\" vida\"", false), ("type \"Not\" \"", true), ("remind \"Süt al\" \"", true), ("type 6 \"", true), ("tap \"Ali", false), ("done", false)] {
             assert_eq!(is_unfinished(line), expected, "{line}");
         }
         assert_eq!(parse("type 6 \"süt\nekmek\""), Ok(Action::Type(Aim::Number(6), "süt\nekmek".into())));

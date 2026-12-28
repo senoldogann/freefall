@@ -10,7 +10,6 @@ import Testing
         "yarın yağmur yağacak", "o çoktan geldi", "biz de geliyoruz", "sen de gelecek misin", "nüfus ne kadar",
         "en yakın eczane nerede", "bu kitabın yazarı kim", "toplantı ne zaman", "bunlardan hangisi", "faiz açıklandı mı",
     ]
-    #expect(closed.count == 30)
     for sentence in closed { #expect(Closing.of(sentence) == .closed, "\(sentence)") }
 }
 
@@ -23,7 +22,6 @@ import Testing
         "eee", "en yakın", "saat yediye", "okula", "evde",
         "mesajı", "senin", "çünkü", "bir de", "şimdi",
     ]
-    #expect(open.count == 30)
     for sentence in open { #expect(Closing.of(sentence) == .open, "\(sentence)") }
 }
 
@@ -36,7 +34,6 @@ import Testing
         "5 kilo", "3 litre", "10 metre", "2 saat", "50 lira",
         "John", "Berlin", "müzik", "resim", "renk",
     ]
-    #expect(unknown.count == 30)
     for sentence in unknown { #expect(Closing.of(sentence) == .unknown, "\(sentence)") }
 }
 
