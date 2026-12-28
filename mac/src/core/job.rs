@@ -723,8 +723,11 @@ impl Job {
         let is_used = |other: &&Part| other.number != number && other.uses().contains(&name) && other.state != State::Waiting;
         let why = match () {
             () if part.item.is_some() => "several parts share it",
+            // "Klinik A 15:00 dolu" does not let anybody take another clinic
+            () if old.len() != 1 || !old[0].contains(|sign: char| sign.is_ascii_digit()) => "only a time or a day gives way to the next",
             () if has_named => "he named it himself",
             () if !old.iter().any(|old| refusals.iter().any(|refusal| refusal.is_of(old))) => "the app did not say that it is gone",
+            () if texts.iter().any(|text| refusals.iter().any(|refusal| refusal.is_of(text))) => "the app has neither",
             () if self.parts.iter().any(|other| is_used(&other)) => "another part has gone by it already",
             () => return Ok(self.kept(number, name, texts)),
         };
@@ -1477,6 +1480,10 @@ mod tests {
         assert_eq!(job.handed_on(2, "saat", &next, &gone).map(|job| job.fill("{saat}")), Ok("16:00".into()));
         assert!(why(&job, 2, &[]).contains("did not say that it is gone") && why(&job, 2, &refusal("11:00 dolu, tekrar deneyin", &["16:00"])).contains("did not say that it is gone"));
         assert!(why(&found("Randevuyu 15:00'e al"), 2, &gone).contains("named it himself"));
+        assert!(why(&job, 2, &refusal("15:00 ve 16:00 az önce doldu", &["17:00"])).contains("neither"), "the next one is gone, too");
+        // "Klinik A 15:00 dolu" speaks of a time there, and not of another place or doctor
+        let place = job.kept(1, "saat", &["Klinik A".into()]);
+        assert!(why(&place, 2, &refusal("Klinik A bugün doldu, lütfen başka bir saat seç", &["16:00"])).contains("only a time or a day"));
         // it failed once and can still be chosen
         assert!(why(&job, 2, &refusal("Bir sorun oluştu, 15:00 için tekrar deneyin", &["15:00, boş", "16:00"])).contains("did not say that it is gone"));
         // one of them has heard the old one already
