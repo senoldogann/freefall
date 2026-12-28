@@ -80,7 +80,6 @@ private struct InUse: View {
             Sign(.check).typeset(\.heading).capped(\.heading).foregroundStyle(.signalText)
             PageText("Kullanılıyor", \.heading)
         }
-        .typeset(\.heading)
         .frame(maxWidth: .infinity, minHeight: PageMetrics.rowHeight)
         .accessibilityElement(children: .combine)
     }

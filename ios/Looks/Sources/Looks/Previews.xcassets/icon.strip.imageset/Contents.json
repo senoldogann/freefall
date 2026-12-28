@@ -3,16 +3,6 @@
   {
    "idiom": "universal",
    "filename": "strip-default.png"
-  },
-  {
-   "idiom": "universal",
-   "filename": "strip-dark.png",
-   "appearances": [
-    {
-     "appearance": "luminosity",
-     "value": "dark"
-    }
-   ]
   }
  ],
  "info": {

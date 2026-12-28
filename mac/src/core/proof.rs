@@ -7,7 +7,12 @@ use super::words::fold;
 const UNSENT: [&str; 6] = [" taslak ", " draft ", " gonderilemedi ", " iletilmedi ", " gonderilmedi ", " not delivered "];
 
 /// With which an app says that something did not work.
-const FAILED: [&str; 10] = [" gonderilemedi ", " iletilemedi ", " iletilmedi ", " gonderilmedi ", " kaydedilemedi ", " basarisiz ", " hata olustu ", " not delivered ", " failed ", " couldn t "];
+const FAILED: [&str; 14] = [
+    " iletilmedi ", " gonderilmedi ", " basarisiz ", " hata olustu ", " sorun olustu ", " tekrar deneyin ", " lutfen baska ", " not delivered ", " failed ", " couldn t ", " could not ", " try again ", " no longer available ",
+    " choose another ",
+];
+/// The end of "could not be done": "gönderilemedi", "alınamadı".
+const COULD_NOT: [&str; 2] = ["emedi", "amadi"];
 
 /// Where things are kept for a while after somebody has thrown them away. A search finds them there, too.
 const BINS: [&str; 5] = [" son silinenler ", " son silinen ", " cop kutusu ", " recently deleted ", " trash "];
@@ -37,6 +42,30 @@ pub fn shows(screen: &Screen, text: &str) -> bool {
 /// repeats what somebody looked for.
 pub fn holds(screen: &Screen, text: &str) -> bool {
     screen.items.iter().any(|item| item.role != Role::Search && !is_found_nothing(screen, item) && says(item, text))
+}
+
+/// Whether something of this name is a thing on the page and not only spoken of there: "Bunları da sevebilirsin: Süt" is no milk, nor is
+/// "Süt ürünleri" or "Süt tükendi".
+pub fn lists(screen: &Screen, name: &str) -> bool {
+    let is_it = |item: &Item| fold(&item.text()).strip_prefix(&fold(name)).is_some_and(|rest| rest.is_empty() || rest.starts_with(|sign: char| sign.is_ascii_digit()));
+    screen.items.iter().any(|item| item.role != Role::Search && !is_found_nothing(screen, item) && !is_thrown_away(item) && is_it(item))
+}
+
+/// How much of something, as recipes and lists have it. Anything else behind a name, such as a time, a day or a sum of money, belongs to it.
+const MEASURES: [&str; 27] = [
+    "adet", "tane", "gr", "gram", "kg", "kilo", "ml", "lt", "litre", "paket", "kutu", "sise", "kavanoz", "kasik", "kasig", "bardak", "bardag", "fincan", "dis", "demet", "dilim", "bas", "avuc", "tutam", "tbsp", "tsp", "cup",
+];
+
+/// "Zeytinyağı" of "Zeytinyağı, 2 yemek kaşığı": the list of another app may have a bottle of it.
+pub fn without_amount(text: &str) -> &str {
+    let Some((name, amount)) = text.split_once(',') else { return text };
+    let amount_words = fold(amount);
+    let words: Vec<&str> = amount_words.split_whitespace().collect();
+    let is_measure = |word: &str| MEASURES.iter().any(|measure| word == *measure || (measure.len() > 3 && word.starts_with(measure)));
+    // one number and one measure, "2 yemek kaşığı", and nothing behind them: "2 adet, 15:00" says more than how much
+    let is_number = |word: &str| word.chars().all(|sign| sign.is_ascii_digit());
+    let is_amount = !amount.contains([',', ':', '.']) && words.first().is_some_and(|word| is_number(word)) && words.iter().filter(|word| is_number(word)).count() == 1 && words.last().is_some_and(|word| is_measure(word));
+    if is_amount && !name.contains(|sign: char| sign.is_ascii_digit()) { name } else { text }
 }
 
 /// With which a search says that there is nothing: "“süt” için sonuç yok" names what is not there.
@@ -121,10 +150,15 @@ pub fn says_it_failed(screen: &Screen, before: &[String], written: &[String]) ->
     new_words(screen, before).iter().any(|text| is_failure(text, written))
 }
 
+/// What the app says that did not work, and did not say before.
+pub fn failures(screen: &Screen, before: &[String], written: &[String]) -> Vec<String> {
+    new_words(screen, before).into_iter().filter(|text| is_failure(text, written)).collect()
+}
+
 fn is_failure(text: &str, written: &[String]) -> bool {
     let text = fold(text);
     let is_his = written.iter().map(|own| fold(own)).any(|own| !own.trim().is_empty() && text.contains(&own));
-    !is_his && FAILED.iter().any(|word| text.contains(word))
+    !is_his && (FAILED.iter().any(|word| text.contains(word)) || text.split_whitespace().any(|word| COULD_NOT.iter().any(|end| word.ends_with(end))))
 }
 
 /// What stands in the fields of a page.
@@ -224,5 +258,27 @@ mod tests {
         }
         // no text at all proves nothing
         assert!(!is_shown(&chat("", ""), &[], &[]) && !shows(&chat("", ""), " "));
+    }
+
+    #[test]
+    fn an_app_says_in_many_words_that_it_did_not_work() {
+        let fails = |text: &str| says_it_failed(&page(&[(48, 0, text, "")]), &[], &[]);
+        for text in ["13:30 az önce başka bir hastaya verildi. Lütfen başka bir saat seç.", "Ödeme alınamadı", "Randevu oluşturulamadı.", "Bir sorun oluştu, tekrar deneyin", "This time is no longer available", "Please try again later"] {
+            assert!(fails(text), "{text}");
+        }
+        for text in ["Randevun alındı", "13:30, Dt. Selin Uyar", "Sipariş verildi", "Başka bir randevu al", "Onay SMS'i gönderildi", "Adana'da hava"] {
+            assert!(!fails(text), "{text}");
+        }
+    }
+
+    #[test]
+    fn a_thing_is_listed_only_under_its_own_name() {
+        let row = |text: &str| page(&[(48, 0, text, "")]);
+        for text in ["Süt", "Süt, 1 litre", "süt 2 paket"] {
+            assert!(lists(&row(text), "Süt"), "{text}");
+        }
+        for text in ["Süt ürünleri", "Süt tükendi", "Süt için sonuç yok", "Süt, 1 litre, Son Silinenler", "Sütlaç, 1 kase", "Bunları da sevebilirsin: Süt"] {
+            assert!(!lists(&row(text), "Süt"), "{text}");
+        }
     }
 }

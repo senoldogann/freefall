@@ -3,16 +3,6 @@
   {
    "idiom": "universal",
    "filename": "thumb-default.png"
-  },
-  {
-   "idiom": "universal",
-   "filename": "thumb-dark.png",
-   "appearances": [
-    {
-     "appearance": "luminosity",
-     "value": "dark"
-    }
-   ]
   }
  ],
  "info": {
