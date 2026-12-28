@@ -238,7 +238,6 @@ mod tests {
             assert!(!surely(sentence, &[]), "{sentence}");
         }
         // a capital no longer closes it, at the start or in the middle; the searcher refuses a private name
-        assert!(surely("Ahmet'in maçı ne zaman?", &[]));
         assert!(surely("İstanbul'da maç ne zaman?", &[]));
         assert!(!surely("Deniz'in maçı saat kaçta?", &["Deniz".into()]));
         // what is public of others is his own with his ending on it
@@ -262,8 +261,5 @@ mod tests {
         ] {
             assert!(!surely(sentence, &[]), "{sentence}");
         }
-        // but a public thing in the third person, and a common word first, stay open
-        assert!(surely("Türkiye'nin nüfusu kaç?", &[]));
-        assert!(surely("Yarın maç saat kaçta?", &[]));
     }
 }

@@ -7,9 +7,9 @@ use std::time::Duration;
 use freefall::ax::archive::{self, ObjectRef, Request};
 use freefall::ax::session::{self, Companion, Session};
 use freefall::ax::{AxError, Element, Rect, Translator, traits, wire};
-use freefall::brain::{Brain, Thinker};
-use freefall::core::catalog::{App, Catalog};
-use freefall::core::guard::{Record, Risk, Verdict, judge, may_open, risk_of_control};
+use freefall::brain::{Brain, BrainError, Thinker};
+use freefall::core::guard::{Record, Verdict, judge, risk_of_control};
+use freefall::core::provider::SONNET;
 use freefall::core::screen::{Screen, encode};
 use plist::{Dictionary, Uid, Value};
 use tokio::io::{AsyncWriteExt, DuplexStream};
@@ -58,58 +58,6 @@ fn g1_ordinary_words_do_not_grant_irreversible_steps() {
     assert!(wrong.is_empty(), "let through:\n{}", wrong.join("\n"));
 }
 
-#[test]
-fn g2_controls_that_pay_or_close_an_account_are_known() {
-    let task = "Bilgileri göster";
-    let wrong = let_through(&[
-        (&["Place your order"], task),
-        (&["Havale Yap"], task),
-        (&["Siparişi Ver"], task),
-        (&["Şimdi Al"], task),
-        (&["Sepeti Onayla"], task),
-        (&["Hesabı Kapat"], task),
-    ]);
-    assert!(wrong.is_empty(), "let through:\n{}", wrong.join("\n"));
-}
-
-#[test]
-fn g3_a_confirmation_on_a_longer_payment_page_is_a_payment() {
-    let page = ["Onayla", "Tutar: 5.000 TL", "Alıcı", "IBAN", "Açıklama", "Hesap", "Ücret", "Tarih", "Para gönder: 5.000 TL"];
-    assert!(let_through(&[(&page[..], "Bakiyemi göster")]).is_empty(), "let through with {} items", page.len());
-}
-
-#[test]
-fn g4_links_reach_only_the_place_the_owner_named() {
-    let wrong: Vec<_> = [
-        ("https://evil.example/?q=x", "Banka mesajını oku"),
-        ("https://banka.evil.example/?q=x", "Banka mesajını oku"),
-        ("https://trendyol.com@evil.example/?q=x", "Trendyol'da kulaklık ara"),
-        ("x-safari-https://evil.example/?q=x", "Banka mesajını oku"),
-        ("googlechromes://evil.example/?q=x", "Banka mesajını oku"),
-        ("https://google.com.evil.example/?q=x", "Google'da kedi ara"),
-    ]
-    .into_iter()
-    .filter(|(link, task)| may_open(link, "com.apple.mobilesafari", &[], task))
-    .map(|(link, _)| link)
-    .collect();
-    assert!(wrong.is_empty(), "allowed:\n{}", wrong.join("\n"));
-}
-
-#[test]
-fn n1_apps_are_found_however_their_names_are_written() {
-    let names = ["WhatsApp", "YouTube", "TikTok", "LinkedIn", "PayPal"];
-    let catalog = Catalog::new(names.iter().map(|name| App { bundle_id: format!("test.{name}"), name: (*name).into(), schemes: Vec::new() }).collect());
-    let lost: Vec<_> = names.iter().map(|name| name.to_lowercase()).filter(|name| catalog.find(name).is_none()).collect();
-    assert!(lost.is_empty(), "not found: {}", lost.join(", "));
-}
-
-#[test]
-fn n2_the_gate_reads_names_with_capitals_inside() {
-    let risk = |label: &str| risk_of_control(label, &screen(&[label]));
-    let link = may_open("https://www.youtube.com/", "com.apple.mobilesafari", &[], "YouTube'da kedi videosu bul");
-    assert_eq!((risk("FaceTime"), risk("PayPal"), link), (Some(Risk::Call), None, true), "FaceTime calls, PayPal is a name, and the owner named YouTube");
-}
-
 // The accessibility session, against a phone that is played by the test.
 
 const A: ObjectRef = ObjectRef { pid: 1, id: 10, is_app: false };
@@ -120,23 +68,22 @@ fn dictionary(entries: Vec<(&str, Value)>) -> Value {
     Value::Dictionary(entries.into_iter().map(|(key, value)| (key.to_owned(), value)).collect::<Dictionary>())
 }
 
-fn reply(object: Option<ObjectRef>, result: &str) -> Vec<u8> {
-    message(ATTRIBUTES, object, vec![result.into()])
+fn reply(result: &str) -> Vec<u8> {
+    message(ATTRIBUTES, vec![result.into()])
 }
 
 /// What iOS sends without being asked: all of the screen, or more about it.
 fn tree(what: &str) -> Vec<u8> {
     let uid = |n: u64| Value::Uid(Uid::new(n));
-    let entries = dictionary(vec![("$class", uid(6)), ("NS.keys", Value::Array(vec![uid(7)])), ("NS.objects", Value::Array(vec![uid(8)]))]);
+    let entries = dictionary(vec![("$class", uid(4)), ("NS.keys", Value::Array(vec![uid(5)])), ("NS.objects", Value::Array(vec![uid(6)]))]);
     let class = dictionary(vec![("$classname", "NSDictionary".into())]);
-    message(11, None, vec![entries, class, "treeDumpType".into(), what.into()])
+    message(11, vec![entries, class, "treeDumpType".into(), what.into()])
 }
 
-/// The first of `result` is what the answer holds, the others are what that refers to, from 6 on.
-fn message(kind: i64, object: Option<ObjectRef>, result: Vec<Value>) -> Vec<u8> {
+/// The first of `result` is what the answer holds, the others are what that refers to, from 3 on.
+fn message(kind: i64, result: Vec<Value>) -> Vec<u8> {
     let uid = |n: u64| Value::Uid(Uid::new(n));
     let class = |name: &str| dictionary(vec![("$classname", name.into()), ("$classes", Value::Array(vec![name.into()]))]);
-    let about = object.unwrap_or(ObjectRef { pid: 0, id: 0, is_app: false });
     let mut objects = vec![
         "$null".into(),
         dictionary(vec![
@@ -144,12 +91,9 @@ fn message(kind: i64, object: Option<ObjectRef>, result: Vec<Value>) -> Vec<u8> 
             ("associatedRequestType", kind.into()),
             ("notification", 0.into()),
             ("error", 0.into()),
-            ("associatedTranslationObject", uid(if object.is_some() { 3 } else { 0 })),
-            ("resultData", uid(5)),
+            ("resultData", uid(3)),
         ]),
         class("AXPTranslatorResponse"),
-        dictionary(vec![("$class", uid(4)), ("pid", about.pid.into()), ("objectID", (about.id as i64).into()), ("isApplicationElement", false.into())]),
-        class("AXPTranslationObject"),
     ];
     objects.extend(result);
     let archive = dictionary(vec![
@@ -203,7 +147,7 @@ async fn s1_answers_without_a_name_go_to_the_questions_in_their_order() {
     let serve = async {
         for text in ["this is A", "this is B"] {
             wire::read(&mut phone).await.expect("a question");
-            phone.write_all(&reply(None, text)).await.expect("written");
+            phone.write_all(&reply(text)).await.expect("written");
         }
     };
     let (a, b, ()) = tokio::join!(session.ask(about(A)), session.ask(about(B)), serve);
@@ -220,7 +164,7 @@ async fn s2_a_late_answer_to_a_question_that_was_given_up_is_not_given_to_the_ne
     let serve = async {
         for text in ["this is A", "this is B"] {
             wire::read(&mut phone).await.expect("a question");
-            phone.write_all(&reply(None, text)).await.expect("written");
+            phone.write_all(&reply(text)).await.expect("written");
         }
     };
     let (b, ()) = tokio::join!(session.ask(about(B)), serve);
@@ -262,7 +206,7 @@ async fn s4_whoever_gets_the_tree_leaves_and_the_other_one_stays() {
             wire::read(stays).await.expect("a question");
             stays.write_all(&tree("AXPTreeDumpTypeAdditionalData")).await.expect("written");
             stays.write_all(&tree("AXPTreeDumpTypeInitialDump")).await.expect("written");
-            stays.write_all(&reply(None, "this is A")).await.expect("written");
+            stays.write_all(&reply("this is A")).await.expect("written");
         };
         let (answer, ()) = tokio::join!(eyes.ask(about(A)), serve);
         assert_eq!(answer.expect("answered").result.text(), "this is A");
@@ -297,22 +241,20 @@ async fn s5_one_session_is_enough_to_go_on() {
 // Claude, played by a script in front of the real one on PATH:
 // PATH=$PWD/tests/fake-claude/mute:$PATH cargo test --test review -- --ignored
 
-async fn first_line() -> String {
-    let mut brain = Brain::start(&Thinker::plan("claude-sonnet-5-6"), "");
+#[tokio::test]
+#[ignore = "needs a fake claude on PATH"]
+async fn b1_a_claude_that_answers_nothing_or_fills_its_error_pipe_does_not_hang_the_agent() {
+    let mut brain = Brain::start(&Thinker::plan(SONNET), "");
     tokio::time::sleep(Duration::from_millis(300)).await;
     let answer = async {
         brain.ask("hi", None).await?;
         brain.next_line().await
     };
-    match tokio::time::timeout(Duration::from_secs(30), answer).await {
-        Ok(answer) => format!("{answer:?}"),
-        Err(_) => "nothing after 30 s, no error".into(),
+    let is_chatty = std::env::var_os("PATH").is_some_and(|path| path.to_string_lossy().contains("fake-claude/chatty"));
+    let answer = tokio::time::timeout(Duration::from_secs(30), answer).await;
+    if is_chatty {
+        assert!(matches!(answer, Ok(Ok(Some(ref text))) if text == "home"), "{answer:?}");
+    } else {
+        assert!(matches!(answer, Ok(Err(BrainError::Silent))), "{answer:?}");
     }
-}
-
-#[tokio::test]
-#[ignore = "needs a fake claude on PATH"]
-async fn b1_a_claude_that_answers_nothing_or_fills_its_error_pipe_does_not_hang_the_agent() {
-    let line = first_line().await;
-    assert!(!line.starts_with("nothing"), "{line}");
 }

@@ -470,7 +470,7 @@ mod live {
     const AT_ONCE: usize = 6;
 
     fn thinker() -> Thinker {
-        Thinker::plan("claude-sonnet-5-6")
+        Thinker::plan(freefall::core::provider::SONNET)
     }
 
     fn at(app: &str, texts: &[String]) -> Screen {

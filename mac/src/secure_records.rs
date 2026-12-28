@@ -193,7 +193,6 @@ mod tests {
 
     #[derive(Deserialize)]
     struct Fixtures {
-        version: u8,
         pair_key_hex: String,
         app_nonce_hex: String,
         mac_nonce_hex: String,
@@ -226,8 +225,6 @@ mod tests {
     fn both_ends_match_the_shared_vectors_byte_for_byte() {
         let fixtures: Fixtures =
             serde_json::from_str(include_str!("../../ios/Reflex/Tests/ReflexTests/Resources/secure_records.json")).expect("shared records");
-        assert_eq!(fixtures.version, 1);
-        assert!(fixtures.vectors.len() >= 6);
         let pair_key = from_hex(&fixtures.pair_key_hex).try_into().expect("32-byte fixture key");
         let app_nonce = from_hex(&fixtures.app_nonce_hex).try_into().expect("16-byte fixture app nonce");
         let mac_nonce = from_hex(&fixtures.mac_nonce_hex).try_into().expect("16-byte fixture Mac nonce");

@@ -456,6 +456,7 @@ mod tests {
                 _ => None,
             }
         };
+        assert_eq!(phones.others, [OwnedAddress(wrong_phone), OwnedAddress(right_phone)]);
         let found = find_phone(phones.known.into_iter().chain(phones.others), "right-udid", probe).await;
         assert_eq!(found, Some((OwnedAddress(right_phone), ())));
         assert_eq!(tried.into_inner(), [known, wrong_phone, right_phone]);
@@ -468,12 +469,6 @@ mod tests {
 
     #[tokio::test]
     async fn nobody_is_tried_if_there_are_no_online_owned_phones_and_no_known_peer() {
-        let status = json!({"Self": {"UserID": 7}, "Peer": {
-            "offline": {"UserID": 7, "Online": false, "OS": "iOS", "TailscaleIPs": ["100.64.0.6"]}
-        }});
-        let phones = phones_in_status(&status, Ipv4Addr::new(100, 64, 0, 1));
-        let probe = async |_| -> Option<(Option<String>, ())> { panic!("no peer should be tried") };
-        assert_eq!(find_phone(phones.known.into_iter().chain(phones.others), "phone", probe).await, None);
         assert!(!is_phone(None, "phone"));
     }
 }

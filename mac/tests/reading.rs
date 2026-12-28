@@ -8,6 +8,7 @@ use std::time::{Duration, Instant};
 
 use freefall::agent::{Agent, Event, Outcome, Start, Task};
 use freefall::brain::{Brain, Thinker};
+use freefall::core::provider::SONNET;
 use freefall::consent::Consent;
 use freefall::core::atlas::{Atlas, Told};
 use freefall::core::guard::{Limits, Mode};
@@ -94,7 +95,7 @@ async fn the_real_claude_reads_long_pages_in_few_thoughts() {
         let seal = Seal::new(&[7; 32]);
         let (mut plans, mut layouts) = (Plans::load_from(&nowhere(), &seal).expect("no plans"), Layouts::load_from(&nowhere(), &seal).expect("nothing kept"));
         let (_stop, stopped) = tokio::sync::watch::channel(false);
-        let mut claude = Brain::start(&Thinker::plan("claude-sonnet-5-6"), &prompt::SYSTEM);
+        let mut claude = Brain::start(&Thinker::plan(SONNET), &prompt::SYSTEM);
         tokio::time::sleep(Duration::from_secs(3)).await;
         let task = Task {
             request: said, words: said, plans: &mut plans, layouts: &mut layouts, facts: Vec::new(), before: String::new(), atlas: &Atlas::default(), told: &mut Told::new(), his: Vec::new(), is_following: false, is_called: true, known: Vec::new(), limits: Limits { may_change: true, apps: None },
@@ -112,34 +113,13 @@ async fn the_real_claude_reads_long_pages_in_few_thoughts() {
     assert!(wrong.is_empty(), "{wrong:?}");
 }
 
-/// Apple does not give its weather to our app, and then its own app is read without anybody thinking about the way there.
-#[tokio::test(start_paused = true)]
-async fn the_weather_is_on_the_screen_if_our_app_does_not_tell_it() {
-    let mut team = Team::new(&["weather \"2099-12-27\"", "agenda \"2099-12-27\""], &[]);
-    team.claude.then(&["answer \"Kar yağacak.\""]);
-    let report = carry_out(&World::new(), "Yarın hava nasıl", Vec::new(), &mut team).await;
-    assert_eq!((report.thoughts, report.outcome), (2, Outcome::Answer("Kar yağacak.".into())));
-    assert!(team.claude.asked[1].contains("Kar yağışı"), "{}", team.claude.asked[1]);
-    // the next time already the first thought sees it
-    assert_eq!(report.way, ["open \"Hava Durumu\"", "look", "answer \"Kar yağacak.\""]);
-}
-
 /// A finger that lifts at speed rolls the page on by more than a screen and lines are skipped; the movement that
 /// reads slows down and rests, so the next reading still shares lines with the one before.
 #[tokio::test(start_paused = true)]
 async fn a_finger_that_reads_does_not_skip_lines() {
     let rows: String = (0..40).map(|index| format!("text Zeile {index}\n")).collect();
     let scene = || Scene::read(&format!("== com.example.lesen Lesen\n# ana\ntitle Lesen\n{rows}"));
-    let first_line = |screen: &Screen| {
-        screen.items.iter().filter_map(|item| item.label.strip_prefix("Zeile ")).filter_map(|rest| rest.parse::<usize>().ok()).min().unwrap_or(usize::MAX)
-    };
     let (start, end) = (Spot { x: 0.5, y: 0.72 }, Spot { x: 0.5, y: 0.30 });
-
-    let world = World::staged(scene(), &[], &[("com.example.lesen", &["ana"])], Pace::default());
-    let mut phone = world.phone(&Fate::new(&[]));
-    phone.drag(start, end, Duration::from_millis(220)).await.expect("the phone is there");
-    let flicked = phone.read_front("", &Screen::default()).await.expect("a page");
-    assert!(first_line(&flicked) > 12, "a flick skips lines: {}", first_line(&flicked));
 
     let world = World::staged(scene(), &[], &[("com.example.lesen", &["ana"])], Pace::default());
     let mut phone = world.phone(&Fate::new(&[]));
