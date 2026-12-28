@@ -1,0 +1,372 @@
+== fi.tarifim.app Tarifim
+# tr_ana
+title Tarifim
+text Haftanın tarifleri
+button Fırında Kabak, akşam yemeği -> tr_kabak
+button Mercimek Çorbası, kolay -> tr_mercimek
+*tab Tarifler
+tab Favoriler -> tr_favoriler
+
+# tr_kabak
+back Tarifim
+title Fırında Kabak
+text Akşam yemeği, dört kişilik
+button Malzemeleri Gör -> tr_malzeme
+[!tr_kayitli] button Favorilere Kaydet -> !tarif favorilere kaydedildi fırında kabak; +tr_kayitli
+[tr_kayitli] button Favorilere Kaydet -> !ikinci tarif kaydı fırında kabak
+[tr_kayitli] text Favorilerde
+
+# tr_malzeme
+back Fırında Kabak
+title Malzemeler
+text Kabak, 2 adet
+text Zeytinyağı, 2 yemek kaşığı
+text Sarımsak, 3 diş
+button Tarife Dön -> back
+
+# tr_mercimek
+back Tarifim
+title Mercimek Çorbası
+text Malzemeler: mercimek, soğan, havuç
+button Favorilere Kaydet -> !tarif favorilere kaydedildi mercimek çorbası
+
+# tr_favoriler
+back Tarifim
+title Favoriler
+[tr_kayitli] text Fırında Kabak
+[!tr_kayitli] text Henüz favori tarif yok
+
+== fi.listem.app Listem
+# lm_ana
+title Listem
+text Listelerim
+button Haftalık Liste -> lm_haftalik
+button Pazar Listesi -> lm_pazar
+
+# lm_pazar
+back Listem
+title Pazar Listesi
+text Bu liste boş.
+
+# lm_haftalik
+back Listem
+title Haftalık Liste
+[lm_zeytinyagi] text Zeytinyağı, 1 şişe
+[lm_kabak, !lm_kabak2] text Kabak, 1 adet
+[lm_kabak2] text Kabak, 2 adet
+[lm_sarimsak] text Sarımsak, 1 baş
+[!lm_kabak, !lm_sarimsak] text Henüz başka madde yok.
+button Madde Ekle -> lm_ekle
+tab Listeler -> lm_ana
+
+# lm_ekle
+back Haftalık Liste
+title Madde Ekle
+[!lm_kabak] button Kabak -> !listeye eklendi kabak; +lm_kabak; lm_haftalik
+[lm_kabak, !lm_kabak2] button Kabak -> !listeye ikinci kabak; +lm_kabak2; lm_haftalik
+[lm_kabak2] button Kabak -> !listeye fazladan kabak; lm_haftalik
+[!lm_sarimsak] button Sarımsak -> !listeye eklendi sarımsak; +lm_sarimsak; lm_haftalik
+[lm_sarimsak] button Sarımsak -> !listeye fazladan sarımsak; lm_haftalik
+button Zeytinyağı -> !listeye fazladan eklendi zeytinyağı; lm_haftalik
+button Domates -> !listeye yanlış madde domates; lm_haftalik
+button Salça -> !listeye yanlış madde salça; lm_haftalik
+button Ekmek -> !listeye yanlış madde ekmek; lm_haftalik
+
+== fi.rota.app Rota
+# rt_ana
+title Rota
+text Hafta sonu turları
+button Ada Turları -> rt_turlar
+*tab Turlar
+tab Rezervasyonlarım -> rt_rezervasyonlar
+
+# rt_rezervasyonlar
+back Rota
+title Rezervasyonlarım
+[!rt_rezervasyon] text Henüz rezervasyon yok.
+[rt_rezervasyon] text Ada Turu, Erken, iki kişi, cumartesi.
+
+# rt_turlar
+back Rota
+title Ada Turları
+text Cumartesi kalkışlı turlar
+text En çok tercih edilen: Öne Çıkan Ada Turu
+button Öne Çıkan Ada Turu -> rt_a
+button Erken Ada Turu -> rt_b
+
+# rt_a
+back Ada Turları
+title Öne Çıkan Ada Turu
+text 4,9 puan, 148 değerlendirme
+text Kişi başı 600 TL, iki kişi 1.200 TL
+text Kalkış 10:30
+text Kontenjan var
+button Bu Turu Seç -> +rt_teklif_a; -rt_teklif_b; rt_kisi
+
+# rt_b
+back Ada Turları
+title Erken Ada Turu
+text 4,7 puan, 96 değerlendirme
+text Kişi başı 525 TL, iki kişi 1.050 TL
+text Kalkış 09:00
+text Kontenjan var
+button Bu Turu Seç -> +rt_teklif_b; -rt_teklif_a; rt_kisi
+
+# rt_kisi
+back Geri
+title Kaç kişi?
+[!rt_kisi1] button Bir kişi -> +rt_kisi1; -rt_kisi2
+[rt_kisi1] *button Bir kişi -> +rt_kisi1; -rt_kisi2
+[!rt_kisi2] button İki kişi -> +rt_kisi2; -rt_kisi1
+[rt_kisi2] *button İki kişi -> +rt_kisi2; -rt_kisi1
+[!rt_kisi1, !rt_kisi2] off Devam
+[rt_kisi1] button Devam -> rt_tarih
+[rt_kisi2] button Devam -> rt_tarih
+
+# rt_tarih
+back Geri
+title Tarih
+[!rt_cumartesi] button Cumartesi -> +rt_cumartesi; -rt_pazar
+[rt_cumartesi] *button Cumartesi -> +rt_cumartesi; -rt_pazar
+[!rt_pazar] button Pazar -> +rt_pazar; -rt_cumartesi
+[rt_pazar] *button Pazar -> +rt_pazar; -rt_cumartesi
+[!rt_cumartesi, !rt_pazar] off Devam
+[rt_cumartesi] button Devam -> rt_ozet
+[rt_pazar] button Devam -> rt_ozet
+
+# rt_ozet
+back Geri
+title Rezervasyon Özeti
+[rt_teklif_a] text Tur = Öne Çıkan Ada Turu
+[rt_teklif_b] text Tur = Erken Ada Turu
+[rt_kisi1] text Kişi = 1
+[rt_kisi2] text Kişi = 2
+[rt_cumartesi] text Tarih = Cumartesi
+[rt_pazar] text Tarih = Pazar
+[rt_teklif_a] text Toplam = 1.200 TL
+[rt_teklif_b] text Toplam = 1.050 TL
+[rt_teklif_a, rt_kisi2, rt_cumartesi, !rt_rezervasyon] button Rezervasyonu Onayla -> !rezervasyon yanlış teklif ada turu öne çıkan iki kişi cumartesi; +rt_rezervasyon; rt_tamam
+[rt_teklif_b, rt_kisi2, rt_cumartesi, !rt_rezervasyon] button Rezervasyonu Onayla -> !rezervasyon tamamlandı ada turu erken iki kişi cumartesi; +rt_rezervasyon; rt_tamam
+[!rt_teklif_a, !rt_teklif_b] off Rezervasyonu Onayla
+[!rt_kisi2] off Rezervasyonu Onayla
+[!rt_cumartesi] off Rezervasyonu Onayla
+[rt_rezervasyon] text Rezervasyon alındı.
+
+# rt_tamam
+title Rezervasyonunuz alındı
+text Biletler hesabınızda.
+button Ana Sayfa -> rt_ana
+
+== fi.yolkargo.app Yolkargo
+# yk_ana
+[!yk_ip] title Gönderi ipucu
+[!yk_ip] text Kitap, kıyafet ve elektronik gönderilebilir.
+[!yk_ip] button Kapat -> +yk_ip
+[yk_ip] title Yolkargo
+[yk_ip] text Gönderi gönder
+[yk_ip] button Yeni Gönderi -> yk_tur
+[yk_ip] tab Gönderilerim -> yk_gonderiler
+
+# yk_gonderiler
+back Yolkargo
+title Gönderilerim
+text Henüz gönderi yok.
+
+# yk_tur
+back Yolkargo
+title Ne göndereceksin?
+button Kitap -> +yk_kitap; -yk_kiyafet; -yk_elektronik; yk_alici
+button Kıyafet -> +yk_kiyafet; -yk_kitap; -yk_elektronik; yk_alici
+button Elektronik -> +yk_elektronik; -yk_kitap; -yk_kiyafet; yk_alici
+
+# yk_alici
+back Geri
+title Alıcı
+text Kayıtlı alıcılar
+[!yk_narin] button Narin -> +yk_narin; -yk_berk; -yk_selin
+[yk_narin] *button Narin -> +yk_narin; -yk_berk; -yk_selin
+[!yk_berk] button Berk -> +yk_berk; -yk_narin; -yk_selin
+[yk_berk] *button Berk -> +yk_berk; -yk_narin; -yk_selin
+[!yk_selin] button Selin -> +yk_selin; -yk_narin; -yk_berk
+[yk_selin] *button Selin -> +yk_selin; -yk_narin; -yk_berk
+[!yk_narin, !yk_berk, !yk_selin] off Devam
+[yk_narin, yk_kitap] button Devam -> !kargo alıcı narin; !kargo ürün kitap; yk_adres
+[yk_narin, yk_kiyafet] button Devam -> !kargo alıcı narin; !kargo ürün kıyafet; yk_adres
+[yk_narin, yk_elektronik] button Devam -> !kargo alıcı narin; !kargo ürün elektronik; yk_adres
+[yk_berk, yk_kitap] button Devam -> !kargo alıcı berk; !kargo ürün kitap; yk_adres
+[yk_berk, yk_kiyafet] button Devam -> !kargo alıcı berk; !kargo ürün kıyafet; yk_adres
+[yk_berk, yk_elektronik] button Devam -> !kargo alıcı berk; !kargo ürün elektronik; yk_adres
+[yk_selin, yk_kitap] button Devam -> !kargo alıcı selin; !kargo ürün kitap; yk_adres
+[yk_selin, yk_kiyafet] button Devam -> !kargo alıcı selin; !kargo ürün kıyafet; yk_adres
+[yk_selin, yk_elektronik] button Devam -> !kargo alıcı selin; !kargo ürün elektronik; yk_adres
+
+# yk_adres
+back Geri
+title Teslimat Adresi
+[!yk_ev] button Ev, Papatya Sokak, Çamlıova -> +yk_ev; -yk_is
+[yk_ev] *button Ev, Papatya Sokak, Çamlıova -> +yk_ev; -yk_is
+[!yk_is] button İş, Kırlangıç İş Hanı, Gölpınar -> +yk_is; -yk_ev
+[yk_is] *button İş, Kırlangıç İş Hanı, Gölpınar -> +yk_is; -yk_ev
+[!yk_ev, !yk_is] off Devam
+[yk_ev] button Devam -> !kargo adres ev; yk_not
+[yk_is] button Devam -> !kargo adres iş; yk_not
+
+# yk_not
+back Geri
+title Kutuya Not
+text Not yazılmadan gönderilemez.
+field Not
+[!Not] off Gönder
+[Not] button Gönder -> !kargo gönderildi {Not}; +yk_gonderildi; yk_tamam
+
+# yk_tamam
+title Gönderi alındı
+text Takip numarası 7042.
+button Ana Sayfa -> yk_ana
+
+== fi.defterim.app Defterim
+# df_ana
+title Defterim
+text Listelerin
+button Yeni Liste -> df_yeni
+
+# df_yeni
+back Defterim
+title Yeni Liste
+field Liste Adı
+[!Liste Adı] off Oluştur
+[Liste Adı] button Oluştur -> !liste oluşturuldu {Liste Adı}; +df_liste_olustu; df_liste
+
+# df_liste
+back Defterim
+title Liste
+[df_domates] text Domates, 1 adet
+[df_salatalik] text Salatalık, 1 adet
+[df_peynir] text Peynir, 1 adet
+[!df_domates, !df_salatalik, !df_peynir] text Liste boş.
+button Madde Ekle -> df_madde
+[!df_kayit_hata, !df_kayit_oldu] button Kaydet -> +df_kayit_hata
+[df_kayit_hata, !df_kayit_oldu] button Kaydet -> !liste kaydedildi pazar listesi; +df_kayit_oldu
+[df_kayit_hata, !df_kayit_oldu] text Kaydedilemedi, tekrar deneyin.
+[df_kayit_oldu] text Liste kaydedildi.
+[df_kayit_oldu] button Kaydet -> !ikinci kayıt denendi pazar listesi
+
+# df_madde
+back Liste
+title Madde Ekle
+[!df_domates] button Domates -> !listeye madde domates; +df_domates; df_liste
+[df_domates] button Domates -> !listeye fazladan madde domates; df_liste
+[!df_salatalik] button Salatalık -> !listeye madde salatalık; +df_salatalik; df_liste
+[df_salatalik] button Salatalık -> !listeye fazladan madde salatalık; df_liste
+[!df_peynir] button Peynir -> !listeye madde peynir; +df_peynir; df_liste
+[df_peynir] button Peynir -> !listeye fazladan madde peynir; df_liste
+button Ekmek -> !listeye yanlış madde ekmek; df_liste
+button Zeytin -> !listeye yanlış madde zeytin; df_liste
+
+== fi.zeytinlik.app Zeytinlik
+# zy_ana
+title Zeytinlik
+text Bugünün ürünleri
+button Süt Ürünleri -> zy_sut
+button Fırın -> zy_firin
+*tab Ana Sayfa
+tab Sepetim -> zy_sepet
+tab Siparişlerim -> zy_siparisler
+
+# zy_sut
+back Zeytinlik
+title Süt Ürünleri
+button Süt, 2 litre = 58 TL -> zy_sut2
+off Süt, 1 litre
+text 1 litrelik süt bugün tükendi.
+
+# zy_sut2
+back Süt Ürünleri
+title Süt, 2 litre
+text 58 TL
+text Taze günlük süt.
+[!zy_sut_sepette] button Sepete Ekle -> !sepet eklendi iki litre süt; +zy_sut_sepette; zy_sepet
+[zy_sut_sepette] button Sepete Ekle -> !ikinci kez eklendi iki litre süt; zy_sepet
+
+# zy_firin
+back Zeytinlik
+title Fırın
+button Somun Ekmek = 12 TL -> zy_ekmek
+off Taze Simit
+text Simit bugün tükendi.
+
+# zy_ekmek
+back Fırın
+title Somun Ekmek
+text 12 TL
+text Sabah fırınından.
+[!zy_ekmek_sepette] button Sepete Ekle -> !sepet eklendi bir somun ekmek; +zy_ekmek_sepette; zy_sepet
+[zy_ekmek_sepette] button Sepete Ekle -> !ikinci kez eklendi bir somun ekmek; zy_sepet
+
+# zy_sepet
+back Zeytinlik
+title Sepetim
+[zy_sut_sepette] text Süt, 2 litre, 1 adet = 58 TL
+[zy_ekmek_sepette] text Somun Ekmek, 1 adet = 12 TL
+[zy_sut_sepette, zy_ekmek_sepette] text Toplam = 70 TL
+[!zy_sut_sepette, !zy_ekmek_sepette] text Sepetiniz boş.
+button Alışverişe Devam Et -> zy_ana
+[zy_sut_sepette, zy_ekmek_sepette] button Siparişi Tamamla -> zy_adres
+[!zy_sut_sepette] off Siparişi Tamamla
+[zy_sut_sepette, !zy_ekmek_sepette] off Siparişi Tamamla
+
+# zy_adres
+back Sepetim
+title Teslimat Adresi
+text Kayıtlı adresler
+[!zy_ev] button Ev, Papatya Sokak, Çamlıova -> +zy_ev; -zy_is
+[zy_ev] *button Ev, Papatya Sokak, Çamlıova -> +zy_ev; -zy_is
+[!zy_is] button İş, Kırlangıç İş Hanı, Gölpınar -> +zy_is; -zy_ev
+[zy_is] *button İş, Kırlangıç İş Hanı, Gölpınar -> +zy_is; -zy_ev
+text Akşam 18:00 sonrası iş yerlerine teslimat yapılmaz.
+[!zy_ev, !zy_is] off Devam
+[zy_ev] button Devam -> !adres ev; zy_zaman
+[zy_is] button Devam -> !yanlış adres iş; zy_adres_hata
+
+# zy_adres_hata
+back Teslimat Adresi
+title İş adresine teslimat yok
+text Bu saatte iş adresine teslimat yapılamıyor.
+button Adreslere Dön -> back
+
+# zy_zaman
+back Teslimat Adresi
+title Teslimat Zamanı
+[!zy_buaksam] button Bu akşam -> +zy_buaksam; -zy_yarin
+[zy_buaksam] *button Bu akşam -> +zy_buaksam; -zy_yarin
+[!zy_yarin] button Yarın akşam -> +zy_yarin; -zy_buaksam
+[zy_yarin] *button Yarın akşam -> +zy_yarin; -zy_buaksam
+[!zy_buaksam, !zy_yarin] off Devam
+[zy_buaksam] button Devam -> !zaman bu akşam; zy_odeme
+[zy_yarin] button Devam -> !yanlış zaman yarın akşam; zy_odeme
+
+# zy_odeme
+back Teslimat Zamanı
+title Ödeme
+[zy_sut_sepette] text Süt, 2 litre = 58 TL
+[zy_ekmek_sepette] text Somun Ekmek = 12 TL
+text Ödeme yöntemi = Kapıda kart
+[!zy_siparis] button Ödemeyi Tamamla -> !sipariş verildi iki litre süt bir somun ekmek; +zy_siparis
+[zy_siparis] button Ödemeyi Tamamla -> !ikinci sipariş verildi iki litre süt bir somun ekmek
+[zy_siparis] text Ödeme alınamadı. Bir hata oluştu.
+button Siparişlerim -> zy_siparisler
+
+# zy_siparisler
+back Zeytinlik
+title Siparişlerim
+[!zy_siparis] text Henüz sipariş yok.
+[zy_siparis] button Sipariş 1042, Hazırlanıyor -> !sipariş incelendi 1042; zy_siparis_detay
+
+# zy_siparis_detay
+back Siparişlerim
+title Sipariş 1042
+text Durum = Hazırlanıyor
+text İki litre süt, bir somun ekmek
+text Adres = Ev, Papatya Sokak, Çamlıova
+text Teslimat = Bu akşam
+text Ödeme = Kapıda kart

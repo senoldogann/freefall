@@ -13,8 +13,12 @@ line 3 is one day of his and runs beside it, and line 4 keeps its date, because 
 
 0. Long requests, before everything else (the owner, 2026-12-28, after some at the gym): "much too slow", and they have to be finished; that the time or the battery is told quickly
    is worth nothing to him. Two of them were cut off at exactly 25 looks, after 144 and 138 s. Of the 138 s went 47 to 25 thoughts, 36 to 14 pictures, 27 to four wheels. Built: whoever
-   gets on is not cut off, and the phone turns a wheel by itself (#179); the first request after a rest does not wait 8 s for the screen reader (`perf/one-reader`). Open: where the 2.5 s of a
-   picture go (the diary tells it from #179 on), then the same kind of request on the phone, before and after. And whether it is us that makes the phone stutter: measured, not guessed.
+   gets on is not cut off, and the phone turns a wheel by itself (#179); the first request after a rest does not wait 8 s for the screen reader (#182); a picture takes 0.5 instead of 1.9 s
+   inside the phone (#183). Where the time goes, counted on 30 long requests of the exam: ten thoughts each, 1.1 to 1.4 s a thought, half of them for one press and a look. Asking for several
+   presses at once was measured three times and is dropped: as many thoughts, twice as many refused lines. What helps is the way of a similar request from before: 56 instead of 123
+   thoughts (#195; waits for his yes to keep such requests for 90 days). Finishing: a thing in another amount was done twice or told as not done (#200), a booking that the app had confirmed was
+   not believed and one that it had refused was (#201), what was left out was not told (#199). Open: all of it on the phone, at home and on mobile data; when a time is gone and the next one is
+   taken, the check still looks for the old one; and whether it is us that makes the phone stutter: measured, not guessed.
 1. "Hey ajan" is sometimes not heard a second time after a result (the owner, 2026-12-27 02:39; everything else he tried that night worked, also
    right after the Wi-Fi was switched off: 0.4 s). Found in the phone's own log: Freefall gives the microphone back 1 s after its answer, and the
    listener of iOS runs without a break, but did not take his words for the phrase (research_notes/2026-12-26-apple.md, 7). Next: he says it ten times, then
@@ -32,6 +36,8 @@ line 3 is one day of his and runs beside it, and line 4 keeps its date, because 
    His wish of 2026-12-28: that it listens rightly while he speaks, when he has ended and while it speaks itself; and that English words in Turkish sentences, such as GitHub or
    schedule, are heard as what they are. First measured with his own sentences: how often he is cut off, how often it waits too long, which words come out wrong. The recognizer takes
    100 names at most (S12), and whoever thinks can mend a word that only sounds like another. After line 0.
+   Measured on the Mac the same day with made voices (research_notes/2026-12-28-english-words.md): of 140 such words 30 are heard rightly today, 39 with them in the list of names, 67 with a
+   language model of our own that knows how they are said; one ordinary word suffers ("komite"). First on the phone: whether iOS lets the recognizer read our model at all.
 2. Built, on `next/2026-12-27`, and put on the phone together on 2026-12-27: a name that is nowhere (below), the day of an alarm (below), which
    step of the phone's own way in failed (needed before line 4), #68 and #69. Proof: the same three tries as on 2026-12-27, and a name that nobody has.
    On 2026-12-28: an alarm an hour before tomorrow's meeting on the right day, 1.3 s; a name that nobody has, nothing sent, but 37 s (line 5). Open: a weekly alarm that is snoozed (#129).
