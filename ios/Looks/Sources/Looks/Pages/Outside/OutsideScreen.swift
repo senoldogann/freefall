@@ -23,6 +23,7 @@ public struct OutsideScreen: View {
             if state.power == .on {
                 PageGroup("Gerekenler") {
                     DoorRow(door: state.door)
+                    LinkRow(RowLabel("Eşleşme").sign(.key).value(state.isPairedWithItself ? "Bu telefonla" : "Yapılmadı"), to: SettingsPlace.pairing)
                     NetworkRow(network: state.network, logIn: actions.logIn)
                     MacRow(isThere: state.isMacThere)
                 }
@@ -60,7 +61,7 @@ private struct DoorRow: View {
         case .opening: WaitingRow(label.value("Açılıyor"))
         case let .failed(reason): ValueRow(label.urgent("Açılamadı").detail(reason))
         case .shutOut: ValueRow(label.urgent("Kapalı").detail("Uçak modunu birkaç saniye aç, sonra kapat. iOS kapıyı mobil veri açıkken açmıyor; bir kez açılınca açık kalır."))
-        case .waitingForMac: ValueRow(label.urgent("Mac'i bekliyor").detail("Mac'ine bir kez bağlanınca kapıyı nasıl açacağımı öğrenirim."))
+        case .notPaired: ValueRow(label.urgent("Eşleşme gerekiyor").detail("Bu telefonla eşleş ya da Mac'ine bir kez bağlan."))
         }
     }
 }

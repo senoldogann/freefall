@@ -110,14 +110,17 @@ actor Holder: RouteHolding {
         let record: Data
     }
 
+    /// How the engine begins when he did not come in time (`InvitationError::TooLate`).
+    static let tooLate = "nobody agreed in time"
+
     enum Invited {
         case accepted(Data)
         case failed(String)
     }
 
     /// Returns what lets one in, once the owner has let the phone pair with itself.
-    static func invite() async -> Invited {
-        let answer = Data(await tell(#"{"do":"invite"}"#, with: nil).utf8)
+    static func invite(as name: String) async -> Invited {
+        let answer = Data(await tell(#"{"do":"invite","name":"\#(name)"}"#, with: nil).utf8)
         if let accepted = try? JSONDecoder().decode(Accepted.self, from: answer) { return .accepted(accepted.record) }
         return .failed((try? JSONDecoder().decode(Answer.self, from: answer))?.why ?? "unreadable")
     }

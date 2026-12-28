@@ -45,13 +45,19 @@ actor Keeper {
     /// Told whenever the state has changed.
     private let tell: @Sendable (Update) -> Void
     private let note: @Sendable (String) -> Void
+    /// Stands in Settings under a name until the owner has agreed.
+    private let inviting: @Sendable (String) async -> Holder.Invited
 
     init(tell: @escaping @Sendable (Update) -> Void) {
-        self.init(holder: nil, tell: tell, note: Diary.note)
+        self.init(holder: nil, inviting: Holder.invite, tell: tell, note: Diary.note)
     }
 
-    init(holder: (any RouteHolding)?, tell: @escaping @Sendable (Update) -> Void, note: @escaping @Sendable (String) -> Void) {
+    init(
+        holder: (any RouteHolding)?, inviting: @escaping @Sendable (String) async -> Holder.Invited,
+        tell: @escaping @Sendable (Update) -> Void, note: @escaping @Sendable (String) -> Void
+    ) {
         self.holder = holder
+        self.inviting = inviting
         self.tell = tell
         self.note = note
     }
@@ -77,15 +83,33 @@ actor Keeper {
 
     /// The phone pairs with itself, for which the owner goes to Settings. What was there before is given up only for what has let one in.
     func invite() {
+        // the page of the settings finds its hosts in the network at hand
+        guard network != .mobile else { return change { $0.invitation = .failed(.noWiFi) } }
         note("offered to pair with itself")
+        // whoever is near sees it in his own settings, too, so the owner has to know which one is his
+        let offer = RouteWire.Invitation.waiting(name: "Freefall \(Int.random(in: 1000...9999))")
+        guard case let .waiting(name) = offer else { return }
+        change { $0.invitation = offer }
         Task {
-            switch await Holder.invite() {
-            case let .failed(why): note("it did not pair with itself: \(why)")
-            case let .accepted(record):
-                guard let interface, await isLetIn(with: record, through: interface) else { return note("paired with itself, but iOS lets nobody in with that") }
-                note("paired with itself")
-                await goIn(with: record, by: .itself)
+            let end = await accept(inviting(name))
+            // another one may stand there by now
+            change { if $0.invitation == offer { $0.invitation = end } }
+        }
+    }
+
+    private func accept(_ invited: Holder.Invited) async -> RouteWire.Invitation? {
+        switch invited {
+        case let .failed(why):
+            note("it did not pair with itself: \(why)")
+            return .failed(why.hasPrefix(Holder.tooLate) ? .late : .refused)
+        case let .accepted(record):
+            guard let interface, await isLetIn(with: record, through: interface) else {
+                note("paired with itself, but iOS lets nobody in with that")
+                return .failed(.refused)
             }
+            note("paired with itself")
+            await goIn(with: record, by: .itself)
+            return nil
         }
     }
 
@@ -121,6 +145,7 @@ actor Keeper {
         if holder == nil, let interface, let record = Known.introduction(by: .itself) ?? Known.introduction(by: .mac) { holder = Holder(interface: interface, record: record) }
         change {
             $0.isIntroduced = holder != nil
+            $0.isPairedWithItself = Known.introduction(by: .itself) != nil
             if interface != nil, $0.routeFailure?.portSource == .notSelected { $0.routeFailures = nil }
         }
         if holder == nil {

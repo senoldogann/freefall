@@ -9,8 +9,8 @@ public struct OutsideState: Equatable, Sendable {
         case failed(String)
         /// Mobile data is the only network, where iOS opens no new way.
         case shutOut
-        /// The Mac has not told yet what to go in with.
-        case waitingForMac
+        /// Neither has the phone paired with itself nor has a Mac told what to go in with.
+        case notPaired
     }
 
     /// The owner's private network, which the tunnel joins in place of Tailscale's app.
@@ -24,6 +24,8 @@ public struct OutsideState: Equatable, Sendable {
 
     public var power: Power
     public var door: Door
+    /// Whether the phone has paired with itself, so that no Mac is needed for the way in.
+    public var isPairedWithItself: Bool
     public var network: Network
     public var isMacThere: Bool
     /// Whether Tailscale's app brings this phone and the Mac together at the moment.
@@ -31,9 +33,10 @@ public struct OutsideState: Equatable, Sendable {
     /// What went wrong with the last thing the owner did here.
     public var problem: String?
 
-    public init(power: Power, door: Door, network: Network, isMacThere: Bool, hasOtherNetwork: Bool, problem: String?) {
+    public init(power: Power, door: Door, isPairedWithItself: Bool, network: Network, isMacThere: Bool, hasOtherNetwork: Bool, problem: String?) {
         self.power = power
         self.door = door
+        self.isPairedWithItself = isPairedWithItself
         self.network = network
         self.isMacThere = isMacThere
         self.hasOtherNetwork = hasOtherNetwork
@@ -63,7 +66,7 @@ public struct OutsideState: Equatable, Sendable {
         case .open, .opening: nil
         case .failed: "Telefonun bağlantısı tamamlanmadı"
         case .shutOut: "Telefonun kapısı kapalı"
-        case .waitingForMac: "Telefonun kapısı Mac'i bekliyor"
+        case .notPaired: "Telefonla eşleşmedim"
         }
     }
 
