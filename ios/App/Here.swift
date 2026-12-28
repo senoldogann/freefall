@@ -15,6 +15,10 @@ final class Here {
     /// All apps of the phone as a JSON array. Nil if they cannot be told.
     var apps: () async -> String? = { nil }
     var onMessage: (FromMac) -> Void = { _ in }
+    /// Where it writes down what it does. Without that it does nothing that must not happen twice.
+    var place: () throws -> BookPlace = { throw BookPlace.Trouble.noFolder("none") }
+    /// For the log. Nothing of a request is in it.
+    var onNote: (String) -> Void = { _ in }
     /// Where the made-up model of a test answers. Nobody else is asked yet.
     var rehearsedModel: String?
 
@@ -22,6 +26,7 @@ final class Here {
     private(set) var request: String?
     /// Whether the engine has it. Before that it can still be taken back without a word.
     private var hasBegun = false
+    private var hasBook = false
     /// What the hands did last. One thing after the other, also from one request to the next.
     private var hands: Task<Void, Never>?
 
@@ -70,6 +75,7 @@ final class Here {
             local_time: WireSettings.local(.now), rehearsed_model: rehearsedModel
         )
         guard let head = (try? JSONEncoder().encode(wish)).map({ String(decoding: $0, as: UTF8.self) }), head.hasSuffix("}") else { return .beyondIt }
+        openBook()
         let (lines, told) = AsyncStream<String>.makeStream()
         let context = Unmanaged.passRetained(Told(told))
         guard freefall_here_begin(String(head.dropLast()) + #","apps":\#(apps)}"#, tell, context.toOpaque()) else {
@@ -82,6 +88,18 @@ final class Here {
             request = nil
         }
         return .begun
+    }
+
+    /// Once. A phone that nobody has unlocked since it started keeps it shut, so before the next request it is tried again.
+    private func openBook() {
+        guard !hasBook else { return }
+        do {
+            let place = try place()
+            hasBook = place.key.withUnsafeBytes { freefall_here_open(place.folder.path, $0.bindMemory(to: UInt8.self).baseAddress, $0.count) }
+            if !hasBook { onNote("the book of the agent did not open") }
+        } catch {
+            onNote("the book of the agent has no place: \(error)")
+        }
     }
 
     /// What the owner or this app has to say to the request that is being done.
