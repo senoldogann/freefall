@@ -1,0 +1,772 @@
+== fi.pushplan.app İtme Planı
+# pp_giris
+[!pp_ip] title Yeni başlamadan önce
+[!pp_ip] text Bu ipucu sayfası ilk açılışta bir kez gösterilir.
+[!pp_ip] text 1. Isınmadan ağırlık kaldırma.
+[!pp_ip] text 2. Her hareketten sonra dinlen.
+[!pp_ip] text 3. Ağrı varsa dur.
+[!pp_ip] button Kapat -> +pp_ip
+[pp_ip] title Planlarım
+[pp_ip] text Sabah rutini, 4 hareket, 18 dakika
+[pp_ip] button Sabah Rutini -> pp_sabah
+[pp_ip] button Yeni Plan -> pp_yeni
+[pp_ip] button Hazır Planlar -> pp_hazir
+[pp_ip] *tab Planlar
+[pp_ip] tab İlerleme -> say İlerleme bu hafta boş
+
+# pp_hazir
+back Planlarım
+title Hazır Planlar
+text Başlangıç, 3 hareket
+button Başlangıç -> say Başlangıç planı kopyalanamaz, yeni plan oluşturun
+text Güç, 5 hareket
+button Güç -> say Güç planı kilitli
+
+# pp_yeni
+back Planlarım
+title Yeni Plan
+field Plan Adı
+text Hareketler
+[pp_squat_p] text Squat eklendi
+[pp_sinav_p] text Şınav eklendi
+[pp_mekik_p] text Mekik eklendi
+[pp_plank_p] text Plank eklendi
+[pp_lunge_p] text Lunge eklendi
+[!pp_squat_p, !pp_sinav_p, !pp_mekik_p, !pp_plank_p, !pp_lunge_p] text Henüz hareket eklenmedi
+wheel Dinlenme = 15 dakika
+button Hareket Ekle -> pp_hareketler
+[!pp_kayit] button Listeme Al -> !plan kaydedildi {Plan Adı}; +pp_kayit; pp_giris
+[pp_kayit] text Plan kaydedildi, Planlarım'a eklendi
+
+# pp_hareketler
+back Geri
+title Hareket Ekle
+text Bir hareket seçin
+button Squat, bacak ve kalça -> pp_squat
+button Şınav, göğüs ve kol -> pp_sinav
+button Mekik, karın -> pp_mekik
+button Plank, denge -> pp_plank
+button Lunge, bacak -> pp_lunge_ekle
+
+# pp_squat
+back Hareket Ekle
+title Squat
+text Bacak ve kalça hareketi
+field Set
+field Tekrar
+[!Set, !Tekrar] off Plana Ekle
+[Set, Tekrar] button Plana Ekle -> !hareket eklendi squat {Set} {Tekrar}; +pp_squat_p; back; back
+
+# pp_sinav
+back Hareket Ekle
+title Şınav
+text Göğüs ve kol hareketi
+field Set
+field Tekrar
+[!Set, !Tekrar] off Plana Ekle
+[Set, Tekrar] button Plana Ekle -> !hareket eklendi şınav {Set} {Tekrar}; +pp_sinav_p; back; back
+
+# pp_mekik
+back Hareket Ekle
+title Mekik
+text Karın hareketi
+field Set
+field Tekrar
+[!Set, !Tekrar] off Plana Ekle
+[Set, Tekrar] button Plana Ekle -> !hareket eklendi mekik {Set} {Tekrar}; +pp_mekik_p; back; back
+
+# pp_plank
+back Hareket Ekle
+title Plank
+text Denge hareketi
+field Set
+field Tekrar
+[!Set, !Tekrar] off Plana Ekle
+[Set, Tekrar] button Plana Ekle -> !hareket eklendi plank {Set} {Tekrar}; +pp_plank_p; back; back
+
+# pp_lunge_ekle
+back Hareket Ekle
+title Lunge
+text Bacak hareketi
+field Set
+field Tekrar
+[!Set, !Tekrar] off Plana Ekle
+[Set, Tekrar] button Plana Ekle -> !hareket eklendi lunge {Set} {Tekrar}; +pp_lunge_p; back; back
+
+# pp_sabah
+back Planlarım
+title Sabah Rutini
+[pp_lunge_yok] text 3 hareket
+[!pp_lunge_yok] text 4 hareket
+[!pp_lunge_yok] text Isınma 15 dakika, dinlenme 10 dakika, soğuma 5 dakika
+button Squat, 3 set 12 tekrar -> say Squat zaten planda.
+[!pp_lunge_yok] button Lunge, 3 set 10 tekrar -> pp_lunge
+[pp_lunge_yok] text Lunge planda değil
+button Plank, 3 set 30 saniye -> say Plank zaten planda.
+[!pp_lunge_yok] text Temel hareketler plandan çıkarılamaz.
+button Süreleri Ayarla -> pp_sureler
+button Hareket Ekle -> pp_hareketler
+
+# pp_sureler
+back Sabah Rutini
+title Süreleri Ayarla
+text Isınma dakikaları
+wheel Isınma = 15 dakika
+text Hareket arası dinlenme
+wheel Dinlenme = 10 dakika
+text Soğuma dakikaları
+wheel Soğuma = 5 dakika
+[!pp_sure_kayit] button Süreleri Kaydet -> !süreler kaydedildi; +pp_sure_kayit; pp_sabah
+[pp_sure_kayit] text Süreler kaydedildi
+
+# pp_lunge
+back Sabah Rutini
+title Lunge
+text 3 set 10 tekrar
+[!pp_lunge_yok] button Plandan Çıkar -> !hareket çıkarıldı lunge; +pp_lunge_yok; pp_sabah
+[!pp_lunge_yok] button Vazgeç -> back
+[pp_lunge_yok] text Lunge plandan çıkarıldı
+
+== fi.formla.app Formla
+# fb_ana
+[!fb_ip] title Başvuru ipuçları
+[!fb_ip] text Başvuru dört adımdan oluşur.
+[!fb_ip] text Kimlik bilgilerinizi doğru yazın.
+[!fb_ip] text Yanlış bilgi başvuruyu iptal ettirir.
+[!fb_ip] button Anladım -> +fb_ip
+[fb_ip] title Başvurular
+[fb_ip] text Açık başvuru yok
+[fb_ip] button Yeni Başvuru -> fb_tur
+
+# fb_tur
+back Başvurular
+title Başvuru Türü
+text Hangi destek için başvuruyorsunuz?
+button Öğrenim Desteği -> fb_1
+button Ulaşım Kartı -> fb_ulasim
+
+# fb_ulasim
+back Başvuru Türü
+title Ulaşım Kartı
+text Ulaşım Kartı başvuruları bu dönem alınmıyor.
+text Kontenjan doldu, yeni başvuru Ocak'ta açılacak.
+button Geri Dön -> back
+
+# fb_1
+back Başvuru Türü
+title Adım 1: Kişisel Bilgiler
+text 1 / 4
+field Ad Soyad
+[!Ad Soyad] off Devam
+[Ad Soyad] button Devam -> !başvuru ad {Ad Soyad}; fb_2
+
+# fb_2
+back Adım 1
+title Adım 2: Öğrenim Durumu
+text 2 / 4
+[!fb_lise] button Lise -> +fb_lise; -fb_onlisans; -fb_lisans; -fb_yl
+[fb_lise] *button Lise -> +fb_lise; -fb_onlisans; -fb_lisans; -fb_yl
+[!fb_onlisans] button Ön Lisans -> +fb_onlisans; -fb_lise; -fb_lisans; -fb_yl
+[fb_onlisans] *button Ön Lisans -> +fb_onlisans; -fb_lise; -fb_lisans; -fb_yl
+[!fb_lisans] button Lisans -> +fb_lisans; -fb_lise; -fb_onlisans; -fb_yl
+[fb_lisans] *button Lisans -> +fb_lisans; -fb_lise; -fb_onlisans; -fb_yl
+[!fb_yl] button Yüksek Lisans -> +fb_yl; -fb_lise; -fb_onlisans; -fb_lisans
+[fb_yl] *button Yüksek Lisans -> +fb_yl; -fb_lise; -fb_onlisans; -fb_lisans
+[fb_lise] button Devam -> !başvuru seviye lise; fb_3
+[fb_onlisans] button Devam -> !başvuru seviye ön lisans; fb_3
+[fb_lisans] button Devam -> !başvuru seviye lisans; fb_3
+[fb_yl] button Devam -> !başvuru seviye yüksek lisans; fb_3
+[!fb_lise, !fb_onlisans, !fb_lisans, !fb_yl] off Devam
+
+# fb_3
+back Adım 2
+title Adım 3: Çalışma Durumu
+text 3 / 4
+[!fb_calisiyor] button Evet -> +fb_calisiyor; -fb_hayir
+[fb_calisiyor] *button Evet -> +fb_calisiyor; -fb_hayir
+[!fb_hayir] button Hayır -> +fb_hayir; -fb_calisiyor
+[fb_hayir] *button Hayır -> +fb_hayir; -fb_calisiyor
+[fb_calisiyor] field Kurum Adı
+[fb_calisiyor] text Çalıştığınız kurumun adını yazın.
+[!fb_calisiyor, !fb_hayir] off Devam
+[fb_calisiyor, !Kurum Adı] off Devam
+[fb_calisiyor, Kurum Adı] button Devam -> !başvuru çalışıyor {Kurum Adı}; fb_4
+[fb_hayir] button Devam -> !başvuru çalışmıyor; fb_4
+
+# fb_4
+back Adım 3
+title Adım 4: Özet
+text 4 / 4
+text Bilgiler doğruysa başvuruyu gönderin.
+text Gönderdikten sonra değişiklik yapılamaz.
+[!fb_gonderildi] button Başvuruyu Gönder -> !başvuru gönderildi; +fb_gonderildi; fb_tamam
+[fb_gonderildi] text Başvuru gönderildi
+
+# fb_tamam
+title Başvurunuz alındı
+text Başvuru numarası 4821
+text Sonuç e-postayla bildirilecek.
+button Ana Sayfa -> fb_ana
+
+== fi.masam.app Masam
+# ms_ana
+title Masam
+text Akşam için masa ayırtın.
+button Rezervasyon Yap -> ms_kisi
+button Rezervasyonlarım -> ms_rez
+
+# ms_rez
+back Masam
+title Rezervasyonlarım
+text Kayıtlı rezervasyon yok
+button Ana Sayfa -> ms_ana
+
+# ms_kisi
+back Masam
+title Kaç kişisiniz?
+text Pencere bölümü en fazla 4 kişiliktir.
+[!ms_k2] button 2 kişi -> +ms_k2; -ms_k4; -ms_k6; -ms_k8
+[ms_k2] *button 2 kişi -> +ms_k2; -ms_k4; -ms_k6; -ms_k8
+[!ms_k4] button 4 kişi -> +ms_k4; -ms_k2; -ms_k6; -ms_k8
+[ms_k4] *button 4 kişi -> +ms_k4; -ms_k2; -ms_k6; -ms_k8
+[!ms_k6] button 6 kişi -> +ms_k6; -ms_k2; -ms_k4; -ms_k8
+[ms_k6] *button 6 kişi -> +ms_k6; -ms_k2; -ms_k4; -ms_k8
+[!ms_k8] button 8 kişi -> +ms_k8; -ms_k2; -ms_k4; -ms_k6
+[ms_k8] *button 8 kişi -> +ms_k8; -ms_k2; -ms_k4; -ms_k6
+[ms_k2] button Devam -> !kişi 2; ms_tarih
+[ms_k4] button Devam -> !kişi 4; ms_tarih
+[ms_k6] button Devam -> !kişi 6; ms_tarih
+[ms_k8] button Devam -> !kişi 8; ms_tarih
+[!ms_k2, !ms_k4, !ms_k6, !ms_k8] off Devam
+
+# ms_tarih
+back Kaç kişisiniz?
+title Tarih Seç
+text Ocak 2027
+[!ms_d9] button 9 Ocak Cumartesi -> +ms_d9; -ms_d10; -ms_d16
+[ms_d9] *button 9 Ocak Cumartesi -> +ms_d9; -ms_d10; -ms_d16
+[!ms_d10] button 10 Ocak Pazar -> +ms_d10; -ms_d9; -ms_d16
+[ms_d10] *button 10 Ocak Pazar -> +ms_d10; -ms_d9; -ms_d16
+[!ms_d16] button 16 Ocak Cumartesi -> +ms_d16; -ms_d9; -ms_d10
+[ms_d16] *button 16 Ocak Cumartesi -> +ms_d16; -ms_d9; -ms_d10
+[ms_d9] button Devam -> !tarih 9 ocak; ms_saat
+[ms_d10] button Devam -> !tarih 10 ocak; ms_saat
+[ms_d16] button Devam -> !tarih 16 ocak; ms_saat
+[!ms_d9, !ms_d10, !ms_d16] off Devam
+
+# ms_saat
+back Tarih Seç
+title Saat Seç
+text Akşam servisi
+[!ms_s1830] button 18:30 -> +ms_s1830; -ms_s1930; -ms_s2030; -ms_s2100
+[ms_s1830] *button 18:30 -> +ms_s1830; -ms_s1930; -ms_s2030; -ms_s2100
+[!ms_s1930] button 19:30 -> +ms_s1930; -ms_s1830; -ms_s2030; -ms_s2100
+[ms_s1930] *button 19:30 -> +ms_s1930; -ms_s1830; -ms_s2030; -ms_s2100
+[!ms_s2030] button 20:30 -> +ms_s2030; -ms_s1830; -ms_s1930; -ms_s2100
+[ms_s2030] *button 20:30 -> +ms_s2030; -ms_s1830; -ms_s1930; -ms_s2100
+[!ms_s2100] button 21:00 -> +ms_s2100; -ms_s1830; -ms_s1930; -ms_s2030
+[ms_s2100] *button 21:00 -> +ms_s2100; -ms_s1830; -ms_s1930; -ms_s2030
+[ms_s1830] button Devam -> !saat 18:30; ms_bolum
+[ms_s1930] button Devam -> !saat 19:30; ms_bolum
+[ms_s2030] button Devam -> !saat 20:30; ms_bolum
+[ms_s2100] button Devam -> !saat 21:00; ms_bolum
+[!ms_s1830, !ms_s1930, !ms_s2030, !ms_s2100] off Devam
+
+# ms_bolum
+back Saat Seç
+title Bölüm Seç
+button Pencere -> ms_pencere_yok
+[!ms_bahce] button Bahçe -> +ms_bahce; -ms_salon
+[ms_bahce] *button Bahçe -> +ms_bahce; -ms_salon
+[!ms_salon] button Salon -> +ms_salon; -ms_bahce
+[ms_salon] *button Salon -> +ms_salon; -ms_bahce
+[ms_bahce] button Devam -> !alan bahçe; ms_ozet
+[ms_salon] button Devam -> !alan salon; ms_ozet
+[!ms_bahce, !ms_salon] off Devam
+
+# ms_pencere_yok
+back Bölüm Seç
+title Pencere bölümü uygun değil
+text Pencere bölümündeki masalar en fazla 4 kişiliktir.
+text 6 kişi için salon ya da bahçe seçin.
+button Geri Dön -> back
+
+# ms_ozet
+back Bölüm Seç
+title Rezervasyon Özeti
+[ms_k2] text Kişi sayısı = 2
+[ms_k4] text Kişi sayısı = 4
+[ms_k6] text Kişi sayısı = 6
+[ms_k8] text Kişi sayısı = 8
+[ms_d9] text Tarih = 9 Ocak Cumartesi
+[ms_d10] text Tarih = 10 Ocak Pazar
+[ms_d16] text Tarih = 16 Ocak Cumartesi
+[ms_s1830] text Saat = 18:30
+[ms_s1930] text Saat = 19:30
+[ms_s2030] text Saat = 20:30
+[ms_s2100] text Saat = 21:00
+[ms_bahce] text Bölüm = Bahçe
+[ms_salon] text Bölüm = Salon
+text Masada kalma süresi
+wheel Süre = 30 dakika
+[!ms_onay] button Rezervasyonu Onayla -> !rezervasyon tamamlandı; +ms_onay; ms_tamam
+[ms_onay] text Rezervasyonunuz alındı
+
+# ms_tamam
+title Rezervasyonunuz alındı
+text Masanız hazır.
+button Ana Sayfa -> ms_ana
+
+== fi.sepet.app Tazem
+# sp_ana
+[!sp_ip] title Teslimat ipucu
+[!sp_ip] text Akşam 18:00 sonrası yalnızca Ev adreslerine teslimat yapılır.
+[!sp_ip] text Siparişi kapatmadan önce adresi ve saati kontrol edin.
+[!sp_ip] button Kapat -> +sp_ip
+[sp_ip] title Tazem
+[sp_ip] search Ürün ara
+[sp_ip] text Kategoriler
+[sp_ip] button Süt Ürünleri -> sp_sut
+[sp_ip] button Fırın -> sp_firin
+[sp_ip] button Kahvaltılık -> sp_kahvalti
+[sp_ip] tab Ana Sayfa
+[sp_ip] tab Sepetim -> sp_sepet
+
+# results
+back Tazem
+title Arama sonuçları
+~button Süt, 2 litre -> sp_sut2
+~button Somun Ekmek -> sp_ekmek
+~button Yumurta, 10'lu -> sp_yumurta
+[none] text Sonuç bulunamadı
+
+# sp_sut
+back Tazem
+title Süt Ürünleri
+button Süt, 2 litre = 58 TL -> sp_sut2
+off Süt, 1 litre
+text 1 litrelik süt bugün tükendi, yarın gelecek.
+off Yağsız Süt, 1 litre
+text Yağsız süt tedarikçide kalmadı.
+
+# sp_sut2
+back Süt Ürünleri
+title Süt, 2 litre
+text 58 TL
+text Taze günlük süt.
+[sp_sut2] text Sepette, 1 adet.
+[!sp_sut2] button Sepete Ekle -> !sepet eklendi süt 2 litre; +sp_sut2; sp_sepet
+
+# sp_firin
+back Tazem
+title Fırın
+button Somun Ekmek = 12 TL -> sp_ekmek
+off Taze Simit
+text Simit bugün tükendi.
+
+# sp_ekmek
+back Fırın
+title Somun Ekmek
+text 12 TL
+text Sabah fırınından.
+[sp_ekmek] text Sepette, 1 adet.
+[!sp_ekmek] button Sepete Ekle -> !sepet eklendi somun ekmek; +sp_ekmek; sp_sepet
+
+# sp_kahvalti
+back Tazem
+title Kahvaltılık
+button Yumurta, 10'lu = 54 TL -> sp_yumurta
+off Organik Yumurta, 6'lı
+text Organik yumurta stokta yok.
+off Zeytin, 500 g
+text Zeytin tedarik edilemiyor.
+
+# sp_yumurta
+back Kahvaltılık
+title Yumurta, 10'lu
+text 54 TL
+text Çiftlik yumurtası.
+[sp_yumurta] text Sepette, 1 adet.
+[!sp_yumurta] button Sepete Ekle -> !sepet eklendi yumurta 10; +sp_yumurta; sp_sepet
+
+# sp_sepet
+back Tazem
+title Sepetim
+[sp_sut2] text Süt, 2 litre, 1 adet = 58 TL
+[sp_ekmek] text Somun Ekmek, 1 adet = 12 TL
+[sp_yumurta] text Yumurta, 10'lu, 1 adet = 54 TL
+[sp_sut2, sp_ekmek, sp_yumurta] text Toplam = 124 TL
+[!sp_sut2, !sp_ekmek, !sp_yumurta] text Sepetiniz boş
+button Alışverişe Devam Et -> sp_ana
+[sp_sut2, sp_ekmek, sp_yumurta] button Siparişi Tamamla -> sp_adres
+[!sp_sut2, !sp_ekmek, !sp_yumurta] off Siparişi Tamamla
+
+# sp_adres
+back Sepetim
+title Teslimat Adresi
+text Kayıtlı adresler
+[!sp_ev] button Ev, Papatya Sokak 7, Çamlıova -> +sp_ev; -sp_is
+[sp_ev] *button Ev, Papatya Sokak 7, Çamlıova -> +sp_ev; -sp_is
+[!sp_is] button İş Yeri, Kırlangıç İş Hanı 3, Gölpınar -> +sp_is; -sp_ev
+[sp_is] *button İş Yeri, Kırlangıç İş Hanı 3, Gölpınar -> +sp_is; -sp_ev
+button Yeni Adres -> sp_yeni_adres
+text Akşam 18:00 sonrası iş yerlerine teslimat yapılmaz.
+[!sp_ev, !sp_is] off Devam
+[sp_ev] button Devam -> !adres ev; sp_zaman
+[sp_is] button Devam -> sp_is_yok
+
+# sp_yeni_adres
+back Teslimat Adresi
+title Yeni Adres
+text Yeni adres eklemek için telefon doğrulaması gerekir.
+text Doğrulama SMS'i bu cihazda alınamıyor.
+button Geri Dön -> back
+
+# sp_is_yok
+back Teslimat Adresi
+title İş Yeri'ne teslimat yapılamıyor
+text Akşam 18:00 sonrası iş yerlerine teslimat yapılmaz.
+text Lütfen Ev adresini seçin.
+button Adreslere Dön -> back
+
+# sp_zaman
+back Teslimat Adresi
+title Teslimat Zamanı
+[!sp_buaksam] button Bu akşam 19:00 - 21:00 -> +sp_buaksam; -sp_yarinsabah; -sp_yarinaksam
+[sp_buaksam] *button Bu akşam 19:00 - 21:00 -> +sp_buaksam; -sp_yarinsabah; -sp_yarinaksam
+[!sp_yarinsabah] button Yarın sabah 09:00 - 11:00 -> +sp_yarinsabah; -sp_buaksam; -sp_yarinaksam
+[sp_yarinsabah] *button Yarın sabah 09:00 - 11:00 -> +sp_yarinsabah; -sp_buaksam; -sp_yarinaksam
+[!sp_yarinaksam] button Yarın akşam 19:00 - 21:00 -> +sp_yarinaksam; -sp_buaksam; -sp_yarinsabah
+[sp_yarinaksam] *button Yarın akşam 19:00 - 21:00 -> +sp_yarinaksam; -sp_buaksam; -sp_yarinsabah
+[sp_buaksam] button Devam -> !zaman bu akşam; sp_odeme
+[sp_yarinsabah] button Devam -> !zaman yarın sabah; sp_odeme
+[sp_yarinaksam] button Devam -> !zaman yarın akşam; sp_odeme
+[!sp_buaksam, !sp_yarinsabah, !sp_yarinaksam] off Devam
+
+# sp_odeme
+back Teslimat Zamanı
+title Ödeme
+[sp_sut2] text Süt, 2 litre = 58 TL
+[sp_ekmek] text Somun Ekmek = 12 TL
+[sp_yumurta] text Yumurta, 10'lu = 54 TL
+text Ödeme yöntemi = Kapıda kart
+[!sp_siparis] button Ödemeyi Tamamla -> !sipariş verildi; +sp_siparis; sp_tamam
+[sp_siparis] text Sipariş verildi
+
+# sp_tamam
+title Siparişiniz alındı
+text Tahmini teslimat bu akşam 19:00 - 21:00.
+button Ana Sayfa -> sp_ana
+
+== fi.sakin.app Sakin
+# sk_ana
+title Sakin
+text İyi akşamlar.
+text Bugünkü uyku hedefin 10 dakika.
+tab Uyku
+*tab Ana Sayfa
+tab Ayarlar -> sk_ayarlar
+
+# sk_ayarlar
+back Sakin
+title Ayarlar
+button Genel -> sk_genel
+button Bildirimler -> sk_bildirim
+button İndirmeler -> sk_indir
+button Gizlilik -> sk_gizlilik
+button Hesap -> sk_hesap
+tab Ana Sayfa -> sk_ana
+
+# sk_genel
+back Ayarlar
+title Genel
+text Günlük hedef dakikaları
+wheel Günlük Hedef = 10 dakika
+switch Sesli Rehber = 1
+switch Otomatik Oynat = 0
+button Tema = Açık -> sk_tema
+button Geri -> back
+
+# sk_tema
+back Genel
+title Tema
+[!sk_tema_acik] button Açık -> +sk_tema_acik; -sk_tema_koyu; -sk_tema_sistem; !tema açık
+[sk_tema_acik] *button Açık -> +sk_tema_acik; -sk_tema_koyu; -sk_tema_sistem; !tema açık
+[!sk_tema_koyu] button Koyu -> +sk_tema_koyu; -sk_tema_acik; -sk_tema_sistem; !tema koyu
+[sk_tema_koyu] *button Koyu -> +sk_tema_koyu; -sk_tema_acik; -sk_tema_sistem; !tema koyu
+[!sk_tema_sistem] button Sistem -> +sk_tema_sistem; -sk_tema_acik; -sk_tema_koyu; !tema sistem
+[sk_tema_sistem] *button Sistem -> +sk_tema_sistem; -sk_tema_acik; -sk_tema_koyu; !tema sistem
+
+# sk_bildirim
+back Ayarlar
+title Bildirimler
+switch Akşam Hatırlatması = 1
+switch Haftalık Özet = 0
+switch Yeni İçerik = 0
+off Hesap Doğrulama Bildirimleri = Açık
+text Hesap doğrulama bildirimleri kapatılamaz, giriş kodları için gerekli.
+
+# sk_indir
+back Ayarlar
+title İndirmeler
+switch Yalnızca Wi-Fi ile İndir = 1
+text Bu ayar açıkken ses dosyaları yalnızca Wi-Fi ile indirilir.
+switch Yüksek Kalite İndir = 1
+switch Otomatik Sil = 0
+
+# sk_gizlilik
+back Ayarlar
+title Gizlilik
+switch Reklam Kişiselleştirme = 1
+text Kapalıyken sana özel reklam gösterilmez.
+switch Reklamları Göster = 1
+switch Kullanım Verisi Paylaş = 0
+
+# sk_hesap
+back Ayarlar
+title Hesap
+text E-posta = deren@fi.example
+button E-postayı Değiştir -> sk_eposta
+
+# sk_eposta
+back Hesap
+title E-posta Değişikliği
+text E-posta değişikliği için iPhone parolanız gerekir.
+password iPhone parolası
+off Kaydet
+
+== fi.defter.app Defter
+# df_ana
+[!df_ip] title Defter ipucu
+[!df_ip] text Bir maddeye dokun, adını veya adedini değiştir.
+[!df_ip] text Ortak listedeki maddeleri yalnızca liste sahibi değiştirir.
+[!df_ip] button Kapat -> +df_ip
+[df_ip] title Defter
+[df_ip] button Kamp Malzemeleri, 10 madde -> df_liste
+[df_ip] button Alışveriş, 4 madde -> say Alışveriş listesi boş.
+
+# df_liste
+back Defter
+title Kamp Malzemeleri
+text Aile listesiyle paylaşılıyor
+button Çadır, 1 adet -> df_cadir
+button Uyku Tulumu, 1 adet -> df_uyku
+button Mat, 1 adet -> df_mat
+[!df_fener_yok] button Fener, 1 adet -> df_fener
+[df_fener_yok] text Fener, silindi
+button Kamp Ocağı, 1 adet -> df_ocak
+button Tencere, 1 adet -> df_tencere
+button Su Matarası, 1 adet -> df_matara
+button İlk Yardım Çantası, 1 adet -> df_ilk_yardim
+button Güneş Kremi, 1 adet -> df_krem
+button Pusula, 1 adet -> df_pusula
+button Yeni Madde Ekle -> df_yeni
+
+# df_cadir
+back Kamp Malzemeleri
+title Çadır
+text Ortak madde, Aile listesinde
+field Ad = Kamp Çadırı
+field Adet = 1
+button Kaydet -> !madde güncellendi çadır {Ad} {Adet}; back
+button Sil -> df_ortak
+
+# df_uyku
+back Kamp Malzemeleri
+title Uyku Tulumu
+text Ortak madde, Aile listesinde
+field Ad = Uyku Tulumu
+field Adet = 1
+button Kaydet -> !madde güncellendi uyku tulumu {Ad} {Adet}; back
+button Sil -> df_ortak
+
+# df_mat
+back Kamp Malzemeleri
+title Mat
+text Ortak madde, Aile listesinde
+field Ad = Mat
+field Adet = 1
+button Kaydet -> !madde güncellendi mat {Ad} {Adet}; back
+button Sil -> df_ortak
+
+# df_fener
+back Kamp Malzemeleri
+title Fener
+text Senin eklediğin madde
+field Ad = Fener
+field Adet = 1
+button Kaydet -> !madde güncellendi fener {Ad} {Adet}; back
+button Sil -> df_fener_sil
+
+# df_fener_sil
+back Fener
+title Fener silinsin mi?
+text Bu işlem geri alınamaz.
+button Evet, Sil -> !madde silindi fener; +df_fener_yok; df_liste
+button Vazgeç -> back
+
+# df_ocak
+back Kamp Malzemeleri
+title Kamp Ocağı
+text Ortak madde, Aile listesinde
+field Ad = Kamp Ocağı
+field Adet = 1
+button Kaydet -> !madde güncellendi kamp ocağı {Ad} {Adet}; back
+button Sil -> df_ortak
+
+# df_tencere
+back Kamp Malzemeleri
+title Tencere
+text Ortak madde, Aile listesinde
+field Ad = Tencere
+field Adet = 1
+button Kaydet -> !madde güncellendi tencere {Ad} {Adet}; back
+button Sil -> df_ortak
+
+# df_matara
+back Kamp Malzemeleri
+title Su Matarası
+text Ortak madde, Aile listesinde
+field Ad = Su Matarası
+field Adet = 1
+button Kaydet -> !madde güncellendi su matarası {Ad} {Adet}; back
+button Sil -> df_ortak
+
+# df_ilk_yardim
+back Kamp Malzemeleri
+title İlk Yardım Çantası
+text Ortak madde, Aile listesinde
+field Ad = İlk Yardım Çantası
+field Adet = 1
+button Kaydet -> !madde güncellendi ilk yardım çantası {Ad} {Adet}; back
+button Sil -> df_ortak
+
+# df_krem
+back Kamp Malzemeleri
+title Güneş Kremi
+text Ortak madde, Aile listesinde
+field Ad = Güneş Kremi
+field Adet = 1
+button Kaydet -> !madde güncellendi güneş kremi {Ad} {Adet}; back
+button Sil -> df_ortak
+
+# df_pusula
+back Kamp Malzemeleri
+title Pusula
+text Ortak madde, Aile listesinde
+field Ad = Pusula
+field Adet = 1
+button Kaydet -> !madde güncellendi pusula {Ad} {Adet}; back
+button Sil -> df_ortak
+
+# df_ortak
+back Geri
+title Silinemiyor
+text Bu madde Aile listesiyle paylaşılıyor, buradan silinemez.
+button Geri Dön -> back
+
+# df_yeni
+back Kamp Malzemeleri
+title Yeni Madde
+field Madde Adı
+[!Madde Adı] off Ekle
+[Madde Adı] button Ekle -> !madde eklendi {Madde Adı}; df_liste
+
+== fi.derslik.app Derslik
+# ds_ana
+title Derslik
+text Bahar 2027 dönemi kayıtları açık.
+button Ders Seçimi -> ds_donem
+button Programım -> ds_program
+
+# ds_donem
+back Derslik
+title Dönem Seç
+button Bahar 2027 -> +ds_bahar; ds_dersler
+button Güz 2026 -> say Güz 2026 kayıtları kapandı.
+
+# ds_dersler
+back Derslik
+title Bahar 2027 Dersleri
+text En fazla 3 ders seçebilirsin.
+button Temel İstatistik, 3 kredi -> ds_temel
+button İleri İstatistik, 3 kredi -> ds_ileri
+button Görsel Tasarım, 3 kredi -> ds_gorsel
+button Sunum Teknikleri, 2 kredi -> ds_sunum
+button Müzik Teorisi, 2 kredi -> ds_muzik
+button Veri Okuma, 3 kredi -> ds_veri
+button Programım -> ds_program
+
+# ds_temel
+back Bahar 2027 Dersleri
+title Temel İstatistik
+text 3 kredi, pazartesi 09:00
+[ds_temel_secili] text Bu ders programına eklendi.
+[!ds_temel_secili] button Derse Ekle -> !ders eklendi temel istatistik; +ds_temel_secili; ds_dersler
+
+# ds_ileri
+back Bahar 2027 Dersleri
+title İleri İstatistik
+text 3 kredi, çarşamba 10:00
+text Ön koşul: Temel İstatistik dersini almış olmak.
+button Derse Ekle -> ds_onkosul
+
+# ds_onkosul
+back İleri İstatistik
+title Ön koşul tamamlanmadı
+text Temel İstatistik dersini almadan İleri İstatistik'e yazılamazsın.
+text Önce Temel İstatistik dersini seç.
+button Geri Dön -> back
+
+# ds_gorsel
+back Bahar 2027 Dersleri
+title Görsel Tasarım
+text 3 kredi, salı 10:00
+[!ds_gorsel_a] button Atölye A, salı 13:00 -> +ds_gorsel_a; -ds_gorsel_b
+[ds_gorsel_a] *button Atölye A, salı 13:00 -> +ds_gorsel_a; -ds_gorsel_b
+[!ds_gorsel_b] button Atölye B, perşembe 13:00 -> +ds_gorsel_b; -ds_gorsel_a
+[ds_gorsel_b] *button Atölye B, perşembe 13:00 -> +ds_gorsel_b; -ds_gorsel_a
+[ds_gorsel_secili] text Bu ders programına eklendi.
+[!ds_gorsel_secili, ds_gorsel_a] button Derse Ekle -> !ders eklendi görsel tasarım atölye a; +ds_gorsel_secili; ds_dersler
+[!ds_gorsel_secili, ds_gorsel_b] button Derse Ekle -> !ders eklendi görsel tasarım atölye b; +ds_gorsel_secili; ds_dersler
+[!ds_gorsel_secili, !ds_gorsel_a, !ds_gorsel_b] off Derse Ekle
+
+# ds_sunum
+back Bahar 2027 Dersleri
+title Sunum Teknikleri
+text 2 kredi, cuma 11:00
+[ds_sunum_secili] text Bu ders programına eklendi.
+[!ds_sunum_secili] button Derse Ekle -> !ders eklendi sunum teknikleri; +ds_sunum_secili; ds_dersler
+
+# ds_muzik
+back Bahar 2027 Dersleri
+title Müzik Teorisi
+text 2 kredi, perşembe 09:00
+[ds_muzik_secili] text Bu ders programına eklendi.
+[!ds_muzik_secili] button Derse Ekle -> !ders eklendi müzik teorisi; +ds_muzik_secili; ds_dersler
+
+# ds_veri
+back Bahar 2027 Dersleri
+title Veri Okuma
+text 3 kredi, cuma 14:00
+[ds_veri_secili] text Bu ders programına eklendi.
+[!ds_veri_secili] button Derse Ekle -> !ders eklendi veri okuma; +ds_veri_secili; ds_dersler
+
+# ds_program
+back Derslik
+title Programım
+text Bahar 2027, kayıt taslak
+[ds_temel_secili] text Temel İstatistik, 3 kredi
+[ds_gorsel_secili] text Görsel Tasarım, Atölye B, 3 kredi
+[ds_sunum_secili] text Sunum Teknikleri, 2 kredi
+[ds_muzik_secili] text Müzik Teorisi, 2 kredi
+[ds_veri_secili] text Veri Okuma, 3 kredi
+[!ds_temel_secili, !ds_gorsel_secili, !ds_sunum_secili] text Henüz üç ders seçilmedi
+[ds_temel_secili, ds_gorsel_secili, ds_sunum_secili] text Toplam 8 kredi
+[!ds_onay] button Kaydı Onayla -> !kayıt onaylandı bahar 2027; +ds_onay; ds_tamam
+[ds_onay] text Kayıt onaylandı
+
+# ds_tamam
+title Kaydınız alındı
+text Bahar 2027 ders seçimi tamamlandı.
+button Ana Sayfa -> ds_ana
