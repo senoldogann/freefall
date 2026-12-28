@@ -201,6 +201,11 @@ impl<'a> Book<'a> {
         Self { here: Some(lasting), ..Self::new(jobs, id, words, None) }
     }
 
+    /// A part of a job that the crew in the app does, or the proof that looks at what it did.
+    pub fn here_of(jobs: &'a mut dyn Keep, id: &'a str, words: &'a str, part: usize, lasting: Lasting, is_shut: bool) -> Self {
+        Self { is_shut, here: Some(lasting), ..Self::new(jobs, id, words, Some(part)) }
+    }
+
     pub fn is_here(&self) -> bool {
         self.here.is_some()
     }

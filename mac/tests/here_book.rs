@@ -297,7 +297,9 @@ async fn run(world: &World, actions: Arc<Actions>, wish: &Wish<'_>, mind: &mut V
         let mut watched = Watched { inner: book, trip: trip.clone(), writes: AtomicUsize::new(0) };
         let work = async {
             let outgoing = tell;
-            carry_out(wish, Mode::Smart, &apps(), mind, Shelf { jobs: &mut watched, lasting }, Line { incoming: &mut incoming, outgoing: &outgoing }, &clock).await
+            let mut first = Some(mind);
+            let mut minds = || first.take();
+            carry_out(wish, Mode::Smart, &apps(), &mut minds, Shelf { jobs: &mut watched, lasting }, Line { incoming: &mut incoming, outgoing: &outgoing }, &clock).await
         };
         let app = attend(world, actions, trip.clone(), from, to, again_yes);
         tokio::pin!(work);

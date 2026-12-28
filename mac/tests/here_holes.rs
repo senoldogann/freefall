@@ -100,7 +100,9 @@ async fn done<M: Mind>(world: &World, request: &Request<'_>, mind: &mut M, book:
     let clock = || start.elapsed();
     let work = async {
         let outgoing = tell;
-        carry_out(&request.wish, request.mode, &apps(), mind, Shelf { jobs: book, lasting: request.lasting }, Line { incoming: &mut incoming, outgoing: &outgoing }, &clock).await
+        let mut first = Some(mind);
+        let mut minds = || first.take();
+        carry_out(&request.wish, request.mode, &apps(), &mut minds, Shelf { jobs: book, lasting: request.lasting }, Line { incoming: &mut incoming, outgoing: &outgoing }, &clock).await
     };
     let (last, seen) = tokio::join!(work, attend(world, from, to, request.trouble));
     let last: Value = serde_json::from_str(&serde_json::to_string(&last).expect("written")).expect("read");

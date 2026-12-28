@@ -201,6 +201,12 @@ pub struct JobLine {
     pub need: Option<Inquiry>,
 }
 
+impl JobLine {
+    pub fn of(job: &job::Job, need: Option<Inquiry>) -> Self {
+        Self { id: job.id.clone(), request: job.words.clone(), steps: job.lines(), progress: job.progress(), need }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Missing {
     /// The app is not running.

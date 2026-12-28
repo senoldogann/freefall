@@ -178,7 +178,9 @@ async fn done<M: Mind>(world: &World, request: &Request<'_>, mind: &mut M, book:
     let work = async {
         // the app hears nothing more once this is over
         let outgoing = tell;
-        carry_out(&request.wish, request.mode, &apps(), mind, Shelf { jobs: book, lasting: request.lasting }, Line { incoming: &mut incoming, outgoing: &outgoing }, &clock).await
+        let mut first = Some(mind);
+        let mut minds = || first.take();
+        carry_out(&request.wish, request.mode, &apps(), &mut minds, Shelf { jobs: book, lasting: request.lasting }, Line { incoming: &mut incoming, outgoing: &outgoing }, &clock).await
     };
     let (last, seen) = tokio::join!(work, attend(world, from, to, request.owner, request.trouble, &slept));
     let last: Value = serde_json::from_str(&serde_json::to_string(&last).expect("written")).expect("read");
@@ -363,7 +365,9 @@ async fn what_cannot_be_kept_ends_in_plain_words() {
     for (lines, last) in cases {
         let world = World::new();
         let (home, mut mind) = (world.home(), Voice::new(lines));
-        let end = done(&world, &Request { owner: Owner::Yes, ..said("Bunu hallet") }, &mut mind, &mut Passing::default()).await;
+        // parts become a job only when the book lasts; without it the sentence stays
+        let lasting = if lines.iter().any(|line| line.starts_with("part ")) { Lasting::Lost } else { Lasting::Kept };
+        let end = done(&world, &Request { owner: Owner::Yes, lasting, ..said("Bunu hallet") }, &mut mind, &mut Passing::default()).await;
         assert!(end.is("failed", last) && end.seen.asked.is_empty() && end.lines("order") == 0, "{lines:?}: {end:?}");
         assert_eq!((world.facts(), world.presses(), mind.asked.len(), world.home() == home), (Vec::new(), 0, 1, true), "{lines:?}");
     }

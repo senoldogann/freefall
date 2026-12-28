@@ -188,7 +188,7 @@ fn begin(request: Request, listener: Listener) -> bool {
         return false;
     }
     let catalog = Catalog::new(request.apps.clone());
-    let Some(mut brain) = mind(&request, &catalog) else { return false };
+    let Some(brain) = mind(&request, &catalog) else { return false };
     let (say, mut incoming) = mpsc::unbounded_channel();
     let held = {
         let mut open = open();
@@ -221,7 +221,10 @@ fn begin(request: Request, listener: Listener) -> bool {
                     Some(jobs) => Shelf { jobs: jobs as &mut dyn Keep, lasting: Lasting::Kept },
                     None => Shelf { jobs: &mut passing, lasting: Lasting::Lost },
                 };
-                let work = here::carry_out(&wish, request.mode, &catalog, &mut brain, shelf, Line { incoming: &mut incoming, outgoing: &outgoing }, &clock);
+                // the first mind was made before we answered true; later parts get a fresh one
+                let mut first = Some(brain);
+                let mut minds = || first.take().or_else(|| mind(&request, &catalog));
+                let work = here::carry_out(&wish, request.mode, &catalog, &mut minds, shelf, Line { incoming: &mut incoming, outgoing: &outgoing }, &clock);
                 tokio::pin!(work);
                 let last = loop {
                     tokio::select! {
