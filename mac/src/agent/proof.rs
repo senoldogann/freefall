@@ -10,7 +10,7 @@ use crate::ax::Act;
 use crate::core::action::Direction;
 use crate::core::catalog::Catalog;
 use crate::core::guard;
-use crate::core::job::Job;
+use crate::core::job::{ITS_OWN_WAY, Job};
 use crate::core::ledger::State;
 use crate::core::links;
 use crate::core::proof::{self, Search};
@@ -71,9 +71,10 @@ impl Proof {
             format!("where {} would stand if it were still there, and write done as soon as that page is open. If you see it there, write fail.", listed(&self.gone))
         } else {
             format!(
-                "that shows whether it is true; {} may stand there. Then write answer \"words\" with the words on the page that show that it was done, copied letter by letter. If the page shows that it was not done, or you do not find it at once, write fail.",
+                "that shows whether it is true; {} may stand there. Then write answer \"words\" with the words on the page that show that it was done, copied letter by letter. If the page shows that it was not done, or you do not find it at once, write fail. ",
                 listed(&self.there)
-            ) + &self.memory()
+            ) + if self.is_kept { ITS_OWN_WAY } else { "" }
+                + &self.memory()
         };
         format!("only look and change nothing. Somebody says that this was done: \"{}\". Lead {} to the page {end}", self.goal, self.app)
     }
