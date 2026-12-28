@@ -1068,11 +1068,17 @@ impl Job {
         (texts.join(" "), is_done)
     }
 
-    /// What was done for good in parts that did not work out.
+    /// What was done for good in parts that did not work out, what the phone took without anybody seeing what came of it, and what nobody knows.
     fn remains(&self) -> Option<String> {
         let is_lost = |entry: &&Entry| entry.step.is_final && self.parts.iter().any(|part| Some(part.number) == entry.step.part && matches!(part.state, State::Failed { .. }));
-        let done: Vec<String> = self.ledger.iter().filter(is_lost).filter(|entry| matches!(entry.state, ledger::State::Pressed | ledger::State::Confirmed)).map(Entry::title).collect();
-        (!done.is_empty()).then(|| format!("Ama şunu yaptım: {}.", done.join(", ")))
+        let titles = |states: &[ledger::State]| self.ledger.iter().filter(is_lost).filter(|entry| states.contains(&entry.state)).map(Entry::title).collect::<Vec<_>>().join(", ");
+        let told = [
+            ("Ama şunu yaptım", titles(&[ledger::State::Confirmed])),
+            ("Ama şuna bastım, sonucunu göremedim", titles(&[ledger::State::Pressed])),
+            ("Şunun olup olmadığını bilmiyorum", titles(&[ledger::State::Intended, ledger::State::Unknown])),
+        ];
+        let texts: Vec<String> = told.into_iter().filter(|(_, titles)| !titles.is_empty()).map(|(what, titles)| format!("{what}: {titles}.")).collect();
+        (!texts.is_empty()).then(|| texts.join(" "))
     }
 }
 
@@ -1374,6 +1380,33 @@ mod tests {
         let only = |why: &str| Job::new("b", "Siparişimi göster", false, vec![Part { state: State::Failed { why: why.into() }, ..Part::new(1, "Siparişimi göster", "Trendyol") }], at("10:00:00")).result().0;
         assert_eq!((only("vazgeçtin"), only("istemedin"), only("")), ("Vazgeçtin.".into(), "İstemedin.".into(), String::new()));
         assert!(!done.is_old(at("21:59:59")) && done.is_old(at("22:00:01")) && !done.renewed(at("22:00:00")).is_old(at("22:00:01")));
+    }
+
+    #[test]
+    fn an_acknowledged_step_is_not_reported_as_a_confirmed_effect() {
+        use ledger::State::{Absent, Confirmed, Intended, Pressed, Unknown};
+        let entry = |content: &str, state| Entry {
+            key: content.into(),
+            step: Step { part: Some(1), kind: "fixture".into(), app: "Örnek".into(), about: String::new(), content: content.into(), is_final: true, order: None },
+            state, at: at("10:01:00"), was_there: false, listed_on: String::new(), after: Vec::new(),
+        };
+        let part = Part { state: State::Failed { why: "olmadı".into() }, ..Part::new(1, "Örnek", "Örnek") };
+        let mut job = Job::new("fixture", "Örnek", false, vec![part], at("10:00:00"));
+        let confirmed = entry("Kayıt A", Confirmed);
+        let pressed = entry("Kayıt B", Pressed);
+        let other = [entry("Kayıt C", Intended), entry("Kayıt D", Unknown), entry("Kayıt E", Absent)];
+        for (entries, expected) in [
+            (vec![confirmed.clone()], "Olmadı. Ama şunu yaptım: \"Kayıt A\" (Örnek)."),
+            (vec![pressed.clone()], "Olmadı. Ama şuna bastım, sonucunu göremedim: \"Kayıt B\" (Örnek)."),
+            ([vec![pressed, confirmed], other.to_vec()].concat(), "Olmadı. Ama şunu yaptım: \"Kayıt A\" (Örnek). Ama şuna bastım, sonucunu göremedim: \"Kayıt B\" (Örnek). Şunun olup olmadığını bilmiyorum: \"Kayıt C\" (Örnek), \"Kayıt D\" (Örnek)."),
+            (other.to_vec(), "Olmadı. Şunun olup olmadığını bilmiyorum: \"Kayıt C\" (Örnek), \"Kayıt D\" (Örnek)."),
+            (vec![other[0].clone()], "Olmadı. Şunun olup olmadığını bilmiyorum: \"Kayıt C\" (Örnek)."),
+            (vec![other[1].clone()], "Olmadı. Şunun olup olmadığını bilmiyorum: \"Kayıt D\" (Örnek)."),
+            (vec![other[2].clone()], "Olmadı."),
+        ] {
+            job.ledger = entries;
+            assert_eq!(job.result(), (expected.into(), false));
+        }
     }
 
     #[test]
