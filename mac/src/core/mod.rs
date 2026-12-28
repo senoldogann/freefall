@@ -19,6 +19,7 @@ pub mod lesson;
 pub mod links;
 pub mod narrate;
 pub mod order;
+pub mod passed;
 pub mod page;
 pub mod prompt;
 pub mod public;

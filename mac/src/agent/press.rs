@@ -20,6 +20,9 @@ use crate::ports::{Device, Mind};
 const QUIET_PICTURE: Duration = Duration::from_millis(120);
 /// So long after a page came it may still write what it costs.
 const WRITES_ITS_SUM: Duration = Duration::from_millis(1500);
+/// So often a page that is still loading is waited for.
+const MOST_WAITS: usize = 2;
+const SENDS: &str = "Gönder";
 
 impl<D: Device, M: Mind> Agent<'_, D, M> {
     /// Presses what a line speaks of, whatever that takes.
@@ -44,7 +47,6 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         self.let_written_page_leave().await;
         self.wait_for_what_it_confirms(stakes::name_of(item)).await?;
         self.task.book.passes(&self.now);
-        let title = self.heading();
         self.survey();
         let on_map = self.touched_on_map(item);
         let risk = self.risk_after_a_break(guard::risk_of_item(item, &self.now), &item.label);
@@ -61,11 +63,7 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         }
         self.steps.push(Step::Pressed(on_map));
         self.leave_trail(item);
-        let has_moved = self.stir(QUIET).await?;
-        if self.heading() != title {
-            self.above.clear();
-        }
-        if has_moved || item.role.takes_value() || item.role.takes_text() || item.is_selected {
+        if self.stir(QUIET).await? || item.role.takes_value() || item.role.takes_text() || item.is_selected {
             return Ok(());
         }
         self.unmoved = Some((item.role, item.label.clone()));
@@ -100,10 +98,15 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         while self.now.is_loading && start.elapsed() < ARRIVAL {
             self.now = self.glance_on(ARRIVAL.saturating_sub(start.elapsed())).await?;
         }
-        if !stakes::is_grave(name) || !stakes::totals(&self.now).is_empty() || stakes::of(name, None, &self.now).is_some_and(|stakes| stakes.is_money) {
+        if !stakes::is_grave(name) || stakes::of(name, None, &self.now).is_some_and(|stakes| stakes.is_money) {
             return Ok(());
         }
-        if self.now.is_loading {
+        if self.is_unfinished(name) {
+            self.unfinished += 1;
+            // some pages never stop: then whoever judges is told so
+            if self.unfinished > MOST_WAITS {
+                return Ok(());
+            }
             return refuse("the page is still loading and does not say yet what this confirms, so this press did not happen: look again and press it once the page is there");
         }
         // some pages write the sum a moment later, and nothing on them says that they are still loading
@@ -235,6 +238,7 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
     }
 
     async fn turn(&mut self, item: &Item, value: &str) -> Result<(), Stop> {
+        self.passed = std::mem::take(&mut self.passed).pressed(&self.now);
         let turned = self.phone.turn(item.object, &item.value, value).await;
         let now = self.did(item.object, turned).await?;
         if !has_reached(&now, value) {
@@ -254,7 +258,9 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         let label = self.now.return_key.clone().unwrap_or_default();
         self.wait_for_what_it_confirms(&label).await?;
         let risk = if is_search { None } else { self.risk_after_a_break(guard::risk_of_control(&label, &self.now), &label) };
-        self.consent(risk, &label, (!label.is_empty()).then_some(Pressed { name: &label, object: None })).await?;
+        // a key without a name sends what the page is for
+        let name = if label.is_empty() && !is_search && stakes::of(SENDS, None, &self.now).is_some() { SENDS } else { label.as_str() };
+        self.consent(risk, &label, (!name.is_empty()).then_some(Pressed { name, object: None })).await?;
         self.steps.push(Step::Turned);
         match self.now.return_object {
             Some(key) => self.act_once(key, risk).await?,

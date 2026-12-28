@@ -72,41 +72,37 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         if risk.is_some() {
             self.written.clear();
         }
+        self.passed = std::mem::take(&mut self.passed).pressed(&self.now);
     }
 
-    /// What was pressed when the line broke may have worked, whatever stands on it.
+    /// What was pressed when the line broke may have worked, whatever stands on it. And what a button takes may stand where nobody sees it any more.
     pub(super) fn risk_after_a_break(&self, risk: Option<Risk>, control: &str) -> Option<Risk> {
-        risk.or_else(|| self.task.book.was_pressed_last(control).then_some(Risk::React)).or_else(|| (!self.above_of(control).is_empty()).then_some(Risk::Pay))
+        let is_paid = || !self.passed.taken_by(control, false, &self.now).is_empty();
+        risk.or_else(|| self.task.book.was_pressed_last(control).then_some(Risk::React)).or_else(|| is_paid().then_some(Risk::Pay)).or_else(|| self.is_unfinished(control).then_some(Risk::Commit))
     }
 
-    /// Before a page is scrolled on: what it says is to be paid may be out of sight at the button.
-    pub(super) fn keep_totals(&mut self, read: &[String]) {
-        let seen = stakes::totals(&self.now).into_iter().chain(read.iter().filter_map(|line| stakes::total_in(line)));
-        for total in seen {
-            if !self.above.contains(&total) {
-                self.above.push(total);
-            }
-        }
-        // the last ones are what the page came to
-        let surplus = self.above.len().saturating_sub(3);
-        self.above.drain(..surplus);
-    }
-
-    /// The sums further up that a control may take, unless the page at hand says itself what it comes to.
-    fn above_of(&self, control: &str) -> Vec<String> {
-        if !self.above.is_empty() && stakes::is_grave(control) && stakes::totals(&self.now).is_empty() { self.above.clone() } else { Vec::new() }
+    /// Whether the page still loads and does not say what a press of this name confirms.
+    pub(super) fn is_unfinished(&self, name: &str) -> bool {
+        self.now.is_loading && stakes::is_grave(name) && stakes::of(name, None, &self.now).is_none() && self.passed.taken_by(name, false, &self.now).is_empty()
     }
 
     /// Passes if the step can be undone or the owner wants it. `pressed`: the control in full, if it is one of the page.
     pub(super) async fn consent(&mut self, risk: Option<Risk>, control: &str, pressed: Option<Pressed<'_>>) -> Result<(), Stop> {
         self.was_harmless = false;
+        self.passed = std::mem::take(&mut self.passed).turned(&self.now);
         let confirmed = pressed.filter(|_| risk != Some(Risk::Security)).and_then(|pressed| {
             // a place on a picture of which the list knows nothing may be the button
             let is_unknown = pressed.name.trim().is_empty() && pressed.object.is_none();
             let read: Reading = if is_unknown { stakes::beside_a_total } else { stakes::of };
-            let (stakes, above) = (read(pressed.name, pressed.object, &self.now), self.above_of(pressed.name));
-            (stakes.is_some() || !above.is_empty()).then_some(Seen { stakes, above, pressed, read })
+            let (stakes, above, is_unfinished) = (read(pressed.name, pressed.object, &self.now), self.passed.taken_by(pressed.name, risk == Some(Risk::Pay), &self.now), self.is_unfinished(pressed.name));
+            let above = above.into_iter().map(|sum| if self.passed.may_be_old { format!("{sum} (yukarıda, değişmiş olabilir)") } else { sum }).collect::<Vec<_>>();
+            (stakes.is_some() || !above.is_empty() || is_unfinished).then_some(Seen { stakes, above, is_unfinished, pressed, read })
         });
+        if self.passed.may_be_old && !self.passed.is_told && confirmed.as_ref().is_some_and(|seen| !seen.above.is_empty()) {
+            // once: then he is asked about what is known, and hears that it may be old
+            self.passed.is_told = true;
+            return refuse("this press did not happen: what it takes stands further up on the page, and something was pressed since, so that may be another sum now. Scroll up until you see it, then come back and press again");
+        }
         let risk = risk.or(confirmed.as_ref().map(|seen| if seen.is_money() { Risk::Pay } else { Risk::Commit }));
         // a second press after a lost answer must not pass for the "really?" of iOS
         if risk.is_some_and(|risk| !risk.may_be_repeated())
@@ -119,7 +115,7 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
             self.ask_consent(risk, self.task.book.times(risk), control, confirmed).await?;
         } else if let Verdict::Ask(risk, times) = guard::judge(risk, &self.record) {
             // "Öde" says itself what it does, and he sees how much
-            let around = pressed.filter(|_| risk == Risk::Pay).map(|pressed| Seen { stakes: stakes::around(pressed.name, pressed.object, &self.now), above: Vec::new(), pressed, read: stakes::around }).filter(Seen::is_money);
+            let around = pressed.filter(|_| risk == Risk::Pay).map(|pressed| Seen { stakes: stakes::around(pressed.name, pressed.object, &self.now), above: Vec::new(), is_unfinished: false, pressed, read: stakes::around }).filter(Seen::is_money);
             self.ask_consent(risk, times + self.task.book.times(risk), control, around).await?;
         }
         // he may have stopped it while the control was looked for
@@ -233,8 +229,9 @@ impl<'a> Pressed<'a> {
 /// What the page says that he is asked about, and how it is read again afterwards.
 pub(super) struct Seen<'a> {
     stakes: Option<Stakes>,
-    /// Sums that stood further up on the page.
+    /// Sums that stood further up, or on the page before.
     above: Vec<String>,
+    is_unfinished: bool,
     pressed: Pressed<'a>,
     read: Reading,
 }
@@ -247,10 +244,17 @@ impl Seen<'_> {
     }
 
     fn whose(&self) -> Whose {
-        if self.above.is_empty() { self.stakes.as_ref().map_or(Whose::Judged, |stakes| stakes.whose) } else { Whose::His }
+        match &self.stakes {
+            Some(stakes) if self.above.is_empty() || stakes.is_money => stakes.whose,
+            _ if self.above.is_empty() => Whose::Judged,
+            _ => stakes::whose_money(self.pressed.name),
+        }
     }
 
     fn text(&self) -> String {
+        if self.is_unfinished {
+            return "nothing yet, the page is still loading".into();
+        }
         self.above.iter().cloned().chain(self.stakes.as_ref().map(Stakes::text)).collect::<Vec<_>>().join(" · ")
     }
 }

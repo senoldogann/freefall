@@ -2,7 +2,7 @@
 //! read out of a page for certain, so nothing is picked out: the lines that speak of money or a day go to the owner as they stand, and they are what
 //! his yes is for.
 
-use super::guard::words;
+use super::guard::{Risk, words};
 use super::screen::{Item, Role, Screen};
 use crate::ax::ObjectRef;
 
@@ -31,7 +31,7 @@ pub enum Whose {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Told {
     pub text: String,
-    /// It stands on something else that can be pressed, and may be an advert that turns.
+    /// It stands on something else that can be pressed, while the page says what is to be paid: it may be an advert that turns.
     pub is_offer: bool,
 }
 
@@ -41,10 +41,9 @@ impl Stakes {
         self.lines.iter().map(|line| shortened(&line.text)).chain(more).collect::<Vec<_>>().join(" · ")
     }
 
-    /// What he agrees to. What only an offer beside it says is no part of that, if anything else speaks of money.
+    /// What he agrees to.
     fn agreed(&self) -> Vec<&str> {
-        let is_said = self.lines.iter().any(|line| !line.is_offer && (!self.is_money || names_money(&line.text)));
-        self.lines.iter().filter(|line| !(is_said && line.is_offer)).map(|line| line.text.as_str()).collect()
+        self.lines.iter().filter(|line| !line.is_offer).map(|line| line.text.as_str()).collect()
     }
 
     /// Whether nothing but clocks has changed since. `later` and `newer` are two looks a moment apart: what is another one in both of them runs by
@@ -66,7 +65,9 @@ fn without_its_time(line: &str) -> String {
     if !names_money(line) {
         return shape(line);
     }
-    let still = |word: &str| if word.contains(':') && word.contains(|c: char| c.is_ascii_digit()) && !names_money(word) { shape(word) } else { word.to_owned() };
+    // "04:59", but not "Toplam:340"
+    let is_time = |word: &str| word.contains(':') && word.trim_matches([',', '.', '(', ')']).split(':').all(|part| (1..=2).contains(&part.len()) && part.bytes().all(|byte| byte.is_ascii_digit()));
+    let still = |word: &str| if is_time(word) { shape(word) } else { word.to_owned() };
     line.split(' ').map(still).collect::<Vec<_>>().join(" ")
 }
 
@@ -83,11 +84,14 @@ const PHRASES: [&str; 13] = [
     "onay ver", "onay verin", "kabul et", "kabul ediyorum", "yolculuk iste", "arac iste", "taksi iste", "bakiye yukle", "para yukle", "teklif ver", "request ride", "place bid", "top up",
 ];
 /// They begin or make something. Mostly that costs nothing, however many prices stand around.
-const MILD: [&str; 4] = ["olustur", "olusturun", "baslat", "baslatin"];
+const MILD: [&str; 5] = ["olustur", "olusturun", "baslat", "baslatin", "complete"];
+/// Unless they say what they make.
+const PURCHASES: [&str; 5] = ["booking", "reservation", "rezervasyon", "rezervasyonu", "alisverisi"];
 /// Nothing but a yes. It takes money only where the page says so.
 const ANSWERS: [&str; 12] = ["evet", "tamam", "devam", "devam et", "surdur", "ok", "okay", "yes", "continue", "proceed", "kyllä", "jatka"];
-/// On the line that says what a yes takes, with their endings.
-const TAKEN: [&str; 12] = ["cekilecek", "odenecek", "odeyeceksin", "tahsil", "alinacak", "dusulecek", "aktarilacak", "gonderilecek", "yansitilacak", "charged", "debited", "veloitetaan"];
+/// On the line that says what a yes will take. What was taken already stands on the receipt.
+const TAKEN: [&str; 13] =
+    ["cekilecek", "odenecek", "odeyeceksin", "tahsil edilecek", "alinacak", "dusulecek", "aktarilacak", "gonderilecek", "yansitilacak", "will be charged", "ll be charged", "will be debited", "veloitetaan"];
 /// What goes out from a page of such a name is money.
 const SENDS: [&str; 7] = ["gonder", "gonderin", "yolla", "aktar", "send", "lähetä", "siirrä"];
 const OF_MONEY: [&str; 8] = ["para", "havale", "eft", "transfer", "transferi", "money", "rahaa", "tilisiirto"];
@@ -122,12 +126,7 @@ pub fn confirms(name: &str) -> bool {
 /// What the page gives a control of this name to confirm. `pressed` is the one that is meant, where several have the same name.
 pub fn of(name: &str, pressed: Option<ObjectRef>, screen: &Screen) -> Option<Stakes> {
     if confirms(name) {
-        let whose = |is_money: bool| match () {
-            () if !is_money => Whose::Judged,
-            () if is_mild(name) => Whose::HisUnlessHarmless,
-            () => Whose::His,
-        };
-        return around(name, pressed, screen).filter(|_| !is_choice(name, screen)).map(|stakes| Stakes { whose: whose(stakes.is_money), ..stakes });
+        return around(name, pressed, screen).filter(|_| !is_choice(name, screen)).map(|stakes| Stakes { whose: if stakes.is_money { whose_money(name) } else { Whose::Judged }, ..stakes });
     }
     if !takes_by_an_answer(name, screen) && !sends_money(name, screen) {
         return None;
@@ -135,9 +134,24 @@ pub fn of(name: &str, pressed: Option<ObjectRef>, screen: &Screen) -> Option<Sta
     around(name, pressed, screen).filter(|stakes| stakes.is_money).map(|stakes| Stakes { whose: Whose::His, ..stakes })
 }
 
+/// Who agrees to a press of this name where money is.
+pub fn whose_money(name: &str) -> Whose {
+    match () {
+        () if !confirms(name) => Whose::Judged,
+        () if is_mild(name) => Whose::HisUnlessHarmless,
+        () => Whose::His,
+    }
+}
+
 fn is_mild(name: &str) -> bool {
-    let name = words(name);
-    !name.split_whitespace().any(|word| VERBS.contains(&word) && !MILD.contains(&word)) && !PHRASES.iter().any(|phrase| name.contains(&format!(" {phrase} ")))
+    let folded = words(name);
+    let is_strong = |word: &str| VERBS.contains(&word) && !MILD.contains(&word) || PURCHASES.contains(&word);
+    !Risk::Pay.is_named_in(name) && !folded.split_whitespace().any(is_strong) && !PHRASES.iter().any(|phrase| folded.contains(&format!(" {phrase} ")))
+}
+
+/// "Onayla" and nothing else, which is about whatever was said last.
+pub fn is_bare(name: &str) -> bool {
+    confirms(name) && words(name).split_whitespace().all(|word| VERBS.contains(&word) || FILLERS.contains(&word))
 }
 
 /// "Evet" below "Hesabından 1.250 TL çekilecek".
@@ -163,21 +177,42 @@ pub fn beside_a_total(name: &str, pressed: Option<ObjectRef>, screen: &Screen) -
     around(name, pressed, screen).filter(|_| has_total).map(|stakes| Stakes { whose: Whose::HisUnlessHarmless, ..stakes })
 }
 
-/// The lines that say what is to be paid. They may stand far above the button.
-pub fn totals(screen: &Screen) -> Vec<String> {
-    lines("", screen).into_iter().filter(|line| line.rank == Rank::Total).map(|line| line.text).collect()
+/// A line that speaks of money.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Sum {
+    pub text: String,
+    /// It says what is to be paid.
+    pub is_total: bool,
+}
+
+impl Sum {
+    /// The same line, whatever its numbers are now.
+    pub fn is_same_line(&self, other: &Self) -> bool {
+        let without_numbers = |text: &str| text.chars().filter(|c| !c.is_ascii_digit() && !matches!(c, '.' | ',' | ' ')).collect::<String>();
+        without_numbers(&self.text) == without_numbers(&other.text)
+    }
+}
+
+/// What a page says of money, without what could be bought instead.
+pub fn sums(screen: &Screen) -> Vec<Sum> {
+    lines("", screen).into_iter().filter(|line| line.is_money && line.rank != Rank::Offer).map(|line| Sum { is_total: line.rank == Rank::Total, text: line.text }).collect()
 }
 
 /// The same of a line that was only read, such as `text "Toplam 340 TL"`.
-pub fn total_in(line: &str) -> Option<String> {
-    let text = plain(line.split_once('"')?.1.rsplit_once('"')?.0);
-    (names_money(&text) && is_total(&text)).then_some(text)
+pub fn sum_in(line: &str) -> Option<Sum> {
+    let (role, rest) = line.split_once('"')?;
+    let text = plain(rest.rsplit_once('"')?.0);
+    let is_total = is_total(&text);
+    (names_money(&text) && (is_total || role.contains("text"))).then_some(Sum { text, is_total })
 }
 
 /// Whether a field holds a sum. Nobody signs in with that.
 pub(super) fn is_amount(label: &str, value: &str) -> bool {
+    /// What somebody signs in with can be counted in liras, too: "TL hesap numarası".
+    const OF_NUMBERS: [&str; 8] = ["hesap", "numara", "no", "musteri", "kimlik", "account", "number", "iban"];
     let is_short = value.chars().filter(char::is_ascii_digit).count() <= 9;
-    let is_of_money = || runs(label).iter().any(|run| names_a_currency(run)) || is_total(label);
+    let is_a_number = || words(label).split_whitespace().any(|word| OF_NUMBERS.iter().any(|known| word == *known || known.len() > 2 && word.starts_with(known)));
+    let is_of_money = || !is_a_number() && (runs(label).iter().any(|run| names_a_currency(run)) || is_total(label));
     let is_sum = || names_money(value) && runs(value).iter().all(|run| run.starts_with(|c: char| c.is_ascii_digit()) || names_a_currency(run));
     is_short && (is_sum() || is_number(value) && is_of_money())
 }
@@ -206,7 +241,9 @@ pub fn around(name: &str, pressed: Option<ObjectRef>, screen: &Screen) -> Option
         Some(at) => (2 * at.abs_diff(line.at) + usize::from(line.at > at), line.at),
         None => (0, line.at),
     });
-    let told = chosen.iter().map(|line| Told { text: line.text.clone(), is_offer: line.rank == Rank::Offer }).collect();
+    // without a total an offer may be what is bought, and the price on the button itself always is
+    let has_total = chosen.iter().any(|line| line.rank == Rank::Total);
+    let told = chosen.iter().map(|line| Told { text: line.text.clone(), is_offer: has_total && line.rank == Rank::Offer && !named.contains(&line.at) }).collect();
     Some(Stakes { is_money, whose: Whose::Judged, lines: told, others: lines.len().saturating_sub(MOST) })
 }
 
@@ -247,20 +284,20 @@ enum Rank {
 
 /// The texts of the page. What stands there in pieces is put together: "1.250", ",99" and "TL" are one sum.
 fn read(screen: &Screen) -> Vec<(usize, &Item, String)> {
+    let all: Vec<(usize, &Item, String)> = screen.items.iter().enumerate().filter(|(_, item)| item.role != Role::Tab || item.is_selected).map(|(at, item)| (at, item, text_of(item))).filter(|(.., text)| !text.is_empty()).collect();
+    // "1.250", "99", "TL"
+    let is_cents = |index: usize| all[index].2.len() == 2 && is_number(&all[index].2) && all.get(index + 1).is_some_and(|(.., next)| is_unit(next));
+    let cents: Vec<bool> = (0..all.len()).map(is_cents).collect();
     let mut read: Vec<(usize, &Item, String)> = Vec::new();
     let mut is_open = false;
-    for (at, item) in screen.items.iter().enumerate().filter(|(_, item)| item.role != Role::Tab || item.is_selected) {
-        let text = text_of(item);
-        if text.is_empty() {
-            continue;
-        }
+    for ((at, item, text), is_cents) in all.into_iter().zip(cents) {
         let is_rest = text.strip_prefix([',', '.']).is_some_and(|rest| rest.starts_with(|c: char| c.is_ascii_digit()));
         if is_open
             && let Some((_, last, before)) = read.last_mut()
             && last.role == item.role
         {
             let ends_in_unit = is_unit(before) || before.split(' ').next_back().is_some_and(is_unit);
-            let (follows, gap) = (is_number(before) && (is_rest || is_unit(&text)) || ends_in_unit && is_number(&text), if is_rest { "" } else { " " });
+            let (follows, gap) = (is_number(before) && (is_rest || is_cents || is_unit(&text)) || ends_in_unit && is_number(&text), if is_rest { "" } else { " " });
             if follows {
                 *before = format!("{before}{gap}{text}");
                 continue;

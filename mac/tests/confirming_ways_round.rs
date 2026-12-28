@@ -153,3 +153,62 @@ async fn what_costs_nothing_is_not_asked_about() {
         assert!(seen.cards.is_empty() && seen.facts.len() == 1, "{line}: {:?}", seen.cards);
     }
 }
+
+/// What it takes stands further up, or on the page before, and he hears it all the same.
+#[tokio::test(start_paused = true)]
+async fn a_sum_out_of_sight_stands_on_the_card() {
+    let terms: String = (1..18).map(|number| format!("text Madde {number}\n")).collect();
+    let order: Lines = &["open \"Saat\"", "tap \"Siparişi oluştur\"", "done \"Oldu.\""];
+    let two: Lines = &["open \"Saat\"", "tap \"Alışverişi bitir\"", "tap \"Onayla\"", "done \"Oldu.\""];
+    let quick: Lines = &["open \"Saat\"", "tap \"Hızlı teslimat\"", "tap \"Onayla\"", "done \"Oldu.\""];
+    let changing = format!("title Sepet\n[!hızlı] text Toplam 1.250 TL\n[hızlı] text Toplam 9.250 TL\n{terms}button Hızlı teslimat -> +hızlı\n{BUTTON}");
+    for (page, thoughts, card) in [
+        (format!("title Sepet\ntext Toplam 1.250 TL\n{terms}button Siparişi oluştur -> !alındı; =son"), vec![order, END], "Siparişi oluştur · Toplam 1.250 TL"),
+        (format!("title Sepet\ntext Ödenecek tutar 1.250 TL\n{terms}text Toplam kazancın 50 TL\n{BUTTON}"), vec![ONCE, END], "Onayla · Ödenecek tutar 1.250 TL · Toplam kazancın 50 TL"),
+        (format!("title Onay\ntext 1.250 TL\n{terms}{BUTTON}"), vec![ONCE, END], "Onayla · 1.250 TL"),
+        ("title Sepet\ntext Toplam 1.250 TL\nbutton Alışverişi bitir -> soru\n# soru\ntitle Emin misin?\ntext Bu işlem geri alınamaz.\nbutton Onayla -> !alındı; =son\nbutton Vazgeç -> back".to_owned(), vec![two, END], "Onayla · Toplam 1.250 TL"),
+        // what was pressed in between has changed it: read anew, or said to be old
+        (changing.clone(), vec![quick, &["scroll up", "scroll up", "tap \"Onayla\"", "done \"Oldu.\""], AGAIN, END], "Onayla · Toplam 9.250 TL"),
+        (changing, vec![quick, AGAIN, AGAIN, END], "Onayla · Toplam 1.250 TL (yukarıda, değişmiş olabilir)"),
+    ] {
+        let seen = press(&page, &thoughts, &["asked"], SOON).await;
+        assert_eq!((seen.cards.as_slice(), seen.facts.len()), (&[card.to_owned()][..], 1), "{:?}", seen.told);
+    }
+}
+
+/// Where no total is, what is bought may be the offer itself, and a sum right behind a colon is no time.
+#[tokio::test(start_paused = true)]
+async fn the_price_of_what_is_bought_may_not_change_either() {
+    let colon: String = (0..60).map(|at| format!("[>{at}, <{}] text Toplam:{} TL, süre 04:{:02}\n", at + 1, if at < 5 { 340 } else { 940 }, 59 - at)).collect();
+    for page in [
+        format!("title Taksi\ntext Cüzdan 50 TL\n[<4] button Sarı taksi 340 TL\n[>4] button Sarı taksi 940 TL\n{BUTTON}"),
+        "title Taksi\ntext Cüzdan 50 TL\n[<4] button Onayla = 340 TL -> !alındı; =son\n[>4] button Onayla = 940 TL -> !alındı; =son".to_owned(),
+        format!("title Taksi\n{colon}{BUTTON}"),
+    ] {
+        let seen = press(&page, &[ONCE, END], &["asked"], Duration::from_secs(10)).await;
+        assert_eq!((seen.cards.len(), seen.facts.len()), (1, 0), "{page}: {:?}", seen.cards);
+    }
+}
+
+/// A receipt, a reminder and requests above a wheel that never stops.
+#[tokio::test(start_paused = true)]
+async fn everyday_presses_go_on_without_him() {
+    let receipt: Lines = &["open \"Saat\"", "tap \"Tamam\"", "done \"Oldu.\""];
+    let tick: Lines = &["open \"Saat\"", "tap \"Mark as complete\"", "done \"Oldu.\""];
+    for (page, thoughts) in [
+        ("title Ödeme başarılı\ntext Kartından 1.250 TL tahsil edildi.\nbutton Tamam -> !alındı; =son", vec![receipt, END]),
+        ("title Reminders\ntext Pay rent €500\nbutton Mark as complete -> !alındı; =son", vec![tick, END]),
+        ("title Takip istekleri\ntext Deniz Örnek\nbutton Onayla -> !alındı; =son\nspinner Yükleniyor", vec![ONCE, AGAIN, AGAIN, END]),
+    ] {
+        let seen = press(page, &thoughts, &["harmless"], SOON).await;
+        assert!(seen.cards.is_empty() && seen.facts.len() == 1, "{page}: {:?}, {:?}", seen.cards, seen.told);
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn nothing_secret_passes_for_a_sum() {
+    for (page, secret) in [("title Giriş\nfield TL hesap numarası = 12345678\npassword Şifre\nbutton Yardım", "12345678"), ("title Giriş\nfield Pininizi girin = 4821\nbutton Yardım", "4821")] {
+        let seen = press(page, &[&["open \"Saat\"", "look"], END], &["asked"], SOON).await;
+        assert!(!seen.told.is_empty() && !seen.told.iter().any(|text| text.contains(secret)), "{page}");
+    }
+}
