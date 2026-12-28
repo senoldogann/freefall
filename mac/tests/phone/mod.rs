@@ -377,6 +377,10 @@ struct State {
     middle: usize,
     /// What lies over the app in front. iOS goes on telling of the app only.
     panel: Option<Place>,
+    /// Switches of Control Center that a test takes away, leaves empty, or makes not turn.
+    missing_controls: HashSet<String>,
+    blank_controls: HashSet<String>,
+    stuck_controls: HashSet<String>,
     /// What stands on the page ornek.fi/kosullar.
     article: Vec<String>,
     /// Pages that a test has brought, and what has become of them: its flags, the switches, what was chosen and what was said there, and what
@@ -664,7 +668,19 @@ impl State {
     fn on_panel(&self) -> Vec<(&'static str, Row)> {
         let switch = |label: &str| Row { kind: 40, traits: traits::SWITCH, value: if self.on.contains(label) { "Açık" } else { "Kapalı" }.into(), ..button(label, Does::Turns) };
         match self.panel {
-            Some(Place::Controls) => vec![("cc-brightness-slider", Row { value: "%45".into(), ..text("Parlaklık") }), ("flashlight", Row { value: if self.on.contains("El Feneri") { "Soluk" } else { "Kapalı" }.into(), ..switch("El Feneri") }), ("orientation-lock", switch("Yönü Kilitle")), ("Ekran Kaydı", button("Ekran Kaydı", Does::Orders))],
+            Some(Place::Controls) => {
+                let mut rows = vec![("cc-brightness-slider", Row { value: "%45".into(), ..text("Parlaklık") }), ("flashlight", Row { value: if self.on.contains("El Feneri") { "Soluk" } else { "Kapalı" }.into(), ..switch("El Feneri") }), ("orientation-lock", switch("Yönü Kilitle")), ("Ekran Kaydı", button("Ekran Kaydı", Does::Orders))];
+                rows.retain(|(identifier, _)| !self.missing_controls.contains(*identifier));
+                for (identifier, row) in &mut rows {
+                    if self.blank_controls.contains(*identifier) {
+                        row.value.clear();
+                    }
+                    if self.stuck_controls.contains(*identifier) {
+                        row.does = Does::Nothing;
+                    }
+                }
+                rows
+            }
             Some(_) => vec![("ListCell", button("WhatsApp, Ali, Yemek hazır", Does::Nothing)), ("ListCell", button("Takvim, Dişçi, 15:00", Does::Nothing))],
             None => Vec::new(),
         }
@@ -918,6 +934,26 @@ impl World {
     /// Whether this one is on.
     pub fn is_on(&self, label: &str) -> bool {
         lock(&self.0).on.contains(label)
+    }
+
+    /// Control Center no longer shows this switch.
+    pub fn hide_control(&self, identifier: &str) {
+        lock(&self.0).missing_controls.insert(identifier.to_owned());
+    }
+
+    /// Control Center shows this switch without saying whether it is on.
+    pub fn blank_control(&self, identifier: &str) {
+        lock(&self.0).blank_controls.insert(identifier.to_owned());
+    }
+
+    /// Pressing this switch in Control Center does nothing.
+    pub fn stick_control(&self, identifier: &str) {
+        lock(&self.0).stuck_controls.insert(identifier.to_owned());
+    }
+
+    /// Whether Control Center or the notifications lie over the app in front.
+    pub fn panel_open(&self) -> bool {
+        lock(&self.0).panel.is_some()
     }
 
     /// Whatever he wanted in between is in front now.

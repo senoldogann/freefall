@@ -379,6 +379,24 @@ async fn control_center_is_used_over_the_app_he_is_in() {
     assert_eq!((carry_out(&world, "Bakıp kapat", Vec::new(), &mut team).await.outcome, world.apps().0.as_str()), (told("Kapattım."), MAPS));
 }
 
+/// A switch in Control Center that cannot be turned closes the panel and tells him to look there.
+#[tokio::test(start_paused = true)]
+async fn control_center_is_closed_when_a_switch_cannot_be_turned() {
+    for (how, expected) in [("missing", "shows no such switch"), ("blank", "does not say whether it is on"), ("stuck", "still shows what it did before")] {
+        let world = World::new();
+        world.open(&[MAPS]);
+        match how {
+            "missing" => world.hide_control("flashlight"),
+            "blank" => world.blank_control("flashlight"),
+            _ => world.stick_control("flashlight"),
+        }
+        let mut team = Team::new(&["fail \"Olmadı.\""], &["asked"]);
+        carry_out(&world, "Feneri aç", lines("Feneri aç"), &mut team).await;
+        assert!(team.claude.asked[0].contains(expected) && team.claude.asked[0].contains("write show controls to look there"), "{how}: {}", team.claude.asked[0]);
+        assert!(!world.panel_open() && world.apps().0 == MAPS, "{how}: the panel is closed and the app is back");
+    }
+}
+
 /// Where a switch does not turn by itself, whoever thinks sees the page as it is then.
 #[tokio::test(start_paused = true)]
 async fn what_ios_asks_about_is_left_to_whoever_thinks() {

@@ -3,7 +3,7 @@
 
 use tokio::sync::mpsc;
 
-use super::shift::comes_next;
+use super::shift::{comes_next, put_aside};
 use super::{APP, Guess, ServeError, Service, judge, now};
 use crate::afar::Reach;
 use crate::companion::{Companion, FromApp, ToApp};
@@ -146,9 +146,7 @@ impl Service {
                     Some(FromApp::Consent { about, is_given }) if about == asked => return Ok(is_given),
                     Some(FromApp::Stop { .. }) | None => return Ok(false),
                     Some(FromApp::Settings { settings }) => self.choices.change(settings)?,
-                    Some(FromApp::Memory { correction }) => self.keeper.postponed.push(correction),
-                    Some(message) if comes_next(&message) => self.put_off.push_back(message),
-                    Some(_) => {}
+                    Some(message) => put_aside(message, &mut self.put_off, &mut self.keeper.postponed, &mut self.brains.postponed, comes_next),
                 }
             }
         };

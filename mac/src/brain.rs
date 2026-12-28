@@ -25,7 +25,7 @@ pub enum BrainError {
     Start(std::io::Error),
     #[error("the model stopped before answering: {0}")]
     Stopped(String),
-    #[error("the model said nothing for {} s", SILENCE.as_secs())]
+    #[error("the model went silent")]
     Silent,
     #[error("the model reported an error: {0}")]
     Refused(String),

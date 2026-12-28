@@ -76,6 +76,17 @@ fn counts_while_he_is_called(message: &FromApp) -> bool {
     comes_next(message) || matches!(message, FromApp::Consent { .. })
 }
 
+/// What the phone sends while the Mac is busy. A memory or brain change waits for its page, and what must come next
+/// or is about the way to the phone waits in `put_off`, as `work.rs` does.
+pub(super) fn put_aside(message: FromApp, put_off: &mut VecDeque<FromApp>, memory: &mut Vec<crate::core::page::Correction>, brain: &mut Vec<crate::brains::Wish>, counts: impl Fn(&FromApp) -> bool) {
+    match message {
+        FromApp::Memory { correction } => memory.push(correction),
+        FromApp::Brain { wish } => brain.push(wish),
+        message if counts(&message) || matches!(message, FromApp::Local { .. } | FromApp::Place { .. }) => put_off.push_back(message),
+        _ => {}
+    }
+}
+
 fn line(job: &Job, need: Option<Inquiry>) -> JobLine {
     JobLine { id: job.id.clone(), request: job.words.clone(), steps: job.lines(), progress: job.progress(), need }
 }
@@ -325,7 +336,7 @@ struct Shift<'a> {
 }
 
 /// Has the phone that does everything by itself do something, over the app that is on the line. `None`: it hung up.
-async fn through<T>(pump: &mut Pump, app: Option<&mut Companion>, put_off: &mut VecDeque<FromApp>, counts: impl Fn(&FromApp) -> bool, work: impl Future<Output = T>) -> Option<T> {
+async fn through<T>(pump: &mut Pump, app: Option<&mut Companion>, service: &mut Service, counts: impl Fn(&FromApp) -> bool, work: impl Future<Output = T>) -> Option<T> {
     let app = app?;
     tokio::pin!(work);
     loop {
@@ -335,8 +346,7 @@ async fn through<T>(pump: &mut Pump, app: Option<&mut Companion>, put_off: &mut 
             (id, op) = pump.next() => app.send(ToApp::Bridge { id, op }),
             message = app.incoming.recv() => match message? {
                 FromApp::BridgeResult { id, reply } => pump.answer(id, *reply),
-                message if counts(&message) || matches!(message, FromApp::Local { .. } | FromApp::Place { .. }) => put_off.push_back(message),
-                _ => {}
+                message => put_aside(message, &mut service.put_off, &mut service.keeper.postponed, &mut service.brains.postponed, &counts),
             },
         }
     }
@@ -437,8 +447,7 @@ impl Crew for Shift<'_> {
             loop {
                 match app.incoming.recv().await? {
                     FromApp::Did { id, receipt } if id == key => return receipt.answer(true),
-                    message if comes_next(&message) || matches!(message, FromApp::Local { .. } | FromApp::Place { .. }) => self.service.put_off.push_back(message),
-                    _ => {}
+                    message => put_aside(message, &mut self.service.put_off, &mut self.service.keeper.postponed, &mut self.service.brains.postponed, comes_next),
                 }
             }
         };
@@ -463,7 +472,7 @@ impl Crew for Shift<'_> {
             Reach::Bridge(device, pump) => {
                 device.let_go();
                 let Some(bundle_id) = app else { return Ok(false) };
-                let opened = through(pump, self.app.as_deref_mut(), &mut self.service.put_off, comes_next, device.open(bundle_id, None)).await;
+                let opened = through(pump, self.app.as_deref_mut(), self.service, comes_next, device.open(bundle_id, None)).await;
                 opened.and_then(Result::ok).map(|_| true).ok_or(Broken::Off)
             }
             Reach::Afar => Err(Broken::Off),
@@ -478,7 +487,7 @@ impl Crew for Shift<'_> {
                 }
                 agent::read(*phone, "", &Screen::default()).await.ok()
             }
-            Reach::Bridge(device, pump) => through(pump, self.app.as_deref_mut(), &mut self.service.put_off, counts_while_he_is_called, device.read_front("", &Screen::default())).await?.ok(),
+            Reach::Bridge(device, pump) => through(pump, self.app.as_deref_mut(), self.service, counts_while_he_is_called, device.read_front("", &Screen::default())).await?.ok(),
             Reach::Afar => None,
         }
     }
@@ -515,6 +524,26 @@ impl Crew for Shift<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn memory_and_brain_changes_are_put_off_while_the_mac_is_busy() {
+        use crate::brains::Wish;
+        use crate::core::page::Correction;
+        use crate::core::provider::Provider;
+
+        let mut put_off = VecDeque::new();
+        let (mut memory, mut brain) = (Vec::new(), Vec::new());
+        let correction = Correction::ForgetEverything;
+        let wish = Wish::DropKey { provider: Provider::OpenAi };
+        put_aside(FromApp::Memory { correction: correction.clone() }, &mut put_off, &mut memory, &mut brain, comes_next);
+        put_aside(FromApp::Brain { wish: wish.clone() }, &mut put_off, &mut memory, &mut brain, comes_next);
+        assert_eq!(memory, [correction]);
+        assert_eq!(brain, [wish]);
+        assert_eq!(put_off.len(), 0);
+        put_aside(FromApp::Local { ready: false, is_outside: false, apps: Vec::new() }, &mut put_off, &mut memory, &mut brain, comes_next);
+        put_aside(FromApp::Place { address: std::net::Ipv4Addr::new(100, 64, 0, 42), port: None }, &mut put_off, &mut memory, &mut brain, comes_next);
+        assert_eq!(put_off.len(), 2);
+    }
 
     #[test]
     fn what_the_phone_did_meanwhile_is_heard_afterwards_and_stops_nothing() {
