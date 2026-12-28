@@ -1051,10 +1051,12 @@ impl Job {
         let said = |is_wanted: &dyn Fn(&Part) -> bool| -> Vec<String> { self.parts.iter().filter(|part| part.state == State::Proven && is_wanted(part)).map(words).collect() };
         let is_done = self.parts.iter().all(|part| part.state == State::Proven);
         let done = self.parts.iter().filter(|part| part.state == State::Proven).count();
+        let has_left_it = |part: &Part| part.is_final && !self.traces(part.number).iter().any(|entry| entry.step.is_final);
         let mut texts = said(&|part| is_list(part) && !is_told(part));
         texts.extend(match said(&is_told) {
             said if said.len() <= 3 => said,
-            _ => vec![format!("{done} adım tamam.")],
+            // a message that went to nobody, because the same words stood there already, was one of "4 adım tamam" (2026-12-28)
+            _ => [format!("{done} adım tamam.")].into_iter().chain(said(&has_left_it)).collect(),
         });
         for part in &self.parts {
             match &part.state {
@@ -1373,6 +1375,14 @@ mod tests {
         let done = informed().begun(3).told(3, "Ali'ye yazdım").proven(3).begun(4).told(4, "Notu ekledim.").proven(4);
         assert_eq!(done.result(), ("Ali'ye yazdım. Notu ekledim.".into(), true));
         assert_eq!(done.next("", at("11:00:00")), Next::Over);
+        // four of them are counted, but whoever pressed nothing for good may have left out just what he wanted
+        let many = job(&["part 1 \"{it} kişisine yaz\" each \"Ali\" \"Ayşe\" \"Burak\" \"Deniz\" in \"WhatsApp\" sends proof \"{it}\""]);
+        let written = |job: Job, number: usize| with(job, number, ledger::State::Confirmed).begun(number).told(number, "Yazdım").proven(number);
+        let numbers: Vec<usize> = many.parts.iter().map(|part| part.number).collect();
+        let all = numbers.iter().fold(many.clone(), |job, number| written(job, *number));
+        assert_eq!(all.result(), ("4 adım tamam.".into(), true));
+        let left_out = numbers[1..].iter().fold(many.begun(numbers[0]).told(numbers[0], "Ali'de zaten yazıyordu, yeniden göndermedim").proven(numbers[0]), |job, number| written(job, *number));
+        assert_eq!(left_out.result(), ("4 adım tamam. Ali'de zaten yazıyordu, yeniden göndermedim.".into(), true));
         let order = job(&["part 1 \"Siparişi tamamla\" in \"Notlar\" gives gun sends proof \"Sipariş\"", "part 2 \"{gun} takvime ekle\" in \"Takvim\" after 1"]);
         let both = order.begun(1).kept(1, "gun", &["29 Aralık".into()]).told(1, "Siparişi verdim").proven(1).begun(2).told(2, "Takvime ekledim").proven(2);
         assert_eq!(both.result().0, "Siparişi verdim. Takvime ekledim.");
