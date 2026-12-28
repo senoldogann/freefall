@@ -139,6 +139,22 @@ pub struct Phone {
     secrets: KnownSecrets,
 }
 
+/// Where the time of a small picture went.
+#[derive(Debug, Clone, Copy)]
+pub struct Development {
+    /// Until iOS began to send it.
+    pub made: Duration,
+    pub came: Duration,
+    pub bytes: usize,
+    pub shrunk: Duration,
+}
+
+impl std::fmt::Display for Development {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "iOS made it in {} ms, {} KB came in {} ms, made small in {} ms", self.made.as_millis(), self.bytes >> 10, self.came.as_millis(), self.shrunk.as_millis())
+    }
+}
+
 /// What held a secret once is remembered for as long as the way is open, whatever becomes of the services over it.
 pub type KnownSecrets = Arc<Mutex<Secrets>>;
 
@@ -262,8 +278,12 @@ impl Phone {
     }
 
     /// The same as a small JPEG. Nothing but PNG can be asked for: iOS 27.2 refuses "jpeg" (2026-12-26).
-    pub async fn small_picture(&mut self) -> Result<Vec<u8>, PhoneError> {
-        Ok(picture::small(self.take_picture().await?.png())?)
+    pub async fn small_picture(&mut self) -> Result<(Vec<u8>, Development), PhoneError> {
+        let picture = self.take_picture().await?;
+        let start = Instant::now();
+        let small = picture::small(picture.png())?;
+        let development = Development { made: picture.made, came: picture.came, bytes: picture.png().len(), shrunk: start.elapsed() };
+        Ok((small, development))
     }
 
     /// A PNG of the screen.

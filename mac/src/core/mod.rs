@@ -24,6 +24,7 @@ pub mod prompt;
 pub mod public;
 pub mod proof;
 pub mod provider;
+pub mod reason;
 pub mod rephrase;
 pub mod schedule;
 pub mod screen;

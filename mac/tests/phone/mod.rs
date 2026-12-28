@@ -1124,6 +1124,8 @@ impl Eyes {
                 }
                 did
             }
+            1 if row.traits & traits::ADJUSTABLE != 0 => state.roll(&row, -1),
+            3 if row.traits & traits::ADJUSTABLE != 0 => state.roll(&row, 1),
             6 if page == SWITCHER => {
                 let at = state.running.iter().position(|app| *app == row.label).unwrap_or_default();
                 // the card to the right does not hear it

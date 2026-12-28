@@ -19,14 +19,28 @@ use tokio::sync::mpsc;
 async fn whoever_got_stuck_says_at_the_last_look_what_is_left_to_do() {
     let world = world();
     let mut team = Team::new(&["open \"WhatsApp\"", "look"], &["harmless"]);
-    for _ in 0..23 {
+    for _ in 0..12 {
         team.claude.then(&["look"]);
     }
     team.claude.then(&["need hand \"Baran'ı sen seç\""]);
     let report = carry_out(&world, "Baran'ı aç", Vec::new(), &mut team).await;
     let is_told: Vec<usize> = team.claude.asked.iter().enumerate().filter(|(_, message)| message.contains("This is the last look")).map(|(at, _)| at + 1).collect();
-    assert_eq!((report.thoughts, is_told), (25, vec![25]));
+    assert_eq!((report.thoughts, is_told), (14, vec![14]));
     assert!(matches!(report.outcome, Outcome::Needs(_)), "{:?}", report.outcome);
+}
+
+/// A request that goes on from page to page is not cut off because it is long: three of the owner's ended at the 25th look (2026-12-28).
+#[tokio::test(start_paused = true)]
+async fn whoever_gets_on_may_look_as_often_as_it_takes() {
+    let pages: String = (0..40).map(|page| format!("# sayfa {page}\ntitle Sayfa {page}\nbutton İleri -> sayfa {}\n", page + 1)).collect();
+    let world = World::staged(Scene::read(&format!("== com.apple.mobiletimer Saat\n{pages}# sayfa 40\ntitle Sayfa 40\n")), &[], &[], Pace { answer: Duration::from_millis(12), blank: Duration::ZERO });
+    let mut team = Team::new(&["open \"Saat\"", "look"], &["harmless"]);
+    for _ in 0..40 {
+        team.claude.then(&["tap \"İleri\"", "look"]);
+    }
+    team.claude.then(&["done \"Bitti.\""]);
+    let report = carry_out(&world, "Kursu sonuna kadar götür", Vec::new(), &mut team).await;
+    assert_eq!((report.outcome, report.thoughts, world.page().as_str()), (Outcome::Done("Bitti.".into()), 42, "sayfa 40"));
 }
 
 /// WhatsApp with a list of talks that makes way for what a search finds, and a page that is longer than the screen.

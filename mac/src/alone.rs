@@ -11,11 +11,11 @@ use tokio::time::Instant as Clock;
 
 use crate::agent;
 use crate::ax::{self, AxError, ObjectRef, Skeleton, Translator};
-use crate::bridge::{BridgeOp, BridgeReply};
+use crate::bridge::{BridgeOp, BridgeReply, Turning, WireRequest};
 use crate::core::catalog::App;
 use crate::core::guard;
 use crate::core::screen::Screen;
-use crate::phone::{KnownSecrets, LOCK_CHANGED, News, Phone, PhoneError};
+use crate::phone::{Development, KnownSecrets, LOCK_CHANGED, News, Phone, PhoneError};
 use crate::ports::Device;
 use crate::remote::{self, PortSource, RouteFailure, Stage, Step, Through};
 use crate::watch::{Looked, Pages, Until, look_until, read_on};
@@ -51,6 +51,8 @@ pub struct LocalPhone {
     news: Option<News>,
     /// About the last thing that was done, if it took long, and how much of it the question took whether the phone is locked.
     slow: Option<String>,
+    /// Of the picture that was taken in this operation.
+    development: Option<Development>,
     asked_lock: Duration,
     service_failure: Option<RouteFailure>,
 }
@@ -89,7 +91,7 @@ impl LocalPhone {
     fn holding(route: Route) -> Self {
         Self {
             route, way: Way::new("", None), phone: None, secrets: KnownSecrets::default(), last_app: None, news: None,
-            slow: None, asked_lock: Duration::ZERO, service_failure: None,
+            slow: None, development: None, asked_lock: Duration::ZERO, service_failure: None,
         }
     }
 
@@ -171,7 +173,8 @@ impl LocalPhone {
         let (start, name, was_anew) = (Instant::now(), op.name(), self.phone.is_none());
         let reply = self.fulfil(op).await;
         let (took, asked) = (start.elapsed(), std::mem::take(&mut self.asked_lock));
-        self.slow = (took > SLOW).then(|| format!("{name} took {} ms, {} of them for the lock{}", took.as_millis(), asked.as_millis(), if was_anew { ", with the services opened" } else { "" }));
+        let development = self.development.take().map(|development| format!("; {development}")).unwrap_or_default();
+        self.slow = (took > SLOW).then(|| format!("{name} took {} ms, {} of them for the lock{}{development}", took.as_millis(), asked.as_millis(), if was_anew { ", with the services opened" } else { "" }));
         reply
     }
 
@@ -230,7 +233,10 @@ impl LocalPhone {
         };
         match op {
             BridgeOp::Picture => match phone.small_picture().await {
-                Ok(bytes) => BridgeReply::Picture { image_b64: base64::engine::general_purpose::STANDARD.encode(bytes) },
+                Ok((bytes, development)) => {
+                    self.development = Some(development);
+                    BridgeReply::Picture { image_b64: base64::engine::general_purpose::STANDARD.encode(bytes) }
+                }
                 Err(e) => BridgeReply::Error { text: e.to_string() },
             },
             BridgeOp::IsLocked => match phone.is_locked().await {
@@ -293,7 +299,11 @@ pub async fn perform<D: Device>(phone: &mut D, op: BridgeOp, last_app: &str) -> 
                 Err(e) => map_ax_error(e),
             }
         }
-        BridgeOp::AxAsk { request } => {
+        BridgeOp::AxAsk { request: WireRequest { object: Some(object), .. }, turning: Some(Turning { from, wanted }) } => match phone.turn(object, &from, &wanted).await {
+            Ok(value) => BridgeReply::Turned { value },
+            Err(e) => map_ax_error(e),
+        },
+        BridgeOp::AxAsk { request, .. } => {
             let Some(request) = request.into_request() else {
                 return BridgeReply::Error { text: "unknown ax parameter".into() };
             };

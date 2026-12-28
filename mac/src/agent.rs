@@ -14,6 +14,7 @@ mod proof;
 mod travel;
 mod write;
 
+use std::collections::HashSet;
 use std::time::Duration;
 
 use tokio::sync::{mpsc, oneshot, watch};
@@ -46,8 +47,10 @@ use crate::watch::Looked;
 use crate::web::Web;
 pub use proof::Proof;
 
-/// A task that is not done after this many looks at the screen will not get done.
-const MOST_CALLS: usize = 25;
+/// So many looks in a row without a page that was not seen before, and a task will not get done.
+const MOST_IN_VAIN: usize = 12;
+/// A task ends after so many looks, whatever it found: a page that moves by itself is always a new one.
+const MOST_CALLS: usize = 80;
 /// Stands under the page of the last look, so that a request that got stuck is not just over: he hears where it stands, and what he can do himself
 /// he does, and it goes on after him.
 const LAST_LOOK: &str = "\nThis is the last look. Write one line and nothing after it: done only if all of it is done; need hand \"...\", or need with another KIND, if the owner can take the next step himself, and you go on after him; else fail. Say in it to him, in a few plain words of his language (\"sen\" and not \"siz\"), how far it came and what is missing.";
@@ -529,13 +532,20 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
             message = Some(first_message(self.task.request, self.task.is_following, &self.catalog, self.task.plans, &self.task.facts, &self.task.before, &maps, screen) + &before);
         }
         let mut picture = None;
-        for thoughts in 1..=self.calls {
+        let (mut seen, mut in_vain) = (HashSet::from([screen::render(&self.now)]), 0);
+        let mut is_last = false;
+        let mut thoughts = 0;
+        loop {
+            thoughts += 1;
             if let Some(message) = message.take() {
                 brain.ask(&message, picture.take().as_deref()).await?;
             }
             let mut walk = self.walk(Lines::Model(brain)).await?;
             if let Some(outcome) = walk.end {
                 return Ok(self.report(outcome, thoughts, is_out_of_date));
+            }
+            if is_last {
+                return Ok(self.report(Outcome::Failed(format!("{thoughts} kez baktım, tamamlayamadım")), thoughts, is_out_of_date));
             }
             self.rest().await?;
             self.survey();
@@ -566,10 +576,11 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
             }
             let (shown, maps) = (screen::render(&self.now), self.new_maps(""));
             let view = if self.phone.is_in_reach() { View::Screen(&shown) } else { View::Nothing };
-            let end = if thoughts + 1 == self.calls { LAST_LOOK } else { "" };
+            in_vain = if seen.insert(shown.clone()) { 0 } else { in_vain + 1 };
+            is_last = in_vain == MOST_IN_VAIN || thoughts + 1 == self.calls;
+            let end = if is_last { LAST_LOOK } else { "" };
             message = Some(format!("{}\n{maps}{}{end}", walk.results.join("\n"), view.text()));
         }
-        Ok(self.report(Outcome::Failed(format!("{} kez baktım, tamamlayamadım", self.calls)), self.calls, is_out_of_date))
     }
 
     fn report(&mut self, outcome: Outcome, thoughts: usize, is_out_of_date: bool) -> Report {

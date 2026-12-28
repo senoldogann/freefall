@@ -158,7 +158,7 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         self.did(object, done).await
     }
 
-    async fn did(&mut self, object: ObjectRef, done: Result<bool, AxError>) -> Result<bool, Stop> {
+    async fn did<T>(&mut self, object: ObjectRef, done: Result<T, AxError>) -> Result<T, Stop> {
         match done {
             Ok(did) => Ok(did),
             Err(AxError::Refused { .. }) => miss(object),
@@ -186,33 +186,15 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         self.turn(item, value).await
     }
 
-    /// Turns a wheel, slider or stepper step by step until it shows the value.
     async fn turn(&mut self, item: &Item, value: &str) -> Result<(), Stop> {
-        let number = |text: &str| text.chars().skip_while(|c| !c.is_ascii_digit()).take_while(char::is_ascii_digit).collect::<String>().parse::<i64>().ok();
-        let mut act = match (number(value), number(&item.value)) {
-            (Some(wanted), Some(now)) if wanted < now => Act::Decrement,
-            _ => Act::Increment,
-        };
-        let mut last = item.value.clone();
-        let mut has_turned_back = false;
-        for _ in 0..75 {
-            self.act(item.object, act).await?;
-            let now = ax::look_at(self.phone.eyes(), item.object).await?.value;
-            if has_reached(&now, value) {
-                self.is_unseen = true;
-                self.now = self.glance().await?;
-                return Ok(());
-            }
-            if now == last {
-                if has_turned_back {
-                    break;
-                }
-                has_turned_back = true;
-                act = if act == Act::Increment { Act::Decrement } else { Act::Increment };
-            }
-            last = now;
+        let turned = self.phone.turn(item.object, &item.value, value).await;
+        let now = self.did(item.object, turned).await?;
+        if !has_reached(&now, value) {
+            return doubt(format!("it stopped at {now}"));
         }
-        doubt(format!("it stopped at {last}"))
+        self.is_unseen = true;
+        self.now = self.glance().await?;
+        Ok(())
     }
 
     /// Return sends, orders or searches, depending on what the key says.
