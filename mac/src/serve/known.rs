@@ -150,8 +150,12 @@ impl Service {
 impl Service {
     /// How something like this was done another day, for a request of his that somebody has to think about.
     pub(super) fn way_for(&self, wish: &Wish<'_>, catalog: &Catalog) -> Option<Habit> {
-        let is_plain = wish.is_watched && wish.is_called && wish.share.is_none();
-        precedent::most_like(self.keeper.ways.all(), wish.words, catalog).filter(|_| is_plain).cloned()
+        self.way_like(wish.words, catalog).filter(|_| wish.is_watched && wish.is_called && wish.share.is_none())
+    }
+
+    /// Whoever says "hayır, o değil" is not to get once more what is about to be forgotten.
+    pub(super) fn way_like(&self, said: &str, catalog: &Catalog) -> Option<Habit> {
+        precedent::most_like(self.keeper.ways.all(), said, catalog).filter(|_| !habit::is_correction(said)).cloned()
     }
 
     /// Counts whether the way of another day has helped, and keeps this one if it was long.

@@ -24,8 +24,12 @@ const UNDOING: [&str; 9] = ["sil", "çıkar", "kaldır", "iptal", "vazgeç", "bo
 const LONGEST_NUMBER: usize = 4;
 /// What only closes a page that an app shows once, after it was opened.
 const CLOSING: [&str; 5] = ["Kapat", "Close", "Anladım", "Tamam", "OK"];
-/// The order stands among these at the end of a sentence.
-const LAST_WORDS: usize = 3;
+/// The order stands among these at the end of a sentence: "siler misin bir zahmet".
+const LAST_WORDS: usize = 4;
+/// "silmek", "silmeni", "silinsin": wanted without an order.
+const WANTED: [&str; 4] = ["me", "ma", "in", "il"];
+/// The names of fields for something that somebody else reads.
+const TO_SOMEBODY: [&str; 11] = ["mesaj", "message", "viesti", "yorum", "comment", "yanit", "reply", "kime", "alici", "recipient", "konu"];
 const CHOSEN: &str = " (chosen after looking at the page)";
 const LOOK: &str = "look";
 /// A way that nobody needed for so many days goes. Long enough for what comes once a month; the number is a guess.
@@ -46,25 +50,28 @@ pub fn kept(said: &str, way: &[String], catalog: &Catalog) -> Result<Vec<String>
     if !steps.iter().filter_map(app).all(|name| catalog.find(name).is_some_and(|app| !usage::is_private(&app.bundle_id, &app.name) && !guard::is_browser(&app.bundle_id))) {
         return Err("a private app");
     }
-    if lines.iter().any(|line| ["{", "text=", "body="].iter().any(|sign| line.contains(sign))) {
+    // whoever judges may let a message go without asking him, so the page has to say that it was one
+    let is_to_somebody = |field: &str| endings::words(field).iter().any(|word| TO_SOMEBODY.iter().flat_map(|name| endings::words(name)).any(|name| word.starts_with(&name)));
+    if lines.iter().any(|line| ["{", "text=", "body="].iter().any(|sign| line.contains(sign))) || steps.iter().filter_map(field).any(is_to_somebody) || steps.iter().filter_map(app).any(guard::is_for_talking) {
         return Err("to somebody");
     }
-    let is_private = |text: &str| fact::is_secret(text, None) || fact::longest_number(text) > LONGEST_NUMBER || conceal::shows_a_mask(text);
+    let is_private = |text: &str| text.contains('@') || fact::is_secret(text, None) || fact::longest_number(text) > LONGEST_NUMBER || conceal::shows_a_mask(text);
     if is_private(said) || lines.iter().any(|line| is_private(&links::readable(line))) || steps.iter().filter_map(field).any(guard::is_of_account) {
         return Err("something private");
     }
     // the last press may order, book or send under a name nobody knows as a risk, so the page before it is looked at
-    let last = steps.iter().rposition(|step| !matches!(step, Action::Back | Action::Home | Action::Wait | Action::Scroll(_) | Action::Top));
+    let last = steps.iter().rposition(|step| !matches!(step, Action::Back | Action::Wait | Action::Scroll(_) | Action::Top));
     let looks_at = last.filter(|at| *at > 0 && matches!(steps[*at], Action::Tap(_)));
     let with_look = lines.iter().enumerate().flat_map(|(at, line)| (looks_at == Some(at)).then_some(LOOK).into_iter().chain([*line]));
     Ok(with_look.chain(["done"]).map(str::to_owned).collect())
 }
 
-/// What is the same another day. An alarm, a question for the internet or a place on a picture is not.
+/// What is the same another day. An alarm, a question for the internet or a place on a picture is not. From the home screen an app is opened by a press,
+/// and then nobody has asked whether it is a private one.
 fn is_plain(step: &Action) -> bool {
     match step {
         Action::Tap(aim) | Action::Hold(aim) | Action::Type(aim, _) | Action::Set(aim, _) => matches!(aim, Aim::Name(_)),
-        Action::Open { .. } | Action::Find { .. } | Action::Enter | Action::Scroll(_) | Action::Top | Action::Back | Action::Home | Action::Wait => true,
+        Action::Open { .. } | Action::Find { .. } | Action::Enter | Action::Scroll(_) | Action::Top | Action::Back | Action::Wait => true,
         _ => false,
     }
 }
@@ -100,10 +107,11 @@ pub fn most_like<'a>(ways: &'a [Habit], said: &str, catalog: &Catalog) -> Option
     ways.iter().filter(begins_there).filter(|way| self::undoes(&way.pattern) == undoes).map(|way| (shared(way), way.last, way)).filter(|(count, ..)| *count >= SHARED).max_by_key(|(count, last, _)| (*count, *last)).map(|(.., way)| way)
 }
 
-/// Whether he wants something taken away, by the last thing he orders: "sil", "siler misin", "silsene".
+/// Whether he wants something taken away, by the last thing he orders or wants: "sil", "siler misin", "silmek istiyorum".
 fn undoes(said: &str) -> bool {
     let orders: Vec<String> = UNDOING.iter().flat_map(|order| endings::words(order)).collect();
-    endings::words(said).iter().rev().take(LAST_WORDS).any(|word| orders.iter().any(|order| word == order || endings::is_asking_for(word, order)))
+    let is_wanted = |word: &str, order: &str| word.strip_prefix(order).is_some_and(|ending| WANTED.iter().any(|wanted| ending.starts_with(wanted)));
+    endings::words(said).iter().rev().take(LAST_WORDS).any(|word| orders.iter().any(|order| word == order || endings::is_asking_for(word, order) || is_wanted(word, order)))
 }
 
 /// The ways that know nothing of what is gone. Unlike a habit such a way holds his whole sentence, so it does not matter whether he said it himself.
@@ -148,7 +156,7 @@ mod tests {
     }
 
     fn catalog() -> Catalog {
-        let apps = [("fi.pushplan.app", "İtme Planı"), ("fi.formla.app", "Formla"), ("fi.masam.app", "Masam"), ("fi.sepet.app", "Tazem"), ("fi.sakin.app", "Sakin"), ("fi.defter.app", "Defter"), ("fi.derslik.app", "Derslik"), ("fi.raf.app", "Raf"), ("com.apple.mobilesafari", "Safari"), ("fi.kuzey.pankki", "Kuzey Bank")];
+        let apps = [("fi.pushplan.app", "İtme Planı"), ("fi.formla.app", "Formla"), ("fi.masam.app", "Masam"), ("fi.sepet.app", "Tazem"), ("fi.sakin.app", "Sakin"), ("fi.defter.app", "Defter"), ("fi.derslik.app", "Derslik"), ("fi.raf.app", "Raf"), ("com.apple.mobilesafari", "Safari"), ("fi.kuzey.pankki", "Kuzey Bank"), ("org.whispersystems.signal", "Signal")];
         Catalog::new(apps.map(|(id, name)| App { bundle_id: id.into(), name: name.into(), schemes: Vec::new() }).to_vec())
     }
 
@@ -187,6 +195,12 @@ mod tests {
             ("Formla'yı doldur", &["open \"Formla\"", "type \"Müşteri numarası\" \"4821\""], "something private"),
             ("Formla'yı doldur", &["open \"Formla\"", "tap \"Kart …4821\""], "something private"),
             ("Tazem'den Ayşe'ye yaz", &["open \"Tazem\"", "tap \"{Ayşe}\"", "type \"Mesaj\" \"geldim\""], "to somebody"),
+            ("Tazem'den Ayşe'ye yaz", &["open \"Tazem\"", "tap \"Ayşe\"", "type \"Mesaj yaz\" \"geldim\"", "tap \"Gönder\""], "to somebody"),
+            ("Raf'taki ilana yorum yap", &["open \"Raf\"", "type \"Yorum ekle…\" \"çok güzel\"", "tap \"Yolla\""], "to somebody"),
+            ("Signal'de Ayşe'yi bul", &["open \"Signal\"", "tap \"Ayşe\""], "to somebody"),
+            ("Formla'ya nil@ornek.fi yaz", &way, "something private"),
+            ("Formla'yı doldur", &["open \"Formla\"", "type \"Adres\" \"nil@ornek.fi\""], "something private"),
+            ("Formla'yı doldur", &["open \"Formla\" at \"formla://yeni?kime=nil%40ornek.fi\"", "tap \"Devam\""], "something private"),
             ("Masam'dan yaz", &["open \"Masam\" at \"masam://send?text=geldim\"", "tap \"Gönder\""], "to somebody"),
             ("Kuzey Bank'ta bak", &["open \"Kuzey Bank\"", "tap \"Hesaplar\""], "a private app"),
             ("Safari'de bak", &["open \"Safari\"", "tap \"Ara\""], "a private app"),
@@ -194,6 +208,7 @@ mod tests {
             ("Formla'yı doldur", &["open \"Formla\"", "alarm \"07:00\""], "another kind of line"),
             ("Formla'yı doldur", &["open \"Formla\"", "touch 500 500"], "another kind of line"),
             ("Formla'yı doldur", &["open \"Formla\"", "tap 7"], "another kind of line"),
+            ("Formla'yı doldur", &["open \"Formla\"", "home", "tap \"Kuzey Bank\""], "another kind of line"),
             ("Formla'yı doldur", &["tap \"Devam\"", "tap \"Gönder\""], "no beginning"),
             ("Formla'yı doldur", &["done \"Tamam.\""], "no beginning"),
         ] {
@@ -232,6 +247,10 @@ mod tests {
             ("İtme Planı'nda sabah rutinimin ısınmasını beş, dinlenmesini üç, soğumasını dört dakika yap.", Some("İtme Planı'ndaki sabah")),
             ("Sakin'de günlük hedefi yirmi dakikaya çıkar, haftalık özeti de aç.", Some("Sakin'in")),
             ("Masam rezervasyonunu iptal et", None),
+            ("Masam'daki iki kişilik masa rezervasyonunu iptal etmek istiyorum", None),
+            ("Defter'deki kamp listesini silmek istiyorum", None),
+            ("Defter'deki kamp listesinin silinmesini istiyorum", None),
+            ("Defter'deki kamp listesini siler misin bir zahmet", None),
             ("İtme Planı'ndaki sırt günü planını sil", None),
             ("Saat yedi buçuğa alarm kur", None),
         ] {

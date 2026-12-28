@@ -159,6 +159,12 @@ const PHONES: [&str; 15] = [
     "telefon", "phone", "kisiler", "contacts", "facetime", "whatsapp", "mesajlar", "messages", "telegram", "signal", "viber", "messenger", "skype", "bip", "teams",
 ];
 
+/// Whether an app of this name is there to speak or write to others.
+pub fn is_for_talking(app: &str) -> bool {
+    let name = fold(app);
+    PHONES.iter().any(|phone| name.contains(&format!(" {phone} ")))
+}
+
 pub const SETTINGS: &str = "com.apple.Preferences";
 const STORES: [&str; 2] = ["com.apple.AppStore", "com.apple.TestFlight"];
 pub const OWN: &str = "dev.freefall.app";

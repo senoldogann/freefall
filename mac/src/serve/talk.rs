@@ -14,7 +14,6 @@ use crate::consent::{self, Judge};
 use crate::core::atlas::Told;
 use crate::core::catalog::Catalog;
 use crate::core::prompt;
-use crate::core::precedent;
 use crate::core::public;
 use crate::core::screen::Screen;
 use crate::web::{Ahead, Searcher};
@@ -113,7 +112,7 @@ impl Service {
         self.talk.told.extend(told);
         let message = agent::first_message(&words, is_following, catalog, &self.plans, &facts, &self.talk.said_before(), &maps, screen.as_ref());
         // the same is chosen again when it is counted whether it helped
-        let way = precedent::most_like(self.keeper.ways.all(), &words, catalog).filter(|_| screen.is_some()).map(|way| prompt::way(&way.pattern, &way.lines)).unwrap_or_default();
+        let way = self.way_like(&words, catalog).filter(|_| screen.is_some()).map(|way| prompt::way(&way.pattern, &way.lines)).unwrap_or_default();
         // the app sends what it hears only of a sentence he has called for. While he may still speak of what was before, the thought may add out of that
         let names: Vec<String> = self.keeper.names(now().date()).into_iter().flat_map(|name| [name.said, name.means]).collect();
         let is_surely = begun < MOST_AHEAD && self.talk.just_now().is_none() && catalog.mentioned(&words).is_none() && public::surely(&words, &names);
