@@ -666,10 +666,17 @@ pub fn keep_brain_key(provider: Provider, key: &Secret) -> Result<(), StoreError
 }
 
 pub fn drop_brain_key(provider: Provider) -> Result<(), StoreError> {
-    if brain_key(provider).is_none() {
-        return Ok(());
+    drop_key(security_framework::passwords::delete_generic_password(BRAIN, &account(provider)))
+}
+
+/// A key that is already gone is dropped. A Keychain that could not be read or locked the item is not called a success.
+fn drop_key(removed: security_framework::base::Result<()>) -> Result<(), StoreError> {
+    const NOT_FOUND: i32 = -25300;
+    match removed {
+        Ok(()) => Ok(()),
+        Err(error) if error.code() == NOT_FOUND => Ok(()),
+        Err(error) => Err(error.into()),
     }
-    Ok(security_framework::passwords::delete_generic_password(BRAIN, &account(provider))?)
 }
 
 const KEYCHAIN_SERVICE: &str = "dev.freefall.passcode";
@@ -752,6 +759,17 @@ pub(crate) mod tests {
         assert_eq!(account, companion_account(&[7; 32]).expect("same account"));
         assert_ne!(account, companion_account(&[8; 32]).expect("new account"));
         assert!(matches!(companion_account(&[7; 31]), Err(StoreError::PairKey)));
+    }
+
+    #[test]
+    fn dropping_a_key_ignores_only_a_missing_one() {
+        use security_framework::base::Error;
+
+        assert!(drop_key(Ok(())).is_ok());
+        assert!(drop_key(Err(Error::from_code(-25300))).is_ok(), "already gone");
+        for code in [-25308, -25293] {
+            assert!(matches!(drop_key(Err(Error::from_code(code))), Err(StoreError::Keychain(error)) if error.code() == code));
+        }
     }
 
     #[test]

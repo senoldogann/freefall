@@ -721,8 +721,13 @@ impl Runner {
             return Ok(Some("Önce sorduğum soruya cevap ver: evet ya da hayır."));
         }
         // done a second time it would be there twice
-        if unfinished(jobs, said, false).is_some() {
+        if let Some(job) = unfinished(jobs, said, false) {
+            let renewed = (job.broke.is_some() && job.is_old(now)).then(|| job.renewed(now));
             self.wake();
+            if let Some(job) = renewed {
+                save(jobs, job)?;
+                return Ok(Some("Kaldığım yerden devam ediyorum."));
+            }
             return Ok(Some("Bunu zaten yapıyorum."));
         }
         let last = jobs.all().iter().rfind(|job| !job.parts.is_empty()).map(|job| job.id.clone());
