@@ -12,7 +12,7 @@
 //!
 //! What a press does, one after another between ";": the name of a page, `back`, `=page` in place of this one, `+flag`, `-flag`, `!fact`
 //! that happened, `say text` that stands there from then on, `set name = value` on whichever page, `pick` to select it, `clear` to
-//! empty the fields. `{Name}` is what stands in that field. A flag can be the name of a field that has something in it, and `none` means
+//! empty the fields. `{Name}` is what stands in that field, or what a wheel was turned to. A flag can be the name of a field that has something in it, and `none` means
 //! that nothing was found.
 
 use std::collections::HashMap;
@@ -221,7 +221,7 @@ impl State {
     pub(super) fn follow(&mut self, script: &str, label: &str) {
         let page = self.page();
         let filled = script.split('{').enumerate().map(|(index, part)| match part.split_once('}') {
-            Some((field, rest)) if index > 0 => self.drafts.get(&(page.clone(), field.to_owned())).cloned().unwrap_or_default() + rest,
+            Some((field, rest)) if index > 0 => self.drafts.get(&(page.clone(), field.to_owned())).or_else(|| self.turned.get(field)).cloned().unwrap_or_default() + rest,
             _ => part.to_owned(),
         });
         for step in filled.collect::<String>().split(';').map(str::trim) {

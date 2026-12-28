@@ -1,12 +1,11 @@
 //! Looks whether something was done: leaves the app, opens it again and reads. Code does that alone as long as it finds the
 //! place. If not, Claude leads there, but what counts is always what code reads.
 
-use std::time::Duration;
 
 use tokio::time::Instant;
 
 use super::locate::{LONGEST_SEARCH, MOST_PAGES};
-use super::{ARRIVAL, Agent, AgentError, Event, HOME_SCREEN, Outcome, QUIET, QUIET_SCROLL, Report, Stop, Task};
+use super::{ARRIVAL, Agent, AgentError, Event, HOME_SCREEN, Outcome, QUIET, Report, Stop, Task};
 use crate::ax::Act;
 use crate::core::action::Direction;
 use crate::core::catalog::Catalog;
@@ -16,7 +15,6 @@ use crate::core::ledger::State;
 use crate::core::links;
 use crate::core::proof::{self, Search};
 use crate::core::screen::{Item, Role, Screen};
-use crate::phone::Spot;
 use crate::ports::{Device, Mind};
 
 /// What shows that something was done.
@@ -292,9 +290,7 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
     /// Whether none of these stands on the page, from its top to its end. A reading can lack something that is there, so
     /// every part of the page is read twice, and without having seen the end nobody can know.
     async fn is_nowhere(&mut self, texts: &[String]) -> Result<bool, Stop> {
-        // iOS scrolls to the top when the status bar is touched
-        self.phone.touch(Spot { x: 0.25, y: 0.012 }, Duration::ZERO).await?;
-        self.stir(QUIET_SCROLL).await?;
+        self.scroll_to_top().await?;
         for page in 0..MOST_PAGES {
             self.make_way()?;
             for _ in 0..2 {

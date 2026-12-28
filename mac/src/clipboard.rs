@@ -7,6 +7,8 @@ use idevice::xpc::XPCObject;
 use idevice::{IdeviceError, ReadWrite, RemoteXpcClient};
 use plist::{Dictionary, Value};
 
+use crate::phone::dictionary;
+
 pub const SERVICE: &str = "com.apple.coredevice.pasteboardservice";
 
 const GENERAL: &str = "com.apple.UIKit.pboard.general";
@@ -84,6 +86,3 @@ fn readable(item: &Value) -> Option<Value> {
     (!held.is_empty()).then(|| dictionary(vec![("types", Value::Array(types)), ("data", Value::Dictionary(held))]))
 }
 
-fn dictionary(entries: Vec<(&str, Value)>) -> Value {
-    Value::Dictionary(entries.into_iter().map(|(key, value)| (key.to_owned(), value)).collect())
-}

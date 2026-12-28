@@ -153,7 +153,6 @@ impl From<StoreError> for Trouble {
     }
 }
 
-/// Does it.
 pub async fn carry_out<D: Device>(work: &Work, phone: &mut D, tools: &mut Tools<'_>) -> Result<Told, Trouble> {
     match work {
         Work::Tell(command) => Ok(if phone.perform(command).await? { Told::AsWritten } else { Told::Owner("Zaten öyle, daha fazlası yok.".into()) }),
@@ -172,14 +171,9 @@ pub fn manual() -> String {
     ALL.iter().flat_map(|ability| ability.manual).map(line).collect::<Vec<_>>().join("\n")
 }
 
-/// The ability whose lines begin with this word.
-fn find(verb: &str) -> Option<&'static Ability> {
-    ALL.into_iter().find(|ability| ability.verb == verb)
-}
-
 /// What a line asks for: `None` if it is about none of these, and `Some(None)` if it is but makes no sense.
 pub fn read(verb: &str, rest: &str) -> Option<Option<Deed>> {
-    find(verb).map(|ability| (ability.read)(rest))
+    ALL.into_iter().find(|ability| ability.verb == verb).map(|ability| (ability.read)(rest))
 }
 
 /// What people say for the same lines, as habits, so that it is known in all the ways in which habits are: politely, and with every
