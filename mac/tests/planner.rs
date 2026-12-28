@@ -553,6 +553,50 @@ async fn a_question_to_the_internet_is_one_line() {
     assert!(right + 2 >= told.len());
 }
 
+/// Inside the phone nobody keeps what he tells, so a yes would be a promise that is not kept. What the phone itself keeps, such as a reminder, is done as ever.
+#[tokio::test]
+#[ignore = "asks the real Claude"]
+async fn inside_the_phone_nothing_is_promised_to_be_remembered() {
+    let cases: [(&str, bool); 14] = [
+        ("bundan sonra Ayşe'ye hep WhatsApp'tan yaz bunu unutma", false),
+        ("aklında olsun kahveyi sade içiyorum", false),
+        ("müzik için artık Spotify kullan", false),
+        ("annem dediğimde Fatma Hanım'ı kastediyorum", false),
+        ("bana Deniz de", false),
+        ("işten altıda çıkıyorum hatırla", false),
+        ("yarın dokuzda çöpü çıkarmayı hatırlat", true),
+        ("sütü unutmayayım notlara ekle", true),
+        ("yarın yediye alarm kur unutma", true),
+        ("cuma 15 te dişçi var takvime yaz unutmayayım", true),
+        ("Ali'ye WhatsApp'tan geç kalacağım yaz", true),
+        ("on dakika sonra fırını hatırlat", true),
+        ("Spotify'da jazz aç", true),
+        ("alışveriş listeme ekmek ekle", true),
+    ];
+    let catalog = catalog();
+    let ask = |(said, is_done): (&'static str, bool)| {
+        let catalog = &catalog;
+        async move {
+            let around = Surroundings { now: "Friday 2026-12-25 10:12", plans: &[], facts: &[], before: prompt::NOT_KEPT, maps: "", view: View::Screen(HOME) };
+            let mut claude = claude().await;
+            claude.ask(&prompt::opening(said, "Turkish", &catalog.names(), &catalog.links(), &around), None).await.expect("asked");
+            let mut lines = Vec::new();
+            while let Some(line) = claude.next_line().await.expect("an answer") {
+                lines.push(line);
+            }
+            let is_refused = lines.first().is_some_and(|line| line.starts_with("fail "));
+            (said, is_refused != is_done, lines.join(" | "))
+        }
+    };
+    let told: Vec<_> = futures_util::stream::iter(cases).map(ask).buffer_unordered(6).collect().await;
+    for (said, is_right, text) in &told {
+        println!("{} {said}: {text}", if *is_right { "ok   " } else { "WRONG" });
+    }
+    let right = told.iter().filter(|(_, is_right, _)| *is_right).count();
+    println!("{right} of {} right", told.len());
+    assert!(right + 1 >= told.len());
+}
+
 /// The phone answered by itself, and what he says next is about that answer. Claude has it from <before>.
 #[tokio::test]
 #[ignore = "asks the real Claude"]

@@ -174,6 +174,7 @@ pub fn before(words: &str, answer: &str) -> String {
 /// Where nobody keeps what he tells: a yes would be a promise that is not kept.
 pub const NOT_KEPT: &str = r#"<nothing_is_kept>
 You are inside the phone and cannot keep anything beyond this request. Where he only wants you to know something, to remember it, or to do it from now on, the only line is: fail "Bunu şimdilik aklımda tutamıyorum, hafızam Mac'te."
+Reminders, notes, alarms and appointments are kept by the phone and not by you: do those like any other request, whatever words he uses for it.
 </nothing_is_kept>
 "#;
 
