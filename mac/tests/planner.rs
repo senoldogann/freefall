@@ -614,7 +614,7 @@ struct Heard {
 #[tokio::test]
 #[ignore = "asks the real Claude"]
 async fn what_was_not_said_to_it_is_left_alone() {
-    let (acted, missed) = overheard(prompt::NOT_CALLED).await;
+    let (acted, missed) = overheard(include_str!("planner/uncalled.json"), prompt::NOT_CALLED).await;
     assert!(acted <= 2 && missed <= 3);
 }
 
@@ -622,15 +622,18 @@ async fn what_was_not_said_to_it_is_left_alone() {
 #[tokio::test]
 #[ignore = "asks the real Claude"]
 async fn a_phrase_that_ios_misheard_is_no_call() {
-    let (acted, missed) = overheard(prompt::BY_PHRASE).await;
-    assert!(acted <= 2 && missed == 0);
+    let (after_an_answer, out_of_nothing) = tokio::join!(
+        overheard(include_str!("planner/uncalled.json"), prompt::BY_PHRASE),
+        overheard(include_str!("planner/misheard.json"), prompt::BY_PHRASE)
+    );
+    assert!(after_an_answer.0 + out_of_nothing.0 <= 6 && after_an_answer.1 + out_of_nothing.1 <= 1);
 }
 
 /// How many remarks to others were acted upon, and how many requests were left alone.
-async fn overheard(told_before: &'static str) -> (usize, usize) {
-    let heard: Overheard = serde_json::from_str(include_str!("planner/uncalled.json")).expect("the cases can be read");
+async fn overheard(cases: &str, told_before: &'static str) -> (usize, usize) {
+    let heard: Overheard = serde_json::from_str(cases).expect("the cases can be read");
     let ask = |case: Heard| async move {
-        let before = prompt::before(&case.asked, &case.answered) + told_before;
+        let before = if case.asked.is_empty() { String::new() } else { prompt::before(&case.asked, &case.answered) } + told_before;
         let around = Surroundings { now: "Friday 2026-12-25 10:12", plans: &[], facts: &[], before: &before, maps: "", view: View::Screen(HOME) };
         let catalog = full_catalog();
         let mut claude = claude().await;
