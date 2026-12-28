@@ -110,10 +110,10 @@ public struct Reflex: Sendable {
         while at < input.count {
             let word = input[at]
             if word.plain == "degil", at + 1 < input.count, !["mi", "mu"].contains(input[at + 1].plain),
-               canCorrect(kept, next: input[at + 1], after: Array(input[(at + 1)...])) {
+               canCorrect(kept, after: Array(input[(at + 1)...])) {
                 let x = kept.last!
                 let drop = monthBases.contains(x.plain) && kept.count >= 2 && Int(kept[kept.count - 2].plain) != nil ? 2 : 1
-                kept.removeLast(min(drop, kept.count))
+                kept.removeLast(drop)
                 at += 1
                 continue
             }
@@ -123,12 +123,12 @@ public struct Reflex: Sendable {
         return kept
     }
 
-    private static func canCorrect(_ kept: [Word], next: Word, after: [Word]) -> Bool {
+    private static func canCorrect(_ kept: [Word], after: [Word]) -> Bool {
         guard let x = kept.last else { return false }
-        let look = [next] + Array(after.prefix(3))
+        let look = Array(after.prefix(3))
         if isDayWord(x), look.contains(where: isDayWord) { return true }
         if NearbyKinds.isKind(x), look.contains(where: NearbyKinds.isKind) { return true }
-        return isLocativeCity(x) && isLocativeCity(next)
+        return isLocativeCity(x) && isLocativeCity(after[0])
     }
 
     /// "15 Haziran'a kaç gün var", "yılbaşına kaç hafta kaldı", "29 Mayıs hangi gün", "100 gün sonra günlerden ne"
@@ -384,11 +384,8 @@ private struct Request {
         let open: Set<String> = ["yaziyor", "yazar", "neyim", "seyim"]
         let asking: Set<String> = ["ne", "neler", "var", "mi", "nedir", "goster", "soyle", "oku", "neymis", "diyor", "bir", "yaziyor", "yazar", "yaziyordu"]
         let verbs = ["oku", "goster", "soyle", "anlat"]
-        var left = rest
-        if let last = left.last, isVerb(last, verbs) { left.removeLast() }
-        let words = left.map(\.plain)
-        guard isAboutDay, !left.isEmpty, words.contains(where: anchors.contains) || moment.day != nil && words.contains(where: open.contains),
-              left.allSatisfy({ word in anchors.contains(word.plain) || open.contains(word.plain) || asking.contains(word.plain) || isVerb(word, verbs) }) else { return nil }
+        guard isAboutDay, plain.contains(where: anchors.contains) || moment.day != nil && plain.contains(where: open.contains),
+              rest.allSatisfy({ word in anchors.contains(word.plain) || open.contains(word.plain) || asking.contains(word.plain) || isVerb(word, verbs) }) else { return nil }
         return .agenda(day: moment.day ?? calendar.startOfDay(for: now))
     }
 

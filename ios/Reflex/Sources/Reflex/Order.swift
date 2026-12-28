@@ -79,13 +79,6 @@ public enum Silenced: Equatable, Sendable {
         public let isOpen: Bool
         /// Midnight of the day, if one was said.
         public let day: Date?
-
-        public init(hour: Int, minute: Int, isOpen: Bool, day: Date?) {
-            self.hour = hour
-            self.minute = minute
-            self.isOpen = isOpen
-            self.day = day
-        }
     }
 }
 
@@ -130,6 +123,6 @@ extension Silenced {
 }
 
 /// What the phone knows about itself.
-public enum Fact: String, Equatable, Sendable, CaseIterable {
+public enum Fact: String, Equatable, Sendable {
     case time, date, battery, version, storage, loudness
 }

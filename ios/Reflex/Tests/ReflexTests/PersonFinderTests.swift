@@ -86,7 +86,6 @@ struct PersonFinderTests {
     // MARK: names nobody of us has chosen
 
     private struct Clip {
-        let voice: String
         let name: String
         let readings: [String]
         /// What stands before the "ara" of the request.
@@ -99,7 +98,7 @@ struct PersonFinderTests {
         guard let file = Bundle.module.url(forResource: "names", withExtension: "tsv"), let text = try? String(contentsOf: file, encoding: .utf8) else { return [] }
         return text.split(separator: "\n").map { line in
             let fields = line.split(separator: "\t", omittingEmptySubsequences: false).map(String.init)
-            return Clip(voice: fields[1], name: fields[2], readings: fields[3].split(separator: "|").map(String.init))
+            return Clip(name: fields[2], readings: fields[3].split(separator: "|").map(String.init))
         }
     }()
 
@@ -120,5 +119,6 @@ struct PersonFinderTests {
         }
         print("taken \(taken), asked with him among the three \(asked), wrong \(wrong), taken though he is not in the contacts \(absent)")
         #expect(wrong.isEmpty)
+        #expect(absent.count <= 6)
     }
 }
