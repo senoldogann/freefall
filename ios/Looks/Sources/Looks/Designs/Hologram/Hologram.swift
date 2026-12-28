@@ -20,7 +20,7 @@ public extension Look {
 
 enum HologramDrawing: Drawing {
     static func stage(_ flight: Flight) -> some View { HologramStage(flight: flight) }
-    static func backdrop(_ flight: Flight) -> some View { HologramBackdrop() }
-    static func badge(_ flight: Flight) -> some View { HologramBadge(flight: flight) }
+    static func backdrop(_ flight: Flight) -> some View { Rectangle().fill(.ground) }
+    static func badge(_ flight: Flight) -> some View { KitBadge(flight: flight, isRound: false) }
     static func home(_ parts: HomeParts) -> some View { KitHome(parts: parts, plan: KitPlan(order: [.stage, .words, .keys], alignment: .center, share: 0.44, keys: .dock, ideas: nil, margin: 20, calm: 0.6)) }
 }

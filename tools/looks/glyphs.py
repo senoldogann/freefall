@@ -74,7 +74,6 @@ GLYPHS: Dict[str, Tuple[Recipe, Recipe]] = {
     "gear": (solid("gear-six"), line("settings", 1)),
     "send": (line("arrow-up", 1.25), line("arrow-up", 1.25)),
     "again": (line("arrow-clockwise", 1.1), line("rotate-cw", 1.1)),
-    "undo": (line("arrow-counter-clockwise", 1.1), line("rotate-ccw", 1.1)),
     "open": (line("arrow-up-right", 1.2), line("arrow-up-right", 1.2)),
     "close": (line("x", 1.25), line("x", 1.25)),
     "plus": (line("plus", 1.25), line("plus", 1.25)),
@@ -87,7 +86,6 @@ GLYPHS: Dict[str, Tuple[Recipe, Recipe]] = {
     "timer": (solid("timer"), line("timer", 1)),
     "clock": (solid("clock"), line("clock", 1)),
     "snooze": (solid("bell-z"), line("moon-star", 1)),
-    "bell": (solid("bell"), line("bell", 1)),
     "calendar": (solid("calendar-dots"), line("calendar", 1)),
     "list": (line("list-checks", 1), line("list-checks", 1)),
     "weather": (solid("cloud-sun"), line("cloud-sun", 1)),
@@ -102,13 +100,11 @@ GLYPHS: Dict[str, Tuple[Recipe, Recipe]] = {
     "memory": (solid("bookmark"), line("bookmark", 1)),
     "voice": (solid("speaker-high"), line("volume-2", 1)),
     "palette": (solid("palette"), line("palette", 0.95)),
-    "textSize": (line("text-aa", 1), line("a-large-small", 1)),
     "button": (solid("hand-tap"), line("pointer", 1)),
     "camera": (solid("camera"), line("camera", 1)),
     "switches": (solid("toggle-right"), line("toggle-right", 1)),
     "phone": (solid("device-mobile"), line("smartphone", 1)),
     "mac": (solid("desktop"), line("monitor", 1)),
-    "link": (solid("plugs-connected"), line("plug", 1)),
     "bolt": (solid("lightning"), line("zap", 1)),
     "globe": (solid("globe"), line("globe", 0.95)),
     "eye": (solid("eye"), line("eye", 1)),
@@ -119,7 +115,6 @@ GLYPHS: Dict[str, Tuple[Recipe, Recipe]] = {
     "copy": (line("copy", 1), line("copy", 1)),
     "unfold": (line("caret-down", 1.25), line("chevron-down", 1.25)),
     "fold": (line("caret-up", 1.25), line("chevron-up", 1.25)),
-    "battery": (solid("battery-high"), line("battery-medium", 1)),
 }
 
 

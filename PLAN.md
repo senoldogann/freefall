@@ -32,6 +32,8 @@ line 3 is one day of his and runs beside it, and line 4 keeps its date, because 
    His wish of 2026-12-28: that it listens rightly while he speaks, when he has ended and while it speaks itself; and that English words in Turkish sentences, such as GitHub or
    schedule, are heard as what they are. First measured with his own sentences: how often he is cut off, how often it waits too long, which words come out wrong. The recognizer takes
    100 names at most (S12), and whoever thinks can mend a word that only sounds like another. After line 0.
+   Measured on the Mac the same day with made voices (research_notes/2026-12-28-english-words.md): of 140 such words 30 are heard rightly today, 39 with them in the list of names, 67 with a
+   language model of our own that knows how they are said; one ordinary word suffers ("komite"). First on the phone: whether iOS lets the recognizer read our model at all.
 2. Built, on `next/2026-12-27`, and put on the phone together on 2026-12-27: a name that is nowhere (below), the day of an alarm (below), which
    step of the phone's own way in failed (needed before line 4), #68 and #69. Proof: the same three tries as on 2026-12-27, and a name that nobody has.
    On 2026-12-28: an alarm an hour before tomorrow's meeting on the right day, 1.3 s; a name that nobody has, nothing sent, but 37 s (line 5). Open: a weekly alarm that is snoozed (#129).

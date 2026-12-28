@@ -3,16 +3,6 @@
   {
    "idiom": "universal",
    "filename": "hud-default.png"
-  },
-  {
-   "idiom": "universal",
-   "filename": "hud-dark.png",
-   "appearances": [
-    {
-     "appearance": "luminosity",
-     "value": "dark"
-    }
-   ]
   }
  ],
  "info": {

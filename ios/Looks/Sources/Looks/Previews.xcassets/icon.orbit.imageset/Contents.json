@@ -3,16 +3,6 @@
   {
    "idiom": "universal",
    "filename": "orbit-default.png"
-  },
-  {
-   "idiom": "universal",
-   "filename": "orbit-dark.png",
-   "appearances": [
-    {
-     "appearance": "luminosity",
-     "value": "dark"
-    }
-   ]
   }
  ],
  "info": {

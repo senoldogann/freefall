@@ -20,7 +20,7 @@ public extension Look {
 
 enum CeramicDrawing: Drawing {
     static func stage(_ flight: Flight) -> some View { CeramicStage(flight: flight) }
-    static func backdrop(_ flight: Flight) -> some View { CeramicBackdrop() }
-    static func badge(_ flight: Flight) -> some View { CeramicBadge(flight: flight) }
+    static func backdrop(_ flight: Flight) -> some View { Rectangle().fill(.ground) }
+    static func badge(_ flight: Flight) -> some View { KitBadge(flight: flight, isRound: true) }
     static func home(_ parts: HomeParts) -> some View { KitHome(parts: parts, plan: KitPlan(order: [.words, .ideas, .stage], alignment: .leading, share: 0.36, keys: nil, ideas: .lines, margin: 24, calm: 0)) }
 }
