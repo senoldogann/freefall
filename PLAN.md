@@ -8,6 +8,8 @@ what has been proved. It is loaded into every session through `CLAUDE.md`.
 One after the other, from the top (`AGENTS.md`, the rule for every message). What is finished leaves this list.
 
 In this order since 2026-12-27, agreed with the owner. Nobody opens a pull request for anything new before the line at hand is done.
+On 2026-12-28 he made "no computer at all" the main goal: whatever is built from now on has to work without a Mac or bring that nearer. So line 6 comes right after line 2;
+line 3 is one day of his and runs beside it, and line 4 keeps its date, because the beta ends in January. Line 5 is mended as his use shows it.
 
 1. "Hey ajan" is sometimes not heard a second time after a result (the owner, 2026-12-27 02:39; everything else he tried that night worked, also
    right after the Wi-Fi was switched off: 0.4 s). Found in the phone's own log: Freefall gives the microphone back 1 s after its answer, and the
@@ -25,6 +27,7 @@ In this order since 2026-12-27, agreed with the owner. Nobody opens a pull reque
    moment of each sentence and the kind of microphone, and only then is that changed. Open: ten calls aloud, ten softly, five with AirPods.
 2. Built, on `next/2026-12-27`, and put on the phone together on 2026-12-27: a name that is nowhere (below), the day of an alarm (below), which
    step of the phone's own way in failed (needed before line 4), #68 and #69. Proof: the same three tries as on 2026-12-27, and a name that nobody has.
+   On 2026-12-28: an alarm an hour before tomorrow's meeting on the right day, 1.3 s; a name that nobody has, nothing sent, but 37 s (line 5). Open: a weekly alarm that is snoozed (#129).
    While the phone is not at hand there is a lighter simulator since 2026-12-27, for every project: `tools/light-simulator.sh`, 0.67 instead of 2.79 GB, the same tests in 27
    instead of 39 s (research_notes/2026-12-27-simulator.md).
 3. A day off the charger: what the tunnel costs the battery was never measured, and on 2026-12-26 it woke 39 times in 4.5 minutes. `tools/power.sh` reads what
@@ -74,13 +77,17 @@ In this order since 2026-12-27, agreed with the owner. Nobody opens a pull reque
    requests on the phone. Two things broke requests off on mobile data on 2026-12-27: the app hung up after 3 s of silence (built: 10 s), and iOS ended the tunnel
    while a picture was taken (22:35; first its report from the phone, then the cause).
    Whoever is not found: on 2026-12-27 the phone looked 20 s for a name that was nowhere in WhatsApp. What a search has found is gone through once now, and not at all where
-   the app says that there is nothing. Open: the time on the phone.
+   the app says that there is nothing. On the phone 2026-12-28 it still took 37 s: a learned way went through the whole list first, although the phone knew after 8 ms that nobody
+   in the contacts is called so. To be mended: the contacts are asked first. The same night an appointment that was deleted on its page was told as "not deleted", because
+   Takvim went on showing it. To be mended.
    From the comparison with Mobile Dive and the check before the repository becomes public: the yes on the lock screen wants an unlocked phone, and a new Mac his face (built
    2026-12-27; open: tried once on the locked phone); no picture of a page on which a card, an IBAN or a code was hidden; a finger that does not skip lines. "Durdur" now also stops a step that waits for the second opinion (`mac/tests/stop.rs`).
    Pages read with half the questions brought 2 % on made-up pages; the check for the phone lies on `perf/half-the-questions`.
 6. No computer at all (the owner, 2026-12-27; research_notes/2026-12-27-without-a-computer.md): installed, set up and used with nothing but the iPhone. In this order, each with
    its own proof, because the first two could end it:
-   a. A phone that never saw a Mac: does Developer Mode appear, does the app pair with the phone itself, does it bring the developer image. Needs such a phone.
+   a. The way in made by the phone itself. Others walk it since the autumn (research_notes/2026-12-28-no-computer-news.md): an app offers itself as a host, iOS lists it under
+      Developer Mode, and the switch itself is said to appear while the app waits, also on a phone that never saw a computer. First on the owner's phone: Freefall pairs with it, goes in with
+      that pairing instead of the Mac's, and brings the developer image. Proof: a request done with the Mac's pairing taken away. Then the same on a phone that never saw a Mac.
    b. A build through TestFlight: does the review let it pass. Researched 2026-12-27: it is the only way that has been seen to work, one app of this kind is there
       openly; the App Store, other stores and a website of our own are out as Freefall works today. Tried after (a), with everything told to the review.
       Prepared since 2026-12-27, without code: how the agent lives in the app (c, d; research_notes/2026-12-27-phone-brain-design.md: the hands need no change), what stands
@@ -100,6 +107,8 @@ In this order since 2026-12-27, agreed with the owner. Nobody opens a pull reque
    that is always open: tried only with its cost for the battery measured. Dictation writes "heyecan" for "hey ajan".
 9. For others than the owner (2026-12-27, after 6): English in what is shown, said and understood; a setup without help; the phones on which it is proved, by name; a look from
    outside at its safety; a name of its own; and who pays for the thinking.
+10. A photo, a file or a video in the typing field, and an agent that can watch the video (the owner, 2026-12-28). Photos first. Claude takes pictures, not video: some pictures of it
+   and what is said in it, both made on the phone. The design as pictures before it is built.
 
 ## How to work with this file
 
