@@ -6,6 +6,8 @@ public enum Notice: Hashable, Sendable {
     case noMac
     /// The Mac thinks and has the app do things, but nobody can touch the screen.
     case afar
+    /// Another VPN runs in place of ours. A touch takes the place back, which ends the other one.
+    case replaced
     /// Something that will stop everything if nobody sees to it, in the words of the Mac.
     case warning(String)
     /// Nothing is asked at the moment, and until when, in words. A touch ends it.
@@ -22,6 +24,8 @@ struct Notices: View {
     let notices: [Notice]
     let endFullTrust: () -> Void
     let putAway: (Notice) -> Void
+    // a draft for the pictures: nothing in the app calls it yet
+    var takePlaceBack: () -> Void = {}
     @Environment(\.look) private var look
     @Environment(\.multilineTextAlignment) private var alignment
 
@@ -33,6 +37,13 @@ struct Notices: View {
                     switch notice {
                     case .noMac: closing(notice) { chip("Mac'ine bağlı değil", .warning).foregroundStyle(.alert) }.surface(.card, in: shape)
                     case .afar: closing(notice) { chip("Mobil veri: ekrana dokunamam", .globe).foregroundStyle(.signalText) }.surface(.card, in: shape)
+                    case .replaced:
+                        closing(notice) {
+                            Button(action: takePlaceBack) { chip("Başka VPN yerimi aldı · Geri aç", .place).foregroundStyle(.alert).frame(minHeight: 44).contentShape(.rect) }
+                                .buttonStyle(.plain)
+                                .accessibilityHint("Öbür VPN'i kapatır")
+                        }
+                        .surface(.control, in: shape)
                     // what fits into one line takes no more room than that
                     case let .warning(text) where text.count <= 44: closing(notice) { chip(text, .warning).foregroundStyle(.alert) }.surface(.card, in: shape)
                     case let .warning(text):

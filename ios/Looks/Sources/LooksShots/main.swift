@@ -111,6 +111,8 @@ private func photograph(_ look: Look, with camera: Camera) throws -> Album {
     guard let stage = Survey.parts(of: Samples.home(.working), wearing: taste, at: .large, on: .large)[.stage]?.first?.size else { throw NoStage(look: look.id) }
     // some looks exist only in light or only in dark
     let schemes: [ColorScheme] = look.scheme.map { [$0] } ?? [.light, .dark]
+    for scheme in schemes { album.add(try screen(Samples.replaced, taste, .large, scheme, .large, camera), folder.appending(path: "replaced-\(scheme).png")) }
+    album.add(try screen(Samples.replaced, taste, .accessibility5, schemes[0], .usual, camera), folder.appending(path: "replaced-largest.png"))
     var rows: [[CGImage]] = []
     for (textSize, ending) in [(DynamicTypeSize.large, ""), (.accessibility5, "-largest")] {
         for scheme in schemes {

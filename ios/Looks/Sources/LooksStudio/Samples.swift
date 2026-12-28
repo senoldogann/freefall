@@ -21,6 +21,9 @@ public enum Samples {
     /// As the app is opened most of the time: connected, and used before.
     public static let used = HomeState(flight: flight(.idle), notices: [], needsPermission: false, hasPast: true)
 
+    /// Another VPN has switched the phone's own way off.
+    public static let replaced = HomeState(flight: flight(.idle), notices: [.replaced], needsPermission: false, hasPast: true)
+
     /// Everything at once, and an answer that takes many lines. It has to be read by scrolling, not cut off.
     public static let crowded = HomeState(
         flight: Flight(
