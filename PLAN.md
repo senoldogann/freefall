@@ -11,6 +11,10 @@ In this order since 2026-12-27, agreed with the owner. Nobody opens a pull reque
 On 2026-12-28 he made "no computer at all" the main goal: whatever is built from now on has to work without a Mac or bring that nearer. So line 6 comes right after line 2;
 line 3 is one day of his and runs beside it, and line 4 keeps its date, because the beta ends in January. Line 5 is mended as his use shows it.
 
+0. Long requests, before everything else (the owner, 2026-12-28, after some at the gym): "much too slow", and they have to be finished; that the time or the battery is told quickly
+   is worth nothing to him. Two of them were cut off at exactly 25 looks, after 144 and 138 s. Of the 138 s went 47 to 25 thoughts, 36 to 14 pictures, 27 to four wheels. Built: whoever
+   gets on is not cut off, and the phone turns a wheel by itself (#179); the first request after a rest does not wait 8 s for the screen reader (`perf/one-reader`). Open: where the 2.5 s of a
+   picture go (the diary tells it from #179 on), then the same kind of request on the phone, before and after. And whether it is us that makes the phone stutter: measured, not guessed.
 1. "Hey ajan" is sometimes not heard a second time after a result (the owner, 2026-12-27 02:39; everything else he tried that night worked, also
    right after the Wi-Fi was switched off: 0.4 s). Found in the phone's own log: Freefall gives the microphone back 1 s after its answer, and the
    listener of iOS runs without a break, but did not take his words for the phrase (research_notes/2026-12-26-apple.md, 7). Next: he says it ten times, then
@@ -25,6 +29,9 @@ line 3 is one day of his and runs beside it, and line 4 keeps its date, because 
    His wish of the same night: "merhaba" instead of "hey ajan", which is hard to say; a soft voice; AirPods. The phrase is his to record in the settings of iOS; a greeting to
    somebody else starts it, too, so false starts are counted. Freefall takes for silence what is below -34 dB, which a soft voice may be: the log tells the loudest and the quietest
    moment of each sentence and the kind of microphone, and only then is that changed. Open: ten calls aloud, ten softly, five with AirPods.
+   His wish of 2026-12-28: that it listens rightly while he speaks, when he has ended and while it speaks itself; and that English words in Turkish sentences, such as GitHub or
+   schedule, are heard as what they are. First measured with his own sentences: how often he is cut off, how often it waits too long, which words come out wrong. The recognizer takes
+   100 names at most (S12), and whoever thinks can mend a word that only sounds like another. After line 0.
 2. Built, on `next/2026-12-27`, and put on the phone together on 2026-12-27: a name that is nowhere (below), the day of an alarm (below), which
    step of the phone's own way in failed (needed before line 4), #68 and #69. Proof: the same three tries as on 2026-12-27, and a name that nobody has.
    On 2026-12-28: an alarm an hour before tomorrow's meeting on the right day, 1.3 s; a name that nobody has, nothing sent, but 37 s (line 5). Open: a weekly alarm that is snoozed (#129).
