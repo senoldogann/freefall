@@ -361,6 +361,10 @@ pub struct Agent<'a, D, M> {
     told: Vec<String>,
     /// Whom the owner means by the names he said, once the phone has told.
     people: Vec<(String, String)>,
+    /// Names whose contacts know nobody: the app is searched once rather than its list walked.
+    strangers: Vec<String>,
+    /// Searches already written into an app and the words they were for, so the same are not written twice.
+    searches: Vec<(String, String)>,
     /// Whatever he said and had written, so that nothing of it gets into a map.
     said: Said,
     steps: Vec<atlas::Step>,
@@ -479,7 +483,7 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
         let said = task.facts.iter().chain(&task.his).fold(Said::new(&[task.request, task.words]), |said, text| said.and(text));
         Self {
             phone, catalog: catalog.clone(), has_asked_for_apps: false, fresh_apps: None, task, record: Record::default(), now, panel: None, is_unseen: false, moving: None, early: None, left_writing: None, has_changed_something: false, pressed_on: None, is_just_opened: false, unmoved: None, switched: Vec::new(), gap: None, written: Vec::new(),
-            trail: Vec::new(), way: Vec::new(), was_harmless: false, denials: 0, calls: MOST_CALLS, parts: Vec::new(), misfits: 0, told: Vec::new(), people: Vec::new(), said, steps: Vec::new(), notify,
+            trail: Vec::new(), way: Vec::new(), was_harmless: false, denials: 0, calls: MOST_CALLS, parts: Vec::new(), misfits: 0, told: Vec::new(), people: Vec::new(), strangers: Vec::new(), searches: Vec::new(), said, steps: Vec::new(), notify,
         }
     }
 
