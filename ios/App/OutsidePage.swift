@@ -74,7 +74,15 @@ struct OutsidePage: View {
 extension OwnWay {
     /// How it is doing, for the page "Dışarıda" and for the line about it on the page "Ayarlar".
     func shown(isMacThere: Bool) -> OutsideState {
-        OutsideState(power: isOn ? .on : .off, door: door, network: network, isMacThere: isMacThere, hasOtherNetwork: hasOtherNetwork, problem: nil)
+        OutsideState(power: isOn ? .on : .off, offBecause: offBecause, door: door, network: network, isMacThere: isMacThere, hasOtherNetwork: hasOtherNetwork, problem: nil)
+    }
+
+    private var offBecause: OutsideState.OffReason {
+        switch standing {
+        case .replaced: .otherVPN
+        case .notStarted: .stopped
+        case nil, .on, .switchedOff, .neverSetUp: .hisChoice
+        }
     }
 
     private var door: OutsideState.Door {

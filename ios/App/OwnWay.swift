@@ -23,8 +23,26 @@ final class OwnWay {
     var isReady: Bool { isOn && state.hasWay }
     /// Whether something else than this tunnel, such as Tailscale's app, brings this phone and the Mac together.
     private(set) var hasOtherNetwork = false
+    /// Why it is as it is. Nil until iOS has said so.
+    private(set) var standing: Standing?
+
+    enum Standing: String {
+        case on
+        case switchedOff = "switched off here"
+        /// iOS runs one VPN at a time. Whoever enables another one has this one disabled, and nothing brings it back by itself.
+        case replaced = "another VPN took its place"
+        case notStarted = "not started"
+        case neverSetUp = "never set up"
+
+        /// `turnOff` takes away both, and another VPN only that it is enabled.
+        init(isOn: Bool, isEnabled: Bool, isOnDemand: Bool) {
+            self = isOn ? .on : isEnabled ? .notStarted : isOnDemand ? .replaced : .switchedOff
+        }
+    }
 
     @ObservationIgnored var onChange: () -> Void = {}
+    /// Hears each new standing once.
+    @ObservationIgnored var onStanding: (Standing) -> Void = { _ in }
     @ObservationIgnored private var manager: NETunnelProviderManager?
     /// What apps the phone has, as the engine writes them. It takes a while and changes seldom.
     @ObservationIgnored private var knownApps: String?
@@ -67,6 +85,7 @@ final class OwnWay {
         // it is asked for again when iOS says that the tunnel is down
         let hasOtherNetwork = !isOn && PrivateNetwork.addresses.contains { $0 != ownAddress }
         if hasOtherNetwork != self.hasOtherNetwork { self.hasOtherNetwork = hasOtherNetwork }
+        await findStanding()
         guard isOn != self.isOn || state != self.state else { return }
         (self.isOn, self.state) = (isOn, state)
         if isOn, let record {
@@ -74,6 +93,23 @@ final class OwnWay {
             introduce(record, isCurrent: { true })
         }
         onChange()
+    }
+
+    private func findStanding() async {
+        let new: Standing
+        if let manager {
+            // somebody else may have changed it since it was read
+            guard (try? await manager.loadFromPreferences()) != nil else { return }
+            // on its way it is neither
+            guard ![.connecting, .reasserting, .disconnecting].contains(manager.connection.status) else { return }
+            new = Standing(isOn: manager.connection.status == .connected, isEnabled: manager.isEnabled, isOnDemand: manager.isOnDemandEnabled)
+        } else {
+            guard let all = try? await NETunnelProviderManager.loadAllFromPreferences(), all.isEmpty else { return }
+            new = .neverSetUp
+        }
+        guard new != standing else { return }
+        standing = new
+        onStanding(new)
     }
 
     private func refreshDiagnostics() async {

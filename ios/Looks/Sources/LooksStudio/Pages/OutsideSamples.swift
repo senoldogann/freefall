@@ -8,6 +8,8 @@ enum OutsideSamples {
         [
             PageSample("outside", bar: .back) { page(.on, .open, .joined, isMacThere: true, nil) },
             PageSample("outside-off", bar: .back) { page(.off, .waitingForMac, .loginNeeded, isMacThere: true, nil) },
+            PageSample("outside-replaced", bar: .back) { page(.off, .waitingForMac, .loginNeeded, isMacThere: true, nil, offBecause: .otherVPN) },
+            PageSample("outside-stopped", bar: .back) { page(.off, .waitingForMac, .loginNeeded, isMacThere: false, nil, offBecause: .stopped) },
             PageSample("outside-refused", bar: .back) { page(.off, .waitingForMac, .loginNeeded, isMacThere: false, "iOS VPN iznini vermedi. Yeniden açıp İzin Ver'i seç.") },
             PageSample("outside-turning", bar: .back) { page(.turningOn, .waitingForMac, .loginNeeded, isMacThere: true, nil) },
             PageSample("outside-login", bar: .back) { page(.on, .opening, .loginNeeded, isMacThere: true, nil) },
@@ -17,7 +19,7 @@ enum OutsideSamples {
         ]
     }
 
-    private static func page(_ power: OutsideState.Power, _ door: OutsideState.Door, _ network: OutsideState.Network, isMacThere: Bool, _ problem: String?) -> OutsideScreen {
-        OutsideScreen(state: OutsideState(power: power, door: door, network: network, isMacThere: isMacThere, hasOtherNetwork: isMacThere, problem: problem), actions: .none)
+    private static func page(_ power: OutsideState.Power, _ door: OutsideState.Door, _ network: OutsideState.Network, isMacThere: Bool, _ problem: String?, offBecause: OutsideState.OffReason = .hisChoice) -> OutsideScreen {
+        OutsideScreen(state: OutsideState(power: power, offBecause: offBecause, door: door, network: network, isMacThere: isMacThere, hasOtherNetwork: isMacThere, problem: problem), actions: .none)
     }
 }
