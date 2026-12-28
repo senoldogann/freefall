@@ -146,6 +146,14 @@ final class Assistant {
     @ObservationIgnored private var closing = Closing.unknown
     /// Pauses longer than the clear path's, after which he went on: what stood there, and how long.
     @ObservationIgnored private var pauses: [(Closing, Int)] = []
+    /// Stretches of voice in the sentence at hand, and the one still going on. Times only, never what was said.
+    @ObservationIgnored private var voiceStretches: [(from: ContinuousClock.Instant, to: ContinuousClock.Instant)] = []
+    @ObservationIgnored private var voiceSince: ContinuousClock.Instant?
+    /// When the written words last changed in the sentence at hand.
+    @ObservationIgnored private var lastWordAt: ContinuousClock.Instant?
+    /// The pauses line of the last hand-over, held while a voice again could still be heard where listening goes on
+    /// after the answer. Where the microphone is paused nobody hears one, and the number is left out, not listened for.
+    @ObservationIgnored private var pausesLine: (line: String, handedAt: ContinuousClock.Instant)?
     /// The microphone is open after an answer, which stays on the screen until he says something.
     private(set) var isListeningOn = false
     /// The request at hand was said and not written.
@@ -715,12 +723,15 @@ final class Assistant {
             var hasEnded = false
             isClear = false
             pauses = []
+            (voiceStretches, voiceSince, lastWordAt) = ([], nil, nil)
             var lastVoice = ear.lastVoice
+            // listening on after an answer is the one place a voice again can be heard; a new call is the call itself
+            let listeningOn = isListeningOn
             let reading = Task {
                 do {
                     var last = ""
                     for try await text in words where text != last {
-                        (last, lastNews) = (text, .now)
+                        (last, lastNews, lastWordAt) = (text, .now, .now)
                         if isListeningOn { takeUp() }
                         hear(text)
                     }
@@ -736,7 +747,15 @@ final class Assistant {
                 if ear.lastVoice > lastVoice {
                     let pause = ear.lastVoice - lastVoice
                     if pause > .milliseconds(400), !heard.isEmpty, !isListeningOn { pauses.append((closing, Int(pause / .milliseconds(1)))) }
+                    // the first voice heard while listening on, if it is soon after the hand-over, goes into its line
+                    if listeningOn, ear.level > Ear.voice { heardAgain(at: ear.lastVoice) }
                     lastVoice = ear.lastVoice
+                }
+                if ear.level > Ear.voice {
+                    if voiceSince == nil { voiceSince = .now }
+                } else if let since = voiceSince {
+                    voiceStretches.append((from: since, to: .now))
+                    voiceSince = nil
                 }
                 try? await Task.sleep(for: .milliseconds(20))
             }
@@ -790,16 +809,42 @@ final class Assistant {
         island.show(IslandState(phase: .listening, text: text, altitude: altitude, inquiry: nil, outfit: Wardrobe.outfit, doing: nil))
     }
 
+    /// A voice was heard while listening on after the answer. Soon after the hand-over it may be the same thought.
+    private func heardAgain(at voice: ContinuousClock.Instant) {
+        guard let held = pausesLine else { return }
+        let again = HandOver(voice: [], lastWord: nil, nextVoice: Int((voice - held.handedAt) / .milliseconds(1))).again
+        sendPausesLine(again: again)
+    }
+
+    private func sendPausesLine(again: Int?) {
+        guard let held = pausesLine else { return }
+        pausesLine = nil
+        link.send(.note(held.line + (again.map { " again=\($0)" } ?? "")))
+    }
+
     fileprivate func handOver() {
         tellTimes()
         if wasSpoken { link.send(.note(ear.loudnessNote)) }
-        // counted for a week before any pause is shortened: numbers and classes, never a word of his
+        // counted for a week before any pause is shortened: numbers and classes, never a word of his. The line waits
+        // while a voice again could still be heard listening on after the answer; nothing listens longer for it
         if !heard.isEmpty, wasSpoken {
+            sendPausesLine(again: nil)
+            let now = ContinuousClock.now
             let counted = [Closing.closed, .open, .unknown].compactMap { kind -> String? in
                 let mine = pauses.filter { $0.0 == kind }
                 return mine.isEmpty ? nil : "\(kind.rawValue)=\(mine.count)/\(mine.reduce(0) { $0 + $1.1 })"
             }
-            link.send(.note("pauses \(counted.joined(separator: " "))\(counted.isEmpty ? "" : " ")end=\(closing.rawValue) clear=\(isClear) quiet=\(Int((ContinuousClock.now - ear.lastVoice) / .milliseconds(1)))"))
+            let stretches = voiceStretches + (voiceSince.map { [(from: $0, to: now)] } ?? [])
+            let numbers = HandOver(
+                voice: stretches.map { (from: Int(($0.from - now) / .milliseconds(1)), to: Int(($0.to - now) / .milliseconds(1))) },
+                lastWord: lastWordAt.map { Int(($0 - now) / .milliseconds(1)) }, nextVoice: nil
+            )
+            let trail = numbers.trail.map { " trail=\($0)" } ?? ""
+            pausesLine = ("pauses \(counted.joined(separator: " "))\(counted.isEmpty ? "" : " ")end=\(closing.rawValue) clear=\(isClear) quiet=\(Int((now - ear.lastVoice) / .milliseconds(1))) voiced=\(numbers.voiced)\(trail)", now)
+            Task {
+                try? await Task.sleep(for: .seconds(3))
+                if pausesLine?.handedAt == now { sendPausesLine(again: nil) }
+            }
         }
         lastTurn = .now
         guard !heard.isEmpty else {
