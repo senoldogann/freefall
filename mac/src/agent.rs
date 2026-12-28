@@ -36,7 +36,6 @@ use crate::core::ledger::State;
 use crate::core::links;
 use crate::core::narrate::{Doing, doing, narrate};
 use crate::core::order::{self, Order};
-use crate::core::proof as core_proof;
 use crate::core::prompt::{self, View};
 use crate::core::schedule;
 use crate::core::screen::{self, HOME_SCREEN, Role, Screen};
@@ -802,7 +801,7 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
             }
             Action::Expect(text) => {
                 self.expect(&text).await?;
-                if core_proof::says_it_failed_with(&self.now, &text, &self.wrote()) {
+                if self.is_refused(&text) {
                     return refuse(format!("the app says that it did not work with \"{text}\""));
                 }
                 self.is_unseen &= !self.is_evident(&text);

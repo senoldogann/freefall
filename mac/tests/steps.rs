@@ -413,6 +413,16 @@ async fn what_the_app_says_is_gone_is_not_taken_for_done() {
     assert_eq!((world.facts(), report.outcome), (vec!["14:15".to_owned()], Outcome::Done("14:15'e aldım.".into())));
 }
 
+/// A message that somebody has sent him may read like one, too, and is only read here.
+#[tokio::test(start_paused = true)]
+async fn what_somebody_else_wrote_is_no_failure_of_the_app() {
+    let scene = "== net.whatsapp.WhatsApp WhatsApp\n# liste\ntitle Sohbetler\nbutton Ayşe -> ayşe\n# ayşe\nback Geri\ntitle Ayşe\ntext Olmadı, lütfen başka bir gün söyle\nfield Mesaj\n";
+    let world = World::staged(Scene::read(scene), &[], &[], Pace { answer: Duration::from_millis(12), blank: Duration::ZERO });
+    let mut team = Team::new(&["open \"WhatsApp\"", "tap \"Ayşe\"", "expect \"lütfen başka bir gün\"", "done \"Yazmış.\""], &["asked"]);
+    let report = carry_out(&world, "Ayşe başka gün istemiş mi bak", Vec::new(), &mut team).await;
+    assert_eq!((report.outcome, report.thoughts), (Outcome::Done("Yazmış.".into()), 1));
+}
+
 /// What he wrote himself may read like a failure once it stands in the talk.
 #[tokio::test(start_paused = true)]
 async fn his_own_words_are_no_failure_of_the_app() {

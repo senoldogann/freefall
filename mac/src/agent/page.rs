@@ -174,6 +174,13 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         }
     }
 
+    /// Whether the app says of this that it did not work, on the page on which something was just pressed. On another page it is only read.
+    pub(super) fn is_refused(&self, text: &str) -> bool {
+        let headings = |screen: &Screen| screen.items.iter().filter(|item| item.role == Role::Title).map(|item| item.label.clone()).collect::<Vec<_>>();
+        let before = self.moving.as_ref().map(|moving| &moving.from).or(self.pressed_on.as_ref());
+        before.is_some_and(|before| headings(before) == headings(&self.now) && proof::says_it_failed_with(&self.now, &proof::new_words(before, &[]), text, &self.wrote()))
+    }
+
     /// What was written before the last press that something may come of for good, and since.
     pub(super) fn wrote(&self) -> Vec<String> {
         self.pressed_on.as_ref().map(proof::in_fields).unwrap_or_default().into_iter().chain(self.written.iter().cloned()).collect()

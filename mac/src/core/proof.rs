@@ -151,8 +151,8 @@ pub fn says_it_failed(screen: &Screen, before: &[String], written: &[String]) ->
 }
 
 /// Whether the app says of just this that it did not work: "13:30 was given to somebody else, please choose another time".
-pub fn says_it_failed_with(screen: &Screen, text: &str, written: &[String]) -> bool {
-    new_words(screen, &[]).iter().any(|said| fold(said).contains(&fold(text)) && is_failure(said, written))
+pub fn says_it_failed_with(screen: &Screen, before: &[String], text: &str, written: &[String]) -> bool {
+    new_words(screen, before).iter().any(|said| fold(said).contains(&fold(text)) && is_failure(said, written))
 }
 
 fn is_failure(text: &str, written: &[String]) -> bool {
