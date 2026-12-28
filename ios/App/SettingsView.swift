@@ -28,6 +28,7 @@ struct SettingsView: View {
             .navigationDestination(for: SettingsPlace.self) { place in
                 switch place {
                 case .outside: OutsidePage(ownWay: assistant.ownWay)
+                case .ownKey: OwnKeyPage(mind: assistant.mind)
                 case .appearance: AppearanceView()
                 case .voice: VoicePage(assistant: assistant)
                 case .brain: BrainPage(brains: assistant.brains, isMacThere: assistant.isMacThere)
@@ -55,9 +56,9 @@ struct SettingsView: View {
     private func state(at date: Date) -> SettingsState {
         let trust = assistant.trust.current(at: date)
         return SettingsState(
-            connection: Connection(assistant.ownWay.shown(isMacThere: assistant.isMacThere)),
+            connection: Connection(assistant.ownWay.shown(isMacThere: assistant.isMacThere, alone: assistant.shownAlone, mind: assistant.mind.shown)),
             look: look, isLoud: isLoud, voice: voice.name,
-            brain: assistant.brains.used?.provider.name,
+            brain: assistant.alone.isOn ? assistant.mind.shown : assistant.brains.used?.provider.name,
             remembered: assistant.memory.rows.count,
             asking: Asking(mode: trust.mode.name, isFullTrust: trust.mode == .full),
             permissions: phone.permissions,
@@ -165,7 +166,7 @@ private struct PlansPage: View {
 
     var body: some View {
         let book = assistant.planBook
-        PlansScreen(plans: book.listing, removal: book.note, isMacThere: assistant.isMacThere, isEditing: isEditing) { one in
+        PlansScreen(plans: book.listing, removal: book.note, isMacThere: assistant.isMacThere, isAlone: assistant.alone.isOn, isEditing: isEditing) { one in
             doomed = book.rows.first { $0.forLater == one }
         }
         .toolbar { EditingItem(isEmpty: book.rows.isEmpty || !book.canRemove, isEditing: $isEditing) }

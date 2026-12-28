@@ -14,7 +14,7 @@ struct MemoryTests {
         ("izmir’de", ["3"]), ("aralık", ["1", "2"]), ("sütlü müzik", []),
     ])
     func found(search: String, ids: [String]) {
-        #expect(MemoryState(isMacThere: true, entries: entries, search: search).found.map(\.id) == ids)
+        #expect(MemoryState(isMacThere: true, isAlone: false, entries: entries, search: search).found.map(\.id) == ids)
     }
 
     @Test("what differs every time is said in words where that is certain", arguments: [

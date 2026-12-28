@@ -83,9 +83,13 @@ final class Assistant {
         didSet {
             guard trust != oldValue else { return }
             trust.save()
-            link.send(.settings(WireSettings(trust)))
+            link.send(.settings(WireSettings(trust, worksAlone: alone.isOn)))
         }
     }
+    /// Whether he wants no Mac.
+    private(set) var alone = Alone.load() { didSet { if alone != oldValue { alone.save() } } }
+    /// Nobody but this phone does anything: there was never a Mac, or he wants none.
+    private var isByItself: Bool { link.pairing == .missing || alone.isOn }
 
     @ObservationIgnored let link = Link()
     @ObservationIgnored private let ear = Ear()
@@ -102,6 +106,8 @@ final class Assistant {
     @ObservationIgnored let ownWay = OwnWay()
     /// Where no Mac was ever paired, the agent works in this app.
     @ObservationIgnored let here = Here()
+    /// Who thinks for it.
+    @ObservationIgnored let mind = OwnMind(engine: .here, shelf: .keychain, defaults: .standard)
     @ObservationIgnored private var locked: ContinuousClock.Instant?
     /// iOS says so a moment before it is so. Asked each time and not kept from the start: this is made in `App.init`, where there is no
     /// `UIApplication` yet, and nobody answers no (OneSignal-iOS-SDK #1677). So every phone counted as locked (2026-12-26).
@@ -120,7 +126,7 @@ final class Assistant {
     /// When it last began or ceased to listen.
     @ObservationIgnored private var lastTurn = ContinuousClock.now
     /// What the Mac was told to do and has not reported on.
-    @ObservationIgnored private var errand: Errand? { didSet { if errand == nil { lostAt = nil } } }
+    private var errand: Errand? { didSet { if errand == nil { lostAt = nil } } }
     /// Asks now and then whether the Mac that has it is still there.
     @ObservationIgnored private var watching: Task<Void, Never>?
     /// Whether a Mac may have it already.
@@ -133,7 +139,7 @@ final class Assistant {
     /// The request or job that was stopped last. A Mac that did not hear it is told again.
     @ObservationIgnored private var stopped: String?
     /// The request that the Mac has while the line to it is gone. What he says next may be about it, and its result may come later.
-    @ObservationIgnored private var left: Errand?
+    private var left: Errand?
     /// He has had something else done since, and no Mac has heard of it.
     @ObservationIgnored private var hasMovedOn = false
     /// The result that is being told. Nothing else is shown until that is over.
@@ -193,7 +199,16 @@ final class Assistant {
         hands.people.ask = { [weak self] in await self?.decide($0, until: $1) }
         hands.people.onNote = { [link] in link.send(.note($0)) }
         showLastSeen()
-        link.onMessage = { [weak self] in self?.take($0) }
+        link.onMessage = { [weak self] message in
+            guard let self else { return }
+            guard self.alone.isOn else { return self.take(message) }
+            switch message.type {
+            case .leaving: self.alone.hasMacHeard = true
+            // for somebody who wants a Mac. What it has just carried out, or asks while it ends that, is heard all the same
+            case .job, .notices: break
+            default: self.take(message)
+            }
+        }
         link.onWork = { [weak self] origin, id, op in self?.work(id, op, from: origin) }
         link.onIntroduction = { [weak self] record in
             guard let self else { return }
@@ -204,11 +219,17 @@ final class Assistant {
         link.onReplacement = { [weak self] in self?.pairingChanged() }
         ownWay.onChange = { [weak self] in self?.ownWayChanged() }
         here.onMessage = { [weak self] in self?.take($0) }
-        here.isAlone = { [link] in link.pairing == .missing }
+        here.onKnown = { [weak self] in self?.isUnderstood($0) }
+        // one that was told to go may still be in the phone
+        here.isAlone = { [weak self] in self.map { $0.isByItself && !$0.link.isConnected } ?? false }
+        link.isLeftAlone = { [weak self] in self.map { $0.alone.isOn && $0.alone.hasMacHeard } ?? false }
         here.isReady = { [weak self] in self?.canWork == true }
         here.work = { [ownWay] in await ownWay.work($0) }
         here.apps = { [ownWay] in await ownWay.apps() }
         here.place = { try BookPlace.open(folder: .applicationSupportDirectory.appending(path: "Agent"), entry: .keychain) }
+        here.thinker = { [mind] in mind.prepare() }
+        mind.onDrop = { [weak self] in if self?.here.request != nil { self?.stop() } }
+        mind.openBook = { [here] in here.openBook() }
         here.onNote = { [link] in link.send(.note($0)) }
         memory.onCorrection = { [weak self] in self?.link.send(.memory($0)) }
         brains.onWish = { [weak self] in self?.link.send(.brain($0)) }
@@ -274,7 +295,7 @@ final class Assistant {
         isListeningOn = false
         turnToOwner()
         wasSpoken = true
-        link.send(.listening)
+        sayThatHeMaySpeak()
         let turn = lastTurn
         do {
             guard island.isShown || UIApplication.shared.applicationState != .background else { throw Ear.Failure.unseen }
@@ -387,7 +408,7 @@ final class Assistant {
     func explain(_ error: any Error) { status = Self.reason(for: error) }
 
     /// Whether anybody can bring another app to the front: a Mac that is in the phone, or the phone's own tunnel.
-    var isScreenInReach: Bool { isMacThere && (!link.isCall || canWork) }
+    var isScreenInReach: Bool { isByItself ? canWork : isMacThere && (!link.isCall || canWork) }
 
     /// Whether the phone's own tunnel can do anything now. Whoever holds a locked phone is not let in by this way either.
     private var canWork: Bool { ownWay.isReady && !isLocked }
@@ -439,7 +460,10 @@ final class Assistant {
     }
 
     /// The Mac knows which app was in front before this one.
-    func stepAside() { link.send(.stepAside) }
+    func stepAside() {
+        guard isByItself else { return link.send(.stepAside) }
+        Task { _ = await ownWay.work(#"{"op":"bring_back"}"#) }
+    }
 
     /// Whoever speaks again does not want to hear the rest of the last answer.
     fileprivate func turnToOwner() {
@@ -447,6 +471,7 @@ final class Assistant {
         lastTurn = .now
         fallSilent()
         (followUps, followUpBegan, wasSpoken, byPhrase) = (0, nil, false, false)
+        here.forget()
         heard = ""
         show(.listening, "")
     }
@@ -569,7 +594,7 @@ final class Assistant {
     private func listenOn(hasWorked: Bool, orRestFor time: Duration) async {
         let followUp = FollowUp(
             isWanted: Self.listensOn, wasSpoken: wasSpoken, count: followUps, wasInVain: !hasWorked, hasJob: job != nil, isLocked: isLocked,
-            isJudgeThere: link.isConnected, isOtherSoundPlaying: AVAudioSession.sharedInstance().isOtherAudioPlaying
+            isJudgeThere: link.isConnected || (alone.isOn && canWork && mind.canThink), isOtherSoundPlaying: AVAudioSession.sharedInstance().isOtherAudioPlaying
         )
         // behind other apps iOS ends whoever records without an island
         guard followUp.isDue, island.isShown || UIApplication.shared.applicationState == .active else { return rest(for: time) }
@@ -608,7 +633,7 @@ final class Assistant {
         lastAnswer = (phase, heard, status)
         (wasSpoken, followUps, followUpBegan, heard) = (true, followUps + 1, .now, "")
         lastTurn = .now
-        link.send(.listening)
+        sayThatHeMaySpeak()
         show(.listening, "")
     }
 
@@ -838,6 +863,16 @@ final class Assistant {
         return Ending(isEmpty: isListeningOn || heard.isEmpty, isClear: isClear, sinceWord: now - lastNews, sinceVoice: now - ear.lastVoice, isQuiet: ear.level < Ear.voice, patience: patience).isOver
     }
 
+    private func sayThatHeMaySpeak() {
+        link.send(.listening)
+        here.listens(mode: trust.current(at: .now).mode)
+    }
+
+    /// Nobody has to think about it. He may have said more since.
+    private func isUnderstood(_ text: String) {
+        if phase == .listening, text == heard { isClear = true }
+    }
+
     /// Everything that happens with every new word.
     fileprivate func hear(_ text: String) {
         // the last words of a sentence can come after its end, and would bring its island back
@@ -850,7 +885,10 @@ final class Assistant {
         let isKnown = order(for: text).map(hands.can) ?? false
         isClear = isKnown
         // what the phone does by itself the Mac need not think about. Without a call it may not be meant for us, so nothing opens before all of it is said
-        if !isKnown, followUps == 0 { link.send(.hearing(text, byPhrase: byPhrase)) }
+        if !isKnown, followUps == 0 {
+            link.send(.hearing(text, byPhrase: byPhrase))
+            here.hears(text, mode: trust.current(at: .now).mode)
+        }
         island.show(IslandState(phase: .listening, text: text, altitude: altitude, inquiry: nil, outfit: Wardrobe.outfit, doing: nil))
     }
 
@@ -919,6 +957,7 @@ final class Assistant {
         // what may have been said to somebody else is judged first, unless nothing comes of it
         guard let order, followUps == 0 || order.changesNothing else { return passOn() }
         guard hands.can(order) else { return passOn(order, nil) }
+        here.forget()
         hearing = Task {
             let clock = ContinuousClock()
             let start = clock.now
@@ -941,7 +980,7 @@ final class Assistant {
 
     /// The phone could not do it by itself.
     private func passOn(_ order: Order, _ why: Hands.Failure?) {
-        guard case .weather = order, link.pairing == .missing else { return passOn() }
+        guard case .weather = order, isByItself, !(alone.isOn && canWork && mind.canThink) else { return passOn() }
         phase = .working
         finish(.failed, Gone.weather(why))
     }
@@ -953,7 +992,7 @@ final class Assistant {
         (self.errand, wasSent, wasTaken, lostAt) = (errand, false, false, nil)
         mouth.holdBreath()
         show(.working, heard)
-        if here.isAlone() { doHere(errand) } else if link.isConnected { hand(errand) } else { waitForMac() }
+        if alone.isOn || here.isAlone() { doHere(errand) } else if link.isConnected { hand(errand) } else { waitForMac() }
     }
 
     /// Longer than anything the hands do (`OwnWay.patience`).
@@ -965,7 +1004,7 @@ final class Assistant {
         waiting = Task {
             // one that he has just stopped comes to its end first: the hands may still be at something
             let start = ContinuousClock.now
-            while here.request != nil, !Task.isCancelled, ContinuousClock.now - start < Self.timeToEnd {
+            while here.request != nil || (alone.isOn && link.isConnected), !Task.isCancelled, ContinuousClock.now - start < Self.timeToEnd {
                 try? await Task.sleep(for: .milliseconds(50))
                 if ContinuousClock.now - start > .seconds(1), status == errand.text { show(.working, "Öncekini bitiriyorum") }
             }
@@ -978,12 +1017,27 @@ final class Assistant {
             }
             switch beginning {
             case .begun, .takenBack: break
-            // a Mac was paired in this moment. Nothing was done yet, so it may have it
-            case .notAlone: if link.isConnected { hand(errand) } else { waitForMac() }
-            case .notReady where isLocked: finish(.failed, "Telefon kilitli. Kilidini açıp yeniden söyle.")
+            // nobody can tell any more whether it was meant for us
+            case .notAlone, .notReady, .beyondIt:
+                guard alone.isOn, followUps > 0 else { return sayWhyNot(beginning, errand) }
+                self.errand = nil
+                dropFollowUp()
             case .busy: finish(.failed, "Önceki iş bir türlü bitmedi. Freefall'ı kapatıp yeniden aç.")
-            case .notReady, .beyondIt: stopWaiting()
             }
+        }
+    }
+
+    /// Why a request was not begun here. A Mac may have it if there is one.
+    private func sayWhyNot(_ beginning: Here.Beginning, _ errand: Errand) {
+        switch beginning {
+        case .notAlone where alone.isOn: finish(.failed, Alone.Lack.macStillThere.text)
+        // a Mac was paired in this moment. Nothing was done yet, so it may have it
+        case .notAlone: if link.isConnected { hand(errand) } else { waitForMac() }
+        case .notReady where isLocked: finish(.failed, "Telefon kilitli. Kilidini açıp yeniden söyle.")
+        case .notReady where alone.isOn: finish(.failed, (ownWay.state.isShutOut && !ownWay.state.hasWay ? Alone.Lack.shutOut : .hands).text)
+        case .beyondIt where alone.isOn: finish(.failed, Alone.Lack.thought.text)
+        case .notReady, .beyondIt: stopWaiting()
+        case .begun, .takenBack, .busy: break
         }
     }
 
@@ -1062,11 +1116,52 @@ final class Assistant {
         finish(.failed, Gone.text(isJob: isOfJob, wasSent: wasSent, wasTaken: wasTaken, hasMac: link.pairing != .missing))
     }
 
+    /// Why the Mac cannot be sent away now. Nil if it can.
+    var whyNotAlone: String? {
+        if errand != nil || left != nil || job != nil { return "Mac'in bir iş yapıyor. Bitince açabilirsin." }
+        guard ownWay.isReady else { return "Önce “Dışarıda da çalış” açık ve telefonun kapısı açılmış olmalı." }
+        guard link.pairing == .missing || link.canCall else { return "Önce Tailscale ağına giriş yap, yoksa Mac'ini geri çağıramam." }
+        return mind.canThink ? nil : "Önce kendi anahtarını ver, yoksa düşünme isteyen hiçbir işi yapamam."
+    }
+
+    /// Why the Mac cannot be had back now.
+    private var whyNotBack: String? {
+        // two of them must not press on one screen
+        if here.request != nil { return "Bir iş yapıyorum. Bitince kapatabilirsin." }
+        return !alone.hasMacHeard || link.pairing == .missing || link.canCall ? nil : "Mac'ini geri çağırabilmem için “Dışarıda da çalış” açık olmalı."
+    }
+
+    /// How the switch "Mac olmadan çalış" stands.
+    var shownAlone: OutsideState.Alone {
+        guard alone.isOn else { return whyNotAlone.map { .impossible($0) } ?? .off }
+        if let whyNotBack { return .kept(whyNotBack) }
+        guard !alone.hasMacHeard else { return .on }
+        return .beginning(isMacThere ? "Mac'in telefondan çıkıyor. Uzun sürerse Mac'teki Freefall eskidir, onu da güncelle." : "Mac'in bunu henüz duymadı. Açılınca söylerim, o ana kadar planlarını yapabilir.")
+    }
+
+    /// Has the phone do everything by itself. The Mac hears it now, or as soon as it comes.
+    func leaveMac() {
+        guard !alone.isOn, whyNotAlone == nil else { return }
+        alone = Alone(isOn: true, hasMacHeard: link.pairing == .missing)
+        // what he has stopped, the Mac still has to hear
+        (notices, hasMovedOn) = ([], false)
+        if link.isConnected { link.send(.settings(WireSettings(trust.current(at: .now), worksAlone: true))) } else { link.open() }
+    }
+
+    /// The Mac may come in again. It does so when it is called.
+    func takeMacBack() {
+        guard alone.isOn, whyNotBack == nil else { return }
+        alone = .no
+        if link.isConnected { link.send(.settings(WireSettings(trust.current(at: .now), worksAlone: false))) } else { link.open() }
+    }
+
     private func pairingChanged() {
         // what is being done in this app has nothing to do with a Mac, and no Mac may do it once more
         let hadOldWork = here.request == nil && (shownJob != nil || left != nil || (errand != nil && wasSent) || (phase == .asking && deciding == nil))
         job = nil
         stopped = nil
+        // the new one has not heard it
+        if alone.isOn { alone.hasMacHeard = false }
         // another Mac must not do again what the one before may have done
         (left, hasMovedOn) = (nil, false)
         toldAddress = nil
@@ -1097,7 +1192,11 @@ final class Assistant {
             ownWayChanged()
             // before anything else, because the Mac works on the app that is in front
             visitor.macCame()
-            link.send(.settings(WireSettings(trust.current(at: .now))))
+            // one that is to go has to hear what he stopped, too, or it would go on with that some day
+            if alone.isOn, let stopped { link.send(.stop(stopped)) }
+            link.send(.settings(WireSettings(trust.current(at: .now), worksAlone: alone.isOn)))
+            // it leaves as soon as it has read this, and everything else is only for one that stays
+            if alone.isOn { return }
             if let address = PrivateNetwork.address { link.send(.place(address, port: ownWay.state.port)) }
             // before what he has asked for since, or it would end that
             if let stopped { link.send(.stop(stopped)) }
@@ -1107,6 +1206,8 @@ final class Assistant {
             // nothing goes on while he speaks
             if phase == .listening { link.send(.listening) }
         }
+        // no request waits for one that is not wanted
+        if alone.isOn { return }
         job?.need = nil
         // what the phone does or asks by itself has no need of the Mac, even while a job of the Mac is under way
         guard here.request == nil, phase == .working || phase == .asking, errand != nil || shownJob != nil else { return }
@@ -1178,13 +1279,12 @@ final class Assistant {
         if let task = message.task, task != errand?.id.uuidString, task != job?.id, !takeLate(message, for: task) { return }
         if message.isWork, message.task != nil, message.task == errand?.id.uuidString { wasTaken = true }
         switch message.type {
-        case .hello, .ready, .pong, .bell, .introduction: break
+        case .hello, .ready, .pong, .bell, .introduction, .leaving: break
         #if DEBUG
         case .rehearse:
             if let link = message.link.flatMap(URL.init(string:)) { onRehearsal(link) }
         #endif
-        case .known:
-            if phase == .listening, text == heard { isClear = true }
+        case .known: isUnderstood(text)
         case .plans:
             let list = message.plans ?? []
             planBook.receive(list)
@@ -1471,16 +1571,26 @@ final class Assistant {
         }
     }
 
+    /// What of a question is said aloud. Whoever holds a locked phone may be somebody else, so there only that there is a question is
+    /// said: no place, no content, no name. The island still shows the whole question.
+    nonisolated static func spoken(_ inquiry: Inquiry, isLocked: Bool) -> String {
+        guard !isLocked else { return "Sana bir sorum var." }
+        let content = inquiry.content.trimmingCharacters(in: ["."])
+        return "\(inquiry.place). \(content). \(inquiry.question)"
+    }
+
     fileprivate func put(_ inquiry: Inquiry) {
         self.inquiry = inquiry
         show(.asking, inquiry.question)
-        let content = inquiry.content.trimmingCharacters(in: ["."])
-        Task { await mouth.say("\(inquiry.place). \(content). \(inquiry.question)") }
+        // the lock is read when the words are about to be said, not when the question arrived
+        Task { await mouth.say(Self.spoken(inquiry, isLocked: isLocked)) }
     }
 
     fileprivate func show(_ phase: Phase, _ text: String) {
         // whatever takes the place of a question ends it
         if phase != .asking { settle(nil) }
+        // no request came of what he said, or it is over
+        if phase != .listening, phase != .working { here.forget() }
         self.phase = phase
         status = text
         if phase != .asking { inquiry = nil }
@@ -1578,6 +1688,9 @@ extension Assistant {
         guard !phase.isBusy else { return }
         Task { await RehearsedWords.run(record: { try await mouth.record($0, as: .mert) }, tell: { link.send(.note($0)) }) }
     }
+
+    /// As if he had turned the switch "Mac olmadan çalış", whether the phone could do without a Mac or not.
+    func rehearseAlone(_ alone: Alone) { self.alone = alone }
 
     /// Has the agent in this app do it, although there is a Mac, which has to stay out meanwhile (`tools/here.sh`). `words`: the sentence and what a
     /// made-up model answers, one after the other, parted by "|"; within an answer " // " begins a new line.

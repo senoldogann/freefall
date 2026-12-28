@@ -11,8 +11,11 @@ use super::heed::within;
 use super::{ServeError, Service, TICK, now};
 use crate::aside::Behind;
 use crate::bell::{Bell, Place};
+use crate::companion::{Companion, ToApp};
 use crate::core::schedule;
+use crate::core::settings::Settings;
 use crate::phone::{Phone, PhoneError};
+use crate::store::StoreError;
 use crate::way::{Route, Way};
 
 /// A phone that was locked for so long and has nothing to do is let go.
@@ -27,6 +30,9 @@ const HEAD_START: Duration = Duration::from_secs(8);
 /// Everything is opened again within half a second at home. Over a slow network it takes a good deal longer, and a phone that is in
 /// a lift says nothing for a while.
 const TIME_TO_OPEN: Duration = Duration::from_secs(10);
+
+/// How often it is looked whether the bell still hangs where the phone calls.
+const BETWEEN_BELLS: Duration = Duration::from_secs(5);
 
 /// While something planned is due so soon the phone is not left to itself.
 const SOON: Duration = Duration::from_secs(60);
@@ -142,6 +148,53 @@ impl Service {
         // whatever the owner did meanwhile, nobody saw it
         self.behind = Behind::unknown();
         Ok(())
+    }
+
+    /// The owner wants no Mac. The phone is neither looked for nor opened, and nothing planned is begun, until the app calls: it does that only
+    /// when he wants one again. A ring alone proves nothing and is not heard.
+    pub(super) async fn stay_out(&mut self) -> Result<(), ServeError> {
+        info!("the phone works alone, and this Mac stays out of it");
+        // whatever the owner does meanwhile, nobody sees it
+        self.behind = Behind::unknown();
+        let mut looks = tokio::time::interval(BETWEEN_BELLS);
+        loop {
+            tokio::select! {
+                line = self.bell.call() => {
+                    (self.called, self.rang) = (Some(line), Some(Instant::now()));
+                    break;
+                }
+                // the private network may come after this program, or go and come back
+                _ = looks.tick() => self.hang_bell().await,
+                Some(words) = self.rehearsals.recv() => {
+                    self.rehearsed = Some(words);
+                    // the app is opened for it, and tells again what holds
+                    (self.is_sent_away, self.rang) = (false, Some(Instant::now()));
+                    break;
+                }
+                news = within(&mut self.keeper, &mut self.lessons.1, &mut self.brains, &mut self.sign_ins.1) => self.take_in(news, &mut None, None)?,
+            }
+        }
+        info!("this Mac is wanted again");
+        Ok(())
+    }
+
+    /// Whether the phone worked alone when its app was last heard, and the app does not say now that a Mac is wanted again. Until it does nothing is begun, and
+    /// nobody stays in the phone for long.
+    pub(super) fn is_unwanted(&self, app: Option<&Companion>) -> bool {
+        self.choices.now().works_alone && app.is_none() && self.rang.is_none_or(|at| at.elapsed() >= super::TIME_TO_FIND)
+    }
+
+    /// The last word to the app before this Mac stays out. Only after it the app is sure that nobody else presses.
+    pub(super) fn take_leave(&self, app: Option<&Companion>) {
+        if let Some(app) = app {
+            app.send(ToApp::Leaving);
+        }
+    }
+
+    /// Keeps what the owner has chosen in the app.
+    pub(super) fn change(&mut self, settings: Settings) -> Result<(), StoreError> {
+        self.is_sent_away = settings.works_alone;
+        self.choices.change(settings)
     }
 }
 

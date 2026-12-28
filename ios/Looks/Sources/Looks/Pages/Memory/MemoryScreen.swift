@@ -33,6 +33,7 @@ public struct MemoryScreen: View {
 
     private var hero: HeroRow {
         switch (state.isMacThere, state.entries.isEmpty) {
+        case (false, _) where state.isAlone: HeroRow(.mac, title: "Hafızam Mac'te bekliyor", detail: "Mac olmadan çalışırken bunları kullanamam, yenisini de aklımda tutamam.", tone: .calm)
         case (true, true): HeroRow(.memory, title: "Henüz bir şey bilmiyorum", detail: "Bana söylemen yeter, aklımda tutarım.", tone: .calm)
         case (true, false): HeroRow(.memory, title: "\(state.entries.count) kayıt", detail: "Yenisini öğretmek için söylemen yeter.", tone: .calm)
         case (false, true): HeroRow(.warning, title: "Mac'ine bağlı değil", detail: "Hafıza Mac'inde durur. Bağlanınca burada görürsün.", tone: .urgent)

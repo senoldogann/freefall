@@ -71,6 +71,122 @@ struct HereTests {
         }
     }
 
+    @Test("whoever wants no Mac hears what is missing here, and no Mac is waited for")
+    func alone() async throws {
+        let hands = Hands(), here = assistant.here
+        defer { assistant.rehearseAlone(.no) }
+        try await with(hands, model: nil) {
+            assistant.rehearseAlone(Alone(isOn: true, hasMacHeard: true))
+            assistant.ask("Bu sayfada ne yazıyor")
+            try await wait(for: "an end") { !assistant.phase.isBusy }
+            #expect(assistant.phase == .failed && assistant.status == Alone.Lack.thought.text, "\(assistant.status)")
+            here.isReady = { false }
+            assistant.ask("Telefonu kilitle")
+            try await wait(for: "an end") { !assistant.phase.isBusy }
+            #expect(assistant.status == Alone.Lack.hands.text, "\(assistant.status)")
+            // it has been told, and may still be pressing
+            here.isAlone = { false }
+            assistant.ask("Telefonu kilitle")
+            try await wait(for: "an end") { !assistant.phase.isBusy }
+            #expect(assistant.status == Alone.Lack.macStillThere.text && hands.asked.isEmpty, "\(assistant.status)")
+        }
+    }
+
+    @Test("without a way into the phone the Mac is not sent away, and it can always be had back")
+    func switching() {
+        defer { assistant.rehearseAlone(.no) }
+        #expect(assistant.whyNotAlone != nil)
+        assistant.leaveMac()
+        #expect(!assistant.alone.isOn)
+        assistant.rehearseAlone(Alone(isOn: true, hasMacHeard: false))
+        // no Mac has heard it, so the page does not say that all is done
+        guard case .beginning = assistant.shownAlone else { Issue.record("\(assistant.shownAlone)"); return }
+        #expect(Alone.load() == assistant.alone)
+        assistant.takeMacBack()
+        #expect(Alone.load() == .no)
+    }
+
+    @Test("what he looks at is read while he speaks, and not again once he is done")
+    func readAhead() async throws {
+        let hands = Hands(), here = assistant.here, model = try RehearsedModel(says: [#"answer "Bu sayfa boş.""#], after: .zero)
+        defer { model.end() }
+        let reads = { hands.asked.count { $0.hasPrefix(#"{"op":"read_front""#) } }
+        try await with(hands, model: await model.address()) {
+            here.listens(mode: .smart)
+            try await wait(for: "a look") { reads() == 1 }
+            let beginning = await here.begin(Errand(text: "Bu sayfada ne yazıyor", isCalled: true, byPhrase: false), mode: .smart)
+            #expect(beginning == .begun)
+            try await wait(for: "the end of the agent") { here.request == nil }
+            #expect(model.questions == 1 && reads() == 1, "asked: \(hands.asked)")
+        }
+    }
+
+    @Test("the app he names opens once while he speaks, and only where no Mac does that")
+    func openedAhead() async throws {
+        let hands = Hands(), here = assistant.here
+        let opened = { hands.asked.count { $0.hasPrefix(#"{"op":"open","bundle_id":"com.apple.mobilenotes""#) } }
+        try await with(hands, model: nil) {
+            here.isAlone = { false }
+            here.listens(mode: .smart)
+            here.hears("Notlar'da", mode: .smart)
+            try await Task.sleep(for: .milliseconds(200))
+            #expect(hands.asked.isEmpty)
+            here.isAlone = { true }
+            here.listens(mode: .smart)
+            here.hears("Notlar'da", mode: .smart)
+            try await wait(for: "the app") { opened() == 1 }
+            here.hears("Notlar'da yeni bir", mode: .smart)
+            try await Task.sleep(for: .milliseconds(200))
+            #expect(opened() == 1, "\(hands.asked)")
+        }
+    }
+
+    @Test("nothing that was begun for a sentence is left for the next one")
+    func nothingLeft() async throws {
+        let hands = Hands(), here = assistant.here
+        let count = { (op: String) in hands.asked.count { $0.hasPrefix(#"{"op":"\#(op)""#) } }
+        try await with(hands, model: nil) {
+            // the hands are slow, and he takes it back while the first look goes on: the app that waits behind it stays closed
+            here.work = { op in
+                let reply = hands.work(op)
+                try? await Task.sleep(for: .milliseconds(150))
+                return reply
+            }
+            here.listens(mode: .smart)
+            try await wait(for: "a look") { count("read_front") == 1 }
+            here.hears("Notlar'da", mode: .smart)
+            try await Task.sleep(for: .milliseconds(50))
+            here.forget()
+            try await Task.sleep(for: .milliseconds(400))
+            #expect(count("open") == 0, "\(hands.asked)")
+            // what is written next does not begin with the page of that sentence
+            let model = try RehearsedModel(says: [#"answer "Bu sayfa boş.""#], after: .zero)
+            defer { model.end() }
+            here.rehearsedModel = await model.address()
+            here.listens(mode: .smart)
+            try await wait(for: "a look") { count("read_front") == 2 }
+            try await Task.sleep(for: .milliseconds(200))
+            assistant.ask("Bu sayfada ne yazıyor")
+            try await wait(for: "an end") { !assistant.phase.isBusy }
+            #expect(count("read_front") == 3, "\(hands.asked)")
+            try await wait(for: "the end of the agent") { here.request == nil }
+        }
+    }
+
+    @Test("what he says is understood before he is done")
+    func understoodAhead() async throws {
+        let hands = Hands(), here = assistant.here, onKnown = here.onKnown
+        defer { here.onKnown = onKnown }
+        var known: [String] = []
+        here.onKnown = { known.append($0) }
+        try await with(hands, model: nil) {
+            here.hears("Telefonu", mode: .smart)
+            here.hears("Telefonu kilitle", mode: .smart)
+            try await wait(for: "a word") { !known.isEmpty }
+            #expect(known == ["Telefonu kilitle"] && !hands.asked.contains { $0.hasPrefix(#"{"op":"perform""#) }, "\(known), asked: \(hands.asked)")
+        }
+    }
+
     @Test("a model that takes longer than anybody waits for a Mac is waited for, and answers once")
     func slowThought() async throws {
         let hands = Hands(), model = try RehearsedModel(says: [#"answer "Bu sayfa boş.""#], after: .seconds(9))

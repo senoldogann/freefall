@@ -2,6 +2,8 @@
 //! questions are those of the service. The hands are the tunnel of the app, which is told a `BridgeOp` in the same words as by a Mac, and
 //! what the service keeps besides, such as plans, habits and jobs, is not there.
 
+pub mod speaking;
+
 use std::collections::VecDeque;
 use std::time::Duration;
 
@@ -36,6 +38,7 @@ use crate::ports::Mind;
 use crate::serve::question::{OpenQuestion, expired};
 use crate::store::{Keep, Layouts, Plans, StoreError};
 use crate::watch::Until;
+use crate::web::Web;
 
 /// What the owner said, as `FromApp::Task` has it.
 pub struct Wish<'a> {
@@ -43,6 +46,8 @@ pub struct Wish<'a> {
     pub words: &'a str,
     pub is_called: bool,
     pub by_phrase: bool,
+    /// What was read while he spoke.
+    pub seen: Option<speaking::Seen>,
 }
 
 /// Where it is written down what cannot be undone, and whether that is still there after iOS has ended the app.
@@ -55,6 +60,23 @@ pub struct Shelf<'a> {
 pub struct Line<'a> {
     pub incoming: &'a mut mpsc::UnboundedReceiver<FromApp>,
     pub outgoing: &'a mpsc::UnboundedSender<ToApp>,
+}
+
+/// Who thinks, and who helps. Without a judge the owner is asked about every step that needs a yes, and without the web nothing is looked up.
+pub struct Minds<'m, 'j, M> {
+    /// A mind for the request and a fresh one for each part of a job: the first is made before anybody says yes, the rest as they are needed.
+    pub mind: &'m mut dyn FnMut() -> Option<M>,
+    /// One for the whole request: the same judge sees every part.
+    pub judge: Option<&'j mut Judge<M>>,
+    /// One for the whole request.
+    pub web: Option<Web>,
+}
+
+impl<'m, 'j, M> Minds<'m, 'j, M> {
+    /// Nobody judges and nothing is looked up, as in a test or an app without a key.
+    pub fn alone(mind: &'m mut dyn FnMut() -> Option<M>) -> Self {
+        Self { mind, judge: None, web: None }
+    }
 }
 
 /// Between two looks at the clock while a question is open.
@@ -86,10 +108,10 @@ fn is_free(line: &str, mode: Mode) -> bool {
     }
 }
 
-/// Does it and returns the one last line for the owner; everything before that goes over the line. `minds` is asked for a fresh mind at the
-/// start of the request and of each part of a job; where there is nobody yet, that is `Brain::Nobody`. `clock` has to go on while the
+/// Does it and returns the one last line for the owner; everything before that goes over the line. A fresh mind is made for the
+/// request and for each part of a job (`Minds`); where there is nobody yet, that is `Brain::Nobody`. `clock` has to go on while the
 /// phone sleeps, as the timers here do not: an open question ends by it.
-pub async fn carry_out<M: Mind>(wish: &Wish<'_>, mode: Mode, catalog: &Catalog, minds: &mut dyn FnMut() -> Option<M>, shelf: Shelf<'_>, line: Line<'_>, clock: &dyn Fn() -> Duration) -> ToApp {
+pub async fn carry_out<'a, 'm, 'j, M: Mind>(wish: &'a Wish<'a>, mode: Mode, catalog: &'a Catalog, minds: Minds<'m, 'j, M>, shelf: Shelf<'a>, line: Line<'a>, clock: &'a dyn Fn() -> Duration) -> ToApp {
     let Shelf { jobs, lasting } = shelf;
     // the app asks again for what it has not heard the end of
     if let Some(job) = jobs::find(jobs, wish.id) {
@@ -100,12 +122,15 @@ pub async fn carry_out<M: Mind>(wish: &Wish<'_>, mode: Mode, catalog: &Catalog, 
         return standing(job);
     }
     let Line { incoming, outgoing } = line;
+    let mut page = wish.seen.as_ref();
     // the same words again may be what was done already, before the app could hear of it
     if lasting == Lasting::Kept
         && let Some((old_id, title)) = may_have_done(jobs, wish.words)
     {
         let inquiry = Inquiry { question: ASK_AGAIN.into(), place: ASK_AGAIN_PLACE.into(), content: title.clone(), yes: ASK_AGAIN_YES.into() };
         if ask_again(wish.id, inquiry, &mut *incoming, outgoing, clock).await {
+            // he may have gone anywhere while he was asked
+            page = None;
             if let Err(error) = jobs::end(jobs, &old_id, REPLACED, false) {
                 warn!(%error, "how it ended is not in the book");
             }
@@ -118,11 +143,11 @@ pub async fn carry_out<M: Mind>(wish: &Wish<'_>, mode: Mode, catalog: &Catalog, 
     let (sender, pump) = BridgeSender::new();
     let (stop, stopped) = watch::channel(false);
     let mut app = App {
-        id: wish.id, words: wish.words, mode, catalog, minds, jobs, lasting,
+        id: wish.id, words: wish.words, mode, catalog, minds, page, jobs, lasting,
         incoming, outgoing, clock, base, sender, pump, stop, stopped,
         is_heard: true, mind: None, last_app: String::new(), was_told_locked: false, terminal: None, result: None, pending: VecDeque::new(),
     };
-    let Some(first) = (app.minds)() else { return ToApp::Failed { text: ABSENT.into() } };
+    let Some(first) = (app.minds.mind)() else { return ToApp::Failed { text: ABSENT.into() } };
     app.mind = Some(first);
     let effective = if wish.is_called { mode } else { Mode::Ask };
     let first_lines = if wish.is_called { known(wish.words, effective, catalog).unwrap_or_default() } else { Vec::new() };
@@ -240,7 +265,16 @@ fn told(outcome: Result<Outcome, AgentError>) -> ToApp {
 
 fn silent(error: &BrainError) -> &'static str {
     match error.trouble() {
-        Trouble::Absent => ABSENT,
+        Trouble::Absent => "Bunun için düşünmem gerekiyor, telefon tek başına henüz düşünemiyor.",
+        #[cfg(feature = "direct")]
+        Trouble::Spent(span) => crate::core::provider::spent(span),
+        #[cfg(feature = "direct")]
+        Trouble::NotKept => crate::core::provider::NOT_KEPT,
+        Trouble::Status(401 | 403) => "Anahtarın kabul edilmedi. Ayarlar'da Beyin sayfasından yenile.",
+        Trouble::Status(404) => "Seçtiğin model tanınmadı. Ayarlar'da Beyin sayfasından başka bir model seç.",
+        Trouble::NoCredit => "Anahtarının hesabında bakiye kalmamış, düşünemiyorum.",
+        Trouble::Limit { .. } => "Anahtarının hesabındaki sınır dolmuş, düşünemiyorum.",
+        Trouble::Declined => "Düşünen model kendi güvenlik kuralı yüzünden buna cevap vermedi. Başka sözlerle yeniden söyle.",
         _ => "Düşünürken yanıt alamadım, işi tamamlayamadım.",
     }
 }
@@ -293,12 +327,14 @@ enum Scope {
 }
 
 /// The request, the job it became and the way to the app. It is also the `Crew` that `jobs::Runner` drives.
-struct App<'a, M: Mind> {
+struct App<'a, 'm, 'j, M: Mind> {
     id: &'a str,
     words: &'a str,
     mode: Mode,
     catalog: &'a Catalog,
-    minds: &'a mut dyn FnMut() -> Option<M>,
+    minds: Minds<'m, 'j, M>,
+    /// The page that was read while he spoke: it is for the first part only, because the parts after it begin on pages of their own.
+    page: Option<&'a speaking::Seen>,
     jobs: &'a mut dyn Keep,
     lasting: Lasting,
     incoming: &'a mut mpsc::UnboundedReceiver<FromApp>,
@@ -318,7 +354,7 @@ struct App<'a, M: Mind> {
     pending: VecDeque<FromApp>,
 }
 
-impl<'a, M: Mind> App<'a, M> {
+impl<'a, 'm, 'j, M: Mind> App<'a, 'm, 'j, M> {
     fn time(&self) -> DateTime {
         self.base.saturating_add(i64::try_from((self.clock)().as_secs()).unwrap_or(i64::MAX).seconds())
     }
@@ -390,7 +426,7 @@ impl<'a, M: Mind> App<'a, M> {
             Scope::Part(number) | Scope::Proof(number) => Some(number),
         };
         let is_shut = matches!(scope, Scope::Proof(_));
-        let App { id, words, mode, catalog, jobs, lasting, incoming, outgoing, clock, base: _, sender, pump, stop, stopped, is_heard, mind, pending, .. } = self;
+        let App { id, words, mode, catalog, jobs, lasting, incoming, outgoing, clock, base: _, sender, pump, stop, stopped, is_heard, mind, minds, page, pending, .. } = self;
         let id = *id;
         let words = *words;
         let effective = if is_called { *mode } else { Mode::Ask };
@@ -412,6 +448,10 @@ impl<'a, M: Mind> App<'a, M> {
             (true, true) => prompt::BY_PHRASE,
             (true, false) => "",
         };
+        let before = format!("{}{before}", prompt::NOT_KEPT);
+        // one judge and one way to the web for the request; only a fresh mind is asked for again at each part
+        let judge = minds.judge.as_deref_mut().filter(|_| is_called);
+        let web = minds.web.clone();
         let book = match (part, is_shut) {
             (None, _) => Book::here(jobs, id, words, lasting),
             (Some(number), true) => Book::here_of(jobs, id, words, number, lasting, true),
@@ -423,8 +463,8 @@ impl<'a, M: Mind> App<'a, M> {
             request, words, plans: &mut plans, layouts: &mut layouts, facts: Vec::new(), is_called, before: before.to_owned(), atlas: &Atlas::default(), told: &mut heard, his: Vec::new(), is_following: false,
             known,
             limits: Limits { may_change: proof.is_none(), apps: None },
-            consent: Consent { mode: effective, judge: None::<&mut Judge<M>>, owner },
-            book, hands: Some(hands), web: None, stopped: stopped_for_task,
+            consent: Consent { mode: effective, judge, owner },
+            book, hands: Some(hands), web, stopped: stopped_for_task,
         };
         let brain = mind.as_mut().expect("a mind was made before the agent runs");
         let mut asked = Asked { question: None, at: Duration::ZERO };
@@ -436,7 +476,17 @@ impl<'a, M: Mind> App<'a, M> {
                 }
                 match proof {
                     Some(proof) => Agent::prove(&mut device, brain, catalog, task, proof, &notify).await.map(|report| report.outcome),
-                    None => Agent::run(&mut device, brain, catalog, task, Start::Blank, &notify).await.map(|report| report.outcome),
+                    None => {
+                        // the page he looks at while he speaks is for the request itself, never for a part of a job
+                        let start = match page.filter(|_| plain).and_then(|seen| Some((seen, seen.page(words)?))) {
+                            Some((seen, page)) => {
+                                device.saw(&seen.reply);
+                                Start::Seen(page.clone())
+                            }
+                            None => Start::Blank,
+                        };
+                        Agent::run(&mut device, brain, catalog, task, start, &notify).await.map(|report| report.outcome)
+                    }
                 }
             };
             tokio::pin!(work);
@@ -603,7 +653,7 @@ impl<'a, M: Mind> App<'a, M> {
             return Err(Broken::NotNow);
         }
         if self.mind.is_none() {
-            self.mind = (self.minds)();
+            self.mind = (self.minds.mind)();
         }
         if self.mind.is_none() {
             self.terminal = Some(ToApp::Failed { text: ABSENT.into() });
@@ -626,7 +676,7 @@ impl<'a, M: Mind> App<'a, M> {
     }
 }
 
-impl<M: Mind> Crew for App<'_, M> {
+impl<'m, 'j, M: Mind> Crew for App<'_, 'm, 'j, M> {
     fn jobs(&mut self) -> &mut dyn Keep {
         self.jobs
     }
@@ -654,7 +704,7 @@ impl<M: Mind> Crew for App<'_, M> {
         if self.is_stopped() {
             return Err(Broken::PutOff);
         }
-        let next = (self.minds)();
+        let next = (self.minds.mind)();
         let Some(mind) = next else {
             self.terminal = Some(ToApp::Failed { text: ABSENT.into() });
             return Err(Broken::PutOff);

@@ -17,7 +17,7 @@ use freefall::core::catalog::{App, Catalog};
 use freefall::core::guard::Mode;
 use freefall::core::job::State;
 use freefall::core::order::Order;
-use freefall::here::{Line, Shelf, Wish, carry_out};
+use freefall::here::{Minds, Line, Shelf, Wish, carry_out};
 use freefall::jobs::{self, Lasting};
 use freefall::ports::{Device, Mind};
 use freefall::seal::Seal;
@@ -60,7 +60,7 @@ fn apps() -> Catalog {
 }
 
 fn wish<'a>(id: &'a str, words: &'a str) -> Wish<'a> {
-    Wish { id, words, is_called: true, by_phrase: false }
+    Wish { id, words, is_called: true, by_phrase: false, seen: None }
 }
 
 /// A mind that answers from a script: the plan, each part by what that part is about, and what a look at the proof says.
@@ -240,11 +240,12 @@ async fn run(world: &World, wish: &Wish<'_>, scripts: &Scripts, book: &mut dyn K
     let (kill, mut killed) = watch::channel(false);
     let keep_alive = kill.clone();
     let cut = app.cut_when_done;
-    let mut minds = || Some(scripts.make());
+    let mut maker = || Some(scripts.make());
+    let minds = Minds::alone(&mut maker);
     let app_future = attend(world, from, to, app, start, kill);
     let work = async {
         let outgoing = tell;
-        carry_out(wish, Mode::Smart, &apps(), &mut minds, Shelf { jobs: book, lasting }, Line { incoming: &mut incoming, outgoing: &outgoing }, &clock).await
+        carry_out(wish, Mode::Smart, &apps(), minds, Shelf { jobs: book, lasting }, Line { incoming: &mut incoming, outgoing: &outgoing }, &clock).await
     };
     let (last, seen) = {
         tokio::pin!(work);

@@ -28,6 +28,7 @@ final class OwnWay {
     @ObservationIgnored private var manager: NETunnelProviderManager?
     /// What apps the phone has, as the engine writes them. It takes a while and changes seldom.
     @ObservationIgnored private var knownApps: String?
+    @ObservationIgnored private var askingForApps: Task<String?, Never>?
     /// What the Mac told before there was a tunnel to tell it to.
     @ObservationIgnored private var record: Data?
     /// The address this tunnel had last. iOS takes it away some time after the tunnel was switched off.
@@ -160,10 +161,16 @@ final class OwnWay {
         return reply
     }
 
-    /// All apps of the phone as a JSON array. Nil if they cannot be told.
+    /// All apps of the phone as a JSON array. Nil if they cannot be told. Whoever asks meanwhile waits for the same answer: every word he says needs them.
     func apps() async -> String? {
-        if knownApps == nil { _ = await work(#"{"op":"apps"}"#) }
-        return knownApps
+        if let knownApps { return knownApps }
+        let asking = askingForApps ?? Task {
+            _ = await work(#"{"op":"apps"}"#)
+            askingForApps = nil
+            return knownApps
+        }
+        askingForApps = asking
+        return await asking.value
     }
 
     /// The Mac asks for them, too, when it is told a name it does not know. Its next greeting must not bring the older list back.

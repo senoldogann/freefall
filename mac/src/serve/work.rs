@@ -129,7 +129,7 @@ impl Service {
         let Err(AgentError::Brain(error)) = &first else { return Ok(first) };
         let is_plan = self.brains.provider() == Provider::ClaudePlan;
         let is_another = is_plan && brain::sign_in().await.is_ok_and(|sign_in| self.meet(sign_in));
-        if !is_another && !was_guess && !matches!(error, BrainError::Stopped(_)) {
+        if !is_another && !was_guess && !matches!(error, BrainError::Stopped(_) | BrainError::CutOff) {
             return Ok(first);
         }
         warn!(%error, is_another, "somebody else is asked");
@@ -150,7 +150,7 @@ impl Service {
         // what was read before that is the lock screen
         let page = if reach.is_locked().await? { None } else { page };
         if let Err(why) = self.open_up(reach).await? {
-            return Ok(Ok(Report { outcome: Outcome::Failed(why.to_owned()), way: Vec::new(), page: String::new(), thoughts: 0, is_out_of_date: false, gap: None, steps: Vec::new(), apps: None }));
+            return Ok(Ok(Report { outcome: Outcome::Failed(why.to_owned()), way: Vec::new(), page: String::new(), thoughts: 0, is_out_of_date: false, gap: None, steps: Vec::new(), apps: None, sources: Vec::new() }));
         }
         let result = match reach {
             Reach::Here(phone) => self.have_it_done(wish, guess, page, *phone, None, catalog, app).await,
@@ -358,7 +358,11 @@ impl Service {
                             }
                             if let Some((_, reply)) = open_order.take_if(|(open, _)| *open == id) { let _ = reply.0.send(receipt); }
                         }
-                        Some(FromApp::Settings { settings }) => self.choices.change(settings)?,
+                        Some(FromApp::Settings { settings }) => {
+                            // he may want no Mac any more, and this is finished before it leaves
+                            self.is_sent_away = settings.works_alone;
+                            self.choices.change(settings)?;
+                        }
                         Some(FromApp::Consent { about, is_given }) => if let Some(question) = open_question.take_if(|question| question.inquiry.id() == about) {
                             match question.answer(is_given) {
                                 Ok(person) => self.approved.extend(person),

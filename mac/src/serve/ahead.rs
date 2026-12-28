@@ -7,13 +7,10 @@ use tokio::task::JoinHandle;
 use tokio::time::Instant;
 
 use crate::ax::{AxError, Page, Skeleton};
+use crate::here::speaking::{AGAIN, FRESH};
 
 pub(super) type Reading = JoinHandle<Result<Page, AxError>>;
 
-/// A page that was read no longer ago than this is what he looks at: he speaks about it and touches nothing.
-const FRESH: Duration = Duration::from_millis(1500);
-/// While he goes on speaking it is read again after this long.
-const AGAIN: Duration = Duration::from_millis(900);
 /// An app that iOS has put to sleep does not answer, and he does not wait for that: so long after it began, or a moment if that is
 /// over already.
 const LONGEST: Duration = Duration::from_millis(700);

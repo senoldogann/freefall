@@ -4,15 +4,15 @@ use tokio::sync::mpsc;
 use tracing::{info, warn};
 
 use super::{Service, now};
-use crate::abilities::{self, Deed, Work};
+use crate::abilities;
 use crate::agent::{Outcome, Report};
 use crate::brain::Thinker;
-use crate::core::action::{self, Action};
 use crate::core::catalog::Catalog;
 use crate::core::habit::Habit;
 use crate::core::job::Alone;
 use crate::core::lesson::{self, Nothing, Stretch};
 use crate::core::{habit, rephrase as others};
+use crate::here::speaking;
 use crate::store::StoreError;
 use crate::{memory, teacher};
 
@@ -42,14 +42,9 @@ pub(super) struct Known {
 }
 
 impl Known {
-    /// The phone only has to be told, and an app that he wants closed does not have to come to the front first.
-    pub(super) fn needs_no_page(&self) -> bool {
-        self.lines.first().is_some_and(|line| matches!(action::parse(line), Ok(Action::Deed(_))))
-    }
-
     /// It only goes to a page of this name, which many apps have.
     pub(super) fn is_page(&self) -> bool {
-        self.lines.first().is_some_and(|line| matches!(action::parse(line), Ok(Action::Deed(Deed { work: Work::Page(_), .. }))))
+        speaking::is_page(&self.lines)
     }
 }
 

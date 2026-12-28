@@ -10,7 +10,7 @@ use freefall::bridge::{BridgeOp, BridgeReply};
 use freefall::companion::{FromApp, ToApp};
 use freefall::core::catalog::{App, Catalog};
 use freefall::core::guard::Mode;
-use freefall::here::{Line, Shelf, Wish, carry_out};
+use freefall::here::{Line, Minds, Shelf, Wish, carry_out};
 use freefall::jobs::Lasting;
 use freefall::ports::{Device, Mind};
 use freefall::store::{Keep, Passing};
@@ -90,7 +90,7 @@ struct Request<'a> {
 }
 
 fn said(words: &str) -> Request<'_> {
-    Request { wish: Wish { id: "a1", words, is_called: true, by_phrase: false }, mode: Mode::Smart, lasting: Lasting::Kept, trouble: Trouble::Nothing }
+    Request { wish: Wish { id: "a1", words, is_called: true, by_phrase: false, seen: None }, mode: Mode::Smart, lasting: Lasting::Kept, trouble: Trouble::Nothing }
 }
 
 async fn done<M: Mind>(world: &World, request: &Request<'_>, mind: &mut M, book: &mut dyn Keep) -> End {
@@ -101,8 +101,9 @@ async fn done<M: Mind>(world: &World, request: &Request<'_>, mind: &mut M, book:
     let work = async {
         let outgoing = tell;
         let mut first = Some(mind);
-        let mut minds = || first.take();
-        carry_out(&request.wish, request.mode, &apps(), &mut minds, Shelf { jobs: book, lasting: request.lasting }, Line { incoming: &mut incoming, outgoing: &outgoing }, &clock).await
+        let mut maker = || first.take();
+        let minds = Minds::alone(&mut maker);
+        carry_out(&request.wish, request.mode, &apps(), minds, Shelf { jobs: book, lasting: request.lasting }, Line { incoming: &mut incoming, outgoing: &outgoing }, &clock).await
     };
     let (last, seen) = tokio::join!(work, attend(world, from, to, request.trouble));
     let last: Value = serde_json::from_str(&serde_json::to_string(&last).expect("written")).expect("read");

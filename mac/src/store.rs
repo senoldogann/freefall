@@ -17,6 +17,8 @@ use serde::{Deserialize, Serialize};
 use sha2::Sha256;
 
 use crate::brains::Kept;
+#[cfg(feature = "direct")]
+use crate::brain::{Count, Till};
 use crate::core::atlas::Atlas;
 use crate::core::catalog::App;
 use crate::core::fact::Memory;
@@ -188,6 +190,10 @@ impl Choices {
         self.0.content
     }
 
+    pub fn want_the_mac(&mut self) -> Result<(), StoreError> {
+        self.change(Settings { works_alone: false, ..self.now() })
+    }
+
     pub fn change(&mut self, settings: Settings) -> Result<(), StoreError> {
         if settings == self.0.content { Ok(()) } else { self.0.replace(settings) }
     }
@@ -315,6 +321,37 @@ impl Keep for Jobs {
 
     fn replace(&mut self, jobs: Vec<Job>) -> Result<(), StoreError> {
         self.0.replace(jobs)
+    }
+}
+
+/// What thinking has cost on a day, in the sums of `brain::Purse`. Without a key it is still told that something was spent, so it is sealed like the rest.
+#[cfg(feature = "direct")]
+pub struct Spent(Shelf<Option<(jiff::civil::Date, u64)>>);
+
+#[cfg(feature = "direct")]
+impl Spent {
+    pub fn load_from(folder: &Path, seal: &Seal) -> Result<Self, StoreError> {
+        Shelf::sealed(folder, "spent", seal).map(Self)
+    }
+
+    pub fn till(self) -> Till {
+        let (day, used) = self.0.content.unwrap_or_else(|| (self.today(), 0));
+        Till::new(day, used, self)
+    }
+}
+
+#[cfg(feature = "direct")]
+impl Count for Spent {
+    fn today(&self) -> jiff::civil::Date {
+        jiff::Zoned::now().date()
+    }
+
+    fn write(&mut self, day: jiff::civil::Date, used: u64) -> bool {
+        let written = self.0.replace(Some((day, used)));
+        if let Err(error) = &written {
+            tracing::warn!(%error, "what was spent is not written down");
+        }
+        written.is_ok()
     }
 }
 

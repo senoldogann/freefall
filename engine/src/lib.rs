@@ -1,5 +1,7 @@
 //! The agent inside the app of the phone (`freefall::here`), one request at a time, and the voice (`../voice`) beside it. Swift reaches it through
-//! the three C calls at the end; `include/freefall_here.h` describes them.
+//! the C calls at the end; `include/freefall_here.h` describes them.
+
+mod thinkers;
 
 use std::ffi::{CStr, CString, c_char, c_void};
 use std::panic::{AssertUnwindSafe, catch_unwind};
@@ -8,17 +10,21 @@ use std::sync::{Mutex, PoisonError};
 use std::time::Duration;
 
 use freefall::brain::{Brain, Endpoint, Thinker};
+use freefall::bridge::BridgeReply;
 use freefall::companion::{FromApp, ToApp};
 use freefall::core::catalog::{App, Catalog};
 use freefall::core::guard::Mode;
 use freefall::core::prompt;
-use freefall::here::{self, Line, Shelf, Wish};
+use freefall::here::speaking::{self, Seen};
+use freefall::here::{self, Line, Minds, Shelf, Wish};
 use freefall::jobs::Lasting;
 use freefall::seal::Seal;
 use freefall::store::{Jobs, Keep, Passing, StoreError};
 use jiff::civil::DateTime;
 use tokio::sync::mpsc::{self, UnboundedSender};
 use tracing::warn;
+
+use thinkers::{Thinkers, Watched};
 
 pub use freefall_voice::*;
 
@@ -40,8 +46,32 @@ struct Request {
     apps: Vec<App>,
     /// What the clock of the phone shows its owner.
     local_time: DateTime,
-    /// Where a made-up model of a test answers. Nobody else is asked yet, so everything but this very device is refused.
+    /// Where a made-up model of a test answers for nothing. Everything but this very device is refused.
     rehearsed_model: Option<String>,
+    /// Whom the owner chose to think with a key of his (`freefall_here_key`).
+    thinker: Option<thinkers::Choice>,
+    /// The page that was read while he spoke, as the tunnel told it, and how many milliseconds ago that began.
+    seen: Option<BridgeReply>,
+    seen_ms: Option<u64>,
+}
+
+/// A sentence that is still being said.
+#[derive(serde::Deserialize)]
+struct Hearing {
+    words: String,
+    mode: Mode,
+    apps: Vec<App>,
+    seen: Option<BridgeReply>,
+    seen_ms: Option<u64>,
+    /// So many milliseconds ago the last look began, whatever came of it.
+    looked_ms: Option<u64>,
+    /// The app that was opened for this sentence.
+    opened: Option<String>,
+}
+
+/// Without its age nobody knows whether he still looks at it.
+fn seen(reply: Option<BridgeReply>, ms: Option<u64>) -> Option<Seen> {
+    reply.zip(ms).map(|(reply, ms)| Seen { reply, age: Duration::from_millis(ms) })
 }
 
 /// Where the lines go. Swift promises that the context may be used from any thread until the last line.
@@ -121,6 +151,10 @@ fn reason(error: &StoreError) -> &'static str {
     }
 }
 
+/// The room this thread has: a request that became a job runs agent after agent inside it, and in a test build that does not fit in
+/// the stack a thread gets by itself. A release build needs far less; the test build needs more than eight megabytes.
+const AGENT_STACK: usize = 16 * 1024 * 1024;
+
 /// Since the phone was started, also while it slept.
 fn clock() -> Duration {
     let mut time = libc::timespec { tv_sec: 0, tv_nsec: 0 };
@@ -138,16 +172,24 @@ fn is_here(address: &str) -> bool {
     address.strip_prefix("http://127.0.0.1:").is_some_and(|rest| rest.split_once('/').map_or(rest, |(port, _)| port).parse::<u16>().is_ok())
 }
 
-/// Whoever thinks for this request. `None` if it cannot be begun.
-fn mind(request: &Request, catalog: &Catalog) -> Option<Brain> {
-    match &request.rehearsed_model {
+/// Whoever thinks for this request, and with a key also who made him. `None` if it cannot be begun.
+fn mind(request: &Request, catalog: &Catalog) -> Option<(Watched, Option<Thinkers>)> {
+    // a test that names a made-up model must never reach a real one
+    if request.thinker.is_some() && request.rehearsed_model.is_some() {
+        return None;
+    }
+    if let Some(thinkers) = request.thinker.as_ref().and_then(Thinkers::new) {
+        return Some((thinkers.mind(), Some(thinkers)));
+    }
+    let brain = match &request.rehearsed_model {
         Some(address) if is_here(address) => {
             let endpoint = Endpoint { base: address.clone(), key: None, model: "rehearsed".into(), takes_effort: false };
             Some(Brain::start(&Thinker::Other(endpoint), &prompt::SYSTEM))
         }
         Some(_) => None,
         None => (request.is_called && here::known(&request.words, request.mode, catalog).is_some()).then(|| Brain::Nobody { why: "nobody thinks on the phone yet".into() }),
-    }
+    };
+    brain.map(|brain| (Watched::without_key(brain), None))
 }
 
 /// # Safety
@@ -167,7 +209,9 @@ pub unsafe extern "C" fn freefall_here_open(folder: *const c_char, key: *const u
         if matches!(&*slot, Slot::Held) {
             return false;
         }
-        match Jobs::load_from(Path::new(folder), &Seal::new(&secret)) {
+        let (folder, seal) = (Path::new(folder), Seal::new(&secret));
+        thinkers::open_till(folder, &seal);
+        match Jobs::load_from(folder, &seal) {
             Ok(jobs) => {
                 *slot = Slot::Loaded(jobs);
                 true
@@ -188,7 +232,7 @@ fn begin(request: Request, listener: Listener) -> bool {
         return false;
     }
     let catalog = Catalog::new(request.apps.clone());
-    let Some(brain) = mind(&request, &catalog) else { return false };
+    let Some((brain, thinkers)) = mind(&request, &catalog) else { return false };
     let (say, mut incoming) = mpsc::unbounded_channel();
     let held = {
         let mut open = open();
@@ -209,33 +253,38 @@ fn begin(request: Request, listener: Listener) -> bool {
         warn!(reason = "not_open", "the book is not open");
     }
     let guard = BookGuard(held);
-    let done = std::thread::Builder::new().name("agent".into()).spawn(move || {
+    let done = std::thread::Builder::new().name("agent".into()).stack_size(AGENT_STACK).spawn(move || {
         let mut held = guard;
+        // kept here, not inside the closure of the maker, so that whatever is left of him is dropped with the runtime entered
+        let mut brain = Some(brain);
         let last = catch_unwind(AssertUnwindSafe(|| {
-            let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().ok()?;
-            Some(runtime.block_on(async {
+            Some(thinkers::runtime()?.block_on(async {
                 let (outgoing, mut lines) = mpsc::unbounded_channel();
-                let wish = Wish { id: &request.id, words: &request.words, is_called: request.is_called, by_phrase: request.by_phrase };
+                let wish = Wish { id: &request.id, words: &request.words, is_called: request.is_called, by_phrase: request.by_phrase, seen: seen(request.seen, request.seen_ms) };
                 let mut passing = Passing::default();
                 let shelf = match held.0.as_mut() {
                     Some(jobs) => Shelf { jobs: jobs as &mut dyn Keep, lasting: Lasting::Kept },
                     None => Shelf { jobs: &mut passing, lasting: Lasting::Lost },
                 };
-                // the first mind was made before we answered true; later parts get a fresh one
-                let mut first = Some(brain);
-                let mut minds = || first.take().or_else(|| mind(&request, &catalog));
-                let work = here::carry_out(&wish, request.mode, &catalog, &mut minds, shelf, Line { incoming: &mut incoming, outgoing: &outgoing }, &clock);
-                tokio::pin!(work);
-                let last = loop {
-                    tokio::select! {
-                        biased;
-                        Some(message) = lines.recv() => listener.tell(&message),
-                        last = &mut work => break last,
+                // the first mind was made before we answered true; each part after it gets a fresh one, out of the same purse and the same till
+                let mut maker = || brain.take().or_else(|| thinkers.as_ref().map(Thinkers::mind));
+                let mut judge = thinkers.as_ref().and_then(Thinkers::judge);
+                let minds = Minds { mind: &mut maker, judge: judge.as_mut(), web: thinkers.as_ref().and_then(Thinkers::web) };
+                // on the heap: the whole request, with what it keeps, does not fit on the stack of this thread
+                let mut work = Box::pin(here::carry_out(&wish, request.mode, &catalog, minds, shelf, Line { incoming: &mut incoming, outgoing: &outgoing }, &clock));
+                let last = {
+                    let last = loop {
+                        tokio::select! {
+                            biased;
+                            Some(message) = lines.recv() => listener.tell(&message),
+                            last = &mut work => break last,
+                        }
+                    };
+                    while let Ok(message) = lines.try_recv() {
+                        listener.tell(&message);
                     }
+                    last
                 };
-                while let Ok(message) = lines.try_recv() {
-                    listener.tell(&message);
-                }
                 last
             }))
         }));
@@ -244,8 +293,66 @@ fn begin(request: Request, listener: Listener) -> bool {
         // whoever hears the last line may begin the next request at once
         incoming.close();
         listener.end(last.ok().flatten().as_ref());
+        // what the thinking cost is heard to its end in there
+        let _runtime = thinkers::runtime().map(tokio::runtime::Runtime::enter);
+        drop(brain);
     });
     done.is_ok()
+}
+
+/// # Safety
+/// `provider` is null or ends with a zero; `key` is null or points to `length` readable bytes. Both live until this returns.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn freefall_here_key(provider: *const c_char, key: *const u8, length: usize) -> bool {
+    catch_unwind(AssertUnwindSafe(|| {
+        if length == 0 {
+            thinkers::keep_key(None, None);
+            return true;
+        }
+        if provider.is_null() || key.is_null() {
+            return thinkers::keep_key(None, None);
+        }
+        // SAFETY: both pointers were checked, and the caller keeps them readable until this returns.
+        let (provider, bytes) = unsafe { (CStr::from_ptr(provider), std::slice::from_raw_parts(key, length)) };
+        thinkers::keep_key(provider.to_str().ok(), std::str::from_utf8(bytes).ok())
+    }))
+    .unwrap_or(false)
+}
+
+/// # Safety
+/// `provider` ends with a zero; `key` points to `length` readable bytes. Both live until this returns. `tell` can be called with `context` from any thread
+/// until its one line.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn freefall_here_models(provider: *const c_char, key: *const u8, length: usize, tell: Tell, context: *mut c_void) -> bool {
+    catch_unwind(AssertUnwindSafe(|| {
+        if provider.is_null() {
+            return false;
+        }
+        // SAFETY: both pointers were checked, and the caller keeps them readable until this returns. An empty field may come without a place.
+        let (provider, bytes) = unsafe { (CStr::from_ptr(provider), if key.is_null() { &[] } else { std::slice::from_raw_parts(key, length) }) };
+        let listener = Listener(tell, context);
+        provider.to_str().is_ok_and(|provider| thinkers::check_key(provider, std::str::from_utf8(bytes).ok(), None, move |line| listener.say(line)))
+    }))
+    .unwrap_or(false)
+}
+
+/// # Safety
+/// `tell` can be called with `context` until this returns.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn freefall_here_trouble(tell: Tell, context: *mut c_void) -> bool {
+    catch_unwind(AssertUnwindSafe(|| thinkers::trouble().map(|line| Listener(tell, context).say(&line)).is_some())).unwrap_or(false)
+}
+
+/// Returns at once.
+#[unsafe(no_mangle)]
+pub extern "C" fn freefall_here_dial() -> bool {
+    catch_unwind(thinkers::dial).unwrap_or(false)
+}
+
+/// Whole cents of today, or -1.
+#[unsafe(no_mangle)]
+pub extern "C" fn freefall_here_spent() -> i64 {
+    catch_unwind(|| thinkers::spent_cents().and_then(|cents| i64::try_from(cents).ok()).unwrap_or(-1)).unwrap_or(-1)
 }
 
 /// # Safety
@@ -256,6 +363,23 @@ pub unsafe extern "C" fn freefall_here_begin(request: *const c_char, tell: Tell,
     let request = unsafe { CStr::from_ptr(request) };
     // a panic must not run into Swift: it would end the app
     catch_unwind(AssertUnwindSafe(|| serde_json::from_slice(request.to_bytes()).is_ok_and(|request| begin(request, Listener(tell, context))))).unwrap_or(false)
+}
+
+/// # Safety
+/// `hearing` ends with a zero; `tell` can be called with `context` until this returns.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn freefall_here_ahead(hearing: *const c_char, tell: Tell, context: *mut c_void) -> bool {
+    // SAFETY: see above.
+    let hearing = unsafe { CStr::from_ptr(hearing) };
+    catch_unwind(AssertUnwindSafe(|| {
+        let Ok(Hearing { words, mode, apps, seen: reply, seen_ms, looked_ms, opened }) = serde_json::from_slice(hearing.to_bytes()) else { return false };
+        let seen = seen(reply, seen_ms);
+        let hearing = speaking::Hearing { words: &words, mode, seen: seen.as_ref(), since_look: looked_ms.map(Duration::from_millis), opened: opened.as_deref() };
+        let Ok(line) = serde_json::to_string(&speaking::next(&hearing, &Catalog::new(apps))) else { return false };
+        Listener(tell, context).say(&line);
+        true
+    }))
+    .unwrap_or(false)
 }
 
 /// # Safety
