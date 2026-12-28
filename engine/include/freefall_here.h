@@ -34,5 +34,9 @@ int64_t freefall_here_spent(void);
 /// Otherwise lines come until one of the type done, answer or failed, which is the last one; `context` is needed until then.
 bool freefall_here_begin(const char *request, freefall_here_tell tell, void *context);
 
+/// What can be done while he still speaks (`Hearing` in src/lib.rs, as JSON). It returns at once, and only decides: `tell` is called exactly once before that, with
+/// {"is_known":false,"opens":null,"op":{"op":"read_front",...}}. `op` is for the tunnel, or null. False: it was not understood, and nothing was told.
+bool freefall_here_ahead(const char *hearing, freefall_here_tell tell, void *context);
+
 /// What the app has to say to the request that is being done, as JSON (`FromApp`). False: nobody listens any more, or it was not understood.
 bool freefall_here_hear(const char *line);

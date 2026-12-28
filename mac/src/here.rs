@@ -2,6 +2,8 @@
 //! questions are those of the service. The hands are the tunnel of the app, which is told a `BridgeOp` in the same words as by a Mac, and
 //! what the service keeps besides, such as plans, habits and jobs, is not there.
 
+pub mod speaking;
+
 use std::time::Duration;
 
 use jiff::ToSpan;
@@ -37,6 +39,8 @@ pub struct Wish<'a> {
     pub words: &'a str,
     pub is_called: bool,
     pub by_phrase: bool,
+    /// What was read while he spoke.
+    pub seen: Option<speaking::Seen>,
 }
 
 /// Where it is written down what cannot be undone, and whether that is still there after iOS has ended the app.
@@ -295,7 +299,14 @@ async fn work<M: Mind>(wish: &Wish<'_>, mode: Mode, catalog: &Catalog, minds: Mi
             if device.is_locked().await? {
                 return Ok(Outcome::Failed(LOCKED.into()));
             }
-            Agent::run(&mut device, mind, catalog, task, Start::Blank, &notify).await.map(|report| report.outcome)
+            let start = match wish.seen.as_ref().and_then(|seen| Some((seen, seen.page(wish.words)?))) {
+                Some((seen, page)) => {
+                    device.saw(&seen.reply);
+                    Start::Seen(page.clone())
+                }
+                None => Start::Blank,
+            };
+            Agent::run(&mut device, mind, catalog, task, start, &notify).await.map(|report| report.outcome)
         };
         tokio::pin!(work);
         loop {

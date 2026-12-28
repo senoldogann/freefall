@@ -280,6 +280,13 @@ impl BridgeDevice {
         set.extend(secrets);
     }
 
+    /// Has the secrets of a page that was read before there was a request.
+    pub fn saw(&self, reply: &BridgeReply) {
+        if let BridgeReply::Screen { secrets, .. } = reply {
+            self.record_secrets(secrets.clone());
+        }
+    }
+
     pub async fn bring_back(&self) -> Result<(), PhoneError> {
         self.sender.call(BridgeOp::BringBack).await.map(drop)
     }

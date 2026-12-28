@@ -15,6 +15,8 @@ final class Here {
     /// All apps of the phone as a JSON array. Nil if they cannot be told.
     var apps: () async -> String? = { nil }
     var onMessage: (FromMac) -> Void = { _ in }
+    /// Nobody has to think about these words, which he may still be saying.
+    var onKnown: (String) -> Void = { _ in }
     /// Where it writes down what it does. Without that it does nothing that must not happen twice.
     var place: () throws -> BookPlace = { throw BookPlace.Trouble.noFolder("none") }
     /// Gives the engine the key and says who is to think. Nil if nobody can be asked.
@@ -31,6 +33,17 @@ final class Here {
     private var hasBook = false
     /// What the hands did last. One thing after the other, also from one request to the next.
     private var hands: Task<Void, Never>?
+    /// What was done for the sentence that is being said.
+    private var ahead = Ahead()
+    private var isLooking = false
+
+    private struct Ahead {
+        /// The page he looks at as the tunnel tells it, and when reading it began.
+        var seen: (page: String, since: ContinuousClock.Instant)?
+        var looked: ContinuousClock.Instant?
+        /// The app that was opened because he named it.
+        var opened: String?
+    }
 
     enum Beginning {
         case begun
@@ -69,7 +82,9 @@ final class Here {
     private func start(_ errand: Errand, _ id: String, _ mode: TrustMode) async -> Beginning {
         guard isAlone() else { return .notAlone }
         guard isReady(), let apps = await apps() else { return .notReady }
-        // all of it may have changed while the list came
+        // the page that is just being read, or the app that is just being opened, is the one he speaks about
+        await hands?.value
+        // all of it may have changed meanwhile
         guard request == id else { return .takenBack }
         guard isAlone() else { return .notAlone }
         guard isReady() else { return .notReady }
@@ -81,9 +96,11 @@ final class Here {
         )
         guard let head = (try? JSONEncoder().encode(wish)).map({ String(decoding: $0, as: UTF8.self) }), head.hasSuffix("}") else { return .beyondIt }
         openBook()
+        let seen = ahead.seen.map { #","seen":\#($0.page),"seen_ms":\#(Self.age(of: $0.since))"# } ?? ""
+        ahead = Ahead()
         let (lines, told) = AsyncStream<String>.makeStream()
         let context = Unmanaged.passRetained(Told(told))
-        guard freefall_here_begin(String(head.dropLast()) + #","apps":\#(apps)}"#, tell, context.toOpaque()) else {
+        guard freefall_here_begin(String(head.dropLast()) + #","apps":\#(apps)\#(seen)}"#, tell, context.toOpaque()) else {
             context.release()
             return .beyondIt
         }
@@ -93,6 +110,88 @@ final class Here {
             request = nil
         }
         return .begun
+    }
+
+    // MARK: while he speaks
+
+    private struct Hearing: Encodable {
+        let words: String
+        let mode: TrustMode
+        let looked_ms: Int?
+        let opened: String?
+    }
+
+    /// What the engine makes of it (`mac/src/here/speaking.rs`).
+    private struct Next: Decodable {
+        let is_known: Bool
+        let opens: String?
+    }
+
+    /// He may speak now, about whatever he looks at.
+    func listens(mode: TrustMode) {
+        ahead = Ahead()
+        hears("", mode: mode)
+    }
+
+    /// He has said so much and goes on. What can be done already is done, and whoever listens is told if nobody has to think about it.
+    func hears(_ words: String, mode: TrustMode) {
+        guard request == nil, isAlone(), isReady() else { return }
+        Task {
+            guard let apps = await apps(), request == nil, isAlone(), isReady() else { return }
+            let hearing = Hearing(words: words, mode: mode, looked_ms: ahead.looked.map(Self.age), opened: ahead.opened)
+            guard let head = (try? JSONEncoder().encode(hearing)).map({ String(decoding: $0, as: UTF8.self) }) else { return }
+            let seen = ahead.seen.map { #","seen":\#($0.page),"seen_ms":\#(Self.age(of: $0.since))"# } ?? ""
+            guard let line = Self.next(after: String(head.dropLast()) + #","apps":\#(apps)\#(seen)}"#),
+                  let next = try? JSONDecoder().decode(Next.self, from: Data(line.utf8)) else { return }
+            if next.is_known { onKnown(words) }
+            guard let op = Self.op(in: line) else { return }
+            if let app = next.opens { open(app, op) } else if !isLooking { look(op) }
+        }
+    }
+
+    private func look(_ op: String) {
+        isLooking = true
+        ahead.looked = .now
+        fulfil(op) { [weak self] reply, since in
+            self?.isLooking = false
+            // what could not be read is read again by the request itself
+            if let reply, reply.hasPrefix(#"{"kind":"screen""#) { self?.ahead.seen = (reply, since) }
+        }
+    }
+
+    private func open(_ app: String, _ op: String) {
+        ahead.opened = app
+        onNote("opening early")
+        fulfil(op) { [weak self] _, _ in self?.ahead.seen = nil }
+    }
+
+    /// After whatever the hands are at. `end` is told nothing if a request has begun meanwhile: it does all of that itself.
+    private func fulfil(_ op: String, _ end: @escaping (String?, ContinuousClock.Instant) -> Void) {
+        let before = hands
+        hands = Task {
+            await before?.value
+            let since = ContinuousClock.now
+            end(request == nil && isReady() ? await work(op) : nil, since)
+        }
+    }
+
+    private static func age(of since: ContinuousClock.Instant) -> Int { Int((ContinuousClock.now - since) / .milliseconds(1)) }
+
+    private static func next(after hearing: String) -> String? {
+        var line = ""
+        let isTold = withUnsafeMutablePointer(to: &line) { line in
+            freefall_here_ahead(hearing, { told, line in
+                guard let told, let line else { return }
+                line.assumingMemoryBound(to: String.self).pointee = String(cString: told)
+            }, line)
+        }
+        return isTold ? line : nil
+    }
+
+    /// As it stands there, for the tunnel. It is the last thing in the line.
+    private static func op(in line: String) -> String? {
+        guard let op = line.range(of: #""op":{"#), line.hasSuffix("}") else { return nil }
+        return String(line[line.index(before: op.upperBound)...].dropLast())
     }
 
     /// Once. A phone that nobody has unlocked since it started keeps it shut, so before the next request it is tried again.

@@ -215,6 +215,7 @@ final class Assistant {
         link.onReplacement = { [weak self] in self?.pairingChanged() }
         ownWay.onChange = { [weak self] in self?.ownWayChanged() }
         here.onMessage = { [weak self] in self?.take($0) }
+        here.onKnown = { [weak self] in self?.isUnderstood($0) }
         // one that was told to go may still be in the phone
         here.isAlone = { [weak self] in self.map { $0.isByItself && !$0.link.isConnected } ?? false }
         link.isLeftAlone = { [weak self] in self.map { $0.alone.isOn && $0.alone.hasMacHeard } ?? false }
@@ -289,7 +290,7 @@ final class Assistant {
         isListeningOn = false
         turnToOwner()
         wasSpoken = true
-        link.send(.listening)
+        sayThatHeMaySpeak()
         let turn = lastTurn
         do {
             guard island.isShown || UIApplication.shared.applicationState != .background else { throw Ear.Failure.unseen }
@@ -626,7 +627,7 @@ final class Assistant {
         lastAnswer = (phase, heard, status)
         (wasSpoken, followUps, followUpBegan, heard) = (true, followUps + 1, .now, "")
         lastTurn = .now
-        link.send(.listening)
+        sayThatHeMaySpeak()
         show(.listening, "")
     }
 
@@ -856,6 +857,16 @@ final class Assistant {
         return Ending(isEmpty: isListeningOn || heard.isEmpty, isClear: isClear, sinceWord: now - lastNews, sinceVoice: now - ear.lastVoice, isQuiet: ear.level < Ear.voice, patience: patience).isOver
     }
 
+    private func sayThatHeMaySpeak() {
+        link.send(.listening)
+        here.listens(mode: trust.current(at: .now).mode)
+    }
+
+    /// Nobody has to think about it. He may have said more since.
+    private func isUnderstood(_ text: String) {
+        if phase == .listening, text == heard { isClear = true }
+    }
+
     /// Everything that happens with every new word.
     fileprivate func hear(_ text: String) {
         // the last words of a sentence can come after its end, and would bring its island back
@@ -868,7 +879,10 @@ final class Assistant {
         let isKnown = order(for: text).map(hands.can) ?? false
         isClear = isKnown
         // what the phone does by itself the Mac need not think about. Without a call it may not be meant for us, so nothing opens before all of it is said
-        if !isKnown, followUps == 0 { link.send(.hearing(text, byPhrase: byPhrase)) }
+        if !isKnown, followUps == 0 {
+            link.send(.hearing(text, byPhrase: byPhrase))
+            here.hears(text, mode: trust.current(at: .now).mode)
+        }
         island.show(IslandState(phase: .listening, text: text, altitude: altitude, inquiry: nil, outfit: Wardrobe.outfit, doing: nil))
     }
 
@@ -1231,8 +1245,7 @@ final class Assistant {
         case .rehearse:
             if let link = message.link.flatMap(URL.init(string:)) { onRehearsal(link) }
         #endif
-        case .known:
-            if phase == .listening, text == heard { isClear = true }
+        case .known: isUnderstood(text)
         case .plans:
             let list = message.plans ?? []
             planBook.receive(list)
