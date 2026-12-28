@@ -392,6 +392,8 @@ struct State {
     query: String,
     /// Since when this page is open.
     arrived: Option<Instant>,
+    /// A page that comes by itself after a moment, after a row was selected.
+    later: Option<(Instant, String)>,
 }
 
 /// A page that makes way for another one.
@@ -419,6 +421,24 @@ impl State {
         let first = self.page();
         self.pages.entry(self.front.clone()).or_insert_with(|| vec![first]).push(page.into());
         (self.scrolled, self.focused, self.arrived) = (0, None, Some(Instant::now()));
+    }
+
+    /// Schedules a page to come by itself after a moment.
+    fn go_later(&mut self, after: u64, page: &str) {
+        self.later = Some((Instant::now() + Duration::from_millis(after), page.to_owned()));
+    }
+
+    /// Pushes the page that was waiting for its time, with the old one leaving.
+    fn apply_later(&mut self) {
+        let Some((at, _)) = &self.later else { return };
+        if Instant::now() < *at {
+            return;
+        }
+        let Some((_, page)) = self.later.take() else { return };
+        let old = self.page();
+        let rows = self.rows();
+        self.go(&page);
+        self.leaving = Some(Leaving { page: old, rows, since: Instant::now() });
     }
 
     /// False if this is the first page of the app.
@@ -1163,6 +1183,7 @@ impl Translator for Eyes {
         if self.fate.is_cut() {
             return Err(AxError::Closed);
         }
+        lock(&self.state).apply_later();
         match (kind, object) {
             // only one app runs here, so whoever asks for one by its process means that one
             (1 | 4, _) => {

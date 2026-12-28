@@ -43,6 +43,40 @@ async fn whoever_gets_on_may_look_as_often_as_it_takes() {
     assert_eq!((report.outcome, report.thoughts, world.page().as_str()), (Outcome::Done("Bitti.".into()), 42, "sayfa 40"));
 }
 
+/// Several things chosen on a page that stays where it is: each waited until the page could no longer be sliding (0.7 s a day, 2026-12-28). A
+/// button that cannot be undone still does.
+#[tokio::test(start_paused = true)]
+async fn choosing_in_place_waits_only_a_moment() {
+    let chosen = |last: &str| {
+        let last = last.to_owned();
+        async move {
+            let days = "button Pazartesi -> pick\nbutton Salı -> pick\nbutton Çarşamba -> pick\nbutton Perşembe -> pick\nbutton Cuma -> pick\nbutton Gönder -> !gönderildi; pick\n";
+            let world = World::staged(Scene::read(&format!("== com.apple.mobiletimer Saat\n# alarm\ntitle Alarmı Düzenle\n{days}")), &[], &[], Pace { answer: Duration::from_millis(12), blank: Duration::ZERO });
+            let lines = ["Pazartesi", "Salı", "Çarşamba", "Perşembe", &last].map(|day| format!("tap \"{day}\""));
+            let start = tokio::time::Instant::now();
+            let known = [vec!["open \"Saat\"".to_owned()], lines.to_vec()].concat();
+            carry_out(&world, "Günleri seç ve gönder", known, &mut Team::new(&["done \"Seçtim.\""], &["asked"])).await;
+            (world.presses(), start.elapsed())
+        }
+    };
+    let (days, sent) = (chosen("Cuma").await, chosen("Gönder").await);
+    println!("five days {:?}, four and a button that sends {:?}", days.1, sent.1);
+    assert_eq!((days.0, sent.0), (5, 5));
+    // 3.2 s before
+    assert!(days.1 < Duration::from_millis(2200), "{:?}", days.1);
+    assert!(sent.1 >= days.1 + Duration::from_millis(350), "{:?} and {:?}", days.1, sent.1);
+}
+
+/// A row that is selected for a moment before its page comes: the next name is pressed on that page, although it stands on both.
+#[tokio::test(start_paused = true)]
+async fn a_page_that_comes_after_its_row_was_selected_is_waited_for() {
+    let scene = "== com.apple.mobiletimer Saat\n# alarm\ntitle Alarmı Düzenle\nbutton Ses -> pick; later 200 ses\nbutton Radar -> !old\n# ses\ntitle Ses\nbutton Radar -> !new\n";
+    let world = World::staged(Scene::read(scene), &[], &[], Pace { answer: Duration::from_millis(12), blank: Duration::ZERO });
+    let known = ["open \"Saat\"", "tap \"Ses\"", "tap \"Radar\""].map(str::to_owned).to_vec();
+    carry_out(&world, "Radar sesini seç", known, &mut Team::new(&["done \"Seçtim.\""], &["harmless"])).await;
+    assert_eq!((world.page().as_str(), world.facts()), ("ses", vec!["new".to_owned()]));
+}
+
 /// WhatsApp with a list of talks that makes way for what a search finds, and a page that is longer than the screen.
 fn world() -> World {
     let filler: String = (0..40).map(|index| format!("button Grup {index} -> biri\n")).collect();
