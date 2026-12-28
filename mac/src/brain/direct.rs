@@ -6,10 +6,10 @@ use std::sync::OnceLock;
 use std::time::Duration;
 
 use anthropic::types::messages::{
-    Base64ImageSourceMediaType, CacheControl, ContentBlockParam, EffortLevel, ImageBlockParam, JsonOutputFormat, MessageCreateParams, MessageParam, MessageStreamEvent, OutputConfig, StopReason, TextBlockParam, Usage,
+    Base64ImageSourceMediaType, CacheControl, ContentBlock, ContentBlockParam, EffortLevel, ImageBlockParam, JsonOutputFormat, Message, MessageCreateParams, MessageParam, MessageStreamEvent, OutputConfig, StopReason, TextBlockParam, Usage,
 };
 use anthropic::{ApiError, CallError, Client, StreamError};
-use tokio::task::JoinHandle;
+use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 use tracing::instrument::WithSubscriber;
 use tracing::subscriber::NoSubscriber;
 use tracing::{info, warn};
@@ -17,7 +17,7 @@ use tracing::{info, warn};
 use super::chat::PAUSES;
 use super::purse::{Held, Purse};
 use super::{BrainError, SILENCE, take_line, take_rest};
-use crate::core::provider::{self, Secret, Trouble};
+use crate::core::provider::{self, Secret, Span, Trouble};
 
 /// The only place the key and the owner's words go to. No setting, message or variable of the system changes it.
 const ADDRESS: &str = "https://api.anthropic.com";
@@ -29,6 +29,8 @@ const LEAST_ANSWER: u64 = 1_000;
 const PICTURE: u64 = 4_784;
 /// What the server adds to a talk by itself. A guess, and only until the first answer tells the real number.
 const ADDED: u64 = 1_000;
+/// For one answer from its first sign to its end. The server sends signs of life meanwhile, and those alone must not keep anybody waiting.
+const WHOLE_ANSWER: Duration = Duration::from_secs(300);
 
 type Stream = anthropic::streaming::MessageStream;
 
@@ -38,28 +40,23 @@ struct Lost {
     counts: u64,
 }
 
-/// A question on its way. It goes on while nobody waits for it, and whoever drops it hangs up.
-struct Asked(JoinHandle<Result<Stream, Lost>>);
-
-impl Drop for Asked {
-    fn drop(&mut self) {
-        self.0.abort();
-    }
-}
-
-enum Coming {
-    Asked(Asked),
-    Answering(Box<Stream>),
+/// What `attend` tells of an answer.
+enum Heard {
+    Text(String),
+    Over(Box<Message>),
+    Failed(BrainError),
 }
 
 /// An answer that is not over.
 struct Answer {
-    coming: Coming,
-    held: Held,
+    /// Whoever drops it does not want to hear more.
+    heard: UnboundedReceiver<Heard>,
     /// All its text so far.
     said: String,
     /// How many messages the talk had before the question, and its size.
     before: (usize, u64),
+    /// It may have so many tokens, because of this limit if that is less than usual.
+    longest: (u64, Span),
 }
 
 pub struct Direct {
@@ -107,6 +104,7 @@ impl Direct {
 
     /// Only sends the question off; what goes wrong after that is told by `next_line`. What was still coming of the last answer is dropped.
     pub fn ask(&mut self, message: &str, picture: Option<&[u8]>) -> Result<(), BrainError> {
+        self.catch_up();
         self.break_off();
         self.pending.clear();
         let size = self.size + most(message) + if picture.is_some() { PICTURE } else { 0 };
@@ -119,8 +117,10 @@ impl Direct {
             .output_config(self.output.clone())
             // the second mark, which the server sets at the end of the talk each time
             .cache_control(CacheControl::ephemeral());
-        let asked = tokio::spawn(send(self.client.clone(), params, self.purse.clone(), size));
-        self.answer = Some(Answer { coming: Coming::Asked(Asked(asked)), held, said: String::new(), before });
+        let longest = (held.answer, held.span);
+        let (tell, heard) = unbounded_channel();
+        tokio::spawn(attend(self.client.clone(), params, self.purse.clone(), held, tell));
+        self.answer = Some(Answer { heard, said: String::new(), before, longest });
         Ok(())
     }
 
@@ -130,40 +130,40 @@ impl Direct {
                 return Ok(Some(line));
             }
             let Some(answer) = &mut self.answer else { return Ok(take_rest(&mut self.pending)) };
-            // whoever stops waiting here loses nothing: both can be waited for again
-            let failed = match &mut answer.coming {
-                Coming::Asked(Asked(asked)) => match asked.await {
-                    Ok(Ok(stream)) => {
-                        answer.coming = Coming::Answering(Box::new(stream));
-                        None
-                    }
-                    Ok(Err(lost)) => {
-                        answer.held.counts = lost.counts;
-                        Some(lost.error)
-                    }
-                    Err(_) => Some(BrainError::Stopped("the question was dropped".into())),
-                },
-                Coming::Answering(stream) => match unheard(stream.try_next()).await {
-                    Ok(Some(event)) => {
-                        let text = event.text_delta().unwrap_or_default();
-                        self.pending += text;
-                        answer.said += text;
-                        answer.held.counts = match (&event, stream.message_so_far()) {
-                            (MessageStreamEvent::MessageStart(_) | MessageStreamEvent::MessageDelta(_), Some(message)) => read(&message.usage) + written(&message.usage),
-                            // how many tokens these were is told at the end only, and somebody may hang up before
-                            _ => answer.held.counts + weight(&event),
-                        };
-                        None
-                    }
-                    Ok(None) => self.end().err(),
-                    Err(error) => Some(broken(&error)),
-                },
-            };
-            if let Some(error) = failed {
+            // whoever stops waiting here loses nothing
+            let heard = answer.heard.recv().await;
+            if let Err(error) = self.take(heard) {
                 // half a line must not be carried out
                 self.pending.clear();
                 self.give_up();
                 return Err(error);
+            }
+        }
+    }
+
+    fn take(&mut self, heard: Option<Heard>) -> Result<(), BrainError> {
+        match heard {
+            Some(Heard::Text(text)) => {
+                self.pending += &text;
+                if let Some(answer) = &mut self.answer {
+                    answer.said += &text;
+                }
+                Ok(())
+            }
+            Some(Heard::Over(message)) => self.end(*message),
+            Some(Heard::Failed(error)) => Err(error),
+            None => Err(BrainError::Stopped("the question was dropped".into())),
+        }
+    }
+
+    /// Whoever has read the line he needed does not read on, and most answers are over by the time of the next question. Then Claude gets it back
+    /// whole, with its thought. Nobody waits here for what has not come yet.
+    fn catch_up(&mut self) {
+        while let Some(answer) = &mut self.answer
+            && let Ok(heard) = answer.heard.try_recv()
+        {
+            if self.take(Some(heard)).is_err() {
+                self.give_up();
             }
         }
     }
@@ -181,11 +181,6 @@ impl Direct {
     /// given back, and the latest may be left out (platform.claude.com, preserved-thinking/change-tools-or-instructions, read 2026-12-28).
     fn break_off(&mut self) {
         let Some(answer) = self.answer.take() else { return };
-        if let Coming::Answering(stream) = &answer.coming
-            && let Some(message) = stream.message_so_far()
-        {
-            self.size = read(&message.usage);
-        }
         let said = answer.said.trim_end();
         if !said.is_empty() {
             self.size += most(said);
@@ -203,20 +198,18 @@ impl Direct {
     }
 
     /// The answer is over. What Claude said goes back to the letter, with what it thought.
-    fn end(&mut self) -> Result<(), BrainError> {
+    fn end(&mut self, message: Message) -> Result<(), BrainError> {
         let Some(answer) = &mut self.answer else { return Ok(()) };
-        let Coming::Answering(stream) = &answer.coming else { return Ok(()) };
-        let Some(message) = stream.message_so_far().cloned() else { return Err(BrainError::Stopped("nothing came".into())) };
-        let usage = &message.usage;
-        info!(fresh = usage.input_tokens, to_cache = usage.cache_creation_input_tokens, from_cache = usage.cache_read_input_tokens, answered = usage.output_tokens, "Claude was asked directly");
         match &message.stop_reason {
             Some(StopReason::EndTurn | StopReason::StopSequence) => {
-                self.size = read(usage) + written(usage);
-                self.answer = None;
-                // the server takes no empty one back
-                if !message.content.is_empty() {
+                self.size = read(&message.usage) + written(&message.usage);
+                // the server takes no text back that is empty, and the whole talk would be refused for it from then on
+                if message.content.iter().any(|block| matches!(block, ContentBlock::Text(block) if block.text.trim().is_empty())) {
+                    self.break_off();
+                } else if !message.content.is_empty() {
                     self.talk.push(message.into());
                 }
+                self.answer = None;
                 Ok(())
             }
             // asked again in the same talk it would be refused again
@@ -228,7 +221,7 @@ impl Direct {
                 answer.said.clear();
                 Err(BrainError::Refused("the answer did not fit its form".into()))
             }
-            Some(StopReason::MaxTokens) if answer.held.answer < LONGEST_ANSWER => Err(BrainError::Spent(answer.held.span)),
+            Some(StopReason::MaxTokens) if answer.longest.0 < LONGEST_ANSWER => Err(BrainError::Spent(answer.longest.1)),
             _ => Err(BrainError::Stopped("the answer was cut off".into())),
         }
     }
@@ -239,11 +232,53 @@ fn unheard<T: Future>(work: T) -> impl Future<Output = T::Output> {
     work.with_subscriber(NoSubscriber::new())
 }
 
-/// Asks until there is an answer or a reason that waiting does not remove.
-async fn send(client: Client, params: MessageCreateParams, purse: Purse, size: u64) -> Result<Stream, Lost> {
+/// One question from its sending to the last sign of its answer. An answer that has begun is heard to its end, whether somebody still wants it or
+/// not: how much Claude thought for it is told at the end only, and it is short.
+async fn attend(client: Client, params: MessageCreateParams, purse: Purse, mut held: Held, tell: UnboundedSender<Heard>) {
+    let begun = tokio::select! {
+        begun = send(&client, &params, &purse, held.counts) => begun,
+        () = tell.closed() => return,
+    };
+    let mut stream = match begun {
+        Ok(stream) => stream,
+        Err(Lost { error, counts }) => {
+            held.counts = counts;
+            drop(held);
+            drop(tell.send(Heard::Failed(error)));
+            return;
+        }
+    };
+    held.count_all();
+    let over = tokio::time::timeout(WHOLE_ANSWER, hear(&mut stream, &tell)).await.unwrap_or(Err(BrainError::Silent));
+    if let Ok(message) = &over {
+        let usage = &message.usage;
+        held.counts = read(usage) + written(usage);
+        info!(fresh = usage.input_tokens, to_cache = usage.cache_creation_input_tokens, from_cache = usage.cache_read_input_tokens, answered = usage.output_tokens, "Claude was asked directly");
+    }
+    // whoever hears the end may ask the next question at once
+    drop(held);
+    drop(tell.send(over.map_or_else(Heard::Failed, |message| Heard::Over(Box::new(message)))));
+    // a line that is read to its last byte can be used again
+    drop(unheard(stream.try_next()).await);
+}
+
+async fn hear(stream: &mut Stream, tell: &UnboundedSender<Heard>) -> Result<Message, BrainError> {
+    while let Some(event) = unheard(stream.try_next()).await.map_err(|error| broken(&error))? {
+        if let Some(text) = event.text_delta() {
+            drop(tell.send(Heard::Text(text.to_owned())));
+        }
+        if matches!(event, MessageStreamEvent::MessageStop(_)) {
+            break;
+        }
+    }
+    stream.message_so_far().cloned().ok_or_else(|| BrainError::Stopped("nothing came".into()))
+}
+
+/// Asks until there is an answer or a reason that waiting does not remove. `size` is that of the question.
+async fn send(client: &Client, params: &MessageCreateParams, purse: &Purse, size: u64) -> Result<Stream, Lost> {
     let mut pauses = PAUSES.iter();
     loop {
-        let error = match unheard(async { client.messages().create_stream(&params).accumulate().await }).await {
+        let error = match unheard(async { client.messages().create_stream(params).accumulate().await }).await {
             Ok(stream) => return Ok(stream),
             Err(error) => error,
         };
@@ -290,7 +325,7 @@ fn client(key: &Secret) -> Result<Client, BrainError> {
 
 /// Goes nowhere else, whatever the server answers. Asking again is left to `send`, which waits no longer than the owner would.
 fn line(address: &str, silence: Duration) -> Result<Client, BrainError> {
-    let client = Client::builder().base_url(address).without_auth().max_redirects(0).max_retries(0).timeout(silence).read_timeout(silence).build();
+    let client = Client::builder().base_url(address).without_auth().no_proxy().max_redirects(0).max_retries(0).timeout(silence).read_timeout(silence).build();
     client.map_err(|_| BrainError::Stopped("no line can be opened".into()))
 }
 
@@ -334,14 +369,6 @@ fn most(text: &str) -> u64 {
     text.len() as u64
 }
 
-/// What came with an event, counted the same way. Of a thought only its sealed form comes, which is longer than the thought.
-fn weight(event: &MessageStreamEvent) -> u64 {
-    match event {
-        MessageStreamEvent::ContentBlockDelta(event) => serde_json::to_string(&event.delta).map_or(0, |delta| most(&delta)),
-        _ => 0,
-    }
-}
-
 fn read(usage: &Usage) -> u64 {
     [Some(usage.input_tokens), usage.cache_creation_input_tokens, usage.cache_read_input_tokens].into_iter().flatten().filter_map(|tokens| u64::try_from(tokens).ok()).sum()
 }
@@ -359,21 +386,26 @@ mod tests {
     use serde_json::{Value, json};
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     use tokio::net::{TcpListener, TcpStream};
+    use tokio::task::{JoinHandle, JoinSet};
     use tracing_subscriber::fmt::MakeWriter;
 
     use super::super::purse::Limits;
     use super::*;
-    use crate::core::provider::{SONNET, Span};
+    use crate::core::provider::SONNET;
 
     const KEY: &str = "sk-ant-api03-invented-for-this-test";
     const WORDS: &str = "Halamın doğum gününü takvime yaz";
     const RULES: &str = "You drive an iPhone.";
 
+    const PAUSE: Duration = Duration::from_millis(300);
+
     enum Play {
         /// Answers with this and hangs up.
         Says(String),
-        /// Begins with this, says nothing more and waits until the other side hangs up.
+        /// Begins with this, says nothing more and waits until the other side hangs up. Other questions are heard meanwhile.
         Hangs(String),
+        /// The same, but goes on with the second part after a while.
+        Pauses(String, String),
     }
 
     struct Question {
@@ -433,7 +465,7 @@ mod tests {
         let door = TcpListener::bind("127.0.0.1:0").await.expect("a port");
         let line = line(&format!("http://{}", door.local_addr().expect("an address")), silence).expect("a line");
         let asked = tokio::spawn(async move {
-            let mut asked = Vec::new();
+            let (mut asked, mut open) = (Vec::new(), JoinSet::new());
             for play in plays {
                 let (mut caller, _) = door.accept().await.expect("a caller");
                 asked.push(question(&mut caller).await);
@@ -441,10 +473,18 @@ mod tests {
                     Play::Says(answer) => caller.write_all(answer.as_bytes()).await.expect("answered"),
                     Play::Hangs(beginning) => {
                         caller.write_all(beginning.as_bytes()).await.expect("begun");
-                        while caller.read(&mut [0; 64]).await.is_ok_and(|count| count > 0) {}
+                        open.spawn(async move { while caller.read(&mut [0; 64]).await.is_ok_and(|count| count > 0) {} });
+                    }
+                    Play::Pauses(beginning, rest) => {
+                        caller.write_all(beginning.as_bytes()).await.expect("begun");
+                        open.spawn(async move {
+                            tokio::time::sleep(PAUSE).await;
+                            caller.write_all(rest.as_bytes()).await.expect("somebody still listens");
+                        });
                     }
                 }
             }
+            open.join_all().await;
             asked
         });
         (with_key(&line, &Secret::new(KEY)).expect("a client"), asked)
@@ -465,6 +505,13 @@ mod tests {
 
     /// What was read fresh, written to the cache and read from it.
     const READ: [u64; 3] = [3, 400, 2000];
+    /// The same with the answer of `says`.
+    const ONE: u64 = READ[0] + READ[1] + READ[2] + 9;
+
+    /// The most that a first question with these words can take.
+    fn size_of(words: &str) -> u64 {
+        ADDED + most(RULES) + most(words)
+    }
 
     /// A thought, as the server gives it: sealed and without its words, and with something in it that nobody here knows. Then these texts.
     fn beginning(thought: &str, texts: &[&str]) -> Vec<Value> {
@@ -550,7 +597,7 @@ mod tests {
     #[tokio::test]
     async fn after_an_answer_that_was_broken_off_the_talk_only_grows() {
         let half = stream(&beginning("half-a-thought", &["open \"Notlar\"\nta", "p \"Yeni"]));
-        let (client, asked) = server(vec![says("look"), Play::Hangs(half), says("tap \"Bitti\""), says("done")]).await;
+        let (client, asked) = server_with(vec![says("look"), Play::Hangs(half), says("tap \"Bitti\""), says("done")], Duration::from_secs(2)).await;
         let mut claude = talk(client, &plenty());
         claude.ask("bir", None).expect("asked");
         assert_eq!(lines(&mut claude).await, ["look"]);
@@ -564,12 +611,28 @@ mod tests {
         assert_eq!(lines(&mut claude).await, ["tap \"Bitti\""], "nothing of the old answer");
         claude.ask("dört", None).expect("asked");
         assert_eq!(lines(&mut claude).await, ["done"]);
-        let asked = asked.await.expect("the server saw that it was hung up on");
+        let asked = asked.await.expect("asked");
         asked.windows(2).for_each(|pair| assert_grown(&pair[0], &pair[1]));
         let last = asked[3].json();
         let kinds = |message: usize| last["messages"][message]["content"].as_array().map(|parts| parts.iter().filter_map(|part| part["type"].as_str()).collect::<Vec<_>>()).unwrap_or_default();
         assert_eq!((last["messages"][3]["role"].as_str(), last["messages"][3]["content"].to_string().contains("open \\\"Notlar\\\"\\ntap \\\"Yeni")), (Some("assistant"), true));
         assert!(!asked[3].body.contains("half-a-thought") && kinds(1) == ["thinking", "text"] && kinds(5) == ["thinking", "text"], "{last}");
+    }
+
+    #[tokio::test]
+    async fn an_answer_that_is_over_goes_back_whole_although_nobody_read_its_end() {
+        let (client, asked) = server(vec![ended("a-thought", &["open \"Notlar\"\nlo", "ok\n"], "end_turn", 9), says("done")]).await;
+        let purse = plenty();
+        let mut claude = talk(client, &purse);
+        claude.ask("bir", None).expect("asked");
+        assert_eq!(claude.next_line().await.expect("a line").as_deref(), Some("open \"Notlar\""));
+        // the phone does what the line says
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        claude.ask("iki", None).expect("asked");
+        assert_eq!(lines(&mut claude).await, ["done"], "nothing of the old answer");
+        assert_eq!(purse.used(), 2 * ONE);
+        let content = &asked.await.expect("asked")[1].json()["messages"][1]["content"];
+        assert_eq!((&content[0]["signature"], &content[1]["text"]), (&json!("a-thought"), &json!("open \"Notlar\"\nlook\n")));
     }
 
     #[tokio::test]
@@ -581,9 +644,9 @@ mod tests {
         // it goes out although nobody waits for it
         tokio::time::sleep(Duration::from_millis(200)).await;
         claude.ask("iki", None).expect("asked");
-        assert!(purse.used() > 0, "it may have been read and paid for");
         assert_eq!(lines(&mut claude).await, ["done"]);
-        let asked = asked.await.expect("asked");
+        assert_eq!(purse.used(), size_of("bir") + ONE, "the first may have been read and paid for");
+        let asked = asked.await.expect("the first one was hung up on");
         assert_grown(&asked[0], &asked[1]);
         assert_eq!(asked[1].json()["messages"].as_array().map(Vec::len), Some(2));
     }
@@ -675,26 +738,26 @@ mod tests {
             }
             let told = tokio::time::timeout(10 * PATIENCE, claude.next_line()).await.expect("in time");
             assert!(matches!(told, Err(BrainError::Silent)), "{told:?}");
-            assert!(purse.used() > 0, "it may have been read and paid for");
+            // how much was thought nobody told, so it counts as the most that was allowed
+            assert_eq!(purse.used(), size_of(WORDS) + if is_begun { LONGEST_ANSWER } else { 0 });
             assert_eq!(asked.await.expect("it is hung up on").len(), 1, "it is not asked twice for that");
         }
     }
 
     #[tokio::test]
     async fn at_the_limit_nothing_more_is_asked() {
-        let one: u64 = READ.iter().sum::<u64>() + 9;
         // enough for one answer and not for the question after it
-        let nearly = one + 1_500;
+        let nearly = ONE + 1_500;
         for (limits, before, span) in [(Limits { request: nearly, day: 1_000_000 }, 0, Span::Request), (Limits { request: 1_000_000, day: 500_000 + nearly }, 500_000, Span::Day)] {
             let purse = Purse::new(limits, before);
             let (client, asked) = server(vec![says("look")]).await;
             let mut claude = talk(client, &purse);
             claude.ask("bir", None).expect("asked");
             assert_eq!(lines(&mut claude).await, ["look"]);
-            assert_eq!(purse.used(), one);
+            assert_eq!(purse.used(), ONE);
             let error = claude.ask("iki", None).expect_err("too much");
             assert!(matches!(&error, BrainError::Spent(told) if *told == span) && error.trouble() == Trouble::Spent(span), "{error}");
-            assert_eq!((purse.used(), claude.next_line().await.expect("nothing comes")), (one, None));
+            assert_eq!((purse.used(), claude.next_line().await.expect("nothing comes")), (ONE, None));
             let asked = asked.await.expect("asked");
             let longest = asked[0].json()["max_tokens"].as_u64().expect("a number");
             assert!(asked.len() == 1 && (LEAST_ANSWER..nearly).contains(&longest), "an answer is no longer than what is left: {longest}");
@@ -729,16 +792,31 @@ mod tests {
         claude.next_line().await.expect_err("refused");
         assert_eq!(purse.used(), 0);
 
-        // of an answer that is broken off the server has told what it read, and the rest is at least what came
-        let (client, _asked) = server(vec![Play::Hangs(stream(&beginning("a-sealed-thought", &["look\n"])))]).await;
+        // an answer that nobody wants any more is heard to its end, and only then it is known what it cost
+        let Play::Says(whole) = ended("a", &["look\n", "tap \"Not\""], "end_turn", 700) else { panic!("it is said") };
+        let second = whole[..whole.find("tap ").expect("the second text")].rfind("event: ").expect("its event");
+        let (beginning, rest) = whole.split_at(second);
+        let (client, asked) = server(vec![Play::Pauses(beginning.into(), rest.into())]).await;
         let mut claude = talk(client, &purse);
         claude.ask(WORDS, None).expect("asked");
         assert_eq!(claude.next_line().await.expect("a line").as_deref(), Some("look"));
         drop(claude);
-        let read: u64 = READ.iter().sum();
-        assert!((read + 21..read + 300).contains(&purse.used()), "{}", purse.used());
-        let left = 1_000_000 - purse.used();
-        assert_eq!(purse.hold(0, 1, 1_000_000).map(|held| held.answer).ok(), Some(left), "nothing is held any more");
+        assert_eq!(purse.used(), size_of(WORDS) + LONGEST_ANSWER, "as much as it may become");
+        asked.await.expect("asked");
+        tokio::time::sleep(PAUSE).await;
+        assert_eq!(purse.used(), READ.iter().sum::<u64>() + 700);
+    }
+
+    #[tokio::test]
+    async fn an_answer_without_a_word_is_not_given_back() {
+        let (client, asked) = server(vec![ended("a", &[""], "end_turn", 2), says("done")]).await;
+        let mut claude = talk(client, &plenty());
+        claude.ask("bir", None).expect("asked");
+        assert_eq!(claude.next_line().await.expect("nothing"), None);
+        claude.ask("iki", None).expect("asked");
+        assert_eq!(lines(&mut claude).await, ["done"]);
+        let last = asked.await.expect("asked")[1].json();
+        assert!(last["messages"].as_array().is_some_and(|talk| talk.len() == 2 && talk.iter().all(|message| message["role"] == "user")), "{last}");
     }
 
     #[tokio::test]
