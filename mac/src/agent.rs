@@ -802,7 +802,7 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
             }
             Action::Expect(text) => {
                 self.expect(&text).await?;
-                if core_proof::says_it_failed_with(&self.now, &text, &self.written) {
+                if core_proof::says_it_failed_with(&self.now, &text, &self.wrote()) {
                     return refuse(format!("the app says that it did not work with \"{text}\""));
                 }
                 self.is_unseen &= !self.is_evident(&text);

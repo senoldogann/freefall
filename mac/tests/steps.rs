@@ -413,6 +413,16 @@ async fn what_the_app_says_is_gone_is_not_taken_for_done() {
     assert_eq!((world.facts(), report.outcome), (vec!["14:15".to_owned()], Outcome::Done("14:15'e aldım.".into())));
 }
 
+/// What he wrote himself may read like a failure once it stands in the talk.
+#[tokio::test(start_paused = true)]
+async fn his_own_words_are_no_failure_of_the_app() {
+    let scene = "== net.whatsapp.WhatsApp WhatsApp\n# ayşe\ntitle Ayşe\nfield Mesaj\n[Mesaj] button Gönder -> !sent; say {Mesaj}; clear\n";
+    let world = World::staged(Scene::read(scene), &[], &[], Pace { answer: Duration::from_millis(12), blank: Duration::ZERO });
+    let mut team = Team::new(&["open \"WhatsApp\"", "type \"Mesaj\" \"Yarın olmaz, lütfen başka bir gün söyle\"", "tap \"Gönder\"", "expect \"Yarın olmaz, lütfen başka bir gün söyle\"", "done \"Yazdım.\""], &["asked"]);
+    let report = carry_out(&world, "Ayşe'ye yarın olmaz, lütfen başka bir gün söyle yaz", Vec::new(), &mut team).await;
+    assert_eq!((world.facts(), report.outcome, report.thoughts), (vec!["sent".to_owned()], Outcome::Done("Yazdım.".into()), 1));
+}
+
 /// A mail whose heading had been there all along was taken for sent, while the app said below it that it was not.
 #[tokio::test(start_paused = true)]
 async fn what_stood_there_before_the_press_does_not_show_that_it_was_sent() {

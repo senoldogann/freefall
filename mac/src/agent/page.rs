@@ -174,6 +174,11 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         }
     }
 
+    /// What was written before the last press that something may come of for good, and since.
+    pub(super) fn wrote(&self) -> Vec<String> {
+        self.pressed_on.as_ref().map(proof::in_fields).unwrap_or_default().into_iter().chain(self.written.iter().cloned()).collect()
+    }
+
     /// Whether a text stood there before the last press that something may come of for good, while what was written then still stands in its field.
     fn is_old(&self, text: &str) -> bool {
         let Some(before) = &self.pressed_on else { return false };
@@ -188,7 +193,7 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         let is_open = || self.now.items.iter().any(|item| guard::may_finish(item, &self.now));
         let has_stayed = |(label, value): &(String, String)| self.now.items.iter().any(|item| item.role == Role::Switch && item.label == *label && !has_reached(&item.value, value));
         let before = self.pressed_on.as_ref().map(|before| proof::new_words(before, &[])).unwrap_or_default();
-        let written = self.pressed_on.as_ref().map(proof::in_fields).unwrap_or_default();
+        let written = self.wrote();
         if self.is_old(text) || proof::says_it_failed(&self.now, &before, &written) {
             return false;
         }
