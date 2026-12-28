@@ -100,6 +100,8 @@ pub enum BridgeOp {
     Arrange { layout_xml: String },
     IsLocked,
     Apps,
+    /// The Mac has just had the screen reader started anew, and iOS starts none twice within ten seconds. Nobody waits for the answer.
+    SpareReader,
 }
 
 impl BridgeOp {

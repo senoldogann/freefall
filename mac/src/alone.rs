@@ -124,7 +124,10 @@ impl LocalPhone {
         let mut service = None;
         let mut mark = |name, port| service = Some(Step::service(start, name, port));
         let opened = match self.phone.take() {
-            Some(phone) if phone.eyes().is_open() => Ok(phone),
+            Some(mut phone) if phone.eyes().is_open() => {
+                phone.settle_if_left().await;
+                Ok(phone)
+            }
             Some(mut phone) => phone.reopen_eyes_tracked(&mut mark).await.map(|()| phone),
             None => {
                 let open = Phone::over_tracked(self.route.clone(), &mut self.way, self.secrets.clone(), &mut mark);
@@ -184,6 +187,11 @@ impl LocalPhone {
     }
 
     async fn fulfil(&mut self, op: BridgeOp) -> BridgeReply {
+        // before anything that opens the services
+        if op == BridgeOp::SpareReader {
+            self.way.spare_reader();
+            return BridgeReply::Ok;
+        }
         if !matches!(op, BridgeOp::IsLocked | BridgeOp::Apps | BridgeOp::LetGo) {
             let start = Instant::now();
             let is_locked = self.is_locked().await;
@@ -394,7 +402,7 @@ pub async fn perform<D: Device>(phone: &mut D, op: BridgeOp, last_app: &str) -> 
             Err(e) => BridgeReply::Error { text: e.to_string() },
         },
         // these need the phone itself
-        BridgeOp::Picture | BridgeOp::IsLocked | BridgeOp::Apps => BridgeReply::Error { text: "not here".into() },
+        BridgeOp::Picture | BridgeOp::IsLocked | BridgeOp::Apps | BridgeOp::SpareReader => BridgeReply::Error { text: "not here".into() },
     }
 }
 

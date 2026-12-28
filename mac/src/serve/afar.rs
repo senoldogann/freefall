@@ -17,7 +17,7 @@ use super::talk::Guess;
 use super::work::{Begun, Wish};
 use super::{now, BETWEEN_SEARCHES, SENTENCE, SHORT_PAUSE, ServeError, Service, TICK, may_repair, next, repair, rest};
 use crate::afar::{GOES_ON_LATER, Reach};
-use crate::bridge::{BridgeDevice, BridgeSender, Pump};
+use crate::bridge::{BridgeDevice, BridgeOp, BridgeSender, Pump};
 use crate::companion::{Companion, FromApp, ToApp};
 use crate::core::catalog::Catalog;
 use crate::core::conceal;
@@ -360,6 +360,9 @@ impl Service {
                         // a page that could not be opened while the phone was locked
                         if ready {
                             self.runner.wake();
+                            if let Some(app) = app.as_ref().filter(|_| self.way.has_young_reader()) {
+                                app.send(ToApp::Bridge { id: 0, op: BridgeOp::SpareReader });
+                            }
                         }
                     }
                     within_phone.is_ready = ready;
