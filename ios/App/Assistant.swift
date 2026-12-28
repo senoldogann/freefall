@@ -954,21 +954,33 @@ final class Assistant {
         if here.isAlone() { doHere(errand) } else if link.isConnected { hand(errand) } else { waitForMac() }
     }
 
+    /// Longer than anything the hands do (`OwnWay.patience`).
+    private static let timeToEnd = Duration.seconds(30)
+
     /// Without any Mac. What the phone cannot do alone yet is told as before.
     private func doHere(_ errand: Errand) {
         let mode = trust.current(at: .now).mode
         waiting = Task {
-            // one that he has just stopped comes to its end first
-            for _ in 0..<200 where here.request != nil && !Task.isCancelled { try? await Task.sleep(for: .milliseconds(50)) }
+            // one that he has just stopped comes to its end first: the hands may still be at something
+            let start = ContinuousClock.now
+            while here.request != nil, !Task.isCancelled, ContinuousClock.now - start < Self.timeToEnd {
+                try? await Task.sleep(for: .milliseconds(50))
+                if ContinuousClock.now - start > .seconds(1), status == errand.text { show(.working, "Öncekini bitiriyorum") }
+            }
             guard !Task.isCancelled, self.errand == errand else { return }
             let beginning = await here.begin(errand, mode: mode)
-            guard self.errand == errand else { return }
+            guard self.errand == errand else {
+                // he has asked for something else meanwhile
+                if beginning == .begun { here.hear(.stop(errand.id.uuidString)) }
+                return
+            }
             switch beginning {
             case .begun, .takenBack: break
             // a Mac was paired in this moment. Nothing was done yet, so it may have it
             case .notAlone: if link.isConnected { hand(errand) } else { waitForMac() }
             case .notReady where isLocked: finish(.failed, "Telefon kilitli. Kilidini açıp yeniden söyle.")
-            case .busy, .notReady, .beyondIt: stopWaiting()
+            case .busy: finish(.failed, "Önceki iş bir türlü bitmedi. Freefall'ı kapatıp yeniden aç.")
+            case .notReady, .beyondIt: stopWaiting()
             }
         }
     }
@@ -1200,9 +1212,9 @@ final class Assistant {
             // a Mac from before 2026-12-28 does not say that the last question has expired
             guard phase == .working || phase == .asking, let asked = message.inquiry else { return }
             settle(nil)
-            askedBy = message.task
             // whoever holds a locked phone neither reads nor hears what its owner is asked
-            if isLocked, isAskedHere { return send(.consent(false, to: asked.id), about: askedBy) }
+            if isLocked, let asker = message.task, asker == here.request { return send(.consent(false, to: asked.id), about: asker) }
+            askedBy = message.task
             put(asked)
         case .expired:
             // his yes may have been on its way, and then he has read that it is being done
