@@ -46,6 +46,11 @@ impl Stakes {
         self.lines.iter().filter(|line| !line.is_offer).map(|line| line.text.as_str()).collect()
     }
 
+    /// Every number in what he agrees to, sums, days and all. None if not all of it stands on the card.
+    pub fn numbers(&self) -> Option<Vec<String>> {
+        (self.others == 0).then(|| self.agreed().into_iter().flat_map(numbers_in).collect())
+    }
+
     /// Whether nothing but clocks has changed since. `later` and `newer` are two looks a moment apart: what is another one in both of them runs by
     /// itself. A sum is no clock, and no more lines may have changed than clocks run.
     pub fn still_hold(&self, later: Option<&Self>, newer: Option<&Self>) -> bool {
@@ -58,6 +63,10 @@ impl Stakes {
         let is_clocks = |lines: Vec<String>| lines.len() <= clocks.len() && lines.iter().all(|line| clocks.contains(line));
         self.is_money == newer.is_money && is_clocks(gone(self, newer)) && is_clocks(gone(newer, self))
     }
+}
+
+pub fn numbers_in(text: &str) -> Vec<String> {
+    text.split_whitespace().filter(|word| word.contains(|c: char| c.is_numeric())).map(|word| word.trim_matches(|c: char| !c.is_alphanumeric()).to_owned()).collect()
 }
 
 /// What stays the same of a clock from one moment to the next. In a line with a sum only the time may be another one.
@@ -80,9 +89,11 @@ const LONGEST: usize = 120;
 const VERBS: [&str; 25] = [
     "onayla", "onayliyorum", "onaylayin", "onaylayip", "onaylamak", "tamamla", "tamamlayin", "olustur", "olusturun", "cagir", "cagirin", "baslat", "baslatin", "confirm", "complete", "accept", "agree", "approve", "authorize", "authorise", "vahvista", "vahvistan", "vahvistetaan", "hyväksy", "hyväksyn",
 ];
-const PHRASES: [&str; 13] = [
-    "onay ver", "onay verin", "kabul et", "kabul ediyorum", "yolculuk iste", "arac iste", "taksi iste", "bakiye yukle", "para yukle", "teklif ver", "request ride", "place bid", "top up",
-];
+const PHRASES: [&str; 10] = ["onay ver", "onay verin", "kabul et", "kabul ediyorum", "yolculuk iste", "arac iste", "taksi iste", "teklif ver", "request ride", "place bid"];
+/// They may only open the page on which the sum is chosen.
+const MILD_PHRASES: [&str; 3] = ["bakiye yukle", "para yukle", "top up"];
+/// A box to tick below a contract. What costs something comes after it.
+const TERMS: [&str; 8] = ["okudum", "sozlesmeyi", "sozlesmesini", "kosullari", "kosullarini", "terms", "conditions", "ehdot"];
 /// They begin or make something. Mostly that costs nothing, however many prices stand around.
 const MILD: [&str; 5] = ["olustur", "olusturun", "baslat", "baslatin", "complete"];
 /// Unless they say what they make.
@@ -120,7 +131,7 @@ pub fn name_of(item: &Item) -> &str {
 pub fn confirms(name: &str) -> bool {
     let name = words(name);
     let parts: Vec<&str> = name.split_whitespace().collect();
-    parts == ["onay"] || parts.iter().any(|word| VERBS.contains(word)) || PHRASES.iter().any(|phrase| name.contains(&format!(" {phrase} ")))
+    parts == ["onay"] || parts.iter().any(|word| VERBS.contains(word)) || PHRASES.iter().chain(&MILD_PHRASES).any(|phrase| name.contains(&format!(" {phrase} ")))
 }
 
 /// What the page gives a control of this name to confirm. `pressed` is the one that is meant, where several have the same name.
@@ -145,8 +156,12 @@ pub fn whose_money(name: &str) -> Whose {
 
 fn is_mild(name: &str) -> bool {
     let folded = words(name);
-    let is_strong = |word: &str| VERBS.contains(&word) && !MILD.contains(&word) || PURCHASES.contains(&word);
-    !Risk::Pay.is_named_in(name) && !folded.split_whitespace().any(is_strong) && !PHRASES.iter().any(|phrase| folded.contains(&format!(" {phrase} ")))
+    let has = |list: &[&str]| folded.split_whitespace().any(|word| list.contains(&word));
+    if Risk::Pay.is_named_in(name) || has(&PURCHASES) {
+        return false;
+    }
+    let is_strong = |word: &str| VERBS.contains(&word) && !MILD.contains(&word);
+    has(&TERMS) || !folded.split_whitespace().any(is_strong) && !PHRASES.iter().any(|phrase| folded.contains(&format!(" {phrase} ")))
 }
 
 /// "Onayla" and nothing else, which is about whatever was said last.

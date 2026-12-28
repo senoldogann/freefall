@@ -110,8 +110,16 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         {
             return refuse(why);
         }
-        if let (Some(risk), Some(_)) = (risk, &confirmed) {
-            // no press like this rides on the consent of the one before: that may have been for another sum or another day
+        // for the next press alone, whatever that is
+        let agreed = self.agreed.take();
+        if let (Some(risk), Some(seen)) = (risk, &confirmed) {
+            // no press like this rides on the consent of the one before: that may have been for another sum or another day. But a page that came
+            // of his yes and has no other number on it only asks whether he is sure
+            let is_said = agreed.is_some_and(|agreed| seen.numbers().is_some_and(|numbers| !numbers.is_empty() && numbers.iter().all(|number| agreed.contains(number))));
+            if is_said && risk == Risk::Pay && self.passed.is_before && !self.task.book.is_after_break() {
+                self.make_way()?;
+                return Ok(self.task.book.pressed(&self.now, control, now())?);
+            }
             self.ask_consent(risk, self.task.book.times(risk), control, confirmed).await?;
         } else if let Verdict::Ask(risk, times) = guard::judge(risk, &self.record) {
             // "Öde" says itself what it does, and he sees how much
@@ -196,7 +204,9 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
                     self.hold_to(seen).await?;
                     self.make_way()?;
                 }
-                self.write_down(risk, &page, control)
+                self.write_down(risk, &page, control)?;
+                self.agreed = seen.filter(|seen| risk == Risk::Pay && seen.is_money() && !self.passed.may_be_old).and_then(|seen| seen.numbers());
+                Ok(())
             }
             Step::ByHand => refuse(format!("{} is only for the owner's own hand. Leave the page open and end with need hand \"what he has to do\"", risk.name())),
             // no answer is no "no", and a job can wait for it
@@ -249,6 +259,11 @@ impl Seen<'_> {
             _ if self.above.is_empty() => Whose::Judged,
             _ => stakes::whose_money(self.pressed.name),
         }
+    }
+
+    fn numbers(&self) -> Option<Vec<String>> {
+        let own = self.stakes.as_ref().map_or_else(|| Some(Vec::new()), Stakes::numbers)?;
+        Some(self.above.iter().flat_map(|sum| stakes::numbers_in(sum)).chain(own).collect())
     }
 
     fn text(&self) -> String {

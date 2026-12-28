@@ -102,3 +102,20 @@ async fn each_sum_is_a_question_of_its_own() {
     assert_eq!((seen.cards.as_slice(), seen.facts.len()), (&["Onayla · Toplam 340 TL".to_owned(), "Onayla · Toplam 900 TL".to_owned()][..], 2));
     assert!(start.elapsed() < Duration::from_secs(8), "{:?}", start.elapsed());
 }
+
+/// "Faturayı öde" and then "Onayla" are one payment. Another number, the same button in the same list, or a third page are a question of their own.
+#[tokio::test(start_paused = true)]
+async fn whether_he_is_sure_is_asked_once() {
+    const PAY: &[&str] = &["open \"Saat\"", "tap \"Faturayı Öde\"", "tap \"Onayla\"", "done \"Oldu.\""];
+    let bill = |sure: &str| format!("# bir\ntitle Fatura\ntext Fatura tutarı: 486,20 TL\nbutton Faturayı Öde -> iki\n# iki\ntitle Emin misin?\n{sure}\nbutton Onayla -> !ödendi; =son\n# son\ntitle Tamam\n");
+    for (sure, cards) in [("text 486,20 TL hesabından ödenecek", 1), ("text Bu işlem geri alınamaz", 1), ("text 486,20 TL ve 25,00 TL gecikme ödenecek", 2), ("text 486,20 TL, 17 Ocak günü ödenecek", 2), ("text 4.862,00 TL ödenecek", 2)] {
+        let seen = press(&bill(sure), &[PAY, END], SOON).await;
+        assert_eq!((seen.cards.len(), seen.facts.len()), (cards, 1), "{sure}: {:?}", seen.cards);
+    }
+    let same = "# bir\ntitle Liste\ntext Aidat 500 TL\n[!ilk] button Onayla -> !500; +ilk\n[ilk, !ikinci] button Onayla -> !500; +ikinci\ntext Aidatlar\ntext Bekleyenler\n";
+    let seen = press(same, &[AGAIN, PRESS, END], SOON).await;
+    assert!(seen.cards.len() == seen.facts.len() && !seen.facts.is_empty(), "{:?} {:?}", seen.cards, seen.facts);
+    let three = "# bir\ntitle Bir\ntext 500 TL\nbutton Onayla -> iki\n# iki\ntitle İki\ntext 500 TL ödenecek\nbutton Onayla -> !ilk; uc\n# uc\ntitle Üç\ntext Yeni borç 500 TL\nbutton Onayla -> !ikinci; =son\n# son\ntitle Tamam\n";
+    let seen = press(three, &[&["open \"Saat\"", "tap \"Onayla\"", "tap \"Onayla\"", "tap \"Onayla\"", "done \"Oldu.\""], END], SOON).await;
+    assert_eq!((seen.cards.len(), seen.facts.len()), (2, 2), "{:?}", seen.cards);
+}
