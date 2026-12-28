@@ -852,7 +852,7 @@ final class Assistant {
             if let left { return waitAgain(for: left) }
             if returnToJob() { return }
             mouth.breatheOut()
-            link.send(.note("heard nothing"))
+            link.send(.note("heard nothing: \(ear.hearing.note)\(ear.loss.map { " first lost: \($0)" } ?? "")"))
             Nudge.failed()
             show(.failed, status.isEmpty ? "Bir şey duymadım." : status)
             return island.end(after: Self.timeToRead)
