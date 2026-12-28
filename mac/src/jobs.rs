@@ -257,8 +257,13 @@ impl<'a> Book<'a> {
         if self.is_shut { None } else { self.page().and_then(|(job, part)| job.missing(part.number)) }
     }
 
-    pub fn keep(&mut self, name: &str, texts: &[String]) -> Result<(), StoreError> {
-        self.page().map(|(job, part)| job.kept(part.number, name, texts)).map_or(Ok(()), |job| save(self.jobs, job))
+    /// Hands something on, or says why it may not take the place of what an earlier part gave.
+    pub fn keep(&mut self, name: &str, texts: &[String], refusals: &[proof::Rejection]) -> Result<Result<(), String>, StoreError> {
+        match self.page().map(|(job, part)| job.handed_on(part.number, name, texts, refusals)) {
+            Some(Ok(job)) => save(self.jobs, job).map(Ok),
+            Some(Err(why)) => Ok(Err(why)),
+            None => Ok(Ok(())),
+        }
     }
 
     /// Somebody presses something on this page. If it lists what is to be deleted, this is where it will be missed.

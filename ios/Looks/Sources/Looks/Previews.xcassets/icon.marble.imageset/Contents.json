@@ -3,16 +3,6 @@
   {
    "idiom": "universal",
    "filename": "marble-default.png"
-  },
-  {
-   "idiom": "universal",
-   "filename": "marble-dark.png",
-   "appearances": [
-    {
-     "appearance": "luminosity",
-     "value": "dark"
-    }
-   ]
   }
  ],
  "info": {

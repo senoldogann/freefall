@@ -3,13 +3,13 @@ public enum Glyph: String, CaseIterable, Hashable, Sendable {
     // what Freefall is doing
     case microphone, wave, down, question, check, exclamation, warning
     // what can be done
-    case stop, send, again, undo, open, close, plus, minus, forward, search, play, pause, trash, pencil, keyboard, history, copy, unfold, fold
+    case stop, send, again, open, close, plus, minus, forward, search, play, pause, trash, pencil, keyboard, history, copy, unfold, fold
     // time and places
-    case alarm, timer, clock, snooze, bell, calendar, list, weather, place
+    case alarm, timer, clock, snooze, calendar, list, weather, place
     // trust
     case lock, unlock, shield, key, person, hand, eye
     // settings
-    case gear, brain, memory, voice, palette, textSize, button, camera, switches, phone, mac, link, bolt, globe, battery
+    case gear, brain, memory, voice, palette, button, camera, switches, phone, mac, bolt, globe
 
     func name(in set: GlyphSet) -> String { "\(set.rawValue).\(rawValue)" }
 }

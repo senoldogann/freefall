@@ -1,4 +1,3 @@
-import Foundation
 import Looks
 
 /// A request that takes several steps, as the Mac tells about it whenever something changes. The Mac keeps it, so it goes on
