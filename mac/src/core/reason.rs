@@ -14,6 +14,7 @@ const REASONS: &[(&str, &str)] = &[
     ("is gone", "gone"),
     ("there is no item", "no_such_number"),
     ("on this page, not even further down", "name_nowhere"),
+    ("on the part of this page that was looked through", "list_goes_on"),
     ("have anybody called", "name_nowhere"),
     ("there is no \"\", only", "only_similar"),
     ("several things fit", "several_fit"),
