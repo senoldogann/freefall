@@ -26,5 +26,7 @@ Freefall is its owner's own program, under the licence in `LICENSE`. These parts
   [go-ios](https://github.com/danielpaulus/go-ios), MIT, and [pymobiledevice3](https://github.com/doronz88/pymobiledevice3).
   None of their code is in here. How a hand is turned in the Dynamic Island comes from
   [ClockHandKit](https://github.com/giljihun/ClockHandKit), MIT, copyright (c) 2026 GIL, and [omi](https://github.com/BasedHardware/omi).
+- **Apple's developer image**: what lies in `mac/src/image` is Apple's, taken from Xcode. The image itself is not in here; the phone fetches it from
+  [DeveloperDiskImage](https://github.com/doronz88/DeveloperDiskImage).
 - **The names in the tests**: common first names from
   [popular-names-by-country-dataset](https://github.com/sigpwned/popular-names-by-country-dataset), CC0.
