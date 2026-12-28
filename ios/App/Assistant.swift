@@ -541,10 +541,13 @@ final class Assistant {
         mouth.hush()
     }
 
+    static let listensOnKey = "listensOn"
+    private static var listensOn: Bool { UserDefaults.standard.object(forKey: listensOnKey) as? Bool ?? true }
+
     /// The answer is said. He may go on without calling again.
     private func listenOn(hasWorked: Bool, orRestFor time: Duration) async {
         let followUp = FollowUp(
-            wasSpoken: wasSpoken, count: followUps, wasInVain: !hasWorked, hasJob: job != nil, isLocked: isLocked,
+            isWanted: Self.listensOn, wasSpoken: wasSpoken, count: followUps, wasInVain: !hasWorked, hasJob: job != nil, isLocked: isLocked,
             isJudgeThere: link.isConnected, isOtherSoundPlaying: AVAudioSession.sharedInstance().isOtherAudioPlaying
         )
         // behind other apps iOS ends whoever records without an island

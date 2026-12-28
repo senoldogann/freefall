@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// The page "Ses": whether results are said at all, and by whom.
+/// The page "Ses": whether results are said at all and by whom, and when it listens by itself.
 public struct VoiceScreen: View {
     private let state: VoiceState
     private let actions: VoiceActions
@@ -14,6 +14,9 @@ public struct VoiceScreen: View {
         PageScreen("Ses") {
             PageGroup(nil, note: state.isLoud ? nil : "Kapalıyken konuşmam, sonucu yalnızca yazarım.") {
                 SwitchRow("Sonucu sesli söyle", isOn: Binding { state.isLoud } set: { actions.setLoud($0) })
+            }
+            PageGroup("Dinleme", note: state.listensOn ? "Cevaptan sonra 5 saniye daha dinlerim." : "Cevaptan sonra mikrofonu kapatırım, yeni istek için beni yeniden çağırırsın.") {
+                SwitchRow("Cevaptan sonra da dinle", isOn: Binding { state.listensOn } set: { actions.setListensOn($0) })
             }
             if let problem = state.problem { PageGroup { StatusLine(.warning, problem, tone: .urgent) } }
             PageGroup("Kimin sesiyle", note: state.note) {
