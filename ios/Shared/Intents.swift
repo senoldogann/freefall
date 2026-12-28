@@ -36,7 +36,15 @@ struct CallIntent: AudioRecordingIntent, LiveActivityIntent {
         #if FREEFALL_APP
         guard Assistant.shared.hearsPhrase else { return .result() }
         let begins = Assistant.shared.press == .begin
-        try await listen { try await Assistant.shared.pressBehindOthers() }
+        do {
+            try await Assistant.shared.pressBehindOthers()
+        } catch Ear.Failure.busy, Ear.Failure.notAllowed {
+            // in the middle of a call he speaks to somebody else, and without the microphone he does not want to be heard
+            Assistant.shared.leaveAlone()
+            return .result()
+        } catch {
+            try await listen { throw error }
+        }
         if begins { Assistant.shared.wasCalledByPhrase() }
         #endif
         return .result()

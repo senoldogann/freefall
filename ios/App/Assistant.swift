@@ -620,7 +620,7 @@ final class Assistant {
     }
 
     /// iOS heard his phrase in talk that was not for us.
-    private func leaveAlone() {
+    func leaveAlone() {
         ear.release()
         mouth.breatheOut()
         show(.idle, "")
@@ -949,7 +949,7 @@ final class Assistant {
         (self.errand, wasSent, wasTaken, lostAt) = (errand, false, false, nil)
         mouth.holdBreath()
         show(.working, heard)
-        if link.isConnected { hand(errand) } else if here.isAlone() { doHere(errand) } else { waitForMac() }
+        if here.isAlone() { doHere(errand) } else if link.isConnected { hand(errand) } else { waitForMac() }
     }
 
     /// Without any Mac. What the phone cannot do alone yet is told as before.
@@ -1569,6 +1569,35 @@ extension Assistant {
             } catch {
                 link.send(.note("cannot rehearse hearing: \(error)"))
             }
+        }
+    }
+
+    /// Has the agent in this app do it, although there is a Mac, which has to stay out meanwhile (`tools/here.sh`). `words`: the sentence and what a
+    /// made-up model answers, one after the other, parted by "|"; within an answer " // " begins a new line.
+    func rehearseHere(_ words: String) {
+        let parts = words.split(separator: "|").map { $0.trimmingCharacters(in: .whitespaces) }
+        guard let sentence = parts.first, !phase.isBusy else { return }
+        let (isAlone, work) = (here.isAlone, here.work)
+        Task {
+            let model = parts.count > 1 ? try? RehearsedModel(says: parts.dropFirst().map { $0.replacing(" // ", with: "\n") }, after: .seconds(1)) : nil
+            here.rehearsedModel = await model?.address()
+            here.isAlone = { true }
+            here.work = { [link] op in
+                let start = ContinuousClock.now
+                let reply = await work(op)
+                let name = op.firstMatch(of: /"op":"([a-z_]+)"/)?.1 ?? "?"
+                link.send(.note("here: \(name) \((ContinuousClock.now - start) / .milliseconds(1)) ms, app is \(Self.place)"))
+                return reply
+            }
+            defer { (here.isAlone, here.work, here.rehearsedModel) = (isAlone, work, nil) }
+            let start = ContinuousClock.now, before = os_proc_available_memory()
+            ask(sentence)
+            // begun a moment later, and over when nobody has it any more
+            for _ in 0..<50 where here.request == nil && phase.isBusy { try? await Task.sleep(for: .milliseconds(20)) }
+            while here.request != nil { try? await Task.sleep(for: .milliseconds(50)) }
+            model?.end()
+            let taken = (before - os_proc_available_memory()) / 1_048_576
+            link.send(.note("here: over after \((ContinuousClock.now - start) / .milliseconds(1)) ms, \(phase), asked the model \(model?.questions ?? 0) times, \(taken) MB more in use"))
         }
     }
 

@@ -59,6 +59,15 @@ struct WithoutMacTests {
         assistant.stop()
     }
 
+    @Test("a microphone that a call has is told from one that iOS only keeps shut behind other apps, for which it helps to come to the front")
+    func busy() {
+        let isBusy = { (code: Int) in
+            if case .busy = Ear.Failure(opening: NSError(domain: NSOSStatusErrorDomain, code: code)) { true } else { false }
+        }
+        // the second is "cannot interrupt others"
+        #expect(isBusy(561_017_449) && !isBusy(560_557_684))
+    }
+
     @Test("a question of the Mac goes with the line on which it was asked, and comes back when it is asked again")
     func question() throws {
         let news = Data(#"{"type":"job","job":{"id":"1","request":"Deneme","steps":[],"need":{"question":"Göndereyim mi?","place":"Deneme","content":"Örnek","yes":"Gönder"}}}"#.utf8)
