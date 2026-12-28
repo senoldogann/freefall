@@ -44,10 +44,7 @@ struct SettingsView: View {
             }
         }
         .presentationDetents([.large])
-        .onChange(of: scenePhase) {
-            phone.look()
-            assistant.ownWay.look()
-        }
+        .onChange(of: scenePhase) { phone.look() }
         .task {
             phone.look()
             assistant.ownWay.look()
@@ -61,7 +58,7 @@ struct SettingsView: View {
             connection: Connection(assistant.ownWay.shown(isMacThere: assistant.isMacThere)),
             look: look, isLoud: isLoud, voice: voice.name,
             brain: assistant.brains.used?.provider.name,
-            remembered: assistant.memory.chapters.reduce(0) { $0 + $1.rows.count },
+            remembered: assistant.memory.rows.count,
             asking: Asking(mode: trust.mode.name, isFullTrust: trust.mode == .full),
             permissions: phone.permissions,
             alarms: phone.alarms.map { $0.forLater(told: phone.hands) },
@@ -147,7 +144,7 @@ private struct AlarmsPage: View {
     var body: some View {
         AlarmsScreen(alarms: phone.alarms.map { $0.forLater(told: phone.hands) }, isEditing: isEditing) { doomed = $0 }
             .toolbar { EditingItem(isEmpty: phone.alarms.rows.isEmpty, isEditing: $isEditing) }
-            .modifier(Removal(title: "Alarm silinsin mi?", doomed: $doomed, name: { $0.confirmation }, remove: remove))
+            .modifier(Removal(title: "Alarm silinsin mi?", word: "Sil", doomed: $doomed, name: { $0.confirmation }, remove: remove))
             .alert("Alarm silinmedi", isPresented: .constant(problem != nil), presenting: problem) { _ in
                 Button("Tamam") { problem = nil }
             } message: { Text($0) }
@@ -172,7 +169,7 @@ private struct PlansPage: View {
             doomed = book.rows.first { $0.forLater == one }
         }
         .toolbar { EditingItem(isEmpty: book.rows.isEmpty || !book.canRemove, isEditing: $isEditing) }
-        .modifier(Removal(title: "Plan silinsin mi?", doomed: $doomed, name: { $0.forLater.confirmation }) { hasChanged = !assistant.cancel($0) })
+        .modifier(Removal(title: "Plan silinsin mi?", word: "Sil", doomed: $doomed, name: { $0.forLater.confirmation }) { hasChanged = !assistant.cancel($0) })
         .alert("Plan silinmedi", isPresented: $hasChanged) { Button("Tamam") {} } message: { Text("Bu sırada liste değişti ya da Mac'inle bağlantı koptu. Bir daha bak.") }
     }
 }
@@ -193,15 +190,16 @@ private extension PlanBook {
 }
 
 /// Asks before something is taken away.
-private struct Removal<Item>: ViewModifier {
+struct Removal<Item>: ViewModifier {
     let title: String
+    let word: String
     @Binding var doomed: Item?
     let name: (Item) -> String
     let remove: (Item) -> Void
 
     func body(content: Content) -> some View {
         content.alert(title, isPresented: Binding { doomed != nil } set: { if !$0 { doomed = nil } }, presenting: doomed) { one in
-            Button("Sil", role: .destructive) { remove(one) }
+            Button(word, role: .destructive) { remove(one) }
             Button("Vazgeç", role: .cancel) {}
         } message: { Text(name($0)) }
     }

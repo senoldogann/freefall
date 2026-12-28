@@ -6,10 +6,10 @@ import SwiftUI
 enum VoiceSamples {
     static func all(wearing taste: Taste) -> [PageSample] {
         [
-            sample("voice", VoiceState(isLoud: true, voices: voices, chosen: ela, speaking: nil, isBusy: false)),
-            sample("voice-speaking", VoiceState(isLoud: true, voices: voices, chosen: ela, speaking: "kaan", isBusy: false)),
-            sample("voice-silent", VoiceState(isLoud: false, voices: voices, chosen: ela, speaking: nil, isBusy: true)),
-            sample("voice-gone", VoiceState(isLoud: true, voices: [yelda], chosen: ela, speaking: nil, isBusy: false)),
+            sample("voice", VoiceState(isLoud: true, listensOn: true, hearsPhrase: true, voices: voices, chosen: ela, speaking: nil, isBusy: false)),
+            sample("voice-speaking", VoiceState(isLoud: true, listensOn: true, hearsPhrase: true, voices: voices, chosen: ela, speaking: "kaan", isBusy: false)),
+            sample("voice-silent", VoiceState(isLoud: false, listensOn: false, hearsPhrase: false, voices: voices, chosen: ela, speaking: nil, isBusy: true)),
+            sample("voice-gone", VoiceState(isLoud: true, listensOn: true, hearsPhrase: true, voices: [yelda], chosen: ela, speaking: nil, isBusy: false)),
         ]
     }
 

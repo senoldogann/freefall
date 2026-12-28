@@ -17,9 +17,40 @@ struct TalkIntent: AudioRecordingIntent, LiveActivityIntent {
     @MainActor
     func perform() async throws -> some IntentResult {
         #if FREEFALL_APP
+        try await listen { try await Assistant.shared.pressBehindOthers() }
+        #endif
+        return .result()
+    }
+}
+
+/// The same for a phrase that iOS listens for ("Vokal Kestirmeler"). iOS does not tell an intent who started it, and it hears the phrase in other
+/// talk, too, so whoever chooses this one has it looked at first whether he meant us, and can switch it off in the app.
+struct CallIntent: AudioRecordingIntent, LiveActivityIntent {
+    static let title: LocalizedStringResource = "Freefall'a seslen"
+    static let description = IntentDescription("Bir sözle çağırmak için. Söylenen Freefall'a değilse sessiz kalır.")
+    static let supportedModes: IntentModes = [.background, .foreground(.dynamic)]
+    static let allowedExecutionTargets: IntentExecutionTargets = .main
+
+    @MainActor
+    func perform() async throws -> some IntentResult {
+        #if FREEFALL_APP
+        guard Assistant.shared.hearsPhrase else { return .result() }
+        let begins = Assistant.shared.press == .begin
+        try await listen { try await Assistant.shared.pressBehindOthers() }
+        if begins { Assistant.shared.wasCalledByPhrase() }
+        #endif
+        return .result()
+    }
+}
+
+#if FREEFALL_APP
+private extension AppIntent {
+    /// Behind whatever is open, and only if iOS keeps the microphone shut in front.
+    @MainActor
+    func listen(_ begin: () async throws -> Void) async throws {
         do {
             do {
-                try await Assistant.shared.pressBehindOthers()
+                try await begin()
             } catch Ear.Failure.closed {
                 try await continueInForeground(alwaysConfirm: false)
                 try await Assistant.shared.visitor.press(on: "a button, in front")
@@ -28,10 +59,9 @@ struct TalkIntent: AudioRecordingIntent, LiveActivityIntent {
             Assistant.shared.tellWhyNot(error)
             throw error
         }
-        #endif
-        return .result()
     }
 }
+#endif
 
 /// The stop button in the Dynamic Island.
 struct StopIntent: LiveActivityIntent {

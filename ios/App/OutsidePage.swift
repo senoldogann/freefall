@@ -9,14 +9,9 @@ struct OutsidePage: View {
     @State private var isAskingForLogin = false
     @State private var problem: String?
     @Environment(\.openURL) private var openURL
-    @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
         OutsideScreen(state: state, actions: OutsideActions(turnOn: turnOn, turnOff: turnOff, logIn: logIn))
-            .onChange(of: scenePhase) { _, phase in
-                guard phase == .active else { return }
-                ownWay.look()
-            }
             // ends with the page, so that no browser opens long after the owner has left it
             .task(id: isAskingForLogin) {
                 guard isAskingForLogin else { return }

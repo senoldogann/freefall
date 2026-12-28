@@ -3,11 +3,11 @@ import Testing
 
 @Suite("Listening on after an answer")
 struct FollowUpTests {
-    private static let usual = FollowUp(wasSpoken: true, count: 1, wasInVain: false, hasJob: false, isLocked: false, isJudgeThere: true, isOtherSoundPlaying: false)
+    private static let usual = FollowUp(isWanted: true, wasSpoken: true, count: 1, wasInVain: false, hasJob: false, isLocked: false, isJudgeThere: true, isOtherSoundPlaying: false)
 
     @Test func onlyWhoeverIsInATalkIsHeardWithoutACall() {
         #expect(Self.usual.isDue)
-        let changes: [WritableKeyPath<FollowUp, Bool>] = [\.wasSpoken, \.wasInVain, \.hasJob, \.isLocked, \.isJudgeThere, \.isOtherSoundPlaying]
+        let changes: [WritableKeyPath<FollowUp, Bool>] = [\.isWanted, \.wasSpoken, \.wasInVain, \.hasJob, \.isLocked, \.isJudgeThere, \.isOtherSoundPlaying]
         for change in changes {
             var other = Self.usual
             other[keyPath: change].toggle()
@@ -17,7 +17,7 @@ struct FollowUpTests {
         last.count = 5
         #expect(!last.isDue)
         // whoever called and was not understood may say it in other words
-        #expect(FollowUp(wasSpoken: true, count: 0, wasInVain: true, hasJob: false, isLocked: false, isJudgeThere: true, isOtherSoundPlaying: false).isDue)
+        #expect(FollowUp(isWanted: true, wasSpoken: true, count: 0, wasInVain: true, hasJob: false, isLocked: false, isJudgeThere: true, isOtherSoundPlaying: false).isDue)
     }
 
     @Test func aPressRightAfterTheFirstWordIsHisCall() {

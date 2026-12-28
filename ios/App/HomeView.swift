@@ -27,8 +27,8 @@ struct HomeView: View {
             Group {
                 switch sheet {
                 case .settings: SettingsView(assistant: assistant)
-                case .history: PastSheet(assistant: assistant)
-                case .memory: MemorySheet(memory: assistant.memory, isMacThere: assistant.isMacThere)
+                case .history: PageSheet { close in PastPage(assistant: assistant, close: close) }
+                case .memory: PageSheet { _ in MemoryView(memory: assistant.memory, isMacThere: assistant.isMacThere) }
                 }
             }
             .modifier(Dressed())
@@ -111,5 +111,3 @@ struct HomeView: View {
         findMissing()
     }
 }
-
-#Preview { HomeView(assistant: .shared, sheet: .constant(nil)) }
