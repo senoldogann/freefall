@@ -1,15 +1,14 @@
 import SwiftUI
 
 public extension Look {
-    /// Sıcak seramik, turuncu bir mikrofon düğmesi.
     static let ceramic = Look(
         id: "ceramic",
         name: "Seramik Konsol",
         motto: "Sıcak seramik, turuncu bir mikrofon düğmesi.",
         palette: KitPalette.paper(ground: 0xEFE6D6, page: 0xF6F0E6, card: 0xFFF9F0, signal: 0xB84300, signalText: 0x8A3200, glow: 0xFF7A33, alert: .red, deep: 0xA33F00, onDeep: 0xFFFFFF, onSignal: 0xFFFFFF),
-        type: .kit(display: .grotesk),
+        type: .usual(reading: .sanFrancisco, display: .grotesk),
         corners: Corners(style: .round, chip: 10, button: 14, control: 16, card: 18, island: 12),
-        motion: .kit(),
+        motion: .kit,
         glyphs: .phosphor,
         surface: .solid,
         titleBar: .own,

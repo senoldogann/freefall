@@ -1,15 +1,14 @@
 import SwiftUI
 
 public extension Look {
-    /// Kadife siyah, yanardöner bir ipek şerit.
     static let silk = Look(
         id: "silk",
         name: "Siber İpek",
         motto: "Kadife siyah, yanardöner bir ipek şerit.",
         palette: KitPalette.night(ground: 0x07070A, page: 0x0C0C12, card: 0x16161E, signal: 0x34D399, signalText: 0xA7F3D0, alert: .amber, deep: 0x047857, onDeep: 0xFFFFFF, onSignal: 0x07070A),
-        type: .kit(display: .soft),
+        type: .usual(reading: .sanFrancisco, display: .soft),
         corners: Corners(style: .smooth, chip: 16, button: 20, control: 22, card: 24, island: 14),
-        motion: .kit(),
+        motion: .kit,
         glyphs: .lucide,
         surface: .clearGlass,
         titleBar: .own,

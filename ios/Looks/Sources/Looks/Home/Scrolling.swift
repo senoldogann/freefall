@@ -53,8 +53,6 @@ extension ScrollGeometry {
 private struct Fading: ViewModifier {
     let over: CGFloat
 
-    init(over: CGFloat) { self.over = over }
-
     func body(content: Content) -> some View {
         content.mask {
             VStack(spacing: 0) {

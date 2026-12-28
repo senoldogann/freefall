@@ -1,15 +1,14 @@
 import SwiftUI
 
 public extension Look {
-    /// Oyulmuş buz levha, donmuş ses halkaları.
     static let glacier = Look(
         id: "glacier",
         name: "Buzul",
         motto: "Oyulmuş buz levha, donmuş ses halkaları.",
         palette: KitPalette.paper(ground: 0xE4EEF4, page: 0xF2F7FA, card: 0xFFFFFF, signal: 0x3A6F8C, signalText: 0x24556E, glow: 0x9AD8F2, alert: .red, deep: 0x24556E),
-        type: .kit(display: .soft),
+        type: .usual(reading: .sanFrancisco, display: .soft),
         corners: Corners(style: .smooth, chip: 16, button: 20, control: 22, card: 24, island: 14),
-        motion: .kit(),
+        motion: .kit,
         glyphs: .lucide,
         surface: .clearGlass,
         titleBar: .own,

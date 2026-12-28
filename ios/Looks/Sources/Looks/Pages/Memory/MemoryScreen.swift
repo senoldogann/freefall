@@ -137,7 +137,6 @@ private struct EntryRow: View {
                     Sign(.lock).typeset(\.detail).capped(\.detail)
                     PageText("Kilitli", \.detail)
                 }
-                .typeset(\.detail)
                 .accessibilityElement(children: .combine)
             }
             PageText(entry.reason, \.detail)

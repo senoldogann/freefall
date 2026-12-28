@@ -1,15 +1,14 @@
 import SwiftUI
 
 public extension Look {
-    /// Koyu titanyumda kehribar bir ses ufku.
     static let titanium = Look(
         id: "titanium",
         name: "Titanyum Ufuk",
         motto: "Koyu titanyumda kehribar bir ses ufku.",
         palette: KitPalette.night(ground: 0x1A1C1F, page: 0x141618, card: 0x24272C, signal: 0xF0B429, signalText: 0xF6D48A, alert: .red, deep: 0xC9840A, onDeep: 0x1A1C1F, onSignal: 0x1A1C1F),
-        type: .kit(display: .cockpit),
+        type: .usual(reading: .sanFrancisco, display: .cockpit),
         corners: Corners(style: .smooth, chip: 12, button: 14, control: 16, card: 18, island: 12),
-        motion: .kit(),
+        motion: .kit,
         glyphs: .phosphor,
         surface: .solid,
         titleBar: .own,

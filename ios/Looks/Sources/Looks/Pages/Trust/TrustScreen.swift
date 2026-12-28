@@ -4,7 +4,6 @@ import SwiftUI
 /// row, that only shows for how long it would last and the button that looks at the owner's face. Leads to a `TrustPlace`.
 public struct TrustScreen: View {
     private let state: TrustState
-    /// How long full trust would last.
     @Binding private var span: TrustSpan
     private let actions: TrustActions
     @State private var isOffering: Bool
