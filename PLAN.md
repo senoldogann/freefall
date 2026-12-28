@@ -53,7 +53,8 @@ line 3 is one day of his and runs beside it, and line 4 keeps its date, because 
    whether Apple's Performance Trace (Power Profiler) can record the tunnel by itself on this beta (research_notes/2026-12-28-little-known.md).
    #75 (both lines of a resting phone fall silent, not only the first) comes after that and is measured by itself. It needs an hour of rest on mobile data and then a
    request; if the way is lost there, it is not taken.
-4. The phone goes to iOS 27.3.1 (F8) as soon as the first three are done, not only on 12 January: what breaks then has more days to be mended. Before
+4. The phone goes to iOS 27.3.1 (F8) as soon as the first three are done, not only on 12 January: what breaks then has more days to be mended. The way there, step by step:
+   research_notes/2026-12-28-to-ios-27.3.1.md. Before
    that the image that an update removes is taken off once, to see that the service brings it back. And two things that Mobile Dive does better
    (research_notes/2026-12-27-mobile-dive.md): the Mac is told the port the phone announces instead of always calling 49152 (built, #94), and a pairing that iOS has forgotten is
    told to the owner and made anew by his hand, on a cable (`freefall introduce`, open: tried once), because he may have taken the Mac off the list himself. Today both
