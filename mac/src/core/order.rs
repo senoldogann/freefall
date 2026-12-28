@@ -135,11 +135,12 @@ pub fn speaks_of_alarms(words: &str) -> bool {
 pub fn misses_its_day(name: &str, words: &[String], said: &str, now: DateTime) -> Option<String> {
     const DAYS: [&str; 12] = [" yarin", " obur gun", " ertesi gun", " gun sonra", " ayin ", " hafta", " pazartesi", " carsamba", " persembe", " cuma", " cumartesi", " pazar"];
     // the beginning of other words, too, such as Salih, so only with the endings of the phone's parser (`dayEndings` in ios/Reflex)
-    const SHORT: [&str; 13] = ["sali", "ocak", "subat", "mart", "nisan", "mayis", "haziran", "temmuz", "agustos", "eylul", "ekim", "kasim", "aralik"];
+    const SHORT: [&str; 15] = ["sali", "ocak", "ocag", "subat", "mart", "nisan", "mayis", "haziran", "temmuz", "agustos", "eylul", "ekim", "kasim", "aralik", "aralig"];
     const ENDINGS: [&str; 30] = [
         "", "a", "e", "ya", "ye", "da", "de", "ta", "te", "dan", "den", "tan", "ten", "i", "u", "yi", "yu", "in", "un", "nin", "nun", "lar", "ler", "lari", "leri", "ki", "daki", "deki", "taki", "teki",
     ];
-    let is_short = |word: &str| SHORT.iter().any(|day| word.strip_prefix(day).is_some_and(|ending| ENDINGS.contains(&ending)));
+    // "martı" is a bird
+    let is_short = |word: &str| word != "marti" && SHORT.iter().any(|day| word.strip_prefix(day).is_some_and(|ending| ENDINGS.contains(&ending)));
     let when = match name {
         "alarm" => words.first(),
         "remind" => words.get(1),
@@ -231,6 +232,7 @@ mod tests {
         assert!(!misses("alarm", &["2026-12-28 14:00"], "yarın ikiye alarm kur") && !misses("alarm", &["weekdays 06:45"], "pazartesiden cumaya") && !misses("silence", &["14:00"], "yarınki alarmı sil"));
         assert!(misses("alarm", &["07:00"], "iki gün sonra yediye alarm kur") && misses("alarm", &["07:00"], "ayın 29'unda yediye alarm kur") && misses("alarm", &["07:00"], "29 Aralık'ta yediye"));
         assert!(misses("alarm", &["07:00"], "Salıdaki toplantıya yediye alarm kur") && misses("alarm", &["07:00"], "ocakta yediye alarm kur") && misses("alarm", &["07:00"], "martta yediye alarm kur"));
+        assert!(misses("alarm", &["07:00"], "Aralığın 29'unda yediye alarm kur") && misses("alarm", &["07:00"], "ocağın ikisinde yediye alarm kur") && !misses("alarm", &["07:00"], "Martı için yediye alarm kur"));
     }
 
     #[test]

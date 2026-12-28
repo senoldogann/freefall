@@ -826,7 +826,7 @@ fn only_what_the_owner_still_wants_goes_on() {
     assert!(runner.has_work(&jobs, "", true, now));
     // the same words again are the same wish, but not the same as what was planned with them
     assert_eq!(runner.hear(&mut jobs, "yarın Oulu'da hava nasılsa ornek.fi'deki formdan Ali'ye ve Ayşe'ye yaz.", now).expect("memory works"), Some("Bunu zaten yapıyorum."));
-    assert!(jobs::unfinished(&jobs, SCENARIOS[0].said, true).is_none());
+    assert!(jobs::unfinished(&jobs, SCENARIOS[0].said).is_none());
     // nobody has asked him anything
     for other in ["Ali'ye yaz", "Evet", "Tamam", "Saat kaç"] {
         assert_eq!(runner.hear(&mut jobs, other, now).expect("memory works"), None, "{other}");
@@ -847,20 +847,32 @@ fn only_what_the_owner_still_wants_goes_on() {
     assert_eq!(runner.hear(&mut jobs, "Dur!", now).expect("memory works"), None);
 }
 
-#[test]
-fn he_can_take_up_a_broken_request_that_has_gone_quiet_by_saying_it_again() {
-    let at = |time: &str| -> DateTime { format!("2026-12-27T{time}").parse().expect("a time") };
-    let mut jobs = freefall::store::Passing::default();
+/// What broke off is taken up in one place, which looks whether it may be: never beside the same request that is running, nor while he is asked something.
+#[tokio::test(start_paused = true)]
+async fn what_broke_off_is_not_taken_up_beside_its_double_or_an_open_question() {
+    let (scenario, world, fate, catalog) = (&SCENARIOS[7], World::new(), Fate::new(&[]), catalog());
+    let mut team = Team::new(scenario, &world, &Arc::default(), &fate, &catalog, Claude::new(scenario, true, false, 0));
+    let (words, now) = ("Belediyenin sitesinde kaydımı aç", team.now());
+    let broken = jobs::broken_off(&freefall::store::Passing::default(), "old", words, "", &Trail::default(), now.saturating_sub(20.minutes()));
+    let is_left = |disk: &dyn Keep| jobs::find(disk, "old").is_some_and(|job| job.is_old(now));
     let mut runner = Runner::default();
-    let words = "Belediyenin sitesinde kaydımı aç";
-    let broken = jobs::broken_off(&freefall::store::Passing::default(), "a", words, "", &Trail::default(), at("22:20:45"));
-    jobs::save(&mut jobs, broken).expect("memory works");
-    runner.give_way(&mut jobs, at("22:21:00")).expect("memory works");
-    assert!(jobs.all()[0].is_quiet() && !runner.has_work(&jobs, "", true, at("22:34:00")));
-    let said = runner.hear(&mut jobs, words, at("22:34:00")).expect("memory works");
-    assert!(said.is_some_and(|text| text != "Bunu zaten yapıyorum."), "{said:?}");
-    assert!(!jobs.all()[0].is_old(at("22:34:00")) && !jobs.all()[0].is_quiet(), "the job is renewed");
-    assert!(runner.has_work(&jobs, "", true, at("22:34:01")), "the job goes on");
+    // nobody called for it, so it may have been said in the room
+    jobs::save(&mut team.disk, broken.clone()).expect("the disk works");
+    assert_eq!((runner.hear(&mut team.disk, words, now).expect("the disk works"), is_left(&team.disk)), (None, true));
+    // he has asked for the same since, and that is on its way
+    jobs::save(&mut team.disk, Job { id: "new".into(), words: words.into(), ..job(scenario, "new", now) }).expect("the disk works");
+    assert_eq!((runner.take_up(&mut team.disk, words, now).expect("the disk works"), is_left(&team.disk)), (None, true));
+    assert_eq!((runner.hear(&mut team.disk, words, now).expect("the disk works"), is_left(&team.disk)), (Some("Bunu zaten yapıyorum."), true));
+    jobs::remove(&mut team.disk, "new").expect("the disk works");
+    // he is called to sign in somewhere, and that call stays open
+    freefall::ports::Device::open(&mut team.phone, "com.apple.mobilesafari", Some("https://www.ornek.fi/sepet")).await.expect("opened");
+    let page = team.look().await.expect("a page");
+    let gate = Gate::by_hand(Need::Login, "ornek.fi'ye giriş yap", "mobilesafari", "com.apple.mobilesafari", &page, now);
+    jobs::save(&mut team.disk, job(scenario, "a1", now).begun(1).parked(1, gate)).expect("the disk works");
+    runner.go_on(&mut team).await.expect("the disk works");
+    assert_eq!(runner.take_up(&mut team.disk, words, now).expect("the disk works"), None);
+    assert!(runner.hear(&mut team.disk, words, now).expect("the disk works").is_some_and(|text| text.starts_with("Önce")));
+    assert!(is_left(&team.disk) && runner.open_call(&team.disk).is_some_and(|(job, _)| job.id == "a1"));
 }
 
 /// On 2026-12-27 the line broke in the middle of a request, and what he said then went to somebody who knew nothing of it.
