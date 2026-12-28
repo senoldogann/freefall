@@ -265,6 +265,31 @@ fn last(seen: Option<Vec<Value>>) -> (String, String) {
     (line["type"].as_str().unwrap_or_default().to_owned(), line["text"].as_str().unwrap_or_default().to_owned())
 }
 
+/// Whether the owner is asked about something. He stops it then.
+fn asks_him(request: &str, id: &str) -> bool {
+    let (told, lines) = channel::<String>();
+    let (words, told) = (CString::new(request).expect("no zero"), Box::leak(Box::new(told)));
+    // SAFETY: the sender is never freed.
+    assert!(unsafe { freefall_here_begin(words.as_ptr(), tell, std::ptr::from_ref(told).cast_mut().cast()) });
+    let mut is_he_asked = false;
+    loop {
+        let line: Value = serde_json::from_str(&lines.recv_timeout(Duration::from_secs(30)).expect("a line")).expect("json");
+        match line["type"].as_str() {
+            Some("ask") => {
+                is_he_asked = true;
+                hear(&json!({ "type": "stop", "id": id }));
+            }
+            Some("bridge") => {
+                let reply = if line["op"]["op"] == "is_locked" { json!({ "kind": "bool", "value": false }) } else { json!({ "kind": "screen", "screen": Screen::default(), "secrets": [], "is_still": true }) };
+                hear(&json!({ "type": "bridge_result", "id": line["id"], "reply": reply }));
+            }
+            Some("done" | "answer" | "failed") => break,
+            _ => {}
+        }
+    }
+    is_he_asked
+}
+
 fn said(kind: &str, text: &str) -> (String, String) {
     (kind.to_owned(), text.to_owned())
 }
@@ -382,27 +407,56 @@ fn a_judge_of_his_own_is_asked_and_only_claude_has_one() {
     let server = Server::new(move |question| other_says(answer(question), &json!({ "prompt_tokens": 10, "completion_tokens": 10 })));
     assert!(keep("openai", "sk-invented"));
     let (words, asked) = (request("a2", CALL, thinker("openai", "some", server.port)), server.asked.clone());
-    let (told, lines) = channel::<String>();
-    let (words, told) = (CString::new(words).expect("no zero"), Box::leak(Box::new(told)));
-    // SAFETY: the sender is never freed.
-    assert!(unsafe { freefall_here_begin(words.as_ptr(), tell, std::ptr::from_ref(told).cast_mut().cast()) });
-    let mut is_he_asked = false;
-    loop {
-        let line: Value = serde_json::from_str(&lines.recv_timeout(Duration::from_secs(30)).expect("a line")).expect("json");
-        match line["type"].as_str() {
-            Some("ask") => {
-                is_he_asked = true;
-                hear(&json!({ "type": "stop", "id": "a2" }));
-            }
-            Some("bridge") => {
-                let reply = if line["op"]["op"] == "is_locked" { json!({ "kind": "bool", "value": false }) } else { json!({ "kind": "screen", "screen": Screen::default(), "secrets": [], "is_still": true }) };
-                hear(&json!({ "type": "bridge_result", "id": line["id"], "reply": reply }));
-            }
-            Some("done" | "answer" | "failed") => break,
-            _ => {}
-        }
-    }
+    let is_he_asked = asks_him(&words, "a2");
     assert!(is_he_asked && !asked.lock().expect("the list").iter().any(Question::is_for_the_judge));
+}
+
+#[test]
+fn a_judge_that_cannot_answer_leaves_it_to_the_owner() {
+    let _serial = one_at_a_time();
+    let folder = folder();
+    let server = Server::new(|question| {
+        if question.is_for_the_judge() {
+            let body = json!({ "type": "error", "error": { "type": "invalid_request_error", "message": "no" } }).to_string();
+            return Play::Says(format!("HTTP/1.1 400 Bad Request\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()));
+        }
+        claude_says("open \"Safari\" at \"tel:5550100\"\ndone \"Arıyorum.\"")
+    });
+    assert!(open(&folder) && keep("claude_key", KEY));
+    let is_asked = asks_him(&request("a1", CALL, claude(server.port)), "a1");
+    assert!(is_asked && server.asked.lock().expect("the list").iter().any(Question::is_for_the_judge));
+}
+
+#[test]
+fn an_answer_that_breaks_off_counts_as_much_as_it_may_have_cost() {
+    let _serial = one_at_a_time();
+    // it told a small sum on the way, and then the line broke, or it had to end in the middle of a line
+    let early = json!({ "choices": [{ "delta": { "content": "answer \"15" } }], "usage": { "prompt_tokens": 10, "completion_tokens": 1 } });
+    let cut = json!({ "choices": [{ "delta": { "content": " Mart" }, "finish_reason": "length" }], "usage": { "prompt_tokens": 10, "completion_tokens": 1 } });
+    for (what, body) in [("cut off", format!("data: {early}\n\ndata: {cut}\n\n")), ("an error", format!("data: {early}\n\ndata: {}\n\n", json!({ "error": { "code": 500, "message": "no" } })))] {
+        let folder = folder();
+        let server = Server::new(move |_| Play::Says(format!("{HEAD}{body}")));
+        assert!(open(&folder) && keep("gemini", "invented"));
+        assert_eq!(last(done(&request("a1", WORDS, thinker("gemini", "some", server.port)))).0, "failed", "{what}");
+        std::thread::sleep(Duration::from_millis(200));
+        assert!(spent(&folder) > 8_000 * 20_000, "{what}: {}", spent(&folder));
+        assert_eq!(server.asked.lock().expect("the list")[0].body["max_tokens"], 8_000);
+    }
+}
+
+#[test]
+fn a_real_key_never_goes_to_a_made_up_server() {
+    let _serial = one_at_a_time();
+    let folder = folder();
+    let server = Server::new(|_| claude_says("answer \"Olmamalı.\""));
+    assert!(open(&folder) && keep("claude_key", "sk-ant-api03-of-somebody"));
+    assert!(done(&request("a1", WORDS, claude(server.port))).is_none());
+    // and a made-up model never becomes a real one
+    assert!(keep("claude_key", KEY));
+    let mut both: Value = serde_json::from_str(&request("a2", WORDS, claude(server.port))).expect("json");
+    both["rehearsed_model"] = json!(format!("http://127.0.0.1:{}/v1", server.port));
+    assert!(done(&both.to_string()).is_none());
+    assert_eq!(server.count(), 0);
 }
 
 #[test]
