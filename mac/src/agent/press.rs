@@ -19,7 +19,7 @@ use crate::ports::{Device, Mind};
 
 const QUIET_PICTURE: Duration = Duration::from_millis(120);
 /// So long after a page came it may still write what it costs.
-const WRITES_ITS_SUM: Duration = Duration::from_millis(1500);
+pub(super) const WRITES_ITS_SUM: Duration = Duration::from_millis(1500);
 /// So often a page that is still loading is waited for.
 const MOST_WAITS: usize = 2;
 const SENDS: &str = "Gönder";

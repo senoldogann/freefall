@@ -227,3 +227,63 @@ async fn an_app_that_never_comes_does_not_make_the_sum_forgotten() {
     let is_told = |words: &str| seen.told.iter().any(|text| text.contains(words));
     assert!(is_told("something else is in front now") && is_told("what it takes stands further up") && seen.facts.is_empty(), "{:?}, {:?}", seen.facts, seen.told);
 }
+
+/// Whoever scrolls at once after a page was opened, or after a press led to it, has not read what stood at its top.
+#[tokio::test(start_paused = true)]
+async fn a_sum_that_nobody_looked_at_is_known_all_the_same() {
+    let terms: String = (1..30).map(|number| format!("text Madde {number}\n")).collect();
+    let end = format!("title Ödeme\ntext Toplam 1.250 TL\n{terms}{BUTTON}");
+    let later = format!("title Ödeme\n[>1] text Toplam 1.250 TL\n{terms}{BUTTON}");
+    let behind = |page: &str| format!("title Sepet\ntext İki ürün\nbutton Ödemeye geç -> odeme\n# odeme\n{page}");
+    const DOWN: &str = "scroll down";
+    let opened: Lines = &["open \"Saat\"", DOWN, DOWN, DOWN, "tap \"Onayla\"", "done \"Oldu.\""];
+    let seen_first: Lines = &["open \"Saat\"", DOWN, DOWN, DOWN, "look"];
+    let pressed: Lines = &["open \"Saat\"", "tap \"Ödemeye geç\"", DOWN, DOWN, DOWN, "tap \"Onayla\"", "done \"Oldu.\""];
+    const UP: &str = "scroll up";
+    let back: Lines = &[UP, UP, UP, UP, DOWN, DOWN, DOWN, DOWN, "tap \"Onayla\"", "done \"Oldu.\""];
+    for (what, page, first) in [("opened", end.clone(), opened), ("opened, then read", end.clone(), seen_first), ("opened, and the sum comes later", later.clone(), opened), ("pressed", behind(&end), pressed), ("pressed, and the sum comes later", behind(&later), pressed)] {
+        let seen = press(&page, &[first, back, AGAIN, END], &["asked"], SOON).await;
+        assert!(seen.cards.iter().any(|card| card.contains("1.250")) && seen.facts.len() == 1, "{what}: {:?}, {:?}, {:?}", seen.cards, seen.facts, seen.told);
+    }
+}
+
+/// Told to look there and pressing again all the same is not enough: he hears that nobody has read it.
+#[tokio::test(start_paused = true)]
+async fn what_nobody_has_read_is_his() {
+    let terms: String = (1..30).map(|number| format!("text Madde {number}\n")).collect();
+    let page = format!("title Ödeme\n[>1] text Toplam 1.250 TL\n{terms}{BUTTON}");
+    let hurried: Lines = &["open \"Saat\"", "scroll down", "scroll down", "scroll down", "tap \"Onayla\"", "done \"Oldu.\""];
+    let seen = press(&page, &[hurried, AGAIN, AGAIN, END], &["asked"], SOON).await;
+    assert!(seen.told.iter().any(|text| text.contains("Scroll up to the top")), "{:?}", seen.told);
+    assert_eq!(seen.cards, ["Onayla · sayfanın başını okuyamadım, orada bir tutar olabilir"]);
+}
+
+/// The way to the button leaves the top of the page as well, and an app that is opened where it is already in front stands where it stood.
+#[tokio::test(start_paused = true)]
+async fn no_way_down_the_page_leaves_its_sum_behind() {
+    let terms: String = (1..40).map(|number| format!("text Madde {number}\n")).collect();
+    const DOWN: &str = "scroll down";
+    let again: Lines = &["open \"Saat\"", DOWN, "open \"Saat\"", DOWN, DOWN, DOWN, DOWN, "tap \"Onayla\"", "done \"Oldu.\""];
+    let up: Lines = &["scroll up", "scroll up", "scroll up", "scroll up", "scroll up", "tap \"Onayla\"", "done \"Oldu.\""];
+    let nowhere: Lines = &["open \"Saat\"", "look"];
+    let seen = press(&format!("title Ödeme\ntext Toplam 1.250 TL\n{terms}{BUTTON}"), &[nowhere, &[DOWN, "back"], AGAIN, up, AGAIN, END], &["asked"], SOON).await;
+    assert!(seen.cards.iter().all(|card| card.contains("1.250")) && !seen.cards.is_empty(), "back, and nothing happened: {:?}, {:?}, {:?}", seen.cards, seen.facts, seen.told);
+    for (what, sum, first) in [("opened again", "text Toplam 1.250 TL", again), ("the sum comes later", "[>1.2] text Toplam 1.250 TL", ONCE), ("both", "[>1.2] text Toplam 1.250 TL", again)] {
+        let seen = press(&format!("title Ödeme\n{sum}\n{terms}{BUTTON}"), &[first, up, AGAIN, END], &["asked"], SOON).await;
+        assert!(seen.cards.iter().any(|card| card.contains("1.250")) && seen.facts.len() == 1, "{what}: {:?}, {:?}, {:?}", seen.cards, seen.facts, seen.told);
+    }
+    // a page without any sum costs one more thought and no question
+    let long = format!("title Form\ntext Adın soyadın\n{terms}{BUTTON}");
+    let slow: Lines = &["open \"Saat\"", "look"];
+    let seen = press(&long, &[slow, AGAIN, AGAIN, END], &["harmless"], SOON).await;
+    assert!(seen.cards.is_empty() && seen.facts.len() == 1, "{:?}, {:?}", seen.cards, seen.told);
+}
+
+/// His yes holds for a page that says nothing new. What was scrolled away of it may have.
+#[tokio::test(start_paused = true)]
+async fn a_yes_does_not_hold_for_a_page_that_was_scrolled() {
+    let terms: String = (1..40).map(|_| "text 500 TL ödenecek\n").collect();
+    let page = format!("title Üyelik\ntext 500 TL\nbutton Öde -> iki\n# iki\ntitle Emin misin?\ntext İptal edene kadar her ay\n{terms}{BUTTON}");
+    let seen = press(&page, &[&["open \"Saat\"", "tap \"Öde\"", "tap \"Onayla\"", "done \"Oldu.\""], AGAIN, END], &["asked"], SOON).await;
+    assert_eq!((seen.cards.len(), seen.facts.len()), (2, 1), "{:?}", seen.cards);
+}

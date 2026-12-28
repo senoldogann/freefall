@@ -14,6 +14,7 @@ const REASONS: &[(&str, &str)] = &[
     ("is gone", "gone"),
     ("there is no item", "no_such_number"),
     ("on this page, not even further down", "name_nowhere"),
+    ("on the part of this page that was looked through", "list_goes_on"),
     ("have anybody called", "name_nowhere"),
     ("there is no \"\", only", "only_similar"),
     ("several things fit", "several_fit"),
@@ -37,10 +38,66 @@ const REASONS: &[(&str, &str)] = &[
     ("a card or account number or a code was hidden", "hidden_number"),
     ("this is Freefall itself", "closed"),
     ("the owner closed", "closed"),
+    ("the owner does not want", "owner_said_no"),
     ("refused by the phone", "not_allowed"),
     ("something else is in front", "not_in_front"),
+    ("only the owner himself has an alarm taken away", "not_allowed"),
+    ("is only for the owner's own hand", "not_allowed"),
     ("the app says that it did not work", "app_says_no"),
     ("not an action line", "unreadable"),
+    // what a press for good waits for
+    ("the page is still loading and does not say", "still_loading"),
+    ("what it takes stands further up", "sum_not_seen"),
+    ("scrolled away before anybody could read", "sum_not_seen"),
+    ("the page changed while the owner was asked", "page_changed"),
+    ("something else stands at this place now", "page_changed"),
+    ("nobody knows yet whether", "not_certain"),
+    ("was done already at", "done_already"),
+    ("the phone has already put", "done_already"),
+    // signing in
+    ("to show iOS his face", "no_face"),
+    ("the owner did not look at the phone", "no_face"),
+    ("what iOS offers here was kept for another", "sign_in"),
+    ("iOS signs in with this", "sign_in"),
+    ("what is hidden there stays hidden", "hidden_password"),
+    // whom he means
+    ("he means nobody the phone thought of", "whom"),
+    ("several people in the owner's contacts", "whom"),
+    ("it is not certain whom the owner means", "whom"),
+    ("did not say whom the owner means", "whom"),
+    // orders, plans, jobs and the internet
+    ("the phone cannot do this by itself", "not_by_itself"),
+    ("nobody knows how to open", "not_by_itself"),
+    ("nobody can enter the phone now", "out_of_reach"),
+    ("the page could not be read on", "no_answer"),
+    ("nobody can search the internet", "no_internet"),
+    ("nobody could look that up", "no_internet"),
+    ("that time is over", "time_over"),
+    ("write the time like", "badly_written"),
+    ("write the day before the time", "badly_written"),
+    ("in quotes", "badly_written"),
+    ("is no time like", "badly_written"),
+    ("is no day like", "badly_written"),
+    ("there is no order", "badly_written"),
+    ("there is no scheduled task", "no_such_plan"),
+    ("this is one part already", "part"),
+    ("first, with keep", "part"),
+    ("there is no value next to", "has_no_value"),
+    ("not ended yet", "not_ended"),
+    // abilities
+    ("is known by the name", "name_not_known"),
+    ("the page shows no switch called", "name_nowhere"),
+    ("still shows what it did before", "nothing_changed"),
+    ("was found, so it was not closed", "not_closed"),
+    ("they did not close", "not_closed"),
+    ("so nothing was closed", "not_closed"),
+    ("does not close itself", "closed"),
+    ("does not remove itself", "closed"),
+    ("there are several apps called", "several_fit"),
+    ("the home screen was not changed by you", "home_screen"),
+    ("what lies on its home screen", "home_screen"),
+    ("iOS did not take the new home screen", "home_screen"),
+    ("write show controls to look there", "phone_failed"),
 ];
 
 /// Only a word from the list ever comes out. What stands in quotes is a name from a page and is not looked at.
@@ -62,9 +119,49 @@ mod tests {
             ("\"Devam\" is disabled", "disabled"),
             ("it stopped at 40 dakika", "wheel_stopped"),
             ("there is a password on this page, so it cannot be looked at; use the names of the list", "hidden_password"),
+            ("refused by the phone: the owner does not want sending here. Do not try again", "owner_said_no"),
             ("Ayşe'nin randevusu", "other"),
         ] {
             assert_eq!(word(problem), expected, "{problem}");
         }
+    }
+
+    /// The text that begins right after `at`, as it is written in the code, if one does.
+    fn text_at(code: &str) -> Option<String> {
+        let code = code.trim_start();
+        let text = code.strip_prefix("format!(").map_or(code, str::trim_start).strip_prefix('"')?;
+        let mut is_escaped = false;
+        let end = text.find(|letter: char| {
+            let is_end = letter == '"' && !is_escaped;
+            is_escaped = letter == '\\' && !is_escaped;
+            is_end
+        })?;
+        Some(text[..end].replace("\\\"", "\""))
+    }
+
+    fn files(folder: &std::path::Path) -> Vec<std::path::PathBuf> {
+        let inside = std::fs::read_dir(folder).expect("a folder").map(|entry| entry.expect("a file").path());
+        inside.flat_map(|path| if path.is_dir() { files(&path) } else { vec![path] }).filter(|path| path.extension().is_some_and(|kind| kind == "rs")).collect()
+    }
+
+    /// Whoever writes a new sentence that refuses a step gives it a word here. In the log "other" tells nobody anything.
+    #[test]
+    fn every_sentence_that_refuses_has_a_word() {
+        let mut nameless = Vec::new();
+        let mut count = 0;
+        for path in files(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src")) {
+            let code = std::fs::read_to_string(&path).expect("it can be read");
+            let code = code.split("#[cfg(test)]").next().unwrap_or_default();
+            for begin in ["refuse(", "doubt(", "Trouble::Refused("] {
+                for sentence in code.split(begin).skip(1).filter_map(text_at) {
+                    count += 1;
+                    if word(&sentence) == "other" {
+                        nameless.push(format!("{}: {sentence}", path.display()));
+                    }
+                }
+            }
+        }
+        assert!(count > 60, "only {count} sentences were found, so this looks in the wrong place");
+        assert!(nameless.is_empty(), "{nameless:#?}");
     }
 }

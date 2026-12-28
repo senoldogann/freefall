@@ -353,6 +353,8 @@ pub struct Agent<'a, D, M> {
     unfinished: usize,
     /// The payment to which he has just said yes, for the page that comes of it.
     agreed: Option<Agreed>,
+    /// When something was opened or pressed last, until the page that came of it is scrolled.
+    did_last: Option<Instant>,
     /// What was pressed last without any effect on the screen.
     unmoved: Option<(Role, String)>,
     /// The switches that were pressed, and what each of them was to show then.
@@ -499,7 +501,7 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
     fn new(phone: &'a mut D, catalog: &'a Catalog, task: Task<'a, M>, now: Screen, notify: &'a (dyn Fn(Event) + Sync)) -> Self {
         let said = task.facts.iter().chain(&task.his).fold(Said::new(&[task.request, task.words]), |said, text| said.and(text));
         Self {
-            phone, catalog: catalog.clone(), has_asked_for_apps: false, fresh_apps: None, task, record: Record::default(), now, panel: None, is_unseen: false, moving: None, early: None, left_writing: None, has_changed_something: false, pressed_on: None, is_just_opened: false, unmoved: None, passed: Passed::default(), unfinished: 0, agreed: None, switched: Vec::new(), gap: None, came_from: None, refusals: Vec::new(), written: Vec::new(),
+            phone, catalog: catalog.clone(), has_asked_for_apps: false, fresh_apps: None, task, record: Record::default(), now, panel: None, is_unseen: false, moving: None, early: None, left_writing: None, has_changed_something: false, pressed_on: None, is_just_opened: false, unmoved: None, passed: Passed::default(), unfinished: 0, agreed: None, did_last: None, switched: Vec::new(), gap: None, came_from: None, refusals: Vec::new(), written: Vec::new(),
             trail: Vec::new(), way: Vec::new(), was_harmless: false, denials: 0, calls: MOST_CALLS, parts: Vec::new(), misfits: 0, told: Vec::new(), people: Vec::new(), strangers: Vec::new(), searches: Vec::new(), said, steps: Vec::new(), notify,
         }
     }
