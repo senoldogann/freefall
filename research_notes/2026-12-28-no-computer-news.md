@@ -64,5 +64,5 @@ the one the Mac brought. Then the developer image is fetched by the app. A phone
 
 The same either way: requests and answers normally up to 30 days, no training with them unless somebody allows it or sends feedback. What was flagged as misuse is kept for up to two
 years. Zero retention is a contract of its own and comes with neither a Team plan nor a key (code.claude.com/docs/en/data-usage; privacy.claude.com, articles 7996866 of
-2026-07-01 and 7996868 of 2026-08-18). Claude Code also keeps its conversations on the Mac, as plain files, for 30 days unless it is set otherwise. So moving the thinking from the
+2026-07-01 and 7996868 of 2026-08-18). Claude Code would also keep its conversations on the Mac as plain files; Freefall starts it with `--no-session-persistence`, so it does not. So moving the thinking from the
 plan to a key changes who pays and not what is kept.
