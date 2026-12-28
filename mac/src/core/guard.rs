@@ -192,21 +192,22 @@ pub fn confirming(label: &str, screen: &Screen) -> Option<Confirming> {
     if let Some(sum) = qualified_sum(label, screen) {
         return Some(Confirming::Money(sum));
     }
-    let in_label = dates_in(label);
-    let dates = if in_label.is_empty() { dates_on(screen) } else { in_label };
+    // "Cumartesi 11:00'i onayla" says it all by itself
+    let dates = if names_a_day(label) { vec![plain(label)] } else { dates_on(screen) };
     (!dates.is_empty()).then(|| Confirming::Date(dates.join(", ")))
 }
 
-/// The days and times of the page, each once. Of times to choose from the chosen one is meant, if one is.
+/// The lines of the page that name a day or a time, each once and as they stand: what is taken out of them could be taken out wrongly, and then a yes
+/// for one hour would be one for another. Of times to choose from the chosen one is meant, if one is.
 fn dates_on(screen: &Screen) -> Vec<String> {
     /// More of them tell nobody which one it is about.
     const MOST: usize = 4;
-    let dated: Vec<(&Item, Vec<String>)> = screen.items.iter().filter(|item| item.is_enabled && item.role != Role::Tab).map(|item| (item, dates_in(&format!("{} {}", item.label, item.value)))).filter(|(_, dates)| !dates.is_empty()).collect();
+    let dated: Vec<(&Item, String)> = within_reach(screen).map(|item| (item, plain(&item.text()))).filter(|(_, line)| names_a_day(line)).collect();
     let is_chosen = dated.iter().any(|(item, _)| item.is_selected);
     let mut all: Vec<String> = Vec::new();
-    for date in dated.into_iter().filter(|(item, _)| !is_chosen || item.is_selected || item.role != Role::Button).flat_map(|(_, dates)| dates) {
-        if !all.contains(&date) {
-            all.push(date);
+    for line in dated.into_iter().filter(|(item, _)| !is_chosen || item.is_selected || item.role != Role::Button).map(|(_, line)| around_the_day(&line)) {
+        if !all.contains(&line) {
+            all.push(line);
         }
     }
     if all.len() > MOST {
@@ -214,6 +215,32 @@ fn dates_on(screen: &Screen) -> Vec<String> {
         all.push("…".into());
     }
     all
+}
+
+/// Of a long text only what stands around the first day or time.
+fn around_the_day(line: &str) -> String {
+    const LONGEST: usize = 160;
+    const BEFORE: usize = 5;
+    if line.chars().count() <= LONGEST {
+        return line.to_owned();
+    }
+    let tokens: Vec<&str> = line.split(' ').collect();
+    // a number and its month are two
+    let first = tokens.windows(2).position(|pair| names_a_day(&pair.join(" "))).unwrap_or(0);
+    let rest: String = tokens[first.saturating_sub(BEFORE)..].join(" ").chars().take(LONGEST).collect();
+    format!("…{rest}…")
+}
+
+/// What can be reached: a disabled or tabbed-away sum is no sum to pay.
+fn within_reach(screen: &Screen) -> impl Iterator<Item = &Item> {
+    screen.items.iter().filter(|item| item.is_enabled && item.role != Role::Tab)
+}
+
+/// With every kind of space as a plain one, and without the marks that only steer the direction of writing: iOS writes "4,99\u{a0}€".
+fn plain(text: &str) -> String {
+    let is_mark = |c: &char| matches!(c, '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2060}'..='\u{2069}' | '\u{feff}');
+    let text: String = text.chars().filter(|c| !is_mark(c)).collect();
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
 fn is_exempt_choice(parts: &[&str]) -> bool {
@@ -224,35 +251,29 @@ fn is_exempt_choice(parts: &[&str]) -> bool {
 
 /// "Tümünü kabul et" over a page that speaks of cookies. The same words anywhere else, and "Kabul et" alone, exempt nothing.
 fn is_cookie_sheet(parts: &[&str], screen: &Screen) -> bool {
-    matches!(parts, ["tumunu" | "hepsini", "kabul", "et"] | ["accept", "all"]) && lines(screen).iter().any(|line| words(line).split_whitespace().any(|word| word.starts_with("cerez") || word.starts_with("cookie")))
-}
-
-/// The lines of the page as they stand, of what can be reached: a disabled or tabbed-away sum is no sum to pay.
-/// The raw label and value, never folded, which would lose the currency sign and the separators of the number.
-fn lines(screen: &Screen) -> Vec<String> {
-    screen.items.iter().filter(|item| item.is_enabled && item.role != Role::Tab).map(|item| if item.value.is_empty() { item.label.clone() } else { format!("{} {}", item.label, item.value) }).collect()
+    matches!(parts, ["tumunu" | "hepsini", "kabul", "et"] | ["accept", "all"]) && within_reach(screen).any(|item| words(&item.text()).split_whitespace().any(|word| word.starts_with("cerez") || word.starts_with("cookie")))
 }
 
 /// Which sum the press is about, in this order: one in the label, one on a line that says it is the total, the one
 /// selected line, the only distinct amount, else all the distinct amounts, so that agreeing to one set is no
 /// agreement to another. A sum the page claims is all this can show; it cannot prove what will be charged.
 fn qualified_sum(label: &str, screen: &Screen) -> Option<String> {
-    let in_label = distinct(amounts_in(label));
+    let in_label = distinct(amounts_in(&plain(label)));
     if !in_label.is_empty() {
         return Some(joined(&in_label));
     }
-    let items: Vec<&Item> = screen.items.iter().filter(|item| item.is_enabled && item.role != Role::Tab).collect();
-    let text = |item: &Item| if item.value.is_empty() { item.label.clone() } else { format!("{} {}", item.label, item.value) };
+    // in full: a long summary has its sum at the end
+    let lines: Vec<(&Item, String)> = within_reach(screen).map(|item| (item, plain(&item.text()))).collect();
     let says_total = |line: &str| words(line).split_whitespace().any(|word| ["toplam", "odenecek", "kesinti", "total"].iter().any(|said| word.starts_with(said)));
-    let totals = distinct(items.iter().map(|item| text(item)).filter(|line| says_total(line)).flat_map(|line| amounts_in(&line)).collect());
+    let totals = distinct(lines.iter().filter(|(_, line)| says_total(line)).flat_map(|(_, line)| amounts_in(line)).collect());
     if !totals.is_empty() {
         return Some(joined(&totals));
     }
-    let selected: Vec<Vec<Amount>> = items.iter().filter(|item| item.is_selected).map(|item| amounts_in(&text(item))).filter(|amounts| !amounts.is_empty()).collect();
+    let selected: Vec<Vec<Amount>> = lines.iter().filter(|(item, _)| item.is_selected).map(|(_, line)| amounts_in(line)).filter(|amounts| !amounts.is_empty()).collect();
     if let [only] = &selected[..] {
         return Some(joined(&distinct(only.clone())));
     }
-    let all = distinct(items.iter().flat_map(|item| amounts_in(&text(item))).collect());
+    let all = distinct(lines.iter().flat_map(|(_, line)| amounts_in(line)).collect());
     (!all.is_empty()).then(|| joined(&all))
 }
 
@@ -315,7 +336,7 @@ fn amounts_in(text: &str) -> Vec<Amount> {
         }
         let number = &text[chars[at].0..chars.get(end).map_or(text.len(), |(byte, _)| *byte)];
         if let Some(currency) = currency_after(text, chars.get(end).map_or(text.len(), |(byte, _)| *byte)).or_else(|| currency_before(text, chars[at].0)) {
-            amounts.push(amount(number, currency));
+            amounts.push(amount(number, &currency));
         }
         at = end.max(at + 1);
     }
@@ -333,28 +354,37 @@ fn amount(number: &str, currency: &str) -> Amount {
 }
 
 /// The currency as the card shows it, so that "340 USD" and "$340" bind the same answer.
-fn currency_named(word: &str) -> Option<&'static str> {
-    match word.to_uppercase().as_str() {
-        "TL" | "LIRA" | "₺" => Some("TL"),
-        "EUR" | "€" => Some("€"),
-        "USD" | "$" => Some("$"),
-        "GBP" | "£" => Some("£"),
-        _ => None,
-    }
+fn currency_named(word: &str) -> Option<String> {
+    let word = word.to_uppercase();
+    let named = match word.as_str() {
+        "TL" | "TRY" | "LIRA" | "₺" => "TL",
+        "EUR" | "EURO" | "EUROA" | "EUROS" | "AVRO" | "€" => "€",
+        "USD" | "DOLAR" | "DOLLAR" | "DOLLARS" | "DOLLARIA" | "$" => "$",
+        "GBP" | "POUND" | "POUNDS" | "STERLIN" | "£" => "£",
+        "KR" | "SEK" | "NOK" | "DKK" | "CHF" | "PLN" | "ZŁ" | "CZK" | "HUF" | "RON" | "BGN" | "JPY" | "CNY" | "INR" | "RUB" | "UAH" | "AZN" | "GEL" | "AED" | "SAR" | "QAR" | "CAD" | "AUD" => word.as_str(),
+        sign if sign.chars().all(is_currency) && !sign.is_empty() => sign,
+        _ => return None,
+    };
+    Some(named.to_owned())
 }
 
-fn currency_after(text: &str, from: usize) -> Option<&'static str> {
-    let rest = text[from..].trim_start_matches([' ', '\t']);
-    if let Some(sign) = rest.chars().next().filter(|c| ['₺', '€', '$', '£'].contains(c)) {
+/// Every sign of a currency that there is.
+fn is_currency(c: char) -> bool {
+    matches!(c, '$' | '¢'..='¥' | '\u{20a0}'..='\u{20cf}')
+}
+
+fn currency_after(text: &str, from: usize) -> Option<String> {
+    let rest = text[from..].trim_start_matches(' ');
+    if let Some(sign) = rest.chars().next().filter(|c| is_currency(*c)) {
         return currency_named(&sign.to_string());
     }
     let word: String = rest.chars().take_while(|c| c.is_alphabetic()).collect();
     currency_named(&word)
 }
 
-fn currency_before(text: &str, until: usize) -> Option<&'static str> {
-    let before = text[..until].trim_end_matches([' ', '\t']);
-    if let Some(sign) = before.chars().last().filter(|c| ['₺', '€', '$', '£'].contains(c)) {
+fn currency_before(text: &str, until: usize) -> Option<String> {
+    let before = text[..until].trim_end_matches(' ');
+    if let Some(sign) = before.chars().last().filter(|c| is_currency(*c)) {
         return currency_named(&sign.to_string());
     }
     let word: String = before.chars().rev().take_while(|c| c.is_alphabetic()).collect::<String>().chars().rev().collect();
@@ -363,64 +393,43 @@ fn currency_before(text: &str, until: usize) -> Option<&'static str> {
     is_whole.then(|| currency_named(&word)).flatten()
 }
 
-/// Days and times as the page writes them, quoted for whoever judges: "Cumartesi 11:00", "16 Ocak Cumartesi 11:00-13:00", "yarın 16:00". What belongs
-/// together stays together, or a yes for one hour would be one for another. Noise is the judge's to absorb; a duration or a message time can stand
-/// here too, and that costs a question.
-fn dates_in(text: &str) -> Vec<String> {
-    const DAYS: [&str; 18] = [
-        "pazartesi", "sali", "carsamba", "persembe", "cuma", "cumartesi", "pazar", "yarin", "bugun", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday", "today", "tomorrow",
+/// Whether a line names a day or a time, in Turkish, English or Finnish. Noise is the judge's to absorb; a duration or a message time can stand here,
+/// too, and that costs a question.
+fn names_a_day(text: &str) -> bool {
+    const DAYS: [&str; 28] = [
+        "pazartesi", "sali", "carsamba", "persembe", "cuma", "cumartesi", "pazar", "yarin", "bugun", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday", "today", "tomorrow", "tonight",
+        "maanantai", "tiistai", "keskiviikko", "torstai", "perjantai", "lauantai", "sunnuntai", "tänään", "huomenna",
     ];
-    const MONTHS: [&str; 24] = [
-        "ocak", "subat", "mart", "nisan", "mayis", "haziran", "temmuz", "agustos", "eylul", "ekim", "kasim", "aralik", "january", "february", "march", "april", "may", "june", "july", "august",
-        "september", "october", "november", "december",
+    /// Also the short ones, which are words of their own elsewhere, so a number has to stand beside them.
+    const MONTHS: [&str; 57] = [
+        "ocak", "subat", "mart", "nisan", "mayis", "haziran", "temmuz", "agustos", "eylul", "ekim", "kasim", "aralik", "oca", "sub", "mar", "nis", "haz", "tem", "agu", "eyl", "eki", "kas", "ara",
+        "january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december", "jan", "feb", "apr", "jun", "jul", "aug", "sep", "sept", "oct", "nov", "dec",
+        "tammi", "helmi", "maalis", "huhti", "touko", "kesä", "heinä", "elo", "syys", "loka", "marras",
     ];
-    let tokens: Vec<&str> = text.split_whitespace().map(|token| token.trim_matches([',', ';', ':', '(', ')', '[', ']', '"', '\''])).filter(|token| !token.is_empty()).collect();
-    let folded: Vec<String> = tokens.iter().map(|token| words(token).trim().to_owned()).collect();
-    let is_moment = |token: &str| {
-        token.split_once(':').is_some_and(|(hour, minute)| {
-            hour.len() <= 2 && minute.len() == 2 && hour.chars().all(|c| c.is_ascii_digit()) && minute.chars().all(|c| c.is_ascii_digit())
-                && hour.parse::<u32>().is_ok_and(|hour| hour < 24) && minute.parse::<u32>().is_ok_and(|minute| minute < 60)
-        })
+    let line = plain(text);
+    let tokens: Vec<&str> = line.split(' ').map(|token| token.trim_matches([',', ';', ':', '(', ')', '[', ']', '"', '\'', '|', '·', '•'])).filter(|token| !token.is_empty()).collect();
+    let folded: Vec<String> = tokens.iter().map(|token| words(token).trim().trim_end_matches('.').to_owned()).collect();
+    let number = |token: &str, most: u32| token.len() <= 2 && token.chars().all(|c| c.is_ascii_digit()) && token.parse::<u32>().is_ok_and(|number| number <= most);
+    let half = |at: usize| folded.get(at).is_some_and(|word| ["am", "pm", "a.m", "p.m"].contains(&word.as_str()));
+    // "11:00", "14.30", "11:00AM", "11:00-13:00"
+    let is_time = |token: &str| {
+        let moment = |token: &str| token.trim_end_matches(|c: char| c.is_alphabetic()).split_once([':', '.']).is_some_and(|(hour, minute)| minute.len() == 2 && number(hour, 23) && number(minute, 59));
+        token.split(['-', '–']).all(moment)
     };
-    let is_number = |token: &str, most: usize| !token.is_empty() && token.len() <= most && token.chars().all(|c| c.is_ascii_digit());
-    let is_dated = |token: &str| {
-        let parts: Vec<&str> = token.split(['.', '/']).collect();
-        matches!(parts.len(), 2 | 3)
-            && is_number(parts[0], 2)
-            && parts[1].len() == 2
-            && is_number(parts[1], 2)
-            && parts[0].parse::<u32>().is_ok_and(|day| (1..=31).contains(&day))
-            && parts[1].parse::<u32>().is_ok_and(|month| (1..=12).contains(&month))
-            && parts.get(2).is_none_or(|year| is_number(year, 4) && year.len() >= 2)
+    // "16.01.2027", "16/1", "16.1."
+    let is_date = |token: &str| {
+        let parts: Vec<&str> = token.trim_end_matches('.').split(['.', '/']).collect();
+        let is_whole = parts.len() == 3 || token.ends_with('.') || token.contains('/') || parts.get(1).is_some_and(|month| month.len() == 2);
+        matches!(parts.len(), 2 | 3) && is_whole && number(parts[0], 31) && number(parts[1], 31) && parts.get(2).is_none_or(|year| matches!(year.len(), 2 | 4) && year.chars().all(|c| c.is_ascii_digit()))
     };
-    let is_time = |token: &str| token.split(['-', '–']).all(is_moment);
-    let is_month = |at: usize| folded.get(at).is_some_and(|word| MONTHS.contains(&word.as_str()));
-    let is_day_of_month = |at: usize| tokens.get(at).is_some_and(|token| is_number(token, 2)) && (is_month(at + 1) || at > 0 && is_month(at - 1));
-    let is_part = |at: usize| tokens.get(at).is_some_and(|token| is_time(token) || is_dated(token) || DAYS.contains(&folded[at].as_str())) || is_day_of_month(at) || is_month(at) && (is_day_of_month(at + 1) || at > 0 && is_day_of_month(at - 1));
-    let is_year = |at: usize| tokens.get(at).is_some_and(|token| token.len() == 4 && is_number(token, 4));
-    // stands between two of them and says nothing by itself
-    let is_between = |at: usize| tokens.get(at).is_some_and(|token| ["-", "–"].contains(token) || ["gunu", "saat", "at", "on"].contains(&folded[at].as_str()));
-    let (mut all, mut at) = (Vec::new(), 0);
-    while at < tokens.len() {
-        if !is_part(at) {
-            at += 1;
-            continue;
-        }
-        let mut end = at + 1;
-        loop {
-            let next = (end..).find(|next| !is_between(*next)).unwrap_or(end);
-            if is_part(next) {
-                end = next + 1;
-            } else if is_year(end) {
-                end += 1;
-            } else {
-                break;
-            }
-        }
-        all.push(tokens[at..end].join(" "));
-        at = end;
-    }
-    all
+    let is_day_of_month = |at: Option<usize>| at.and_then(|at| tokens.get(at)).is_some_and(|token| number(token.trim_end_matches('.'), 31) || token.strip_suffix("th").or_else(|| token.strip_suffix("st")).or_else(|| token.strip_suffix("nd")).or_else(|| token.strip_suffix("rd")).is_some_and(|day| number(day, 31)));
+    let is_month = |at: usize| MONTHS.iter().any(|month| folded[at] == *month || folded[at].strip_prefix(month).is_some_and(|rest| rest.starts_with("kuu")));
+    (0..tokens.len()).any(|at| {
+        is_time(tokens[at]) || is_date(tokens[at]) || DAYS.contains(&folded[at].as_str())
+            // "11 AM", "16 Ocak", "Jan 16", "16. tammikuuta"
+            || number(tokens[at], 12) && half(at + 1)
+            || is_month(at) && (is_day_of_month(at.checked_sub(1)) || is_day_of_month(Some(at + 1)))
+    })
 }
 
 /// "Ara" means both, to call and to search.
@@ -1009,28 +1018,47 @@ mod tests {
     }
 
     #[test]
-    fn a_day_keeps_its_time_wherever_that_stands() {
-        for (lines, when) in [
-            (&["16 Ocak Cumartesi 11:00"][..], "16 Ocak Cumartesi 11:00"),
-            (&["Cumartesi, 16 Ocak 2027, saat 14:00"], "Cumartesi 16 Ocak 2027 saat 14:00"),
-            (&["16 Ocak Cumartesi 11:00-13:00 arası"], "16 Ocak Cumartesi 11:00-13:00"),
-            (&["Teslimat 16.01.2027 11:00 - 13:00"], "16.01.2027 11:00 - 13:00"),
-            (&["Saturday, January 16 at 11:00"], "Saturday January 16 at 11:00"),
-            // the day and the time on lines of their own
-            (&["Cumartesi", "11:00"], "Cumartesi, 11:00"),
+    fn a_day_stands_on_the_card_as_on_the_page() {
+        let day = |lines: &[&str]| confirming("Randevuyu onayla", &sheet(&[lines, &["Randevuyu onayla"]].concat()));
+        for line in [
+            "16 Ocak Cumartesi 11:00", "Cumartesi, 16 Ocak 2027, saat 14.30", "Teslimat 16.01.2027 11:00 - 13:00", "Cmt 16 Oca 11:00", "Saturday January 16 at 11:00 AM", "Saturday January 16 at 11:00 PM", "Sat, Jan 16th", "11 AM", "11:00PM",
+            "la 16.1. klo 11.00", "lauantai 16. tammikuuta", "Yarın akşam", "16/01",
         ] {
-            assert_eq!(confirming("Randevuyu onayla", &sheet(&[lines, &["Randevuyu onayla"]].concat())), Some(Confirming::Date(when.into())), "{lines:?}");
+            assert_eq!(day(&[line]), Some(Confirming::Date(line.into())), "{line}");
         }
+        for nothing in ["Masa 4", "4 kişi", "Mart ayının menüsü", "Ara", "May I help?", "Sürüm 27.3", "3 dakika", "Sat", "12 ay taksit"] {
+            assert_eq!(day(&[nothing]), None, "{nothing}");
+        }
+        // the day and the time on lines of their own
+        assert_eq!(day(&["Cumartesi", "11:00"]), Some(Confirming::Date("Cumartesi, 11:00".into())));
         // of a list of times the selected one is meant
         let slots = page(&[(48, 0, "16 Ocak Cumartesi", ""), (9, 1, "10:00", ""), (9, 1 | crate::ax::traits::SELECTED, "11:00", ""), (9, 1, "Randevuyu onayla", "")]);
         assert_eq!(confirming("Randevuyu onayla", &slots), Some(Confirming::Date("16 Ocak Cumartesi, 11:00".into())));
+        // a long text keeps what stands around it
+        let long = format!("{} Randevun 16 Ocak Cumartesi 11:00 PM olarak ayarlanacak. {}", "Lütfen aşağıdaki bilgileri dikkatle oku. ".repeat(6), "Sorun olursa bize yaz. ".repeat(6));
+        let Some(Confirming::Date(shown)) = day(&[&long]) else { panic!("it names one") };
+        assert!(shown.contains("16 Ocak Cumartesi 11:00 PM") && shown.chars().count() < 170, "{shown}");
+    }
+
+    #[test]
+    fn a_sum_is_found_wherever_and_however_it_stands() {
+        let sum = |line: &str| match confirming("Onayla", &sheet(&[line, "Onayla"])) {
+            Some(Confirming::Money(sum)) => sum,
+            other => panic!("{line}: {other:?}"),
+        };
+        // longer than what is shown of an item
+        assert_eq!(sum(&format!("{} Toplam 1.250 TL", "Sepetindeki ürünler ve teslimat seçeneğin aşağıda. ".repeat(4))), "1.250 TL");
+        // as iOS writes them, with spaces that do not break and marks nobody sees
+        for (line, shown) in [("Toplam 4,99\u{a0}€", "4,99 €"), ("1\u{202f}297,40\u{a0}TL", "1 297,40 TL"), ("\u{200e}₺340", "340 TL"), ("250 kr", "250 KR"), ("¥1,200", "1,200 ¥"), ("25 euro", "25 €"), ("1.250 TRY", "1.250 TL"), ("99 dolar", "99 $")] {
+            assert_eq!(sum(line), shown, "{line}");
+        }
     }
 
     #[test]
     fn a_confirming_verb_with_only_a_date_goes_to_the_judge() {
         for (label, lines, when) in [
             ("Değişikliği onayla", &["Cumartesi 11:00", "Değişikliği onayla"][..], "Cumartesi 11:00"),
-            ("Onayla", &["Teslimat: yarın 16:00", "Onayla"][..], "yarın 16:00"),
+            ("Onayla", &["Teslimat: yarın 16:00", "Onayla"][..], "Teslimat: yarın 16:00"),
             ("Randevuyu onayla", &["26 Ocak", "Randevuyu onayla"][..], "26 Ocak"),
             ("Taşımayı Onayla", &["Perşembe 18:30", "Taşımayı Onayla"][..], "Perşembe 18:30"),
         ] {
