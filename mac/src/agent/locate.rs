@@ -227,7 +227,6 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         if is_searched_for || screen::reads_much_the_same(&self.now, &before) {
             return Ok(without(has_ended));
         }
-        // through all of it once more: what is known of it already cannot be told for certain from what only reads the same
         let Descent { found, has_ended, .. } = self.search_further_down(name).await?;
         if let Some(item) = found {
             return Ok(Sought::Here(item));
