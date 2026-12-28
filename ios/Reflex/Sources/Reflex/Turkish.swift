@@ -191,6 +191,8 @@ public struct Turkish: Sendable {
     private static func ending(_ written: Substring?, _ letters: Substring?, unit: String, word: String) -> String {
         guard let written, let letters, let lastVowel = word.last(where: { "aeıioöuü".contains($0) }) else { return written.map(String.init) ?? "" }
         var ending = String(letters)
+        // 25.04'te was written for "dört", and Nisan wants "da", as every word does that does not end in one of these
+        if let last = word.last, !"fstkçşhp".contains(last), ending.hasPrefix("t") { ending = "d" + ending.dropFirst() }
         if let last = word.last, !"aeıioöuü".contains(last) {
             // the word said ends in a consonant, so the buffer letter of TL'ye, TL'yi, TL'nin and TL'si falls away
             if ending.hasPrefix("y") || ["nın", "nin", "nun", "nün"].contains(ending) { ending.removeFirst() }
@@ -228,10 +230,11 @@ public struct Turkish: Sendable {
         if minute == 0 {
             guard hour == 0 || hour == 24 else { return words(hour) + ending }
             // what was written fits "sıfır" or "dört": 24.00'te is yarısında, 24.00'e yarısına, 00.00'ın yarısının
-            var said = String(ending.map { ["e": "a", "i": "ı", "ö": "o", "ü": "u"][$0] ?? $0 })
+            let tail = ending.hasSuffix("ki") && ending.count > 2 ? "ki" : ""
+            var said = String(ending.dropLast(tail.count).map { ["e": "a", "i": "ı", "ö": "o", "ü": "u"][$0] ?? $0 })
             if said.hasPrefix("y") { said.removeFirst() }
             if said.hasPrefix("t") { said = "d" + said.dropFirst() }
-            return "gece yarısı" + (said.isEmpty || said.hasPrefix("n") ? said : "n" + said)
+            return "gece yarısı" + (said.isEmpty || said.hasPrefix("n") ? said : "n" + said) + tail
         }
         let said = hour == 0 ? "gece on iki" : words(hour)
         if minute == 30, hour <= 12 {

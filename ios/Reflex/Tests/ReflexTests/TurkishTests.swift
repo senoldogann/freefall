@@ -61,6 +61,8 @@ import Testing
     ("iOS 18.20'de hata var, Sürüm: 27.2 yüklü, sürüm 27.2'ye geç.", "iOS on sekiz nokta yirmide hata var, Sürüm: yirmi yedi nokta iki yüklü, sürüm yirmi yedi nokta ikiye geç."),
     ("WhatsApp 13.05'te açılır.", "WhatsApp on üç sıfır beşte açılır."),
     ("+358401234567", "artı üç beş sekiz dört sıfır bir iki üç dört beş altı yedi"),
+    ("25.04'te başlar, 26.04'ten 24.05'e kadar.", "yirmi beş Nisanda başlar, yirmi altı Nisandan yirmi dört Mayısa kadar."),
+    ("24.00'teki tren, 00.00'daki sefer, 5 kg'ta.", "gece yarısındaki tren, gece yarısındaki sefer, beş kiloda."),
     ("Saat 13.05", "Saat on üç sıfır beş"),
     ("Alarm 07.00'de", "Alarm yedide"),
     ("07.05'te", "yedi sıfır beşte"),
