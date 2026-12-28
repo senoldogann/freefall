@@ -96,7 +96,7 @@ final class Here {
     }
 
     /// Once. A phone that nobody has unlocked since it started keeps it shut, so before the next request it is tried again.
-    private func openBook() {
+    func openBook() {
         guard !hasBook else { return }
         do {
             let place = try place()

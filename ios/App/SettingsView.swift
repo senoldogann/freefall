@@ -58,7 +58,7 @@ struct SettingsView: View {
         return SettingsState(
             connection: Connection(assistant.ownWay.shown(isMacThere: assistant.isMacThere, alone: assistant.shownAlone, mind: assistant.mind.shown)),
             look: look, isLoud: isLoud, voice: voice.name,
-            brain: assistant.brains.used?.provider.name,
+            brain: assistant.alone.isOn ? assistant.mind.shown : assistant.brains.used?.provider.name,
             remembered: assistant.memory.rows.count,
             asking: Asking(mode: trust.mode.name, isFullTrust: trust.mode == .full),
             permissions: phone.permissions,

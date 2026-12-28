@@ -53,6 +53,8 @@ final class OwnMind {
     private(set) var models: [String] = []
     private(set) var spentToday: Int?
 
+    /// The engine reads what was spent out of the folder of its book, so that has to be open.
+    @ObservationIgnored var openBook: () -> Void = {}
     @ObservationIgnored private let engine: Engine
     @ObservationIgnored private let shelf: KeyShelf
     @ObservationIgnored private let defaults: UserDefaults
@@ -109,6 +111,7 @@ final class OwnMind {
 
     /// Asks once more whether the kept key is still good, and what it may use now.
     func lookAgain() async {
+        openBook()
         look()
         let provider = choice.provider
         guard !isBusy, case let .found(key) = shelf.read(provider) else { return }
