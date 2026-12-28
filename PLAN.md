@@ -113,14 +113,15 @@ line 3 is one day of his and runs beside it, and line 4 keeps its date, because 
    b. A build through TestFlight: does the review let it pass. Researched 2026-12-27: it is the only way that has been seen to work, one app of this kind is there
       openly; the App Store, other stores and a website of our own are out as Freefall works today. Tried after (a), with everything told to the review.
       Prepared since 2026-12-27, without code: how the agent lives in the app (c, d; research_notes/2026-12-27-phone-brain-design.md: the hands need no change), what stands
-      between today's app and TestFlight (b), and how English gets in (line 9; research_notes/2026-12-27-english-inventory.md). Open: the pages for pairing and the developer image.
+      between today's app and TestFlight (b), and how English gets in (line 9; research_notes/2026-12-27-english-inventory.md). In December 2026
+      Apple took down two apps that gave such tools their tunnel, for a reason nobody could show us; ours is part of the app. That makes the question to the review more urgent, not another way.
    c. The brain on the phone: the agent of `mac/` runs there, Claude is asked with a key or the credits of the plan. Until then the phone does by itself what needs no
       thought: abilities and opening apps. Who thinks is chosen on the page "Beyin"; the Claude app through its intent "Ask Claude" is tried first, because it counts
       toward the owner's plan (does it give its text back, unseen, and how fast).
       Built 2026-12-28 (research_notes/2026-12-28-agent-in-the-app.md on #206): the agent runs inside the app over the hands of the tunnel, where no Mac was ever paired. Requests that need no
       thought are done in a simulator, and those that do with a made-up model. Nobody thinks there yet. No sanctioned way was found for an app to think on the subscription; Max, Ultra and Team
       plans carry monthly credits for the interface with a key. In this order: on the phone with a made-up model (time, memory, awake behind another app), a book that lasts inside the app,
-      then Claude with a key of the owner's and a limit, which needs his yes.
+      then Claude with a key of the owner's and a limit: he said yes on 2026-12-28, the sums are still his to name.
    d. Habits, memory, plans and jobs move to the phone. The Mac stays possible and is not needed.
    After a restart of the phone the app leads him through the way in.
 7. The Dynamic Island that stays open, in the design the owner chooses. Then the vault: he said yes to its pages on 2026-12-27, if they fit the look of the app and
