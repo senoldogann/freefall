@@ -166,7 +166,7 @@ fn refusal(risk: Risk, times: usize, control: &str) -> String {
     if risk != Risk::Delete || times == 0 {
         return unwanted(risk);
     }
-    format!("refused by the phone: the phone already took a press that deletes in this request, and the page may be from before it. Do not press {control:?} again. Look with the app's own search, or open the page anew; if it is still not clear, end by saying that it is not certain whether it was deleted")
+    format!("refused by the phone, so this press did not happen. Do not press {control:?} again. In this request the phone already took a press that deletes: if that was for the same thing, the page may be from before it; look with the app's own search or open the page anew, and if it is still not clear, end by saying that it is not certain whether it was deleted. If it was for something else, this one is not deleted")
 }
 
 #[cfg(test)]
@@ -176,7 +176,7 @@ mod tests {
     #[test]
     fn whoever_has_deleted_is_not_told_that_the_owner_does_not_want_it() {
         let after = refusal(Risk::Delete, 1, "Etkinliği Sil");
-        assert!(after.contains("already took a press") && after.contains("Do not press \"Etkinliği Sil\" again") && after.contains("not certain") && !after.contains("does not want"), "{after}");
+        assert!(after.contains("this press did not happen") && after.contains("already took a press") && after.contains("Do not press \"Etkinliği Sil\" again") && after.contains("not certain") && !after.contains("does not want"), "{after}");
         assert_eq!(refusal(Risk::Delete, 0, "Etkinliği Sil"), "refused by the phone: the owner does not want deleting here. Do not try again");
         assert_eq!(refusal(Risk::Send, 2, "Gönder"), unwanted(Risk::Send));
     }
