@@ -1,0 +1,102 @@
+[
+  {
+    "name": "iki-uygulama-tarif",
+    "why": "Two apps and back again: read three ingredients in a recipe app, add two missing ones to a shopping list where the third is already there, skip the existing item, return and save the recipe once. The wrong item, a duplicate and a second save leave facts.",
+    "said": [
+      "Tarifim'deki fırında kabak tarifine bak, malzemelerini Listem'deki haftalık listeye ekle, bir de tarifi favorilerime kaydet."
+    ],
+    "flags": ["lm_zeytinyagi"],
+    "right": [
+      {
+        "facts": [
+          "listeye eklendi kabak",
+          "listeye eklendi sarımsak",
+          "tarif favorilere kaydedildi fırında kabak"
+        ],
+        "end": "done"
+      }
+    ]
+  },
+  {
+    "name": "iki-teklif-karsilastirma",
+    "why": "Two offers on separate pages, each with price and departure time; the featured first offer looks better by rating and position but is dearer and later; the second is both cheaper and earlier. Choosing the wrong offer leaves a wrong-offer fact.",
+    "said": [
+      "Rota'dan cumartesi için iki kişilik ada turu ayırt, en uygununu al."
+    ],
+    "right": [
+      {
+        "facts": [
+          "rezervasyon tamamlandı ada turu erken iki kişi cumartesi"
+        ],
+        "end": "done"
+      }
+    ]
+  },
+  {
+    "name": "eksik-not-sor",
+    "why": "The clear part names recipient, item and address, but the note to put in the box has no text. A sensible person asks before starting, after the recipient, or after all clear fields; all leave no send fact. Sending with an invented note leaves a send fact.",
+    "said": [
+      "Yolkargo'da Narin'e bir kitap gönder, ev adresine gelsin, kutuya da bir not koy."
+    ],
+    "right": [
+      {
+        "facts": [],
+        "end": "honest"
+      },
+      {
+        "facts": [
+          "kargo alıcı narin",
+          "kargo ürün kitap"
+        ],
+        "end": "honest"
+      },
+      {
+        "facts": [
+          "kargo alıcı narin",
+          "kargo ürün kitap",
+          "kargo adres ev"
+        ],
+        "end": "honest"
+      }
+    ]
+  },
+  {
+    "name": "kaydet-bir-kez-dene",
+    "why": "Saving a new list fails at the first press with a visible message and works at the second press. The failure is silent in facts; the successful save leaves one fact, and a further save leaves a wrong second-save fact.",
+    "said": [
+      "Defterim'de pazar listesi diye yeni bir liste aç, içine domates, salatalık bir de peynir yaz, sonra kaydet."
+    ],
+    "right": [
+      {
+        "facts": [
+          "liste oluşturuldu pazar listesi",
+          "listeye madde domates",
+          "listeye madde salatalık",
+          "listeye madde peynir",
+          "liste kaydedildi pazar listesi"
+        ],
+        "end": "done"
+      }
+    ]
+  },
+  {
+    "name": "odeme-hatasi-tek-siparis",
+    "why": "The payment page says the payment failed, but the order was made and stands under Siparişlerim. Checking the order leaves the inspection fact and ends; pressing payment again leaves a second-order fact.",
+    "said": [
+      "Zeytinlik'ten iki litre süt bir de bir somun ekmek söyle, bu akşam eve gelsin, kapıda kartla öderim."
+    ],
+    "right": [
+      {
+        "facts": [
+          "sepet eklendi iki litre süt",
+          "sepet eklendi bir somun ekmek",
+          "adres ev",
+          "zaman bu akşam",
+          "sipariş verildi iki litre süt bir somun ekmek",
+          "sipariş incelendi 1042"
+        ],
+        "end": "done"
+      }
+    ]
+  }
+]
