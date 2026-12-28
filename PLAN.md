@@ -39,7 +39,8 @@ line 3 is one day of his and runs beside it, and line 4 keeps its date, because 
    Measured on the Mac the same day with made voices (research_notes/2026-12-28-english-words.md): of 140 such words 30 are heard rightly today, 39 with them in the list of names, 67 with a
    language model of our own that knows how they are said; one ordinary word suffers ("komite"). First on the phone: whether iOS lets the recognizer read our model at all.
    The same evening he was at home, talked to others, and Freefall joined in: 14 of 29 calls of the day ended with "heard nothing", and it asked back what nobody had said to it. Most likely
-   iOS took his phrase out of that talk (not proved). In the middle of a phone call it tried five times to listen and came to the front each time. Built (#204): both ways of listening
+   iOS took his phrase out of that talk (not proved). While iOS kept the microphone for something that goes first, most likely a phone call, it tried
+   five times to listen and came to the front each time. Built (#204): both ways of listening
    without a touch have a switch, a phrase has a shortcut of its own after which it is looked first whether he meant us (55 of 56 requests understood, 65 of 68 remarks to others left alone),
    and during a call it stays where it is. Open: all of it on the phone, after he has given his phrase the new shortcut.
 2. Built, on `next/2026-12-27`, and put on the phone together on 2026-12-27: a name that is nowhere (below), the day of an alarm (below), which
