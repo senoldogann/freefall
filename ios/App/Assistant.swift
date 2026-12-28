@@ -34,6 +34,9 @@ enum Gone {
         lost.map { now - $0 >= (wasSent ? patienceForTheMac : patience) } ?? false
     }
 
+    /// Outside the line comes and goes. That a request goes on later he hears once, and `told` is the one for which he has heard it last.
+    static func isNews(_ request: String?, after told: String?) -> Bool { request == nil || request != told }
+
     /// `wasTaken`: the Mac has said something about it, so it is certain that it came there.
     static func text(isJob: Bool, wasSent: Bool, wasTaken: Bool, hasMac: Bool) -> String {
         if isJob || wasTaken { return "Mac'inle bağlantı koptu. Bağlanınca kaldığım yerden sürdüreceğim." }
@@ -1021,9 +1024,8 @@ final class Assistant {
                 if !isPromised, isOfJob || wasTaken, ContinuousClock.now - start > Gone.patience {
                     isPromised = true
                     show(.working, "Bağlantı koptu, gelince sürdüreceğim")
-                    // outside the line comes and goes, and he has heard it already
                     let request = errand?.id.uuidString ?? job?.id
-                    guard promised != request else { continue }
+                    guard Gone.isNews(request, after: promised) else { continue }
                     promised = request
                     await mouth.say("Bağlantı koptu. Gelince sürdüreceğim.")
                 }
