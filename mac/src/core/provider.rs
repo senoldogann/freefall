@@ -205,7 +205,8 @@ pub fn refusal(status: u16, body: &str, retry_after: Option<u64>) -> Trouble {
     {
         return Trouble::Limit { until };
     }
-    if [429, 402, 403].contains(&status) && (message.contains("used all available credits") || message.contains("credit balance is too low")) {
+    // Anthropic documents 402 for bills, but answers 400 when nothing is left (github.com/anthropics/anthropic-sdk-typescript/issues/618, read 2026-12-28)
+    if ([429, 402, 403].contains(&status) && message.contains("used all available credits")) || ([400, 429, 402, 403].contains(&status) && message.contains("credit balance is too low")) {
         return Trouble::NoCredit;
     }
     if status == 402 && retry_after.is_none() {

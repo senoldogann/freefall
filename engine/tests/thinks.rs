@@ -550,3 +550,59 @@ fn no_line_is_opened_for_whom_nobody_would_be_asked() {
     assert!(keep("claude_key", KEY) && freefall_engine::freefall_here_spent() == -1);
     assert!(!freefall_engine::freefall_here_dial(), "nobody knows what was spent");
 }
+
+/// What the page would show now.
+fn trouble() -> Value {
+    let (told, lines) = channel::<String>();
+    // SAFETY: the sender lives until this returns, and `tell` is called before that.
+    let is_told = unsafe { freefall_engine::freefall_here_trouble(tell, std::ptr::from_ref(&told).cast_mut().cast()) };
+    let line = lines.try_recv().map_or(Value::Null, |line| serde_json::from_str(&line).expect("json"));
+    assert!(is_told != line.is_null() && lines.try_recv().is_err());
+    line
+}
+
+fn refuses(status: &str, kind: &str, message: &str) -> Play {
+    let body = json!({ "type": "error", "error": { "type": kind, "message": message } }).to_string();
+    Play::Says(format!("HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()))
+}
+
+#[test]
+fn why_nobody_answered_is_known_until_somebody_does_or_the_key_is_another() {
+    // the other tests have had trouble with theirs
+    const KEY: &str = "sk-ant-api03-invented-for-the-last-trouble";
+    let _serial = one_at_a_time();
+    let folder = folder();
+    let plays = [
+        refuses("400 Bad Request", "invalid_request_error", "Your credit balance is too low to access the Anthropic API."),
+        claude_says("answer \"15 Mart.\""),
+        refuses("401 Unauthorized", "authentication_error", &format!("invalid x-api-key {KEY}")),
+        refuses("402 Payment Required", "billing_error", "private"),
+        refuses("402 Payment Required", "billing_error", "private"),
+    ];
+    let plays = Mutex::new(plays.into_iter());
+    let server = Server::new(move |_| plays.lock().expect("the plays").next().expect("no more questions"));
+    let ask = |id: &str| last(done(&request(id, WORDS, claude(server.port))));
+    assert!(open(&folder) && keep("claude_key", "") && trouble().is_null());
+    assert!(keep("claude_key", KEY) && trouble().is_null(), "nobody was asked yet");
+    assert_eq!(ask("a1").0, "failed");
+    let empty = json!({ "kind": "no_credit", "status": null });
+    assert_eq!(trouble(), empty);
+    // the app keeps the key anew before each request, and takes it back while the phone is locked
+    assert!(keep("claude_key", KEY) && trouble() == empty);
+    assert!(keep("claude_key", "") && trouble().is_null());
+    assert!(keep("claude_key", KEY) && trouble() == empty);
+    assert_eq!(ask("a2"), said("answer", "15 Mart."));
+    assert!(trouble().is_null(), "it has answered");
+    assert_eq!(ask("a3").0, "failed");
+    assert_eq!(trouble(), json!({ "kind": "status", "status": 401 }));
+    assert!(keep("claude_key", "sk-ant-api03-another-invented") && trouble().is_null(), "that was another key");
+    assert!(keep("claude_key", KEY) && trouble().is_null(), "it was given anew");
+    assert_eq!(ask("a4").0, "failed");
+    assert!(!trouble().is_null() && keep("openai", KEY) && trouble().is_null(), "another provider");
+    // a limit of ours says nothing about the provider
+    let nothing_left = json!({ "provider": "claude_key", "model": "claude-sonnet-5-6", "request_cents": 0, "day_cents": 500, "rehearsed_port": server.port });
+    assert!(keep("claude_key", KEY));
+    assert_eq!(ask("a5").0, "failed");
+    assert_eq!(last(done(&request("a6", WORDS, nothing_left))).0, "failed");
+    assert_eq!((trouble(), server.count()), (empty, 5));
+}

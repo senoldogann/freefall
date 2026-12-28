@@ -6,10 +6,11 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::Instant;
 
-use freefall::brain::{self, Brain, DOLLAR, Endpoint, Limits, Place, Purse, Thinker, Till};
+use freefall::brain::{self, Brain, BrainError, DOLLAR, Endpoint, Limits, Place, Purse, Thinker, Till};
 use freefall::consent::{self, Judge};
 use freefall::core::prompt;
 use freefall::core::provider::{Provider, Secret, Trouble, explain_on_the_phone};
+use freefall::ports::Mind;
 use freefall::seal::Seal;
 use freefall::store::Spent;
 use freefall::web::{Question, Searcher, Web};
@@ -69,6 +70,8 @@ fn typed(key: &str) -> Option<Secret> {
 pub fn keep_key(provider: Option<&str>, key: Option<&str>) -> bool {
     let kept = provider.and_then(named).zip(key.and_then(typed));
     let is_kept = kept.is_some();
+    // whatever was wrong with the one before is over, but one that is only taken back for a while keeps it
+    locked(&LAST).take_if(|(whose, _)| kept.as_ref().is_some_and(|kept| kept != whose));
     *locked(&KEY) = kept;
     is_kept
 }
@@ -141,8 +144,89 @@ pub fn dial() -> bool {
     true
 }
 
+/// A key and whose it is.
+type Whose = (Provider, Secret);
+
+/// Why a provider did not answer, in one word and without any of its own.
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+struct Why {
+    /// `Trouble::kind`
+    kind: &'static str,
+    /// Tells a key that was refused (401) from a server that is busy (529). Only with the kind "status".
+    status: Option<u16>,
+}
+
+/// How it went with the provider the last time, if it went wrong, and with which key.
+static LAST: Mutex<Option<(Whose, Why)>> = Mutex::new(None);
+
+/// What an error says about the provider: `Some(None)` that it works, and `None` nothing, because it was ours.
+fn told(error: &BrainError) -> Option<Option<Why>> {
+    let trouble = match error {
+        BrainError::Status { trouble, .. } => trouble.clone(),
+        BrainError::Stopped(_) | BrainError::Silent => Trouble::Unreachable,
+        _ => return None,
+    };
+    let status = if let Trouble::Status(status) = trouble { Some(status) } else { None };
+    // whoever says what he will not answer was reached, took the key and is paid for it
+    Some((trouble != Trouble::Declined).then(|| Why { kind: trouble.kind(), status }))
+}
+
+/// Remembers it as long as that key is kept. An old request may still be at it with the one before.
+fn remember(whose: &Whose, why: Option<Why>) {
+    if locked(&KEY).as_ref() == Some(whose) {
+        *locked(&LAST) = why.map(|why| (whose.clone(), why));
+    }
+}
+
+/// One line about the last trouble with the provider of the kept key. `None` if there is no key, or it answered since.
+pub fn trouble() -> Option<String> {
+    let key = locked(&KEY).clone()?;
+    locked(&LAST).as_ref().filter(|(whose, _)| *whose == key).and_then(|(_, why)| serde_json::to_string(why).ok())
+}
+
+/// Somebody who thinks, and how that goes is remembered if it is done with a key of the owner's.
+pub struct Watched {
+    brain: Brain,
+    whose: Option<Whose>,
+}
+
+impl Watched {
+    pub fn without_key(brain: Brain) -> Self {
+        Self { brain, whose: None }
+    }
+
+    fn note(&self, went: Option<Option<Why>>) {
+        if let Some((whose, why)) = self.whose.as_ref().zip(went) {
+            remember(whose, why);
+        }
+    }
+}
+
+impl Mind for Watched {
+    async fn ask(&mut self, message: &str, picture: Option<&[u8]>) -> Result<(), BrainError> {
+        // that it was sent off says nothing yet
+        let asked = self.brain.ask(message, picture).await;
+        self.note(asked.as_ref().err().and_then(told));
+        asked
+    }
+
+    async fn next_line(&mut self) -> Result<Option<String>, BrainError> {
+        let line = self.brain.next_line().await;
+        self.note(match &line {
+            Ok(Some(_)) => Some(None),
+            // also after a failure nothing more comes
+            Ok(None) => None,
+            Err(error) => told(error),
+        });
+        line
+    }
+}
+
 /// Everybody who thinks about one request.
-pub struct Thinkers(Thinker);
+pub struct Thinkers {
+    thinker: Thinker,
+    whose: Whose,
+}
 
 impl Thinkers {
     /// `None` without a key of this provider, or if it cannot be asked from here. Every model is told to think only a little until it says that it does not take that.
@@ -153,7 +237,7 @@ impl Thinkers {
         }
         let limits = Limits { request: u64::from(choice.request_cents) * CENT, day: u64::from(choice.day_cents) * CENT };
         let purse = Purse::of(limits, &locked(&TILL).as_ref().map_or_else(Till::shut, |(_, till)| till.clone()));
-        let model = choice.model.clone();
+        let (model, whose) = (choice.model.clone(), (choice.provider, key.clone()));
         let thinker = match choice.provider {
             Provider::ClaudeKey => Thinker::Direct { model, key, place: choice.rehearsed_port.map_or(Place::Anthropic, Place::Here), purse },
             provider => {
@@ -161,27 +245,38 @@ impl Thinkers {
                 Thinker::Metered(Endpoint { base, key: Some(key), model, takes_effort: true }, purse)
             }
         };
-        Some(Self(thinker))
+        Some(Self { thinker, whose })
     }
 
     /// A talk of its own each time, out of the same purse.
-    pub fn mind(&self) -> Brain {
-        Brain::start(&self.0, &prompt::SYSTEM)
+    pub fn mind(&self) -> Watched {
+        self.watched(Brain::start(&self.thinker, &prompt::SYSTEM))
+    }
+
+    fn watched(&self, brain: Brain) -> Watched {
+        Watched { brain, whose: Some(self.whose.clone()) }
     }
 
     /// Only Claude has shown that he can judge. Without a judge the owner is asked.
-    pub fn judge(&self) -> Option<Judge<Brain>> {
-        self.0.is_claude().then(|| Judge::giving_way_to_the_owner(Brain::start(&self.0.with_claude(consent::JUDGE_MODEL), consent::JUDGE)))
+    pub fn judge(&self) -> Option<Judge<Watched>> {
+        self.thinker.is_claude().then(|| Judge::giving_way_to_the_owner(self.watched(Brain::start(&self.thinker.with_claude(consent::JUDGE_MODEL), consent::JUDGE))))
     }
 
     /// Looks up what is asked for until nobody can ask any more. Only Claude searches.
     pub fn web(&self) -> Option<Web> {
-        let mut searcher = Searcher::new(&self.0)?;
+        let mut searcher = Searcher::new(&self.thinker)?;
+        let whose = self.whose.clone();
         let (web, mut questions) = mpsc::unbounded_channel::<Question>();
         tokio::spawn(async move {
             while let Some(Question { text, reply }) = questions.recv().await {
-                let answer = searcher.look_up(text);
-                tokio::spawn(async move { reply.send(answer.await.map_err(|error| error.to_string())) });
+                let (answer, whose) = (searcher.look_up(text), whose.clone());
+                tokio::spawn(async move {
+                    let found = answer.await;
+                    if let Some(why) = found.as_ref().map_or_else(told, |_| Some(None)) {
+                        remember(&whose, why);
+                    }
+                    reply.send(found.map_err(|error| error.to_string()))
+                });
             }
         });
         Some(web)

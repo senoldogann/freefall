@@ -768,6 +768,7 @@ mod tests {
         let cases = [
             (vec![reply("401 Unauthorized", "", &error("authentication_error", &format!("{KEY} is wrong, {WORDS}")).to_string())], Trouble::Status(401)),
             (vec![reply("402 Payment Required", "", &error("billing_error", "private").to_string())], Trouble::NoCredit),
+            (vec![reply("400 Bad Request", "", &error("invalid_request_error", "Your credit balance is too low to access the Anthropic API. Please go to Plans & Billing to upgrade or purchase credits.").to_string())], Trouble::NoCredit),
             (vec![reply("404 Not Found", "", &error("not_found_error", "private").to_string())], Trouble::Status(404)),
             (vec![reply("429 Too Many Requests", "", &spend.to_string())], Trouble::Limit { until: None }),
             (vec![reply("400 Bad Request", "", &error("invalid_request_error", own).to_string())], limit("2027-02-01")),

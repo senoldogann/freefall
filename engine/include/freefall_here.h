@@ -31,6 +31,12 @@ bool freefall_here_models(const char *provider, const uint8_t *key, size_t lengt
 /// key, or nobody can read or write down what was spent.
 bool freefall_here_dial(void);
 
+/// Why the provider of the kept key did not answer the last time it was asked for a thought, a judgement or a search. True: `tell` was called exactly once before this
+/// returns, with {"kind":"no_credit","status":null} or {"kind":"status","status":401}. `kind` is one of status, wait, limit, no_credit, unreachable. False, and
+/// nothing was told: it answered, was not asked yet, or no key is kept. It is over with the next answer, and with another key; the same key kept again changes nothing.
+/// It is in memory only. Our own limits (`freefall_here_spent`) are no trouble with the provider.
+bool freefall_here_trouble(freefall_here_tell tell, void *context);
+
 /// What thinking has cost today in whole cents, rounded up. An answer that is still coming in counts as much as it may cost. -1: nobody can read
 /// that, or the book is not open. It returns at once.
 int64_t freefall_here_spent(void);

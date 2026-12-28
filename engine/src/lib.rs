@@ -24,7 +24,7 @@ use jiff::civil::DateTime;
 use tokio::sync::mpsc::{self, UnboundedSender};
 use tracing::warn;
 
-use thinkers::Thinkers;
+use thinkers::{Thinkers, Watched};
 
 pub use freefall_voice::*;
 
@@ -169,7 +169,7 @@ fn is_here(address: &str) -> bool {
 }
 
 /// Whoever thinks for this request, and with a key also who made him. `None` if it cannot be begun.
-fn mind(request: &Request, catalog: &Catalog) -> Option<(Brain, Option<Thinkers>)> {
+fn mind(request: &Request, catalog: &Catalog) -> Option<(Watched, Option<Thinkers>)> {
     // a test that names a made-up model must never reach a real one
     if request.thinker.is_some() && request.rehearsed_model.is_some() {
         return None;
@@ -185,7 +185,7 @@ fn mind(request: &Request, catalog: &Catalog) -> Option<(Brain, Option<Thinkers>
         Some(_) => None,
         None => (request.is_called && here::known(&request.words, request.mode, catalog).is_some()).then(|| Brain::Nobody { why: "nobody thinks on the phone yet".into() }),
     };
-    brain.map(|brain| (brain, None))
+    brain.map(|brain| (Watched::without_key(brain), None))
 }
 
 /// # Safety
@@ -323,6 +323,13 @@ pub unsafe extern "C" fn freefall_here_models(provider: *const c_char, key: *con
         provider.to_str().is_ok_and(|provider| thinkers::check_key(provider, std::str::from_utf8(bytes).ok(), None, move |line| listener.say(line)))
     }))
     .unwrap_or(false)
+}
+
+/// # Safety
+/// `tell` can be called with `context` until this returns.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn freefall_here_trouble(tell: Tell, context: *mut c_void) -> bool {
+    catch_unwind(AssertUnwindSafe(|| thinkers::trouble().map(|line| Listener(tell, context).say(&line)).is_some())).unwrap_or(false)
 }
 
 /// Returns at once.
