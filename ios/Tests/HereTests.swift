@@ -73,8 +73,8 @@ struct HereTests {
         let hands = Hands()
         try await with(hands, model: nil) {
             assistant.here.isAlone = { false }
-            let hasBegun = await assistant.here.begin(Errand(text: "Telefonu kilitle", isCalled: true, byPhrase: false), mode: .smart)
-            #expect(!hasBegun && hands.asked.isEmpty)
+            let beginning = await assistant.here.begin(Errand(text: "Telefonu kilitle", isCalled: true, byPhrase: false), mode: .smart)
+            #expect(beginning == .notAlone && hands.asked.isEmpty && assistant.here.request == nil)
         }
     }
 
@@ -127,6 +127,63 @@ struct HereTests {
             assistant.ask("Telefonu kilitle")
             try await wait(for: "an end") { !assistant.phase.isBusy }
             #expect(assistant.phase == .landed, "\(assistant.status)")
+        }
+    }
+
+    private static let lock = Errand(text: "Telefonu kilitle", isCalled: true, byPhrase: false)
+
+    @Test("while the list of apps is on its way the request is taken: a Mac that is paired meanwhile gets it whole, and a stop takes it back")
+    func beforeItBegins() async throws {
+        let hands = Hands()
+        try await with(hands, model: nil) {
+            let here = assistant.here, apps = here.apps
+            for (change, expected) in [({ here.isAlone = { false } }, Here.Beginning.notAlone), ({ here.hear(.stop(Self.lock.id.uuidString)) }, .takenBack)] {
+                here.isAlone = { true }
+                here.apps = {
+                    #expect(here.request == Self.lock.id.uuidString)
+                    let second = await here.begin(Errand(text: "Feneri aç", isCalled: true, byPhrase: false), mode: .smart)
+                    #expect(second == .busy)
+                    change()
+                    return await apps()
+                }
+                let beginning = await here.begin(Self.lock, mode: .smart)
+                #expect(beginning == expected && here.request == nil && hands.asked.isEmpty)
+            }
+        }
+    }
+
+    @Test("stopped and said again at once, it is done once, after the press that was on its way")
+    func stoppedAndSaidAgain() async throws {
+        let hands = Hands()
+        try await with(hands, model: nil) {
+            var isPressing = false
+            assistant.here.work = { op in
+                guard op.hasPrefix(#"{"op":"perform""#) else { return hands.work(op) }
+                #expect(!isPressing, "two hands at once")
+                isPressing = true
+                try? await Task.sleep(for: .milliseconds(600))
+                isPressing = false
+                return hands.work(op)
+            }
+            assistant.ask("Telefonu kilitle")
+            try await wait(for: "a press on its way") { isPressing }
+            assistant.stop()
+            assistant.ask("Telefonu kilitle")
+            try await wait(for: "an end") { !assistant.phase.isBusy }
+            #expect(assistant.phase == .landed, "\(assistant.status), asked: \(hands.asked)")
+            try await wait(for: "the end of the agent") { assistant.here.request == nil }
+            #expect(!isPressing)
+        }
+    }
+
+    @Test("hands whose answer nobody can read end the request, and it does not wait for ever")
+    func unreadable() async throws {
+        let hands = Hands()
+        try await with(hands, model: nil) {
+            assistant.here.work = { _ in "" }
+            assistant.ask("Telefonu kilitle")
+            try await wait(for: "an end") { !assistant.phase.isBusy }
+            #expect(assistant.phase == .failed)
         }
     }
 }
