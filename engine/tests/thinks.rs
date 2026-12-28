@@ -537,3 +537,16 @@ fn a_key_that_is_refused_is_told_in_words_he_can_use() {
     assert_eq!(last(done(&request("a1", WORDS, claude(server.port)))), said("failed", "Anahtarın kabul edilmedi. Ayarlar'da Beyin sayfasından yenile."));
     assert_eq!((server.count(), settled(&folder, 0)), (1, 0));
 }
+
+/// With a key and a purse that is open the real provider would be called, so that is tried by hand.
+#[test]
+fn no_line_is_opened_for_whom_nobody_would_be_asked() {
+    let _serial = one_at_a_time();
+    assert!(keep("claude_key", ""), "it is taken back");
+    assert!(!freefall_engine::freefall_here_dial(), "no key is kept");
+    let folder = folder();
+    std::fs::write(folder.join("spent.sealed"), b"no seal").expect("written");
+    open(&folder);
+    assert!(keep("claude_key", KEY) && freefall_engine::freefall_here_spent() == -1);
+    assert!(!freefall_engine::freefall_here_dial(), "nobody knows what was spent");
+}

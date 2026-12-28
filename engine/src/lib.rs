@@ -325,13 +325,10 @@ pub unsafe extern "C" fn freefall_here_models(provider: *const c_char, key: *con
     .unwrap_or(false)
 }
 
-/// # Safety
-/// `provider` ends with a zero.
+/// Returns at once.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn freefall_here_dial(provider: *const c_char) -> bool {
-    // SAFETY: see above.
-    let provider = unsafe { CStr::from_ptr(provider) };
-    catch_unwind(AssertUnwindSafe(|| provider.to_str().is_ok_and(thinkers::dial))).unwrap_or(false)
+pub extern "C" fn freefall_here_dial() -> bool {
+    catch_unwind(thinkers::dial).unwrap_or(false)
 }
 
 /// Whole cents of today, or -1.

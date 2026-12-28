@@ -114,10 +114,10 @@ struct HereTests {
         try await with(hands, model: await model.address()) {
             here.listens(mode: .smart)
             try await wait(for: "a look") { reads() == 1 }
-            assistant.ask("Bu sayfada ne yazıyor")
-            try await wait(for: "an end") { !assistant.phase.isBusy }
-            #expect(assistant.status == "Bu sayfa boş." && reads() == 1, "\(assistant.status), asked: \(hands.asked)")
+            let beginning = await here.begin(Errand(text: "Bu sayfada ne yazıyor", isCalled: true, byPhrase: false), mode: .smart)
+            #expect(beginning == .begun)
             try await wait(for: "the end of the agent") { here.request == nil }
+            #expect(model.questions == 1 && reads() == 1, "asked: \(hands.asked)")
         }
     }
 
@@ -138,6 +138,38 @@ struct HereTests {
             here.hears("Notlar'da yeni bir", mode: .smart)
             try await Task.sleep(for: .milliseconds(200))
             #expect(opened() == 1, "\(hands.asked)")
+        }
+    }
+
+    @Test("nothing that was begun for a sentence is left for the next one")
+    func nothingLeft() async throws {
+        let hands = Hands(), here = assistant.here
+        let count = { (op: String) in hands.asked.count { $0.hasPrefix(#"{"op":"\#(op)""#) } }
+        try await with(hands, model: nil) {
+            // the hands are slow, and he takes it back while the first look goes on: the app that waits behind it stays closed
+            here.work = { op in
+                let reply = hands.work(op)
+                try? await Task.sleep(for: .milliseconds(150))
+                return reply
+            }
+            here.listens(mode: .smart)
+            try await wait(for: "a look") { count("read_front") == 1 }
+            here.hears("Notlar'da", mode: .smart)
+            try await Task.sleep(for: .milliseconds(50))
+            here.forget()
+            try await Task.sleep(for: .milliseconds(400))
+            #expect(count("open") == 0, "\(hands.asked)")
+            // what is written next does not begin with the page of that sentence
+            let model = try RehearsedModel(says: [#"answer "Bu sayfa boş.""#], after: .zero)
+            defer { model.end() }
+            here.rehearsedModel = await model.address()
+            here.listens(mode: .smart)
+            try await wait(for: "a look") { count("read_front") == 2 }
+            try await Task.sleep(for: .milliseconds(200))
+            assistant.ask("Bu sayfada ne yazıyor")
+            try await wait(for: "an end") { !assistant.phase.isBusy }
+            #expect(count("read_front") == 3, "\(hands.asked)")
+            try await wait(for: "the end of the agent") { here.request == nil }
         }
     }
 

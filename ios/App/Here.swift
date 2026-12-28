@@ -23,8 +23,6 @@ final class Here {
     @ObservationIgnored var place: () throws -> BookPlace = { throw BookPlace.Trouble.noFolder("none") }
     /// Gives the engine the key and says who is to think. Nil if nobody can be asked.
     @ObservationIgnored var thinker: () -> OwnMind.Wire? = { nil }
-    /// Whom it asks. Nil if nobody can be asked.
-    @ObservationIgnored var provider: () -> Provider? = { nil }
     /// For the log. Nothing of a request is in it.
     @ObservationIgnored var onNote: (String) -> Void = { _ in }
     /// Where the made-up model of a test answers. Nobody else is asked yet.
@@ -39,6 +37,8 @@ final class Here {
     @ObservationIgnored private var hands: Task<Void, Never>?
     /// What was done for the sentence that is being said.
     @ObservationIgnored private var ahead = Ahead()
+    /// Which one that is. What was begun for another one does nothing any more and leaves nothing behind.
+    @ObservationIgnored private var sentence = 0
     @ObservationIgnored private var isLooking = false
 
     private struct Ahead {
@@ -78,7 +78,10 @@ final class Here {
         let id = errand.id.uuidString
         // before the first wait, or somebody else could take it meanwhile
         (request, hasBegun) = (id, false)
+        let mine = sentence
         let beginning = await start(errand, id, mode)
+        // he may be saying the next one already
+        if sentence == mine { forget() }
         if beginning != .begun, request == id { request = nil }
         return beginning
     }
@@ -100,8 +103,7 @@ final class Here {
         )
         guard let head = (try? JSONEncoder().encode(wish)).map({ String(decoding: $0, as: UTF8.self) }), head.hasSuffix("}") else { return .beyondIt }
         openBook()
-        let seen = ahead.seen.map { #","seen":\#($0.page),"seen_ms":\#(Self.age(of: $0.since))"# } ?? ""
-        ahead = Ahead()
+        let seen = seenPage
         let (lines, told) = AsyncStream<String>.makeStream()
         let context = Unmanaged.passRetained(Told(told))
         guard freefall_here_begin(String(head.dropLast()) + #","apps":\#(apps)\#(seen)}"#, tell, context.toOpaque()) else {
@@ -133,21 +135,27 @@ final class Here {
 
     /// He may speak now, about whatever he looks at.
     func listens(mode: TrustMode) {
-        ahead = Ahead()
+        forget()
         hears("", mode: mode)
-        // the first question goes over it
-        if request == nil, isAlone(), rehearsedModel == nil, let provider = provider() { _ = freefall_here_dial(provider.rawValue) }
+        guard request == nil, isAlone(), isReady(), rehearsedModel == nil, thinker() != nil else { return }
+        // where nobody knows what was spent, nobody is asked
+        openBook()
+        // the first question goes over this line
+        _ = freefall_here_dial()
     }
+
+    /// The sentence is over and nothing came of it, or the next one begins.
+    func forget() { (sentence, ahead, isLooking) = (sentence + 1, Ahead(), false) }
 
     /// He has said so much and goes on. What can be done already is done, and whoever listens is told if nobody has to think about it.
     func hears(_ words: String, mode: TrustMode) {
         guard request == nil, isAlone(), isReady() else { return }
+        let mine = sentence
         Task {
-            guard let apps = await apps(), request == nil, isAlone(), isReady() else { return }
+            guard let apps = await apps(), sentence == mine, request == nil, isAlone(), isReady() else { return }
             let hearing = Hearing(words: words, mode: mode, looked_ms: ahead.looked.map(Self.age), opened: ahead.opened)
             guard let head = (try? JSONEncoder().encode(hearing)).map({ String(decoding: $0, as: UTF8.self) }) else { return }
-            let seen = ahead.seen.map { #","seen":\#($0.page),"seen_ms":\#(Self.age(of: $0.since))"# } ?? ""
-            guard let line = Self.next(after: String(head.dropLast()) + #","apps":\#(apps)\#(seen)}"#),
+            guard let line = Self.next(after: String(head.dropLast()) + #","apps":\#(apps)\#(seenPage)}"#),
                   let next = try? JSONDecoder().decode(Next.self, from: Data(line.utf8)) else { return }
             if next.is_known { onKnown(words) }
             guard let op = Self.op(in: line) else { return }
@@ -171,13 +179,19 @@ final class Here {
         fulfil(op) { [weak self] _, _ in self?.ahead.seen = nil }
     }
 
-    /// After whatever the hands are at. `end` is told nothing if a request has begun meanwhile: it does all of that itself.
+    /// The page he looks at and how old it is, as the engine reads both. Empty if nobody has read it.
+    private var seenPage: String { ahead.seen.map { #","seen":\#($0.page),"seen_ms":\#(Self.age(of: $0.since))"# } ?? "" }
+
+    /// After whatever the hands are at. `end` is told nothing if a request has begun meanwhile: it does all of that itself. If the sentence is over by
+    /// then nothing is done, and `end` is not called.
     private func fulfil(_ op: String, _ end: @escaping (String?, ContinuousClock.Instant) -> Void) {
-        let before = hands
+        let (before, mine) = (hands, sentence)
         hands = Task {
             await before?.value
+            guard sentence == mine else { return }
             let since = ContinuousClock.now
-            end(request == nil && isReady() ? await work(op) : nil, since)
+            let reply = request == nil && isReady() ? await work(op) : nil
+            if sentence == mine { end(reply, since) }
         }
     }
 

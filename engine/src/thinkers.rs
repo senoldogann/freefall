@@ -125,9 +125,11 @@ pub fn check_key(provider: &str, key: Option<&str>, port: Option<u16>, tell: imp
     std::thread::Builder::new().name("key".into()).spawn(check).is_ok()
 }
 
-/// Opens the line to the provider, so that the first question does not wait for that. `false` if there is no such provider here.
-pub fn dial(provider: &str) -> bool {
-    let Some((provider, runtime)) = named(provider).zip(runtime()) else { return false };
+/// Opens the line to the provider of the kept key, so that the first question does not wait for that. `false` if nobody would be asked: there is no key, or nobody can
+/// write down what is spent.
+pub fn dial() -> bool {
+    let provider = locked(&KEY).as_ref().map(|(provider, _)| *provider).filter(|_| spent_cents().is_some());
+    let Some((provider, runtime)) = provider.zip(runtime()) else { return false };
     runtime.spawn(async move {
         let start = Instant::now();
         match Brain::dial(provider).await {

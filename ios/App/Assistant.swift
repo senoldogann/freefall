@@ -228,7 +228,6 @@ final class Assistant {
         here.apps = { [ownWay] in await ownWay.apps() }
         here.place = { try BookPlace.open(folder: .applicationSupportDirectory.appending(path: "Agent"), entry: .keychain) }
         here.thinker = { [mind] in mind.prepare() }
-        here.provider = { [mind] in mind.canThink ? mind.choice.provider : nil }
         mind.onDrop = { [weak self] in if self?.here.request != nil { self?.stop() } }
         mind.openBook = { [here] in here.openBook() }
         here.onNote = { [link] in link.send(.note($0)) }
@@ -472,6 +471,7 @@ final class Assistant {
         lastTurn = .now
         fallSilent()
         (followUps, followUpBegan, wasSpoken, byPhrase) = (0, nil, false, false)
+        here.forget()
         heard = ""
         show(.listening, "")
     }
@@ -957,6 +957,7 @@ final class Assistant {
         // what may have been said to somebody else is judged first, unless nothing comes of it
         guard let order, followUps == 0 || order.changesNothing else { return passOn() }
         guard hands.can(order) else { return passOn(order, nil) }
+        here.forget()
         hearing = Task {
             let clock = ContinuousClock()
             let start = clock.now
@@ -1588,6 +1589,8 @@ final class Assistant {
     fileprivate func show(_ phase: Phase, _ text: String) {
         // whatever takes the place of a question ends it
         if phase != .asking { settle(nil) }
+        // no request came of what he said, or it is over
+        if phase != .listening, phase != .working { here.forget() }
         self.phase = phase
         status = text
         if phase != .asking { inquiry = nil }
