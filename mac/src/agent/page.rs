@@ -106,6 +106,9 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
                 if is_writing(&self.now) && (!is_writing(&screen) || headings(&screen) != headings(&self.now)) {
                     self.left_writing = Some(since);
                 }
+                if headings(&screen) == headings(&self.now) {
+                    self.refusals.extend(proof::failures(&screen, &proof::new_words(&self.now, &[]), &self.wrote()));
+                }
                 self.moving = Some(Moving { from: std::mem::replace(&mut self.now, screen), since, awaited: None });
                 self.is_unseen = true;
                 return Ok(true);

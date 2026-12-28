@@ -710,6 +710,26 @@ impl Job {
         Self { values, ..self.clone() }
     }
 
+    /// The same for whoever may have found something else in the place of what an earlier part gave. `refusals`: what the app said that did not work
+    /// while this part was done. Only what the app itself says is gone gives way, and only as long as nobody was told of it.
+    pub fn handed_on(&self, number: usize, name: &str, texts: &[String], refusals: &[String]) -> Result<Self, String> {
+        let Some(part) = self.part(number).filter(|part| !part.gives.iter().any(|given| given == name)) else { return Ok(self.kept(number, name, texts)) };
+        let old = self.look_up(name);
+        if old.is_empty() || old == texts {
+            return Ok(self.kept(number, name, texts));
+        }
+        let is_in = |said: &str| old.iter().any(|old| fold(said).contains(&fold(old)));
+        let is_used = |other: &&Part| other.number != number && other.uses().contains(&name) && other.state != State::Waiting;
+        let why = match () {
+            () if part.item.is_some() => "several parts share it",
+            () if is_in(&self.words) => "he named it himself",
+            () if !refusals.iter().any(|said| is_in(said)) => "the app did not say that it is gone",
+            () if self.parts.iter().any(|other| is_used(&other)) => "another part has gone by it already",
+            () => return Ok(self.kept(number, name, texts)),
+        };
+        Err(format!("{name} stays {}: {why}. Go by it, or end with fail and say what is in the way", old.join(", ")))
+    }
+
     /// Its proof was read, and with it everything the part did.
     pub fn proven(&self, number: usize) -> Self {
         let ledger = ledger::closed(&self.ledger, Some(number), ledger::State::Confirmed);
@@ -979,8 +999,9 @@ impl Job {
         if !part.is_final && !named(&part.goal).is_empty() {
             text += &format!("\n{ITS_OWN_WAY} What is there already is done: leave it and say so.");
         }
+        // `handed_on` holds this, whatever is written here
         let handed: Vec<&str> = part.there.iter().chain([&part.goal]).flat_map(|text| named(text)).filter(|name| self.known(name).next().is_some()).collect::<BTreeSet<_>>().into_iter().collect();
-        if !handed.is_empty() {
+        if !handed.is_empty() && part.item.is_none() {
             text += &format!("\nFound out before: {}. If the app does not have it any more and his words leave the choice to you, as with the earliest time, take the next that fits them and hand it on before done, as it stands on the screen, with keep NAME \"text\" under the same name: the proof and the later parts go by it. If he named it himself, take no other; end with fail and say why.", handed.join(", "));
         }
         if !part.about.is_empty() {
@@ -1375,7 +1396,7 @@ mod tests {
         }
         assert!(brief.contains("Found out before: saat, sure.") && !informed().brief(1).contains("Found out before"));
         // the time was gone, and whoever did it took the next one: everything after it goes by that
-        let later = informed().begun(3).kept(3, "saat", &["16:00".into()]);
+        let later = informed().begun(3).handed_on(3, "saat", &["16:00".into()], &["15:00 az önce doldu".into()]).unwrap_or_else(|why| panic!("{why}"));
         assert!(later.brief(4).contains("saat = \"16:00\"") && later.proof(3).0 == ["Ali", "16:00"]);
         assert!(!brief.contains("find out") && job(&MEETING).brief(1).contains("Your part has to find out: yer, saat."));
         // what somebody is to read has to be the same to the letter, and a part that got nothing from another one has only his words
@@ -1440,5 +1461,25 @@ mod tests {
         assert_eq!((Need::Login.answer("Devam et"), Need::Login.answer("vazgeç"), Need::Login.answer("Saat kaç")), (Some(true), Some(false), None));
         // "it worked" does not mean "do it again"
         assert_eq!((Need::Doubt.answer("oldu"), Need::Doubt.answer("Evet"), Need::Doubt.answer("Hayır.")), (None, Some(true), Some(false)));
+    }
+
+    /// Every one of these was found by somebody who tried to break it. The words alone had held nothing.
+    #[test]
+    fn a_value_gives_way_only_if_the_app_says_that_it_is_gone() {
+        let next = ["16:00".to_owned()];
+        let gone = ["15:00 az önce başka bir hastaya verildi. Lütfen başka bir saat seç.".to_owned()];
+        let lines = ["part 1 \"Boş saati bul\" in \"Takvim\" gives saat", "part 2 \"Randevuyu {saat} yap\" in \"Takvim\" after 1 sends proof \"{saat}\"", "part 3 \"{it} kişisine {saat} yaz\" each \"Ali\" \"Ayşe\" in \"WhatsApp\" after 1 sends proof \"{it}\""];
+        let found = |words: &str| Job::new("a", words, false, parts(&lines).unwrap_or_default(), at("10:00:00")).begun(1).kept(1, "saat", &["15:00".into()]).told(1, "15:00.").proven(1);
+        let why = |job: &Job, number: usize, refusals: &[String]| job.handed_on(number, "saat", &next, refusals).err().unwrap_or_default();
+        let job = found("En erken saate al");
+        assert_eq!(job.handed_on(2, "saat", &next, &gone).map(|job| job.fill("{saat}")), Ok("16:00".into()));
+        assert!(why(&job, 2, &[]).contains("did not say that it is gone") && why(&job, 2, &["11:00 dolu, tekrar deneyin".into()]).contains("did not say that it is gone"));
+        assert!(why(&found("Randevuyu 15:00'e al"), 2, &gone).contains("named it himself"));
+        // one of them has heard the old one already
+        let ali = job.parts.iter().find(|part| part.about == "Ali").map_or(0, |part| part.number);
+        assert!(why(&job.begun(ali).told(ali, "Yazdım").proven(ali), 2, &gone).contains("gone by it already"));
+        assert!(why(&job.begun(ali), ali, &gone).contains("several parts share it") && !job.brief(ali).contains("Found out before"));
+        // what it finds out itself it may say anew as often as it likes
+        assert!(job.begun(1).handed_on(1, "saat", &next, &[]).is_ok());
     }
 }

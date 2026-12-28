@@ -150,9 +150,14 @@ pub fn says_it_failed(screen: &Screen, before: &[String], written: &[String]) ->
     new_words(screen, before).iter().any(|text| is_failure(text, written))
 }
 
+/// What the app says that did not work, and did not say before.
+pub fn failures(screen: &Screen, before: &[String], written: &[String]) -> Vec<String> {
+    new_words(screen, before).into_iter().filter(|text| is_failure(text, written)).collect()
+}
+
 /// Whether the app says of just this that it did not work: "13:30 was given to somebody else, please choose another time".
 pub fn says_it_failed_with(screen: &Screen, before: &[String], text: &str, written: &[String]) -> bool {
-    new_words(screen, before).iter().any(|said| fold(said).contains(&fold(text)) && is_failure(said, written))
+    failures(screen, before, written).iter().any(|said| fold(said).contains(&fold(text)))
 }
 
 fn is_failure(text: &str, written: &[String]) -> bool {
