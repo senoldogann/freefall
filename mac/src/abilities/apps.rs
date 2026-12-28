@@ -11,7 +11,6 @@ use crate::core::action::all_quoted;
 use crate::core::catalog::{App, Catalog};
 use crate::core::command::{Command, Place};
 use crate::core::guard::{OWN, Risk};
-use crate::core::words::fold;
 use crate::core::screen::HOME_SCREEN;
 use crate::ports::Device;
 
@@ -208,7 +207,7 @@ pub fn removable<'a>(name: &str, catalog: &'a Catalog) -> Result<&'a App, String
         return Err("Freefall does not remove itself".into());
     }
     let own = catalog.name(&app.bundle_id).unwrap_or(&app.name);
-    if [own, &app.name].into_iter().any(|whole| fold(whole) == fold(name)) { Ok(app) } else { Err(format!("there is no app called {name}, only {own}; if the owner means that one, write uninstall \"{own}\"")) }
+    if catalog.is_called(app, name) { Ok(app) } else { Err(format!("there is no app called {name}, only {own}; if the owner means that one, write uninstall \"{own}\"")) }
 }
 
 pub async fn uninstall<D: Device>(name: &str, phone: &mut D, catalog: &Catalog) -> Result<(), Trouble> {

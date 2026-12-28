@@ -298,6 +298,7 @@ async fn every_app_that_goes_was_asked_about_by_its_name() {
     };
     assert_eq!(gone(&["uninstall \"Maps\"", "done \"Sildim.\""]).await, (1, 1));
     assert_eq!(gone(&["uninstall \"Maps\"", "uninstall \"WhatsApp\"", "done \"Sildim.\""]).await, (2, 2));
+    assert_eq!(gone(&["uninstall \"whatsapp\"", "done \"Sildim.\""]).await, (1, 1));
     // only WhatsApp is there, and nobody is asked about something else
     assert_eq!(gone(&["uninstall \"WhatsApp Business\"", "fail \"Yok.\""]).await, (0, 0));
 }
