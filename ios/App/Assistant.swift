@@ -217,7 +217,7 @@ final class Assistant {
                 MainActor.assumeIsolated {
                     self?.locked = isLocked ? .now : nil
                     // whoever finds the locked phone must not agree to what its owner was asked
-                    if isLocked, self?.here.request != nil, self?.phase == .asking { self?.answer(false) }
+                    if isLocked, let self, self.askedBy != nil, self.askedBy == self.here.request, self.phase == .asking { self.answer(false) }
                     self?.link.send(.note("iOS says that it is \(isLocked ? "about to be locked" : "open"), its lock state is \(LockState.raw.map(String.init) ?? "not told")"))
                     self?.ownWayChanged()
                 }
@@ -684,6 +684,9 @@ final class Assistant {
         answer(isGiven)
     }
 
+    /// The request for which the question at hand was asked, if it was one.
+    @ObservationIgnored private var askedBy: String?
+
     /// The question of the Mac to which he said yes last. The yes can come too late there.
     @ObservationIgnored private var agreedTo: String?
 
@@ -695,7 +698,7 @@ final class Assistant {
         guard phase == .asking else { return }
         mouth.hush()
         if deciding != nil { return settle(isGiven) }
-        if let inquiry { tellWhoeverWorks(.consent(isGiven, to: inquiry.id)) }
+        if let inquiry { send(.consent(isGiven, to: inquiry.id), about: askedBy) }
         agreedTo = isGiven ? inquiry?.id : nil
         inquiry = nil
         show(.working, isGiven ? "Tamam, yapıyorum" : "Peki, yapmıyorum")
@@ -743,8 +746,9 @@ final class Assistant {
         // he only takes back what he was saying
         if phase == .listening, returnToJob() { return }
         if phase == .working || phase == .asking, let id = shownJob?.id ?? errand?.id.uuidString {
-            stopped = id
-            tellWhoeverWorks(.stop(id))
+            // no Mac has to hear of what this phone does alone
+            if id != here.request { stopped = id }
+            send(.stop(id), about: id)
         }
         if shownJob != nil { job = nil }
         errand = nil
@@ -955,17 +959,25 @@ final class Assistant {
     /// Without any Mac. What the phone cannot do alone yet is told as before.
     private func doHere(_ errand: Errand) {
         let mode = trust.current(at: .now).mode
-        Task {
-            let hasBegun = await here.begin(errand, mode: mode)
-            // he may have stopped it meanwhile
-            guard self.errand == errand else { return here.hear(.stop(errand.id.uuidString)) }
-            if !hasBegun { stopWaiting() }
+        waiting = Task {
+            // one that he has just stopped comes to its end first
+            for _ in 0..<200 where here.request != nil && !Task.isCancelled { try? await Task.sleep(for: .milliseconds(50)) }
+            guard !Task.isCancelled, self.errand == errand else { return }
+            let beginning = await here.begin(errand, mode: mode)
+            guard self.errand == errand else { return }
+            switch beginning {
+            case .begun, .takenBack: break
+            // a Mac was paired in this moment. Nothing was done yet, so it may have it
+            case .notAlone: if link.isConnected { hand(errand) } else { waitForMac() }
+            case .notReady where isLocked: finish(.failed, "Telefon kilitli. Kilidini açıp yeniden söyle.")
+            case .busy, .notReady, .beyondIt: stopWaiting()
+            }
         }
     }
 
-    /// The agent in this app if it has a request, and otherwise the Mac.
-    private func tellWhoeverWorks(_ message: ToMac) {
-        if here.request != nil { here.hear(message) } else { link.send(message) }
+    /// To the agent in this app if it has this request, and otherwise to the Mac.
+    private func send(_ message: ToMac, about request: String?) {
+        if let request, request == here.request { here.hear(message) } else { link.send(message) }
     }
 
     private func hand(_ errand: Errand) {
@@ -1190,6 +1202,9 @@ final class Assistant {
             // a Mac from before 2026-12-28 does not say that the last question has expired
             guard phase == .working || phase == .asking, let asked = message.inquiry else { return }
             settle(nil)
+            askedBy = message.task
+            // whoever holds a locked phone neither reads nor hears what its owner is asked
+            if isLocked, askedBy == here.request { return send(.consent(false, to: asked.id), about: askedBy) }
             inquire(asked)
         case .expired:
             // his yes may have been on its way, and then he has read that it is being done
@@ -1200,7 +1215,7 @@ final class Assistant {
         case .order:
             // planned work comes without a request, whatever the app is doing
             guard phase == .working || message.task == nil || message.task == job?.id else { return }
-            if let id = message.id { carryOut(message.order, id: id, isOwnerThere: message.task != nil) }
+            if let id = message.id { carryOut(message.order, id: id, for: message.task) }
         case .job: look(at: message.job)
         // whoever thinks takes it for something that was not said to him
         case .failed where text.isEmpty && followUps > 0 && phase == .working && job == nil:
@@ -1243,18 +1258,18 @@ final class Assistant {
     }
 
     /// The Mac has understood what the phone can do by itself.
-    private func carryOut(_ order: WireOrder?, id: String, isOwnerThere: Bool) {
+    private func carryOut(_ order: WireOrder?, id: String, for request: String?) {
         let isPlanned = errand == nil && job == nil
         let pairing = link.pairingID
         guard let order = order?.order(in: .current) else {
-            tell(id, Task { ToMac.Outcome(isDone: false, text: "unreadable") })
+            tell(id, about: request, Task { ToMac.Outcome(isDone: false, text: "unreadable") })
             return
         }
-        tell(id, Self.outcome(for: order, id: id, using: orders) { [hands, link] in
+        tell(id, about: request, Self.outcome(for: order, id: id, using: orders) { [hands, link] in
             guard link.pairingID == pairing else { return .init(isDone: false, text: "pairing changed") }
             // planned work has nothing to do with what he asked for last
             if isPlanned { hands.beginRequest() }
-            hands.people.isOwnerThere = isOwnerThere
+            hands.people.isOwnerThere = request != nil
             do {
                 return .init(isDone: true, text: try await hands.carryOut(order))
             } catch {
@@ -1270,10 +1285,10 @@ final class Assistant {
     }
 
     /// Says nothing if nobody knows what came of it: the Mac then tells the owner that it is not certain.
-    private func tell(_ id: String, _ task: Task<ToMac.Outcome?, Never>) {
+    private func tell(_ id: String, about request: String?, _ task: Task<ToMac.Outcome?, Never>) {
         let pairing = link.pairingID
         Task {
-            if let outcome = await task.value, link.pairingID == pairing { tellWhoeverWorks(.did(id, outcome)) }
+            if let outcome = await task.value, link.pairingID == pairing { send(.did(id, outcome), about: request) }
         }
     }
 
@@ -1354,6 +1369,7 @@ final class Assistant {
         if let need = news.need {
             if need != inquiry {
                 settle(nil)
+                askedBy = nil
                 put(need)
             }
         } else {
@@ -1570,6 +1586,12 @@ extension Assistant {
                 link.send(.note("cannot rehearse hearing: \(error)"))
             }
         }
+    }
+
+    /// Whether English words are heard better with a language model of our own.
+    func rehearseWords() {
+        guard !phase.isBusy else { return }
+        Task { await RehearsedWords.run(record: { try await mouth.record($0, as: .mert) }, tell: { link.send(.note($0)) }) }
     }
 
     /// Has the agent in this app do it, although there is a Mac, which has to stay out meanwhile (`tools/here.sh`). `words`: the sentence and what a

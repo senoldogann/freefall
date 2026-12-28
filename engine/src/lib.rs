@@ -49,12 +49,29 @@ struct Listener(Tell, *mut c_void);
 unsafe impl Send for Listener {}
 
 impl Listener {
+    /// On the way. The last line comes from `end` alone: with it Swift gives up the context, and anything after it would use what is gone.
     fn tell(self, message: &ToApp) {
-        // a line that could not be written would leave the owner waiting for ever
-        let line = serde_json::to_string(message).unwrap_or_else(|_| format!(r#"{{"type":"failed","text":"{BROKE}"}}"#));
+        if !is_last(message)
+            && let Ok(line) = serde_json::to_string(message)
+        {
+            self.say(&line);
+        }
+    }
+
+    /// Once, whatever came of it. A line that could not be written would leave the owner waiting for ever.
+    fn end(self, message: Option<&ToApp>) {
+        let line = message.filter(|message| is_last(message)).and_then(|message| serde_json::to_string(message).ok());
+        self.say(&line.unwrap_or_else(|| format!(r#"{{"type":"failed","text":"{BROKE}"}}"#)));
+    }
+
+    fn say(self, line: &str) {
         let line = CString::new(line.replace('\0', " ")).unwrap_or_default();
         (self.0)(line.as_ptr(), self.1);
     }
+}
+
+fn is_last(message: &ToApp) -> bool {
+    matches!(message, ToApp::Done { .. } | ToApp::Answer { .. } | ToApp::Failed { .. })
 }
 
 /// To the request that is being done.
@@ -98,11 +115,12 @@ fn begin(request: Request, listener: Listener) -> bool {
         return false;
     }
     let catalog = Catalog::new(request.apps.clone());
+    let Some(mut brain) = mind(&request, &catalog) else { return false };
     let (say, mut incoming) = mpsc::unbounded_channel();
     {
         let mut open = open();
         // its receiver is gone as soon as the last request is over
-        if open.as_ref().is_some_and(|open| !open.is_closed()) || mind(&request, &catalog).is_none() {
+        if open.as_ref().is_some_and(|open| !open.is_closed()) {
             return false;
         }
         *open = Some(say);
@@ -112,7 +130,6 @@ fn begin(request: Request, listener: Listener) -> bool {
             let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().ok()?;
             Some(runtime.block_on(async {
                 let (outgoing, mut lines) = mpsc::unbounded_channel();
-                let mut brain = mind(&request, &catalog)?;
                 let wish = Wish { id: &request.id, words: &request.words, is_called: request.is_called, by_phrase: request.by_phrase };
                 let mut jobs = Passing::default();
                 let shelf = Shelf { jobs: &mut jobs, lasting: Lasting::Lost };
@@ -128,12 +145,12 @@ fn begin(request: Request, listener: Listener) -> bool {
                 while let Ok(message) = lines.try_recv() {
                     listener.tell(&message);
                 }
-                Some(last)
+                last
             }))
         }));
         // whoever hears the last line may begin the next request at once
         incoming.close();
-        listener.tell(&last.ok().flatten().flatten().unwrap_or(ToApp::Failed { text: BROKE.into() }));
+        listener.end(last.ok().flatten().as_ref());
     });
     done.is_ok()
 }
