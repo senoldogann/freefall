@@ -108,14 +108,18 @@ async fn each_sum_is_a_question_of_its_own() {
 async fn whether_he_is_sure_is_asked_once() {
     const PAY: &[&str] = &["open \"Saat\"", "tap \"Faturayı Öde\"", "tap \"Onayla\"", "done \"Oldu.\""];
     let bill = |sure: &str| format!("# bir\ntitle Fatura\ntext Fatura tutarı: 486,20 TL\nbutton Faturayı Öde -> iki\n# iki\ntitle Emin misin?\n{sure}\nbutton Onayla -> !ödendi; =son\n# son\ntitle Tamam\n");
-    for (sure, cards) in [("text 486,20 TL hesabından ödenecek", 1), ("text Bu işlem geri alınamaz", 1), ("text 486,20 TL ve 25,00 TL gecikme ödenecek", 2), ("text 486,20 TL, 17 Ocak günü ödenecek", 2), ("text 4.862,00 TL ödenecek", 2)] {
+    for (sure, cards) in [("text 486,20 TL hesabından ödenecek", 1), ("text Bu işlem geri alınamaz", 1), ("text 486,20 TL ve 25,00 TL gecikme ödenecek", 2), ("text Sıradaki fatura\ntext Su 486,20 TL", 2), ("text Her ay 486,20 TL çekilecek", 2), ("text Veli Deneme\ntext 486,20 TL ödenecek", 2), ("text 486,20 TL, 17 Ocak günü ödenecek", 2), ("text 4.862,00 TL ödenecek", 2)] {
         let seen = press(&bill(sure), &[PAY, END], SOON).await;
         assert_eq!((seen.cards.len(), seen.facts.len()), (cards, 1), "{sure}: {:?}", seen.cards);
     }
+    // a box in between: the page is not what came of his yes any more
+    let box_first = "# bir\ntitle Sepet\ntext Toplam 500 TL\nbutton Sepeti onayla -> iki\n# iki\ntitle Ödeme\ntext Toplam 500 TL\n[!kabul] button Hediye paketi -> +kabul\nbutton Onayla -> !ödendi; =son\n# son\ntitle Tamam\n";
+    let seen = press(box_first, &[&["open \"Saat\"", "tap \"Sepeti onayla\"", "tap \"Hediye paketi\"", "tap \"Onayla\"", "done \"Oldu.\""], END], SOON).await;
+    assert_eq!((seen.cards.len(), seen.facts.len()), (2, 1), "{:?}", seen.cards);
     let same = "# bir\ntitle Liste\ntext Aidat 500 TL\n[!ilk] button Onayla -> !500; +ilk\n[ilk, !ikinci] button Onayla -> !500; +ikinci\ntext Aidatlar\ntext Bekleyenler\n";
     let seen = press(same, &[AGAIN, PRESS, END], SOON).await;
     assert!(seen.cards.len() == seen.facts.len() && !seen.facts.is_empty(), "{:?} {:?}", seen.cards, seen.facts);
-    let three = "# bir\ntitle Bir\ntext 500 TL\nbutton Onayla -> iki\n# iki\ntitle İki\ntext 500 TL ödenecek\nbutton Onayla -> !ilk; uc\n# uc\ntitle Üç\ntext Yeni borç 500 TL\nbutton Onayla -> !ikinci; =son\n# son\ntitle Tamam\n";
+    let three = "# bir\ntitle Bir\ntext 500 TL\nbutton Onayla -> iki\n# iki\ntitle Emin misin?\ntext 500 TL ödenecek\nbutton Onayla -> !ilk; uc\n# uc\ntitle Üç\ntext Yeni borç 500 TL\nbutton Onayla -> !ikinci; =son\n# son\ntitle Tamam\n";
     let seen = press(three, &[&["open \"Saat\"", "tap \"Onayla\"", "tap \"Onayla\"", "tap \"Onayla\"", "done \"Oldu.\""], END], SOON).await;
     assert_eq!((seen.cards.len(), seen.facts.len()), (2, 2), "{:?}", seen.cards);
 }

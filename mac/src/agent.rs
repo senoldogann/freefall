@@ -25,6 +25,7 @@ use crate::afar;
 use crate::ax::{self, AxError, Element, ObjectRef};
 use crate::brain::BrainError;
 use crate::core::action::{self, Action, Aim, Unreadable};
+use crate::core::agreed::Agreed;
 use crate::core::atlas::{self, Atlas, Said, Told};
 use crate::core::catalog::{App, Catalog};
 use crate::core::command::{Command, Place};
@@ -352,8 +353,8 @@ pub struct Agent<'a, D, M> {
     passed: Passed,
     /// How often a page that was still loading had to be waited for.
     unfinished: usize,
-    /// The numbers on the card to which he has just said yes, for the page that comes of it.
-    agreed: Option<Vec<String>>,
+    /// The payment to which he has just said yes, for the page that comes of it.
+    agreed: Option<Agreed>,
     /// What was pressed last without any effect on the screen.
     unmoved: Option<(Role, String)>,
     /// The switches that were pressed, and what each of them was to show then.
