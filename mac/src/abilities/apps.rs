@@ -8,9 +8,10 @@ use tokio::time::Instant;
 use super::{Ability, Deed, Saying, Trouble, Work};
 use crate::ax::{self, Act, AxError, ObjectRef};
 use crate::core::action::all_quoted;
-use crate::core::catalog::Catalog;
+use crate::core::catalog::{App, Catalog};
 use crate::core::command::{Command, Place};
 use crate::core::guard::{OWN, Risk};
+use crate::core::words::fold;
 use crate::core::screen::HOME_SCREEN;
 use crate::ports::Device;
 
@@ -200,11 +201,18 @@ async fn act<D: Device>(phone: &D, object: ObjectRef, act: Act) -> Result<bool, 
     }
 }
 
-pub async fn uninstall<D: Device>(name: &str, phone: &mut D, catalog: &Catalog) -> Result<(), Trouble> {
-    let Some(app) = catalog.find(name) else { return Err(Trouble::Refused(format!("there is no app called {name}"))) };
+/// The app that goes, or why none does. He is asked about the name in the line, so it has to be the whole name of what goes.
+pub fn removable<'a>(name: &str, catalog: &'a Catalog) -> Result<&'a App, String> {
+    let app = catalog.find(name).ok_or_else(|| format!("there is no app called {name}"))?;
     if app.bundle_id == OWN {
-        return Err(Trouble::Refused("Freefall does not remove itself".into()));
+        return Err("Freefall does not remove itself".into());
     }
+    let own = catalog.name(&app.bundle_id).unwrap_or(&app.name);
+    if [own, &app.name].into_iter().any(|whole| fold(whole) == fold(name)) { Ok(app) } else { Err(format!("there is no app called {name}, only {own}; if the owner means that one, write uninstall \"{own}\"")) }
+}
+
+pub async fn uninstall<D: Device>(name: &str, phone: &mut D, catalog: &Catalog) -> Result<(), Trouble> {
+    let app = removable(name, catalog).map_err(Trouble::Refused)?;
     phone.perform(&Command::Uninstall(app.bundle_id.clone())).await?;
     Ok(())
 }
