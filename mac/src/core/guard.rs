@@ -4,7 +4,9 @@
 
 use super::screen::{Item, Role, Screen};
 use super::signin;
+use super::stakes;
 use super::words::fold;
+use crate::ax::ObjectRef;
 
 /// How much the owner lets the agent do on its own.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
@@ -43,6 +45,8 @@ pub enum Risk {
     Setting,
     /// Work for later, which nobody watches.
     Plan,
+    /// Confirming something for a day or time that stands on the page.
+    Commit,
 }
 
 /// What a kind of step needs in a mode. Whatever the owner did not ask for is refused in every one of them.
@@ -62,6 +66,9 @@ pub enum Rule {
 pub fn rule(mode: Mode, risk: Risk) -> Rule {
     match (risk, mode) {
         (Risk::Security, _) => Rule::HandOver,
+        (Risk::Commit, Mode::Ask) => Rule::Card,
+        (Risk::Commit, Mode::Smart) => Rule::Judge,
+        (Risk::Commit, Mode::Full) => Rule::Trust,
         (Risk::Pay | Risk::Account | Risk::Connection, _) | (_, Mode::Ask) => Rule::Card,
         (Risk::Setting, _) => Rule::Free,
         (Risk::Publish | Risk::Install | Risk::Grant, Mode::Smart) => Rule::Card,
@@ -91,6 +98,7 @@ impl Risk {
             Self::Connection => "cutting the phone's connection",
             Self::Setting => "changing a setting",
             Self::Plan => "planning work for later",
+            Self::Commit => "confirming a day or time",
         }
     }
 
@@ -112,7 +120,7 @@ impl Risk {
             Self::React => &["takip et", "takipten cik", "takibi birak", "katil", "follow", "unfollow", "like", "join", "seuraa", "tykkää", "liity"],
             Self::SignIn => &["giris yap", "oturum ac", "ile devam et", "ile surdur", "parolayi doldur", "kullanici adini doldur", "sign in", "log in", "login", "continue with", "fill password", "kirjaudu sisään"],
             Self::Grant => &["izin ver", "allow"],
-            Self::Install | Self::Connection | Self::Setting | Self::Plan => &[],
+            Self::Install | Self::Connection | Self::Setting | Self::Plan | Self::Commit => &[],
         }
     }
 
@@ -126,7 +134,7 @@ impl Risk {
             Self::Publish => &["paylas", "yayinla", "publish", "share", "sharing", "julkaise"],
             Self::Call => &["goruntulu ara", "sesli ara", "acil ara"],
             Self::React => &["begen"],
-            Self::Security | Self::Install | Self::SignIn | Self::Grant | Self::Connection | Self::Setting | Self::Plan => &[],
+            Self::Security | Self::Install | Self::SignIn | Self::Grant | Self::Connection | Self::Setting | Self::Plan | Self::Commit => &[],
         }
     }
 
@@ -152,6 +160,11 @@ pub fn is_confirmation(label: &str) -> bool {
     CONFIRMATIONS.iter().any(|word| name == format!(" {word} "))
 }
 
+/// They open a list of what was paid or ordered, if nothing else stands on them.
+const LISTS: [&str; 15] = [
+    "odemeler", "odemelerim", "odeme gecmisi", "siparisler", "siparislerim", "siparis gecmisi", "abonelikler", "aboneliklerim", "orders", "my orders", "order history", "payments", "payment history", "subscriptions", "tilaukset",
+];
+
 /// "Ara" means both, to call and to search.
 const CALL_OR_SEARCH: &str = " ara ";
 /// Words in the names of apps in which a button of this name may call somebody instead of searching. One too many costs a question to the judge.
@@ -173,7 +186,7 @@ const LOCKS: [&str; 10] = ["parola", "passcode", "face id", "touch id", "bul", "
 
 /// A label as words. A name that has capitals inside, such as FaceTime, is one word; a developer's name such as
 /// "sendButton" is several.
-fn words(label: &str) -> String {
+pub(super) fn words(label: &str) -> String {
     let is_code = !label.contains(char::is_whitespace) && label.starts_with(char::is_lowercase);
     if is_code { fold(label) } else { fold(&label.to_lowercase()) }
 }
@@ -196,6 +209,16 @@ pub fn acts_at_a_touch(screen: &Screen) -> bool {
 
 /// Which kind of step pressing an item may be.
 pub fn risk_of_item(item: &Item, screen: &Screen) -> Option<Risk> {
+    // by its whole name: what it confirms may stand behind a long description, or in its value
+    risk_by_label(item, screen).or_else(|| risk_of_stakes(stakes::name_of(item), Some(item.object), screen))
+}
+
+/// Something that confirms money pays it.
+pub fn risk_of_stakes(name: &str, pressed: Option<ObjectRef>, screen: &Screen) -> Option<Risk> {
+    stakes::of(name, pressed, screen).map(|stakes| if stakes.is_money { Risk::Pay } else { Risk::Commit })
+}
+
+fn risk_by_label(item: &Item, screen: &Screen) -> Option<Risk> {
     let name = words(&item.label);
     if item.role.takes_value() {
         let speaks_of = |list: &[&str]| list.iter().any(|word| name.contains(&format!(" {word} ")) || name.contains(&format!(" {word}n")));
@@ -234,6 +257,9 @@ pub fn risk_of_control(label: &str, screen: &Screen) -> Option<Risk> {
     if [" izin verme ", " don t allow "].iter().any(|no| name.contains(no)) {
         return None;
     }
+    if LISTS.contains(&name.trim()) {
+        return None;
+    }
     if let Some(risk) = ALL.into_iter().find(|risk| risk.is_in(&name)) {
         // on YouTube to subscribe is to follow
         let is_follow = risk == Risk::Pay && words(&screen.app).contains(" youtube ") && name.contains(" abone");
@@ -243,15 +269,21 @@ pub fn risk_of_control(label: &str, screen: &Screen) -> Option<Risk> {
     if name == CALL_OR_SEARCH && PHONES.iter().any(|phone| app.contains(&format!(" {phone} "))) {
         return Some(Risk::Call);
     }
+    // a confirming verb over money or a day is a step of its own, whatever else the label says; the sum itself is
+    // asked about in `permit`, for every kind but security, so this floor only names the press
+    let floor = || risk_of_stakes(label, None, screen);
     if !is_nameless && !is_confirmation(label) {
-        return None;
+        return floor();
     }
     // no page asks "OK?" before it calls or follows somebody, but many offer that among other things
     let page = words(&screen.items.iter().map(|item| format!("{} {}", item.label, item.value)).collect::<Vec<_>>().join(" . "));
     let is_offer = |risk: &Risk| matches!(risk, Risk::Call | Risk::React | Risk::SignIn | Risk::Grant | Risk::Publish);
     // the sheets with which iOS signs in have a button of this name, and on them one without a name is no less grave
     let signs_in = [" surdur ", " continue "].contains(&name.as_str()) && Risk::SignIn.is_in(&page) || signin::offer(screen).is_some();
-    ALL.into_iter().filter(|risk| !is_offer(risk)).find(|risk| risk.is_in(&page)).or(signs_in.then_some(Risk::SignIn))
+    let by_page = ALL.into_iter().filter(|risk| !is_offer(risk)).find(|risk| risk.is_in(&page)).or(signs_in.then_some(Risk::SignIn));
+    // a link to change the password makes nothing else of a payment beside it
+    let is_payment = || floor() == Some(Risk::Pay);
+    if by_page == Some(Risk::Security) && is_payment() { Some(Risk::Pay) } else { by_page.or_else(floor) }
 }
 
 /// Words on a control without which something that was written or set on a page does not count yet.
@@ -695,5 +727,16 @@ mod tests {
         assert_eq!([Role::Switch, Role::Slider, Role::Wheel, Role::Stepper].map(|role| limits.allow_pressing(role)), [false; 4]);
         let empty = Limits { may_change: false, apps: Some(Vec::new()) };
         assert_eq!([limits.allow_app("fixture.app"), limits.allow_app("fixture.other"), empty.allow_app("fixture.app")], [true, false, false]);
+    }
+
+    /// Whoever only looks whether something was paid could not open the page that shows it, and nobody has to agree to a list.
+    #[test]
+    fn a_list_of_payments_is_no_payment() {
+        for name in ["Ödemeler", "Siparişlerim", "SİPARİŞLER", "Aboneliklerim", "Ödeme Geçmişi", "Orders", "My orders", "Payment history"] {
+            assert_eq!(risk_of_control(name, &Screen::default()), None, "{name}");
+        }
+        for name in ["Ödeme yap", "Ödemeyi tamamla", "Siparişi ver", "Ödemeleri onayla", "Siparişlerimi öde", "Abone ol", "Order", "Pay", "Transfer"] {
+            assert_eq!(risk_of_control(name, &Screen::default()), Some(Risk::Pay), "{name}");
+        }
     }
 }

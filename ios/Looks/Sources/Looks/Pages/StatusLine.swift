@@ -26,7 +26,6 @@ public struct StatusLine: View {
             Sign(glyph).typeset(\.detail).capped(\.detail).frame(width: textSize.isAccessibilitySize ? nil : PageMetrics.signWidth(at: textSize))
             PageText(text, \.detail).frame(maxWidth: .infinity, alignment: .leading)
         }
-        .typeset(\.detail)
         .foregroundStyle(tone == .urgent ? .warning : .soft)
         .padding(.horizontal, PageMetrics.inset)
         .padding(.vertical, 14)

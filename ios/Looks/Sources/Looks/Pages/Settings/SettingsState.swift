@@ -1,5 +1,3 @@
-import Foundation
-
 /// The pages behind "Ayarlar".
 public enum SettingsPlace: Hashable, Sendable {
     case outside, appearance, voice, brain, memory, trust, buttons, permissions, alarms, plans
@@ -15,7 +13,6 @@ public struct SettingsState: Equatable, Sendable {
     public var voice: String
     /// Who thinks. Nil until the Mac has told.
     public var brain: String?
-    /// How many things are remembered.
     public var remembered: Int
     public var asking: Asking
     public var permissions: [PermissionState]

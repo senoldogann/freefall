@@ -446,9 +446,9 @@ pub fn find_to_read<'a>(name: &str, screen: &'a Screen) -> Found<'a> {
     best(screen, |item| fit(name, item) * 2 + i32::from(fit(name, item) > 0 && !item.value.is_empty()))
 }
 
-/// Whether a name says exactly what stands on an item, and not only something like it.
+/// Whether a name says exactly what stands on an item, and not only something like it. A long one is the same by its whole length, too.
 pub fn is_named(item: &Item, name: &str) -> bool {
-    fit(name, item) >= EXACT
+    fit(name, item) >= EXACT || item.whole.as_ref().is_some_and(|(label, _)| fold(label) == fold(name))
 }
 
 /// Whether an item begins with a name, as the row of a talk or a button with a number behind it does.

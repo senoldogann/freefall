@@ -3,16 +3,6 @@
   {
    "idiom": "universal",
    "filename": "kinetic-default.png"
-  },
-  {
-   "idiom": "universal",
-   "filename": "kinetic-dark.png",
-   "appearances": [
-    {
-     "appearance": "luminosity",
-     "value": "dark"
-    }
-   ]
   }
  ],
  "info": {

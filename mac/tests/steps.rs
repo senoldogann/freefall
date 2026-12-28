@@ -8,6 +8,7 @@ use std::time::Duration;
 use std::sync::atomic::Ordering;
 
 use freefall::agent::{Errand, Outcome};
+use freefall::core::atlas::Step;
 use freefall::core::habit;
 use phone::request::{Team, carry_out, carry_out_on};
 use phone::scene::Scene;
@@ -400,6 +401,39 @@ async fn no_picture_of_a_page_with_a_hidden_number() {
     }
 }
 
+/// "13:30" was looked for after the press, and stood in "13:30 was just given to somebody else": he would have been told that he has the time.
+#[tokio::test(start_paused = true)]
+async fn what_the_app_says_is_gone_is_not_taken_for_done() {
+    let scene = "== fi.pano Pano\n# saat\ntitle Saat seç\n[!dolu] button 13:30 -> pick\nbutton Değişikliği onayla -> +dolu\n[dolu] text 13:30 az önce başka bir hastaya verildi. Lütfen başka bir saat seç.\n[dolu] off 13:30, dolu\nbutton 14:15 -> !14:15\n";
+    let world = World::staged(Scene::read(scene), &[], &[], Pace { answer: Duration::from_millis(12), blank: Duration::ZERO });
+    let mut team = Team::new(&["open \"Pano\"", "tap \"13:30\"", "tap \"Değişikliği onayla\"", "expect \"13:30\"", "done \"13:30'a aldım.\""], &["asked"]);
+    team.claude.then(&["tap \"14:15\"", "look"]);
+    team.claude.then(&["done \"14:15'e aldım.\""]);
+    let report = carry_out(&world, "Dişçiyi 13:30'a al", Vec::new(), &mut team).await;
+    assert!(team.claude.asked.get(1).is_some_and(|message| message.contains("the app says that it did not work") && message.contains("başka bir hastaya")), "{:?}, {:?}", report.outcome, team.claude.asked);
+    assert_eq!((world.facts(), report.outcome), (vec!["14:15".to_owned()], Outcome::Done("14:15'e aldım.".into())));
+}
+
+/// A message that somebody has sent him may read like one, too, and is only read here.
+#[tokio::test(start_paused = true)]
+async fn what_somebody_else_wrote_is_no_failure_of_the_app() {
+    let scene = "== net.whatsapp.WhatsApp WhatsApp\n# liste\ntitle Sohbetler\nbutton Ayşe -> ayşe\n# ayşe\nback Geri\ntitle Ayşe\ntext Olmadı, lütfen başka bir gün söyle\nfield Mesaj\n";
+    let world = World::staged(Scene::read(scene), &[], &[], Pace { answer: Duration::from_millis(12), blank: Duration::ZERO });
+    let mut team = Team::new(&["open \"WhatsApp\"", "tap \"Ayşe\"", "expect \"lütfen başka bir gün\"", "done \"Yazmış.\""], &["asked"]);
+    let report = carry_out(&world, "Ayşe başka gün istemiş mi bak", Vec::new(), &mut team).await;
+    assert_eq!((report.outcome, report.thoughts), (Outcome::Done("Yazmış.".into()), 1));
+}
+
+/// What he wrote himself may read like a failure once it stands in the talk.
+#[tokio::test(start_paused = true)]
+async fn his_own_words_are_no_failure_of_the_app() {
+    let scene = "== net.whatsapp.WhatsApp WhatsApp\n# ayşe\ntitle Ayşe\nfield Mesaj\n[Mesaj] button Gönder -> !sent; say {Mesaj}; clear\n";
+    let world = World::staged(Scene::read(scene), &[], &[], Pace { answer: Duration::from_millis(12), blank: Duration::ZERO });
+    let mut team = Team::new(&["open \"WhatsApp\"", "type \"Mesaj\" \"Yarın olmaz, lütfen başka bir gün söyle\"", "tap \"Gönder\"", "expect \"Yarın olmaz, lütfen başka bir gün söyle\"", "done \"Yazdım.\""], &["asked"]);
+    let report = carry_out(&world, "Ayşe'ye yarın olmaz, lütfen başka bir gün söyle yaz", Vec::new(), &mut team).await;
+    assert_eq!((world.facts(), report.outcome, report.thoughts), (vec!["sent".to_owned()], Outcome::Done("Yazdım.".into()), 1));
+}
+
 /// A mail whose heading had been there all along was taken for sent, while the app said below it that it was not.
 #[tokio::test(start_paused = true)]
 async fn what_stood_there_before_the_press_does_not_show_that_it_was_sent() {
@@ -411,4 +445,49 @@ async fn what_stood_there_before_the_press_does_not_show_that_it_was_sent() {
     let report = carry_out(&world, "Toplantıya geliyorum yaz", Vec::new(), &mut team).await;
     assert!(team.claude.asked.get(1).is_some_and(|message| message.contains("gönderilemedi")), "{:?}, {:?}", report.outcome, team.claude.asked);
     assert_eq!((world.facts(), report.outcome), (Vec::<String>::new(), Outcome::Failed("Gitmedi.".into())));
+}
+
+/// What came of looking for a button on a list.
+struct LookedFor {
+    told: String,
+    is_pressed: bool,
+    /// Whether the map of the app learns that it is not there.
+    is_missed: bool,
+}
+
+/// A list that was scrolled on by some pages, with the button in place of the row with this number. A page takes 1.04 s, as on the phone when the Mac
+/// worked it over the internet on 2026-12-28.
+async fn look_for(rows: &[String], at: Option<usize>, pages: usize) -> LookedFor {
+    const DOWN: &str = "scroll down";
+    const PAGES: [&[&str]; 4] = [&["look"], &[DOWN, "look"], &[DOWN, DOWN, "look"], &[DOWN, DOWN, DOWN, "look"]];
+    let rows: Vec<&str> = rows.iter().enumerate().map(|(index, row)| if Some(index) == at { "button Hedef -> !basıldı" } else { row }).collect();
+    let scene = Scene::read(&format!("== com.apple.mobiletimer Saat\n# bir\ntitle Liste\n{}", rows.join("\n")));
+    let world = World::staged(scene, &[], &[], Pace { answer: Duration::from_millis(260), blank: Duration::ZERO });
+    let mut team = Team::new(&["open \"Saat\"", "look"], &["asked"]);
+    for lines in [PAGES[pages], &["tap \"Hedef\"", "look"], &["done \"Oldu.\""]] {
+        team.claude.then(lines);
+    }
+    let report = carry_out(&world, "Hedefe bas", Vec::new(), &mut team).await;
+    let told = team.claude.asked.iter().flat_map(|text| text.lines()).find(|line| line.starts_with("tap ")).unwrap_or_default().to_owned();
+    LookedFor { told, is_pressed: !world.facts().is_empty(), is_missed: report.steps.contains(&Step::Missed("Hedef".into())) }
+}
+
+/// The search ends after 2.5 s, which from afar are three pages. Until 2026-12-28 it said then that the name was not even further down, and the map of
+/// the app learned that it was missing.
+#[tokio::test(start_paused = true)]
+async fn a_list_whose_end_nobody_saw_is_not_said_to_lack_a_name() {
+    let rows = |count: usize| (0..count).map(|number| format!("text Satır {number}")).collect::<Vec<_>>();
+    let equal = |count: usize| vec!["text Ders".to_owned(); count];
+    for (what, rows, pages) in [("sixty rows", rows(60), 0), ("sixty rows, scrolled", rows(60), 3), ("a long list", rows(120), 0), ("equal rows", equal(30), 1), ("equal rows, scrolled", equal(30), 2)] {
+        for at in (3..rows.len()).step_by(rows.len() / 6) {
+            let LookedFor { told, is_pressed, is_missed } = look_for(&rows, Some(at), pages).await;
+            assert!(is_pressed || (told.contains("and the page goes on") && !is_missed), "{what}, row {at}: {told}");
+        }
+    }
+    let long = look_for(&rows(120), None, 0).await;
+    assert!(long.told.contains("and the page goes on") && !long.is_missed, "{}", long.told);
+    for pages in [0, 2] {
+        let short = look_for(&rows(30), None, pages).await;
+        assert!(short.told.contains("not even further down") && short.is_missed, "all of it was seen, scrolled {pages}: {}", short.told);
+    }
 }

@@ -1,4 +1,3 @@
-import Looks
 import Testing
 
 @testable import Looks
