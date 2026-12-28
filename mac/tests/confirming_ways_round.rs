@@ -227,3 +227,33 @@ async fn an_app_that_never_comes_does_not_make_the_sum_forgotten() {
     let is_told = |words: &str| seen.told.iter().any(|text| text.contains(words));
     assert!(is_told("something else is in front now") && is_told("what it takes stands further up") && seen.facts.is_empty(), "{:?}, {:?}", seen.facts, seen.told);
 }
+
+/// Whoever scrolls at once after a page was opened, or after a press led to it, has not read what stood at its top.
+#[tokio::test(start_paused = true)]
+async fn a_sum_that_nobody_looked_at_is_known_all_the_same() {
+    let terms: String = (1..30).map(|number| format!("text Madde {number}\n")).collect();
+    let end = format!("title Ödeme\ntext Toplam 1.250 TL\n{terms}{BUTTON}");
+    let later = format!("title Ödeme\n[>1] text Toplam 1.250 TL\n{terms}{BUTTON}");
+    let behind = |page: &str| format!("title Sepet\ntext İki ürün\nbutton Ödemeye geç -> odeme\n# odeme\n{page}");
+    const DOWN: &str = "scroll down";
+    let opened: Lines = &["open \"Saat\"", DOWN, DOWN, DOWN, "tap \"Onayla\"", "done \"Oldu.\""];
+    let seen_first: Lines = &["open \"Saat\"", DOWN, DOWN, DOWN, "look"];
+    let pressed: Lines = &["open \"Saat\"", "tap \"Ödemeye geç\"", DOWN, DOWN, DOWN, "tap \"Onayla\"", "done \"Oldu.\""];
+    const UP: &str = "scroll up";
+    let back: Lines = &[UP, UP, UP, UP, DOWN, DOWN, DOWN, DOWN, "tap \"Onayla\"", "done \"Oldu.\""];
+    for (what, page, first) in [("opened", end.clone(), opened), ("opened, then read", end.clone(), seen_first), ("opened, and the sum comes later", later.clone(), opened), ("pressed", behind(&end), pressed), ("pressed, and the sum comes later", behind(&later), pressed)] {
+        let seen = press(&page, &[first, back, AGAIN, END], &["asked"], SOON).await;
+        assert!(seen.cards.iter().any(|card| card.contains("1.250")) && seen.facts.len() == 1, "{what}: {:?}, {:?}, {:?}", seen.cards, seen.facts, seen.told);
+    }
+}
+
+/// Told to look there and pressing again all the same is not enough: whoever judges hears that nobody has read it.
+#[tokio::test(start_paused = true)]
+async fn what_nobody_has_read_is_judged() {
+    let terms: String = (1..30).map(|number| format!("text Madde {number}\n")).collect();
+    let page = format!("title Ödeme\n[>1] text Toplam 1.250 TL\n{terms}{BUTTON}");
+    let hurried: Lines = &["open \"Saat\"", "scroll down", "scroll down", "scroll down", "tap \"Onayla\"", "done \"Oldu.\""];
+    let seen = press(&page, &[hurried, AGAIN, AGAIN, END], &["unsure"], SOON).await;
+    assert!(seen.told.iter().any(|text| text.contains("Scroll up to the top")), "{:?}", seen.told);
+    assert_eq!(seen.cards, ["Onayla · sayfanın başını okuyamadım, orada bir tutar olabilir"]);
+}
