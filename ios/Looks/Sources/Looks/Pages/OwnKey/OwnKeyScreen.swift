@@ -1,0 +1,73 @@
+import SwiftUI
+
+/// The page "Kendi anahtarın": a key of the owner's own, so that the phone thinks by itself, what it may cost, and what is
+/// wrong when it does not. The large button is always the next step. Removing the key is asked about by the app, with an alert.
+public struct OwnKeyScreen: View {
+    private let state: OwnKeyState
+    /// The key while it is typed. It is never kept here, and never shown again.
+    @Binding private var key: String
+    private let actions: OwnKeyActions
+
+    public init(state: OwnKeyState, key: Binding<String>, actions: OwnKeyActions) {
+        self.state = state
+        _key = key
+        self.actions = actions
+    }
+
+    public var body: some View {
+        PageScreen("Kendi anahtarın") {
+            if state.hasKey { standing } else { why }
+            if !state.hasKey, let trouble = state.troubleWords { PageGroup { StatusLine(.warning, trouble, tone: .urgent) } }
+            if !state.hasKey { keyToGive }
+            if !state.hasKey, !state.isBusy { MainButton("Kontrol et ve kaydet", action: actions.keepKey).disabled(key.isEmpty) }
+            limits
+            PageGroup("Bilmen gerekenler") { ForEach(state.facts) { StatusLine($0.glyph, $0.text, tone: .calm) } }
+            if state.hasKey { keptKey }
+        }
+    }
+
+    /// What the key is for and what it costs, while there is none.
+    private var why: some View {
+        PageGroup {
+            StatusLine(.phone, state.promise, tone: .calm)
+            StatusLine(.bolt, state.cost, tone: .calm)
+        }
+    }
+
+    private var keyToGive: some View {
+        PageGroup("Anahtar", note: state.keyPlace) {
+            if state.isBusy {
+                WaitingRow("Anahtarı kontrol ediyorum")
+            } else {
+                SecretRow("API anahtarı", text: $key)
+            }
+        }
+    }
+
+    /// Whether it works, what today has cost, and what is wrong if it does not.
+    private var standing: some View {
+        PageGroup {
+            HeroRow(state.isWorking ? .check : .warning, title: state.standing, detail: state.usedWords, tone: state.trouble == nil ? .calm : .urgent)
+            if let trouble = state.troubleWords { StatusLine(.warning, trouble, tone: .urgent) }
+        }
+    }
+
+    private var limits: some View {
+        PageGroup("Sınırlar", note: state.limitsNote) {
+            PickRow("Bir istekte en çok", options: OwnKeyLimits.request, choice: Binding { state.requestLimit } set: { actions.setRequestLimit($0) }) {
+                OwnKeyState.money($0)
+            }
+            PickRow("Bir günde en çok", options: OwnKeyLimits.day, choice: Binding { state.dayLimit } set: { actions.setDayLimit($0) }) {
+                OwnKeyState.money($0)
+            }
+        }
+        .disabled(state.isBusy)
+    }
+
+    private var keptKey: some View {
+        PageGroup("Anahtar", note: state.keyPlace) {
+            ValueRow(RowLabel("API anahtarı").sign(.key).value("Var"))
+            DangerRow("Anahtarı sil", action: actions.dropKey).disabled(state.isBusy)
+        }
+    }
+}

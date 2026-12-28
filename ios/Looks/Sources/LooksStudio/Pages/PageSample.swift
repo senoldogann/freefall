@@ -37,6 +37,7 @@ public enum PageSamples {
         ("settings", SettingsSamples.all(wearing:)),
         ("appearance", AppearanceSamples.all(wearing:)),
         ("brain", BrainSamples.all(wearing:)),
+        ("own-key", OwnKeySamples.all(wearing:)),
         ("trust", TrustSamples.all(wearing:)),
         ("voice", VoiceSamples.all(wearing:)),
         ("memory", MemorySamples.all(wearing:)),
