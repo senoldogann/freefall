@@ -300,7 +300,7 @@ impl Service {
                         if is_watching {
                             self.watch(reach.again(), &catalog, Some(line)).await?;
                         }
-                        while let Some(plan) = schedule::due(self.plans.all(), now()).filter(|_| !self.runner.is_undisturbed(&self.jobs, now())) {
+                        while let Some(plan) = schedule::due(self.plans.all(), now()).filter(|_| !self.choices.now().works_alone && !self.runner.is_undisturbed(&self.jobs, now())) {
                             self.debts.owe(&plan, now())?;
                             self.plans.begin(plan.id, now())?;
                             self.show_plans(Some(line));

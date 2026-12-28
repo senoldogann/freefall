@@ -38,15 +38,18 @@ struct OutsideTests {
         var alone = state(.on, .open, .loginNeeded, isMacThere: false)
         #expect(Connection(alone).title == "Mac'ine bağlı değil" && !Connection(alone).isWell)
         alone.alone = .on
+        #expect(alone.missing == ["Düşünmem için anahtar yok"] && !Connection(alone).isWell)
+        alone.mind = "Sonnet 5.6"
         #expect(alone.missing.isEmpty && alone.hero.tone == .calm)
         #expect(Connection(alone).isWell && Connection(alone).advice == nil)
         // without its own hands it can do nothing, and says so
         for power in [OutsideState.Power.on, .off] {
             var shut = state(power, .shutOut, .joined, isMacThere: false)
-            shut.alone = .on
+            (shut.alone, shut.mind) = (.on, "Sonnet 5.6")
             #expect(shut.hero.tone == .urgent && !Connection(shut).isWell)
         }
-        // it can be taken back whatever is missing, but is switched on only where it can work
+        alone.alone = .kept("Bir iş yapıyorum.")
+        #expect(alone.isAlone && !alone.canChangeAlone && alone.aloneNote != nil)
         alone.alone = .impossible("Önce kapı açılmalı.")
         #expect(!alone.canChangeAlone && !alone.isAlone && alone.aloneNote != nil)
     }

@@ -6,19 +6,19 @@ import SwiftUI
 enum MemorySamples {
     static func all(wearing taste: Taste) -> [PageSample] {
         [
-            page("memory", MemoryState(isMacThere: true, entries: few, search: "")),
-            page("memory-empty", MemoryState(isMacThere: true, entries: [], search: "")),
-            page("memory-away", MemoryState(isMacThere: false, entries: Array(few.prefix(3)), search: "")),
-            page("memory-empty-away", MemoryState(isMacThere: false, entries: [], search: "")),
-            page("memory-full", MemoryState(isMacThere: true, entries: few.prefix(4) + many, search: "")),
-            page("memory-found", MemoryState(isMacThere: true, entries: few.prefix(4) + many, search: "muzik")),
-            page("memory-not-found", MemoryState(isMacThere: true, entries: few, search: "bisiklet")),
-            PageSample("memory-kind", bar: .back) { MemoryKindScreen(kind: .habit, state: MemoryState(isMacThere: true, entries: many, search: ""), actions: .none) },
+            page("memory", MemoryState(isMacThere: true, isAlone: false, entries: few, search: "")),
+            page("memory-empty", MemoryState(isMacThere: true, isAlone: false, entries: [], search: "")),
+            page("memory-away", MemoryState(isMacThere: false, isAlone: false, entries: Array(few.prefix(3)), search: "")),
+            page("memory-empty-away", MemoryState(isMacThere: false, isAlone: false, entries: [], search: "")),
+            page("memory-full", MemoryState(isMacThere: true, isAlone: false, entries: few.prefix(4) + many, search: "")),
+            page("memory-found", MemoryState(isMacThere: true, isAlone: false, entries: few.prefix(4) + many, search: "muzik")),
+            page("memory-not-found", MemoryState(isMacThere: true, isAlone: false, entries: few, search: "bisiklet")),
+            PageSample("memory-kind", bar: .back) { MemoryKindScreen(kind: .habit, state: MemoryState(isMacThere: true, isAlone: false, entries: many, search: ""), actions: .none) },
             entry("memory-entry", few[0], .there, bar: .backAndSave),
             entry("memory-entry-gone", few[2], .gone, bar: .back),
             entry("memory-entry-habit", few[4], .there, bar: .back),
             entry("memory-entry-away", few[1], .macAway, bar: .back),
-            PageSample("memory-forgetting", bar: .back) { ForgettingScreen(state: MemoryState(isMacThere: true, entries: few.prefix(2) + many, search: ""), forget: {}) },
+            PageSample("memory-forgetting", bar: .back) { ForgettingScreen(state: MemoryState(isMacThere: true, isAlone: false, entries: few.prefix(2) + many, search: ""), forget: {}) },
         ]
     }
 

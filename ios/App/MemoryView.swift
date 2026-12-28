@@ -153,7 +153,7 @@ private struct ForgettingPage: View {
 
 private extension Memory {
     func state(isMacThere: Bool, search: String) -> MemoryState {
-        MemoryState(isMacThere: isMacThere, entries: rows.map(\.entry), search: search)
+        MemoryState(isMacThere: isMacThere, isAlone: Assistant.shared.alone.isOn, entries: rows.map(\.entry), search: search)
     }
 
     /// For a list: what is locked is asked about first.

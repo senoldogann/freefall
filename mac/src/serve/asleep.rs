@@ -31,6 +31,9 @@ const HEAD_START: Duration = Duration::from_secs(8);
 /// a lift says nothing for a while.
 const TIME_TO_OPEN: Duration = Duration::from_secs(10);
 
+/// How often it is looked whether the bell still hangs where the phone calls.
+const BETWEEN_BELLS: Duration = Duration::from_secs(5);
+
 /// While something planned is due so soon the phone is not left to itself.
 const SOON: Duration = Duration::from_secs(60);
 
@@ -150,19 +153,22 @@ impl Service {
     /// The owner wants no Mac. The phone is neither looked for nor opened, and nothing planned is begun, until the app calls: it does that only
     /// when he wants one again. A ring alone proves nothing and is not heard.
     pub(super) async fn stay_out(&mut self) -> Result<(), ServeError> {
-        self.hang_bell().await;
         info!("the phone works alone, and this Mac stays out of it");
         // whatever the owner does meanwhile, nobody sees it
         self.behind = Behind::unknown();
+        let mut looks = tokio::time::interval(BETWEEN_BELLS);
         loop {
             tokio::select! {
                 line = self.bell.call() => {
-                    self.called = Some(line);
+                    (self.called, self.rang) = (Some(line), Some(Instant::now()));
                     break;
                 }
+                // the private network may come after this program, or go and come back
+                _ = looks.tick() => self.hang_bell().await,
                 Some(words) = self.rehearsals.recv() => {
                     self.rehearsed = Some(words);
-                    self.is_sent_away = false;
+                    // the app is opened for it, and tells again what holds
+                    (self.is_sent_away, self.rang) = (false, Some(Instant::now()));
                     break;
                 }
                 news = within(&mut self.keeper, &mut self.lessons.1, &mut self.brains, &mut self.sign_ins.1) => self.take_in(news, &mut None, None)?,
@@ -170,6 +176,12 @@ impl Service {
         }
         info!("this Mac is wanted again");
         Ok(())
+    }
+
+    /// Whether the phone worked alone when its app was last heard, and the app does not say now that a Mac is wanted again. Until it does nothing is begun, and
+    /// nobody stays in the phone for long.
+    pub(super) fn is_unwanted(&self, app: Option<&Companion>) -> bool {
+        self.choices.now().works_alone && app.is_none() && self.rang.is_none_or(|at| at.elapsed() >= super::TIME_TO_FIND)
     }
 
     /// The last word to the app before this Mac stays out. Only after it the app is sure that nobody else presses.

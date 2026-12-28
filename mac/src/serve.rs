@@ -622,6 +622,7 @@ impl Service {
                         return Ok(End::Gone);
                     }
                     self.look_at_limit();
+                    self.is_sent_away |= self.is_unwanted(app.as_ref());
                     if app.is_none() && self.rang.is_some_and(|at| at.elapsed() < TIME_TO_FIND) {
                         app = self.find_app(&mut phone).await?;
                         // it may have ended a rest with a call that nobody has answered, and does not call twice
@@ -645,7 +646,7 @@ impl Service {
                     if !is_speaking && hearing.is_none() && guess.is_none() && locked.is_none() && came_in.elapsed() > appointment::BEFORE_OWED && !self.has_work(app.is_some()) {
                         self.tell_owed(app.as_ref())?;
                     }
-                    while let Some(plan) = schedule::due(self.plans.all(), now()).filter(|_| locked.is_some() || !self.runner.is_undisturbed(&self.jobs, now())) {
+                    while let Some(plan) = schedule::due(self.plans.all(), now()).filter(|_| !self.choices.now().works_alone && (locked.is_some() || !self.runner.is_undisturbed(&self.jobs, now()))) {
                         self.debts.owe(&plan, now())?;
                         self.plans.begin(plan.id, now())?;
                         self.show_plans(app.as_ref());

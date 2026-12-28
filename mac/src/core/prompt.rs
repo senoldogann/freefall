@@ -171,6 +171,12 @@ pub fn before(words: &str, answer: &str) -> String {
     format!("<before>\nhe said: {}\nhe heard: {}\n</before>\n", plain(words), plain(answer))
 }
 
+/// Where nobody keeps what he tells: a yes would be a promise that is not kept.
+pub const NOT_KEPT: &str = r#"<nothing_is_kept>
+You are inside the phone and cannot keep anything beyond this request. Where he only wants you to know something, to remember it, or to do it from now on, the only line is: fail "Bunu şimdilik aklımda tutamıyorum, hafızam Mac'te."
+</nothing_is_kept>
+"#;
+
 /// Said into a microphone that was still open after an answer.
 pub const NOT_CALLED: &str = r#"<uncalled>
 Nobody called you for this. The microphone was still open after your last answer, so it may have been said to somebody else in the room, or by a television.

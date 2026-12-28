@@ -99,7 +99,9 @@ struct HereTests {
         assistant.leaveMac()
         #expect(!assistant.alone.isOn)
         assistant.rehearseAlone(Alone(isOn: true, hasMacHeard: false))
-        #expect(Alone.load() == assistant.alone && assistant.shownAlone == .on)
+        // no Mac has heard it, so the page does not say that all is done
+        guard case .beginning = assistant.shownAlone else { Issue.record("\(assistant.shownAlone)"); return }
+        #expect(Alone.load() == assistant.alone)
         assistant.takeMacBack()
         #expect(Alone.load() == .no)
     }
