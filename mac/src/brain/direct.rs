@@ -2,6 +2,8 @@
 //! library speaks to the server. What it is told here only ever grows at its end: Sonnet 5.6 refuses a talk whose earlier part has changed,
 //! and what was said before is read from the cache at a twentieth of the price.
 
+mod search;
+
 use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
@@ -15,7 +17,7 @@ use tracing::subscriber::NoSubscriber;
 use tracing::{info, warn};
 
 use super::chat::PAUSES;
-use super::price::{Prices, length};
+use super::price::{Prices, length, searches};
 use super::purse::{Held, Purse};
 use super::{BrainError, SILENCE, take_line, take_rest};
 use crate::core::provider::{self, Secret, Span, Trouble};
@@ -110,18 +112,21 @@ impl Direct {
         let before = (self.talk.len(), std::mem::replace(&mut self.size, size));
         let picture = picture.map(|jpeg| ContentBlockParam::from(ImageBlockParam::from_bytes(jpeg, Base64ImageSourceMediaType::Jpeg)));
         self.talk.push(MessageParam::user([ContentBlockParam::text(message)].into_iter().chain(picture).collect::<Vec<_>>()));
-        let params = MessageCreateParams::new(self.model.as_str(), self.talk.clone(), i64::try_from(held.answer).unwrap_or(i64::MAX))
-            .system([self.system.clone()])
-            .output_config(self.output.clone())
-            // whatever is set for the account, since elsewhere it costs more than the table says
-            .inference_geo("global")
-            // the second mark, which the server sets at the end of the talk each time
-            .cache_control(CacheControl::ephemeral());
+        // the second mark, which the server sets at the end of the talk each time
+        let params = self.params(self.talk.clone(), held.answer).cache_control(CacheControl::ephemeral());
         let longest = (held.answer, held.span);
         let (tell, heard) = unbounded_channel();
         tokio::spawn(attend(self.client.clone(), params, self.prices, held, tell));
         self.answer = Some(Answer { heard, said: String::new(), before, longest });
         Ok(())
+    }
+
+    fn params(&self, talk: Vec<MessageParam>, longest: u64) -> MessageCreateParams {
+        MessageCreateParams::new(self.model.as_str(), talk, i64::try_from(longest).unwrap_or(i64::MAX))
+            .system([self.system.clone()])
+            .output_config(self.output.clone())
+            // whatever is set for the account, since elsewhere it costs more than the table says
+            .inference_geo("global")
     }
 
     pub async fn next_line(&mut self) -> Result<Option<String>, BrainError> {
@@ -200,30 +205,31 @@ impl Direct {
     /// The answer is over. What Claude said goes back to the letter, with what it thought.
     fn end(&mut self, message: Message) -> Result<(), BrainError> {
         let Some(answer) = &mut self.answer else { return Ok(()) };
-        match &message.stop_reason {
-            Some(StopReason::EndTurn | StopReason::StopSequence) => {
-                self.size = length(&message.usage);
-                // the server takes no text back that is empty, and the whole talk would be refused for it from then on
-                if message.content.iter().any(|block| matches!(block, ContentBlock::Text(block) if block.text.trim().is_empty())) {
-                    self.break_off();
-                } else if !message.content.is_empty() {
-                    self.talk.push(message.into());
-                }
-                self.answer = None;
-                Ok(())
-            }
-            // asked again in the same talk it would be refused again
-            Some(StopReason::Refusal) => {
-                answer.said.clear();
-                Err(BrainError::Status { status: 200, body: String::new(), trouble: Trouble::Declined })
-            }
-            Some(StopReason::SchemaEnforcementFailed) => {
-                answer.said.clear();
-                Err(BrainError::Refused("the answer did not fit its form".into()))
-            }
-            Some(StopReason::MaxTokens) if answer.longest.0 < LONGEST_ANSWER => Err(BrainError::Spent(answer.longest.1)),
-            _ => Err(BrainError::Stopped("the answer was cut off".into())),
+        // asked again in the same talk it would be refused again
+        if matches!(message.stop_reason, Some(StopReason::Refusal | StopReason::SchemaEnforcementFailed)) {
+            answer.said.clear();
         }
+        finished(&message, answer.longest, LONGEST_ANSWER)?;
+        self.size = length(&message.usage);
+        // the server takes no text back that is empty, and the whole talk would be refused for it from then on
+        if message.content.iter().any(|block| matches!(block, ContentBlock::Text(block) if block.text.trim().is_empty())) {
+            self.break_off();
+        } else if !message.content.is_empty() {
+            self.talk.push(message.into());
+        }
+        self.answer = None;
+        Ok(())
+    }
+}
+
+/// Whether Claude came to the end of what he had to say. He was allowed so many tokens, because of this limit if that is less than `usual`.
+fn finished(message: &Message, (longest, span): (u64, Span), usual: u64) -> Result<(), BrainError> {
+    match &message.stop_reason {
+        Some(StopReason::EndTurn | StopReason::StopSequence) => Ok(()),
+        Some(StopReason::Refusal) => Err(BrainError::Status { status: 200, body: String::new(), trouble: Trouble::Declined }),
+        Some(StopReason::SchemaEnforcementFailed) => Err(BrainError::Refused("the answer did not fit its form".into())),
+        Some(StopReason::MaxTokens) if longest < usual => Err(BrainError::Spent(span)),
+        _ => Err(BrainError::Stopped("the answer was cut off".into())),
     }
 }
 
@@ -259,7 +265,7 @@ async fn attend(client: Client, params: MessageCreateParams, prices: Prices, mut
         Ok(message) => {
             let usage = &message.usage;
             held.counts = prices.cost(usage);
-            info!(bytes_up, headers_ms, fresh = usage.input_tokens, to_cache = usage.cache_creation_input_tokens, from_cache = usage.cache_read_input_tokens, answered = usage.output_tokens, cost = held.counts, "Claude was asked directly");
+            info!(bytes_up, headers_ms, fresh = usage.input_tokens, to_cache = usage.cache_creation_input_tokens, from_cache = usage.cache_read_input_tokens, answered = usage.output_tokens, searches = searches(usage), cost = held.counts, "Claude was asked directly");
         }
         Err(error) => warn!(%error, bytes_up, headers_ms, cost = held.counts, "Claude's answer broke off"),
     }
@@ -401,12 +407,12 @@ mod tests {
     use crate::core::provider::SONNET;
 
     const KEY: &str = "sk-ant-api03-invented-for-this-test";
-    const WORDS: &str = "Halamın doğum gününü takvime yaz";
-    const RULES: &str = "You drive an iPhone.";
+    pub(super) const WORDS: &str = "Halamın doğum gününü takvime yaz";
+    pub(super) const RULES: &str = "You drive an iPhone.";
 
     const PAUSE: Duration = Duration::from_millis(300);
 
-    enum Play {
+    pub(super) enum Play {
         /// Answers with this and hangs up.
         Says(String),
         /// Begins with this, says nothing more and waits until the other side hangs up. Other questions are heard meanwhile.
@@ -415,13 +421,13 @@ mod tests {
         Pauses(String, String),
     }
 
-    struct Question {
+    pub(super) struct Question {
         head: String,
-        body: String,
+        pub(super) body: String,
     }
 
     impl Question {
-        fn json(&self) -> Value {
+        pub(super) fn json(&self) -> Value {
             serde_json::from_str(&self.body).expect("a question is json")
         }
 
@@ -464,7 +470,7 @@ mod tests {
     }
 
     /// Plays one part for each question and hands over what was asked. Whoever asks more often than that is refused by the system.
-    async fn server(plays: Vec<Play>) -> (Client, JoinHandle<Vec<Question>>) {
+    pub(super) async fn server(plays: Vec<Play>) -> (Client, JoinHandle<Vec<Question>>) {
         server_with(plays, SILENCE).await
     }
 
@@ -505,7 +511,7 @@ mod tests {
         json!({ "type": "error", "error": { "type": kind, "message": message }, "request_id": "req_1" })
     }
 
-    fn stream(events: &[Value]) -> String {
+    pub(super) fn stream(events: &[Value]) -> String {
         let events: String = events.iter().map(|event| format!("event: {}\ndata: {event}\n\n", event["type"].as_str().unwrap_or_default())).collect();
         format!("HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\nconnection: close\r\n\r\n{events}")
     }
@@ -563,12 +569,12 @@ mod tests {
         Purse::new(Limits { request: 100 * DOLLAR, day: 1_000 * DOLLAR }, 0)
     }
 
-    fn talk(client: Client, purse: &Purse) -> Direct {
+    pub(super) fn talk(client: Client, purse: &Purse) -> Direct {
         Direct::with(client, SONNET, purse, RULES, None).expect("a talk")
     }
 
     /// What a line of the log says about this.
-    fn number(line: &str, name: &str) -> u128 {
+    pub(super) fn number(line: &str, name: &str) -> u128 {
         let told = line.split(&format!(" {name}=")).nth(1).and_then(|rest| rest.split_whitespace().next()?.parse().ok());
         told.unwrap_or_else(|| panic!("no {name}: {line}"))
     }
@@ -960,15 +966,15 @@ mod tests {
 
     /// Keeps every line of the most detailed log there is.
     #[derive(Clone, Default)]
-    struct Paper(Arc<Mutex<Vec<u8>>>);
+    pub(super) struct Paper(Arc<Mutex<Vec<u8>>>);
 
     impl Paper {
-        fn log(self) -> impl tracing::Subscriber + Send + Sync {
+        pub(super) fn log(self) -> impl tracing::Subscriber + Send + Sync {
             tracing_subscriber::fmt().with_max_level(tracing::Level::TRACE).with_writer(self).with_ansi(false).finish()
         }
 
         /// The first line with these words, as soon as it is written.
-        async fn line(&self, words: &str) -> String {
+        pub(super) async fn line(&self, words: &str) -> String {
             let written = async {
                 loop {
                     if let Some(line) = self.text().lines().find(|line| line.contains(words)) {

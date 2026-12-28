@@ -129,7 +129,7 @@ impl Brain {
         Self::or_nobody(match thinker {
             Thinker::Claude { model, key } => claude::ClaudeCode::start_with("WebSearch", model, key.as_ref(), instructions, &[]).map(Self::Claude),
             #[cfg(feature = "direct")]
-            Thinker::Direct { .. } => Err(BrainError::Refused("only Claude Code can search the internet here".into())),
+            Thinker::Direct { model, key, purse } => direct::Direct::new(model, key, purse, instructions, None).map(|claude| Self::Direct(Box::new(claude))),
             Thinker::Other(_) => Err(BrainError::Refused("only Claude can search the internet here".into())),
         })
     }

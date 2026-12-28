@@ -12,6 +12,9 @@ struct Price {
     answer: u64,
 }
 
+/// One search on the internet, whatever comes of it: $10 for a thousand. One that failed costs nothing, and the server does not count it.
+pub(super) const SEARCH: u64 = 10_000_000;
+
 #[derive(Debug, Clone, Copy)]
 pub(super) struct Prices {
     usual: Price,
@@ -53,7 +56,7 @@ impl Prices {
     pub(super) fn cost(&self, usage: &Usage) -> u64 {
         let [input, write, read] = read(usage);
         let price = self.at(input + write + read);
-        input * price.input + write * price.write + read * price.read + written(usage) * price.answer
+        input * price.input + write * price.write + read * price.read + written(usage) * price.answer + searches(usage) * SEARCH
     }
 }
 
@@ -64,6 +67,11 @@ fn read(usage: &Usage) -> [u64; 3] {
 
 fn written(usage: &Usage) -> u64 {
     u64::try_from(usage.output_tokens).unwrap_or_default()
+}
+
+/// How often the internet was searched.
+pub(super) fn searches(usage: &Usage) -> u64 {
+    usage.server_tool_use.as_ref().and_then(|tools| u64::try_from(tools.web_search_requests).ok()).unwrap_or_default()
 }
 
 /// So long is a talk with this answer at its end.

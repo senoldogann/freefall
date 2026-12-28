@@ -45,7 +45,7 @@ use crate::phone::PhoneError;
 use crate::ports::{Device, Mind};
 use crate::store::{Layouts, Plans, StoreError};
 use crate::watch::Looked;
-use crate::web::Web;
+use crate::web::{Source, Web};
 pub use proof::Proof;
 
 /// So many looks in a row without a page that was not seen before, and a task will not get done.
@@ -182,6 +182,8 @@ pub struct Report {
     pub steps: Vec<atlas::Step>,
     /// The apps the phone told of when a name was not in the catalog, so the next request knows them at once.
     pub apps: Option<Vec<App>>,
+    /// The pages that what was looked up is from. Whoever shows the outcome shows them, too.
+    pub sources: Vec<Source>,
 }
 
 /// Where the next line comes from.
@@ -318,6 +320,7 @@ pub struct Agent<'a, D, M> {
     /// Whether the phone was already asked what apps it has in this request. Once is enough.
     has_asked_for_apps: bool,
     fresh_apps: Option<Vec<App>>,
+    sources: Vec<Source>,
     task: Task<'a, M>,
     record: Record,
     /// The latest reading of the screen.
@@ -485,7 +488,7 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
     fn new(phone: &'a mut D, catalog: &'a Catalog, task: Task<'a, M>, now: Screen, notify: &'a (dyn Fn(Event) + Sync)) -> Self {
         let said = task.facts.iter().chain(&task.his).fold(Said::new(&[task.request, task.words]), |said, text| said.and(text));
         Self {
-            phone, catalog: catalog.clone(), has_asked_for_apps: false, fresh_apps: None, task, record: Record::default(), now, panel: None, is_unseen: false, moving: None, early: None, left_writing: None, has_changed_something: false, pressed_on: None, is_just_opened: false, unmoved: None, switched: Vec::new(), gap: None, came_from: None, refusals: Vec::new(), written: Vec::new(),
+            phone, catalog: catalog.clone(), has_asked_for_apps: false, fresh_apps: None, sources: Vec::new(), task, record: Record::default(), now, panel: None, is_unseen: false, moving: None, early: None, left_writing: None, has_changed_something: false, pressed_on: None, is_just_opened: false, unmoved: None, switched: Vec::new(), gap: None, came_from: None, refusals: Vec::new(), written: Vec::new(),
             trail: Vec::new(), way: Vec::new(), was_harmless: false, denials: 0, calls: MOST_CALLS, parts: Vec::new(), misfits: 0, told: Vec::new(), people: Vec::new(), strangers: Vec::new(), searches: Vec::new(), said, steps: Vec::new(), notify,
         }
     }
@@ -585,7 +588,7 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
 
     fn report(&mut self, outcome: Outcome, thoughts: usize, is_out_of_date: bool) -> Report {
         self.glimpse_end();
-        Report { steps: std::mem::take(&mut self.steps), outcome, way: std::mem::take(&mut self.way), page: screen::render(&self.now), thoughts, is_out_of_date, gap: self.gap, apps: self.fresh_apps.take() }
+        Report { steps: std::mem::take(&mut self.steps), outcome, way: std::mem::take(&mut self.way), page: screen::render(&self.now), thoughts, is_out_of_date, gap: self.gap, apps: self.fresh_apps.take(), sources: std::mem::take(&mut self.sources) }
     }
 
     /// Carries out line after line as they come.
