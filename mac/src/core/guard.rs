@@ -192,8 +192,28 @@ pub fn confirming(label: &str, screen: &Screen) -> Option<Confirming> {
     if let Some(sum) = qualified_sum(label, screen) {
         return Some(Confirming::Money(sum));
     }
-    let lines = lines(screen);
-    std::iter::once(label).chain(lines.iter().map(String::as_str)).find_map(date_in).map(Confirming::Date)
+    let in_label = dates_in(label);
+    let dates = if in_label.is_empty() { dates_on(screen) } else { in_label };
+    (!dates.is_empty()).then(|| Confirming::Date(dates.join(", ")))
+}
+
+/// The days and times of the page, each once. Of times to choose from the chosen one is meant, if one is.
+fn dates_on(screen: &Screen) -> Vec<String> {
+    /// More of them tell nobody which one it is about.
+    const MOST: usize = 4;
+    let dated: Vec<(&Item, Vec<String>)> = screen.items.iter().filter(|item| item.is_enabled && item.role != Role::Tab).map(|item| (item, dates_in(&format!("{} {}", item.label, item.value)))).filter(|(_, dates)| !dates.is_empty()).collect();
+    let is_chosen = dated.iter().any(|(item, _)| item.is_selected);
+    let mut all: Vec<String> = Vec::new();
+    for date in dated.into_iter().filter(|(item, _)| !is_chosen || item.is_selected || item.role != Role::Button).flat_map(|(_, dates)| dates) {
+        if !all.contains(&date) {
+            all.push(date);
+        }
+    }
+    if all.len() > MOST {
+        all.truncate(MOST);
+        all.push("…".into());
+    }
+    all
 }
 
 fn is_exempt_choice(parts: &[&str]) -> bool {
@@ -240,9 +260,8 @@ fn qualified_sum(label: &str, screen: &Screen) -> Option<String> {
 struct Amount {
     /// As it stands, with the currency after the number: "₺340" and "340 TL" are the same sum on the card.
     shown: String,
-    /// The same sum written another way, "340,00 TL", is still the same sum within one page.
-    same: (String, String),
-    worth: f64,
+    /// The same sum written another way, "340,00 TL", is still the same sum within one page: the currency and how much in hundredths.
+    same: (String, u128),
 }
 
 fn distinct(amounts: Vec<Amount>) -> Vec<Amount> {
@@ -257,7 +276,7 @@ fn distinct(amounts: Vec<Amount>) -> Vec<Amount> {
 
 fn joined(amounts: &[Amount]) -> String {
     let mut amounts: Vec<&Amount> = amounts.iter().collect();
-    amounts.sort_by(|a, b| a.worth.total_cmp(&b.worth).then_with(|| a.shown.cmp(&b.shown)));
+    amounts.sort_by(|a, b| a.same.1.cmp(&b.same.1).then_with(|| a.shown.cmp(&b.shown)));
     amounts.iter().map(|amount| amount.shown.as_str()).collect::<Vec<_>>().join(", ")
 }
 
@@ -303,23 +322,14 @@ fn amounts_in(text: &str) -> Vec<Amount> {
     amounts
 }
 
+/// Shown as it stands. Turkish hangs thousands on dots and English on commas, so only what stands last can tell: one or two digits behind a dot or a
+/// comma are a part, three are thousands.
 fn amount(number: &str, currency: &str) -> Amount {
-    let number = number.replace(' ', ".");
-    let whole = number.split_once(',').filter(|(_, part)| part.chars().all(|c| c == '0')).map_or(number.as_str(), |(whole, _)| whole);
-    let whole = whole.strip_suffix(".00").unwrap_or(whole);
-    // "1.297,40" and "6.940" hang their thousands on dots; "4.99" is written the other way
-    let (units, part) = match whole.split_once(',') {
-        Some((units, part)) => (units.replace('.', ""), part.trim_end_matches('0').to_owned()),
-        None if whole.split('.').skip(1).all(|group| group.len() == 3) => (whole.replace('.', ""), String::new()),
-        None => match whole.split_once('.') {
-            Some((units, part)) => (units.to_owned(), part.trim_end_matches('0').to_owned()),
-            None => (whole.to_owned(), String::new()),
-        },
-    };
-    let units = units.trim_start_matches('0');
-    let units = if units.is_empty() { "0" } else { units };
-    let worth: f64 = format!("{units}.{}", if part.is_empty() { "0" } else { &part }).parse().unwrap_or_default();
-    Amount { shown: format!("{whole} {currency}"), same: (currency.to_owned(), format!("{units}.{part}")), worth }
+    let (units, part) = number.rsplit_once(['.', ',']).filter(|(_, part)| part.len() < 3).unwrap_or((number, ""));
+    let digits: String = units.chars().filter(char::is_ascii_digit).collect();
+    // what is longer than any sum of money is no smaller than all others
+    let worth = format!("{digits}{part:0<2}").parse().unwrap_or(u128::MAX);
+    Amount { shown: format!("{number} {currency}"), same: (currency.to_owned(), worth) }
 }
 
 /// The currency as the card shows it, so that "340 USD" and "$340" bind the same answer.
@@ -353,9 +363,10 @@ fn currency_before(text: &str, until: usize) -> Option<&'static str> {
     is_whole.then(|| currency_named(&word)).flatten()
 }
 
-/// A day or time as the page writes it, quoted for whoever judges: "Cumartesi 11:00", "26 Ocak", "yarın 16:00".
-/// Noise is the judge's to absorb; a duration or a message time can stand here too, and that costs a question.
-fn date_in(text: &str) -> Option<String> {
+/// Days and times as the page writes them, quoted for whoever judges: "Cumartesi 11:00", "16 Ocak Cumartesi 11:00-13:00", "yarın 16:00". What belongs
+/// together stays together, or a yes for one hour would be one for another. Noise is the judge's to absorb; a duration or a message time can stand
+/// here too, and that costs a question.
+fn dates_in(text: &str) -> Vec<String> {
     const DAYS: [&str; 18] = [
         "pazartesi", "sali", "carsamba", "persembe", "cuma", "cumartesi", "pazar", "yarin", "bugun", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday", "today", "tomorrow",
     ];
@@ -365,7 +376,7 @@ fn date_in(text: &str) -> Option<String> {
     ];
     let tokens: Vec<&str> = text.split_whitespace().map(|token| token.trim_matches([',', ';', ':', '(', ')', '[', ']', '"', '\''])).filter(|token| !token.is_empty()).collect();
     let folded: Vec<String> = tokens.iter().map(|token| words(token).trim().to_owned()).collect();
-    let is_time = |token: &str| {
+    let is_moment = |token: &str| {
         token.split_once(':').is_some_and(|(hour, minute)| {
             hour.len() <= 2 && minute.len() == 2 && hour.chars().all(|c| c.is_ascii_digit()) && minute.chars().all(|c| c.is_ascii_digit())
                 && hour.parse::<u32>().is_ok_and(|hour| hour < 24) && minute.parse::<u32>().is_ok_and(|minute| minute < 60)
@@ -382,29 +393,34 @@ fn date_in(text: &str) -> Option<String> {
             && parts[1].parse::<u32>().is_ok_and(|month| (1..=12).contains(&month))
             && parts.get(2).is_none_or(|year| is_number(year, 4) && year.len() >= 2)
     };
-    for at in 0..tokens.len() {
-        let mut end = at + 1;
-        if DAYS.contains(&folded[at].as_str()) || is_dated(tokens[at]) {
-            while end < tokens.len() && (is_time(tokens[end]) || is_dated(tokens[end])) {
-                end += 1;
-            }
-        } else if is_number(tokens[at], 2) && folded.get(at + 1).is_some_and(|month| MONTHS.contains(&month.as_str()))
-            || MONTHS.contains(&folded[at].as_str()) && tokens.get(at + 1).is_some_and(|day| is_number(day, 2))
-        {
-            end = at + 2;
-            while end < tokens.len() && (is_time(tokens[end]) || (is_number(tokens[end], 4) && tokens[end].len() == 4)) {
-                end += 1;
-            }
-        } else if is_time(tokens[at]) {
-            while end < tokens.len() && DAYS.contains(&folded[end].as_str()) {
-                end += 1;
-            }
-        } else {
+    let is_time = |token: &str| token.split(['-', '–']).all(is_moment);
+    let is_month = |at: usize| folded.get(at).is_some_and(|word| MONTHS.contains(&word.as_str()));
+    let is_day_of_month = |at: usize| tokens.get(at).is_some_and(|token| is_number(token, 2)) && (is_month(at + 1) || at > 0 && is_month(at - 1));
+    let is_part = |at: usize| tokens.get(at).is_some_and(|token| is_time(token) || is_dated(token) || DAYS.contains(&folded[at].as_str())) || is_day_of_month(at) || is_month(at) && (is_day_of_month(at + 1) || at > 0 && is_day_of_month(at - 1));
+    let is_year = |at: usize| tokens.get(at).is_some_and(|token| token.len() == 4 && is_number(token, 4));
+    // stands between two of them and says nothing by itself
+    let is_between = |at: usize| tokens.get(at).is_some_and(|token| ["-", "–"].contains(token) || ["gunu", "saat", "at", "on"].contains(&folded[at].as_str()));
+    let (mut all, mut at) = (Vec::new(), 0);
+    while at < tokens.len() {
+        if !is_part(at) {
+            at += 1;
             continue;
         }
-        return Some(tokens[at..end].join(" "));
+        let mut end = at + 1;
+        loop {
+            let next = (end..).find(|next| !is_between(*next)).unwrap_or(end);
+            if is_part(next) {
+                end = next + 1;
+            } else if is_year(end) {
+                end += 1;
+            } else {
+                break;
+            }
+        }
+        all.push(tokens[at..end].join(" "));
+        at = end;
     }
-    None
+    all
 }
 
 /// "Ara" means both, to call and to search.
@@ -969,6 +985,45 @@ mod tests {
         assert_eq!(risk_of_control("İptali onayla", &sheet(&["Kesinti: 2.400 TL", "İptali onayla"])), Some(Risk::Pay));
         // already paying today, but the sum is still found, so no verdict can waive the card
         assert_eq!(money("Sepeti onayla", &["Toplam 250 TL", "Sepeti onayla"]), Some(Confirming::Money("250 TL".into())));
+    }
+
+    #[test]
+    fn a_sum_stands_on_the_card_as_on_the_page_however_it_is_written() {
+        let sum = |text: &str| match confirming("Onayla", &sheet(&[text, "Onayla"])) {
+            Some(Confirming::Money(sum)) => sum,
+            other => panic!("{text}: {other:?}"),
+        };
+        for (text, shown) in [
+            ("$1,000", "1,000 $"), ("$1", "1 $"), ("$1,000.00", "1,000.00 $"), ("$12,345,678", "12,345,678 $"), ("€4,99", "4,99 €"), ("4.99 USD", "4.99 $"), ("1.297,40 TL", "1.297,40 TL"),
+            ("6.940 TL", "6.940 TL"), ("1 297,40 TL", "1 297,40 TL"), ("340,00 TL", "340,00 TL"), ("0,50 €", "0,50 €"),
+        ] {
+            assert_eq!(sum(text), shown, "{text}");
+        }
+        // one sum in two ways is one, and what only looks alike is two
+        for (one, other, is_same) in [("340 TL", "340,00 TL", true), ("$1,000", "$1000.00", true), ("1.000 TL", "1000 TL", true), ("$1,000", "$1", false), ("$1,000", "$1.00", false), ("4,99 €", "499 €", false), ("$100", "100 TL", false)] {
+            let found = amounts_in(&format!("{one} ve {other}"));
+            assert_eq!(distinct(found).len() == 1, is_same, "{one}, {other}");
+        }
+        // the smaller one first, whichever way it is written
+        assert_eq!(confirming("Onayla", &sheet(&["$1,000", "$20", "Onayla"])), Some(Confirming::Money("20 $, 1,000 $".into())));
+    }
+
+    #[test]
+    fn a_day_keeps_its_time_wherever_that_stands() {
+        for (lines, when) in [
+            (&["16 Ocak Cumartesi 11:00"][..], "16 Ocak Cumartesi 11:00"),
+            (&["Cumartesi, 16 Ocak 2027, saat 14:00"], "Cumartesi 16 Ocak 2027 saat 14:00"),
+            (&["16 Ocak Cumartesi 11:00-13:00 arası"], "16 Ocak Cumartesi 11:00-13:00"),
+            (&["Teslimat 16.01.2027 11:00 - 13:00"], "16.01.2027 11:00 - 13:00"),
+            (&["Saturday, January 16 at 11:00"], "Saturday January 16 at 11:00"),
+            // the day and the time on lines of their own
+            (&["Cumartesi", "11:00"], "Cumartesi, 11:00"),
+        ] {
+            assert_eq!(confirming("Randevuyu onayla", &sheet(&[lines, &["Randevuyu onayla"]].concat())), Some(Confirming::Date(when.into())), "{lines:?}");
+        }
+        // of a list of times the selected one is meant
+        let slots = page(&[(48, 0, "16 Ocak Cumartesi", ""), (9, 1, "10:00", ""), (9, 1 | crate::ax::traits::SELECTED, "11:00", ""), (9, 1, "Randevuyu onayla", "")]);
+        assert_eq!(confirming("Randevuyu onayla", &slots), Some(Confirming::Date("16 Ocak Cumartesi, 11:00".into())));
     }
 
     #[test]
