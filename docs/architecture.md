@@ -142,7 +142,7 @@ agent works on, without secrets, to Anthropic through the owner's own sign-in, o
 ## What was tried and given up
 
 - **XCUITest on the phone** shows "Automation Running" and cannot run behind other apps.
-- **A model on the phone or the Mac as the brain**: 31 of 40 decisions right, Claude Sonnet 40 of 40 (`lab/model-bench`).
+- **A model on the phone or the Mac as the brain**: 31 of 40 decisions right, Claude Sonnet 40 of 40 (2026-12-24, with a bench that is gone since; the exam of `mac/tests` took its place).
 - **Decision models** (Gemini Decision 2, Jev 1.16) pick one of given options in 0.1 to 0.3 s but write no text and no plan.
   They could once take the place of the second opinion on risky steps.
 - **Pictures instead of the accessibility tree** cost seconds; they are only for pages that have no names.
