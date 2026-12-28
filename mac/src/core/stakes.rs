@@ -46,11 +46,6 @@ impl Stakes {
         self.lines.iter().filter(|line| !line.is_offer).map(|line| line.text.as_str()).collect()
     }
 
-    /// Every number in what he agrees to, sums, days and all. None if not all of it stands on the card.
-    pub fn numbers(&self) -> Option<Vec<String>> {
-        (self.others == 0).then(|| self.agreed().into_iter().flat_map(numbers_in).collect())
-    }
-
     /// Whether nothing but clocks has changed since. `later` and `newer` are two looks a moment apart: what is another one in both of them runs by
     /// itself. A sum is no clock, and no more lines may have changed than clocks run.
     pub fn still_hold(&self, later: Option<&Self>, newer: Option<&Self>) -> bool {
@@ -65,8 +60,22 @@ impl Stakes {
     }
 }
 
-pub fn numbers_in(text: &str) -> Vec<String> {
-    text.split_whitespace().filter(|word| word.contains(|c: char| c.is_numeric())).map(|word| word.trim_matches(|c: char| !c.is_alphanumeric()).to_owned()).collect()
+/// The different sums in a text: numbers with their currency right beside them. "Vadesiz TL, 4471" is an account.
+pub fn amounts(text: &str) -> Vec<String> {
+    let tokens: Vec<&str> = text.split_whitespace().collect();
+    let has_digit = |token: &str| token.contains(|c: char| c.is_ascii_digit());
+    let is_unit_at = |at: Option<usize>| at.and_then(|at| tokens.get(at)).is_some_and(|token| !has_digit(token) && names_a_currency(token.trim_matches(|c: char| !c.is_alphanumeric() && !is_sign(c))));
+    let mut found: Vec<String> = Vec::new();
+    for (at, token) in tokens.iter().enumerate().filter(|(_, token)| has_digit(token)) {
+        let before = at.checked_sub(1).filter(|before| !tokens[*before].ends_with([',', ':', ';']));
+        let is_sum = names_money(token) || !token.ends_with([',', ':', ';']) && is_unit_at(Some(at + 1)) || is_unit_at(before);
+        let number: String = token.chars().filter(|c| c.is_ascii_digit() || matches!(c, '.' | ',')).collect();
+        let number = number.trim_matches(['.', ',']).to_owned();
+        if is_sum && !found.contains(&number) {
+            found.push(number);
+        }
+    }
+    found
 }
 
 /// What stays the same of a clock from one moment to the next. In a line with a sum only the time may be another one.
@@ -92,8 +101,8 @@ const VERBS: [&str; 25] = [
 const PHRASES: [&str; 10] = ["onay ver", "onay verin", "kabul et", "kabul ediyorum", "yolculuk iste", "arac iste", "taksi iste", "teklif ver", "request ride", "place bid"];
 /// They may only open the page on which the sum is chosen.
 const MILD_PHRASES: [&str; 3] = ["bakiye yukle", "para yukle", "top up"];
-/// A box to tick below a contract. What costs something comes after it.
-const TERMS: [&str; 8] = ["okudum", "sozlesmeyi", "sozlesmesini", "kosullari", "kosullarini", "terms", "conditions", "ehdot"];
+/// A box to tick below a contract: "… okudum, onaylıyorum". What costs something comes after it.
+const READ: [&str; 3] = ["okudum", "have read", "lukenut"];
 /// They begin or make something. Mostly that costs nothing, however many prices stand around.
 const MILD: [&str; 5] = ["olustur", "olusturun", "baslat", "baslatin", "complete"];
 /// Unless they say what they make.
@@ -137,7 +146,14 @@ pub fn confirms(name: &str) -> bool {
 /// What the page gives a control of this name to confirm. `pressed` is the one that is meant, where several have the same name.
 pub fn of(name: &str, pressed: Option<ObjectRef>, screen: &Screen) -> Option<Stakes> {
     if confirms(name) {
-        return around(name, pressed, screen).filter(|_| !is_choice(name, screen)).map(|stakes| Stakes { whose: if stakes.is_money { whose_money(name) } else { Whose::Judged }, ..stakes });
+        // "Bakiye yükle" beside a sum that is chosen already takes it
+        let is_chosen = || MILD_PHRASES.iter().any(|phrase| words(name).contains(&format!(" {phrase} "))) && !lines(name, screen).iter().all(|line| line.rank != Rank::Total);
+        let whose = |is_money: bool| match () {
+            () if !is_money => Whose::Judged,
+            () if is_chosen() => Whose::His,
+            () => whose_money(name),
+        };
+        return around(name, pressed, screen).filter(|_| !is_choice(name, screen)).map(|stakes| Stakes { whose: whose(stakes.is_money), ..stakes });
     }
     if !takes_by_an_answer(name, screen) && !sends_money(name, screen) {
         return None;
@@ -161,7 +177,7 @@ fn is_mild(name: &str) -> bool {
         return false;
     }
     let is_strong = |word: &str| VERBS.contains(&word) && !MILD.contains(&word);
-    has(&TERMS) || !folded.split_whitespace().any(is_strong) && !PHRASES.iter().any(|phrase| folded.contains(&format!(" {phrase} ")))
+    READ.iter().any(|phrase| folded.contains(&format!(" {phrase} "))) || !folded.split_whitespace().any(is_strong) && !PHRASES.iter().any(|phrase| folded.contains(&format!(" {phrase} ")))
 }
 
 /// "Onayla" and nothing else, which is about whatever was said last.

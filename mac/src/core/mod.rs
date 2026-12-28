@@ -2,6 +2,7 @@
 
 pub mod account;
 pub mod action;
+pub mod agreed;
 pub mod atlas;
 pub mod catalog;
 pub mod command;
