@@ -106,6 +106,8 @@ final class Assistant {
     @ObservationIgnored let ownWay = OwnWay()
     /// Where no Mac was ever paired, the agent works in this app.
     @ObservationIgnored let here = Here()
+    /// Who thinks for it.
+    @ObservationIgnored let mind = OwnMind(engine: .here, shelf: .keychain, defaults: .standard)
     @ObservationIgnored private var locked: ContinuousClock.Instant?
     /// iOS says so a moment before it is so. Asked each time and not kept from the start: this is made in `App.init`, where there is no
     /// `UIApplication` yet, and nobody answers no (OneSignal-iOS-SDK #1677). So every phone counted as locked (2026-12-26).
@@ -220,6 +222,8 @@ final class Assistant {
         here.work = { [ownWay] in await ownWay.work($0) }
         here.apps = { [ownWay] in await ownWay.apps() }
         here.place = { try BookPlace.open(folder: .applicationSupportDirectory.appending(path: "Agent"), entry: .keychain) }
+        here.thinker = { [mind] in mind.prepare() }
+        mind.openBook = { [here] in here.openBook() }
         here.onNote = { [link] in link.send(.note($0)) }
         ownWay.onStanding = { [link] in link.send(.note("own way: \($0.rawValue)")) }
         memory.onCorrection = { [weak self] in self?.link.send(.memory($0)) }
@@ -1087,7 +1091,8 @@ final class Assistant {
     /// Why the Mac cannot be sent away now. Nil if it can.
     var whyNotAlone: String? {
         if errand != nil || left != nil || job != nil { return "Mac'in bir iş yapıyor. Bitince açabilirsin." }
-        return ownWay.isReady ? nil : "Önce “Dışarıda da çalış” açık ve telefonun kapısı açılmış olmalı."
+        guard ownWay.isReady else { return "Önce “Dışarıda da çalış” açık ve telefonun kapısı açılmış olmalı." }
+        return mind.canThink ? nil : "Önce kendi anahtarını ver, yoksa düşünme isteyen hiçbir işi yapamam."
     }
 
     /// Has the phone do everything by itself. The Mac hears it now, or as soon as it comes.

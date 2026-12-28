@@ -13,6 +13,23 @@ typedef void (*freefall_here_tell)(const char *line, void *context);
 /// no UTF-8 answers false. The key never goes into a request, a log line, an error text or a panic message.
 bool freefall_here_open(const char *folder, const uint8_t *key, size_t key_length);
 
+/// Keeps the key with which the agent thinks, for `provider` alone ("claude_key", "openai", "gemini", "openrouter" or "xai"): a request that
+/// names another one gets nobody. It is copied, takes the place of the one before, and stays in memory only. False: it is no key that can be
+/// sent, or no such provider, and there is none now. A length of 0 takes it back and answers true. A request that is being done
+/// keeps the one it began with. It never goes into a request, a log line, an error text or a panic message.
+bool freefall_here_key(const char *provider, const uint8_t *key, size_t length);
+
+/// Asks a provider for its models with a key that was typed, which costs nothing and shows whether the key is right. It neither keeps that key nor touches
+/// the one that is kept, and may be called while a request is being done. False: there is no such provider here, and `tell` is never called.
+/// Otherwise it is called exactly once, from another thread, and `context` is needed until then:
+/// {"type":"models","models":["..."]} or {"type":"refused","kind":"status","status":401,"text":"a sentence for the owner"}. `kind` is one of
+/// status, wait, limit, no_credit, unreachable, declined; `status` is null for all but the first. Of Claude only the models are named whose price is known.
+bool freefall_here_models(const char *provider, const uint8_t *key, size_t length, freefall_here_tell tell, void *context);
+
+/// What thinking has cost today in whole cents, rounded up. An answer that is still coming in counts as much as it may cost. -1: nobody can read
+/// that, or the book is not open. It returns at once.
+int64_t freefall_here_spent(void);
+
 /// Has the agent do one request inside this app (`Request` in src/lib.rs, as JSON). False: nothing was begun, and `tell` is never called.
 /// Otherwise lines come until one of the type done, answer or failed, which is the last one; `context` is needed until then.
 bool freefall_here_begin(const char *request, freefall_here_tell tell, void *context);

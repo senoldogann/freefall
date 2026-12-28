@@ -55,6 +55,7 @@ public struct OutsideScreen: View {
         PageGroup("Mac", note: state.aloneNote) {
             SwitchRow("Mac olmadan çalış", isOn: Binding { state.isAlone } set: { actions.workAlone($0) })
                 .disabled(!state.canChangeAlone)
+            LinkRow(state.mind.map { RowLabel("Kendi anahtarın").sign(.key).value($0) } ?? RowLabel("Kendi anahtarın").sign(.key).urgent("Yok"), to: SettingsPlace.ownKey)
             StatusLine(.mac, state.isAlone ? "Mac'in telefona girmiyor. Planladığın işler, çok adımlı işler ve hafızam Mac'te bekliyor." : "Açarsan her şeyi bu telefon yapar. Planladığın işler, çok adımlı işler ve hafızam şimdilik Mac'te bekler.", tone: .calm)
         }
     }

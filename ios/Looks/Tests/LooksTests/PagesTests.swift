@@ -13,7 +13,7 @@ struct PagesTests {
         ({ $0.body }, ["Anımsatıcılar", "Planlananlar", "Bulunduğun"], 300),
         ({ $0.heading }, ["OpenRouter", "bilmiyorum"], 300),
         ({ $0.label }, ["Uygulamalar", "saklamadıklarım"], 338),
-        ({ $0.detail }, ["uygulamasından", "Kendiliğinden", "gönderilmez."], 260),
+        ({ $0.detail }, ["uygulamasından", "Kendiliğinden", "gönderilmez.", "büyütebilirsin."], 260),
     ]
 
     @Test("even the longest word stays whole at the largest text size, in every look and with every font", arguments: Look.all, [nil] + Family.allCases)

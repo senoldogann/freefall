@@ -17,6 +17,8 @@ final class Here {
     var onMessage: (FromMac) -> Void = { _ in }
     /// Where it writes down what it does. Without that it does nothing that must not happen twice.
     var place: () throws -> BookPlace = { throw BookPlace.Trouble.noFolder("none") }
+    /// Gives the engine the key and says who is to think. Nil if nobody can be asked.
+    var thinker: () -> OwnMind.Wire? = { nil }
     /// For the log. Nothing of a request is in it.
     var onNote: (String) -> Void = { _ in }
     /// Where the made-up model of a test answers. Nobody else is asked yet.
@@ -50,6 +52,7 @@ final class Here {
         let mode: TrustMode
         let local_time: String
         let rehearsed_model: String?
+        let thinker: OwnMind.Wire?
     }
 
     /// Whether it does this. Unless it has begun, nothing was done.
@@ -72,7 +75,9 @@ final class Here {
         guard isReady() else { return .notReady }
         let wish = Request(
             id: id, words: errand.text, is_called: errand.isCalled, by_phrase: errand.byPhrase, mode: mode,
-            local_time: WireSettings.local(.now), rehearsed_model: rehearsedModel
+            local_time: WireSettings.local(.now), rehearsed_model: rehearsedModel,
+            // a made-up model answers for nothing, and then no key is touched
+            thinker: rehearsedModel == nil ? thinker() : nil
         )
         guard let head = (try? JSONEncoder().encode(wish)).map({ String(decoding: $0, as: UTF8.self) }), head.hasSuffix("}") else { return .beyondIt }
         openBook()
@@ -91,7 +96,7 @@ final class Here {
     }
 
     /// Once. A phone that nobody has unlocked since it started keeps it shut, so before the next request it is tried again.
-    private func openBook() {
+    func openBook() {
         guard !hasBook else { return }
         do {
             let place = try place()

@@ -23,7 +23,7 @@ public struct SettingsScreen: View {
                 LinkRow(RowLabel("Ses").sign(.voice).value(state.isLoud ? state.voice : "Kapalı"), to: SettingsPlace.voice)
             }
             PageGroup("Düşünme ve onay") {
-                LinkRow(RowLabel("Beyin").sign(.brain).value(state.brain), to: SettingsPlace.brain)
+                LinkRow(RowLabel("Beyin").sign(.brain).value(state.brain), to: state.connection.isAlone ? SettingsPlace.ownKey : .brain)
                 LinkRow(RowLabel("Hafıza").sign(.memory).value(state.remembered == 0 ? nil : "\(state.remembered) kayıt"), to: SettingsPlace.memory)
                 LinkRow(asking, to: SettingsPlace.trust)
             }
