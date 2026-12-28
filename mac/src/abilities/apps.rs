@@ -262,6 +262,12 @@ mod tests {
     }
 
     #[test]
+    fn own_identity_stays_protected_under_a_different_display_name() {
+        let catalog = Catalog::new(vec![App { bundle_id: OWN.into(), name: "Example Assistant".into(), schemes: Vec::new() }]);
+        assert_eq!(removable("example assistant", &catalog), Err("Freefall does not remove itself".into()));
+    }
+
+    #[test]
     fn lines_say_which_apps() {
         let list = |names: &[&str]| names.iter().map(|name| (*name).to_owned()).collect::<Vec<_>>();
         for (line, expected) in [
