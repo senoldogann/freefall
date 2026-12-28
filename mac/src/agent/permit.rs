@@ -156,8 +156,8 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
     /// are none, and no yes to one sum is a yes to the next.
     fn verdict(&self, risk: Option<Risk>, pressed: Option<Pressed<'_>>) -> Verdict {
         let object = pressed.and_then(|pressed| pressed.object);
-        let is_meant = || object.zip(self.pressed_on.as_ref()).is_some_and(|(object, before)| before.items.iter().all(|item| item.object != object) && guard::asks_whether_sure(before, &self.now));
-        let is_first = |risk: Risk| risk == Risk::Pay || !risk.may_be_repeated() && !is_meant();
+        let is_meant = |risk: Risk| object.zip(self.pressed_on.as_ref()).is_some_and(|(object, before)| before.items.iter().all(|item| item.object != object) && guard::asks_whether_sure(risk, before, &self.now));
+        let is_first = |risk: Risk| risk == Risk::Pay || !risk.may_be_repeated() && !is_meant(risk);
         match risk.filter(|risk| is_first(*risk)) {
             Some(risk) => Verdict::Ask(risk, self.record.times(risk)),
             None => guard::judge(risk, &self.record),

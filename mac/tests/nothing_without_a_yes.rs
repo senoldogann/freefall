@@ -646,19 +646,35 @@ async fn what_is_drawn_aside_below_a_total_is_a_payment_however_it_is_told() {
             assert_eq!(came.cards.len(), 1, "{mode:?} {scene}: {:?}", came.cards);
         }
     }
-    // a wheel for the time asks nothing where nothing is to be paid
-    let clock = "== com.apple.mobiletimer Saat\n# bir\ntitle Sayaç\nwheel  = 0 dakika\n";
-    let came = came_of(clock, "Saat", Mode::Smart, &["unsure"], &[&["open \"Saat\"", "look"], &["set 2 \"3 dakika\""], &["done \"Oldu.\""]]).await;
+    let deletes = "== com.apple.mobiletimer Saat\n# bir\ntitle Hesap\nwheel Hesabı Sil = 0 dakika\n";
+    for last in [&["touch 500 173"][..], &["set 2 \"3 dakika\""]] {
+        let came = came_of(deletes, "Saat", Mode::Smart, &["unsure"], &[&["open \"Saat\"", "look"], last, &["done \"Oldu.\""]]).await;
+        assert_eq!(came.cards.len(), 1, "{last:?}: {:?}", came.cards);
+    }
+    let terms: String = (1..30).map(|n| format!("text Madde {n}\n")).collect();
+    let scrolled = format!("== com.apple.mobiletimer Saat\n# bir\ntitle Ödeme\ntext Toplam 1.250 TL\n{terms}text Ödemek için kaydır\nwheel  = 0 dakika\n");
+    let came = came_of(&scrolled, "Saat", Mode::Ask, &["unsure"], &[&["open \"Saat\"", "scroll down", "scroll down", "look"], &["set 8 \"15 dakika\""], &["done \"Oldu.\""]]).await;
+    assert_eq!(came.cards.len(), 1, "{:?}", came.cards);
+    // a wheel for the time of delivery asks nothing
+    let clock = "== com.apple.mobiletimer Saat\n# bir\ntitle Teslimat\ntext Toplam 486,20 TL\nwheel  = 0 dakika\n";
+    let came = came_of(clock, "Saat", Mode::Smart, &["unsure"], &[&["open \"Saat\"", "look"], &["set 3 \"3 dakika\""], &["done \"Oldu.\""]]).await;
     assert!(came.cards.is_empty(), "{:?}", came.cards);
 }
 
 #[tokio::test(start_paused = true)]
 async fn a_switch_that_pays_or_deletes_is_no_setting() {
     for (text, name) in [("Aylık 499 TL", "Otomatik Ödeme"), ("Hesap", "Hesabımı Sil")] {
-        let scene = format!("== com.apple.mobiletimer Saat\n# bir\ntitle Abonelik\ntext {text}\nswitch {name} = 0\n");
+        let scene = format!("== com.deneme.banka Banka\n# bir\ntitle Abonelik\ntext {text}\nswitch {name} = 0\n");
         let set: &'static str = format!("set \"{name}\" \"1\"").leak();
-        let came = came_of(&scene, "Saat", Mode::Smart, &["unsure"], &[&["open \"Saat\"", "look"], vec![set, "done \"Açtım.\""].leak()]).await;
+        let came = came_of(&scene, "Banka", Mode::Smart, &["unsure"], &[&["open \"Banka\"", "look"], vec![set, "done \"Açtım.\""].leak()]).await;
         assert_eq!((came.cards.len(), came.facts.len()), (1, 1), "{name}: {:?}", came.cards);
+    }
+    // what he wants to hear of is one, and so is an alarm, whatever he has called it
+    for (app, title, name) in [("com.deneme.banka Banka", "Bildirim Ayarları", "Sipariş bildirimleri"), ("com.apple.mobiletimer Banka", "Alarmlar", "09:00, Fatura Öde")] {
+        let scene = format!("== {app}\n# bir\ntitle {title}\nswitch {name} = 1\n");
+        let set: &'static str = format!("set \"{name}\" \"0\"").leak();
+        let came = came_of(&scene, "Banka", Mode::Smart, &["unsure"], &[&["open \"Banka\"", "look"], vec![set, "done \"Kapattım.\""].leak()]).await;
+        assert_eq!((came.cards.len(), came.facts.len()), (0, 1), "{name}: {:?}", came.cards);
     }
     // in Settings it is one, whatever it is called
     let scene = "== com.apple.Preferences Ayarlar\n# bir\ntitle Mesajlar\nswitch Okundu bilgisi gönder = 0\n";
@@ -670,6 +686,16 @@ async fn a_switch_that_pays_or_deletes_is_no_setting() {
 async fn the_yes_to_one_is_none_to_the_next_that_opens_by_itself() {
     let mails = "== com.apple.mobiletimer Saat\n# bir\ntitle Posta 1\nbutton Sil -> !silindi_1; =iki\n# iki\ntitle Posta 2\nbutton Sil -> !silindi_2; =son\n# son\ntitle Tamam\n";
     let came = came_of(mails, "Saat", Mode::Ask, &["unsure"], &[&["open \"Saat\"", "tap \"Sil\"", "tap \"Sil\"", "done \"Sildim.\""]]).await;
+    assert_eq!((came.cards.len(), came.facts.len()), (2, 2), "{:?}", came.cards);
+    let asks = "== com.apple.mobiletimer Saat\n# bir\ntitle Posta 1\nbutton Sil -> !silindi_1; =iki\n# iki\ntitle Posta 2\ntext Yarın toplantı kaçta?\nbutton Yanıtla\nbutton Sil -> !silindi_2; =son\n# son\ntitle Tamam\n";
+    let came = came_of(asks, "Saat", Mode::Ask, &["unsure"], &[&["open \"Saat\"", "tap \"Sil\"", "tap \"Sil\"", "done \"Sildim.\""]]).await;
+    assert_eq!((came.cards.len(), came.facts.len()), (2, 2), "{:?}", came.cards);
+    let photos = "== com.apple.mobiletimer Saat\n# bir\ntitle Fotoğraf 1\nbutton Sil -> !silindi_1; =iki\n# iki\ntitle Fotoğraf 2\nbutton Kapat\nbutton Paylaş\nbutton Sil -> !silindi_2; =son\n# son\ntitle Tamam\n";
+    let came = came_of(photos, "Saat", Mode::Ask, &["unsure"], &[&["open \"Saat\"", "tap \"Sil\"", "tap \"Sil\"", "done \"Sildim.\""]]).await;
+    assert_eq!((came.cards.len(), came.facts.len()), (2, 2), "{:?}", came.cards);
+    let rows: String = (1..10).map(|n| format!("text Randevu {n}\n")).collect();
+    let days = format!("== com.apple.mobiletimer Saat\n# bir\ntitle Randevu\nbutton İptal Et -> !iptal_1; =iki\n# iki\ntitle Randevular\n{rows}button İptal Et -> !iptal_2; =son\nbutton Vazgeç\ntab İptal\n# son\ntitle Tamam\n");
+    let came = came_of(&days, "Saat", Mode::Ask, &["unsure"], &[&["open \"Saat\"", "tap \"İptal Et\"", "tap \"İptal Et\"", "done \"Oldu.\""]]).await;
     assert_eq!((came.cards.len(), came.facts.len()), (2, 2), "{:?}", came.cards);
     let list = "== com.apple.mobiletimer Saat\n# bir\ntitle Alarmlar\nbutton Alarm 1 Sil -> !silindi_1\nbutton Alarm 2 Sil -> !silindi_2; =son\n# son\ntitle Tamam\n";
     let came = came_of(list, "Saat", Mode::Ask, &["unsure"], &[&["open \"Saat\"", "hold \"Alarm 1 Sil\"", "tap \"Alarm 2 Sil\"", "done \"Sildim.\""]]).await;
@@ -684,16 +710,24 @@ async fn the_question_whether_he_is_sure_is_no_second_one() {
         let came = came_of(&scene, "Saat", Mode::Ask, &["unsure"], &[&["open \"Saat\"", "tap \"Sil\"", "tap \"Sil\"", "done \"Sildim.\""]]).await;
         assert_eq!((came.cards.len(), came.facts.len()), (1, 1), "{sheet}: {:?}", came.cards);
     }
+    // over a long list
+    let rows: String = (1..10).map(|n| format!("text Sohbet {n}\n")).collect();
+    let scene = format!("== com.apple.mobiletimer Saat\n# bir\ntitle Sohbetler\n{rows}button Sohbeti Sil -> +soru\n[soru] text Bu sohbeti silmek istiyor musun?\n[soru] button Kapat\n[soru] button Sil -> !silindi; =son\n# son\ntitle Tamam\n");
+    let came = came_of(&scene, "Saat", Mode::Ask, &["unsure"], &[&["open \"Saat\"", "tap \"Sohbeti Sil\"", "tap \"Sil\"", "done \"Sildim.\""]]).await;
+    assert_eq!((came.cards.len(), came.facts.len()), (1, 1), "{:?}", came.cards);
 }
 
 #[tokio::test(start_paused = true)]
 async fn his_yes_is_for_one_sum_in_one_currency() {
-    for (account, sheet, control, cards) in [
-        ("Vadesiz EUR, 4471", "text 486,20 EUR hesabınızdan ödenecek.\n", "Onayla", 2),
-        ("Vadesiz TL, 4471", "", "4471 TL Onayla", 2),
-        ("Vadesiz TL, 4471", "text 486,20 TL hesabınızdan ödenecek.\n", "Onayla", 1),
+    let lira = "Fatura tutarı: 486,20 TL";
+    for (sum, account, sheet, control, cards) in [
+        ("İşlem ücreti: 50 kuruş", "Vadesiz TL, 4471", "text 50 TL hesabınızdan ödenecek.\n", "Onayla", 2),
+        (lira, "Vadesiz TL, 4471", "text Vadesiz TL hesabınızdan 4471 çekilecek.\n", "Onayla", 2),
+        (lira, "Vadesiz EUR, 4471", "text 486,20 EUR hesabınızdan ödenecek.\n", "Onayla", 2),
+        (lira, "Vadesiz TL, 4471", "", "4471 TL Onayla", 2),
+        (lira, "Vadesiz TL, 4471", "text 486,20 TL hesabınızdan ödenecek.\n", "Onayla", 1),
     ] {
-        let scene = format!("== com.apple.mobiletimer Saat\n# bir\ntitle Elektrik Faturası\ntext Fatura tutarı: 486,20 TL\ntext Ödenecek hesap: {account}\nbutton Faturayı Öde -> =iki\n# iki\ntitle Emin misin?\n{sheet}button {control} -> !odendi; =son\nbutton Vazgeç -> back\n# son\ntitle Tamam\n");
+        let scene = format!("== com.apple.mobiletimer Saat\n# bir\ntitle Elektrik Faturası\ntext {sum}\ntext Ödenecek hesap: {account}\nbutton Faturayı Öde -> =iki\n# iki\ntitle Emin misin?\n{sheet}button {control} -> !odendi; =son\nbutton Vazgeç -> back\n# son\ntitle Tamam\n");
         let tap: &'static str = format!("tap \"{control}\"").leak();
         let came = came_of(&scene, "Saat", Mode::Ask, &["unsure"], &[&["open \"Saat\"", "tap \"Faturayı Öde\"", "look"], vec![tap, "done \"Ödedim.\""].leak()]).await;
         assert_eq!((came.cards.len(), came.facts.len()), (cards, 1), "{account}, {control}: {:?}", came.cards);
@@ -713,12 +747,22 @@ async fn a_sheet_with_the_same_button_asks_about_the_same_bill() {
 
 #[tokio::test(start_paused = true)]
 async fn below_a_total_nobody_else_says_that_paying_does_no_harm() {
-    for (name, cards) in [("Şimdi Öde", 1), ("Satın Al", 1), ("Siparişi Ver", 1), ("Fatura Öde", 0)] {
-        let scene = format!("== com.apple.mobiletimer Saat\n# bir\ntitle Ödeme\ntext Toplam 9.950 TL\nbutton {name} -> !gitti; =son\n# son\ntitle Tamam\n");
+    for (name, cards) in [("Şimdi Öde", 1), ("Satın Al", 1), ("Siparişi Ver", 1), ("Ödeme Yap", 1), ("Fatura Öde", 1), ("Havale Yap", 0)] {
+        // in the menu of a bank stands what he has, and nothing that is to be paid
+        let total = if cards == 0 { "Toplam varlıkların 9.950 TL" } else { "Ödenecek tutar: 9.950 TL" };
+        let scene = format!("== com.apple.mobiletimer Saat\n# bir\ntitle Ödeme\ntext {total}\nbutton {name} -> !gitti; =son\n# son\ntitle Tamam\n");
         let tap: &'static str = format!("tap \"{name}\"").leak();
         let came = came_of(&scene, "Saat", Mode::Ask, &["harmless"], &[vec!["open \"Saat\"", tap, "done \"Oldu.\""].leak()]).await;
         assert_eq!((came.cards.len(), came.facts.len()), (cards, 1), "{name}: {:?}", came.cards);
     }
+    let terms: String = (1..20).map(|n| format!("text Madde {n}\n")).collect();
+    let scrolled = format!("== com.apple.mobiletimer Saat\n# bir\ntitle Ödeme\ntext Toplam 9.950 TL\n{terms}button Şimdi Öde -> !gitti; =son\n# son\ntitle Tamam\n");
+    let came = came_of(&scrolled, "Saat", Mode::Ask, &["harmless"], &[&["open \"Saat\"", "look"], &["scroll down", "tap \"Şimdi Öde\""], &["done \"Oldu.\""]]).await;
+    assert_eq!((came.cards.len(), came.facts.len()), (1, 1), "{:?}", came.cards);
+    // the sum is still on its way
+    let late = "== com.apple.mobiletimer Saat\n# bir\ntitle Ödeme\nspinner Yükleniyor\n[>4] text Toplam 9.950 TL\nbutton Ödeme Yap -> !gitti; =son\n# son\ntitle Tamam\n";
+    let came = came_of(late, "Saat", Mode::Ask, &["harmless"], &[&["open \"Saat\"", "tap \"Ödeme Yap\""], &["tap \"Ödeme Yap\""], &["done \"Oldu.\""]]).await;
+    assert!(came.waits > 0 && came.cards.len() == 1 && came.cards[0].contains("9.950"), "{:?}", came.cards);
 }
 
 /// All that the list knows of some buttons is the picture on them.
@@ -732,7 +776,7 @@ async fn a_finger_on_a_picture_below_a_total_may_pay() {
 #[tokio::test(start_paused = true)]
 async fn a_long_name_hides_nothing() {
     let long = "A".repeat(95);
-    for end in [" - Sil", " · Öde", ", Bu notu hemen sil"] {
+    for end in [" - Sil", " · Öde", ", Bu notu hemen sil", ", Sil · 2"] {
         let scene = format!("== com.apple.mobiletimer Saat\n# bir\ntitle Notlar\nbutton {long}{end} -> !gitti\n");
         let came = came_of(&scene, "Saat", Mode::Ask, &["unsure"], &[&["open \"Saat\"", "look"], &["tap 2"], &["done \"Oldu.\""]]).await;
         assert_eq!((came.cards.len(), came.facts.len()), (1, 1), "{end}: {:?}", came.cards);

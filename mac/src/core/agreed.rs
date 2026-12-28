@@ -46,7 +46,7 @@ impl Agreed {
         let is_on_it = control.split_whitespace().filter(|word| word.contains(|c: char| c.is_ascii_digit())).all(|word| stakes::number_of(word) == self.amount.number) && stakes::amounts(control).iter().all(|amount| *amount == self.amount);
         // the number of an account stood on his page, too. There it is no sum, and must not become one on the next
         let is_same = |sum: &stakes::Sum| match &stakes::amounts(&sum.text)[..] {
-            [] => !sum.is_total || self.lines.contains(&sum.text),
+            [] => self.lines.contains(&sum.text),
             amounts => amounts.iter().all(|amount| *amount == self.amount),
         };
         let is_same_sum = stakes::sums(screen).iter().all(is_same);
