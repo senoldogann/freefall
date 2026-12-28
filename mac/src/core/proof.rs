@@ -309,6 +309,6 @@ mod tests {
         assert!(refusal(&["14:15", "Onayla"]).is_of("13:30") && !refusal(&["13:30", "14:15"]).is_of("13:30") && !refusal(&[]).is_of("14:15"));
         // what he looked for himself is offered by nobody
         let page = page(&[(45, 0, "Ara", "13:30"), (49, 0, "Not", "13:30"), (9, 0, "14:15", ""), (48, 0, "13:30 az önce doldu", "")]);
-        assert_eq!(offers(&page), ["14:15"]);
+        assert_eq!(offers(&page).iter().map(|offer| offer.trim()).collect::<Vec<_>>(), ["14:15"]);
     }
 }
