@@ -131,7 +131,7 @@ struct HereTests {
                 guard op.hasPrefix(#"{"op":"perform""#) else { return hands.work(op) }
                 #expect(!isPressing, "two hands at once")
                 isPressing = true
-                try? await Task.sleep(for: .milliseconds(600))
+                try? await Task.sleep(for: .milliseconds(2_500))
                 isPressing = false
                 return hands.work(op)
             }
@@ -139,6 +139,7 @@ struct HereTests {
             try await wait(for: "a press on its way") { isPressing }
             assistant.stop()
             assistant.ask("Telefonu kilitle")
+            try await wait(for: "a word about why it takes so long") { assistant.status == "Öncekini bitiriyorum" }
             try await wait(for: "an end") { !assistant.phase.isBusy }
             #expect(assistant.phase == .landed, "\(assistant.status), asked: \(hands.asked)")
             try await wait(for: "the end of the agent") { assistant.here.request == nil }
