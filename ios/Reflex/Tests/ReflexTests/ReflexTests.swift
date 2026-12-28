@@ -64,6 +64,15 @@ private let noon = format.date(from: "2026-12-24 13:10")!
     ("Yarın 07.30'a alarm kurar mısın", "alarm 2026-12-25 07:30"),
     ("Beni altı buçukta uyandır", "alarm 2026-12-25 06:30"),
     ("Beni yarın sekize çeyrek kala uyandır lütfen", "alarm 2026-12-25 07:45"),
+    ("Bire çeyrek kala alarm kur", "alarm 2026-12-25 00:45"),
+    ("Yarın bire çeyrek kala alarm kur", "alarm 2026-12-25 12:45"),
+    ("Öğlen bire çeyrek kala alarm kur", "alarm 2026-12-25 12:45"),
+    ("Gece bire çeyrek kala alarm kur", "alarm 2026-12-25 00:45"),
+    ("Sabah bire çeyrek kala alarm kur", "alarm 2026-12-25 00:45"),
+    ("Akşam 12'de alarm kur", "-"),
+    ("Yarın akşam 12'de alarm kur", "-"),
+    ("Gece 12'de alarm kur", "alarm 2026-12-25 00:00"),
+    ("Akşam 11'de alarm kur", "alarm 2026-12-25 23:00"),
     ("Yediyi yirmi geçeye alarm kur", "-"),
     ("Yediyi yirmi geçe alarm kur", "alarm 2026-12-25 07:20"),
     ("Yarım saat sonra beni uyandır", "alarm 2026-12-25 00:10"),
@@ -77,6 +86,9 @@ private let noon = format.date(from: "2026-12-24 13:10")!
     ("ee bana 5'e bi alarm koyar mısın", "alarm 2026-12-25 05:00"),
     ("20 dakika sonraya alarm kur", "alarm 2026-12-25 00:00"),
     ("On dakikalık zamanlayıcı başlat", "timer 600"),
+    ("999999999999999999 dakikalık zamanlayıcı kur", "-"),
+    ("9223372036854775807 saniyelik zamanlayıcı kur", "-"),
+    ("999999999999999999 dakika sonra alarm kur", "-"),
     ("10 dakikalık bir zamanlayıcı kur", "timer 600"),
     ("Bir saat yirmi dakikalık sayaç başlat", "timer 4800"),
     ("Zamanlayıcıyı 5 dakikaya ayarla", "timer 300"),
@@ -113,6 +125,12 @@ private let noon = format.date(from: "2026-12-24 13:10")!
     ("Sesi yüzde kırk beşe getir", "loud 45"),
     ("Sesi yüzde yetmişe çıkar", "loud 70"),
     ("Sesi yüzde yüz yap", "loud 100"),
+    ("Sesi yüzde yirmi artır", "-"),
+    ("Sesi yüzde yirmiye artır", "loud 20"),
+    ("Sesi yüzde otuza düşür", "loud 30"),
+    ("Sesi %30'a yükselt", "loud 30"),
+    ("Sesi %30 azalt", "-"),
+    ("Sesi yüzde yirmi çıkar", "-"),
     ("Ses yüzde kaç", "fact loudness"),
     ("Sesi yüzde yüz elli yap", "-"),
     ("Sesi yüzde 140 yap", "-"),
@@ -177,6 +195,20 @@ func understands(sentence: String, expected: String) {
 ])
 func knowsWhatIsStillToCome(sentence: String, expected: String) {
     #expect(short(Reflex(calendar: calendar).order(for: sentence, now: noon)) == expected)
+}
+
+/// The next one, as a clock on the wall would show it.
+@Test(arguments: [("2026-12-25 00:10", "2026-12-25 00:45"), ("2026-12-25 10:00", "2026-12-25 12:45"), ("2026-12-25 13:10", "2026-12-26 00:45")])
+func aQuarterToOneIsTheNextOne(now: String, expected: String) {
+    #expect(short(Reflex(calendar: calendar).order(for: "Bire çeyrek kala alarm kur", now: format.date(from: now)!)) == "alarm \(expected)")
+}
+
+/// 29 February asked for after February of a leap year is left to the model, not moved to 1 March of the next year.
+@Test func leavesALeapDayWithNoNextYearToTheModel() {
+    let march = format.date(from: "2028-03-01 13:10")!
+    #expect(short(Reflex(calendar: calendar).order(for: "29 Şubat sabah yediye alarm kur", now: march)) == "-")
+    let january = format.date(from: "2028-01-15 13:10")!
+    #expect(short(Reflex(calendar: calendar).order(for: "29 Şubat sabah yediye alarm kur", now: january)) == "alarm 2028-02-29 07:00")
 }
 
 /// A word for the part of the day after the clock names the title when it is right before it.

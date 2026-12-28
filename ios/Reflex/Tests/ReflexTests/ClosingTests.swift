@@ -40,6 +40,11 @@ import Testing
     for sentence in unknown { #expect(Closing.of(sentence) == .unknown, "\(sentence)") }
 }
 
+@Test func aNounEndingInSanaIsNoRequest() {
+    #expect(Closing.of("insana") == .unknown)
+    #expect(Closing.of("bunu yazsana") == .closed)
+}
+
 @Test func whatTheyDoIsNoPlural() {
     for sentence in ["eve geliyorlar", "yarın gelecekler", "eve geldiler", "çoktan gitmişler"] { #expect(Closing.of(sentence) == .closed, "\(sentence)") }
     for sentence in ["eczaneler", "günler", "kediler", "partiler"] { #expect(Closing.of(sentence) == .unknown, "\(sentence)") }
