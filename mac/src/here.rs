@@ -4,7 +4,8 @@
 
 use std::time::Duration;
 
-use tokio::sync::{mpsc, watch};
+use jiff::ToSpan;
+use tokio::sync::{mpsc, oneshot, watch};
 use tracing::warn;
 
 use crate::abilities::{self, Deed, Work};
@@ -17,10 +18,13 @@ use crate::core::action::{self, Action};
 use crate::core::atlas::{Atlas, Told};
 use crate::core::catalog::Catalog;
 use crate::core::guard::{self, Limits, Mode, Rule};
+use crate::core::inquiry::Inquiry;
 use crate::core::job::{End, Job};
+use crate::core::ledger::{Entry, State};
 use crate::core::order;
 use crate::core::prompt;
 use crate::core::provider::Trouble;
+use crate::core::words::fold;
 use crate::jobs::{self, Book, Lasting};
 use crate::ports::Mind;
 use crate::serve::question::{OpenQuestion, expired};
@@ -51,6 +55,10 @@ const TICK: Duration = Duration::from_secs(1);
 
 const LOCKED: &str = "Telefon kilitli. Kilidini açıp yeniden söyle.";
 const BROKE_OFF: &str = "Bir aksilik oldu, iş yarım kalmış olabilir.";
+const ASK_AGAIN: &str = "Bunu daha önce yapmış olabilirim. Yine de yapayım mı?";
+const ASK_AGAIN_PLACE: &str = "Yarım kalan iş";
+const ASK_AGAIN_YES: &str = "Yine de yap";
+const REPLACED: &str = "Aynı istek yeniden yapıldı.";
 
 /// The lines of a request that needs neither a thought nor a yes.
 pub fn known(words: &str, mode: Mode, catalog: &Catalog) -> Option<Vec<String>> {
@@ -76,7 +84,22 @@ pub async fn carry_out<M: Mind>(wish: &Wish<'_>, mode: Mode, catalog: &Catalog, 
     if let Some(job) = jobs::find(jobs, wish.id) {
         return left_over(job);
     }
-    let last = told(work(wish, mode, catalog, mind, Shelf { jobs: &mut *jobs, lasting }, line, clock).await);
+    let Line { incoming, outgoing } = line;
+    // the same words again may be what was done already, before the app could hear of it
+    if lasting == Lasting::Kept
+        && let Some((old_id, title)) = may_have_done(jobs, wish.words)
+    {
+        let inquiry = Inquiry { question: ASK_AGAIN.into(), place: ASK_AGAIN_PLACE.into(), content: title.clone(), yes: ASK_AGAIN_YES.into() };
+        if ask_again(wish.id, inquiry, &mut *incoming, outgoing, clock).await {
+            if let Err(error) = jobs::end(jobs, &old_id, REPLACED, false) {
+                warn!(%error, "how it ended is not in the book");
+            }
+        } else {
+            // the old one stays open: nothing keeps his answer, and the app may send the same line again
+            return ToApp::Failed { text: not_done(&title) };
+        }
+    }
+    let last = told(work(wish, mode, catalog, mind, Shelf { jobs: &mut *jobs, lasting }, Line { incoming, outgoing }, clock).await);
     let ended = match &last {
         ToApp::Done { text } | ToApp::Answer { text } => jobs::end(jobs, wish.id, text, true),
         ToApp::Failed { text } => jobs::end(jobs, wish.id, text, false),
@@ -87,6 +110,56 @@ pub async fn carry_out<M: Mind>(wish: &Wish<'_>, mode: Mode, catalog: &Catalog, 
         warn!(%error, "how it ended is not in the book");
     }
     last
+}
+
+/// The request in the book that may have done the same thing already: not ended, the same words, no older than an hour,
+/// with a step in its ledger that must not happen twice.
+fn may_have_done(jobs: &dyn Keep, words: &str) -> Option<(String, String)> {
+    let folded = fold(words);
+    let now = jiff::Zoned::now().datetime();
+    let leaves_a_trace = |entry: &&Entry| entry.step.is_final && (entry.is_open() || entry.state == State::Confirmed);
+    jobs.all().iter().rev().find_map(|job| {
+        let entry = job.ledger.iter().rfind(leaves_a_trace)?;
+        (job.end.is_none() && fold(&job.words) == folded && job.since >= now.saturating_sub(1.hours())).then(|| (job.id.clone(), entry.title()))
+    })
+}
+
+fn not_done(title: &str) -> String {
+    format!("Bunu yapmış olabilirim, bir daha yapmadım: {title}.")
+}
+
+/// Asks the owner once over the line, with the same clock and time as every other question.
+async fn ask_again(wish_id: &str, inquiry: Inquiry, incoming: &mut mpsc::UnboundedReceiver<FromApp>, outgoing: &mpsc::UnboundedSender<ToApp>, clock: &dyn Fn() -> Duration) -> bool {
+    let (reply, _answer) = oneshot::channel();
+    let about = inquiry.id();
+    let mut asked = Asked { question: Some(OpenQuestion { inquiry: inquiry.clone(), reply }), at: clock() };
+    drop(outgoing.send(ToApp::Ask { inquiry }));
+    loop {
+        tokio::select! {
+            _ = asked.over(clock), if asked.question.is_some() => {
+                drop(outgoing.send(ToApp::Expired { about: about.clone() }));
+                return false;
+            }
+            message = incoming.recv() => match message {
+                None => return false,
+                Some(FromApp::Consent { about: answered, is_given }) => {
+                    let is_late = asked.is_late(clock);
+                    if let Some(question) = asked.question.take_if(|question| question.inquiry.id() == answered) {
+                        if is_late || question.answer(is_given).is_err() {
+                            drop(outgoing.send(ToApp::Expired { about: answered }));
+                            return false;
+                        }
+                        return is_given;
+                    }
+                }
+                Some(FromApp::Stop { id }) if id == wish_id => {
+                    asked.question = None;
+                    return false;
+                }
+                Some(_) => {}
+            }
+        }
+    }
 }
 
 /// What the owner hears about a request that is in the book already. It is not done again.
