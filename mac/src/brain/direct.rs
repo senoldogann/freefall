@@ -262,7 +262,7 @@ fn finished(message: &Message, (longest, span): (u64, Span), usual: u64) -> Resu
         Some(StopReason::Refusal) => Err(BrainError::Status { status: 200, body: String::new(), trouble: Trouble::Declined }),
         Some(StopReason::SchemaEnforcementFailed) => Err(BrainError::Refused("the answer did not fit its form".into())),
         Some(StopReason::MaxTokens) if longest < usual => Err(BrainError::Spent(span)),
-        _ => Err(BrainError::Stopped("the answer was cut off".into())),
+        _ => Err(BrainError::CutOff),
     }
 }
 

@@ -321,7 +321,7 @@ impl Answer {
         // half a line must not be carried out
         if chunk.choices.iter().any(|choice| choice.finish_reason.as_deref() == Some("length")) {
             self.pending.clear();
-            return Err(BrainError::Stopped("the answer was cut off".into()));
+            return Err(BrainError::CutOff);
         }
         for text in chunk.choices.into_iter().filter_map(|choice| choice.delta.content) {
             self.pending += &text;

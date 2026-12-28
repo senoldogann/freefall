@@ -164,6 +164,7 @@ fn told(error: &BrainError) -> Option<Option<Why>> {
     let trouble = match error {
         BrainError::Status { trouble, .. } => trouble.clone(),
         BrainError::Stopped(_) | BrainError::Silent => Trouble::Unreachable,
+        BrainError::CutOff => return Some(None),
         _ => return None,
     };
     let status = if let Trouble::Status(status) = trouble { Some(status) } else { None };
@@ -171,10 +172,14 @@ fn told(error: &BrainError) -> Option<Option<Why>> {
     Some((trouble != Trouble::Declined).then(|| Why { kind: trouble.kind(), status }))
 }
 
-/// Remembers it as long as that key is kept. An old request may still be at it with the one before.
+/// Remembers it unless another key was kept since: an old request may still be at it with the one before. A key that is only taken back for a while comes again.
 fn remember(whose: &Whose, why: Option<Why>) {
-    if locked(&KEY).as_ref() == Some(whose) {
-        *locked(&LAST) = why.map(|why| (whose.clone(), why));
+    if locked(&KEY).as_ref().is_some_and(|kept| kept != whose) {
+        return;
+    }
+    let mut last = locked(&LAST);
+    if last.as_ref().is_none_or(|(of, _)| of == whose) {
+        *last = why.map(|why| (whose.clone(), why));
     }
 }
 
@@ -268,14 +273,18 @@ impl Thinkers {
         let whose = self.whose.clone();
         let (web, mut questions) = mpsc::unbounded_channel::<Question>();
         tokio::spawn(async move {
-            while let Some(Question { text, reply }) = questions.recv().await {
+            while let Some(Question { text, mut reply }) = questions.recv().await {
                 let (answer, whose) = (searcher.look_up(text), whose.clone());
                 tokio::spawn(async move {
-                    let found = answer.await;
+                    let found = tokio::select! {
+                        // what is told so late would be taken for news of a later question
+                        () = reply.closed() => return,
+                        found = answer => found,
+                    };
                     if let Some(why) = found.as_ref().map_or_else(told, |_| Some(None)) {
                         remember(&whose, why);
                     }
-                    reply.send(found.map_err(|error| error.to_string()))
+                    drop(reply.send(found.map_err(|error| error.to_string())));
                 });
             }
         });

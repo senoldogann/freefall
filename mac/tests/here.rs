@@ -263,6 +263,50 @@ fn the_app_he_names_opens_once_and_what_he_looks_at_is_read_now_and_then() {
     assert!(ahead("Telefonu kilitle", None, None, None).is_known && !ahead("Spotify uygulamasını sil", None, None, None).is_known);
 }
 
+/// What opens while the sentence grows word by word, as the app hears it, with this page before him.
+fn opened(sentence: &str, seen: Option<&speaking::Seen>) -> Option<(String, String)> {
+    let words: Vec<&str> = sentence.split_whitespace().collect();
+    (1..=words.len()).find_map(|count| {
+        let said = words[..count].join(" ");
+        ahead(&said, seen, Some(100), None).opens.map(|app| (said, app))
+    })
+}
+
+#[test]
+fn a_growing_sentence_opens_only_what_it_is_about_whatever_the_verb_will_be() {
+    let whatsapp = "net.whatsapp.WhatsApp";
+    for (sentence, at, app) in [
+        ("WhatsApp'tan Ali'ye geliyorum yaz", "WhatsApp'tan", whatsapp),
+        ("Spotify'da caz çal", "Spotify'da", "com.spotify.client"),
+        ("Notlar'da alışveriş listesini bul", "Notlar'da", "com.apple.mobilenotes"),
+        ("Spotify'ı aç", "Spotify'ı aç", "com.spotify.client"),
+        ("Bana WhatsApp mesajlarını oku", "Bana WhatsApp mesajlarını", whatsapp),
+    ] {
+        assert_eq!(opened(sentence, None), Some((at.to_owned(), app.to_owned())), "{sentence}");
+    }
+    // closing it would bring him home instead of back to where he was, and what he points at would be gone
+    for sentence in ["Spotify'ı kapat", "Spotify uygulamasını sil", "WhatsApp'ı kapat", "Buna WhatsApp'ta gördüm diye cevap yaz", "Bu fotoğrafı WhatsApp'tan Ali'ye gönder"] {
+        assert_eq!(opened(sentence, None), None, "{sentence}");
+    }
+}
+
+#[test]
+fn something_on_his_page_with_the_name_of_an_app_is_not_that_app() {
+    let tab = |label: &str| {
+        let item = json!({ "object": { "pid": 1, "id": 7, "is_app": false }, "role": "tab", "label": label, "value": "", "whole": null, "is_selected": false, "is_enabled": true, "is_focused": false, "is_web": false,
+            "frame": { "x": 0.0, "y": 0.0, "width": 80.0, "height": 40.0 } });
+        let mut screen = serde_json::to_value(freefall::core::screen::Screen::default()).expect("written");
+        (screen["bundle_id"], screen["items"]) = (json!("com.example.office"), json!([item]));
+        speaking::Seen { reply: BridgeReply::Screen { screen: serde_json::from_value(screen).expect("a page"), secrets: Vec::new(), is_still: true }, age: Duration::from_millis(300) }
+    };
+    let seen = tab("Notlar");
+    assert_eq!(opened("Notlar sekmesine geç", Some(&seen)), None);
+    assert!(ahead("Notlar sekmesine geç", Some(&seen), Some(300), None).is_known);
+    assert!(opened("Notlar sekmesine geç", None).is_some(), "nobody has seen his page");
+    // a name alone may be the beginning of anything
+    assert!(!ahead("Ekran Süresi", Some(&tab("Ekran Süresi")), Some(300), None).is_known);
+}
+
 #[tokio::test(start_paused = true)]
 async fn a_page_that_was_read_while_he_spoke_is_not_read_again() {
     let world = World::new();

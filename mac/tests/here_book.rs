@@ -8,6 +8,7 @@ mod phone;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 use freefall::bridge::{BridgeOp, BridgeReply};
 use freefall::companion::{FromApp, ToApp};
 use freefall::consent::Inquiry;
@@ -580,6 +581,20 @@ fn irreversible(action: Action) -> Entry {
         Action::Sending => entry("sending", "net.whatsapp.WhatsApp", "Ali", "Geliyorum", true, State::Pressed),
         Action::Alarm => entry("order", "Freefall", "", "06:41 alarmı", true, State::Pressed),
     }
+}
+
+#[tokio::test(start_paused = true)]
+async fn what_he_looked_at_before_the_question_is_not_what_he_looks_at_after_it() {
+    let world = World::new();
+    let mut book = Passing::default();
+    book.replace(vec![left_open(SENDING, vec![irreversible(Action::Sending)], jiff::Zoned::now().datetime())]).expect("written");
+    let mut mind = Voice::new(SENDING_LINES);
+    let screen = freefall::core::screen::Screen { app: "Eski Sayfa".into(), bundle_id: "com.example.old".into(), ..Default::default() };
+    let seen = freefall::here::speaking::Seen { reply: BridgeReply::Screen { screen, secrets: Vec::new(), is_still: true }, age: Duration::from_millis(300) };
+    let wish = Wish { id: "b2", words: SENDING, is_called: true, by_phrase: false, seen: Some(seen) };
+    let (kind, text, inquiries) = run(&world, Arc::new(Actions::default()), &wish, &mut mind, &mut book, Lasting::Kept, Trip::new(Cut::Never), true).await.expect("a last line");
+    assert!(inquiries.iter().any(|inquiry| inquiry.yes == "Yine de yap"), "{inquiries:?}");
+    assert!(kind == "done" && !mind.asked[0].contains("Eski Sayfa"), "{kind} {text}: {}", mind.asked[0]);
 }
 
 #[tokio::test(start_paused = true)]

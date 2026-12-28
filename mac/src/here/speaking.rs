@@ -12,7 +12,8 @@ use crate::core::action::{self, Action};
 use crate::core::catalog::{App, Catalog};
 use crate::core::conceal;
 use crate::core::guard::{self, Mode};
-use crate::core::screen::Screen;
+use crate::core::screen::{Screen, is_named};
+use crate::core::words::fold;
 use crate::watch::Until;
 
 /// A page that was read no longer ago than this is what he looks at while he speaks.
@@ -70,6 +71,30 @@ pub struct Hearing<'a> {
     pub opened: Option<&'a str>,
 }
 
+/// What he points at is on the page before him, so that has to stay. "Bu akşam" costs only the time that was to be saved.
+const POINTING: [&str; 21] = [
+    "bu", "bunu", "buna", "bunun", "bunda", "bundan", "bunlari", "bunlara", "burada", "buradaki", "buradan", "buraya", "burayi", "su", "sunu", "suna", "sunun", "sundan", "surada", "suradaki", "oradaki",
+];
+/// A name with one of these is where something is to be done, whatever the verb will be.
+const WHERE: [&str; 8] = ["de ", "da ", "te ", "ta ", "den ", "dan ", "ten ", "tan "];
+
+/// Whether the app he names can open although the verb is still to come, as always in Turkish: he may want it closed or removed, or mean something of that name on
+/// his page. The service does not ask this yet and opens it at once.
+fn may_open_now(app: &App, words: &str, page: Option<&Screen>, catalog: &Catalog) -> bool {
+    let folded = fold(words);
+    if folded.split_whitespace().any(|word| POINTING.contains(&word)) {
+        return false;
+    }
+    let names = [Some(app.name.as_str()), catalog.name(&app.bundle_id)];
+    if page.is_some_and(|page| page.items.iter().any(|item| !item.role.is_passive() && item.is_enabled && names.iter().flatten().any(|name| is_named(item, name)))) {
+        return false;
+    }
+    let Some((before, last)) = words.trim_end().rsplit_once(char::is_whitespace).or(Some(("", words))) else { return false };
+    let last = fold(last);
+    let is_named_before = catalog.mentioned(before).is_some_and(|named| named.bundle_id == app.bundle_id);
+    if is_named_before { !last.trim_start().starts_with("uygulama") } else { WHERE.iter().any(|ending| last.ends_with(ending)) }
+}
+
 #[derive(Debug, Default, PartialEq, Serialize)]
 pub struct Next {
     /// Nobody has to think about what he has said so far, so nobody waits long whether more comes.
@@ -84,9 +109,10 @@ pub fn next(hearing: &Hearing<'_>, catalog: &Catalog) -> Next {
     let Hearing { words, mode, seen, since_look, opened } = hearing;
     // also what he has to agree to first: an app that is to be removed is not opened for it
     let lines = abilities::known(words, &[], catalog).or_else(|| abilities::opening(words, &[], catalog));
-    let is_named = || words.split_whitespace().count() > 1 && seen.and_then(|seen| seen.page(words)).is_some_and(|page| abilities::at_hand(words, page).is_some());
-    let is_known = super::known(words, *mode, catalog).is_some() || (lines.is_none() && is_named());
-    if let Some(app) = to_open(words, lines.as_deref(), *opened, catalog) {
+    let page = seen.and_then(|seen| seen.page(words));
+    let is_on_his_page = lines.is_none() && page.is_some_and(|page| abilities::is_told_to_press(words, page));
+    let is_known = is_on_his_page || super::known(words, *mode, catalog).is_some();
+    if let Some(app) = to_open(words, lines.as_deref(), *opened, catalog).filter(|app| !is_on_his_page && may_open_now(app, words, page, catalog)) {
         let bundle_id = app.bundle_id.clone();
         return Next { is_known, opens: Some(bundle_id.clone()), op: Some(BridgeOp::Open { bundle_id, link: None }) };
     }

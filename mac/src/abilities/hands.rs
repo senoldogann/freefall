@@ -36,21 +36,33 @@ pub fn at_hand(said: &str, screen: &Screen) -> Option<Vec<String>> {
     if guard::is_closed(screen) {
         return None;
     }
+    told_to_press(said, screen).unwrap_or_else(|| {
+        // the name alone, if it is all that stands there
+        let bare = said.trim_matches(|letter: char| letter.is_whitespace() || ".,!?".contains(letter));
+        only(screen, |item| is_named(item, bare)).map(press)
+    })
+}
+
+/// The same while he still speaks. Turkish names the thing first, so a name alone may be the beginning of anything.
+pub fn is_told_to_press(said: &str, screen: &Screen) -> bool {
+    !guard::is_closed(screen) && told_to_press(said, screen).flatten().is_some()
+}
+
+/// `None` if he does not say what to do with it.
+fn told_to_press(said: &str, screen: &Screen) -> Option<Option<Vec<String>>> {
     let [pressing, opening, closing] = &*WAYS;
     let named = |habits: &[Habit]| habit::recall(habits, said, &[]).and_then(|(_, lines)| action::all_quoted(&lines[0]).pop());
     if let Some(name) = named(closing) {
         // of what is no switch nobody knows what closes it
-        return switch(&name, screen).map(|item| set(item, false));
+        return Some(switch(&name, screen).map(|item| set(item, false)));
     }
     if let Some(name) = named(opening) {
-        return switch(&name, screen).map(|item| set(item, true)).or_else(|| called(&name, screen).map(press));
+        return Some(switch(&name, screen).map(|item| set(item, true)).or_else(|| called(&name, screen).map(press)));
     }
     if let Some(name) = named(pressing) {
-        return called(&name, screen).map(press);
+        return Some(called(&name, screen).map(press));
     }
-    // the name alone, if it is all that stands there
-    let bare = said.trim_matches(|letter: char| letter.is_whitespace() || ".,!?".contains(letter));
-    only(screen, |item| is_named(item, bare)).map(press)
+    None
 }
 
 /// What has this name, or begins with it as the row of a talk does. "Sil" is not "Sil: Helsinki": what cannot be undone is pressed only

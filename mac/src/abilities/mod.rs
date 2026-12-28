@@ -26,7 +26,7 @@ use std::sync::LazyLock;
 use jiff::civil::DateTime;
 
 pub use apps::Which;
-pub use hands::at_hand;
+pub use hands::{at_hand, is_told_to_press};
 
 use crate::ax::AxError;
 use crate::core::action::{self, Action};

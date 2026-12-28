@@ -606,3 +606,17 @@ fn why_nobody_answered_is_known_until_somebody_does_or_the_key_is_another() {
     assert_eq!(last(done(&request("a6", WORDS, nothing_left))).0, "failed");
     assert_eq!((trouble(), server.count()), (empty, 5));
 }
+
+#[test]
+fn an_answer_that_was_cut_off_came_all_the_same() {
+    // the other tests have had trouble with theirs
+    const KEY: &str = "sk-ant-api03-invented-for-a-long-answer";
+    let _serial = one_at_a_time();
+    let server = Server::new(|_| match claude_says("answer \"15 Ma") {
+        Play::Says(text) => Play::Says(text.replace("end_turn", "max_tokens")),
+        hangs => hangs,
+    });
+    assert!(open(&folder()) && keep("claude_key", KEY));
+    assert_eq!(last(done(&request("a1", WORDS, claude(server.port)))).0, "failed");
+    assert!(server.count() == 1 && trouble().is_null(), "{}", trouble());
+}

@@ -37,6 +37,9 @@ pub enum BrainError {
     Start(std::io::Error),
     #[error("the model stopped before answering: {0}")]
     Stopped(String),
+    /// It answered, and was not done when it had said as much as it may.
+    #[error("the answer was cut off")]
+    CutOff,
     #[error("the model went silent")]
     Silent,
     #[error("the model reported an error: {0}")]
@@ -68,7 +71,7 @@ impl BrainError {
             #[cfg(feature = "direct")]
             Self::NotKept => Trouble::NotKept,
             Self::Refused(why) if crate::core::provider::is_declined(why) => Trouble::Declined,
-            Self::Stopped(_) | Self::Silent | Self::Refused(_) => Trouble::Unreachable,
+            Self::Stopped(_) | Self::CutOff | Self::Silent | Self::Refused(_) => Trouble::Unreachable,
         }
     }
 }
