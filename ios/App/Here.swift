@@ -21,6 +21,8 @@ final class Here {
     var place: () throws -> BookPlace = { throw BookPlace.Trouble.noFolder("none") }
     /// Gives the engine the key and says who is to think. Nil if nobody can be asked.
     var thinker: () -> OwnMind.Wire? = { nil }
+    /// Whom it asks. Nil if nobody can be asked.
+    var provider: () -> Provider? = { nil }
     /// For the log. Nothing of a request is in it.
     var onNote: (String) -> Void = { _ in }
     /// Where the made-up model of a test answers. Nobody else is asked yet.
@@ -131,6 +133,8 @@ final class Here {
     func listens(mode: TrustMode) {
         ahead = Ahead()
         hears("", mode: mode)
+        // the first question goes over it
+        if request == nil, isAlone(), rehearsedModel == nil, let provider = provider() { _ = freefall_here_dial(provider.rawValue) }
     }
 
     /// He has said so much and goes on. What can be done already is done, and whoever listens is told if nobody has to think about it.

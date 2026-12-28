@@ -224,6 +224,7 @@ final class Assistant {
         here.apps = { [ownWay] in await ownWay.apps() }
         here.place = { try BookPlace.open(folder: .applicationSupportDirectory.appending(path: "Agent"), entry: .keychain) }
         here.thinker = { [mind] in mind.prepare() }
+        here.provider = { [mind] in mind.canThink ? mind.choice.provider : nil }
         mind.openBook = { [here] in here.openBook() }
         here.onNote = { [link] in link.send(.note($0)) }
         memory.onCorrection = { [weak self] in self?.link.send(.memory($0)) }

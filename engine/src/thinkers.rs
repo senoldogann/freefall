@@ -4,6 +4,7 @@
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError};
+use std::time::Instant;
 
 use freefall::brain::{self, Brain, DOLLAR, Endpoint, Limits, Place, Purse, Thinker, Till};
 use freefall::consent::{self, Judge};
@@ -14,7 +15,7 @@ use freefall::store::Spent;
 use freefall::web::{Question, Searcher, Web};
 use tokio::runtime::Runtime;
 use tokio::sync::mpsc;
-use tracing::warn;
+use tracing::{info, warn};
 
 /// Stands in every key of a test.
 const INVENTED: &str = "invented";
@@ -122,6 +123,20 @@ pub fn check_key(provider: &str, key: Option<&str>, port: Option<u16>, tell: imp
         tell(&serde_json::to_string(&line).unwrap_or_else(|_| r#"{"type":"refused","kind":"unreachable","status":null,"text":""}"#.into()));
     };
     std::thread::Builder::new().name("key".into()).spawn(check).is_ok()
+}
+
+/// Opens the line to the provider, so that the first question does not wait for that. `false` if there is no such provider here.
+pub fn dial(provider: &str) -> bool {
+    let Some((provider, runtime)) = named(provider).zip(runtime()) else { return false };
+    runtime.spawn(async move {
+        let start = Instant::now();
+        match Brain::dial(provider).await {
+            Ok(()) => info!(ms = start.elapsed().as_millis(), "the line to whoever thinks is open"),
+            // the question opens one itself then
+            Err(error) => warn!(%error, "the line to whoever thinks did not open"),
+        }
+    });
+    true
 }
 
 /// Everybody who thinks about one request.

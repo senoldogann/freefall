@@ -15,6 +15,8 @@ use std::time::Duration;
 use tracing::warn;
 
 use crate::core::account::Allowance;
+#[cfg(feature = "direct")]
+use crate::core::provider::Provider;
 use crate::core::provider::{Choice, Secret, Trouble};
 
 pub use chat::{Endpoint, models};
@@ -171,6 +173,15 @@ impl Brain {
             Self::Direct(_) => true,
             Self::Other(_) => true,
             Self::Nobody { .. } => false,
+        }
+    }
+
+    /// Opens the line to this provider while nobody has a question yet, which costs nothing. A question within the next minute goes over it.
+    #[cfg(feature = "direct")]
+    pub async fn dial(provider: Provider) -> Result<(), BrainError> {
+        match provider.base() {
+            None => direct::dial().await,
+            Some(base) => chat::dial(base).await,
         }
     }
 

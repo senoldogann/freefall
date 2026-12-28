@@ -26,6 +26,10 @@ bool freefall_here_key(const char *provider, const uint8_t *key, size_t length);
 /// status, wait, limit, no_credit, unreachable, declined; `status` is null for all but the first. Of Claude only the models are named whose price is known.
 bool freefall_here_models(const char *provider, const uint8_t *key, size_t length, freefall_here_tell tell, void *context);
 
+/// Opens the line to a provider when the owner begins to speak, so that the first question does not wait for that. No key and nothing of his is sent, and it
+/// costs nothing. It returns at once and may be called again and again: a line that is open is used again. False: there is no such provider here.
+bool freefall_here_dial(const char *provider);
+
 /// What thinking has cost today in whole cents, rounded up. An answer that is still coming in counts as much as it may cost. -1: nobody can read
 /// that, or the book is not open. It returns at once.
 int64_t freefall_here_spent(void);

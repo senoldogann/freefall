@@ -482,6 +482,12 @@ async fn refusal(response: Response) -> BrainError {
     BrainError::Status { status, body, trouble }
 }
 
+/// Opens the line to a provider before there is a question, without a key and whatever is answered.
+#[cfg(feature = "direct")]
+pub async fn dial(base: &str) -> Result<(), BrainError> {
+    client()?.head(base).timeout(SILENCE).send().await.map(drop).map_err(stopped)
+}
+
 /// The names of the models a key may use, which also shows whether the key is right.
 pub async fn models(base: &str, key: Option<&Secret>) -> Result<Vec<String>, BrainError> {
     let client = client()?;
