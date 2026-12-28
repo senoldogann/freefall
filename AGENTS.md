@@ -74,7 +74,8 @@ passed on the phone.
   (`mac/src/remote.rs`), and in the network at home the phone has to show the certificate of the pairing (`mac/src/neighbour.rs`);
   `lab <UDID> home` tries that way alone. A new pairing is made on a cable only: `freefall introduce --phone <UDID>`, when the log says
   `pairing_not_verified`. The phone answers that to a Mac it does not know (measured 2026-12-27).
-- Build output lives in `~/Library/Caches/freefall`, never in the project.
+- Build output lives in `~/Library/Caches/freefall`, never in the project. Checkouts that share a target folder there can get the build of each other: cargo takes
+  it for its own if the files here are older. `touch mac/src/lib.rs mac/tests/*.rs` before tests that count.
 - An unsigned rebuild loses the Keychain items and the local network permission of the service.
 - Plans, habits, facts and usage are sealed with a key from the Keychain. If it is refused, sign the program; a new key in its
   place would cost the owner everything that is remembered.
