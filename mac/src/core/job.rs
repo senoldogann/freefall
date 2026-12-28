@@ -628,6 +628,12 @@ impl Job {
         self.part(number).map(|part| (self.fill_each(&part.there), self.fill_each(&part.gone))).unwrap_or_default()
     }
 
+    /// What of the first was read by an earlier part. The rest stands in his own words, or in those of whoever made the plan of them.
+    pub fn found(&self, number: usize) -> Vec<String> {
+        let texts = self.part(number).map(|part| part.there.iter().filter(|text| !named(text).is_empty()).cloned().collect::<Vec<_>>()).unwrap_or_default();
+        self.fill_each(&texts)
+    }
+
     /// What a part has left behind that may have worked.
     pub fn traces(&self, number: usize) -> Vec<&Entry> {
         self.ledger.iter().filter(|entry| entry.step.part == Some(number) && entry.state != ledger::State::Absent).collect()

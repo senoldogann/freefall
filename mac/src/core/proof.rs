@@ -44,6 +44,11 @@ pub fn holds(screen: &Screen, text: &str) -> bool {
     screen.items.iter().any(|item| item.role != Role::Search && !is_found_nothing(screen, item) && says(item, text))
 }
 
+/// Whether something of this name is a thing on the page and not only spoken of there: "Bunları da sevebilirsin: Süt" is no milk.
+pub fn lists(screen: &Screen, name: &str) -> bool {
+    screen.items.iter().any(|item| item.role != Role::Search && fold(&item.text()).starts_with(&fold(name)))
+}
+
 /// How much of something, as recipes and lists have it. Anything else behind a name, such as a time, a day or a sum of money, belongs to it.
 const MEASURES: [&str; 27] = [
     "adet", "tane", "gr", "gram", "kg", "kilo", "ml", "lt", "litre", "paket", "kutu", "sise", "kavanoz", "kasik", "kasig", "bardak", "bardag", "fincan", "dis", "demet", "dilim", "bas", "avuc", "tutam", "tbsp", "tsp", "cup",

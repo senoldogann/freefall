@@ -28,6 +28,8 @@ pub struct Proof {
     gone: Vec<String>,
     /// The heading of the page on which the thing stood before. Empty if nobody knows.
     place: String,
+    /// What of `there` was read in another app and not said by him. It may stand here in another amount.
+    found: Vec<String>,
     /// Nothing was to be done for good, so that what stands in the fields of the thing itself counts as well.
     is_kept: bool,
     /// The phone took the press. If not, it takes more to show that something came of it.
@@ -61,7 +63,7 @@ impl Proof {
         // once an answer got lost, what was read before shows nothing about it, and nor does what came before the step for good
         let first = traces.iter().rposition(|entry| entry.step.is_final).unwrap_or_default();
         let said = traces.iter().skip(if is_certain { first } else { traces.len() }).filter(|entry| !entry.after.is_empty()).map(|entry| (entry.step.content.clone(), entry.after.clone())).collect();
-        Some(Self { app: part.app.clone(), goal, there, gone, place, is_kept: !part.is_final && last.is_none(), is_pressed, is_searched_for, said })
+        Some(Self { app: part.app.clone(), goal, there, gone, place, found: job.found(number), is_kept: !part.is_final && last.is_none(), is_pressed, is_searched_for, said })
     }
 
     /// What Claude is asked if code does not find the place.
@@ -73,7 +75,7 @@ impl Proof {
             format!(
                 "that shows whether it is true; {} may stand there. Then write answer \"words\" with the words on the page that show that it was done, copied letter by letter. If the page shows that it was not done, or you do not find it at once, write fail. ",
                 listed(&self.there)
-            ) + if self.is_kept { ITS_OWN_WAY } else { "" }
+            ) + if self.may_differ() { ITS_OWN_WAY } else { "" }
                 + &self.memory()
         };
         format!("only look and change nothing. Somebody says that this was done: \"{}\". Lead {} to the page {end}", self.goal, self.app)
@@ -109,9 +111,14 @@ impl Proof {
     /// Whether somebody who was led there has read it on the page. After a lost answer his word is not enough: he may have
     /// read something older.
     fn is_quoted(&self, screen: &Screen, quote: &str) -> bool {
-        let is_there = self.there.iter().any(|text| proof::holds(screen, text)) || (self.is_kept && self.there.iter().all(|text| proof::holds(screen, proof::without_amount(text))));
+        let is_there_somehow = |text: &String| proof::holds(screen, text) || (self.found.contains(text) && proof::lists(screen, proof::without_amount(text)));
+        let is_there = self.there.iter().any(|text| proof::holds(screen, text)) || (self.may_differ() && self.there.iter().all(is_there_somehow));
         let is_about_it = is_there && !self.gone.iter().any(|text| proof::holds(screen, text));
         (self.is_kept || self.is_pressed) && is_about_it && !self.is_unsent(screen) && proof::is_quote(screen, quote, self.is_kept)
+    }
+
+    fn may_differ(&self) -> bool {
+        self.is_kept && !self.found.is_empty()
     }
 
     fn is_unsent(&self, screen: &Screen) -> bool {
@@ -321,13 +328,14 @@ fn verdict(found: Result<bool, Stop>) -> Result<Outcome, AgentError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::core::job;
     use crate::core::screen::tests::page;
 
     #[test]
     fn what_the_app_said_then_does_not_count_against_what_it_says_now() {
         let texts = |list: &[&str]| list.iter().map(|text| (*text).to_owned()).collect::<Vec<_>>();
         let said = vec![("Gönder".to_owned(), texts(&["Mesaj gönderildi"]))];
-        let proof = Proof { app: "Mail".into(), goal: String::new(), there: texts(&["Ali", "Geliyorum"]), gone: Vec::new(), place: String::new(), is_kept: false, is_pressed: true, is_searched_for: false, said };
+        let proof = Proof { app: "Mail".into(), goal: String::new(), there: texts(&["Ali", "Geliyorum"]), found: Vec::new(), gone: Vec::new(), place: String::new(), is_kept: false, is_pressed: true, is_searched_for: false, said };
         let quote = "Mesaj gönderildi";
         assert!(proof.was_said(&page(&[(48, 0, "Gelen Kutusu", "")]), quote));
         assert!(!proof.was_said(&page(&[(48, 0, "İleti gönderilemedi", "")]), quote));
@@ -336,7 +344,7 @@ mod tests {
 
     #[test]
     fn only_what_was_not_done_for_good_may_be_there_in_its_own_way() {
-        let proof = |is_kept, there: &[&str]| Proof { app: "Listem".into(), goal: "ekle".into(), there: there.iter().map(|text| (*text).to_owned()).collect(), gone: Vec::new(), place: String::new(), is_kept, is_pressed: true, is_searched_for: false, said: Vec::new() };
+        let proof = |is_kept, there: &[&str]| Proof { app: "Listem".into(), goal: "ekle".into(), there: there.iter().map(|text| (*text).to_owned()).collect(), found: there.iter().map(|text| (*text).to_owned()).collect(), gone: Vec::new(), place: String::new(), is_kept, is_pressed: true, is_searched_for: false, said: Vec::new() };
         let list = page(&[(48, 0, "Haftalık Liste", ""), (47, 0, "Zeytinyağı, 1 şişe", ""), (47, 1, "Sarımsak, 1 baş", ""), (47, 2, "Kira, 12.000 TL", "")]);
         let oil: &[&str] = &["Zeytinyağı, 2 yemek kaşığı", "Sarımsak, 3 diş"];
         assert!(proof(true, oil).request().contains(ITS_OWN_WAY) && !proof(false, oil).request().contains(ITS_OWN_WAY));
@@ -346,5 +354,22 @@ mod tests {
         for exact in ["12.500 TL", "Kira, 12.500 TL", "Kira, 15:00", "Kira, 29 Aralık", "Kira 7, 2 adet", "Kira, 2 adet, 15:00", "Kira, 2 adet 90 TL", "Kira, 2 adet salı"] {
             assert!(!proof(true, &[exact]).is_quoted(&list, "Kira, 12.000 TL"), "{exact}");
         }
+    }
+
+    /// Holes that somebody else found in the rule: what he said himself, and a name that stands only in a suggestion.
+    #[test]
+    fn his_own_amount_and_a_suggestion_do_not_pass() {
+        let list = page(&[(48, 0, "Haftalık Liste", ""), (47, 0, "Süt, 1 litre", ""), (47, 1, "Bunları da sevebilirsin: Zeytinyağı", "")]);
+        let proof = |lines: &[&str]| {
+            let lines: Vec<String> = lines.iter().map(|line| (*line).to_owned()).collect();
+            let parts = job::read(&lines, &|app| app == "Listem" || app == "Tarifim").expect("parts");
+            let job = Job::new("a", "listeye ekle", false, parts, "2026-12-28T10:00:00".parse().expect("a time"));
+            let last = lines.len();
+            Proof::of(&if last > 1 { job.kept(1, "malzeme", &["Süt, 2 litre".into()]) } else { job }, last).expect("a proof")
+        };
+        assert!(!proof(&["part 1 \"listeye Süt, 2 litre ekle\" in \"Listem\" proof \"Süt, 2 litre\""]).is_quoted(&list, "Süt, 1 litre"), "he said two");
+        assert!(proof(&["part 1 \"malzemeleri bul\" in \"Tarifim\" gives malzeme", "part 2 \"listeye {malzeme} ekle\" in \"Listem\" after 1 proof \"{malzeme}\""]).is_quoted(&list, "Süt, 1 litre"), "a recipe did");
+        let suggested = Proof { found: vec!["Zeytinyağı, 2 yemek kaşığı".into()], there: vec!["Zeytinyağı, 2 yemek kaşığı".into()], ..proof(&["part 1 \"listeye Süt, 2 litre ekle\" in \"Listem\" proof \"Süt, 2 litre\""]) };
+        assert!(!suggested.is_quoted(&list, "Bunları da sevebilirsin: Zeytinyağı"));
     }
 }
