@@ -39,6 +39,18 @@ pub fn holds(screen: &Screen, text: &str) -> bool {
     screen.items.iter().any(|item| item.role != Role::Search && !is_found_nothing(screen, item) && says(item, text))
 }
 
+/// How much of something, as recipes and lists have it. Anything else behind a name, such as a time, a day or a sum of money, belongs to it.
+const MEASURES: [&str; 27] = [
+    "adet", "tane", "gr", "gram", "kg", "kilo", "ml", "lt", "litre", "paket", "kutu", "sise", "kavanoz", "kasik", "kasig", "bardak", "bardag", "fincan", "dis", "demet", "dilim", "bas", "avuc", "tutam", "tbsp", "tsp", "cup",
+];
+
+/// "Zeytinyağı" of "Zeytinyağı, 2 yemek kaşığı": the list of another app may have a bottle of it.
+pub fn without_amount(text: &str) -> &str {
+    let Some((name, amount)) = text.split_once(',') else { return text };
+    let is_amount = amount.trim().starts_with(|sign: char| sign.is_ascii_digit()) && fold(amount).split_whitespace().any(|word| MEASURES.iter().any(|measure| word == *measure || (measure.len() > 3 && word.starts_with(measure))));
+    if is_amount && !name.contains(|sign: char| sign.is_ascii_digit()) { name } else { text }
+}
+
 /// With which a search says that there is nothing: "“süt” için sonuç yok" names what is not there.
 const NOTHING: [&str; 7] = [" sonuc yok ", " bulunamadi ", " bulamadik ", " sonuc bulunamadi ", " no results ", " nothing found ", " ei tuloksia "];
 

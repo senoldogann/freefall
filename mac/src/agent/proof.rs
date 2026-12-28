@@ -109,7 +109,8 @@ impl Proof {
     /// Whether somebody who was led there has read it on the page. After a lost answer his word is not enough: he may have
     /// read something older.
     fn is_quoted(&self, screen: &Screen, quote: &str) -> bool {
-        let is_about_it = self.there.iter().any(|text| proof::holds(screen, text)) && !self.gone.iter().any(|text| proof::holds(screen, text));
+        let is_there = self.there.iter().any(|text| proof::holds(screen, text)) || (self.is_kept && self.there.iter().all(|text| proof::holds(screen, proof::without_amount(text))));
+        let is_about_it = is_there && !self.gone.iter().any(|text| proof::holds(screen, text));
         (self.is_kept || self.is_pressed) && is_about_it && !self.is_unsent(screen) && proof::is_quote(screen, quote, self.is_kept)
     }
 
@@ -335,7 +336,15 @@ mod tests {
 
     #[test]
     fn only_what_was_not_done_for_good_may_be_there_in_its_own_way() {
-        let proof = |is_kept| Proof { app: "Listem".into(), goal: "ekle".into(), there: vec!["Zeytinyağı, 2 yemek kaşığı".into()], gone: Vec::new(), place: String::new(), is_kept, is_pressed: false, is_searched_for: false, said: Vec::new() };
-        assert!(proof(true).request().contains(ITS_OWN_WAY) && !proof(false).request().contains(ITS_OWN_WAY));
+        let proof = |is_kept, there: &[&str]| Proof { app: "Listem".into(), goal: "ekle".into(), there: there.iter().map(|text| (*text).to_owned()).collect(), gone: Vec::new(), place: String::new(), is_kept, is_pressed: true, is_searched_for: false, said: Vec::new() };
+        let list = page(&[(48, 0, "Haftalık Liste", ""), (47, 0, "Zeytinyağı, 1 şişe", ""), (47, 1, "Sarımsak, 1 baş", ""), (47, 2, "Kira, 12.000 TL", "")]);
+        let oil: &[&str] = &["Zeytinyağı, 2 yemek kaşığı", "Sarımsak, 3 diş"];
+        assert!(proof(true, oil).request().contains(ITS_OWN_WAY) && !proof(false, oil).request().contains(ITS_OWN_WAY));
+        assert!(proof(true, oil).is_quoted(&list, "Zeytinyağı, 1 şişe"));
+        assert!(!proof(false, oil).is_quoted(&list, "Zeytinyağı, 1 şişe"), "what is done for good has to be there to the letter");
+        assert!(!proof(true, &["Zeytinyağı, 2 yemek kaşığı", "Kabak, 2 adet"]).is_quoted(&list, "Zeytinyağı, 1 şişe"), "one of them is missing");
+        for exact in ["12.500 TL", "Kira, 12.500 TL", "Kira, 15:00", "Kira, 29 Aralık", "Kira 7, 2 adet"] {
+            assert!(!proof(true, &[exact]).is_quoted(&list, "Kira, 12.000 TL"), "{exact}");
+        }
     }
 }
