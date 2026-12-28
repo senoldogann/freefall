@@ -7,6 +7,7 @@
 use std::collections::HashSet;
 
 use super::words::fold;
+use super::stakes;
 use crate::ax::{Element, ObjectRef, Rect, traits};
 
 /// `XCUIElementType` numbers of what takes text.
@@ -19,8 +20,8 @@ const HIDDEN: &str = "••••";
 /// What a secret field shows instead of its content. Whether there is something in it is all anybody needs to know.
 pub const FILLED: &str = "(filled)";
 
-const SECRET_WORDS: [&str; 14] =
-    ["parola", "sifre", "password", "passwort", "salasana", "losenord", "pin", "tunnusluku", "cvv", "cvc", "guvenlik kodu", "security code", "dogrulama kodu", "verification code"];
+const SECRET_WORDS: [&str; 17] =
+    ["parola", "sifre", "password", "passwort", "salasana", "losenord", "pin ", "pinin", "pinkoodi", "pincode", "tunnusluku", "cvv", "cvc", "guvenlik kodu", "security code", "dogrulama kodu", "verification code"];
 
 /// Words next to which a short number is a code.
 const CODE_WORDS: [&str; 9] = [" kod", " code", " sifre", " parola", " otp", " pin ", " dogrulama", " onay kod", " tek kullanimlik"];
@@ -68,7 +69,7 @@ pub fn conceal(elements: Vec<Element>, known: &mut Secrets, may_show_codes: bool
     known.places = secrets.iter().map(|(_, frame)| *frame).collect();
     known.fields.extend(secrets.into_iter().map(|(field, _)| field));
     let hide = |element: Element| {
-        let is_hidden = known.contains(&element.object) || (has_secret && is_input(&element) && !(is_address(&element) && is_site(&element.value)));
+        let is_hidden = known.contains(&element.object) || (has_secret && is_input(&element) && !(is_address(&element) && is_site(&element.value)) && !stakes::is_amount(&element.label, &element.value));
         let (value, value_masked) = match (is_hidden, element.value.is_empty()) {
             (true, false) => (FILLED.to_owned(), false),
             (true, true) => (String::new(), false),
@@ -144,7 +145,7 @@ fn masked_numbers(text: &str, may_show_codes: bool) -> (String, bool) {
     let (mut at, mut masked) = (0, false);
     while at < characters.len() {
         let is_start = at == 0 || !characters[at - 1].is_alphanumeric();
-        if is_start && let Some((length, instead)) = iban(&characters[at..]).or_else(|| card(&characters[at..])).or_else(|| if is_about_code { code(&characters[at..]) } else { None }) {
+        if is_start && let Some((length, instead)) = iban(&characters[at..]).or_else(|| card(&characters[at..])).or_else(|| if is_about_code { code(&characters[at..]) } else { None }).filter(|(length, _)| !is_sum(&characters, at, at + length)) {
             shown.push_str(&instead);
             at += length;
             masked = true;
@@ -229,6 +230,15 @@ fn iban(text: &[char]) -> Option<(usize, String)> {
     let is_boundary = |count: usize| count == 34 || text.get(ends[count - 1]).is_none_or(|next| !next.is_ascii_alphanumeric() || (next.is_ascii_lowercase() && !is_small(count)));
     let count = (15..=found.len()).rev().find(|&count| is_boundary(count) && (!is_small(count) || check(&found[..count]) == 1))?;
     Some((ends[count - 1], format!("{}{}{}", found[0], found[1], last_four(&found[..count]))))
+}
+
+/// "Kodunu girdin, toplam 1250 TL": with a currency beside it a number is no code, and he has to hear the sum.
+fn is_sum(text: &[char], from: usize, to: usize) -> bool {
+    let is_space = |c: &&char| c.is_whitespace();
+    let after: String = text[to..].iter().skip_while(is_space).take_while(|c| c.is_alphabetic()).collect();
+    let next = text[to..].iter().find(|c| !c.is_whitespace());
+    let last = text[..from].iter().rev().find(|c| !c.is_whitespace());
+    stakes::names_a_currency(&after) || [next, last].into_iter().flatten().any(|c| stakes::is_sign(*c))
 }
 
 /// Four to eight digits on their own, "123-456" and "G-123456" too.

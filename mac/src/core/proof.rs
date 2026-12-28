@@ -7,9 +7,9 @@ use super::words::fold;
 const UNSENT: [&str; 6] = [" taslak ", " draft ", " gonderilemedi ", " iletilmedi ", " gonderilmedi ", " not delivered "];
 
 /// With which an app says that something did not work.
-const FAILED: [&str; 14] = [
+const FAILED: [&str; 17] = [
     " iletilmedi ", " gonderilmedi ", " basarisiz ", " hata olustu ", " sorun olustu ", " tekrar deneyin ", " lutfen baska ", " not delivered ", " failed ", " couldn t ", " could not ", " try again ", " no longer available ",
-    " choose another ",
+    " choose another ", " doldu ", " tukendi ", " musait degil ",
 ];
 /// The end of "could not be done": "gönderilemedi", "alınamadı".
 const COULD_NOT: [&str; 2] = ["emedi", "amadi"];
@@ -150,6 +150,26 @@ pub fn says_it_failed(screen: &Screen, before: &[String], written: &[String]) ->
     new_words(screen, before).iter().any(|text| is_failure(text, written))
 }
 
+/// What an app has said that did not work, and what it went on offering on the same page.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Rejection {
+    pub said: String,
+    pub offers: Vec<String>,
+}
+
+impl Rejection {
+    /// Whether this is gone, and did not only fail once: "bir sorun oluştu, tekrar deneyin" beside a time that can still be chosen says nothing.
+    pub fn is_of(&self, what: &str) -> bool {
+        let names = |text: &String| fold(text).contains(&fold(what));
+        names(&self.said) && !self.offers.iter().any(names)
+    }
+}
+
+/// What can be chosen or pressed on a page.
+pub fn offers(screen: &Screen) -> Vec<String> {
+    screen.items.iter().filter(|item| item.is_enabled && !item.role.is_passive() && !item.role.takes_text()).map(Item::text).collect()
+}
+
 /// What the app says that did not work, and did not say before.
 pub fn failures(screen: &Screen, before: &[String], written: &[String]) -> Vec<String> {
     new_words(screen, before).into_iter().filter(|text| is_failure(text, written)).collect()
@@ -263,10 +283,10 @@ mod tests {
     #[test]
     fn an_app_says_in_many_words_that_it_did_not_work() {
         let fails = |text: &str| says_it_failed(&page(&[(48, 0, text, "")]), &[], &[]);
-        for text in ["13:30 az önce başka bir hastaya verildi. Lütfen başka bir saat seç.", "Ödeme alınamadı", "Randevu oluşturulamadı.", "Bir sorun oluştu, tekrar deneyin", "This time is no longer available", "Please try again later"] {
+        for text in ["13:30 az önce başka bir hastaya verildi. Lütfen başka bir saat seç.", "Ödeme alınamadı", "Randevu oluşturulamadı.", "Bir sorun oluştu, tekrar deneyin", "This time is no longer available", "Please try again later", "15:00 az önce doldu", "Bu saat artık müsait değil", "Kontenjan tükendi"] {
             assert!(fails(text), "{text}");
         }
-        for text in ["Randevun alındı", "13:30, Dt. Selin Uyar", "Sipariş verildi", "Başka bir randevu al", "Onay SMS'i gönderildi", "Adana'da hava"] {
+        for text in ["Randevun alındı", "13:30, Dt. Selin Uyar", "Sipariş verildi", "Başka bir randevu al", "Onay SMS'i gönderildi", "Adana'da hava", "Doluluk oranı yüzde 40"] {
             assert!(!fails(text), "{text}");
         }
     }
@@ -280,5 +300,15 @@ mod tests {
         for text in ["Süt ürünleri", "Süt tükendi", "Süt için sonuç yok", "Süt, 1 litre, Son Silinenler", "Sütlaç, 1 kase", "Bunları da sevebilirsin: Süt"] {
             assert!(!lists(&row(text), "Süt"), "{text}");
         }
+    }
+
+    /// Something went wrong once, and the time can still be chosen: then it is tried again and not given up for a later one.
+    #[test]
+    fn what_an_app_still_offers_is_not_gone() {
+        let refusal = |offers: &[&str]| Rejection { said: "13:30 alınamadı, tekrar deneyin".into(), offers: offers.iter().map(|offer| (*offer).to_owned()).collect() };
+        assert!(refusal(&["14:15", "Onayla"]).is_of("13:30") && !refusal(&["13:30", "14:15"]).is_of("13:30") && !refusal(&[]).is_of("14:15"));
+        // what he looked for himself is offered by nobody
+        let page = page(&[(45, 0, "Ara", "13:30"), (49, 0, "Not", "13:30"), (9, 0, "14:15", ""), (48, 0, "13:30 az önce doldu", "")]);
+        assert_eq!(offers(&page).iter().map(|offer| offer.trim()).collect::<Vec<_>>(), ["14:15"]);
     }
 }
