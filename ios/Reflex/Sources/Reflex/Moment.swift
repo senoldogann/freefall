@@ -138,6 +138,8 @@ struct TimeReader {
             }
         }
         guard let size = units[unit] else { return nil }
+        // longer than a year is left to the model; the limit also keeps the multiplication from overflowing
+        guard amount <= Double(366 * 86400 / size) else { return nil }
         return (Int(amount * Double(size)), at + 1 - start)
     }
 
@@ -252,7 +254,10 @@ struct TimeReader {
             var date = DateComponents(year: calendar.component(.year, from: today), month: month, day: number.value)
             guard let thisYear = calendar.date(from: date), calendar.component(.day, from: thisYear) == number.value else { return nil }
             if thisYear < today { date.year = calendar.component(.year, from: today) + 1 }
-            return calendar.date(from: date).map { ($0, number.length + 1) }
+            // 29 February asked for after February of a leap year has no date the next year; the model reads it, not 1 March
+            guard let final = calendar.date(from: date), calendar.component(.day, from: final) == number.value,
+                  calendar.component(.month, from: final) == month else { return nil }
+            return (final, number.length + 1)
         }
         return nil
     }
@@ -301,7 +306,7 @@ struct TimeReader {
             if let minutes, minutes.ending == nil, let word = plainWord(next + minutes.length, all), (1...59).contains(minutes.value) {
                 let length = next + minutes.length + 1 - start
                 if ["gece", "geciyor"].contains(word) { return clock(number.value, minutes.value, spoken: true).map { ($0, length) } }
-                if word == "kala" { return clock((number.value + 23) % 24, 60 - minutes.value, spoken: true).map { ($0, length) } }
+                if word == "kala" { return clock(number.value == 1 ? 12 : (number.value + 23) % 24, 60 - minutes.value, spoken: true).map { ($0, length) } }
             }
             if Self.atOrTo.contains(ending) { return clock(number.value, 0).map { ($0, next - start) } }
         }
@@ -329,8 +334,13 @@ extension Moment {
         switch (part, clock.hour) {
         case _ where clock.isCertain: hours = [clock.hour]
         case (_, 13...23), (_, 0): hours = [clock.hour]
+        // "sabah bire çeyrek kala" is after midnight, "öğleden sonra bire çeyrek kala" after noon
+        case (.morning, 12) where clock.spoken: hours = [0]
         case (.morning, _): hours = [clock.hour]
         case (.noon, 11), (.noon, 12): hours = [clock.hour]
+        case (.afternoon, 12) where clock.spoken: hours = [12]
+        // "akşam 12'de" is neither noon nor surely midnight; the model reads it
+        case (.evening, 12) where !clock.spoken: return nil
         // "yedide öğle yemeği": nobody eats that late, so something else was meant or heard
         case (.noon, 4...10), (.afternoon, 8...12): return nil
         case (.noon, _), (.afternoon, _), (.evening, 1...11): hours = [clock.hour % 12 + 12]

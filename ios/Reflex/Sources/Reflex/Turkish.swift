@@ -114,12 +114,16 @@ public struct Turkish: Sendable {
             guard plain.count > 9, let rest = Int(plain.suffix(9)) else { return "\(match.1)\(plain)\(fraction)" }
             return "\(match.1)\(plain.dropLast(9)) milyar" + (rest == 0 && fraction.isEmpty ? "" : " \(rest)\(fraction)")
         }
-        text = text.replacing(/milyar\s?(₺|TL|€|\$|£)(?![\p{L}\d])/) { "milyar \(units[String($0.1)] ?? String($0.1))" }
-        text = text.replacing(/(\d+),(\d\d)\s?(₺|TL|€|\$|£)/) { match in
-            let (whole, part) = coins[String(match.3)] ?? ("", "")
-            return "\(match.1) \(whole) \(Int(match.2) ?? 0) \(part)"
+        text = text.replacing(/milyar\s?(₺|TL|€|\$|£)(['’](\p{L}+))?(?![\p{L}\d])/) {
+            "milyar \(units[String($0.1)] ?? String($0.1))\(ending($0.2, $0.3, unit: String($0.1), word: units[String($0.1)] ?? ""))"
         }
-        text = text.replacing(/(\d)\s?(₺|TL|€|\$|£|km\/s|km|m²|cm|mm|m|kg|gr|g|dk|sn|sa|GB|MB|TB|kWh)(?![\p{L}\d])/) { "\($0.1) \(units[String($0.2)] ?? String($0.2))" }
+        text = text.replacing(/(\d+),(\d\d)\s?(₺|TL|€|\$|£)(['’](\p{L}+))?/) { match in
+            let (whole, part) = coins[String(match.3)] ?? ("", "")
+            return "\(match.1) \(whole) \(Int(match.2) ?? 0) \(part)\(ending(match.4, match.5, unit: String(match.3), word: part))"
+        }
+        text = text.replacing(/(\d)\s?(₺|TL|€|\$|£|km\/s|km|m²|cm|mm|m|kg|gr|g|dk|sn|sa|GB|MB|TB|kWh)(['’](\p{L}+))?(?![\p{L}\d])/) {
+            "\($0.1) \(units[String($0.2)] ?? String($0.2))\(ending($0.3, $0.4, unit: String($0.2), word: units[String($0.2)] ?? ""))"
+        }
         text = text.replacing(/(\d)G(?![\p{L}\d])/) { "\($0.1) ge" }
         text = text.replacing(/%\s?(\d+)/) { "yüzde \($0.1)" }
         text = text.replacing(/(\d+)\s?%/) { "yüzde \($0.1)" }
@@ -134,8 +138,10 @@ public struct Turkish: Sendable {
             return match.1 + clock(hour, minute, ending: match.4.map { String($0.dropFirst()) } ?? "")
         }
         text = text.replacing(/(\d+),(\d+)/) { "\(number($0.1)) virgül \($0.2.hasPrefix("0") ? digits(String($0.2)) : number($0.2))" }
-        // a version: 27.2
-        text = text.replacing(/(\d+)\.(\d+)(?!\d)/) { "\(number($0.1)) nokta \(number($0.2))" }
+        // a version: 27.2, 27.3.1
+        text = text.replacing(/(\d+(?:\.\d+)+)(?!\d)/) { $0.1.split(separator: ".").map(number).joined(separator: " nokta ") }
+        // "2.000.000.000. sırada" has become "2 milyar. sırada" above
+        text = text.replacing(/milyar\.(?=\s\p{Ll})/, with: "milyarıncı")
         // "3. sırada", but not "Saat 3. Sonra"
         text = text.replacing(/\b(\d+)\.(?=\s\p{Ll})/.wordBoundaryKind(.simple)) { ordinal(Int($0.1) ?? 0) }
         text = text.replacing(/(\d+)['’](\p{L}+)/) { "\(number($0.1))\($0.2)" }
@@ -146,6 +152,26 @@ public struct Turkish: Sendable {
     public static func readable(_ text: String) -> String {
         text.replacing(/(^|[^\d.,])([01]?\d|2[0-3])\.([0-5]\d)(?=['’\s,!?]|\.?$|\.\s)/) { "\($0.1)\($0.2):\($0.3)" }
             .replacing(/((?:[Kk]od|[Şş]ifre|PIN|[Pp]in)\p{L}*:?\s)(\d{4,8})(?!\d)/) { "\($0.1)\(digits(String($0.2)))" }
+    }
+
+    /// The ending written after TL or its sign fits "te le", not the word said: "500 TL'ye" is liraya, and after the
+    /// coins kuruşa. Other units keep theirs as written.
+    private static func ending(_ written: Substring?, _ letters: Substring?, unit: String, word: String) -> String {
+        guard let written, let letters else { return "" }
+        guard unit == "TL" || unit == "₺" else { return String(written) }
+        var ending = String(letters)
+        // kuruş ends in a consonant, so the buffer letter of TL'ye, TL'yi, TL'nin and TL'si falls away
+        if word == "kuruş" {
+            if ending.hasPrefix("y") || ["nın", "nin", "nun", "nün"].contains(ending) { ending.removeFirst() }
+            else if ending.hasPrefix("s"), ending.count == 2 || "ynd".contains(ending.dropFirst(2).first ?? " ") { ending.removeFirst() }
+            if ending.hasPrefix("d") { ending = "t" + ending.dropFirst() }
+            if ending.hasPrefix("c") { ending = "ç" + ending.dropFirst() }
+        }
+        // the vowels follow the word said: lira takes a and ı, kuruş a and u; a final ki stays ki
+        let high: Character = word == "kuruş" ? "u" : "ı"
+        let tail = ending.hasSuffix("ki") && ending.count > 2 ? "ki" : ""
+        let body = tail.isEmpty ? ending : String(ending.dropLast(2))
+        return String(body.map { "ae".contains($0) ? "a" : "ıiuü".contains($0) ? high : $0 }) + tail
     }
 
     private static let abbreviations = [
@@ -163,7 +189,8 @@ public struct Turkish: Sendable {
     private static func clock(_ hour: Int, _ minute: Int, ending: String) -> String {
         if minute == 0 { return words(hour) + ending }
         if minute == 30, (1...12).contains(hour) {
-            // "otuzda" becomes "buçukta"
+            // "otuzda" becomes "buçukta", "otuza" becomes "buçuğa"
+            if let softened = ["a": "ğa", "u": "ğu", "un": "ğun"][ending] { return words(hour) + " buçu" + softened }
             return words(hour) + " buçuk" + (["da": "ta", "dan": "tan"][ending] ?? ending)
         }
         return words(hour) + (minute < 10 ? " sıfır " : " ") + words(minute) + ending
@@ -187,7 +214,7 @@ public struct Turkish: Sendable {
         var parts = words(number).split(separator: " ").map(String.init)
         let last = parts.removeLast()
         let endings = ["bir": "birinci", "iki": "ikinci", "üç": "üçüncü", "dört": "dördüncü", "beş": "beşinci", "altı": "altıncı", "yedi": "yedinci", "sekiz": "sekizinci",
-                       "dokuz": "dokuzuncu", "on": "onuncu", "yirmi": "yirminci", "otuz": "otuzuncu", "kırk": "kırkıncı", "elli": "ellinci", "altmış": "altmışıncı",
+                       "dokuz": "dokuzuncu", "milyon": "milyonuncu", "milyar": "milyarıncı", "on": "onuncu", "yirmi": "yirminci", "otuz": "otuzuncu", "kırk": "kırkıncı", "elli": "ellinci", "altmış": "altmışıncı",
                        "yetmiş": "yetmişinci", "seksen": "sekseninci", "doksan": "doksanıncı", "yüz": "yüzüncü", "bin": "bininci", "sıfır": "sıfırıncı"]
         return (parts + [endings[last] ?? last + "ıncı"]).joined(separator: " ")
     }

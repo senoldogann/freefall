@@ -18,11 +18,11 @@ public enum Closing: String, Sendable {
         if openWords.contains(word) { return .open }
         if questionWords.contains(word) || ["zaman", "kadar"].contains(word) && said.dropLast().last?.plain == "ne" { return .closed }
         if particles.contains(word) || settled.contains(word) || imperatives.contains(word) { return .closed }
+        if notVerbs.contains(word) { return .unknown }
         if word.count > 5, word.hasSuffix("sana") || word.hasSuffix("sene") { return .closed }
         // a case ending after an apostrophe: Ali'ye, Londra'da, Ali'nin — the sentence goes on
         if let ending = last.ending, caseEndings.contains(ending) { return .open }
         if openEndings.contains(where: { word.count > $0.count && word.hasSuffix($0) }) { return .open }
-        if notVerbs.contains(word) { return .unknown }
         if verbEndings.contains(where: { word.count > $0.count && word.hasSuffix($0) }) { return .closed }
         if ["dogrudur", "budur", "odur", "kimdir", "nedir"].contains(word) { return .closed }
         if caseSuffixes.contains(where: { word.count > $0.count && word.hasSuffix($0) }) { return .open }
