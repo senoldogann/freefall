@@ -24,6 +24,14 @@ final class Ear {
     /// When somebody was last heard speaking. The words come a fifth of a second later than this.
     private(set) var lastVoice = ContinuousClock.now
     static let voice: Float = 0.4
+    /// How loud the loudest and the quietest piece of this sentence were. Whoever speaks softly may stay below `voice`.
+    private var loudest: Float = 0
+    private var quietest: Float = 1
+    /// For the log: numbers and the kind of microphone, never what was said.
+    var loudnessNote: String {
+        let microphone = AVAudioSession.sharedInstance().currentRoute.inputs.first?.portType.rawValue ?? "none"
+        return "loudest=\(Int(loudest * 100)) quietest=\(Int(quietest * 100)) voice=\(Int(Self.voice * 100)) microphone=\(microphone)"
+    }
     /// People, places and apps the owner speaks of, at most 100. Expected words are understood better.
     var names: [String] = []
     /// Everything the last sentence may have been, the likeliest first: a name in another language is often not the first of them.
@@ -82,6 +90,7 @@ final class Ear {
         guard await AVAudioApplication.requestRecordPermission() else { throw Failure.notAllowed }
         let (sounds, sound) = AsyncStream<AVReadOnlyAudioPCMBuffer>.makeStream()
         lastVoice = .now
+        (loudest, quietest) = (0, 1)
         // what is said before the recognizer is ready waits in the stream
         #if DEBUG
         if let rehearsal {
@@ -122,6 +131,7 @@ final class Ear {
                 let loudness = Self.loudness(of: buffer)
                 Task { @MainActor in
                     self?.level = loudness
+                    self?.count(loudness)
                     if loudness > Self.voice { self?.lastVoice = .now }
                     #if DEBUG
                     self?.pieces += 1
@@ -154,6 +164,8 @@ final class Ear {
             continuation.onTermination = { _ in reading.cancel() }
         }
     }
+
+    private func count(_ loudness: Float) { (loudest, quietest) = (max(loudest, loudness), min(quietest, loudness)) }
 
     /// The whole sentence out of the first reading of every piece, out of the second ones, and so on.
     private static func sentences(of pieces: [[String]]) -> [String] {

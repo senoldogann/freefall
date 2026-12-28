@@ -18,6 +18,11 @@ In this order since 2026-12-27, agreed with the owner. Nobody opens a pull reque
    On 2026-12-27 nobody listened after three of nine answers behind other apps, all of them long: iOS 27.2 opens no microphone there that was closed more
    than 3 s ago. It stays open from his last word until he could go on (#128); with that, seven of seven long answers, up to 21 s, over mobile data and in his own use. Open: three more, and a call
    during an answer, which was refused twice and uses the open microphone now.
+   Whether he is heard is seen since 2026-12-28 (his complaint of the day before): a tap when the microphone opens (#151), "Söyle" beside the camera (#153), and the large island
+   whenever he is listened to behind another app (#154), because the activity of another app can leave only a dot for ours. Tried by him the same night: three calls, open after 0.2 s.
+   His wish of the same night: "merhaba" instead of "hey ajan", which is hard to say; a soft voice; AirPods. The phrase is his to record in the settings of iOS; a greeting to
+   somebody else starts it, too, so false starts are counted. Freefall takes for silence what is below -34 dB, which a soft voice may be: the log tells the loudest and the quietest
+   moment of each sentence and the kind of microphone, and only then is that changed. Open: ten calls aloud, ten softly, five with AirPods.
 2. Built, on `next/2026-12-27`, and put on the phone together on 2026-12-27: a name that is nowhere (below), the day of an alarm (below), which
    step of the phone's own way in failed (needed before line 4), #68 and #69. Proof: the same three tries as on 2026-12-27, and a name that nobody has.
    While the phone is not at hand there is a lighter simulator since 2026-12-27, for every project: `tools/light-simulator.sh`, 0.67 instead of 2.79 GB, the same tests in 27

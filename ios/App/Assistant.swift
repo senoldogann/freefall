@@ -793,6 +793,7 @@ final class Assistant {
 
     fileprivate func handOver() {
         tellTimes()
+        if wasSpoken { link.send(.note(ear.loudnessNote)) }
         // counted for a week before any pause is shortened: numbers and classes, never a word of his
         if !heard.isEmpty, wasHeard {
             wasHeard = false
