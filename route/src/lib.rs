@@ -11,9 +11,11 @@ use std::time::Instant;
 
 use freefall::alone::{LocalPhone, Look};
 use freefall::bridge::{BridgeOp, BridgeReply};
+use freefall::invitation::Invitation;
 use freefall::remote::{PortSource, RouteFailure};
+use base64::Engine as _;
 use serde::{Deserialize, Serialize};
-use tokio::sync::mpsc;
+use tokio::sync::{mpsc, oneshot};
 
 type Tell = extern "C" fn(*const c_char, *mut c_void);
 
@@ -34,6 +36,10 @@ enum Wish {
     Drop,
     /// What the Mac wants done.
     Work { op: Box<BridgeOp> },
+    /// Offers the phone to pair with itself, and is answered once the owner has agreed. A new one ends the one before.
+    Invite,
+    /// The phone does not have to pair with itself any more.
+    CallOff,
 }
 
 #[derive(Debug, Serialize)]
@@ -46,6 +52,9 @@ enum Answer {
     Resting,
     Gone { why: String },
     Dropped,
+    /// `record`: what lets one in, in Base64.
+    Accepted { record: String },
+    CalledOff,
     /// Swift takes these out as they stand here, so their order counts (`ios/Route/Holder.swift`).
     Worked { slow: String, failure: Option<RouteFailure>, reply: Box<BridgeReply> },
     Failed {
@@ -93,6 +102,8 @@ fn worker() -> &'static mpsc::UnboundedSender<Asked> {
 async fn work(mut asked: mpsc::UnboundedReceiver<Asked>) {
     let mut held: Option<LocalPhone> = None;
     let mut waiting: Vec<Caller> = Vec::new();
+    // whoever is invited is told as soon as this is dropped
+    let mut _invited: Option<oneshot::Sender<()>> = None;
     loop {
         let next = tokio::select! {
             next = asked.recv() => next,
@@ -106,6 +117,23 @@ async fn work(mut asked: mpsc::UnboundedReceiver<Asked>) {
             waiting.push(caller);
             continue;
         }
+        if matches!(wish, Wish::Invite) {
+            let (call_off, called_off) = oneshot::channel();
+            _invited = Some(call_off);
+            // he takes minutes for it, and nobody else has to wait meanwhile
+            tokio::spawn(async move {
+                caller.tell(&tokio::select! {
+                    answer = invite() => answer,
+                    _ = called_off => failed("called off", None),
+                });
+            });
+            continue;
+        }
+        if matches!(wish, Wish::CallOff) {
+            _invited = None;
+            caller.tell(&Answer::CalledOff);
+            continue;
+        }
         // a panic must neither run into Swift nor leave somebody waiting for ever
         let answer = futures_util::FutureExt::catch_unwind(AssertUnwindSafe(fulfil(wish, &record, &mut held))).await;
         caller.tell(&answer.unwrap_or_else(|_| failed("it broke", held.as_ref())));
@@ -117,6 +145,17 @@ async fn gone(held: Option<&LocalPhone>) -> String {
     match held {
         Some(phone) => phone.gone().await,
         None => "given up".to_owned(),
+    }
+}
+
+async fn invite() -> Answer {
+    let accepted = match Invitation::open().await {
+        Ok(invitation) => invitation.accepted().await,
+        Err(error) => Err(error),
+    };
+    match accepted {
+        Ok(record) => Answer::Accepted { record: base64::engine::general_purpose::STANDARD.encode(record) },
+        Err(error) => failed(error, None),
     }
 }
 
@@ -149,7 +188,7 @@ async fn fulfil(wish: Wish, record: &[u8], held: &mut Option<LocalPhone>) -> Ans
     }
     let Some(phone) = held.as_mut() else { return failed("nobody has gone in yet", None) };
     match wish {
-        Wish::Open { .. } | Wish::Drop | Wish::Gone => failed("answered above", Some(phone)),
+        Wish::Open { .. } | Wish::Drop | Wish::Gone | Wish::Invite | Wish::CallOff => failed("answered above", Some(phone)),
         Wish::Ask => {
             let answers = phone.answers().await;
             Answer::State { is_open: phone.is_open(), answers, ms: ms() }
@@ -203,12 +242,28 @@ mod tests {
         let _ = tell.send(unsafe { CStr::from_ptr(line) }.to_string_lossy().into_owned());
     }
 
-    fn ask(wish: &str) -> serde_json::Value {
+    fn begin(wish: &str) -> std::sync::mpsc::Receiver<String> {
         let (tell, told) = std::sync::mpsc::channel::<String>();
         let wish = CString::new(wish).expect("a wish");
         // SAFETY: both live long enough.
         unsafe { freefall_route_ask(wish.as_ptr(), std::ptr::null(), 0, keep, Box::into_raw(Box::new(tell)).cast()) };
-        serde_json::from_str(&told.recv_timeout(std::time::Duration::from_secs(10)).expect("an answer")).expect("json")
+        told
+    }
+
+    fn ask(wish: &str) -> serde_json::Value {
+        serde_json::from_str(&begin(wish).recv_timeout(std::time::Duration::from_secs(10)).expect("an answer")).expect("json")
+    }
+
+    #[test]
+    fn whoever_is_invited_is_told_when_it_is_called_off_or_begun_anew() {
+        let first = begin(r#"{"do":"invite"}"#);
+        let second = begin(r#"{"do":"invite"}"#);
+        let told = |answer: std::sync::mpsc::Receiver<String>| answer.recv_timeout(std::time::Duration::from_secs(10)).expect("an answer");
+        assert!(told(first).contains("called off"));
+        // others are served meanwhile
+        assert_eq!(ask(r#"{"do":"ask"}"#)["kind"], "failed");
+        assert_eq!(ask(r#"{"do":"call_off"}"#)["kind"], "called_off");
+        assert!(told(second).contains("called off"));
     }
 
     #[test]

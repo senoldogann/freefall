@@ -110,6 +110,12 @@ final class RouteProvider: NEPacketTunnelProvider, @unchecked Sendable {
             case let .introduce(record):
                 await keeper.introduce(record)
                 answer?(Data())
+            case .invite:
+                await keeper.invite()
+                answer?(Data())
+            case .callOff:
+                await Holder.callOff()
+                answer?(Data())
             case let .work(op): answer?(Data(await keeper.work(op).utf8))
             case .diary: answer?(try? JSONEncoder().encode(Diary.take()))
             case .rest:

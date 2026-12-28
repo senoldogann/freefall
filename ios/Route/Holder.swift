@@ -65,7 +65,7 @@ actor Holder: RouteHolding {
         for (port, source) in candidates {
             guard let port, tried.insert(port).inserted else { continue }
             let start = ContinuousClock.now
-            let line = await tell(#"{"do":"open","port":\#(port),"port_source":"\#(source.rawValue)","through":\#(interface)}"#, with: record)
+            let line = await Self.tell(#"{"do":"open","port":\#(port),"port_source":"\#(source.rawValue)","through":\#(interface)}"#, with: record)
             let data = Data(line.utf8)
             let decoder = JSONDecoder()
             if let answer = try? decoder.decode(Answer.self, from: data), answer.kind == "open" {
@@ -85,7 +85,7 @@ actor Holder: RouteHolding {
 
     /// What the engine answers to the Mac. Nil if there was nobody to ask.
     func work(_ op: String) async -> Work? {
-        let line = await tell(#"{"do":"work","op":\#(op)}"#, with: nil)
+        let line = await Self.tell(#"{"do":"work","op":\#(op)}"#, with: nil)
         guard let head = line.prefixMatch(of: /\{"kind":"worked","slow":"([^"]*)",(?:"failure":(null|\{(?:[^"{}]|"(?:[^"\\]|\\.)*")*\}),)?"reply":/), line.hasSuffix("}") else { return nil }
         if !head.1.isEmpty { Diary.note(String(head.1)) }
         let failure: RouteWire.Failure?
@@ -109,11 +109,22 @@ actor Holder: RouteHolding {
     func untilGone() async -> String { await ask(#"{"do":"gone"}"#, with: nil).why ?? "?" }
     func rest() async { _ = await ask(#"{"do":"rest"}"#, with: nil) }
 
-    private func ask(_ wish: String, with record: Data?) async -> Answer {
-        (try? JSONDecoder().decode(Answer.self, from: Data(await tell(wish, with: record).utf8))) ?? .failed("unreadable")
+    private struct Accepted: Decodable {
+        let record: Data
     }
 
-    private func tell(_ wish: String, with record: Data?) async -> String {
+    /// Returns what lets one in, once the owner has let the phone pair with itself. Nil if it came to nothing.
+    static func invite() async -> Data? {
+        try? JSONDecoder().decode(Accepted.self, from: Data(await tell(#"{"do":"invite"}"#, with: nil).utf8)).record
+    }
+
+    static func callOff() async { _ = await tell(#"{"do":"call_off"}"#, with: nil) }
+
+    private func ask(_ wish: String, with record: Data?) async -> Answer {
+        (try? JSONDecoder().decode(Answer.self, from: Data(await Self.tell(wish, with: record).utf8))) ?? .failed("unreadable")
+    }
+
+    private static func tell(_ wish: String, with record: Data?) async -> String {
         await withCheckedContinuation { (told: CheckedContinuation<String, Never>) in
             let context = Unmanaged.passRetained(Told(told)).toOpaque()
             let bytes = [UInt8](record ?? Data())

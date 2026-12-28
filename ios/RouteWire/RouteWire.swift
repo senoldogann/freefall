@@ -15,6 +15,9 @@ enum RouteWire {
         case login
         /// What this phone lets a Mac in with (`mac/src/remote.rs`).
         case introduce(Data)
+        /// Offers the phone to pair with itself: it stands in Settings under Developer Mode until the owner has agreed or it is called off.
+        case invite
+        case callOff
         /// One thing the Mac wants done, as it wrote it (`mac/src/bridge.rs`). The answer is that of the engine.
         case work(String)
         /// Lets the Mac have the screen reader, which serves one at a time.
@@ -83,6 +86,8 @@ enum RouteWire {
         }
         /// Whether it knows what to go in with.
         var isIntroduced = false
+        /// Whether the phone is offered to pair with itself just now.
+        var isInviting = false
         /// This phone in the owner's private network. Nil until he has let it in.
         var address: String?
         /// Where iOS last let the tunnel in. The Mac cannot ask for it from outside.

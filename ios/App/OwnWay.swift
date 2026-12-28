@@ -124,6 +124,11 @@ final class OwnWay {
     /// Asks for the page on which he lets this phone into his private network. It arrives in `state`.
     func askForLogin() async throws { _ = try await ask(.login) }
 
+    /// Has the phone pair with itself, so that nobody has to bring what lets the tunnel in. The owner agrees in Settings.
+    func invite() async throws { _ = try await ask(.invite) }
+
+    func callOff() async throws { _ = try await ask(.callOff) }
+
     // MARK: for the Mac
 
     func introduce(_ record: Data, isCurrent: @escaping @MainActor () -> Bool) {

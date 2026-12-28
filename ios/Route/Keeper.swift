@@ -66,6 +66,19 @@ actor Keeper {
         takeUp()
     }
 
+    /// The phone pairs with itself, for which the owner goes to Settings. What comes of it is seen in the state.
+    func invite() {
+        guard !state.isInviting else { return }
+        change { $0.isInviting = true }
+        note("offered to pair with itself")
+        Task {
+            let record = await Holder.invite()
+            change { $0.isInviting = false }
+            note(record == nil ? "it did not pair with itself" : "paired with itself")
+            if let record { await introduce(record) }
+        }
+    }
+
     /// The tunnel has another address, so the way that was open leads nowhere, and nobody says so.
     func renew() async {
         await giveUp(because: "another address")
