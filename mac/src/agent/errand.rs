@@ -125,7 +125,7 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
             }
             // the page that is open has nothing to do with it, and another one would make it another card
             let (title, goal) = (order.title(), self.task.book.goal());
-            let question = Question { risk: Risk::Plan, times: 0, owner: self.task.words, people: &self.people, part: &goal, app: "Freefall", page: "", control: &title, written: &[], trail: &[] };
+            let question = Question { risk: Risk::Plan, times: 0, owner: self.task.words, people: &self.people, part: &goal, app: "Freefall", page: "", control: &title, written: &[], trail: &[], sum: None, date: None };
             let step = self.task.consent.ask(&question, self.task.book.answer()).await;
             self.make_way()?;
             match step {

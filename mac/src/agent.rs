@@ -817,7 +817,7 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
                 if when.next(now()).is_none() {
                     return refuse(format!("that time is over, it is {} now", now().strftime("%Y-%m-%d %H:%M")));
                 }
-                self.ask_consent(Risk::Plan, 0, &format!("{}: {task}", when.describe())).await?;
+                self.ask_consent(Risk::Plan, 0, &format!("{}: {task}", when.describe()), None).await?;
                 self.task.plans.add(when, &task, self.task.words, now())?;
                 self.task.book.settle(State::Pressed)?;
             }
