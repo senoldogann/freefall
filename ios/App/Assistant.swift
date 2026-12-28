@@ -1004,7 +1004,8 @@ final class Assistant {
         lostAt = start
         waiting = Task {
             var (isTold, isPromised) = (false, false)
-            while !Gone.isTooLate(since: start, at: .now, wasSent: wasSent) {
+            // a job is with the Mac, however this phone came to wait for it
+            while !Gone.isTooLate(since: start, at: .now, wasSent: wasSent || isOfJob) {
                 // a bell can get lost, and a Mac that was busy when it rang does not come by itself
                 link.open()
                 try? await Task.sleep(for: .milliseconds(700))
@@ -1020,6 +1021,8 @@ final class Assistant {
                     await mouth.say("Bağlantı koptu. Gelince sürdüreceğim.")
                 }
             }
+            // whoever ended the wait while that was said speaks next
+            guard !Task.isCancelled else { return }
             stopWaiting()
         }
     }
