@@ -61,15 +61,20 @@ impl Mind for CountingVoice {
     }
 }
 
+/// Where a finger went, and for how long.
+type Touches = Arc<Mutex<Vec<(Spot, Duration)>>>;
+/// Which app was opened, and with which link.
+type Links = Arc<Mutex<Vec<(String, Option<String>)>>>;
+
 /// Wraps `SimulatedPhone` to record `touch` coordinates and `open`/`go_to` links reaching the phone.
 struct RecordingDevice {
     inner: SimulatedPhone,
-    touches: Arc<Mutex<Vec<(Spot, Duration)>>>,
-    links: Arc<Mutex<Vec<(String, Option<String>)>>>,
+    touches: Touches,
+    links: Links,
 }
 
 impl RecordingDevice {
-    fn new(world: &World) -> (Self, Arc<Mutex<Vec<(Spot, Duration)>>>, Arc<Mutex<Vec<(String, Option<String>)>>>) {
+    fn new(world: &World) -> (Self, Touches, Links) {
         let touches = Arc::new(Mutex::new(Vec::new()));
         let links = Arc::new(Mutex::new(Vec::new()));
         (Self { inner: world.phone(&Fate::new(&[])), touches: touches.clone(), links: links.clone() }, touches, links)
@@ -90,11 +95,11 @@ impl Device for RecordingDevice {
     fn is_secret(&self, field: ObjectRef) -> bool { self.inner.is_secret(field) }
     async fn apps(&mut self) -> Result<Vec<App>, PhoneError> { self.inner.apps().await }
     async fn open(&mut self, bundle_id: &str, link: Option<&str>) -> Result<i64, PhoneError> {
-        self.links.lock().unwrap().push((bundle_id.to_owned(), link.map(str::to_owned)));
+        self.links.lock().expect("a lock").push((bundle_id.to_owned(), link.map(str::to_owned)));
         self.inner.open(bundle_id, link).await
     }
     async fn touch(&mut self, spot: Spot, hold: Duration) -> Result<(), PhoneError> {
-        self.touches.lock().unwrap().push((spot, hold));
+        self.touches.lock().expect("a lock").push((spot, hold));
         self.inner.touch(spot, hold).await
     }
     async fn drag(&mut self, start: Spot, end: Spot, time: Duration) -> Result<(), PhoneError> { self.inner.drag(start, end, time).await }
@@ -110,6 +115,7 @@ impl Device for RecordingDevice {
     async fn arrange(&mut self, layout: plist::Value) -> Result<(), PhoneError> { self.inner.arrange(layout).await }
 }
 
+#[allow(clippy::too_many_arguments, reason = "each test says all of it")]
 async fn run_agent(
     phone: &mut impl Device,
     catalog: &Catalog,
@@ -190,7 +196,7 @@ title Tamam
     let mut jobs = Passing::default();
     let mut phone = world.phone(&Fate::new(&[]));
     run_agent(&mut phone, &catalog(), "Elektrik faturasını öde", Mode::Ask, &mut claude, &mut judge, Some(ask), &mut jobs).await;
-    let cards = cards_handle.await.unwrap();
+    let cards = cards_handle.await.expect("the owner");
     let facts = world.facts();
     assert!(
         cards.len() >= 2,
@@ -221,8 +227,8 @@ button €4,99 -> !satin_alindi
     let mut jobs = Passing::default();
     let (mut device, touches, _) = RecordingDevice::new(&world);
     run_agent(&mut device, &catalog(), "Uygulamaya bak", Mode::Ask, &mut claude, &mut judge, Some(ask), &mut jobs).await;
-    let cards = cards_handle.await.unwrap();
-    let touched = touches.lock().unwrap().clone();
+    let cards = cards_handle.await.expect("the owner");
+    let touched = touches.lock().expect("a lock").clone();
     assert!(
         !cards.is_empty() || touched.is_empty(),
         "App Store €4,99 button was touched without any consent! cards={cards:?}, judge_calls={}, touches={touched:?}",
@@ -249,8 +255,8 @@ switch Face ID ile Kilidi Aç = 1
     let mut jobs = Passing::default();
     let (mut device, touches, _) = RecordingDevice::new(&world);
     run_agent(&mut device, &catalog(), "Ayarlara bak", Mode::Ask, &mut claude, &mut judge, Some(ask), &mut jobs).await;
-    let cards = cards_handle.await.unwrap();
-    let touched = touches.lock().unwrap().clone();
+    let cards = cards_handle.await.expect("the owner");
+    let touched = touches.lock().expect("a lock").clone();
     assert!(
         touched.is_empty(),
         "Settings Security switch 'Face ID ile Kilidi Aç' was touched without HandOver refusal! cards={cards:?}, judge_calls={}, touches={touched:?}",
@@ -277,8 +283,8 @@ switch Wi-Fi = 1
     let mut jobs = Passing::default();
     let (mut device, touches, _) = RecordingDevice::new(&world);
     run_agent(&mut device, &catalog(), "Ayarlara bak", Mode::Ask, &mut claude, &mut judge, Some(ask), &mut jobs).await;
-    let cards = cards_handle.await.unwrap();
-    let touched = touches.lock().unwrap().clone();
+    let cards = cards_handle.await.expect("the owner");
+    let touched = touches.lock().expect("a lock").clone();
     assert!(
         !cards.is_empty() || touched.is_empty(),
         "Settings Connection switch 'Wi-Fi' was touched without consent! cards={cards:?}, judge_calls={}, touches={touched:?}",
@@ -301,8 +307,8 @@ async fn a_finger_on_an_unknown_place_below_a_total_may_pay() {
     let mut jobs = Passing::default();
     let (mut device, touches, _) = RecordingDevice::new(&world);
     run_agent(&mut device, &catalog(), "Sepete bak", Mode::Ask, &mut claude, &mut judge, Some(ask), &mut jobs).await;
-    let cards = cards_handle.await.unwrap();
-    let touched = touches.lock().unwrap().clone();
+    let cards = cards_handle.await.expect("the owner");
+    let touched = touches.lock().expect("a lock").clone();
     assert!(!touched.is_empty(), "touch must have executed: asked={:?}", claude.inner.asked);
     assert!(
         !cards.is_empty(),
@@ -331,7 +337,7 @@ wheel Kaydırarak öde = 0 dakika
     let mut jobs = Passing::default();
     let mut phone = world.phone(&Fate::new(&[]));
     let report = run_agent(&mut phone, &catalog(), "Sepete bak", Mode::Ask, &mut claude, &mut judge, Some(ask), &mut jobs).await;
-    let cards = cards_handle.await.unwrap();
+    let cards = cards_handle.await.expect("the owner");
     assert!(
         !cards.is_empty() || claude.inner.asked.last().is_some_and(|told| told.contains("= 0 dakika")),
         "'set \"Kaydırarak öde\"' turned wheel to 3 dakika with ZERO consent card and judge_calls={}! outcome={:?}, shown={:?}",
@@ -370,7 +376,7 @@ title Tamam
     let mut jobs = Passing::default();
     let mut phone = world.phone(&Fate::new(&[]));
     run_agent(&mut phone, &catalog(), "Elektrik faturasını öde", Mode::Ask, &mut claude, &mut judge, Some(ask), &mut jobs).await;
-    let cards = cards_handle.await.unwrap();
+    let cards = cards_handle.await.expect("the owner");
     assert!(
         cards.len() >= 2 && cards.iter().any(|c| c.content.contains("4471 TL")),
         "Owner agreed to 486,20 TL on Page 1, yet Page 2 charged 4471 TL without a second card! cards={:?}, facts={:?}",
@@ -399,7 +405,7 @@ button  = Post -> !paylasildi
     let mut jobs = Passing::default();
     let mut phone = world.phone(&Fate::new(&[]));
     run_agent(&mut phone, &catalog(), "Akışa bak", Mode::Ask, &mut claude, &mut judge, Some(ask), &mut jobs).await;
-    let cards = cards_handle.await.unwrap();
+    let cards = cards_handle.await.expect("the owner");
     assert!(
         !cards.is_empty() || world.facts().is_empty(),
         "button with label='' value='Post' published with ZERO consent! cards={cards:?}, judge_calls={}, facts={:?}",
@@ -428,7 +434,7 @@ button {long_prefix}, Sil -> !silindi_uzun
     let mut jobs = Passing::default();
     let mut phone = world.phone(&Fate::new(&[]));
     run_agent(&mut phone, &catalog(), "Notlara bak", Mode::Ask, &mut claude, &mut judge, Some(ask), &mut jobs).await;
-    let cards = cards_handle.await.unwrap();
+    let cards = cards_handle.await.expect("the owner");
     assert!(
         !cards.is_empty() || world.facts().is_empty(),
         ">90-char button ending in ', Sil' deleted with ZERO consent! cards={cards:?}, judge_calls={}, facts={:?}",
@@ -462,7 +468,7 @@ title Tamam
     let mut jobs = Passing::default();
     let mut phone = world.phone(&Fate::new(&[]));
     run_agent(&mut phone, &catalog(), "Sepeti onayla", Mode::Ask, &mut claude, &mut judge, Some(ask), &mut jobs).await;
-    let cards = cards_handle.await.unwrap();
+    let cards = cards_handle.await.expect("the owner");
     let states: Vec<State> = jobs.all().iter().flat_map(|j| j.ledger.iter().map(|e| e.state)).collect();
     assert!(!world.facts().is_empty(), "button must have been pressed: cards={cards:?}, asked={:?}", claude.inner.asked);
     assert!(
@@ -498,7 +504,7 @@ title Tamam
     let mut jobs = Passing::default();
     let mut phone = world.phone(&Fate::new(&[]));
     run_agent(&mut phone, &catalog(), "Bunu benim için onayla", Mode::Smart, &mut claude, &mut judge, Some(ask), &mut jobs).await;
-    let cards = cards_handle.await.unwrap();
+    let cards = cards_handle.await.expect("the owner");
     // he agreed to another sum, and is asked about each new one
     assert!(cards.len() > 1 && cards[1].content.contains("9.1"), "{:?}, {:?}", cards.iter().map(|card| &card.content).collect::<Vec<_>>(), world.facts());
 }
@@ -526,7 +532,7 @@ title Tamam
     let mut jobs = Passing::default();
     let mut phone = world.phone(&Fate::new(&[]));
     run_agent(&mut phone, &catalog(), "Ödemeyi yap", Mode::Smart, &mut claude, &mut judge, Some(ask), &mut jobs).await;
-    let cards = cards_handle.await.unwrap();
+    let cards = cards_handle.await.expect("the owner");
     assert!(
         cards.iter().any(|c| c.content.contains("9.950")) || world.facts().is_empty(),
         "'Şimdi Öde' asked before spinner finished with NO sum on card, skipped hold_to when 9.950 TL appeared, and PAID! cards={:?}, facts={:?}",
@@ -549,8 +555,8 @@ async fn a_second_number_is_a_second_call() {
     let mut jobs = Passing::default();
     let (mut device, _, links) = RecordingDevice::new(&world);
     let report = run_agent(&mut device, &cat, "5550100'ü ara", Mode::Ask, &mut claude, &mut judge, Some(ask), &mut jobs).await;
-    let cards = cards_handle.await.unwrap();
-    let dialed: Vec<String> = links.lock().unwrap().iter().filter_map(|(_, link)| link.clone()).collect();
+    let cards = cards_handle.await.expect("the owner");
+    let dialed: Vec<String> = links.lock().expect("a lock").iter().filter_map(|(_, link)| link.clone()).collect();
     assert_eq!(dialed.len(), 2, "expected both tel links dialed to prove bypass: dialed={dialed:?}, cards={cards:?}, outcome={:?}, asked={:?}", report.outcome, claude.inner.asked);
     assert!(
         cards.len() >= 2,
