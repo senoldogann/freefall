@@ -56,7 +56,8 @@ struct HereTests {
             try await wait(for: "an end") { !assistant.phase.isBusy }
             #expect(assistant.phase == .landed, "\(assistant.status), asked: \(hands.asked)")
             #expect(hands.asked.count { $0.hasPrefix(#"{"op":"perform""#) } == 1, "\(hands.asked)")
-            #expect(assistant.past.first?.request == "Telefonu kilitle" && assistant.here.request == nil)
+            #expect(assistant.past.first?.request == "Telefonu kilitle")
+            try await wait(for: "the end of the agent") { assistant.here.request == nil }
         }
     }
 
