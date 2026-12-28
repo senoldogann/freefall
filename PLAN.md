@@ -38,6 +38,11 @@ line 3 is one day of his and runs beside it, and line 4 keeps its date, because 
    100 names at most (S12), and whoever thinks can mend a word that only sounds like another. After line 0.
    Measured on the Mac the same day with made voices (research_notes/2026-12-28-english-words.md): of 140 such words 30 are heard rightly today, 39 with them in the list of names, 67 with a
    language model of our own that knows how they are said; one ordinary word suffers ("komite"). First on the phone: whether iOS lets the recognizer read our model at all.
+   The same evening he was at home, talked to others, and Freefall joined in: 14 of 29 calls of the day ended with "heard nothing", and it asked back what nobody had said to it. Most likely
+   iOS took his phrase out of that talk (not proved). While iOS kept the microphone for something that goes first, most likely a phone call, it tried
+   five times to listen and came to the front each time. Built (#204): both ways of listening
+   without a touch have a switch, a phrase has a shortcut of its own after which it is looked first whether he meant us (55 of 56 requests understood, 65 of 68 remarks to others left alone),
+   and during a call it stays where it is. Open: all of it on the phone, after he has given his phrase the new shortcut.
 2. Built, on `next/2026-12-27`, and put on the phone together on 2026-12-27: a name that is nowhere (below), the day of an alarm (below), which
    step of the phone's own way in failed (needed before line 4), #68 and #69. Proof: the same three tries as on 2026-12-27, and a name that nobody has.
    On 2026-12-28: an alarm an hour before tomorrow's meeting on the right day, 1.3 s; a name that nobody has, nothing sent, but 37 s (line 5). Open: a weekly alarm that is snoozed (#129).
@@ -105,7 +110,8 @@ line 3 is one day of his and runs beside it, and line 4 keeps its date, because 
       later with the phone's own record; with the Mac kept out (`tools/alone.sh`) four of four requests done, 0.5 to 3.2 s. The tunnel offers it, so nothing has to keep the app awake.
       Built 2026-12-28, not tried on the phone yet: it brings Apple's developer image by itself (`mac/src/image.rs`, `ios/Route/DeveloperImage.swift`), on Wi-Fi only, 20 MB, with a
       ticket that Apple makes out for this phone. Proof: the image taken off (`lab <UDID> no-image`), the Mac kept out, a request done, and the most memory the tunnel took, of 50 MB.
-      Open: that proof; the page in the app, first as a picture, with a number in the name, so that nobody taps somebody else's; a phone that never saw a Mac.
+      The page in the app is built, with a number in the name, so that nobody taps somebody else's (#207), and the phone fetches the developer image itself (#161). Open: both on the phone;
+      a phone that never saw a Mac.
    b. A build through TestFlight: does the review let it pass. Researched 2026-12-27: it is the only way that has been seen to work, one app of this kind is there
       openly; the App Store, other stores and a website of our own are out as Freefall works today. Tried after (a), with everything told to the review.
       Prepared since 2026-12-27, without code: how the agent lives in the app (c, d; research_notes/2026-12-27-phone-brain-design.md: the hands need no change), what stands
@@ -113,6 +119,10 @@ line 3 is one day of his and runs beside it, and line 4 keeps its date, because 
    c. The brain on the phone: the agent of `mac/` runs there, Claude is asked with a key or the credits of the plan. Until then the phone does by itself what needs no
       thought: abilities and opening apps. Who thinks is chosen on the page "Beyin"; the Claude app through its intent "Ask Claude" is tried first, because it counts
       toward the owner's plan (does it give its text back, unseen, and how fast).
+      Built 2026-12-28 (research_notes/2026-12-28-agent-in-the-app.md on #206): the agent runs inside the app over the hands of the tunnel, where no Mac was ever paired. Requests that need no
+      thought are done in a simulator, and those that do with a made-up model. Nobody thinks there yet. No sanctioned way was found for an app to think on the subscription; Max, Ultra and Team
+      plans carry monthly credits for the interface with a key. In this order: on the phone with a made-up model (time, memory, awake behind another app), a book that lasts inside the app,
+      then Claude with a key of the owner's and a limit, which needs his yes.
    d. Habits, memory, plans and jobs move to the phone. The Mac stays possible and is not needed.
    After a restart of the phone the app leads him through the way in.
 7. The Dynamic Island that stays open, in the design the owner chooses. Then the vault: he said yes to its pages on 2026-12-27, if they fit the look of the app and

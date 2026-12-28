@@ -8,7 +8,7 @@ use super::{Agent, Event, MOST_DENIALS, Moving, Outcome, Stop, doubt, now, refus
 use crate::consent::{self, Question, Step};
 use crate::core::action::{self, Action, Aim};
 use crate::core::atlas;
-use crate::core::guard::{self, Risk, Verdict};
+use crate::core::guard::{self, Confirming, Risk, Verdict};
 use crate::core::job::Gate;
 use crate::core::screen::{self, Found, Item};
 use crate::core::signin;
@@ -39,7 +39,7 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         let risk = Some(Risk::SignIn);
         // asked each time, with the place: that a page to sign in was opened before says nothing about where this one signs in
         let title = format!("{} ({})", button.label, offer.title());
-        self.ask_consent(Risk::SignIn, self.task.book.times(Risk::SignIn), &title).await?;
+        self.ask_consent(Risk::SignIn, self.task.book.times(Risk::SignIn), &title, None).await?;
         self.task.book.pressed(&self.now, &title, now())?;
         self.steps.push(atlas::Step::Turned);
         (self.notify)(Event::Look { place: offer.place.clone() });
@@ -80,14 +80,25 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
     /// Passes if the step can be undone or the owner wants it.
     pub(super) async fn consent(&mut self, risk: Option<Risk>, control: &str) -> Result<(), Stop> {
         self.was_harmless = false;
+        // a confirming press over a sum is the owner's each time: no judge, and no second press rides on the first
+        // one's consent, whatever kind the label alone would have made it. Security stays his own hand.
+        let found = guard::confirming(control, &self.now);
+        let risk = match (&found, risk) {
+            (Some(Confirming::Money(_)), None) => Some(Risk::Pay),
+            (Some(Confirming::Date(_)), None) => Some(Risk::Commit),
+            _ => risk,
+        };
         // a second press after a lost answer must not pass for the "really?" of iOS
         if risk.is_some_and(|risk| !risk.may_be_repeated())
             && let Some(why) = self.task.book.doubt()
         {
             return refuse(why);
         }
-        if let Verdict::Ask(risk, times) = guard::judge(risk, &self.record) {
-            self.ask_consent(risk, times + self.task.book.times(risk), control).await?;
+        if matches!(&found, Some(Confirming::Money(_))) && risk != Some(Risk::Security) {
+            let risk = risk.unwrap_or(Risk::Pay);
+            self.ask_consent(risk, self.task.book.times(risk), control, found.as_ref()).await?;
+        } else if let Verdict::Ask(risk, times) = guard::judge(risk, &self.record) {
+            self.ask_consent(risk, times + self.task.book.times(risk), control, found.as_ref()).await?;
         }
         // he may have stopped it while the control was looked for
         self.make_way()?;
@@ -102,6 +113,11 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
             Found::One(item) if screen::is_named(item, &name) => item.label.clone(),
             _ => name,
         };
+        // a sum is never put to the judge, early or otherwise
+        let found = guard::confirming(&control, &self.now);
+        if matches!(&found, Some(Confirming::Money(_))) {
+            return;
+        }
         let Verdict::Ask(risk, times) = guard::judge(guard::risk_of_control(&control, &self.now), &self.record.clone().after(None)) else { return };
         // it will be refused without a question
         if self.task.book.doubt().is_some() {
@@ -109,11 +125,12 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         }
         let (page, goal, times) = (self.heading(), self.task.book.goal(), times + self.task.book.times(risk));
         let written = [self.written.as_slice(), &[text.to_owned()]].concat();
-        let question = Question { risk, times, owner: self.task.words, people: &self.people, part: &goal, app: &self.now.app, page: &page, control: &control, written: &written, trail: &self.trail };
+        let date = match &found { Some(Confirming::Date(date)) => Some(date.as_str()), _ => None };
+        let question = Question { risk, times, owner: self.task.words, people: &self.people, part: &goal, app: &self.now.app, page: &page, control: &control, written: &written, trail: &self.trail, sum: None, date };
         self.task.consent.ask_early(&question).await;
     }
 
-    pub(super) async fn ask_consent(&mut self, risk: Risk, times: usize, control: &str) -> Result<(), Stop> {
+    pub(super) async fn ask_consent(&mut self, risk: Risk, times: usize, control: &str, found: Option<&Confirming>) -> Result<(), Stop> {
         // before he is asked, or he would agree to something that is not done
         if self.task.book.may_be_lost() && !risk.may_be_repeated() {
             self.denials += 1;
@@ -121,7 +138,12 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         }
         let page = self.heading();
         let goal = self.task.book.goal();
-        let question = Question { risk, times, owner: self.task.words, people: &self.people, part: &goal, app: &self.now.app, page: &page, control, written: &self.written, trail: &self.trail };
+        let (sum, date) = match found {
+            Some(Confirming::Money(sum)) => (Some(sum.as_str()), None),
+            Some(Confirming::Date(date)) => (None, Some(date.as_str())),
+            None => (None, None),
+        };
+        let question = Question { risk, times, owner: self.task.words, people: &self.people, part: &goal, app: &self.now.app, page: &page, control, written: &self.written, trail: &self.trail, sum, date };
         // he may have gone on by himself while the line was gone, so nothing is done for good without his yes, and with it once more
         let is_new_ground = self.task.book.is_after_break() && !risk.may_be_repeated() && risk != Risk::Security;
         let step = match is_new_ground {

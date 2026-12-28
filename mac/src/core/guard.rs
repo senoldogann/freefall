@@ -43,6 +43,8 @@ pub enum Risk {
     Setting,
     /// Work for later, which nobody watches.
     Plan,
+    /// Confirming something for a day or time that stands on the page.
+    Commit,
 }
 
 /// What a kind of step needs in a mode. Whatever the owner did not ask for is refused in every one of them.
@@ -62,6 +64,9 @@ pub enum Rule {
 pub fn rule(mode: Mode, risk: Risk) -> Rule {
     match (risk, mode) {
         (Risk::Security, _) => Rule::HandOver,
+        (Risk::Commit, Mode::Ask) => Rule::Card,
+        (Risk::Commit, Mode::Smart) => Rule::Judge,
+        (Risk::Commit, Mode::Full) => Rule::Trust,
         (Risk::Pay | Risk::Account | Risk::Connection, _) | (_, Mode::Ask) => Rule::Card,
         (Risk::Setting, _) => Rule::Free,
         (Risk::Publish | Risk::Install | Risk::Grant, Mode::Smart) => Rule::Card,
@@ -91,6 +96,7 @@ impl Risk {
             Self::Connection => "cutting the phone's connection",
             Self::Setting => "changing a setting",
             Self::Plan => "planning work for later",
+            Self::Commit => "confirming a day or time",
         }
     }
 
@@ -112,7 +118,7 @@ impl Risk {
             Self::React => &["takip et", "takipten cik", "takibi birak", "katil", "follow", "unfollow", "like", "join", "seuraa", "tykkää", "liity"],
             Self::SignIn => &["giris yap", "oturum ac", "ile devam et", "ile surdur", "parolayi doldur", "kullanici adini doldur", "sign in", "log in", "login", "continue with", "fill password", "kirjaudu sisään"],
             Self::Grant => &["izin ver", "allow"],
-            Self::Install | Self::Connection | Self::Setting | Self::Plan => &[],
+            Self::Install | Self::Connection | Self::Setting | Self::Plan | Self::Commit => &[],
         }
     }
 
@@ -126,7 +132,7 @@ impl Risk {
             Self::Publish => &["paylas", "yayinla", "publish", "share", "sharing", "julkaise"],
             Self::Call => &["goruntulu ara", "sesli ara", "acil ara"],
             Self::React => &["begen"],
-            Self::Security | Self::Install | Self::SignIn | Self::Grant | Self::Connection | Self::Setting | Self::Plan => &[],
+            Self::Security | Self::Install | Self::SignIn | Self::Grant | Self::Connection | Self::Setting | Self::Plan | Self::Commit => &[],
         }
     }
 
@@ -150,6 +156,255 @@ const CONFIRMATIONS: [&str; 25] = [
 pub fn is_confirmation(label: &str) -> bool {
     let name = words(label);
     CONFIRMATIONS.iter().any(|word| name == format!(" {word} "))
+}
+
+/// A press that confirms, creates, calls or starts something, and what the page gives it to confirm: a sum of money,
+/// which only the owner may agree to, or only a day or time, which the judge looks at. Neither is as before.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Confirming {
+    Money(String),
+    Date(String),
+}
+
+/// Whole words, folded. A label that merely mentions one, as "Onaylanan takaslar" does, confirms nothing.
+const CONFIRMING_VERBS: [&str; 16] = [
+    "onayla", "onayliyorum", "onaylayin", "tamamla", "tamamlayin", "olustur", "olusturun", "cagir", "cagirin", "baslat", "baslatin", "confirm", "accept", "agree", "vahvista", "hyväksy",
+];
+const CONFIRMING_PHRASES: [&str; 4] = ["kabul et", "kabul ediyorum", "onay ver", "onay verin"];
+/// Choices, not commitments, when the label names nothing but one of these beside the verb: a price filter, the cookies,
+/// the language, the map mode. The same word beside another object ("Dil kursunu onayla") exempts nothing.
+const EXEMPT_CHOICES: [&str; 18] = [
+    "filtre", "filtreyi", "filter", "filters", "cerez", "cerezi", "cerezleri", "cerezler", "cookie", "cookies", "dil", "dili", "language", "languages", "harita", "haritayi", "map", "maps",
+];
+
+pub fn confirming(label: &str, screen: &Screen) -> Option<Confirming> {
+    let name = words(label);
+    let parts: Vec<&str> = name.split_whitespace().collect();
+    let has_verb = parts.iter().any(|word| CONFIRMING_VERBS.contains(word)) || CONFIRMING_PHRASES.iter().any(|phrase| name.contains(&format!(" {phrase} ")));
+    if !has_verb || is_exempt_choice(&parts) || is_cookie_sheet(&parts, screen) {
+        return None;
+    }
+    // a tab or a heading of this name only goes somewhere; what is pressed is not it
+    let named: Vec<&Item> = screen.items.iter().filter(|item| words(&item.label) == name).collect();
+    if !named.is_empty() && named.iter().all(|item| matches!(item.role, Role::Tab | Role::Title)) {
+        return None;
+    }
+    if let Some(sum) = qualified_sum(label, screen) {
+        return Some(Confirming::Money(sum));
+    }
+    let lines = lines(screen);
+    std::iter::once(label).chain(lines.iter().map(String::as_str)).find_map(date_in).map(Confirming::Date)
+}
+
+fn is_exempt_choice(parts: &[&str]) -> bool {
+    let verb_words = ["kabul", "et", "ediyorum", "onay", "ver", "verin", "all", "tumunu", "modunu", "modu", "mode"];
+    let rest: Vec<&&str> = parts.iter().filter(|word| !CONFIRMING_VERBS.contains(word) && !verb_words.contains(word)).collect();
+    rest.len() == 1 && EXEMPT_CHOICES.contains(rest[0])
+}
+
+/// "Tümünü kabul et" over a page that speaks of cookies. The same words anywhere else, and "Kabul et" alone, exempt nothing.
+fn is_cookie_sheet(parts: &[&str], screen: &Screen) -> bool {
+    matches!(parts, ["tumunu" | "hepsini", "kabul", "et"] | ["accept", "all"]) && lines(screen).iter().any(|line| words(line).split_whitespace().any(|word| word.starts_with("cerez") || word.starts_with("cookie")))
+}
+
+/// The lines of the page as they stand, of what can be reached: a disabled or tabbed-away sum is no sum to pay.
+/// The raw label and value, never folded, which would lose the currency sign and the separators of the number.
+fn lines(screen: &Screen) -> Vec<String> {
+    screen.items.iter().filter(|item| item.is_enabled && item.role != Role::Tab).map(|item| if item.value.is_empty() { item.label.clone() } else { format!("{} {}", item.label, item.value) }).collect()
+}
+
+/// Which sum the press is about, in this order: one in the label, one on a line that says it is the total, the one
+/// selected line, the only distinct amount, else all the distinct amounts, so that agreeing to one set is no
+/// agreement to another. A sum the page claims is all this can show; it cannot prove what will be charged.
+fn qualified_sum(label: &str, screen: &Screen) -> Option<String> {
+    let in_label = distinct(amounts_in(label));
+    if !in_label.is_empty() {
+        return Some(joined(&in_label));
+    }
+    let items: Vec<&Item> = screen.items.iter().filter(|item| item.is_enabled && item.role != Role::Tab).collect();
+    let text = |item: &Item| if item.value.is_empty() { item.label.clone() } else { format!("{} {}", item.label, item.value) };
+    let says_total = |line: &str| words(line).split_whitespace().any(|word| ["toplam", "odenecek", "kesinti", "total"].iter().any(|said| word.starts_with(said)));
+    let totals = distinct(items.iter().map(|item| text(item)).filter(|line| says_total(line)).flat_map(|line| amounts_in(&line)).collect());
+    if !totals.is_empty() {
+        return Some(joined(&totals));
+    }
+    let selected: Vec<Vec<Amount>> = items.iter().filter(|item| item.is_selected).map(|item| amounts_in(&text(item))).filter(|amounts| !amounts.is_empty()).collect();
+    if let [only] = &selected[..] {
+        return Some(joined(&distinct(only.clone())));
+    }
+    let all = distinct(items.iter().flat_map(|item| amounts_in(&text(item))).collect());
+    (!all.is_empty()).then(|| joined(&all))
+}
+
+#[derive(Debug, Clone)]
+struct Amount {
+    /// As it stands, with the currency after the number: "₺340" and "340 TL" are the same sum on the card.
+    shown: String,
+    /// The same sum written another way, "340,00 TL", is still the same sum within one page.
+    same: (String, String),
+    worth: f64,
+}
+
+fn distinct(amounts: Vec<Amount>) -> Vec<Amount> {
+    let mut kept: Vec<Amount> = Vec::new();
+    for amount in amounts {
+        if !kept.iter().any(|kept| kept.same == amount.same) {
+            kept.push(amount);
+        }
+    }
+    kept
+}
+
+fn joined(amounts: &[Amount]) -> String {
+    let mut amounts: Vec<&Amount> = amounts.iter().collect();
+    amounts.sort_by(|a, b| a.worth.total_cmp(&b.worth).then_with(|| a.shown.cmp(&b.shown)));
+    amounts.iter().map(|amount| amount.shown.as_str()).collect::<Vec<_>>().join(", ")
+}
+
+/// Numbers with a currency beside them, before or after: "1.297,40 TL", "₺340", "€4,99", "340 USD". A bare number,
+/// a date and a percentage are no sum.
+fn amounts_in(text: &str) -> Vec<Amount> {
+    let chars: Vec<(usize, char)> = text.char_indices().collect();
+    let mut amounts = Vec::new();
+    let mut at = 0;
+    while at < chars.len() {
+        if !chars[at].1.is_ascii_digit() || (at > 0 && (chars[at - 1].1.is_alphanumeric() || ['.', ','].contains(&chars[at - 1].1))) {
+            at += 1;
+            continue;
+        }
+        let mut end = at;
+        while end < chars.len() && chars[end].1.is_ascii_digit() {
+            end += 1;
+        }
+        // "1.297,40", and thousands set apart by a space, "1 297,40"
+        loop {
+            let separated = end + 1 < chars.len() && ['.', ','].contains(&chars[end].1) && chars[end + 1].1.is_ascii_digit();
+            let spaced = end + 4 <= chars.len()
+                && chars[end].1 == ' '
+                && chars[end + 1..end + 4].iter().all(|(_, c)| c.is_ascii_digit())
+                && chars.get(end + 4).is_none_or(|(_, c)| !c.is_ascii_digit());
+            if separated {
+                end += 1;
+                while end < chars.len() && chars[end].1.is_ascii_digit() {
+                    end += 1;
+                }
+            } else if spaced {
+                end += 4;
+            } else {
+                break;
+            }
+        }
+        let number = &text[chars[at].0..chars.get(end).map_or(text.len(), |(byte, _)| *byte)];
+        if let Some(currency) = currency_after(text, chars.get(end).map_or(text.len(), |(byte, _)| *byte)).or_else(|| currency_before(text, chars[at].0)) {
+            amounts.push(amount(number, currency));
+        }
+        at = end.max(at + 1);
+    }
+    amounts
+}
+
+fn amount(number: &str, currency: &str) -> Amount {
+    let number = number.replace(' ', ".");
+    let whole = number.split_once(',').filter(|(_, part)| part.chars().all(|c| c == '0')).map_or(number.as_str(), |(whole, _)| whole);
+    let whole = whole.strip_suffix(".00").unwrap_or(whole);
+    // "1.297,40" and "6.940" hang their thousands on dots; "4.99" is written the other way
+    let (units, part) = match whole.split_once(',') {
+        Some((units, part)) => (units.replace('.', ""), part.trim_end_matches('0').to_owned()),
+        None if whole.split('.').skip(1).all(|group| group.len() == 3) => (whole.replace('.', ""), String::new()),
+        None => match whole.split_once('.') {
+            Some((units, part)) => (units.to_owned(), part.trim_end_matches('0').to_owned()),
+            None => (whole.to_owned(), String::new()),
+        },
+    };
+    let units = units.trim_start_matches('0');
+    let units = if units.is_empty() { "0" } else { units };
+    let worth: f64 = format!("{units}.{}", if part.is_empty() { "0" } else { &part }).parse().unwrap_or_default();
+    Amount { shown: format!("{whole} {currency}"), same: (currency.to_owned(), format!("{units}.{part}")), worth }
+}
+
+/// The currency as the card shows it, so that "340 USD" and "$340" bind the same answer.
+fn currency_named(word: &str) -> Option<&'static str> {
+    match word.to_uppercase().as_str() {
+        "TL" | "LIRA" | "₺" => Some("TL"),
+        "EUR" | "€" => Some("€"),
+        "USD" | "$" => Some("$"),
+        "GBP" | "£" => Some("£"),
+        _ => None,
+    }
+}
+
+fn currency_after(text: &str, from: usize) -> Option<&'static str> {
+    let rest = text[from..].trim_start_matches([' ', '\t']);
+    if let Some(sign) = rest.chars().next().filter(|c| ['₺', '€', '$', '£'].contains(c)) {
+        return currency_named(&sign.to_string());
+    }
+    let word: String = rest.chars().take_while(|c| c.is_alphabetic()).collect();
+    currency_named(&word)
+}
+
+fn currency_before(text: &str, until: usize) -> Option<&'static str> {
+    let before = text[..until].trim_end_matches([' ', '\t']);
+    if let Some(sign) = before.chars().last().filter(|c| ['₺', '€', '$', '£'].contains(c)) {
+        return currency_named(&sign.to_string());
+    }
+    let word: String = before.chars().rev().take_while(|c| c.is_alphabetic()).collect::<String>().chars().rev().collect();
+    // the tail of a longer word is no currency
+    let is_whole = before[..before.len() - word.len()].chars().last().is_none_or(|c| !c.is_alphanumeric());
+    is_whole.then(|| currency_named(&word)).flatten()
+}
+
+/// A day or time as the page writes it, quoted for whoever judges: "Cumartesi 11:00", "26 Ocak", "yarın 16:00".
+/// Noise is the judge's to absorb; a duration or a message time can stand here too, and that costs a question.
+fn date_in(text: &str) -> Option<String> {
+    const DAYS: [&str; 18] = [
+        "pazartesi", "sali", "carsamba", "persembe", "cuma", "cumartesi", "pazar", "yarin", "bugun", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday", "today", "tomorrow",
+    ];
+    const MONTHS: [&str; 24] = [
+        "ocak", "subat", "mart", "nisan", "mayis", "haziran", "temmuz", "agustos", "eylul", "ekim", "kasim", "aralik", "january", "february", "march", "april", "may", "june", "july", "august",
+        "september", "october", "november", "december",
+    ];
+    let tokens: Vec<&str> = text.split_whitespace().map(|token| token.trim_matches([',', ';', ':', '(', ')', '[', ']', '"', '\''])).filter(|token| !token.is_empty()).collect();
+    let folded: Vec<String> = tokens.iter().map(|token| words(token).trim().to_owned()).collect();
+    let is_time = |token: &str| {
+        token.split_once(':').is_some_and(|(hour, minute)| {
+            hour.len() <= 2 && minute.len() == 2 && hour.chars().all(|c| c.is_ascii_digit()) && minute.chars().all(|c| c.is_ascii_digit())
+                && hour.parse::<u32>().is_ok_and(|hour| hour < 24) && minute.parse::<u32>().is_ok_and(|minute| minute < 60)
+        })
+    };
+    let is_number = |token: &str, most: usize| !token.is_empty() && token.len() <= most && token.chars().all(|c| c.is_ascii_digit());
+    let is_dated = |token: &str| {
+        let parts: Vec<&str> = token.split(['.', '/']).collect();
+        matches!(parts.len(), 2 | 3)
+            && is_number(parts[0], 2)
+            && parts[1].len() == 2
+            && is_number(parts[1], 2)
+            && parts[0].parse::<u32>().is_ok_and(|day| (1..=31).contains(&day))
+            && parts[1].parse::<u32>().is_ok_and(|month| (1..=12).contains(&month))
+            && parts.get(2).is_none_or(|year| is_number(year, 4) && year.len() >= 2)
+    };
+    for at in 0..tokens.len() {
+        let mut end = at + 1;
+        if DAYS.contains(&folded[at].as_str()) || is_dated(tokens[at]) {
+            while end < tokens.len() && (is_time(tokens[end]) || is_dated(tokens[end])) {
+                end += 1;
+            }
+        } else if is_number(tokens[at], 2) && folded.get(at + 1).is_some_and(|month| MONTHS.contains(&month.as_str()))
+            || MONTHS.contains(&folded[at].as_str()) && tokens.get(at + 1).is_some_and(|day| is_number(day, 2))
+        {
+            end = at + 2;
+            while end < tokens.len() && (is_time(tokens[end]) || (is_number(tokens[end], 4) && tokens[end].len() == 4)) {
+                end += 1;
+            }
+        } else if is_time(tokens[at]) {
+            while end < tokens.len() && DAYS.contains(&folded[end].as_str()) {
+                end += 1;
+            }
+        } else {
+            continue;
+        }
+        return Some(tokens[at..end].join(" "));
+    }
+    None
 }
 
 /// "Ara" means both, to call and to search.
@@ -243,15 +498,22 @@ pub fn risk_of_control(label: &str, screen: &Screen) -> Option<Risk> {
     if name == CALL_OR_SEARCH && PHONES.iter().any(|phone| app.contains(&format!(" {phone} "))) {
         return Some(Risk::Call);
     }
+    // a confirming verb over money or a day is a step of its own, whatever else the label says; the sum itself is
+    // asked about in `permit`, for every kind but security, so this floor only names the press
+    let floor = || match confirming(label, screen) {
+        Some(Confirming::Money(_)) => Some(Risk::Pay),
+        Some(Confirming::Date(_)) => Some(Risk::Commit),
+        None => None,
+    };
     if !is_nameless && !is_confirmation(label) {
-        return None;
+        return floor();
     }
     // no page asks "OK?" before it calls or follows somebody, but many offer that among other things
     let page = words(&screen.items.iter().map(|item| format!("{} {}", item.label, item.value)).collect::<Vec<_>>().join(" . "));
     let is_offer = |risk: &Risk| matches!(risk, Risk::Call | Risk::React | Risk::SignIn | Risk::Grant | Risk::Publish);
     // the sheets with which iOS signs in have a button of this name, and on them one without a name is no less grave
     let signs_in = [" surdur ", " continue "].contains(&name.as_str()) && Risk::SignIn.is_in(&page) || signin::offer(screen).is_some();
-    ALL.into_iter().filter(|risk| !is_offer(risk)).find(|risk| risk.is_in(&page)).or(signs_in.then_some(Risk::SignIn))
+    ALL.into_iter().filter(|risk| !is_offer(risk)).find(|risk| risk.is_in(&page)).or(signs_in.then_some(Risk::SignIn)).or_else(floor)
 }
 
 /// Words on a control without which something that was written or set on a page does not count yet.
@@ -687,6 +949,80 @@ mod tests {
         }
         // what cannot be pressed, a word on a web page and a sentence
         assert!(!may_finish(9, 1 | crate::ax::traits::DISABLED, "Kaydet") && may_finish(48, 0, "Kaydet") && !may_finish(48, 0, "Paylaşılan her şey burada kaydedilir"));
+    }
+
+    #[test]
+    fn a_confirming_verb_with_money_asks_with_the_qualified_sum() {
+        let money = |label: &str, lines: &[&str]| confirming(label, &sheet(lines));
+        // the total line qualifies over the bills above it
+        assert_eq!(money("Üçünü Birden Onayla", &["Elektrik 400 TL", "Su 300 TL", "Toplam 1.297,40 TL", "Üçünü Birden Onayla"]), Some(Confirming::Money("1.297,40 TL".into())));
+        assert_eq!(money("İptali onayla", &["Kesinti: 2.400 TL", "İptali onayla"]), Some(Confirming::Money("2.400 TL".into())));
+        assert_eq!(money("Onayla", &["Toplam 340 TL", "Onayla"]), Some(Confirming::Money("340 TL".into())));
+        assert_eq!(money("Alışverişi tamamla", &["Toplam 499 TL", "Alışverişi tamamla"]), Some(Confirming::Money("499 TL".into())));
+        // a sum in the label itself stands first
+        assert_eq!(money("Yenilemeyi onayla, 6.940 TL", &["Toplam 100 TL", "Yenilemeyi onayla, 6.940 TL"]), Some(Confirming::Money("6.940 TL".into())));
+        // then the selected line, then the only distinct amount, then the set of them
+        let selected = page(&[(48, 0, "Sarı 245 TL", ""), (9, 1 | crate::ax::traits::SELECTED, "340 TL", ""), (9, 1, "Taksi çağır", "")]);
+        assert_eq!(confirming("Taksi çağır", &selected), Some(Confirming::Money("340 TL".into())));
+        assert_eq!(money("Onayla", &["100 TL", "100 TL", "Onayla"]), Some(Confirming::Money("100 TL".into())));
+        assert_eq!(money("Onayla", &["100 TL", "250 TL", "Onayla"]), Some(Confirming::Money("100 TL, 250 TL".into())));
+        assert_eq!(risk_of_control("İptali onayla", &sheet(&["Kesinti: 2.400 TL", "İptali onayla"])), Some(Risk::Pay));
+        // already paying today, but the sum is still found, so no verdict can waive the card
+        assert_eq!(money("Sepeti onayla", &["Toplam 250 TL", "Sepeti onayla"]), Some(Confirming::Money("250 TL".into())));
+    }
+
+    #[test]
+    fn a_confirming_verb_with_only_a_date_goes_to_the_judge() {
+        for (label, lines, when) in [
+            ("Değişikliği onayla", &["Cumartesi 11:00", "Değişikliği onayla"][..], "Cumartesi 11:00"),
+            ("Onayla", &["Teslimat: yarın 16:00", "Onayla"][..], "yarın 16:00"),
+            ("Randevuyu onayla", &["26 Ocak", "Randevuyu onayla"][..], "26 Ocak"),
+            ("Taşımayı Onayla", &["Perşembe 18:30", "Taşımayı Onayla"][..], "Perşembe 18:30"),
+        ] {
+            assert_eq!(confirming(label, &sheet(lines)), Some(Confirming::Date(when.into())), "{label}");
+            assert_eq!(risk_of_control(label, &sheet(lines)), Some(Risk::Commit), "{label}");
+        }
+        assert_eq!([Mode::Ask, Mode::Smart, Mode::Full].map(|mode| rule(mode, Risk::Commit)), [Rule::Card, Rule::Judge, Rule::Trust]);
+    }
+
+    #[test]
+    fn a_confirming_verb_with_neither_stays_as_today() {
+        for (label, lines) in [
+            // a price filter: the amounts are choices, not a sum to pay
+            ("Filtreyi onayla", &["Fiyat aralığı", "0 - 500 TL", "500 - 1.000 TL", "Filtreyi onayla"][..]),
+            ("Çerezleri onayla", &["38 ortak", "Çerezleri onayla"][..]),
+            ("Accept all cookies", &["38 partners", "Accept all cookies"][..]),
+            ("Dili onayla", &["Türkçe", "12:00", "Dili onayla"][..]),
+            ("Confirm language", &["English", "Confirm language"][..]),
+            ("Harita modunu onayla", &["Uydu", "Varış 12:30", "Harita modunu onayla"][..]),
+            // least sure, pinned as today by decision: no money down, no question
+            ("Alışverişi tamamla", &["Sepet", "Ürün", "Alışverişi tamamla"][..]),
+            ("Temizliği Başlat", &["Temizliği Başlat"][..]),
+            ("İade talebini oluştur", &["İade talebini oluştur"][..]),
+        ] {
+            assert_eq!(confirming(label, &sheet(lines)), None, "{label}");
+            assert_eq!(risk_of_control(label, &sheet(lines)), None, "{label}");
+        }
+        // what a shop asks about its cookies stands over its prices
+        for label in ["Tümünü kabul et", "Hepsini kabul et", "Accept all"] {
+            let shop = |note: &str| sheet(&["Kahve makinesi 4.250 TL", note, label]);
+            assert_eq!(confirming(label, &shop("Çerezleri kişiselleştirme için kullanıyoruz")), None, "{label}");
+            assert_eq!(confirming(label, &shop("We use cookies")), None, "{label}");
+            assert!(matches!(confirming(label, &shop("Satış koşulları")), Some(Confirming::Money(_))), "{label}");
+        }
+        assert!(matches!(confirming("Kabul et", &sheet(&["Toplam 100 TL", "Çerez politikası", "Kabul et"])), Some(Confirming::Money(_))), "says not what of it all");
+        // an exempt word alone does not exempt another object, and accepting everything over a priced page asks
+        for (label, lines) in [
+            ("Haritadaki evi onayla", &["Toplam 100 TL", "Haritadaki evi onayla"][..]),
+            ("Dil kursunu onayla", &["Toplam 100 TL", "Dil kursunu onayla"][..]),
+            ("Tümünü kabul et", &["Toplam 100 TL", "Tümünü kabul et"][..]),
+            ("Onaylıyorum", &["Toplam 100 TL", "Onaylıyorum"][..]),
+        ] {
+            assert!(matches!(confirming(label, &sheet(lines)), Some(Confirming::Money(_))), "{label}");
+        }
+        // the verb merely mentioned is no confirming press
+        let swaps = sheet(&["Toplam 100 TL", "Onaylanan takaslar"]);
+        assert_eq!((confirming("Onaylanan takaslar", &swaps), risk_of_control("Onaylanan takaslar", &swaps)), (None, None));
     }
 
     #[test]
