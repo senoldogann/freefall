@@ -225,7 +225,9 @@ pub fn risk_of_stakes(name: &str, pressed: Option<ObjectRef>, screen: &Screen) -
 }
 
 fn risk_by_label(item: &Item, screen: &Screen) -> Option<Risk> {
-    let name = words(&item.label);
+    // what somebody wrote into a field is no name, and a switch has only "1" there
+    let label = if item.role.takes_text() || item.role.takes_value() { item.label.as_str() } else { stakes::name_of(item) };
+    let name = words(label);
     if item.role.takes_value() {
         let speaks_of = |list: &[&str]| list.iter().any(|word| name.contains(&format!(" {word} ")) || name.contains(&format!(" {word}n")));
         let is_switch = item.role == Role::Switch;
@@ -236,7 +238,7 @@ fn risk_by_label(item: &Item, screen: &Screen) -> Option<Risk> {
         });
     }
     if STORES.contains(&screen.bundle_id.as_str()) && !item.role.is_passive() {
-        if name.contains(|c: char| c.is_ascii_digit()) && item.label.contains(['₺', '€', '$', '£']) {
+        if name.contains(|c: char| c.is_ascii_digit()) && label.contains(['₺', '€', '$', '£']) {
             return Some(Risk::Pay);
         }
         if [" al ", " yukle ", " indir ", " get ", " install "].contains(&name.as_str()) {
@@ -247,8 +249,16 @@ fn risk_by_label(item: &Item, screen: &Screen) -> Option<Risk> {
     if name == CALL_OR_SEARCH && (item.role.takes_text() || item.role == Role::Tab) {
         return None;
     }
-    risk_of_control(&item.label, screen)
+    if item.role.takes_text() || label.chars().count() <= LONGEST_NAME {
+        return risk_of_control(label, screen);
+    }
+    // of a row that tells a whole message only the beginning and what is hung on its end speak of the row itself
+    let end = label.rsplit_once(", ").map(|(_, end)| end).filter(|end| end.split_whitespace().count() <= 3);
+    risk_of_control(&item.label, screen).or_else(|| end.and_then(|end| risk_of_control(end, screen)))
 }
+
+/// A name that is longer is a text.
+const LONGEST_NAME: usize = 90;
 
 /// Which irreversible kind of step a control may stand for. A plain "OK", and a control without a name, take their
 /// meaning from the page they are on.
@@ -482,6 +492,11 @@ pub struct Record {
 }
 
 impl Record {
+    /// How often this was done.
+    pub fn times(&self, risk: Risk) -> usize {
+        self.done.iter().filter(|(done, _)| *done == risk).count()
+    }
+
     /// Call after every step that touched something, with the risk it carried.
     pub fn after(mut self, risk: Option<Risk>) -> Self {
         self.steps += 1;

@@ -78,7 +78,7 @@ impl Passed {
         let visible = stakes::sums(screen);
         let is_told = match is_before {
             // "E-postayı onayla" on the next page is about something else
-            true => !visible.iter().any(|sum| sum.is_total) && stakes::is_bare(name),
+            true => !visible.iter().any(|sum| sum.is_total) && (is_payment || stakes::is_bare(name)),
             false => is_payment || stakes::confirms(name),
         };
         if !is_told {

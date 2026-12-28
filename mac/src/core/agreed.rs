@@ -16,6 +16,8 @@ const ONLY_ASKING: [&str; 44] = [
 /// The page on which he said yes to one sum.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Agreed {
+    /// The one sum on his card.
+    amount: String,
     words: HashSet<String>,
     names: HashSet<String>,
 }
@@ -23,14 +25,18 @@ pub struct Agreed {
 impl Agreed {
     /// None if the card named no sum, or more than one: then nobody knows which of them he meant.
     pub fn to(card: &str, screen: &Screen) -> Option<Self> {
-        (stakes::amounts(card).len() == 1).then(|| Self { words: spoken(screen), names: screen.items.iter().map(|item| words(stakes::name_of(item))).collect() })
+        let mut amounts = stakes::amounts(card);
+        let amount = amounts.pop().filter(|_| amounts.is_empty())?;
+        Some(Self { amount, words: spoken(screen), names: screen.items.iter().map(|item| words(stakes::name_of(item))).collect() })
     }
 
     /// Whether a page only asks once more about the same. It is a new one, or a sheet over the old one, and then the control was not there before:
     /// the second "Onayla" of a list is another payment.
     pub fn is_asked_again(&self, control: &str, is_new_page: bool, screen: &Screen) -> bool {
         let is_new = is_new_page || !self.names.contains(&words(control));
-        is_new && spoken(screen).iter().all(|word| self.words.contains(word) || ONLY_ASKING.contains(&word.as_str()))
+        // the number of an account stood on his page, too, and must not become the sum of the next one
+        let is_same_sum = stakes::sums(screen).iter().all(|sum| sum.text.contains(&self.amount) && stakes::amounts(&sum.text).iter().all(|other| *other == self.amount));
+        is_new && is_same_sum && spoken(screen).iter().all(|word| self.words.contains(word) || ONLY_ASKING.contains(&word.as_str()))
     }
 }
 
