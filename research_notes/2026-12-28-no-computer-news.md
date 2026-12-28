@@ -36,3 +36,17 @@ Adds to `2026-12-27-without-a-computer.md`. Read on GitHub and the web on 2026-1
 
 The first step can be built and tried on the owner's own phone: Freefall offers itself as a host, the phone pairs with it, and the tunnel goes in with that pairing instead of
 the one the Mac brought. Then the developer image is fetched by the app. A phone that never saw a computer is needed only for the last proof.
+
+## What lasts, and what the store took down (evening of 2026-12-28)
+
+Read again at the source unless it says otherwise.
+
+| What | A restart | An update of iOS | A changed passcode |
+|---|---|---|---|
+| The pairing of the phone with itself | Nobody writes that it is lost; the guides only name the image as what comes back. Not tried by us | "may expire" (SideStore's help, not read again) | Lost: "resetting or changing your device's passcode will invalidate its pairing file" (StikDebug, PAIRING.md) |
+| Apple's image for developers | Stays since iOS 26.4: "now the DDI only unmounts after an update/reset, no more reboots" (StikDebug 3.1.11, 23 September) | Gone, to be fetched again | Unknown |
+
+- LocalDevVPN and Swipterm were removed from the App Store at the same time in December (Swipterm's own page). Its page gives no reason. One report names the guidelines 2.5.1,
+  2.5.2 and 4.3; its page could not be opened, so that is not checked.
+- StikDebug left the helper apps for a tunnel twice in December (3.3.0 and 3.4.0): whoever leans on the tunnel of somebody else has to move whenever that one falls. Ours is our own.
+- Swipterm's page still links a TestFlight beta. Whether it takes testers is not known.
