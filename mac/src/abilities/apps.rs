@@ -8,7 +8,7 @@ use tokio::time::Instant;
 use super::{Ability, Deed, Saying, Trouble, Work};
 use crate::ax::{self, Act, AxError, ObjectRef};
 use crate::core::action::all_quoted;
-use crate::core::catalog::Catalog;
+use crate::core::catalog::{App, Catalog};
 use crate::core::command::{Command, Place};
 use crate::core::guard::{OWN, Risk};
 use crate::core::screen::HOME_SCREEN;
@@ -211,11 +211,27 @@ async fn act<D: Device>(phone: &D, object: ObjectRef, act: Act) -> Result<bool, 
     }
 }
 
-pub async fn uninstall<D: Device>(name: &str, phone: &mut D, catalog: &Catalog) -> Result<(), Trouble> {
-    let Some(app) = catalog.find(name) else { return Err(Trouble::Refused(format!("there is no app called {name}"))) };
-    if app.bundle_id == OWN {
-        return Err(Trouble::Refused("Freefall does not remove itself".into()));
+/// The app that goes, or why none does. The whole name in the question must identify just one app.
+pub fn removable<'a>(name: &str, catalog: &'a Catalog) -> Result<&'a App, String> {
+    let mut matches = catalog.exactly_called(name);
+    let app = matches.next().ok_or_else(|| match catalog.find(name) {
+        Some(near) => {
+            let own = catalog.name(&near.bundle_id).unwrap_or(&near.name);
+            format!("there is no app called {name}, only {own}; if the owner means that one, write uninstall \"{own}\"")
+        }
+        None => format!("there is no app called {name}"),
+    })?;
+    if matches.any(|other| other.bundle_id != app.bundle_id) {
+        return Err(format!("there are several apps called {name}; the owner has to remove it by hand"));
     }
+    if app.bundle_id == OWN {
+        return Err("Freefall does not remove itself".into());
+    }
+    Ok(app)
+}
+
+pub async fn uninstall<D: Device>(name: &str, phone: &mut D, catalog: &Catalog) -> Result<(), Trouble> {
+    let app = removable(name, catalog).map_err(Trouble::Refused)?;
     phone.perform(&Command::Uninstall(app.bundle_id.clone())).await?;
     Ok(())
 }
@@ -223,6 +239,44 @@ pub async fn uninstall<D: Device>(name: &str, phone: &mut D, catalog: &Catalog) 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn app(bundle_id: &str, name: &str) -> App {
+        App { bundle_id: bundle_id.into(), name: name.into(), schemes: Vec::new() }
+    }
+
+    #[test]
+    fn removal_name_requires_a_unique_full_identity() {
+        let catalog = Catalog::new(vec![app("org.example.one", "Example Notebook")]);
+        assert_eq!(removable("example notebook", &catalog).map(|app| app.bundle_id.as_str()), Ok("org.example.one"));
+        assert!(removable("Example", &catalog).is_err_and(|why| why.contains("only Example Notebook")));
+        assert!(removable("Missing", &catalog).is_err());
+    }
+
+    #[test]
+    fn removal_name_refuses_equal_labels_in_either_order() {
+        let first = app("org.example.one", "Example Notebook");
+        let second = app("org.example.two", "Example Notebook");
+        for entries in [vec![first.clone(), second.clone()], vec![second, first]] {
+            let catalog = Catalog::new(entries);
+            assert!(removable("Example Notebook", &catalog).is_err());
+        }
+    }
+
+    #[test]
+    fn removal_name_refuses_overlapping_catalog_and_display_labels() {
+        let first = app("com.apple.Preferences", "Example Settings");
+        let second = app("org.example.one", "Ayarlar");
+        for entries in [vec![first.clone(), second.clone()], vec![second, first]] {
+            let catalog = Catalog::new(entries);
+            assert!(removable("Ayarlar", &catalog).is_err());
+        }
+    }
+
+    #[test]
+    fn own_identity_stays_protected_under_a_different_display_name() {
+        let catalog = Catalog::new(vec![App { bundle_id: OWN.into(), name: "Example Assistant".into(), schemes: Vec::new() }]);
+        assert_eq!(removable("example assistant", &catalog), Err("Freefall does not remove itself".into()));
+    }
 
     #[test]
     fn lines_say_which_apps() {

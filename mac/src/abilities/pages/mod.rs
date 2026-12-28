@@ -64,7 +64,7 @@ pub const PAGE: Ability = Ability {
         Saying { said: &["Pil sağlığım kaç", "Pil sağlığım ne kadar", "Pil sağlığım nasıl", "Pil sağlığım yüzde kaç", "Batarya sağlığım kaç", "Pilimin sağlığı kaç", "Pilimin sağlığı nasıl"], lines: &["page \"Pil Sağlığı\"", "answer value of \"Maksimum Kapasite\""] },
         Saying { said: &["Pilim kaç kere şarj oldu", "Pilimin devir sayısı kaç", "Kaç şarj döngüm var"], lines: &["page \"Pil Sağlığı\"", "answer value of \"Devir Sayısı\""] },
     ],
-    fillers: &["fotograflardaki", "fotograflarda", "fitnesstaki", "telefonun", "telefonumun", "telefondaki", "telefonda", "telefonumda", "iphone'un"],
+    fillers: &["fotograflardaki", "fotograflarda", "fitnesstaki", "telefonun", "telefonumun", "telefondaki", "telefonda", "telefonumda", "iphone un"],
 };
 
 /// Say that a page is meant and nothing about which one.

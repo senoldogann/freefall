@@ -35,7 +35,18 @@ final class KnownPeople {
 
     /// Whom he meant by what was heard, once he has said yes.
     private let file = KeptFile<[String: String]>("people.json")
-    private lazy var known: [String: String] = if case let .content(known) = file.read() { known } else { [:] }
+    /// Nil as long as the file cannot be read. Nothing is written over it then; forgetting takes it whole.
+    private var known: [String: String]?
+
+    private func load() -> [String: String]? {
+        if let known { return known }
+        switch file.read() {
+        case let .content(kept): known = kept
+        case .nothing: known = [:]
+        case .notNow: break
+        }
+        return known
+    }
 
     nonisolated static var isAllowed: Bool { [.authorized, .limited].contains(CNContactStore.authorizationStatus(for: .contacts)) }
 
@@ -47,14 +58,19 @@ final class KnownPeople {
 
     func meet(_ name: String) async throws -> Person {
         let (request, until) = (request, ContinuousClock.now + Self.timeToAnswer)
-        let person = try await find(name, until: until)
+        let person = try await find(name, for: request, until: until)
         // iOS may have asked for the contacts meanwhile, for as long as he liked
-        guard request == self.request, .now < until else { throw Failure.unanswered }
+        try isStillAsked(request, until: until)
         return person
     }
 
+    /// He may have stopped the request while he was asked, or taken too long.
+    private func isStillAsked(_ request: Int, until: ContinuousClock.Instant) throws {
+        guard request == self.request, .now < until else { throw Failure.unanswered }
+    }
+
     /// Asked only where nobody can be taken for certain.
-    private func find(_ name: String, until: ContinuousClock.Instant) async throws -> Person {
+    private func find(_ name: String, for asked: Int, until: ContinuousClock.Instant) async throws -> Person {
         let (isOwnerThere, readings) = (isOwnerThere, readings)
         guard (try? await CNContactStore().requestAccess(for: .contacts)) == true else { throw Failure.notAllowed }
         // where iOS shows a part of the contacts only, somebody else of that name may be missing
@@ -66,7 +82,7 @@ final class KnownPeople {
         let everybody = try await Self.everybody()
         onNote("looks for a name among \(everybody.count) contacts, all of them: \(isWhole)")
         let (likely, areMore): ([Person], Bool)
-        switch PersonFinder(people: everybody, known: isSaidAgain ? [:] : known).find(name, in: readings) {
+        switch PersonFinder(people: everybody, known: isSaidAgain ? [:] : load() ?? [:]).find(name, in: readings) {
         case let .one(person) where isWhole: return person
         case let .remembered(person):
             last = (key, request, .now)
@@ -79,7 +95,8 @@ final class KnownPeople {
         for person in likely {
             switch await ask(Inquiry(question: "Onu mu dedin?", place: "Duyduğum: \(name)", content: person.title, yes: "Evet", no: "Hayır"), until) {
             case true?:
-                await remember(person, as: key)
+                try isStillAsked(asked, until: until)
+                remember(person, as: key)
                 return person
             case false?: continue
             case nil: throw Failure.unanswered
@@ -88,11 +105,42 @@ final class KnownPeople {
         throw areMore ? Failure.tooMany : Failure.nobodyOfThem
     }
 
-    /// The next time nobody asks.
-    private func remember(_ person: Person, as key: String?) async {
-        guard let key else { return }
+    /// The next time nobody asks. Written here and now, as forgetting is, so that the one cannot undo the other.
+    private func remember(_ person: Person, as key: String?) {
+        guard let key, var known = load() else { return }
         known[key] = person.id
-        do { try await file.write(known) } catch { onNote("a name was not kept: \(error)") }
+        self.known = known
+        do { try file.put(known) } catch { self.known = nil; onNote("a name was not kept: \(error)") }
+    }
+
+    /// What the Mac has forgotten is not kept here either, and gone from the disk. What cannot be read now goes
+    /// whole: to be asked once more is the whole cost, and a name left behind cannot be taken back.
+    func forget(_ forgotten: Forgotten) {
+        let left = load().map(forgotten.leaving)
+        if left == nil || left != known || left?.isEmpty == true {
+            known = left ?? [:]
+            last = nil
+            write()
+        }
+        // Whom a misheard name meant is looked up in the contacts, without holding anything up. Only the
+        // entries that were there are judged, so what is remembered meanwhile is neither lost nor brought back.
+        guard let left, !left.isEmpty else { return }
+        Task { [weak self] in
+            let names = (try? await Self.everybody()).map { Dictionary($0.map { ($0.id, $0.title) }, uniquingKeysWith: { first, _ in first }) }
+            guard let self, let known = load() else { return }
+            let judged = known.filter { left[$0.key] == $0.value }
+            let kept = known.filter { left[$0.key] != $0.value }.merging(forgotten.leaving(judged, called: names)) { _, new in new }
+            guard kept != known else { return }
+            self.known = kept
+            last = nil
+            write()
+        }
+    }
+
+    private func write() {
+        do {
+            if known?.isEmpty == true { try file.erase() } else if let known { try file.put(known) }
+        } catch { known = nil; onNote("a name was not forgotten: \(error)") }
     }
 
     /// The number of somebody, his mobile one if he has any.

@@ -672,7 +672,6 @@ name = "freefall"
 version = "0.1.0"
 dependencies = [
  "astro-dnssd",
- "async_zip",
  "base64 0.22.1",
  "chacha20poly1305",
  "clap",
@@ -703,6 +702,7 @@ dependencies = [
 name = "freefall-route"
 version = "0.1.0"
 dependencies = [
+ "base64 0.22.1",
  "freefall",
  "futures-util",
  "serde",

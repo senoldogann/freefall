@@ -8,7 +8,7 @@ use std::time::Duration;
 use serde::{Deserialize, Serialize};
 use tokio::time::Instant;
 
-use crate::ax::{self, Act, AxError, ObjectRef};
+use crate::ax::{self, Act, AxError, ObjectRef, Translator};
 use crate::core::action::Direction;
 use crate::core::screen::{self, Item, Screen};
 use crate::phone::{PhoneError, Spot};
@@ -97,11 +97,56 @@ pub async fn look_until(phone: &impl Device, owner: &str, last: &Screen, until: 
 
 /// Waits until an app that was opened is in front. An app that is just leaving must not be read: iOS puts it to sleep in
 /// the middle of an answer, and everybody behind it waits ten seconds (seen on the phone 2026-12-25).
-pub async fn arrive(phone: &impl Device, process: i64) {
+pub async fn arrive(phone: &impl Device, process: i64, limit: Duration) -> bool {
     let start = Instant::now();
-    while ax::front_app(phone.eyes()).await.ok().map(|app| app.pid) != Some(process) && start.elapsed() < Duration::from_secs(5) {
+    let is_there = async || ax::front_app(phone.eyes()).await.is_ok_and(|app| app.pid == process);
+    loop {
+        if is_there().await {
+            return true;
+        }
+        if start.elapsed() >= limit {
+            return false;
+        }
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
+}
+
+/// A wheel that is not there after this long is told where it stands. On the phone a step takes some hundredths of a second, and the Mac waits
+/// 20 s for an answer.
+const LONGEST_TURN: Duration = Duration::from_secs(15);
+const MOST_STEPS: usize = 75;
+
+/// Which way a wheel is turned first.
+pub fn toward(from: &str, wanted: &str) -> Act {
+    let number = |text: &str| text.chars().skip_while(|c| !c.is_ascii_digit()).take_while(char::is_ascii_digit).collect::<String>().parse::<i64>().ok();
+    match (number(wanted), number(from)) {
+        (Some(wanted), Some(now)) if wanted < now => Act::Decrement,
+        _ => Act::Increment,
+    }
+}
+
+/// Turns a wheel, slider or stepper step by step until it shows the value or goes on neither way, and returns what it shows then.
+pub async fn turn(eyes: &impl Translator, object: ObjectRef, from: &str, wanted: &str) -> Result<String, AxError> {
+    let start = Instant::now();
+    let mut act = toward(from, wanted);
+    let mut last = from.to_owned();
+    let mut has_turned_back = false;
+    for _ in 0..MOST_STEPS {
+        ax::act(eyes, object, act).await?;
+        let now = ax::look_at(eyes, object).await?.value;
+        if screen::has_reached(&now, wanted) || start.elapsed() > LONGEST_TURN {
+            return Ok(now);
+        }
+        if now == last {
+            if has_turned_back {
+                break;
+            }
+            has_turned_back = true;
+            act = if act == Act::Increment { Act::Decrement } else { Act::Increment };
+        }
+        last = now;
+    }
+    Ok(last)
 }
 
 /// What stood on the pages that somebody went through.

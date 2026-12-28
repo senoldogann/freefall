@@ -8,10 +8,11 @@ use jiff::ToSpan;
 use jiff::civil::DateTime;
 use tracing::info;
 
-use crate::agent::Outcome;
+use crate::agent::{Event, Outcome, UNCERTAIN};
+use crate::core::action::{self, Action, Aim};
 use crate::core::guard::Risk;
 use crate::core::inquiry::Inquiry;
-use crate::core::job::{Gate, Job, Need, Next, Part};
+use crate::core::job::{self, Gate, Job, Need, Next, Part};
 use crate::core::ledger::{self, Entry, Step};
 use crate::core::order::Order;
 use crate::core::proof;
@@ -56,9 +57,15 @@ pub fn find<'a>(jobs: &'a dyn Keep, id: &str) -> Option<&'a Job> {
     jobs.all().iter().find(|job| job.id == id)
 }
 
-/// The job that began with the same words and is not done yet.
-pub fn unfinished<'a>(jobs: &'a dyn Keep, words: &str, is_planned: bool) -> Option<&'a Job> {
-    jobs.all().iter().find(|job| !job.parts.is_empty() && job.is_planned == is_planned && fold(&job.words) == fold(words))
+/// The plan that began with the same words and is not done yet.
+pub fn unfinished<'a>(jobs: &'a dyn Keep, words: &str) -> Option<&'a Job> {
+    jobs.all().iter().find(|job| !job.parts.is_empty() && job.is_planned && fold(&job.words) == fold(words))
+}
+
+/// All that he asked for with these words and that is not done yet.
+fn same<'a>(jobs: &'a dyn Keep, words: &str) -> impl Iterator<Item = &'a Job> {
+    let words = fold(words);
+    jobs.all().iter().filter(move |job| !job.parts.is_empty() && !job.is_planned && fold(&job.words) == words)
 }
 
 /// The job that a request becomes if it takes several parts or the owner's own hand.
@@ -71,6 +78,76 @@ pub fn made_of(jobs: &dyn Keep, id: &str, words: &str, is_planned: bool, outcome
         }
         _ => None,
     }
+}
+
+/// The kind of a step that only fills in a form.
+const WRITING: &str = "writing";
+/// So many texts that came after a press are kept.
+const MOST_WORDS: usize = 12;
+
+/// What a request has done, from what happens in it. If it breaks off, this is all that is left of it.
+#[derive(Debug, Clone, Default)]
+pub struct Trail {
+    /// The app it was in.
+    app: String,
+    lines: Vec<String>,
+    /// When the step at hand began, and the last one that the phone answered.
+    begun: Option<DateTime>,
+    seen: Option<DateTime>,
+    /// Nobody has seen yet what came of the last line.
+    is_open: bool,
+    /// What was pressed since a page was shown.
+    pressed: Vec<String>,
+}
+
+impl Trail {
+    pub fn hear(&mut self, event: &Event, now: DateTime) {
+        match event {
+            Event::Shown { screen } => {
+                let app = screen.strip_prefix("app \"").and_then(|rest| rest.split_once('"')).map(|(app, _)| app);
+                self.app = app.filter(|app| !app.is_empty()).unwrap_or(&self.app).to_owned();
+                self.is_open = false;
+                self.pressed.clear();
+            }
+            Event::Starting { .. } => self.begun = Some(now),
+            Event::Step { named, problem, .. } if problem.is_none() || problem.as_deref() == Some(UNCERTAIN) => {
+                let parsed = action::parse(named);
+                if let Ok(Action::Open { app, .. } | Action::Find { app, .. }) = &parsed {
+                    self.app.clone_from(app);
+                }
+                if problem.is_none() {
+                    self.seen = self.begun;
+                }
+                if let Ok(Action::Tap(Aim::Name(name)) | Action::Hold(Aim::Name(name))) = &parsed {
+                    self.pressed.push(name.clone());
+                }
+                if !matches!(parsed, Ok(Action::Look | Action::Picture | Action::Wait | Action::Done(_) | Action::Answer(_) | Action::AnswerValue(_) | Action::Fail(_))) {
+                    self.lines.push(named.clone());
+                    self.is_open = true;
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// The lines, and what was pressed last.
+    fn told(&self) -> (Vec<String>, Vec<String>) {
+        let last = self.lines.len().saturating_sub(1);
+        let lines = self.lines.iter().enumerate().map(|(at, line)| if self.is_open && at == last { format!("{line} ({UNCERTAIN})") } else { line.clone() }).collect();
+        (lines, self.pressed.clone())
+    }
+}
+
+/// The job that a plain request becomes when the phone went away in the middle of it, with what its book has. `before`: what he had heard until then.
+pub fn broken_off(jobs: &dyn Keep, id: &str, words: &str, before: &str, trail: &Trail, now: DateTime) -> Job {
+    let ledger = find(jobs, id).map(|job| ledger::broken_off(&job.ledger, trail.seen)).unwrap_or_default();
+    let app = if trail.app.is_empty() { "iPhone" } else { &trail.app };
+    Job::broken(id, words, app, before, trail.told(), ledger, now)
+}
+
+/// The same for a job that was made of one and broke off again. One of several parts has the traces of each part in its book.
+pub fn broken_again(jobs: &mut dyn Keep, id: &str, trail: &Trail) -> Result<(), StoreError> {
+    find(jobs, id).filter(|job| job.broke.is_some()).map(|job| job.broken_again(trail.told())).map_or(Ok(()), |job| save(jobs, job))
 }
 
 /// Where whoever does something on the phone writes down what cannot be undone, before he does it. A plain request has a
@@ -88,11 +165,20 @@ pub struct Book<'a> {
     listed_on: Option<String>,
     /// The numbers of what our own app was told to do in this try.
     told: Vec<String>,
+    /// What the page said before the last press.
+    before: Vec<String>,
+    /// He has just said yes to the step that comes, and knows that it may be the second of its kind.
+    has_agreed: bool,
+    /// That step is what was pressed when the line broke.
+    is_again: bool,
 }
+
+/// Number, original order, and any state that number already had before this delivery.
+type IntendedOrder = (String, Order, Option<ledger::State>);
 
 impl<'a> Book<'a> {
     pub fn new(jobs: &'a mut dyn Keep, id: &'a str, words: &'a str, part: Option<usize>) -> Self {
-        Self { jobs, id, words, part, is_shut: false, at_hand: None, listed_on: None, told: Vec::new() }
+        Self { jobs, id, words, part, is_shut: false, at_hand: None, listed_on: None, told: Vec::new(), before: Vec::new(), has_agreed: false, is_again: false }
     }
 
     /// For somebody who only looks.
@@ -114,6 +200,33 @@ impl<'a> Book<'a> {
         self.part.is_some()
     }
 
+    /// Whether this goes on with a request that broke off.
+    pub fn is_after_break(&self) -> bool {
+        self.page().is_some_and(|(job, _)| job.broke.is_some())
+    }
+
+    /// Whether this was pressed right before the line broke, so that nobody has seen what came of it.
+    pub fn was_pressed_last(&self, control: &str) -> bool {
+        self.page().and_then(|(job, _)| job.broke.as_ref()).is_some_and(|broke| broke.pressed.iter().any(|name| fold(name) == fold(control)))
+    }
+
+    /// He said yes to the step that comes next.
+    pub fn agreed(&mut self, control: &str) {
+        self.has_agreed = true;
+        self.is_again = self.was_pressed_last(control);
+    }
+
+    /// The phone took a press.
+    pub fn took(&mut self) -> Result<(), StoreError> {
+        if std::mem::take(&mut self.is_again) { self.forget_pressed() } else { Ok(()) }
+    }
+
+    /// What was pressed when the line broke was pressed again, or it does no harm. The next "Devam" is another one.
+    pub fn forget_pressed(&mut self) -> Result<(), StoreError> {
+        let job = self.page().filter(|(job, _)| job.broke.as_ref().is_some_and(|broke| !broke.pressed.is_empty())).map(|(job, _)| job.without_pressed());
+        job.map_or(Ok(()), |job| save(self.jobs, job))
+    }
+
     /// What the owner was asked for the part at hand, and what he said.
     pub fn answer(&self) -> Option<&(Inquiry, bool)> {
         self.page()?.1.answer.as_ref()
@@ -121,10 +234,7 @@ impl<'a> Book<'a> {
 
     /// He said no.
     pub fn decline(&mut self, card: Inquiry) -> Result<(), StoreError> {
-        match self.page().map(|(job, part)| job.declined(part.number, &card)) {
-            Some(job) => save(self.jobs, job),
-            None => Ok(()),
-        }
+        self.page().map(|(job, part)| job.declined(part.number, &card)).map_or(Ok(()), |job| save(self.jobs, job))
     }
 
     /// What the part at hand is about, for whoever judges its steps.
@@ -148,10 +258,7 @@ impl<'a> Book<'a> {
     }
 
     pub fn keep(&mut self, name: &str, texts: &[String]) -> Result<(), StoreError> {
-        match self.page().map(|(job, part)| job.kept(part.number, name, texts)) {
-            Some(job) => save(self.jobs, job),
-            None => Ok(()),
-        }
+        self.page().map(|(job, part)| job.kept(part.number, name, texts)).map_or(Ok(()), |job| save(self.jobs, job))
     }
 
     /// Somebody presses something on this page. If it lists what is to be deleted, this is where it will be missed.
@@ -173,34 +280,47 @@ impl<'a> Book<'a> {
         self.write(step, Some(screen), 0, now).map(|result| result.map(drop))
     }
 
-    /// The same for something our own app does. Returns the number it knows it by and what to tell it. What an earlier try had
-    /// it do is told once more just as it was, whatever words this one has for it: under its number the app does it once.
-    pub fn intend_order(&mut self, order: &Order, now: DateTime) -> Result<Result<(String, Order), String>, StoreError> {
+    fn is_mine(&self, entry: &Entry) -> bool {
+        entry.step.part == self.part && entry.state != ledger::State::Absent
+    }
+
+    /// What an earlier try had our own app do, if it was this.
+    fn known_order(&self, order: &Order) -> Option<IntendedOrder> {
+        let job = self.job()?;
         // for one thing of a list one of a kind is enough
         let is_single = self.page().is_some_and(|(_, part)| part.item.is_some());
         let is_same = |old: &Order| old.is_like(order) || (is_single && std::mem::discriminant(old) == std::mem::discriminant(order));
-        let ledger = self.job().map(|job| job.ledger.as_slice()).unwrap_or_default();
-        let mine = || ledger.iter().filter(|entry| entry.step.part == self.part && entry.state != ledger::State::Absent).filter_map(|entry| Some((&entry.key, entry.step.order.as_ref()?)));
-        let known = mine().find(|(key, old)| !self.told.contains(key) && is_same(old)).map(|(key, old)| (key.clone(), old.clone()));
-        let before = mine().filter(|(key, old)| self.told.contains(key) && *old == order).count();
-        let (key, order) = match known {
+        let mut mine = job.ledger.iter().filter(|entry| self.is_mine(entry) && !self.told.contains(&entry.key)).filter_map(|entry| Some((entry, entry.step.order.as_ref()?)));
+        mine.find(|(_, old)| is_same(old)).map(|(entry, old)| (entry.key.clone(), old.clone(), Some(entry.state)))
+    }
+
+    /// Whether our own app would be told something that it was not told before the line broke. The owner may have done that himself meanwhile.
+    pub fn is_new_after_break(&self, order: &Order) -> bool {
+        self.is_after_break() && self.known_order(order).is_none()
+    }
+
+    /// The same for something our own app does. Returns the number it knows it by and what to tell it. What an earlier try had
+    /// it do is told once more just as it was, whatever words this one has for it: under its number the app does it once.
+    pub fn intend_order(&mut self, order: &Order, now: DateTime) -> Result<Result<IntendedOrder, String>, StoreError> {
+        let before = self.job().map_or(0, |job| job.ledger.iter().filter(|entry| self.is_mine(entry) && self.told.contains(&entry.key) && entry.step.order.as_ref() == Some(order)).count());
+        let (key, order, prior) = match self.known_order(order) {
             Some(known) => known,
             None => {
                 let step = Step { part: self.part, kind: "order".into(), app: "Freefall".into(), about: String::new(), content: order.title(), is_final: true, order: Some(order.clone()) };
                 match self.write(step, None, before, now)? {
-                    Ok(key) => (key, order.clone()),
+                    Ok((key, prior)) => (key, order.clone(), prior),
                     Err(why) => return Ok(Err(why)),
                 }
             }
         };
         self.told.push(key.clone());
         self.at_hand = Some(key.clone());
-        Ok(Ok((key, order)))
+        Ok(Ok((key, order, prior)))
     }
 
     /// A text goes into a form.
     pub fn wrote(&mut self, screen: &Screen, text: &str, now: DateTime) -> Result<(), StoreError> {
-        self.trace("writing", screen, text, now)
+        self.trace(WRITING, screen, text, now)
     }
 
     /// Something is pressed. Not every button that does something for good says so. In a part that has such a step it may be
@@ -220,14 +340,16 @@ impl<'a> Book<'a> {
         Ok(())
     }
 
-    fn write(&mut self, step: Step, screen: Option<&Screen>, before: usize, now: DateTime) -> Result<Result<String, String>, StoreError> {
+    fn write(&mut self, step: Step, screen: Option<&Screen>, before: usize, now: DateTime) -> Result<Result<(String, Option<ledger::State>), String>, StoreError> {
         self.at_hand = None;
         if self.is_shut {
             return Ok(Err("only look, change nothing".into()));
         }
         let plain = || Job::new(self.id, self.words, false, Vec::new(), now);
         let job = self.job().cloned().unwrap_or_else(plain);
-        if step.is_final && let Some(why) = self.doubt().or_else(|| ledger::objection(&job.ledger, &step)) {
+        let has_agreed = std::mem::take(&mut self.has_agreed);
+        let objection = if has_agreed { ledger::objection_after_a_yes } else { ledger::objection };
+        if step.is_final && let Some(why) = self.doubt().or_else(|| objection(&job.ledger, &step)) {
             return Ok(Err(why));
         }
         let (there, gone) = self.part.map(|part| job.proof(part)).unwrap_or_default();
@@ -237,10 +359,31 @@ impl<'a> Book<'a> {
         let was_seen = there.is_empty() && self.listed_on.is_some();
         let was_there = !was_seen && screen.is_some_and(|screen| proof::is_shown(screen, &there, &gone)) && job.ledger.iter().all(|entry| entry.key != key || entry.was_there || entry.state == ledger::State::Absent);
         let state = if step.is_final { ledger::State::Intended } else { ledger::State::Pressed };
-        let entry = Entry { key: key.clone(), step, state, at: now, was_there, listed_on: self.listed_on.clone().unwrap_or_default() };
+        let entry = Entry { key: key.clone(), step, state, at: now, was_there, listed_on: self.listed_on.clone().unwrap_or_default(), after: Vec::new() };
+        self.before = screen.map(|screen| proof::new_words(screen, &[])).unwrap_or_default();
         self.at_hand = Some(key.clone());
+        let prior = job.ledger.iter().find(|entry| entry.key == key).map(|entry| entry.state);
         save(self.jobs, job.intended(entry))?;
-        Ok(Ok(key))
+        Ok(Ok((key, prior)))
+    }
+
+    /// What the app writes after the last press of a part is kept for whoever looks for the proof. It proves nothing by itself: a page that asks
+    /// once more has the same words on it as the one that says that it was done.
+    pub fn sees(&mut self, screen: &Screen) -> Result<(), StoreError> {
+        let Some((job, part)) = self.page().filter(|_| !self.is_shut) else { return Ok(()) };
+        let Some(entry) = job.ledger.iter().rfind(|entry| entry.step.part == Some(part.number)) else { return Ok(()) };
+        if entry.state != ledger::State::Pressed || entry.step.kind == WRITING || entry.step.app != screen.app {
+            return Ok(());
+        }
+        let new: Vec<String> = proof::new_words(screen, &self.before).into_iter().filter(|text| !entry.after.contains(text)).collect();
+        if new.is_empty() || entry.after.len() >= MOST_WORDS {
+            return Ok(());
+        }
+        let after = entry.after.iter().cloned().chain(new).take(MOST_WORDS).collect();
+        let seen = Entry { after, ..entry.clone() };
+        let ledger = job.ledger.iter().map(|entry| if entry.key == seen.key { seen.clone() } else { entry.clone() }).collect();
+        let job = Job { ledger, ..job.clone() };
+        save(self.jobs, job)
     }
 
     /// What came of the step at hand. A control that was gone was not pressed, but the one before it may have been: iOS
@@ -374,7 +517,8 @@ impl Runner {
         if self.pause.is_some_and(|(_, until)| now < until) {
             return None;
         }
-        for job in jobs.all().iter().rev().filter(|job| !job.parts.is_empty()).map(Job::picked_up) {
+        // what broke off goes on only while he can stop it: he may have done that while the line was gone
+        for job in jobs.all().iter().rev().filter(|job| !job.parts.is_empty() && (job.broke.is_none() || is_heard && !job.is_quiet())).map(Job::picked_up) {
             let next = job.next(app, now);
             // the screen is his until he is done, or until there is something else to do in this job
             let has_page = |number: usize| job.gate(number).is_some_and(|gate| gate.need.is_by_hand());
@@ -469,6 +613,18 @@ impl Runner {
         Some((job, card))
     }
 
+    /// Whether he answered the card that is open, and not one before it with the same question. Where he does something himself, the rest of the
+    /// card says who goes on when he is done, and that may just have changed.
+    pub fn belongs_to_open(&self, jobs: &dyn Keep, about: &str) -> bool {
+        let Some((_, card)) = self.open_call(jobs) else { return false };
+        if self.open_gate(jobs).is_some() {
+            let mut lines = about.split('\n');
+            lines.next() == Some(card.question.as_str()) && lines.next() == Some(card.place.as_str())
+        } else {
+            about == card.id()
+        }
+    }
+
     /// Something has changed that may have been in the way.
     pub fn wake(&mut self) {
         self.pause = None;
@@ -524,16 +680,45 @@ impl Runner {
         self.open_gate(jobs).is_some() && self.waiting.as_ref().is_some_and(|call| !call.is_left && !call.is_closed && !call.is_on_his_word && now < call.since.saturating_add(WATCH.minutes()))
     }
 
+    /// Whether he says that what stands still is to go on, however long ago that was, or says a request that broke off once more: then its words.
+    /// Not while he was called for something, because it is about that.
+    pub fn take_up(&mut self, jobs: &mut dyn Keep, said: &str, now: DateTime) -> Result<Option<String>, StoreError> {
+        // whether he still wants it at all he may answer with the request itself
+        if self.waiting.as_ref().is_some_and(|call| call.part.is_some()) {
+            return Ok(None);
+        }
+        // done a second time it would be there twice, whether he says its words or "devam et"
+        let has_double = |job: &&Job| job.broke.is_some() && same(jobs, &job.words).any(|other| other.broke.is_none());
+        let is_same = |job: &&Job| job.broke.is_some() && fold(&job.words) == fold(said);
+        let job = jobs.all().iter().rfind(|job| !job.parts.is_empty() && !job.is_planned && (job::goes_on(said) || is_same(job)) && !has_double(job)).map(|job| job.renewed(now));
+        let Some(job) = job else { return Ok(None) };
+        self.waiting = None;
+        self.wake();
+        let words = job.words.clone();
+        save(jobs, job).map(|()| Some(words))
+    }
+
+    /// He wants something else now, perhaps the same in other words. What broke off neither goes on by itself nor asks any more.
+    pub fn give_way(&mut self, jobs: &mut dyn Keep, now: DateTime) -> Result<(), StoreError> {
+        let after: Vec<Job> = jobs.all().iter().filter(|job| !job.is_forgotten(now)).map(|job| job.gives_way(now)).collect();
+        self.waiting.take_if(|call| after.iter().any(|job| job.id == call.job && job.is_quiet()));
+        if after == jobs.all() { Ok(()) } else { jobs.replace(after) }
+    }
+
     /// If what the owner says is only about a job, this is what he hears: it goes on, it stops, or it is on its way already.
     pub fn hear(&mut self, jobs: &mut dyn Keep, said: &str, now: DateTime) -> Result<Option<&'static str>, StoreError> {
         if let Some(is_yes) = self.answered(jobs, said) {
             self.answer(jobs, is_yes, now)?;
             return Ok(Some("Tamam."));
         }
-        // done a second time it would be there twice
-        if unfinished(jobs, said, false).is_some() {
+        // done a second time it would be there twice; what broke off long ago goes on only by `take_up`
+        if same(jobs, said).any(|job| job.broke.is_none() || !job.is_old(now)) {
             self.wake();
             return Ok(Some("Bunu zaten yapıyorum."));
+        }
+        // a question of a job is open, and that is no answer to it
+        if (job::goes_on(said) || same(jobs, said).next().is_some()) && self.waiting.as_ref().is_some_and(|call| call.part.is_some()) {
+            return Ok(Some("Önce sorduğum soruya cevap ver: evet ya da hayır."));
         }
         let last = jobs.all().iter().rfind(|job| !job.parts.is_empty()).map(|job| job.id.clone());
         match last.filter(|_| Need::Hand.answer(said) == Some(false)) {
@@ -651,8 +836,8 @@ async fn try_part(crew: &mut impl Crew, mut job: Job, number: usize) -> Result<J
     }
     for (key, order) in orders {
         job = match crew.repeat(&key, &order).await {
-            Some(Ok(_)) => job.confirmed(&key),
-            Some(Err(_)) => job.withdrawn(&key),
+            Some(Ok(_)) => job.settled(&key, ledger::State::Confirmed),
+            Some(Err(_)) => job.settled(&key, ledger::State::Absent),
             None => return Err(Broken::Off),
         };
         save(crew.jobs(), job.clone())?;
@@ -722,4 +907,121 @@ async fn conclude(crew: &mut impl Crew, job: Job, number: usize, end: Result<Str
         (Ok(_), Some(name)) => job.failed(number, &format!("{name} bulunamadı")),
         (Ok(_), None) => job.failed(number, "sonucu telefonda göremedim"),
     })
+}
+
+#[cfg(test)]
+mod receipt_tests {
+    use super::*;
+    use crate::companion::FromApp;
+    use crate::store::Passing;
+
+    struct Receipts {
+        disk: Passing,
+        asked: Vec<String>,
+    }
+    impl Crew for Receipts {
+        fn jobs(&mut self) -> &mut dyn Keep { &mut self.disk }
+        fn now(&self) -> DateTime { DateTime::default() }
+        fn app(&self) -> String { unreachable!() }
+        fn is_heard(&self) -> bool { true }
+        async fn act(&mut self, _: &Job, _: usize) -> Result<Outcome, Broken> { panic!("a new order was attempted") }
+        async fn check(&mut self, _: &Job, _: usize) -> Result<bool, Broken> { panic!("no other proof was requested") }
+        async fn repeat(&mut self, key: &str, _: &Order) -> Option<Result<String, String>> {
+            self.asked.push(key.into());
+            let line = serde_json::json!({"type":"did", "id":key, "is_done":false, "text":"fixture", "prior_unknown":true});
+            let FromApp::Did { receipt, .. } = serde_json::from_value(line).expect("a receipt") else { panic!("not a receipt") };
+            receipt.answer(true)
+        }
+        fn has_word(&self) -> bool { unreachable!() }
+        async fn lead_to(&mut self, _: &Gate) -> Result<bool, Broken> { unreachable!() }
+        async fn look(&mut self) -> Option<Screen> { unreachable!() }
+        fn ask_whether_done(&mut self, _: &Job, _: &Gate, _: &Screen) { unreachable!() }
+        fn verdict(&mut self) -> Option<Verdict> { unreachable!() }
+        fn show(&mut self, _: &Job, _: Option<&Inquiry>) {}
+        fn conclude(&mut self, _: &Job, _: &str, _: bool) { unreachable!() }
+    }
+
+    #[tokio::test]
+    async fn an_unreadable_receipt_on_recovery_leaves_the_original_entry_open() {
+        let mut crew = Receipts { disk: Passing::default(), asked: Vec::new() };
+        let mut book = Book::new(&mut crew.disk, "fixture", "fixture", Some(1));
+        let now = DateTime::default();
+        let order = Order::Timer { seconds: 1 };
+        let key = book.intend_order(&order, now).expect("kept").expect("intended").0;
+        let before = find(&crew.disk, "fixture").expect("present").clone();
+        assert_eq!(before.open(1).len(), 1);
+        assert!(matches!(try_part(&mut crew, before.clone(), 1).await, Err(Broken::Off)));
+        assert_eq!(crew.asked, [key]);
+        assert_eq!(find(&crew.disk, "fixture"), Some(&before));
+    }
+}
+
+#[cfg(test)]
+mod record_tests {
+    use super::*;
+    use crate::store::Passing;
+
+    #[derive(Default)]
+    struct Counted {
+        disk: Passing,
+        writes: usize,
+    }
+
+    impl Keep for Counted {
+        fn all(&self) -> &[Job] { self.disk.all() }
+        fn replace(&mut self, jobs: Vec<Job>) -> Result<(), StoreError> {
+            self.disk.replace(jobs)?;
+            self.writes += 1;
+            Ok(())
+        }
+    }
+
+    fn ongoing(id: &str) -> Job {
+        Job::broken(id, "fixture request", "Freefall", "", (Vec::new(), Vec::new()), Vec::new(), DateTime::default())
+    }
+
+    #[test]
+    fn record_identity_and_missing_updates_are_noops() {
+        let mut jobs = Counted::default();
+        let first = ongoing("first");
+        let other = ongoing("other");
+        save(&mut jobs, first.clone()).expect("saved first");
+        save(&mut jobs, other.clone()).expect("saved other");
+        save(&mut jobs, first.clone()).expect("same record");
+        remove(&mut jobs, "missing").expect("missing record");
+        end(&mut jobs, "missing", "fixture", false).expect("missing record");
+        assert_eq!(jobs.writes, 2);
+        assert_eq!(jobs.all(), &[first.clone(), other.clone()]);
+
+        end(&mut jobs, "first", "fixture result", false).expect("ended first");
+        let ended = first.ended("fixture result", false);
+        assert_eq!(jobs.writes, 3);
+        assert_eq!(jobs.all(), &[ended, other.clone()]);
+        let outcome = find(&jobs, "first").and_then(|job| job.end.as_ref()).expect("terminal");
+        assert_eq!((outcome.text.as_str(), outcome.has_worked), ("fixture result", false));
+        end(&mut jobs, "first", "fixture result", false).expect("same result");
+        assert_eq!(jobs.writes, 3);
+
+        remove(&mut jobs, "first").expect("removed first");
+        assert_eq!(jobs.writes, 4);
+        assert_eq!(jobs.all(), &[other]);
+    }
+
+    #[test]
+    fn twenty_completed_records_and_ongoing_work_are_kept() {
+        let mut jobs = Passing::default();
+        let ongoing = ongoing("ongoing");
+        let ended: Vec<Job> = (0..21).map(|n| {
+            Job::new(&format!("completed-{n}"), "fixture request", false, Vec::new(), DateTime::default())
+                .ended(&format!("fixture result {n}"), n % 2 == 0)
+        }).collect();
+
+        save(&mut jobs, ended[0].clone()).expect("saved oldest");
+        save(&mut jobs, ongoing.clone()).expect("saved ongoing");
+        for finished in &ended[1..] {
+            save(&mut jobs, finished.clone()).expect("saved completed");
+        }
+        let expected: Vec<Job> = std::iter::once(ongoing).chain(ended.into_iter().skip(1)).collect();
+        assert_eq!(jobs.all(), expected.as_slice());
+    }
 }

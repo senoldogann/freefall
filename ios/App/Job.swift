@@ -10,7 +10,7 @@ struct Job: Decodable, Equatable {
     /// What is being done right now, "2/5 · Takvim".
     let progress: String?
     /// What the owner has to do or to decide before it goes on.
-    let need: Inquiry?
+    var need: Inquiry?
 
     /// 1 is the top of the jump, 0 the ground. Here it is known how far down it is.
     var altitude: Double { steps.isEmpty ? 0 : 1 - Double(steps.count { $0.state.isOver }) / Double(steps.count) }

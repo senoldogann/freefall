@@ -58,12 +58,41 @@ actor Keeper {
         takeUp()
     }
 
+    /// What a Mac has brought. The phone's own pairing goes before it.
     func introduce(_ record: Data) async {
-        guard record != Known.introduction() else { return }
-        Known.keep(introduction: record)
+        guard Known.introduction(by: .itself) == nil, record != Known.introduction(by: .mac) else { return }
+        await goIn(with: record, by: .mac)
+    }
+
+    private func goIn(with record: Data, by whom: Known.Introducer) async {
+        guard Known.keep(introduction: record, by: whom) else { return note("the introduction could not be kept") }
         await giveUp(because: "another introduction")
         holder = nil
         takeUp()
+    }
+
+    /// The phone pairs with itself, for which the owner goes to Settings. What was there before is given up only for what has let one in.
+    func invite() {
+        note("offered to pair with itself")
+        Task {
+            switch await Holder.invite() {
+            case let .failed(why): note("it did not pair with itself: \(why)")
+            case let .accepted(record):
+                guard let interface, await isLetIn(with: record, through: interface) else { return note("paired with itself, but iOS lets nobody in with that") }
+                note("paired with itself")
+                await goIn(with: record, by: .itself)
+            }
+        }
+    }
+
+    /// iOS writes down its part of the pairing a moment after ours.
+    private func isLetIn(with record: Data, through interface: Int) async -> Bool {
+        let new = Holder(interface: interface, record: record)
+        for pause in [Duration.zero, .seconds(1), .seconds(3)] {
+            try? await Task.sleep(for: pause)
+            if await new.isLetIn() { return true }
+        }
+        return false
     }
 
     /// The tunnel has another address, so the way that was open leads nowhere, and nobody says so.
@@ -84,7 +113,7 @@ actor Keeper {
 
     /// The phone was locked since it was started, and only now anything can be read.
     private func takeUp() {
-        if holder == nil, let interface, let record = Known.introduction() { holder = Holder(interface: interface, record: record) }
+        if holder == nil, let interface, let record = Known.introduction(by: .itself) ?? Known.introduction(by: .mac) { holder = Holder(interface: interface, record: record) }
         change {
             $0.isIntroduced = holder != nil
             if interface != nil, $0.routeFailure?.portSource == .notSelected { $0.routeFailures = nil }

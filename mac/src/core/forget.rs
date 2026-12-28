@@ -28,11 +28,11 @@ const TELL: [&str; 16] =
 const BESIDES: [&str; 16] = ["benim", "beni", "ilgili", "ne", "neler", "neyi", "neleri", "kadar", "her", "sey", "seyi", "seyleri", "bir", "sen", "simdiye", "misin"];
 
 /// What stands next to "unut" when it means what was just said.
-const THIS: [&str; 18] = [
-    "bunu", "onu", "sunu", "bunlari", "onlari", "dedigimi", "dediklerimi", "soyledigimi", "soylediklerimi", "anlattigimi", "az", "once", "demin", "son", "gitsin", "sen", "bu", "konusmayi",
+const THIS: [&str; 19] = [
+    "bunu", "onu", "sunu", "bunlari", "onlari", "dedigimi", "dediklerimi", "soyledigimi", "soylediklerimi", "anlattigimi", "az", "once", "demin", "son", "gitsin", "sen", "bu", "konusmayi", "seyi",
 ];
 /// What stands there when it means everything, as long as nothing else is named.
-const ALL: [&str; 10] = ["hepsini", "tumunu", "herseyi", "beni", "benimle", "hakkimda", "hakkimdaki", "seyi", "hafizani", "ogrendiklerini"];
+const ALL: [&str; 9] = ["hepsini", "tumunu", "herseyi", "beni", "benimle", "hakkimda", "hakkimdaki", "hafizani", "ogrendiklerini"];
 /// Only what is remembered can be forgotten like this.
 const REMEMBERED: [&str; 10] = ["ilgili", "hakkinda", "hakkindaki", "bildigini", "bildigin", "bildiklerini", "bildiklerinin", "ogrendigini", "ogrendiklerini", "hatirladigini"];
 /// Words around the thing that is to be forgotten.
@@ -82,7 +82,9 @@ pub fn command(said: &str, facts: &[Fact], today: Date) -> Option<Command> {
     let is_beside = |word: &&str| [&AROUND[..], &REMEMBERED, &ALL, &THIS].iter().any(|list| list.contains(word));
     let what: Vec<&str> = rest.iter().copied().filter(|word| !is_beside(word)).collect();
     if what.is_empty() {
-        return rest.iter().any(|word| ALL.contains(word)).then_some(Command::ForgetEverything);
+        // "şeyi" counts for everything only beside "her": "Bu şeyi unut" is about that one thing
+        let is_all = |word: &&str| ALL.contains(word) || (*word == "seyi" && rest.contains(&"her"));
+        return rest.iter().any(is_all).then_some(Command::ForgetEverything);
     }
     // every word has to fit: "yarınki toplantıyı unut" is about the calendar, not about the app he meets in
     let what = what.join(" ");
@@ -137,7 +139,7 @@ mod tests {
         ] {
             assert_eq!(heard(said), Some(Command::Forget(ids)), "{said}");
         }
-        for said in ["Bunu unut", "unut bunu", "unut gitsin", "Az önce söylediğimi unut", "unut"] {
+        for said in ["Bunu unut", "unut bunu", "unut gitsin", "Az önce söylediğimi unut", "unut", "Bu şeyi unut", "Son şeyi unut"] {
             assert_eq!(heard(said), Some(Command::ForgetThis), "{said}");
         }
         for said in ["Her şeyi unut", "hepsini unut", "Hakkımda bildiğin her şeyi unut", "Beni unut", "Hafızanı sil", "benim hakkımda bildiklerini unut", "Benimle ilgili her şeyi unut", "Hakkımdaki her şeyi unut", "Öğrendiklerini unut"] {

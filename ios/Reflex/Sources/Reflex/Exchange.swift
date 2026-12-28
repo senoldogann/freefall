@@ -58,12 +58,6 @@ public struct Exchange: Equatable, Sendable {
     public let from: Currency
     public let into: Currency
 
-    public init(amount: Decimal, from: Currency, into: Currency) {
-        self.amount = amount
-        self.from = from
-        self.into = into
-    }
-
     /// `rates` tells how much of each currency one euro is.
     public func answer(rates: [Currency: Decimal], of day: String) -> String? {
         let rate = { (currency: Currency) in currency == .euro ? 1 : rates[currency] }

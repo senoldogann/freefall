@@ -47,7 +47,7 @@ pub enum SetupError {
 pub async fn introduce(udid: &str) -> Result<(), SetupError> {
     let door = way::on_cable(udid).await?;
     way::allow_network(&door).await?;
-    store::keep_introduction(udid, &remote::introduce(door.as_ref()).await?)?;
+    store::keep_introduction(udid, &remote::introduce(&door).await?)?;
     Ok(())
 }
 

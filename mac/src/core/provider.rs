@@ -90,6 +90,8 @@ pub enum Trouble {
     /// No credit left to think with.
     NoCredit,
     Unreachable,
+    /// It was reached and would not answer this, because a rule of its own stands against it.
+    Declined,
     /// Its program is not on this Mac.
     Absent,
     /// It would have to be paid for, although the owner chose his plan.
@@ -105,6 +107,7 @@ impl Trouble {
             Self::Limit { .. } => "limit",
             Self::NoCredit => "no_credit",
             Self::Unreachable => "unreachable",
+            Self::Declined => "declined",
             Self::Absent => "absent",
             Self::Costs => "costs",
         }
@@ -178,7 +181,7 @@ pub fn refusal(status: u16, body: &str, retry_after: Option<u64>) -> Trouble {
     if status == 402 && retry_after.is_none() {
         return Trouble::NoCredit;
     }
-    if status == 429 || (status == 402 && retry_after.is_some()) {
+    if status == 429 || status == 402 {
         let delay = retry_after.or_else(|| field("retryDelay").and_then(|text| text.trim_end_matches('s').parse::<f64>().ok()).map(|seconds| seconds as u64));
         return match delay {
             Some(seconds) if seconds > 3600 => Trouble::Limit { until },
@@ -186,6 +189,11 @@ pub fn refusal(status: u16, body: &str, retry_after: Option<u64>) -> Trouble {
         };
     }
     Trouble::Status(status)
+}
+
+/// Whether this is how Claude Code says that it was not allowed to answer. It has no code for that, only these sentences.
+pub fn is_declined(why: &str) -> bool {
+    ["safeguards flagged this message", "violate our Usage Policy"].iter().any(|words| why.contains(words))
 }
 
 /// The same for the owner, with what he can do about it.
@@ -208,6 +216,7 @@ pub fn explain(provider: Provider, trouble: Trouble) -> String {
         Trouble::Status(404) => format!("{name} bu modeli tanımıyor. Ayarlar'da Beyin sayfasından başka bir model seç."),
         Trouble::Status(529) => format!("{name} şu an çok yoğun. Biraz sonra yeniden dene."),
         Trouble::Status(status) => format!("{name} hata verdi ({status}). Biraz sonra yeniden dene."),
+        Trouble::Declined => format!("{name} kendi güvenlik kuralı yüzünden buna cevap vermedi. Başka sözlerle yeniden söyle."),
         Trouble::Unreachable if provider == Provider::Ollama => "Ollama Mac'inde çalışmıyor. Aç ve yeniden dene.".into(),
         Trouble::Unreachable => format!("{to} ulaşamadım. Mac'in internete bağlı mı?"),
     }
@@ -269,6 +278,8 @@ mod tests {
 
     #[test]
     fn trouble_says_who_and_what_to_do() {
+        assert!(explain(Provider::ClaudePlan, Trouble::Declined).starts_with("Claude kendi güvenlik kuralı"));
+        assert!(is_declined("API Error: Sonnet 5.6's safeguards flagged this message (https://example.com)") && !is_declined("API Error: Connection error."));
         assert_eq!(explain(Provider::OpenAi, Trouble::Unreachable), "OpenAI'ye ulaşamadım. Mac'in internete bağlı mı?");
         assert_eq!(explain(Provider::Gemini, Trouble::Status(401)), "Gemini anahtarını kabul etmedi. Ayarlar'da Beyin sayfasından yenile.");
         assert_eq!(explain(Provider::Ollama, Trouble::Unreachable), "Ollama Mac'inde çalışmıyor. Aç ve yeniden dene.");

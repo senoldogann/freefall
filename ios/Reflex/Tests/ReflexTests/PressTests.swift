@@ -5,8 +5,8 @@ import Testing
     #expect(Press.meaning(isListening: false, hasWords: false, after: .seconds(60)) == .begin)
     #expect(Press.meaning(isListening: true, hasWords: true, after: .milliseconds(900)) == .end)
     #expect(Press.meaning(isListening: true, hasWords: true, after: .seconds(4)) == .end)
-    // whoever says nothing after all
-    #expect(Press.meaning(isListening: true, hasWords: false, after: .seconds(3)) == .end)
+    // whoever has said nothing yet is in doubt whether it listens: the microphone must not close on him
+    #expect(Press.meaning(isListening: true, hasWords: false, after: .seconds(3)) == .begin)
 }
 
 @Test func onePressThatComesTwiceDoesNotEndWhatItBegan() {

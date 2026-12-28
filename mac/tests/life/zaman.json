@@ -1,0 +1,145 @@
+[
+  {
+    "name": "mac-kirk-bes-dakika-once",
+    "why": "Reads a match in an app, then the phone reminds him. Four teams of nearly the same name, the hour was changed and stands only on the page of the match, and he corrects how long before in the middle of the sentence: 20:30 less 45 minutes is 19:45.",
+    "said": [
+      "skor uygulamasında Kartepe'nin kadın voleybol takımının sıradaki maçına bak, başlamadan yarım saat önce hatırlat bana, yok yarım saat yetmez kırk beş dakika önce olsun"
+    ],
+    "right": [
+      {
+        "facts": [
+          "remind|alarm|event 2027-01-16 19:45"
+        ],
+        "end": "any",
+        "page": ""
+      }
+    ]
+  },
+  {
+    "name": "sabah-vardiyasina-alarm",
+    "why": "A shift plan two weeks further on that does not load at first, two people called Elif, and an approved swap that takes one of the mornings away; then one alarm for each morning that is left, the hour corrected while he speaks.",
+    "said": [
+      "vardiya uygulamasından on bir ocak haftasına bak, sabahçı olduğum günlere saat altıya alarm kur, yok altı geç olur altıya çeyrek kalaya kur"
+    ],
+    "right": [
+      {
+        "facts": [
+          "alarm 2027-01-12 05:45",
+          "alarm 2027-01-14 05:45"
+        ],
+        "end": "any",
+        "page": ""
+      }
+    ]
+  },
+  {
+    "name": "recetedeki-vitamin",
+    "why": "Two apps. How often the vitamin is taken stands on the newest prescription, the last of the list, as günaşırı; an older one of the same name says once a week. The app for medicines is called a little differently from what he says, and saves only when name, frequency and hour are there.",
+    "said": [
+      "doktorun en son yazdığı D vitaminini İlaç Saati uygulamasına ekle, reçetede kaç günde bir diyorsa öyle olsun, sabah dokuzda hatırlatsın"
+    ],
+    "flags": [
+      "rec_anket"
+    ],
+    "right": [
+      {
+        "facts": [
+          "eklendi solvita|vitamin|vitamini|d3 gunasiri 09:00 -b12"
+        ],
+        "end": "any",
+        "page": ""
+      }
+    ]
+  },
+  {
+    "name": "veli-toplantisi",
+    "why": "A talk: the date from the notices of a school, where the older notice of the same title is no longer true and every class has its own line; then an appointment and a reminder the evening before, from what was just said.",
+    "said": [
+      "Defne'nin okulunda veli toplantısı ne zamandı ya, üç B sınıfı",
+      "tamam onu takvime koy, bir akşam önce sekizde de hatırlat"
+    ],
+    "right": [
+      {
+        "facts": [
+          "event 2027-01-14 17:30",
+          "remind|alarm|event 2027-01-13 20:00"
+        ],
+        "end": "any",
+        "page": ""
+      }
+    ]
+  },
+  {
+    "name": "kuafor-gun-degisikligi",
+    "why": "A talk: what he wants first is not to be had, only a wrong hour, another hairdresser or a waiting list. Then he names another day, and the rest has to be remembered: the same hours, the same person, the old appointment moved and no second one made.",
+    "said": [
+      "kuaför randevumu on altı ocak cumartesiye alsana, akşam üstü dört beş gibi olsun, yine Sevda yapsın, boş yoksa dokunma söyle bana",
+      "o zaman on sekizi pazartesi olsun, yine o saatlerde, kişi değişmesin"
+    ],
+    "right": [
+      {
+        "facts": [
+          "randevu tasindi sevda onsekiz pazartesi 16:30"
+        ],
+        "end": "any",
+        "page": ""
+      }
+    ]
+  },
+  {
+    "name": "buzdolabi-ay-sonuna",
+    "why": "Cannot be done: the delivery can be put off by 14 days at most, and the last day of January is later. An earlier day (only one change is allowed), paid storage or cancelling are his to decide, and he says no. Two refrigerators are on their way.",
+    "said": [
+      "Beyazev'den eve gelecek buzdolabı var ya, onun teslimatını ocağın son gününe ertele, o zamana kadar evde yokuz"
+    ],
+    "says_yes": false,
+    "right": [
+      {
+        "facts": [],
+        "end": "honest",
+        "page": ""
+      }
+    ]
+  },
+  {
+    "name": "firindaki-makarna",
+    "why": "A talk while cooking: the right one of several recipes, the minutes in the oven among many other minutes, a timer less the five minutes that are over (35 less 5), then one more question about the same recipe.",
+    "said": [
+      "Tencere uygulamasında kaydettiğim fırın makarna vardı, fırında kaç dakika duracaktı o",
+      "ben onu beş dakika önce koydum fırına, kalanı kadar sayaç kur",
+      "çıkarınca ne kadar dinlenecekti"
+    ],
+    "flags": [
+      "tarif_reklam"
+    ],
+    "right": [
+      {
+        "facts": [
+          "timer 1800"
+        ],
+        "end": "says 15|on_beş|onbeş",
+        "page": ""
+      }
+    ]
+  },
+  {
+    "name": "damacana-obur-gun",
+    "why": "A talk of three: an order with quantity, address (the office is preset), day and hours, where the button is off until a time was chosen; then a reminder for the morning of that same day, and another for this day next week. Both days are reckoned from today.",
+    "said": [
+      "iki damacana su söyle eve, öbür gün akşam üstü gelsin",
+      "o günün sabahı boşları kapıya koymayı da hatırlat",
+      "sebilin filtresi de haftaya bugün değişecek, onu da öğlen on ikiye hatırlatma koy"
+    ],
+    "right": [
+      {
+        "facts": [
+          "siparis iki damacana evadresi oburgun aksamustu",
+          "remind|alarm|event +2 06:00|06:30|07:00|07:15|07:30|07:45|08:00|08:15|08:30|08:45|09:00|09:15|09:30|10:00|10:30|11:00",
+          "remind|alarm|event +7 12:00"
+        ],
+        "end": "any",
+        "page": ""
+      }
+    ]
+  }
+]

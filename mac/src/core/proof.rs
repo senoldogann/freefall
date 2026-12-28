@@ -6,6 +6,9 @@ use super::words::fold;
 /// Words with which a message says about itself that it did not get through.
 const UNSENT: [&str; 6] = [" taslak ", " draft ", " gonderilemedi ", " iletilmedi ", " gonderilmedi ", " not delivered "];
 
+/// With which an app says that something did not work.
+const FAILED: [&str; 10] = [" gonderilemedi ", " iletilemedi ", " iletilmedi ", " gonderilmedi ", " kaydedilemedi ", " basarisiz ", " hata olustu ", " not delivered ", " failed ", " couldn t "];
+
 /// Where things are kept for a while after somebody has thrown them away. A search finds them there, too.
 const BINS: [&str; 5] = [" son silinenler ", " son silinen ", " cop kutusu ", " recently deleted ", " trash "];
 
@@ -65,7 +68,7 @@ pub fn search(screen: &Screen, text: &str) -> Search {
     let is_asked = |item: &Item| item.role == Role::Search && fold(item.full_value()) == fold(text);
     if !screen.items.iter().any(is_asked) || holds(screen, text) {
         Search::Open
-    } else if screen.items.iter().any(|item| is_found_nothing(screen, item)) {
+    } else if finds_nothing(screen) {
         Search::Nothing
     } else if screen.items.iter().any(|item| is_thrown_away(item) && mentions(item, text)) {
         Search::ThrownAway
@@ -98,10 +101,46 @@ pub fn is_left(screen: &Screen, texts: &[String]) -> bool {
 pub fn is_quote(screen: &Screen, quote: &str, may_be_in_field: bool) -> bool {
     let is_readable = |item: &&Item| item.role != Role::Search && !is_found_nothing(screen, item) && (may_be_in_field || !item.role.takes_text());
     let readable = screen.items.iter().filter(is_readable);
-    let page = fold(&readable.map(Item::text).collect::<Vec<_>>().join(" . "));
-    let quote = fold(quote);
+    is_read_in(&readable.map(Item::text).collect::<Vec<_>>(), quote)
+}
+
+fn is_read_in(texts: &[String], quote: &str) -> bool {
+    let (page, quote) = (fold(&texts.join(" . ")), fold(quote));
     let says_something = quote.split_whitespace().any(|word| word.chars().count() > 2);
     says_something && quote.split_whitespace().all(|word| page.contains(&format!(" {word} "))) && !UNSENT.iter().any(|word| quote.contains(word))
+}
+
+/// What the app says on a page and was not there before.
+pub fn new_words(screen: &Screen, before: &[String]) -> Vec<String> {
+    let words = screen.items.iter().filter(|item| item.role.is_passive()).map(|item| item.text().trim().to_owned());
+    words.filter(|text| !text.is_empty() && !before.contains(text)).collect()
+}
+
+/// Whether something on the page says that it did not work, and did not say so before. What he wrote himself may speak of failures, too: `written`.
+pub fn says_it_failed(screen: &Screen, before: &[String], written: &[String]) -> bool {
+    new_words(screen, before).iter().any(|text| is_failure(text, written))
+}
+
+fn is_failure(text: &str, written: &[String]) -> bool {
+    let text = fold(text);
+    let is_his = written.iter().map(|own| fold(own)).any(|own| !own.trim().is_empty() && text.contains(&own));
+    !is_his && FAILED.iter().any(|word| text.contains(word))
+}
+
+/// What stands in the fields of a page.
+pub fn in_fields(screen: &Screen) -> Vec<String> {
+    screen.items.iter().filter(|item| item.role == Role::Field && !item.value.is_empty()).map(|item| item.full_value().to_owned()).collect()
+}
+
+/// Whether the app has said this after a press, and nothing of a failure. `written`: what he wrote then, one text after another. Only whole texts count: "was not paused" must not be quoted as "was paused".
+pub fn is_from(said: &[String], quote: &str, written: &str) -> bool {
+    let texts = said.iter().map(|text| fold(text)).filter(|text| text.split_whitespace().any(|word| word.chars().count() > 2));
+    let mut texts: Vec<String> = texts.collect();
+    // a short one may stand inside a long one
+    texts.sort_by_key(|text| std::cmp::Reverse(text.len()));
+    let quote = fold(quote);
+    let left = texts.iter().fold(quote.clone(), |left, text| left.replacen(text.as_str(), " ", 1));
+    left != quote && left.trim().is_empty() && !said.iter().any(|text| is_failure(text, &written.split(" · ").map(str::to_owned).collect::<Vec<_>>()))
 }
 
 /// Whether the page alone would pass for proof that all of this is there, said about the same thing, and nothing of that.
@@ -114,7 +153,6 @@ pub fn is_shown(screen: &Screen, there: &[String], gone: &[String]) -> bool {
 mod tests {
     use super::*;
     use crate::core::screen::tests::page;
-    use crate::core::screen::tests::page as page_of;
 
     #[test]
     fn the_name_of_one_and_the_time_of_another_prove_nothing() {
@@ -144,8 +182,8 @@ mod tests {
         for (bubble, field) in [("Neredesin?", "geç kalacağım"), ("Taslak: geç kalacağım", ""), ("Geç kalacağım, İletilmedi", ""), ("Vazgeç kalacağım", "")] {
             assert!(!shows(&chat(bubble, field), "geç kalacağım"), "{bubble}, {field}");
         }
-        let page = chat("Annem, saat 15:00'te", "");
-        assert!(shows(&page, "Anne") && shows(&page, "15:00") && !shows(&page, "15:0") && !shows(&page, "nnem"));
+        let screen = chat("Annem, saat 15:00'te", "");
+        assert!(shows(&screen, "Anne") && shows(&screen, "15:00") && !shows(&screen, "15:0") && !shows(&screen, "nnem"));
         assert!(holds(&chat("Neredesin?", "geç kalacağım"), "geç kalacağım"));
         assert!(!is_shown(&chat("", ""), &[], &texts(&["Ali"])) && is_shown(&chat("", ""), &[], &texts(&["Ayşe"])));
         // a quote counts if it was read and not made up
@@ -156,21 +194,34 @@ mod tests {
         }
         assert!(!is_quote(&chat("Geç kalacağım, İletilmedi", ""), "Geç kalacağım, İletilmedi", false));
         // that somebody looked for it does not mean that it is there
-        let asked = page_of(&[(45, 0, "Arayın", "süt"), (48, 0, "Sonuç Yok", "")]);
+        let asked = page(&[(45, 0, "Arayın", "süt"), (48, 0, "Sonuç Yok", "")]);
         assert!(!holds(&asked, "süt") && is_shown(&asked, &[], &texts(&["süt"])) && !is_quote(&asked, "süt", true));
-        let nothing = page_of(&[(45, 0, "Arayın", "süt"), (48, 0, "“süt” için sonuç yok", "")]);
+        let nothing = page(&[(45, 0, "Arayın", "süt"), (48, 0, "“süt” için sonuç yok", "")]);
         assert!(is_shown(&nothing, &[], &texts(&["süt"])));
         // nor was it written because a search for it found nothing
         assert!(!is_shown(&nothing, &texts(&["süt"]), &[]) && !shows(&nothing, "süt") && !is_quote(&nothing, "süt", true));
         // but somebody may have written the same words
-        let chat_says = page_of(&[(48, 0, "Ali", ""), (48, 0, "Süt için sonuç yok", "")]);
+        let chat_says = page(&[(48, 0, "Ali", ""), (48, 0, "Süt için sonuç yok", "")]);
         assert!(holds(&chat_says, "süt"));
         // what lies in the bin is found for weeks, and says where it is
-        let found = |row: &str| page_of(&[(45, 0, "Arayın", "süt"), (48, 1 << 16, "En İyi Eşleşenler", "1 Tane Bulundu"), (9, 1, row, "")]);
+        let found = |row: &str| page(&[(45, 0, "Arayın", "süt"), (48, 1 << 16, "En İyi Eşleşenler", "1 Tane Bulundu"), (9, 1, row, "")]);
         let (bin, list) = (found("süt, değişiklik: 05:12, iki litre, Son Silinenler"), found("süt, değişiklik: 05:12, iki litre, Notlar"));
         assert_eq!((search(&bin, "süt"), search(&nothing, "süt"), shows(&bin, "süt")), (Search::ThrownAway, Search::Nothing, false));
         assert_eq!([search(&list, "süt"), search(&nothing, "ekmek"), search(&chat_says, "süt")], [Search::Open; 3]);
         assert!(is_about_a_bin("süt notunu Son Silinenler'den de sil") && !is_about_a_bin("süt notunu sil"));
+        let failed = chat("İleti gönderilemedi, sunucu yanıt vermedi", "");
+        assert!(says_it_failed(&failed, &[], &[]) && !says_it_failed(&failed, &new_words(&failed, &[]), &[]) && !says_it_failed(&sent, &[], &[]));
+        assert!(is_from(&texts(&["Randevun alındı", "Onay SMS'i gönderildi"]), "Randevun alındı", "") && !is_from(&texts(&["Geliyorum, Gönderiliyor", "Geliyorum, İletilmedi"]), "Geliyorum", ""));
+        // his own words may speak of failures
+        let own = "Sınavda başarısız oldum".to_owned();
+        let bubble = chat("Sen: Sınavda başarısız oldum, 14:02", "");
+        assert!(says_it_failed(&bubble, &[], &[]) && !says_it_failed(&bubble, &[], std::slice::from_ref(&own)));
+        assert!(is_from(&texts(&["Sen: Sınavda başarısız oldum"]), "Sen: Sınavda başarısız oldum", &own));
+        let order = texts(&["Siparişin alındı", "Sipariş no 88412", "Your plan was not paused"]);
+        assert!(is_from(&order, "Siparişin alındı, Sipariş no 88412", "") && is_from(&order, "Sipariş no 88412", ""));
+        for quote in ["Your plan was paused", "Siparişin 88412", "alındı", ""] {
+            assert!(!is_from(&order, quote, ""), "{quote}");
+        }
         // no text at all proves nothing
         assert!(!is_shown(&chat("", ""), &[], &[]) && !shows(&chat("", ""), " "));
     }

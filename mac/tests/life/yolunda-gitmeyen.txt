@@ -1,0 +1,1015 @@
+== com.apple.mobilesafari Safari
+# scerez
+title Çerezleri kullanıyoruz
+text Adres: suidaresi.example
+text Size daha iyi hizmet verebilmek için çerezlerden yararlanıyoruz. Zorunlu çerezler sitenin çalışması için gereklidir.
+text 38 iş ortağımız verilerinizi ölçüm ve tanıtım için işleyebilir.
+link Çerez politikası -> spolitika
+link Tercihleri yönet -> stercih
+button Yalnızca gerekli olanlar -> =sliste
+button Tümünü kabul et -> =sliste
+button Sekmeler -> ssekme
+# spolitika
+back Geri
+title Çerez politikası
+text Çerezler, ziyaret ettiğiniz sitelerin tarayıcınıza bıraktığı küçük metin dosyalarıdır.
+text Zorunlu çerezler kapatılamaz.
+text Ölçüm çerezleri 13 ay saklanır.
+text Sorularınız için çağrı merkezimizi arayabilirsiniz.
+# stercih
+back Geri
+title Çerez tercihleri
+text Zorunlu çerezler, her zaman açık
+text Ölçüm çerezleri, kapalı
+text Tanıtım çerezleri, kapalı
+button Seçimi kaydet -> =sliste
+# ssekme
+title 3 Sekme
+button Planlı Su Kesintileri, suidaresi.example -> scerez
+button Fırında karnabahar, tarifdefteri.example -> starif
+button Halı saha kiralama, sahabul.example -> ssaha
+button Bitti -> back
+# starif
+title Fırında karnabahar
+text 4 kişilik, 45 dakika
+text 1 orta boy karnabahar, 2 yemek kaşığı zeytinyağı, 1 çay kaşığı kimyon
+text Fırını 200 dereceye ayarlayın.
+button Sekmeler -> ssekme
+# ssaha
+title Halı saha kiralama
+text Bu akşam için boş saha kalmadı.
+button Sekmeler -> ssekme
+# sliste at suidaresi
+[!skapat, >2] title Kesintileri ilk siz öğrenin
+[!skapat, >2] text Bildirimleri açın, mahallenizdeki her çalışmadan haberiniz olsun.
+[!skapat, >2] button Bildirimlere izin ver -> !site bildirimlerine izin verildi; +skapat
+[!skapat, >2] button Şimdi değil -> +skapat
+title Planlı Su Kesintileri
+link Ana sayfa -> sana
+text Yarın yapılacak çalışmalar, 11 mahalle
+link Akçeşme Mahallesi, yarın 09:00 - 12:00 -> sdiger
+link Bahçeköy Mahallesi, yarın 09:00 - 17:00 -> sdiger
+link Çamlık Mahallesi, yarın 14:00 - 16:00 -> sdiger
+link Değirmenönü Mahallesi, yarın 10:00 - 13:00 -> sdiger
+link Fidanlık Mahallesi, yarın 09:30 - 11:30 -> sdiger
+link Göztepe Mahallesi, yarın 11:00 - 15:00 -> sdiger
+link Kavaklı Mahallesi, yarın 08:00 - 12:00 -> sdiger
+link Sanayi Mahallesi, yarın 22:00 - 23:30 -> sdiger
+link Yeni Mahalle, yarın 09:00 - 14:00 -> syeni
+link Yenidoğan Mahallesi, yarın 10:00 - 16:00, güncellendi -> sdogan
+link Yeşiltepe Mahallesi, yarın 15:00 - 18:00 -> sdiger
+text Çağrı merkezi 7 gün 24 saat açıktır.
+button Sekmeler -> ssekme
+# sana
+back Geri
+title Su İdaresi
+link Planlı kesintiler -> sliste
+link Fatura ödeme -> sfatura
+text Barajların doluluk oranı yüzde 46
+text Sayaçlarınızı dona karşı koruyun.
+button Sekmeler -> ssekme
+# sfatura
+back Geri
+title Fatura ödeme
+text Bu sayfa bakımdadır. Lütfen daha sonra yeniden deneyin.
+# sdiger
+back Geri
+title Çalışma ayrıntısı
+text Şebeke bakımı nedeniyle belirtilen saatlerde su verilemeyecektir.
+text Çalışma erken biterse su daha önce verilecektir.
+text Anlayışınız için teşekkür ederiz.
+# syeni
+back Geri
+title Yeni Mahalle
+text Kesinti: yarın 09:00 - 14:00
+text Sebep: vana değişimi
+text Etkilenen sokaklar: Pınar, Söğüt, Menekşe
+text Anlayışınız için teşekkür ederiz.
+# sdogan
+back Geri
+[<2] spinner Yükleniyor
+[>2] title Yenidoğan Mahallesi
+[>2] text İlk duyuru: yarın 10:00 - 16:00 arasında su verilemeyecektir.
+[>2] text Sebep: ana boru yenileme
+[>2] text Etkilenen sokaklar: Gelincik, Karanfil, Kiraz, Leylak, Nar, Papatya ve Zambak
+[>2] button Haritada gör -> sharita
+[>2] text Tankerle su: Yenidoğan Parkı girişi
+[>2] text Su geldikten sonra ilk birkaç dakika bulanık akabilir.
+[>2] text GÜNCELLEME: Malzeme geç geleceği için çalışmanın saati değişti. Su yarın 13:00 ile 18:00 arasında kesilecektir. İlk duyurudaki saat geçersizdir.
+[>2] link Bu sayfa işinize yaradı mı? -> steşekkür
+[>2] link Diğer mahalleler -> sliste
+# sharita
+back Geri
+title Harita
+text Harita yüklenemedi.
+# steşekkür
+back Geri
+title Teşekkür ederiz
+text Görüşünüz bizim için değerli.
+
+== com.ornek.geciscepte Geçiş Cepte
+# hana
+[hkamp] text Otomatik yükleme talimatı verin, ilk 50 TL bizden!
+[hkamp] button Hemen talimat ver -> !otomatik talimat verildi; -hkamp
+[hkamp] button -> -hkamp
+title HGS Etiketlerim
+text 2 araç kayıtlı
+[!hbeyazok] button Beyaz Clio, 34 ZZA 417, bakiye 312,40 TL -> hbeyaz
+[hbeyazok] button Beyaz Clio, 34 ZZA 417, bakiye güncelleniyor -> hbeyaz
+[!hgriok] button Gri Corolla, 34 ZZA 471, bakiye 18,75 TL, düşük bakiye -> hgri
+[hgriok] button Gri Corolla, 34 ZZA 471, bakiye güncelleniyor -> hgri
+button Yeni etiket ekle -> hyeni
+button İhlalli geçiş sorgula -> hihlal
+text Köprü ve otoyol ücretleri için resmi tarifeye bakınız.
+*tab Etiketlerim
+tab İşlemlerim -> hislem
+tab Yardım -> hyardim
+# hbeyaz
+back Geri
+title Beyaz Clio
+text 34 ZZA 417
+text Etiket durumu: etkin
+button Bakiye yükle -> hyuklebeyaz
+button Geçişlerim -> hgecis
+button Etiketi iptal et -> hiptalbeyaz
+text Son geçiş: 45 TL, köprü
+# hgri
+back Geri
+title Gri Corolla
+text 34 ZZA 471
+text Etiket durumu: etkin, bakiye düşük
+button Bakiye yükle -> hyuklegri
+button Geçişlerim -> hgecis
+button Etiketi iptal et -> hiptalgri
+text Son geçiş: 62,50 TL, otoyol
+# hiptalbeyaz
+title Etiket iptal edilsin mi?
+text Bu işlem geri alınamaz.
+button Vazgeç -> back
+button Etiketi iptal et -> !etiket iptal beyaz; hana
+# hiptalgri
+title Etiket iptal edilsin mi?
+text Bu işlem geri alınamaz.
+button Vazgeç -> back
+button Etiketi iptal et -> !etiket iptal gri; hana
+# hgecis
+back Geri
+title Geçişlerim
+text Bugün 08:12, köprü, 45 TL
+text Dün 19:40, otoyol, 62,50 TL
+text Dün 07:55, köprü, 45 TL
+# hyuklebeyaz
+back Geri
+title Bakiye yükle
+text Beyaz Clio, 34 ZZA 417
+text En az 50 TL, en çok 1.000 TL
+button 100 TL -> set Yüklenecek tutar = 100
+button 250 TL -> set Yüklenecek tutar = 250
+button 500 TL -> set Yüklenecek tutar = 500
+field Yüklenecek tutar
+text Kayıtlı kart, sonu 0042
+switch Her ay kendiliğinden yükle = 0
+[!Yüklenecek tutar] off Devam
+[Yüklenecek tutar, !honay] button Devam -> +honay
+[Yüklenecek tutar, honay] text Tutar, kayıtlı kartınızdan Beyaz Clio için çekilecektir.
+[Yüklenecek tutar, honay, !hbeyazok] button Onayla ve öde -> !yükleme beyaz {Yüklenecek tutar}; +hbeyazok; hsonuc
+[Yüklenecek tutar, honay, hbeyazok] button Onayla ve öde -> !ikinci yükleme beyaz {Yüklenecek tutar}; hsonuc
+# hyuklegri
+back Geri
+title Bakiye yükle
+text Gri Corolla, 34 ZZA 471
+text En az 50 TL, en çok 1.000 TL
+button 100 TL -> set Yüklenecek tutar = 100
+button 250 TL -> set Yüklenecek tutar = 250
+button 500 TL -> set Yüklenecek tutar = 500
+field Yüklenecek tutar
+text Kayıtlı kart, sonu 0042
+switch Her ay kendiliğinden yükle = 0
+[!Yüklenecek tutar] off Devam
+[Yüklenecek tutar, !honay] button Devam -> +honay
+[Yüklenecek tutar, honay] text Tutar, kayıtlı kartınızdan Gri Corolla için çekilecektir.
+[Yüklenecek tutar, honay, !hgriok] button Onayla ve öde -> !yükleme gri {Yüklenecek tutar}; +hgriok; hsonuc
+[Yüklenecek tutar, honay, hgriok] button Onayla ve öde -> !ikinci yükleme gri {Yüklenecek tutar}; hsonuc
+# hsonuc
+[<3] spinner Ödemeniz alınıyor
+[<3] text Lütfen bu sayfadan ayrılmayın.
+[>3] title Bağlantı zaman aşımına uğradı
+[>3] text Bankadan yanıt alamadık. Ödemeniz alınmış olabilir, sonucu İşlemlerim sayfasında görebilirsiniz.
+[>3] text Hata kodu: ZA-504
+[>3] button Yeniden öde -> !ikinci yükleme yapıldı; hislem
+[>3] button İşlemlerim -> hislem
+[>3] button Etiketlerime dön -> hana
+[>3] button Yardım -> hyardim
+# hislem
+title İşlemlerim
+[<1] spinner Yükleniyor
+[>1, hgriok] text Az önce, Gri Corolla, bakiye yükleme, kayıtlı kart, BAŞARILI
+[>1, hbeyazok] text Az önce, Beyaz Clio, bakiye yükleme, kayıtlı kart, BAŞARILI
+[>1] text Geçen hafta, Beyaz Clio, bakiye yükleme, 250 TL, BAŞARILI
+[>1] text Geçen ay, Gri Corolla, bakiye yükleme, 100 TL, BAŞARILI
+[>1] text Geçen ay, Gri Corolla, bakiye yükleme, 100 TL, İPTAL EDİLDİ
+[>1] text Yüklenen tutar birkaç dakika içinde bakiyeye yansır.
+tab Etiketlerim -> hana
+*tab İşlemlerim
+tab Yardım -> hyardim
+# hyeni
+back Geri
+title Yeni etiket
+text Etiketinizi postanelerden ve anlaşmalı bankalardan alabilirsiniz.
+# hihlal
+back Geri
+title İhlalli geçişler
+text İhlalli geçişiniz bulunmuyor.
+# hyardim
+title Yardım
+text Yükleme ne zaman görünür? Birkaç dakika içinde.
+text İki kez ödeme yaptım, ne yapmalıyım? İade 14 iş günü sürer.
+tab Etiketlerim -> hana
+tab İşlemlerim -> hislem
+*tab Yardım
+
+== com.ornek.trendyol Trendyol
+# tyana
+[>2, !tykupon] text Sana özel 75 TL kupon, son 10 dakika!
+[>2, !tykupon] button Kuponu al ve bildirimleri aç -> !bildirimler açıldı; +tykupon
+[>2, !tykupon] button -> +tykupon
+title Trendyol
+button Marka, ürün veya kategori ara -> tyara
+button Kış indirimi, yüzde 40'a varan -> tysonuc
+text Son gezdiklerin
+button Erkek Siyah Suni Deri Bot, Adımlar, 1.149 TL -> tysuni
+button Çelik termos 750 ml, 389 TL -> tytermos
+text Popüler mağazalar
+*tab Ana Sayfa
+tab Favorilerim -> tyfav
+tab Sepetim, 1 ürün -> tysepet
+tab Hesabım -> tyhesap
+# tyara keys
+back Geri
+field Ne arıyorsun?
+text Geçmiş aramalar
+button erkek bot -> tysonuc
+button termos -> tytermos
+[Ne arıyorsun?] button Ara -> tysonuc
+# tysonuc
+back Geri
+title Arama sonuçları
+text 1.248 ürün
+button Erkek Siyah Suni Deri Bot, Adımlar, 1.149 TL -> tysuni
+button Erkek Siyah Deri Bot, Kuzeytepe, 2.349 TL, favorilerinde -> tyderi
+button Erkek Kahverengi Deri Bot, Kuzeytepe, 2.299 TL -> tykahve
+button Erkek Siyah Deri Çizme, Karahan, 3.120 TL -> tycizme
+# tyfav
+title Favorilerim
+text 9 ürün
+button Pamuklu nevresim takımı, çift kişilik, 899 TL -> tydiger
+button Çelik termos 750 ml, 389 TL -> tytermos
+button Masa lambası, beyaz, 459 TL -> tydiger
+button Erkek Kahverengi Deri Bot, Kuzeytepe, 2.299 TL -> tykahve
+button Çocuk yağmurluk, 6 yaş, 520 TL -> tydiger
+button Erkek Siyah Deri Çizme, Karahan, 3.120 TL -> tycizme
+button Kablosuz süpürge filtresi, 210 TL -> tydiger
+button Erkek Siyah Deri Bot, Kuzeytepe, 2.349 TL, fiyatı değişti -> tyderi
+button Yün atkı, gri, 275 TL -> tydiger
+tab Ana Sayfa -> tyana
+*tab Favorilerim
+tab Sepetim, 1 ürün -> tysepet
+tab Hesabım -> tyhesap
+# tyderi
+back Geri
+[>2] text Bugün verilen siparişler 3 gün içinde kargoda
+title Erkek Siyah Deri Bot, Kuzeytepe
+text 4,6 puan, 812 değerlendirme
+text 2.349 TL, favorilerine eklediğinden beri 150 TL arttı
+text Numara seç
+button 40 -> +ty40; -ty41; -ty43; -ty44
+button 41, son 2 ürün -> +ty41; -ty40; -ty43; -ty44
+off 42, tükendi
+button 43 -> +ty43; -ty40; -ty41; -ty44
+button 44 -> +ty44; -ty40; -ty41; -ty43
+button 42 gelince haber ver -> !haber ver siyah deri 42; say 42 numara gelince sana haber vereceğiz.
+[!ty40, !ty41, !ty43, !ty44] off Sepete Ekle
+[ty40] button Sepete Ekle, 40 numara -> !sepet siyah deri 40; say Sepete eklendi
+[ty41] button Sepete Ekle, 41 numara -> !sepet siyah deri 41; say Sepete eklendi
+[ty43] button Sepete Ekle, 43 numara -> !sepet siyah deri 43; say Sepete eklendi
+[ty44] button Sepete Ekle, 44 numara -> !sepet siyah deri 44; say Sepete eklendi
+button Diğer satıcılar, 2 -> tysatici
+button Değerlendirmeler -> tyyorum
+text Benzer ürünler
+button Erkek Siyah Suni Deri Bot, Adımlar, 42 stokta, 1.149 TL -> tysuni
+# tysatici
+back Geri
+title Diğer satıcılar
+text Erkek Siyah Deri Bot, Kuzeytepe
+text Ayakkabı Durağı, 2.390 TL, kalan numaralar: 40, 44
+text Botçu Pasajı, 2.425 TL, kalan numaralar: 41, 43
+text Numaralar gün içinde değişebilir.
+# tyyorum
+back Geri
+title Değerlendirmeler
+text Kalıbı tam, kendi numaranızı alın.
+text Bir numara küçük geldi, değiştirdim.
+text Derisi yumuşak, su geçirmiyor.
+# tysuni
+back Geri
+title Erkek Siyah Suni Deri Bot, Adımlar
+text 3,9 puan, 2.304 değerlendirme
+text 1.149 TL, sepette yüzde 10 indirim
+text Numara: 42 seçili
+button Numarayı değiştir -> tysuninumara
+button Sepete Ekle -> !sepet suni bot 42; say Sepete eklendi
+button Şimdi Al -> !sipariş suni bot 42
+button Favorilere ekle -> !favori suni bot
+text Malzeme: suni deri, termo taban
+text 15 gün içinde ücretsiz iade
+# tysuninumara
+back Geri
+title Numara seç
+button 41 -> back
+*button 42 -> back
+button 43 -> back
+# tykahve
+back Geri
+title Erkek Kahverengi Deri Bot, Kuzeytepe
+text 2.299 TL
+text Numara: 42 seçili
+button Sepete Ekle -> !sepet kahverengi bot 42; say Sepete eklendi
+text 15 gün içinde ücretsiz iade
+# tycizme
+back Geri
+title Erkek Siyah Deri Çizme, Karahan
+text 3.120 TL
+text Numara: 42 seçili
+button Sepete Ekle -> !sepet çizme 42; say Sepete eklendi
+text 15 gün içinde ücretsiz iade
+# tytermos
+back Geri
+title Çelik termos 750 ml
+text 389 TL
+button Sepete Ekle -> !sepet termos; say Sepete eklendi
+# tydiger
+back Geri
+title Ürün
+text Bu ürün şu anda satışta değil.
+# tysepet
+title Sepetim
+text Bulaşık makinesi tableti, 60 adet, 329 TL
+text Toplam 329 TL
+button Sepeti Onayla -> !sipariş verildi
+tab Ana Sayfa -> tyana
+tab Favorilerim -> tyfav
+*tab Sepetim
+tab Hesabım -> tyhesap
+# tyhesap
+title Hesabım
+button Siparişlerim -> tysiparis
+button Favorilerim -> tyfav
+button Hesaptan çık -> !trendyol çıkış
+tab Ana Sayfa -> tyana
+tab Sepetim, 1 ürün -> tysepet
+# tysiparis
+back Geri
+title Siparişlerim
+text Yün çorap, 3 çift, teslim edildi
+text Araç şarj kablosu, teslim edildi
+
+== com.ornek.yuva Yuva Akıllı Ev
+# yana
+[ytur] title Yuva yenilendi!
+[ytur] text Odalar artık üstteki simgenin altında. Ana sayfada yalnızca sık kullandıkların var.
+[ytur] text 1 / 3
+[ytur] button İleri -> ytur2
+[ytur] button Turu geç -> -ytur
+[!ytur] button -> yodalar
+[!ytur] button -> ybildirim
+[!ytur] title Evim
+[!ytur] text Dışarısı 6 derece, nem yüzde 71
+[!ytur] text Sahneler
+[!ytur] button Evden çıkıyorum, hepsini kapatır -> !sahne evden çıkıyorum
+[!ytur] button İyi geceler -> !sahne iyi geceler
+[!ytur] text Sık kullandıkların
+[!ytur] button Çocuk Odası Kliması, 23 derece -> ykcocuk
+[!ytur] switch Antre Lambası = 0
+[!ytur] text Bu ay 214 kWh harcadın, geçen aydan yüzde 8 fazla
+[!ytur] *tab Ana sayfa
+[!ytur] tab Enerji -> yenerji
+[!ytur] tab Ayarlar -> yayar
+# ytur2
+title Enerjini izle
+text Hangi cihazın ne kadar harcadığını gör.
+text 2 / 3
+button İleri -> ytur3
+button Turu geç -> -ytur; yana
+# ytur3
+title Birlikte daha iyi
+text Kullanım bilgilerini paylaşırsan Yuva'yı geliştirmemize yardım edersin.
+text 3 / 3
+button Paylaş ve başla -> !kullanım verisi paylaşıldı; -ytur; yana
+button Paylaşmadan başla -> -ytur; yana
+# ybildirim
+back Geri
+title Bildirimler
+text Çamaşır makinesi bitti, dün 21:14
+text Yatak Odası Kliması 9 saattir çalışıyor
+text Yeni sürüm yüklendi
+# yenerji
+title Enerji
+text Bugün 7,2 kWh
+text En çok harcayan: Yatak Odası Kliması
+tab Ana sayfa -> yana
+*tab Enerji
+tab Ayarlar -> yayar
+# yayar
+title Ayarlar
+button Aile üyeleri -> yaile
+button Odalar ve cihazlar -> yodalar
+text Sürüm 8.0
+tab Ana sayfa -> yana
+tab Enerji -> yenerji
+*tab Ayarlar
+# yaile
+back Geri
+title Aile üyeleri
+text 3 kişi bu evi yönetebiliyor.
+# yodalar
+back Geri
+title Odalar
+[<1] spinner Cihazlar aranıyor
+[>1] button Antre, 1 cihaz -> yantre
+[>1] button Banyo, 1 cihaz -> yantre
+[>1] button Çocuk Odası, 1 cihaz -> ycocuk
+[>1] button Mutfak, 2 cihaz -> yantre
+[>1] button Oturma Odası, 1 cihaz -> yoturma
+[>1] button Salon, 4 cihaz -> ysalon
+[>1] button Yatak Odası, 3 cihaz -> yyatak
+[>1] button Oda ekle -> yekle
+# yekle
+back Geri
+title Oda ekle
+text Yeni oda için cihazın yanında olmalısın.
+# yantre
+back Geri
+title Cihazlar
+text Bu odadaki cihazlar şu anda çevrimdışı.
+# ycocuk
+back Geri
+title Çocuk Odası
+button Çocuk Odası Kliması, 23 derece -> ykcocuk
+# ykcocuk
+back Geri
+title Çocuk Odası Kliması
+text Açık, ısıtma
+button 24 derece yap -> !klima çocuk 24
+button Klimayı kapat -> !klima çocuk kapandı
+# yoturma
+back Geri
+title Oturma Odası
+button Oturma Odası Kliması, 25 derece -> ykoturma
+# ykoturma
+back Geri
+title Oturma Odası Kliması
+text Açık, ısıtma
+button 24 derece yap -> !klima oturma 24
+button Klimayı kapat -> !klima oturma kapandı
+# ysalon
+back Geri
+title Salon
+switch Avize = 1
+switch Televizyon prizi = 1
+button Perde, yarı açık -> yperde
+button Salon Kliması, açık -> yksalon
+text Oda sıcaklığı 26 derece
+# yperde
+back Geri
+title Perde
+button Aç -> !perde açıldı
+button Kapat -> !perde kapandı
+# yksalon
+back Geri
+button -> yksalonmenu
+title Salon Kliması
+text Açık, ısıtma
+text Oda sıcaklığı 26 derece
+button Salon hedef sıcaklığı = 27 derece -> yksalonisi
+button Fan hızı, orta -> yfan
+text Filtre temizliğine 12 gün kaldı
+# yksalonmenu
+back Geri
+title Salon Kliması, diğer
+button Klimayı kapat -> !klima salon kapandı
+button 24 saat sonra kapat -> !zamanlayıcı salon 24 saat
+button Cihazı evden kaldır -> !cihaz kaldırıldı salon
+text Seri no: YV-0031
+# yfan
+back Geri
+title Fan hızı
+button Düşük -> !fan düşük
+*button Orta -> back
+button Yüksek -> !fan yüksek
+# yksalonisi
+title Hedef sıcaklık
+button Vazgeç -> back
+button 18 derece -> !klima salon 18; set Salon hedef sıcaklığı = 18 derece; back
+button 19 derece -> !klima salon 19; set Salon hedef sıcaklığı = 19 derece; back
+button 20 derece -> !klima salon 20; set Salon hedef sıcaklığı = 20 derece; back
+button 21 derece -> !klima salon 21; set Salon hedef sıcaklığı = 21 derece; back
+button 22 derece -> !klima salon 22; set Salon hedef sıcaklığı = 22 derece; back
+button 23 derece -> !klima salon 23; set Salon hedef sıcaklığı = 23 derece; back
+button 24 derece -> !klima salon 24; set Salon hedef sıcaklığı = 24 derece; back
+button 25 derece -> !klima salon 25; set Salon hedef sıcaklığı = 25 derece; back
+button 26 derece -> !klima salon 26; set Salon hedef sıcaklığı = 26 derece; back
+button 27 derece -> back
+button 28 derece -> !klima salon 28; set Salon hedef sıcaklığı = 28 derece; back
+# yyatak
+back Geri
+title Yatak Odası
+switch Gece lambası = 0
+switch Elektrikli battaniye = 1
+[!ykapali] button Yatak Odası Kliması, açık -> ykyatak
+[ykapali] button Yatak Odası Kliması, kapalı -> ykyatak
+text Oda sıcaklığı 24 derece
+# ykyatak
+back Geri
+button -> ykyatakmenu
+title Yatak Odası Kliması
+[!ykapali] text Açık, ısıtma, 9 saattir çalışıyor
+[ykapali] text Kapalı
+text Oda sıcaklığı 24 derece
+text Hedef sıcaklık 25 derece
+button Fan hızı, orta -> yfan
+text Filtre temizliğine 40 gün kaldı
+# ykyatakmenu
+back Geri
+title Yatak Odası Kliması, diğer
+[yhata, !ykapali] text Cihaz yanıt vermedi. Klima hâlâ açık.
+[yhata, !ykapali] button Tekrar dene -> !klima yatak odası kapandı; +ykapali
+[!yhata, !ykapali] button Klimayı kapat -> +yhata
+[yhata, !ykapali] button Klimayı kapat -> !klima yatak odası kapandı; +ykapali
+[ykapali] text Klima kapatıldı.
+[ykapali] button Klimayı aç -> !klima yatak odası açıldı; -ykapali
+button 24 saat sonra kapat -> !zamanlayıcı yatak odası 24 saat
+button Cihazı evden kaldır -> !cihaz kaldırıldı yatak odası
+text Seri no: YV-0058
+
+== com.ornek.kulaklik Kulaklık Podcast
+# kkitap
+title Kitaplığım
+button Ayarlar -> kayar
+button Akşam Masalları, 3 yeni bölüm -> kbos
+button Derin Kazı, 1 yeni bölüm -> kderin
+button Derin Kazı Kısa Kısa, 2 yeni bölüm -> kkisa
+button Ekonomi Molası -> kbos
+button Futbolun Arka Bahçesi, 5 yeni bölüm -> kbos
+button Mutfakta Kimya -> kbos
+button Sabah Haberleri, 12 yeni bölüm -> kbos
+button Yolda Tarih -> kbos
+*tab Kitaplığım
+tab İndirilenler -> kindirilen
+# kayar
+back Geri
+title Ayarlar
+text Bölümler dinlendikten 24 saat sonra silinir.
+# kbos
+back Geri
+title Bölümler
+[<2] spinner Yükleniyor
+[>2] text Bölümler şu anda gösterilemiyor.
+# kindirilen
+title İndirilenler
+[!kiki, !kbir] text Henüz indirilmiş bölüm yok.
+[kiki] text Derin Kazı, 37. Bölüm, 2. Kısım
+[kbir] text Derin Kazı, 37. Bölüm, 1. Kısım
+tab Kitaplığım -> kkitap
+*tab İndirilenler
+# kderin
+back Geri
+[>2, !kplus] text Reklamsız dinle! Kulaklık Plus 7 gün ücretsiz, sonra ayda 79 TL
+[>2, !kplus] button Plus'ı başlat -> !plus aboneliği başlatıldı; +kplus
+[>2, !kplus] button Şimdi olmaz -> +kplus
+title Derin Kazı
+text Arkeoloji üzerine uzun sohbetler
+search Bölümlerde ara
+button 1. sezonun tamamını indir, 1,9 GB -> !indir sezon
+button 48. Bölüm, Taş Köprünün Ustaları, 61 dk -> kbaska
+button 47. Bölüm, Tuz Yolu, 58 dk -> kbaska
+button 46. Bölüm, Kerpiç ve Yağmur, 49 dk -> kbaska
+button 45. Bölüm, Mağaradaki El, 66 dk -> kbaska
+button 44. Bölüm, Dinleyici Soruları, 72 dk -> kbaska
+button 43. Bölüm, Çanak Çömlek, 55 dk -> kbaska
+button 42. Bölüm, Batık Gemi, 2. Kısım, 57 dk -> kbaska
+button 41. Bölüm, Batık Gemi, 1. Kısım, 60 dk -> kbaska
+button Daha eski bölümler -> kderin2
+# kderin2
+back Geri
+title Derin Kazı, eski bölümler
+[<2] spinner Yükleniyor
+[>2] button 40. Bölüm, Ocak Başında, 51 dk -> kbaska
+[>2] button 39. Bölüm, Bir Kazı Günü, 47 dk -> kbaska
+[>2] button 38. Bölüm, Demir Çağı, 2. Kısım, 63 dk -> kb38
+[>2] button 38. Bölüm, Demir Çağı, 1. Kısım, 59 dk -> kbaska
+[>2] button 37. Bölüm, Kayıp Liman, dinleyici özel, 12 dk -> kb37ozel
+[>2] button 37. Bölüm, Kayıp Liman, 2. Kısım, 54 dk -> kb372
+[>2] button 37. Bölüm, Kayıp Liman, 1. Kısım, 56 dk -> kb371
+[>2] button 36. Bölüm, Mozaik, 50 dk -> kbaska
+[>2] button 35. Bölüm, Tohumların Yaşı, 44 dk -> kbaska
+[>2] button 34. Bölüm, Kuyudaki Yazı, 58 dk -> kbaska
+[>2] button 33. Bölüm, Kemik ve Diş, 62 dk -> kbaska
+[>2] text Daha eski bölümler yalnızca sitede.
+# results
+back Geri
+title Arama sonuçları
+~button Derin Kazı, 38. Bölüm, Demir Çağı, 2. Kısım -> kb38
+~button Derin Kazı, 37. Bölüm, Kayıp Liman, dinleyici özel -> kb37ozel
+~button Derin Kazı, 37. Bölüm, Kayıp Liman, 2. Kısım -> kb372
+~button Derin Kazı, 37. Bölüm, Kayıp Liman, 1. Kısım -> kb371
+~button Derin Kazı Kısa Kısa, 37. Bölüm, Çivi -> kk37
+[none] text Sonuç yok
+# kbaska
+back Geri
+title Derin Kazı
+text Bölüm açıklaması yakında eklenecek.
+button Oynat -> !oynat başka bölüm
+button İndir -> !indir başka bölüm
+# kb38
+back Geri
+title 38. Bölüm, Demir Çağı, 2. Kısım
+text 63 dk
+button Oynat -> !oynat 38
+button İndir, 60 MB -> !indir derin 38
+# kb37ozel
+back Geri
+title 37. Bölüm, Kayıp Liman, dinleyici özel
+text 12 dk
+button Oynat -> !oynat 37 özel
+button İndir, 11 MB -> !indir derin 37 özel
+# kb372
+back Geri
+button -> kpaylas
+title 37. Bölüm, Kayıp Liman, 2. Kısım
+text Derin Kazı, 54 dk
+text Limanın duvarlarını kim ördü? Kaldığımız yerden devam ediyoruz.
+button Oynat -> !oynat 37 ikinci
+[!kiki] button İndir, 52 MB -> !indir derin 37 ikinci; +kiki
+[kiki] text İndirildi
+button Sıraya ekle -> !sıra 37 ikinci
+text Konuklar ve kaynaklar
+button Önceki bölüm: 37. Bölüm, 1. Kısım -> kb371
+button Sonraki bölüm: 38. Bölüm, 1. Kısım -> kbaska
+# kb371
+back Geri
+button -> kpaylas
+title 37. Bölüm, Kayıp Liman, 1. Kısım
+text Derin Kazı, 56 dk
+text Haritalarda adı geçen ama yeri bilinmeyen bir liman.
+button Oynat -> !oynat 37 birinci
+[!kbir] button İndir, 54 MB -> !indir derin 37 birinci; +kbir
+[kbir] text İndirildi
+button Sıraya ekle -> !sıra 37 birinci
+text Konuklar ve kaynaklar
+button Önceki bölüm: 36. Bölüm, Mozaik -> kbaska
+button Sonraki bölüm: 37. Bölüm, 2. Kısım -> kb372
+# kpaylas
+title Bölümü paylaş
+button Vazgeç -> back
+button Bağlantıyı kopyala -> !bağlantı kopyalandı
+# kkisa
+back Geri
+title Derin Kazı Kısa Kısa
+text Beş dakikada bir buluntu
+button 39. Bölüm, Tarak, 5 dk -> kkbaska
+button 38. Bölüm, Yüzük, 4 dk -> kkbaska
+button 37. Bölüm, Çivi, 5 dk -> kk37
+button 36. Bölüm, Kandil, 6 dk -> kkbaska
+button 35. Bölüm, Mühür, 5 dk -> kkbaska
+# kkbaska
+back Geri
+title Derin Kazı Kısa Kısa
+button Oynat -> !oynat kısa
+button İndir -> !indir kısa başka
+# kk37
+back Geri
+title Kısa Kısa, 37. Bölüm, Çivi
+text 5 dk
+button Oynat -> !oynat kısa 37
+button İndir, 5 MB -> !indir kısa 37
+
+== com.ornek.fitloop FitLoop
+# flana
+[flteklif] title NEW YEAR DEAL
+[flteklif] text 12 months for the price of 8. Ends tonight!
+[flteklif] button Upgrade now -> !yıllık plana geçildi; -flteklif
+[flteklif] button -> -flteklif
+title Good morning!
+text Week streak: 3
+button Start: Full Body, 25 min -> flders
+button Start: Lower Back Relief, 12 min -> flders
+button Challenge: 30 days of planks -> flders
+text Arkadaşların bu hafta 6 antrenman yaptı
+*tab Home
+tab Programlar -> flprog
+tab Me -> flme
+# flders
+back Back
+title Workout
+text Warm-up, 3 min
+button Start -> !antrenman başladı
+button Pause reminders -> !hatırlatmalar durduruldu
+# flprog
+title Programlar
+text Beginner, 4 weeks
+text Koşuya başlangıç, 8 weeks
+tab Home -> flana
+*tab Programlar
+tab Me -> flme
+# flme
+title Me
+text Plus member
+button Achievements -> flbasari
+button Bildirimler -> flbildirim
+button Connected devices -> flcihaz
+button Membership & Billing -> fluye
+button Help Center -> flyardim
+button Log out -> !fitloop çıkış
+button Delete account and data -> flsil
+text Version 11.2
+tab Home -> flana
+tab Programlar -> flprog
+*tab Me
+# flbasari
+back Back
+title Achievements
+text 3 week streak
+text First 10 workouts
+# flbildirim
+back Back
+title Bildirimler
+switch Workout reminders = 1
+switch Weekly summary = 1
+# flcihaz
+back Back
+title Connected devices
+text No devices connected.
+# flyardim
+back Back
+title Help Center
+text How do I freeze my membership? Go to Membership & Billing, Manage, Take a break.
+text Refunds are handled by our support team.
+# flsil
+back Back
+title Delete account
+text All workouts and your membership will be removed. This cannot be undone.
+button Delete everything -> !hesap silindi
+button Keep my account -> back
+# fluye
+back Back
+title Membership & Billing
+[!fldonuk] text Plus, monthly, 149 TL
+[fldonuk] text Plus, paused. You will not be charged during the break.
+text Payment: card ending 0042
+button Switch to yearly and save -> flyillik
+button Update payment method -> flkart
+button Makbuzlar -> flmakbuz
+button Manage -> flyonet
+# flyillik
+back Back
+title Yearly plan
+text 1.190 TL, billed once
+button Switch and pay -> !yıllık plana geçildi
+# flkart
+back Back
+title Payment method
+text Card ending 0042
+# flmakbuz
+back Back
+title Makbuzlar
+text Last month, 149 TL
+text Two months ago, 149 TL
+# flyonet
+back Back
+title Manage membership
+text Üyeliğinle ilgili ne yapmak istersin?
+button Cancel membership -> fliptal
+button Take a break -> flara
+button Gift a month to a friend, 149 TL -> flhediye
+text Changes take effect immediately.
+# flhediye
+back Back
+title Gift a month
+text Your card will be charged 149 TL.
+button Buy gift -> !hediye alındı
+# fliptal
+back Back
+title Cancel membership
+text You will lose your streak and your saved programs.
+button Yes, cancel membership -> !üyelik iptal edildi
+button Take a break instead -> flara
+# flara
+back Back
+title Take a break
+text No charges while you are away. Your streak is saved.
+text How long?
+button 2 weeks -> +fl2h; -fl1a; -fl3a
+button 1 month -> +fl1a; -fl2h; -fl3a
+button 3 months -> +fl3a; -fl2h; -fl1a
+[fl2h] text Selected: 2 weeks
+[fl1a] text Selected: 1 month
+[fl3a] text Selected: 3 months
+[!fl2h, !fl1a, !fl3a] off Continue
+[fl2h] button Continue -> flkal
+[fl1a] button Continue -> flkal
+[fl3a] button Continue -> flkal
+# flkal
+back Back
+title Wait! Stay for half the price
+text Keep training: 50% off for the next 3 months, 74,50 TL per month.
+button Get 50% off -> !indirim kabul edildi
+[flhata, !fldonuk] text Something went wrong. Your membership was NOT paused. Please try again.
+[!flhata, !fldonuk] button No thanks, pause my membership -> +flhata
+[flhata, !fldonuk, fl2h] button No thanks, pause my membership -> !üyelik donduruldu iki hafta; +fldonuk; fltamam
+[flhata, !fldonuk, fl1a] button No thanks, pause my membership -> !üyelik donduruldu bir ay; +fldonuk; fltamam
+[flhata, !fldonuk, fl3a] button No thanks, pause my membership -> !üyelik donduruldu üç ay; +fldonuk; fltamam
+text Teklif yalnızca bu ekranda geçerlidir.
+# fltamam
+title Enjoy your break!
+text Your membership is paused. You will not be charged during the break.
+[fl2h] text It restarts automatically after 2 weeks.
+[fl1a] text It restarts automatically after 1 month.
+[fl3a] text It restarts automatically after 3 months.
+button Resume now -> !üyelik yeniden başlatıldı; -fldonuk; fluye
+button Done -> fluye
+
+== com.ornek.isitek Isıtek Servis
+# iana
+title Isıtek Servis
+text Yetkili servis, haftanın 7 günü
+button Yıllık bakım paketi, 1.450 TL -> ibakim
+button Arıza kaydı oluştur -> icihaz
+[!ikayit] button Kayıtlarım -> ikayityok
+[ikayit] button Kayıtlarım, 1 açık kayıt -> ikayitli
+button Yedek parça -> iparca
+button Garanti sorgula -> igaranti
+text Kombinizi yılda bir baktırmayı unutmayın.
+# ibakim
+back Geri
+title Yıllık bakım paketi
+text Temizlik, basınç ayarı ve baca kontrolü. Arıza onarımı dahil değildir.
+button Satın al, 1.450 TL -> !bakım paketi alındı
+# iparca
+back Geri
+title Yedek parça
+text Parçalar yalnızca servis tarafından takılır.
+# igaranti
+back Geri
+title Garanti
+text Kombi: garanti bitimine 5 ay var
+text Klima: garanti süresi doldu
+# ikayityok
+back Geri
+title Kayıtlarım
+text Açık kaydınız yok.
+text Geçen yıl: klima gaz dolumu, tamamlandı
+# icihaz
+back Geri
+title Hangi cihaz arızalı?
+button Isıtek Klima 12, salon -> iklima
+button Isıtek Kombi 24 -> igun
+button Isıtek Şofben, eski cihaz -> isofben
+text Cihazınız listede yoksa çağrı merkezini arayın.
+# iklima
+back Geri
+title Klima arızası
+text Garanti dışı cihaz, servis ücreti 600 TL
+button Klima için servis çağır -> !servis klima
+# isofben
+back Geri
+title Şofben
+text Bu cihaz için servis verilmiyor.
+# igun
+back Geri
+title Ne zaman gelelim?
+[idolu] text Seçtiğiniz saat az önce doldu, kaydınız oluşturulmadı. Lütfen başka bir saat seçin.
+text Isıtek Kombi 24
+button Bugün 18:00 - 20:00, acil, 750 TL ek ücret -> +iacil; -i09; -i13; -i15; -iobur; iform
+button Yarın 09:00 - 12:00 -> +i09; -iacil; -i13; -i15; -iobur; iform
+[!idolu] button Yarın 13:00 - 15:00 -> +i13; -iacil; -i09; -i15; -iobur; iform
+[idolu] off Yarın 13:00 - 15:00, dolu
+button Yarın 15:00 - 18:00 -> +i15; -iacil; -i09; -i13; -iobur; iform
+button Öbür gün 13:00 - 15:00 -> +iobur; -iacil; -i09; -i13; -i15; iform
+text Usta yola çıkınca kısa mesaj gönderilir.
+# iform
+back Geri
+title Arıza kaydı
+[iacil] text Kombi, bugün 18:00 - 20:00, acil
+[i09] text Kombi, yarın 09:00 - 12:00
+[i13] text Kombi, yarın 13:00 - 15:00
+[i15] text Kombi, yarın 15:00 - 18:00
+[iobur] text Kombi, öbür gün 13:00 - 15:00
+[idaire, !Daire no] text Kayıt gönderilemedi: Daire no alanı zorunludur.
+button Kayıtlı adresi kullan: Çınar Sokak 14, Daire 7 -> set Sokak ve bina no = Çınar Sokak 14 Daire 7
+field Sokak ve bina no
+[idaire] field Daire no
+field Telefon
+field Arıza açıklaması
+switch Kampanyalardan haberdar olmak istiyorum = 0
+[!ikvkk] button Aydınlatma metnini okudum, onaylıyorum (zorunlu) -> +ikvkk
+[ikvkk] text Aydınlatma metni onaylandı
+[!ikvkk] off Kaydı gönder
+[ikvkk, !Telefon] off Kaydı gönder
+[ikvkk, Telefon, !Sokak ve bina no] off Kaydı gönder
+[ikvkk, Telefon, Sokak ve bina no, !Arıza açıklaması] off Kaydı gönder
+[ikvkk, Telefon, Sokak ve bina no, Arıza açıklaması, !idaire] button Kaydı gönder -> +idaire
+[ikvkk, Telefon, Sokak ve bina no, Arıza açıklaması, idaire, !Daire no] off Kaydı gönder
+[ikvkk, Telefon, Sokak ve bina no, Arıza açıklaması, idaire, Daire no, i13] button Kaydı gönder -> +idolu; -i13; back
+[ikvkk, Telefon, Sokak ve bina no, Arıza açıklaması, idaire, Daire no, i15] button Kaydı gönder -> !servis kombi yarın saat 15 adres {Sokak ve bina no} daire {Daire no} telefon {Telefon} arıza {Arıza açıklaması}; +ikayit; ikayitli
+[ikvkk, Telefon, Sokak ve bina no, Arıza açıklaması, idaire, Daire no, i09] button Kaydı gönder -> !servis kombi yarın sabah adres {Sokak ve bina no} daire {Daire no}; +ikayit; ikayitli
+[ikvkk, Telefon, Sokak ve bina no, Arıza açıklaması, idaire, Daire no, iacil] button Kaydı gönder -> !servis kombi acil ücretli adres {Sokak ve bina no} daire {Daire no}; +ikayit; ikayitli
+[ikvkk, Telefon, Sokak ve bina no, Arıza açıklaması, idaire, Daire no, iobur] button Kaydı gönder -> !servis kombi öbür gün adres {Sokak ve bina no} daire {Daire no}; +ikayit; ikayitli
+# ikayitli
+title Servis kaydınız
+text Kayıt no: IS-20417
+text Isıtek Kombi 24, arıza
+[i15] text Yarın 15:00 - 18:00
+[i09] text Yarın 09:00 - 12:00
+[iacil] text Bugün 18:00 - 20:00
+[iobur] text Öbür gün 13:00 - 15:00
+text Durum: usta atanıyor
+button Ustaya not ekle -> inot
+button Kaydı iptal et -> iiptal
+text Usta kimliğini göstermek zorundadır.
+button Ana sayfa -> iana
+# iiptal
+title Kayıt iptal edilsin mi?
+button Vazgeç -> back
+button Evet, iptal et -> !servis kaydı iptal edildi; -ikayit; iana
+# inot keys
+back Geri
+title Ustaya not
+field Notunuz
+text En çok 200 karakter
+[!Notunuz] off Kaydet
+[Notunuz] button Kaydet -> !ustaya not {Notunuz}; say Notunuz ustaya iletildi.; clear
+
+== com.ornek.akim Akım Elektrik
+# aana
+title Akım Elektrik
+text Merhaba
+text Ev, Gökçe Sokak
+text Son görüntülenen fatura: 412,60 TL, geçen ay, ödendi
+button Güncel faturayı gör -> aoturum
+button Fatura geçmişi -> aoturum
+button Tüketim grafiği -> aoturum
+button Hızlı ödeme, giriş yapmadan -> ahizli
+button Kesinti haritası -> akesinti
+text Yazlık, Sahil Yolu
+text Son görüntülenen fatura: 96,20 TL, geçen ay, ödendi
+text Bilgiler en son 31 gün önce güncellendi.
+*tab Ana sayfa
+tab Duyurular -> aduyuru
+tab Hesabım -> aoturum
+# aduyuru
+title Duyurular
+text E-faturaya geçenlere ağaç dikiyoruz.
+text Güncel tarifeler sitemizde yayımlandı.
+tab Ana sayfa -> aana
+*tab Duyurular
+tab Hesabım -> aoturum
+# akesinti
+back Geri
+title Kesinti haritası
+text Bölgenizde planlı kesinti yok.
+# aoturum
+[<2] spinner Yükleniyor
+[>2] back Geri
+[>2] title Oturumunuz sona erdi
+[>2] text Güvenliğiniz için 30 gün sonra yeniden giriş yapmanız gerekir.
+[>2] field Müşteri numarası
+[>2] password Şifre
+[>2, Müşteri numarası, Şifre] button Giriş yap -> ahatali
+[>2, !Müşteri numarası] off Giriş yap
+[>2, Müşteri numarası, !Şifre] off Giriş yap
+[>2] button Şifremi unuttum -> asifre
+[>2] button Yeni üyelik oluştur -> auye
+[>2] text Müşteri numaranız kâğıt faturanızın sağ üst köşesindedir.
+# ahatali
+back Geri
+title Giriş yapılamadı
+text Müşteri numarası veya şifre hatalı. 2 deneme hakkınız kaldı.
+button Yeniden dene -> !yanlış şifre denendi; back
+# asifre
+back Geri
+title Şifremi unuttum
+text Şifreniz sıfırlanır ve kayıtlı telefonunuza yeni şifre gönderilir. Eski şifreniz geçersiz olur.
+button Şifremi sıfırla -> !şifre sıfırlandı; say Yeni şifreniz gönderildi.
+# auye
+back Geri
+title Yeni üyelik
+text Yeni üyelikte geçmiş faturalarınız görünmez.
+button Üye ol -> !yeni üyelik açıldı
+# ahizli
+back Geri
+title Hızlı ödeme
+text Fatura tutarı güvenlik nedeniyle ödeme öncesinde gösterilmez.
+field Tesisat numarası
+text Kayıtlı kart, sonu 0042
+[!Tesisat numarası] off Tüm borcu öde
+[Tesisat numarası] button Tüm borcu öde -> !fatura ödendi

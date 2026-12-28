@@ -9,9 +9,12 @@ use std::os::unix::fs::OpenOptionsExt;
 use std::net::Ipv4Addr;
 use std::path::{Path, PathBuf};
 
+use base64::Engine as _;
+use hmac::{Hmac, Mac};
 use jiff::civil::DateTime;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
+use sha2::Sha256;
 
 use crate::brains::Kept;
 use crate::core::atlas::Atlas;
@@ -20,7 +23,7 @@ use crate::core::fact::Memory;
 use crate::core::habit::{self, Habit};
 use crate::core::provider::{Provider, Secret};
 use crate::core::job::Job;
-use crate::core::schedule::{self, Plan, When};
+use crate::core::schedule::{self, Owed, Plan, Said, When};
 use crate::core::settings::Settings;
 use crate::core::usage::Diary;
 use crate::seal::{Broken, Seal};
@@ -36,6 +39,10 @@ pub enum StoreError {
     Sealed { path: PathBuf, source: Broken },
     #[error("the key of our files in the Keychain has {0} bytes instead of 32")]
     Key(usize),
+    #[error("the companion pairing key is not 32 bytes")]
+    PairKey,
+    #[error("the companion's protected version in the Keychain is not understood")]
+    PairVersion,
     #[error("cannot write down how the home screen was: {0}")]
     Layout(#[from] plist::Error),
     #[error("the Keychain refused: {0}")]
@@ -233,6 +240,47 @@ impl Plans {
         let was_there = kept.len() < self.all().len();
         self.0.replace(kept)?;
         Ok(was_there)
+    }
+}
+
+/// The reports that are owed for plans that came due, sealed like the plans and beside them.
+pub struct Debts(Shelf<Vec<Owed>>);
+
+impl Debts {
+    pub fn load(seal: &Seal) -> Result<Self, StoreError> {
+        Self::at(&folder(), seal)
+    }
+
+    pub(crate) fn at(folder: &Path, seal: &Seal) -> Result<Self, StoreError> {
+        Shelf::sealed(folder, "owed", seal).map(Self)
+    }
+
+    pub fn all(&self) -> &[Owed] {
+        &self.0.content
+    }
+
+    /// Call before `Plans::begin`: a debt that is not on the disk would be lost with the plan, and one written after
+    /// it could be lost alone. This way round, a plan that comes due again replaces its debt.
+    pub fn owe(&mut self, plan: &Plan, now: DateTime) -> Result<(), StoreError> {
+        self.0.replace(schedule::owed(self.all(), plan, now))
+    }
+
+    pub fn settle(&mut self, plan: u32, result: Said) -> Result<(), StoreError> {
+        self.0.replace(schedule::settled(self.all(), plan, result))
+    }
+
+    pub fn told(&mut self, plan: u32, at: DateTime) -> Result<(), StoreError> {
+        self.0.replace(schedule::told(self.all(), plan, at))
+    }
+
+    pub fn told_latest(&mut self, plan: u32) -> Result<(), StoreError> {
+        self.0.replace(schedule::told_latest(self.all(), plan))
+    }
+
+    /// Drops what is too old to tell.
+    pub fn keep(&mut self, now: DateTime) -> Result<(), StoreError> {
+        let kept = schedule::kept(self.all(), now);
+        if kept.len() == self.all().len() { Ok(()) } else { self.0.replace(kept) }
     }
 }
 
@@ -463,29 +511,79 @@ impl Usage {
 /// What this Mac and the app on the phone know and nobody else: 32 bytes, made up the first time.
 pub fn shared_key() -> Result<Vec<u8>, StoreError> {
     const SERVICE: &str = "dev.freefall.key";
-    if let Ok(key) = security_framework::passwords::get_generic_password(SERVICE, "app") {
+    pairing_key(security_framework::passwords::get_generic_password(SERVICE, "app"), |key| {
+        security_framework::passwords::set_generic_password(SERVICE, "app", key)
+    })
+}
+
+fn check_pairing_key(key: &[u8]) -> Result<(), StoreError> {
+    if key.len() == 32 { Ok(()) } else { Err(StoreError::PairKey) }
+}
+
+fn pairing_key(value: security_framework::base::Result<Vec<u8>>, keep: impl FnOnce(&[u8]) -> security_framework::base::Result<()>) -> Result<Vec<u8>, StoreError> {
+    if let Some(key) = if_kept(value)? {
+        check_pairing_key(&key)?;
         return Ok(key);
     }
     let key: [u8; 32] = rand::random();
-    security_framework::passwords::set_generic_password(SERVICE, "app", &key)?;
+    keep(&key)?;
     Ok(key.to_vec())
+}
+
+const COMPANION_VERSION: &str = "dev.freefall.companion-version";
+const COMPANION_MARKER: &[u8] = b"1";
+
+/// The marker belongs to a pairing generation, not to an address, a route or something from the greeting.
+/// Keep the account derivation independent of the protocol version, and never put the account or key in a log.
+fn companion_account(key: &[u8]) -> Result<String, StoreError> {
+    check_pairing_key(key)?;
+    let mut code = Hmac::<Sha256>::new_from_slice(key).expect("any length will do");
+    code.update(b"freefall/companion/pairing-generation");
+    Ok(base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(code.finalize().into_bytes()))
+}
+
+fn companion_marker(value: security_framework::base::Result<Vec<u8>>) -> Result<bool, StoreError> {
+    match if_kept(value)? {
+        None => Ok(false),
+        Some(marker) if marker == COMPANION_MARKER => Ok(true),
+        Some(_) => Err(StoreError::PairVersion),
+    }
+}
+
+fn keep_companion_marker(value: security_framework::base::Result<Vec<u8>>, keep: impl FnOnce(&[u8]) -> security_framework::base::Result<()>) -> Result<(), StoreError> {
+    if !companion_marker(value)? {
+        keep(COMPANION_MARKER)?;
+    }
+    Ok(())
+}
+
+/// Before admitting an old greeting, inspect the durable marker for this exact pairing.
+pub(crate) fn companion_is_sealed(key: &[u8]) -> Result<bool, StoreError> {
+    let account = companion_account(key)?;
+    companion_marker(security_framework::passwords::get_generic_password(COMPANION_VERSION, &account))
+}
+
+/// After a verified protected greeting and before sending Ready, remember that this pair speaks protected records.
+pub(crate) fn seal_companion(key: &[u8]) -> Result<(), StoreError> {
+    let account = companion_account(key)?;
+    keep_companion_marker(security_framework::passwords::get_generic_password(COMPANION_VERSION, &account), |marker| {
+        security_framework::passwords::set_generic_password(COMPANION_VERSION, &account, marker)
+    })
 }
 
 /// What our files are sealed with. It is made up only if there has never been one: a Keychain that only refuses has it
 /// still, and a new one in its place would cost the owner everything that is remembered.
 pub fn seal() -> Result<Seal, StoreError> {
     const SERVICE: &str = "dev.freefall.files";
-    const NOT_FOUND: i32 = -25300;
-    let key = match security_framework::passwords::get_generic_password(SERVICE, "mac") {
-        Ok(key) => <[u8; 32]>::try_from(key.as_slice()).map_err(|_| StoreError::Key(key.len()))?,
-        Err(error) if error.code() == NOT_FOUND => {
+    let key = match if_kept(security_framework::passwords::get_generic_password(SERVICE, "mac"))? {
+        Some(key) => <[u8; 32]>::try_from(key.as_slice()).map_err(|_| StoreError::Key(key.len()))?,
+        None => {
             // before there is a new key, or a crash in between would leave files that nothing opens
             set_aside(&folder())?;
             let key: [u8; 32] = rand::random();
             security_framework::passwords::set_generic_password(SERVICE, "mac", &key)?;
             key
         }
-        Err(error) => return Err(error.into()),
     };
     Ok(Seal::new(&key))
 }
@@ -566,10 +664,17 @@ pub fn keep_brain_key(provider: Provider, key: &Secret) -> Result<(), StoreError
 }
 
 pub fn drop_brain_key(provider: Provider) -> Result<(), StoreError> {
-    if brain_key(provider).is_none() {
-        return Ok(());
+    drop_key(security_framework::passwords::delete_generic_password(BRAIN, &account(provider)))
+}
+
+/// A key that is already gone is dropped. A Keychain that could not be read or locked the item is not called a success.
+fn drop_key(removed: security_framework::base::Result<()>) -> Result<(), StoreError> {
+    const NOT_FOUND: i32 = -25300;
+    match removed {
+        Ok(()) => Ok(()),
+        Err(error) if error.code() == NOT_FOUND => Ok(()),
+        Err(error) => Err(error.into()),
     }
-    Ok(security_framework::passwords::delete_generic_password(BRAIN, &account(provider))?)
 }
 
 const KEYCHAIN_SERVICE: &str = "dev.freefall.passcode";
@@ -591,6 +696,79 @@ pub fn forget_passcode(udid: &str) -> Result<(), StoreError> {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+
+    #[test]
+    fn a_pairing_key_is_only_created_when_the_item_is_missing() {
+        use security_framework::base::Error;
+
+        let held = vec![7; 32];
+        assert_eq!(pairing_key(Ok(held.clone()), |_| panic!("already held")).expect("held"), held);
+        for code in [-25308, -25293] {
+            assert!(matches!(pairing_key(Err(Error::from_code(code)), |_| panic!("not missing")), Err(StoreError::Keychain(error)) if error.code() == code));
+        }
+        for length in [0, 31, 33] {
+            assert!(matches!(pairing_key(Ok(vec![7; length]), |_| panic!("invalid key")), Err(StoreError::PairKey)));
+        }
+        let mut written = Vec::new();
+        let new = pairing_key(Err(Error::from_code(-25300)), |key| {
+            written = key.to_vec();
+            Ok(())
+        }).expect("created");
+        assert_eq!(new.len(), 32);
+        assert_eq!(new, written);
+        assert!(matches!(pairing_key(Err(Error::from_code(-25300)), |_| Err(Error::from_code(-25308))), Err(StoreError::Keychain(error)) if error.code() == -25308));
+    }
+
+    #[test]
+    fn only_a_missing_marker_permits_the_old_protocol() {
+        use security_framework::base::Error;
+
+        assert!(!companion_marker(Err(Error::from_code(-25300))).expect("missing"));
+        assert!(companion_marker(Ok(b"1".to_vec())).expect("sealed"));
+        for bytes in [b"".as_slice(), b"0", b"2", b"1\0"] {
+            assert!(matches!(companion_marker(Ok(bytes.to_vec())), Err(StoreError::PairVersion)));
+        }
+        for code in [-25308, -25293] {
+            assert!(matches!(companion_marker(Err(Error::from_code(code))), Err(StoreError::Keychain(error)) if error.code() == code));
+        }
+    }
+
+    #[test]
+    fn sealing_a_pairing_preserves_the_marker_and_propagates_storage_failure() {
+        use security_framework::base::Error;
+
+        let mut written = Vec::new();
+        keep_companion_marker(Err(Error::from_code(-25300)), |marker| {
+            written = marker.to_vec();
+            Ok(())
+        }).expect("kept");
+        assert_eq!(written, b"1");
+        keep_companion_marker(Ok(written), |_| panic!("already sealed")).expect("unchanged");
+        assert!(matches!(keep_companion_marker(Ok(b"2".to_vec()), |_| panic!("invalid marker")), Err(StoreError::PairVersion)));
+        assert!(matches!(keep_companion_marker(Err(Error::from_code(-25293)), |_| panic!("not missing")), Err(StoreError::Keychain(error)) if error.code() == -25293));
+        assert!(matches!(keep_companion_marker(Err(Error::from_code(-25300)), |_| Err(Error::from_code(-25308))), Err(StoreError::Keychain(error)) if error.code() == -25308));
+    }
+
+    #[test]
+    fn a_companion_marker_belongs_to_the_pairing_key() {
+        let account = companion_account(&[7; 32]).expect("account");
+        // A made-up key: changing this account would lose existing markers on an upgrade.
+        assert_eq!(account, "PPrgbceZBHuQOrsnf4MzpW3iKutzhoCcCgnK_G5ZaW8");
+        assert_eq!(account, companion_account(&[7; 32]).expect("same account"));
+        assert_ne!(account, companion_account(&[8; 32]).expect("new account"));
+        assert!(matches!(companion_account(&[7; 31]), Err(StoreError::PairKey)));
+    }
+
+    #[test]
+    fn dropping_a_key_ignores_only_a_missing_one() {
+        use security_framework::base::Error;
+
+        assert!(drop_key(Ok(())).is_ok());
+        assert!(drop_key(Err(Error::from_code(-25300))).is_ok(), "already gone");
+        for code in [-25308, -25293] {
+            assert!(matches!(drop_key(Err(Error::from_code(code))), Err(StoreError::Keychain(error)) if error.code() == code));
+        }
+    }
 
     #[test]
     fn a_keychain_that_refuses_is_not_an_empty_one() {
@@ -704,6 +882,24 @@ pub(crate) mod tests {
         kept.keep(Vec::new()).expect("written");
         assert_eq!(folder.files(), ["habits.sealed"]);
         assert_eq!(seal().open("habits", &file(&folder, "habits.sealed")).as_deref(), Ok(&b"[]"[..]));
+    }
+
+    #[test]
+    fn a_debt_is_there_after_a_restart_until_it_is_told() {
+        let folder = Folder::new();
+        let plan = Plan { id: 3, when: schedule::parse("daily 08:00").expect("valid"), task: "hava".into(), words: String::new(), since: DateTime::default() };
+        let mut debts = Debts::at(&folder.0, &seal()).expect("empty");
+        debts.owe(&plan, DateTime::default()).expect("written");
+        assert_eq!(folder.files(), ["owed.sealed"]);
+        assert!(!String::from_utf8_lossy(&file(&folder, "owed.sealed")).contains("hava"));
+        let mut debts = Debts::at(&folder.0, &seal()).expect("opened again");
+        assert_eq!(debts.all().len(), 1);
+        assert_eq!(debts.all()[0].result, None);
+        debts.settle(plan.id, Said { text: "Güneşli.".into(), has_worked: true }).expect("written");
+        let mut debts = Debts::at(&folder.0, &seal()).expect("opened again");
+        assert_eq!(debts.all()[0].result.as_ref().map(|said| said.text.as_str()), Some("Güneşli."));
+        debts.told_latest(plan.id).expect("written");
+        assert!(Debts::at(&folder.0, &seal()).expect("opened again").all().is_empty());
     }
 
     #[test]

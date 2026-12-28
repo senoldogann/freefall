@@ -13,10 +13,11 @@ use freefall::core::command::{Command, Place, TextSize};
 use freefall::core::conceal;
 use freefall::core::layout::Installed;
 use freefall::core::order::Order;
+use freefall::core::screen::Screen;
 use freefall::phone::{PhoneError, Spot};
 use freefall::ports::Device;
 use scene::Scene;
-use tokio::sync::{Notify, watch};
+use tokio::sync::watch;
 use tokio::time::Instant;
 
 mod home;
@@ -118,8 +119,7 @@ impl Moment {
 pub struct Fate {
     faults: Vec<Fault>,
     moments: Mutex<Vec<Moment>>,
-    is_dead: AtomicBool,
-    dead: Notify,
+    is_dead: watch::Sender<bool>,
     is_cut: AtomicBool,
     is_silent: AtomicBool,
     is_interrupted: watch::Sender<bool>,
@@ -141,7 +141,7 @@ struct Gone;
 
 impl Fate {
     pub fn new(faults: &[Fault]) -> Arc<Self> {
-        Arc::new(Self { faults: faults.to_vec(), moments: Mutex::default(), is_dead: AtomicBool::new(false), dead: Notify::new(), is_cut: AtomicBool::new(false), is_silent: AtomicBool::new(false), is_interrupted: watch::Sender::new(false) })
+        Arc::new(Self { faults: faults.to_vec(), moments: Mutex::default(), is_dead: watch::Sender::new(false), is_cut: AtomicBool::new(false), is_silent: AtomicBool::new(false), is_interrupted: watch::Sender::new(false) })
     }
 
     pub fn faults(&self) -> &[Fault] {
@@ -155,19 +155,15 @@ impl Fate {
 
     /// Resolves when this Mac stops.
     pub async fn death(&self) {
-        while !self.is_dead.load(Ordering::SeqCst) {
-            self.dead.notified().await;
-        }
+        let _ = self.is_dead.subscribe().wait_for(|is_dead| *is_dead).await;
     }
 
     fn die(&self) {
-        self.is_dead.store(true, Ordering::SeqCst);
-        self.dead.notify_waiters();
-        self.dead.notify_one();
+        self.is_dead.send_replace(true);
     }
 
     pub fn is_dead(&self) -> bool {
-        self.is_dead.load(Ordering::SeqCst)
+        *self.is_dead.borrow()
     }
 
     /// For what does not wait, such as writing to the disk. Returns the number of the moment.
@@ -328,6 +324,9 @@ struct State {
     scrolled: usize,
     /// How often a page was moved, by whatever way.
     moves: usize,
+    /// How often the screen was read, and how often something was pressed or a page moved.
+    looks: usize,
+    presses: usize,
     /// When our alarms ring, with the day.
     rings: Vec<jiff::civil::DateTime>,
     focused: Option<String>,
@@ -377,6 +376,10 @@ struct State {
     middle: usize,
     /// What lies over the app in front. iOS goes on telling of the app only.
     panel: Option<Place>,
+    /// Switches of Control Center that a test takes away, leaves empty, or makes not turn.
+    missing_controls: HashSet<String>,
+    blank_controls: HashSet<String>,
+    stuck_controls: HashSet<String>,
     /// What stands on the page ornek.fi/kosullar.
     article: Vec<String>,
     /// Pages that a test has brought, and what has become of them: its flags, the switches, what was chosen and what was said there, and what
@@ -444,11 +447,11 @@ impl State {
         match command {
             Command::Show(Place::Home) => self.open(HOME, None),
             Command::Show(panel @ (Place::Controls | Place::Notifications)) => self.panel = Some(*panel),
-            Command::Show(place) => {
+            Command::Show(Place::Apps) => {
                 self.front = HOME.to_owned();
                 // the app that was in front lies to the right, and the one from before it in the middle
                 self.middle = usize::from(self.running.len() > 1);
-                self.go(if *place == Place::Apps { SWITCHER } else { "denetim" });
+                self.go(SWITCHER);
             }
             other => self.facts.push(format!("komut: {other:?}")),
         }
@@ -664,7 +667,19 @@ impl State {
     fn on_panel(&self) -> Vec<(&'static str, Row)> {
         let switch = |label: &str| Row { kind: 40, traits: traits::SWITCH, value: if self.on.contains(label) { "Açık" } else { "Kapalı" }.into(), ..button(label, Does::Turns) };
         match self.panel {
-            Some(Place::Controls) => vec![("cc-brightness-slider", Row { value: "%45".into(), ..text("Parlaklık") }), ("flashlight", Row { value: if self.on.contains("El Feneri") { "Soluk" } else { "Kapalı" }.into(), ..switch("El Feneri") }), ("orientation-lock", switch("Yönü Kilitle")), ("Ekran Kaydı", button("Ekran Kaydı", Does::Orders))],
+            Some(Place::Controls) => {
+                let mut rows = vec![("cc-brightness-slider", Row { value: "%45".into(), ..text("Parlaklık") }), ("flashlight", Row { value: if self.on.contains("El Feneri") { "Soluk" } else { "Kapalı" }.into(), ..switch("El Feneri") }), ("orientation-lock", switch("Yönü Kilitle")), ("Ekran Kaydı", button("Ekran Kaydı", Does::Orders))];
+                rows.retain(|(identifier, _)| !self.missing_controls.contains(*identifier));
+                for (identifier, row) in &mut rows {
+                    if self.blank_controls.contains(*identifier) {
+                        row.value.clear();
+                    }
+                    if self.stuck_controls.contains(*identifier) {
+                        row.does = Does::Nothing;
+                    }
+                }
+                rows
+            }
             Some(_) => vec![("ListCell", button("WhatsApp, Ali, Yemek hazır", Does::Nothing)), ("ListCell", button("Takvim, Dişçi, 15:00", Does::Nothing))],
             None => Vec::new(),
         }
@@ -702,7 +717,7 @@ impl State {
             (_, Some(link)) if link.contains("/randevu") => Some("randevu".into()),
             (_, Some(link)) if link.contains("/kasa") => Some("kasa".into()),
             (SAFARI, Some(link)) if link.contains("/kosullar") => Some("kosullar".into()),
-            (SAFARI, Some(link)) if link.contains("ornek.fi") && !link.contains("/iletisim") && !link.contains("/sepet") && !link.contains("/kasa") => Some("ornek.fi".into()),
+            (SAFARI, Some(link)) if link.contains("ornek.fi") && !link.contains("/iletisim") && !link.contains("/sepet") => Some("ornek.fi".into()),
             (_, Some(link)) if link.contains("/iletisim") => Some("form".into()),
             (_, Some(link)) if link.contains("/sepet") => Some("sepet".into()),
             (SETTINGS, Some(link)) if SWITCHES.iter().any(|(part, ..)| link.contains(part)) => SWITCHES.iter().find(|(part, ..)| link.contains(part)).map(|(part, ..)| format!("anahtar:{part}")),
@@ -830,6 +845,16 @@ impl World {
         lock(&self.0).moves
     }
 
+    /// How often the screen was read.
+    pub fn looks(&self) -> usize {
+        lock(&self.0).looks
+    }
+
+    /// How often something was pressed or a page was scrolled.
+    pub fn presses(&self) -> usize {
+        lock(&self.0).presses
+    }
+
     /// How often something happened.
     pub fn count(&self, fact: &str) -> usize {
         lock(&self.0).facts.iter().filter(|other| other.contains(fact)).count()
@@ -918,6 +943,26 @@ impl World {
     /// Whether this one is on.
     pub fn is_on(&self, label: &str) -> bool {
         lock(&self.0).on.contains(label)
+    }
+
+    /// Control Center no longer shows this switch.
+    pub fn hide_control(&self, identifier: &str) {
+        lock(&self.0).missing_controls.insert(identifier.to_owned());
+    }
+
+    /// Control Center shows this switch without saying whether it is on.
+    pub fn blank_control(&self, identifier: &str) {
+        lock(&self.0).blank_controls.insert(identifier.to_owned());
+    }
+
+    /// Pressing this switch in Control Center does nothing.
+    pub fn stick_control(&self, identifier: &str) {
+        lock(&self.0).stuck_controls.insert(identifier.to_owned());
+    }
+
+    /// Whether Control Center or the notifications lie over the app in front.
+    pub fn panel_open(&self) -> bool {
+        lock(&self.0).panel.is_some()
     }
 
     /// Whatever he wanted in between is in front now.
@@ -1067,12 +1112,15 @@ impl Eyes {
         Some(match action {
             5 => {
                 let rows = state.rows();
+                state.presses += 1;
                 let did = state.press(row.does, &row.label);
                 if page != state.page() {
                     state.leaving = Some(Leaving { page, rows, since: Instant::now() });
                 }
                 did
             }
+            1 if row.traits & traits::ADJUSTABLE != 0 => state.roll(&row, -1),
+            3 if row.traits & traits::ADJUSTABLE != 0 => state.roll(&row, 1),
             6 if page == SWITCHER => {
                 let at = state.running.iter().position(|app| *app == row.label).unwrap_or_default();
                 // the card to the right does not hear it
@@ -1089,11 +1137,13 @@ impl Eyes {
             6 if state.scrolled < last => {
                 state.scrolled = (state.scrolled + ROWS_ON_A_PAGE - 2).min(last);
                 state.moves += 1;
+                state.presses += 1;
                 true
             }
             12 if state.scrolled > 0 => {
                 state.scrolled = state.scrolled.saturating_sub(ROWS_ON_A_PAGE - 2);
                 state.moves += 1;
+                state.presses += 1;
                 true
             }
             _ => false,
@@ -1106,7 +1156,7 @@ impl Translator for Eyes {
         let takes = lock(&self.state).pace.answer;
         tokio::time::sleep(takes).await;
         let (kind, object) = (request.kind, request.object);
-        let answer = |error: i64, result: Data| Ok(Response { kind, notification: 0, error, object: None, result });
+        let answer = |error: i64, result: Data| Ok(Response { kind, notification: 0, error, result });
         if self.fate.is_dead() {
             std::future::pending::<()>().await;
         }
@@ -1181,6 +1231,11 @@ impl SimulatedPhone {
 impl Device for SimulatedPhone {
     type Eyes = Eyes;
     type Typing = String;
+
+    async fn read_front(&self, owner: &str, last: &Screen) -> Result<Screen, AxError> {
+        lock(&self.eyes.state).looks += 1;
+        Ok(freefall::agent::shown(self, freefall::ax::read_front(self.eyes(), &last.skeleton).await?, owner))
+    }
 
     fn is_in_reach(&self) -> bool {
         true

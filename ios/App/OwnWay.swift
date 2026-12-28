@@ -71,7 +71,7 @@ final class OwnWay {
         (self.isOn, self.state) = (isOn, state)
         if isOn, let record {
             self.record = nil
-            introduce(record)
+            introduce(record, isCurrent: { true })
         }
         onChange()
     }
@@ -124,12 +124,18 @@ final class OwnWay {
     /// Asks for the page on which he lets this phone into his private network. It arrives in `state`.
     func askForLogin() async throws { _ = try await ask(.login) }
 
+    /// Has the phone pair with itself, so that nobody has to bring what lets the tunnel in. The owner agrees in Settings.
+    func invite() async throws { _ = try await ask(.invite) }
+
     // MARK: for the Mac
 
-    func introduce(_ record: Data) {
+    func introduce(_ record: Data, isCurrent: @escaping @MainActor () -> Bool) {
+        guard isCurrent() else { return }
         guard isOn else { return self.record = record }
         Task {
+            guard isCurrent() else { return }
             _ = try? await ask(.introduce(record))
+            guard isCurrent() else { return }
             await refresh()
         }
     }

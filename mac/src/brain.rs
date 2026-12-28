@@ -25,7 +25,7 @@ pub enum BrainError {
     Start(std::io::Error),
     #[error("the model stopped before answering: {0}")]
     Stopped(String),
-    #[error("the model said nothing for {} s", SILENCE.as_secs())]
+    #[error("the model went silent")]
     Silent,
     #[error("the model reported an error: {0}")]
     Refused(String),
@@ -43,6 +43,7 @@ impl BrainError {
             Self::Status { trouble, .. } => trouble.clone(),
             Self::Costs(_) => Trouble::Costs,
             Self::Start(_) => Trouble::Absent,
+            Self::Refused(why) if crate::core::provider::is_declined(why) => Trouble::Declined,
             Self::Stopped(_) | Self::Silent | Self::Refused(_) => Trouble::Unreachable,
         }
     }
@@ -88,7 +89,7 @@ pub enum Brain {
     Claude(claude::ClaudeCode),
     Other(chat::Chat),
     /// Nobody, because it could not be started. Everything that needs no thinking goes on, and whoever asks hears why.
-    Nobody { kind: std::io::ErrorKind, why: String },
+    Nobody { why: String },
 }
 
 impl Brain {
@@ -111,13 +112,8 @@ impl Brain {
     fn or_nobody(started: Result<Self, BrainError>) -> Self {
         started.unwrap_or_else(|error| {
             warn!(%error, "nobody can think");
-            let kind = if let BrainError::Start(error) = &error { error.kind() } else { std::io::ErrorKind::Other };
-            Self::Nobody { kind, why: error.to_string() }
+            Self::Nobody { why: error.to_string() }
         })
-    }
-
-    fn nobody(kind: std::io::ErrorKind, why: &str) -> BrainError {
-        BrainError::Start(std::io::Error::new(kind, why))
     }
 
     /// Whether anybody is there to be asked.
@@ -161,7 +157,7 @@ impl Brain {
                 chat.ask(message, picture);
                 Ok(())
             }
-            Self::Nobody { kind, why } => Err(Self::nobody(*kind, why)),
+            Self::Nobody { why } => Err(BrainError::Start(std::io::Error::other(why.clone()))),
         }
     }
 
@@ -170,7 +166,7 @@ impl Brain {
         match self {
             Self::Claude(claude) => claude.next_line().await,
             Self::Other(chat) => chat.next_line().await,
-            Self::Nobody { kind, why } => Err(Self::nobody(*kind, why)),
+            Self::Nobody { why } => Err(BrainError::Start(std::io::Error::other(why.clone()))),
         }
     }
 
@@ -179,7 +175,7 @@ impl Brain {
         match self {
             Self::Claude(claude) => claude.found().await,
             Self::Other(_) => Ok(None),
-            Self::Nobody { kind, why } => Err(Self::nobody(*kind, why)),
+            Self::Nobody { why } => Err(BrainError::Start(std::io::Error::other(why.clone()))),
         }
     }
 
@@ -188,7 +184,7 @@ impl Brain {
         match self {
             Self::Claude(claude) => claude.whole().await,
             Self::Other(chat) => chat.whole().await,
-            Self::Nobody { kind, why } => Err(Self::nobody(*kind, why)),
+            Self::Nobody { why } => Err(BrainError::Start(std::io::Error::other(why.clone()))),
         }
     }
 

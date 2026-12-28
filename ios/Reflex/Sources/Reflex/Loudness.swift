@@ -33,13 +33,22 @@ extension Loudness {
         case ["yariya"]: self = .percent(50)
         case ["en", "aza"], ["en", "alcaga"], ["en", "dusuge"]: self = .percent(6)
         default:
-            guard let percent = Self.percent(said) else { return nil }
+            guard let percent = Self.percent(left, needsDative: isOne(Self.raising + Self.lowering + ["indir", "cikar"])) else { return nil }
             self = .percent(percent)
         }
     }
 
-    /// "yuzde 40", "%40", "yuzde kirk bes", "yuzde yetmise".
-    private static func percent(_ said: [String]) -> Int? {
+    /// "yuzde 40", "%40", "yuzde kirk bes", "yuzde yetmise". With a raising or lowering verb the
+    /// percentage is the target only in the dative ("yuzde otuza", "%30'a"); bare, it is how much
+    /// to raise or lower by, which is left to the model.
+    private static func percent(_ left: [Word], needsDative: Bool) -> Int? {
+        let said = left.map(\.plain)
+        if needsDative {
+            guard let last = left.last else { return nil }
+            let dative = ["a", "e", "ya", "ye"].contains(last.ending ?? "")
+                || (last.ending == nil && ["ye", "ya", "e", "a"].contains { last.plain.hasSuffix($0) && (tens[String(last.plain.dropLast($0.count))] != nil || ones[String(last.plain.dropLast($0.count))] != nil) })
+            guard dative else { return nil }
+        }
         let words = said.first == "yuzde" ? Array(said.dropFirst()) : said
         guard let first = words.first, said.first == "yuzde" || first.hasPrefix("%") else { return nil }
         if words.count == 1, let number = Int(first.drop { $0 == "%" }) { return (0...100).contains(number) ? number : nil }

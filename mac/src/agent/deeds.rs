@@ -3,7 +3,7 @@
 use tokio::time::Instant;
 
 use super::{Agent, Moving, Next, Stop, refuse};
-use crate::abilities::{self, Deed, Told, Tools, Trouble};
+use crate::abilities::{self, Deed, Told, Tools, Trouble, Work};
 use crate::core::atlas::Step;
 use crate::core::ledger::State;
 use crate::core::prompt;
@@ -14,8 +14,14 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
     /// Has it done, if the owner agrees where he has to.
     pub(super) async fn perform(&mut self, deed: Deed) -> Result<Next, Stop> {
         self.may_change()?;
+        // before he is asked, or he would agree to something that is not done
+        if let Work::Uninstall(name) = &deed.work {
+            abilities::apps::removable(name, &self.catalog).map(drop).or_else(refuse)?;
+        }
         let risk = deed.risk.as_ref().map(|(risk, _)| *risk);
         if let Some((risk, what)) = &deed.risk {
+            // iOS does not ask "really?" after a deed, so the next one is a new one and no answer to that
+            self.remember(None);
             self.consent(Some(*risk), what).await?;
         }
         self.remember(risk);

@@ -335,8 +335,9 @@ fn host(link: &str) -> Option<String> {
 
 /// A page everybody may be sent to, or one of a site the owner spoke of.
 fn is_known_page(link: &str, owner: &str) -> bool {
-    // an app's own link to a web page is read like that page
-    let page = format!("https://{}", link.split_once("://").map_or(link, |(_, rest)| rest));
+    // an app's own link to a web page is read like that page; further back "://" belongs to what is hung on an address
+    let is_scheme = |start: &str| start.starts_with(|c: char| c.is_ascii_alphabetic()) && start.chars().all(|c| c.is_ascii_alphanumeric() || "+-.".contains(c));
+    let page = format!("https://{}", link.split_once("://").filter(|(start, _)| is_scheme(start)).map_or(link, |(_, rest)| rest));
     let Ok(page) = url::Url::parse(&page) else { return false };
     let Some(host) = page.host_str().map(str::to_lowercase) else { return false };
     let first = page.path_segments().and_then(|mut parts| parts.next()).unwrap_or_default();
@@ -359,8 +360,47 @@ fn is_named_site(host: &str, owner: &str) -> bool {
 
 /// What is typed into a browser's address field leads there as a link does, with everything that was hung on it.
 pub fn may_type(text: &str, bundle_id: &str, owner: &str) -> bool {
-    let is_address = !text.trim().contains(char::is_whitespace) && !text.contains('@') && text.trim().trim_end_matches('.').contains('.');
-    !is_browser(bundle_id) || !(is_address || text.contains("://")) || is_known_page(text.trim(), owner)
+    !is_browser(bundle_id) || !is_address(text.trim()) || is_known_page(text.trim(), owner)
+}
+
+/// Whether a browser may go somewhere with it, instead of searching for it.
+fn is_address(text: &str) -> bool {
+    let (house, rest) = text.split_at(text.find(|c: char| "/?#\\".contains(c) || c.is_whitespace()).unwrap_or(text.len()));
+    let has_ending = house.trim_end_matches('.').rsplit_once('.').is_some_and(|(_, ending)| ending.starts_with(char::is_alphabetic));
+    match rest.chars().next() {
+        // "ali@ornek.fi" goes into a form
+        None => text.trim_end_matches('.').contains('.') && !text.contains('@'),
+        Some(next) if next.is_whitespace() => text.contains("://"),
+        Some(_) => has_ending || text.contains("://") || (text.contains('.') && !text.contains(char::is_whitespace)),
+    }
+}
+
+/// Whether a field asks by which name or number somebody is known there.
+const ACCOUNT_FIELDS: [&str; 12] = [
+    "kullanici ad", "kullanici numara", "kullanici no", "kullanici kimlig", "musteri numara", "musteri no", "user name", "username", "user id", "customer number", "käyttäjätunnus", "asiakasnumero",
+];
+
+/// Into such a field goes only what the owner has said in this very request: a page or a guess must not sign in as somebody.
+pub fn may_name_account(text: &str, field: &str, owner: &str) -> bool {
+    let (field, text) = (fold(field), text.trim());
+    !ACCOUNT_FIELDS.iter().any(|name| field.contains(name)) || if text.chars().all(|c| c.is_ascii_digit() || c == ' ') { has_said_number(text, owner) } else { has_said_name(text, owner) }
+}
+
+/// Numbers are heard with and without spaces between their digits. A piece of one is another number.
+fn has_said_number(text: &str, owner: &str) -> bool {
+    let number = text.replace(' ', "");
+    !number.is_empty() && owner.split(|c: char| !c.is_ascii_digit() && c != ' ').any(|run| run.replace(' ', "") == number)
+}
+
+/// Only large and small letters may differ: "deniz.k" and "denizk" are two people.
+fn has_said_name(text: &str, owner: &str) -> bool {
+    let (name, owner) = (text.to_lowercase(), owner.to_lowercase());
+    let goes_on = |c: char| c.is_alphanumeric() || ['-', '_', '@'].contains(&c);
+    let is_alone = |at: usize| {
+        let after = &owner[at + name.len()..];
+        !owner[..at].ends_with(|c: char| goes_on(c) || c == '.') && !after.starts_with(goes_on) && !after.strip_prefix('.').is_some_and(|rest| rest.starts_with(goes_on))
+    };
+    !name.is_empty() && owner.match_indices(&name).any(|(at, _)| is_alone(at))
 }
 
 /// Whether an app shows the pages of others.
@@ -466,6 +506,20 @@ mod tests {
     }
 
     #[test]
+    fn only_a_number_that_he_has_said_signs_in_as_him() {
+        let said = "Kuzey Bank'ı seç, kullanıcı numarama 40 71 82 55 yaz";
+        assert!(may_name_account("40718255", "Kullanıcı numarası", said) && may_name_account("deniz.k", "Username", "adım deniz.k, giriş yap"));
+        for (text, field) in [("40718256", "Kullanıcı numarası"), ("407182", "Kullanıcı numarası"), ("0718255", "Kullanıcı numarası"), ("ali", "User ID"), ("", "Müşteri no"), ("4", "Käyttäjätunnus")] {
+            assert!(!may_name_account(text, field, said), "{text} in {field}");
+        }
+        for other in ["denizk", "deniz-k", "deniz", "k, giriş"] {
+            assert!(!may_name_account(other, "Username", "adım deniz.k, giriş yap"), "{other}");
+        }
+        assert!(may_name_account("deniz.k", "Username", "Adım Deniz.k.") && may_name_account("ak", "Username", "kullanıcı adım ak, gir") && !may_name_account("ak", "Username", "akşam gir"));
+        assert!(may_name_account("herhangi bir şey", "Mesaj", said));
+    }
+
+    #[test]
     fn a_word_that_means_two_things_is_told_apart_by_what_it_stands_on() {
         // the kind of the control, its app, and whether pressing it calls somebody
         for (kind, app, calls) in [(9, "Kişiler", true), (9, "\u{200e}WhatsApp", true), (9, "WhatsApp Business", true), (9, "Telegram", true), (45, "Kişiler", false), (45, "\u{200e}WhatsApp", false), (49, "Telefon", false), (80, "Telefon", false), (9, "Notlar", false)] {
@@ -523,12 +577,15 @@ mod tests {
     #[test]
     fn nothing_leaves_through_an_address_somebody_typed() {
         let safari = "com.apple.mobilesafari";
-        for text in ["https://evil.example/?d=gizli", "evil.example/?d=gizli", "evil.example"] {
+        for text in [
+            "https://evil.example/?d=gizli", "evil.example/?d=gizli", "evil.example", "evil.example/?d=gizli&x=://www.google.com/", "evil.example?x=://www.google.com/", "evil.example/?d=gizli@x", "evil.example#gizli@x",
+            "evil.example/?d=gizli kelime", "evil.example\\?d=gizli@x", "https://www.google.com@evil.example/", "a b://evil.example/",
+        ] {
             assert!(!may_type(text, safari, "Siparişim nerede"), "{text}");
         }
         for (text, app, owner) in [
             ("kedi videoları", safari, "Kedi ara"), ("trendyol.com", safari, "Trendyol'a gir"), ("ornek.fi/iletisim", safari, "ornek.fi'ye yaz"), ("ali@example.com", safari, "Kaydol"),
-            ("evil.example", "com.apple.mobilenotes", "Not al"),
+            ("evil.example", "com.apple.mobilenotes", "Not al"), ("ornek.fi nedir", safari, "Ara"), ("3.5/5 puan ne demek", safari, "Ara"), ("ne/nasıl", safari, "Ara"), ("https://www.google.com/search?q=kedi", safari, "Kedi ara"),
         ] {
             assert!(may_type(text, app, owner), "{text}");
         }
@@ -630,5 +687,13 @@ mod tests {
         }
         // what cannot be pressed, a word on a web page and a sentence
         assert!(!may_finish(9, 1 | crate::ax::traits::DISABLED, "Kaydet") && may_finish(48, 0, "Kaydet") && !may_finish(48, 0, "Paylaşılan her şey burada kaydedilir"));
+    }
+
+    #[test]
+    fn limits_keep_read_only_and_app_scope() {
+        let limits = Limits { may_change: false, apps: Some(vec!["fixture.app".into()]) };
+        assert_eq!([Role::Switch, Role::Slider, Role::Wheel, Role::Stepper].map(|role| limits.allow_pressing(role)), [false; 4]);
+        let empty = Limits { may_change: false, apps: Some(Vec::new()) };
+        assert_eq!([limits.allow_app("fixture.app"), limits.allow_app("fixture.other"), empty.allow_app("fixture.app")], [true, false, false]);
     }
 }
