@@ -285,6 +285,116 @@ fn a_request_is_known_in_other_words() {
     }
 }
 
+fn way(pattern: &str, lines: &[&str], said: &str) -> Option<Vec<String>> {
+    habit::recall(&learned(pattern, lines), said, &names()).map(|(_, lines)| lines)
+}
+
+/// "Kursana" is "kur" with what everyday speech hangs on it, and leads where "kur" leads.
+#[test]
+fn an_order_is_the_same_one_however_casually_it_is_given() {
+    let find = &["find \"App Store\" \"*1\"", "tap \"İndir\""];
+    for (pattern, lines, plain, casual) in [
+        ("*'yi aç", &["open \"*1\""][..], "Hesap Makinesi'ni aç", &["Hesap Makinesi'ni açsana", "Hesap Makinesi'ni açıver", "Hesap Makinesi'ni açıversene", "Hesap Makinesi'ni açsana lütfen"][..]),
+        ("*'yi ara", &["open \"Telefon\"", "tap \"*1\""], "annemi ara", &["annemi arasana", "annemi arayıver", "bana annemi arayıversene"]),
+        ("Dünya saatine *'yi ekle", &["find \"Saat\" \"*1\""], "Dünya saatine Bakü'yü ekle", &["Dünya saatine Bakü'yü eklesene", "Dünya saatine Bakü'yü ekleyiver"]),
+        // what was learned in the casual form is known in the plain one
+        ("Dünya saatine *'yi eklesene", &["find \"Saat\" \"*1\""], "Dünya saatine Bakü'yü ekle", &["Dünya saatine Bakü'yü eklesene"]),
+        ("Kronometreyi çalıştır", &["tap \"Başlat\""], "Kronometreyi çalıştır", &["Kronometreyi çalıştırsana", "Kronometreyi çalıştırıver"]),
+        ("Son mesajı oku", &["look"], "Son mesajı oku", &["Son mesajı okusana", "Son mesajı okuyuver"]),
+        ("Bunu iptal et", &["tap \"İptal\""], "Bunu iptal et", &["Bunu iptal etsene", "Bunu iptal ediver"]),
+        ("*'ye git", &["find \"Harita\" \"*1\""], "Kız Kulesi'ne git", &["Kız Kulesi'ne gitsene", "Kız Kulesi'ne gidiver"]),
+        ("App Store'dan *'yi indir", find, "App Store'dan Trendyol'u indir", &["App Store'dan Trendyol'u indirsene", "App Store'dan Trendyol'u indiriver"]),
+    ] {
+        let known = way(pattern, lines, plain);
+        assert!(known.is_some(), "{plain}");
+        for said in casual {
+            assert_eq!(way(pattern, lines, said), known, "{said}");
+        }
+    }
+    // what he wants done stands for itself, whatever was spoken of before
+    for said in ["Son mesajı oku", "Son mesajı okusana"] {
+        assert!(habit::recall_after(&learned("Son mesajı oku", &["look"]), said, &[], Some(("Londra'da hava nasıl", "Güneşli."))).is_some(), "{said}");
+    }
+}
+
+#[test]
+fn what_only_looks_like_a_casual_order_is_none() {
+    for (pattern, said) in [
+        ("Kronometreyi çalıştır", "Kronometreyi çalıştırmasana"),
+        ("Kronometreyi çalıştır", "Kronometreyi çalıştırmayıver"),
+        ("Kronometreyi çalıştır", "Kronometreyi çalıştırsan"),
+        ("Bu ay ne kadar yürüdüm", "Bu sene ne kadar yürüdüm"),
+        ("Yağmur var mı bu", "Yağmur var mı bu sene"),
+        ("Haritada göster", "Haritada Vancouver"),
+        // an order is one at the end only
+        ("*'yi aç, beş dakika sonra kapat", "Radyo'yu açsana, beş dakika sonra kapat"),
+        // of two orders one would be left out, as in the plain form
+        ("*'yi ara", "Telefonu sessize alsana Mehmet'i arasana"),
+    ] {
+        assert_eq!(way(pattern, &["tap \"*1\""], said), None, "{said}");
+    }
+    // a name that looks like "ol" with such an ending is a name
+    for name in ["Vancouver", "Kanıver", "Jamie Oliver"] {
+        assert_eq!(way("*'yi ara", &["tap \"*1\""], &format!("{name}'ı arasana")), Some(vec![format!("tap \"{name}\"")]));
+    }
+}
+
+/// Nobody has thought about a text that is only asked for, and what he dictates is written as he says it.
+#[test]
+fn a_casual_order_changes_no_text() {
+    let write = ["tap \"{*1}\"", "type \"Mesaj\" \"*2\"", "tap \"Gönder\""];
+    let text = |pattern: &str, said: &str| way(pattern, &write, said).map(|lines| lines[1].clone());
+    for said in ["gelirken ekmek alsana", "bana bir çorba pişirsene", "sen de ona yazsana", "beni arayıver", "bu sene gel"] {
+        assert_eq!(text("*'ye yaz, *", &format!("Ali'ye yaz, {said}")), Some(format!("type \"Mesaj\" \"{said}\"")));
+        assert_eq!(text("*'ye * yaz", &format!("Ali'ye {said} yaz")), Some(format!("type \"Mesaj\" \"{said}\"")));
+    }
+    for said in ["Ali'ye güzel bir doğum günü şiiri yazsana", "Ali'ye geliyorum yazıver"] {
+        assert_eq!(text("*'ye * yaz", said), None, "{said}");
+    }
+    // a link writes for him just as a field does
+    for link in ["whatsapp://send?phone=*1&text=*2", "sms:*1&body=*2"] {
+        let by_link = |said: &str| way("*'ye * yaz", &[&format!("open \"Mesajlar\" at \"{link}\""), "tap \"Gönder\""], said).is_some();
+        assert!(by_link("Ali'ye geliyorum yaz"), "{link}");
+        assert!(!by_link("Ali'ye doğum günü şiiri yazsana") && !by_link("Ali'ye doğum günü şiiri yazar mısın"), "{link}");
+    }
+    // where he had said it like that himself, it stays known
+    assert_eq!(text("*'ye * yazsana", "Ali'ye geliyorum yazsana").as_deref(), Some("type \"Mesaj\" \"geliyorum\""));
+}
+
+/// "Çocuğa bir yapboz oyunu" is not what a game is called: whoever types that gets the first thing that has these words.
+#[test]
+fn what_is_only_described_is_not_installed() {
+    let lines = ["find \"App Store\" \"*1\"", "tap \"İndir\""];
+    for wish in ["Çocuğa bir yapboz oyunu", "Çocuklara yapboz oyunu", "Çocuk için yapboz oyunu", "Bana bir hava durumu uygulaması", "Kızıma boyama oyunu", "Telefonuma Duolingo'yu"] {
+        for order in ["indir", "indirsene", "indiriver", "indirir misin", "yükle", "yüklesene"] {
+            for pattern in ["App Store'dan *'yi indir", "*'yi indir", "* indir", "*'yi yükle", "*'yi indirsene"] {
+                let said = format!("{}{wish} {order}", if pattern.starts_with("App") { "App Store'dan " } else { "" });
+                assert_eq!(way(pattern, &lines, &said), None, "{said}");
+            }
+        }
+    }
+    for (said, name) in [("Duolingo'yu indir", "Duolingo"), ("Kelime Gezmece'yi indir", "Kelime Gezmece"), ("Eşya Takibi'ni indirsene", "Eşya Takibi"), ("Dünya Saati'ni indirir misin", "Dünya Saati")] {
+        assert_eq!(way("*'yi indir", &lines, said).map(|lines| lines[0].clone()), Some(format!("find \"App Store\" \"{name}\"")), "{said}");
+    }
+    // whatever getting it is called, in the App Store and wherever something is bought
+    for (pattern, lines, said, is_known) in [
+        ("*'yi kur", lines, "Çocuğa bir yapboz oyunu kursana", false),
+        ("*'yi kur", lines, "Bana bi yapboz oyunu kur", false),
+        ("*'yi kur", lines, "Bize yapboz oyunu kursana", false),
+        ("*'yi kur", lines, "Duolingo'yu kursana", true),
+        ("App Store'dan *'yi edin", ["find \"App Store\" \"*1\"", "tap \"Al\""], "App Store'dan çocuğa bir oyunu edin", false),
+        ("Trendyol'dan * sipariş et", ["find \"Trendyol\" \"*1\"", "tap \"Sepete Ekle\""], "Trendyol'dan çocuğa bir kitap sipariş etsene", false),
+        ("Trendyol'dan * sipariş et", ["find \"Trendyol\" \"*1\"", "tap \"Sepete Ekle\""], "Trendyol'dan kulaklık sipariş etsene", true),
+        // a place is gone to, and an hour is no thing
+        ("*'ye yol tarifi al", ["find \"Harita\" \"*1\"", "look"], "Bir kafeye yol tarifi alsana", true),
+        ("Yarınki *'ye * önce uyarı kur", ["find \"Takvim\" \"*1\"", "look"], "Yarınki toplantıya bir saat önce uyarı kursana", true),
+    ] {
+        assert_eq!(way(pattern, &lines, said).is_some(), is_known, "{said}");
+    }
+    // a page is looked at and not got
+    assert!(way("* sayfasını aç", &["find \"Safari\" \"*1\""], "çocuk için kitap sayfasını aç").is_some());
+}
+
 #[test]
 fn what_only_sounds_like_it_is_another_request() {
     for Lesson { pattern, lines, others, .. } in &LESSONS {
