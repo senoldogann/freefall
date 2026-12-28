@@ -48,3 +48,14 @@ the one the Mac brought. Then the developer image is fetched by the app. A phone
   terms forbid access "through automated or non-human means" except with an API key or where Anthropic permits it (section 3, item 7, in force since 2025-10-08). A shortcut that the
   owner starts by hand is one thing, an agent that asks twenty times for each request another. Whether Anthropic would permit it was not asked.
 - How long an answer of "Ask Claude" takes, nobody has published.
+
+## What Apple's review says to an app like this (read 2026-12-28, evening)
+
+- **TestFlight is not outside the rules.** "Any app submitted for beta distribution via TestFlight should be intended for public distribution and should comply with the App Review
+  Guidelines" (2.2), and "Apps may only use public APIs ... for their intended purposes" (2.5.1). What Freefall reads and presses with, the pairing and the developer services, is no
+  public API. So a refusal is likely enough to plan for, although one app of this kind is openly there; what its maker told the review is not public.
+- Since 2026-10-16 a rule of its own forbids "hidden, dormant, or undocumented features"; hiding them can cost the developer account (2.5.19,
+  developer.apple.com/news/?id=92th7e5i). So everything is told to the review, or nothing is submitted. A paid build to testers is not allowed there either (2.2).
+- Personal data that goes to somebody else's AI needs the owner's explicit yes first (5.1.2(i)). The app needs that page for others in any case.
+- Of LocalDevVPN only its maker's word is public that it was taken down; Apple's reason is not. No refusal of a named app since October was found with its rule.
+- **What this means:** for the owner nothing changes, his own team signs the app and no review is asked. For others the question to Apple comes before any work that is only for them.
