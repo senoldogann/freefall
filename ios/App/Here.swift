@@ -18,8 +18,24 @@ final class Here {
     /// Where the made-up model of a test answers. Nobody else is asked yet.
     var rehearsedModel: String?
 
-    /// The request that is being done.
+    /// Whose turn it is, from the moment it was asked to begin. Until its last line nobody else gets this request, and it takes no other.
     private(set) var request: String?
+    /// Whether the engine has it. Before that it can still be taken back without a word.
+    private var hasBegun = false
+    /// What the hands did last. One thing after the other, also from one request to the next.
+    private var hands: Task<Void, Never>?
+
+    enum Beginning {
+        case begun
+        /// He stopped it before it had begun.
+        case takenBack
+        /// The last one has not come to its end yet.
+        case busy
+        /// A Mac may be there by now, or the hands cannot do anything.
+        case notAlone, notReady
+        /// It needs somebody who thinks.
+        case beyondIt
+    }
 
     private struct Request: Encodable {
         let id: String
@@ -31,49 +47,72 @@ final class Here {
         let rehearsed_model: String?
     }
 
-    /// Whether it does this. If not, nothing was begun.
-    func begin(_ errand: Errand, mode: TrustMode) async -> Bool {
-        guard isAlone(), request == nil, isReady(), let apps = await apps(), isAlone(), request == nil, isReady() else { return false }
+    /// Whether it does this. Unless it has begun, nothing was done.
+    func begin(_ errand: Errand, mode: TrustMode) async -> Beginning {
+        guard request == nil else { return .busy }
         let id = errand.id.uuidString
+        // before the first wait, or somebody else could take it meanwhile
+        (request, hasBegun) = (id, false)
+        let beginning = await start(errand, id, mode)
+        if beginning != .begun, request == id { request = nil }
+        return beginning
+    }
+
+    private func start(_ errand: Errand, _ id: String, _ mode: TrustMode) async -> Beginning {
+        guard isAlone() else { return .notAlone }
+        guard isReady(), let apps = await apps() else { return .notReady }
+        // all of it may have changed while the list came
+        guard request == id else { return .takenBack }
+        guard isAlone() else { return .notAlone }
+        guard isReady() else { return .notReady }
         let wish = Request(
             id: id, words: errand.text, is_called: errand.isCalled, by_phrase: errand.byPhrase, mode: mode,
             local_time: WireSettings.local(.now), rehearsed_model: rehearsedModel
         )
-        guard let head = (try? JSONEncoder().encode(wish)).map({ String(decoding: $0, as: UTF8.self) }), head.hasSuffix("}") else { return false }
+        guard let head = (try? JSONEncoder().encode(wish)).map({ String(decoding: $0, as: UTF8.self) }), head.hasSuffix("}") else { return .beyondIt }
         let (lines, told) = AsyncStream<String>.makeStream()
         let context = Unmanaged.passRetained(Told(told))
-        let hasBegun = freefall_here_begin(String(head.dropLast()) + #","apps":\#(apps)}"#, tell, context.toOpaque())
-        guard hasBegun else {
+        guard freefall_here_begin(String(head.dropLast()) + #","apps":\#(apps)}"#, tell, context.toOpaque()) else {
             context.release()
-            return false
+            return .beyondIt
         }
-        request = id
+        hasBegun = true
         Task {
             for await line in lines { take(line, about: id) }
             request = nil
         }
-        return true
+        return .begun
     }
 
-    /// What the owner or this app has to say to it.
+    /// What the owner or this app has to say to the request that is being done.
     func hear(_ message: ToMac) {
+        if case .stop = message, !hasBegun { return request = nil }
         guard let line = try? JSONEncoder().encode(message) else { return }
         _ = freefall_here_hear(String(decoding: line, as: UTF8.self))
     }
 
     private func take(_ line: String, about id: String) {
-        if let (number, op) = Link.work(in: Data(line.utf8)) {
-            Task {
-                // whoever holds a locked phone may not be its owner
-                let reply = isReady() ? await work(op) : #"{"kind":"error","text":"the phone is locked, and only its owner can open it"}"#
-                _ = freefall_here_hear(#"{"type":"bridge_result","id":\#(number),"reply":\#(reply)}"#)
-            }
-            return
-        }
+        if let (number, op) = Link.work(in: Data(line.utf8)) { return work(op, number, for: id) }
         guard var message = try? JSONDecoder().decode(FromMac.self, from: Data(line.utf8)) else { return }
         message.task = id
         onMessage(message)
     }
+
+    private func work(_ op: String, _ number: Int, for id: String) {
+        let before = hands
+        hands = Task {
+            // a press that was on its way when he stopped has to be over before the next request looks at the screen
+            await before?.value
+            guard request == id else { return }
+            // whoever holds a locked phone may not be its owner
+            let reply = isReady() ? await work(op) : #"{"kind":"error","text":"the phone is locked, and only its owner can open it"}"#
+            guard request == id else { return }
+            // an answer that nobody can read must not leave it waiting for ever
+            if !answer(number, with: reply) { _ = answer(number, with: #"{"kind":"error","text":"the answer of the hands was unreadable"}"#) }
+        }
+    }
+
+    private func answer(_ number: Int, with reply: String) -> Bool { freefall_here_hear(#"{"type":"bridge_result","id":\#(number),"reply":\#(reply)}"#) }
 }
 
 /// Lines come from a thread of the engine, one after the other.
