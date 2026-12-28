@@ -19,11 +19,12 @@ use crate::consent::Consent;
 use crate::core::action;
 use crate::core::catalog::Catalog;
 use crate::core::guard::{Limits, Mode};
-use crate::core::habit;
+use crate::core::habit::{self, Habit};
 use crate::core::inquiry::Inquiry;
 use crate::core::job::Alone;
 use crate::core::order::{self, Order};
 use crate::core::prompt;
+use crate::core::precedent;
 use crate::core::provider::Provider;
 use crate::core::reason;
 use crate::core::screen::Screen;
@@ -122,7 +123,8 @@ impl Service {
     pub(super) async fn work(&mut self, wish: &Wish<'_>, guess: Option<Guess>, reach: &mut Reach<'_>, catalog: &Catalog, mut app: Option<&mut Companion>) -> Result<Result<Report, AgentError>, ServeError> {
         // somebody other than Claude may have been out of reach only while the owner was still speaking
         let was_guess = guess.is_some() && !self.talk.thinker.is_claude();
-        let first = self.try_to_work(wish, guess, wish.page, reach, catalog, app.as_deref_mut()).await?;
+        let way = self.way_for(wish, catalog);
+        let first = self.try_to_work(wish, guess, wish.page, way, reach, catalog, app.as_deref_mut()).await?;
         let Err(AgentError::Brain(error)) = &first else { return Ok(first) };
         let is_plan = self.brains.provider() == Provider::ClaudePlan;
         let is_another = is_plan && brain::sign_in().await.is_ok_and(|sign_in| self.meet(sign_in));
@@ -134,10 +136,12 @@ impl Service {
             self.ask_anew();
         }
         let catalog = self.catalog.clone();
-        self.try_to_work(wish, None, None, reach, &catalog, app).await
+        // some of it may be done already, and whoever is told a way would do all of it again
+        self.try_to_work(wish, None, None, None, reach, &catalog, app).await
     }
 
-    async fn try_to_work(&mut self, wish: &Wish<'_>, guess: Option<Guess>, page: Option<&Screen>, reach: &mut Reach<'_>, catalog: &Catalog, app: Option<&mut Companion>) -> Result<Result<Report, AgentError>, ServeError> {
+    #[allow(clippy::too_many_arguments)]
+    async fn try_to_work(&mut self, wish: &Wish<'_>, guess: Option<Guess>, page: Option<&Screen>, way: Option<Habit>, reach: &mut Reach<'_>, catalog: &Catalog, app: Option<&mut Companion>) -> Result<Result<Report, AgentError>, ServeError> {
         // another program that reads the screen ends our reading of it
         if let Reach::Here(phone) = reach
             && !phone.eyes().is_open()
@@ -150,9 +154,9 @@ impl Service {
             return Ok(Ok(Report { outcome: Outcome::Failed(why.to_owned()), way: Vec::new(), page: String::new(), thoughts: 0, is_out_of_date: false, gap: None, steps: Vec::new(), apps: None }));
         }
         let result = match reach {
-            Reach::Here(phone) => self.have_it_done(wish, guess, page, *phone, None, catalog, app).await,
-            Reach::Bridge(device, pump) => self.have_it_done(wish, guess, page, *device, Some(pump), catalog, app).await,
-            Reach::Afar => self.have_it_done(wish, guess, page, &mut Afar, None, catalog, app).await,
+            Reach::Here(phone) => self.have_it_done(wish, guess, page, way, *phone, None, catalog, app).await,
+            Reach::Bridge(device, pump) => self.have_it_done(wish, guess, page, way, *device, Some(pump), catalog, app).await,
+            Reach::Afar => self.have_it_done(wish, guess, page, way, &mut Afar, None, catalog, app).await,
         }?;
         // an app installed since the catalog was told is known from the next request on
         if let Ok(report) = &result
@@ -166,7 +170,7 @@ impl Service {
     }
 
     #[allow(clippy::too_many_arguments)]
-    async fn have_it_done<D: Device>(&mut self, wish: &Wish<'_>, guess: Option<Guess>, page: Option<&Screen>, phone: &mut D, mut pump: Option<&mut Pump>, catalog: &Catalog, mut app: Option<&mut Companion>) -> Result<Result<Report, AgentError>, ServeError> {
+    async fn have_it_done<D: Device>(&mut self, wish: &Wish<'_>, guess: Option<Guess>, page: Option<&Screen>, way: Option<Habit>, phone: &mut D, mut pump: Option<&mut Pump>, catalog: &Catalog, mut app: Option<&mut Companion>) -> Result<Result<Report, AgentError>, ServeError> {
         // plans have nothing to do with what was just talked about
         if !(wish.is_watched && wish.share.is_none()) && self.talk.last_used.is_some() {
             self.talk.start_over();
@@ -190,6 +194,14 @@ impl Service {
         {
             info!("habit forgotten");
             self.habits.forget(&pattern)?;
+        }
+        if wish.share.is_none()
+            && wish.is_called
+            && habit::is_correction(wish.words)
+            && let Some(wrong) = self.talk.just_now().and_then(|(last, _)| precedent::most_like(self.keeper.ways.all(), last, catalog)).map(|way| way.pattern.clone())
+        {
+            info!("way forgotten");
+            self.keeper.ways.forget(&wrong)?;
         }
         let known = match &wish.share {
             // a way that is known is gone without a thought, and nobody would ask whether this was said to us
@@ -253,6 +265,8 @@ impl Service {
             (true, true) => self.choices.now().mode(now()),
             (false, _) => self.choices.now().mode_for_plans(now()),
         };
+        // what was carried out already must not be done again
+        let told = way.filter(|_| lines.is_empty() && phone.is_in_reach());
         // with a guess they were told already
         let facts = if is_ahead { Vec::new() } else { self.keeper.tell(wish.request, is_following, now().date()) };
         // what was planned, and a part of a job, is not about what he has just heard
@@ -270,7 +284,7 @@ impl Service {
             Some(Share { part, proof: None, .. }) => Book::new(&mut self.jobs, wish.id, wish.words, Some(*part)),
             Some(Share { part, proof: Some(_), .. }) => Book::shut(&mut self.jobs, wish.id, wish.words, *part),
         };
-        let task = Task { request: wish.request, words: wish.words, plans: &mut self.plans, layouts: &mut self.layouts, facts, before, way: String::new(), atlas: self.keeper.maps.now(), told: &mut self.talk.told, his: self.keeper.his(), is_following, is_called: wish.is_called, known: lines, limits, consent, book, hands, web, stopped };
+        let task = Task { request: wish.request, words: wish.words, plans: &mut self.plans, layouts: &mut self.layouts, facts, before, way: told.as_ref().map(|way| prompt::way(&way.pattern, &way.lines)).unwrap_or_default(), atlas: self.keeper.maps.now(), told: &mut self.talk.told, his: self.keeper.his(), is_following, is_called: wish.is_called, known: lines, limits, consent, book, hands, web, stopped };
         let mut open_question: Option<(Inquiry, oneshot::Sender<bool>)> = None;
         let mut open_order: Option<(String, OrderReply)> = None;
         let outcome = {
@@ -402,7 +416,12 @@ impl Service {
                 self.last_habit = Some((pattern.clone(), Instant::now()));
             }
             match &wish.share {
-                None => self.draw_lesson(wish.request, pattern.as_deref(), report, phone.is_in_reach())?,
+                None => {
+                    self.draw_lesson(wish.request, pattern.as_deref(), report, phone.is_in_reach())?;
+                    if wish.is_watched && wish.is_called && phone.is_in_reach() {
+                        self.keep_way(wish.words, told.as_ref(), report)?;
+                    }
+                }
                 // whether that was right nobody knows before its proof was read
                 Some(Share { part, alone: Some(alone), .. }) => self.unproven = Some(Unproven { job: wish.id.to_owned(), part: *part, said: alone.said.clone(), pattern, report: report.clone() }),
                 Some(_) => {}

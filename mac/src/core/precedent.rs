@@ -6,9 +6,12 @@
 
 use super::action::{self, Action, Aim};
 use super::catalog::Catalog;
+use super::fact::Traces;
 use super::habit::Habit;
 use super::words::fold;
 use super::{conceal, endings, fact, guard, links, usage};
+
+use jiff::civil::Date;
 
 /// Whoever needed fewer thoughts is not helped by a way.
 pub const LONG: usize = 6;
@@ -20,6 +23,8 @@ const LONGEST_NUMBER: usize = 4;
 const CLOSING: [&str; 5] = ["Kapat", "Close", "Anladım", "Tamam", "OK"];
 const CHOSEN: &str = " (chosen after looking at the page)";
 const LOOK: &str = "look";
+/// A way that nobody needed for so many days goes. Long enough for what comes once a month; the number is a guess.
+const KEPT_FOR: i32 = 90;
 
 /// The lines of a way that worked, as they help another day, or in one word why they are not kept. Nothing is masked: a way with something private in it
 /// is not kept at all.
@@ -89,12 +94,35 @@ pub fn most_like<'a>(ways: &'a [Habit], said: &str, catalog: &Catalog) -> Option
     ways.iter().filter(begins_there).map(|way| (shared(way), way.last, way)).filter(|(count, ..)| *count >= SHARED).max_by_key(|(count, last, _)| (*count, *last)).map(|(.., way)| way)
 }
 
+/// The ways that know nothing of what is gone. Unlike a habit such a way holds his whole sentence, so it does not matter whether he said it himself.
+pub fn without(ways: &[Habit], traces: &Traces) -> Vec<Habit> {
+    let says = |way: &Habit, word: &str| fact::says(&way.pattern, word) || way.lines.iter().any(|line| fact::says(&links::readable(line), word));
+    ways.iter().filter(|way| !traces.names.iter().chain(&traces.things).any(|word| says(way, word))).cloned().collect()
+}
+
+/// The ways that were needed lately.
+pub fn recent(ways: &[Habit], today: Date) -> Vec<Habit> {
+    ways.iter().filter(|way| (today - way.last.date()).get_days() <= KEPT_FOR).cloned().collect()
+}
+
+/// Everything in a way, for him to read: where it goes, what it presses and what it writes.
+pub fn told(way: &Habit) -> String {
+    let step = |line: &String| match action::parse(line).ok()? {
+        Action::Open { app, link } => Some(link.map_or(app.clone(), |link| format!("{app} ({})", links::readable(&link)))),
+        Action::Find { app, words } => Some(format!("{app}: {words}")),
+        Action::Tap(Aim::Name(name)) | Action::Hold(Aim::Name(name)) => Some(name),
+        Action::Type(Aim::Name(name), text) | Action::Set(Aim::Name(name), text) => Some(format!("{name}: {text}")),
+        _ => None,
+    };
+    way.lines.iter().filter_map(step).collect::<Vec<_>>().join(" › ")
+}
+
 #[cfg(test)]
 mod tests {
     use super::super::catalog::App;
     use super::*;
 
-    const GONE: &str = include_str!("../../tests/ways/gone.json");
+    const GONE: &str = include_str!("../../tests/precedent/gone.json");
 
     #[derive(serde::Deserialize)]
     struct Gone {
@@ -159,6 +187,19 @@ mod tests {
         ] {
             assert_eq!(why(said, lines), Some(expected), "{said}: {lines:?}");
         }
+    }
+
+    #[test]
+    fn what_is_forgotten_or_old_goes_from_the_ways() {
+        let day = jiff::civil::date(2026, 12, 28);
+        let way = |said: &str, line: &str, days: i64| Habit::new(said, vec!["open \"Tazem\"".into(), line.into()], day.saturating_sub(jiff::Span::new().days(days)).at(9, 0, 0, 0));
+        let ways = [way("Tazem'den sütlü kahve söyle", "tap \"Kahve\"", 0), way("Tazem'den kahvaltılık söyle", "tap \"Sütlü ekmek\"", 90), way("Tazem'den su söyle", "tap \"Su\"", 91)];
+        let left = |ways: Vec<Habit>| ways.into_iter().map(|way| way.pattern).collect::<Vec<_>>();
+        // said by himself or pressed for him, both know of it
+        let traces = Traces { names: Vec::new(), things: vec!["sütlü".into()] };
+        assert_eq!(left(without(&ways, &traces)), ["Tazem'den su söyle"]);
+        assert_eq!(left(recent(&ways, day)), ["Tazem'den sütlü kahve söyle", "Tazem'den kahvaltılık söyle"]);
+        assert_eq!(told(&ways[0]), "Tazem › Kahve");
     }
 
     #[test]
