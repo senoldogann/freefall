@@ -93,6 +93,7 @@ pub async fn serve(udid: &str) -> Result<(), ServeError> {
     let brains = Brains::load()?;
     let thinker = brains.thinker();
     let apps = Apps::load(&seal)?;
+    let choices = Choices::load()?;
     let mut service = Service {
         udid: udid.to_owned(),
         way: Way::new(udid, store::anywhere(udid)?),
@@ -110,7 +111,8 @@ pub async fn serve(udid: &str) -> Result<(), ServeError> {
         rehearsals: control::listen()?,
         habits: Habits::load(&seal)?,
         keeper: Keeper::load(&seal, thinker)?,
-        choices: Choices::load()?,
+        is_sent_away: choices.now().works_alone,
+        choices,
         lessons: mpsc::unbounded_channel(),
         last_habit: None,
         unproven: None,
@@ -144,6 +146,10 @@ pub async fn serve(udid: &str) -> Result<(), ServeError> {
     let mut was_missing = false;
     let mut brought_back: Option<Instant> = None;
     loop {
+        if service.is_sent_away && service.called.is_none() {
+            open = None;
+            service.stay_out().await?;
+        }
         let started = Instant::now();
         // it may ring or call while it is searched for
         service.hang_bell().await;
@@ -186,6 +192,7 @@ pub async fn serve(udid: &str) -> Result<(), ServeError> {
                         service.is_called_in_vain = service.called.is_none();
                         continue;
                     }
+                    Ok(End::SentAway) => continue,
                     Ok(End::AtRest) => {
                         service.rest(&route).await?;
                         continue;
@@ -268,6 +275,8 @@ struct Service {
     /// What is known about the owner.
     keeper: Keeper,
     choices: Choices,
+    /// The app has said that the phone works alone, and has not called since.
+    is_sent_away: bool,
     /// Habits come in from here when they are ready; nobody waits for them.
     lessons: (mpsc::UnboundedSender<Lesson>, mpsc::UnboundedReceiver<Lesson>),
     /// The habit that was used or learned last, in case it was the wrong one.
@@ -330,6 +339,8 @@ enum End {
     Outside,
     /// Nobody needs it.
     AtRest,
+    /// Its owner wants no Mac.
+    SentAway,
 }
 
 impl Service {
@@ -365,6 +376,10 @@ impl Service {
         let mut ticks = tokio::time::interval(TICK);
         ticks.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         loop {
+            if self.is_sent_away {
+                self.take_leave(app.as_ref());
+                return Ok(End::SentAway);
+            }
             if came.is_none() {
                 came = self.put_off.pop_front().map(Some);
             }

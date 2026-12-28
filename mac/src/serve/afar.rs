@@ -215,6 +215,10 @@ impl Service {
         ticks.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         let mut was_unknown = self.way.is_unknown();
         loop {
+            if self.is_sent_away {
+                self.take_leave(app.as_ref());
+                return Ok(None);
+            }
             if std::mem::replace(&mut was_unknown, self.way.is_unknown()) != was_unknown {
                 self.show_notices(app.as_ref());
             }

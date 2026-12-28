@@ -30,11 +30,11 @@ struct PagesTests {
 
     @Test("the connection never promises more than there is")
     func connection() {
-        #expect(Connection(isMacThere: true, outside: .everywhere).detail == "Dışarıda da çalışırım")
-        #expect(Connection(isMacThere: true, outside: .everywhere).advice == nil)
-        #expect(Connection(isMacThere: false, outside: .onlyAtHome).detail.contains("aynı Wi-Fi"))
-        #expect(Connection(isMacThere: true, outside: .onlyAtHome).advice?.contains("Tailscale") == true)
-        #expect(Connection(isMacThere: false, outside: .incomplete).detail.contains("aynı Wi-Fi"))
+        #expect(Connection(isMacThere: true, isAlone: false, outside: .everywhere).detail == "Dışarıda da çalışırım")
+        #expect(Connection(isMacThere: true, isAlone: false, outside: .everywhere).advice == nil)
+        #expect(Connection(isMacThere: false, isAlone: false, outside: .onlyAtHome).detail.contains("aynı Wi-Fi"))
+        #expect(Connection(isMacThere: true, isAlone: false, outside: .onlyAtHome).advice?.contains("Tailscale") == true)
+        #expect(Connection(isMacThere: false, isAlone: false, outside: .incomplete).detail.contains("aynı Wi-Fi"))
     }
 
     @Test("how many permissions are given is said the same way everywhere, with the right ending", arguments: [

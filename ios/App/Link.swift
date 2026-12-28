@@ -147,7 +147,7 @@ struct FromMac: Decodable {
     }
 
     enum Kind: String, Decodable {
-        case hello, ready, pong, known, working, look, ask, expired, order, done, answer, failed, report, plans, memory, brains, notices, job, bell, introduction
+        case hello, ready, pong, known, working, look, ask, expired, leaving, order, done, answer, failed, report, plans, memory, brains, notices, job, bell, introduction
         #if DEBUG
         case rehearse
         #endif
@@ -238,6 +238,8 @@ final class Link {
     /// Called whenever a Mac has come in and when it has gone.
     var onChange: (Bool) -> Void = { _ in }
     var onReplacement: () -> Void = {}
+    /// The owner wants no Mac, and the Mac knows it. Whoever comes in all the same is let in, to be told once more.
+    var isLeftAlone: () -> Bool = { false }
     private(set) var pairingID = UUID()
     private var storedKey = Key.read()
     private var key: Key? { storedKey.key }
@@ -358,6 +360,7 @@ final class Link {
 
     /// A Mac that is connected to the phone hears the last, one that lets it sleep only the first two.
     private func ring() {
+        guard !isLeftAlone() else { return }
         if let address = UserDefaults.standard.string(forKey: Self.addressKey) {
             PrivateNetwork.ring(at: address)
             call(address)

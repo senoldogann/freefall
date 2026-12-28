@@ -24,14 +24,19 @@ public struct OutsideScreen: View {
                 PageGroup("Gerekenler") {
                     DoorRow(door: state.door)
                     LinkRow(RowLabel("Eşleşme").sign(.key).value(state.isPairedWithItself ? "Bu telefonla" : "Yapılmadı"), to: SettingsPlace.pairing)
-                    NetworkRow(network: state.network, logIn: actions.logIn)
-                    MacRow(isThere: state.isMacThere)
+                    if !state.isAlone {
+                        NetworkRow(network: state.network, logIn: actions.logIn)
+                        MacRow(isThere: state.isMacThere)
+                    }
                 }
+                alone
                 PageGroup("Açıkken") {
                     StatusLine(.shield, "Tailscale uygulaması kapalı kalır. Mac'ine ve öteki cihazlarına ben ulaştırırım.", tone: .calm)
-                    Self.privacy
+                    if !state.isAlone { Self.privacy }
                 }
             } else {
+                // it can always be taken back
+                if state.isAlone { alone }
                 PageGroup("Açarsan") {
                     StatusLine(.phone, "Ekranı telefonun içinden okur ve dokunurum, Wi-Fi gerekmez.", tone: .calm)
                     StatusLine(.warning, "Tailscale uygulaması kapanır. Onun işini de ben görürüm.", tone: .urgent)
@@ -43,6 +48,14 @@ public struct OutsideScreen: View {
                     ValueRow(RowLabel("Mac").sign(.mac).detail("Açık olmalı, aynı hesapla Tailscale kurulu olmalı"))
                 }
             }
+        }
+    }
+
+    private var alone: some View {
+        PageGroup("Mac", note: state.aloneNote) {
+            SwitchRow("Mac olmadan çalış", isOn: Binding { state.isAlone } set: { actions.workAlone($0) })
+                .disabled(!state.canChangeAlone)
+            StatusLine(.mac, state.isAlone ? "Mac'in telefona girmiyor. Planladığın işler, çok adımlı işler ve hafızam Mac'te bekliyor." : "Açarsan her şeyi bu telefon yapar. Planladığın işler, çok adımlı işler ve hafızam şimdilik Mac'te bekler.", tone: .calm)
         }
     }
 

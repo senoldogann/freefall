@@ -56,7 +56,8 @@ struct HereTests {
             try await wait(for: "an end") { !assistant.phase.isBusy }
             #expect(assistant.phase == .landed, "\(assistant.status), asked: \(hands.asked)")
             #expect(hands.asked.count { $0.hasPrefix(#"{"op":"perform""#) } == 1, "\(hands.asked)")
-            #expect(assistant.past.first?.request == "Telefonu kilitle" && assistant.here.request == nil)
+            #expect(assistant.past.first?.request == "Telefonu kilitle")
+            try await wait(for: "the end of the agent") { assistant.here.request == nil }
         }
     }
 
@@ -68,6 +69,39 @@ struct HereTests {
             try await wait(for: "an end") { !assistant.phase.isBusy }
             #expect(assistant.phase == .failed && assistant.status.contains("Mac") && hands.asked.isEmpty)
         }
+    }
+
+    @Test("whoever wants no Mac hears what is missing here, and no Mac is waited for")
+    func alone() async throws {
+        let hands = Hands(), here = assistant.here
+        defer { assistant.rehearseAlone(.no) }
+        try await with(hands, model: nil) {
+            assistant.rehearseAlone(Alone(isOn: true, hasMacHeard: true))
+            assistant.ask("Bu sayfada ne yazıyor")
+            try await wait(for: "an end") { !assistant.phase.isBusy }
+            #expect(assistant.phase == .failed && assistant.status == Alone.Lack.thought.text, "\(assistant.status)")
+            here.isReady = { false }
+            assistant.ask("Telefonu kilitle")
+            try await wait(for: "an end") { !assistant.phase.isBusy }
+            #expect(assistant.status == Alone.Lack.hands.text, "\(assistant.status)")
+            // it has been told, and may still be pressing
+            here.isAlone = { false }
+            assistant.ask("Telefonu kilitle")
+            try await wait(for: "an end") { !assistant.phase.isBusy }
+            #expect(assistant.status == Alone.Lack.macStillThere.text && hands.asked.isEmpty, "\(assistant.status)")
+        }
+    }
+
+    @Test("without a way into the phone the Mac is not sent away, and it can always be had back")
+    func switching() {
+        defer { assistant.rehearseAlone(.no) }
+        #expect(assistant.whyNotAlone != nil)
+        assistant.leaveMac()
+        #expect(!assistant.alone.isOn)
+        assistant.rehearseAlone(Alone(isOn: true, hasMacHeard: false))
+        #expect(Alone.load() == assistant.alone && assistant.shownAlone == .on)
+        assistant.takeMacBack()
+        #expect(Alone.load() == .no)
     }
 
     @Test("a model that takes longer than anybody waits for a Mac is waited for, and answers once")

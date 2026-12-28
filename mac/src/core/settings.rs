@@ -13,6 +13,10 @@ pub struct Settings {
     /// Whether a request said to the locked phone may open it. Whoever holds the phone can say one.
     #[serde(default)]
     pub opens_when_asked: bool,
+    /// The owner wants no Mac: the phone does everything by itself, and this Mac stays out of it, with its plans and jobs, until the app
+    /// calls it back.
+    #[serde(default)]
+    pub works_alone: bool,
 }
 
 impl Settings {
@@ -33,11 +37,11 @@ mod tests {
     #[test]
     fn full_permission_ends_by_itself() {
         let at = |text: &str| text.parse::<DateTime>().unwrap_or_default();
-        let half_an_hour = Settings { mode: Mode::Full, until: Some(at("2026-12-25 10:30")), opens_when_asked: false };
+        let half_an_hour = Settings { mode: Mode::Full, until: Some(at("2026-12-25 10:30")), opens_when_asked: false, works_alone: false };
         assert_eq!(half_an_hour.mode(at("2026-12-25 10:29")), Mode::Full);
         assert_eq!(half_an_hour.mode(at("2026-12-25 10:30")), Mode::Smart);
         assert_eq!(half_an_hour.mode_for_plans(at("2026-12-25 10:00")), Mode::Smart);
-        assert_eq!(Settings { mode: Mode::Full, until: None, opens_when_asked: false }.mode(at("2027-12-25 10:30")), Mode::Full);
-        assert_eq!(serde_json::from_str::<Settings>(r#"{"mode":"ask","until":null}"#).ok(), Some(Settings { mode: Mode::Ask, until: None, opens_when_asked: false }));
+        assert_eq!(Settings { mode: Mode::Full, until: None, opens_when_asked: false, works_alone: false }.mode(at("2027-12-25 10:30")), Mode::Full);
+        assert_eq!(serde_json::from_str::<Settings>(r#"{"mode":"ask","until":null}"#).ok(), Some(Settings { mode: Mode::Ask, until: None, opens_when_asked: false, works_alone: false }));
     }
 }

@@ -40,13 +40,17 @@ struct WireSettings: Encodable {
     let mode: TrustMode
     let until: String?
     let opensWhenAsked: Bool
+    /// The Mac is to stay out of the phone (`Alone`).
+    let worksAlone: Bool
 
     private enum CodingKeys: String, CodingKey {
         case mode, until
         case opensWhenAsked = "opens_when_asked"
+        case worksAlone = "works_alone"
     }
 
-    init(_ trust: Trust) {
+    init(_ trust: Trust, worksAlone: Bool) {
+        self.worksAlone = worksAlone
         mode = trust.mode
         opensWhenAsked = trust.opensWhenAsked ?? false
         until = trust.until.map(Self.local)

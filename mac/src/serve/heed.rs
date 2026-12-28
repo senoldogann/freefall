@@ -87,7 +87,7 @@ impl Service {
             }
             FromApp::Settings { settings } => {
                 info!(mode = ?settings.mode, "settings");
-                self.choices.change(settings)?;
+                self.change(settings)?;
             }
             FromApp::Unplan { id } => {
                 self.plans.remove(id)?;

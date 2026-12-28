@@ -14,7 +14,7 @@ public struct SettingsScreen: View {
         let missing = state.permissions.filter { $0.answer != .given }
         PageScreen("Ayarlar") {
             PageGroup(nil, note: state.connection.advice) {
-                HeroRow(state.connection.isMacThere ? .mac : .warning, title: state.connection.title, detail: state.connection.detail, tone: state.connection.isMacThere ? .calm : .urgent)
+                HeroRow(state.connection.isWell ? state.connection.isAlone ? .phone : .mac : .warning, title: state.connection.title, detail: state.connection.detail, tone: state.connection.isWell ? .calm : .urgent)
                 LinkRow(state.connection.row, to: SettingsPlace.outside)
             }
             if !missing.isEmpty { MissingPermissions(all: state.permissions, missing: missing, allow: actions.allow) }

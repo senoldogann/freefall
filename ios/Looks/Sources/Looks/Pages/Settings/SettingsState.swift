@@ -54,16 +54,20 @@ public struct Connection: Equatable, Sendable {
     }
 
     public var isMacThere: Bool
+    /// The owner wants no Mac, so that none is there is as it should be.
+    public var isAlone: Bool
     public var outside: Outside
 
-    public init(isMacThere: Bool, outside: Outside) {
+    public init(isMacThere: Bool, isAlone: Bool, outside: Outside) {
         self.isMacThere = isMacThere
+        self.isAlone = isAlone
         self.outside = outside
     }
 
     /// Made of what the page "Dışarıda" shows, so that the two pages cannot disagree.
     public init(_ state: OutsideState) {
         isMacThere = state.isMacThere
+        isAlone = state.isAlone
         outside = switch state.power {
         case .off, .turningOff: state.hasOtherNetwork ? .throughNetwork : .onlyAtHome
         case .turningOn: .preparing
@@ -71,11 +75,15 @@ public struct Connection: Equatable, Sendable {
         }
     }
 
-    var title: String { isMacThere ? "Mac'ine bağlı" : "Mac'ine bağlı değil" }
+    /// Whether nothing is missing for what he wants.
+    var isWell: Bool { isAlone ? outside == .everywhere : isMacThere }
+
+    var title: String { isAlone ? "Mac olmadan çalışıyorum" : isMacThere ? "Mac'ine bağlı" : "Mac'ine bağlı değil" }
 
     /// What the owner can do about it, or else what he can count on.
     var detail: String {
-        switch (isMacThere, outside) {
+        if isAlone { return outside == .everywhere ? "Her şeyi bu telefon yapıyor" : "“Dışarıda” sayfasında eksik var, ekrana ulaşamıyorum" }
+        return switch (isMacThere, outside) {
         case (true, .everywhere): "Dışarıda da çalışırım"
         case (true, .preparing), (true, .incomplete): "Dışarısı için henüz hazır değil"
         case (true, .throughNetwork): "Dışarıda Tailscale üzerinden ulaşırım"
@@ -86,7 +94,7 @@ public struct Connection: Equatable, Sendable {
     }
 
     /// What is missing for working outside.
-    var advice: String? { outside == .onlyAtHome ? "Dışarıda da çalışayım istersen Mac'ine Tailscale kur, sonra “Dışarıda” sayfasından aç." : nil }
+    var advice: String? { outside == .onlyAtHome && !isAlone ? "Dışarıda da çalışayım istersen Mac'ine Tailscale kur, sonra “Dışarıda” sayfasından aç." : nil }
 
     /// How Freefall's own tunnel is doing, which is not the only way outside.
     var row: RowLabel {
