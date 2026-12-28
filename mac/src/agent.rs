@@ -280,9 +280,15 @@ impl AgentError {
 
 impl<E: Into<AgentError>> From<E> for Stop {
     fn from(error: E) -> Self {
-        Self::Broken(error.into())
+        match error.into() {
+            // no failure of the phone: whoever thinks looks at what is there
+            AgentError::Phone(PhoneError::NotInFront) => Self::Refused(Refusal { why: ELSEWHERE.into(), trace: Trace::Unknown }),
+            error => Self::Broken(error),
+        }
     }
 }
+
+const ELSEWHERE: &str = "something else is in front now: it led there, iOS asks something, or the app does not come; look at what is there and go on from that";
 
 fn refuse<T>(why: impl Into<String>) -> Result<T, Stop> {
     Err(Stop::Refused(Refusal { why: why.into(), trace: Trace::Nothing }))
