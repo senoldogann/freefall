@@ -3,16 +3,6 @@
   {
    "idiom": "universal",
    "filename": "glacier-default.png"
-  },
-  {
-   "idiom": "universal",
-   "filename": "glacier-dark.png",
-   "appearances": [
-    {
-     "appearance": "luminosity",
-     "value": "dark"
-    }
-   ]
   }
  ],
  "info": {

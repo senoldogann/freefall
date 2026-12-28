@@ -1,5 +1,3 @@
-import Foundation
-
 /// All that the main screen shows, as a plain value.
 public struct HomeState: Equatable, Sendable {
     public var flight: Flight

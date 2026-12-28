@@ -3,16 +3,6 @@
   {
    "idiom": "universal",
    "filename": "liquid-default.png"
-  },
-  {
-   "idiom": "universal",
-   "filename": "liquid-dark.png",
-   "appearances": [
-    {
-     "appearance": "luminosity",
-     "value": "dark"
-    }
-   ]
   }
  ],
  "info": {

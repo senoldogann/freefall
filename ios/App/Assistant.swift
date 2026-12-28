@@ -1386,11 +1386,19 @@ final class Assistant {
         }
     }
 
+    /// What of a question is said aloud. Whoever holds a locked phone may be somebody else, so there only that there is a question is
+    /// said: no place, no content, no name. The island still shows the whole question.
+    nonisolated static func spoken(_ inquiry: Inquiry, isLocked: Bool) -> String {
+        guard !isLocked else { return "Sana bir sorum var." }
+        let content = inquiry.content.trimmingCharacters(in: ["."])
+        return "\(inquiry.place). \(content). \(inquiry.question)"
+    }
+
     fileprivate func put(_ inquiry: Inquiry) {
         self.inquiry = inquiry
         show(.asking, inquiry.question)
-        let content = inquiry.content.trimmingCharacters(in: ["."])
-        Task { await mouth.say("\(inquiry.place). \(content). \(inquiry.question)") }
+        // the lock is read when the words are about to be said, not when the question arrived
+        Task { await mouth.say(Self.spoken(inquiry, isLocked: isLocked)) }
     }
 
     fileprivate func show(_ phase: Phase, _ text: String) {

@@ -3,16 +3,6 @@
   {
    "idiom": "universal",
    "filename": "capsule-default.png"
-  },
-  {
-   "idiom": "universal",
-   "filename": "capsule-dark.png",
-   "appearances": [
-    {
-     "appearance": "luminosity",
-     "value": "dark"
-    }
-   ]
   }
  ],
  "info": {

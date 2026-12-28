@@ -6,7 +6,7 @@ import SwiftUI
 /// 1. `Designs/Poster/Poster.swift` with `extension Look { static let poster = Look(id: "poster", …) }`. Altimeter.swift is
 ///    the example; the comments of `Palette`, `TypeStyle`, `Corners` and `Motion` say what each value is for.
 /// 2. Next to it `enum PosterDrawing: Drawing` with a stage, a backdrop, a badge and a home, each a view in a file of its
-///    own. They get a `Flight` or `HomeParts` and nothing else: no timers, no `TimelineView`, no state of the app. What
+///    own if it draws anything of its own. They get a `Flight` or `HomeParts` and nothing else: no timers, no `TimelineView`, no state of the app. What
 ///    goes round on the stage is drawn from `flight.time`, as often as the `StageRate` of the look says. `Fitted` gives a
 ///    drawing its size, `Scrolling` holds what may get long.
 /// 3. The line `.poster,` in Designs/All.swift. No other shared file changes.
