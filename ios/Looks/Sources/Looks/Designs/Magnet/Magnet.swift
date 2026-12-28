@@ -20,7 +20,7 @@ public extension Look {
 
 enum MagnetDrawing: Drawing {
     static func stage(_ flight: Flight) -> some View { MagnetStage(flight: flight) }
-    static func backdrop(_ flight: Flight) -> some View { MagnetBackdrop() }
-    static func badge(_ flight: Flight) -> some View { MagnetBadge(flight: flight) }
+    static func backdrop(_ flight: Flight) -> some View { Rectangle().fill(.ground) }
+    static func badge(_ flight: Flight) -> some View { KitBadge(flight: flight, isRound: false) }
     static func home(_ parts: HomeParts) -> some View { KitHome(parts: parts, plan: KitPlan(order: [.stage, .words, .keys], alignment: .leading, share: 0.46, keys: .wall, ideas: nil, margin: 16, calm: 0.45)) { MagnetWall(flight: $0, stage: $1) } }
 }

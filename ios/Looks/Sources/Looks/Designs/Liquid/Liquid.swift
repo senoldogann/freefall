@@ -20,7 +20,8 @@ public extension Look {
 
 enum LiquidDrawing: Drawing {
     static func stage(_ flight: Flight) -> some View { LiquidStage(flight: flight) }
-    static func backdrop(_ flight: Flight) -> some View { LiquidBackdrop() }
-    static func badge(_ flight: Flight) -> some View { LiquidBadge(flight: flight) }
+    /// Under the air that `LiquidAir` draws.
+    static func backdrop(_ flight: Flight) -> some View { Rectangle().fill(.ground) }
+    static func badge(_ flight: Flight) -> some View { KitBadge(flight: flight, isRound: true) }
     static func home(_ parts: HomeParts) -> some View { KitHome(parts: parts, plan: KitPlan(order: [.stage, .words, .ideas], alignment: .center, share: 0.42, keys: nil, ideas: .strip, margin: 20, calm: 0.62)) { LiquidAir(flight: $0, stage: $1) } }
 }

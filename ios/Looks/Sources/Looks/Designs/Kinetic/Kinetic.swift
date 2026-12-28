@@ -20,7 +20,7 @@ public extension Look {
 
 enum KineticDrawing: Drawing {
     static func stage(_ flight: Flight) -> some View { KineticStage(flight: flight) }
-    static func backdrop(_ flight: Flight) -> some View { KineticBackdrop() }
-    static func badge(_ flight: Flight) -> some View { KineticBadge(flight: flight) }
+    static func backdrop(_ flight: Flight) -> some View { Rectangle().fill(.ground) }
+    static func badge(_ flight: Flight) -> some View { KitBadge(flight: flight, isRound: true) }
     static func home(_ parts: HomeParts) -> some View { KitHome(parts: parts, plan: KitPlan(order: [.stage, .words, .keys], alignment: .leading, share: 0.48, keys: .dock, ideas: nil, margin: 20, calm: 0.84)) { KineticMap(flight: $0, stage: $1) } }
 }
