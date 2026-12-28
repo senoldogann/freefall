@@ -59,9 +59,6 @@ impl Conversation {
         self.just_now().map(|(words, answer)| prompt::before(words, answer)).unwrap_or_default()
     }
 
-    /// What whoever thinks has to know about how he was called.
-    pub(super) fn call(&self) -> &'static str { if self.by_phrase { prompt::BY_PHRASE } else { "" } }
-
     /// Whether the next request belongs to what was just talked about. If not, or if nobody is left who heard it, a new
     /// conversation begins.
     pub(super) fn goes_on(&mut self) -> bool {
@@ -115,7 +112,7 @@ impl Service {
         // without a screen he goes nowhere
         let (maps, told) = screen.as_ref().map(|screen| agent::maps(&words, catalog, self.keeper.maps.now(), &self.talk.told, screen)).unwrap_or_default();
         self.talk.told.extend(told);
-        let message = agent::first_message(&words, is_following, catalog, &self.plans, &facts, &(self.talk.said_before() + self.talk.call()), &maps, screen.as_ref());
+        let message = agent::first_message(&words, is_following, catalog, &self.plans, &facts, &(self.talk.said_before() + if self.talk.by_phrase { prompt::BY_PHRASE } else { "" }), &maps, screen.as_ref());
         // the app sends what it hears only of a sentence he has called for. While he may still speak of what was before, the thought may add out of that
         let names: Vec<String> = self.keeper.names(now().date()).into_iter().flat_map(|name| [name.said, name.means]).collect();
         let is_surely = begun < MOST_AHEAD && self.talk.just_now().is_none() && catalog.mentioned(&words).is_none() && public::surely(&words, &names);

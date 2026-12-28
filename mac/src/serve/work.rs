@@ -63,6 +63,9 @@ impl Wish<'_> {
     pub(super) fn recent<'a>(&self, talk: &'a super::talk::Conversation) -> Option<(&'a str, &'a str)> {
         if self.is_watched && self.share.is_none() { talk.just_now() } else { None }
     }
+
+    /// He called for it with a phrase, which iOS hears in other talk, too.
+    pub(super) fn by_phrase(&self, talk: &super::talk::Conversation) -> bool { self.is_watched && self.share.is_none() && self.is_called && talk.by_phrase }
 }
 
 /// The part of a job that a wish is about.
@@ -260,8 +263,8 @@ impl Service {
         let before = earlier.clone()
             + match wish.is_called {
                 false => prompt::NOT_CALLED,
-                true if wish.is_new_talk => "",
-                true => self.talk.call(),
+                true if wish.by_phrase(&self.talk) => prompt::BY_PHRASE,
+                true => "",
             };
         let consent = Consent { mode, judge: self.judge.as_mut(), owner: (app.is_some() && wish.is_watched).then_some(ask) };
         let (hands, mut orders) = mpsc::unbounded_channel();
