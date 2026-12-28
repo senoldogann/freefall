@@ -58,14 +58,19 @@ final class KnownPeople {
 
     func meet(_ name: String) async throws -> Person {
         let (request, until) = (request, ContinuousClock.now + Self.timeToAnswer)
-        let person = try await find(name, until: until)
+        let person = try await find(name, for: request, until: until)
         // iOS may have asked for the contacts meanwhile, for as long as he liked
-        guard request == self.request, .now < until else { throw Failure.unanswered }
+        try isStillAsked(request, until: until)
         return person
     }
 
+    /// He may have stopped the request while he was asked, or taken too long.
+    private func isStillAsked(_ request: Int, until: ContinuousClock.Instant) throws {
+        guard request == self.request, .now < until else { throw Failure.unanswered }
+    }
+
     /// Asked only where nobody can be taken for certain.
-    private func find(_ name: String, until: ContinuousClock.Instant) async throws -> Person {
+    private func find(_ name: String, for asked: Int, until: ContinuousClock.Instant) async throws -> Person {
         let (isOwnerThere, readings) = (isOwnerThere, readings)
         guard (try? await CNContactStore().requestAccess(for: .contacts)) == true else { throw Failure.notAllowed }
         // where iOS shows a part of the contacts only, somebody else of that name may be missing
@@ -90,6 +95,7 @@ final class KnownPeople {
         for person in likely {
             switch await ask(Inquiry(question: "Onu mu dedin?", place: "Duyduğum: \(name)", content: person.title, yes: "Evet", no: "Hayır"), until) {
             case true?:
+                try isStillAsked(asked, until: until)
                 remember(person, as: key)
                 return person
             case false?: continue
