@@ -352,7 +352,7 @@ pub struct Agent<'a, D, M> {
     way: Vec<String>,
     /// The step that was just asked about only opens or shows something. The next one is no "really?" of it.
     was_harmless: bool,
-    /// How often in a row a step was refused because the owner does not want it.
+    /// How often in a row a step was refused because the owner does not want it, or did not say that he does.
     denials: usize,
     /// How often the model may be asked.
     calls: usize,
@@ -721,9 +721,9 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
         if action != Action::Enter {
             self.phone.let_go();
         }
-        // somebody who was told no twice is on a wrong way, or on a page that wants something of him
+        // somebody who got no yes twice is on a wrong way, or on a page that wants something of him
         if self.denials >= MOST_DENIALS {
-            return Ok(Next::End(Outcome::Failed("İzin vermediğin bir adıma gelip durdum.".into())));
+            return Ok(Next::End(Outcome::Failed("Onayın olmadan yapamayacağım bir adıma gelip durdum.".into())));
         }
         self.task.book.sees(&self.now)?;
         if let Some(next) = self.job_line(&action).await? {

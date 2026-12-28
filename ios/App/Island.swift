@@ -24,7 +24,7 @@ final class Island {
         let content = ActivityContent(state: state, staleDate: nil)
         if let current {
             // a question has to be seen, whatever is on the screen
-            let alert = state.inquiry.map { AlertConfiguration(title: "\($0.question)", body: "\($0.place): \($0.content)", sound: Self.sound) }
+            let alert = state.inquiry.map { Self.alert(for: $0, sound: Self.sound) }
             Task { await Self.update(current, to: content, alert: alert) }
         } else if ActivityAuthorizationInfo().areActivitiesEnabled {
             do {
@@ -55,6 +55,16 @@ final class Island {
         guard let current, let shown else { return }
         let alert = AlertConfiguration(title: "Freefall", body: "Seni dinliyorum", sound: .named("silence.caf"))
         Task { await Self.update(current, to: ActivityContent(state: shown, staleDate: nil), alert: alert) }
+    }
+
+    /// Opens the large island once more with the question that still waits there. Without a sound: he feels it (`Nudge.waits`).
+    func askOnceMore() {
+        guard let current, let shown, let inquiry = shown.inquiry else { return }
+        Task { await Self.update(current, to: ActivityContent(state: shown, staleDate: nil), alert: Self.alert(for: inquiry, sound: .named("silence.caf"))) }
+    }
+
+    private static func alert(for inquiry: Inquiry, sound: AlertConfiguration.AlertSound) -> AlertConfiguration {
+        AlertConfiguration(title: "\(inquiry.question)", body: "\(inquiry.place): \(inquiry.content)", sound: sound)
     }
 
     #if DEBUG

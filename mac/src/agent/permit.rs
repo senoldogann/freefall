@@ -144,7 +144,11 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
             Step::ByHand => refuse(format!("{} is only for the owner's own hand. Leave the page open and end with need hand \"what he has to do\"", risk.name())),
             // no answer is no "no", and a job can wait for it
             Step::AskOwner if self.task.book.is_of_job() => Err(Stop::Ended(Box::new(Outcome::Needs(Gate::answer(consent::for_owner(&question), now()))))),
-            step @ (Step::Refuse | Step::Declined | Step::AskOwner) => {
+            Step::AskOwner => {
+                self.denials += 1;
+                refuse(unanswered(risk, times, control))
+            }
+            step @ (Step::Refuse | Step::Declined) => {
                 if step == Step::Declined {
                     self.task.book.decline(consent::for_owner(&question))?;
                 }
@@ -166,7 +170,15 @@ fn refusal(risk: Risk, times: usize, control: &str) -> String {
     if risk != Risk::Delete || times == 0 {
         return unwanted(risk);
     }
-    format!("refused by the phone, so this press did not happen. Do not press {control:?} again. In this request the phone already took a press that deletes: if that was for the same thing, the page may be from before it; look with the app's own search or open the page anew, and if it is still not clear, end by saying that it is not certain whether it was deleted. If it was for something else, this one is not deleted")
+    format!("refused by the phone, so this press did not happen. Do not press {control:?} again. {MAY_BE_DELETED}")
+}
+
+const MAY_BE_DELETED: &str = "In this request the phone already took a press that deletes: if that was for the same thing, the page may be from before it; look with the app's own search or open the page anew, and if it is still not clear, end by saying that it is not certain whether it was deleted. If it was for something else, this one is not deleted";
+
+/// He was asked and said nothing, or nobody is there to be asked. Whoever took that for a no would tell him that he had said one.
+fn unanswered(risk: Risk, times: usize, control: &str) -> String {
+    let end = if risk == Risk::Delete && times > 0 { MAY_BE_DELETED } else { "End by saying that it was not done because no answer came" };
+    format!("refused by the phone, so this press did not happen: {} needs a yes of the owner, and none came. He did not say no. Do not press {control:?} again. {end}", risk.name())
 }
 
 #[cfg(test)]
@@ -179,5 +191,15 @@ mod tests {
         assert!(after.contains("this press did not happen") && after.contains("already took a press") && after.contains("Do not press \"Etkinliği Sil\" again") && after.contains("not certain") && !after.contains("does not want"), "{after}");
         assert_eq!(refusal(Risk::Delete, 0, "Etkinliği Sil"), "refused by the phone: the owner does not want deleting here. Do not try again");
         assert_eq!(refusal(Risk::Send, 2, "Gönder"), unwanted(Risk::Send));
+    }
+
+    #[test]
+    fn whoever_did_not_answer_has_not_said_no() {
+        for (risk, times) in [(Risk::Send, 0), (Risk::Send, 2), (Risk::Delete, 0), (Risk::Delete, 1)] {
+            let told = unanswered(risk, times, "Gönder");
+            assert_ne!(told, unwanted(risk));
+            assert!(told.contains("none came") && told.contains("He did not say no") && told.contains("Do not press \"Gönder\" again") && !told.contains("does not want"), "{told}");
+            assert_eq!(told.contains("already took a press"), risk == Risk::Delete && times > 0, "{told}");
+        }
     }
 }

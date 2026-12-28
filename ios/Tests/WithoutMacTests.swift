@@ -59,6 +59,35 @@ struct WithoutMacTests {
         #expect(assistant.phase == .asking && assistant.inquiry == asked.job?.need)
     }
 
+    @Test("a question for whose answer nobody waits any more is gone, and a yes that comes too late is taken back")
+    func expired() throws {
+        func tell(_ line: String) throws { assistant.link.onMessage(try JSONDecoder().decode(FromMac.self, from: Data(line.utf8))) }
+        let question = #"{"type":"ask","question":"Göndereyim mi?","place":"Ali, WhatsApp","content":"Geliyorum","yes":"Gönder"}"#
+        let expired = #"{"type":"expired","about":"Göndereyim mi?\nAli, WhatsApp\nGeliyorum"}"#
+        defer { assistant.stop() }
+        try tell(#"{"type":"job","job":{"id":"2","request":"Deneme","steps":[]}}"#)
+        try tell(question)
+        #expect(assistant.phase == .asking && assistant.inquiry != nil)
+        try tell(#"{"type":"expired","about":"Sileyim mi?\nNotlar\nSil"}"#)
+        #expect(assistant.phase == .asking, "that was another question")
+        try tell(expired)
+        #expect(assistant.phase == .working && assistant.inquiry == nil && assistant.status == Assistant.unanswered)
+        // the finger was slower than the end of the question
+        assistant.answer(true)
+        #expect(assistant.phase == .working && assistant.status == Assistant.unanswered)
+        // and here the yes was on its way when the time was over
+        try tell(question)
+        assistant.answer(true)
+        #expect(assistant.status == "Tamam, yapıyorum")
+        try tell(expired)
+        #expect(assistant.phase == .working && assistant.status == Assistant.unanswered)
+        // whoever said no has heard already that it is not done
+        try tell(question)
+        assistant.answer(false)
+        try tell(expired)
+        #expect(assistant.status == "Peki, yapmıyorum")
+    }
+
     @Test("what the Mac told last can be read without it")
     func lastSeen() async throws {
         let file = KeptFile<[String]>("test-\(UUID().uuidString).json")
