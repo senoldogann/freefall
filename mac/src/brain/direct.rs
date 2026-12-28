@@ -3,10 +3,10 @@
 //! and what was said before is read from the cache at a twentieth of the price.
 
 use std::sync::OnceLock;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use anthropic::types::messages::{
-    Base64ImageSourceMediaType, CacheControl, ContentBlock, ContentBlockParam, EffortLevel, ImageBlockParam, JsonOutputFormat, Message, MessageCreateParams, MessageParam, MessageStreamEvent, OutputConfig, StopReason, TextBlockParam, Usage,
+    Base64ImageSourceMediaType, CacheControl, ContentBlock, ContentBlockParam, EffortLevel, ImageBlockParam, JsonOutputFormat, Message, MessageCreateParams, MessageParam, MessageStreamEvent, OutputConfig, StopReason, TextBlockParam,
 };
 use anthropic::{ApiError, CallError, Client, StreamError};
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
@@ -15,30 +15,25 @@ use tracing::subscriber::NoSubscriber;
 use tracing::{info, warn};
 
 use super::chat::PAUSES;
+use super::price::{Prices, length};
 use super::purse::{Held, Purse};
 use super::{BrainError, SILENCE, take_line, take_rest};
 use crate::core::provider::{self, Secret, Span, Trouble};
 
 /// The only place the key and the owner's words go to. No setting, message or variable of the system changes it.
 const ADDRESS: &str = "https://api.anthropic.com";
-/// Of one answer, what Claude thinks before it included.
+/// Tokens of one answer, what Claude thinks before it included.
 const LONGEST_ANSWER: u64 = 16_000;
 /// With less than this left there is no use in asking.
 const LEAST_ANSWER: u64 = 1_000;
 /// The most that a picture takes on Claude 4.7 and later (platform.claude.com, build-with-claude/vision, read 2026-12-28).
 const PICTURE: u64 = 4_784;
-/// What the server adds to a talk by itself. A guess, and only until the first answer tells the real number.
+/// What the server adds by itself to the instructions and to each message. A guess, and only until the next answer tells the real number.
 const ADDED: u64 = 1_000;
 /// For one answer from its first sign to its end. The server sends signs of life meanwhile, and those alone must not keep anybody waiting.
 const WHOLE_ANSWER: Duration = Duration::from_secs(300);
 
 type Stream = anthropic::streaming::MessageStream;
-
-/// Why there is no answer, and how many tokens it may have cost all the same.
-struct Lost {
-    error: BrainError,
-    counts: u64,
-}
 
 /// What `attend` tells of an answer.
 enum Heard {
@@ -62,6 +57,7 @@ struct Answer {
 pub struct Direct {
     client: Client,
     model: String,
+    prices: Prices,
     system: TextBlockParam,
     output: OutputConfig,
     purse: Purse,
@@ -80,6 +76,7 @@ impl Direct {
     }
 
     fn with(client: Client, model: &str, purse: &Purse, instructions: &str, schema: Option<&str>) -> Result<Self, BrainError> {
+        let prices = Prices::of(model).ok_or_else(|| BrainError::Refused("what this Claude costs is not known".into()))?;
         let output = OutputConfig::new().effort(EffortLevel::Low);
         let output = match schema {
             Some(schema) => {
@@ -91,12 +88,13 @@ impl Direct {
         Ok(Self {
             client,
             model: model.to_owned(),
+            prices,
             // the next request of the owner begins with the same instructions, whatever is said after them
             system: TextBlockParam::new(instructions).cache_control(CacheControl::ephemeral()),
             output,
             purse: purse.clone(),
             talk: Vec::new(),
-            size: ADDED + most(instructions) + schema.map_or(0, most),
+            size: most(instructions) + schema.map_or(0, most),
             answer: None,
             pending: String::new(),
         })
@@ -107,19 +105,21 @@ impl Direct {
         self.catch_up();
         self.break_off();
         self.pending.clear();
-        let size = self.size + most(message) + if picture.is_some() { PICTURE } else { 0 };
-        let held = self.purse.hold(size, LEAST_ANSWER, LONGEST_ANSWER).map_err(BrainError::Spent)?;
+        let size = self.size + ADDED + most(message) + if picture.is_some() { PICTURE } else { 0 };
+        let held = self.purse.hold(self.prices.question(size), self.prices.answer(size), LEAST_ANSWER, LONGEST_ANSWER).map_err(BrainError::Spent)?;
         let before = (self.talk.len(), std::mem::replace(&mut self.size, size));
         let picture = picture.map(|jpeg| ContentBlockParam::from(ImageBlockParam::from_bytes(jpeg, Base64ImageSourceMediaType::Jpeg)));
         self.talk.push(MessageParam::user([ContentBlockParam::text(message)].into_iter().chain(picture).collect::<Vec<_>>()));
         let params = MessageCreateParams::new(self.model.as_str(), self.talk.clone(), i64::try_from(held.answer).unwrap_or(i64::MAX))
             .system([self.system.clone()])
             .output_config(self.output.clone())
+            // whatever is set for the account, since elsewhere it costs more than the table says
+            .inference_geo("global")
             // the second mark, which the server sets at the end of the talk each time
             .cache_control(CacheControl::ephemeral());
         let longest = (held.answer, held.span);
         let (tell, heard) = unbounded_channel();
-        tokio::spawn(attend(self.client.clone(), params, self.purse.clone(), held, tell));
+        tokio::spawn(attend(self.client.clone(), params, self.prices, held, tell));
         self.answer = Some(Answer { heard, said: String::new(), before, longest });
         Ok(())
     }
@@ -202,7 +202,7 @@ impl Direct {
         let Some(answer) = &mut self.answer else { return Ok(()) };
         match &message.stop_reason {
             Some(StopReason::EndTurn | StopReason::StopSequence) => {
-                self.size = read(&message.usage) + written(&message.usage);
+                self.size = length(&message.usage);
                 // the server takes no text back that is empty, and the whole talk would be refused for it from then on
                 if message.content.iter().any(|block| matches!(block, ContentBlock::Text(block) if block.text.trim().is_empty())) {
                     self.break_off();
@@ -234,15 +234,20 @@ fn unheard<T: Future>(work: T) -> impl Future<Output = T::Output> {
 
 /// One question from its sending to the last sign of its answer. An answer that has begun is heard to its end, whether somebody still wants it or
 /// not: how much Claude thought for it is told at the end only, and it is short.
-async fn attend(client: Client, params: MessageCreateParams, purse: Purse, mut held: Held, tell: UnboundedSender<Heard>) {
+async fn attend(client: Client, params: MessageCreateParams, prices: Prices, mut held: Held, tell: UnboundedSender<Heard>) {
+    // but for the few bytes in which the library asks for a stream
+    let bytes_up = serde_json::to_vec(&params).map_or(0, |body| body.len());
+    let start = Instant::now();
     let begun = tokio::select! {
-        begun = send(&client, &params, &purse, held.counts) => begun,
-        () = tell.closed() => return,
+        begun = send(&client, &params, &mut held, bytes_up) => begun,
+        () = tell.closed() => {
+            info!(bytes_up, waited_ms = start.elapsed().as_millis(), cost = held.counts, "nobody waits for Claude any more");
+            return;
+        }
     };
-    let mut stream = match begun {
-        Ok(stream) => stream,
-        Err(Lost { error, counts }) => {
-            held.counts = counts;
+    let (mut stream, headers_ms) = match begun {
+        Ok(begun) => begun,
+        Err(error) => {
             drop(held);
             drop(tell.send(Heard::Failed(error)));
             return;
@@ -250,10 +255,13 @@ async fn attend(client: Client, params: MessageCreateParams, purse: Purse, mut h
     };
     held.count_all();
     let over = tokio::time::timeout(WHOLE_ANSWER, hear(&mut stream, &tell)).await.unwrap_or(Err(BrainError::Silent));
-    if let Ok(message) = &over {
-        let usage = &message.usage;
-        held.counts = read(usage) + written(usage);
-        info!(fresh = usage.input_tokens, to_cache = usage.cache_creation_input_tokens, from_cache = usage.cache_read_input_tokens, answered = usage.output_tokens, "Claude was asked directly");
+    match &over {
+        Ok(message) => {
+            let usage = &message.usage;
+            held.counts = prices.cost(usage);
+            info!(bytes_up, headers_ms, fresh = usage.input_tokens, to_cache = usage.cache_creation_input_tokens, from_cache = usage.cache_read_input_tokens, answered = usage.output_tokens, cost = held.counts, "Claude was asked directly");
+        }
+        Err(error) => warn!(%error, bytes_up, headers_ms, cost = held.counts, "Claude's answer broke off"),
     }
     // whoever hears the end may ask the next question at once
     drop(held);
@@ -274,12 +282,15 @@ async fn hear(stream: &mut Stream, tell: &UnboundedSender<Heard>) -> Result<Mess
     stream.message_so_far().cloned().ok_or_else(|| BrainError::Stopped("nothing came".into()))
 }
 
-/// Asks until there is an answer or a reason that waiting does not remove. `size` is that of the question.
-async fn send(client: &Client, params: &MessageCreateParams, purse: &Purse, size: u64) -> Result<Stream, Lost> {
-    let mut pauses = PAUSES.iter();
+/// Asks until there is an answer or a reason that waiting does not remove, and tells how many milliseconds its first sign took. What is held
+/// for the question counts at any moment what would be lost if nobody waited any more.
+async fn send(client: &Client, params: &MessageCreateParams, held: &mut Held, bytes_up: usize) -> Result<(Stream, u128), BrainError> {
+    let (question, mut pauses) = (held.counts, PAUSES.iter());
     loop {
+        held.counts = question;
+        let start = Instant::now();
         let error = match unheard(async { client.messages().create_stream(params).accumulate().await }).await {
-            Ok(stream) => return Ok(stream),
+            Ok(stream) => return Ok((stream, start.elapsed().as_millis())),
             Err(error) => error,
         };
         let is_unsent = error.is_connect();
@@ -295,13 +306,17 @@ async fn send(client: &Client, params: &MessageCreateParams, purse: &Purse, size
             _ => (BrainError::Stopped("the question could not be sent or its answer not be read".into()), false),
         };
         // whoever was reached and said nothing may have read all of it, and is paid for that
-        let counts = if is_unsent || matches!(error, BrainError::Status { .. }) { 0 } else { size };
-        let Some(pause) = pauses.next().filter(|_| may_pass) else { return Err(Lost { error, counts }) };
-        // this one counts at once, and what is held already is for the next try
-        if counts > 0 && let Err(span) = purse.hold(counts, 0, 0) {
-            return Err(Lost { error: BrainError::Spent(span), counts });
+        if is_unsent || matches!(error, BrainError::Status { .. }) {
+            held.counts = 0;
         }
-        warn!(%error, "asking Claude again");
+        let cost = held.counts;
+        let again = pauses.next().filter(|_| may_pass).map(|pause| held.count_lost().map(|()| pause));
+        warn!(%error, bytes_up, waited_ms = start.elapsed().as_millis(), cost, is_asked_again = matches!(again, Some(Ok(_))), "Claude did not answer");
+        let pause = match again {
+            Some(Ok(pause)) => pause,
+            Some(Err(span)) => return Err(BrainError::Spent(span)),
+            None => return Err(error),
+        };
         let asked = match error.trouble() {
             Trouble::Wait { seconds: Some(seconds) } => Duration::from_secs(seconds),
             _ => *pause,
@@ -369,14 +384,6 @@ fn most(text: &str) -> u64 {
     text.len() as u64
 }
 
-fn read(usage: &Usage) -> u64 {
-    [Some(usage.input_tokens), usage.cache_creation_input_tokens, usage.cache_read_input_tokens].into_iter().flatten().filter_map(|tokens| u64::try_from(tokens).ok()).sum()
-}
-
-fn written(usage: &Usage) -> u64 {
-    u64::try_from(usage.output_tokens).unwrap_or_default()
-}
-
 #[cfg(test)]
 mod tests {
     use std::io::Write;
@@ -389,7 +396,7 @@ mod tests {
     use tokio::task::{JoinHandle, JoinSet};
     use tracing_subscriber::fmt::MakeWriter;
 
-    use super::super::purse::Limits;
+    use super::super::purse::{DOLLAR, Limits};
     use super::*;
     use crate::core::provider::SONNET;
 
@@ -505,17 +512,23 @@ mod tests {
 
     /// What was read fresh, written to the cache and read from it.
     const READ: [u64; 3] = [3, 400, 2000];
-    /// The same with the answer of `says`.
-    const ONE: u64 = READ[0] + READ[1] + READ[2] + 9;
+    /// What Sonnet costs for that with the answer of `says`, in billionths of a dollar.
+    const ONE: u64 = 3 * 2_000 + 400 * 2_500 + 2_000 * 100 + 9 * 10_000;
+    /// The longest answer of Sonnet.
+    const LONGEST: u64 = LONGEST_ANSWER * 10_000;
 
-    /// The most that a first question with these words can take.
-    fn size_of(words: &str) -> u64 {
-        ADDED + most(RULES) + most(words)
+    /// The most that a first question with these words can cost Sonnet.
+    fn price_of(words: &str) -> u64 {
+        (ADDED + most(RULES) + most(words)) * 2_500
+    }
+
+    fn beginning(thought: &str, texts: &[&str]) -> Vec<Value> {
+        beginning_with(READ, thought, texts)
     }
 
     /// A thought, as the server gives it: sealed and without its words, and with something in it that nobody here knows. Then these texts.
-    fn beginning(thought: &str, texts: &[&str]) -> Vec<Value> {
-        let usage = json!({ "input_tokens": READ[0], "cache_creation_input_tokens": READ[1], "cache_read_input_tokens": READ[2], "output_tokens": 1 });
+    fn beginning_with(read: [u64; 3], thought: &str, texts: &[&str]) -> Vec<Value> {
+        let usage = json!({ "input_tokens": read[0], "cache_creation_input_tokens": read[1], "cache_read_input_tokens": read[2], "output_tokens": 1 });
         let mut events = vec![
             json!({ "type": "message_start", "message": { "id": "msg_1", "type": "message", "role": "assistant", "model": SONNET, "content": [], "stop_reason": null, "stop_sequence": null, "usage": usage } }),
             json!({ "type": "content_block_start", "index": 0, "content_block": { "type": "thinking", "thinking": "", "signature": "", "later": "kept" } }),
@@ -529,7 +542,11 @@ mod tests {
     }
 
     fn ended(thought: &str, texts: &[&str], stop: &str, output: u64) -> Play {
-        let mut events = beginning(thought, texts);
+        ended_with(READ, thought, texts, stop, output)
+    }
+
+    fn ended_with(read: [u64; 3], thought: &str, texts: &[&str], stop: &str, output: u64) -> Play {
+        let mut events = beginning_with(read, thought, texts);
         events.extend([
             json!({ "type": "content_block_stop", "index": 1 }),
             json!({ "type": "message_delta", "delta": { "stop_reason": stop, "stop_sequence": null }, "usage": { "output_tokens": output } }),
@@ -543,11 +560,22 @@ mod tests {
     }
 
     fn plenty() -> Purse {
-        Purse::new(Limits { request: 1_000_000, day: 10_000_000 }, 0)
+        Purse::new(Limits { request: 100 * DOLLAR, day: 1_000 * DOLLAR }, 0)
     }
 
     fn talk(client: Client, purse: &Purse) -> Direct {
         Direct::with(client, SONNET, purse, RULES, None).expect("a talk")
+    }
+
+    /// What a line of the log says about this.
+    fn number(line: &str, name: &str) -> u128 {
+        let told = line.split(&format!(" {name}=")).nth(1).and_then(|rest| rest.split_whitespace().next()?.parse().ok());
+        told.unwrap_or_else(|| panic!("no {name}: {line}"))
+    }
+
+    /// How much of a question the log tells.
+    fn sent(question: &Question) -> u128 {
+        (question.body.len() - ",\"stream\":true".len()) as u128
     }
 
     async fn lines(claude: &mut Direct) -> Vec<String> {
@@ -585,6 +613,7 @@ mod tests {
             // one mark behind the instructions, one that the server sets at the end of the talk, and none that would have to move
             assert_eq!((&body["system"][0]["text"], &body["system"][0]["cache_control"], &body["cache_control"]), (&json!(RULES), &mark, &mark));
             assert!(!question.raw("messages").contains("cache_control"));
+            assert_eq!(body["inference_geo"], "global", "the prices are those for that");
             assert_eq!(body["messages"].as_array().map(Vec::len), Some(2 * number + 1));
         }
         let last = asked[9].json();
@@ -645,7 +674,7 @@ mod tests {
         tokio::time::sleep(Duration::from_millis(200)).await;
         claude.ask("iki", None).expect("asked");
         assert_eq!(lines(&mut claude).await, ["done"]);
-        assert_eq!(purse.used(), size_of("bir") + ONE, "the first may have been read and paid for");
+        assert_eq!(purse.used(), price_of("bir") + ONE, "the first may have been read and paid for");
         let asked = asked.await.expect("the first one was hung up on");
         assert_grown(&asked[0], &asked[1]);
         assert_eq!(asked[1].json()["messages"].as_array().map(Vec::len), Some(2));
@@ -739,16 +768,16 @@ mod tests {
             let told = tokio::time::timeout(10 * PATIENCE, claude.next_line()).await.expect("in time");
             assert!(matches!(told, Err(BrainError::Silent)), "{told:?}");
             // how much was thought nobody told, so it counts as the most that was allowed
-            assert_eq!(purse.used(), size_of(WORDS) + if is_begun { LONGEST_ANSWER } else { 0 });
+            assert_eq!(purse.used(), price_of(WORDS) + if is_begun { LONGEST } else { 0 });
             assert_eq!(asked.await.expect("it is hung up on").len(), 1, "it is not asked twice for that");
         }
     }
 
     #[tokio::test]
     async fn at_the_limit_nothing_more_is_asked() {
-        // enough for one answer and not for the question after it
-        let nearly = ONE + 1_500;
-        for (limits, before, span) in [(Limits { request: nearly, day: 1_000_000 }, 0, Span::Request), (Limits { request: 1_000_000, day: 500_000 + nearly }, 500_000, Span::Day)] {
+        // enough for one question with a short answer and not for the one after it
+        let nearly = price_of("bir") + 1_200 * 10_000;
+        for (limits, before, span) in [(Limits { request: nearly, day: DOLLAR }, 0, Span::Request), (Limits { request: DOLLAR, day: DOLLAR + nearly }, DOLLAR, Span::Day)] {
             let purse = Purse::new(limits, before);
             let (client, asked) = server(vec![says("look")]).await;
             let mut claude = talk(client, &purse);
@@ -759,15 +788,111 @@ mod tests {
             assert!(matches!(&error, BrainError::Spent(told) if *told == span) && error.trouble() == Trouble::Spent(span), "{error}");
             assert_eq!((purse.used(), claude.next_line().await.expect("nothing comes")), (ONE, None));
             let asked = asked.await.expect("asked");
-            let longest = asked[0].json()["max_tokens"].as_u64().expect("a number");
-            assert!(asked.len() == 1 && (LEAST_ANSWER..nearly).contains(&longest), "an answer is no longer than what is left: {longest}");
+            assert_eq!((asked.len(), &asked[0].json()["max_tokens"]), (1, &json!(1_200)), "an answer is no longer than what is left");
         }
+    }
+
+    #[tokio::test]
+    async fn a_talk_of_ten_questions_costs_what_the_page_says() {
+        // the first question goes into the cache, and each later one reads what was there and adds a hundred
+        let read = |number: u64| if number == 0 { [3, 900, 0] } else { [3, 100, 800 + 100 * number] };
+        let (client, _) = server((0..10).map(|number| ended_with(read(number), "a-thought", &["look"], "end_turn", 20)).collect()).await;
+        let purse = plenty();
+        let mut claude = talk(client, &purse);
+        for number in 0..10 {
+            let before = purse.used();
+            claude.ask(&format!("Sayfa {number}"), None).expect("asked");
+            // how long the talk is by now the server has told, the thoughts in it included
+            let talk = if number == 0 { most(RULES) } else { read(number - 1).iter().sum::<u64>() + 20 };
+            assert_eq!(purse.used() - before, (talk + ADDED + most("Sayfa 0")) * 2_500 + LONGEST, "all of it into the cache, and the longest answer: {number}");
+            assert_eq!(lines(&mut claude).await, ["look"]);
+        }
+        // $2.00, $2.50, $0.10 and $10.00 for a million: 30 fresh ones $0.00006, 1,800 into the cache $0.0045, 11,700 from it $0.00117, 200 answered $0.002
+        assert_eq!(purse.used(), 7_730_000, "$0.00773");
+    }
+
+    #[tokio::test]
+    async fn a_claude_without_a_price_is_not_asked() {
+        let (client, asked) = server(Vec::new()).await;
+        let error = Direct::with(client, "claude-sonnet-9", &plenty(), RULES, None).err().expect("nobody knows what it costs");
+        assert!(matches!(error, BrainError::Refused(_)), "{error}");
+        assert!(asked.await.expect("nobody came").is_empty());
+    }
+
+    #[tokio::test]
+    async fn the_log_tells_a_slow_line_from_a_slow_model() {
+        let paper = Paper::default();
+        let _guard = tracing::subscriber::set_default(paper.clone().log());
+        // the headers come at once, and the answer after a while
+        let Play::Says(whole) = says("look") else { panic!("it is said") };
+        let (headers, rest) = whole.split_at(whole.find("event: ").expect("the first event"));
+        let (client, asked) = server(vec![Play::Pauses(headers.into(), rest.into())]).await;
+        let (mut claude, start) = (talk(client, &plenty()), Instant::now());
+        claude.ask(WORDS, Some(&[7; 5_000])).expect("asked");
+        assert_eq!(lines(&mut claude).await, ["look"]);
+        let whole = start.elapsed().as_millis();
+        let told = paper.line("asked directly").await;
+        assert!(number(&told, "headers_ms") + PAUSE.as_millis() / 2 < whole, "{whole}: {told}");
+        assert_eq!((number(&told, "cost"), number(&told, "bytes_up")), (ONE.into(), sent(&asked.await.expect("asked")[0])));
+
+        let (client, asked) = server_with(vec![Play::Hangs(String::new())], PAUSE).await;
+        let mut claude = talk(client, &plenty());
+        claude.ask(WORDS, None).expect("asked");
+        claude.next_line().await.expect_err("silent");
+        let told = paper.line("did not answer").await;
+        assert!(number(&told, "waited_ms") >= PAUSE.as_millis() && told.contains("is_asked_again=false"), "{told}");
+        assert_eq!((number(&told, "cost"), number(&told, "bytes_up")), (price_of(WORDS).into(), sent(&asked.await.expect("asked")[0])));
+    }
+
+    #[tokio::test]
+    async fn every_try_that_is_lost_counts() {
+        // it is reached and hangs up without a word
+        let lost = || Play::Says(String::new());
+        let (client, _) = server(vec![lost(), says("look")]).await;
+        let purse = plenty();
+        let mut claude = talk(client, &purse);
+        claude.ask(WORDS, None).expect("asked");
+        assert_eq!(lines(&mut claude).await, ["look"]);
+        assert_eq!(purse.used(), price_of(WORDS) + ONE);
+
+        let (client, asked) = server(vec![lost(), lost(), lost()]).await;
+        let purse = plenty();
+        let mut claude = talk(client, &purse);
+        claude.ask(WORDS, None).expect("asked");
+        assert_eq!(claude.next_line().await.expect_err("nothing").trouble(), Trouble::Unreachable);
+        assert_eq!((purse.used(), asked.await.expect("asked").len()), (3 * price_of(WORDS), 3));
+
+        // here there is not enough for a second try
+        let paper = Paper::default();
+        let _guard = tracing::subscriber::set_default(paper.clone().log());
+        let (client, asked) = server(vec![lost()]).await;
+        let purse = Purse::new(Limits { request: price_of(WORDS) + LEAST_ANSWER * 10_000, day: DOLLAR }, 0);
+        let mut claude = talk(client, &purse);
+        claude.ask(WORDS, None).expect("asked");
+        assert!(matches!(claude.next_line().await, Err(BrainError::Spent(Span::Request))));
+        assert_eq!((purse.used(), asked.await.expect("asked").len()), (price_of(WORDS), 1));
+        assert!(paper.line("did not answer").await.contains("is_asked_again=false"));
+    }
+
+    #[tokio::test]
+    async fn whoever_goes_while_a_busy_server_is_given_time_pays_nothing() {
+        let paper = Paper::default();
+        let _guard = tracing::subscriber::set_default(paper.clone().log());
+        let busy = reply("429 Too Many Requests", "retry-after: 5\r\n", &error("rate_limit_error", "private").to_string());
+        let (client, _) = server(vec![busy]).await;
+        let purse = plenty();
+        let mut claude = talk(client, &purse);
+        claude.ask(WORDS, None).expect("asked");
+        assert!(paper.line("did not answer").await.contains("is_asked_again=true"));
+        drop(claude);
+        assert_eq!(number(&paper.line("nobody waits").await, "cost"), 0);
+        assert_eq!(purse.used(), 0);
     }
 
     #[tokio::test]
     async fn an_answer_that_the_limit_cuts_off_says_so_and_ends_before_the_half_line() {
         let (client, asked) = server(vec![ended("a", &["open \"Notlar\"\ntap \"Hepsini"], "max_tokens", 2_000)]).await;
-        let mut claude = talk(client, &Purse::new(Limits { request: 4_000, day: 1_000_000 }, 0));
+        let mut claude = talk(client, &Purse::new(Limits { request: price_of("bir") + 2_000 * 10_000, day: DOLLAR }, 0));
         claude.ask("bir", None).expect("asked");
         assert_eq!(claude.next_line().await.expect("a line").as_deref(), Some("open \"Notlar\""));
         assert!(matches!(claude.next_line().await, Err(BrainError::Spent(Span::Request))));
@@ -801,10 +926,10 @@ mod tests {
         claude.ask(WORDS, None).expect("asked");
         assert_eq!(claude.next_line().await.expect("a line").as_deref(), Some("look"));
         drop(claude);
-        assert_eq!(purse.used(), size_of(WORDS) + LONGEST_ANSWER, "as much as it may become");
+        assert_eq!(purse.used(), price_of(WORDS) + LONGEST, "as much as it may become");
         asked.await.expect("asked");
         tokio::time::sleep(PAUSE).await;
-        assert_eq!(purse.used(), READ.iter().sum::<u64>() + 700);
+        assert_eq!(purse.used(), ONE - 9 * 10_000 + 700 * 10_000);
     }
 
     #[tokio::test]
@@ -837,6 +962,29 @@ mod tests {
     #[derive(Clone, Default)]
     struct Paper(Arc<Mutex<Vec<u8>>>);
 
+    impl Paper {
+        fn log(self) -> impl tracing::Subscriber + Send + Sync {
+            tracing_subscriber::fmt().with_max_level(tracing::Level::TRACE).with_writer(self).with_ansi(false).finish()
+        }
+
+        /// The first line with these words, as soon as it is written.
+        async fn line(&self, words: &str) -> String {
+            let written = async {
+                loop {
+                    if let Some(line) = self.text().lines().find(|line| line.contains(words)) {
+                        return line.to_owned();
+                    }
+                    tokio::time::sleep(Duration::from_millis(5)).await;
+                }
+            };
+            tokio::time::timeout(Duration::from_secs(4), written).await.expect("it is written")
+        }
+
+        fn text(&self) -> String {
+            String::from_utf8(self.0.lock().expect("paper").clone()).expect("text")
+        }
+    }
+
     impl Write for Paper {
         fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
             self.0.lock().expect("paper").extend_from_slice(bytes);
@@ -859,9 +1007,8 @@ mod tests {
     #[tokio::test]
     async fn nothing_that_was_said_is_in_any_log() {
         let paper = Paper::default();
-        let log = tracing_subscriber::fmt().with_max_level(tracing::Level::TRACE).with_writer(paper.clone()).with_ansi(false).finish();
         // the runtime of a test has one thread, so this holds for what it spawns, too
-        let _guard = tracing::subscriber::set_default(log);
+        let _guard = tracing::subscriber::set_default(paper.clone().log());
         let busy = reply("529 Overloaded", "", &error("overloaded_error", WORDS).to_string());
         let (client, _) = server(vec![busy, says("say \"Halana yazdım\""), reply("401 Unauthorized", "", &error("authentication_error", KEY).to_string())]).await;
         let mut claude = talk(client, &plenty());
@@ -869,8 +1016,8 @@ mod tests {
         assert_eq!(lines(&mut claude).await, ["say \"Halana yazdım\""]);
         claude.ask(WORDS, None).expect("asked");
         claude.next_line().await.expect_err("refused");
-        let log = String::from_utf8(paper.0.lock().expect("paper").clone()).expect("text");
-        assert!(log.contains("asking Claude again") && log.contains("from_cache=2000"), "it does listen: {log}");
+        let log = paper.text();
+        assert!(log.contains("is_asked_again=true") && log.contains("from_cache=2000"), "it does listen: {log}");
         assert!(!log.contains("Hala") && !log.contains(KEY) && !log.contains(RULES) && !log.contains("a-thought"), "{log}");
     }
 }

@@ -6,6 +6,8 @@ mod claude;
 #[cfg(feature = "direct")]
 mod direct;
 #[cfg(feature = "direct")]
+mod price;
+#[cfg(feature = "direct")]
 mod purse;
 
 use std::time::Duration;
@@ -18,7 +20,7 @@ use crate::core::provider::{Choice, Secret, Trouble};
 pub use chat::{Endpoint, models};
 pub use claude::sign_in;
 #[cfg(feature = "direct")]
-pub use purse::{Limits, Purse};
+pub use purse::{DOLLAR, Limits, Purse};
 
 /// A model that thinks still sends signs of life; without any for this long it will not answer any more.
 const SILENCE: Duration = Duration::from_secs(25);
@@ -43,7 +45,7 @@ pub enum BrainError {
     Costs(String),
     /// A limit of ours, set by whoever asks. The question was not sent, or its answer had to end.
     #[cfg(feature = "direct")]
-    #[error("the tokens for this {} are used up", .0.name())]
+    #[error("the money for this {} is used up", .0.name())]
     Spent(crate::core::provider::Span),
 }
 

@@ -43,16 +43,30 @@ All pages are on platform.claude.com/docs/en and were read on 2026-12-28.
    would lose its thought each time, because our agent asks the next question as soon as it has read the line it needs. The agent does not wait for that. A
    question whose answer has not begun is hung up on.
 4. **The purse** (`mac/src/brain/purse.rs`): a limit for one request of the owner and one for the day, both given by whoever starts it, shared by everybody who
-   thinks about that request. Before each question the most it can take is held: one token for each byte that is new, 4,784 for a picture, and the answer, which is
-   not allowed to be longer than what is left. When the answer is over, the server's own numbers count. If the line breaks in the middle of an answer, all that was
-   held counts. A question that got lost before its answer began counts without an answer, one that was refused or never sent not at all.
-5. **All kinds of tokens count alike.** So the limit is no sum of money: most tokens of a long request are read from the cache and cost little. Every answer
-   writes the four numbers into the log, from which the cost can be worked out.
+   thinks about that request. It counts money, in billionths of a dollar and without tax: that is what the owner can agree to, and on Sonnet 5.6 a token of an
+   answer costs a hundred times as much as one read from the cache. Before each question the dearest it can become is held: one token for each byte that is new,
+   4,784 for a picture, 1,000 for what the server adds, all of the talk written to the cache, and the answer, which is not allowed to be longer than what is left.
+   When the answer is over, the cost of the server's own numbers counts. If the line breaks in the middle of an answer, all that was held counts. A question that
+   got lost before its answer began counts without an answer, one that was refused or never sent not at all. Because so much is held, a limit below about two of
+   the longest answers (16,000 tokens, $0.16 on Sonnet 5.6) ends a request that has cost next to nothing.
+5. **The prices** (`mac/src/brain/price.rs`) are one table for the three Claudes that can be chosen, from `about-claude/pricing`. Any other cannot be asked. Haiku
+   5.5 costs five times as much for a question of more than 100,000 tokens, those from the cache included, and so does the answer to it.
+   An account may be set to work in the USA only, which costs a tenth more (`manage-claude/data-residency`). So every question says `inference_geo: global`, which
+   is what an account does if nothing is set; one that forbids it refuses the question. Prices agreed with Anthropic for one customer are not known here.
+6. **The log** has only numbers for each question: the bytes that went up, the time until the headers came, the tokens of each kind and the cost. A question that
+   got no answer leaves the bytes and the time, too.
 
 ## What is not known
 
-- Whether the real server takes the talk after an answer that was broken off. One question with a key shows it.
-- Whether the cache is hit: `from_cache` in the log.
+To be looked at with the first real questions:
+
+- Whether the real server takes the talk after an answer that was broken off: ask, break off after the first line, ask again; a 400 would say no.
+- Whether the cache is hit: `from_cache` in the log is above zero from the second question on.
+
+And beside them:
+
+- Whether `cost` is what the account is charged: the page of the account shows it.
+- Whether 1,000 tokens are enough for what the server adds by itself. If not, more is counted than was held.
 - How a refused question is billed. Some refusals are (`build-with-claude/refusals-and-fallback`); what the server tells counts.
 - How long the way there is on mobile data. The whole talk goes up again with every question, pictures included. The server can keep it
   (`message-threads`, a beta), which was not built.

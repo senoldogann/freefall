@@ -78,7 +78,7 @@ impl Provider {
     }
 }
 
-/// What a limit of tokens is for.
+/// What a limit of ours is for.
 #[cfg(feature = "direct")]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Span {
@@ -114,7 +114,7 @@ pub enum Trouble {
     Absent,
     /// It would have to be paid for, although the owner chose his plan.
     Costs,
-    /// As many tokens are used as may be. That is a limit of ours and not of the provider's.
+    /// As much is spent as may be. That is a limit of ours and not of the provider's.
     #[cfg(feature = "direct")]
     Spent(Span),
 }
