@@ -49,6 +49,19 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
                     // what has not come by now is not waited for once more
                     self.moving = None;
                 }
+                // somebody his contacts do not know is searched once in the app, and only where it has no search its list is gone through
+                let has_search = self.now.items.iter().any(|item| item.role == Role::Search);
+                if (may_go_back || has_search) && self.strangers.contains(name) {
+                    match self.search_a_stranger(name).await {
+                        Ok(Some(item)) => return Ok(item),
+                        Ok(None) => {
+                            self.steps.push(Step::Missed(name.clone()));
+                            return refuse(format!("neither the contacts this phone may look into nor the search of {} have anybody called \"{name}\"; end with fail and say that nobody of that name was found", self.now.app));
+                        }
+                        Err(Stop::Refused(_)) => {}
+                        Err(stop) => return Err(stop),
+                    }
+                }
                 if may_go_back && let Some(item) = self.further_back(name, |_, _| true).await? {
                     return Ok(item);
                 }
@@ -64,6 +77,17 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
                 }
             }
         }
+    }
+
+    /// For somebody the contacts do not know: the app's own search is tried once for that name instead of its list being walked.
+    /// The same words are not searched twice; another spelling is another search.
+    async fn search_a_stranger(&mut self, name: &str) -> Result<Option<Item>, Stop> {
+        if self.searches.iter().any(|(app, words)| *app == self.now.bundle_id && *words == fold(name)) {
+            return Ok(None);
+        }
+        self.search_here(name).await?;
+        self.rest().await?;
+        self.appears(name, Duration::ZERO).await
     }
 
     /// An app opens where it was left, so its first page may be a few steps back.

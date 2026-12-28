@@ -10,6 +10,7 @@ use crate::core::action::Direction;
 use crate::core::atlas::Step;
 use crate::core::ledger::State;
 use crate::core::screen::{self, HOME_SCREEN, Role, Screen};
+use crate::core::words::fold;
 use crate::core::{guard, links, prompt};
 use crate::phone::{PhoneError, Spot};
 use crate::ports::{Device, Mind};
@@ -68,9 +69,15 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         if let Some(link) = links::search(&app.bundle_id, words) {
             self.open(name, Some(&link)).await?;
             self.await_results(words);
+            self.searches.push((app.bundle_id, fold(words)));
             return Ok(());
         }
         self.open(name, None).await?;
+        self.search_here(words).await
+    }
+
+    /// The app's own search: the field, the words, and the results. The words are remembered, so the same are not written twice.
+    pub(super) async fn search_here(&mut self, words: &str) -> Result<(), Stop> {
         let mut item = match self.way_to_search().await {
             // it calls itself something else, or came only while the pages before it were being closed
             Err(Stop::Refused(why)) => self.now.items.iter().find(|item| item.role == Role::Search).cloned().ok_or(Stop::Refused(why))?,
@@ -86,6 +93,7 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         // nothing is sent or ordered by searching, whatever the field calls itself
         self.phone.press_return().await?;
         self.await_results(words);
+        self.searches.push((self.now.bundle_id.clone(), fold(words)));
         // whoever goes back for a name now leaves what was found
         self.is_just_opened = false;
         Ok(())
