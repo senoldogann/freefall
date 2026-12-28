@@ -16,7 +16,7 @@ struct TrustPage: View {
         }
         .navigationDestination(for: TrustPlace.self) { place in
             switch place {
-            case .table: TrustTableScreen(mode: assistant.trust.current(at: .now).mode.shown)
+            case .table: TrustTableScreen(mode: assistant.trust.current(at: .now).mode)
             }
         }
         .alert("Bu izin verilmedi", isPresented: .constant(problem != nil), presenting: problem) { _ in
@@ -26,14 +26,14 @@ struct TrustPage: View {
 
     private var actions: TrustActions {
         TrustActions(
-            choose: { choose(Trust.Mode($0)) },
+            choose: choose,
             giveFullTrust: { choose(.full) },
             endFullTrust: { assistant.trust = assistant.trust.with(.smart, until: nil) },
             letOpen: letOpen
         )
     }
 
-    private func choose(_ mode: Trust.Mode) {
+    private func choose(_ mode: TrustMode) {
         guard mode == .full else { return assistant.trust = assistant.trust.with(mode, until: nil) }
         Task {
             guard await isOwner(why: "Sormadan iş yapmama izin vermek için") else { return }
@@ -70,7 +70,7 @@ private extension TrustSpan {
 
 private extension TrustState {
     init(_ trust: Trust) {
-        self.init(mode: trust.mode.shown, end: trust.until.map(Trust.time), opensWhenAsked: trust.opensWhenAsked == true)
+        self.init(mode: trust.mode, end: trust.until.map(Trust.time), opensWhenAsked: trust.opensWhenAsked == true)
     }
 }
 
@@ -80,24 +80,4 @@ extension Trust {
 
     /// "14.30'a kadar" without the case ending, which would have to follow the sound of the number.
     var end: String { until.map { "bitiş \(Self.time($0))" } ?? "sen bitirene kadar" }
-}
-
-extension Trust.Mode {
-    var name: String { shown.name }
-
-    fileprivate var shown: TrustMode {
-        switch self {
-        case .ask: .ask
-        case .smart: .smart
-        case .full: .full
-        }
-    }
-
-    fileprivate init(_ shown: TrustMode) {
-        self = switch shown {
-        case .ask: .ask
-        case .smart: .smart
-        case .full: .full
-        }
-    }
 }

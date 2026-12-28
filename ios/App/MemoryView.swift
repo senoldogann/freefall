@@ -12,7 +12,7 @@ struct MemoryView: View {
     var body: some View {
         let state = memory.state(isMacThere: isMacThere, search: search)
         Searchable(isEmpty: state.entries.isEmpty, search: $search, prompt: "Hafızada ara") { MemoryScreen(state: state, actions: memory.actions(doomed: $doomed)) }
-            .modifier(LockedQuestion(doomed: $doomed, forget: memory.forget))
+            .modifier(Removal(title: "Kilitlemiştin, yine de unutayım mı?", word: "Unut", doomed: $doomed, name: \.text, remove: memory.forget))
             .navigationDestination(for: MemoryPlace.self) { place in
                 switch place {
                 case let .entry(entry): MemoryDetail(touched: entry, memory: memory, isMacThere: isMacThere)
@@ -23,15 +23,15 @@ struct MemoryView: View {
     }
 }
 
-/// The same on its own, for whoever asks what is known about him.
-struct MemorySheet: View {
-    let memory: Memory
-    let isMacThere: Bool
+/// A page on its own over the first one, with a way to close it; the page is handed that way, for whoever must close
+/// it from inside.
+struct PageSheet<Page: View>: View {
+    @ViewBuilder let page: (@escaping () -> Void) -> Page
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         NavigationStack {
-            MemoryView(memory: memory, isMacThere: isMacThere)
+            page { dismiss() }
                 .toolbar {
                     ToolbarItem(placement: .topBarTrailing) { CloseButton { dismiss() } }
                 }
@@ -64,7 +64,7 @@ private struct MemoryKindPage: View {
 
     var body: some View {
         MemoryKindScreen(kind: kind, state: memory.state(isMacThere: isMacThere, search: search), actions: memory.actions(doomed: $doomed))
-            .modifier(LockedQuestion(doomed: $doomed, forget: memory.forget))
+            .modifier(Removal(title: "Kilitlemiştin, yine de unutayım mı?", word: "Unut", doomed: $doomed, name: \.text, remove: memory.forget))
             .searchable(text: $search, prompt: "Ara")
             .scrollDismissesKeyboard(.immediately)
     }
@@ -104,7 +104,7 @@ private struct MemoryDetail: View {
             }
             // what he is writing stays
             .onChange(of: entry.text) { old, now in if text == old { text = now } }
-            .modifier(LockedQuestion(doomed: $doomed, forget: forgetNow))
+            .modifier(Removal(title: "Kilitlemiştin, yine de unutayım mı?", word: "Unut", doomed: $doomed, name: \.text, remove: forgetNow))
     }
 
     private var row: Remembered? { memory.row(touched.id) }
@@ -131,19 +131,6 @@ private struct MemoryDetail: View {
     }
 }
 
-/// He locked it so that it does not get lost, so he is asked first.
-private struct LockedQuestion: ViewModifier {
-    @Binding var doomed: MemoryEntry?
-    let forget: (MemoryEntry) -> Void
-
-    func body(content: Content) -> some View {
-        content.alert("Kilitlemiştin, yine de unutayım mı?", isPresented: Binding { doomed != nil } set: { if !$0 { doomed = nil } }, presenting: doomed) { entry in
-            Button("Unut", role: .destructive) { forget(entry) }
-            Button("Vazgeç", role: .cancel) {}
-        } message: { Text($0.text) }
-    }
-}
-
 private struct ForgettingPage: View {
     let memory: Memory
     let isMacThere: Bool
@@ -166,7 +153,7 @@ private struct ForgettingPage: View {
 
 private extension Memory {
     func state(isMacThere: Bool, search: String) -> MemoryState {
-        MemoryState(isMacThere: isMacThere, entries: chapters.flatMap(\.rows).map(\.entry), search: search)
+        MemoryState(isMacThere: isMacThere, entries: rows.map(\.entry), search: search)
     }
 
     /// For a list: what is locked is asked about first.
@@ -181,7 +168,7 @@ private extension Memory {
     func lock(_ entry: MemoryEntry, _ isLocked: Bool) { if let row = row(entry.id) { lock(row, isLocked) } }
     func forget(_ entry: MemoryEntry) { if let row = row(entry.id) { forget(row) } }
 
-    func row(_ id: Remembered.ID) -> Remembered? { chapters.lazy.flatMap(\.rows).first { $0.id == id } }
+    func row(_ id: Remembered.ID) -> Remembered? { rows.first { $0.id == id } }
 }
 
 private extension Remembered {
@@ -202,15 +189,3 @@ private extension Remembered.Kind {
         }
     }
 }
-
-#if DEBUG
-#Preview {
-    let memory = Memory()
-    memory.show([
-        Remembered(id: "fact:1", kind: .person, text: "Annem dediğin kişi Fatma Hanım; ona hep WhatsApp'tan yazıyorsun.", reason: "16 Aralık'ta dedin: “annem dediğim rehberde Fatma Hanım”", isLocked: true),
-        Remembered(id: "fact:3", kind: .wish, text: "Kahveyi sütlü içiyorsun.", reason: "25 Aralık'ta sen yazdın.", isLocked: false),
-        Remembered(id: "habit:1", kind: .habit, text: "WhatsApp'tan …'ye … yaz", reason: "En son 25 Aralık'ta işe yaradı.", isLocked: nil),
-    ])
-    return MemorySheet(memory: memory, isMacThere: true).modifier(Dressed())
-}
-#endif

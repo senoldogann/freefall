@@ -231,9 +231,6 @@ final class Link {
     var onChange: (Bool) -> Void = { _ in }
     var onReplacement: () -> Void = {}
     private(set) var pairingID = UUID()
-    /// A version mismatch is only a hint, not proof of who answered.
-    private(set) var secureVersionMismatch = false
-
     private var storedKey = Key.read()
     private var key: Key? { storedKey.key }
     var pairing: MacPairing { storedKey.pairing }
@@ -252,9 +249,6 @@ final class Link {
     private var checkEnds = ContinuousClock.now
     /// Notes from before the Mac was there.
     private var unsaid: [ToMac] = []
-
-    /// Only what is heard while he waits says why nobody comes in: the Mac may have been updated since the last time.
-    func forgetMismatch() { secureVersionMismatch = false }
 
     var isPaired: Bool { key != nil }
     var isConnected: Bool { mac != nil }
@@ -297,7 +291,6 @@ final class Link {
 
     func isPaired(with other: Key) -> Bool { key == other }
 
-    @discardableResult
     func replace(with new: Key) -> Bool {
         guard key != new else { return true }
         guard new.save() else { return false }
@@ -315,7 +308,6 @@ final class Link {
         storedKey = (new, .paired)
         pairingID = UUID()
         hasToldApps = false
-        secureVersionMismatch = false
         unsaid.removeAll()
         UserDefaults.standard.removeObject(forKey: Self.addressKey)
         retired.forEach { $0.hangUp() }
@@ -460,7 +452,6 @@ final class Link {
         hasToldApps = false
         check?.cancel()
         check = nil
-        secureVersionMismatch = false
         last?.hangUp()
         onChange(true)
         guard mac === caller else { return }
@@ -494,10 +485,7 @@ final class Link {
         guard isPending(caller), let key, let digest = caller.helloDigest else { throw SecureRecords.Failure.authentication }
         let message = try JSONDecoder().decode(FromMac.self, from: line)
         guard message.type == .hello else { throw SecureRecords.Failure.authentication }
-        guard message.secureVersion == CompanionProof.version else {
-            if mac == nil { secureVersionMismatch = true }
-            throw SecureRecords.Failure.authentication
-        }
+        guard message.secureVersion == CompanionProof.version else { throw SecureRecords.Failure.authentication }
         guard let theirs = message.nonce, let proof = message.proof else { throw SecureRecords.Failure.authentication }
         let (reply, records) = try key.protect(app: caller.nonce, mac: theirs, digest: digest, proof: proof, context: caller.context)
         caller.seal = key.seal(for: "introduction", caller.nonce, theirs)
@@ -545,7 +533,7 @@ struct CallerDeadline {
 /// One connection. Only its initial greeting and proof are JSON lines; everything after that is a protected record.
 @MainActor
 private final class Caller {
-    let nonce = Key.nonce()
+    let nonce = CompanionProof.freshNonce()
     let id = UUID()
     let context: SecureRecords.Context
     /// The separate introduction envelope stays as it was.

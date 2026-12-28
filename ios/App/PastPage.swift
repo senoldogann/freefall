@@ -30,18 +30,3 @@ struct PastPage: View {
         )
     }
 }
-
-/// The page as it lies over the first one.
-struct PastSheet: View {
-    let assistant: Assistant
-    @Environment(\.dismiss) private var dismiss
-
-    var body: some View {
-        NavigationStack {
-            PastPage(assistant: assistant) { dismiss() }
-                .toolbar {
-                    ToolbarItem(placement: .topBarTrailing) { CloseButton { dismiss() } }
-                }
-        }
-    }
-}

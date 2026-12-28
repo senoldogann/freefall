@@ -45,7 +45,7 @@ final class Mouth: NSObject, AVSpeechSynthesizerDelegate {
     }
 
     private func prepare(_ open: @escaping @Sendable (Loudspeaker) async throws -> Void) {
-        guard let loudspeaker else { return }
+        let loudspeaker = loudspeaker
         let voice = Voice.chosen
         Task {
             let clock = ContinuousClock()
@@ -64,7 +64,7 @@ final class Mouth: NSObject, AVSpeechSynthesizerDelegate {
     /// The conversation is over; nothing of it stays in memory.
     func breatheOut() {
         closing = Task {
-            await loudspeaker?.close()
+            await loudspeaker.close()
             await speaker.close()
         }
     }
@@ -93,7 +93,7 @@ final class Mouth: NSObject, AVSpeechSynthesizerDelegate {
     func hush() {
         speaking?.cancel()
         speaking = nil
-        loudspeaker?.hush()
+        loudspeaker.hush()
         if waiting != nil { synthesizer.stopSpeaking(at: .immediate) }
     }
 
@@ -110,7 +110,7 @@ final class Mouth: NSObject, AVSpeechSynthesizerDelegate {
     #endif
 
     private func sayMyself(_ text: String, as voice: Voice) async {
-        guard let loudspeaker else { return }
+        let loudspeaker = loudspeaker
         let clock = ContinuousClock()
         let start = clock.now
         do {

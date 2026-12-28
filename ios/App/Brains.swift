@@ -2,10 +2,8 @@ import Foundation
 import Observation
 
 /// Who can think for Freefall. The Mac asks them; `Provider` in mac/src/core/provider.rs knows how.
-enum Provider: String, Codable, CaseIterable, Identifiable, Sendable {
+enum Provider: String, Codable, CaseIterable, Sendable {
     case claudePlan = "claude_plan", claudeKey = "claude_key", openAI = "openai", gemini, openRouter = "openrouter", xai, ollama
-
-    var id: Self { self }
 
     var name: String {
         switch self {
@@ -50,7 +48,7 @@ final class Brains {
         let ms: Int
     }
 
-    struct Row: Codable, Equatable, Identifiable, Sendable {
+    struct Row: Codable, Equatable, Sendable {
         let provider: Provider
         let hasKey: Bool
         let keyEnd: String?
@@ -59,8 +57,6 @@ final class Brains {
         /// It is being asked right now.
         let isBusy: Bool
         let trouble: String?
-
-        var id: Provider { provider }
 
         private enum CodingKeys: String, CodingKey {
             case provider, models, trial, trouble
