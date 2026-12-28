@@ -183,7 +183,7 @@ async fn work<M: Mind>(wish: &Wish<'_>, mode: Mode, catalog: &Catalog, mind: &mu
         (true, false) => "",
     };
     let task = Task {
-        request: wish.words, words: wish.words, plans: &mut plans, layouts: &mut layouts, facts: Vec::new(), is_called: wish.is_called, before: before.to_owned(), atlas: &Atlas::default(), told: &mut heard, his: Vec::new(), is_following: false,
+        request: wish.words, words: wish.words, plans: &mut plans, layouts: &mut layouts, facts: Vec::new(), is_called: wish.is_called, before: before.to_owned(), way: String::new(), atlas: &Atlas::default(), told: &mut heard, his: Vec::new(), is_following: false,
         known: if wish.is_called { known(wish.words, mode, catalog).unwrap_or_default() } else { Vec::new() },
         limits: Limits { may_change: true, apps: None },
         // only Claude has shown that it can judge, so he decides himself

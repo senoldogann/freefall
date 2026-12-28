@@ -20,6 +20,7 @@ pub mod links;
 pub mod narrate;
 pub mod order;
 pub mod page;
+pub mod precedent;
 pub mod prompt;
 pub mod public;
 pub mod proof;

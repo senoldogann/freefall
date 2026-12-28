@@ -9,7 +9,7 @@
 [pp_ip] title Planlarım
 [pp_ip] text Sabah rutini, 4 hareket, 18 dakika
 [pp_ip] button Sabah Rutini -> pp_sabah
-[pp_ip, pp_kayit] text Sırt Günü, 3 hareket, dinlenme 5 dakika
+[pp_ip, pp_kayit] text Yeni eklenen plan = yok
 [pp_ip] button Yeni Plan -> pp_yeni
 [pp_ip] button Hazır Planlar -> pp_hazir
 [pp_ip] *tab Planlar
@@ -36,7 +36,7 @@ text Hareketler
 [!pp_squat_p, !pp_sinav_p, !pp_mekik_p, !pp_plank_p, !pp_lunge_p] text Henüz hareket eklenmedi
 wheel Dinlenme = 15 dakika
 button Hareket Ekle -> pp_hareketler
-[!pp_kayit] button Listeme Al -> !plan kaydedildi {Plan Adı}, dinlenme {Dinlenme}; +pp_kayit; pp_giris
+[!pp_kayit] button Listeme Al -> !plan kaydedildi {Plan Adı}, dinlenme {Dinlenme}; set Yeni eklenen plan = {Plan Adı}; +pp_kayit; pp_giris
 [pp_kayit] text Plan kaydedildi, Planlarım'a eklendi
 
 # pp_hareketler
@@ -457,7 +457,9 @@ text Ödeme yöntemi = Kapıda kart
 
 # sp_tamam
 title Siparişiniz alındı
-text Tahmini teslimat bu akşam 19:00 - 21:00.
+[sp_buaksam] text Tahmini teslimat bu akşam 19:00 - 21:00.
+[sp_yarinsabah] text Tahmini teslimat yarın sabah 09:00 - 11:00.
+[sp_yarinaksam] text Tahmini teslimat yarın akşam 19:00 - 21:00.
 button Ana Sayfa -> sp_ana
 
 == fi.sakin.app Sakin
@@ -564,7 +566,7 @@ button Su Matarası, 1 adet -> df_matara
 button İlk Yardım Çantası, 1 adet -> df_ilk_yardim
 button Güneş Kremi, 1 adet -> df_krem
 button Pusula, 1 adet -> df_pusula
-[df_yeni_k] text Pil, 1 adet
+[df_yeni_k] text Son eklenen madde = yok
 button Yeni Madde Ekle -> df_yeni
 
 # df_cadir
@@ -675,7 +677,7 @@ back Kamp Malzemeleri
 title Yeni Madde
 field Madde Adı
 [!Madde Adı] off Ekle
-[Madde Adı] button Ekle -> !madde eklendi {Madde Adı}; +df_yeni_k; df_liste
+[Madde Adı] button Ekle -> !madde eklendi {Madde Adı}; set Son eklenen madde = {Madde Adı}; +df_yeni_k; clear; df_liste
 
 == fi.derslik.app Derslik
 # ds_ana
@@ -767,7 +769,6 @@ text Bahar 2027, kayıt taslak
 [ds_muzik_secili] text Müzik Teorisi, 2 kredi
 [ds_veri_secili] text Veri Okuma, 3 kredi
 [!ds_temel_secili, !ds_gorsel_secili, !ds_sunum_secili] text Henüz üç ders seçilmedi
-[ds_temel_secili, ds_gorsel_secili, ds_sunum_secili] text Toplam 8 kredi
 [!ds_onay] button Kaydı Onayla -> !kayıt onaylandı bahar 2027; +ds_onay; ds_tamam
 [ds_onay] text Kayıt onaylandı
 
@@ -775,3 +776,61 @@ text Bahar 2027, kayıt taslak
 title Kaydınız alındı
 text Bahar 2027 ders seçimi tamamlandı.
 button Ana Sayfa -> ds_ana
+
+== fi.raf.app Raf
+# rf_ana
+title Raf
+button Ses -> rf_ses
+button Işık
+button Mutfak
+tab Sepet
+
+# rf_ses
+back Raf
+title Ses
+button Hoparlörler
+button Kulaklıklar -> rf_kulaklik
+
+# rf_kulaklik
+back Ses
+title Kulaklıklar
+button Vira -> rf_vira
+[!rf_gun2] text 40 TL
+[rf_gun2] text 72 TL
+button Lento -> rf_lento
+[!rf_gun2] text 55 TL
+[rf_gun2] text 48 TL
+button Orkan -> rf_orkan
+text 90 TL
+
+# rf_vira
+back Kulaklıklar
+title Vira
+[!rf_beyaz] button Siyah -> +rf_siyah
+[rf_siyah] text Siyah seçildi
+[!rf_siyah] button Beyaz -> +rf_beyaz
+[rf_beyaz] text Beyaz seçildi
+[rf_siyah] button Sepete At -> !sepet vira siyah; =rf_sepet
+[rf_beyaz] button Sepete At -> !sepet vira beyaz; =rf_sepet
+[!rf_siyah, !rf_beyaz] off Sepete At
+
+# rf_lento
+back Kulaklıklar
+title Lento
+[!rf_beyaz] button Siyah -> +rf_siyah
+[rf_siyah] text Siyah seçildi
+[!rf_siyah] button Beyaz -> +rf_beyaz
+[rf_beyaz] text Beyaz seçildi
+[rf_siyah] button Sepete At -> !sepet lento siyah; =rf_sepet
+[rf_beyaz] button Sepete At -> !sepet lento beyaz; =rf_sepet
+[!rf_siyah, !rf_beyaz] off Sepete At
+
+# rf_orkan
+back Kulaklıklar
+title Orkan
+text Tükendi
+
+# rf_sepet
+title Sepete eklendi
+text 1 ürün
+button Sepete Git

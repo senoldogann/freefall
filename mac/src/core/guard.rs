@@ -414,6 +414,12 @@ const PHONES: [&str; 15] = [
     "telefon", "phone", "kisiler", "contacts", "facetime", "whatsapp", "mesajlar", "messages", "telegram", "signal", "viber", "messenger", "skype", "bip", "teams",
 ];
 
+/// Whether an app of this name is there to speak or write to others.
+pub fn is_for_talking(app: &str) -> bool {
+    let name = fold(app);
+    PHONES.iter().any(|phone| name.contains(&format!(" {phone} ")))
+}
+
 pub const SETTINGS: &str = "com.apple.Preferences";
 const STORES: [&str; 2] = ["com.apple.AppStore", "com.apple.TestFlight"];
 pub const OWN: &str = "dev.freefall.app";
@@ -642,10 +648,15 @@ const ACCOUNT_FIELDS: [&str; 12] = [
     "kullanici ad", "kullanici numara", "kullanici no", "kullanici kimlig", "musteri numara", "musteri no", "user name", "username", "user id", "customer number", "käyttäjätunnus", "asiakasnumero",
 ];
 
+pub fn is_of_account(field: &str) -> bool {
+    let field = fold(field);
+    ACCOUNT_FIELDS.iter().any(|name| field.contains(name))
+}
+
 /// Into such a field goes only what the owner has said in this very request: a page or a guess must not sign in as somebody.
 pub fn may_name_account(text: &str, field: &str, owner: &str) -> bool {
-    let (field, text) = (fold(field), text.trim());
-    !ACCOUNT_FIELDS.iter().any(|name| field.contains(name)) || if text.chars().all(|c| c.is_ascii_digit() || c == ' ') { has_said_number(text, owner) } else { has_said_name(text, owner) }
+    let text = text.trim();
+    !is_of_account(field) || if text.chars().all(|c| c.is_ascii_digit() || c == ' ') { has_said_number(text, owner) } else { has_said_name(text, owner) }
 }
 
 /// Numbers are heard with and without spaces between their digits. A piece of one is another number.
