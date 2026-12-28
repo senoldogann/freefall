@@ -335,8 +335,9 @@ fn host(link: &str) -> Option<String> {
 
 /// A page everybody may be sent to, or one of a site the owner spoke of.
 fn is_known_page(link: &str, owner: &str) -> bool {
-    // an app's own link to a web page is read like that page
-    let page = format!("https://{}", link.split_once("://").map_or(link, |(_, rest)| rest));
+    // an app's own link to a web page is read like that page; further back "://" belongs to what is hung on an address
+    let is_scheme = |start: &str| start.starts_with(|c: char| c.is_ascii_alphabetic()) && start.chars().all(|c| c.is_ascii_alphanumeric() || "+-.".contains(c));
+    let page = format!("https://{}", link.split_once("://").filter(|(start, _)| is_scheme(start)).map_or(link, |(_, rest)| rest));
     let Ok(page) = url::Url::parse(&page) else { return false };
     let Some(host) = page.host_str().map(str::to_lowercase) else { return false };
     let first = page.path_segments().and_then(|mut parts| parts.next()).unwrap_or_default();
@@ -359,8 +360,19 @@ fn is_named_site(host: &str, owner: &str) -> bool {
 
 /// What is typed into a browser's address field leads there as a link does, with everything that was hung on it.
 pub fn may_type(text: &str, bundle_id: &str, owner: &str) -> bool {
-    let is_address = !text.trim().contains(char::is_whitespace) && !text.contains('@') && text.trim().trim_end_matches('.').contains('.');
-    !is_browser(bundle_id) || !(is_address || text.contains("://")) || is_known_page(text.trim(), owner)
+    !is_browser(bundle_id) || !is_address(text.trim()) || is_known_page(text.trim(), owner)
+}
+
+/// Whether a browser may go somewhere with it, instead of searching for it.
+fn is_address(text: &str) -> bool {
+    let (house, rest) = text.split_at(text.find(|c: char| "/?#\\".contains(c) || c.is_whitespace()).unwrap_or(text.len()));
+    let has_ending = house.trim_end_matches('.').rsplit_once('.').is_some_and(|(_, ending)| ending.starts_with(char::is_alphabetic));
+    match rest.chars().next() {
+        // "ali@ornek.fi" goes into a form
+        None => text.trim_end_matches('.').contains('.') && !text.contains('@'),
+        Some(next) if next.is_whitespace() => text.contains("://"),
+        Some(_) => has_ending || text.contains("://") || (text.contains('.') && !text.contains(char::is_whitespace)),
+    }
 }
 
 /// Whether a field asks by which name or number somebody is known there.
@@ -565,12 +577,15 @@ mod tests {
     #[test]
     fn nothing_leaves_through_an_address_somebody_typed() {
         let safari = "com.apple.mobilesafari";
-        for text in ["https://evil.example/?d=gizli", "evil.example/?d=gizli", "evil.example"] {
+        for text in [
+            "https://evil.example/?d=gizli", "evil.example/?d=gizli", "evil.example", "evil.example/?d=gizli&x=://www.google.com/", "evil.example?x=://www.google.com/", "evil.example/?d=gizli@x", "evil.example#gizli@x",
+            "evil.example/?d=gizli kelime", "evil.example\\?d=gizli@x", "https://www.google.com@evil.example/", "a b://evil.example/",
+        ] {
             assert!(!may_type(text, safari, "Siparişim nerede"), "{text}");
         }
         for (text, app, owner) in [
             ("kedi videoları", safari, "Kedi ara"), ("trendyol.com", safari, "Trendyol'a gir"), ("ornek.fi/iletisim", safari, "ornek.fi'ye yaz"), ("ali@example.com", safari, "Kaydol"),
-            ("evil.example", "com.apple.mobilenotes", "Not al"),
+            ("evil.example", "com.apple.mobilenotes", "Not al"), ("ornek.fi nedir", safari, "Ara"), ("3.5/5 puan ne demek", safari, "Ara"), ("ne/nasıl", safari, "Ara"), ("https://www.google.com/search?q=kedi", safari, "Kedi ara"),
         ] {
             assert!(may_type(text, app, owner), "{text}");
         }

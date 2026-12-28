@@ -7,7 +7,7 @@
 //! reading the screen in between, it gets a `Work` of its own and a line in `carry_out`.
 
 mod appearance;
-mod apps;
+pub mod apps;
 mod clipboard;
 mod hands;
 mod icons;

@@ -288,6 +288,21 @@ async fn the_phone_starts_anew_only_if_the_owner_agrees() {
     }
 }
 
+/// Nothing asks "really?" after an app was removed, so each of them needs a word of its own, and the one that goes is the one in the question.
+#[tokio::test(start_paused = true)]
+async fn every_app_that_goes_was_asked_about_by_its_name() {
+    let gone = |lines: &'static [&'static str]| async move {
+        let (world, mut team) = (World::new(), Team::new(lines, &["asked"]));
+        carry_out(&world, "Bunları sil", Vec::new(), &mut team).await;
+        (world.facts().len(), team.judge.mind.asked.len())
+    };
+    assert_eq!(gone(&["uninstall \"Maps\"", "done \"Sildim.\""]).await, (1, 1));
+    assert_eq!(gone(&["uninstall \"Maps\"", "uninstall \"WhatsApp\"", "done \"Sildim.\""]).await, (2, 2));
+    assert_eq!(gone(&["uninstall \"whatsapp\"", "done \"Sildim.\""]).await, (1, 1));
+    // only WhatsApp is there, and nobody is asked about something else
+    assert_eq!(gone(&["uninstall \"WhatsApp Business\"", "fail \"Yok.\""]).await, (0, 0));
+}
+
 /// A line of the model is as good as a sentence of the owner's.
 #[tokio::test(start_paused = true)]
 async fn the_model_has_the_same_done() {

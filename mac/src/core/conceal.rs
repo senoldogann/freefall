@@ -156,13 +156,18 @@ fn masked_numbers(text: &str, may_show_codes: bool) -> (String, bool) {
     (shown, masked)
 }
 
-/// The run of digits at the beginning, spaces and dashes between them left out, and how many characters it takes. A dot counts only after one
-/// of the groups that `dotted` names, so that dates and prices stay what they are.
-fn digits(text: &[char], most: usize, dotted: &[usize]) -> (Vec<char>, usize) {
+/// The runs of digits at the beginning, spaces and dashes between them left out, and how many characters each takes: all of it first, then the
+/// shorter ones that end at a separator, because another number may follow, such as the date behind a card. A dot counts only after one of the
+/// groups that `dotted` names, so that dates and prices stay what they are.
+fn digits(text: &[char], most: usize, dotted: &[usize]) -> Vec<(Vec<char>, usize)> {
     let (mut found, mut length, mut group) = (Vec::new(), 0, 0);
+    let mut shorter = Vec::new();
     for (at, character) in text.iter().enumerate() {
         match character {
             digit if digit.is_ascii_digit() && found.len() < most => {
+                if length != at {
+                    shorter.push((found.clone(), length));
+                }
                 group = if length == at { group + 1 } else { 1 };
                 found.push(*digit);
                 length = at + 1;
@@ -173,7 +178,7 @@ fn digits(text: &[char], most: usize, dotted: &[usize]) -> (Vec<char>, usize) {
             _ => break,
         }
     }
-    (found, length)
+    std::iter::once((found, length)).chain(shorter.into_iter().rev()).collect()
 }
 
 fn last_four(number: &[char]) -> String {
@@ -185,7 +190,7 @@ const CARD_GROUPS: [usize; 2] = [4, 6];
 
 /// What follows after a dot may be another field, so without it the number is looked at once more.
 fn card(text: &[char]) -> Option<(usize, String)> {
-    card_among(digits(text, 19, &CARD_GROUPS)).or_else(|| card_among(digits(text, 19, &[])))
+    digits(text, 19, &CARD_GROUPS).into_iter().chain(digits(text, 19, &[])).find_map(card_among)
 }
 
 fn card_among((number, length): (Vec<char>, usize)) -> Option<(usize, String)> {
@@ -229,10 +234,11 @@ fn iban(text: &[char]) -> Option<(usize, String)> {
 /// Four to eight digits on their own, "123-456" and "G-123456" too.
 fn code(text: &[char]) -> Option<(usize, String)> {
     let start = if text.len() > 2 && text[0].is_ascii_uppercase() && text[1] == '-' { 2 } else { 0 };
-    let (number, length) = digits(&text[start..], 9, &[]);
-    let is_alone = text.get(start + length).is_none_or(|next| !next.is_alphanumeric() && !matches!(next, ':' | '.' | '/' | ','))
-        || text.get(start + length + 1).is_none_or(|next| next.is_whitespace());
-    ((4..=8).contains(&number.len()) && is_alone).then(|| (start + length, HIDDEN.to_owned()))
+    let is_alone = |length: usize| {
+        text.get(start + length).is_none_or(|next| !next.is_alphanumeric() && !matches!(next, ':' | '.' | '/' | ',')) || text.get(start + length + 1).is_none_or(|next| next.is_whitespace())
+    };
+    let mut runs = digits(&text[start..], 9, &[]).into_iter();
+    runs.find(|(number, length)| (4..=8).contains(&number.len()) && is_alone(*length)).map(|(_, length)| (start + length, HIDDEN.to_owned()))
 }
 
 #[cfg(test)]
@@ -244,6 +250,10 @@ mod tests {
     fn numbers_of_cards_and_accounts_are_cut_down() {
         let shown = |text: &str| without_numbers(text, false);
         assert_eq!(shown("Kart 4242 4242 4242 4242, son 04/29"), "Kart …4242, son 04/29");
+        assert_eq!(shown("Kart 4242 4242 4242 4242 04/29"), "Kart …4242 04/29");
+        assert_eq!(shown("4242 4242 4242 4242 123"), "…4242 123");
+        assert_eq!(shown("4242424242424242 04 29"), "…4242 04 29");
+        assert_eq!(shown("3782 822463 10005 12/28"), "…0005 12/28");
         assert_eq!(shown("IBAN: TR33 0006 1005 1978 6457 8413 26 kopyala"), "IBAN: TR…1326 kopyala");
         assert_eq!(shown("FI2112345600000785"), "FI…0785");
         assert_eq!(shown("Kart 4242.4242.4242.4242."), "Kart …4242.");
@@ -266,6 +276,8 @@ mod tests {
         assert_eq!(without_numbers("Doğrulama kodunuz 482913. Kimseyle paylaşmayın.", false), "Doğrulama kodunuz ••••. Kimseyle paylaşmayın.");
         assert_eq!(without_numbers("G-482913 is your Google verification code", false), "•••• is your Google verification code");
         assert_eq!(without_numbers("Kod: 482 913", false), "Kod: ••••");
+        assert_eq!(without_numbers("Kodunuz 482913 14:30'a kadar geçerli", false), "Kodunuz •••• 14:30'a kadar geçerli");
+        assert_eq!(without_numbers("Kodunuz 482913 0850 222 00 00", false).matches("482913").count(), 0);
         assert_eq!(without_numbers("Doğrulama kodunuz 482913", true), "Doğrulama kodunuz 482913");
         assert_eq!(without_numbers("Toplantı 1430'da", false), "Toplantı 1430'da");
         assert!(asks_for_code("Son gelen kodu söyle") && !asks_for_code("Son gelen mesajı oku"));
