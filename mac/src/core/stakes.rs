@@ -78,9 +78,9 @@ pub fn amounts(text: &str) -> Vec<String> {
     found
 }
 
-/// What stays the same of a clock from one moment to the next. In a line with a sum only the time may be another one.
+/// What stays the same of a clock from one moment to the next. In a line with a sum only the time may be another one, also where the sum names no currency.
 fn without_its_time(line: &str) -> String {
-    if !names_money(line) {
+    if !names_money(line) && !is_total(line) && !ends_in_a_price(line) {
         return shape(line);
     }
     // "04:59", but not "Toplam:340"
@@ -93,6 +93,13 @@ fn without_its_time(line: &str) -> String {
 const MOST: usize = 4;
 /// Of a longer line only what stands around the money and the days.
 const LONGEST: usize = 120;
+
+/// They say themselves that they take money. "Ödemeye geç" and "Siparişlerim" only lead somewhere.
+const PAYS: [&str; 19] = [
+    "ode", "simdi al", "hemen al", "satin al", "siparis ver", "siparisi ver", "havale yap", "bagis yap", "pay", "pay now", "buy", "buy now", "purchase", "place order", "place your order", "order now", "book now", "maksa", "osta",
+];
+/// On what is drawn aside instead of pressed.
+const SLIDES: [&str; 5] = ["kaydir", "surukle", "slide", "swipe", "pyyhkäise"];
 
 /// Whole words, folded. A label that merely mentions one, as "Onaylanan takaslar" does, confirms nothing.
 const VERBS: [&str; 25] = [
@@ -143,6 +150,17 @@ pub fn confirms(name: &str) -> bool {
     parts == ["onay"] || parts.iter().any(|word| VERBS.contains(word)) || PHRASES.iter().chain(&MILD_PHRASES).any(|phrase| name.contains(&format!(" {phrase} ")))
 }
 
+/// Whether a control of this name takes money by itself, and the page says how much.
+pub fn pays(name: &str) -> bool {
+    let name = words(name);
+    PAYS.iter().any(|phrase| name.contains(&format!(" {phrase} ")))
+}
+
+/// "Kaydırarak öde": what comes of it is no value but a press.
+pub fn is_slid(name: &str) -> bool {
+    words(name).split_whitespace().any(|word| SLIDES.iter().any(|slide| word.starts_with(slide)))
+}
+
 /// What the page gives a control of this name to confirm. `pressed` is the one that is meant, where several have the same name.
 pub fn of(name: &str, pressed: Option<ObjectRef>, screen: &Screen) -> Option<Stakes> {
     if confirms(name) {
@@ -154,6 +172,9 @@ pub fn of(name: &str, pressed: Option<ObjectRef>, screen: &Screen) -> Option<Sta
             () => whose_money(name),
         };
         return around(name, pressed, screen).filter(|_| !is_choice(name, screen)).map(|stakes| Stakes { whose: whose(stakes.is_money), ..stakes });
+    }
+    if pays(name) {
+        return around(name, pressed, screen).filter(|stakes| stakes.is_money);
     }
     if !takes_by_an_answer(name, screen) && !sends_money(name, screen) {
         return None;
@@ -199,7 +220,7 @@ fn sends_money(name: &str, screen: &Screen) -> bool {
 
 /// Whether a press of this name may take money for good, so that the page has to be there in full before.
 pub fn is_grave(name: &str) -> bool {
-    confirms(name) && !is_mild(name)
+    pays(name) || confirms(name) && !is_mild(name)
 }
 
 /// Where nobody knows what is touched: if the page says what is to be paid, that may be it.

@@ -14,7 +14,7 @@ use crate::core::ledger::State;
 use crate::core::screen::{Item, Role, Screen, has_reached};
 use crate::core::signin;
 use crate::core::stakes;
-use crate::phone::Spot;
+use crate::phone::{PhoneError, Spot};
 use crate::ports::{Device, Mind};
 
 const QUIET_PICTURE: Duration = Duration::from_millis(120);
@@ -54,10 +54,11 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         if is_repeated && risk.is_some() {
             return refuse("it was pressed already; look what came of it");
         }
-        self.consent(risk, shown(item), Some(Pressed::on(item))).await?;
+        let risk = self.consent(risk, shown(item), Some(Pressed::on(item))).await?;
         if is_repeated {
             self.remember(risk);
-            self.phone.touch(self.spot(item), Duration::ZERO).await?;
+            let touched = self.phone.touch(self.spot(item), Duration::ZERO).await;
+            self.surely(risk, touched)?;
         } else {
             self.act_once(item.object, risk).await?;
         }
@@ -79,11 +80,11 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         self.wait_for_what_it_confirms(stakes::name_of(item)).await?;
         self.task.book.passes(&self.now);
         let risk = self.risk_after_a_break(guard::risk_of_item(item, &self.now), &item.label);
-        self.consent(risk, shown(item), Some(Pressed::on(item))).await?;
+        let risk = self.consent(risk, shown(item), Some(Pressed::on(item))).await?;
         self.remember(risk);
         self.steps.push(Step::Turned);
-        self.phone.touch(self.spot(item), Duration::from_millis(700)).await?;
-        self.settle(risk, State::Pressed)?;
+        let held = self.phone.touch(self.spot(item), Duration::from_millis(700)).await;
+        self.surely(risk, held)?;
         self.leave_trail(item);
         self.stir(QUIET).await?;
         Ok(())
@@ -91,7 +92,7 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
 
     /// The sum often comes later than the button under it.
     async fn wait_for_what_it_confirms(&mut self, name: &str) -> Result<(), Stop> {
-        if !stakes::confirms(name) {
+        if !stakes::confirms(name) && !stakes::pays(name) {
             return Ok(());
         }
         let start = Instant::now();
@@ -170,8 +171,17 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
                 self.phone.reopen_eyes().await?;
                 doubt("the phone did not say whether it worked; look what came of it and do not press it again before you know")
             }
-            Err(error) => Err(error.into()),
+            Err(error) => {
+                self.settle(risk, State::Unknown)?;
+                Err(error.into())
+            }
         }
+    }
+
+    /// What was told the phone in one step: without an answer that it was done nobody knows whether it was, and it is not done again before somebody has looked.
+    pub(super) fn surely<T>(&mut self, risk: Option<Risk>, done: Result<T, PhoneError>) -> Result<T, Stop> {
+        self.settle(risk, if done.is_ok() { State::Pressed } else { State::Unknown })?;
+        Ok(done?)
     }
 
     /// The page that came of it is kept for `stir`, which has to come next.
@@ -223,17 +233,18 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
             return self.press(item).await;
         }
         let name = stakes::name_of(item);
-        if !stakes::is_grave(name) {
+        // "Kaydırarak onayla", "Slide to pay"
+        let slid = Some(name).filter(|name| stakes::is_slid(name)).and_then(|name| guard::risk_of_control(name, &self.now).or_else(|| stakes::beside_a_total(name, Some(item.object), &self.now).map(|_| Risk::Pay)));
+        if !stakes::is_grave(name) && slid.is_none() {
             return self.turn(item, value).await;
         }
-        // "Kaydırarak onayla"
         self.wait_for_what_it_confirms(name).await?;
         self.task.book.passes(&self.now);
-        let risk = guard::risk_of_stakes(name, Some(item.object), &self.now).or_else(|| self.risk_after_a_break(None, name));
-        self.consent(risk, shown(item), Some(Pressed::on(item))).await?;
+        let risk = guard::risk_of_stakes(name, Some(item.object), &self.now).or(slid).or_else(|| self.risk_after_a_break(None, name));
+        let risk = self.consent(risk, shown(item), Some(Pressed::on(item))).await?;
         self.remember(risk);
         let turned = self.turn(item, value).await;
-        self.settle(risk, State::Pressed)?;
+        self.settle(risk, if turned.is_ok() { State::Pressed } else { State::Unknown })?;
         turned
     }
 
@@ -260,14 +271,14 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         let risk = if is_search { None } else { self.risk_after_a_break(guard::risk_of_control(&label, &self.now), &label) };
         // a key without a name sends what the page is for
         let name = if label.is_empty() && !is_search && stakes::of(SENDS, None, &self.now).is_some() { SENDS } else { label.as_str() };
-        self.consent(risk, &label, (!name.is_empty()).then_some(Pressed { name, object: None })).await?;
+        let risk = self.consent(risk, &label, (!name.is_empty()).then_some(Pressed { name, object: None })).await?;
         self.steps.push(Step::Turned);
         match self.now.return_object {
             Some(key) => self.act_once(key, risk).await?,
             None => {
                 self.remember(risk);
-                self.phone.press_return().await?;
-                self.settle(risk, State::Pressed)?;
+                let pressed = self.phone.press_return().await;
+                self.surely(risk, pressed)?;
             }
         }
         self.stir(QUIET).await?;
@@ -282,7 +293,11 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         }
         let spot = Spot { x: f64::from(x) / 1000.0, y: f64::from(y) / 1000.0 };
         let point = (spot.x * self.now.frame.width, spot.y * self.now.frame.height);
-        let lies_there = |screen: &Screen| screen.items.iter().rfind(|item| item.frame.contains(point)).cloned();
+        // a word or a picture that lies over a button is not what the finger presses
+        let lies_there = |screen: &Screen| {
+            let there = || screen.items.iter().filter(|item| item.frame.contains(point));
+            there().rfind(|item| !item.role.is_passive()).or_else(|| there().next_back()).cloned()
+        };
         let aimed_at = lies_there(&self.now).map(|item| stakes::name_of(&item).to_owned()).unwrap_or_default();
         self.wait_for_what_it_confirms(&aimed_at).await?;
         let found = lies_there(&self.now);
@@ -291,17 +306,21 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
             return refuse("something else stands at this place now; look again");
         }
         let label = found.as_ref().map(|item| item.label.clone()).unwrap_or_default();
-        let by_name = match &found {
-            Some(item) => guard::risk_of_stakes(&name, Some(item.object), &self.now),
-            // what the list does not know may be the button that pays
-            None => stakes::beside_a_total("", None, &self.now).map(|_| Risk::Pay),
+        let known = match &found {
+            // the same as for a press, so that no finger does what a press may not
+            Some(item) => {
+                self.may_press(item)?;
+                guard::risk_of_item(item, &self.now)
+            }
+            // what the list does not know may be the button that pays, also if the sum was scrolled away
+            None => guard::risk_of_control("", &self.now).or_else(|| (stakes::beside_a_total("", None, &self.now).is_some() || !self.passed.taken_by("", true, &self.now).is_empty()).then_some(Risk::Pay)),
         };
-        let risk = self.risk_after_a_break(guard::risk_of_control(&label, &self.now).or(by_name), &label);
-        self.consent(risk, &label, Some(found.as_ref().map_or(Pressed { name: "", object: None }, Pressed::on))).await?;
+        let risk = self.risk_after_a_break(known, &label);
+        let risk = self.consent(risk, &label, Some(found.as_ref().map_or(Pressed { name: "", object: None }, Pressed::on))).await?;
         self.remember(risk);
         self.steps.push(Step::Turned);
-        self.phone.touch(spot, Duration::ZERO).await?;
-        self.settle(risk, State::Pressed)?;
+        let touched = self.phone.touch(spot, Duration::ZERO).await;
+        self.surely(risk, touched)?;
         // pages that need a picture often show no change to those who only read
         self.stir(QUIET_PICTURE).await?;
         Ok(())

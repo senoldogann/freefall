@@ -98,8 +98,9 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         self.now.is_loading && stakes::is_grave(name) && stakes::of(name, None, &self.now).is_none() && self.passed.taken_by(name, false, &self.now).is_empty()
     }
 
-    /// Passes if the step can be undone or the owner wants it. `pressed`: the control in full, if it is one of the page.
-    pub(super) async fn consent(&mut self, risk: Option<Risk>, control: &str, pressed: Option<Pressed<'_>>) -> Result<(), Stop> {
+    /// Passes if the step can be undone or the owner wants it, and tells what it is: only here it is known what a press confirms. `pressed`: the control in
+    /// full, if it is one of the page. Without one it is a link or an order, which is asked about each time.
+    pub(super) async fn consent(&mut self, risk: Option<Risk>, control: &str, pressed: Option<Pressed<'_>>) -> Result<Option<Risk>, Stop> {
         self.was_harmless = false;
         self.passed = std::mem::take(&mut self.passed).turned(&self.now);
         let confirmed = pressed.filter(|_| risk != Some(Risk::Security)).and_then(|pressed| {
@@ -135,17 +136,30 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
             let is_said = seen.is_money() && agreed.is_some_and(|agreed| agreed.is_asked_again(seen.pressed.name, self.passed.is_fresh, &self.now));
             if is_said && risk == Risk::Pay && !self.task.book.is_after_break() {
                 self.make_way()?;
-                return Ok(self.task.book.pressed(&self.now, control, now())?);
+                self.task.book.pressed(&self.now, control, now())?;
+                return Ok(Some(risk));
             }
             self.ask_consent(risk, self.task.book.times(risk), control, confirmed).await?;
-        } else if let Verdict::Ask(risk, times) = guard::judge(risk, &self.record) {
-            // "Öde" says itself what it does, and he sees how much
-            let around = pressed.filter(|_| risk == Risk::Pay).map(|pressed| Seen { stakes: stakes::around(pressed.name, pressed.object, &self.now), above: Vec::new(), missing: None, pressed, read: stakes::around }).filter(Seen::is_money);
+        } else if let Verdict::Ask(risk, times) = self.verdict(risk, pressed) {
+            // "Öde" says itself what it does, and he sees how much. If the page does not say it, it must not say it only after his yes
+            let around = pressed.filter(|_| risk == Risk::Pay).map(|pressed| Seen { stakes: stakes::around(pressed.name, pressed.object, &self.now), above: Vec::new(), missing: None, pressed, read: stakes::around });
             self.ask_consent(risk, times + self.task.book.times(risk), control, around).await?;
         }
         // he may have stopped it while the control was looked for
         self.make_way()?;
-        Ok(self.task.book.pressed(&self.now, control, now())?)
+        self.task.book.pressed(&self.now, control, now())?;
+        Ok(risk)
+    }
+
+    /// Whether he is asked. The step after one of the same kind may be the "really?" of iOS, which has a button that was not there before. A link is
+    /// none, and no yes to one sum is a yes to the next.
+    fn verdict(&self, risk: Option<Risk>, pressed: Option<Pressed<'_>>) -> Verdict {
+        let was_there = |object: ObjectRef| self.pressed_on.as_ref().is_some_and(|before| before.items.iter().any(|item| item.object == object));
+        let is_first = |risk: Risk| risk == Risk::Pay || !risk.may_be_repeated() && pressed.is_none_or(|pressed| pressed.object.is_some_and(was_there));
+        match risk.filter(|risk| is_first(*risk)) {
+            Some(risk) => Verdict::Ask(risk, self.record.times(risk)),
+            None => guard::judge(risk, &self.record),
+        }
     }
 
     /// He had time to think, and a fare goes on changing meanwhile. What he has agreed to is what he has seen.
@@ -191,7 +205,7 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
     pub(super) async fn ask_consent(&mut self, risk: Risk, times: usize, control: &str, seen: Option<Seen<'_>>) -> Result<(), Stop> {
         let page = self.heading();
         let goal = self.task.book.goal();
-        let page_says = seen.as_ref().map(Seen::text);
+        let page_says = seen.as_ref().map(Seen::text).filter(|text| !text.is_empty());
         let whose = seen.as_ref().map_or(Whose::Judged, Seen::whose);
         let is_his = whose == Whose::His;
         let question = Question { risk, times, owner: self.task.words, people: &self.people, part: &goal, app: &self.now.app, page: &page, control, written: &self.written, trail: &self.trail, page_says: page_says.as_deref(), is_his };
@@ -268,6 +282,10 @@ pub(super) struct Seen<'a> {
 type Reading = fn(&str, Option<ObjectRef>, &Screen) -> Option<Stakes>;
 
 impl Seen<'_> {
+    fn is_nameless(&self) -> bool {
+        self.pressed.name.trim().is_empty() && self.pressed.object.is_none()
+    }
+
     fn is_money(&self) -> bool {
         !self.above.is_empty() || self.stakes.as_ref().is_some_and(|stakes| stakes.is_money)
     }
@@ -279,6 +297,8 @@ impl Seen<'_> {
         match &self.stakes {
             Some(stakes) if self.above.is_empty() || stakes.is_money => stakes.whose,
             _ if self.above.is_empty() => Whose::Judged,
+            // a place that nobody knows may be the button
+            _ if self.is_nameless() => Whose::HisUnlessHarmless,
             _ => stakes::whose_money(self.pressed.name),
         }
     }

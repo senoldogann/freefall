@@ -9,7 +9,6 @@ use super::{Agent, Moving, Next, QUIET, QUIET_SCROLL, Stop, refuse};
 use crate::ax::Act;
 use crate::core::action::Direction;
 use crate::core::atlas::Step;
-use crate::core::ledger::State;
 use crate::core::passed::Passed;
 use crate::core::screen::{self, HOME_SCREEN, Role, Screen};
 use crate::core::words::fold;
@@ -50,8 +49,8 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         }
         self.remember(risk);
         self.panel = None;
-        self.phone.go_to(&bundle_id, link).await?;
-        self.settle(risk, State::Pressed)?;
+        let gone = self.phone.go_to(&bundle_id, link).await;
+        self.surely(risk, gone)?;
         let is_there_already = self.now.bundle_id == bundle_id;
         if !is_there_already || link.is_some() {
             // not before, and not if it was in front: then it stands where it was scrolled to
