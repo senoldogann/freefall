@@ -22,7 +22,7 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         if let Some((risk, what)) = &deed.risk {
             // iOS does not ask "really?" after a deed, so the next one is a new one and no answer to that
             self.remember(None);
-            self.consent(Some(*risk), what).await?;
+            self.consent(Some(*risk), what, None).await?;
         }
         self.remember(risk);
         let mut tools = Tools { catalog: &self.catalog, layouts: self.task.layouts };

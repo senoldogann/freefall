@@ -43,7 +43,7 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
                 return refuse("the phone does not open such links; go there by pressing");
             }
             if risk.is_some() {
-                self.consent(risk, link).await?;
+                self.consent(risk, link, None).await?;
             }
         }
         self.remember(risk);

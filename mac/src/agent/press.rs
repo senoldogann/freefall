@@ -4,7 +4,8 @@ use std::time::Duration;
 
 use tokio::time::Instant;
 
-use super::{Agent, Next, QUIET, Stop, doubt, miss, refuse};
+use super::permit::Pressed;
+use super::{ARRIVAL, Agent, Next, QUIET, Stop, doubt, miss, refuse};
 use crate::ax::{self, Act, AxError, ObjectRef};
 use crate::core::action::Aim;
 use crate::core::atlas::Step;
@@ -12,6 +13,7 @@ use crate::core::guard::{self, Risk};
 use crate::core::ledger::State;
 use crate::core::screen::{Item, Role, Screen, has_reached};
 use crate::core::signin;
+use crate::core::stakes;
 use crate::phone::Spot;
 use crate::ports::{Device, Mind};
 
@@ -38,6 +40,7 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
     pub(super) async fn press(&mut self, item: &Item) -> Result<(), Stop> {
         self.may_press(item)?;
         self.let_written_page_leave().await;
+        self.wait_for_what_it_confirms(item).await?;
         self.task.book.passes(&self.now);
         self.survey();
         let on_map = self.touched_on_map(item);
@@ -46,7 +49,7 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         if is_repeated && risk.is_some() {
             return refuse("it was pressed already; look what came of it");
         }
-        self.consent(risk, &item.label).await?;
+        self.consent(risk, shown(item), Some(Pressed::on(item))).await?;
         if is_repeated {
             self.remember(risk);
             self.phone.touch(self.spot(item), Duration::ZERO).await?;
@@ -68,15 +71,25 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         if self.offer_behind(item).is_some() {
             return refuse("iOS signs in with this; tap it");
         }
+        self.wait_for_what_it_confirms(item).await?;
         self.task.book.passes(&self.now);
         let risk = self.risk_after_a_break(guard::risk_of_item(item, &self.now), &item.label);
-        self.consent(risk, &item.label).await?;
+        self.consent(risk, shown(item), Some(Pressed::on(item))).await?;
         self.remember(risk);
         self.steps.push(Step::Turned);
         self.phone.touch(self.spot(item), Duration::from_millis(700)).await?;
         self.settle(risk, State::Pressed)?;
         self.leave_trail(item);
         self.stir(QUIET).await?;
+        Ok(())
+    }
+
+    /// The sum often comes later than the button under it.
+    async fn wait_for_what_it_confirms(&mut self, item: &Item) -> Result<(), Stop> {
+        let start = Instant::now();
+        while self.now.is_loading && stakes::confirms(stakes::name_of(item)) && start.elapsed() < ARRIVAL {
+            self.now = self.glance_on(ARRIVAL.saturating_sub(start.elapsed())).await?;
+        }
         Ok(())
     }
 
@@ -94,8 +107,7 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
     }
 
     pub(super) fn leave_trail(&mut self, item: &Item) {
-        let what = if item.label.is_empty() { &item.value } else { &item.label };
-        self.trail.push(what.clone());
+        self.trail.push(shown(item).to_owned());
         let surplus = self.trail.len().saturating_sub(4);
         self.trail.drain(..surplus);
     }
@@ -205,7 +217,7 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         let is_search = self.now.items.iter().any(|item| item.is_focused && item.role == Role::Search);
         let label = self.now.return_key.clone().unwrap_or_default();
         let risk = if is_search { None } else { self.risk_after_a_break(guard::risk_of_control(&label, &self.now), &label) };
-        self.consent(risk, &label).await?;
+        self.consent(risk, &label, Some(Pressed { name: &label, object: None })).await?;
         self.steps.push(Step::Turned);
         match self.now.return_object {
             Some(key) => self.act_once(key, risk).await?,
@@ -227,9 +239,11 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         }
         let spot = Spot { x: f64::from(x) / 1000.0, y: f64::from(y) / 1000.0 };
         let point = (spot.x * self.now.frame.width, spot.y * self.now.frame.height);
-        let label = self.now.items.iter().rfind(|item| item.frame.contains(point)).map(|item| item.label.clone()).unwrap_or_default();
-        let risk = self.risk_after_a_break(guard::risk_of_control(&label, &self.now), &label);
-        self.consent(risk, &label).await?;
+        let found = self.now.items.iter().rfind(|item| item.frame.contains(point)).cloned();
+        let label = found.as_ref().map(|item| item.label.clone()).unwrap_or_default();
+        let by_name = found.as_ref().and_then(|item| guard::risk_of_stakes(stakes::name_of(item), Some(item.object), &self.now));
+        let risk = self.risk_after_a_break(guard::risk_of_control(&label, &self.now).or(by_name), &label);
+        self.consent(risk, &label, found.as_ref().map(Pressed::on)).await?;
         self.remember(risk);
         self.steps.push(Step::Turned);
         self.phone.touch(spot, Duration::ZERO).await?;
@@ -238,6 +252,11 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         self.stir(QUIET_PICTURE).await?;
         Ok(())
     }
+}
+
+/// What he reads of a control.
+fn shown(item: &Item) -> &str {
+    if item.label.is_empty() { &item.value } else { &item.label }
 }
 
 /// A definite refusal did not use what was written. Every other outcome may have used it.

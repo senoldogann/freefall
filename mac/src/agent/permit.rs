@@ -5,13 +5,15 @@ use std::time::Duration;
 use tokio::time::Instant;
 
 use super::{Agent, Event, MOST_DENIALS, Moving, Outcome, Stop, doubt, now, refuse};
+use crate::ax::ObjectRef;
 use crate::consent::{self, Question, Step};
 use crate::core::action::{self, Action, Aim};
 use crate::core::atlas;
-use crate::core::guard::{self, Confirming, Risk, Verdict};
+use crate::core::guard::{self, Risk, Verdict};
 use crate::core::job::Gate;
-use crate::core::screen::{self, Found, Item};
+use crate::core::screen::{self, Found, Item, Screen};
 use crate::core::signin;
+use crate::core::stakes::{self, Stakes};
 use crate::ports::{Device, Mind};
 
 /// So long iOS may wait for the owner's face.
@@ -77,32 +79,45 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         risk.or_else(|| self.task.book.was_pressed_last(control).then_some(Risk::React))
     }
 
-    /// Passes if the step can be undone or the owner wants it.
-    pub(super) async fn consent(&mut self, risk: Option<Risk>, control: &str) -> Result<(), Stop> {
+    /// Passes if the step can be undone or the owner wants it. `pressed`: the control in full, if it is one of the page.
+    pub(super) async fn consent(&mut self, risk: Option<Risk>, control: &str, pressed: Option<Pressed<'_>>) -> Result<(), Stop> {
         self.was_harmless = false;
-        // a confirming press over a sum is the owner's each time: no judge, and no second press rides on the first
-        // one's consent, whatever kind the label alone would have made it. Security stays his own hand.
-        let found = guard::confirming(control, &self.now);
-        let risk = match (&found, risk) {
-            (Some(Confirming::Money(_)), None) => Some(Risk::Pay),
-            (Some(Confirming::Date(_)), None) => Some(Risk::Commit),
-            _ => risk,
-        };
+        let confirmed = pressed.and_then(|pressed| stakes::of(pressed.name, pressed.object, &self.now)).filter(|_| risk != Some(Risk::Security));
+        let risk = risk.or(confirmed.as_ref().map(|stakes| if stakes.is_money { Risk::Pay } else { Risk::Commit }));
         // a second press after a lost answer must not pass for the "really?" of iOS
         if risk.is_some_and(|risk| !risk.may_be_repeated())
             && let Some(why) = self.task.book.doubt()
         {
             return refuse(why);
         }
-        if matches!(&found, Some(Confirming::Money(_))) && risk != Some(Risk::Security) {
-            let risk = risk.unwrap_or(Risk::Pay);
-            self.ask_consent(risk, self.task.book.times(risk), control, found.as_ref()).await?;
+        if let (Some(risk), Some(stakes), Some(pressed)) = (risk, confirmed, pressed) {
+            // no press like this rides on the consent of the one before: that may have been for another sum or another day
+            self.ask_consent(risk, self.task.book.times(risk), control, Some(Seen { stakes, pressed, read: stakes::of })).await?;
         } else if let Verdict::Ask(risk, times) = guard::judge(risk, &self.record) {
-            self.ask_consent(risk, times + self.task.book.times(risk), control, found.as_ref()).await?;
+            // "Öde" says itself what it does, and he sees how much
+            let around = pressed.filter(|_| risk == Risk::Pay).and_then(|pressed| Some(Seen { stakes: stakes::around(pressed.name, pressed.object, &self.now)?, pressed, read: stakes::around })).filter(|seen| seen.stakes.is_money);
+            self.ask_consent(risk, times + self.task.book.times(risk), control, around).await?;
         }
         // he may have stopped it while the control was looked for
         self.make_way()?;
         Ok(self.task.book.pressed(&self.now, control, now())?)
+    }
+
+    /// He had time to think, and a fare goes on changing meanwhile. What he has agreed to is what he has seen.
+    async fn hold_to(&mut self, seen: &Seen<'_>) -> Result<(), Stop> {
+        let read = |screen: &Screen| (seen.read)(seen.pressed.name, seen.pressed.object, screen);
+        let later = read(&self.glance().await?);
+        if later.as_ref() == Some(&seen.stakes) {
+            return Ok(());
+        }
+        // perhaps only a clock runs down there
+        tokio::time::sleep(A_SECOND_LATER).await;
+        let now = self.glance().await?;
+        if seen.stakes.still_hold(later.as_ref(), read(&now).as_ref()) {
+            return Ok(());
+        }
+        self.now = now;
+        refuse("the page changed while the owner was asked, so this press did not happen: look at the sums, days and times on it now. If it is still what he wants, press again and he is asked about these")
     }
 
     /// Asks for the second opinion while a text is still being typed, if a known way presses something right after it that
@@ -113,9 +128,8 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
             Found::One(item) if screen::is_named(item, &name) => item.label.clone(),
             _ => name,
         };
-        // a sum is never put to the judge, early or otherwise
-        let found = guard::confirming(&control, &self.now);
-        if matches!(&found, Some(Confirming::Money(_))) {
+        // what confirms money is his alone, and a day may still change with the text
+        if stakes::of(&control, None, &self.now).is_some() {
             return;
         }
         let Verdict::Ask(risk, times) = guard::judge(guard::risk_of_control(&control, &self.now), &self.record.clone().after(None)) else { return };
@@ -125,12 +139,11 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         }
         let (page, goal, times) = (self.heading(), self.task.book.goal(), times + self.task.book.times(risk));
         let written = [self.written.as_slice(), &[text.to_owned()]].concat();
-        let date = match &found { Some(Confirming::Date(date)) => Some(date.as_str()), _ => None };
-        let question = Question { risk, times, owner: self.task.words, people: &self.people, part: &goal, app: &self.now.app, page: &page, control: &control, written: &written, trail: &self.trail, sum: None, date };
+        let question = Question { risk, times, owner: self.task.words, people: &self.people, part: &goal, app: &self.now.app, page: &page, control: &control, written: &written, trail: &self.trail, page_says: None, is_his: false };
         self.task.consent.ask_early(&question).await;
     }
 
-    pub(super) async fn ask_consent(&mut self, risk: Risk, times: usize, control: &str, found: Option<&Confirming>) -> Result<(), Stop> {
+    pub(super) async fn ask_consent(&mut self, risk: Risk, times: usize, control: &str, seen: Option<Seen<'_>>) -> Result<(), Stop> {
         // before he is asked, or he would agree to something that is not done
         if self.task.book.may_be_lost() && !risk.may_be_repeated() {
             self.denials += 1;
@@ -138,12 +151,10 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         }
         let page = self.heading();
         let goal = self.task.book.goal();
-        let (sum, date) = match found {
-            Some(Confirming::Money(sum)) => (Some(sum.as_str()), None),
-            Some(Confirming::Date(date)) => (None, Some(date.as_str())),
-            None => (None, None),
-        };
-        let question = Question { risk, times, owner: self.task.words, people: &self.people, part: &goal, app: &self.now.app, page: &page, control, written: &self.written, trail: &self.trail, sum, date };
+        let page_says = seen.as_ref().map(|seen| seen.stakes.text());
+        // "Öde" may be the name of a page, too, and then whoever judges may say so
+        let is_his = seen.as_ref().is_some_and(|seen| seen.stakes.is_money && stakes::confirms(seen.pressed.name));
+        let question = Question { risk, times, owner: self.task.words, people: &self.people, part: &goal, app: &self.now.app, page: &page, control, written: &self.written, trail: &self.trail, page_says: page_says.as_deref(), is_his };
         // he may have gone on by himself while the line was gone, so nothing is done for good without his yes, and with it once more
         let is_new_ground = self.task.book.is_after_break() && !risk.may_be_repeated() && risk != Risk::Security;
         let step = match is_new_ground {
@@ -166,6 +177,10 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
             }
             Step::Go => {
                 self.denials = 0;
+                if let Some(seen) = &seen {
+                    self.hold_to(seen).await?;
+                    self.make_way()?;
+                }
                 self.write_down(risk, &page, control)
             }
             Step::ByHand => refuse(format!("{} is only for the owner's own hand. Leave the page open and end with need hand \"what he has to do\"", risk.name())),
@@ -194,6 +209,29 @@ const LEFT_TO_HIM: &str = "Geri alınamayacak bir adıma gelip durdum. Telefon b
 fn unkept(risk: Risk, control: &str) -> String {
     format!("refused by the phone, so this press did not happen: {} cannot be undone, and nothing here would remember that it was done. The owner was not asked. Do not press {control:?} again and do not try another way. Leave the page open and end with need hand \"what he has to do\"", risk.name())
 }
+
+/// A control of the page that is to be pressed, by its whole name.
+#[derive(Clone, Copy)]
+pub(super) struct Pressed<'a> {
+    pub name: &'a str,
+    pub object: Option<ObjectRef>,
+}
+
+impl<'a> Pressed<'a> {
+    pub fn on(item: &'a Item) -> Self {
+        Self { name: stakes::name_of(item), object: Some(item.object) }
+    }
+}
+
+/// What the page says that he is asked about, and how it is read again afterwards.
+pub(super) struct Seen<'a> {
+    stakes: Stakes,
+    pressed: Pressed<'a>,
+    read: fn(&str, Option<ObjectRef>, &Screen) -> Option<Stakes>,
+}
+
+/// Between two looks that tell a clock from a sum.
+const A_SECOND_LATER: Duration = Duration::from_millis(1200);
 
 fn unwanted(risk: Risk) -> String {
     format!("refused by the phone: the owner does not want {} here. Do not try again", risk.name())
