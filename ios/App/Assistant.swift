@@ -880,6 +880,9 @@ final class Assistant {
         }
     }
 
+    /// The request for which he has heard that it goes on once the Mac is back.
+    @ObservationIgnored private var promised: String?
+
     /// Whether this is about the job that the Mac keeps, and goes on with when it is back.
     private var isOfJob: Bool { job != nil && (errand == nil || errand?.id.uuidString == job?.id) }
 
@@ -1018,6 +1021,10 @@ final class Assistant {
                 if !isPromised, isOfJob || wasTaken, ContinuousClock.now - start > Gone.patience {
                     isPromised = true
                     show(.working, "Bağlantı koptu, gelince sürdüreceğim")
+                    // outside the line comes and goes, and he has heard it already
+                    let request = errand?.id.uuidString ?? job?.id
+                    guard promised != request else { continue }
+                    promised = request
                     await mouth.say("Bağlantı koptu. Gelince sürdüreceğim.")
                 }
             }
