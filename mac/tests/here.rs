@@ -385,6 +385,7 @@ async fn whoever_thinks_hears_how_it_was_called_for() {
         let end = done(&world, &Request { wish, ..said("") }, &mut mind, &mut Passing::default()).await;
         assert_eq!((end.kind.as_str(), end.text.as_str()), ("failed", ""));
         assert!(mind.asked[0].contains(addition));
+        assert!(mind.asked[0].contains(prompt::NOT_KEPT), "a yes to \"bunu unutma\" would be a promise that nobody keeps");
         assert_eq!([prompt::BY_PHRASE, prompt::NOT_CALLED].iter().filter(|text| mind.asked[0].contains(**text)).count(), usize::from(by_phrase || !is_called));
     }
     // nobody called for it, so it is thought about, and he is asked for what would be free otherwise

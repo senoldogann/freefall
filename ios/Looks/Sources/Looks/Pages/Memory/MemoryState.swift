@@ -93,13 +93,16 @@ public enum MemoryStanding: Hashable, Sendable {
 public struct MemoryState: Equatable, Sendable {
     /// Without the Mac this is what it told last, and nothing can be changed.
     public var isMacThere: Bool
+    /// He wants no Mac, so none will come.
+    public var isAlone: Bool
     /// The newest of each kind first.
     public var entries: [MemoryEntry]
     /// What the owner looks for. Empty shows everything.
     public var search: String
 
-    public init(isMacThere: Bool, entries: [MemoryEntry], search: String) {
+    public init(isMacThere: Bool, isAlone: Bool, entries: [MemoryEntry], search: String) {
         self.isMacThere = isMacThere
+        self.isAlone = isAlone
         self.entries = entries
         self.search = search
     }

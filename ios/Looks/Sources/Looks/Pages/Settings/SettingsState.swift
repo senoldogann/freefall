@@ -82,7 +82,7 @@ public struct Connection: Equatable, Sendable {
 
     /// What the owner can do about it, or else what he can count on.
     var detail: String {
-        if isAlone { return outside == .everywhere ? "Her şeyi bu telefon yapıyor" : "“Dışarıda” sayfasında eksik var, ekrana ulaşamıyorum" }
+        if isAlone { return outside == .everywhere ? "Her şeyi bu telefon yapıyor" : "“Dışarıda” sayfasında eksik var" }
         return switch (isMacThere, outside) {
         case (true, .everywhere): "Dışarıda da çalışırım"
         case (true, .preparing), (true, .incomplete): "Dışarısı için henüz hazır değil"

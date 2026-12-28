@@ -182,6 +182,13 @@ pub fn way(said: &str, lines: &[String]) -> String {
     format!("\n<way>\nOn another day he said: {}\nThese lines did it then, one after the other:\n{}\n</way>\n{THIS_WAY}", plain(said), lines.join("\n"))
 }
 
+/// Where nobody keeps what he tells: a yes would be a promise that is not kept.
+pub const NOT_KEPT: &str = r#"<nothing_is_kept>
+You are inside the phone and cannot keep anything beyond this request. Where he only wants you to know something, to remember it, or to do it from now on, the only line is: fail "Bunu şimdilik aklımda tutamıyorum, hafızam Mac'te."
+Reminders, notes, alarms and appointments are kept by the phone and not by you: do those like any other request, whatever words he uses for it.
+</nothing_is_kept>
+"#;
+
 /// Said into a microphone that was still open after an answer.
 pub const NOT_CALLED: &str = r#"<uncalled>
 Nobody called you for this. The microphone was still open after your last answer, so it may have been said to somebody else in the room, or by a television.

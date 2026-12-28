@@ -1,8 +1,8 @@
 /// The steps the owner can choose his limits from, in cents. Placeholder amounts until the owner has felt real ones; they are
 /// changed here only.
 public enum OwnKeyLimits {
-    /// For one request.
-    public static let request = [10, 25, 50, 100]
+    /// For one request. With less than the first one the dearer models could not even be asked: that much is held for a question before it goes.
+    public static let request = [25, 50, 100, 200]
     /// For one day.
     public static let day = [100, 250, 500, 1_000]
 }
@@ -122,7 +122,7 @@ public struct OwnKeyState: Equatable, Sendable {
 
     /// What goes where.
     var facts: [Fact] {
-        let words = Fact(.globe, "Söylediklerin ve okuduğum sayfalardaki yazılar telefondan doğrudan \(house.toCompany) gider. Parola, kart ve kodları göndermem.")
+        let words = Fact(.globe, "Söylediklerin, okuduğum sayfalar ve gerekirse ekranın görüntüsü telefondan doğrudan \(house.toCompany) gider. Parola ve kart göndermem, kodu yalnızca sen istersen.")
         // for whom no price is known, the engine reckons with that of the dearest Claude
         let others = [Fact(.shield, "Geri alınamayan her adımı sana sorarım; onları kendi başına tartabilen yalnızca Claude."), Fact(.bolt, "Ücreti tahmin ederek sınırlarım, gerçek tutarı \(house.company) hesabında görürsün.")]
         return house.isClaude ? [words] : [words] + others

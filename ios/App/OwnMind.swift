@@ -55,6 +55,8 @@ final class OwnMind {
 
     /// The engine reads what was spent out of the folder of its book, so that has to be open.
     @ObservationIgnored var openBook: () -> Void = {}
+    /// A request may be under way with the key that is deleted. It has one of its own until it ends.
+    @ObservationIgnored var onDrop: () -> Void = {}
     @ObservationIgnored private let engine: Engine
     @ObservationIgnored private let shelf: KeyShelf
     @ObservationIgnored private let defaults: UserDefaults
@@ -68,6 +70,10 @@ final class OwnMind {
 
     /// Whether anybody can be asked.
     var canThink: Bool { hasKey && choice.model != nil }
+
+    /// Whether the limit of the day leaves nothing. The engine refuses a little below it, because it has to hold what a question may cost.
+    var isDaySpent: Bool { hasKey && (spentToday ?? 0) + Self.leastQuestion >= choice.dayCents }
+    private static let leastQuestion = 5
 
     /// The name of who thinks. Nil if nobody can be asked.
     var shown: String? { canThink ? choice.model.map(Brains.name) : nil }
@@ -117,7 +123,8 @@ final class OwnMind {
         guard !isBusy, case let .found(key) = shelf.read(provider) else { return }
         // the page stays as it is meanwhile: this may take as long as the network does
         let answer = await engine.check(provider, key)
-        guard choice.provider == provider, !isBusy, hasKey else { return }
+        // another key may have taken its place meanwhile
+        guard choice.provider == provider, !isBusy, shelf.read(provider) == .found(key) else { return }
         switch answer {
         case let .models(found): (trouble, _) = (nil, offer(found))
         case let .refused(why): trouble = why
@@ -128,6 +135,7 @@ final class OwnMind {
         guard !isBusy else { return }
         guard shelf.delete(choice.provider) else { return trouble = .other("Anahtarı silemedim. Bir daha dene.") }
         engine.drop()
+        onDrop()
         (hasKey, trouble, models, choice.model) = (false, nil, [], nil)
     }
 

@@ -167,7 +167,7 @@ private struct PlansPage: View {
 
     var body: some View {
         let book = assistant.planBook
-        PlansScreen(plans: book.listing, removal: book.note, isMacThere: assistant.isMacThere, isEditing: isEditing) { one in
+        PlansScreen(plans: book.listing, removal: book.note, isMacThere: assistant.isMacThere, isAlone: assistant.alone.isOn, isEditing: isEditing) { one in
             doomed = book.rows.first { $0.forLater == one }
         }
         .toolbar { EditingItem(isEmpty: book.rows.isEmpty || !book.canRemove, isEditing: $isEditing) }

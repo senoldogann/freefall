@@ -66,14 +66,6 @@ struct OutsidePage: View {
     }
 }
 
-extension Assistant {
-    /// How the switch "Mac olmadan çalış" stands.
-    var shownAlone: OutsideState.Alone {
-        if alone.isOn { return isMacThere ? .beginning : .on }
-        return whyNotAlone.map { .impossible($0) } ?? .off
-    }
-}
-
 extension OwnWay {
     /// How it is doing, for the page "Dışarıda" and for the line about it on the page "Ayarlar".
     func shown(isMacThere: Bool, alone: OutsideState.Alone, mind: String?) -> OutsideState {

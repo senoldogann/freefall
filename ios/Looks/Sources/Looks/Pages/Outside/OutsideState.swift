@@ -25,8 +25,10 @@ public struct OutsideState: Equatable, Sendable {
     /// Whether the owner wants no Mac at all.
     public enum Alone: Equatable, Sendable {
         case off, on
-        /// It is wanted, and the Mac is still on its way out of the phone.
-        case beginning
+        /// It is wanted, and the Mac has not left the phone yet, or not heard of it.
+        case beginning(String)
+        /// It is on, and why it cannot be switched off now.
+        case kept(String)
         /// Why it cannot be switched on now.
         case impossible(String)
     }
@@ -71,25 +73,34 @@ public struct OutsideState: Equatable, Sendable {
 
     /// What is wrong with the three things that are needed, in the order in which they help. What to do about it is told in their
     /// rows.
-    var missing: [String] { (isAlone ? [missingDoor] : [missingNetwork, isMacThere ? nil : "Mac'ine bağlı değilim", missingDoor]).compactMap(\.self) }
+    var missing: [String] { (isAlone ? [missingMind, missingDoor] : [missingNetwork, isMacThere ? nil : "Mac'ine bağlı değilim", missingDoor]).compactMap(\.self) }
 
     /// The private network leads to the Mac, so whoever wants none can do without it.
-    var isAlone: Bool { alone == .on || alone == .beginning }
+    var isAlone: Bool {
+        switch alone {
+        case .on, .beginning, .kept: true
+        case .off, .impossible: false
+        }
+    }
 
     /// Whether it works on mobile data as well, as soon as the Mac is there if one is wanted.
-    var isReady: Bool { power == .on && door == .open && (isAlone || network == .joined) }
+    var isReady: Bool { power == .on && door == .open && (isAlone ? mind != nil : network == .joined) }
 
     /// Whether it cannot become ready by itself. A Mac that is away for a while is another matter.
-    var isWaitingForOwner: Bool { (!isAlone && missingNetwork != nil) || missingDoor != nil }
+    var isWaitingForOwner: Bool { (isAlone ? missingMind : missingNetwork) != nil || missingDoor != nil }
 
-    var canChangeAlone: Bool { if case .impossible = alone { false } else { true } }
+    var canChangeAlone: Bool {
+        switch alone {
+        case .on, .beginning, .off: true
+        case .kept, .impossible: false
+        }
+    }
 
     /// What stands under the switch "Mac olmadan çalış".
     var aloneNote: String? {
         switch alone {
         case .off, .on: nil
-        case .beginning: "Mac'in telefondan çıkıyor."
-        case let .impossible(why): why
+        case let .beginning(why), let .kept(why), let .impossible(why): why
         }
     }
 
@@ -100,6 +111,8 @@ public struct OutsideState: Equatable, Sendable {
         case .failed: "Tailscale ağına giremedim"
         }
     }
+
+    private var missingMind: String? { mind == nil ? "Düşünmem için anahtar yok" : nil }
 
     private var missingDoor: String? {
         switch door {

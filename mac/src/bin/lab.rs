@@ -138,6 +138,33 @@ fn built(element: &Element) -> String {
     format!("kind {kind} traits {traits:x} id {identifier:?} label of {} at {:.0},{:.0} {:.0}x{:.0}, {} children", element.label.chars().count(), frame.x, frame.y, frame.width, frame.height, element.children.len())
 }
 
+/// `leaves:<app>`: opens the app and asks again and again what runs, each time over a connection of its own as somebody would who asks once. Tells how long iOS still counts
+/// the app from before as being in front, so how much time ours has to ask who was there when a button has opened it.
+async fn leaves(phone: &mut Phone, bundle: &str) -> Outcome<String> {
+    let before = ax::front_app(phone.eyes()).await?.pid;
+    let (tunnel, services) = (phone.way().tunnel.clone(), phone.way().services.clone());
+    let start = Instant::now();
+    let asking = tokio::spawn(async move {
+        let mut told = Vec::new();
+        while ms(start) < 3000.0 {
+            let asked = ms(start);
+            let running = freefall::front::running(tunnel.clone(), &services).await;
+            told.push((asked, ms(start), running.map(|all| all.into_iter().filter(|process| process.is_in_front).map(|process| process.pid).collect::<Vec<i64>>())));
+        }
+        told
+    });
+    let opened = phone.open(bundle, None).await?;
+    let took = ms(start);
+    let mut lines = format!("opened after {took:.0} ms");
+    for (asked, answered, front) in asking.await? {
+        lines += &match front {
+            Some(front) => format!("\n   asked at {asked:.0}, told at {answered:.0} ms: the one before {}, the new one {}, {} others", front.contains(&before), front.contains(&opened), front.iter().filter(|pid| **pid != before && **pid != opened).count()),
+            None => format!("\n   asked at {asked:.0}, no answer by {answered:.0} ms"),
+        };
+    }
+    Ok(lines)
+}
+
 async fn run(phone: &mut Phone, what: &str, rest: &str) -> Outcome<String> {
     let start = Instant::now();
     Ok(match what {
@@ -161,6 +188,7 @@ async fn run(phone: &mut Phone, what: &str, rest: &str) -> Outcome<String> {
             phone.paste(typing, target.object, text).await?;
             format!("focused in {focused:.0} ms, typed in {:.0} ms, field reads {:?}", ms(start) - focused, ax::look_at(phone.eyes(), target.object).await?.value)
         }
+        "leaves" => leaves(phone, rest).await?,
         "sleep" => {
             tokio::time::sleep(Duration::from_millis(rest.parse()?)).await;
             "ok".into()
