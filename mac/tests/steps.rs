@@ -5,7 +5,10 @@ mod phone;
 
 use std::time::Duration;
 
+use std::sync::atomic::Ordering;
+
 use freefall::agent::{Errand, Outcome};
+use freefall::core::habit;
 use phone::request::{Team, carry_out, carry_out_on};
 use phone::scene::Scene;
 use phone::{Fate, Pace, World};
@@ -287,6 +290,72 @@ async fn a_phone_that_does_not_say_who_is_no_yes() {
     let (hands, _) = contacts(Ok("Baran"));
     let report = carry_out_on(&mut world.phone(&Fate::new(&[])), "Baran'ı aç", Vec::new(), Some(hands), &mut Team::new(&["find \"WhatsApp\" \"{ Varan }\"", "tap \"{ Varan }\"", "done \"Açık.\""], &["harmless"])).await;
     assert_eq!((report.thoughts, world.page().as_str()), (1, "baran"));
+}
+
+/// A way taught today keeps the braces, so the phone is asked who he means before the first tap.
+#[tokio::test(start_paused = true)]
+async fn a_person_in_a_taught_way_is_asked_before_the_first_tap() {
+    let taught = habit::Habit::new(
+        "WhatsApp'ta *'yi aç",
+        ["find \"WhatsApp\" \"{*1}\"", "tap \"{*1}\"", "done \"*1 açık.\""].map(str::to_owned).to_vec(),
+        jiff::civil::DateTime::default(),
+    );
+    let (_, way) = habit::recall(&[taught], "WhatsApp'ta Varan'ı aç", &[]).expect("the way is known");
+    assert!(way[0].contains("{Varan}"), "{way:?}");
+    let (hands, times) = contacts(Ok("Baran"));
+    let world = world();
+    let report = carry_out_on(&mut world.phone(&Fate::new(&[])), "WhatsApp'ta Varan'ı aç", way, Some(hands), &mut Team::new(&[], &["harmless"])).await;
+    assert_eq!((times.load(Ordering::SeqCst), report.thoughts, world.page().as_str()), (1, 0, "baran"));
+}
+
+/// A name his contacts do not know is searched once in the app, not walked through its list.
+#[tokio::test(start_paused = true)]
+async fn a_name_the_contacts_do_not_know_is_searched_once_in_the_app() {
+    let (hands, times) = contacts(Err("unknown"));
+    let world = world();
+    let mut team = Team::new(&["open \"WhatsApp\"", "tap \"{Varan}\""], &["harmless"]);
+    team.claude.then(&["fail \"Yok.\""]);
+    let report = carry_out_on(&mut world.phone(&Fate::new(&[])), "Varan'ı aç", Vec::new(), Some(hands), &mut team).await;
+    let message = team.claude.asked.get(1).cloned().unwrap_or_default();
+    assert!(message.contains("contacts") && message.contains("search of WhatsApp"), "looks {} presses {} moves {} asked {message:?}", world.looks(), world.presses(), world.moves());
+    // before it were five moves, four presses and 37 looks
+    assert_eq!((times.load(Ordering::SeqCst), report.thoughts, world.moves(), world.presses()), (1, 2, 0, 1));
+    assert!(world.looks() < 37, "{}", world.looks());
+}
+
+/// A group or a shop is no contact either, and an app without a search has only its list.
+#[tokio::test(start_paused = true)]
+async fn whoever_is_no_contact_is_found_in_the_list_of_an_app_without_a_search() {
+    let filler: String = (0..40).map(|index| format!("button Grup {index} -> biri\n")).collect();
+    let scene = format!("== fi.pano Pano\n# pano\ntitle Pano\n{filler}button Komşular -> komsular\n# biri\nback Geri\ntitle Biri\n# komsular\nback Geri\ntitle Komşular\n");
+    let world = World::staged(Scene::read(&scene), &[], &[], Pace { answer: Duration::from_millis(12), blank: Duration::ZERO });
+    let mut team = Team::new(&["open \"Pano\"", "tap \"{Komşular}\"", "done \"Açık.\""], &["harmless"]);
+    let report = carry_out_on(&mut world.phone(&Fate::new(&[])), "Pano'da Komşular'ı aç", Vec::new(), Some(contacts(Err("unknown")).0), &mut team).await;
+    assert_eq!((report.thoughts, world.page().as_str()), (1, "komsular"), "{}", team.claude.asked.get(1).cloned().unwrap_or_default());
+}
+
+/// Only "unknown" shortens the way. Nobody looked, so everything stays as it was.
+#[tokio::test(start_paused = true)]
+async fn only_a_name_the_contacts_do_not_know_shortens_the_way() {
+    for hands in [Some(contacts(Err("notAllowed")).0), Some(contacts(Err(freefall::core::order::OLD_APP)).0), Some(contacts(Err(freefall::core::order::NO_APP)).0), None] {
+        let world = world();
+        let mut team = Team::new(&["open \"WhatsApp\"", "tap \"{Varan}\""], &["harmless"]);
+        team.claude.then(&["fail \"Yok.\""]);
+        carry_out_on(&mut world.phone(&Fate::new(&[])), "Varan'ı aç", Vec::new(), hands, &mut team).await;
+        assert!(world.moves() > 0, "looks {} presses {} moves {}", world.looks(), world.presses(), world.moves());
+    }
+}
+
+/// The same words are not searched twice, while another spelling is another search.
+#[tokio::test(start_paused = true)]
+async fn the_same_words_are_searched_once_and_another_spelling_again() {
+    let (hands, times) = contacts(Err("unknown"));
+    let world = world();
+    let mut team = Team::new(&["open \"WhatsApp\"", "tap \"{Varan}\""], &["harmless"]);
+    team.claude.then(&["tap \"{Varan}\""]);
+    team.claude.then(&["tap \"{Elif Kaya}\"", "done \"Açık.\""]);
+    let report = carry_out_on(&mut world.phone(&Fate::new(&[])), "Varan'ı aç", Vec::new(), Some(hands), &mut team).await;
+    assert_eq!((times.load(Ordering::SeqCst), report.thoughts, world.page().as_str()), (2, 3, "biri"));
 }
 
 /// A number that stands on the page as plain text is cut out of the list, so no picture of that page may go to the model

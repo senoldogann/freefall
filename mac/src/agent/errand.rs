@@ -72,28 +72,32 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
     pub(super) async fn with_people(&mut self, action: Action) -> Result<Action, Stop> {
         for name in action.people() {
             if !self.people.iter().any(|(said, _)| *said == name) {
-                let meant = self.who(&name).await?;
+                let (meant, is_stranger) = self.who(&name).await?;
                 // what was to be proven of the one that was heard is proven of the one that was meant
                 self.task.book.call(&name, &meant)?;
-                self.people.push((name, meant));
+                self.people.push((name.clone(), meant));
+                if is_stranger {
+                    self.strangers.push(name);
+                }
             }
         }
         let people = &self.people;
         Ok(action.with_people(|name| people.iter().find(|(said, _)| said == name).map_or(name, |(_, meant)| meant).to_owned()))
     }
 
-    /// Asks the phone, which asks the owner if it is not certain. Nobody goes on with a name that is in doubt.
-    async fn who(&mut self, name: &str) -> Result<String, Stop> {
-        let Some(hands) = self.task.hands.clone() else { return Ok(name.to_owned()) };
+    /// Asks the phone, which asks the owner if it is not certain. Nobody goes on with a name that is in doubt. The answer says
+    /// whether the contacts know nobody of that name, which is the one answer that shortens the way.
+    async fn who(&mut self, name: &str) -> Result<(String, bool), Stop> {
+        let Some(hands) = self.task.hands.clone() else { return Ok((name.to_owned(), false)) };
         let (reply, answer) = oneshot::channel();
         // an app that has gone does not answer
         let _ = hands.send(Errand { id: format!("{:016x}", rand::random::<u64>()), order: Order::Person { text: name.to_owned() }, reply: OrderReply(reply) });
         match tokio::time::timeout(WHO_PATIENCE, answer).await.ok().and_then(Result::ok).and_then(|receipt| receipt.answer(false)) {
-            Some(Ok(meant)) => Ok(meant),
+            Some(Ok(meant)) => Ok((meant, false)),
             // nobody can look there, or nobody in it sounds like that: he is looked for as he was heard
             Some(Err(why)) if [order::NO_APP, order::OLD_APP, NOT_ALLOWED, UNKNOWN].contains(&why.as_str()) => {
                 tracing::info!(why, "a name stays as it was heard");
-                Ok(name.to_owned())
+                Ok((name.to_owned(), why == UNKNOWN))
             }
             Some(Err(why)) if why == NOBODY_OF_THEM => refuse(format!("the owner says that by \"{name}\" he means nobody the phone thought of; end with fail, say that nobody in his contacts is written like that and ask how the contacts write the name")),
             Some(Err(why)) if why == TOO_MANY => refuse(format!("several people in the owner's contacts are called \"{name}\"; end with fail and ask him for the family name, too")),
