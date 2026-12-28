@@ -137,6 +137,7 @@ async fn run_agent(
         layouts: &mut layouts,
         facts: Vec::new(),
         before: String::new(),
+        way: String::new(),
         atlas: &mut atlas,
         told: &mut Told::new(),
         his: Vec::new(),

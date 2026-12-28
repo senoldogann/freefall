@@ -22,7 +22,6 @@ use crate::core::catalog::Catalog;
 use crate::core::guard::{self, Limits, Mode, Rule};
 use crate::core::inquiry::Inquiry;
 use crate::core::job::{End, Job};
-use crate::core::ledger::{Entry, State};
 use crate::core::order;
 use crate::core::prompt;
 use crate::core::provider::Trouble;
