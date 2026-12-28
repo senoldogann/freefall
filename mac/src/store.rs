@@ -190,6 +190,10 @@ impl Choices {
         self.0.content
     }
 
+    pub fn want_the_mac(&mut self) -> Result<(), StoreError> {
+        self.change(Settings { works_alone: false, ..self.now() })
+    }
+
     pub fn change(&mut self, settings: Settings) -> Result<(), StoreError> {
         if settings == self.0.content { Ok(()) } else { self.0.replace(settings) }
     }

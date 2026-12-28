@@ -5,7 +5,6 @@ import SwiftUI
 struct OwnKeyPage: View {
     let mind: OwnMind
     @State private var key = ""
-    @State private var picked: String?
     @State private var isAskingToDrop = false
     @Environment(\.openURL) private var openURL
     @Environment(\.accessibilityReduceMotion) private var isReduced
@@ -13,9 +12,8 @@ struct OwnKeyPage: View {
     var body: some View {
         OwnKeyScreen(state: OwnKeyState(mind), key: $key, actions: actions)
             .navigationDestination(for: ModelsPlace.self) { _ in
-                ModelPage(offer: mind.choice.provider.offer, models: mind.models, picked: $picked, chosen: mind.choice.model)
+                ModelPage(offer: mind.choice.provider.offer, models: mind.models, picked: Binding { nil } set: { if let model = $0 { mind.choose(model: model) } }, chosen: mind.choice.model)
             }
-            .onChange(of: picked) { if let picked { mind.choose(model: picked) } }
             .alert("Anahtar silinsin mi?", isPresented: $isAskingToDrop) {
                 Button("Sil", role: .destructive) { mind.dropKey() }
                 Button("Vazgeç", role: .cancel) {}
@@ -37,7 +35,7 @@ struct OwnKeyPage: View {
             choose: { house in
                 guard let provider = Provider(rawValue: house.id) else { return }
                 // what was typed for one must not go to another
-                (key, picked) = ("", nil)
+                key = ""
                 mind.choose(provider)
             },
             openConsole: { if let keys = mind.choice.provider.keys { openURL(keys) } },
@@ -52,7 +50,7 @@ extension OwnKeyState {
     init(_ mind: OwnMind) {
         self.init(
             houses: OwnMind.houses.map(\.house), house: mind.choice.provider.house, model: mind.choice.model.map(BrainModel.init), hasKey: mind.hasKey, isBusy: mind.isBusy,
-            trouble: mind.trouble, usedToday: mind.spentToday, requestLimit: mind.choice.requestCents, dayLimit: mind.choice.dayCents
+            trouble: mind.trouble ?? (mind.isDaySpent ? .dayLimit : nil), usedToday: mind.spentToday, requestLimit: mind.choice.requestCents, dayLimit: mind.choice.dayCents
         )
     }
 }

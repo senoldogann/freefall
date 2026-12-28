@@ -12,6 +12,8 @@ struct Alone: Codable, Equatable {
     enum Lack: Equatable {
         /// Its own hands are not there.
         case hands
+        /// Mobile data is the only network, where iOS opens no new way, such as after a restart.
+        case shutOut
         /// Nobody who thinks can be asked.
         case thought
         /// The Mac has been told and is not out of the phone yet.
@@ -20,6 +22,7 @@ struct Alone: Codable, Equatable {
         var text: String {
             switch self {
             case .hands: "Ekrana ulaşamıyorum. Ayarlar'da “Dışarıda” sayfasına bak."
+            case .shutOut: "Telefonun kapısı kapalı. Uçak modunu birkaç saniye aç, sonra kapat ve yeniden söyle."
             case .thought: "Bunun için düşünmem gerekiyor. Ayarlar'da Beyin sayfasından anahtarına bak."
             case .macStillThere: "Mac'in telefondan daha çıkmadı. Birazdan yeniden söyle."
             }

@@ -224,7 +224,7 @@ impl Service {
     }
 
     pub(super) fn has_work(&self, is_heard: bool) -> bool {
-        self.runner.has_work(&self.jobs, &self.last_app, is_heard, now())
+        !self.choices.now().works_alone && self.runner.has_work(&self.jobs, &self.last_app, is_heard, now())
     }
 
     /// Does the next part of a job.
