@@ -2,7 +2,7 @@
 //! or more than one step that cannot be undone. It is done part by part, and a part counts as done only once its proof was
 //! read on the phone. Whatever happens to a job makes a new one, which is kept on the disk before anybody goes on.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use jiff::ToSpan;
 use jiff::civil::{Date, DateTime};
@@ -979,6 +979,10 @@ impl Job {
         if !part.is_final && !named(&part.goal).is_empty() {
             text += &format!("\n{ITS_OWN_WAY} What is there already is done: leave it and say so.");
         }
+        let handed: Vec<&str> = part.there.iter().chain([&part.goal]).flat_map(|text| named(text)).filter(|name| self.known(name).next().is_some()).collect::<BTreeSet<_>>().into_iter().collect();
+        if !handed.is_empty() {
+            text += &format!("\nFound out before: {}. If the app does not have it any more and his words leave the choice to you, as with the earliest time, take the next that fits them and hand it on before done, as it stands on the screen, with keep NAME \"text\" under the same name: the proof and the later parts go by it. If he named it himself, take no other; end with fail and say why.", handed.join(", "));
+        }
         if !part.about.is_empty() {
             text += &format!("\nYour part is only about \"{}\", whoever else is named in it: the others have parts of their own.", part.about);
         }
@@ -1369,6 +1373,10 @@ mod tests {
         ] {
             assert!(brief.contains(expected), "{expected}\n{brief}");
         }
+        assert!(brief.contains("Found out before: saat, sure.") && !informed().brief(1).contains("Found out before"));
+        // the time was gone, and whoever did it took the next one: everything after it goes by that
+        let later = informed().begun(3).kept(3, "saat", &["16:00".into()]);
+        assert!(later.brief(4).contains("saat = \"16:00\"") && later.proof(3).0 == ["Ali", "16:00"]);
         assert!(!brief.contains("find out") && job(&MEETING).brief(1).contains("Your part has to find out: yer, saat."));
         // what somebody is to read has to be the same to the letter, and a part that got nothing from another one has only his words
         assert!(!brief.contains(ITS_OWN_WAY) && informed().begun(4).brief(4).contains(ITS_OWN_WAY) && !informed().brief(1).contains(ITS_OWN_WAY));
