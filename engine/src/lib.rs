@@ -426,6 +426,9 @@ mod tests {
     #[test]
     fn one_request_after_the_other_is_done_over_two_calls() {
         let _serial = one_at_a_time();
+        // another test may have left a book in which this very request is done already
+        let folder = temp_folder();
+        assert!(open_book(&folder, &[7u8; 32]));
         let (told, lines) = std::sync::mpsc::channel::<String>();
         let now = jiff::Zoned::now().datetime();
         let next = || serde_json::from_str::<serde_json::Value>(&lines.recv_timeout(Duration::from_secs(10)).expect("a line")).expect("json");
@@ -440,7 +443,7 @@ mod tests {
             assert!(!ask(&nothing, &told), "{why}");
         }
         for round in 0..2 {
-            assert!(ask(&request("Telefonu kilitle", now, None), &told), "round {round}");
+            assert!(ask(&request("Telefonu kilitle", now, None).replace(r#""id":"a1""#, &format!(r#""id":"a{round}""#)), &told), "round {round}");
             assert!(!ask(&request("Telefonu kilitle", now, None), &told), "one at a time");
             let last = loop {
                 let line = next();
@@ -459,6 +462,7 @@ mod tests {
         }
         assert!(lines.recv_timeout(Duration::from_millis(300)).is_err(), "the last line is the last one");
         assert!(!hear(r#"{"type":"stop","id":"a1"}"#), "it is over");
+        let _ = std::fs::remove_dir_all(&folder);
     }
 
     #[test]

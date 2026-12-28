@@ -208,6 +208,8 @@ final class Assistant {
         here.isReady = { [weak self] in self?.canWork == true }
         here.work = { [ownWay] in await ownWay.work($0) }
         here.apps = { [ownWay] in await ownWay.apps() }
+        here.place = { try BookPlace.open(folder: .applicationSupportDirectory.appending(path: "Agent"), entry: .keychain) }
+        here.onNote = { [link] in link.send(.note($0)) }
         memory.onCorrection = { [weak self] in self?.link.send(.memory($0)) }
         brains.onWish = { [weak self] in self?.link.send(.brain($0)) }
         mouth.onNote = { [link] in link.send(.note($0)) }

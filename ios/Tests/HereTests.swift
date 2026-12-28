@@ -100,6 +100,37 @@ struct HereTests {
         }
     }
 
+    @Test("the book opens before the first request, and the same one that comes again after the app was ended is answered out of it")
+    func book() async throws {
+        let folder = URL.temporaryDirectory.appending(path: "book-\(UUID().uuidString)"), key = Data(repeating: 7, count: 32)
+        // the folder is of this test alone
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let hands = Hands(), model = try RehearsedModel(says: [#"alarm "06:41""#], after: .zero)
+        defer { model.end() }
+        let address = await model.address(), alarm = Errand(text: "Sabah yediye alarm kur", isCalled: true, byPhrase: false)
+        var notes: [String] = [], orders = 0, ends: [FromMac.Kind] = []
+        // each of them is the app opened anew
+        for place in [{ throw BookPlace.Trouble.keyRefused(errSecInteractionNotAllowed) }, { BookPlace(folder: folder, key: key) }, { BookPlace(folder: folder, key: key) }] as [() throws -> BookPlace] {
+            let here = Here()
+            (here.isAlone, here.isReady, here.work, here.apps, here.rehearsedModel) = ({ true }, { true }, { hands.work($0) }, { #"[{"bundle_id":"com.apple.mobilenotes","name":"Notes","schemes":[]}]"# }, address)
+            (here.place, here.onNote) = (place, { notes.append($0) })
+            here.onMessage = { message in
+                if message.type == .order, let id = message.id {
+                    orders += 1
+                    here.hear(.did(id, .init(isDone: true, text: "Kuruldu.")))
+                }
+                if [.done, .answer, .failed].contains(message.type) { ends.append(message.type) }
+            }
+            let beginning = await here.begin(alarm, mode: .smart)
+            #expect(beginning == .begun)
+            try await wait(for: "its end") { here.request == nil }
+        }
+        // without a book no alarm is set at all, and with one only once
+        #expect(orders == 1 && ends == [.failed, .done, .done], "\(orders), \(ends)")
+        #expect(notes.count == 1 && notes[0].contains("no place"), "\(notes)")
+        #expect(FileManager.default.fileExists(atPath: folder.appending(path: "jobs.sealed").path))
+    }
+
     private static let lock = Errand(text: "Telefonu kilitle", isCalled: true, byPhrase: false)
 
     @Test("while the list of apps is on its way the request is taken: a Mac that is paired meanwhile gets it whole, and a stop takes it back")
