@@ -21,7 +21,7 @@ struct OutsidePage: View {
     }
 
     private var state: OutsideState {
-        var state = ownWay.shown(isMacThere: Assistant.shared.isMacThere, alone: Assistant.shared.shownAlone)
+        var state = ownWay.shown(isMacThere: Assistant.shared.isMacThere, alone: Assistant.shared.shownAlone, mind: Assistant.shared.mind.shown)
         if let change { state.power = change }
         if isAskingForLogin, state.network != .joined { state.network = .loginComing }
         state.problem = problem
@@ -76,8 +76,8 @@ extension Assistant {
 
 extension OwnWay {
     /// How it is doing, for the page "Dışarıda" and for the line about it on the page "Ayarlar".
-    func shown(isMacThere: Bool, alone: OutsideState.Alone) -> OutsideState {
-        OutsideState(power: isOn ? .on : .off, door: door, network: network, isMacThere: isMacThere, hasOtherNetwork: hasOtherNetwork, alone: alone, problem: nil)
+    func shown(isMacThere: Bool, alone: OutsideState.Alone, mind: String?) -> OutsideState {
+        OutsideState(power: isOn ? .on : .off, door: door, network: network, isMacThere: isMacThere, hasOtherNetwork: hasOtherNetwork, alone: alone, mind: mind, problem: nil)
     }
 
     private var door: OutsideState.Door {

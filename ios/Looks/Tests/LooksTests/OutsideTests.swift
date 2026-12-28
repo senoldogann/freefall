@@ -4,7 +4,7 @@ import Testing
 @Suite("Pages Dışarıda and Düğmelerle başlat")
 struct OutsideTests {
     private func state(_ power: OutsideState.Power, _ door: OutsideState.Door, _ network: OutsideState.Network, isMacThere: Bool) -> OutsideState {
-        OutsideState(power: power, door: door, network: network, isMacThere: isMacThere, hasOtherNetwork: false, alone: .off, problem: nil)
+        OutsideState(power: power, door: door, network: network, isMacThere: isMacThere, hasOtherNetwork: false, alone: .off, mind: nil, problem: nil)
     }
 
     @Test("it is ready only when nothing is missing")

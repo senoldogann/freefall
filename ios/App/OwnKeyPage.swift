@@ -1,0 +1,72 @@
+import Looks
+import SwiftUI
+
+/// Fills the page "Kendi anahtarın" of the package.
+struct OwnKeyPage: View {
+    let mind: OwnMind
+    @State private var key = ""
+    @State private var picked: String?
+    @State private var isAskingToDrop = false
+    @Environment(\.openURL) private var openURL
+    @Environment(\.accessibilityReduceMotion) private var isReduced
+
+    var body: some View {
+        OwnKeyScreen(state: OwnKeyState(mind), key: $key, actions: actions)
+            .navigationDestination(for: ModelsPlace.self) { _ in
+                ModelPage(offer: mind.choice.provider.offer, models: mind.models, picked: $picked, chosen: mind.choice.model)
+            }
+            .onChange(of: picked) { if let picked { mind.choose(model: picked) } }
+            .alert("Anahtar silinsin mi?", isPresented: $isAskingToDrop) {
+                Button("Sil", role: .destructive) { mind.dropKey() }
+                Button("Vazgeç", role: .cancel) {}
+            } message: {
+                Text("Bu telefondan silinir. \(mind.choice.provider.house.company) hesabında durmaya devam eder, oradan da kapatabilirsin.")
+            }
+            .task(id: mind.choice.provider) { await mind.lookAgain() }
+            .animation(isReduced ? nil : .default, value: OwnKeyState(mind))
+    }
+
+    private var actions: OwnKeyActions {
+        OwnKeyActions(
+            keepKey: {
+                let typed = key
+                key = ""
+                Task { await mind.keep(typed: typed) }
+            },
+            dropKey: { isAskingToDrop = true },
+            choose: { house in
+                guard let provider = Provider(rawValue: house.id) else { return }
+                // what was typed for one must not go to another
+                (key, picked) = ("", nil)
+                mind.choose(provider)
+            },
+            openConsole: { if let keys = mind.choice.provider.keys { openURL(keys) } },
+            setRequestLimit: { mind.limit(request: $0) },
+            setDayLimit: { mind.limit(day: $0) }
+        )
+    }
+}
+
+extension OwnKeyState {
+    @MainActor
+    init(_ mind: OwnMind) {
+        self.init(
+            houses: OwnMind.houses.map(\.house), house: mind.choice.provider.house, model: mind.choice.model.map(BrainModel.init), hasKey: mind.hasKey, isBusy: mind.isBusy,
+            trouble: mind.trouble, usedToday: mind.spentToday, requestLimit: mind.choice.requestCents, dayLimit: mind.choice.dayCents
+        )
+    }
+}
+
+extension Provider {
+    var house: KeyHouse {
+        let (company, toCompany, console) = switch self {
+        case .claudePlan, .claudeKey: ("Anthropic", "Anthropic'e", "Claude Console")
+        case .openAI: ("OpenAI", "OpenAI'ye", "OpenAI Platform")
+        case .gemini: ("Google", "Google'a", "Google AI Studio")
+        case .openRouter: ("OpenRouter", "OpenRouter'a", "OpenRouter")
+        case .xai: ("xAI", "xAI'ye", "xAI Console")
+        case .ollama: ("Ollama", "Ollama'ya", "Ollama")
+        }
+        return KeyHouse(id: rawValue, name: name, company: company, toCompany: toCompany, console: console, isClaude: self == .claudeKey)
+    }
+}

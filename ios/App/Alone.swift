@@ -20,7 +20,7 @@ struct Alone: Codable, Equatable {
         var text: String {
             switch self {
             case .hands: "Ekrana ulaşamıyorum. Ayarlar'da “Dışarıda” sayfasına bak."
-            case .thought: "Bunun için düşünmem gerekiyor, Mac olmadan henüz düşünemiyorum."
+            case .thought: "Bunun için düşünmem gerekiyor. Ayarlar'da “Dışarıda”, sonra “Kendi anahtarın” sayfasına bak."
             case .macStillThere: "Mac'in telefondan daha çıkmadı. Birazdan yeniden söyle."
             }
         }

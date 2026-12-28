@@ -3,8 +3,11 @@ import Testing
 
 @Suite("The page Kendi anahtarın")
 struct OwnKeyTests {
-    private func state(hasKey: Bool = true, isBusy: Bool = false, trouble: OwnKeyState.Trouble? = nil, usedToday: Int = 42) -> OwnKeyState {
-        OwnKeyState(hasKey: hasKey, isBusy: isBusy, trouble: trouble, usedToday: usedToday, requestLimit: 25, dayLimit: 250)
+    private static let anthropic = KeyHouse(id: "claude_key", name: "Claude", company: "Anthropic", toCompany: "Anthropic'e", console: "Claude Console", isClaude: true)
+    private static let xai = KeyHouse(id: "xai", name: "xAI", company: "xAI", toCompany: "xAI'ye", console: "xAI Console", isClaude: false)
+
+    private func state(hasKey: Bool = true, isBusy: Bool = false, trouble: OwnKeyState.Trouble? = nil, usedToday: Int? = 42, house: KeyHouse = Self.anthropic, model: String? = "claude-sonnet-5-6") -> OwnKeyState {
+        OwnKeyState(houses: [Self.anthropic, Self.xai], house: house, model: model.map { BrainModel(id: $0, name: $0) }, hasKey: hasKey, isBusy: isBusy, trouble: trouble, usedToday: usedToday, requestLimit: 25, dayLimit: 250)
     }
 
     @Test("money is whole cents, shown with a comma", arguments: [
@@ -28,7 +31,7 @@ struct OwnKeyTests {
         #expect(page.cost == "Kullandıkça Anthropic hesabından ödersin.")
         #expect(page.keyPlace == "Anahtar yalnızca bu telefonda durur. Yazdığını bir daha göstermem.")
         #expect(!page.isWorking)
-        #expect(page.consoleLine == "Anahtar Claude Console'da yapılır; orada da harcama sınırı koyabilirsin.")
+        #expect(page.consoleLine == "Anahtar Claude Console sayfasında yapılır.")
     }
 
     @Test("with a key the page says whether it works and what today has cost")
@@ -66,6 +69,21 @@ struct OwnKeyTests {
         let page = state(isBusy: true)
         #expect(!page.isWorking)
         #expect(page.standing == "Anahtar kontrol ediliyor")
+    }
+
+    @Test("without a model nobody thinks, and what cannot be reckoned is not shown as nothing")
+    func missing() {
+        #expect(!state(model: nil).isWorking && state(model: nil).standing == "Bir model seç")
+        #expect(state(usedToday: nil).usedWords.contains("okuyamıyorum"))
+        #expect(state(trouble: .other("xAI şu an yanıt vermiyor.")).troubleWords == "xAI şu an yanıt vermiyor.")
+    }
+
+    @Test("another provider is named wherever Anthropic would be, and what is different with it is said")
+    func another() {
+        let page = state(hasKey: false, trouble: .refused, house: Self.xai)
+        let words = [page.cost, page.consoleLine, page.troubleWords ?? ""] + page.facts.map(\.text)
+        #expect(!words.contains { $0.contains("Anthropic") || $0.contains("Claude Console") })
+        #expect(page.facts.count == 3 && page.facts.contains { $0.text.contains("sana sorarım") })
     }
 
     @Test("what goes where is said straight, and never by way of the Mac")

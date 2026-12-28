@@ -17,6 +17,7 @@ public struct OwnKeyScreen: View {
     public var body: some View {
         PageScreen("Kendi anahtarın") {
             if state.hasKey { standing } else { why }
+            who
             if !state.hasKey, let trouble = state.troubleWords { PageGroup { StatusLine(.warning, trouble, tone: .urgent) } }
             if !state.hasKey { keyToGive }
             if !state.hasKey, !state.isBusy { MainButton("Kontrol et ve kaydet", action: actions.keepKey).disabled(key.isEmpty) }
@@ -32,6 +33,14 @@ public struct OwnKeyScreen: View {
             StatusLine(.phone, state.promise, tone: .calm)
             StatusLine(.bolt, state.cost, tone: .calm)
         }
+    }
+
+    private var who: some View {
+        PageGroup("Kim düşünsün") {
+            PickRow("Sağlayıcı", options: state.houses, choice: Binding { state.house } set: { actions.choose($0) }) { $0.name }
+            if state.hasKey { LinkRow(RowLabel("Model").value(state.model?.name ?? "Seç"), to: ModelsPlace()) }
+        }
+        .disabled(state.isBusy)
     }
 
     private var keyToGive: some View {

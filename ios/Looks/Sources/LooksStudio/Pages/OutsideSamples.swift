@@ -22,10 +22,10 @@ enum OutsideSamples {
     }
 
     private static func page(_ power: OutsideState.Power, _ door: OutsideState.Door, _ network: OutsideState.Network, isMacThere: Bool, _ problem: String?) -> OutsideScreen {
-        OutsideScreen(state: OutsideState(power: power, door: door, network: network, isMacThere: isMacThere, hasOtherNetwork: isMacThere, alone: .off, problem: problem), actions: .none)
+        OutsideScreen(state: OutsideState(power: power, door: door, network: network, isMacThere: isMacThere, hasOtherNetwork: isMacThere, alone: .off, mind: nil, problem: problem), actions: .none)
     }
 
     private static func alone(_ power: OutsideState.Power, _ door: OutsideState.Door, _ alone: OutsideState.Alone) -> OutsideScreen {
-        OutsideScreen(state: OutsideState(power: power, door: door, network: .joined, isMacThere: false, hasOtherNetwork: false, alone: alone, problem: nil), actions: .none)
+        OutsideScreen(state: OutsideState(power: power, door: door, network: .joined, isMacThere: false, hasOtherNetwork: false, alone: alone, mind: "Sonnet 5.6", problem: nil), actions: .none)
     }
 }

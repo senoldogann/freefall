@@ -38,16 +38,19 @@ public struct OutsideState: Equatable, Sendable {
     /// Whether Tailscale's app brings this phone and the Mac together at the moment.
     public var hasOtherNetwork: Bool
     public var alone: Alone
+    /// Who thinks without the Mac. Nil if nobody can.
+    public var mind: String?
     /// What went wrong with the last thing the owner did here.
     public var problem: String?
 
-    public init(power: Power, door: Door, network: Network, isMacThere: Bool, hasOtherNetwork: Bool, alone: Alone, problem: String?) {
+    public init(power: Power, door: Door, network: Network, isMacThere: Bool, hasOtherNetwork: Bool, alone: Alone, mind: String?, problem: String?) {
         self.power = power
         self.door = door
         self.network = network
         self.isMacThere = isMacThere
         self.hasOtherNetwork = hasOtherNetwork
         self.alone = alone
+        self.mind = mind
         self.problem = problem
     }
 
