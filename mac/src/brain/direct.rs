@@ -10,6 +10,7 @@ use std::time::{Duration, Instant};
 use anthropic::types::messages::{
     Base64ImageSourceMediaType, CacheControl, ContentBlock, ContentBlockParam, EffortLevel, ImageBlockParam, JsonOutputFormat, Message, MessageCreateParams, MessageParam, MessageStreamEvent, OutputConfig, StopReason, TextBlockParam,
 };
+use anthropic::types::models::ModelListParams;
 use anthropic::{ApiError, CallError, Client, StreamError};
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 use tracing::instrument::WithSubscriber;
@@ -24,6 +25,14 @@ use crate::core::provider::{self, Secret, Span, Trouble};
 
 /// The only place the key and the owner's words go to. No setting, message or variable of the system changes it.
 const ADDRESS: &str = "https://api.anthropic.com";
+
+/// Where Claude is asked.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Place {
+    Anthropic,
+    /// A made-up server on this very device, for tests. There is no way to name another one.
+    Here(u16),
+}
 /// Tokens of one answer, what Claude thinks before it included.
 const LONGEST_ANSWER: u64 = 8_000;
 /// With less than this left there is no use in asking.
@@ -72,9 +81,33 @@ pub struct Direct {
 }
 
 impl Direct {
+    fn at(place: Place, key: &Secret) -> Result<Client, BrainError> {
+        match place {
+            Place::Anthropic => client(key),
+            Place::Here(port) => with_key(&line(&format!("http://127.0.0.1:{port}"), SILENCE)?, key),
+        }
+    }
+
     /// With `schema` every answer is JSON as it describes it.
-    pub fn new(model: &str, key: &Secret, purse: &Purse, instructions: &str, schema: Option<&str>) -> Result<Self, BrainError> {
-        Self::with(client(key)?, model, purse, instructions, schema)
+    pub fn new(place: Place, model: &str, key: &Secret, purse: &Purse, instructions: &str, schema: Option<&str>) -> Result<Self, BrainError> {
+        Self::with(Self::at(place, key)?, model, purse, instructions, schema)
+    }
+
+    /// The models that this key may use and whose price is known. Asking costs nothing, and shows whether the key is right.
+    pub async fn models(place: Place, key: &Secret) -> Result<Vec<String>, BrainError> {
+        let client = Self::at(place, key)?;
+        let list = unheard(async { client.models().list(ModelListParams::new().limit(1_000)).await }).await.map_err(|error| match error {
+            CallError::Api(error) => refused(&error),
+            CallError::Timeout(_) => BrainError::Silent,
+            _ => BrainError::Stopped("the list of models did not come".into()),
+        })?;
+        let mut names: Vec<String> = Vec::new();
+        for name in list.data.iter().filter_map(|model| Prices::name(&model.id)) {
+            if !names.iter().any(|known| known == name) {
+                names.push(name.to_owned());
+            }
+        }
+        Ok(names)
     }
 
     fn with(client: Client, model: &str, purse: &Purse, instructions: &str, schema: Option<&str>) -> Result<Self, BrainError> {
@@ -108,7 +141,7 @@ impl Direct {
         self.break_off();
         self.pending.clear();
         let size = self.size + ADDED + most(message) + if picture.is_some() { PICTURE } else { 0 };
-        let held = self.purse.hold(self.prices.question(size), self.prices.answer(size), LEAST_ANSWER, LONGEST_ANSWER).map_err(BrainError::Spent)?;
+        let held = self.purse.hold(self.prices.question(size), self.prices.answer(size), LEAST_ANSWER, LONGEST_ANSWER)?;
         let before = (self.talk.len(), std::mem::replace(&mut self.size, size));
         let picture = picture.map(|jpeg| ContentBlockParam::from(ImageBlockParam::from_bytes(jpeg, Base64ImageSourceMediaType::Jpeg)));
         self.talk.push(MessageParam::user([ContentBlockParam::text(message)].into_iter().chain(picture).collect::<Vec<_>>()));
@@ -320,7 +353,7 @@ async fn send(client: &Client, params: &MessageCreateParams, held: &mut Held, by
         warn!(%error, bytes_up, waited_ms = start.elapsed().as_millis(), cost, is_asked_again = matches!(again, Some(Ok(_))), "Claude did not answer");
         let pause = match again {
             Some(Ok(pause)) => pause,
-            Some(Err(span)) => return Err(BrainError::Spent(span)),
+            Some(Err(empty)) => return Err(empty.into()),
             None => return Err(error),
         };
         let asked = match error.trouble() {

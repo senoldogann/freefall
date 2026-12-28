@@ -27,7 +27,7 @@ impl Direct {
         // each round reads all that was before it, and only the first one nothing of the search
         let read = ROUNDS * (size + LONGEST_FINDING) + (ROUNDS - 1) * RESULTS;
         let cost = self.prices.question(read) + u64::from(SEARCHES) * SEARCH;
-        let held = self.purse.hold(cost, ROUNDS * self.prices.answer(read), LEAST_ANSWER, LONGEST_FINDING).map_err(BrainError::Spent)?;
+        let held = self.purse.hold(cost, ROUNDS * self.prices.answer(read), LEAST_ANSWER, LONGEST_FINDING)?;
         // from this version on Claude would search out of programs of its own, which is a second tool, unless it is told to do it directly
         let tool = WebSearchTool20260318::new().allowed_callers([AllowedCaller::Direct]).max_uses(i64::from(SEARCHES));
         let params = self.params(vec![MessageParam::user(question)], held.answer).add_tool(tool);
@@ -249,7 +249,7 @@ mod tests {
 
     /// Whoever would be asked after the first one has a key that cannot be sent, so that no test reaches the real server.
     fn searcher(client: anthropic::Client, purse: &Purse) -> Searcher {
-        let thinker = Thinker::Direct { model: SONNET.into(), key: Secret::new("no\nkey"), purse: purse.clone() };
+        let thinker = Thinker::Direct { model: SONNET.into(), key: Secret::new("no\nkey"), place: crate::brain::Place::Anthropic, purse: purse.clone() };
         Searcher::with(Brain::Direct(Box::new(talk(client, purse))), thinker)
     }
 

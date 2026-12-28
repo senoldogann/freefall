@@ -29,6 +29,7 @@ use crate::jobs::{self, Book, Lasting};
 use crate::ports::Mind;
 use crate::serve::question::{OpenQuestion, expired};
 use crate::store::{Keep, Layouts, Plans};
+use crate::web::Web;
 
 /// What the owner said, as `FromApp::Task` has it.
 pub struct Wish<'a> {
@@ -48,6 +49,19 @@ pub struct Shelf<'a> {
 pub struct Line<'a> {
     pub incoming: &'a mut mpsc::UnboundedReceiver<FromApp>,
     pub outgoing: &'a mpsc::UnboundedSender<ToApp>,
+}
+
+/// Who thinks, and who helps. Without a judge the owner is asked about every step that needs a yes, and without the web nothing is looked up.
+pub struct Minds<'a, M> {
+    pub mind: &'a mut M,
+    pub judge: Option<&'a mut Judge<M>>,
+    pub web: Option<Web>,
+}
+
+impl<'a, M> Minds<'a, M> {
+    pub fn alone(mind: &'a mut M) -> Self {
+        Self { mind, judge: None, web: None }
+    }
 }
 
 /// Between two looks at the clock while a question is open.
@@ -75,10 +89,10 @@ fn is_free(line: &str, mode: Mode) -> bool {
     }
 }
 
-/// Does it and returns the one last line for the owner; everything before that goes over the line. `mind` is asked only for what is not
+/// Does it and returns the one last line for the owner; everything before that goes over the line. Whoever thinks is asked only for what is not
 /// `known`; where there is nobody yet, that is `Brain::Nobody`. `clock` has to go on while the phone sleeps, as the timers here do not:
 /// an open question ends by it.
-pub async fn carry_out<M: Mind>(wish: &Wish<'_>, mode: Mode, catalog: &Catalog, mind: &mut M, shelf: Shelf<'_>, line: Line<'_>, clock: &dyn Fn() -> Duration) -> ToApp {
+pub async fn carry_out<M: Mind>(wish: &Wish<'_>, mode: Mode, catalog: &Catalog, minds: Minds<'_, M>, shelf: Shelf<'_>, line: Line<'_>, clock: &dyn Fn() -> Duration) -> ToApp {
     let Shelf { jobs, lasting } = shelf;
     // the app asks again for what it has not heard the end of
     if let Some(job) = jobs::find(jobs, wish.id) {
@@ -99,7 +113,7 @@ pub async fn carry_out<M: Mind>(wish: &Wish<'_>, mode: Mode, catalog: &Catalog, 
             return ToApp::Failed { text: not_done(&title) };
         }
     }
-    let last = told(work(wish, mode, catalog, mind, Shelf { jobs: &mut *jobs, lasting }, Line { incoming, outgoing }, clock).await);
+    let last = told(work(wish, mode, catalog, minds, Shelf { jobs: &mut *jobs, lasting }, Line { incoming, outgoing }, clock).await);
     let ended = match &last {
         ToApp::Done { text } | ToApp::Answer { text } => jobs::end(jobs, wish.id, text, true),
         ToApp::Failed { text } => jobs::end(jobs, wish.id, text, false),
@@ -198,6 +212,13 @@ fn silent(error: &BrainError) -> &'static str {
         Trouble::Absent => "Bunun için düşünmem gerekiyor, telefon tek başına henüz düşünemiyor.",
         #[cfg(feature = "direct")]
         Trouble::Spent(span) => crate::core::provider::spent(span),
+        #[cfg(feature = "direct")]
+        Trouble::NotKept => crate::core::provider::NOT_KEPT,
+        Trouble::Status(401 | 403) => "Anahtarın kabul edilmedi. Ayarlar'da Beyin sayfasından yenile.",
+        Trouble::Status(404) => "Seçtiğin model tanınmadı. Ayarlar'da Beyin sayfasından başka bir model seç.",
+        Trouble::NoCredit => "Anahtarının hesabında bakiye kalmamış, düşünemiyorum.",
+        Trouble::Limit { .. } => "Anahtarının hesabındaki sınır dolmuş, düşünemiyorum.",
+        Trouble::Declined => "Düşünen model kendi güvenlik kuralı yüzünden buna cevap vermedi. Başka sözlerle yeniden söyle.",
         _ => "Düşünürken yanıt alamadım, işi tamamlayamadım.",
     }
 }
@@ -238,7 +259,8 @@ impl Asked {
     }
 }
 
-async fn work<M: Mind>(wish: &Wish<'_>, mode: Mode, catalog: &Catalog, mind: &mut M, shelf: Shelf<'_>, line: Line<'_>, clock: &dyn Fn() -> Duration) -> Result<Outcome, AgentError> {
+async fn work<M: Mind>(wish: &Wish<'_>, mode: Mode, catalog: &Catalog, minds: Minds<'_, M>, shelf: Shelf<'_>, line: Line<'_>, clock: &dyn Fn() -> Duration) -> Result<Outcome, AgentError> {
+    let Minds { mind, judge, web } = minds;
     let Shelf { jobs, lasting } = shelf;
     let Line { incoming, outgoing } = line;
     let (sender, mut pump) = BridgeSender::new();
@@ -261,9 +283,8 @@ async fn work<M: Mind>(wish: &Wish<'_>, mode: Mode, catalog: &Catalog, mind: &mu
         request: wish.words, words: wish.words, plans: &mut plans, layouts: &mut layouts, facts: Vec::new(), is_called: wish.is_called, before: before.to_owned(), atlas: &Atlas::default(), told: &mut heard, his: Vec::new(), is_following: false,
         known: if wish.is_called { known(wish.words, mode, catalog).unwrap_or_default() } else { Vec::new() },
         limits: Limits { may_change: true, apps: None },
-        // only Claude has shown that it can judge, so he decides himself
-        consent: Consent { mode, judge: None::<&mut Judge<M>>, owner: Some(ask) },
-        book: Book::here(jobs, wish.id, wish.words, lasting), hands: Some(hands), web: None, stopped,
+        consent: Consent { mode, judge, owner: Some(ask) },
+        book: Book::here(jobs, wish.id, wish.words, lasting), hands: Some(hands), web, stopped,
     };
     let mut asked = Asked { question: None, at: Duration::ZERO };
     let mut open_order: Option<(String, OrderReply)> = None;

@@ -20,7 +20,9 @@ use crate::core::provider::{Choice, Secret, Trouble};
 pub use chat::{Endpoint, models};
 pub use claude::sign_in;
 #[cfg(feature = "direct")]
-pub use purse::{DOLLAR, Limits, Purse};
+pub use direct::Place;
+#[cfg(feature = "direct")]
+pub use purse::{Count, DOLLAR, Limits, Purse, Till};
 
 /// A model that thinks still sends signs of life; without any for this long it will not answer any more.
 const SILENCE: Duration = Duration::from_secs(25);
@@ -47,6 +49,10 @@ pub enum BrainError {
     #[cfg(feature = "direct")]
     #[error("the money for this {} is used up", .0.name())]
     Spent(crate::core::provider::Span),
+    /// Nothing is paid for that nobody could count.
+    #[cfg(feature = "direct")]
+    #[error("what was spent cannot be kept, so nothing is asked")]
+    NotKept,
 }
 
 impl BrainError {
@@ -57,6 +63,8 @@ impl BrainError {
             Self::Start(_) => Trouble::Absent,
             #[cfg(feature = "direct")]
             Self::Spent(span) => Trouble::Spent(*span),
+            #[cfg(feature = "direct")]
+            Self::NotKept => Trouble::NotKept,
             Self::Refused(why) if crate::core::provider::is_declined(why) => Trouble::Declined,
             Self::Stopped(_) | Self::Silent | Self::Refused(_) => Trouble::Unreachable,
         }
@@ -70,8 +78,11 @@ pub enum Thinker {
     Claude { model: String, key: Option<Secret> },
     /// The same Claude without Claude Code, for a phone that works by itself. It is paid for by use, so nobody asks without a purse.
     #[cfg(feature = "direct")]
-    Direct { model: String, key: Secret, purse: Purse },
+    Direct { model: String, key: Secret, place: Place, purse: Purse },
     Other(Endpoint),
+    /// The same out of a purse: by what the provider says that an answer has cost, or by an estimate.
+    #[cfg(feature = "direct")]
+    Metered(Endpoint, Purse),
 }
 
 impl Thinker {
@@ -93,13 +104,22 @@ impl Thinker {
         match self {
             Self::Claude { key, .. } => Self::Claude { model: model.to_owned(), key: key.clone() },
             #[cfg(feature = "direct")]
-            Self::Direct { key, purse, .. } => Self::Direct { model: model.to_owned(), key: key.clone(), purse: purse.clone() },
-            Self::Other(endpoint) => Self::Other(endpoint.clone()),
+            Self::Direct { key, place, purse, .. } => Self::Direct { model: model.to_owned(), key: key.clone(), place: *place, purse: purse.clone() },
+            Self::Other(_) => self.clone(),
+            #[cfg(feature = "direct")]
+            Self::Metered(..) => self.clone(),
         }
     }
 
     pub fn is_claude(&self) -> bool {
-        !matches!(self, Self::Other(_))
+        match self {
+            Self::Claude { .. } => true,
+            #[cfg(feature = "direct")]
+            Self::Direct { .. } => true,
+            #[cfg(feature = "direct")]
+            Self::Metered(..) => false,
+            Self::Other(_) => false,
+        }
     }
 }
 
@@ -119,8 +139,10 @@ impl Brain {
         Self::or_nobody(match thinker {
             Thinker::Claude { model, key } => claude::ClaudeCode::start(model, key.as_ref(), instructions, &[]).map(Self::Claude),
             #[cfg(feature = "direct")]
-            Thinker::Direct { model, key, purse } => direct::Direct::new(model, key, purse, instructions, None).map(|claude| Self::Direct(Box::new(claude))),
+            Thinker::Direct { model, key, place, purse } => direct::Direct::new(*place, model, key, purse, instructions, None).map(|claude| Self::Direct(Box::new(claude))),
             Thinker::Other(endpoint) => chat::Chat::new(endpoint.clone(), instructions, None).map(Self::Other),
+            #[cfg(feature = "direct")]
+            Thinker::Metered(endpoint, purse) => chat::Chat::new(endpoint.clone(), instructions, None).map(|chat| Self::Other(chat.out_of(purse))),
         })
     }
 
@@ -129,8 +151,8 @@ impl Brain {
         Self::or_nobody(match thinker {
             Thinker::Claude { model, key } => claude::ClaudeCode::start_with("WebSearch", model, key.as_ref(), instructions, &[]).map(Self::Claude),
             #[cfg(feature = "direct")]
-            Thinker::Direct { model, key, purse } => direct::Direct::new(model, key, purse, instructions, None).map(|claude| Self::Direct(Box::new(claude))),
-            Thinker::Other(_) => Err(BrainError::Refused("only Claude can search the internet here".into())),
+            Thinker::Direct { model, key, place, purse } => direct::Direct::new(*place, model, key, purse, instructions, None).map(|claude| Self::Direct(Box::new(claude))),
+            _ => Err(BrainError::Refused("only Claude can search the internet here".into())),
         })
     }
 
@@ -152,6 +174,12 @@ impl Brain {
         }
     }
 
+    /// The Claudes that this key may use and whose price is known, for nothing.
+    #[cfg(feature = "direct")]
+    pub async fn claudes(place: Place, key: &Secret) -> Result<Vec<String>, BrainError> {
+        direct::Direct::models(place, key).await
+    }
+
     /// Whether Claude takes a key, for a few thousandths of a cent. Nothing but a question shows that it is paid for, too.
     pub async fn check_key(key: &Secret) -> Result<(), BrainError> {
         let mut claude = claude::ClaudeCode::start(CHEAPEST, Some(key), "Answer with ok.", &[])?;
@@ -168,13 +196,19 @@ impl Brain {
                 brain.whole().await
             }
             #[cfg(feature = "direct")]
-            Thinker::Direct { model, key, purse } => {
-                let mut claude = direct::Direct::new(model, key, purse, instructions, Some(schema))?;
+            Thinker::Direct { model, key, place, purse } => {
+                let mut claude = direct::Direct::new(*place, model, key, purse, instructions, Some(schema))?;
                 claude.ask(message, None)?;
                 claude.whole().await
             }
             Thinker::Other(endpoint) => {
                 let mut chat = chat::Chat::new(endpoint.clone(), instructions, Some(schema))?;
+                chat.ask(message, None);
+                chat.whole().await
+            }
+            #[cfg(feature = "direct")]
+            Thinker::Metered(endpoint, purse) => {
+                let mut chat = chat::Chat::new(endpoint.clone(), instructions, Some(schema))?.out_of(purse);
                 chat.ask(message, None);
                 chat.whole().await
             }

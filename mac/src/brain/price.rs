@@ -30,7 +30,33 @@ const TABLE: [(&str, Prices); 3] = [
     ("claude-haiku-5-5", Prices { usual: Price { input: 100, write: 125, read: 10, answer: 500 }, long: Some((100_000, Price { input: 500, write: 625, read: 50, answer: 2_500 })) }),
 ];
 
+/// For a model whose price nobody here knows, that of the dearest one in the table. An estimate, and the page says so. Nothing is free because its price is unknown.
+pub(super) const UNKNOWN: Prices = Prices { usual: Price { input: 4_000, write: 5_000, read: 200, answer: 20_000 }, long: None };
+
+/// What an answer of another provider has cost, by the `usage` at the end of its stream. xAI and OpenRouter tell the sum themselves; else it is reckoned from the tokens.
+/// `None` if nothing of that is in it.
+pub(super) fn told(usage: &serde_json::Value) -> Option<u64> {
+    // ten thousand million ticks are a dollar (docs.grok.com, chat completions, read 2026-12-28)
+    if let Some(ticks) = usage["cost_in_usd_ticks"].as_u64() {
+        return Some(ticks.div_ceil(10));
+    }
+    // "in credits" (openrouter.ai/docs, usage accounting, read 2026-12-28). That a credit is a dollar is a guess
+    if let Some(credits) = usage["cost"].as_f64().filter(|credits| credits.is_finite() && *credits >= 0.0) {
+        return Some((credits * 1e9).ceil() as u64);
+    }
+    let (question, answer) = (usage["prompt_tokens"].as_u64()?, usage["completion_tokens"].as_u64()?);
+    // Gemini counts what it thought into the total only, as far as is known
+    let answer = answer.max(usage["total_tokens"].as_u64().unwrap_or_default().saturating_sub(question));
+    Some(question * UNKNOWN.usual.input + answer * UNKNOWN.usual.answer)
+}
+
 impl Prices {
+    /// Under which name of the table this model of the list is asked. The list may name it with its day.
+    pub(super) fn name(listed: &str) -> Option<&'static str> {
+        let is_day = |rest: &str| rest.strip_prefix('-').is_some_and(|day| day.len() == 8 && day.bytes().all(|byte| byte.is_ascii_digit()));
+        TABLE.iter().map(|(name, _)| *name).find(|name| listed.strip_prefix(name).is_some_and(|rest| rest.is_empty() || is_day(rest)))
+    }
+
     pub(super) fn of(model: &str) -> Option<Self> {
         TABLE.iter().find(|(name, _)| *name == model).map(|(_, prices)| *prices)
     }
@@ -104,6 +130,17 @@ mod tests {
     }
 
     #[test]
+    fn another_provider_is_believed_what_it_says_and_never_free() {
+        assert_eq!(told(&json!({ "prompt_tokens": 10, "completion_tokens": 5, "cost_in_usd_ticks": 10_000_000_000_u64 })), Some(DOLLAR));
+        assert_eq!(told(&json!({ "prompt_tokens": 10, "completion_tokens": 5, "cost": 0.25 })), Some(DOLLAR / 4));
+        assert_eq!(told(&json!({ "prompt_tokens": 1_000, "completion_tokens": 100, "total_tokens": 1_300 })), Some(1_000 * 4_000 + 300 * 20_000));
+        assert_eq!(told(&json!({ "prompt_tokens": 1_000, "completion_tokens": 100, "cost": -1.0 })), Some(1_000 * 4_000 + 100 * 20_000));
+        assert_eq!((told(&json!({})), told(&json!(null))), (None, None));
+        let dearest = TABLE.iter().map(|(_, prices)| prices.usual.answer).max();
+        assert_eq!(Some(UNKNOWN.usual.answer), dearest);
+    }
+
+    #[test]
     fn a_long_question_costs_more_from_its_first_token() {
         let haiku = Prices::of("claude-haiku-5-5").expect("a price");
         assert_eq!(haiku.cost(&usage(1_000, 9_000, 90_000, 10)), 1_000 * 100 + 9_000 * 125 + 90_000 * 10 + 10 * 500);
@@ -117,6 +154,12 @@ mod tests {
         for unknown in ["claude-sonnet-5-5", "claude-sonnet-5-6-20261201", "claude-sonnet", ""] {
             assert!(Prices::of(unknown).is_none(), "{unknown}");
         }
+    }
+
+    #[test]
+    fn only_a_claude_with_a_price_is_offered() {
+        assert_eq!([Prices::name("claude-haiku-5-5-20261001"), Prices::name("claude-opus-5-6")], [Some("claude-haiku-5-5"), Some("claude-opus-5-6")]);
+        assert_eq!([Prices::name("claude-opus-5-6-fast"), Prices::name("claude-opus-5"), Prices::name("claude-sonnet-5-5")], [None; 3]);
     }
 
     #[test]

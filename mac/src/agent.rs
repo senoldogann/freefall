@@ -738,7 +738,7 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
             self.phone.let_go();
         }
         if self.task.book.is_here()
-            && let Some(why) = not_here(&action)
+            && let Some(why) = not_here(&action, self.task.web.is_some())
         {
             return Ok(Next::End(Outcome::Failed(why.into())));
         }
@@ -875,11 +875,11 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
 
 /// What the owner hears of a line for which the app of the phone has nobody yet: it would have to keep a plan or how his home screen was, or search
 /// the internet. It is said before anything is asked, and nothing of it is done.
-fn not_here(action: &Action) -> Option<&'static str> {
+fn not_here(action: &Action, has_web: bool) -> Option<&'static str> {
     match action {
         Action::Schedule { .. } | Action::Unschedule(_) => Some("Telefon tek başına henüz plan tutamıyor, planlarına dokunmadım."),
         Action::Deed(Deed { work: Work::Icons(_), .. }) => Some("Telefon tek başına henüz ana ekranı düzenleyemiyor, ona dokunmadım."),
-        Action::Web(_) => Some("Telefon tek başına henüz internette arama yapamıyor, buna bakamadım."),
+        Action::Web(_) if !has_web => Some("Telefon tek başına henüz internette arama yapamıyor, buna bakamadım."),
         _ => None,
     }
 }
