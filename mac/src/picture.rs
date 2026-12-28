@@ -15,8 +15,6 @@ pub enum PictureError {
     Png(#[from] png::DecodingError),
     #[error("the picture cannot be packed: {0}")]
     Jpeg(#[from] image::ImageError),
-    #[error("the picture has {0} values for a point")]
-    Colours(usize),
 }
 
 /// A PNG as a JPEG that is `WIDTH` points wide, or as wide as it was if that is less.
@@ -29,9 +27,6 @@ pub fn small(png: &[u8]) -> Result<Vec<u8>, PictureError> {
     let samples = reader.output_color_type().0.samples();
     // grey values are written once, and what comes after three colours is how much shines through
     let channel = |colour: usize| if samples >= 3 { colour } else { 0 };
-    if !(1..=4).contains(&samples) {
-        return Err(PictureError::Colours(samples));
-    }
     let small_width = width.min(WIDTH);
     let small_height = (u64::from(height) * u64::from(small_width) / u64::from(width)).max(1) as u32;
     let mut packed = Vec::with_capacity((small_width * small_height * 3) as usize);

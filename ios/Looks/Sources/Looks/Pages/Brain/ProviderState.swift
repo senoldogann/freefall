@@ -1,5 +1,3 @@
-import Foundation
-
 /// All that the page of one that can think shows.
 public struct ProviderState: Equatable, Sendable {
     public enum Key: Equatable, Sendable {

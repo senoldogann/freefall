@@ -3,16 +3,6 @@
   {
    "idiom": "universal",
    "filename": "sand-default.png"
-  },
-  {
-   "idiom": "universal",
-   "filename": "sand-dark.png",
-   "appearances": [
-    {
-     "appearance": "luminosity",
-     "value": "dark"
-    }
-   ]
   }
  ],
  "info": {

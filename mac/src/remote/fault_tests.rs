@@ -52,11 +52,11 @@ async fn refused_tcp_identifies_which_port_was_dialed() {
     drop(listener);
     let start = Instant::now();
     let first = Step::at(Stage::FirstTcp, start, port, PortSource::LastGood);
-    let result = dial_itself(LOCALHOST, port, None, first).await;
+    let result = dial_itself(LOCALHOST, port, None, &first).await;
     let failure = assert_failure(result, Stage::FirstTcp, port, PortSource::LastGood, "ConnectionRefused");
     assert!(failure.error.contains("errno"));
     let second = Step::at(Stage::SecondTcp, start, port, PortSource::ListenerReply);
-    let result = dial_listener(LOCALHOST, port, None, &second).await;
+    let result = dial_itself(LOCALHOST, port, None, &second).await;
     assert_failure(result, Stage::SecondTcp, port, PortSource::ListenerReply, "ConnectionRefused");
 }
 

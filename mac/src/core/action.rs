@@ -47,7 +47,7 @@ impl Action {
 }
 
 /// The text with something else in the place of every name in braces, and of the braces.
-fn with_people(text: &str, mut named: impl FnMut(&str) -> String) -> String {
+pub(crate) fn with_people(text: &str, mut named: impl FnMut(&str) -> String) -> String {
     let mut pieces = text.split('{');
     let first = pieces.next().unwrap_or_default().to_owned();
     pieces.fold(first, |done, piece| match piece.split_once('}') {
@@ -156,7 +156,7 @@ pub fn parse(line: &str) -> Result<Action, Unreadable> {
     let unreadable = || Unreadable::Action(line.to_owned());
     let words = || last_quoted(rest).unwrap_or_else(|| rest.to_owned());
     Ok(match verb.to_lowercase().as_str() {
-        "open" | "launch" => {
+        "open" => {
             let (app, after) = quoted(rest).ok_or_else(unreadable)?;
             let link = after.trim().strip_prefix("at").and_then(last_quoted);
             Action::Open { app, link }
@@ -224,7 +224,7 @@ pub fn parse(line: &str) -> Result<Action, Unreadable> {
             Action::Order(verb.to_lowercase(), words)
         }
         "expect" => Action::Expect(quoted(rest).ok_or_else(unreadable)?.0),
-        "answer" => match rest.strip_prefix("value of").or_else(|| rest.strip_prefix('=')) {
+                    "answer" => match rest.strip_prefix("value of") {
             Some(name) => Action::AnswerValue(quoted(name).ok_or_else(unreadable)?.0),
             None => Action::Answer(words()),
         },
@@ -281,7 +281,7 @@ pub fn last_quoted(text: &str) -> Option<String> {
 pub fn quoted(text: &str) -> Option<(String, &str)> {
     let start = text.find('"')? + 1;
     let mut found = String::new();
-    let mut characters = text[start..].char_indices().peekable();
+    let mut characters = text[start..].char_indices();
     while let Some((at, character)) = characters.next() {
         match character {
             '\\' => match characters.next()? {

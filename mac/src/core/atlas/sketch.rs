@@ -205,7 +205,6 @@ pub fn sketch_arriving(screen: &Screen, from: &Screen, said: &Said) -> Option<Sk
     sketch(&arriving, said).map(|sketch| Sketch { is_whole: sketch.is_whole && is_alone, ..sketch })
 }
 
-/// What was pressed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Pressed {
     Own(Sign),

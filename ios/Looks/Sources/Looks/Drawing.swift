@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// What a look draws. Each of the first three is a function of the flight, so that it looks the same in the app, in the
+/// What a look draws. Each of the first four is a function of the flight, so that it looks the same in the app, in the
 /// settings and in the pictures of LooksShots.
 @MainActor
 public protocol Drawing: SendableMetatype {

@@ -11,14 +11,11 @@ use super::{Phone, PhoneError, from, key};
 use crate::core::command::{Button, Command, Look, Place, TextSize};
 use crate::core::screen::HOME_SCREEN;
 
-/// A button by its page and its number in the tables for keyboards and remote controls.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct Usage(u64, u64);
-
+/// The consumer page in the tables for keyboards and remote controls.
 const CONSUMER: u64 = 0x0c;
 
-fn usage(button: Button) -> Usage {
-    Usage(CONSUMER, match button {
+fn usage(button: Button) -> u64 {
+    match button {
         Button::VolumeUp => 0xe9,
         Button::VolumeDown => 0xea,
         Button::LightUp => 0x6f,
@@ -27,7 +24,7 @@ fn usage(button: Button) -> Usage {
         Button::Pause => 0xb1,
         Button::Next => 0xb5,
         Button::Previous => 0xb6,
-    })
+    }
 }
 
 /// How long a button is down, and up before it is pressed again.
@@ -47,38 +44,32 @@ const LINGERING: Duration = Duration::from_millis(400);
 impl Phone {
     /// Returns whether there was anything left to do.
     pub async fn perform(&mut self, command: &Command) -> Result<bool, PhoneError> {
-        if let Command::Text(size) = command {
-            return self.set_text(*size).await;
-        }
-        self.obey(command).await.map(|()| true)
-    }
-
-    async fn obey(&mut self, command: &Command) -> Result<(), PhoneError> {
         match command {
-            Command::Press(presses) => self.press_buttons(&presses.iter().map(|(button, times)| (usage(*button), *times)).collect::<Vec<_>>()).await,
-            Command::Show(Place::Home) => self.open(HOME_SCREEN, None).await.map(drop),
-            Command::Show(Place::Apps) => self.pull_up().await,
+            Command::Press(presses) => self.press_buttons(&presses.iter().map(|(button, times)| (usage(*button), *times)).collect::<Vec<_>>()).await?,
+            Command::Show(Place::Home) => self.open(HOME_SCREEN, None).await.map(drop)?,
+            Command::Show(Place::Apps) => self.pull_up().await?,
             // from the right corner comes Control Center, from anywhere else the notifications
-            Command::Show(Place::Controls) => self.pull_down(0.85, 0.35).await,
-            Command::Show(Place::Notifications) => self.pull_down(0.25, 0.5).await,
-            Command::Lock => self.lock().await,
-            Command::Screenshot => self.press_keys(&[&[key::COMMAND, key::SHIFT, key::THREE]]).await,
-            Command::Look(look, is_on) => self.set_look(*look, *is_on).await,
-            Command::Text(size) => self.set_text(*size).await.map(drop),
-            Command::Restart => self.with_power(async |power| power.restart().await).await,
-            Command::PowerOff => self.with_power(async |power| power.shutdown().await).await,
-            Command::Copy(text) => self.copy(text).await,
-            Command::Uninstall(bundle_id) => self.uninstall(bundle_id).await,
+            Command::Show(Place::Controls) => self.pull_down(0.85, 0.35).await?,
+            Command::Show(Place::Notifications) => self.pull_down(0.25, 0.5).await?,
+            Command::Lock => self.lock().await?,
+            Command::Screenshot => self.press_keys(&[&[key::COMMAND, key::SHIFT, key::THREE]]).await?,
+            Command::Look(look, is_on) => self.set_look(*look, *is_on).await?,
+            Command::Text(size) => return self.set_text(*size).await,
+            Command::Restart => self.with_power(async |power| power.restart().await).await?,
+            Command::PowerOff => self.with_power(async |power| power.shutdown().await).await?,
+            Command::Copy(text) => self.copy(text).await?,
+            Command::Uninstall(bundle_id) => self.uninstall(bundle_id).await?,
         }
+        Ok(true)
     }
 
-    async fn press_buttons(&mut self, presses: &[(Usage, u32)]) -> Result<(), PhoneError> {
+    async fn press_buttons(&mut self, presses: &[(u64, u32)]) -> Result<(), PhoneError> {
         let failed = from("buttons");
         let mut buttons = IndigoHidClient::connect_rsd(&mut self.route.tunnel, &mut self.route.services).await.map_err(&failed)?;
-        for (Usage(page, number), times) in presses {
+        for (number, times) in presses {
             for _ in 0..*times {
                 for state in [ButtonState::Down, ButtonState::Up] {
-                    buttons.send_button(*page, *number, state).await.map_err(&failed)?;
+                    buttons.send_button(CONSUMER, *number, state).await.map_err(&failed)?;
                     tokio::time::sleep(PRESS).await;
                 }
             }

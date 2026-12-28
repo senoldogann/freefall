@@ -585,8 +585,7 @@ pub fn bell_link(key: &[u8], address: Ipv4Addr) -> String {
 
 /// For tests: has a debug build of the app hear these words.
 pub fn rehearsal_link(key: &[u8], words: &str) -> String {
-    let words: String = url::form_urlencoded::byte_serialize(words.as_bytes()).collect();
-    format!("freefall://rehearse?key={}&words={}", hex(key), words.replace('+', "%20"))
+    format!("freefall://rehearse?key={}&words={}", hex(key), crate::core::links::encoded(words))
 }
 
 pub fn hex(bytes: &[u8]) -> String {
