@@ -238,7 +238,7 @@ fn risk_by_label(item: &Item, screen: &Screen) -> Option<Risk> {
             () if is_switch && speaks_of(&CONNECTIONS) => Risk::Connection,
             () if is_switch && screen.bundle_id == SETTINGS => if speaks_of(&LOCKS) { Risk::Security } else { Risk::Setting },
             // "Otomatik ödeme" in the app of a shop is no setting
-            () if is_switch => SWITCHED.into_iter().find(|risk| risk.is_in(&name) && !LISTS.contains(&name.trim())).or_else(|| risk_of_stakes(label, Some(item.object), screen).filter(|_| stakes::is_grave(label))).unwrap_or(Risk::Setting),
+            () if is_switch => SWITCHED.into_iter().find(|risk| risk.is_in(&name) && !is_only_a_name(&name, screen)).or_else(|| risk_of_stakes(label, Some(item.object), screen).filter(|_| stakes::is_grave(label))).unwrap_or(Risk::Setting),
             () => Risk::Setting,
         });
     }
@@ -258,8 +258,18 @@ fn risk_by_label(item: &Item, screen: &Screen) -> Option<Risk> {
         return risk_of_control(label, screen);
     }
     // of a row that tells a whole message only the beginning and what is hung on its end speak of the row itself
-    let end = [", ", " - ", " – ", " · ", " | "].iter().filter_map(|between| label.rsplit_once(between)).map(|(_, end)| end).min_by_key(|end| end.len()).filter(|end| end.split_whitespace().count() <= 4);
-    risk_of_control(&item.label, screen).or_else(|| end.and_then(|end| risk_of_control(end, screen)))
+    let mut ends = [", ", " - ", " – ", " · ", " | "].iter().filter_map(|between| label.rsplit_once(between)).map(|(_, end)| end).filter(|end| end.split_whitespace().count() <= 4);
+    risk_of_control(&item.label, screen).or_else(|| ends.find_map(|end| risk_of_control(end, screen)))
+}
+
+/// Apps in which he has written himself what stands beside a switch: "09:00, Fatura öde" is an alarm.
+const NAMED_BY_HIM: [&str; 4] = ["com.apple.mobiletimer", "com.apple.reminders", "com.apple.Home", "com.apple.shortcuts"];
+/// Beginnings of the words by which a switch only says what he wants to hear of.
+const NEWS: [&str; 6] = ["bildirim", "uyari", "hatirlat", "duyuru", "notif", "alert"];
+
+/// Whether what a switch is called says nothing of what it does.
+fn is_only_a_name(name: &str, screen: &Screen) -> bool {
+    LISTS.contains(&name.trim()) || NAMED_BY_HIM.contains(&screen.bundle_id.as_str()) || name.split_whitespace().any(|word| NEWS.iter().any(|news| word.starts_with(news)))
 }
 
 /// A name that is longer is a text.
@@ -523,16 +533,19 @@ pub fn judge(risk: Option<Risk>, record: &Record) -> Verdict {
 }
 
 /// They close the question whether he is sure.
-const NO: [&str; 9] = ["vazgec", "iptal", "hayir", "cancel", "no", "not now", "keep", "kumoa", "ei"];
-/// A question of iOS has no more on it than this.
-const MOST_ON_A_QUESTION: usize = 8;
+const NO: [&str; 11] = ["vazgec", "iptal", "hayir", "simdi degil", "kalsin", "cancel", "no", "not now", "keep", "kumoa", "ei"];
+/// They close a question, and any other page as well.
+const AWAY: [&str; 2] = ["kapat", "close"];
+/// A question brings no more to the page than this.
+const MOST_IN_A_QUESTION: usize = 8;
 
-/// Whether what came of a press only asks if it was meant: there is a "Vazgeç" that was not there before, or hardly more than the question itself. The next
-/// mail that opens by itself after one was deleted has its own "Sil", and that is another step.
-pub fn asks_whether_sure(before: &Screen, now: &Screen) -> bool {
-    let mut new = now.items.iter().filter(|item| before.items.iter().all(|old| old.object != item.object));
-    let is_question = |item: &Item| now.items.len() <= MOST_ON_A_QUESTION && item.role.is_passive() && item.full_label().contains('?');
-    new.any(|item| !item.role.is_passive() && NO.contains(&words(&item.label).trim()) || is_question(item))
+/// Whether what came of a press only asks if it was meant. All that is new is hardly more than a way to say no, or a question on which nothing else can be
+/// pressed than that step. The next mail that opens by itself after one was deleted has its own "Sil", and a list has much more: that is another step.
+pub fn asks_whether_sure(risk: Risk, before: &Screen, now: &Screen) -> bool {
+    let new: Vec<&Item> = now.items.iter().filter(|item| before.items.iter().all(|old| old.object != item.object)).collect();
+    let is_named = |item: &Item, names: &[&str]| item.role == Role::Button && names.contains(&words(&item.label).trim());
+    let is_asked = || new.iter().any(|item| item.role.is_passive() && item.full_label().contains('?')) && new.iter().all(|item| item.role.is_passive() || is_named(item, &NO) || is_named(item, &AWAY) || risk_of_item(item, now) == Some(risk));
+    new.len() <= MOST_IN_A_QUESTION && (new.iter().any(|item| is_named(item, &NO)) || is_asked())
 }
 
 /// How much the agent may do in a session.

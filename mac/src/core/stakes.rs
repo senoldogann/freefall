@@ -92,9 +92,9 @@ pub fn amounts(text: &str) -> Vec<Amount> {
     found
 }
 
-/// One name for all the ways to write a currency.
+/// One name for all the ways to write a currency. Its hundredth is another one: 50 kuruş are not 50 lira.
 fn currency(run: &str) -> Option<String> {
-    const SAME: [(&str, &[&str]); 4] = [("tl", &["₺", "tl", "try", "lira", "kurus"]), ("eur", &["€", "eur", "euro", "avro", "sentti"]), ("usd", &["$", "usd", "dolar", "dollar"]), ("gbp", &["£", "gbp", "sterlin", "pound"])];
+    const SAME: [(&str, &[&str]); 4] = [("tl", &["₺", "tl", "try", "lira"]), ("eur", &["€", "eur", "euro", "avro"]), ("usd", &["$", "usd", "dolar", "dollar"]), ("gbp", &["£", "gbp", "sterlin", "pound"])];
     if !names_a_currency(run) {
         return None;
     }
@@ -120,13 +120,15 @@ const MOST: usize = 4;
 const LONGEST: usize = 120;
 
 /// They say themselves that they take money. "Ödemeye geç" and "Siparişlerim" only lead somewhere.
-const PAYS: [&str; 14] = ["ode", "simdi al", "hemen al", "satin al", "siparis ver", "siparisi ver", "pay", "pay now", "buy now", "purchase", "place order", "place your order", "maksa", "osta"];
-/// They pay, too, but where nothing else stands on them they as often open the page on which that is done: in the menu of a bank, in a basket.
-const OPENS: [&str; 15] = [
-    "fatura ode", "kredi karti ode", "odeme yap", "havale yap", "eft yap", "transfer yap", "bagis yap", "rezervasyon yap", "abone ol", "buy", "order now", "book now", "subscribe", "checkout", "donate",
+const PAYS: [&str; 21] = [
+    "ode", "odeme yap", "simdi al", "hemen al", "satin al", "siparis ver", "siparisi ver", "bagis yap", "rezervasyon yap", "pay", "pay now", "buy", "buy now", "purchase", "place order", "place your order", "order now", "book now", "donate", "maksa", "osta",
 ];
+/// They pay, too, but where nothing else stands on them they as often open the page on which that is done, as in the menu of a bank.
+const OPENS: [&str; 8] = ["fatura ode", "kredi karti ode", "havale yap", "eft yap", "transfer yap", "abone ol", "subscribe", "checkout"];
+/// On the line of what he has, not of what he pays.
+const HOLDINGS: [&str; 6] = ["bakiye", "varlik", "birikim", "balance", "saldo", "puan"];
 /// On what is drawn aside instead of pressed.
-const SLIDES: [&str; 5] = ["kaydir", "surukle", "slide", "swipe", "pyyhkäise"];
+const SLIDES: [&str; 6] = ["kaydir", "surukle", "cekerek", "slide", "swipe", "pyyhkäise"];
 
 /// Whole words, folded. A label that merely mentions one, as "Onaylanan takaslar" does, confirms nothing.
 const VERBS: [&str; 25] = [
@@ -207,7 +209,8 @@ pub fn of(name: &str, pressed: Option<ObjectRef>, screen: &Screen) -> Option<Sta
     }
     if pays(name) {
         // below what is to be paid nobody else can say that it does no harm
-        let is_the_end = !may_only_open(name) && says_a_total(name, screen);
+        let is_to_pay = |line: &Line| line.rank == Rank::Total && !(may_only_open(name) && words(&line.text).split_whitespace().any(|word| HOLDINGS.iter().any(|known| word.starts_with(known))));
+        let is_the_end = lines(name, screen).iter().any(is_to_pay);
         return around(name, pressed, screen).filter(|stakes| stakes.is_money).map(|stakes| Stakes { whose: if is_the_end { Whose::His } else { stakes.whose }, ..stakes });
     }
     if !takes_by_an_answer(name, screen) && !sends_money(name, screen) {
@@ -219,6 +222,7 @@ pub fn of(name: &str, pressed: Option<ObjectRef>, screen: &Screen) -> Option<Sta
 /// Who agrees to a press of this name where money is.
 pub fn whose_money(name: &str) -> Whose {
     match () {
+        () if pays(name) && !may_only_open(name) => Whose::His,
         () if !confirms(name) => Whose::Judged,
         () if is_mild(name) => Whose::HisUnlessHarmless,
         () => Whose::His,

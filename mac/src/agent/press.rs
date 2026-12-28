@@ -248,14 +248,18 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         turned
     }
 
-    /// What it may be to draw this aside: "Kaydırarak onayla", "Slide to pay", or one without a name where the page says what is to be paid.
+    /// What it may be to draw this aside: "Kaydırarak onayla", "Slide to pay", or one without a name where the page says what is to be paid. The wheels on
+    /// which a time or a month is chosen have no name either, so there it has to stand beside them that something is drawn aside.
     fn risk_of_slide(&self, item: &Item) -> Option<Risk> {
         let name = stakes::name_of(item);
         match () {
             () if !item.role.takes_value() || item.role == Role::Switch => None,
+            () if item.full_label().trim().is_empty() => {
+                let is_told = || self.now.items.iter().any(|item| item.role.is_passive() && stakes::is_slid(item.full_label()));
+                ((item.role == Role::Slider || is_told()) && self.may_take_a_total()).then_some(Risk::Pay)
+            }
             () if stakes::is_slid(name) => guard::risk_of_control(name, &self.now).or_else(|| self.may_take_a_total().then_some(Risk::Pay)),
-            () if matches!(item.role, Role::Slider | Role::Wheel) && item.full_label().trim().is_empty() => stakes::beside_a_total("", None, &self.now).map(|_| Risk::Pay),
-            () => None,
+            () => guard::risk_of_control(name, &self.now).filter(|risk| *risk == Risk::Delete || stakes::is_grave(name)),
         }
     }
 
