@@ -71,6 +71,17 @@ enum RouteWire {
         }
     }
 
+    /// The phone offers to pair with itself, for which the owner agrees in Settings.
+    enum Invitation: Codable, Equatable, Sendable {
+        /// It stands there under this name.
+        case waiting(name: String)
+        case failed(Refusal)
+
+        enum Refusal: Codable, Sendable {
+            case late, noWiFi, refused
+        }
+    }
+
     struct State: Codable, Equatable, Sendable {
         /// Whether the way into this phone is open.
         var hasWay = false
@@ -85,6 +96,10 @@ enum RouteWire {
         }
         /// Whether it knows what to go in with.
         var isIntroduced = false
+        /// Whether the phone let itself in, and no Mac had to.
+        /// Nil from a tunnel that still runs from before the update of the app.
+        var isPairedWithItself: Bool?
+        var invitation: Invitation?
         /// This phone in the owner's private network. Nil until he has let it in.
         var address: String?
         /// Where iOS last let the tunnel in. The Mac cannot ask for it from outside.

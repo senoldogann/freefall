@@ -36,8 +36,8 @@ enum Wish {
     Drop,
     /// What the Mac wants done.
     Work { op: Box<BridgeOp> },
-    /// Offers the phone to pair with itself, and is answered once the owner has agreed. A new one ends the one before.
-    Invite,
+    /// Offers the phone to pair with itself under this name, and is answered once the owner has agreed. A new one ends the one before.
+    Invite { name: String },
     /// Whether one is let in with a record: goes in as `Open` does and out again. What is open stays as it is.
     Try { port: u16, through: u32, port_source: PortSource },
     /// Whether Apple's developer image is there.
@@ -125,13 +125,13 @@ async fn work(mut asked: mpsc::UnboundedReceiver<Asked>) {
             waiting.push(caller);
             continue;
         }
-        if matches!(wish, Wish::Invite) {
+        if let Wish::Invite { name } = wish {
             let (end, ended) = oneshot::channel();
             _invited = Some(end);
             // he takes minutes for it, and nobody else has to wait meanwhile
             tokio::spawn(async move {
                 let answer = tokio::select! {
-                    answer = futures_util::FutureExt::catch_unwind(AssertUnwindSafe(invite())) => answer.unwrap_or_else(|_| failed("it broke", None)),
+                    answer = futures_util::FutureExt::catch_unwind(AssertUnwindSafe(invite(&name))) => answer.unwrap_or_else(|_| failed("it broke", None)),
                     _ = ended => failed("begun anew", None),
                 };
                 caller.tell(&answer);
@@ -152,8 +152,8 @@ async fn gone(held: Option<&LocalPhone>) -> String {
     }
 }
 
-async fn invite() -> Answer {
-    let accepted = match Invitation::open().await {
+async fn invite(name: &str) -> Answer {
+    let accepted = match Invitation::open(name).await {
         Ok(invitation) => invitation.accepted().await,
         Err(error) => Err(error),
     };
@@ -205,7 +205,7 @@ async fn fulfil(wish: Wish, record: &[u8], held: &mut Option<LocalPhone>) -> Ans
     }
     let Some(phone) = held.as_mut() else { return failed("nobody has gone in yet", None) };
     match wish {
-        Wish::Open { .. } | Wish::Drop | Wish::Gone | Wish::Invite | Wish::Try { .. } => failed("answered above", Some(phone)),
+        Wish::Open { .. } | Wish::Drop | Wish::Gone | Wish::Invite { .. } | Wish::Try { .. } => failed("answered above", Some(phone)),
         Wish::Ask => {
             let answers = phone.answers().await;
             Answer::State { is_open: phone.is_open(), answers, ms: ms() }
@@ -281,8 +281,8 @@ mod tests {
 
     #[test]
     fn an_invitation_ends_when_another_begins_and_keeps_nobody_waiting() {
-        let first = begin(r#"{"do":"invite"}"#);
-        let _second = begin(r#"{"do":"invite"}"#);
+        let first = begin(r#"{"do":"invite","name":"Freefall 1000"}"#);
+        let _second = begin(r#"{"do":"invite","name":"Freefall 1001"}"#);
         assert!(first.recv_timeout(std::time::Duration::from_secs(10)).expect("an answer").contains("begun anew"));
         assert_eq!(ask(r#"{"do":"ask"}"#)["kind"], "failed");
     }

@@ -28,6 +28,7 @@ struct SettingsView: View {
             .navigationDestination(for: SettingsPlace.self) { place in
                 switch place {
                 case .outside: OutsidePage(ownWay: assistant.ownWay)
+                case .pairing: PairingPage(ownWay: assistant.ownWay)
                 case .appearance: AppearanceView()
                 case .voice: VoicePage(assistant: assistant)
                 case .brain: BrainPage(brains: assistant.brains, isMacThere: assistant.isMacThere)

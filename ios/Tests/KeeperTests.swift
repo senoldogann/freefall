@@ -14,7 +14,7 @@ struct KeeperTests {
     @Test("An opening that succeeds after cancellation is kept and watched")
     func keepsCancelledSuccess() async throws {
         let route = RouteProbe()
-        let keeper = Keeper(holder: route, tell: { _ in }, note: { _ in })
+        let keeper = Keeper(holder: route, inviting: { _ in .failed("nobody") }, tell: { _ in }, note: { _ in })
         await keeper.begin(through: 1)
         try await wait(for: "the first attempt") { await route.attempts == 1 }
 
@@ -31,7 +31,7 @@ struct KeeperTests {
     @Test("A network change checks the engine before cancelling an opening")
     func checksBeforeCancelling() async throws {
         let route = RouteProbe()
-        let keeper = Keeper(holder: route, tell: { _ in }, note: { _ in })
+        let keeper = Keeper(holder: route, inviting: { _ in .failed("nobody") }, tell: { _ in }, note: { _ in })
         await keeper.begin(through: 1)
         try await wait(for: "the first attempt") { await route.attempts == 1 }
 
@@ -52,7 +52,7 @@ struct KeeperTests {
     @Test("A check that finds no open way replaces an attempt still in flight")
     func replacesAnOpening() async throws {
         let route = RouteProbe()
-        let keeper = Keeper(holder: route, tell: { _ in }, note: { _ in })
+        let keeper = Keeper(holder: route, inviting: { _ in .failed("nobody") }, tell: { _ in }, note: { _ in })
         await keeper.begin(through: 1)
         try await wait(for: "the first attempt") { await route.attempts == 1 }
 
@@ -73,7 +73,7 @@ struct KeeperTests {
     @Test("Finding the engine already open leaves the pending attempt alone")
     func findingAnOpenWayDoesNotCancel() async throws {
         let route = RouteProbe()
-        let keeper = Keeper(holder: route, tell: { _ in }, note: { _ in })
+        let keeper = Keeper(holder: route, inviting: { _ in .failed("nobody") }, tell: { _ in }, note: { _ in })
         await keeper.begin(through: 1)
         try await wait(for: "the first attempt") { await route.attempts == 1 }
 
@@ -92,7 +92,7 @@ struct KeeperTests {
     func reportsFailurePassively() async throws {
         let route = RouteProbe()
         let updates = Mutex<[Keeper.Update]>([])
-        let keeper = Keeper(holder: route, tell: { update in updates.withLock { $0.append(update) } }, note: { _ in })
+        let keeper = Keeper(holder: route, inviting: { _ in .failed("nobody") }, tell: { update in updates.withLock { $0.append(update) } }, note: { _ in })
         await keeper.begin(through: 1)
         try await wait(for: "the first attempt") { await route.attempts == 1 }
 
@@ -110,7 +110,7 @@ struct KeeperTests {
         let route = RouteProbe()
         await route.willSay([.failed("no network")])
         await route.foundOpenWay()
-        let keeper = Keeper(holder: route, tell: { _ in }, note: { _ in })
+        let keeper = Keeper(holder: route, inviting: { _ in .failed("nobody") }, tell: { _ in }, note: { _ in })
         await keeper.moved(to: .wifi)
         try await wait(for: "the first try") { await route.images == 1 }
         await keeper.moved(to: .mobile)
@@ -124,13 +124,39 @@ struct KeeperTests {
     func leavesTheImageOnMobileData() async throws {
         let route = RouteProbe()
         await route.foundOpenWay()
-        let keeper = Keeper(holder: route, tell: { _ in }, note: { _ in })
+        let keeper = Keeper(holder: route, inviting: { _ in .failed("nobody") }, tell: { _ in }, note: { _ in })
         await keeper.moved(to: .mobile)
         #expect(await keeper.state.hasWay)
         #expect(await route.images == 0)
         await keeper.moved(to: .wifi)
         try await wait(for: "the image") { await route.images == 1 }
         await route.endWatch()
+    }
+
+    @Test("The page learns what became of the offer to pair, and an older one says nothing about it any more")
+    func tellsOfTheInvitation() async throws {
+        let (answers, answer) = AsyncStream<Holder.Invited>.makeStream()
+        let names = Mutex<[String]>([])
+        let keeper = Keeper(holder: RouteProbe(), inviting: { name in
+            let isFirst = names.withLock { $0.append(name); return $0.count == 1 }
+            // the engine ends the first one as soon as the second begins
+            if isFirst { try? await Task.sleep(for: .milliseconds(50)); return .failed("begun anew") }
+            return await answers.first { _ in true } ?? .failed("nobody")
+        }, tell: { _ in }, note: { _ in })
+        await keeper.moved(to: .mobile)
+        await keeper.invite()
+        #expect(await keeper.state.invitation == .failed(.noWiFi))
+        await keeper.moved(to: .wifi)
+        await keeper.invite()
+        try await wait(for: "the first offer") { names.withLock { $0.count == 1 } }
+        await keeper.invite()
+        try await wait(for: "the second offer") { names.withLock { $0.count == 2 } }
+        try await Task.sleep(for: .milliseconds(100))
+        let second = names.withLock { $0[1] }
+        #expect(await keeper.state.invitation == .waiting(name: second))
+        answer.yield(.failed("nobody agreed in time, last: nobody knocked"))
+        try await wait(for: "the end of it") { await keeper.state.invitation == .failed(.late) }
+        await keeper.moved(to: .mobile)
     }
 
     @Test("Apple's answer gives the ticket or the number of the refusal")

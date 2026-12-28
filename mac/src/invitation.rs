@@ -16,8 +16,6 @@ use tokio::time::MissedTickBehavior;
 
 use crate::remote::{device_error, io_error};
 
-/// What Settings calls it.
-const NAME: &str = "Freefall";
 /// iOS takes a host for a computer and wants to hear of a Mac.
 const MODEL: &str = "Mac17,7";
 const SERVICE: &str = "_remotepairing-pairable-host._tcp";
@@ -51,11 +49,12 @@ pub struct Invitation {
 }
 
 impl Invitation {
-    pub async fn open() -> Result<Self, InvitationError> {
+    /// `name` is what Settings calls it. Whoever is near sees it there, too, so it has to differ from phone to phone.
+    pub async fn open(name: &str) -> Result<Self, InvitationError> {
         let listener = TcpListener::bind((Ipv6Addr::UNSPECIFIED, 0)).await.map_err(|error| InvitationError::Listen(io_error(&error)))?;
         let port = listener.local_addr().map_err(|error| InvitationError::Listen(io_error(&error)))?.port();
-        let record = RpPairingFile::generate(NAME);
-        let mut host = PairableHostInfo::generate(NAME, MODEL);
+        let record = RpPairingFile::generate(name);
+        let mut host = PairableHostInfo::generate(name, MODEL);
         // iOS asks for the passcode itself, and nobody but this phone is listened to
         host.allows_pinless_pairing = true;
         // it is seen in the whole network: put up for this device alone (`kDNSServiceInterfaceIndexLocalOnly`) Settings does not show it (iOS 27.2, 2026-12-28)

@@ -4,7 +4,7 @@ import Testing
 @Suite("Pages Dışarıda and Düğmelerle başlat")
 struct OutsideTests {
     private func state(_ power: OutsideState.Power, _ door: OutsideState.Door, _ network: OutsideState.Network, isMacThere: Bool) -> OutsideState {
-        OutsideState(power: power, door: door, network: network, isMacThere: isMacThere, hasOtherNetwork: false, problem: nil)
+        OutsideState(power: power, door: door, isPairedWithItself: false, network: network, isMacThere: isMacThere, hasOtherNetwork: false, problem: nil)
     }
 
     @Test("it is ready only when nothing is missing")
@@ -14,7 +14,7 @@ struct OutsideTests {
         #expect(state(.on, .failed("Wi-Fi’ye bağlan."), .joined, isMacThere: true).hero.tone == .urgent)
         #expect(state(.on, .open, .loginNeeded, isMacThere: true).hero.tone == .urgent)
         #expect(state(.on, .open, .joined, isMacThere: false).missing == ["Mac'ine bağlı değilim"])
-        #expect(state(.on, .waitingForMac, .failed("x"), isMacThere: false).missing.count == 3)
+        #expect(state(.on, .notPaired, .failed("x"), isMacThere: false).missing.count == 3)
     }
 
     @Test("the page Ayarlar promises to work outside only if the page Dışarıda does")
