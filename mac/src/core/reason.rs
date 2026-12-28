@@ -39,6 +39,7 @@ const REASONS: &[(&str, &str)] = &[
     ("the owner closed", "closed"),
     ("and none came", "unanswered"),
     ("refused by the phone", "not_allowed"),
+    ("something else is in front", "not_in_front"),
     ("not an action line", "unreadable"),
 ];
 

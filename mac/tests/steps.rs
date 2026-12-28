@@ -77,8 +77,12 @@ async fn a_page_that_comes_after_its_row_was_selected_is_waited_for() {
     assert_eq!((world.page().as_str(), world.facts()), ("ses", vec!["new".to_owned()]));
 }
 
-/// WhatsApp with a list of talks that makes way for what a search finds, and a page that is longer than the screen.
 fn world() -> World {
+    world_with(&[])
+}
+
+/// WhatsApp with a list of talks that makes way for what a search finds, and a page that is longer than the screen. These pages are open.
+fn world_with(open: &[(&str, &[&str])]) -> World {
     let filler: String = (0..40).map(|index| format!("button Grup {index} -> biri\n")).collect();
     let talk: String = (0..40).map(|index| format!("text Mesaj {index}.\n")).collect();
     let scene = format!(
@@ -87,7 +91,7 @@ fn world() -> World {
          # ayşe\nback Geri\ntitle Ayşe\n{talk}field Yaz\n# mehmet ali\nback Geri\ntitle Mehmet Ali\n# selin\nback Geri\ntitle Ayla Selin\n\
          == fi.pano Pano\n# pano\ntitle Pano\nbutton Şimdi değil\nbutton Ekle -> !eklendi; +denied\n"
     );
-    World::staged(Scene::read(&scene), &[], &[], Pace { answer: Duration::from_millis(12), blank: Duration::ZERO })
+    World::staged(Scene::read(&scene), &[], open, Pace { answer: Duration::from_millis(12), blank: Duration::ZERO })
 }
 
 #[tokio::test(start_paused = true)]
@@ -445,4 +449,37 @@ async fn what_stood_there_before_the_press_does_not_show_that_it_was_sent() {
     let report = carry_out(&world, "Toplantıya geliyorum yaz", Vec::new(), &mut team).await;
     assert!(team.claude.asked.get(1).is_some_and(|message| message.contains("gönderilemedi")), "{:?}, {:?}", report.outcome, team.claude.asked);
     assert_eq!((world.facts(), report.outcome), (Vec::<String>::new(), Outcome::Failed("Gitmedi.".into())));
+}
+
+/// A talk in WhatsApp is open, and whatever is opened, that is what is in front afterwards.
+fn world_that_stays() -> World {
+    let world = world_with(&[("net.whatsapp.WhatsApp", &["liste", "baran"])]);
+    world.end_in("net.whatsapp.WhatsApp");
+    world
+}
+
+/// An app that never came passed for open after five seconds: "done" was believed, and what stood on the page of another app under the same name
+/// was pressed. A link may have led there, so whoever thinks sees what is in front.
+#[tokio::test(start_paused = true)]
+async fn an_app_that_never_comes_is_not_told_as_open() {
+    for lines in [&["open \"Pano\"", "done \"Açık.\""], &["open \"Pano\"", "tap \"Geri\""], &["find \"Pano\" \"kar\"", "look"], &["find \"App Store\" \"kar\"", "look"]] {
+        let world = world_that_stays();
+        let mut team = Team::new(lines, &["harmless"]);
+        team.claude.then(&["fail \"Açılmadı.\""]);
+        let report = carry_out(&world, "Panoda kar ara", Vec::new(), &mut team).await;
+        let told = team.claude.asked.get(1).map(String::as_str).unwrap_or_default();
+        assert!(told.contains("something else is in front now") && told.contains("Görüntülü ara"), "{lines:?}: {told}");
+        assert_eq!((report.outcome, report.thoughts, world.page().as_str()), (Outcome::Failed("Açılmadı.".into()), 2, "baran"), "{lines:?}");
+    }
+}
+
+/// A link that calls has a screen of its own in front, which is not the app it was opened in. It is done all the same: told as something that
+/// did not come it would be called once more.
+#[tokio::test(start_paused = true)]
+async fn a_call_is_not_taken_for_an_app_that_never_comes() {
+    let mut team = Team::new(&["done \"Arıyorum.\""], &["asked"]);
+    let known = ["open \"Safari\" at \"tel:5550100\"", "done \"Arıyorum.\""].map(str::to_owned).to_vec();
+    let report = carry_out(&world_that_stays(), "5550100 numarasını ara", known, &mut team).await;
+    assert!(team.claude.asked.iter().all(|told| !told.contains("something else is in front now")), "{:?}", team.claude.asked);
+    assert_eq!(report.outcome, Outcome::Done("Arıyorum.".into()));
 }
