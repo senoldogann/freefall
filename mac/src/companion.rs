@@ -135,6 +135,9 @@ pub enum ToApp {
         #[serde(flatten)]
         inquiry: Inquiry,
     },
+    /// Nobody waits for the answer to the question with this `Inquiry::id` any more, and what it was about was not done. An app from before
+    /// 2026-12-28 passes over it and goes on showing the question.
+    Expired { about: String },
     /// This much of a sentence is a request that needs no thinking, so nobody has to wait whether more comes.
     Known { text: String },
     /// Something the app does by itself, once for each `id`.
@@ -704,6 +707,7 @@ mod tests {
         let write = |task: Option<&str>| serde_json::to_string(&Line { message: ToApp::Answer { text: "27.2".into() }, task: task.map(str::to_owned) }).ok();
         assert_eq!(write(Some("a1")).as_deref(), Some(r#"{"type":"answer","text":"27.2","task":"a1"}"#));
         assert_eq!(write(None).as_deref(), Some(r#"{"type":"answer","text":"27.2"}"#));
+        assert_eq!(serde_json::to_string(&ToApp::Expired { about: "Göndereyim mi?\nAli, WhatsApp\nGeliyorum".into() }).ok().as_deref(), Some(r#"{"type":"expired","about":"Göndereyim mi?\nAli, WhatsApp\nGeliyorum"}"#));
         let need = Inquiry { question: "Giriş yapman gerekiyor".into(), place: "Trendyol".into(), content: "Bitince devam ederim.".into(), yes: "Devam".into() };
         let line = |need| JobLine { id: "a1".into(), request: "Siparişimi bul".into(), steps: vec![job::Line { title: "Siparişi bul".into(), state: "parked" }], progress: None, need };
         let job = |job| serde_json::to_string(&ToApp::Job { job }).unwrap_or_default();
