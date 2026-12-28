@@ -150,7 +150,7 @@ impl Service {
         // what was read before that is the lock screen
         let page = if reach.is_locked().await? { None } else { page };
         if let Err(why) = self.open_up(reach).await? {
-            return Ok(Ok(Report { outcome: Outcome::Failed(why.to_owned()), way: Vec::new(), page: String::new(), thoughts: 0, is_out_of_date: false, gap: None, steps: Vec::new(), apps: None }));
+            return Ok(Ok(Report { outcome: Outcome::Failed(why.to_owned()), way: Vec::new(), page: String::new(), thoughts: 0, is_out_of_date: false, gap: None, steps: Vec::new(), apps: None, sources: Vec::new() }));
         }
         let result = match reach {
             Reach::Here(phone) => self.have_it_done(wish, guess, page, *phone, None, catalog, app).await,

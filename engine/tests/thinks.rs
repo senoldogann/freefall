@@ -1,0 +1,485 @@
+//! The agent in the app thinks with a key of the owner's, asked over the C calls as Swift asks it. The providers are made-up servers on this device, and
+//! every key is invented.
+
+use std::ffi::{CString, c_char, c_void};
+use std::io::{Read, Write};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::mpsc::{Sender, channel};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
+use std::time::Duration;
+
+use freefall::core::screen::Screen;
+use freefall::seal::Seal;
+use freefall::store::Spent;
+use freefall_engine::{freefall_here_begin, freefall_here_hear, freefall_here_key, freefall_here_open};
+use serde_json::{Value, json};
+
+const KEY: &str = "sk-ant-api03-invented-for-this-test";
+const SEAL: [u8; 32] = [7; 32];
+const WORDS: &str = "Halamın doğum günü ne zaman";
+const CALL: &str = "5550100 numarasını ara";
+/// Of `usage` below with Sonnet 5.6: 100 fresh tokens, 1,000 into the cache and 50 of answer.
+const ONE_ANSWER: u64 = 100 * 2_000 + 1_000 * 2_500 + 50 * 10_000;
+
+/// There is one agent, one key and one till in a program.
+fn one_at_a_time() -> MutexGuard<'static, ()> {
+    static SERIAL: Mutex<()> = Mutex::new(());
+    SERIAL.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+#[derive(Clone, Default)]
+struct Log(Arc<Mutex<Vec<u8>>>);
+
+impl Write for Log {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner).extend_from_slice(bytes);
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+/// All that any test has written into the log.
+fn log() -> &'static Log {
+    static LOG: OnceLock<Log> = OnceLock::new();
+    LOG.get_or_init(|| {
+        let log = Log::default();
+        let writer = log.clone();
+        tracing_subscriber::fmt().with_max_level(tracing::Level::TRACE).with_writer(move || writer.clone()).init();
+        log
+    })
+}
+
+struct Question {
+    head: String,
+    body: Value,
+}
+
+impl Question {
+    fn instructions(&self) -> &str {
+        self.body["system"][0]["text"].as_str().or_else(|| self.body["messages"][0]["content"].as_str()).unwrap_or_default()
+    }
+
+    fn is_for_the_judge(&self) -> bool {
+        self.instructions().starts_with("You protect the owner")
+    }
+}
+
+/// What a server does with a question.
+enum Play {
+    Says(String),
+    /// Begins to answer and says no more.
+    Hangs(String),
+}
+
+struct Server {
+    port: u16,
+    asked: Arc<Mutex<Vec<Question>>>,
+}
+
+impl Server {
+    fn new(answer: impl Fn(&Question) -> Play + Send + 'static) -> Self {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("a port");
+        let (port, asked) = (listener.local_addr().expect("an address").port(), Arc::new(Mutex::new(Vec::new())));
+        let heard = asked.clone();
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                let mut stream = stream.expect("a caller");
+                let Some(question) = read(&mut stream) else { continue };
+                let play = answer(&question);
+                heard.lock().expect("the list").push(question);
+                match play {
+                    Play::Says(text) => drop(stream.write_all(text.as_bytes())),
+                    Play::Hangs(text) => {
+                        drop(stream.write_all(text.as_bytes()));
+                        std::thread::spawn(move || drop(stream.read(&mut [0; 1])));
+                    }
+                }
+            }
+        });
+        Self { port, asked }
+    }
+
+    fn count(&self) -> usize {
+        self.asked.lock().expect("the list").len()
+    }
+}
+
+fn read(stream: &mut std::net::TcpStream) -> Option<Question> {
+    let (mut request, mut part) = (Vec::new(), [0; 4096]);
+    loop {
+        let count = stream.read(&mut part).ok().filter(|count| *count > 0)?;
+        request.extend_from_slice(&part[..count]);
+        let Some(end) = request.windows(4).position(|bytes| bytes == b"\r\n\r\n") else { continue };
+        let head = String::from_utf8_lossy(&request[..end]).into_owned();
+        let length = head.lines().find_map(|line| line.to_lowercase().strip_prefix("content-length:")?.trim().parse::<usize>().ok()).unwrap_or(0);
+        if request.len() >= end + 4 + length {
+            return Some(Question { head, body: serde_json::from_slice(&request[end + 4..]).expect("json") });
+        }
+    }
+}
+
+const HEAD: &str = "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n";
+
+fn usage(answer: u64) -> Value {
+    json!({ "input_tokens": 100, "cache_creation_input_tokens": 1_000, "cache_read_input_tokens": 0, "output_tokens": answer })
+}
+
+fn stream(events: &[Value]) -> String {
+    let events: String = events.iter().map(|event| format!("event: {}\ndata: {event}\n\n", event["type"].as_str().expect("a kind"))).collect();
+    format!("{HEAD}{events}")
+}
+
+fn begins() -> Value {
+    json!({ "type": "message_start", "message": { "id": "msg_1", "type": "message", "role": "assistant", "model": "claude-sonnet-5-6", "content": [], "stop_reason": null, "stop_sequence": null, "usage": usage(1) } })
+}
+
+/// As Anthropic's server streams these blocks.
+fn blocks(blocks: &[Value], usage: &Value) -> String {
+    let mut events = vec![begins()];
+    for (index, block) in blocks.iter().enumerate() {
+        let mut start = block.clone();
+        let delta = match block["type"].as_str() {
+            Some("text") => {
+                start["text"] = json!("");
+                Some(json!({ "type": "text_delta", "text": block["text"] }))
+            }
+            Some("server_tool_use") => {
+                start["input"] = json!({});
+                Some(json!({ "type": "input_json_delta", "partial_json": block["input"].to_string() }))
+            }
+            _ => None,
+        };
+        events.push(json!({ "type": "content_block_start", "index": index, "content_block": start }));
+        events.extend(delta.map(|delta| json!({ "type": "content_block_delta", "index": index, "delta": delta })));
+        events.push(json!({ "type": "content_block_stop", "index": index }));
+    }
+    events.push(json!({ "type": "message_delta", "delta": { "stop_reason": "end_turn", "stop_sequence": null }, "usage": usage }));
+    events.push(json!({ "type": "message_stop" }));
+    stream(&events)
+}
+
+fn claude_says(text: &str) -> Play {
+    Play::Says(blocks(&[json!({ "type": "text", "text": text })], &usage(50)))
+}
+
+/// As everybody else's server does, with what it cost at the end.
+fn other_says(text: &str, usage: &Value) -> Play {
+    let chunk = json!({ "choices": [{ "delta": { "content": text } }], "usage": null });
+    let last = json!({ "choices": [], "usage": usage });
+    Play::Says(format!("{HEAD}data: {chunk}\n\ndata: {last}\n\ndata: [DONE]\n\n"))
+}
+
+fn folder() -> PathBuf {
+    static FOLDERS: AtomicU64 = AtomicU64::new(0);
+    let time = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |time| time.as_nanos());
+    let folder = std::env::temp_dir().join(format!("freefall-thinks-{}-{time}-{}", std::process::id(), FOLDERS.fetch_add(1, Ordering::SeqCst)));
+    std::fs::create_dir_all(&folder).expect("a folder");
+    folder
+}
+
+fn open(folder: &Path) -> bool {
+    let folder = CString::new(folder.to_str().expect("a UTF-8 folder")).expect("no zero");
+    // SAFETY: both live until this returns.
+    unsafe { freefall_here_open(folder.as_ptr(), SEAL.as_ptr(), SEAL.len()) }
+}
+
+fn keep(provider: &str, key: &str) -> bool {
+    let provider = CString::new(provider).expect("no zero");
+    // SAFETY: both live until this returns.
+    unsafe { freefall_here_key(provider.as_ptr(), key.as_ptr(), key.len()) }
+}
+
+fn spent(folder: &Path) -> u64 {
+    Spent::load_from(folder, &Seal::new(&SEAL)).expect("it can be read").till().used()
+}
+
+/// What was spent once nobody waits for the end of an answer any more.
+fn settled(folder: &Path, expected: u64) -> u64 {
+    for _ in 0..200 {
+        if spent(folder) == expected {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    spent(folder)
+}
+
+fn thinker(provider: &str, model: &str, port: u16) -> Value {
+    json!({ "provider": provider, "model": model, "request_cents": 50, "day_cents": 500, "rehearsed_port": port })
+}
+
+fn claude(port: u16) -> Value {
+    thinker("claude_key", "claude-sonnet-5-6", port)
+}
+
+fn request(id: &str, words: &str, thinker: Value) -> String {
+    json!({ "id": id, "words": words, "is_called": true, "by_phrase": false, "mode": "smart", "local_time": jiff::Zoned::now().datetime(), "thinker": thinker,
+        "apps": [{ "bundle_id": "com.apple.mobilesafari", "name": "Safari", "schemes": [] }] }).to_string()
+}
+
+extern "C" fn tell(line: *const c_char, context: *mut c_void) {
+    // SAFETY: the sender lives as long as the program, and lines come one after the other.
+    let (told, line) = unsafe { (&*context.cast::<Sender<String>>(), std::ffi::CStr::from_ptr(line)) };
+    drop(told.send(line.to_string_lossy().into_owned()));
+}
+
+fn hear(line: &Value) {
+    let line = CString::new(line.to_string()).expect("no zero");
+    // SAFETY: it lives until this returns.
+    unsafe { freefall_here_hear(line.as_ptr()) };
+}
+
+/// All lines up to the last one, or nothing if it was not begun. The phone shows an empty page and does what it is told.
+fn done(request: &str) -> Option<Vec<Value>> {
+    let (told, lines) = channel::<String>();
+    let (request, told) = (CString::new(request).expect("no zero"), Box::leak(Box::new(told)));
+    // SAFETY: the sender is never freed.
+    if !unsafe { freefall_here_begin(request.as_ptr(), tell, std::ptr::from_ref(told).cast_mut().cast()) } {
+        return None;
+    }
+    let mut seen = Vec::new();
+    loop {
+        let line: Value = serde_json::from_str(&lines.recv_timeout(Duration::from_secs(30)).expect("a line")).expect("json");
+        seen.push(line.clone());
+        match line["type"].as_str() {
+            Some("done" | "answer" | "failed") => return Some(seen),
+            Some("bridge") => {
+                let reply = match line["op"]["op"].as_str() {
+                    Some("is_locked") => json!({ "kind": "bool", "value": false }),
+                    Some("read_front") => json!({ "kind": "screen", "screen": Screen::default(), "secrets": [], "is_still": true }),
+                    _ => json!({ "kind": "ok" }),
+                };
+                hear(&json!({ "type": "bridge_result", "id": line["id"], "reply": reply }));
+            }
+            _ => {}
+        }
+    }
+}
+
+fn last(seen: Option<Vec<Value>>) -> (String, String) {
+    let line = seen.expect("it was begun").pop().expect("a last line");
+    (line["type"].as_str().unwrap_or_default().to_owned(), line["text"].as_str().unwrap_or_default().to_owned())
+}
+
+fn said(kind: &str, text: &str) -> (String, String) {
+    (kind.to_owned(), text.to_owned())
+}
+
+#[test]
+fn claude_thinks_with_the_key_and_what_he_cost_lasts() {
+    let _serial = one_at_a_time();
+    let (log, folder) = (log(), folder());
+    let server = Server::new(|_| claude_says("answer \"15 Mart.\""));
+    assert!(open(&folder) && keep("claude_key", KEY));
+    let mut lines = done(&request("a1", WORDS, claude(server.port))).expect("it was begun");
+    assert_eq!(last(Some(lines.clone())), said("answer", "15 Mart."));
+    assert_eq!(settled(&folder, ONE_ANSWER), ONE_ANSWER);
+    // the next one adds to it, also after the app was started anew
+    assert!(open(&folder));
+    lines.extend(done(&request("a2", WORDS, claude(server.port))).expect("it was begun"));
+    assert_eq!(settled(&folder, 2 * ONE_ANSWER), 2 * ONE_ANSWER);
+    {
+        let asked = server.asked.lock().expect("the list");
+        assert_eq!(asked.len(), 2);
+        assert!(asked[0].head.starts_with("POST /v1/messages ") && asked[0].head.to_lowercase().contains(&format!("authorization: bearer {KEY}")), "{}", asked[0].head);
+        assert_eq!((asked[0].body["model"].as_str(), asked[0].instructions()), (Some("claude-sonnet-5-6"), freefall::core::prompt::SYSTEM.as_str()));
+    }
+    // the key is in no line, no file and no log
+    let files: Vec<u8> = std::fs::read_dir(&folder).expect("the folder").flat_map(|file| std::fs::read(file.expect("a file").path()).expect("read")).collect();
+    let told = log.0.lock().expect("the log").clone();
+    assert!(String::from_utf8_lossy(&told).contains("Claude was asked directly"), "the log is heard");
+    for (place, bytes) in [("a line", json!(lines).to_string().into_bytes()), ("a file", files), ("the log", told)] {
+        for secret in [KEY, "15 Mart", WORDS] {
+            let is_there = bytes.windows(secret.len()).any(|part| part == secret.as_bytes());
+            assert!(!is_there || (place == "a line" && secret == "15 Mart"), "{secret} is in {place}");
+        }
+    }
+}
+
+#[test]
+fn nobody_is_asked_without_the_key_of_this_very_provider() {
+    let _serial = one_at_a_time();
+    let folder = folder();
+    let server = Server::new(|_| claude_says("answer \"Olmamalı.\""));
+    assert!(open(&folder));
+    let ask = || done(&request("a1", WORDS, claude(server.port)));
+    assert!(keep("claude_key", "") && ask().is_none(), "no key");
+    assert!(keep("openai", KEY) && ask().is_none(), "the key of somebody else");
+    assert!(keep("claude_key", KEY) && keep("claude_key", "") && ask().is_none(), "taken back");
+    for (provider, key) in [("claude_key", "no\nkey"), ("claude_key", "ğ"), ("claude_key", "  "), ("claude_plan", KEY), ("ollama", KEY), ("nobody", KEY)] {
+        assert!(keep("claude_key", KEY));
+        assert!(!keep(provider, key) && ask().is_none(), "{provider}, {key:?}");
+    }
+    // SAFETY: null is what is tried here, and nothing behind the length is read then.
+    assert!(!unsafe { freefall_here_key(std::ptr::null(), KEY.as_ptr(), KEY.len()) } && !unsafe { freefall_here_key(c"claude_key".as_ptr(), std::ptr::null(), 4) });
+    // what needs no thought is done all the same
+    assert_eq!(done(&request("a2", "Telefonu kilitle", claude(server.port))).map(|_| server.count()), Some(0));
+    assert_eq!(spent(&folder), 0);
+}
+
+#[test]
+fn nothing_is_asked_beyond_the_day_or_when_nobody_can_count() {
+    let _serial = one_at_a_time();
+    let folder = folder();
+    let server = Server::new(|_| claude_says("answer \"Olmamalı.\""));
+    let ask = |id: &str| last(done(&request(id, WORDS, claude(server.port))));
+    let put = |used: u64| {
+        use freefall::brain::Count;
+        let mut file = Spent::load_from(&folder, &Seal::new(&SEAL)).expect("it can be read");
+        assert!(file.write(file.today(), used));
+    };
+    assert!(keep("claude_key", KEY));
+    put(4_999 * 1_000_000);
+    assert!(open(&folder));
+    assert_eq!(ask("a1"), said("failed", "Bugünkü düşünme sınırına geldim. Yarın yeniden dene."));
+    // a file that cannot be read is never taken for an empty one, and stays as it is
+    let file = folder.join("spent.sealed");
+    for broken in [&b"freefall sealed 1\nhalf"[..], b""] {
+        std::fs::write(&file, broken).expect("written");
+        assert!(open(&folder), "the book is another file");
+        assert!(ask("a2").1.starts_with("Ne harcadığımı yazamıyorum"));
+        assert_eq!(freefall_engine::freefall_here_spent(), -1);
+        assert_eq!(std::fs::read(&file).expect("still there"), broken);
+    }
+    assert_eq!(server.count(), 0);
+}
+
+#[test]
+fn whoever_is_ended_in_the_middle_of_an_answer_finds_the_most_it_can_cost() {
+    let _serial = one_at_a_time();
+    let folder = folder();
+    let server = Server::new(|_| Play::Hangs(stream(&[begins()])));
+    assert!(open(&folder) && keep("claude_key", KEY));
+    let (words, port) = (request("a1", WORDS, claude(server.port)), folder.clone());
+    let working = std::thread::spawn(move || last(done(&words)));
+    for _ in 0..200 {
+        if server.count() > 0 {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    // 8,000 tokens of answer alone are 8 cents
+    assert!(spent(&port) > 80_000_000, "{}", spent(&port));
+    hear(&json!({ "type": "stop", "id": "a1" }));
+    assert_eq!(working.join().expect("it ends"), said("failed", "Durdurdum."));
+}
+
+#[test]
+fn a_judge_of_his_own_is_asked_and_only_claude_has_one() {
+    let _serial = one_at_a_time();
+    let folder = folder();
+    let answer = |question: &Question| if question.is_for_the_judge() { "asked" } else if question.body["messages"].as_array().map_or(0, Vec::len) > 2 { "done \"Arıyorum.\"" } else { "open \"Safari\" at \"tel:5550100\"\ndone \"Arıyorum.\"" };
+    let server = Server::new(move |question| claude_says(answer(question)));
+    assert!(open(&folder) && keep("claude_key", KEY));
+    let lines = done(&request("a1", CALL, claude(server.port))).expect("it was begun");
+    let is_judged = server.asked.lock().expect("the list").iter().any(Question::is_for_the_judge);
+    assert!(is_judged && lines.iter().all(|line| line["type"] != "ask"), "{lines:?}");
+
+    let server = Server::new(move |question| other_says(answer(question), &json!({ "prompt_tokens": 10, "completion_tokens": 10 })));
+    assert!(keep("openai", "sk-invented"));
+    let (words, asked) = (request("a2", CALL, thinker("openai", "some", server.port)), server.asked.clone());
+    let (told, lines) = channel::<String>();
+    let (words, told) = (CString::new(words).expect("no zero"), Box::leak(Box::new(told)));
+    // SAFETY: the sender is never freed.
+    assert!(unsafe { freefall_here_begin(words.as_ptr(), tell, std::ptr::from_ref(told).cast_mut().cast()) });
+    let mut is_he_asked = false;
+    loop {
+        let line: Value = serde_json::from_str(&lines.recv_timeout(Duration::from_secs(30)).expect("a line")).expect("json");
+        match line["type"].as_str() {
+            Some("ask") => {
+                is_he_asked = true;
+                hear(&json!({ "type": "stop", "id": "a2" }));
+            }
+            Some("bridge") => {
+                let reply = if line["op"]["op"] == "is_locked" { json!({ "kind": "bool", "value": false }) } else { json!({ "kind": "screen", "screen": Screen::default(), "secrets": [], "is_still": true }) };
+                hear(&json!({ "type": "bridge_result", "id": line["id"], "reply": reply }));
+            }
+            Some("done" | "answer" | "failed") => break,
+            _ => {}
+        }
+    }
+    assert!(is_he_asked && !asked.lock().expect("the list").iter().any(Question::is_for_the_judge));
+}
+
+#[test]
+fn claude_looks_up_what_is_on_the_internet() {
+    let _serial = one_at_a_time();
+    let folder = folder();
+    let server = Server::new(|question| {
+        if question.body["tools"][0]["name"] == "web_search" {
+            let page = json!({ "type": "web_search_result", "url": "https://ornek.fi/mac", "title": "Maçlar", "encrypted_content": "EqgfCioIARgB", "page_age": null });
+            let found = [
+                json!({ "type": "server_tool_use", "id": "srvtoolu_1", "name": "web_search", "input": { "query": "maç" } }),
+                json!({ "type": "web_search_tool_result", "tool_use_id": "srvtoolu_1", "content": [page] }),
+                json!({ "type": "text", "text": "Maç cumartesi 20.00'de." }),
+            ];
+            let mut usage = usage(50);
+            usage["server_tool_use"] = json!({ "web_search_requests": 1 });
+            return Play::Says(blocks(&found, &usage));
+        }
+        claude_says("web \"sonraki maç ne zaman\"")
+    });
+    assert!(open(&folder) && keep("claude_key", KEY));
+    assert_eq!(last(done(&request("a1", "Sonraki maç ne zaman", claude(server.port)))), said("answer", "Maç cumartesi 20.00'de."));
+    let cost = 2 * ONE_ANSWER + 10_000_000;
+    assert_eq!(settled(&folder, cost), cost);
+}
+
+#[test]
+fn another_provider_thinks_too_and_is_believed_what_it_cost() {
+    let _serial = one_at_a_time();
+    for (provider, usage, cost) in [
+        ("xai", json!({ "prompt_tokens": 1_000, "completion_tokens": 100, "cost_in_usd_ticks": 50_000_000 }), 5_000_000),
+        ("openrouter", json!({ "prompt_tokens": 1_000, "completion_tokens": 100, "cost": 0.002 }), 2_000_000),
+        // nobody here knows what these take, so they count like the dearest that is known
+        ("openai", json!({ "prompt_tokens": 1_000, "completion_tokens": 100, "total_tokens": 1_100 }), 6_000_000),
+        ("gemini", json!({ "prompt_tokens": 1_000, "completion_tokens": 100, "total_tokens": 1_400 }), 12_000_000),
+    ] {
+        let folder = folder();
+        let server = Server::new(move |_| other_says("answer \"15 Mart.\"", &usage));
+        assert!(open(&folder) && keep(provider, "invented-key-of-somebody"));
+        assert_eq!(last(done(&request("a1", WORDS, thinker(provider, "some-model", server.port)))), said("answer", "15 Mart."), "{provider}");
+        assert_eq!(settled(&folder, cost), cost, "{provider}");
+        let asked = server.asked.lock().expect("the list");
+        assert!(asked[0].head.starts_with("POST /v1/chat/completions ") && asked[0].head.to_lowercase().contains("authorization: bearer invented-key-of-somebody"), "{}", asked[0].head);
+        assert_eq!((asked[0].body["model"].as_str(), asked[0].body["stream_options"]["include_usage"].as_bool()), (Some("some-model"), Some(true)));
+    }
+}
+
+#[test]
+fn a_model_that_takes_no_effort_is_asked_without_it_from_then_on() {
+    let _serial = one_at_a_time();
+    let folder = folder();
+    let server = Server::new(|question| match question.body.get("reasoning_effort") {
+        Some(_) => {
+            let body = json!({ "error": { "message": "Unsupported parameter: 'reasoning_effort'", "type": "invalid_request_error" } }).to_string();
+            Play::Says(format!("HTTP/1.1 400 Bad Request\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()))
+        }
+        None => other_says("answer \"15 Mart.\"", &json!({ "prompt_tokens": 1_000, "completion_tokens": 100 })),
+    });
+    assert!(open(&folder) && keep("openai", "invented"));
+    for (id, asked) in [("a1", 2), ("a2", 3)] {
+        assert_eq!(last(done(&request(id, WORDS, thinker("openai", "one-that-cannot-think", server.port)))), said("answer", "15 Mart."));
+        assert_eq!(server.count(), asked);
+    }
+    assert_eq!(settled(&folder, 12_000_000), 12_000_000, "what was refused costs nothing");
+    // two answers of 0.6 cents each
+    assert_eq!(freefall_engine::freefall_here_spent(), 2);
+}
+
+#[test]
+fn a_key_that_is_refused_is_told_in_words_he_can_use() {
+    let _serial = one_at_a_time();
+    let folder = folder();
+    let server = Server::new(|_| {
+        let body = json!({ "type": "error", "error": { "type": "authentication_error", "message": format!("invalid x-api-key {KEY}") } }).to_string();
+        Play::Says(format!("HTTP/1.1 401 Unauthorized\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()))
+    });
+    assert!(open(&folder) && keep("claude_key", KEY));
+    assert_eq!(last(done(&request("a1", WORDS, claude(server.port)))), said("failed", "Anahtarın kabul edilmedi. Ayarlar'da Beyin sayfasından yenile."));
+    assert_eq!((server.count(), settled(&folder, 0)), (1, 0));
+}

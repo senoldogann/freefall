@@ -9,6 +9,7 @@ use freefall::jobs::Book;
 use freefall::ports::{Device, Mind};
 use freefall::seal::Seal;
 use freefall::store::{Layouts, Passing, Plans};
+use freefall::web::Web;
 use tokio::sync::watch;
 
 use super::{Fate, World, catalog, nowhere};
@@ -54,13 +55,15 @@ pub struct Team {
     /// He answers the questions that are put to him. Without him nobody does.
     pub owner: Option<AskOwner>,
     pub layouts: Layouts,
+    /// Whoever searches the internet. Without him nobody does.
+    pub web: Option<Web>,
     /// What the apps looked like before.
     pub atlas: Atlas,
 }
 
 impl Team {
     pub fn new(claude: &'static [&'static str], judge: &'static [&'static str]) -> Self {
-        Self { claude: Voice::new(claude), judge: Judge::new(Voice::new(judge)), owner: None, layouts: Layouts::load_from(&nowhere(), &Seal::new(&[7; 32])).expect("nothing kept"), atlas: Atlas::default() }
+        Self { claude: Voice::new(claude), judge: Judge::new(Voice::new(judge)), owner: None, layouts: Layouts::load_from(&nowhere(), &Seal::new(&[7; 32])).expect("nothing kept"), web: None, atlas: Atlas::default() }
     }
 }
 
@@ -74,10 +77,10 @@ pub async fn carry_out_on(phone: &mut impl Device, said: &str, known: Vec<String
     let mut no_jobs = Passing::default();
     let mut plans = Plans::load_from(&nowhere(), &Seal::new(&[7; 32])).expect("no plans");
     let (_stop, stopped) = watch::channel(false);
-    let Team { claude, judge, owner, layouts, atlas } = team;
+    let Team { claude, judge, owner, layouts, web, atlas } = team;
     let task = Task {
         request: said, words: said, plans: &mut plans, layouts, facts: Vec::new(), before: String::new(), atlas, told: &mut Told::new(), his: Vec::new(), is_following: false, is_called: true, known, limits: Limits { may_change: true, apps: None },
-        consent: Consent { mode: Mode::Smart, judge: Some(judge), owner: owner.clone() }, book: Book::new(&mut no_jobs, "a1", said, None), hands, web: None, stopped,
+        consent: Consent { mode: Mode::Smart, judge: Some(judge), owner: owner.clone() }, book: Book::new(&mut no_jobs, "a1", said, None), hands, web: web.clone(), stopped,
     };
     Agent::run(phone, claude, &catalog(), task, Start::Blank, &|_| {}).await.expect("the phone is there")
 }

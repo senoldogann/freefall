@@ -1,7 +1,8 @@
 //! Models other than the owner's Claude plan, through the one interface nearly all of them speak: OpenAI's chat completions
 //! with a streamed answer. They remember nothing, so the text of the talk and its latest picture go with every question.
 
-use std::sync::OnceLock;
+use std::collections::HashSet;
+use std::sync::{LazyLock, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::Duration;
 
 use base64::Engine;
@@ -12,6 +13,8 @@ use serde_json::{Value, json};
 use tokio::task::JoinHandle;
 use tracing::warn;
 
+#[cfg(feature = "direct")]
+use super::{price, purse::{Held, Purse}};
 use super::{BrainError, SILENCE, take_line, take_rest};
 use crate::core::provider::{self, Secret, Trouble};
 
@@ -23,7 +26,7 @@ const TIME_TO_BEGIN: Duration = Duration::from_secs(300);
 /// For the words of a refusal. Its status is there already and says the most important.
 const TIME_TO_EXPLAIN: Duration = Duration::from_secs(2);
 /// Waiting longer helps nobody who is waiting for his phone.
-const PAUSES: [Duration; 2] = [Duration::from_millis(300), Duration::from_millis(1200)];
+pub(super) const PAUSES: [Duration; 2] = [Duration::from_millis(300), Duration::from_millis(1200)];
 
 /// The status of an error that comes in the middle of an answer without one.
 const UNSAID: u16 = 500;
@@ -40,10 +43,28 @@ pub struct Endpoint {
     pub takes_effort: bool,
 }
 
+/// Without a purse there is nothing to hold.
+#[cfg(not(feature = "direct"))]
+enum Held {}
+
+/// So much is held for an answer. Only OpenAI promises to end it there; with the others it is an estimate, and what it really cost is counted.
+#[cfg(feature = "direct")]
+const LONGEST_ANSWER: u64 = 8_000;
+#[cfg(feature = "direct")]
+const LEAST_ANSWER: u64 = 1_000;
+/// Of a picture. A guess: the providers count them each in their own way.
+#[cfg(feature = "direct")]
+const PICTURE: u64 = 4_784;
+/// So long the end of an answer is waited for that nobody listens to any more, because what it cost stands there.
+#[cfg(feature = "direct")]
+const REST_OF_ANSWER: Duration = Duration::from_secs(60);
+
 #[derive(Deserialize)]
 struct Chunk {
     #[serde(default)]
     choices: Vec<Choice>,
+    #[cfg(feature = "direct")]
+    usage: Option<Value>,
     error: Option<Value>,
 }
 
@@ -75,10 +96,15 @@ pub struct Chat {
     /// The form the answers have to have, if any.
     form: Option<Value>,
     answer: Option<Answer>,
+    #[cfg(feature = "direct")]
+    purse: Option<Purse>,
 }
 
+/// The answer that begins, and what is held for it.
+type Begun = (Response, Option<Held>);
+
 /// A question on its way. It goes on while nobody waits for it, and whoever drops it hangs up.
-struct Asked(JoinHandle<Result<Response, BrainError>>);
+struct Asked(JoinHandle<Result<Begun, BrainError>>);
 
 impl Drop for Asked {
     fn drop(&mut self) {
@@ -98,6 +124,9 @@ struct Answer {
     pending: String,
     all: String,
     is_over: bool,
+    held: Option<Held>,
+    /// Only the end of it is heard, for what it cost.
+    is_rest: bool,
 }
 
 impl Chat {
@@ -105,15 +134,44 @@ impl Chat {
     pub fn new(endpoint: Endpoint, instructions: &str, schema: Option<&str>) -> Result<Self, BrainError> {
         let read = |schema: &str| serde_json::from_str::<Value>(schema).map_err(|error| BrainError::Refused(format!("no schema: {error}")));
         let form = schema.map(read).transpose()?.map(|schema| json!({ "type": "json_schema", "json_schema": { "name": "form", "strict": true, "schema": schema } }));
-        Ok(Self { client: client()?, endpoint, messages: vec![json!({ "role": "system", "content": instructions })], form, answer: None })
+        Ok(Self { client: client()?, endpoint, messages: vec![json!({ "role": "system", "content": instructions })], form, answer: None, #[cfg(feature = "direct")] purse: None })
+    }
+
+    /// Asks only as long as there is enough in it.
+    #[cfg(feature = "direct")]
+    pub fn out_of(self, purse: &Purse) -> Self {
+        Self { purse: Some(purse.clone()), ..self }
+    }
+
+    /// Holds what the question may cost, and has the provider tell at the end what it did cost.
+    #[cfg(feature = "direct")]
+    fn hold(&self, body: &mut Value, has_picture: bool) -> Result<Option<Held>, BrainError> {
+        let Some(purse) = &self.purse else { return Ok(None) };
+        // no token is shorter than a byte, and a picture is told in tokens and not in its letters
+        let letters = |message: &Value| message["content"].as_str().or_else(|| message["content"][0]["text"].as_str()).map_or(0, str::len) as u64;
+        let size = self.messages.iter().map(letters).sum::<u64>() + self.form.as_ref().map_or(0, |form| form.to_string().len() as u64) + if has_picture { PICTURE } else { 0 };
+        let held = purse.hold(price::UNKNOWN.question(size), price::UNKNOWN.answer(size), LEAST_ANSWER, LONGEST_ANSWER)?;
+        body["stream_options"] = json!({ "include_usage": true });
+        if self.endpoint.base == crate::core::provider::OPENAI {
+            // what it thinks before it included (developers.openai.com, api/reference/resources/chat, read 2026-12-28)
+            body["max_completion_tokens"] = json!(held.answer);
+        }
+        Ok(Some(held))
+    }
+
+    #[cfg(not(feature = "direct"))]
+    fn hold(&self, _: &mut Value, _: bool) -> Result<Option<Held>, BrainError> {
+        Ok(None)
     }
 
     /// Only sends the question off. Whoever waited here until the server began to answer would not hear meanwhile that the owner goes
     /// on speaking. What went wrong is told by `next_line`.
     pub fn ask(&mut self, message: &str, picture: Option<&[u8]>) {
-        let body = self.question(message, picture);
-        let asked = Asked(tokio::spawn(send(self.client.clone(), self.endpoint.clone(), body)));
-        self.answer = Some(Answer { asked: Some(asked), response: None, raw: Vec::new(), pending: String::new(), all: String::new(), is_over: false });
+        let mut body = self.question(message, picture);
+        let held = self.hold(&mut body, picture.is_some());
+        let (client, endpoint) = (self.client.clone(), self.endpoint.clone());
+        let asked = Asked(tokio::spawn(async move { send(client, endpoint, body, held?).await }));
+        self.answer = Some(Answer { asked: Some(asked), response: None, raw: Vec::new(), pending: String::new(), all: String::new(), is_over: false, held: None, is_rest: false });
     }
 
     fn question(&mut self, message: &str, picture: Option<&[u8]>) -> Value {
@@ -130,8 +188,8 @@ impl Chat {
         };
         self.messages.push(json!({ "role": "user", "content": content }));
         let mut body = json!({ "model": self.endpoint.model, "messages": self.messages, "stream": true });
-        if self.endpoint.takes_effort {
-            body["reasoning_effort"] = json!("low");
+        if self.endpoint.takes_effort && !dislikers().contains(&(self.endpoint.base.clone(), self.endpoint.model.clone())) {
+            body[EFFORT] = json!("low");
         }
         if let Some(form) = &self.form {
             body["response_format"] = form.clone();
@@ -168,9 +226,20 @@ impl Chat {
 
     /// The model has to know what it has said, also if nobody heard it to the end.
     fn keep_answer(&mut self) {
-        if let Some(answer) = self.answer.take().filter(|answer| !answer.all.is_empty()) {
-            self.messages.push(json!({ "role": "assistant", "content": answer.all }));
+        if let Some(mut answer) = self.answer.take().filter(|answer| !answer.all.is_empty()) {
+            self.messages.push(json!({ "role": "assistant", "content": std::mem::take(&mut answer.all) }));
         }
+    }
+}
+
+/// Of an answer that nobody listens to any more the end is still heard, for as long as this program goes on: what it cost stands there.
+#[cfg(feature = "direct")]
+impl Drop for Answer {
+    fn drop(&mut self) {
+        // without a program to hear it in, it counts as much as it may have cost
+        let (false, Ok(program)) = (self.is_over || self.is_rest || self.held.is_none(), tokio::runtime::Handle::try_current()) else { return };
+        let mut rest = Self { asked: None, response: self.response.take(), raw: std::mem::take(&mut self.raw), pending: String::new(), all: String::new(), is_over: false, held: self.held.take(), is_rest: true };
+        program.spawn(async move { tokio::time::timeout(REST_OF_ANSWER, async { while let Ok(Some(_)) = rest.next_line().await {} }).await });
     }
 }
 
@@ -209,7 +278,8 @@ impl Answer {
         };
         self.asked = None;
         self.is_over = begun.is_err();
-        self.response = Some(begun?);
+        let (response, held) = begun?;
+        (self.response, self.held) = (Some(response), held);
         Ok(())
     }
 
@@ -227,6 +297,10 @@ impl Answer {
             let trouble = provider::refusal(status, &error.to_string(), None);
             return Err(BrainError::Status { status, body: String::new(), trouble });
         }
+        #[cfg(feature = "direct")]
+        if let (Some(held), Some(cost)) = (&mut self.held, chunk.usage.as_ref().and_then(price::told)) {
+            held.counts = cost;
+        }
         for text in chunk.choices.into_iter().filter_map(|choice| choice.delta.content) {
             self.pending += &text;
             self.all += &text;
@@ -235,21 +309,106 @@ impl Answer {
     }
 }
 
-async fn send(client: Client, endpoint: Endpoint, body: Value) -> Result<Response, BrainError> {
+const EFFORT: &str = "reasoning_effort";
+
+/// Which models do not take that they are to think only a little, by where they are asked and their name, for as long as this program runs.
+fn dislikers() -> MutexGuard<'static, HashSet<(String, String)>> {
+    static KNOWN: LazyLock<Mutex<HashSet<(String, String)>>> = LazyLock::new(Mutex::default);
+    KNOWN.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// What is held for a question while it is asked, once or again.
+struct Tries {
+    #[cfg(feature = "direct")]
+    held: Option<Held>,
+    #[cfg(feature = "direct")]
+    question: u64,
+}
+
+#[cfg(feature = "direct")]
+impl Tries {
+    fn new(held: Option<Held>) -> Self {
+        Self { question: held.as_ref().map_or(0, |held| held.counts), held }
+    }
+
+    fn are_paid(&self) -> bool {
+        self.held.is_some()
+    }
+
+    /// Whoever was reached and said nothing may have read all of it, and is paid for that.
+    fn lost(&mut self, may_be_paid: bool) {
+        if let Some(held) = &mut self.held {
+            held.counts = if may_be_paid { self.question } else { 0 };
+        }
+    }
+
+    fn again(&mut self) -> Result<(), BrainError> {
+        if let Some(held) = &mut self.held {
+            held.count_lost()?;
+            held.counts = self.question;
+        }
+        Ok(())
+    }
+
+    /// What it costs is told at its end only.
+    fn begun(mut self) -> Option<Held> {
+        if let Some(held) = &mut self.held {
+            held.count_all();
+        }
+        self.held
+    }
+}
+
+#[cfg(not(feature = "direct"))]
+impl Tries {
+    fn new(_: Option<Held>) -> Self {
+        Self {}
+    }
+
+    fn are_paid(&self) -> bool {
+        false
+    }
+
+    fn lost(&mut self, _: bool) {}
+
+    fn again(&mut self) -> Result<(), BrainError> {
+        Ok(())
+    }
+
+    fn begun(self) -> Option<Held> {
+        None
+    }
+}
+
+async fn send(client: Client, endpoint: Endpoint, mut body: Value, held: Option<Held>) -> Result<Begun, BrainError> {
     let mut pauses = PAUSES.iter();
+    let mut held = Tries::new(held);
     loop {
         let request = client.post(format!("{}/chat/completions", endpoint.base)).json(&body);
-        let (error, may_pass) = match signed(request, endpoint.key.as_ref()).send().await {
-            Ok(response) if response.status().is_success() => return Ok(response),
+        let (error, may_pass, may_be_paid) = match signed(request, endpoint.key.as_ref()).send().await {
+            Ok(response) if response.status().is_success() => return Ok((response, held.begun())),
             Ok(response) => {
                 let error = refusal(response).await;
+                // a model that cannot think does not like to be told to think less. On the Mac the examination finds that out
+                if held.are_paid()
+                    && matches!(&error, BrainError::Status { status: 400 | 422, body, .. } if body.contains("reasoning"))
+                    && body.as_object_mut().is_some_and(|body| body.remove(EFFORT).is_some())
+                {
+                    dislikers().insert((endpoint.base.clone(), endpoint.model.clone()));
+                    continue;
+                }
                 let may_pass = error.trouble().may_pass();
-                (error, may_pass)
+                (error, may_pass, false)
             }
-            Err(error) => (stopped(error), true),
+            Err(error) => {
+                let may_be_paid = !error.is_connect();
+                (stopped(error), true, may_be_paid)
+            }
         };
+        held.lost(may_be_paid);
         match pauses.next().filter(|_| may_pass) {
             Some(pause) => {
+                held.again()?;
                 warn!(%error, model = endpoint.model, "asking the model again");
                 // as long as it asked for, if that is short; nobody waits longer for his phone
                 let asked = match error.trouble() {
