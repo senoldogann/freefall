@@ -23,7 +23,8 @@ use tracing::warn;
 use crate::ax::session::Session;
 use crate::ax::{self, Translator};
 
-const HUB: &str = "com.apple.instruments.dtservicehub";
+/// The service of Instruments, which opens channels to many others.
+pub const HUB: &str = "com.apple.instruments.dtservicehub";
 const PROCESSES: &str = "com.apple.instruments.server.services.deviceinfo";
 /// An app that goes by faster was not used, and all that changes meanwhile is one question.
 const SETTLING: Duration = Duration::from_millis(400);

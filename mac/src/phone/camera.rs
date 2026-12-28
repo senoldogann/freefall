@@ -1,37 +1,28 @@
 //! A picture of the screen, held in memory once.
 //!
-//! iOS sends the screen as a PNG with 16 bits for a colour, 7 MB and more. `idevice` holds it four or five times while it takes the answer
-//! apart, and on the phone that is more than a tunnel may take: on 2026-12-27 iOS ended ours in the middle of a request
+//! The service Instruments uses for it has the picture ready three times as fast as the one of `devicectl`: 0.32 to 0.42 s instead of 1.0 to 1.1 s for
+//! the same page (iOS 27.2, 2026-12-28). Both know nothing but PNG. `idevice` holds an answer five times and more while it takes it apart, and
+//! on the phone that is more than a tunnel may take: on 2026-12-27 iOS ended ours in the middle of a request
 //! (`JETSAM_REASON_MEMORY_PERPROCESSLIMIT`), and nobody gets in again on mobile data. So the answer is read straight into one buffer here.
 
 use std::ops::Range;
 use std::time::Duration;
 
 use idevice::IdeviceError;
-use idevice::xpc::{Dictionary, XPCMessage, XPCObject};
+use idevice::dvt::message::{Aux, AuxValue, Message, MessageHeader, PayloadHeader};
+use plist::{Dictionary, Uid, Value};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::time::Instant;
 
-pub const SERVICE: &str = "com.apple.coredevice.screencaptureservice";
+const PHOTOGRAPHER: &str = "com.apple.instruments.server.services.screenshot";
+/// The channel that is opened for it, and the numbers of our two messages.
+const CHANNEL: i32 = 1;
+const OPENS: u32 = 1;
+const ASKS: u32 = 2;
 
-/// The two streams of a RemoteXPC connection: requests go out on the first, answers come on the other.
-const ROOT: u32 = 1;
-const REPLY: u32 = 3;
-/// The kinds of HTTP/2 frames that matter here.
-const DATA: u8 = 0;
-const HEADERS: u8 = 1;
-const RESET: u8 = 3;
-const SETTINGS: u8 = 4;
-const GO_AWAY: u8 = 7;
-const WINDOW_UPDATE: u8 = 8;
-/// What RemoteXPC writes on a message: always there, with a body, wants an answer, and the two that open a connection.
-const ALWAYS: u32 = 0x1;
-const BODY: u32 = 0x100;
-const WANTS_ANSWER: u32 = 0x1_0000;
-const HELLO: u32 = 0x40_0000;
-const OPENED: u32 = 0x201;
-/// The kind, the length of the body and the number of a message.
-const MESSAGE_HEAD: usize = 24;
+/// Every piece of a message begins with one of these.
+const PIECE_HEAD: usize = 32;
+const MAGIC: u32 = 0x1F3D_5B79;
 /// More than this does not fit beside everything else on the phone.
 const LARGEST: usize = 24 << 20;
 const PNG: [u8; 8] = [0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A];
@@ -46,6 +37,7 @@ pub struct Picture {
 }
 
 impl Picture {
+    /// What stands behind the end of the picture is no part of it, and whoever unpacks it stops there.
     pub fn png(&self) -> &[u8] {
         &self.answer[self.at.clone()]
     }
@@ -55,178 +47,132 @@ fn wrong(what: impl Into<String>) -> IdeviceError {
     IdeviceError::UnexpectedResponse(what.into())
 }
 
-fn frame(kind: u8, flags: u8, stream: u32, body: &[u8]) -> Vec<u8> {
-    let length = (body.len() as u32).to_be_bytes();
-    [&length[1..], &[kind, flags], &stream.to_be_bytes(), body].concat()
+/// A text as `NSKeyedArchiver` packs it.
+fn archived(text: &str) -> Result<Vec<u8>, IdeviceError> {
+    let top: Dictionary = [("root".to_owned(), Value::Uid(Uid::new(1)))].into_iter().collect();
+    let archive: Dictionary = [
+        ("$version".to_owned(), Value::from(100_000)),
+        ("$archiver".to_owned(), Value::from("NSKeyedArchiver")),
+        ("$top".to_owned(), Value::Dictionary(top)),
+        ("$objects".to_owned(), Value::Array(vec![Value::from("$null"), Value::from(text)])),
+    ]
+    .into_iter()
+    .collect();
+    let mut packed = Vec::new();
+    Value::Dictionary(archive).to_writer_binary(&mut packed).map_err(|error| wrong(error.to_string()))?;
+    Ok(packed)
 }
 
-fn message(flags: u32, body: Option<XPCObject>) -> Result<Vec<u8>, IdeviceError> {
-    XPCMessage { flags, message: body, message_id: None }.encode(1)
+fn call(number: u32, channel: i32, what: &str, with: Option<Vec<AuxValue>>) -> Vec<u8> {
+    let head = MessageHeader::new(0, 1, number, 0, channel, true);
+    Message::new(head, PayloadHeader::method_invocation(), with.map(Aux::from_values), Some(Value::from(what))).serialize()
 }
 
-/// What Xcode asks for when it takes a picture. The numbers of the device and of the request can be any.
-fn request() -> XPCObject {
-    let text = |text: &str| XPCObject::String(text.to_owned());
-    let dictionary = |entries: Vec<(&str, XPCObject)>| XPCObject::Dictionary(entries.into_iter().map(|(name, value)| (name.to_owned(), value)).collect::<Dictionary>());
-    let version = dictionary(vec![
-        ("originalComponentsCount", XPCObject::Int64(2)),
-        ("components", XPCObject::Array(vec![XPCObject::UInt64(629), XPCObject::UInt64(3)])),
-        ("stringValue", text("629.3")),
-    ]);
-    dictionary(vec![
-        ("CoreDevice.CoreDeviceDDIProtocolVersion", XPCObject::Int64(2)),
-        ("CoreDevice.action", dictionary(Vec::new())),
-        ("CoreDevice.coreDeviceVersion", version),
-        ("CoreDevice.deviceIdentifier", text(&fresh())),
-        ("CoreDevice.featureIdentifier", text("com.apple.coredevice.feature.capturescreenshot")),
-        ("CoreDevice.input", dictionary(vec![("requestedFormat", text("png"))])),
-        ("CoreDevice.invocationIdentifier", text(&fresh())),
-        ("CoreDevice.actionIdentifier", text("com.apple.coredevice.action.capturescreenshot")),
-    ])
+/// A piece of a message. The first of several is only a head and tells how long all of them are.
+struct Piece {
+    number: u16,
+    count: u16,
+    length: usize,
+    /// Which message it belongs to, and whether that answers one of ours.
+    message: u32,
+    is_answer: bool,
 }
 
-fn fresh() -> String {
-    let number = format!("{:032X}", rand::random::<u128>());
-    [&number[..8], &number[8..12], &number[12..16], &number[16..20], &number[20..]].join("-")
+impl Piece {
+    fn read(head: &[u8; PIECE_HEAD]) -> Result<Self, IdeviceError> {
+        let long = |at: usize| u32::from_le_bytes([head[at], head[at + 1], head[at + 2], head[at + 3]]);
+        let short = |at: usize| u16::from_le_bytes([head[at], head[at + 1]]);
+        if long(0) != MAGIC {
+            return Err(wrong("this is no message of Instruments"));
+        }
+        let length = usize::try_from(long(12)).unwrap_or(usize::MAX);
+        if length > LARGEST {
+            return Err(wrong(format!("a picture of {} MB is too large", length >> 20)));
+        }
+        Ok(Self { number: short(8), count: short(10), length, message: long(16), is_answer: long(20) == 1 })
+    }
+
+    fn is_only_a_head(&self) -> bool {
+        self.count > 1 && self.number == 0
+    }
+
+    fn is_last(&self) -> bool {
+        self.number + 1 >= self.count
+    }
 }
 
 /// Asks for the picture on a new connection to the service.
 pub async fn take<S: AsyncRead + AsyncWrite + Unpin>(stream: &mut S) -> Result<Picture, IdeviceError> {
-    let settings = [&[0, 3][..], &100_u32.to_be_bytes(), &[0, 4], &1_048_576_u32.to_be_bytes()].concat();
-    let opening = [
-        b"PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n".to_vec(),
-        frame(SETTINGS, 0, 0, &settings),
-        frame(WINDOW_UPDATE, 0, 0, &983_041_u32.to_be_bytes()),
-        frame(HEADERS, 4, ROOT, &[]),
-        frame(DATA, 0, ROOT, &message(ALWAYS, Some(XPCObject::Dictionary(Dictionary::new())))?),
-        frame(HEADERS, 4, REPLY, &[]),
-        frame(DATA, 0, REPLY, &message(HELLO | ALWAYS, None)?),
-        frame(DATA, 0, ROOT, &message(OPENED, None)?),
-        frame(DATA, 0, ROOT, &message(ALWAYS | BODY | WANTS_ANSWER, Some(request()))?),
-    ];
-    stream.write_all(&opening.concat()).await?;
+    let opening = call(OPENS, 0, "_requestChannelWithCode:identifier:", Some(vec![AuxValue::U32(CHANNEL.unsigned_abs()), AuxValue::Array(archived(PHOTOGRAPHER)?)]));
+    stream.write_all(&[opening, call(ASKS, CHANNEL, "takeScreenshot", None)].concat()).await?;
     stream.flush().await?;
     let asked = Instant::now();
     let mut began = asked;
     let mut answer: Vec<u8> = Vec::new();
     loop {
-        let mut head = [0; 9];
+        let mut head = [0; PIECE_HEAD];
         stream.read_exact(&mut head).await?;
-        let length = u32::from_be_bytes([0, head[0], head[1], head[2]]) as usize;
-        let (kind, flags, source) = (head[3], head[4], u32::from_be_bytes([head[5], head[6], head[7], head[8]]));
-        match kind {
-            DATA if source == REPLY => {
-                if answer.is_empty() {
-                    began = Instant::now();
-                }
-                read_on(stream, &mut answer, length).await?;
-                more(stream, source, length).await?;
-                while let Some(end) = end(&answer)? {
-                    if let Some(at) = picture(&answer[..end])? {
-                        return Ok(Picture { answer, at, made: began - asked, came: began.elapsed() });
-                    }
-                    answer.drain(..end);
-                }
-            }
-            RESET | GO_AWAY => return Err(wrong("the phone hung up instead of sending a picture")),
-            _ => {
-                // nothing else is long
-                let mut body = vec![0; length];
-                stream.read_exact(&mut body).await?;
-                match kind {
-                    DATA => more(stream, source, length).await?,
-                    SETTINGS if flags & 1 == 0 => {
-                        stream.write_all(&frame(SETTINGS, 1, 0, &[])).await?;
-                        stream.flush().await?;
-                    }
-                    _ => {}
-                }
-            }
+        let piece = Piece::read(&head)?;
+        let is_ours = piece.is_answer && piece.message == ASKS;
+        if is_ours && answer.capacity() == 0 {
+            began = Instant::now();
+            answer.reserve_exact(piece.length);
+        }
+        if piece.is_only_a_head() {
+            continue;
+        }
+        if !is_ours {
+            // what the phone can do, and that the channel is open; nothing of it is long
+            tokio::io::copy(&mut (&mut *stream).take(piece.length as u64), &mut tokio::io::sink()).await?;
+            continue;
+        }
+        let start = answer.len();
+        if start + piece.length > LARGEST {
+            return Err(wrong("the answer is too long"));
+        }
+        answer.resize(start + piece.length, 0);
+        stream.read_exact(&mut answer[start..]).await?;
+        if piece.is_last() {
+            let start = answer.windows(PNG.len()).position(|bytes| bytes == PNG).ok_or_else(|| wrong(format!("no picture: {}", said(&answer))))?;
+            return Ok(Picture { at: start..answer.len(), answer, made: began - asked, came: began.elapsed() });
         }
     }
 }
 
-/// Appends the body of a frame. As soon as it is known how long the message will be, there is room for all of it and for no more.
-async fn read_on<S: AsyncRead + Unpin>(stream: &mut S, answer: &mut Vec<u8>, length: usize) -> Result<(), IdeviceError> {
-    let start = answer.len();
-    let all = body_length(answer).map_or(0, |body| MESSAGE_HEAD.saturating_add(body));
-    if all > LARGEST || start + length > LARGEST {
-        return Err(wrong(format!("a picture of {} MB is too large", all.max(start + length) >> 20)));
-    }
-    answer.reserve_exact(all.max(start + length) - start);
-    answer.resize(start + length, 0);
-    stream.read_exact(&mut answer[start..]).await?;
-    Ok(())
-}
-
-/// The phone goes on sending only as far as it is allowed to.
-async fn more<S: AsyncWrite + Unpin>(stream: &mut S, source: u32, length: usize) -> Result<(), IdeviceError> {
-    if length > 0 {
-        let length = (length as u32).to_be_bytes();
-        stream.write_all(&[frame(WINDOW_UPDATE, 0, 0, &length), frame(WINDOW_UPDATE, 0, source, &length)].concat()).await?;
-        stream.flush().await?;
-    }
-    Ok(())
-}
-
-fn body_length(answer: &[u8]) -> Option<usize> {
-    let length = answer.get(8..16)?.try_into().ok()?;
-    usize::try_from(u64::from_le_bytes(length)).ok()
-}
-
-/// Where the first message ends, if all of it is there.
-fn end(answer: &[u8]) -> Result<Option<usize>, IdeviceError> {
-    let Some(body) = body_length(answer).filter(|_| answer.len() >= MESSAGE_HEAD) else { return Ok(None) };
-    let end = MESSAGE_HEAD.checked_add(body).filter(|end| *end <= LARGEST).ok_or_else(|| wrong("the answer is too long"))?;
-    Ok((answer.len() >= end).then_some(end))
-}
-
-/// Where the picture is in a message. `None`: it says nothing, as the first ones do.
-fn picture(message: &[u8]) -> Result<Option<Range<usize>>, IdeviceError> {
-    if let Some(start) = message.windows(PNG.len()).position(|bytes| bytes == PNG) {
-        let length = message[..start].last_chunk().map(|length| u32::from_le_bytes(*length) as usize);
-        let at = length.and_then(|length| Some(start..start.checked_add(length)?)).filter(|at| at.end <= message.len());
-        return at.map(Some).ok_or_else(|| wrong("the picture is cut off"));
-    }
-    match XPCMessage::decode(message)?.message {
-        Some(XPCObject::Dictionary(said)) if !said.is_empty() => {
-            let why = said.get("CoreDevice.error").map_or_else(|| said.keys().cloned().collect::<Vec<_>>().join(", "), |error| format!("{error:?}"));
-            Err(wrong(format!("no picture: {why}")))
-        }
-        _ => Ok(None),
-    }
+/// The texts in an answer that is no picture: what iOS says about why there is none.
+fn said(answer: &[u8]) -> String {
+    let archive = answer.windows(6).position(|bytes| bytes == b"bplist").and_then(|start| plist::from_bytes::<Value>(&answer[start..]).ok());
+    let objects = archive.as_ref().and_then(Value::as_dictionary).and_then(|archive| archive.get("$objects")).and_then(Value::as_array);
+    objects.into_iter().flatten().filter_map(Value::as_string).filter(|text| *text != "$null").collect::<Vec<_>>().join(", ")
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    fn answer(output: Vec<(&str, XPCObject)>) -> Vec<u8> {
-        let said = output.into_iter().map(|(name, value)| (name.to_owned(), value)).collect::<Dictionary>();
-        message(ALWAYS | BODY, Some(XPCObject::Dictionary(said))).expect("a message")
+    /// A message as the phone sends it: whole, or as a head and pieces of this length.
+    fn sent(number: u32, body: &[u8], step: usize) -> Vec<u8> {
+        let head = |piece: u16, count: u16, length: usize| {
+            let mut head = MessageHeader::new(piece, count, number, 1, -CHANNEL, false).serialize();
+            head[12..16].copy_from_slice(&(length as u32).to_le_bytes());
+            head
+        };
+        if body.len() <= step {
+            return [head(0, 1, body.len()), body.to_vec()].concat();
+        }
+        let count = body.len().div_ceil(step) as u16 + 1;
+        let pieces = body.chunks(step).zip(1..).flat_map(|(part, piece)| [head(piece, count, part.len()), part.to_vec()].concat());
+        head(0, count, body.len()).into_iter().chain(pieces).collect()
     }
 
-    fn with(png: &[u8]) -> Vec<u8> {
-        let output = [("image".to_owned(), XPCObject::Data(png.to_vec())), ("scale".to_owned(), XPCObject::Int64(3))].into_iter().collect::<Dictionary>();
-        answer(vec![("CoreDevice.output", XPCObject::Dictionary(output))])
-    }
-
-    /// A phone that sends all of this in frames of this length.
-    async fn from(messages: Vec<Vec<u8>>, step: usize) -> Result<Picture, IdeviceError> {
+    async fn from(messages: Vec<Vec<u8>>) -> Result<Picture, IdeviceError> {
         let (mut mac, mut phone) = tokio::io::duplex(1 << 16);
-        let all = messages.concat();
         let sending = tokio::spawn(async move {
-            phone.write_all(&frame(SETTINGS, 0, 0, &[])).await?;
-            phone.write_all(&frame(DATA, 0, ROOT, &message(ALWAYS, None).expect("a message"))).await?;
-            for part in all.chunks(step) {
-                phone.write_all(&frame(DATA, 0, REPLY, part)).await?;
-                // what the Mac says has to be read, or it cannot say more
-                let _ = tokio::time::timeout(std::time::Duration::from_millis(1), phone.read(&mut [0; 4096])).await;
-            }
+            phone.write_all(&messages.concat()).await?;
             // it stays on the line
             tokio::io::copy(&mut phone, &mut tokio::io::sink()).await
         });
-        let picture = take(&mut mac).await;
+        let picture = tokio::time::timeout(Duration::from_secs(5), take(&mut mac)).await.expect("an end");
         sending.abort();
         picture
     }
@@ -234,23 +180,24 @@ mod tests {
     #[tokio::test]
     async fn a_picture_is_held_once_however_it_is_cut() {
         let png: Vec<u8> = PNG.into_iter().chain((0..300_000_u32).map(|at| (at % 251) as u8)).collect();
-        let hello = message(HELLO | ALWAYS, None).expect("a message");
-        let nothing = answer(Vec::new());
-        for step in [7_001, 16_384, 65_000] {
-            let picture = from(vec![hello.clone(), nothing.clone(), with(&png)], step).await.expect("a picture");
-            assert!(picture.png() == png, "in frames of {step}");
-            assert!(picture.answer.capacity() < png.len() + 2 * step + 1_000, "{} for {}", picture.answer.capacity(), png.len());
+        let body = [&[3; 16][..], b"bplist00", &png].concat();
+        for step in [7_001, 65_000, 1 << 20] {
+            // what the phone can do, and that the channel is open, come first
+            let picture = from(vec![sent(9, &[2; 900], step), sent(OPENS, &[0; 16], step), sent(ASKS, &body, step)]).await.expect("a picture");
+            assert!(picture.png() == png, "in pieces of {step}");
+            assert_eq!(picture.answer.capacity(), body.len(), "in pieces of {step}");
         }
     }
 
     #[tokio::test]
     async fn whoever_gets_none_hears_why() {
         let told = |result: Result<Picture, IdeviceError>| result.err().map(|error| error.to_string()).unwrap_or_default();
-        let refused = answer(vec![("CoreDevice.error", XPCObject::String("the screen is locked".into()))]);
-        assert!(told(from(vec![refused], 16_384).await).contains("the screen is locked"));
+        let refused = [&[4; 16][..], &archived("the screen is locked").expect("packed")].concat();
+        assert!(told(from(vec![sent(ASKS, &refused, 1 << 20)]).await).contains("the screen is locked"));
         // one that would end the tunnel is not even begun
-        let mut endless = with(&PNG);
-        endless[8..16].copy_from_slice(&(LARGEST as u64).to_le_bytes());
-        assert!(told(from(vec![endless, vec![0; 100]], 16_384).await).contains("too long"));
+        let mut endless = sent(ASKS, &PNG, 1 << 20);
+        endless[12..16].copy_from_slice(&(LARGEST as u32 + 1).to_le_bytes());
+        assert!(told(from(vec![endless]).await).contains("too large"));
+        assert!(told(from(vec![vec![7; 64]]).await).contains("no message"));
     }
 }

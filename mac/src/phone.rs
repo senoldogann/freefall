@@ -25,7 +25,7 @@ use tracing::warn;
 use crate::ax::session::{Companion, Session};
 use crate::ax::{self, AxError, Element, ObjectRef, Skeleton};
 use crate::core::conceal::{self, Concealed, Secrets};
-use crate::front::Front;
+use crate::front::{Front, HUB};
 use crate::picture;
 use crate::way::{Route, Way, WayError};
 use keys::{Tools, open_tools};
@@ -292,7 +292,7 @@ impl Phone {
     }
 
     async fn take_picture(&mut self) -> Result<camera::Picture, PhoneError> {
-        let port = self.route.services.services.get(camera::SERVICE).ok_or(PhoneError::Missing(camera::SERVICE))?.port;
+        let port = self.route.services.services.get(HUB).ok_or(PhoneError::Missing(HUB))?.port;
         let mut stream = self.route.tunnel.connect(port).await.map_err(|error| from("screen capture")(error.into()))?;
         camera::take(&mut stream).await.map_err(from("screen capture"))
     }
