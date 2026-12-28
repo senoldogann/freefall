@@ -611,7 +611,7 @@ final class Assistant {
     }
 
     /// iOS heard his phrase in talk that was not for us.
-    private func leaveAlone() {
+    func leaveAlone() {
         ear.release()
         mouth.breatheOut()
         show(.idle, "")
