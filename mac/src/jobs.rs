@@ -57,9 +57,15 @@ pub fn find<'a>(jobs: &'a dyn Keep, id: &str) -> Option<&'a Job> {
     jobs.all().iter().find(|job| job.id == id)
 }
 
-/// The job that began with the same words and is not done yet.
-pub fn unfinished<'a>(jobs: &'a dyn Keep, words: &str, is_planned: bool) -> Option<&'a Job> {
-    jobs.all().iter().find(|job| !job.parts.is_empty() && job.is_planned == is_planned && fold(&job.words) == fold(words))
+/// The plan that began with the same words and is not done yet.
+pub fn unfinished<'a>(jobs: &'a dyn Keep, words: &str) -> Option<&'a Job> {
+    jobs.all().iter().find(|job| !job.parts.is_empty() && job.is_planned && fold(&job.words) == fold(words))
+}
+
+/// All that he asked for with these words and that is not done yet.
+fn same<'a>(jobs: &'a dyn Keep, words: &str) -> impl Iterator<Item = &'a Job> {
+    let words = fold(words);
+    jobs.all().iter().filter(move |job| !job.parts.is_empty() && !job.is_planned && fold(&job.words) == words)
 }
 
 /// The job that a request becomes if it takes several parts or the owner's own hand.
@@ -694,8 +700,10 @@ impl Runner {
         if self.waiting.as_ref().is_some_and(|call| call.part.is_some()) {
             return Ok(None);
         }
+        // done a second time it would be there twice, whether he says its words or "devam et"
+        let has_double = |job: &&Job| job.broke.is_some() && same(jobs, &job.words).any(|other| other.broke.is_none());
         let is_same = |job: &&Job| job.broke.is_some() && fold(&job.words) == fold(said);
-        let job = jobs.all().iter().rfind(|job| !job.parts.is_empty() && !job.is_planned && (job::goes_on(said) || is_same(job))).map(|job| job.renewed(now));
+        let job = jobs.all().iter().rfind(|job| !job.parts.is_empty() && !job.is_planned && (job::goes_on(said) || is_same(job)) && !has_double(job)).map(|job| job.renewed(now));
         let Some(job) = job else { return Ok(None) };
         self.waiting = None;
         self.wake();
@@ -716,19 +724,14 @@ impl Runner {
             self.answer(jobs, is_yes, now)?;
             return Ok(Some("Tamam."));
         }
-        // a question of a job is open, and that is no answer to it
-        if job::goes_on(said) && self.waiting.as_ref().is_some_and(|call| call.part.is_some()) {
-            return Ok(Some("Önce sorduğum soruya cevap ver: evet ya da hayır."));
-        }
-        // done a second time it would be there twice
-        if let Some(job) = unfinished(jobs, said, false) {
-            let renewed = (job.broke.is_some() && job.is_old(now)).then(|| job.renewed(now));
+        // done a second time it would be there twice; what broke off long ago goes on only by `take_up`
+        if same(jobs, said).any(|job| job.broke.is_none() || !job.is_old(now)) {
             self.wake();
-            if let Some(job) = renewed {
-                save(jobs, job)?;
-                return Ok(Some("Kaldığım yerden devam ediyorum."));
-            }
             return Ok(Some("Bunu zaten yapıyorum."));
+        }
+        // a question of a job is open, and that is no answer to it
+        if (job::goes_on(said) || same(jobs, said).next().is_some()) && self.waiting.as_ref().is_some_and(|call| call.part.is_some()) {
+            return Ok(Some("Önce sorduğum soruya cevap ver: evet ya da hayır."));
         }
         let last = jobs.all().iter().rfind(|job| !job.parts.is_empty()).map(|job| job.id.clone());
         match last.filter(|_| Need::Hand.answer(said) == Some(false)) {
