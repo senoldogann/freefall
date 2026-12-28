@@ -658,7 +658,7 @@ final class Assistant {
     @ObservationIgnored private var agreedTo: String?
 
     /// He was asked, and the time for an answer is over.
-    static let unanswered = "Cevap gelmediği için yapmadım."
+    static let unanswered = "Bu adımı onay gelmediği için yapmadım."
 
     /// The owner's yes or no to what was asked.
     func answer(_ isGiven: Bool) {
