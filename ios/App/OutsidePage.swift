@@ -88,7 +88,7 @@ extension OwnWay {
         return routeProblem.map { .failed($0) } ?? .opening
     }
 
-    private var routeProblem: String? {
+    var routeProblem: String? {
         switch state.routeFailure?.stage {
         case nil: nil
         case .engine, .tunnelInterface:

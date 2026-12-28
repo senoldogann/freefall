@@ -133,6 +133,29 @@ struct KeeperTests {
         await route.endWatch()
     }
 
+    @Test("The page hears how it stands with the image, and one that is there is not fetched again")
+    func tellsOfTheImage() async throws {
+        let route = RouteProbe()
+        await route.foundOpenWay()
+        await route.willSay([.failed("noDisk(404)")])
+        let keeper = Keeper(holder: route, inviting: { _ in .failed("nobody") }, tell: { _ in }, note: { _ in })
+        await keeper.moved(to: .mobile)
+        try await wait(for: "that it is missing") { await keeper.state.image == .needsWiFi }
+        await keeper.moved(to: .wifi)
+        try await wait(for: "why it did not come") { await keeper.state.image == .failed("noDisk(404)") }
+        // he wants it once more and does not wait for the next try
+        await keeper.image()
+        try await wait(for: "the image") { await keeper.state.image == .ready }
+        let brought = await route.images
+        await route.finds(true)
+        await keeper.moved(to: .mobile)
+        await keeper.moved(to: .wifi)
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(await route.images == brought)
+        #expect(await keeper.state.image == .ready)
+        await route.endWatch()
+    }
+
     @Test("The page learns what became of the offer to pair, and an older one says nothing about it any more")
     func tellsOfTheInvitation() async throws {
         let (answers, answer) = AsyncStream<Holder.Invited>.makeStream()
@@ -204,6 +227,11 @@ private actor RouteProbe: RouteHolding {
     }
 
     func willSay(_ images: [Holder.Imaged]) { says = images }
+
+    /// Whether the image is there before anybody has brought it.
+    var isImaged: Bool? = false
+    func finds(_ image: Bool?) { isImaged = image }
+    func hasImage() async -> Bool? { isImaged }
 
     func seeToImage() async -> Holder.Imaged {
         images += 1

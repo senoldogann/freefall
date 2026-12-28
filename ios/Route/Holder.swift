@@ -140,6 +140,13 @@ actor Holder: RouteHolding {
         case failed(String)
     }
 
+    /// Whether the image is there, and nothing is fetched if it is not. Nil if the phone does not say.
+    func hasImage() async -> Bool? {
+        let answer = Data(await Self.tell(#"{"do":"image"}"#, with: nil).utf8)
+        guard let said = try? JSONDecoder().decode(Answer.self, from: answer), said.kind == "image", let image = try? JSONDecoder().decode(Image.self, from: answer) else { return nil }
+        return image.question == nil
+    }
+
     /// Sees to it that Apple's developer image is mounted. The way stays open meanwhile and afterwards.
     func seeToImage() async -> Imaged {
         let answer = Data(await Self.tell(#"{"do":"image"}"#, with: nil).utf8)

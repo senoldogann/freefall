@@ -8,6 +8,7 @@ protocol RouteHolding: Actor {
     func work(_ op: String) async -> Holder.Work?
     func rest() async
     func untilGone() async -> String
+    func hasImage() async -> Bool?
     func seeToImage() async -> Holder.Imaged
 }
 
@@ -137,7 +138,7 @@ actor Keeper {
         imaging?.cancel()
         if state.hasWay { note("given up: \(reason)") }
         await holder?.drop()
-        change { ($0.hasWay, $0.routeFailures) = (false, nil) }
+        change { ($0.hasWay, $0.routeFailures, $0.image) = (false, nil, nil) }
     }
 
     /// The phone was locked since it was started, and only now anything can be read.
@@ -272,19 +273,33 @@ actor Keeper {
         seeToImage(over: holder)
     }
 
+    /// The owner wants it now, whatever failed before.
+    func image() {
+        guard let holder, state.hasWay else { return }
+        seeToImage(over: holder)
+    }
+
     /// Without the image a way that is open leads to nobody. Its 20 MB are fetched on Wi-Fi only.
     private func seeToImage(over holder: any RouteHolding) {
         let before = imaging
         before?.cancel()
-        guard network == .wifi else { return }
         imaging = Task {
             // two at once would be in each other's way
             await before?.value
+            let isThere = await holder.hasImage()
+            guard !Task.isCancelled else { return }
+            if isThere == true { return change { $0.image = .ready } }
+            // whether it is missing is not known if the phone does not say
+            guard network == .wifi else { return change { $0.image = isThere == false ? .needsWiFi : nil } }
             var told: String?
             for pause in Self.betweenImages {
                 try? await Task.sleep(for: pause)
                 guard !Task.isCancelled else { return }
-                guard case let .failed(why) = await holder.seeToImage() else { return }
+                change { $0.image = .loading }
+                guard case let .failed(why) = await holder.seeToImage() else { return change { $0.image = .ready } }
+                // whoever has left the Wi-Fi meanwhile has begun it anew
+                guard !Task.isCancelled else { return }
+                change { $0.image = .failed(why) }
                 if why != told { note("Apple's image is missing: \(why)") }
                 told = why
             }

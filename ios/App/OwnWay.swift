@@ -164,6 +164,9 @@ final class OwnWay {
     /// Has the phone pair with itself, so that nobody has to bring what lets the tunnel in. The owner agrees in Settings.
     func invite() async throws { _ = try await ask(.invite) }
 
+    /// Looks for Apple's image at once, and fetches it if it is missing.
+    func seeToImage() async throws { _ = try await ask(.image) }
+
     // MARK: for the Mac
 
     func introduce(_ record: Data, isCurrent: @escaping @MainActor () -> Bool) {
