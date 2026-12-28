@@ -8,7 +8,7 @@ use tracing::{info, warn};
 
 use super::known::{From, Known};
 use super::talk::{Guess, judge};
-use super::{BROKE_OFF, ServeError, Service, now, remember, shift};
+use super::{BROKE_OFF, ServeError, Service, next, now, remember, shift};
 use crate::abilities;
 use crate::afar::{Afar, Reach};
 use crate::agent::{Agent, AgentError, Errand, Event, OrderReply, Outcome, Proof, Report, Start, Task};
@@ -52,8 +52,6 @@ pub(super) struct Wish<'a> {
     pub(super) words: &'a str,
     /// Not only heard after an answer, when it may have been said to somebody else.
     pub(super) is_called: bool,
-    /// Plans have nothing to do with what was just talked about.
-    pub(super) is_new_talk: bool,
     /// What he looks at while he says it, if that was read in time.
     pub(super) page: Option<&'a Screen>,
     pub(super) share: Option<Share<'a>>,
@@ -73,14 +71,6 @@ pub(super) struct Share<'a> {
     pub(super) proof: Option<&'a Proof>,
     /// If it stands on its own, so that a habit may do it and another one may come of it.
     pub(super) alone: Option<&'a Alone>,
-}
-
-/// The same while a task runs; `None` once, when the app has hung up, so that nobody goes on waiting for it.
-pub(super) async fn heard(app: &mut Option<&mut Companion>) -> Option<FromApp> {
-    match app {
-        Some(app) => app.incoming.recv().await,
-        None => std::future::pending().await,
-    }
 }
 
 /// What the phone is asked next, where it does everything by itself.
@@ -176,7 +166,8 @@ impl Service {
 
     #[allow(clippy::too_many_arguments)]
     async fn have_it_done<D: Device>(&mut self, wish: &Wish<'_>, guess: Option<Guess>, page: Option<&Screen>, phone: &mut D, mut pump: Option<&mut Pump>, catalog: &Catalog, mut app: Option<&mut Companion>) -> Result<Result<Report, AgentError>, ServeError> {
-        if wish.is_new_talk && self.talk.last_used.is_some() {
+        // plans have nothing to do with what was just talked about
+        if !(wish.is_watched && wish.share.is_none()) && self.talk.last_used.is_some() {
             self.talk.start_over();
         }
         if self.judge.as_mut().is_some_and(|judge| !judge.mind.is_there()) {
@@ -339,7 +330,7 @@ impl Service {
                             tokio::spawn(async move { reply.send(answer.await.map_err(|error| error.to_string())) });
                         }
                     },
-                    message = heard(&mut app) => match message {
+                    message = next(app.as_deref_mut()) => match message {
                         // without the app nobody reaches the phone
                         None => {
                             if let Some(pump) = &mut pump {

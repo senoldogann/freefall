@@ -575,17 +575,15 @@ pub(crate) fn seal_companion(key: &[u8]) -> Result<(), StoreError> {
 /// still, and a new one in its place would cost the owner everything that is remembered.
 pub fn seal() -> Result<Seal, StoreError> {
     const SERVICE: &str = "dev.freefall.files";
-    const NOT_FOUND: i32 = -25300;
-    let key = match security_framework::passwords::get_generic_password(SERVICE, "mac") {
-        Ok(key) => <[u8; 32]>::try_from(key.as_slice()).map_err(|_| StoreError::Key(key.len()))?,
-        Err(error) if error.code() == NOT_FOUND => {
+    let key = match if_kept(security_framework::passwords::get_generic_password(SERVICE, "mac"))? {
+        Some(key) => <[u8; 32]>::try_from(key.as_slice()).map_err(|_| StoreError::Key(key.len()))?,
+        None => {
             // before there is a new key, or a crash in between would leave files that nothing opens
             set_aside(&folder())?;
             let key: [u8; 32] = rand::random();
             security_framework::passwords::set_generic_password(SERVICE, "mac", &key)?;
             key
         }
-        Err(error) => return Err(error.into()),
     };
     Ok(Seal::new(&key))
 }

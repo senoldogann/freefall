@@ -846,8 +846,8 @@ async fn try_part(crew: &mut impl Crew, mut job: Job, number: usize) -> Result<J
     }
     for (key, order) in orders {
         job = match crew.repeat(&key, &order).await {
-            Some(Ok(_)) => job.confirmed(&key),
-            Some(Err(_)) => job.withdrawn(&key),
+            Some(Ok(_)) => job.settled(&key, ledger::State::Confirmed),
+            Some(Err(_)) => job.settled(&key, ledger::State::Absent),
             None => return Err(Broken::Off),
         };
         save(crew.jobs(), job.clone())?;

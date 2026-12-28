@@ -85,10 +85,9 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
     /// Asks the phone, which asks the owner if it is not certain. Nobody goes on with a name that is in doubt.
     async fn who(&mut self, name: &str) -> Result<String, Stop> {
         let Some(hands) = self.task.hands.clone() else { return Ok(name.to_owned()) };
-        let (reply, answer) = oneshot::channel();
-        // an app that has gone does not answer
-        let _ = hands.send(Errand { id: format!("{:016x}", rand::random::<u64>()), order: Order::Person { text: name.to_owned() }, reply: OrderReply(reply) });
-        match tokio::time::timeout(WHO_PATIENCE, answer).await.ok().and_then(Result::ok).and_then(|receipt| receipt.answer(false)) {
+        let id = format!("{:016x}", rand::random::<u64>());
+        let answer = deliver(&hands, &mut self.task.book, &id, &Order::Person { text: name.to_owned() }, None).await.map_err(|error| Stop::Broken(error.into()))?;
+        match answer {
             Some(Ok(meant)) => Ok(meant),
             // nobody can look there, or nobody in it sounds like that: he is looked for as he was heard
             Some(Err(why)) if [order::NO_APP, order::OLD_APP, NOT_ALLOWED, UNKNOWN].contains(&why.as_str()) => {

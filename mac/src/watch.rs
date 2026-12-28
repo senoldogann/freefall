@@ -97,11 +97,13 @@ pub async fn look_until(phone: &impl Device, owner: &str, last: &Screen, until: 
 
 /// Waits until an app that was opened is in front. An app that is just leaving must not be read: iOS puts it to sleep in
 /// the middle of an answer, and everybody behind it waits ten seconds (seen on the phone 2026-12-25).
-pub async fn arrive(phone: &impl Device, process: i64) {
+pub async fn arrive(phone: &impl Device, process: i64, limit: Duration) -> bool {
     let start = Instant::now();
-    while ax::front_app(phone.eyes()).await.ok().map(|app| app.pid) != Some(process) && start.elapsed() < Duration::from_secs(5) {
+    let is_there = async || ax::front_app(phone.eyes()).await.is_ok_and(|app| app.pid == process);
+    while !is_there().await && start.elapsed() < limit {
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
+    is_there().await
 }
 
 /// What stood on the pages that somebody went through.

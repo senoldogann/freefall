@@ -78,8 +78,7 @@ pub struct Item {
 impl Item {
     /// Its name and its value in full, for whoever looks for words in them.
     pub fn text(&self) -> String {
-        let (label, value) = self.whole.as_ref().map_or((&self.label, &self.value), |(label, value)| (label, value));
-        format!("{label} {value}")
+        format!("{} {}", self.full_label(), self.full_value())
     }
 
     pub fn full_value(&self) -> &str {
@@ -443,7 +442,6 @@ fn by_purpose<'a>(name: &str, screen: &'a Screen) -> Found<'a> {
     })
 }
 
-/// Finds something to read by its name.
 pub fn find_to_read<'a>(name: &str, screen: &'a Screen) -> Found<'a> {
     best(screen, |item| fit(name, item) * 2 + i32::from(fit(name, item) > 0 && !item.value.is_empty()))
 }

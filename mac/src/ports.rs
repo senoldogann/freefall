@@ -16,7 +16,8 @@ use crate::core::screen::{HOME_SCREEN, Screen};
 use crate::phone::{Phone, PhoneError, Spot, Typing};
 use crate::watch::{Looked, Pages, Wait};
 
-/// Each of these does what the method of the same name does on `Phone`.
+/// Most of these do what the method of the same name does on `Phone`; `picture` takes the small JPEG, and `look`, `act`,
+/// `read_on`, `read_front` and `read_panel` are the reading side that only the device and its far form have.
 pub trait Device: Sized {
     type Eyes: Translator;
     /// A text on its way into a field. It has to end in `paste` or `take_back`.
@@ -49,7 +50,7 @@ pub trait Device: Sized {
     fn go_to(&mut self, bundle_id: &str, link: Option<&str>) -> impl Future<Output = Result<(), PhoneError>> {
         async move {
             let process = self.open(bundle_id, link).await?;
-            crate::watch::arrive(self, process).await;
+            crate::watch::arrive(self, process, Duration::from_secs(5)).await;
             Ok(())
         }
     }
@@ -99,7 +100,7 @@ impl Device for Phone {
         // the home screen is always there to be read, and an app that is sent to a page still shows the one from before
         if bundle_id == HOME_SCREEN || link.is_some() {
             let process = self.open(bundle_id, link).await?;
-            crate::watch::arrive(self, process).await;
+            crate::watch::arrive(self, process, Duration::from_secs(5)).await;
             return Ok(());
         }
         self.go_to(bundle_id).await

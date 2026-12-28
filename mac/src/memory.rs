@@ -233,7 +233,7 @@ fn is_day(word: &str) -> bool {
     fact::says(DAYS, word)
 }
 
-fn begins_alike(a: &str, b: &str, letters: usize) -> bool {
+pub(crate) fn begins_alike(a: &str, b: &str, letters: usize) -> bool {
     a == b || a.chars().zip(b.chars()).take_while(|(a, b)| a == b).count() >= letters
 }
 

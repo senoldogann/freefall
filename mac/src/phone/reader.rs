@@ -10,7 +10,7 @@ use idevice::tcp::handle::AdapterHandle;
 use tokio::task::AbortHandle;
 use tracing::{info, warn};
 
-use super::{APPS_SERVICE, MarkService, Phone, PhoneError, Stream, from, mark_service};
+use super::{APPS_SERVICE, MarkService, Phone, PhoneError, from, mark_service};
 use crate::ax::AxError;
 use crate::ax::session::{self, Companion, SERVICE, Session, Unanswered, Waiting};
 use crate::front;
@@ -97,9 +97,7 @@ async fn watch_over(waiting: Waiting, mut tunnel: AdapterHandle, services: RsdHa
 }
 
 pub(super) async fn end_reader(tunnel: &mut AdapterHandle, services: &RsdHandshake) -> Result<(), PhoneError> {
-    let port = services.services.get(APPS_SERVICE).ok_or(PhoneError::Missing(APPS_SERVICE))?.port;
-    let stream = tunnel.connect(port).await.map_err(|error| from("app service")(error.into()))?;
-    let mut service = AppServiceClient::new(Box::new(stream) as Stream).await.map_err(from("app service"))?;
+            let mut service = AppServiceClient::new(super::open_stream(tunnel, services, APPS_SERVICE).await?).await.map_err(from("app service"))?;
     let running = service.list_processes().await.map_err(from("app service"))?;
     for process in running.iter().filter(|process| process.executable_url.as_ref().is_some_and(|path| path.relative.ends_with(READER))) {
         service.send_signal(process.pid, KILL).await.map_err(from("app service"))?;
@@ -126,11 +124,7 @@ pub(super) async fn open_eyes(tunnel: &mut AdapterHandle, services: &RsdHandshak
 }
 
 async fn greet_eyes(tunnel: &mut AdapterHandle, services: &RsdHandshake) -> Result<(Session, Companion), PhoneError> {
-    let port = services.services.get(SERVICE).ok_or(PhoneError::Missing(SERVICE))?.port;
-    let greet = async || {
-        let stream = tunnel.clone().connect(port).await.map_err(|error| from(SERVICE)(error.into()))?;
-        Ok::<Session, PhoneError>(Session::open(stream).await?)
-    };
+    let greet = async || Ok::<Session, PhoneError>(Session::open(super::open_stream(tunnel, services, SERVICE).await?).await?);
     session::pair(greet).await
 }
 

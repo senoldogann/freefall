@@ -120,7 +120,6 @@ pub struct Phone {
     companion: Companion,
     /// Since when the companion is gone, and how many trees had come by then.
     calm: Option<(Instant, usize)>,
-    /// How often trees came all the same.
     /// Looks after the eyes for as long as they are in use.
     guard: Guard,
     fingers: UniversalHidServiceClient<Stream>,
@@ -145,12 +144,12 @@ pub type KnownSecrets = Arc<Mutex<Secrets>>;
 impl Phone {
     pub async fn connect(way: &mut Way) -> Result<Self, PhoneError> {
         let route = way.open().await?;
-        Self::over(route, way, KnownSecrets::default()).await
+        Self::over(route, way).await
     }
 
     /// Goes to work over a way that is open.
-    pub async fn over(route: Route, way: &mut Way, secrets: KnownSecrets) -> Result<Self, PhoneError> {
-        Self::over_tracked(route, way, secrets, &mut |_, _| {}).await
+    pub async fn over(route: Route, way: &mut Way) -> Result<Self, PhoneError> {
+        Self::over_tracked(route, way, KnownSecrets::default(), &mut |_, _| {}).await
     }
 
     pub(crate) async fn over_tracked(route: Route, way: &mut Way, secrets: KnownSecrets, mark: MarkService<'_>) -> Result<Self, PhoneError> {
@@ -253,12 +252,9 @@ impl Phone {
             tokio::time::sleep(*wait).await;
         }
         // the finger lifts even if a step failed, or it stays on the page
-        if let Some((spot, _)) = points.last() {
-            let (x, y) = spot.panel();
-            let lifted = self.fingers.send_touchscreen(TOUCHSCREEN_STATE_RELEASE, x, y, None).await.map_err(from("touch service"));
-            sent = sent.and(lifted);
-        }
-        sent
+        let (x, y) = end.panel();
+        let lifted = self.fingers.send_touchscreen(TOUCHSCREEN_STATE_RELEASE, x, y, None).await.map_err(from("touch service"));
+        sent.and(lifted)
     }
 
     /// The same as a small JPEG. Nothing but PNG can be asked for: iOS 27.2 refuses "jpeg" (2026-12-26).
@@ -272,20 +268,17 @@ impl Phone {
     }
 
     async fn take_picture(&mut self) -> Result<camera::Picture, PhoneError> {
-        let port = self.route.services.services.get(camera::SERVICE).ok_or(PhoneError::Missing(camera::SERVICE))?.port;
-        let mut stream = self.route.tunnel.connect(port).await.map_err(|error| from("screen capture")(error.into()))?;
+        let mut stream = open_stream(&self.route.tunnel, &self.route.services, camera::SERVICE).await?;
         camera::take(&mut stream).await.map_err(from("screen capture"))
     }
 }
 
-fn dictionary(entries: Vec<(&str, Value)>) -> Value {
+pub(crate) fn dictionary(entries: Vec<(&str, Value)>) -> Value {
     Value::Dictionary(entries.into_iter().map(|(key, value)| (key.to_owned(), value)).collect())
 }
 
 async fn open_service(tunnel: &mut AdapterHandle, services: &RsdHandshake, name: &'static str) -> Result<CoreDeviceServiceClient<Stream>, PhoneError> {
-    let port = services.services.get(name).ok_or(PhoneError::Missing(name))?.port;
-    let stream = tunnel.connect(port).await.map_err(|error| from(name)(error.into()))?;
-    CoreDeviceServiceClient::new(Box::new(stream) as Stream).await.map_err(from(name))
+    CoreDeviceServiceClient::new(open_stream(tunnel, services, name).await?).await.map_err(from(name))
 }
 
 

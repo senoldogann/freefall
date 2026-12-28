@@ -75,11 +75,6 @@ enum Command {
     Run {
         #[arg(long)]
         phone: String,
-        #[arg(long, default_value = "claude-sonnet-5-6")]
-        model: String,
-        /// Open and read pages, but change nothing
-        #[arg(long)]
-        look_only: bool,
         /// Stay in these apps, by bundle id
         #[arg(long, value_delimiter = ',')]
         only: Option<Vec<String>>,
@@ -93,7 +88,7 @@ enum Command {
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let (phone, model, limits, trace, tasks) = match Cli::parse().command {
+    let (phone, limits, trace, tasks) = match Cli::parse().command {
         Command::Serve { phone } => {
             freefall::log::start();
             return Ok(freefall::serve::serve(&phone).await?);
@@ -125,13 +120,13 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             std::io::stdin().read_line(&mut passcode)?;
             return Ok(store::keep_passcode(&phone, passcode.trim_end_matches(['\r', '\n']))?);
         }
-        Command::Run { phone, model, look_only, only, trace, tasks } => {
+        Command::Run { phone, only, trace, tasks } => {
             // the home screen and Freefall itself are always fine
             let apps = only.map(|apps| apps.into_iter().chain(["com.apple.springboard".into(), "dev.freefall.app".into()]).collect());
-            (phone, model, Limits { may_change: !look_only, apps }, trace, tasks)
+            (phone, Limits { may_change: true, apps }, trace, tasks)
         }
     };
-    let thinker = Thinker::plan(&model);
+    let thinker = Thinker::plan("claude-sonnet-5-6");
     let mut brain = Brain::start(&thinker, &prompt::SYSTEM);
     let mut judge = Judge::new(Brain::start(&thinker.with_claude(consent::JUDGE_MODEL), consent::JUDGE));
     let start = Instant::now();

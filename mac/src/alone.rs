@@ -59,7 +59,7 @@ impl LocalPhone {
             return Err(Step::at(Stage::TunnelInterface, start, port, source).failed("interface_unavailable"));
         }
         let tcp = Step::at(Stage::FirstTcp, start, port, source);
-        let door = remote::dial_itself(ITSELF, port, through, tcp).await?;
+        let door = remote::dial_itself(ITSELF, port, through, &tcp).await?;
         let route = remote::enter_at(door, ITSELF, record, through, (port, source), start).await?;
         Ok(Self::holding(route))
     }

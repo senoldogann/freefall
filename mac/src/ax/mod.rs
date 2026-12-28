@@ -28,7 +28,7 @@ pub enum AxError {
     Refused { kind: i64, error: i64 },
     #[error("accessibility connection: {0}")]
     Io(#[from] std::io::Error),
-    #[error("simulator bridge: {0}")]
+    #[error("the app bridge: {0}")]
     Bridge(String),
 }
 
@@ -265,10 +265,7 @@ pub async fn walk(translator: &impl Translator, root: ObjectRef) -> Result<Vec<E
 /// together with its root, and it takes two round trips however many levels it has. Away from home each of them takes up to a
 /// quarter of a second. What is not there any more is left out, and what is new is found as in `walk`.
 pub async fn walk_again(translator: &impl Translator, root: ObjectRef, last: &Skeleton) -> Result<Vec<Element>, AxError> {
-    let read = |object: ObjectRef| async move {
-        let request = Request { params: vec![("attributes", Param::Ints(attribute::ALL.to_vec()))], ..plain(kind::ATTRIBUTES, Some(object)) };
-        (object, ask(translator, request).await)
-    };
+    let read = |object: ObjectRef| async move { (object, look_at(translator, object).await) };
     let mut found: HashMap<(i64, u64), Element> = HashMap::new();
     let mut asked = HashSet::from([(root.pid, root.id)]);
     let mut pending = FuturesUnordered::from_iter([read(root)]);
@@ -279,7 +276,7 @@ pub async fn walk_again(translator: &impl Translator, root: ObjectRef, last: &Sk
         pending.extend(waiting.drain(..waiting.len().min(free)).map(read));
         let Some((object, response)) = pending.next().await else { break };
         let element = match response {
-            Ok(response) => element(object, &response.result),
+            Ok(element) => element,
             // it went away while the page was read
             Err(AxError::Refused { .. }) if object != root => continue,
             Err(error) => return Err(error),

@@ -70,10 +70,6 @@ const SUFFIXES: &[&str] = &[
     "lardan", "lerden", "lik", "luk", "ci", "cu", "sini", "sunu", "ina", "ine", "unda", "unde", "inda", "inde", "indan", "inden", "undan", "unden", "ini", "unu",
 ];
 
-fn is_bounded(word: &str, stems: &[&str]) -> bool {
-    stems.iter().any(|stem| word.strip_prefix(*stem).is_some_and(|rest| SUFFIXES.contains(&rest)))
-}
-
 /// "sınavım", "uçuşumuz", "evimizin": what is his or theirs, whatever ending comes after it. Of "seçim" and "film" the m is their own.
 fn is_mine(word: &str) -> bool {
     let is_own = |stem: &str| stem.chars().count() >= 4 && (stem.ends_with("im") || stem.ends_with("um")) && !KINDS.contains(&stem);
@@ -82,7 +78,7 @@ fn is_mine(word: &str) -> bool {
 }
 
 fn is_kind(word: &str) -> bool {
-    is_bounded(word, KINDS)
+    KINDS.iter().any(|stem| word.strip_prefix(*stem).is_some_and(|rest| SUFFIXES.contains(&rest)))
 }
 
 /// Whether the search may begin beside the thought. `names` are the names the Mac has learned.
@@ -148,7 +144,7 @@ mod tests {
         "Kur bugün kaç?",
     ];
 
-    /// Names of clubs, companies, artists and cities: a name no longer closes the gate.
+    /// Names of clubs, companies, artists and cities: a name does not close the gate.
     const NAMED: [&str; 20] = [
         "Galatasaray'ın maçı yarın saat kaçta?",
         "Fenerbahçe'nin son maçı kaç kaç bitti?",
@@ -172,7 +168,7 @@ mod tests {
         "Uçuş seferleri bugün iptal mi?",
     ];
 
-    /// A first name may pass surely now; these are for the searcher to refuse with "-".
+    /// A first name may pass surely; these are for the searcher to refuse with "-".
     const FIRST_NAMES: [&str; 10] = [
         "Ahmet'in maçı ne zaman?",
         "Mehmet'in hissesi kaç lira?",
@@ -237,7 +233,7 @@ mod tests {
         for sentence in ["O filmin yönetmeni kim?", "O şarkının sözleri nasıl başlıyordu?", "O şehrin nüfusu ne kadar?", "Bu kitabın yazarı kim?", "Bu ürün satılıyor mu?", "En son ne zaman kar yağdı burada?"] {
             assert!(!surely(sentence, &[]), "{sentence}");
         }
-        // a capital no longer closes it, at the start or in the middle; the searcher refuses a private name
+        // a capital does not close it, at the start or in the middle; the searcher refuses a private name
         assert!(surely("İstanbul'da maç ne zaman?", &[]));
         assert!(!surely("Deniz'in maçı saat kaçta?", &["Deniz".into()]));
         // what is public of others is his own with his ending on it

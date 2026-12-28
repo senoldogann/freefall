@@ -123,11 +123,11 @@ impl Phone {
         let mut service = AppServiceClient::connect_rsd(&mut self.route.tunnel, &mut self.route.services).await.map_err(from("app service"))?;
         let apps = service.list_apps(false, true, false, false, true).await.map_err(from("app service"))?;
         let mut schemes = self.schemes().await.map_err(from("list of links"))?;
-        let app = |bundle_id: String, name| App { schemes: schemes.remove(&bundle_id).unwrap_or_default(), bundle_id, name };
-        Ok(apps.into_iter().filter(|app| !app.is_hidden).map({
-            let mut app = app;
-            move |found| app(found.bundle_identifier, found.name)
-        }).collect())
+        Ok(apps
+            .into_iter()
+            .filter(|app| !app.is_hidden)
+            .map(|found| App { schemes: schemes.remove(&found.bundle_identifier).unwrap_or_default(), bundle_id: found.bundle_identifier, name: found.name })
+            .collect())
     }
 
     /// How the links begin that each app takes as its own, by bundle id.

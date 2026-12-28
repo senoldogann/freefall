@@ -206,16 +206,39 @@ pub struct BridgeEyes {
     sender: BridgeSender,
 }
 
+/// Reads an accessibility failure out of a bridge reply.
+fn decode_ax<T>(reply: Result<BridgeReply, PhoneError>, on: impl FnOnce(BridgeReply) -> Option<T>) -> Result<T, AxError> {
+    match reply {
+        Ok(BridgeReply::AxRefused { req_kind, error }) => Err(AxError::Refused { kind: req_kind, error }),
+        Ok(BridgeReply::AxTimeout { req_kind }) => Err(AxError::Timeout(req_kind)),
+        Ok(BridgeReply::AxClosed) | Err(_) => Err(AxError::Closed),
+        Ok(BridgeReply::Error { text }) => Err(AxError::Bridge(text)),
+        Ok(other) => on(other).ok_or(AxError::Closed),
+    }
+}
+
+/// Reads the answer of a device call, and turns an error text into the caller's kind of failure.
+fn decode<T>(reply: Result<BridgeReply, PhoneError>, error: fn(String) -> PhoneError, on: impl FnOnce(BridgeReply) -> Option<T>) -> Result<T, PhoneError> {
+    match reply? {
+        BridgeReply::Error { text } => Err(error(text)),
+        other => on(other).ok_or(PhoneError::OutOfReach),
+    }
+}
+
+fn done(reply: Result<BridgeReply, PhoneError>, error: fn(String) -> PhoneError) -> Result<(), PhoneError> {
+    decode(reply, error, |reply| (reply == BridgeReply::Ok).then_some(()))
+}
+
+fn ax_bridge(text: String) -> PhoneError {
+    PhoneError::Ax(AxError::Bridge(text))
+}
+
 impl Translator for BridgeEyes {
     async fn ask(&self, request: Request) -> Result<Response, AxError> {
-        match self.sender.call(BridgeOp::AxAsk { request: request.into() }).await {
-            Ok(BridgeReply::Ax { response }) => Ok(response),
-            Ok(BridgeReply::AxRefused { req_kind, error }) => Err(AxError::Refused { kind: req_kind, error }),
-            Ok(BridgeReply::AxTimeout { req_kind }) => Err(AxError::Timeout(req_kind)),
-            Ok(BridgeReply::AxClosed) | Err(_) => Err(AxError::Closed),
-            Ok(BridgeReply::Error { text }) => Err(AxError::Bridge(text)),
-            Ok(_) => Err(AxError::Closed),
-        }
+        decode_ax(self.sender.call(BridgeOp::AxAsk { request: request.into() }).await, |reply| match reply {
+            BridgeReply::Ax { response } => Some(response),
+            _ => None,
+        })
     }
 }
 
@@ -247,11 +270,10 @@ impl BridgeDevice {
     }
 
     pub async fn is_locked(&self) -> Result<bool, PhoneError> {
-        match self.sender.call(BridgeOp::IsLocked).await? {
-            BridgeReply::Bool { value } => Ok(value),
-            BridgeReply::Error { text } => Err(PhoneError::Keyboard(text)),
-            _ => Err(PhoneError::OutOfReach),
-        }
+        decode(self.sender.call(BridgeOp::IsLocked).await, PhoneError::Keyboard, |reply| match reply {
+            BridgeReply::Bool { value } => Some(value),
+            _ => None,
+        })
     }
 }
 
@@ -268,19 +290,14 @@ impl Device for BridgeDevice {
     }
 
     async fn reopen_eyes(&mut self) -> Result<(), PhoneError> {
-        match self.sender.call(BridgeOp::ReopenEyes).await? {
-            BridgeReply::Ok => Ok(()),
-            BridgeReply::Error { text } => Err(PhoneError::Ax(AxError::Bridge(text))),
-            _ => Err(PhoneError::OutOfReach),
-        }
+        done(self.sender.call(BridgeOp::ReopenEyes).await, ax_bridge)
     }
 
     async fn apps(&mut self) -> Result<Vec<crate::core::catalog::App>, PhoneError> {
-        match self.sender.call(BridgeOp::Apps).await? {
-            BridgeReply::Apps { apps } => Ok(apps),
-            BridgeReply::Error { text } => Err(PhoneError::Keyboard(text)),
-            _ => Err(PhoneError::OutOfReach),
-        }
+        decode(self.sender.call(BridgeOp::Apps).await, PhoneError::Keyboard, |reply| match reply {
+            BridgeReply::Apps { apps } => Some(apps),
+            _ => None,
+        })
     }
 
     fn conceal(&self, elements: Vec<Element>, _may_show_codes: bool) -> Concealed {
@@ -302,103 +319,65 @@ impl Device for BridgeDevice {
     async fn act(&self, object: ObjectRef, act: Act, owner: &str, last: &Screen, quiet: Duration) -> Result<(bool, Option<Looked>), AxError> {
         let until = Until::of(Wait::ForChange(quiet), last);
         let op = BridgeOp::Act { request: ax::acting(object, act).into(), skeleton: last.skeleton.clone(), asks_for_code: conceal::asks_for_code(owner), until };
-        match self.sender.call(op).await {
-            Ok(BridgeReply::Acted { was_done, screen, secrets, is_still }) => {
-                self.record_secrets(secrets);
-                Ok((was_done, screen.map(|screen| Looked { screen, is_still })))
-            }
-            Ok(BridgeReply::AxRefused { req_kind, error }) => Err(AxError::Refused { kind: req_kind, error }),
-            Ok(BridgeReply::AxTimeout { req_kind }) => Err(AxError::Timeout(req_kind)),
-            Ok(BridgeReply::AxClosed) | Err(_) => Err(AxError::Closed),
-            Ok(BridgeReply::Error { text }) => Err(AxError::Bridge(text)),
-            Ok(_) => Err(AxError::Closed),
-        }
+        decode_ax(self.sender.call(op).await, |reply| {
+            let BridgeReply::Acted { was_done, screen, secrets, is_still } = reply else { return None };
+            self.record_secrets(secrets);
+            Some((was_done, screen.map(|screen| Looked { screen, is_still })))
+        })
     }
 
     async fn read_on(&mut self, owner: &str, _now: Screen, direction: Direction, pages: usize, most: usize) -> Result<Pages, PhoneError> {
-        match self.sender.call(BridgeOp::ReadOn { direction, pages, most, asks_for_code: conceal::asks_for_code(owner) }).await? {
-            BridgeReply::Read { found, screen, secrets, is_all, has_gap } => {
-                self.record_secrets(secrets);
-                Ok(Pages { found, now: screen, is_all, has_gap })
-            }
-            BridgeReply::Error { text } => Err(PhoneError::Ax(AxError::Bridge(text))),
-            _ => Err(PhoneError::OutOfReach),
-        }
+        decode(self.sender.call(BridgeOp::ReadOn { direction, pages, most, asks_for_code: conceal::asks_for_code(owner) }).await, ax_bridge, |reply| {
+            let BridgeReply::Read { found, screen, secrets, is_all, has_gap } = reply else { return None };
+            self.record_secrets(secrets);
+            Some(Pages { found, now: screen, is_all, has_gap })
+        })
     }
 
     async fn go_to(&mut self, bundle_id: &str, link: Option<&str>) -> Result<(), PhoneError> {
-        match self.sender.call(BridgeOp::GoTo { bundle_id: bundle_id.to_owned(), link: link.map(str::to_owned) }).await? {
-            BridgeReply::Ok => Ok(()),
-            BridgeReply::Error { text } => Err(PhoneError::Ax(AxError::Bridge(text))),
-            _ => Err(PhoneError::OutOfReach),
-        }
+        done(self.sender.call(BridgeOp::GoTo { bundle_id: bundle_id.to_owned(), link: link.map(str::to_owned) }).await, ax_bridge)
     }
 
     async fn look(&self, owner: &str, last: &Screen, wait: Wait) -> Result<Looked, AxError> {
         let op = BridgeOp::ReadFront { skeleton: last.skeleton.clone(), asks_for_code: conceal::asks_for_code(owner), until: Until::of(wait, last) };
-        match self.sender.call(op).await {
-            Ok(BridgeReply::Screen { screen, secrets, is_still }) => {
-                self.record_secrets(secrets);
-                Ok(Looked { screen, is_still })
-            }
-            Ok(BridgeReply::AxRefused { req_kind, error }) => Err(AxError::Refused { kind: req_kind, error }),
-            Ok(BridgeReply::AxTimeout { req_kind }) => Err(AxError::Timeout(req_kind)),
-            Ok(BridgeReply::AxClosed) | Err(_) => Err(AxError::Closed),
-            Ok(BridgeReply::Error { text }) => Err(AxError::Bridge(text)),
-            Ok(_) => Err(AxError::Closed),
-        }
+        decode_ax(self.sender.call(op).await, |reply| {
+            let BridgeReply::Screen { screen, secrets, is_still } = reply else { return None };
+            self.record_secrets(secrets);
+            Some(Looked { screen, is_still })
+        })
     }
 
     async fn read_panel(&self, owner: &str, panel: Place) -> Result<Option<Screen>, AxError> {
         let op = BridgeOp::ReadPanel { panel, asks_for_code: conceal::asks_for_code(owner) };
-        match self.sender.call(op).await {
-            Ok(BridgeReply::Panel { screen, secrets }) => {
-                self.record_secrets(secrets);
-                Ok(screen)
-            }
-            Ok(BridgeReply::AxRefused { req_kind, error }) => Err(AxError::Refused { kind: req_kind, error }),
-            Ok(BridgeReply::AxTimeout { req_kind }) => Err(AxError::Timeout(req_kind)),
-            Ok(BridgeReply::AxClosed) | Err(_) => Err(AxError::Closed),
-            Ok(BridgeReply::Error { text }) => Err(AxError::Bridge(text)),
-            Ok(_) => Err(AxError::Closed),
-        }
+        decode_ax(self.sender.call(op).await, |reply| {
+            let BridgeReply::Panel { screen, secrets } = reply else { return None };
+            self.record_secrets(secrets);
+            Some(screen)
+        })
     }
 
     async fn open(&mut self, bundle_id: &str, link: Option<&str>) -> Result<i64, PhoneError> {
         let op = BridgeOp::Open { bundle_id: bundle_id.to_owned(), link: link.map(str::to_owned) };
-        match self.sender.call(op).await? {
-            BridgeReply::Pid { pid } => Ok(pid),
-            BridgeReply::Error { text } => Err(PhoneError::Ax(AxError::Bridge(text))),
-            _ => Err(PhoneError::OutOfReach),
-        }
+        decode(self.sender.call(op).await, ax_bridge, |reply| match reply {
+            BridgeReply::Pid { pid } => Some(pid),
+            _ => None,
+        })
     }
 
     async fn touch(&mut self, spot: Spot, hold: Duration) -> Result<(), PhoneError> {
         let op = BridgeOp::Touch { spot, hold_ms: hold.as_millis() as u64 };
-        match self.sender.call(op).await? {
-            BridgeReply::Ok => Ok(()),
-            BridgeReply::Error { text } => Err(PhoneError::Ax(AxError::Bridge(text))),
-            _ => Err(PhoneError::OutOfReach),
-        }
+        done(self.sender.call(op).await, ax_bridge)
     }
 
     async fn drag(&mut self, start: Spot, end: Spot, time: Duration) -> Result<(), PhoneError> {
         let op = BridgeOp::Drag { start, end, ms: time.as_millis() as u64, rests: false };
-        match self.sender.call(op).await? {
-            BridgeReply::Ok => Ok(()),
-            BridgeReply::Error { text } => Err(PhoneError::Ax(AxError::Bridge(text))),
-            _ => Err(PhoneError::OutOfReach),
-        }
+        done(self.sender.call(op).await, ax_bridge)
     }
 
     async fn slide(&mut self, start: Spot, end: Spot) -> Result<(), PhoneError> {
         // an app from before 2026-12-27 does not know the rest and drags for this long
         let op = BridgeOp::Drag { start, end, ms: 220, rests: true };
-        match self.sender.call(op).await? {
-            BridgeReply::Ok => Ok(()),
-            BridgeReply::Error { text } => Err(PhoneError::Ax(AxError::Bridge(text))),
-            _ => Err(PhoneError::OutOfReach),
-        }
+        done(self.sender.call(op).await, ax_bridge)
     }
 
     fn prepare_typing(&mut self, _text: &str) -> impl Future<Output = Result<(), PhoneError>> + use<> {
@@ -407,12 +386,11 @@ impl Device for BridgeDevice {
 
     async fn paste(&mut self, _typing: (), field: ObjectRef, text: &str) -> Result<(), PhoneError> {
         let op = BridgeOp::TypeText { field, text: text.to_owned() };
-        match self.sender.call(op).await? {
-            BridgeReply::Ok => Ok(()),
-            BridgeReply::NotTyped => Err(PhoneError::NotTyped),
-            BridgeReply::Error { text } => Err(PhoneError::Keyboard(text)),
-            _ => Err(PhoneError::OutOfReach),
-        }
+        decode(self.sender.call(op).await, PhoneError::Keyboard, |reply| match reply {
+            BridgeReply::Ok => Some(Ok(())),
+            BridgeReply::NotTyped => Some(Err(PhoneError::NotTyped)),
+            _ => None,
+        })?
     }
 
     async fn take_back(&mut self, _typing: ()) -> Result<(), PhoneError> {
@@ -427,51 +405,35 @@ impl Device for BridgeDevice {
     }
 
     async fn press_return(&mut self) -> Result<(), PhoneError> {
-        match self.sender.call(BridgeOp::PressReturn).await? {
-            BridgeReply::Ok => Ok(()),
-            BridgeReply::Error { text } => Err(PhoneError::Keyboard(text)),
-            _ => Err(PhoneError::OutOfReach),
-        }
+        done(self.sender.call(BridgeOp::PressReturn).await, PhoneError::Keyboard)
     }
 
     async fn picture(&mut self) -> Result<Vec<u8>, PhoneError> {
-        match self.sender.call(BridgeOp::Picture).await? {
-            BridgeReply::Picture { image_b64 } => base64::engine::general_purpose::STANDARD
-                .decode(image_b64)
-                .map_err(|error| PhoneError::Keyboard(error.to_string())),
-            BridgeReply::Error { text } => Err(PhoneError::Keyboard(text)),
-            _ => Err(PhoneError::OutOfReach),
-        }
+        decode(self.sender.call(BridgeOp::Picture).await, PhoneError::Keyboard, |reply| match reply {
+            BridgeReply::Picture { image_b64 } => Some(base64::engine::general_purpose::STANDARD.decode(image_b64).map_err(|error| PhoneError::Keyboard(error.to_string()))),
+            _ => None,
+        })?
     }
 
     async fn perform(&mut self, command: &Command) -> Result<bool, PhoneError> {
-        match self.sender.call(BridgeOp::Perform { command: command.clone() }).await? {
-            BridgeReply::Bool { value } => Ok(value),
-            BridgeReply::Error { text } => Err(PhoneError::Keyboard(text)),
-            _ => Err(PhoneError::OutOfReach),
-        }
+        decode(self.sender.call(BridgeOp::Perform { command: command.clone() }).await, PhoneError::Keyboard, |reply| match reply {
+            BridgeReply::Bool { value } => Some(value),
+            _ => None,
+        })
     }
 
     async fn home_screen(&mut self) -> Result<(plist::Value, Vec<Installed>), PhoneError> {
-        match self.sender.call(BridgeOp::HomeScreen).await? {
-            BridgeReply::HomeScreen { layout_xml, installed } => {
-                let value = plist::from_bytes(layout_xml.as_bytes()).map_err(|e| PhoneError::Keyboard(e.to_string()))?;
-                Ok((value, installed))
-            }
-            BridgeReply::Error { text } => Err(PhoneError::Keyboard(text)),
-            _ => Err(PhoneError::OutOfReach),
-        }
+        decode(self.sender.call(BridgeOp::HomeScreen).await, PhoneError::Keyboard, |reply| match reply {
+            BridgeReply::HomeScreen { layout_xml, installed } => Some(plist::from_bytes(layout_xml.as_bytes()).map_err(|e| PhoneError::Keyboard(e.to_string())).map(|value| (value, installed))),
+            _ => None,
+        })?
     }
 
     async fn arrange(&mut self, layout: plist::Value) -> Result<(), PhoneError> {
         let mut xml = Vec::new();
         layout.to_writer_xml(&mut xml).map_err(|e| PhoneError::Keyboard(e.to_string()))?;
         let layout_xml = String::from_utf8_lossy(&xml).into_owned();
-        match self.sender.call(BridgeOp::Arrange { layout_xml }).await? {
-            BridgeReply::Ok => Ok(()),
-            BridgeReply::Error { text } => Err(PhoneError::Keyboard(text)),
-            _ => Err(PhoneError::OutOfReach),
-        }
+        done(self.sender.call(BridgeOp::Arrange { layout_xml }).await, PhoneError::Keyboard)
     }
 }
 

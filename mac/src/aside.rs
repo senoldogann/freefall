@@ -5,7 +5,6 @@ use std::time::{Duration, Instant};
 
 use tracing::{info, warn};
 
-use crate::ax;
 use crate::core::guard::OWN;
 use crate::core::screen::HOME_SCREEN;
 use crate::core::usage;
@@ -13,7 +12,6 @@ use crate::phone::{Phone, PhoneError};
 
 /// Whoever speaks waits no longer than this for something he did not ask for.
 const PATIENCE: Duration = Duration::from_secs(1);
-const BETWEEN_LOOKS: Duration = Duration::from_millis(20);
 
 /// The app behind ours, or the one that would be if ours came to the front now.
 pub struct Behind {
@@ -50,12 +48,7 @@ impl Behind {
 /// Returns whether it was there in time. Waiting for it matters: whoever reads the screen next means that app, not ours.
 async fn open(phone: &mut Phone, app: &str) -> Result<bool, PhoneError> {
     let process = phone.open(app, None).await?;
-    let is_there = async {
-        while !ax::front_app(phone.eyes()).await.is_ok_and(|front| front.pid == process) {
-            tokio::time::sleep(BETWEEN_LOOKS).await;
-        }
-    };
-    Ok(tokio::time::timeout(PATIENCE, is_there).await.is_ok())
+    Ok(crate::watch::arrive(phone, process, PATIENCE).await)
 }
 
 #[cfg(test)]

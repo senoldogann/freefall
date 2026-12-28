@@ -162,14 +162,11 @@ impl Drop for Pulse {
     }
 }
 
-/// What a paired Mac may ask of the phone directly.
-pub type Door = Box<dyn IdeviceProvider>;
-
 /// What the way from anywhere needs: the phone's address in a private network and the key it knows this Mac by.
 #[derive(Clone)]
 pub struct Anywhere {
     pub address: Ipv4Addr,
-    /// Where iOS last let the app in. An older app told none.
+    /// Where iOS last let the app in. `None` until it has let the app in.
     pub port: Option<u16>,
     pub record: Vec<u8>,
 }
@@ -516,10 +513,9 @@ fn on_phone(service: &'static str) -> impl Fn(IdeviceError) -> WayError {
 }
 
 /// The phone on a cable, where nobody else can answer. Only there this Mac is introduced to it.
-pub async fn on_cable(udid: &str) -> Result<Door, WayError> {
+pub async fn on_cable(udid: &str) -> Result<UsbmuxdProvider, WayError> {
     let mut usb = UsbmuxdConnection::default().await.map_err(on_mac("cable service"))?;
-    let cable = cable(&mut usb, udid).await?.ok_or(WayError::NoCable)?;
-    Ok(Box::new(cable))
+    cable(&mut usb, udid).await?.ok_or(WayError::NoCable)
 }
 
 async fn cable(usb: &mut UsbmuxdConnection, udid: &str) -> Result<Option<UsbmuxdProvider>, WayError> {
@@ -560,9 +556,9 @@ async fn neighbours() -> Result<Vec<IpAddr>, WayError> {
 
 /// Lets this Mac, and only a Mac the phone is paired with, use the phone without a cable. The same as "Show this iPhone
 /// when on Wi-Fi" in the Finder and "Connect via network" in Xcode.
-pub async fn allow_network(door: &Door) -> Result<(), WayError> {
+pub async fn allow_network(door: &UsbmuxdProvider) -> Result<(), WayError> {
     let failed = on_phone("settings service");
-    let mut settings = LockdownClient::connect(door.as_ref()).await.map_err(&failed)?;
+    let mut settings = LockdownClient::connect(door).await.map_err(&failed)?;
     settings.start_session(&door.get_pairing_file().await.map_err(&failed)?).await.map_err(&failed)?;
     for permission in ["EnableWifiConnections", "EnableWifiDebugging"] {
         settings.set_value(permission, true.into(), Some("com.apple.mobile.wireless_lockdown")).await.map_err(on_phone("settings service"))?;
