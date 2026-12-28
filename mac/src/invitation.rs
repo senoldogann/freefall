@@ -21,8 +21,6 @@ const NAME: &str = "Freefall";
 /// iOS takes a host for a computer and wants to hear of a Mac.
 const MODEL: &str = "Mac17,7";
 const SERVICE: &str = "_remotepairing-pairable-host._tcp";
-/// `kDNSServiceInterfaceIndexLocalOnly`: only this very device finds it, and nobody else in the network.
-const THIS_DEVICE: u32 = u32::MAX;
 /// He has to find the page, and iOS may start the phone anew before it lets him.
 const TIME_TO_AGREE: Duration = Duration::from_secs(600);
 /// From his tap to the end he only types his passcode.
@@ -60,10 +58,10 @@ impl Invitation {
         let mut host = PairableHostInfo::generate(NAME, MODEL);
         // iOS asks for the passcode itself, and nobody but this phone is listened to
         host.allows_pinless_pairing = true;
+        // it is seen in the whole network: put up for this device alone (`kDNSServiceInterfaceIndexLocalOnly`) Settings does not show it (iOS 27.2, 2026-12-28)
         let notice = DNSServiceBuilder::new(SERVICE, port)
             .with_name(record.identifier())
-            .with_txt_record(host.mdns_txt_records(record.identifier()).into_iter().collect())
-            .with_interface_index(THIS_DEVICE);
+            .with_txt_record(host.mdns_txt_records(record.identifier()).into_iter().collect());
         // it waits for iOS, and the way into the phone must not stand still meanwhile
         let notice = tokio::task::spawn_blocking(|| notice.register()).await.ok().and_then(Result::ok).ok_or(InvitationError::Announce)?;
         Ok(Self { listener, record, host, notice })
