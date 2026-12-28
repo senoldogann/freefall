@@ -632,3 +632,22 @@ async fn the_lost_book_behaves_as_before() {
         assert!(kind == "failed" && !text.trim().is_empty() && !text.contains('\n'), "{action:?}: expected one honest sentence: {kind} {text:?}");
     }
 }
+
+/// He is asked about the old request, and then the app is gone or he says no. When the same line comes again nothing is known of his answer, so
+/// it may not be done without one.
+#[tokio::test(start_paused = true)]
+async fn a_question_that_was_not_answered_with_yes_is_asked_again() {
+    for action in [Action::Sending, Action::Alarm] {
+        let world = World::new();
+        let actions = Arc::new(Actions::default());
+        let mut book = Passing::default();
+        book.replace(vec![left_open(action.words(), vec![irreversible(action)], jiff::Zoned::now().datetime())]).expect("written");
+        let wish = Wish { id: "b2", words: action.words(), is_called: true, by_phrase: false };
+        for round in 0..2 {
+            let mut mind = Voice::new(action.lines());
+            let (kind, text, inquiries) = run(&world, actions.clone(), &wish, &mut mind, &mut book, Lasting::Kept, Trip::new(Cut::Never), false).await.expect("a last line");
+            assert_eq!(inquiries.iter().filter(|inquiry| inquiry.yes == "Yine de yap").count(), 1, "{action:?}, round {round}: he is asked, {kind} {text}");
+        }
+        assert_eq!(world.count(SENT) + actions.alarms(), 0, "{action:?}: he never said yes");
+    }
+}

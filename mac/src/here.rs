@@ -95,11 +95,8 @@ pub async fn carry_out<M: Mind>(wish: &Wish<'_>, mode: Mode, catalog: &Catalog, 
                 warn!(%error, "how it ended is not in the book");
             }
         } else {
-            let text = not_done(&title);
-            if let Err(error) = jobs::end(jobs, &old_id, &text, false) {
-                warn!(%error, "how it ended is not in the book");
-            }
-            return ToApp::Failed { text };
+            // the old one stays open: nothing keeps his answer, and the app may send the same line again
+            return ToApp::Failed { text: not_done(&title) };
         }
     }
     let last = told(work(wish, mode, catalog, mind, Shelf { jobs: &mut *jobs, lasting }, Line { incoming, outgoing }, clock).await);
