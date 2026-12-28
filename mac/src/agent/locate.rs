@@ -55,6 +55,7 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
                     match self.search_a_stranger(name).await {
                         Ok(Some(item)) => return Ok(item),
                         Ok(None) => {
+                            self.only_in_other_order(name)?;
                             self.steps.push(Step::Missed(name.clone()));
                             return refuse(format!("neither the contacts this phone may look into nor the search of {} have anybody called \"{name}\"; end with fail and say that nobody of that name was found", self.now.app));
                         }
@@ -68,14 +69,18 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
                 if let Some(item) = self.search(name).await? {
                     return Ok(item);
                 }
-                match screen::find_in_other_order(name, &self.now) {
-                    Some(item) => refuse(format!("there is no \"{name}\", only \"{}\"; use its number if that is who or what is meant", item.label)),
-                    _ => {
-                        self.steps.push(Step::Missed(name.clone()));
-                        refuse(format!("there is no \"{name}\" on this page, not even further down"))
-                    }
-                }
+                self.only_in_other_order(name)?;
+                self.steps.push(Step::Missed(name.clone()));
+                refuse(format!("there is no \"{name}\" on this page, not even further down"))
             }
+        }
+    }
+
+    /// "Kapıcı Hasan" may stand there as "Hasan Kapıcı", which only whoever thinks can tell to be the same.
+    fn only_in_other_order(&self, name: &str) -> Result<(), Stop> {
+        match screen::find_in_other_order(name, &self.now) {
+            Some(item) => refuse(format!("there is no \"{name}\", only \"{}\"; use its number if that is who or what is meant", item.label)),
+            None => Ok(()),
         }
     }
 

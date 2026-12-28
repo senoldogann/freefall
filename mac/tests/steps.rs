@@ -323,6 +323,17 @@ async fn a_name_the_contacts_do_not_know_is_searched_once_in_the_app() {
     assert!(world.looks() < 37, "{}", world.looks());
 }
 
+/// Who stands in what the search found with his names the other way round is shown, and not called unknown.
+#[tokio::test(start_paused = true)]
+async fn a_stranger_whose_names_are_turned_round_is_not_told_as_missing() {
+    let world = world();
+    let mut team = Team::new(&["find \"WhatsApp\" \"{Kaya Elif}\"", "tap \"{Kaya Elif}\""], &["harmless"]);
+    team.claude.then(&["tap \"Elif Kaya\"", "done \"Açık.\""]);
+    let report = carry_out_on(&mut world.phone(&Fate::new(&[])), "Kaya Elif'i aç", Vec::new(), Some(contacts(Err("unknown")).0), &mut team).await;
+    assert!(team.claude.asked[1].contains("only \"Elif Kaya, Tamam\""), "{}", team.claude.asked[1]);
+    assert_eq!((report.thoughts, world.page().as_str()), (2, "biri"));
+}
+
 /// A group or a shop is no contact either, and an app without a search has only its list.
 #[tokio::test(start_paused = true)]
 async fn whoever_is_no_contact_is_found_in_the_list_of_an_app_without_a_search() {
