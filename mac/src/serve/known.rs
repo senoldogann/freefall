@@ -12,7 +12,7 @@ use crate::core::catalog::Catalog;
 use crate::core::habit::Habit;
 use crate::core::job::Alone;
 use crate::core::lesson::{self, Nothing, Stretch};
-use crate::core::{fact, habit, rephrase as others};
+use crate::core::{habit, rephrase as others};
 use crate::store::StoreError;
 use crate::{memory, teacher};
 
@@ -70,9 +70,7 @@ impl Service {
         {
             return Some(Known { from: From::Habit, pattern: Some(pattern), lines });
         }
-        let name = habit::app_to_open(words)?;
-        let app = catalog.to_open(fact::meant(&names, &name).unwrap_or(&name))?;
-        Some(Known { from: From::App, pattern: None, lines: vec![format!("open \"{}\"", app.name), format!("done \"{name} açık.\"")] })
+        abilities::opening(words, &names, catalog).map(|lines| Known { from: From::App, pattern: None, lines })
     }
 
     /// The same for a part of a job.

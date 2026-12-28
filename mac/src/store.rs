@@ -213,6 +213,11 @@ impl Thoughts {
 pub struct Plans(Shelf<Vec<Plan>>);
 
 impl Plans {
+    /// Where nobody keeps any. Whoever writes one down all the same gets an error.
+    pub fn none() -> Self {
+        Self(Shelf { path: PathBuf::new(), seal: None, content: Vec::new() })
+    }
+
     pub fn load(seal: &Seal) -> Result<Self, StoreError> {
         Self::load_from(&folder(), seal)
     }
@@ -395,6 +400,11 @@ const MOST_LAYOUTS: usize = 5;
 pub struct Layouts(Shelf<Vec<Before>>);
 
 impl Layouts {
+    /// The same as `Plans::none`.
+    pub fn none() -> Self {
+        Self(Shelf { path: PathBuf::new(), seal: None, content: Vec::new() })
+    }
+
     pub fn load(seal: &Seal) -> Result<Self, StoreError> {
         Self::load_from(&folder(), seal)
     }

@@ -7,7 +7,7 @@ mod asleep;
 mod heed;
 mod known;
 mod membership;
-mod question;
+pub(crate) mod question;
 mod remember;
 mod shift;
 mod talk;
