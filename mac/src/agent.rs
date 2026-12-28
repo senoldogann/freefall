@@ -37,6 +37,7 @@ use crate::core::links;
 use crate::core::narrate::{Doing, doing, narrate};
 use crate::core::order::{self, Order};
 use crate::core::prompt::{self, View};
+use crate::core::proof::Rejection;
 use crate::core::schedule;
 use crate::core::screen::{self, HOME_SCREEN, Role, Screen};
 use crate::jobs::Book;
@@ -347,7 +348,7 @@ pub struct Agent<'a, D, M> {
     /// The page before the last step that showed something.
     came_from: Option<Screen>,
     /// What the app said that did not work.
-    refusals: Vec<String>,
+    refusals: Vec<Rejection>,
     /// What was written since the last step that could not be undone.
     written: Vec<String>,
     /// The last few things that were pressed.

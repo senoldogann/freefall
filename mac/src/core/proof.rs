@@ -150,6 +150,26 @@ pub fn says_it_failed(screen: &Screen, before: &[String], written: &[String]) ->
     new_words(screen, before).iter().any(|text| is_failure(text, written))
 }
 
+/// What an app has said that did not work, and what it went on offering on the same page.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Rejection {
+    pub said: String,
+    pub offers: Vec<String>,
+}
+
+impl Rejection {
+    /// Whether this is gone, and did not only fail once: "bir sorun oluştu, tekrar deneyin" beside a time that can still be chosen says nothing.
+    pub fn is_of(&self, what: &str) -> bool {
+        let names = |text: &String| fold(text).contains(&fold(what));
+        names(&self.said) && !self.offers.iter().any(names)
+    }
+}
+
+/// What can be chosen or pressed on a page.
+pub fn offers(screen: &Screen) -> Vec<String> {
+    screen.items.iter().filter(|item| item.is_enabled && !item.role.is_passive()).map(Item::text).collect()
+}
+
 /// What the app says that did not work, and did not say before.
 pub fn failures(screen: &Screen, before: &[String], written: &[String]) -> Vec<String> {
     new_words(screen, before).into_iter().filter(|text| is_failure(text, written)).collect()
@@ -280,5 +300,12 @@ mod tests {
         for text in ["Süt ürünleri", "Süt tükendi", "Süt için sonuç yok", "Süt, 1 litre, Son Silinenler", "Sütlaç, 1 kase", "Bunları da sevebilirsin: Süt"] {
             assert!(!lists(&row(text), "Süt"), "{text}");
         }
+    }
+
+    /// Something went wrong once, and the time can still be chosen: then it is tried again and not given up for a later one.
+    #[test]
+    fn what_an_app_still_offers_is_not_gone() {
+        let refusal = |offers: &[&str]| Rejection { said: "13:30 alınamadı, tekrar deneyin".into(), offers: offers.iter().map(|offer| (*offer).to_owned()).collect() };
+        assert!(refusal(&["14:15", "Onayla"]).is_of("13:30") && !refusal(&["13:30", "14:15"]).is_of("13:30") && !refusal(&[]).is_of("14:15"));
     }
 }
