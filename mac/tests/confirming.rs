@@ -57,7 +57,7 @@ async fn he_is_asked_about_money_wherever_it_stands() {
         ("a field that cannot be changed", "off Tutar = 1.250 TL\nbutton Onayla -> !alındı; =son", "Onayla · Tutar: 1.250 TL"),
         ("behind a word about codes", "text İndirim kodu uygulandı, toplam 1250 TL\nbutton Onayla -> !alındı; =son", "Onayla · İndirim kodu uygulandı, toplam 1250 TL"),
         ("later than the button", "[<2] spinner Yükleniyor\n[>2] text Toplam 1.250 TL\nbutton Onayla -> !alındı; =son", "Onayla · Toplam 1.250 TL"),
-        ("in pieces", "text 1.250,00\ntext TL\nbutton Onayla -> !alındı; =son", "Onayla · 1.250,00 · TL"),
+        ("in pieces", "text 1.250,00\ntext TL\nbutton Onayla -> !alındı; =son", "Onayla · 1.250,00 TL"),
     ] {
         let seen = press(&format!("# bir\ntitle Sepet\n{page}{end}"), &[ONCE, END], SOON).await;
         assert_eq!((seen.cards.as_slice(), seen.facts.len(), seen.judged.len()), (&[card.to_owned()][..], 1, 0), "{what}: {:?}", seen.facts);

@@ -278,7 +278,10 @@ pub fn risk_of_control(label: &str, screen: &Screen) -> Option<Risk> {
     let is_offer = |risk: &Risk| matches!(risk, Risk::Call | Risk::React | Risk::SignIn | Risk::Grant | Risk::Publish);
     // the sheets with which iOS signs in have a button of this name, and on them one without a name is no less grave
     let signs_in = [" surdur ", " continue "].contains(&name.as_str()) && Risk::SignIn.is_in(&page) || signin::offer(screen).is_some();
-    ALL.into_iter().filter(|risk| !is_offer(risk)).find(|risk| risk.is_in(&page)).or(signs_in.then_some(Risk::SignIn)).or_else(floor)
+    let by_page = ALL.into_iter().filter(|risk| !is_offer(risk)).find(|risk| risk.is_in(&page)).or(signs_in.then_some(Risk::SignIn));
+    // a link to change the password makes nothing else of a payment beside it
+    let is_payment = || floor() == Some(Risk::Pay);
+    if by_page == Some(Risk::Security) && is_payment() { Some(Risk::Pay) } else { by_page.or_else(floor) }
 }
 
 /// Words on a control without which something that was written or set on a page does not count yet.

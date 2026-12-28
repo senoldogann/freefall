@@ -13,7 +13,7 @@ use crate::core::guard::{self, Risk, Verdict};
 use crate::core::job::Gate;
 use crate::core::screen::{self, Found, Item, Screen};
 use crate::core::signin;
-use crate::core::stakes::{self, Stakes};
+use crate::core::stakes::{self, Stakes, Whose};
 use crate::ports::{Device, Mind};
 
 /// So long iOS may wait for the owner's face.
@@ -76,26 +76,50 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
 
     /// What was pressed when the line broke may have worked, whatever stands on it.
     pub(super) fn risk_after_a_break(&self, risk: Option<Risk>, control: &str) -> Option<Risk> {
-        risk.or_else(|| self.task.book.was_pressed_last(control).then_some(Risk::React))
+        risk.or_else(|| self.task.book.was_pressed_last(control).then_some(Risk::React)).or_else(|| (!self.above_of(control).is_empty()).then_some(Risk::Pay))
+    }
+
+    /// Before a page is scrolled on: what it says is to be paid may be out of sight at the button.
+    pub(super) fn keep_totals(&mut self, read: &[String]) {
+        let seen = stakes::totals(&self.now).into_iter().chain(read.iter().filter_map(|line| stakes::total_in(line)));
+        for total in seen {
+            if !self.above.contains(&total) {
+                self.above.push(total);
+            }
+        }
+        // the last ones are what the page came to
+        let surplus = self.above.len().saturating_sub(3);
+        self.above.drain(..surplus);
+    }
+
+    /// The sums further up that a control may take, unless the page at hand says itself what it comes to.
+    fn above_of(&self, control: &str) -> Vec<String> {
+        if !self.above.is_empty() && stakes::is_grave(control) && stakes::totals(&self.now).is_empty() { self.above.clone() } else { Vec::new() }
     }
 
     /// Passes if the step can be undone or the owner wants it. `pressed`: the control in full, if it is one of the page.
     pub(super) async fn consent(&mut self, risk: Option<Risk>, control: &str, pressed: Option<Pressed<'_>>) -> Result<(), Stop> {
         self.was_harmless = false;
-        let confirmed = pressed.and_then(|pressed| stakes::of(pressed.name, pressed.object, &self.now)).filter(|_| risk != Some(Risk::Security));
-        let risk = risk.or(confirmed.as_ref().map(|stakes| if stakes.is_money { Risk::Pay } else { Risk::Commit }));
+        let confirmed = pressed.filter(|_| risk != Some(Risk::Security)).and_then(|pressed| {
+            // a place on a picture of which the list knows nothing may be the button
+            let is_unknown = pressed.name.trim().is_empty() && pressed.object.is_none();
+            let read: Reading = if is_unknown { stakes::beside_a_total } else { stakes::of };
+            let (stakes, above) = (read(pressed.name, pressed.object, &self.now), self.above_of(pressed.name));
+            (stakes.is_some() || !above.is_empty()).then_some(Seen { stakes, above, pressed, read })
+        });
+        let risk = risk.or(confirmed.as_ref().map(|seen| if seen.is_money() { Risk::Pay } else { Risk::Commit }));
         // a second press after a lost answer must not pass for the "really?" of iOS
         if risk.is_some_and(|risk| !risk.may_be_repeated())
             && let Some(why) = self.task.book.doubt()
         {
             return refuse(why);
         }
-        if let (Some(risk), Some(stakes), Some(pressed)) = (risk, confirmed, pressed) {
+        if let (Some(risk), Some(_)) = (risk, &confirmed) {
             // no press like this rides on the consent of the one before: that may have been for another sum or another day
-            self.ask_consent(risk, self.task.book.times(risk), control, Some(Seen { stakes, pressed, read: stakes::of })).await?;
+            self.ask_consent(risk, self.task.book.times(risk), control, confirmed).await?;
         } else if let Verdict::Ask(risk, times) = guard::judge(risk, &self.record) {
             // "Öde" says itself what it does, and he sees how much
-            let around = pressed.filter(|_| risk == Risk::Pay).and_then(|pressed| Some(Seen { stakes: stakes::around(pressed.name, pressed.object, &self.now)?, pressed, read: stakes::around })).filter(|seen| seen.stakes.is_money);
+            let around = pressed.filter(|_| risk == Risk::Pay).map(|pressed| Seen { stakes: stakes::around(pressed.name, pressed.object, &self.now), above: Vec::new(), pressed, read: stakes::around }).filter(Seen::is_money);
             self.ask_consent(risk, times + self.task.book.times(risk), control, around).await?;
         }
         // he may have stopped it while the control was looked for
@@ -107,13 +131,13 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
     async fn hold_to(&mut self, seen: &Seen<'_>) -> Result<(), Stop> {
         let read = |screen: &Screen| (seen.read)(seen.pressed.name, seen.pressed.object, screen);
         let later = read(&self.glance().await?);
-        if later.as_ref() == Some(&seen.stakes) {
+        if later == seen.stakes {
             return Ok(());
         }
         // perhaps only a clock runs down there
         tokio::time::sleep(A_SECOND_LATER).await;
         let now = self.glance().await?;
-        if seen.stakes.still_hold(later.as_ref(), read(&now).as_ref()) {
+        if seen.stakes.as_ref().is_some_and(|stakes| stakes.still_hold(later.as_ref(), read(&now).as_ref())) {
             return Ok(());
         }
         self.now = now;
@@ -151,13 +175,13 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         }
         let page = self.heading();
         let goal = self.task.book.goal();
-        let page_says = seen.as_ref().map(|seen| seen.stakes.text());
-        // "Öde" may be the name of a page, too, and then whoever judges may say so
-        let is_his = seen.as_ref().is_some_and(|seen| seen.stakes.is_money && stakes::confirms(seen.pressed.name));
+        let page_says = seen.as_ref().map(Seen::text);
+        let whose = seen.as_ref().map_or(Whose::Judged, Seen::whose);
+        let is_his = whose == Whose::His;
         let question = Question { risk, times, owner: self.task.words, people: &self.people, part: &goal, app: &self.now.app, page: &page, control, written: &self.written, trail: &self.trail, page_says: page_says.as_deref(), is_his };
         // he may have gone on by himself while the line was gone, so nothing is done for good without his yes, and with it once more
         let is_new_ground = self.task.book.is_after_break() && !risk.may_be_repeated() && risk != Risk::Security;
-        let step = match is_new_ground {
+        let step = match is_new_ground || whose == Whose::HisUnlessHarmless {
             true => self.task.consent.ask_unless_harmless(&question, self.task.book.answer()).await?,
             false => self.task.consent.find(&question, self.task.book.answer()).await?,
         };
@@ -225,9 +249,27 @@ impl<'a> Pressed<'a> {
 
 /// What the page says that he is asked about, and how it is read again afterwards.
 pub(super) struct Seen<'a> {
-    stakes: Stakes,
+    stakes: Option<Stakes>,
+    /// Sums that stood further up on the page.
+    above: Vec<String>,
     pressed: Pressed<'a>,
-    read: fn(&str, Option<ObjectRef>, &Screen) -> Option<Stakes>,
+    read: Reading,
+}
+
+type Reading = fn(&str, Option<ObjectRef>, &Screen) -> Option<Stakes>;
+
+impl Seen<'_> {
+    fn is_money(&self) -> bool {
+        !self.above.is_empty() || self.stakes.as_ref().is_some_and(|stakes| stakes.is_money)
+    }
+
+    fn whose(&self) -> Whose {
+        if self.above.is_empty() { self.stakes.as_ref().map_or(Whose::Judged, |stakes| stakes.whose) } else { Whose::His }
+    }
+
+    fn text(&self) -> String {
+        self.above.iter().cloned().chain(self.stakes.as_ref().map(Stakes::text)).collect::<Vec<_>>().join(" · ")
+    }
 }
 
 /// Between two looks that tell a clock from a sum.
