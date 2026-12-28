@@ -1130,7 +1130,7 @@ final class Assistant {
             // the last question may have expired on the Mac, which does not say so
             guard phase == .working || phase == .asking, let asked = message.inquiry else { return }
             settle(nil)
-            put(asked)
+            inquire(asked)
         case .order:
             // planned work comes without a request, whatever the app is doing
             guard phase == .working || message.task == nil || message.task == job?.id else { return }
@@ -1377,7 +1377,31 @@ final class Assistant {
         self.inquiry = inquiry
         show(.asking, inquiry.question)
         let content = inquiry.content.trimmingCharacters(in: ["."])
-        Task { await mouth.say("\(inquiry.place). \(content). \(inquiry.question)") }
+        asking = Task { await mouth.say("\(inquiry.place). \(content). \(inquiry.question)") }
+    }
+
+    /// The question being said, and what follows if he does not answer.
+    @ObservationIgnored private var asking: Task<Void, Never>?
+    @ObservationIgnored private var reminder: Task<Void, Never>?
+
+    /// Puts a question for whose answer the Mac waits only for a while, and once more if he says nothing. The microphone is closed as long as it
+    /// stands there: whoever begins to speak ends it.
+    fileprivate func inquire(_ inquiry: Inquiry) {
+        put(inquiry)
+        let start = ContinuousClock.now
+        reminder?.cancel()
+        reminder = Task { [asking] in
+            await asking?.value
+            guard let due = Reminder.due(spoken: .now - start) else { return }
+            try? await Task.sleep(until: start + due)
+            guard !Task.isCancelled, phase == .asking, self.inquiry?.id == inquiry.id else { return }
+            island.askOnceMore()
+            Nudge.waits()
+            // what he listens to is not talked into, and he has felt it
+            let isOtherSoundPlaying = AVAudioSession.sharedInstance().isOtherAudioPlaying
+            link.send(.note("asked once more, \(isOtherSoundPlaying ? "without a word, because something else is playing" : "aloud")"))
+            if !isOtherSoundPlaying { await mouth.say(inquiry.question) }
+        }
     }
 
     fileprivate func show(_ phase: Phase, _ text: String) {
@@ -1445,8 +1469,9 @@ extension Assistant {
             show(.working, "WhatsApp açılıyor")
             mouth.holdBreath()
             try? await Task.sleep(for: .seconds(4))
-            put(Inquiry(question: "Göndereyim mi?", place: "Ali, WhatsApp", content: "Yarın akşam yedide sizde oluruz, gelirken bir şey getirelim mi?", yes: "Gönder", no: "Vazgeç"))
-            try? await Task.sleep(for: .seconds(25))
+            inquire(Inquiry(question: "Göndereyim mi?", place: "Ali, WhatsApp", content: "Yarın akşam yedide sizde oluruz, gelirken bir şey getirelim mi?", yes: "Gönder", no: "Vazgeç"))
+            // long enough to be asked once more
+            try? await Task.sleep(for: .seconds(35))
             stop()
         }
     }
