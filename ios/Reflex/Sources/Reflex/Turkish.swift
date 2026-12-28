@@ -105,6 +105,19 @@ public struct Turkish: Sendable {
         text = text.replacing(/((?:[Kk]od|[Şş]ifre|PIN|[Pp]in)\p{L}*:?\s)(\d{4,8})(?!\d)/) { "\($0.1)\(digits(String($0.2)))" }
         // a telephone number in the groups people say it in
         text = text.replacing(/\b0(\d{3})\s?(\d{3})\s?(\d{2})\s?(\d{2})\b/.wordBoundaryKind(.simple)) { "sıfır \($0.1), \($0.2), \($0.3), \($0.4)" }
+        // any country's, with a plus or a leading nought, read group by group as written
+        text = text.replacing(/(^|[^\d+])(\+\d{1,3}(?:[ \-]\d{2,7})+|0\d{2,3}(?:[ \-]\d{2,7})+|\+\d{7,15})(?!\d)/) { match in
+            let groups = match.2.split(whereSeparator: { $0 == " " || $0 == "-" }).map(String.init)
+            let digits = groups.joined().filter(\.isNumber).count
+            guard (7...15).contains(digits) else { return String(match.0) }
+            return match.1 + groups.map { group in
+                var group = group, said: [String] = []
+                if group.hasPrefix("+") { said.append("artı"); group.removeFirst() }
+                while group.hasPrefix("0") { said.append("sıfır"); group.removeFirst() }
+                if !group.isEmpty { said.append(words(Int(group) ?? 0)) }
+                return said.joined(separator: " ")
+            }.joined(separator: ", ")
+        }
         // a date: 29.12.2026
         text = text.replacing(/\b(0?[1-9]|[12]\d|3[01])\.(0?[1-9]|1[0-2])\.((?:19|20)\d\d)\b/.wordBoundaryKind(.simple)) { "\(Int($0.1) ?? 0) \(months[(Int($0.2) ?? 1) - 1]) \($0.3)" }
         text = text.replacing(/([₺€$£])\s?(\d+(?:\.\d{3})*(?:,\d+)?)/) { "\($0.2) \($0.1)" }
@@ -119,9 +132,12 @@ public struct Turkish: Sendable {
         }
         text = text.replacing(/(\d+),(\d\d)\s?(₺|TL|€|\$|£)(['’](\p{L}+))?/) { match in
             let (whole, part) = coins[String(match.3)] ?? ("", "")
+            // a nought half is not said, and the ending follows the word that remains
+            if Int(match.2) == 0 { return "\(match.1) \(whole)\(ending(match.4, match.5, unit: String(match.3), word: whole))" }
+            if Int(match.1) == 0 { return "\(Int(match.2) ?? 0) \(part)\(ending(match.4, match.5, unit: String(match.3), word: part))" }
             return "\(match.1) \(whole) \(Int(match.2) ?? 0) \(part)\(ending(match.4, match.5, unit: String(match.3), word: part))"
         }
-        text = text.replacing(/(\d)\s?(₺|TL|€|\$|£|km\/s|km|m²|cm|mm|m|kg|gr|g|dk|sn|sa|GB|MB|TB|kWh)(['’](\p{L}+))?(?![\p{L}\d])/) {
+        text = text.replacing(/(\d)\s?(₺|TL|€|\$|£|km\/sa|km\/s|m\/s|m2|km|m²|cm|mm|m|kg|gr|g|dk|sn|sa|GB|MB|TB|kWh)(['’](\p{L}+))?(?![\p{L}\d])/) {
             "\($0.1) \(units[String($0.2)] ?? String($0.2))\(ending($0.3, $0.4, unit: String($0.2), word: units[String($0.2)] ?? ""))"
         }
         text = text.replacing(/(\d)G(?![\p{L}\d])/) { "\($0.1) ge" }
@@ -131,10 +147,26 @@ public struct Turkish: Sendable {
         text = text.replacing(/(\d)\s?[-–]\s?(\d[\d.:]*)(?=\s+aras)/) { "\($0.1) ile \($0.2)" }
         text = text.replacing(/(\d)[-–](\d)/) { "\($0.1) \($0.2)" }
         text = text.replacing(/(^|\s)[-−–](\d)/) { "\($0.1)eksi \($0.2)" }
+        text = text.replacing(/(^|[\s(])\+(\d)/) { "\($0.1)artı \($0.2)" }
         text = text.replacing(/(\d+)\s?°C?/) { "\($0.1) derece" }
+        // a version only after sürüm, iOS, macOS or a word with an inner capital, and never with an apostrophe
+        // ending after it: "Saat 13.05" and "Alarm 07.00'de" stay times
+        text = text.replacing(/(^|[^\p{L}])(\p{L}+)\s(\d+(?:\.\d+)+)(?!\.\d|['’]\p{L})/) { match in
+            let word = String(match.2)
+            guard word.lowercased() == "sürüm" || word == "iOS" || word == "macOS"
+                || word.dropFirst().contains(where: \.isUppercase) else { return String(match.0) }
+            return "\(match.1)\(word) \(match.3.split(separator: ".").map(number).joined(separator: " nokta "))"
+        }
+        // a day and month with no year is a date only when the day cannot be an hour: 29.12'de, but 07.05'te is a time
+        text = text.replacing(/(^|[^\d.,])(2[4-9]|3[01])\.(0?[1-9]|1[0-2])(['’](\p{L}+))?(?!\.\d|\d)/) { match in
+            var month = months[(Int(match.3) ?? 1) - 1]
+            let said = ending(match.4, match.5, unit: "", word: month)
+            if month.hasSuffix("k"), let first = said.first, "aeıioöuü".contains(first) { month = String(month.dropLast()) + "ğ" }
+            return "\(match.1)\(Int(match.2) ?? 0) \(month)\(said)"
+        }
         // a time: 07.00, 15:30, with the ending of its case
-        text = text.replacing(/(^|[^\d.,])([01]?\d|2[0-3])[.:]([0-5]\d)(['’]\p{L}+)?(?![.:]?\d)/) { match in
-            guard let hour = Int(match.2), let minute = Int(match.3) else { return String(match.0) }
+        text = text.replacing(/(^|[^\d.,])([01]?\d|2[0-3]|24)[.:]([0-5]\d)(['’]\p{L}+)?(?![.:]?\d)/) { match in
+            guard let hour = Int(match.2), let minute = Int(match.3), hour < 24 || minute == 0 else { return String(match.0) }
             return match.1 + clock(hour, minute, ending: match.4.map { String($0.dropFirst()) } ?? "")
         }
         text = text.replacing(/(\d+),(\d+)/) { "\(number($0.1)) virgül \($0.2.hasPrefix("0") ? digits(String($0.2)) : number($0.2))" }
@@ -154,24 +186,29 @@ public struct Turkish: Sendable {
             .replacing(/((?:[Kk]od|[Şş]ifre|PIN|[Pp]in)\p{L}*:?\s)(\d{4,8})(?!\d)/) { "\($0.1)\(digits(String($0.2)))" }
     }
 
-    /// The ending written after TL or its sign fits "te le", not the word said: "500 TL'ye" is liraya, and after the
-    /// coins kuruşa. Other units keep theirs as written.
+    /// The ending written after a unit fits how the unit is spelled, not the word said: "500 TL'ye" is liraya, after the
+    /// coins kuruşa, "3 km'de" kilometrede. The apostrophe falls away and the ending follows the word said.
     private static func ending(_ written: Substring?, _ letters: Substring?, unit: String, word: String) -> String {
-        guard let written, let letters else { return "" }
-        guard unit == "TL" || unit == "₺" else { return String(written) }
+        guard let written, let letters, let lastVowel = word.last(where: { "aeıioöuü".contains($0) }) else { return written.map(String.init) ?? "" }
         var ending = String(letters)
-        // kuruş ends in a consonant, so the buffer letter of TL'ye, TL'yi, TL'nin and TL'si falls away
-        if word == "kuruş" {
+        if let last = word.last, !"aeıioöuü".contains(last) {
+            // the word said ends in a consonant, so the buffer letter of TL'ye, TL'yi, TL'nin and TL'si falls away
             if ending.hasPrefix("y") || ["nın", "nin", "nun", "nün"].contains(ending) { ending.removeFirst() }
             else if ending.hasPrefix("s"), ending.count == 2 || "ynd".contains(ending.dropFirst(2).first ?? " ") { ending.removeFirst() }
-            if ending.hasPrefix("d") { ending = "t" + ending.dropFirst() }
-            if ending.hasPrefix("c") { ending = "ç" + ending.dropFirst() }
+            if "fstkçşhp".contains(last) {
+                if ending.hasPrefix("d") { ending = "t" + ending.dropFirst() }
+                if ending.hasPrefix("c") { ending = "ç" + ending.dropFirst() }
+            }
         }
-        // the vowels follow the word said: lira takes a and ı, kuruş a and u; a final ki stays ki
-        let high: Character = word == "kuruş" ? "u" : "ı"
+        // and one that ends in a vowel needs the buffer letter: 12 kg'ı is kiloyu, 5 km'in kilometrenin
+        else if let first = ending.first, "aeıioöuü".contains(first) { ending = (ending.hasSuffix("n") ? "n" : "y") + ending }
+        // the vowels follow the word said; a final ki stays ki
+        // saat is said with a front ending: saatte, saati
+        let low: Character = word.hasSuffix("saat") ? "e" : "aıou".contains(lastVowel) ? "a" : "e"
+        let high: Character = word.hasSuffix("saat") ? "i" : "aı".contains(lastVowel) ? "ı" : "ei".contains(lastVowel) ? "i" : "ou".contains(lastVowel) ? "u" : "ü"
         let tail = ending.hasSuffix("ki") && ending.count > 2 ? "ki" : ""
         let body = tail.isEmpty ? ending : String(ending.dropLast(2))
-        return String(body.map { "ae".contains($0) ? "a" : "ıiuü".contains($0) ? high : $0 }) + tail
+        return String(body.map { "ae".contains($0) ? low : "ıiuü".contains($0) ? high : $0 }) + tail
     }
 
     private static let abbreviations = [
@@ -180,20 +217,36 @@ public struct Turkish: Sendable {
     ]
     private static let coins = ["₺": ("lira", "kuruş"), "TL": ("lira", "kuruş"), "€": ("avro", "sent"), "$": ("dolar", "sent"), "£": ("sterlin", "peni")]
     private static let units = [
-        "₺": "lira", "TL": "lira", "€": "avro", "$": "dolar", "£": "sterlin", "km/s": "kilometre saatte", "km": "kilometre", "m²": "metrekare", "m": "metre",
+        "₺": "lira", "TL": "lira", "€": "avro", "$": "dolar", "£": "sterlin", "km/sa": "kilometre saatte", "km/s": "kilometre saatte",
+        "m/s": "metre saniyede", "km": "kilometre", "m2": "metrekare", "m²": "metrekare", "m": "metre",
         "cm": "santimetre", "mm": "milimetre", "kg": "kilo", "gr": "gram", "g": "gram", "sa": "saat", "dk": "dakika", "sn": "saniye", "GB": "gigabayt",
         "MB": "megabayt", "TB": "terabayt", "kWh": "kilovat saat",
     ]
 
-    /// "yedi buçukta", "on dört otuzda", "on üç sıfır beş"
+    /// "yedi buçukta", "on dört otuzda", "on üç sıfır beş", "gece on iki buçukta", "gece yarısında"
     private static func clock(_ hour: Int, _ minute: Int, ending: String) -> String {
-        if minute == 0 { return words(hour) + ending }
-        if minute == 30, (1...12).contains(hour) {
-            // "otuzda" becomes "buçukta", "otuza" becomes "buçuğa"
-            if let softened = ["a": "ğa", "u": "ğu", "un": "ğun"][ending] { return words(hour) + " buçu" + softened }
-            return words(hour) + " buçuk" + (["da": "ta", "dan": "tan"][ending] ?? ending)
+        if minute == 0 {
+            guard hour == 0 || hour == 24 else { return words(hour) + ending }
+            // what was written fits "sıfır" or "dört": 24.00'te is yarısında, 24.00'e yarısına, 00.00'ın yarısının
+            var said = String(ending.map { ["e": "a", "i": "ı", "ö": "o", "ü": "u"][$0] ?? $0 })
+            if said.hasPrefix("y") { said.removeFirst() }
+            if said.hasPrefix("t") { said = "d" + said.dropFirst() }
+            return "gece yarısı" + (said.isEmpty || said.hasPrefix("n") ? said : "n" + said)
         }
-        return words(hour) + (minute < 10 ? " sıfır " : " ") + words(minute) + ending
+        let said = hour == 0 ? "gece on iki" : words(hour)
+        if minute == 30, hour <= 12 {
+            // "otuzda" becomes "buçukta", "otuza" becomes "buçuğa", "otuzunda" buçuğunda
+            guard let first = ending.first else { return said + " buçuk" }
+            if "aeıioöuü".contains(first) { return said + " buçuğ" + ending }
+            if first == "s" || (first == "y" && ending.dropFirst().first.map { "aeıioöuü".contains($0) } == true) {
+                return said + " buçuğ" + ending.dropFirst()
+            }
+            if first == "y" { return said + " buçuk" + ending.dropFirst() }
+            if first == "d" { return said + " buçukt" + ending.dropFirst() }
+            if first == "c" { return said + " buçukç" + ending.dropFirst() }
+            return said + " buçuk" + ending
+        }
+        return said + (minute < 10 ? " sıfır " : " ") + words(minute) + ending
     }
 
     /// A number in words, or its digits one by one where it is too long or begins with a nought.
