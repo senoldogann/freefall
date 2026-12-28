@@ -14,12 +14,11 @@ struct OwnKeyTests {
         #expect(OwnKeyState.money(cents) == shown)
     }
 
-    @Test("the steps rise, and a usual request fits in the smallest of them")
+    @Test("the steps rise, and reaching one ends the request without undoing what was done")
     func steps() {
         #expect(OwnKeyLimits.request == OwnKeyLimits.request.sorted())
         #expect(OwnKeyLimits.day == OwnKeyLimits.day.sorted())
-        #expect(OwnKeyLimits.usualRequest < OwnKeyLimits.request[0])
-        #expect(state(hasKey: false).limitsNote == "Bir istek genelde 0,05 $ tutar.")
+        #expect(state(hasKey: false).limitsNote == "Sınıra ulaşan istek orada biter; o ana kadar yapılanlar yapılmış kalır.")
     }
 
     @Test("without a key the page says what it is for, what it costs, and where it lies")
@@ -29,6 +28,7 @@ struct OwnKeyTests {
         #expect(page.cost == "Kullandıkça Anthropic hesabından ödersin.")
         #expect(page.keyPlace == "Anahtar yalnızca bu telefonda durur. Yazdığını bir daha göstermem.")
         #expect(!page.isWorking)
+        #expect(page.consoleLine == "Anahtar Claude Console'da yapılır; orada da harcama sınırı koyabilirsin.")
     }
 
     @Test("with a key the page says whether it works and what today has cost")
@@ -71,7 +71,7 @@ struct OwnKeyTests {
     @Test("what goes where is said straight, and never by way of the Mac")
     func facts() {
         let facts = state().facts
-        #expect(facts.map(\.text) == ["Sayfayı okurken yazılar telefondan doğrudan Anthropic'e gider. Parola, kart ve kodları göndermem."])
+        #expect(facts.map(\.text) == ["Söylediklerin ve okuduğum sayfalardaki yazılar telefondan doğrudan Anthropic'e gider. Parola, kart ve kodları göndermem."])
         #expect(!facts.contains { $0.text.contains("Mac") })
     }
 }

@@ -40,6 +40,7 @@ public struct OwnKeyScreen: View {
                 WaitingRow("Anahtarı kontrol ediyorum")
             } else {
                 SecretRow("API anahtarı", text: $key)
+                ButtonRow(RowLabel("Anahtar al").detail(state.consoleLine), action: actions.openConsole)
             }
         }
     }

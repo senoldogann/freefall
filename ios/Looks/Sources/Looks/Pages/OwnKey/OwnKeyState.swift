@@ -1,12 +1,10 @@
-/// The steps the owner can choose his limits from, in cents, and what a request usually costs. Placeholder amounts until the
-/// owner has felt real ones; they are changed here only.
+/// The steps the owner can choose his limits from, in cents. Placeholder amounts until the owner has felt real ones; they are
+/// changed here only.
 public enum OwnKeyLimits {
     /// For one request.
     public static let request = [10, 25, 50, 100]
     /// For one day.
     public static let day = [100, 250, 500, 1_000]
-    /// What one request usually costs, so that the steps mean something.
-    public static let usualRequest = 5
 }
 
 /// All that the page "Kendi anahtarın" shows, as a plain value. The key itself is never in here: while it is typed it lives in
@@ -72,7 +70,7 @@ public struct OwnKeyState: Equatable, Sendable {
 
     /// What is wrong and what the owner can do about it.
     var troubleWords: String? {
-        switch trouble {
+        return switch trouble {
         case nil: nil
         case .refused: hasKey ? "Anthropic bu anahtarı kabul etmedi. Anahtarı silip yenisini yaz." : "Anthropic bu anahtarı kabul etmedi. Doğrusunu yazıp yeniden dene."
         case .noCredit: "Anthropic hesabında para kalmadı, para yüklemen gerek."
@@ -81,12 +79,15 @@ public struct OwnKeyState: Equatable, Sendable {
         }
     }
 
-    /// What choosing the steps means, beside them.
-    var limitsNote: String { "Bir istek genelde \(Self.money(OwnKeyLimits.usualRequest)) tutar." }
+    /// What reaching a limit means, beside the steps.
+    var limitsNote: String { "Sınıra ulaşan istek orada biter; o ana kadar yapılanlar yapılmış kalır." }
+
+    /// Where a key is made, while there is none.
+    var consoleLine: String { "Anahtar Claude Console'da yapılır; orada da harcama sınırı koyabilirsin." }
 
     /// What goes where.
     var facts: [Fact] {
-        [Fact(.globe, "Sayfayı okurken yazılar telefondan doğrudan Anthropic'e gider. Parola, kart ve kodları göndermem.")]
+        [Fact(.globe, "Söylediklerin ve okuduğum sayfalardaki yazılar telefondan doğrudan Anthropic'e gider. Parola, kart ve kodları göndermem.")]
     }
 
     struct Fact: Equatable, Identifiable {
@@ -120,17 +121,20 @@ public struct OwnKeyActions {
     /// Checks the key that was typed, and keeps it.
     let keepKey: () -> Void
     let dropKey: () -> Void
+    /// Opens the Claude Console, where a key is made. What exactly opens is the app's to decide.
+    let openConsole: () -> Void
     /// The chosen step, in cents.
     let setRequestLimit: (Int) -> Void
     let setDayLimit: (Int) -> Void
 
-    public init(keepKey: @escaping () -> Void, dropKey: @escaping () -> Void, setRequestLimit: @escaping (Int) -> Void, setDayLimit: @escaping (Int) -> Void) {
+    public init(keepKey: @escaping () -> Void, dropKey: @escaping () -> Void, openConsole: @escaping () -> Void, setRequestLimit: @escaping (Int) -> Void, setDayLimit: @escaping (Int) -> Void) {
         self.keepKey = keepKey
         self.dropKey = dropKey
+        self.openConsole = openConsole
         self.setRequestLimit = setRequestLimit
         self.setDayLimit = setDayLimit
     }
 
     /// For a picture, which nobody can press.
-    public static let none = OwnKeyActions(keepKey: {}, dropKey: {}, setRequestLimit: { _ in }, setDayLimit: { _ in })
+    public static let none = OwnKeyActions(keepKey: {}, dropKey: {}, openConsole: {}, setRequestLimit: { _ in }, setDayLimit: { _ in })
 }
