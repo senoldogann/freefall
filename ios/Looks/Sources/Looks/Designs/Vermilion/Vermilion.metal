@@ -15,7 +15,7 @@
     float press = 0.90 + 0.10 * smoothstep(0.80, 0.99, distance) - 0.16 * pow(noise(position * 0.42), 3.0) - 0.10 * (clouds(at * 2.4) - 0.4);
     half3 sun = mix(red.rgb, red.rgb * half3(0.86, 0.66, 0.62), half(smoothstep(0.6, -1.0, at.y) * 0.55));
     float cover = disc * clamp(press, 0.0, 1.0);
-    // three bands of mist, wider toward the horizon
+    // four bands of mist, wider toward the horizon
     float mist = 0;
     for (int index = 0; index < 4; index++) {
         float own = float(index);

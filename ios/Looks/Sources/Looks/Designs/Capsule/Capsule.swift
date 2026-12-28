@@ -1,15 +1,14 @@
 import SwiftUI
 
 public extension Look {
-    /// Buzlu beyaz kapsül, içeride yanan bir halka.
     static let capsule = Look(
         id: "capsule",
         name: "Kapsül",
         motto: "Buzlu beyaz kapsül, içeride yanan bir halka.",
         palette: KitPalette.paper(ground: 0xF4F5F7, page: 0xFFFFFF, card: 0xFFFFFF, signal: 0xB4531A, signalText: 0x8A3E12, glow: 0xFF9A5C, alert: .red, deep: 0x8A3E12),
-        type: .kit(display: .rounded),
+        type: .usual(reading: .sanFrancisco, display: .rounded),
         corners: Corners(style: .round, chip: 20, button: 26, control: 28, card: 32, island: 16),
-        motion: .kit(),
+        motion: .kit,
         glyphs: .phosphor,
         surface: .glass,
         titleBar: .own,

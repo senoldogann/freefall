@@ -438,6 +438,39 @@ async fn no_picture_of_a_page_with_a_hidden_number() {
     }
 }
 
+/// "13:30" was looked for after the press, and stood in "13:30 was just given to somebody else": he would have been told that he has the time.
+#[tokio::test(start_paused = true)]
+async fn what_the_app_says_is_gone_is_not_taken_for_done() {
+    let scene = "== fi.pano Pano\n# saat\ntitle Saat seç\n[!dolu] button 13:30 -> pick\nbutton Değişikliği onayla -> +dolu\n[dolu] text 13:30 az önce başka bir hastaya verildi. Lütfen başka bir saat seç.\n[dolu] off 13:30, dolu\nbutton 14:15 -> !14:15\n";
+    let world = World::staged(Scene::read(scene), &[], &[], Pace { answer: Duration::from_millis(12), blank: Duration::ZERO });
+    let mut team = Team::new(&["open \"Pano\"", "tap \"13:30\"", "tap \"Değişikliği onayla\"", "expect \"13:30\"", "done \"13:30'a aldım.\""], &["asked"]);
+    team.claude.then(&["tap \"14:15\"", "look"]);
+    team.claude.then(&["done \"14:15'e aldım.\""]);
+    let report = carry_out(&world, "Dişçiyi 13:30'a al", Vec::new(), &mut team).await;
+    assert!(team.claude.asked.get(1).is_some_and(|message| message.contains("the app says that it did not work") && message.contains("başka bir hastaya")), "{:?}, {:?}", report.outcome, team.claude.asked);
+    assert_eq!((world.facts(), report.outcome), (vec!["14:15".to_owned()], Outcome::Done("14:15'e aldım.".into())));
+}
+
+/// A message that somebody has sent him may read like one, too, and is only read here.
+#[tokio::test(start_paused = true)]
+async fn what_somebody_else_wrote_is_no_failure_of_the_app() {
+    let scene = "== net.whatsapp.WhatsApp WhatsApp\n# liste\ntitle Sohbetler\nbutton Ayşe -> ayşe\n# ayşe\nback Geri\ntitle Ayşe\ntext Olmadı, lütfen başka bir gün söyle\nfield Mesaj\n";
+    let world = World::staged(Scene::read(scene), &[], &[], Pace { answer: Duration::from_millis(12), blank: Duration::ZERO });
+    let mut team = Team::new(&["open \"WhatsApp\"", "tap \"Ayşe\"", "expect \"lütfen başka bir gün\"", "done \"Yazmış.\""], &["asked"]);
+    let report = carry_out(&world, "Ayşe başka gün istemiş mi bak", Vec::new(), &mut team).await;
+    assert_eq!((report.outcome, report.thoughts), (Outcome::Done("Yazmış.".into()), 1));
+}
+
+/// What he wrote himself may read like a failure once it stands in the talk.
+#[tokio::test(start_paused = true)]
+async fn his_own_words_are_no_failure_of_the_app() {
+    let scene = "== net.whatsapp.WhatsApp WhatsApp\n# ayşe\ntitle Ayşe\nfield Mesaj\n[Mesaj] button Gönder -> !sent; say {Mesaj}; clear\n";
+    let world = World::staged(Scene::read(scene), &[], &[], Pace { answer: Duration::from_millis(12), blank: Duration::ZERO });
+    let mut team = Team::new(&["open \"WhatsApp\"", "type \"Mesaj\" \"Yarın olmaz, lütfen başka bir gün söyle\"", "tap \"Gönder\"", "expect \"Yarın olmaz, lütfen başka bir gün söyle\"", "done \"Yazdım.\""], &["asked"]);
+    let report = carry_out(&world, "Ayşe'ye yarın olmaz, lütfen başka bir gün söyle yaz", Vec::new(), &mut team).await;
+    assert_eq!((world.facts(), report.outcome, report.thoughts), (vec!["sent".to_owned()], Outcome::Done("Yazdım.".into()), 1));
+}
+
 /// A mail whose heading had been there all along was taken for sent, while the app said below it that it was not.
 #[tokio::test(start_paused = true)]
 async fn what_stood_there_before_the_press_does_not_show_that_it_was_sent() {

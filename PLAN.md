@@ -13,8 +13,12 @@ line 3 is one day of his and runs beside it, and line 4 keeps its date, because 
 
 0. Long requests, before everything else (the owner, 2026-12-28, after some at the gym): "much too slow", and they have to be finished; that the time or the battery is told quickly
    is worth nothing to him. Two of them were cut off at exactly 25 looks, after 144 and 138 s. Of the 138 s went 47 to 25 thoughts, 36 to 14 pictures, 27 to four wheels. Built: whoever
-   gets on is not cut off, and the phone turns a wheel by itself (#179); the first request after a rest does not wait 8 s for the screen reader (`perf/one-reader`). Open: where the 2.5 s of a
-   picture go (the diary tells it from #179 on), then the same kind of request on the phone, before and after. And whether it is us that makes the phone stutter: measured, not guessed.
+   gets on is not cut off, and the phone turns a wheel by itself (#179); the first request after a rest does not wait 8 s for the screen reader (#182); a picture takes 0.5 instead of 1.9 s
+   inside the phone (#183). Where the time goes, counted on 30 long requests of the exam: ten thoughts each, 1.1 to 1.4 s a thought, half of them for one press and a look. Asking for several
+   presses at once was measured three times and is dropped: as many thoughts, twice as many refused lines. What helps is the way of a similar request from before: 56 instead of 123
+   thoughts (#195; waits for his yes to keep such requests for 90 days). Finishing: a thing in another amount was done twice or told as not done (#200), a booking that the app had confirmed was
+   not believed and one that it had refused was (#201), what was left out was not told (#199). Open: all of it on the phone, at home and on mobile data; when a time is gone and the next one is
+   taken, the check still looks for the old one; and whether it is us that makes the phone stutter: measured, not guessed.
 1. "Hey ajan" is sometimes not heard a second time after a result (the owner, 2026-12-27 02:39; everything else he tried that night worked, also
    right after the Wi-Fi was switched off: 0.4 s). Found in the phone's own log: Freefall gives the microphone back 1 s after its answer, and the
    listener of iOS runs without a break, but did not take his words for the phrase (research_notes/2026-12-26-apple.md, 7). Next: he says it ten times, then

@@ -1,15 +1,14 @@
 import SwiftUI
 
 public extension Look {
-    /// Koyu titanyum, dalga formu ve kare tuşlar.
     static let strip = Look(
         id: "strip",
         name: "Mekanik Şerit",
         motto: "Koyu titanyum, dalga formu ve kare tuşlar.",
         palette: KitPalette.night(ground: 0x1C1E22, page: 0x181A1E, card: 0x2A2D33, signal: 0xFF6A1A, signalText: 0xFFB086, alert: .amber, deep: 0xC2410C, onDeep: 0xFFFFFF, onSignal: 0x1C1E22),
-        type: .kit(display: .mono),
+        type: .usual(reading: .sanFrancisco, display: .mono),
         corners: Corners(style: .cut, chip: 6, button: 6, control: 8, card: 8, island: 10),
-        motion: .kit(),
+        motion: .kit,
         glyphs: .phosphor,
         surface: .solid,
         titleBar: .own,

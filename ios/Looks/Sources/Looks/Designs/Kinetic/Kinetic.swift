@@ -1,15 +1,14 @@
 import SwiftUI
 
 public extension Look {
-    /// Lacivert zeminde kobalt kontur çizgileri.
     static let kinetic = Look(
         id: "kinetic",
         name: "Kinetik Dalga",
         motto: "Lacivert zeminde kobalt kontur çizgileri.",
         palette: KitPalette.night(ground: 0x071428, page: 0x0A1B33, card: 0x10243F, signal: 0x60A5FA, signalText: 0xBFDBFE, alert: .amber, deep: 0x1D4ED8, onDeep: 0xFFFFFF, onSignal: 0x071428),
-        type: .kit(display: .wide),
+        type: .usual(reading: .sanFrancisco, display: .wide),
         corners: Corners(style: .smooth, chip: 14, button: 16, control: 20, card: 22, island: 14),
-        motion: .kit(),
+        motion: .kit,
         glyphs: .lucide,
         surface: .solid,
         titleBar: .own,
