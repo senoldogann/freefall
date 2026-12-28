@@ -588,7 +588,9 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
 
     fn report(&mut self, outcome: Outcome, thoughts: usize, is_out_of_date: bool) -> Report {
         self.glimpse_end();
-        Report { steps: std::mem::take(&mut self.steps), outcome, way: std::mem::take(&mut self.way), page: screen::render(&self.now), thoughts, is_out_of_date, gap: self.gap, apps: self.fresh_apps.take(), sources: std::mem::take(&mut self.sources) }
+        let (mut sources, mut known) = (std::mem::take(&mut self.sources), HashSet::new());
+        sources.retain(|source| known.insert(source.url.clone()));
+        Report { steps: std::mem::take(&mut self.steps), outcome, way: std::mem::take(&mut self.way), page: screen::render(&self.now), thoughts, is_out_of_date, gap: self.gap, apps: self.fresh_apps.take(), sources }
     }
 
     /// Carries out line after line as they come.
@@ -604,6 +606,8 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
         // what our app said, as long as nothing else came after it
         let mut said: Vec<String> = Vec::new();
         let mut is_question = false;
+        // the pages before this one are not from what was said
+        let mut first_page = self.sources.len();
         let mut explained: Vec<String> = Vec::new();
         loop {
             let line = tokio::select! {
@@ -623,6 +627,7 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
                 // the app has told everything there is to tell
                 if !said.is_empty() && self.task.book.missing().is_none() {
                     let text = said.join(" ");
+                    self.sources.drain(..first_page);
                     walk.end = Some(if is_question { Outcome::Answer(text) } else { Outcome::Done(text) });
                 }
                 return Ok(walk);
@@ -683,7 +688,10 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
                 Err(_) => {}
             }
             match next {
-                Ok(Next::Line) => said.clear(),
+                Ok(Next::Line) => {
+                    said.clear();
+                    first_page = self.sources.len();
+                }
                 Ok(Next::Said { text, is_question: asked }) => {
                     said.push(text);
                     is_question = asked;

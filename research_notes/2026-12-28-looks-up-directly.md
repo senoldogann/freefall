@@ -25,14 +25,15 @@ Pages on platform.claude.com/docs/en, read on 2026-12-28.
    agent that asked can still ask otherwise, which is a new question with a hold of its own.
 3. **What goes out**: the instructions, the day and the time, and the question as the agent wrote it. The day and the time are the phone's own, so they give away
    roughly its time zone. No `user_location`.
-4. **Only what Claude says after the search is told.** If the search failed, there is no answer, even if Claude goes on from memory: that would be told as if it had been
-   looked up.
+4. **Only what Claude says after a search that worked is told.** If it failed, or if Claude did not search at all, there is no answer: what he remembers would be told as
+   if it had been looked up. Sonnet 5.6 cannot be made to use a tool (`models/sonnet-5-6/migration-guide`), only told to.
 5. **An answer that breaks off is not asked for again**, unlike on the Mac: there it costs nothing and mends a program that has waited too long.
-6. **Held before**: everything read twice, 25,000 tokens for what the search brings, the search itself, and an answer of 4,000. On Sonnet 5.6 about $0.13. The examples of
-   the two pages have 6,039 and 10,682 tokens for a whole question; no page names a limit, so 25,000 is a guess. Afterwards `usage` counts. The second example
-   would cost $0.036.
+6. **Held before**: three rounds, the third for a second search that is wanted and refused. Each reads all that was before it and may write 2,000 tokens, because
+   `max_tokens` holds for each round and not for the question (`api/messages/create`). With 12,500 tokens for what the search brings, read twice, and the search itself
+   that is about $0.17 on Sonnet 5.6. The examples of the two pages have 6,039 and 10,682 tokens for a whole question; no page names a limit, so 12,500 is a guess.
+   More than three rounds, up to ten, would need Claude to go on asking for searches that are refused. Afterwards `usage` counts. The second example would cost $0.036.
 7. **The addresses** go along as `Found.sources` and end in `agent::Report.sources`: title and address of each page that was cited, each once, and only `http` and
-   `https`. The titles are words of strangers.
+   `https`. An answer that is told as it was found brings only its own; one that Claude puts together brings all he has read for the request. The titles are words of strangers.
 
 ## What would have to change for the app to use it
 
@@ -43,6 +44,6 @@ Pages on platform.claude.com/docs/en, read on 2026-12-28.
 
 ## To be looked at with the first real search
 
-- How many tokens it brings: `fresh`, `to_cache` and `from_cache` in the log line with `searches=1`. More than 25,000 means that more is counted than was held.
+- How many tokens it brings: `fresh`, `to_cache` and `from_cache` in the log line with `searches=1`. More than 35,000 in all may mean that more is counted than was held.
 - Whether Claude cites although his answer is one short sentence. If he does not, `sources=0` stands in the line "looked up on the internet".
 - Whether one search is enough, and how long it takes. On the Mac it is 4 s.

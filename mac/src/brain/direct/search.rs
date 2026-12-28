@@ -7,24 +7,27 @@ use tokio::sync::mpsc::unbounded_channel;
 use super::{ADDED, Direct, Heard, LEAST_ANSWER, attend, finished, most};
 use crate::brain::BrainError;
 use crate::brain::price::SEARCH;
-use crate::web::{Found, Source};
+use crate::web::{Found, Source, is_not_for_the_internet};
 
 /// None of 40 questions needed a second search (research_notes/2026-12-26-web.md), and whoever asked can still ask otherwise.
 const SEARCHES: u16 = 1;
+/// The server asks Claude anew after each search, and all of it is paid for each time: the search, the answer, and one more in between if Claude wants
+/// a second search, which is refused.
+const ROUNDS: u64 = SEARCHES as u64 + 2;
 /// So many tokens may come of a search. The page names no limit; its example and that of Google read 6,039 and 10,682 for a whole question. A guess
-/// until a real search shows it, with room for a second one that the server refuses, after which Claude reads everything again.
-const RESULTS: u64 = 25_000;
-/// Tokens for the thought, the search and two sentences.
-const LONGEST_FINDING: u64 = 4_000;
+/// until a real search shows it.
+const RESULTS: u64 = 12_500;
+/// Tokens for each round (platform.claude.com, api/messages/create, `max_tokens`): a thought and the search, or two sentences.
+const LONGEST_FINDING: u64 = 2_000;
 
 impl Direct {
     /// Everything but the question was said when this began, and nobody asks it anything else.
     pub async fn look_up(self, question: &str) -> Result<Found, BrainError> {
         let size = self.size + ADDED + most(question);
-        // Claude reads it all before the search and once more with what came of it
-        let read = 2 * size + RESULTS;
+        // each round reads all that was before it, and only the first one nothing of the search
+        let read = ROUNDS * (size + LONGEST_FINDING) + (ROUNDS - 1) * RESULTS;
         let cost = self.prices.question(read) + u64::from(SEARCHES) * SEARCH;
-        let held = self.purse.hold(cost, self.prices.answer(read), LEAST_ANSWER, LONGEST_FINDING).map_err(BrainError::Spent)?;
+        let held = self.purse.hold(cost, ROUNDS * self.prices.answer(read), LEAST_ANSWER, LONGEST_FINDING).map_err(BrainError::Spent)?;
         // from this version on Claude would search out of programs of its own, which is a second tool, unless it is told to do it directly
         let tool = WebSearchTool20260318::new().allowed_callers([AllowedCaller::Direct]).max_uses(i64::from(SEARCHES));
         let params = self.params(vec![MessageParam::user(question)], held.answer).add_tool(tool);
@@ -45,15 +48,21 @@ impl Direct {
     }
 }
 
-/// What Claude says after the last search, and the pages he has it from. If no search worked, what he says is not from the internet.
+/// What Claude says after the search, and the pages he has it from. Without one that worked, what he says is not from the internet.
 fn found(message: &Message) -> Result<Found, BrainError> {
-    let searches = || message.content.iter().filter_map(|block| if let ContentBlock::WebSearchToolResult(result) = block { Some(&result.content) } else { None });
-    if let Some(WebSearchToolResultBlockContent::Error(error)) = searches().next()
-        && !searches().any(|content| matches!(content, WebSearchToolResultBlockContent::Results(_)))
-    {
-        return Err(BrainError::Refused(format!("the search failed: {}", name(&error.error_code))));
-    }
-    let after = message.content.iter().rposition(|block| matches!(block, ContentBlock::WebSearchToolResult(_))).map_or(0, |at| at + 1);
+    let is_search = |block: &ContentBlock| matches!(block, ContentBlock::WebSearchToolResult(result) if matches!(result.content, WebSearchToolResultBlockContent::Results(_)));
+    let after = match message.content.iter().rposition(is_search) {
+        Some(at) => at + 1,
+        None => {
+            let failed = message.content.iter().find_map(|block| if let ContentBlock::WebSearchToolResult(result) = block { Some(why(&result.content)) } else { None });
+            match failed {
+                Some(why) => return Err(BrainError::Refused(format!("the search failed: {why}"))),
+                // he says that there is nothing to search for
+                None if message.content.iter().any(|block| matches!(block, ContentBlock::Text(block) if is_not_for_the_internet(&block.text))) => 0,
+                None => return Err(BrainError::Refused("this was answered without a search".into())),
+            }
+        }
+    };
     let mut found = Found { text: String::new(), sources: Vec::new() };
     for block in &message.content[after..] {
         let ContentBlock::Text(block) = block else { continue };
@@ -71,8 +80,11 @@ fn found(message: &Message) -> Result<Found, BrainError> {
 }
 
 /// Words that the server may write one day go into no log.
-fn name(code: &WebSearchToolResultErrorCode) -> &str {
-    if matches!(code, WebSearchToolResultErrorCode::Unknown(_)) { "unknown" } else { code.as_str() }
+fn why(content: &WebSearchToolResultBlockContent) -> &str {
+    match content {
+        WebSearchToolResultBlockContent::Error(error) if !matches!(error.error_code, WebSearchToolResultErrorCode::Unknown(_)) => error.error_code.as_str(),
+        _ => "unknown",
+    }
 }
 
 #[cfg(test)]
@@ -151,10 +163,13 @@ mod tests {
     /// $10 for a thousand.
     const ONE_SEARCH: u64 = 10_000_000;
 
-    /// What is held for this question to Sonnet but for its answer: everything read twice, what the search brings, and the search.
+    /// What is held for this question to Sonnet but for its answer: everything read three times, what the search brings twice, and the search.
     fn price_of(question: &str) -> u64 {
-        (2 * (most(RULES) + ADDED + most(question)) + RESULTS) * TOKEN + ONE_SEARCH
+        (3 * (most(RULES) + ADDED + most(question) + 2_000) + 2 * 12_500) * TOKEN + ONE_SEARCH
     }
+
+    /// The longest answer in all three rounds.
+    const LONGEST: u64 = 3 * 2_000 * 10_000;
 
     fn rich() -> Purse {
         Purse::new(Limits { request: DOLLAR, day: DOLLAR }, 0)
@@ -211,10 +226,25 @@ mod tests {
             assert_eq!(purse.used(), TOKENS, "the server does not count it");
         }
 
-        // it wanted one more than it may, and has its answer already
-        let again = [searches("srvtoolu_1"), brings("srvtoolu_1", json!([page("Fikstür", "https://ornek.example")])), searches("srvtoolu_2"), brings("srvtoolu_2", fails("max_uses_exceeded")), says("Maç cumartesi.", &[])];
-        let (client, _) = server(vec![ended(&again, "end_turn", 1)]).await;
-        assert_eq!(talk(client, &rich()).look_up(ASKED).await.expect("an answer").text, "Maç cumartesi.");
+        // it wanted one more than it may, before its answer or in the middle of it
+        let first = ("Fikstür", "https://ornek.example");
+        let (search, results) = (searches("srvtoolu_1"), brings("srvtoolu_1", json!([page(first.0, first.1)])));
+        let (more, refused) = (searches("srvtoolu_2"), brings("srvtoolu_2", fails("max_uses_exceeded")));
+        for (blocks, text) in [
+            (vec![search.clone(), results.clone(), more.clone(), refused.clone(), says("Maç cumartesi.", &[first])], "Maç cumartesi."),
+            (vec![search, results, says("Maç cumartesi. ", &[first]), more, refused, says("Rakip Göztepe.", &[])], "Maç cumartesi. Rakip Göztepe."),
+        ] {
+            let (client, _) = server(vec![ended(&blocks, "end_turn", 1)]).await;
+            let found = talk(client, &rich()).look_up(ASKED).await.expect("an answer");
+            assert_eq!((found.text.as_str(), found.sources.len()), (text, 1));
+        }
+    }
+
+    #[tokio::test]
+    async fn what_claude_only_remembers_is_not_told_as_looked_up() {
+        let (client, _) = server(vec![ended(&[says("Maç cumartesi.", &[])], "end_turn", 0)]).await;
+        let error = searcher(client, &rich()).look_up(ASKED.into()).await.expect_err("nobody searched");
+        assert!(matches!(&error, BrainError::Refused(why) if why == "this was answered without a search"), "{error}");
     }
 
     /// Whoever would be asked after the first one has a key that cannot be sent, so that no test reaches the real server.
@@ -242,7 +272,7 @@ mod tests {
         let (client, _) = server(vec![ended(&[says("-", &[])], "end_turn", 0)]).await;
         let purse = rich();
         let error = searcher(client, &purse).look_up("Ahmet'in maçı ne zaman?".into()).await.expect_err("nobody looks that up");
-        assert!(matches!(error, BrainError::Refused(_)), "{error}");
+        assert!(matches!(&error, BrainError::Refused(why) if why.contains("his own things")), "{error}");
         assert_eq!(purse.used(), TOKENS);
     }
 
@@ -254,7 +284,7 @@ mod tests {
         let error = searcher(client, &purse).look_up(ASKED.into()).await.expect_err("half an answer");
         assert!(matches!(error, BrainError::Stopped(_)) && error.trouble() == Trouble::Unreachable, "{error}");
         let said = asked.await.expect("asked")[0].json()["messages"][0]["content"].as_str().expect("words").to_owned();
-        assert_eq!(purse.used(), price_of(&said) + LONGEST_FINDING * 10_000, "all that was held, once");
+        assert_eq!(purse.used(), price_of(&said) + LONGEST, "all that was held, once");
 
         // the server does not go on by itself after a pause, and with one search there is none
         let (client, _) = server(vec![ended(&[searches("srvtoolu_1")], "pause_turn", 0)]).await;
@@ -263,7 +293,7 @@ mod tests {
 
     #[tokio::test]
     async fn without_enough_for_a_search_nobody_is_asked() {
-        let least = price_of(ASKED) + LEAST_ANSWER * 10_000;
+        let least = price_of(ASKED) + 3 * LEAST_ANSWER * 10_000;
         for (limits, before, span) in [(Limits { request: least - 1, day: DOLLAR }, 0, Span::Request), (Limits { request: DOLLAR, day: DOLLAR }, DOLLAR + 1 - least, Span::Day)] {
             let (client, asked) = server(Vec::new()).await;
             let purse = Purse::new(limits, before);
@@ -283,9 +313,9 @@ mod tests {
     #[test]
     fn what_the_pages_show_of_a_search_costs_less_than_what_is_held() {
         let prices = crate::brain::price::Prices::of(SONNET).expect("a price");
-        for (input, written, read, output) in [(6_039, 0, 0, 931), (10_682, 0, 0, 510), (105, 7_345, 7_123, 4_000)] {
+        for (input, written, read, output) in [(6_039, 0, 0, 931), (10_682, 0, 0, 510), (105, 7_345, 7_123, 6_000)] {
             let usage = json!({ "input_tokens": input, "cache_creation_input_tokens": written, "cache_read_input_tokens": read, "output_tokens": output, "server_tool_use": { "web_search_requests": 1 } });
-            assert!(prices.cost(&serde_json::from_value(usage).expect("numbers")) < price_of(ASKED) + LONGEST_FINDING * 10_000);
+            assert!(prices.cost(&serde_json::from_value(usage).expect("numbers")) < price_of(ASKED) + LONGEST);
         }
     }
 }

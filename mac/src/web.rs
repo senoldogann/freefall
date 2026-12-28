@@ -45,6 +45,11 @@ const LONGEST: Duration = Duration::from_secs(45);
 /// What the searcher writes in place of an answer, as it is told below.
 const NOT_FOR_THE_INTERNET: &str = "-";
 
+/// He may give a reason after it, against his instructions.
+pub(crate) fn is_not_for_the_internet(answer: &str) -> bool {
+    answer.split_whitespace().next().is_some_and(|first| first.trim_end_matches('.') == NOT_FOR_THE_INTERNET)
+}
+
 /// For Claude Code, in whose tool a second model reads the pages and writes the sentence.
 const BY_CLAUDE_CODE: &str = r#"You find things out on the internet for somebody who asked his phone and waits; every second counts. Search at once, with the mode "extended", and with this as the query: the few words that find it, in the language its pages are in, with the place and the date if they matter and everything it may be, such as league, cups, super cup and Europe for the next match, and after them, word for word: ". Türkçe, sesli okunacak tek kısa cümle yaz, en yeni bilgiyle; kaynak, parantez ve bağlantı yok." Then answer from what came. Search a second time only if nothing in it answers the question."#;
 
@@ -126,8 +131,7 @@ impl Searcher {
             let start = Instant::now();
             let Found { text, sources } = tokio::time::timeout(LONGEST, answer).await.map_err(|_| BrainError::Silent)??;
             info!(ms = start.elapsed().as_millis(), letters = text.len(), sources = sources.len(), "looked up on the internet");
-            // he may give a reason after it, against his instructions
-            if text.split_whitespace().next().is_some_and(|first| first.trim_end_matches('.') == NOT_FOR_THE_INTERNET) {
+            if is_not_for_the_internet(&text) {
                 return Err(BrainError::Refused("this is about somebody the owner knows or about his own things, and nobody looks that up".into()));
             }
             Ok(Found { text: text.split_whitespace().collect::<Vec<_>>().join(" "), sources })
