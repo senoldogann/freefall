@@ -941,7 +941,7 @@ async fn a_button_that_was_pressed_when_the_line_broke_is_not_pressed_again() {
     for faults in faults {
         let end = run(scenario, &faults, 0, false, &Lessons::default()).await;
         // he said no when he was asked to have it pressed once more, and that is what he hears
-        let is_told = end.has_worked || ["İzin vermediğin", "Olmadı", "Emin değilim"].iter().any(|words| end.text.contains(words));
+        let is_told = end.has_worked || ["Onayın olmadan", "Olmadı", "Emin değilim"].iter().any(|words| end.text.contains(words));
         assert!(end.world.facts().len() <= 1 && is_told && (!end.has_worked || end.world.facts().len() == 1), "{faults:?}: {:?}, and it said: {}", end.world.facts(), end.text);
         whole += usize::from(end.has_worked);
     }

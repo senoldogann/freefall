@@ -3,12 +3,13 @@
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
-use tokio::sync::{mpsc, oneshot, watch};
+use tokio::sync::{mpsc, watch};
 use tracing::{info, warn};
 
 use super::known::{From, Known};
+use super::question::{OpenQuestion, expired};
 use super::talk::{Guess, judge};
-use super::{BROKE_OFF, ServeError, Service, next, now, remember, shift};
+use super::{BROKE_OFF, ServeError, Service, next, now, shift};
 use crate::abilities;
 use crate::afar::{Afar, Reach};
 use crate::agent::{Agent, AgentError, Errand, Event, OrderReply, Outcome, Proof, Report, Start, Task};
@@ -20,7 +21,6 @@ use crate::core::action;
 use crate::core::catalog::Catalog;
 use crate::core::guard::{Limits, Mode};
 use crate::core::habit;
-use crate::core::inquiry::Inquiry;
 use crate::core::job::Alone;
 use crate::core::order::{self, Order};
 use crate::core::prompt;
@@ -279,7 +279,7 @@ impl Service {
             Some(Share { part, proof: Some(_), .. }) => Book::shut(&mut self.jobs, wish.id, wish.words, *part),
         };
         let task = Task { request: wish.request, words: wish.words, plans: &mut self.plans, layouts: &mut self.layouts, facts, before, atlas: self.keeper.maps.now(), told: &mut self.talk.told, his: self.keeper.his(), is_following, is_called: wish.is_called, known: lines, limits, consent, book, hands, web, stopped };
-        let mut open_question: Option<(Inquiry, oneshot::Sender<bool>)> = None;
+        let mut open_question: Option<OpenQuestion> = None;
         let mut open_order: Option<(String, OrderReply)> = None;
         let outcome = {
             let work = async {
@@ -302,10 +302,12 @@ impl Service {
                         info!("the owner is asked");
                         // dropped, it counts as not answered, and never as a yes
                         if let Some(app) = &app {
-                            open_question = Some((inquiry.clone(), reply));
+                            open_question = Some(OpenQuestion { inquiry: inquiry.clone(), reply });
                             tell(app, ToApp::Ask { inquiry });
                         }
                     }
+                    // a job goes on waiting for him, with the same question
+                    about = expired(&mut open_question) => if let Some(app) = app.as_ref().filter(|_| wish.share.is_none()) { tell(app, ToApp::Expired { about }) },
                     Some(Errand { id, order, reply }) = orders.recv() => match &app {
                         Some(app) if !app.knows(&order) => drop(reply.send(Err(order::OLD_APP.into()))),
                         None if order.names_somebody() => drop(reply.send(Err(order::NO_APP.into()))),
@@ -357,9 +359,11 @@ impl Service {
                             if let Some((_, reply)) = open_order.take_if(|(open, _)| *open == id) { let _ = reply.0.send(receipt); }
                         }
                         Some(FromApp::Settings { settings }) => self.choices.change(settings)?,
-                        Some(FromApp::Consent { about, is_given }) => if let Some((inquiry, reply)) = open_question.take_if(|(inquiry, _)| inquiry.id() == about) {
-                            self.approved.extend(remember::person(&inquiry).filter(|_| is_given));
-                            let _ = reply.send(is_given);
+                        Some(FromApp::Consent { about, is_given }) => if let Some(question) = open_question.take_if(|question| question.inquiry.id() == about) {
+                            match question.answer(is_given) {
+                                Ok(person) => self.approved.extend(person),
+                                Err(about) => if let Some(app) = app.as_ref().filter(|_| wish.share.is_none()) { tell(app, ToApp::Expired { about }) },
+                            }
                         },
                         Some(FromApp::Note { text }) => info!(text, "app note"),
                         Some(FromApp::Memory { correction }) => self.keeper.postponed.push(correction),

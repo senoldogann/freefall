@@ -37,6 +37,7 @@ const REASONS: &[(&str, &str)] = &[
     ("a card or account number or a code was hidden", "hidden_number"),
     ("this is Freefall itself", "closed"),
     ("the owner closed", "closed"),
+    ("and none came", "unanswered"),
     ("refused by the phone", "not_allowed"),
     ("the app says that it did not work", "app_says_no"),
     ("not an action line", "unreadable"),

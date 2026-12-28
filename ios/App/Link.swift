@@ -147,7 +147,7 @@ struct FromMac: Decodable {
     }
 
     enum Kind: String, Decodable {
-        case hello, ready, pong, known, working, look, ask, order, done, answer, failed, report, plans, memory, brains, notices, job, bell, introduction
+        case hello, ready, pong, known, working, look, ask, expired, order, done, answer, failed, report, plans, memory, brains, notices, job, bell, introduction
         #if DEBUG
         case rehearse
         #endif
@@ -170,6 +170,8 @@ struct FromMac: Decodable {
     let place: String?
     let content: String?
     let yes: String?
+    /// The `Inquiry.id` of a question for whose answer nobody waits any more.
+    let about: String?
     /// The number of an order.
     let id: String?
     let order: WireOrder?
@@ -195,7 +197,7 @@ struct FromMac: Decodable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case type, text, doing, task, nonce, proof, request, plans, notices, question, place, content, yes, id, order, rows, names, forgotten, used, providers, job, address, record, link
+        case type, text, doing, task, nonce, proof, request, plans, notices, question, place, content, yes, about, id, order, rows, names, forgotten, used, providers, job, address, record, link
         case hasWorked = "has_worked"
         case secureVersion = "secure_version"
     }
