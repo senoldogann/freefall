@@ -74,6 +74,7 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
             self.written.clear();
         }
         self.passed = std::mem::take(&mut self.passed).pressed(&self.now);
+        self.did_last = Some(Instant::now());
     }
 
     /// What was pressed when the line broke may have worked, whatever stands on it. And what a button takes may stand where nobody sees it any more.
@@ -82,12 +83,12 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         risk.or_else(|| self.task.book.was_pressed_last(control).then_some(Risk::React)).or_else(|| is_paid().then_some(Risk::Pay)).or_else(|| self.nothing_known(control).map(|_| Risk::Commit))
     }
 
-    /// Why nobody can say what a press of this name confirms, if it may be something. He reads it on his card, too.
-    fn nothing_known(&self, name: &str) -> Option<&'static str> {
+    /// Why nobody can say what a press of this name confirms, if it may be something, and who decides then. He reads it on his card, too.
+    fn nothing_known(&self, name: &str) -> Option<(&'static str, Whose)> {
         let is_unknown = || stakes::is_grave(name) && stakes::of(name, None, &self.now).is_none() && self.passed.taken_by(name, false, &self.now).is_empty();
         match () {
-            () if self.is_unfinished(name) => Some("sayfa hâlâ yükleniyor, tutarı göremedim"),
-            () if self.passed.is_hurried && is_unknown() => Some("sayfanın başını okuyamadım, orada bir tutar olabilir"),
+            () if self.is_unfinished(name) => Some(("sayfa hâlâ yükleniyor, tutarı göremedim", Whose::Judged)),
+            () if self.passed.is_hurried && is_unknown() => Some(("sayfanın başını okuyamadım, orada bir tutar olabilir", Whose::HisUnlessHarmless)),
             () => None,
         }
     }
@@ -259,7 +260,7 @@ pub(super) struct Seen<'a> {
     stakes: Option<Stakes>,
     /// Sums that stood further up, or on the page before.
     above: Vec<String>,
-    missing: Option<&'static str>,
+    missing: Option<(&'static str, Whose)>,
     pressed: Pressed<'a>,
     read: Reading,
 }
@@ -272,6 +273,9 @@ impl Seen<'_> {
     }
 
     fn whose(&self) -> Whose {
+        if let Some((_, whose)) = self.missing {
+            return whose;
+        }
         match &self.stakes {
             Some(stakes) if self.above.is_empty() || stakes.is_money => stakes.whose,
             _ if self.above.is_empty() => Whose::Judged,
@@ -280,7 +284,7 @@ impl Seen<'_> {
     }
 
     fn text(&self) -> String {
-        if let Some(missing) = self.missing {
+        if let Some((missing, _)) = self.missing {
             return missing.into();
         }
         self.above.iter().cloned().chain(self.stakes.as_ref().map(Stakes::text)).collect::<Vec<_>>().join(" · ")
