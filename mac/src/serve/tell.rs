@@ -52,8 +52,7 @@ impl Service {
         self.rang = None;
         self.called = None;
         self.is_paired = true;
-        // whoever wants no Mac says so once more
-        self.is_sent_away = false;
+        self.wanted = self.wanted.called();
         // first what he may be waiting for: what is remembered is long, and the way may be slow
         self.tell_last(Some(app));
         self.show_job(Some(app));

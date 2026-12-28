@@ -38,6 +38,7 @@ use crate::core::account::SignIn;
 use crate::core::catalog::Catalog;
 use crate::core::schedule::{self};
 use crate::core::screen::Screen;
+use crate::core::settings::Settings;
 use crate::core::words::fold;
 use crate::handover::Verdict;
 use crate::here::speaking;
@@ -112,7 +113,7 @@ pub async fn serve(udid: &str) -> Result<(), ServeError> {
         rehearsals: control::listen()?,
         habits: Habits::load(&seal)?,
         keeper: Keeper::load(&seal, thinker)?,
-        is_sent_away: choices.now().works_alone,
+        wanted: Wanted::by(&choices.now()),
         choices,
         lessons: mpsc::unbounded_channel(),
         last_habit: None,
@@ -147,7 +148,7 @@ pub async fn serve(udid: &str) -> Result<(), ServeError> {
     let mut was_missing = false;
     let mut brought_back: Option<Instant> = None;
     loop {
-        if service.is_sent_away && service.called.is_none() {
+        if service.wanted == Wanted::No && service.called.is_none() {
             open = None;
             service.stay_out().await?;
         }
@@ -249,6 +250,31 @@ fn now() -> DateTime {
     Zoned::now().datetime()
 }
 
+/// Whether the owner wants a Mac at all, as his app said last (`Settings::works_alone`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Wanted {
+    Yes,
+    No,
+    /// It was no, and the app has called since and not said yet why. Until it has nobody goes into the phone.
+    Unsaid,
+}
+
+impl Wanted {
+    fn by(settings: &Settings) -> Self {
+        if settings.works_alone { Self::No } else { Self::Yes }
+    }
+
+    /// The app is on the line.
+    fn called(self) -> Self {
+        if self == Self::No { Self::Unsaid } else { self }
+    }
+
+    /// It has gone again.
+    fn hung_up(self) -> Self {
+        if self == Self::Unsaid { Self::No } else { self }
+    }
+}
+
 struct Service {
     udid: String,
     way: Way,
@@ -276,8 +302,7 @@ struct Service {
     /// What is known about the owner.
     keeper: Keeper,
     choices: Choices,
-    /// The app has said that the phone works alone, and has not called since.
-    is_sent_away: bool,
+    wanted: Wanted,
     /// Habits come in from here when they are ready; nobody waits for them.
     lessons: (mpsc::UnboundedSender<Lesson>, mpsc::UnboundedReceiver<Lesson>),
     /// The habit that was used or learned last, in case it was the wrong one.
@@ -379,7 +404,7 @@ impl Service {
         let mut ticks = tokio::time::interval(TICK);
         ticks.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         loop {
-            if self.is_sent_away {
+            if self.wanted == Wanted::No {
                 self.take_leave(app.as_ref());
                 return Ok(End::SentAway);
             }
@@ -619,7 +644,9 @@ impl Service {
                         return Ok(End::Gone);
                     }
                     self.look_at_limit();
-                    self.is_sent_away |= self.is_unwanted(app.as_ref());
+                    if self.is_unwanted(app.as_ref()) {
+                        self.wanted = Wanted::No;
+                    }
                     if app.is_none() && self.rang.is_some_and(|at| at.elapsed() < TIME_TO_FIND) {
                         app = self.find_app(&mut phone).await?;
                         // it may have ended a rest with a call that nobody has answered, and does not call twice
