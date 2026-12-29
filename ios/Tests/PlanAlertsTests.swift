@@ -55,6 +55,26 @@ struct PlanAlertsTests {
         #expect(PlanAlert.plan(in: alert.id) == 12 && PlanAlert.plan(in: "something else") == nil)
     }
 
+    @Test("a touched notification without a due occurrence reports only what the plan book proves")
+    func touchedWithoutDue() {
+        let row = KeptPlans.Row(id: 12, task: "Deneme", when: "Her gün 08:00", slots: [])
+        let missed = KeptPlans.Trouble(plan: 12, at: "2026-12-29T08:00:00", task: "Deneme", isUncertain: false)
+        let uncertain = KeptPlans.Trouble(plan: 12, at: "2026-12-30T08:00:00", task: "Deneme", isUncertain: true)
+        let other = KeptPlans.Trouble(plan: 13, at: "2026-12-29T08:00:00", task: "Deneme", isUncertain: false)
+        let page = { (plans: [KeptPlans.Row], troubles: [KeptPlans.Trouble]) in
+            KeptPlans(plans: plans, due: [], troubles: troubles)
+        }
+
+        #expect(KeptPlans.touchStatus(12, in: nil) == .unreadable)
+        #expect(KeptPlans.touchStatus(12, in: page([row], [])) == .notPending)
+        #expect(KeptPlans.touchStatus(12, in: page([row], [other])) == .notPending)
+        #expect(KeptPlans.touchStatus(12, in: page([], [])) == .notFound)
+        #expect(KeptPlans.touchStatus(12, in: page([], [other])) == .notFound)
+        #expect(KeptPlans.touchStatus(12, in: page([row], [uncertain])) == .uncertain)
+        #expect(KeptPlans.touchStatus(12, in: page([], [missed, uncertain])) == .uncertain)
+        #expect(KeptPlans.touchStatus(12, in: page([], [missed])) == .missed)
+    }
+
     @Test("the page shows what the engine tells, with a plan that is due and one that was missed")
     func page() throws {
         let kept = try JSONDecoder().decode(KeptPlans.self, from: Data(#"""

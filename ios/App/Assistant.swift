@@ -616,7 +616,15 @@ final class Assistant {
             if let due = phonePlans?.due.first(where: { $0.plan == plan }) { return startPlan(due.time) }
             guard isByItself, !phase.isBusy else { return }
             turnToOwner()
-            finish(.failed, localized("Bu planın zamanı geçti, o sefer yapılmadı."))
+            let message: String
+            switch KeptPlans.touchStatus(plan, in: phonePlans) {
+            case .unreadable: message = localized("Planlarını şu an okuyamıyorum.")
+            case .uncertain: message = localized("Bu plan başlamıştı, nasıl bittiğini bilmiyorum.")
+            case .missed: message = localized("Bu planın yapılmadığı bir zaman var, Planlananlar'da yazıyor.")
+            case .notPending: message = localized("Bu planın şu an bekleyen bir zamanı yok.")
+            case .notFound: message = localized("Bu planı bulamadım.")
+            }
+            finish(.failed, message)
         }
     }
 

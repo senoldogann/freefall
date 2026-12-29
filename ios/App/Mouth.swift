@@ -20,7 +20,7 @@ final class Mouth: NSObject, AVSpeechSynthesizerDelegate {
         synthesizer.delegate = self
         return synthesizer
     }()
-    private var waiting: CheckedContinuation<Void, Never>?
+    nonisolated private let waiting = SystemSpeechWait()
 
     static let isLoudKey = "isLoud"
 
@@ -95,7 +95,7 @@ final class Mouth: NSObject, AVSpeechSynthesizerDelegate {
         speaking?.cancel()
         speaking = nil
         loudspeaker.hush()
-        if waiting != nil { synthesizer.stopSpeaking(at: .immediate) }
+        if waiting.end(nil) { synthesizer.stopSpeaking(at: .immediate) }
     }
 
     #if DEBUG
@@ -139,29 +139,32 @@ final class Mouth: NSObject, AVSpeechSynthesizerDelegate {
     }
 
     private func sayLikeEveryIPhone(_ text: String) async {
-        guard Sound.canBeMade(by: .sharedInstance()) else { return }
+        guard !Task.isCancelled, Sound.canBeMade(by: .sharedInstance()) else { return }
         let utterance = AVSpeechUtterance(string: text)
         utterance.voice = Self.voice
         #if DEBUG
         if Loudspeaker.isSilent { utterance.volume = 0 }
         #endif
         await withCheckedContinuation { continuation in
-            waiting = continuation
+            guard !Task.isCancelled else { continuation.resume(); return }
+            waiting.begin(ObjectIdentifier(utterance)) { continuation.resume() }
             synthesizer.speak(utterance)
         }
+        withExtendedLifetime(utterance) {}
     }
 
     nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didFinish utterance: AVSpeechUtterance) {
-        Task { @MainActor in self.resume() }
+        resume(utterance)
     }
 
     nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didCancel utterance: AVSpeechUtterance) {
-        Task { @MainActor in self.resume() }
+        resume(utterance)
     }
 
-    private func resume() {
-        waiting?.resume()
-        waiting = nil
+    nonisolated private func resume(_ utterance: AVSpeechUtterance) {
+        withExtendedLifetime(utterance) {
+            _ = waiting.end(ObjectIdentifier(utterance))
+        }
     }
 
     /// The best voice of his language on the phone; better ones can be downloaded in Settings. Looking for it takes a while.
@@ -172,5 +175,34 @@ final class Mouth: NSObject, AVSpeechSynthesizerDelegate {
         let own = Language.now.locale.region.map { "en-\($0.identifier)" }
         let rank = { (voice: AVSpeechSynthesisVoice) in (voice.quality.rawValue, voice.language == own ? 2 : voice.language == "en-US" ? 1 : 0) }
         return AVSpeechSynthesisVoice.speechVoices().filter { $0.language.hasPrefix("en-") && !$0.voiceTraits.contains(.isNoveltyVoice) }.max { rank($0) < rank($1) }
+    }
+}
+
+/// One system utterance owns one completion. Callbacks and hush can race on different threads.
+final class SystemSpeechWait: Sendable {
+    private struct Entry: Sendable {
+        let utterance: ObjectIdentifier
+        let resume: @Sendable () -> Void
+    }
+
+    private let pending = Mutex<Entry?>(nil)
+
+    @MainActor
+    func begin(_ utterance: ObjectIdentifier, resume: @escaping @Sendable () -> Void) {
+        // nobody waits for ever, even if somebody forgot to stop the one before
+        _ = end(nil)
+        pending.withLock { $0 = Entry(utterance: utterance, resume: resume) }
+    }
+
+    /// Without an utterance, ends the current wait (hush). Otherwise only that utterance may end it.
+    @discardableResult
+    func end(_ utterance: ObjectIdentifier?) -> Bool {
+        let entry = pending.withLock { current -> Entry? in
+            guard let entry = current, utterance == nil || entry.utterance == utterance else { return nil }
+            current = nil
+            return entry
+        }
+        entry?.resume()
+        return entry != nil
     }
 }
