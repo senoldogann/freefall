@@ -151,6 +151,19 @@ pub fn is_unfinished(line: &str) -> bool {
     is_escaped || before.ends_with(char::is_whitespace)
 }
 
+/// Some models write the step right behind a sentence about it, without a new line: `Listeyi açıyorum.tap 3`. The step of such a line, if
+/// it begins right after the end of the sentence, without a space, and is a whole line by itself. Whoever only speaks of a step writes no such
+/// line. Of 105 lines that meta/muse-glimmer-1.5 wrote beside its steps in 14 requests, 97 were such (2026-12-29).
+pub fn unglued(line: &str) -> Option<&str> {
+    if !matches!(parse(line), Err(Unreadable::Talk(_))) {
+        return None;
+    }
+    line.char_indices()
+        .filter(|(_, letter)| matches!(letter, '.' | ';' | ':' | '!' | '?' | '…'))
+        .map(|(at, letter)| &line[at + letter.len_utf8()..])
+        .find(|step| step.starts_with(|letter: char| letter.is_ascii_lowercase()) && parse(step).is_ok())
+}
+
 pub fn parse(line: &str) -> Result<Action, Unreadable> {
     let line = line.trim();
     let (verb, rest) = line.split_once(char::is_whitespace).unwrap_or((line, ""));
@@ -368,6 +381,26 @@ mod tests {
             ("done tamam", Action::Done("tamam".into())),
         ] {
             assert_eq!(parse(line), Ok(expected), "{line}");
+        }
+    }
+
+    #[test]
+    fn a_step_right_behind_a_sentence_is_a_step() {
+        for (line, step) in [
+            ("Film listeni Anımsatıcılar'da okuyorum.open \"Anımsatıcılar\"", "open \"Anımsatıcılar\""),
+            ("Elif'e yazıyorum.find \"WhatsApp\" \"{Elif}\"", "find \"WhatsApp\" \"{Elif}\""),
+            ("Sesli komutlar açık kalacak, diğerini kapatıyorum.set 3 \"0\"", "set 3 \"0\""),
+            ("Ayarlar listesi kısmen görünüyor; aşağı kaydırıyorum.scroll down", "scroll down"),
+            ("Düğme yanıt vermedi; konuma dokunuyorum.touch 500 850", "touch 500 850"),
+            ("Saat 7.30'da başlıyor!answer \"7.30'da. Sonra tap 5\"", "answer \"7.30'da. Sonra tap 5\""),
+            ("Özet hazır:answer \"## Fatura\n- 84,30 €\"", "answer \"## Fatura\n- 84,30 €\""),
+        ] {
+            assert_eq!(unglued(line), Some(step), "{line}");
+        }
+        assert_eq!(parse(unglued("Özet hazır:answer \"## Fatura\n- 84,30 €\"").expect("a step")), Ok(Action::Answer("## Fatura\n- 84,30 €".into())));
+        // a step, a sentence that only speaks of one, a sentence after another, a step the model made up, a web address
+        for line in ["tap 3", "Şimdi 3'e dokunacağım.", "Tamam. wait for it", "Bitti.Sonra bakarım", "Başka yollarla deniyorum.simgeler", "kuzeyhaber.fi'deki haberi açıyorum", "Açıyorum.open Saat"] {
+            assert_eq!(unglued(line), None, "{line}");
         }
     }
 

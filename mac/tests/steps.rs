@@ -632,3 +632,16 @@ async fn a_list_whose_end_nobody_saw_is_not_said_to_lack_a_name() {
         assert!(short.told.contains("not even further down") && short.is_missed, "all of it was seen, scrolled {pages}: {}", short.told);
     }
 }
+
+/// meta/muse-glimmer-1.5 wrote most of its steps right behind a sentence about them, without a new line. They were taken for talk, so a quarter of
+/// its thoughts in the owner's use went by without a step, and it took the page that did not change for a button that does not work (2026-12-29).
+#[tokio::test(start_paused = true)]
+async fn a_step_right_behind_a_sentence_is_taken() {
+    let scene = Scene::read("== com.apple.mobiletimer Saat\n# bir\ntitle Bir\nbutton İleri -> iki\n# iki\ntitle İki\n");
+    let world = World::staged(scene, &[], &[], Pace { answer: Duration::from_millis(12), blank: Duration::ZERO });
+    let mut team = Team::new(&["Saati açıyorum.open \"Saat\""], &["harmless"]);
+    team.claude.then(&["İleriye basıyorum.tap \"İleri\""]);
+    team.claude.then(&["İkinci sayfa açıldı.done \"Açtım.\""]);
+    let report = carry_out(&world, "Saatte ikinci sayfayı aç", Vec::new(), &mut team).await;
+    assert_eq!((report.outcome, report.thoughts, world.page().as_str()), (Outcome::Done("Açtım.".into()), 3, "iki"));
+}

@@ -220,7 +220,7 @@ impl<M: Mind> Lines<'_, M> {
     /// A text of several lines, such as a list that goes into a note, is written as it is, over several lines.
     async fn next_whole(&mut self) -> Result<Option<String>, BrainError> {
         let Some(mut line) = self.next().await? else { return Ok(None) };
-        while action::is_unfinished(&line)
+        while action::is_unfinished(action::unglued(&line).unwrap_or(&line))
             && let Some(more) = self.next().await?
         {
             line = format!("{line}\n{more}");
@@ -660,6 +660,8 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
             if let Some(asked) = asked.take() {
                 (self.notify)(Event::Thought { ms: ms(asked) });
             }
+            // the sentence in front of it speaks of this step and of nothing else
+            let line = action::unglued(&line).map(str::to_owned).unwrap_or(line);
             let (start, denials) = (Instant::now(), self.denials);
             let mut named = line.clone();
             let next = match action::parse(&line) {

@@ -363,12 +363,23 @@ async fn the_model_has_the_same_done() {
     assert_eq!(world.apps().1, [NOTES]);
 }
 
-/// Sonnet wrote its thinking down once, with the step at the end of it and done right after.
+/// Sonnet wrote its thinking down once, with the step at the end of it and done right after. The step is taken (`action::unglued`).
+#[tokio::test(start_paused = true)]
+async fn a_step_at_the_end_of_a_thought_is_taken() {
+    let world = World::new();
+    world.open(&[NOTES, MAPS]);
+    let mut team = Team::new(&["The map is open. Close it.close \"Maps\"", "done \"Harita kapandı.\""], &["asked"]);
+    let report = carry_out(&world, "Haritayı kapat", Vec::new(), &mut team).await;
+    assert_eq!((report.outcome, report.thoughts), (told("Harita kapandı."), 1));
+    assert_eq!(world.apps().1, [NOTES]);
+}
+
+/// Who only speaks of a step and is done has done nothing.
 #[tokio::test(start_paused = true)]
 async fn nothing_is_done_as_long_as_no_step_was_read() {
     let world = World::new();
     world.open(&[NOTES, MAPS]);
-    let mut team = Team::new(&["The map is open. Close it.close \"Maps\"", "done \"Harita kapandı.\""], &["asked"]);
+    let mut team = Team::new(&["The map is open. I close it now.", "done \"Harita kapandı.\""], &["asked"]);
     team.claude.then(&["close \"Maps\""]);
     let report = carry_out(&world, "Haritayı kapat", Vec::new(), &mut team).await;
     assert_eq!((report.outcome, report.thoughts), (told("Maps kapandı."), 2));
