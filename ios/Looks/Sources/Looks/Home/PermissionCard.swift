@@ -10,11 +10,11 @@ struct PermissionCard: View {
         if isShown {
             VStack(alignment: .leading, spacing: 14) {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("Alarm, takvim ve anımsatıcıları anında yapayım").typeset(\.heading)
-                    Text("Bir kere izin vermen yeterli. Mac'in kapalıyken de çalışır.").typeset(\.detail).foregroundStyle(.soft)
+                    Text(localized("Alarm, takvim ve anımsatıcıları anında yapayım")).typeset(\.heading)
+                    Text(localized("Bir kere izin vermen yeterli. Mac'in kapalıyken de çalışır.")).typeset(\.detail).foregroundStyle(.soft)
                 }
                 Button(action: allow) {
-                    Text("İzinleri ver")
+                    Text(localized("İzinleri ver"))
                         .typeset(\.heading)
                         .foregroundStyle(.onDeep)
                         .frame(maxWidth: .infinity, minHeight: 48)

@@ -19,8 +19,8 @@ struct TrustPage: View {
             case .table: TrustTableScreen(mode: assistant.trust.current(at: .now).mode)
             }
         }
-        .alert("Bu izin verilmedi", isPresented: .constant(problem != nil), presenting: problem) { _ in
-            Button("Tamam") { problem = nil }
+        .alert(localized("Bu izin verilmedi"), isPresented: .constant(problem != nil), presenting: problem) { _ in
+            Button(localized("Tamam")) { problem = nil }
         } message: { Text($0) }
     }
 
@@ -36,14 +36,14 @@ struct TrustPage: View {
     private func choose(_ mode: TrustMode) {
         guard mode == .full else { return assistant.trust = assistant.trust.with(mode, until: nil) }
         Task {
-            guard await isOwner(why: "Sormadan iş yapmama izin vermek için") else { return }
+            guard await isOwner(why: localized("Sormadan iş yapmama izin vermek için")) else { return }
             assistant.trust = assistant.trust.with(.full, until: span.end(from: .now, in: .current))
         }
     }
 
     private func letOpen(_ mayOpen: Bool) {
         Task {
-            if mayOpen { guard await isOwner(why: "Kilitli telefonu açmama izin vermek için") else { return } }
+            if mayOpen { guard await isOwner(why: localized("Kilitli telefonu açmama izin vermek için")) else { return } }
             assistant.trust.opensWhenAsked = mayOpen
         }
     }
@@ -52,7 +52,7 @@ struct TrustPage: View {
         do {
             return try await OwnerFace.isHere(why: why)
         } catch {
-            problem = "Seni Face ID ile tanıyamadım."
+            problem = localized("Seni Face ID ile tanıyamadım.")
             return false
         }
     }
@@ -76,8 +76,8 @@ private extension TrustState {
 
 extension Trust {
     /// "14.30", as everywhere in the app.
-    fileprivate static func time(_ date: Date) -> String { Turkish(calendar: .current).time(date) }
+    fileprivate static func time(_ date: Date) -> String { Days(calendar: .current).time(date) }
 
     /// "14.30'a kadar" without the case ending, which would have to follow the sound of the number.
-    var end: String { until.map { "bitiş \(Self.time($0))" } ?? "sen bitirene kadar" }
+    var end: String { until.map { localized("bitiş \(Self.time($0))") } ?? localized("sen bitirene kadar") }
 }

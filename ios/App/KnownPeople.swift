@@ -93,7 +93,7 @@ final class KnownPeople {
         }
         guard isOwnerThere else { throw Failure.unanswered }
         for person in likely {
-            switch await ask(Inquiry(question: "Onu mu dedin?", place: "Duyduğum: \(name)", content: person.title, yes: "Evet", no: "Hayır"), until) {
+            switch await ask(Inquiry(question: localized("Onu mu dedin?"), place: localized("Duyduğum: \(name)"), content: person.title, yes: localized("Evet"), no: localized("Hayır")), until) {
             case true?:
                 try isStillAsked(asked, until: until)
                 remember(person, as: key)

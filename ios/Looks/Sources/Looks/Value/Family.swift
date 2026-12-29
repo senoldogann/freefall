@@ -13,13 +13,13 @@ public enum Family: String, Codable, Hashable, Sendable, CaseIterable, Identifia
         case .rounded: "SF Rounded"
         case .newYork: "New York"
         case .mono: "SF Mono"
-        case .soft: "Yumuşak"
-        case .wide: "Geniş"
-        case .poster: "Afiş"
-        case .cockpit: "Kokpit"
-        case .paper: "Kitap"
-        case .dots: "Nokta"
-        case .grotesk: "Grotesk"
+        case .soft: localized("Yumuşak")
+        case .wide: localized("Geniş")
+        case .poster: localized("Afiş")
+        case .cockpit: localized("Kokpit")
+        case .paper: localized("Kitap")
+        case .dots: localized("Nokta")
+        case .grotesk: localized("Grotesk")
         }
     }
 

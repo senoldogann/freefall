@@ -49,6 +49,8 @@ passed on the phone.
   `xcodebuild build -scheme Looks -destination generic/platform=iOS -derivedDataPath ~/Library/Caches/freefall/dd-looks -quiet`
   compiles it for the phone. How a look is added is written on `Look`. On the phone: `freefall rehearse "look:altimeter"`,
   and `"page:look"` for the page to choose from.
+- Texts: both languages stand together, in Rust in `say!` or `both` (`mac/src/language.rs`), in Swift in `localized("Türkçe")` with the English in the `Localizable.xcstrings` beside it, or in
+  `said("Türkçe", "English")`. `cd ios/Looks && swift test --filter LanguageTests` names every text without English; `swift run LooksShots english [look]` draws the screens in it.
 - The app's own tests without a phone, in a simulator that takes a quarter of the memory and is gone afterwards: `tools/test-app.sh`. Such a simulator for
   anything else: `tools/light-simulator.sh nothing <command>`, which finds it in `$SIMULATOR`; `widgets` instead of `nothing` leaves Live Activities on.
 - Without a phone: GitHub checks every pull request by itself, the app in a simulator with its own tests (`ios/Tests`). A branch:
@@ -64,6 +66,7 @@ passed on the phone.
   owner choose Freefall for each of them.
 - What the battery gave since the last time: `tools/power.sh "what was going on"`. It stops the service for some seconds.
 - Try sentences on mobile data: `tools/outside.sh "..."`, then the owner switches the Wi-Fi off and opens Freefall.
+- What only the phone can tell about pressing, writing and waiting, and about the frame around what is pressed: `tools/hands.sh`, one table in two to three minutes.
 - Try sentences on the phone: `tools/tour.sh "..."`. Try single steps without Claude: `tools/script.sh < lines`.
 - Apple's documentation as text: `python3 -I tools/appledoc.py alarmkit/alarmmanager`.
 

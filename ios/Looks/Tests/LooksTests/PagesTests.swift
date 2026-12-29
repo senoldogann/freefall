@@ -9,11 +9,11 @@ struct PagesTests {
     /// The longest words of the pages in each kind of text, and the room it has on the smaller iPhone: a card, and in it a row
     /// with an arrow, or with a sign and a button.
     private static let longest: [(cut: @Sendable (TypeStyle) -> Cut, words: [String], room: CGFloat)] = [
-        ({ $0.pageTitle }, ["Planlananlar"], 338),
-        ({ $0.body }, ["Anımsatıcılar", "Planlananlar", "Bulunduğun"], 300),
-        ({ $0.heading }, ["OpenRouter", "bilmiyorum"], 300),
-        ({ $0.label }, ["Uygulamalar", "saklamadıklarım", "Saklanacaklar"], 338),
-        ({ $0.detail }, ["uygulamasından", "Kendiliğinden", "gönderilmez.", "büyütebilirsin."], 260),
+        ({ $0.pageTitle }, ["Planlananlar", "Permissions", "Appearance"], 338),
+        ({ $0.body }, ["Anımsatıcılar", "Planlananlar", "Bulunduğun", "Notifications", "Accessibility"], 300),
+        ({ $0.heading }, ["OpenRouter", "bilmiyorum", "connection", "everything"], 300),
+        ({ $0.label }, ["Uygulamalar", "saklamadıklarım", "Saklanacaklar", "permissions", "Appearance"], 338),
+        ({ $0.detail }, ["uygulamasından", "Kendiliğinden", "gönderilmez.", "büyütebilirsin.", "verification", "permissions.", "notifications"], 260),
     ]
 
     @Test("even the longest word stays whole at the largest text size, in every look and with every font", arguments: Look.all, [nil] + Family.allCases)

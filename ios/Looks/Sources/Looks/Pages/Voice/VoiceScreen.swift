@@ -11,16 +11,16 @@ public struct VoiceScreen: View {
     }
 
     public var body: some View {
-        PageScreen("Ses") {
-            PageGroup(nil, note: state.isLoud ? nil : "Kapalıyken konuşmam, sonucu yalnızca yazarım.") {
-                SwitchRow("Sonucu sesli söyle", isOn: Binding { state.isLoud } set: { actions.setLoud($0) })
+        PageScreen(localized("Ses")) {
+            PageGroup(nil, note: state.isLoud ? nil : localized("Kapalıyken konuşmam, sonucu yalnızca yazarım.")) {
+                SwitchRow(RowLabel(localized("Sonucu sesli söyle")), isOn: Binding { state.isLoud } set: { actions.setLoud($0) })
             }
-            PageGroup("Ne zaman dinleyeyim", note: state.listeningNote) {
-                SwitchRow("Seslendiğinde", isOn: Binding { state.hearsPhrase } set: { actions.setHearsPhrase($0) })
-                SwitchRow("Cevaptan sonra 5 saniye", isOn: Binding { state.listensOn } set: { actions.setListensOn($0) })
+            PageGroup(localized("Ne zaman dinleyeyim"), note: state.listeningNote) {
+                SwitchRow(RowLabel(localized("Seslendiğinde")), isOn: Binding { state.hearsPhrase } set: { actions.setHearsPhrase($0) })
+                SwitchRow(RowLabel(localized("Cevaptan sonra 5 saniye")), isOn: Binding { state.listensOn } set: { actions.setListensOn($0) })
             }
             if let problem = state.problem { PageGroup { StatusLine(.warning, problem, tone: .urgent) } }
-            PageGroup("Kimin sesiyle", note: state.note) {
+            PageGroup(localized("Kimin sesiyle"), note: state.note) {
                 ForEach(state.voices) { voice in
                     VoiceRow(voice: voice, isChosen: voice.id == state.chosen.id, isSpeaking: voice.id == state.speaking, isBusy: state.isBusy, actions: actions)
                 }
@@ -53,7 +53,7 @@ private struct VoiceRow: View {
             }
             .buttonStyle(RowStyle())
             .disabled(isBusy)
-            .accessibilityLabel(isSpeaking ? "\(voice.name), sustur" : "\(voice.name), dinle")
+            .accessibilityLabel(isSpeaking ? localized("\(voice.name), sustur") : localized("\(voice.name), dinle"))
             Button { actions.choose(voice) } label: {
                 RowFrame { RowFace(RowLabel(voice.name).detail(voice.character)) } end: { Sign(.check).foregroundStyle(.signalText).opacity(isChosen ? 1 : 0) }
                     .frame(maxHeight: .infinity)

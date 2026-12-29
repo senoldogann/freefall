@@ -23,7 +23,7 @@ public struct OpeningRow<Inside: View>: View {
                 }
             }
             .buttonStyle(RowStyle())
-            .accessibilityValue(isOpen ? "Açık" : "Kapalı")
+            .accessibilityValue(isOpen ? localized("Açık") : localized("Kapalı"))
             if isOpen { inside.padding(.bottom, 8).transition(.opacity) }
         }
         .containerValue(\.hasSign, label.glyph != nil)
@@ -46,7 +46,7 @@ public struct StepList: View {
                 }
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityElement(children: .ignore)
-                .accessibilityLabel("Adım \(index + 1): \(step)")
+                .accessibilityLabel(localized("Adım \(index + 1): \(step)"))
             }
         }
         .padding(.horizontal, PageMetrics.inset)

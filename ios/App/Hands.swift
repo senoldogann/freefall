@@ -33,7 +33,7 @@ final class Hands {
     let visits: Visits
     /// The app lives for days, and he may be in another time zone by then.
     private let calendar = Calendar.autoupdatingCurrent
-    private var turkish: Turkish { Turkish(calendar: calendar) }
+    private var days: Days { Days(calendar: calendar) }
     /// How to take back what was done for the last request, and what it was.
     private var last: [(name: String, undo: () async throws -> Void)] = []
     /// The owner has asked for something new since.
@@ -81,7 +81,7 @@ final class Hands {
 
     private func copy(_ text: String) -> String {
         UIPasteboard.general.string = text
-        return "Kopyaladım."
+        return localized("Kopyaladım.")
     }
 
     // MARK: alarms
@@ -96,9 +96,9 @@ final class Hands {
         let schedule: AlarmKit.Alarm.Schedule = weekdays.isEmpty
             ? .fixed(alarm.at)
             : .relative(.init(time: .init(hour: time.hour ?? 0, minute: time.minute ?? 0), repeats: .weekly(weekdays)))
-        let name = alarm.label.isEmpty ? "Alarm" : alarm.label
+        let name = alarm.label.isEmpty ? localized("Alarm") : alarm.label
         let outfit = Wardrobe.outfit
-        let snooze = AlarmButton(text: "Ertele", textColor: outfit.onKeyline, systemImageName: "zzz")
+        let snooze = AlarmButton(text: "\(localized("Ertele"))", textColor: outfit.onKeyline, systemImageName: "zzz")
         let alert = AlarmPresentation.Alert(title: "\(name)", secondaryButton: snooze, secondaryButtonBehavior: .countdown)
         let waiting = AlarmPresentation.Countdown(title: "\(name)")
         let attributes = AlarmAttributes(presentation: AlarmPresentation(alert: alert, countdown: waiting), metadata: AlarmNote(isTimer: false, outfit: outfit), tintColor: outfit.keyline)
@@ -106,23 +106,26 @@ final class Hands {
         let id = UUID()
         _ = try await AlarmManager.shared.schedule(id: id, configuration: .init(countdownDuration: nineMinutes, schedule: schedule, attributes: attributes))
         names[id.uuidString] = alarm.label
-        remember("alarm") { try AlarmManager.shared.cancel(id: id) }
-        let subject = alarm.label.isEmpty ? "Alarm" : "\(alarm.label) alarmı"
-        return "\(subject) \(alarm.days.isEmpty ? turkish.day(alarm.at, now: .now) : turkish.days(alarm.days)) \(turkish.at(alarm.at)) çalacak."
+        remember(localized("alarm")) { try AlarmManager.shared.cancel(id: id) }
+        let day = alarm.days.isEmpty ? days.day(alarm.at) : days.days(alarm.days)
+        return said(
+            "\(alarm.label.isEmpty ? "Alarm" : "\(alarm.label) alarmı") \(day) \(days.at(alarm.at)) çalacak.",
+            "\(alarm.label.isEmpty ? "Your alarm" : "The alarm “\(alarm.label)”") rings \(day) \(days.at(alarm.at))."
+        )
     }
 
     private func count(_ seconds: Int) async throws -> String {
         try require(.alarms)
-        let length = Turkish.duration(seconds)
+        let length = Days.duration(seconds)
         let outfit = Wardrobe.outfit
-        let alert = AlarmPresentation.Alert(title: "\(length) doldu")
-        let countdown = AlarmPresentation.Countdown(title: "\(length)", pauseButton: AlarmButton(text: "Duraklat", textColor: outfit.onKeyline, systemImageName: "pause.fill"))
-        let paused = AlarmPresentation.Paused(title: "Duraklatıldı", resumeButton: AlarmButton(text: "Devam", textColor: outfit.onKeyline, systemImageName: "play.fill"))
+        let alert = AlarmPresentation.Alert(title: "\(localized("\(length) doldu"))")
+        let countdown = AlarmPresentation.Countdown(title: "\(length)", pauseButton: AlarmButton(text: "\(localized("Duraklat"))", textColor: outfit.onKeyline, systemImageName: "pause.fill"))
+        let paused = AlarmPresentation.Paused(title: "\(localized("Duraklatıldı"))", resumeButton: AlarmButton(text: "\(localized("Devam"))", textColor: outfit.onKeyline, systemImageName: "play.fill"))
         let attributes = AlarmAttributes(presentation: AlarmPresentation(alert: alert, countdown: countdown, paused: paused), metadata: AlarmNote(isTimer: true, outfit: outfit), tintColor: outfit.keyline)
         let id = UUID()
         _ = try await AlarmManager.shared.schedule(id: id, configuration: .timer(duration: TimeInterval(seconds), attributes: attributes))
-        remember("sayaç") { try AlarmManager.shared.cancel(id: id) }
-        return "\(length) başladı."
+        remember(localized("sayaç")) { try AlarmManager.shared.cancel(id: id) }
+        return said("\(length) başladı.", "Your timer is running: \(length).")
     }
 
     /// What the alarms are called, which iOS does not tell again.
@@ -153,12 +156,16 @@ final class Hands {
     private func isTimer(_ alarm: AlarmKit.Alarm) -> Bool { alarm.schedule == nil }
 
     /// "yarın 07.00", "hafta içi her gün 08.30"
-    func when(_ alarm: Order.Alarm) -> String { "\(alarm.days.isEmpty ? turkish.day(alarm.at, now: .now) : turkish.days(alarm.days)) \(turkish.time(alarm.at))" }
+    func when(_ alarm: Order.Alarm) -> String { "\(alarm.days.isEmpty ? days.day(alarm.at) : days.days(alarm.days)) \(days.time(alarm.at))" }
 
     private func listAlarms() throws -> String {
         let list = try alarms().map { when($0.alarm) + ($0.alarm.label.isEmpty ? "" : " \($0.alarm.label)") }
         guard !list.isEmpty else { throw Failure.notOurs }
-        return "Kurduğum \(list.count == 1 ? "alarm" : "\(list.count) alarm"): \(list.joined(separator: ", ")). Saat uygulamasındakileri göremiyorum."
+        let all = list.joined(separator: ", ")
+        return said(
+            "Kurduğum \(list.count == 1 ? "alarm" : "\(list.count) alarm"): \(all). Saat uygulamasındakileri göremiyorum.",
+            "I set \(list.count == 1 ? "one alarm" : "\(list.count) alarms"): \(all). I can't see the ones in the Clock app."
+        )
     }
 
     private func silence(_ which: Silenced) throws -> String {
@@ -166,12 +173,13 @@ final class Hands {
             let timers = try AlarmManager.shared.alarms.filter(isTimer)
             guard !timers.isEmpty else { throw Failure.notOurs }
             for timer in timers { try AlarmManager.shared.cancel(id: timer.id) }
-            return timers.count == 1 ? "Sayacı durdurdum." : "\(timers.count) sayacı durdurdum."
+            return timers.count == 1 ? localized("Sayacı durdurdum.") : localized("\(timers.count) sayacı durdurdum.")
         }
         let chosen = try meant(by: which)
         guard let first = chosen.first else { throw Failure.notOurs }
         for one in chosen { try silence(one) }
-        return chosen.count == 1 ? "\(when(first.alarm).capitalizedFirst) alarmını sildim." : "\(chosen.count) alarmı sildim."
+        guard chosen.count == 1 else { return said("\(chosen.count) alarmı sildim.", "I deleted \(chosen.count) alarms.") }
+        return said("\(when(first.alarm).capitalizedFirst) alarmını sildim.", "I deleted the alarm for \(when(first.alarm)).")
     }
 
     private func meant(by which: Silenced) throws -> [SetAlarm] {
@@ -187,12 +195,12 @@ final class Hands {
     func silence(_ one: SetAlarm) throws {
         try AlarmManager.shared.cancel(id: one.id)
         names[one.id.uuidString] = nil
-        remember("silinen alarm") { [weak self] in _ = try await self?.set(one.alarm) }
+        remember(localized("silinen alarm")) { [weak self] in _ = try await self?.set(one.alarm) }
     }
 
     // MARK: calendar and reminders
 
-    private func remind(_ title: String, _ date: Date?, _ days: Set<Int>) throws -> String {
+    private func remind(_ title: String, _ date: Date?, _ weekdays: Set<Int>) throws -> String {
         try require(.reminders)
         let reminder = EKReminder(eventStore: events)
         reminder.title = title
@@ -200,25 +208,27 @@ final class Hands {
         if let date {
             reminder.dueDateComponents = calendar.dateComponents([.year, .month, .day, .hour, .minute], from: date)
             reminder.addAlarm(EKAlarm(absoluteDate: date))
-            reminder.recurrenceRules = Self.weekly(days)
+            reminder.recurrenceRules = Self.weekly(weekdays)
         }
         try events.save(reminder, commit: true)
         remember("\"\(title)\"") { [events] in try events.remove(reminder, commit: true) }
-        guard let date else { return "\"\(title)\" listene eklendi." }
-        return "\"\(title)\", \(days.isEmpty ? turkish.day(date, now: .now) : turkish.days(days)) \(turkish.at(date)) hatırlatacağım."
+        guard let date else { return said("\"\(title)\" listene eklendi.", "“\(title)” is on your list.") }
+        let day = weekdays.isEmpty ? days.day(date) : days.days(weekdays)
+        return said("\"\(title)\", \(day) \(days.at(date)) hatırlatacağım.", "“\(title)”: I'll remind you \(day) \(days.at(date)).")
     }
 
-    private func note(_ title: String, _ start: Date, _ end: Date?, _ days: Set<Int>) throws -> String {
+    private func note(_ title: String, _ start: Date, _ end: Date?, _ weekdays: Set<Int>) throws -> String {
         try require(.calendar)
         let event = EKEvent(eventStore: events)
         event.title = title
         event.calendar = events.defaultCalendarForNewEvents
         event.startDate = start
         event.endDate = end ?? start.addingTimeInterval(60 * 60)
-        event.recurrenceRules = Self.weekly(days)
+        event.recurrenceRules = Self.weekly(weekdays)
         try events.save(event, span: .thisEvent, commit: true)
         remember("\"\(title)\"") { [events] in try events.remove(event, span: .futureEvents, commit: true) }
-        return "\(title) takvimde: \(days.isEmpty ? turkish.day(start, now: .now) : turkish.days(days)) \(turkish.time(start))."
+        let day = weekdays.isEmpty ? days.day(start) : days.days(weekdays)
+        return said("\(title) takvimde: \(day) \(days.time(start)).", "“\(title)” is in your calendar: \(day) \(days.time(start)).")
     }
 
     private static func weekly(_ days: Set<Int>) -> [EKRecurrenceRule]? {
@@ -234,10 +244,10 @@ final class Hands {
         let found = events.events(matching: events.predicateForEvents(withStart: start, end: end, calendars: nil)).sorted { $0.startDate < $1.startDate }
         // today only what is still to come
         let coming = found.filter { $0.isAllDay || $0.endDate > .now }
-        let capital = turkish.day(day, now: .now).capitalizedFirst
-        guard !coming.isEmpty else { return found.isEmpty ? "\(capital) takvimin boş." : "\(capital) başka bir şey kalmadı." }
-        let list = coming.prefix(6).map { $0.isAllDay ? "tüm gün \($0.title ?? "")" : "\(turkish.time($0.startDate)) \($0.title ?? "")" }
-        let more = coming.count > list.count ? " ve \(coming.count - list.count) şey daha" : ""
+        let capital = days.day(day).capitalizedFirst
+        guard !coming.isEmpty else { return found.isEmpty ? said("\(capital) takvimin boş.", "\(capital): your calendar is empty.") : said("\(capital) başka bir şey kalmadı.", "\(capital): nothing else is left.") }
+        let list = coming.prefix(6).map { $0.isAllDay ? said("tüm gün \($0.title ?? "")", "all day \($0.title ?? "")") : "\(days.time($0.startDate)) \($0.title ?? "")" }
+        let more = coming.count > list.count ? said(" ve \(coming.count - list.count) şey daha", " and \(coming.count - list.count) more") : ""
         return "\(capital): \(list.joined(separator: ", "))\(more)."
     }
 
@@ -252,21 +262,26 @@ final class Hands {
     private func weather(_ day: Date, _ name: String?) async throws -> String {
         guard !isWeatherRefused else { throw Failure.noWeather }
         let place = try await places.find(name)
-        let now: CurrentWeather, days: Forecast<DayWeather>
+        let now: CurrentWeather, forecasts: Forecast<DayWeather>
         do {
-            (now, days) = try await WeatherService.shared.weather(for: place.location, including: .current, .daily)
+            (now, forecasts) = try await WeatherService.shared.weather(for: place.location, including: .current, .daily)
         } catch let error as NSError where error.domain.contains("WDSJWTAuthenticator") {
             UserDefaults.standard.set(Date.now, forKey: Self.refusedKey)
             throw error
         }
-        guard let forecast = days.forecast.first(where: { calendar.isDate($0.date, inSameDayAs: day) }) else { throw Failure.noPlace }
-        let degrees = { (temperature: Measurement<UnitTemperature>) in "\(Int(temperature.converted(to: .celsius).value.rounded()))°" }
-        let when = turkish.day(day, now: .now)
+        guard let forecast = forecasts.forecast.first(where: { calendar.isDate($0.date, inSameDayAs: day) }) else { throw Failure.noPlace }
+        let locale = Language.now.locale
+        let unit: UnitTemperature = Language.now == .english && locale.measurementSystem == .us ? .fahrenheit : .celsius
+        let degrees = { (temperature: Measurement<UnitTemperature>) in "\(Int(temperature.converted(to: unit).value.rounded()))°" }
+        let when = days.day(day)
         let place_ = place.name.map { "\($0): " } ?? ""
-        let rain = forecast.precipitationChance >= 0.3 ? ", yağış ihtimali %\(Int((forecast.precipitationChance * 100).rounded()))" : ""
-        let present = calendar.isDateInToday(day) ? "şu an \(degrees(now.temperature)) ve \(now.condition.description.lowercased(with: Locale(identifier: "tr_TR"))), " : ""
-        let sky = calendar.isDateInToday(day) ? "" : "\(forecast.condition.description.lowercased(with: Locale(identifier: "tr_TR"))), "
-        return "\(place_)\(when) \(present)\(sky)en yüksek \(degrees(forecast.highTemperature)), en düşük \(degrees(forecast.lowTemperature))\(rain)."
+        let chance = Int((forecast.precipitationChance * 100).rounded())
+        let rain = forecast.precipitationChance >= 0.3 ? said(", yağış ihtimali %\(chance)", ", \(chance)% chance of rain or snow") : ""
+        let isToday = calendar.isDateInToday(day)
+        let sky = (isToday ? now.condition : forecast.condition).description.lowercased(with: locale)
+        let present = isToday ? said("şu an \(degrees(now.temperature)) ve \(sky), ", "\(degrees(now.temperature)) and \(sky) now, ") : "\(sky), "
+        let (high, low) = (degrees(forecast.highTemperature), degrees(forecast.lowTemperature))
+        return place_ + said("\(when) \(present)en yüksek \(high), en düşük \(low)\(rain).", "\(when), \(present)high \(high), low \(low)\(rain).")
     }
 
     // MARK: the phone itself
@@ -276,40 +291,43 @@ final class Hands {
         // whoever says "louder" wants to notice it
         let nudge: Float = 3 / 16
         let (level, said): (Float, String) = switch loudness {
-        case .up: (min(before + nudge, 1), "Sesi açtım.")
-        case .down: (max(before - nudge, 0), "Sesi kıstım.")
-        case .percent(0): (0, "Sesi kapattım.")
-        case let .percent(percent): (Float(percent) / 100, "Ses yüzde \(percent).")
+        case .up: (min(before + nudge, 1), localized("Sesi açtım."))
+        case .down: (max(before - nudge, 0), localized("Sesi kıstım."))
+        case .percent(0): (0, localized("Sesi kapattım."))
+        case let .percent(percent): (Float(percent) / 100, localized("Ses yüzde \(percent)."))
         }
         try await volume.set(level)
-        remember("ses") { [volume] in try await volume.set(before) }
+        remember(localized("ses")) { [volume] in try await volume.set(before) }
         return said
     }
 
     private func tell(_ fact: Fact) -> String {
         switch fact {
-        case .time: return "Saat \(turkish.time(.now))."
-        case .date: return "Bugün \(turkish.date(.now))."
+        case .time: return said("Saat \(days.time(.now)).", "It's \(days.time(.now)).")
+        case .date: return said("Bugün \(days.date(.now)).", "Today is \(days.date(.now)).")
         case .version: return "iOS \(UIDevice.current.systemVersion)."
-        case .loudness: return "Ses yüzde \(Int((volume.now * 100).rounded()))."
+        case .loudness: return localized("Ses yüzde \(Int((volume.now * 100).rounded())).")
         case .battery:
             UIDevice.current.isBatteryMonitoringEnabled = true
             let isCharging = UIDevice.current.batteryState == .charging
             // iOS tells apps the level in steps of five
-            return "Pilin yaklaşık %\(Int((UIDevice.current.batteryLevel * 100).rounded()))\(isCharging ? ", şarj oluyor" : "")."
+            let percent = Int((UIDevice.current.batteryLevel * 100).rounded())
+            return said("Pilin yaklaşık %\(percent)\(isCharging ? ", şarj oluyor" : "").", "Your battery is at about \(percent)%\(isCharging ? " and charging" : "").")
         case .storage:
             let free = try? URL.homeDirectory.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]).volumeAvailableCapacityForImportantUsage
-            return "\((free ?? 0) / 1_000_000_000) GB boş yerin var."
+            return said("\((free ?? 0) / 1_000_000_000) GB boş yerin var.", "You have \((free ?? 0) / 1_000_000_000) GB free.")
         }
     }
 
     private func decide(_ chance: Chance) -> String {
         switch chance {
-        case .coin: Bool.random() ? "Yazı." : "Tura."
-        case .dice: "\(Int.random(in: 1...6)) geldi."
+        case .coin: Bool.random() ? said("Yazı.", "Tails.") : said("Tura.", "Heads.")
+        case .dice: rolled(Int.random(in: 1...6))
         case let .number(range): "\(Int.random(in: range))."
         }
     }
+
+    private func rolled(_ number: Int) -> String { said("\(number) geldi.", "It's a \(number).") }
 
     /// Call with every new request. One request can be for many things, and they are taken back together.
     func beginRequest() { isOver = true }
@@ -332,7 +350,8 @@ final class Hands {
                 throw error
             }
         }
-        return "Geri aldım: \(names.formatted(.list(type: .and).locale(Locale(identifier: "tr_TR"))))."
+        let all = names.formatted(.list(type: .and).locale(Language.now.locale))
+        return said("Geri aldım: \(all).", "I took back: \(all).")
     }
 
     // MARK: permissions
@@ -360,20 +379,20 @@ struct SetAlarm: Identifiable {
 }
 
 extension String {
-    var capitalizedFirst: String { prefix(1).uppercased(with: Locale(identifier: "tr_TR")) + dropFirst() }
+    var capitalizedFirst: String { prefix(1).uppercased(with: Language.now.locale) + dropFirst() }
 }
 
 /// What the owner can allow Freefall to do by itself.
 enum Permission: CaseIterable {
     case alarms, calendar, reminders, place, contacts
 
-    var title: LocalizedStringResource {
+    var title: String {
         switch self {
-        case .alarms: "Alarm ve sayaç"
-        case .calendar: "Takvim"
-        case .reminders: "Anımsatıcılar"
-        case .place: "Bulunduğun yer"
-        case .contacts: "Kişilerin adları"
+        case .alarms: localized("Alarm ve sayaç")
+        case .calendar: localized("Takvim")
+        case .reminders: localized("Anımsatıcılar")
+        case .place: localized("Bulunduğun yer")
+        case .contacts: localized("Kişilerin adları")
         }
     }
 

@@ -3,6 +3,7 @@
 
 use super::{Ability, Deed, Saying, tell};
 use crate::core::command::{Command, Place};
+use crate::language::both;
 
 pub const SHOW: Ability = Ability {
     verb: "show",
@@ -22,10 +23,10 @@ pub const SHOW: Ability = Ability {
 
 fn read(rest: &str) -> Option<Deed> {
     Some(match rest {
-        "home" => tell(Command::Show(Place::Home), "Ana ekrana dönülüyor", ""),
-        "controls" => tell(Command::Show(Place::Controls), "Denetim Merkezi açılıyor", ""),
-        "notifications" => tell(Command::Show(Place::Notifications), "Bildirimler açılıyor", ""),
-        "apps" => tell(Command::Show(Place::Apps), "Açık uygulamalara bakılıyor", ""),
+        "home" => tell(Command::Show(Place::Home), both("Ana ekrana dönülüyor", "Going to the Home Screen"), ""),
+        "controls" => tell(Command::Show(Place::Controls), both("Denetim Merkezi açılıyor", "Opening Control Center"), ""),
+        "notifications" => tell(Command::Show(Place::Notifications), both("Bildirimler açılıyor", "Opening your notifications"), ""),
+        "apps" => tell(Command::Show(Place::Apps), both("Açık uygulamalara bakılıyor", "Looking at your open apps"), ""),
         _ => return None,
     })
 }

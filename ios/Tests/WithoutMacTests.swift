@@ -25,6 +25,14 @@ struct WithoutMacTests {
         try await Task.sleep(for: .seconds(12))
     }
 
+    @Test("the Mac hears whether he wants to see where something is pressed")
+    func touches() throws {
+        for isOn in [true, false] {
+            let line = String(decoding: try JSONEncoder().encode(WireSettings(.usual, worksAlone: false, showsTouches: isOn)), as: UTF8.self)
+            #expect(line.contains(#""shows_touches":\#(isOn)"#), "\(line)")
+        }
+    }
+
     @Test("half a sentence is not carried out when the recognizer fails in the middle of it")
     func brokenOff() async throws {
         struct Broken: Error {}

@@ -17,7 +17,7 @@ public struct ProviderScreen: View {
         PageScreen(state.offer.name) {
             if !state.isMacThere { MacIsAway() }
             if let used = state.used {
-                PageGroup { HeroRow(.check, title: "Şu an kullanılan", detail: used.name, tone: .calm) }
+                PageGroup { HeroRow(.check, title: localized("Şu an kullanılan"), detail: used.name, tone: .calm) }
             }
             if let trouble = state.trouble { PageGroup { StatusLine(.warning, trouble, tone: .urgent) } }
             Group {
@@ -25,41 +25,41 @@ public struct ProviderScreen: View {
                 next
             }
             .disabled(!state.isMacThere)
-            PageGroup("Bilmen gerekenler") { ForEach(state.facts) { StatusLine($0.glyph, $0.text, tone: .calm) } }
+            PageGroup(localized("Bilmen gerekenler")) { ForEach(state.facts) { StatusLine($0.glyph, $0.text, tone: .calm) } }
             if case .kept(let end) = state.key {
-                PageGroup("Anahtar", note: Self.keyPlace) {
-                    ValueRow(RowLabel("API anahtarı").sign(.key).value("…\(end)"))
-                    DangerRow("Anahtarı sil", action: actions.dropKey)
+                PageGroup(localized("Anahtar"), note: Self.keyPlace) {
+                    ValueRow(RowLabel(localized("API anahtarı")).sign(.key).value("…\(end)"))
+                    DangerRow(localized("Anahtarı sil"), action: actions.dropKey)
                 }
                     .disabled(!state.isMacThere)
             }
         }
     }
 
-    private static let keyPlace = "Telefonda kalmaz, Mac'inin Anahtar Zinciri'nde durur."
+    private static var keyPlace: String { localized("Telefonda kalmaz, Mac'inin Anahtar Zinciri'nde durur.") }
 
     private var keyToGive: some View {
-        PageGroup("Anahtar", note: Self.keyPlace) {
+        PageGroup(localized("Anahtar"), note: Self.keyPlace) {
             if state.isBusy {
-                WaitingRow("Anahtarı kontrol ediyorum")
+                WaitingRow(RowLabel(localized("Anahtarı kontrol ediyorum")))
             } else {
-                SecretRow("API anahtarı", text: $key)
-                ButtonRow("Anahtar al", action: actions.getKey)
+                SecretRow(localized("API anahtarı"), text: $key)
+                ButtonRow(RowLabel(localized("Anahtar al")), action: actions.getKey)
             }
         }
     }
 
     private var examination: some View {
-        PageGroup("Model ve sınav", note: state.model == nil ? nil : "Sınavda yedi küçük iş yaptırırım. Ekranlar uydurmadır, telefonunda hiçbir şeye dokunmam.") {
+        PageGroup(localized("Model ve sınav"), note: state.model == nil ? nil : localized("Sınavda yedi küçük iş yaptırırım. Ekranlar uydurmadır, telefonunda hiçbir şeye dokunmam.")) {
             if state.models.isEmpty {
-                if state.isBusy { WaitingRow("Modellerini soruyorum") } else { ValueRow("Hiç modeli yok") }
+                if state.isBusy { WaitingRow(RowLabel(localized("Modellerini soruyorum"))) } else { ValueRow(RowLabel(localized("Hiç modeli yok"))) }
             } else {
-                LinkRow(RowLabel("Model").value(state.model?.name ?? "Seç").detail(state.model.flatMap(state.offer.warning)), to: ModelsPlace())
+                LinkRow(RowLabel(localized("Model")).value(state.model?.name ?? localized("Seç")).detail(state.model.flatMap(state.offer.warning)), to: ModelsPlace())
             }
             if state.model != nil {
                 if let trial = state.trial { ValueRow(trial.label) }
-                if state.isBusy, !state.models.isEmpty { WaitingRow("Sınav sürüyor") }
-                if state.trial != nil, !state.isBusy { ButtonRow("Yeniden sına", action: actions.examine) }
+                if state.isBusy, !state.models.isEmpty { WaitingRow(RowLabel(localized("Sınav sürüyor"))) }
+                if state.trial != nil, !state.isBusy { ButtonRow(RowLabel(localized("Yeniden sına")), action: actions.examine) }
             }
         }
     }
@@ -67,9 +67,9 @@ public struct ProviderScreen: View {
     @ViewBuilder
     private var next: some View {
         switch state.step {
-        case .giveKey: MainButton("Kontrol et ve kaydet", action: actions.keepKey).disabled(key.isEmpty)
-        case .examine: MainButton("Sınavı başlat", action: actions.examine)
-        case .use: MainButton("Bunu kullan", action: actions.use)
+        case .giveKey: MainButton(localized("Kontrol et ve kaydet"), action: actions.keepKey).disabled(key.isEmpty)
+        case .examine: MainButton(localized("Sınavı başlat"), action: actions.examine)
+        case .use: MainButton(localized("Bunu kullan"), action: actions.use)
         case .wait, .nothing: EmptyView()
         }
     }
@@ -93,9 +93,9 @@ public struct ModelsScreen: View {
 
     public var body: some View {
         let found = Self.models(models, with: words)
-        PageScreen("Model") {
+        PageScreen(localized("Model")) {
             if found.isEmpty {
-                PageNote(words.isEmpty ? "Hiç modeli yok." : "“\(words)” diye bir model yok.")
+                PageNote(words.isEmpty ? localized("Hiç modeli yok.") : localized("“\(words)” diye bir model yok."))
             } else {
                 LongGroup(nil, found) { model in
                     ChoiceRow(RowLabel(model.name).detail(offer.warning(about: model)), isChosen: model.id == chosen) { choose(model) }

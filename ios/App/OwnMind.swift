@@ -124,7 +124,7 @@ final class OwnMind {
         switch await engine.check(provider, key) {
         case let .refused(why): trouble = why
         case let .models(found, levels):
-            guard shelf.write(provider, key) else { return trouble = .other("Yeni anahtarı kaydedemedim, eskisi duruyorsa o kullanılıyor. Telefonun kilidini açıp bir daha dene.") }
+            guard shelf.write(provider, key) else { return trouble = .other(localized("Yeni anahtarı kaydedemedim, eskisi duruyorsa o kullanılıyor. Telefonun kilidini açıp bir daha dene.")) }
             (hasKey, lastTrouble) = (true, nil)
             offer(found, levels)
         }
@@ -149,7 +149,7 @@ final class OwnMind {
 
     func dropKey() {
         guard !isBusy else { return }
-        guard shelf.delete(choice.provider) else { return trouble = .other("Anahtarı silemedim, hâlâ kullanılıyor. Telefonun kilidini açıp bir daha dene.") }
+        guard shelf.delete(choice.provider) else { return trouble = .other(localized("Anahtarı silemedim, hâlâ kullanılıyor. Telefonun kilidini açıp bir daha dene.")) }
         engine.drop()
         onDrop()
         (hasKey, trouble, models, levels, choice.model, choice.effort) = (false, nil, [], [:], nil, nil)

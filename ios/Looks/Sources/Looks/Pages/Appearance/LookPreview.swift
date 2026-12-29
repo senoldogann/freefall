@@ -26,7 +26,7 @@ struct LookPreview: View {
                     if look.id == state.taste.look {
                         InUse()
                     } else {
-                        MainButton("Kullan") { actions.use(look) }.accessibilityLabel("Kullan: \(look.name)")
+                        MainButton(localized("Kullan")) { actions.use(look) }.accessibilityLabel(localized("Kullan: \(look.name)"))
                     }
                     replayButton
                 }
@@ -40,14 +40,14 @@ struct LookPreview: View {
         Button { replays += 1 } label: {
             HStack(spacing: 8) {
                 Sign(.play).typeset(\.body).capped(\.body)
-                PageText("Canlandır", \.body)
+                PageText(localized("Canlandır"), \.body)
             }
             .foregroundStyle(.signalText)
             .frame(maxWidth: .infinity, minHeight: 44)
             .contentShape(.rect)
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("Hareketini göster")
+        .accessibilityLabel(localized("Hareketini göster"))
     }
 }
 
@@ -66,8 +66,8 @@ private struct LookTitle: View {
     /// Says it when the look does not follow the phone.
     private var motto: String {
         switch look.scheme {
-        case .light: "\(look.motto) Hep açık renkli."
-        case .dark: "\(look.motto) Hep koyu renkli."
+        case .light: localized("\(look.motto) Hep açık renkli.")
+        case .dark: localized("\(look.motto) Hep koyu renkli.")
         default: look.motto
         }
     }
@@ -78,7 +78,7 @@ private struct InUse: View {
     var body: some View {
         HStack(spacing: 8) {
             Sign(.check).typeset(\.heading).capped(\.heading).foregroundStyle(.signalText)
-            PageText("Kullanılıyor", \.heading)
+            PageText(localized("Kullanılıyor"), \.heading)
         }
         .frame(maxWidth: .infinity, minHeight: PageMetrics.rowHeight)
         .accessibilityElement(children: .combine)

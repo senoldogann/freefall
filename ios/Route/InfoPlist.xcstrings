@@ -1,0 +1,22 @@
+{
+  "sourceLanguage" : "tr",
+  "strings" : {
+    "NSLocalNetworkUsageDescription" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "To find this phone's own door."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu telefonun kendi kapısını bulmak için."
+          }
+        }
+      }
+    }
+  },
+  "version" : "1.0"
+}

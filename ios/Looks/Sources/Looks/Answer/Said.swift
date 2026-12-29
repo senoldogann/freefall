@@ -18,7 +18,7 @@ struct Said: View {
                     VStack(alignment: .leading, spacing: 8) {
                         essence
                         HStack(spacing: 8) {
-                            Text(under.lines > 1 ? "Ayrıntılar (\(under.lines))" : "Ayrıntılar")
+                            Text(under.lines > 1 ? localized("Ayrıntılar (\(under.lines))") : localized("Ayrıntılar"))
                             Spacer(minLength: 0)
                             Sign(.unfold)
                         }
@@ -32,7 +32,7 @@ struct Said: View {
                 .buttonStyle(.plain)
                 // it can be pulled up as well
                 .simultaneousGesture(DragGesture(minimumDistance: 20).onEnded { if $0.translation.height < -36 { unfold() } })
-                .accessibilityHint("Cevabın tamamını açar")
+                .accessibilityHint(localized("Cevabın tamamını açar"))
             }
         } else {
             essence.accessibilityElement(children: .combine)

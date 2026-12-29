@@ -3,6 +3,7 @@
 use super::level::{self, Level};
 use super::{Ability, Deed, Saying, tell};
 use crate::core::command::{Button, Command};
+use crate::language::both;
 
 pub const LIGHT: Ability = Ability {
     verb: "light",
@@ -23,8 +24,8 @@ fn read(rest: &str) -> Option<Deed> {
     let level = level::read(rest)?;
     let presses = Command::Press(level::presses(level, Button::LightUp, Button::LightDown));
     Some(match level {
-        Level::Up => tell(presses, "Ekran aydınlatılıyor", "Parlaklığı artırdım."),
-        Level::Down => tell(presses, "Ekran karartılıyor", "Parlaklığı azalttım."),
-        Level::Percent(percent) => tell(presses, "Parlaklık ayarlanıyor", &format!("Parlaklık yüzde {percent}.")),
+        Level::Up => tell(presses, both("Ekran aydınlatılıyor", "Making the screen brighter"), both("Parlaklığı artırdım.", "The screen is brighter.")),
+        Level::Down => tell(presses, both("Ekran karartılıyor", "Making the screen darker"), both("Parlaklığı azalttım.", "The screen is darker.")),
+        Level::Percent(percent) => tell(presses, both("Parlaklık ayarlanıyor", "Setting the brightness"), say!("Parlaklık yüzde {percent}.", "Brightness is at {percent} percent.")),
     })
 }

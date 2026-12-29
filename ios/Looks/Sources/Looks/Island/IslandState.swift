@@ -41,7 +41,7 @@ public struct IslandState: Codable, Hashable, Sendable {
 
     /// The same once that time is over. It may have been done all the same.
     public var unknown: Self {
-        Self(phase: .idle, text: "Ne durumda olduğunu bilmiyorum. Freefall'ı aç.", altitude: 0, inquiry: nil, outfit: outfit, doing: nil)
+        Self(phase: .idle, text: localized("Ne durumda olduğunu bilmiyorum. Freefall'ı aç."), altitude: 0, inquiry: nil, outfit: outfit, doing: nil)
     }
 
     /// iOS plays only what lies between two messages, so nothing runs here.

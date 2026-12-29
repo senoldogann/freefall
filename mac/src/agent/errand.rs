@@ -50,7 +50,7 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         };
         if let Some(place) = place.filter(|_| self.task.web.is_some()) {
             // the same that our app tells of a day; whoever wants the wind or an hour is sent to the internet by Claude itself
-            let question = format!("{place}, {day}: hava nasıl olacak, en düşük ve en yüksek sıcaklık kaç derece, yağış bekleniyor mu?");
+            let question = say!("{place}, {day}: hava nasıl olacak, en düşük ve en yüksek sıcaklık kaç derece, yağış bekleniyor mu?", "{place}, {day}: what will the weather be like, what are the lowest and highest temperatures, and is rain or snow expected?");
             return self.look_up(if is_all_said(self.task.request, place, &self.task.before) { self.task.request } else { &question }).await;
         }
         let Some(app) = self.catalog.name(WEATHER).filter(|_| self.phone.is_in_reach()).map(str::to_owned) else { return Err(Stop::Refused(why)) };

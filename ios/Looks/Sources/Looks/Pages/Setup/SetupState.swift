@@ -90,18 +90,18 @@ public struct SetupState: Equatable, Sendable {
     var hero: Hero {
         switch nextStep {
         case .turnOnTunnel: tunnelHero
-        case .waitForTunnel: Hero(glyph: .place, title: "Bağlantı açılıyor", detail: "iOS sorarsa “İzin Ver”i seç.", tone: .calm)
-        case .toggleAirplaneMode: Hero(glyph: .exclamation, title: "Uçak modunu açıp kapat", detail: "Telefon yeniden başlayınca iOS mobil veride bağlantıyı açmıyor. Birkaç saniye açıp kapatınca açılır.", tone: .urgent)
+        case .waitForTunnel: Hero(glyph: .place, title: localized("Bağlantı açılıyor"), detail: localized("iOS sorarsa “İzin Ver”i seç."), tone: .calm)
+        case .toggleAirplaneMode: Hero(glyph: .exclamation, title: localized("Uçak modunu açıp kapat"), detail: localized("Telefon yeniden başlayınca iOS mobil veride bağlantıyı açmıyor. Birkaç saniye açıp kapatınca açılır."), tone: .urgent)
         case .pair: pairingHero
         case .loadImage: imageHero
-        case .waitForImage: Hero(glyph: .eye, title: "Ekran okuma yükleniyor", detail: "Wi-Fi açık, telefonun kilidi açık kalsın.", tone: .calm)
-        case .connectWiFiForImage: Hero(glyph: .exclamation, title: "Wi-Fi gerekiyor", detail: "Ekran okuma dosyası yalnızca Wi-Fi'de yüklenir. Wi-Fi'ye bağlan, telefonun kilidi de açık olsun.", tone: .urgent)
-        case .unlockForImage: Hero(glyph: .lock, title: "Telefonun kilidi açık olsun", detail: "Ekran okuma dosyasını iOS yalnızca kilit açıkken kabul ediyor.", tone: .urgent)
+        case .waitForImage: Hero(glyph: .eye, title: localized("Ekran okuma yükleniyor"), detail: localized("Wi-Fi açık, telefonun kilidi açık kalsın."), tone: .calm)
+        case .connectWiFiForImage: Hero(glyph: .exclamation, title: localized("Wi-Fi gerekiyor"), detail: localized("Ekran okuma dosyası yalnızca Wi-Fi'de yüklenir. Wi-Fi'ye bağlan, telefonun kilidi de açık olsun."), tone: .urgent)
+        case .unlockForImage: Hero(glyph: .lock, title: localized("Telefonun kilidi açık olsun"), detail: localized("Ekran okuma dosyasını iOS yalnızca kilit açıkken kabul ediyor."), tone: .urgent)
         case .setUpKey: keyHero
-        case .waitForKey: Hero(glyph: .brain, title: "Anahtar kontrol ediliyor", detail: "Sağlayıcıdan yanıt bekleniyor.", tone: .calm)
-        case .waitForInternetForKey: Hero(glyph: .exclamation, title: "İnternet yok", detail: ownKey.hasKey ? "İnternet gelince anahtarınla kendiliğinden çalışırım." : "İnternete bağlanınca anahtarını eklersin.", tone: .urgent)
-        case .spendUnreadable: Hero(glyph: .exclamation, title: "Bugünkü tutar okunamıyor", detail: ownKey.usedWords, tone: .urgent)
-        case .ready: Hero(glyph: .check, title: "Mac olmadan hazırım", detail: "Ekranı bu telefon kendisi okuyor ve dokunuyor, kendi anahtarınla düşünüyorum.", tone: .calm)
+        case .waitForKey: Hero(glyph: .brain, title: localized("Anahtar kontrol ediliyor"), detail: localized("Sağlayıcıdan yanıt bekleniyor."), tone: .calm)
+        case .waitForInternetForKey: Hero(glyph: .exclamation, title: localized("İnternet yok"), detail: ownKey.hasKey ? localized("İnternet gelince anahtarınla kendiliğinden çalışırım.") : localized("İnternete bağlanınca anahtarını eklersin."), tone: .urgent)
+        case .spendUnreadable: Hero(glyph: .exclamation, title: localized("Bugünkü tutar okunamıyor"), detail: ownKey.usedWords, tone: .urgent)
+        case .ready: Hero(glyph: .check, title: localized("Mac olmadan hazırım"), detail: localized("Ekranı bu telefon kendisi okuyor ve dokunuyor, kendi anahtarınla düşünüyorum."), tone: .calm)
         }
     }
 
@@ -119,34 +119,34 @@ public struct SetupState: Equatable, Sendable {
 
     private var tunnelAction: Action {
         switch tunnel {
-        case .failed: Action(title: "Yeniden aç", kind: .turnOnTunnel)
-        case .off, .starting, .on, .shutOut: Action(title: "Dışarıda da çalış'ı aç", kind: .turnOnTunnel)
+        case .failed: Action(title: localized("Yeniden aç"), kind: .turnOnTunnel)
+        case .off, .starting, .on, .shutOut: Action(title: localized("Dışarıda da çalış'ı aç"), kind: .turnOnTunnel)
         }
     }
 
     private var pairingAction: Action {
         switch pairing {
-        case .notYet: Action(title: "Eşleşmeye başla", kind: .openPairing)
-        case .waiting: Action(title: "Eşleşme adımlarını gör", kind: .openPairing)
-        case .failed(.noWiFi): Action(title: "Eşleşme sayfasını aç", kind: .openPairing)
-        case .failed(.tooLate), .failed(.refused), .ended, .done: Action(title: "Yeniden eşleş", kind: .openPairing)
+        case .notYet: Action(title: localized("Eşleşmeye başla"), kind: .openPairing)
+        case .waiting: Action(title: localized("Eşleşme adımlarını gör"), kind: .openPairing)
+        case .failed(.noWiFi): Action(title: localized("Eşleşme sayfasını aç"), kind: .openPairing)
+        case .failed(.tooLate), .failed(.refused), .ended, .done: Action(title: localized("Yeniden eşleş"), kind: .openPairing)
         }
     }
 
     private var imageAction: Action {
         switch image {
-        case .failed: Action(title: "Yeniden dene", kind: .loadImage)
-        case .notYet, .loading, .needsWiFi, .needsUnlock, .ready: Action(title: "Yükle", kind: .loadImage)
+        case .failed: Action(title: localized("Yeniden dene"), kind: .loadImage)
+        case .notYet, .loading, .needsWiFi, .needsUnlock, .ready: Action(title: localized("Yükle"), kind: .loadImage)
         }
     }
 
     private var keyAction: Action {
-        if !ownKey.hasKey { return Action(title: "Anahtar ekle", kind: .openOwnKey) }
+        if !ownKey.hasKey { return Action(title: localized("Anahtar ekle"), kind: .openOwnKey) }
         return switch ownKey.trouble {
-        case nil: Action(title: "Model seç", kind: .openOwnKey)
-        case .refused: Action(title: "Anahtarı değiştir", kind: .openOwnKey)
-        case .dayLimit: Action(title: "Sınırı değiştir", kind: .openOwnKey)
-        case .noCredit, .offline, .other: Action(title: "Anahtar sayfasını aç", kind: .openOwnKey)
+        case nil: Action(title: localized("Model seç"), kind: .openOwnKey)
+        case .refused: Action(title: localized("Anahtarı değiştir"), kind: .openOwnKey)
+        case .dayLimit: Action(title: localized("Sınırı değiştir"), kind: .openOwnKey)
+        case .noCredit, .offline, .other: Action(title: localized("Anahtar sayfasını aç"), kind: .openOwnKey)
         }
     }
 
@@ -154,45 +154,45 @@ public struct SetupState: Equatable, Sendable {
     var airplaneSteps: [String]? {
         guard nextStep == .toggleAirplaneMode else { return nil }
         return [
-            "Uçak modunu aç.",
-            "Birkaç saniye bekle, sonra kapat.",
-            "Buraya dön, bağlantı açılır.",
+            localized("Uçak modunu aç."),
+            localized("Birkaç saniye bekle, sonra kapat."),
+            localized("Buraya dön, bağlantı açılır."),
         ]
     }
 
     /// All four steps in order, showing what is ready and what is still missing.
     var rows: [StepRow] {
         [
-            StepRow(id: .tunnel, title: "Dışarıda da çalış", glyph: .place, value: tunnelValue, kind: tunnelRowKind),
-            StepRow(id: .pairing, title: "Eşleşme", glyph: .key, value: pairingValue, kind: pairingRowKind),
-            StepRow(id: .image, title: "Ekran okuma", glyph: .eye, value: imageValue, kind: imageRowKind),
-            StepRow(id: .ownKey, title: "Kendi anahtarın", glyph: .brain, value: keyValue, kind: keyRowKind),
+            StepRow(id: .tunnel, title: localized("Dışarıda da çalış"), glyph: .place, value: tunnelValue, kind: tunnelRowKind),
+            StepRow(id: .pairing, title: localized("Eşleşme"), glyph: .key, value: pairingValue, kind: pairingRowKind),
+            StepRow(id: .image, title: localized("Ekran okuma"), glyph: .eye, value: imageValue, kind: imageRowKind),
+            StepRow(id: .ownKey, title: localized("Kendi anahtarın"), glyph: .brain, value: keyValue, kind: keyRowKind),
         ]
     }
 
     private var tunnelHero: Hero {
         switch tunnel {
-        case let .failed(reason): Hero(glyph: .exclamation, title: "Bağlantı açılamadı", detail: reason, tone: .urgent)
-        case .off, .starting, .on, .shutOut: Hero(glyph: .place, title: "Önce bağlantıyı aç", detail: "Ekranı bu telefonun içinden okuyup dokunmam için “Dışarıda da çalış” açık olmalı. iOS bir kez izin sorar.", tone: .calm)
+        case let .failed(reason): Hero(glyph: .exclamation, title: localized("Bağlantı açılamadı"), detail: reason, tone: .urgent)
+        case .off, .starting, .on, .shutOut: Hero(glyph: .place, title: localized("Önce bağlantıyı aç"), detail: localized("Ekranı bu telefonun içinden okuyup dokunmam için “Dışarıda da çalış” açık olmalı. iOS bir kez izin sorar."), tone: .calm)
         }
     }
 
     private var pairingHero: Hero {
         switch pairing {
-        case .notYet: Hero(glyph: .phone, title: "Bu telefonla eşleş", detail: "Ekranı okuyup dokunmam için iOS onayını istiyor. Bir dakika sürer, en çok on dakika.", tone: .calm)
-        case let .waiting(name): Hero(glyph: .phone, title: "Seni Ayarlar'da bekliyorum", detail: "Bir dakika sürer, on dakikan var. Ayarlar'da “Pair with \(name)” satırına dokun.", tone: .calm)
-        case .failed(.tooLate): Hero(glyph: .exclamation, title: "On dakika doldu", detail: "Hazır olduğunda eşleşmeyi yeniden başlat.", tone: .urgent)
-        case .failed(.noWiFi): Hero(glyph: .exclamation, title: "Wi-Fi gerekiyor", detail: "iOS yalnızca Wi-Fi'de eşleştiriyor. Bağlanınca eşleşmeyi yeniden başlat.", tone: .urgent)
-        case .failed(.refused): Hero(glyph: .exclamation, title: "Eşleşme tutmadı", detail: "iOS beni içeri almadı. Bir kez daha deneyelim.", tone: .urgent)
-        case .ended, .done: Hero(glyph: .exclamation, title: "Eşleşmemiz silinmiş", detail: "Parolan değişince ya da iPhone güncellenince iOS bunu yapabiliyor. Yeniden eşleşelim.", tone: .urgent)
+        case .notYet: Hero(glyph: .phone, title: localized("Bu telefonla eşleş"), detail: localized("Ekranı okuyup dokunmam için iOS onayını istiyor. Bir dakika sürer, en çok on dakika."), tone: .calm)
+        case let .waiting(name): Hero(glyph: .phone, title: localized("Seni Ayarlar'da bekliyorum"), detail: localized("Bir dakika sürer, on dakikan var. Ayarlar'da “Pair with \(name)” satırına dokun."), tone: .calm)
+        case .failed(.tooLate): Hero(glyph: .exclamation, title: localized("On dakika doldu"), detail: localized("Hazır olduğunda eşleşmeyi yeniden başlat."), tone: .urgent)
+        case .failed(.noWiFi): Hero(glyph: .exclamation, title: localized("Wi-Fi gerekiyor"), detail: localized("iOS yalnızca Wi-Fi'de eşleştiriyor. Bağlanınca eşleşmeyi yeniden başlat."), tone: .urgent)
+        case .failed(.refused): Hero(glyph: .exclamation, title: localized("Eşleşme tutmadı"), detail: localized("iOS beni içeri almadı. Bir kez daha deneyelim."), tone: .urgent)
+        case .ended, .done: Hero(glyph: .exclamation, title: localized("Eşleşmemiz silinmiş"), detail: localized("Parolan değişince ya da iPhone güncellenince iOS bunu yapabiliyor. Yeniden eşleşelim."), tone: .urgent)
         }
     }
 
     private var imageHero: Hero {
         switch image {
-        case let .failed(reason): Hero(glyph: .exclamation, title: "Ekran okuma yüklenemedi", detail: reason, tone: .urgent)
+        case let .failed(reason): Hero(glyph: .exclamation, title: localized("Ekran okuma yüklenemedi"), detail: reason, tone: .urgent)
         case .notYet, .loading, .needsWiFi, .needsUnlock, .ready:
-            Hero(glyph: .eye, title: "Ekran okuma dosyasını yükle", detail: "Apple'dan bir kez yüklenir, iOS güncellenince yenilenir. Wi-Fi ve açık kilit gerekir.", tone: .calm)
+            Hero(glyph: .eye, title: localized("Ekran okuma dosyasını yükle"), detail: localized("Apple'dan bir kez yüklenir, iOS güncellenince yenilenir. Wi-Fi ve açık kilit gerekir."), tone: .calm)
         }
     }
 
@@ -201,25 +201,25 @@ public struct SetupState: Equatable, Sendable {
             if let trouble = ownKey.troubleWords {
                 return Hero(glyph: .exclamation, title: ownKey.standing, detail: trouble, tone: .urgent)
             }
-            return Hero(glyph: .key, title: "Kendi anahtarını ekle", detail: "Mac olmadan düşünebilmem için kendi anahtarın gerekiyor. Kullandıkça kendi hesabından ödersin.", tone: .calm)
+            return Hero(glyph: .key, title: localized("Kendi anahtarını ekle"), detail: localized("Mac olmadan düşünebilmem için kendi anahtarın gerekiyor. Kullandıkça kendi hesabından ödersin."), tone: .calm)
         }
         return switch ownKey.trouble {
-        case nil: Hero(glyph: .brain, title: "Bir model seç", detail: "Anahtarın var, düşünecek modeli seçmen kaldı.", tone: .calm)
-        case .refused: Hero(glyph: .exclamation, title: "Anahtar kabul edilmedi", detail: ownKey.troubleWords ?? "\(ownKey.house.company) bu anahtarı kabul etmedi. Anahtarı silip yenisini yaz.", tone: .urgent)
-        case .noCredit: Hero(glyph: .exclamation, title: "Hesapta para kalmadı", detail: "\(ownKey.house.company) hesabına para yükle ya da başka bir anahtar seç.", tone: .urgent)
-        case .dayLimit: Hero(glyph: .exclamation, title: "Bugünkü sınır doldu", detail: "Düşünme isteyen işler yarına kalır. İstersen günlük sınırı büyütebilirsin.", tone: .urgent)
-        case .offline: Hero(glyph: .exclamation, title: "İnternet yok", detail: "İnternet gelince anahtarınla kendiliğinden çalışırım.", tone: .urgent)
-        case let .other(words): Hero(glyph: .exclamation, title: "Şu an düşünemiyorum", detail: words, tone: .urgent)
+        case nil: Hero(glyph: .brain, title: localized("Bir model seç"), detail: localized("Anahtarın var, düşünecek modeli seçmen kaldı."), tone: .calm)
+        case .refused: Hero(glyph: .exclamation, title: localized("Anahtar kabul edilmedi"), detail: ownKey.troubleWords ?? localized("\(ownKey.house.company) bu anahtarı kabul etmedi. Anahtarı silip yenisini yaz."), tone: .urgent)
+        case .noCredit: Hero(glyph: .exclamation, title: localized("Hesapta para kalmadı"), detail: localized("\(ownKey.house.company) hesabına para yükle ya da başka bir anahtar seç."), tone: .urgent)
+        case .dayLimit: Hero(glyph: .exclamation, title: localized("Bugünkü sınır doldu"), detail: localized("Düşünme isteyen işler yarına kalır. İstersen günlük sınırı büyütebilirsin."), tone: .urgent)
+        case .offline: Hero(glyph: .exclamation, title: localized("İnternet yok"), detail: localized("İnternet gelince anahtarınla kendiliğinden çalışırım."), tone: .urgent)
+        case let .other(words): Hero(glyph: .exclamation, title: localized("Şu an düşünemiyorum"), detail: words, tone: .urgent)
         }
     }
 
     private var tunnelValue: String {
         switch tunnel {
-        case .off: "Kapalı"
-        case .starting: "Açılıyor"
-        case .on: "Açık"
-        case .shutOut: "Uçak modu"
-        case .failed: "Açılamadı"
+        case .off: localized("Kapalı")
+        case .starting: localized("Açılıyor")
+        case .on: localized("Açık")
+        case .shutOut: localized("Uçak modu")
+        case .failed: localized("Açılamadı")
         }
     }
 
@@ -233,13 +233,13 @@ public struct SetupState: Equatable, Sendable {
 
     private var pairingValue: String {
         switch pairing {
-        case .notYet: "Yapılmadı"
-        case .waiting: "Bekliyor"
-        case .done: "Eşleştik"
-        case .failed(.tooLate): "Süre doldu"
-        case .failed(.noWiFi): "Wi-Fi gerek"
-        case .failed(.refused): "Tutmadı"
-        case .ended: "Silinmiş"
+        case .notYet: localized("Yapılmadı")
+        case .waiting: localized("Bekliyor")
+        case .done: localized("Eşleştik")
+        case .failed(.tooLate): localized("Süre doldu")
+        case .failed(.noWiFi): localized("Wi-Fi gerek")
+        case .failed(.refused): localized("Tutmadı")
+        case .ended: localized("Silinmiş")
         }
     }
 
@@ -251,12 +251,12 @@ public struct SetupState: Equatable, Sendable {
 
     private var imageValue: String {
         switch image {
-        case .notYet: "Yüklenmedi"
-        case .loading: "Yükleniyor"
-        case .needsWiFi: "Wi-Fi gerek"
-        case .needsUnlock: "Kilit açık olmalı"
-        case .failed: "Yüklenemedi"
-        case .ready: "Hazır"
+        case .notYet: localized("Yüklenmedi")
+        case .loading: localized("Yükleniyor")
+        case .needsWiFi: localized("Wi-Fi gerek")
+        case .needsUnlock: localized("Kilit açık olmalı")
+        case .failed: localized("Yüklenemedi")
+        case .ready: localized("Hazır")
         }
     }
 
@@ -268,14 +268,14 @@ public struct SetupState: Equatable, Sendable {
 
     private var keyValue: String {
         if isKeyReady { return ownKey.model?.name ?? ownKey.house.name }
-        if ownKey.isBusy { return "Kontrol ediliyor" }
+        if ownKey.isBusy { return localized("Kontrol ediliyor") }
         return switch ownKey.trouble {
-        case nil: !ownKey.hasKey ? "Yok" : ownKey.model == nil ? "Model seç" : "Tutar okunamıyor"
-        case .refused: "Kabul edilmedi"
-        case .noCredit: "Para kalmadı"
-        case .dayLimit: "Sınır doldu"
-        case .offline: "İnternet yok"
-        case .other: "Çalışmıyor"
+        case nil: !ownKey.hasKey ? localized("Yok") : ownKey.model == nil ? localized("Model seç") : localized("Tutar okunamıyor")
+        case .refused: localized("Kabul edilmedi")
+        case .noCredit: localized("Para kalmadı")
+        case .dayLimit: localized("Sınır doldu")
+        case .offline: localized("İnternet yok")
+        case .other: localized("Çalışmıyor")
         }
     }
 

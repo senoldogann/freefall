@@ -16,37 +16,37 @@ public struct PhonePlansScreen: View {
     private var listed: [PhonePlan] { state.listed(isEditing: isEditing) }
 
     public var body: some View {
-        PageScreen("Planlananlar") {
+        PageScreen(localized("Planlananlar")) {
             if !state.canTell {
                 PageGroup {
-                    HeroRow(.warning, title: "Haber veremiyorum", detail: "Bildirimlerim kapalı. Zamanı gelen planı yalnızca burada görürsün.", tone: .urgent)
-                    ButtonRow("Bildirimlere izin ver", action: actions.allow)
+                    HeroRow(.warning, title: localized("Haber veremiyorum"), detail: localized("Bildirimlerim kapalı. Zamanı gelen planı yalnızca burada görürsün."), tone: .urgent)
+                    ButtonRow(RowLabel(localized("Bildirimlere izin ver")), action: actions.allow)
                 }
             }
             if !state.due.isEmpty {
-                PageGroup("Zamanı geldi") {
+                PageGroup(localized("Zamanı geldi")) {
                     ForEach(state.due) { one in
-                        ButtonRow(RowLabel(one.plan.task).detail("En geç \(one.until)").action("Başlat")) { actions.start(one) }
+                        ButtonRow(RowLabel(one.plan.task).detail(localized("En geç \(one.until)")).action(localized("Başlat"))) { actions.start(one) }
                     }
                 }
             }
             if !state.troubles.isEmpty {
-                PageGroup("Bakman gerekenler") {
+                PageGroup(localized("Bakman gerekenler")) {
                     ForEach(state.troubles) { one in ValueRow(RowLabel(one.task).wrong(one.text)) }
                 }
             }
             if state.isEmpty {
-                PageGroup { HeroRow(.calendar, title: "Plan yok", detail: "“Her sabah 8'de hava durumunu söyle” diyerek ekleyebilirsin.", tone: .calm) }
+                PageGroup { HeroRow(.calendar, title: localized("Plan yok"), detail: localized("“Her sabah 8'de hava durumunu söyle” diyerek ekleyebilirsin."), tone: .calm) }
             }
             if !listed.isEmpty {
-                PageGroup("Planların", note: state.note) {
+                PageGroup(localized("Planların"), note: state.note) {
                     ForEach(listed) { plan in
                         RemovableRow(RowLabel(plan.task).detail(plan.when), isEditing: isEditing) { actions.remove(plan) }
                     }
                 }
             }
             if !state.atTheMac.isEmpty {
-                PageGroup("Şimdilik çalışmayanlar", note: "Bunlar Mac'inde kayıtlı. “Mac olmadan çalış”ı kapatınca yeniden çalışırlar.") {
+                PageGroup(localized("Şimdilik çalışmayanlar"), note: localized("Bunlar Mac'inde kayıtlı. “Mac olmadan çalış”ı kapatınca yeniden çalışırlar.")) {
                     ForEach(state.atTheMac) { one in ValueRow(RowLabel(one.title).detail(one.detail)) }
                 }
             }

@@ -36,7 +36,7 @@ pub fn offer(screen: &Screen) -> Option<Offer> {
 
 /// Whether pressing this takes the offer up: "Parolayı Doldur", "Sürdür", "Continue as ali".
 pub fn takes_up(item: &Item, screen: &Screen) -> bool {
-    const WORDS: [&str; 9] = [" doldur ", " surdur ", " giris yap ", " parolayi kullan ", " fill ", " continue ", " sign in ", " use password ", " use passkey "];
+    const WORDS: [&str; 10] = [" doldur ", " surdur ", " giris yap ", " parolayi kullan ", " fill ", " continue ", " sign in ", " use password ", " use passkey ", " use selected "];
     let label = fold(&item.label);
     !item.role.is_passive() && WORDS.iter().any(|word| label.contains(word)) && offer(screen).is_some()
 }
@@ -96,6 +96,29 @@ mod tests {
             "Sign in to “trendyol.com” on “Apple TV” with your password for “ali”?",
         ] {
             assert!(read(text).is_some_and(|offer| offer.is_foreign), "{text}");
+        }
+    }
+
+    /// As they stand in the English table of iOS 27.2.
+    #[test]
+    fn what_ios_offers_in_english_is_read_from_its_own_words() {
+        let known = |account: &str, is_foreign: bool| Some(Offer { place: "shop.example".into(), account: account.into(), is_foreign });
+        for (text, expected) in [
+            ("Sign in to “shop.example” with your password for “tom”?", known("tom", false)),
+            ("Sign in to “shop.example” with your password, “Work”, for “tom”?", known("tom", false)),
+            ("Sign in to “shop.example” with your password, “Work”, saved on 12/29/26?", known("", false)),
+            ("Sign in to “\u{2068}shop.example\u{2069}” with your shared passkey for “tom” saved in “Passwords”?", known("tom", false)),
+            ("Sign in to “shop.example” with your saved account?", known("", false)),
+            ("Sign in to “shop.example” on “Apple TV” with your password for “tom” from “Family”?", known("tom", true)),
+            ("Sign in to “shop.example” on the other device with your passkey for “tom”?", known("tom", true)),
+            ("Sign in to “shop.example” using your “tom” passkey from “other.example”? This will allow these websites to share information about you.", known("", true)),
+            ("Sign in to see your orders", None),
+        ] {
+            assert_eq!(read(text), expected, "{text}");
+        }
+        for label in ["Continue", "Sign In", "Use Password", "Use Passkey", "Use Selected Password", "Continue with Passcode", "Fill Password"] {
+            let sheet = page(&[(48, 0, "Sign in to “shop.example” with your password for “tom”?", ""), (9, 1, label, ""), (9, 1, "Not Now", "")]);
+            assert_eq!(sheet.items.iter().map(|item| takes_up(item, &sheet)).collect::<Vec<_>>(), [false, true, false], "{label}");
         }
     }
 

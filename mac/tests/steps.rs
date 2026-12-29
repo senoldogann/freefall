@@ -79,6 +79,41 @@ async fn a_page_that_comes_after_its_row_was_selected_is_waited_for() {
     assert_eq!((world.page().as_str(), world.facts()), ("ses", vec!["new".to_owned()]));
 }
 
+/// He sees what is pressed just before it is, also the field that is written into, and nothing takes longer for it. Without his switch nothing is drawn.
+#[tokio::test(start_paused = true)]
+async fn what_is_pressed_is_framed_and_nobody_waits_for_it() {
+    let pressed = async |shows_touches: bool| {
+        let (world, start) = (World::new(), tokio::time::Instant::now());
+        let mut team = Team { shows_touches, ..Team::new(&["open \"WhatsApp\"", "tap \"Ali\"", "type \"Mesaj\" \"Geliyorum\"", "tap \"Gönder\"", "done \"Yazdım.\""], &["asked"]) };
+        team.claude.then(&["done \"Yazdım.\""]);
+        carry_out(&world, "Ali'ye geliyorum yaz", Vec::new(), &mut team).await;
+        assert_eq!(world.count("mesaj: Ali: Geliyorum"), 1);
+        (world.marks(), start.elapsed())
+    };
+    let ((seen, with), (unseen, without)) = (pressed(true).await, pressed(false).await);
+    let framed: Vec<(&str, usize)> = seen.iter().map(|(label, presses)| (label.split(',').next().unwrap_or_default(), *presses)).collect();
+    // each with how much had been pressed by then
+    assert_eq!((framed, unseen), (vec![("Ali", 0), ("Mesaj", 1), ("Gönder", 2)], Vec::new()));
+    assert_eq!(with, without);
+}
+
+/// Whoever thinks has seen this very page at rest, so a name that is not on it is not waited for as if the page was still coming. In the log of 27 to 29 December
+/// a tap that was refused took 2.2 s in the median.
+#[tokio::test(start_paused = true)]
+async fn a_name_that_was_not_on_the_page_he_saw_is_looked_for_at_once() {
+    let world = World::staged(Scene::read("== com.apple.mobiletimer Saat\n# alarm\ntitle Alarmlar\nbutton 07:00\nbutton 08:00\n"), &[], &[], Pace { answer: Duration::from_millis(20), blank: Duration::ZERO });
+    let mut team = Team::new(&["open \"Saat\"", "look"], &["harmless"]);
+    team.claude.then(&["tap \"Uyku\""]);
+    team.claude.then(&["done \"Yok.\""]);
+    let start = tokio::time::Instant::now();
+    let report = carry_out(&world, "Uyku saatini aç", Vec::new(), &mut team).await;
+    println!("a name in vain: {} ms", start.elapsed().as_millis());
+    // 1.8 s before
+    assert!(start.elapsed() < Duration::from_millis(1300), "{:?}", start.elapsed());
+    assert!(team.claude.asked[2].contains("there is no \"Uyku\" on this page"), "{}", team.claude.asked[2]);
+    assert_eq!((report.thoughts, world.facts().len()), (3, 0));
+}
+
 fn world() -> World {
     world_with(&[])
 }

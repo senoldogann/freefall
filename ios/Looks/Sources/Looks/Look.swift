@@ -30,7 +30,7 @@ public struct Look: Identifiable, Sendable {
     private let values: Values
 
     init(
-        id: ID, name: String, motto: String, palette: Palette, type: TypeStyle, corners: Corners, motion: Motion, glyphs: GlyphSet, surface: Surface,
+        id: ID, name: String.LocalizationValue, motto: String.LocalizationValue, palette: Palette, type: TypeStyle, corners: Corners, motion: Motion, glyphs: GlyphSet, surface: Surface,
         titleBar: TitleBar, scheme: ColorScheme?, drawing: any Drawing.Type
     ) {
         values = Values(
@@ -40,9 +40,11 @@ public struct Look: Identifiable, Sendable {
     }
 
     public var id: ID { values.id }
-    /// In Turkish, as the owner reads it, with one sentence that says what it is like.
-    public var name: String { values.name }
-    public var motto: String { values.motto }
+    /// As the owner reads it, with one sentence that says what it is like.
+    public var name: String { localized(values.name) }
+    public var motto: String { localized(values.motto) }
+    /// For another look that is still this one.
+    var called: (name: String.LocalizationValue, motto: String.LocalizationValue) { (values.name, values.motto) }
     public var palette: Palette { values.palette }
     public var type: TypeStyle { values.type }
     public var corners: Corners { values.corners }
@@ -57,15 +59,15 @@ public struct Look: Identifiable, Sendable {
     /// The same look, moving in another way.
     func moving(_ motion: Motion) -> Look {
         Look(
-            id: id, name: name, motto: motto, palette: palette, type: type, corners: corners, motion: motion, glyphs: glyphs, surface: surface,
+            id: id, name: called.name, motto: called.motto, palette: palette, type: type, corners: corners, motion: motion, glyphs: glyphs, surface: surface,
             titleBar: titleBar, scheme: scheme, drawing: drawing
         )
     }
 
     private final class Values: Sendable {
         let id: ID
-        let name: String
-        let motto: String
+        let name: String.LocalizationValue
+        let motto: String.LocalizationValue
         let palette: Palette
         let type: TypeStyle
         let corners: Corners
@@ -77,7 +79,7 @@ public struct Look: Identifiable, Sendable {
         let drawing: any Drawing.Type
 
         init(
-            id: ID, name: String, motto: String, palette: Palette, type: TypeStyle, corners: Corners, motion: Motion, glyphs: GlyphSet, surface: Surface,
+            id: ID, name: String.LocalizationValue, motto: String.LocalizationValue, palette: Palette, type: TypeStyle, corners: Corners, motion: Motion, glyphs: GlyphSet, surface: Surface,
             titleBar: TitleBar, scheme: ColorScheme?, drawing: any Drawing.Type
         ) {
             (self.id, self.name, self.motto) = (id, name, motto)

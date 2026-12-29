@@ -8,6 +8,7 @@ use super::{Ability, Deed, Saying, Told, Tools, Trouble, Work};
 use crate::core::action::{all_quoted, quoted};
 use crate::core::layout::{Layout, Wanted};
 use crate::core::screen::HOME_SCREEN;
+use crate::language::{Both, both};
 use crate::ports::Device;
 use crate::store::Before;
 
@@ -18,7 +19,7 @@ pub const ICONS: Ability = Ability {
         ("icons \"Name\" (\"App\" \"App\") \"Name\" (\"App\")", "put apps into folders with these names, all folders in one line. What you leave out stays where it is; if he wants all apps sorted, name every one that is on a page, in 6 to 12 folders with short names in his language. Leave the dock and the App Library alone"),
         ("icons out \"App\"", "take apps out of their folder; also: icons off \"App\" to leave an app only in the App Library, icons back to undo the last change of the home screen"),
     ],
-    read: |rest| Wish::read(rest).map(|wish| Deed { doing: wish.doing().into(), work: Work::Icons(wish), done: String::new(), risk: None }),
+    read: |rest| Wish::read(rest).map(|wish| Deed { doing: wish.doing(), work: Work::Icons(wish), done: String::new(), risk: None }),
     sayings: &[
         Saying {
             said: &[
@@ -69,11 +70,11 @@ impl Wish {
         folders.iter().flat_map(|(_, apps)| apps).chain(apps).map(String::as_str)
     }
 
-    fn doing(&self) -> &'static str {
+    fn doing(&self) -> String {
         match self {
-            Self::Tell => "Ana ekrana bakılıyor",
-            Self::Back => "Ana ekran eski haline dönüyor",
-            _ => "Ana ekran düzenleniyor",
+            Self::Tell => say!("Ana ekrana bakılıyor", "Looking at your Home Screen"),
+            Self::Back => say!("Ana ekran eski haline dönüyor", "Putting your Home Screen back"),
+            _ => say!("Ana ekran düzenleniyor", "Arranging your Home Screen"),
         }
     }
 }
@@ -102,7 +103,7 @@ fn folders(text: &str) -> Option<Vec<Wanted>> {
 /// So long iOS may take to lay everything anew.
 const PATIENCE: Duration = Duration::from_secs(5);
 const BETWEEN_LOOKS: Duration = Duration::from_millis(250);
-const UNDO: &str = "Beğenmezsen “ana ekranı geri al” de.";
+const UNDO: Both = both("Beğenmezsen “ana ekranı geri al” de.", "If you don't like it, say “put my Home Screen back”.");
 
 /// Does it, and looks whether iOS did as it was told, because it does not say so itself.
 pub async fn arrange<D: Device>(wish: &Wish, phone: &mut D, tools: &mut Tools<'_>) -> Result<Told, Trouble> {
@@ -113,14 +114,14 @@ pub async fn arrange<D: Device>(wish: &Wish, phone: &mut D, tools: &mut Tools<'_
         Wish::Tell => return Ok(Told::Model(now.described(&installed))),
         Wish::Sort(folders) => {
             let folders: Vec<Wanted> = folders.iter().map(|(name, apps)| (name.clone(), ids(apps))).collect();
-            let text = if let [(only, _)] = &folders[..] { format!("{only} klasörü hazır.") } else { format!("Ana ekranını {} klasöre ayırdım.", folders.len()) };
+            let text = if let [(only, _)] = &folders[..] { say!("{only} klasörü hazır.", "The folder {only} is ready.") } else { say!("Ana ekranını {} klasöre ayırdım.", "I sorted your Home Screen into {} folders.", folders.len()) };
             (now.sorted(&folders, &installed), format!("{text} {UNDO}"))
         }
-        Wish::TakeOut(apps) => (now.taken_out(&ids(apps), &installed), format!("{} artık klasörde değil.", apps.join(", "))),
-        Wish::TakeOff(apps) => (now.taken_off(&ids(apps)), format!("{} ana ekrandan kalktı, Uygulama Arşivi'nde duruyor.", apps.join(", "))),
+        Wish::TakeOut(apps) => (now.taken_out(&ids(apps), &installed), say!("{} artık klasörde değil.", "Out of its folder: {}.", apps.join(", "))),
+        Wish::TakeOff(apps) => (now.taken_off(&ids(apps)), say!("{} ana ekrandan kalktı, Uygulama Arşivi'nde duruyor.", "Off the Home Screen, but still in the App Library: {}.", apps.join(", "))),
         Wish::Back => {
             let Some(before) = tools.layouts.last() else { return Err(Trouble::Refused("the home screen was not changed by you before; fail and say so".into())) };
-            (read(&before.layout()?)?.restored(&now, &before.library, &installed), "Ana ekranın eski haline döndü.".into())
+            (read(&before.layout()?)?.restored(&now, &before.library, &installed), say!("Ana ekranın eski haline döndü.", "Your Home Screen is as it was."))
         }
     };
     let unknown: Vec<&str> = wish.apps().filter(|name| now.find(name, &installed).is_none()).collect();
@@ -142,7 +143,7 @@ pub async fn arrange<D: Device>(wish: &Wish, phone: &mut D, tools: &mut Tools<'_
     }
     // he wants to see it
     phone.open(HOME_SCREEN, None).await?;
-    let unknown = if unknown.is_empty() { String::new() } else { format!(" Bulamadıklarım: {}.", unknown.join(", ")) };
+    let unknown = if unknown.is_empty() { String::new() } else { say!(" Bulamadıklarım: {}.", " I couldn't find: {}.", unknown.join(", ")) };
     Ok(Told::Owner(format!("{text}{unknown}")))
 }
 

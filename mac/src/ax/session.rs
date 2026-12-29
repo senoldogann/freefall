@@ -1,14 +1,14 @@
 //! A session with the iPhone's `remoteAXService`.
 
 use std::collections::VecDeque;
-use std::pin::pin;
+use std::pin::{Pin, pin};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use futures_util::future::{Either, select};
 use plist::Value;
-use tokio::io::{AsyncRead, AsyncWrite, AsyncWriteExt, BufReader};
+use tokio::io::{AsyncRead, AsyncWrite, AsyncWriteExt, BufReader, ReadHalf, WriteHalf};
 use tokio::sync::{mpsc, oneshot, watch};
 use tokio::task::JoinHandle;
 
@@ -90,40 +90,53 @@ pub struct Session {
     tasks: [JoinHandle<()>; 2],
 }
 
-impl Session {
-    /// The phone answers only a host that introduces itself and then says that it needs accessibility.
-    pub async fn open(stream: impl AsyncRead + AsyncWrite + Send + 'static) -> Result<Self, AxError> {
-        let (reader, mut writer) = tokio::io::split(stream);
-        let mut reader = BufReader::with_capacity(1 << 16, Box::pin(reader));
-        let abilities = [("com.apple.private.DTXBlockCompression", 0), ("com.apple.private.DTXConnection", 1)];
-        writer.write_all(&wire::call(1, "_notifyOfPublishedCapabilities:", &[archive::encode_numbers(&abilities)], false)).await?;
-        writer.write_all(&wire::call(2, "deviceAPIVersion", &[], true)).await?;
-        writer.flush().await?;
-        loop {
-            let message = tokio::time::timeout(TIME_TO_GREET, wire::read(&mut reader)).await.map_err(|_| AxError::Stuck)??;
-            if let Some(reply) = courtesy(&message) {
-                writer.write_all(&reply).await?;
-                writer.flush().await?;
+/// The phone's end of a connection, once it has said that it is there.
+pub(super) type Reader<S> = BufReader<Pin<Box<ReadHalf<S>>>>;
+
+/// Introduces this host to one of the services of `axauditd`.
+pub(super) async fn greet<S: AsyncRead + AsyncWrite + Send + 'static>(stream: S) -> Result<(Reader<S>, WriteHalf<S>), AxError> {
+    let (reader, mut writer) = tokio::io::split(stream);
+    let mut reader = BufReader::with_capacity(1 << 16, Box::pin(reader));
+    let abilities = [("com.apple.private.DTXBlockCompression", 0), ("com.apple.private.DTXConnection", 1)];
+    writer.write_all(&wire::call(1, "_notifyOfPublishedCapabilities:", &[archive::encode_numbers(&abilities)], false)).await?;
+    writer.write_all(&wire::call(2, "deviceAPIVersion", &[], true)).await?;
+    writer.flush().await?;
+    loop {
+        let message = tokio::time::timeout(TIME_TO_GREET, wire::read(&mut reader)).await.map_err(|_| AxError::Stuck)??;
+        if let Some(reply) = courtesy(&message) {
+            writer.write_all(&reply).await?;
+            writer.flush().await?;
+        }
+        if message.id == 2 && message.conversation == 1 {
+            return Ok((reader, writer));
+        }
+    }
+}
+
+/// Sends whatever is put into the queue, until nobody can put anything into it any more.
+pub(super) fn send_through(mut writer: impl AsyncWrite + Send + Unpin + 'static) -> (mpsc::UnboundedSender<Vec<u8>>, JoinHandle<()>) {
+    let (outgoing, mut queue) = mpsc::unbounded_channel::<Vec<u8>>();
+    let write = tokio::spawn(async move {
+        while let Some(mut bytes) = queue.recv().await {
+            // requests that are ready together travel together
+            while let Ok(more) = queue.try_recv() {
+                bytes.extend_from_slice(&more);
             }
-            if message.id == 2 && message.conversation == 1 {
+            if writer.write_all(&bytes).await.is_err() || writer.flush().await.is_err() {
                 break;
             }
         }
+    });
+    (outgoing, write)
+}
 
+impl Session {
+    /// The phone answers only a host that introduces itself and then says that it needs accessibility.
+    pub async fn open(stream: impl AsyncRead + AsyncWrite + Send + 'static) -> Result<Self, AxError> {
+        let (mut reader, writer) = greet(stream).await?;
         let waiters = Waiters::default();
         let (count, trees) = watch::channel(0);
-        let (outgoing, mut queue) = mpsc::unbounded_channel::<Vec<u8>>();
-        let write = tokio::spawn(async move {
-            while let Some(mut bytes) = queue.recv().await {
-                // requests that are ready together travel together
-                while let Ok(more) = queue.try_recv() {
-                    bytes.extend_from_slice(&more);
-                }
-                if writer.write_all(&bytes).await.is_err() || writer.flush().await.is_err() {
-                    break;
-                }
-            }
-        });
+        let (outgoing, write) = send_through(writer);
         let read = tokio::spawn({
             let (outgoing, waiters) = (outgoing.clone(), waiters.clone());
             async move {
@@ -306,7 +319,7 @@ fn lock(waiters: &Waiters) -> std::sync::MutexGuard<'_, Line> {
 }
 
 /// Every message that wants a reply gets one, or the phone stops talking.
-fn courtesy(message: &Message) -> Option<Vec<u8>> {
+pub(super) fn courtesy(message: &Message) -> Option<Vec<u8>> {
     if !message.wants_reply {
         return None;
     }

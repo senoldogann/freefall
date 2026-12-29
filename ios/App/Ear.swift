@@ -1,4 +1,5 @@
 import AVFoundation
+import Looks
 import Reflex
 import Speech
 import Synchronization
@@ -13,7 +14,7 @@ final class Ear {
         /// Something that goes before us has it, as a phone call does. In front it is no different (four of four tries, 2026-12-28).
         case busy
         case notAllowed
-        case noTurkish
+        case noDictation
         /// The app would have to come to the front for it, which iOS does not allow on a locked phone.
         case locked
         /// Behind other apps nobody could see that it listens, because the island cannot be shown.
@@ -53,7 +54,7 @@ final class Ear {
     private var input: AsyncStream<AnalyzerInput>.Continuation?
     private var converting: Task<Void, Never>?
 
-    /// Fetches what is needed to understand Turkish, so that the first request does not have to wait for it.
+    /// Fetches what is needed to understand him, so that the first request does not have to wait for it.
     func prepare() async { _ = try? await Self.transcriber(.progressiveShortDictation) }
 
     /// What is said in a film up to this second.
@@ -74,8 +75,17 @@ final class Ear {
         return try await text.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
+    /// The dictation of his language. English is that of where he lives if Apple has it, and the American one otherwise.
+    private static var dictation: Locale? {
+        get async {
+            guard Language.now == .english else { return await DictationTranscriber.supportedLocale(equivalentTo: Locale(identifier: "tr-TR")) }
+            if let own = await DictationTranscriber.supportedLocale(equivalentTo: Language.now.locale), own.language.languageCode == .english { return own }
+            return await DictationTranscriber.supportedLocale(equivalentTo: Locale(identifier: "en-US"))
+        }
+    }
+
     private static func transcriber(_ preset: DictationTranscriber.Preset) async throws -> DictationTranscriber {
-        guard let locale = await DictationTranscriber.supportedLocale(equivalentTo: Locale(identifier: "tr-TR")) else { throw Failure.noTurkish }
+        guard let locale = await dictation else { throw Failure.noDictation }
         let transcriber = DictationTranscriber(
             locale: locale, contentHints: preset.contentHints, transcriptionOptions: preset.transcriptionOptions,
             reportingOptions: preset.reportingOptions.union([.alternativeTranscriptions]), attributeOptions: preset.attributeOptions
@@ -306,15 +316,17 @@ extension Ear.Failure {
 
 /// What the owner reads, in the app and from iOS after a press on a button.
 extension Ear.Failure: CustomLocalizedStringResourceConvertible {
-    var localizedStringResource: LocalizedStringResource {
+    var localizedStringResource: LocalizedStringResource { "\(text)" }
+
+    var text: String {
         switch self {
-        case .closed: "Mikrofon şu an başka bir uygulamada olabilir."
-        case .busy: "Mikrofon şu an bir görüşmede. Bitince yeniden söyle."
-        case .notAllowed: "Mikrofona izin vermen gerekiyor: Ayarlar, Uygulamalar, Freefall, Mikrofon."
-        case .noTurkish: "Bu iPhone'da Türkçe dikte bulunamadı."
-        case .locked: "Telefonun kilidini açıp yeniden dene."
-        case .noMicrophone: "Burada mikrofon yok. İstediğini yazabilirsin."
-        case .unseen: "Düğmeyle dinleyebilmem için Canlı Etkinlikler açık olmalı: Ayarlar, Uygulamalar, Freefall, Canlı Etkinlikler."
+        case .closed: localized("Mikrofon şu an başka bir uygulamada olabilir.")
+        case .busy: localized("Mikrofon şu an bir görüşmede. Bitince yeniden söyle.")
+        case .notAllowed: localized("Mikrofona izin vermen gerekiyor: Ayarlar, Uygulamalar, Freefall, Mikrofon.")
+        case .noDictation: said("Bu iPhone'da Türkçe dikte bulunamadı.", "I couldn't find English dictation on this iPhone.")
+        case .locked: localized("Telefonun kilidini açıp yeniden dene.")
+        case .noMicrophone: localized("Burada mikrofon yok. İstediğini yazabilirsin.")
+        case .unseen: localized("Düğmeyle dinleyebilmem için Canlı Etkinlikler açık olmalı: Ayarlar, Uygulamalar, Freefall, Canlı Etkinlikler.")
         }
     }
 }

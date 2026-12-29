@@ -20,7 +20,7 @@ public struct IslandSheet: View {
         .padding(20)
         .frame(width: Self.size.width, height: Self.size.height, alignment: .top)
         .background { LinearGradient(colors: [Color(white: 0.75), Color(white: 0.35)], startPoint: .top, endPoint: .bottom) }
-        .environment(\.locale, Locale(identifier: "tr_TR"))
+        .environment(\.locale, Language.now.locale)
     }
 }
 

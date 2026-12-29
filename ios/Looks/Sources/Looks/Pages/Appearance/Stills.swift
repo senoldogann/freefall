@@ -44,7 +44,7 @@ final class Stills {
                 }
             }
             .environment(\.colorScheme, key.scheme)
-            .environment(\.locale, Locale(identifier: "tr_TR"))
+            .environment(\.locale, Language.now.locale)
         let renderer = ImageRenderer(content: view)
         renderer.scale = scale
         guard let whole = renderer.cgImage else { return nil }

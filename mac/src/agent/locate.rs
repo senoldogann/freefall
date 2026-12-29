@@ -67,7 +67,9 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
                 }
             }
             Aim::Name(name) => {
-                if let Some(item) = self.appears(name, if may_go_back { GLIMPSE } else { PATIENCE }).await? {
+                // on a page that whoever thinks has seen at rest, and on which nothing was done since, nothing is on its way
+                let is_at_rest = !self.is_unseen && self.moving.is_none();
+                if let Some(item) = self.appears(name, if may_go_back || is_at_rest { GLIMPSE } else { PATIENCE }).await? {
                     return Ok(item);
                 }
                 // as it is before anything is moved, so that its map learns what is not there any more

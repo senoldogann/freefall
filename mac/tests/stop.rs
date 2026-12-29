@@ -61,7 +61,7 @@ async fn carry_out(world: &World, lines: &'static [&'static str], claude_stops_a
     let said = "WhatsApp'tan Ali'ye geliyorum yaz";
     let task = Task {
         request: said, words: said, plans: &mut plans, layouts: &mut layouts, facts: Vec::new(), before: String::new(), way: String::new(), atlas: &Atlas::default(), told: &mut Told::new(), his: Vec::new(), is_following: false, is_called: true, known: Vec::new(), limits: Limits { may_change: true, apps: None },
-        consent: Consent { mode: Mode::Smart, judge: Some(&mut judge), owner: None }, book: Book::new(&mut shelf, "a1", said, None), hands: None, web: None, vault: &[], stopped,
+        consent: Consent { mode: Mode::Smart, judge: Some(&mut judge), owner: None }, book: Book::new(&mut shelf, "a1", said, None), hands: None, web: None, vault: &[], shows_touches: false, stopped,
     };
     let report = Agent::run(&mut world.phone(&fate), &mut claude, &catalog(), task, Start::Blank, &|_| {}).await.expect("the phone is there");
     Left { outcome: report.outcome, said: claude.said, plans: plans.all().len(), is_written_down: !shelf.all().is_empty() }
@@ -109,7 +109,7 @@ async fn an_order_is_not_written_down_before_he_has_agreed() {
     let (ask, mut cards) = mpsc::unbounded_channel();
     let task = Task {
         request: said, words: said, plans: &mut plans, layouts: &mut layouts, facts: Vec::new(), before: String::new(), way: String::new(), atlas: &Atlas::default(), told: &mut Told::new(), his: Vec::new(), is_following: false, is_called: true, known: Vec::new(), limits: Limits { may_change: true, apps: None },
-        consent: Consent { mode: Mode::Smart, judge: Some(&mut judge), owner: Some(ask) }, book: Book::new(&mut shelf, "a1", said, Some(1)), hands: Some(hands), web: None, vault: &[], stopped,
+        consent: Consent { mode: Mode::Smart, judge: Some(&mut judge), owner: Some(ask) }, book: Book::new(&mut shelf, "a1", said, Some(1)), hands: Some(hands), web: None, vault: &[], shows_touches: false, stopped,
     };
     // the Mac stops while the card is on the phone
     let (mut phone, catalog) = (world.phone(&fate), catalog());
@@ -141,7 +141,7 @@ async fn whoever_takes_the_next_time_hands_it_on_also_when_the_app_was_slow_to_r
         let mut judge = Judge::new(phone::request::Voice::new(&["asked"]));
         let task = Task {
             request: said, words: said, plans: &mut plans, layouts: &mut layouts, facts: Vec::new(), before: String::new(), way: String::new(), atlas: &Atlas::default(), told: &mut Told::new(), his: Vec::new(), is_following: false, is_called: true, known: Vec::new(), limits: Limits { may_change: true, apps: None },
-            consent: Consent { mode: Mode::Smart, judge: Some(&mut judge), owner: None }, book: Book::new(&mut shelf, "a1", said, Some(2)), hands: None, web: None, vault: &[], stopped,
+            consent: Consent { mode: Mode::Smart, judge: Some(&mut judge), owner: None }, book: Book::new(&mut shelf, "a1", said, Some(2)), hands: None, web: None, vault: &[], shows_touches: false, stopped,
         };
         let report = Agent::run(&mut world.phone(&fate), &mut claude, &catalog(), task, Start::Blank, &|_| {}).await.expect("the phone is there");
         assert_eq!((shelf.all()[0].fill("{saat}"), world.facts()), ("14:15".into(), vec!["14:15".to_owned()]), "{wait:?}: {:?}, {:?}", report.outcome, claude.asked.last());

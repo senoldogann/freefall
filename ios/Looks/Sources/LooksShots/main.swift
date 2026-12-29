@@ -7,6 +7,7 @@ import SwiftUI
 //
 // usage: swift run LooksShots [look...]
 //        swift run LooksShots pages [page...] [look...]
+//        swift run LooksShots english ...  any of these in English, into `shots-english`
 //        swift run LooksShots attachments
 //        swift run LooksShots emblems     the thing of every 2027 look alone, for tools/looks/icons.py
 //
@@ -20,32 +21,37 @@ import SwiftUI
 // `job.png` and `job-asking.png` with the steps of a longer request, `motion-*.png` with the stage from loud to quiet and step by step, and `island.png`.
 
 private let started = ContinuousClock.now
-if CommandLine.arguments.dropFirst().first == "attachments" {
+private let isEnglish = CommandLine.arguments.dropFirst().first == "english"
+private let arguments = CommandLine.arguments.dropFirst(isEnglish ? 2 : 1)
+private let language = isEnglish ? Language.english : .turkish
+if arguments.first == "attachments" {
     try Fonts.register()
     let camera = try Camera()
-    let folder = URL.homeDirectory.appending(path: "Library/Caches/freefall/looks-work/attachments")
+    let folder = URL.homeDirectory.appending(path: "Library/Caches/freefall/looks-work/attachments\(isEnglish ? "-english" : "")")
     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
     let taste = Taste(look: Look.altimeter.id, family: nil, size: .system)
     let sample = try camera.photograph(Emblem(look: .glacier, phase: .listening, level: 0.6), size: CGSize(width: 120, height: 120), scale: 1, isDark: true)
     guard let jpeg = NSBitmapImageRep(cgImage: sample).representation(using: .jpeg, properties: [:]) else { throw NoStage(look: taste.look) }
-    var album = Album()
-    for name in ["empty", "photo", "file", "menu"] {
-        var state = Samples.used
-        if name == "photo" { state.tray.items = [.photo(jpeg)] }
-        if name == "file" { state.tray.items = [.file("Yürüyüş rotası.pdf")] }
-        if name == "menu" { state.tray.mode = .choosing }
-        for scheme in [ColorScheme.light, .dark] {
-            album.add(try screen(state, taste, .large, scheme, .usual, camera), folder.appending(path: "\(name)-\(scheme).png"))
+    let album = try Language.$rehearsed.withValue(language) {
+        var album = Album()
+        for name in ["empty", "photo", "file", "menu"] {
+            var state = Samples.used
+            if name == "photo" { state.tray.items = [.photo(jpeg)] }
+            if name == "file" { state.tray.items = [.file(isEnglish ? "Hiking route.pdf" : "Yürüyüş rotası.pdf")] }
+            if name == "menu" { state.tray.mode = .choosing }
+            for scheme in [ColorScheme.light, .dark] {
+                album.add(try screen(state, taste, .large, scheme, .usual, camera), folder.appending(path: "\(name)-\(scheme).png"))
+            }
         }
+        return album
     }
     try await album.write()
     exit(0)
 }
-if CommandLine.arguments.dropFirst().first == "emblems" {
+if arguments.first == "emblems" {
     try drawEmblems()
     exit(0)
 }
-private let arguments = CommandLine.arguments.dropFirst()
 private let isPagesOnly = arguments.first == "pages"
 private let wanted = isPagesOnly ? arguments.dropFirst() : arguments
 private let wantedPages = isPagesOnly ? wanted.filter { name in PageSamples.all.contains { $0.name == name } } : []
@@ -59,8 +65,11 @@ guard wantedLooks.allSatisfy({ name in Look.all.contains { $0.id.rawValue == nam
 if let look = looks.first, looks.count == 1 {
     try Fonts.register()
     let camera = try Camera()
-    var album = isPagesOnly ? Album() : try photograph(look, with: camera)
-    try photographPages(wantedPages.isEmpty ? PageSamples.all.map(\.name) : Array(wantedPages), wearing: look, with: camera, into: &album)
+    let album = try Language.$rehearsed.withValue(language) {
+        var album = isPagesOnly ? Album() : try photograph(look, with: camera)
+        try photographPages(wantedPages.isEmpty ? PageSamples.all.map(\.name) : Array(wantedPages), wearing: look, with: camera, into: &album)
+        return album
+    }
     try await album.write()
 } else {
     try await photographEach(of: looks, atOnce: 4)
@@ -77,7 +86,7 @@ private func photographEach(of looks: [Look], atOnce most: Int) async throws {
             group.addTask {
                 let process = Process()
                 process.executableURL = URL(filePath: CommandLine.arguments[0])
-                process.arguments = (isPagesOnly ? ["pages"] + wantedPages : []) + [look.id.rawValue]
+                process.arguments = (isEnglish ? ["english"] : []) + (isPagesOnly ? ["pages"] + wantedPages : []) + [look.id.rawValue]
                 try await withCheckedThrowingContinuation { (done: CheckedContinuation<Void, any Error>) in
                     process.terminationHandler = { $0.terminationStatus == 0 ? done.resume() : done.resume(throwing: Failed(look: look.id)) }
                     do { try process.run() } catch { done.resume(throwing: error) }
@@ -120,7 +129,7 @@ private func drawEmblems() throws {
     }
 }
 
-private func folder(of look: Look) -> URL { URL.homeDirectory.appending(path: "Library/Caches/freefall/looks-work/shots/\(look.id.rawValue)") }
+private func folder(of look: Look) -> URL { URL.homeDirectory.appending(path: "Library/Caches/freefall/looks-work/shots\(isEnglish ? "-english" : "")/\(look.id.rawValue)") }
 
 private struct NoStage: Error { let look: Look.ID }
 

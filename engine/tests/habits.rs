@@ -137,7 +137,7 @@ fn thinker(port: u16) -> Value {
 
 fn request(id: &str, words: &str, port: u16) -> String {
     json!({
-        "id": id, "words": words, "is_called": true, "by_phrase": false, "mode": "smart",
+        "language": "tr", "id": id, "words": words, "is_called": true, "by_phrase": false, "mode": "smart",
         "local_time": freefall::clock::now(), "thinker": thinker(port),
         "apps": [{ "bundle_id": "com.apple.mobilesafari", "name": "Safari", "schemes": [] }]
     })

@@ -84,13 +84,13 @@ struct CornerButton<Title: View>: View {
 }
 
 struct HistoryLabel: View {
-    static let name = "Geçmiş"
+    static var name: String { localized("Geçmiş") }
 
     var body: some View { Label { Text(Self.name) } icon: { Sign(.history) } }
 }
 
 struct SettingsLabel: View {
-    static let name = "Ayarlar"
+    static var name: String { localized("Ayarlar") }
 
     var body: some View { Label { Text(Self.name) } icon: { Sign(.gear) } }
 }

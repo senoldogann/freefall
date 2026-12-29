@@ -6,6 +6,7 @@
 
 use jiff::civil::DateTime;
 use serde::{Deserialize, Serialize};
+use crate::language::Language;
 
 use super::action::{self, Action};
 use super::endings;
@@ -521,7 +522,11 @@ pub fn app_to_open(said: &str) -> Option<String> {
 /// Whether the owner says that the last thing was not what he meant.
 pub fn is_correction(said: &str) -> bool {
     let said = fold(said);
-    [" yanlis ", " oyle degil ", " o degil ", " bu degil ", " onu demedim "].iter().any(|words| said.contains(words)) || said.starts_with(" hayir ")
+    let (wrong, no) = match Language::now() {
+        Language::Turkish => ([" yanlis ", " oyle degil ", " o degil ", " bu degil ", " onu demedim "], " hayir "),
+        Language::English => ([" wrong ", " not that ", " not this ", " not like that ", " didn t say that "], " no "),
+    };
+    wrong.iter().any(|words| said.contains(words)) || said.starts_with(no)
 }
 
 /// Without other ways of saying what is not known any more.

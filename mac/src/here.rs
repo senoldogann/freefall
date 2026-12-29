@@ -38,6 +38,7 @@ use crate::core::screen::Screen;
 use crate::core::vault::{self, Entry};
 use crate::core::words::fold;
 use crate::handover::{self, Reply, Verdict};
+use crate::language::{Both, Language, both};
 use crate::jobs::{self, Book, Broken, Crew, Lasting, Runner};
 use crate::keeper;
 use crate::memory::{self, Turn};
@@ -92,6 +93,8 @@ pub struct Planning<'a> {
 pub struct Line<'a> {
     pub incoming: &'a mut mpsc::UnboundedReceiver<FromApp>,
     pub outgoing: &'a mpsc::UnboundedSender<ToApp>,
+    /// He wants to see on the phone where something is pressed.
+    pub shows_touches: bool,
 }
 
 /// Who thinks, and who helps. Without a judge the owner is asked about every step that needs a yes, and without the web nothing is looked up.
@@ -122,15 +125,16 @@ const TICK: Duration = Duration::from_secs(1);
 /// How long our own app may take to say what came of an order.
 const TIME_TO_REPEAT: Duration = Duration::from_secs(8);
 
-const LOCKED: &str = "Telefon kilitli. Kilidini açıp yeniden söyle.";
-const LOCKED_JOB: &str = "Telefonun kilidini açınca devam ederim";
-const BROKE_OFF: &str = "Bir aksilik oldu, işin bitip bitmediğini bilmiyorum. Sonucu kontrol edip gerekirse yeniden söyle.";
-const ABSENT: &str = "Bunun için düşünmem gerekiyor. Ayarlar'da Beyin sayfasından anahtarına bak.";
-const ASK_AGAIN: &str = "Bunu daha önce yapmış olabilirim. Yine de yapayım mı?";
-const ASK_AGAIN_PLACE: &str = "Yarım kalan iş";
-const ASK_AGAIN_YES: &str = "Yine de yap";
-const LEFT: &str = "Peki, bıraktım.";
-const REPLACED: &str = "Aynı istek yeniden yapıldı.";
+const LOCKED: Both = both("Telefon kilitli. Kilidini açıp yeniden söyle.", "The phone is locked. Unlock it and tell me again.");
+const LOCKED_JOB: Both = both("Telefonun kilidini açınca devam ederim", "I'll go on when you unlock the phone");
+pub const BROKE_OFF: Both = both("Bir aksilik oldu, işin bitip bitmediğini bilmiyorum. Sonucu kontrol edip gerekirse yeniden söyle.", "Something went wrong, and I don't know whether it was finished. Check the result, and tell me again if you need to.");
+const ABSENT: Both = both("Bunun için düşünmem gerekiyor. Ayarlar'da Beyin sayfasından anahtarına bak.", "I have to think for this. Check your key in Settings, on the Brain page.");
+const ASK_AGAIN: Both = both("Bunu daha önce yapmış olabilirim. Yine de yapayım mı?", "I may have done this already. Should I still do it?");
+const ASK_AGAIN_PLACE: Both = both("Yarım kalan iş", "Unfinished");
+const ASK_AGAIN_YES: Both = both("Yine de yap", "Do it anyway");
+const LEFT: Both = both("Peki, bıraktım.", "All right, I left it.");
+const REPLACED: Both = both("Aynı istek yeniden yapıldı.", "The same request was done again.");
+pub const STOPPED: Both = both("Durdurdum.", "I stopped.");
 
 /// What a request can do without a thought, and the habit it came from if any.
 pub struct Known {
@@ -177,6 +181,10 @@ pub fn known(words: &str, mode: Mode, catalog: &Catalog) -> Option<Vec<String>> 
 
 /// What the phone knows at once, then what was learned before, then what an app opens by itself.
 pub fn known_with(habits: &[Habit], words: &str, mode: Mode, catalog: &Catalog, before: Option<(&str, &str)>) -> Option<Known> {
+    // all of it goes by Turkish endings, so in English every request is thought about
+    if Language::now() == Language::English {
+        return None;
+    }
     if let Some(lines) = abilities::known(words, &[], catalog) {
         if lines.iter().all(|line| is_free(line, mode)) {
             return Some(Known { lines, pattern: None });
@@ -203,7 +211,7 @@ fn is_free(line: &str, mode: Mode) -> bool {
 /// job (`Minds`); where there is nobody yet, that is `Brain::Nobody`. `clock` has to go on while the phone sleeps, as the timers here do not: an open question ends
 /// by it, and it may count from any moment.
 pub async fn carry_out<'a, 'm, 'j, M: Mind>(wish: &'a Wish<'a>, mode: Mode, catalog: &'a Catalog, mut minds: Minds<'m, 'j, M>, shelf: Shelf<'a>, line: Line<'a>, clock: &'a dyn Fn() -> Duration) -> Carried {
-    let (Shelf { jobs, lasting, planning: Planning { plans, task }, habits, facts, ways, atlas, mut memory }, Line { incoming, outgoing }) = (shelf, line);
+    let (Shelf { jobs, lasting, planning: Planning { plans, task }, habits, facts, ways, atlas, mut memory }, Line { incoming, outgoing, shows_touches }) = (shelf, line);
     let request = task.unwrap_or(wish.words);
     let begun = (clock::now(), clock());
     // the app asks again for what it has not heard the end of. An answer is for a job that rests
@@ -249,7 +257,7 @@ pub async fn carry_out<'a, 'm, 'j, M: Mind>(wish: &'a Wish<'a>, mode: Mode, cata
                 }
                 // he may have gone anywhere while he was asked
                 page = None;
-                if let Err(error) = jobs::end(jobs, &old_id, REPLACED, false) {
+                if let Err(error) = jobs::end(jobs, &old_id, REPLACED.now(), false) {
                     warn!(%error, "how it ended is not in the book");
                 }
             }
@@ -287,7 +295,7 @@ pub async fn carry_out<'a, 'm, 'j, M: Mind>(wish: &'a Wish<'a>, mode: Mode, cata
     let (stop, stopped) = watch::channel(false);
     let mut app = App {
         id: standing.clone().unwrap_or_else(|| wish.id.to_owned()), request_id: wish.id, words, earlier, attached: wish.attachment.map(prompt::attached).unwrap_or_default(), is_following: wish.is_following && task.is_none(), has_thought: false, mode, catalog, minds, page, jobs, lasting, plans,
-        incoming, outgoing, clock, begun, sender, pump, stop, stopped,
+        incoming, outgoing, shows_touches, clock, begun, sender, pump, stop, stopped,
         is_heard: true, mind: None, last_app: String::new(), was_told_locked: false, terminal: None, result: None, pending: VecDeque::new(),
         facts, facts_are_kept, atlas, way: None, report: None, used_pattern: None, approved: Vec::new(),
     };
@@ -423,8 +431,8 @@ async fn about_standing<M: Mind>(jobs: &mut dyn Keep, wish: &Wish<'_>, listener:
 /// What he hears of a job that he has stopped: what was done, and what may have been.
 fn stopped(job: &Job) -> String {
     let (done, _) = job.result();
-    let unsure = jobs::may_have_done(job).filter(|entry| entry.is_open()).map(|entry| format!("Bunu yapmış olabilirim: {}.", entry.title()));
-    ["Durdurdum.".to_owned()].into_iter().chain((!done.trim().is_empty()).then_some(done)).chain(unsure).collect::<Vec<_>>().join(" ")
+    let unsure = jobs::may_have_done(job).filter(|entry| entry.is_open()).map(|entry| say!("Bunu yapmış olabilirim: {}.", "I may have done this: {}.", entry.title()));
+    [STOPPED.into()].into_iter().chain((!done.trim().is_empty()).then_some(done)).chain(unsure).collect::<Vec<_>>().join(" ")
 }
 
 /// The request in the book that may have done the same thing already: not ended, the same words, no older than an hour,
@@ -439,7 +447,7 @@ fn may_have_done(jobs: &dyn Keep, words: &str) -> Option<(String, String)> {
 }
 
 fn not_done(title: &str) -> String {
-    format!("Bunu yapmış olabilirim, bir daha yapmadım: {title}.")
+    say!("Bunu yapmış olabilirim, bir daha yapmadım: {title}.", "I may have done this, so I didn't do it again: {title}.")
 }
 
 /// Asks the owner once over the line, with the same clock and time as every other question.
@@ -483,7 +491,7 @@ fn left_over(job: &Job) -> ToApp {
         Some(End { text, has_worked: false }) => ToApp::Failed { text: text.clone() },
         None => {
             let open = job.ledger.iter().rfind(|entry| entry.is_open());
-            ToApp::Failed { text: open.map_or_else(|| BROKE_OFF.to_owned(), |entry| format!("Yarıda kaldım. Bunu yapmış olabilirim, bir daha yapmadım: {}.", entry.title())) }
+            ToApp::Failed { text: open.map_or_else(|| BROKE_OFF.into(), |entry| say!("Yarıda kaldım. Bunu yapmış olabilirim, bir daha yapmadım: {}.", "I was cut off. I may have done this, so I didn't do it again: {}.", entry.title())) }
         }
     }
 }
@@ -493,9 +501,9 @@ fn told(outcome: Result<Outcome, AgentError>) -> ToApp {
         Ok(Outcome::Done(text)) => ToApp::Done { text },
         Ok(Outcome::Answer(text)) => ToApp::Answer { text },
         Ok(Outcome::Failed(text)) => ToApp::Failed { text },
-        Ok(Outcome::Stopped) => ToApp::Failed { text: "Durdurdum.".into() },
-        Ok(Outcome::Parts(_)) => ToApp::Failed { text: "Bu iş birkaç ayrı adım istiyor, telefon tek başına henüz hepsini birden yapamıyor. Adımları tek tek söyle.".into() },
-        Ok(Outcome::Needs(gate)) => ToApp::Failed { text: format!("Buradan sonrası sende: {}. Onu yapınca yeniden söyle.", gate.card.content.trim_end_matches('.')) },
+        Ok(Outcome::Stopped) => ToApp::Failed { text: STOPPED.into() },
+        Ok(Outcome::Parts(_)) => ToApp::Failed { text: say!("Bu iş birkaç ayrı adım istiyor, telefon tek başına henüz hepsini birden yapamıyor. Adımları tek tek söyle.", "This takes several separate steps, and I can't do them all in one go on the phone yet. Tell me the steps one at a time.") },
+        Ok(Outcome::Needs(gate)) => ToApp::Failed { text: say!("Buradan sonrası sende: {}. Onu yapınca yeniden söyle.", "The next step is yours: {}. Tell me again when you've done it.", gate.card.content.trim_end_matches('.')) },
         Err(AgentError::Brain(error)) => {
             warn!(%error, "whoever thinks failed");
             ToApp::Failed { text: silent(&error) }
@@ -512,36 +520,36 @@ pub fn looked_at(seen: Result<String, BrainError>, text: String) -> Result<Strin
     Err(match seen {
         Ok(seen) if !["", prompt::UNREADABLE].contains(&seen.trim().trim_end_matches('.')) => return Ok(format!("{}\n{text}", seen.trim())),
         Ok(_) if !text.trim().is_empty() => return Ok(text),
-        Ok(_) => "Ekte bir şey seçemedim. Daha net bir fotoğrafla yeniden dene.".into(),
-        Err(BrainError::Unseen) => "Seçtiğin model görselleri göremiyor, Beyin sayfasından başka bir model seç.".into(),
+        Ok(_) => say!("Ekte bir şey seçemedim. Daha net bir fotoğrafla yeniden dene.", "I couldn't make anything out in what you added. Try again with a clearer photo."),
+        Err(BrainError::Unseen) => say!("Seçtiğin model görselleri göremiyor, Beyin sayfasından başka bir model seç.", "The model you chose can't see pictures. Choose another one on the Brain page."),
         Err(error) => silent(&error),
     })
 }
 
 fn silent(error: &BrainError) -> String {
     let words = match error.trouble() {
-        Trouble::Absent => "Bunun için düşünmem gerekiyor. Ayarlar'da Beyin sayfasından anahtarına bak.",
+        Trouble::Absent => ABSENT,
         #[cfg(feature = "direct")]
         Trouble::Spent(span) => crate::core::provider::spent(span),
         #[cfg(feature = "direct")]
         Trouble::NotKept => crate::core::provider::NOT_KEPT,
-        Trouble::Status(401 | 403) => "Anahtarın kabul edilmedi. Ayarlar'da Beyin sayfasından anahtarına bak.",
-        Trouble::Status(404) => "Sağlayıcı bu modeli burada kullandırmıyor. Ayarlar'da Beyin sayfasından başka bir model seç.",
-        Trouble::NoCredit => "Hesabında kullanılabilir bakiye yok, düşünemiyorum. Sağlayıcının sayfasından bakiyene bak.",
-        Trouble::Limit { .. } => "Hesabının limiti dolmuş, düşünemiyorum. Ayarlar'da Beyin sayfasından başka birini seç.",
-        Trouble::Declined => "Düşünen model kendi güvenlik kuralı yüzünden buna cevap vermedi. Başka sözlerle yeniden söyle.",
-        Trouble::Wait { .. } => "Sağlayıcı şu an çok yoğun, işi tamamlayamadım. Biraz sonra yeniden söyle.",
-        Trouble::Status(status) => return format!("Düşünen model hata verdi ({status}), işi tamamlayamadım. Yeniden dene; sürerse Beyin sayfasından başka bir model seç."),
-        _ => "Düşünen modelden yanıt gelmedi ya da yarıda kesildi, işi tamamlayamadım. Bağlantına bakıp yeniden söyle.",
+        Trouble::Status(401 | 403) => both("Anahtarın kabul edilmedi. Ayarlar'da Beyin sayfasından anahtarına bak.", "Your key wasn't accepted. Check it in Settings, on the Brain page."),
+        Trouble::Status(404) => both("Sağlayıcı bu modeli burada kullandırmıyor. Ayarlar'da Beyin sayfasından başka bir model seç.", "The provider doesn't let you use this model here. Choose another one in Settings, on the Brain page."),
+        Trouble::NoCredit => both("Hesabında kullanılabilir bakiye yok, düşünemiyorum. Sağlayıcının sayfasından bakiyene bak.", "Your account has no credit left, so I can't think. Check your balance on the provider's site."),
+        Trouble::Limit { .. } => both("Hesabının limiti dolmuş, düşünemiyorum. Ayarlar'da Beyin sayfasından başka birini seç.", "Your account has reached its limit, so I can't think. Choose another one in Settings, on the Brain page."),
+        Trouble::Declined => both("Düşünen model kendi güvenlik kuralı yüzünden buna cevap vermedi. Başka sözlerle yeniden söyle.", "The model didn't answer this because of its own safety rules. Say it again in other words."),
+        Trouble::Wait { .. } => both("Sağlayıcı şu an çok yoğun, işi tamamlayamadım. Biraz sonra yeniden söyle.", "The provider is very busy right now, so I couldn't finish. Tell me again in a moment."),
+        Trouble::Status(status) => return say!("Düşünen model hata verdi ({status}), işi tamamlayamadım. Yeniden dene; sürerse Beyin sayfasından başka bir model seç.", "The model ran into an error ({status}), so I couldn't finish. Try again. If it keeps happening, choose another model on the Brain page."),
+        _ => both("Düşünen modelden yanıt gelmedi ya da yarıda kesildi, işi tamamlayamadım. Bağlantına bakıp yeniden söyle.", "The model didn't answer or was cut off, so I couldn't finish. Check your connection and tell me again."),
     };
-    words.to_owned()
+    words.into()
 }
 
 /// What the owner sees while it is done.
 fn shown(event: Event) -> Option<ToApp> {
     match event {
         Event::Starting { what, doing } => Some(ToApp::Working { text: what, doing }),
-        Event::Look { place } => Some(ToApp::Look { text: format!("Telefona bakar mısın? {place} için yüzün gerekiyor.") }),
+        Event::Look { place } => Some(ToApp::Look { text: say!("Telefona bakar mısın? {place} için yüzün gerekiyor.", "Could you look at the phone? {place} needs your face.") }),
         Event::Thought { .. } | Event::Step { .. } | Event::Shown { .. } => None,
     }
 }
@@ -610,6 +618,7 @@ struct App<'a, 'm, 'j, M: Mind> {
     plans: Option<&'a mut Plans>,
     incoming: &'a mut mpsc::UnboundedReceiver<FromApp>,
     outgoing: &'a mpsc::UnboundedSender<ToApp>,
+    shows_touches: bool,
     clock: &'a dyn Fn() -> Duration,
     /// What the clock on the wall showed when this began, and `clock` in the same moment.
     begun: (DateTime, Duration),
@@ -710,7 +719,7 @@ impl<'a, 'm, 'j, M: Mind> App<'a, 'm, 'j, M> {
         };
         let is_shut = matches!(scope, Scope::Proof(_));
         let today = self.time().date();
-        let App { id, request_id, words, earlier, attached, is_following, has_thought, mode, catalog, jobs, lasting, plans, incoming, outgoing, clock, begun: _, sender, pump, stop, stopped, is_heard, mind, minds, page, pending, report: recorded, facts, facts_are_kept, atlas, way, approved, .. } = self;
+        let App { id, request_id, words, earlier, attached, is_following, has_thought, mode, catalog, jobs, lasting, plans, incoming, outgoing, shows_touches, clock, begun: _, sender, pump, stop, stopped, is_heard, mind, minds, page, pending, report: recorded, facts, facts_are_kept, atlas, way, approved, .. } = self;
         let (id, request_id, words) = (id.as_str(), *request_id, words.as_str());
         let effective = if is_called { *mode } else { Mode::Ask };
         let catalog: &Catalog = catalog;
@@ -734,7 +743,7 @@ impl<'a, 'm, 'j, M: Mind> App<'a, 'm, 'j, M> {
         // a part of a job has nobody who could be asked for his face, so its sign-in is left to him as always
         let vault = minds.vault;
         let vault = if plain { vault } else { &[] };
-        let before = format!("{}{}{}{}{before}", if plain { format!("{earlier}{attached}") } else { String::new() }, vault::told(vault, |app| catalog.name(app)), if *facts_are_kept { "" } else { prompt::NOT_KEPT }, if plans.is_some() { prompt::PLANS_KEPT } else { "" });
+        let before = format!("{}{}{}{}{before}", if plain { format!("{earlier}{attached}") } else { String::new() }, vault::told(vault, |app| catalog.name(app)), prompt::told(if *facts_are_kept { "" } else { prompt::NOT_KEPT }), prompt::told(if plans.is_some() { prompt::PLANS_KEPT } else { "" }));
         let known_facts: &[Fact] = facts;
         let facts_told: Vec<String> = fact::fitting(known_facts, request, today).into_iter().map(fact::as_told).collect();
         // what he says now is his, too, and stays out of the maps
@@ -754,7 +763,7 @@ impl<'a, 'm, 'j, M: Mind> App<'a, 'm, 'j, M> {
             known,
             limits: Limits { may_change: proof.is_none(), apps: None },
             consent: Consent { mode: effective, judge, owner },
-            book, hands: Some(hands), web, vault, stopped: stopped_for_task,
+            book, hands: Some(hands), web, vault, shows_touches: *shows_touches, stopped: stopped_for_task,
         };
         let brain = mind.as_mut().expect("a mind was made before the agent runs");
         let mut asked = Asked { question: None, at: Duration::ZERO };
@@ -899,7 +908,7 @@ impl<'a, 'm, 'j, M: Mind> App<'a, 'm, 'j, M> {
 
     /// He has stopped it in the middle.
     fn finish_stopped(&mut self) -> ToApp {
-        let text = jobs::find(self.jobs, &self.id).map_or_else(|| "Durdurdum.".to_owned(), stopped);
+        let text = jobs::find(self.jobs, &self.id).map_or_else(|| STOPPED.into(), stopped);
         if let Err(error) = jobs::give_up(self.jobs, &self.id) {
             warn!(%error, "the stopped job is still in the book");
         }

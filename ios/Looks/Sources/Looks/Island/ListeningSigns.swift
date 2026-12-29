@@ -14,7 +14,7 @@ struct ListeningWord: View {
         @Environment(\.look) private var look
         @Environment(\.lettering) private var lettering
 
-        var body: some View { Text("Söyle").font(lettering.font(Cut(look.type.heading.family, .subheadline, .bold), points: 15.5)).lineLimit(1) }
+        var body: some View { Text(localized("Söyle")).font(lettering.font(Cut(look.type.heading.family, .subheadline, .bold), points: 15.5)).lineLimit(1) }
     }
 
     @Environment(\.look) private var look

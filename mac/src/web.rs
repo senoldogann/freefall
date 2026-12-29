@@ -6,6 +6,7 @@
 //! waits for the first model to say it again (2026-12-27: 4.1 instead of 5.7 s in the median).
 
 use std::time::{Duration, Instant};
+use crate::core::prompt;
 
 use tokio::sync::{mpsc, oneshot};
 use tokio::task::JoinHandle;
@@ -171,7 +172,12 @@ fn start(thinker: &Thinker) -> Brain {
         Thinker::Direct { .. } | Thinker::Metered(..) => DIRECTLY,
         _ => BY_CLAUDE_CODE,
     };
-    Brain::start_searcher(thinker, &format!("{search}\n{ANSWER}"))
+    Brain::start_searcher(thinker, &prompt::told(&format!("{search}\n{ANSWER}")))
+}
+
+#[cfg(test)]
+pub(crate) fn instructions() -> String {
+    format!("{BY_CLAUDE_CODE}\n{ANSWER}")
 }
 
 #[cfg(test)]

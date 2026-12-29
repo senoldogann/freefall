@@ -66,13 +66,19 @@ public struct PastState: Equatable, Sendable {
     /// "Bugün", "Dün", "24 Aralık Perşembe", and in another year "24 Aralık 2025".
     static func name(of day: Date, now: Date, in calendar: Calendar) -> String {
         let distance = calendar.dateComponents([.day], from: calendar.startOfDay(for: day), to: calendar.startOfDay(for: now)).day
-        if distance == 0 { return "Bugün" }
-        if distance == 1 { return "Dün" }
-        return written(day, as: calendar.isDate(day, equalTo: now, toGranularity: .year) ? "d MMMM EEEE" : "d MMMM yyyy", in: calendar)
+        if distance == 0 { return localized("Bugün") }
+        if distance == 1 { return localized("Dün") }
+        let isThisYear = calendar.isDate(day, equalTo: now, toGranularity: .year)
+        guard Language.now == .turkish else { return day.formatted(isThisYear ? style(in: calendar).month(.wide).day().weekday(.wide) : style(in: calendar).month(.wide).day().year()) }
+        return written(day, as: isThisYear ? "d MMMM EEEE" : "d MMMM yyyy", in: calendar)
     }
 
     /// "09.38"
-    static func time(of date: Date, in calendar: Calendar) -> String { written(date, as: "HH.mm", in: calendar) }
+    static func time(of date: Date, in calendar: Calendar) -> String {
+        Language.now == .turkish ? written(date, as: "HH.mm", in: calendar) : date.formatted(style(in: calendar).hour().minute())
+    }
+
+    private static func style(in calendar: Calendar) -> Date.FormatStyle { Date.FormatStyle(locale: Language.now.locale, calendar: calendar, timeZone: calendar.timeZone) }
 
     private static func written(_ date: Date, as pattern: String, in calendar: Calendar) -> String {
         let formatter = DateFormatter()

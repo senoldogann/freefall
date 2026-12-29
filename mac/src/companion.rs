@@ -742,10 +742,12 @@ mod tests {
         assert_eq!(read(r#"{"type":"place","address":"100.64.0.42","port":58104}"#), Some(FromApp::Place { address: Ipv4Addr::new(100, 64, 0, 42), port: Some(58104) }));
         assert_eq!(read(r#"{"type":"step_aside"}"#), Some(FromApp::StepAside));
         assert_eq!(read(r#"{"type":"listening"}"#), Some(FromApp::Listening));
-        let settings = Settings { mode: Mode::Full, until: "2026-12-25T10:30:00".parse().ok(), opens_when_asked: true, works_alone: false };
+        let settings = Settings { mode: Mode::Full, until: "2026-12-25T10:30:00".parse().ok(), opens_when_asked: true, works_alone: false, shows_touches: false };
         assert_eq!(read(r#"{"type":"settings","settings":{"mode":"full","until":"2026-12-25T10:30:00","opens_when_asked":true}}"#), Some(FromApp::Settings { settings }));
         let alone = Settings { works_alone: true, ..settings };
         assert_eq!(read(r#"{"type":"settings","settings":{"mode":"full","until":"2026-12-25T10:30:00","opens_when_asked":true,"works_alone":true}}"#), Some(FromApp::Settings { settings: alone }));
+        let seen = Settings { shows_touches: true, ..settings };
+        assert_eq!(read(r#"{"type":"settings","settings":{"mode":"full","until":"2026-12-25T10:30:00","opens_when_asked":true,"works_alone":false,"shows_touches":true}}"#), Some(FromApp::Settings { settings: seen }));
         let forget = Correction::Forget { id: "fact:12".into() };
         assert_eq!(read(r#"{"type":"memory","correction":{"do":"forget","id":"fact:12"}}"#), Some(FromApp::Memory { correction: forget }));
         assert_eq!(read(r#"{"type":"memory","correction":{"do":"forget_everything"}}"#), Some(FromApp::Memory { correction: Correction::ForgetEverything }));

@@ -80,7 +80,7 @@ struct PosterHome: View {
             .padding(.vertical, -4)
             .background { PosterBar(phase: flight.phase).modifier(HardCut()) }
             .printed(isAsking ? .answers : .bar)
-            .environment(\.locale, Locale(identifier: "tr_TR"))
+            .environment(\.locale, Language.now.locale)
     }
 }
 

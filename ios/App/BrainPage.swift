@@ -54,17 +54,17 @@ struct ProviderPage: View {
             .navigationDestination(for: ModelsPlace.self) { _ in
                 ModelPage(offer: provider.offer, models: row?.models ?? [], picked: $picked, chosen: model)
             }
-            .alert("Yanlış yere dokunabilir", isPresented: $isAskingAnyway, presenting: trial) { trial in
-                Button("Yine de kullan") { brains.use(trial.choice.model, of: provider) }
-                Button("Vazgeç", role: .cancel) {}
+            .alert(localized("Yanlış yere dokunabilir"), isPresented: $isAskingAnyway, presenting: trial) { trial in
+                Button(localized("Yine de kullan")) { brains.use(trial.choice.model, of: provider) }
+                Button(localized("Vazgeç"), role: .cancel) {}
             } message: { trial in
-                Text("\(trial.of) küçük işin \(trial.of - trial.right) tanesini yanlış yaptı.")
+                Text(localized("\(trial.of) küçük işin \(trial.of - trial.right) tanesini yanlış yaptı."))
             }
-            .alert("Anahtar silinsin mi?", isPresented: $isAskingToDrop) {
-                Button("Sil", role: .destructive) { brains.dropKey(of: provider) }
-                Button("Vazgeç", role: .cancel) {}
+            .alert(localized("Anahtar silinsin mi?"), isPresented: $isAskingToDrop) {
+                Button(localized("Sil"), role: .destructive) { brains.dropKey(of: provider) }
+                Button(localized("Vazgeç"), role: .cancel) {}
             } message: {
-                if brains.used?.provider == provider { Text("Bundan sonra yine aboneliğindeki Claude düşünür.") }
+                if brains.used?.provider == provider { Text(localized("Bundan sonra yine aboneliğindeki Claude düşünür.")) }
             }
             .task { brains.list(provider) }
             .animation(isReduced ? nil : .default, value: row)
@@ -120,7 +120,7 @@ struct ModelPage: View {
             picked = model.id
             dismiss()
         }
-        .searchable(text: $words, prompt: "Ara")
+        .searchable(text: $words, prompt: localized("Ara"))
     }
 }
 
@@ -131,12 +131,12 @@ extension Provider {
 
     var toWhom: String {
         switch self {
-        case .claudePlan, .claudeKey: "Claude'a"
-        case .openAI: "OpenAI'ye"
-        case .gemini: "Gemini'ye"
-        case .openRouter: "OpenRouter'a"
-        case .xai: "xAI'ye"
-        case .ollama: "Ollama'ya"
+        case .claudePlan, .claudeKey: localized("Claude'a")
+        case .openAI: localized("OpenAI'ye")
+        case .gemini: localized("Gemini'ye")
+        case .openRouter: localized("OpenRouter'a")
+        case .xai: localized("xAI'ye")
+        case .ollama: localized("Ollama'ya")
         }
     }
 }

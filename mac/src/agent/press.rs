@@ -14,6 +14,7 @@ use crate::core::ledger::State;
 use crate::core::screen::{Item, Role, Screen, has_reached};
 use crate::core::signin;
 use crate::core::stakes;
+use crate::language::{Both, both};
 use crate::phone::{PhoneError, Spot};
 use crate::ports::{Device, Mind};
 
@@ -22,7 +23,7 @@ const QUIET_PICTURE: Duration = Duration::from_millis(120);
 pub(super) const WRITES_ITS_SUM: Duration = Duration::from_millis(1500);
 /// So often a page that is still loading is waited for.
 const MOST_WAITS: usize = 2;
-const SENDS: &str = "Gönder";
+const SENDS: Both = both("Gönder", "Send");
 
 impl<D: Device, M: Mind> Agent<'_, D, M> {
     /// Presses what a line speaks of, whatever that takes.
@@ -57,6 +58,7 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         let risk = self.consent(risk, shown(item), Some(Pressed::on(item))).await?;
         if is_repeated {
             self.remember(risk);
+            self.show(item.object);
             let touched = self.phone.touch(self.spot(item), Duration::ZERO).await;
             self.surely(risk, touched)?;
         } else {
@@ -83,6 +85,7 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         let risk = self.consent(risk, shown(item), Some(Pressed::on(item))).await?;
         self.remember(risk);
         self.steps.push(Step::Turned);
+        self.show(item.object);
         let held = self.phone.touch(self.spot(item), Duration::from_millis(700)).await;
         self.surely(risk, held)?;
         self.leave_trail(item);
@@ -144,11 +147,19 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         self.trail.drain(..surplus);
     }
 
+    /// Shows him what is about to be pressed, if he wants that. It goes ahead of the press, which does not wait for it.
+    pub(super) fn show(&mut self, object: ObjectRef) {
+        if self.task.shows_touches {
+            self.phone.mark(object);
+        }
+    }
+
     /// Presses something that may not be pressed twice. It counts as pressed from before the phone was told, because an
     /// answer can get lost; only if the thing was gone nothing happened for sure.
     pub(super) async fn act_once(&mut self, object: ObjectRef, risk: Option<Risk>) -> Result<(), Stop> {
         let before = self.record.clone();
         let written = risk.map(|_| std::mem::take(&mut self.written));
+        self.show(object);
         self.remember(risk);
         // what cannot be undone is written down as soon as it is known to be done, and nobody looks before that
         let done = if risk.is_some() { ax::act(self.phone.eyes(), object, Act::Press).await } else { self.act_and_look(object, Act::Press, QUIET).await };
@@ -274,6 +285,7 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
 
     async fn turn(&mut self, item: &Item, value: &str) -> Result<(), Stop> {
         self.passed = std::mem::take(&mut self.passed).pressed(&self.now);
+        self.show(item.object);
         let turned = self.phone.turn(item.object, &item.value, value).await;
         let now = self.did(item.object, turned).await?;
         if !has_reached(&now, value) {
@@ -294,7 +306,7 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         self.wait_for_what_it_confirms(&label).await?;
         let risk = if is_search { None } else { self.risk_after_a_break(guard::risk_of_control(&label, &self.now), &label) };
         // a key without a name sends what the page is for
-        let name = if label.is_empty() && !is_search && stakes::of(SENDS, None, &self.now).is_some() { SENDS } else { label.as_str() };
+        let name = if label.is_empty() && !is_search && stakes::of(SENDS.now(), None, &self.now).is_some() { SENDS.now() } else { label.as_str() };
         let risk = self.consent(risk, &label, (!name.is_empty()).then_some(Pressed { name, object: None })).await?;
         self.steps.push(Step::Turned);
         match self.now.return_object {
@@ -345,6 +357,9 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         let risk = self.consent(risk, &label, Some(named.map_or(Pressed { name: "", object: None }, Pressed::on))).await?;
         self.remember(risk);
         self.steps.push(Step::Turned);
+        if let Some(item) = &found {
+            self.show(item.object);
+        }
         let touched = self.phone.touch(spot, Duration::ZERO).await;
         self.surely(risk, touched)?;
         // pages that need a picture often show no change to those who only read

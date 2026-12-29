@@ -1,0 +1,3094 @@
+{
+  "sourceLanguage" : "tr",
+  "strings" : {
+    "%@ doldu" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ is up"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ doldu"
+          }
+        }
+      }
+    },
+    "%@ kaydını bu istekte kullanmak için" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "To use the entry %@ for this request"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ kaydını bu istekte kullanmak için"
+          }
+        }
+      }
+    },
+    "%@ kaydını göstermek için" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "To show the entry %@"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ kaydını göstermek için"
+          }
+        }
+      }
+    },
+    "%@. İçindekiler de silinir, geri getiremem." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@. What's in it goes, too, and I can't bring it back."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@. İçindekiler de silinir, geri getiremem."
+          }
+        }
+      }
+    },
+    "%lld küçük işin %lld tanesini yanlış yaptı." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "It got %2$lld of %1$lld small tasks wrong."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld küçük işin %lld tanesini yanlış yaptı."
+          }
+        }
+      }
+    },
+    "%lld sayacı durdurdum." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "I stopped %lld timers."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld sayacı durdurdum."
+          }
+        }
+      }
+    },
+    "Alarm" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Alarm"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Alarm"
+          }
+        }
+      }
+    },
+    "Alarm silinmedi" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The alarm wasn't deleted"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Alarm silinmedi"
+          }
+        }
+      }
+    },
+    "Alarm silinsin mi?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Delete this alarm?"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Alarm silinsin mi?"
+          }
+        }
+      }
+    },
+    "Alarm ve sayaç" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Alarms and timers"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Alarm ve sayaç"
+          }
+        }
+      }
+    },
+    "Anahtar silinsin mi?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Delete the key?"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Anahtar silinsin mi?"
+          }
+        }
+      }
+    },
+    "Anahtarı kontrol edemedim, bu benden kaynaklanıyor. Biraz sonra yeniden dene." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "I couldn't check the key, and that's my fault. Try again in a moment."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Anahtarı kontrol edemedim, bu benden kaynaklanıyor. Biraz sonra yeniden dene."
+          }
+        }
+      }
+    },
+    "Anahtarı kontrol edemedim. Biraz sonra yeniden dene." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "I couldn't check the key. Try again in a moment."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Anahtarı kontrol edemedim. Biraz sonra yeniden dene."
+          }
+        }
+      }
+    },
+    "Anahtarı silemedim, hâlâ kullanılıyor. Telefonun kilidini açıp bir daha dene." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "I couldn't delete the key, so it's still in use. Unlock the phone and try again."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Anahtarı silemedim, hâlâ kullanılıyor. Telefonun kilidini açıp bir daha dene."
+          }
+        }
+      }
+    },
+    "Anthropic'e" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Anthropic"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Anthropic'e"
+          }
+        }
+      }
+    },
+    "Anımsatıcılar" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reminders"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Anımsatıcılar"
+          }
+        }
+      }
+    },
+    "Apple bu telefon için onay vermedi. Birazdan yeniden dene." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apple didn't approve this phone. Try again shortly."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apple bu telefon için onay vermedi. Birazdan yeniden dene."
+          }
+        }
+      }
+    },
+    "Ara" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Search"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ara"
+          }
+        }
+      }
+    },
+    "Bağlantı koptu, gelince sürdüreceğim" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Connection lost, I'll go on when it's back"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bağlantı koptu, gelince sürdüreceğim"
+          }
+        }
+      }
+    },
+    "Bağlantı koptu. Gelince sürdüreceğim." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The connection broke. I'll go on when it's back."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bağlantı koptu. Gelince sürdüreceğim."
+          }
+        }
+      }
+    },
+    "Başlatamadım" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "I couldn't start it"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Başlatamadım"
+          }
+        }
+      }
+    },
+    "Başlatmak için dokun" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tap to start it"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Başlatmak için dokun"
+          }
+        }
+      }
+    },
+    "Bende bir aksilik oldu, isteğine başlayamadım. Freefall'ı kapatıp yeniden aç." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Something went wrong on my side, so I couldn't start. Close Freefall and open it again."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bende bir aksilik oldu, isteğine başlayamadım. Freefall'ı kapatıp yeniden aç."
+          }
+        }
+      }
+    },
+    "Bir Mac bu iPhone'u yönetmek istiyor. Bunu sen başlatmadıysan reddet." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A Mac wants to control this iPhone. If you didn't start this, don't allow it."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bir Mac bu iPhone'u yönetmek istiyor. Bunu sen başlatmadıysan reddet."
+          }
+        }
+      }
+    },
+    "Bir iş sürüyor. Bitince açabilirsin." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Something is running. You can turn it on when it's done."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bir iş sürüyor. Bitince açabilirsin."
+          }
+        }
+      }
+    },
+    "Bir iş yapıyorum, o yüzden şimdi kapatamıyorsun. Bitmesini bekle." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "I'm in the middle of something, so you can't turn this off now. Wait until it's done."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bir iş yapıyorum, o yüzden şimdi kapatamıyorsun. Bitmesini bekle."
+          }
+        }
+      }
+    },
+    "Bir planın hazır" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "One of your plans is ready"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bir planın hazır"
+          }
+        }
+      }
+    },
+    "Bir sözle çağırmak için. Söylenen Freefall'a değilse sessiz kalır." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "To call it with a phrase. If the words weren't meant for Freefall, it stays quiet."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bir sözle çağırmak için. Söylenen Freefall'a değilse sessiz kalır."
+          }
+        }
+      }
+    },
+    "Bir şey duymadım. Bir daha söyler misin?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "I didn't hear anything. Could you say that again?"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bir şey duymadım. Bir daha söyler misin?"
+          }
+        }
+      }
+    },
+    "Bitti" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Done"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bitti"
+          }
+        }
+      }
+    },
+    "Bu Mac'in iPhone'unu yönetmesine izin vermek için" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "To let this Mac control your iPhone"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu Mac'in iPhone'unu yönetmesine izin vermek için"
+          }
+        }
+      }
+    },
+    "Bu adda bir kayıt var. Başka bir ad ver." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "There's already an entry with this name. Choose another one."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu adda bir kayıt var. Başka bir ad ver."
+          }
+        }
+      }
+    },
+    "Bu alarm artık yok ya da değişti. Bir daha bak." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This alarm is gone or has changed. Have another look."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu alarm artık yok ya da değişti. Bir daha bak."
+          }
+        }
+      }
+    },
+    "Bu dosya uzun, yalnızca başını okuyabiliyorum." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This file is long, so I can only read the beginning."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu dosya uzun, yalnızca başını okuyabiliyorum."
+          }
+        }
+      }
+    },
+    "Bu iPhone" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This iPhone"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu iPhone"
+          }
+        }
+      }
+    },
+    "Bu izin verilmedi" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This wasn't allowed"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu izin verilmedi"
+          }
+        }
+      }
+    },
+    "Bu planın zamanı geçti, o sefer yapılmadı." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The time for this plan is over, so it wasn't done."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu planın zamanı geçti, o sefer yapılmadı."
+          }
+        }
+      }
+    },
+    "Bu sırada liste değişti ya da Mac'inle bağlantı koptu. Bir daha bak." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The list changed meanwhile, or the connection to your Mac broke. Have another look."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu sırada liste değişti ya da Mac'inle bağlantı koptu. Bir daha bak."
+          }
+        }
+      }
+    },
+    "Bu taranmış belgenin yalnızca ilk %lld sayfasına bakabiliyorum." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "I can only look at the first %lld pages of this scan."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu taranmış belgenin yalnızca ilk %lld sayfasına bakabiliyorum."
+          }
+        }
+      }
+    },
+    "Bu telefondan silinir. %@ hesabında durmaya devam eder, oradan da kapatabilirsin." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "It's deleted from this phone. It stays in your %@ account, where you can turn it off, too."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu telefondan silinir. %@ hesabında durmaya devam eder, oradan da kapatabilirsin."
+          }
+        }
+      }
+    },
+    "Bu videonun yalnızca ilk 3 dakikasına bakabiliyorum." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "I can only look at the first 3 minutes of this video."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu videonun yalnızca ilk 3 dakikasına bakabiliyorum."
+          }
+        }
+      }
+    },
+    "Bulunduğun yer" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your location"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bulunduğun yer"
+          }
+        }
+      }
+    },
+    "Bundan sonra yine aboneliğindeki Claude düşünür." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "From then on, the Claude of your plan thinks again."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bundan sonra yine aboneliğindeki Claude düşünür."
+          }
+        }
+      }
+    },
+    "Bunu %lld adımda yapıyorum." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "I'm doing this in %lld steps."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bunu %lld adımda yapıyorum."
+          }
+        }
+      }
+    },
+    "Bunun için Mac'in gerekiyor. Mac'inde Freefall'ı aç, telefonunu tanısın." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "I need your Mac for this. Open Freefall on your Mac so that it gets to know your phone."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bunun için Mac'in gerekiyor. Mac'inde Freefall'ı aç, telefonunu tanısın."
+          }
+        }
+      }
+    },
+    "Bunun için düşünmem gerekiyor. Ayarlar'da Beyin sayfasından anahtarına bak." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "I have to think for this. Check your key in Settings, on the Brain page."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bunun için düşünmem gerekiyor. Ayarlar'da Beyin sayfasından anahtarına bak."
+          }
+        }
+      }
+    },
+    "Bunun olup olmadığını göremedim. Yeniden istemeden önce olmuş mu, bak." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "I couldn't see whether this went through. Check before you ask again."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bunun olup olmadığını göremedim. Yeniden istemeden önce olmuş mu, bak."
+          }
+        }
+      }
+    },
+    "Burada mikrofon yok. İstediğini yazabilirsin." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "There's no microphone here. You can type what you want."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Burada mikrofon yok. İstediğini yazabilirsin."
+          }
+        }
+      }
+    },
+    "Buradaki parola artık okunamıyor. Face ID yeniden kurulduysa silinmiştir, yeniden yaz." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The password here can't be read any more. It's gone if Face ID was set up again. Enter it once more."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Buradaki parola artık okunamıyor. Face ID yeniden kurulduysa silinmiştir, yeniden yaz."
+          }
+        }
+      }
+    },
+    "Cevapladım." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "I answered."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cevapladım."
+          }
+        }
+      }
+    },
+    "Claude'a" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Claude"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Claude'a"
+          }
+        }
+      }
+    },
+    "Devam" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Continue"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Devam"
+          }
+        }
+      }
+    },
+    "Devam et" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Continue"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Devam et"
+          }
+        }
+      }
+    },
+    "Dinlemeye başlar ve söylediğini telefonda yapar." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Starts listening and does what you say on the phone."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dinlemeye başlar ve söylediğini telefonda yapar."
+          }
+        }
+      }
+    },
+    "Dinler ve söylediğini yapar." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Listens and does what you say."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dinler ve söylediğini yapar."
+          }
+        }
+      }
+    },
+    "Dinleyemiyorum" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "I can't listen"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dinleyemiyorum"
+          }
+        }
+      }
+    },
+    "Doldu" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Time's up"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Doldu"
+          }
+        }
+      }
+    },
+    "Dosya indirilemedi. İnternetine bakıp yeniden dene." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The file didn't download. Check your internet connection and try again."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dosya indirilemedi. İnternetine bakıp yeniden dene."
+          }
+        }
+      }
+    },
+    "Doğal ve akıcı" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Natural and fluent"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Doğal ve akıcı"
+          }
+        }
+      }
+    },
+    "Duraklat" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pause"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Duraklat"
+          }
+        }
+      }
+    },
+    "Duraklatıldı" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Paused"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Duraklatıldı"
+          }
+        }
+      }
+    },
+    "Durdur" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stop"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Durdur"
+          }
+        }
+      }
+    },
+    "Duyduğum: %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "I heard: %@"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Duyduğum: %@"
+          }
+        }
+      }
+    },
+    "Düzenle" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Edit"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Düzenle"
+          }
+        }
+      }
+    },
+    "Düğmeyle dinleyebilmem için Canlı Etkinlikler açık olmalı: Ayarlar, Uygulamalar, Freefall, Canlı Etkinlikler." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "To listen when you press a button, I need Live Activities turned on: Settings, Apps, Freefall, Live Activities."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Düğmeyle dinleyebilmem için Canlı Etkinlikler açık olmalı: Ayarlar, Uygulamalar, Freefall, Canlı Etkinlikler."
+          }
+        }
+      }
+    },
+    "Ek" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Added item"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ek"
+          }
+        }
+      }
+    },
+    "Eki okuyamadım. Yeniden seçmeyi dene." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "I couldn't read what you added. Try choosing it again."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Eki okuyamadım. Yeniden seçmeyi dene."
+          }
+        }
+      }
+    },
+    "Ekler yalnızca Mac olmadan çalışırken kullanılabilir." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You can only add something while I work without a Mac."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ekler yalnızca Mac olmadan çalışırken kullanılabilir."
+          }
+        }
+      }
+    },
+    "Ekrana ulaşamıyorum, “Dışarıda da çalış” ya da telefonun kapısı hazır değil. Ayarlar'da “Dışarıda” sayfasına bak." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "I can't reach the screen: “Work on the go” or the phone's door isn't ready. In Settings, look at the page “On the go”."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ekrana ulaşamıyorum, “Dışarıda da çalış” ya da telefonun kapısı hazır değil. Ayarlar'da “Dışarıda” sayfasına bak."
+          }
+        }
+      }
+    },
+    "Ekrana ulaşamıyorum. Ayarlar'da “Dışarıda”, sonra “Mac olmadan kur” sayfasına bak." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "I can't reach the screen. In Settings, open “On the go”, then “Set up without a Mac”."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ekrana ulaşamıyorum. Ayarlar'da “Dışarıda”, sonra “Mac olmadan kur” sayfasına bak."
+          }
+        }
+      }
+    },
+    "Ekrana şu an ulaşamıyorum. Ulaşınca kaldığım yerden devam ederim." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "I can't reach the screen right now. I'll go on where I left off once I can."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ekrana şu an ulaşamıyorum. Ulaşınca kaldığım yerden devam ederim."
+          }
+        }
+      }
+    },
+    "En fazla %lld fotoğraf ya da tek bir dosya veya video ekleyebilirsin." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You can add up to %lld photos, or a single file or video."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "En fazla %lld fotoğraf ya da tek bir dosya veya video ekleyebilirsin."
+          }
+        }
+      }
+    },
+    "Ertele" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Snooze"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ertele"
+          }
+        }
+      }
+    },
+    "Evet" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Yes"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Evet"
+          }
+        }
+      }
+    },
+    "Face ID kullanılamadı. iOS Ayarlar'da Face ID'ye ve Freefall'un iznine bak." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Face ID couldn't be used. In iOS Settings, check Face ID and Freefall's permission."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Face ID kullanılamadı. iOS Ayarlar'da Face ID'ye ve Freefall'un iznine bak."
+          }
+        }
+      }
+    },
+    "Freefall" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Freefall"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Freefall"
+          }
+        }
+      }
+    },
+    "Freefall VPN'ini kapatıp tekrar aç." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Turn the Freefall VPN off and on again."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Freefall VPN'ini kapatıp tekrar aç."
+          }
+        }
+      }
+    },
+    "Freefall'a cevap ver" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Answer Freefall"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Freefall'a cevap ver"
+          }
+        }
+      }
+    },
+    "Freefall'a dokun, %@ açılsın." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tap Freefall, and %@ opens."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Freefall'a dokun, %@ açılsın."
+          }
+        }
+      }
+    },
+    "Freefall'a seslen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Call Freefall"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Freefall'a seslen"
+          }
+        }
+      }
+    },
+    "Freefall'a söyle" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tell Freefall"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Freefall'a söyle"
+          }
+        }
+      }
+    },
+    "Freefall'ı durdur" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stop Freefall"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Freefall'ı durdur"
+          }
+        }
+      }
+    },
+    "Gemini'ye" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gemini"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gemini'ye"
+          }
+        }
+      }
+    },
+    "Genç ve enerjik" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Young and lively"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Genç ve enerjik"
+          }
+        }
+      }
+    },
+    "Geçmişte ara" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Search history"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Geçmişte ara"
+          }
+        }
+      }
+    },
+    "Google'a" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Google"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Google'a"
+          }
+        }
+      }
+    },
+    "Hafızada ara" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Search memory"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hafızada ara"
+          }
+        }
+      }
+    },
+    "Hakkında bildiklerim, öğrendiğim işler, hangi uygulamayı ne zaman kullandığın ve geçmişteki isteklerin silinir. Geri alınamaz." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This deletes what I know about you, what I've learned to do, when you used which app, and your past requests. It can't be undone."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hakkında bildiklerim, öğrendiğim işler, hangi uygulamayı ne zaman kullandığın ve geçmişteki isteklerin silinir. Geri alınamaz."
+          }
+        }
+      }
+    },
+    "Hangi siteye ya da uygulamaya ait olduğunu yaz." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Enter the site or app it belongs to."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hangi siteye ya da uygulamaya ait olduğunu yaz."
+          }
+        }
+      }
+    },
+    "Hava durumu için konumunu alamadım. Şehir adıyla bir daha söyler misin?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "I couldn't get your location for the weather. Could you ask again with the name of a city?"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hava durumu için konumunu alamadım. Şehir adıyla bir daha söyler misin?"
+          }
+        }
+      }
+    },
+    "Hava durumunu alamadım, nedenini bilmiyorum. Şehir adıyla bir daha söyler misin?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "I couldn't get the weather, and I don't know why. Could you ask again with the name of a city?"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hava durumunu alamadım, nedenini bilmiyorum. Şehir adıyla bir daha söyler misin?"
+          }
+        }
+      }
+    },
+    "Hayır" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hayır"
+          }
+        }
+      }
+    },
+    "Hepsini unut" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Forget everything"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hepsini unut"
+          }
+        }
+      }
+    },
+    "Her şeyi unutayım mı?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Should I forget everything?"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Her şeyi unutayım mı?"
+          }
+        }
+      }
+    },
+    "Hesabındaki kullanım sınırı dolmuş. Ayarlar'da Beyin sayfasından başka birini seç." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your account has reached its usage limit. Choose another one in Settings, on the Brain page."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hesabındaki kullanım sınırı dolmuş. Ayarlar'da Beyin sayfasından başka birini seç."
+          }
+        }
+      }
+    },
+    "Kamera Denetimi ile söyle" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Talk with Camera Control"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kamera Denetimi ile söyle"
+          }
+        }
+      }
+    },
+    "Kamera Denetimi'ne basınca dinlemeye başlar." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Starts listening when you press Camera Control."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kamera Denetimi'ne basınca dinlemeye başlar."
+          }
+        }
+      }
+    },
+    "Kamerayı açamadım. Ayarlar’dan kamera iznini kontrol et." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "I couldn't open the camera. Check the camera permission in Settings."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kamerayı açamadım. Ayarlar’dan kamera iznini kontrol et."
+          }
+        }
+      }
+    },
+    "Kapat" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Close"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kapat"
+          }
+        }
+      }
+    },
+    "Kasanı açmak için" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "To open your vault"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kasanı açmak için"
+          }
+        }
+      }
+    },
+    "Kasaya ekle" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Add to vault"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kasaya ekle"
+          }
+        }
+      }
+    },
+    "Kasaya ulaşamadım, hiçbir şey değişmedi. Telefonunun bir parolası olduğundan emin ol." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "I couldn't reach the vault, and nothing changed. Make sure your phone has a passcode."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kasaya ulaşamadım, hiçbir şey değişmedi. Telefonunun bir parolası olduğundan emin ol."
+          }
+        }
+      }
+    },
+    "Kayda bir ad ver." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Give the entry a name."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kayda bir ad ver."
+          }
+        }
+      }
+    },
+    "Kaydet" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Save"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kaydet"
+          }
+        }
+      }
+    },
+    "Kayıt silinsin mi?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Delete this entry?"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kayıt silinsin mi?"
+          }
+        }
+      }
+    },
+    "Kilitlemiştin, yine de unutayım mı?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You locked this. Should I still forget it?"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kilitlemiştin, yine de unutayım mı?"
+          }
+        }
+      }
+    },
+    "Kilitli telefonu açmama izin vermek için" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "To let me unlock the phone"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kilitli telefonu açmama izin vermek için"
+          }
+        }
+      }
+    },
+    "Kişilerin adları" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Names of your contacts"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kişilerin adları"
+          }
+        }
+      }
+    },
+    "Kopyaladım." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copied."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kopyaladım."
+          }
+        }
+      }
+    },
+    "Mac eşleştirmesi kaydedilemedi." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The pairing with the Mac couldn't be saved."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mac eşleştirmesi kaydedilemedi."
+          }
+        }
+      }
+    },
+    "Mac'in bunu henüz duymadı. O çıkana kadar isteklerini yapamam; Mac'i açar mısın?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your Mac hasn't heard of this yet, and I can't do your requests until it leaves. Could you wake your Mac?"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mac'in bunu henüz duymadı. O çıkana kadar isteklerini yapamam; Mac'i açar mısın?"
+          }
+        }
+      }
+    },
+    "Mac'in telefondan çıkmadı. Biraz bekleyip yeniden söyle." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your Mac hasn't left the phone. Wait a moment and tell me again."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mac'in telefondan çıkmadı. Biraz bekleyip yeniden söyle."
+          }
+        }
+      }
+    },
+    "Mac'in telefondan çıkıyor. Uzun sürerse Mac'teki Freefall eskidir, onu da güncelle." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your Mac is leaving the phone. If this takes long, Freefall on the Mac is an old version, so update that, too."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mac'in telefondan çıkıyor. Uzun sürerse Mac'teki Freefall eskidir, onu da güncelle."
+          }
+        }
+      }
+    },
+    "Mac'in öğrendiklerinin hepsi telefona geçmedi. “Mac olmadan çalış”ı kapatıp yeniden aç." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Not everything your Mac has learned came over to the phone. Turn “Work without a Mac” off and on again."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mac'in öğrendiklerinin hepsi telefona geçmedi. “Mac olmadan çalış”ı kapatıp yeniden aç."
+          }
+        }
+      }
+    },
+    "Mac'ine bağlanıyorum" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Connecting to your Mac"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mac'ine bağlanıyorum"
+          }
+        }
+      }
+    },
+    "Mac'ine ulaşamadım, isteğini göndermedim. Bir daha söyle." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "I couldn't reach your Mac, so I didn't send your request. Tell me again."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mac'ine ulaşamadım, isteğini göndermedim. Bir daha söyle."
+          }
+        }
+      }
+    },
+    "Mac'ini geri çağırabileceğim bir yol yok. Ayarlar'da “Dışarıda” sayfasına bak." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "I have no way to call your Mac back. In Settings, look at the page “On the go”."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mac'ini geri çağırabileceğim bir yol yok. Ayarlar'da “Dışarıda” sayfasına bak."
+          }
+        }
+      }
+    },
+    "Mac'inle bağlantı koptu, yapıldı mı bilmiyorum. Yeniden istemeden önce yapılıp yapılmadığına bakar mısın?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The connection to your Mac broke, and I don't know whether it was done. Could you check before you ask again?"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mac'inle bağlantı koptu, yapıldı mı bilmiyorum. Yeniden istemeden önce yapılıp yapılmadığına bakar mısın?"
+          }
+        }
+      }
+    },
+    "Mac'inle bağlantı koptu. Bağlanınca kaldığım yerden sürdüreceğim." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The connection to your Mac broke. I'll go on where I left off once it's back."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mac'inle bağlantı koptu. Bağlanınca kaldığım yerden sürdüreceğim."
+          }
+        }
+      }
+    },
+    "Mikrofon şu an başka bir uygulamada olabilir." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Another app may be using the microphone right now."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mikrofon şu an başka bir uygulamada olabilir."
+          }
+        }
+      }
+    },
+    "Mikrofon şu an bir görüşmede. Bitince yeniden söyle." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The microphone is in a call right now. Tell me again when it's over."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mikrofon şu an bir görüşmede. Bitince yeniden söyle."
+          }
+        }
+      }
+    },
+    "Mikrofona izin vermen gerekiyor: Ayarlar, Uygulamalar, Freefall, Mikrofon." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "I need your permission for the microphone: Settings, Apps, Freefall, Microphone."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mikrofona izin vermen gerekiyor: Ayarlar, Uygulamalar, Freefall, Mikrofon."
+          }
+        }
+      }
+    },
+    "Mobil veriyle telefonda yeni bir yol açılamıyor. Uçak modunu birkaç saniye açıp kapat, sonra yeniden söyle." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "On mobile data, no new way into the phone can be opened. Turn Airplane Mode on for a few seconds and off again, then tell me once more."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mobil veriyle telefonda yeni bir yol açılamıyor. Uçak modunu birkaç saniye açıp kapat, sonra yeniden söyle."
+          }
+        }
+      }
+    },
+    "Ne yapılsın" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "What to do"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ne yapılsın"
+          }
+        }
+      }
+    },
+    "Ollama'ya" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ollama"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ollama'ya"
+          }
+        }
+      }
+    },
+    "Onayını bekledim, gelmeyince bu adımı yapmadım. İstersen yeniden söyle." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "I waited for your OK. It didn't come, so I left this step. Tell me again if you like."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Onayını bekledim, gelmeyince bu adımı yapmadım. İstersen yeniden söyle."
+          }
+        }
+      }
+    },
+    "Onu mu dedin?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Did you mean them?"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Onu mu dedin?"
+          }
+        }
+      }
+    },
+    "OpenAI'ye" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "OpenAI"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "OpenAI'ye"
+          }
+        }
+      }
+    },
+    "OpenRouter'a" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "OpenRouter"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "OpenRouter'a"
+          }
+        }
+      }
+    },
+    "Parlak ve enerjik" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bright and lively"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Parlak ve enerjik"
+          }
+        }
+      }
+    },
+    "Peki, bırakıyorum" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "All right, I'll leave it"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Peki, bırakıyorum"
+          }
+        }
+      }
+    },
+    "Peki, yapmıyorum" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "All right, I won't"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Peki, yapmıyorum"
+          }
+        }
+      }
+    },
+    "Plan silinmedi" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The plan wasn't deleted"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Plan silinmedi"
+          }
+        }
+      }
+    },
+    "Plan silinsin mi?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Delete this plan?"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Plan silinsin mi?"
+          }
+        }
+      }
+    },
+    "Reddet" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Don't Allow"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reddet"
+          }
+        }
+      }
+    },
+    "Saklanacak bir şey yaz." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Enter something to keep."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Saklanacak bir şey yaz."
+          }
+        }
+      }
+    },
+    "Sana bir sorum var." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "I have a question for you."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sana bir sorum var."
+          }
+        }
+      }
+    },
+    "Sayacı durdurdum." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "I stopped the timer."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sayacı durdurdum."
+          }
+        }
+      }
+    },
+    "Sayacı yönet" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Manage the timer"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sayacı yönet"
+          }
+        }
+      }
+    },
+    "Sayaç" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Timer"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sayaç"
+          }
+        }
+      }
+    },
+    "Seni Face ID ile tanıyamadım." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "I couldn't recognize you with Face ID."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Seni Face ID ile tanıyamadım."
+          }
+        }
+      }
+    },
+    "Seni dinliyorum" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "I'm listening"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Seni dinliyorum"
+          }
+        }
+      }
+    },
+    "Ses yüzde %lld." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The volume is at %lld percent."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ses yüzde %lld."
+          }
+        }
+      }
+    },
+    "Sesi açtım." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "It's louder now."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sesi açtım."
+          }
+        }
+      }
+    },
+    "Sesi kapattım." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The sound is off."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sesi kapattım."
+          }
+        }
+      }
+    },
+    "Sesi kıstım." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "It's quieter now."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sesi kıstım."
+          }
+        }
+      }
+    },
+    "Sil" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Delete"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sil"
+          }
+        }
+      }
+    },
+    "Simge değişmedi" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The icon didn't change"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Simge değişmedi"
+          }
+        }
+      }
+    },
+    "Son deneme yarıda kaldı. Biraz sonra yeniden dene." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The last try was cut off. Try again in a moment."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Son deneme yarıda kaldı. Biraz sonra yeniden dene."
+          }
+        }
+      }
+    },
+    "Sormadan iş yapmama izin vermek için" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "To let me do things without asking"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sormadan iş yapmama izin vermek için"
+          }
+        }
+      }
+    },
+    "Soru" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Question"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Soru"
+          }
+        }
+      }
+    },
+    "Sözlerini alamadım, yarıda kaldı. Bir daha söyler misin?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "I lost your words halfway. Could you say that again?"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sözlerini alamadım, yarıda kaldı. Bir daha söyler misin?"
+          }
+        }
+      }
+    },
+    "Sıcak ve dostça" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Warm and friendly"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sıcak ve dostça"
+          }
+        }
+      }
+    },
+    "Tailscale'in giriş sayfası gelmedi. Yeniden dene." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The Tailscale sign-in page didn't come. Try again."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tailscale'in giriş sayfası gelmedi. Yeniden dene."
+          }
+        }
+      }
+    },
+    "Takvim" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Calendar"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Takvim"
+          }
+        }
+      }
+    },
+    "Tamam" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "OK"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tamam"
+          }
+        }
+      }
+    },
+    "Tamam, bıraktım." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "All right, I left it."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tamam, bıraktım."
+          }
+        }
+      }
+    },
+    "Tamam, devam ediyorum" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "OK, going on"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tamam, devam ediyorum"
+          }
+        }
+      }
+    },
+    "Tamam, yapıyorum" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "OK, I'll do it"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tamam, yapıyorum"
+          }
+        }
+      }
+    },
+    "Telefon dosyayı almadı. Kilidini açık tutup yeniden dene." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The phone didn't take the file. Keep it unlocked and try again."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Telefon dosyayı almadı. Kilidini açık tutup yeniden dene."
+          }
+        }
+      }
+    },
+    "Telefon kilitli. Kilidini açıp yeniden söyle." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The phone is locked. Unlock it and tell me again."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Telefon kilitli. Kilidini açıp yeniden söyle."
+          }
+        }
+      }
+    },
+    "Telefonun kilidini açıp yeniden dene." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Unlock the phone and try again."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Telefonun kilidini açıp yeniden dene."
+          }
+        }
+      }
+    },
+    "Tok ve kararlı" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Deep and steady"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tok ve kararlı"
+          }
+        }
+      }
+    },
+    "Tünel açılamadı. Yeniden açıp iOS sorarsa İzin Ver'i seç." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The tunnel didn't open. Turn it on again, and if iOS asks, choose Allow."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tünel açılamadı. Yeniden açıp iOS sorarsa İzin Ver'i seç."
+          }
+        }
+      }
+    },
+    "Tünelden yanıt alamadım. Tüneli kapatıp yeniden aç." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The tunnel didn't answer. Turn it off and on again."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tünelden yanıt alamadım. Tüneli kapatıp yeniden aç."
+          }
+        }
+      }
+    },
+    "Unut" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Forget"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Unut"
+          }
+        }
+      }
+    },
+    "Vazgeç" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cancel"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vazgeç"
+          }
+        }
+      }
+    },
+    "Video, %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Video, %@"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Video, %@"
+          }
+        }
+      }
+    },
+    "Videoda söylenenleri yazıya çeviremedim, yalnızca görüntülerine bakacağım." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "I couldn't write down what is said in the video, so I'll only look at its pictures."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Videoda söylenenleri yazıya çeviremedim, yalnızca görüntülerine bakacağım."
+          }
+        }
+      }
+    },
+    "Wi-Fi'ye bağlanıp Freefall'ı yeniden aç." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Connect to Wi-Fi and open Freefall again."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wi-Fi'ye bağlanıp Freefall'ı yeniden aç."
+          }
+        }
+      }
+    },
+    "Yanlış yere dokunabilir" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "It may tap the wrong thing"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Yanlış yere dokunabilir"
+          }
+        }
+      }
+    },
+    "Yapıldı." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Done."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Yapıldı."
+          }
+        }
+      }
+    },
+    "Yeni anahtarı kaydedemedim, eskisi duruyorsa o kullanılıyor. Telefonun kilidini açıp bir daha dene." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "I couldn't save the new key. If there's an old one, I keep using it. Unlock the phone and try again."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Yeni anahtarı kaydedemedim, eskisi duruyorsa o kullanılıyor. Telefonun kilidini açıp bir daha dene."
+          }
+        }
+      }
+    },
+    "Yeni bir Mac" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A new Mac"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Yeni bir Mac"
+          }
+        }
+      }
+    },
+    "Yine de kullan" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Use it anyway"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Yine de kullan"
+          }
+        }
+      }
+    },
+    "alarm" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "alarm"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "alarm"
+          }
+        }
+      }
+    },
+    "bitiş %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "until %@"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "bitiş %@"
+          }
+        }
+      }
+    },
+    "iPhone'un kendi sesi" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The iPhone's own voice"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iPhone'un kendi sesi"
+          }
+        }
+      }
+    },
+    "iPhone'un kilidini aç, Wi-Fi'ye bağlanıp yeniden dene." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Unlock the iPhone, connect to Wi-Fi and try again."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iPhone'un kilidini aç, Wi-Fi'ye bağlanıp yeniden dene."
+          }
+        }
+      }
+    },
+    "sayaç" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "timer"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "sayaç"
+          }
+        }
+      }
+    },
+    "sen bitirene kadar" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "until you end it"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "sen bitirene kadar"
+          }
+        }
+      }
+    },
+    "ses" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "the volume"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ses"
+          }
+        }
+      }
+    },
+    "silinen alarm" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "the deleted alarm"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "silinen alarm"
+          }
+        }
+      }
+    },
+    "xAI'ye" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "xAI"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "xAI'ye"
+          }
+        }
+      }
+    },
+    "Önce kendi anahtarını ver, yoksa düşünme isteyen hiçbir işi yapamam." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Add your own key first, or I can't do anything that needs thinking."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Önce kendi anahtarını ver, yoksa düşünme isteyen hiçbir işi yapamam."
+          }
+        }
+      }
+    },
+    "Önceki isteğin hâlâ sürüyor, yenisine başlayamadım. Bitmesini bekleyip yeniden söyle." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your last request is still running, so I couldn't start this one. Wait until it's done and tell me again."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Önceki isteğin hâlâ sürüyor, yenisine başlayamadım. Bitmesini bekleyip yeniden söyle."
+          }
+        }
+      }
+    },
+    "Öncekini bitiriyorum" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Finishing the last one"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Öncekini bitiriyorum"
+          }
+        }
+      }
+    },
+    "Özgüvenli ve net" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Confident and clear"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Özgüvenli ve net"
+          }
+        }
+      }
+    },
+    "İsteklerini Mac'in yaparken kasayı kullanmam. “Mac olmadan çalış” açıkken kullanırım." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "I don't use the vault while your Mac does your requests. I use it when “Work without a Mac” is on."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "İsteklerini Mac'in yaparken kasayı kullanmam. “Mac olmadan çalış” açıkken kullanırım."
+          }
+        }
+      }
+    },
+    "İsteğine başlayamadım. Ayarlar'da “Dışarıda” sayfasına bak." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "I couldn't start your request. In Settings, look at the page “On the go”."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "İsteğine başlayamadım. Ayarlar'da “Dışarıda” sayfasına bak."
+          }
+        }
+      }
+    },
+    "İzin ver" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Allow"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "İzin ver"
+          }
+        }
+      }
+    },
+    "Şu anda bir iş yapılıyor olabilir. Bitince yeniden dene." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Something may be running right now. Try again when it's done."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Şu anda bir iş yapılıyor olabilir. Bitince yeniden dene."
+          }
+        }
+      }
+    },
+    "“%@” adında bir uygulama bulamadım. Site ise adresini tam yaz." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "I couldn't find an app called “%@”. If it's a site, enter its full address."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@” adında bir uygulama bulamadım. Site ise adresini tam yaz."
+          }
+        }
+      }
+    }
+  },
+  "version" : "1.0"
+}

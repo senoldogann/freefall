@@ -2,6 +2,7 @@
 
 use super::{Ability, Deed, Saying, tell};
 use crate::core::command::{Button, Command};
+use crate::language::{Both, both};
 
 pub const MEDIA: Ability = Ability {
     verb: "media",
@@ -17,12 +18,12 @@ pub const MEDIA: Ability = Ability {
 };
 
 fn read(rest: &str) -> Option<Deed> {
-    let press = |button: Button, doing: &str, done: &str| tell(Command::Press(vec![(button, 1)]), doing, done);
+    let press = |button: Button, doing: Both, done: Both| tell(Command::Press(vec![(button, 1)]), doing, done);
     Some(match rest {
-        "pause" => press(Button::Pause, "Durduruluyor", "Durdurdum."),
-        "play" => press(Button::Play, "Devam ettiriliyor", "Devam ediyor."),
-        "next" => press(Button::Next, "Sonrakine geçiliyor", "Sonrakine geçtim."),
-        "previous" => press(Button::Previous, "Öncekine dönülüyor", "Öncekine döndüm."),
+        "pause" => press(Button::Pause, both("Durduruluyor", "Pausing"), both("Durdurdum.", "Paused.")),
+        "play" => press(Button::Play, both("Devam ettiriliyor", "Playing"), both("Devam ediyor.", "It is playing again.")),
+        "next" => press(Button::Next, both("Sonrakine geçiliyor", "Going to the next one"), both("Sonrakine geçtim.", "This is the next one.")),
+        "previous" => press(Button::Previous, both("Öncekine dönülüyor", "Going to the previous one"), both("Öncekine döndüm.", "This is the previous one.")),
         _ => return None,
     })
 }

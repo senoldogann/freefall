@@ -9,21 +9,21 @@ public enum TrustMode: String, Codable, CaseIterable, Hashable, Identifiable, Se
 
     public var name: String {
         switch self {
-        case .ask: "Her adımda sor"
-        case .smart: "Akıllı"
-        case .full: "Tam yetki"
+        case .ask: localized("Her adımda sor")
+        case .smart: localized("Akıllı")
+        case .full: localized("Tam yetki")
         }
     }
 
     /// The same above a narrow column.
-    var shortName: String { self == .ask ? "Her adımda" : name }
+    var shortName: String { self == .ask ? localized("Her adımda") : name }
 
     /// What the owner can count on in this mode; `rule` in mac/src/core/guard.rs keeps it.
     var promise: String {
         switch self {
-        case .ask: "Geri alınamayan ya da başkasını ilgilendiren her adımda sorarım."
-        case .smart: "Açıkça istediğini yaparım, emin değilsem sorarım."
-        case .full: "Ödeme, yeni hesap ve bağlantı kesme dışında istediğini sormadan yaparım."
+        case .ask: localized("Geri alınamayan ya da başkasını ilgilendiren her adımda sorarım.")
+        case .smart: localized("Açıkça istediğini yaparım, emin değilsem sorarım.")
+        case .full: localized("Ödeme, yeni hesap ve bağlantı kesme dışında istediğini sormadan yaparım.")
         }
     }
 }
@@ -34,9 +34,9 @@ public enum TrustSpan: CaseIterable, Hashable, Sendable {
 
     var name: String {
         switch self {
-        case .halfHour: "30 dakika"
-        case .today: "Bugün bitene kadar"
-        case .open: "Ben bitirene kadar"
+        case .halfHour: localized("30 dakika")
+        case .today: localized("Bugün bitene kadar")
+        case .open: localized("Ben bitirene kadar")
         }
     }
 }
@@ -51,9 +51,9 @@ enum RiskyStep: CaseIterable, Identifiable {
 
     var name: String {
         switch self {
-        case .reaching: "Mesaj, arama, silme"
-        case .showing: "Paylaşma, uygulama kurma"
-        case .binding: "Ödeme, yeni hesap, bağlantı kesme"
+        case .reaching: localized("Mesaj, arama, silme")
+        case .showing: localized("Paylaşma, uygulama kurma")
+        case .binding: localized("Ödeme, yeni hesap, bağlantı kesme")
         }
     }
 
@@ -72,9 +72,9 @@ enum RiskyStep: CaseIterable, Identifiable {
 extension RiskyStep.Answer {
     var words: String {
         switch self {
-        case .asks: "Sorarım"
-        case .asksIfUnsure: "Emin değilsem"
-        case .goesAhead: "Sormam"
+        case .asks: localized("Sorarım")
+        case .asksIfUnsure: localized("Emin değilsem")
+        case .goesAhead: localized("Sormam")
         }
     }
 }

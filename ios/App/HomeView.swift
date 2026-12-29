@@ -42,14 +42,14 @@ struct HomeView: View {
             }
             .modifier(Dressed())
         }
-        .alert("Yeni bir Mac", isPresented: .constant(assistant.newcomer != nil)) {
-            Button("İzin ver") { assistant.decide(onNewcomer: true) }
-            Button("Reddet", role: .cancel) { assistant.decide(onNewcomer: false) }
+        .alert(localized("Yeni bir Mac"), isPresented: .constant(assistant.newcomer != nil)) {
+            Button(localized("İzin ver")) { assistant.decide(onNewcomer: true) }
+            Button(localized("Reddet"), role: .cancel) { assistant.decide(onNewcomer: false) }
         } message: {
-            Text("Bir Mac bu iPhone'u yönetmek istiyor. Bunu sen başlatmadıysan reddet.")
+            Text(localized("Bir Mac bu iPhone'u yönetmek istiyor. Bunu sen başlatmadıysan reddet."))
         }
         .alert("Dinleyemiyorum", isPresented: .constant(problem != nil), presenting: problem) { _ in
-            Button("Tamam") { problem = nil }
+            Button(localized("Tamam")) { problem = nil }
         } message: { Text($0) }
         .sensoryFeedback(trigger: assistant.phase) { _, phase in
             switch phase {
@@ -83,7 +83,7 @@ struct HomeView: View {
         if !assistant.phase.isBusy {
             if assistant.alone.isOn {
                 // no Mac is missed, but its own hands may be
-                if !assistant.ownWay.isReady { notices.append(.warning("Ekrana ulaşamıyorum. Ayarlar'da “Dışarıda”, sonra “Mac olmadan kur” sayfasına bak.")) }
+                if !assistant.ownWay.isReady { notices.append(.warning(localized("Ekrana ulaşamıyorum. Ayarlar'da “Dışarıda”, sonra “Mac olmadan kur” sayfasına bak."))) }
             } else if !assistant.isMacThere { notices.append(.noMac) } else if !assistant.isScreenInReach { notices.append(.afar) }
             notices += assistant.notices.map(Notice.warning)
         }

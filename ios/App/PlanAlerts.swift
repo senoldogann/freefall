@@ -97,8 +97,8 @@ final class PlanBell: NSObject, UNUserNotificationCenterDelegate {
 
     private static var content: UNNotificationContent {
         let content = UNMutableNotificationContent()
-        content.title = "Bir planın hazır"
-        content.body = "Başlatmak için dokun"
+        content.title = localized("Bir planın hazır")
+        content.body = localized("Başlatmak için dokun")
         content.sound = .default
         return content
     }

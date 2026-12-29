@@ -1,5 +1,6 @@
 import CoreLocation
 import MapKit
+import Looks
 import Reflex
 
 /// Where the owner is, or a place he names.
@@ -61,12 +62,22 @@ final class Places: NSObject, CLLocationManagerDelegate {
             let items = try await search.start().mapItems.filter { $0.name != nil }
             let places = items.map { NearbyPlace(name: $0.name ?? "", street: Self.street(of: $0), distance: $0.location.distance(from: here)) }
             let told = Nearby.told(places)
-            let answer = Nearby.answer(places, word: word)
+            let answer = Self.answer(told, word: word)
             if own == question, !told.isEmpty { found = (answer, told.compactMap { place in zip(places, items).first { $0.0 == place }?.1 }) }
             return answer
         } catch MKError.placemarkNotFound {
-            return Nearby.answer([], word: word)
+            return Self.answer([], word: word)
         }
+    }
+
+    /// `told`: the nearest first, as `Nearby` has chosen them.
+    private static func answer(_ told: [NearbyPlace], word: String) -> String {
+        guard Language.now == .english else { return Nearby.answer(told, word: word) }
+        guard let first = told.first else { return "I couldn't find \(word) nearby." }
+        let distance = { (place: NearbyPlace) in Measurement(value: place.distance, unit: UnitLength.meters).formatted(.measurement(width: .wide, usage: .road).locale(Language.now.locale)) }
+        let nearest = "The nearest is \(first.name), \(distance(first))\(first.street.map { ", \($0)" } ?? "")."
+        let others = told.dropFirst().map { "\($0.name), \(distance($0))" }
+        return others.isEmpty ? nearest : "\(nearest) Others: \(others.joined(separator: "; "))."
     }
 
     /// Meters. Apple takes this as a hint only.

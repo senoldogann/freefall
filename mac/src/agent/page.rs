@@ -40,7 +40,7 @@ fn contains_page(new: &Screen, old: &Screen) -> bool {
 pub(super) fn value_of(screen: &Screen, name: &str) -> Option<String> {
     let Found::One(item) = screen::find_to_read(name, screen) else { return None };
     if item.role == Role::Switch && ["0", "1"].contains(&item.value.as_str()) {
-        return Some(if item.value == "1" { "Açık" } else { "Kapalı" }.to_owned());
+        return Some(if item.value == "1" { say!("Açık", "On") } else { say!("Kapalı", "Off") });
     }
     if !item.value.is_empty() {
         return Some(item.full_value().to_owned());
@@ -152,8 +152,10 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
             return Ok(());
         };
         let start = Instant::now();
+        // results come later than the page around them, so that this one holds still says nothing yet
+        let wait = if awaited.is_some() { Wait::ForRest(LONGEST_LOOK) } else { Wait::ForRestSince(LONGEST_LOOK) };
         loop {
-            let Looked { screen, is_still } = self.look(Wait::ForRest(LONGEST_LOOK)).await?;
+            let Looked { screen, is_still } = self.look(wait).await?;
             let last = std::mem::replace(&mut self.now, screen);
             let is_sliding = since.elapsed() < QUIET && contains_page(&self.now, &from);
             let is_there = !self.now.is_loading && !self.now.items.is_empty();

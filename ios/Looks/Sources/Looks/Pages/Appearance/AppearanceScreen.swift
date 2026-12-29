@@ -18,16 +18,16 @@ public struct AppearanceScreen: View {
 
     public var body: some View {
         ScrollViewReader { page in
-            PageScreen("Görünüm") {
+            PageScreen(localized("Görünüm")) {
                 LookPreview(state: state, actions: actions).id(Self.preview)
                 LookGallery(state: state, stills: stills, browse: actions.browse) { look in
                     actions.browse(state.browsing.viewing(look.id))
                     // back to the preview, if it is out of sight
                     withAnimation(isStill ? nil : .smooth(duration: 0.35)) { page.scrollTo(Self.preview) }
                 }
-                PageGroup("Yazı") {
-                    LinkRow(RowLabel("Yazı tipi").value(state.taste.family?.name ?? "Görünüme göre"), to: AppearancePlace.family)
-                    LinkRow(RowLabel("Yazı boyutu").value(state.taste.size.name), to: AppearancePlace.size)
+                PageGroup(localized("Yazı")) {
+                    LinkRow(RowLabel(localized("Yazı tipi")).value(state.taste.family?.name ?? localized("Görünüme göre")), to: AppearancePlace.family)
+                    LinkRow(RowLabel(localized("Yazı boyutu")).value(state.taste.size.name), to: AppearancePlace.size)
                 }
                 if let icon = state.icon {
                     PageGroup { LinkRow(to: AppearancePlace.icon) { IconFace(icon: icon) } }
@@ -44,7 +44,7 @@ private struct IconFace: View {
     var body: some View {
         let look = Look.named(icon.current)
         HStack(spacing: PageMetrics.gap) {
-            RowFace(RowLabel("Uygulama simgesi").detail(icon.followsLook ? "Görünümle birlikte değişir" : look.name))
+            RowFace(RowLabel(localized("Uygulama simgesi")).detail(icon.followsLook ? localized("Görünümle birlikte değişir") : look.name))
             look.iconPicture.resizable().scaledToFit().frame(width: 44, height: 44)
         }
     }

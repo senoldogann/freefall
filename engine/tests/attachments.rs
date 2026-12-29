@@ -119,7 +119,7 @@ fn open(folder: &Path) {
 
 fn request(id: &str, words: &str, port: u16, attachment: Value) -> String {
     json!({
-        "id": id, "words": words, "is_called": true, "by_phrase": false, "mode": "smart", "local_time": freefall::clock::now(),
+        "language": "tr", "id": id, "words": words, "is_called": true, "by_phrase": false, "mode": "smart", "local_time": freefall::clock::now(),
         "thinker": { "provider": "openai", "model": "rehearsed", "request_cents": 100_000, "day_cents": 100_000, "rehearsed_port": port },
         "apps": [{ "bundle_id": "com.apple.mobilesafari", "name": "Safari", "schemes": [] }], "attachment": attachment
     })

@@ -7,8 +7,10 @@ use jiff::civil::{Date, DateTime, Time};
 use serde::{Deserialize, Serialize};
 
 use crate::core::schedule::{self, Plan, Said, When};
+use crate::language::{Both, both};
 use crate::seal::Seal;
 use crate::store::{Debts, Plans, StoreError};
+
 
 /// A time of a plan as it stands before him. A number alone is given again when the plan that had it is over.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -69,7 +71,7 @@ pub struct Trouble {
     pub is_uncertain: bool,
 }
 
-const MISSED: &str = "Zamanında başlatmadın, o sefer yapılmadı.";
+const MISSED: Both = both("Zamanında başlatmadın, o sefer yapılmadı.", "You didn't start it in time, so it wasn't done.");
 
 pub struct Diary {
     pub plans: Plans,
@@ -94,7 +96,7 @@ impl Diary {
     }
 
     pub fn page(&self, now: DateTime) -> Page {
-        let row = |plan: &Plan| Row { id: plan.id, task: plan.task.clone(), when: schedule::in_turkish(&plan.when), slots: slots(&plan.when) };
+        let row = |plan: &Plan| Row { id: plan.id, task: plan.task.clone(), when: schedule::for_owner(&plan.when), slots: slots(&plan.when) };
         let due = |plan: &Plan| schedule::due_since(plan, now).map(|at| Due { occurrence: Occurrence { plan: plan.id, at }, until: schedule::too_late(at) });
         let trouble = |debt: &schedule::Owed| Trouble { occurrence: Occurrence { plan: debt.plan, at: debt.at }, task: debt.task.clone(), is_uncertain: debt.result.is_none() };
         Page {

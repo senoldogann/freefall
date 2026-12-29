@@ -28,13 +28,13 @@ struct Words: View {
         VStack(alignment: alignment.asHorizontal, spacing: 8) {
             switch flight.phase {
             case .idle, .landed, .failed:
-                Text("Dokun ve söyle").typeset(\.sentence)
-                Text(flight.status.isEmpty ? "Ya da telefonun arkasına iki kez vur" : flight.status).typeset(\.body).foregroundStyle(.soft)
+                Text(localized("Dokun ve söyle")).typeset(\.sentence)
+                Text(flight.status.isEmpty ? localized("Ya da telefonun arkasına iki kez vur") : flight.status).typeset(\.body).foregroundStyle(.soft)
             case .listening:
-                Text("Dinliyorum").typeset(\.state).foregroundStyle(.signalText)
+                Text(localized("Dinliyorum")).typeset(\.state).foregroundStyle(.signalText)
                 Text(flight.heard.isEmpty ? "…" : flight.heard).typeset(\.sentence)
             case .working, .asking:
-                Text(flight.status == flight.heard ? "Başlıyorum" : flight.status).typeset(\.state).foregroundStyle(.signalText)
+                Text(flight.status == flight.heard ? localized("Başlıyorum") : flight.status).typeset(\.state).foregroundStyle(.signalText)
                 Text(flight.heard).typeset(\.sentence)
             }
         }

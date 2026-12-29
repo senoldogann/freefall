@@ -33,13 +33,13 @@ struct AnswerKeys: View {
 
     private var keys: some View {
         HStack(spacing: 0) {
-            if answer.hasPlaces { key("Harita", .place, action: actions.showOnMap) }
-            key(isCopied ? "Kopyalandı" : "Kopyala", isCopied ? .check : .copy) {
+            if answer.hasPlaces { key(localized("Harita"), .place, action: actions.showOnMap) }
+            key(isCopied ? localized("Kopyalandı") : localized("Kopyala"), isCopied ? .check : .copy) {
                 actions.copy(answer.text)
                 isCopied = true
             }
-            if answer.isRead { key("Sustur", .stop, action: actions.hush) } else { key("Sesli oku", .voice, action: actions.readAloud) }
-            if let fold = answer.fold { key("Gizle", .fold, action: fold) }
+            if answer.isRead { key(localized("Sustur"), .stop, action: actions.hush) } else { key(localized("Sesli oku"), .voice, action: actions.readAloud) }
+            if let fold = answer.fold { key(localized("Gizle"), .fold, action: fold) }
         }
     }
 

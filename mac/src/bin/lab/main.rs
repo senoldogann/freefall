@@ -1,6 +1,8 @@
 //! Experiments on the owner's iPhone. Not part of the product. Everything here stays inside Settings and our own app,
 //! and prints names only when asked to by `names`.
 
+mod hands;
+
 use std::time::{Duration, Instant};
 
 use freefall::ax::{self, Act, Element, ObjectRef};
@@ -39,21 +41,36 @@ fn find(elements: &[Element], names: &str) -> Outcome<Element> {
     hit.cloned().ok_or_else(|| format!("no {names:?} among {} elements", elements.len()).into())
 }
 
-/// Reads until the page differs from `before` and two readings agree.
-async fn settled(phone: &Phone, before: &[Element], start: Instant) -> Outcome<String> {
+/// When a page had changed, when two readings of it agreed, and how much is on it.
+struct Came {
+    changed: f64,
+    ready: f64,
+    elements: Vec<Element>,
+}
+
+/// Reads until the page differs from `before` and two readings agree. `None` if nothing changed.
+async fn came(phone: &Phone, before: &[Element], start: Instant) -> Option<Came> {
     let mut changed = None;
     let mut last: Vec<Element> = before.to_vec();
     while ms(start) < 2500.0 {
+        // an app that is just leaving or coming refuses, and is asked again
         let Ok(now) = page(phone, None).await else { continue };
         if labels(&now) != labels(before) {
-            let first = *changed.get_or_insert(ms(start));
+            let changed = *changed.get_or_insert(ms(start));
             if labels(&now) == labels(&last) {
-                return Ok(format!("changed after {first:.0} ms, ready after {:.0} ms, {} elements", ms(start), now.len()));
+                return Some(Came { changed, ready: ms(start), elements: now });
             }
         }
         last = now;
     }
-    Ok("nothing changed in 2500 ms".into())
+    None
+}
+
+async fn settled(phone: &Phone, before: &[Element], start: Instant) -> Outcome<String> {
+    Ok(match came(phone, before, start).await {
+        Some(Came { changed, ready, elements }) => format!("changed after {changed:.0} ms, ready after {ready:.0} ms, {} elements", elements.len()),
+        None => "nothing changed in 2500 ms".into(),
+    })
 }
 
 /// `log:<minutes> <file.tar>`: what iOS itself has noted in the last minutes, for `log show --archive`. It tells much about the owner, so it is
@@ -388,6 +405,16 @@ async fn run(phone: &mut Phone, what: &str, rest: &str) -> Outcome<String> {
             }
             "done".into()
         }
+        // motion, motion:on, motion:off: whether iOS moves less, and what it was before that was changed
+        "motion" => {
+            let was = hands::less_motion(phone).await?;
+            if !rest.is_empty() {
+                hands::move_less(phone, rest == "on").await?;
+            }
+            if was { "on" } else { "off" }.into()
+        }
+        // hands:<what>: one row of the table of tools/hands.sh. All of it happens in Ayarlar
+        "hands" => hands::row(phone, rest).await?,
         other => return Err(format!("unknown step {other}").into()),
     })
 }

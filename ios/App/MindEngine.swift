@@ -8,7 +8,7 @@ extension OwnMind.Engine {
         check: { provider, key in
             let line = await withCheckedContinuation { answer in
                 let context = Unmanaged.passRetained(Waiting(answer))
-                let isAsked = key.withUnsafeBytes { freefall_here_models(provider.rawValue, $0.bindMemory(to: UInt8.self).baseAddress, $0.count, tell, context.toOpaque()) }
+                let isAsked = key.withUnsafeBytes { freefall_here_models(provider.rawValue, $0.bindMemory(to: UInt8.self).baseAddress, $0.count, Language.now.rawValue, tell, context.toOpaque()) }
                 // otherwise nobody is ever told
                 if !isAsked { context.takeRetainedValue().answer.resume(returning: "") }
             }
@@ -42,7 +42,7 @@ extension OwnKeyState.Trouble {
         switch (told.kind, told.status) {
         case ("status", 401), ("status", 403): self = .refused
         case ("no_credit", _): self = .noCredit
-        case ("limit", _): self = .other("Hesabındaki kullanım sınırı dolmuş. Ayarlar'da Beyin sayfasından başka birini seç.")
+        case ("limit", _): self = .other(localized("Hesabındaki kullanım sınırı dolmuş. Ayarlar'da Beyin sayfasından başka birini seç."))
         default: return nil
         }
     }
@@ -60,7 +60,7 @@ extension OwnMind.Answer {
 
     /// The one line that the engine answers with.
     init(line: String) {
-        guard let told = try? JSONDecoder().decode(Line.self, from: Data(line.utf8)) else { self = .refused(.other("Anahtarı kontrol edemedim, bu benden kaynaklanıyor. Biraz sonra yeniden dene.")); return }
+        guard let told = try? JSONDecoder().decode(Line.self, from: Data(line.utf8)) else { self = .refused(.other(localized("Anahtarı kontrol edemedim, bu benden kaynaklanıyor. Biraz sonra yeniden dene."))); return }
         if told.type == "models", let models = told.models {
             self = .models(models, (told.efforts ?? [:]).mapValues { $0.compactMap(ThinkingEffort.init) })
             return
@@ -69,7 +69,7 @@ extension OwnMind.Answer {
         case ("status", 401), ("status", 403): .refused(.refused)
         case ("no_credit", _): .refused(.noCredit)
         case ("unreachable", _): .refused(.offline)
-        default: .refused(.other(told.text ?? "Anahtarı kontrol edemedim. Biraz sonra yeniden dene."))
+        default: .refused(.other(told.text ?? localized("Anahtarı kontrol edemedim. Biraz sonra yeniden dene.")))
         }
     }
 }

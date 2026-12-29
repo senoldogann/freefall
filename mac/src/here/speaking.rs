@@ -14,6 +14,7 @@ use crate::core::conceal;
 use crate::core::guard::{self, Mode};
 use crate::core::screen::{Screen, is_named};
 use crate::core::words::fold;
+use crate::language::Language;
 use crate::watch::Until;
 
 /// A page that was read no longer ago than this is what he looks at while he speaks.
@@ -107,6 +108,11 @@ pub struct Next {
 
 pub fn next(hearing: &Hearing<'_>, catalog: &Catalog) -> Next {
     let Hearing { words, mode, seen, since_look, opened } = hearing;
+    let looks = || BridgeOp::ReadFront { skeleton: Skeleton::default(), asks_for_code: false, until: Until::Now };
+    // which app he means, and whether he is done, only Turkish endings tell here
+    if Language::now() == Language::English {
+        return Next { is_known: false, opens: None, op: since_look.is_none_or(|since| since >= AGAIN).then(looks) };
+    }
     // also what he has to agree to first: an app that is to be removed is not opened for it
     let lines = abilities::known(words, &[], catalog).or_else(|| abilities::opening(words, &[], catalog));
     let page = seen.and_then(|seen| seen.page(words));
@@ -117,5 +123,5 @@ pub fn next(hearing: &Hearing<'_>, catalog: &Catalog) -> Next {
         return Next { is_known, opens: Some(bundle_id.clone()), op: Some(BridgeOp::Open { bundle_id, link: None }) };
     }
     let is_due = opened.is_none() && has_use_for_page(lines.as_deref()) && since_look.is_none_or(|since| since >= AGAIN);
-    Next { is_known, opens: None, op: is_due.then(|| BridgeOp::ReadFront { skeleton: Skeleton::default(), asks_for_code: false, until: Until::Now }) }
+    Next { is_known, opens: None, op: is_due.then(looks) }
 }

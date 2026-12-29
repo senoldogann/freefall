@@ -20,11 +20,13 @@ const HIDDEN: &str = "••••";
 /// What a secret field shows instead of its content. Whether there is something in it is all anybody needs to know.
 pub const FILLED: &str = "(filled)";
 
-const SECRET_WORDS: [&str; 17] =
-    ["parola", "sifre", "password", "passwort", "salasana", "losenord", "pin ", "pinin", "pinkoodi", "pincode", "tunnusluku", "cvv", "cvc", "guvenlik kodu", "security code", "dogrulama kodu", "verification code"];
+const SECRET_WORDS: [&str; 29] = [
+    "parola", "sifre", "password", "passwort", "salasana", "losenord", "pin ", "pinin", "pinkoodi", "pincode", "tunnusluku", "cvv", "cvc", "guvenlik kodu", "security code", "dogrulama kodu", "verification code",
+    "passcode", "passphrase", "one time code", "one time pass", "otp ", "authentication code", "access code", "login code", "sign in code", "confirmation code", "social security", "ssn ",
+];
 
 /// Words next to which a short number is a code.
-const CODE_WORDS: [&str; 9] = [" kod", " code", " sifre", " parola", " otp", " pin ", " dogrulama", " onay kod", " tek kullanimlik"];
+const CODE_WORDS: [&str; 12] = [" kod", " code", " sifre", " parola", " otp", " pin ", " dogrulama", " onay kod", " tek kullanimlik", " passcode", " one time pass", " verification"];
 
 /// Whether the owner asks for a code himself, so that he may hear it.
 pub fn asks_for_code(owner: &str) -> bool {

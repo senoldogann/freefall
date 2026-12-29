@@ -59,11 +59,13 @@ pub struct Team {
     pub web: Option<Web>,
     /// What the apps looked like before.
     pub atlas: Atlas,
+    /// He wants to see where something is pressed.
+    pub shows_touches: bool,
 }
 
 impl Team {
     pub fn new(claude: &'static [&'static str], judge: &'static [&'static str]) -> Self {
-        Self { claude: Voice::new(claude), judge: Judge::new(Voice::new(judge)), owner: None, layouts: Layouts::load_from(&nowhere(), &Seal::new(&[7; 32])).expect("nothing kept"), web: None, atlas: Atlas::default() }
+        Self { claude: Voice::new(claude), judge: Judge::new(Voice::new(judge)), owner: None, layouts: Layouts::load_from(&nowhere(), &Seal::new(&[7; 32])).expect("nothing kept"), web: None, atlas: Atlas::default(), shows_touches: false }
     }
 }
 
@@ -77,10 +79,10 @@ pub async fn carry_out_on(phone: &mut impl Device, said: &str, known: Vec<String
     let mut no_jobs = Passing::default();
     let mut plans = Plans::load_from(&nowhere(), &Seal::new(&[7; 32])).expect("no plans");
     let (_stop, stopped) = watch::channel(false);
-    let Team { claude, judge, owner, layouts, web, atlas } = team;
+    let Team { claude, judge, owner, layouts, web, atlas, shows_touches } = team;
     let task = Task {
         request: said, words: said, plans: &mut plans, layouts, facts: Vec::new(), before: String::new(), way: String::new(), atlas, told: &mut Told::new(), his: Vec::new(), is_following: false, is_called: true, known, limits: Limits { may_change: true, apps: None },
-        consent: Consent { mode: Mode::Smart, judge: Some(judge), owner: owner.clone() }, book: Book::new(&mut no_jobs, "a1", said, None), hands, web: web.clone(), vault: &[], stopped,
+        consent: Consent { mode: Mode::Smart, judge: Some(judge), owner: owner.clone() }, book: Book::new(&mut no_jobs, "a1", said, None), hands, web: web.clone(), vault: &[], shows_touches: *shows_touches, stopped,
     };
     Agent::run(phone, claude, &catalog(), task, Start::Blank, &|_| {}).await.expect("the phone is there")
 }
