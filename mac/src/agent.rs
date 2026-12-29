@@ -124,7 +124,7 @@ pub struct Task<'a, M> {
     pub facts: Vec<String>,
     /// He called for it. Otherwise it was heard after an answer and may have been said to somebody else (`prompt::NOT_CALLED`).
     pub is_called: bool,
-    /// What he said last and what he heard (`prompt::before`).
+    /// What he said shortly before and what he heard (`prompt::before`).
     pub before: String,
     /// How a request like this was done another day (`prompt::way`), or nothing.
     pub way: String,
@@ -837,6 +837,12 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
                 self.steps.push(atlas::Step::Turned);
                 self.phone.go_to(HOME_SCREEN, None).await?;
                 self.stir(QUIET).await?;
+            }
+            // the model has seen this very page and says that it is not there yet
+            Action::Wait if !self.is_unseen => {
+                if !self.arrive().await? {
+                    return refuse("nothing has changed on this page meanwhile, so do not wait any longer: go on with what is there, or another way");
+                }
             }
             Action::Wait => {
                 let start = Instant::now();

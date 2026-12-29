@@ -56,8 +56,8 @@ pub struct Wish<'a> {
     pub by_phrase: bool,
     /// What was read while he spoke.
     pub seen: Option<speaking::Seen>,
-    /// What he said last and what he heard, if that was just now: "oraya" and "ona da yaz" are about it.
-    pub before: Option<(String, String)>,
+    /// What he said shortly before and what he heard, the last at the end: "oraya" and "ona da yaz" are about it.
+    pub before: Vec<(String, String)>,
     /// Whoever thinks heard that himself, and the pages of it (`Minds::heard`).
     pub is_following: bool,
     /// He answers the card of the job with this id: which card, and yes or no.
@@ -208,7 +208,8 @@ pub async fn carry_out<'a, 'm, 'j, M: Mind>(wish: &'a Wish<'a>, mode: Mode, cata
     if let Some(job) = jobs::find(jobs, wish.id).filter(|job| wish.answer.is_none() || job.end.is_some()) {
         return Carried { last: left_over(job), finished: None };
     }
-    let before = wish.before.as_ref().filter(|_| task.is_none()).map(|(words, answer)| (words.as_str(), answer.as_str()));
+    let before = wish.before.iter().filter(|_| task.is_none()).map(|(words, answer)| (words.as_str(), answer.as_str())).collect::<Vec<_>>();
+    let (earlier, before) = (prompt::before(&before), before.last().copied());
     let is_known = known_with(habits, request, mode, catalog, before).is_some();
     let about = match task {
         // his tap says nothing about another job
@@ -281,7 +282,7 @@ pub async fn carry_out<'a, 'm, 'j, M: Mind>(wish: &'a Wish<'a>, mode: Mode, cata
     let (sender, pump) = BridgeSender::new();
     let (stop, stopped) = watch::channel(false);
     let mut app = App {
-        id: standing.clone().unwrap_or_else(|| wish.id.to_owned()), request_id: wish.id, words, earlier: wish.before.as_ref().filter(|_| task.is_none()).map(|(words, answer)| prompt::before(words, answer)).unwrap_or_default(), is_following: wish.is_following && task.is_none(), has_thought: false, mode, catalog, minds, page, jobs, lasting, plans,
+        id: standing.clone().unwrap_or_else(|| wish.id.to_owned()), request_id: wish.id, words, earlier, is_following: wish.is_following && task.is_none(), has_thought: false, mode, catalog, minds, page, jobs, lasting, plans,
         incoming, outgoing, clock, begun, sender, pump, stop, stopped,
         is_heard: true, mind: None, last_app: String::new(), was_told_locked: false, terminal: None, result: None, pending: VecDeque::new(),
         facts, facts_are_kept, atlas, way: None, report: None, used_pattern: None, approved: Vec::new(),
@@ -325,7 +326,7 @@ pub async fn carry_out<'a, 'm, 'j, M: Mind>(wish: &'a Wish<'a>, mode: Mode, cata
             let pattern = app.used_pattern.take();
             let broken = pattern.as_deref().and_then(|pattern| habits.iter().find(|habit| habit.pattern == pattern).cloned());
             let turn = memory::turn(wish.words, &last, &report.way, app.approved.clone());
-            Finished { said: wish.words.to_owned(), report, pattern, broken, way: app.way.cloned(), is_heard: app.is_heard, is_called: wish.is_called, when: app.time(), turn, before: wish.before.clone() }
+            Finished { said: wish.words.to_owned(), report, pattern, broken, way: app.way.cloned(), is_heard: app.is_heard, is_called: wish.is_called, when: app.time(), turn, before: wish.before.last().cloned() }
         })
     } else {
         None

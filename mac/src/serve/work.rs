@@ -275,7 +275,7 @@ impl Service {
         // with a guess they were told already
         let facts = if is_ahead { Vec::new() } else { self.keeper.tell(wish.request, is_following, now().date()) };
         // what was planned, and a part of a job, is not about what he has just heard
-        let earlier = wish.recent(&self.talk).map(|(words, answer)| prompt::before(words, answer)).unwrap_or_default();
+        let earlier = prompt::before(wish.recent(&self.talk).as_slice());
         let before = earlier.clone()
             + match wish.is_called {
                 false => prompt::NOT_CALLED,

@@ -24,8 +24,8 @@ final class Here {
     @ObservationIgnored var place: () throws -> BookPlace = { throw BookPlace.Trouble.noFolder("none") }
     /// Gives the engine the key and says who is to think. Nil if nobody can be asked.
     @ObservationIgnored var thinker: () -> OwnMind.Wire? = { nil }
-    /// What he may be going on about. Nil if that was long ago.
-    @ObservationIgnored var justNow: () -> Before? = { nil }
+    /// What he may be going on about. Empty if that was long ago.
+    @ObservationIgnored var justNow: () -> [Before] = { [] }
     /// What there is in the vault, by name.
     @ObservationIgnored var vault: () -> [Vault.Wire] = { [] }
     /// What is in a part of an entry of it, by the names of both, if he has agreed to that for this request. Once.
@@ -83,7 +83,7 @@ final class Here {
         let rehearsed_model: String?
         let thinker: OwnMind.Wire?
         let plan: KeptPlans.Time?
-        let before: Before?
+        let before: [Before]
         let answer: Errand.Given?
         let vault: [Vault.Wire]
     }
@@ -109,8 +109,8 @@ final class Here {
         let is_app: Bool
     }
 
-    /// What he said last and what he heard.
-    struct Before: Encodable {
+    /// What he said and what he heard.
+    struct Before: Encodable, Equatable {
         let words: String
         let answer: String
     }
@@ -143,7 +143,7 @@ final class Here {
             local_time: WireSettings.local(.now), rehearsed_model: rehearsedModel,
             // a made-up model answers for nothing, and then no key is touched
             thinker: rehearsedModel == nil ? thinker() : nil,
-            plan: errand.plan, before: wasPlan ? nil : justNow(), answer: errand.answer, vault: vault()
+            plan: errand.plan, before: wasPlan ? [] : justNow(), answer: errand.answer, vault: vault()
         )
         guard let head = (try? JSONEncoder().encode(wish)).map({ String(decoding: $0, as: UTF8.self) }), head.hasSuffix("}") else { return .beyondIt }
         openBook()

@@ -18,6 +18,15 @@ struct Turn: Identifiable, Codable, Equatable {
 
     private enum CodingKeys: CodingKey { case id, request, result, hasWorked, date }
 
+    /// So many seconds he may still be speaking of what he has heard, and of so many requests.
+    private static let memory = 1800.0
+    private static let mostBefore = 3
+
+    /// What he may be going on about, the last at the end. One that came to nothing is part of it: "o zaman şöyle dene" is about that.
+    static func lately(_ turns: [Turn], at now: Date) -> [Here.Before] {
+        turns.prefix(mostBefore).prefix { now.timeIntervalSince($0.date) < memory }.reversed().map { Here.Before(words: $0.request, answer: $0.answer ?? $0.result) }
+    }
+
     static func leaving(_ turns: [Turn], after forgotten: [Forgotten]) -> [Turn] {
         turns.filter { turn in !forgotten.contains { $0.concerns(turn.request) || $0.concerns(turn.answer ?? turn.result) } }
     }
@@ -250,7 +259,7 @@ final class Assistant {
         here.onEnd = { [weak self] in self?.vault.close() }
         vault.onNote = { [link] in link.send(.note($0)) }
         here.justNow = { [weak self] in
-            self?.past.first.flatMap { $0.hasWorked && $0.date.timeIntervalSinceNow > -Self.memory ? .init(words: $0.request, answer: $0.answer ?? $0.result) : nil }
+            Turn.lately(self?.past ?? [], at: .now)
         }
         mind.onDrop = { [weak self] in if self?.here.request != nil { self?.stop() } }
         mind.openBook = { [here] in here.openBook() }
@@ -1159,9 +1168,6 @@ final class Assistant {
         show(.working, status)
         if alone.isOn || here.isAlone() { doHere(errand) } else if link.isConnected { hand(errand) } else { waitForMac() }
     }
-
-    /// So many seconds he may still be speaking of what he has just heard, as on the Mac (`MEMORY` in mac/src/serve/talk.rs).
-    private static let memory = 180.0
 
     /// Longer than anything the hands do (`OwnWay.patience`).
     private static let timeToEnd = Duration.seconds(30)

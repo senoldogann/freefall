@@ -242,8 +242,9 @@ impl Mind for Watched {
     }
 }
 
-/// So long the owner may still be speaking of what he has just heard, as on the Mac (`MEMORY` in mac/src/serve/talk.rs).
-const MEMORY: Duration = Duration::from_secs(180);
+/// So long whoever thought about the last request goes on with the next one, with all the pages he has read. Later the provider has forgotten them, too
+/// (five minutes, platform.claude.com/docs/en/build-with-claude/prompt-caching), and what was said goes along in `Request::before` alone.
+const MEMORY: Duration = Duration::from_secs(300);
 
 struct Talk {
     mind: Watched,
