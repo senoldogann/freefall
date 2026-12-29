@@ -68,6 +68,7 @@ jobs:
       - run: cargo test --lib --features direct -- brain
       - run: cargo test --manifest-path vendor/jktcp/Cargo.toml
       - run: cargo test --manifest-path ../route/Cargo.toml
+      - run: cargo test --manifest-path ../engine/Cargo.toml
 
   # changes seldom, and needs a Mac: the network code under it is another one on Linux
   tailnet:
