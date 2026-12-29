@@ -25,7 +25,7 @@ use phone::{Fate, World};
 use serde_json::{Value, json};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
-use tokio::sync::mpsc;
+use tokio::sync::{mpsc, watch};
 use tokio::time::Instant;
 
 fn apps() -> Catalog {
@@ -367,6 +367,67 @@ impl Mind for Slow {
     async fn next_line(&mut self) -> Result<Option<String>, BrainError> {
         self.0.next_line().await
     }
+}
+
+/// Writes each line as a model does: half of it at once, the rest three seconds later.
+struct Writing {
+    voice: Voice,
+    written: watch::Sender<String>,
+}
+
+impl Writing {
+    fn new(voice: Voice) -> Self {
+        Self { voice, written: watch::Sender::new(String::new()) }
+    }
+}
+
+impl Mind for Writing {
+    async fn ask(&mut self, message: &str, picture: Option<&[u8]>) -> Result<(), BrainError> {
+        self.voice.ask(message, picture).await
+    }
+
+    async fn next_line(&mut self) -> Result<Option<String>, BrainError> {
+        let Some(line) = self.voice.next_line().await? else { return Ok(None) };
+        let half = line.char_indices().nth(line.chars().count() / 2).map_or(line.len(), |(at, _)| at);
+        self.written.send_replace(line[..half].to_owned());
+        tokio::time::sleep(Duration::from_secs(3)).await;
+        self.written.send_replace(String::new());
+        Ok(Some(line))
+    }
+
+    fn written(&self) -> Option<watch::Receiver<String>> {
+        Some(self.written.subscribe())
+    }
+}
+
+const SUMMARY: &str = "answer \"Faturan 84,30 €, son gün 9 Ocak.\\n\\n## Ayrıntı\\n- Dönem: Aralık\\n- Sağlayıcı: Kuzey Enerji\\n- Tutar: 84,30 €\\n- Son gün: 9 Ocak\\n- Ödeme: henüz yapılmadı\"";
+
+fn openings(end: &End) -> Vec<String> {
+    end.seen.lines.iter().filter(|line| line["type"] == "opening").map(|line| line["text"].as_str().unwrap_or_default().to_owned()).collect()
+}
+
+/// On 2026-12-29 he heard a long answer only once it was written to its end, 8.5 s after it was begun. Its opening is said as soon as it is
+/// written; that it came while the line was still being written is shown by its being there at all, because nothing is said once the line is whole.
+#[tokio::test(start_paused = true)]
+async fn the_opening_of_a_long_answer_is_said_before_its_end() {
+    let world = World::new();
+    let end = done(&world, &said("Son elektrik faturamı özetle"), &mut Writing::new(Voice::new(&[SUMMARY])), &mut Passing::default()).await;
+    assert!(end.is("answer", "## Ayrıntı"), "{end:?}");
+    assert_eq!(openings(&end), ["Faturan 84,30 €, son gün 9 Ocak."]);
+    // a short one is said as a whole, as before
+    let end = done(&world, &said("Faturam ne kadar"), &mut Writing::new(Voice::new(&["answer \"84,30 €.\""])), &mut Passing::default()).await;
+    assert!(end.is("answer", "84,30 €.") && openings(&end).is_empty(), "{end:?}");
+}
+
+/// An answer written behind a page that nobody has seen yet is not taken, so nothing of it is said before.
+#[tokio::test(start_paused = true)]
+async fn nothing_is_said_of_an_answer_that_is_not_taken() {
+    let world = World::new();
+    let mut voice = Voice::new(&["page \"Pil\"", SUMMARY]);
+    voice.then(&["answer \"Pilin yüzde 80.\\n\\n## Ayrıntı\\n- Sağlık: iyi\\n- Şarj: yüzde 80\\n- En çok harcayan: Ekran\""]);
+    let end = done(&world, &said("Pilimin durumunu özetle"), &mut Writing::new(voice), &mut Passing::default()).await;
+    assert!(end.is("answer", "Pilin yüzde 80."), "{end:?}");
+    assert_eq!(openings(&end), ["Pilin yüzde 80."], "{end:?}");
 }
 
 #[tokio::test(start_paused = true)]

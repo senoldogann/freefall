@@ -4,6 +4,8 @@
 use std::future::Future;
 use std::time::Duration;
 
+use tokio::sync::watch;
+
 use crate::ax::session::Session;
 use crate::ax::{Act, AxError, Element, ObjectRef, Translator};
 use crate::brain::{Brain, BrainError};
@@ -203,12 +205,20 @@ impl<M: Mind + ?Sized> Mind for &mut M {
     async fn next_line(&mut self) -> Result<Option<String>, BrainError> {
         (**self).next_line().await
     }
+
+    fn written(&self) -> Option<watch::Receiver<String>> {
+        (**self).written()
+    }
 }
 
 pub trait Mind {
     fn ask(&mut self, message: &str, picture: Option<&[u8]>) -> impl Future<Output = Result<(), BrainError>>;
     /// `None` when the answer is over.
     fn next_line(&mut self) -> impl Future<Output = Result<Option<String>, BrainError>>;
+    /// What it has written of the lines nobody has taken yet, while it writes, for whoever says the opening of a long answer before its end.
+    fn written(&self) -> Option<watch::Receiver<String>> {
+        None
+    }
 }
 
 impl Mind for Brain {
@@ -218,5 +228,9 @@ impl Mind for Brain {
 
     async fn next_line(&mut self) -> Result<Option<String>, BrainError> {
         self.next_line().await
+    }
+
+    fn written(&self) -> Option<watch::Receiver<String>> {
+        self.written()
     }
 }

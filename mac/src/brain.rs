@@ -12,6 +12,7 @@ mod purse;
 
 use std::time::Duration;
 
+use tokio::sync::watch;
 use tracing::warn;
 
 use crate::core::account::Allowance;
@@ -277,6 +278,17 @@ impl Brain {
             Self::Direct(claude) => claude.next_line().await,
             Self::Other(chat) => chat.next_line().await,
             Self::Nobody { why } => Err(BrainError::Start(std::io::Error::other(why.clone()))),
+        }
+    }
+
+    /// What it has written of the lines nobody has taken yet, while it writes.
+    pub fn written(&self) -> Option<watch::Receiver<String>> {
+        match self {
+            Self::Claude(claude) => Some(claude.written()),
+            #[cfg(feature = "direct")]
+            Self::Direct(claude) => Some(claude.written()),
+            Self::Other(chat) => Some(chat.written()),
+            Self::Nobody { .. } => None,
         }
     }
 

@@ -548,6 +548,7 @@ fn shown(event: Event) -> Option<ToApp> {
     match event {
         Event::Starting { what, doing } => Some(ToApp::Working { text: what, doing }),
         Event::Look { place } => Some(ToApp::Look { text: say!("Telefona bakar mısın? {place} için yüzün gerekiyor.", "Could you look at the phone? {place} needs your face.") }),
+        Event::Opening { text } => Some(ToApp::Opening { text }),
         Event::Thought { .. } | Event::Step { .. } | Event::Shown { .. } => None,
     }
 }

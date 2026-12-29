@@ -177,7 +177,7 @@ struct FromMac: Decodable {
     }
 
     enum Kind: String, Decodable {
-        case hello, ready, pong, known, working, look, ask, expired, leaving, order, done, answer, failed, rests, report, plans, memory, brains, notices, job, bell, introduction
+        case hello, ready, pong, known, working, look, ask, expired, leaving, order, done, opening, answer, failed, rests, report, plans, memory, brains, notices, job, bell, introduction
         #if DEBUG
         case rehearse
         #endif

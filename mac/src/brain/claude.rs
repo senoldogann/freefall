@@ -11,6 +11,7 @@ use serde::Deserialize;
 use serde_json::json;
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader, Lines};
 use tokio::process::{Child, ChildStderr, ChildStdin, ChildStdout, Command};
+use tokio::sync::watch;
 
 use super::{BrainError, SILENCE, take_line, take_rest};
 use crate::core::account::{Allowance, SignIn};
@@ -80,6 +81,8 @@ pub struct ClaudeCode {
     complaints: Arc<Mutex<String>>,
     /// Text that has arrived but is not a whole line yet.
     pending: String,
+    /// The same while it comes, for whoever says the opening of a long answer before its end (`core::action::opening`).
+    written: watch::Sender<String>,
     /// The last answer as a whole, once it is over.
     result: String,
     /// What a tool brought last.
@@ -130,7 +133,7 @@ impl ClaudeCode {
         let output = BufReader::with_capacity(1 << 16, output).lines();
         let complaints = Arc::new(Mutex::new(String::new()));
         tokio::spawn(listen(errors, complaints.clone()));
-        Ok(Self { process, input, output, complaints, pending: String::new(), result: String::new(), found: None, is_paid, is_answering: false, is_interrupted: false, allowance: Allowance::default() })
+        Ok(Self { process, input, output, complaints, pending: String::new(), written: watch::Sender::new(String::new()), result: String::new(), found: None, is_paid, is_answering: false, is_interrupted: false, allowance: Allowance::default() })
     }
 
     /// Claude Code ends by itself now and then, for example when the owner signs in with another account.
@@ -181,6 +184,10 @@ impl ClaudeCode {
         self.input.flush().await.map_err(failed)
     }
 
+    pub fn written(&self) -> watch::Receiver<String> {
+        self.written.subscribe()
+    }
+
     pub async fn next_line(&mut self) -> Result<Option<String>, BrainError> {
         loop {
             if let Some(line) = take_line(&mut self.pending) {
@@ -210,7 +217,10 @@ impl ClaudeCode {
             }
         }
         match event.kind.as_str() {
-            "stream_event" if event.event.delta.kind == "text_delta" => self.pending += &event.event.delta.text,
+            "stream_event" if event.event.delta.kind == "text_delta" => {
+                self.pending += &event.event.delta.text;
+                self.written.send_replace(self.pending.clone());
+            }
             "result" if std::mem::take(&mut self.is_interrupted) => self.is_answering = false,
             "result" if event.is_error => {
                 let body = event.result.chars().take(400).collect();

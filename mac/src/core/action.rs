@@ -164,6 +164,18 @@ pub fn unglued(line: &str) -> Option<&str> {
         .find(|step| step.starts_with(|letter: char| letter.is_ascii_lowercase()) && parse(step).is_ok())
 }
 
+/// The opening of a long answer that is still being written: what stands before its first empty line, which is all of it that is said
+/// aloud (`prompt`: "first one or two plain sentences … then \n\n"). It can be said while the rest is written. `written` is what the model
+/// has written of the lines nobody has taken yet; only the one it is writing counts.
+pub fn opening(written: &str) -> Option<String> {
+    let line = written.rsplit('\n').next()?;
+    let line = unglued(line).unwrap_or(line).trim_start();
+    let (opening, _) = line.strip_prefix("answer \"")?.split_once("\\n\\n")?;
+    let opening = opening.replace("\\\"", "\"").replace("\\n", " ").trim().to_owned();
+    // a line that is over is taken at once
+    (is_unfinished(line) && !opening.is_empty()).then_some(opening)
+}
+
 pub fn parse(line: &str) -> Result<Action, Unreadable> {
     let line = line.trim();
     let (verb, rest) = line.split_once(char::is_whitespace).unwrap_or((line, ""));
@@ -401,6 +413,18 @@ mod tests {
         // a step, a sentence that only speaks of one, a sentence after another, a step the model made up, a web address
         for line in ["tap 3", "Şimdi 3'e dokunacağım.", "Tamam. wait for it", "Bitti.Sonra bakarım", "Başka yollarla deniyorum.simgeler", "kuzeyhaber.fi'deki haberi açıyorum", "Açıyorum.open Saat"] {
             assert_eq!(unglued(line), None, "{line}");
+        }
+    }
+
+    #[test]
+    fn the_opening_of_a_long_answer_is_known_before_its_end() {
+        let written = "answer \"Faturan **84,30 €**, son gün 9 Ocak.\\nÖdenmedi.\\n\\n## Ayrıntı\\n- Dönem: Ar";
+        assert_eq!(opening(written).as_deref(), Some("Faturan **84,30 €**, son gün 9 Ocak. Ödenmedi."));
+        assert_eq!(opening(&format!("look\nÖzet hazır.{written}")).as_deref(), Some("Faturan **84,30 €**, son gün 9 Ocak. Ödenmedi."));
+        assert_eq!(opening("answer \"\\\"Dune\\\" bu akşam.\\n\\n## Seanslar").as_deref(), Some("\"Dune\" bu akşam."));
+        // not yet, a short one, one that is over, and other lines
+        for written in ["answer \"Faturan 84,30 €, son gün", "answer \"Faturan 84,30 €.\"", "answer \"Kısa.\\n\\n## Uzun\"", "answer \"Kısa.\\n\\n## Uzun\"\n", "type 3 \"Bir.\\n\\nİki", "\\n\\n"] {
+            assert_eq!(opening(written), None, "{written}");
         }
     }
 

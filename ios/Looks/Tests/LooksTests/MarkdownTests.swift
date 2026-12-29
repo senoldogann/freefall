@@ -20,6 +20,14 @@ struct MarkdownTests {
         #expect(points[0].text.runs.contains { $0.inlinePresentationIntent == .emphasized })
     }
 
+    @Test("of an answer whose opening was said while it was written, only the rest is said")
+    func afterTheOpening() {
+        let opening = Markdown.aloud("Belediye masrafın **yüzde kırkını** ödüyor. Son gün 15 Şubat.")
+        #expect(Markdown.aloud(Self.summary, after: opening) == "Ne gerekiyor. Apartman kararı. Çoğunluk yeter. Üç teklif. 1. Başvur. 2. Bekle. Para altı ay içinde yatar.")
+        #expect(Markdown.aloud("Başka bir şey.", after: opening) == "Başka bir şey.")
+        #expect(Markdown.aloud(Self.summary, after: Markdown.aloud(Self.summary)).isEmpty)
+    }
+
     @Test("other apps and the voice get no signs")
     func plain() {
         #expect(Markdown.plain(Self.summary) == "Belediye masrafın yüzde kırkını ödüyor. Son gün 15 Şubat.\n\nNe gerekiyor\n• Apartman kararı\n  • Çoğunluk yeter\n• Üç teklif\n1. Başvur.\n2. Bekle.\n\nPara altı ay içinde yatar.")
