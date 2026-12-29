@@ -35,11 +35,11 @@ public enum TextSize: String, Hashable, Sendable, CaseIterable, Identifiable {
 
     public var name: String {
         switch self {
-        case .system: "iOS'teki gibi"
-        case .small: "Küçük"
-        case .medium: "Orta"
-        case .large: "Büyük"
-        case .huge: "Çok büyük"
+        case .system: localized("iOS'teki gibi")
+        case .small: localized("Küçük")
+        case .medium: localized("Orta")
+        case .large: localized("Büyük")
+        case .huge: localized("Çok büyük")
         }
     }
 

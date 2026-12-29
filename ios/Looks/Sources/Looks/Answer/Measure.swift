@@ -16,6 +16,7 @@ struct Measure: Hashable, Sendable {
 
     /// What a text is if it is nothing but a measure.
     static func whole(_ text: String) -> Measure? {
+        if Language.now == .english { return wholeInEnglish(text) }
         for (kind, pattern) in units {
             if let match = text.wholeMatch(of: pattern) { return Measure(kind: kind, before: "", number: String(match.1), after: String(match.2)) }
         }
@@ -26,13 +27,22 @@ struct Measure: Hashable, Sendable {
         return nil
     }
 
+    private static func wholeInEnglish(_ text: String) -> Measure? {
+        for (kind, pattern) in englishUnits {
+            if let match = text.wholeMatch(of: pattern) { return Measure(kind: kind, before: "", number: String(match.1), after: String(match.2)) }
+        }
+        if let match = text.wholeMatch(of: /([$€£]\s?\d+(?:[.,]\d+)*)/) { return Measure(kind: .amount, before: "", number: String(match.1), after: "") }
+        guard let match = text.wholeMatch(of: englishClock), match.3 != nil || match.2.contains(":") else { return nil }
+        return Measure(kind: .time, before: (match.1 ?? "").trimmingCharacters(in: .whitespaces), number: String(match.2), after: String(match.3 ?? ""))
+    }
+
     /// The measure that a text begins with, and what follows it. Not of "14.30'dan sonra" or "5 dakika sonra", where it is only
     /// a part of what is meant.
     static func leading(_ text: String) -> (measure: Measure, rest: String)? {
         let words = text.split(separator: " ")
         for count in stride(from: min(words.count, 6), through: 1, by: -1) {
             guard let measure = whole(words[..<count].joined(separator: " ")) else { continue }
-            if words.count > count, bound.contains(words[count].trimmingCharacters(in: .punctuationCharacters)) { return nil }
+            if words.count > count, (Language.now == .turkish ? bound : englishBound).contains(words[count].trimmingCharacters(in: .punctuationCharacters)) { return nil }
             return (measure, words[count...].joined(separator: " "))
         }
         return nil
@@ -52,6 +62,11 @@ struct Measure: Hashable, Sendable {
         "sonra", "önce", "kadar", "itibaren", "beri", "boyunca", "içinde", "arası", "arasında", "civarı", "civarında", "doğru", "fazla", "az", "ve", "ile", "veya", "ya",
         "daha", "üzeri", "üzerinde", "altında",
     ]
+
+    /// "until 8 PM": English says before a measure what Turkish hangs on its end, and then it is no thing with a measure.
+    static func isBound(_ text: String) -> Bool { Language.now == .english && ["until", "till", "from", "since", "by", "after", "before", "open"].contains(text.prefix { !$0.isWhitespace }.lowercased()) }
+
+    private static let englishBound: Set<String> = ["after", "before", "until", "since", "later", "ago", "more", "less", "and", "or", "to", "of", "left", "from", "or so"]
 
     // Regex cannot be handed from thread to thread, but nothing ever changes in these
     /// "-1", "- 300", "5 - 10" and "12.000–15.000" are numbers, too.
@@ -75,4 +90,20 @@ struct Measure: Hashable, Sendable {
     private nonisolated(unsafe) static let day = /(\d{1,2})(\s(?:Ocak|Şubat|Mart|Nisan|Mayıs|Haziran|Temmuz|Ağustos|Eylül|Ekim|Kasım|Aralık)(?:\s\d{4})?(?:,?\s(?:[Pp]azartesi|[Ss]alı|[Çç]arşamba|[Pp]erşembe|[Cc]umartesi|[Cc]uma|[Pp]azar)(?:\sgünü)?)?(?:['’](?:da|de|ta|te))?)/
     private nonisolated(unsafe) static let dayWord =
         /(?:[Ss]aat|[Hh]er gün|[Hh]er sabah|[Hh]er akşam|[Hh]afta içi(?: her gün)?|[Hh]afta sonu|[Hh]afta sonları|[Bb]ugün|[Yy]arın|[Dd]ün|[Ss]abah|[Aa]kşam|[Öö]ğlen|[Gg]ece|(?:[Pp]azartesi|[Ss]alı|[Çç]arşamba|[Pp]erşembe|[Cc]umartesi|[Cc]uma|[Pp]azar)(?:\sgünü)?|\d{1,2}\s(?:Ocak|Şubat|Mart|Nisan|Mayıs|Haziran|Temmuz|Ağustos|Eylül|Ekim|Kasım|Aralık)(?:['’](?:da|de|ta|te))?)/
+
+    private nonisolated(unsafe) static let englishNumber = /(?:[-−–+]\s?)?(?:\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:[.\/]\d+)?)(?:\s?[-–]\s?(?:\d{1,3}(?:,\d{3})+|\d+(?:\.\d+)?))?/
+    private nonisolated(unsafe) static let englishUnits: [(Kind, Regex<(Substring, Substring, Substring)>)] = [
+        (.temperature, Regex { Capture { englishNumber }; Capture { /\s?°[CF]?|\s?degrees/ } }),
+        (.amount, Regex { Capture { englishNumber }; Capture { /%|\s?€|\s(?:percent|dollars?|euros?|pounds?|cents?)/ } }),
+        (.distance, Regex { Capture { englishNumber }; Capture { /\s?(?:km|m|mi|ft|yd|miles?|meters?|kilometers?|feet|yards?)(?:\saway)?/ } }),
+        (.amount, Regex { Capture { englishNumber }; Capture { /\s?(?:kg|g|lbs?|oz|ml|l|GB|MB|TB|kWh|kcal|cm)|\s(?:cups?|tablespoons?|teaspoons?|cloves?|slices?|pieces?|steps|people|pages|points)/ } }),
+        (.amount, Regex { Capture { englishNumber }; Capture { /\s?(?:min|sec|hr?s?)|\s(?:hours? \d+ minutes?|hours?|minutes?|seconds?|days?|weeks?|months?|years?)/ } }),
+    ]
+    private nonisolated(unsafe) static let englishClock = Regex {
+        Optionally { Capture { OneOrMore { englishDayWord; /,?\s/ } } }
+        Capture { /(?:[01]?\d|2[0-3])(?::[0-5]\d)?(?:\s?[-–]\s?(?:[01]?\d|2[0-3])(?::[0-5]\d)?)?/ }
+        Optionally { Capture { /\s?[AaPp]\.?[Mm]\.?/ } }
+    }
+    private nonisolated(unsafe) static let englishDayWord =
+        /(?:[Aa]t|[Oo]n|[Tt]oday|[Tt]omorrow(?: morning| evening)?|[Tt]onight|[Yy]esterday|[Ee]very day|(?:Mon|Tues|Wednes|Thurs|Fri|Satur|Sun)day|(?:January|February|March|April|May|June|July|August|September|October|November|December)\s\d{1,2})/
 }

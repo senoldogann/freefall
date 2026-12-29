@@ -11,8 +11,8 @@ final class OwnWay {
 
         var errorDescription: String? {
             switch self {
-            case .refused: "Tünel açılamadı. Yeniden açıp iOS sorarsa İzin Ver'i seç."
-            case .silent: "Tünelden yanıt alamadım. Tüneli kapatıp yeniden aç."
+            case .refused: localized("Tünel açılamadı. Yeniden açıp iOS sorarsa İzin Ver'i seç.")
+            case .silent: localized("Tünelden yanıt alamadım. Tüneli kapatıp yeniden aç.")
             }
         }
     }
@@ -129,7 +129,7 @@ final class OwnWay {
         let manager = try await NETunnelProviderManager.loadAllFromPreferences().first ?? NETunnelProviderManager()
         let way = NETunnelProviderProtocol()
         way.providerBundleIdentifier = RouteWire.bundle
-        way.serverAddress = "Bu iPhone"
+        way.serverAddress = localized("Bu iPhone")
         way.disconnectOnSleep = false
         manager.protocolConfiguration = way
         manager.localizedDescription = "Freefall"

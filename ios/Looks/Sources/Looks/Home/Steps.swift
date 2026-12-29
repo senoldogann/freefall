@@ -57,15 +57,15 @@ private extension JobStep.State {
         }
     }
 
-    var title: LocalizedStringResource {
+    var title: String {
         switch self {
-        case .waiting: "Sırada"
-        case .running: "Yapılıyor"
-        case .done: "Tamam"
-        case .parked: "Seni bekliyor"
-        case .failed: "Olmadı"
-        case .unsure: "Emin değilim"
-        case .skipped: "Yapılmadı"
+        case .waiting: localized("Sırada")
+        case .running: localized("Yapılıyor")
+        case .done: localized("Tamam")
+        case .parked: localized("Seni bekliyor")
+        case .failed: localized("Olmadı")
+        case .unsure: localized("Emin değilim")
+        case .skipped: localized("Yapılmadı")
         }
     }
 

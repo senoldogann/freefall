@@ -12,23 +12,30 @@ public enum VaultKind: String, CaseIterable, Codable, Hashable, Sendable {
         public let isSecret: Bool
     }
 
-    public var parts: [Part] {
-        switch self {
-        case .login: [Part(name: "kullanıcı adı", isSecret: false), Part(name: "parola", isSecret: true)]
-        case .address: ["sokak", "posta kodu", "şehir"].map { Part(name: $0, isSecret: false) }
-        case .phone: [Part(name: "numara", isSecret: false)]
-        case .plate: [Part(name: "plaka", isSecret: false)]
-        case .sizes: ["üst beden", "alt beden", "ayakkabı"].map { Part(name: $0, isSecret: false) }
+    /// An entry keeps the names under which it was written, whatever the language is by now: whether a part is a secret hangs on its name. `kept` is empty for a new one.
+    public func parts(like kept: [String]) -> [Part] {
+        let written = [Language.turkish, .english].map(parts(in:)).first { parts in Set(kept).isSubset(of: parts.map(\.name)) }
+        return kept.isEmpty ? parts(in: .now) : written ?? parts(in: .now)
+    }
+
+    private func parts(in language: Language) -> [Part] {
+        let names: [(turkish: String, english: String)] = switch self {
+        case .login: [("kullanıcı adı", "username"), ("parola", "password")]
+        case .address: [("sokak", "street"), ("posta kodu", "postal code"), ("şehir", "city")]
+        case .phone: [("numara", "number")]
+        case .plate: [("plaka", "license plate")]
+        case .sizes: [("üst beden", "top size"), ("alt beden", "bottom size"), ("ayakkabı", "shoe size")]
         }
+        return names.map { Part(name: language == .turkish ? $0.turkish : $0.english, isSecret: $0.turkish == "parola") }
     }
 
     var title: String {
         switch self {
-        case .login: "Giriş"
-        case .address: "Adres"
-        case .phone: "Telefon"
-        case .plate: "Plaka"
-        case .sizes: "Bedenler"
+        case .login: localized("Giriş")
+        case .address: localized("Adres")
+        case .phone: localized("Telefon")
+        case .plate: localized("Plaka")
+        case .sizes: localized("Bedenler")
         }
     }
 
@@ -99,8 +106,8 @@ public struct VaultRequest: Hashable, Sendable {
 }
 
 extension String {
-    /// "kullanıcı adı" at the beginning of a row, in Turkish letters.
-    var asTitle: String { prefix(1).uppercased(with: .init(identifier: "tr_TR")) + dropFirst() }
+    /// "kullanıcı adı" at the beginning of a row.
+    var asTitle: String { prefix(1).uppercased(with: Language.now.locale) + dropFirst() }
     /// An address too long for its line is broken after a dot, not in the middle of a name.
     var breakingAtDots: String { replacing(".", with: ".\u{200B}") }
 }

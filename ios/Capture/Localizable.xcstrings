@@ -1,0 +1,54 @@
+{
+  "sourceLanguage" : "tr",
+  "strings" : {
+    "Kamera Denetimi ile söyle" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Talk with Camera Control"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kamera Denetimi ile söyle"
+          }
+        }
+      }
+    },
+    "Kamera Denetimi'ne basınca dinlemeye başlar." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Starts listening when you press Camera Control."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kamera Denetimi'ne basınca dinlemeye başlar."
+          }
+        }
+      }
+    },
+    "Kilidi açınca dinlerim. Dokun, bir daha deneyeyim." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "I'll listen once you unlock the phone. Tap, and I'll try again."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kilidi açınca dinlerim. Dokun, bir daha deneyeyim."
+          }
+        }
+      }
+    }
+  },
+  "version" : "1.0"
+}

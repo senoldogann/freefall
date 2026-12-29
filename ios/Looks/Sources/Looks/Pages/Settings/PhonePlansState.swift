@@ -50,8 +50,8 @@ public struct PlanTrouble: Identifiable, Equatable, Sendable {
 
     var text: String {
         switch kind {
-        case .missed: "\(at) · Başlatılmadı, o sefer yapılmadı"
-        case .uncertain: "\(at) · Yarıda kaldı, yapılmış olabilir. Yeniden istemeden önce bak"
+        case .missed: localized("\(at) · Başlatılmadı, o sefer yapılmadı")
+        case .uncertain: localized("\(at) · Yarıda kaldı, yapılmış olabilir. Yeniden istemeden önce bak")
         }
     }
 }
@@ -81,5 +81,5 @@ public struct PhonePlansState: Equatable, Sendable {
     func listed(isEditing: Bool) -> [PhonePlan] { isEditing ? plans : plans.filter { plan in !due.contains { $0.plan == plan } } }
 
     /// What follows from it that only he can start them.
-    var note: String { (canTell ? "Zamanı gelince haber veririm, sen başlatırsın." : "Zamanı gelince buradan başlat.") + " 30 dakika içinde başlatmazsan o sefer yapılmaz." }
+    var note: String { (canTell ? localized("Zamanı gelince haber veririm, sen başlatırsın.") : localized("Zamanı gelince buradan başlat.")) + " " + localized("30 dakika içinde başlatmazsan o sefer yapılmaz.") }
 }

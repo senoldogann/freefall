@@ -11,8 +11,8 @@ struct MemoryView: View {
 
     var body: some View {
         let state = memory.state(isMacThere: isMacThere, search: search)
-        Searchable(isEmpty: state.entries.isEmpty, search: $search, prompt: "Hafızada ara") { MemoryScreen(state: state, actions: memory.actions(doomed: $doomed)) }
-            .modifier(Removal(title: "Kilitlemiştin, yine de unutayım mı?", word: "Unut", doomed: $doomed, name: \.text, remove: memory.forget))
+        Searchable(isEmpty: state.entries.isEmpty, search: $search, prompt: localized("Hafızada ara")) { MemoryScreen(state: state, actions: memory.actions(doomed: $doomed)) }
+            .modifier(Removal(title: localized("Kilitlemiştin, yine de unutayım mı?"), word: localized("Unut"), doomed: $doomed, name: \.text, remove: memory.forget))
             .navigationDestination(for: MemoryPlace.self) { place in
                 switch place {
                 case let .entry(entry): MemoryDetail(touched: entry, memory: memory, isMacThere: isMacThere)
@@ -64,7 +64,7 @@ private struct MemoryKindPage: View {
 
     var body: some View {
         MemoryKindScreen(kind: kind, state: memory.state(isMacThere: isMacThere, search: search), actions: memory.actions(doomed: $doomed))
-            .modifier(Removal(title: "Kilitlemiştin, yine de unutayım mı?", word: "Unut", doomed: $doomed, name: \.text, remove: memory.forget))
+            .modifier(Removal(title: localized("Kilitlemiştin, yine de unutayım mı?"), word: localized("Unut"), doomed: $doomed, name: \.text, remove: memory.forget))
             .searchable(text: $search, prompt: "Ara")
             .scrollDismissesKeyboard(.immediately)
     }
@@ -104,7 +104,7 @@ private struct MemoryDetail: View {
             }
             // what he is writing stays
             .onChange(of: entry.text) { old, now in if text == old { text = now } }
-            .modifier(Removal(title: "Kilitlemiştin, yine de unutayım mı?", word: "Unut", doomed: $doomed, name: \.text, remove: forgetNow))
+            .modifier(Removal(title: localized("Kilitlemiştin, yine de unutayım mı?"), word: localized("Unut"), doomed: $doomed, name: \.text, remove: forgetNow))
     }
 
     private var row: Remembered? { memory.row(touched.id) }
@@ -139,14 +139,14 @@ private struct ForgettingPage: View {
 
     var body: some View {
         ForgettingScreen(state: memory.state(isMacThere: isMacThere, search: "")) { isAsking = true }
-            .alert("Her şeyi unutayım mı?", isPresented: $isAsking) {
-                Button("Hepsini unut", role: .destructive) {
+            .alert(localized("Her şeyi unutayım mı?"), isPresented: $isAsking) {
+                Button(localized("Hepsini unut"), role: .destructive) {
                     memory.forgetEverything()
                     dismiss()
                 }
-                Button("Vazgeç", role: .cancel) {}
+                Button(localized("Vazgeç"), role: .cancel) {}
             } message: {
-                Text("Hakkında bildiklerim, öğrendiğim işler, hangi uygulamayı ne zaman kullandığın ve geçmişteki isteklerin silinir. Geri alınamaz.")
+                Text(localized("Hakkında bildiklerim, öğrendiğim işler, hangi uygulamayı ne zaman kullandığın ve geçmişteki isteklerin silinir. Geri alınamaz."))
             }
     }
 }

@@ -6,11 +6,11 @@ enum Rehearsal {
 
     /// Each moment with how long it lasts.
     static let moments: [(HomeState, Duration)] = [
-        (moment(.listening, 1, "Yarın sabah"), .seconds(0.7)),
-        (moment(.listening, 1, "Yarın sabah 7'ye alarm kur"), .seconds(1.1)),
-        (moment(.working, 0.92, "Alarm kuruluyor"), .seconds(0.8)),
-        (moment(.working, 0.45, "Alarm kuruluyor"), .seconds(0.8)),
-        (moment(.landed, 0, "Alarm yarın 07.00'de çalacak."), .seconds(2.2)),
+        (moment(.listening, 1, localized("Yarın sabah")), .seconds(0.7)),
+        (moment(.listening, 1, localized("Yarın sabah 7'ye alarm kur")), .seconds(1.1)),
+        (moment(.working, 0.92, localized("Alarm kuruluyor")), .seconds(0.8)),
+        (moment(.working, 0.45, localized("Alarm kuruluyor")), .seconds(0.8)),
+        (moment(.landed, 0, localized("Alarm yarın 07.00'de çalacak.")), .seconds(2.2)),
         (still, .zero),
     ]
 
@@ -21,7 +21,7 @@ enum Rehearsal {
     }
 
     private static func moment(_ phase: Phase, _ altitude: Double, _ text: String) -> HomeState {
-        let request = "Yarın sabah 7'ye alarm kur"
+        let request = localized("Yarın sabah 7'ye alarm kur")
         return HomeState(
             flight: Flight(phase: phase, altitude: altitude, heard: phase == .listening ? text : request, status: phase == .listening ? "" : text, inquiry: nil),
             notices: [], needsPermission: false, hasPast: true

@@ -75,7 +75,7 @@ public struct OutsideState: Equatable, Sendable {
 
     /// What is wrong with the three things that are needed, in the order in which they help. What to do about it is told in their
     /// rows.
-    var missing: [String] { (isAlone ? [missingMind, missingDoor] : [missingNetwork, isMacThere ? nil : "Mac'ine bağlı değilim", missingDoor]).compactMap(\.self) }
+    var missing: [String] { (isAlone ? [missingMind, missingDoor] : [missingNetwork, isMacThere ? nil : localized("Mac'ine bağlı değilim"), missingDoor]).compactMap(\.self) }
 
     /// The private network leads to the Mac, so whoever wants none can do without it.
     var isAlone: Bool {
@@ -109,47 +109,47 @@ public struct OutsideState: Equatable, Sendable {
     private var missingNetwork: String? {
         switch network {
         case .joined, .loginComing: nil
-        case .loginNeeded: "Tailscale ağına giriş yapılmadı"
-        case .failed: "Tailscale ağına giremedim"
+        case .loginNeeded: localized("Tailscale ağına giriş yapılmadı")
+        case .failed: localized("Tailscale ağına giremedim")
         }
     }
 
-    private var missingMind: String? { mind == nil ? "Düşünmem için anahtar yok" : nil }
+    private var missingMind: String? { mind == nil ? localized("Düşünmem için anahtar yok") : nil }
 
     private var missingDoor: String? {
         switch door {
         case .open, .opening: nil
-        case .failed: "Telefonun bağlantısı tamamlanmadı"
-        case .shutOut: "Telefonun kapısı kapalı"
-        case .notPaired: "Telefonla eşleşmedim"
+        case .failed: localized("Telefonun bağlantısı tamamlanmadı")
+        case .shutOut: localized("Telefonun kapısı kapalı")
+        case .notPaired: localized("Telefonla eşleşmedim")
         }
     }
 
     var hero: Hero {
         switch power {
-        case .off where isAlone && offBecause == .hisChoice: Hero(glyph: .exclamation, title: "Ekrana ulaşamıyorum", detail: "Mac olmadan çalışmam için “Dışarıda da çalış” açık olmalı.", tone: .urgent)
+        case .off where isAlone && offBecause == .hisChoice: Hero(glyph: .exclamation, title: localized("Ekrana ulaşamıyorum"), detail: localized("Mac olmadan çalışmam için “Dışarıda da çalış” açık olmalı."), tone: .urgent)
         case .off: off
-        case .turningOn: Hero(glyph: .place, title: "Açılıyor", detail: "iOS sorarsa “İzin Ver”i seç.", tone: .calm)
-        case .turningOff: Hero(glyph: .place, title: "Kapanıyor", detail: "Birkaç saniye sürebilir.", tone: .calm)
+        case .turningOn: Hero(glyph: .place, title: localized("Açılıyor"), detail: localized("iOS sorarsa “İzin Ver”i seç."), tone: .calm)
+        case .turningOff: Hero(glyph: .place, title: localized("Kapanıyor"), detail: localized("Birkaç saniye sürebilir."), tone: .calm)
         case .on:
             if !missing.isEmpty {
-                Hero(glyph: .exclamation, title: "\(missing.count) eksik var", detail: missing.joined(separator: "\n"), tone: .urgent)
+                Hero(glyph: .exclamation, title: localized("\(missing.count) eksik var"), detail: missing.joined(separator: "\n"), tone: .urgent)
             } else if door == .opening || (!isAlone && network == .loginComing) {
-                Hero(glyph: .place, title: "Hazırlanıyor", detail: "Birkaç saniye sürebilir.", tone: .calm)
+                Hero(glyph: .place, title: localized("Hazırlanıyor"), detail: localized("Birkaç saniye sürebilir."), tone: .calm)
             } else if isAlone {
-                Hero(glyph: .phone, title: "Mac olmadan çalışıyorum", detail: "Ekranı bu telefon kendisi okuyor ve dokunuyor.", tone: .calm)
+                Hero(glyph: .phone, title: localized("Mac olmadan çalışıyorum"), detail: localized("Ekranı bu telefon kendisi okuyor ve dokunuyor."), tone: .calm)
             } else {
-                Hero(glyph: .place, title: "Dışarıda da hazırım", detail: "Wi-Fi olmadan da ekranı okur ve dokunurum.", tone: .calm)
+                Hero(glyph: .place, title: localized("Dışarıda da hazırım"), detail: localized("Wi-Fi olmadan da ekranı okur ve dokunurum."), tone: .calm)
             }
         }
     }
 
     private var off: Hero {
-        let now = isAlone ? "Açılana kadar ekrana ulaşamıyorum." : hasOtherNetwork ? "Şimdi Tailscale uygulamasıyla ulaşıyorum. Dışarıda koparsa Wi-Fi beklerim." : "Şimdi yalnızca Mac'inle aynı Wi-Fi'de çalışırım."
+        let now = isAlone ? localized("Açılana kadar ekrana ulaşamıyorum.") : hasOtherNetwork ? localized("Şimdi Tailscale uygulamasıyla ulaşıyorum. Dışarıda koparsa Wi-Fi beklerim.") : localized("Şimdi yalnızca Mac'inle aynı Wi-Fi'de çalışırım.")
         return switch offBecause {
-        case .hisChoice: Hero(glyph: .place, title: "Dışarıda çalışma kapalı", detail: now, tone: .calm)
-        case .otherVPN: Hero(glyph: .exclamation, title: "Yerimi başka bir VPN aldı", detail: "iOS aynı anda tek VPN çalıştırıyor. \(now)", tone: .urgent)
-        case .stopped: Hero(glyph: .exclamation, title: "Dışarıda çalışma durdu", detail: "iOS tünelimi çalıştırmıyor, yeniden aç. \(now)", tone: .urgent)
+        case .hisChoice: Hero(glyph: .place, title: localized("Dışarıda çalışma kapalı"), detail: now, tone: .calm)
+        case .otherVPN: Hero(glyph: .exclamation, title: localized("Yerimi başka bir VPN aldı"), detail: localized("iOS aynı anda tek VPN çalıştırıyor. \(now)"), tone: .urgent)
+        case .stopped: Hero(glyph: .exclamation, title: localized("Dışarıda çalışma durdu"), detail: localized("iOS tünelimi çalıştırmıyor, yeniden aç. \(now)"), tone: .urgent)
         }
     }
 

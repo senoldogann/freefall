@@ -55,7 +55,7 @@ final class Island {
     /// island, and then only a dot of ours is there. Without a sound, which the open microphone would hear.
     func open() {
         guard let current, let shown else { return }
-        let alert = AlertConfiguration(title: "Freefall", body: "Seni dinliyorum", sound: .named("silence.caf"))
+        let alert = AlertConfiguration(title: "Freefall", body: "\(localized("Seni dinliyorum"))", sound: .named("silence.caf"))
         Task { [isTrueUntil] in await Self.update(current, to: ActivityContent(state: shown, staleDate: isTrueUntil), alert: alert) }
     }
 

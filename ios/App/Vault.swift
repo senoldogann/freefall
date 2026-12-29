@@ -41,14 +41,14 @@ final class Vault {
 
         var errorDescription: String? {
             switch self {
-            case .noName: "Kayda bir ad ver."
-            case .nameTaken: "Bu adda bir kayıt var. Başka bir ad ver."
-            case .noPlace: "Hangi siteye ya da uygulamaya ait olduğunu yaz."
-            case let .noSuchApp(name): "“\(name)” adında bir uygulama bulamadım. Site ise adresini tam yaz."
-            case .empty: "Saklanacak bir şey yaz."
-            case .notKept: "Kasaya ulaşamadım, hiçbir şey değişmedi. Telefonunun bir parolası olduğundan emin ol."
-            case .gone: "Buradaki parola artık okunamıyor. Face ID yeniden kurulduysa silinmiştir, yeniden yaz."
-            case .noFace: "Face ID kullanılamadı. iOS Ayarlar'da Face ID'ye ve Freefall'un iznine bak."
+            case .noName: localized("Kayda bir ad ver.")
+            case .nameTaken: localized("Bu adda bir kayıt var. Başka bir ad ver.")
+            case .noPlace: localized("Hangi siteye ya da uygulamaya ait olduğunu yaz.")
+            case let .noSuchApp(name): localized("“\(name)” adında bir uygulama bulamadım. Site ise adresini tam yaz.")
+            case .empty: localized("Saklanacak bir şey yaz.")
+            case .notKept: localized("Kasaya ulaşamadım, hiçbir şey değişmedi. Telefonunun bir parolası olduğundan emin ol.")
+            case .gone: localized("Buradaki parola artık okunamıyor. Face ID yeniden kurulduysa silinmiştir, yeniden yaz.")
+            case .noFace: localized("Face ID kullanılamadı. iOS Ayarlar'da Face ID'ye ve Freefall'un iznine bak.")
             }
         }
     }
@@ -112,7 +112,7 @@ final class Vault {
             case let .app(id, _): .app(id)
             case nil: nil
             }
-            let secrets = Set(entry.kind.parts.filter(\.isSecret).map(\.name))
+            let secrets = Set(entry.kind.parts(like: entry.parts.map(\.name)).filter(\.isSecret).map(\.name))
             return Wire(name: entry.name, place: place, parts: entry.parts.map { .init(name: $0.name, is_secret: secrets.contains($0.name)) })
         }
     }
@@ -122,7 +122,7 @@ final class Vault {
     /// Opens an entry for this request once he has shown his face. False: he changed his mind.
     func open(_ name: String, for request: String) async throws -> Bool {
         if opened?.request != request { close() }
-        guard let entry = entries.first(where: { $0.name == name }), let values = try await values(of: entry, why: "\(name) kaydını bu istekte kullanmak için") else { return false }
+        guard let entry = entries.first(where: { $0.name == name }), let values = try await values(of: entry, why: localized("\(name) kaydını bu istekte kullanmak için")) else { return false }
         opened = Opened(request: request, values: (opened?.values ?? [:]).merging([name: values]) { $1 })
         return true
     }
@@ -139,7 +139,7 @@ final class Vault {
 
     /// False: he changed his mind.
     func unlock() async throws -> Bool {
-        guard try await shelf.face("Kasanı açmak için") != nil else { return false }
+        guard try await shelf.face(localized("Kasanı açmak için")) != nil else { return false }
         entries = try shelf.entries()
         isOpen = true
         return true
@@ -174,7 +174,7 @@ final class Vault {
         let place = kind == .login ? try Self.place(draft.place, among: apps) : nil
         var written: [UUID] = []
         do {
-            let parts: [Entry.Part] = try kind.parts.compactMap { part in
+            let parts: [Entry.Part] = try kind.parts(like: old?.parts.map(\.name) ?? []).compactMap { part in
                 let value = draft.values[part.name] ?? ""
                 // a space at the end of a password may belong to it
                 let isEmpty = value.trimmingCharacters(in: .whitespaces).isEmpty

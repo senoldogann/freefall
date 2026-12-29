@@ -231,7 +231,7 @@ final class RouteProvider: NEPacketTunnelProvider, @unchecked Sendable {
         } else if news.state == "NeedsLogin" {
             await keeper.joined(nil, login: nil, problem: nil)
         } else if news.state == "NeedsMachineAuth" {
-            await keeper.joined(nil, login: nil, problem: "Tailscale'in yönetim sayfasında bu telefonu onaylaman gerekiyor.")
+            await keeper.joined(nil, login: nil, problem: String(localized: "Tailscale'in yönetim sayfasında bu telefonu onaylaman gerekiyor."))
         } else if let failed = news.failed {
             await keeper.joined(old, login: nil, problem: failed)
         }

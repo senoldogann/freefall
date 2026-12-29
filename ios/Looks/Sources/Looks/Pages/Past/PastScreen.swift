@@ -12,12 +12,12 @@ public struct PastScreen: View {
     }
 
     public var body: some View {
-        PageScreen("Geçmiş") {
+        PageScreen(localized("Geçmiş")) {
             let days = state.days(in: calendar)
             if state.entries.isEmpty {
-                PageGroup { HeroRow(.history, title: "Henüz bir şey istemedin", detail: "İsteklerin ve cevapları burada durur.", tone: .calm) }
+                PageGroup { HeroRow(.history, title: localized("Henüz bir şey istemedin"), detail: localized("İsteklerin ve cevapları burada durur."), tone: .calm) }
             } else if days.isEmpty {
-                PageNote("Böyle bir istek yok.")
+                PageNote(localized("Böyle bir istek yok."))
             } else {
                 ForEach(days) { day in
                     PageGroup(day.name) {
@@ -26,7 +26,7 @@ public struct PastScreen: View {
                         }
                     }
                 }
-                if state.entries.count >= PastState.most { PageNote("Son \(PastState.most) isteğini saklarım.") }
+                if state.entries.count >= PastState.most { PageNote(localized("Son \(PastState.most) isteğini saklarım.")) }
             }
         }
     }
@@ -49,19 +49,19 @@ private struct PastRow: View {
                     face.padding(.leading, PageMetrics.inset).padding(.vertical, 12).frame(maxWidth: .infinity, minHeight: PageMetrics.rowHeight, alignment: .leading)
                 }
                 .buttonStyle(RowStyle())
-                .accessibilityValue(isOpen ? "Açık" : "Kapalı")
+                .accessibilityValue(isOpen ? localized("Açık") : localized("Kapalı"))
                 Button { actions.again(entry) } label: {
                     Sign(.again).typeset(\.heading).dynamicTypeSize(...DynamicTypeSize.xxxLarge).foregroundStyle(.signalText).frame(width: 56, height: PageMetrics.rowHeight)
                 }
                 .buttonStyle(RowStyle())
                 .disabled(isBusy)
-                .accessibilityLabel("Yeniden yap: \(entry.request)")
+                .accessibilityLabel(localized("Yeniden yap: \(entry.request)"))
             }
             if isOpen { opened.transition(.opacity) }
         }
         .contentShape(.rect)
         #if os(iOS)
-        .swipeActions { Button(role: .destructive) { actions.remove(entry) } label: { Label { Text("Sil") } icon: { Sign(.trash) } } }
+        .swipeActions { Button(role: .destructive) { actions.remove(entry) } label: { Label { Text(localized("Sil")) } icon: { Sign(.trash) } } }
         #endif
     }
 
@@ -100,8 +100,8 @@ private struct PastRow: View {
             if let first = answer.unfolded.map(\.headline) ?? answer.essence { Text(first).typeset(\.body).foregroundStyle(entry.hasWorked ? .ink : .warning) }
             if let under = answer.unfolded { AnswerBlocks(blocks: under.blocks) }
             HStack(spacing: 24) {
-                key("Kopyala", .copy) { actions.copy(entry) }.foregroundStyle(.signalText)
-                key("Sil", .trash) { actions.remove(entry) }.foregroundStyle(.danger)
+                key(localized("Kopyala"), .copy) { actions.copy(entry) }.foregroundStyle(.signalText)
+                key(localized("Sil"), .trash) { actions.remove(entry) }.foregroundStyle(.danger)
             }
         }
         .capped(\.body)

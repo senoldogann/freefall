@@ -67,7 +67,7 @@ private struct Reprinting: ViewModifier {
     private var changed: Look {
         Look(
             // SwiftUI takes two looks of one name for the same
-            id: Look.ID(rawValue: "\(look.id.rawValue).\(name)"), name: look.name, motto: look.motto, palette: palette ?? look.palette,
+            id: Look.ID(rawValue: "\(look.id.rawValue).\(name)"), name: look.called.name, motto: look.called.motto, palette: palette ?? look.palette,
             type: type ?? look.type, corners: look.corners, motion: look.motion, glyphs: look.glyphs, surface: look.surface,
             titleBar: look.titleBar, scheme: look.scheme, drawing: look.drawing
         )

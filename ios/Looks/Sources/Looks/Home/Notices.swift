@@ -31,18 +31,18 @@ struct Notices: View {
             VStack(alignment: alignment.asHorizontal, spacing: 8) {
                 ForEach(notices, id: \.self) { notice in
                     switch notice {
-                    case .noMac: closing(notice) { chip("Mac'ine bağlı değil", .warning).foregroundStyle(.alert) }.surface(.card, in: shape)
-                    case .afar: closing(notice) { chip("Mobil veri: ekrana dokunamam", .globe).foregroundStyle(.signalText) }.surface(.card, in: shape)
+                    case .noMac: closing(notice) { chip(localized("Mac'ine bağlı değil"), .warning).foregroundStyle(.alert) }.surface(.card, in: shape)
+                    case .afar: closing(notice) { chip(localized("Mobil veri: ekrana dokunamam"), .globe).foregroundStyle(.signalText) }.surface(.card, in: shape)
                     // what fits into one line takes no more room than that
                     case let .warning(text) where text.count <= 44: closing(notice) { chip(text, .warning).foregroundStyle(.alert) }.surface(.card, in: shape)
                     case let .warning(text):
                         closing(notice) { chip(text, .warning).foregroundStyle(.alert).multilineTextAlignment(.leading).padding(.vertical, 6).frame(maxWidth: .infinity, alignment: .leading) }
                             .surface(.card, in: shape)
                     case let .fullTrust(end):
-                        Button(action: endFullTrust) { chip("Tam yetki · \(end)", .unlock).foregroundStyle(.signalText).frame(minHeight: 44).contentShape(.rect) }
+                        Button(action: endFullTrust) { chip(localized("Tam yetki · \(end)"), .unlock).foregroundStyle(.signalText).frame(minHeight: 44).contentShape(.rect) }
                             .buttonStyle(.plain)
                             .surface(.control, in: shape)
-                            .accessibilityHint("Bitirir")
+                            .accessibilityHint(localized("Bitirir"))
                     }
                 }
             }
@@ -59,7 +59,7 @@ struct Notices: View {
             Button { putAway(notice) } label: { Sign(.close).typeset(\.label).foregroundStyle(.soft).padding(.trailing, 14).contentShape(.rect.inset(by: -12)) }
                 .buttonStyle(.plain)
                 .dynamicTypeSize(...DynamicTypeSize.large)
-                .accessibilityLabel("Kapat")
+                .accessibilityLabel(localized("Kapat"))
         }
     }
 

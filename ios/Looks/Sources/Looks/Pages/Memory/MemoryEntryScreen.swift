@@ -19,29 +19,29 @@ public struct MemoryEntryScreen: View {
         PageScreen(entry.kind.single) {
             switch standing {
             case .there: EmptyView()
-            case .macAway: PageGroup { StatusLine(.warning, "Mac'ine bağlanınca değiştirebilirsin.", tone: .urgent) }
-            case .gone: PageGroup { StatusLine(.warning, "Bu kayıt artık yok.\(text == entry.text ? "" : " Yazdığın kaydedilmedi.")", tone: .urgent) }
+            case .macAway: PageGroup { StatusLine(.warning, localized("Mac'ine bağlanınca değiştirebilirsin."), tone: .urgent) }
+            case .gone: PageGroup { StatusLine(.warning, text == entry.text ? localized("Bu kayıt artık yok.") : localized("Bu kayıt artık yok. Yazdığın kaydedilmedi."), tone: .urgent) }
             }
             if entry.isLocked != nil, standing == .there {
-                PageGroup("Yanlışsa dokunup düzelt") {
+                PageGroup(localized("Yanlışsa dokunup düzelt")) {
                     // a field breaks words that are too long for it, and does not become smaller for them by itself
-                    FieldRow("Bilgi", text: $text).typeset(\.body).dynamicTypeSize(...DynamicTypeSize.accessibility3)
+                    FieldRow(localized("Bilgi"), text: $text).typeset(\.body).dynamicTypeSize(...DynamicTypeSize.accessibility3)
                 }
             } else if standing == .gone, text != entry.text {
                 // so that he can take it along
-                PageGroup("Yazdığın") { ValueRow(RowLabel(text)).textSelection(.enabled) }
+                PageGroup(localized("Yazdığın")) { ValueRow(RowLabel(text)).textSelection(.enabled) }
             } else {
-                PageGroup(standing == .gone ? "Son bildiğim" : "Bildiğim") { ValueRow(RowLabel(entry.text)) }
+                PageGroup(standing == .gone ? localized("Son bildiğim") : localized("Bildiğim")) { ValueRow(RowLabel(entry.text)) }
             }
-            PageGroup("Nereden biliyorum") { ValueRow(RowLabel(entry.reason)) }
+            PageGroup(localized("Nereden biliyorum")) { ValueRow(RowLabel(entry.reason)) }
             if let isLocked = entry.isLocked {
-                PageGroup(nil, note: "Kilitliyken konuşarak değişmez, yalnızca buradan değişir.") {
-                    SwitchRow(RowLabel("Kilitli").sign(.lock), isOn: Binding { isLocked } set: { actions.setLocked(entry, $0) })
+                PageGroup(nil, note: localized("Kilitliyken konuşarak değişmez, yalnızca buradan değişir.")) {
+                    SwitchRow(RowLabel(localized("Kilitli")).sign(.lock), isOn: Binding { isLocked } set: { actions.setLocked(entry, $0) })
                 }
                 .disabled(standing != .there)
             }
-            PageGroup(nil, note: entry.kind == .habit ? "Unutursam bir dahaki sefere baştan düşünürüm." : nil) {
-                DangerRow("Bunu unut") { actions.forget(entry) }
+            PageGroup(nil, note: entry.kind == .habit ? localized("Unutursam bir dahaki sefere baştan düşünürüm.") : nil) {
+                DangerRow(localized("Bunu unut")) { actions.forget(entry) }
             }
             .disabled(standing != .there)
         }
@@ -60,18 +60,18 @@ public struct ForgettingScreen: View {
 
     public var body: some View {
         let count = { (kinds: Set<MemoryKind>) in "\(state.entries.count { kinds.contains($0.kind) })" }
-        PageScreen("Hepsini unut") {
+        PageScreen(localized("Hepsini unut")) {
             PageGroup {
-                HeroRow(.warning, title: "Geri alınamaz", detail: "Kilitlediklerin de silinir.", tone: .urgent)
+                HeroRow(.warning, title: localized("Geri alınamaz"), detail: localized("Kilitlediklerin de silinir."), tone: .urgent)
             }
-            PageGroup("Silinecekler") {
-                ValueRow(RowLabel("Hakkında bildiklerim").sign(.person).value(count([.person, .app, .wish, .over])))
-                ValueRow(RowLabel("Öğrendiğim işler").sign(.bolt).value(count([.habit])))
-                ValueRow(RowLabel("Telefonu kullanışın").sign(.phone).value(count([.usage])))
-                ValueRow(RowLabel("Geçmiş").sign(.history).value("Tümü"))
+            PageGroup(localized("Silinecekler")) {
+                ValueRow(RowLabel(localized("Hakkında bildiklerim")).sign(.person).value(count([.person, .app, .wish, .over])))
+                ValueRow(RowLabel(localized("Öğrendiğim işler")).sign(.bolt).value(count([.habit])))
+                ValueRow(RowLabel(localized("Telefonu kullanışın")).sign(.phone).value(count([.usage])))
+                ValueRow(RowLabel(localized("Geçmiş")).sign(.history).value(localized("Tümü")))
             }
-            PageGroup(nil, note: state.isMacThere ? nil : "Mac'ine bağlanınca silebilirsin.") {
-                DangerRow("Hepsini unut", action: forget)
+            PageGroup(nil, note: state.isMacThere ? nil : localized("Mac'ine bağlanınca silebilirsin.")) {
+                DangerRow(localized("Hepsini unut"), action: forget)
             }
             .disabled(!state.isMacThere || state.entries.isEmpty)
         }

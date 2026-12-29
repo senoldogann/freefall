@@ -9,7 +9,7 @@ struct Alone: Codable, Equatable {
     var isLeftBehind: Bool?
 
     /// What he reads under the switch about that.
-    var missing: String? { isLeftBehind == true ? "Mac'in öğrendiklerinin hepsi telefona geçmedi. “Mac olmadan çalış”ı kapatıp yeniden aç." : nil }
+    var missing: String? { isLeftBehind == true ? localized("Mac'in öğrendiklerinin hepsi telefona geçmedi. “Mac olmadan çalış”ı kapatıp yeniden aç.") : nil }
 
     static let no = Alone(isOn: false, hasMacHeard: false)
 
@@ -28,11 +28,11 @@ struct Alone: Codable, Equatable {
 
         var text: String {
             switch self {
-            case .hands: "İsteğine başlayamadım. Ayarlar'da “Dışarıda” sayfasına bak."
-            case .shutOut: "Mobil veriyle telefonda yeni bir yol açılamıyor. Uçak modunu birkaç saniye açıp kapat, sonra yeniden söyle."
-            case .thought: "Bunun için düşünmem gerekiyor. Ayarlar'da Beyin sayfasından anahtarına bak."
-            case .beginning: "Bende bir aksilik oldu, isteğine başlayamadım. Freefall'ı kapatıp yeniden aç."
-            case .macStillThere: "Mac'in telefondan çıkmadı. Biraz bekleyip yeniden söyle."
+            case .hands: localized("İsteğine başlayamadım. Ayarlar'da “Dışarıda” sayfasına bak.")
+            case .shutOut: localized("Mobil veriyle telefonda yeni bir yol açılamıyor. Uçak modunu birkaç saniye açıp kapat, sonra yeniden söyle.")
+            case .thought: localized("Bunun için düşünmem gerekiyor. Ayarlar'da Beyin sayfasından anahtarına bak.")
+            case .beginning: localized("Bende bir aksilik oldu, isteğine başlayamadım. Freefall'ı kapatıp yeniden aç.")
+            case .macStillThere: localized("Mac'in telefondan çıkmadı. Biraz bekleyip yeniden söyle.")
             }
         }
     }

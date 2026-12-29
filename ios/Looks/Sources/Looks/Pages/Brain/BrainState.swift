@@ -30,9 +30,9 @@ public struct BrainOffer: Identifiable, Hashable, Sendable {
     /// What it costs, and where the words go.
     var promise: String {
         switch terms {
-        case .plan: "Ek ücret yok, sözlerin \(toWhom) gider"
-        case .key: "Kullandıkça ödersin, sözlerin \(toWhom) gider"
-        case .onMac: "Mac'indeki modeller ücretsiz; adı “cloud” ile bitenler dışarı gönderir"
+        case .plan: localized("Ek ücret yok, sözlerin \(toWhom) gider")
+        case .key: localized("Kullandıkça ödersin, sözlerin \(toWhom) gider")
+        case .onMac: localized("Mac'indeki modeller ücretsiz; adı “cloud” ile bitenler dışarı gönderir")
         }
     }
 
@@ -41,14 +41,14 @@ public struct BrainOffer: Identifiable, Hashable, Sendable {
 
     /// What the owner should know before he takes this one, because the others of the same kind are different.
     func warning(about model: BrainModel) -> String? {
-        terms == .onMac && model.isInCloud ? "\(name) sunucularında çalışır, kullandıkça ödersin" : nil
+        terms == .onMac && model.isInCloud ? localized("\(name) sunucularında çalışır, kullandıkça ödersin") : nil
     }
 
     func price(of model: BrainModel) -> String {
         switch terms {
-        case .plan: "aboneliğinle"
-        case .key: "kullandıkça ödersin"
-        case .onMac: model.isInCloud ? "kullandıkça ödersin" : "ücretsiz"
+        case .plan: localized("aboneliğinle")
+        case .key: localized("kullandıkça ödersin")
+        case .onMac: model.isInCloud ? localized("kullandıkça ödersin") : localized("ücretsiz")
         }
     }
 }
@@ -80,11 +80,11 @@ public struct BrainTrial: Hashable, Sendable {
     }
 
     var isPerfect: Bool { right >= of }
-    var result: String { "\(of) işten \(right) doğru" }
-    var speed: String { "İlk adıma kadar \(seconds.formatted(.number.precision(.fractionLength(1)).locale(Locale(identifier: "tr_TR")))) sn" }
+    var result: String { localized("\(of) işten \(right) doğru") }
+    var speed: String { localized("İlk adıma kadar \(seconds.formatted(.number.precision(.fractionLength(1)).locale(Language.now.locale))) sn") }
 
     var label: RowLabel {
-        let label = RowLabel("Sınav")
+        let label = RowLabel(localized("Sınav"))
         return (isPerfect ? label.value(result) : label.urgent(result)).detail(speed)
     }
 }
@@ -105,7 +105,7 @@ public struct BrainState: Equatable, Sendable {
         }
 
         var summary: String { "\(model.name), \(offer.price(of: model))" }
-        var destination: String { offer.sendsAway(to: model) ? "\(offer.toWhom) gider" : "Mac'inde kalır" }
+        var destination: String { offer.sendsAway(to: model) ? localized("\(offer.toWhom) gider") : localized("Mac'inde kalır") }
     }
 
     public struct Row: Identifiable, Equatable, Sendable {
@@ -127,10 +127,10 @@ public struct BrainState: Equatable, Sendable {
         var label: RowLabel {
             let label = RowLabel(offer.name).detail(offer.promise)
             return switch standing {
-            case .trouble: label.urgent("Sorun var")
-            case .busy: label.value("Bekliyorum")
+            case .trouble: label.urgent(localized("Sorun var"))
+            case .busy: label.value(localized("Bekliyorum"))
             case .examined(let trial): label.value(trial.result)
-            case .hasKey: label.value("Anahtarı var")
+            case .hasKey: label.value(localized("Anahtarı var"))
             case .nothing: label
             }
         }

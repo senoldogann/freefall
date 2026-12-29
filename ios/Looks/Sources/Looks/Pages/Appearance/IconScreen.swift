@@ -16,9 +16,9 @@ public struct IconScreen: View {
     }
 
     public var body: some View {
-        PageScreen("Uygulama simgesi") {
-            PageGroup(nil, note: icon.followsLook ? "Aşağıdan bir simge seçersen bu kapanır." : nil) {
-                SwitchRow("Görünümle birlikte değişsin", isOn: Binding { icon.followsLook } set: { setFollowsLook($0) })
+        PageScreen(localized("Uygulama simgesi")) {
+            PageGroup(nil, note: icon.followsLook ? localized("Aşağıdan bir simge seçersen bu kapanır.") : nil) {
+                SwitchRow(RowLabel(localized("Görünümle birlikte değişsin")), isOn: Binding { icon.followsLook } set: { setFollowsLook($0) })
             }
             // very large text needs the whole width, or its words break
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12, alignment: .top), count: textSize.isAccessibilitySize ? 1 : 3), spacing: 20) {

@@ -7,9 +7,9 @@ struct VaultPage: View {
 
     var body: some View {
         Behind(vault: assistant.vault) {
-            VaultScreen(entries: assistant.vault.entries.map(\.shown), notice: assistant.isByItself ? nil : "İsteklerini Mac'in yaparken kasayı kullanmam. “Mac olmadan çalış” açıkken kullanırım.")
+            VaultScreen(entries: assistant.vault.entries.map(\.shown), notice: assistant.isByItself ? nil : localized("İsteklerini Mac'in yaparken kasayı kullanmam. “Mac olmadan çalış” açıkken kullanırım."))
                 .toolbar {
-                    ToolbarItem(placement: .topBarTrailing) { NavigationLink(value: VaultPlace.add) { Label { Text("Kasaya ekle") } icon: { Sign(.plus) } } }
+                    ToolbarItem(placement: .topBarTrailing) { NavigationLink(value: VaultPlace.add) { Label { Text(localized("Kasaya ekle")) } icon: { Sign(.plus) } } }
                 }
         }
         .navigationDestination(for: VaultPlace.self) { place in
@@ -55,13 +55,13 @@ private struct VaultEntryPage: View {
 
     var body: some View {
         VaultEntryScreen(entry: entry.shown, values: values, trouble: trouble, show: show) { doomed = entry }
-            .modifier(Removal(title: "Kayıt silinsin mi?", word: "Sil", doomed: $doomed, name: { "\($0.name). İçindekiler de silinir, geri getiremem." }, remove: remove))
+            .modifier(Removal(title: localized("Kayıt silinsin mi?"), word: localized("Sil"), doomed: $doomed, name: { localized("\($0.name). İçindekiler de silinir, geri getiremem.") }, remove: remove))
             .onDisappear { values = nil }
     }
 
     private func show() {
         Task {
-            do { (values, trouble) = (try await vault.values(of: entry, why: "\(entry.name) kaydını göstermek için"), nil) } catch { trouble = error.localizedDescription }
+            do { (values, trouble) = (try await vault.values(of: entry, why: localized("\(entry.name) kaydını göstermek için")), nil) } catch { trouble = error.localizedDescription }
         }
     }
 

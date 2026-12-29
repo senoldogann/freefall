@@ -78,32 +78,32 @@ public struct Connection: Equatable, Sendable {
     /// Whether nothing is missing for what he wants.
     var isWell: Bool { isAlone ? outside == .everywhere : isMacThere }
 
-    var title: String { isAlone ? "Mac olmadan çalışıyorum" : isMacThere ? "Mac'ine bağlı" : "Mac'ine bağlı değil" }
+    var title: String { isAlone ? localized("Mac olmadan çalışıyorum") : isMacThere ? localized("Mac'ine bağlı") : localized("Mac'ine bağlı değil") }
 
     /// What the owner can do about it, or else what he can count on.
     var detail: String {
-        if isAlone { return outside == .everywhere ? "Her şeyi bu telefon yapıyor" : "“Dışarıda” sayfasında eksik var" }
+        if isAlone { return outside == .everywhere ? localized("Her şeyi bu telefon yapıyor") : localized("“Dışarıda” sayfasında eksik var") }
         return switch (isMacThere, outside) {
-        case (true, .everywhere): "Dışarıda da çalışırım"
-        case (true, .preparing), (true, .incomplete): "Dışarısı için henüz hazır değil"
-        case (true, .throughNetwork): "Dışarıda Tailscale üzerinden ulaşırım"
-        case (true, .onlyAtHome): "Yalnızca aynı Wi-Fi'de çalışırım"
-        case (false, .everywhere), (false, .throughNetwork): "Mac'inin açık olması yeter"
-        case (false, _): "Mac'in açık ve aynı Wi-Fi'de olmalı"
+        case (true, .everywhere): localized("Dışarıda da çalışırım")
+        case (true, .preparing), (true, .incomplete): localized("Dışarısı için henüz hazır değil")
+        case (true, .throughNetwork): localized("Dışarıda Tailscale üzerinden ulaşırım")
+        case (true, .onlyAtHome): localized("Yalnızca aynı Wi-Fi'de çalışırım")
+        case (false, .everywhere), (false, .throughNetwork): localized("Mac'inin açık olması yeter")
+        case (false, _): localized("Mac'in açık ve aynı Wi-Fi'de olmalı")
         }
     }
 
     /// What is missing for working outside.
-    var advice: String? { outside == .onlyAtHome && !isAlone ? "Dışarıda da çalışayım istersen Mac'ine Tailscale kur, sonra “Dışarıda” sayfasından aç." : nil }
+    var advice: String? { outside == .onlyAtHome && !isAlone ? localized("Dışarıda da çalışayım istersen Mac'ine Tailscale kur, sonra “Dışarıda” sayfasından aç.") : nil }
 
     /// How Freefall's own tunnel is doing, which is not the only way outside.
     var row: RowLabel {
-        let label = RowLabel("Dışarıda").sign(.place)
+        let label = RowLabel(localized("Dışarıda")).sign(.place)
         return switch outside {
-        case .everywhere: label.value("Açık")
-        case .preparing: label.value("Hazırlanıyor")
-        case .incomplete: label.urgent("Eksik var")
-        case .throughNetwork, .onlyAtHome: label.value("Kapalı")
+        case .everywhere: label.value(localized("Açık"))
+        case .preparing: label.value(localized("Hazırlanıyor"))
+        case .incomplete: label.urgent(localized("Eksik var"))
+        case .throughNetwork, .onlyAtHome: label.value(localized("Kapalı"))
         }
     }
 }
@@ -147,7 +147,7 @@ extension [PermissionState] {
     /// "4 iznin 2'si verildi"
     var summary: String {
         let given = count { $0.answer == .given }
-        return "\(count) iznin \(given)'\(Self.endings[given % 10]) verildi"
+        return Language.now == .turkish ? "\(count) iznin \(given)'\(Self.endings[given % 10]) verildi" : "\(given) of \(count) allowed"
     }
 
     /// "Of them", which follows the sound of the last digit. There are fewer than ten.

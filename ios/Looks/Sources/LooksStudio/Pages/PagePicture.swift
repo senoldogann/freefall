@@ -20,7 +20,7 @@ public struct PagePicture: View {
         self.taste = taste
         self.textSize = textSize
         self.model = model
-        let page = sample.page.wearing(taste).dynamicTypeSize(textSize).environment(\.locale, Locale(identifier: "tr_TR"))
+        let page = sample.page.wearing(taste).dynamicTypeSize(textSize).environment(\.locale, Language.now.locale)
         size = CGSize(width: model.size.width, height: max(Survey.height(of: page, width: model.size.width) + Self.top + Self.bottom, model.size.height))
     }
 
@@ -33,7 +33,7 @@ public struct PagePicture: View {
             .frame(width: size.width, height: size.height)
             .overlay(alignment: .top) { StatusBar() }
             .overlay(alignment: .bottom) { Capsule().fill(.primary).frame(width: 150, height: 5).padding(.bottom, 8) }
-            .environment(\.locale, Locale(identifier: "tr_TR"))
+            .environment(\.locale, Language.now.locale)
             .environment(\.frozenTime, Samples.time)
             .dynamicTypeSize(textSize)
     }
@@ -52,8 +52,8 @@ private struct DrawnBar: View {
             case .done: Sign(.close).frame(width: 44, height: 44).background(.card, in: .circle)
             case .backAndSave: Sign(.check).foregroundStyle(.onDeep).frame(width: 44, height: 44).background(.deep, in: .circle)
             case .backAndAdd: Sign(.plus).frame(width: 44, height: 44).background(.card, in: .circle)
-            case .backAndEdit: word("Düzenle")
-            case .backAndEditing: word("Bitti")
+            case .backAndEdit: word(said("Düzenle", "Edit"))
+            case .backAndEditing: word(said("Bitti", "Done"))
             }
         }
         .typeset(\.heading)

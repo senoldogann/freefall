@@ -56,7 +56,7 @@ struct OutsidePage: View {
             if let page = ownWay.state.login {
                 openURL(page)
             } else if ownWay.state.address == nil, ownWay.state.problem == old {
-                problem = "Tailscale'in giriş sayfası gelmedi. Yeniden dene."
+                problem = localized("Tailscale'in giriş sayfası gelmedi. Yeniden dene.")
             }
         } catch is CancellationError {
             // the owner has left the page
@@ -92,11 +92,11 @@ extension OwnWay {
         switch state.routeFailure?.stage {
         case nil: nil
         case .engine, .tunnelInterface:
-            "Freefall VPN'ini kapatıp tekrar aç."
+            localized("Freefall VPN'ini kapatıp tekrar aç.")
         case .firstTCP, .listener, .secondTCP:
-            "Wi-Fi'ye bağlanıp Freefall'ı yeniden aç."
+            localized("Wi-Fi'ye bağlanıp Freefall'ı yeniden aç.")
         case .pairingCheck, .tls, .serviceDirectory, .service:
-            "iPhone'un kilidini aç, Wi-Fi'ye bağlanıp yeniden dene."
+            localized("iPhone'un kilidini aç, Wi-Fi'ye bağlanıp yeniden dene.")
         }
     }
 

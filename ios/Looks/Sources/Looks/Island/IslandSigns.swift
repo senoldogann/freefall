@@ -111,6 +111,6 @@ public struct AlarmSign: View {
         Sign(isTimer ? .timer : .snooze)
             .foregroundStyle(.signal)
             .accessibilityElement()
-            .accessibilityLabel(isTimer ? "Sayaç" : "Ertelenen alarm")
+            .accessibilityLabel(isTimer ? localized("Sayaç") : localized("Ertelenen alarm"))
     }
 }

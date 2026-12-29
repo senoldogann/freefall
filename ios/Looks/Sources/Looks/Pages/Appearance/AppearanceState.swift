@@ -79,13 +79,13 @@ public enum LookFilter: String, CaseIterable, Hashable, Identifiable, Sendable {
 
     var name: String {
         switch self {
-        case .all: "Tümü"
-        case .light: "Açık"
-        case .dark: "Koyu"
-        case .glass: "Cam"
-        case .matte: "Mat"
-        case .round: "Yuvarlak"
-        case .angular: "Köşeli"
+        case .all: localized("Tümü")
+        case .light: Language.now == .turkish ? "Açık" : "Light"
+        case .dark: localized("Koyu")
+        case .glass: localized("Cam")
+        case .matte: localized("Mat")
+        case .round: localized("Yuvarlak")
+        case .angular: localized("Köşeli")
         }
     }
 

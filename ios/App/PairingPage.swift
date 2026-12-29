@@ -10,7 +10,7 @@ struct PairingPage: View {
         PairingScreen(state: PairingState(ownWay.state)) {
             Task { do { try await ownWay.invite() } catch { problem = error.localizedDescription } }
         }
-        .alert("Başlatamadım", isPresented: Binding { problem != nil } set: { if !$0 { problem = nil } }, presenting: problem) { _ in Button("Tamam") {} } message: { Text($0) }
+        .alert(localized("Başlatamadım"), isPresented: Binding { problem != nil } set: { if !$0 { problem = nil } }, presenting: problem) { _ in Button(localized("Tamam")) {} } message: { Text($0) }
     }
 }
 

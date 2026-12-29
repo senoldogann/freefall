@@ -1,4 +1,5 @@
 import AVFoundation
+import Looks
 import Reflex
 import Synchronization
 
@@ -84,7 +85,7 @@ final class Mouth: NSObject, AVSpeechSynthesizerDelegate {
     func say(_ text: String, as voice: Voice) async {
         hush()
         let task = Task {
-            if voice == .yelda { await sayLikeEveryIPhone(Turkish.readable(text)) } else { await sayMyself(Turkish.sounded(Turkish.spoken(text)), as: voice) }
+            if voice == .yelda { await sayLikeEveryIPhone(Language.now == .turkish ? Turkish.readable(text) : text) } else { await sayMyself(Turkish.sounded(Turkish.spoken(text)), as: voice) }
         }
         speaking = task
         await task.value
@@ -163,6 +164,13 @@ final class Mouth: NSObject, AVSpeechSynthesizerDelegate {
         waiting = nil
     }
 
-    /// The best Turkish voice on the phone; better ones can be downloaded in Settings. Looking for it takes a while.
-    private static let voice = AVSpeechSynthesisVoice.speechVoices().filter { $0.language == "tr-TR" }.max { $0.quality.rawValue < $1.quality.rawValue }
+    /// The best voice of his language on the phone; better ones can be downloaded in Settings. Looking for it takes a while.
+    private static let voice = Language.now == .turkish ? AVSpeechSynthesisVoice.speechVoices().filter { $0.language == "tr-TR" }.max { $0.quality.rawValue < $1.quality.rawValue } : bestInEnglish
+
+    /// Of several as good, the one of where he lives, then the American one. None that is only a joke.
+    private static var bestInEnglish: AVSpeechSynthesisVoice? {
+        let own = Language.now.locale.region.map { "en-\($0.identifier)" }
+        let rank = { (voice: AVSpeechSynthesisVoice) in (voice.quality.rawValue, voice.language == own ? 2 : voice.language == "en-US" ? 1 : 0) }
+        return AVSpeechSynthesisVoice.speechVoices().filter { $0.language.hasPrefix("en-") && !$0.voiceTraits.contains(.isNoveltyVoice) }.max { rank($0) < rank($1) }
+    }
 }

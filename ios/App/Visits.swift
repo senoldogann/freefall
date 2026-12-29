@@ -25,7 +25,7 @@ final class Visits {
         for link in links { places.append(try await dialer.link(link)) }
         guard UIApplication.shared.applicationState == .active else {
             later = Later(links: places)
-            return "Freefall'a dokun, \(app) açılsın."
+            return localized("Freefall'a dokun, \(app) açılsın.")
         }
         try await open(places)
         return ""

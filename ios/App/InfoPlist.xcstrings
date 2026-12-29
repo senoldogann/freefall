@@ -1,0 +1,150 @@
+{
+  "sourceLanguage" : "tr",
+  "strings" : {
+    "NSAlarmKitUsageDescription" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "To set an alarm right away when you say “set an alarm for seven tomorrow”."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "\"Yarın yediye alarm kur\" dediğinde alarmı hemen kurmak için."
+          }
+        }
+      }
+    },
+    "NSCalendarsFullAccessUsageDescription" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "To add your appointments right away and read them when you ask. What is read goes to your Mac and, if needed, to the AI you chose."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Randevularını hemen eklemek ve sorduğunda okumak için. Okunanlar Mac'ine ve gerekirse seçtiğin yapay zekâya gider."
+          }
+        }
+      }
+    },
+    "NSCameraUsageDescription" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "So that you can take a photo and add it to your request, and call me with the Camera Control button. A photo you add goes to the AI you chose."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fotoğraf çekip isteğine ekleyebilmen ve Kamera Denetimi düğmesiyle beni çağırabilmen için. Eklediğin fotoğraf seçtiğin yapay zekâya gider."
+          }
+        }
+      }
+    },
+    "NSContactsUsageDescription" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "To know whom you mean by a name, and to call them or get a message to them ready. Only their name goes to your Mac and, if needed, to the AI you chose, and their number to the app that opens."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Adını söylediğin kişiyi tanımak, aramak ya da ona mesaj hazırlamak için. Yalnızca onun adı Mac'ine ve gerekirse seçtiğin yapay zekâya, numarası da açılan uygulamaya gider."
+          }
+        }
+      }
+    },
+    "NSFaceIDUsageDescription" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "So that only you can open your vault, and only you can let me do things without asking."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kasanı yalnızca sen aç, sormadan iş yapmama yalnızca sen izin ver diye."
+          }
+        }
+      }
+    },
+    "NSLocationWhenInUseUsageDescription" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "To tell you the weather where you are and the nearest places when you ask. For that your location goes to Apple, and what is found to your Mac and, if needed, to the AI you chose."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bulunduğun yerin havasını ve en yakın yerleri sorduğunda söylemek için. Yerin bunun için Apple'a, bulunanlar Mac'ine ve gerekirse seçtiğin yapay zekâya gider."
+          }
+        }
+      }
+    },
+    "NSMicrophoneUsageDescription" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "To hear what you want done. Your voice is turned into text on the phone and isn't recorded. The text goes to your Mac and, if needed, to the AI you chose."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ne yapmasını istediğini duymak için. Ses telefonda yazıya çevrilir, kaydedilmez. Yazısı Mac'ine ve gerekirse seçtiğin yapay zekâya gider."
+          }
+        }
+      }
+    },
+    "NSRemindersFullAccessUsageDescription" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "To put what you want to be reminded of on your list right away."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hatırlatmanı istediklerini hemen listene yazmak için."
+          }
+        }
+      }
+    },
+    "NSSpeechRecognitionUsageDescription" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "To turn what you say into text on the phone."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Söylediğini telefonda yazıya çevirmek için."
+          }
+        }
+      }
+    }
+  },
+  "version" : "1.0"
+}

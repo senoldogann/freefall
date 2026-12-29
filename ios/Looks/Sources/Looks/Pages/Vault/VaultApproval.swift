@@ -24,7 +24,7 @@ public struct VaultApprovalScreen: View {
                 VStack(alignment: .leading, spacing: 20) {
                     HStack(alignment: .top, spacing: 12) {
                         VStack(alignment: .leading, spacing: 4) {
-                            PageText("Onayın gerekiyor", \.state).foregroundStyle(.signalText)
+                            PageText(localized("Onayın gerekiyor"), \.state).foregroundStyle(.signalText)
                             // a little smaller than the name of a page, because it takes a whole sentence
                             PageText(request.question) { Cut($0.question.family, .title2, .bold) }
                         }
@@ -53,19 +53,19 @@ public struct VaultApprovalScreen: View {
     }
 
     private var details: some View {
-        PageGroup(nil, note: "İzin yalnız bu istek ve bu yer için. Her biri bir kez yazılır.") {
-            ValueRow(RowLabel("Nereye").sign(.globe).value(request.place.breakingAtDots))
-            ValueRow(RowLabel("Kasadan").sign(.key).value(request.parts))
-            ValueRow(RowLabel("Yapay zekâ").sign(.brain).value("Bunları görmez"))
-            ValueRow(RowLabel("Senin isteğin").sign(.microphone).detail("“\(request.request)”"))
+        PageGroup(nil, note: localized("İzin yalnız bu istek ve bu yer için. Her biri bir kez yazılır.")) {
+            ValueRow(RowLabel(localized("Nereye")).sign(.globe).value(request.place.breakingAtDots))
+            ValueRow(RowLabel(localized("Kasadan")).sign(.key).value(request.parts))
+            ValueRow(RowLabel(localized("Yapay zekâ")).sign(.brain).value(localized("Bunları görmez")))
+            ValueRow(RowLabel(localized("Senin isteğin")).sign(.microphone).detail("“\(request.request)”"))
         }
     }
 
     private func buttons(_ isLarge: Bool) -> some View {
         let row = isLarge ? AnyLayout(VStackLayout(spacing: 10)) : AnyLayout(HStackLayout(spacing: 10))
         return row {
-            button("Vazgeç") { answer(false) }.background(.card, in: look.corners[\.control]).overlay { look.corners[\.control].strokeBorder(.line, lineWidth: 1) }
-            button("Face ID ile onayla") { answer(true) }.foregroundStyle(.onDeep).background(.deep, in: look.corners[\.control])
+            button(localized("Vazgeç")) { answer(false) }.background(.card, in: look.corners[\.control]).overlay { look.corners[\.control].strokeBorder(.line, lineWidth: 1) }
+            button(localized("Face ID ile onayla")) { answer(true) }.foregroundStyle(.onDeep).background(.deep, in: look.corners[\.control])
         }
     }
 

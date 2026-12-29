@@ -15,14 +15,14 @@ public struct OwnKeyScreen: View {
     }
 
     public var body: some View {
-        PageScreen("Kendi anahtarın") {
+        PageScreen(localized("Kendi anahtarın")) {
             if state.hasKey { standing } else { why }
             who
             if !state.hasKey, let trouble = state.troubleWords { PageGroup { StatusLine(.warning, trouble, tone: .urgent) } }
             if !state.hasKey { keyToGive }
-            if !state.hasKey, !state.isBusy { MainButton("Kontrol et ve kaydet", action: actions.keepKey).disabled(key.isEmpty) }
+            if !state.hasKey, !state.isBusy { MainButton(localized("Kontrol et ve kaydet"), action: actions.keepKey).disabled(key.isEmpty) }
             limits
-            PageGroup("Bilmen gerekenler") { ForEach(state.facts) { StatusLine($0.glyph, $0.text, tone: .calm) } }
+            PageGroup(localized("Bilmen gerekenler")) { ForEach(state.facts) { StatusLine($0.glyph, $0.text, tone: .calm) } }
             if state.hasKey { keptKey }
         }
     }
@@ -36,23 +36,23 @@ public struct OwnKeyScreen: View {
     }
 
     private var who: some View {
-        PageGroup("Kim düşünsün", note: state.effortNote) {
-            PickRow("Sağlayıcı", options: state.houses, choice: Binding { state.house } set: { actions.choose($0) }) { $0.name }
-            if state.hasKey { LinkRow(RowLabel("Model").value(state.model?.name ?? "Seç"), to: ModelsPlace()) }
+        PageGroup(localized("Kim düşünsün"), note: state.effortNote) {
+            PickRow(RowLabel(localized("Sağlayıcı")), options: state.houses, choice: Binding { state.house } set: { actions.choose($0) }) { $0.name }
+            if state.hasKey { LinkRow(RowLabel(localized("Model")).value(state.model?.name ?? localized("Seç")), to: ModelsPlace()) }
             if state.hasKey, !state.efforts.isEmpty {
-                PickRow("Düşünme", options: state.effortsToChoose, choice: Binding { state.effort } set: { actions.setEffort($0) }) { OwnKeyState.name(of: $0) }
+                PickRow(RowLabel(localized("Düşünme")), options: state.effortsToChoose, choice: Binding { state.effort } set: { actions.setEffort($0) }) { OwnKeyState.name(of: $0) }
             }
         }
         .disabled(state.isBusy)
     }
 
     private var keyToGive: some View {
-        PageGroup("Anahtar", note: state.keyPlace) {
+        PageGroup(localized("Anahtar"), note: state.keyPlace) {
             if state.isBusy {
-                WaitingRow("Anahtarı kontrol ediyorum")
+                WaitingRow(RowLabel(localized("Anahtarı kontrol ediyorum")))
             } else {
-                SecretRow("API anahtarı", text: $key)
-                ButtonRow(RowLabel("Anahtar al").detail(state.consoleLine), action: actions.openConsole)
+                SecretRow(localized("API anahtarı"), text: $key)
+                ButtonRow(RowLabel(localized("Anahtar al")).detail(state.consoleLine), action: actions.openConsole)
             }
         }
     }
@@ -66,11 +66,11 @@ public struct OwnKeyScreen: View {
     }
 
     private var limits: some View {
-        PageGroup("Sınırlar", note: state.limitsNote) {
-            PickRow("Bir istekte en çok", options: OwnKeyLimits.request, choice: Binding { state.requestLimit } set: { actions.setRequestLimit($0) }) {
+        PageGroup(localized("Sınırlar"), note: state.limitsNote) {
+            PickRow(RowLabel(localized("Bir istekte en çok")), options: OwnKeyLimits.request, choice: Binding { state.requestLimit } set: { actions.setRequestLimit($0) }) {
                 OwnKeyState.money($0)
             }
-            PickRow("Bir günde en çok", options: OwnKeyLimits.day, choice: Binding { state.dayLimit } set: { actions.setDayLimit($0) }) {
+            PickRow(RowLabel(localized("Bir günde en çok")), options: OwnKeyLimits.day, choice: Binding { state.dayLimit } set: { actions.setDayLimit($0) }) {
                 OwnKeyState.money($0)
             }
         }
@@ -78,9 +78,9 @@ public struct OwnKeyScreen: View {
     }
 
     private var keptKey: some View {
-        PageGroup("Anahtar", note: state.keyPlace) {
-            ValueRow(RowLabel("API anahtarı").sign(.key).value("Var"))
-            DangerRow("Anahtarı sil", action: actions.dropKey).disabled(state.isBusy)
+        PageGroup(localized("Anahtar"), note: state.keyPlace) {
+            ValueRow(RowLabel(localized("API anahtarı")).sign(.key).value(localized("Var")))
+            DangerRow(localized("Anahtarı sil"), action: actions.dropKey).disabled(state.isBusy)
         }
     }
 }

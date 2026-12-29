@@ -101,7 +101,7 @@ struct Picked: Sendable {
         let isCut = !isWhole || letters.count > longest
         return Picked(
             preview: .file(url.lastPathComponent), content: Attachment(pictures: [], text: String(String.UnicodeScalarView(letters.prefix(longest)))),
-            note: isCut ? "Bu dosya uzun, yalnızca başını okuyabiliyorum." : nil
+            note: isCut ? localized("Bu dosya uzun, yalnızca başını okuyabiliyorum.") : nil
         )
     }
 
@@ -117,7 +117,7 @@ struct Picked: Sendable {
         }
         return Picked(
             preview: .file(url.lastPathComponent), content: Attachment(pictures: scans, text: ""),
-            note: pdf.pageCount > mostScans ? "Bu taranmış belgenin yalnızca ilk \(mostScans) sayfasına bakabiliyorum." : nil
+            note: pdf.pageCount > mostScans ? localized("Bu taranmış belgenin yalnızca ilk \(mostScans) sayfasına bakabiliyorum.") : nil
         )
     }
 
@@ -135,16 +135,16 @@ struct Picked: Sendable {
             let time = CMTime(seconds: end * (Double(number) + 0.5) / Double(mostScenes), preferredTimescale: 600)
             scenes.append(try rendered(UIImage(cgImage: try await generator.image(at: time).image), side))
         }
-        var notes = length > longestVideo ? ["Bu videonun yalnızca ilk 3 dakikasına bakabiliyorum."] : []
+        var notes = length > longestVideo ? [localized("Bu videonun yalnızca ilk 3 dakikasına bakabiliyorum.")] : []
         var said = ""
         do {
             said = try await Ear.written(film, until: end)
         } catch {
             try Task.checkCancellation()
-            notes.append("Videoda söylenenleri yazıya çeviremedim, yalnızca görüntülerine bakacağım.")
+            notes.append(localized("Videoda söylenenleri yazıya çeviremedim, yalnızca görüntülerine bakacağım."))
         }
         return Picked(
-            preview: .file("Video, \(Duration.seconds(length).formatted(.time(pattern: .minuteSecond)))"),
+            preview: .file(localized("Video, \(Duration.seconds(length).formatted(.time(pattern: .minuteSecond)))")),
             content: Attachment(pictures: scenes, text: said.isEmpty ? "" : "What is said in the video:\n\(said)"),
             note: notes.isEmpty ? nil : notes.joined(separator: " ")
         )
@@ -217,12 +217,12 @@ final class Draft {
                 let added = try await read()
                 guard !Task.isCancelled else { return }
                 let all = AttachmentTray(items: (items + added).map(\.preview))
-                guard all.fits else { return notice = "En fazla \(AttachmentTray.limit) fotoğraf ya da tek bir dosya veya video ekleyebilirsin." }
+                guard all.fits else { return notice = localized("En fazla \(AttachmentTray.limit) fotoğraf ya da tek bir dosya veya video ekleyebilirsin.") }
                 items += added
                 notice = added.compactMap(\.note).first
             } catch {
                 guard !Task.isCancelled else { return }
-                notice = error is CameraFailure ? "Kamerayı açamadım. Ayarlar’dan kamera iznini kontrol et." : "Eki okuyamadım. Yeniden seçmeyi dene."
+                notice = error is CameraFailure ? localized("Kamerayı açamadım. Ayarlar’dan kamera iznini kontrol et.") : localized("Eki okuyamadım. Yeniden seçmeyi dene.")
             }
         }
     }
@@ -251,7 +251,7 @@ struct AttachmentPickers: ViewModifier {
                 }.ignoresSafeArea()
             }
             .alert("Ek", isPresented: .constant(draft.notice != nil), presenting: draft.notice) { _ in
-                Button("Tamam") { draft.notice = nil }
+                Button(localized("Tamam")) { draft.notice = nil }
             } message: { Text($0) }
     }
 }

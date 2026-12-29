@@ -1,3 +1,5 @@
+import Foundation
+
 /// The steps the owner can choose his limits from, in cents. Placeholder amounts until the owner has felt real ones; they are
 /// changed here only.
 public enum OwnKeyLimits {
@@ -13,13 +15,13 @@ public enum ThinkingEffort: String, Codable, Sendable, CaseIterable {
 
     var name: String {
         switch self {
-        case .none: "Kapalı"
-        case .minimal: "En az"
-        case .low: "Az"
-        case .medium: "Orta"
-        case .high: "Çok"
-        case .xhigh: "Daha çok"
-        case .max: "En çok"
+        case .none: localized("Kapalı")
+        case .minimal: localized("En az")
+        case .low: localized("Az")
+        case .medium: localized("Orta")
+        case .high: localized("Çok")
+        case .xhigh: localized("Daha çok")
+        case .max: localized("En çok")
         }
     }
 }
@@ -100,61 +102,61 @@ public struct OwnKeyState: Equatable, Sendable {
     var isWorking: Bool { hasKey && model != nil && trouble == nil && !isBusy }
 
     /// What the key is for, in one sentence.
-    var promise: String { "Anahtarın olursa Mac olmadan da kendi kendine düşünürüm." }
+    var promise: String { localized("Anahtarın olursa Mac olmadan da kendi kendine düşünürüm.") }
 
     /// The first is what Freefall takes by itself.
     var effortsToChoose: [ThinkingEffort?] { [nil] + efforts }
 
-    static func name(of effort: ThinkingEffort?) -> String { effort?.name ?? "Otomatik" }
+    static func name(of effort: ThinkingEffort?) -> String { effort?.name ?? localized("Otomatik") }
 
     /// Beside the model, once there is something to choose.
-    var effortNote: String? { hasKey && !efforts.isEmpty ? "Az düşününce daha hızlı ve ucuz olur, çok düşününce zor işlerde daha az yanılır. Otomatik, az düşünür." : nil }
+    var effortNote: String? { hasKey && !efforts.isEmpty ? localized("Az düşününce daha hızlı ve ucuz olur, çok düşününce zor işlerde daha az yanılır. Otomatik, az düşünür.") : nil }
 
     /// What it costs.
-    var cost: String { "Kullandıkça \(house.company) hesabından ödersin." }
+    var cost: String { localized("Kullandıkça \(house.company) hesabından ödersin.") }
 
     /// Where the key lies, and that it is never shown again.
-    var keyPlace: String { "Anahtar yalnızca bu telefonda durur. Yazdığını bir daha göstermem." }
+    var keyPlace: String { localized("Anahtar yalnızca bu telefonda durur. Yazdığını bir daha göstermem.") }
 
     /// How the key stands, in a few words.
     var standing: String {
-        if isBusy, hasKey { return "Anahtar kontrol ediliyor" }
+        if isBusy, hasKey { return localized("Anahtar kontrol ediliyor") }
         return switch trouble {
-        case nil: !hasKey ? "Anahtar yok" : model == nil ? "Bir model seç" : "Anahtarın çalışıyor"
-        case .refused: "Anahtar kabul edilmedi"
-        case .noCredit: "Kullanılabilir bakiye yok"
-        case .dayLimit: "Düşünme sınırı"
-        case .offline: "Sağlayıcıya ulaşılamıyor"
-        case .other: "Şu an düşünemiyorum"
+        case nil: !hasKey ? localized("Anahtar yok") : model == nil ? localized("Bir model seç") : localized("Anahtarın çalışıyor")
+        case .refused: localized("Anahtar kabul edilmedi")
+        case .noCredit: localized("Kullanılabilir bakiye yok")
+        case .dayLimit: localized("Düşünme sınırı")
+        case .offline: localized("Sağlayıcıya ulaşılamıyor")
+        case .other: localized("Şu an düşünemiyorum")
         }
     }
 
     /// What today has cost, of how much it may.
-    var usedWords: String { usedToday.map { "Bugün \(Self.money($0)) kullandın, sınır \(Self.money(dayLimit))" } ?? "Bugün ne harcadığımı okuyamıyorum, o yüzden ücretli düşünmüyorum." }
+    var usedWords: String { usedToday.map { localized("Bugün \(Self.money($0)) kullandın, sınır \(Self.money(dayLimit))") } ?? localized("Bugün ne harcadığımı okuyamıyorum, o yüzden ücretli düşünmüyorum.") }
 
     /// What is wrong and what the owner can do about it.
     var troubleWords: String? {
         return switch trouble {
         case nil: nil
-        case .refused: hasKey ? "\(house.company) bu anahtarı kabul etmedi. Anahtarı silip yenisini yaz." : "\(house.company) bu anahtarı kabul etmedi. Doğrusunu yazıp yeniden dene."
-        case .noCredit: "\(house.company) hesabında kullanılabilir bakiye yok. Sağlayıcının sayfasından bakiyene bak."
-        case .dayLimit: "Düşünme isteyen işleri şimdi yapamıyorum; düşünmeden olanları yine yaparım. Sınırı aşağıdan büyütebilirsin."
-        case .offline: "Sağlayıcıya ulaşamadım, sebebi bende de görünmüyor. İnternet bağlantına bakıp yeniden dene."
+        case .refused: hasKey ? localized("\(house.company) bu anahtarı kabul etmedi. Anahtarı silip yenisini yaz.") : localized("\(house.company) bu anahtarı kabul etmedi. Doğrusunu yazıp yeniden dene.")
+        case .noCredit: localized("\(house.company) hesabında kullanılabilir bakiye yok. Sağlayıcının sayfasından bakiyene bak.")
+        case .dayLimit: localized("Düşünme isteyen işleri şimdi yapamıyorum; düşünmeden olanları yine yaparım. Sınırı aşağıdan büyütebilirsin.")
+        case .offline: localized("Sağlayıcıya ulaşamadım, sebebi bende de görünmüyor. İnternet bağlantına bakıp yeniden dene.")
         case let .other(words): words
         }
     }
 
     /// What reaching a limit means, beside the steps.
-    var limitsNote: String { "Sınıra ulaşan istek orada biter; o ana kadar yapılanlar yapılmış kalır." }
+    var limitsNote: String { localized("Sınıra ulaşan istek orada biter; o ana kadar yapılanlar yapılmış kalır.") }
 
     /// Where a key is made, while there is none.
-    var consoleLine: String { "Anahtar \(house.console) sayfasında yapılır." }
+    var consoleLine: String { localized("Anahtar \(house.console) sayfasında yapılır.") }
 
     /// What goes where.
     var facts: [Fact] {
-        let words = Fact(.globe, "Söylediklerin, okuduğum sayfalar ve gerekirse ekranın görüntüsü telefondan doğrudan \(house.toCompany) gider. Parola ve kart göndermem, kodu yalnızca sen istersen.")
+        let words = Fact(.globe, localized("Söylediklerin, okuduğum sayfalar ve gerekirse ekranın görüntüsü telefondan doğrudan \(house.toCompany) gider. Parola ve kart göndermem, kodu yalnızca sen istersen."))
         // for whom no price is known, the engine reckons with that of the dearest Claude
-        let others = [Fact(.shield, "Geri alınamayan her adımı sana sorarım; onları kendi başına tartabilen yalnızca Claude."), Fact(.bolt, "Ücreti tahmin ederek sınırlarım, gerçek tutarı \(house.company) hesabında görürsün.")]
+        let others = [Fact(.shield, localized("Geri alınamayan her adımı sana sorarım; onları kendi başına tartabilen yalnızca Claude.")), Fact(.bolt, localized("Ücreti tahmin ederek sınırlarım, gerçek tutarı \(house.company) hesabında görürsün."))]
         return house.isClaude ? [words] : [words] + others
     }
 
@@ -169,8 +171,9 @@ public struct OwnKeyState: Equatable, Sendable {
         }
     }
 
-    /// Cents as dollars, with a comma: 250 is "2,50 $".
+    /// Cents as dollars: 250 is "2,50 $", with a comma, and "$2.50" in English.
     static func money(_ cents: Int) -> String {
+        if Language.now == .english { return (Decimal(cents) / 100).formatted(.currency(code: "USD").locale(Language.now.locale)) }
         let whole = abs(cents) / 100
         let rest = abs(cents) % 100
         var digits = String(whole)

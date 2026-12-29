@@ -13,7 +13,7 @@ public struct VaultLockedScreen: View {
     }
 
     public var body: some View {
-        PageScreen("Kasa") {
+        PageScreen(localized("Kasa")) {
             VStack(spacing: 22) {
                 Sign(.vault)
                     .typeset(\.number)
@@ -23,8 +23,8 @@ public struct VaultLockedScreen: View {
                     .background(.card, in: look.corners[\.card])
                     .overlay { look.corners[\.card].strokeBorder(.line, lineWidth: 1) }
                 VStack(spacing: 6) {
-                    PageText("Kilitli", \.question)
-                    PageText("Girişlerin ve bilgilerin burada. Yalnız sen açabilirsin.", \.body).foregroundStyle(.soft)
+                    PageText(localized("Kilitli"), \.question)
+                    PageText(localized("Girişlerin ve bilgilerin burada. Yalnız sen açabilirsin."), \.body).foregroundStyle(.soft)
                 }
                 .multilineTextAlignment(.center)
                 .padding(.horizontal, 28)
@@ -33,7 +33,7 @@ public struct VaultLockedScreen: View {
             .padding(.top, trouble == nil ? 96 : 40)
             .padding(.bottom, 40)
             if let trouble { PageGroup { StatusLine(.warning, trouble, tone: .urgent) } }
-            MainButton("Face ID ile aç", action: open)
+            MainButton(localized("Face ID ile aç"), action: open)
         }
     }
 }
@@ -51,17 +51,17 @@ public struct VaultScreen: View {
 
     public var body: some View {
         let logins = entries.filter { $0.kind == .login }, own = entries.filter { $0.kind != .login }
-        PageScreen("Kasa") {
+        PageScreen(localized("Kasa")) {
             if let notice { PageGroup { StatusLine(.mac, notice, tone: .calm) } }
             if entries.isEmpty {
                 PageGroup {
-                    HeroRow(.vault, title: "Parolanı yapay zekâ görmez", detail: "Bu telefonda kilitli durur. Yapay zekâ yalnız kaydın adını bilir.", tone: .calm)
-                    StatusLine(.shield, "Bir yere yazmadan önce sorarım, sen Face ID ile onaylarsın.", tone: .calm)
+                    HeroRow(.vault, title: localized("Parolanı yapay zekâ görmez"), detail: localized("Bu telefonda kilitli durur. Yapay zekâ yalnız kaydın adını bilir."), tone: .calm)
+                    StatusLine(.shield, localized("Bir yere yazmadan önce sorarım, sen Face ID ile onaylarsın."), tone: .calm)
                 }
-                VaultKinds(header: "Kendin ekle")
+                VaultKinds(header: localized("Kendin ekle"))
             }
-            if !logins.isEmpty { PageGroup("Girişler", note: "Girmeden önce hep sorarım.") { ForEach(logins) { VaultRow(entry: $0) } } }
-            if !own.isEmpty { PageGroup("Bilgilerin", note: "Yazmadan önce hep sorarım.") { ForEach(own) { VaultRow(entry: $0) } } }
+            if !logins.isEmpty { PageGroup(localized("Girişler"), note: localized("Girmeden önce hep sorarım.")) { ForEach(logins) { VaultRow(entry: $0) } } }
+            if !own.isEmpty { PageGroup(localized("Bilgilerin"), note: localized("Yazmadan önce hep sorarım.")) { ForEach(own) { VaultRow(entry: $0) } } }
         }
     }
 }
@@ -70,14 +70,14 @@ public struct VaultScreen: View {
 public struct VaultAddScreen: View {
     public init() {}
 
-    public var body: some View { PageScreen("Kasaya ekle") { VaultKinds(header: nil) } }
+    public var body: some View { PageScreen(localized("Kasaya ekle")) { VaultKinds(header: nil) } }
 }
 
 private struct VaultKinds: View {
     let header: String?
 
     var body: some View {
-        PageGroup(header, note: "Kart, banka ve kimlik numarası ile doğrulama kodu saklamam.") {
+        PageGroup(header, note: localized("Kart, banka ve kimlik numarası ile doğrulama kodu saklamam.")) {
             ForEach(VaultKind.allCases, id: \.self) { kind in LinkRow(RowLabel(kind.title).sign(kind.glyph), to: VaultPlace.new(kind)) }
         }
     }
@@ -133,21 +133,21 @@ public struct VaultEntryScreen: View {
     public var body: some View {
         PageScreen(entry.name) {
             PageGroup {
-                ForEach(entry.parts, id: \.self) { ValueRow(RowLabel($0.asTitle).value(values?[$0] ?? "Gizli")) }
+                ForEach(entry.parts, id: \.self) { ValueRow(RowLabel($0.asTitle).value(values?[$0] ?? localized("Gizli"))) }
                 if let trouble { StatusLine(.warning, trouble, tone: .urgent) }
-                if values == nil { ButtonRow("Face ID ile göster", action: show) }
-                LinkRow("Değiştir", to: VaultPlace.edit(entry.id))
+                if values == nil { ButtonRow(RowLabel(localized("Face ID ile göster")), action: show) }
+                LinkRow(RowLabel(localized("Değiştir")), to: VaultPlace.edit(entry.id))
             }
-            PageGroup("Nereye yazılır", note: entry.place == nil ? "Her seferinde yeri görür, Face ID ile onaylarsın." : "Başka bir yere yazmam.") {
-                ValueRow(entry.place.map { RowLabel($0.breakingAtDots) } ?? "Onayladığın yere")
+            PageGroup(localized("Nereye yazılır"), note: entry.place == nil ? localized("Her seferinde yeri görür, Face ID ile onaylarsın.") : localized("Başka bir yere yazmam.")) {
+                ValueRow(entry.place.map { RowLabel($0.breakingAtDots) } ?? RowLabel(localized("Onayladığın yere")))
             }
-            PageGroup("Kim ne görür") {
-                ValueRow(RowLabel("Sen").sign(.person).value("Hepsi"))
-                ValueRow(RowLabel("Yapay zekâ").sign(.brain).value("Yalnız adı"))
-                ValueRow(RowLabel("Yazdığım yer").sign(.globe).value("Yazılanlar"))
+            PageGroup(localized("Kim ne görür")) {
+                ValueRow(RowLabel(localized("Sen")).sign(.person).value(localized("Hepsi")))
+                ValueRow(RowLabel(localized("Yapay zekâ")).sign(.brain).value(localized("Yalnız adı")))
+                ValueRow(RowLabel(localized("Yazdığım yer")).sign(.globe).value(localized("Yazılanlar")))
             }
             // by itself, as on the other pages: a tap a little too low must not delete
-            PageGroup { DangerRow("Kaydı sil", action: remove) }
+            PageGroup { DangerRow(localized("Kaydı sil"), action: remove) }
         }
     }
 }
@@ -170,19 +170,19 @@ public struct VaultFormScreen: View {
     }
 
     public var body: some View {
-        PageScreen(kept.isEmpty ? kind.title : "Değiştir") {
-            PageGroup("Ad", note: "Yapay zekâ yalnız bu adı görür. İçine gizli bir şey yazma.") { ExactRow("Kaydın adı", text: $draft.name) }
+        PageScreen(kept.isEmpty ? kind.title : localized("Değiştir")) {
+            PageGroup(localized("Ad"), note: localized("Yapay zekâ yalnız bu adı görür. İçine gizli bir şey yazma.")) { ExactRow(localized("Kaydın adı"), text: $draft.name) }
             if kind == .login {
-                PageGroup("Site ya da uygulama", note: "Yalnız buraya yazarım. Sitenin adresini Safari'de göründüğü gibi yaz.") { ExactRow("Adres ya da uygulamanın adı", text: $draft.place) }
+                PageGroup(localized("Site ya da uygulama"), note: localized("Yalnız buraya yazarım. Sitenin adresini Safari'de göründüğü gibi yaz.")) { ExactRow(localized("Adres ya da uygulamanın adı"), text: $draft.place) }
             }
-            PageGroup("Saklanacaklar", note: kept.isEmpty ? "Bu telefonda kilitli durur, yedeklere girmez." : "Boş bıraktığın eskisi gibi kalır.") {
-                ForEach(kind.parts, id: \.name) { part in
-                    let name = kept.contains(part.name) ? "\(part.name.asTitle) (kayıtlı)" : part.name.asTitle
+            PageGroup(localized("Saklanacaklar"), note: kept.isEmpty ? localized("Bu telefonda kilitli durur, yedeklere girmez.") : localized("Boş bıraktığın eskisi gibi kalır.")) {
+                ForEach(kind.parts(like: kept), id: \.name) { part in
+                    let name = kept.contains(part.name) ? localized("\(part.name.asTitle) (kayıtlı)") : part.name.asTitle
                     if part.isSecret { SecretRow(name, text: value(of: part)) } else { ExactRow(name, text: value(of: part)) }
                 }
             }
             if let trouble { PageGroup { StatusLine(.warning, trouble, tone: .urgent) } }
-            MainButton(kept.isEmpty ? "Kasaya ekle" : "Kaydet", action: save)
+            MainButton(kept.isEmpty ? localized("Kasaya ekle") : localized("Kaydet"), action: save)
         }
     }
 

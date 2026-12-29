@@ -24,7 +24,7 @@ public struct MotionSheet: View {
         .frame(width: size.width, height: size.height)
         .background { Rectangle().fill(.ground) }
         .wearing(taste)
-        .environment(\.locale, Locale(identifier: "tr_TR"))
+        .environment(\.locale, Language.now.locale)
     }
 
     private func moment(_ phase: Phase, altitude: Double, level: Double, time: Double) -> some View {

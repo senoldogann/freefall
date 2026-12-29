@@ -67,7 +67,7 @@ enum AnswerRows {
     }
 
     /// Whether it is a thing together with its measure: "otobüs 450 TL" or "2 kg domates", not "8 saat".
-    private static func isMeasured(_ part: String) -> Bool { Measure.whole(part) == nil && (Measure.leading(part) != nil || Measure.ending(part) != nil) }
+    private static func isMeasured(_ part: String) -> Bool { Measure.whole(part) == nil && !Measure.isBound(part) && (Measure.leading(part) != nil || Measure.ending(part) != nil) }
 
     // MARK: what is said after the times of a day
 

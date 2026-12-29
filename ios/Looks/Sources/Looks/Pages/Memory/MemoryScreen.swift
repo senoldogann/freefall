@@ -11,7 +11,7 @@ public struct MemoryScreen: View {
     }
 
     public var body: some View {
-        PageScreen("Hafıza") {
+        PageScreen(localized("Hafıza")) {
             if state.isSearching {
                 FoundEntries(state: state, actions: actions)
             } else {
@@ -21,11 +21,11 @@ public struct MemoryScreen: View {
                 } else {
                     ForEach(MemoryState.chapters(of: state.entries), id: \.kind) { Chapter(kind: $0.kind, entries: $0.entries, isMacThere: state.isMacThere, actions: actions) }
                 }
-                PageGroup("Hiç saklamadıklarım") {
-                    StatusLine(.shield, "Parolalar, kodlar, kart ve kimlik numaraları, para ve sağlık konuları, ekranda gördüklerim.", tone: .calm)
+                PageGroup(localized("Hiç saklamadıklarım")) {
+                    StatusLine(.shield, localized("Parolalar, kodlar, kart ve kimlik numaraları, para ve sağlık konuları, ekranda gördüklerim."), tone: .calm)
                 }
                 if !state.entries.isEmpty {
-                    PageGroup { DangerLink("Hepsini unut", to: MemoryPlace.forgetting) }
+                    PageGroup { DangerLink(localized("Hepsini unut"), to: MemoryPlace.forgetting) }
                 }
             }
         }
@@ -33,11 +33,11 @@ public struct MemoryScreen: View {
 
     private var hero: HeroRow {
         switch (state.isMacThere, state.entries.isEmpty) {
-        case (false, _) where state.isAlone: HeroRow(.mac, title: "Hafızam Mac'te bekliyor", detail: "Mac olmadan çalışırken bunları kullanamam, yenisini de aklımda tutamam.", tone: .calm)
-        case (true, true): HeroRow(.memory, title: "Henüz bir şey bilmiyorum", detail: "Bana söylemen yeter, aklımda tutarım.", tone: .calm)
-        case (true, false): HeroRow(.memory, title: "\(state.entries.count) kayıt", detail: "Yenisini öğretmek için söylemen yeter.", tone: .calm)
-        case (false, true): HeroRow(.warning, title: "Mac'ine bağlı değil", detail: "Hafıza Mac'inde durur. Bağlanınca burada görürsün.", tone: .urgent)
-        case (false, false): HeroRow(.warning, title: "Mac'ine bağlı değil", detail: "Bunlar son bildiklerim. Bağlanınca değiştirebilirsin.", tone: .urgent)
+        case (false, _) where state.isAlone: HeroRow(.mac, title: localized("Hafızam Mac'te bekliyor"), detail: localized("Mac olmadan çalışırken bunları kullanamam, yenisini de aklımda tutamam."), tone: .calm)
+        case (true, true): HeroRow(.memory, title: localized("Henüz bir şey bilmiyorum"), detail: localized("Bana söylemen yeter, aklımda tutarım."), tone: .calm)
+        case (true, false): HeroRow(.memory, title: localized("\(state.entries.count) kayıt"), detail: localized("Yenisini öğretmek için söylemen yeter."), tone: .calm)
+        case (false, true): HeroRow(.warning, title: localized("Mac'ine bağlı değil"), detail: localized("Hafıza Mac'inde durur. Bağlanınca burada görürsün."), tone: .urgent)
+        case (false, false): HeroRow(.warning, title: localized("Mac'ine bağlı değil"), detail: localized("Bunlar son bildiklerim. Bağlanınca değiştirebilirsin."), tone: .urgent)
         }
     }
 }
@@ -58,10 +58,10 @@ public struct MemoryKindScreen: View {
         let entries = state.found.filter { $0.kind == kind }
         PageScreen(kind.title) {
             if entries.isEmpty {
-                PageNote(state.isSearching ? "Böyle bir kayıt yok." : "Burada bir şey kalmadı.")
+                PageNote(state.isSearching ? localized("Böyle bir kayıt yok.") : localized("Burada bir şey kalmadı."))
             } else {
                 if !state.isSearching, let note = kind.note { PageNote(note) }
-                LongGroup("\(entries.count) kayıt", entries) { EntryRow(entry: $0, isMacThere: state.isMacThere, actions: actions) }
+                LongGroup(localized("\(entries.count) kayıt"), entries) { EntryRow(entry: $0, isMacThere: state.isMacThere, actions: actions) }
             }
         }
     }
@@ -74,7 +74,7 @@ private struct FoundEntries: View {
     var body: some View {
         let chapters = MemoryState.chapters(of: state.found)
         if chapters.isEmpty {
-            PageNote("Böyle bir kayıt yok.")
+            PageNote(localized("Böyle bir kayıt yok."))
         } else {
             ForEach(chapters, id: \.kind) { chapter in
                 LongGroup("\(chapter.kind.title) (\(chapter.entries.count))", chapter.entries) { EntryRow(entry: $0, isMacThere: state.isMacThere, actions: actions) }
@@ -93,7 +93,7 @@ private struct Chapter: View {
         let firsts = MemoryState.firsts(of: entries)
         PageGroup("\(kind.title) (\(entries.count))", note: kind.note) {
             ForEach(firsts) { EntryRow(entry: $0, isMacThere: isMacThere, actions: actions) }
-            if firsts.count < entries.count { LinkRow("Tümünü göster", to: MemoryPlace.kind(kind)) }
+            if firsts.count < entries.count { LinkRow(RowLabel(localized("Tümünü göster")), to: MemoryPlace.kind(kind)) }
         }
     }
 }
@@ -122,9 +122,9 @@ private struct EntryRow: View {
 
     @ViewBuilder
     private var offers: some View {
-        Button(role: .destructive) { actions.forget(entry) } label: { Label { Text("Unut") } icon: { Sign(.trash) } }
+        Button(role: .destructive) { actions.forget(entry) } label: { Label { Text(localized("Unut")) } icon: { Sign(.trash) } }
         if let isLocked = entry.isLocked {
-            Button { actions.setLocked(entry, !isLocked) } label: { Label { Text(isLocked ? "Kilidi aç" : "Kilitle") } icon: { Sign(isLocked ? .unlock : .lock) } }
+            Button { actions.setLocked(entry, !isLocked) } label: { Label { Text(isLocked ? localized("Kilidi aç") : localized("Kilitle")) } icon: { Sign(isLocked ? .unlock : .lock) } }
         }
     }
 
@@ -136,14 +136,14 @@ private struct EntryRow: View {
             if isLocked {
                 HStack(spacing: 8) {
                     Sign(.lock).typeset(\.detail).capped(\.detail)
-                    PageText("Kilitli", \.detail)
+                    PageText(localized("Kilitli"), \.detail)
                 }
                 .accessibilityElement(children: .combine)
             }
             PageText(entry.reason, \.detail)
         } else {
             HStack(alignment: .firstTextBaseline, spacing: 5) {
-                if isLocked { Sign(.lock).typeset(\.detail).accessibilityElement().accessibilityLabel("Kilitli") }
+                if isLocked { Sign(.lock).typeset(\.detail).accessibilityElement().accessibilityLabel(localized("Kilitli")) }
                 // a long quotation is read in full on the page behind
                 PageText(entry.reason, \.detail).lineLimit(2)
             }
@@ -154,10 +154,10 @@ private struct EntryRow: View {
 /// What the owner can say as long as nothing is remembered.
 private struct Teaching: View {
     var body: some View {
-        PageGroup("Örneğin şöyle de") {
-            ValueRow("“Müziği bundan sonra hep Spotify'dan aç”")
-            ValueRow("“Annem dediğim Fatma Hanım”")
-            ValueRow("“Kahveyi sütlü içerim, aklında olsun”")
+        PageGroup(localized("Örneğin şöyle de")) {
+            ValueRow(RowLabel(localized("“Müziği bundan sonra hep Spotify'dan aç”")))
+            ValueRow(RowLabel(localized("“Annem dediğim Fatma Hanım”")))
+            ValueRow(RowLabel(localized("“Kahveyi sütlü içerim, aklında olsun”")))
         }
     }
 }

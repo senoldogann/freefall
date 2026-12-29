@@ -34,7 +34,7 @@ public struct Phone<Screen: View>: View {
             .frame(width: model.size.width, height: model.size.height)
             .overlay(alignment: .top) { StatusBar() }
             .overlay(alignment: .bottom) { Capsule().fill(.primary).frame(width: 150, height: 5).padding(.bottom, 8) }
-            .environment(\.locale, Locale(identifier: "tr_TR"))
+            .environment(\.locale, Language.now.locale)
     }
 }
 
