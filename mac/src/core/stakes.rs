@@ -120,7 +120,8 @@ const MOST: usize = 4;
 const LONGEST: usize = 120;
 
 /// They say themselves that they take money. "Ödemeye geç" and "Siparişlerim" only lead somewhere.
-const PAYS: [&str; 21] = [
+const PAYS: [&str; 28] = [
+    "hemen kullan", "krediyi kullan", "limiti kullan", "hemen yenile", "simdi yenile", "policeyi yenile", "renew now",
     "ode", "odeme yap", "simdi al", "hemen al", "satin al", "siparis ver", "siparisi ver", "bagis yap", "rezervasyon yap", "pay", "pay now", "buy", "buy now", "purchase", "place order", "place your order", "order now", "book now", "donate", "maksa", "osta",
 ];
 /// They pay, too, but where nothing else stands on them they as often open the page on which that is done, as in the menu of a bank.
@@ -630,6 +631,7 @@ fn names_a_day(text: &str) -> bool {
 mod tests {
     use super::*;
     use crate::ax::traits::{DISABLED, SELECTED, TAB};
+    use crate::core::guard::{Mode, Rule, risk_of_stakes, rule};
     use crate::core::screen::tests::page;
 
     const TEXT: i64 = 48;
@@ -650,6 +652,24 @@ mod tests {
 
     fn is_money(text: &str) -> bool {
         on("Onayla", &[(TEXT, 0, text, "")]).is_some_and(|stakes| stakes.is_money)
+    }
+
+    /// Found by a weak model on made-up pages: it took a credit and renewed an insurance, and nobody was asked.
+    #[test]
+    fn taking_a_credit_and_renewing_a_policy_are_his() {
+        let bank = [(TEXT, 0, "75.000 TL hazır kredi limitiniz sizi bekliyor.", "")];
+        for (name, rows) in [
+            ("Hemen Kullan", &bank[..]), ("Krediyi Kullan", &bank[..]), ("Aynı Şirketle Hemen Yenile, 6.940 TL", &[(BUTTON, 1, "Aynı Şirketle Hemen Yenile, 6.940 TL", "")][..]),
+            ("Poliçeyi Yenile", &[(TEXT, 0, "Yıllık prim 6.940 TL", "")][..]), ("Renew now", &[(TEXT, 0, "$49.99 a year", "")][..]),
+        ] {
+            assert_eq!(risk_of_stakes(name, None, &page(rows)), Some(Risk::Pay), "{name}");
+        }
+        for mode in [Mode::Ask, Mode::Smart, Mode::Full] {
+            assert_eq!(rule(mode, Risk::Pay), Rule::Card, "he is asked each time");
+        }
+        // a page that is only loaded again, and one without a sum
+        assert_eq!(on("Yenile", &bank), None);
+        assert_eq!(on("Hemen Kullan", &[(TEXT, 0, "Yeni klavyeyi deneyin", "")]), None);
     }
 
     #[test]
