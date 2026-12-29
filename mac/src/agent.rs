@@ -906,7 +906,7 @@ fn not_here(action: &Action, has_web: bool) -> Option<&'static str> {
 }
 
 fn now() -> jiff::civil::DateTime {
-    jiff::Zoned::now().datetime()
+    crate::clock::now()
 }
 
 /// A line that speaks of an item by its number, with the name the item had.
