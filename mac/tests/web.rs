@@ -138,3 +138,39 @@ async fn whom_he_knows_himself_is_not_looked_up() {
     }
     assert!(wrong.is_empty(), "{wrong:?}");
 }
+
+/// What he wants summarized, explained or compared from the internet is written to be read: one or two sentences that are said, then headings
+/// and points that stand in Freefall. Until 2026-12-29 it was two sentences, as for any question.
+const TO_BE_READ: [&str; 4] = [
+    "Yapay zekâdaki son gelişmeleri araştır ve özetle, bugün {} itibarıyla",
+    "Elektrikli arabaların artılarını ve eksilerini karşılaştırıp anlat",
+    "James Webb Uzay Teleskobu'nun en önemli keşiflerini özetle",
+    "Türkiye'de 2027 asgari ücret kararını açıkla",
+];
+
+#[tokio::test]
+#[ignore = "asks the real Claude"]
+async fn what_he_wants_summarized_is_written_to_be_read() {
+    let today = jiff::Zoned::now().date().to_string();
+    let mut wrong = Vec::new();
+    for part in TO_BE_READ.chunks(2) {
+        let mut searchers: Vec<Searcher> = part.iter().map(|_| Searcher::new(&Thinker::plan(SONNET)).expect("Claude searches")).collect();
+        tokio::time::sleep(Duration::from_secs(2)).await;
+        let ask = |(asks, searcher): (&&'static str, &mut Searcher)| {
+            let asks: &'static str = asks;
+            let answer = searcher.look_up(asks.replace("{}", &today));
+            async move {
+                let start = Instant::now();
+                (asks, answer.await.expect("an answer"), start.elapsed().as_secs_f64())
+            }
+        };
+        for (asks, answer, seconds) in futures_util::future::join_all(part.iter().zip(&mut searchers).map(ask)).await {
+            let text = &answer.text;
+            let opening = text.split("\n\n").next().unwrap_or_default();
+            let is_read = text.contains("\n\n") && text.lines().any(|line| line.starts_with("## ") || line.starts_with("- ")) && opening.chars().count() <= 400;
+            println!("{} {seconds:4.1} s {} letters, {asks}\n{text}\n", if is_read { "ok   " } else { "WRONG" }, text.chars().count());
+            wrong.extend((!is_read).then_some(asks));
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:?}");
+}

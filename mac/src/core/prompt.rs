@@ -111,6 +111,7 @@ const EXAMPLES: &[(&str, &str)] = &[
     (r#"Of "müşteri" or "komşu" there are many"#, r#"Of "customer" or "neighbor" there are many"#),
     // whoever searches the internet (`web`)
     (r#"". Türkçe, sesli okunacak tek kısa cümle yaz, en yeni bilgiyle; kaynak, parantez ve bağlantı yok.""#, r#"". Write one short sentence in English to be read aloud, with the newest information; no source, no brackets and no link.""#),
+    (r#"". Türkçe, ayrıntılı bir özet yaz, en yeni bilgiyle; kaynak ve bağlantı yok.""#, r#"". Write a detailed summary in English, with the newest information; no sources and no links.""#),
     ("Answer in Turkish, whatever language", "Answer in English, whatever language"),
 ];
 

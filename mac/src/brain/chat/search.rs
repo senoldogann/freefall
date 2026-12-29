@@ -7,7 +7,7 @@ use tracing::{info, warn};
 use super::{Chat, LEAST_ANSWER, PAUSES, dislikers, refusal, signed, stopped};
 use crate::brain::{BrainError, DOLLAR, price, purse::Held};
 use crate::core::provider::{self, Provider, Span, Trouble};
-use crate::web::{Found, Source, is_not_for_the_internet};
+use crate::web::{Found, Source, is_not_for_the_internet, tidy};
 
 const EXA: u64 = 7 * DOLLAR / 1_000;
 const OPENAI: u64 = DOLLAR / 100;
@@ -223,7 +223,8 @@ fn found(response: &Value, calls: Option<u64>, (longest, span): (u64, Span)) -> 
     if text.is_empty() { Err(BrainError::Refused("it found nothing to say".into())) } else { Ok(Found { text, sources }) }
 }
 
-/// Inline citations such as ([example.org](https://example.org)), addresses and stars are for the page alone.
+/// Inline citations such as ([example.org](https://example.org)) and addresses are for the page alone. Its Markdown stays: the app shows it,
+/// and says it without its signs.
 fn spoken(text: &str) -> String {
     let without_links = strip_links(text);
     let mut cleaned = String::with_capacity(without_links.len());
@@ -241,25 +242,30 @@ fn spoken(text: &str) -> String {
         rest = after;
     }
     cleaned.push_str(rest);
-    let words: Vec<String> = cleaned
-        .replace("**", "")
-        .split_whitespace()
-        .filter_map(|word| {
-            if !word.contains("://") {
-                return Some(word.to_owned());
+    let lines: Vec<String> = cleaned
+        .lines()
+        .map(|line| {
+            let words: Vec<String> = line
+                .split_whitespace()
+                .filter_map(|word| {
+                    if !word.contains("://") {
+                        return Some(word.to_owned());
+                    }
+                    let end: String = word.chars().rev().take_while(|c| matches!(c, '.' | ',' | '?' | '!' | ';' | ':')).collect();
+                    (!end.is_empty()).then(|| end.chars().rev().collect())
+                })
+                .collect();
+            let mut joined = words.join(" ");
+            for mark in ['.', ',', '?', '!', ';', ':'] {
+                let spaced = format!(" {mark}");
+                while joined.contains(&spaced) {
+                    joined = joined.replace(&spaced, &mark.to_string());
+                }
             }
-            let end: String = word.chars().rev().take_while(|c| matches!(c, '.' | ',' | '?' | '!' | ';' | ':')).collect();
-            (!end.is_empty()).then(|| end.chars().rev().collect())
+            joined
         })
         .collect();
-    let mut joined = words.join(" ");
-    for mark in ['.', ',', '?', '!', ';', ':'] {
-        let spaced = format!(" {mark}");
-        while joined.contains(&spaced) {
-            joined = joined.replace(&spaced, &mark.to_string());
-        }
-    }
-    joined.trim().to_owned()
+    tidy(&lines.join("\n"))
 }
 
 /// Strips Markdown links whose target is an HTTP(S) address, respecting nested parentheses in URLs.
@@ -384,7 +390,9 @@ mod tests {
             found(&response, Some(1), (ANSWER, Span::Request)).expect("an answer")
         };
         assert_eq!(said("Maç 29. haftada, 3 Ocak'ta saat 20.00'de. Kanal beIN.", json!([])).text, "Maç 29. haftada, 3 Ocak'ta saat 20.00'de. Kanal beIN.");
-        assert_eq!(said("**42 lira** https://example.org/kur civarında.", json!([])).text, "42 lira civarında.");
+        assert_eq!(said("**42 lira** https://example.org/kur civarında.", json!([])).text, "**42 lira** civarında.");
+        let summary = "Bitcoin 95 bin dolar. ([a](https://a.example))\n\n## Neden\n- **ETF** girişleri https://b.example/x arttı.\n- Faiz indirimi beklentisi.";
+        assert_eq!(said(summary, json!([])).text, "Bitcoin 95 bin dolar.\n\n## Neden\n- **ETF** girişleri arttı.\n- Faiz indirimi beklentisi.");
         assert_eq!(said("Fenerbahçe 1907'de kuruldu. ([wiki](https://tr.wikipedia.org/wiki/Fenerbah%C3%A7e_(futbol_tak%C4%B1m%C4%B1)))", json!([])).text, "Fenerbahçe 1907'de kuruldu.");
         assert_eq!(said("Dolar 42 lira. ([a](https://a.example), [b](https://b.example))", json!([])).text, "Dolar 42 lira.");
         assert_eq!(said("Skor (2-1) bitti (https://example.org/mac).", json!([])).text, "Skor (2-1) bitti.");
