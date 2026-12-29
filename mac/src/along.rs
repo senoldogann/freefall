@@ -24,9 +24,10 @@ use crate::core::atlas::Atlas;
 use crate::core::fact::{self, Fact, Memory, Source, Traces};
 use crate::core::habit::{self, Habit};
 use crate::core::precedent;
+use crate::core::words::fold;
 use crate::keeper;
 use crate::seal::Seal;
-use crate::store::{self, Facts, Habits, LetGo, Maps, StoreError, Taken};
+use crate::store::{Facts, Habits, Maps, StoreError, Taken};
 
 /// 22 KB on the line. A slow one, 260 kbit/s, has it over within the 0.7 s in which the app wants an answer to its ping (`Link.timeToAnswer`), which waits behind it.
 const PIECE: usize = 16 << 10;
@@ -43,6 +44,8 @@ pub const MAPS: &str = "maps";
 pub struct Package {
     /// Which memory it is of (`store::origin`). Another Mac has forgotten nothing of what this one had.
     origin: String,
+    /// The day on which it was packed. An app of the iPhone cannot find out by itself what day it is where its owner is (`/etc/localtime` tells it nothing).
+    today: Date,
     #[serde(default)]
     habits: Value,
     #[serde(default)]
@@ -55,8 +58,8 @@ pub struct Package {
 }
 
 impl Package {
-    pub fn new(origin: String, habits: &[Habit], facts: &Memory, ways: &[Habit], maps: &Atlas) -> serde_json::Result<Self> {
-        Ok(Self { origin, habits: serde_json::to_value(habits)?, facts: serde_json::to_value(facts)?, ways: serde_json::to_value(ways)?, maps: serde_json::to_value(maps)? })
+    pub fn new(origin: String, today: Date, habits: &[Habit], facts: &Memory, ways: &[Habit], maps: &Atlas) -> serde_json::Result<Self> {
+        Ok(Self { origin, today, habits: serde_json::to_value(habits)?, facts: serde_json::to_value(facts)?, ways: serde_json::to_value(ways)?, maps: serde_json::to_value(maps)? })
     }
 }
 
@@ -89,12 +92,13 @@ impl std::fmt::Debug for Piece {
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum FromMac {
     Along(Piece),
-    LetGo { what: LetGo },
+    /// Of everything that was ever learned.
+    LetGo,
 }
 
-/// How the Mac hears that the phone has let go of it (`FromApp::HasLetGo`), or could not.
-pub fn has_let_go(what: LetGo, is_done: bool) -> String {
-    serde_json::json!({ "type": "has_let_go", "what": what, "is_done": is_done }).to_string()
+/// How the Mac hears that the phone has let go of everything (`FromApp::HasLetGo`), or could not.
+pub fn has_let_go(is_done: bool) -> String {
+    serde_json::json!({ "type": "has_let_go", "is_done": is_done }).to_string()
 }
 
 /// What became of a piece.
@@ -150,6 +154,15 @@ pub enum Reply {
     Other(FromApp),
 }
 
+/// What an answer to a piece means.
+#[derive(Debug, PartialEq)]
+pub enum Answer {
+    /// The next one may go, or this was about a load that was given up.
+    GoOn,
+    Kept { left: Vec<String> },
+    Refused,
+}
+
 impl Load {
     pub fn new(package: &Package) -> serde_json::Result<Self> {
         let bytes = serde_json::to_vec(package)?;
@@ -162,26 +175,43 @@ impl Load {
         &self.pieces
     }
 
+    /// The piece that has to go now, once. `None`: the last one was not answered yet.
+    pub fn to_send(&mut self) -> Option<Piece> {
+        self.pieces.get(self.at).filter(|_| !std::mem::replace(&mut self.is_sent, true)).cloned()
+    }
+
+    pub fn answered(&mut self, took: Took) -> Answer {
+        if self.pieces.get(self.at).is_none_or(|piece| took.id != piece.id || took.part != piece.part) {
+            return Answer::GoOn;
+        }
+        match took.went {
+            // it had all of them and does not say that it kept them
+            Went::Next if self.at + 1 == self.pieces.len() => Answer::Refused,
+            Went::Next => {
+                (self.at, self.is_sent) = (self.at + 1, false);
+                Answer::GoOn
+            }
+            Went::Kept => Answer::Kept { left: took.left },
+            Went::Refused => Answer::Refused,
+        }
+    }
+
     /// Sends piece after piece until the last was answered or the app says something else. Whoever calls it again goes on where it was, also if he had stopped waiting.
     pub async fn go_on(&mut self, app: &mut Companion) -> Reply {
-        while let Some(piece) = self.pieces.get(self.at) {
-            if !std::mem::replace(&mut self.is_sent, true) {
-                app.send(ToApp::Along(piece.clone()));
+        loop {
+            if let Some(piece) = self.to_send() {
+                app.send(ToApp::Along(piece));
             }
             match app.incoming.recv().await {
                 None => return Reply::Gone,
-                Some(FromApp::Took(took)) if took.id == piece.id && took.part == piece.part => match took.went {
-                    Went::Next => (self.at, self.is_sent) = (self.at + 1, false),
-                    Went::Kept => return Reply::Kept { left: took.left },
-                    Went::Refused => return Reply::Refused,
+                Some(FromApp::Took(took)) => match self.answered(took) {
+                    Answer::GoOn => {}
+                    Answer::Kept { left } => return Reply::Kept { left },
+                    Answer::Refused => return Reply::Refused,
                 },
-                // of a load that was given up
-                Some(FromApp::Took(_)) => {}
                 Some(message) => return Reply::Other(message),
             }
         }
-        // it had all of them and did not say that it kept them
-        Reply::Refused
     }
 }
 
@@ -240,7 +270,7 @@ impl Change {
         let told = |memory: &Memory| Memory { facts: memory.facts.iter().filter(|fact| fact.source != Source::Counted).cloned().collect(), ..memory.clone() };
         let (own, joined) = (&told(own), &told(joined));
         let missing = |of: &Memory, from: &Memory| -> Vec<Fact> {
-            let is_there = |fact: &Fact| from.facts.iter().any(|other| fact::is_live(other, today) && other.text == fact.text);
+            let is_there = |fact: &Fact| from.facts.iter().any(|other| fact::is_live(other, today) && fold(&other.text) == fold(&fact.text));
             of.facts.iter().filter(|fact| fact::is_live(fact, today) && !is_there(fact)).cloned().collect()
         };
         Self { lost: fact::lost(own, joined, today), texts: missing(own, joined).into_iter().flat_map(|fact| [fact.text, fact.quote]).collect(), news: missing(joined, own) }
@@ -272,9 +302,8 @@ fn before<'a>(ink: &'a Ink, (prints, begun): &'a (Prints, Prints)) -> Before<'a>
 /// Joins what a Mac has sent with what lies in this folder now, and tells which kinds were left out because they cannot be read. After an error, or if the app
 /// ends in the middle, the next try leads to the same end: what depends on the facts is written before them, what is about to be taken at the very first, and that a
 /// kind was taken right after it, so that what he forgets here meanwhile is not taken once more.
-pub fn take_in(folder: &Path, seal: &Seal, package: &Package, today: Date) -> Result<Vec<String>, StoreError> {
-    let (mut taken, ink, origin) = (Taken::at(folder, seal)?, seal.ink(), package.origin.as_str());
-    finish_letting_go(folder, seal, &mut taken)?;
+pub fn take_in(folder: &Path, seal: &Seal, package: &Package) -> Result<Vec<String>, StoreError> {
+    let (mut taken, ink, origin, today) = (Taken::at(folder, seal)?, seal.ink(), package.origin.as_str(), package.today);
     let facts = both::<_, Memory>(Facts::load_from(folder, seal), &package.facts);
     let habits = both::<_, Vec<Habit>>(Habits::load_from(folder, seal), &package.habits);
     let ways = both::<_, Vec<Habit>>(Habits::ways(folder, seal), &package.ways);
@@ -316,67 +345,6 @@ pub fn take_in(folder: &Path, seal: &Seal, package: &Package, today: Date) -> Re
     }
     let left = [HABITS, FACTS, WAYS, MAPS].into_iter().filter(|kind| !sent_prints.contains_key(*kind)).map(str::to_owned).collect();
     Ok(left)
-}
-
-type Writing = Box<dyn FnOnce() -> Result<(), StoreError>>;
-
-/// What has to be written of one kind so that only what the phone has learned by itself is left, and the prints that stay then. `None` if its file cannot be read.
-fn own(folder: &Path, seal: &Seal, taken: &Taken, kind: &str) -> Option<(Prints, Writing)> {
-    let had = taken.of_any(kind);
-    let before = before(seal.ink(), &had);
-    let habits = |shelf: Result<Habits, StoreError>| {
-        let mut shelf = shelf.ok()?;
-        let (own, stay) = along::own_habits(shelf.all(), &before);
-        Some((stay, Box::new(move || shelf.take_over(own)) as Writing))
-    };
-    match kind {
-        HABITS => habits(Habits::load_from(folder, seal)),
-        WAYS => habits(Habits::ways(folder, seal)),
-        FACTS => {
-            let mut shelf = Facts::load_from(folder, seal).ok()?;
-            let (own, stay) = along::own_facts(shelf.now(), &before);
-            Some((stay, Box::new(move || shelf.change(own))))
-        }
-        MAPS => {
-            let mut shelf = Maps::load_from(folder, seal).ok()?;
-            let (own, stay) = along::own_maps(shelf.now(), &before);
-            Some((stay, Box::new(move || shelf.forget_if_changed(own))))
-        }
-        _ => None,
-    }
-}
-
-/// Also what an earlier time did not come to its end with.
-fn finish_letting_go(folder: &Path, seal: &Seal, taken: &mut Taken) -> Result<(), StoreError> {
-    for kind in taken.leaving() {
-        if let Some((_, write)) = own(folder, seal, taken, &kind) {
-            write()?;
-            taken.has_let_go(&kind)?;
-        }
-    }
-    Ok(())
-}
-
-/// Something was forgotten on the Mac, so all that came along goes: nobody has to tell the phone what it was. Letting go is not forgetting. What the Mac still has comes
-/// again with the next joining, and what he had forgotten here before does not. Returns whether all of it is gone: a file that cannot be read stays as it is.
-pub fn let_go_of_what_came(folder: &Path, seal: &Seal) -> Result<bool, StoreError> {
-    let mut taken = Taken::at(folder, seal)?;
-    finish_letting_go(folder, seal, &mut taken)?;
-    let has_come = |kind: &&str| taken.of_any(kind) != (Prints::new(), Prints::new());
-    let kinds: Vec<&str> = [HABITS, FACTS, WAYS, MAPS].into_iter().filter(has_come).collect();
-    let stay: BTreeMap<String, Prints> = kinds.iter().filter_map(|kind| Some(((*kind).to_owned(), own(folder, seal, &taken, kind)?.0))).collect();
-    let is_all = stay.len() == kinds.len();
-    taken.begin_to_let_go(stay)?;
-    finish_letting_go(folder, seal, &mut taken)?;
-    Ok(is_all)
-}
-
-pub fn let_go(folder: &Path, seal: &Seal, what: LetGo) -> Result<bool, StoreError> {
-    match what {
-        LetGo::Nothing => Ok(true),
-        LetGo::WhatCameAlong => let_go_of_what_came(folder, seal),
-        LetGo::Everything => store::forget_everything(folder).map(|()| true),
-    }
 }
 
 #[cfg(test)]

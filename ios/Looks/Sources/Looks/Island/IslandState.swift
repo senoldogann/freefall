@@ -1,3 +1,5 @@
+import Foundation
+
 /// What the Dynamic Island and the lock screen show of a flight, as it travels to them.
 public struct IslandState: Codable, Hashable, Sendable {
     public var phase: Phase
@@ -29,6 +31,17 @@ public struct IslandState: Codable, Hashable, Sendable {
         doing = try fields.decodeIfPresent(Doing.self, forKey: .doing)
         // an activity that began before an update of the app may not know of looks
         outfit = try fields.decodeIfPresent(Outfit.self, forKey: .outfit) ?? .first
+    }
+
+    /// Until when this may be believed without another word of the app: iOS may have ended it in the middle of its work. No step is silent for longer, and what waits for the
+    /// owner or is over stays true.
+    public func isTrueUntil(from now: Date) -> Date? {
+        (phase == .listening || phase == .working) && doing != .waiting ? now + 120 : nil
+    }
+
+    /// The same once that time is over. It may have been done all the same.
+    public var unknown: Self {
+        Self(phase: .idle, text: "Ne durumda olduğunu bilmiyorum. Freefall'ı aç.", altitude: 0, inquiry: nil, outfit: outfit, doing: nil)
     }
 
     /// iOS plays only what lies between two messages, so nothing runs here.

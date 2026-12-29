@@ -31,7 +31,8 @@ final class Hands {
     private let rates = Rates()
     let people: KnownPeople
     let visits: Visits
-    private let calendar = Calendar.current
+    /// The app lives for days, and he may be in another time zone by then.
+    private let calendar = Calendar.autoupdatingCurrent
     private var turkish: Turkish { Turkish(calendar: calendar) }
     /// How to take back what was done for the last request, and what it was.
     private var last: [(name: String, undo: () async throws -> Void)] = []

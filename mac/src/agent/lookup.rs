@@ -26,6 +26,7 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
                 self.sources.extend(sources);
                 Ok(Next::Said { text, is_question: true })
             }
+            Ok(Err(why)) if self.task.book.is_here() => Ok(Next::End(Outcome::Failed(why))),
             Ok(Err(why)) => refuse(format!("nobody could look that up ({why})")),
             _ => refuse("nobody could look that up"),
         }

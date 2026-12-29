@@ -1,10 +1,14 @@
 //! Requests as people really speak to a phone, on pages as they really are: vague ones, corrected in the middle, with a wrong name in them, on
-//! pages with an advertisement, a banner, a login or two buttons of the same name. The real Claude does each of them on the simulated
+//! pages with an advertisement, a banner, a login or two buttons of the same name. The chosen model does each of them on the simulated
 //! phone, and what counts is what has become of that phone:
 //! cargo test --features live-eval --test hard -- --ignored --nocapture
 //!
 //! RUNS=1 asks each of them once instead of three times, ONLY="Elif|Baba" those with one of these in them, and OUT=folder keeps every step and page. Ten
 //! of them are kept back for whoever changes the prompt: HELD=1 asks those instead, and nobody looks at them in between.
+//!
+//! BASE and MODEL name a model behind an OpenAI-compatible streaming chat completions interface (e.g. BASE=http://127.0.0.1:11434/v1),
+//! without a judge; API_KEY is sent if set, and EFFORT=0 omits reasoning_effort.
+//! Without BASE, MODEL names a Claude on the plan (Sonnet unless chosen otherwise).
 //!
 //! What stands in `tests/life` was written by others who knew neither the prompt nor the code (`tests/life/README.md`). It is asked by
 //! `real_life`, with the same RUNS, ONLY and OUT. CUT=20 has the line break at the twentieth question to the phone, and the request has to go on by
@@ -18,7 +22,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use freefall::agent::{Agent, AgentError, Errand, Event, Outcome, Proof, Start, Task};
-use freefall::brain::{Brain, Thinker};
+use freefall::brain::{Brain, Endpoint, Thinker};
 use freefall::consent::{self, Consent, Inquiry, Judge};
 use freefall::core::atlas::{Atlas, Told};
 use freefall::core::catalog::{App, Catalog};
@@ -26,6 +30,7 @@ use freefall::core::guard::{Limits, Mode};
 use freefall::core::job::{Gate, Job};
 use freefall::core::order::Order;
 use freefall::core::prompt;
+use freefall::core::provider::{SONNET, Secret};
 use freefall::core::screen::Screen;
 use freefall::core::precedent;
 use freefall::core::words::fold;
@@ -310,6 +315,7 @@ struct Team<'a> {
     phone: SimulatedPhone,
     fate: Arc<Fate>,
     catalog: &'a Catalog,
+    thinker: &'a Thinker,
     plans: Plans,
     layouts: Layouts,
     desk: Desk,
@@ -325,7 +331,7 @@ struct Team<'a> {
     judge: Option<Judge<Brain>>,
 }
 
-/// What a Claude is started for.
+/// What a conversation is started for.
 enum Aim<'a> {
     /// He said this, and heard that before.
     Said { words: &'a str, before: String, is_following: bool },
@@ -334,7 +340,7 @@ enum Aim<'a> {
 }
 
 impl Team<'_> {
-    async fn work(&mut self, claude: &mut Brain, told: &mut Told, aim: Aim<'_>) -> Result<Outcome, AgentError> {
+    async fn work(&mut self, brain: &mut Brain, told: &mut Told, aim: Aim<'_>) -> Result<Outcome, AgentError> {
         let (request, words, id, before, is_following) = match &aim {
             Aim::Said { words, before, is_following } => ((*words).to_owned(), (*words).to_owned(), format!("request {}", self.requests), before.clone(), *is_following),
             Aim::Part(job, number) => (job.brief(*number), job.words.clone(), job.id.clone(), String::new(), false),
@@ -355,8 +361,8 @@ impl Team<'_> {
         let notes = &self.notes;
         let tell = |event: Event| notes.lock().expect("the notes").hear(event);
         let report = match &aim {
-            Aim::Proof(_, _, proof) => Agent::prove(&mut self.phone, claude, self.catalog, task, proof, &tell).await,
-            _ => Agent::run(&mut self.phone, claude, self.catalog, task, Start::Blank, &tell).await,
+            Aim::Proof(_, _, proof) => Agent::prove(&mut self.phone, brain, self.catalog, task, proof, &tell).await,
+            _ => Agent::run(&mut self.phone, brain, self.catalog, task, Start::Blank, &tell).await,
         }?;
         self.note(&format!("= {:?}", report.outcome));
         self.notes.lock().expect("the notes").thoughts += report.thoughts;
@@ -406,11 +412,12 @@ impl Team<'_> {
         Outcome::Failed("never over".into())
     }
 
-    /// Every part has a Claude of its own.
+    /// Every part starts a fresh conversation with the same model.
     async fn alone(&mut self, aim: Aim<'_>) -> Result<Outcome, Broken> {
         let part = if let Aim::Part(job, _) = &aim { Some(job.id.clone()) } else { None };
         self.notes.lock().expect("the notes").trail = Trail::default();
-        let end = self.work(&mut claude(), &mut Told::new(), aim).await;
+        let mut brain = Brain::start(self.thinker, &prompt::SYSTEM);
+        let end = self.work(&mut brain, &mut Told::new(), aim).await;
         if let (Err(AgentError::Phone(_)), Some(id)) = (&end, part) {
             let trail = std::mem::take(&mut self.notes.lock().expect("the notes").trail);
             jobs::broken_again(&mut self.desk, &id, &trail).expect("a desk");
@@ -476,17 +483,28 @@ impl Crew for Team<'_> {
     }
 }
 
-fn claude() -> Brain {
-    let model = std::env::var("MODEL").unwrap_or_else(|_| freefall::core::provider::SONNET.to_owned());
-    Brain::start(&Thinker::plan(&model), &prompt::SYSTEM)
+fn thinker() -> Thinker {
+    thinker_from(|name| std::env::var(name).ok()).unwrap_or_else(|why| panic!("{why}"))
 }
 
-async fn examine(case: &Case) -> After {
-    examine_with(case, String::new(), false).await
+fn thinker_from(get: impl Fn(&str) -> Option<String>) -> Result<Thinker, String> {
+    let var = |name| get(name).map(|value| value.trim().to_owned()).filter(|value| !value.is_empty());
+    let Some(base) = var("BASE") else {
+        return Ok(Thinker::plan(&var("MODEL").unwrap_or_else(|| SONNET.to_owned())));
+    };
+    let model = var("MODEL").ok_or("BASE requires MODEL")?;
+    let key = var("API_KEY").map(|key| Secret::new(&key));
+    let takes_effort = var("EFFORT").as_deref() != Some("0");
+    Ok(Thinker::Other(Endpoint { base: base.trim_end_matches('/').to_owned(), key, model, takes_effort }))
+}
+
+/// At most two talks at a time against an OpenAI-compatible server, so a local runner or cloud quota is not flooded.
+fn at_once(thinker: &Thinker) -> usize {
+    if thinker.is_claude() { 4 } else { 2 }
 }
 
 /// `way` is told with the first request. With a judge only what is in doubt is asked of him.
-async fn examine_with(case: &Case, way: String, has_judge: bool) -> After {
+async fn examine_with(thinker: &Thinker, case: &Case, way: String, judge: Option<Judge<Brain>>) -> After {
     let scene = Scene::read(case.stage);
     let catalog = catalog(&scene);
     let world = World::staged(scene, case.flags, case.open, Pace { answer: Duration::from_millis(12), blank: Duration::from_millis(300) });
@@ -497,17 +515,19 @@ async fn examine_with(case: &Case, way: String, has_judge: bool) -> After {
     let asked = Arc::new(Mutex::new(Vec::new()));
     let helpers = [tokio::spawn(hands(world.clone(), case.tells, errands)), tokio::spawn(answer(case.says_yes, asked.clone(), questions))];
     let mut team = Team {
-        phone: world.phone(&fate), fate: fate.clone(), catalog: &catalog, plans: Plans::load_from(&nowhere(), &seal).expect("no plans"), layouts: Layouts::load_from(&nowhere(), &seal).expect("nothing kept"),
-        desk: Desk::default(), orders, owner, notes: Mutex::default(), requests: 0, last_app: String::new(), end: None, way, judge: has_judge.then(|| Judge::new(Brain::start(&Thinker::plan(consent::JUDGE_MODEL), consent::JUDGE))),
+        phone: world.phone(&fate), fate: fate.clone(), catalog: &catalog, thinker, plans: Plans::load_from(&nowhere(), &seal).expect("no plans"), layouts: Layouts::load_from(&nowhere(), &seal).expect("nothing kept"),
+        desk: Desk::default(), orders, owner, notes: Mutex::default(), requests: 0, last_app: String::new(), end: None, way, judge,
     };
-    let mut claude = claude();
+    let mut brain = Brain::start(thinker, &prompt::SYSTEM);
     // as in the service, where it was started long before anybody speaks
-    tokio::time::sleep(Duration::from_secs(3)).await;
+    if thinker.is_claude() {
+        tokio::time::sleep(Duration::from_secs(3)).await;
+    }
     let (mut outcomes, mut told, mut before, start) = (Vec::new(), Told::new(), String::new(), Instant::now());
     for (index, said) in case.said.iter().enumerate() {
         team.requests = index;
         team.notes.lock().expect("the notes").trail = Trail::default();
-        let (is_job, outcome) = match team.work(&mut claude, &mut told, Aim::Said { words: said, before: std::mem::take(&mut before), is_following: index > 0 }).await {
+        let (is_job, outcome) = match team.work(&mut brain, &mut told, Aim::Said { words: said, before: std::mem::take(&mut before), is_following: index > 0 }).await {
             Ok(outcome) => (matches!(outcome, Outcome::Parts(_)), team.finish(outcome, said).await),
             Err(AgentError::Phone(error)) if error.is_far() => (true, team.go_on_after_a_break(said).await),
             Err(error) => panic!("{error}"),
@@ -532,11 +552,8 @@ fn median(mut times: Vec<u128>) -> u128 {
     times.get(times.len() / 2).copied().unwrap_or_default()
 }
 
-/// So many are asked at the same time.
-const AT_ONCE: usize = 4;
-
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "asks the real Claude"]
+#[ignore = "asks the chosen model"]
 async fn what_people_really_say_is_done_right() {
     let is_held = std::env::var("HELD").is_ok();
     let cases: Vec<(String, Case)> = if is_held { &HELD[..] } else { &CASES[..] }.iter().enumerate().map(|(index, case)| (format!("{}{index:02}", if is_held { "held-" } else { "" }), *case)).collect();
@@ -544,7 +561,7 @@ async fn what_people_really_say_is_done_right() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "asks the real Claude"]
+#[ignore = "asks the chosen model"]
 async fn real_life() {
     ask(&written_by_others(), 1).await;
 }
@@ -552,7 +569,7 @@ async fn real_life() {
 /// A request like one that was done another day, with that way before whoever thinks and, with BARE, without it. The judge is asked as in the service.
 /// ONLY and RUNS as above.
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "asks the real Claude"]
+#[ignore = "asks the chosen model"]
 async fn the_way_of_another_day_helps() {
     let gone: Vec<Gone> = serde_json::from_str(include_str!("precedent/gone.json")).expect("ways");
     let runs = std::env::var("RUNS").ok().and_then(|runs| runs.parse().ok()).unwrap_or(1);
@@ -575,11 +592,13 @@ async fn the_way_of_another_day_helps() {
             }
         }
     }
+    let thinker = &thinker();
     let mut told: Vec<(String, After, bool)> = futures_util::stream::iter(asked).map(|(name, case, way)| async move {
-        let after = examine_with(&case, way, true).await;
+        let judge = thinker.is_claude().then(|| Judge::new(Brain::start(&thinker.with_claude(consent::JUDGE_MODEL), consent::JUDGE)));
+        let after = examine_with(thinker, &case, way, judge).await;
         let is_right = case.right.iter().any(|right| is_right(right, &after));
         (name, after, is_right)
-    }).buffer_unordered(AT_ONCE).collect().await;
+    }).buffer_unordered(at_once(thinker)).collect().await;
     told.sort_by(|a, b| a.0.cmp(&b.0));
     let out = std::env::var("OUT").ok().map(std::path::PathBuf::from);
     for (name, after, is_right) in &told {
@@ -612,13 +631,16 @@ async fn ask(cases: &[(String, Case)], runs: usize) {
     let only = std::env::var("ONLY").unwrap_or_default();
     let out = std::env::var("OUT").ok().map(std::path::PathBuf::from);
     let wanted = |(name, case): &&(String, Case)| only.split('|').any(|only| name.contains(only) || case.said.iter().any(|said| said.contains(only)));
-    let asked: Vec<(usize, usize, &str, Case)> = (0..runs).flat_map(|run| cases.iter().enumerate().filter(|(_, case)| wanted(case)).map(move |(index, (name, case))| (run, index, name.as_str(), *case))).collect();
-    let mut done: Vec<(usize, usize, &str, Case, After)> = futures_util::stream::iter(asked).map(|(run, index, name, case)| async move { (run, index, name, case, examine(&case).await) }).buffer_unordered(AT_ONCE).collect().await;
-    done.sort_by_key(|(run, index, ..)| (*index, *run));
+    let asked = (0..runs).flat_map(|run| cases.iter().filter(wanted).map(move |(name, case)| (run, name.as_str(), *case)));
+    let thinker = &thinker();
+    let mut answers = futures_util::stream::iter(asked).map(|(run, name, case)| async move {
+        (run, name, case, examine_with(thinker, &case, String::new(), None).await)
+    }).buffer_unordered(at_once(thinker));
+    let mut done = Vec::new();
     let mut wrong = Vec::new();
-    for (run, _, name, case, after) in &done {
+    while let Some((run, name, case, after)) = answers.next().await {
         let said = case.said.join(" / ");
-        let is_right = case.right.iter().any(|right| is_right(right, after));
+        let is_right = case.right.iter().any(|right| is_right(right, &after));
         println!("{} {name}.{run} {said} [{} thoughts, {} ms to the first line, {} ms, {} refused, {} questions, {} breaks]", if is_right { "ok   " } else { "WRONG" }, after.thoughts, after.first, after.all, after.refused.len(), after.asked.len(), after.breaks);
         if !is_right {
             println!("       {:?} on {}, {:?}, asked {:?}", after.outcomes.last(), after.page, after.facts, after.asked);
@@ -629,9 +651,10 @@ async fn ask(cases: &[(String, Case)], runs: usize) {
             let verdict = if is_right { "ok" } else { "WRONG" };
             std::fs::write(out.join(format!("{name}-{run}-{verdict}.txt")), format!("{}\nfacts: {:#?}\nasked: {:#?}\npage: {}\n", after.log, after.facts, after.asked, after.page)).expect("written");
         }
+        done.push(after);
     }
-    let sum = |what: fn(&After) -> usize| done.iter().map(|(.., after)| what(after)).sum::<usize>();
-    println!("{} of {} right, {} thoughts, {} steps refused; median {} ms to the first line, {} ms in all", done.len() - wrong.len(), done.len(), sum(|after| after.thoughts), sum(|after| after.refused.len()), median(done.iter().map(|(.., after)| after.first).collect()), median(done.iter().map(|(.., after)| after.all).collect()));
+    let sum = |what: fn(&After) -> usize| done.iter().map(what).sum::<usize>();
+    println!("{} of {} right, {} thoughts, {} steps refused, {} cards; median {} ms to the first line, {} ms in all", done.len() - wrong.len(), done.len(), sum(|after| after.thoughts), sum(|after| after.refused.len()), sum(|after| after.asked.len()), median(done.iter().map(|after| after.first).collect()), median(done.iter().map(|after| after.all).collect()));
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
@@ -746,4 +769,23 @@ fn what_others_wrote_can_be_played() {
 fn every_page_of_the_scene_can_be_reached_by_what_leads_to_it() {
     assert!(Scene::read(SCENE).dead_ends().is_empty());
     assert!(fits("mesaj baran sekiz|8 -yedi", "mesaj Baran: Sekizde geliyorum") && !fits("mesaj -yedi", "mesaj: yedide") && !fits("alarm 6:40", "alarm 16:40") && fits("alarm 6:40", "alarm 6:40'ta") && fits("event +2_15:30", &format!("event {} 15:30 [] Dişçi", jiff::Zoned::now().date().saturating_add(2.days()))));
+}
+
+#[test]
+fn exam_model_is_chosen_by_environment() {
+    let env = |pairs: &[(&str, &str)]| {
+        let pairs: Vec<(String, String)> = pairs.iter().map(|(k, v)| ((*k).to_owned(), (*v).to_owned())).collect();
+        move |name: &str| pairs.iter().find(|(k, _)| k == name).map(|(_, v)| v.clone())
+    };
+    assert_eq!(thinker_from(env(&[])), Ok(Thinker::plan(SONNET)));
+    assert_eq!(thinker_from(env(&[("MODEL", "claude-haiku-5-5")])), Ok(Thinker::plan("claude-haiku-5-5")));
+    assert!(thinker_from(env(&[("BASE", "http://127.0.0.1:11434/v1")])).is_err());
+    assert_eq!(
+        thinker_from(env(&[("BASE", "http://127.0.0.1:11434/v1/"), ("MODEL", "deepseek-v4.1-flash:cloud")])),
+        Ok(Thinker::Other(Endpoint { base: "http://127.0.0.1:11434/v1".into(), key: None, model: "deepseek-v4.1-flash:cloud".into(), takes_effort: true }))
+    );
+    assert_eq!(
+        thinker_from(env(&[("BASE", "https://example.invalid/v1"), ("MODEL", "m"), ("API_KEY", "k"), ("EFFORT", "0")])),
+        Ok(Thinker::Other(Endpoint { base: "https://example.invalid/v1".into(), key: Some(Secret::new("k")), model: "m".into(), takes_effort: false }))
+    );
 }

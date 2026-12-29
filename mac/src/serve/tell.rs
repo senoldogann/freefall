@@ -3,13 +3,14 @@
 use tokio::net::TcpStream;
 use tracing::{info, warn};
 
+use super::farewell::Joining;
 use super::{APP, BROKE_OFF, ServeError, Service};
 use crate::agent::{AgentError, Outcome, Report};
 use crate::bell::Place;
 use crate::companion::{self, Companion, Missing, PlanLine, ToApp};
 use crate::core::schedule::{self, Plan};
 use crate::phone::{Phone, PhoneError};
-use crate::store::{self, LetGo};
+use crate::store;
 
 /// He may have taken this Mac off the phone's list himself, so it is not put there again without him.
 const FORGOTTEN: &str = "iPhone bu Mac'i artık tanımıyor, evin dışından bağlanamam. iPhone'u kabloyla bağla ve Mac'te Freefall'u yeniden tanıt: freefall introduce";
@@ -52,7 +53,7 @@ impl Service {
         self.rang = None;
         self.called = None;
         // whatever another line was told, nobody answers it on this one
-        self.awaited = LetGo::Nothing;
+        (self.is_letting_go, self.joining) = (false, Joining::default());
         self.is_paired = true;
         self.wanted = self.wanted.called();
         // first what he may be waiting for: what is remembered is long, and the way may be slow

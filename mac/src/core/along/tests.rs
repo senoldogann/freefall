@@ -323,3 +323,51 @@ fn a_sentence_that_got_its_slot_later_leaves_one_fact_in_it() {
     let (phone, mac) = (fact::learned(&plain, &fact(DEEZER.0, DEEZER.1, None), date(2026, 12, 20)), memory(&[SPOTIFY]));
     assert_eq!(live(&all_facts(&phone, &mac, &plain)), [DEEZER.0]);
 }
+
+#[test]
+fn what_was_forgotten_later_on_one_side_goes_on_the_other_also_if_that_learned_it_by_itself() {
+    let known = memory(&[COFFEE]);
+    let mac = forget(&known, COFFEE.0, 20);
+    for (own, new) in [(&known, &mac), (&mac, &known)] {
+        let all = all_facts(own, new, &Memory::default());
+        assert!(live(&all).is_empty() && !all.gone.is_empty(), "{all:?}");
+    }
+    // he told the phone again since
+    let again = fact::learned(&Memory::default(), &fact(COFFEE.0, COFFEE.1, None), date(2026, 12, 25));
+    assert_eq!(live(&all_facts(&again, &mac, &Memory::default())), [COFFEE.0]);
+}
+
+#[test]
+fn other_words_for_something_else_do_not_bring_a_forgotten_habit_back() {
+    let spotify = habit("müzik aç", "open \"Spotify\"", 10);
+    // he forgot that here, and "müzik aç" is another way of saying something new
+    let music = habit("şarkı çal", "open \"Müzik\"", 20);
+    let own = [music.clone(), other("müzik aç", &music)];
+    assert_eq!(lines(&joined(&own, std::slice::from_ref(&spotify), std::slice::from_ref(&spotify))), [("müzik aç", "open \"Müzik\""), ("şarkı çal", "open \"Müzik\"")]);
+}
+
+#[test]
+fn a_sentence_that_he_wrote_anew_takes_the_place_of_the_old_one_at_once() {
+    // nobody knows yet whom the new one is about
+    for (told, since) in [(MOTHER, 5), (COFFEE, 12)] {
+        let old = memory(&[told]);
+        for day in [since, 20] {
+            let mac = fact::changed(&old, 1, "Annem dediğin kişi Lale Örnek.", date(2026, 12, day));
+            for had in [&Memory::default(), &old] {
+                assert_eq!(live(&all_facts(&old, &mac, had)), ["Annem dediğin kişi Lale Örnek."], "written on day {day}");
+            }
+            // and back again
+            let back = fact::changed(&mac, 1, told.0, TODAY);
+            assert_eq!(live(&all_facts(&all_facts(&old, &mac, &old), &back, &mac)), [told.0]);
+        }
+    }
+}
+
+#[test]
+fn of_two_that_weigh_the_same_the_one_that_is_over_somewhere_loses() {
+    let old = memory(&[(SPOTIFY.0, SPOTIFY.1, None, 20)]);
+    let mac = fact::learned(&fact::ended(&old, &[1], date(2026, 12, 20)), &fact(DEEZER.0, DEEZER.1, None), date(2026, 12, 20));
+    for (own, new) in [(&old, &mac), (&mac, &old)] {
+        assert_eq!(live(&all_facts(own, new, &Memory::default())), [DEEZER.0]);
+    }
+}

@@ -620,3 +620,58 @@ fn an_answer_that_was_cut_off_came_all_the_same() {
     assert_eq!(last(done(&request("a1", WORDS, claude(server.port)))).0, "failed");
     assert!(server.count() == 1 && trouble().is_null(), "{}", trouble());
 }
+
+#[test]
+fn openrouter_searches_once_out_of_the_purse_of_the_thought() {
+    let _serial = one_at_a_time();
+    let folder = folder();
+    let disk = folder.clone();
+    let server = Server::new(move |question| {
+        if question.head.starts_with("POST /v1/responses ") {
+            assert!(spent(&disk) > 9_000_000, "the search is held before it goes");
+            let body = json!({
+                "status": "completed",
+                "output": [{ "type": "message", "role": "assistant", "content": [{
+                    "type": "output_text", "text": "Maç yarın.", "annotations": [{ "type": "url_citation", "title": "Fikstür", "url": "https://example.org/mac" }]
+                }] }],
+                "usage": { "cost": 0.012, "server_tool_use_details": { "web_search_requests": 1 } }
+            }).to_string();
+            return Play::Says(format!("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()));
+        }
+        other_says("web \"=\"", &json!({ "cost": 0.002 }))
+    });
+    assert!(open(&folder) && keep("openrouter", KEY));
+    assert_eq!(last(done(&request("search", "Sonraki maç ne zaman", thinker("openrouter", "some/model", server.port)))), said("answer", "Maç yarın."));
+    assert_eq!(settled(&folder, 14_000_000), 14_000_000);
+    let asked = server.asked.lock().expect("the list");
+    assert_eq!(asked.len(), 2);
+    assert!(asked[1].head.to_lowercase().contains(&format!("authorization: bearer {KEY}")));
+    assert_eq!(asked[1].body["model"], "some/model");
+    assert_eq!(asked[1].body["tools"][0]["parameters"]["max_uses"], 1);
+}
+
+#[test]
+fn a_search_that_cannot_be_done_is_explained_without_another_thought() {
+    let _serial = one_at_a_time();
+    let log = log();
+    for (provider, words, why, count) in [
+        ("openrouter", "Sonraki maç ne zaman", "anahtarını kabul etmedi", 2),
+        ("gemini", "Sonraki maç ne zaman", "tek sorguyla", 1),
+        ("xai", "Sonraki maç ne zaman", "tek sorguyla", 1),
+    ] {
+        let folder = folder();
+        let server = Server::new(|question| {
+            if question.head.starts_with("POST /v1/responses ") {
+                return refuses("401 Unauthorized", "authentication_error", KEY);
+            }
+            other_says("web \"=\"", &json!({ "prompt_tokens": 1_000, "completion_tokens": 100 }))
+        });
+        assert!(open(&folder) && keep(provider, KEY));
+        let (kind, text) = last(done(&request("refused", words, thinker(provider, "some-model", server.port))));
+        assert_eq!(kind, "failed");
+        assert!(text.contains(why) && !text.contains(KEY), "{provider}");
+        assert_eq!(server.count(), count);
+        assert_eq!(settled(&folder, 6_000_000), 6_000_000);
+    }
+    assert!(!String::from_utf8_lossy(&log.0.lock().expect("the log")).contains(KEY));
+}

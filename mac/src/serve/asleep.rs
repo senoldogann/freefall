@@ -34,6 +34,9 @@ const TIME_TO_OPEN: Duration = Duration::from_secs(10);
 /// How often it is looked whether the bell still hangs where the phone calls.
 const BETWEEN_BELLS: Duration = Duration::from_secs(5);
 
+/// How long after a farewell that nobody heard the phone is looked for again. A ring ends that sooner.
+const BETWEEN_FAREWELLS: Duration = Duration::from_secs(300);
+
 /// While something planned is due so soon the phone is not left to itself.
 const SOON: Duration = Duration::from_secs(60);
 
@@ -156,7 +159,7 @@ impl Service {
         info!("the phone works alone, and this Mac stays out of it");
         // whatever the owner does meanwhile, nobody sees it
         self.behind = Behind::unknown();
-        let mut looks = tokio::time::interval(BETWEEN_BELLS);
+        let (mut looks, again) = (tokio::time::interval(BETWEEN_BELLS), tokio::time::Instant::now() + BETWEEN_FAREWELLS);
         loop {
             tokio::select! {
                 line = self.bell.call() => {
@@ -170,6 +173,11 @@ impl Service {
                     // the app is opened for it, and tells again what holds
                     (self.wanted, self.rang) = (Wanted::Yes, Some(Instant::now()));
                     break;
+                }
+                // the line ended before the phone had heard that this Mac is out of it, and at home it may not be able to call. So this Mac looks for it, and only says that
+                () = async { tokio::select! { () = self.bell.rings() => {}, () = tokio::time::sleep_until(again) => {} } }, if self.keeper.copies.owes_farewell() => {
+                    (self.wanted, self.rang) = (Wanted::Unsaid, Some(Instant::now()));
+                    return Ok(());
                 }
                 news = within(&mut self.keeper, &mut self.lessons.1, &mut self.brains, &mut self.sign_ins.1) => self.take_in(news, &mut None, None)?,
             }
@@ -187,6 +195,7 @@ impl Service {
     /// Keeps what the owner has chosen in the app.
     pub(super) fn change(&mut self, settings: Settings) -> Result<(), StoreError> {
         self.wanted = Wanted::by(&settings);
+        self.keeper.copies.heard(&settings)?;
         if !settings.works_alone {
             self.breaks = 0;
         }
