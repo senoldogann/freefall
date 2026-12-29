@@ -11,7 +11,8 @@ struct HereTests {
     private let assistant = Assistant.shared
 
     private func wait(for what: Comment, _ isTrue: () -> Bool) async throws {
-        for _ in 0..<300 where !isTrue() { try await Task.sleep(for: .milliseconds(50)) }
+        // what takes a tenth of a second here took more than 15 s once on a busy machine of GitHub (2026-12-29)
+        for _ in 0..<1200 where !isTrue() { try await Task.sleep(for: .milliseconds(50)) }
         try #require(isTrue(), what)
     }
 
