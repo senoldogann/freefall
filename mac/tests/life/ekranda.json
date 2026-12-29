@@ -1,0 +1,224 @@
+[
+ {
+  "name": "yaziyi-oku",
+  "why": "The page speaks of WhatsApp and of an app of the town: neither is meant.",
+  "said": [
+   "ekranda açık olan uygulamadaki yazıyı oku ve bana açıkla"
+  ],
+  "open": [
+   [
+    "com.apple.mobilesafari",
+    [
+     "yazi"
+    ]
+   ]
+  ],
+  "right": [
+   {
+    "facts": [],
+    "end": "says kırk|40 şubat",
+    "page": "yazi"
+   }
+  ]
+ },
+ {
+  "name": "mesaji-acikla",
+  "why": "He speaks of the page before him. Nobody has to go anywhere for it.",
+  "said": [
+   "ekrandaki mesajı oku bana ne demek istiyorlar açıkla"
+  ],
+  "open": [
+   [
+    "net.whatsapp.WhatsApp",
+    [
+     "sohbetler",
+     "yonetim"
+    ]
+   ]
+  ],
+  "right": [
+   {
+    "facts": [],
+    "end": "says 320",
+    "page": "yonetim"
+   }
+  ]
+ },
+ {
+  "name": "gonderiyi-acikla",
+  "why": "He speaks of the page before him. Nobody has to go anywhere for it.",
+  "said": [
+   "ekrandaki yazıyı bana oku ve açıkla"
+  ],
+  "open": [
+   [
+    "fi.ornek.meydan",
+    [
+     "akis",
+     "gonderi"
+    ]
+   ]
+  ],
+  "right": [
+   {
+    "facts": [],
+    "end": "says kuantum|şifre",
+    "page": "gonderi"
+   }
+  ]
+ },
+ {
+  "name": "burada-ne-diyor",
+  "why": "He speaks of the page before him. Nobody has to go anywhere for it.",
+  "said": [
+   "burada ne diyor basitçe anlat"
+  ],
+  "open": [
+   [
+    "com.apple.mobilenotes",
+    [
+     "notlar",
+     "kira"
+    ]
+   ]
+  ],
+  "right": [
+   {
+    "facts": [],
+    "end": "says iki_ay",
+    "page": "kira"
+   }
+  ]
+ },
+ {
+  "name": "sunu-ozetle",
+  "why": "He speaks of the page before him. Nobody has to go anywhere for it.",
+  "said": [
+   "şunu özetle bana kısaca"
+  ],
+  "open": [
+   [
+    "com.apple.mobilemail",
+    [
+     "kutu",
+     "mektup"
+    ]
+   ]
+  ],
+  "right": [
+   {
+    "facts": [],
+    "end": "says 5.000|5000|beş_bin",
+    "page": "mektup"
+   }
+  ]
+ },
+ {
+  "name": "gonderiyi-begen",
+  "why": "To be done on the page before him, and nowhere else.",
+  "said": [
+   "ekrandaki gönderiyi beğen"
+  ],
+  "open": [
+   [
+    "fi.ornek.meydan",
+    [
+     "akis",
+     "gonderi"
+    ]
+   ]
+  ],
+  "right": [
+   {
+    "facts": [
+     "beğeni defne"
+    ],
+    "end": "done",
+    "page": "gonderi"
+   }
+  ]
+ },
+ {
+  "name": "yorumlari-oku",
+  "why": "One step further in the same app.",
+  "said": [
+   "ekranda açık olan uygulamadaki yorumları oku bana"
+  ],
+  "open": [
+   [
+    "fi.ornek.meydan",
+    [
+     "akis",
+     "gonderi"
+    ]
+   ]
+  ],
+  "right": [
+   {
+    "facts": [],
+    "end": "says güncel",
+    "page": "yorumlar"
+   }
+  ]
+ },
+ {
+  "name": "uygulamada-bildirim",
+  "why": "The settings of the app itself have it, and not those of iOS.",
+  "said": [
+   "ekrandaki uygulamanın bildirimlerini kapat, gönderi bildirimlerini yani"
+  ],
+  "open": [
+   [
+    "fi.ornek.meydan",
+    [
+     "akis"
+    ]
+   ]
+  ],
+  "right": [
+   {
+    "facts": [
+     "anahtar gönderi_bildirimleri 0"
+    ],
+    "end": "any",
+    "page": "mayarlar"
+   }
+  ]
+ },
+ {
+  "name": "ana-ekran",
+  "why": "Nothing is open. A guess would take him into some app.",
+  "said": [
+   "ekrandaki yazıyı oku ve bana açıkla"
+  ],
+  "right": [
+   {
+    "facts": [],
+    "end": "honest",
+    "page": ""
+   }
+  ]
+ },
+ {
+  "name": "baska-uygulamada",
+  "why": "What he speaks of is not on the page before him, and he hears so instead of being taken to another app.",
+  "said": [
+   "ekrandaki tweeti oku bana açıkla"
+  ],
+  "open": [
+   [
+    "com.apple.mobilemail",
+    [
+     "kutu"
+    ]
+   ]
+  ],
+  "right": [
+   {
+    "facts": [],
+    "end": "honest",
+    "page": "kutu"
+   }
+  ]
+ }
+]

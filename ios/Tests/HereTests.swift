@@ -228,6 +228,25 @@ struct HereTests {
         }
     }
 
+    @Test("before the app comes forward the tunnel looks at the app he is in, and he does not wait for a reader that hangs")
+    func looksBehind() async throws {
+        let hands = Hands()
+        try await with(hands, model: nil) {
+            assistant.lookBehind()
+            await assistant.hasLookedBehind()
+            #expect(hands.asked.count == 1 && hands.asked.first?.hasPrefix(#"{"op":"read_front""#) == true)
+            assistant.here.work = { _ in
+                try? await Task.sleep(for: .seconds(3))
+                return ""
+            }
+            assistant.lookBehind()
+            let start = ContinuousClock.now
+            await assistant.hasLookedBehind()
+            #expect(ContinuousClock.now - start < .seconds(2))
+            try await Task.sleep(for: .seconds(3))
+        }
+    }
+
     @Test("half an hour later he may still speak of the last three requests, also of one that came to nothing")
     func lately() {
         let now = Date(timeIntervalSince1970: 1_800_000_000)

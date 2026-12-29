@@ -182,6 +182,7 @@ final class Assistant {
     @ObservationIgnored private var wasSpoken = false
     /// How often he has gone on speaking after an answer since he called. Not 0: the request at hand came without a call.
     @ObservationIgnored private var followUps = 0
+    @ObservationIgnored private var isLookingBehind = false
     /// He called with a phrase and not with a button. iOS hears it in other talk, too.
     @ObservationIgnored private var byPhrase = false
     /// When the first word of one came, until it is handed over.
@@ -394,12 +395,29 @@ final class Assistant {
         switch press {
         case .begin:
             Timing.begin("a button behind other apps")
+            lookBehind()
             try await listenBehindOthers()
         case .end:
             link.send(.note("a press ended the sentence"))
             await endSentence()
         case .nothing: link.send(.note("a press was ignored"))
         }
+    }
+
+    /// iOS often opens no microphone here, and then this app has to come forward for a moment. The tunnel brings back the app that it has read last, so it reads the one
+    /// he is in before that: he went on by himself since the last request, and was thrown into an app of hours ago (his complaint of 2026-12-29).
+    func lookBehind() {
+        guard here.isAlone(), here.isReady() else { return }
+        isLookingBehind = true
+        Task {
+            _ = await here.work(#"{"op":"read_front","skeleton":[],"asks_for_code":false,"until":{"until":"now"}}"#)
+            isLookingBehind = false
+        }
+    }
+
+    /// Before this app comes forward. A reader that hangs must not keep him waiting.
+    func hasLookedBehind() async {
+        for _ in 0..<40 where isLookingBehind { try? await Task.sleep(for: .milliseconds(20)) }
     }
 
     static let hearsPhraseKey = "hearsPhrase"
