@@ -11,6 +11,14 @@ enum SettingsSamples {
             PageSample("settings-permissions", bar: .back) { PermissionsScreen(permissions: permissions(.given, .open, .refused), allow: { _ in }) },
             PageSample("settings-alarms", bar: .backAndEdit) { AlarmsScreen(alarms: .listed(alarms), isEditing: false, remove: { _ in }) },
             PageSample("settings-plans", bar: .backAndEditing) { PlansScreen(plans: .current(plans), removal: nil, isMacThere: true, isAlone: false, isEditing: true, remove: { _ in }) },
+            phonePlans("plans-phone", bar: .backAndEdit, isEditing: false, PhonePlansState(due: [DuePlan(plan: weather, until: "08.30")], troubles: [], plans: [weather, reminders, mother], atTheMac: [], canTell: true)),
+            phonePlans("plans-phone-editing", bar: .backAndEditing, isEditing: true, PhonePlansState(due: [], troubles: [], plans: [weather, reminders, mother], atTheMac: [], canTell: true)),
+            phonePlans("plans-phone-later", bar: .backAndEdit, isEditing: false, PhonePlansState(due: [], troubles: [
+                PlanTrouble(id: "1", task: weather.task, at: "Bugün 08.00", kind: .missed), PlanTrouble(id: "2", task: "Alışveriş listesini Notlar'a yaz", at: "Dün 10.00", kind: .uncertain),
+            ], plans: [weather, reminders], atTheMac: plans, canTell: true)),
+            phonePlans("plans-phone-long", bar: .backAndEdit, isEditing: false, PhonePlansState(due: [DuePlan(plan: mother, until: "18.30")], troubles: [], plans: [weather, mother], atTheMac: [], canTell: true)),
+            phonePlans("plans-phone-silent", bar: .backAndEdit, isEditing: false, PhonePlansState(due: [], troubles: [], plans: [reminders, mother], atTheMac: [], canTell: false)),
+            phonePlans("plans-phone-none", bar: .back, isEditing: false, PhonePlansState(due: [], troubles: [], plans: [], atTheMac: [], canTell: false)),
             PageSample("settings-no-plans", bar: .back) { PlansScreen(plans: .current([]), removal: nil, isMacThere: true, isAlone: false, isEditing: false, remove: { _ in }) },
             PageSample("settings-no-alarms", bar: .back) { AlarmsScreen(alarms: .listed([]), isEditing: false, remove: { _ in }) },
             PageSample("settings-alarms-unavailable", bar: .back) { AlarmsScreen(alarms: .unavailable, isEditing: false, remove: { _ in }) },
@@ -56,6 +64,14 @@ enum SettingsSamples {
     private static let many = (6..<20).map { hour in
         ForLater(id: "\(hour)", title: "Her pazartesi, çarşamba ve cuma \(hour < 10 ? "0" : "")\(hour).45", detail: hour % 3 == 0 ? "Fizik tedavi egzersizlerini yap, sonra ilacını al" : nil)
     }
+
+    private static func phonePlans(_ name: String, bar: PageSample.Bar, isEditing: Bool, _ state: PhonePlansState) -> PageSample {
+        PageSample(name, bar: bar) { PhonePlansScreen(state: state, isEditing: isEditing, actions: .none) }
+    }
+
+    private static let weather = PhonePlan(id: "1", task: "Hava durumunu söyle", when: "Her gün 08.00")
+    private static let reminders = PhonePlan(id: "2", task: "Anımsatıcılar'da bugün ne varsa oku", when: "Hafta içi 19.00")
+    private static let mother = PhonePlan(id: "3", task: "Annemi aramamı hatırlat, açmazsa WhatsApp'tan iyi olup olmadığını sor", when: "Her pazar 18.00")
 
     private static let plans = [
         ForLater(id: "1", title: "Hava durumunu söyle", detail: "Her gün 08.00"),
