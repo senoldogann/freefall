@@ -63,6 +63,8 @@ struct AttachmentTests {
         #expect(scan.content.pictures.count == 4 && scan.content.text.isEmpty && scan.note != nil)
         let note = try await Picked.read(file("not.txt", Data(String(repeating: "ş", count: Picked.longest + 1).utf8)))
         #expect(note.content.text.count == Picked.longest && note.note != nil)
+        let apart = try await Picked.read(file("not.txt", Data(String(repeating: "s\u{327}", count: Picked.longest).utf8)))
+        #expect(apart.content.text.unicodeScalars.count == Picked.longest && apart.note == nil)
         await #expect(throws: Picked.Failure.self) { try await Picked.read(file("bos.txt", Data(" \n".utf8))) }
     }
 

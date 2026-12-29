@@ -96,9 +96,11 @@ struct Picked: Sendable {
 
     private static func written(_ text: String, in url: URL, isWhole: Bool) throws -> Picked {
         guard text.contains(where: { !$0.isWhitespace }) else { throw Failure.unreadable }
-        let isCut = !isWhole || text.count > longest
+        // counted as the engine counts them; some documents write "ş" as two
+        let letters = text.precomposedStringWithCanonicalMapping.unicodeScalars
+        let isCut = !isWhole || letters.count > longest
         return Picked(
-            preview: .file(url.lastPathComponent), content: Attachment(pictures: [], text: String(text.prefix(longest))),
+            preview: .file(url.lastPathComponent), content: Attachment(pictures: [], text: String(String.UnicodeScalarView(letters.prefix(longest)))),
             note: isCut ? "Bu dosya uzun, yalnızca başını okuyabiliyorum." : nil
         )
     }
