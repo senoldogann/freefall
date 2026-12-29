@@ -12,6 +12,7 @@ pub mod brain;
 pub mod brains;
 pub mod bridge;
 pub mod clipboard;
+pub mod clock;
 pub mod companion;
 pub mod consent;
 pub mod control;

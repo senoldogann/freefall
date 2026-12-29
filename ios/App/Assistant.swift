@@ -1040,7 +1040,7 @@ final class Assistant {
         case .notAlone: if link.isConnected { hand(errand) } else { waitForMac() }
         case .notReady where isLocked: finish(.failed, "Telefon kilitli. Kilidini açıp yeniden söyle.")
         case .notReady where alone.isOn: finish(.failed, (ownWay.state.isShutOut && !ownWay.state.hasWay ? Alone.Lack.shutOut : .hands).text)
-        case .beyondIt where alone.isOn: finish(.failed, Alone.Lack.thought.text)
+        case .beyondIt where alone.isOn: finish(.failed, (mind.canThink ? Alone.Lack.beginning : .thought).text)
         case .notReady, .beyondIt: stopWaiting()
         case .begun, .takenBack, .busy: break
         }
