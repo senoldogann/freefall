@@ -233,7 +233,7 @@ fn take_in(package: &along::Package) -> Option<Vec<String>> {
         warn!(reason = "not_open", "what the Mac has learned is not taken");
         return None;
     };
-    let left = along::take_in(folder, seal, package, jiff::Zoned::now().date());
+    let left = along::take_in(folder, seal, package, freefall::clock::now().date());
     left.inspect(|left| info!(?left, "what the Mac has learned is here")).inspect_err(|error| warn!(reason = reason(error), "what the Mac has learned is not taken")).ok()
 }
 
