@@ -1,6 +1,6 @@
 /// The pages behind "Ayarlar".
 public enum SettingsPlace: Hashable, Sendable {
-    case outside, setup, pairing, ownKey, appearance, voice, brain, memory, trust, buttons, permissions, alarms, plans
+    case outside, setup, pairing, ownKey, appearance, voice, brain, memory, trust, vault, buttons, permissions, alarms, plans
 }
 
 /// All that the page "Ayarlar" shows, as a plain value.

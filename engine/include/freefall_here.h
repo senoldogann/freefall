@@ -44,6 +44,8 @@ int64_t freefall_here_spent(void);
 /// Has the agent do one request inside this app (`Request` in src/lib.rs, as JSON). False: nothing was begun, and `tell` is never called.
 /// Otherwise lines come until one of the type done, answer, failed or rests, which is the last one; `context` is needed until then. After "rests" a job waits
 /// for the owner with the card of the last line of the type job, and nothing runs: a request with the id of the job and `answer` ({"about":"...","is_given":true}) goes on.
+/// What `op` of the lines of the type bridge says is for the tunnel, but not {"op":"fill",...}: that names a part of the vault, and the app sends the tunnel
+/// {"op":"type_hidden","field":...,"text":"..."} instead, once he has agreed.
 bool freefall_here_begin(const char *request, freefall_here_tell tell, void *context);
 
 /// What can be done while he still speaks (`Hearing` in src/lib.rs, as JSON). It returns at once, and only decides: `tell` is called exactly once before that, with

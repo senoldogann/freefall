@@ -10,6 +10,8 @@ public enum Glyph: String, CaseIterable, Hashable, Sendable {
     case lock, unlock, shield, key, person, hand, eye
     // settings
     case gear, brain, memory, voice, palette, button, camera, switches, phone, mac, bolt, globe
+    // what is in the vault
+    case vault, house, car, shirt
 
     func name(in set: GlyphSet) -> String { "\(set.rawValue).\(rawValue)" }
 }
