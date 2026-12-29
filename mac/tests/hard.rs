@@ -561,7 +561,7 @@ async fn examine_here(thinker: &Thinker, case: &Case) -> After {
     let scene = Scene::read(case.stage);
     let catalog = catalog(&scene);
     let world = World::staged(scene, case.flags, case.open, Pace { answer: Duration::from_millis(12), blank: Duration::from_millis(300) });
-    let mut before: Option<(String, String)> = None;
+    let (mut before, mut heard): (Option<(String, String)>, Option<Brain>) = (None, None);
     let (mut book, mut outcomes, mut asked, mut log) = (Desk::default(), Vec::new(), Vec::new(), String::new());
     let start = Instant::now();
     let clock = || start.elapsed();
@@ -572,10 +572,13 @@ async fn examine_here(thinker: &Thinker, case: &Case) -> After {
         for _ in 0..6 {
             let (tell, mut from) = mpsc::unbounded_channel();
             let (to, mut incoming) = mpsc::unbounded_channel();
-            let mut maker = || Some(Brain::start(thinker, &prompt::SYSTEM));
+            let (kept, mut left) = (heard.take(), None);
+            let is_following = kept.is_some();
+            let mut first = kept;
+            let mut maker = || first.take().or_else(|| Some(Brain::start(thinker, &prompt::SYSTEM)));
             let mut judge = thinker.is_claude().then(|| Judge::new(Brain::start(&thinker.with_claude(consent::JUDGE_MODEL), consent::JUDGE)));
-            let minds = Minds { mind: &mut maker, judge: judge.as_mut(), listener: None, web: None };
-            let wish = Wish { id: &id, words: said, is_called: true, by_phrase: false, seen: None, before: before.clone(), answer: answer.take() };
+            let minds = Minds { mind: &mut maker, judge: judge.as_mut(), listener: None, web: None, heard: Some(&mut left) };
+            let wish = Wish { id: &id, words: said, is_called: true, by_phrase: false, seen: None, before: before.clone(), is_following, answer: answer.take() };
             let work = async {
                 let outgoing = tell;
                 here::carry_out(&wish, Mode::Smart, &catalog, minds, Shelf { jobs: &mut book, lasting: Lasting::Kept }, Line { incoming: &mut incoming, outgoing: &outgoing }, &clock).await
@@ -609,6 +612,7 @@ async fn examine_here(thinker: &Thinker, case: &Case) -> After {
                 card
             };
             let (last, card) = tokio::join!(work, app);
+            heard = left;
             outcomes.push(match last {
                 ToApp::Done { text } => Outcome::Done(text),
                 ToApp::Answer { text } => Outcome::Answer(text),

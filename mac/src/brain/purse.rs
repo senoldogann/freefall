@@ -178,6 +178,11 @@ impl Purse {
         book.used.saturating_add(book.held)
     }
 
+    /// The next request of the same talk has the whole limit of a request again. What the day has cost stays.
+    pub fn renew(&self) {
+        self.book().used = 0;
+    }
+
     /// What is left, and which of the two limits it is up to.
     fn left(&self, book: &Book) -> (u64, Span) {
         let (request, day) = (book.limits.request.saturating_sub(book.used.saturating_add(book.held)), book.limits.day.saturating_sub(self.till.used()));

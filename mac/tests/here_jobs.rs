@@ -60,7 +60,7 @@ fn apps() -> Catalog {
 }
 
 fn wish<'a>(id: &'a str, words: &'a str) -> Wish<'a> {
-    Wish { id, words, is_called: true, by_phrase: false, seen: None, before: None, answer: None }
+    Wish { id, words, is_called: true, by_phrase: false, seen: None, before: None, is_following: false, answer: None }
 }
 
 /// A mind that answers from a script: the plan, each part by what that part is about, and what a look at the proof says.

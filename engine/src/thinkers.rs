@@ -4,7 +4,7 @@
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use freefall::brain::{self, Brain, BrainError, DOLLAR, Endpoint, Limits, Place, Purse, Thinker, Till};
 use freefall::consent::{self, Judge};
@@ -31,7 +31,7 @@ pub fn runtime() -> Option<&'static Runtime> {
 }
 
 /// Whom the owner chose, as the app tells it with each request. The key is not in it.
-#[derive(serde::Deserialize)]
+#[derive(Clone, PartialEq, serde::Deserialize)]
 pub struct Choice {
     provider: Provider,
     model: String,
@@ -74,6 +74,9 @@ pub fn keep_key(provider: Option<&str>, key: Option<&str>) -> bool {
     // whatever was wrong with the one before is over, but one that is only taken back for a while keeps it
     locked(&LAST).take_if(|(whose, _)| kept.as_ref().is_some_and(|kept| kept != whose));
     *locked(&KEY) = kept;
+    if locked(&TALK).as_ref().is_some_and(|talk| locked(&KEY).as_ref() != Some(&talk.thinkers.whose)) {
+        forget_talk();
+    }
     is_kept
 }
 
@@ -228,8 +231,30 @@ impl Mind for Watched {
     }
 }
 
+/// So long the owner may still be speaking of what he has just heard, as on the Mac (`MEMORY` in mac/src/serve/talk.rs).
+const MEMORY: Duration = Duration::from_secs(180);
+
+struct Talk {
+    mind: Watched,
+    thinkers: Thinkers,
+    at: Duration,
+}
+
+/// Whoever thought about the last request, with everything he has seen for it.
+static TALK: Mutex<Option<Talk>> = Mutex::new(None);
+
+/// Nobody is to know any more what was talked about.
+pub fn forget_talk() {
+    let talk = locked(&TALK).take();
+    // the line to the provider wants to be closed where it was opened
+    let _runtime = runtime().map(tokio::runtime::Runtime::enter);
+    drop(talk);
+}
+
 /// Everybody who thinks about one request.
 pub struct Thinkers {
+    choice: Choice,
+    purse: Purse,
     thinker: Thinker,
     whose: Whose,
 }
@@ -245,13 +270,31 @@ impl Thinkers {
         let purse = Purse::of(limits, &locked(&TILL).as_ref().map_or_else(Till::shut, |(_, till)| till.clone()));
         let (model, whose) = (choice.model.clone(), (choice.provider, key.clone()));
         let thinker = match choice.provider {
-            Provider::ClaudeKey => Thinker::Direct { model, key, place: choice.rehearsed_port.map_or(Place::Anthropic, Place::Here), purse },
+            Provider::ClaudeKey => Thinker::Direct { model, key, place: choice.rehearsed_port.map_or(Place::Anthropic, Place::Here), purse: purse.clone() },
             provider => {
                 let base = choice.rehearsed_port.map_or_else(|| provider.base().map(str::to_owned), |port| Some(format!("http://127.0.0.1:{port}/v1")))?;
-                Thinker::Metered(Endpoint { base, key: Some(key), model, takes_effort: true }, purse, provider)
+                Thinker::Metered(Endpoint { base, key: Some(key), model, takes_effort: true }, purse.clone(), provider)
             }
         };
-        Some(Self { thinker, whose })
+        Some(Self { choice: choice.clone(), purse, thinker, whose })
+    }
+
+    /// Whoever thought about the last request, if it was just now and the owner has chosen nobody else since. He has the whole limit of a request again.
+    pub fn who_heard(choice: &Choice, now: Duration) -> Option<(Watched, Self)> {
+        // the line to the provider wants to be closed where it was opened
+        let _runtime = runtime().map(tokio::runtime::Runtime::enter);
+        let Talk { mind, thinkers, at } = locked(&TALK).take()?;
+        let is_his = locked(&KEY).as_ref() == Some(&thinkers.whose);
+        if thinkers.choice != *choice || !is_his || now.saturating_sub(at) >= MEMORY {
+            return None;
+        }
+        thinkers.purse.renew();
+        Some((mind, thinkers))
+    }
+
+    /// He may go on about what was just done.
+    pub fn listen_on(self, mind: Watched, now: Duration) {
+        *locked(&TALK) = Some(Talk { mind, thinkers: self, at: now });
     }
 
     /// A talk of its own each time, out of the same purse.
